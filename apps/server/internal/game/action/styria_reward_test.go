@@ -46,7 +46,7 @@ func TestStyriaRewardSkillExpBands(t *testing.T) {
 TestStyriaRewardForResults
 
 Job EXP splits by result while the banded skill exp does not; the
-stones follow 5/1/2, and the rune seals ride a win only.
+stones follow 5/1/2, and the bound resurrection scrolls ride a win only.
 ================
 */
 func TestStyriaRewardForResults(t *testing.T) {
@@ -54,7 +54,8 @@ func TestStyriaRewardForResults(t *testing.T) {
 	if jobExp != 20 || skillExp != 670 {
 		t.Fatalf("win exps = %d/%d, want 20 job and 670 skill", jobExp, skillExp)
 	}
-	if len(items) != 4 || items[0].Count != 1 || items[2].Count != 5 || items[3].Count != 5 {
+	if len(items) != 3 || items[0].Codename != styria.ResurrectionScrollCodename || items[0].Count != 2 ||
+		!items[0].CharacterBound || items[1].Count != 5 || items[2].Count != 5 {
 		t.Fatalf("win items: %+v", items)
 	}
 	jobExp, skillExp, items = styriaRewardFor(styriaResultLose, 20)

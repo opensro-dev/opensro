@@ -14,6 +14,7 @@ package action
 import (
 	"fmt"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 )
@@ -32,18 +33,37 @@ func (rt *Runtime) OperatorGrantItems(division, name string, grants []inventory.
 	return rt.grantItemsFrom(division, name, grants, "operator")
 }
 
+/*
+================
+grantItemsFrom
+
+OperatorGrantItems with the origin the item history records.
+================
+*/
 func (rt *Runtime) grantItemsFrom(division, name string, grants []inventory.ItemAmount, source string) error {
-	if len(grants) == 0 || len(grants) > maxOperatorItemGrants {
-		return fmt.Errorf("invalid item grant batch")
-	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	c := rt.findCharacter(division, name)
 	if c == nil {
 		return fmt.Errorf("character not found")
 	}
+	return rt.grantItemsLocked(division, c, grants, source, nil)
+}
+
+/*
+================
+grantItemsLocked
+
+grantItemsFrom for a caller that holds the division lock and the character.
+settle, when set, runs inside the commit that grants the items.
+================
+*/
+func (rt *Runtime) grantItemsLocked(division string, c *enterworld.Character, grants []inventory.ItemAmount, source string, settle func()) error {
+	if len(grants) == 0 || len(grants) > maxOperatorItemGrants {
+		return fmt.Errorf("invalid item grant batch")
+	}
 	if rt.Stalls.Keeping(division, c.Name) || rt.Exchanges.Trading(division, c.Name) {
-		return fmt.Errorf("inventory is locked by a stall or exchange")
+		return errGrantInventoryBusy
 	}
 	var frames []wire.Frame
 	var planErr error
@@ -55,6 +75,9 @@ func (rt *Runtime) grantItemsFrom(division, name string, grants []inventory.Item
 		}
 		rt.issueGachaCards(c, c.MissionInventory, rows, source)
 		c.MissionInventory = rows
+		if settle != nil {
+			settle()
+		}
 		frames = receipts
 		return true
 	}) {

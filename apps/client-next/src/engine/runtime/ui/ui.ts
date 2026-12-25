@@ -112,10 +112,6 @@ import {
 	SPIRIT_SOCKET
 } from "@/engine/foundation/gameplay/avatar-socket";
 import {
-	SPIRIT_SKILL_SLOT_BG_SIZE,
-	SPIRIT_SKILL_SLOT_BG_X,
-	SPIRIT_SKILL_SLOT_BG_Y,
-	SPIRIT_SKILL_SLOT_SIZE,
 	SPIRIT_SKILL_SLOT_X,
 	SPIRIT_SKILL_SLOT_Y,
 	SPIRIT_SKILL_STRIP_RECT,
@@ -180,14 +176,15 @@ import {
 	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
-import { portCopy } from "@/engine/foundation/ui/port-copy";
+import { createPortCopy } from "@/engine/foundation/ui/port-copy";
+import { CHAT_PANEL_CHANNELS, chatPanelLabels } from "@/engine/foundation/ui/chat-panel-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
 import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
-import { JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
+import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
 import { createTrainingHud } from "./hud/training-hud";
 import { drawTrainingWindow, trainingOrigin, trainingTitle, trainingButtons } from "./hud/training-window";
 import { masteryBudget } from "./hud/training-plan";
@@ -352,6 +349,7 @@ import {
 	V1696_GUILD_VISIBLE_ROWS
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
+import { COMMUNITY_COUNT_IDS, communityCount, WHISPER_BLOCK_LIMIT } from "./hud/community-count";
 import {
 	V1696_BLOCK_SCROLL_TRACK,
 	V1696_BLOCK_VISIBLE_ROWS,
@@ -369,6 +367,9 @@ import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-windo
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
 import { drawQuestion, drawTabs, SOCKET_TAB_ID } from "./hud/alchemy-parts";
+import { createSocketSkillHud } from "./hud/socket-skill-hud";
+import { drawLentSkill, drawLentSkillPlate, type LentSkillView } from "./hud/lent-skill-slot";
+import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
 import {
 	isMagicCube,
 	MAGIC_CUBE_COPY,
@@ -572,7 +573,7 @@ import { createFortressDungeonHud } from "./hud/fortress-dungeon-hud";
 import { FORTRESS_DUNGEON_HEIGHT, FORTRESS_DUNGEON_WIDTH, fortressDungeonView } from "./hud/fortress-dungeon-view";
 import { FORTRESS_INTRO_MAX_BYTES } from "@/engine/foundation/gameplay/fortress-services";
 import { createFortressBlessingHud } from "./hud/fortress-blessing-hud";
-import { fortressBlessingLabel, fortressCopy } from "@/engine/foundation/ui/fortress-copy";
+import { fortressBlessingLabel } from "@/engine/foundation/ui/fortress-copy";
 import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
@@ -671,14 +672,13 @@ import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } fro
 import { createPvpDuelHud } from "./hud/pvp-duel-hud";
 import { EVENT_CALL_ID, eventCallCommand } from "@/engine/foundation/gameplay/event-calls";
 import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
+import { pvpDuelOverlay, pvpDuelOverlayBottom } from "./hud/pvp-duel-overlay";
 import {
 	pvpPanelRect,
 	PVP_KINGS_WIDTH,
 	PVP_QUEUE_WIDTH,
 	pvpDuelClockEnd,
 	pvpDuelLiveMatch,
-	pvpDuelOverlay,
-	pvpDuelOverlayBottom,
 	pvpKingsView,
 	pvpQueueView
 } from "./hud/pvp-duel-view";
@@ -885,7 +885,7 @@ import { petScrollRows } from "@/engine/foundation/ui/item-tooltip-pet";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
 import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
-import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
+import { tooltipColor, tooltipFormat, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
@@ -1086,7 +1086,7 @@ import {
 	PET_SKILL_SHORTCUT_BASE
 } from "@/engine/foundation/gameplay/quickslots";
 import { extPageSlot } from "@/engine/foundation/ui/under-menu-bar";
-import { itemActivation } from "@/engine/foundation/gameplay/item-activation";
+import { EQUIPMENT_SLOT_COUNT, itemActivation } from "@/engine/foundation/gameplay/item-activation";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
 import {
 	imageFace,
@@ -1710,6 +1710,7 @@ function authoredEditAlign( hAlign: number ): "left" | "center" | "right" {
 }
 
 export function createUi( ports: UiPorts ) {
+	const portCopy = createPortCopy();
 	const defaults = defaultUiPorts();
 	const assets = ports.assets,
 		commands = ports.commands,
@@ -1731,7 +1732,7 @@ export function createUi( ports: UiPorts ) {
 		extensions = ports.extensions ?? defaults.extensions;
 	const bugReport = extensions.bugReport;
 	const experimental = createExperimentalHud();
-	const gameWindows = createGameWindows();
+	const gameWindows = createGameWindows( () => experimental.state().saved.flexibleGameWindows );
 	// Port-only, not native (#3532): the Event Calendar's feed state.
 	const eventCalendar = createEventCalendarHud();
 	// Port-only, not native (#4962): the Changelog's catalogue state.
@@ -2017,6 +2018,7 @@ export function createUi( ports: UiPorts ) {
 	const magicCubeHud = createMagicCubeHud();
 	// Port-only (#3911): the Alchemy window's Socket page.
 	const socketPage = createSocketPage();
+	const socketSkillHud = createSocketSkillHud();
 	const autoPotionInput = createAutoPotionInput();
 	const repairHud = createRepairHud();
 	const skinHud = createSkinChangeHud();
@@ -3244,6 +3246,8 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function hudCopy( key: string ) {
+		// The translated "Position allocating" wraps outside the guild role button.
+		if ( key === "UIIT_CTL_GUILD_POSITION_GRANT" ) return "Assign role";
 		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
 		// Port-only, custom (#6167): the reward window's Activity Honor row.
 		if ( key === QUEST_REWARD_HONOR_KEY ) return "Activity Honor";
@@ -3253,9 +3257,6 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
-		// The fortress manager's later windows and rows (fortress-copy.ts).
-		const fortressText = fortressCopy( key );
-		if ( fortressText ) return fortressText;
 		// The About Guild and GP history rows (v1.696, #3917).
 		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
 		if ( guildHistoryCopy ) return guildHistoryCopy;
@@ -3263,9 +3264,9 @@ export function createUi( ports: UiPorts ) {
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
 		if ( arenaCopy ) return arenaCopy;
-		// The port's own keys: synthesized shop tabs, notices (port-copy.ts).
-		const shopTabCopy = portCopy( key );
-		if ( shopTabCopy ) return shopTabCopy;
+		// The port's own keys: its windows' words, shop tabs, notices (port-copy.ts).
+		const portText = portCopy( key );
+		if ( portText ) return portText;
 		const missionCopy = serverMissionCopy( key );
 		if ( missionCopy ) return missionCopy;
 		// Shipped / rebuilt text tables win; fall back to Magic Cube copy (#3906)
@@ -3532,6 +3533,7 @@ export function createUi( ports: UiPorts ) {
 			repairHud.reset();
 		}
 		if ( next !== SKIN_PANEL ) skinHud.close();
+		socketSkillHud.close();
 		// Port-only: leaving the map cancels the reverse return map choice.
 		if ( next !== "Map" && reverseScrollHud.mapping() ) reverseScrollHud.close();
 		if ( next !== FORTRESS_WAR_PANEL ) fortressWarHud.close();
@@ -4161,7 +4163,7 @@ export function createUi( ports: UiPorts ) {
 			return true;
 		}
 		const done = marketHud.activate( id, {
-			flexibleGameWindows: experimental.state().saved.flexibleGameWindows,
+			flexibleGameWindows: gameWindows.movable(),
 			market: view?.gameplay?.market,
 			bag: view?.gameplay?.inventory,
 			localName: view?.gameplay?.social?.localName ?? view?.session?.character ?? "",
@@ -4210,10 +4212,7 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function executeSkill( id: number ) {
 		const game = view?.gameplay;
-		// Port-only (SRO_NASRUN, #4384): a worn Spirit's lent skills cast as learned.
-		if ( !game ) return;
-		const castable = game.skills?.includes( id ) || game.spiritSkills?.includes( id );
-		if ( !castable || hud.data()?.tooltipSkills.get( id )?.basicActivity === 0 ) return;
+		if ( !game || !castableSkill( game, id ) || hud.data()?.tooltipSkills.get( id )?.basicActivity === 0 ) return;
 		sendGameplay( { kind: "skill", skillId: id, ...(game.target ? { gid: game.target } : {}) } );
 	}
 	/*
@@ -4894,7 +4893,7 @@ export function createUi( ports: UiPorts ) {
 	*/
 	let arenaPage = 0, arenaPageKey = "", arenaHiddenID = "";
 	// The caravan hire window's filter, page and pending hire (port-only).
-	const caravanHireHud = createCaravanHireHud();
+	const caravanHireHud = createCaravanHireHud( hudCopy );
 	const fellowLoadoutHud = createFellowLoadoutHud();
 	const arenaDiscard = { chestID: "" };
 	/*
@@ -5433,7 +5432,7 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( !experimental.state().saved.flexibleGameWindows ) {
+		if ( !gameWindows.movable() ) {
 			if ( withdrawal.confirming() ) return;
 
 			if ( confirmAbandon && !id.startsWith( "quest-abandon-" ) ) return;
@@ -5658,7 +5657,7 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		const exclusive = !experimental.state().saved.flexibleGameWindows || id === "submit";
+		const exclusive = !gameWindows.movable() || id === "submit";
 		if ( stallHud.prompt() && (exclusive || id.startsWith( "stall-prompt-" )) ) {
 			if ( id === "submit" ) id = "stall-prompt-ok";
 			if ( id === "stall-prompt-ok" || id === "stall-prompt-cancel" ) {
@@ -8443,7 +8442,7 @@ export function createUi( ports: UiPorts ) {
 		*/
 		event( event: UiEvent ) {
 			if ( disposed ) return;
-			const flexible = experimental.state().saved.flexibleGameWindows;
+			const flexible = gameWindows.movable();
 			if ( gameWindows.input( event ) ) {
 				dirty = true;
 				return;
@@ -12010,7 +12009,7 @@ export function createUi( ports: UiPorts ) {
 						return;
 					}
 					if ( item && isAvatarItem( item.typeFlags, item.codename ) ) moveAvatar( true, item.slot );
-					else if ( item && useInventorySlot( item.slot ) ) dirty = true;
+					else if ( item && (socketSkillHud.press( item ) || useInventorySlot( item.slot )) ) dirty = true;
 					return;
 				}
 				if ( event.id.startsWith( "avatar:" ) ) {
@@ -13277,7 +13276,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				phase !== "world" || next.gameplay?.inventoryPending ||
-				!experimental.state().saved.flexibleGameWindows && (next.gameplay?.social?.invitation ||
+				!gameWindows.movable() && (next.gameplay?.social?.invitation ||
 						next.gameplay?.social?.resurrection || next.gameplay?.social?.instance)
 			) {
 				carriedItem = null;
@@ -13744,9 +13743,9 @@ export function createUi( ports: UiPorts ) {
 			const w = next.width, h = next.height, full: UiRect = [ 0, 0, w, h ];
 			const compact = compactHud.layout( w, h, displayClass.coarsePointer );
 			const hudToolsHidden = !!compact && (!!panel || itemMall.isOpen() || !!compact.overlay);
-			const flexible = phase === "world" && experimental.state().saved.flexibleGameWindows;
+			const layers = gameWindows.begin( phase === "world", panel, compact?.bounds ), flexible = !!layers;
 			const drawFrame: UiAuthoredFrame = {
-				gameWindows: gameWindows.begin( flexible, panel ),
+				gameWindows: layers,
 				quads,
 				controls,
 				blocks,
@@ -15449,7 +15448,7 @@ Only the original modal policy retires controls outside the question.
 						paint: frameDraw,
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: jobHonor.state( Date.now() )
-					} );
+					}, hudCopy );
 				}
 				if ( panel === "Temple area Point" ) {
 					drawTempleReputationPanel( drawFrame, {
@@ -15604,10 +15603,10 @@ Only the original modal policy retires controls outside the question.
 					] );
 					closeButton( px + FORTRESS_DUNGEON_WIDTH - 26, py + 10, panelCloseId( FORTRESS_DUNGEON_PANEL ) );
 					const staff = fortressStaffView();
+					const canCreate = staff.holder && fortressGateOperator( staff.member?.role ?? 0 );
 					paintArenaOps( fortressDungeonView( {
 						origin: [ px, py ],
-						context: fortressDungeonHud.context(),
-						canCreate: staff.holder && fortressGateOperator( staff.member?.role ?? 0 ),
+						...fortressDungeonHud.viewState( canCreate ),
 						copy: hudCopy
 					} ) );
 					endWindow( admission );
@@ -15651,7 +15650,7 @@ Only the original modal policy retires controls outside the question.
 							leader: !!social?.leader && social.leader === social.self
 						},
 						now: Date.now()
-					} ) );
+					}, hudCopy ) );
 					closeButton( px + PVP_QUEUE_WIDTH - 26, py + 10, panelCloseId( PVP_QUEUE_PANEL ) );
 					endWindow( admission );
 				}
@@ -15667,7 +15666,7 @@ Only the original modal policy retires controls outside the question.
 						board: pvpDuel?.boards?.[boardState.boardMode] ?? pvpDuel?.board ?? null,
 						mode: boardState.boardMode,
 						page: boardState.boardPage
-					} ) );
+					}, hudCopy ) );
 					closeButton( px + PVP_KINGS_WIDTH - 26, py + 10, panelCloseId( PVP_KINGS_PANEL ) );
 					endWindow( admission );
 				}
@@ -15808,7 +15807,7 @@ Only the original modal policy retires controls outside the question.
 							feed: pvpDuel,
 							now: Date.now(),
 							resultUntil: pvpDuelHud.state().resultUntil
-						} ) );
+						}, hudCopy ) );
 					}
 				}
 				if ( panel === "Collection Book" && hudData ) {
@@ -16801,7 +16800,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
 						hover,
 						filter: experimental.petGearFilterDraft()
-					} );
+					}, hudCopy );
 				}
 				// Port-only, not native (v1.696 interface, #5118): the later option
 				// window, admitted with the later HUD; without it v1.150 draws.
@@ -18153,6 +18152,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						itemSlot( slot, r, true );
 					}
+					const lentSkills: LentSkillView = {
+						cooldowns: game?.skillCooldowns,
+						nowMs: quickslotTime,
+						inspect: experimental.state().saved.touchInspect,
+						skill: id => training.skill( id ),
+						used: id => (hudData.tooltipSkills.get( id )?.basicActivity ?? 0) !== 0,
+						name: skill => localization.text( skill.nameSymbol, skill.name ),
+						iconPath
+					};
 					// 592C50: avatar mode retains the special-dress socket, replaces the
 					// other twelve equipment controls, and swaps buttons 13/14 in place.
 					if ( avatarView ) {
@@ -18204,63 +18212,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// The strip's slot backgrounds show with the Spirit's socket,
 						// empty or filled, as the avatar sockets do: one per lent
 						// skill and at least one (the owner's reference screenshots).
-						const slotBackground = nativeImage( ROOT + "interface/pet/pt_block02.ddj" );
-						if ( spiritShown ) {
-							paths.push( slotBackground );
-							const shownSlots = Math.max( 1, game?.spiritSkills?.length ?? 0 );
-							for ( const x of SPIRIT_SKILL_SLOT_BG_X.slice( 0, shownSlots ) ) {
-								if ( !resources.has( slotBackground ) ) break;
-								rect(
-									[
-										ex + SPIRIT_SKILL_STRIP_RECT[0] + x,
-										ey + SPIRIT_SKILL_STRIP_RECT[1] + SPIRIT_SKILL_SLOT_BG_Y,
-										SPIRIT_SKILL_SLOT_BG_SIZE,
-										SPIRIT_SKILL_SLOT_BG_SIZE
-									],
-									white,
-									slotBackground
-								);
-							}
+						const lent = game?.spiritSkills ?? [],
+							stripY = ey + SPIRIT_SKILL_STRIP_RECT[1] + SPIRIT_SKILL_SLOT_Y;
+						const stripX = SPIRIT_SKILL_SLOT_X.map( x => ex + SPIRIT_SKILL_STRIP_RECT[0] + x );
+						for ( const x of spiritShown ? stripX.slice( 0, Math.max( 1, lent.length ) ) : [] ) {
+							drawLentSkillPlate( drawFrame, x, stripY );
 						}
-						for ( const [index, skillId] of (game?.spiritSkills ?? []).entries() ) {
-							const x = SPIRIT_SKILL_SLOT_X[index];
-							if ( x === undefined ) break;
-							const skill = training.skill( skillId ),
-								r: UiRect = [
-									ex + SPIRIT_SKILL_STRIP_RECT[0] + x,
-									ey + SPIRIT_SKILL_STRIP_RECT[1] + SPIRIT_SKILL_SLOT_Y,
-									SPIRIT_SKILL_SLOT_SIZE,
-									SPIRIT_SKILL_SLOT_SIZE
-								],
-								icon = iconPath( skill?.icon );
-							if ( icon ) {
-								paths.push( icon );
-								if ( resources.has( icon ) ) rect( r, white, icon );
-							}
-							// The cooldown sweep the hotbar and the skill window draw.
-							if ( skill ) {
-								paths.push( ...quickslotTimerPaths() );
-								quads.push(
-									...quickslotCooldownQuads(
-										game?.skillCooldowns ?? [],
-										skill,
-										quickslotTime,
-										r,
-										full
-									).filter( q => resources.has( q.texture ) )
-								);
-							}
-							const active = (hudData.tooltipSkills.get( skillId )?.basicActivity ?? 0) !== 0;
-							controls.push( {
-								id: "skill:" + skillId,
-								label: skill ? localization.text( skill.nameSymbol, skill.name ) : "Spirit skill",
-								rect: r,
-								kind: "button",
-								rightActivate: active,
-								draggable: active,
-								inspect: experimental.state().saved.touchInspect
-							} );
-						}
+						lent.forEach( ( id, i ) => drawLentSkill( drawFrame, lentSkills, id, stripX[i]!, stripY ) );
 						for ( const { type, r } of sockets ) {
 							const item = game?.avatarInventory?.find( i => avatarSocket( i.typeFlags ) === type ),
 								path = nativeImage(
@@ -18344,6 +18302,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const money = moneyPresentation( game.progression.gold );
 						authoredText( { ...bag.GDR_INVENTORY_STA_MONEY!, color: money.color }, bx, by, money.text );
 					}
+					// Last, over the rest of the window.
+					socketSkillHud.draw( drawFrame, game?.inventory ?? [], lentSkills );
 					// Beside a service window the inventory is a companion with its own close
 					// identity. It retains only its own admission: replaying the standalone
 					// window would publish its own panel close beside the service window's.
@@ -19280,7 +19240,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						now: Date.now(),
 						focus,
 						caretVisible
-					} );
+					}, hudCopy );
 				}
 				const macroHud = sroMacroHud.state();
 				if ( macroHud.window !== "none" && game?.sroMacro ) {
@@ -19305,12 +19265,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					};
 					if ( sroMacroHud === recoveryHud ) {
 						const transport = autoPotionEntry( companionPotions.state().draft.transport );
-						drawUnifiedPotion( drawFrame, {
+						drawUnifiedPotion( drawFrame, winDraw, hudCopy, {
 							...macroView,
 							enabled: recoveryEnabled,
 							transportEnabled: transport.enabled,
 							transportPercent: transport.percent
-						}, winDraw );
+						} );
 					} else if (
 						// Keep the fallback grid stationary during a drag while the later skin loads.
 						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||
@@ -19320,7 +19280,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							copy: v1696Copy
 						} )
 					) {
-						drawSroMacro( drawFrame, winDraw, macroView );
+						drawSroMacro( drawFrame, winDraw, macroView, hudCopy );
 					}
 				}
 				const uniqueRank = uniqueRankHud.state();
@@ -19349,7 +19309,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						dirty: uniqueStatusHud.dirty(),
 						hover,
 						serverNowMs: uniqueStatusHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
-					} );
+					}, hudCopy );
 					uniqueStatusHud.noteDrawn( statusView.list );
 					for ( const op of statusView.ops ) {
 						if ( op.kind === "box" ) {
@@ -19421,7 +19381,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						feed,
 						firstRow: uniqueHistoryState.firstRow,
 						serverNowMs: uniqueHistoryHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
-					} );
+					}, hudCopy );
 					uniqueHistoryHud.noteDrawn( historyView.list );
 					for ( const op of historyView.ops ) {
 						if ( op.kind === "box" ) {
@@ -19487,7 +19447,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						board: dynamicRankingState.board,
 						feed,
 						firstRow: dynamicRankingState.firstRow
-					} );
+					}, hudCopy );
 					dynamicRankingHud.noteDrawn( rankingView.list );
 					for ( const op of rankingView.ops ) {
 						if ( op.kind === "box" ) {
@@ -19861,6 +19821,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const firstBlock = Math.round( blockOffset );
 					if ( blockSelected && !rows.includes( blockSelected ) ) blockSelected = "";
 					for ( const node of authoredPaintOrder( page ) ) {
+						if ( COMMUNITY_COUNT_IDS.includes( node.id ) ) continue;
 						if ( node.type === "CIFButton" ) {
 							if ( node.name.endsWith( "BTN_1" ) || node.name.endsWith( "BTN_2" ) ) continue;
 							authoredImage( node, ox, oy );
@@ -19885,12 +19846,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							quads.push( ...out.quads );
 						} else authoredChrome( node, ox, oy );
 					}
-					authoredText(
-						page["GDR_" + prefix + "_BLOCKING_NUMBER"]!,
-						ox,
-						oy,
-						": " + rows.length + (blockTab === 0 ? " / 20" : "")
-					);
+					const blockLimit = blockTab === 0 ? WHISPER_BLOCK_LIMIT : undefined;
+					communityCount( drawFrame, page, ox, oy, rows.length, blockLimit );
 					for (
 						const [suffix, id, disabled] of [ [
 							"BTN_1",
@@ -21189,7 +21146,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( list ) {
 						const page = jobRankPage( list, jobRank.page, hudData.jobExpThresholds, hudCopy );
 						const own = jobContributionSelf( game.job ?? noJob(), jobRank.job, hudCopy );
-						drawJobStandings( drawFrame, JOB_RANK_PANEL, winDraw, jobRank, page, own, list.rows.length );
+						drawJobStandings( drawFrame, JOB_RANK_PANEL, winDraw, jobRank, page, own, hudCopy );
 					}
 				}
 				const academyHonor = panel === ACADEMY_HONOR_PANEL ? academyHud.honor() : null;
@@ -23235,8 +23192,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						Math.min( Math.max( 0, rows.length - FRIEND_VISIBLE_ROWS ), friendOffset )
 					);
 					const first = Math.round( friendOffset ), selected = rows.find( row => row.jid === friendSelected );
-					nativePage( page, gx, gy, [ 12, 22, 41, 42, 43 ] );
-					authoredText( at( 12 ), gx, gy, ": " + rows.length + " / " + FRIEND_LIST_LIMIT );
+					nativePage( page, gx, gy, [ ...COMMUNITY_COUNT_IDS, 22, 41, 42, 43 ] );
+					communityCount( drawFrame, page, gx, gy, rows.length, FRIEND_LIST_LIMIT );
 					authoredLabeledButton( at( 22 ), gx, gy, "friend-sort", hudCopy( at( 22 ).text ) );
 					const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
 					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
@@ -24929,8 +24886,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											id === 102 ?
 											true :
 											self?.grade === 0 && (id !== 105 || guild.level >= 4);
-										authoredButton( node, gx, gy, action, hudCopy( node.text ), !allowed );
-										if ( node.text ) authoredText( node, gx, gy, hudCopy( node.text ) );
+										authoredLabeledButton( node, gx, gy, action, hudCopy( node.text ), !allowed );
 									}
 								}
 							}
@@ -24955,14 +24911,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					windowBox( panel, px, py, 380, 420, frameDraw.portWindowTile() );
 					closeButton( px + 354, py + 10, panelCloseId( "Chat" ) );
 					if ( panel === "Chat" ) {
-						const channels = [ [ 1, "All" ], [ 2, "Whisper" ], [ 4, "Party" ], [ 5, "Guild" ], [
-							11,
-							"Union"
-						] ] as const;
-						channels.forEach( ( [id, name], i ) =>
+						const labels = chatPanelLabels( hudCopy );
+						CHAT_PANEL_CHANNELS.forEach( ( [id, name], i ) =>
 							button(
 								"chat-channel:" + id,
-								name,
+								hudCopy( name ),
 								px + 20 + i * 68,
 								py + 42,
 								64,
@@ -24974,19 +24927,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							line.channel === chatChannel ||
 							(chatChannel === 1 && (line.channel === 3 || line.channel === 6))
 						) ?? [];
-						chatHud.state().chatPage = Math.min(
-							chatHud.state().chatPage,
-							Math.max( 0, Math.ceil( history.length / 7 ) - 1 )
-						);
+						const page = chatHud.state().chatPage;
+						chatHud.state().chatPage = Math.min( page, Math.max( 0, Math.ceil( history.length / 7 ) - 1 ) );
 						const end = history.length - chatHud.state().chatPage * 7,
 							visible = history.slice( Math.max( 0, end - 7 ), end );
 						visible.forEach( ( line, i ) => {
 							const sender = line.name || next.entities.find( e => e.gid === line.gid )?.name ||
-								"Unknown speaker";
+								hudCopy( "UIIT_PORT_CHAT_PANEL_UNKNOWN_SPEAKER" );
+							const speaker = line.outgoing && line.channel === 2 ?
+								tooltipFormat( hudCopy( "UIIT_PORT_CHAT_PANEL_TO" ), sender ) + ": " :
+								sender + ": ";
 							label(
-								`${line.outgoing && line.channel === 2 ? "To " : ""}${sender}: ${
-									chatLinkSpans( line.text, line.links, chatLinksOn() ).text
-								}`,
+								speaker + chatLinkSpans( line.text, line.links, chatLinksOn() ).text,
 								px + 22,
 								py + 78 + i * 22,
 								white,
@@ -24994,8 +24946,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 						} );
 						if ( history.length > 7 ) {
-							button( "chat-older", "Older", px + 22, py + 244, 160, end <= 7 );
-							button( "chat-newer", "Newer", px + 195, py + 244, 160, chatHud.state().chatPage === 0 );
+							button( "chat-older", labels.older, px + 22, py + 244, 160, end <= 7 );
+							button( "chat-newer", labels.newer, px + 195, py + 244, 160, page === 0 );
 						}
 						/*
 						================
@@ -25049,12 +25001,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							}
 						}
 						if ( chatChannel === 2 ) {
-							editBox( "chat-target", "Whisper recipient", chatTarget, py + 280, 127 );
+							editBox( "chat-target", labels.recipient, chatTarget, py + 280, 127 );
 						}
-						editBox( "chat-text", "Chat message", chatText, py + 310, 140 );
+						editBox( "chat-text", labels.message, chatText, py + 310, 140 );
 						button(
 							"chat-send",
-							"Send",
+							labels.send,
 							px + 250,
 							py + 345,
 							108,
@@ -32447,7 +32399,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								cooldowns,
 								shipwreckFrom90,
 								fortress,
-								attackPets
+								attackPets,
+								worn: id.startsWith( "slot:" ) && !!item && item.slot < EQUIPMENT_SLOT_COUNT
 							};
 						if (
 							tooltipMemo && tooltipMemo.item === item && tooltipMemo.skill === skill &&
@@ -32550,7 +32503,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						control.rect,
 						full,
 						( s, strong ) => text.run( s, strong ? 2 : 0 ).width,
-						fittedMacro ? "above" : undefined
+						fittedMacro || control.id === HUNTING_TOGGLE ? "above" : undefined
 					);
 					paths.push( ...bubble.paths );
 					if ( bubble.paths.every( resources.has ) ) {

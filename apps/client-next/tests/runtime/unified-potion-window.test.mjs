@@ -14,6 +14,7 @@ const { defaultMacroSettings } = await import( "../../src/engine/foundation/game
 const { createSroMacroHud } = await import( "../../src/engine/runtime/ui/hud/sro-macro-hud.ts" );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { drawUnifiedPotion } = await import( "../../src/engine/runtime/ui/hud/unified-potion-window.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
 
 function render( companion = false, transportEnabled = false, transportPercent = 1, height = 720 ) {
 	const hud = createSroMacroHud();
@@ -73,7 +74,7 @@ function render( companion = false, transportEnabled = false, transportPercent =
 		hover: null,
 		focus: null
 	};
-	drawUnifiedPotion( frame, {
+	drawUnifiedPotion( frame, paint, createPortCopy(), {
 		hud: hud.state(),
 		live,
 		huntPreferences: saved,
@@ -85,7 +86,7 @@ function render( companion = false, transportEnabled = false, transportPercent =
 		enabled: !companion,
 		transportEnabled,
 		transportPercent
-	}, paint );
+	} );
 	/** @param {string} id */
 	function control( id ) {
 		const found = frame.controls.find( c => c.id === id );

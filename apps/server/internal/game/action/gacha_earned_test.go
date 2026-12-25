@@ -1,12 +1,8 @@
 /*
 ===========================================================================
 
-gacha_earned_test.go - the bound Gacha Cards a Styria win and a flag
-capture pay
-
-Port-only, custom (wave 1 slice 6, gacha_earned.go). With the switch on,
-the Styria winner and the flag's scorer each receive one card bound to
-them. Unique kills use shared ground cards independently of this grant.
+gacha_earned_test.go - bound Gacha Cards from Styria wins and CTF results.
+Unique kills use shared ground cards independently of this grant.
 
 ===========================================================================
 */
@@ -111,10 +107,10 @@ func TestStyriaWinPaysABoundCard(t *testing.T) {
 
 /*
 ================
-TestFlagCapturePaysABoundCard
+TestFlagWarPaysBoundCardsAtFinish
 ================
 */
-func TestFlagCapturePaysABoundCard(t *testing.T) {
+func TestFlagWarPaysBoundCardsAtFinish(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		players := []*enterworld.Character{
 			flagWarPlayer(11, "Alpha", 30), flagWarPlayer(12, "Bravo", 40),
@@ -122,6 +118,7 @@ func TestFlagCapturePaysABoundCard(t *testing.T) {
 		}
 		rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), players...)
 		rig.rt.GachaEarnSources = on
+		rig.rt.FlagWar.ResultCards = true
 		match := rig.startMatch(t, players...)
 		rig.clock.now = time.UnixMilli(match.startMs)
 		bravo := players[1]
@@ -136,9 +133,54 @@ func TestFlagCapturePaysABoundCard(t *testing.T) {
 			t.Fatal("Bravo never scored")
 		}
 
-		got, bound := earnedCards(bravo)
-		if on && (got != 1 || !bound) || !on && got != 0 {
-			t.Fatalf("switch %t: the scorer holds %d cards (bound %t)", on, got, bound)
+		if got, _ := earnedCards(bravo); got != 0 {
+			t.Fatal("capture paid before the result")
+		}
+		match.honor.creditLocked(players[0].ID)
+		events := watchCards(rig.rt)
+		rig.rt.advanceFlagWarMatches(match.endsMs)
+		rig.rt.advanceFlagWarMatches(match.endsMs + 1)
+		for _, p := range players {
+			want := int64(0)
+			if on && (p == bravo || p == players[0]) {
+				want = 1
+				if match.participants[p.ID].team == 1 {
+					want = 3
+				}
+			}
+			if got, bound := earnedCards(p); got != want || got > 0 && !bound {
+				t.Errorf("%s holds %d (bound %t), want %d", p.Name, got, bound, want)
+			}
+		}
+		if on && len(*events) != 4 {
+			t.Fatalf("expected 4 individual cards, got %d", len(*events))
+		}
+	}
+}
+
+/*
+================
+TestFlagWarDrawPaysHumansOnly
+================
+*/
+func TestFlagWarDrawPaysHumansOnly(t *testing.T) {
+	a := flagWarPlayer(11, "Alice", 100)
+	rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), a)
+	rt := rig.rt
+	rt.GachaEarnSources = true
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
+	rt.FlagWarActors = flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
+	rt.FlagWar.ResultCards = true
+	m := rig.startMatch(t, a)
+	m.honor.creditLocked(a.ID)
+	rt.advanceFlagWarMatches(m.endsMs)
+	if got, bound := earnedCards(a); got != 1 || !bound {
+		t.Fatalf("draw paid %d bound %v", got, bound)
+	}
+	for _, bot := range m.bots {
+		if got, _ := earnedCards(bot); got != 0 {
+			t.Fatal("bot paid")
 		}
 	}
 }
@@ -226,5 +268,31 @@ func TestSoOkPoolGainsABoundCard(t *testing.T) {
 	item, err := rt.exchangeGiftItem(card, false)
 	if err != nil || !item.CharacterBound {
 		t.Fatalf("rolled card %+v (%v), want bound", item, err)
+	}
+}
+
+/*
+================
+TestFlagWarCaptureAndResultShareDailyLimit
+================
+*/
+func TestFlagWarCaptureAndResultShareDailyLimit(t *testing.T) {
+	players := []*enterworld.Character{flagWarPlayer(11, "Alice", 100), flagWarPlayer(12, "Bob", 100), flagWarPlayer(13, "C", 100), flagWarPlayer(14, "D", 100)}
+	rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), players...)
+	rt := rig.rt
+	rt.GachaEarnSources = true
+	m := rig.startMatch(t, players...)
+	c := players[0]
+	m.carrierID = c.ID
+	rt.flagWarCompleteChannel(m, 1, &flagWarChannel{characterID: c.ID, name: c.Name}, m.startMs)
+	rt.advanceFlagWarMatches(m.startMs + 1)
+	if n, _ := earnedCards(c); n != 1 {
+		t.Fatalf("default capture paid %d", n)
+	}
+	rt.FlagWar.ResultCards = true
+	rt.advanceFlagWarMatches(m.endsMs)
+	rt.grantFlagWarCards(testDivision, flagWarCardAward{name: c.Name, count: 3})
+	if n, _ := earnedCards(c); n != 3 {
+		t.Fatalf("daily total %d", n)
 	}
 }

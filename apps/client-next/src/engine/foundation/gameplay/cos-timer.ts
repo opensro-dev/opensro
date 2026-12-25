@@ -11,6 +11,7 @@ shape: every other timed entry is kind 1 (6E5D40).
 */
 
 import type { WireFrame } from "@/engine/contracts/network";
+import { COS_STATE_REFRESH_OPCODE } from "@/engine/contracts/opcodes";
 
 // 775F20 (opcode 0x3691) is the COS buff/state refresh. Its subtype byte
 // selects three wire shapes; subtype 3 and 9 both carry an item-keyed window
@@ -85,7 +86,7 @@ cosTimerPacket
 ================
 */
 export function cosTimerPacket( frame: WireFrame, nowMs: number ): CosTimerUpdate | null {
-	if ( frame.opcode !== 0x3691 ) return null;
+	if ( frame.opcode !== COS_STATE_REFRESH_OPCODE ) return null;
 	const p = frame.payload;
 	if ( !p.length ) throw Error( "Empty COS state refresh" );
 	// Subtype 8 and the remain-time arms drive native windows this projection

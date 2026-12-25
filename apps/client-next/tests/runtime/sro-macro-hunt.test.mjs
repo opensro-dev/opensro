@@ -454,7 +454,7 @@ test("hunt group values are not choice indices for range and return", async () =
 	assert.ok( range );
 	assert.ok( ret );
 	assert.deepEqual( range.choices.map( c => c.value ), [ 0, 1, 2, 3, 4 ] );
-	assert.equal( range.choices[0]?.label, "In place" );
+	assert.equal( range.choices[0]?.label, "UIIT_PORT_MACRO_HUNT_RANGE_IN_PLACE" );
 	assert.deepEqual( ret.choices.map( c => c.value ), [ 0, 1, 3, 5, 10 ] );
 });
 

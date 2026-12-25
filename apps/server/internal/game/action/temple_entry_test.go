@@ -84,7 +84,7 @@ func templePopulate(t *testing.T, rt *Runtime, traderHunter, thief, jobless int)
 TestPharaohTempleEntryLimitRefusesTheDominantUnion
 
 Thirty occupied temple characters with a 21/9 trader/hunter split refuse
-a trader at the desert gate with 0x15 and leave the player in the desert.
+a trader at the desert gate with 0x1C2D and leave the player in the desert.
 ================
 */
 func TestPharaohTempleEntryLimitRefusesTheDominantUnion(t *testing.T) {
@@ -207,7 +207,7 @@ func TestPharaohTempleEntryLimitChecksTheThiefSuit(t *testing.T) {
 	destination := simulation.Spawn{RegionID: pharaohtemple.TempleRegionID}
 	templeDress(c, pharaohtemple.SuitThief)
 	if got := rt.templeEntryRefusal(testDivision, c, destination); got != errCodeTempleAssociation {
-		t.Fatalf("dominant thief suit answered %#x, want 0x15", got)
+		t.Fatalf("dominant thief suit answered %#x, want %#x", got, errCodeTempleAssociation)
 	}
 	templeDress(c, pharaohtemple.SuitTrader)
 	if got := rt.templeEntryRefusal(testDivision, c, destination); got != 0 {

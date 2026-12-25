@@ -141,11 +141,29 @@ func earnTestDrops(rt *Runtime, c *enterworld.Character, mob monster.Instance, a
 
 /*
 ================
+TestEarnRowsDropNoSealedRune
+
+The runes are for job equipment, which the port does not have, so no row
+may bring them back (owner 2026-12-25).
+================
+*/
+func TestEarnRowsDropNoSealedRune(t *testing.T) {
+	for _, row := range EarnDropRows {
+		for _, codename := range EarnRowCodenames(row, row.MaxDegree) {
+			if strings.Contains(codename, "RUNE_SEAL") {
+				t.Fatalf("%+v drops %s", row, codename)
+			}
+		}
+	}
+}
+
+/*
+================
 TestDegree9StonesDropFromUniquesOnly
 
 While the shop holds degree 9, a degree 9 unique still drops its stone
-from the row (the runes are not in this tree, so they drop nothing); a
-degree 9 champion has no row; an ordinary pick of the same stone is
+from the row (the damage scrolls are not in this tree, so they drop
+nothing); a degree 9 champion has no row; an ordinary pick of the same stone is
 refused; and with the switch off the unique drops nothing.
 ================
 */

@@ -238,7 +238,7 @@ plus notices, which stay unhighlighted - those never say "has dropped".
 */
 export function isSunDropNoticeText( text: string ): boolean {
 	return text.startsWith( "SEAL OF SUN: " ) ||
-		(text.includes( "(Seal Of Sun)" ) && text.includes( " has dropped " ));
+		(text.includes( "(Seal Of Sun)" ) && text.includes( SEAL_DROP_VERB ));
 }
 
 /*
@@ -276,6 +276,10 @@ row, on by default at the owner's ask; off restores the native beige.
 ================
 */
 export const EVENT_NOTICE_COLOR_ARGB = 0xffff4a4a;
+// Port-only: the words every drop notice carries (server sealDropText).
+const SEAL_DROP_VERB = " has dropped ";
+// Port-only: the lowest "LEGENDARY!" plus (server announcePlusLegendaryAt).
+const LEGENDARY_PLUS = 11;
 
 /*
 ================
@@ -307,7 +311,7 @@ parenthesised seal names none.
 ================
 */
 export function sealDropTierFromText( text: string ): 0 | 1 | 2 | undefined {
-	if ( !text.includes( " has dropped " ) ) return undefined;
+	if ( !text.includes( SEAL_DROP_VERB ) ) return undefined;
 	if ( isSunDropNoticeText( text ) ) return 2;
 	if ( text.includes( "(Seal Of Moon)" ) ) return 1;
 	if ( text.includes( "(Seal Of Star)" ) ) return 0;
@@ -343,6 +347,48 @@ does a seal drop or a shard event on the same channel - neither says
 */
 export function reinforceSuccessNotice( notice: SystemNotice ): boolean {
 	return notice.dropPlus === true && notice.text !== undefined && isReinforceSuccessText( notice.text );
+}
+
+/*
+================
+legendaryPlus
+
+Port-only: the plus a "LEGENDARY!" success reached (server announce.go,
+announcePlusLegendaryAt), or undefined for every other notice. Read off the
+[+N] that ends the line, because an over-long line gives up its lead word.
+================
+*/
+export function legendaryPlus( notice: SystemNotice ): number | undefined {
+	const plus = reinforceSuccessNotice( notice ) ? reachedPlus( notice.text ) : undefined;
+	return plus !== undefined && plus >= LEGENDARY_PLUS ? plus : undefined;
+}
+
+/*
+================
+outshoneByPlus
+
+Port-only (owner, 2026-12-25): whether a notice must not take the banner from
+a legendary success at plus: a lower success, any failed or broken item, or an
+item drop. Every other notice still may.
+================
+*/
+export function outshoneByPlus( notice: SystemNotice, plus: number ): boolean {
+	if ( notice.itemBreak ) return true;
+	if ( !notice.dropPlus || !notice.text ) return false;
+	if ( reinforceSuccessNotice( notice ) ) return (reachedPlus( notice.text ) ?? 0) < plus;
+	return !notice.shardEvent && notice.text.includes( SEAL_DROP_VERB );
+}
+
+/*
+================
+reachedPlus
+
+The plus a success line ends with: ">> to [+12]."
+================
+*/
+function reachedPlus( text: string | undefined ): number | undefined {
+	const digits = text && />> to \[\+(\d+)\]\.$/.exec( text )?.[1];
+	return digits ? Number( digits ) : undefined;
 }
 
 /*

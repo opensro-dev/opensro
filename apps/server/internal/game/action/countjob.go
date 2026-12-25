@@ -261,7 +261,7 @@ func (rt *Runtime) runLimitedUse(division string, c *enterworld.Character, ref *
 		}
 		// The same reverse handler as the bag's scroll: its
 		// world tests run ahead of the shared checks.
-		if reverseWorldRefused(c, result) {
+		if rt.reverseWorldRefused(division, c, result) {
 			return false
 		}
 		duration, ok := returnScrollDuration(ref)

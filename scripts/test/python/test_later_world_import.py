@@ -503,7 +503,7 @@ class MissingExportTest(unittest.TestCase):
 		message = str(refusal.exception)
 		self.assertIn(f"{flag} is on, but {env} is not set", message)
 		self.assertIn("not in the repository or a public clone", message)
-		self.assertIn(f"turn {flag} off in apps/server/config/shard-settings.json", message)
+		self.assertIn(f"turn {flag} off in the build's environment", message)
 
 	def test_a_nest_driven_world_refuses_before_its_pins(self):
 		spec = jupiter.SPEC

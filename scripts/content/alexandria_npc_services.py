@@ -30,12 +30,6 @@ IDENTITY_TABLES = {"refshopgroup.txt", "refshop.txt", "refshoptabgroup.txt", "re
 RESTORED_STORE_NPCS = {"NPC_SD_M_AREA_ACCESSORY", "NPC_SD_T_AREA_ACCESSORY"}
 GOODS_TAB = 2
 GOODS_SLOT = 4
-# Items the port has no use for yet, by code prefix, with the issue that
-# brings the use: a package of nothing else waits instead of selling a
-# dead item. The socket stones stay parked although the server can set
-# them (#3911): what un-parks them is the slice that stages and grants
-# their skills, so no build sells a stone that does nothing.
-PENDING_USE = {"ITEM_ETC_SOCKET_STONE_": "#3911 socket alchemy"}
 
 
 # ================
@@ -104,9 +98,7 @@ def merge_shops(native, later, item_codes, npc_codes):
 			scraps[row[2]].append(row)
 	packages = {r[3] for r in goods}
 	missing = {code: sorted({r[3] for r in scraps[code]} - item_codes) for code in packages}
-	pending = {code: reason for code in packages for prefix, reason in PENDING_USE.items()
-		if scraps[code] and all(r[3].startswith(prefix) for r in scraps[code])}
-	allowed = {code for code in packages if scraps[code] and not missing[code] and code not in pending}
+	allowed = {code for code in packages if scraps[code] and not missing[code]}
 	native_packages = {r[3] for r in base["refpackageitem.txt"] if len(r) > 3}
 	selected["refshopgoods.txt"], slots = unique_slots([r for r in goods if r[3] in allowed])
 	for name in ("refpackageitem.txt", "refscrapofpackageitem.txt", "refpricepolicyofitem.txt", "refconditiontosellpackageitem.txt", "refrewardpolicytosellpackageitem.txt"):
@@ -138,7 +130,6 @@ def merge_shops(native, later, item_codes, npc_codes):
 		counts[name] = len(added)
 	return merged, {
 		"added": counts, "deferredPackages": {k: v for k, v in sorted(missing.items()) if v}, "packages": len(allowed), "goodsSlots": slots,
-		"pendingUse": dict(sorted(pending.items())),
 		"unpayablePrices": {code: sorted(devices) for code, devices in sorted(unpayable.items()) if code in packages},
 	}
 

@@ -12,6 +12,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/pk"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
@@ -58,11 +59,13 @@ func TestFlagWarRevivalWaitAndDelivery(t *testing.T) {
 		t.Fatal("revived early")
 	}
 	f.rig.clock.now = f.rig.clock.now.Add(time.Millisecond)
+	delete(f.rig.pushed, c.Name)
 	out := rt.advanceFlagWarMatches(f.rig.clock.NowMs())
-	self, peers := false, false
+	frames := f.rig.pushed[c.Name]
+	self, peers := len(frames) > 0 && frames[0].Opcode == enterworld.OpcodeResetClient, false
 	for _, batch := range out {
 		if batch.OnlyCharacterID == c.ID && len(batch.Frames) > 0 {
-			self = true
+			t.Fatal("camp reset also sent as ordinary tick frames")
 		}
 		if batch.ExceptCharacterID == c.ID && batch.SourceGID == enterworld.ObjectIDForCharacter(c) {
 			peers = true
@@ -105,5 +108,55 @@ func TestFlagWarRevivalLapses(t *testing.T) {
 				t.Fatal("stale camp return")
 			}
 		})
+	}
+}
+
+func TestFlagWarBotRevivesInCamp(t *testing.T) {
+	human := flagWarPlayer(11, "Alice", 100)
+	rig := newFlagWarMatchRuntime(t, human)
+	rt := rig.rt
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
+	rt.FlagWarActors = flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
+	m := rig.startMatch(t, human)
+	c := m.bots[0]
+	p := m.participants[c.ID]
+	p.bot.waypoint = 4
+	at := flagWarPoint(978, -340)
+	rig.movePlayer(c, at)
+	c.CurrentHP, c.CurrentMP = testInt64(0), testInt64(0)
+	now := m.startMs + 20000
+	rig.clock.now = time.UnixMilli(now)
+	rt.runFlagWarBots(m, now)
+	if !p.bot.dead || p.reviveAt != now+flagWarReviveDelayMs {
+		t.Fatal("bot did not wait for revival")
+	}
+	if out := rt.flagWarReviveDue(m, p.reviveAt-1); len(out) != 0 || enterworld.CharacterAlive(c) {
+		t.Fatal("bot revived early")
+	}
+	rig.clock.now = time.UnixMilli(p.reviveAt)
+	out := rt.flagWarReviveDue(m, rig.clock.NowMs())
+	if !enterworld.CharacterAlive(c) || rt.LiveSpawnFor(testDivision, c) != p.camp {
+		t.Fatalf("bot alive=%v at %+v, want camp %+v", enterworld.CharacterAlive(c), rt.LiveSpawnFor(testDivision, c), p.camp)
+	}
+	seen, corrected := false, false
+	for _, batch := range out {
+		for _, f := range batch.Frames {
+			switch f.Opcode {
+			case wire.OpObjectSourceCorrection:
+				corrected = true
+			case simulation.OpMovementAck, enterworld.OpcodeResetClient, wire.OpSingleObjectSpawn, wire.OpObjectDespawn:
+				t.Fatalf("unexpected respawn frame: %x", f.Opcode)
+			case wire.OpObjectStateRefresh:
+				seen = true
+			}
+		}
+	}
+	if !seen || !corrected {
+		t.Fatal("missing peer revival")
+	}
+	rt.runFlagWarBots(m, rig.clock.NowMs())
+	if p.bot.dead || p.bot.waypoint != 0 || rt.LiveSpawnFor(testDivision, c) != p.camp {
+		t.Fatal("revival did not restart the route from camp")
 	}
 }

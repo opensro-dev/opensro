@@ -27,7 +27,6 @@ package catalogue
 
 import (
 	"os"
-	"strings"
 
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/nasrun"
@@ -43,10 +42,6 @@ const (
 	extraSourceTombKey = "tomb-key"
 	extraSourceEvent   = "event"
 )
-
-// templeSpeciesPrefix names the Forgotten World's own species (monster
-// admitTemple): a unique of it is the band's boss.
-const templeSpeciesPrefix = "MOB_GOD_"
 
 var killExtraSourceEnum = []string{extraSourceEarn, extraSourceLucky, extraSourceTombKey, extraSourceEvent}
 
@@ -148,7 +143,7 @@ func killExtras(ref monster.MonsterRef, grade uint8, rules KillExtraRules, itemI
 appendExtra
 
 Adds an extra whose item the tree holds: the planner drops nothing for
-a codename the item tree lacks (the runes before the Styria import).
+a codename the item tree lacks (a build without the damage scrolls).
 ================
 */
 func appendExtra(out []KillExtra, extra KillExtra) []KillExtra {
@@ -169,7 +164,7 @@ band's worlds, so its level names the same band.
 ================
 */
 func fgwBandTop(ref monster.MonsterRef) int {
-	if !strings.HasPrefix(ref.Codename, templeSpeciesPrefix) {
+	if !monster.IsTempleSpecies(ref.Codename) {
 		return 0
 	}
 	top, _ := temple.BandTopOfLevel(int(ref.Level))

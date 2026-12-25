@@ -162,7 +162,7 @@ func TestPvpDuelMonstersLeaveFightersBe(t *testing.T) {
 		return result, enterworld.CurrentHP(c) < before
 	}
 	splashed := func() bool {
-		for _, victim := range rt.monsterAreaCandidates(monsterStrikeInput{division: testDivision, instance: m, now: clock.NowMs()}) {
+		for _, victim := range rt.monsterAreaCandidates(monsterStrikeInput{division: testDivision, instance: m, now: clock.NowMs()}, rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs()), 0) {
 			if victim.gid == gid {
 				return true
 			}

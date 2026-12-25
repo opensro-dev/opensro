@@ -35,6 +35,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // EnvQinShiTomb gates Qin-Shi Emperor Tomb Floor 1-4 monsters, skills and
@@ -175,6 +176,21 @@ textdataDir when available.
 */
 func loadQinShiTombRefs(textdataDir string) map[uint32]MonsterRef {
 	return parseMonsterRefTables(textdataDir, [][][]string{SplitTabbedText(qinshiTombCharacterDataTSV)})
+}
+
+// qinShiTombKinds is the overlay's references, parsed once for IsQinShiTombKind.
+var qinShiTombKinds = sync.OnceValue(func() map[uint32]MonsterRef { return loadQinShiTombRefs("") })
+
+/*
+================
+IsQinShiTombKind
+
+Reports whether the reference is one the tomb overlay owns.
+================
+*/
+func IsQinShiTombKind(refObjID uint32) bool {
+	_, ok := qinShiTombKinds()[refObjID]
+	return ok
 }
 
 /*

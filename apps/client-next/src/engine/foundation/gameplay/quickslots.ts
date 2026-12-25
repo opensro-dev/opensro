@@ -8,7 +8,8 @@ current state; dragging references never moves items or grants skills.
 
 ===========================================================================
 */
-import { itemActivation } from "./item-activation";
+import { EQUIPMENT_SLOT_COUNT, itemActivation } from "./item-activation";
+import { castableSkill } from "./lent-skills";
 import { QUICK_SLOT_BINDING_OPCODE } from "@/engine/contracts/opcodes";
 
 export const TRACE_ACTION_ID = 1003;
@@ -24,7 +25,6 @@ export const PET_SKILL_SHORTCUT_BASE = 0xf00000;
 const COS_COMMAND_LAST = 6;
 const HOTBAR_PAGE_COUNT = 4;
 const HOTBAR_PAGE_SLOTS = 10;
-const EQUIPMENT_SLOT_COUNT = 13;
 // Inventory move addresses are bytes; the live capacity narrows this wire bound.
 export const MAX_INVENTORY_SLOT_COUNT = 256;
 const QUICK_SLOT_COUNT = 51;
@@ -137,7 +137,7 @@ export function quickSlotCommand(
 		}
 		return command;
 	}
-	if ( row.kind === 0x49 && state.skills?.includes( row.payload ) ) {
+	if ( row.kind === 0x49 && castableSkill( state, row.payload ) ) {
 		return { kind: "skill", skillId: row.payload, ...(state.target ? { gid: state.target } : {}) };
 	}
 	if ( row.kind === 0x4a ) {
@@ -270,9 +270,7 @@ export function quickSlotDrag(
 	}
 	if ( source.startsWith( "skill:" ) ) {
 		const id = Number( source.slice( 6 ) );
-		// A worn Spirit's lent skill binds as a learned one (#4384).
-		const castable = state.skills?.includes( id ) || state.spiritSkills?.includes( id );
-		return castable ? quickSlot( { slot, kind: 0x49, payload: id }, slotCount ) : null;
+		return castableSkill( state, id ) ? quickSlot( { slot, kind: 0x49, payload: id }, slotCount ) : null;
 	}
 	if ( source.startsWith( "pet-skill:" ) ) {
 		const id = Number( source.slice( 10 ) );

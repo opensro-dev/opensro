@@ -66,6 +66,17 @@ func TestFlagWarBracketCodenamesResolveInShippedData(t *testing.T) {
 	}
 	rig.rt.advanceFlagWarMatches(match.startMs + 1)
 	for side, gid := range match.keyMonsterGid {
+		room := state.CombatCandidatesInPopulation(match.division, match.lease, flagWarMonsterAnchors[side], 301, match.startMs, false)
+		if len(room) != flagWarMonstersPerSide {
+			t.Fatalf("side %d fielded %d monsters, want %d", side, len(room), flagWarMonstersPerSide)
+		}
+		carrier := false
+		for _, mob := range room {
+			carrier = carrier || mob.Gid == gid
+		}
+		if !carrier {
+			t.Fatalf("side %d key carrier %d outside its room", side, gid)
+		}
 		hp, _ := state.CurrentHP(match.division, gid)
 		if hit, ok := state.ApplyDamage(match.division, gid, hp); !ok || !hit.Fatal {
 			t.Fatalf("side %d cannot kill its carrier %d", side, gid)
@@ -436,4 +447,42 @@ func TestFlagWarSelectRacesTheTick(t *testing.T) {
 		unlock()
 	}
 	<-done
+}
+
+func TestFlagWarOrdinaryKillsGrantTrophies(t *testing.T) {
+	alice, bravo := flagWarPlayer(11, "Alice", 100), flagWarPlayer(12, "Bravo", 100)
+	rig := newFlagWarMatchRuntimeWithItems(t, shippedItems(t), alice, bravo)
+	rt := rig.rt
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
+	rt.FlagWarActors = flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
+	m := rig.startMatch(t, alice, bravo)
+	rt.recordFlagWarDeath(testDivision, bravo, alice, m.startMs+1)
+	if len(m.pendingMints) != 0 {
+		t.Fatal("ordinary kills paid by default")
+	}
+	rt.FlagWar.KillTrophies = true
+	ally, enemy := m.bots[0], m.bots[1]
+	now := m.startMs + 1000
+	unlock := rt.lockDivision(testDivision)
+	for _, victim := range []*enterworld.Character{bravo, enemy} {
+		rt.playerStruckFrames(testDivision, victim, playerStruck{fatal: true, killer: alice}, now)
+	}
+	unlock()
+	if m.flagLive || !m.poles[0] || m.carrierID != 0 {
+		t.Fatal("ordinary kill disturbed the flag")
+	}
+	rt.advanceFlagWarMatches(now + 1)
+	rt.advanceFlagWarMatches(now + 2)
+	if got := flagWarTrophies(alice); got != 1 {
+		t.Fatalf("human and bot kills yielded %d trophies, want only the human kill's 1", got)
+	}
+	rt.recordFlagWarDeath(testDivision, ally, alice, now+3)
+	rt.recordFlagWarDeath(testDivision, enemy, ally, now+3)
+	rt.recordFlagWarDeath(testDivision, enemy, nil, now+3)
+	m.practice = true
+	rt.recordFlagWarDeath(testDivision, bravo, alice, now+3)
+	if len(m.pendingMints) != 0 {
+		t.Fatalf("unexpected trophies %v", m.pendingMints)
+	}
 }

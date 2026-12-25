@@ -57,8 +57,12 @@ const FOOTER_HEIGHT = 16;
 const SAVE_TOP = FOOTER_TOP - 4;
 const SAVE_HEIGHT = 24;
 export const UNIQUE_STATUS_HEIGHT = SAVE_TOP + SAVE_HEIGHT + 14;
-// The status column's words (uniqueStatusState).
-const STATE_LABELS = { alive: "Alive", dead: "Dead", waiting: "Waiting" } as const;
+// The status column's words (uniqueStatusState), as keys.
+const STATE_LABELS = {
+	alive: "UIIT_PORT_UNIQUE_STATUS_ALIVE",
+	dead: "UIIT_PORT_UNIQUE_STATUS_DEAD",
+	waiting: "UIIT_PORT_UNIQUE_STATUS_WAITING"
+} as const;
 
 // [left, width, hAlign] of the name, level, status, died and killer columns.
 const COLUMNS = [
@@ -70,10 +74,10 @@ const COLUMNS = [
 ] as const;
 
 const TABS = [
-	[ "all", "All" ],
-	[ "alive", "Alive" ],
-	[ "dead", "Dead" ],
-	[ "notify", "Notify list" ]
+	[ "all", "UIIT_PORT_UNIQUE_STATUS_ALL" ],
+	[ "alive", STATE_LABELS.alive ],
+	[ "dead", STATE_LABELS.dead ],
+	[ "notify", "UIIT_PORT_UNIQUE_STATUS_NOTIFY_LIST" ]
 ] as const;
 
 /*
@@ -164,7 +168,10 @@ The whole window as operations, tabs first and the Save last. The
 first row is clamped here so the list never scrolls past its end.
 ================
 */
-export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusView {
+export function uniqueStatusView(
+	input: UniqueStatusViewInput,
+	copy: ( key: string ) => string
+): UniqueStatusView {
 	const px = input.origin[0], py = input.origin[1];
 	const rows = input.feed ? uniqueStatusRows( input.feed.rows, input.tab, input.draft.refs ) : [];
 	const firstRow = Math.min( input.firstRow, Math.max( 0, rows.length - UNIQUE_STATUS_PAGE_ROWS ) );
@@ -185,10 +192,11 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 
 	ops.push( {
 		kind: "box",
-		title: "Unique Status",
+		title: copy( "UIIT_PORT_UNIQUE_STATUS_TITLE" ),
 		rect: [ px, py, UNIQUE_STATUS_WIDTH, UNIQUE_STATUS_HEIGHT ]
 	} );
-	TABS.forEach( ( [tab, label], i ) => {
+	TABS.forEach( ( [tab, key], i ) => {
+		const label = copy( key );
 		ops.push( {
 			kind: "button",
 			id: "unique-status-tab:" + tab,
@@ -198,7 +206,17 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 			selected: input.tab === tab
 		} );
 	} );
-	cells( [ "Unique", "Lv", "Status", "Died", "Killed by" ], py + HEAD_TOP, HEADER );
+	cells(
+		[
+			copy( "UIIT_STT_MOB_UNIQUE" ),
+			copy( "UIIT_STT_LEVEL_LV" ),
+			copy( "UIIT_PORT_UNIQUE_STATUS_STATUS" ),
+			copy( "UIIT_PORT_UNIQUE_STATUS_DIED" ),
+			copy( "UIIT_PORT_UNIQUE_HISTORY_KILLED_BY" )
+		],
+		py + HEAD_TOP,
+		HEADER
+	);
 	ops.push( {
 		kind: "rect",
 		rect: [ px + 10, py + LIST_TOP - 3, UNIQUE_STATUS_WIDTH - 20, 1 ],
@@ -232,9 +250,11 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 			[
 				row.name,
 				String( row.level ),
-				STATE_LABELS[uniqueStatusState( row )],
+				copy( STATE_LABELS[uniqueStatusState( row )] ),
 				!row.alive && row.diedAtMs > 0 ?
-					`${uniqueStatusClock( row.diedAtMs )} (${uniqueStatusAgo( row.diedAtMs, input.serverNowMs )})` :
+					`${uniqueStatusClock( row.diedAtMs )} (${
+						uniqueStatusAgo( row.diedAtMs, input.serverNowMs, copy )
+					})` :
 					"-",
 				// The killer belongs to the death the Died column shows: a
 				// respawned unique keeps its last kill on record, but its
@@ -248,7 +268,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 	if ( !input.feed ) {
 		ops.push( {
 			kind: "text",
-			value: "No unique states yet - the shard's feed may be off.",
+			value: copy( "UIIT_PORT_UNIQUE_STATUS_EMPTY" ),
 			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_STATUS_WIDTH - 28, 20 ],
 			color: HEADER,
 			hAlign: 1,
@@ -257,7 +277,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 	} else if ( rows.length === 0 ) {
 		ops.push( {
 			kind: "text",
-			value: "Nothing on this tab.",
+			value: copy( "UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB" ),
 			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_STATUS_WIDTH - 28, 20 ],
 			color: HEADER,
 			hAlign: 1,
@@ -279,11 +299,12 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 	}
 
 	const toggles = [
-		[ "unique-status-spawns", "When it appears", input.draft.spawns ],
-		[ "unique-status-deaths", "Also when it dies", input.draft.deathsToo ],
-		[ "unique-status-browser", "Browser notifications", input.draft.browser ]
+		[ "unique-status-spawns", "UIIT_PORT_UNIQUE_STATUS_SPAWNS", input.draft.spawns ],
+		[ "unique-status-deaths", "UIIT_PORT_UNIQUE_STATUS_DEATHS", input.draft.deathsToo ],
+		[ "unique-status-browser", "UIIT_PORT_UNIQUE_STATUS_BROWSER", input.draft.browser ]
 	] as const;
-	toggles.forEach( ( [id, label, on], i ) => {
+	toggles.forEach( ( [id, key, on], i ) => {
+		const label = copy( key );
 		const top = py + TOGGLES_TOP + i * TOGGLE_PITCH;
 		ops.push( { kind: "image", path: on ? CHECK_ON : CHECK_OFF, rect: [ px + 16, top + 2, 16, 16 ] } );
 		ops.push( {
@@ -298,7 +319,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 	} );
 	ops.push( {
 		kind: "text",
-		value: "Times are server time.",
+		value: copy( "UIIT_PORT_UNIQUE_HISTORY_FOOTER" ),
 		rect: [ px + 14, py + FOOTER_TOP, 240, FOOTER_HEIGHT ],
 		color: HEADER,
 		hAlign: 0,
@@ -307,7 +328,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 	ops.push( {
 		kind: "button",
 		id: "unique-status-save",
-		label: "Save",
+		label: copy( "UIIT_PORT_UNIQUE_STATUS_SAVE" ),
 		rect: [ px + UNIQUE_STATUS_WIDTH - 134, py + SAVE_TOP, 120, SAVE_HEIGHT ],
 		disabled: !input.dirty,
 		selected: false

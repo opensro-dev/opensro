@@ -2,10 +2,29 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/lent-skill-slot.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [ "has" ]
+		},
+		{
 			"consumer": "src/engine/runtime/characters/characters.ts",
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": [
 				"motion"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/pickup-nearest.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"functions": [
+				"callback:nearestPickable:3"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/select-nearest.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"functions": [
+				"eligible"
 			]
 		},
 		{
@@ -29,6 +48,11 @@
 			"consumer": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
@@ -92,6 +116,37 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/unique-history-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/unique-status.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/chat-panel-copy.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The chat panel hands its own words the HUD's text lookup."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/job-honor.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The Job Honor window's job and tier words are keys the HUD resolves."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/unique-status-view.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]
 		},
@@ -325,13 +380,33 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
-			"provider": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"provider": "src/engine/runtime/ui/hud/pvp-duel-overlay.ts",
 			"functions": ["pvpDuelOverlayBottom"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-overlay.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
 			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/community-count.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/community-count.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run", "quads"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
@@ -4911,7 +4986,8 @@
 			"consumer": "src/engine/runtime/ui/frame/game-windows.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
-				"activate"
+				"activate",
+				"callback:createGameWindows:0"
 			]
 		},
 		{
@@ -4933,13 +5009,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/sro-macro-window.ts",
-			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
-			"functions": [
-				"drawPotionSliders"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/v1696-macro-window.ts",
 			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
 			"functions": [
@@ -4956,6 +5025,7 @@
 				"createGameWindows",
 				"input",
 				"markWindow",
+				"movable",
 				"prepend",
 				"promptInput",
 				"publish"
@@ -6287,12 +6357,28 @@
 			"reason": "The opacity renderer draws the option tile and button faces through the frame's resource owner."
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/dynamic-ranking-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The UI supplies the localized captions of the Dynamic Ranking window."
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
 				"quads"
 			],
 			"reason": "The opacity renderer lays the window's text quads through the frame's text owner."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The UI supplies the localized captions of the Job Honor window."
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/temple-reputation-window.ts",

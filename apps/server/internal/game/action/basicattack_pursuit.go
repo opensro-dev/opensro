@@ -240,7 +240,12 @@ func (rt *Runtime) enterBasicAttackRange(
 		state := rt.Worlds.Update(worldKey,
 			func() simulation.WorldState { return simulation.SeedWorldState(character) },
 			func(current *simulation.WorldState) {
-				current.SettleLive(rt.rangeEntrySettleMs(*current, target, nowMs))
+				// CTF actors must spend the entire walk at their actual run speed.
+				settle := nowMs
+				if !snapshot.RuntimeOnly || current.Spawn.RegionID != flagWarArenaRegionID {
+					settle = rt.rangeEntrySettleMs(*current, target, nowMs)
+				}
+				current.SettleLive(settle)
 				if nextHeading, ok := simulation.HeadingFromMovement(current.Spawn, target); ok {
 					current.Spawn.Angle = nextHeading
 				}

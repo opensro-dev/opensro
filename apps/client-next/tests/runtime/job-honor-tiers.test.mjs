@@ -11,6 +11,7 @@ draws exactly the untitled stack.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { jobHonorTestCopy as copy } from "../helpers/job-honor-copy.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -114,7 +115,7 @@ only the fields the overhead rows consult.
 ================
 */
 function layoutFor( entity, game ) {
-	return overheadLayout( entity, local, /** @type {any} */ (game), options );
+	return overheadLayout( entity, local, /** @type {any} */ (game), options, copy );
 }
 
 test("a rostered player carries the tier's coloured title, adding no row", () => {

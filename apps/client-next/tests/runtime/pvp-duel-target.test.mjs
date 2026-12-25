@@ -21,7 +21,7 @@ const { experimentalOptions } = await import( "../../src/engine/foundation/ui/ex
 const SIZES = [ [ 1024, 768 ], [ 1920, 1080 ] ];
 // The target window's frame art and its native top (target-window-hud.ts).
 const TARGET_FRAME = "/ifcommon/window_all.texture", NATIVE_TOP = 7;
-// The pill (pvp-duel-view.ts): its top, height and the gap under it.
+// The pill (pvp-duel-overlay.ts): its top, height and the gap under it.
 const PILL_TOP = 6, PILL_HEIGHT = 50, GAP = 4;
 const SETTLE_STEPS = 40, STEP_MS = 50;
 const WAITED_MS = 42_000, ESTIMATE_MS = 60_000;

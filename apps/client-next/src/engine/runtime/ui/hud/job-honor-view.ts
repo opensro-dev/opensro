@@ -17,6 +17,7 @@ import type { JobHonorFeed } from "@/engine/contracts/job-honor";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import type { WindowPaint, UiFrame } from "../frame/frame-contract";
 import {
 	honorCountdownText,
@@ -102,6 +103,7 @@ export interface JobHonorViewInput {
 	readonly origin: readonly [number, number];
 	readonly tile: string;
 	readonly state: JobHonorViewState;
+	readonly copy: ( key: string ) => string;
 }
 
 /*
@@ -118,6 +120,7 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 	const [ox, oy] = input.origin;
 	const state = input.state;
 	const feed = state.feed;
+	const copy = input.copy;
 
 	/*
  ================
@@ -153,32 +156,40 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 	if ( input.tile ) {
 		ops.push( { kind: "tile", path: input.tile, rect: [ ox + 16, oy + 44, JOB_HONOR_WIDTH - 32, 106 ] } );
 	}
-	text( "My Job Honor", [ ox + 28, oy + 52, 300, 14 ], GOLD );
+	text( copy( "UIIT_PORT_JOB_HONOR_MY_HONOR" ), [ ox + 28, oy + 52, 300, 14 ], GOLD );
 	if ( !feed ) {
-		text( "Waiting for the ranking...", [ ox + 28, oy + 96, JOB_HONOR_WIDTH - 56, 14 ], WHITE, 1 );
+		text( copy( "UIIT_PORT_JOB_HONOR_WAITING" ), [ ox + 28, oy + 96, JOB_HONOR_WIDTH - 56, 14 ], WHITE, 1 );
 	} else if ( !feed.own.present ) {
-		text( "You are not in this ranking.", [ ox + 28, oy + 96, JOB_HONOR_WIDTH - 56, 14 ], WHITE, 1 );
+		text( copy( "UIIT_PORT_JOB_HONOR_NOT_RANKED" ), [ ox + 28, oy + 96, JOB_HONOR_WIDTH - 56, 14 ], WHITE, 1 );
 	} else {
 		const own = feed.own;
 		text(
-			`Today ${honorToday( feed )} points - daily cap left ${own.capLeft}`,
+			tooltipFormat( copy( "UIIT_PORT_JOB_HONOR_TODAY" ), honorToday( feed ), own.capLeft ),
 			[ ox + 28, oy + 72, JOB_HONOR_WIDTH - 56, 13 ],
 			WHITE
 		);
 		text(
-			"This month: " + honorMonthText( feed ),
+			tooltipFormat( copy( "UIIT_PORT_JOB_HONOR_THIS_MONTH" ), honorMonthText( feed, copy ) ),
 			[ ox + 28, oy + 88, JOB_HONOR_WIDTH - 56, 13 ],
 			WHITE
 		);
 		text(
-			own.place > 0 ? "Place #" + own.place + " (" + jobName( own.job ) + ")" : "You are not in this ranking.",
+			own.place > 0 ?
+				tooltipFormat( copy( "UIIT_PORT_JOB_HONOR_PLACE" ), own.place, copy( jobName( own.job ) ) ) :
+				copy( "UIIT_PORT_JOB_HONOR_NOT_RANKED" ),
 			[ ox + 28, oy + 104, JOB_HONOR_WIDTH - 56, 13 ],
 			own.place > 0 ? WHITE : GOLD
 		);
+		const countdown = honorCountdownText( feed, state.serverNowMs );
 		text(
-			"Tier " + tierName( own.tier ) +
-				(own.tonight !== own.tier ? " - " + tierName( own.tonight ) + " after tonight" : "") +
-				" · Tiers change 05:00 (" + honorCountdownText( feed, state.serverNowMs ) + ")",
+			own.tonight !== own.tier ?
+				tooltipFormat(
+					copy( "UIIT_PORT_JOB_HONOR_TIER_NEXT" ),
+					copy( tierName( own.tier ) ),
+					copy( tierName( own.tonight ) ),
+					countdown
+				) :
+				tooltipFormat( copy( "UIIT_PORT_JOB_HONOR_TIER_ONLY" ), copy( tierName( own.tier ) ), countdown ),
 			[ ox + 28, oy + 120, JOB_HONOR_WIDTH - 56, 13 ],
 			DIM
 		);
@@ -187,30 +198,30 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 	JOB_HONOR_TABS.forEach( ( tab, index ) => {
 		button(
 			"job-honor-tab:" + tab.id,
-			tab.label,
+			copy( tab.label ),
 			[ ox + 28 + index * 96, oy + 160, 88, 22 ],
 			state.tab === tab.id
 		);
 	} );
 	button(
 		"job-honor-period:current",
-		"Current",
+		copy( "UIIT_PORT_JOB_HONOR_CURRENT" ),
 		[ ox + JOB_HONOR_WIDTH - 196, oy + 160, 80, 22 ],
 		state.period === "current"
 	);
 	button(
 		"job-honor-period:previous",
-		"Previous",
+		copy( "UIIT_PORT_PREVIOUS" ),
 		[ ox + JOB_HONOR_WIDTH - 108, oy + 160, 80, 22 ],
 		state.period === "previous"
 	);
 
 	const headY = oy + 192;
-	text( "#", [ ox + 28, headY, 28, 13 ], DIM );
-	text( "Name", [ ox + 60, headY, 190, 13 ], DIM );
-	text( "Job", [ ox + 254, headY, 70, 13 ], DIM );
-	text( "Points", [ ox + 328, headY, 70, 13 ], DIM, 2 );
-	text( "Tier", [ ox + 402, headY, 130, 13 ], DIM );
+	text( copy( "UIIT_PORT_JOB_HONOR_COL_RANK" ), [ ox + 28, headY, 28, 13 ], DIM );
+	text( copy( "UIIT_STT_TITLE" ), [ ox + 60, headY, 190, 13 ], DIM );
+	text( copy( "UIIT_PORT_JOB_HONOR_COL_JOB" ), [ ox + 254, headY, 70, 13 ], DIM );
+	text( copy( "UIIT_PORT_JOB_HONOR_COL_POINTS" ), [ ox + 328, headY, 70, 13 ], DIM, 2 );
+	text( copy( "UIIT_PORT_JOB_HONOR_COL_TIER" ), [ ox + 402, headY, 130, 13 ], DIM );
 
 	const rows = feed ? honorRows( feed, state.tab, state.period ) : [];
 	const pages = Math.max( 1, Math.ceil( rows.length / JOB_HONOR_ROWS ) );
@@ -220,17 +231,22 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 		const y = oy + 212 + index * 20;
 		text( String( page * JOB_HONOR_ROWS + index + 1 ), [ ox + 28, y, 28, 13 ], WHITE );
 		text( row.alias, [ ox + 60, y, 190, 13 ], WHITE );
-		text( jobName( row.job ), [ ox + 254, y, 70, 13 ], WHITE );
+		text( copy( jobName( row.job ) ), [ ox + 254, y, 70, 13 ], WHITE );
 		text( String( row.points ), [ ox + 328, y, 70, 13 ], WHITE, 2 );
+		const tier = copy( tierName( row.tier ) );
 		text(
-			tierName( row.tier ) + (row.tonight !== row.tier ? " -> " + tierName( row.tonight ) : ""),
+			row.tonight !== row.tier ?
+				tooltipFormat( copy( "UIIT_PORT_JOB_HONOR_TIER_STEP" ), tier, copy( tierName( row.tonight ) ) ) :
+				tier,
 			[ ox + 402, y, 130, 13 ],
 			row.tier >= 2 ? GOLD : WHITE
 		);
 	} );
 	if ( feed && !rows.length ) {
 		text(
-			state.period === "previous" && feed.previousEndMs === 0 ? "No previous period yet." : "No rankings yet.",
+			state.period === "previous" && feed.previousEndMs === 0 ?
+				copy( "UIIT_PORT_JOB_HONOR_NO_PREVIOUS" ) :
+				copy( "UIIT_PORT_JOB_HONOR_NO_RANKINGS" ),
 			[ ox + 28, oy + 212, JOB_HONOR_WIDTH - 56, 14 ],
 			DIM,
 			1
@@ -238,7 +254,13 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 	}
 	if ( pages > 1 ) {
 		button( "job-honor-page:-1", "<", [ ox + 28, oy + JOB_HONOR_HEIGHT - 44, 34, 22 ], false );
-		text( "Page " + (page + 1) + "/" + pages, [ ox + 66, oy + JOB_HONOR_HEIGHT - 44, 90, 22 ], DIM, 1, 1 );
+		text(
+			tooltipFormat( copy( "UIIT_PORT_JOB_HONOR_PAGE" ), page + 1, pages ),
+			[ ox + 66, oy + JOB_HONOR_HEIGHT - 44, 90, 22 ],
+			DIM,
+			1,
+			1
+		);
 		button(
 			"job-honor-page:1",
 			">",
@@ -247,7 +269,7 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 		);
 	}
 	text(
-		"Points only from verified job events.",
+		copy( "UIIT_PORT_JOB_HONOR_FOOTNOTE" ),
 		[ ox + JOB_HONOR_WIDTH - 328, oy + JOB_HONOR_HEIGHT - 40, 300, 14 ],
 		DIM,
 		2
@@ -337,7 +359,11 @@ drawJobHonor
 Paints the whole Job Honor Rank window as one admitted window.
 ================
 */
-export function drawJobHonor( frame: UiFrame, input: JobHonorDrawInput ): void {
+export function drawJobHonor(
+	frame: UiFrame,
+	input: JobHonorDrawInput,
+	copy: ( key: string ) => string
+): void {
 	const mark = input.paint.beginWindow( frame );
 	const [px, py] = input.paint.windowOrigin( frame, {
 		name: "Job Honor Rank",
@@ -349,14 +375,14 @@ export function drawJobHonor( frame: UiFrame, input: JobHonorDrawInput ): void {
 		]
 	} );
 	input.paint.windowBox( frame, {
-		title: "Job Honor Rank",
+		title: copy( "UIIT_PORT_JOB_HONOR_TITLE" ),
 		x: px,
 		y: py,
 		width: JOB_HONOR_WIDTH,
 		height: JOB_HONOR_HEIGHT
 	} );
 	input.paint.closeButton( frame, px + JOB_HONOR_WIDTH - 26, py + 10, "close-window:Job Honor Rank" );
-	const ops = jobHonorView( { origin: [ px, py ], tile: input.tile, state: input.state } );
+	const ops = jobHonorView( { origin: [ px, py ], tile: input.tile, state: input.state, copy } );
 	frame.paths.push( ...jobHonorPictures( ops ) );
 	for ( const op of ops ) paintJobHonorOp( frame, op );
 	input.paint.endWindow( frame, mark );

@@ -91,6 +91,20 @@ function importedGuideRows() {
 
 /*
 ================
+switchedOffGuideRows
+
+The gameguidedata ids whose service cell is off. An import keeps its
+source's cell, and the guide shows no such row: v1.696 itself hides the
+trader's first Egypt temple quest (190001) and lists the hunter's and thief's.
+================
+*/
+function switchedOffGuideRows() {
+	const rows = readGameTextDataRows( `${TEXTDATA_FOLDER}/gameguidedata.txt` );
+	return new Set( rows.filter( fields => fields[0] !== "1" ).map( fields => Number( fields[1] ) ) );
+}
+
+/*
+================
 importedGuideTextKeys
 
 The text keys the imported guide rows name (gameguidedata columns 5 and 6,
@@ -376,7 +390,9 @@ test("retail catalog admits every authored quest article with full body and corr
 	const native = c.articles.filter( a => !imported.has( a.id ) );
 	assert.equal( native.length, 200 );
 	assert.equal( native.filter( a => a.depth === 1 ).length, 190 );
-	assert.deepEqual( [ ...imported ].filter( id => !c.articles.some( a => a.id === id ) ), [] );
+	const hidden = switchedOffGuideRows();
+	assert.deepEqual( [ ...imported ].filter( id => !hidden.has( id ) && !c.articles.some( a => a.id === id ) ), [] );
+	assert.deepEqual( c.articles.filter( a => hidden.has( a.id ) ), [], "a row the data switches off stays out" );
 	const tutorial = c.records.find( r => r.symbol === "QTUTORIAL_CH" ),
 		smith = c.records.find( r => r.symbol === "QNO_CH_SMITH_1" );
 	assert.ok( smith.prerequisites.includes( tutorial.id ) );

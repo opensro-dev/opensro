@@ -325,15 +325,15 @@ func battleArenaTeam(lease instance.Lease, side int) *domain.EventMembership {
 
 /*
 ================
-battleArenaTransfer
+transferToTeamInstance
 
-One fighter onto their side's gate, the team granted in the relocation's
+A Battle Arena or CTF fighter onto their side's spawn, the team granted in the relocation's
 own commit so the arrival's character data already carries it. Leaving
 the layer (any teleport, the close's evacuation) ends the membership
 (setCharacterWorld); a transfer that fails after the commit takes it back.
 ================
 */
-func (rt *Runtime) battleArenaTransfer(division string, c *enterworld.Character, lease instance.Lease, gate simulation.Spawn, side int) instance.Status {
+func (rt *Runtime) transferToTeamInstance(division string, c *enterworld.Character, lease instance.Lease, gate simulation.Spawn, side int) instance.Status {
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	status := rt.transferCharacterToInstanceAdmitted(division, c, lease, gate, func() bool {
@@ -341,7 +341,7 @@ func (rt *Runtime) battleArenaTransfer(division string, c *enterworld.Character,
 		return true
 	})
 	if status != instance.Success {
-		rt.deps.Update(c, "battle-arena-team-clear", func() bool {
+		rt.deps.Update(c, "instance-team-clear", func() bool {
 			if c.EventMembership != nil && c.EventMembership.ID == uint32(lease.ID) &&
 				instance.ID(domain.CharacterWorldInstance(c)) != lease.ID {
 				c.EventMembership = nil

@@ -24,11 +24,6 @@ time confirm" and prints the second then the first around " ~ " under
 "AP". Mode byte 1 is the notice variant (the client reads one more
 byte, 1 opening the notice dialog); this server does not send it.
 
-The second answer opcode 0xB4E0 is four little-endian dwords in area
-order (Anubis Trader/Hunter, Anubis Robber, Haroeris Trader/Hunter,
-Haroeris Robber), with no mode byte; the v1.188 shard server builds it
-16 bytes long from the same two rows.
-
 The 0x74DF ask also has a second tag (0 + u32) from another client call
 site (client RVA 0x92e7ed); what it asks is not decoded yet and is
 refused silently, as an unknown area request would be.
@@ -46,10 +41,6 @@ const OpTempleReputationRequest uint16 = 0x74DF
 // OpTempleReputationSnapshot is the native S->C Temple area Point
 // answer: the two areas' state, schedule bytes and totals.
 const OpTempleReputationSnapshot uint16 = 0xB4DF
-
-// OpTempleReputationTotals is the native S->C totals-only answer: the
-// four totals as little-endian dwords, no state or schedule bytes.
-const OpTempleReputationTotals uint16 = 0xB4E0
 
 /*
 ================
@@ -80,25 +71,6 @@ func EncodeTempleReputationSnapshot(snapshot Snapshot) []byte {
 		out = append(out, entry.End[:]...)
 		out = binary.LittleEndian.AppendUint32(out, uint32(entry.Hunter))
 		out = binary.LittleEndian.AppendUint32(out, uint32(entry.Robber))
-	}
-	return out
-}
-
-/*
-================
-EncodeTempleReputationTotals
-
-One 0xB4E0 body: the four totals as little-endian dwords in area
-order, matching _AssociationReputation's columns.
-================
-*/
-func EncodeTempleReputationTotals(standing Standing) []byte {
-	out := make([]byte, 0, 16)
-	for _, value := range []int32{
-		standing.AnubisTraderHunter, standing.AnubisRobber,
-		standing.HaroerisTraderHunter, standing.HaroerisRobber,
-	} {
-		out = binary.LittleEndian.AppendUint32(out, uint32(value))
 	}
 	return out
 }

@@ -236,6 +236,15 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	game.items.FlagWar = flagWar
+	if actors, ok := game.deps.Characters.(action.FlagWarActorRegistry); flagWar.AI && ok {
+		game.items.FlagWarActors = actors
+		game.items.RemoveFlagWarPartyMember = game.parties.RemoveRuntimeActor
+		contracted := game.parties.CanPartyWithRuntimeActor
+		game.parties.CanPartyWithRuntimeActor = func(division, player, actor string) bool {
+			return game.items.FlagWarTeammate(division, player, actor) || (contracted != nil && contracted(division, player, actor))
+		}
+	}
+
 	log.Infof("flag war: daily starts %s UTC, minimum %d players (%s, %s)",
 		strings.Join(flagWar.StartTimes(), ", "), flagWar.MinPlayers,
 		action.EnvFlagWarStartUTC, action.EnvFlagWarMinPlayers)
@@ -286,6 +295,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.items.CaravanStarAmbush = caravan.StarAmbushFromEnv()
 	if game.items.CaravanStarAmbush {
 		log.Infof("caravan: a fixed ambush per star replaces the rolled count (%s)", caravan.EnvStarAmbush)
+	}
+	game.items.CaravanAmbushOff = caravan.AmbushOffFromEnv()
+	if game.items.CaravanAmbushOff {
+		log.Infof("caravan: native ambush spawns are off (%s)", caravan.EnvAmbushOff)
 	}
 	game.items.TransportFollow = action.TransportFollowFromEnv()
 	game.items.JobChangeCooldownOff = action.JobChangeCooldownOffFromEnv()
@@ -381,6 +394,18 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.items.SunCurveFix = progression.SunCurveFixFromEnv()
 	if game.items.SunCurveFix {
 		log.Infof("loot: degree-8 Seal of Sun drops level with degree 9 (%s)", progression.EnvSunCurveFix)
+	}
+	// Port-only, custom (owner 2026-12-24): an ordinary degree-10 monster
+	// can drop a degree-10 Seal of Sun (action/fieldsun.go).
+	game.items.FieldSunKills, err = progression.FieldSunKillsFromEnv()
+	if err != nil {
+		return err
+	}
+	if game.items.FieldSunKills > 0 && game.items.AboveDegree9Drops.Off() {
+		log.Warnf("loot: %s is set but drops nothing while %s is on", progression.EnvFieldSunKills, progression.EnvAboveDegree9DropsOff)
+	} else if game.items.FieldSunKills > 0 {
+		log.Infof("loot: a degree-%d Seal of Sun drops on one eligible kill in %d of ordinary monsters of level %d and above (%s)",
+			action.FieldSunDegree, game.items.FieldSunKills, action.FieldSunFirstLevel, progression.EnvFieldSunKills)
 	}
 	// Port-only, not native (owner 2026-10-27, #1690): seal pity
 	// luck-debt counters for top-tier seals. Off is native loot; shadow
@@ -530,11 +555,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 
 	game.items.PushMonsterCast = func(division string, source uint32, result simulation.MonsterAttackResult) {
-		public := make([]wire.Frame, len(result.Frames))
-		for i, f := range result.Frames {
-			public[i] = wire.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope}
-		}
-		action.BroadcastObservedFrames(hub, division, 0, source, public)
+		action.BroadcastObservedFrames(hub, division, 0, source, action.MonsterCastFrames(result.Frames))
 		for _, recipient := range result.Private {
 			private := make([]wire.Frame, len(recipient.Frames))
 			for i, f := range recipient.Frames {

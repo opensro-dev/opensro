@@ -69,13 +69,38 @@ func TestNoteRejectsInvalidIdentityAndTier(t *testing.T) {
 	service.NoteSealDrop(7, 9, -1, false, monday)
 	service.NoteSealDrop(7, 9, Tiers, false, monday)
 	service.NoteSealDrop(7, 0, TierSun, false, monday)
-	service.NoteSealDrop(7, 10, TierSun, false, monday)
+	service.NoteSealDrop(7, maxDegree+1, TierSun, false, monday)
 	counts, err := service.Counts(monday)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(counts) != 0 {
 		t.Fatalf("invalid notes counted: %+v", counts)
+	}
+}
+
+/*
+================
+TestNoteCountsEveryDegreeAShardDrops
+
+Degree 10 and 11 seals count like any other: the board once stopped at 9.
+================
+*/
+func TestNoteCountsEveryDegreeAShardDrops(t *testing.T) {
+	service, err := Open(t.TempDir(), fixedClock(monday.Add(time.Hour)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = service.Close() }()
+	for degree := 1; degree <= maxDegree; degree++ {
+		service.NoteSealDrop(7, degree, TierSun, false, monday)
+	}
+	counts, err := service.Counts(monday)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(counts) != maxDegree {
+		t.Fatalf("counted %d degrees, want %d: %+v", len(counts), maxDegree, counts)
 	}
 }
 

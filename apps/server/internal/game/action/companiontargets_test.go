@@ -144,6 +144,29 @@ func TestCompanionTargetsGathersSummonedPetsInOrder(t *testing.T) {
 
 /*
 ================
+BenchmarkCompanionTargetsGrabPet
+
+The same gather for the common owner: one summoned grab pet and nothing a
+monster can target.
+================
+*/
+func BenchmarkCompanionTargetsGrabPet(b *testing.B) {
+	rt, clock, c, _, _ := companionTargetsFixture(b)
+	c.ActiveCOS = nil
+	c.MissionInventory[len(c.MissionInventory)-1].Summon.Codename = "PET_GRAB"
+	ownerGID := enterworld.ObjectIDForCharacter(c)
+	if targets := rt.CompanionTargets(testDivision, ownerGID, clock.NowMs()); len(targets) != 0 {
+		b.Fatalf("gather offered %d targets, want none", len(targets))
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		companionTargetsBenchSink = rt.CompanionTargets(testDivision, ownerGID, clock.NowMs())
+	}
+}
+
+/*
+================
 BenchmarkCompanionTargetsLegGather
 
 One owner's leg gather: find the owner, present its two summoned

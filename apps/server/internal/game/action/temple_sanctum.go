@@ -18,8 +18,7 @@ What this owns, per division, each tick:
 	        window also spawns Haroeris once, where the native wave
 	        places him.
 	seth    when that Haroeris is dead, Seth's enter gate (in Haroeris's
-	        sanctum) and Seth's leave gate stand, and Seth's keeper nest
-	        activates: the native wave fires its trigger once its one
+	        sanctum) stands and Seth's keeper nest activates: the native wave fires its trigger once its one
 	        monster is gone.
 	close   at the window's end every gate of the pair comes down, its
 	        keeper nests close and their keepers and summons leave
@@ -30,7 +29,11 @@ What this owns, per division, each tick:
 	reputation  when the Anubis & Isis or Haroeris & Seth gates open, the
 	        association's gate state is computed from its totals and its
 	        two totals reset, as the reference shard's open job does
-	        (pharaohtemple/reputation.go); at the pair's open a 0x300C
+	        (pharaohtemple/reputation.go). The pair's enter gates admit
+	        only the union that state names, by the joined job, and in
+	        state 0 (equal Haroeris totals) none stands; the reference
+	        server puts that condition on the gate it stands and tests it
+	        when the gate is used (questgate.go). At the pair's open a 0x300C
 	        0x0C18 union notice carries the state and schedule stamps, and
 	        at its close a 0x0C19 notice writes the state back to 0.
 	notice  at the native timeline's 30, 10 and 5 minutes before an open,
@@ -43,7 +46,8 @@ What this owns, per division, each tick:
 
 The port keeps the sanctums as regions of the persistent world (the
 temple's model, pharaohtemple), not as instance worlds, so the gates
-stand in the open world and are scoped to their division.
+stand in the open world and are scoped to their division; the travel
+rules that ask for a permanent world ask temple_sanctum_place.go too.
 
 Not here yet, its own stage of #3787: the keepers' native AI tactic rows.
 
@@ -249,25 +253,41 @@ Opens the association's gate period at startMs (the gate-open instant,
 half an hour into the schedule window), approximating the native open
 job that runs then. The reputation book keeps each area's opened start
 with its totals, so every later tick of the window, and a restart later
-in it, is a no-op there. Reports whether this tick opened the period:
-only a fresh opening may announce the state, never a restart.
-The caller holds the division lock.
+in it, resets nothing there and keeps that opening's state.
+opened reports whether this tick opened the period: only a fresh opening
+may announce the state, never a restart. decided reports whether who may
+enter is known: a failed save has decided nothing, so the gates wait for
+the next tick. The caller holds the division lock.
 ================
 */
-func (rt *Runtime) openSanctumReputationPeriod(division string, define int, startMs int64) bool {
-	if rt.templeReputation == nil {
-		return false
-	}
+func (rt *Runtime) openSanctumReputationPeriod(division string, define int, startMs int64) (opened, decided bool) {
 	area, ok := sanctumReputationArea(define)
-	if !ok {
-		return false
+	if !ok || rt.templeReputation == nil {
+		return false, true
 	}
 	opened, err := rt.OpenTempleReputationPeriod(division, area, false, startMs)
 	if err != nil {
 		log.Printf("temple: division %s: reputation period %v: %v", division, area, err)
-		return false
+		return false, false
 	}
-	return opened
+	return opened, true
+}
+
+/*
+================
+sanctumEntrance
+
+The state a pair's enter gates stand in: its association's, or Show all
+for Selkis & Neith, which no association decides, and while the standings
+are off. The caller holds the division lock.
+================
+*/
+func (rt *Runtime) sanctumEntrance(division string, define int) uint8 {
+	area, ok := sanctumReputationArea(define)
+	if !ok || rt.templeReputation == nil {
+		return pharaohtemple.EntranceAll
+	}
+	return rt.templeReputationState(division, area)
 }
 
 /*
@@ -302,7 +322,10 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 	if !open {
 		return notices
 	}
-	periodOpened := rt.openSanctumReputationPeriod(division, define, start.Add(pharaohtemple.OpenAfter).UnixMilli())
+	periodOpened, decided := rt.openSanctumReputationPeriod(division, define, start.Add(pharaohtemple.OpenAfter).UnixMilli())
+	if !decided {
+		return notices
+	}
 	pairOpened := false
 	if pair == nil {
 		pair = rt.openSanctumPair(population, define, start, end, nowMs)
@@ -316,7 +339,10 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 		pair.sethOpened = true
 		for _, sanctum := range pharaohtemple.Sanctums() {
 			if sanctum.Schedule == define && sanctum.OpenedBy == haroerisCodename {
-				pair.gates[sanctum.Group] = rt.standSanctumGates(population, sanctum)
+				// The reference server lets anyone through Seth's gate: only
+				// those let in to Haroeris reach it.
+				pair.gates[sanctum.Group] = append(pair.gates[sanctum.Group],
+					rt.standSanctumGates(population, sanctum.Group, enterGateOf(sanctum, pharaohtemple.EntranceAll))...)
 				rt.openSanctumKeeper(pair, population, sanctum, nowMs)
 			}
 		}
@@ -384,14 +410,13 @@ templeUnionEntranceFrames
 The union entrance notice a fresh open sends: the native pair byte,
 the state byte, and for Anubis/Haroeris the two four-byte schedule
 stamps. The v1.696 client formats
-UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01 (with _04 for Haroeris
-in state 0, where it shows Show all); Selkis & Neith carries the fixed
-Show all state 3 with no stamps, as the native Selkis open job writes.
-An association pair announces on the tick its period save succeeds
-(periodOpened), so a first save failure that still opened the pair
-announces once on the successful retry; a restart with an already saved
-period stays silent because the memory-only state is unknown. Selkis
-has no book and announces on its pair opening alone.
+UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01 (with _04, equal totals,
+for Haroeris in state 0); Selkis & Neith carries the fixed Show all state
+3 with no stamps, as the native Selkis open job writes. An association
+pair announces on the tick its period save succeeds (periodOpened); a
+restart with an already saved period stays silent because that opening
+was announced. Selkis has no book and announces on its pair opening
+alone.
 ================
 */
 func (rt *Runtime) templeUnionEntranceFrames(division string, define int, now time.Time, periodOpened, pairOpened bool) []simulation.Frame {
@@ -466,18 +491,22 @@ func sanctumCountdownMinutes(openAt, now time.Time) int {
 ================
 openSanctumPair
 
-Stands the gates of every sanctum the schedule opens and, for the
-Haroeris & Seth pair, spawns Haroeris for the rest of the window.
+Stands the leave gate of every sanctum of the pair and the enter gate of
+those the schedule opens and, for the Haroeris & Seth pair, spawns
+Haroeris for the rest of the window.
 ================
 */
 func (rt *Runtime) openSanctumPair(population simulation.WorldPopulation, define int, start, end time.Time, nowMs int64) *sanctumPair {
 	pair := &sanctumPair{windowStartMs: start.UnixMilli(), windowEndMs: end.UnixMilli(), gates: map[string][]uint32{}}
+	entrance := rt.sanctumEntrance(population.Division, define)
 	for _, sanctum := range pharaohtemple.Sanctums() {
 		if sanctum.Schedule != define {
 			continue
 		}
+		pair.gates[sanctum.Group] = rt.standSanctumGates(population, sanctum.Group, leaveGateOf(sanctum))
 		if sanctum.OpenedBy == "" {
-			pair.gates[sanctum.Group] = rt.standSanctumGates(population, sanctum)
+			pair.gates[sanctum.Group] = append(pair.gates[sanctum.Group],
+				rt.standSanctumGates(population, sanctum.Group, enterGateOf(sanctum, entrance))...)
 			if sanctum.Keeper != haroerisCodename {
 				rt.openSanctumKeeper(pair, population, sanctum, nowMs)
 			}
@@ -546,32 +575,69 @@ func (rt *Runtime) openSanctumKeeper(pair *sanctumPair, population simulation.Wo
 
 /*
 ================
-standSanctumGates
+sanctumGate
 
-A sanctum's enter gate and leave gate, standing in the division's open
-world. Answers the gids that stood; a building the data lacks stands
-nothing and says so once in the log.
+One gate of a sanctum: its building, where it stands, where it leads and
+the entrance state it asks for.
 ================
 */
-func (rt *Runtime) standSanctumGates(population simulation.WorldPopulation, sanctum pharaohtemple.Sanctum) []uint32 {
+type sanctumGate struct {
+	building   string
+	at, target pharaohtemple.Point
+	union      uint8
+}
+
+/*
+================
+enterGateOf
+
+A sanctum's enter gate, for the union its entrance state names.
+================
+*/
+func enterGateOf(sanctum pharaohtemple.Sanctum, entrance uint8) sanctumGate {
+	return sanctumGate{sanctum.EnterTeleporter(), sanctum.Enter, sanctum.EnterTarget, entrance}
+}
+
+/*
+================
+leaveGateOf
+
+A sanctum's leave gate, which asks nothing. Port-only: it stands for as
+long as the pair is open, in state 0 and before Seth's enter gate too,
+where the reference server stands neither. A restart inside a window
+leaves its characters where they were and brings Haroeris back, so
+without it they would be shut in with him, or with Seth.
+================
+*/
+func leaveGateOf(sanctum pharaohtemple.Sanctum) sanctumGate {
+	return sanctumGate{pharaohtemple.TempleTeleporter, sanctum.Leave, sanctum.LeaveTarget, pharaohtemple.EntranceAll}
+}
+
+/*
+================
+standSanctumGates
+
+Stands gates of one sanctum in the division's open world; an enter gate
+in state 0 does not stand. Answers the gids that stood; a building the
+data lacks stands nothing and says so once in the log.
+================
+*/
+func (rt *Runtime) standSanctumGates(population simulation.WorldPopulation, group string, gates ...sanctumGate) []uint32 {
 	world := population.Lease.ID
 	var gids []uint32
-	for _, gate := range []struct {
-		building   string
-		at, target pharaohtemple.Point
-	}{
-		{sanctum.EnterTeleporter(), sanctum.Enter, sanctum.EnterTarget},
-		{pharaohtemple.TempleTeleporter, sanctum.Leave, sanctum.LeaveTarget},
-	} {
+	for _, gate := range gates {
+		if gate.union == pharaohtemple.EntranceNone {
+			continue
+		}
 		building := rt.portals.teleporters[gate.building]
 		if building == nil {
-			log.Printf("temple: %s: no %s building in the data", sanctum.Group, gate.building)
+			log.Printf("temple: %s: no %s building in the data", group, gate.building)
 			continue
 		}
 		to := travelPoint{spawn: sanctumSpawn(gate.target), world: world}
 		gid, ok := rt.placeGate(questGate{
 			world: world, division: population.Division, spawn: sanctumSpawn(gate.at),
-			to: &to, building: building, label: sanctumGateLabel,
+			to: &to, building: building, label: sanctumGateLabel, union: gate.union,
 		})
 		if ok {
 			gids = append(gids, gid)

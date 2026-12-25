@@ -18,7 +18,7 @@ import (
 ================
 TestTempleReputationSurvivesAReopen
 
-Each division keeps its own four totals and its two gate period starts
+Each division keeps its own four totals and its two gate periods
 across a close and reopen; an untouched division keeps none.
 ================
 */
@@ -27,7 +27,8 @@ func TestTempleReputationSurvivesAReopen(t *testing.T) {
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	want := domain.TempleReputation{AnubisTraderHunter: 400, AnubisRobber: 0, HaroerisTraderHunter: 100, HaroerisRobber: 500,
-		AnubisPeriodStartMs: 1_000_000, HaroerisPeriodStartMs: 2_000_000}
+		AnubisPeriodStartMs: 1_000_000, HaroerisPeriodStartMs: 2_000_000,
+		AnubisPeriodState: 3, HaroerisPeriodState: 2}
 	if err := s.SaveTempleReputation(testDivision, want); err != nil {
 		t.Fatal(err)
 	}

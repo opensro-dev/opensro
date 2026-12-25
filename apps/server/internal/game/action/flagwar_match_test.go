@@ -89,7 +89,7 @@ The match rig over a chosen item and character reference source: the
 shipped-data test passes the real textdata so arena objects resolve.
 ================
 */
-func newFlagWarMatchRuntimeWithItems(t *testing.T, items enterworld.ItemRefSource, characters ...*enterworld.Character) *flagWarMatchRuntime {
+func newFlagWarMatchRuntimeWithItems(t testing.TB, items enterworld.ItemRefSource, characters ...*enterworld.Character) *flagWarMatchRuntime {
 	t.Helper()
 	deps := &enterworld.Deps{
 		Characters: enterworld.StaticCharacterSource{testDivision: characters},
@@ -117,7 +117,7 @@ flagWarStartMatch
 Registers the players in slice order and fires the start hook.
 ================
 */
-func (rig *flagWarMatchRuntime) startMatch(t *testing.T, players ...*enterworld.Character) *flagWarMatch {
+func (rig *flagWarMatchRuntime) startMatch(t testing.TB, players ...*enterworld.Character) *flagWarMatch {
 	t.Helper()
 	registrants := make([]FlagWarRegistrant, 0, len(players))
 	for index, c := range players {
@@ -194,6 +194,7 @@ func TestFlagWarMatchShortHouseCancels(t *testing.T) {
 	b := flagWarPlayer(12, "Bravo", 20)
 	c := flagWarPlayer(13, "Charly", 20)
 	rig := newFlagWarMatchRuntime(t, a, b, c)
+	rig.rt.FlagWar.MinPlayers = 4
 
 	registrants := []FlagWarRegistrant{
 		{Division: testDivision, CharacterID: a.ID, Name: a.Name, Gid: enterworld.ObjectIDForCharacter(a), Seq: 1},
@@ -419,6 +420,11 @@ func TestFlagWarPoleCycleStealScoreAndWin(t *testing.T) {
 	rig := newFlagWarMatchRuntime(t, players...)
 	match := rig.startMatch(t, players...)
 	rig.clock.now = time.UnixMilli(match.startMs)
+	for i, player := range players {
+		if got := player.EventTeam(); got != uint8(i%2) {
+			t.Fatalf("%s entered with team %d, want %d", player.Name, got, i%2)
+		}
+	}
 	bravo, delta := players[1], players[3] // team 1
 	rig.rt.advanceFlagWarMatches(match.startMs + 1)
 
@@ -485,6 +491,9 @@ func TestFlagWarPoleCycleStealScoreAndWin(t *testing.T) {
 		t.Fatal("the match survived its close")
 	}
 	for _, c := range players {
+		if got := c.EventTeam(); got != 0xff {
+			t.Fatalf("%s kept team %d after the close", c.Name, got)
+		}
 		if got := domain.CharacterWorldInstance(c); got != domain.DefaultWorldInstance {
 			t.Fatalf("%s world %d after the close, want the default world", c.Name, got)
 		}
@@ -646,6 +655,9 @@ func TestFlagWarHostilityAndDeathKind(t *testing.T) {
 	if !rt.flagWarHostile(testDivision, players[0], players[1]) {
 		t.Fatal("opposing participants are not hostile")
 	}
+	if code := rt.playerAttackRefusal(testDivision, players[0], players[2], rig.clock.now.UnixMilli(), 0); code != 0x3006 {
+		t.Fatalf("forced attack on a teammate answered %#x", code)
+	}
 	if rt.flagWarHostile(testDivision, players[0], players[2]) {
 		t.Fatal("teammates are hostile")
 	}
@@ -739,6 +751,7 @@ refusal or false live listing. Each registrant gets one result.
 func TestFlagWarCloseRechecksBeforeTransferring(t *testing.T) {
 	players := []*enterworld.Character{flagWarPlayer(11, "Alpha", 20), flagWarPlayer(12, "Bravo", 20), flagWarPlayer(13, "Charly", 20), flagWarPlayer(14, "Delta", 20)}
 	rig := newFlagWarMatchRuntime(t, players...)
+	rig.rt.FlagWar.MinPlayers = 4
 	for _, c := range players {
 		rig.rt.flagWarToggle(testDivision, c)
 	}

@@ -28,8 +28,10 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// errCodeTempleAssociation is the native entry-limit refusal byte (0x15).
-const errCodeTempleAssociation byte = 0x15
+// errCodeTempleAssociation is the low byte of the answer the native world
+// entry check gives its association refusal: its reason 0x15 leaves as
+// 0x1C2D, the guild-share line. 0x15 itself is the gate link's level line.
+const errCodeTempleAssociation byte = 0x2d
 
 /*
 ================
@@ -70,7 +72,8 @@ templeEntryRefusal
 
 The entry refusal for a gate arriving at destination, or 0 when the move
 is admitted. Only the Temple region (0x8010) carries the condition; the
-sanctums and the desert gate back do not. The caller holds the division
+desert gate back does not, and a sanctum's own gate asks for the union
+that won it instead (handleQuestGate). The caller holds the division
 lock.
 ================
 */

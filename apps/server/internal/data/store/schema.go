@@ -338,7 +338,11 @@ func isVersionMismatch(err error) bool {
 // Version 104 adds the optional skill a filled socket lends (domain
 // .ItemSocket Skill, #3911). It nests in the same rows, so 102 and 103 are
 // never written either. 101 was never released.
-const CurrentVersion = 104
+// Version 105 adds the optional top-level heldRewards (domain.Character
+// HeldRewards, port-only, custom): match rewards that wait for bag room.
+// Every saved record reads with none; the field sits at the top of its
+// record, so the step is additive.
+const CurrentVersion = 105
 
 /*
 ================
@@ -454,7 +458,8 @@ var storeSteps = map[int]storeStep{
 	97:  {true, "optional top-level account cargo receipts and delivery progress", 20, 20},
 	98:  {true, "optional top-level tradeDelivery run (port-only, SRO_SERVER_MISSIONS Trade Festival)", 20, 20},
 	101: {false, "optional item sockets (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-98 read window", 20, 20},
-	104: {false, "optional skill of a filled item socket (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-101 read window", 5, 20},
+	104: {false, "optional skill of a filled item socket (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-101 read window", 20, 20},
+	105: {true, "optional top-level heldRewards (match rewards that wait for bag room, port-only)", 5, 20},
 }
 
 /*

@@ -3,8 +3,7 @@
 
 flagwar_end.go - the Capture the Flag clock's end
 
-The verdict on the poles, the win notice and the trophy mints the drain
-pays. Split from flagwar_match.go unchanged.
+The verdict on the poles, the win notice and the match rewards.
 
 ===========================================================================
 */
@@ -23,7 +22,8 @@ flagWarEndMatch
 
 The clock ends. The side whose team pole flies wins (both or neither
 flying is a draw - PORT CHOICE where the native is silent): winners
-take the win notice and one trophy each, everyone's timer stops, and
+take the win notice and one trophy each (contributors only when the
+exchange is enabled), everyone's timer stops, and
 the world closes a minute later onto the return anchors.
 ================
 */
@@ -45,15 +45,22 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 	if match.winner >= 0 {
 		out = append(out, match.teamFrames(match.winner, wire.OpFlagWarEvent,
 			wire.EncodeFlagWarEventSubtype(wire.FlagWarGameWin))...)
-		if match.practice {
-			return out
+	}
+	if match.practice {
+		return out
+	}
+	for _, id := range match.order {
+		p := match.participants[id]
+		if p == nil || !p.entered || p.bot != nil || (rt.FlagWar.TrophyExchange && !match.honor.contributed[id]) {
+			continue
 		}
-		for _, id := range match.order {
-			p := match.participants[id]
-			if p == nil || !p.entered || p.team != match.winner {
-				continue
-			}
+		count := 1
+		if p.team == match.winner {
 			match.pendingMints = append(match.pendingMints, p.registrant.Name)
+			count = 3
+		}
+		if rt.GachaEarnSources && rt.FlagWar.ResultCards && match.honor.contributed[id] {
+			match.pendingCards = append(match.pendingCards, flagWarCardAward{name: p.registrant.Name, count: count})
 		}
 	}
 	return out

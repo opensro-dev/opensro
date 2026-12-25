@@ -16,10 +16,11 @@ ticket rules default ON; the new equipment-level and seal rules are opt-in:
     RollsUniqueDrops grades) bypass the drop admission threshold entirely.
   - SRO_UNIQUE_POP_TICKET: every unique kill leaves exactly two Magic
     Pop tickets (ITEM_MALL_GACHA_CARD; owner 2026-12-01, raised from the
-    one of 2026-10-20). The native assigned rows already carry the card
+    one of 2026-10-20), a dungeon boss's one (owner 2026-12-24,
+    action.UniquePopTickets). The native assigned rows already carry the card
     at probability 1.0 (vSRO _RefMonster_AssignedItemDrop; two for the
     Bone Lord and the Roc), so the rule retires every admitted native
-    card and appends the guaranteed two instead: never one, never three.
+    card and appends the guaranteed ones instead.
   - SRO_UNIQUE_MAX_LEVEL_LOOT: every unique (RollsUniqueDrops grades 3
     and 8) rolls all its equipment - the prepass special gear, the
     ordinary and rare equipment kinds, and the guaranteed seals - at the
@@ -65,7 +66,7 @@ import (
 // EnvUniqueGapExempt exempts unique drops from the level-gap admission.
 const EnvUniqueGapExempt = "SRO_UNIQUE_GAP_EXEMPT"
 
-// EnvUniquePopTicket guarantees two Magic Pop tickets per unique kill.
+// EnvUniquePopTicket guarantees each unique kill its Magic Pop tickets.
 const EnvUniquePopTicket = "SRO_UNIQUE_POP_TICKET"
 
 // EnvUniqueMaxLevelLoot rolls unique equipment at the level cap's degree.

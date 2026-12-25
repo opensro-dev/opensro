@@ -101,6 +101,9 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		if pricing.rate.CosmeticBalloons {
 			silkNow += " as well as cosmetic balloons"
 		}
+		if silkPetsSold() {
+			silkNow += ", plus account-bound pets, mounts and trade transports"
+		}
 		silkNow += ". F10 shows which other packages cost gold or Activity Honor"
 	}
 	nasrunDropsOn := nasrun.UniqueDropsEnabled(os.Getenv)
@@ -223,7 +226,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner-approved for the beta, so capped hunters can still hunt the low-level uniques; the original returns with one setting."},
 		{Flag: progression.EnvUniquePopTicket, On: progression.UniqueRulesFromEnv().PopTicket,
 			Native: "A unique's assigned rewards are rolled per kill, and the level-gap rule can refuse every one of them.",
-			Now:    "Every unique kill leaves exactly two Magic Pop tickets.",
+			Now:    "Every unique the server announces leaves exactly two Magic Pop tickets, in a dungeon too. A dungeon boss it does not announce leaves one.",
 			Why:    "Owner-approved for the beta, so every unique kill pays its ticket; the original returns with one setting."},
 		{Flag: progression.EnvUniqueMaxLevelLoot, On: progression.UniqueRulesFromEnv().MaxLevelLoot,
 			Native: "A unique's equipment is rolled from the table of the unique's own level.",
@@ -242,6 +245,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
 			Now:    "Every field unique of level 93 or more that has no Seal of Sun chance of its own (Ghost Sereness, the four beasts, Flame Master and the like) leaves a Seal of Sun on 5% of kills, one in twenty.",
 			Why:    "Owner-chosen (2026-12-17): the top uniques paid no degree-10 Sun while a level-20 one did; off leaves the Sun to the listed uniques."},
+		fieldSunPublicRule(),
 		{Flag: progression.EnvUniqueLootDegree, On: uniqueLootDegree > 0,
 			Native: "A unique's equipment is rolled from the table of the unique's own level.",
 			Now:    fmt.Sprintf("Every unique's equipment and guaranteed seals roll at degree %d, whatever the level cap.", uniqueLootDegree),
@@ -289,7 +293,8 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		{Flag: commerce.EnvStyleShop, On: commerce.StyleShopEnabled(), Native: "Original skin scroll and firework offers.", Now: "At F10 the skin change scroll costs 150 Silk. Spin, Star Shower and Cross Star fireworks cost 2 Silk each. All four bind to your character.", Why: "Spend Silk on appearance and celebrations."},
 		{Flag: commerce.EnvMallSilkPets, On: silkPetsSold(), Native: "The Item Mall sells pets and mounts for small Silk prices.", Now: "The F10 pets, mounts and trade transports sold for gold and Honor can also be bought with Silk. A pickup pet costs 500, an attack or Fellow pet 1,000, a mount scroll 75 and a transport 5 to 75. The Silk copy is account-bound.", Why: "Give saved Silk something lasting to buy."},
 		{Flag: action.EnvMagicPopChoice, On: action.MagicPopChoiceEnabled(), Native: "Magic POP filters prizes by your character.", Now: "Choose China or Europe before selecting a Magic POP prize. Odds and equipment requirements stay the same.", Why: "Pick the right prize for another build."},
-		{Flag: action.EnvMagicPopDirectTrade, On: action.MagicPopDirectTradeEnabled(), Native: "Bound Magic POP gear cannot be offered directly.", Now: "Trade eligible Star, Moon or Sun Magic POP gear once. Both players confirm the prize binds to the receiving account. This uses the same transfer as a Market sale or sibling claim.", Why: "Gift, swap or sell a prize to the player you choose."},
+		{Flag: action.EnvMagicPopDirectTrade, On: action.MagicPopDirectTradeEnabled(), Native: "Bound Magic POP gear cannot be offered directly.", Now: "Trade marked Magic POP " + resaleSeals("or") + " gear once. Both players confirm the prize binds to the receiving account. This uses the same transfer as a Market sale or sibling claim.", Why: "Gift, swap or sell a prize to the player you choose."},
+		{Flag: action.EnvMagicPopSunAccountBound, On: action.MagicPopSunAccountBound(), Native: "Magic POP hands out no Seal of Sun.", Now: "Seal of Sun gear won from Magic POP is account-bound. Share it through personal storage; it cannot be traded or sold on the Market. Star, Moon, monster drops and Sun gear won before this rule are unchanged.", Why: "Players voted for it on 2026-12-24."},
 		{Flag: sookarena.Env, On: sookarena.Enabled(os.Getenv(sookarena.Env)), Native: "Event So-ok offers no solo survival arena.", Now: "Three entries per account per UTC day, five stages and checkpoint chests. Waves give 5x EXP/SP. Bosses have 5% field HP and give 25% of field EXP/SP. With earned Magic Pop cards enabled, the chest includes 1–2 bound cards at stage 1, 2–4 at stage 2, 3–6 at stage 3, 4–8 at stage 4 and 5–10 at stage 5. Continuing replaces the previous chest.", Why: "Optional port-only survival event."},
 		{Flag: progression.EnvHalloweenEvent, On: progression.HalloweenEventFromEnv().ActiveAt(time.Now()),
 			Native: "No Halloween event runs: monsters drop no jewelry boxes and So-ok offers no gift exchange.",
@@ -386,9 +391,9 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Now:    "Some NPC shops also sell extra goods for gold, such as elixirs and degree-9 stones.",
 			Why:    "Beta balance: gold buys enhancement."},
 		{Flag: commerce.EnvShopGoldSinks, On: goldSinkHour > 0,
-			Native: "The Immortal and Astral stones of degrees 1-8, the sealed runes and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
+			Native: "The Immortal and Astral stones of degrees 1-8 and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
 			Now: fmt.Sprintf("NPC shops sell them for gold, priced in hours of median level 80-90 income (%s gold an hour): "+
-				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s, +2000 for %s). "+
+				"the stones (Immortal %s to %s gold, Astral twice that) at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s, +2000 for %s). "+
 				"Degree-9 Lucky Powder costs %s gold in every shop, half an elixir.",
 				groupedGold(int64(goldSinkHour)), goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01"),
 				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08"), goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_1000_POTION"),
@@ -417,11 +422,11 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set. The resurrection and 10% damage scrolls came back as gold goods and loot, never for honor (owner, 2026-12-10): honor that buys damage would pay the fights' winners twice."},
 		{Flag: commerce.EnvMallPowerItemsOff, On: mallPowerItemsOff,
 			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
-			Now:    "NPCs sell reinforcement stones, runes and instant potions for gold. Earn Gacha Cards, growth pets and tickets through play. " + silkNow + ", and items a player already owns keep working.",
+			Now:    "NPCs sell reinforcement stones and instant potions for gold. Earn Gacha Cards, growth pets and tickets through play. " + silkNow + ", and items a player already owns keep working.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters, pets, rides and transports are Item Mall goods.",
-			Now:    "Open the Item Mall (F10) for Honor goods. Only marked rewards allow one gold Market sale. Prices cover the entire pack. Some items also require gold. Each character can buy up to 3 Gacha Cards and 2 booster uses per Honor day across all packs. The storage keeper’s Honor Shop carries the remaining offers. Sealed weapons come from drops and Magic POP.",
+			Now:    "Open the Item Mall (F10) for Honor goods. Only marked rewards allow one gold Market sale. Prices cover the entire pack. Some items also require gold. Each account can buy up to 3 Gacha Cards and each character up to 2 booster uses per Honor day, across all packs. The storage keeper’s Honor Shop carries the remaining offers. Sealed weapons come from drops and Magic POP.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",
@@ -487,6 +492,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A caravan ambush has one bandit per cargo star, sometimes one more, and rarely twice as many.",
 			Now:    "An ambush is fixed by the cargo's stars: 1 star 2 bandits, 2 stars 3, 3 stars 4, 4 stars 7, 5 stars 10.",
 			Why:    "Requested for the beta so a bigger cargo draws a clearly bigger ambush; the original returns with one setting."},
+		{Flag: caravan.EnvAmbushOff, On: caravan.AmbushOffFromEnv(),
+			Native: "A loaded trade transport on a battlefield draws the native thief or hunter ambush pack.",
+			Now:    "The native trade caravan ambush pack is not spawned.",
+			Why:    "Lets a trade run go ahead without the native ambush pack; the original returns with one setting."},
 		{Flag: monster.EnvMobLevelClamp, On: mobLevelClampOn,
 			Native: "Every monster keeps its own level, hit points, defence, attack and rewards, however high its level.",
 			Now: fmt.Sprintf("Ordinary monsters above the level cap (%d) stand at level %d. Their hit points, defence, attack, parry, evasion, hit rate and EXP drop by the growth a typical monster gains over the levels they lost, so each keeps its own character, and they keep 1%% more per level they lost (at most 20%%) on hit points, defence, attack and EXP. They drop what a level-%d monster drops, plus their own special items.",

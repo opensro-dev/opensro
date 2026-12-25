@@ -13,11 +13,16 @@ package action
 import (
 	"encoding/binary"
 	"math"
+	"reflect"
+	"strings"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/paramkeeper"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -153,6 +158,110 @@ func TestEntryActionSpeedCastCopyMatchesFullCopy(t *testing.T) {
 
 /*
 ================
+TestActionSpeedWritesMatchTheFullList
+
+actionSpeedWrites leaves out the writers that never name the action speed.
+Hold that claim with every one of them writing at once: the full list,
+filtered to the one parameter, is the short list.
+================
+*/
+func TestActionSpeedWritesMatchTheFullList(t *testing.T) {
+	rt, clock, c, _ := newCombatTestRuntime(t, 100)
+	equipCombatTestPet(t, rt, c, attackPetBand)
+	c.World.Spawn.RegionID = testInt64(0x62a6)
+	rt.Worlds.Forget(simulation.WorldKey(testDivision, c.Name))
+	rt.AttackPetExpansion, rt.JobPetExpansion, rt.MostWanted, rt.JobSuitTiers = true, true, true, true
+	// A wanted player at the top suit tier in Blue Berserk.
+	suit := wire.PackTypeFlags(3, 1, 7, 3)
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
+		Slot: enterworld.JobSuitSlot, RefObjID: 90001, Codename: "ITEM_TEST_JOB_SUIT", TypeFlags: suit, StackCount: 1})
+	c.Job.Type, c.Job.Grade = enterworld.JobSuitJob(suit), 7
+	c.MostWanted = &domain.MostWanted{Streak: mostWantedKillsPerLevel * mostWantedMaxLevel}
+	c.NativeBodyStatus = 1
+	rt.HwanLevel = func(*enterworld.Character) uint8 { return 3 }
+
+	modifiers, err := statuseffect.NewModifiers([]paramkeeper.Write{
+		{Parameter: 5, Value: 10}, {Parameter: actionSpeedParameter, Channel: paramkeeper.Flat, Value: 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rt.effects.Apply(statuseffect.Effect{DivisionID: testDivision, CharacterName: c.Name, SkillID: 1, SkillGroup: 1,
+		InstanceToken: 7, Modifiers: modifiers}) {
+		t.Fatal("the effect did not install")
+	}
+	until := clock.NowMs() + 8000
+	rt.wolfHowls.rows = map[petOwnerKey]wolfHowl{{division: testDivision, name: "howl", gid: 999}: {
+		until: until, percent: 500, members: map[uint32]string{enterworld.ObjectIDForCharacter(c): c.Name}}}
+	rt.wolfHowls.arcane = map[petOwnerKey]penguinMagicGrant{
+		{division: testDivision, name: strings.ToLower(c.Name), gid: c.ActiveCOS.GID}: {percent: 25, until: until}}
+
+	full := rt.statModifierWrites(testDivision, c)
+	for name, writes := range map[string][]paramkeeper.Write{
+		"wanted streak": rt.mostWantedWrites(c), "job suit": rt.jobSuitWrites(c), "Berserk": rt.hwanWrites(c),
+		"wolf": rt.wolfHowlWrites(testDivision, c), "penguin": rt.penguinMagicWrites(testDivision, c),
+	} {
+		if len(writes) == 0 {
+			t.Fatalf("the %s writer writes nothing here, so the comparison proves nothing about it", name)
+		}
+	}
+	var want []paramkeeper.Write
+	for _, w := range full {
+		if w.Parameter == actionSpeedParameter {
+			want = append(want, w)
+		}
+	}
+	got := rt.actionSpeedWrites(testDivision, c)
+	if len(want) != 2 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("action speed writes %v, want %v", got, want)
+	}
+}
+
+/*
+================
+TestPenguinMagicNeedsALivingPetOutsideTown
+
+The grant lookup runs before the other questions; each of them still
+refuses the bonus.
+================
+*/
+func TestPenguinMagicNeedsALivingPetOutsideTown(t *testing.T) {
+	rt, clock, c, _ := newCombatTestRuntime(t, 100)
+	equipCombatTestPet(t, rt, c, attackPetBand)
+	pet, town := c.ActiveCOS, c.World.Spawn.RegionID
+	field := testInt64(0x62a6)
+	place := func(region *int64) {
+		c.World.Spawn.RegionID = region
+		rt.Worlds.Forget(simulation.WorldKey(testDivision, c.Name))
+	}
+	place(field)
+	rt.AttackPetExpansion = true
+	key := petOwnerKey{division: testDivision, name: strings.ToLower(c.Name), gid: pet.GID}
+	rt.wolfHowls.arcane = map[petOwnerKey]penguinMagicGrant{key: {percent: 25, until: clock.NowMs() + 8000}}
+	hp := pet.CurrentHP
+
+	for _, state := range []struct {
+		name       string
+		apply      func()
+		undo       func()
+		wantWrites int
+	}{
+		{"granted", func() {}, func() {}, 2},
+		{"in town", func() { place(town) }, func() { place(field) }, 0},
+		{"dead pet", func() { pet.CurrentHP = 0 }, func() { pet.CurrentHP = hp }, 0},
+		{"recalled pet", func() { pet.Summoned = false }, func() { pet.Summoned = true }, 0},
+		{"expansion off", func() { rt.AttackPetExpansion = false }, func() { rt.AttackPetExpansion = true }, 0},
+		{"expired", func() { rt.wolfHowls.arcane[key] = penguinMagicGrant{percent: 25, until: clock.NowMs()} }, func() {}, 0},
+	} {
+		state.apply()
+		if got := rt.penguinMagicWrites(testDivision, c); len(got) != state.wantWrites {
+			t.Fatalf("%s: %d writes, want %d", state.name, len(got), state.wantWrites)
+		}
+		state.undo()
+	}
+}
+
+/*
+================
 TestCompanionActionSpeedPublicationAndEntry
 ================
 */
@@ -185,7 +294,7 @@ TestMonsterActionSpeedPublicationAndScopeEntry
 */
 func TestMonsterActionSpeedPublicationAndScopeEntry(t *testing.T) {
 	rt, clock, _, instance := newCombatTestRuntime(t, 100)
-	for _, denominator := range []float32{200, 100} {
+	for _, denominator := range []float32{200, 100, 20, 10} {
 		instance.Abnormal = &abnormal.Block{}
 		instance.Abnormal.Modifiers[0] = abnormal.Modifier{Used: true, Param: actionSpeedParameter, Value: denominator}
 		frames := rt.monsterAbnormalFrames(testDivision, instance, simulation.MonsterAbnormalEffects{SpeedChanged: true})

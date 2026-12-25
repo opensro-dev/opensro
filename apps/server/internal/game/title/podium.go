@@ -1,6 +1,7 @@
 /*
 ===========================================================================
 podium.go - port-only cosmetic titles from the shard's public leaderboards
+and its fortress owners
 ===========================================================================
 */
 package title
@@ -34,7 +35,17 @@ const (
 	Online
 	Guild
 	PK
+	JanganFortress
+	HotanFortress
+	BanditFortress
+	ConstantinopleFortress
 	boardCount
+)
+
+// A fortress board's places are the holding guild's ranks, not standings.
+const (
+	FortressLord     = 1
+	FortressDefender = 2
 )
 
 type Board uint32
@@ -43,6 +54,21 @@ type Awards map[int64][]uint32
 var labels = [boardCount]string{
 	MonthChampion: "Unique Hunter of the Month", Gear: "Gear Master", Bugs: "Bug Hunter", Duel: "1v1 King", Pairs: "2v2 King",
 	Uniques: "Unique Hunter", Trader: "Trader", Hunter: "Hunter", Thief: "Thief", Honor: "Job Honor", Online: "Veteran", Guild: "Guild Leader", PK: "Outlaw",
+	JanganFortress: "Jangan", HotanFortress: "Hotan", BanditFortress: "Bandit Fortress", ConstantinopleFortress: "Constantinople",
+}
+
+// --- The boards a guild holds by war instead of by score. ---
+func (b Board) fortress() bool { return b >= JanganFortress && b <= ConstantinopleFortress }
+
+// --- How many places a board gives out. ---
+func (b Board) places() int {
+	switch {
+	case b == MonthChampion:
+		return 1
+	case b.fortress():
+		return FortressDefender
+	}
+	return PodiumSize
 }
 
 // One GameWorld process owns one shard. Only immutable snapshots cross threads.
@@ -67,7 +93,7 @@ func IsPodium(id uint32) bool {
 
 // --- Assign an existing podium place once. Tied monthly winners share first. ---
 func (a Awards) Add(character int64, board Board, rank int) {
-	if character <= 0 || board >= boardCount || rank < 1 || rank > PodiumSize || board == MonthChampion && rank != 1 {
+	if character <= 0 || board >= boardCount || rank < 1 || rank > board.places() {
 		return
 	}
 	if board == Honor {
@@ -79,21 +105,32 @@ func (a Awards) Add(character int64, board Board, rank int) {
 	}
 }
 
+// --- What a place prints before the name. ---
+func boardLabel(board Board, place int) string {
+	switch {
+	case board == MonthChampion:
+		return labels[board]
+	case board == Honor:
+		// Exact Job Honor places would link a real character to a public job alias.
+		return labels[board] + " Elite"
+	case board.fortress() && place == FortressLord:
+		return "Lord of " + labels[board]
+	case board.fortress():
+		return "Defender of " + labels[board]
+	}
+	return fmt.Sprintf("%s #%d", labels[board], place)
+}
+
 // --- Keep the existing yellow name-line format and Title window wire. ---
 func podiumRow(id uint32) (Title, bool) {
 	if !IsPodium(id) {
 		return Title{}, false
 	}
-	board, place := (id-podiumBase)/PodiumSize, (id-podiumBase)%PodiumSize+1
-	label := labels[board]
-	// Exact Job Honor places would link a real character to a public job alias.
-	if Board(board) == Honor {
-		label += " Elite"
-	} else if Board(board) != MonthChampion {
-		label += fmt.Sprintf(" #%d", place)
-	} else if place != 1 {
+	board, place := Board((id-podiumBase)/PodiumSize), int((id-podiumBase)%PodiumSize)+1
+	if place > board.places() {
 		return Title{}, false
 	}
+	label := boardLabel(board, place)
 	return Title{ID: id, Category: podiumCategory, Codename: fmt.Sprintf("PODIUM_%d", id), Format: label + " " + formatName}, true
 }
 

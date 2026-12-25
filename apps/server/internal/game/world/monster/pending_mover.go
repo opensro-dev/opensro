@@ -15,13 +15,16 @@ type PendingMover struct {
 	NavigationSpeed                                                               float64
 	Progress                                                                      MovementProgress
 	Stuck                                                                         bool
+	// control is the binding a summoned monster keeps after its summoner
+	// died: it sleeps like any other then, and must wake still bound.
+	control actorControl
 }
 
 func (m MoverState) PendingSnapshot() (PendingMover, bool) {
 	if (m.mode != MoverPending && m.mode != MoverSpawning) || m.DepartMs != 0 || m.ArriveMs != 0 || m.intent.phase != navigationNone {
 		return PendingMover{}, false
 	}
-	p := PendingMover{m.mode == MoverSpawning, m.BehaviorDeadlineMs, m.Pose, m.Activity, m.previousEvent, m.lastEvent, m.transitionSerial, m.retaliationRevision, m.AttackIntervalMs, m.LastBattleActivityMs, m.HomingStartedMs, m.HomingAcquireAfterMs, m.Channel, m.PursuitChannel, m.intent.channel, m.intent.speed, m.progress, m.stuck}
+	p := PendingMover{m.mode == MoverSpawning, m.BehaviorDeadlineMs, m.Pose, m.Activity, m.previousEvent, m.lastEvent, m.transitionSerial, m.retaliationRevision, m.AttackIntervalMs, m.LastBattleActivityMs, m.HomingStartedMs, m.HomingAcquireAfterMs, m.Channel, m.PursuitChannel, m.intent.channel, m.intent.speed, m.progress, m.stuck, m.control}
 	m.BehaviorDeadlineMs = 0
 	m.Pose = Pose{}
 	m.Activity = ActivityCadence{}
@@ -40,6 +43,10 @@ func (m MoverState) PendingSnapshot() (PendingMover, bool) {
 	m.intent.speed = 0
 	m.progress = MovementProgress{}
 	m.stuck = false
+	// Only a summoned binding sleeps; any other kind stays and refuses below.
+	if m.ControlMode() == ControlSummoned {
+		m.control = actorControl{}
+	}
 	// No live segment or route refers to this completed path's height closure.
 	m.navigation = nil
 	if m != (MoverState{}) {
@@ -109,5 +116,5 @@ func (p *PendingMover) expandInto(dst *MoverState, pose Pose, activity ActivityC
 		LastBattleActivityMs: p.LastBattleActivityMs, HomingStartedMs: p.HomingStartedMs,
 		HomingAcquireAfterMs: p.HomingAcquireAfterMs, Channel: p.Channel, PursuitChannel: p.PursuitChannel,
 		intent:   navigationIntent{speed: p.NavigationSpeed, channel: p.NavigationChannel},
-		progress: p.Progress, stuck: p.Stuck}
+		progress: p.Progress, stuck: p.Stuck, control: p.control}
 }

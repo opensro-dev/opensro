@@ -311,6 +311,57 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 	});
 }
 
+/*
+================
+Community counters
+
+Measure the two runs above the first button at full capacity. Comparing
+text alone misses a count printed through the last letters of its title.
+================
+*/
+test("full Friend and Message counters clear the caption and stay in the sidebar", t => {
+	const f = uiFixture(), capacity = 20;
+	t.after( () => f.dispose() );
+	const rows = Array.from( { length: capacity }, ( _, jid ) => ({
+		jid: jid + 1,
+		name: "Guest" + jid,
+		modelRefId: 1907,
+		online: true
+	}) );
+	Object.assign( f.state.gameplay, {
+		friends: { rows, prompt: null, pending: false },
+		letters: {
+			rows: rows.map( friend => ({
+				sender: friend.name,
+				modelRefId: 1907,
+				received: 0,
+				read: true,
+				body: null
+			}) ),
+			reading: -1,
+			alarm: false
+		}
+	} );
+	let time = 0;
+	f.ui.step( f.state, time );
+	for ( const id of [ "mall-notice-close", "open-window:Guild", "guild-tab:3", "guild-tab:5" ] ) {
+		f.ui.event( { kind: "activate", id } );
+		f.ui.step( f.state, time += 100 );
+		if ( !id.startsWith( "guild-tab:" ) ) continue;
+		const friend = id === "guild-tab:3", button = friend ? "friend-whisper" : "letter-write";
+		const [x, y, width] = defined( f.presented()?.controls.find( item => item.id === button ) ).rect;
+		const glyphs = defined( f.scenes.at( -1 ) ).quads.filter( q =>
+			q.texture === fontAtlas.image && q.rect[0] >= x && q.rect[0] < x + width &&
+			q.rect[1] >= y - 28 && q.rect[1] < y
+		);
+		assert.ok( f.hasText( "20/20" ) );
+		assert.equal( glyphs.length, (friend ? "Friend" : "Message").length + "20/20".length );
+		const last = defined( glyphs.at( -6 ) ).rect, first = defined( glyphs.at( -5 ) ).rect;
+		assert.ok( last[0] + last[2] < first[0] );
+		assert.ok( glyphs.every( q => q.rect[0] + q.rect[2] <= x + width ) );
+	}
+});
+
 test("a guild master outside any party can donate and open the authority panel without an error", () => {
 	const fixture = uiFixture();
 	let time = 0, published;
@@ -337,6 +388,7 @@ test("a guild master outside any party can donate and open the authority panel w
 		draw();
 		fixture.ui.event( { kind: "activate", id: "guild-tab:0" } );
 		let output = draw();
+		assert.equal( output.controls.find( control => control.id === "guild-dialog:role" )?.label, "Assign role" );
 		for ( const id of [ "guild-dialog:donate", "guild-dialog:title", "guild-dialog:role" ] ) {
 			assert.equal( output.controls.find( control => control.id === id )?.disabled, false, id );
 		}

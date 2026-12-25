@@ -23,8 +23,7 @@ import {
 	displaceRegionXZ,
 	planarDistanceSquared,
 	type RegionXZ,
-	sameCoordinateSpace,
-	samePlane
+	sameCoordinateSpace
 } from "@/engine/foundation/world/world-space";
 import { type CountJobRow, countJobRemainingMs } from "./count-job";
 import { type ItemCooldown, itemCooldown } from "./item-cooldowns";
@@ -196,35 +195,56 @@ export function huntBerserkMatches( mode: HuntBerserkMode, monster: EntityState 
 ================
 huntPreferredMonster
 
-Only compares already-admissible candidates. Confirmed local attackers
-always precede neutral monsters; grade and distance compare within that
-threat tier. Unclassified grades are a fallback; ties keep nearest policy.
+Confirmed local attackers always precede neutral monsters; grade and
+distance compare within that threat tier. Unclassified grades are a
+fallback; ties keep nearest policy. admit refuses a monster the hunt may
+not take. It walks the navigation mesh, so it is asked last and only about
+a monster that would win; without it every monster is admissible.
 ================
 */
 export function huntPreferredMonster(
 	monsters: readonly EntityState[],
 	pose: Pose,
 	priority: HuntMonsterPriority,
-	attackers?: Pick<ReadonlySet<number>, "has">
+	attackers?: Pick<ReadonlySet<number>, "has">,
+	admit?: ( monster: EntityState ) => boolean
 ): EntityState | undefined {
-	const threats = monsters.filter( monster =>
-		attackers?.has( monster.gid ) && samePlane( pose.regionId, monster.regionId )
-	);
-	const candidates = threats.length ? threats : monsters;
-	if ( priority === "none" ) return nearestMonster( candidates, pose, Infinity );
+	const threats: EntityState[] = [], neutrals: EntityState[] = [];
+	for ( const monster of monsters ) (attackers?.has( monster.gid ) ? threats : neutrals).push( monster );
+	return huntRankedMonster( threats, pose, priority, admit ) ??
+		huntRankedMonster( neutrals, pose, priority, admit );
+}
+
+/*
+================
+huntRankedMonster
+
+The best admissible monster of one threat tier: by grade under a rank
+priority, by distance alone under "none". A grade with no admissible
+monster gives way to the next.
+================
+*/
+function huntRankedMonster(
+	monsters: readonly EntityState[],
+	pose: Pose,
+	priority: HuntMonsterPriority,
+	admit?: ( monster: EntityState ) => boolean
+): EntityState | undefined {
+	if ( priority === "none" ) return nearestMonster( monsters, pose, Infinity, admit );
 	const direction = priority === "weakest" ? 1 : -1;
-	let best = Infinity;
-	let peers: EntityState[] = [];
-	for ( const monster of candidates ) {
-		if ( !samePlane( pose.regionId, monster.regionId ) ) continue;
+	const tiers = new Map<number, EntityState[]>();
+	for ( const monster of monsters ) {
 		const grade = huntGrade( monster );
 		const score = grade === undefined ? Infinity : HUNT_RANKS.indexOf( grade ) * direction;
-		if ( score > best ) continue;
-		if ( score < best ) peers = [];
-		peers.push( monster );
-		best = score;
+		const tier = tiers.get( score );
+		if ( tier ) tier.push( monster );
+		else tiers.set( score, [ monster ] );
 	}
-	return nearestMonster( peers, pose, Infinity );
+	for ( const score of [ ...tiers.keys() ].sort( ( a, b ) => a < b ? -1 : 1 ) ) {
+		const best = nearestMonster( tiers.get( score )!, pose, Infinity, admit );
+		if ( best ) return best;
+	}
+	return undefined;
 }
 
 /*

@@ -38,6 +38,7 @@ from content import pharaoh_temple_people
 from content import quest_marker_import
 from content import reset_scroll_import
 from content import rigid_import
+from content import siege_dungeon_import
 from content import skytemple_import
 from content import socket_stone_items_import
 from content import styria_import
@@ -159,6 +160,11 @@ LATER_LAYERS = (
 	# (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL) stages its v1.696
 	# item in its own shard (300000).
 	("resetScrolls", reset_scroll_import.add_reset_scrolls),
+	# The Cave of Discipline's map (#6794): SRO_SIEGE_DUNGEON (the
+	# server's own switch) stages the region 0x8011 ground and its
+	# AINavData from the v1.696 client, with the blocks' resources; the
+	# dungeoninfo row joins while the DOF stands in the tree.
+	("siegeDungeon", siege_dungeon_import.add_siege_dungeon),
 	# The Item Mall switch scrolls ride their own flags (SRO_WEAPON_,
 	# SRO_ARMOR_ and SRO_ACCESSORY_SWITCH_SCROLL): each on stages its
 	# item beside the mall listing the server authors.

@@ -1,10 +1,12 @@
 package enterworld
 
 import (
+	"opensro.online/server/internal/config/shardsettings"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
+	"os"
 	"strconv"
 	"testing"
 )
@@ -114,13 +116,29 @@ its summoned kinds fails here with the bootstrap's own refusal (#5001).
 */
 func TestSummonClosureResolvesOnShippedTree(t *testing.T) {
 	clientdata.RequireGameData(t)
-	dir := gamedatatest.TextdataDir(t)
-	refs := monster.LoadMonsterRefs(dir)
-	if len(refs) == 0 {
+	t.Setenv(monster.EnvQinShiTomb, shardsettings.Lookup(monster.EnvQinShiTomb).Value(os.Getenv))
+	checkShippedSummonClosure(t, gamedatatest.TextdataDir(t))
+}
+
+/*
+==================
+checkShippedSummonClosure
+
+Use the bootstrap's reference selection even when the tomb is closed.
+==================
+*/
+func checkShippedSummonClosure(t *testing.T, dir string) {
+	t.Helper()
+	seed := monster.LoadTemplate(dir)
+	if len(seed.Refs) == 0 {
 		t.Fatal("a shipped game-data tree is required")
 	}
 	skills := NewTextdataSkills(dir)
-	if _, err := WithMonsterSummonReferences(monster.TemplateFromParts(refs, nil), skills); err != nil {
+	template, err := withTombPopulation(seed, skills, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WithMonsterSummonReferences(template, skills); err != nil {
 		t.Fatal(err)
 	}
 }

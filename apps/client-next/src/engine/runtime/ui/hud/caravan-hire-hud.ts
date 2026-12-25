@@ -78,12 +78,23 @@ export function caravanHireLeadRequest( name: string ): CaravanHireRequest {
 /*
 ================
 createCaravanHireHud
+
+Use the HUD resolver for both kinds of caption. It looks up port
+templates first and reads Refresh and Cancel from the client catalogue.
 ================
 */
-export function createCaravanHireHud() {
+export function createCaravanHireHud( text: ( key: string ) => string ) {
 	let onlyAvailable = false, page = 0;
 	let pick: CaravanHirePick | null = null;
 	return {
+		/*
+		================
+		copy
+		================
+		*/
+		copy( key: string ) {
+			return text( key );
+		},
 		/*
 		================
 		onlyAvailable

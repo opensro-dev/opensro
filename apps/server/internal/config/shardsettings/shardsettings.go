@@ -492,8 +492,8 @@ var Settings = []Setting{
 	// catalogue publishes no arrival timing; the shard rules page states
 	// the grace instead (#2542).
 	{Env: "SRO_TELEPORT_GRACE", NomadVar: "teleport_grace", Default: "off"},
-	// Owner, 2026-10-25: a strictly higher-grade premium ticket replaces
-	// the running lower one; the replaced ticket's remaining time moves
+	// Owner, 2026-10-25 and 2026-12-07: a premium ticket replaces the
+	// running one unless it is the weaker grade; the replaced ticket's remaining time moves
 	// the new ticket's end later (#1624, port-only, not native; "off"
 	// refuses a second ticket while one runs).
 	{Env: "SRO_PREMIUM_UPGRADE", NomadVar: "premium_upgrade", Default: "off"},
@@ -539,10 +539,10 @@ var Settings = []Setting{
 	{Env: "SRO_CONNECTION_JOURNAL", NomadVar: "connection_journal", Default: "off"},
 	// F10 trade group (game/tunables): Silkroad route profit percents by
 	// town-step distance (1..4 hops); read by website quotes and catalogue.
-	{Env: "SRO_TRADE_ROUTE_DONWHANG_PERCENT", NomadVar: "trade_route_donwhang_percent", Default: "650", Catalogue: true},
-	{Env: "SRO_TRADE_ROUTE_HOTAN_PERCENT", NomadVar: "trade_route_hotan_percent", Default: "900", Catalogue: true},
-	{Env: "SRO_TRADE_ROUTE_SAMARKAND_PERCENT", NomadVar: "trade_route_samarkand_percent", Default: "1200", Catalogue: true},
-	{Env: "SRO_TRADE_ROUTE_CONSTANTINOPLE_PERCENT", NomadVar: "trade_route_constantinople_percent", Default: "1500",
+	{Env: "SRO_TRADE_ROUTE_DONWHANG_PERCENT", NomadVar: "trade_route_donwhang_percent", Default: "50", Catalogue: true},
+	{Env: "SRO_TRADE_ROUTE_HOTAN_PERCENT", NomadVar: "trade_route_hotan_percent", Default: "100", Catalogue: true},
+	{Env: "SRO_TRADE_ROUTE_SAMARKAND_PERCENT", NomadVar: "trade_route_samarkand_percent", Default: "200", Catalogue: true},
+	{Env: "SRO_TRADE_ROUTE_CONSTANTINOPLE_PERCENT", NomadVar: "trade_route_constantinople_percent", Default: "300",
 		Catalogue: true},
 	// #2958 (game/tunables): the 5-star caravan stakes - a bigger thief
 	// cut, a bigger hunter escort share, and the bounty on a thief who
@@ -605,7 +605,8 @@ var Settings = []Setting{
 	// (a rider moves at its ride's), so the deployment
 	// default is native ("off").
 	{Env: "SRO_MALL_RIDE_SPEED", NomadVar: "mall_ride_speed", Default: "off"},
-	// Owner, 2026-10-14: shard notices for seal drops, +7 and above, and job kills.
+	// Owner, 2026-10-14: shard notices for seal drops, high pluses (+8 and above since
+	// 2026-11-14), and job kills.
 	{Env: "SRO_ANNOUNCE_SOX_DROP", NomadVar: "announce_sox_drop", Default: "on"},
 	// Owner, 2026-10-25 (#1604 P9): the weekly seal board counts Star,
 	// Moon and Sun drops per job alias. Off is native: nothing counts.
@@ -645,6 +646,9 @@ var Settings = []Setting{
 	{Env: "SRO_MALL_SILK_PETS", NomadVar: "mall_silk_pets", Default: "off", Catalogue: true, Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_CHOICE", NomadVar: "magic_pop_choice", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_DIRECT_TRADE", NomadVar: "magic_pop_direct_trade", Default: "off", Origin: OriginCustom},
+	// Player vote, 2026-12-24: a Seal of Sun won from Magic POP is
+	// account-bound (action/prize_exchange.go). Off keeps its one transfer.
+	{Env: "SRO_MAGIC_POP_SUN_ACCOUNT_BOUND", NomadVar: "magic_pop_sun_account_bound", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-16: a cast that ends a click-walk starts where the
 	// client's walk finishes, up to 400 ms ahead (#6419,
 	// action/basicattack_pursuit.go rangeEntrySettleMs). Port-only, custom;
@@ -780,6 +784,10 @@ var Settings = []Setting{
 	// start (HH:MM) and the house minimum; the GameWorld refuses bad values.
 	{Env: "SRO_FLAGWAR_START_UTC", NomadVar: "flagwar_start_utc", Default: "20:00"},
 	{Env: "SRO_FLAGWAR_MIN_PLAYERS", NomadVar: "flagwar_min_players", Default: "4"},
+	{Env: "SRO_FLAGWAR_AI", NomadVar: "flagwar_ai", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_FLAGWAR_KILL_TROPHIES", NomadVar: "flagwar_kill_trophies", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_FLAGWAR_TROPHY_EXCHANGE", NomadVar: "flagwar_trophy_exchange", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_FLAGWAR_RESULT_CARDS", NomadVar: "flagwar_result_cards", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_BETA_GROWTH", NomadVar: "beta_growth", Default: "off", Catalogue: true, Validation: ValueSwitch},
 	// Owner, 2026-11-07 (#2769): port-only, not native - a character's
 	// inventory base is 2.5 pages from creation instead of the native one
@@ -834,9 +842,9 @@ var Settings = []Setting{
 	// Wave 1 slice 1: the power and growth goods leave the Item Mall; the
 	// wave's settings change turns it on.
 	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
-	// Wave 1 slice 6: bound Gacha Cards for a Styria win and a flag capture.
+	// Wave 1 slice 6: bound Gacha Cards for Styria wins and CTF match results.
 	{Env: "SRO_GACHA_EARN_SOURCES", NomadVar: "gacha_earn_sources", Default: "off", Catalogue: true, Origin: OriginCustom},
-	// Wave 1 slice 7: stones and runes from champions, uniques and bosses.
+	// Wave 1 slice 7: stones and damage scrolls from champions, uniques and bosses.
 	{Env: "SRO_EARN_DROP_ROWS", NomadVar: "earn_drop_rows", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
 	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
@@ -853,6 +861,10 @@ var Settings = []Setting{
 	{Env: "SRO_CARAVAN_BANDIT_CAP", NomadVar: "caravan_bandit_cap", Default: "8"},
 	// Owner, 2026-10-15: a fixed ambush per caravan star (2/3/4/7/10).
 	{Env: "SRO_CARAVAN_STAR_AMBUSH", NomadVar: "caravan_star_ambush", Default: "on"},
+	// Suppress native trade caravan ambushes without changing the native
+	// timer or tables (port-only, custom; "on" skips the native spawn,
+	// unset/'off' is native).
+	{Env: "SRO_CARAVAN_AMBUSH_OFF", NomadVar: "caravan_ambush_off", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-10-15: thief and hunter monsters move faster (20% then;
 	// 30% since #2474, 2026-11-04).
 	{Env: "SRO_JOB_MONSTER_SPEED", NomadVar: "job_monster_speed", Default: "on"},
@@ -935,7 +947,8 @@ var Settings = []Setting{
 	// because the rate above defaults on.
 	{Env: "SRO_SUN_CURVE_FIX", NomadVar: "sun_curve_fix", Default: "off", Catalogue: true},
 	// Owner, 2026-10-20: uniques ignore the level-gap drop admission and
-	// always leave exactly one Magic Pop ticket; "off" is native.
+	// always leave their Magic Pop tickets: two, or one from a dungeon boss
+	// the shard is not told of (owner, 2026-12-24); "off" is native.
 	{Env: "SRO_UNIQUE_GAP_EXEMPT", NomadVar: "unique_gap_exempt", Default: "on", Catalogue: true},
 	{Env: "SRO_UNIQUE_POP_TICKET", NomadVar: "unique_pop_ticket", Default: "on", Catalogue: true},
 	// Owner, 2026-10-25 (redefined 2026-11-30): every unique's equipment
@@ -951,6 +964,10 @@ var Settings = []Setting{
 	// table leaves out draws a Seal of Sun at 5%, so degree 10 has a Sun
 	// source beyond the nine table uniques. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_HIGH_LEVEL_SUN", NomadVar: "unique_high_level_sun", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Owner, 2026-12-24: one kill in this many of an ordinary monster of
+	// level 91 or more leaves a tradable degree-10 Seal of Sun
+	// (progression/fieldsun.go). "off" is native: none does.
+	{Env: "SRO_FIELD_SUN_KILLS", NomadVar: "field_sun_kills", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Port-only, not native (owner 2026-12-06): the degree unique loot
 	// rolls at in place of the level cap's ("10" at cap 90), and the Moon
 	// and Sun percents every unique shares ("moon=10,sun=5") in place of

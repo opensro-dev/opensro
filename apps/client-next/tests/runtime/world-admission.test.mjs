@@ -9,6 +9,7 @@ through a one-use lease, across GPU recovery and residency limits.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -372,10 +373,7 @@ export const createPacks=()=>({worldAnimationManifests:async()=>[],textureVarian
 	const loader = createLoader( result => {
 		if ( result.kind === "world" ) throw Error( "fixture transfer failed" );
 		// Liveness notes (progress, job bytes, the decoding mark) are not answers.
-		if (
-			[ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-				.includes( result.kind )
-		) return;
+		if ( isAssetTelemetry( result.kind ) ) return;
 		results.push( result );
 		answered();
 	} );

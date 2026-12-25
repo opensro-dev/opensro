@@ -81,7 +81,7 @@ func (m *flagWarMatch) campRebirthPoint(characterID, nowMs int64) (travelPoint, 
 		m.closeMs != 0 || nowMs >= m.endsMs {
 		return travelPoint{}, false
 	}
-	return travelPoint{spawn: flagWarTeamSpawns[p.team], world: m.lease.ID}, true
+	return travelPoint{spawn: p.camp, world: m.lease.ID}, true
 }
 
 /*

@@ -85,6 +85,32 @@ func TestManualCrowPlumeHealsWithoutEnemy(t *testing.T) {
 	}
 }
 
+func TestPetBasicDamagePercent(t *testing.T) {
+	for name, want := range map[string]uint64{
+		"PENGUIN": 70, "RAVEN": 90, "BEAR": 100, "WOLF_WHITE": 80, "FOX": 80,
+	} {
+		step := petCombatStep{trained: &petTrainedStrike{codename: "COS_P_" + name + "_100"}}
+		if got := petStrikePercent(step); got != want {
+			t.Errorf("%s basic hit: got %d, want %d", name, got, want)
+		}
+		if name == "PENGUIN" {
+			step.trained.penguinRepeat = true
+			if petStrikePercent(step) != 100 {
+				t.Fatal("Arcane Resonance repeat received the basic attack penalty")
+			}
+			step.trained.penguinRepeat = false
+		}
+		step.trained.uses = []petRowUse{{}}
+		if petStrikePercent(step) != 100 {
+			t.Errorf("%s active damage changed", name)
+		}
+	}
+	hunt := petCombatStep{huntTier: 3, trained: &petTrainedStrike{codename: "COS_P_WOLF_100"}}
+	if petStrikePercent(hunt) != 100 || petStrikePercent(petCombatStep{}) != 100 {
+		t.Fatal("Blood Hunt or native hit changed")
+	}
+}
+
 /*
 ================
 TestPetProfileAndGearScaleActualSkillDamage

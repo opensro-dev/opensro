@@ -202,8 +202,7 @@ func (rt *Runtime) targetableCOS(pet *enterworld.CharacterCOS) bool {
 		pet.NativeBodyStatus >= mercenaryBodyHiddenFirst && pet.NativeBodyStatus <= mercenaryBodyHiddenLast {
 		return false
 	}
-	ref, found := rt.cosReferenceVerdict(pet)
-	return found && ref.TidWord>>11 != domain.PickupPetBand
+	return rt.fightingCompanion(pet)
 }
 
 /*

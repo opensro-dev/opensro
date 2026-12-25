@@ -69,6 +69,15 @@ func (rt *Runtime) flagWarReviveDue(m *flagWarMatch, nowMs int64) []simulation.D
 	var out []simulation.DivisionFrames
 	for _, row := range due {
 		result := rt.flagWarReviveOne(m, row, nowMs)
+		// Camp re-entry starts with ResetClient. Send it through the scene
+		// reset path so the observer set and sent equipment references are
+		// rebuilt along with the client's cleared actor catalogue.
+		if len(result.Frames) > 0 && rt.PushCharacterFrames != nil {
+			if m.participants[row.CharacterID].bot == nil {
+				rt.PushCharacterFrames(m.division, row.Name, result.Frames)
+			}
+			result.Frames = nil
+		}
 		out = append(out, campRevivalFrames(m.division, row.CharacterID, row.Gid, result)...)
 	}
 	return out

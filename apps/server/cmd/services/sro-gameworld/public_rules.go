@@ -84,6 +84,7 @@ func publicRules(items *action.Runtime, war *jobWar) publicstats.RulesResponse {
 		war = nil
 	}
 	rules := worldRules(war != nil)
+	rules = append(rules, siegeDungeonRule(items))
 	rules = append(rules, progressionRules(settings)...)
 	rules = append(rules, systemsRules(items, settings)...)
 	return publicstats.RulesResponse{

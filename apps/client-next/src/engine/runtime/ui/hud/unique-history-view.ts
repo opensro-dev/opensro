@@ -110,7 +110,10 @@ The whole window as operations. The first row is clamped here so the
 list never scrolls past its end.
 ================
 */
-export function uniqueHistoryView( input: UniqueHistoryViewInput ): UniqueHistoryView {
+export function uniqueHistoryView(
+	input: UniqueHistoryViewInput,
+	copy: ( key: string ) => string
+): UniqueHistoryView {
 	const px = input.origin[0], py = input.origin[1];
 	const kills = input.feed ? input.feed.kills : [];
 	const firstRow = Math.min( input.firstRow, Math.max( 0, kills.length - UNIQUE_HISTORY_PAGE_ROWS ) );
@@ -131,10 +134,18 @@ export function uniqueHistoryView( input: UniqueHistoryViewInput ): UniqueHistor
 
 	ops.push( {
 		kind: "box",
-		title: "Unique History",
+		title: copy( "UIIT_PORT_UNIQUE_HISTORY_TITLE" ),
 		rect: [ px, py, UNIQUE_HISTORY_WIDTH, UNIQUE_HISTORY_HEIGHT ]
 	} );
-	cells( [ "Unique", "Killed by", "Time" ], py + HEAD_TOP, HEADER );
+	cells(
+		[
+			copy( "UIIT_STT_MOB_UNIQUE" ),
+			copy( "UIIT_PORT_UNIQUE_HISTORY_KILLED_BY" ),
+			copy( "UIIT_PORT_UNIQUE_HISTORY_TIME" )
+		],
+		py + HEAD_TOP,
+		HEADER
+	);
 	ops.push( {
 		kind: "rect",
 		rect: [ px + 10, py + LIST_TOP - 3, UNIQUE_HISTORY_WIDTH - 20, 1 ],
@@ -147,7 +158,7 @@ export function uniqueHistoryView( input: UniqueHistoryViewInput ): UniqueHistor
 			[
 				kill.name,
 				kill.killer || "-",
-				uniqueHistoryWhen( kill.atMs, input.serverNowMs )
+				uniqueHistoryWhen( kill.atMs, input.serverNowMs, copy )
 			],
 			top,
 			WHITE
@@ -156,7 +167,7 @@ export function uniqueHistoryView( input: UniqueHistoryViewInput ): UniqueHistor
 	if ( !input.feed ) {
 		ops.push( {
 			kind: "text",
-			value: "Waiting for the shard's answer - its history feed may be off.",
+			value: copy( "UIIT_PORT_UNIQUE_HISTORY_WAITING" ),
 			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_HISTORY_WIDTH - 28, 20 ],
 			color: HEADER,
 			hAlign: 1,
@@ -165,7 +176,7 @@ export function uniqueHistoryView( input: UniqueHistoryViewInput ): UniqueHistor
 	} else if ( kills.length === 0 ) {
 		ops.push( {
 			kind: "text",
-			value: "No unique kills recorded yet.",
+			value: copy( "UIIT_PORT_UNIQUE_HISTORY_EMPTY" ),
 			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_HISTORY_WIDTH - 28, 20 ],
 			color: HEADER,
 			hAlign: 1,
@@ -188,7 +199,7 @@ export function uniqueHistoryView( input: UniqueHistoryViewInput ): UniqueHistor
 
 	ops.push( {
 		kind: "text",
-		value: "Times are server time.",
+		value: copy( "UIIT_PORT_UNIQUE_HISTORY_FOOTER" ),
 		rect: [ px + 14, py + UNIQUE_HISTORY_HEIGHT - 36, 240, 16 ],
 		color: HEADER,
 		hAlign: 0,

@@ -36,17 +36,24 @@ Rules
 ================
 */
 type Rules struct {
-	SkillMaxLevel          uint8   `json:"skillMaxLevel"`
-	Rank2Level             uint8   `json:"rank2Level"`
-	Rank3Level             uint8   `json:"rank3Level"`
-	PetLevelsPerSkillLevel uint8   `json:"petLevelsPerSkillLevel"`
-	PointsPerPetLevels     uint8   `json:"pointsPerPetLevels"`
-	OptionUnlockStep       uint8   `json:"optionUnlockStep"`
-	RowUnlock              []uint8 `json:"rowUnlock"`
-	ProcInternalCooldownMs int64   `json:"procInternalCooldownMs"`
-	MaxBlues               int     `json:"maxBlues"`
-	MagicTwoBluesChance    float64 `json:"magicTwoBluesChance"`
-	RankMultipliers        struct {
+	BloodscentDamagePercent float64 `json:"bloodscentDamagePercent"`
+	TailwindBasePercent     float64 `json:"tailwindBasePercent"`
+	HowlAttackCap           float64 `json:"howlAttackCap"`
+	HowlCastCap             float64 `json:"howlCastCap"`
+	ResonanceCap            float64 `json:"resonanceCap"`
+	ActiveDamagePercent     float64 `json:"activeDamagePercent"`
+	GearOnHitDamagePercent  uint8   `json:"gearOnHitDamagePercent"`
+	SkillMaxLevel           uint8   `json:"skillMaxLevel"`
+	Rank2Level              uint8   `json:"rank2Level"`
+	Rank3Level              uint8   `json:"rank3Level"`
+	PetLevelsPerSkillLevel  uint8   `json:"petLevelsPerSkillLevel"`
+	PointsPerPetLevels      uint8   `json:"pointsPerPetLevels"`
+	OptionUnlockStep        uint8   `json:"optionUnlockStep"`
+	RowUnlock               []uint8 `json:"rowUnlock"`
+	ProcInternalCooldownMs  int64   `json:"procInternalCooldownMs"`
+	MaxBlues                int     `json:"maxBlues"`
+	MagicTwoBluesChance     float64 `json:"magicTwoBluesChance"`
+	RankMultipliers         struct {
 		General, Champion, Giant, Unique float64
 	} `json:"rankMultipliers"`
 }
@@ -184,6 +191,12 @@ func mustDesign(raw []byte) Design {
 	var d Design
 	if err := json.Unmarshal(raw, &d); err != nil {
 		panic(fmt.Sprintf("companion: petdesign.json: %v", err))
+	}
+	if d.Rules.HowlAttackCap <= 0 || d.Rules.ActiveDamagePercent <= 0 || d.Rules.ResonanceCap <= 0 {
+		panic("companion: missing pet balance rules")
+	}
+	if d.Rules.GearOnHitDamagePercent == 0 {
+		panic("companion: gearOnHitDamagePercent must be positive")
 	}
 	if len(d.Rules.RowUnlock) != RowCount || d.Rules.SkillMaxLevel == 0 || d.Rules.PointsPerPetLevels == 0 {
 		panic("companion: petdesign.json rules are incomplete")
@@ -344,7 +357,16 @@ func (s SkillDef) ValueAt(level uint8) float64 {
 	}
 	value := s.Value + s.ValuePerLevel*float64(level-1)
 	if s.Family == "Hunting Howl" {
-		return min(500, value) // +skills equipment must respect the howl's ceiling too.
+		return min(D.Rules.HowlAttackCap, value) // +skills equipment must respect the howl's ceiling too.
+	}
+	if s.Family == "Arcane Resonance" {
+		return min(D.Rules.ResonanceCap/5, math.Round(value*10)/10)
+	}
+	switch s.EffectName() {
+	case "Execute":
+		return min(ExecuteMaxPercent, math.Round(value*10)/10)
+	case "Savage Rend", "Rending Bite", "Pounce", "Ice Lance", "Blizzard", "Frost Nova", "Ice Slide":
+		return math.Round(value * D.Rules.ActiveDamagePercent / 100)
 	}
 	if s.Family == "Rejuvenating Plume" || s.Family == "Mana Spring" {
 		return min(30, value)

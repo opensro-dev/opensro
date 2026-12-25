@@ -9,6 +9,7 @@ that deliver some chunks and then stall.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "./asset-telemetry.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
@@ -62,9 +63,7 @@ export function fixture( t, fetch, limit = 3 ) {
 			timings.push( ...message.records );
 			return;
 		}
-		if (
-			![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes( message.kind )
-		) {
+		if ( !isAssetTelemetry( message.kind ) ) {
 			messages.push( message );
 		}
 	} );

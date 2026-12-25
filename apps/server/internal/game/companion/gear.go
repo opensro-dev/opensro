@@ -257,6 +257,23 @@ func ModifiersFor(p *domain.CharacterCOS) Modifiers {
 
 /*
 ================
+gearOnHitDamage
+
+Round each stored roll separately so equipped bonuses sum to the tooltip
+values. Seal bonuses are already in the roll. Poison scales once
+before the total is split across four ticks.
+
+================
+*/
+func gearOnHitDamage(roll float64) float64 {
+	if roll == 0 {
+		return 0
+	}
+	return max(1, math.Round(roll*float64(D.Rules.GearOnHitDamagePercent)/100))
+}
+
+/*
+================
 addAffix
 ================
 */
@@ -269,13 +286,13 @@ func (m *Modifiers) addAffix(a AffixDef, v float64, pet string) {
 	case "Crit":
 		m.CritPct += v
 	case "Fire":
-		m.FireAdd += v
+		m.FireAdd += gearOnHitDamage(v)
 	case "Cold":
-		m.ColdAdd += v
+		m.ColdAdd += gearOnHitDamage(v)
 	case "Lightning":
-		m.ShockAdd += v
+		m.ShockAdd += gearOnHitDamage(v)
 	case "Poison":
-		m.PoisonAdd += v
+		m.PoisonAdd += gearOnHitDamage(v)
 	case "Leech":
 		m.LeechPct += v
 	case "Crush":

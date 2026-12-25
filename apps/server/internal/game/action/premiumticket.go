@@ -140,10 +140,9 @@ func (rt *Runtime) runningPremium(c *enterworld.Character, nowMs int64) (*enterw
 ================
 premiumTicketGrade
 
-A premium ticket's grade: its daily allotment (Param3, milliseconds)
-first, then its course (Param1, seconds). Every shipped ticket's keeper
-rates are 100, so the allotment and the course are what make one
-ticket stronger than another (premiumupgrade_test.go).
+A premium ticket's grade among tickets of the same rates: its daily
+allotment (Param3, milliseconds) first, then its course (Param1,
+seconds). The rates themselves are premiumRateBelow's.
 ================
 */
 func premiumTicketGrade(ref *enterworld.ItemRef) (dailyMs int64, seconds int64) {
@@ -154,14 +153,41 @@ func premiumTicketGrade(ref *enterworld.ItemRef) (dailyMs int64, seconds int64) 
 
 /*
 ================
+premiumRateBelow
+
+True when the incoming ticket raises EXP (Param4) or skill EXP (Param5)
+by less than the running one does. Only a rate both tickets carry is
+compared, so the skill tickets, which author no EXP rate, still switch
+with the full ones. The shipped rates are 50, 60 and 100, and the 60%
+and 100% EXP helpers share one allotment and course.
+================
+*/
+func premiumRateBelow(incoming *enterworld.ItemRef, running *enterworld.ItemRef) bool {
+	for _, param := range [...]string{"itemParam4_2a8", "itemParam5_2ac"} {
+		in, _ := incoming.NativeFields.Lookup(param)
+		run, _ := running.NativeFields.Lookup(param)
+		if in > 0 && in < run {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 premiumGradeBelow
 
 True when the incoming ticket is the weaker grade and so must not
-cancel the running one: a smaller daily allotment, or the same
-allotment over a shorter course. Equal is not weaker.
+cancel the running one: a lower rate, a smaller daily allotment, or
+the same allotment over a shorter course. Equal is not weaker. A higher
+rate alone does not win: the replaced ticket's time is credited, so a
+one-day 100% helper would turn weeks of a 60% ticket into weeks at 100%.
 ================
 */
 func premiumGradeBelow(incoming *enterworld.ItemRef, running *enterworld.ItemRef) bool {
+	if premiumRateBelow(incoming, running) {
+		return true
+	}
 	inDaily, inSeconds := premiumTicketGrade(incoming)
 	runDaily, runSeconds := premiumTicketGrade(running)
 	if inDaily != runDaily {

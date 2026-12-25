@@ -27,7 +27,8 @@ const { createGameplay } = await import(
 );
 const { noticeText, createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
 const { createUniqueBanner } = await import( "../../src/engine/runtime/ui/hud/unique-banner.ts" );
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 // The rank-3 MOB_ rows of the native characterdata (v1.150 server data):
 // an expanded build must keep every one of them.
 const NATIVE_UNIQUE_CODES = [
@@ -352,7 +353,7 @@ test("kind 0x17 announces the union entrance state in the native pair order", ()
 	);
 	assert.equal(
 		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" ),
-		"%s can enter %s."
+		"The guilds are tied, so no one can enter %s."
 	);
 	const stamps = [ 12, 5, 20, 30, 12, 6, 4, 0 ];
 	const limited = defined(
@@ -361,12 +362,13 @@ test("kind 0x17 announces the union entrance state in the native pair order", ()
 	assert.equal( limited.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" );
 	assert.equal( limited.banner, true );
 	assert.equal( noticeText( portCopy, limited ), "Hunter Guild can enter Anubis & Isis." );
-	// Pair 1 in state 0 overrides the state text to Show all and uses _04.
+	// Pair 1 in state 0 is the tie: no one enters, as the window's Not
+	// Possible says.
 	const special = defined(
 		uniqueNotice( 0x3058, Uint8Array.from( [ 0x17, 1, 0, ...stamps ] ), refs )
 	);
 	assert.equal( special.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" );
-	assert.equal( noticeText( portCopy, special ), "Show all can enter Haroeris & Seth." );
+	assert.equal( noticeText( portCopy, special ), "The guilds are tied, so no one can enter Haroeris & Seth." );
 	// Selkis & Neith carries no stamps and always shows Show all.
 	const selkis = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x17, 2, 3 ), refs ) );
 	assert.equal( selkis.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" );

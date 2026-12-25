@@ -1,6 +1,7 @@
 package publicstats
 
 import (
+	"maps"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/title"
 	"opensro.online/server/internal/platform/pvprating"
@@ -43,4 +44,43 @@ func TestPodiumPublicWinners(t *testing.T) {
 	if len(a) != len(want) || !slices.Equal(a[1], want[1]) || !slices.Equal(a[2], want[2]) {
 		t.Fatalf("got %#v want %#v", a, want)
 	}
+}
+
+// --- The master leads, members defend; hidden members and other guilds get nothing. ---
+func TestFortressOwnersEarnTitles(t *testing.T) {
+	fortresses := []FortressEntry{{Town: "jangan", Owner: "Silk", OwnerID: 5}, {Town: "hotan"}}
+	s := New(Sources{
+		Characters: func() []*domain.Character {
+			return []*domain.Character{
+				{ID: 1, Name: "Alpha"}, {ID: 2, Name: "Bravo"}, {ID: 3, Name: "Cora", PublicHidden: true}, {ID: 4, Name: "Delta"},
+			}
+		},
+		Fortresses: func() []FortressEntry { return fortresses },
+		Guilds: func() []GuildEntry {
+			return []GuildEntry{
+				{ID: 5, Name: "Silk", Members: []GuildEntryMember{{CharID: 1}, {CharID: 2, Grade: 10}, {CharID: 3, Grade: 10}}},
+				{ID: 6, Name: "Road", Members: []GuildEntryMember{{CharID: 4}}},
+			}
+		},
+	})
+	check := func(want title.Awards) {
+		t.Helper()
+		a := title.Awards{}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.awardFortresses(s.loadRoster(), a)
+		if !maps.EqualFunc(a, want, slices.Equal[[]uint32]) {
+			t.Fatalf("got %#v want %#v", a, want)
+		}
+	}
+	want := title.Awards{}
+	want.Add(1, title.JanganFortress, title.FortressLord)
+	want.Add(2, title.JanganFortress, title.FortressDefender)
+	check(want)
+	fortresses = []FortressEntry{{Town: "jangan", Owner: "Road", OwnerID: 6}}
+	want = title.Awards{}
+	want.Add(4, title.JanganFortress, title.FortressLord)
+	check(want)
+	fortresses = []FortressEntry{{Town: "jangan"}}
+	check(title.Awards{})
 }

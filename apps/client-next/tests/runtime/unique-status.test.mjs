@@ -43,6 +43,10 @@ const { createGameplay } = await import(
 );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
+
+const NATIVE_CAPTIONS = new Map( [ [ "UIIT_STT_MOB_UNIQUE", "Unique" ], [ "UIIT_STT_LEVEL_LV", "Lv" ] ] );
 const TIGER_GIRL = 1954;
 const URUCHI = 1977;
 const ISYUTARU = 2002;
@@ -229,13 +233,13 @@ test("the tabs filter and order the rows", () => {
 });
 
 test("the Died column reads as a server clock and an age", () => {
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_030_000 ), "just now" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_300_000 ), "5 min ago" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_200_000 ), "2 h ago" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_500_000 ), "2 h 5 min ago" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_259_200_000 ), "3 d ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_030_000, statusCopy ), "just now" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_300_000, statusCopy ), "5 min ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_200_000, statusCopy ), "2 h ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_500_000, statusCopy ), "2 h 5 min ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_259_200_000, statusCopy ), "3 d ago" );
 	// A death ahead of the local read (the two clocks mid-handshake) is now.
-	assert.equal( uniqueStatusAgo( 1_700_000_500_000, 1_700_000_000_000 ), "just now" );
+	assert.equal( uniqueStatusAgo( 1_700_000_500_000, 1_700_000_000_000, statusCopy ), "just now" );
 	assert.equal( uniqueStatusClock( Date.UTC( 2026, 0, 2, 3, 4 ) ), "03:04" );
 	assert.equal( uniqueStatusClock( Date.UTC( 2026, 11, 31, 23, 59 ) ), "23:59" );
 });
@@ -523,6 +527,17 @@ const VIEW_BASE = {
 
 /*
 ================
+statusCopy
+
+Use the HUD's custom lookup and stand in for the two retail captions.
+================
+*/
+function statusCopy( key ) {
+	return portCopy( key ) || NATIVE_CAPTIONS.get( key ) || "";
+}
+
+/*
+================
 viewTexts
 ================
 */
@@ -531,7 +546,7 @@ function viewTexts( view ) {
 }
 
 test("the view shapes the four tabs and both row states", () => {
-	const view = uniqueStatusView( VIEW_BASE );
+	const view = uniqueStatusView( VIEW_BASE, statusCopy );
 	assert.ok(
 		view.ops.some(
 			( op ) => op.kind === "box" && op.title === "Unique Status" && op.rect[2] === 560
@@ -568,7 +583,7 @@ test("the view shapes the four tabs and both row states", () => {
 			rows: [ { ...ALIVE_A, diedAtMs: 1_700_000_000_000, killer: "Ann" } ],
 			revision: 1
 		}
-	} );
+	}, statusCopy );
 	assert.ok( !viewTexts( respawned ).includes( "Ann" ), viewTexts( respawned ).join( "|" ) );
 	// The footer sits below the last toggle row, never on it (#5856).
 	const footer = view.ops.find( ( op ) => op.kind === "text" && op.value === "Times are server time." );
@@ -578,14 +593,14 @@ test("the view shapes the four tabs and both row states", () => {
 
 	// Each tab filters: the dead tab hides the living, the notify tab
 	// shows only the marked.
-	const dead = uniqueStatusView( { ...VIEW_BASE, tab: "dead" } );
+	const dead = uniqueStatusView( { ...VIEW_BASE, tab: "dead" }, statusCopy );
 	assert.ok( viewTexts( dead ).includes( "Isyutaru" ) );
 	assert.ok( !viewTexts( dead ).includes( "Tiger Girl" ) );
 	const notify = uniqueStatusView( {
 		...VIEW_BASE,
 		tab: "notify",
 		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: false, browser: false }
-	} );
+	}, statusCopy );
 	assert.ok( viewTexts( notify ).includes( "Isyutaru" ) );
 	assert.ok( !viewTexts( notify ).includes( "Tiger Girl" ) );
 
@@ -595,7 +610,7 @@ test("the view shapes the four tabs and both row states", () => {
 		...VIEW_BASE,
 		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: true, browser: false },
 		dirty: true
-	} );
+	}, statusCopy );
 	assert.deepEqual(
 		marked.ops.flatMap( ( op ) => (op.kind === "hit" ? [ op ] : []) ).map( ( op ) => [ op.id, op.selected ] ),
 		[
@@ -616,10 +631,10 @@ test("the view shapes the four tabs and both row states", () => {
 });
 
 test("the view reads empty without a feed and on an empty tab", () => {
-	const none = uniqueStatusView( { ...VIEW_BASE, feed: null } );
+	const none = uniqueStatusView( { ...VIEW_BASE, feed: null }, statusCopy );
 	assert.ok( viewTexts( none ).includes( "No unique states yet - the shard's feed may be off." ) );
 	assert.equal( none.list.total, 0 );
-	const emptyTab = uniqueStatusView( { ...VIEW_BASE, tab: "notify" } );
+	const emptyTab = uniqueStatusView( { ...VIEW_BASE, tab: "notify" }, statusCopy );
 	assert.ok( viewTexts( emptyTab ).includes( "Nothing on this tab." ) );
 	assert.equal( emptyTab.list.total, 0 );
 });
@@ -772,4 +787,65 @@ test("with the row off changes are consumed silently", () => {
 	// Leaving the world forgets the baseline: the next first feed is silent.
 	hud.reset();
 	assert.deepEqual( hud.reconcile( born, true ), [] );
+});
+
+test("the status window's lines ride port keys", () => {
+	const copy = key => `{${key}}`;
+	const view = uniqueStatusView( {
+		...VIEW_BASE,
+		feed: {
+			serverNowMs: VIEW_BASE.serverNowMs,
+			revision: 1,
+			rows: [ ALIVE_A, DEAD_C, { ...ALIVE_B, alive: false } ]
+		}
+	}, copy );
+	assert.ok( view.ops.some( op => op.kind === "box" && op.title === "{UIIT_PORT_UNIQUE_STATUS_TITLE}" ) );
+	const tabs = view.ops.flatMap( op =>
+		op.kind === "button" && op.id.startsWith( "unique-status-tab:" ) ? [ op.label ] : []
+	);
+	assert.deepEqual( tabs, [
+		"{UIIT_PORT_UNIQUE_STATUS_ALL}",
+		"{UIIT_PORT_UNIQUE_STATUS_ALIVE}",
+		"{UIIT_PORT_UNIQUE_STATUS_DEAD}",
+		"{UIIT_PORT_UNIQUE_STATUS_NOTIFY_LIST}"
+	] );
+	const texts = viewTexts( view );
+	assert.ok( texts.includes( "{UIIT_STT_MOB_UNIQUE}" ) );
+	assert.ok( texts.includes( "{UIIT_STT_LEVEL_LV}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_STATUS}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DIED}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_KILLED_BY}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_ALIVE}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEAD}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_WAITING}" ) );
+	assert.ok( texts.includes( "22:16 ({UIIT_PORT_UNIQUE_STATUS_MIN_AGO})" ), texts.join( "|" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_FOOTER}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_SPAWNS}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEATHS}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_BROWSER}" ) );
+	assert.ok( view.ops.some( op => op.kind === "button" && op.label === "{UIIT_PORT_UNIQUE_STATUS_SAVE}" ) );
+	const empty = uniqueStatusView( { ...VIEW_BASE, feed: null }, copy );
+	assert.ok( viewTexts( empty ).includes( "{UIIT_PORT_UNIQUE_STATUS_EMPTY}" ) );
+	const noRows = uniqueStatusView(
+		{ ...VIEW_BASE, feed: { serverNowMs: 1, rows: [], revision: 1 } },
+		copy
+	);
+	assert.ok( viewTexts( noRows ).includes( "{UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB}" ) );
+});
+
+test("the relative time words ride port keys", () => {
+	const asked = [];
+	const copy = key => (asked.push( key ), "?");
+	uniqueStatusAgo( 0, 30_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_JUST_NOW" );
+	uniqueStatusAgo( 0, 300_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_MIN_AGO" );
+	uniqueStatusAgo( 0, 7_200_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_H_AGO" );
+	uniqueStatusAgo( 0, 7_500_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO" );
+	uniqueStatusAgo( 0, 259_200_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_D_AGO" );
+	const fill = key => key === "UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO" ? "%s h %s min ago" : "";
+	assert.equal( uniqueStatusAgo( 0, 7_500_000, fill ), "2 h 5 min ago" );
 });

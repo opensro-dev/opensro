@@ -127,11 +127,6 @@ var unlistedSettings = map[string]string{
 	// The Styria Clash schedule is part of its rules row
 	// (public_rules_styria.go), which says which one runs.
 	"SRO_STYRIA_CLASH_SCHEDULE": "Styria Clash schedule: daily (a 10-minute sign-up before one UTC start) or queue (sign up any time; a match starts 60 s after both sides can field), stated in the Styria Clash row",
-	// The Cave of Discipline (#5726): the dungeon world and the fortress
-	// manager's query, create and enter actions run behind the switch
-	// (on for the shard, owner 2026-12-06); players reach it once the
-	// client's manager buttons send them (#5880).
-	"SRO_SIEGE_DUNGEON": "the Cave of Discipline's world registration and manager doors; players cannot reach it until #5880",
 	// Staff telemetry (#1639): name-free kill and EXP rates for the
 	// staff console; players never meet it.
 	action.EnvKillStats: "staff kill and EXP rate telemetry, not a rule players meet",

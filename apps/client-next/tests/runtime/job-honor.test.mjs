@@ -12,6 +12,7 @@ the empty states are pinned here without the renderer.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { jobHonorTestCopy as copy } from "../helpers/job-honor-copy.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -100,7 +101,7 @@ function feed( overrides = {} ) {
 }
 
 function view( state ) {
-	return jobHonorView( { origin: [ 100, 50 ], tile: "tile.png", state } );
+	return jobHonorView( { origin: [ 100, 50 ], tile: "tile.png", state, copy } );
 }
 
 function texts( ops ) {
@@ -198,6 +199,19 @@ test("the view speaks the empty states", () => {
 		serverNowMs: 1000
 	} );
 	assert.ok( texts( empty ).includes( "No rankings yet." ) );
+});
+
+test("the view asks for text keys and never spells its captions", () => {
+	const ops = jobHonorView( {
+		origin: [ 100, 50 ],
+		tile: "tile.png",
+		state: { feed: feed(), tab: "all", period: "current", page: 0, serverNowMs: 1000 },
+		copy: key => key
+	} );
+	const values = ops.map( op => op.kind === "button" ? op.label : op.kind === "text" ? op.value : "" );
+	assert.ok( values.includes( "UIIT_PORT_JOB_HONOR_MY_HONOR" ) );
+	assert.ok( values.includes( "UIIT_CTL_CHAT_ALL" ) );
+	assert.ok( values.includes( "UIIT_PORT_JOB_HONOR_COL_POINTS" ) );
 });
 
 test("the table pages after twelve rows", () => {

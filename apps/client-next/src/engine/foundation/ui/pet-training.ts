@@ -13,6 +13,7 @@ workbook's export (pet-design-data.ts). Pure.
 ===========================================================================
 */
 import type { PetTraining, PetTrainingSkill } from "@/engine/contracts/gameplay";
+import { howlCastPercent } from "./pet-bonuses";
 import { PET_DESIGN } from "./pet-design-data";
 import { petGear } from "./pet-gear";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
@@ -189,7 +190,11 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 		case "Hunting Howl":
 			return [
 				`Basic attack rate +${v}%`,
-				...(d.option >= 2 ? [ `Player skill cast rate +${formatValue( value / 25 )}%` ] : []),
+				...(d.option >= 2 ?
+					[
+						`Player skill cast rate +${formatValue( howlCastPercent( value ) )}%`
+					] :
+					[]),
 				"Duration 8 s",
 				d.option === 1 ? "Wolf only" : d.option === 2 ? "Wolf and owner" : "Wolf, owner and party within 20 m",
 				"No target required; unavailable in town"
@@ -197,21 +202,26 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 		case "Savage Rend":
 			return [
 				`Physical damage ${v}%`,
-				`Bleeding: ${d.option >= 2 ? 4 : 2} x pet level every 2 s`,
+				`Bleeding: ${
+					formatValue( (d.option >= 2 ? 4 : 2) * PET_DESIGN.rules.activeDamagePercent / 100 )
+				} x pet level every 2 s`,
 				"Bleeding duration 6 s",
 				...(d.option >= 2 ?
 					[ `Maximum targets ${d.option === 3 ? 5 : 3}`, `Cleave range ${d.option === 3 ? 6 : 4} m` ] :
 					[]),
 				...(d.option === 3 ? [ "Direct damage +25% against bleeding enemies" ] : [])
 			];
-		case "Bloodscent":
+		case "Bloodscent": {
+			const damage = Number( (value * PET_DESIGN.rules.bloodscentDamagePercent / 100).toFixed( 3 ) );
 			return [
-				`Damage +${v}% per stack against the current enemy`,
+				`Wolf damage +${damage}% per stack against the current enemy`,
+				...(d.option >= 2 ? [ `Owner damage +${damage}% per stack` ] : []),
 				`Maximum stacks ${d.option === 1 ? 5 : d.option === 2 ? 8 : 10}`,
 				"Switching enemies or going 6 s without a hit clears stacks",
 				...(d.option >= 2 ? [ "Separate wolf and owner stacks" ] : [ "Wolf only" ]),
 				...(d.option === 3 ? [ "Critical chance +0.5% per stack" ] : [])
 			];
+		}
 		case "Blood Hunt":
 			return [
 				`Automatically pounces on the wolf's target within ${v} m`,
@@ -254,7 +264,7 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 		case "Arcane Resonance":
 			return [
 				`Magical attack +${v}% per stack`,
-				"Maximum stacks 5; duration 8 s",
+				`Maximum stacks 5; up to +${PET_DESIGN.rules.resonanceCap}%; duration 8 s`,
 				...(d.option >= 2 ? [ "Owner magic hits build separate stacks" ] : []),
 				...(d.option === 3 ?
 					[
@@ -542,7 +552,7 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 				d.option > 1 ? "Wolf and owner" : "Wolf only",
 				...(d.option === 3 ? [ "Every 7 attacks: execution sweep", "Sweep range 10 m around attacker" ] : []),
 				`Execute enemies below ${v}% HP`,
-				...(advanced && d.option !== 3 ? [ "Bleeding targets: threshold +5%" ] : []),
+				...(advanced && d.option !== 3 ? [ "Bleeding targets: threshold +1%" ] : []),
 				"Requires a damaging hit; uniques immune"
 			];
 
@@ -580,9 +590,9 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 			];
 		case "Tailwind":
 			return [
-				`Movement speed +${v}% per stack`,
-				"Gain 1 stack every 5 s; maximum 10",
-				"Only taking damage removes stacks",
+				`Movement speed +${PET_DESIGN.rules.tailwindBasePercent}% plus ${v}% per stack`,
+				"Gain 1 stack every 3 s; maximum 10",
+				"Monster damage clears stacks but keeps the base bonus",
 				...(d.option >= 2 ?
 					[
 						"At 10 stacks: stun attacker for 2 s before damage",
@@ -685,5 +695,13 @@ export function petAffixLine( encoded: string ): string | null {
 	const bits = BigInt( encoded ), param = Number( bits & 0xffffn );
 	if ( param <= PET_AFFIX_PARAM_BASE ) return null;
 	const affix = PET_DESIGN.affixes.find( a => a.code === param - PET_AFFIX_PARAM_BASE );
-	return affix ? affix.effect.replaceAll( "{v}", String( Number( bits >> 32n ) ) ) : null;
+	if ( !affix ) return null;
+	let value = Number( bits >> 32n );
+	if (
+		value > 0 &&
+		(affix.group === "Fire" || affix.group === "Cold" || affix.group === "Lightning" || affix.group === "Poison")
+	) {
+		value = Math.max( 1, Math.round( value * PET_DESIGN.rules.gearOnHitDamagePercent / 100 ) );
+	}
+	return affix.effect.replaceAll( "{v}", String( value ) );
 }

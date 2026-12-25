@@ -103,6 +103,9 @@ export interface FortressDungeonViewInput {
 	// (commander, deputy, war administrator); the server refuses
 	// anyone else, so their button never arms.
 	readonly canCreate: boolean;
+	// The key of a refused query's line (#6794): the body shows it in place
+	// of the waiting line while the window has no standing yet.
+	readonly refusal?: string | null;
 	readonly copy: ( key: string ) => string;
 }
 
@@ -169,12 +172,16 @@ dungeonLines
 
 The body's words: the standing first, then the day's creations and,
 while the cave stands, who is inside and what entering costs this
-caller. Without the query's answer the body is one waiting line.
+caller. Without the query's answer the body is the refusal the manager
+answered with, else one waiting line.
 ================
 */
 function dungeonLines( input: FortressDungeonViewInput ): { value: string; color: Color; }[] {
 	const copy = input.copy, context = input.context;
-	if ( !context ) return [ { value: copy( "UIIT_PORT_FORTRESS_DUNGEON_WAITING" ), color: DIM } ];
+	if ( !context ) {
+		const key = input.refusal ?? "UIIT_PORT_FORTRESS_DUNGEON_WAITING";
+		return [ { value: copy( key ), color: DIM } ];
+	}
 	const lines = [
 		{
 			value: copy( context.open ? "UIIT_PORT_FORTRESS_DUNGEON_OPEN" : "UIIT_PORT_FORTRESS_DUNGEON_CLOSED" ),

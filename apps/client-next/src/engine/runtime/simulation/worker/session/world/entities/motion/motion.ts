@@ -38,6 +38,10 @@ import {
 	extendWalkingHistory,
 	rewindWalkingHistory
 } from "@/engine/foundation/gameplay/walking-history";
+const FLAG_WAR_REGION = 0x8009;
+const FLAG_WAR_BOT_FIRST = 191000;
+const FLAG_WAR_BOT_END = 191016;
+const FLAG_WAR_BOT_NAME = /^CTF-(?:Red|Blue)0[1-8]$/;
 const ENDPOINT_EPSILON = 0.001;
 const PRESENTATION_LOOKAHEAD_MS = 100;
 // A reused lookahead keeps at least this much of its window ahead of the
@@ -76,6 +80,8 @@ type RemoteSegment = MovementSegment & {
 		// The admitted span from from to to; the reused window
 		// scales by the span remaining (#3178).
 		span: number;
+		// The time that span takes at the leg's speed.
+		windowMs: number;
 		points?: readonly Pose[];
 		result: readonly Pose[];
 		// The sampled points result holds beyond the pose it was
@@ -106,6 +112,19 @@ type MotionUpdate = Pick<
 	EntityState,
 	"gid" | "regionId" | "x" | "y" | "z" | "heading" | "moving" | "movementPath" | "poseAtMs"
 >;
+/*
+================
+isFlagWarBot
+
+A seated human can keep a bot-range ID when the fill falls back.
+Only server actors can have the hyphen in the generated roster name.
+================
+*/
+function isFlagWarBot( entity: EntityState ): boolean {
+	return entity.kind === "player" && entity.regionId === FLAG_WAR_REGION &&
+		entity.gid >= FLAG_WAR_BOT_FIRST && entity.gid < FLAG_WAR_BOT_END &&
+		FLAG_WAR_BOT_NAME.test( entity.name ?? "" );
+}
 /*
 ================
 duration
@@ -307,6 +326,20 @@ the extension grew the accepted path or replaced it at its cap.
 	}
 	/*
 ================
+lookaheadMs
+
+The time a lookahead takes. The one that reaches the goal is shorter than a
+full window: presented over the whole window it reads as a crawl, and a stop
+that arrives then is recovered at that crawl.
+================
+	*/
+	function lookaheadMs( segment: RemoteSegment, from: Pose, to: Pose ): number {
+		const distance = poseDistance( from, to );
+		if ( !distance || !segment.speed ) return PRESENTATION_LOOKAHEAD_MS;
+		return Math.min( PRESENTATION_LOOKAHEAD_MS, distance / segment.speed * 1000 );
+	}
+	/*
+================
 presentationPath
 
 Only a fully admitted short corridor permits extrapolation. Failed lookahead
@@ -338,7 +371,7 @@ does not move the actor or replace its actual-time collision result.
 		// the window by the span remaining or its recovery budget decays
 		// as the pose closes in.
 		const remainingMs = cache && cache.span > 0 ?
-			PRESENTATION_LOOKAHEAD_MS * poseDistance( pose, cache.to ) / cache.span :
+			cache.windowMs * poseDistance( pose, cache.to ) / cache.span :
 			0;
 		if (
 			cache && !segment.blocked && !segment.arrived &&
@@ -370,6 +403,7 @@ does not move the actor or replace its actual-time collision result.
 		const admitted = checked && !(query.status & 0x10000001) &&
 			poseDistance( checked, desired ) < ENDPOINT_EPSILON;
 		const to = admitted ? checked : pose;
+		const windowMs = admitted ? lookaheadMs( segment, pose, to ) : PRESENTATION_LOOKAHEAD_MS;
 		let walkingPath = segment.walkingPath;
 		if ( admitted ) {
 			const cache = segment.presentationHistory;
@@ -391,6 +425,7 @@ does not move the actor or replace its actual-time collision result.
 					from: pose,
 					to,
 					span: poseDistance( pose, to ),
+					windowMs,
 					points: segment.walkingPath,
 					result: walkingPath,
 					// The sampled points beyond this pose (#3178):
@@ -407,7 +442,7 @@ does not move the actor or replace its actual-time collision result.
 			from: pose,
 			to,
 			walkingPath,
-			durationMs: PRESENTATION_LOOKAHEAD_MS
+			durationMs: windowMs
 		};
 	}
 	/*
@@ -509,7 +544,32 @@ Retail 0x775CB0 calls source reseed (0x86D9D0), without the halt
 correct
 ================
 		*/
-		correct( entity: EntityState, pose: Pose ): MotionUpdate {
+		correct( entity: EntityState, pose: Pose, now = 0 ): MotionUpdate {
+			// A combat stop can arrive well ahead of the displayed walk. Close
+			// the gap through normal collision and gait handling, never by reseating.
+			// The camp respawn correction precedes LIFE-alive. Only living bots walk.
+			if ( isFlagWarBot( entity ) && entity.appearanceState?.[0] !== 2 && pose.regionId === entity.regionId ) {
+				const previous = active.get( entity.gid );
+				const from = previous ?
+					advanceCommand( entity.gid, previous, now ) :
+					{ regionId: entity.regionId, x: entity.x, y: entity.y, z: entity.z, angle: entity.heading };
+				if ( poseDistance( from, pose ) > 0 ) {
+					const segment = {
+						from,
+						to: pose,
+						start: now,
+						duration: duration( from, pose, entity ),
+						speed: (movementGait( entity.movementMode ) === "walk" ? entity.walkSpeed : entity.runSpeed) ??
+							0,
+						walkingPath: previous?.walkingPath
+					};
+					install( entity.gid, segment );
+					return {
+						...update( entity.gid, from, true ),
+						movementPath: presentationPath( entity.gid, segment, from )
+					};
+				}
+			}
 			const { resolved, walkingPath } = groundCorrection( entity, pose );
 			active.delete( entity.gid );
 			return {
@@ -641,7 +701,9 @@ receive
 					{ from: published, to: published };
 			}
 			const sourceOwner = cursors.get( entity.gid )?.owner;
-			const from = resolve( entity.gid, decoded.from, previous?.previous ?? published );
+			const from = isFlagWarBot( entity ) ?
+				current :
+				resolve( entity.gid, decoded.from, previous?.previous ?? published );
 			const walkingPath = previous?.fixedTiming || entity.movementPath?.displacement ?
 				undefined :
 				correctWalkingHistory( {

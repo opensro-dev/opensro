@@ -50,6 +50,19 @@ export const STALL_TITLE_MODE = 4;
 
 /*
 ================
+flagWarObjective
+================
+*/
+function flagWarObjective( entity: EntityState ): boolean {
+	if ( entity.kind !== "npc" ) return false;
+	const code = entity.codename;
+	return code === "NPC_EVENT_FLAGWAR_MASTERKEY" || code === "NPC_EVENT_FLAGWAR_FLAG" ||
+		!!code?.startsWith( "NPC_EVENT_FLAGWAR_FLAGPOLE_" ) ||
+		!!code?.startsWith( "NPC_EVENT_FLAGWAR_FLAP_FLAGPOLE_" );
+}
+
+/*
+================
 interactionReach
 
 The native select reach and approach distance for an entity kind, or null
@@ -60,6 +73,10 @@ export function interactionReach(
 	entity: EntityState
 ): { select: number; approach: number; horizontal?: boolean; } | null {
 	if ( entity.kind === "teleport" ) return { select: GATE_SELECT_REACH, approach: GATE_APPROACH_DISTANCE };
+	// Stay inside the server's 15-unit touch radius. Dispatch only
+	// in the last two units of the walk so the remaining movement
+	// cannot interrupt a pole channel (five units of leeway).
+	if ( flagWarObjective( entity ) ) return { select: 10, approach: 8, horizontal: true };
 	if ( entity.kind === "npc" ) {
 		const flag = entity.refObjId >= FLAG_WAR_KEY_REF && entity.refObjId <= FLAG_WAR_FLAG_REF;
 		const box = entity.gid >= STYRIA_BOX_FIRST_GID && entity.gid < STYRIA_BOX_FIRST_GID + STYRIA_BOX_COUNT;

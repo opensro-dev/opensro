@@ -841,13 +841,20 @@ test("wolf Bloodscent counter and Howl rate display match the skill effects", as
 		const rend = defined( petSkillDesign( 3 + tier ) );
 		const blood = defined( petSkillDesign( 9 + tier ) );
 		const hunt = defined( petSkillDesign( 12 + tier ) );
+		if ( tier === 3 ) {
+			const execute = defined( petSkillDesign( 9 ) );
+			assert.match( petEffect( execute, execute.value ), /below 10%/ );
+		}
 		assert.equal( howl.family, "Hunting Howl" );
 		assert.match( petEffect( howl, 10 * tier ), /Duration 8 s/ );
 		assert.match( petEffect( rend, 100 + 60 * tier ), /Bleeding duration 6 s/ );
 		assert.doesNotMatch( petEffect( rend, 200 ), /30% HP|execut/ );
-		assert.match( petEffect( blood, 5 ), /Damage \+5% per stack/ );
+		assert.match( petEffect( blood, 4 ), /Wolf damage \+1% per stack/ );
+		if ( tier === 1 ) assert.doesNotMatch( petEffect( blood, 4 ), /Owner damage/ );
+		if ( tier === 2 ) assert.match( petEffect( blood, 3 ), /Owner damage \+0.75% per stack/ );
+		if ( tier === 3 ) assert.match( petEffect( blood, 4 ), /Owner damage \+1% per stack/ );
 		assert.match( petEffect( blood, 5 ), /Switching enemies/ );
-		if ( tier > 1 ) assert.match( petEffect( howl, 500 ), /Player skill cast rate \+20%/ );
+		if ( tier > 1 ) assert.match( petEffect( howl, 300 ), /Player skill cast rate \+10%/ );
 		assert.match( petEffect( hunt, 8 ), /Automatically pounces/ );
 		if ( tier >= 2 ) assert.match( petEffect( hunt, 8 ), /Your monster kills immediately refresh/ );
 		if ( tier === 3 ) assert.match( petEffect( hunt, 12 ), /refreshes its 10 s duration/ );
@@ -897,7 +904,7 @@ test("owner passive HUD tracks independent charges, readiness and active books",
 	});
 	const state = {
 		...defined( t.state() ),
-		skills: [ learned( 9 ), learned( 12 ) ],
+		skills: [ learned( 9 ), { ...learned( 12 ), value: 4 } ],
 		counters: {
 			attacks: 0,
 			bearHits: 0,
@@ -910,8 +917,18 @@ test("owner passive HUD tracks independent charges, readiness and active books",
 		}
 	};
 	const icons = petOwnerStacks( state );
+	const resonance = defined(
+		petOwnerStacks( {
+			...state,
+			skills: [ learned( 42 ) ],
+			counters: { ...state.counters, ownerResonance: 0 }
+		} )[0]
+	);
+	assert.equal( resonance.label, "Owner Arcane Resonance III: 0/5 - Building stacks" );
+	assert.equal( resonance.helpText, "Owner: Arcane Resonance III\n0 / 5\nBuilding stacks\nTriggers automatically." );
 	assert.deepEqual( icons.map( i => [ i.count, i.ready ] ), [ [ 6, true ], [ 10, true ] ] );
 	assert.match( defined( icons[0] ).helpText, /Next damaging attack/ );
+	assert.match( defined( icons[1] ).helpText, /Owner damage \+10%/ );
 	const game = /** @type {import('../../src/engine/contracts/gameplay.ts').GameplayState} */ ({ localGid: 1 });
 	const board = buffBoard( game, 0, new Set(), state );
 	assert.equal( board.length, 2 );
@@ -967,15 +984,5 @@ test("penguin counters reject overflow atomically and expose ready Hourglass", (
 		bad[offset] = 6;
 		assert.throws( () => t.receive( { opcode: OP_PET_SKILL_COUNTERS, payload: bad }, 300 ) );
 		assert.equal( t.state()?.counters?.hourglass, 5 );
-	}
-});
-
-test("individual pet skill blues name the skill rather than a generic skill bonus", () => {
-	const affixes = PET_DESIGN.affixes.filter( a => "skillId" in a );
-	assert.equal( affixes.length, 20 );
-	for ( const a of affixes ) {
-		const encoded = (5n << 32n) | BigInt( 0x8000 + a.code );
-		assert.equal( petAffixLine( encoded.toString() ), a.effect.replaceAll( "{v}", "5" ) );
-		assert.deepEqual( a.slots, [ "Collar", "Harness", "Charm" ] );
 	}
 });

@@ -19,8 +19,9 @@ package domain
 
 // TempleReputation is one division's four Egypt temple area-point totals,
 // plus each area's last opened gate period (port-only: the gate-open
-// instant in Unix ms, zero for never). The period start is saved with the
-// reset it caused, so a restart later in a window never opens it again.
+// instant in Unix ms, zero for never, and the entrance state it decided).
+// Both are saved with the reset they caused, so a restart later in a window
+// never opens it again and still knows who may enter.
 type TempleReputation struct {
 	AnubisTraderHunter    int32 `json:"anubisTraderHunter"`
 	AnubisRobber          int32 `json:"anubisRobber"`
@@ -28,4 +29,6 @@ type TempleReputation struct {
 	HaroerisRobber        int32 `json:"haroerisRobber"`
 	AnubisPeriodStartMs   int64 `json:"anubisPeriodStartMs,omitempty"`
 	HaroerisPeriodStartMs int64 `json:"haroerisPeriodStartMs,omitempty"`
+	AnubisPeriodState     uint8 `json:"anubisPeriodState,omitempty"`
+	HaroerisPeriodState   uint8 `json:"haroerisPeriodState,omitempty"`
 }

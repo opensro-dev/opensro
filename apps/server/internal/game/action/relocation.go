@@ -41,6 +41,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 	var previousCombatPets []combatPetModeVitals
 	var previous simulation.WorldState
 	var previousWorld *enterworld.CharacterWorld
+	var previousTeam *domain.EventMembership
 	var arrival travelPoint
 	currentWorld := instance.ID(domain.CharacterWorldInstance(c))
 	rt.bindResidentRegion(key, rt.Now().UnixMilli())
@@ -48,6 +49,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 		if c.DeletePending {
 			return false
 		}
+		previousTeam = c.EventMembership
 		var admitted bool
 		if arrival, admitted = admit(); !admitted {
 			return false
@@ -75,6 +77,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 		rt.deps.Update(c, label+"-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			c.EventMembership = previousTeam
 			restoreCombatPetModeVitals(previousCombatPets)
 			return true
 		})
@@ -109,9 +112,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 	rt.bindResidentRegion(key, rt.Now().UnixMilli())
 	rt.retireReturnForReentry(division, c)
 	corpses, _ := rt.retireCompanionCorpses(division, c)
-	frames := append(missionReentryFrames(packets), corpses...)
-	frames = append(frames, rt.petArrivalFrames(division, c)...)
-	frames = append(frames, rt.fortressEntryFrames(division, c)...)
+	frames := rt.sceneEntryFrames(division, c, packets, corpses)
 	if _, _, bodyStatus := rt.characterLifeState(division, c); bodyStatus != 0 {
 		frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), bodyStatus))
 	}

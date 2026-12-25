@@ -52,6 +52,20 @@ func areaPeer(c *enterworld.Character, id int64, name string, x float64) *enterw
 
 /*
 ================
+standInWorld
+
+Give stored characters a live position, as each online player's session
+snapshot does every tick. The area scans find players by it.
+================
+*/
+func standInWorld(rt *Runtime, characters ...*enterworld.Character) {
+	for _, c := range characters {
+		rt.Worlds.Snapshot(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) })
+	}
+}
+
+/*
+================
 TestMonsterAreaStrikesEveryVictimAtItsShare
 
 A monster skill with an action area (efr kind 1, shape 1 around the
@@ -72,6 +86,7 @@ func TestMonsterAreaStrikesEveryVictimAtItsShare(t *testing.T) {
 	far := areaPeer(c, c.ID+2, "AreaFar", *c.World.Spawn.X+200)
 	characters := fixtureCharacters(rt.deps.(*enterworld.Deps).Characters)
 	characters[testDivision] = append(characters[testDivision], near, far)
+	standInWorld(rt, near, far)
 	before := enterworld.CurrentHP(c)
 	result := rt.MonsterBasicAttack(testDivision, m, enterworld.ObjectIDForCharacter(c), 2, clock.NowMs())
 	if !result.Accepted || len(result.Frames) == 0 || result.Frames[0].Opcode != wire.OpSkillCastResult {
@@ -147,6 +162,7 @@ func TestMonsterAreaStrikesACompanionInside(t *testing.T) {
 	ref := equipCombatTestPet(t, rt, near, 3)
 	// Keep the fixture's sword beside the pet reference.
 	deps.Items = cosTestItemSource{staticItemSource: items, characters: map[string]*enterworld.CharacterRef{ref.Codename: ref}}
+	standInWorld(rt, near)
 	rt.BindPetSession(testDivision, near, 101)
 	rt.advancePets(clock.NowMs())
 	before := near.ActiveCOS.CurrentHP

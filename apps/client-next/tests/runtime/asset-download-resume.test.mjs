@@ -11,6 +11,7 @@ read further spends no retry. A path that never delivers still fails.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -249,10 +250,7 @@ test("a ranged pack block that stalls resumes its range after the kept bytes", a
 		return asset.serve( url, options );
 	} );
 	const loader = createLoader( message => {
-		if (
-			![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-				.includes( message.kind )
-		) {
+		if ( !isAssetTelemetry( message.kind ) ) {
 			messages.push( message );
 		}
 		if ( message.kind === "bytes" || message.kind === "error" ) deliver();

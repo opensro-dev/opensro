@@ -19,6 +19,7 @@ import {
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import type { UiFrame } from "../frame/frame-contract";
 import type { ResLayoutWindow } from "../res-layout/res-layout";
+import { WHISPER_BLOCK_LIMIT } from "./community-count";
 
 // cumunity_friend_ko.2dt and community_cut_ko.2dt, ascending y.
 const FRIEND_ROWS = [
@@ -44,7 +45,6 @@ export const V1696_BLOCK_VISIBLE_ROWS = BLOCK_ROWS.length;
 export const V1696_FRIEND_SCROLL_TRACK = 244;
 export const V1696_BLOCK_SCROLL_TRACK = 222;
 const SCROLL_ARROW = 16;
-const WHISPER_BLOCK_LIMIT = 20;
 const ERROR_GAP = 8; // Inference: keep the native error beside the later action buttons.
 const TABS = [ [ "72", "UIIT_CTL_FRIEND" ], [ "73", "UIIT_STT_BLOCKMAN_BLOCK" ], [ "74", "UIIT_STT_LETTER" ] ] as const;
 const BLOCK_TABS = [ [ "395", "UIIT_STT_GET_WHISPER" ], [ "396", "UIIT_CTL_WARENETWORK_DETAIL_TOTAL" ] ] as const;

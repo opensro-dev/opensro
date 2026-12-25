@@ -61,6 +61,7 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/worldarea"
@@ -213,6 +214,7 @@ func newGameplayPlane(
 	items.ComboResume = action.ComboResumeFromEnv()
 	items.CrownUniqueGain = action.CrownUniqueGainFromEnv()
 	items.NoteGachaInDoor = authorityStore.NoteGachaInDoor
+	items.NoteAlchemyInDoor = authorityStore.NoteAlchemyInDoor
 	items.ReserveGachaDropInDoor = authorityStore.ReserveGachaDropInDoor
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))
 	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash
@@ -234,6 +236,7 @@ func newGameplayPlane(
 				AnubisTraderHunter: kept.AnubisTraderHunter, AnubisRobber: kept.AnubisRobber,
 				HaroerisTraderHunter: kept.HaroerisTraderHunter, HaroerisRobber: kept.HaroerisRobber,
 				AnubisPeriodStartMs: kept.AnubisPeriodStartMs, HaroerisPeriodStartMs: kept.HaroerisPeriodStartMs,
+				AnubisPeriodState: kept.AnubisPeriodState, HaroerisPeriodState: kept.HaroerisPeriodState,
 			}
 		},
 		func(division string, standing pharaohtemple.Standing) error {
@@ -241,6 +244,7 @@ func newGameplayPlane(
 				AnubisTraderHunter: standing.AnubisTraderHunter, AnubisRobber: standing.AnubisRobber,
 				HaroerisTraderHunter: standing.HaroerisTraderHunter, HaroerisRobber: standing.HaroerisRobber,
 				AnubisPeriodStartMs: standing.AnubisPeriodStartMs, HaroerisPeriodStartMs: standing.HaroerisPeriodStartMs,
+				AnubisPeriodState: standing.AnubisPeriodState, HaroerisPeriodState: standing.HaroerisPeriodState,
 			})
 		})
 	// The Sarin gate's schedule rides the shipped tomb (#4135).
@@ -266,10 +270,13 @@ func newGameplayPlane(
 	items.FellowEvolution = action.FellowEvolutionFromEnv()
 	items.FellowLoadout = action.FellowLoadoutFromEnv()
 	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
-	// Gacha Cards for a Styria win and a flag capture (action/gacha_earned.go).
+	// Gacha Cards for Styria wins and CTF match results (action/gacha_earned.go).
 	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()
+	if err := items.SeedJewelBoxCards(authorityStore.GachaIssuedByAccount); err != nil {
+		return nil, err
+	}
 	// SRO_EARN_DROP_ROWS (port-only, custom, wave 1 slice 7): the stone
-	// and rune drop rows (action/earn_drops.go).
+	// and damage scroll drop rows (action/earn_drops.go).
 	items.EarnDropRows = action.EarnDropRowsFromEnv()
 	// SRO_BALLOON_BUFF_OFF (port-only, custom, wave 1 slice 12): the mall
 	// balloons are cosmetic (action/ballooneffect.go).
@@ -600,6 +607,9 @@ func newGameplayPlane(
 	dungeonGrids := water.DungeonMessageGrids()
 	worldgeom.InstallDungeonMessageGrids(dungeonGrids)
 	log.Infof("world: dungeon message grids installed for %d dungeon region(s)", len(dungeonGrids))
+	if siegedungeon.Enabled() && !worldgeom.DungeonServed(siegedungeon.Region) {
+		log.Warnf("world: %s is on, but the data tree has no map for region 0x%04X; the Cave of Discipline stays shut", siegedungeon.Env, siegedungeon.Region)
+	}
 	navigationStarted := time.Now()
 	navigationRegions, err := water.PreloadOutdoorNavigation()
 	if err != nil {

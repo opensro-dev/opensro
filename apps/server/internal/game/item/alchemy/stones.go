@@ -455,12 +455,14 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 	if e != nil {
 		return zero, e
 	}
-	result := Outcome{Target: item.Slot, Success: int(n) <= chance}
+	// n is 0..99 and the native test is "not above": one value more than
+	// the chance succeeds.
+	result := Outcome{Target: item.Slot, Success: int(n) <= chance, Chance: min(chance+1, 100)}
 	// The catalyst (a third slot, #3915) makes the stone succeed: the
 	// roll is still drawn so every later draw keeps its place, and a
 	// gate still refuses the passed roll.
 	if catalyst >= 0 {
-		result.Success = true
+		result.Success, result.Chance = true, 100
 	}
 	if result.Success {
 		if gate != 0 {

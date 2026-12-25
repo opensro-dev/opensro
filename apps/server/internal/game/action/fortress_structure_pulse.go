@@ -153,7 +153,7 @@ func (rt *Runtime) pulseFortressStructure(division string, record fortress.Recor
 	var public []wire.Frame
 	var out []simulation.DivisionFrames
 	struck := 0
-	for _, victim := range rt.monsterAreaCandidates(in) {
+	for _, victim := range rt.monsterAreaCandidates(in, center, float64(area.Radius)+structure.Ref.BodyRadius) {
 		if struck >= int(area.MaxTargets) {
 			break
 		}

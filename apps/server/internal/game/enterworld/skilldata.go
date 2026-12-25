@@ -539,7 +539,8 @@ type TextdataSkills struct {
 	// construction: the merged 232 tomb rows are instance state,
 	// never a parse-time environment read, so an exported switch
 	// in a developer shell cannot rewrite a table built without it.
-	tomb bool
+	tomb        bool
+	tombSummons bool // the tree's own skills summon tomb kinds (tombsummons.go)
 	// socketStones pins SRO_SOCKET_ALCHEMY the same way (socketstones.go).
 	socketStones bool
 
@@ -920,6 +921,7 @@ func (t *TextdataSkills) parse(shards []string) {
 				original: textdataU32(fields[skilldataColBasicOriginal]),
 			}
 			t.rows.set(row.ID, row)
+			t.tombSummons = t.tombSummons || (!tombOverlay && summonsTombKind(row.Summon))
 		}
 	}
 	for _, shard := range shards {
@@ -930,7 +932,7 @@ func (t *TextdataSkills) parse(shards []string) {
 		log.Warnf("bootstrap: %v; skill learning will refuse every request", t.loadErr)
 		return
 	}
-	if t.tomb {
+	if t.tomb || t.tombSummons {
 		// Port-only, not native: append the 238 Qin-Shi Emperor Tomb monster
 		// skills mapped into the v1.150 skill ID gaps (monster/qinshi_tomb.go).
 		parseRows(monster.SplitTabbedText(qinshiTombSkillDataTSV), true)

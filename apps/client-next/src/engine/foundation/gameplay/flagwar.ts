@@ -14,7 +14,7 @@ CGInterface_GetFlagWarTimerControl by the CIFEventTimer calls in the
 0x4B2530 handler): the runtime draws it from this snapshot - the
 creation anchor (ginterface GDR_TIMER_WND) and the digit-texture
 mapping are pinned in foundation/ui/flagwar-timer-plate.ts. The
-carrier is marked with the flag skill icon in overhead-layout.ts.
+carrier wears the SKILL_EVENT_FLAG_GET effect on their back.
 
 #2279: UIIT_MSG_FLAGWAR_GO_TO_REVIVAL (the death box's first-button
 label at 52ff1b) is dormant natively: the branch tests the marker at
@@ -277,4 +277,16 @@ function flagWarLine( event: FlagWarEvent, joinExpected: boolean, ownTeam: numbe
 		default:
 			return null;
 	}
+}
+
+/*
+================
+flagWarDoor
+
+A match-owned door lives until its side claims the key.
+================
+*/
+export function flagWarDoor( entity: { kind: string; codename?: string; } ): boolean {
+	return entity.kind === "npc" && (entity.codename === "NPC_EVENT_FLAGWAR_DOOR_BLUE" ||
+		entity.codename === "NPC_EVENT_FLAGWAR_DOOR_RED");
 }

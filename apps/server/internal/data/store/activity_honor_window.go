@@ -43,7 +43,7 @@ its own history (honor.Store, #5860).
 ================
 */
 func (s *Store) HonorSourceWindow(division, source string, charID, fromMs, toMs int64) (int64, error) {
-	split, recent := s.recentHonorRows(division, charID, fromMs, toMs)
+	split, recent := s.recentHonorRows(division, ofCharacter(charID), fromMs, toMs)
 	total, err := s.ledgerSourceSum(division, source, charID, fromMs, split)
 	if err != nil {
 		return 0, err
@@ -58,6 +58,46 @@ func (s *Store) HonorSourceWindow(division, source string, charID, fromMs, toMs 
 
 /*
 ================
+HonorAccountSourceWindow
+
+HonorSourceWindow over every character of an account: a purchase cap
+the account shares reads it.
+================
+*/
+func (s *Store) HonorAccountSourceWindow(division, source, accountID string, fromMs, toMs int64) (int64, error) {
+	split, recent := s.recentHonorRows(division, ofAccount(accountID), fromMs, toMs)
+	total, err := s.ledgerAccountSourceSum(division, source, accountID, fromMs, split)
+	if err != nil {
+		return 0, err
+	}
+	for _, row := range recent {
+		if row.Source == source {
+			total += row.BalanceDelta
+		}
+	}
+	return total, nil
+}
+
+/*
+================
+ofCharacter
+================
+*/
+func ofCharacter(charID int64) func(*domain.HonorLedgerRow) bool {
+	return func(row *domain.HonorLedgerRow) bool { return row.CharID == charID }
+}
+
+/*
+================
+ofAccount
+================
+*/
+func ofAccount(accountID string) func(*domain.HonorLedgerRow) bool {
+	return func(row *domain.HonorLedgerRow) bool { return row.AccountID == accountID }
+}
+
+/*
+================
 HonorEarnedBySource
 
 One character's credits over [fromMs, toMs), summed by source: the
@@ -66,7 +106,7 @@ credits count; a spend or a staff deduction never frees cap room.
 ================
 */
 func (s *Store) HonorEarnedBySource(division string, charID, fromMs, toMs int64) (map[string]int64, error) {
-	split, recent := s.recentHonorRows(division, charID, fromMs, toMs)
+	split, recent := s.recentHonorRows(division, ofCharacter(charID), fromMs, toMs)
 	out, err := s.ledgerEarnedBySource(division, charID, fromMs, split)
 	if err != nil {
 		return nil, err
@@ -115,11 +155,11 @@ func (s *Store) noteRecentHonorLocked(row domain.HonorLedgerRow) {
 recentHonorRows
 
 Splits [fromMs, toMs) where memory takes over: the table answers
-before split, the returned rows (the character's, in the division)
+before split, the returned rows (the owner's, in the division)
 from it on. With no row applied since boot the table answers all.
 ================
 */
-func (s *Store) recentHonorRows(division string, charID, fromMs, toMs int64) (int64, []domain.HonorLedgerRow) {
+func (s *Store) recentHonorRows(division string, owns func(*domain.HonorLedgerRow) bool, fromMs, toMs int64) (int64, []domain.HonorLedgerRow) {
 	s.honor.mu.Lock()
 	defer s.honor.mu.Unlock()
 	if !s.honor.recentOn {
@@ -127,8 +167,9 @@ func (s *Store) recentHonorRows(division string, charID, fromMs, toMs int64) (in
 	}
 	split := min(max(fromMs, s.honor.recentFromMs), toMs)
 	var rows []domain.HonorLedgerRow
-	for _, row := range s.honor.recent {
-		if row.Division == division && row.CharID == charID && row.AtMs >= split && row.AtMs < toMs {
+	for i := range s.honor.recent {
+		row := s.honor.recent[i]
+		if row.Division == division && owns(&s.honor.recent[i]) && row.AtMs >= split && row.AtMs < toMs {
 			rows = append(rows, row)
 		}
 	}
@@ -153,6 +194,29 @@ WHERE division = ? AND source = ? AND char_id = ? AND at_ms >= ? AND at_ms < ?`,
 		division, source, charID, fromMs, toMs).Scan(&total)
 	if err != nil {
 		return 0, fmt.Errorf("sum honor ledger window: %w", err)
+	}
+	return total.Int64, nil
+}
+
+/*
+================
+ledgerAccountSourceSum
+
+One source's deltas for one account in the table over [fromMs, toMs).
+The day's rows of the division are read through honor_ledger_at.
+================
+*/
+func (s *Store) ledgerAccountSourceSum(division, source, accountID string, fromMs, toMs int64) (int64, error) {
+	db := s.honorDB()
+	if db == nil || fromMs >= toMs {
+		return 0, nil
+	}
+	var total sql.NullInt64
+	err := db.QueryRow(`SELECT SUM(balance_delta) FROM honor_ledger
+WHERE division = ? AND source = ? AND account_id = ? AND at_ms >= ? AND at_ms < ?`,
+		division, source, accountID, fromMs, toMs).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("sum honor ledger account window: %w", err)
 	}
 	return total.Int64, nil
 }

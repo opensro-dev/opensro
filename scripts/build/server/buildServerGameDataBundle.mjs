@@ -194,9 +194,12 @@ export async function projectServerTree( bundleRoot, options, timed ) {
 	await timed( "overlays", () => buildOverlayProjections( bundleRoot, options ) );
 	await timed( "characterAuthority", () => buildCharacterAuthorityProjection( bundleRoot ) );
 	await timed( "areas", () => buildAreaProjection( bundleRoot, worldPublicRoot ) );
-	const regionsById = await timed( "movement", () => buildMovementProjection( bundleRoot, worldPublicRoot ) );
+	const { regionsById, extendedFlagWar } = await timed(
+		"movement",
+		() => buildMovementProjection( bundleRoot, worldPublicRoot )
+	);
 	await timed( "populationCoherence", () => assertPopulationMovementCoherence( bundleRoot, regionsById ) );
-	await timed( "aiNav", () => buildAINavProjection( bundleRoot ) );
+	await timed( "aiNav", () => buildAINavProjection( bundleRoot, NAVMESH_FOLDER, extendedFlagWar ) );
 	const portOnly = await portOnlyObjectStringFiles( NAVMESH_FOLDER );
 	await timed( "structureZones", () => buildStructureZoneProjection( bundleRoot, OBJECT_STRING_FILE, portOnly ) );
 }
@@ -582,11 +585,16 @@ async function buildMovementProjection( bundleRoot, worldRoot ) {
 		await writeJson( path.join( authorityRoot, relativePath ), projectRegionBundle( source, objectProjection ) );
 	}
 
+	let extendedFlagWar = false;
 	const dungeonSource = path.join( worldRoot, "dungeon", "dungeon-resources.json" );
 	if ( await isRegularFile( dungeonSource ) ) {
+		const dungeon = await readJson( dungeonSource );
+		extendedFlagWar = dungeon.resources?.some( row =>
+			row.normalizedName === "dungeon/wchina/event.dof" && row.presentation?.blocks?.length === 13
+		);
 		await writeJson(
 			path.join( authorityRoot, "dungeon", "dungeon-resources.json" ),
-			projectDungeonResources( await readJson( dungeonSource ) )
+			projectDungeonResources( dungeon )
 		);
 	}
 
@@ -595,7 +603,7 @@ async function buildMovementProjection( bundleRoot, worldRoot ) {
 		version: 1,
 		regionsById
 	} );
-	return regionsById;
+	return { regionsById, extendedFlagWar };
 }
 
 /*
