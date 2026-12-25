@@ -11,8 +11,9 @@ port-only, not native.
 
 ===========================================================================
 */
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { AssetOwner } from "@/engine/contracts/assets";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { UiControl, UiEvent, UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
@@ -106,9 +107,8 @@ const HUNTING_BOX = 16;
 const HUNTING_INSET = (HUNTING_HEIGHT - HUNTING_BOX) / 2;
 const HUNTING_TEXT_LEFT = HUNTING_MARGIN + HUNTING_INSET + HUNTING_BOX + 4;
 const HUNTING_TEXT_COLOR = [ .96, .88, .66, 1 ] as const;
-const HUNTING_CHECK = "Media/interface/ifcommon/com_checkbutton.ddj";
-const HUNTING_ON = nativeImageState( HUNTING_CHECK, "_on" );
-const HUNTING_OFF = nativeImageState( HUNTING_CHECK, "_off" );
+const HUNTING_ON = tickBoxArt( "check", true );
+const HUNTING_OFF = tickBoxArt( "check", false );
 const ROOT = "Media/";
 // Job war: the dungeon pages' blue teleporter sign marks the
 // Behemoth; JOB_WAR_MAP_ID + gid is its button (ui.ts asks to teleport).

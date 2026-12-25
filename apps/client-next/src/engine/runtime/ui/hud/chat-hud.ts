@@ -12,10 +12,10 @@ message and region banner owners) come once as deps.
 
 ===========================================================================
 */
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
-import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { chatActiveTab, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import { createEventViews, EVENT_SECOND, liveEventLines } from "@/engine/foundation/gameplay/event-progress";
@@ -722,10 +722,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					STATUS_FILTER_CHECK_SIZE,
 					STATUS_FILTER_CHECK_SIZE
 				],
-				path = nativeImageState(
-					ROOT + "interface/ifcommon/com_checkbutton.ddj",
-					statusFilters.has( category ) ? "_on" : "_off"
-				);
+				path = tickBoxArt( "check", statusFilters.has( category ) );
 			paths.push( path );
 			if ( resources.has( path ) ) rect( drawFrame, check, white, path );
 			quads.push(

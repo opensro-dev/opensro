@@ -22,7 +22,7 @@ import type { CaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { MESSAGE_TILE } from "@/engine/foundation/ui/party-proposal";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { CaravanHireHud, CaravanHirePick } from "./caravan-hire-hud";
@@ -33,7 +33,6 @@ const ROW_HEIGHT = 22;
 const ROWS_PER_PAGE = 12;
 const PICK_WIDTH = 340;
 const PICK_HEIGHT = 210;
-const CHECK = "Media/interface/ifcommon/com_checkbutton.ddj";
 const GREEN: UiQuad["color"] = [ 0.47, 0.92, 0.47, 1 ];
 const RED: UiQuad["color"] = [ 0.95, 0.42, 0.38, 1 ];
 const MUTED: UiQuad["color"] = [ 0.82, 0.77, 0.66, 1 ];
@@ -177,7 +176,7 @@ export function drawCaravanHire(
 	}
 	paint.image( frame, {
 		r: [ px + WIDTH - 196, py + 50, 16, 16 ],
-		path: nativeImageState( CHECK, onlyAvailable ? "_on" : "_off" )
+		path: tickBoxArt( "check", onlyAvailable )
 	} );
 	paint.label( frame, { value: copy( "UIIT_PORT_CARAVAN_ONLY_AVAILABLE" ), x: px + WIDTH - 174, y: py + 50 } );
 	frame.controls.push( {

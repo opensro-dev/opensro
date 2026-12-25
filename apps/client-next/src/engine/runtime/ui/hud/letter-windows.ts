@@ -22,8 +22,9 @@ of the owner's synced view.
 ===========================================================================
 */
 
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	GROUP_LETTER_GUILD,
 	GROUP_LETTER_UNION,
@@ -311,10 +312,7 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 			}
 			image(
 				[ lx + slotAt( 10 ).rect[0], r[1] + slotAt( 10 ).rect[1], 16, 16 ],
-				nativeImageState(
-					ROOT + "interface/ifcommon/com_checkbutton.ddj",
-					checked ? "_on" : "_off"
-				)
+				tickBoxArt( "check", checked )
 			);
 			const race = { ...slotAt( 11 ), texture: "interface/ifcommon/com_kindred_china16.ddj" };
 			authoredImage(

@@ -893,6 +893,7 @@ import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
 import { checkedNameError } from "@/engine/foundation/ui/character-create";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -16179,10 +16180,7 @@ Only the original modal policy retires controls outside the question.
 							caption: string
 						) => {
 							const r = authoredRect( node, x, y ),
-								path = nativeImageState(
-									ROOT + "interface/ifcommon/com_checkbutton.ddj",
-									enabled ? "_on" : "_off"
-								);
+								path = tickBoxArt( "check", enabled );
 							image( r, path );
 							controls.push( { id, label: caption, rect: r, kind: "button", selected: enabled } );
 						};
@@ -16719,10 +16717,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								const enabled = draft[row.key];
 								image(
 									[ px + cx + 8 + indent, py + top + 4, 16, 16 ],
-									nativeImageState(
-										ROOT + "interface/ifcommon/com_checkbutton.ddj",
-										enabled ? "_on" : "_off"
-									),
+									tickBoxArt( "check", enabled ),
 									[ 1, 1, 1, alpha ]
 								);
 								const word = enabled ? EXPERIMENTAL_ON_COLOR : EXPERIMENTAL_OFF_COLOR;
@@ -17108,15 +17103,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						for ( let i = 0; i < 2; i++ ) {
 							const r: UiRect = [ ox + 29, oy + 43 + i * 22, 16, 16 ],
 								key = mouseModeLabel( i as 0 | 1 );
-							for ( const state of [ "on", "off" ] ) {
-								paths.push(
-									nativeImageState( ROOT + "interface/ifcommon/com_radiobutton.ddj", "_" + state )
-								);
-							}
-							const path = nativeImageState(
-								ROOT + "interface/ifcommon/com_radiobutton.ddj",
-								bindingDraft.mouseMode === i ? "_on" : "_off"
-							);
+							paths.push( tickBoxArt( "radio", false ), tickBoxArt( "radio", true ) );
+							const path = tickBoxArt( "radio", bindingDraft.mouseMode === i );
 							if ( resources.has( path ) ) rect( r, white, path );
 							quads.push( ...text.quads( hudCopy( key ), [ r[0] + 30, r[1], 299, 16 ], full, white ) );
 							controls.push( {
@@ -17169,19 +17157,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						controls.push( ...scroll.controls );
 					}
 					if ( optionTab === 1 || optionTab === 2 ) {
-						paths.push(
-							nativeImage( ROOT + "interface/ifcommon/com_radiobutton_on.ddj" ),
-							nativeImage( ROOT + "interface/ifcommon/com_radiobutton_off.ddj" )
-						);
+						paths.push( tickBoxArt( "radio", true ), tickBoxArt( "radio", false ) );
 					}
 					if ( optionTab === 2 ) {
 						for ( const [i, key] of [ "FREE", "THIRD_PERSON", "QUARTER_VIEW" ].entries() ) {
 							const node = Object.values( page ).find( n => n.id === 10 + i )!,
 								r = authoredRect( node, ox, oy ),
-								path = nativeImageState(
-									ROOT + "interface/ifcommon/com_radiobutton.ddj",
-									sightDraft === i ? "_on" : "_off"
-								);
+								path = tickBoxArt( "radio", sightDraft === i );
 							image( r, path );
 							controls.push( {
 								id: "option-sight:" + i,
@@ -17206,10 +17188,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								muteLabel = Object.values( page ).find( n => n.id === 16 + i )!;
 							const r = authoredRect( slider, ox, oy ),
 								c = authoredRect( check, ox, oy ),
-								path = nativeImageState(
-									ROOT + "interface/ifcommon/com_radiobutton.ddj",
-									audioDraft[mute] ? "_on" : "_off"
-								);
+								path = tickBoxArt( "radio", audioDraft[mute] );
 							const position = audioSliderPosition( audioDraft[key] ), max = AUDIO_SLIDER_MAX;
 							const valueText = audioLevelText( audioDraft[key], audioDraft[mute] );
 							paths.push( path );
@@ -17296,10 +17275,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									labelNode = slotLayout.GDR_GAME_OPTION_SLOT_STA1!,
 									check = slotLayout.GDR_GAME_OPTION_SLOT_CHECKBOX!,
 									r = authoredRect( check, sx, sy ),
-									path = nativeImageState(
-										ROOT + "interface/ifcommon/com_checkbutton.ddj",
-										row.enabled ? "_on" : "_off"
-									);
+									path = tickBoxArt( "check", row.enabled );
 								const skin = nativeImage( ROOT + "interface/option/opt_key02.ddj" );
 								paths.push( skin );
 								if ( resources.has( skin ) ) rect( [ sx, sy, 156, 28 ], white, skin );
@@ -22081,10 +22057,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								const selected = bit === 128 ?
 										!!(cosDraft & bit) === (i === 0) :
 										!!(cosDraft & bit) === (i === 1),
-									path = nativeImageState(
-										ROOT + "interface/ifcommon/com_radiobutton.ddj",
-										selected ? "_on" : "_off"
-									);
+									path = tickBoxArt( "radio", selected );
 								paths.push( path );
 								if ( resources.has( path ) ) rect( [ r[0] + i * 130, r[1], 16, 16 ], white, path );
 								controls.push( {
@@ -26603,10 +26576,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										16,
 										16
 									],
-									path = nativeImageState(
-										ROOT + "interface/ifcommon/com_radiobutton.ddj",
-										partyAuto[key] === i ? "_on" : "_off"
-									);
+									path = tickBoxArt( "radio", partyAuto[key] === i );
 								image( r, path );
 								quads.push(
 									...text.quads(
@@ -26628,10 +26598,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							for ( let i = 0; i < 4; i++ ) {
 								const disabled = !partyPurposeAllowed( job, i ),
 									r: UiRect = [ px + 30 + i * 66, py + 77, 16, 16 ],
-									path = nativeImageState(
-										ROOT + "interface/ifcommon/com_radiobutton.ddj",
-										partyForm.purpose === i ? "_on" : "_off"
-									);
+									path = tickBoxArt( "radio", partyForm.purpose === i );
 								paths.push( path );
 								if ( resources.has( path ) ) {
 									rect( r, disabled ? [ .5, .5, .5, 1 ] : white, path );
@@ -26760,10 +26727,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( !node ) continue;
 					const r = authoredRect( node, fx, fy ),
 						checked = academyForm.recruit === recruit,
-						face = nativeImageState(
-							ROOT + "interface/ifcommon/com_radiobutton.ddj",
-							checked ? "_on" : "_off"
-						);
+						face = tickBoxArt( "radio", checked );
 					paths.push( face );
 					if ( resources.size( face ) ) {
 						quads.push( { rect: r, clip: full, texture: face, uv: [ 0, 0, 1, 1 ], color: white } );
@@ -27963,10 +27927,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								16
 							],
 							selected = judgeSatisfaction === option.satisfaction,
-							path = nativeImageState(
-								ROOT + "interface/ifcommon/com_radiobutton.ddj",
-								selected ? "_on" : "_off"
-							),
+							path = tickBoxArt( "radio", selected ),
 							label = hudCopy( option.labelKey );
 						image( r, path );
 						quads.push( ...text.quads( label, [ r[0] + 20, r[1] + 2, 50, 12 ], full, white ) );

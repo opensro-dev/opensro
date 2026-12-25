@@ -10,18 +10,14 @@ window from a resinfo page draws its box at the authored control instead.
 ===========================================================================
 */
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { tickBoxArt, TICK_BOX_SIZE } from "@/engine/foundation/ui/tick-box-art";
 import { image } from "./draw";
 import type { TickBox, UiFrame } from "./frame-contract";
 
 type Color = UiQuad["color"];
 
-const ART = {
-	check: "Media/interface/ifcommon/com_checkbutton.ddj",
-	radio: "Media/interface/ifcommon/com_radiobutton.ddj"
-} as const;
-// The art is 16 pixels square and centres on the line.
-const BOX = 16;
+// The art centres on the line.
+const BOX = TICK_BOX_SIZE;
 const GAP = 4;
 const UNTICKED: Color = [ 170 / 255, 170 / 255, 160 / 255, 1 ];
 
@@ -49,7 +45,7 @@ export function tickBox( frame: UiFrame, line: TickBox ) {
 	const text: UiRect = [ left + lead, y, width - 2 * inset - lead, height ];
 	image( frame, {
 		r: [ left, y + (height - BOX) / 2, BOX, BOX ],
-		path: nativeImageState( ART[kind], selected ? "_on" : "_off" ),
+		path: tickBoxArt( kind, selected ),
 		color: tint
 	} );
 	const style = { hAlign: 0, vAlign: 1, ...whole ? {} : { overflow: "ellipsis" as const } };

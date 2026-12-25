@@ -20,7 +20,7 @@ here knows a respawn time, and none is drawn.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UniqueStatusFeed } from "@/engine/contracts/unique-status";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import {
 	uniqueStatusAgo,
 	uniqueStatusClock,
@@ -35,8 +35,6 @@ type Color = readonly [number, number, number, number];
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const HEADER: Color = [ 180 / 255, 180 / 255, 180 / 255, 1 ];
 const ALIVE: Color = [ .62, 1, .62, 1 ];
-const CHECK_ON = nativeImage( "Media/interface/ifcommon/com_checkbutton_on.ddj" );
-const CHECK_OFF = nativeImage( "Media/interface/ifcommon/com_checkbutton_off.ddj" );
 
 export const UNIQUE_STATUS_WIDTH = 560;
 export const UNIQUE_STATUS_PAGE_ROWS = 12;
@@ -236,7 +234,7 @@ export function uniqueStatusView(
 		}
 		ops.push( {
 			kind: "image",
-			path: marked ? CHECK_ON : CHECK_OFF,
+			path: tickBoxArt( "check", marked ),
 			rect: [ px + 16, top + 2, 16, 16 ]
 		} );
 		ops.push( {
@@ -306,7 +304,7 @@ export function uniqueStatusView(
 	toggles.forEach( ( [id, key, on], i ) => {
 		const label = copy( key );
 		const top = py + TOGGLES_TOP + i * TOGGLE_PITCH;
-		ops.push( { kind: "image", path: on ? CHECK_ON : CHECK_OFF, rect: [ px + 16, top + 2, 16, 16 ] } );
+		ops.push( { kind: "image", path: tickBoxArt( "check", on ), rect: [ px + 16, top + 2, 16, 16 ] } );
 		ops.push( {
 			kind: "text",
 			value: label,
