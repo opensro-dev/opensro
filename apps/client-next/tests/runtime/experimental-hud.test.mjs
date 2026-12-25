@@ -273,7 +273,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 103: the Enraged Berserk aura joined the Other players' effects section.
 	// 106: the Click bar, the custom skill bar keys and their Choose the keys
 	// button joined Interface.
-	assert.equal( keys.length, 106 );
+	// 107: the pet's skills in Auto-Skills joined Macro.
+	assert.equal( keys.length, 107 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

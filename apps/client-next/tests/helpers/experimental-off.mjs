@@ -192,6 +192,7 @@ export const OFF = Object.freeze( {
 	macroMonsterPriority: "none",
 	macroMunitionReturn: false,
 	macroPartyRevive: false,
+	macroPetSkills: false,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	eventCalendar: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
