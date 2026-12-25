@@ -30,6 +30,14 @@ import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 
+// The HUD's scrollbar controls' labels (chat-scrollbar.ts): names a
+// screen reader reads, never drawn.
+const SCROLLBAR_COPY = {
+	UIIT_PORT_SCROLL_UP: "Scroll up",
+	UIIT_PORT_SCROLL_DOWN: "Scroll down",
+	UIIT_PORT_SCROLL_MESSAGES: "Scroll messages"
+} as const;
+
 // Port notice key -> its English template (unique-notices.ts
 // ENRAGED_APPEAR_KEY names the first).
 const PORT_NOTICE_COPY = {
@@ -91,5 +99,6 @@ export function portCopy( key: string ): string {
 	if ( history ) return history;
 	const tab = portShopTabCopy( key );
 	if ( tab ) return tab;
+	if ( Object.hasOwn( SCROLLBAR_COPY, key ) ) return SCROLLBAR_COPY[key as keyof typeof SCROLLBAR_COPY];
 	return Object.hasOwn( PORT_NOTICE_COPY, key ) ? PORT_NOTICE_COPY[key as keyof typeof PORT_NOTICE_COPY] : "";
 }
