@@ -12,7 +12,7 @@ ride UIIT_PORT_MACRO_V150_* keys with their English here.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const MACRO_V150_COPY = {
+export const MACRO_V150_COPY = {
 	// The menu and options windows.
 	UIIT_PORT_MACRO_V150_TITLE: "SRO Macro",
 	UIIT_PORT_MACRO_V150_SECTION_POTION: "Auto-Potion",
@@ -47,21 +47,5 @@ const MACRO_V150_COPY = {
 	UIIT_PORT_MACRO_V150_ACQUIRED_SKILLS: "Acquired Skills",
 	UIIT_PORT_MACRO_V150_SKILLS_TO_USE: "Skills to Use",
 	// The hunt tab's party-revive tip.
-	UIIT_PORT_MACRO_V150_PARTY_REVIVE_TIP: "Party only. Up to 2 revives per 2 min. Mutation always asks.",
-	// The scroll rails' control names.
-	UIIT_PORT_MACRO_V150_SCROLL_UP: "Scroll up",
-	UIIT_PORT_MACRO_V150_SCROLL_DOWN: "Scroll down"
+	UIIT_PORT_MACRO_V150_PARTY_REVIVE_TIP: "Party only. Up to 2 revives per 2 min. Mutation always asks."
 } as const;
-
-/*
-================
-macroV150Copy
-
-The text of a v1.150 macro key; "" for any other key.
-================
-*/
-export function macroV150Copy( key: string ): string {
-	return Object.hasOwn( MACRO_V150_COPY, key ) ?
-		MACRO_V150_COPY[key as keyof typeof MACRO_V150_COPY] :
-		"";
-}

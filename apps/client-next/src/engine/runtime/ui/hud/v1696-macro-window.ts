@@ -321,7 +321,7 @@ function drawOptions(
 	shellContent( view );
 	if ( tab === MACRO_POTION && input.hud.vigor ) {
 		shell.hide( OPTION_PAGE );
-		drawPotionSliders( penOf( frame, paint ), input, placedRect( view, OPTION_PAGE ) );
+		drawPotionSliders( penOf( frame, paint, input.copy ), input, placedRect( view, OPTION_PAGE ) );
 	} else if ( tab === MACRO_POTION ) potionContent( view, draft );
 	else shell.hide( OPTION_PAGE );
 	if ( pageView ) {

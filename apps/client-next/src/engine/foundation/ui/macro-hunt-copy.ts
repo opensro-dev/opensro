@@ -13,7 +13,7 @@ Monster Priority header are here too.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const MACRO_HUNT_COPY = {
+export const MACRO_HUNT_COPY = {
 	// The five option groups: the native caption and the short word the
 	// v1.150 page shows beside it.
 	UIIT_PORT_MACRO_HUNT_RANGE_CAPTION: "Configure Hunting Range",
@@ -76,16 +76,3 @@ const MACRO_HUNT_COPY = {
 	UIIT_PORT_MACRO_HUNT_WEAKEST_FIRST: "Weakest first",
 	UIIT_PORT_MACRO_HUNT_STRONGEST_FIRST: "Strongest first"
 } as const;
-
-/*
-================
-macroHuntCopy
-
-The text of an Auto-Hunt key; "" for any other key.
-================
-*/
-export function macroHuntCopy( key: string ): string {
-	return Object.hasOwn( MACRO_HUNT_COPY, key ) ?
-		MACRO_HUNT_COPY[key as keyof typeof MACRO_HUNT_COPY] :
-		"";
-}

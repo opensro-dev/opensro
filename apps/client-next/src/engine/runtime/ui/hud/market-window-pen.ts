@@ -304,7 +304,7 @@ export function pager(
 	pagerButton(
 		pen,
 		prefix + "prev",
-		compact ? "" : pen.copy( "UIIT_PORT_MARKET_PREVIOUS" ),
+		compact ? "" : pen.copy( "UIIT_PORT_PREVIOUS" ),
 		left,
 		y,
 		step,
@@ -320,7 +320,7 @@ export function pager(
 	pagerButton(
 		pen,
 		prefix + "next",
-		compact ? "" : pen.copy( "UIIT_PORT_MARKET_NEXT" ),
+		compact ? "" : pen.copy( "UIIT_PORT_NEXT" ),
 		left + step + middle + 8,
 		y,
 		step,

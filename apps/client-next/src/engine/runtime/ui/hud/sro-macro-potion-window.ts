@@ -10,7 +10,6 @@ shares one binding and check between its two independent gauge lines.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { potionRowOn, potionSlot } from "@/engine/foundation/gameplay/sro-macro";
-import { portCopy } from "@/engine/foundation/ui/port-copy";
 import { MACRO_ROW_VIGOR } from "@/engine/foundation/gameplay/sro-macro-potion";
 import {
 	DIM,
@@ -81,7 +80,7 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 	const pageWidth = Math.floor( (width - INSET * 2 - GAP) / 2 );
 	pen.tab(
 		"page:character",
-		portCopy( "UIIT_PORT_MACRO_V150_CHARACTER" ),
+		pen.copy( "UIIT_PORT_MACRO_V150_CHARACTER" ),
 		x,
 		top + INSET,
 		pageWidth,
@@ -90,7 +89,7 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 	);
 	pen.tab(
 		"page:pet",
-		portCopy( "UIIT_PORT_MACRO_V150_COMPANION" ),
+		pen.copy( "UIIT_PORT_MACRO_V150_COMPANION" ),
 		x + pageWidth + GAP,
 		top + INSET,
 		pageWidth,
@@ -103,7 +102,7 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 		if ( !row.gauge ) continue;
 		const slot = potionSlot( draft.potion, row.slot ), on = potionRowOn( draft.potion, row.slot );
 		pen.itemSlot( `item:${row.slot}`, [ x, y, WELL, WELL ], slot.item, view.potionStock );
-		pen.check( `check:${row.slot}`, portCopy( row.caption ), [ checkX, y, CAPTION, WELL ], on );
+		pen.check( `check:${row.slot}`, pen.copy( row.caption ), [ checkX, y, CAPTION, WELL ], on );
 		gauge(
 			pen,
 			[ gaugeX, y, gaugeWidth, WELL ],
@@ -118,7 +117,7 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 		pen.itemSlot( `item:${MACRO_ROW_VIGOR}`, [ x, center, WELL, WELL ], vigor.item, view.potionStock );
 		pen.check(
 			`check:${MACRO_ROW_VIGOR}`,
-			portCopy( "UIIT_PORT_MACRO_V150_VIGOR_CHECK" ),
+			pen.copy( "UIIT_PORT_MACRO_V150_VIGOR_CHECK" ),
 			[ checkX, center, CAPTION, WELL ],
 			vigor.on
 		);
@@ -143,7 +142,7 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 		const label: UiRect = character ?
 			[ cell + WELL + GAP, y, column - WELL - GAP * 2, WELL ] :
 			[ cell, y + WELL, column, BUTTON_HEIGHT ];
-		pen.check( `check:${row.slot}`, portCopy( row.caption ), label, potionRowOn( draft.potion, row.slot ) );
+		pen.check( `check:${row.slot}`, pen.copy( row.caption ), label, potionRowOn( draft.potion, row.slot ) );
 	} );
 }
 
@@ -169,7 +168,7 @@ function potionGaugeRow(
 	const labelTop = top + (ITEM_SLOT - ROW) / 2;
 	pen.check(
 		`check:${row.slot}`,
-		portCopy( row.caption ),
+		pen.copy( row.caption ),
 		[ checkX, labelTop, POTION_GAUGE_CAPTION, ROW ],
 		on
 	);
@@ -216,7 +215,7 @@ function potionCheckRow(
 	const labelTop = top + (ITEM_SLOT - ROW) / 2;
 	pen.check(
 		`check:${row.slot}`,
-		portCopy( row.caption ),
+		pen.copy( row.caption ),
 		[ checkX, labelTop, x + width - 12 - checkX, ROW ],
 		on
 	);
@@ -242,7 +241,7 @@ function potionUtilityCell(
 ) {
 	const slot = potionSlot( draft.potion, row.slot ), on = potionRowOn( draft.potion, row.slot );
 	pen.itemSlot( `item:${row.slot}`, [ x, top, ITEM_SLOT, ITEM_SLOT ], slot.item, view.potionStock );
-	pen.check( `check:${row.slot}`, portCopy( row.caption ), [ x, top + ITEM_SLOT + 4, width, ROW ], on );
+	pen.check( `check:${row.slot}`, pen.copy( row.caption ), [ x, top + ITEM_SLOT + 4, width, ROW ], on );
 }
 
 /*
@@ -265,7 +264,7 @@ export function potionTab( pen: Pen, view: MacroWindowView, draft: MacroSettings
 	const half = Math.floor( (width - 20) / 2 );
 	pen.tab(
 		"page:character",
-		portCopy( "UIIT_PORT_MACRO_V150_CHARACTER" ),
+		pen.copy( "UIIT_PORT_MACRO_V150_CHARACTER" ),
 		x + 8,
 		y + 8,
 		half,
@@ -274,7 +273,7 @@ export function potionTab( pen: Pen, view: MacroWindowView, draft: MacroSettings
 	);
 	pen.tab(
 		"page:pet",
-		portCopy( "UIIT_PORT_MACRO_V150_COMPANION" ),
+		pen.copy( "UIIT_PORT_MACRO_V150_COMPANION" ),
 		x + 12 + half,
 		y + 8,
 		half,

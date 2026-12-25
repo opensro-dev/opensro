@@ -176,7 +176,7 @@ import {
 	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
-import { portCopy } from "@/engine/foundation/ui/port-copy";
+import { createPortCopy } from "@/engine/foundation/ui/port-copy";
 import { CHAT_PANEL_CHANNELS, chatPanelLabels } from "@/engine/foundation/ui/chat-panel-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
@@ -573,7 +573,7 @@ import { createFortressDungeonHud } from "./hud/fortress-dungeon-hud";
 import { FORTRESS_DUNGEON_HEIGHT, FORTRESS_DUNGEON_WIDTH, fortressDungeonView } from "./hud/fortress-dungeon-view";
 import { FORTRESS_INTRO_MAX_BYTES } from "@/engine/foundation/gameplay/fortress-services";
 import { createFortressBlessingHud } from "./hud/fortress-blessing-hud";
-import { fortressBlessingLabel, fortressCopy } from "@/engine/foundation/ui/fortress-copy";
+import { fortressBlessingLabel } from "@/engine/foundation/ui/fortress-copy";
 import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
@@ -1710,6 +1710,7 @@ function authoredEditAlign( hAlign: number ): "left" | "center" | "right" {
 }
 
 export function createUi( ports: UiPorts ) {
+	const portCopy = createPortCopy();
 	const defaults = defaultUiPorts();
 	const assets = ports.assets,
 		commands = ports.commands,
@@ -3256,9 +3257,6 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
-		// The fortress manager's later windows and rows (fortress-copy.ts).
-		const fortressText = fortressCopy( key );
-		if ( fortressText ) return fortressText;
 		// The About Guild and GP history rows (v1.696, #3917).
 		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
 		if ( guildHistoryCopy ) return guildHistoryCopy;
@@ -3266,9 +3264,9 @@ export function createUi( ports: UiPorts ) {
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
 		if ( arenaCopy ) return arenaCopy;
-		// The port's own keys: synthesized shop tabs, notices (port-copy.ts).
-		const shopTabCopy = portCopy( key );
-		if ( shopTabCopy ) return shopTabCopy;
+		// The port's own keys: its windows' words, shop tabs, notices (port-copy.ts).
+		const portText = portCopy( key );
+		if ( portText ) return portText;
 		const missionCopy = serverMissionCopy( key );
 		if ( missionCopy ) return missionCopy;
 		// Shipped / rebuilt text tables win; fall back to Magic Cube copy (#3906)
@@ -19267,12 +19265,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					};
 					if ( sroMacroHud === recoveryHud ) {
 						const transport = autoPotionEntry( companionPotions.state().draft.transport );
-						drawUnifiedPotion( drawFrame, {
+						drawUnifiedPotion( drawFrame, winDraw, hudCopy, {
 							...macroView,
 							enabled: recoveryEnabled,
 							transportEnabled: transport.enabled,
 							transportPercent: transport.percent
-						}, winDraw );
+						} );
 					} else if (
 						// Keep the fallback grid stationary during a drag while the later skin loads.
 						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||

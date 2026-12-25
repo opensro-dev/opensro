@@ -11,7 +11,7 @@ sro-macro-hud.ts names them by slot.
 */
 
 // Port key -> its English. tooltipFormat fills the %s arguments in order.
-const MACRO_POTION_COPY = {
+export const MACRO_POTION_COPY = {
 	// The two gauge rows.
 	UIIT_PORT_MACRO_POTION_HP: "HP",
 	UIIT_PORT_MACRO_POTION_MP: "MP",
@@ -27,16 +27,3 @@ const MACRO_POTION_COPY = {
 	UIIT_PORT_MACRO_POTION_ATTACK_PET_HP: "Attack pet HP",
 	UIIT_PORT_MACRO_POTION_CONFIRM: "Confirm"
 } as const;
-
-/*
-================
-macroPotionCopy
-
-The text of an Auto-Potion key; "" for any other key.
-================
-*/
-export function macroPotionCopy( key: string ): string {
-	return Object.hasOwn( MACRO_POTION_COPY, key ) ?
-		MACRO_POTION_COPY[key as keyof typeof MACRO_POTION_COPY] :
-		"";
-}

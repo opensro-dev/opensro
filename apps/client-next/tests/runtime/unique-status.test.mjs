@@ -43,7 +43,8 @@ const { createGameplay } = await import(
 );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 
 const NATIVE_CAPTIONS = new Map( [ [ "UIIT_STT_MOB_UNIQUE", "Unique" ], [ "UIIT_STT_LEVEL_LV", "Lv" ] ] );
 const TIGER_GIRL = 1954;

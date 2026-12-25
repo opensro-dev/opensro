@@ -38,13 +38,7 @@ does not match.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { sourceOrGone } from "./trackedSource.mjs";
-
-const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
+import { sourceTexts, trackedFiles } from "./trackedSource.mjs";
 
 // The owner, and the stage-1 module that defines TEXTDATA (its one line
 // spells the path the constant names).
@@ -141,9 +135,7 @@ trackedPython
 ================
 */
 function trackedPython() {
-	return execFileSync( "git", [ "ls-files", "-z", "--", "scripts" ], { cwd: rebuildRoot, encoding: "utf8" } )
-		.split( "\0" )
-		.filter( file => file.endsWith( ".py" ) && file !== OWNER );
+	return trackedFiles( [ "scripts" ] ).filter( file => file.endsWith( ".py" ) && file !== OWNER );
 }
 
 /*
@@ -155,11 +147,9 @@ is skipped: it cannot hide a read. Any other read fault is an error, never
 a clean pass.
 ================
 */
-export function laterTableViolations( files, read = file => readFileSync( path.join( rebuildRoot, file ), "utf8" ) ) {
+export function laterTableViolations( files, read ) {
 	const violations = [];
-	for ( const file of files ) {
-		const text = sourceOrGone( read, file );
-		if ( text === undefined ) continue;
+	for ( const [file, text] of sourceTexts( files, read ) ) {
 		for ( const hit of findLaterTableReads( text, file ) ) {
 			violations.push( `${file}:${hit.line}: ${hit.why}: ${hit.text}` );
 		}

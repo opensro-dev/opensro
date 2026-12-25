@@ -16,7 +16,6 @@ own. sro-macro-hud.ts owns every value shown and every click.
 ===========================================================================
 */
 import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
-import { portCopy } from "@/engine/foundation/ui/port-copy";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { macroNavigation } from "./macro-navigation";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
@@ -284,6 +283,7 @@ export function macroPotionStock(
 	return stock;
 }
 
+type Copy = ( key: string ) => string;
 export type Pen = ReturnType<typeof penOf>;
 
 /*
@@ -291,8 +291,9 @@ export type Pen = ReturnType<typeof penOf>;
 penOf
 ================
 */
-export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
+export function penOf( frame: UiAuthoredFrame, paint: MacroPaint, copy: Copy ) {
 	return {
+		copy,
 		...macroNavigation( frame, paint ),
 		/*
 		================
@@ -377,10 +378,10 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			frame.controls.push( {
 				id: transport ? "companion-potion-percent:transport" : MACRO_ID + "slider:" + key,
 				label: transport ?
-					portCopy( "UIIT_PORT_MACRO_V150_TRANSPORT_THRESHOLD" ) :
+					copy( "UIIT_PORT_MACRO_V150_TRANSPORT_THRESHOLD" ) :
 					typeof key === "string" ?
-					tooltipFormat( portCopy( "UIIT_PORT_MACRO_V150_VIGOR" ), key.toUpperCase() ) :
-					portCopy( "UIIT_PORT_MACRO_V150_POTION_THRESHOLD" ),
+					tooltipFormat( copy( "UIIT_PORT_MACRO_V150_VIGOR" ), key.toUpperCase() ) :
+					copy( "UIIT_PORT_MACRO_V150_POTION_THRESHOLD" ),
 				kind: "range",
 				rect,
 				min,
@@ -418,7 +419,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			if ( held ) {
 				this.text( String( held.quantity ), [ sx, sy + sh - 12, sw - 2, 12 ], frame.white, 2 );
 			}
-			const label = portCopy(
+			const label = copy(
 				held ? "UIIT_PORT_MACRO_V150_CLEAR_POTION" : "UIIT_PORT_MACRO_V150_DROP_POTION"
 			);
 			// Occupied slots are draggable: releasing outside clears the bind
@@ -456,12 +457,12 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			paint.rect( frame, { r: [ x, y, 1, h ], color: SLOT_RIM } );
 			paint.rect( frame, { r: [ x + w - 1, y, 1, h ], color: SLOT_RIM } );
 			if ( icon ) paint.image( frame, { r: [ x + 3, y + 3, w - 6, h - 6 ], path: icon } );
-			const caption = portCopy(
+			const caption = copy(
 				kind === "weapon" ? "UIIT_PORT_MACRO_V150_WEAPON" : "UIIT_PORT_MACRO_V150_SHIELD"
 			);
 			const label = held ?
-				tooltipFormat( portCopy( "UIIT_PORT_MACRO_V150_CLEAR_GEAR" ), caption.toLowerCase() ) :
-				tooltipFormat( portCopy( "UIIT_PORT_MACRO_V150_DROP_GEAR" ), caption.toLowerCase() );
+				tooltipFormat( copy( "UIIT_PORT_MACRO_V150_CLEAR_GEAR" ), caption.toLowerCase() ) :
+				tooltipFormat( copy( "UIIT_PORT_MACRO_V150_DROP_GEAR" ), caption.toLowerCase() );
 			frame.controls.push( {
 				id: MACRO_ID + `gear:${kind}`,
 				label: held?.name ?? label,
@@ -520,7 +521,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			if ( scroll > 0 ) {
 				frame.controls.push( {
 					id: MACRO_ID + `${id}:-1`,
-					label: portCopy( "UIIT_PORT_MACRO_V150_SCROLL_UP" ),
+					label: copy( "UIIT_PORT_SCROLL_UP" ),
 					kind: "button",
 					rect: up
 				} );
@@ -528,7 +529,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			if ( scroll < maxScroll ) {
 				frame.controls.push( {
 					id: MACRO_ID + `${id}:1`,
-					label: portCopy( "UIIT_PORT_MACRO_V150_SCROLL_DOWN" ),
+					label: copy( "UIIT_PORT_SCROLL_DOWN" ),
 					kind: "button",
 					rect: down
 				} );
@@ -547,15 +548,13 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 	};
 }
 
-type Copy = ( key: string ) => string;
-
 /*
 ================
 drawSroMacro
 ================
 */
 export function drawSroMacro( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView, copy: Copy ) {
-	if ( view.hud.window === "menu" ) drawMenu( frame, paint, view );
+	if ( view.hud.window === "menu" ) drawMenu( frame, paint, view, copy );
 	else if ( view.hud.window === "options" && view.hud.draft ) drawOptions( frame, paint, view, view.hud.draft, copy );
 }
 
@@ -567,7 +566,7 @@ CNIFMacroMenuWnd: a row per section. An unavailable section shows the
 v1.696 "Unavailable" (UIIT_STT_SRO_MACRO_HUNT_NOT) and no controls.
 ================
 */
-function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView ) {
+function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView, copy: Copy ) {
 	const admission = paint.beginWindow( frame );
 	const [px, py] = paint.windowOrigin( frame, {
 		name: "SroMacroMenu",
@@ -579,27 +578,27 @@ function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowV
 		],
 		id: "window-drag:SroMacroMenu"
 	} );
-	paint.windowBox( frame, tiledWindow( portCopy( TITLE ), px, py, MENU_WIDTH, MENU_HEIGHT ) );
+	paint.windowBox( frame, tiledWindow( copy( TITLE ), px, py, MENU_WIDTH, MENU_HEIGHT ) );
 	paint.closeButton( frame, px + MENU_WIDTH - 26, py + 10, "sro-macro-close" );
-	const pen = penOf( frame, paint );
+	const pen = penOf( frame, paint, copy );
 	SECTIONS.forEach( ( kind, i ) => {
 		const y = py + MENU_TOP + i * MENU_PITCH;
 		const available = macroAvailable( view.live, kind ), on = macroOn( view.live, kind );
-		pen.launcher( kind, portCopy( SECTION_NAMES[kind] ), px + MARGIN, y, MENU_WIDTH - 2 * MARGIN, available, on );
+		pen.launcher( kind, copy( SECTION_NAMES[kind] ), px + MARGIN, y, MENU_WIDTH - 2 * MARGIN, available, on );
 		if ( !available ) {
-			pen.text( portCopy( "UIIT_PORT_MACRO_V150_UNAVAILABLE" ), [ px + 224, y + 10, 124, BUTTON_HEIGHT ], DIM );
+			pen.text( copy( "UIIT_PORT_MACRO_V150_UNAVAILABLE" ), [ px + 224, y + 10, 124, BUTTON_HEIGHT ], DIM );
 			return;
 		}
 		pen.button(
 			`switch:${kind}`,
-			portCopy( on ? "UIIT_PORT_MACRO_V150_ON" : "UIIT_PORT_MACRO_V150_OFF" ),
+			copy( on ? "UIIT_PORT_MACRO_V150_ON" : "UIIT_PORT_MACRO_V150_OFF" ),
 			px + 210,
 			y + 11,
 			54,
 			false,
 			on
 		);
-		pen.button( `options:${kind}`, portCopy( "UIIT_PORT_MACRO_V150_OPTIONS" ), px + 270, y + 11, 82 );
+		pen.button( `options:${kind}`, copy( "UIIT_PORT_MACRO_V150_OPTIONS" ), px + 270, y + 11, 82 );
 	} );
 	paint.endWindow( frame, admission, "sro-macro" );
 }
@@ -631,14 +630,14 @@ function drawOptions(
 		],
 		id: "window-drag:SroMacroOptions"
 	} );
-	paint.windowBox( frame, tiledWindow( portCopy( TITLE ), px, py, width, height ) );
+	paint.windowBox( frame, tiledWindow( copy( TITLE ), px, py, width, height ) );
 	paint.closeButton( frame, px + width - 26, py + 10, "sro-macro-close" );
-	const pen = penOf( frame, paint );
+	const pen = penOf( frame, paint, copy );
 	SECTIONS.forEach( ( kind, i ) => {
 		const tabWidth = Math.floor( (width - 2 * MARGIN - 2 * TAB_GAP) / SECTIONS.length );
 		pen.tab(
 			`tab:${kind}`,
-			portCopy( SECTION_NAMES[kind] ),
+			copy( SECTION_NAMES[kind] ),
 			px + MARGIN + i * (tabWidth + TAB_GAP),
 			py + TAB_TOP,
 			tabWidth,
@@ -652,7 +651,7 @@ function drawOptions(
 	pen.panel( body );
 	if ( view.hud.tab === MACRO_POTION ) {
 		pen.text(
-			portCopy( "UIIT_PORT_MACRO_V150_POTION_HINT" ),
+			copy( "UIIT_PORT_MACRO_V150_POTION_HINT" ),
 			[ body[0], body[1] + body[3] + 2, body[2], 17 ],
 			DIM,
 			1
@@ -662,8 +661,8 @@ function drawOptions(
 	else if ( view.hud.tab === MACRO_SKILL ) skillTab( pen, view, draft, body );
 	else huntTab( pen, view, draft, body, copy );
 	const footer = py + height - 36;
-	pen.button( "save", portCopy( "UIIT_PORT_MACRO_V150_SAVE" ), px + width / 2 - 110, footer, 100 );
-	pen.button( "cancel", portCopy( "UIIT_PORT_MACRO_V150_CANCEL" ), px + width / 2 + 10, footer, 100 );
+	pen.button( "save", copy( "UIIT_PORT_MACRO_V150_SAVE" ), px + width / 2 - 110, footer, 100 );
+	pen.button( "cancel", copy( "UIIT_PORT_MACRO_V150_CANCEL" ), px + width / 2 + 10, footer, 100 );
 	paint.endWindow( frame, admission, "sro-macro" );
 }
 
@@ -685,7 +684,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	SKILL_PAGES.forEach( ( entry, i ) => {
 		pen.tab(
 			`skill-page:${entry.id}`,
-			portCopy( entry.caption ),
+			pen.copy( entry.caption ),
 			x + 8 + i * (tabW + 8),
 			y + 6,
 			tabW,
@@ -693,14 +692,14 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			page === entry.id
 		);
 	} );
-	pen.text( portCopy( SKILL_HELP ), [ x + 8, y + 34, width - 16, 18 ], DIM );
+	pen.text( pen.copy( SKILL_HELP ), [ x + 8, y + 34, width - 16, 18 ], DIM );
 	const gridTop = y + 56;
 	const gridBottom = y + height - 8;
 	const colGap = 12;
 	const colW = Math.floor( (width - 16 - colGap) / 2 );
 	const left = x + 8;
 	const right = left + colW + colGap;
-	pen.heading( portCopy( "UIIT_PORT_MACRO_V150_ACQUIRED_SKILLS" ), left, gridTop, colW );
+	pen.heading( pen.copy( "UIIT_PORT_MACRO_V150_ACQUIRED_SKILLS" ), left, gridTop, colW );
 	const acquiredTop = gridTop + 20;
 	const acquiredH = gridBottom - acquiredTop;
 	const acquiredCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
@@ -760,14 +759,14 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			view.iconPath
 		);
 		pen.text(
-			portCopy( kind === "weapon" ? "UIIT_PORT_MACRO_V150_WEAPON" : "UIIT_PORT_MACRO_V150_SHIELD" ),
+			pen.copy( kind === "weapon" ? "UIIT_PORT_MACRO_V150_WEAPON" : "UIIT_PORT_MACRO_V150_SHIELD" ),
 			[ gx, gridTop + GEAR_SLOT + 2, GEAR_SLOT + 8, 16 ],
 			DIM,
 			1
 		);
 	} );
 	const useTop = gridTop + GEAR_SLOT + 22;
-	pen.heading( portCopy( "UIIT_PORT_MACRO_V150_SKILLS_TO_USE" ), right, useTop, colW );
+	pen.heading( pen.copy( "UIIT_PORT_MACRO_V150_SKILLS_TO_USE" ), right, useTop, colW );
 	const useGridTop = useTop + 20;
 	const useH = gridBottom - useGridTop;
 	const useCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
@@ -846,7 +845,7 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 	} );
 	if ( preferences.macroPartyRevive && draft.hunt[HUNT_BYTE_RESURRECT] === HUNT_RESURRECT_WAIT ) {
 		const tip: UiRect = [ x + 12, checksTop + FALLBACK_HUNT_CHECKS.length * ROW, width - 24, ROW ];
-		pen.text( portCopy( "UIIT_PORT_MACRO_V150_PARTY_REVIVE_TIP" ), tip, GOLD );
+		pen.text( copy( "UIIT_PORT_MACRO_V150_PARTY_REVIVE_TIP" ), tip, GOLD );
 	}
 	if ( !preferences.macroHuntDropdowns ) return;
 	const open = rows.findIndex( row => row.key === view.hud.huntMenu );
@@ -881,5 +880,5 @@ export function drawMacroHuntPreference(
 	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; },
 	copy: Copy
 ) {
-	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect, copy );
+	huntPreference( penOf( frame, paint, copy ), view, placement.key, placement.rect, copy );
 }

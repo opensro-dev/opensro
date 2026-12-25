@@ -13,7 +13,7 @@ its English here, except the words the shipped catalogue already says
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const PET_GEAR_FILTER_COPY = {
+export const PET_GEAR_FILTER_COPY = {
 	// The window and its presets bar.
 	UIIT_PORT_PET_FILTER_TITLE: "Pet Gear Filter",
 	UIIT_PORT_PET_FILTER_PRESETS: "Quick presets:",
@@ -24,7 +24,6 @@ const PET_GEAR_FILTER_COPY = {
 	// The basic card: degrees, slots and seals.
 	UIIT_PORT_PET_FILTER_BASIC: "Basic - Degrees, Slots & Seals",
 	UIIT_PORT_PET_FILTER_DEGREES: "Degrees:",
-	UIIT_PORT_PET_FILTER_DEGREE_N: "Degree %s",
 	UIIT_PORT_PET_FILTER_NONE: "None",
 	UIIT_PORT_PET_FILTER_SLOTS: "Slots:",
 	UIIT_PORT_PET_FILTER_COLLAR: "Collar",
@@ -32,9 +31,6 @@ const PET_GEAR_FILTER_COPY = {
 	UIIT_PORT_PET_FILTER_CHARM: "Charm",
 	UIIT_PORT_PET_FILTER_SEALS: "Seals:",
 	UIIT_PORT_PET_FILTER_NORMAL: "Normal",
-	UIIT_PORT_PET_FILTER_SEAL_OF_STAR: "Seal of Star",
-	UIIT_PORT_PET_FILTER_SEAL_OF_MOON: "Seal of Moon",
-	UIIT_PORT_PET_FILTER_SEAL_OF_SUN: "Seal of Sun",
 	// The advanced card: the blues filter.
 	UIIT_PORT_PET_FILTER_ADVANCED: "Advanced - Blues Filter",
 	UIIT_PORT_PET_FILTER_BLUE_COUNT: "Blue count:",
@@ -67,16 +63,3 @@ const PET_GEAR_FILTER_COPY = {
 	UIIT_PORT_PET_FILTER_RESET: "Reset",
 	UIIT_PORT_PET_FILTER_DONE: "Done"
 } as const;
-
-/*
-================
-petGearFilterCopy
-
-The text of a pet gear filter key; "" for any other key.
-================
-*/
-export function petGearFilterCopy( key: string ): string {
-	return Object.hasOwn( PET_GEAR_FILTER_COPY, key ) ?
-		PET_GEAR_FILTER_COPY[key as keyof typeof PET_GEAR_FILTER_COPY] :
-		"";
-}

@@ -13,7 +13,7 @@ keys with their English here.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const JOB_HONOR_COPY = {
+export const JOB_HONOR_COPY = {
 	// The window and its My honor plate.
 	UIIT_PORT_JOB_HONOR_TITLE: "Job Honor Rank",
 	UIIT_PORT_JOB_HONOR_MY_HONOR: "My Job Honor",
@@ -43,16 +43,3 @@ const JOB_HONOR_COPY = {
 	UIIT_PORT_JOB_HONOR_PAGE: "Page %s/%s",
 	UIIT_PORT_JOB_HONOR_FOOTNOTE: "Points only from verified job events."
 } as const;
-
-/*
-================
-jobHonorCopy
-
-The text of a Job Honor key; "" for any other key.
-================
-*/
-export function jobHonorCopy( key: string ): string {
-	return Object.hasOwn( JOB_HONOR_COPY, key ) ?
-		JOB_HONOR_COPY[key as keyof typeof JOB_HONOR_COPY] :
-		"";
-}

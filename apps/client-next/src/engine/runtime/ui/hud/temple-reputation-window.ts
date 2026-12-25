@@ -13,9 +13,9 @@ ask from ui.ts, and the worker's feed is drawn here.
 
 ===========================================================================
 */
-import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
+import { tiledWindow } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import type { CloseControlId, UiFrame } from "../frame/frame-contract";
+import type { UiFrame, WindowPaint } from "../frame/frame-contract";
 import type { TempleReputationArea, TempleReputationFeed } from "@/engine/contracts/temple-reputation";
 import {
 	templeCopy,
@@ -61,22 +61,10 @@ const FALLBACK_LINE = 18, FALLBACK_BAR = 14;
 ================
 TempleReputationPaint
 
-The drawing primitives ui.ts lends the window (frame/frame.ts's own
-functions), so this owner never reaches into the frame module.
+The common window chrome plus the text label the fallback rows draw.
 ================
 */
-export interface TempleReputationPaint {
-	beginWindow( frame: UiFrame ): readonly [number, number, number, number];
-	endWindow( frame: UiFrame, mark: readonly [number, number, number, number] ): void;
-	windowOrigin(
-		frame: UiFrame,
-		spec: { readonly name: string; readonly initial: UiRect; readonly id?: string; }
-	): UiRect;
-	windowBox(
-		frame: UiFrame,
-		spec: WindowBoxSpec
-	): void;
-	closeButton( frame: UiFrame, x: number, y: number, id: CloseControlId ): void;
+export interface TempleReputationPaint extends WindowPaint {
 	label(
 		frame: UiFrame,
 		spec: {

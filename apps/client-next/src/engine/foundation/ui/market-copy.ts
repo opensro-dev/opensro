@@ -11,7 +11,7 @@ shared labels. Its remaining captions and templates live here.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order; %% is a literal percent sign.
-const MARKET_COPY = {
+export const MARKET_COPY = {
 	// The window and its currency filter.
 	UIIT_PORT_MARKET_TITLE: "Consignment Market",
 	UIIT_PORT_MARKET_GOLD_SILK: "Gold + Silk",
@@ -59,14 +59,10 @@ const MARKET_COPY = {
 	// The filter menus' labels.
 	UIIT_PORT_MARKET_DEGREE: "Degree",
 	UIIT_PORT_MARKET_ALL_DEGREES: "All degrees",
-	UIIT_PORT_MARKET_DEGREE_N: "Degree %s",
 	UIIT_PORT_MARKET_ALL_RACES: "All races",
 	UIIT_PORT_MARKET_RARITY: "Rarity",
 	UIIT_PORT_MARKET_ALL_RARITIES: "All rarities",
 	UIIT_PORT_MARKET_ANY_SEAL: "Any seal",
-	UIIT_PORT_MARKET_SEAL_OF_STAR: "Seal of Star",
-	UIIT_PORT_MARKET_SEAL_OF_MOON: "Seal of Moon",
-	UIIT_PORT_MARKET_SEAL_OF_SUN: "Seal of Sun",
 	UIIT_PORT_MARKET_ARMOR_TYPE: "Armour type",
 	UIIT_PORT_MARKET_CURRENCY: "Currency",
 	UIIT_PORT_MARKET_SORT: "Sort",
@@ -129,19 +125,6 @@ const MARKET_COPY = {
 	UIIT_PORT_MARKET_RULE_FEE: "The seller pays a %s%% fee on each sale.",
 	UIIT_PORT_MARKET_RULE_HOTKEY: "Hotkey: K, or the market button by FPS.",
 	// The shared pager and delivery buttons (market-window-pen.ts).
-	UIIT_PORT_MARKET_PREVIOUS: "Previous",
-	UIIT_PORT_MARKET_NEXT: "Next",
 	UIIT_PORT_MARKET_TO_INVENTORY: "To inventory",
 	UIIT_PORT_MARKET_TO_WAREHOUSE: "To warehouse"
 } as const;
-
-/*
-================
-marketCopy
-
-The text of a consignment market key; "" for any other key.
-================
-*/
-export function marketCopy( key: string ): string {
-	return Object.hasOwn( MARKET_COPY, key ) ? MARKET_COPY[key as keyof typeof MARKET_COPY] : "";
-}
