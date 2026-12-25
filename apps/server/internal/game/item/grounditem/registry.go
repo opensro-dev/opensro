@@ -232,9 +232,9 @@ type Registry struct {
 	// ownerStamp is the earliest DroppedAt among owned (reserved)
 	// drops, held so the tick's owner-expiry peek answers in O(1)
 	// instead of walking the plane (#2033). Adds can only lower it;
-	// ownerStampStale says a removal, release, population retirement,
-	// clear or restore may have raised it, so the next peek pays one
-	// refresh walk and is exact again.
+	// ownerStampStale says a removal, release, population retirement
+	// or clear may have raised it, so it is a lower bound until a peek
+	// that finds the bound expired pays one refresh walk.
 	ownerStamp      time.Time
 	ownerStampStale bool
 }
@@ -557,8 +557,12 @@ division: some reserved drop sits at or past its owner lifetime.
 Answers from the cached earliest owned DroppedAt under the registry
 lock (#2033): adds lower it in O(1), and the only writes that can
 raise it - removals, owner releases, population retirements, clears
-and restores - mark it stale, so the next peek pays one refresh walk
-and every peek stays exact. The release pass still re-checks every
+and restores - mark it stale. A stale stamp is still a lower bound, so
+while that bound is young nothing can have expired and the peek pays no
+walk; only a bound past the lifetime is refreshed, and every peek stays
+exact. On a busy shard a pickup marked it stale nearly every tick, and
+every tick then walked the whole plane (#4587). A restore can lower the
+earliest stamp, so it refreshes the cache itself (persist.go). The release pass still re-checks every
 row under the maintenance barrier.
 ================
 */
@@ -566,10 +570,14 @@ func (r *Registry) HasExpiredOwner(now time.Time, lifetime time.Duration) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	expired := func() bool { return !r.ownerStamp.IsZero() && now.Sub(r.ownerStamp) >= lifetime }
+	if !expired() {
+		return false
+	}
 	if r.ownerStampStale {
 		r.refreshOwnerStampLocked()
 	}
-	return !r.ownerStamp.IsZero() && now.Sub(r.ownerStamp) >= lifetime
+	return expired()
 }
 
 /*
@@ -612,8 +620,8 @@ func ownerReleaseBase(item Item, lifetime time.Duration) time.Time {
 refreshOwnerStampLocked
 
 Recompute the earliest owned stamp with one walk of the plane. Runs
-only when a mutation that can raise the minimum marked the cache
-stale, so idle ticks never pay it. Caller holds r.mu.
+only when the cache is stale and its lower bound has reached the
+lifetime, or after a restore, so idle ticks never pay it. Caller holds r.mu.
 ================
 */
 func (r *Registry) refreshOwnerStampLocked() {

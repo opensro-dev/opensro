@@ -98,11 +98,45 @@ One division's drops as of one registry revision, by population and
 message block. It is immutable once published and shared by every
 viewer of the division; a new revision is a new value, so its identity
 pins the drop set (groundScopeMark relies on that).
+
+A view derived from the one before also names what set them apart: the
+revision it came from and the places whose rows it changed. A viewer
+settled on that revision, with none of those places in range, is settled
+on this view too (unchangedFor).
 ================
 */
 type groundDivisionDrops struct {
 	revision uint64
 	buckets  map[grounditem.Population]map[worldgeom.InterestBlock][]placedDrop
+	derived  bool
+	from     uint64
+	changed  map[dropPlace]bool
+}
+
+/*
+================
+groundDivisionDrops.unchangedFor
+
+Whether this view shows a viewer in block exactly the drops settled did:
+it is settled, or was derived from it without a change in the viewer's
+range. Any drop landing or picked up anywhere is a new view, so without
+this every viewer of the shard rescanned its nine blocks for each one
+(#4587).
+================
+*/
+func (d *groundDivisionDrops) unchangedFor(settled *groundDivisionDrops, population grounditem.Population, block worldgeom.InterestBlock) bool {
+	if d == settled {
+		return true
+	}
+	if d == nil || settled == nil || !d.derived || d.from != settled.revision {
+		return false
+	}
+	for place := range d.changed {
+		if place.population == population && block.Adjacent(place.block) {
+			return false
+		}
+	}
+	return true
 }
 
 // dropPlace is where a cached drop lies: its population and block.
@@ -251,7 +285,10 @@ func (state *groundDivisionState) apply(delta grounditem.DivisionDelta) {
 		build.insert(place, item)
 		state.index[item.Gid] = place
 	}
-	state.view = &groundDivisionDrops{revision: delta.Revision, buckets: build.buckets}
+	state.view = &groundDivisionDrops{
+		revision: delta.Revision, buckets: build.buckets,
+		derived: true, from: state.view.revision, changed: build.rows,
+	}
 }
 
 /*
@@ -728,7 +765,8 @@ groundScopeMark
 
 One viewer's settled ground scope (#3101): the division's cached
 drops entry it was computed from - the entry is rebuilt on every
-registry revision, so its identity pins the drop set - the viewer's
+registry revision, so its identity pins the drop set, and it moves on
+to the next entry when that one changed nothing in range - the viewer's
 division, identity, population and block, and the ground-item GIDs in
 its published set when the pass settled. SessionView.PublishedObjects
 is immutable per scene publication (simulation/tick.go), so matching
@@ -790,7 +828,8 @@ func extractPublishedGroundGIDs(dst []uint32, published []uint32) []uint32 {
 ================
 groundScopeSettled
 
-Whether the viewer's last settled pass ran on exactly these inputs.
+Whether the viewer's last settled pass ran on exactly these inputs, or
+on ones that show it the same drops.
 ================
 */
 func (rt *Runtime) groundScopeSettled(session simulation.SessionView, division string, population grounditem.Population,
@@ -801,10 +840,15 @@ func (rt *Runtime) groundScopeSettled(session simulation.SessionView, division s
 	defer rt.groundScopeMu.Unlock()
 	mark, ok := rt.groundScopeMarks[session.SessionID]
 	if !ok || mark.division != division || mark.characterID != session.CharacterID ||
-		mark.population != population || mark.drops != drops || mark.block != block {
+		mark.population != population || mark.block != block || !drops.unchangedFor(mark.drops, population, block) {
 		return false
 	}
+	moved := mark.drops != drops
+	mark.drops = drops
 	if mark.publishedPtr == ptr && mark.publishedLen == n {
+		if moved {
+			rt.groundScopeMarks[session.SessionID] = mark
+		}
 		return true
 	}
 	*scratch = extractPublishedGroundGIDs(*scratch, session.PublishedObjects)
