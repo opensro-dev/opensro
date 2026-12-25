@@ -16,6 +16,8 @@ own. sro-macro-hud.ts owns every value shown and every click.
 ===========================================================================
 */
 import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
+import { portCopy } from "@/engine/foundation/ui/port-copy";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { macroNavigation } from "./macro-navigation";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -80,7 +82,7 @@ const CHECK_GAP = 6;
 export const BUTTON_HEIGHT = 25;
 export const ROW = 26;
 const MARGIN = 16;
-const TITLE = "SRO Macro";
+const TITLE = "UIIT_PORT_MACRO_V150_TITLE";
 const MENU_WIDTH = 376;
 const MENU_HEIGHT = 204;
 const MENU_TOP = 40;
@@ -118,17 +120,17 @@ const PANEL: UiQuad["color"] = [ .02, .03, .025, .82 ];
 const SLOT_WELL: UiQuad["color"] = [ .08, .09, .07, .92 ];
 const SLOT_RIM: UiQuad["color"] = [ .72, .58, .28, .85 ];
 const SLOT_SHADE: UiQuad["color"] = [ 0, 0, 0, .45 ];
-const SKILL_HELP = "Choose learned skills, then assign the weapon and shield to use with them.";
+const SKILL_HELP = "UIIT_PORT_MACRO_V150_SKILL_HELP";
 const SKILL_PAGES: readonly { readonly id: MacroSkillPage; readonly caption: string; }[] = [
-	{ id: "attack", caption: "Attack skills" },
-	{ id: "buff", caption: "Buff skills" }
+	{ id: "attack", caption: "UIIT_PORT_MACRO_V150_ATTACK_SKILLS" },
+	{ id: "buff", caption: "UIIT_PORT_MACRO_V150_BUFF_SKILLS" }
 ];
 
 // The v1.696 section names (UIIT_STT_SRO_MACRO_AUTO_POTION/SKILL/HUNTING).
 const SECTION_NAMES: Readonly<Record<MacroKind, string>> = {
-	[MACRO_POTION]: "Auto-Potion",
-	[MACRO_SKILL]: "Auto-Skills",
-	[MACRO_HUNT]: "Auto-Hunt"
+	[MACRO_POTION]: "UIIT_PORT_MACRO_V150_SECTION_POTION",
+	[MACRO_SKILL]: "UIIT_PORT_MACRO_V150_SECTION_SKILL",
+	[MACRO_HUNT]: "UIIT_PORT_MACRO_V150_SECTION_HUNT"
 };
 const SECTIONS = [ MACRO_POTION, MACRO_SKILL, MACRO_HUNT ] as const;
 
@@ -375,10 +377,10 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			frame.controls.push( {
 				id: transport ? "companion-potion-percent:transport" : MACRO_ID + "slider:" + key,
 				label: transport ?
-					"Transport HP threshold" :
+					portCopy( "UIIT_PORT_MACRO_V150_TRANSPORT_THRESHOLD" ) :
 					typeof key === "string" ?
-					"Vigor " + key.toUpperCase() :
-					"Potion threshold",
+					tooltipFormat( portCopy( "UIIT_PORT_MACRO_V150_VIGOR" ), key.toUpperCase() ) :
+					portCopy( "UIIT_PORT_MACRO_V150_POTION_THRESHOLD" ),
 				kind: "range",
 				rect,
 				min,
@@ -416,7 +418,9 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			if ( held ) {
 				this.text( String( held.quantity ), [ sx, sy + sh - 12, sw - 2, 12 ], frame.white, 2 );
 			}
-			const label = held ? "Clear the potion" : "Drop a potion from the inventory";
+			const label = portCopy(
+				held ? "UIIT_PORT_MACRO_V150_CLEAR_POTION" : "UIIT_PORT_MACRO_V150_DROP_POTION"
+			);
 			// Occupied slots are draggable: releasing outside clears the bind
 			// (CIFSlot drag-out; click still clears without a drag).
 			frame.controls.push( {
@@ -452,10 +456,12 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			paint.rect( frame, { r: [ x, y, 1, h ], color: SLOT_RIM } );
 			paint.rect( frame, { r: [ x + w - 1, y, 1, h ], color: SLOT_RIM } );
 			if ( icon ) paint.image( frame, { r: [ x + 3, y + 3, w - 6, h - 6 ], path: icon } );
-			const caption = kind === "weapon" ? "Weapon" : "Shield";
+			const caption = portCopy(
+				kind === "weapon" ? "UIIT_PORT_MACRO_V150_WEAPON" : "UIIT_PORT_MACRO_V150_SHIELD"
+			);
 			const label = held ?
-				`Clear the ${caption.toLowerCase()}` :
-				`Drop a ${caption.toLowerCase()} from the inventory`;
+				tooltipFormat( portCopy( "UIIT_PORT_MACRO_V150_CLEAR_GEAR" ), caption.toLowerCase() ) :
+				tooltipFormat( portCopy( "UIIT_PORT_MACRO_V150_DROP_GEAR" ), caption.toLowerCase() );
 			frame.controls.push( {
 				id: MACRO_ID + `gear:${kind}`,
 				label: held?.name ?? label,
@@ -514,7 +520,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			if ( scroll > 0 ) {
 				frame.controls.push( {
 					id: MACRO_ID + `${id}:-1`,
-					label: "Scroll up",
+					label: portCopy( "UIIT_PORT_MACRO_V150_SCROLL_UP" ),
 					kind: "button",
 					rect: up
 				} );
@@ -522,7 +528,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			if ( scroll < maxScroll ) {
 				frame.controls.push( {
 					id: MACRO_ID + `${id}:1`,
-					label: "Scroll down",
+					label: portCopy( "UIIT_PORT_MACRO_V150_SCROLL_DOWN" ),
 					kind: "button",
 					rect: down
 				} );
@@ -573,19 +579,27 @@ function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowV
 		],
 		id: "window-drag:SroMacroMenu"
 	} );
-	paint.windowBox( frame, tiledWindow( TITLE, px, py, MENU_WIDTH, MENU_HEIGHT ) );
+	paint.windowBox( frame, tiledWindow( portCopy( TITLE ), px, py, MENU_WIDTH, MENU_HEIGHT ) );
 	paint.closeButton( frame, px + MENU_WIDTH - 26, py + 10, "sro-macro-close" );
 	const pen = penOf( frame, paint );
 	SECTIONS.forEach( ( kind, i ) => {
 		const y = py + MENU_TOP + i * MENU_PITCH;
 		const available = macroAvailable( view.live, kind ), on = macroOn( view.live, kind );
-		pen.launcher( kind, SECTION_NAMES[kind], px + MARGIN, y, MENU_WIDTH - 2 * MARGIN, available, on );
+		pen.launcher( kind, portCopy( SECTION_NAMES[kind] ), px + MARGIN, y, MENU_WIDTH - 2 * MARGIN, available, on );
 		if ( !available ) {
-			pen.text( "Unavailable", [ px + 224, y + 10, 124, BUTTON_HEIGHT ], DIM );
+			pen.text( portCopy( "UIIT_PORT_MACRO_V150_UNAVAILABLE" ), [ px + 224, y + 10, 124, BUTTON_HEIGHT ], DIM );
 			return;
 		}
-		pen.button( `switch:${kind}`, on ? "ON" : "OFF", px + 210, y + 11, 54, false, on );
-		pen.button( `options:${kind}`, "Options", px + 270, y + 11, 82 );
+		pen.button(
+			`switch:${kind}`,
+			portCopy( on ? "UIIT_PORT_MACRO_V150_ON" : "UIIT_PORT_MACRO_V150_OFF" ),
+			px + 210,
+			y + 11,
+			54,
+			false,
+			on
+		);
+		pen.button( `options:${kind}`, portCopy( "UIIT_PORT_MACRO_V150_OPTIONS" ), px + 270, y + 11, 82 );
 	} );
 	paint.endWindow( frame, admission, "sro-macro" );
 }
@@ -617,14 +631,14 @@ function drawOptions(
 		],
 		id: "window-drag:SroMacroOptions"
 	} );
-	paint.windowBox( frame, tiledWindow( TITLE, px, py, width, height ) );
+	paint.windowBox( frame, tiledWindow( portCopy( TITLE ), px, py, width, height ) );
 	paint.closeButton( frame, px + width - 26, py + 10, "sro-macro-close" );
 	const pen = penOf( frame, paint );
 	SECTIONS.forEach( ( kind, i ) => {
 		const tabWidth = Math.floor( (width - 2 * MARGIN - 2 * TAB_GAP) / SECTIONS.length );
 		pen.tab(
 			`tab:${kind}`,
-			SECTION_NAMES[kind],
+			portCopy( SECTION_NAMES[kind] ),
 			px + MARGIN + i * (tabWidth + TAB_GAP),
 			py + TAB_TOP,
 			tabWidth,
@@ -638,7 +652,7 @@ function drawOptions(
 	pen.panel( body );
 	if ( view.hud.tab === MACRO_POTION ) {
 		pen.text(
-			"Drag an item from your bag to a slot. Click the slot to clear it.",
+			portCopy( "UIIT_PORT_MACRO_V150_POTION_HINT" ),
 			[ body[0], body[1] + body[3] + 2, body[2], 17 ],
 			DIM,
 			1
@@ -648,8 +662,8 @@ function drawOptions(
 	else if ( view.hud.tab === MACRO_SKILL ) skillTab( pen, view, draft, body );
 	else huntTab( pen, view, draft, body, copy );
 	const footer = py + height - 36;
-	pen.button( "save", "Save", px + width / 2 - 110, footer, 100 );
-	pen.button( "cancel", "Cancel", px + width / 2 + 10, footer, 100 );
+	pen.button( "save", portCopy( "UIIT_PORT_MACRO_V150_SAVE" ), px + width / 2 - 110, footer, 100 );
+	pen.button( "cancel", portCopy( "UIIT_PORT_MACRO_V150_CANCEL" ), px + width / 2 + 10, footer, 100 );
 	paint.endWindow( frame, admission, "sro-macro" );
 }
 
@@ -671,7 +685,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	SKILL_PAGES.forEach( ( entry, i ) => {
 		pen.tab(
 			`skill-page:${entry.id}`,
-			entry.caption,
+			portCopy( entry.caption ),
 			x + 8 + i * (tabW + 8),
 			y + 6,
 			tabW,
@@ -679,14 +693,14 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			page === entry.id
 		);
 	} );
-	pen.text( SKILL_HELP, [ x + 8, y + 34, width - 16, 18 ], DIM );
+	pen.text( portCopy( SKILL_HELP ), [ x + 8, y + 34, width - 16, 18 ], DIM );
 	const gridTop = y + 56;
 	const gridBottom = y + height - 8;
 	const colGap = 12;
 	const colW = Math.floor( (width - 16 - colGap) / 2 );
 	const left = x + 8;
 	const right = left + colW + colGap;
-	pen.heading( "Acquired Skills", left, gridTop, colW );
+	pen.heading( portCopy( "UIIT_PORT_MACRO_V150_ACQUIRED_SKILLS" ), left, gridTop, colW );
 	const acquiredTop = gridTop + 20;
 	const acquiredH = gridBottom - acquiredTop;
 	const acquiredCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
@@ -746,14 +760,14 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			view.iconPath
 		);
 		pen.text(
-			kind === "weapon" ? "Weapon" : "Shield",
+			portCopy( kind === "weapon" ? "UIIT_PORT_MACRO_V150_WEAPON" : "UIIT_PORT_MACRO_V150_SHIELD" ),
 			[ gx, gridTop + GEAR_SLOT + 2, GEAR_SLOT + 8, 16 ],
 			DIM,
 			1
 		);
 	} );
 	const useTop = gridTop + GEAR_SLOT + 22;
-	pen.heading( "Skills to Use", right, useTop, colW );
+	pen.heading( portCopy( "UIIT_PORT_MACRO_V150_SKILLS_TO_USE" ), right, useTop, colW );
 	const useGridTop = useTop + 20;
 	const useH = gridBottom - useGridTop;
 	const useCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
@@ -832,7 +846,7 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 	} );
 	if ( preferences.macroPartyRevive && draft.hunt[HUNT_BYTE_RESURRECT] === HUNT_RESURRECT_WAIT ) {
 		const tip: UiRect = [ x + 12, checksTop + FALLBACK_HUNT_CHECKS.length * ROW, width - 24, ROW ];
-		pen.text( "Party only. Up to 2 revives per 2 min. Mutation always asks.", tip, GOLD );
+		pen.text( portCopy( "UIIT_PORT_MACRO_V150_PARTY_REVIVE_TIP" ), tip, GOLD );
 	}
 	if ( !preferences.macroHuntDropdowns ) return;
 	const open = rows.findIndex( row => row.key === view.hud.huntMenu );

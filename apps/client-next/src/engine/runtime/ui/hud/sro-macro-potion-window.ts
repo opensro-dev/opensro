@@ -10,6 +10,7 @@ shares one binding and check between its two independent gauge lines.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { potionRowOn, potionSlot } from "@/engine/foundation/gameplay/sro-macro";
+import { portCopy } from "@/engine/foundation/ui/port-copy";
 import { MACRO_ROW_VIGOR } from "@/engine/foundation/gameplay/sro-macro-potion";
 import {
 	DIM,
@@ -78,8 +79,24 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 	const available = top + height - start - utilityHeight;
 	const pitch = Math.min( MAX_PITCH, 2 * Math.floor( available / (character ? CHARACTER_GAUGES : PET_GAUGES) / 2 ) );
 	const pageWidth = Math.floor( (width - INSET * 2 - GAP) / 2 );
-	pen.tab( "page:character", "Character", x, top + INSET, pageWidth, false, character );
-	pen.tab( "page:pet", "Companion", x + pageWidth + GAP, top + INSET, pageWidth, false, !character );
+	pen.tab(
+		"page:character",
+		portCopy( "UIIT_PORT_MACRO_V150_CHARACTER" ),
+		x,
+		top + INSET,
+		pageWidth,
+		false,
+		character
+	);
+	pen.tab(
+		"page:pet",
+		portCopy( "UIIT_PORT_MACRO_V150_COMPANION" ),
+		x + pageWidth + GAP,
+		top + INSET,
+		pageWidth,
+		false,
+		!character
+	);
 	const rows = MACRO_POTION_ROWS[potionPage];
 	let y = start;
 	for ( const row of rows ) {
@@ -99,7 +116,12 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 	if ( character ) {
 		const center = y + pitch / 2;
 		pen.itemSlot( `item:${MACRO_ROW_VIGOR}`, [ x, center, WELL, WELL ], vigor.item, view.potionStock );
-		pen.check( `check:${MACRO_ROW_VIGOR}`, "Vigor", [ checkX, center, CAPTION, WELL ], vigor.on );
+		pen.check(
+			`check:${MACRO_ROW_VIGOR}`,
+			portCopy( "UIIT_PORT_MACRO_V150_VIGOR_CHECK" ),
+			[ checkX, center, CAPTION, WELL ],
+			vigor.on
+		);
 		for ( const stat of [ "hp", "mp" ] as const ) {
 			pen.text( stat.toUpperCase(), [ gaugeX - BUTTON + GAP, y, BUTTON - GAP, WELL ] );
 			gauge(
@@ -231,8 +253,24 @@ export function potionTab( pen: Pen, view: MacroWindowView, draft: MacroSettings
 	const pitch = Math.max( ROW, ITEM_SLOT ) + ROW_GAP;
 	const rowsTop = y + 8 + MACRO_BUTTON_HEIGHT + 12;
 	const half = Math.floor( (width - 20) / 2 );
-	pen.tab( "page:character", "Character", x + 8, y + 8, half, false, page === "character" );
-	pen.tab( "page:pet", "Companion", x + 12 + half, y + 8, half, false, page === "pet" );
+	pen.tab(
+		"page:character",
+		portCopy( "UIIT_PORT_MACRO_V150_CHARACTER" ),
+		x + 8,
+		y + 8,
+		half,
+		false,
+		page === "character"
+	);
+	pen.tab(
+		"page:pet",
+		portCopy( "UIIT_PORT_MACRO_V150_COMPANION" ),
+		x + 12 + half,
+		y + 8,
+		half,
+		false,
+		page === "pet"
+	);
 	if ( page === "pet" ) {
 		const gauges = MACRO_POTION_ROWS.pet.filter( row => row.gauge );
 		const utilities = MACRO_POTION_ROWS.pet.filter( row => !row.gauge );
