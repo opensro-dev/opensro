@@ -1245,6 +1245,16 @@ and tooltip; null for a reference this client was never told about.
 		},
 		/*
 ================
+quickGachaRoll
+
+The Experimental window's "Quick Magic Pang" row (gacha.ts quickRoll).
+================
+		*/
+		quickGachaRoll( on: boolean ) {
+			gacha.quickRoll( on );
+		},
+		/*
+================
 presented
 
 Rows another owner holds (the storage room) with the bag's names, icons and

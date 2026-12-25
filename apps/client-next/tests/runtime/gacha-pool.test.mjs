@@ -18,6 +18,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const pool = await import( "../../src/engine/foundation/gameplay/gacha-pool.ts" );
 const hudModule = await import( "../../src/engine/runtime/ui/hud/gacha-hud.ts" );
+const { experimentalGameplay, experimentalOptions } = await import(
+	"../../src/engine/foundation/ui/experimental-options.ts"
+);
 const { createGacha } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/inventory/gacha/gacha.ts"
 );
@@ -339,8 +342,7 @@ openSession
 A worker session opened at the machine, as the B338 acknowledgement does.
 ================
 */
-function openSession( published ) {
-	const gacha = createGacha();
+function openSession( published, gacha = createGacha() ) {
 	gacha.setPool( published && pool.decodeGachaPool( published ) );
 	gacha.open( 17 );
 	const ack = new Uint8Array( 5 );
@@ -366,6 +368,28 @@ test("with a pool the session rolls only the entries the cap shows, on the v1.15
 	assert.equal( view.getUint32( 0, true ), 17 );
 	assert.equal( view.getUint32( 4, true ), 3 );
 	assert.equal( roll.payload[8], 20 );
+});
+
+test("the quick row shortens the next roll and its sounds, and a roll under way keeps its length", () => {
+	/** @type {any} */
+	const ticket = { slot: 20, quantity: 1, typeFlags: TICKET_FLAGS };
+	const native = openSession( undefined );
+	assert.deepEqual( native.start( 3, 20, ticket, 0 ), [ "SND_GACHA_MOVE", "SND_GACHA_TURN" ] );
+	native.quickRoll( true );
+	assert.equal( native.step( 3999, ticket ), null );
+	assert.ok( native.step( 4000, ticket ) );
+	const quick = openSession( undefined );
+	quick.quickRoll( true );
+	assert.deepEqual( quick.start( 3, 20, ticket, 0 ), [ "SND_GACHA_MOVE" ] );
+	assert.equal( quick.state().quick, true );
+	assert.equal( quick.step( 799, ticket ), null );
+	assert.ok( quick.step( 800, ticket ) );
+	// A new world entry resets the session, not the player's choice.
+	quick.reset();
+	openSession( undefined, quick );
+	assert.deepEqual( quick.start( 3, 20, ticket, 0 ), [ "SND_GACHA_MOVE" ] );
+	assert.equal( experimentalGameplay( experimentalOptions( {} ) ).quickMagicPang, true );
+	assert.equal( experimentalGameplay( experimentalOptions( { quickMagicPang: false } ) ).quickMagicPang, false );
 });
 
 test("without a pool the session keeps the v1.150 twelve, and a reset forgets the pool", () => {
