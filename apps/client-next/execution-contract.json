@@ -130,6 +130,14 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/chat-panel-copy.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The chat panel hands its own words the HUD's text lookup."
+		},
+		{
 			"consumer": "src/engine/foundation/ui/job-honor.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
