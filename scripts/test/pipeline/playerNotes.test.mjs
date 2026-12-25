@@ -20,7 +20,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { notesOfMerges, parsePlayerNoteRetractions, parsePlayerNotes, playerNotes } from "../../build/catalogue/playerNotes.mjs";
+import {
+	notesOfMerges,
+	parsePlayerNoteRetractions,
+	parsePlayerNotes,
+	playerNotes
+} from "../../build/catalogue/playerNotes.mjs";
 
 test("player-note trailers yield one entry per distinct note", () => {
 	const message = [
@@ -171,7 +176,10 @@ test("a release branch reads the notes and retractions its merges of main brough
 		commit( "fix: no such price (#31)\n\nPlayer-note-retract: #30\nPlayer-note: UI: A label fits." );
 		git( "checkout", "-q", "release" );
 		git( "merge", "-q", "--no-ff", "-m", "Merge main", "main" );
-		assert.deepEqual( playerNotes( folder, since ).map( note => [ note.pr, note.text ] ), [ [ 31, "A label fits." ] ] );
+		assert.deepEqual( playerNotes( folder, since ).map( note => [ note.pr, note.text ] ), [ [
+			31,
+			"A label fits."
+		] ] );
 	} finally {
 		rmSync( folder, { recursive: true, force: true } );
 	}
