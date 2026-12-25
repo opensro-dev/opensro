@@ -11,21 +11,19 @@ state; this file owns none. Control ids start with the bar's prefix.
 
 ===========================================================================
 */
-import type { UiControl, UiRect } from "@/engine/contracts/ui";
+import type { UiRect } from "@/engine/contracts/ui";
 import {
 	authoredPaintOrder,
 	authoredRect,
 	type AuthoredControl,
 	type AuthoredLayout
 } from "@/engine/foundation/ui/authored-layout";
-import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudView } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
 import type { InterfaceSkin } from "./interface-skin";
 import type { V1696HudData } from "./v1696-resources";
 
-const CHECK_BUTTON = "Media/interface/ifcommon/com_checkbutton.ddj";
 // Authored control ids of the bar.
 const HEADER_ID = 10;
 const FIRST_FRAME_ID = 20;
@@ -133,7 +131,7 @@ createQuickslotBarPaint
 ================
 */
 export function createQuickslotBarPaint( deps: QuickslotBarPaintDeps ) {
-	const { authoredImage, authoredButton, nativeFrame, image, authoredLabeledButton, authoredChrome } = deps.draw;
+	const { authoredImage, authoredButton, nativeFrame, authoredLabeledButton, authoredChrome, tickBox } = deps.draw;
 	/*
 	================
 	barNode
@@ -217,9 +215,7 @@ export function createQuickslotBarPaint( deps: QuickslotBarPaintDeps ) {
 	================
 	*/
 	function check( frame: UiAuthoredFrame, r: UiRect, id: string, label: string, selected: boolean ): void {
-		image( frame, r, nativeImageState( CHECK_BUTTON, selected ? "_on" : "_off" ) );
-		const control: UiControl = { id, label, kind: "button", rect: r, selected };
-		frame.controls.push( control );
+		tickBox( frame, { id, caption: "", label, r, selected, whole: true } );
 	}
 	/*
 	================

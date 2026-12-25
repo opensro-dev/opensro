@@ -346,6 +346,8 @@ One line. inset keeps the box and caption off the control's sides, gap is
 the space between the two. color is the caption's when it is not the
 default of white for a ticked line and grey for the rest; tint fades the box.
 A caption wider than its line ends in an ellipsis, or with whole draws past it.
+helpText is the control's tooltip, when the line names itself in one, and
+label is the control's accessible name when it has no caption.
 ================
 */
 export interface TickBox {
@@ -359,4 +361,6 @@ export interface TickBox {
 	readonly color?: UiQuad["color"];
 	readonly tint?: UiQuad["color"];
 	readonly whole?: boolean;
+	readonly helpText?: string;
+	readonly label?: string;
 }

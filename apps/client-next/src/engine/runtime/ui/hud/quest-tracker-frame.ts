@@ -35,7 +35,7 @@ All three last for the session; nothing is saved.
 import type { UiEvent, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { resLayoutImagePath, type ResLayoutImages } from "@/engine/foundation/ui/res-layout";
-import type { UiFrame } from "./../frame/frame-contract";
+import type { TickBox, UiFrame } from "./../frame/frame-contract";
 
 // The header's control ids; ui.ts routes every "quest-tracker-" click to
 // quest-list.ts handleControl.
@@ -69,12 +69,16 @@ const SWITCH_FOOT_HEIGHT = 44;
 const SWITCH_FOOT_ART = nativeImage( "Media/interface/worldmap/wmap_wnd_bottom_frame.ddj" );
 // The checkbox and its label, from the foot's corner.
 const SWITCH_CHECK: UiRect = [ 16, 14, 16, 16 ];
-const SWITCH_LABEL: UiRect = [ 36, 17, 160, 10 ];
+const SWITCH_LABEL_INSET = 36;
+const SWITCH_LABEL_WIDTH = 160;
 const SWITCH_TEXT = "Show quest tracker";
-const CHECK_ON_ART = nativeImage( "Media/interface/ifcommon/com_checkbutton_on.ddj" );
-const CHECK_OFF_ART = nativeImage( "Media/interface/ifcommon/com_checkbutton_off.ddj" );
+const SWITCH_HELP = "Show the tracked quests' list on the screen";
 
 type Origin = readonly [number, number];
+
+// The frame's shared tick box, lent by ui.ts as the other windows' pens are
+// (frame/tick-box.ts).
+export type TickBoxPaint = ( frame: UiFrame, line: TickBox ) => void;
 
 /*
 ================
@@ -155,7 +159,7 @@ export function createQuestTrackerFrame() {
 		window's rect.
 		================
 		*/
-		drawSwitch( frame: UiFrame, list: UiRect ) {
+		drawSwitch( frame: UiFrame, list: UiRect, drawTickBox: TickBoxPaint ) {
 			const foot: UiRect = [
 				list[0],
 				list[1] + list[3] - SWITCH_FOOT_TUCK,
@@ -167,29 +171,18 @@ export function createQuestTrackerFrame() {
 			// The foot reaches below the window: its surface keeps clicks off
 			// the world as the window's own does (the map's foot, too).
 			frame.controls.push( { id: "quest-list-foot", label: "Quest list foot", kind: "region", rect: foot } );
-			const box: UiRect = [
-				corner[0] + SWITCH_CHECK[0],
-				corner[1] + SWITCH_CHECK[1],
-				SWITCH_CHECK[2],
-				SWITCH_CHECK[3]
-			];
-			const label: UiRect = [
-				corner[0] + SWITCH_LABEL[0],
-				corner[1] + SWITCH_LABEL[1],
-				SWITCH_LABEL[2],
-				SWITCH_LABEL[3]
-			];
-			image( frame, box, shown ? CHECK_ON_ART : CHECK_OFF_ART );
-			frame.quads.push(
-				...frame.text.quads( SWITCH_TEXT, label, label, CAPTION_COLOR, { hAlign: 0, vAlign: 1 } )
-			);
-			frame.controls.push( {
+			drawTickBox( frame, {
 				id: QUEST_TRACKER_SHOWN_ID,
-				label: SWITCH_TEXT,
-				helpText: "Show the tracked quests' list on the screen",
-				kind: "button",
-				rect: [ box[0], box[1], label[0] + label[2] - box[0], box[3] ],
-				selected: shown
+				caption: SWITCH_TEXT,
+				r: [
+					corner[0] + SWITCH_CHECK[0],
+					corner[1] + SWITCH_CHECK[1],
+					SWITCH_LABEL_INSET + SWITCH_LABEL_WIDTH - SWITCH_CHECK[0],
+					SWITCH_CHECK[3]
+				],
+				selected: shown,
+				color: CAPTION_COLOR,
+				helpText: SWITCH_HELP
 			} );
 		},
 		/*

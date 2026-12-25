@@ -44,7 +44,7 @@ import { createResLayoutWindow, type ResLayoutWindow } from "./../res-layout/res
 import type { UiEvent } from "@/engine/contracts/ui";
 import { createQuestTrackerFrame, QUEST_TRACKER_HEADER_HEIGHT } from "./quest-tracker-frame";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
-import type { UiFrame } from "./../frame/frame-contract";
+import type { TickBox, UiFrame } from "./../frame/frame-contract";
 
 // The layout's own counts: ten CNIFQuestSlot rows, three
 // CNIFMiniQuestSlot rows. The importer publishes their slots in
@@ -106,6 +106,18 @@ window, or the helper-full copy to surface.
 export type QuestListAction = { kind: "locate"; refId: number; } | { kind: "content"; refId: number; } | {
 	kind: "helper-full";
 };
+
+/*
+================
+QuestListPaint
+
+The frame's shared tick box, for the tracker switch the owner draws
+itself (frame/tick-box.ts).
+================
+*/
+export interface QuestListPaint {
+	tickBox( frame: UiFrame, line: TickBox ): void;
+}
 
 /*
 ================
@@ -425,7 +437,8 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 			ox: number,
 			oy: number,
 			copy: ( key: string ) => string,
-			timers: QuestListInput["timers"]
+			timers: QuestListInput["timers"],
+			paint: QuestListPaint
 		) {
 			const window = listWindow, rows = questRows();
 			const slotKeys = questListSlotKeys( window );
@@ -485,7 +498,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 			window.setText( window.layout.root.key, copy( QUEST_LIST_CAPTION ) );
 			window.draw( frame, ox, oy );
 			const size = window.layout.root.rect;
-			if ( headed() ) trackerFrame.drawSwitch( frame, [ ox, oy, size[2], size[3] ] );
+			if ( headed() ) trackerFrame.drawSwitch( frame, [ ox, oy, size[2], size[3] ], paint.tickBox );
 		},
 		/*
 ================

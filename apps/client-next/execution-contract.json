@@ -9422,6 +9422,13 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.tickBox",
+			"function": "tickBox",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"expression": "primitives.image",
 			"function": "image",
 			"kind": "callback",
