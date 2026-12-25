@@ -20,11 +20,13 @@ runs the open event) the shard server computes the state byte from that
 area's two totals, then zeroes and persists both totals. Equal totals open the
 next window to everyone on Anubis (state 3, Show all) and to no one on
 Haroeris (state 0, Not Possible); the shard's VIOLANCE_RESTRICT TEENAGE
-setting forces state 3 on both. The state bytes live in memory only
-and start at 0 after a restart; the 0x300C 0x0C19 close packet carries
-state 0 back to the client, while the totals persist, and with them
-(port-only) each area's opened period start, so a restart never
-reopens a window.
+setting forces state 3 on both. The state decides who passes the enter
+gates (EntranceAdmits). The reference keeps the state bytes in memory only
+and the 0x300C 0x0C19 close packet carries state 0 back to the client,
+while the totals persist. Port-only: each area's opened period start and
+the state it decided persist with them, because the port stands an open
+window's gates again after a restart: the restart must neither reopen the
+window nor forget who may enter.
 
 The v1.696 client's state byte table is at client RVA 0x9a279c:
 0 Not Possible, 1 Hunter Guild, 2 Thief Guild, 3 Show all. The window
@@ -148,11 +150,12 @@ Standing
 
 One division's four area-point totals, in the column order
 _UpdateAssociationReputation takes, and each area's last opened gate
-period (its gate-open instant in Unix ms, zero for never). Port-only:
-the reference shard has no such column, but its gate job runs once at
-the open, while the port opens the period on its first tick after the
-open; keeping the start beside the totals it reset means a restart
-later in the window cannot reset them a second time.
+period (its gate-open instant in Unix ms, zero for never, and the state
+it decided). Port-only: the reference shard has no such columns, but its
+gate job runs once at the open, while the port opens the period on its
+first tick after the open; keeping both beside the totals they reset
+means a restart later in the window cannot reset them a second time and
+still knows who may enter.
 ================
 */
 type Standing struct {
@@ -162,6 +165,8 @@ type Standing struct {
 	HaroerisRobber        int32
 	AnubisPeriodStartMs   int64
 	HaroerisPeriodStartMs int64
+	AnubisPeriodState     uint8
+	HaroerisPeriodState   uint8
 }
 
 /*
@@ -184,15 +189,33 @@ func (s Standing) PeriodStart(area Area) int64 {
 
 /*
 ================
-setPeriodStart
+periodState
+
+The state the area's last opened gate period decided; 0 for never, an
+unknown area, or a period saved before the state was kept.
 ================
 */
-func (s *Standing) setPeriodStart(area Area, startMs int64) {
+func (s Standing) periodState(area Area) uint8 {
 	switch area {
 	case AreaAnubis:
-		s.AnubisPeriodStartMs = startMs
+		return s.AnubisPeriodState
 	case AreaHaroeris:
-		s.HaroerisPeriodStartMs = startMs
+		return s.HaroerisPeriodState
+	}
+	return EntranceNone
+}
+
+/*
+================
+setPeriod
+================
+*/
+func (s *Standing) setPeriod(area Area, startMs int64, state uint8) {
+	switch area {
+	case AreaAnubis:
+		s.AnubisPeriodStartMs, s.AnubisPeriodState = startMs, state
+	case AreaHaroeris:
+		s.HaroerisPeriodStartMs, s.HaroerisPeriodState = startMs, state
 	}
 }
 
@@ -295,6 +318,26 @@ func GateState(area Area, hunter, robber int32, showAll bool) uint8 {
 
 /*
 ================
+EntranceAdmits
+
+Whether a gate standing in this state admits a character who joined this
+job: 1 the Trader and the Hunter, 2 the Thief, 3 anyone, and 0 or any
+other byte no one.
+================
+*/
+func EntranceAdmits(state, job uint8) bool {
+	if state == EntranceAll {
+		return true
+	}
+	side, joined := SideForJob(job)
+	if !joined {
+		return false
+	}
+	return state == EntranceHunter && side == SideTraderHunter || state == EntranceThief && side == SideRobber
+}
+
+/*
+================
 Entry
 
 One association as the client window reads it: the entrance state, the
@@ -352,8 +395,9 @@ func (s Standing) entry(area Area, state uint8) Entry {
 Book
 
 One division's standing, loaded on first use and saved after every
-award and gate period. The state bytes are memory only, like the
-reference shard's, and start at zero. The callbacks are the store
+award and gate period. The shown state bytes are memory only, like the
+reference shard's: they start at zero, and OpenPeriod sets them while a
+window is open. The callbacks are the store
 seam; nil load is zero and nil save keeps the standing in memory only
 (tests).
 ================
@@ -480,15 +524,15 @@ OpenPeriod
 
 Opens the area's gate period at startMs (Unix ms, the gate-open
 instant): computes the gate state from its current totals, resets its
-two totals, records startMs as the area's period, saves the division's
-standing and keeps the state byte in memory until the close notice or
+two totals, records startMs and that state as the area's period, saves
+the division's standing and shows the state until the close notice or
 the next period. The bool is true only for the call that opened the
-period; a period already opened for startMs (a restart later in the
-window) returns the kept standing untouched and false, so awards since
-the first opening survive and a restart cannot announce an unknown
-state. A standing whose period start is startMs minus OpenAfter is the
-pre-timing-change window-start key for this same window: it is also
-treated as already opened, keeping its totals and reporting false. A
+period; a period already opened for startMs (a later tick, or a restart
+later in the window) shows the state that opening decided again and
+returns the kept standing untouched and false, so awards since the first
+opening survive. A standing whose period start is startMs minus OpenAfter
+is the pre-timing-change window-start key for this same window: it is
+also treated as already opened, keeping its totals and reporting false. A
 failed save leaves the totals, the period and the previous state alone
 and reports false.
 ================
@@ -503,33 +547,43 @@ func (b *Book) OpenPeriod(division string, area Area, showAll bool, startMs int6
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	kept := b.divisionLocked(division)
-	if kept.PeriodStart(area) == startMs {
-		return kept, false, nil
-	}
-	if legacyStartMs := startMs - legacyWindowStartOffsetMs; legacyStartMs > 0 && kept.PeriodStart(area) == legacyStartMs {
+	legacyStartMs := startMs - legacyWindowStartOffsetMs
+	if opened := kept.PeriodStart(area); opened == startMs || legacyStartMs > 0 && opened == legacyStartMs {
+		b.showStateLocked(division, area, kept.periodState(area))
 		return kept, false, nil
 	}
 	state := GateState(area, kept.Value(area, SideTraderHunter), kept.Value(area, SideRobber), showAll)
 	next := kept
 	next.reset(area)
-	next.setPeriodStart(area, startMs)
+	next.setPeriod(area, startMs, state)
 	if b.save != nil {
 		if err := b.save(division, next); err != nil {
 			return kept, false, err
 		}
 	}
 	b.divisions[division] = next
+	b.showStateLocked(division, area, state)
+	return next, true, nil
+}
+
+/*
+================
+showStateLocked
+
+Sets the state byte one area shows; the caller holds b.mu.
+================
+*/
+func (b *Book) showStateLocked(division string, area Area, state uint8) {
 	states := b.states[division]
 	states[area] = state
 	b.states[division] = states
-	return next, true, nil
 }
 
 /*
 ================
 ClosePeriod
 
-The pair's gates closed: the memory-only state byte goes back to 0
+The pair's gates closed: the shown state byte goes back to 0
 (Not Possible), matching the native 0x300C 0x0C19 close packet, while
 the totals and the opened period start stay as they are.
 ================
@@ -541,7 +595,5 @@ func (b *Book) ClosePeriod(division string, area Area) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.divisionLocked(division)
-	states := b.states[division]
-	states[area] = EntranceNone
-	b.states[division] = states
+	b.showStateLocked(division, area, EntranceNone)
 }

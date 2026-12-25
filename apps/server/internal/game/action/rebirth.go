@@ -34,28 +34,6 @@ func worldSpawnFromMission(spawn simulation.Spawn) *enterworld.WorldSpawn {
 
 /*
 ================
-recordedPoint
-
-The point a recall or death records (the native recall and death position
-saves): the position and the PC's world,
-or nothing when that world is not a type-0 world (the RefGameWorld byte
-+0x20 test), in which case the previous point stands.
-================
-*/
-func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.WorldPoint, bool) {
-	definition, ok := enterworld.PermanentWorld(c)
-	if !ok {
-		return nil, false
-	}
-	point := &domain.WorldPoint{WorldSpawn: *worldSpawnFromMission(spawn)}
-	if uint32(instance.Pack(definition.ID, 1)) != domain.DefaultWorldInstance {
-		point.World = uint16(definition.ID)
-	}
-	return point, true
-}
-
-/*
-================
 missionSpawnFromWorld
 ================
 */

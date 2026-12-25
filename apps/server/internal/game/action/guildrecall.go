@@ -177,7 +177,7 @@ func (rt *Runtime) finishGuildRecallUse(divisionID string, character *enterworld
 		result.DiagnosticRefusal = "item-use: guild recall by a character the guild does not list"
 		return
 	}
-	if _, found := enterworld.PermanentWorld(character); !found {
+	if _, found := enterworld.PermanentWorld(character); !found || rt.inSanctum(divisionID, character) {
 		*result = itemUseFailure(wire.ErrCodeGuildRecallRefused)
 		return
 	}

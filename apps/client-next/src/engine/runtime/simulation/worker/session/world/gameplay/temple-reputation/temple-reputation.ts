@@ -11,9 +11,7 @@ window only waits.
 
 0xB4DF mode 0: byte 0, then two 17-byte rows in Anubis then Haroeris
 order (u8 state, 4-byte start stamp, 4-byte end stamp, u32
-Trader/Hunter total, u32 Robber total). 0xB4E0 is the totals-only form:
-four little-endian dwords in the same area order, updating the totals
-and keeping any gate state and schedule stamps already held.
+Trader/Hunter total, u32 Robber total).
 
 It also watches the 0x3058 temple event notices: 0x18 is the countdown
 (shown by unique-notices.ts, never consumed here), 0x17 is the union
@@ -39,13 +37,11 @@ import {
 
 export const OP_TEMPLE_REPUTATION_REQUEST = 0x74df;
 export const OP_TEMPLE_REPUTATION_SNAPSHOT = 0xb4df;
-export const OP_TEMPLE_REPUTATION_TOTALS = 0xb4e0;
 
 const MODE_FULL = 0;
 const MAX_STATE = 3;
 const ROW_BYTES = 17;
 const SNAPSHOT_BYTES = 1 + 2 * ROW_BYTES;
-const TOTALS_BYTES = 16;
 const STAMP_BYTES = 4;
 const TOTALS_OFFSET = 1 + 2 * STAMP_BYTES;
 const UNION_BYTES = 3 + 2 * STAMP_BYTES;
@@ -61,17 +57,6 @@ The AP window's ask body: the native one-byte tag {1}.
 */
 export function encodeTempleReputationAsk(): Uint8Array {
 	return new Uint8Array( [ 1 ] );
-}
-
-/*
-================
-zeroStamp
-
-The four-byte stamp of an association that has advertised no schedule.
-================
-*/
-function zeroStamp(): TempleReputationStamp {
-	return { month: 0, day: 0, hour: 0, minute: 0 };
 }
 
 /*
@@ -110,28 +95,6 @@ function readArea( p: Uint8Array, v: DataView, at: number ): TempleReputationAre
 		hunter: v.getInt32( totals, true ),
 		robber: v.getInt32( totals + 4, true )
 	};
-}
-
-/*
-================
-emptyArea
-
-A row with no gate state, no schedule and no points yet.
-================
-*/
-function emptyArea(): TempleReputationArea {
-	return { state: 0, start: zeroStamp(), end: zeroStamp(), hunter: 0, robber: 0 };
-}
-
-/*
-================
-withTotals
-
-A row keeping its state and stamps but taking the totals-only answer.
-================
-*/
-function withTotals( area: TempleReputationArea, hunter: number, robber: number ): TempleReputationArea {
-	return { ...area, hunter, robber };
 }
 
 /*
@@ -208,23 +171,6 @@ export function createTempleReputation() {
 		return true;
 	}
 
-	/*
- ================
- receiveTotals
-
- Consumes the 16-byte totals-only body (0xB4E0): four little-endian
- dwords, Anubis then Haroeris, each Trader/Hunter then Robber.
- ================
- */
-	function receiveTotals( p: Uint8Array ): boolean {
-		if ( p.length !== TOTALS_BYTES ) throw new Error( "Truncated temple reputation totals" );
-		const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
-		const anubis = withTotals( feed?.anubis ?? emptyArea(), v.getInt32( 0, true ), v.getInt32( 4, true ) );
-		const haroeris = withTotals( feed?.haroeris ?? emptyArea(), v.getInt32( 8, true ), v.getInt32( 12, true ) );
-		feed = { anubis, haroeris, revision: ++revision };
-		return true;
-	}
-
 	return {
 		/*
  ================
@@ -238,7 +184,6 @@ export function createTempleReputation() {
  ================
  */
 		receive( frame: WireFrame ): boolean {
-			if ( frame.opcode === OP_TEMPLE_REPUTATION_TOTALS ) return receiveTotals( frame.payload );
 			if ( frame.opcode === EVENT_NOTICE_OPCODE ) return receiveTempleNotice( frame.payload );
 			if ( frame.opcode !== OP_TEMPLE_REPUTATION_SNAPSHOT ) return false;
 			const p = frame.payload;

@@ -285,6 +285,23 @@ func Sanctums() []Sanctum {
 
 /*
 ================
+SanctumAt
+
+The sanctum a region is; false for the Temple itself and any other
+region.
+================
+*/
+func SanctumAt(region uint16) (Sanctum, bool) {
+	for _, sanctum := range sanctums {
+		if sanctum.Region == region {
+			return sanctum, true
+		}
+	}
+	return Sanctum{}, false
+}
+
+/*
+================
 KeeperSanctum
 
 The sanctum whose keeper has this codename and stands in this region;

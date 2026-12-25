@@ -49,6 +49,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -77,7 +78,8 @@ const (
 	// errCodeGateNoRight is the low byte of the gate access rule's refusal
 	// (0x1C2F): the native gate click runs its rule before anything else
 	// and answers a character other than the gate's owner with it
-	// (Forgotten World gate access finding, claim 3).
+	// (Forgotten World gate access finding, claim 3). A sanctum's enter
+	// gate answers the other union with it.
 	errCodeGateNoRight uint8 = 0x2f
 )
 
@@ -156,6 +158,9 @@ type questGate struct {
 	// label names a persistent-world gate's move in the store and the
 	// log (travelFixedGate).
 	label string
+	// union is the temple entrance state whose guild alone may use the gate
+	// (pharaohtemple.Entrance*, temple_sanctum.go); zero asks nothing.
+	union uint8
 	// Port choice: entry gate lives until this layer closes.
 	// Native: only ownerID sees or enters it (gate access finding); the port
 	// sends the gate to its owner where v1.188 broadcasts and the client
@@ -458,7 +463,8 @@ handleQuestGate
 shared prologue (a teleport already under way 0x1C14, the hit range, the
 teleport service), then case 3 (the quest operation bit 0x1C17, a
 summoned transport 0x1C10, the gate's own requirement - the quest gates
-carry none - the choice in range, else 2), then the move to the resolved
+carry none, a sanctum's enter gate the union that won its opening, 0x1C2F
+- the choice in range, else 2), then the move to the resolved
 point, leaving the instance like the layer's own return does.
 
 A gate that names an owner runs its access rule before the port's own
@@ -501,6 +507,9 @@ func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid
 	}
 	if rt.hasSummonedTransportCOS(c) {
 		return portalFailure(errCodeGuideTransport)
+	}
+	if gate.union != 0 && !pharaohtemple.EntranceAdmits(gate.union, c.Job.Type) {
+		return portalFailure(errCodeGateNoRight)
 	}
 	if int(choice) >= len(gate.rows) {
 		return portalFailure(2)

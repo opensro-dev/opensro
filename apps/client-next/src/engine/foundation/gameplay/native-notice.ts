@@ -5,7 +5,7 @@ native-notice.ts - the native notice router
 
 Resolves a native (category, code) notice address to a notice, a silent
 result, or a context route the caller must resolve. The v1.150 route tables
-own the ordinary rows; the port's later-client category-01 rows and the
+own the ordinary rows; the port's later-client category-01 and -13 rows and the
 context-dependent rows live here, so the generated tables stay native.
 
 ===========================================================================
@@ -54,11 +54,27 @@ const LATER_CLIENT_CATEGORY1: Readonly<Record<number, string>> = {
 } as const;
 /*
 ================
+LATER_CLIENT_CATEGORY13
+
+Port-only rows of the VSRO 1.188 client's gate refusals (category 13, base
+0x1C00), printed in the chat without a banner. The v1.150 table leaves both
+silent. The words are port-copy.ts's.
+================
+*/
+const LATER_CLIENT_CATEGORY13: Readonly<Record<number, string>> = {
+	// The temple's guild share (#5994).
+	0x2D: "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_04",
+	// A gate that does not admit this character: a sanctum another guild
+	// won (#5994), or someone else's Dimension Hole.
+	0x2F: "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_02"
+} as const;
+/*
+================
 resolveNativeNotice
 
 The v1.150 route first, then the port-only arena coin row and the
-later-client category-01 rows, then the context-dependent rows the tables
-cannot answer on their own.
+later-client category-01 and category-13 rows, then the context-dependent
+rows the tables cannot answer on their own.
 ================
 */
 export function resolveNativeNotice(
@@ -93,6 +109,8 @@ export function resolveNativeNotice(
 	) return notice( "UIIT_MGS_ARENA_NOT_ENOUGH_COIN", ARENA_NOT_ENOUGH_COIN_GUIDE, true );
 	const later = category === 1 ? LATER_CLIENT_CATEGORY1[code] : undefined;
 	if ( later ) return notice( later, 5, false );
+	const laterGate = category === 13 ? LATER_CLIENT_CATEGORY13[code] : undefined;
+	if ( laterGate ) return notice( laterGate, 0, false );
 	if ( route.kind === "silent" ) return route;
 	if ( category === 1 && code === 50 ) {
 		if ( context.country === undefined ) return route;
