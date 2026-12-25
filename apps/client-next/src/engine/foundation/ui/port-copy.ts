@@ -30,6 +30,7 @@ import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
 import { chatPanelCopy } from "@/engine/foundation/ui/chat-panel-copy";
 import { pvpDuelCopy } from "@/engine/foundation/ui/pvp-duel-copy";
 import { macroHuntCopy } from "@/engine/foundation/ui/macro-hunt-copy";
+import { macroWindowCopy } from "@/engine/foundation/ui/macro-window-copy";
 import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
@@ -104,6 +105,8 @@ export function portCopy( key: string ): string {
 	if ( chatPanel ) return chatPanel;
 	const hunt = macroHuntCopy( key );
 	if ( hunt ) return hunt;
+	const macroWindow = macroWindowCopy( key );
+	if ( macroWindow ) return macroWindow;
 	const honor = jobHonorCopy( key );
 	if ( honor ) return honor;
 	const duel = pvpDuelCopy( key );

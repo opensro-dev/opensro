@@ -388,14 +388,14 @@ function shellContent( view: MacroView ) {
 		caption( view, key, view.input.copy( shell.control( key )!.textKey ) );
 	}
 	const hunt = view.input.hud.tab === MACRO_HUNT, skill = view.input.hud.tab === MACRO_SKILL;
-	const heading = hunt ? "Auto-Hunt  /  Recovery and supplies" : skill ?
-		"Auto-Skills  /  Combat and buffs" :
+	const heading = hunt ? view.input.copy( "UIIT_PORT_MACRO_HUNT_HEADING" ) : skill ?
+		view.input.copy( "UIIT_PORT_MACRO_SKILL_HEADING" ) :
 		view.input.copy( shell.control( OPTION_HEADING )?.textKey ?? "" );
 	if ( shell.control( OPTION_HEADING ) ) shell.setText( OPTION_HEADING, heading );
 	const help = hunt ?
-		"Auto-accept party lets your party revive you without asking. You still confirm Mutation. After two automatic revives in two minutes, you must confirm the next one. Choose Ask me first for manual approval." :
+		view.input.copy( "UIIT_PORT_MACRO_HUNT_HELP" ) :
 		skill ?
-		"Choose your attacks and buffs below. Save to apply your changes." :
+		view.input.copy( "UIIT_PORT_MACRO_SKILL_HELP" ) :
 		view.input.copy( shell.control( OPTION_DESCRIPTION )!.textKey );
 	const description = view.frame.text.guide(
 		guideTokens( help ),
@@ -524,7 +524,7 @@ function potionItem(
 	}
 	view.frame.controls.push( {
 		id: MACRO_ID + "item:" + slot,
-		label: held ? "Clear the potion" : "Drop a potion from the inventory",
+		label: view.input.copy( held ? "UIIT_PORT_MACRO_CLEAR_POTION" : "UIIT_PORT_MACRO_DROP_POTION" ),
 		kind: "button",
 		rect: r,
 		draggable: !!held
@@ -567,7 +567,9 @@ function potionSlider(
 		if ( width <= 0 ) continue;
 		view.frame.controls.push( {
 			id: MACRO_ID + "percent:" + slot + ":" + delta,
-			label: delta < 0 ? "Decrease the percent" : "Increase the percent",
+			label: view.input.copy(
+				delta < 0 ? "UIIT_PORT_MACRO_DECREASE_PERCENT" : "UIIT_PORT_MACRO_INCREASE_PERCENT"
+			),
 			kind: "button",
 			rect: [ delta < 0 ? r[0] : thumbX + THUMB_SIZE, r[1], width, r[3] ]
 		} );
