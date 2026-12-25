@@ -55,6 +55,7 @@ const (
 	sookChristmasGiftsDoneBanner = "Exchanged your Jewel Boxes: %d gift(s) received."
 	sookChristmasGiftsLeftBanner = "%d gift(s) received. Your bag is full, %d Jewel Box(es) left."
 	sookChristmasCardsDoneBanner = "Your account has its %d Gacha Cards for today. Boxes give other gifts until 04:00 UTC."
+	sookChristmasCardsKeptBanner = "Card limit (%d) reached until 04:00 UTC. %d Jewel Box(es) kept. Exchange again for other gifts."
 	sookChristmasCardsOnlyBanner = "Your account has its %d Gacha Cards for today. Keep your boxes until 04:00 UTC."
 )
 
@@ -77,7 +78,8 @@ func (rt *Runtime) sookChristmasExchange() *seasonalExchange {
 			bagFull: sookChristmasTalkBagFull, noToken: sookChristmasTalkNoBox,
 		},
 		banners: exchangeBanners{giftDone: sookChristmasGiftsDoneBanner, giftLeft: sookChristmasGiftsLeftBanner,
-			cardsDone: sookChristmasCardsDoneBanner, cardsOnly: sookChristmasCardsOnlyBanner},
+			cardsDone: sookChristmasCardsDoneBanner, cardsKept: sookChristmasCardsKeptBanner,
+			cardsOnly: sookChristmasCardsOnlyBanner},
 		cardLimit: jewelBoxCardsDailyLimit,
 	}
 }
@@ -99,8 +101,9 @@ func (rt *Runtime) SoOkChristmasTalkOptions(npcCodename string, character *enter
 Runtime.ExchangeSoOkChristmasBoxes
 
 Every box in the bag buys a rolled gift at once, as the other seasonal
-exchanges do (the owner's whole-bag click); the gifts that do not fit
-leave their boxes in the bag.
+exchanges do (the owner's whole-bag click). The gifts that do not fit
+leave their boxes in the bag, and so does the account's last Gacha Card
+of the day: a second click spends those on the other gifts.
 ================
 */
 func (rt *Runtime) ExchangeSoOkChristmasBoxes(character *enterworld.Character, npcCodename string) ([]wire.Frame, error) {
