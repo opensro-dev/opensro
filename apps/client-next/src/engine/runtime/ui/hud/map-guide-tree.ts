@@ -26,6 +26,7 @@ themselves.
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+import { SCROLL_FILES, SCROLL_PIECE, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import type { GuideRow } from "@/engine/foundation/ui/worldmap-guide";
 
@@ -36,11 +37,9 @@ const LEAF_BAR = nativeImage( GUIDE + "gd_long_contents_event.ddj" );
 const TOGGLE_CLOSED = nativeImage( GUIDE + "gd_index_button_close.ddj" );
 const TOGGLE_OPEN = nativeImage( GUIDE + "gd_index_button_open.ddj" );
 const LAMP = nativeImage( GUIDE + "gd_contents_lamp.ddj" );
-const INTERFACE = "Media/interface/";
-const SCROLL_LINE = nativeImage( INTERFACE + "ifcommon/com_scroll_bar.ddj" );
-const SCROLL_UP = INTERFACE + "chattingwnd/chat_arrow_up.ddj";
-const SCROLL_DOWN = INTERFACE + "chattingwnd/chat_arrow_down.ddj";
-const SCROLL_THUMB = INTERFACE + "ifcommon/com_scroll_button.ddj";
+// The stock bar's art and piece size live in vertical-scroll.ts.
+const SCROLL_LINE = nativeImage( SCROLL_FILES.track );
+const { up: SCROLL_UP, down: SCROLL_DOWN, thumb: SCROLL_THUMB } = SCROLL_FILES;
 // A button's faces: normal, hover, pressed.
 const FACES = [ "", "_focus", "_press" ] as const;
 
@@ -76,8 +75,7 @@ const LABEL_LEFT = 28;
 // The scrollbar's track: the up arrow sits above it, the down arrow
 // below, the thumb's top travels its height (CIFVerticalScroll's
 // layout), and the track fills the 16 px column.
-const SCROLL_TRACK: UiRect = [ 264, 72, 16, 146 ];
-const SCROLL_BUTTON = 16;
+const SCROLL_TRACK: UiRect = [ 264, 72, SCROLL_PIECE, 146 ];
 // A main row's id prefix, in both trees.
 export const GUIDE_MAIN = "map-guide-main:";
 const GUIDE_SCROLL_ID = "map-guide-scroll";
@@ -312,11 +310,11 @@ function paintScrollbar(
 	out: { quads: UiQuad[]; controls: UiControl[]; paths: string[]; }
 ) {
 	const x = tree.panel[0] + SCROLL_TRACK[0], y = tree.panel[1] + SCROLL_TRACK[1];
-	const height = SCROLL_TRACK[3] + SCROLL_BUTTON;
+	const pieces = verticalScrollPieces( [ x, y, SCROLL_TRACK[3] ], scroll, range );
 	// The track art stretches over the column, as chatScrollbar's does.
 	out.quads.push( {
 		texture: SCROLL_LINE,
-		rect: [ x, y, SCROLL_BUTTON, height ],
+		rect: pieces.track,
 		uv: FULL_UV,
 		color: WHITE,
 		clip: tree.full
@@ -337,9 +335,7 @@ function paintScrollbar(
 		out.quads.push( { texture: face, rect, uv: FULL_UV, color: WHITE, clip: tree.full } );
 		out.controls.push( { id, kind: "button", label, rect, draggable } );
 	};
-	const thumb = range > 0 ? Math.round( (scroll * SCROLL_TRACK[3]) / range ) : 0;
-	const size = SCROLL_BUTTON;
-	button( GUIDE_SCROLL_ID + "-up", SCROLL_UP, "Scroll up", [ x, y - size, size, size ], false );
-	button( GUIDE_SCROLL_ID + "-down", SCROLL_DOWN, "Scroll down", [ x, y + height, size, size ], false );
-	button( GUIDE_SCROLL_THUMB, SCROLL_THUMB, "Scroll the guide", [ x, y + thumb, size, size ], true );
+	button( GUIDE_SCROLL_ID + "-up", SCROLL_UP, "Scroll up", pieces.up, false );
+	button( GUIDE_SCROLL_ID + "-down", SCROLL_DOWN, "Scroll down", pieces.down, false );
+	button( GUIDE_SCROLL_THUMB, SCROLL_THUMB, "Scroll the guide", pieces.thumb, true );
 }

@@ -669,7 +669,7 @@ test("the guide's stock scrollbar: chat-window art, and the thumb drags the tree
 	hud.drag( "map-guide-scroll-thumb", -5 );
 	assert.equal( control( paint( hud ), "map-guide-scroll-thumb" ).rect[1], top + 146 );
 	hud.drag( "map-guide-scroll-thumb", -5 );
-	assert.equal( control( paint( hud ), "map-guide-scroll-thumb" ).rect[1], top + Math.round( 15 * 146 / 16 ) );
+	assert.equal( control( paint( hud ), "map-guide-scroll-thumb" ).rect[1], top + Math.trunc( 15 * 146 / 16 ) );
 	assert.equal( hud.drag( "map-pan", 10 ), false, "other drags are not the guide's" );
 	hud.dispose();
 });
@@ -683,7 +683,7 @@ test("the wheel over the guide steps one row a notch, and leaves the map's wheel
 	const top = thumb();
 	// The panel stands left of the window: [102, 100, 298, 296] here.
 	assert.equal( hud.scroll( 200, 200, 120 ), true );
-	assert.equal( thumb(), top + Math.round( 146 / 16 ), "one row, however large the delta" );
+	assert.equal( thumb(), top + Math.trunc( 146 / 16 ), "one row, however large the delta" );
 	assert.equal( hud.scroll( 200, 200, -3 ), true );
 	assert.equal( thumb(), top, "and back" );
 	assert.equal( hud.scroll( 200, 200, -120 ), true );
