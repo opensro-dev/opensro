@@ -219,7 +219,7 @@ export function drawMarketWindow(
 			caption: copy( "UIIT_STT_SILKMALL_SILK" ),
 			amount: marketAmount( mine?.silk ?? 0 ),
 			color: SILK,
-			help: silkWalletHelp( "silk", false )
+			help: silkWalletHelp( mine?.paidSilk ? "paid" : "silk", false )
 		},
 		{
 			id: "market-wallet-earned",
@@ -228,7 +228,7 @@ export function drawMarketWindow(
 			color: SILK,
 			help: silkWalletHelp( "earned", false )
 		}
-	] as const;
+	].filter( row => !mine?.paidSilk || row.id !== "market-wallet-earned" );
 	let walletRight = px + WIDTH - 40;
 	for ( const row of [ ...wallet ].reverse() ) {
 		const amountWidth = frame.text.run( row.amount ).width;
@@ -301,7 +301,7 @@ function browseColumn( pen: Pen ) {
 		copy( "UIIT_PORT_MARKET_SEARCH_PLACEHOLDER" ),
 		64
 	);
-	for ( const menu of filterMenus( hud, pen.copy ) ) {
+	for ( const menu of filterMenus( hud, pen.copy, goldOnlyMarket( view ) ) ) {
 		pen.frameDraw.comboBox( pen.frame, {
 			r: [ left + menu.x, y, menu.width, BUTTON_HEIGHT ],
 			id: "market-menu:" + menu.name,
@@ -502,13 +502,24 @@ function typeMenu( hud: MarketHudState, copy: ( key: string ) => string ): Filte
 
 /*
 ================
+goldOnlyMarket
+
+Whether the server's rules close the market to Silk.
+================
+*/
+function goldOnlyMarket( view: Pen["view"] ): boolean {
+	return view.market?.mine?.rules.goldOnly === true;
+}
+
+/*
+================
 filterMenus
 
 The search line's dropdowns: each one's caption for the current choice,
 its place on the line, and its choices as [value, caption].
 ================
 */
-function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
+function filterMenus( hud: MarketHudState, copy: ( key: string ) => string, goldOnly: boolean ) {
 	const degrees: [string, string][] = [ [ "0", copy( "UIIT_PORT_MARKET_ALL_DEGREES" ) ] ];
 	for ( let degree = 1; degree <= MARKET_MAX_DEGREE; degree++ ) {
 		degrees.push( [ String( degree ), tooltipFormat( copy( "UIIT_PORT_MARKET_DEGREE_N" ), degree ) ] );
@@ -552,7 +563,7 @@ function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
 			label: copy( "UIIT_PORT_MARKET_CURRENCY" ),
 			width: 84,
 			current: hud.currency,
-			choices: [
+			choices: goldOnly ? [ [ "", copy( "UIIT_STT_GOLD" ) ] ] : [
 				[ "", copy( "UIIT_PORT_MARKET_GOLD_SILK" ) ],
 				[ "gold", copy( "UIIT_STT_GOLD" ) ],
 				[ "silk", copy( "UIIT_STT_SILKMALL_SILK" ) ]
@@ -587,7 +598,7 @@ The open dropdown's list under its button, over the listings.
 */
 function filterMenu( pen: Pen ) {
 	const { px, py, view } = pen;
-	const menu = filterMenus( view.hud, pen.copy ).find( row => row.name === view.hud.menu );
+	const menu = filterMenus( view.hud, pen.copy, goldOnlyMarket( view ) ).find( row => row.name === view.hud.menu );
 	if ( !menu ) return;
 	// The option window's open combo (ui.ts video combos): a black list
 	// under the box, the current choice lit, the hovered one lit softer.

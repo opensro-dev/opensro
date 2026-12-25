@@ -133,6 +133,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	}
 	pet := domain.CloneCOS(row.Summon)
 	if pet != nil {
+		rt.keepPickupPet(pet, ref, use.nowMs/1000)
 		if pet.RefObjID != ref.RefObjID || pet.StateFlags&1 == 0 || pet.CurrentHP == 0 {
 			*result = itemUseFailure(cosSummonUnavailable)
 			return false
@@ -182,7 +183,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 			if !present || math.IsNaN(minutes) || math.IsInf(minutes, 0) || minutes <= 0 || minutes > math.MaxInt32/60 || math.Trunc(minutes) != minutes {
 				return false
 			}
-			pet.RentalExpiresAtUnix = use.nowMs/1000 + int64(minutes)*60
+			pet.RentalExpiresAtUnix = rt.pickupLease(use.nowMs/1000, int64(minutes))
 		}
 	}
 	rt.initializeFellowLoadout(pet, use.ref)

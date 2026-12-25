@@ -78,6 +78,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 				continue
 			}
 			pet.InventorySlot = uint8(row.Slot)
+			changed = rt.keepPickupPet(pet, ref, now) || changed
 			// The grab pet page rule raises a retained bag on restore; it
 			// is never lowered, so every row survives the change either way.
 			if pet.Container != nil {

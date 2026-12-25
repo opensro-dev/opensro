@@ -138,7 +138,7 @@ function sellPanel( pen: Pen ) {
 		left + 64,
 		y,
 		52,
-		item?.binding === "resale",
+		rules?.goldOnly || item?.binding === "resale",
 		hud.sellCurrency === "silk"
 	);
 	pen.field(

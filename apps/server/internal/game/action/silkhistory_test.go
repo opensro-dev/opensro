@@ -53,6 +53,30 @@ func TestMallSilkHistoryAnswer(t *testing.T) {
 
 /*
 ================
+TestMallSilkHistoryDetail
+
+The detail splits a charge into its two Silks and names the good. It needs a
+list, and a client that does not ask never meets it.
+================
+*/
+func TestMallSilkHistoryDetail(t *testing.T) {
+	rt, c, authority, _ := mallFixture()
+	authority.history = []domain.SilkHistoryRow{
+		{AtMs: 9_000, Charged: 200, Good: domain.MallGood{Name: "SN_DRESS", Quantity: 2}}, {AtMs: 2_000, Charged: 80, GiftSilk: 80},
+	}
+	result := rt.HandleMallSilkHistory(testDivision, c, []byte(`{"period":1,"list":"buy","detail":true}`))
+	want := `{"version":3,"period":1,"rows":[{"at":9,"silk":200,"giftSilk":0,"good":"SN_DRESS","quantity":2},{"at":2,"silk":0,"giftSilk":80}],"list":"buy"}`
+	if len(result.Frames) != 1 || string(result.Frames[0].Payload) != want {
+		t.Fatalf("%+v", result)
+	}
+	result = rt.HandleMallSilkHistory(testDivision, c, []byte(`{"period":1,"detail":true}`))
+	if len(result.Frames) == 1 && result.Frames[0].Opcode == opMallSilkHistory {
+		t.Fatalf("a detail without a list was answered: %+v", result)
+	}
+}
+
+/*
+================
 TestMallSilkHistoryRefusals
 
 Forged inquiries - malformed JSON, unknown fields, out-of-range periods,

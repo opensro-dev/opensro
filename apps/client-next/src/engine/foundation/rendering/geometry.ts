@@ -78,7 +78,8 @@ export function copyMaterial( material: WorldMaterial ): WorldMaterial {
 		material.sharedPose !== undefined && typeof material.sharedPose !== "boolean" ||
 		material.sky !== undefined && (!Number.isInteger( material.sky ) || material.sky < 1 || material.sky > 6) ||
 		material.lightmap !== undefined && typeof material.lightmap !== "boolean" ||
-		material.water !== undefined && typeof material.water !== "boolean"
+		material.water !== undefined && typeof material.water !== "boolean" ||
+		material.lightStrip !== undefined && typeof material.lightStrip !== "boolean"
 	) {
 		throw new Error( "Invalid geometry material" );
 	}

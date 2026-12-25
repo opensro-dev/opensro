@@ -24,11 +24,15 @@ item's bound flag (see MallAuthority.PurchaseMall).
 */
 type MallBalance struct {
 	// Nonzero only on a server quote. Never accepted on a wire balance.
-	Limit      MallLimit `json:"-"`
-	Silk       uint32    `json:"silk"`
-	EarnedSilk uint32    `json:"earnedSilk"`
-	GiftSilk   uint32    `json:"giftSilk"`
-	Points     uint32    `json:"points"`
+	Limit MallLimit `json:"-"`
+	// Good is what a purchase buys, for its record.
+	Good MallGood `json:"-"`
+	// FreeGood is the code of a package taken for nothing, once per account.
+	FreeGood   string `json:"-"`
+	Silk       uint32 `json:"silk"`
+	EarnedSilk uint32 `json:"earnedSilk"`
+	GiftSilk   uint32 `json:"giftSilk"`
+	Points     uint32 `json:"points"`
 }
 
 /*
@@ -58,6 +62,8 @@ silk it charged (the purchase's silk and gift silk together; points are a
 separate currency and never part of the charge). EarnedSilk is the part
 of the silk charge the earned balance paid (#4133: the history keeps the
 split; uses recorded before it keep zero, so they read as all granted).
+GiftSilk is the charge's Bonus Silk part and Good what a use bought, where
+paid Silk stands apart (port-only, SRO_PAID_SILK); zero and empty elsewhere.
 Port-only bookkeeping: the v1.150 client ships the history window but
 records nothing, so the store keeps the rows the window lists.
 ================
@@ -66,6 +72,20 @@ type SilkHistoryRow struct {
 	AtMs       int64
 	Charged    uint32
 	EarnedSilk uint32
+	GiftSilk   uint32
+	Good       MallGood
+}
+
+/*
+================
+MallGood
+
+A purchase's good by its mall name key, and how many of it.
+================
+*/
+type MallGood struct {
+	Name     string
+	Quantity uint16
 }
 
 /*

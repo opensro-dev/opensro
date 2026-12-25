@@ -24,6 +24,7 @@ import {
 import { chatLineTime } from "./chat-time";
 import { sealTier } from "../gameplay/item-seal";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
+import type { DecorRoster } from "@/engine/contracts/decor";
 import type { ChatLine, EventCall } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import type { AuthoredLayout } from "./authored-layout";
@@ -171,6 +172,20 @@ function titleLeadSpan( state: ChatLayoutInput, line: ChatLine ): readonly ChatL
 
 /*
 ================
+decorTagSpan
+
+A sender's own tag (port-only, custom, contracts/decor.ts), bracketed as the
+Contributor tag is.
+================
+*/
+function decorTagSpan( decor: DecorRoster | undefined, line: ChatLine ): readonly ChatLeadSpan[] {
+	if ( !decor?.worn.length || line.channel === 7 || !line.name ) return noLeadSpans;
+	const tag = decor.worn.find( worn => worn.name === line.name )?.tag;
+	return tag ? [ { text: `[${tag.text}] `, color: tag.color } ] : noLeadSpans;
+}
+
+/*
+================
 isSunDropChatLine
 
 Whether a channel-7 notice line announces a Seal of Sun drop: prefers the
@@ -252,6 +267,9 @@ export interface ChatLayoutInput {
 	// line whose sender is named here carries the contributor tag.
 	// Omitted or empty keeps every line untagged.
 	contributorTitles?: readonly string[];
+	// Port-only, custom (decor.ts): a sender's own tag, in place of its title and
+	// the contributor tag.
+	decor?: DecorRoster;
 	// Port-only (staff-roster.ts): a rostered sender's public lines carry
 	// its role tag and chat colour. Omitted or empty keeps every line native.
 	staffRoster?: readonly StaffRosterEntry[];
@@ -589,7 +607,8 @@ button
 							// (chatLeadSpans).
 							translation = l.sequence !== undefined ? state.translations?.get( l.sequence ) : undefined,
 							translateBadge = translation ? chatTranslateBadge( translation ) : "",
-							wornTitle = titleLeadSpan( state, l ),
+							ownTag = decorTagSpan( state.decor, l ),
+							wornTitle = ownTag.length ? ownTag : titleLeadSpan( state, l ),
 							lead = [
 								...(translateBadge ?
 									[ { text: translateBadge, color: CHAT_TRANSLATE_BADGE_COLOR } ] :

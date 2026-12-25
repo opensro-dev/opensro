@@ -359,6 +359,34 @@ func resolveShardSettings() error {
 	return nil
 }
 
+// envMallOverridesHere is where this machine keeps its copy of the shard's
+// mall file, when that is not the server's own path (SRO_MALL_OVERRIDES).
+const envMallOverridesHere = "SRO_CATALOGUE_MALL_OVERRIDES"
+
+/*
+================
+resolveMallOverrides
+
+SRO_MALL_OVERRIDES is a path on the server. A catalogue built elsewhere
+reads the copy envMallOverridesHere names. Without a readable file the build
+stops: it would publish prices the shard does not have.
+================
+*/
+func resolveMallOverrides() error {
+	if strings.TrimSpace(os.Getenv(commerce.EnvMallOverrides)) == "" {
+		return nil
+	}
+	if here := strings.TrimSpace(os.Getenv(envMallOverridesHere)); here != "" {
+		if err := os.Setenv(commerce.EnvMallOverrides, here); err != nil {
+			return err
+		}
+	}
+	if _, err := commerce.MallOverridesFromEnv(); err != nil {
+		return fmt.Errorf("%w (set %s to this machine's copy of the shard's file)", err, envMallOverridesHere)
+	}
+	return nil
+}
+
 /*
 ================
 shardPopulation
@@ -469,6 +497,9 @@ run
 */
 func run(out, release, textdata string) error {
 	if err := resolveShardSettings(); err != nil {
+		return err
+	}
+	if err := resolveMallOverrides(); err != nil {
 		return err
 	}
 	if _, err := progression.BetaGrowthFromEnv().QuestRatesFromEnv(); err != nil {

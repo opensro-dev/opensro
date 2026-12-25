@@ -296,6 +296,24 @@ test("the wallet labels each balance on its own, and a buy names the balance it 
 	}
 });
 
+test("paid Silk apart shows no Earned Silk (SRO_PAID_SILK)", () => {
+	const { f, step } = storageKeeper( true );
+	try {
+		const state = market();
+		f.state.gameplay = {
+			...f.state.gameplay,
+			market: { ...state, mine: { ...defined( state.mine ), silk: 65, earnedSilk: 0, paidSilk: true } }
+		};
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		const controls = step();
+		assert.ok( f.hasText( "Silk" ) && f.hasText( "65" ) && !f.hasText( "Earned Silk" ) );
+		assert.equal( controls.get( "market-wallet-earned" ), undefined );
+	} finally {
+		f.dispose();
+	}
+});
+
 test("a marked seal warns the buyer before either payment path", () => {
 	const { f, step } = storageKeeper( true );
 	try {
@@ -442,6 +460,18 @@ test("the drafts: an offer below the price, a listing's terms, the take-back pla
 	assert.deepEqual( requests( hud, "market-accept", context ), [ { op: "accept", offer: 4 } ] );
 	const busy = { ...context, market: market( { pending: "accept" } ) };
 	assert.deepEqual( requests( hud, "market-reject", busy ), [], "one write at a time" );
+});
+
+test("a gold-only market lists for gold whatever the Silk button is told", () => {
+	const hud = createMarketHud();
+	const mine = { ...defined( market().mine ), rules: { ...rules, goldOnly: /** @type {const} */ (true) } };
+	const context = { market: market( { mine } ), localName: "Me", now: 0 };
+	hud.open();
+	hud.activate( "market-sell-currency:silk", context );
+	hud.activate( "market-sell-slot:20", context );
+	hud.edit( "market-price", "50" );
+	const sent = defined( requests( hud, "market-list", context )[0] );
+	assert.equal( sent.op === "list" && sent.currency, "gold" );
 });
 
 test("a read in flight holds the writes, but only a write says it is waiting", () => {

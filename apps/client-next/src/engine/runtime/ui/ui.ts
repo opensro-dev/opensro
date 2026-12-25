@@ -262,8 +262,9 @@ import {
 	renewalNameLayout
 } from "@/engine/foundation/ui/renewal-mall";
 import { renewalMallPictures, renewalMallView } from "./hud/renewal-mall-view";
+import { createStorePageHud } from "./hud/store-page-hud";
 import { createMallDoll } from "./hud/mall-doll";
-import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
+import { EARNED_SILK_CAPTION, mallWalletHelpRows } from "@/engine/foundation/ui/mall-wallet";
 import { renewalMallHeight } from "@/engine/foundation/ui/renewal-mall-wallet";
 import {
 	mallCompactPrice,
@@ -957,7 +958,7 @@ import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { LIST_SCROLL_ARROW } from "@/engine/foundation/ui/list-scrollbar";
 import {
 	companionOwnerNameplate,
-	TITLE_NAME_COLOR,
+	leadColor,
 	nameLineSpans,
 	duelNameSpans,
 	nameMarkQuad,
@@ -967,6 +968,15 @@ import {
 	titledNameRow,
 	TITLE_NAME_GAP
 } from "@/engine/foundation/ui/overhead-layout";
+import {
+	decorView,
+	leadLetters,
+	namePlate,
+	plateQuads,
+	speechBoard,
+	speechTop
+} from "@/engine/foundation/ui/decor-layout";
+import { decorOf } from "@/engine/foundation/decor/decor-of";
 import {
 	beginnerMarkShown,
 	boardText,
@@ -1347,12 +1357,6 @@ const MALL_NOTICE_FRAME = nativeImage( ROOT + "interface/mall/mall_communicate.d
 // A disabled renewal mall button's picture: the later art has no disable
 // face for every button, so the base face is drawn dimmed.
 const RENEWAL_DISABLED = [ 0.5, 0.5, 0.5, 1 ] as const;
-// The classic My information rows as [caption, black box, unit] control ids
-// (ifitemmallmyinfo); earned silk rides the Point row's place. Captions and
-// hover help are foundation/ui/mall-wallet.ts's.
-const MALL_SILK_ROW = [ 20, 6, 13 ] as const;
-const MALL_BONUS_SILK_ROW = [ 21, 16, 15 ] as const;
-const MALL_EARNED_SILK_ROW = [ 22, 17, 19 ] as const;
 // How far below its box a card name's second line may draw: the font's
 // descenders (g, p, y) under a 13-pixel pitch. The price row starts 7
 // pixels below the box.
@@ -1615,6 +1619,8 @@ export interface UiPorts {
 	commands: ( command: SessionCommand ) => void;
 	publish: ( scene: UiScene | null ) => void;
 	texture: ( id: string, image: UiTexture | null ) => void;
+	// Port-only, custom: the sheets of what characters wear (contracts/decor.ts).
+	decor?: import("@/engine/contracts/decor").DecorPictures;
 	base: string;
 	apiBase: string;
 	clickSound?: () => void;
@@ -1646,7 +1652,7 @@ defaulted parameters did before the record.
 ================
 */
 export function defaultUiPorts(): Required<
-	Omit<UiPorts, "assets" | "commands" | "publish" | "texture" | "base" | "apiBase">
+	Omit<UiPorts, "assets" | "commands" | "publish" | "texture" | "decor" | "base" | "apiBase">
 > {
 	return {
 		clickSound: () => {},
@@ -1715,6 +1721,7 @@ export function createUi( ports: UiPorts ) {
 		commands = ports.commands,
 		publish = ports.publish,
 		texture = ports.texture,
+		decor = ports.decor,
 		base = ports.base,
 		apiBase = ports.apiBase,
 		clickSound = ports.clickSound ?? defaults.clickSound,
@@ -2300,6 +2307,14 @@ export function createUi( ports: UiPorts ) {
 		hover: string | null = null,
 		pressed: string | null = null;
 	const resources = createUiAssets( assets, texture, base );
+	// Port-only, custom (SRO_STORE_PAGE): the shard's own store page, which F10 opens.
+	const storePageHud = createStorePageHud( {
+		itemMall,
+		doll: mallDoll,
+		pictures: publish => createUiAssets( assets, publish, base ),
+		strings: () => hud.data()?.strings,
+		send: sendGameplay
+	} );
 	// The Letter tab (hud/letter-hud.ts, #2513): its mailbox state and
 	// windows; the coordinator keeps dispatch, gates and the frame.
 	const letterHud = createLetterHud( {
@@ -8467,6 +8482,11 @@ export function createUi( ports: UiPorts ) {
 			// equal the value already published, so value comparison would publish
 			// nothing and the field would keep the raw keystrokes. Forget the last
 			// product: the next step republishes and the bridge reconciles the field.
+			if ( event.kind === "store-page" ) {
+				storePageHud.action( event.action );
+				dirty = true;
+				return;
+			}
 			if ( event.kind === "edit" ) {
 				lastProduct = null;
 				dirty = true;
@@ -12450,6 +12470,8 @@ export function createUi( ports: UiPorts ) {
 			}
 			// The Collection Book's use box dies with its bag row or the world.
 			if ( prize.refresh( next ) ) dirty = true;
+			if ( storePageHud.step( next, now ) ) dirty = true;
+			if ( decor?.open( next.gameplay?.decor?.book ?? "" ) ) dirty = true;
 			const bookAsk = collectionBook.state().ask;
 			if (
 				bookAsk &&
@@ -25024,7 +25046,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			}
 			if ( worldVisible ) {
 				probe?.uiMark?.( "hud-panels" );
-				const worldLabelStart = quads.length;
+				const worldLabelStart = quads.length, plates: UiQuad[] = [];
+				const worn = decorView( game, decor, options );
 				paths.push( ...combatGlyphPaths );
 				const path = nativeImage( ROOT + "icon/etc/icon_rudiment.ddj" );
 				const local = next.entities.find( e => e.gid === game?.localGid );
@@ -25329,7 +25352,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const duelMark = named ? overheads.get( entity.gid )?.duelMark : null;
 					const emblemWidth = duelMark ? duelMark.size + TITLE_NAME_GAP : 0;
 					if ( !named ) continue;
-					const lineFormat = nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options );
+					const lineFormat = nameLineTitleFormat(
+						entity,
+						game?.contributorTitles,
+						game?.localGid,
+						options,
+						worn.roster
+					);
+					const lead = decorOf( entity, worn.roster )?.lead;
 					const plainName = boardText(
 						entity,
 						entity.boardName ?? shownName ??
@@ -25371,14 +25401,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const board: UiQuad["rect"] = [ row.left - 1, top - 1, row.total + 2, height + 2 ];
 					if ( staffFx ) quads.push( staffNameplateAura( board, full, entity.gid ) );
 					if ( name && height ) {
-						quads.push( {
-							characterAnchor: entity.gid,
-							rect: board,
-							clip: full,
-							uv: [ 0, 0, 1, 1 ],
-							texture: "",
-							color: [ 0, 0, 0, 64 / 255 ]
-						} );
+						quads.push( ...namePlate( board, full, entity, worn ) );
+						plates.push( ...plateQuads( quads, worldLabelStart, entity, worn ) );
 					}
 					// 86B350 draws the job mark 4 px right of the name board, level
 					// with the beginner mark on its left.
@@ -25453,13 +25477,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							spanLeft += emblemWidth;
 						}
 						const spanWidth = text.run( span.text, selected ? 2 : 0 ).width;
-						const spanColor = span.title ? TITLE_NAME_COLOR : nameColor;
-						quads.push(
-							...text.quads( span.text, [ spanLeft, top, spanWidth, height ], full, spanColor, {
-								vAlign: 0,
-								fontStyle: selected ? 2 : 0
-							} ).map( q => ({ ...q, characterAnchor: entity.gid }) )
-						);
+						const spanColor = span.title ? leadColor( lead ) : nameColor;
+						const letters = text.quads( span.text, [ spanLeft, top, spanWidth, height ], full, spanColor, {
+							vAlign: 0,
+							fontStyle: selected ? 2 : 0
+						} );
+						quads.push( ...leadLetters( letters, entity.gid, span.title ? lead : undefined ) );
 						spanLeft += spanWidth;
 					}
 					if ( staffFx ) quads.push( ...staffNameplateSparks( board, full, entity.gid ) );
@@ -25532,7 +25555,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						height = lines.length * lineHeight,
 						width = Math.max( 0, ...lines.map( value => text.run( value ).width ) ),
 						left = -(width >> 1),
-						top = (overheads.get( gid )?.speechY ?? 0) - height - 10;
+						top = speechTop( overheads.get( gid )?.speechY, height, gid, speakers, worn );
 					const color: UiQuad["color"] = row.channel === 3 ?
 						[ 1, 174 / 255, 195 / 255, 1 ] :
 						row.channel === 6 ?
@@ -25541,14 +25564,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						[ 219 / 255, 173 / 255, 248 / 255, 1 ] :
 						white;
 					if ( text.height() ) {
-						quads.push( {
-							characterAnchor: gid,
-							rect: [ left - 1, top - 1, width + 2, height + 2 ],
-							clip: full,
-							uv: [ 0, 0, 1, 1 ],
-							texture: "",
-							color: [ 0, 0, 0, 64 / 255 ]
-						} );
+						const behind: UiRect = [ left - 1, top - 1, width + 2, height + 2 ];
+						quads.push( ...speechBoard( behind, full, gid, speakers, worn ) );
 					}
 					lines.forEach( ( value, i ) =>
 						quads.push(
@@ -25562,8 +25579,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// depth-write, so later quads cover earlier ones. The renderer draws
 				// it each frame (UiScene.damageText); this only demands its glyphs.
 				// World annotations precede CIF windows; they must not bleed through menus.
-				drawFrame.gameWindows?.prepend( quads.length - worldLabelStart );
-				quads.unshift( ...quads.splice( worldLabelStart ) );
+				// Port-only: the plates around names lie under all of them, whoever's they are.
+				drawFrame.gameWindows?.prepend( plates.length + quads.length - worldLabelStart );
+				quads.unshift( ...plates, ...quads.splice( worldLabelStart ) );
 			}
 			probe?.uiMark?.( "hud-windows" );
 			const guideData = guideResources.data();
@@ -30235,7 +30253,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					6
 				);
 			}
-			if ( worldVisible && game && itemMall.isOpen() && hud.data() ) {
+			if ( !storePageHud.view() && worldVisible && game && itemMall.isOpen() && hud.data() ) {
 				const data = hud.data()!;
 				// The later rail is the mall's standing rail (#3916): the
 				// browse state names it directly, no option feeds it.
@@ -31169,42 +31187,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								oy + infoOrigin[1],
 								hudCopy( "UIIT_STT_ROLL_OF_CLOTH" )
 							);
-							// Port-only, not native: hovering a wallet row, caption to
-							// unit, says what that balance is, so a player can tell the
-							// three Silk kinds apart.
-							const walletRowHelp = (
-								id: string,
-								row: readonly [number, number, number],
-								help: string
-							) => {
-								const [captionId, boxId, unitId] = row;
-								const at = ( control: number ) =>
-									authoredRect(
-										mallControl( info, control ),
-										ox + infoOrigin[0],
-										oy + infoOrigin[1]
-									);
-								const [cx] = at( captionId ), [bx, by, bw, bh] = at( boxId ), [ux, , uw] = at( unitId );
-								controls.push( {
-									id,
-									kind: "region",
-									label: help,
-									helpText: help,
-									rect: [ cx, by, Math.max( bx + bw, ux + uw ) - cx, bh ]
-								} );
-							};
-							const tradable = game.itemMall.earnedTradable;
-							walletRowHelp( "item-mall-silk", MALL_SILK_ROW, silkWalletHelp( "silk", tradable ) );
-							walletRowHelp(
-								"item-mall-bonus-silk",
-								MALL_BONUS_SILK_ROW,
-								silkWalletHelp( "bonus", tradable )
-							);
-							walletRowHelp(
-								"item-mall-earned-silk",
-								MALL_EARNED_SILK_ROW,
-								silkWalletHelp( "earned", tradable )
-							);
+						}
+						// Port-only, not native: hovering a wallet row, caption to
+						// unit, says what that balance is (mall-wallet.ts).
+						for (
+							const [id, row, help] of game.itemMall ?
+								mallWalletHelpRows( game.itemMall.earnedTradable ) :
+								[]
+						) {
+							const [[cx], [bx, by, bw, bh], [ux, , uw]] = row.map( control =>
+								authoredRect( mallControl( info, control ), ox + infoOrigin[0], oy + infoOrigin[1] )
+							) as [UiRect, UiRect, UiRect];
+							const rect: UiRect = [ cx, by, Math.max( bx + bw, ux + uw ) - cx, bh ];
+							controls.push( { id, kind: "region", label: help, helpText: help, rect } );
 						}
 						const trunkOrigin = mallControl( root, 102 ).rect;
 						const tx = ox + trunkOrigin[0], ty = oy + trunkOrigin[1];
@@ -32592,6 +32587,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push( ...text.quads( t.value, t.rect, t.clip, t.color, t ) );
 				}
 			}
+			if ( storePageHud.view() ) storePageHud.draw( full, game?.localGid, quads, blocks );
 			const preConsoleQuads = quads.length,
 				preConsoleControls = controls.length,
 				preConsoleBlocks = blocks.length;
@@ -32745,6 +32741,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			const semantics = {
 				loadingVisible: !!loading && !assetFailure,
 				titleCredit: next.frontend?.phase === "login" && !loading,
+				storePage: storePageHud.view(),
 				attendanceNotice: attendanceNoticeState( next.session?.phase === "world" && !loading ),
 				featureMenu: featureMenuEntries( {
 					world: next.session?.phase === "world" && !loading,
@@ -32879,6 +32876,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 		dispose() {
 			extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release claimed keys.
 			if ( !disposed ) persistWindowPositions();
+			storePageHud.dispose();
 			itemMall.reset();
 			skillTraining.reset();
 			gauges.reset();

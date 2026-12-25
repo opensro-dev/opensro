@@ -63,7 +63,7 @@ func loadDB(db *sql.DB, current int, currentLayout int, headroom int) (*loadedDB
 	if version < current || version > current+headroom {
 		return nil, fmt.Errorf("database character schema version %d, binary requires %s: %w; preserve the authority; schemas %d through the previous version are validated and upgraded offline with sro-authority-upgrade", version, versionWindow(current, headroom), errIncompatibleSchema, UpgradeFromVersion)
 	}
-	layout, err := readMetaInt(db, metaKeyLayoutVersion, 0)
+	layout, fence, err := readLayout(db)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func loadDB(db *sql.DB, current int, currentLayout int, headroom int) (*loadedDB
 	// The stamps as stored: inside the window they may be newer than
 	// this binary's, and the store writes them back unchanged.
 	out.version = version
-	out.layout = layout
+	out.layout, out.layoutFence = layout, fence
 	out.meta.TradeRewards, out.residues.planes[metaKeyTradeRewards], err = loadTradeRewards(db)
 	if err != nil {
 		return nil, err

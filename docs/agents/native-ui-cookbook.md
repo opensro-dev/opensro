@@ -54,6 +54,7 @@ These are the only looks the client may use. Anything else is a defect.
 | Title and login | `ps*` layouts | `interface/outer`, with its own buttons; text also in 255,249,212 and 255,239,153 | Original |
 | Magic Pang | `ifghacha` | Frames `frame/mgame_wnd_` and `frame/game_window_`, pictures in `interface/game` | Original |
 | v1.696 skin and renewal mall | `runtime/ui/hud/v1696-*`, `renewal-mall-*`, behind their switches | The later client's `res_ui` layouts and art | Owner, with each switch |
+| Shard store page | `runtime/platform/store-frame.ts`, behind `SRO_STORE_PAGE` | None: a frame for a page the shard runs itself, whose look is not part of this repository. The game lends it the retail cursor and draws the mannequin | Owner, with the switch |
 | Modern | Browser controls outside the game's own UI | The tokens below | Owner (#5856 for the Features button) |
 
 The outer arrows `server_up` and `server_down` also appear in two in-game boxes (`ifmessagebox`,

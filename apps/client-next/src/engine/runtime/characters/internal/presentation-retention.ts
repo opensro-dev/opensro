@@ -13,6 +13,7 @@ say the stamp moved. A retained result stands only on the very next frame.
 ===========================================================================
 */
 import type { CharacterActor, CharacterAttachment } from "@/engine/contracts/character";
+import type { DecorLights } from "@/engine/contracts/decor";
 import type { CastState, GameplayState } from "@/engine/contracts/gameplay";
 import type { EntityState, TransformSkin } from "@/engine/contracts/world";
 import type { AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
@@ -139,6 +140,7 @@ export interface AppearanceStamp {
 	readonly enchantSparks: boolean;
 	readonly jobSuitHidesArmor: boolean;
 	readonly moonlitThiefSuit: boolean;
+	readonly weaponLights: DecorLights | undefined;
 }
 
 /*

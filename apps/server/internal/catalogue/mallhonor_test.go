@@ -76,3 +76,20 @@ func TestSilkPetExport(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+/*
+================
+TestRepricedExport
+
+A silk price of the operator's own is published; a native one is not, as
+before: the site knows it from the item data.
+================
+*/
+func TestRepricedExport(t *testing.T) {
+	const own, native = 130, 60
+	item := []uint32{testSilkItem}
+	got := BuildMallHonor([]commerce.MallPackage{{Repriced: true, Silk: own, ItemIDs: item}, {Silk: native, ItemIDs: item}})
+	if len(got) != 1 || got[0].Silk != own {
+		t.Fatal(got)
+	}
+}

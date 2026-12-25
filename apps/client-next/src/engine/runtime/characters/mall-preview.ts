@@ -12,6 +12,7 @@ another body and shape; its scale follows 6D0B40's height and volume steps.
 ===========================================================================
 */
 import type { CharacterActor } from "@/engine/contracts/character";
+import type { DecorLights } from "@/engine/contracts/decor";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { MallPreviewState } from "@/engine/contracts/item-mall";
 import {
@@ -22,8 +23,10 @@ import {
 	type DressCatalog,
 	type WornItem
 } from "@/engine/foundation/animation/equipment-appearance";
+import { hidesVisual } from "@/engine/foundation/animation/equipment-visuals";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import { radians } from "@/engine/foundation/math/angles";
+import { BALLOON_CODENAME_PREFIX, BALLOON_SLOT } from "@/engine/foundation/gameplay/avatar-socket";
 import { compoundPart } from "@/engine/foundation/rendering/compound-part";
 
 // Above both the unsigned wire GID range and the party portrait range.
@@ -33,6 +36,7 @@ export const MALL_PREVIEW_GID = 0x200000000;
 // clear of the mannequin's few children above MALL_PREVIEW_GID.
 export const COSTUME_DOLL_CHILD_GID = MALL_PREVIEW_GID + 0x10000;
 const APPEARANCE_EQUIPMENT_SLOTS = 9;
+const JOB_SUIT_SLOT = 8;
 // Character creation's body scale: 0.94 plus 0.03 a step.
 const SHAPE_SCALE_BASE = .94;
 const SHAPE_SCALE_STEP = .03;
@@ -48,6 +52,7 @@ interface MallPreviewFrame {
 	readonly dress: DressCatalog;
 	readonly equipment: readonly WornItem[];
 	readonly avatars: readonly { readonly refObjId: number; }[];
+	readonly weaponLights?: DecorLights;
 	readonly seconds: number;
 	readonly source?: CharacterActor;
 	// The skin change window's shape byte: height low, volume high.
@@ -66,6 +71,53 @@ The body the skin change window shows.
 export interface MallSkin {
 	readonly model: number;
 	readonly shape: number;
+}
+
+/*
+================
+avatarSockets
+
+The avatar socket of every avatar item. A balloon's record repeats the hat's
+number, but it has a socket of its own (avatar-socket.ts).
+================
+*/
+function avatarSockets( dress: DressCatalog ): Readonly<Record<number, number>> {
+	const sockets: Record<number, number> = {};
+	for ( const [id, row] of Object.entries( dress.equipment ?? {} ) ) {
+		if ( row.avatarSlot === undefined ) continue;
+		sockets[Number( id )] = row.code?.startsWith( BALLOON_CODENAME_PREFIX ) ? BALLOON_SLOT : row.avatarSlot;
+	}
+	return sockets;
+}
+
+/*
+================
+tryOn
+
+The player's outfit with the requested pieces, the newest last. A piece just
+tried on must be seen, so whatever hides it comes off, the job suit too. clash
+is the piece that cannot be seen together with the newest one.
+================
+*/
+function tryOn( frame: MallPreviewFrame, request: readonly number[], sockets: Readonly<Record<number, number>> ) {
+	const rule = ( id: number ) => frame.dress.equipment![String( id )]!;
+	const avatars = new Map<number, { readonly refObjId: number; }>();
+	let equipment = frame.equipment, clash: number | undefined;
+	for ( const item of frame.avatars ) {
+		const socket = sockets[item.refObjId];
+		if ( socket === undefined ) throw Error( "Missing mannequin avatar slot " + item.refObjId );
+		avatars.set( socket, item );
+	}
+	for ( const id of request ) {
+		avatars.set( sockets[id]!, { refObjId: id } );
+		const hides = ( other: { readonly refObjId: number; } ) => hidesVisual( rule( other.refObjId ), rule( id ) );
+		const hiders = [ ...avatars ].filter( row => hides( row[1] ) );
+		const hidden = [ ...avatars.values() ].find( row => hidesVisual( rule( id ), rule( row.refObjId ) ) );
+		clash = (hiders[0]?.[1] ?? hidden)?.refObjId;
+		for ( const [socket] of hiders ) avatars.delete( socket );
+		equipment = equipment.filter( item => item.slot !== JOB_SUIT_SLOT || !hides( item ) );
+	}
+	return { avatars: [ ...avatars.values() ], equipment, clash };
 }
 
 /*
@@ -150,6 +202,7 @@ export function createMallPreview( childBase = MALL_PREVIEW_GID ) {
 				catalog = frame.dress;
 				body = prefix;
 				state = {
+					sockets: avatarSockets( frame.dress ),
 					wearable: Object.entries( frame.dress.equipment ?? {} ).filter( ( [, row] ) =>
 						row.avatarSlot !== undefined && row.bodies[prefix] !== undefined
 					).map( ( [id] ) => Number( id ) )
@@ -161,30 +214,26 @@ export function createMallPreview( childBase = MALL_PREVIEW_GID ) {
 				committed = null;
 			}
 			if ( committed ) resources.plan( committed.paths );
-			const avatars = new Map<number, { refObjId: number; }>();
-			for ( const item of frame.avatars ) {
-				const slot = frame.dress.equipment?.[String( item.refObjId )]?.avatarSlot;
-				if ( slot === undefined ) throw Error( "Missing mannequin avatar slot " + item.refObjId );
-				avatars.set( slot, item );
-			}
 			for ( const id of request ) {
 				if ( !state.wearable.includes( id ) ) throw Error( "Invalid mannequin garment " + id );
-				avatars.set( frame.dress.equipment![String( id )]!.avatarSlot!, { refObjId: id } );
 			}
+			const { avatars, equipment, clash } = tryOn( frame, request, state.sockets! );
+			if ( state.clash !== clash ) state = { ...state, clash };
 			const signature = JSON.stringify( [
 				frame.resource.glb,
-				frame.equipment.filter( item => item.slot >= 0 && item.slot < APPEARANCE_EQUIPMENT_SLOTS ).map(
+				equipment.filter( item => item.slot >= 0 && item.slot < APPEARANCE_EQUIPMENT_SLOTS ).map(
 					item => [ item.slot, item.refObjId, item.plus ]
 				),
-				[ ...avatars.values() ],
-				Number( enchantSparks )
+				avatars,
+				Number( enchantSparks ),
+				frame.weaponLights?.key
 			] );
 			if ( !planned || planned.signature !== signature ) {
 				const assembly = assembleEquipmentAppearance( {
 					resource: frame.resource,
 					dress: frame.dress,
-					equipment: frame.equipment,
-					avatars: [ ...avatars.values() ],
+					equipment,
+					avatars,
 					hwanHair: false,
 					mounted: false,
 					weaponHidden: false,
@@ -195,7 +244,8 @@ export function createMallPreview( childBase = MALL_PREVIEW_GID ) {
 					ownerless: true,
 					committedWear: [],
 					freezeWear: false,
-					enchantSparks
+					enchantSparks,
+					weaponLights: frame.weaponLights
 				} );
 				planned = {
 					signature,

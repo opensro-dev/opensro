@@ -30,6 +30,7 @@ item-mall-basket-empty (issue #3916).
 import type { UiRect } from "@/engine/contracts/ui";
 import type { MallGender, MallOffer, MallTab } from "@/engine/contracts/item-mall";
 import { mallTitle } from "@/engine/foundation/ui/commerce-tooltip";
+import { BONUS_SILK_CAPTION_KEY } from "@/engine/foundation/ui/mall-wallet";
 import {
 	imageUrlStem,
 	nativeImage,
@@ -421,8 +422,10 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			ops.push( ...renewalHonorPrice( offer, rects, copy( MALL_HONOR_UNIT_KEY ), copy( MALL_GOLD_KEY ) ) );
 			continue;
 		}
+		// A good for Bonus Silk alone prints that price, not a zero.
+		const bonusOnly = offer.silk === 0 && offer.giftSilk > 0;
 		label(
-			String( offer.silk ),
+			String( bonusOnly ? offer.giftSilk : offer.silk ),
 			[ card[0] + slotSilk.rect[0], card[1] + slotSilk.rect[1], slotSilk.rect[2], slotSilk.rect[3] ],
 			earned ? EARNED_SILK : GOLD,
 			2
@@ -448,7 +451,9 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		}
 		if ( offer.giftSilk > 0 ) {
 			label(
-				offer.giftSilk + " " + copy( "UIIT_STT_SILKMALL_ITEM_GIFTSILK" ),
+				bonusOnly ?
+					copy( BONUS_SILK_CAPTION_KEY ) || "Bonus Silk" :
+					offer.giftSilk + " " + copy( "UIIT_STT_SILKMALL_ITEM_GIFTSILK" ),
 				[ card[0] + slotCount.rect[0], card[1] + slotCount.rect[1], slotCount.rect[2], slotCount.rect[3] ],
 				MUTED,
 				2

@@ -109,6 +109,16 @@ function admittedQuad( quad: UiQuad, index: number, admission: Admission ): UiQu
 
 /*
 ================
+validSheet
+================
+*/
+function validSheet( { columns, rows, frames, seconds }: NonNullable<UiQuad["sheet"]> ): boolean {
+	return [ columns, rows, frames ].every( count => Number.isInteger( count ) && count > 0 ) &&
+		frames <= columns * rows && Number.isFinite( seconds ) && seconds > 0;
+}
+
+/*
+================
 admitQuad
 
 One published command validated and copied into a renderer-owned one.
@@ -160,6 +170,7 @@ function admitQuad( quad: UiQuad, index: number, validated: WeakSet<UiTextRun> )
 		quad.tiled !== undefined && typeof quad.tiled !== "boolean" ||
 		quad.additive !== undefined && typeof quad.additive !== "boolean" ||
 		quad.fx !== undefined && quad.fx !== "staff-aura" && quad.fx !== "staff-spark" ||
+		quad.sheet !== undefined && !validSheet( quad.sheet ) ||
 		quad.alphaCutoff !== undefined &&
 			(!Number.isFinite( quad.alphaCutoff ) || quad.alphaCutoff < 0 || quad.alphaCutoff > 1)
 	) throw Error( "Invalid UI sampling" );
@@ -221,6 +232,7 @@ function admitQuad( quad: UiQuad, index: number, validated: WeakSet<UiTextRun> )
 		...(quad.additive ? { additive: true } : {}),
 		// The staff nameplate's layer travels with the quad too.
 		...(quad.fx ? { fx: quad.fx } : {}),
+		...(quad.sheet ? { sheet: quad.sheet } : {}),
 		...(quad.alphaCutoff !== undefined ? { alphaCutoff: quad.alphaCutoff } : {}),
 		...(quad.characterAnchor !== undefined ? { characterAnchor: quad.characterAnchor } : {}),
 		...(quad.layer ? { layer: quad.layer } : {}),

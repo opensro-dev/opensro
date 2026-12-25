@@ -447,6 +447,8 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		"SRO_TRANSPORT_SHOP_TIERS":      "commerce.TestMallTransportTiers covers every optional transport with the earned shop enabled and the gold hour set",
 		"SRO_BETA_STYLE_SHOP":           "commerce.TestMallStyleCheckout and catalogue.TestMallStyleExport exercise the optional earned mall with loaded style items",
 		"SRO_MALL_SILK_PETS":            "commerce.TestSilkPets lists the copies over the earned goods and catalogue.TestSilkPetExport their export; the flip alone has no earned goods to copy",
+		"SRO_PAID_SILK":                 "action.TestPaidSilkOpensTimedGoods pins the pass; the flip alone has no timed goods to open",
+		"SRO_MALL_OVERRIDES":            "commerce.TestMallOverrides pins the prices, action.TestShapeMallAppliesOverridesLast the pass and catalogue.TestRepricedExport the export; the flip needs a file that names packages of the loaded mall",
 		"SRO_BETA_MERCHANT_SAFETY":      "TestMerchantSafety pins the price per offered stone and checks native fallback independently of extracted goods",
 		"SRO_SHOP_GOLD_SINKS":           "the goods and their shelves are pinned by the commerce package's TestGoldSinkGoodsPriceInHours and the env read through the extra goods by its TestExtraGoodsCarryTheGoldSinks; the runes and instant potions are later Item Mall goods the shipped data lacks, so a shops build over it stops on the first",
 		"SRO_WINTER_SUMMON_BALANCE":     "the winter summons' forms are pinned by the catalogue package's TestBalancedWinterSummonsLootAsTheyRoll and TestNativeWinterSummonsKeepAUniquesLoot; the shipped data has no winter monsters (the later client's import adds them), so no monster output can differ",

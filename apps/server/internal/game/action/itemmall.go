@@ -40,16 +40,21 @@ const opMallSilkHistory uint16 = 18
 // recorded uses, the Obtained list recorded receives. A request with
 // no list is a shipped client's and reads the Buying list.
 const (
+	// mallSilkCurrency is an offer's currency bit for Silk alone.
+	mallSilkCurrency uint8 = 2
+
 	mallSilkListBuy     = "buy"
 	mallSilkListReceive = "receive"
 )
 
 // Frame versions of the history answer: 1 is the shipped key set
 // (period, total, rows); 2 adds the list the answer belongs to, and is
-// only sent to a client that asked by list.
+// only sent to a client that asked by list; 3 lists each movement's currency
+// and good, and is only sent to a client that asked for the detail.
 const (
 	mallSilkHistoryVersionShipped = 1
 	mallSilkHistoryVersionListed  = 2
+	mallSilkHistoryVersionDetail  = 3
 )
 
 var mallSilkPeriodDays = [...]int{1, 7, 30, 90}
@@ -67,6 +72,8 @@ type mallSilkHistoryRequest struct {
 	// List names the inquired list (#3916); shipped clients omit it and
 	// get the Buying list in the version-1 frame they decode.
 	List string `json:"list,omitempty"`
+	// Detail asks for the version-3 answer (port-only); it needs a list.
+	Detail bool `json:"detail,omitempty"`
 }
 
 /*
@@ -100,6 +107,35 @@ type mallSilkHistoryProjection struct {
 
 /*
 ================
+mallSilkMovement
+
+One movement of a version-3 answer: how much of either Silk, and for a
+purchase recorded while paid Silk stands apart the good's name key and how
+many were bought.
+================
+*/
+type mallSilkMovement struct {
+	At       int64  `json:"at"`
+	Silk     uint32 `json:"silk"`
+	GiftSilk uint32 `json:"giftSilk"`
+	Good     string `json:"good,omitempty"`
+	Quantity uint16 `json:"quantity,omitempty"`
+}
+
+/*
+================
+mallSilkDetailProjection
+================
+*/
+type mallSilkDetailProjection struct {
+	Version int                `json:"version"`
+	Period  int                `json:"period"`
+	Rows    []mallSilkMovement `json:"rows"`
+	List    string             `json:"list"`
+}
+
+/*
+================
 mallProjection
 ================
 */
@@ -109,11 +145,17 @@ type mallProjection struct {
 	// EarnedTradable tells the mall whether a purchase paid wholly
 	// from earned silk comes out tradable (#4133), so its confirm can
 	// say which way this buy lands before the player commits.
-	EarnedTradable bool                   `json:"earnedTradable"`
-	Tabs           []commerce.MallTab     `json:"tabs"`
-	Offers         []commerce.MallPackage `json:"offers"`
-	Items          []shopInventoryRow     `json:"items,omitempty"`
-	Error          string                 `json:"error,omitempty"`
+	EarnedTradable bool `json:"earnedTradable"`
+	// PaidSilk: Silk is only bought, and there is no earned balance
+	// (port-only).
+	PaidSilk bool                   `json:"paidSilk,omitempty"`
+	Tabs     []commerce.MallTab     `json:"tabs"`
+	Offers   []commerce.MallPackage `json:"offers"`
+	Items    []shopInventoryRow     `json:"items,omitempty"`
+	// Pushed: nobody asked for this list (PushMall), so it answers no
+	// request. Port-only.
+	Pushed bool   `json:"pushed,omitempty"`
+	Error  string `json:"error,omitempty"`
 	// Honor is the buyer's Activity Honor while the mall sells goods
 	// for it, and HonorOffers those goods (itemmall_honor.go); no
 	// fields otherwise. Port-only. The goods ride their own list so a
@@ -164,6 +206,25 @@ mallFrame
 ================
 */
 func (rt *Runtime) mallFrame(division string, c *domain.Character, balance domain.MallBalance, honor *uint64, items []shopInventoryRow) (wire.Frame, error) {
+	return encodeMall(rt.mallProjection(division, c, balance, honor, items))
+}
+
+/*
+================
+encodeMall
+================
+*/
+func encodeMall(projection mallProjection) (wire.Frame, error) {
+	payload, err := json.Marshal(projection)
+	return wire.Frame{Opcode: opMallCatalog, Payload: payload}, err
+}
+
+/*
+================
+mallProjection
+================
+*/
+func (rt *Runtime) mallProjection(division string, c *domain.Character, balance domain.MallBalance, honor *uint64, items []shopInventoryRow) mallProjection {
 	offers, honorOffers, access := splitHonorOffers(rt.buyerMall(division, c).Offers)
 	var daily []int64
 	if source, ok := rt.HonorAwards.(interface {
@@ -171,8 +232,7 @@ func (rt *Runtime) mallFrame(division string, c *domain.Character, balance domai
 	}); ok && honor != nil {
 		daily = source.DailyProgress(c)
 	}
-	payload, err := json.Marshal(mallProjection{DailyProgress: daily, Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable, Tabs: rt.mallCatalog.Tabs, Offers: offers, Items: items, Honor: honor, AccessOffers: access, HonorOffers: honorOffers})
-	return wire.Frame{Opcode: opMallCatalog, Payload: payload}, err
+	return mallProjection{DailyProgress: daily, Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable && !rt.PaidSilk, PaidSilk: rt.PaidSilk, Tabs: rt.mallCatalog.Tabs, Offers: offers, Items: items, Honor: honor, AccessOffers: access, HonorOffers: honorOffers}
 }
 
 /*
@@ -229,7 +289,7 @@ func (rt *Runtime) HandleMallSilkHistory(division string, character *enterworld.
 	if list == "" {
 		list = mallSilkListBuy
 	}
-	if list != mallSilkListBuy && list != mallSilkListReceive {
+	if list != mallSilkListBuy && list != mallSilkListReceive || request.Detail && request.List == "" {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
 	unlock := rt.lockDivision(division)
@@ -250,6 +310,9 @@ func (rt *Runtime) HandleMallSilkHistory(division string, character *enterworld.
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
+	if request.Detail {
+		return mallSilkDetail(request, rows)
+	}
 	version := mallSilkHistoryVersionListed
 	echo := list
 	if request.List == "" {
@@ -259,6 +322,24 @@ func (rt *Runtime) HandleMallSilkHistory(division string, character *enterworld.
 	projection := mallSilkHistoryProjection{Version: version, Period: request.Period, Total: total, Rows: []mallSilkHistoryEntry{}, List: echo}
 	for _, row := range rows {
 		projection.Rows = append(projection.Rows, mallSilkHistoryEntry{At: row.AtMs / 1000, Charged: row.Charged})
+	}
+	answer, err := json.Marshal(projection)
+	if err != nil {
+		return failureResult(wire.ErrCodeInvalidRequest)
+	}
+	return OpResult{Frames: []wire.Frame{{Opcode: opMallSilkHistory, Payload: answer}}}
+}
+
+/*
+================
+mallSilkDetail
+================
+*/
+func mallSilkDetail(request mallSilkHistoryRequest, rows []domain.SilkHistoryRow) OpResult {
+	projection := mallSilkDetailProjection{Version: mallSilkHistoryVersionDetail, Period: request.Period, List: request.List, Rows: []mallSilkMovement{}}
+	for _, row := range rows {
+		projection.Rows = append(projection.Rows, mallSilkMovement{At: row.AtMs / 1000, Silk: row.Charged - row.GiftSilk,
+			GiftSilk: row.GiftSilk, Good: row.Good.Name, Quantity: row.Good.Quantity})
 	}
 	answer, err := json.Marshal(projection)
 	if err != nil {
@@ -307,7 +388,12 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	var response []byte
 	var reference wire.Frame
 	var public []wire.Frame
-	balance, err := rt.mallAuthority.PurchaseMall(character, quote.Cost, func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error) {
+	cost := quote.Cost
+	cost.Good = domain.MallGood{Name: quote.Offer.Name, Quantity: quote.Quantity}
+	if quote.Offer.Worth > 0 {
+		cost.FreeGood = quote.Offer.Code
+	}
+	balance, err := rt.mallAuthority.PurchaseMall(character, cost, func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error) {
 		// The one delivery decision (#4133): what paid is stamped on
 		// the items - the earned mark records the payment, the seal
 		// carries the tradable rule. Earned silk alone paid and the
@@ -319,7 +405,10 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		// An account-bound offer binds whatever paid (mallsilkpets.go). It
 		// takes the account mark, not the GM seal, so its owner can store
 		// it or give it to a merchant for nothing (disposalAllowed).
-		account := quote.Offer.AccountBound
+		// Paid Silk and Bonus Silk buy under the same mark (SRO_PAID_SILK), and
+		// a free good (itemmall_free.go) takes it under every rule: what cost
+		// nothing never leaves the account.
+		account := quote.Offer.AccountBound || (rt.PaidSilk || cost.FreeGood != "") && !limited
 		sealed := !limited && !account && (!earnedOnly || !rt.MallEarnedTradable)
 		bagEnd := inventory.BagEnd(character)
 		before := invItemsFromRowsWithin(rows, int64(bagEnd))

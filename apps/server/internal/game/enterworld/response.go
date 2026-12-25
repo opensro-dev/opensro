@@ -402,6 +402,9 @@ type BootstrapResult struct {
 	// Consignment tells the client the shard runs the consignment market, so
 	// the storage keeper's menu offers it (port-only, not native; false is native).
 	Consignment bool
+	// StorePage is the shard's own store page, which F10 opens in place of
+	// the mall (port-only, custom, SRO_STORE_PAGE; empty is native).
+	StorePage string
 	// JobSuitHidesArmor tells the client that trader and hunter suits hide
 	// worn armour as thief suits do (port-only, not native; false is native).
 	JobSuitHidesArmor bool

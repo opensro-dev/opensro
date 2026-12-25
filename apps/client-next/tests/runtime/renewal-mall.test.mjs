@@ -727,6 +727,14 @@ test("each wallet row carries hover help over its caption, value and mark (#4480
 	assert.notEqual( tradable, rows[1].text );
 });
 
+test("a good for Bonus Silk alone prints that price, not zero Silk", () => {
+	const mall = renewalMall(), all = state();
+	const offers = all.offers.map( offer => ({ ...offer, silk: 0, giftSilk: 137, currencyMask: 4 }) );
+	const texts = view( mall, { state: { ...all, offers } } ).filter( op => op.kind === "text" ).map( op => op.value );
+	assert.ok( texts.includes( "137" ) && texts.includes( "Bonus Silk" ) );
+	assert.ok( !texts.includes( "0" ) );
+});
+
 test("the popup buys, tries on and reserves the card it opened on", () => {
 	const mall = renewalMall();
 	mall.browse( 1, 1 );

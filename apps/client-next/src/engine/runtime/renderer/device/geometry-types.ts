@@ -100,6 +100,8 @@ export type DrawMeta = {
 	rowStates?: Binding;
 	// A weather draw's region of the drop pool (binding 17).
 	weather?: GPUBufferBinding;
+	// A weapon's light (weapon-light.ts).
+	lightStrip?: boolean;
 	stores: DrawStores;
 	image?: ImageDraw;
 	environmentImage?: ImageDraw;

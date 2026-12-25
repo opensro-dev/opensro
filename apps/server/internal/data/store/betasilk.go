@@ -45,19 +45,30 @@ func (s *Store) GrantBetaSilkStarter(accountID string, starter uint32) (bool, er
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.Exec(`INSERT INTO mall_accounts (account_id, silk, gift_silk, points) VALUES (?, ?, 0, 0)
-ON CONFLICT(account_id) DO NOTHING`, accountID, starter)
+	grant := domain.MallBalance{Silk: starter}
+	if s.paidSilk {
+		grant = domain.MallBalance{GiftSilk: starter}
+	}
+	result, err := tx.Exec(`INSERT INTO mall_accounts (account_id, silk, gift_silk, points) VALUES (?, ?, ?, 0)
+ON CONFLICT(account_id) DO NOTHING`, accountID, grant.Silk, grant.GiftSilk)
 	if err != nil {
 		return false, err
 	}
 	added, err := result.RowsAffected()
-	if err != nil || added != 1 {
-		return added == 1, err
+	if err != nil {
+		return false, err
+	}
+	if added != 1 {
+		paid, err := s.payDueStarterTx(tx, accountID, starter, s.now().UnixMilli())
+		if err != nil || !paid {
+			return false, err
+		}
+		return true, tx.Commit()
 	}
 	// The starter silk is a charge like any other credit (silkhistory.go):
 	// it lands in the history with the wallet row that creates it.
 	atMs := s.now().UnixMilli()
-	if _, err := insertSilkHistoryTx(tx, accountID, atMs, silkHistoryCharge, domain.MallBalance{Silk: starter}); err != nil {
+	if _, err := insertSilkHistoryTx(tx, accountID, atMs, silkHistoryCharge, grant); err != nil {
 		return false, err
 	}
 	if err := addGrantDayTx(tx, atMs, accountID, domain.GrantStarterSilk, grantItemSilk, int64(starter)); err != nil {
@@ -77,7 +88,8 @@ changes and credited is false. One transaction, so a purchase can never
 interleave between the read and the write. progressMs is the hour
 clock's remainder after this payment (#4429): it is written in the same
 transaction, so a restart can neither pay the hour twice nor lose the
-time past it.
+time past it. While paid Silk stands apart (paidsilk.go) the hour is Bonus
+Silk, and only Bonus Silk counts against the cap.
 ================
 */
 func (s *Store) CreditBetaSilk(accountID string, amount, bankCap uint32, progressMs int64) (domain.MallBalance, bool, error) {
@@ -95,16 +107,25 @@ func (s *Store) CreditBetaSilk(accountID string, amount, bankCap uint32, progres
 	if err != nil {
 		return domain.MallBalance{}, false, err
 	}
-	if uint64(balance.Silk)+uint64(balance.EarnedSilk) >= uint64(bankCap) || amount == 0 {
+	held := uint64(balance.Silk) + uint64(balance.EarnedSilk)
+	if s.paidSilk {
+		held = uint64(balance.GiftSilk)
+	}
+	if held >= uint64(bankCap) || amount == 0 {
 		return balance, false, nil
 	}
-	credited := uint32(min(uint64(amount), uint64(bankCap)-uint64(balance.Silk)-uint64(balance.EarnedSilk)))
-	balance.EarnedSilk += credited
+	credited := uint32(min(uint64(amount), uint64(bankCap)-held))
+	earned, charge := credited, domain.MallBalance{Silk: credited}
+	if s.paidSilk {
+		earned, charge = 0, domain.MallBalance{GiftSilk: credited}
+	}
+	balance.EarnedSilk += earned
+	balance.GiftSilk += charge.GiftSilk
 	// The mall_accounts upsert only anchors the wallet row for an
 	// account that earned before it ever held one; its granted columns
 	// are written back unchanged.
 	_, err = tx.Exec(`INSERT INTO mall_accounts (account_id, silk, gift_silk, points) VALUES (?, ?, ?, ?)
-ON CONFLICT(account_id) DO UPDATE SET silk = excluded.silk`, accountID, balance.Silk, balance.GiftSilk, balance.Points)
+ON CONFLICT(account_id) DO UPDATE SET silk = excluded.silk, gift_silk = excluded.gift_silk`, accountID, balance.Silk, balance.GiftSilk, balance.Points)
 	if err != nil {
 		return domain.MallBalance{}, false, err
 	}
@@ -114,11 +135,11 @@ ON CONFLICT(account_id) DO UPDATE SET silk = excluded.silk`, accountID, balance.
 	// Only what actually landed is a charge (silkhistory.go): the cap can
 	// trim the credit below the amount asked for.
 	atMs := s.now().UnixMilli()
-	seq, err := insertSilkHistoryTx(tx, accountID, atMs, silkHistoryCharge, domain.MallBalance{Silk: credited})
+	seq, err := insertSilkHistoryTx(tx, accountID, atMs, silkHistoryCharge, charge)
 	if err != nil {
 		return domain.MallBalance{}, false, err
 	}
-	if err := insertSilkHistoryEarnedTx(tx, seq, credited); err != nil {
+	if err := insertSilkHistoryEarnedTx(tx, seq, earned); err != nil {
 		return domain.MallBalance{}, false, err
 	}
 	if err := addGrantDayTx(tx, atMs, accountID, domain.GrantBetaSilk, grantItemSilk, int64(credited)); err != nil {

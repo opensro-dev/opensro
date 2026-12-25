@@ -408,6 +408,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 		key.push( academyTab, pvpTab );
 		// Port-only (#3358): the contributor roster retags lines.
 		key.push( ...(game?.contributorTitles ?? []) );
+		for ( const { name, tag } of game?.decor?.worn ?? [] ) if ( tag ) key.push( name, tag.text, tag.color );
 		// The titled senders in view retitle lines (#3502).
 		const titleFormats = chatTitleFormats( view );
 		for ( const [name, format] of titleFormats ) key.push( name, format );
@@ -451,6 +452,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					chatTimestamps: experimental.state().saved.chatTimestamps,
 					translations,
 					contributorTitles: game?.contributorTitles,
+					decor: game?.decor,
 					staffRoster: game?.staffRoster,
 					titleFormats,
 					noticeLinks: experimental.state().saved.noticeLinks,

@@ -36,8 +36,34 @@ createMallDoll
 ================
 */
 export function createMallDoll() {
-	let yaw = 0, zoom = MIN_ZOOM;
+	let yaw = 0, scale = MIN_ZOOM;
+
+	/*
+	================
+	turn
+
+	A drag of dx pixels.
+	================
+	*/
+	function turn( dx: number ) {
+		yaw += dx * TURN_PER_PIXEL;
+	}
+
+	/*
+	================
+	zoom
+
+	The wheel's delta is deltaY: up (negative) brings the mannequin closer.
+	================
+	*/
+	function zoom( delta: number ) {
+		const next = delta < 0 ? scale * ZOOM_STEP : scale / ZOOM_STEP;
+		scale = Math.max( MIN_ZOOM, Math.min( MAX_ZOOM, next ) );
+	}
+
 	return {
+		turn,
+		zoom,
 		/*
 		================
 		quad
@@ -46,7 +72,7 @@ export function createMallDoll() {
 		================
 		*/
 		quad( rect: UiRect, gid: number, clip: UiRect ): UiQuad {
-			return { doll: { gid, yaw, zoom }, texture: "__doll", rect, uv: WHOLE, color: WHITE, clip };
+			return { doll: { gid, yaw, zoom: scale }, texture: "__doll", rect, uv: WHOLE, color: WHITE, clip };
 		},
 		/*
 		================
@@ -68,14 +94,12 @@ export function createMallDoll() {
 		*/
 		event( event: UiEvent, controls: readonly UiControl[] ): boolean {
 			if ( event.kind === "drag" && event.id === MALL_DOLL_ID ) {
-				yaw += event.dx * TURN_PER_PIXEL;
+				turn( event.dx );
 				return true;
 			}
 			if ( event.kind !== "scroll" || event.delta === 0 ) return false;
 			if ( topmostControlAt( controls, event.x, event.y )?.id !== MALL_DOLL_ID ) return false;
-			// The wheel's delta is deltaY: up (negative) brings the mannequin closer.
-			const next = event.delta < 0 ? zoom * ZOOM_STEP : zoom / ZOOM_STEP;
-			zoom = Math.max( MIN_ZOOM, Math.min( MAX_ZOOM, next ) );
+			zoom( event.delta );
 			return true;
 		}
 	};

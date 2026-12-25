@@ -116,6 +116,24 @@ const everySemanticsField = {
 	hudCorner: [ 1, 2, 3, 4 ],
 	hudToolsTop: 80,
 	hudToolsHidden: true,
+	storePage: {
+		url: "/store/",
+		state: {
+			character: "Tester",
+			gender: "female",
+			categories: [],
+			goods: [],
+			wearable: [],
+			wearing: false,
+			clash: "Dress",
+			ammunition: [ "bolt" ],
+			problem: "",
+			busy: false,
+			bought: 0
+		},
+		icons: new Map(),
+		iconRevision: 0
+	},
 	/** @type {Required<NonNullable<import("../../src/engine/contracts/ui").UiSemantics["focusRequest"]>>} */
 	focusRequest: { id: "chat", revision: 1, caret: 2, anchor: 1 },
 	loadingStatus: "Loading",
@@ -152,7 +170,9 @@ function* leafChanges( value, path = "" ) {
 	} else yield [ path, typeof value === "number" ? value + 1 : typeof value === "string" ? value + "!" : !value ];
 }
 test("every field of the semantics contract, at every depth, makes semantics unequal", () => {
-	assert.equal( sameUiSemantics( everySemanticsField, structuredClone( everySemanticsField ) ), true );
+	// The store page's view is compared by identity: store-page-hud.ts makes a new one per change.
+	const copy = { ...structuredClone( everySemanticsField ), storePage: everySemanticsField.storePage };
+	assert.equal( sameUiSemantics( everySemanticsField, copy ), true );
 	for ( const [path, changed] of leafChanges( everySemanticsField ) ) {
 		assert.equal( sameUiSemantics( everySemanticsField, changed ), false, path );
 		assert.equal( sameUiSemantics( changed, everySemanticsField ), false, path );

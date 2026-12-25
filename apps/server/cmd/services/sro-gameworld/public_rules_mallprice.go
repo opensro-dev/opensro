@@ -91,3 +91,15 @@ func silkPetsSold() bool {
 	goods, err := commerce.HonorEarnGoodsFromEnv()
 	return err == nil && len(goods) > 0 && commerce.SilkPetsEnabled()
 }
+
+/*
+================
+mallOverridden
+
+Whether the operator's own prices are in force (commerce/malloverrides.go).
+================
+*/
+func mallOverridden() bool {
+	overrides, err := commerce.MallOverridesFromEnv()
+	return err == nil && len(overrides) > 0
+}

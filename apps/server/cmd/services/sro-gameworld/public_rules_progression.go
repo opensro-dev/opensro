@@ -56,6 +56,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	silkActiveOnly, _ := action.BetaSilkActiveOnlyFromEnv()
 	silkPresence, _ := action.BetaSilkPresenceFromEnv()
 	earnedTradable, _ := action.EarnedSilkTradableFromEnv()
+	earnedTradable = earnedTradable && !commerce.PaidSilkFromEnv()
 	stackSizes, _ := enterworld.StackSizesFromEnv()
 	alchemyRates, _ := alchemy.ReinforceRatesFromEnv()
 	alchemyMaxPlus, _ := alchemy.ReinforceMaxPlusFromEnv()
@@ -312,7 +313,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		{Flag: action.EnvBetaSilk, On: silkRate > 0,
 			Native: "Silk is bought for the account.",
 			Now:    "Every full hour in the world earns silk, up to a cap.",
-			Why:    "Lets testers try the Item Mall; beta silk never reaches the launch shard."},
+			Why:    "Lets players try the Item Mall."},
 		{Flag: action.EnvBetaSilkActiveOnly, On: silkRate > 0 && silkActiveOnly,
 			Native: "Silk is bought for the account.",
 			Now:    "The hourly silk counts only while you play: each action keeps it going for ten minutes.",

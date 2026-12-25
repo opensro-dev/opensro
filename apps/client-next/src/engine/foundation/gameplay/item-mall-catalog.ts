@@ -134,12 +134,15 @@ function mallOffer(
 	if ( silk !== 0 && !(currencyMask & 2) || giftSilk !== 0 && !(currencyMask & 4) ) {
 		throw Error( "Mall price has no matching currency" );
 	}
+	const worth = row.worth === undefined ? undefined : commerceInteger( row.worth, 0xffffffff, 1 );
+	if ( worth !== undefined && (silk !== 0 || giftSilk !== 0 || honor) ) throw Error( "Invalid free mall offer" );
 	return {
 		group,
 		shop,
 		tab,
 		slot,
 		currencyMask,
+		...(worth === undefined ? {} : { worth }),
 		packageId: commerceInteger( row.packageId, 0xffffffff, 1 ),
 		name: caption( row.name ),
 		description: caption( row.description ),
@@ -240,12 +243,13 @@ export function mallProjection( payload: Uint8Array ) {
 			// no earned balance, everything granted.
 			earnedSilk: value.earnedSilk === undefined ? 0 : commerceInteger( value.earnedSilk ),
 			earnedTradable: value.earnedTradable === true,
+			...(value.paidSilk === true ? { paidSilk: true as const } : {}),
 			giftSilk: commerceInteger( value.giftSilk ),
 			points: commerceInteger( value.points ),
 			pending: false,
 			revision: 0
 		};
-		return { state: refused, items: undefined, error: caption( value.error ) };
+		return { state: refused, items: undefined, error: caption( value.error ), pushed: false };
 	}
 	if (
 		!Array.isArray( value.tabs ) || value.tabs.length > MAX_MALL_TABS || !Array.isArray( value.offers ) ||
@@ -315,13 +319,14 @@ export function mallProjection( payload: Uint8Array ) {
 		// no earned balance, everything granted.
 		earnedSilk: value.earnedSilk === undefined ? 0 : commerceInteger( value.earnedSilk ),
 		earnedTradable: value.earnedTradable === true,
+		...(value.paidSilk === true ? { paidSilk: true as const } : {}),
 		giftSilk: commerceInteger( value.giftSilk ),
 		points: commerceInteger( value.points ),
 		...(value.honor === undefined ? {} : { honor: commerceInteger( value.honor ) }),
 		pending: false,
 		revision: 0
 	};
-	return { state, items: value.items, error: undefined };
+	return { state, items: value.items, error: undefined, pushed: value.pushed === true };
 }
 
 /*

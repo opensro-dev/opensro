@@ -118,6 +118,9 @@ func splitHonorOffers(all []commerce.MallPackage) (silk, honorOffers, access []c
 			continue
 		}
 		offer.StyleBound = offer.StyleBound || offer.AccountBound
+		if offer.Worth > 0 {
+			offer.StyleBound, offer.AccountBound = false, false // both marks promise a price
+		}
 		silk = append(silk, offer)
 	}
 	return silk, honorOffers, access

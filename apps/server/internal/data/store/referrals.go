@@ -486,6 +486,24 @@ func creditGiftSilkTx(tx *sql.Tx, accountID string, amount uint32, atMs int64) e
 	if amount == 0 {
 		return nil
 	}
+	if err := addGiftSilkTx(tx, accountID, amount, atMs); err != nil {
+		return err
+	}
+	return addGrantDayTx(tx, atMs, accountID, domain.GrantReferralSilk, grantItemGiftSilk, int64(amount))
+}
+
+/*
+================
+addGiftSilkTx
+
+The wallet's half of creditGiftSilkTx, for free Silk of any source
+(paidsilk.go).
+================
+*/
+func addGiftSilkTx(tx *sql.Tx, accountID string, amount uint32, atMs int64) error {
+	if amount == 0 {
+		return nil
+	}
 	var balance domain.MallBalance
 	err := tx.QueryRow("SELECT silk, gift_silk, points FROM mall_accounts WHERE account_id = ?", accountID).
 		Scan(&balance.Silk, &balance.GiftSilk, &balance.Points)
@@ -501,8 +519,6 @@ ON CONFLICT(account_id) DO UPDATE SET gift_silk = excluded.gift_silk`, accountID
 	if err != nil {
 		return err
 	}
-	if _, err := insertSilkHistoryTx(tx, accountID, atMs, silkHistoryCharge, domain.MallBalance{GiftSilk: amount}); err != nil {
-		return err
-	}
-	return addGrantDayTx(tx, atMs, accountID, domain.GrantReferralSilk, grantItemGiftSilk, int64(amount))
+	_, err = insertSilkHistoryTx(tx, accountID, atMs, silkHistoryCharge, domain.MallBalance{GiftSilk: amount})
+	return err
 }

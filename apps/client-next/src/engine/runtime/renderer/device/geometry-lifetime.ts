@@ -344,9 +344,10 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 		const material = data.dynamicMaterial ?
 			dynamicSlice( made, materialData ) :
 			slice( gpu, made, stores.materialSlabs.allocate( materialData.byteLength ), materialData );
+		const lightStrip = mat?.lightStrip === true;
 		const rowStates = table.rowStates?.binding, state = geometryPipelineState( mat );
 		const surface = { sceneFloat: ports.scene.floatScene, msaa: ports.scene.msaaScene };
-		const pipeline = ports.pipelines( state, surface, variantOf( { rowStates, weather } ) );
+		const pipeline = ports.pipelines( state, surface, variantOf( { rowStates, weather, lightStrip } ) );
 		const bones: GPUBufferBinding = skinning.bones === stores.defaultBones ?
 			stores.defaultBonesBinding :
 			Object.freeze( { buffer: skinning.bones } );
@@ -355,6 +356,7 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 			material: material.binding,
 			rowStates,
 			weather,
+			lightStrip,
 			clampedSampling: clampedSampling( mat, data.uvs ),
 			image,
 			skin: skinning.skin,

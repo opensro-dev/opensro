@@ -9,6 +9,7 @@ mip generation, and the samplers they bind.
 ===========================================================================
 */
 import { NATIVE_CHARACTER_LIGHTING } from "@/engine/foundation/rendering/video-options";
+import { weaponLightShader } from "@/engine/foundation/rendering/weapon-light";
 import { fullscreenImageShader, skyShaderCode } from "./fullscreen-shaders";
 import { MSAA_SAMPLE_COUNT } from "./msaa";
 import { PARTICLE_WORDS as WEATHER_PARTICLE_WORDS } from "@/engine/foundation/rendering/gpu-record-layouts";
@@ -207,10 +208,14 @@ GeometryVariant
 
 The shader variants: "rows" reads a draw's row states (Geometry.rowStates,
 binding 16), "weather" its region of the drop pool (Geometry.weather,
-binding 17, weather-particles.ts). Absent: the plain shader.
+binding 17, weather-particles.ts), "strip" turns a weapon's light to the
+camera and plays its sheet (weapon-light.ts). Absent: the plain shader.
 ================
 */
-export type GeometryVariant = "rows" | "weather";
+export type GeometryVariant = "rows" | "weather" | "strip";
+
+// Each variant's vertex stage; the row states change only the plain one's body.
+const VERTEX_ENTRIES = { rows: "vs", weather: "vsWeather", strip: "vsStrip" } as const;
 
 /*
 ================
@@ -352,6 +357,7 @@ export function createPipelines( created: GPUDevice, format: GPUTextureFormat ) 
 	*/
 	const geometrySource = ( variant?: GeometryVariant ) => {
 		const rowStates = variant === "rows", weather = variant === "weather";
+		const entries = variant === "strip" ? weaponLightShader() : "";
 		return environmentStruct + `
 const nativeCharacterLighting:bool=${NATIVE_CHARACTER_LIGHTING};
 @group(0) @binding(0) var<uniform> transform:mat4x4f;
@@ -773,7 +779,8 @@ ${
 // scratch target fully. Alpha tests still discard inside shadeGeometry.
 @fragment fn fsPreviewOpaque(input:Out,@builtin(front_facing) frontFacing:bool)->@location(0) vec4f {
  let color=shadeGeometry(input,frontFacing);return vec4f(color.rgb,1.0);
-}`;
+}
+${entries}`;
 	};
 	const geometryShader = created.createShaderModule( { label: "geometry", code: geometrySource() } );
 	// The variants' modules, compiled when the first draw of each asks.
@@ -823,12 +830,14 @@ ${
 		} else if ( previewCoverage && blend?.color.dstFactor === "one" ) {
 			blend.alpha = { srcFactor: "zero", dstFactor: "one", operation: "add" };
 		}
+		const opaquePreview = previewCoverage && (!blend || overwrite);
+		const entryPoint = variant === "strip" ? "fsStrip" : opaquePreview ? "fsPreviewOpaque" : "fs";
 		return {
 			label: "geometry",
 			layout: "auto",
 			vertex: {
 				module,
-				entryPoint: variant === "weather" ? "vsWeather" : "vs",
+				entryPoint: VERTEX_ENTRIES[variant ?? "rows"],
 				// A weather draw reads its drops from binding 17, no vertex stream.
 				buffers: variant === "weather" ? [] : [ {
 					arrayStride: 56,
@@ -843,7 +852,7 @@ ${
 			},
 			fragment: {
 				module,
-				entryPoint: previewCoverage && (!blend || overwrite) ? "fsPreviewOpaque" : "fs",
+				entryPoint,
 				targets: [ { format: target, ...(blend ? { blend } : {}) } ]
 			},
 			primitive: {

@@ -31,7 +31,7 @@ const BALLOON_KIND = 0x6ec;
 // them, #5621), so balloon identity is the imported family's codename -
 // the one rule the build's import (scripts/avatars/balloon_import.py),
 // the server (nasrun.IsBalloon since #5623) and this client share.
-const BALLOON_CODENAME_PREFIX = "ITEM_MALL_BALLOON_";
+export const BALLOON_CODENAME_PREFIX = "ITEM_MALL_BALLOON_";
 const TID4_SHIFT = 11;
 
 export const FIRST_AVATAR_SOCKET = 1;

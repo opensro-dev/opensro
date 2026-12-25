@@ -80,8 +80,11 @@ export function createItemMall() {
 	let compactView: "shop" | "bag" | "preview" = "shop";
 	let compactBagPage = 0;
 	const basket = new Set<number>();
-	const worn = new Map<number, MallOffer>();
+	// The offers tried on, the newest last.
+	let worn: readonly MallOffer[] = [];
 	let preview: MallPreviewState = { wearable: [] };
+	// The avatar sockets an offer fills; its tab stands in for an unknown one.
+	const places = ( offer: MallOffer ) => offer.itemIds.map( id => preview.sockets?.[id] ?? "tab:" + offer.tab );
 	// Whether the mannequin can dress in every item of the offer.
 	const dressable = ( offer: MallOffer ) =>
 		offer.itemIds.length > 0 && offer.itemIds.every( id => preview.wearable.includes( id ) );
@@ -196,7 +199,7 @@ export function createItemMall() {
 		silkComboOpen = false;
 		revision = 0;
 		basket.clear();
-		worn.clear();
+		worn = [];
 		preview = { wearable: [] };
 		question = null;
 		queue = [];
@@ -290,7 +293,7 @@ export function createItemMall() {
 			pointDialog = false;
 			silkOpen = false;
 			silkComboOpen = false;
-			worn.clear();
+			worn = [];
 			question = null;
 			queue = [];
 		},
@@ -626,7 +629,9 @@ export function createItemMall() {
 					explain
 				);
 			}
-			if ( cost > state.silk + state.earnedSilk ) return reject( "Not enough Silk or Earned Silk.", explain );
+			if ( cost > state.silk + state.earnedSilk ) {
+				return reject( state.paidSilk ? "Not enough Silk." : "Not enough Silk or Earned Silk.", explain );
+			}
 			if ( selected.giftSilk * quantity > state.giftSilk ) return reject( "Not enough Bonus Silk.", explain );
 			return { ...selected, quantity, points };
 		},
@@ -707,7 +712,7 @@ export function createItemMall() {
 				questionReady: state ? questionReady( state ) : false,
 				pointLimit: pointLimit(),
 				previewGid: preview.gid,
-				worn: [ ...worn.values() ],
+				worn,
 				bagPage,
 				compactView,
 				compactBagPage,
@@ -784,6 +789,12 @@ export function createItemMall() {
 		canWear( offer: MallOffer, state: MallState ) {
 			return this.wearEnabled( offer, state ) && dressable( offer );
 		},
+		// Whether the mannequin can dress in it, and the item ids it can
+		// dress in, the same array until they change (store-page-hud.ts).
+		dressable,
+		wearableItems: () => preview.wearable,
+		avatarSockets: () => preview.sockets,
+		clash: () => preview.clash,
 		/*
 		================
 		wearEnabled
@@ -808,7 +819,8 @@ export function createItemMall() {
 		wear( offer: MallOffer, state: MallState ) {
 			if ( !this.canWear( offer, state ) ) return;
 			popup = -1;
-			worn.set( offer.tab, offer );
+			const taken = places( offer );
+			worn = [ ...worn.filter( other => !places( other ).some( place => taken.includes( place ) ) ), offer ];
 		},
 		/*
 		================
@@ -816,7 +828,7 @@ export function createItemMall() {
 		================
 		*/
 		takeOff() {
-			worn.clear();
+			worn = [];
 		},
 		/*
 		================
@@ -824,7 +836,7 @@ export function createItemMall() {
 		================
 		*/
 		previewRequest(): readonly number[] | null {
-			return visible ? [ ...worn.values() ].flatMap( offer => [ ...offer.itemIds ] ) : null;
+			return visible ? worn.flatMap( offer => [ ...offer.itemIds ] ) : null;
 		},
 		/*
 		================
@@ -845,9 +857,7 @@ export function createItemMall() {
 		previewState( value: MallPreviewState ) {
 			if ( value === preview ) return false;
 			preview = value;
-			for ( const [slot, offer] of worn ) {
-				if ( offer.itemIds.some( id => !value.wearable.includes( id ) ) ) worn.delete( slot );
-			}
+			worn = worn.filter( dressable );
 			return true;
 		},
 		/*
@@ -871,7 +881,7 @@ export function createItemMall() {
 		askBatch( kind: "worn" | "basket", state: MallState ) {
 			if ( state.pending || awaiting || queue.length ) return;
 			const offers = kind === "worn" ?
-				[ ...worn.values() ] :
+				worn :
 				state.offers.filter( offer => basket.has( offer.packageId ) );
 			if ( offers.length ) {
 				selected = null;

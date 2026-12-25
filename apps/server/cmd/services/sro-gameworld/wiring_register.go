@@ -349,6 +349,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.deps.LevelCap = publishedLevelCap(stats.LevelLimit)
 	applyMasteryAllowance(stats, game.deps)
 	stats.Growth = progression.BetaGrowthFromEnv()
+	game.items.PickupPetsPermanent = action.PickupPetsPermanentFromEnv()
 	game.items.PetInventoryPages, err = companion.PetInventoryPagesFromEnv()
 	if err != nil {
 		return err

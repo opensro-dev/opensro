@@ -780,7 +780,7 @@ func seedAuthorityDBTx(tx *sql.Tx, data *authoritySeed) error {
 	if err := stampVersionTx(tx, metaKeySchemaVersion, CurrentVersion); err != nil {
 		return err
 	}
-	if err := stampVersionTx(tx, metaKeyLayoutVersion, CurrentLayoutVersion); err != nil {
+	if err := stampLayoutTx(tx, CurrentLayoutVersion); err != nil {
 		return err
 	}
 	if err := upsertMetaTx(tx, metaKeyGidCounter, fmt.Sprintf("%d", data.meta.GidCounter)); err != nil {

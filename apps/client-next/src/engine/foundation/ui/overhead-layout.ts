@@ -21,6 +21,8 @@ client loads (hwanleveldata.txt, textdata type 0x44 in its loader at
 import { iconPath } from "./icon";
 import { flagWarDoor } from "@/engine/foundation/gameplay/flagwar";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import type { DecorRoster, DecorWords } from "@/engine/contracts/decor";
+import { decorOf } from "@/engine/foundation/decor/decor-of";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { GameOptions } from "@/engine/foundation/gameplay/game-options";
@@ -71,6 +73,8 @@ export const PVP_DUEL_THEIR_MARK = "Media/interface/guild/gil_blue_tiger.ddj";
 const PVP_DUEL_MARK_SIZE = 19;
 // The one verb a title format prints the name through.
 const TITLE_NAME_VERB = "%s";
+// The alpha of an 0xAARRGGBB colour, added to an 0xRRGGBB one.
+const OPAQUE = 0xff000000;
 // The gap between the title and the name on the board, in pixels.
 export const TITLE_NAME_GAP = 4;
 // The Hwan title's colour on the name board: bold gold, the colour the
@@ -176,6 +180,18 @@ export function visibleTitleFormat(
 
 /*
 ================
+leadColor
+
+The colour of the title nameLineTitleFormat picks: that of a character's own
+words (port-only, custom, contracts/decor.ts), else every title's yellow.
+================
+*/
+export function leadColor( lead: DecorWords | undefined ): UiQuad["color"] {
+	return lead ? nameColorRgba( lead.color + OPAQUE ) : TITLE_NAME_COLOR;
+}
+
+/*
+================
 nameLineTitleFormat
 
 The one title format a player's name line may print (#3502 slice E):
@@ -187,17 +203,23 @@ line. Whichever format is picked passes the same own/other title
 options visibleTitleFormat keeps, so hiding titles hides the
 Contributor title with them. Only players carry the Contributor
 title, the local player's own included.
+A player's own words (port-only, contracts/decor.ts) come before both,
+under the same options.
 ================
 */
 export function nameLineTitleFormat(
 	entity: Pick<EntityState, "gid" | "kind" | "name" | "characterTitleFormat">,
 	contributorTitles: readonly string[] | undefined,
 	localGid: number | undefined,
-	options: Pick<GameOptions, "ownTitle" | "otherTitles">
+	options: Pick<GameOptions, "ownTitle" | "otherTitles">,
+	decor?: DecorRoster
 ): string | undefined {
 	const rostered = (entity.kind === "player" || entity.kind === "local-player") && !!entity.name &&
 		!!contributorTitles?.includes( entity.name );
-	const format = entity.characterTitleFormat ?? (rostered ? CONTRIBUTOR_TITLE_FORMAT : undefined);
+	const lead = decorOf( entity, decor )?.lead;
+	const format = lead ?
+		`${lead.text} ${TITLE_NAME_VERB}` :
+		entity.characterTitleFormat ?? (rostered ? CONTRIBUTOR_TITLE_FORMAT : undefined);
 	if ( !format ) return undefined;
 	const shown = entity.gid === localGid ? options.ownTitle : options.otherTitles;
 	return shown ? format : undefined;

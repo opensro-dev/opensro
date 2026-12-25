@@ -187,6 +187,8 @@ export interface CharacterPorts {
 		finishedCasts(): void;
 	};
 	soundEnabled?: () => boolean;
+	// Port-only, custom: the sheets of what characters wear (contracts/decor.ts).
+	decor?: import("@/engine/contracts/decor").DecorPictures;
 	// The server casts' motion facts for the simulation (cast-motion-end.ts):
 	// drawn, or when their last clip ended. None when omitted (a viewer).
 	motion?: ( reports: readonly import("@/engine/foundation/gameplay/cast-motion-end").CastMotionReport[] ) => void;
@@ -215,7 +217,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// Plain property reads, not destructuring: the execution map follows them.
 	const assets = ports.assets, renderer = ports.renderer, origin = ports.origin, play = ports.play;
 	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled, motion = ports.motion;
-	const catalogueDemand = ports.catalogueDemand;
+	const catalogueDemand = ports.catalogueDemand, decor = ports.decor;
 	const soundSurface = ports.soundSurface ?? (() => undefined), due = ports.due ?? PRESENTATION_DUE;
 	let probe: CharacterFrameProbe | undefined;
 	let frameWork: import("@/engine/contracts/runtime").FrameWork | undefined;
@@ -357,6 +359,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		committedAuxiliary,
 		concealmentSkills,
 		displayedDependencies,
+		decor,
 		effects,
 		entityLod,
 		footContact: footprints.footContact,
@@ -1021,7 +1024,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			},
 			output,
 			published,
-			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }
+			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots, decor }
 		);
 		probe?.detailEnd( "presentation-finalize" );
 	}

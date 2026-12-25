@@ -38,6 +38,8 @@ No make-an-offer and no minimum price in the first version.
   (`action.Runtime.WhileOffline`), so an entry either comes first and the buy answers `online`, or follows and reads the
   paid gold. The published session list is display only: it can lag an entry.
 - Gift Silk never pays and never receives, so gift Silk cannot become gold.
+- `SRO_MARKET_GOLD_ONLY` (off by default) refuses every new Silk listing, sale and offer with `gold-only`. A seller can
+  still take a Silk listing back. The account answer carries `rules.goldOnly`.
 - Every sale is a `market_sales` row naming both accounts, and a gold sale is an economy ledger row (`market_sale`,
   a transfer).
 

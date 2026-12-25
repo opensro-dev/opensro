@@ -561,7 +561,7 @@ func CreationExternItems(items ItemRefSource) []WireItem {
 			StackCount:   grant.count,
 		})
 	}
-	return appendStarterSkinScroll(externs, items)
+	return appendStarterGifts(appendStarterSkinScroll(externs, items), items)
 }
 
 /*

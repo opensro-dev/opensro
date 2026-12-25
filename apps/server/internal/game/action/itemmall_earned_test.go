@@ -25,6 +25,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -121,5 +122,35 @@ func TestMallPurchaseTradabilityFollowsWhatPaid(t *testing.T) {
 				t.Fatalf("market admit = %v, want %v", admit, wantAdmit)
 			}
 		})
+	}
+}
+
+/*
+================
+TestPaidSilkPurchaseIsAccountBound
+
+Bought or free, Silk's goods take the account mark, not the GM seal: no
+trade, but a merchant takes them. Without the setting they are sealed.
+================
+*/
+func TestPaidSilkPurchaseIsAccountBound(t *testing.T) {
+	for _, paid := range []bool{false, true} {
+		rt, c, _, q := mallEarnedFixture(domain.MallBalance{Silk: 100}, true)
+		rt.PaidSilk = paid
+		payload, err := q.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rt.HandleItemMove(testDivision, c, payload)
+		row := boughtRow(t, c)
+		if row.ForgeBound == paid || row.CharacterBound != paid || row.AccountSupply != paid {
+			t.Fatalf("paid %v: %+v", paid, row)
+		}
+		if _, code := rt.exchangeOfferable(c, uint8(row.Slot)); code == 0 {
+			t.Fatalf("paid %v: a Silk good can be traded", paid)
+		}
+		if item := invItemsFromRowsWithin([]domain.InventoryRow{row}, int64(inventory.BagEnd(c)))[0]; disposalAllowed(nil, item) != paid {
+			t.Fatalf("paid %v: a merchant's answer is wrong for %+v", paid, item)
+		}
 	}
 }

@@ -586,17 +586,23 @@ export function cosExperienceText( current: bigint, max: bigint ): { text: strin
 	return { text: `${current}/${max} (${Math.fround( percent ).toFixed( 2 )}%)`, ratio };
 }
 
+// No rental runs for fifty years; a pet with more left has no end.
+const ENDLESS_RENT_DAYS = 18250;
+
 /*
 ================
 cosRentText
 
 CIFCOSInfo rent time (6A4FD0): the summoner item's remaining rent split into
-days, hours and minutes, or zeros once it has run out.
+days, hours and minutes, or zeros once it has run out. A pet the server
+never expires (port-only, SRO_PICKUP_PETS_PERMANENT) arrives with the longest
+time the wire can carry, 68 years, and says so in words.
 ================
 */
 export function cosRentText( remainingMs: number, day: string, hour: string, minute: string ): string {
 	const DAY_MS = 86400000, HOUR_MS = 3600000, MINUTE_MS = 60000;
 	if ( remainingMs <= 0 ) return `0${day} 0${hour} 0${minute}`;
+	if ( remainingMs > ENDLESS_RENT_DAYS * DAY_MS ) return "Never expires";
 	const rest = remainingMs % DAY_MS;
 	return `${Math.trunc( remainingMs / DAY_MS )}${day} ${Math.trunc( rest / HOUR_MS )}${hour} ` +
 		`${Math.trunc( rest % HOUR_MS / MINUTE_MS )}${minute}`;

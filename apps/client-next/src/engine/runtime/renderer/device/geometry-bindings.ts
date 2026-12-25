@@ -71,6 +71,7 @@ export type BindingSource = Pick<
 	| "rowStates"
 	| "compacted"
 	| "weather"
+	| "lightStrip"
 	| "clampedSampling"
 	| "image"
 	| "skin"
@@ -115,7 +116,10 @@ variantOf
 The shader variant a draw's record needs.
 ================
 */
-export function variantOf( meta: Pick<DrawMeta, "rowStates" | "weather"> ): GeometryVariant | undefined {
+export function variantOf(
+	meta: Pick<DrawMeta, "rowStates" | "weather" | "lightStrip">
+): GeometryVariant | undefined {
+	if ( meta.lightStrip ) return "strip";
 	return meta.rowStates ? "rows" : meta.weather ? "weather" : undefined;
 }
 

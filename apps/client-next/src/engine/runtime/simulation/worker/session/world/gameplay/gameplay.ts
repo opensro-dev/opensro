@@ -466,6 +466,7 @@ import { createMoveReservation, type GroundCommand } from "./reservation/reserva
 import { createBetaPlayerMap, OP_JOB_WAR_MAP, OP_JOB_WAR_TELEPORT } from "./beta-map/beta-map";
 import { createCaravanStars } from "./caravan-stars/caravan-stars";
 import { createContributorTitles } from "./contributor-titles/contributor-titles";
+import { createDecor } from "./decor/decor";
 import { createSroMacro } from "./sro-macro/sro-macro";
 import {
 	isWarlockMacroDot,
@@ -961,6 +962,8 @@ export function createGameplay(
 	let tradeTiers = false;
 	// The server's port-only consignment market (consignment).
 	let consignment = false;
+	// The shard's own store page (SRO_STORE_PAGE), which F10 opens; empty is off.
+	let storePage = "";
 	// The server's port-only Main Menu entries (SRO_MAIN_MENU, #4962).
 	let mainMenu = false;
 	// Port-only, custom: the shard runs the ranked duel queue
@@ -1078,6 +1081,7 @@ export function createGameplay(
 		jobWarMap = createBetaPlayerMap( OP_JOB_WAR_MAP ),
 		caravanStars = createCaravanStars(),
 		contributorTitles = createContributorTitles(),
+		decor = createDecor(),
 		sroMacro = createSroMacro(),
 		tradeProgress = createTradeProgress(),
 		caravanHire = createCaravanHire(),
@@ -2944,6 +2948,7 @@ clears it when another character enters.
 		jobWarMap.clear();
 		caravanStars.clear();
 		contributorTitles.clear();
+		decor.clear();
 		sroMacro.clear();
 		partyRevive = partyReviveGuard();
 		macroPotionQueue = emptyMacroPotionQueue( true );
@@ -3330,6 +3335,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			fastDenReturn = (value as { fastDenReturn?: unknown; } | null)?.fastDenReturn === true;
 			tradeTiers = (value as { tradeTiers?: unknown; } | null)?.tradeTiers === true;
 			consignment = (value as { consignment?: unknown; } | null)?.consignment === true;
+			storePage = String( (value as { storePage?: unknown; } | null)?.storePage ?? "" );
 			mainMenu = (value as { mainMenu?: unknown; } | null)?.mainMenu === true;
 			pvpQueue = (value as { pvpQueue?: unknown; } | null)?.pvpQueue === true;
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
@@ -5797,8 +5803,9 @@ state here before a command can claim a native wire conversation.
 				return inventory.purchaseMall( command.request, now );
 			}
 			if ( command.kind === "mall-silk-inquire" ) {
-				return inventory.inquireMallSilkHistory( command.period, command.list, now );
+				return inventory.inquireMallSilkHistory( command.period, command.list, now, command.detail );
 			}
+			if ( command.kind === "store-call" ) return inventory.requestStoreCall( command.id, command.body );
 			if ( command.kind === "market" ) return inventory.requestMarket( command.request, now );
 			if ( command.kind === "shop-open" ) {
 				if (
@@ -6396,7 +6403,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( tradeProgress.receive( frame ) ) {
+				if ( decor.receive( frame ) || tradeProgress.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -8880,6 +8887,7 @@ The published plane when something changed since the last take, else null.
 				uiTuning,
 				...(tradeTiers ? { tradeTiers } : {}),
 				...(consignment ? { consignment } : {}),
+				...(storePage ? { storePage } : {}),
 				...(mainMenu ? { mainMenu } : {}),
 				...(pvpQueue ? { pvpQueue } : {}),
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
@@ -8983,6 +8991,7 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#3358): the shown Contributor roster
 				// (contributor-titles.ts), under SRO_CONTRIBUTOR_TITLES.
 				contributorTitles: contributorTitles.names(),
+				decor: decor.roster(),
 				// Port-only (staff-roster.ts): every staff member's tag and colours,
 				// and this character's own capability bits.
 				staffRoster,

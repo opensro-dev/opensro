@@ -138,6 +138,8 @@ export interface MarketRules {
 	readonly durationMs: number;
 	readonly openCap: number;
 	readonly offerCap: number;
+	/** The market takes no Silk (SRO_MARKET_GOLD_ONLY); absent, it takes both. */
+	readonly goldOnly?: true;
 }
 
 /*
@@ -170,6 +172,8 @@ export interface MarketMine {
 	readonly silk: number;
 	// The earned balance a Silk purchase draws first (#4133).
 	readonly earnedSilk: number;
+	// Silk is only bought (SRO_PAID_SILK): earnedSilk stays zero.
+	readonly paidSilk?: true;
 	readonly warehouseGold: number;
 	readonly rules: MarketRules;
 	// Every character's open and held listings, the count rules.openCap

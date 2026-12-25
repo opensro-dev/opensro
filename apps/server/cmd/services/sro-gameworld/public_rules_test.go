@@ -42,6 +42,13 @@ func TestEveryShardSettingIsARuleOrUnlisted(t *testing.T) {
 		}
 		rules[rule.Flag] = true
 	}
+	// The store's rules stay off the page while they are off.
+	for _, rule := range storeRules() {
+		if rules[rule.Flag] != rule.On {
+			t.Fatalf("%s is on the page while %v", rule.Flag, rule.On)
+		}
+		rules[rule.Flag] = true
+	}
 	settings := map[string]bool{}
 	for _, setting := range shardsettings.Settings {
 		settings[setting.Env] = true

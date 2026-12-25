@@ -288,6 +288,8 @@ type MarketRulesView struct {
 	DurationMs int64 `json:"durationMs"`
 	OpenCap    int   `json:"openCap"`
 	OfferCap   int   `json:"offerCap"`
+	// GoldOnly closes Silk deals; absent, both currencies trade.
+	GoldOnly bool `json:"goldOnly,omitempty"`
 }
 
 // OwnMarketResponse is GET /v1/accounts/{id}/market.
@@ -376,6 +378,8 @@ func marketError(err error) (int, string) {
 		return http.StatusUnprocessableEntity, "funds"
 	case errors.Is(err, domain.ErrMarketPrice):
 		return http.StatusBadRequest, "price"
+	case errors.Is(err, domain.ErrMarketGoldOnly):
+		return http.StatusConflict, "gold-only"
 	case errors.Is(err, domain.ErrMarketBagFull):
 		return http.StatusConflict, "bag-full"
 	case errors.Is(err, domain.ErrMarketOfferPrice):

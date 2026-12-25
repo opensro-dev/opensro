@@ -191,6 +191,8 @@ test("info page texts use the native formats", () => {
 	assert.equal( cos.cosExperienceText( 200n, 200n ).text, "200/200 (99.99%)" );
 	assert.equal( cos.cosRentText( 90061000, "Day", "Hour", "Minute" ), "1Day 1Hour 1Minute" );
 	assert.equal( cos.cosRentText( 0, "Day", "Hour", "Minute" ), "0Day 0Hour 0Minute" );
+	// A pet that never expires: the wire's largest remaining time.
+	assert.equal( cos.cosRentText( 0x7fffffff * 1000, "Day", "Hour", "Minute" ), "Never expires" );
 	assert.deepEqual( cos.cosInfoSections( 2 ), { hp: false, rentTime: true, growth: false } );
 	assert.deepEqual( cos.cosInfoSections( 3 ), { hp: true, rentTime: false, growth: true } );
 });

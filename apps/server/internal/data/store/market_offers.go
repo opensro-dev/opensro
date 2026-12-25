@@ -56,6 +56,9 @@ func (s *Store) MarketMakeOffer(req domain.MarketOfferRequest) (domain.MarketOff
 	if listing.SellerAccount == req.BuyerAccount {
 		return domain.MarketOffer{}, domain.ErrMarketOwnListing
 	}
+	if err := checkMarketCurrency(req.Rules, listing.Currency); err != nil {
+		return domain.MarketOffer{}, err
+	}
 	if err := checkMarketPrice(listing.Currency, req.Price); err != nil {
 		return domain.MarketOffer{}, err
 	}
@@ -136,6 +139,9 @@ func (s *Store) MarketAcceptOffer(req domain.MarketAcceptRequest) (domain.Market
 	}
 	if offer.State != domain.MarketOfferOpen {
 		return domain.MarketSale{}, offer, domain.ErrMarketOfferGone
+	}
+	if err := checkMarketCurrency(req.Rules, listing.Currency); err != nil {
+		return domain.MarketSale{}, offer, err
 	}
 	buyer := req.Buyer
 	if _, owned := s.ownCharacterLocked(buyer, offer.BuyerAccount); !owned || buyer.ID != offer.BuyerChar {

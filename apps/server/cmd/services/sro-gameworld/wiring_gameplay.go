@@ -28,6 +28,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/attendancefeed"
 	"opensro.online/server/internal/game/companion"
+	"opensro.online/server/internal/game/decor"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
 	"opensro.online/server/internal/game/honor"
@@ -177,6 +178,9 @@ type gameplayPlane struct {
 	// contributors is the Contributor title (nil when
 	// SRO_CONTRIBUTOR_TITLES is off; wiring_contributor.go).
 	contributors *contributor.Registry
+	// decor is the characters' decorations (nil when SRO_DECOR_URL is empty;
+	// wiring_decor.go).
+	decor *decor.Book
 	// uniqueStatus is the Unique Status feed (nil when
 	// SRO_UNIQUE_STATUS is off; wiring_uniquestatus.go).
 	uniqueStatus *uniquestatus.Service
@@ -520,6 +524,9 @@ func newGameplayPlane(
 	}
 	// The Item Mall's catalogue and its port-only goods (wiring_itemmall.go).
 	if err := configureItemMall(items, devPaths.TextdataDir, mallAuthority, deps.ItemReferences()); err != nil {
+		return nil, err
+	}
+	if err := composeStorePage(deps, items); err != nil {
 		return nil, err
 	}
 	deps.SceneReferenceFrames = items.CommerceReferenceSeed

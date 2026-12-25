@@ -10,6 +10,9 @@ package market
 import (
 	"errors"
 	"testing"
+
+	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/domain"
 )
 
 type fakeStore struct {
@@ -75,4 +78,27 @@ func TestExpireBoundsEachPass(t *testing.T) {
 	}
 	store.err = errors.New("disk")
 	Expire(store)
+}
+
+/*
+================
+TestGoldOnly
+
+Off by default. On, the rules, the account page and the search leave Silk
+out.
+================
+*/
+func TestGoldOnly(t *testing.T) {
+	store := &fakeServiceStore{open: []domain.MarketListing{
+		{ID: 1, Currency: domain.MarketGold, Price: 1}, {ID: 2, Currency: domain.MarketSilk, Price: 1}}}
+	for value, shown := range map[string]int{"": 2, "off": 2, "on": 1} {
+		t.Setenv(EnvGoldOnly, value)
+		page, err := testService(store).Search(publicstats.MarketSearch{Sort: publicstats.MarketSortNewest, Page: 1})
+		if err != nil || page.Total != shown {
+			t.Errorf("%q: %d listings, %v; want %d", value, page.Total, err, shown)
+		}
+		if goldOnly := shown == 1; Rules().GoldOnly != goldOnly || rulesView().GoldOnly != goldOnly {
+			t.Errorf("%q: rules %+v", value, Rules())
+		}
+	}
 }

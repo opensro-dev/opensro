@@ -80,6 +80,9 @@ export interface MallOffer {
 	readonly accountSupply?: boolean;
 	readonly honor?: number;
 	readonly gold?: number;
+	// Port-only, custom (server itemmall_free.go): the Silk this buyer does not
+	// pay for a good its account may take once for nothing; silk is then 0.
+	readonly worth?: number;
 }
 
 /*
@@ -112,6 +115,9 @@ export interface MallState {
 	// while earnedTradable holds (SRO_EARNED_SILK_TRADABLE).
 	readonly earnedSilk: number;
 	readonly earnedTradable: boolean;
+	// Silk is only bought and all free Silk is giftSilk (SRO_PAID_SILK):
+	// earnedSilk stays zero and the wallet shows no row for it.
+	readonly paidSilk?: true;
 	readonly giftSilk: number;
 	readonly points: number;
 	// The buyer's Activity Honor while the mall sells goods for it
@@ -119,6 +125,9 @@ export interface MallState {
 	readonly honor?: number;
 	readonly pending: boolean;
 	readonly revision: number;
+	// How many lists the server sent unasked (port-only, server
+	// itemmall_free.go). The revision stays with the answers to requests.
+	readonly pushes?: number;
 	readonly error?: string;
 }
 
@@ -140,12 +149,17 @@ MallSilkHistoryRow
 
 One recorded silk movement. At is whole unix seconds, charged is silk
 plus gift silk moved (spent on the Buying list, granted on the
-Obtained list), newest first in MallSilkHistoryState.
+Obtained list), newest first in MallSilkHistoryState. The rest is the
+detail (port-only, SRO_PAID_SILK): giftSilk is the charge's Bonus Silk
+part, good the bought good's name key and quantity how many.
 ================
 */
 export interface MallSilkHistoryRow {
 	readonly at: number;
 	readonly charged: number;
+	readonly giftSilk?: number;
+	readonly good?: string;
+	readonly quantity?: number;
 }
 
 /*
@@ -172,9 +186,13 @@ export interface MallSilkHistoryState {
 MallPreviewState
 
 Presentation resolves body compatibility; the UI owns the requested outfit.
+sockets names the avatar socket of every avatar item, of any body. clash is a
+piece that cannot be seen together with the one tried on last.
 ================
 */
 export interface MallPreviewState {
 	readonly gid?: number;
 	readonly wearable: readonly number[];
+	readonly sockets?: Readonly<Record<number, number>>;
+	readonly clash?: number;
 }

@@ -99,6 +99,19 @@ export function selectDefaultWear(
 
 /*
 ================
+hidesVisual
+
+Whether a worn piece keeps another one from showing: only a strictly lower
+priority (admitted earlier) with a common mask bit does. A winged dress hides
+a back attachment this way.
+================
+*/
+export function hidesVisual( worn: EquipmentVisualRule, other: EquipmentVisualRule ): boolean {
+	return worn.visualPriority < other.visualPriority && (worn.visualMask & other.visualMask) !== 0;
+}
+
+/*
+================
 selectEquipmentVisuals
 
 8E8710/8E8010/8E9A10/8E9B30/8E9C00: job50, avatar head/dress70,
@@ -139,11 +152,7 @@ export function selectEquipmentVisuals<T extends WornVisual>(
 		) continue;
 		if ( rule.visualPriority > JOB_PRIORITY && (rule.visualMask & jobMask) !== 0 ) continue;
 		if (
-			accepted.some( other => {
-				const prior = rules[other.refObjId]!;
-				return other.avatar && prior.visualPriority < rule.visualPriority &&
-					(prior.visualMask & rule.visualMask) !== 0;
-			} )
+			accepted.some( other => other.avatar && hidesVisual( rules[other.refObjId]!, rule ) )
 		) continue;
 		accepted.push( item );
 	}

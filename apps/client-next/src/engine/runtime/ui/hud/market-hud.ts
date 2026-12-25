@@ -662,7 +662,8 @@ export function createMarketHud() {
 			// Sell: picking an item closes the bag picker.
 			if ( id.startsWith( "market-sell-slot:" ) ) {
 				const sellSlot = Number( id.slice( 17 ) );
-				const goldOnly = context.bag?.find( row => row.slot === sellSlot )?.binding === "resale";
+				const goldOnly = mine?.rules.goldOnly ||
+					context.bag?.find( row => row.slot === sellSlot )?.binding === "resale";
 				s = {
 					...s,
 					sellSlot,
@@ -684,7 +685,9 @@ export function createMarketHud() {
 				return none;
 			}
 			if ( id === "market-sell-currency:gold" || id === "market-sell-currency:silk" ) {
-				if ( context.bag?.find( row => row.slot === s.sellSlot )?.binding === "resale" ) return none;
+				if (
+					mine?.rules.goldOnly || context.bag?.find( row => row.slot === s.sellSlot )?.binding === "resale"
+				) return none;
 				s = { ...s, sellCurrency: id.slice( 21 ) as MarketCurrency };
 				return none;
 			}

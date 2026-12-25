@@ -130,6 +130,7 @@ const MARKET_REFUSALS = {
 	"magic-cube": "Empty the Magic Cube before listing it on the market.",
 	"funds": "You do not have enough to pay for it.",
 	"price": "Enter a price the market accepts.",
+	"gold-only": "The market trades for gold only.",
 	"no-character": "That character cannot pay.",
 	"online": "That character is in the world. Do it in game.",
 	"offer-price": "An offer must be below the asking price.",
@@ -650,6 +651,7 @@ export function createMarket( preview: ( row: CommercePreview ) => InventoryItem
 					purchases: decodeList( m.purchases, decodePurchase ),
 					silk: commerceInteger( m.silk ),
 					earnedSilk: commerceInteger( m.earnedSilk ),
+					...(m.paidSilk === true ? { paidSilk: true as const } : {}),
 					warehouseGold: commerceInteger( m.warehouseGold, Number.MAX_SAFE_INTEGER ),
 					...(m.activeListings !== undefined ?
 						{ activeListings: commerceInteger( m.activeListings, MARKET_ACTIVE_LISTINGS_LIMIT ) } :
@@ -658,7 +660,8 @@ export function createMarket( preview: ( row: CommercePreview ) => InventoryItem
 						feePercent: commerceInteger( rules.feePercent, 100 ),
 						durationMs: commerceInteger( rules.durationMs, Number.MAX_SAFE_INTEGER ),
 						openCap: commerceInteger( rules.openCap, 1000 ),
-						offerCap: commerceInteger( rules.offerCap, 1000 )
+						offerCap: commerceInteger( rules.offerCap, 1000 ),
+						...(rules.goldOnly === true ? { goldOnly: true as const } : {})
 					}
 				};
 			}

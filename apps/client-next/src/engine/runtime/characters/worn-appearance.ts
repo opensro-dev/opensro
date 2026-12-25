@@ -25,6 +25,7 @@ import { fortressAppearance } from "@/engine/foundation/animation/fortress-appea
 import { referenceAppearanceItems } from "@/engine/foundation/animation/reference-appearance";
 import { readyThenWarm, suitBagKey, suitSocketParts } from "@/engine/foundation/animation/suit-socket";
 import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
+import { weaponLightsOf } from "@/engine/foundation/decor/decor-of";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import type { EntityState } from "@/engine/contracts/world";
@@ -112,6 +113,7 @@ interface WornInputs {
 	readonly enchantSparks: boolean;
 	readonly jobSuitHidesArmor: boolean;
 	readonly moonlitThiefSuit: boolean;
+	readonly weaponLights: AssemblyInput["weaponLights"];
 }
 
 /*
@@ -172,7 +174,7 @@ function signatureOf( inputs: WornInputs, local: boolean ): string {
 	const flags = inputs.fortressIndex + ":" + Number( inputs.freezeWear ) + ":" + Number( inputs.enchantSparks ) +
 		":" + Number( inputs.jobSuitHidesArmor ) + ":" + Number( inputs.moonlitThiefSuit ) + ":" +
 		Number( inputs.mounted ) + ":" + Number( inputs.hwanHair ) + ":" + Number( inputs.hidden ) + ":" +
-		Number( inputs.attachmentsHidden ) + ":";
+		Number( inputs.attachmentsHidden ) + ":" + (inputs.weaponLights?.key ?? "") + ":";
 	const worn = flags + wornSignature( inputs.equipment ) + "|" + avatarSignature( inputs.avatars );
 	if ( !local ) return worn;
 	const costume = inputs.spiritCostume ? inputs.spiritCostume.map( row => row.refObjId ).join( "," ) : "";
@@ -373,7 +375,9 @@ export function createWornAppearance( owner: ActorOwner ) {
 			// Port-only, not native: the server's SRO_JOB_SUIT_HIDES_ARMOR.
 			jobSuitHidesArmor: gameplay?.jobSuitHidesArmor === true,
 			// Port-only, not native: the server's SRO_MOONLIT_THIEF_SUIT.
-			moonlitThiefSuit: gameplay?.moonlitThiefSuit === true
+			moonlitThiefSuit: gameplay?.moonlitThiefSuit === true,
+			// Port-only, custom: the wearer's own light (contracts/decor.ts).
+			weaponLights: weaponLightsOf( entity, gameplay?.decor, owner.decor )
 		};
 	}
 	/*
@@ -404,7 +408,8 @@ export function createWornAppearance( owner: ActorOwner ) {
 			freezeWear: inputs.freezeWear,
 			enchantSparks: inputs.enchantSparks,
 			jobSuitHidesArmor: inputs.jobSuitHidesArmor,
-			moonlitThiefSuit: inputs.moonlitThiefSuit
+			moonlitThiefSuit: inputs.moonlitThiefSuit,
+			weaponLights: inputs.weaponLights
 		} );
 	}
 	/*

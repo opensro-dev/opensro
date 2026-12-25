@@ -87,6 +87,7 @@ func publicRules(items *action.Runtime, war *jobWar) publicstats.RulesResponse {
 	rules = append(rules, siegeDungeonRule(items))
 	rules = append(rules, progressionRules(settings)...)
 	rules = append(rules, systemsRules(items, settings)...)
+	rules = append(rules, publishedStoreRules()...)
 	return publicstats.RulesResponse{
 		Rules: rules,
 		Honor: honorGuideFromEnv(war),

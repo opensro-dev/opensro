@@ -163,7 +163,7 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	layout, err := readMetaInt(db, metaKeyLayoutVersion, 0)
+	layout, _, err := readLayout(db)
 	if err != nil {
 		return "", err
 	}
@@ -241,7 +241,7 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 	if err := applyPremiumScrollRepairs(tx, premiumRepairs); err != nil {
 		return backupPath, err
 	}
-	if err := stampVersionTx(tx, metaKeyLayoutVersion, CurrentLayoutVersion); err != nil {
+	if err := stampLayoutTx(tx, CurrentLayoutVersion); err != nil {
 		return backupPath, err
 	}
 	// Schemas 44 to 48 add only an optional deadline, tables and optional

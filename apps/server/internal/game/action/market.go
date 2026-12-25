@@ -249,6 +249,8 @@ type marketMine struct {
 	// ActiveListings counts every character's open and held listings,
 	// the number the cap bounds; Listings holds this character's only.
 	ActiveListings int `json:"activeListings"`
+	// PaidSilk: EarnedSilk is always zero (port-only, SRO_PAID_SILK).
+	PaidSilk bool `json:"paidSilk,omitempty"`
 }
 
 /*
@@ -386,7 +388,7 @@ func (rt *Runtime) marketMineOf(account publicstats.OwnMarketResponse) (marketMi
 	}
 	mine := marketMine{Listings: []marketRow{}, OffersIn: []marketOfferRow{}, OffersOut: []marketOfferRow{},
 		Purchases: account.Purchases, Silk: account.Silk, EarnedSilk: account.EarnedSilk,
-		WarehouseGold: account.WarehouseGold, Rules: account.Rules, ActiveListings: account.ActiveListings}
+		WarehouseGold: account.WarehouseGold, Rules: account.Rules, ActiveListings: account.ActiveListings, PaidSilk: rt.PaidSilk}
 	next := 0
 	for _, view := range account.Listings {
 		mine.Listings = append(mine.Listings, marketListingRow(view, previews[next]))

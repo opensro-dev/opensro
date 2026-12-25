@@ -440,6 +440,9 @@ export interface CharacterAttachment {
 		readonly plus: number;
 		readonly enhanced?: boolean;
 		readonly glowRef?: number;
+		// Port-only, custom (decor.ts): the light its wearer has, in place of
+		// the item's own glow.
+		readonly light?: import("./decor").DecorLight;
 	};
 	readonly model: string;
 	readonly parts: readonly string[];

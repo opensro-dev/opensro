@@ -866,3 +866,12 @@ test("a starter Monkey in the basket cannot spend the renewal's earned balance t
 	assert.equal( mall.questionReady( state ), false );
 	assert.equal( mall.questionReady( { ...state, earnedSilk: 150 } ), true );
 });
+
+test("paid Silk apart survives the decoder, and only its presence sets it (SRO_PAID_SILK)", () => {
+	const decode = extra =>
+		mallProjection(
+			new TextEncoder().encode( JSON.stringify( { version: 1, ...catalogue(), ...extra } ) )
+		).state;
+	assert.equal( decode( { paidSilk: true } ).paidSilk, true );
+	assert.equal( "paidSilk" in decode( {} ), false );
+});

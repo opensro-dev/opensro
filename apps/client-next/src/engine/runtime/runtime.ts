@@ -72,6 +72,7 @@ import { UNCAUGHT_ERROR_CODE } from "@/engine/contracts/network";
 import { frameProbe } from "./frame-probes";
 import { createFrameWork } from "./frame-work";
 import { createFramePacing } from "./frame-pacing";
+import { createDecorPictures } from "./decor/decor";
 import { createRenderer } from "./renderer/renderer";
 import { createSimulationHost } from "./simulation/host";
 import { createReplayRecorder } from "./replay/replay";
@@ -344,8 +345,11 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			}
 		} )
 	);
+	// Port-only, custom: the sheets of what characters wear (SRO_DECOR_BOOK).
+	const decor = own( createDecorPictures( { origin, publish: renderer.setUiTexture } ) );
 	const ui = own(
 		createUi( {
+			decor,
 			assets,
 			commands: sessionCommand,
 			publish: renderer.setUi,
@@ -480,6 +484,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			soundSurface: world.soundSurface,
 			health: presentation,
 			soundEnabled: audio.effectsEnabled,
+			decor,
 			motion: reports => simulation.session( { kind: "cast-motion", reports } )
 		} )
 	);

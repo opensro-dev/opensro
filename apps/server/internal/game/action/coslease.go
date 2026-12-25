@@ -77,6 +77,10 @@ func (rt *Runtime) extendCompanionLease(use companionLeaseUse, result *OpResult)
 	if !present || math.IsNaN(minutes) || math.IsInf(minutes, 0) || minutes <= 0 || minutes > math.MaxInt32/companionLeaseSecondsPerMinute || math.Trunc(minutes) != minutes {
 		return false
 	}
+	// A lease without an end takes no more time (pickuplease.go).
+	if pet.RentalExpiresAtUnix == permanentLeaseUnix {
+		return false
+	}
 	seconds := int64(minutes) * companionLeaseSecondsPerMinute
 	base := max(pet.RentalExpiresAtUnix, use.nowUnix)
 	if base < 0 || base > math.MaxInt64-seconds {

@@ -242,6 +242,8 @@ type Store struct {
 	// commits their phases (lock_timing.go).
 	mu      timedRWMutex
 	commits commitTiming
+	// paidSilk keeps free Silk out of Silk (paidsilk.go).
+	paidSilk bool
 	// checkpoints is the WAL's background checkpointer
 	// (wal_checkpoint.go): started by adoptDB, stopped by Close, nil
 	// whenever no database was adopted.
@@ -713,6 +715,21 @@ func (s *Store) openAndLoadDB(path string) (*sql.DB, *loadedDB, error) {
 		db.Close()
 		return nil, nil, err
 	}
+	// The outside Silk credits (port-only, SRO_WALLET_CREDITS_URL): additive.
+	if err := ensureWalletCredits(db); err != nil {
+		db.Close()
+		return nil, nil, err
+	}
+	// The mall goods taken for nothing (port-only, SRO_FREE_GOODS_URL): additive.
+	if err := ensureMallFreeGoods(db); err != nil {
+		db.Close()
+		return nil, nil, err
+	}
+	// The mark of SRO_PAID_SILK's first start (port-only): additive.
+	if err := ensurePaidSilk(db); err != nil {
+		db.Close()
+		return nil, nil, err
+	}
 	// The referral tables (#3518) are additive the same way.
 	if err := ensureReferrals(db); err != nil {
 		db.Close()
@@ -825,7 +842,7 @@ func (s *Store) adoptDB(db *sql.DB, loaded *loadedDB) {
 	// already holds (a newer store inside the read window keeps its
 	// own), never below this binary's.
 	s.schemaStamp = max(loaded.version, CurrentVersion)
-	s.layoutStamp = max(loaded.layout, CurrentLayoutVersion)
+	s.layoutStamp = loaded.layoutFence + max(loaded.layout, CurrentLayoutVersion)
 	s.ground.loadedGidCounter = loaded.meta.GidCounter
 	s.charDivision = map[*domain.Character]string{}
 	s.committedDigests = map[committedCharacterKey][32]byte{}

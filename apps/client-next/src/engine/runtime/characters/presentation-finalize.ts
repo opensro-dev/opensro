@@ -14,6 +14,8 @@ import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer, FrameWork } from "@/engine/contracts/runtime";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import type { FrameClocks, Republisher } from "@/engine/foundation/animation/actor-clock";
+import type { DecorLights, DecorPictures } from "@/engine/contracts/decor";
+import { weaponLightsOf } from "@/engine/foundation/decor/decor-of";
 import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
 import { visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
 import type { DressCatalog, WornItem } from "@/engine/foundation/animation/equipment-appearance";
@@ -488,6 +490,7 @@ interface PortraitBindings {
 		publish( actors: readonly CharacterActor[], clocks: ActorClocks | undefined, seconds: number ): CharacterSlots;
 	};
 	readonly portraitEmission: Pick<ReturnType<typeof createModelEmission>, "step">;
+	readonly decor?: DecorPictures;
 	readonly mallPreview: MannequinLane & {
 		skin(): { model: number; shape: number; } | null;
 	};
@@ -512,6 +515,7 @@ interface MannequinLane {
 			dress: DressCatalog;
 			equipment: readonly WornItem[];
 			avatars: readonly { readonly refObjId: number; }[];
+			weaponLights?: DecorLights;
 			seconds: number;
 			source?: CharacterActor;
 			shape?: number;
@@ -544,6 +548,7 @@ export function publishCharacters(
 	const skin = mallPreview.skin(), localResource = local && catalog.get( local.refObjId );
 	const mallResource = local && catalog.get( skin?.model ?? local.refObjId );
 	if ( mallResource && localResource && local && gameplay && manifest >= 3 ) {
+		const weaponLights = weaponLightsOf( local, gameplay.decor, bindings.decor );
 		// A body of the other sex cannot wear the worn set; 4EFE50 refuses
 		// that change until the armour and avatars are off anyway.
 		const worn = mallResource.codename.includes( "_WOMAN_" ) ===
@@ -555,6 +560,7 @@ export function publishCharacters(
 				equipment: worn ? gameplay.inventory : [],
 				// The try-on dresses what the world actor dresses: no Spirit.
 				avatars: worn ? dressedAvatars( local.avatars ?? [] ) : [],
+				weaponLights,
 				seconds,
 				source: next.get( local.gid ),
 				shape: skin?.shape
@@ -584,6 +590,7 @@ export function publishCharacters(
 					dress,
 					equipment: gameplay.inventory,
 					avatars: dressedAvatars( local.avatars ?? [] ),
+					weaponLights,
 					seconds,
 					source: next.get( local.gid ),
 					gid: local.gid

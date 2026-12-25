@@ -34,10 +34,16 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/commerce"
 )
 
 // EnvConsignment switches the market on ("on", "1" or "true").
 const EnvConsignment = "SRO_CONSIGNMENT"
+
+// EnvGoldOnly closes the market's Silk side ("on", "1" or "true";
+// port-only, custom, off by default): no new Silk listing, sale or offer.
+// A seller can still take a Silk listing back.
+const EnvGoldOnly = "SRO_MARKET_GOLD_ONLY"
 
 const (
 	// FeePercent is the seller's fee on a sale, rounded down (a sale
@@ -63,7 +69,28 @@ FromEnv
 ================
 */
 func FromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvConsignment))) {
+	return switchedOn(EnvConsignment)
+}
+
+/*
+================
+GoldOnlyFromEnv
+
+SRO_PAID_SILK closes the Silk side too: a sale would hand paid Silk to a
+player who paid nothing.
+================
+*/
+func GoldOnlyFromEnv() bool {
+	return switchedOn(EnvGoldOnly) || commerce.PaidSilkFromEnv()
+}
+
+/*
+================
+switchedOn
+================
+*/
+func switchedOn(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
 	case "on", "1", "true":
 		return true
 	}
@@ -81,6 +108,7 @@ func Rules() domain.MarketRules {
 		DurationMs: ListingDuration.Milliseconds(),
 		OpenCap:    OpenListingCap,
 		OfferCap:   OpenOfferCap,
+		GoldOnly:   GoldOnlyFromEnv(),
 	}
 }
 

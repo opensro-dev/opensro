@@ -67,6 +67,7 @@ var (
 	// (UIIT_STT_OPEN_MARKET_SELL_IMPOSSIBLE_MAGIC_CUBE; #3906).
 	ErrMarketMagicCube     = errors.New("market: a Magic Cube that still holds elixirs cannot be listed")
 	ErrMarketPrice         = errors.New("market: invalid price")
+	ErrMarketGoldOnly      = errors.New("market: Silk trades are closed")
 	ErrMarketCap           = errors.New("market: too many open listings")
 	ErrMarketFunds         = errors.New("market: not enough to pay")
 	ErrMarketWarehouseFull = errors.New("market: the warehouse is full")
@@ -96,6 +97,9 @@ type MarketRules struct {
 	OpenCap    int
 	// OfferCap bounds one account's open offers (game/market OpenOfferCap).
 	OfferCap int
+	// GoldOnly takes no new Silk listing, sale or offer
+	// (SRO_MARKET_GOLD_ONLY).
+	GoldOnly bool
 }
 
 /*

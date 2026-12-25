@@ -77,6 +77,8 @@ func configureItemMall(items *action.Runtime, textdataDir string, mallAuthority 
 	if err != nil {
 		return err
 	}
+	// SRO_PAID_SILK (port-only, custom): one balance (paidsilk.go).
+	items.PaidSilk = commerce.PaidSilkFromEnv()
 	if !items.MallEarnedTradable {
 		log.Infof("mall: earned-silk purchases stay bound (%s=off, native)", action.EnvEarnedSilkTradable)
 	}
@@ -96,6 +98,12 @@ func configureItemMall(items *action.Runtime, textdataDir string, mallAuthority 
 	// SRO_HONOR_EARN_GOODS (port-only, custom, wave 1): the ability pets,
 	// rides and transports move to the Honor Shop (commerce/honorutility.go).
 	items.HonorUtilityOffMall, err = commerce.HonorUtilityOffMallFromEnv()
+	if err != nil {
+		return err
+	}
+	// SRO_MALL_OVERRIDES (port-only, custom): the operator's own prices
+	// (commerce/malloverrides.go).
+	items.MallOverrides, err = commerce.MallOverridesFromEnv()
 	if err != nil {
 		return err
 	}

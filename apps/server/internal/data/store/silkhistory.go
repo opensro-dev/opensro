@@ -150,10 +150,7 @@ WHERE account_id = ? AND kind = ? AND at_ms >= ?`, character.AccountID, kind, si
 	if err != nil {
 		return nil, 0, err
 	}
-	found, err := s.syncDBLocked().Query(`SELECT h.at_ms, h.silk, h.gift_silk, COALESCE(e.earned_silk, 0) FROM silk_history h
-LEFT JOIN silk_history_earned e ON e.seq = h.seq
-WHERE h.account_id = ? AND h.kind = ? AND h.at_ms >= ? ORDER BY h.at_ms DESC, h.seq DESC LIMIT ?`,
-		character.AccountID, kind, since, limit)
+	found, err := s.syncDBLocked().Query(silkMovementRows, character.AccountID, kind, since, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -161,11 +158,15 @@ WHERE h.account_id = ? AND h.kind = ? AND h.at_ms >= ? ORDER BY h.at_ms DESC, h.
 	rows := []domain.SilkHistoryRow{}
 	for found.Next() {
 		var row domain.SilkHistoryRow
-		var silk, gift uint32
-		if err := found.Scan(&row.AtMs, &silk, &gift, &row.EarnedSilk); err != nil {
+		var silk uint32
+		var free bool
+		if err := found.Scan(&row.AtMs, &silk, &row.GiftSilk, &row.EarnedSilk, &row.Good.Name, &row.Good.Quantity, &free); err != nil {
 			return nil, 0, err
 		}
-		row.Charged = silk + gift
+		row.Charged = silk + row.GiftSilk
+		if free {
+			row.GiftSilk = row.Charged
+		}
 		rows = append(rows, row)
 	}
 	if err := found.Err(); err != nil {

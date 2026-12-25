@@ -12,9 +12,8 @@ entry also creates the wallet with the BetaSilkStarter tunable (700 by default),
 wallet row is the persisted marker).
 
 Credited silk is REAL: it survives restarts and deploys, and switching the
-beta off stops new credits but does not take earned silk back. The official
-launch runs on a separate shard, so beta silk never reaches it (owner,
-2026-10-10).
+beta off stops new credits but does not take earned silk back: it stays with
+its account.
 
 The hour clock counts world-ready time only (sessions in the world tick, not
 the title screen or character select). Its uncredited time is persisted per
@@ -313,6 +312,9 @@ type BetaSilk struct {
 	// Presence counts time without a person present at a quarter rate
 	// (EnvBetaSilkPresence, betasilk_presence.go).
 	Presence bool
+	// PaidSilk counts Bonus Silk alone against the cap (store
+	// CreditBetaSilk, SRO_PAID_SILK).
+	PaidSilk bool
 	// present holds accounts whose client reported a person since the
 	// last Tick, stamped by Tick like noted.
 	present    map[string]bool
@@ -372,7 +374,11 @@ func (b *BetaSilk) observeBalance(account string, balance domain.MallBalance) *b
 		clock = &betaSilkClock{}
 		b.clocks[account] = clock
 	}
-	capped := uint64(balance.Silk)+uint64(balance.EarnedSilk) >= betaSilkBankCap
+	held := uint64(balance.Silk) + uint64(balance.EarnedSilk)
+	if b.PaidSilk {
+		held = uint64(balance.GiftSilk)
+	}
+	capped := held >= betaSilkBankCap
 	if clock.capped && !capped {
 		clock.generation = 0
 	}

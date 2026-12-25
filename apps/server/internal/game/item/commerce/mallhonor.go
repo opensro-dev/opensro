@@ -198,12 +198,13 @@ Each item's share of one relisted package's honor, in package order:
 the daily caps and the honor ledger count an earned good by its own
 share, as the Honor Shop's counter does. A package the rate priced
 (mallhonorrule.go) holds one item kind the Honor Shop does not price,
-so its whole honor is that item's one share.
+so its whole honor is that item's one share; so does one the operator's
+file priced (malloverrides.go).
 ================
 */
 func MallHonorShares(offer MallPackage, prices map[string]MallHonorPrice) []MallHonorShare {
 	if first := offer.Contents; len(first) > 0 && first[0].Ref != nil {
-		if _, priced := prices[first[0].Ref.Codename]; !priced {
+		if _, priced := prices[first[0].Ref.Codename]; !priced || offer.Repriced {
 			return []MallHonorShare{{Codename: first[0].Ref.Codename, Honor: offer.HonorPrice}}
 		}
 	}

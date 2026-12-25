@@ -177,7 +177,11 @@ goods' binding only. undefined when no good is an honor one, so the
 silk outcome stands (item-mall-layout.ts mallPurchaseOutcomeText).
 ================
 */
-export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolean ): string | undefined {
+export function mallHonorOutcomeText(
+	offers: readonly MallOffer[],
+	many: boolean,
+	paidSilk = false
+): string | undefined {
 	if ( offers.some( o => o.styleBound ) ) {
 		return offers.every( o => o.styleBound ) ?
 			"Character-bound. Cannot be resold." :
@@ -199,8 +203,12 @@ export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolea
 	const limited = offers.filter( o => o.earnedDays );
 	if ( limited.length ) {
 		if ( offers.length === 1 ) {
-			const wallet = offers[0]?.starterSilk ? "Starter Silk OK" : "Earned Silk only";
-			return `Character-bound \u00b7 ${wallet} \u00b7 Once per character every ${offers[0]?.earnedDays}d`;
+			const wallet = paidSilk ?
+				"" :
+				offers[0]?.starterSilk ?
+				"Starter Silk OK \u00b7 " :
+				"Earned Silk only \u00b7 ";
+			return `Character-bound \u00b7 ${wallet}Once per character every ${offers[0]?.earnedDays}d`;
 		}
 		return "Limited Silk and gold or Honor goods bind to this character";
 	}

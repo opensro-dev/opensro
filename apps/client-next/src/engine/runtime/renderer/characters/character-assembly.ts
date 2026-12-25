@@ -20,6 +20,7 @@ import type {
 import type { WorldTexture } from "@/engine/contracts/texture";
 import { appendEquipmentSockets } from "@/engine/foundation/animation/equipment-sockets";
 import { selectEquipmentGlow } from "@/engine/foundation/rendering/equipment-glow";
+import { weaponLightStrip } from "@/engine/foundation/rendering/weapon-light";
 
 // The identity palette root exportGlb (avatarToGlb) gives a resource whose
 // vertices have no influence.
@@ -130,7 +131,8 @@ function partPrimitive(
 	offset: number
 ): CharacterPrimitive {
 	const joints = primitive.joints.map( joint => bodyJoint( assembly, resource, joint ) );
-	const glow = part.equipment ?
+	// A wearer's own light (contracts/decor.ts) stands in its place.
+	const glow = part.equipment && !part.equipment.light ?
 		selectEquipmentGlow(
 			resource.equipmentGlows?.[part.equipment.glowRef ?? part.equipment.refObjId],
 			part.equipment.plus,
@@ -150,7 +152,8 @@ function partPrimitive(
 ================
 addPart
 
-One part into the assembly: its branches, images, skins and primitives.
+One part into the assembly: its branches, images, skins and primitives, and
+after a weapon the strip of its wearer's own light.
 ================
 */
 function addPart( assembly: Assembly, part: CharacterAttachment, resource: Source ) {
@@ -168,7 +171,12 @@ function addPart( assembly: Assembly, part: CharacterAttachment, resource: Sourc
 	}
 	for ( const primitive of resource.model.primitives ) {
 		if ( !part.parts.includes( primitive.name.replace( PART_PREFIX, "" ) ) ) continue;
-		assembly.primitives.push( partPrimitive( assembly, part, resource.model, primitive, offset ) );
+		const drawn = partPrimitive( assembly, part, resource.model, primitive, offset );
+		assembly.primitives.push( drawn );
+		const light = part.equipment?.light && weaponLightStrip( drawn, part.equipment.light, assembly.pixels.length );
+		if ( !light ) continue;
+		assembly.primitives.push( light.primitive );
+		assembly.pixels.push( light.sheet );
 	}
 }
 

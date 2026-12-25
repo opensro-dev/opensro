@@ -48,6 +48,7 @@ import {
 } from "@/engine/foundation/gameplay/container-transfer";
 import { INVENTORY_TRANSACTION_TIMEOUT, type Degradation, type WireFrame } from "@/engine/contracts/network";
 import { createMall } from "./mall/mall";
+import { createStoreCall } from "./mall/store-call";
 import { createArenaChest, ARENA_CHEST_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createMarket, MARKET_NOTICE_ARGB, marketEventText } from "@/engine/foundation/gameplay/market";
 import type { MarketRequest } from "@/engine/contracts/market";
@@ -124,6 +125,7 @@ import type { InventoryItem } from "@/engine/contracts/gameplay";
 import {
 	MALL_BALANCE_CONTROL,
 	MALL_SILK_HISTORY_CONTROL,
+	STORE_CALL_CONTROL,
 	MARKET_CONTROL
 } from "@/engine/foundation/gameplay/commerce-controls";
 import { MAX_INVENTORY_SLOT_COUNT } from "@/engine/foundation/gameplay/quickslots";
@@ -176,6 +178,7 @@ export function createInventory(
 		socketAlchemy = createSocketAlchemy(),
 		gacha = createGacha(),
 		mall = createMall(),
+		storeCall = createStoreCall(),
 		magicOption = createMagicOptionGrant();
 	const arena = createArenaChest( preview );
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment
@@ -1024,9 +1027,22 @@ purchaseMall
 inquireMallSilkHistory
 ================
 		*/
-		inquireMallSilkHistory( period: number, list: MallSilkList, now: number ) {
+		inquireMallSilkHistory( period: number, list: MallSilkList, now: number, detail = false ) {
 			if ( busy() ) throw Error( "Inventory command unavailable" );
-			const frame = mall.inquireSilkHistory( period, list, now );
+			const frame = mall.inquireSilkHistory( period, list, now, detail );
+			send( frame );
+			return frame;
+		},
+		/*
+		================
+		requestStoreCall
+
+		The store page's question to the shard's own program (port-only,
+		SRO_STORE_URL).
+		================
+		*/
+		requestStoreCall( id: number, body: string ) {
+			const frame = storeCall.request( id, body );
 			send( frame );
 			return frame;
 		},
@@ -1300,6 +1316,7 @@ bootstrap
 			// published to the UI.
 			stall = { ...emptyStall( stall.namingSequence ), logSequence: stall.logSequence };
 			mall.reset();
+			storeCall.reset();
 			market.reset();
 			mallDelivery = null;
 			refusedSort = null;
@@ -2617,6 +2634,10 @@ receive
 				mall.silkHistoryAnswer( p );
 				return true;
 			}
+			if ( op === STORE_CALL_CONTROL ) {
+				storeCall.answer( p );
+				return true;
+			}
 			if ( op === 15 ) {
 				const items = mall.projection( p );
 				if ( items !== undefined ) {
@@ -3429,6 +3450,7 @@ state
 					undefined,
 				itemMall: mall.state(),
 				itemMallSilkHistory: mall.silkHistory(),
+				storeReply: storeCall.reply(),
 				market: marketState(),
 				itemCooldowns,
 				avatarInventory: [ ...avatars.values() ].map( present ),
@@ -3483,6 +3505,7 @@ clear
 			stall = { ...emptyStall( stall.namingSequence ), logSequence: stall.logSequence };
 			magicOption.reset();
 			mall.reset();
+			storeCall.reset();
 			market.reset();
 			arena.clear();
 			mallDelivery = null;

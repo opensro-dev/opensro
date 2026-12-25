@@ -23,7 +23,8 @@ import (
 ================
 GrantSilk
 
-Add amount to the account's silk, creating the wallet when it has none.
+Add amount to the account's silk, creating the wallet when it has none;
+to its Bonus Silk while paid Silk stands apart (paidsilk.go).
 One transaction; a total that would pass the wallet's uint32 is refused
 whole rather than clamped.
 ================
@@ -39,7 +40,7 @@ func (s *Store) GrantSilk(accountID string, amount uint32) (domain.MallBalance, 
 		return domain.MallBalance{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	balance, err := creditSilkTx(tx, accountID, amount, s.now().UnixMilli())
+	balance, err := s.creditFreeSilkTx(tx, accountID, amount, s.now().UnixMilli())
 	if err != nil {
 		return domain.MallBalance{}, err
 	}
@@ -53,14 +54,15 @@ creditSilkTx
 Adds amount to the account's silk inside tx, creating the wallet when it
 has none, and records the charge in silk_history. Zero moves nothing and
 writes nothing. A total past the wallet's uint32 is refused whole rather
-than clamped. GrantSilk, the referral rewards and a market sale's
-proceeds share it.
+than clamped. An outside credit is paid here (walletcredits.go); free Silk
+only while paid Silk does not stand apart (creditFreeSilkTx). Referral rewards
+never are: they are Bonus Silk (creditGiftSilkTx).
 ================
 */
 func creditSilkTx(tx *sql.Tx, accountID string, amount uint32, atMs int64) (domain.MallBalance, error) {
-	// The credit lands in granted silk (#4133): operator and GM grants,
-	// referral rewards and a market sale's proceeds are granted, never
-	// earned, so what they buy stays bound. readMallBalanceTx reports
+	// The credit lands in granted silk (#4133): operator and GM grants and a
+	// market sale's proceeds are granted, never earned, so what they buy
+	// stays bound. readMallBalanceTx reports
 	// the earned balance beside it, untouched.
 	balance, err := readMallBalanceTx(tx, accountID)
 	if err != nil {

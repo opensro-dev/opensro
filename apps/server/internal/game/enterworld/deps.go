@@ -149,6 +149,9 @@ type Deps struct {
 	// Consignment publishes the port-only SRO_CONSIGNMENT market (game/market):
 	// the storage keeper offers it only when the shard runs it; false is native.
 	Consignment bool
+	// StorePage publishes SRO_STORE_PAGE (port-only, custom): the address of
+	// the page the client opens in place of the native mall; empty is native.
+	StorePage string
 	// JobSuitHidesArmor publishes the port-only SRO_JOB_SUIT_HIDES_ARMOR
 	// rule (action/jobsuitarmor.go); false is native.
 	JobSuitHidesArmor bool

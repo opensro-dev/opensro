@@ -122,8 +122,15 @@ var unlistedSettings = map[string]string{
 	quest.EnvHwan3FastDrop:        "operator switch for faster Alexandria ostracon drops",
 	// Cosmetic item rows the variant build imports; the GameWorld reads no
 	// such switch, the items simply exist in the built data.
-	"SRO_MALL_AVATARS": "mall avatar build input, consumed when the server data is built",
-	"SRO_REFERRALS":    "the website's referral page shows its own numbers from the referral route",
+	"SRO_MALL_AVATARS":              "mall avatar build input, consumed when the server data is built",
+	"SRO_REFERRALS":                 "the website's referral page shows its own numbers from the referral route",
+	"SRO_WALLET_CREDITS_URL":        "operator address of the outside Silk credits, not a gameplay rule",
+	"SRO_STORE_PAGE":                "address of the shard's own store page, not a gameplay rule",
+	"SRO_STORE_URL":                 "operator address of the program behind that page, not a gameplay rule",
+	"SRO_DECOR_URL":                 "operator address of the characters' decorations, not a gameplay rule",
+	"SRO_FREE_GOODS_URL":            "operator address of the accounts with free goods, not a gameplay rule",
+	"SRO_DECOR_BOOK":                "address of the decorations' pictures, not a gameplay rule",
+	"SRO_WALLET_CREDITS_TOKEN_FILE": "operator path of that feed's token, not a gameplay rule",
 	// The Styria Clash schedule is part of its rules row
 	// (public_rules_styria.go), which says which one runs.
 	"SRO_STYRIA_CLASH_SCHEDULE": "Styria Clash schedule: daily (a 10-minute sign-up before one UTC start) or queue (sign up any time; a match starts 60 s after both sides can field), stated in the Styria Clash row",

@@ -569,7 +569,7 @@ export function mallPurchaseOutcomeText(
 	if ( !many && first && mallEarnedOnly( first ) && first.silk * quantity > state.earnedSilk ) {
 		return `Earned Silk: ${state.earnedSilk} / ${first.silk * quantity} needed`;
 	}
-	const honor = mallHonorOutcomeText( offers, many );
+	const honor = mallHonorOutcomeText( offers, many, state.paidSilk );
 	if ( honor !== undefined ) return honor;
 	const silkTotal = offers.reduce( ( sum, offer ) => sum + offer.silk * quantity, 0 );
 	const giftSilkTotal = offers.reduce( ( sum, offer ) => sum + offer.giftSilk * quantity, 0 );

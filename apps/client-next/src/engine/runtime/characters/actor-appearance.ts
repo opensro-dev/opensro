@@ -16,6 +16,7 @@ import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 import { flagWarDoor } from "@/engine/foundation/gameplay/flagwar";
 import { carryClock } from "@/engine/foundation/animation/actor-clock";
 import type { EntityState } from "@/engine/contracts/world";
+import { weaponLightsOf } from "@/engine/foundation/decor/decor-of";
 import { createGroundDrops } from "./ground-drops";
 import { createWornAppearance, type Dressed } from "./worn-appearance";
 import type { ActorAppearance, ActorFrame, ActorOwner, ActorPass } from "./internal/presentation-contract";
@@ -57,6 +58,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 	function appearanceStamp( entity: EntityState, frame: ActorFrame, pass: ActorPass ): AppearanceStamp {
 		const {
 			activeSkin,
+			decor,
 			effects,
 			presentationState,
 			published,
@@ -85,6 +87,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 		stamp.enchantSparks = renderer.enchantSparks?.() === true;
 		stamp.jobSuitHidesArmor = gameplay?.jobSuitHidesArmor === true;
 		stamp.moonlitThiefSuit = gameplay?.moonlitThiefSuit === true;
+		stamp.weaponLights = weaponLightsOf( entity, gameplay?.decor, decor );
 		return stamp;
 	}
 	/*

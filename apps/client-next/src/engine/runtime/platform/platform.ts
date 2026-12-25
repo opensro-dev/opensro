@@ -62,6 +62,7 @@ import { serverMissionGaugeBook, serverMissionGaugeSavedBook } from "@/engine/fo
 import { windowPositions, type WindowPositions } from "@/engine/foundation/ui/window-positions";
 import { createUiBridge } from "./ui/ui";
 import { createTelemetry } from "./telemetry";
+import { createStoreFrame } from "./store-frame";
 import { createFeaturesMenu } from "./features-menu";
 import { createAttendanceNotice } from "./attendance-notice";
 import { createKeepAwake } from "./keep-awake";
@@ -632,6 +633,14 @@ export function createPlatform(
 		id => onUi( { kind: "activate", id } ),
 		lifetime.signal
 	);
+	// Port-only, custom (SRO_STORE_PAGE): the shard's own store page, which F10 opens.
+	const storeFrame = createStoreFrame( {
+		send: action => onUi( { kind: "store-page", action } ),
+		toUi: rect => rect.map( value => value / displayScale() ) as unknown as typeof rect,
+		focusGame: () => canvas.focus( { preventScroll: true } ),
+		cursor: cursor.css,
+		signal: lifetime.signal
+	} );
 	const keepAwake = createKeepAwake();
 	const telemetry = createTelemetry( {
 		enabled: experimental.developerDiagnostics,
@@ -1282,6 +1291,7 @@ export function createPlatform(
 			bridge.present( state );
 			if ( titleCredit && titleCredit.hidden === !!state.titleCredit ) titleCredit.hidden = !state.titleCredit;
 			featuresMenu.present( state.featureMenu );
+			storeFrame.present( state.storePage );
 			attendanceNoticeBox.present( state.attendanceNotice );
 			if ( fpsChip ) {
 				const visibility = state.hudToolsHidden ? "hidden" : "";

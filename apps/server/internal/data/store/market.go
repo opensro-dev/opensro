@@ -171,6 +171,9 @@ func (s *Store) MarketList(req domain.MarketListRequest) (domain.MarketListing, 
 	if s.db == nil || req.Account == "" || req.Admit == nil {
 		return domain.MarketListing{}, domain.ErrMarketUnavailable
 	}
+	if err := checkMarketCurrency(req.Rules, req.Currency); err != nil {
+		return domain.MarketListing{}, err
+	}
 	if err := checkMarketPrice(req.Currency, req.Price); err != nil {
 		return domain.MarketListing{}, err
 	}
@@ -303,6 +306,9 @@ func (s *Store) MarketBuy(req domain.MarketBuyRequest) (domain.MarketSale, error
 	}
 	listing, err := readListing(s.syncDBLocked(), req.ListingID)
 	if err != nil {
+		return domain.MarketSale{}, err
+	}
+	if err := checkMarketCurrency(req.Rules, listing.Currency); err != nil {
 		return domain.MarketSale{}, err
 	}
 	if listing.Version != req.Version {
@@ -489,7 +495,7 @@ func (s *Store) settleSaleLocked(t saleTerms) (domain.MarketSale, error) {
 		if _, err := debitSilkTx(tx.Tx, t.buyer, uint32(t.price), now); err != nil {
 			return domain.MarketSale{}, err
 		}
-		if _, err := creditSilkTx(tx.Tx, listing.SellerAccount, uint32(t.price-fee), now); err != nil {
+		if _, err := s.creditFreeSilkTx(tx.Tx, listing.SellerAccount, uint32(t.price-fee), now); err != nil {
 			return domain.MarketSale{}, err
 		}
 	}
@@ -764,6 +770,21 @@ func (s *Store) commitMarketTxLocked(tx interface{ Commit() error }, label strin
 		s.recordWriteFailureLocked(label, err)
 	}
 	return err
+}
+
+/*
+================
+checkMarketCurrency
+
+A gold-only market makes no Silk deal. What is already listed for Silk
+waits for its seller to take it back, or for its expiry.
+================
+*/
+func checkMarketCurrency(rules domain.MarketRules, currency string) error {
+	if rules.GoldOnly && currency == domain.MarketSilk {
+		return domain.ErrMarketGoldOnly
+	}
+	return nil
 }
 
 /*

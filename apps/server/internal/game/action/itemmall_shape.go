@@ -53,6 +53,10 @@ type MallRules struct {
 	HonorPrices map[string]commerce.MallHonorPrice
 	// SilkRate prices the silk goods the mall moves to honor and gold.
 	SilkRate commerce.MallSilkRate
+	// PaidSilk: SRO_PAID_SILK opens the timed goods to Silk.
+	PaidSilk bool
+	// Overrides is SRO_MALL_OVERRIDES's file; nil changes nothing.
+	Overrides commerce.MallOverrides
 }
 
 /*
@@ -67,6 +71,7 @@ func MallRulesFromEnv() (MallRules, error) {
 	rules := MallRules{
 		PopCard:       progression.UniqueRulesFromEnv().PopTicket,
 		NasrunRewards: nasrun.UniqueDropsEnabled(os.Getenv),
+		PaidSilk:      commerce.PaidSilkFromEnv(),
 	}
 	var err error
 	if rules.P2WScrollsOff, err = commerce.MallP2WScrollsOffFromEnv(); err != nil {
@@ -76,6 +81,9 @@ func MallRulesFromEnv() (MallRules, error) {
 		return rules, err
 	}
 	if rules.HonorUtilityOff, err = commerce.HonorUtilityOffMallFromEnv(); err != nil {
+		return rules, err
+	}
+	if rules.Overrides, err = commerce.MallOverridesFromEnv(); err != nil {
 		return rules, err
 	}
 	earnGoods, err := commerce.HonorEarnGoodsFromEnv()
@@ -104,6 +112,8 @@ func (rt *Runtime) mallRules() MallRules {
 		HonorUtilityOff: rt.HonorUtilityOffMall,
 		HonorPrices:     rt.MallHonorPrices,
 		SilkRate:        rt.MallSilkRate,
+		PaidSilk:        rt.PaidSilk,
+		Overrides:       rt.MallOverrides,
 	}
 }
 
@@ -131,7 +141,30 @@ func ShapeMall(catalog *commerce.MallCatalog, refs enterworld.ItemRefSource, rul
 		log.Infof("mall: %d pet, mount and transport offer(s) also sold for silk, %d left out of a full tab (%s, port-only)",
 			listed, full, commerce.EnvMallSilkPets)
 	}
+	if rules.PaidSilk {
+		catalog.OpenTimedGoods()
+	}
+	overrideMall(catalog, rules)
 	return moved
+}
+
+/*
+================
+overrideMall
+
+Port-only, custom: the operator's own prices, last, over what every switch
+made (commerce/malloverrides.go).
+================
+*/
+func overrideMall(catalog *commerce.MallCatalog, rules MallRules) {
+	if len(rules.Overrides) == 0 {
+		return
+	}
+	changed, unused := catalog.ApplyOverrides(rules.Overrides)
+	log.Infof("mall: %d package(s) removed or repriced (%s, port-only)", changed, commerce.EnvMallOverrides)
+	if len(unused) > 0 {
+		log.Warnf("mall: %s names %d package(s) it cannot change: %v", commerce.EnvMallOverrides, len(unused), unused)
+	}
 }
 
 /*

@@ -207,6 +207,12 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.contributorRosterTick(ticker, nowMs)
 		}})
 	}
+	// Port-only, custom (SRO_DECOR_URL): the characters' decorations.
+	if game.decor != nil {
+		hooks = append(hooks, simulation.NamedTickHook{Name: "decor", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			return game.decorTick(ticker, nowMs)
+		}})
+	}
 	if leaderboardTitlesEnabled() {
 		hooks = append(hooks, game.awardsHook(func() *simulation.Ticker { return ticker }))
 	}

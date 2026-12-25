@@ -27,6 +27,9 @@ import (
 // MaxSilkGrant bounds one grant; the lower bound is 1.
 const MaxSilkGrant = 1_000_000
 
+// silkCreditNotice is the line a paid outside credit prints.
+const silkCreditNotice = "%d Silk was added to your account."
+
 /*
 ================
 SilkWallet
@@ -89,12 +92,36 @@ func (rt *Runtime) GrantSilk(division, grantor, source, name string, amount uint
 		rt.RecordSilkGrant(SilkGrant{Division: division, Grantor: grantor, Source: source, Character: c.Name,
 			Account: c.AccountID, Amount: amount, Balance: balance.Silk})
 	}
-	// An open mall shows the new balance at once, as a purchase or an
-	// earned credit does (MALL_BALANCE_CONTROL).
-	if payload, err := mallBalancePushPayload(balance); err == nil && rt.PushCharacterFrames != nil {
-		rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: opMallBalance, Payload: payload}})
-	}
+	rt.pushSilk(division, c.Name, balance)
 	return balance, nil
+}
+
+/*
+================
+pushSilk
+
+An open mall shows the new balance at once, as a purchase or an earned
+credit does (MALL_BALANCE_CONTROL). notices follow it.
+================
+*/
+func (rt *Runtime) pushSilk(division, name string, balance domain.MallBalance, notices ...wire.Frame) {
+	payload, err := mallBalancePushPayload(balance)
+	if err != nil || rt.PushCharacterFrames == nil {
+		return
+	}
+	rt.PushCharacterFrames(division, name, append([]wire.Frame{{Opcode: opMallBalance, Payload: payload}}, notices...))
+}
+
+/*
+================
+PushSilkCredit
+
+Tells a character that Silk from outside reached its account
+(game/walletcredits, port-only, custom). An absent one hears nothing.
+================
+*/
+func (rt *Runtime) PushSilkCredit(division, name string, silk uint32, balance domain.MallBalance) {
+	rt.pushSilk(division, name, balance, wire.StatusNotificationFrame(fmt.Sprintf(silkCreditNotice, silk)))
 }
 
 /*

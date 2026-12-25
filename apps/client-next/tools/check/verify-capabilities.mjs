@@ -234,6 +234,7 @@ export const rules = {
 		runtime + "platform/telemetry.ts",
 		runtime + "platform/features-menu.ts",
 		runtime + "platform/attendance-notice.ts",
+		runtime + "platform/store-frame.ts",
 		uiBridge,
 		runtime + "platform/ui/cursor.ts",
 		runtime + "platform/ui/drag-shield.ts",
@@ -302,7 +303,12 @@ export const rules = {
 	beginComputePass: [ frame ],
 	finish: [ frame, device ],
 	submit: [ frame, device ],
-	createImageBitmap: [ runtime + "assets/worker/model-load.ts", runtime + "assets/worker/image-load.ts" ],
+	createImageBitmap: [
+		runtime + "assets/worker/model-load.ts",
+		runtime + "assets/worker/image-load.ts",
+		// Sheets of the shard's own decorations, only while it names a book of them.
+		runtime + "decor/decor.ts"
+	],
 	createSampler: [ device ],
 	getContext: [
 		surface,
@@ -344,6 +350,8 @@ export const rules = {
 		runtime + "platform/platform.ts",
 		// The Features dropdown's own clicks and keys; platform.ts's lifetime signal removes them.
 		runtime + "platform/features-menu.ts",
+		// The store page's messages; the same lifetime signal removes them.
+		runtime + "platform/store-frame.ts",
 		// The attendance notice's two buttons; the same lifetime signal removes them.
 		runtime + "platform/attendance-notice.ts",
 		// The presence report's trusted input, blur and visibility; its dispose removes them.
@@ -384,7 +392,9 @@ export const rules = {
 		// The Agent's public schedule feed for the port-only title maintenance notice (#3925).
 		runtime + "ui/hud/maintenance-notice-hud.ts",
 		// The Agent's published catalogue notes for the port-only Changelog (#4962).
-		runtime + "ui/hud/changelog-hud.ts"
+		runtime + "ui/hud/changelog-hud.ts",
+		// The book and sheets of the shard's own decorations, at the address its server names.
+		runtime + "decor/decor.ts"
 	],
 	WebSocket: [ runtime + "simulation/worker/network/network.ts", runtime + "simulation/worker/network/links.ts" ],
 	WebTransport: [

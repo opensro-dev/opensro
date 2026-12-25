@@ -37,6 +37,8 @@
 | Document | For |
 | --- | --- |
 | [Survival Arena player guide](guides/SURVIVAL-ARENA.md) | Entering, waves, egg powers, checkpoints and rewards |
+| [A shard's own store](features/SHARD_STORE.md) | Own mall prices, Silk credits from outside, and the switches beside them |
+| [A shard's own decorations](features/SHARD_DECOR.md) | Words and pictures around a name, a speech or a weapon, from outside |
 | [110-cap expansion](features/CAP110.md) | The optional cap, its imports, switches and open checks |
 | [Attack pet system](pet-expansion/ATTACK-PET-SYSTEM.md) | Skills, gear, procs, drops, the website guide and source owners |
 | [Pet drop configuration](pet-expansion/PET-LOOT-DB-CONFIG.md) | Native equipment tables and the DB drop factor |

@@ -108,18 +108,22 @@ type MallPackage struct {
 	// price (port-only, custom, owner 2026-12-11, mallhonor.go):
 	// Activity Honor and gold, with no silk, gift silk or points. Both
 	// 0 - and no JSON field - for every silk package.
-	AvailableAt   int64      `json:"availableAt,omitempty"`
-	StarterSilk   bool       `json:"starterSilk,omitempty"`
-	PremiumFamily bool       `json:"premiumFamily,omitempty"`
-	EarnedDays    uint8      `json:"earnedDays,omitempty"`
-	SecondHonor   uint64     `json:"secondHonor,omitempty"`
-	AccountSupply bool       `json:"accountSupply,omitempty"`
-	AccountBound  bool       `json:"accountBound,omitempty"` // account-bound, whatever paid (mallsilkpets.go)
-	Prestige      bool       `json:"prestige,omitempty"`
-	HonorPrice    uint64     `json:"honor,omitempty"`
-	GoldPrice     uint64     `json:"gold,omitempty"`
-	Code          string     `json:"-"`
-	Scraps        [][]string `json:"-"`
+	AvailableAt   int64  `json:"availableAt,omitempty"`
+	StarterSilk   bool   `json:"starterSilk,omitempty"`
+	PremiumFamily bool   `json:"premiumFamily,omitempty"`
+	EarnedDays    uint8  `json:"earnedDays,omitempty"`
+	SecondHonor   uint64 `json:"secondHonor,omitempty"`
+	AccountSupply bool   `json:"accountSupply,omitempty"`
+	AccountBound  bool   `json:"accountBound,omitempty"` // account-bound, whatever paid (mallsilkpets.go)
+	Prestige      bool   `json:"prestige,omitempty"`
+	HonorPrice    uint64 `json:"honor,omitempty"`
+	GoldPrice     uint64 `json:"gold,omitempty"`
+	// Worth is the Silk a buyer does not pay for a good its account may take
+	// once for nothing (port-only, action/itemmall_free.go); Silk is then 0.
+	Worth    uint32     `json:"worth,omitempty"`
+	Repriced bool       `json:"-"` // the operator's own price (malloverrides.go)
+	Code     string     `json:"-"`
+	Scraps   [][]string `json:"-"`
 }
 
 /*

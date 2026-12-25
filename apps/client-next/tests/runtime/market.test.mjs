@@ -143,6 +143,7 @@ test("the account page reads sellers, both offer lists and the offer cap", () =>
 	assert.equal( mine.offersOut[0].to, "warehouse" );
 	assert.equal( mine.purchases[0].item, "Bow" );
 	assert.equal( mine.rules.offerCap, 20 );
+	assert.equal( mine.rules.goldOnly, undefined, "both currencies trade unless the server says otherwise" );
 	// Silk and the earned balance a Silk purchase draws first (#4133).
 	assert.equal( mine.silk, 9 );
 	assert.equal( mine.earnedSilk, 50 );

@@ -20,7 +20,6 @@ nothing to list twice.
 package commerce
 
 import (
-	"math"
 	"slices"
 )
 
@@ -87,25 +86,18 @@ func (c *MallCatalog) AddSilkPets() (listed, full int) {
 	if !SilkPetsEnabled() {
 		return 0, 0
 	}
-	next := map[MallAddress]int{}
-	for _, offer := range c.Offers {
-		tab := offer.MallAddress
-		tab.Slot = 0
-		next[tab] = max(next[tab], int(offer.Slot)+1)
-	}
+	next := newTabSlots(c.Offers)
 	for _, offer := range slices.Clone(c.Offers) {
 		price := silkPetPrice(offer)
 		if price == 0 {
 			continue
 		}
-		tab := offer.MallAddress
-		tab.Slot = 0
-		if next[tab] > math.MaxUint8 {
+		address, free := next.take(offer.MallAddress)
+		if !free {
 			full++
 			continue
 		}
-		offer.Slot = uint8(next[tab])
-		next[tab]++
+		offer.MallAddress = address
 		offer.PackageID ^= silkPetPackageMask
 		offer.HonorPrice, offer.GoldPrice = 0, 0
 		offer.Silk, offer.CurrencyMask = price, 2

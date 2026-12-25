@@ -644,6 +644,28 @@ var Settings = []Setting{
 	{Env: "SRO_TRANSPORT_SHOP_TIERS", NomadVar: "transport_shop_tiers", Default: "off", Catalogue: true, Origin: OriginCustom},
 	{Env: "SRO_BETA_STYLE_SHOP", NomadVar: "beta_style_shop", Default: "off", Validation: ValueSwitch, Catalogue: true, Origin: OriginCustom},
 	{Env: "SRO_MALL_SILK_PETS", NomadVar: "mall_silk_pets", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Port-only, custom: the operator's own Item Mall, a file of prices
+	// (commerce/malloverrides.go), and Silk credited by an outside program
+	// (game/walletcredits; the second is a path, not the token). Empty is off.
+	{Env: "SRO_MALL_OVERRIDES", NomadVar: "mall_overrides", Default: "", Catalogue: true, Origin: OriginCustom},
+	{Env: "SRO_WALLET_CREDITS_URL", NomadVar: "wallet_credits_url", Default: "", Origin: OriginCustom},
+	{Env: "SRO_WALLET_CREDITS_TOKEN_FILE", NomadVar: "wallet_credits_token_file", Default: "", Origin: OriginCustom},
+	// Port-only, custom: the shard's own store page and the program behind it (game/storecall).
+	{Env: "SRO_STORE_PAGE", NomadVar: "store_page", Default: "", Origin: OriginCustom},
+	{Env: "SRO_STORE_URL", NomadVar: "store_url", Default: "", Origin: OriginCustom},
+	// Port-only, custom: the characters' decorations and their pictures (game/decor).
+	{Env: "SRO_DECOR_URL", NomadVar: "decor_url", Default: "", Origin: OriginCustom},
+	{Env: "SRO_DECOR_BOOK", NomadVar: "decor_book", Default: "", Origin: OriginCustom},
+	// Port-only, custom: who may take mall goods for nothing (game/freegoods).
+	{Env: "SRO_FREE_GOODS_URL", NomadVar: "free_goods_url", Default: "", Origin: OriginCustom},
+	// Port-only, custom: free Silk apart from paid Silk (commerce/paidsilk.go).
+	// Turning it on moves all Silk held into Bonus Silk, once and for good.
+	{Env: "SRO_PAID_SILK", NomadVar: "paid_silk", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Port-only, custom: goods for a new character, pickup pets without an
+	// expiry, and a market without Silk.
+	{Env: "SRO_STARTER_GIFTS", NomadVar: "starter_gifts", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_PICKUP_PETS_PERMANENT", NomadVar: "pickup_pets_permanent", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_MARKET_GOLD_ONLY", NomadVar: "market_gold_only", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_CHOICE", NomadVar: "magic_pop_choice", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_DIRECT_TRADE", NomadVar: "magic_pop_direct_trade", Default: "off", Origin: OriginCustom},
 	// Player vote, 2026-12-24: a Seal of Sun won from Magic POP is

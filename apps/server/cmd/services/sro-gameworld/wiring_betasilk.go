@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -53,6 +54,7 @@ func composeBetaSilk(authorityStore *store.Store, deps *enterworld.Deps) (*actio
 		return nil, nil, err
 	}
 	betaSilk.Presence = presence
+	betaSilk.PaidSilk = commerce.PaidSilkFromEnv()
 	if presence {
 		log.Infof("item mall: beta silk runs at a quarter without a person present (%s)", action.EnvBetaSilkPresence)
 	}

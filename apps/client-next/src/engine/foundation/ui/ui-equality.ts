@@ -129,6 +129,15 @@ export function retainUiQuads( last: readonly UiQuad[] | undefined, next: UiQuad
 }
 /*
 ================
+sameSheet
+================
+*/
+function sameSheet( x: UiQuad["sheet"], y: UiQuad["sheet"] ): boolean {
+	return x === y || !!x && !!y && x.columns === y.columns && x.rows === y.rows && x.frames === y.frames &&
+			x.seconds === y.seconds && x.tinted === y.tinted;
+}
+/*
+================
 sameUiQuad
 ================
 */
@@ -138,6 +147,7 @@ export function sameUiQuad( x: UiQuad, y: UiQuad ): boolean {
 		x.occlusion !== y.occlusion || x.sampling !== y.sampling || x.texture !== y.texture || x.layer !== y.layer ||
 		!Object.is( x.depth, y.depth ) || !Object.is( x.rotation, y.rotation ) || !Object.is( x.uvTurn, y.uvTurn ) ||
 		!x.tiled !== !y.tiled || !x.additive !== !y.additive || x.fx !== y.fx ||
+		!sameSheet( x.sheet, y.sheet ) ||
 		!Object.is( x.alphaCutoff, y.alphaCutoff ) || x.characterAnchor !== y.characterAnchor ||
 		x.portraitGid !== y.portraitGid ||
 		!tuple( x.rect, y.rect ) || !tuple( x.uv, y.uv ) || !tuple( x.color, y.color ) ||
@@ -227,7 +237,7 @@ export function sameUiSemantics( a: UiSemantics, b: UiSemantics ): boolean {
 		a.loadingProgress !== b.loadingProgress || a.loadingError !== b.loadingError ||
 		a.titleCredit !== b.titleCredit || !sameFeatureMenu( a.featureMenu, b.featureMenu ) ||
 		!tuple( a.hudCorner, b.hudCorner ) || a.hudToolsTop !== b.hudToolsTop ||
-		a.hudToolsHidden !== b.hudToolsHidden ||
+		a.hudToolsHidden !== b.hudToolsHidden || a.storePage !== b.storePage ||
 		a.attendanceNotice?.id !== b.attendanceNotice?.id || a.attendanceNotice?.text !== b.attendanceNotice?.text ||
 		a.controls.length !== b.controls.length
 	) return false;

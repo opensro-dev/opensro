@@ -135,6 +135,10 @@ export interface UiQuad {
 	// staff nameplate (staff-nameplate.ts), animated by the device from its
 	// own clock, so the retained interface never rebuilds for it.
 	readonly fx?: UiQuadFx;
+	// Port-only, custom (decor.ts): the texture is a sheet of pictures the device
+	// plays from the same clock. uv is within one picture, color the tint, and
+	// its alpha a quarter of the gain (decor-layout.ts SHEET_ALPHA_RANGE).
+	readonly sheet?: import("./decor").SheetLoop;
 	readonly characterAnchor?: number;
 	// A placed world label's row in the anchor table (UiAnchors,
 	// world-labels.ts): the UI vertex stage projects the anchor and adds
@@ -326,6 +330,8 @@ export interface UiSemantics {
 	 * carried. Absent: no button.
 	 */
 	readonly featureMenu?: readonly UiFeatureMenuEntry[];
+	/** Port-only, custom (SRO_STORE_PAGE): the shard's open store page. Absent: closed. */
+	readonly storePage?: import("./store-page").StorePageView;
 	/** Port-only, custom (wave 1 slice 9): an earned attendance tier's notice. Absent: none. */
 	readonly attendanceNotice?: UiAttendanceNotice;
 	readonly hudCorner?: UiRect;
@@ -353,6 +359,7 @@ UiEvent
 */
 export type UiEvent =
 	| { kind: "whisper-target"; gid: number; }
+	| { kind: "store-page"; action: import("./store-page").StorePageAction; }
 	| { kind: "world-select"; gid: number; }
 	| { kind: "player-menu"; gid: number; x: number; y: number; }
 	| {

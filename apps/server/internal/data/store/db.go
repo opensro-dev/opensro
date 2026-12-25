@@ -397,6 +397,9 @@ type loadedDB struct {
 	// binary's, newer inside the read window (StoreReadHeadroom).
 	version int
 	layout  int
+	// layoutFence is what the stored stamp stands above layout
+	// (layout_fence.go).
+	layoutFence int
 	// halloweenSeeded reports the meta plane was derived at this load
 	// (no halloweenBoxes row: seedHalloweenBoxes over the legacy
 	// counts), so its bytes are not the disk's until a commit writes

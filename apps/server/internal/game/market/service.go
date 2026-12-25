@@ -165,6 +165,10 @@ filters need the item references), and cuts one page.
 ================
 */
 func (s *Service) Search(q publicstats.MarketSearch) (publicstats.MarketListingsResponse, error) {
+	// A gold-only market shows nothing nobody can buy.
+	if Rules().GoldOnly {
+		q.Currency = domain.MarketGold
+	}
 	listings, err := s.Store.MarketOpenListings(domain.MarketQuery{Division: s.Division, Currency: q.Currency, Limit: searchScan})
 	if err != nil {
 		return publicstats.MarketListingsResponse{}, err
@@ -861,5 +865,5 @@ rulesView
 func rulesView() publicstats.MarketRulesView {
 	rules := Rules()
 	return publicstats.MarketRulesView{FeePercent: rules.FeePercent, DurationMs: rules.DurationMs, OpenCap: rules.OpenCap,
-		OfferCap: rules.OfferCap}
+		OfferCap: rules.OfferCap, GoldOnly: rules.GoldOnly}
 }

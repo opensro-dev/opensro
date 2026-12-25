@@ -814,7 +814,7 @@ func (b *forgeBuilder) forgeSummon(now time.Time) (*domain.CharacterCOS, bool) {
 			minutes <= 0 || minutes > math.MaxInt32/60 || math.Trunc(minutes) != minutes {
 			return nil, false
 		}
-		summon.RentalExpiresAtUnix = now.Unix() + int64(minutes)*60
+		summon.RentalExpiresAtUnix = b.rt.pickupLease(now.Unix(), int64(minutes))
 	}
 	if b.spec.petNameSet {
 		summon.Name = b.spec.petName

@@ -19,9 +19,20 @@ import (
 /*
 ================
 buyerMall
+
+The catalogue at this buyer's own prices.
 ================
 */
 func (rt *Runtime) buyerMall(division string, c *domain.Character) *commerce.MallCatalog {
+	return rt.withFreeGoods(c, rt.limitedMall(division, c))
+}
+
+/*
+================
+limitedMall
+================
+*/
+func (rt *Runtime) limitedMall(division string, c *domain.Character) *commerce.MallCatalog {
 	if rt.storageAuthority == nil {
 		return rt.mallCatalog
 	}

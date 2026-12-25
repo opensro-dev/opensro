@@ -12,7 +12,13 @@ every field reads as the Runtime's own (rt.GachaEarnSources).
 */
 package action
 
-import "opensro.online/server/internal/game/item/commerce"
+import (
+	"sync"
+	"sync/atomic"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/commerce"
+)
 
 /*
 ================
@@ -41,6 +47,24 @@ type earnRules struct {
 	// the rule moves to honor and gold (commerce/mallhonorrule.go); the
 	// zero value moves none.
 	MallSilkRate commerce.MallSilkRate
+	// MallOverrides are the operator's own mall prices
+	// (SRO_MALL_OVERRIDES, commerce/malloverrides.go). Nil is native.
+	MallOverrides commerce.MallOverrides
+	// PaidSilk is SRO_PAID_SILK: Silk is only bought, free Silk is Bonus
+	// Silk (commerce/paidsilk.go). False keeps the three balances.
+	PaidSilk bool
+	// FreeGoods says whether an account may take each Silk good once for
+	// nothing (SRO_FREE_GOODS_URL, itemmall_free.go). Nil is off.
+	FreeGoods func(accountID string) bool
+	// FreeGoodsTaken is the store's word on what the account took already
+	// (data/store/mallfreegoods.go). It is set wherever FreeGoods is.
+	FreeGoodsTaken func(character *domain.Character) (map[string]bool, error)
+	// StoreCaller is the program behind the shard's store page
+	// (SRO_STORE_URL, storecall.go); nil is off. storeCalls holds the
+	// accounts with a question running, storeCallCount how many run.
+	StoreCaller    StoreCaller
+	storeCalls     sync.Map
+	storeCallCount atomic.Int32
 	// earnCaps counts the matches' capped item grants per honor day
 	// (earn_daily_caps.go); the zero value is ready.
 	earnCaps earnDailyCaps

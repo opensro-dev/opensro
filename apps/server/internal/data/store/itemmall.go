@@ -174,7 +174,7 @@ func (s *Store) PurchaseMall(character *domain.Character, cost domain.MallBalanc
 	}
 	var receipt *domain.AccountStorage
 	if cost.Limit != (domain.MallLimit{}) {
-		earnedShort := cost.Limit.Key != domain.BasicPickupScroll && cost.Silk > balance.EarnedSilk
+		earnedShort := !s.paidSilk && cost.Limit.Key != domain.BasicPickupScroll && cost.Silk > balance.EarnedSilk
 		if cost.Limit.Days == 0 || cost.Limit.Key == "" || cost.Silk == 0 || earnedShort || cost.GiftSilk != 0 || cost.Points != 0 {
 			return balance, domain.MallInsufficientCurrency{}
 		}
@@ -260,6 +260,12 @@ ON CONFLICT(account_id) DO UPDATE SET silk = excluded.silk, gift_silk = excluded
 		if err := insertSilkHistoryEarnedTx(tx.Tx, seq, earnedTaken); err != nil {
 			return err
 		}
+		if err := s.noteSilkGoodTx(tx.Tx, seq, cost.Good); err != nil {
+			return err
+		}
+	}
+	if err := takeMallFreeGoodTx(tx.Tx, character.AccountID, cost.FreeGood, s.now().UnixMilli()); err != nil {
+		return err
 	}
 	if receipt != nil {
 		if err := writeAccountStorageTx(tx.Tx, character.AccountID, *receipt); err != nil {

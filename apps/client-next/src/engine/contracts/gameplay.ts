@@ -515,6 +515,8 @@ export type GameplayCommand =
 	| { readonly kind: "shop-repair"; readonly mode: 1 | 2; readonly slot: number; }
 	| import("./item-process").ItemProcessCommand
 	| { readonly kind: "mall-open"; }
+	// Port-only, custom (SRO_STORE_URL): the store page asks the shard's own program.
+	| { readonly kind: "store-call"; readonly id: number; readonly body: string; }
 	| {
 		readonly kind: "mall-buy";
 		readonly request: import("@/engine/foundation/gameplay/item-mall-wire").MallPurchase;
@@ -523,6 +525,8 @@ export type GameplayCommand =
 		readonly kind: "mall-silk-inquire";
 		readonly period: number;
 		readonly list: import("./item-mall").MallSilkList;
+		// The rows with their currency and good (port-only, SRO_PAID_SILK).
+		readonly detail?: boolean;
 	}
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): one consignment market request.
 	| { readonly kind: "market"; readonly request: import("./market").MarketRequest; }
@@ -1145,6 +1149,7 @@ export interface GameplayState extends MoverPublication {
 	readonly petRecipientBuffs?: readonly PetRecipientBuffs[];
 	readonly itemMall?: import("./item-mall").MallState;
 	readonly itemMallSilkHistory?: import("./item-mall").MallSilkHistoryState;
+	readonly storeReply?: import("./store-page").StorePageReply;
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment market's view.
 	readonly market?: import("./market").MarketState;
 	readonly betaPlayers?: readonly BetaMapPlayer[];
@@ -1155,6 +1160,8 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#3358): the shown Contributor character names
 	// (contributor-titles.ts), under SRO_CONTRIBUTOR_TITLES.
 	readonly contributorTitles?: readonly string[];
+	// Port-only, custom (SRO_DECOR_URL): what the online characters wear.
+	readonly decor?: import("./decor").DecorRoster;
 	// Port-only (staff-roster.ts): the staff roster and this character's
 	// capability bits; absent or empty on a shard without staff.
 	readonly staffRoster?: readonly import("@/engine/foundation/gameplay/staff-roster").StaffRosterEntry[];
@@ -1299,6 +1306,8 @@ export interface GameplayState extends MoverPublication {
 	// The server's port-only SRO_CONSIGNMENT market, published at world entry:
 	// the storage keeper's menu offers it (market-window.ts); absent is off.
 	readonly consignment?: boolean;
+	// Port-only, custom (SRO_STORE_PAGE): the shard's own store page, which F10 opens.
+	readonly storePage?: string;
 	// The server's port-only SRO_MAIN_MENU, published at world entry: the
 	// Features menu lists Achievements, Changelog and the Event Calendar
 	// (with the Experimental row); absent is off (#4962).

@@ -101,6 +101,8 @@ export interface WorldMaterial {
 	readonly shaderDiffuse?: boolean;
 	/** Native stage-0 colour/alpha ops (effects B153A0, BSR material modifiers CRTModMtrl_BeginStates). */
 	readonly textureStage?: import("@/engine/foundation/rendering/texture-stage").TextureStage;
+	/** Port-only, custom: a weapon's light, drawn by its own shader variant (weapon-light.ts). */
+	readonly lightStrip?: boolean;
 }
 /*
 ================

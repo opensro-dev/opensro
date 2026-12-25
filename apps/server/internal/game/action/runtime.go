@@ -1082,6 +1082,9 @@ type Runtime struct {
 	// configured pages, each kind on its own (companion inventorypages.go;
 	// port-only, not native; owner 2026-11-07). Zero is native.
 	PetInventoryPages companion.PetInventoryPages
+	// PickupPetsPermanent ends no pickup pet's lease
+	// (SRO_PICKUP_PETS_PERMANENT, pickuplease.go). False is native.
+	PickupPetsPermanent bool
 	// Port-only: DB chance per ordinary equipment drop or eligible Unique bonus seal.
 	PetGearDropFactor float64
 	PetGearAffixes    []companion.AffixDef

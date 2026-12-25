@@ -94,7 +94,7 @@ Strictly decode a history answer. Version 1 is the shipped frame:
 exactly period, rows, total and version, and it belongs to the Buying
 list. Version 2 (#3916) adds the list the answer belongs to, exactly
 list, period, rows, total and version. Each row is exactly at and
-charged. The caller drops answers that do not match the outstanding
+charged. Version 3 is silkDetail's. The caller drops answers that do not match the outstanding
 inquiry.
 ================
 */
@@ -105,6 +105,7 @@ function decodeSilkHistory( payload: Uint8Array ): MallSilkHistoryState {
 	const keys = Object.keys( row ).sort().join( "," );
 	const uint = ( value: unknown ) =>
 		typeof value === "number" && Number.isInteger( value ) && value >= 0 && value <= MAX_BALANCE;
+	if ( row.version === 3 ) return silkDetail( row );
 	const listed = row.version === 2;
 	if (
 		(listed ? keys !== "list,period,rows,total,version" : keys !== "period,rows,total,version") ||
@@ -123,6 +124,38 @@ function decodeSilkHistory( payload: Uint8Array ): MallSilkHistoryState {
 	} );
 	const list = listed ? row.list as MallSilkList : "buy";
 	return { list, period: row.period as number, total: row.total as number, rows, pending: false };
+}
+
+/*
+================
+silkDetail
+
+A version-3 answer (port-only, SRO_PAID_SILK): each movement with its two
+Silks and, for a purchase, its good. It has no total; the store shows none.
+================
+*/
+function silkDetail( row: Record<string, unknown> ): MallSilkHistoryState {
+	const list = row.list, period = row.period as number;
+	const uint = ( value: unknown ) => Number.isInteger( value ) && (value as number) >= 0;
+	if (
+		list !== "buy" && list !== "receive" || !uint( period ) || period >= SILK_HISTORY_PERIODS ||
+		!Array.isArray( row.rows ) || row.rows.length > SILK_HISTORY_MAX_ROWS
+	) throw Error( "Invalid silk history" );
+	const rows = (row.rows as Record<string, unknown>[]).map( use => {
+		const { at, silk, giftSilk, good, quantity } = use ?? {};
+		if (
+			!uint( at ) || !uint( silk ) || !uint( giftSilk ) || good !== undefined && typeof good !== "string" ||
+			quantity !== undefined && !uint( quantity )
+		) throw Error( "Invalid silk history" );
+		return {
+			at: at as number,
+			charged: (silk as number) + (giftSilk as number),
+			giftSilk: giftSilk as number,
+			good: good as string | undefined,
+			quantity: quantity as number | undefined
+		};
+	} );
+	return { list, period, total: rows.reduce( ( sum, use ) => sum + use.charged, 0 ), rows, pending: false };
 }
 
 /*
@@ -148,6 +181,21 @@ export function createMall() {
 	// unpends it.
 	let silk: MallSilkHistoryState | undefined;
 	let silkDeadline = 0;
+
+	/*
+	================
+	pushed
+
+	A list the server sent unasked, because what this account may take for
+	nothing changed. It answers no request, so the request, the revision and
+	an error on screen stay. With no list open there is nothing to update.
+	================
+	*/
+	function pushed( next: MallState ) {
+		if ( !state ) return;
+		const { pending, revision, error, pushes = 0 } = state;
+		state = { ...next, pending, revision, error, pushes: pushes + 1 };
+	}
 
 	return {
 		/*
@@ -199,6 +247,11 @@ export function createMall() {
   ================
   */
 		projection( payload: Uint8Array ): unknown {
+			const decoded = mallProjection( payload );
+			if ( decoded.pushed ) {
+				pushed( decoded.state );
+				return undefined;
+			}
 			// A projection answers the one outstanding request. One that
 			// arrives when no request is outstanding - a scene reset at
 			// the next bootstrap retired it, or a resume re-delivered an
@@ -210,7 +263,6 @@ export function createMall() {
 			// Timeout has already requested a bootstrap. A late reply cannot
 			// settle the old request or turn recovery into a fatal packet.
 			if ( expired ) return undefined;
-			const decoded = mallProjection( payload );
 			if ( decoded.error !== undefined ) {
 				// The entering refusal retires a catalogue request with
 				// its reason shown. A purchase waits on its own receipt
@@ -301,7 +353,7 @@ export function createMall() {
   screen while it pends.
   ================
   */
-		inquireSilkHistory( period: number, list: MallSilkList, now: number ) {
+		inquireSilkHistory( period: number, list: MallSilkList, now: number, detail = false ) {
 			if ( !Number.isInteger( period ) || period < 0 || period >= SILK_HISTORY_PERIODS ) {
 				throw Error( "Invalid silk history period" );
 			}
@@ -309,7 +361,9 @@ export function createMall() {
 			const keep = silk?.period === period && silk?.list === list ? silk : undefined;
 			silk = { list, period, total: keep?.total ?? 0, rows: keep?.rows ?? [], pending: true };
 			silkDeadline = now + REQUEST_TIMEOUT_MS;
-			const payload = new TextEncoder().encode( JSON.stringify( { period, list } ) );
+			const payload = new TextEncoder().encode(
+				JSON.stringify( detail ? { period, list, detail } : { period, list } )
+			);
 			return { opcode: MALL_SILK_HISTORY_CONTROL, payload };
 		},
 		/*

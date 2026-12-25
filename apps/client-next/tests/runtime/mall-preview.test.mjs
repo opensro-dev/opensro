@@ -124,6 +124,29 @@ test("mannequin replaces one avatar family without mutating equipment and retain
 	assert.ok( f.assemblies.at( -1 ).parts.some( p => p.model === "garment-1" ) );
 });
 
+test("the piece tried on last is seen: what hides it comes off and is named", () => {
+	const f = fixture(), { equipment } = f.frame.dress;
+	const BACK = 1024, WINGED = 1, WINGS = 3;
+	Object.assign( equipment[WINGED], { visualMask: BACK } );
+	Object.assign( equipment[WINGS], { avatarSlot: 2, visualMask: BACK, visualPriority: 90 } );
+	const shown = items => {
+		f.owner.request( items );
+		f.owner.step( f.frame, f.resources, f.renderer );
+		return f.assemblies.at( -1 ).parts.map( p => p.model ).filter( name => /garment-\d/.test( name ) );
+	};
+	// The player's own dress has wings of its own, which hide the tried pair.
+	assert.deepEqual( shown( [] ), [ "garment-1" ] );
+	assert.equal( f.owner.state().clash, undefined );
+	assert.deepEqual( shown( [ WINGS ] ), [ "garment-3" ] );
+	assert.equal( f.owner.state().clash, WINGED );
+	assert.deepEqual( shown( [ WINGED, WINGS ] ), [ "garment-3" ] );
+	assert.deepEqual( shown( [ WINGS, WINGED ] ), [ "garment-1" ] );
+	assert.equal( f.owner.state().clash, WINGS );
+	assert.deepEqual( shown( [ WINGS, 2 ] ).sort(), [ "garment-2", "garment-3" ] );
+	assert.equal( f.owner.state().clash, undefined );
+	assert.deepEqual( f.owner.state().sockets, { 1: 1, 2: 1, 3: 2, 4: 1 } );
+});
+
 test("the mannequin names the sources its try-on waits on, and none once it closes (#5919)", () => {
 	const f = fixture();
 	assert.deepEqual( f.owner.plannedPaths(), [], "a closed mannequin names nothing" );

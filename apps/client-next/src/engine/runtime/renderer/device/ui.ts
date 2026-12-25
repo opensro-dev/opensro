@@ -9,6 +9,7 @@ resourceRevision so no retained bind group can refer to a retired texture.
 ===========================================================================
 */
 import type { UiAnchors, UiScene, UiQuad, UiUploads } from "@/engine/contracts/ui";
+import { SHEET_ALPHA_RANGE } from "@/engine/foundation/ui/decor-layout";
 import { ANCHOR_CHARACTER, ANCHOR_DAMAGE, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
 import { createUiAnchors } from "./ui-anchors";
 import type { UiDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
@@ -37,6 +38,10 @@ const STAFF_FX_CODE: Readonly<Record<NonNullable<UiQuad["fx"]>, number>> = {
 	"staff-aura": 1,
 	"staff-spark": 2
 };
+// The same slot's codes for a sheet of pictures (UiQuad.sheet), as it is and
+// tinted. Its columns, rows, frames and seconds ride in the right colour.
+const SHEET_CODE = 3;
+const TINTED_SHEET_CODE = 4;
 // The clock the shader reads wraps here, so an f32 keeps its fraction.
 const FX_CLOCK_WRAP_SECONDS = 3600;
 // Resident UI texture bytes the slots may hold together.
@@ -54,6 +59,29 @@ const HUD_GAP_FLOATS = 2048, MAX_RANGE_SPLITS = 3;
 const RECORD_DEPTH = 23;
 const FLOAT_BYTES = 4;
 // Device-owned UI resources. Stable instance storage and draw bundles survive data edits.
+/*
+================
+layerCode
+
+The number the shader knows a quad's animated layer by; 0 for a plain quad.
+================
+*/
+function layerCode( { fx, sheet }: UiQuad ): number {
+	if ( sheet ) return sheet.tinted ? TINTED_SHEET_CODE : SHEET_CODE;
+	return fx ? STAFF_FX_CODE[fx] : 0;
+}
+
+/*
+================
+rightLane
+
+The record's last four floats: a sheet's measures, or the right colour.
+================
+*/
+function rightLane( { sheet, rightColor, color }: UiQuad ): readonly number[] {
+	return sheet ? [ sheet.columns, sheet.rows, sheet.frames, sheet.seconds ] : rightColor ?? color;
+}
+
 /*
 ================
 createUiResources
@@ -100,6 +128,9 @@ struct Quad {
 // through (ui-anchors.ts, world-labels.ts).
 @group(0) @binding(5) var<storage, read> anchors: array<vec4f>;
 @group(0) @binding(6) var<uniform> view: mat4x4f;
+const SHEET = ${SHEET_CODE}.0;
+const TINTED_SHEET = ${TINTED_SHEET_CODE}.0;
+const SHEET_ALPHA_RANGE = ${SHEET_ALPHA_RANGE}.0;
 const ANCHOR_HIDDEN = ${ANCHOR_HIDDEN}u;
 const ANCHOR_CHARACTER = ${ANCHOR_CHARACTER}u;
 const ANCHOR_DAMAGE = ${ANCHOR_DAMAGE}u;
@@ -125,8 +156,55 @@ struct Out {
 	@location(11) @interpolate(flat) padded: f32,
 	// The staff nameplate layer (0 none, 1 aura, 2 spark) and the
 	// device clock in seconds; the fragment stage has no viewport binding.
-	@location(12) @interpolate(flat) fx: vec2f
+	@location(12) @interpolate(flat) fx: vec2f,
+	// A sheet's columns, rows, frames and seconds.
+	@location(13) @interpolate(flat) sheet: vec4f
 };
+
+/*
+================
+sheetPicture
+
+Port-only (contracts/decor.ts): one picture of a sheet at uv, the mean of four
+points of the output pixel, which is d of the picture's texels wide. The colour
+comes back premultiplied; no point reaches the neighbouring picture.
+================
+*/
+fn sheetPicture( index: f32, sheet: vec4f, uv: vec2f, d: vec2f ) -> vec4f {
+	let picture = vec2f( textureDimensions( tex ) ) / sheet.xy;
+	// Whole numbers: a device may round 6.0 / 6.0 down, and look past the sheet.
+	let number = u32( index );
+	let columns = u32( sheet.x );
+	let cell = vec2f( vec2u( number % columns, number / columns ) );
+	var sum = vec4f( 0 );
+	for ( var tap = 0; tap < 4; tap++ ) {
+		let corner = vec2f( f32( tap % 2 ), f32( tap / 2 ) ) - 0.5;
+		let at = clamp( uv + corner * 0.5 * d / picture, 0.5 / picture, 1 - 0.5 / picture );
+		let texel = textureSampleLevel( tex, samp, ( cell + at ) / sheet.xy, 0 );
+		sum += vec4f( texel.rgb * texel.a, texel.a );
+	}
+	return sum / 4;
+}
+
+/*
+================
+sheetColor
+
+Port-only (contracts/decor.ts): the sheet at this time, between two of its
+pictures. A tinted one holds shares: of white, of the tint, and of the tint
+with its channels turned.
+================
+*/
+fn sheetColor( sheet: vec4f, uv: vec2f, d: vec2f, clock: f32, tint: vec4f, tinted: bool ) -> vec4f {
+	let time = fract( clock / sheet.w ) * sheet.z;
+	let frame = min( floor( time ), sheet.z - 1 );
+	let now = sheetPicture( frame, sheet, uv, d );
+	let next = sheetPicture( select( frame + 1, 0, frame + 1 >= sheet.z ), sheet, uv, d );
+	let mixed = mix( now, next, fract( time ) );
+	let color = mixed.rgb / max( mixed.a, 1e-4 );
+	let dyed = min( color.r + tint.rgb * color.g + tint.brg * color.b, vec3f( 1 ) );
+	return vec4f( select( color, dyed, tinted ), min( mixed.a * tint.a * SHEET_ALPHA_RANGE, 1 ) );
+}
 
 /*
 ================
@@ -288,10 +366,12 @@ vs
 		opacity = anchor.w;
 	}
 	// effects.x packs the uv turn (0-3), NEAREST_FLAG (4), TILED_FLAG (8)
-	// and the staff nameplate layer times STAFF_FX_UNIT (16): 1 aura,
-	// 2 spark. viewport.w is the device clock in seconds.
+	// and an animated layer times STAFF_FX_UNIT (16): the staff nameplate's
+	// 1 aura and 2 spark, then a sheet (SHEET, TINTED_SHEET). viewport.w is
+	// the device clock in seconds.
 	let flags = u32( q.effects.x );
-	let fx = ( flags / 16 ) % 4;
+	let fx = flags / 16;
+	let isSheet = f32( fx ) >= SHEET;
 	let clock = viewport.w;
 	// A spark moves its whole quad (rect), so the edge pad and its discard
 	// below follow it instead of clipping it.
@@ -322,7 +402,7 @@ vs
 	let onGrid = viewport.z > 0 &&
 		all( abs( pixelsPerTexel - round( pixelsPerTexel ) ) < vec2f( SCALE_EPSILON ) ) &&
 		all( pixelsPerTexel > vec2f( 0.5 ) );
-	let padded = angle == 0 && all( rect.zw > vec2f( 0 ) ) && !onGrid;
+	let padded = !isSheet && angle == 0 && all( rect.zw > vec2f( 0 ) ) && !onGrid;
 	let pad = select( vec2f( 0 ), vec2f( EDGE_PAD ) / rect.zw, padded );
 	let c = corners[v] * ( 1 + 2 * pad ) - pad;
 	let local = ( c - 0.5 ) * rect.zw;
@@ -343,7 +423,8 @@ vs
 	}
 	o.uv = q.uv.xy + uv * q.uv.zw;
 	o.cutoff = q.effects.y;
-	o.color = mix( q.color, q.rightColor, clamp( c.x, 0.0, 1.0 ) );
+	o.color = select( mix( q.color, q.rightColor, clamp( c.x, 0.0, 1.0 ) ), q.color, isSheet );
+	o.sheet = select( vec4f( 1 ), q.rightColor, isSheet );
 	o.color.a *= opacity;
 	if ( fx == 2 ) {
 		o.color = vec4f( mix( staffHue( fract( base.x * 0.05 + clock * 0.5 ) ), vec3f( 1 ), 0.4 ), o.color.a * sparkLife );
@@ -375,8 +456,12 @@ fs
 	// A tiled quad repeats its texture: sample within one copy (fract), while
 	// t and its derivatives above keep the unwrapped, continuous uv.
 	let sampled = textureSample( tex, samp, select( i.uv, fract( i.uv ), i.tiled == 1 ) );
+	let masked = textureSample( maskTex, samp, i.maskUv ).a;
 	if ( any( i.point < i.clip.xy ) || any( i.point >= i.clip.xy + i.clip.zw ) ) {
 		discard;
+	}
+	if ( i.fx.x >= SHEET ) {
+		return sheetColor( i.sheet, i.uv, d / i.sheet.xy, i.fx.y, i.color, i.fx.x == TINTED_SHEET );
 	}
 	// One rule for every path that scales the retail bitmaps (the UI size
 	// slider, a fitted window, the region banner, display density), decided
@@ -411,7 +496,7 @@ fs
 	if ( color.a < i.cutoff ) {
 		discard;
 	}
-	var shaded = vec4f( color.rgb, color.a * textureSample( maskTex, samp, i.maskUv ).a );
+	var shaded = vec4f( color.rgb, color.a * masked );
 	if ( i.fx.x > 0 ) {
 		// The halo and the sparks are soft round glows, not squares; the
 		// halo, a steady gold, breathes.
@@ -533,7 +618,7 @@ fs
 		uploaded.set( changed, first );
 	}
 	const viewportValues = new Float32Array( 4 ), noMask = [ 0, 0, 1, 1 ] as const;
-	// Whether the packed scene holds a staff nameplate layer: only then does
+	// Whether the packed scene holds a staff nameplate layer or a sheet: only then does
 	// the clock move, so a scene without one writes no uniform per frame.
 	let animated = false;
 	/*
@@ -800,7 +885,7 @@ fs
 			animated = false;
 			for ( let quadIndex = 0, quadList = scene.quads; quadIndex < quadList.length; quadIndex++ ) {
 				const quad = quadList[quadIndex]!;
-				if ( quad.fx ) animated = true;
+				if ( quad.fx || quad.sheet ) animated = true;
 				const run = quad.run, count = run ? run.glyphs.length : 1;
 				if ( count === 0 ) continue;
 				// An absent image is not a solid-color primitive. Keep its draw absent until
@@ -868,13 +953,13 @@ fs
 					// Nearest quads carry NEAREST_FLAG in the turn slot (the shader's
 					// area sampling at fractional UI sizes reads it).
 					values[at + 20] = (quad.uvTurn ?? 0) + (quad.sampling === "nearest" ? NEAREST_FLAG : 0) +
-						(quad.tiled ? TILED_FLAG : 0) + (quad.fx ? STAFF_FX_CODE[quad.fx] * STAFF_FX_UNIT : 0);
+						(quad.tiled ? TILED_FLAG : 0) + layerCode( quad ) * STAFF_FX_UNIT;
 					values[at + 21] = quad.alphaCutoff ?? 0;
 					values[at + 22] = quad.rotation ?? 0;
 					values[at + RECORD_DEPTH] = quad.anchorSlot !== undefined ?
 						-(quad.anchorSlot + 1) :
 						quad.depth ?? 0;
-					values.set( quad.rightColor ?? quad.color, at + 24 );
+					values.set( rightLane( quad ), at + 24 );
 					for ( let k = at; k < at + UI_RECORD_FLOATS; k++ ) {
 						if ( values[k] !== uploaded[k] ) {
 							// Labels and damage often bracket a large, unchanged HUD.

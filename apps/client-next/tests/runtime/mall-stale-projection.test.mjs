@@ -155,3 +155,24 @@ test("the entering refusal never retires a purchase", () => {
 	mall.acknowledge( RECEIPT, [ 13 ] );
 	assert.equal( mall.state()?.silk, 280 );
 });
+
+test("a pushed list updates the mall and answers no request", () => {
+	const mall = createMall();
+	const free = { ...catalogue().offers[0], packageId: 20001, silk: 0, worth: 20 };
+	const push = json( { ...catalogue(), offers: [ free ], pushed: true } );
+	assert.equal( mall.projection( push ), undefined );
+	assert.equal( mall.state(), undefined, "nothing is open yet" );
+	mall.open( 0 );
+	mall.projection( json( catalogue() ) );
+	const { revision } = mall.state();
+	mall.projection( push );
+	assert.deepEqual( [ mall.state().offers[0].worth, mall.state().pushes ], [ 20, 1 ] );
+	assert.equal( mall.state().revision, revision, "no purchase takes it for its answer" );
+	mall.projection( json( { ...catalogue(), pushed: true } ) );
+	mall.purchase( PURCHASE, 10 );
+	mall.projection( push );
+	assert.equal( mall.pending(), true, "the purchase still waits for its own answer" );
+	assert.equal( mall.state().pending, true );
+	mall.reject( new Uint8Array( [ 2, 1 ] ) );
+	assert.equal( mall.state().offers[0].worth, 20 );
+});

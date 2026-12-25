@@ -120,6 +120,8 @@ export interface ActorOwner {
 			{ key: string; started: number; stoppedAt: number | undefined; set: string; id: number; }
 		>[];
 	};
+	// Port-only, custom: the sheets of what characters wear (contracts/decor.ts).
+	readonly decor?: import("@/engine/contracts/decor").DecorPictures;
 	readonly entityLod: {
 		crowded(): boolean;
 		distance( gid: number ): number;

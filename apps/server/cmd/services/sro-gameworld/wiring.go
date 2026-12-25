@@ -28,11 +28,14 @@ import (
 	"opensro.online/server/internal/cluster/shard"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/decor"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/freegoods"
 	"opensro.online/server/internal/game/moderation"
 	livepresence "opensro.online/server/internal/game/social"
 	"opensro.online/server/internal/game/social/chatlog"
 	"opensro.online/server/internal/game/tunables"
+	"opensro.online/server/internal/game/walletcredits"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/census"
 	"opensro.online/server/internal/platform/connjournal"
@@ -89,6 +92,12 @@ type gameWorldApplication struct {
 	connJournal *connjournal.Journal
 	// economy is the staff economy view's aggregates (port-only); nil off.
 	economy *economy.Service
+	// walletCredits reads outside Silk credits (port-only); nil off.
+	walletCredits *walletcredits.Feed
+	// decor reads the characters' decorations (port-only); nil off.
+	decor *decor.Book
+	// freeGoods reads who may take goods for nothing (port-only); nil off.
+	freeGoods *freegoods.List
 	// ledgers are the port-only shard ledgers: the seal board and job
 	// honor (wiring_ledgers.go).
 	ledgers shardLedgers
@@ -466,6 +475,16 @@ func newGameWorldApplication(
 		return nil, fmt.Errorf("gear exchange: %w", err)
 	}
 	gameplay.wireChristmasGiftReport(application)
+	// Before register, which installs the tick that sends them (port-only,
+	// wiring_decor.go).
+	application.decor, err = composeDecor(gameplay)
+	if err != nil {
+		return nil, fmt.Errorf("decorations: %w", err)
+	}
+	application.freeGoods, err = composeFreeGoods(gameplay, authority.store, ownedShard.ID)
+	if err != nil {
+		return nil, fmt.Errorf("free goods: %w", err)
+	}
 	if err := gameplay.register(ts.Hub, authority.loadQuests); err != nil {
 		return nil, fmt.Errorf("gameplay wiring: %w", err)
 	}
@@ -515,6 +534,9 @@ func newGameWorldApplication(
 	// GM and operator silk grants (operator tooling): the account wallet, and
 	// one history event per committed grant.
 	gameplay.items.SilkWallet = authority.store
+	if err := usePaidSilk(gameplay.items.PaidSilk, gameplay.items.MallOverrides, authority.store); err != nil {
+		return nil, err
+	}
 	gameplay.items.RecordSilkGrant = func(grant action.SilkGrant) { journal.Record(silkGrantEvent(grant)) }
 	// Crest uploads and staff removals (#2282): the crest store over
 	// the marks directory, and one audit event per committed change.
@@ -532,6 +554,11 @@ func newGameWorldApplication(
 	// The consignment market's in-game window (#3529; port-only, not
 	// native, SRO_CONSIGNMENT): the desk the website's routes use.
 	wireGameMarket(gameplay, ts.Hub, authority.store, ownedShard.ID)
+	// Outside Silk credits (port-only, wiring_walletcredits.go).
+	application.walletCredits, err = composeWalletCredits(gameplay, authority.store, ownedShard.ID)
+	if err != nil {
+		return nil, fmt.Errorf("wallet credits: %w", err)
+	}
 	// A finished Halloween window's boxes leave characters who never
 	// enter again, before admission opens (#3587).
 	sweepExpiredHalloweenBoxes(authority.store, gameplay.items)
@@ -631,6 +658,9 @@ func (application *gameWorldApplication) Run(ctx context.Context) error {
 	application.ledgers.run(group, groupContext)
 	application.goMarketExpiry(groupContext, group)
 	application.goReferralSweep(groupContext, group)
+	application.goWalletCredits(groupContext, group)
+	application.goDecor(groupContext, group)
+	application.goFreeGoods(groupContext, group)
 	if application.mutes != nil {
 		group.Go(func() error {
 			runBookReaper(groupContext, application.mutes, "chat mute")

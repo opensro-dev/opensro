@@ -7,6 +7,36 @@
 			"functions": [ "has" ]
 		},
 		{
+			"consumer": "src/engine/foundation/animation/equipment-appearance.ts",
+			"provider": "src/engine/runtime/decor/decor.ts",
+			"functions": [ "at" ]
+		},
+		{
+			"consumer": "src/engine/foundation/decor/decor-of.ts",
+			"provider": "src/engine/runtime/decor/decor.ts",
+			"functions": [ "lights" ]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/decor-layout.ts",
+			"provider": "src/engine/runtime/decor/decor.ts",
+			"functions": [ "badge", "board", "layout", "plate" ]
+		},
+		{
+			"consumer": "src/engine/runtime/decor/decor.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [ "setUiTexture" ]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/decor/decor.ts",
+			"functions": [ "dispose" ]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/decor/decor.ts",
+			"functions": [ "open" ]
+		},
+		{
 			"consumer": "src/engine/runtime/characters/characters.ts",
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": [
@@ -6361,6 +6391,36 @@
 				"v1696Copy"
 			],
 			"reason": "The temple window's text helper reads captions through the later text lookup ui.ts lends it."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/store-page-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
+			"functions": [ "isOpen", "close", "wearableItems", "avatarSockets", "clash", "dressable", "previewRequest", "choose", "edit", "purchase", "problem", "cancel", "dismissProblem", "takeOff", "wear", "previewGid" ],
+			"reason": "store-page-hud.ts sells through the mall's own rules, lent by ui.ts through StorePageHudDeps."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/store-page-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [ "step", "dispose" ],
+			"reason": "The store page's hook loads its icons with a loader ui.ts makes for it."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/resources/resources.ts",
+			"provider": "src/engine/runtime/ui/hud/store-page-hud.ts",
+			"functions": [ "callback:pictures:0" ],
+			"reason": "A loaded icon goes to the hook's own map."
+		},
+		{
+			"consumer": "src/engine/runtime/platform/store-frame.ts",
+			"provider": "src/engine/runtime/platform/ui/cursor.ts",
+			"functions": [ "cursorCss" ],
+			"reason": "A frame's page has its own cursor rule; the game lends it the retail pointer."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/store-page.ts",
+			"provider": "src/engine/runtime/ui/hud/store-page-hud.ts",
+			"functions": [ "lookup" ],
+			"reason": "The list reads names through the client's text table."
 		}
 	],
 	"boundaries": [

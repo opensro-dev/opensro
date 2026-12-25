@@ -18,6 +18,7 @@ state; the character owner calls it and commits the result.
 ===========================================================================
 */
 import type { CharacterAttachment } from "@/engine/contracts/character";
+import type { DecorLights } from "@/engine/contracts/decor";
 import type { CharacterItem } from "@/engine/contracts/session";
 import type { EquipmentBranch } from "@/engine/foundation/animation/equipment-sockets";
 import { equipmentSocket } from "@/engine/foundation/animation/equipment-sockets";
@@ -132,6 +133,8 @@ export interface AppearanceInput {
 	readonly jobSuitHidesArmor?: boolean;
 	// Port-only, not native: the server's SRO_MOONLIT_THIEF_SUIT.
 	readonly moonlitThiefSuit?: boolean;
+	// Port-only, custom (decor.ts): the light on the wearer's weapon.
+	readonly weaponLights?: DecorLights;
 }
 
 export interface AppearanceAssembly {
@@ -333,7 +336,8 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 			continue;
 		}
 		const armament = item.slot === WEAPON_SLOT || item.slot === SHIELD_SLOT,
-			glowRef = input.enchantSparks && visual.glowFrom !== undefined ? visual.glowFrom : item.refObjId;
+			glowRef = input.enchantSparks && visual.glowFrom !== undefined ? visual.glowFrom : item.refObjId,
+			light = item.slot === WEAPON_SLOT ? input.weaponLights?.at( item.plus ) : undefined;
 		parts.push( {
 			model: entry.glb,
 			parts: entry.parts,
@@ -344,7 +348,8 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 						refObjId: item.refObjId,
 						plus: item.plus,
 						enhanced: input.enchantSparks === true,
-						glowRef
+						glowRef,
+						...(light ? { light } : {})
 					}
 				} :
 				{}),
@@ -354,7 +359,8 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 		// crystals) on its private bones.
 		particles.push( ...branchAmbientParticles( item.slot, entry.branches ) );
 		if ( !armament ) continue;
-		const sparks = input.enchantSparks ?
+		// A wearer's own light stands in place of the enchant's sparks.
+		const sparks = input.enchantSparks && !light ?
 			(dress.enchantSparks?.[glowRef] ?? []).filter( spark =>
 				item.plus >= (spark.threshold ?? ENCHANT_SPARK_PLUS)
 			) :

@@ -178,7 +178,7 @@ func createBootLayoutTables(db *sql.DB, steps []layoutStep, headroom int) error 
 	if version < CurrentVersion || version > CurrentVersion+headroom {
 		return nil
 	}
-	layout, err := readMetaInt(db, metaKeyLayoutVersion, 0)
+	layout, _, err := readLayout(db)
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,7 @@ func writeBootLayoutSteps(db *sql.DB, pending []layoutStep) ([]string, error) {
 		}
 		created = append(created, step.tables...)
 	}
-	if err := stampVersionTx(tx, metaKeyLayoutVersion, CurrentLayoutVersion); err != nil {
+	if err := stampLayoutTx(tx, CurrentLayoutVersion); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

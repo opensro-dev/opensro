@@ -71,6 +71,18 @@ function hotspotOf( value: WorldCursor ): string {
 
 /*
 ================
+cursorCss
+
+The plain cursor for a frame, whose page has an address of its own.
+================
+*/
+function cursorCss(): string {
+	const url = new URL( cursorAssetUrl( DEFAULT_CURSOR ), document.baseURI ).href;
+	return `url("${url}") ${hotspotOf( DEFAULT_CURSOR )},auto`;
+}
+
+/*
+================
 cursorRule
 ================
 */
@@ -257,6 +269,7 @@ export function createCursor() {
 			style.textContent = visible ? cursorRule( shownCursor ) : CURSOR_HIDDEN_RULE;
 			present();
 		},
+		css: cursorCss,
 		dispose() {
 			lifetime.abort();
 			typing.remove();
