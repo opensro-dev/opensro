@@ -12,11 +12,14 @@ honor.EarnDayWindow): a Styria win's items pay three times a day, and a
 Capture the Flag capture's card three times a day. Santa So-Ok's Jewel
 Boxes pay an account three cards a day, whatever number of boxes and
 characters it brings (owner 2026-12-24: boxes made 63 % of all cards).
-All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards.
+All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards. The
+scroll of a Styria draw or loss is capped three times a day in every
+setting (owner 2026-12-25).
 
-The counts are held in memory. The Jewel Box cards are seeded at boot
-from the card history (SeedJewelBoxCards), so a restart opens no new
-allowance; the two match caps begin again with the server.
+A restart opens no new allowance: the match caps are counted on the
+character's record (domain/character_dailyearned.go), and the account's
+Jewel Box cards, held in memory, are seeded at boot from the card history
+(SeedJewelBoxCards).
 
 ===========================================================================
 */
@@ -27,20 +30,24 @@ import (
 	"sync"
 	"time"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 )
 
 // The capped grants and how many each pays a character a day.
 const (
-	earnCapStyriaWinItems = "styria-win-items"
-	earnCapFlagWarCards   = "flagwar-cards"
-	earnCapJewelBoxCards  = "jewel-box-cards"
+	earnCapStyriaWinItems   = "styria-win-items"
+	earnCapStyriaOtherItems = "styria-other-items"
+	earnCapFlagWarCards     = "flagwar-cards"
+	earnCapJewelBoxCards    = "jewel-box-cards"
 
 	// jewelBoxCardSource names the boxes' cards in the card history.
 	jewelBoxCardSource = "jewel-box"
 
 	styriaWinItemsDailyLimit = 3
-	flagWarCardsDailyLimit   = 3
+	// StyriaOtherItemsDailyLimit is the drawn and lost matches' (the rules row names it).
+	StyriaOtherItemsDailyLimit = 3
+	flagWarCardsDailyLimit     = 3
 	// jewelBoxCardsDailyLimit is an account's, on every division.
 	jewelBoxCardsDailyLimit = 3
 )
@@ -49,7 +56,7 @@ const (
 ================
 earnDailyCaps
 
-The day's grants per source and character; the zero value is ready.
+The day's grants per source and account; the zero value is ready.
 ================
 */
 type earnDailyCaps struct {
@@ -65,27 +72,38 @@ earnCapKey
 ================
 */
 type earnCapKey struct {
-	source, division, name string
+	source, name string
 }
 
 /*
 ================
-earnDailyCaps.take
+earnLimit
 
-Counts one grant and says whether it is inside the day's limit; a new
-honor day starts every count again.
+A match reward's daily limit: up to want payments of the grants, while the
+character's day allows them. The zero value has no limit and pays once.
 ================
 */
-func (caps *earnDailyCaps) take(source, division, name string, limit int) bool {
-	caps.mu.Lock()
-	defer caps.mu.Unlock()
-	caps.turnDayLocked()
-	key := earnCapKey{source: source, division: division, name: name}
-	if caps.counts[key] >= limit {
-		return false
+type earnLimit struct {
+	source       string
+	want, perDay int
+}
+
+/*
+================
+Runtime.withinDay
+
+How many payments a limit still allows a character, and the change that
+counts them. The caller runs it in the commit that grants or keeps the
+reward, so a refused commit costs no allowance. Division lock held.
+================
+*/
+func (rt *Runtime) withinDay(c *enterworld.Character, limit earnLimit) (payments int, count func()) {
+	if limit.source == "" {
+		return 1, func() {}
 	}
-	caps.counts[key]++
-	return true
+	dayMs := rt.earnCaps.dayStart()
+	payments = max(0, min(limit.want, limit.perDay-c.DailyCount(limit.source, dayMs)))
+	return payments, func() { c.CountDaily(limit.source, dayMs, payments) }
 }
 
 /*

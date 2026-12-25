@@ -130,7 +130,7 @@ again.
 */
 func TestRewardWaitsForBagRoom(t *testing.T) {
 	rt, c, notices := heldTestRig(t)
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	nowMs := int64(0)
 	for _, step := range []struct {
 		free int
@@ -157,7 +157,7 @@ Slots freed between the refusal and the first look still count.
 */
 func TestRewardSeesRoomMadeBeforeTheFirstLook(t *testing.T) {
 	rt, c, _ := heldTestRig(t)
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	heldTestFree(c, heldTestCards)
 	rt.advanceHeldRewards(heldRewardRetryMs)
 	if got, _ := earnedCards(c); got != heldTestCards {
@@ -175,7 +175,7 @@ under whatever name.
 */
 func TestRewardWaitsForTheNextEntry(t *testing.T) {
 	rt, c, _ := heldTestRig(t)
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	heldTestFree(c, heldTestCards)
 	online := rt.OnlineSessions
 	rt.OnlineSessions = func() []simulation.SessionView { return nil }
@@ -211,7 +211,7 @@ item arrives and the reward still waits.
 */
 func TestRefusedCommitKeepsTheReward(t *testing.T) {
 	rt, c, _ := heldTestRig(t)
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	heldTestFree(c, heldTestCards)
 	commit := rt.deps
 	rt.deps = refusingDeps{commit}
@@ -236,9 +236,9 @@ too large for the free places does not block a smaller one behind it.
 */
 func TestWaitingRewardsArriveOneByOne(t *testing.T) {
 	rt, c, notices := heldTestRig(t)
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	for range domain.MaxHeldRewards {
-		rt.grantOrHoldReward(testDivision, c.Name, heldTestReward()[:1], "test", "Test")
+		rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward()[:1], source: "test", label: "Test"})
 	}
 	if heldTestWaiting(c) != domain.MaxHeldRewards || len(*notices) != domain.MaxHeldRewards+1 {
 		t.Fatalf("%d waiting and %d notices, want %d and one more", heldTestWaiting(c), len(*notices), domain.MaxHeldRewards)
@@ -265,7 +265,7 @@ func TestRewardBehindAStallSaysSo(t *testing.T) {
 	if err := rt.Stalls.Open(testDivision, c.Name, "wares", 0); err != nil {
 		t.Fatal(err)
 	}
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	rt.advanceHeldRewards(heldRewardRetryMs)
 	rt.Stalls.Close(testDivision, c.Name)
 	rt.advanceHeldRewards(2 * heldRewardRetryMs)
@@ -298,14 +298,14 @@ func TestALostRewardAlwaysSaysSo(t *testing.T) {
 	if err := rt.Stalls.Open(testDivision, c.Name, "wares", 0); err != nil {
 		t.Fatal(err)
 	}
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	rt.Stalls.Close(testDivision, c.Name)
 	c.HeldRewards = nil
 	rt.deps = refusingDeps{rt.deps}
 	if err := rt.Stalls.Open(testDivision, c.Name, "wares", 0); err != nil {
 		t.Fatal(err)
 	}
-	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: heldTestReward(), source: "test", label: "Test"})
 	want := []string{fmt.Sprintf(heldRewardTooManyText, "Test"), fmt.Sprintf(heldRewardUnsavedText, "Test")}
 	if !slices.Equal(*notices, want) {
 		t.Fatalf("notices %q, want %q", *notices, want)
@@ -321,8 +321,30 @@ An item the data lacks can never fit, so it does not wait.
 */
 func TestUnpayableRewardIsNotKept(t *testing.T) {
 	rt, c, notices := heldTestRig(t)
-	rt.grantOrHoldReward(testDivision, c.Name, []inventory.ItemAmount{{Codename: "ITEM_MISSING", Count: 1}}, "test", "Test")
+	rt.grantOrHoldReward(testDivision, c.Name, matchReward{grants: []inventory.ItemAmount{{Codename: "ITEM_MISSING", Count: 1}}, source: "test", label: "Test"})
 	if heldTestWaiting(c) != 0 || len(*notices) != 0 {
 		t.Fatalf("%d waiting and %d notices for an unknown item", heldTestWaiting(c), len(*notices))
+	}
+}
+
+/*
+================
+TestTrophyWaitsForBagRoom
+
+A Capture the Flag winner with a full bag gets the trophy once a slot is
+free, and is told so.
+================
+*/
+func TestTrophyWaitsForBagRoom(t *testing.T) {
+	rt, c, notices := heldTestRig(t)
+	rt.deps.ItemReferences().(staticItemSource)[flagWarTrophyCodename] = flagWarMatchTestItems()[flagWarTrophyCodename]
+	rt.flagWarGrantTrophy(testDivision, c.Name)
+	if flagWarTrophies(c) != 0 || heldTestWaiting(c) != 1 || len(*notices) != 1 {
+		t.Fatalf("full bag: %d trophies, %d waiting, notices %q", flagWarTrophies(c), heldTestWaiting(c), *notices)
+	}
+	heldTestFree(c, 1)
+	rt.advanceHeldRewards(heldRewardRetryMs)
+	if flagWarTrophies(c) != 1 || heldTestWaiting(c) != 0 {
+		t.Fatalf("free slot: %d trophies, %d waiting", flagWarTrophies(c), heldTestWaiting(c))
 	}
 }

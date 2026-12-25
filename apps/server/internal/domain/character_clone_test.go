@@ -621,6 +621,7 @@ func clonePopulatedCharacter() *Character {
 		Achievements:            &AchievementState{Progress: []AchievementProgress{{ConditionID: 26, Count: 1}}, Completed: []uint32{13}},
 		TradeDelivery:           &TradeDeliveryRun{Seq: 1, TransportRef: 2, Goods: []TradeDeliveryGoods{{Codename: "ITEM_ETC_TRADE_CH_01", Count: 40}}},
 		HeldRewards:             &HeldRewards{{Source: "styria", Items: []HeldRewardItem{{Codename: "ITEM_MALL_GACHA_CARD", Count: 1}}}},
+		DailyEarned:             &DailyEarned{DayMs: 1, Counts: map[string]int{"styria-win-items": 1}},
 		TimedSkillJobs:          []TimedSkillJob{{SkillID: 1}},
 		Masteries:               []CharacterMastery{{ID: 1}},
 		Skills:                  []uint32{1},

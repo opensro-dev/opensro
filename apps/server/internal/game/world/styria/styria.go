@@ -164,9 +164,10 @@ var ManagerPlacements = []OfficerPlacement{
 // outcome (FLOAT32 20/3/6 - win/lose/draw), one level-banded amount,
 // sealed rune seals for a win only, blue and black stones 5/1/2.
 //
-// PORT-ONLY, CUSTOM (owner 2026-12-25): a win pays resurrection scrolls
-// in place of the two rune seals. The seals are exchanged for runes that
-// work on job equipment, which the port does not have.
+// PORT-ONLY, CUSTOM (owner 2026-12-25): resurrection scrolls stand in for
+// the rune seals and the stones. The seals are exchanged for runes that
+// work on job equipment and the stones make Shining Stones; the port has
+// neither.
 //
 // PORT INFERENCE (no reference-server rule exists - it fields no
 // JOB_WAR world): the banded amount is SKILL EXP, paid to every
@@ -212,21 +213,16 @@ func RewardSkillExp(level int) int64 {
 	return rewardSkillExpBands[band]
 }
 
-// The reward item counts by outcome (win/lose/draw) and the stones'
-// codenames in the later client's itemdata (blue stone 35025, black
-// stone 35026). No coin row exists in the group, so the coin is named
+// The reward items. No coin row exists in the group, so the coin is named
 // here only to say so. The scroll is the v1.150 item 3783: two cost at
 // the herbalist what the two seals cost in Jangan (goldsinks.go), and
-// they add no strength to the next match.
+// they add no strength to the next match. A draw or a loss pays half a
+// win, to who fought (action/styria_reward.go).
 const (
-	BlueStoneCodename            = "ITEM_TRADE_BLUESTONE"
-	BlackStoneCodename           = "ITEM_TRADE_BLACKSTONE"
-	ResurrectionScrollCodename   = "ITEM_MALL_RESURRECTION_100P_SCROLL"
-	ArenaCoinCodename            = "ITEM_ETC_ARENA_COIN" // unpaid: no config row
-	RewardStonesWin              = 5
-	RewardStonesLose             = 1
-	RewardStonesDraw             = 2
-	RewardResurrectionScrollsWin = 2
+	ResurrectionScrollCodename     = "ITEM_MALL_RESURRECTION_100P_SCROLL"
+	ArenaCoinCodename              = "ITEM_ETC_ARENA_COIN" // unpaid: no config row
+	RewardResurrectionScrollsWin   = 2
+	RewardResurrectionScrollsOther = 1
 )
 
 /*
