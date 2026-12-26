@@ -15,6 +15,8 @@ import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const services = await import( "../../src/engine/foundation/gameplay/fortress-services.ts" );
+const taxNotice = await import( "../../src/engine/foundation/gameplay/fortress-tax-notice.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 const { fortressTaxAmount } = await import( "../../src/engine/runtime/ui/hud/fortress-tax-hud.ts" );
@@ -283,7 +285,7 @@ test("rate and levy answers report through the native messages", () => {
 			...state,
 			...fortress.fortressPacket( state, { opcode: 0xb1e1, payload: Uint8Array.from( bytes ) } )
 		};
-		const result = fortress.fortressTaxNotice( state, tracked );
+		const result = taxNotice.fortressTaxNotice( state, tracked );
 		tracked = result.fortress;
 		return result.notice && noticeText( copy, result.notice );
 	};
@@ -293,6 +295,27 @@ test("rate and levy answers report through the native messages", () => {
 	assert.equal( tracked, 1 );
 	assert.equal( fold( [ 1, 1, 0xfb, 0xff ] ), "Tax rate of [Jangan] has been changed to [-5]%." );
 	assert.equal( fold( [ 2, 1, 0x10, 0x27, 0, 0, 0, 0, 0, 0 ] ), "[10000] gold was levied as the tax." );
+});
+
+test("a refusal on the wrong day names the tax day", () => {
+	const portCopy = createPortCopy();
+	const said = bytes => {
+		const { service } = fortress.fortressPacket(
+			taxState( "Holders" ),
+			{ opcode: 0xb1e1, payload: Uint8Array.from( bytes ) }
+		) ?? {};
+		const notice = taxNotice.fortressTaxRefusal( service );
+		return notice && noticeText( portCopy, notice );
+	};
+	const day = "Fortress taxes can only be changed or collected on Wednesdays (server time).";
+	assert.equal( said( [ 1, 2, 8 ] ), day );
+	assert.equal( said( [ 2, 2, 8 ] ), day );
+	// Another refusal, another service's code 8 and a done answer keep their
+	// own lines.
+	assert.equal( said( [ 2, 2, 6 ] ), null );
+	assert.equal( said( [ 3, 2, 8 ] ), null );
+	assert.equal( said( [ 2, 1, 0x10, 0x27, 0, 0, 0, 0, 0, 0 ] ), null );
+	assert.equal( taxNotice.fortressTaxRefusal( undefined ), null );
 });
 
 test("the tax requests are 0x71E1 actions 0, 1 and 2", () => {

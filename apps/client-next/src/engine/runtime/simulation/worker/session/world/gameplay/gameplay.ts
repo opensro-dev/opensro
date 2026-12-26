@@ -240,7 +240,6 @@ import {
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
-	fortressTaxNotice,
 	fortressDismissNotice,
 	fortressStructureNotice,
 	type FortressApplication,
@@ -248,6 +247,7 @@ import {
 } from "@/engine/foundation/gameplay/fortress";
 import { fortressBlessingNotice } from "@/engine/foundation/gameplay/fortress-blessing";
 import { fortressDungeonNotice } from "@/engine/foundation/gameplay/fortress-dungeon-notice";
+import { fortressTaxNotice, fortressTaxRefusal } from "@/engine/foundation/gameplay/fortress-tax-notice";
 import {
 	FORTRESS_BLESSING,
 	FORTRESS_DUNGEON_CREATE,
@@ -6930,7 +6930,8 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( fortressNext ) {
 					if ( fortressNext.service?.result === 2 && frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
 						const notice = fortressDungeonNotice( fortressNext.service ) ??
-							fortressBlessingNotice( fortressNext.service ) ?? constantNativeNotice(
+							fortressBlessingNotice( fortressNext.service ) ??
+							fortressTaxRefusal( fortressNext.service ) ?? constantNativeNotice(
 								FORTRESS_NOTICE_CATEGORY,
 								fortressNext.service.error ?? 0
 							);

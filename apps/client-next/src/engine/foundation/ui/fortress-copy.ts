@@ -5,7 +5,7 @@ fortress-copy.ts - the fortress manager's text v1.150 has no row for
 
 The Cave of Discipline (#5880), the fortress introduction (#5341) and the
 blessing (#4980) come from later clients, so the shipped text catalogue
-answers none of their keys.
+answers none of their keys. The tax day is a line it never had.
 
 ===========================================================================
 */
@@ -49,6 +49,9 @@ export const FORTRESS_COPY = {
 	UIIT_PORT_FORTRESS_INTRO_EMPTY: "No introduction has been written yet.",
 	UIIT_PORT_FORTRESS_INTRO_EDIT: "Edit",
 	UIIT_PORT_FORTRESS_INTRO_PROMPT: "Write the fortress introduction.",
+	// The tax refusal outside its period (fortress-tax-notice.ts). The day is
+	// AllowSiegeTaxJob's in the server's schedule.cfg; change both together.
+	UIIT_PORT_FORTRESS_TAX_DAY: "Fortress taxes can only be changed or collected on Wednesdays (server time).",
 	// The blessing's rows and notices (#4980), the later client's own text.
 	UIIT_STT_FORTRESS_BUFF: "Fortress War Blessing Buff",
 	UIIT_MSG_FORTRESS_BUFF_SELECT: "Which blessing buff will you receive?",
