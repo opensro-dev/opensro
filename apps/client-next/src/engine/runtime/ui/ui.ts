@@ -628,6 +628,7 @@ import { createPartyMatchingHud } from "./hud/party-matching-hud";
 import { drawPartyMatchingWindow } from "./hud/party-matching-window";
 import { createAcademyFormHud } from "./hud/academy-form-hud";
 import { drawAcademyForm } from "./hud/academy-form-window";
+import { drawInsertMessage, type InsertMessageView } from "./hud/insert-message-window";
 import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
 import { createPartyFormHud } from "./hud/party-form-hud";
@@ -1164,7 +1165,6 @@ import {
 	debugClockStep,
 	type DebugClock
 } from "@/engine/foundation/gameplay/debug-clock";
-import { INSERT_MESSAGE_GEOMETRY, type InsertMessageMode } from "@/engine/foundation/ui/insert-message-box";
 import { messageBox } from "@/engine/foundation/ui/message-box";
 import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
 import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
@@ -13989,62 +13989,16 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
-			insertMessagePage
-
-			MsgBoxInsertMsg's authored controls moved where 52C870 puts them for
-			one mode (insert-message-box.ts); null until the layout loads.
+			insertMessage
 			================
 			*/
-			function insertMessagePage( mode: InsertMessageMode ) {
-				const authored = hud.data()?.stallTextPage;
-				if ( !authored ) return null;
-				const rects: Readonly<Record<number, UiRect>> = INSERT_MESSAGE_GEOMETRY[mode].rects,
-					page: AuthoredLayout = Object.fromEntries(
-						Object.entries( authored ).map( (
-							[name, node]
-						) => [ name, { ...node, rect: rects[node.id] ?? node.rect } ] )
-					);
-				return { page, at: ( id: number ) => Object.values( page ).find( node => node.id === id )! };
-			}
-			/*
-			================
-			insertMessageChrome
-
-			The edit's frame children (11, 12) and the rest of the box's authored
-			chrome, without the prompt, edit or buttons a caller draws itself.
-			================
-			*/
-			function insertMessageChrome( mode: InsertMessageMode, x: number, y: number ) {
-				const layout = insertMessagePage( mode );
-				if ( layout ) nativePage( layout.page, x, y, [ 10, 15, 205, 206 ] );
-			}
-			/*
-			================
-			insertMessageBody
-
-			MsgBoxInsertMsg's body (52E4F0 kind 4) as 52C870 places it for one
-			mode: the chrome, the prompt, the edit and the authored Confirm /
-			Cancel buttons. The caller draws the frame and caption and owns
-			blocks and controls.
-			================
-			*/
-			function insertMessageBody( box: {
-				readonly mode: InsertMessageMode;
-				readonly origin: readonly [number, number];
-				readonly prompt: string;
-				readonly edit: { readonly id: string; readonly value: string; readonly limit: number; };
-				readonly buttons: readonly [string, string];
-			} ) {
-				const layout = insertMessagePage( box.mode );
-				if ( !layout ) return;
-				const [x, y] = box.origin, at = layout.at;
-				nativePage( layout.page, x, y, [ 10, 15, 205, 206 ] );
-				authoredText( at( 10 ), x, y, box.prompt );
-				// The prompt names the edit for assistive tech; the authored node name is internal.
-				partyEdit( { ...at( 15 ), name: box.prompt }, x, y, box.edit.id, box.edit.value, box.edit.limit, true );
-				// The authored captions: UIIT_CTL_CONFIRM and UIIT_CTL_CANCEL.
-				authoredLabeledButton( at( 205 ), x, y, box.buttons[0], hudCopy( at( 205 ).text ) );
-				authoredLabeledButton( at( 206 ), x, y, box.buttons[1], hudCopy( at( 206 ).text ) );
+			function insertMessage( box: Omit<InsertMessageView, "chrome" | "edit"> ) {
+				drawInsertMessage( drawFrame, winDraw, {
+					...box,
+					chrome: ( at, caption ) => frameDraw.messageChrome( drawFrame, at, caption ),
+					edit: ( { node, ox, oy, id, value, maxLength } ) =>
+						partyEdit( node, ox, oy, id, value, maxLength, true )
+				} );
 			}
 			/*
 			================
@@ -17008,90 +16962,17 @@ Only the original modal policy retires controls outside the question.
 						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
 						if ( !flexible ) blocks.push( full );
 					} else if ( blockDialog ) {
-						const mark = beginWindow(),
-							dx = Math.max( 0, Math.floor( (w - 306) / 2 ) ),
-							dy = Math.max( 0, Math.floor( (h - 151) / 2 ) );
+						const mark = beginWindow();
 						if ( !flexible ) controls = drawFrame.controls = [];
 						if ( !flexible ) blocks.push( full );
-						paths.push( ...partyProposalAssets() );
-						quads.push(
-							...frameRing(
-								[ dx, dy, 306, 151 ],
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-								full
-							)
-						);
-						quads.push(
-							...normalTile(
-								[ dx + 16, dy + 40, 274, 95 ],
-								MESSAGE_TILE_URL,
-								resources.size( MESSAGE_TILE_URL ),
-								full
-							)
-						);
-						// 61B040 / 61DB90 open MsgBoxInsertMsg in mode 7; 52C870 captions
-						// it UIIT_STT_INPUT_BOX and neither opener renames it.
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_STT_INPUT_BOX" ),
-								[ dx + 10, dy + 11, 285, 12 ],
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-						const copy = hudCopy(
-							blockDialog === "add" ? "UIIT_STT_BLOCKMAN_ENTRY_WND" : "UIIT_STT_BLOCKMAN_DELETE_WND"
-						).replace( "%s", () => blockAsked );
-						quads.push(
-							...text.quads(
-								copy,
-								[ dx + 1, dy + 49, 305, blockDialog === "add" ? 12 : 45 ],
-								full,
-								gold,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-						if ( blockDialog === "add" ) {
-							const r: UiRect = [ dx + 19, dy + 73, 266, 20 ];
-							insertMessageChrome( 7, dx, dy );
-							controls.push( {
-								id: BLOCK_NAME_ID,
-								label: copy,
-								kind: "text",
-								value: blockInput,
-								rect: r,
-								maxLength: BLOCK_NAME_LENGTH
-							} );
-							const start = Math.min( blockInput.length, selection[0] ?? 0 ),
-								end = Math.min( blockInput.length, selection[1] ?? start ),
-								before = text.run( blockInput.slice( 0, start ) ).width,
-								through = text.run( blockInput.slice( 0, end ) ).width;
-							if ( focus === BLOCK_NAME_ID && end > start ) {
-								rect( [ r[0] + before, r[1], through - before, 20 ], [ .2, .4, .7, .6 ], "", [
-									0,
-									0,
-									1,
-									1
-								], r );
-							}
-							quads.push( ...text.quads( blockInput, r, r, white, { overflow: "clip" } ) );
-							if ( focus === BLOCK_NAME_ID && caretVisible ) {
-								rect( [ r[0] + through, r[1], 1, text.height() + 2 ], white, "", [ 0, 0, 1, 1 ], r );
-							}
-							if ( composing ) {
-								rect(
-									[ r[0], r[1] + 18, text.run( blockInput ).width, 1 ],
-									white,
-									"",
-									[ 0, 0, 1, 1 ],
-									r
-								);
-							}
-						}
-						button( "blocking-ok", hudCopy( "UIIT_CTL_CONFIRM" ), dx + 72, dy + 114, 76 );
-						button( "blocking-cancel", hudCopy( "UIIT_CTL_CANCEL" ), dx + 160, dy + 114, 76 );
+						insertMessage( {
+							mode: 7,
+							prompt: hudCopy( "UIIT_STT_BLOCKMAN_ENTRY_WND" ),
+							id: BLOCK_NAME_ID,
+							value: blockInput,
+							limit: BLOCK_NAME_LENGTH,
+							buttons: [ "blocking-ok", "blocking-cancel" ]
+						} );
 						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
 						if ( !flexible ) blocks.push( full );
 					}
@@ -18538,72 +18419,14 @@ Only the original modal policy retires controls outside the question.
 							if ( !flexible ) blocks.push( full );
 							return;
 						}
-						const dx = Math.max( 0, Math.floor( (w - 306) / 2 ) ),
-							dy = Math.max( 0, Math.floor( (h - 151) / 2 ) );
-						paths.push( ...partyProposalAssets() );
-						quads.push(
-							...frameRing(
-								[ dx, dy, 306, 151 ],
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-								full
-							)
-						);
-						quads.push(
-							...normalTile(
-								[ dx + 16, dy + 40, 274, 95 ],
-								MESSAGE_TILE_URL,
-								resources.size( MESSAGE_TILE_URL ),
-								full
-							)
-						);
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_STT_INPUT_BOX" ),
-								[ dx + 10, dy + 11, 285, 12 ],
-								full,
-								white,
-								{
-									hAlign: 1,
-									vAlign: 0
-								}
-							)
-						);
-						const copy = hudCopy( "UIIT_STT_COSPET_MAKENAME" );
-						quads.push(
-							...text.quads( copy, [ dx + 16, dy + 49, 275, 11 ], full, gold, { hAlign: 1, vAlign: 0 } )
-						);
-						// 52C870 mode 6 moves the prompt to (0x10, 0x31, 0x113 x 0xB) and
-						// the edit to (0x18, 0x4E, 0xF5 x 0x10), unlike modes 4 and 7.
-						const r: UiRect = [ dx + 24, dy + 78, 245, 16 ];
-						insertMessageChrome( 6, dx, dy );
-						controls.push( {
+						insertMessage( {
+							mode: 6,
+							prompt: hudCopy( "UIIT_STT_COSPET_MAKENAME" ),
 							id: "pet-name",
-							label: copy,
-							kind: "text",
 							value: petNameInput,
-							rect: r,
-							maxLength: PET_NAME_MAX
+							limit: PET_NAME_MAX,
+							buttons: [ "pet-name-ok", "pet-name-cancel" ]
 						} );
-						const start = Math.min( petNameInput.length, selection[0] ?? 0 ),
-							end = Math.min( petNameInput.length, selection[1] ?? start ),
-							before = text.run( petNameInput.slice( 0, start ) ).width,
-							through = text.run( petNameInput.slice( 0, end ) ).width;
-						if ( focus === "pet-name" && end > start ) {
-							rect(
-								[ r[0] + before, r[1], through - before, 20 ],
-								[ .2, .4, .7, .6 ],
-								"",
-								[ 0, 0, 1, 1 ],
-								r
-							);
-						}
-						quads.push( ...text.quads( petNameInput, r, r, white, { overflow: "clip" } ) );
-						if ( focus === "pet-name" && caretVisible ) {
-							rect( [ r[0] + through, r[1], 1, text.height() + 2 ], white, "", [ 0, 0, 1, 1 ], r );
-						}
-						button( "pet-name-ok", hudCopy( "UIIT_CTL_CONFIRM" ), dx + 72, dy + 114, 76 );
-						button( "pet-name-cancel", hudCopy( "UIIT_CTL_CANCEL" ), dx + 160, dy + 114, 76 );
 						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
 						if ( !flexible ) blocks.push( full );
 					}
@@ -19649,65 +19472,14 @@ Only the original modal policy retires controls outside the question.
 						if ( !flexible ) blocks.push( full );
 						return;
 					}
-					const dx = Math.max( 0, Math.floor( (w - 306) / 2 ) ),
-						dy = Math.max( 0, Math.floor( (h - 151) / 2 ) );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							[ dx, dy, 306, 151 ],
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile(
-							[ dx + 16, dy + 40, 274, 95 ],
-							MESSAGE_TILE_URL,
-							resources.size( MESSAGE_TILE_URL ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads( hudCopy( "UIIT_STT_INPUT_BOX" ), [ dx + 10, dy + 11, 285, 12 ], full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
-					const copy = hudCopy( "UIIT_MSG_FRIEND_IDINPUT" );
-					quads.push(
-						...text.quads( copy, [ dx + 1, dy + 49, 305, 12 ], full, gold, { hAlign: 1, vAlign: 0 } )
-					);
-					const r: UiRect = [ dx + 19, dy + 73, 266, 20 ];
-					insertMessageChrome( 4, dx, dy );
-					controls.push( {
+					insertMessage( {
+						mode: 4,
+						prompt: hudCopy( "UIIT_MSG_FRIEND_IDINPUT" ),
 						id: "friend-name",
-						label: copy,
-						kind: "text",
 						value: friendInput,
-						rect: r,
-						maxLength: FRIEND_NAME_LIMIT
+						limit: FRIEND_NAME_LIMIT,
+						buttons: [ "friend-ok", "friend-cancel" ]
 					} );
-					const start = Math.min( friendInput.length, selection[0] ?? 0 ),
-						end = Math.min( friendInput.length, selection[1] ?? start ),
-						before = text.run( friendInput.slice( 0, start ) ).width,
-						through = text.run( friendInput.slice( 0, end ) ).width;
-					if ( focus === "friend-name" && end > start ) {
-						rect(
-							[ r[0] + before, r[1], through - before, 20 ],
-							[ .2, .4, .7, .6 ],
-							"",
-							[ 0, 0, 1, 1 ],
-							r
-						);
-					}
-					quads.push( ...text.quads( friendInput, r, r, white, { overflow: "clip" } ) );
-					if ( focus === "friend-name" && caretVisible ) {
-						rect( [ r[0] + through, r[1], 1, text.height() + 2 ], white, "", [ 0, 0, 1, 1 ], r );
-					}
-					// MsgBoxInsertMsg's authored buttons read UIIT_CTL_CONFIRM / UIIT_CTL_CANCEL.
-					button( "friend-ok", hudCopy( "UIIT_CTL_CONFIRM" ), dx + 72, dy + 114, 76 );
-					button( "friend-cancel", hudCopy( "UIIT_CTL_CANCEL" ), dx + 160, dy + 114, 76 );
 					endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:friend" );
 					if ( !flexible ) blocks.push( full );
 				}
@@ -23412,15 +23184,13 @@ Only the original modal policy retires controls outside the question.
 			// input box (52E4F0 kind 4, mode 2) over the introduction window.
 			const introDraft = fortressIntroHud.draft(), introInsertPage = hud.data()?.stallTextPage;
 			if ( worldVisible && introDraft !== null && introInsertPage ) {
-				const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
-					layout = messageBox( w, h, boxWidth, boxHeight );
 				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
-				insertMessageBody( {
+				insertMessage( {
 					mode: 2,
-					origin: [ layout.frame[0], layout.frame[1] ],
 					prompt: hudCopy( "UIIT_PORT_FORTRESS_INTRO_PROMPT" ),
-					edit: { id: FORTRESS_INTRO_TEXT, value: introDraft, limit: FORTRESS_INTRO_MAX_BYTES },
+					id: FORTRESS_INTRO_TEXT,
+					value: introDraft,
+					limit: FORTRESS_INTRO_MAX_BYTES,
 					buttons: [ "fortress-intro-yes", "fortress-intro-no" ]
 				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
@@ -23961,15 +23731,13 @@ Only the original modal policy retires controls outside the question.
 					// CIFNPCTalk_ShowGuildCreateInput 5D2540: a 280x144 MsgBoxInsertMsg
 					// (52E4F0 kind 4) in input mode 2. 52C870 captions it
 					// UIIT_STT_INPUT_BOX and nothing after it renames the box.
-					const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
-						layout = messageBox( w, h, boxWidth, boxHeight );
 					const promptMark = prompt();
-					frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
-					insertMessageBody( {
+					insertMessage( {
 						mode: 2,
-						origin: [ layout.frame[0], layout.frame[1] ],
 						prompt: hudCopy( "UIIT_MSG_GUILD_NAME_INPUT" ),
-						edit: { id: "guild-manager-text", value: guildField.text, limit: GUILD_FIELD_MAX_LENGTH },
+						id: "guild-manager-text",
+						value: guildField.text,
+						limit: GUILD_FIELD_MAX_LENGTH,
 						buttons: [ "guild-manager-yes", "guild-manager-no" ]
 					} );
 					drawFrame.gameWindows?.capture( drawFrame, promptMark );
@@ -24890,25 +24658,20 @@ Only the original modal policy retires controls outside the question.
 					layout = messageBox( w, h, boxWidth, boxHeight ),
 					[x, y] = layout.frame;
 				const promptMark = prompt();
-				// Title and greeting: 52C870 captions MsgBoxInsertMsg
-				// UIIT_STT_INPUT_BOX and 5A1DF0 does not rename it after.
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
 				const stall = game.stall;
 				if ( stallBox.kind === "title" || stallBox.kind === "greeting" ) {
 					// 52C870 submodes 0/1 resize MsgBoxInsertMsg for the two fields.
 					const title = stallBox.kind === "title";
-					insertMessageBody( {
+					insertMessage( {
 						mode: title ? 0 : 1,
-						origin: [ x, y ],
 						prompt: hudCopy( title ? "UIIT_STT_INSERT_STALL_NAME" : "UIIT_STT_INSERT_OWNER_MESSAGE" ),
-						edit: {
-							id: STALL_PROMPT_TEXT,
-							value: stallBox.text,
-							limit: title ? STALL_TITLE_LIMIT : STALL_TEXT_LIMIT
-						},
+						id: STALL_PROMPT_TEXT,
+						value: stallBox.text,
+						limit: title ? STALL_TITLE_LIMIT : STALL_TEXT_LIMIT,
 						buttons: [ "stall-prompt-ok", "stall-prompt-cancel" ]
 					} );
 				} else if ( stallBox.kind === "price" ) {
+					frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
 					// 5A1A40 creates kind 3 (528670), the authored MsgBoxStoreMoney.
 					const page = stallPages.stallPricePage,
 						at = ( id: number ) => Object.values( page ).find( node => node.id === id )!,
