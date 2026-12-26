@@ -151,6 +151,14 @@ const objectEdgeContactWindowUnits = 2.0
 // terrain walker standing on the ground above it (#4148).
 const sealedDeckBelowGradeUnits = 0.5
 
+// buriedOutlineDepthUnits is how far below the ground an object's whole
+// outline must lie before its walls no longer meet a terrain walker
+// (outlineBuried). Port-only, not native. Trees and rocks on a slope reach
+// tens of units into it and still stand in view: of the 2,088 shipped
+// placements whose outline is wholly 10 to 100 under the ground, 2,059 rise
+// out of it. The buried tree of #3667 lies 127 under its road.
+const buriedOutlineDepthUnits = 100.0
+
 // deckWallBackoffUnits is how far short of a closed object's wall a walker
 // crossing another object's deck is taken to stand (closedWallAtStand): one
 // unit, well outside the outline's 0.01u nudge margin.
@@ -240,8 +248,8 @@ type objectContactOptions struct {
 	sealedExit func(cell int) bool
 	// terrainYAt is the ground height in this placement's local frame
 	// (outdoor terrain or the interior floor grid), for the
-	// buried-lane test at the block decision. Nil: every unowned edge
-	// keeps its wall.
+	// buried-object test (outlineBuried). Nil: every unowned edge keeps
+	// its wall.
 	terrainYAt func(x, z float64) (float64, bool)
 }
 
@@ -300,6 +308,31 @@ func objectMeshCellPlaneAt(mesh *objectNavMesh, x, z float64) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+/*
+================
+outlineBuried
+
+Whether the object's whole outline lies more than buriedOutlineDepthUnits
+under the ground: no part of it can meet a walker on the terrain. One vertex
+nearer the surface, or one without known ground, keeps every wall.
+================
+*/
+func outlineBuried(mesh *objectNavMesh, terrainYAt func(x, z float64) (float64, bool)) bool {
+	buried := func(vertex uint16) bool {
+		at := int(vertex) * 3
+		x, y, z := float64(mesh.vertices[at]), float64(mesh.vertices[at+1]), float64(mesh.vertices[at+2])
+		groundY, ok := terrainYAt(x, z)
+		return ok && groundY-y > buriedOutlineDepthUnits
+	}
+	edges := &mesh.outline
+	for i := range edges.vertA {
+		if !buried(edges.vertA[i]) || !buried(edges.vertB[i]) {
+			return false
+		}
+	}
+	return len(edges.vertA) > 0
 }
 
 /*
@@ -466,17 +499,16 @@ func objectEdgeGroupChordContactDetail(
 		if !owned && opts.terrainEntry != nil && !opts.terrainEntry(t) {
 			continue
 		}
-		// An unowned edge walls only a walker its surface can meet: a
-		// chord crossing onto a cell whose plane lies far below the
-		// ground at that point never feels the edge - the ground itself
-		// stands over the lane. Asset 435's sealed strip lies 129 under
-		// the road it shadows (#3667), so its walls are inert, while every
-		// surface at or above its ground keeps them: building floors and
-		// wall tops, the rock's deck at the ground it sits on (0x5C6D),
-		// the tree skirt at its ground (#4148). The chord's own height is
-		// not the measure: a high approach over a ground-standing solid
-		// (a building entered from 40 up) stays refused. The band is
-		// closedObjectYSlack (placementguard.go), the closed mesh's.
+		// Natively an unowned edge walls a terrain walker whatever its
+		// height: CRTNavMeshObj_EnterFromOutside (client 428300) cuts the
+		// chord with each outline edge in x/z alone (client 43B980) and
+		// stops it on flag bit 1 (client 428794). Port-only exception: an
+		// object that lies as a whole far under the ground walls nothing.
+		// The tree under the Hyeongcheon road (asset 435, 127 below it,
+		// its crown still 63 under) is one (#3667). The depth at the
+		// crossing alone does not say so: a rock set into a hillside is
+		// deep at its uphill edge and stands open to view at its foot
+		// (asset 449 at 0x5EA1), so every outline vertex is asked.
 		if !owned && opts.terrainYAt != nil {
 			arriveCell := int(edges.srcCell[i])
 			if !outline {
@@ -485,7 +517,8 @@ func objectEdgeGroupChordContactDetail(
 			if arriveCell >= 0 && arriveCell < mesh.cellCount() {
 				crossX, crossZ := x0+rX*t, z0+rZ*t
 				if entryY, onCell := objectCellPlaneYAt(mesh, arriveCell, crossX, crossZ); onCell {
-					if groundY, onGround := opts.terrainYAt(crossX, crossZ); onGround && groundY-entryY > closedObjectYSlack {
+					if groundY, onGround := opts.terrainYAt(crossX, crossZ); onGround && groundY-entryY > buriedOutlineDepthUnits &&
+						outlineBuried(mesh, opts.terrainYAt) {
 						continue
 					}
 				}

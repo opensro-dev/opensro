@@ -30,9 +30,11 @@ import (
 
 const (
 	beachRuinRegion   = 0x655B
-	ruinWalkStepUnits = 2.0  // one ground step, as stepSkirtWalk
-	ruinWalkMaxSteps  = 1000 // ample for the 1300-unit reported walk
-	ruinArrivedUnits  = 0.5  // a walk within this of its goal arrived
+	ruinWalkStepUnits = 2.0   // one ground step, as stepSkirtWalk
+	ruinWalkMaxSteps  = 1000  // ample for the 1300-unit reported walk
+	ruinArrivedUnits  = 0.5   // a walk within this of its goal arrived
+	insideRuinX       = 515.0 // on the reported walk, just inside the outline
+	insideRuinZ       = 360.3
 )
 
 /*
@@ -89,18 +91,30 @@ func TestTerrainWalkerNeverBoardsTheSealedBeachRuin(t *testing.T) {
 	v := NewWaterValidator(root)
 	clipper := &ClientClip{Mode: ClipApply, Validator: v}
 
-	// The reported direction walk: from the open terrain east of the ruin
-	// to where the server's walk ended on the ruin floor.
+	// The reported direction walk, from the open terrain east of the ruin.
+	// The ruin stands in view here, 15 under the slope, and its outline
+	// stops the walker on the terrain, as it does the client's.
 	start := simulation.Spawn{RegionID: beachRuinRegion, X: 1664.9, Y: 8.91, Z: 131.5}
 	ruin := simulation.Spawn{RegionID: beachRuinRegion, X: 418.0, Z: 379.6}
 	end, arrived, boarded := ruinWalk(v, clipper, start, ruin)
-	if !arrived || boarded {
-		t.Fatalf("walk west must arrive on the terrain, never boarding the ruin: end %+v arrived=%v boarded=%v", end, arrived, boarded)
+	if arrived || boarded {
+		t.Fatalf("walk west must stop at the ruin's wall, on the terrain: end %+v arrived=%v boarded=%v", end, arrived, boarded)
 	}
-
-	// From there the walker leaves the way it came.
 	back, arrived, boarded := ruinWalk(v, clipper, end, start)
 	if !arrived || boarded {
 		t.Fatalf("walk back east must arrive: end %+v arrived=%v boarded=%v", back, arrived, boarded)
+	}
+
+	// The rest of the reported walk, by a walker already inside the outline:
+	// down the slope to where the terrain meets the floor, never boarding it.
+	inside := simulation.Spawn{RegionID: beachRuinRegion, X: insideRuinX, Z: insideRuinZ}
+	height, ok := v.TerrainHeightAt(beachRuinRegion, inside.X, inside.Z)
+	if !ok {
+		t.Fatal("no ground inside the ruin's outline")
+	}
+	inside.Y = height
+	end, arrived, boarded = ruinWalk(v, clipper, inside, ruin)
+	if !arrived || boarded {
+		t.Fatalf("walk down onto the floor must stay on the terrain: end %+v arrived=%v boarded=%v", end, arrived, boarded)
 	}
 }
