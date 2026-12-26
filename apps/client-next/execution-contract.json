@@ -160,6 +160,26 @@
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "authoredChrome", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "itemSlot", "quantityEdit"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"functions": ["drawQuestion", "drawTabs"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/socket-page.ts",
+			"functions": ["shown", "draw"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
 			"provider": "src/engine/runtime/ui/hud/academy-hud.ts",
 			"functions": ["academyHonorBadge", "academyIsLeader", "academySlotAction"]
@@ -2716,12 +2736,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/socket-page.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["hudCopy", "item"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/ui.ts",
-			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
-			"functions": ["drawQuestion", "drawTabs"]
+			"functions": ["hudCopy"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/item-tooltip-stone.ts",

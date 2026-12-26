@@ -308,7 +308,14 @@ the page's chrome, and its statics and buttons with live values.
 export interface AuthoredWindowPaint {
 	beginWindow( frame: UiAuthoredFrame ): UiWindowMark;
 	endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string ): void;
-	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; } ): UiRect;
+	windowOrigin(
+		frame: UiAuthoredFrame,
+		spec: {
+			name: string;
+			initial: UiRect;
+			options?: { drag?: UiRect; nativeExtent?: readonly [number, number]; };
+		}
+	): UiRect;
 	nativeFrame(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; px: number; py: number; caption: string; closeId: CloseControlId; }
