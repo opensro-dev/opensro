@@ -12,13 +12,13 @@ academy-form-window.ts draws, ui.ts routes the input here.
 ===========================================================================
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
-import type { UiControl, UiEvent } from "@/engine/contracts/ui";
+import type { UiEvent } from "@/engine/contracts/ui";
 import {
 	ACADEMY_DETAIL_MAX_LENGTH,
 	ACADEMY_KIND_STUDENT,
 	type AcademyState
 } from "@/engine/foundation/gameplay/academy";
-import { modalDrawn, modalKeeps } from "@/engine/foundation/ui/modal-input";
+import { modalKeeps } from "@/engine/foundation/ui/modal-input";
 
 const PREFIX = "academy-form-";
 const KIND_PREFIX = "academy-form-kind:";
@@ -146,8 +146,8 @@ export function createAcademyFormHud( { open, own, send, blur }: AcademyFormDeps
 		behind. Enter that ends a composition is the editor's.
 		================
 		*/
-		modalInput( event: UiEvent, composing: boolean, controls: readonly UiControl[] ): boolean {
-			if ( !shown() || !modalDrawn( controls, PREFIX ) ) return false;
+		modalInput( event: UiEvent, composing: boolean, front: ( prefix: string ) => boolean ): boolean {
+			if ( !shown() || !front( PREFIX ) ) return false;
 			if ( event.kind !== "key" ) return modalKeeps( event, PREFIX );
 			if ( event.code === "Escape" ) cancel();
 			else if ( event.code === "Enter" && !composing ) confirm();

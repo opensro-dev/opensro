@@ -8008,7 +8008,8 @@ export function createUi( ports: UiPorts ) {
 			const accepts = ( prefix: string ) =>
 				!flexible ||
 				event.kind === "key" &&
-					(event.code === "Escape" || event.code === "Enter" || event.code === "NumpadEnter") ||
+					(event.code === "Escape" || event.code === "Enter" || event.code === "NumpadEnter") &&
+					!gameWindows.covered( prefix ) ||
 				"id" in event && typeof event.id === "string" && event.id.startsWith( prefix );
 			// The Item Mall mannequin's drag and wheel (mall-doll.ts) only ever name
 			// its region, which a dialog drawn over it hides from both.
@@ -9311,14 +9312,15 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			const inFront = ( prefix: string ) => gameWindows.inFront( controls, prefix );
 			if (
 				(accepts( "party-form-" ) || accepts( "party-answer:" )) &&
-				partyForm.modalInput( event, composing, controls )
+				partyForm.modalInput( event, composing, inFront )
 			) {
 				dirty = true;
 				return;
 			}
-			if ( accepts( "academy-form-" ) && academyForm.modalInput( event, composing, controls ) ) {
+			if ( accepts( "academy-form-" ) && academyForm.modalInput( event, composing, inFront ) ) {
 				dirty = true;
 				return;
 			}

@@ -128,6 +128,10 @@ pushes a control: `button`, `text`, `password`, `range` or `region`. The click s
 use `region` for something that should stay silent, such as a drag area. Wrap the window in `beginWindow` and
 `endWindow`, so that it appears only when all its pictures have loaded.
 
+**Keys of a question.** Enter and Escape name no control, so they belong to the question in front. A question captures its box without
+an owner, or ends it with a `modal:` owner; its input handler asks `accepts( prefix )` in `ui.ts`, or `gameWindows.inFront` when the
+handler lives in its own module (`party-form-hud.ts`). `modalKeeps` keeps the rest of the input from the windows behind it.
+
 ## Building a port-only window
 
 1. Find the closest original window in `assets/cif/layouts/`, then in `layouts-v1696/`. Open it in the UI gallery

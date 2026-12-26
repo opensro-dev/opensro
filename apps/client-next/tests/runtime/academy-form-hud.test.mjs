@@ -15,7 +15,7 @@ import { test } from "node:test";
 const { createAcademyFormHud } = await import( "../../src/engine/runtime/ui/hud/academy-form-hud.ts" );
 
 const OWN = { id: 9, kind: 2, detail: "Mine" };
-const DRAWN = [ { id: "academy-join" }, { id: "academy-form-confirm" } ];
+const front = () => true, covered = () => false;
 
 /*
 ================
@@ -33,7 +33,7 @@ function fixture( { own = null } = {} ) {
 		send: command => sent.push( command ),
 		blur: () => state.blurs++
 	} );
-	const input = ( event, composing = false ) => hud.modalInput( event, composing, /** @type {any} */ (DRAWN) );
+	const input = ( event, composing = false ) => hud.modalInput( event, composing, front );
 	const key = ( code, composing = false ) => input( { kind: "key", code }, composing );
 	return { hud, sent, state, key, input };
 }
@@ -82,8 +82,8 @@ test("a form whose window is away takes no input and sends nothing", () => {
 	assert.deepEqual( sent, [] );
 	state.open = true;
 	assert.deepEqual( [ hud.shown(), hud.form() ], [ true, { recruit: 2, detail: "Mine" } ] );
-	const covered = hud.modalInput( { kind: "key", code: "Enter" }, false, [] );
-	assert.deepEqual( [ covered, sent ], [ false, [] ], "nor one that another box covers" );
+	const taken = hud.modalInput( { kind: "key", code: "Enter" }, false, covered );
+	assert.deepEqual( [ taken, sent ], [ false, [] ], "nor one that another box covers" );
 	hud.close();
 	assert.equal( hud.shown(), false );
 });
