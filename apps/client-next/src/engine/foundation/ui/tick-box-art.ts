@@ -6,7 +6,7 @@ tick-box-art.ts - the check box and radio button faces
 One owner for the game's two tick-box arts (com_checkbutton,
 com_radiobutton) and their _on/_off faces, so the shared frame helper
 (frame/tick-box.ts) and the op-list windows that draw their own box
-(unique-status-view, map-chrome, caravan-hire-window) name the same
+(unique-status-view, map-chrome, letter-windows) name the same
 files.
 
 ===========================================================================

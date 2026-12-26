@@ -22,9 +22,8 @@ import type { CaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { MESSAGE_TILE } from "@/engine/foundation/ui/party-proposal";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
 import type { CaravanHireHud, CaravanHirePick } from "./caravan-hire-hud";
 
 const WIDTH = 540;
@@ -64,7 +63,7 @@ export interface CaravanHirePaint {
 		spec: { id: string; value: string; x: number; y: number; width: number; disabled?: boolean; }
 	): void;
 	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; } ): void;
-	image( frame: UiAuthoredFrame, spec: { r: UiRect; path: string; } ): void;
+	tickBox( frame: UiAuthoredFrame, line: TickBox ): void;
 	// One line of text from (x, y), clipped to the screen.
 	label( frame: UiAuthoredFrame, spec: { value: string; x: number; y: number; color?: UiQuad["color"]; } ): void;
 }
@@ -174,17 +173,15 @@ export function drawCaravanHire(
 			color: MUTED
 		} );
 	}
-	paint.image( frame, {
-		r: [ px + WIDTH - 196, py + 50, 16, 16 ],
-		path: tickBoxArt( "check", onlyAvailable )
-	} );
-	paint.label( frame, { value: copy( "UIIT_PORT_CARAVAN_ONLY_AVAILABLE" ), x: px + WIDTH - 174, y: py + 50 } );
-	frame.controls.push( {
+	paint.tickBox( frame, {
 		id: "caravan-hire-filter",
-		label: copy( "UIIT_PORT_CARAVAN_ONLY_AVAILABLE" ),
-		kind: "button",
-		rect: [ px + WIDTH - 200, py + 46, 176, 22 ],
-		selected: onlyAvailable
+		caption: copy( "UIIT_PORT_CARAVAN_ONLY_AVAILABLE" ),
+		r: [ px + WIDTH - 200, py + 47, 176, 22 ],
+		selected: onlyAvailable,
+		inset: 4,
+		gap: 6,
+		color: frame.white,
+		whole: true
 	} );
 	const top = py + 92;
 	paint.rect( frame, { r: [ px + 28, top - 4, WIDTH - 56, 1 ], color: RULE } );
