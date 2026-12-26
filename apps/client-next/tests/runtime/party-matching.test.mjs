@@ -27,6 +27,7 @@ const {
 	partyMatchRequest,
 	partyMatchPacket,
 	partyMatchCardRequest,
+	partyMatchOvertaken,
 	partyMatchCardPacket,
 	partySearchState,
 	partyMatchRows,
@@ -747,6 +748,8 @@ test("the member card asks on the port-only opcode and fills from the reply (SRO
 		() => partyMatchCardRequest( listed, { kind: "party-match-card", id: 8 } ),
 		/Missing party listing/
 	);
+	assert.equal( partyMatchOvertaken( listed, { kind: "party-match-card", id: 8 } ), true );
+	assert.equal( partyMatchOvertaken( listed, { kind: "party-match-card", id: 7 } ), false );
 	const asked = partyMatchCardRequest( listed, { kind: "party-match-card", id: 7 } );
 	assert.deepEqual( asked.frame, { opcode: 0x7fd7, payload: Uint8Array.from( [ 7, 0, 0, 0 ] ) } );
 	assert.deepEqual( asked.state.card, { listing: 7, members: null } );

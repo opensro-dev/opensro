@@ -58,7 +58,7 @@ function matching( overrides = {} ) {
 		send: command => sent.push( command ),
 		whisper: name => whispers.push( name )
 	} );
-	return { hud, sent, whispers, first: () => hud.page( "" ).rows[0]?.id };
+	return { hud, listings, sent, whispers, first: () => hud.page( "" ).rows[0]?.id };
 }
 
 test("join and whisper need a selected listing", () => {
@@ -71,6 +71,25 @@ test("join and whisper need a selected listing", () => {
 	hud.activate( "party-match:16" );
 	assert.deepEqual( sent, [ { kind: "party-match-join", id: 3 } ] );
 	assert.deepEqual( whispers, [ "Leader18" ] );
+});
+
+test("a listing that left the page can no longer be joined or whispered to", () => {
+	const { hud, listings, sent, whispers } = matching();
+	hud.activate( "party-match-row:3" );
+	listings.rows = listings.rows.filter( row => row.id !== 3 );
+	assert.equal( hud.state().selection, 0 );
+	hud.activate( "party-match:15" );
+	hud.activate( "party-match:16" );
+	assert.deepEqual( [ sent, whispers ], [ [], [] ] );
+});
+
+test("another page starts with nothing selected, the same one keeps the choice", () => {
+	const { hud } = matching();
+	hud.activate( "party-match-row:3" );
+	hud.activate( "party-match:56" );
+	assert.equal( hud.state().selection, 3 );
+	hud.activate( "party-match-next" );
+	assert.equal( hud.state().selection, 0 );
 });
 
 test("the list scrolls to its last page and no further", () => {
