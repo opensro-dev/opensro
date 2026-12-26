@@ -23111,10 +23111,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// ifcheckbox owns the mark; com_checkbutton02 has no _on sibling.
 							authoredImage( box, rx, ry );
 							if ( mask & right ) {
-								image(
-									[ boxRect[0], boxRect[1], 16, 16 ],
-									nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
-								);
+								image( [ boxRect[0], boxRect[1], 16, 16 ], tickBoxArt( "check", true ) );
 							}
 							controls.push( {
 								id: "guild-grant:" + row.id + ":" + right,
@@ -24021,10 +24018,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										// com_checkbutton02_off. Keep both authored texture dimensions.
 										authoredImage( { ...node, rect: box }, 0, 0 );
 										if ( mask & right ) {
-											image(
-												[ box[0], box[1], 16, 16 ],
-												nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
-											);
+											image( [ box[0], box[1], 16, 16 ], tickBoxArt( "check", true ) );
 										}
 										controls.push( {
 											id: "guild-grant:" + row.id + ":" + right,
@@ -28145,10 +28139,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						nativePage( electionSlot, rx, ry );
 						authoredImage( slotNode( 10 ), rx, ry );
 						if ( option === guildVote.option ) {
-							image(
-								[ rx + 14, ry + 7, 16, 16 ],
-								nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
-							);
+							image( [ rx + 14, ry + 7, 16, 16 ], tickBoxArt( "check", true ) );
 						}
 						authoredText( slotNode( 11 ), rx, ry, name, true );
 						authoredText( slotNode( 12 ), rx, ry, String( candidate.ballots ), true );
@@ -28223,10 +28214,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const name = Object.values( transferSlot ).find( n => n.id === 11 )!;
 						authoredText( name, rx, ry, member.name, true );
 						if ( member.id === guildField.member ) {
-							image(
-								[ rx + 15, ry + 7, 16, 16 ],
-								nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
-							);
+							image( [ rx + 15, ry + 7, 16, 16 ], tickBoxArt( "check", true ) );
 						}
 						controls.push( {
 							id: "guild-transfer-member:" + member.id,
@@ -31965,7 +31953,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
 					button: ( frame, spec ) => frameDraw.button( frame, spec ),
 					rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
-					image: ( frame, spec ) => frameDraw.image( frame, spec ),
+					tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
 					label: ( frame, spec ) => frameDraw.label( frame, spec )
 				};
 				drawCaravanHire( drawFrame, caravanHirePaint, { hire: game.caravanHire, hud: caravanHireHud } );

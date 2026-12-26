@@ -16,6 +16,9 @@ const { createCaravanHire, CARAVAN_HIRE_OPCODE, CARAVAN_HIRE_REQUEST_OPCODE, CAR
 const { createPortCopy } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/port-copy.ts" ).href
 );
+const { tickBox } = await import(
+	sourceFileUrl( "src/engine/runtime/ui/frame/tick-box.ts" ).href
+);
 const portCopy = createPortCopy();
 
 /** @type {Record<string, string>} */
@@ -253,7 +256,7 @@ test("the hire window draws a control only for the rows a click can take", async
 		full: [ 0, 0, 1280, 720 ],
 		white: [ 1, 1, 1, 1 ],
 		chrome: { frame: "frame/", parts: [ "a" ] },
-		resources: { size: () => [ 16, 16 ] },
+		resources: { has: () => true, size: () => [ 16, 16 ] },
 		text: { quads: value => [ { value } ] }
 	};
 	/** @type {any[]} */
@@ -265,7 +268,7 @@ test("the hire window draws a control only for the rows a click can take", async
 		closeButton: () => {},
 		button: ( _, spec ) => buttons.push( spec ),
 		rect: () => {},
-		image: () => {},
+		tickBox,
 		label: () => {}
 	};
 	drawCaravanHire( frame, paint, { hire: hireList, hud: createCaravanHireHud( hireCopy ) } );
@@ -274,6 +277,9 @@ test("the hire window draws a control only for the rows a click can take", async
 		[ "caravan-hire-filter", "caravan-hire-row:[AI]Hunter_Kwan", "caravan-hire-row:[AI]Thief_Ox" ]
 	);
 	assert.equal( frame.controls[2].label, "Extend Ox's hire" );
+	const [filter] = frame.controls, box = frame.quads.find( q => q.texture?.includes( "com_checkbutton" ) );
+	assert.equal( filter.selected, false, "the filter starts unticked" );
+	assert.deepEqual( box.rect, [ filter.rect[0] + 4, filter.rect[1] + 3, 16, 16 ], "its box opens the line" );
 	assert.equal(
 		buttons.find( b => b.id === "caravan-hire-refresh" ).value,
 		nativeCopy.UIIT_CTL_PARTYMATCH_PSEARCH_REFRESH
@@ -345,7 +351,7 @@ test("the hire window resolves its custom and original captions through the HUD"
 		full: [ 0, 0, 1280, 720 ],
 		white: [ 1, 1, 1, 1 ],
 		chrome: { frame: "frame/", parts: [ "a" ] },
-		resources: { size: () => [ 16, 16 ] },
+		resources: { has: () => true, size: () => [ 16, 16 ] },
 		text: { quads: value => [ { value } ] }
 	};
 	/** @type {string[]} */
@@ -359,7 +365,7 @@ test("the hire window resolves its custom and original captions through the HUD"
 		closeButton: () => {},
 		button: ( _, spec ) => buttons.push( spec ),
 		rect: () => {},
-		image: () => {},
+		tickBox,
 		label: ( _, spec ) => labels.push( spec.value )
 	};
 	drawCaravanHire( frame, paint, { hire: hireList, hud } );
