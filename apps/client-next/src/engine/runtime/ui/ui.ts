@@ -883,7 +883,7 @@ import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-cr
 import { checkedNameError } from "@/engine/foundation/ui/character-create";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
-import type { WindowOp } from "@/engine/foundation/ui/window-ops";
+import { type BoardOp, type WindowOp, windowOpPictures } from "@/engine/foundation/ui/window-ops";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -13868,6 +13868,32 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
+			paintBoardOps
+
+			A board window in the HUD's own chrome. Returns its scrollbar
+			thumb's travel, when it drew one.
+			================
+			*/
+			function paintBoardOps( panel: UiPanel, ops: readonly BoardOp[] ): number | undefined {
+				let travel: number | undefined;
+				paths.push( ...windowOpPictures( ops ) );
+				for ( const op of ops ) {
+					const [x, y, width] = op.rect;
+					if ( op.kind === "box" ) {
+						windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
+						closeButton( x + width - 26, y + 10, panelCloseId( panel ) );
+					} else if ( op.kind === "action" ) {
+						button( op.id, op.label, x, y, width, op.disabled, op.selected );
+					} else if ( op.kind === "scrollbar" ) {
+						travel = frameDraw.paintScrollbarOp( drawFrame, op );
+					} else {
+						frameDraw.paintWindowOp( drawFrame, op );
+					}
+				}
+				return travel;
+			}
+			/*
+			================
 			additiveImage
 
 			An effect sheet without alpha, drawn additively: black adds nothing. INFERENCE: the
@@ -19093,8 +19119,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const uniqueStatusState = uniqueStatusHud.state();
 				if ( panel === "Unique Status" && game ) {
 					// Port-only, not native (#3531): the window is drawn from the
-					// operations unique-status-view.ts shapes; this loop only
-					// paints them with the ordinary window primitives.
+					// operations unique-status-view.ts shapes.
 					const feed = next.gameplay?.uniqueStatus ?? null;
 					const admission = beginWindow();
 					const statusView = uniqueStatusView( {
@@ -19112,63 +19137,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hover,
 						serverNowMs: uniqueStatusHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
 					}, hudCopy );
-					uniqueStatusHud.noteDrawn( statusView.list );
-					for ( const op of statusView.ops ) {
-						if ( op.kind === "box" ) {
-							windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
-							closeButton(
-								op.rect[0] + op.rect[2] - 26,
-								op.rect[1] + 10,
-								panelCloseId( "Unique Status" )
-							);
-						} else if ( op.kind === "button" ) {
-							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], op.disabled, op.selected );
-						} else if ( op.kind === "image" ) {
-							image( op.rect, op.path );
-						} else if ( op.kind === "text" ) {
-							quads.push(
-								...text.quads( op.value, op.rect, op.rect, op.color, {
-									hAlign: op.hAlign,
-									vAlign: op.vAlign,
-									overflow: "ellipsis"
-								} )
-							);
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "hit" ) {
-							controls.push( {
-								id: op.id,
-								label: op.label,
-								kind: "button",
-								rect: op.rect,
-								selected: op.selected
-							} );
-						} else if ( op.kind === "scrollbar" ) {
-							const bar = chatScrollbar(
-								op.id,
-								op.rect,
-								op.total,
-								op.page,
-								op.value,
-								resources.size,
-								full,
-								hover,
-								pressed
-							);
-							paths.push( ...bar.paths );
-							quads.push( ...bar.quads );
-							controls.push( ...bar.controls );
-							uniqueStatusHud.noteDrawn( statusView.list, bar.travel );
-						}
-					}
+					uniqueStatusHud.noteDrawn( statusView.list, paintBoardOps( "Unique Status", statusView.ops ) );
 					endWindow( admission, "unique-status" );
 				}
 				const uniqueHistoryState = uniqueHistoryHud.state();
 				if ( panel === "Unique History" && game ) {
 					// Port-only, not native (#4961): the window is drawn
-					// from the operations unique-history-view.ts shapes;
-					// this loop only paints them with the ordinary
-					// window primitives. The ask went out when the panel
+					// from the operations unique-history-view.ts shapes. The ask went out when the panel
 					// opened (setPanel); until the answer comes the
 					// window only waits.
 					const feed = next.gameplay?.uniqueHistory ?? null;
@@ -19184,43 +19159,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						firstRow: uniqueHistoryState.firstRow,
 						serverNowMs: uniqueHistoryHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
 					}, hudCopy );
-					uniqueHistoryHud.noteDrawn( historyView.list );
-					for ( const op of historyView.ops ) {
-						if ( op.kind === "box" ) {
-							windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
-							closeButton(
-								op.rect[0] + op.rect[2] - 26,
-								op.rect[1] + 10,
-								panelCloseId( "Unique History" )
-							);
-						} else if ( op.kind === "text" ) {
-							quads.push(
-								...text.quads( op.value, op.rect, op.rect, op.color, {
-									hAlign: op.hAlign,
-									vAlign: op.vAlign,
-									overflow: "ellipsis"
-								} )
-							);
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "scrollbar" ) {
-							const bar = chatScrollbar(
-								op.id,
-								op.rect,
-								op.total,
-								op.page,
-								op.value,
-								resources.size,
-								full,
-								hover,
-								pressed
-							);
-							paths.push( ...bar.paths );
-							quads.push( ...bar.quads );
-							controls.push( ...bar.controls );
-							uniqueHistoryHud.noteDrawn( historyView.list, bar.travel );
-						}
-					}
+					uniqueHistoryHud.noteDrawn( historyView.list, paintBoardOps( "Unique History", historyView.ops ) );
 					endWindow( admission, "unique-history" );
 				}
 				// Port-only, custom (SRO_SERVER_MISSIONS): the gauge's globe opens it.
@@ -19228,9 +19167,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const dynamicRankingState = dynamicRankingHud.state();
 				if ( panel === "Dynamic Ranking" && game ) {
 					// Port-only, not native (#4960): the window is drawn
-					// from the operations dynamic-ranking-view.ts shapes;
-					// this loop only paints them with the ordinary window
-					// primitives. The ask went out when the panel opened
+					// from the operations dynamic-ranking-view.ts shapes. The ask went out when the panel opened
 					// (setPanel); while the window stays open it re-asks
 					// on the hud's cadence, so the board stays live.
 					const feed = next.gameplay?.dynamicRanking ?? null;
@@ -19250,45 +19187,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						feed,
 						firstRow: dynamicRankingState.firstRow
 					}, hudCopy );
-					dynamicRankingHud.noteDrawn( rankingView.list );
-					for ( const op of rankingView.ops ) {
-						if ( op.kind === "box" ) {
-							windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
-							closeButton(
-								op.rect[0] + op.rect[2] - 26,
-								op.rect[1] + 10,
-								panelCloseId( "Dynamic Ranking" )
-							);
-						} else if ( op.kind === "button" ) {
-							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], false, op.selected );
-						} else if ( op.kind === "text" ) {
-							quads.push(
-								...text.quads( op.value, op.rect, op.rect, op.color, {
-									hAlign: op.hAlign,
-									vAlign: op.vAlign,
-									overflow: "ellipsis"
-								} )
-							);
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "scrollbar" ) {
-							const bar = chatScrollbar(
-								op.id,
-								op.rect,
-								op.total,
-								op.page,
-								op.value,
-								resources.size,
-								full,
-								hover,
-								pressed
-							);
-							paths.push( ...bar.paths );
-							quads.push( ...bar.quads );
-							controls.push( ...bar.controls );
-							dynamicRankingHud.noteDrawn( rankingView.list, bar.travel );
-						}
-					}
+					dynamicRankingHud.noteDrawn(
+						rankingView.list,
+						paintBoardOps( "Dynamic Ranking", rankingView.ops )
+					);
 					endWindow( admission, "dynamic-ranking" );
 				}
 				const titleWindowState = titleWindowHud.state();
@@ -19334,21 +19236,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							frameDraw.paintWindowOp( drawFrame, op );
 							continue;
 						}
-						const bar = chatScrollbar(
-							op.id,
-							op.rect,
-							op.total,
-							op.page,
-							op.value,
-							resources.size,
-							full,
-							hover,
-							pressed
+						titleWindowHud.noteDrawn(
+							titleView.list,
+							titleView.ids,
+							frameDraw.paintScrollbarOp( drawFrame, op )
 						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-						controls.push( ...bar.controls );
-						titleWindowHud.noteDrawn( titleView.list, titleView.ids, bar.travel );
 					}
 					endWindow( admission, "title-window" );
 				}

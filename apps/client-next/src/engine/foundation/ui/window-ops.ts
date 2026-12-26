@@ -80,6 +80,54 @@ export type WindowOp =
 
 /*
 ================
+WindowScrollbarOp
+
+A list's bar. `value` counts the rows below the thumb (chat-scrollbar.ts).
+================
+*/
+export interface WindowScrollbarOp {
+	readonly kind: "scrollbar";
+	readonly id: string;
+	readonly rect: UiRect;
+	readonly total: number;
+	readonly page: number;
+	readonly value: number;
+}
+
+/*
+================
+BoardOp
+
+What a board in the HUD's own chrome draws: also its frame with the title
+and close button (`box`), the HUD's standard button (`action`) and a bar.
+================
+*/
+export type BoardOp =
+	| WindowOp
+	| WindowScrollbarOp
+	| { readonly kind: "box"; readonly title: string; readonly rect: UiRect; }
+	| {
+		readonly kind: "action";
+		readonly id: string;
+		readonly label: string;
+		readonly rect: UiRect;
+		readonly selected: boolean;
+		readonly disabled?: boolean;
+	};
+
+/*
+================
+boardText
+
+A board's line: centred in its row's height and cut to its own column.
+================
+*/
+export function boardText( value: string, rect: UiRect, color: Color, hAlign: number ): WindowTextOp {
+	return { kind: "text", value, rect, color, hAlign, vAlign: 1, clip: rect, overflow: "ellipsis" };
+}
+
+/*
+================
 windowButtonFace
 
 Pressed while the press that started on the button is still over it, focus
@@ -99,7 +147,7 @@ Every picture the ops may draw, for resource admission: all of a button's
 faces, so a hover never blanks it. The renderer names a ring's pieces.
 ================
 */
-export function windowOpPictures( ops: readonly WindowOp[] ): string[] {
+export function windowOpPictures( ops: readonly BoardOp[] ): string[] {
 	const out = new Set<string>();
 	for ( const op of ops ) {
 		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );

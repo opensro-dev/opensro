@@ -19,6 +19,7 @@ here knows a respawn time, and none is drawn.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
+import { type BoardOp, boardText } from "@/engine/foundation/ui/window-ops";
 import type { UniqueStatusFeed } from "@/engine/contracts/unique-status";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import {
@@ -80,52 +81,6 @@ const TABS = [
 
 /*
 ================
-UniqueStatusOp
-
-One draw operation, in screen pixels. "box" is the window frame with
-its title and close button; "button", "hit" and "scrollbar" are hit
-areas as well as pixels (a "hit" paints nothing itself: its checkbox
-or label is a separate op).
-================
-*/
-export type UniqueStatusOp =
-	| { readonly kind: "box"; readonly title: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly disabled: boolean;
-		readonly selected: boolean;
-	}
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "hit";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly selected: boolean;
-	}
-	| {
-		readonly kind: "scrollbar";
-		readonly id: string;
-		readonly rect: UiRect;
-		readonly total: number;
-		readonly page: number;
-		readonly value: number;
-	};
-
-/*
-================
 UniqueStatusViewInput
 
 What the window draws this frame: where it sits, the feed (null while
@@ -154,7 +109,7 @@ thumb routing scrolls by.
 ================
 */
 export interface UniqueStatusView {
-	readonly ops: readonly UniqueStatusOp[];
+	readonly ops: readonly BoardOp[];
 	readonly list: { readonly rect: UiRect; readonly total: number; readonly page: number; };
 }
 
@@ -173,18 +128,11 @@ export function uniqueStatusView(
 	const px = input.origin[0], py = input.origin[1];
 	const rows = input.feed ? uniqueStatusRows( input.feed.rows, input.tab, input.draft.refs ) : [];
 	const firstRow = Math.min( input.firstRow, Math.max( 0, rows.length - UNIQUE_STATUS_PAGE_ROWS ) );
-	const ops: UniqueStatusOp[] = [];
+	const ops: BoardOp[] = [];
 	const cells = ( values: readonly string[], top: number, color: Color ) => {
 		values.forEach( ( value, i ) => {
 			const [left, width, hAlign] = COLUMNS[i]!;
-			ops.push( {
-				kind: "text",
-				value,
-				rect: [ px + left, top, width, ROW_PITCH ],
-				color,
-				hAlign,
-				vAlign: 1
-			} );
+			ops.push( boardText( value, [ px + left, top, width, ROW_PITCH ], color, hAlign ) );
 		} );
 	};
 
@@ -196,7 +144,7 @@ export function uniqueStatusView(
 	TABS.forEach( ( [tab, key], i ) => {
 		const label = copy( key );
 		ops.push( {
-			kind: "button",
+			kind: "action",
 			id: "unique-status-tab:" + tab,
 			label,
 			rect: [ px + 14 + i * 108, py + TABS_TOP, 100, 24 ],
@@ -238,7 +186,9 @@ export function uniqueStatusView(
 			rect: [ px + 16, top + 2, 16, 16 ]
 		} );
 		ops.push( {
-			kind: "hit",
+			kind: "button",
+			texture: "",
+			color: WHITE,
 			id: markId,
 			label: row.name,
 			rect: [ px + 10, top, 218, ROW_PITCH ],
@@ -264,23 +214,23 @@ export function uniqueStatusView(
 		);
 	} );
 	if ( !input.feed ) {
-		ops.push( {
-			kind: "text",
-			value: copy( "UIIT_PORT_UNIQUE_STATUS_EMPTY" ),
-			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_STATUS_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_UNIQUE_STATUS_EMPTY" ),
+				[ px + 14, py + LIST_TOP + 40, UNIQUE_STATUS_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	} else if ( rows.length === 0 ) {
-		ops.push( {
-			kind: "text",
-			value: copy( "UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB" ),
-			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_STATUS_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB" ),
+				[ px + 14, py + LIST_TOP + 40, UNIQUE_STATUS_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	}
 
 	if ( rows.length > UNIQUE_STATUS_PAGE_ROWS ) {
@@ -305,26 +255,27 @@ export function uniqueStatusView(
 		const label = copy( key );
 		const top = py + TOGGLES_TOP + i * TOGGLE_PITCH;
 		ops.push( { kind: "image", path: tickBoxArt( "check", on ), rect: [ px + 16, top + 2, 16, 16 ] } );
+		ops.push( boardText( label, [ px + 40, top, 240, ROW_PITCH ], WHITE, 0 ) );
 		ops.push( {
-			kind: "text",
-			value: label,
-			rect: [ px + 40, top, 240, ROW_PITCH ],
+			kind: "button",
+			id,
+			label,
+			rect: [ px + 10, top, 280, TOGGLE_PITCH ],
+			texture: "",
 			color: WHITE,
-			hAlign: 0,
-			vAlign: 1
+			selected: on
 		} );
-		ops.push( { kind: "hit", id, label, rect: [ px + 10, top, 280, TOGGLE_PITCH ], selected: on } );
 	} );
+	ops.push(
+		boardText(
+			copy( "UIIT_PORT_UNIQUE_HISTORY_FOOTER" ),
+			[ px + 14, py + FOOTER_TOP, 240, FOOTER_HEIGHT ],
+			HEADER,
+			0
+		)
+	);
 	ops.push( {
-		kind: "text",
-		value: copy( "UIIT_PORT_UNIQUE_HISTORY_FOOTER" ),
-		rect: [ px + 14, py + FOOTER_TOP, 240, FOOTER_HEIGHT ],
-		color: HEADER,
-		hAlign: 0,
-		vAlign: 1
-	} );
-	ops.push( {
-		kind: "button",
+		kind: "action",
 		id: "unique-status-save",
 		label: copy( "UIIT_PORT_UNIQUE_STATUS_SAVE" ),
 		rect: [ px + UNIQUE_STATUS_WIDTH - 134, py + SAVE_TOP, 120, SAVE_HEIGHT ],

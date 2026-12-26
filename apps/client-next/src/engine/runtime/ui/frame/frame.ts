@@ -42,7 +42,7 @@ import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/te
 export { beginWindow, endWindow, unloadedImages } from "./admission";
 export { messageChrome } from "./message-chrome";
 export { tickBox } from "./tick-box";
-export { paintWindowOp, paintWindowOps } from "./window-ops";
+export { paintScrollbarOp, paintWindowOp, paintWindowOps } from "./window-ops";
 import { image, rect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 
