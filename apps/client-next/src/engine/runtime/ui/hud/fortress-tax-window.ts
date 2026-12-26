@@ -52,6 +52,9 @@ interface WindowPlace {
 export const FORTRESS_TAX_RATE = "fortress-tax-rate";
 // iftaxmanagement.txt control ids.
 const NAME = 27, TREASURY = 67, SLIDER = 80;
+// The levy frame's label and value row. v1.150 lays both out and ships the
+// label's text, but no code fills either, so its window never names the period.
+const PERIOD_LABEL = 62, PERIOD = 63;
 const TARGETS = [ 30, 31, 32, 33, 34, 35, 36 ] as const;
 // 19..21 carry help text only (style 0x80); the frames draw the captions.
 const HELP = [
@@ -181,6 +184,9 @@ export function drawFortressTax( frame: UiAuthoredFrame, draw: AuthoredArtPaint,
 	// Port-only, not native: 665470 prints the treasury with "%d", which
 	// shows only its low 32 bits; the port shows the whole amount.
 	if ( context ) write( TREASURY, context.gold );
+	// Port-only, not native: the period row, which 665470 leaves blank.
+	write( PERIOD_LABEL, frame.copy( "UIIT_STT_FORT_MANAGER_TAXLEVY_PERIOD" ) );
+	write( PERIOD, frame.copy( "UIIT_PORT_FORTRESS_TAX_PERIOD" ) );
 	rateSlider( frame, draw, place, view );
 	for ( const [id, control] of BUTTONS ) {
 		const node = byId( id );

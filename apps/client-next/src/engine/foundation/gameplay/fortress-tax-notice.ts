@@ -30,7 +30,12 @@ cannot learn the day. Every other refusal keeps its native line (null).
 export function fortressTaxRefusal( service: FortressServiceReply | undefined ): SystemNotice | null {
 	if ( !service || service.result !== REFUSED || service.error !== OUTSIDE_TAX_PERIOD ) return null;
 	if ( service.action !== TAX_RATE && service.action !== TAX_COLLECT ) return null;
-	return { key: "UIIT_PORT_FORTRESS_TAX_DAY", value: 0, nativeType: 0 };
+	return {
+		key: "UIIT_PORT_FORTRESS_TAX_DAY",
+		value: 0,
+		nativeType: 0,
+		localizedArguments: [ "UIIT_PORT_FORTRESS_TAX_PERIOD" ]
+	};
 }
 
 /*
