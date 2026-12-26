@@ -23,7 +23,21 @@ import type { UiFrame, UiGameWindowLayers } from "./frame-contract";
 const TITLE_HEIGHT = 22;
 const CLOSE_SPACE = 24;
 type Mark = readonly [number, number, number, number];
-type Layer = { key: string; start: Mark; end: Mark; };
+type Layer = { key: string; start: Mark; end: Mark; question: boolean; };
+// The owner a question gives its layer when it goes through window admission.
+const QUESTION_OWNER = "modal:";
+const WITHDRAWAL_QUESTION = "withdrawal-confirm";
+
+/*
+================
+questionOwner
+
+A question captures its box itself and names no owner, or names one of these.
+================
+*/
+function questionOwner( owner?: string ) {
+	return !owner || owner.startsWith( QUESTION_OWNER ) || owner === WITHDRAWAL_QUESTION;
+}
 
 /*
 ================
@@ -81,6 +95,8 @@ export function createGameWindows( chosen: () => boolean ) {
 	const owners = new Map<string, string>();
 	const handles = new Set<string>();
 	const layers: Layer[] = [];
+	// What the last publication put on the screen, for the keys.
+	let published: { key: string; question: boolean; ids: string[]; }[] = [];
 	let order: string[] = [];
 	// The touch layout's window area above the quickslots, null on the desktop.
 	let touchArea: UiRect | null = null;
@@ -150,6 +166,7 @@ it (publish clamps it again); a change between touch and desktop drops it.
 		handles.clear();
 		offsets.clear();
 		order = [];
+		published = [];
 		return undefined;
 	}
 
@@ -162,12 +179,12 @@ it (publish clamps it again); a change between touch and desktop drops it.
 		if ( end[1] <= start[1] || end[0] <= start[0] ) return;
 		const controls = frame.controls.slice( start[1], end[1] );
 		const title = controls.find( titleControl );
-		const key = owner && owner !== "primary" && !owner.startsWith( "modal:" ) ?
+		const key = owner && owner !== "primary" && !owner.startsWith( QUESTION_OWNER ) ?
 			owner :
 			title?.id === "main-popup-drag" ?
 			"main:" + frame.gameWindows?.panel :
 			title?.id ?? controls[0]!.id;
-		layers.push( { key, start, end } );
+		layers.push( { key, start, end, question: questionOwner( owner ) } );
 	}
 
 	/*
@@ -194,6 +211,34 @@ our own title drags; never steal a capture from the native owner.
 
 	/*
  ================
+ covered
+
+Whether another question lies over the box these controls belong to. Enter
+and Escape name no control, so they are the frontmost question's. The order is
+read now, not at the last publication: a press raises its box at once.
+ ================
+ */
+	function covered( prefix: string ) {
+		const depth = ( key: string ) => order.indexOf( key );
+		const own = published.filter( box => box.ids.some( id => id.startsWith( prefix ) ) );
+		if ( !own.length ) return false;
+		const front = Math.max( ...own.map( box => depth( box.key ) ) );
+		return published.some( box => box.question && depth( box.key ) > front );
+	}
+
+	/*
+ ================
+ inFront
+
+Whether a box's controls are drawn with no other question over them.
+ ================
+ */
+	function inFront( controls: readonly UiControl[], prefix: string ) {
+		return controls.some( control => control.id.startsWith( prefix ) ) && !covered( prefix );
+	}
+
+	/*
+ ================
  publish
 
 Remove back-to-front in source order so earlier indices stay valid.
@@ -208,7 +253,7 @@ Newly visible windows go above survivors regardless of painter order.
 		order = order.filter( k => visible.has( k ) );
 		for ( const key of offsets.keys() ) if ( !visible.has( key ) ) offsets.delete( key );
 		for ( const key of visible ) if ( !order.includes( key ) ) order.push( key );
-		const groups: (Pick<UiFrame, "quads" | "controls" | "blocks"> & { key: string; })[] = [];
+		const groups: (Pick<UiFrame, "quads" | "controls" | "blocks"> & { key: string; question: boolean; })[] = [];
 		for ( const layer of layers.reverse() ) {
 			const { start, end, key } = layer;
 			const bounds = footprint( frame, layer );
@@ -255,15 +300,20 @@ Newly visible windows go above survivors regardless of painter order.
 					controls[index] = { ...control, pressable: true };
 				}
 			}
-			groups.push( { quads, controls, blocks, key } );
+			groups.push( { quads, controls, blocks, key, question: layer.question } );
 		}
 		for ( const group of groups.sort( ( a, b ) => order.indexOf( a.key ) - order.indexOf( b.key ) ) ) {
 			frame.quads.push( ...group.quads );
 			frame.controls.push( ...group.controls );
 			frame.blocks.push( ...group.blocks );
 		}
+		published = groups.map( ( { key, question, controls } ) => ({
+			key,
+			question,
+			ids: controls.map( c => c.id )
+		}) );
 	}
-	return { begin, input, movable, publish };
+	return { begin, covered, inFront, input, movable, publish };
 }
 
 /*

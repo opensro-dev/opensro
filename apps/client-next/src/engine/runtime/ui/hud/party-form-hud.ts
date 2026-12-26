@@ -23,6 +23,7 @@ import {
 	type PartyListing,
 	partyPurposeAllowed
 } from "@/engine/foundation/gameplay/party-matching";
+import { modalKeeps } from "@/engine/foundation/ui/modal-input";
 import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE } from "@/engine/foundation/ui/party-options";
 
 // The digits a level field takes.
@@ -37,8 +38,6 @@ const ANSWER_PREFIX = "party-answer:";
 // Escape leaves the request unanswered, as its ten seconds running out does.
 const NO_REPLY = 2;
 const ACCEPT = 1;
-// What a box keeps from the windows behind it, whatever it points at.
-const MODAL_BLOCKS: readonly UiEvent["kind"][] = [ "scroll", "drag", "drag-end", "double-activate" ];
 
 export type PartyFormBox = "register" | "modify" | "delete" | "auto";
 type PartyAnswer = Extract<GameplayCommand, { kind: "party-match-answer"; }>["answer"];
@@ -252,20 +251,19 @@ export function createPartyFormHud( { game, strings, options, listed, send, mess
 		================
 		modalInput
 
-		Input while a box is on the screen. True keeps it from everything behind:
-		keys, and what is aimed at another control, a hidden box's included.
+		Input while a box is drawn and in front. True keeps it from
+		everything behind: keys, and what is aimed at another control, a hidden
+		box's included. A box that another one covers answers nothing.
 		================
 		*/
-		modalInput( event: UiEvent, composing: boolean ): boolean {
-			const shown = dialog();
-			if ( !shown ) return false;
+		modalInput( event: UiEvent, composing: boolean, front: ( prefix: string ) => boolean ): boolean {
+			const shown = dialog(), own = shown === "request" ? ANSWER_PREFIX : EDIT_PREFIX;
+			if ( !shown || !front( own ) ) return false;
 			if ( event.kind === "key" ) {
 				pressKey( event.code, composing );
 				return true;
 			}
-			if ( MODAL_BLOCKS.includes( event.kind ) ) return true;
-			const own = shown === "request" ? ANSWER_PREFIX : EDIT_PREFIX;
-			return "id" in event && typeof event.id === "string" && !event.id.startsWith( own );
+			return modalKeeps( event, own );
 		},
 		state: () => ({ form, auto }),
 		allowed,

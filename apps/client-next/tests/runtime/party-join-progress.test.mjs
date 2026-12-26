@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-party-join-progress.test.mjs - the party join progress is nonmodal
+party-join-progress.test.mjs - the join progress is nonmodal and runs out
 
 The original client opens the join progress as a child section of the Party
 Match window and captures no input (634EB0, 62E820, read in Binary Ninja for
@@ -86,6 +86,44 @@ test("native party join progress is nonmodal: its own box for ten seconds, the H
 		scene = defined( f.ui.step( f.state, JOIN_AT + JOIN_PROGRESS_MS ) );
 		assert.ok( !scene.controls.some( c => c.id === PROGRESS_ID ) );
 		assert.ok( !gaugeShown( f ) );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("an Academy join's gauge moves and its box closes by itself", () => {
+	const f = uiFixture();
+	const camp = { id: 4, name: "Camp", kind: 1, detail: "Join us", grade: 0, race: 0, level: 60, members: 1 };
+	/** Whether anything was drawn between two moments, a step at a time. */
+	const drawn = ( from, to ) => {
+		const before = f.scenes.length;
+		for ( let t = from; t <= to; t += STEP_MS ) f.ui.step( f.state, t );
+		return f.scenes.length - before;
+	};
+	try {
+		// In the world with nothing moving, only what asks for a redraw gets one.
+		Object.assign( f.state, { frontend: { phase: "world" } } );
+		drawn( 0, SETTLE_MS );
+		assert.equal( drawn( SETTLE_MS + STEP_MS, JOIN_AT - STEP_MS ), 0 );
+		f.state.gameplay = /** @type {any} */ ({
+			...f.state.gameplay,
+			academy: {
+				page: 1,
+				pages: 1,
+				rows: [ camp ],
+				own: null,
+				request: { kind: "join", id: 4 },
+				joinStarted: JOIN_AT
+			}
+		});
+		drawn( JOIN_AT, FIRST_LOOK );
+		assert.ok( gaugeShown( f ) );
+		const width = () => f.scenes.at( -1 ).quads.find( q => q.texture.endsWith( GAUGE_TEXTURE ) )?.rect[2] ?? 0;
+		const early = width();
+		drawn( FIRST_LOOK + STEP_MS, JOIN_AT + JOIN_PROGRESS_MS / 2 );
+		assert.ok( width() > early * 10, `the gauge went from ${early} to ${width()}` );
+		drawn( JOIN_AT + JOIN_PROGRESS_MS / 2 + STEP_MS, JOIN_AT + JOIN_PROGRESS_MS );
+		assert.ok( !gaugeShown( f ), "the wait is over" );
 	} finally {
 		f.dispose();
 	}

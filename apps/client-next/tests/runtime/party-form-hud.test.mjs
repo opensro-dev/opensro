@@ -20,6 +20,7 @@ const STRINGS = {
 	UIIT_MSG_PARTYMATCH_RECORD_ERROR_TITLE: "no title",
 	UIIT_MSG_PARTYMATCH_RECORD_ERROR_LEVEL: "bad level"
 };
+const front = () => true, covered = () => false;
 const OWN = { purpose: 1, min: 7, max: 88, title: "Mine" };
 
 /*
@@ -146,8 +147,8 @@ test("a request to join covers the open box for keys and clicks, which returns w
 	/** @type {{ request: { a: number, b: number } | null }} */
 	const matching = { request: null };
 	const { hud, sent } = fixture( { game: { partyMatching: matching } } );
-	const key = ( code, composing = false ) => hud.modalInput( { kind: "key", code }, composing );
-	const click = id => hud.modalInput( { kind: "activate", id }, false );
+	const key = ( code, composing = false ) => hud.modalInput( { kind: "key", code }, composing, front );
+	const click = id => hud.modalInput( { kind: "activate", id }, false, front );
 	assert.equal( key( "Enter" ), false, "no box takes no key" );
 	hud.activate( "party-match:20" );
 	matching.request = { a: 7, b: 42 };
@@ -166,6 +167,8 @@ test("a request to join covers the open box for keys and clicks, which returns w
 		{ kind: "party-match-answer", a: 7, b: 42, answer: 1 },
 		{ kind: "party-match-answer", a: 8, b: 43, answer: 2 }
 	] );
+	const hidden = hud.modalInput( { kind: "key", code: "Enter" }, false, covered );
+	assert.deepEqual( [ hidden, sent.length ], [ false, 2 ], "a request that another box covers is not answered" );
 	matching.request = null;
 	assert.equal( hud.dialog(), "delete", "the question under it is still open" );
 	assert.deepEqual( [ click( "party-answer:1" ), click( "party-form-cancel" ) ], [ true, false ] );
@@ -180,8 +183,8 @@ test("a box keeps scrolls, drags and typing from what is behind it", () => {
 	for (
 		const event of [ { kind: "scroll", x: 0, y: 0, delta: 1 }, typed( "chat" ), { kind: "hover", id: "minimap" } ]
 	) {
-		assert.equal( hud.modalInput( /** @type {any} */ (event), false ), true, event.kind );
+		assert.equal( hud.modalInput( /** @type {any} */ (event), false, front ), true, event.kind );
 	}
-	assert.equal( hud.modalInput( /** @type {any} */ (typed( "party-form-title" )), false ), false );
-	assert.equal( hud.modalInput( /** @type {any} */ ({ kind: "focus", id: null }), false ), false );
+	assert.equal( hud.modalInput( /** @type {any} */ (typed( "party-form-title" )), false, front ), false );
+	assert.equal( hud.modalInput( /** @type {any} */ ({ kind: "focus", id: null }), false, front ), false );
 });
