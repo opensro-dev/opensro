@@ -384,20 +384,14 @@ import {
 	UNDERBAR_WIDTH
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
-import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
+import { INK } from "@/engine/foundation/ui/board-art";
 import {
 	createExperimentalHud,
 	EXPERIMENTAL_KEY_EDITOR_ID,
-	drawExperimentalSectionHead,
-	experimentalFooterButtons,
-	experimentalRowChoices,
-	experimentalRowControl,
-	experimentalRowDescription,
-	experimentalRowMeta,
 	experimentalTabs,
 	installStatusText
 } from "./hud/experimental-hud";
-import { chatTranslateLanguageLabel } from "@/engine/foundation/ui/chat-translate";
+import { drawExperimentalWindow, type ExperimentalPaint } from "./hud/experimental-window";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
 import { drawContainerSort, INVENTORY_SORT_ID, createStorageTakeAllHud } from "./hud/storage-take-all-hud";
@@ -451,18 +445,8 @@ import {
 import { styriaConversationChoices } from "@/engine/foundation/ui/styria";
 import { EVENT_CALENDAR_HEIGHT, EVENT_CALENDAR_WIDTH, eventCalendarView } from "./hud/event-calendar-view";
 import { createNoteList, drawChangelog } from "./hud/changelog-view";
-import {
-	EXPERIMENTAL_DESCRIPTION_WIDTH,
-	EXPERIMENTAL_STATUS_LEFT,
-	EXPERIMENTAL_LIST_HEIGHT,
-	EXPERIMENTAL_ROW_HEIGHT,
-	EXPERIMENTAL_COLUMN_GAP,
-	EXPERIMENTAL_COLUMN_WIDTH,
-	experimentalListItems,
-	experimentalListRange,
-	experimentalListView
-} from "@/engine/foundation/ui/experimental-list";
-import { browserDisplayClass, UI_SCALE_MAX, UI_SCALE_MIN } from "@/engine/foundation/ui/experimental-options";
+import { experimentalListItems, experimentalListRange } from "@/engine/foundation/ui/experimental-list";
+import { browserDisplayClass } from "@/engine/foundation/ui/experimental-options";
 import {
 	PET_GEAR_SLOTS,
 	PET_TRAINING_OP,
@@ -1272,19 +1256,6 @@ const COS_LOW_SATIETY = [ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] as const;
 // unselected one (SetStateTextures 5376A0 falls back to the off texture at
 // 53784F). The dim borrows the original's own disabled-face alpha 0x80
 // (CIFButton_SetEnabledWithFaceAlpha 541640) and grey label 0xFF999999.
-// Port-only, not native: the Experimental window keeps the native option
-// window's width and one height on every tab; its list frame starts under
-// the tabs.
-const EXPERIMENTAL_WINDOW_WIDTH = 710;
-// The list frame holds two columns of rows, their gap and the scrollbar.
-const EXPERIMENTAL_LIST_FRAME_WIDTH = 660;
-// Text stops before the next column or before the right-aligned ON/OFF cell.
-const EXPERIMENTAL_STATUS_WIDTH = 48;
-const EXPERIMENTAL_WINDOW_HEIGHT = 488;
-const EXPERIMENTAL_LIST_FRAME_TOP = 70;
-// The ON / OFF word: gold when on, grey when off.
-const EXPERIMENTAL_ON_COLOR = [ 1, 0.85, 0.54, 1 ] as const;
-const EXPERIMENTAL_OFF_COLOR = [ 0.55, 0.55, 0.5, 1 ] as const;
 // No video option combo is open (slot -1 is the screen-size combo;
 // slot -2 is the later client's brightness spin, #3908).
 const VIDEO_COMBO_CLOSED = -99;
@@ -1646,6 +1617,7 @@ type WindowPaints =
 	& MacroPaint
 	& StandingsPaint
 	& AuthoredFormPaint
+	& ExperimentalPaint
 	& FortressProductionPaint
 	& AlchemyPaint
 	& QuestDetailsPaint
@@ -16054,262 +16026,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 				if ( panel === "Experimental" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native. Options-style tabs over one framed list
-					// that scrolls by whole items (foundation/ui/experimental-list.ts):
-					// section headers, then rows of a box, a label, an ON / OFF word
-					// and a help line. The window keeps one size on every tab.
-					const { tab, draft, scroll, saved } = experimental.state(),
-						tabs = experimentalTabsFor( next.session, next.gameplay ),
-						page = tabs[tab]!;
-					const width = EXPERIMENTAL_WINDOW_WIDTH, height = EXPERIMENTAL_WINDOW_HEIGHT;
-					const [px, py] = windowOrigin( "Experimental", [
-						(w - width) / 2,
-						(h - height) / 2,
-						width,
-						height
-					] );
-					const layout = hudData.windows.ifoption!, slot = hudData.windows.ifgameoptionslot!;
-					windowBox( "Experimental", px, py, width, height );
-					closeButton( px + width - 26, py + 10, panelCloseId( "Experimental" ) );
-					// The native tab is 78 pixels; more tabs than the window holds share its width.
-					const tabWidth = Math.min( 78, Math.floor( (width - 10) / tabs.length ) ),
-						tabStart = (width - (tabs.length * tabWidth - 2)) / 2;
-					for ( let i = 0; i < tabs.length; i++ ) {
-						nativeTab(
-							"experimental-tab:" + i,
-							tabs[i]!.title,
-							[ px + tabStart + i * tabWidth, py + 40, tabWidth - 2, 24 ],
-							tab === i,
-							{ family: "com_tab", client: [ 0, 9, 0, 6 ] }
-						);
-					}
-					authoredChrome(
-						{ ...layout.GDR_OPTION_BGTILE!, rect: [ 27, 78, width - 54, height - 140 ] },
-						px,
-						py
-					);
-					authoredChrome(
-						{
-							...layout.GDR_OPTION_WND_GAME!,
-							type: "CIFFrame",
-							rect: [ 11, 62, width - 22, height - 108 ]
-						},
-						px,
-						py
-					);
-					const listFrame: UiRect = [
-						25,
-						EXPERIMENTAL_LIST_FRAME_TOP,
-						EXPERIMENTAL_LIST_FRAME_WIDTH,
-						EXPERIMENTAL_LIST_HEIGHT + 4
-					];
-					// The list sits directly on the window's inner frame: a second
-					// frame around it read as a section nested in a section.
-
-					const head = ( title: string, y: number ) =>
-						quads.push(
-							...text.quads(
-								title,
-								drawExperimentalSectionHead( drawFrame, px, py, y, INK, JADE ),
-								full,
-								JADE,
-								{ vAlign: 1 }
-							)
-						);
-					const items = experimentalListItems( page.sections ), range = experimentalListRange( items );
-					const view = experimentalListView( items, scroll );
-					const listTop = EXPERIMENTAL_LIST_FRAME_TOP + 2;
-					if ( view.pinned !== null ) head( view.pinned, listTop );
-					for ( const { item, top: itemTop } of view.slots ) {
-						const top = listTop + itemTop;
-						if ( item.kind === "head" ) {
-							head( item.title, top );
-							continue;
-						}
-						// A line holds up to two rows, left to right; each row keeps
-						// its parts' offsets from its column's left edge.
-						for ( const [column, row] of item.rows.entries() ) {
-							const { cx, indent, numeric, alpha, changed, labelInset, labelRight } = experimentalRowMeta(
-								drawFrame,
-								row,
-								draft,
-								saved,
-								column,
-								px,
-								py,
-								top,
-								hover === row.id,
-								INK,
-								AMBER,
-								JADE
-							);
-							const label = slot.GDR_GAME_OPTION_SLOT_STA1!;
-							// Port-only (#3926): live progress takes the first pixels on the
-							// install row. The full description is still available on hover.
-							const installStatus = row.key === "wholeGameInstall" ?
-								installStatusText( assets.installStatus?.() ?? null ).trim() :
-								"";
-							authoredText(
-								{
-									...label,
-									text: "", // Fit one painted line; the control still carries its full label.
-									rect: [ cx + labelInset, top + 4, labelRight - labelInset, 16 ],
-									client: [ 0, 2, 0, 0 ],
-									color: [ label.color[0], label.color[1], label.color[2], label.color[3] * alpha ]
-								},
-								px,
-								py,
-								row.label,
-								true
-							);
-							if ( row.key === "renderScale" || row.key === "otherPlayerEffects" ) {
-								for ( const c of experimentalRowChoices( row, draft, px, py, cx, top ) ) {
-									button( c.id, c.label, c.x, c.y, c.width, false, c.selected );
-								}
-							} else if ( row.key === "uiScale" ) {
-								// Port-only, not native: the option slider's thumb over a
-								// drawn groove, as the Audio tab draws its thumb; the
-								// range control under it owns the drag and the keys.
-								const sliderLeft = cx + 141, sliderWidth = 140;
-								rect( [ px + sliderLeft, py + top + 7, sliderWidth, 2 ], [ 0.45, 0.45, 0.45, 1 ] );
-								image(
-									[
-										px + sliderLeft + Math.trunc(
-											(draft.uiScale - UI_SCALE_MIN) * (sliderWidth - 16) /
-												(UI_SCALE_MAX - UI_SCALE_MIN)
-										),
-										py + top,
-										16,
-										16
-									],
-									nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" )
-								);
-								authoredText(
-									{
-										...label,
-										rect: [ cx + 273, top + 4, 34, 16 ],
-										client: [ 0, 2, 0, 0 ]
-									},
-									px,
-									py,
-									draft.uiScale + "%"
-								);
-								controls.push( {
-									id: row.id,
-									label: row.label,
-									kind: "range",
-									rect: [ px + sliderLeft, py + top, sliderWidth, 16 ],
-									min: UI_SCALE_MIN,
-									max: UI_SCALE_MAX,
-									value: String( draft.uiScale ),
-									valueText: draft.uiScale + "%",
-									helpText: row.label + " " + draft.uiScale + "%\n" + row.description
-								} );
-							} else if ( row.key === "petGearFilter" || row.key === "quickbarKeyEditor" ) {
-								const keys = row.key === "quickbarKeyEditor", off = keys && !draft.quickbarKeys;
-								button(
-									row.id + ":open",
-									keys ? "Keys" : "Configure",
-									px + cx + 220,
-									py + top + 2,
-									84,
-									off
-								);
-							} else if ( row.key === "chatTranslateLanguage" ) {
-								const off = !draft.chatAutoTranslate;
-								button( row.id + ":prev", "<", px + cx + 156, py + top + 2, 24, off, false );
-								quads.push(
-									...text.quads(
-										chatTranslateLanguageLabel( draft.chatTranslateLanguage ),
-										[ px + cx + 182, py + top + 4, 96, 16 ],
-										full,
-										[ 1, 1, 1, alpha ],
-										{ hAlign: 1, vAlign: 1 }
-									)
-								);
-								button( row.id + ":next", ">", px + cx + 280, py + top + 2, 24, off, false );
-							} else {
-								const enabled = draft[row.key];
-								image(
-									[ px + cx + 8 + indent, py + top + 4, 16, 16 ],
-									tickBoxArt( "check", enabled ),
-									[ 1, 1, 1, alpha ]
-								);
-								const word = enabled ? EXPERIMENTAL_ON_COLOR : EXPERIMENTAL_OFF_COLOR;
-								quads.push(
-									...text.quads(
-										enabled ? "ON" : "OFF",
-										[
-											px + cx + EXPERIMENTAL_STATUS_LEFT,
-											py + top + 4,
-											EXPERIMENTAL_STATUS_WIDTH,
-											16
-										],
-										full,
-										[ word[0], word[1], word[2], word[3] * alpha ],
-										{ hAlign: 2, vAlign: 1 }
-									)
-								);
-								controls.push(
-									experimentalRowControl(
-										row,
-										draft,
-										enabled,
-										changed,
-										installStatus,
-										px,
-										py,
-										cx,
-										top
-									)
-								);
-							}
-							authoredText(
-								{
-									...label,
-									text: "",
-									rect: [
-										cx + 8 + indent,
-										top + (numeric ? 26 : 22),
-										EXPERIMENTAL_DESCRIPTION_WIDTH - indent,
-										16
-									],
-									client: [ 0, 0, 0, 0 ],
-									color: [ 180 / 255, 180 / 255, 180 / 255, alpha ]
-								},
-								px,
-								py,
-								experimentalRowDescription( row, draft, installStatus, chatTranslate.statusText() ),
-								true
-							);
-						}
-					}
-					if ( range > 0 ) {
-						const bar = chatScrollbar(
-							"experimental-scroll",
-							optionListTrack(
-								[ px + listFrame[0], py + listFrame[1], listFrame[2], listFrame[3] ],
-								5,
-								6
-							),
-							range + 1,
-							1,
-							range - Math.trunc( scroll ),
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-						controls.push( ...bar.controls );
-					}
-					for ( const spec of experimentalFooterButtons( width, height, layout ) ) {
-						const node = layout[spec.key]!;
-						authoredLabeledButton( { ...node, rect: spec.rect }, px, py, spec.id, hudCopy( node.text ) );
-					}
-					endWindow( admission );
+					drawExperimentalWindow( drawFrame, winDraw, {
+						hud: experimental,
+						tabs: experimentalTabsFor( next.session, next.gameplay ),
+						installStatus: installStatusText( assets.installStatus?.() ?? null ).trim(),
+						translateStatus: chatTranslate.statusText()
+					} );
 					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
 						hover,
 						filter: experimental.petGearFilterDraft()
