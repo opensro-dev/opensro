@@ -216,7 +216,7 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
   guild share, in the chat as the later client prints them;
 - under the v1.696 interface the window draws `res-ui-v1696/reputation.json` (both CNIFConfirmReputationSlot rows,
   state labels, `"[ caption ]"` statics, `MM-DD HH:MM` stamps, `pt` totals and the `CNIFBothSidesGauge` split with
-  the equal-totals centre ratio); under v1.150 a fallback panel draws the same feed;
+  the equal-totals centre ratio and at least a tenth for each side); under v1.150 a fallback panel draws the same feed;
 - the v1.696 text keys (`UIIT_PAG_EGYPT_SHRINE_REPUTATION`, the entrance, period and state keys, `UIIT_STT_SCHEDULE`,
   `UIIT_PAG_COMPANY_HENTER` / `_THIEF`, the zone `SN_ZONE_*` names) come from the filtered v1.696 text table, with
   English fallbacks in `foundation/gameplay/temple-reputation.ts`.

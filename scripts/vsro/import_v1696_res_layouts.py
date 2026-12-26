@@ -71,11 +71,12 @@ BUFF_ICON_ART = (
 PET_ART = ("interface/pet/*.ddj",)  # Pet window art.
 TITLE_ART = ("interface/title/*.ddj",)  # Title window art.
 MACRO_ART = ("interface/macro/*.ddj",)  # Macro window art.
+TEMPLE_GAUGE_ART = ("interface/ifcommon/com_orange_grad_gage.ddj",)  # The temple gauge's second art (slot init 0xe56505).
 ATTENDANCE_ART = ("interface/event/summer_*.ddj",)  # Attendance digits and months (exe-formatted).
 # All curated code-placed patterns.
 CODE_PLACED_ART = (
 	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + JOB_MARK_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
-	+ PET_ART + TITLE_ART + MACRO_ART + ATTENDANCE_ART
+	+ PET_ART + TITLE_ART + MACRO_ART + TEMPLE_GAUGE_ART + ATTENDANCE_ART
 )
 LAYOUT_ROOT = "assets/data/res-ui-v1696"  # Public .2dt layout root.
 # Archive suffix and broad-selection exclusions; exact chrome is allowed.
