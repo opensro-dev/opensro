@@ -629,6 +629,7 @@ import { drawPartyMatchingWindow } from "./hud/party-matching-window";
 import { createAcademyFormHud } from "./hud/academy-form-hud";
 import { drawAcademyForm } from "./hud/academy-form-window";
 import { drawInsertMessage, type InsertMessageView } from "./hud/insert-message-window";
+import { drawQuestionBox, type QuestionBoxView } from "./hud/question-box";
 import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
 import { createPartyFormHud } from "./hud/party-form-hud";
@@ -14002,6 +14003,21 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
+			questionBox
+
+			A Yes and No question over the world, in front of what is drawn.
+			================
+			*/
+			function questionBox( box: Omit<QuestionBoxView, "chrome"> ) {
+				const mark = prompt();
+				drawQuestionBox( drawFrame, winDraw, {
+					...box,
+					chrome: ( at, caption ) => frameDraw.messageChrome( drawFrame, at, caption )
+				} );
+				drawFrame.gameWindows?.capture( drawFrame, mark );
+			}
+			/*
+			================
 			guildNoticePanel
 
 			5F3D70 / 5F417A: six lines, 18-pixel pitch, scrollbar range lines - 6.
@@ -22732,12 +22748,24 @@ Only the original modal policy retires controls outside the question.
 			}
 			guildWarHud.reconcile( game?.social );
 			const warDialog = guildWarHud.state(), warInvite = game?.social?.invitation?.war;
-			if ( worldVisible && hud.data() && (warDialog.mode !== "closed" || warInvite) ) {
-				const input = !warInvite && warDialog.mode === "input",
-					surrender = !warInvite && warDialog.mode === "surrender";
+			if ( worldVisible && hud.data() && !warInvite && warDialog.mode === "surrender" ) {
+				const enemy = game?.social?.wars?.find( row => row.id === warDialog.selected )?.name ?? "";
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					question: {
+						lines: [
+							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_01" ).replace( "%s", () => enemy ),
+							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_02" )
+						]
+					},
+					yes: [ "war-confirm" ],
+					no: "war-cancel"
+				} );
+			} else if ( worldVisible && hud.data() && (warDialog.mode !== "closed" || warInvite) ) {
+				const input = !warInvite && warDialog.mode === "input";
 				const terms = warInvite ?? warDialog.terms,
-					width = surrender ? 308 : 350,
-					height = surrender ? 148 : input ? 257 : 222;
+					width = 350,
+					height = input ? 257 : 222;
 				const x = Math.floor( (w - width) / 2 ), y = Math.floor( (h - height) / 2 );
 				const layout = hud.data()!
 					.windows[warInvite ? "ifguildwaragree" : input ? "ifguildwarrequest" : "ifguildwarconfirm"]!;
@@ -22754,149 +22782,111 @@ Only the original modal policy retires controls outside the question.
 						String( id === 26 ? value * 10 : value ) + " " +
 						hudCopy( id === 24 ? "PARAM_DAY" : id === 25 ? "UIIT_STT_HOUR" : "UIIT_STT_MINUTE" );
 				const promptMark = prompt();
-				if ( surrender ) {
-					const box = guildProposalLayout( w, h ),
-						enemy = game?.social?.wars?.find( row => row.id === warDialog.selected )?.name ?? "";
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), box.title, full, white, { hAlign: 1 } ),
-						...text.quads(
-							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_01" ).replace( "%s", () => enemy ),
-							box.name,
-							full,
-							white,
-							{ hAlign: 1 }
-						),
-						...text.quads( hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_02" ), box.question, full, white, {
-							hAlign: 1
-						} )
-					);
-					button(
-						"war-confirm",
-						hudCopy( "UIIT_CTL_YES" ),
-						...box.accept.slice( 0, 3 ) as [number, number, number]
-					);
-					button(
-						"war-cancel",
-						hudCopy( "UIIT_CTL_NO" ),
-						...box.refuse.slice( 0, 3 ) as [number, number, number]
-					);
-				} else {
-					const root = hud.data()!.root.GDR_REQUEST_GUILDWAR!;
-					nativeFrame(
-						{
-							...root,
-							texture: MESSAGE_FRAME_TEXTURE,
-							rect: [ 0, 0, width, height ]
-						},
-						x,
-						y,
-						hudCopy(
-							warInvite ? "UIIT_STT_AGREEMENT_BOX" : input ? "UIIT_STT_INPUT_BOX" : "UIIT_STT_CONFIRM_BOX"
-						),
-						warInvite ? "invite-close" : "war-close"
-					);
-					nativePage( layout, x, y, [ 5, 6, 10, 11, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 40, 55, 56 ] );
-					if ( input ) {
-						for ( const id of [ 10, 29, 30, 31, 32, 56 ] ) {
-							if ( at( id ) ) put( id, hudCopy( at( id ).text ) );
-						}
-						put( 40, String( terms.stake ) );
-						partyEdit( at( 55 ), x, y, "war-name", warDialog.draft.name, 12 );
-						authoredButton( at( 28 ), x, y, "war-money-open", hudCopy( "UIIT_STT_AMOUNT_MONEY" ) );
-						const values = [
-							warDialog.draft.scoreIndex,
-							warDialog.draft.days,
-							warDialog.draft.hours,
-							warDialog.draft.minutes
-						];
-						for ( const [i, value] of values.entries() ) {
-							comboBox(
-								authoredRect( at( 23 + i ), x, y ),
-								"war-combo:" + (23 + i),
-								choice( 23 + i, value ),
-								choice( 23 + i, value )
-							);
-						}
-					} else {
-						for ( const id of [ 11, 27, 28, 29, 30 ] ) put( id, hudCopy( at( id ).text ) );
-						put( 10, hudCopy( at( 10 ).text ).replace( "%s", () => terms.name ) );
-						for ( const id of [ 23, 24, 25, 26 ] ) authoredChrome( at( id ), x, y );
-						put( 31, choice( 23, terms.scoreIndex ) );
-						put( 40, String( terms.stake ) );
-						put(
-							32,
-							terms.period >= WAR_UNLIMITED ?
-								unlimited :
-								[
-									choice( 24, terms.period >>> 10 & 31 ),
-									choice( 25, terms.period >>> 15 & 31 ),
-									choice( 26, (terms.period >>> 20 & 63) / 10 )
-								].join( " " )
+				const root = hud.data()!.root.GDR_REQUEST_GUILDWAR!;
+				nativeFrame(
+					{
+						...root,
+						texture: MESSAGE_FRAME_TEXTURE,
+						rect: [ 0, 0, width, height ]
+					},
+					x,
+					y,
+					hudCopy(
+						warInvite ? "UIIT_STT_AGREEMENT_BOX" : input ? "UIIT_STT_INPUT_BOX" : "UIIT_STT_CONFIRM_BOX"
+					),
+					warInvite ? "invite-close" : "war-close"
+				);
+				nativePage( layout, x, y, [ 5, 6, 10, 11, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 40, 55, 56 ] );
+				if ( input ) {
+					for ( const id of [ 10, 29, 30, 31, 32, 56 ] ) {
+						if ( at( id ) ) put( id, hudCopy( at( id ).text ) );
+					}
+					put( 40, String( terms.stake ) );
+					partyEdit( at( 55 ), x, y, "war-name", warDialog.draft.name, 12 );
+					authoredButton( at( 28 ), x, y, "war-money-open", hudCopy( "UIIT_STT_AMOUNT_MONEY" ) );
+					const values = [
+						warDialog.draft.scoreIndex,
+						warDialog.draft.days,
+						warDialog.draft.hours,
+						warDialog.draft.minutes
+					];
+					for ( const [i, value] of values.entries() ) {
+						comboBox(
+							authoredRect( at( 23 + i ), x, y ),
+							"war-combo:" + (23 + i),
+							choice( 23 + i, value ),
+							choice( 23 + i, value )
 						);
 					}
-					authoredLabeledButton(
-						at( 5 ),
-						x,
-						y,
-						warInvite ? "invite-accept" : "war-confirm",
-						hudCopy( at( 5 ).text ),
-						// 619620 refuses a bad name or stake with its own notices
-						// (guildWarNameRefusal), so only an empty period disables OK.
-						warInvite ? Number( game?.progression?.gold ?? 0 ) < terms.stake : input && terms.period === 0
+				} else {
+					for ( const id of [ 11, 27, 28, 29, 30 ] ) put( id, hudCopy( at( id ).text ) );
+					put( 10, hudCopy( at( 10 ).text ).replace( "%s", () => terms.name ) );
+					for ( const id of [ 23, 24, 25, 26 ] ) authoredChrome( at( id ), x, y );
+					put( 31, choice( 23, terms.scoreIndex ) );
+					put( 40, String( terms.stake ) );
+					put(
+						32,
+						terms.period >= WAR_UNLIMITED ?
+							unlimited :
+							[
+								choice( 24, terms.period >>> 10 & 31 ),
+								choice( 25, terms.period >>> 15 & 31 ),
+								choice( 26, (terms.period >>> 20 & 63) / 10 )
+							].join( " " )
 					);
-					authoredLabeledButton(
-						at( 6 ),
-						x,
-						y,
-						warInvite ? "invite-refuse" : "war-cancel",
-						hudCopy( at( 6 ).text )
-					);
-					if ( input && warDialog.combo ) {
-						const id = warDialog.combo,
-							count = [ 8, 32, 25, 7 ][id - 23]!,
-							visible = id === 23 ? 8 : 7,
-							first = Math.min( warDialog.comboOffset, count - visible );
-						const r = authoredRect( at( id ), x, y ),
-							list: UiRect = [ r[0], r[1] + 20, r[2], visible * 18 ];
-						rect( list, [ 0, 0, 0, 1 ] );
-						blocks.push( list );
-						for ( let i = 0; i < visible; i++ ) {
-							const value = first + i,
-								cell: UiRect = [ list[0], list[1] + i * 18, list[2] - (count > visible ? 16 : 0), 18 ];
-							quads.push( ...text.quads( choice( id, value ), cell, cell, white ) );
-							controls.push( {
-								id: "war-choice:" + value,
-								label: choice( id, value ),
-								rect: cell,
-								kind: "button"
-							} );
-						}
-						if ( count > visible ) {
-							const scroll = chatScrollbar(
-								"war-combo",
-								[ list[0] + list[2] - 16, list[1] + 16, 16, list[3] - 48 ],
-								count,
-								visible,
-								count - visible - first,
-								resources.size,
-								full,
-								hover,
-								pressed
-							);
-							paths.push( ...scroll.paths );
-							quads.push( ...scroll.quads );
-							controls.push( ...scroll.controls );
-						}
+				}
+				authoredLabeledButton(
+					at( 5 ),
+					x,
+					y,
+					warInvite ? "invite-accept" : "war-confirm",
+					hudCopy( at( 5 ).text ),
+					// 619620 refuses a bad name or stake with its own notices
+					// (guildWarNameRefusal), so only an empty period disables OK.
+					warInvite ? Number( game?.progression?.gold ?? 0 ) < terms.stake : input && terms.period === 0
+				);
+				authoredLabeledButton(
+					at( 6 ),
+					x,
+					y,
+					warInvite ? "invite-refuse" : "war-cancel",
+					hudCopy( at( 6 ).text )
+				);
+				if ( input && warDialog.combo ) {
+					const id = warDialog.combo,
+						count = [ 8, 32, 25, 7 ][id - 23]!,
+						visible = id === 23 ? 8 : 7,
+						first = Math.min( warDialog.comboOffset, count - visible );
+					const r = authoredRect( at( id ), x, y ),
+						list: UiRect = [ r[0], r[1] + 20, r[2], visible * 18 ];
+					rect( list, [ 0, 0, 0, 1 ] );
+					blocks.push( list );
+					for ( let i = 0; i < visible; i++ ) {
+						const value = first + i,
+							cell: UiRect = [ list[0], list[1] + i * 18, list[2] - (count > visible ? 16 : 0), 18 ];
+						quads.push( ...text.quads( choice( id, value ), cell, cell, white ) );
+						controls.push( {
+							id: "war-choice:" + value,
+							label: choice( id, value ),
+							rect: cell,
+							kind: "button"
+						} );
+					}
+					if ( count > visible ) {
+						const scroll = chatScrollbar(
+							"war-combo",
+							[ list[0] + list[2] - 16, list[1] + 16, 16, list[3] - 48 ],
+							count,
+							visible,
+							count - visible - first,
+							resources.size,
+							full,
+							hover,
+							pressed
+						);
+						paths.push( ...scroll.paths );
+						quads.push( ...scroll.quads );
+						controls.push( ...scroll.controls );
 					}
 				}
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
@@ -22907,17 +22897,7 @@ Only the original modal policy retires controls outside the question.
 						(result.additionalKey ? "\n" + hudCopy( result.additionalKey ) : "");
 				const box = noticeDialog( w, h, value, value => text.run( value ).width );
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						box.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				quads.push( ...text.quads( hudCopy( "UIIT_STT_EVENTGUIDE" ), box.title, full, white, { hAlign: 1 } ) );
+				frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_EVENTGUIDE" ) );
 				for ( const [i, line] of box.lines.entries() ) {
 					quads.push(
 						...text.quads( line, [ box.body[0], box.body[1] + i * 23, box.body[2], 23 ], full, white, {
@@ -23018,39 +22998,19 @@ Only the original modal policy retires controls outside the question.
 			}
 			if ( worldVisible && recallConfirm !== null ) {
 				// 5C82D0 / 52F460 type 5 retain the 308x148 MsgBoxINIF geometry.
-				const layout = guildProposalLayout( w, h );
-				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
 				const region = String( game?.pose?.regionId ?? 0 ),
-					town = hud.data()?.zones[region] ?? hudCopy( region ),
-					current = hudCopy( "UIIT_MSG_MSGBOX_SETREBIRTH_CURPOS" ).replace( "%s", town );
-				quads.push(
-					...text.quads( hudCopy( "UIIT_STT_AGREEMENT_BOX" ), layout.title, full, white, { hAlign: 1 } ),
-					...text.quads( current, layout.name, full, white, { hAlign: 1 } ),
-					...text.quads( hudCopy( "UIIT_MSG_MSGBOX_SETREBIRTH_ASKCERTIFY" ), layout.question, full, white, {
-						hAlign: 1
-					} )
-				);
-				button(
-					"recall-confirm",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"recall-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+					town = hud.data()?.zones[region] ?? hudCopy( region );
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
+					question: {
+						lines: [
+							hudCopy( "UIIT_MSG_MSGBOX_SETREBIRTH_CURPOS" ).replace( "%s", town ),
+							hudCopy( "UIIT_MSG_MSGBOX_SETREBIRTH_ASKCERTIFY" )
+						]
+					},
+					yes: [ "recall-confirm" ],
+					no: "recall-cancel"
+				} );
 			}
 			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) jobHud.reset();
 			// A closed or answered talk forgets the arena manager's page.
@@ -23875,38 +23835,16 @@ Only the original modal policy retires controls outside the question.
 			const repairCost = repairHud.confirmCost();
 			if ( worldVisible && repairCost !== null ) {
 				// 5B2B10 raises box 0x0C: Repair All's question and its total.
-				const layout = guildProposalLayout( w, h );
-				const promptMark = prompt();
-				// 530D51: the type-0xC repair box (52F460) titles itself
-				// UIIT_STT_AGREEMENT_BOX, not the generic confirm title.
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_AGREEMENT_BOX" ) );
-				quads.push(
-					...text.quads( hudCopy( "UIIT_MSG_MSGBOX_REPAIR_ITEM" ), layout.name, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
-					...text.quads( repairCost.toLocaleString( "en-US" ), layout.question, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
-				// 52F460: the store's repair-all button (5B2B10) raises
-				// confirmation type 0x0C, which ShowByType passes on as
-				// the configure kind; the kind-0x0C arm (530D51)
-				// captions the action button UIIT_CTL_REPAIR_ALL
-				// ("Repair all"), not a generic Yes (xref 530E91).
-				button(
-					"repair-all-confirm",
-					// 530E91: the box's action button reads UIIT_CTL_REPAIR_ALL.
-					hudCopy( "UIIT_CTL_REPAIR_ALL" ) || hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"repair-all-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				// 530D51: that box (52F460) titles itself UIIT_STT_AGREEMENT_BOX,
+				// not the generic confirm title. The rest of its look is #6924.
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
+					question: {
+						lines: [ hudCopy( "UIIT_MSG_MSGBOX_REPAIR_ITEM" ), repairCost.toLocaleString( "en-US" ) ]
+					},
+					yes: [ "repair-all-confirm", hudCopy( "UIIT_CTL_REPAIR_ALL" ) ],
+					no: "repair-all-cancel"
+				} );
 			}
 			if ( structureRemoval && view?.gameplay?.target !== structureRemoval.gid ) structureRemoval = null;
 			const mapPopup = fortressMapHud.popup(),
@@ -24002,64 +23940,29 @@ Only the original modal policy retires controls outside the question.
 						),
 						[ name, structure?.upgradeGold ?? 0, structure?.upgradeGuildPoints ?? 0 ]
 					);
-				const layout = guildProposalLayout( w, h ),
-					message = text.guide(
-						guideTokens( "<center>" + body + "</center>" ),
-						[ layout.frame[0] + 4, layout.frame[1] + 48, 300, 49 ],
-						full,
-						white,
-						resources.size
-					);
-				const promptMark = prompt();
-				paths.push( ...partyProposalAssets(), ...message.paths );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				quads.push(
-					...message.quads
-				);
-				button(
-					"fortress-map-yes",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"fortress-map-no",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					question: { wrapped: body },
+					yes: [ "fortress-map-yes" ],
+					no: "fortress-map-no"
+				} );
 			}
 			if ( worldVisible && structureRemoval ) {
 				// 517750 raises UIIT_MSG_FORT_STRUCTURE_DELETE_WINDOW naming the target.
-				const layout = guildProposalLayout( w, h );
-				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				quads.push(
-					...text.quads(
-						// 517750 picks the question by the window kind (+0x384):
-						// kinds 1/2 delete a structure, kind 3 dismisses the
-						// summoned monster (517360's 0x64..0x66 boxes).
-						hudCopy(
-							structureRemoval.kind === 3 ?
-								"UIIT_MSG_FORT_SUMMONMON_DISMISS_WINDOW" :
-								"UIIT_MSG_FORT_STRUCTURE_DELETE_WINDOW"
-						).replace( "%s", structureRemoval.name ),
-						layout.name,
-						full,
-						white,
-						{ hAlign: 1, vAlign: 0 }
-					)
+				// It picks the question by the window kind (+0x384): kinds 1/2
+				// delete a structure, kind 3 dismisses the summoned monster
+				// (517360's 0x64..0x66 boxes).
+				const question = hudCopy(
+					structureRemoval.kind === 3 ?
+						"UIIT_MSG_FORT_SUMMONMON_DISMISS_WINDOW" :
+						"UIIT_MSG_FORT_STRUCTURE_DELETE_WINDOW"
 				);
-				button(
-					"structure-remove-confirm",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"structure-remove-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					question: { lines: [ question.replace( "%s", structureRemoval.name ) ] },
+					yes: [ "structure-remove-confirm" ],
+					no: "structure-remove-cancel"
+				} );
 			}
 			const switchRaces = cosHud.weaponSwitchRaces(), switchKinds = cosHud.weaponSwitchKinds();
 			const switchRows = switchRaces.length > 0 ? switchRaces : switchKinds;
@@ -24109,45 +24012,19 @@ Only the original modal policy retires controls outside the question.
 				// The item-target pick (cursor A6 at 567372, kind 0x1F pushed at
 				// 5673A9) asks UIIT_MSG_QUESTION_SILKMALL_ITEM_USE (53252D) -
 				// the CANCLE pair is kind 0x20, the buff-cancel confirm below.
-				const layout = guildProposalLayout( w, h ),
-					targeted = cosHud.targetUse() !== null,
-					// 5C82D0 keeps the confirm box 308x148 whatever its text; the
-					// text board wraps its lines centred inside that frame.
-					message = text.guide(
-						guideTokens(
-							targeted ?
-								"<center>" + (cosHud.targetUseBox() === "race-switch" ?
-									RACE_SWITCH_QUESTION :
-									hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE" )) +
-								"</center>" :
-								"<center>" +
-								hudCopy( "UIIT_MSG_COS_CLEAN_CONFIRM1" ) +
-								"<br>" +
-								hudCopy( "UIIT_MSG_COS_CLEAN_CONFIRM2" ) +
-								"</center>"
-						),
-						[ layout.frame[0] + 4, layout.frame[1] + 48, 300, 49 ],
-						full,
-						white,
-						resources.size
-					);
-				const promptMark = prompt();
-				paths.push( ...partyProposalAssets(), ...message.paths );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				quads.push(
-					...message.quads
-				);
-				button(
-					targeted ? cosHud.targetUseBox() + "-confirm" : "cos-clean-confirm",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					targeted ? cosHud.targetUseBox() + "-cancel" : "cos-clean-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				const targeted = cosHud.targetUse() !== null,
+					id = targeted ? cosHud.targetUseBox() : "cos-clean",
+					use = id === "race-switch" ?
+						RACE_SWITCH_QUESTION :
+						hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE" ),
+					clean = hudCopy( "UIIT_MSG_COS_CLEAN_CONFIRM1" ) + "<br>" +
+						hudCopy( "UIIT_MSG_COS_CLEAN_CONFIRM2" );
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					question: { wrapped: targeted ? use : clean },
+					yes: [ id + "-confirm" ],
+					no: id + "-cancel"
+				} );
 			}
 			const mallAsk = worldVisible ? mallUse.pending() : null;
 			if ( mallAsk !== null ) {
@@ -24181,113 +24058,40 @@ Only the original modal policy retires controls outside the question.
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && magicCubeHud.pending() !== null ) {
-				// Port-only (#3906): same 308x148 confirm shape as mall-use,
-				// body UIIT_MSG_MAGIC_CUBE_USE from the v1.696 text table.
-				const layout = guildProposalLayout( w, h ),
-					message = text.guide(
-						guideTokens( "<center>" + hudCopy( MAGIC_CUBE_USE_CONFIRM_KEY ) + "</center>" ),
-						[ layout.frame[0] + 4, layout.frame[1] + 48, 300, 49 ],
-						full,
-						white,
-						resources.size
-					);
-				const promptMark = prompt();
-				paths.push( ...partyProposalAssets(), ...message.paths );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				quads.push(
-					...message.quads
-				);
-				button(
-					"magic-cube-use-confirm",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"magic-cube-use-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				// Port-only (#3906): the question is UIIT_MSG_MAGIC_CUBE_USE
+				// from the v1.696 text table.
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					question: { wrapped: hudCopy( MAGIC_CUBE_USE_CONFIRM_KEY ) },
+					yes: [ "magic-cube-use-confirm" ],
+					no: "magic-cube-use-cancel"
+				} );
 			}
 			const teleportShown = mapTeleport.pending();
 			if ( worldVisible && teleportShown ) {
-				// Map teleport: the recall-appoint message box geometry.
-				const layout = guildProposalLayout( w, h );
-				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
 				const region = String( teleportShown.regionId ),
 					place = teleportShown.name ?? hud.data()?.zones[region] ?? "Region " + region,
 					reverse = teleportShown.reversePoint !== undefined;
-				quads.push(
-					...text.quads(
-						reverse ? hudCopy( "UIIT_CTL_WNETWORK_REVERSE_PORTAL" ) : "Teleport",
-						layout.title,
-						full,
-						white,
-						{ hAlign: 1 }
-					),
-					...text.quads( place, layout.name, full, white, { hAlign: 1 } ),
-					...text.quads( reverse ? "Move here?" : "Teleport here?", layout.question, full, white, {
-						hAlign: 1
-					} )
-				);
-				button(
-					"map-teleport-confirm",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"map-teleport-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				questionBox( {
+					caption: reverse ? hudCopy( "UIIT_CTL_WNETWORK_REVERSE_PORTAL" ) : "Teleport",
+					question: { lines: [ place, reverse ? "Move here?" : "Teleport here?" ] },
+					yes: [ "map-teleport-confirm" ],
+					no: "map-teleport-cancel"
+				} );
 			}
 			if ( worldVisible && buffDismiss ) {
 				// Kind 0x20, opened at 6E2C45 when the skill record demands a
 				// confirm before its cancel. The second CANCLE line wraps to two, so
 				// the box grows to its three lines as CIFSimpleMessageBox_ResizeToText
 				// (52BCF0) grows it, and the buttons move down under them.
-				const markup = guideTokens(
-						"<center>" +
-							hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_CANCLE_1" ) +
-							"<br>" +
-							hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_CANCLE_2" ) +
-							"</center>"
-					),
-					layout = guildQuestionLayout(
-						w,
-						h,
-						text.guide( markup, [ 0, 0, 300, 1000 ], [ 0, 0, 300, 1000 ], white, resources.size ).height,
-						false
-					),
-					message = text.guide( markup, layout.name, full, white, resources.size );
-				const promptMark = prompt();
-				paths.push( ...partyProposalAssets(), ...message.paths );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				quads.push(
-					...message.quads
-				);
-				button(
-					"buff-dismiss-confirm",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"buff-dismiss-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				const question = hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_CANCLE_1" ) + "<br>" +
+					hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_CANCLE_2" );
+				questionBox( {
+					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					question: { wrapped: question, grows: true },
+					yes: [ "buff-dismiss-confirm" ],
+					no: "buff-dismiss-cancel"
+				} );
 			}
 			if ( worldVisible && academyBuffPass ) {
 				// 6E2840: the pass question is a plain simple message box
