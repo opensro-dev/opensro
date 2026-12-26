@@ -22749,12 +22749,11 @@ Only the original modal policy retires controls outside the question.
 			guildWarHud.reconcile( game?.social );
 			const warDialog = guildWarHud.state(), warInvite = game?.social?.invitation?.war;
 			if ( worldVisible && hud.data() && !warInvite && warDialog.mode === "surrender" ) {
-				const enemy = game?.social?.wars?.find( row => row.id === warDialog.selected )?.name ?? "";
 				questionBox( {
 					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					question: {
 						lines: [
-							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_01" ).replace( "%s", () => enemy ),
+							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_01" ).replace( "%s", () => warDialog.enemy ),
 							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_02" )
 						]
 					},

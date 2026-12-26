@@ -36,6 +36,9 @@ export function createGuildWarHud() {
 	let relation = 0, selected = 0, offset = 0, contributionOffset = 0;
 	let resultSequence = 0, result: SocialState["warResult"];
 	let mode: "closed" | "input" | "confirm" | "surrender" = "closed";
+	// The war the surrender question names: the list behind a movable
+	// question can select another one before the answer.
+	let surrender: GuildWar | null = null;
 	let combo = 0, comboOffset = 0, money: string | null = null, contributionSort = 3;
 	let draft: WarDraft = { name: "", scoreIndex: 2, days: 1, hours: 0, minutes: 0, stake: 0 };
 	/*
@@ -52,6 +55,16 @@ export function createGuildWarHud() {
 			stake: draft.stake
 		};
 	}
+	/*
+	================
+	surrenderable
+
+	A war the 60-second surrender countdown has not begun for.
+	================
+	*/
+	function surrenderable( social: SocialState | undefined, id: number | undefined ) {
+		return social?.wars?.find( row => row.id === id && !row.ending ) ?? null;
+	}
 	return {
 		/*
 		================
@@ -66,6 +79,7 @@ export function createGuildWarHud() {
 				offset: Math.round( offset ),
 				contributionOffset: Math.round( contributionOffset ),
 				mode,
+				enemy: surrender?.name ?? "",
 				combo,
 				comboOffset: Math.round( comboOffset ),
 				money,
@@ -132,10 +146,10 @@ export function createGuildWarHud() {
 				contributionSort = Number( id.split( ":" )[1] ) - 60;
 				contributionOffset = 0;
 			} else if ( id === "war-declare" && master ) mode = "input";
-			else if (
-				id === "war-surrender" && master && social?.wars?.some( row => row.id === selected && !row.ending )
-			) mode = "surrender";
-			else if ( id === "war-cancel" ) {
+			else if ( id === "war-surrender" && master ) {
+				surrender = surrenderable( social, selected );
+				if ( surrender ) mode = "surrender";
+			} else if ( id === "war-cancel" ) {
 				mode = "closed";
 				combo = 0;
 				money = null;
@@ -169,7 +183,10 @@ export function createGuildWarHud() {
 					return { kind: "guild-war-declare", terms: terms() };
 				} else if ( mode === "surrender" ) {
 					mode = "closed";
-					return { kind: "guild-war-surrender", id: selected };
+					// The war can end between the last frame and the answer.
+					if ( surrender && surrenderable( social, surrender.id ) ) {
+						return { kind: "guild-war-surrender", id: surrender.id };
+					}
 				}
 			}
 			return null;
@@ -202,10 +219,8 @@ export function createGuildWarHud() {
 				combo = 0;
 				money = null;
 			}
-			if ( !social?.wars?.some( row => row.id === selected ) ) {
-				selected = 0;
-				if ( mode === "surrender" ) mode = "closed";
-			}
+			if ( !social?.wars?.some( row => row.id === selected ) ) selected = 0;
+			if ( mode === "surrender" && !surrenderable( social, surrender?.id ) ) mode = "closed";
 		},
 		/*
 		================
