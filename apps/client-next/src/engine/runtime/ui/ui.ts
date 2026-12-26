@@ -77,12 +77,6 @@ const TEAM_DEATH_MODE = 2;
 // Port-only, not native (#2406): the widest band the small-viewport party
 // board may occupy, on the left of the screen.
 const PARTY_BAND_MAX_WIDTH = 480;
-// The quest detail page's default body color (the native quest texts' own 255,44,15,1 as ARGB).
-const QUEST_DETAIL_TEXT: UiQuad["color"] = [ 44 / 255, 15 / 255, 1 / 255, 1 ];
-// The selection reward layout on the contents plate (#3920): the body
-// band, then the value rows, then one row per pickable choice.
-const REWARD_BODY_HEIGHT = 84;
-const REWARD_CHOICE_ROW = 36;
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
@@ -490,7 +484,8 @@ import { DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
 import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui/window-positions";
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
-import { createQuestDetailsHud, QUEST_DETAILS_THUMB_TRAVEL, questQuestionKey } from "./hud/quest-details-hud";
+import { createQuestDetailsHud, questQuestionKey } from "./hud/quest-details-hud";
+import { drawQuestDetailsWindow, type QuestDetailsPaint } from "./hud/quest-details-window";
 import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
 import { drawActionsPage } from "./hud/actions-window";
@@ -804,8 +799,7 @@ import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
 import {
 	QUEST_REWARD_HONOR_KEY,
 	questObjectivePresentation,
-	offeredReward,
-	questRewardValueRows
+	offeredReward
 } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget, questTrackerPlacement } from "@/engine/foundation/ui/quest-list";
 import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
@@ -1020,15 +1014,8 @@ import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
-import {
-	QUEST_INFO_ICON_X_INSET,
-	QUEST_INFO_ICON_Y,
-	QUEST_INFO_DIVIDER_TEXTURE,
-	QUEST_INFO_WINDOW_WIDTH,
-	questInfoDividers,
-	questInfoRows,
-	questInfoWindowHeight
-} from "@/engine/foundation/ui/quest-info";
+import { drawQuestInfoWindow } from "./hud/quest-info-window";
+import { QUEST_INFO_ICON_X_INSET, QUEST_INFO_ICON_Y } from "@/engine/foundation/ui/quest-info";
 import { automaticGuide } from "@/engine/foundation/gameplay/guide";
 import {
 	loadingArtDemand,
@@ -1683,6 +1670,7 @@ type WindowPaints =
 	& SpecialtyDealPaint
 	& FortressProductionPaint
 	& AuthoredControlPaint
+	& QuestDetailsPaint
 	& WindowOpsPaint;
 
 /*
@@ -18306,242 +18294,22 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 				}
 				if ( questDetailsHud.isOpen() && hudData ) {
-					const details = questDetailsHud.state(),
-						q = game?.quests?.find( q => q.refId === details.refId ),
-						page = hudData.windows.ifquestreward!,
-						px = details.x,
-						py = details.y,
-						admission = beginWindow();
-					blocks.push( [ px, py, 376, 384 ] );
-					controls.push( {
-						id: "quest-detail-drag",
-						label: "Move quest details",
-						kind: "button",
-						draggable: true,
-						rect: [ px, py, 376, 384 ]
+					const { refId } = questDetailsHud.state(),
+						quest = game?.quests?.find( row => row.refId === refId ),
+						meta = guideResources.data()?.questPresentation.records[refId];
+					drawQuestDetailsWindow( drawFrame, winDraw, {
+						layout: hudData.windows.ifquestreward!,
+						details: questDetailsHud,
+						title: meta?.rewardTitle ?? "",
+						body: meta?.rewardBody ?? "",
+						held: !!quest,
+						ready: quest?.u10 === 2,
+						activityHonor: game?.activityHonor === true,
+						iconPath
 					} );
-					for ( const node of authoredPaintOrder( page ) ) {
-						if ( node.type !== "CIFButton" && node.type !== "CIFCloseButton" ) {
-							authoredChrome( node, px, py );
-						}
-					}
-					const meta = guideResources.data()?.questPresentation.records[questDetailsHud.state().refId];
-					authoredText( page.GDR_QUESTREWARD_TITLE!, px, py, meta?.rewardTitle ?? "" );
-					if ( q ) {
-						const r = authoredRect( page.GDR_QUESTREWARD_CONTENTS!, px, py );
-						const reward = questDetailsHud.reward();
-						if ( meta && reward ) {
-							// A reward block (#3920; a daily's values-only one, #6167):
-							// the body keeps the top of the plate, then the value rows,
-							// then the pickable choices (icon, name, count);
-							// the scroll track walks the choice list. The
-							// layout is the later client's CIFQuestReward
-							// drawn on the v1.150 plate.
-							const body = text.guide(
-								guideTokens( meta.rewardBody ),
-								[ r[0], r[1], r[2], REWARD_BODY_HEIGHT ],
-								[ r[0], r[1], r[2], REWARD_BODY_HEIGHT ],
-								QUEST_DETAIL_TEXT,
-								resources.size
-							);
-							quads.push( ...body.quads );
-							paths.push( ...body.paths );
-							const values = questRewardValueRows( reward, game?.activityHonor === true );
-							values.forEach( ( [key, amount], i ) => {
-								const column = i % 2 ? 150 : 0,
-									row = Math.floor( i / 2 ),
-									y = r[1] + REWARD_BODY_HEIGHT + 8 + row * 15,
-									// A row alone on its line (the honor row) has
-									// the room of both label cells.
-									alone = i % 2 === 0 && i === values.length - 1;
-								quads.push( ...text.quads(
-									hudCopy( key ),
-									[ r[0] + column, y, alone ? 100 : 64, 13 ],
-									full,
-									QUEST_DETAIL_TEXT,
-									{ hAlign: 0, vAlign: 0 }
-								) );
-								quads.push( ...text.quads(
-									String( amount ),
-									[ r[0] + column + 66, y, 74, 13 ],
-									full,
-									QUEST_DETAIL_TEXT,
-									{ hAlign: 2, vAlign: 0 }
-								) );
-							} );
-							const listTop = r[1] + REWARD_BODY_HEIGHT + 13 + Math.ceil( values.length / 2 ) * 15,
-								listHeight = r[1] + r[3] - listTop;
-							questDetailsHud.fit( reward.choices.length * REWARD_CHOICE_ROW - listHeight );
-							reward.choices.forEach( ( choice, i ) => {
-								const row: UiRect = [
-									r[0],
-									listTop + i * REWARD_CHOICE_ROW - questDetailsHud.state().scroll,
-									r[2],
-									REWARD_CHOICE_ROW - 4
-								];
-								if ( row[1] + row[3] < listTop || row[1] > r[1] + r[3] ) return;
-								const picked = details.picks.includes( choice.refId );
-								if ( picked ) {
-									rect( row, [ 1, 156 / 255, 104 / 255, 0.45 ] );
-								}
-								const icon = choice.icon ? iconPath( choice.icon ) : undefined;
-								if ( icon ) {
-									paths.push( icon );
-									if ( resources.has( icon ) ) {
-										rect( [ row[0] + 2, row[1] + 2, 28, 28 ], white, icon );
-									}
-								}
-								quads.push( ...text.quads(
-									choice.count > 1 ? `${choice.name} x${choice.count}` : choice.name,
-									[ row[0] + 38, row[1], row[2] - 38, row[3] ],
-									full,
-									QUEST_DETAIL_TEXT,
-									{ hAlign: 0, vAlign: 1 }
-								) );
-								controls.push( {
-									id: "quest-choice:" + choice.refId,
-									label: choice.name,
-									rect: row,
-									kind: "button"
-								} );
-							} );
-						} else {
-							// The default color of a body without its own font tag. Every v1.150 quest text sets
-							// 255,44,15,1 itself; the later client's strings (the cap-110 chains) leave the
-							// section bodies to the default, which must read on the parchment.
-							const result = text.guide(
-								guideTokens( meta?.rewardBody ?? "" ),
-								[ r[0], r[1] - details.scroll, r[2], r[3] ],
-								r,
-								QUEST_DETAIL_TEXT,
-								resources.size
-							);
-							questDetailsHud.fit( result.height - r[3] );
-							quads.push( ...result.quads );
-							paths.push( ...result.paths );
-						}
-					}
-					const give = page.GDR_QUESTREWARD_GIVEUP!,
-						caption = hudCopy( q?.u10 === 2 ? "UIIT_STT_QUEST_REWARD" : "UIIT_STT_QUEST_GIVEUP" );
-					authoredLabeledButton( give, px, py, q?.u10 === 2 ? "quest-reward" : "quest-abandon", caption );
-					const close = page.GDR_QUESTREWARD_CLOSE!;
-					closeButton( px + close.rect[0], py + close.rect[1], "quest-details-close" );
-					const track = authoredRect( page.GDR_QUESTREWARD_SCROLL!, px, py ),
-						{ scroll, scrollMax } = questDetailsHud.state();
-					for (
-						const [id, skin, yy] of [ [ "quest-detail-up", "up", track[1] - 16 ], [
-							"quest-detail-down",
-							"down",
-							track[1] + 222
-						], [
-							"quest-detail-thumb",
-							"button",
-							track[1] + Math.trunc( scrollMax ? scroll * QUEST_DETAILS_THUMB_TRAVEL / scrollMax : 0 )
-						] ] as const
-					) {
-						const path = nativeImage( ROOT + "interface/guide/gd_scroll_" + skin + ".ddj" ),
-							r: UiRect = [ track[0], yy, 16, 16 ];
-						image( r, path );
-						controls.push( {
-							id,
-							label: id === "quest-detail-thumb" ?
-								"Scroll quest details" :
-								skin === "up" ?
-								"Scroll up" :
-								"Scroll down",
-							rect: r,
-							kind: "button",
-							draggable: skin === "button"
-						} );
-					}
-					endWindow( admission, "quest-details" );
 				}
 				if ( hudData && questInfo.windowOpen() ) {
-					const infoEntries = questInfo.entries(),
-						infoHeight = questInfoWindowHeight( infoEntries.length ),
-						infoPage = hudData.windows.ifquestinfo!,
-						infoSlot = hudData.windows.ifquestinfoslot!,
-						px = Math.floor( (w - QUEST_INFO_WINDOW_WIDTH) / 2 ),
-						py = Math.floor( (h - infoHeight) / 2 ),
-						infoAdmission = beginWindow();
-					// CIFQuestInfo (GDR_QUESTINFO) is a main frame on mframe_wnd_,
-					// captioned UIIT_STT_QUEST_REPORT (62D1C0); 62D260 sizes it.
-					const infoFrame = hudData.root.GDR_QUESTINFO!;
-					// The window's own surface goes first: a control stacks by
-					// its push order, so a surface pushed after the frame covered
-					// its close button and the window closed only on a reload.
-					controls.push( {
-						id: "quest-info-drag",
-						label: "Move quest info",
-						kind: "button",
-						draggable: true,
-						rect: [ px, py, QUEST_INFO_WINDOW_WIDTH, infoHeight ]
-					} );
-					nativeFrame(
-						{
-							...infoFrame,
-							rect: [ infoFrame.rect[0], infoFrame.rect[1], QUEST_INFO_WINDOW_WIDTH, infoHeight ]
-						},
-						px,
-						py,
-						hudCopy( "UIIT_STT_QUEST_REPORT" ),
-						"quest-info-close"
-					);
-					for ( const node of authoredPaintOrder( infoPage ) ) authoredChrome( node, px, py );
-					// 62D260: up to three rows from the first shown one, a divider
-					// under each but the last, and the scroll past three (6F3C30).
-					const rows = questInfoRows( infoEntries.length ),
-						list = infoPage.GDR_QUESTINFO_SCROLLMGR!.rect,
-						bar = questInfo.scrollbar( px + list[0], py + list[1], resources.size, full, hover, pressed );
-					paths.push( ...bar.paths );
-					quads.push( ...bar.quads );
-					controls.push( ...bar.controls );
-					for ( const [index, entry] of questInfo.shownEntries( rows.visible ).entries() ) {
-						const ox = px + list[0], oy = py + list[1] + index * rows.pitch;
-						if ( infoSlot.GDR_QUESTINFO_SLOT!.texture ) {
-							authoredImage( infoSlot.GDR_QUESTINFO_SLOT!, ox, oy );
-						}
-						// Port-only, not native (owner decision on #2806, on by
-						// default): the native statics draw one unbounded line
-						// (CIFQuestInfoGuideSlot_Populate 62E240), sized for the
-						// Korean names; the English title, NPC and condition run
-						// past the plate, so each is cut at its control's edge.
-						authoredText( infoSlot.GDR_QUESTINFO_SLOT_TITLE!, ox, oy, entry.title, "clip" );
-						authoredText(
-							infoSlot.GDR_QUESTINFO_SLOT_NPC_STATIC!,
-							ox,
-							oy,
-							hudCopy( infoSlot.GDR_QUESTINFO_SLOT_NPC_STATIC!.text )
-						);
-						authoredText( infoSlot.GDR_QUESTINFO_SLOT_NPC!, ox, oy, entry.notify, "clip" );
-						authoredText(
-							infoSlot.GDR_QUESTINFO_SLOT_CONDITION_STATIC!,
-							ox,
-							oy,
-							hudCopy( infoSlot.GDR_QUESTINFO_SLOT_CONDITION_STATIC!.text )
-						);
-						// Under "Fit window labels" a condition wider than its
-						// 200-pixel field ("Available Once. Link (2nd betting
-						// (Mamoje))") wraps onto two lines inside the field's
-						// columns, in the plate's free band below it; off keeps
-						// the cut above.
-						frameDraw.authoredText( drawFrame, {
-							node: infoSlot.GDR_QUESTINFO_SLOT_CONDITION!,
-							ox,
-							oy,
-							value: entry.condition,
-							clipToControl: true,
-							label: true
-						} );
-					}
-					const divider = nativeImage( ROOT + QUEST_INFO_DIVIDER_TEXTURE );
-					for ( const [dx, dy, dw, dh] of questInfoDividers( infoEntries.length ) ) {
-						paths.push( divider );
-						quads.push(
-							...normalTile( [ px + dx, py + dy, dw, dh ], divider, resources.size( divider ), full )
-						);
-					}
-					endWindow( infoAdmission, "quest-info" );
+					drawQuestInfoWindow( drawFrame, winDraw, { hud: hudData, info: questInfo } );
 				}
 				if ( questList?.trackedCount() ) {
 					// The HUD mini tracker (issue #4245): tracked quests at the right
