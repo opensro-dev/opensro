@@ -125,6 +125,7 @@
 		"label-fit-overlaps.test.mjs",
 		"label-wrap-room.test.mjs",
 		"latin-glyphs.test.mjs",
+		"letter-window.test.mjs",
 		"live-weather.test.mjs",
 		"local-mover.test.mjs",
 		"magic-option-window.test.mjs",

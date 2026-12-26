@@ -5584,7 +5584,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-read" ) {
-				letters.read( command.index );
+				letters.read( command.id );
 				dirty = true;
 				return null;
 			}
@@ -5594,7 +5594,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-delete" ) {
-				letters.remove( command.index );
+				letters.remove( command.id, now );
 				return null;
 			}
 			if ( command.kind === "letter-view" ) {
@@ -6622,7 +6622,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				const friendReceipt = friends.receive( frame, social.localName );
-				const socialReceipt = friendReceipt.handled ? friendReceipt : letters.receive( frame );
+				const socialReceipt = friendReceipt.handled ? friendReceipt : letters.receive( frame, now );
 				if ( socialReceipt.handled ) {
 					for ( const notice of socialReceipt.notices ) {
 						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
@@ -8763,6 +8763,7 @@ before take assembles the presentation snapshot.
 			const combatChanged = combat.step( now ), inventoryStepped = inventory.step( now );
 			const sortEnded = stepInventorySort( now );
 			const petBagEnded = stepPetBagRun( now );
+			letters.step( now );
 			const storageTakeAllEnded = stepStorageTakeAll( now );
 			journalClock = now;
 			journalBagChange( now, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );

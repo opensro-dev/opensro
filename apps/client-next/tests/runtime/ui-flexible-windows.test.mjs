@@ -138,7 +138,7 @@ for (
 		const activate = id => f.ui.event( { kind: "activate", id } );
 		f.ui.event( { kind: "experimental-preferences", value: { ...OFF, flexibleGameWindows: true } } );
 		const social = emptySocial( "Player" );
-		const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
+		const row = { id: 0, sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
 		Object.assign( f.state.gameplay, { social, letters: { rows: [ row ], reading: -1, alarm: false } } );
 		step();
 		const letter = popout.startsWith( "Letter" );

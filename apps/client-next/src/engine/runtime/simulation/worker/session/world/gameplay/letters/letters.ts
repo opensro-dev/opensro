@@ -17,6 +17,12 @@ An arrival also lights the LetterAlarmGuide, the main frame's letter
 indicator, until the mailbox is viewed (69D400; case 8 of 760FB0). The
 owner keeps the light; the UI draws it and reports the view.
 
+The wire names a letter by its place in the list, and the server erases a
+row as soon as it reads the request. So while an erase is unanswered the
+places here are not the server's: later reads and deletes wait for the
+answer (port-only; the original's box keeps the place it was opened with,
+607920, and sends it).
+
 Notices are returned to the composer, which owns the notice list: the
 send confirmation and an unknown letter in the notice window (67D030),
 error codes as notice 0x14/code.
@@ -49,13 +55,29 @@ import {
 	letterDelete,
 	letterRead,
 	letterSend,
-	type LetterRow,
-	type LettersState
+	type LettersState,
+	type MailboxLetter
 } from "@/engine/foundation/gameplay/letters";
 
 // The chat channel the failed-delivery lines land on (the system chat
 // the friend lane's lines also use).
 const SYSTEM_CHAT_CHANNEL = 0;
+
+// The server answers a refused delete with nothing. After this long the
+// requests waiting behind it are given up (the chat's own deadline).
+const DELETE_ANSWER_TIMEOUT_MS = 10_000;
+
+/*
+================
+HeldRequest
+
+A read or delete waiting for the standing delete's answer.
+================
+*/
+interface HeldRequest {
+	readonly kind: "read" | "delete";
+	readonly id: number;
+}
 
 /*
 ================
@@ -98,10 +120,76 @@ createLetters
 ================
 */
 export function createLetters( send: ( frame: WireFrame ) => void ) {
-	let rows: readonly LetterRow[] = [], reading = -1, alarm = false;
+	let rows: readonly MailboxLetter[] = [], reading = -1, alarm = false;
+	// Not reset: a click on a letter of the last mailbox then finds nothing.
+	let nextId = 0;
+	// The delete the server has not answered, and what waits behind it.
+	let deleting: { readonly id: number; readonly deadline: number; } | null = null;
+	let held: readonly HeldRequest[] = [];
 	// How many recipients the standing group send carried: 76C200 compares
 	// the failed count against it to choose SENDOK from SENDERR.
 	let groupSent = 0;
+
+	/*
+	================
+	release
+	================
+	*/
+	function release() {
+		deleting = null;
+		held = [];
+	}
+	/*
+	================
+	read
+
+	609B50: a letter whose body is already here opens at once; any other
+	is fetched, and the answer opens it.
+	================
+	*/
+	function read( id: number ) {
+		const index = rows.findIndex( row => row.id === id );
+		if ( index < 0 ) return;
+		if ( rows[index]!.body !== null ) {
+			reading = index;
+			return;
+		}
+		if ( deleting ) held = [ ...held, { kind: "read", id } ];
+		else send( letterRead( index ) );
+	}
+	/*
+	================
+	remove
+
+	Sent after the confirm box (605C50); the answer erases the row.
+	================
+	*/
+	function remove( id: number, now: number ) {
+		const index = rows.findIndex( row => row.id === id );
+		if ( index < 0 || deleting?.id === id ) return;
+		if ( deleting ) {
+			held = [ ...held, { kind: "delete", id } ];
+			return;
+		}
+		send( letterDelete( index ) );
+		deleting = { id, deadline: now + DELETE_ANSWER_TIMEOUT_MS };
+	}
+	/*
+	================
+	answered
+
+	The delete was answered, so the places agree again: what waited is sent,
+	up to and including the next delete.
+	================
+	*/
+	function answered( now: number ) {
+		const waiting = held;
+		release();
+		for ( const request of waiting ) {
+			if ( request.kind === "read" ) read( request.id );
+			else remove( request.id, now );
+		}
+	}
 
 	return {
 		/*
@@ -117,6 +205,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 			reading = -1;
 			alarm = false;
 			groupSent = 0;
+			release();
 		},
 		/*
 		================
@@ -175,23 +264,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 			send( frame );
 			return [];
 		},
-		/*
-		================
-		read
-
-		609B50: a letter whose body is already here opens at once; any other
-		is fetched, and the answer opens it.
-		================
-		*/
-		read( index: number ) {
-			const row = rows[index];
-			if ( !row ) return;
-			if ( row.body !== null ) {
-				reading = index;
-				return;
-			}
-			send( letterRead( index ) );
-		},
+		read,
 		/*
 		================
 		close
@@ -200,29 +273,31 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 		close() {
 			reading = -1;
 		},
+		remove,
 		/*
 		================
-		remove
+		step
 
-		Sent after the confirm box (605C50); the answer erases the row.
+		A delete nobody answers was refused. What waited behind it is given
+		up, not sent: a late answer would move the places again.
 		================
 		*/
-		remove( index: number ) {
-			if ( !rows[index] ) return;
-			send( letterDelete( index ) );
+		step( now: number ) {
+			if ( deleting && now >= deleting.deadline ) release();
 		},
 		/*
 		================
 		receive
 		================
 		*/
-		receive( frame: WireFrame ): LettersReceipt {
+		receive( frame: WireFrame, now: number ): LettersReceipt {
 			const p = frame.payload;
 			if ( frame.opcode === LETTER_LIST_OPCODE ) {
 				const list = decodeLetterList( p );
 				if ( "code" in list ) return { handled: true, notices: codeNotices( list.code ) };
-				rows = list;
+				rows = list.map( row => ({ ...row, id: nextId++ }) );
 				reading = -1;
+				release();
 				return { handled: true, notices: [] };
 			}
 			if ( frame.opcode === LETTER_EVENT_OPCODE ) {
@@ -237,7 +312,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 				// lights (69D400 with 1). The port keeps the light as
 				// state; the UI draws it only while the mailbox is not
 				// being viewed and reports the view back (view()).
-				rows = [ ...rows, event.row ];
+				rows = [ ...rows, { ...event.row, id: nextId++ } ];
 				alarm = true;
 				return { handled: true, notices: [] };
 			}
@@ -274,12 +349,14 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 			}
 			if ( frame.opcode === LETTER_DELETE_RESULT_OPCODE ) {
 				const index = decodeLetterDeleteResult( p );
-				if ( index === null || !rows[index] ) return { handled: true, notices: [] };
-				rows = rows.filter( ( _, i ) => i !== index );
-				// The read window shows a row by index: the erased one closes it,
-				// a later one moves up with the list.
-				if ( reading === index ) reading = -1;
-				else if ( reading > index ) reading--;
+				if ( index !== null && rows[index] ) {
+					rows = rows.filter( ( _, i ) => i !== index );
+					// The read window shows a row by index: the erased one closes
+					// it, a later one moves up with the list.
+					if ( reading === index ) reading = -1;
+					else if ( reading > index ) reading--;
+				}
+				answered( now );
 				return { handled: true, notices: [] };
 			}
 			return { handled: false, notices: [] };
