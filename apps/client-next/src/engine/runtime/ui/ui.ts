@@ -336,7 +336,16 @@ import {
 	V1696_GUILD_VISIBLE_ROWS
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
-import { COMMUNITY_COUNT_IDS, communityCount, WHISPER_BLOCK_LIMIT } from "./hud/community-count";
+import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
+import {
+	BLOCK_LIST_ROWS,
+	BLOCK_LIST_TRACK,
+	BLOCK_NAME_ID,
+	BLOCK_NAME_LENGTH,
+	type BlockListPress,
+	createBlockListHud
+} from "./hud/block-list-hud";
+import { drawBlockListWindow } from "./hud/block-list-window";
 import {
 	V1696_BLOCK_SCROLL_TRACK,
 	V1696_BLOCK_VISIBLE_ROWS,
@@ -854,7 +863,6 @@ import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
-import { checkedNameError } from "@/engine/foundation/ui/character-create";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { type BoardOp, type WindowOp, windowOpPictures } from "@/engine/foundation/ui/window-ops";
@@ -943,7 +951,6 @@ import {
 	riderBoardPosition,
 	overheadBoardVisible
 } from "@/engine/foundation/ui/name-visibility";
-import { chatBlocks, chatBlockError } from "@/engine/foundation/gameplay/chat-blocks";
 import { mallNoticeClosed, rememberMallNoticeClosed } from "@/engine/foundation/ui/mall-notice-memory";
 import {
 	gameOptionRows,
@@ -1758,9 +1765,14 @@ export function createUi( ports: UiPorts ) {
 	let bindings = defaultInputOptions(), bindingDraft = bindings, bindingSelected = -1, bindingScroll = 0;
 	let sight: SightMode = 0, sightDraft: SightMode = 0;
 	let audioSaved = initialAudioOptions(), audioDraft = audioSaved;
-	let localBlocks: readonly string[] = [];
-	let blockTab: 0 | 1 = 0, blockOffset = 0, blockSelected = "", blockInput = "";
-	let blockDialog: "add" | "remove" | null = null;
+	const blockList = createBlockListHud( {
+		chat: () => view?.gameplay?.chat ?? null,
+		nameRules: () => hud.data()?.nameRules,
+		send: sendGameplay,
+		save: names => saveBlocks( names ),
+		notice: key => hudMessages.append( hud.data()?.strings[key] ?? "" ),
+		warn: line => hudMessages.append( line )
+	} );
 	// The Friends tab (CIFFriend, community panel member +0x7DC): the selected
 	// row's jid, the list scroll and the add/delete dialog.
 	let friendSelected = 0, friendOffset = 0, friendInput = "";
@@ -3520,9 +3532,7 @@ export function createUi( ports: UiPorts ) {
 		if ( next !== ACADEMY_HONOR_PANEL ) academyHud.closeHonor();
 		// Leave hooks run only after admission. Never restore drafts or close a
 		// server workflow for a rejected switch or a repeated open/select action.
-		blockDialog = null;
-		blockSelected = "";
-		blockOffset = 0;
+		blockList.close();
 		friendDialog = null;
 		letterHud.closeDrafts();
 		petNameDialog = null;
@@ -3740,9 +3750,7 @@ export function createUi( ports: UiPorts ) {
 		compactHud.reset();
 		closeGuide();
 		withdrawal.close();
-		blockDialog = null;
-		blockSelected = "";
-		blockInput = "";
+		blockList.close();
 		friendDialog = null;
 		friendSelected = 0;
 		friendOffset = 0;
@@ -3751,7 +3759,6 @@ export function createUi( ports: UiPorts ) {
 		guideIconsHud.resetLetterAlarm();
 		petNameDialog = null;
 		petNameInput = "";
-		blockOffset = 0;
 		panel = "";
 		admittedWindows.clear();
 		planner.close();
@@ -4138,6 +4145,22 @@ export function createUi( ports: UiPorts ) {
 		sendMarket( done.requests );
 		if ( done.whisper ) beginWhisper( done.whisper );
 		dirty = true;
+		return true;
+	}
+	/*
+	================
+	pressBlockList
+
+	Gives the keyboard to the name field of the Block List's question, or
+	takes it back when the question is gone. False when the click was not
+	the window's.
+	================
+	*/
+	function pressBlockList( press: BlockListPress ): boolean {
+		if ( press?.focus === undefined ) return press !== null;
+		focus = press.focus;
+		selection = [ 0, 0 ];
+		focusRequest = { id: focus, revision: ++focusRevision, caret: 0 };
 		return true;
 	}
 	/*
@@ -5701,7 +5724,7 @@ export function createUi( ports: UiPorts ) {
 			if ( id === "submit" ) id = "drop-gold";
 			if ( ![ "drop-gold", "gold-cancel" ].includes( id ) ) return;
 		}
-		if ( blockDialog && (exclusive || id === "blocking-ok" || id === "blocking-cancel") ) {
+		if ( blockList.state().question && (exclusive || id === "blocking-ok" || id === "blocking-cancel") ) {
 			if ( id === "submit" ) id = "blocking-ok";
 			if ( ![ "blocking-ok", "blocking-cancel" ].includes( id ) ) return;
 		}
@@ -5864,52 +5887,8 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "friend-conclusion-close" } );
 		} else if ( id.startsWith( "letter-" ) ) {
 			letterHud.activate( id );
-		} else if ( id.startsWith( "blocking-tab:" ) ) {
-			blockTab = id === "blocking-tab:1" ? 1 : 0;
-			blockSelected = "";
-			blockOffset = 0;
-		} else if ( id.startsWith( "blocking-row:" ) ) {
-			const rows = blockTab === 0 ? view.gameplay?.chat?.blocked ?? [] : localBlocks;
-			blockSelected = rows[Number( id.slice( 13 ) )] ?? "";
-		} else if ( id === "blocking-up" ) blockOffset = Math.max( 0, blockOffset - 1 );
-		else if ( id === "blocking-down" ) blockOffset++;
-		else if ( id === "blocking-add" || id === "blocking-remove" ) {
-			if ( blockTab === 0 && view.gameplay?.chat?.blockPending ) return;
-			if ( id === "blocking-remove" && !blockSelected ) return;
-			blockDialog = id === "blocking-add" ? "add" : "remove";
-			blockInput = "";
-			focus = blockDialog === "add" ? "blocking-name" : null;
-			selection = [ 0, 0 ];
-			focusRequest = { id: focus, revision: ++focusRevision, caret: 0 };
-		} else if ( id === "blocking-cancel" ) {
-			blockDialog = null;
-			focus = null;
-			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
-		} else if ( id === "blocking-ok" && blockDialog ) {
-			const name = blockDialog === "add" ? blockInput : blockSelected, add = blockDialog === "add";
-			if ( name ) {
-				if ( blockTab === 1 ) {
-					const key = add ? chatBlockError( name, localBlocks ) : null;
-					if ( key ) hudMessages.append( hud.data()?.strings[key] ?? "" );
-					else {try {
-							saveBlocks( add ? [ ...localBlocks, name ] : localBlocks.filter( n => n !== name ) );
-						} catch ( error ) {
-							hudMessages.append( "Could not save block list: " + String( error ) );
-							dirty = true;
-							return;
-						}}
-				} else {
-					const rules = hud.data()?.nameRules;
-					if ( add && !rules ) return;
-					const key = add ? checkedNameError( name, rules! ) : null;
-					if ( key ) hudMessages.append( hud.data()?.strings[key] ?? "" );
-					else sendGameplay( { kind: "whisper-block", name, blocked: add } );
-				}
-			}
-			blockDialog = null;
-			focus = null;
-			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
-		} else if ( id === "stat-str" || id === "stat-int" ) {
+		} else if ( pressBlockList( blockList.activate( id ) ) ) {}
+		else if ( id === "stat-str" || id === "stat-int" ) {
 			sendGameplay( { kind: "stat-increase", stat: id === "stat-str" ? "str" : "int" } );
 		} else if ( id.startsWith( "option-tab:" ) ) {
 			const index = Number( id.slice( 11 ) );
@@ -9600,7 +9579,7 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( event.kind === "chat-blocks" ) {
-				localBlocks = chatBlocks( event.value );
+				blockList.load( event.value );
 				dirty = true;
 				return;
 			}
@@ -9879,7 +9858,7 @@ export function createUi( ports: UiPorts ) {
 					split: !!splitStack,
 					count: !!exchangeCount,
 					gold: !!goldDialog,
-					block: !!blockDialog,
+					block: !!blockList.state().question,
 					pet: !!petNameDialog,
 					friend: !!friendDialog,
 					letter: letterHud.deleting()
@@ -9940,16 +9919,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "drag" && event.id === "blocking-thumb" && panel === "Blocking" ) {
 				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
-				const rows = blockTab === 0 ? view?.gameplay?.chat?.blocked ?? [] : localBlocks,
-					later = skin.v1696(),
-					visible = later ? V1696_BLOCK_VISIBLE_ROWS : 10,
-					track = later ? V1696_BLOCK_SCROLL_TRACK : 185;
-				blockOffset = Math.max(
-					0,
-					Math.min(
-						Math.max( 0, rows.length - visible ),
-						blockOffset + event.dy * Math.max( 0, rows.length - visible ) / track
-					)
+				blockList.drag(
+					event.dy,
+					skin.v1696() ?
+						{ rows: V1696_BLOCK_VISIBLE_ROWS, track: V1696_BLOCK_SCROLL_TRACK } :
+						{ rows: BLOCK_LIST_ROWS, track: BLOCK_LIST_TRACK }
 				);
 				dirty = true;
 				return;
@@ -10049,7 +10023,7 @@ export function createUi( ports: UiPorts ) {
 			if ( event.kind === "scroll" && panel === "Blocking" ) {
 				const area = controls.find( c => c.id === "blocking-list" );
 				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
-					blockOffset = Math.max( 0, blockOffset + Math.sign( event.delta ) );
+					blockList.scroll( Math.sign( event.delta ) );
 					dirty = true;
 				}
 				return;
@@ -11918,8 +11892,8 @@ export function createUi( ports: UiPorts ) {
 					if ( key === "hp" || key === "mp" ) setAutoPotionPercent( key, percent );
 				} else if ( event.id.startsWith( "market-" ) && marketHud.edit( event.id, event.value ) ) {
 					// Port-only (#3529): the market's search, price and offer fields.
-				} else if ( event.id === "blocking-name" && blockDialog === "add" ) {
-					blockInput = event.value.slice( 0, 13 );
+				} else if ( event.id === BLOCK_NAME_ID ) {
+					blockList.edit( event.value );
 				} else if ( event.id === "pet-name" && petNameDialog?.phase === "input" ) {
 					petNameInput = event.value.slice( 0, PET_NAME_MAX );
 				} else if ( event.id === "friend-name" && friendDialog === "add" ) {
@@ -18576,147 +18550,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
 				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
-					const admission = beginWindow(),
-						[px, py] = windowOrigin( "Blocking", [
-							Math.max( 0, Math.floor( (w - 477) / 2 ) ),
-							Math.max( 0, Math.floor( (h - 400) / 2 ) ),
-							477,
-							400
-						] ),
-						ox = px + 19,
-						oy = py + 92;
-					windowBox( hudCopy( "UIIT_STT_BLOCKMAN_LIST" ), px, py, 477, 400 );
-					closeButton( px + 451, py + 10, panelCloseId( "Blocking" ) );
-					button( "open-window:Guild", "Community", px + 16, py + 35, 110 );
-					const tabRoot = ROOT + "interface/guild/gil_subj_tab_";
-					paths.push( nativeImage( tabRoot + "on.ddj" ), nativeImage( tabRoot + "off.ddj" ) );
-					for (
-						const [index, caption] of [ [ 0, hudCopy( "UIIT_STT_GET_WHISPER" ) ], [
-							1,
-							hudCopy( "UIIT_CTL_WARENETWORK_DETAIL_TOTAL" )
-						] ] as const
-					) {
-						const r: UiRect = [ px + 25 + index * 76, py + 68, 76, 28 ];
-						if (
-							resources.has( nativeImage( tabRoot + "on.ddj" ) ) &&
-							resources.has( nativeImage( tabRoot + "off.ddj" ) )
-						) {
-							rect(
-								r,
-								white,
-								nativeImage( tabRoot + (blockTab === index ? "on" : "off") + ".ddj" )
-							);
-						}
-						quads.push(
-							...text.quads( caption, [ r[0], r[1] + 8, 76, 20 ], full, gold, { hAlign: 1, vAlign: 0 } )
-						);
-						controls.push( { id: "blocking-tab:" + index, label: caption, rect: r, kind: "button" } );
-					}
-					const prefix = blockTab === 0 ? "WHISPER" : "CHATTING",
-						page = hudData.windows[blockTab === 0 ? "ifwhisperblocking" : "ifchattingblocking"]!,
-						slot = hudData.windows[blockTab === 0 ? "ifwhisperblockingslot" : "ifchattingblockingslot"]!,
-						rows = blockTab === 0 ? game?.chat?.blocked ?? [] : localBlocks;
-					blockOffset = Math.max( 0, Math.min( Math.max( 0, rows.length - 10 ), blockOffset ) );
-					const firstBlock = Math.round( blockOffset );
-					if ( blockSelected && !rows.includes( blockSelected ) ) blockSelected = "";
-					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
-						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
-					paths.push( select, deselect );
-					for ( const node of authoredPaintOrder( page ) ) {
-						if ( COMMUNITY_COUNT_IDS.includes( node.id ) ) continue;
-						if ( node.type === "CIFButton" ) {
-							if ( node.name.endsWith( "BTN_1" ) || node.name.endsWith( "BTN_2" ) ) continue;
-							authoredImage( node, ox, oy );
-							if ( node.text ) authoredText( node, ox, oy, hudCopy( node.text ) );
-						} else if ( node.type === "CIFWnd" ) {
-							// Both pages replace the layout's com_bar01_ on their ten rows (61B5D4, 61E214).
-							image( authoredRect( node, ox, oy ), deselect );
-						} else authoredChrome( node, ox, oy );
-					}
-					const blockLimit = blockTab === 0 ? WHISPER_BLOCK_LIMIT : undefined;
-					communityCount( drawFrame, page, ox, oy, rows.length, blockLimit );
-					for (
-						const [suffix, id, disabled] of [ [
-							"BTN_1",
-							"blocking-add",
-							blockTab === 0 && !!game?.chat?.blockPending
-						], [
-							"BTN_2",
-							"blocking-remove",
-							!blockSelected || blockTab === 0 && !!game?.chat?.blockPending
-						] ] as const
-					) {
-						const node = page["GDR_" + prefix + "_BLOCKING_" + suffix]!, r = authoredRect( node, ox, oy );
-						const family = [ "", "_focus", "_press", "_disable" ].map( s => imageFace( node.texture, s ) );
-						paths.push( ...family );
-						if ( family.every( resources.has ) ) {
-							rect(
-								r,
-								white,
-								family[disabled ? 3 : pressed === id && hover === id ? 2 : hover === id ? 1 : 0]!
-							);
-						}
-						const label = authoredCaption(
-							{ ...node, color: buttonTextColor( node.color, buttonAccess( false, disabled ) ) },
-							ox,
-							oy,
-							hudCopy( node.text )
-						);
-						controls.push( { id, label, rect: r, kind: "button", disabled } );
-					}
-					if ( blockTab === 0 && game?.chat?.blockError ) {
-						quads.push(
-							...text.quads( game.chat.blockError, [ ox + 346, oy + 108, 88, 125 ], full, gold )
-						);
-					}
-					controls.push( {
-						id: "blocking-list",
-						label: "Block list",
-						rect: [ ox + 11, oy + 34, 328, 233 ],
-						kind: "button"
-					} );
-					rows.slice( firstBlock, firstBlock + 10 ).forEach( ( name, i ) => {
-						const sx = ox + 11, sy = oy + 34 + i * 23, r: UiRect = [ sx, sy, 312, 24 ];
-						if ( resources.has( select ) && resources.has( deselect ) ) {
-							rect( r, white, name === blockSelected ? select : deselect );
-						}
-						authoredImage( slot["GDR_" + prefix + "_BLOCKING_SLOT_CONTACT"]!, sx, sy );
-						authoredText( slot["GDR_" + prefix + "_BLOCKING_SLOT_NAME"]!, sx, sy, name );
-						controls.push( {
-							id: "blocking-row:" + (firstBlock + i),
-							label: name,
-							rect: r,
-							kind: "button"
-						} );
-					} );
-					const scroll = chatScrollbar(
-						"blocking",
-						[ ox + 323, oy + 50, 16, 185 ],
-						Math.max( 10, rows.length ),
-						10,
-						Math.max( 0, rows.length - 10 ) - blockOffset,
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					// Blocking help uses the same native helper-bubble owner as the HUD.
-					controls.push( {
-						id: "blocking-help",
-						label: hudCopy(
-							blockTab === 0 ?
-								"UIIT_STT_CHATING_SHUT_SAVE_SERVER_HELP" :
-								"UIIT_STT_CHATING_SHUT_SAVE_PC_HELP"
-						),
-						rect: authoredRect( page["GDR_" + prefix + "_BLOCK_LIST_BTN_SHAPE_END"]!, ox, oy ),
-						kind: "button"
-					} );
-					endWindow( admission );
+					drawBlockListWindow( drawFrame, winDraw, { hud: blockList, refusal: game?.chat?.blockError } );
 				}
 				if ( panel === "Blocking" && hudData ) {
+					const { question: blockDialog, input: blockInput, selected: blockSelected } = blockList.state();
 					if ( blockDialog === "remove" ) {
 						// 61B6C0 / 61E340 ask through a 6888C0 simple message box, type 1:
 						// white text and Yes/No, unlike the entry window below.
@@ -18781,18 +18618,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const r: UiRect = [ dx + 19, dy + 73, 266, 20 ];
 							insertMessageChrome( 7, dx, dy );
 							controls.push( {
-								id: "blocking-name",
+								id: BLOCK_NAME_ID,
 								label: copy,
 								kind: "text",
 								value: blockInput,
 								rect: r,
-								maxLength: 13
+								maxLength: BLOCK_NAME_LENGTH
 							} );
 							const start = Math.min( blockInput.length, selection[0] ?? 0 ),
 								end = Math.min( blockInput.length, selection[1] ?? start ),
 								before = text.run( blockInput.slice( 0, start ) ).width,
 								through = text.run( blockInput.slice( 0, end ) ).width;
-							if ( focus === "blocking-name" && end > start ) {
+							if ( focus === BLOCK_NAME_ID && end > start ) {
 								rect( [ r[0] + before, r[1], through - before, 20 ], [ .2, .4, .7, .6 ], "", [
 									0,
 									0,
@@ -18801,7 +18638,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								], r );
 							}
 							quads.push( ...text.quads( blockInput, r, r, white, { overflow: "clip" } ) );
-							if ( focus === "blocking-name" && caretVisible ) {
+							if ( focus === BLOCK_NAME_ID && caretVisible ) {
 								rect( [ r[0] + through, r[1], 1, text.height() + 2 ], white, "", [ 0, 0, 1, 1 ], r );
 							}
 							if ( composing ) {
@@ -21480,11 +21317,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						friends: game?.friends,
 						friendOffset,
 						friendSelected,
-						blockTab,
-						blockOffset,
-						blockSelected,
+						blockTab: blockList.state().tab,
+						blockOffset: blockList.state().offset,
+						blockSelected: blockList.state().selected,
 						blockedWhisper: game?.chat?.blocked ?? [],
-						blockedAll: localBlocks,
+						blockedAll: blockList.state().own,
 						blockPending: !!game?.chat?.blockPending,
 						blockError: game?.chat?.blockError ?? null,
 						letterRows,
@@ -21503,8 +21340,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					gpHistoryRange = result.gpHistoryRange;
 					friendOffset = result.friendOffset;
 					friendSelected = result.friendSelected;
-					blockOffset = result.blockOffset;
-					blockSelected = result.blockSelected;
+					blockList.sync( result );
 					if ( tab === V1696_NOTE_TAB ) letterHud.syncOffset( result.letterOffset );
 					const r = result.rect;
 					closeButton( r[0] + r[2] - 19, r[1] + 2, panelCloseId( name ) );
@@ -29955,7 +29791,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const control = whatsNewHud.active()?.controlId === hover ?
 						undefined :
 						controls.find( c => c.id === hover ),
-					key = control && hudTooltipKey( control.id, avatarView, blockTab ),
+					key = control && hudTooltipKey( control.id, avatarView, blockList.state().tab ),
 					value = control?.helpText ??
 						(control &&
 								(control.id.startsWith( "buff:" ) || control.id.startsWith( "abnormal:" ) ||

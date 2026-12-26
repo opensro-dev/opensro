@@ -180,6 +180,26 @@
 			"functions": ["shown", "draw"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/block-list-hud.ts",
+			"functions": ["state", "names", "pending", "page"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/community-count.ts",
+			"functions": ["communityCount"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "button", "windowBox", "closeButton", "beginWindow", "windowOrigin", "endWindow", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
 			"provider": "src/engine/runtime/ui/hud/party-matching-hud.ts",
 			"functions": ["page", "state"]
