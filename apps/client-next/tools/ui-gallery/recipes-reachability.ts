@@ -96,7 +96,7 @@ export const reachabilityRecipes: readonly ExtendedRecipe[] = [
 		source: "tests/runtime/ui-behavior.test.mjs quest objectives (683); runtime/ui/ui.ts quest details",
 		resources: [ "ifquest", "ifquestreward", "ifquestslotsub" ],
 		controls: mode === "objectives" ?
-			[ "quest-expand:2" ] :
+			[ "quest-list-track:2", "quest-list-locate:2" ] :
 			mode === "reward" ?
 			[ "quest-reward", "quest-details-close" ] :
 			[ "quest-abandon-yes", "quest-abandon-no" ],
@@ -117,11 +117,10 @@ export const reachabilityRecipes: readonly ExtendedRecipe[] = [
 				targetIds: []
 			} ];
 			await openPanel( context, "Quests" );
-			if ( mode === "objectives" ) await press( context, "quest-expand:2" );
-			else {
-				await press( context, "quest:2" );
-				if ( mode === "abandon" ) await press( context, "quest-abandon" );
-			}
+			// The list shows each quest's objectives under its title.
+			if ( mode === "objectives" ) return;
+			await press( context, "quest-list-content:2" );
+			if ( mode === "abandon" ) await press( context, "quest-abandon" );
 		}
 	}) ),
 	...([ "modify", "collect" ] as const).map( action => ({

@@ -14,6 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ADMISSION_TIMEOUT_MS = 30000;
 
@@ -26,7 +27,7 @@ test( "the native quest list window renders its layout and owns its tracker", { 
 	page.on( "pageerror", error => errors.push( String( error ) ) );
 	try {
 		await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-		const fixture = await page.evaluateHandle( async () => {
+		const fixture = await page.evaluateHandle( async levelCap => {
 			const uiPath = "/src/engine/runtime/ui/ui.ts";
 			const assetsPath = "/src/engine/runtime/assets/assets.ts";
 			const rendererPath = "/src/engine/runtime/renderer/renderer.ts";
@@ -41,6 +42,7 @@ test( "the native quest list window renders its layout and owns its tracker", { 
 			style.textContent = "body{overflow:hidden}canvas{display:block;width:100vw;height:100vh}";
 			document.head.append( style );
 			const renderer = createRenderer( canvas ), assets = createAssets();
+			assets.textureFeatures( await renderer.textureFeatures() );
 			const commands = [], worldClicks = [];
 			let semantics;
 			const ui = createUi( {
@@ -73,6 +75,7 @@ test( "the native quest list window renders its layout and owns its tracker", { 
 					casts: [],
 					skillCatalog: [],
 					skills: [],
+					levelCap,
 					progression: {
 						level: 20,
 						skillPoints: 100,
@@ -133,7 +136,7 @@ test( "the native quest list window renders its layout and owns its tracker", { 
 					renderer.dispose();
 				}
 			};
-		} );
+		}, configuredLevelCap() );
 		/*
 	================
 		settle
@@ -166,7 +169,7 @@ test( "the native quest list window renders its layout and owns its tracker", { 
 		try {
 			await settle( [ "hotbar:1" ] );
 			await key( "KeyQ" );
-			await settle( [ "quest-list-drag" ], [ "party-invite", "quest:27" ] );
+			await settle( [ "quest-list-drag" ], [ "party-invite" ] );
 			await settle(
 				[ "quest-list-track:27", "quest-list-content:27", "quest-list-locate:27" ],
 				[ "party-invite" ]

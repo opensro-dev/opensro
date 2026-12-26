@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { mkdir } from "node:fs/promises";
 import { runPython } from "../../../../scripts/build/shared/pythonRun.mjs";
@@ -51,6 +52,7 @@ test(
 				let scenes = 0, textures = 0;
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 					assets = createAssets();
+				assets.textureFeatures( await renderer.textureFeatures() );
 				const ui = createUi( {
 					assets,
 					commands: c => commands.push( c ),
@@ -222,12 +224,13 @@ test(
 			} );
 			await page.getByRole( "button", { name: "Start", exact: true } ).click();
 			assert.equal( await page.evaluate( () => fixture.commands.at( -1 ).kind ), "enter-world" );
-			await page.evaluate( () => {
+			await page.evaluate( levelCap => {
 				fixture.state.frontend = null;
 				fixture.state.session = { phase: "world", revision: 3, character: "Fixture" };
 				fixture.state.gameplay = {
 					revision: 1,
 					localGid: 1,
+					levelCap,
 					pose: { regionId: 0x271b, x: 900, y: 0, z: 900, angle: 0 },
 					vitals: [ { gid: 1, hp: 100, mp: 50 } ],
 					inventory: [ { slot: 13, refObjId: 42, quantity: 2 } ],
@@ -250,7 +253,7 @@ test(
 					})
 				);
 				fixture.draw();
-			} );
+			}, configuredLevelCap() );
 			await page.evaluate( () => {
 				fixture.state.gameplay = { ...fixture.state.gameplay, target: 901 };
 				fixture.state.entities = [ ...fixture.state.entities, {
@@ -462,14 +465,7 @@ test(
 						};
 						await fixture.settle();
 					} );
-					assert.ok(
-						(await page.locator( '[data-ui-id="quest:3"]' ).getAttribute( "aria-label" )).length > 6,
-						"quest title resolves from textquest"
-					);
-					await page.locator( '[data-ui-id="quest-expand:3"]' ).click();
-					await page.evaluate( () => fixture.settle() );
-					await page.screenshot( { path: "temp/artifacts/native-windows/quest-expanded.png" } );
-					await page.locator( '[data-ui-id="quest:3"]' ).click();
+					await page.locator( '[data-ui-id="quest-list-content:3"]' ).click();
 					await page.evaluate( () => fixture.settle() );
 					assert.equal( await page.locator( '[data-ui-id="quest-details-close"]' ).count(), 1 );
 					await page.screenshot( { path: "temp/artifacts/native-windows/quest-details.png" } );
