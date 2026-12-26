@@ -747,6 +747,7 @@ import {
 	academySlotAction,
 	createAcademyHud
 } from "./hud/academy-hud";
+import { type AcademyHonorPaint, drawAcademyHonorWindow } from "./hud/academy-honor-window";
 import {
 	JOB_ALIAS_CHECK,
 	JOB_ALIAS_CREATE,
@@ -1416,8 +1417,6 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
 // The frame ring's part files, spelled by the native-image owner.
 const framePart = ( prefix: string ) => ( p: string ) => nativeImage( prefix + p + ".ddj" );
-// ifapprenticeshiphonorranking's RankingListBtn column heads (ids 20-24).
-const ACADEMY_HONOR_HEADER_IDS = [ 20, 21, 22, 23, 24 ] as const;
 const PARTY_MATCH_RANGE_SEPARATOR_ID = 43;
 const PARTY_MATCH_VISIBLE_ROWS = 12;
 // GDR_PARTYMATCH_SLOTLIST_DUMY (gil_shape, id 68): the header's end above
@@ -1682,9 +1681,19 @@ function pictureClip( face: string, rect: UiRect ): NonNullable<UiQuad["mask"]> 
 
 /*
 ================
-createUi
+WindowPaints
+
+The frame primitives lent to the windows that draw from their own modules.
 ================
 */
+type WindowPaints =
+	& MacroPaint
+	& StandingsPaint
+	& SpecialtyDealPaint
+	& FortressProductionPaint
+	& SkinChangePaint
+	& AcademyHonorPaint;
+
 /*
 ================
 authoredEditAlign
@@ -1698,6 +1707,11 @@ function authoredEditAlign( hAlign: number ): "left" | "center" | "right" {
 	return hAlign === 2 ? "right" : hAlign === 1 ? "center" : "left";
 }
 
+/*
+================
+createUi
+================
+*/
 export function createUi( ports: UiPorts ) {
 	const portCopy = createPortCopy();
 	const defaults = defaultUiPorts();
@@ -2925,7 +2939,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint & FortressProductionPaint & SkinChangePaint = {
+	const winDraw: WindowPaints = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
@@ -2942,6 +2956,7 @@ export function createUi( ports: UiPorts ) {
 		authoredButton: ( frame, spec ) => frameDraw.authoredButton( frame, spec ),
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
+		nativeSpin: ( frame, spec ) => frameDraw.nativeSpin( frame, spec ),
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec )
 	};
 	const targetWindowHud = createTargetWindowHud( {
@@ -20826,88 +20841,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 				const academyHonor = panel === ACADEMY_HONOR_PANEL ? academyHud.honor() : null;
-				if (
-					academyHonor && hudData?.windows.ifapprenticeshiphonorranking &&
-					hudData.windows.ifapprenticeshiphonorslot && hudData.root.GDR_APPRENTICESHIP_HONOR_RANK
-				) {
-					// CIFApprenticeShipHonorRanking (6E8C10) and CIFApprenticeShipHonorSlot
-					// (6E91D0): 10 rows per page (slots 30..39, 0x1E..0x27), Confirm (3) and spin control (4).
-					const admission = beginWindow(),
-						root = hudData.root.GDR_APPRENTICESHIP_HONOR_RANK,
-						layout = hudData.windows.ifapprenticeshiphonorranking,
-						slotLayout = hudData.windows.ifapprenticeshiphonorslot,
-						nodes = Object.values( layout ),
-						slotNodes = Object.values( slotLayout ),
-						byId = ( id: number ) => nodes.find( n => n.id === id ),
-						rows = game?.academy?.honorRanks?.rows ?? [],
-						totalPages = academyHonorPages( rows.length ),
-						slots = academyHonorPage( rows, academyHonor.page, hudData.strings ),
-						[px, py] = windowOrigin( ACADEMY_HONOR_PANEL, [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] );
-					nativeFrame( root, px, py, hudCopy( root.text ), "academy-honor-close" );
-					nativePage( layout, px, py, [ 3, 4, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39 ] );
-					// 6E8C10 creates RankingListBtn and leaves it shown: the five column
-					// heads (CIFButton ids 20-24: Rank, Class, Guardian, Graduation, Level,
-					// on the gil_subj_button plates) beside the Guild bar (25).
-					// No handler of the window reads them, so they draw as plates
-					// with their captions and take no input.
+				if ( academyHonor && hudData ) {
 					// Port-only (SRO_ACTIVITY_HONOR, 0x3FD5): the count and name columns
 					// head "Honor Points" and "Name" while the rows carry weekly honor.
-					const pointsColumn = game?.academy?.honorPointsColumn === true;
-					for ( const id of ACADEMY_HONOR_HEADER_IDS ) {
-						const head = byId( id );
-						if ( !head ) continue;
-						authoredImage( head, px, py );
-						authoredText( head, px, py, academyHonorHeadText( id, hudCopy( head.text ), pointsColumn ) );
-					}
-					const confirm = byId( 3 );
-					if ( confirm ) {
-						authoredLabeledButton( confirm, px, py, "academy-honor-confirm", hudCopy( confirm.text ) );
-					}
-					for ( const [index, slot] of slots.entries() ) {
-						const holder = byId( 30 + index );
-						if ( !holder ) continue;
-						const [sx, sy] = authoredRect( holder, px, py );
-						// CIFApprenticeShipHonorSlot (6E91D0) derives from CIFBarWnd (its
-						// base 6F5990 sets the CIFBarWnd vtable), so every one of the ten
-						// slots 6E8C10 creates draws its com_bar01_ bar, filled or not.
-						const bar = barChrome(
-							authoredRect( holder, px, py ),
-							barParts().map( part => nativeImageFile( holder.texture + part ) ),
-							resources.size,
-							full
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-						nativePage( slotLayout, sx, sy, [ 1, 2, 3, 4, 5, 6 ] );
-						if ( !slot ) continue;
-						for ( const node of slotNodes ) {
-							if ( node.id === 1 ) authoredText( node, sx, sy, slot.rankingText );
-							else if ( node.id === 2 && slot.badgePath ) {
-								authoredImage( node, sx, sy, nativeImage( ROOT + slot.badgePath ) );
-							} else if ( node.id === 3 ) authoredText( node, sx, sy, slot.nameText );
-							else if ( node.id === 4 ) authoredText( node, sx, sy, slot.levelText );
-							else if ( node.id === 5 ) authoredText( node, sx, sy, slot.graduatesText );
-							else if ( node.id === 6 ) authoredText( node, sx, sy, slot.guildText );
-						}
-					}
-					const spin = byId( 4 );
-					if ( spin ) {
-						nativeSpin(
-							spin,
-							px,
-							py,
-							"academy-honor-prev",
-							"academy-honor-next",
-							academyHonor.page,
-							totalPages
-						);
-					}
-					endWindow( admission, "service:" + ACADEMY_HONOR_PANEL );
+					const rows = game?.academy?.honorRanks?.rows ?? [],
+						pointsColumn = game?.academy?.honorPointsColumn === true;
+					drawAcademyHonorWindow( drawFrame, winDraw, {
+						panel: ACADEMY_HONOR_PANEL,
+						rows: academyHonorPage( rows, academyHonor.page, hudData.strings ),
+						page: academyHonor.page,
+						pages: academyHonorPages( rows.length ),
+						headText: ( id, nativeText ) => academyHonorHeadText( id, nativeText, pointsColumn )
+					} );
 				}
 				const grant = game?.magicOption;
 				if ( panel === GRANT_PANEL && grant ) {
