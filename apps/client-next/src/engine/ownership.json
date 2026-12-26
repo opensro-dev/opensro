@@ -24,7 +24,6 @@
     "src/engine/runtime/ui/hud/experimental-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pet-gear-filter-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pet-bag-hud.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/storage-take-all-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/event-calendar-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/maintenance-notice-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/event-calendar-view.ts": "src/engine/runtime/ui/ui.ts",
@@ -665,6 +664,8 @@
     "src/engine/runtime/ui/hud/server-mission-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-carry.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/storage-take-all-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/storage-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-plan.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/right-column-gauges.ts": "src/engine/runtime/ui/ui.ts"

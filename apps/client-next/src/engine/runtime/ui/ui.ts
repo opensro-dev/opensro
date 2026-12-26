@@ -149,9 +149,7 @@ import {
 	createStoragePanel,
 	firstFreeSlot,
 	storageMovePages,
-	storageQuickMove,
-	storagePages,
-	storageSlotControlId
+	storageQuickMove
 } from "@/engine/foundation/ui/storage-panel";
 import {
 	storageGoldDepositLimit,
@@ -403,12 +401,7 @@ import {
 import { chatTranslateLanguageLabel } from "@/engine/foundation/ui/chat-translate";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
-import {
-	drawContainerSort,
-	INVENTORY_SORT_ID,
-	createStorageTakeAllHud,
-	drawStorageTakeAllButtons
-} from "./hud/storage-take-all-hud";
+import { drawContainerSort, INVENTORY_SORT_ID, createStorageTakeAllHud } from "./hud/storage-take-all-hud";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
@@ -497,9 +490,10 @@ import { DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
 import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui/window-positions";
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
-import { drawSkinChangeWindow, type SkinChangePaint } from "./hud/skin-change-window";
+import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
 import { drawActionsPage } from "./hud/actions-window";
+import { drawStorageWindow } from "./hud/storage-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
@@ -743,7 +737,7 @@ import {
 	academySlotAction,
 	createAcademyHud
 } from "./hud/academy-hud";
-import { type AcademyHonorPaint, drawAcademyHonorWindow } from "./hud/academy-honor-window";
+import { drawAcademyHonorWindow } from "./hud/academy-honor-window";
 import {
 	JOB_ALIAS_CHECK,
 	JOB_ALIAS_CREATE,
@@ -1109,7 +1103,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { CloseControlId, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
+import type { AuthoredControlPaint, CloseControlId, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -1687,8 +1681,7 @@ type WindowPaints =
 	& StandingsPaint
 	& SpecialtyDealPaint
 	& FortressProductionPaint
-	& SkinChangePaint
-	& AcademyHonorPaint
+	& AuthoredControlPaint
 	& WindowOpsPaint;
 
 /*
@@ -20353,60 +20346,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:Alchemy" );
 				}
 				if ( panel === "Storage" && hudData && hudData.windows.ifstorageroom ) {
-					const admission = beginWindow(),
-						root = hudData.root.GDR_STORAGEROOM!,
-						[px, py] = windowOrigin( "Storage", [
-							Math.max( 0, w - 388 - root.rect[2] - 8 ),
-							Math.max( 0, h - 478 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						layout = hudData.windows.ifstorageroom,
-						nodes = Object.values( layout ),
-						room = game?.storage,
-						capacity = room?.capacity ?? 0,
-						busy = !!game?.inventoryPending || room?.phase !== "open",
-						page = storagePanel.page( capacity ),
-						slotIds = Array.from( { length: STORAGE_PAGE_SLOTS }, ( _, i ) => storageSlotControlId( i ) );
-					nativeFrame( root, px, py, hudCopy( root.text ), panelCloseId( "Storage" ) );
-					if ( room?.phase === "open" ) {
-						inventorySortButton( px + root.rect[2] - 26, py + 10, "storage" );
-						drawStorageTakeAllButtons( drawFrame, {
-							px,
-							py,
-							rootWidth: root.rect[2],
-							game,
-							hover,
-							pressed
-						} );
-					}
-					// Slots, the spinner, the gold amount and the money button are live.
-					nativePage( layout, px, py, [ ...slotIds, 10, 11, 13 ] );
-					for ( let i = 0; i < STORAGE_PAGE_SLOTS; i++ ) {
-						const node = nodes.find( n => n.id === storageSlotControlId( i ) );
-						if ( !node ) continue;
-						const slot = page * STORAGE_PAGE_SLOTS + i;
-						nativeItem(
-							"storage-slot:" + slot,
-							room?.items.find( r => r.slot === slot ),
-							authoredRect( node, px, py ),
-							busy || slot >= capacity
-						);
-					}
-					const spin = nodes.find( n => n.id === 13 );
-					if ( spin ) {
-						nativeSpin( spin, px, py, "storage-prev", "storage-next", page, storagePages( capacity ) );
-					}
-					const moneyButton = nodes.find( n => n.id === 11 );
-					if ( moneyButton ) {
-						authoredButton( moneyButton, px, py, "storage-gold", hudCopy( "UIIT_STT_GOLD" ), busy );
-					}
-					const money = nodes.find( n => n.id === 10 );
-					if ( money && room ) {
-						const shown = moneyPresentation( room.gold );
-						authoredText( { ...money, color: shown.color }, px, py, shown.text );
-					}
-					endWindow( admission, "service:Storage" );
+					drawStorageWindow( drawFrame, winDraw, {
+						root: hudData.root.GDR_STORAGEROOM!,
+						layout: hudData.windows.ifstorageroom,
+						closeId: panelCloseId( "Storage" ),
+						game,
+						page: storagePanel.page( game?.storage?.capacity ?? 0 ),
+						itemSlot: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec )
+					} );
 				}
 				if ( panel === FORTRESS_SCHEDULE_PANEL && fortressScheduleHud.isOpen() ) {
 					const reply = game?.fortress?.service;

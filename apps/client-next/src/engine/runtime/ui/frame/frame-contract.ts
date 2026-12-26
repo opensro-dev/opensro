@@ -359,6 +359,33 @@ export interface AuthoredArtPaint extends AuthoredWindowPaint {
 
 /*
 ================
+AuthoredControlPaint
+
+An authored window that also draws a button by its texture alone and the
+page arrows.
+================
+*/
+export interface AuthoredControlPaint extends AuthoredArtPaint {
+	authoredButton(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; ox: number; oy: number; id: string; label: string; disabled?: boolean; }
+	): void;
+	nativeSpin(
+		frame: UiAuthoredFrame,
+		spec: {
+			node: AuthoredControl;
+			px: number;
+			py: number;
+			previous: string;
+			next: string;
+			page: number;
+			pages: number;
+		}
+	): void;
+}
+
+/*
+================
 TickBox
 
 One line. inset keeps the box and caption off the control's sides, gap is
