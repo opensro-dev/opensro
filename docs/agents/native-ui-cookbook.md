@@ -122,7 +122,7 @@ issue is in the audit table.
 | Tooltip | - | Build `TooltipRow` lines (`foundation/ui/tooltip-rows.ts`) |
 | Question or notice | `ifmessagebox` | `simpleMessageBox` |
 | Message box with its own rows | `ifmessagebox` | `messageChrome`: images, tile, frame ring and caption from a box layout; then draw the rows |
-| Yes and No question | `MsgBoxINIF` | `drawQuestionBox` from `runtime/ui/hud/question-box.ts` (`questionBox` in `ui.ts`): name the caption, the question (`lines`, or `wrapped` text) and the two answers |
+| Yes and No question | `MsgBoxINIF` | `drawQuestionBox` from `runtime/ui/hud/question-box.ts` (`questionBox` in `ui.ts`): name the caption, the question (`lines`, `wrapped` text, or a `heading` for the wide box with a plate) and the two answers |
 | Box to type one line into | `MsgBoxInsertMsg` | `drawInsertMessage` from `runtime/ui/hud/insert-message-window.ts` (`insertMessage` in `ui.ts`): name the input mode, the prompt, the text and the two buttons |
 
 **Input.** Every window pushes its rect to `frame.blocks`, or clicks reach the world behind it. Every clickable thing

@@ -360,6 +360,21 @@
 			"functions": ["quads", "guide"]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/fortress-order-question.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/headed-question.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/headed-question.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/insert-message-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["authoredText", "authoredLabeledButton", "nativePage", "hudCopy", "chrome", "edit"]

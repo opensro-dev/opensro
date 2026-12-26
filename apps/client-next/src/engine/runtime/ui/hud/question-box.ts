@@ -6,7 +6,8 @@ question-box.ts - draws the client's Yes and No question box
 MsgBoxINIF at the places 5C82D0 seeds (guildProposalLayout, 308 x 148): the
 frame, a caption, the question and the two answer buttons. The question is
 one or two centred lines, or a guide text the text board wraps inside the
-box. The caller owns what is asked and what the answers do.
+box; a question with a heading gets the wide box of headed-question.ts. The
+caller owns what is asked and what the answers do.
 
 ===========================================================================
 */
@@ -15,6 +16,7 @@ import { guideTokens } from "@/engine/foundation/ui/guide-content";
 import type { messageBox } from "@/engine/foundation/ui/message-box";
 import { guildProposalLayout, guildQuestionLayout } from "@/engine/foundation/ui/party-proposal";
 import type { UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
+import { drawHeadedQuestion, type HeadedQuestion, type HeadedQuestionPaint } from "./headed-question";
 
 // MsgBoxINIF's lines and buttons are authored centred and top aligned.
 const LINE_STYLE = { hAlign: 1, vAlign: 0 } as const;
@@ -30,10 +32,10 @@ const MEASURE: UiRect = [ 0, 0, WRAPPED_WIDTH, 1000 ];
 ================
 QuestionBoxView
 
-question is the lines as they stand, or a wrapped guide text; grows gives
-the wrapped text's box the text's height (52BCF0). An answer is its control
-id and, where the box does not say Yes and No, its caption. chrome draws the
-message box's frame, tile and caption.
+question is the lines as they stand, a wrapped guide text or a headed
+question; grows gives the wrapped text's box the text's height (52BCF0). yes
+and no are the answers' control ids. chrome draws the message box's frame,
+tile and caption.
 ================
 */
 export interface QuestionBoxView {
@@ -41,12 +43,12 @@ export interface QuestionBoxView {
 	readonly question: { readonly lines: readonly [string, string?]; } | {
 		readonly wrapped: string;
 		readonly grows?: boolean;
-	};
-	readonly yes: readonly [id: string, caption?: string];
+	} | HeadedQuestion;
+	readonly yes: string;
 	readonly no: string;
 	readonly chrome: ( box: ReturnType<typeof messageBox>, caption: string ) => void;
 }
-export interface QuestionBoxPaint {
+export interface QuestionBoxPaint extends HeadedQuestionPaint {
 	button( frame: UiFrame, spec: { id: string; value: string; x: number; y: number; width: number; } ): void;
 }
 
@@ -92,13 +94,15 @@ drawQuestionBox
 ================
 */
 export function drawQuestionBox( frame: UiAuthoredFrame, draw: QuestionBoxPaint, view: QuestionBoxView ) {
-	const { question, yes: [yes, yesCaption], no } = view;
+	const { question, caption, yes, no } = view;
 	const { accept, refuse } = "lines" in question ?
 		drawLines( frame, view, question.lines ) :
-		drawWrapped( frame, view, question.wrapped, !!question.grows );
+		"wrapped" in question ?
+		drawWrapped( frame, view, question.wrapped, !!question.grows ) :
+		drawHeadedQuestion( frame, draw, question, box => view.chrome( box, caption ) );
 	draw.button( frame, {
 		id: yes,
-		value: yesCaption || frame.copy( "UIIT_CTL_YES" ),
+		value: frame.copy( "UIIT_CTL_YES" ),
 		x: accept[0],
 		y: accept[1],
 		width: accept[2]

@@ -281,9 +281,9 @@ aideFixture
 An open talk menu with the battle aide (capability 0x1000000).
 ================
 */
-function aideFixture( t, holder ) {
+function aideFixture( t, holder, catalog = rawCatalog() ) {
 	const sent = [];
-	const published = { "/assets/data/fortressMap.json": Buffer.from( JSON.stringify( rawCatalog() ) ) };
+	const published = { "/assets/data/fortressMap.json": Buffer.from( JSON.stringify( catalog ) ) };
 	const f = uiFixture(
 		message => {
 			if ( message.kind === "gameplay" ) sent.push( message.command );
@@ -353,11 +353,12 @@ openMap
 
 Opens the map for the holder's commander over a roster with an empty
 defensive position (zone 91) and a rank-1 guard tower (zone 85), the
-player standing in the fortress. `rows` replaces that roster.
+player standing in the fortress. `rows` replaces that roster and `catalog`
+the published map.
 ================
 */
-function openMap( t, rows = [ [ 91, 10, 0, 0 ], [ 85, 20, 500, 0 ] ] ) {
-	const fixture = aideFixture( t, "Holders" );
+function openMap( t, rows = [ [ 91, 10, 0, 0 ], [ 85, 20, 500, 0 ] ], catalog = rawCatalog() ) {
+	const fixture = aideFixture( t, "Holders", catalog );
 	const { f, step } = fixture;
 	f.state.gameplay.pose = { ...f.state.gameplay.pose, regionId: 0x4648, x: 150, y: 0, z: 150, angle: 0 };
 	f.state.gameplay.fortress = fortress.fortressPacket( f.state.gameplay.fortress, roster( rows ) );
@@ -394,6 +395,23 @@ test("a zone marker selects it; construction asks, then sends 0x0B type 0", t =>
 		zone: 91,
 		type: 0
 	} );
+});
+
+test("the English construction question stands whole above its answers", t => {
+	const catalog = rawCatalog();
+	catalog.structures[10].name = "SN_STRUCTURE_BIG_DEFENSIVE_POSITION_00";
+	const { f, step } = openMap( t, undefined, catalog );
+	step();
+	f.ui.event( { kind: "activate", id: "fortress-map-zone:91" } );
+	step();
+	f.ui.event( { kind: "activate", id: "fortress-map-construct" } );
+	const top = defined( step().controls.find( c => c.id === "fortress-map-yes" ) ).rect[1];
+	const quads = f.scenes.at( -1 ).quads;
+	const box = quads.slice( quads.findLastIndex( q => q.texture.includes( "/messagebox/" ) ) + 1 );
+	const text = box.filter( q => q.texture.includes( "font-atlas" ) );
+	const bottoms = text.filter( q => q.rect[1] < top ).map( q => q.rect[1] + q.rect[3] );
+	assert.ok( bottoms.length > 60, "the name and the price are drawn" );
+	assert.ok( Math.max( ...bottoms ) <= top, "the last line clears the answers" );
 });
 
 test("a rank-1 guard tower asks its type first and sends the chosen one", t => {

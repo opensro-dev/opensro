@@ -555,7 +555,6 @@ import {
 	fortressMapStatus,
 	fortressMarker,
 	fortressNeedsTowerType,
-	fortressRepairPrice,
 	fortressTowerTypes
 } from "@/engine/foundation/gameplay/fortress-map";
 import { createFortressProductionHud, FORTRESS_PRODUCTION_ROWS } from "./hud/fortress-production-hud";
@@ -681,6 +680,7 @@ import {
 	allianceMemberCountText,
 	guildMemberCountText
 } from "@/engine/foundation/ui/alliance-guild";
+import { fortressOrderQuestion } from "@/engine/foundation/ui/fortress-order-question";
 import {
 	fortressWarFormat,
 	fortressWarQuestionKey,
@@ -22757,7 +22757,7 @@ Only the original modal policy retires controls outside the question.
 							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_02" )
 						]
 					},
-					yes: [ "war-confirm" ],
+					yes: "war-confirm",
 					no: "war-cancel"
 				} );
 			} else if ( worldVisible && hud.data() && (warDialog.mode !== "closed" || warInvite) ) {
@@ -23007,7 +23007,7 @@ Only the original modal policy retires controls outside the question.
 							hudCopy( "UIIT_MSG_MSGBOX_SETREBIRTH_ASKCERTIFY" )
 						]
 					},
-					yes: [ "recall-confirm" ],
+					yes: "recall-confirm",
 					no: "recall-cancel"
 				} );
 			}
@@ -23835,13 +23835,15 @@ Only the original modal policy retires controls outside the question.
 			if ( worldVisible && repairCost !== null ) {
 				// 5B2B10 raises box 0x0C: Repair All's question and its total.
 				// 530D51: that box (52F460) titles itself UIIT_STT_AGREEMENT_BOX,
-				// not the generic confirm title. The rest of its look is #6924.
+				// not the generic confirm title, and heads itself Repair All.
 				questionBox( {
 					caption: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
 					question: {
-						lines: [ hudCopy( "UIIT_MSG_MSGBOX_REPAIR_ITEM" ), repairCost.toLocaleString( "en-US" ) ]
+						heading: hudCopy( "UIIT_CTL_REPAIR_ALL" ),
+						ask: hudCopy( "UIIT_MSG_MSGBOX_REPAIR_ITEM" ),
+						price: repairCost
 					},
-					yes: [ "repair-all-confirm", hudCopy( "UIIT_CTL_REPAIR_ALL" ) ],
+					yes: "repair-all-confirm",
 					no: "repair-all-cancel"
 				} );
 			}
@@ -23920,29 +23922,15 @@ Only the original modal policy retires controls outside the question.
 			}
 			const mapAsk = fortressMapHud.question(), mapCatalog = hud.data()?.fortressMap;
 			if ( worldVisible && mapAsk && mapCatalog ) {
-				// 527420 fills CONSTRUCTION_WINDOW / UPGRADE_WINDOW with the standing
-				// structure's name, gold and guild points (+0x264, +0x268), and
-				// REPAIR_WINDOW with the 65D340 price.
 				const record = view?.gameplay?.fortress?.zones?.find( row => row.zone === mapAsk.zone );
-				const structure = record ? mapCatalog.structures.get( record.ref ) : undefined;
-				const name = structure ? hudCopy( structure.name ) : "";
-				const body = mapAsk.kind === "repair" ?
-					fortressWarFormat( hudCopy( "UIIT_MSG_FORT_BATTLEAIDE_REPAIR_WINDOW" ), [
-						name,
-						structure && record ? fortressRepairPrice( structure, record.hp ) : 0
-					] ) :
-					fortressWarFormat(
-						hudCopy(
-							mapAsk.kind === "construct" ?
-								"UIIT_MSG_FORT_BATTLEAIDE_CONSTRUCTION_WINDOW" :
-								"UIIT_MSG_FORT_BATTLEAIDE_UPGRADE_WINDOW"
-						),
-						[ name, structure?.upgradeGold ?? 0, structure?.upgradeGuildPoints ?? 0 ]
-					);
 				questionBox( {
-					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					question: { wrapped: body },
-					yes: [ "fortress-map-yes" ],
+					caption: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
+					question: fortressOrderQuestion( hudCopy, {
+						kind: mapAsk.kind,
+						structure: record && mapCatalog.structures.get( record.ref ),
+						hp: record?.hp ?? 0
+					} ),
+					yes: "fortress-map-yes",
 					no: "fortress-map-no"
 				} );
 			}
@@ -23959,7 +23947,7 @@ Only the original modal policy retires controls outside the question.
 				questionBox( {
 					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					question: { lines: [ question.replace( "%s", structureRemoval.name ) ] },
-					yes: [ "structure-remove-confirm" ],
+					yes: "structure-remove-confirm",
 					no: "structure-remove-cancel"
 				} );
 			}
@@ -24021,7 +24009,7 @@ Only the original modal policy retires controls outside the question.
 				questionBox( {
 					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					question: { wrapped: targeted ? use : clean },
-					yes: [ id + "-confirm" ],
+					yes: id + "-confirm",
 					no: id + "-cancel"
 				} );
 			}
@@ -24062,7 +24050,7 @@ Only the original modal policy retires controls outside the question.
 				questionBox( {
 					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					question: { wrapped: hudCopy( MAGIC_CUBE_USE_CONFIRM_KEY ) },
-					yes: [ "magic-cube-use-confirm" ],
+					yes: "magic-cube-use-confirm",
 					no: "magic-cube-use-cancel"
 				} );
 			}
@@ -24074,7 +24062,7 @@ Only the original modal policy retires controls outside the question.
 				questionBox( {
 					caption: reverse ? hudCopy( "UIIT_CTL_WNETWORK_REVERSE_PORTAL" ) : "Teleport",
 					question: { lines: [ place, reverse ? "Move here?" : "Teleport here?" ] },
-					yes: [ "map-teleport-confirm" ],
+					yes: "map-teleport-confirm",
 					no: "map-teleport-cancel"
 				} );
 			}
@@ -24088,7 +24076,7 @@ Only the original modal policy retires controls outside the question.
 				questionBox( {
 					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					question: { wrapped: question, grows: true },
-					yes: [ "buff-dismiss-confirm" ],
+					yes: "buff-dismiss-confirm",
 					no: "buff-dismiss-cancel"
 				} );
 			}
