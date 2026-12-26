@@ -143,21 +143,22 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 	================
 	pick
 
-	Toggles one item. The row's count refuses with the window's own line.
+	Toggles one item. The row's count refuses with the window's own line. A
+	changed pick withdraws the question that was asked about the old one.
 	================
 	*/
 	function pick( choice: number ) {
 		const reward = deps.reward( state.refId );
 		if ( !reward?.choices.some( row => row.refId === choice ) ) return;
 		if ( state.picks.includes( choice ) ) {
-			state = { ...state, picks: state.picks.filter( picked => picked !== choice ) };
+			state = { ...state, picks: state.picks.filter( picked => picked !== choice ), question: "" };
 			return;
 		}
 		if ( state.picks.length >= reward.selectionCount ) {
 			deps.refuse( PICK_TOO_MANY );
 			return;
 		}
-		state = { ...state, picks: [ ...state.picks, choice ] };
+		state = { ...state, picks: [ ...state.picks, choice ], question: "" };
 	}
 	/*
 	================
