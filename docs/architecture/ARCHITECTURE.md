@@ -5,10 +5,6 @@ no knowledge of Silkroad or of game engines; words in *italics* are in the
 [glossary](#glossary). If you know the basics, use the
 [map of the code](#where-to-find-things) and the area sections.
 
-[guide.html](guide.html) is a shorter, clickable version of this page. GitHub
-shows its source, so open the file from your clone in a browser. A change
-here that also affects the page updates both.
-
 - [The idea in one minute](#the-idea-in-one-minute)
 - [The tech stack](#the-tech-stack)
 - [The three parts](#the-three-parts)

@@ -249,8 +249,7 @@ export const CHECK_TASKS = [
 	} ),
 	commandTask( {
 		name: "check:doc-links",
-		description:
-			"Every relative Markdown link and docs page address on main lands; home-page community files link absolutely",
+		description: "Every relative Markdown link lands; home-page community files link absolutely",
 		kind: "check",
 		ci: true,
 		requires: [],
