@@ -72,7 +72,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/quest-details-hud.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["lineStep", "refuse", "reward", "sendGameplay"]
+			"functions": ["lineStep", "questState", "refuse", "reward", "sendGameplay"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",

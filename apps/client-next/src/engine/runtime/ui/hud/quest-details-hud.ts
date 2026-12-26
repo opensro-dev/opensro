@@ -8,9 +8,10 @@ scrolled, the reward items picked in it (#3920) and the question it asks
 before giving a quest up or taking a reward. ui.ts routes the window's
 events here and draws from state().
 
-A pick belongs to the quest it was made in, and a question to the window
-that asked it: opening a quest starts with neither, and closing the window
-withdraws the question.
+A pick belongs to the quest it was made in, and a question to the quest it
+was asked about: opening a quest starts with neither. An answer counts once,
+and only while its question is open: the controls of the last drawn frame
+can still be clicked after the question is gone.
 
 ===========================================================================
 */
@@ -31,6 +32,10 @@ const CHOICE_PREFIX = "quest-choice:";
 const PICK_NONE = "UIIT_STT_QUESTREWARD_MSG01";
 const PICK_TOO_MANY = "UIIT_STT_QUESTREWARD_MSG03";
 const PICK_TOO_FEW = "UIIT_STT_QUESTREWARD_MSG04";
+
+// The quest states (u10) the window opens for, and the one ready to claim.
+const SHOWN_STATES: readonly number[] = [ 1, 2, 7, 8 ];
+const READY_TO_CLAIM = 2;
 
 export type QuestQuestion = "" | "abandon" | "reward";
 
@@ -55,11 +60,13 @@ export interface QuestDetailsState {
 ================
 QuestDetailsDeps
 
-reward is a quest's reward block, when it has one; lineStep the distance one
+questState is the quest's u10, undefined once the character no longer has it;
+reward its reward block, when it has one; lineStep the distance one
 arrow or wheel step scrolls; refuse shows one of the window's own lines.
 ================
 */
 interface QuestDetailsDeps {
+	readonly questState: ( refId: number ) => number | undefined;
 	readonly reward: ( refId: number ) => QuestReward | undefined;
 	readonly lineStep: () => number;
 	readonly refuse: ( key: string ) => void;
@@ -112,6 +119,28 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 	}
 	/*
 	================
+	answerable
+
+	Whether the shown quest can still be claimed, or given up.
+	================
+	*/
+	function answerable( question: QuestQuestion ): boolean {
+		const quest = deps.questState( state.refId );
+		if ( !shown || quest === undefined ) return false;
+		return (quest === READY_TO_CLAIM) === (question === "reward");
+	}
+	/*
+	================
+	retire
+
+	Drops a question whose quest is gone or has moved on.
+	================
+	*/
+	function retire() {
+		if ( state.question && !answerable( state.question ) ) state = { ...state, question: "" };
+	}
+	/*
+	================
 	pick
 
 	Toggles one item. The row's count refuses with the window's own line.
@@ -139,6 +168,7 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 	================
 	*/
 	function claim() {
+		if ( !answerable( "reward" ) ) return;
 		const reward = deps.reward( state.refId );
 		if ( !reward || !rewardNeedsPick( reward ) ) {
 			deps.send( { kind: "quest-reward", refId: state.refId } );
@@ -153,10 +183,20 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 	}
 	/*
 	================
+	askAbandon
+	================
+	*/
+	function askAbandon() {
+		if ( answerable( "abandon" ) ) state = { ...state, question: "abandon" };
+	}
+	/*
+	================
 	confirm
 	================
 	*/
 	function confirm( question: QuestQuestion ) {
+		retire();
+		if ( state.question !== question ) return;
 		const { refId, picks } = state;
 		deps.send( question === "abandon" ? { kind: "quest-abandon", refId } : { kind: "quest-reward", refId, picks } );
 		close();
@@ -168,6 +208,7 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 		================
 		*/
 		open( refId: number ) {
+			if ( !SHOWN_STATES.includes( deps.questState( refId ) ?? 0 ) ) return;
 			shown = true;
 			state = { ...state, refId, scroll: 0, picks: [], question: "" };
 		},
@@ -186,6 +227,7 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 		================
 		*/
 		state(): QuestDetailsState {
+			retire();
 			return state;
 		},
 		/*
@@ -216,10 +258,11 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 		================
 		*/
 		control( id: string ): boolean {
+			if ( !shown ) return false;
 			if ( id === "quest-details-close" ) close();
 			else if ( id === "quest-detail-up" ) scrollBy( -deps.lineStep() );
 			else if ( id === "quest-detail-down" ) scrollBy( deps.lineStep() );
-			else if ( id === "quest-abandon" ) state = { ...state, question: "abandon" };
+			else if ( id === "quest-abandon" ) askAbandon();
 			else if ( id === "quest-reward" ) claim();
 			else if ( id === "quest-abandon-yes" ) confirm( "abandon" );
 			else if ( id === "quest-reward-yes" ) confirm( "reward" );

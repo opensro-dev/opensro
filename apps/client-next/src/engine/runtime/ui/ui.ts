@@ -2736,6 +2736,7 @@ export function createUi( ports: UiPorts ) {
 	const partyListingPurposes = partyPurposes.slice( 0, 4 );
 	const planner = createTrainingHud( sendGameplay );
 	const questDetailsHud = createQuestDetailsHud( {
+		questState: refId => view?.gameplay?.quests?.find( quest => quest.refId === refId )?.u10,
 		reward: refId => guideResources.data()?.questPresentation.records[refId]?.reward,
 		lineStep: () => text.height() + 5,
 		refuse: key => hudMessages.append( hudCopy( key ), 0xffff7070 ),
@@ -6812,10 +6813,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "quest-list-track:" ) ) {
 			questList?.handleControl( id );
 		} else if ( id.startsWith( "quest-list-content:" ) ) {
-			const refId = Number( id.slice( 19 ) ), quest = view.gameplay?.quests?.find( q => q.refId === refId );
-			if ( quest && [ 1, 2, 7, 8 ].includes( quest.u10 ?? 0 ) ) {
-				questDetailsHud.open( refId );
-			}
+			questDetailsHud.open( Number( id.slice( 19 ) ) );
 		} else if ( id.startsWith( "quest-list-locate:" ) ) {
 			const refId = Number( id.slice( 18 ) ),
 				quest = view.gameplay?.quests?.find( q => q.refId === refId ),
