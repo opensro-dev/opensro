@@ -490,7 +490,7 @@ import { DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
 import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui/window-positions";
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
-import { createQuestDetailsHud, QUEST_DETAILS_THUMB_TRAVEL } from "./hud/quest-details-hud";
+import { createQuestDetailsHud, QUEST_DETAILS_THUMB_TRAVEL, questQuestionKey } from "./hud/quest-details-hud";
 import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
 import { drawActionsPage } from "./hud/actions-window";
@@ -804,6 +804,7 @@ import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
 import {
 	QUEST_REWARD_HONOR_KEY,
 	questObjectivePresentation,
+	offeredReward,
 	questRewardValueRows
 } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget, questTrackerPlacement } from "@/engine/foundation/ui/quest-list";
@@ -2737,7 +2738,11 @@ export function createUi( ports: UiPorts ) {
 	const planner = createTrainingHud( sendGameplay );
 	const questDetailsHud = createQuestDetailsHud( {
 		questState: refId => view?.gameplay?.quests?.find( quest => quest.refId === refId )?.u10,
-		reward: refId => guideResources.data()?.questPresentation.records[refId]?.reward,
+		reward: refId =>
+			offeredReward(
+				guideResources.data()?.questPresentation.records[refId]?.reward,
+				view?.gameplay?.guide?.country
+			),
 		lineStep: () => text.height() + 5,
 		refuse: key => hudMessages.append( hudCopy( key ), 0xffff7070 ),
 		send: sendGameplay
@@ -18324,14 +18329,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					authoredText( page.GDR_QUESTREWARD_TITLE!, px, py, meta?.rewardTitle ?? "" );
 					if ( q ) {
 						const r = authoredRect( page.GDR_QUESTREWARD_CONTENTS!, px, py );
-						if ( meta?.reward ) {
+						const reward = questDetailsHud.reward();
+						if ( meta && reward ) {
 							// A reward block (#3920; a daily's values-only one, #6167):
 							// the body keeps the top of the plate, then the value rows,
 							// then the pickable choices (icon, name, count);
 							// the scroll track walks the choice list. The
 							// layout is the later client's CIFQuestReward
 							// drawn on the v1.150 plate.
-							const reward = meta.reward;
 							const body = text.guide(
 								guideTokens( meta.rewardBody ),
 								[ r[0], r[1], r[2], REWARD_BODY_HEIGHT ],
@@ -18688,36 +18693,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					trainingButtons( frameDraw, drawFrame, offer, px, py, page, hudCopy );
 					endWindow( admission, "skill-confirm" );
 				}
-				if ( questDetailsHud.state().question === "abandon" ) {
+				const { question: questQuestion, refId: questAsked } = questDetailsHud.state();
+				if ( questQuestion ) {
 					if ( !flexible ) controls = drawFrame.controls = [];
 					const admission = beginWindow(),
-						meta = guideResources.data()?.questPresentation.records[questDetailsHud.state().refId];
+						warn = !!guideResources.data()?.questPresentation.records[questAsked]?.warn;
 					if ( !flexible ) blocks.push( full );
 					// 5C2290 asks through a 6888C0 simple message box, type 1. Its
 					// line is plain text under the 600-pixel wrap (52DB20), so one line.
 					simpleMessageBox( {
 						title: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
-						lines: [
-							hudCopy( meta?.warn ? "UIIT_MSG_QUEST_GIVEUP_WINDOW_2" : "UIIT_MSG_QUEST_GIVEUP_WINDOW_1" )
-						],
-						yes: "quest-abandon-yes",
-						no: "quest-abandon-no"
+						lines: [ hudCopy( questQuestionKey( questQuestion, warn ) ) ],
+						yes: `quest-${questQuestion}-yes`,
+						no: `quest-${questQuestion}-no`
 					} );
-					endWindow( admission, "quest-abandon" );
-				}
-				if ( questDetailsHud.state().question === "reward" ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					const admission = beginWindow();
-					if ( !flexible ) blocks.push( full );
-					// The take-reward confirm asks the window's own line
-					// (the later client's "Will you take this reward?").
-					simpleMessageBox( {
-						title: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
-						lines: [ hudCopy( "UIIT_STT_QUESTREWARD_MSG02" ) ],
-						yes: "quest-reward-yes",
-						no: "quest-reward-no"
-					} );
-					endWindow( admission, "quest-reward-confirm" );
+					endWindow( admission, questQuestion === "abandon" ? "quest-abandon" : "quest-reward-confirm" );
 				}
 				const compositePackage = compositeItemHud.packageId(),
 					compositeRoot = hudData?.root.GDR_COMPOSITE_ITEM,

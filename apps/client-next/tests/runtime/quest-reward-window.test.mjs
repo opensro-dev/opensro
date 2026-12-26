@@ -6,12 +6,14 @@ their quest
 
 Two selection quests from the published table are ready to claim. Each asks
 for one of its own items, so a pick left over from the other would refuse
-every item and claim the wrong one.
+every item and claim the wrong one. The window lists only the items this
+character's country may take.
 
 ===========================================================================
 */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
@@ -24,8 +26,14 @@ const FIRST_ITEM = 75;
 const FIRST_OTHER_ITEM = 111;
 const SECOND_QUEST = 160;
 const SECOND_ITEM = 10744;
+const SECOND_CHINESE_ITEM = 76;
+// A European weapon of the first quest.
+const EUROPEAN_ITEM = 10779;
 const UNDER_WAY = 1;
 const READY_TO_CLAIM = 2;
+const CHINESE = 0;
+const EUROPEAN = 1;
+const QUEST_DATA_PATH = "/assets/data/questData.json";
 
 /*
 ================
@@ -59,10 +67,21 @@ stale sends clicks with no step between them, as clicks on the last drawn
 frame's controls arrive.
 ================
 */
-function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM ) {
+/** @param {{ assets?: object; country?: number; }} world */
+function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 	/** @type {{ command?: { kind: string; }; }[]} */
 	const sent = [];
-	const f = uiFixture( command => void sent.push( command ) );
+	const f = uiFixture(
+		command => void sent.push( command ),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		world.assets ?? {}
+	);
 	t.after( () => f.dispose() );
 	let now = 0;
 	/** @type {readonly import("../../src/engine/contracts/ui.ts").UiControl[]} */
@@ -79,7 +98,8 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM ) {
 	f.ui.event( { kind: "experimental-preferences", value: experimentalOptions( preferences ) } );
 	f.state.gameplay = {
 		...f.state.gameplay,
-		quests: [ FIRST_QUEST, SECOND_QUEST ].map( refId => quest( refId, u10 ) )
+		quests: [ FIRST_QUEST, SECOND_QUEST ].map( refId => quest( refId, u10 ) ),
+		guide: { country: world.country }
 	};
 	settle();
 	f.ui.event( { kind: "activate", id: "open-window:Quests" } );
@@ -213,4 +233,36 @@ test("answering no keeps the pick", t => {
 	hud.press( "quest-reward-no" );
 	hud.press( "quest-reward" );
 	assert.ok( hud.has( "quest-reward-yes" ), "the pick still stands" );
+});
+
+/*
+================
+countryQuestData
+
+The served quest table with each weapon's country on its choice, read off
+the weapon's codename.
+================
+*/
+function countryQuestData() {
+	const served = readPublishedAssetJsonSync( QUEST_DATA_PATH );
+	for ( const refId of [ FIRST_QUEST, SECOND_QUEST ] ) {
+		for ( const choice of served.rewards[refId].choices ) {
+			choice.country = choice.item.startsWith( "ITEM_CH_" ) ? CHINESE : EUROPEAN;
+		}
+	}
+	return new TextEncoder().encode( JSON.stringify( served ) );
+}
+
+test("the window lists only the reward items this character's country may take", t => {
+	const hud = rewardWindow( t, {}, READY_TO_CLAIM, {
+		assets: { [QUEST_DATA_PATH]: countryQuestData() },
+		country: CHINESE
+	} );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	assert.ok( hud.has( "quest-choice:" + FIRST_ITEM ) );
+	assert.equal( hud.has( "quest-choice:" + EUROPEAN_ITEM ), false );
+	hud.press( "quest-details-close" );
+	hud.press( "quest-list-content:" + SECOND_QUEST );
+	assert.equal( hud.has( "quest-choice:" + SECOND_ITEM ), false, "a European weapon" );
+	assert.ok( hud.has( "quest-choice:" + SECOND_CHINESE_ITEM ), "a Chinese weapon" );
 });

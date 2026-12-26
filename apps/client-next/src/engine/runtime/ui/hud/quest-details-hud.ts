@@ -61,8 +61,9 @@ export interface QuestDetailsState {
 QuestDetailsDeps
 
 questState is the quest's u10, undefined once the character no longer has it;
-reward its reward block, when it has one; lineStep the distance one
-arrow or wheel step scrolls; refuse shows one of the window's own lines.
+reward what it offers this character, when it has a reward block; lineStep the
+distance one arrow or wheel step scrolls; refuse shows one of the window's own
+lines.
 ================
 */
 interface QuestDetailsDeps {
@@ -82,6 +83,19 @@ const CLOSED: QuestDetailsState = {
 	picks: [],
 	question: ""
 };
+
+/*
+================
+questQuestionKey
+
+The line a question asks: the later client's own for a reward, and for
+giving up the quest's give-up variant (warn, 5C2290).
+================
+*/
+export function questQuestionKey( question: QuestQuestion, warn: boolean ): string {
+	if ( question === "reward" ) return "UIIT_STT_QUESTREWARD_MSG02";
+	return warn ? "UIIT_MSG_QUEST_GIVEUP_WINDOW_2" : "UIIT_MSG_QUEST_GIVEUP_WINDOW_1";
+}
 
 /*
 ================
@@ -230,6 +244,16 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 		state(): QuestDetailsState {
 			retire();
 			return state;
+		},
+		/*
+		================
+		reward
+
+		The shown quest's reward block, with the choices this character may pick.
+		================
+		*/
+		reward(): QuestReward | undefined {
+			return deps.reward( state.refId );
 		},
 		/*
 		================
