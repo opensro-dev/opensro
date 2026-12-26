@@ -24,6 +24,8 @@ client:
 ===========================================================================
 */
 
+import { BULK_REQUEST_GAP_MS } from "@/engine/foundation/gameplay/bulk-request-pace";
+
 // The ifcosinventory TradeInfo controls the window draws with state.
 export const COS_TRADE_TOTAL = 23;
 // The "TRADE LEVEL" caption the stars sit beside; the port-only
@@ -246,7 +248,8 @@ sellAllStep
 One look at the run. A sale is acknowledged when the request settled and
 its slot no longer holds what was sent; then the scan moves on from that
 slot. A refused sale gets no acknowledgement natively, so the run waits
-out the 5000 ms timer and ends.
+out the 5000 ms timer and ends. Sales keep the bulk pace (port-only): the
+server drops what comes faster.
 ================
 */
 export function sellAllStep(
@@ -260,7 +263,7 @@ export function sellAllStep(
 		return first ? { kind: "send", row: first } : { kind: "done" };
 	}
 	if ( now - run.sentAt >= SELL_ALL_TIMEOUT_MS ) return { kind: "done" };
-	if ( pending ) return { kind: "wait" };
+	if ( pending || now - run.sentAt < BULK_REQUEST_GAP_MS ) return { kind: "wait" };
 	const left = rows.find( row => row.slot === run.slot )?.quantity ?? 0;
 	if ( left === run.quantity ) return { kind: "wait" };
 	const next = nextSellAllSlot( rows, run.slot );

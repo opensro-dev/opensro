@@ -15,6 +15,7 @@ const ACTION_EXCHANGE = 1006;
 // The guild level the guild warehouse opens at: the server's rule
 // (domain.GuildStorageMinLevel) and the menu row's "(level 2 or above)".
 const GUILD_STORAGE_MIN_LEVEL = 2;
+import { createBulkRequestPace } from "@/engine/foundation/gameplay/bulk-request-pace";
 import { JOB_THIEF } from "@/engine/foundation/ui/job-honor";
 import { defaultUiTuning, type UiTuning, uiTuningFrom } from "@/engine/foundation/ui/ui-tuning";
 import { EVENT_EXCHANGE_FUNCTION } from "@/engine/foundation/ui/npc-talk";
@@ -1061,6 +1062,8 @@ export function createGameplay(
 	// Withdraw All / Deposit All button starts.
 	const storageTakeAll = createStorageTakeAllRun();
 	const petBagRun = createPetBagRun();
+	// One pace for every bulk action: they share the server's budget.
+	const bulkPace = createBulkRequestPace();
 	const training = createTraining( send );
 	// The held skill press, the newest denial and the round-trip estimate
 	// (skill-queue.ts).
@@ -2461,7 +2464,7 @@ container sort. Returns true when the sort ended, so the view republishes.
 	*/
 	function stepInventorySort( now: number ): boolean {
 		const container = inventorySort.container();
-		if ( !container ) return false;
+		if ( !container || !bulkPace.due( now ) ) return false;
 		const state = inventory.state(), target = inventorySortTarget( container, state );
 		const { move, ended } = inventorySort.step( {
 			items: target?.items ?? [],
@@ -2471,6 +2474,7 @@ container sort. Returns true when the sort ended, so the view republishes.
 			locked: !target || !live || inventory.interactionWindowOpen() || inventory.tradePinned()
 		} );
 		if ( !move ) return ended;
+		bulkPace.sent( now );
 		try {
 			if ( container === "bag" ) inventory.move( move.source, move.destination, move.quantity, now );
 			else if ( container === "storage" ) {
@@ -2509,7 +2513,7 @@ the view republishes.
 	*/
 	function stepStorageTakeAll( now: number ): boolean {
 		const direction = storageTakeAll.direction();
-		if ( !direction ) return false;
+		if ( !direction || !bulkPace.due( now ) ) return false;
 		const room = presentedStorage(), state = inventory.state();
 		const bagFirst = state.equipmentSlotCount ?? 13, bagEnd = state.inventorySlotCount ?? 0;
 		const authorized = !!room && room.phase === "open";
@@ -2531,6 +2535,7 @@ the view republishes.
 			} );
 		}
 		if ( !move ) return ended;
+		bulkPace.sent( now );
 		try {
 			const item = sourceItems.find( row => row.slot === move.source );
 			if ( !item ) throw Error( "Storage take-all slot vanished" );
@@ -2602,7 +2607,7 @@ run. Returns true when the run ended, so the view republishes.
 	*/
 	function stepPetBagRun( now: number ): boolean {
 		const action = petBagRun.action();
-		if ( !action ) return false;
+		if ( !action || !bulkPace.due( now ) ) return false;
 		const state = inventory.state(), record = cosRecords.get( petBagRun.gid() ) ?? null;
 		const entity = record && readEntity( record.gid );
 		const validPet = !!record && record.band === PICK_PET_BAND && !!record.inventory && !record.dead &&
@@ -2622,6 +2627,7 @@ run. Returns true when the run ended, so the view republishes.
 			locked
 		} );
 		if ( !move && !sell ) return ended;
+		bulkPace.sent( now );
 		try {
 			if ( move ) inventory.transferCos( record!, false, move.source, move.destination, now, cosItemCaps );
 			else if ( sell ) inventory.cosTrade( record!, false, sell.slot, sell.quantity, 0, now );
