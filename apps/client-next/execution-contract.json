@@ -105,6 +105,11 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/academy-honor-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredImage", "authoredText", "authoredLabeledButton", "nativeSpin", "headText", "hudCopy", "endWindow"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/skin-change-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredImage", "authoredButton", "authoredLabeledButton", "hudCopy", "endWindow"]
