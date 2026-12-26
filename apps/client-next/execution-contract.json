@@ -345,6 +345,36 @@
 			"functions": ["game", "strings", "options", "listed", "sendGameplay", "message", "blur"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/academy-form-window.ts",
+			"provider": "src/engine/runtime/ui/hud/academy-form-hud.ts",
+			"functions": ["form"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-form-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredText", "authoredLabeledButton", "image", "nativePage", "hudCopy", "edit"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-form-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["open", "own", "sendGameplay", "blur"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/join-progress-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredImage", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/join-progress-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/join-progress-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
 			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
 			"functions": ["state"]

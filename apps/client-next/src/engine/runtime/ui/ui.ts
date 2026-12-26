@@ -212,13 +212,7 @@ import { createGmHelper, GM_HELPER_HEIGHT, GM_HELPER_ROWS, GM_HELPER_ROW_HEIGHT 
 import type { GmCatalog } from "@/engine/foundation/gameplay/gm-command";
 import { gmLocalCommand } from "@/engine/foundation/gameplay/gm-local-commands";
 import { SkillSlot_Resolve } from "./hud/skill-slot";
-import {
-	ACADEMY_DETAIL_MAX_LENGTH,
-	ACADEMY_KIND_GUARDIAN,
-	ACADEMY_KIND_STUDENT,
-	ACADEMY_OPEN_LEVEL,
-	academyJoinLabel
-} from "@/engine/foundation/gameplay/academy";
+import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundation/gameplay/academy";
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
@@ -632,6 +626,10 @@ import { drawFortressWar } from "./hud/fortress-war-window";
 import { drawSpecialtyDeal } from "./hud/specialty-deal-window";
 import { createPartyMatchingHud } from "./hud/party-matching-hud";
 import { drawPartyMatchingWindow } from "./hud/party-matching-window";
+import { createAcademyFormHud } from "./hud/academy-form-hud";
+import { drawAcademyForm } from "./hud/academy-form-window";
+import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
+import { drawJoinProgress } from "./hud/join-progress-window";
 import { createPartyFormHud } from "./hud/party-form-hud";
 import { drawPartyForm } from "./hud/party-form-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
@@ -2147,8 +2145,6 @@ export function createUi( ports: UiPorts ) {
 	let academySelection = 0, academySort = "ID_BTN", academyAscending = true;
 	let academyName = "", academyGrade = 5, academyKind = 2, academyCombo = 0;
 	let academyFilter = { name: "", grade: 5, kind: 2 };
-	let academyDialog: "register" | "modify" | null = null;
-	let academyForm = { recruit: ACADEMY_KIND_STUDENT, detail: "" };
 	const compactHud = createCompactHud();
 	// Read once, as the renderer does for the phone display class: the primary
 	// pointer's coarseness does not change while the interface lives. The
@@ -2635,7 +2631,15 @@ export function createUi( ports: UiPorts ) {
 		send: sendGameplay,
 		whisper: beginWhisper
 	} );
-	let partyProgressTick = -1;
+	const joinProgressHud = createJoinProgressHud();
+	const academyForm = createAcademyFormHud( {
+		open: () => panel === "Academy Matching",
+		own: () => view?.gameplay?.academy?.own,
+		send: sendGameplay,
+		blur: () => {
+			focus = null;
+		}
+	} );
 	const partyForm = createPartyFormHud( {
 		game: () => view?.gameplay,
 		strings: () => hud.data()?.strings ?? {},
@@ -3579,7 +3583,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		if ( next === "Academy Matching" ) {
 			academySelection = 0;
-			academyDialog = null;
+			academyForm.close();
 			if ( view?.gameplay?.academy && !view.gameplay.academy.request ) {
 				sendGameplay( { kind: "academy-page", page: 1 } );
 			}
@@ -6550,29 +6554,9 @@ export function createUi( ports: UiPorts ) {
 			else if ( which === 2 && index !== undefined && index >= 0 && index <= 2 ) academyKind = index;
 			academyCombo = 0;
 		} else if ( id === "academy-join" ) sendGameplay( { kind: "academy-join", id: academySelection } );
-		else if ( id === "academy-register" || id === "academy-modify" ) {
-			const own = view.gameplay?.academy?.own;
-			academyDialog = id === "academy-modify" ? "modify" : "register";
-			academyForm = academyDialog === "modify" && own ?
-				{ recruit: own.kind, detail: own.detail } :
-				{ recruit: ACADEMY_KIND_STUDENT, detail: "" };
-		} else if ( id === "academy-delete" ) sendGameplay( { kind: "academy-delete" } );
-		else if ( id === "academy-form-cancel" ) {
-			academyDialog = null;
-			focus = null;
-		} else if ( id.startsWith( "academy-form-kind:" ) ) {
-			academyForm.recruit = Number( id.slice( 18 ) );
-		} else if ( id === "academy-form-confirm" ) {
-			if ( academyDialog && academyForm.detail.length ) {
-				sendGameplay( {
-					kind: academyDialog === "modify" ? "academy-modify" : "academy-register",
-					recruit: academyForm.recruit,
-					detail: academyForm.detail
-				} );
-				academyDialog = null;
-				focus = null;
-			}
-		} else if ( id === "academy-scroll-up" || id === "academy-scroll-down" ) {
+		else if ( academyForm.activate( id ) ) {}
+		else if ( id === "academy-delete" ) sendGameplay( { kind: "academy-delete" } );
+		else if ( id === "academy-scroll-up" || id === "academy-scroll-down" ) {
 			const a = view.gameplay?.academy;
 			if ( a && !a.request ) {
 				sendGameplay( {
@@ -9333,17 +9317,9 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( academyDialog && accepts( "academy-form-" ) ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "academy-form-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "academy-form-confirm" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if ( "id" in event && event.id !== null && !event.id.startsWith( "academy-form-" ) ) return;
+			if ( accepts( "academy-form-" ) && academyForm.modalInput( event, composing ) ) {
+				dirty = true;
+				return;
 			}
 			if ( (shopDialog && panel === "Shop") && accepts( "shop-" ) ) {
 				if (
@@ -11527,9 +11503,8 @@ export function createUi( ports: UiPorts ) {
 			} else if ( event.kind === "edit" ) {
 				if ( partyMatching.edit( event.id, event.value ) ) {}
 				else if ( partyForm.edit( event.id, event.value ) ) {}
-				else if ( event.id === "academy-form-detail" ) {
-					academyForm.detail = event.value.slice( 0, ACADEMY_DETAIL_MAX_LENGTH );
-				} else if ( event.id === "experimental-ui-scale" && panel === "Experimental" ) {
+				else if ( academyForm.edit( event.id, event.value ) ) {}
+				else if ( event.id === "experimental-ui-scale" && panel === "Experimental" ) {
 					// Port-only, not native: the range control reports the slider's
 					// stop; the draft helper snaps or rejects it.
 					experimental.setUiScale( Number( event.value ) );
@@ -12406,13 +12381,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				layoutResourcesRevision++;
 			}
-			const joining = next.gameplay?.partyMatching?.joining,
-				joiningElapsed = joining ? Math.max( 0, (next.simulationTimeMs ?? now) - joining.since ) : 10000,
-				joiningTick = joiningElapsed < 10000 ? Math.floor( joiningElapsed / 200 ) : -1;
-			if ( joiningTick !== partyProgressTick ) {
-				partyProgressTick = joiningTick;
-				dirty = true;
-			}
+			if ( joinProgressHud.advance( next.gameplay, next.simulationTimeMs ?? now ) ) dirty = true;
 			if (
 				next.gameplay?.localGid !== view?.gameplay?.localGid ||
 				next.session?.phase !== "world" && next.session?.phase !== "disconnected" &&
@@ -22455,67 +22424,17 @@ Only the original modal policy retires controls outside the question.
 				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
-			// The join pane (CIFPartyJoinProgress): a party join, or an Academy
-			// join through GDR_MENTORMATCH_JOIN_PROGRESS, the same class and
-			// layout (#6205).
-			const academyJoin = game?.academy ? academyJoinLabel( game.academy ) : null,
-				partyJoining = game?.partyMatching?.joining ??
-					(academyJoin && game?.academy?.joinStarted !== undefined ?
-						{ name: academyJoin.campName, since: game.academy.joinStarted } :
-						undefined),
-				joinElapsed = partyJoining ? Math.max( 0, (next.simulationTimeMs ?? now) - partyJoining.since ) : 10000;
-			if ( worldVisible && partyJoining && joinElapsed < 10000 && hud.data() && !game?.partyMatching?.request ) {
-				const mark = beginWindow(),
-					px = Math.floor( (w - 365) / 2 ),
-					py = Math.floor( (h - 149) / 2 ),
-					box: UiRect = [ px, py, 365, 149 ],
-					prefix = ROOT + "interface/messagebox/msgbox2_window_",
-					layout = hud.data()!.windows.ifpartyjoinprogress!;
-				// Waiting for an outgoing request is not a decision dialog. Only
-				// its own footprint occludes world input and controls behind it.
-				blocks.push( box );
-				controls.push( { id: "party-join-progress", label: "", kind: "region", rect: box } );
-				paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
-				quads.push(
-					...frameRing(
-						box,
-						frameParts().map( framePart( prefix ) ),
-						PARTS.map( p => resources.size( nativeImage( prefix + p + ".ddj" ) ) ),
-						full
-					)
+			const joining = joinProgress( game, next.simulationTimeMs ?? now );
+			if ( worldVisible && joining && hud.data() && !game?.partyMatching?.request ) {
+				const mark = beginWindow();
+				endWindow(
+					mark,
+					"party-join-progress",
+					drawJoinProgress( drawFrame, winDraw, {
+						progress: joining,
+						character: next.session?.character ?? ""
+					} )
 				);
-				quads.push(
-					...text.quads(
-						hudCopy( "UIIT_PAG_PARTYMATCH_JOINPROGRESS" ),
-						[ px + 10, py + 11, 344, 12 ],
-						full,
-						white,
-						{ hAlign: 1 }
-					)
-				);
-				for ( const node of authoredPaintOrder( layout ) ) {
-					if ( node.type === "CIFPML" ) {
-						const r = authoredRect( node, px, py ),
-							copy = hudCopy( "UIIT_STT_PARTYMATCH_JOIN_PROGRESS" ).replace(
-								"%s",
-								next.session?.character ?? ""
-							).replace( "%s", partyJoining.name ),
-							out = text.guide( guideTokens( copy ), r, r, white, resources.size, {
-								align: node.hAlign === 1 ? "center" : node.hAlign === 2 ? "right" : "left",
-								vAlign: node.vAlign
-							} );
-						quads.push( ...out.quads );
-						paths.push( ...out.paths );
-					} else if ( node.type === "CIFGauge" ) {
-						const r = authoredRect( node, px, py ),
-							fraction = Math.fround( Math.floor( joinElapsed / 200 ) * 200 / 10000 );
-						paths.push( node.texture );
-						if ( resources.has( node.texture ) ) {
-							rect( [ r[0], r[1], r[2] * fraction, r[3] ], white, node.texture, [ 0, 0, fraction, 1 ] );
-						}
-					} else authoredChrome( node, px, py );
-				}
-				endWindow( mark, "party-join-progress", box );
 			}
 			if ( worldVisible && hud.data() && partyForm.dialog() ) {
 				const mark = beginWindow();
@@ -22532,76 +22451,16 @@ Only the original modal policy retires controls outside the question.
 				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
 				if ( !flexible ) blocks.push( full );
 			}
-			const mentorBox = hud.data()?.windows.ifmessagebox;
-			if ( worldVisible && academyDialog && mentorBox && panel === "Academy Matching" ) {
-				// 52A9F0 builds this CIFMessageBox branch from ifmessagebox's
-				// MentorMatchRegister section: an invitation-kind radio pair
-				// (507/508), the title edit (513, capped at 50 chars) and
-				// Confirm/Cancel (502/501) under the MACHING_ENTER title.
-				const mark = beginWindow(),
-					layout = messageBox( w, h, 340, 224 ),
-					[fx, fy] = layout.frame;
+			if ( worldVisible && academyForm.shown() && hud.data()?.windows.ifmessagebox ) {
+				const mark = beginWindow();
 				if ( !flexible ) controls = drawFrame.controls = [];
 				if ( !flexible ) blocks.push( full );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_CTL_TC_MACHING_ENTER" ) );
-				const section = Object.fromEntries(
-					Object.entries( mentorBox ).filter( ( [, row] ) => row.id >= 501 && row.id <= 513 )
-				);
-				nativePage( section, fx, fy, [ 501, 502, 507, 508, 509, 510, 511, 512, 513 ] );
-				const at = ( id: number ) => Object.values( section ).find( row => row.id === id );
-				for ( const id of [ 509, 510, 511, 512 ] ) {
-					const node = at( id );
-					if ( node ) authoredText( node, fx, fy, hudCopy( node.text ) );
-				}
-				for (
-					const [nodeId, recruit] of [ [ 507, ACADEMY_KIND_STUDENT ], [
-						508,
-						ACADEMY_KIND_GUARDIAN
-					] ] as const
-				) {
-					const node = at( nodeId );
-					if ( !node ) continue;
-					const r = authoredRect( node, fx, fy ),
-						checked = academyForm.recruit === recruit,
-						face = tickBoxArt( "radio", checked );
-					paths.push( face );
-					if ( resources.size( face ) ) {
-						quads.push( { rect: r, clip: full, texture: face, uv: [ 0, 0, 1, 1 ], color: white } );
-					}
-					controls.push( {
-						id: "academy-form-kind:" + recruit,
-						label: hudCopy(
-							recruit === ACADEMY_KIND_STUDENT ?
-								"UIIT_STT_TC_STUDENT_INVITATION" :
-								"UIIT_STT_TC_SECOND_GUARDIAN_INVITATION"
-						),
-						kind: "button",
-						rect: r,
-						selected: checked
-					} );
-				}
-				const edit = at( 513 );
-				if ( edit ) {
-					partyEdit( edit, fx, fy, "academy-form-detail", academyForm.detail, ACADEMY_DETAIL_MAX_LENGTH );
-				}
-				for (
-					const [nodeId, control] of [
-						[ 502, "academy-form-confirm" ],
-						[ 501, "academy-form-cancel" ]
-					] as const
-				) {
-					const node = at( nodeId );
-					if ( node ) {
-						authoredLabeledButton(
-							{ ...node, rect: [ node.rect[0], node.rect[1], 76, 24 ] },
-							fx,
-							fy,
-							control,
-							hudCopy( node.text ),
-							control === "academy-form-confirm" && !academyForm.detail.length
-						);
-					}
-				}
+				drawAcademyForm( drawFrame, winDraw, {
+					hud: academyForm,
+					chrome: ( box, caption ) => frameDraw.messageChrome( drawFrame, box, caption ),
+					edit: ( { node, ox, oy, id, value } ) =>
+						partyEdit( node, ox, oy, id, value, ACADEMY_DETAIL_MAX_LENGTH )
+				} );
 				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:academy-form" );
 			}
 			if ( worldVisible && shopDialog && panel === "Shop" && game?.shop && hud.data() ) {
