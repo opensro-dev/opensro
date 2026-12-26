@@ -123,6 +123,7 @@
     "src/engine/runtime/ui/hud/guild-manager-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guild-notice-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/magic-option-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/magic-option-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/slot-effects.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/simulation/worker/session/world/departure.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
     "src/engine/runtime/ui/hud/skill-slot.ts": "src/engine/runtime/ui/ui.ts",
