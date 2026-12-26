@@ -311,12 +311,32 @@ test("the window names the tax period before anyone asks", t => {
 	assert.ok( f.hasText( TAX_DAYS ) );
 });
 
+/*
+================
+taxWeekdays
+
+The weekdays of a schedule.cfg text's own tax job, or undefined when that
+block does not run every week. Another job's days never count.
+================
+*/
+function taxWeekdays( schedule ) {
+	const job = /Schedule AllowSiegeTaxJob\s*\{([^]*?)\n\}/.exec( schedule )?.[1] ?? "";
+	const days = /Weekly\s+1,\s*\{([^}]*)\}/.exec( job )?.[1];
+	return days?.split( "," ).map( day => day.trim() ).filter( Boolean ).map( day => WEEKDAYS[Number( day )] );
+}
+
 test("the named tax day is the server schedule's", () => {
 	const schedule = readFileSync( SCHEDULE, "utf8" );
-	const job = schedule.slice( schedule.indexOf( "Schedule AllowSiegeTaxJob" ) );
-	const days = /Weekly\s+1,\s*\{([^}]*)\}/.exec( job )?.[1]?.split( "," ).map( day => day.trim() ).filter( Boolean );
-	assert.deepEqual( days?.map( day => WEEKDAYS[Number( day )] ), [ "Wednesday" ] );
+	assert.deepEqual( taxWeekdays( schedule ), [ "Wednesday" ] );
 	assert.ok( TAX_DAYS.startsWith( "Wednesday" ) );
+	// The jobs after it run on Wednesdays too and must not answer for it.
+	const start = schedule.indexOf( "Schedule AllowSiegeTaxJob" );
+	const changed = line => schedule.slice( 0, start ) + schedule.slice( start ).replace( /\tWeekly.*/, line );
+	for ( const line of [ "", "\tWeekly\t\t2, {3, }", "\tDaily\t\t1,1" ] ) {
+		assert.notEqual( changed( line ), schedule );
+		assert.equal( taxWeekdays( changed( line ) ), undefined );
+	}
+	assert.deepEqual( taxWeekdays( changed( "\tWeekly\t\t1, {6, }" ) ), [ "Saturday" ] );
 });
 
 test("a refusal on the wrong day names the tax day", () => {
