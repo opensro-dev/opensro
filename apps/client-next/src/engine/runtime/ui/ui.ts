@@ -25666,17 +25666,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				================
 				*/
 				const copy = ( key: string, fallback: string ) => hudCopy( key ) || title.catalog( key ) || fallback;
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-				);
-				quads.push(
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
+				frameDraw.messageChrome( drawFrame, layout, copy( heading, "Confirmation window" ) );
 				/*
 				================
 				line
@@ -25684,7 +25674,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				*/
 				const line = ( value: string, r: UiRect ) =>
 					quads.push( ...text.quads( value, r, full, white, { hAlign: 1, vAlign: 0 } ) );
-				line( copy( heading, "Confirmation window" ), layout.title );
 				line(
 					union ?
 						copy( "UIIT_MSG_QUESTION_GUILD_RESPECT_ALLY_JOIN", "[%s]" ).replace(
@@ -25756,17 +25745,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				paths.push( ...partyProposalAssets() );
 				const layout = proposalLayout( 5, w, h, undefined, null );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-				);
-				quads.push(
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				/*
 				================
 				line
@@ -25774,7 +25753,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				*/
 				const line = ( value: string, r: UiRect ) =>
 					quads.push( ...text.quads( value, r, full, white, { hAlign: 1, vAlign: 0 } ) );
-				line( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title );
 				line( "'" + friendPrompt.name + "' " + hudCopy( "UIIT_MSG_FRIEND_REQUEST_01" ), layout.name );
 				line( hudCopy( "UIIT_MSG_FRIEND_REQUEST_02" ), layout.question );
 				button(
@@ -26105,20 +26083,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					[fx, fy] = layout.frame;
 				if ( !flexible ) controls = drawFrame.controls = [];
 				if ( !flexible ) blocks.push( full );
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_CTL_TC_MACHING_ENTER" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_CTL_TC_MACHING_ENTER" ) );
 				const section = Object.fromEntries(
 					Object.entries( mentorBox ).filter( ( [, row] ) => row.id >= 501 && row.id <= 513 )
 				);
@@ -26412,20 +26377,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					name = view?.entities.find( e => e.gid === saleAsk.gid )?.name ??
 						game.cosRecords?.find( r => r.gid === saleAsk.gid )?.name ?? "";
 				prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				nativePage( page, mx, my, [ 78, 79, 80, 81, 82, 83, 84, 85, 86, 87 ] );
 				authoredText( page.GDR_MBS_CONFIRM_EDIT_ITEM_NAME!, mx, my, name );
 				authoredText(
@@ -27024,20 +26976,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					productionAsk.item :
 					fortressProductionItems().find( row => row.refObjId === productionAsk.order.refObjId );
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				nativePage( section, fx, fy, [ base, base + 1, base + 4, base + 6 ] );
 				const main = at( base + 4 );
 				if ( main ) {
@@ -27096,20 +27035,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				);
 				const at = ( id: number ) => Object.values( section ).find( row => row.id === id );
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				nativePage( section, fx, fy, modify ? [ 100, 101 ] : [ 94, 95, 96 ] );
 				if ( taxAsk.kind === "rate" ) {
 					const context = fortressTaxHud.context();
@@ -27167,20 +27093,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
 					layout = messageBox( w, h, boxWidth, boxHeight );
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_INPUT_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
 				insertMessageBody( {
 					mode: 2,
 					origin: [ layout.frame[0], layout.frame[1] ],
@@ -27459,20 +27372,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						false
 					);
 					const promptMark = prompt();
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-						...frameRing(
-							layout.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						),
-						...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
+					frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 					if ( markup ) {
 						const out = text.guide( markup, layout.name, full, white, resources.size );
 						quads.push( ...out.quads );
@@ -27742,20 +27642,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
 						layout = messageBox( w, h, boxWidth, boxHeight );
 					const promptMark = prompt();
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-						...frameRing(
-							layout.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						),
-						...text.quads( hudCopy( "UIIT_STT_INPUT_BOX" ), layout.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
+					frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
 					insertMessageBody( {
 						mode: 2,
 						origin: [ layout.frame[0], layout.frame[1] ],
@@ -27843,16 +27730,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 					const promptMark = prompt();
-					paths.push( ...partyProposalAssets() );
+					frameDraw.messageChrome( drawFrame, layout, hudCopy( title ) );
 					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-						...frameRing(
-							layout.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						),
-						...text.quads( hudCopy( title ), layout.title, full, white, { hAlign: 1, vAlign: 0 } ),
 						...firstLines.flatMap( ( line, index ) =>
 							text.quads(
 								line,
@@ -27908,21 +27787,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// 5B2B10 raises box 0x0C: Repair All's question and its total.
 				const layout = guildProposalLayout( w, h );
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
+				// 530D51: the type-0xC repair box (52F460) titles itself
+				// UIIT_STT_AGREEMENT_BOX, not the generic confirm title.
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_AGREEMENT_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					// 530D51: the type-0xC repair box (52F460) titles itself
-					// UIIT_STT_AGREEMENT_BOX, not the generic confirm title.
-					...text.quads( hudCopy( "UIIT_STT_AGREEMENT_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...text.quads( hudCopy( "UIIT_MSG_MSGBOX_REPAIR_ITEM" ), layout.name, full, white, {
 						hAlign: 1,
 						vAlign: 0
@@ -28054,18 +27922,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...message.quads
 				);
 				button(
@@ -28084,19 +27942,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// 517750 raises UIIT_MSG_FORT_STRUCTURE_DELETE_WINDOW naming the target.
 				const layout = guildProposalLayout( w, h );
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...text.quads(
 						// 517750 picks the question by the window kind (+0x384):
 						// kinds 1/2 delete a structure, kind 3 dismisses the
@@ -28196,18 +28043,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...message.quads
 				);
 				button(
@@ -28237,18 +28074,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...message.quads
 				);
 				button(
@@ -28276,18 +28103,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...message.quads
 				);
 				button(
@@ -28366,18 +28183,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					message = text.guide( markup, layout.name, full, white, resources.size );
 				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...message.quads
 				);
 				button(
@@ -28516,22 +28323,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					[x, y] = layout.frame,
 					item = game?.inventory.find( i => i.slot === promptStack.slot );
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				quads.push(
-					...text.quads( hudCopy( "UIIT_STT_INPUT_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
 				for (
 					const [file, r] of [ [ "interface/messagebox/msgbox_itemwindow.png", [ x + 18, y + 44, 48, 48 ] ], [
 						"interface/messagebox/msgbox_iteminfo_3.png",
@@ -28626,22 +28418,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					inputId = warDialog.money !== null ? "war-money" : "gold-amount";
 				const layout = messageBox( w, h, 308, 148 ), [x, y] = layout.frame;
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				quads.push(
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				for (
 					const [file, r] of [ [ "interface/messagebox/msgbox_itemwindow.png", [ x + 18, y + 44, 48, 48 ] ], [
 						"icon/mini_gold_icon.png",
@@ -28791,27 +28568,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					layout = messageBox( w, h, boxWidth, boxHeight ),
 					[x, y] = layout.frame;
 				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				quads.push(
-					...text.quads(
-						// Title and greeting: 52C870 captions MsgBoxInsertMsg
-						// UIIT_STT_INPUT_BOX and 5A1DF0 does not rename it after.
-						hudCopy( "UIIT_STT_INPUT_BOX" ),
-						layout.title,
-						full,
-						white,
-						{ hAlign: 1, vAlign: 0 }
-					)
-				);
+				// Title and greeting: 52C870 captions MsgBoxInsertMsg
+				// UIIT_STT_INPUT_BOX and 5A1DF0 does not rename it after.
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
 				const stall = game.stall;
 				if ( stallBox.kind === "title" || stallBox.kind === "greeting" ) {
 					// 52C870 submodes 0/1 resize MsgBoxInsertMsg for the two fields.
@@ -28909,21 +28668,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					nativeImageState( baseFile, "_focus" ),
 					nativeImageState( baseFile, "_press" )
 				);
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-				);
-				quads.push(
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				const lines = reviveLines ?? [ "UIIT_MSG_MSGBOX_ASK_SELF_REBIRTH_2" ];
 				for (
 					const [key, r] of [
-						[ "UIIT_STT_CONFIRM_BOX", layout.title ] as const,
 						...lines.flatMap( ( key, i ) => {
 							const r = layout.lines[i];
 							return r ? [ [ key, r ] as const ] : [];
@@ -29024,20 +28772,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					draggable: true,
 					rect: layout.drag
 				} );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					// Both boxes carry the agreement caption (52F460 case 3, 7644E0 case 7).
-					...text.quads( hudCopy( "UIIT_STT_AGREEMENT_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				// Both boxes carry the agreement caption (52F460 case 3, 7644E0 case 7).
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_AGREEMENT_BOX" ) );
 				// Kind 4's third line is the note in 0xFFFFF1D3 (52F460 case 3).
 				resurrectionLines( mutation ).forEach( ( line, i ) =>
 					quads.push(
@@ -29124,18 +28860,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					draggable: true,
 					rect: layout.drag
 				} );
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...text.quads(
 						hudCopy( question.key ).replace( "%s", question.arg ),
 						layout.question,
@@ -29230,18 +28956,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						draggable: true,
 						rect: layout.drag
 					} );
-					quads.push(
-						...normalTile( layout.frame, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-						...frameRing(
-							layout.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						),
-						...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
+					frameDraw.messageChrome(
+						drawFrame,
+						{ ...layout, background: layout.frame },
+						hudCopy( "UIIT_PAG_PARTY_SUMMON" )
 					);
 					for ( let i = 0; i < headers.length; i++ ) {
 						quads.push( ...text.quads( headers[i]!, layout.headers[i]!, full, white, { vAlign: 0 } ) );
@@ -29311,18 +29029,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					kind: "region",
 					rect: layout.frame
 				} );
+				frameDraw.messageChrome( drawFrame, layout, recallPrompt.title );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( recallPrompt.title, layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
 					...recallPrompt.question.flatMap( ( line, row ) => {
 						const [x, y, width, height] = layout.question;
 						const rect: UiRect = [ x, y + row * RECALL_PROMPT_LINE_PITCH, width, height ];
@@ -29407,25 +29115,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				controls = drawFrame.controls = [];
 				blocks = drawFrame.blocks = [ full ];
 				if ( nativeLoadError ) {
-					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-					);
-					quads.push(
-						...frameRing(
-							layout.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads(
-							next.worldRetrying ? "Connection interrupted" : "Unable to finish loading",
-							layout.title,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
+					frameDraw.messageChrome(
+						drawFrame,
+						layout,
+						next.worldRetrying ? "Connection interrupted" : "Unable to finish loading"
 					);
 					quads.push(
 						...text.quads(
@@ -29480,21 +29173,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					draggable: true,
 					rect: layout.drag
 				} );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				quads.push(
-					...text.quads( hudCopy( activeNoticeDialog.title ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, hudCopy( activeNoticeDialog.title ) );
 				for ( const [i, line] of layout.lines.entries() ) {
 					quads.push(
 						...text.quads(
@@ -29552,24 +29231,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					draggable: true,
 					rect: layout.drag
 				} );
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-				);
-				quads.push(
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				quads.push(
-					...text.quads( copy( "UIIT_STT_CONFIRM_BOX", "Confirmation window" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
+				frameDraw.messageChrome( drawFrame, layout, copy( "UIIT_STT_CONFIRM_BOX", "Confirmation window" ) );
 				quads.push(
 					...text.box(
 						(next.session?.disconnectMessage ||

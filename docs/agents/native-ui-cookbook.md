@@ -121,6 +121,7 @@ issue is in the audit table.
 | Gauge | `ifplayerinfo` | `authoredGauge` in `runtime/ui/hud/hud-draw.ts`: it cuts the picture, never squeezes it |
 | Tooltip | - | Build `TooltipRow` lines (`foundation/ui/tooltip-rows.ts`) |
 | Question or notice | `ifmessagebox` | `simpleMessageBox` |
+| Message box with its own rows | `ifmessagebox` | `messageChrome`: images, tile, frame ring and caption from a box layout; then draw the rows |
 
 **Input.** Every window pushes its rect to `frame.blocks`, or clicks reach the world behind it. Every clickable thing
 pushes a control: `button`, `text`, `password`, `range` or `region`. The click sound plays by itself for a `button`, so
