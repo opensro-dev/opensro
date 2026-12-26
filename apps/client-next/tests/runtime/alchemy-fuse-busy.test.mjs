@@ -128,7 +128,12 @@ test("under the server's quick rule Fuse answers once the result is in, during t
 	assert.equal( sent.length, 2, "the next press goes while the result effect still plays" );
 });
 
-for ( const [box, tab] of [ [ false, "alchemy-mode:compound" ], [ true, "alchemy-tab:disjoint" ] ] ) {
+for (
+	const { box, tab } of [
+		{ box: false, tab: "alchemy-mode:compound" },
+		{ box: true, tab: "alchemy-tab:disjoint" }
+	]
+) {
 	test(`the result effect holds no slot of the processing page (${tab})`, t => {
 		const { f, step, press } = fuseFixture( t );
 		const slots = () => step().controls.filter( c => /^alchemy-(slot|empty):/.test( c.id ) );
