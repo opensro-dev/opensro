@@ -775,8 +775,9 @@ results (type 7), self effects and linked follow-ups do not qualify.
 				skill = v.getUint32( 2, true ),
 				target = phase.target;
 			const linked = effectRefs.get( skill )?.linkedSkillId ?? 0;
+			const laterStage = linked !== 0 && linked !== skill;
 			let active: CastState | undefined;
-			if ( linked && linked !== skill ) {
+			if ( laterStage ) {
 				const instance = linkedInstance( caster, linked );
 				if ( instance.cast ) {
 					continueCast( instance.cast, phase, undefined, now );
@@ -832,8 +833,10 @@ results (type 7), self effects and linked follow-ups do not qualify.
 					attackedNameUntil = now + 20000;
 				}
 			}
-			const metadata = caster === localGid ?
-				skillMetadata.find( r => r.id === v.getUint32( 2, true ) ) :
+			// A chain's later stage never restarts the pressed skill's timer:
+			// 67ADD0 files it under the stage's own id, which no slot shows.
+			const metadata = caster === localGid && !laterStage ?
+				skillMetadata.find( r => r.id === skill ) :
 				undefined;
 			if ( metadata ) cooldowns.accepted( metadata, now - oneWayMs(), now );
 			// This snapshot is authority for worker decisions. Effective HP is owned
