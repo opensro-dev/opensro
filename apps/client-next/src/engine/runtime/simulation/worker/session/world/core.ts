@@ -765,8 +765,8 @@ UI and quickslot commands. A skill aims at the newest selection intent
 				command = { ...command, gid: invitee.gid };
 			}
 			const target = "gid" in command && command.gid ? entities.read( command.gid ) : undefined;
-			gameplay.command( command, now, target, entities.read( gameplay.localIdentity() ) );
-			if ( invitee ) gameplay.notice( partyProposalPendingNotice( invitee.name ) );
+			const sent = gameplay.command( command, now, target, entities.read( gameplay.localIdentity() ) );
+			if ( invitee && sent ) gameplay.notice( partyProposalPendingNotice( invitee.name ) );
 			if ( command.kind === "navigation" ) entities.groundSpawns();
 			if ( itemType !== undefined && isReturnScroll( itemType ) ) loadingMode = 2;
 		},

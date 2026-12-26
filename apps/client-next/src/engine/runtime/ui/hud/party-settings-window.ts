@@ -12,9 +12,10 @@ party-settings-hud.ts owns the draft it shows.
 import type { UiRect } from "@/engine/contracts/ui";
 import { type AuthoredControl, type AuthoredLayout, authoredPaintOrder } from "@/engine/foundation/ui/authored-layout";
 import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
+import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE } from "@/engine/foundation/ui/party-options";
 import { MESSAGE_FRAME } from "@/engine/foundation/ui/party-proposal";
 import type { AuthoredControlPaint, TickBox, UiAuthoredFrame } from "../frame/frame-contract";
-import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE, SETTING_ROW_SHARE } from "./party-settings-hud";
+import { SETTING_ROW_SHARE } from "./party-settings-hud";
 
 const WIDTH = 300;
 const HEIGHT = 200;

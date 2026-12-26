@@ -11,6 +11,7 @@ player (5BD0A0), so a member out of reach reads as faded.
 */
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState, Pose } from "@/engine/contracts/gameplay";
+import type { SocialState } from "@/engine/foundation/gameplay/social";
 import { nativeDistanceSquared } from "@/engine/foundation/world/world-space";
 
 // 5BD0A0 compares the squared distance against these (0xBDE03C..0xBDE050).
@@ -151,6 +152,21 @@ roster slots, never targetable world objects or negative effect actors.
 export function partyPortraitGid( memberId: number ): number {
 	const PARTY_PORTRAIT_ID_BASE = 0x100000000;
 	return PARTY_PORTRAIT_ID_BASE + memberId;
+}
+
+/*
+================
+partyMemberGuild
+
+The guild a party row shows: the local player's own guild (5B866E, 5B970D),
+or the one the member's row carries.
+================
+*/
+export function partyMemberGuild(
+	social: SocialState | undefined,
+	member: { readonly id: number; readonly guild?: string; }
+): string | undefined {
+	return member.id === social?.self ? social.guild?.name : member.guild;
 }
 
 /*

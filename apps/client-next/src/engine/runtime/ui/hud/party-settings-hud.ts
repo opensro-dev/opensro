@@ -9,9 +9,7 @@ party-settings-window.ts draws the box.
 
 ===========================================================================
 */
-export const EXP_SHARE = 1;
-export const ITEM_SHARE = 2;
-export const JOIN_ANYONE = 4;
+import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE } from "@/engine/foundation/ui/party-options";
 
 // The box lists Auto Share above Distribution in both groups: row 0 sets the
 // share bit, row 1 clears it.
