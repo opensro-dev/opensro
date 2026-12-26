@@ -5,8 +5,9 @@ log in. One command runs the whole stack on your machine - no deployment
 tooling, nothing to install beyond the prerequisites below.
 
 Local development targets one Windows 10/11 workstation; macOS (Apple Silicon)
-also works, see [Developing on macOS](#developing-on-macos). The production
-deployment tooling is not part of this repository.
+and Linux also work, see [Developing on macOS](#developing-on-macos) and
+[Developing on Linux](#developing-on-linux). The production deployment tooling
+is not part of this repository.
 
 ## 1. Prerequisites
 
@@ -43,7 +44,7 @@ Retail game media is not in this repository. You need a Silkroad Online
 v1.150 (Legend III) client that you have the right to use. The tools below read and
 convert it on your machine; nothing is uploaded. On Windows the asset build
 reproduces the original lens mips (32-bit D3DX) and font atlas (GDI) byte for
-byte; on macOS portable generators produce equivalent output. D3DX needs a
+byte; on macOS and Linux portable generators produce equivalent output. D3DX needs a
 Direct3D 9 device, so a Windows build over Remote Desktop or on a GPU-less VM
 stops with the reason; set `SRO_PORTABLE_MIPS=1` to build that session with
 the portable mip generator (equivalent, not native bytes) instead.
@@ -250,9 +251,104 @@ atlas is rasterized with FreeType from the system Arial (`SRO_FONT_ARIAL` and
 platform as a warning, not a failure. Character mip caches are keyed by
 generator, so Windows and macOS builds never share entries.
 
-**Known gaps.** Native verification tools that execute the retail PE
-(`apps/client-next/tools/verify-*`, `audit-*`) still need Windows, and
-`ui-glyphs` parity tests compare against GDI glyph metrics.
+**Known gaps.** revtool's `runtime` and `break` commands attach to a running
+client through the Win32 debug API, so they need Windows. The native tools in
+`apps/client-next/tools/native` do not: they run the original code under the
+Unicorn emulator, see [Native tools](#native-tools-on-linux). Client tests that
+compare against native GDI text layout skip themselves on a FreeType atlas.
+
+## Developing on Linux
+
+The same steps work on x86-64 Linux, with these differences. The build and the
+local servers were checked on CachyOS (Arch-based), Ubuntu 24.04 and Fedora 43;
+the game in a browser on CachyOS only.
+
+**Tools.** Install the packages for your distribution:
+
+```sh
+# Arch
+sudo pacman -S --needed git go fnm uv ffmpeg gcc ripgrep ttf-liberation ttf-dejavu
+# Ubuntu
+sudo apt install git curl unzip golang-go ffmpeg gcc ripgrep fonts-liberation fonts-dejavu-core
+# Fedora
+sudo dnf install git curl unzip golang ffmpeg-free gcc ripgrep liberation-sans-fonts dejavu-sans-fonts
+go env -w GOTOOLCHAIN=auto   # Fedora's Go does not download the release go.mod names by default
+```
+
+Ubuntu and Fedora get `fnm` and `uv` from their own installers
+([fnm](https://github.com/Schniz/fnm#installation),
+[uv](https://docs.astral.sh/uv/getting-started/installation/)). Then, on every
+distribution, set up Node.js 24, which comes with Corepack, and Python 3.12:
+
+```sh
+eval "$(fnm env --use-on-cd)"               # also add this line to your shell's startup file
+fnm install 24 && fnm use 24 && corepack enable
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r scripts/config/requirements-build.txt
+```
+
+**Settings.** Set these before the asset steps, and keep them in your shell's
+startup file:
+
+```sh
+export SRO_GAME_ROOT="$HOME/Games/Silkroad-v1.150"       # the folder holding SRO_Client.exe
+export SRO_PYTHON="$HOME/src/opensro/.venv/bin/python"   # this checkout's .venv
+export SRO_PROBE_CHROME_EXECUTABLE=/usr/bin/chromium     # only if Google Chrome is not installed
+```
+
+**Fonts.** The font atlas is rasterized with FreeType from Arial, or from
+Liberation Sans in its place. The build finds the packages above on Ubuntu. On
+Arch and Fedora it stops with `No normal face; set SRO_FONT_ARIAL to a .ttf file`,
+which `assets doctor` does not check ahead of time, so name the files:
+
+```sh
+# Arch
+export SRO_FONT_ARIAL=/usr/share/fonts/liberation/LiberationSans-Regular.ttf
+export SRO_FONT_ARIAL_BOLD=/usr/share/fonts/liberation/LiberationSans-Bold.ttf
+export SRO_FONT_SYMBOL=/usr/share/fonts/TTF/DejaVuSans.ttf
+# Fedora
+export SRO_FONT_ARIAL=/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf
+export SRO_FONT_ARIAL_BOLD=/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf
+export SRO_FONT_SYMBOL=/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf
+```
+
+**Assets.** Follow [Game data](#2-game-data) from `pnpm install` on, without the
+`py -3` line: the `uv` commands above replace it. No DirectX runtime or Wine is
+needed. `assets doctor` reports the platform as a warning, not a failure.
+
+**Browser.** Play in a normal window: on CachyOS, Brave on Wayland with an NVIDIA
+card gave WebGPU the hardware adapter with no flags. The build draws the hunting
+guide's monster portraits (port-only) in a headless browser, which may find no
+adapter on the same machine. The build then says `the viewer could not draw`, leaves
+the portraits out and finishes. Do not pass `--enable-unsafe-webgpu` through
+`SRO_PROBE_EXTRA_CHROME_ARGS` to force them: software rendering drew matching
+portraits differently, and the build stops on that.
+
+### Native tools on Linux
+
+The Python tools in `apps/client-next/tools/native` run functions of the
+original executable under [Unicorn](https://www.unicorn-engine.org/), so they
+need neither Windows nor Wine. Give them their own environment:
+
+```sh
+uv venv --python 3.12 .state/re/re-venv
+uv pip install --python .state/re/re-venv/bin/python --only-binary=:all: \
+  pefile==2024.8.26 capstone==5.0.9 rzpipe==0.6.2 unicorn==2.1.4
+```
+
+The tools that read the client accept only the `375e8682...` build and stop on
+a retail `f6580bf6...` copy. The two differ by three one-byte patches, listed in
+`scripts/data/v1150_client_pins.json`; hash your copy before you start. For
+example, this reproduces a committed fixture byte for byte:
+
+```sh
+mkdir -p temp
+.state/re/re-venv/bin/python apps/client-next/tools/native/native-contact-reference.py \
+  "$SRO_GAME_ROOT/SRO_Client.exe" temp/contact.json
+cmp temp/contact.json apps/client-next/tests/fixtures/native/native-contact-reference.json
+```
+
+`native-mover-step-reference.py` reads the v1.188 `SR_GameServer.exe` instead.
 
 ## 5. Troubleshooting
 
