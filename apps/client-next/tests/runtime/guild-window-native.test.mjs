@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
+const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 const { targetPlayer } = await import( "../../src/engine/foundation/gameplay/target-player.ts" );
 const { guildBanRefused } = await import( "../../src/engine/foundation/gameplay/guild-manager.ts" );
@@ -223,4 +224,24 @@ test("the union list draws its scroll even though eight guilds fit its nine rows
 	const up = defined( out.controls.find( c => c.id === "union-scroll-up" ) );
 	assert.equal( thumb.rect[1], up.rect[1] + 16, "the thumb rests at the top" );
 	assert.ok( out.controls.some( c => c.id === "union-scroll-down" ) );
+});
+
+test("another pick withdraws the role and nickname boxes, which name nobody", t => {
+	const { f, sent, step } = guildWindow( t, 0, [ member( 8, "Third", 2 ) ] );
+	// Nicknames start at guild level 4.
+	f.state.gameplay.social.guild.level = 4;
+	f.ui.event( { kind: "experimental-preferences", value: experimentalOptions( { flexibleGameWindows: true } ) } );
+	const press = id => {
+		f.ui.event( { kind: "activate", id } );
+		return step();
+	};
+	for ( const [dialog, confirm] of [ [ "role", "guild-role" ], [ "title", "social-name" ] ] ) {
+		press( "social-member:7" );
+		assert.ok( press( "guild-dialog:" + dialog ).controls.some( c => c.id === confirm ), dialog );
+		assert.ok( !press( "social-member:8" ).controls.some( c => c.id === confirm ), dialog );
+	}
+	press( "social-member:7" );
+	press( "guild-dialog:donate" );
+	assert.ok( press( "social-member:8" ).controls.some( c => c.id === "guild-donate" ), "a gift is about no member" );
+	assert.deepEqual( sent, [] );
 });

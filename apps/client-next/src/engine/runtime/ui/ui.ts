@@ -5816,6 +5816,8 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
+		// Another pick withdraws the delete question, which names nobody.
+		if ( id.startsWith( "friend-row:" ) && friendDialog === "remove" ) friendDialog = null;
 		if ( id.startsWith( "friend-row:" ) ) friendSelected = Number( id.slice( 11 ) );
 		// 605230 re-sorts by name, always ascending (the list is drawn sorted).
 		else if ( id === "friend-sort" ) friendOffset = 0;
@@ -5870,14 +5872,10 @@ export function createUi( ports: UiPorts ) {
 				sendGameplay( { kind: "cos-name", gid: petNameDialog.gid, name: petNameInput } );
 				petNameDialog = null;
 			}
-		} else if ( id === "friend-cancel" ) {
-			friendDialog = null;
-			focus = null;
-			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
-		} else if ( id === "friend-ok" && friendDialog ) {
-			if ( friendDialog === "add" ) {
-				if ( friendInput.trim() ) sendGameplay( { kind: "friend-request", name: friendInput.trim() } );
-			} else if ( friendSelected ) sendGameplay( { kind: "friend-delete", jid: friendSelected } );
+		} else if ( id === "friend-cancel" || (id === "friend-ok" && friendDialog) ) {
+			const name = friendInput.trim(), asked = id === "friend-ok" ? friendDialog : null;
+			if ( asked === "add" && name ) sendGameplay( { kind: "friend-request", name } );
+			if ( asked === "remove" && friendSelected ) sendGameplay( { kind: "friend-delete", jid: friendSelected } );
 			friendDialog = null;
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
@@ -6259,6 +6257,8 @@ export function createUi( ports: UiPorts ) {
 		else if ( id.startsWith( "social-member:" ) ) {
 			socialMember = Number( id.slice( 14 ) );
 			confirmSocial = "";
+			// These two boxes name nobody either: they are about the last pick.
+			if ( guildDialog === "role" || guildDialog === "title" ) guildDialog = "";
 		} else if ( id === "social-next" ) socialPage++;
 		else if ( id === "social-prev" ) socialPage = Math.max( 0, socialPage - 1 );
 		else if ( id === "party-leave" || (id === "party-disband" && panel === "Party") ) {
@@ -18553,7 +18553,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					drawBlockListWindow( drawFrame, winDraw, { hud: blockList, refusal: game?.chat?.blockError } );
 				}
 				if ( panel === "Blocking" && hudData ) {
-					const { question: blockDialog, input: blockInput, selected: blockSelected } = blockList.state();
+					const { question: blockDialog, input: blockInput, asked: blockAsked } = blockList.state();
 					if ( blockDialog === "remove" ) {
 						// 61B6C0 / 61E340 ask through a 6888C0 simple message box, type 1:
 						// white text and Yes/No, unlike the entry window below.
@@ -18562,7 +18562,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						if ( !flexible ) blocks.push( full );
 						simpleMessageBox( {
 							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-							lines: [ hudCopy( "UIIT_STT_BLOCKMAN_DELETE_WND" ).replace( "%s", blockSelected ) ],
+							lines: [ hudCopy( "UIIT_STT_BLOCKMAN_DELETE_WND" ).replace( "%s", () => blockAsked ) ],
 							yes: "blocking-ok",
 							no: "blocking-cancel"
 						} );
@@ -18604,7 +18604,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 						const copy = hudCopy(
 							blockDialog === "add" ? "UIIT_STT_BLOCKMAN_ENTRY_WND" : "UIIT_STT_BLOCKMAN_DELETE_WND"
-						).replace( "%s", blockSelected );
+						).replace( "%s", () => blockAsked );
 						quads.push(
 							...text.quads(
 								copy,
