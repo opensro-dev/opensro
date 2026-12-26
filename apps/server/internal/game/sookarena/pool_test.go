@@ -195,7 +195,7 @@ func TestPoolExcludesRocAndCursedMonsters(t *testing.T) {
 	refs := []monster.MonsterRef{ref}
 	ref.Codename, ref.Level, ref.MonsterType, ref.RefObjID = "MOB_RM_TAHOMET", 90, 3, 2
 	refs = append(refs, ref)
-	for _, code := range []string{"MOB_RM_ROC", "MOB_RM_ROC_CLON", "MOB_RM_TAHOMET_ROC", "MOB_JUPITER_BAAL_CURSING_WATCH", "MOB_JUPITER_CURSING_FANATICISM", "MOB_SKYTEMPLE_D_JUPITER_BAAL_CURSING_FANATICISM", "MOB_GOD_GHOST_CURSE_A1", "MOB_AUTOMOB"} {
+	for _, code := range []string{"MOB_RM_ROC", "MOB_RM_ROC_CLON", "MOB_RM_TAHOMET_ROC", "MOB_RM_GUARDROCKY", "MOB_RM_GUARDROCKY_LEADER", "MOB_RM_WINGTRIBEDUKE", "MOB_JUPITER_BAAL_CURSING_WATCH", "MOB_JUPITER_CURSING_FANATICISM", "MOB_SKYTEMPLE_D_JUPITER_BAAL_CURSING_FANATICISM", "MOB_GOD_GHOST_CURSE_A1", "MOB_AUTOMOB"} {
 		for _, kind := range []uint8{0, 3} {
 			ref.Codename, ref.Level, ref.MonsterType, ref.RefObjID = code, 100, kind, uint32(len(refs)+1)
 			refs = append(refs, ref)

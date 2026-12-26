@@ -14,6 +14,14 @@ import (
 	"strings"
 )
 
+// The Roc fight's regular monsters whose codenames carry no ROC token. Each
+// has about four times the HP of a field monster of its level.
+var rocEscorts = map[string]bool{
+	"MOB_RM_GUARDROCKY":        true, // Rocky Javanis, level 95
+	"MOB_RM_GUARDROCKY_LEADER": true, // Rocky Malik, level 99
+	"MOB_RM_WINGTRIBEDUKE":     true, // Wing Tribe Duke, level 100
+}
+
 /*
 ================
 Pool
@@ -50,6 +58,7 @@ func BuildPool(refs []monster.MonsterRef) Pool {
 		// Exclude Roc and the curse encounters before selecting either waves or bosses.
 		// Match ROC as a whole token so ordinary Rockies remain available.
 		if ref.Codename == "MOB_AUTOMOB" || strings.HasSuffix(ref.Codename, "_ROC") || strings.Contains(ref.Codename, "_ROC_") ||
+			rocEscorts[ref.Codename] ||
 			strings.Contains(ref.Codename, "_CURSE") || strings.Contains(ref.Codename, "_CURSING_") {
 			continue
 		}

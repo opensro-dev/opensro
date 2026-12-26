@@ -56,7 +56,7 @@ cutoff; survivors must then be cleared. Decisions can extend the total event.
 | 5 | +1 to +4 | 14.4 | 50–70 | 150 million |
 
 Level 1 is the floor. References, including uniques, must fit their stage's
-band; an unavailable unique is skipped. Roc, cursed variants and Automob are excluded from the arena pool. The safety cap is 200 living
+band; an unavailable unique is skipped. Roc and its escorts (Rocky Javanis, Rocky Malik, Wing Tribe Duke), cursed variants and Automob are excluded from the arena pool. The safety cap is 200 living
 monsters per private arena. Waves reinforce survivors every 15 seconds;
 clearing a wave early starts the next Pandora without waiting. Its windup
 is 1.2 seconds. Stage I adds one monster per wave to the original carried-density pattern
