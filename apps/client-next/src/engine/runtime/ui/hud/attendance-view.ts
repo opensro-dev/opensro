@@ -20,6 +20,7 @@ the line cuts it short. All times are the feed's server time; the day turns at 0
 import { emblem, INK, JADE } from "@/engine/foundation/ui/board-art";
 import type { AttendanceFeed } from "@/engine/contracts/attendance";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import {
 	type AttendanceItemName,
 	attendanceRewardId,
@@ -57,43 +58,6 @@ const GOLD: Color = [ 1, .85, .5, 1 ];
 const DIM: Color = [ .72, .72, .72, 1 ];
 const CHECKED_WASH: Color = [ .25, .75, .35, .4 ];
 const TODAY_WASH: Color = [ 1, .85, .5, .35 ];
-
-/*
-================
-AttendanceOp
-
-One draw operation, in screen pixels. "tile" repeats its picture over
-rect; "image" draws its picture once into rect (an item icon); "rect"
-is a flat wash; "hover" is a hit area with no pixels whose id the
-tooltip reads (a reward line); "button" is a hit area whose pixels are its
-own skinned rect (ui.ts admits the texture and draws it while the
-resource lasts). Same shapes as the Job Honor window's, with disabled
-buttons.
-================
-*/
-export type AttendanceOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| { readonly kind: "hover"; readonly id: string; readonly label: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-		readonly disabled: boolean;
-	};
 
 /*
 ================
@@ -158,8 +122,8 @@ The whole window's content, back to front: the heading, the two tabs and
 the active tab's body.
 ================
 */
-export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
-	const ops: AttendanceOp[] = [];
+export function attendanceView( input: AttendanceViewInput ): WindowOp[] {
+	const ops: WindowOp[] = [];
 	const [ox, oy] = input.origin;
 	const state = input.state;
 	const feed = state.feed;
@@ -172,7 +136,7 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 	================
 	*/
 	function text( value: string, rect: UiRect, color: Color, hAlign = 0, vAlign = 0 ) {
-		ops.push( { kind: "text", value, rect, color, hAlign, vAlign } );
+		ops.push( { kind: "text", value, rect, color, hAlign, vAlign, overflow: "ellipsis" } );
 	}
 
 	/*
@@ -189,6 +153,7 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 			label,
 			rect,
 			texture: ROW_SKIN,
+			flat: true,
 			color: disabled ? DIM : selected ? GOLD : WHITE,
 			selected,
 			disabled
@@ -347,21 +312,4 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 		} );
 	}
 	return ops;
-}
-
-/*
-================
-attendancePictures
-
-Every picture the window may draw this frame, for the window's resource
-admission: the plates, the reward icons and the buttons' skin.
-================
-*/
-export function attendancePictures( ops: readonly AttendanceOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-	}
-	return [ ...out ];
 }

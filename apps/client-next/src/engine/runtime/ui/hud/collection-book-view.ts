@@ -39,6 +39,7 @@ stood flat black, which is #5818's report.
 import { imageUrlStem, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import type { CollectionBookHudState, CollectionBookSlotModel } from "@/engine/contracts/collection-book";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import {
 	RES_LAYOUT_TYPE_STRETCH,
 	resLayoutFramePrefix,
@@ -107,41 +108,6 @@ const WINDOW_CLOSE = "992";
 export const COLLECTION_BOOK_CLOSE_ID = "collection-book-close";
 // A Close button's caption when its key resolves to nothing.
 const CLOSE_CAPTION = "Close";
-
-/*
-================
-CollectionBookOp
-
-One draw operation, in screen pixels. Same shapes as the Battle Arena
-window's (hud/battle-arena-view.ts): the renderer's op loop paints both.
-================
-*/
-export type CollectionBookOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-		// The control's text board: glyphs outside it are cut, as a
-		// CNIFStatic/CNIFEdit draws into a board its own size (CNIFTextBoard).
-		readonly clip?: UiRect;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
 
 /*
 ================
@@ -244,10 +210,10 @@ function childrenOf( layout: ResLayout, parent: string, className: string ): Res
 collectionBookView
 ================
 */
-export function collectionBookView( input: CollectionBookViewInput ): CollectionBookOp[] {
+export function collectionBookView( input: CollectionBookViewInput ): WindowOp[] {
 	const { origin, state, copy, measure, window, story, storyOrigin } = input;
 	const [ox, oy] = origin;
-	const ops: CollectionBookOp[] = [];
+	const ops: WindowOp[] = [];
 	const model = state.model;
 	const themes = model?.themes ?? [];
 	const selected = themes.find( theme => theme.id === state.theme ) ?? themes[0];
@@ -550,23 +516,7 @@ the archive stem, never resLayoutFramePrefix's public URL: that one was
 wrapped a second time and every border of the window drew nothing.
 ================
 */
-function borderOp( node: ResLayoutControl, rect: UiRect ): CollectionBookOp {
+function borderOp( node: ResLayoutControl, rect: UiRect ): WindowOp {
 	const prefix = ARCHIVE_ROOT + node.frame;
 	return node.type === RES_LAYOUT_TYPE_STRETCH ? { kind: "stretch", prefix, rect } : { kind: "frame", prefix, rect };
-}
-
-/*
-================
-collectionBookPictures
-
-Every picture path the ops name, for the frame's asset admission.
-================
-*/
-export function collectionBookPictures( ops: readonly CollectionBookOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-	}
-	return [ ...out ];
 }

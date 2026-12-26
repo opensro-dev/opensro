@@ -21,11 +21,11 @@ import assert from "node:assert/strict";
 async function load( path ) {
 	return import( sourceFileUrl( "src/engine/" + path ).href );
 }
+const { windowOpPictures } = await load( "foundation/ui/window-ops.ts" );
 const { scheduleFeed, calendarWeek } = await load( "foundation/ui/event-calendar.ts" );
 const {
 	rowTitleLines,
 	eventCalendarView,
-	eventCalendarPictures,
 	EVENT_CALENDAR_WIDTH,
 	EVENT_CALENDAR_HEIGHT
 } = await load( "runtime/ui/hud/event-calendar-view.ts" );
@@ -101,7 +101,7 @@ test("today's column stands first and tinted, with the week around it", () => {
 		[ 116, 94, EVENT_CALENDAR_WIDTH - 32, 336 ],
 		[ 116, 440, EVENT_CALENDAR_WIDTH - 32, 96 ]
 	] );
-	const pictures = eventCalendarPictures( ops );
+	const pictures = windowOpPictures( ops );
 	assert.ok( pictures.includes( TILE ) );
 	assert.ok( pictures.some( path => path.endsWith( "interface/option/opt_key02.texture" ) ) );
 });

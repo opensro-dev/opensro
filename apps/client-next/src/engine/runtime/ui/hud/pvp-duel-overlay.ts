@@ -13,6 +13,7 @@ the arena family's small digits and team marks and its verdict pictures.
 
 ===========================================================================
 */
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { planarDistance, sameCoordinateSpace, type RegionXZ } from "@/engine/foundation/world/world-space";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { PvpDuelFeed, PvpDuelMatch, PvpDuelResult } from "@/engine/contracts/pvp-duel";
@@ -33,8 +34,7 @@ import {
 	pvpDuelLiveMatch,
 	RED,
 	WHITE,
-	type Color,
-	type PvpDuelOp
+	type Color
 } from "./pvp-duel-view";
 
 // The arena family's art the overlay adds to the view's.
@@ -289,7 +289,7 @@ verdict's window.
 export function pvpDuelOverlay(
 	input: PvpDuelOverlayInput,
 	copy: ( key: string ) => string
-): PvpDuelOp[] {
+): WindowOp[] {
 	const { feed, now } = input;
 	const cx = input.screenWidth / 2;
 	const b = opsBuilder( 0, 0 );

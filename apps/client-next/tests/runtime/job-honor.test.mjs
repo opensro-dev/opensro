@@ -24,7 +24,8 @@ const { createJobHonor, OP_JOB_HONOR_SNAPSHOT } = await load(
 	"runtime/simulation/worker/session/world/gameplay/job-honor/job-honor.ts"
 );
 const { honorRows, honorToday, honorCountdownText } = await load( "foundation/ui/job-honor.ts" );
-const { jobHonorView, jobHonorPictures } = await load( "runtime/ui/hud/job-honor-view.ts" );
+const { windowOpPictures } = await load( "foundation/ui/window-ops.ts" );
+const { jobHonorView } = await load( "runtime/ui/hud/job-honor-view.ts" );
 
 /** @typedef {{ job: number, alias: string, points: number, tier: number, tonight: number }} HonorRowFixture */
 /** @typedef {{ job: number, place: number, tier: number, tonight: number, capLeft: number, today: number[], month: number[] }} HonorOwnFixture */
@@ -169,7 +170,7 @@ test("the view draws My honor, the tabs and a page of rows", () => {
 		"job-honor-period:previous"
 	] );
 	assert.ok( lines.includes( "Beta" ) && lines.includes( "400" ) && lines.includes( "Gold -> King" ) );
-	assert.ok( jobHonorPictures( ops ).includes( "tile.png" ) );
+	assert.ok( windowOpPictures( ops ).includes( "tile.png" ) );
 });
 
 test("the view speaks the empty states", () => {

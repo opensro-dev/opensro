@@ -191,6 +191,26 @@
 			"functions": ["tickBox"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/frame/window-ops.ts",
+			"provider": "src/engine/runtime/ui/frame/draw.ts",
+			"functions": ["rect"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/window-ops.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/window-ops.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has", "size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/window-ops.ts",
+			"functions": ["paintWindowOp", "paintWindowOps"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/message-chrome.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
@@ -3795,7 +3815,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/collection-book-view.ts",
-			"functions": ["collectionBookView", "collectionBookPictures", "collectionBookWindowSize", "collectionBookStorySize", "collectionBookStoryOrigin"]
+			"functions": ["collectionBookView", "collectionBookWindowSize", "collectionBookStorySize", "collectionBookStoryOrigin"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
@@ -6303,29 +6323,12 @@
 			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
-			"provider": "src/engine/runtime/ui/resources/resources.ts",
-			"functions": [
-				"size",
-				"has"
-			],
-			"reason": "The opacity renderer draws the option tile and button faces through the frame's resource owner."
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/dynamic-ranking-view.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"hudCopy"
 			],
 			"reason": "The UI supplies the localized captions of the Dynamic Ranking window."
-		},
-		{
-			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
-			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": [
-				"quads"
-			],
-			"reason": "The opacity renderer lays the window's text quads through the frame's text owner."
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
@@ -10798,6 +10801,13 @@
 			"function": "drawJobHonor",
 			"kind": "callback",
 			"reason": "The UI lends the close button primitive to the Job Honor renderer."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/job-honor-view.ts",
+			"expression": "input.paint.paintWindowOps",
+			"function": "drawJobHonor",
+			"kind": "callback",
+			"reason": "The UI lends the shared window shapes to the Job Honor renderer."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/job-honor-view.ts",

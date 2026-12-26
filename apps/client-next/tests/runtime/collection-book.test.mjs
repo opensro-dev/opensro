@@ -47,12 +47,12 @@ const { createCollectionBookHud } = await load( "src/engine/runtime/ui/hud/colle
 const view = await load( "src/engine/runtime/ui/hud/collection-book-view.ts" );
 const {
 	COLLECTION_BOOK_CLOSE_ID,
-	collectionBookPictures,
 	collectionBookStoryOrigin,
 	collectionBookStorySize,
 	collectionBookView,
 	collectionBookWindowSize
 } = view;
+const { windowOpPictures } = await load( "src/engine/foundation/ui/window-ops.ts" );
 const { decodeResLayout } = await load( "src/engine/foundation/ui/res-layout.ts" );
 
 // TID 3/3/12/5 packed as the client's type word (inventory-sort.ts reads
@@ -575,7 +575,7 @@ test("the window draws the themes, the cards and the count", () => {
 	assert.ok( !buttons.some( op => op.id === "close-window:Collection Book" ) );
 	assert.equal( buttons[2].label, "Red Tears", "the card is labelled by its display name" );
 
-	const pictures = collectionBookPictures( ops );
+	const pictures = windowOpPictures( ops );
 	assert.ok( pictures.includes( IMAGES + "icon/item/etc/a1.texture" ) );
 });
 
@@ -624,7 +624,7 @@ test("an unregistered slot opens no story and draws no icon", () => {
 	const buttons = ops.filter( op => op.kind === "button" ).map( op => op.id );
 	assert.ok( !buttons.includes( "collection-book-slot:1" ) );
 	assert.ok( buttons.includes( "collection-book-slot:2" ) );
-	const pictures = collectionBookPictures( ops );
+	const pictures = windowOpPictures( ops );
 	assert.ok( !pictures.includes( IMAGES + "icon/item/etc/a1.texture" ) );
 	assert.ok( pictures.includes( IMAGES + "icon/item/etc/a2.texture" ) );
 });

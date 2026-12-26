@@ -15,10 +15,10 @@ them through the frame's ordinary primitives when the UI lends them
 
 import type { JobHonorFeed } from "@/engine/contracts/job-honor";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { normalTile } from "@/engine/foundation/ui/normal-tile";
+import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
-import type { WindowPaint, UiFrame } from "../frame/frame-contract";
+import type { UiFrame, WindowOpsPaint } from "../frame/frame-contract";
 import {
 	honorCountdownText,
 	honorMonthText,
@@ -42,37 +42,6 @@ const ROW_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, .85, .5, 1 ];
 const DIM: Color = [ .72, .72, .72, 1 ];
-
-/*
-================
-JobHonorOp
-
-One draw operation, in screen pixels. "tile" repeats its picture
-over rect; "rect" is a flat wash; "button" is a hit area whose
-pixels are its own skinned rect (ui.ts admits the texture and draws
-it while the resource lasts). Same shapes as the Event Calendar's.
-================
-*/
-export type JobHonorOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
 
 /*
 ================
@@ -115,8 +84,8 @@ its lines, the tab and period buttons, the table head, one page of
 rows (or the period's empty line) and the pager.
 ================
 */
-export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
-	const ops: JobHonorOp[] = [];
+export function jobHonorView( input: JobHonorViewInput ): WindowOp[] {
+	const ops: WindowOp[] = [];
 	const [ox, oy] = input.origin;
 	const state = input.state;
 	const feed = state.feed;
@@ -147,6 +116,7 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 			label,
 			rect,
 			texture: ROW_SKIN,
+			flat: true,
 			color: selected ? GOLD : WHITE,
 			selected
 		} );
@@ -279,77 +249,15 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 
 /*
 ================
-jobHonorPictures
-
-Every picture the window may draw this frame, for the window's
-resource admission: the plates and the buttons' skin.
-================
-*/
-export function jobHonorPictures( ops: readonly JobHonorOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-	}
-	return [ ...out ];
-}
-
-/*
-================
 JobHonorDrawInput
 
 The option tile's texture and the window's current state.
 ================
 */
 export interface JobHonorDrawInput {
-	readonly paint: WindowPaint;
+	readonly paint: WindowOpsPaint;
 	readonly tile: string;
 	readonly state: JobHonorViewState;
-}
-
-/*
-================
-paintJobHonorOp
-
-One view op as frame quads or a control.
-================
-*/
-function paintJobHonorOp( frame: UiFrame, op: JobHonorOp ) {
-	if ( op.kind === "tile" ) {
-		frame.quads.push( ...normalTile( op.rect, op.path, frame.resources.size( op.path ), frame.full ) );
-		return;
-	}
-	if ( op.kind === "rect" ) {
-		frame.quads.push( { rect: op.rect, color: op.color, texture: "", uv: [ 0, 0, 1, 1 ], clip: frame.full } );
-		return;
-	}
-	if ( op.kind === "text" ) {
-		frame.quads.push(
-			...frame.text.quads( op.value, op.rect, frame.full, op.color, {
-				hAlign: op.hAlign,
-				vAlign: op.vAlign
-			} )
-		);
-		return;
-	}
-	if ( op.texture && frame.resources.has( op.texture ) ) {
-		const quad: UiQuad = {
-			rect: op.rect,
-			color: op.color,
-			texture: op.texture,
-			uv: [ 0, 0, 1, 1 ],
-			clip: frame.full
-		};
-		frame.quads.push( quad );
-	}
-	frame.controls.push( {
-		id: op.id,
-		label: op.label,
-		rect: op.rect,
-		kind: "button",
-		selected: op.selected,
-		disabled: false
-	} );
 }
 
 /*
@@ -383,7 +291,6 @@ export function drawJobHonor(
 	} );
 	input.paint.closeButton( frame, px + JOB_HONOR_WIDTH - 26, py + 10, "close-window:Job Honor Rank" );
 	const ops = jobHonorView( { origin: [ px, py ], tile: input.tile, state: input.state, copy } );
-	frame.paths.push( ...jobHonorPictures( ops ) );
-	for ( const op of ops ) paintJobHonorOp( frame, op );
+	input.paint.paintWindowOps( frame, ops );
 	input.paint.endWindow( frame, mark );
 }

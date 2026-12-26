@@ -34,14 +34,13 @@ const {
 	battleArenaWindowSize,
 	battleArenaRosterLastTop,
 	battleArenaGuildMembers,
-	battleArenaButtonTexture,
-	battleArenaPictures,
 	battleArenaWindowOrigin,
 	battleArenaGauge,
 	fitButton
 } = await load(
 	"runtime/ui/hud/battle-arena-view.ts"
 );
+const { windowButtonFace, windowOpPictures } = await load( "foundation/ui/window-ops.ts" );
 const { experimentalOptions, experimentalGameplay } = await load( "foundation/ui/experimental-options.ts" );
 
 // A 6-pixel font for the views' text measure.
@@ -787,13 +786,13 @@ test("the arena buttons show their focus face under the cursor and their press f
 	assert.match( base, /com_mid_button02\.texture$/ );
 	const focus = base.replace( /\.texture$/, "_focus.texture" ),
 		press = base.replace( /\.texture$/, "_press.texture" );
-	assert.equal( battleArenaButtonTexture( apply, null, null ), base );
-	assert.equal( battleArenaButtonTexture( apply, "battle-arena-apply", null ), focus );
-	assert.equal( battleArenaButtonTexture( apply, "battle-arena-apply", "battle-arena-apply" ), press );
+	assert.equal( windowButtonFace( apply, null, null ), base );
+	assert.equal( windowButtonFace( apply, "battle-arena-apply", null ), focus );
+	assert.equal( windowButtonFace( apply, "battle-arena-apply", "battle-arena-apply" ), press );
 	// A press dragged off the button shows the plain face.
-	assert.equal( battleArenaButtonTexture( apply, "battle-arena-cancel", "battle-arena-apply" ), base );
+	assert.equal( windowButtonFace( apply, "battle-arena-cancel", "battle-arena-apply" ), base );
 	// Every face is admitted before it is needed, so a hover never blanks the button.
-	const pictures = battleArenaPictures( ops );
+	const pictures = windowOpPictures( ops );
 	for ( const path of [ base, focus, press ] ) assert.ok( pictures.includes( path ), path );
 });
 
