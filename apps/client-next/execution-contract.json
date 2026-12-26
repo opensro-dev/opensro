@@ -200,6 +200,21 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredLabeledButton", "authoredText", "beginWindow", "button", "closeButton", "endWindow", "image", "nativeTab", "rect", "windowBox", "windowOrigin", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
 			"provider": "src/engine/runtime/ui/hud/party-matching-hud.ts",
 			"functions": ["page", "state"]
