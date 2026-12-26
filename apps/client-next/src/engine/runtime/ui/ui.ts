@@ -19793,6 +19793,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					blockOffset = Math.max( 0, Math.min( Math.max( 0, rows.length - 10 ), blockOffset ) );
 					const firstBlock = Math.round( blockOffset );
 					if ( blockSelected && !rows.includes( blockSelected ) ) blockSelected = "";
+					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
+						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
+					paths.push( select, deselect );
 					for ( const node of authoredPaintOrder( page ) ) {
 						if ( COMMUNITY_COUNT_IDS.includes( node.id ) ) continue;
 						if ( node.type === "CIFButton" ) {
@@ -19800,23 +19803,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							authoredImage( node, ox, oy );
 							if ( node.text ) authoredText( node, ox, oy, hudCopy( node.text ) );
 						} else if ( node.type === "CIFWnd" ) {
-							const bar = barChrome(
-								authoredRect( node, ox, oy ),
-								barParts().map( part => nativeImageFile( node.texture + part ) ),
-								resources.size,
-								full
-							);
-							paths.push( ...bar.paths );
-							quads.push( ...bar.quads );
-						} else if ( node.type === "CIFStretchWnd" ) {
-							const out = stretchRing(
-								authoredRect( node, ox, oy ),
-								stretchRingParts().map( part => nativeImageFile( node.texture + part ) ),
-								resources.size,
-								full
-							);
-							paths.push( ...out.paths );
-							quads.push( ...out.quads );
+							// Both pages replace the layout's com_bar01_ on their ten rows (61B5D4, 61E214).
+							image( authoredRect( node, ox, oy ), deselect );
 						} else authoredChrome( node, ox, oy );
 					}
 					const blockLimit = blockTab === 0 ? WHISPER_BLOCK_LIMIT : undefined;
@@ -19855,9 +19843,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							...text.quads( game.chat.blockError, [ ox + 346, oy + 108, 88, 125 ], full, gold )
 						);
 					}
-					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
-						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
-					paths.push( select, deselect );
 					controls.push( {
 						id: "blocking-list",
 						label: "Block list",
