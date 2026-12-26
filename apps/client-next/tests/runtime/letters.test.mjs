@@ -386,7 +386,8 @@ test("a group send refuses an empty body and its answer banners and names full b
 
 const LETTER_ABC = bytes( 1, 3, ...[ "Alma", "Berk", "Cale" ].flatMap( name => [ name, u32( 1907 ), u32( 0 ), 0 ] ) );
 const erased = place => ({ opcode: 0xb0cc, payload: bytes( 1, place ) });
-const DELETE_ANSWER_TIMEOUT_MS = 10_000;
+const REFUSED = { opcode: 0xb0cc, payload: bytes( 2 ) };
+const LONG_WAIT_MS = 60_000;
 
 /*
 ================
@@ -405,7 +406,7 @@ function mailbox() {
 		a,
 		b,
 		c,
-		press: ( kind, id, now = 0 ) => g.command( { kind, id }, now, undefined ),
+		press: ( kind, id ) => g.command( { kind, id }, 0, undefined ),
 		asked: () => sent.splice( 0 ).map( frame => [ frame.opcode === 0x70cc ? "delete" : "read", frame.payload[0] ] ),
 		names: () => lettersOf( g.take() ).rows.map( row => row.sender )
 	};
@@ -456,17 +457,28 @@ test("a refused delete holds nothing for good", () => {
 	const { g, a, b, press, asked, names } = mailbox();
 	press( "letter-delete", a );
 	press( "letter-delete", b );
-	g.step( DELETE_ANSWER_TIMEOUT_MS - 1 );
-	press( "letter-read", b, DELETE_ANSWER_TIMEOUT_MS - 1 );
 	assert.deepEqual( asked(), [ [ "delete", 0 ] ] );
-	g.step( DELETE_ANSWER_TIMEOUT_MS );
-	assert.deepEqual( asked(), [], "what waited is given up" );
-	press( "letter-delete", b, DELETE_ANSWER_TIMEOUT_MS );
-	assert.deepEqual( asked(), [ [ "delete", 1 ] ] );
-	g.receive( { opcode: 0xb0cc, payload: bytes( 2 ) }, DELETE_ANSWER_TIMEOUT_MS );
-	press( "letter-delete", a, DELETE_ANSWER_TIMEOUT_MS );
-	assert.deepEqual( asked(), [ [ "delete", 0 ] ], "an error answer frees it at once" );
+	g.receive( REFUSED, 0 );
+	assert.deepEqual( asked(), [ [ "delete", 1 ] ], "A stays, so B stands second" );
+	g.receive( REFUSED, 0 );
+	press( "letter-delete", a );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ] );
 	assert.deepEqual( names(), [ "Alma", "Berk", "Cale" ] );
+});
+
+test("a late answer moves no later request, however long it takes", () => {
+	const { g, a, b, press, asked, names } = mailbox();
+	press( "letter-delete", a );
+	for ( let now = 0; now <= LONG_WAIT_MS; now += 5000 ) g.step( now );
+	press( "letter-delete", b );
+	press( "letter-delete", a );
+	press( "letter-read", b );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ], "late is not refused" );
+	g.receive( erased( 0 ), LONG_WAIT_MS );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ], "B stands first; trying A again finds nothing" );
+	g.receive( erased( 0 ), LONG_WAIT_MS );
+	assert.deepEqual( names(), [ "Cale" ] );
+	assert.deepEqual( asked(), [] );
 });
 
 test("a new mailbox forgets what waited, and old letters are not found in it", () => {

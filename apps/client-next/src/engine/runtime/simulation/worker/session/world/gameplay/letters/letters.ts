@@ -63,10 +63,6 @@ import {
 // the friend lane's lines also use).
 const SYSTEM_CHAT_CHANNEL = 0;
 
-// The server answers a refused delete with nothing. After this long the
-// requests waiting behind it are given up (the chat's own deadline).
-const DELETE_ANSWER_TIMEOUT_MS = 10_000;
-
 /*
 ================
 HeldRequest
@@ -124,7 +120,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 	// Not reset: a click on a letter of the last mailbox then finds nothing.
 	let nextId = 0;
 	// The delete the server has not answered, and what waits behind it.
-	let deleting: { readonly id: number; readonly deadline: number; } | null = null;
+	let deleting: number | null = null;
 	let held: readonly HeldRequest[] = [];
 	// How many recipients the standing group send carried: 76C200 compares
 	// the failed count against it to choose SENDOK from SENDERR.
@@ -154,7 +150,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 			reading = index;
 			return;
 		}
-		if ( deleting ) held = [ ...held, { kind: "read", id } ];
+		if ( deleting !== null ) held = [ ...held, { kind: "read", id } ];
 		else send( letterRead( index ) );
 	}
 	/*
@@ -164,30 +160,31 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 	Sent after the confirm box (605C50); the answer erases the row.
 	================
 	*/
-	function remove( id: number, now: number ) {
+	function remove( id: number ) {
 		const index = rows.findIndex( row => row.id === id );
-		if ( index < 0 || deleting?.id === id ) return;
-		if ( deleting ) {
+		if ( index < 0 || deleting === id ) return;
+		if ( deleting !== null ) {
 			held = [ ...held, { kind: "delete", id } ];
 			return;
 		}
 		send( letterDelete( index ) );
-		deleting = { id, deadline: now + DELETE_ANSWER_TIMEOUT_MS };
+		deleting = id;
 	}
 	/*
 	================
 	answered
 
-	The delete was answered, so the places agree again: what waited is sent,
-	up to and including the next delete.
+	The delete was answered, done or refused, so the places agree again:
+	what waited is sent, up to and including the next delete. No clock ends
+	the wait: an answer that is only late would still move the places.
 	================
 	*/
-	function answered( now: number ) {
+	function answered() {
 		const waiting = held;
 		release();
 		for ( const request of waiting ) {
 			if ( request.kind === "read" ) read( request.id );
-			else remove( request.id, now );
+			else remove( request.id );
 		}
 	}
 
@@ -276,27 +273,18 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 		remove,
 		/*
 		================
-		step
-
-		A delete nobody answers was refused. What waited behind it is given
-		up, not sent: a late answer would move the places again.
-		================
-		*/
-		step( now: number ) {
-			if ( deleting && now >= deleting.deadline ) release();
-		},
-		/*
-		================
 		receive
 		================
 		*/
-		receive( frame: WireFrame, now: number ): LettersReceipt {
+		receive( frame: WireFrame ): LettersReceipt {
 			const p = frame.payload;
 			if ( frame.opcode === LETTER_LIST_OPCODE ) {
 				const list = decodeLetterList( p );
 				if ( "code" in list ) return { handled: true, notices: codeNotices( list.code ) };
 				rows = list.map( row => ({ ...row, id: nextId++ }) );
 				reading = -1;
+				// A dropped connection may have lost the delete itself; it
+				// enters the world again, and this list settles it.
 				release();
 				return { handled: true, notices: [] };
 			}
@@ -356,7 +344,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 					if ( reading === index ) reading = -1;
 					else if ( reading > index ) reading--;
 				}
-				answered( now );
+				answered();
 				return { handled: true, notices: [] };
 			}
 			return { handled: false, notices: [] };

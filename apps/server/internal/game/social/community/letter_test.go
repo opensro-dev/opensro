@@ -411,12 +411,42 @@ func TestHandleLetterDeleteCompacts(t *testing.T) {
 		t.Fatalf("mailbox after delete = %+v", mailbox)
 	}
 
-	// Out of range: silent, nothing changes.
-	if out := HandleLetterDelete(deps, letterTestDivision, receiver, []byte{0x05}); out.Refusal == "" || out.AnswerPayload != nil {
-		t.Fatalf("out-of-range delete outcome = %+v", out)
+	// Out of range or malformed: answered with result 2, nothing changes.
+	for _, payload := range [][]byte{{0x05}, nil} {
+		out := HandleLetterDelete(deps, letterTestDivision, receiver, payload)
+		if out.Refusal == "" || !bytes.Equal(out.AnswerPayload, []byte{0x02}) {
+			t.Fatalf("refused delete % X outcome = %+v", payload, out)
+		}
 	}
 	if got := letters.Mailbox(letterTestDivision, receiver.ID); len(got) != 2 {
 		t.Fatalf("mailbox mutated by the refused delete: %d letter(s)", len(got))
+	}
+}
+
+/*
+================
+refusingLetterStore
+
+A mailbox door that runs the change and then does not commit it, as the
+store does for a mailbox it finds invalid.
+================
+*/
+type refusingLetterStore struct{ *fakeLetterStore }
+
+func (f refusingLetterStore) UpdateMailbox(divisionID string, characterID int64, _ string, fn func([]enterworld.LetterRecord) ([]enterworld.LetterRecord, bool)) bool {
+	fn(f.Mailbox(divisionID, characterID))
+	return false
+}
+
+func TestHandleLetterDeleteAnswersAnUnsavedChangeAsRefused(t *testing.T) {
+	letters := newFakeLetterStore()
+	receiver := letterTestReceiver()
+	deps := letterTestDeps(refusingLetterStore{letters}, receiver)
+	letters.boxes[letterTestDivision] = map[int64][]enterworld.LetterRecord{receiver.ID: {{Sender: "Ash", Body: "first"}}}
+
+	out := HandleLetterDelete(deps, letterTestDivision, receiver, []byte{0x00})
+	if out.Refusal == "" || !bytes.Equal(out.AnswerPayload, []byte{0x02}) {
+		t.Fatalf("unsaved delete outcome = %+v, want result 2", out)
 	}
 }
 
