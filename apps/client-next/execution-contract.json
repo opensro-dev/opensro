@@ -72,7 +72,22 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/quest-details-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads"]
+			"functions": ["guide", "quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-info-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-info-window.ts",
+			"provider": "src/engine/runtime/ui/hud/quest-info.ts",
+			"functions": ["entries", "scrollbar", "shownEntries"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-info-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "nativeFrame", "nativePage", "authoredImage", "authoredText", "hudCopy", "endWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/quest-details-window.ts",
@@ -959,7 +974,6 @@
 			"provider": "src/engine/runtime/ui/hud/quest-info.ts",
 			"functions": [
 				"demandIcons",
-				"entries",
 				"iconLayers",
 				"iconPath",
 				"iconVisible",
@@ -967,8 +981,6 @@
 				"pointer",
 				"press",
 				"reset",
-				"scrollbar",
-				"shownEntries",
 				"windowOpen"
 			]
 		},

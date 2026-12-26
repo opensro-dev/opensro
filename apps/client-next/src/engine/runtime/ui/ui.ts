@@ -1014,15 +1014,8 @@ import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
-import {
-	QUEST_INFO_ICON_X_INSET,
-	QUEST_INFO_ICON_Y,
-	QUEST_INFO_DIVIDER_TEXTURE,
-	QUEST_INFO_WINDOW_WIDTH,
-	questInfoDividers,
-	questInfoRows,
-	questInfoWindowHeight
-} from "@/engine/foundation/ui/quest-info";
+import { drawQuestInfoWindow } from "./hud/quest-info-window";
+import { QUEST_INFO_ICON_X_INSET, QUEST_INFO_ICON_Y } from "@/engine/foundation/ui/quest-info";
 import { automaticGuide } from "@/engine/foundation/gameplay/guide";
 import {
 	loadingArtDemand,
@@ -18316,91 +18309,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 				}
 				if ( hudData && questInfo.windowOpen() ) {
-					const infoEntries = questInfo.entries(),
-						infoHeight = questInfoWindowHeight( infoEntries.length ),
-						infoPage = hudData.windows.ifquestinfo!,
-						infoSlot = hudData.windows.ifquestinfoslot!,
-						px = Math.floor( (w - QUEST_INFO_WINDOW_WIDTH) / 2 ),
-						py = Math.floor( (h - infoHeight) / 2 ),
-						infoAdmission = beginWindow();
-					// CIFQuestInfo (GDR_QUESTINFO) is a main frame on mframe_wnd_,
-					// captioned UIIT_STT_QUEST_REPORT (62D1C0); 62D260 sizes it.
-					const infoFrame = hudData.root.GDR_QUESTINFO!;
-					// The window's own surface goes first: a control stacks by
-					// its push order, so a surface pushed after the frame covered
-					// its close button and the window closed only on a reload.
-					controls.push( {
-						id: "quest-info-drag",
-						label: "Move quest info",
-						kind: "button",
-						draggable: true,
-						rect: [ px, py, QUEST_INFO_WINDOW_WIDTH, infoHeight ]
-					} );
-					nativeFrame(
-						{
-							...infoFrame,
-							rect: [ infoFrame.rect[0], infoFrame.rect[1], QUEST_INFO_WINDOW_WIDTH, infoHeight ]
-						},
-						px,
-						py,
-						hudCopy( "UIIT_STT_QUEST_REPORT" ),
-						"quest-info-close"
-					);
-					for ( const node of authoredPaintOrder( infoPage ) ) authoredChrome( node, px, py );
-					// 62D260: up to three rows from the first shown one, a divider
-					// under each but the last, and the scroll past three (6F3C30).
-					const rows = questInfoRows( infoEntries.length ),
-						list = infoPage.GDR_QUESTINFO_SCROLLMGR!.rect,
-						bar = questInfo.scrollbar( px + list[0], py + list[1], resources.size, full, hover, pressed );
-					paths.push( ...bar.paths );
-					quads.push( ...bar.quads );
-					controls.push( ...bar.controls );
-					for ( const [index, entry] of questInfo.shownEntries( rows.visible ).entries() ) {
-						const ox = px + list[0], oy = py + list[1] + index * rows.pitch;
-						if ( infoSlot.GDR_QUESTINFO_SLOT!.texture ) {
-							authoredImage( infoSlot.GDR_QUESTINFO_SLOT!, ox, oy );
-						}
-						// Port-only, not native (owner decision on #2806, on by
-						// default): the native statics draw one unbounded line
-						// (CIFQuestInfoGuideSlot_Populate 62E240), sized for the
-						// Korean names; the English title, NPC and condition run
-						// past the plate, so each is cut at its control's edge.
-						authoredText( infoSlot.GDR_QUESTINFO_SLOT_TITLE!, ox, oy, entry.title, "clip" );
-						authoredText(
-							infoSlot.GDR_QUESTINFO_SLOT_NPC_STATIC!,
-							ox,
-							oy,
-							hudCopy( infoSlot.GDR_QUESTINFO_SLOT_NPC_STATIC!.text )
-						);
-						authoredText( infoSlot.GDR_QUESTINFO_SLOT_NPC!, ox, oy, entry.notify, "clip" );
-						authoredText(
-							infoSlot.GDR_QUESTINFO_SLOT_CONDITION_STATIC!,
-							ox,
-							oy,
-							hudCopy( infoSlot.GDR_QUESTINFO_SLOT_CONDITION_STATIC!.text )
-						);
-						// Under "Fit window labels" a condition wider than its
-						// 200-pixel field ("Available Once. Link (2nd betting
-						// (Mamoje))") wraps onto two lines inside the field's
-						// columns, in the plate's free band below it; off keeps
-						// the cut above.
-						frameDraw.authoredText( drawFrame, {
-							node: infoSlot.GDR_QUESTINFO_SLOT_CONDITION!,
-							ox,
-							oy,
-							value: entry.condition,
-							clipToControl: true,
-							label: true
-						} );
-					}
-					const divider = nativeImage( ROOT + QUEST_INFO_DIVIDER_TEXTURE );
-					for ( const [dx, dy, dw, dh] of questInfoDividers( infoEntries.length ) ) {
-						paths.push( divider );
-						quads.push(
-							...normalTile( [ px + dx, py + dy, dw, dh ], divider, resources.size( divider ), full )
-						);
-					}
-					endWindow( infoAdmission, "quest-info" );
+					drawQuestInfoWindow( drawFrame, winDraw, { hud: hudData, info: questInfo } );
 				}
 				if ( questList?.trackedCount() ) {
 					// The HUD mini tracker (issue #4245): tracked quests at the right
