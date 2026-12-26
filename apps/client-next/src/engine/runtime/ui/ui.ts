@@ -321,7 +321,8 @@ import {
 } from "./hud/unique-banner";
 import { createQuestBanner, questBannerPaths } from "./hud/quest-banner";
 import { createQuestTimers } from "./hud/quest-timers";
-import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
+import { createQuestList } from "./hud/quest-list";
+import { drawQuestListWindow, drawQuestTracker } from "./hud/quest-list-window";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
@@ -801,7 +802,7 @@ import {
 	questObjectivePresentation,
 	offeredReward
 } from "@/engine/foundation/ui/quest-presentation";
-import { questHuntTarget, questTrackerPlacement } from "@/engine/foundation/ui/quest-list";
+import { questHuntTarget } from "@/engine/foundation/ui/quest-list";
 import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -18255,43 +18256,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, restoring ? "withdrawal" : "primary" );
 				}
 				if ( panel === "Quests" && questList ) {
-					// The native quest list window (issue #4245): the
-					// later client's CNIFQuest layout, drawn standalone
-					// at its own placement frame. The old authored-page
-					// content stays absent once the layout stream runs:
-					// its rows are this window's CNIFQuestSlot rows.
-					const admission = beginWindow(),
-						placed = windowPlacement.frame( "quest-list", [ 198, 193, 624, 369 ], [ w, h ] );
-					blocks.push( [ placed[0], placed[1], placed[2], placed[3] ] );
-					controls.push( {
-						id: "quest-list-drag",
-						label: "Move quest list",
-						kind: "button",
-						draggable: true,
-						rect: placed
-					} );
-					questList.drawList( drawFrame, placed[0], placed[1], hudCopy, questTimers, winDraw );
-					// After the list so its frame art never covers the button;
-					// the mframe_wnd_ title strip's place, as every framed window.
-					closeButton( placed[0] + placed[2] - 26, placed[1] + 10, panelCloseId( "Quests" ) );
-					// The layout's scrollbar (id 6) carries no art; the shared
-					// scrollbar draws over its rect, its arrows inside it.
-					const bar = questList.scrollRect( placed[0], placed[1] ),
-						scroll = chatScrollbar(
-							"quest-scroll",
-							[ bar[0], bar[1] + 16, bar[2], Math.max( 0, bar[3] - 48 ) ],
-							questList.maxScroll() + QUEST_LIST_SLOTS,
-							QUEST_LIST_SLOTS,
-							questList.maxScroll() - questList.scroll(),
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					endWindow( admission );
+					drawQuestListWindow( drawFrame, winDraw, { list: questList, timers: questTimers } );
 				}
 				if ( questDetailsHud.isOpen() && hudData ) {
 					const { refId } = questDetailsHud.state(),
@@ -18312,20 +18277,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					drawQuestInfoWindow( drawFrame, winDraw, { hud: hudData, info: questInfo } );
 				}
 				if ( questList?.trackedCount() ) {
-					// The HUD mini tracker (issue #4245): tracked quests at the right
-					// edge from y=267, under the minimap, stepping below the windows
-					// and the right column's members already occupying it (guide-icons-hud.ts).
-					const height = questList.trackerHeight( hudCopy );
-					const column = guideIconsHud.occupied( extPlacement.columnBar( extendedQuickslotHud.bounds() ) );
-					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks ).concat( column );
-					const [tx, ty] = questTrackerPlacement( {
-						screenWidth: w,
-						screenHeight: h,
-						width: 324,
-						height,
-						windows
-					} );
-					questList.drawTracker( drawFrame, tx, ty, hudCopy );
+					const bar = extPlacement.columnBar( extendedQuickslotHud.bounds() );
+					drawQuestTracker( drawFrame, questList, guideIconsHud.occupied( bar ) );
 				}
 				const offer = planner.read();
 				if ( offer && panel === "Skills" && hudData ) {
