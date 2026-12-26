@@ -250,6 +250,46 @@
 			"functions": ["measure"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/hud/game-guide-hud.ts",
+			"functions": ["state", "place", "fitIndex", "fitPage"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/guide/resources.ts",
+			"functions": ["data", "quests"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["takeRemembered"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredImage", "beginWindow", "closeButton", "endWindow", "frameCaption", "image"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guide-events-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guide-events-hud.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": ["uiSound"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
 			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
 			"functions": ["state"]
