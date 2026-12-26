@@ -52,9 +52,12 @@ export const TEMPLE_TEXT_FALLBACKS = {
 
 // The native schedule format (UIIT_STT_SCHEDULE): month-day hour:minute.
 const STAMP_DIGITS = 2;
-// CNIFBothSidesGauge's equal-totals ratio (client RVA 0x542120, constant
+// CNIFBothSidesGauge's equal-totals ratio (client 0x542120, constant
 // 0.5 at 0x15dc964) is the bar's centre.
 const EQUAL_RATIO = 0.5;
+// The share each side keeps at least: the slot init passes 10 and 10 percent
+// (client 0xe5653b to 0x542170), and the draw clamps to them (0x541c8a).
+const LEAST_SHARE = 0.1;
 
 /*
 ================
@@ -155,14 +158,14 @@ export function templeTotalText( points: number ): string {
 ================
 templeGaugeRatio
 
-CNIFBothSidesGauge's split ratio (client RVA 0x542120): the
+CNIFBothSidesGauge's split ratio (client 0x542120): the
 Trader/Hunter share of both totals, or the 0.5 centre when they are
-equal (including both zero).
+equal (including both zero). A side without points keeps its least share.
 ================
 */
 export function templeGaugeRatio( area: TempleReputationArea ): number {
 	if ( area.hunter === area.robber ) return EQUAL_RATIO;
 	const total = area.hunter + area.robber;
 	if ( total <= 0 ) return EQUAL_RATIO;
-	return Math.max( 0, Math.min( 1, area.hunter / total ) );
+	return Math.max( LEAST_SHARE, Math.min( 1 - LEAST_SHARE, area.hunter / total ) );
 }

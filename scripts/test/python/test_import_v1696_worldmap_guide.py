@@ -48,6 +48,10 @@ class ArtOwnerTest(unittest.TestCase):
 		# step that runs last decide the bytes.
 		self.assertEqual(set(guide.ART) & set(buttons.BUTTONS), set())
 
+	def test_located_quest_sign_is_published(self):
+		# The M map asks for it by name; no layout or table does.
+		self.assertIn("worldmap/wmap_quest_icon", guide.ART)
+
 
 class TablesTest(unittest.TestCase):
 	"""

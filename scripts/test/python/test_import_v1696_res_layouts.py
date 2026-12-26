@@ -106,6 +106,7 @@ class InterfaceArtTest(unittest.TestCase):
 			"icon/item/etc/mall_buff_01.ddj", "icon/item/etc/moon_buff1.ddj", "icon/etc/green_battery_buff.ddj",
 			"icon/etc/red_battery_buff.ddj", "icon/etc/event_probability_up.ddj", "interface/pet/a.ddj",
 			"interface/title/a.ddj", "interface/macro/a.ddj", "interface/event/summer_day_7.ddj",
+			"interface/ifcommon/com_orange_grad_gage.ddj",
 		}
 		wanted, missing = importer.art_entries(names, [], [])
 		self.assertEqual(set(wanted), names)

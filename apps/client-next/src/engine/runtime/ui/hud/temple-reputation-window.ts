@@ -44,10 +44,10 @@ const SLOT_KEYS = [ "4", "20" ] as const;
 const SLOT_ZONE = "/6", SLOT_UNION = "/7", SLOT_STATE = "/8", SLOT_TIME = "/9";
 const SLOT_ENTERING = "/10", SLOT_PERIOD_CAPTION = "/11", SLOT_PERIOD = "/12";
 const SLOT_GAUGE = "/14", SLOT_HUNTER = "/18", SLOT_ROBBER = "/19";
-// The two gauge arts the native slot init loads (client RVA 0xa564a4).
+// The two gauge arts the native slot init loads (client 0xe564a7).
 const GREEN_GAGE = "interface/ifcommon/com_green_grad_gage.ddj";
 const ORANGE_GAGE = "interface/ifcommon/com_orange_grad_gage.ddj";
-// The native two-sided gauge's green and orange fills.
+// The v1.150 fallback bar's plain fills, close to the two arts.
 const GREEN_TINT: readonly [number, number, number, number] = [ .2, .78, .25, 1 ];
 const ORANGE_TINT: readonly [number, number, number, number] = [ .92, .56, .16, 1 ];
 const WAITING_COLOR: readonly [number, number, number, number] = [ .8, .78, .7, 1 ];
@@ -171,28 +171,20 @@ function configureSlot( view: TempleView, index: number, slot: string ) {
 
 /*
 ================
-gaugeSlice
+gaugeFill
 
-One horizontal slice of a gauge art, clipped by the viewer's [from, to]
-interval (in 0..1 of the gauge width).
+One gauge art over the left `share` of the gauge, clipped, not squeezed.
 ================
 */
-function gaugeSlice(
-	frame: UiFrame,
-	rect: UiRect,
-	path: string,
-	from: number,
-	to: number,
-	color: readonly [number, number, number, number]
-) {
-	if ( !(to > from) || !path ) return;
+function gaugeFill( view: TempleView, rect: UiRect, art: string, share: number ) {
+	const frame = view.frame, path = resLayoutImagePath( art, view.input.windows.images() );
 	frame.paths.push( path );
 	if ( !frame.resources.has( path ) ) return;
 	frame.quads.push( {
-		rect: [ rect[0] + rect[2] * from, rect[1], rect[2] * (to - from), rect[3] ],
+		rect: [ rect[0], rect[1], rect[2] * share, rect[3] ],
 		texture: path,
-		uv: [ from, 0, to, 1 ],
-		color,
+		uv: [ 0, 0, share, 1 ],
+		color: frame.white,
 		clip: frame.full
 	} );
 }
@@ -201,18 +193,16 @@ function gaugeSlice(
 ================
 drawSlotGauge
 
-CNIFBothSidesGauge: green (Trader/Hunter) left of the ratio, orange
-(Robber) right, with the native equal-totals centre ratio.
+CNIFBothSidesGauge (client 0x541c70): the orange (Robber) art over the whole
+gauge, then the green (Trader/Hunter) art over its share. Neither is tinted.
 ================
 */
 function drawSlotGauge( view: TempleView, index: number, slot: string ) {
 	const area = areaAt( view.input.feed, index );
 	if ( !area ) return;
 	const rect = placedRect( view, slot + SLOT_GAUGE );
-	const ratio = templeGaugeRatio( area );
-	const images = view.input.windows.images();
-	gaugeSlice( view.frame, rect, resLayoutImagePath( GREEN_GAGE, images ), 0, ratio, GREEN_TINT );
-	gaugeSlice( view.frame, rect, resLayoutImagePath( ORANGE_GAGE, images ), ratio, 1, ORANGE_TINT );
+	gaugeFill( view, rect, ORANGE_GAGE, 1 );
+	gaugeFill( view, rect, GREEN_GAGE, templeGaugeRatio( area ) );
 }
 
 /*

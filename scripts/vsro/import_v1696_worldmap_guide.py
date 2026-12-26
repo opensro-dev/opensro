@@ -71,6 +71,8 @@ UNKEYED_PIXELS = (0x00000000, 0x00ffffff)
 # owns them, and a test keeps the two lists disjoint.
 ART = (
 	"worldmap/wmap_monster_icon",
+	# The located quest's sign on the M map (world-map.ts, #4245).
+	"worldmap/wmap_quest_icon",
 	"guide/gd_scroll_up",
 	"guide/gd_scroll_up_focus",
 	"guide/gd_scroll_up_press",

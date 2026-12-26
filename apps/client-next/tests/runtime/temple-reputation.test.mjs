@@ -15,10 +15,14 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { readServedBytes, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
 const STEPS = 80;
+// The gauge's two arts. A tree built before the orange one was published
+// lacks it, so the fixture serves the green one's bytes: the same 12x16.
+const GAUGE_ART = "/assets/images/v1696/interface/ifcommon/com_";
+const GREEN_ART = GAUGE_ART + "green_grad_gage.texture", ORANGE_ART = GAUGE_ART + "orange_grad_gage.texture";
 const { experimentalOptions } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/experimental-options.ts" ).href
 );
@@ -241,10 +245,10 @@ test("the foundation words: state labels, zone names and schedule stamps", () =>
 });
 
 test("the two-sided gauge uses the native equal-totals centre ratio", () => {
-	assert.equal( templeGaugeRatio( { ...ANUBIS } ), 1 );
+	assert.equal( templeGaugeRatio( { ...ANUBIS } ), 0.9, "a side without points keeps a tenth" );
 	assert.equal( templeGaugeRatio( { ...ANUBIS, hunter: 500, robber: 500 } ), 0.5 );
 	assert.equal( templeGaugeRatio( { ...ANUBIS, hunter: 0, robber: 0 } ), 0.5 );
-	assert.equal( templeGaugeRatio( { ...ANUBIS, hunter: 0, robber: 500 } ), 0 );
+	assert.equal( templeGaugeRatio( { ...ANUBIS, hunter: 0, robber: 500 } ), 0.1 );
 	assert.equal( templeGaugeRatio( { ...ANUBIS, hunter: 300, robber: 100 } ), 0.75 );
 });
 
@@ -288,7 +292,10 @@ optional feed, stepped until the requested controls settle.
  * @param {typeof FEED | null} [feed]
  */
 function open( t, v1696, feed = FEED ) {
-	const sent = [], f = uiFixture( message => sent.push( message ) );
+	const sent = [], unset = undefined;
+	const f = uiFixture( message => sent.push( message ), unset, unset, unset, unset, unset, unset, unset, {
+		[ORANGE_ART]: readServedBytes( GREEN_ART )
+	} );
 	t.after( () => f.dispose() );
 	f.state.width = 1024;
 	f.state.height = 768;
@@ -348,6 +355,17 @@ test("with the v1.696 interface the window draws the authored reputation layout"
 	assert.ok( f.hasText( "sanctum of Atonement / sanctum of punishment" ) );
 	assert.ok( f.hasText( "Hunter Guild" ) );
 	assert.ok( f.hasText( "400pt" ) );
+	const fills = defined( f.scenes.at( -1 ) ).quads.filter( quad => quad.texture.includes( "_grad_gage." ) );
+	assert.deepEqual( fills.map( quad => quad.texture.match( /com_(\w+)_grad_gage/ )?.[1] ), [
+		"orange",
+		"green",
+		"orange",
+		"green"
+	], "each slot draws the orange art, then the green over its share" );
+	const [orange, green, , second] = fills;
+	assert.deepEqual( [ orange.rect[2], green.rect[2], second.rect[2] ].map( Math.round ), [ 302, 272, 30 ] );
+	assert.deepEqual( [ orange.uv, green.uv ], [ [ 0, 0, 1, 1 ], [ 0, 0, .9, 1 ] ] );
+	for ( const quad of fills ) assert.deepEqual( quad.color, [ 1, 1, 1, 1 ], "neither art is tinted" );
 });
 
 test("no request is sent while the Experimental row is off", t => {
