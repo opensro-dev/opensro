@@ -103,6 +103,7 @@ issue is in the audit table.
 | Caption on an existing frame ring | Academy Matching, Game Guide | `frameCaption` with the full frame rectangle |
 | Window frame from a layout node | `ifexchange` | `nativeFrame`: ring, title and close button |
 | Port-only window frame | `if_npctalk` | `windowBox` with a `tile`, then `closeButton` at right - 26, top + 10 |
+| Port-only window of draw operations | `hud/styria-view.ts` | `drawOpsWindow`: place, chrome when it has a title, close button and the view's `WindowOp` list |
 | Body tile, panel, ring, bar | `ifautopotion`, `ifparty` | `authoredChrome` draws `CIFFrame`, `CIFSubFrame`, `CIFStretchWnd`, `CIFBarWnd`, `CIFNormalTile` and `CIFLattice` |
 | Button with a caption | `ifmessagebox` | `authoredLabeledButton`; `authoredButton` without a caption |
 | Button in a port-only window | `ifmessagebox` | `button`, always with a `width` that a button family has |
