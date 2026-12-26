@@ -27,7 +27,7 @@ equipCaravanActor
 */
 func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *caravanai.AgentUnit) error {
 	degree := *c.Level / 10
-	enhanced := caravanai.SunRosterEnabled()
+	sunRoster := caravanai.SunRosterEnabled()
 	suffix := "_C"
 	if caravanai.HasSunGear(unit.Name) {
 		suffix = "_C_RARE"
@@ -69,14 +69,13 @@ func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *cara
 				return fmt.Errorf("caravan equipment %s requires level %d", piece.code, ref.ReqQuadValues[i])
 			}
 		}
-		// Port-only caravan balance. Keep weapons below the defensive
-		// enhancement tier. Archers receive plain arrows separately.
-		var plus int64
-		if enhanced && piece.slot != int64(enterworld.JobSuitSlot) {
+		// Archers receive plain arrows separately. The optional Sun
+		// roster keeps its higher defensive tier.
+		plus := int64(5)
+		if piece.slot == int64(enterworld.JobSuitSlot) {
+			plus = 0
+		} else if sunRoster && piece.slot != 6 {
 			plus = 7
-			if piece.slot == 6 {
-				plus = 5
-			}
 		}
 		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{
 			Slot: piece.slot, RefObjID: ref.RefObjID, Codename: ref.Codename,

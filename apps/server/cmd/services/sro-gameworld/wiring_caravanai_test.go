@@ -61,7 +61,20 @@ testCaravanShippedActors
 ================
 */
 func testCaravanShippedActors(t *testing.T, level int64) {
-	t.Setenv(caravanai.EnvSunRoster, "on")
+	for _, roster := range []string{"off", "on"} {
+		t.Run("sun-roster-"+roster, func(t *testing.T) {
+			t.Setenv(caravanai.EnvSunRoster, roster)
+			checkCaravanShippedActors(t, level)
+		})
+	}
+}
+
+/*
+================
+checkCaravanShippedActors
+================
+*/
+func checkCaravanShippedActors(t *testing.T, level int64) {
 	paths := gamedatatest.Paths(t)
 	authority, err := store.Open(t.TempDir(), store.Options{DefaultSkills: enterworld.DefaultSkillSeeder(enterworld.NewTextdataSkills(paths.TextdataDir))})
 	if err != nil {
@@ -108,21 +121,6 @@ func testCaravanShippedActors(t *testing.T, level int64) {
 	if len(game.caravanActors) != caravanai.RosterHunters+caravanai.RosterTraders+caravanai.RosterThieves {
 		t.Fatalf("got %d actors", len(game.caravanActors))
 	}
-	t.Run("ordinary equipment with Sun roster off", func(t *testing.T) {
-		t.Setenv(caravanai.EnvSunRoster, "off")
-		for i, unit := range game.caravanAgents.EnsureDivisionRoster(game.divisionID) {
-			actor := game.caravanActors[i]
-			plain := &enterworld.Character{Level: actor.Level, Gender: actor.Gender}
-			if err := game.equipCaravanActor(plain, unit); err != nil {
-				t.Fatal(err)
-			}
-			for _, row := range plain.MissionInventory {
-				if row.Plus != 0 || strings.HasSuffix(row.Codename, "_C_RARE") {
-					t.Fatalf("%s equipped %s +%d", unit.Name, row.Codename, row.Plus)
-				}
-			}
-		}
-	})
 	for _, c := range game.caravanActors {
 		checkCaravanGear(t, c, combat.Catalogs{Items: deps.Items, Skills: deps.Skills, MagicOptions: deps.MagicOptions})
 		if *c.Level != level || *c.MaxLevel != level || len(c.MissionInventory) < 12 || len(game.caravanSkills[c.Name]) != 3 {
@@ -647,10 +645,11 @@ func checkCaravanGear(t *testing.T, c *enterworld.Character, catalogs combat.Cat
 	plain := *c
 	plain.MissionInventory = slices.Clone(c.MissionInventory)
 	for i, row := range plain.MissionInventory {
-		want := int64(7)
-		if row.Slot == 6 {
-			want = 5
-		} else if row.Slot == 8 || (row.Slot == 7 && !strings.HasPrefix(row.Codename, "ITEM_CH_SHIELD_")) {
+		want := int64(5)
+		if caravanai.SunRosterEnabled() && row.Slot != 6 {
+			want = 7
+		}
+		if row.Slot == 8 || (row.Slot == 7 && !strings.HasPrefix(row.Codename, "ITEM_CH_SHIELD_")) {
 			want = 0
 		}
 		if strings.HasSuffix(row.Codename, "_C_RARE") != (want > 0 && caravanai.HasSunGear(c.Name)) {
