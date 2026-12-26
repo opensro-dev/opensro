@@ -218,8 +218,7 @@ import {
 	ACADEMY_KIND_GUARDIAN,
 	ACADEMY_KIND_STUDENT,
 	ACADEMY_OPEN_LEVEL,
-	academyJoinLabel,
-	academyRank
+	academyJoinLabel
 } from "@/engine/foundation/gameplay/academy";
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
@@ -488,6 +487,7 @@ import { createQuestDetailsHud, questQuestionKey } from "./hud/quest-details-hud
 import { drawQuestDetailsWindow, type QuestDetailsPaint } from "./hud/quest-details-window";
 import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
+import { drawAcademyPage } from "./hud/academy-window";
 import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
@@ -726,7 +726,6 @@ import { noticeText } from "@/engine/foundation/ui/notice-text";
 import {
 	ACADEMY_HONOR_PANEL,
 	ACADEMY_JUDGE_OPTIONS,
-	academyHonorBadge,
 	academyHonorHeadText,
 	academyHonorPage,
 	academyHonorPages,
@@ -17004,156 +17003,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 				}
 				if ( panel === "Academy" && hudData ) {
-					const admission = beginWindow(),
-						popup = popupGeometry( "Academy" ),
-						[px, py] = popup.frame,
-						[ox, oy] = popup.pane,
-						layout = hudData.windows.ifapprenticeship!;
+					const admission = beginWindow(), popup = popupGeometry( "Academy" );
 					mainPopup( "Academy", popup );
-					const camp = game?.academy,
-						leader = camp?.member ? camp.members?.find( m => m.kind === 0 ) : undefined,
-						assistants = camp?.members?.filter( m => m.kind === 1 ) ?? [],
-						students = camp?.members?.filter( m => m.kind === 2 ) ?? [];
-					const rankKeys = [
-						"",
-						"UIIT_STT_TC_FIRST_STUDENT",
-						"UIIT_STT_TC_STUDENT",
-						"UIIT_STT_TC_SECOND_STUDENT",
-						"UIIT_STT_TC_THIRD_STUDENT",
-						"UIIT_STT_TC_FIRST_GUARDIAN",
-						"UIIT_STT_TC_SECOND_GUARDIAN",
-						"UIIT_STT_TC_GUARDIAN"
-					];
-					for ( const node of authoredPaintOrder( layout ) ) {
-						if ( node.id === 140 || !leader && [ 14, 15, 41, 42, 43, 44, 45, 46 ].includes( node.id ) ) {
-							continue;
-						}
-						if ( node.id === 15 ) {
-							const badge = leader ? academyHonorBadge( camp?.evaluation ) : "";
-							if ( badge ) authoredImage( node, ox, oy, nativeImage( ROOT + badge ) );
-							continue;
-						}
-						if ( node.type === "CIFApprenticeShipSlot" ) {
-							authoredImage( node, ox, oy );
-							const member = node.id < 32 ? assistants[node.id - 30] : students[node.id - 32];
-							if ( member ) {
-								const sx = ox + node.rect[0], sy = oy + node.rect[1], rank = academyRank( member );
-								for ( const child of authoredPaintOrder( hudData.windows.ifapprenticeshipslot! ) ) {
-									if ( child.type === "CIFButton" ) {
-										const slotAction = academySlotAction( camp, member );
-										if ( slotAction ) {
-											const label = hudCopy( slotAction.labelKey );
-											authoredButton(
-												child,
-												sx,
-												sy,
-												"academy-slot-action:" + member.id,
-												label,
-												false
-											);
-											if ( label ) authoredCaption( child, sx, sy, label );
-										}
-										continue;
-									}
-									authoredChrome( child, sx, sy );
-									if ( child.id === 11 ) authoredText( child, sx, sy, member.name );
-									if ( child.id === 13 ) {
-										// Under "Fit window labels" the "80(80)" level runs
-										// past its 19-pixel field into the free room, as a
-										// label does, instead of reading "8...".
-										frameDraw.authoredText( drawFrame, {
-											node: child,
-											ox: sx,
-											oy: sy,
-											value: member.entryLevel + "(" + member.level + ")",
-											label: true
-										} );
-									}
-									if ( child.id === 14 && rank ) {
-										authoredText( child, sx, sy, hudCopy( rankKeys[rank]! ) );
-									}
-									if ( child.id === 10 && rank ) {
-										authoredImage(
-											child,
-											sx,
-											sy,
-											nativeImage( ROOT + "interface/ifcommon/com_icon_level_" + rank + ".ddj" )
-										);
-									}
-									if ( child.id === 20 && member.offline ) {
-										authoredImage(
-											child,
-											sx,
-											sy,
-											nativeImage( ROOT + "interface/party/pt_no_face.ddj" )
-										);
-									}
-								}
-							}
-							continue;
-						}
-						if ( node.id === 61 ) {
-							const r = authoredRect( node, ox, oy ),
-								path = nativeImage( ROOT + "interface/guild/gil_windo02_off.ddj" );
-							image( r, path );
-							if ( camp?.member ) {
-								authoredText(
-									{ ...node, client: [ 70, 7, 0, 0 ] },
-									ox,
-									oy,
-									camp.subject || hudCopy( "UIIT_MSG_GUILD_COMMON_NOTEXIST" )
-								);
-							}
-							continue;
-						}
-						if ( node.type === "CIFButton" ) {
-							const id = node.id === 22 ?
-									"open-window:Academy Matching" :
-									node.id === 20 ?
-									"academy-invite" :
-									node.id === 48 ?
-									"academy-dismiss" :
-									"academy-notice",
-								copy = node.id === 48 ? hudCopy( "UIIT_STT_PARTY_DISSOLVE" ) : hudCopy( node.text ),
-								// 5C5EF0 enables Invite (20), Dismiss (48) and the
-								// notice button for the academy's leader only.
-								disabled = node.id !== 22 &&
-									((id !== "academy-notice" && id !== "academy-dismiss" && id !== "academy-invite") ||
-										!academyIsLeader( camp ));
-							authoredButton( node, ox, oy, id, copy, disabled );
-							if ( copy ) {
-								authoredCaption(
-									disabled ? { ...node, color: tooltipColor( 0xff999999 ) } : node,
-									ox,
-									oy,
-									copy
-								);
-							}
-							continue;
-						}
-						authoredChrome( node, ox, oy );
-						if ( leader ) {
-							if ( node.id === 42 ) {
-								authoredText( { ...node, color: tooltipColor( 0xffffe194 ) }, ox, oy, leader.name );
-							}
-							if ( node.id === 44 ) {
-								// The leader's level, fitted as the members' (above).
-								frameDraw.authoredText( drawFrame, {
-									node,
-									ox,
-									oy,
-									value: leader.entryLevel + "(" + leader.level + ")",
-									label: true
-								} );
-							}
-							if ( node.id === 45 && academyRank( leader ) === 7 ) {
-								authoredText( node, ox, oy, hudCopy( "UIIT_STT_TC_GUARDIAN" ) );
-							}
-							if ( node.id === 46 && leader.offline ) {
-								authoredImage( node, ox, oy, nativeImage( ROOT + "interface/party/pt_no_face.ddj" ) );
-							}
-						}
-					}
+					drawAcademyPage( drawFrame, winDraw, {
+						page: hudData.windows.ifapprenticeship!,
+						slot: hudData.windows.ifapprenticeshipslot!,
+						pane: popup.pane,
+						camp: game?.academy
+					} );
 					endWindow( admission );
 				}
 				if ( panel === "Party" && hudData ) {
