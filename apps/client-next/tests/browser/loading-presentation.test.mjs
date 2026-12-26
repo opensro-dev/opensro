@@ -26,6 +26,7 @@ test(
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 					{ createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 				const assets = createAssets();
+				assets.textureFeatures( [] );
 				let scene, draws = 0, variants = 0;
 				const ui = createUi( {
 					assets,
@@ -66,7 +67,7 @@ test(
 						now,
 						progress: semantics?.loadingProgress,
 						background: scene.quads[1]?.texture,
-						gauge: scene.quads.find( q => q.texture.endsWith( "gauge_loading.png" ) )?.uv[2],
+						gauge: scene.quads.find( q => q.texture.endsWith( "gauge_loading.texture" ) )?.uv[2],
 						variants,
 						draws
 					} );
@@ -104,7 +105,8 @@ test(
 			await writeFile( "temp/artifacts/loading-presentation/transition.json", JSON.stringify( result, null, 2 ) );
 			assert.deepEqual( result.slice( 0, 6 ).map( r => r.progress ), [ 0, .4, .4, .7, 1, 1 ] );
 			assert.equal( new Set( result.slice( 0, 6 ).map( r => r.background ) ).size, 1 );
-			assert.equal( result[5].variants, 1 );
+			// One variant for this load, one drawn ahead for the next.
+			assert.equal( result[5].variants, 2 );
 			assert.equal( result[5].gauge, 1 );
 			assert.equal( result[6].gauge, undefined );
 			assert.equal( result[7].gauge, 0 );
@@ -152,7 +154,7 @@ test( "real startup shows stage status and full progress before hiding its overl
 		assert.ok( samples.some( s => /Loading scene|Loading textures|Preparing scene graphics/.test( s.detail ) ) );
 		assert.ok( samples.some( s => s.active === "true" && Number( s.progress ) === 1 ) );
 		assert.equal( samples.at( -1 ).progress, "1" );
-		assert.equal( samples.at( -1 ).detail, "Ready" );
+		assert.match( samples.at( -1 ).detail, /^Ready/ );
 		const active = samples.filter( s => s.active === "true" && s.progress !== "" ).map( s => Number( s.progress ) );
 		for ( let i = 1; i < active.length; i++ ) assert.ok( active[i] >= active[i - 1] );
 	} finally {
@@ -182,6 +184,7 @@ test( "world resource admission uses native loading artwork after frontend hando
 				} ]
 			) {
 				const assets = createAssets();
+				assets.textureFeatures( [] );
 				let scene;
 				const ui = createUi( {
 					assets,
@@ -209,14 +212,16 @@ test( "world resource admission uses native loading artwork after frontend hando
 					const pending = ui.step( state, 10 );
 					rows.push( {
 						art: scene.quads.some( q => q.texture.includes( "/interface/loading/" ) ),
-						gauge: scene.quads.find( q => q.texture.endsWith( "gauge_loading.png" ) )?.uv[2],
+						gauge: scene.quads.find( q => q.texture.endsWith( "gauge_loading.texture" ) )?.uv[2],
 						logout: pending?.controls?.some( c => c.id === "logout" ) ?? false
 					} );
 					state.worldReady = true;
 					ui.step( state, 20 );
-					rows.push( { full: scene.quads.find( q => q.texture.endsWith( "gauge_loading.png" ) )?.uv[2] } );
+					rows.push( {
+						full: scene.quads.find( q => q.texture.endsWith( "gauge_loading.texture" ) )?.uv[2]
+					} );
 					ui.step( state, 121 );
-					rows.push( { retired: !scene.quads.some( q => q.texture.endsWith( "gauge_loading.png" ) ) } );
+					rows.push( { retired: !scene.quads.some( q => q.texture.endsWith( "gauge_loading.texture" ) ) } );
 				} finally {
 					ui.dispose();
 					assets.dispose();

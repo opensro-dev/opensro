@@ -53,6 +53,7 @@ test( "published movement, Manyang and Jangan ambience WAVs decode intact throug
 		const result = await page.evaluate( async paths => {
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 			const assets = createAssets(), context = new AudioContext(), rows = [];
+			assets.textureFeatures( [] );
 			try {
 				for ( const path of paths ) {
 					const id = assets.request( new URL( path, location.origin ).href, 4 << 20 );

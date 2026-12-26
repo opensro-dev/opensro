@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ARTIFACT_DIRECTORY = "temp/artifacts/hidpi-hud";
 const ADMISSION_TIMEOUT_MS = 30000;
@@ -28,7 +29,7 @@ test( "Retina HUD keeps native logical size and blocks inventory clicks", { time
 	try {
 		await mkdir( ARTIFACT_DIRECTORY, { recursive: true } );
 		await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-		const fixture = await page.evaluateHandle( async () => {
+		const fixture = await page.evaluateHandle( async levelCap => {
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 			const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -39,6 +40,7 @@ test( "Retina HUD keeps native logical size and blocks inventory clicks", { time
 			style.textContent = "body{overflow:hidden}canvas{display:block;width:100vw;height:100vh}";
 			document.head.append( style );
 			const renderer = createRenderer( canvas ), assets = createAssets();
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene, semantics;
 			const worldClicks = [];
 			const ui = createUi( {
@@ -66,6 +68,7 @@ test( "Retina HUD keeps native logical size and blocks inventory clicks", { time
 				frontend: { phase: "world" },
 				session: { phase: "world", revision: 1, character: "Retina fixture" },
 				gameplay: {
+					levelCap,
 					localGid: 7,
 					inventory: [],
 					inventorySlotCount: 45,
@@ -120,7 +123,7 @@ test( "Retina HUD keeps native logical size and blocks inventory clicks", { time
 					renderer.dispose();
 				}
 			};
-		} );
+		}, configuredLevelCap() );
 		try {
 			const deadline = Date.now() + ADMISSION_TIMEOUT_MS;
 			let report;
@@ -137,9 +140,12 @@ test( "Retina HUD keeps native logical size and blocks inventory clicks", { time
 			assert.ok( report.slot );
 			const slot = await page.locator( '[data-ui-id="slot:13"]' ).boundingBox();
 			assert.ok( slot );
-			for ( const [index, value] of [ slot.x, slot.y, slot.width, slot.height ].entries() ) {
-				assert.ok( Math.abs( value - report.slot[index] ) < .1 );
-			}
+			// A bag cell takes the pointer up to its neighbours (hitRect), so
+			// its button is larger than the drawn slot, around the same centre.
+			const [x, y, width, height] = report.slot;
+			assert.ok( Math.abs( slot.x + slot.width / 2 - x - width / 2 ) < .1 );
+			assert.ok( Math.abs( slot.y + slot.height / 2 - y - height / 2 ) < .1 );
+			assert.ok( slot.width >= width && slot.height >= height );
 			const inside = [ slot.x + slot.width / 2, slot.y + slot.height / 2 ];
 			assert.equal( await fixture.evaluate( ( owner, point ) => owner.blocked( point ), inside ), true );
 			await page.mouse.click( inside[0], inside[1] );

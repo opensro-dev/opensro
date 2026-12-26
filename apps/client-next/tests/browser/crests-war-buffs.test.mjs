@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test( "crests decode through the asset worker and retained local timers advance", { timeout: 90000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
 	try {
@@ -25,7 +26,7 @@ test( "crests decode through the asset worker and retained local timers advance"
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			localStorage.removeItem( "sro:v1150:game-options:1" );
 			const entry = Array.from( document.scripts ).find( s =>
 				s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
@@ -40,12 +41,13 @@ test( "crests decode through the asset worker and retained local timers advance"
 				requests = [],
 				commands = [],
 				renderer = createRenderer( document.querySelector( "canvas" ) );
+			ownedAssets.textureFeatures( await renderer.textureFeatures() );
 			let scene = null;
 			const assets = {
 				...ownedAssets,
-				request( url, limit, decode ) {
+				request( url, ...rest ) {
 					requests.push( url );
-					return ownedAssets.request( url, limit, decode );
+					return ownedAssets.request( url, ...rest );
 				}
 			};
 			let platform;
@@ -86,6 +88,7 @@ test( "crests decode through the asset worker and retained local timers advance"
 					characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 				},
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					inventory: [],
 					inventorySlotCount: 45,
@@ -179,7 +182,7 @@ test( "crests decode through the asset worker and retained local timers advance"
 			state.gameplay.cosWindows = flagFixture.cosTimer;
 			state.gameplay.vitals.push( { gid: 2, hp: 50, mp: 80, abnormal: 16 } );
 			flagFixture.draw();
-		} );
+		}, configuredLevelCap() );
 
 		await page.waitForFunction(
 			() => {
@@ -206,7 +209,7 @@ test( "crests decode through the asset worker and retained local timers advance"
 		await page.screenshot( { path: "temp/artifacts/crests-war-buffs/buff-tooltip.png" } );
 		assert.deepEqual(
 			await page.evaluate( () =>
-				flagFixture.scene.quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) ).map( q =>
+				flagFixture.scene.quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) ).map( q =>
 					q.sampling
 				)
 			),
@@ -214,7 +217,7 @@ test( "crests decode through the asset worker and retained local timers advance"
 		);
 		assert.deepEqual(
 			await page.evaluate( () =>
-				flagFixture.scene.quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) ).map( q =>
+				flagFixture.scene.quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) ).map( q =>
 					q.color[3]
 				)
 			),
@@ -335,7 +338,7 @@ test( "crests decode through the asset worker and retained local timers advance"
 		await page.screenshot( { path: "temp/artifacts/crests-war-buffs/speed-scroll-tooltip.png" } );
 		assert.deepEqual(
 			await page.evaluate( () =>
-				flagFixture.scene.quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) ).map( q =>
+				flagFixture.scene.quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) ).map( q =>
 					q.color[3]
 				)
 			),

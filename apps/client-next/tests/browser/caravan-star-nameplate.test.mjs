@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test( "a rostered 5-star transport carries its mark in the browser", { timeout: 120000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
@@ -31,7 +32,7 @@ test( "a rostered 5-star transport carries its mark in the browser", { timeout: 
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		const proof = await page.evaluate( async () => {
+		const proof = await page.evaluate( async levelCap => {
 			const boot = Array.from( document.scripts ).find(
 				s => s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 			);
@@ -84,17 +85,15 @@ test( "a rostered 5-star transport carries its mark in the browser", { timeout: 
 			const mark = overheadLayout( transport, local, game, options ).caravanMark;
 			const unmarked = overheadLayout( transport, local, { ...game, caravanStars: [] }, options ).caravanMark;
 
-			// The mark's art loads through the asset owner as an image.
+			// The mark's art is published and decodes.
+			const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
+			const art = await publishedBitmap( mark.path );
+			const canvas = document.querySelector( "canvas" ), renderer = createRenderer( canvas );
 			const assets = createAssets();
-			const id = assets.request( new URL( mark.path, location.origin ).href, 4 * 1024 * 1024, "png" );
-			let art = null;
-			for ( let i = 0; i < 600 && !art; i++ ) {
-				art = assets.take( id );
-				if ( !art ) await new Promise( requestAnimationFrame );
-			}
+			assets.textureFeatures( await renderer.textureFeatures() );
 
 			// The production UI paints the transport's name board.
-			const canvas = document.querySelector( "canvas" ), renderer = createRenderer( canvas ), scenes = [];
+			const scenes = [];
 			const ui = createUi( {
 				assets,
 				commands: () => {},
@@ -124,6 +123,7 @@ test( "a rostered 5-star transport carries its mark in the browser", { timeout: 
 				frontend: null,
 				session: { phase: "world", revision: 3, character: "Fixture" },
 				gameplay: {
+					levelCap,
 					revision: 1,
 					localGid: 1,
 					pose: { regionId: 0x271b, x: 900, y: 0, z: 900, angle: 0 },
@@ -153,16 +153,16 @@ test( "a rostered 5-star transport carries its mark in the browser", { timeout: 
 				gids: stars.gids(),
 				mark,
 				unmarked,
-				art: art && { kind: art.kind, width: art.image?.width, height: art.image?.height },
+				art: { width: art.width, height: art.height },
 				board
 			};
-		} );
+		}, configuredLevelCap() );
 		assert.deepEqual( proof.gids, [ 9 ] );
 		assert.ok( proof.mark, "the rostered transport is marked" );
-		assert.match( proof.mark.path, /com_star\.png$/ );
+		assert.match( proof.mark.path, /com_star\.texture$/ );
 		assert.deepEqual( proof.mark.tint, [ 250 / 255, 72 / 255, 72 / 255, 1 ] );
 		assert.equal( proof.unmarked, null, "an empty roster marks nothing" );
-		assert.deepEqual( proof.art, { kind: "image", width: 12, height: 12 }, "the star art loads in the browser" );
+		assert.deepEqual( proof.art, { width: 12, height: 12 }, "the star art loads in the browser" );
 		assert.ok( proof.board > 0, "the transport's name board paints in the browser" );
 		assert.deepEqual( errors, [] );
 	} finally {

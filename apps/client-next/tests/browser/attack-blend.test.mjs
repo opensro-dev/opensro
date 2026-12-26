@@ -28,6 +28,7 @@ test( "production attack rig blends across natural completion, with abrupt idle 
 				canvas = document.createElement( "canvas" ),
 				renderer = createRenderer( canvas ),
 				copy = document.createElement( "canvas" );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			copy.width = copy.height = 256;
 			const ctx = copy.getContext( "2d" );
 			const path = "/assets/char/china/chinaman_adventurer.glb",

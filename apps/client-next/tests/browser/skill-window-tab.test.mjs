@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 /*
 ================
@@ -34,7 +35,7 @@ test(
 			await page.waitForFunction( () =>
 				document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 			);
-			await page.evaluate( async () => {
+			await page.evaluate( async levelCap => {
 				const boot = Array.from( document.scripts ).find(
 					s => s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 				);
@@ -49,6 +50,7 @@ test(
 					renderer = createRenderer( canvas ),
 					assets = createAssets(),
 					commands = [];
+				assets.textureFeatures( await renderer.textureFeatures() );
 				let scene = null, semantics = null;
 				const skill = {
 					id: 3,
@@ -70,6 +72,7 @@ test(
 				const state = {
 					session: { phase: "world", revision: 1, character: "Fixture" },
 					gameplay: {
+						levelCap,
 						localGid: 1,
 						skills: [ 3 ],
 						skillCatalog: [ skill ],
@@ -155,7 +158,7 @@ test(
 					semantics: () => semantics
 				};
 				await settle();
-			} );
+			}, configuredLevelCap() );
 
 			const openAndRead = async () =>
 				page.evaluate( async () => {

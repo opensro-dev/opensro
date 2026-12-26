@@ -35,6 +35,7 @@ test( "native loading and failure screens cover reload, roster and frontend fail
 			canvas.style.height = "100vh";
 			canvas.style.display = "block";
 			const renderer = createRenderer( canvas ), assets = createAssets();
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene, semantics;
 			const ui = createUi( {
 				assets,
@@ -129,7 +130,7 @@ test( "native loading and failure screens cover reload, roster and frontend fail
 					assert.equal( row.loadingError, "Scene resource unavailable" );
 					assert.ok( row.textures.some( path => path.includes( "/messagebox/" ) ) );
 				} else {
-					assert.ok( row.textures.some( path => path.endsWith( "gauge_loading.png" ) ) );
+					assert.ok( row.textures.some( path => path.endsWith( "gauge_loading.texture" ) ) );
 					assert.equal( row.controls.length, 0 );
 				}
 				await page.screenshot( { path: `${directory}/${name}.png` } );

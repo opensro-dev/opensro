@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test(
 	"F1 potion labels and keyboard activation follow authoritative inventory repairs",
@@ -24,7 +25,7 @@ test(
 			await page.waitForFunction( () =>
 				document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 			);
-			await page.evaluate( async () => {
+			await page.evaluate( async levelCap => {
 				(await import( "/src/bootstrap.ts" )).runtime.dispose();
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 					{ createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
@@ -38,6 +39,7 @@ test(
 					commands = [],
 					frames = [],
 					g = createGameplay( f => frames.push( f ) );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				g.bootstrap( {
 					inventorySlotCount: 58,
 					equipmentSlotCount: 13,
@@ -54,21 +56,21 @@ test(
 							typeFlags: 0x8ec,
 							name: "HP potion",
 							icon: "item/etc/hp_potion_01.ddj",
-							nativeFields: { itemParam1_29c: 100 }
+							nativeFields: { itemParam1_29c: 100, maxStack: 50 }
 						},
 						{
 							refObjId: 2,
 							typeFlags: 0x10ec,
 							name: "MP potion",
 							icon: "item/etc/mp_potion_01.ddj",
-							nativeFields: { itemParam3_2a4: 100 }
+							nativeFields: { itemParam3_2a4: 100, maxStack: 50 }
 						},
 						{
 							refObjId: 3,
 							typeFlags: 0x10ec,
 							name: "Large MP potion",
 							icon: "item/etc/mp_potion_02.ddj",
-							nativeFields: { itemParam3_2a4: 500 }
+							nativeFields: { itemParam3_2a4: 500, maxStack: 50 }
 						},
 						{ refObjId: 4, typeFlags: 0x6c, name: "Return scroll" }
 					],
@@ -108,7 +110,7 @@ test(
 				);
 				const state = {
 					session: { phase: "world", revision: 1, character: "Fixture" },
-					gameplay: g.take(),
+					gameplay: { ...g.take(), levelCap },
 					entities: [],
 					width: 1200,
 					height: 900,
@@ -130,7 +132,7 @@ test(
 					},
 					receive( opcode, payload ) {
 						g.receive( { opcode, payload: Uint8Array.from( payload ) }, performance.now() );
-						state.gameplay = g.take();
+						state.gameplay = { ...g.take(), levelCap };
 						this.draw();
 					},
 					dispose() {
@@ -142,7 +144,7 @@ test(
 					}
 				};
 				quickslotFixture.draw();
-			} );
+			}, configuredLevelCap() );
 			await page.waitForFunction( () => {
 				quickslotFixture.draw();
 				return quickslotFixture.semantics?.controls.some( c => c.id === "hotbar:10" );

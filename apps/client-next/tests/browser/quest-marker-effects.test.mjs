@@ -31,6 +31,7 @@ test(
 				const assets = createAssets(), canvas = document.createElement( "canvas" );
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				const effects = createCharacterEffects(
 					assets,
 					location.origin,

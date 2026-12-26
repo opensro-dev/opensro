@@ -31,6 +31,7 @@ test( "both published SCT_MOVER models render distinct hover, flight and attack 
 				renderer = createRenderer( canvas ),
 				assets = createAssets(),
 				resources = createCharacterResources( assets, renderer, location.origin );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			const readback = document.createElement( "canvas" );
 			readback.width = readback.height = 256;
 			const context = readback.getContext( "2d" );
