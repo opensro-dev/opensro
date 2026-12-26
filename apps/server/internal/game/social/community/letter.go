@@ -294,9 +294,11 @@ func MailboxListEntries(mailbox []enterworld.LetterRecord) []LetterListEntry {
 // result-1 bodies. The
 // send handler additionally pushes the pinned 0x3F9A case-8 event to the
 // RECIPIENT's live session when presence resolves one - AFTER the mailbox
-// door returned (never inside the store lock); an offline recipient is
-// served by their next enter-world's 0xB3CD seed.
-func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
+// door returned (never inside the store lock), in the order the letters
+// were stored (mailroom.go); an offline recipient is served by their next
+// enter-world's 0xB3CD seed.
+func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) *Mailroom {
+	room := &Mailroom{deps: deps, presence: presence}
 	hub.Handle(OpLetterSendRequest, func(s *transport.Session, opcode uint16, payload []byte) {
 		sender, divisionID, bound := enterworld.SessionCharacter(deps, s)
 		if !bound {
@@ -308,6 +310,8 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		if restriction.Report(s, transport.CommandRestrictionChat) {
 			return
 		}
+		room.mu.Lock()
+		defer room.mu.Unlock()
 		outcome := HandleLetterSend(deps, divisionID, sender, payload, time.Now())
 		if outcome.Refusal != "" {
 			if outcome.AckPayload != nil {
@@ -317,9 +321,7 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 			return
 		}
 		_ = s.Send(OpLetterSendAckAnswer, outcome.AckPayload)
-		if peer, online := presenceSession(presence, divisionID, outcome.RecipientName); online {
-			_ = peer.Send(OpFriendLetterEventPush, outcome.RecipientPushPayload)
-		}
+		room.notify(divisionID, outcome.RecipientName, outcome.RecipientPushPayload)
 		log.Debugf("community: letter from %s delivered to %s's mailbox", sender.Name, outcome.RecipientName)
 	})
 	hub.Handle(OpGroupLetterSendRequest, func(s *transport.Session, opcode uint16, payload []byte) {
@@ -334,6 +336,8 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		if restriction.Report(s, transport.CommandRestrictionChat) {
 			return
 		}
+		room.mu.Lock()
+		defer room.mu.Unlock()
 		outcome := HandleGroupLetterSend(deps, divisionID, sender, payload, time.Now())
 		if outcome.Refusal != "" {
 			if outcome.AckPayload != nil {
@@ -344,9 +348,7 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		}
 		_ = s.Send(OpGroupLetterSendAnswer, outcome.AckPayload)
 		for _, delivery := range outcome.Deliveries {
-			if peer, online := presenceSession(presence, divisionID, delivery.RecipientName); online {
-				_ = peer.Send(OpFriendLetterEventPush, delivery.PushPayload)
-			}
+			room.notify(divisionID, delivery.RecipientName, delivery.PushPayload)
 		}
 		log.Debugf("community: group letter from %s delivered to %d mailbox(es)", sender.Name, len(outcome.Deliveries))
 	})
@@ -375,4 +377,5 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		}
 		_ = s.Send(OpLetterDeleteAckAnswer, outcome.AnswerPayload)
 	})
+	return room
 }

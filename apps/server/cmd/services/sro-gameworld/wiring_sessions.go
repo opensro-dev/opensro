@@ -49,8 +49,22 @@ func (game *gameplayPlane) installSessionLifecycle(hub *transport.Hub, authority
 		game.worldBound(hub, authorityStore, session, divisionID, character)
 	}
 	// The entry batch carries the 0x32C4 seed: the guild lane records the
-	// block in the same order as the send (guild/baseline.go).
-	game.deps.PublishEntry = guild.EntryPublisher(func() domain.GuildStore { return game.deps.Guilds })
+	// block in the same order as the send (guild/baseline.go). A resumed
+	// session is bound already, so its mailbox is sent again behind the
+	// batch (community/mailroom.go).
+	publishGuildEntry := guild.EntryPublisher(func() domain.GuildStore { return game.deps.Guilds })
+	game.deps.PublishEntry = func(
+		session *transport.Session,
+		divisionID string,
+		character *enterworld.Character,
+		send func() error,
+	) error {
+		if err := publishGuildEntry(session, divisionID, character, send); err != nil {
+			return err
+		}
+		game.mailroom.Relist(session, divisionID, character)
+		return nil
+	}
 	hub.OnSessionClose(func(session *transport.Session, cause error) {
 		game.sessionClosed(session, cause, authorityStore)
 		guild.ForgetSession(session)
@@ -114,6 +128,7 @@ func (game *gameplayPlane) worldBound(
 	game.items.BindRecoverySession(divisionID, character, session.ID)
 	game.movement.WorldBound(session, divisionID, character)
 	community.FriendWorldBound(game.deps, game.presence, divisionID, character)
+	game.mailroom.Relist(session, divisionID, character)
 	// #1689 (port-only): a rename applied at login is announced to the
 	// character's online friends and guild members, once.
 	community.RenameNoticeWorldBound(game.deps, game.presence, divisionID, character)
