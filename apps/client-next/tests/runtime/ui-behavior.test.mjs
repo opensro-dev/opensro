@@ -1482,11 +1482,11 @@ test("a cold System window admits its frame, buttons and input together after th
 		for ( let t = 0; t < 1200; t += 100 ) scene = f.ui.step( f.state, t ) ?? scene;
 		f.ui.event( { kind: "key", code: "Escape" } );
 		scene = f.ui.step( f.state, 1300 ) ?? scene;
-		assert.ok( !scene.controls.some( c => c.id === "system-drag" || c.id === "open-window:Option" ) );
+		assert.ok( !scene.controls.some( c => c.id === "window-drag:System" || c.id === "open-window:Option" ) );
 		assert.ok( !f.hasText( "Restart" ) );
 		blocked = false;
 		for ( let t = 1400; t < 1800; t += 100 ) scene = f.ui.step( f.state, t ) ?? scene;
-		assert.ok( scene.controls.some( c => c.id === "system-drag" ) );
+		assert.ok( scene.controls.some( c => c.id === "window-drag:System" ) );
 		assert.equal(
 			scene.controls.filter( c =>
 				[ "open-window:Option", "open-window:Game Guide", "system-restart", "system-exit" ].includes( c.id )
@@ -2481,14 +2481,44 @@ test("modal admission retires a captured System title drag before its handler ru
 		for ( let t = 0; t < 1000; t += 100 ) f.ui.step( f.state, t );
 		f.ui.event( { kind: "key", code: "Escape" } );
 		let scene = f.ui.step( { ...f.state }, 1100 );
-		const start = scene.controls.find( c => c.id === "system-drag" ).rect;
+		const start = scene.controls.find( c => c.id === "window-drag:System" ).rect;
 		const modal = { ...f.state, gameplay: { ...f.state.gameplay, social: { invitation: { type: 1, gid: 1 } } } };
 		f.ui.step( modal, 1200 );
-		f.ui.event( { kind: "drag", id: "system-drag", dx: 100, dy: 100 } );
+		f.ui.event( { kind: "drag", id: "window-drag:System", dx: 100, dy: 100 } );
 		scene = f.ui.step( f.state, 1300 );
-		assert.deepEqual( scene.controls.find( c => c.id === "system-drag" ).rect, start );
+		assert.deepEqual( scene.controls.find( c => c.id === "window-drag:System" ).rect, start );
 	} finally {
 		f.dispose();
+	}
+});
+
+test("a drag still captured when its window closes does not move it", () => {
+	for ( const panel of [ "System", "Party Matching" ] ) {
+		const f = uiFixture(), id = "window-drag:" + panel;
+		const open = { kind: "activate", id: "open-window:" + panel };
+		let now = 0, scene;
+		const settle = () => {
+			for ( let i = 0; i < 12; i++ ) scene = f.ui.step( f.state, now += 100 ) ?? scene;
+			return scene.controls.find( c => c.id === id )?.rect;
+		};
+		try {
+			settle();
+			f.ui.event( open );
+			const start = settle();
+			f.ui.event( { kind: "drag", id, dx: 24, dy: 18 } );
+			const placed = settle();
+			assert.deepEqual( placed, [ start[0] + 24, start[1] + 18, start[2], start[3] ], panel );
+			// Escape closes the window; its title is still published until the next step.
+			f.ui.event( { kind: "key", code: "Escape" } );
+			f.ui.event( { kind: "drag", id, dx: 60, dy: 40 } );
+			assert.equal( settle(), undefined, panel );
+			f.ui.event( open );
+			assert.deepEqual( settle(), placed, panel );
+			f.ui.event( { kind: "drag", id, dx: 5, dy: 0 } );
+			assert.equal( settle()[0], placed[0] + 5, panel + " drags again once drawn" );
+		} finally {
+			f.dispose();
+		}
 	}
 });
 
@@ -2499,17 +2529,17 @@ test("System menu render clamps a stored corner back on screen when the viewport
 		f.ui.event( { kind: "key", code: "Escape" } );
 		let scene = f.ui.step( f.state, 1100 );
 		// Park the menu in the bottom-right corner of the 1600x900 viewport.
-		f.ui.event( { kind: "drag", id: "system-drag", dx: 5000, dy: 5000 } );
+		f.ui.event( { kind: "drag", id: "window-drag:System", dx: 5000, dy: 5000 } );
 		scene = f.ui.step( f.state, 1200 );
 		assert.deepEqual(
-			scene.controls.find( c => c.id === "system-drag" ).rect,
+			scene.controls.find( c => c.id === "window-drag:System" ).rect,
 			[ 1600 - 214 + 10, 900 - SYSTEM_MENU_HEIGHT, 193, 34 ]
 		);
 		// Shrink the window: the stored corner is outside the new viewport, so
 		// the render clamps it back instead of stranding the menu off screen.
 		scene = f.ui.step( { ...f.state, width: 800, height: 600 }, 1300 );
 		assert.deepEqual(
-			scene.controls.find( c => c.id === "system-drag" ).rect,
+			scene.controls.find( c => c.id === "window-drag:System" ).rect,
 			[ 800 - 214 + 10, 600 - SYSTEM_MENU_HEIGHT, 193, 34 ]
 		);
 	} finally {

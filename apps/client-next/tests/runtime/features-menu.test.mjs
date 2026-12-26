@@ -119,11 +119,18 @@ test("the Escape menu is the native four rows plus Experimental", () => {
 	);
 	layout.GDR_SYSTEM_FRAME = { id: 0, text: "GDR_SYSTEM_FRAME", size: [ 214, 212 ], rect: [ 0, 0, 214, 212 ] };
 	layout.GDR_SYSTEM_BGTILE = { id: 0, text: "GDR_SYSTEM_BGTILE", size: [ 214, 146 ], rect: [ 0, 0, 214, 146 ] };
-	const menu = systemMenu( layout, 0, 0 );
+	const menu = systemMenu( layout );
 	// Customer support (12) never stands.
-	assert.deepEqual( menu.buttons.map( button => button.id ), [ 10, 15, 11, 13, 14 ] );
-	assert.deepEqual( menu.buttons.map( button => button.rect[1] ), [ 58, 92, 126, 160, 194 ] );
-	assert.equal( menu.frame[3], SYSTEM_MENU_HEIGHT );
+	assert.deepEqual( menu.buttons.map( button => button.row ), [
+		"option",
+		"experimental",
+		"guide",
+		"restart",
+		"exit"
+	] );
+	assert.deepEqual( menu.buttons.map( button => button.node.id ), [ 10, 10, 11, 13, 14 ] );
+	assert.deepEqual( menu.buttons.map( button => button.node.rect[1] ), [ 58, 92, 126, 160, 194 ] );
+	assert.equal( menu.frame.rect[3], SYSTEM_MENU_HEIGHT );
 });
 
 test("the production Escape menu carries no port-only row", t => {
