@@ -33,6 +33,8 @@ test( "native helper assets render, loop, follow their owner and disappear with 
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas );
 			assets.textureFeatures( await renderer.textureFeatures() );
+			const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+			await effectsReady( renderer );
 			const effects = createCharacterEffects( assets, location.origin, () => {}, createPresentationRandom( 1 ) );
 			const models = new Set(), jobs = new Map();
 			const body = {

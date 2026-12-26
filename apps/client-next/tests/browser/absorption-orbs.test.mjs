@@ -27,6 +27,8 @@ test(
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas ), output = document.createElement( "canvas" );
 				assets.textureFeatures( await renderer.textureFeatures() );
+				const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+				await effectsReady( renderer );
 				output.width = output.height = 192;
 				const context = output.getContext( "2d" );
 				const rows = [];
