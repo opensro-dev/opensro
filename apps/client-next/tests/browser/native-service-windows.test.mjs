@@ -15,6 +15,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { assertNativeStretchRaster } from "./stretch-raster.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
+
+// How many frames a window may wait for its art.
+const ADMISSION_FRAMES = 600;
 
 test( "native service windows admit assets and preserve typed transactions", { timeout: 120000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
@@ -27,7 +31,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -37,6 +41,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			const assets = createAssets(),
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let semantics, scene;
 			const ui = createUi( {
 				assets,
@@ -83,6 +88,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			const state = {
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					target: 2,
 					inventorySlotCount: 45,
@@ -202,7 +208,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			};
 			serviceFixture.draw();
 			ui.event( { kind: "activate", id: "open-window:Shop" } );
-		} );
+		}, configuredLevelCap() );
 		await mkdir( "temp/artifacts/native-service-windows", { recursive: true } );
 		for ( const panel of [ "Shop", "Guild", "Alchemy", "COS inventory" ] ) {
 			await page.evaluate(
@@ -308,11 +314,15 @@ test( "native service windows admit assets and preserve typed transactions", { t
 		);
 		// A store offer dragged onto a bag slot opens the purchase box a click
 		// opens (59B1D0); dropped anywhere else it does nothing.
+		await page.evaluate( () => serviceFixture.event( { kind: "activate", id: "open-window:Shop" } ) );
+		await page.waitForFunction( () => {
+			serviceFixture.draw();
+			return !serviceFixture.stats().windowMissing.length &&
+				serviceFixture.semantics.controls.some( c => c.id === "shop-offer:0" );
+		} );
 		const dragOffer = onBag =>
-			page.evaluate( bag => {
+			page.evaluate( async ( [bag, frames] ) => {
 				const f = serviceFixture;
-				f.event( { kind: "activate", id: "open-window:Shop" } );
-				f.draw();
 				const target = f.semantics.controls.find( c => c.id === "slot:20" ).rect;
 				const sent = f.commands.length;
 				f.event( { kind: "drag", id: "shop-offer:0", dx: 1, dy: 1 } );
@@ -324,11 +334,16 @@ test( "native service windows admit assets and preserve typed transactions", { t
 					y: bag ? target[1] + 16 : 2
 				} );
 				f.draw();
+				// The box shows once its own art is admitted.
+				for ( let i = 0; i < frames && f.stats().windowMissing.length; i++ ) {
+					await new Promise( requestAnimationFrame );
+					f.draw();
+				}
 				return {
 					dialog: f.semantics.controls.some( c => c.id === "shop-trade" ),
 					sent: f.commands.slice( sent ).filter( c => c.command?.kind === "shop-buy" ).length
 				};
-			}, onBag );
+			}, [ onBag, ADMISSION_FRAMES ] );
 		assert.deepEqual( await dragOffer( false ), { dialog: false, sent: 0 }, "a drop off the bag buys nothing" );
 		assert.deepEqual( await dragOffer( true ), { dialog: true, sent: 0 }, "a drop on the bag asks the quantity" );
 		await page.evaluate( () => {

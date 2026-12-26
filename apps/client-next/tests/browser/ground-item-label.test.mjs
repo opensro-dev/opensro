@@ -13,12 +13,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test( "production drop names retain native backing and centered glyphs on the GPU", { timeout: 45000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
 	try {
 		await holdProbeRuntime( page );
 		await page.goto( CLIENT_NEXT_BASE_URL );
-		const result = await page.evaluate( async () => {
+		const result = await page.evaluate( async levelCap => {
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
 				{ createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 				{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
@@ -26,6 +27,7 @@ test( "production drop names retain native backing and centered glyphs on the GP
 			const canvas = document.createElement( "canvas" ),
 				renderer = createRenderer( canvas ),
 				assets = createAssets();
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene;
 			const ui = createUi( {
 				assets,
@@ -49,7 +51,14 @@ test( "production drop names retain native backing and centered glyphs on the GP
 			};
 			const state = {
 				session: { phase: "world", revision: 1, character: "Player" },
-				gameplay: { localGid: 1, pose: { ...entity, angle: 0 }, vitals: [], inventory: [], target: 0 },
+				gameplay: {
+					levelCap,
+					localGid: 1,
+					pose: { ...entity, angle: 0 },
+					vitals: [],
+					inventory: [],
+					target: 0
+				},
 				entities: [ entity, {
 					...entity,
 					gid: 123,
@@ -156,7 +165,7 @@ test( "production drop names retain native backing and centered glyphs on the GP
 				assets.dispose();
 				renderer.dispose();
 			}
-		} );
+		}, configuredLevelCap() );
 		await mkdir( "temp/artifacts/drop-label-audit", { recursive: true } );
 		await writeFile(
 			"temp/artifacts/drop-label-audit/observed.json",

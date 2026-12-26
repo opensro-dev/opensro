@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ARTIFACT_DIRECTORY = "temp/artifacts/responsive-hud";
 const ADMISSION_TIMEOUT_MS = 30000;
@@ -106,7 +107,7 @@ leader, seven members with live entities, and the local player.
 ================
 */
 async function openFixture( page ) {
-	return await page.evaluateHandle( async () => {
+	return await page.evaluateHandle( async levelCap => {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 		const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 		const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -118,19 +119,20 @@ async function openFixture( page ) {
 		style.textContent = "body{overflow:hidden}canvas{display:block;width:100vw;height:100vh}";
 		document.head.append( style );
 		const renderer = createRenderer( canvas ), assets = createAssets();
+		assets.textureFeatures( await renderer.textureFeatures() );
 		let scene, semantics;
 		const commands = [];
-		const ui = createUi(
+		const ui = createUi( {
 			assets,
-			command => commands.push( command ),
-			value => {
+			commands: command => commands.push( command ),
+			publish: value => {
 				scene = value;
 				renderer.setUi( value );
 			},
-			( id, image ) => renderer.setUiTexture( id, image ),
-			location.origin,
-			"https://fixture.invalid"
-		);
+			texture: ( id, image ) => renderer.setUiTexture( id, image ),
+			base: location.origin,
+			apiBase: "https://fixture.invalid"
+		} );
 		const platform = createPlatform(
 			canvas,
 			document.createElement( "output" ),
@@ -176,6 +178,7 @@ async function openFixture( page ) {
 			frontend: { phase: "world" },
 			session: { phase: "world", revision: 1, character: self.name },
 			gameplay: {
+				levelCap,
 				social: { ...emptySocial( self.name ), self: 7, leader: 11, members },
 				localGid: 7,
 				notices: [],
@@ -239,7 +242,7 @@ async function openFixture( page ) {
 				renderer.dispose();
 			}
 		};
-	} );
+	}, configuredLevelCap() );
 }
 
 for ( const touch of [ false, true ] ) {

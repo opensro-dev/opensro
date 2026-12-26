@@ -25,6 +25,7 @@ test( "published cosmetic equip and unequip change pixels through the live prese
 			const assets = createAssets(), canvas = document.createElement( "canvas" );
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas, random );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let actors = [];
 			const presenter = createCharacterPresentation( {
 				assets,

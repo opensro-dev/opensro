@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test( "repair hammer consumes pickup, modifier clicks and right-button equipment use", {
 	timeout: 90000
@@ -24,7 +25,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -34,6 +35,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 			const assets = createAssets(),
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene, semantics;
 			const ui = createUi( {
 				assets,
@@ -58,6 +60,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 			const state = {
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					target: 42,
 					targetCapabilities: 9,
@@ -131,7 +134,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 			};
 			inventoryFixture.draw();
 			ui.event( { kind: "activate", id: "open-window:Shop" } );
-		} );
+		}, configuredLevelCap() );
 		await page.waitForFunction( () => {
 			inventoryFixture.draw();
 			return inventoryFixture.semantics?.controls.some( c => c.id === "slot:14" ) &&

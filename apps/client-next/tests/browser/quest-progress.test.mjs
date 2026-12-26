@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test( "Graesp progress crosses production wire, closed-journal UI and GPU banner", { timeout: 60000 }, async () => {
 	const out = "temp/artifacts/quest-progress/" + new Date().toISOString().replaceAll( ":", "-" );
@@ -27,7 +28,7 @@ test( "Graesp progress crosses production wire, closed-journal UI and GPU banner
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async ( fixture ) => {
+		await page.evaluate( async ( { fixture, levelCap } ) => {
 			(await import( "/src/bootstrap.ts" )).runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 				{ createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
@@ -38,6 +39,7 @@ test( "Graesp progress crosses production wire, closed-journal UI and GPU banner
 			const canvas = document.createElement( "canvas" );
 			document.body.replaceChildren( canvas );
 			const assets = createAssets(), renderer = createRenderer( canvas ), game = createGameplay( () => {} );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene;
 			const ui = createUi( {
 				assets,
@@ -53,7 +55,7 @@ test( "Graesp progress crosses production wire, closed-journal UI and GPU banner
 			game.bootstrap( { character: { activeQuests: [] } } );
 			const state = {
 				session: { phase: "world", revision: 1, character: "Fixture" },
-				gameplay: game.take(),
+				gameplay: { ...game.take(), levelCap },
 				entities: [],
 				width: 1200,
 				height: 900,
@@ -65,7 +67,7 @@ test( "Graesp progress crosses production wire, closed-journal UI and GPU banner
 					opcode: 0x31ed,
 					payload: Uint8Array.from( hex.match( /../g ), b => parseInt( b, 16 ) )
 				}, 1000 );
-				state.gameplay = game.take();
+				state.gameplay = { ...game.take(), levelCap };
 			}
 			// The journal stays closed throughout. Bootstrap/insert is silent.
 			receive( 0 );
@@ -80,7 +82,7 @@ test( "Graesp progress crosses production wire, closed-journal UI and GPU banner
 						opcode: f.opcode,
 						payload: Uint8Array.from( f.payloadHex.match( /../g ), b => parseInt( b, 16 ) )
 					}, 1000 );
-					state.gameplay = game.take();
+					state.gameplay = { ...game.take(), levelCap };
 				},
 				get scene() {
 					return scene;
@@ -100,7 +102,7 @@ test( "Graesp progress crosses production wire, closed-journal UI and GPU banner
 					assets.dispose();
 				}
 			};
-		}, fixture );
+		}, { fixture, levelCap: configuredLevelCap() } );
 		await page.waitForFunction( () => {
 			questProbe.draw();
 			return questProbe.ui.stats().pending === 0 && questProbe.renderer.phase() === "running";

@@ -38,6 +38,7 @@ test(
 					canvas = document.createElement( "canvas" ),
 					renderer = createRenderer( canvas ),
 					core = createWorldCore( () => {} );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				const effects = createCharacterEffects(
 						assets,
 						location.origin,

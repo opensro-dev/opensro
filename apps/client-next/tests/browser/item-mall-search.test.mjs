@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
@@ -26,7 +27,7 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			// The later rail (and its search field) stands by default
 			// (#3916); no Experimental seed turns it on any more.
 			const { runtime } = await import( "/src/bootstrap.ts" );
@@ -38,6 +39,7 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 			const assets = createAssets(),
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let semantics, scene;
 			const ui = createUi( {
 				assets,
@@ -73,6 +75,7 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 			const state = {
 				session: { phase: "world", revision: 1, character: "Player" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					pose: { ...entity, angle: 0 },
 					vitals: [],
@@ -143,10 +146,10 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 				}
 			};
 			mallSearchFixture.draw();
-		} );
+		}, configuredLevelCap() );
 		await mkdir( "temp/artifacts/item-mall-search", { recursive: true } );
 		await page.evaluate( () => {
-			mallSearchFixture.event( { kind: "key", code: 121 } );
+			mallSearchFixture.event( { kind: "key", code: "F10" } );
 			mallSearchFixture.draw();
 			mallSearchFixture.event( { kind: "activate", id: "item-mall-main:0" } );
 			mallSearchFixture.draw();
@@ -185,14 +188,14 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 		await page.keyboard.press( "ArrowLeft" );
 		await page.keyboard.press( "Delete" );
 		await page.evaluate( () => mallSearchFixture.draw() );
-		assert.equal( await search.inputValue(), "SN_PT", "Delete removes the character after the caret" );
+		assert.equal( await search.inputValue(), "SN_PO", "Delete removes the character after the caret" );
 		// The player clicks the drawn glyphs at the field's left, where the
 		// search text is drawn, not the box's centre: that click must put
 		// the caret inside the text. It used to land at 0 - the editor's
 		// text was centred while the drawing is left-aligned - where
 		// Backspace has nothing before it and only Delete eats forward
 		// (#4153).
-		await search.click( { position: { x: 10, y: 10 } } );
+		await search.click( { position: { x: 22, y: 10 } } );
 		await page.keyboard.press( "Backspace" );
 		await page.evaluate( () => mallSearchFixture.draw() );
 		assert.equal(

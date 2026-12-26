@@ -53,6 +53,7 @@ test( "animated maple uses native material admission instead of GLB export hints
 				canvas = document.createElement( "canvas" ),
 				renderer = createRenderer( canvas ),
 				copy = document.createElement( "canvas" );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			copy.width = copy.height = 512;
 			const ctx = copy.getContext( "2d" );
 			try {

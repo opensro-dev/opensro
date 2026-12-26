@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test( "authenticated minimap and production GPU marker passes use retail assets", { timeout: 180000 }, async () => {
 	const dir = "apps/client-next/temp/artifacts/minimap-coverage";
 	await mkdir( dir, { recursive: true } );
@@ -31,7 +32,7 @@ test( "authenticated minimap and production GPU marker passes use retail assets"
 		}) );
 		// Controlled actors exercise the real UI/assets/GPU after authenticated boot.
 		// No synthetic entities or movement are sent to the live server.
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const live = __playableRuntime.gameplay();
 			__playableRuntime.dispose();
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
@@ -40,6 +41,7 @@ test( "authenticated minimap and production GPU marker passes use retail assets"
 			const canvas = document.querySelector( "canvas" ),
 				renderer = createRenderer( canvas ),
 				assets = createAssets();
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene = null;
 			const state = {
 				width: 1600,
@@ -48,6 +50,7 @@ test( "authenticated minimap and production GPU marker passes use retail assets"
 				frontend: null,
 				session: { phase: "world", revision: 1, character: "asd2" },
 				gameplay: {
+					levelCap,
 					...live,
 					target: 0,
 					pose: { regionId: 25256, x: 960, y: 20, z: 960, angle: 0 },
@@ -127,7 +130,7 @@ test( "authenticated minimap and production GPU marker passes use retail assets"
 			};
 			state.gameplay.huntingPoints = [ { ...p, gid: 950, token: 5, name: "Hunt", x: p.x, z: p.z - 2000 } ];
 			await __minimap.settle();
-		} );
+		}, configuredLevelCap() );
 		const markers = await page.evaluate( () =>
 			__minimap.scene().quads.filter( q => /mm_sign_|wmap_sign_huntingpoint/.test( q.texture ) ).map( q => ({
 				texture: q.texture,

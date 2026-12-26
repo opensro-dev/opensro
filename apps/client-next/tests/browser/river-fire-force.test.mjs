@@ -33,6 +33,7 @@ test( "River Fire Force hand attachment survives browser decode and GPU teardown
 				canvas = document.createElement( "canvas" ),
 				renderer = createRenderer( canvas ),
 				core = createWorldCore( () => {} );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			const effects = createCharacterEffects( assets, location.origin, () => {}, createPresentationRandom( 1 ) ),
 				pending = new Map(),
 				resident = new Set(),
