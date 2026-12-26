@@ -152,6 +152,52 @@ func TestKnockdownEndsThePickupUnderWay(t *testing.T) {
 
 /*
 ================
+TestKnockbackEndsAHeldPickup
+
+A player who has not walked since entering is knocked down in place, clicks a
+far drop and is pushed before standing. The push ends the held pickup too, and
+a stop of an older walk does not.
+================
+*/
+func TestKnockbackEndsAHeldPickup(t *testing.T) {
+	rt, clock, c, _ := newCombatTestRuntime(t, 100000)
+	key := simulation.WorldKey(testDivision, c.Name)
+	hold := func() {
+		drop := dropGoldBeside(rt, c, clock.NowMs(), lyingFarDrop)
+		rt.HandleTargetInteract(testDivision, c, wire.TargetInteract{Gid: drop.Gid}.Encode())
+	}
+	knockPlayerDown(t, rt, c, clock.NowMs())
+	if revision := rt.liveWorld(key, c, clock.NowMs()).GroundRevision(); revision != 0 {
+		t.Fatalf("the player has a walk revision (%d), so this proves nothing", revision)
+	}
+	hold()
+	released := 0
+	rt.PushCharacterFrames = func(_, _ string, frames []wire.Frame) {
+		if frame, ok := findFrame(frames, wire.OpActionState); ok && frame.Payload[1] == 0 {
+			released++
+		}
+	}
+	rt.RetireGroundApproach(testDivision, c.Name, 1)
+	rt.retireGroundApproaches()
+	if released != 0 || rt.actionQueueCount(testDivision, c.Name) != singleActionCount {
+		t.Fatal("an older walk's stop ended the held pickup")
+	}
+	push := &playerDisplacement{pose: rt.liveSpawn(key, c, clock.NowMs()), untilMs: clock.NowMs() + knockbackHoldMs}
+	push.pose.X += lyingNearDrop
+	if _, _, ok := rt.commitPlayerDisplacementInDoor(testDivision, c, push); !ok {
+		t.Fatal("the knockback did not commit")
+	}
+	rt.retireGroundApproaches()
+	clock.Advance(lyingHoldMs * time.Millisecond)
+	rt.advancePendingPickups(clock.NowMs())
+	if released != 1 || rt.actionQueueCount(testDivision, c.Name) != 0 || walkingAt(rt, c, clock.NowMs()) {
+		t.Fatalf("releases = %d, count = %d, walking = %v, want one release and a still player",
+			released, rt.actionQueueCount(testDivision, c.Name), walkingAt(rt, c, clock.NowMs()))
+	}
+}
+
+/*
+================
 TestLyingPlayerDoesNotPursue
 ================
 */

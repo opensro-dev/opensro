@@ -52,7 +52,6 @@ func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, characte
 		return rt.holdApproach(grounditem.Pending{
 			Key: pendingKey, DivisionID: divisionID, CharacterName: character.Name,
 			ItemGid: groundItem.Gid, ArrivesAt: time.UnixMilli(untilMs),
-			MovementRevision: rt.liveWorld(worldKey, character, now.UnixMilli()).GroundRevision(),
 		}, now)
 	}
 	// The approach is a real move: live plane + record goal write commit as
@@ -136,9 +135,13 @@ A knocked-down player's pickup of an item out of reach. The reference server
 keeps the command: its pursuit asks for the walk every 100 ms and the move
 command drops each request in motion 8, so the walk starts once the player
 stands. The pending matures when the hold ends and arms the walk then.
+
+It has no walk yet, so it carries a revision of its own: the player's last
+walk may be this pickup's by number only, and one who never walked has none.
 ================
 */
 func (rt *Runtime) holdApproach(pending grounditem.Pending, now time.Time) OpResult {
+	pending.MovementRevision = heldApproachBit | rt.heldApproaches.Add(1)
 	rt.Pending.ArmGround(pending)
 	return OpResult{
 		Pending: &PendingPickup{ItemGid: pending.ItemGid, Eta: pending.ArrivesAt.Sub(now)},
