@@ -1,15 +1,18 @@
 """
 ===========================================================================
 
-import_siege_guard_tactics.py - the fortress guards' default tactics
+import_siege_guard_tactics.py - default tactics of guards and quest monsters
 
-Reads the v1.188 shard backup the caravan evidence pins and publishes the
-Tab_RefTactics rows whose object is a fortress guard's base row
-(COS_GUARD_*_001). The reference server binds a guard summoned from a guard
-scroll to its reference's default tactics, and every level row of a guard
-names its _001 row as its original reference, so these twelve rows serve
-every guard. Run only when the evidence changes; the server embeds the
-committed output.
+Reads the v1.188 shard backup the caravan evidence pins and publishes one set
+of Tab_RefTactics rows:
+
+- guards: the fortress guards' base rows (COS_GUARD_*_001). The reference
+  server binds a guard summoned from a guard scroll to its reference's default
+  tactics, and every level row of a guard names its _001 row as its original
+  reference, so these twelve rows serve every guard.
+- hwan: the soldiers, souls and tombstone the Blue Berserk quests spawn.
+
+Run only when the evidence changes; the server embeds the committed output.
 
 ===========================================================================
 """
@@ -18,6 +21,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import struct
 
 from build.import_caravan_evidence import (
@@ -29,10 +33,13 @@ from build.import_caravan_evidence import (
 )
 from build.loot_sql_pages import Backup, variable_fields
 
-GUARD_PREFIX = "COS_GUARD_"
-GUARD_BASE_SUFFIX = "_001"
-# Six guard kinds in two grades, Chinese, European and Islamic.
-GUARD_ROWS = 12
+# Each set: the codenames it takes, and how many there are.
+SETS = {
+	# Six guard kinds in two grades, Chinese, European and Islamic.
+	"guards": (re.compile(r"COS_GUARD_.*_001"), 12),
+	# Four soldiers of each race, two souls and the tombstone.
+	"hwan": (re.compile(r"MOB_QT_(CH|EU)_SOLDIER_0[12]_[12]|MOB_QT_CH_CHARGHOST_0[12]|MOB_QT_CH_TOMBSTONE_01"), 11),
+}
 
 
 # ================
@@ -49,15 +56,15 @@ def read_codenames(backup):
 
 
 # ================
-# read_guard_tactics
+# read_default_tactics
 # ================
-def read_guard_tactics(backup, names):
+def read_default_tactics(backup, names, admitted, want):
 	rows = {}
 	for _, at, page in backup.named_rows("Tab_RefTactics"):
 		if struct.unpack_from("<H", page, at + 2)[0] != TACTICS_FIXED_END:
 			raise ValueError("Unsupported Tab_RefTactics row layout")
 		code = names.get(integer(page, at + 8, 4, False), "")
-		if not code.startswith(GUARD_PREFIX) or not code.endswith(GUARD_BASE_SUFFIX):
+		if not admitted.fullmatch(code):
 			continue
 		row = {name: integer(page, at + offset, width, signed) for name, offset, width, signed in TACTICS_COLUMNS}
 		row["DiversionBasisData"] = [integer(page, at + DIVERSION_BASIS_DATA + 4 * i, 4, True) for i in range(8)]
@@ -67,8 +74,8 @@ def read_guard_tactics(backup, names):
 		listed = rows.setdefault(code, [])
 		if row not in listed:
 			listed.append(row)
-	if len(rows) != GUARD_ROWS:
-		raise ValueError("Expected " + str(GUARD_ROWS) + " guard tactics, found " + str(len(rows)))
+	if len(rows) != want:
+		raise ValueError("Expected tactics of " + str(want) + " objects, found " + str(len(rows)))
 	for listed in rows.values():
 		listed.sort(key=lambda row: row["ID"])
 	return rows
@@ -81,10 +88,11 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("backup", type=pathlib.Path)
 	parser.add_argument("output", type=pathlib.Path)
+	parser.add_argument("--set", choices=sorted(SETS), default="guards")
 	args = parser.parse_args()
 	backup = Backup(args.backup)
 	try:
-		rows = read_guard_tactics(backup, read_codenames(backup))
+		rows = read_default_tactics(backup, read_codenames(backup), *SETS[args.set])
 	finally:
 		backup.close()
 	with args.backup.open("rb") as source:
