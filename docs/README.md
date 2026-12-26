@@ -6,6 +6,7 @@
 | --- | --- |
 | [Getting started](guides/GETTING_STARTED.md) | Running the server and client locally, from nothing |
 | [Architecture](architecture/ARCHITECTURE.md) | How it all works, from zero: the tech stack, the server, the client, the asset pipeline, a glossary |
+| [Architecture as a page](architecture/guide.html) | The short, clickable version: open the file from your clone in a browser |
 | [Contributing](../.github/CONTRIBUTING.md) | Getting a change merged: setup, native first, flags for non-native behaviour |
 | [AGENTS.md](../AGENTS.md) | Code style (id Software) and working rules for contributors and coding agents |
 

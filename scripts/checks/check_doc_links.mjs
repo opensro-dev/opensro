@@ -1,9 +1,9 @@
 /*
 ===========================================================================
 
-check_doc_links.mjs - every Markdown link a reader can follow lands
+check_doc_links.mjs - every documentation link a reader can follow lands
 
-Two rules, both about links a person or an agent clicks:
+Three rules, all about links a person or an agent clicks:
 
 1. A relative link in a tracked Markdown file names a file or folder that
    exists in the checkout (an anchor after `#` is not checked).
@@ -13,6 +13,10 @@ Two rules, both about links a person or an agent clicks:
    the repository root without the branch, so `../docs/native/RIZIN.md`
    became /blob/docs/native/RIZIN.md there: a 404 every new contributor
    met first, while the same file opened from the tree worked.
+3. A page under docs/ (*.html) links into the code with full addresses on
+   main, because it is also read outside the repository. The path in each
+   such address exists in the checkout, so moving a file fails here until
+   the page follows.
 
 Fenced code blocks are skipped: their text is an example, not a link.
 
@@ -32,6 +36,7 @@ export const HOME_PAGE_FILES = Object.freeze( [
 	".github/SUPPORT.md",
 	".github/CODE_OF_CONDUCT.md"
 ] );
+const REPO_ADDRESS = /https:\/\/github\.com\/opensro-dev\/opensro\/(?:blob|tree)\/main\/([^"'\s<>#?]*)/g;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /*
@@ -90,21 +95,54 @@ export function linkProblems( file, text, exists ) {
 
 /*
 ================
+pageProblems
+
+The addresses on main in one HTML page whose path is gone. `exists` is the
+same question linkProblems asks.
+================
+*/
+export function pageProblems( file, text, exists ) {
+	const problems = [];
+	text.split( "\n" ).forEach( ( line, index ) => {
+		for ( const [, target] of line.matchAll( REPO_ADDRESS ) ) {
+			if ( exists( decodeURIComponent( target ) ) ) continue;
+			problems.push( `${file}:${index + 1}: ${target} does not exist on main's tree` );
+		}
+	} );
+	return problems;
+}
+
+/*
+================
+trackedFiles
+================
+*/
+function trackedFiles( pattern ) {
+	return execFileSync( "git", [ "ls-files", "-z", "--", pattern ], { cwd: REPO_ROOT, encoding: "utf8" } )
+		.split( "\0" )
+		.filter( Boolean );
+}
+
+/*
+================
 main
 ================
 */
 export function main() {
-	const files = execFileSync( "git", [ "ls-files", "-z", "--", "*.md" ], { cwd: REPO_ROOT, encoding: "utf8" } )
-		.split( "\0" )
-		.filter( Boolean );
+	const files = trackedFiles( "*.md" );
+	const pages = trackedFiles( "docs/*.html" );
+	const read = ( file ) => readFileSync( path.join( REPO_ROOT, file ), "utf8" );
 	const exists = ( relative ) => existsSync( path.join( REPO_ROOT, relative ) );
-	const problems = files.flatMap( ( file ) =>
-		linkProblems( file, readFileSync( path.join( REPO_ROOT, file ), "utf8" ), exists )
-	);
+	const problems = [
+		...files.flatMap( ( file ) => linkProblems( file, read( file ), exists ) ),
+		...pages.flatMap( ( file ) => pageProblems( file, read( file ), exists ) )
+	];
 	if ( problems.length > 0 ) {
 		console.error( problems.join( "\n" ) );
-		console.error( `doc links: ${problems.length} broken link(s) in ${files.length} Markdown file(s)` );
+		console.error(
+			`doc links: ${problems.length} broken link(s) in ${files.length} Markdown file(s) and ${pages.length} page(s)`
+		);
 		process.exit( 1 );
 	}
-	console.log( `doc links: ${files.length} Markdown file(s), every link lands` );
+	console.log( `doc links: ${files.length} Markdown file(s) and ${pages.length} page(s), every link lands` );
 }

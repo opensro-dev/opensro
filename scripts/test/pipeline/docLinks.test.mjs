@@ -8,7 +8,7 @@ docLinks.test.mjs - planted links for the doc-links gate
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linkProblems, markdownLinks, REPO_BLOB } from "../../checks/check_doc_links.mjs";
+import { linkProblems, markdownLinks, pageProblems, REPO_BLOB } from "../../checks/check_doc_links.mjs";
 
 const TREE = new Set( [ "docs/native/RIZIN.md", "docs/native", "tools/re/revtool/README.md" ] );
 const exists = ( relative ) => TREE.has( relative );
@@ -45,4 +45,15 @@ test("a home-page community file refuses a relative link even when the target ex
 
 test("a link that climbs out of the repository is broken", () => {
 	assert.equal( linkProblems( "README.md", "[out](../research/x.md)", () => true ).length, 1 );
+});
+
+test("a page's address on main is reported when its path is gone; other addresses are not checked", () => {
+	const page = [
+		`<a href="${REPO_BLOB}docs/native/RIZIN.md#install">kept</a>`,
+		`<a href="${REPO_BLOB.replace( "/blob/", "/tree/" )}docs/moved">gone</a>`,
+		'<a href="https://example.org/docs/moved">elsewhere</a>'
+	].join( "\n" );
+	const problems = pageProblems( "docs/guide.html", page, exists );
+	assert.equal( problems.length, 1 );
+	assert.match( problems[0], /^docs\/guide\.html:2: docs\/moved does not exist/ );
 });

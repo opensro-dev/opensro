@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<!--
+===========================================================================
+
+guide.html - the architecture guide as a page, for a first look
+
+The short, clickable form of ARCHITECTURE.md beside it: change both together.
+It is one file with no build step, so a browser opens it straight from a
+clone. Links into the code are full addresses on main, so they also work
+wherever the page is hosted; check:doc-links fails when their path is gone.
+
+===========================================================================
+-->
+<html lang="en"><head><meta charset="utf-8"><title>OpenSRO architecture guide</title>
+<meta name="claude:search" content="A beginner's guide to the architecture and tech stack of OpenSRO, an open-source browser remake of Silkroad Online. Step through a login, a click and a game file on an interactive map of the system, then read about the server, the browser client and the asset pipeline. Includes a searchable map of the code, a study checklist and a glossary. Turquoise tile look.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+:root {
+	color-scheme: light dark;
+	--bg: light-dark(#fff,#071d20);
+	--ink: light-dark(#10292c,#e3f1f0);
+	--soft: light-dark(#4a6366,#a3bfbf);
+	--tile: light-dark(#0a6b73,#0b4c53);
+	--deep: light-dark(#064c53,#05363b);
+	--pale: light-dark(#dff1ef,#0e2d31);
+	--line: light-dark(#b5d3d1,#26494d);
+	--hot: light-dark(#c81e4a,#ff7d98);
+	--link: light-dark(#07616a,#7fd6d6);
+}
+:root[data-theme=light] {
+	color-scheme: light;
+}
+:root[data-theme=dark] {
+	color-scheme: dark;
+}
+* {
+	box-sizing: border-box;
+	min-width: 0;
+}
+html {
+	scroll-padding-top: 64px;
+}
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font: 17px/1.55 "Alegreya Sans",system-ui,sans-serif;
+	overflow-x: clip;
+}
+.band {
+	padding: clamp(30px,4.5vw,64px) max(5vw,16px);
+}
+.in {
+	max-width: 1180px;
+	margin: auto;
+}
+h1 {
+	font-size: clamp(34px,5vw,52px);
+	line-height: 1.05;
+	font-weight: 800;
+	margin: 0 0 10px;
+}
+h2 {
+	font-size: clamp(27px,3.4vw,38px);
+	line-height: 1.1;
+	font-weight: 800;
+	margin: 0 0 12px;
+	text-wrap: balance;
+}
+h3 {
+	font-size: 21px;
+	line-height: 1.2;
+	margin: 0 0 6px;
+}
+p {
+	max-width: 68ch;
+	margin: 0 0 14px;
+}
+a {
+	color: var(--link);
+}
+code {
+	font: 14px/1.4 "JetBrains Mono",ui-monospace,monospace;
+	overflow-wrap: anywhere;
+}
+button,input {
+	font: inherit;
+	font-size: 16px;
+	color: inherit;
+}
+:focus-visible {
+	outline: 3px solid #ffd3dd;
+	outline-offset: 2px;
+}
+main :focus-visible {
+	outline-color: var(--hot);
+}
+.tile {
+	background: var(--tile);
+	color: #fff;
+}
+.pale {
+	background: var(--pale);
+}
+nav {
+	background: var(--deep);
+	padding: 0 max(5vw,16px);
+	overflow-x: auto;
+}
+nav div {
+	display: flex;
+	gap: 22px;
+	max-width: 1180px;
+	margin: auto;
+}
+nav a {
+	flex: none;
+	color: #fff;
+	text-decoration: none;
+	padding: 11px 0;
+	font-weight: 500;
+}
+nav a:hover {
+	text-decoration: underline;
+}
+@media(min-width:900px) {
+	nav {
+		position: sticky;
+		top: 0;
+		z-index: 5;
+	}
+}
+/* the map */
+.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 18px 0 16px;
+}
+.tabs button {
+	min-height: 44px;
+	padding: 6px 18px;
+	border: 2px solid #fff;
+	border-radius: 99px;
+	background: none;
+	color: #fff;
+	font-weight: 700;
+	cursor: pointer;
+}
+.tabs button[aria-pressed=true] {
+	background: #fff;
+	color: #064c53;
+}
+.stage {
+	display: grid;
+	grid-template-columns: minmax(0,1.75fr) minmax(0,1fr);
+	gap: 26px;
+	align-items: stretch;
+}
+#map {
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(3,minmax(0,1fr));
+	gap: 30px clamp(12px,3vw,40px);
+	align-content: space-between;
+}
+#map svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	overflow: visible;
+}
+.n {
+	background: #ffffff1f;
+	border-radius: 60px 60px 8px 8px;
+	padding: 26px 10px 14px;
+	text-align: center;
+	line-height: 1.2;
+	color: #fff;
+	transition: background .25s;
+}
+.n b {
+	display: block;
+	font-size: 17px;
+}
+.n span {
+	font-size: 14px;
+	opacity: .92;
+}
+.n.on {
+	background: #fff;
+	color: #064c53;
+}
+.n.to {
+	background: #ffd3dd;
+	color: #5d0a22;
+}
+.say {
+	background: var(--deep);
+	padding: 20px 22px;
+	border-radius: 8px;
+	display: flex;
+	flex-direction: column;
+}
+.say p {
+	margin: 0 0 10px;
+}
+.say .c {
+	color: #cfe9e8;
+	font-size: 15px;
+}
+.say a {
+	color: #fff;
+}
+.say .go {
+	display: flex;
+	gap: 10px;
+	margin-top: auto;
+	padding-top: 12px;
+}
+.say .go button {
+	flex: 1;
+	min-height: 46px;
+	border: 0;
+	border-radius: 6px;
+	background: #fff;
+	color: #064c53;
+	font-weight: 800;
+	cursor: pointer;
+}
+.say .go button:first-child {
+	background: #ffffff26;
+	color: #fff;
+}
+.say .go button:disabled {
+	opacity: .4;
+	cursor: default;
+}
+@media(max-width:820px) {
+	.stage {
+		grid-template-columns: minmax(0,1fr);
+	}
+	.say {
+		min-height: 300px;
+	}
+	.n {
+		padding: 20px 5px 10px;
+	}
+	.n b {
+		font-size: 15px;
+	}
+	.n span {
+		font-size: 13px;
+	}
+}
+@media(prefers-reduced-motion:reduce) {
+	* {
+		transition: none!important;
+	}
+}
+/* blocks */
+.three {
+	display: grid;
+	grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr));
+	gap: 28px;
+	margin-top: 22px;
+}
+.three p {
+	margin-bottom: 8px;
+}
+.two {
+	display: grid;
+	grid-template-columns: repeat(auto-fit,minmax(min(100%,400px),1fr));
+	gap: 16px 48px;
+	margin-top: 18px;
+}
+table {
+	width: 100%;
+	border-collapse: collapse;
+	margin-top: 16px;
+}
+th,td {
+	text-align: start;
+	vertical-align: top;
+	padding: 9px 16px 9px 0;
+	border-bottom: 1px solid var(--line);
+}
+th {
+	font-weight: 700;
+	color: var(--soft);
+}
+td:first-child {
+	font-weight: 700;
+}
+td:first-child code {
+	font-weight: 400;
+}
+ol.steps {
+	list-style: none;
+	padding: 0;
+	margin: 20px 0 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr));
+	gap: 4px;
+}
+ol.steps li {
+	background: var(--tile);
+	color: #fff;
+	padding: 16px 18px;
+}
+ol.steps li:nth-child(even) {
+	background: var(--deep);
+}
+ol.steps b {
+	display: block;
+	font-size: 19px;
+}
+.key {
+	font-size: clamp(21px,2.4vw,27px);
+	line-height: 1.3;
+	font-weight: 700;
+	max-width: 34ch;
+	margin: 0 0 14px;
+}
+#q {
+	width: 100%;
+	max-width: 460px;
+	min-height: 46px;
+	padding: 8px 14px;
+	border: 2px solid var(--link);
+	border-radius: 6px;
+	background: var(--bg);
+}
+#study {
+	list-style: none;
+	padding: 0;
+	margin: 20px 0 0;
+}
+#study li {
+	border-bottom: 1px solid var(--line);
+}
+#study label {
+	display: grid;
+	grid-template-columns: 30px minmax(0,1fr);
+	gap: 10px;
+	padding: 12px 0;
+	cursor: pointer;
+}
+#study input {
+	width: 24px;
+	height: 24px;
+	margin: 2px 0 0;
+	accent-color: var(--hot);
+}
+#study p {
+	margin: 0;
+}
+dl {
+	columns: 2 380px;
+	column-gap: 48px;
+	margin: 18px 0 0;
+}
+dl div {
+	break-inside: avoid;
+	padding: 0 0 13px;
+}
+dt {
+	font-weight: 800;
+}
+dd {
+	margin: 0;
+}
+footer a {
+	color: #fff;
+}
+footer p {
+	margin-bottom: 8px;
+}
+@media(max-width:600px) {
+	.stack thead {
+		display: none;
+	}
+	.stack tr {
+		display: grid;
+		padding-block: 10px;
+		border-bottom: 1px solid var(--line);
+	}
+	.stack td {
+		border: 0;
+		padding: 2px 0;
+	}
+	.stack tr[hidden] {
+		display: none;
+	}
+}
+</style></head><body>
+
+<header class="band tile"><div class="in">
+<h1>How OpenSRO works</h1>
+<p>OpenSRO rebuilds Silkroad Online v1.150, a Windows game, so that it runs in a web browser. Pick a journey and step through it. You need no knowledge of the game or the code.</p>
+<div class="tabs" id="tabs"></div>
+<ol hidden data-journey="Follow a click">
+<li data-from="screen" data-to="screen"><b>You click on the ground</b><p>The main thread turns the click into a point in the world. Where it can, it starts the walk in that same frame, before the server has answered. This is a prediction.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/movement/local-mover.ts">movement/local-mover.ts</a></li>
+<li data-from="screen" data-to="sim"><b>The click goes to the worker</b><p>The simulation worker owns the conversation with the server, so drawing never waits for the network.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/simulation/host.ts">simulation/host.ts</a></li>
+<li data-from="sim" data-to="world"><b>A small binary message</b><p>The worker packs the request into a few bytes. It starts with a number, the opcode, that says what kind of message it is.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/simulation/worker/network/network.ts">network/network.ts</a></li>
+<li data-from="world" data-to="world"><b>The server decides</b><p>It finds the handler registered for that opcode. The handler checks that the walk is allowed and where the path ends, then updates the world.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/world/movement/runtime.go">movement/runtime.go</a></li>
+<li data-from="world" data-to="sim"><b>Accepted, or corrected</b><p>The answer goes back. If it differs from the prediction, the server wins.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/world/movement/prediction.go">movement/prediction.go</a></li>
+<li data-from="world" data-to="others"><b>Everyone nearby hears about it</b><p>On the next tick, at most 100 ms later, each nearby player gets the new path. Their browsers draw the walk.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/world/simulation/tick.go">simulation/tick.go</a></li>
+</ol>
+<ol hidden data-journey="Follow a login">
+<li data-from="screen" data-to="sim"><b>You type a name and password</b><p>The login screen hands them to the simulation worker, which owns the session.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/simulation/worker/session/session.ts">session/session.ts</a></li>
+<li data-from="sim" data-to="agent"><b>An ordinary web request</b><p>The worker sends them to the Agent over HTTP.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/simulation/worker/session/http/http.ts">http/http.ts</a></li>
+<li data-from="agent" data-to="accounts"><b>The password is checked</b><p>The Agent compares it with a stored hash, never with the password itself. Then it signs a session that is valid for 12 hours.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/security/auth/accounts.go">auth/accounts.go</a></li>
+<li data-from="agent" data-to="world"><b>Characters and tickets</b><p>The Agent passes your requests to the world you chose: first the character list, then a ticket. The GameWorld makes the ticket, and it works once.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/agent/api/transport_admission.go">api/transport_admission.go</a></li>
+<li data-from="sim" data-to="world"><b>The game connection opens</b><p>The worker connects directly to the GameWorld and shows the ticket. A second one-use ticket names your character.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/transport/doc.go">transport/doc.go</a></li>
+<li data-from="store" data-to="world"><b>Your character is found</b><p>The GameWorld read its whole database into memory when it started, so your character is already there: position, items, skills and quests.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/data/store/doc.go">store/doc.go</a></li>
+<li data-from="world" data-to="sim"><b>You are in the world</b><p>The server sends your character and everything around it. If the connection drops, it keeps your place for 30 seconds.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/enterworld">game/enterworld</a></li>
+</ol>
+<ol hidden data-journey="Follow a game file">
+<li data-from="pipe" data-to="pipe"><b>The original files are read</b><p>The pipeline opens the original .pk2 archives in place. It never changes them.</p><a href="https://github.com/opensro-dev/opensro/tree/main/scripts/lib/pk2.mjs">lib/pk2.mjs</a></li>
+<li data-from="pipe" data-to="assets"><b>Files for the browser</b><p>Models, textures, maps and sounds are converted and grouped into packs. A manifest lists every file with its SHA-256 fingerprint.</p><a href="https://github.com/opensro-dev/opensro/tree/main/docs/architecture/ASSET_DELIVERY.md">architecture/ASSET_DELIVERY.md</a></li>
+<li data-from="pipe" data-to="world"><b>Tables for the server</b><p>Items, monsters and collision maps go to the server, which checks them when it starts.</p><a href="https://github.com/opensro-dev/opensro/tree/main/scripts/build/server">build/server</a></li>
+<li data-from="screen" data-to="assets"><b>You walk into a new area</b><p>The main thread asks the asset worker for the files that the area needs.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/assets/assets.ts">assets/assets.ts</a></li>
+<li data-from="assets" data-to="assets"><b>Fetch, check, keep</b><p>The worker looks in the browser cache first. Otherwise it downloads just the part of the pack it needs, checks the fingerprint and stores the file.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/assets/worker/packs/packs.ts">packs/packs.ts</a></li>
+<li data-from="assets" data-to="screen"><b>Drawn by the graphics card</b><p>The decoded model or texture goes to the main thread, which uploads it and draws it with WebGPU.</p><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/renderer/renderer.ts">renderer/renderer.ts</a></li>
+</ol>
+<div class="stage">
+<div id="map">
+<div class="n" id="n-screen"><b>Screen</b><span>browser main thread</span></div>
+<div class="n" id="n-sim"><b>Simulation</b><span>browser worker</span></div>
+<div class="n" id="n-assets"><b>Assets</b><span>browser worker</span></div>
+<div class="n" id="n-agent"><b>Agent</b><span>login server</span></div>
+<div class="n" id="n-world"><b>GameWorld</b><span>world server</span></div>
+<div class="n" id="n-pipe"><b>Pipeline</b><span>runs once, on your computer</span></div>
+<div class="n" id="n-accounts"><b>Accounts</b><span>SQLite file</span></div>
+<div class="n" id="n-store"><b>World data</b><span>SQLite file</span></div>
+<div class="n" id="n-others"><b>Other players</b><span>their browsers</span></div>
+<svg id="wire" aria-hidden="true"></svg>
+</div>
+<div class="say" aria-live="polite"><p class="c" id="count"></p><h3 id="st"></h3><p id="sx"></p><p class="c">In the code: <a id="sf"></a></p>
+<div class="go"><button id="prev" type="button">Back</button><button id="next" type="button">Next step</button></div></div>
+</div></div></header>
+
+<nav aria-label="Sections"><div><a href="#parts">Three parts</a><a href="#stack">Tech stack</a><a href="#server">Server</a><a href="#client">Client</a><a href="#pipeline">Asset pipeline</a><a href="#find">Find the code</a><a href="#path">Study path</a><a href="#words">Glossary</a></div></nav>
+
+<main>
+<section class="band" id="parts"><div class="in">
+<h2>Three programs, two agreements</h2>
+<div class="three">
+<div><h3>The asset pipeline prepares</h3><p>It reads the original game's files once and converts the art, maps, sounds and data tables.</p><p><code>scripts/</code>, JavaScript and Python</p></div>
+<div><h3>The server decides</h3><p>It runs the world and decides what is true: where everyone stands, who hit whom, what is in your bag.</p><p><code>apps/server/</code>, Go</p></div>
+<div><h3>The browser client shows</h3><p>It draws the world, plays the sound and tells the server what the player wants to do.</p><p><code>apps/client-next/</code>, TypeScript</p></div>
+</div>
+<p style="margin-top:22px">They agree on two things. The <b>wire protocol</b> is the set of messages the client and the server exchange. The <b>generated data</b> is the set of files the pipeline writes and both sides load, so they know the same items, monsters and maps.</p>
+<p><b>The original game is the specification.</b> Rules are ported from the original programs, not invented. That is why many comments cite addresses such as <code>0x6932A0</code>: the original does the same thing there. You can read past them.</p>
+</div></section>
+
+<section class="band pale" id="stack"><div class="in">
+<h2>The tech stack</h2>
+<table class="stack"><thead><tr><th>Technology</th><th>What it is</th><th>What it does here</th></tr></thead><tbody id="tech">
+<tr><td><a href="https://go.dev/learn/">Go</a></td><td>A compiled language with cheap concurrent tasks</td><td>Both server programs</td></tr>
+<tr><td><a href="https://sqlite.org/about.html">SQLite</a></td><td>A database that lives in one file</td><td>Accounts, and each world's saved state</td></tr>
+<tr><td><a href="https://www.typescriptlang.org/docs/">TypeScript</a></td><td>JavaScript with types</td><td>The whole browser client</td></tr>
+<tr><td><a href="https://developer.mozilla.org/docs/Web/API/WebGPU_API">WebGPU</a></td><td>The browser's modern access to the graphics card</td><td>All drawing, with no engine such as Three.js or Unity on top</td></tr>
+<tr><td><a href="https://developer.mozilla.org/docs/Web/API/Web_Workers_API">Web Workers</a></td><td>Background threads in a browser page</td><td>Networking, game state and file loading</td></tr>
+<tr><td><a href="https://developer.mozilla.org/docs/Web/API/WebTransport_API">WebTransport</a></td><td>A fast, lasting connection to a server, over QUIC</td><td>Live game messages, when the browser reaches the GameWorld directly</td></tr>
+<tr><td><a href="https://developer.mozilla.org/docs/Web/API/WebSockets_API">WebSocket</a></td><td>The older lasting connection, over TCP</td><td>The fallback, and what local development uses</td></tr>
+<tr><td><a href="https://vite.dev/guide/">Vite</a></td><td>A development server and bundler</td><td>Serves and builds the client</td></tr>
+<tr><td><a href="https://nodejs.org/">Node.js and Python</a></td><td>Scripting runtimes</td><td>The asset pipeline and the checks</td></tr>
+<tr><td><a href="https://pnpm.io/">pnpm</a></td><td>A package manager for JavaScript</td><td>Installs packages and starts every command</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="server"><div class="in">
+<h2>The server keeps the world in memory and saves every action</h2>
+<div class="two">
+<div><h3>Two programs</h3><p>The <b>Agent</b> knows accounts: login, the list of worlds, and passing requests to the right world. It never opens a world's database.</p><p>A <b>GameWorld</b> knows one world, called a shard. Each shard has one database, one process and its own characters. It never sees a password.</p></div>
+<div><h3>Two things change the world</h3><p><b>A player's message.</b> Its handler runs at once. One player's messages are handled one after another, in order.</p><p><b>The tick,</b> ten times a second. It moves monsters, runs their decisions and tells every player what changed nearby.</p></div>
+</div>
+<p style="margin-top:12px">The live world is in memory, and the database is its lasting copy. Each accepted action is one transaction, so a trade is saved whole or not at all, even if the process dies in the middle.</p>
+<table class="stack"><thead><tr><th>In <code>apps/server/internal/</code></th><th>Contents</th></tr></thead><tbody id="pk">
+<tr><td><code>game</code></td><td>The rules, by topic: skills, combat, movement, monsters, items, quests, guilds</td></tr>
+<tr><td><code>transport</code></td><td>Connections, sessions and messages. Knows no game rule</td></tr>
+<tr><td><code>data/store</code></td><td>Saving and loading. Knows no gameplay</td></tr>
+<tr><td><code>domain</code></td><td>Plain records such as Character, Guild and Item. Depends on nothing</td></tr>
+<tr><td><code>gamedata</code></td><td>Loads and checks the pipeline's tables</td></tr>
+<tr><td><code>agent, cluster, security</code></td><td>The Agent, finding shards, tokens and tickets</td></tr>
+</tbody></table>
+<p style="margin-top:16px">A test fails when a package imports something it must not. New code also does nothing until <code>cmd/services/sro-gameworld</code> wires it in: look at the <code>wiring_*.go</code> files there.</p>
+<p>In production a supervisor called Nomad runs both programs. Its job files are not in the public repository, and you don't need it: <code>pnpm local</code> starts the whole game on your computer.</p>
+</div></section>
+
+<section class="band pale" id="client"><div class="in">
+<h2>The client works on three threads so the picture stays smooth</h2>
+<div class="three">
+<div><h3>Main thread</h3><p>Runs every frame: input, what each character should look like, drawing with WebGPU, the windows and the sound.</p></div>
+<div><h3>Simulation worker</h3><p>Steps every 16 ms: the connection to the server, the session and the game state.</p></div>
+<div><h3>Asset worker</h3><p>Downloads files, checks each one's fingerprint, keeps it in the browser's cache and decodes it.</p></div>
+</div>
+<p class="key" style="margin-top:26px">Every module has exactly one parent.</p>
+<p>The parent creates it and hands it what it may use. Siblings never import each other. <code>src/engine/ownership.json</code> lists the parents, and a check enforces it, so a new file needs an entry there.</p>
+<p>Inside <code>src/engine/</code>, <code>contracts/</code> holds shared types, <code>foundation/</code> holds helpers without state, and <code>runtime/</code> holds the modules that run.</p>
+</div></section>
+
+<section class="band" id="pipeline"><div class="in">
+<h2>The pipeline turns your own copy of the game into web files</h2>
+<p>Browsers can't read the original archives, and the project may not distribute them. So each developer converts their own copy. The archives are never changed, and the results are never committed to git.</p>
+<ol class="steps"><li><b>Original archives</b>Five .pk2 files, 2.36 GB</li><li><b>Build steps</b>Convert maps, models, images, effects, sounds and tables</li><li><b>Packs</b>173 files for the browser, 1.48 GiB, plus a manifest with every file's fingerprint</li><li><b>Server data</b>Tables, collision maps and monster positions, checked when the server starts</li></ol>
+<p style="margin-top:14px">Sizes are from a full build of a plain v1.150 client on 26 December 2026. A player downloads files only when they are needed.</p>
+</div></section>
+
+<section class="band pale" id="find"><div class="in">
+<h2>Find the code for what you want to change</h2>
+<p><label for="q">Type a word, such as monster, window or save</label></p>
+<input id="q" type="search" autocomplete="off">
+<table class="stack"><thead><tr><th>I want to change</th><th>Start here</th></tr></thead><tbody id="where">
+<tr data-s="a window or button apps/client-next/src/engine/runtime/ui/hud ui interface hud"><td>A window or button</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/ui/hud"><code>apps/client-next/src/engine/runtime/ui/hud</code></a></td></tr>
+<tr data-s="how something is drawn apps/client-next/src/engine/runtime/renderer graphics webgpu shader render"><td>How something is drawn</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/renderer"><code>apps/client-next/src/engine/runtime/renderer</code></a></td></tr>
+<tr data-s="how the client reads a server message apps/client-next/src/engine/runtime/simulation/worker/session/world network packet opcode"><td>How the client reads a server message</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/simulation/worker/session/world"><code>apps/client-next/src/engine/runtime/simulation/worker/session/world</code></a></td></tr>
+<tr data-s="sound and music apps/client-next/src/engine/runtime/audio audio"><td>Sound and music</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/audio"><code>apps/client-next/src/engine/runtime/audio</code></a></td></tr>
+<tr data-s="skills, attacks, item use apps/server/internal/game/action combat cast potion"><td>Skills, attacks, item use</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/action"><code>apps/server/internal/game/action</code></a></td></tr>
+<tr data-s="damage formulas apps/server/internal/game/combat fight hit"><td>Damage formulas</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/combat"><code>apps/server/internal/game/combat</code></a></td></tr>
+<tr data-s="monster behaviour apps/server/internal/game/world/monster ai mob spawn"><td>Monster behaviour</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/world/monster"><code>apps/server/internal/game/world/monster</code></a></td></tr>
+<tr data-s="the tick and what players see around them apps/server/internal/game/world/simulation monster visibility 100 ms"><td>The tick and what players see around them</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/world/simulation"><code>apps/server/internal/game/world/simulation</code></a></td></tr>
+<tr data-s="walking and collision apps/server/internal/game/world/movement path move click"><td>Walking and collision</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/world/movement"><code>apps/server/internal/game/world/movement</code></a></td></tr>
+<tr data-s="chat, parties, guilds apps/server/internal/game/social friends"><td>Chat, parties, guilds</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/social"><code>apps/server/internal/game/social</code></a></td></tr>
+<tr data-s="quests apps/server/internal/game/quest mission"><td>Quests</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/quest"><code>apps/server/internal/game/quest</code></a></td></tr>
+<tr data-s="levels, masteries, learning skills apps/server/internal/game/progression stats exp"><td>Levels, masteries, learning skills</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/progression"><code>apps/server/internal/game/progression</code></a></td></tr>
+<tr data-s="item messages and their layouts apps/server/internal/game/item/wire packet inventory"><td>Item messages and their layouts</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/game/item/wire"><code>apps/server/internal/game/item/wire</code></a></td></tr>
+<tr data-s="what is saved apps/server/internal/data/store database sqlite save persistence"><td>What is saved</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/data/store"><code>apps/server/internal/data/store</code></a></td></tr>
+<tr data-s="login and accounts apps/server/internal/agent/server password session"><td>Login and accounts</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/agent/server"><code>apps/server/internal/agent/server</code></a></td></tr>
+<tr data-s="how an original file is converted scripts/build asset pack texture model"><td>How an original file is converted</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/scripts/build"><code>scripts/build</code></a></td></tr>
+<tr data-s="an optional server rule apps/server/internal/config/shardsettings/shardsettings.go flag setting sro_"><td>An optional server rule</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/config/shardsettings/shardsettings.go"><code>apps/server/internal/config/shardsettings/shardsettings.go</code></a></td></tr>
+<tr data-s="an optional client feature apps/client-next/src/engine/foundation/ui/experimental-options.ts flag setting experimental"><td>An optional client feature</td><td><a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/foundation/ui/experimental-options.ts"><code>apps/client-next/src/engine/foundation/ui/experimental-options.ts</code></a></td></tr>
+</tbody></table>
+<p id="none" hidden style="margin-top:14px">Nothing matches. Try a broader word.</p>
+</div></section>
+
+<section class="band" id="path"><div class="in">
+<h2>A path for studying the project</h2>
+<p>Nobody reads all of it, and you don't need to. Every file starts with a comment that says what it owns, so read those first. Your ticks are kept in this browser.</p>
+<ul id="study">
+<li><label for="s-run"><input type="checkbox" id="s-run"><p><b>Run it.</b> Follow the <a href="https://github.com/opensro-dev/opensro/tree/main/docs/guides/GETTING_STARTED.md">getting started guide</a> until you can walk around in your own world. Without a v1.150 client you can still read the code and run <code>pnpm check source</code>.</p></label></li>
+<li><label for="s-wire"><input type="checkbox" id="s-wire"><p><b>Read how messages work.</b> <a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/transport/doc.go"><code>apps/server/internal/transport/doc.go</code></a> explains connections and messages in one page.</p></label></li>
+<li><label for="s-save"><input type="checkbox" id="s-save"><p><b>Read how saving works.</b> <a href="https://github.com/opensro-dev/opensro/tree/main/apps/server/internal/data/store/doc.go"><code>apps/server/internal/data/store/doc.go</code></a>, also one page.</p></label></li>
+<li><label for="s-click"><input type="checkbox" id="s-click"><p><b>Trace the click.</b> Step through "Follow a click" above and open the file named at each step.</p></label></li>
+<li><label for="s-root"><input type="checkbox" id="s-root"><p><b>Read one frame of the client.</b> <a href="https://github.com/opensro-dev/opensro/tree/main/apps/client-next/src/engine/runtime/runtime.ts"><code>apps/client-next/src/engine/runtime/runtime.ts</code></a> lists the modules in its first comment. <code>runtime-frame.ts</code> beside it is one frame from start to end.</p></label></li>
+<li><label for="s-number"><input type="checkbox" id="s-number"><p><b>Chase one number.</b> Pick a monster or an item you saw in the game and find where one of its numbers comes from: a generated table, a server rule, or a client layout.</p></label></li>
+<li><label for="s-small"><input type="checkbox" id="s-small"><p><b>Pick something small.</b> The <a href="https://github.com/opensro-dev/opensro/tree/main/.github/CONTRIBUTING.md">contributing guide</a> explains how to claim an issue, when a feature needs a flag, and how to show that the original game does the same.</p></label></li>
+</ul>
+</div></section>
+
+<section class="band pale" id="words"><div class="in"><h2>Glossary</h2><dl id="gl">
+<div><dt>Agent</dt><dd>The login server. In AGENTS.md, "agent" means an AI coding assistant instead.</dd></div>
+<div><dt>Authority</dt><dd>Whoever decides what is true. For gameplay that is always the server.</dd></div>
+<div><dt>COS</dt><dd>The original's name for a pet, mount or transport animal.</dd></div>
+<div><dt>Division</dt><dd>A game world inside a shard. Players see only others in the same division.</dd></div>
+<div><dt>Frame</dt><dd>On screen, one drawn picture. On the wire, one message.</dd></div>
+<div><dt>GID</dt><dd>The number that identifies one living thing or object in the world.</dd></div>
+<div><dt>Native</dt><dd>How the original game does it.</dd></div>
+<div><dt>Opcode</dt><dd>The number that says what kind of message this is.</dd></div>
+<div><dt>Pack</dt><dd>One file that holds many small game files.</dd></div>
+<div><dt>PK2</dt><dd>The original game's archive format.</dd></div>
+<div><dt>Port-only</dt><dd>A feature the original does not have. Normally off unless a setting turns it on.</dd></div>
+<div><dt>Prediction</dt><dd>Showing the likely result at once, before the server confirms it.</dd></div>
+<div><dt>Shard</dt><dd>One separate game world with its own characters, like a "server" in a server list.</dd></div>
+<div><dt>Tick</dt><dd>One step of the server's world clock: 100 ms.</dd></div>
+<div><dt>Worker</dt><dd>A background thread in the browser.</dd></div>
+</dl></div></section>
+</main>
+
+<footer class="band tile"><div class="in"><p>Checked against the code at commit <code>4a3514a97</code>, 26 December 2026.</p>
+<p>The same guide as Markdown, with more detail on checks and transport: <a href="https://github.com/opensro-dev/opensro/blob/main/docs/architecture/ARCHITECTURE.md">docs/architecture/ARCHITECTURE.md</a>. The project: <a href="https://github.com/opensro-dev/opensro">opensro-dev/opensro</a>.</p></div></footer>
+
+<script>
+/*
+The step-by-step map, the code search and the study ticks. Every word and
+link is in the HTML above; this script only shows, filters and remembers.
+*/
+{
+	const STUDY_KEY = "opensro-study";
+	const ARROW_GAP_PX = 5;
+
+	const byId = ( id ) => document.getElementById( id );
+	const journeys = [ ...document.querySelectorAll( "[data-journey]" ) ];
+	let journey = 0;
+	let step = 0;
+
+	/*
+	================
+	boxOf
+
+	The middle and half size of one box, measured inside the map.
+	================
+	*/
+	function boxOf( name ) {
+		const map = byId( "map" ).getBoundingClientRect();
+		const box = byId( `n-${name}` ).getBoundingClientRect();
+		return {
+			x: box.left - map.left + box.width / 2,
+			y: box.top - map.top + box.height / 2,
+			halfWidth: box.width / 2 + ARROW_GAP_PX,
+			halfHeight: box.height / 2 + ARROW_GAP_PX
+		};
+	}
+
+	/*
+	================
+	drawArrow
+
+	Joins the two boxes of the current step, from edge to edge. A step that
+	stays inside one box has no arrow.
+	================
+	*/
+	function drawArrow() {
+		const { from, to } = journeys[journey].children[step].dataset;
+		if ( from === to ) {
+			byId( "wire" ).innerHTML = "";
+			return;
+		}
+		const a = boxOf( from );
+		const b = boxOf( to );
+		const dx = b.x - a.x;
+		const dy = b.y - a.y;
+		// The share of the line that lies inside a box.
+		const inside = ( box ) =>
+			Math.min(
+				dx ? box.halfWidth / Math.abs( dx ) : Infinity,
+				dy ? box.halfHeight / Math.abs( dy ) : Infinity
+			);
+		const start = inside( a );
+		const end = 1 - inside( b );
+		byId( "wire" ).innerHTML = `
+			<defs><marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+				<path d="M0 0L10 5L0 10z" fill="#ffd3dd"/>
+			</marker></defs>
+			<line x1="${a.x + dx * start}" y1="${a.y + dy * start}" x2="${a.x + dx * end}" y2="${a.y + dy * end}"
+				stroke="#ffd3dd" stroke-width="4" marker-end="url(#head)"/>`;
+	}
+
+	/*
+	================
+	showStep
+	================
+	*/
+	function showStep() {
+		const steps = journeys[journey].children;
+		const current = steps[step];
+		const { from, to } = current.dataset;
+		for ( const box of document.querySelectorAll( ".n" ) ) {
+			box.classList.toggle( "to", box.id === `n-${to}` );
+			box.classList.toggle( "on", from !== to && box.id === `n-${from}` );
+		}
+		[ ...byId( "tabs" ).children ].forEach( ( tab, index ) => {
+			tab.setAttribute( "aria-pressed", String( index === journey ) );
+		} );
+		byId( "count" ).textContent = `Step ${step + 1} of ${steps.length}`;
+		byId( "st" ).textContent = current.querySelector( "b" ).textContent;
+		byId( "sx" ).textContent = current.querySelector( "p" ).textContent;
+		byId( "sf" ).textContent = current.querySelector( "a" ).textContent;
+		byId( "sf" ).href = current.querySelector( "a" ).href;
+		byId( "prev" ).disabled = step === 0;
+		byId( "next" ).textContent = step < steps.length - 1 ? "Next step" : "Start again";
+		drawArrow();
+	}
+
+	/*
+	================
+	filterCode
+
+	Hides the rows of the code table that do not hold the typed words.
+	================
+	*/
+	function filterCode() {
+		const wanted = byId( "q" ).value.toLowerCase().trim();
+		let shown = 0;
+		for ( const row of byId( "where" ).rows ) {
+			row.hidden = !row.dataset.s.includes( wanted );
+			shown += row.hidden ? 0 : 1;
+		}
+		byId( "none" ).hidden = shown > 0;
+	}
+
+	/*
+	================
+	loadTicks
+
+	A browser that blocks storage starts with no ticks and keeps none.
+	================
+	*/
+	function loadTicks() {
+		try {
+			return JSON.parse( localStorage.getItem( STUDY_KEY ) ) || {};
+		} catch {
+			return {};
+		}
+	}
+
+	/*
+	================
+	saveTicks
+	================
+	*/
+	function saveTicks() {
+		const ticks = {};
+		for ( const box of byId( "study" ).querySelectorAll( "input" ) ) ticks[box.id] = box.checked;
+		try {
+			localStorage.setItem( STUDY_KEY, JSON.stringify( ticks ) );
+		} catch {
+			// Storage is blocked: the ticks last until the page closes.
+		}
+	}
+
+	journeys.forEach( ( list, index ) => {
+		const tab = document.createElement( "button" );
+		tab.type = "button";
+		tab.textContent = list.dataset.journey;
+		tab.onclick = () => {
+			journey = index;
+			step = 0;
+			showStep();
+		};
+		byId( "tabs" ).append( tab );
+	} );
+	byId( "next" ).onclick = () => {
+		step = (step + 1) % journeys[journey].children.length;
+		showStep();
+	};
+	byId( "prev" ).onclick = () => {
+		step = Math.max( 0, step - 1 );
+		showStep();
+	};
+	byId( "q" ).oninput = filterCode;
+	byId( "study" ).onchange = saveTicks;
+	const ticks = loadTicks();
+	for ( const box of byId( "study" ).querySelectorAll( "input" ) ) box.checked = Boolean( ticks[box.id] );
+	new ResizeObserver( drawArrow ).observe( byId( "map" ) );
+	showStep();
+}
+</script></body></html>
