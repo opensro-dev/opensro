@@ -122,7 +122,16 @@ test("a fortress order's text stands under the plate, without a price field (530
 	const { chrome, images, wrapped, lines, buttons } = draw( { heading: "Structure", order: "Build it?" } );
 	assert.deepEqual( chrome[0], [ 300, 243, 400, 200 ] );
 	assert.deepEqual( images, [ [ "msgbox_skillname.texture", [ 394, 289, 212, 26 ] ] ] );
-	assert.deepEqual( wrapped, [ [ "Build it?", [ 356, 325, 300, 60 ] ] ] );
+	assert.deepEqual( wrapped.at( -1 ), [ "Build it?", [ 356, 325, 300, 60 ] ] );
 	assert.deepEqual( lines.map( line => line[0] ), [ "Structure" ] );
 	assert.deepEqual( buttons.map( b => [ b.x, b.y ] ), [ [ 423, 391 ], [ 503, 391 ] ] );
+});
+
+test("an order's text taller than its control grows the box and moves the answers down", () => {
+	const fits = draw( { heading: "Structure", order: "Build it?" }, { height: 60 } );
+	const tall = draw( { heading: "Structure", order: "Build it?" }, { height: 80 } );
+	assert.deepEqual( [ fits.chrome[0], fits.buttons[0].y ], [ [ 300, 243, 400, 200 ], 391 ] );
+	assert.deepEqual( tall.chrome[0], [ 300, 233, 400, 220 ] );
+	assert.deepEqual( tall.wrapped.at( -1 )[1], [ 356, 315, 300, 80 ] );
+	assert.deepEqual( tall.buttons.map( b => b.y ), [ 401, 401 ] );
 });

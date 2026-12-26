@@ -40,6 +40,8 @@ const LINE_STYLE = { hAlign: 1, vAlign: 0 } as const;
 
 // GDR_MBIN_STATIC_MESSAGE_PML (6, 82), moved 50 pixels right (530D33).
 const ORDER: UiRect = [ 56, 82, 300, 60 ];
+// Room to measure an order's text in, taller than any the client asks.
+const MEASURE: UiRect = [ 0, 0, ORDER[2], 1000 ];
 
 const YES_X = 123;
 const NO_X = 203;
@@ -65,9 +67,32 @@ export interface HeadedQuestionPaint {
 
 /*
 ================
+drawPrice
+================
+*/
+function drawPrice(
+	frame: UiAuthoredFrame,
+	draw: HeadedQuestionPaint,
+	{ ask, price }: { readonly ask: string; readonly price: number; },
+	at: ( r: UiRect ) => UiRect
+) {
+	const { text, full, white } = frame;
+	draw.image( frame, { r: at( PRICE ), path: PRICE_ART } );
+	frame.quads.push(
+		...text.quads( ask, at( ASK ), full, white, LINE_STYLE ),
+		// "%d": the box groups no thousands.
+		...text.quads( String( price ), at( PRICE_TEXT ), full, white, PRICE_STYLE ),
+		...text.quads( frame.copy( "UIIT_STT_GOLD" ), at( UNIT ), full, white, LINE_STYLE )
+	);
+}
+
+/*
+================
 drawHeadedQuestion
 
-chrome draws the message box's frame, tile and caption. Returns the places
+An order's text taller than its control (the English construction question
+takes four lines) grows the box and moves the answers down by the excess, as
+52BCF0 fits the simple box to its text; one that fits changes nothing. chrome draws the message box's frame, tile and caption. Returns the places
 of the two answers.
 ================
 */
@@ -77,33 +102,29 @@ export function drawHeadedQuestion(
 	view: HeadedQuestion,
 	chrome: ( box: ReturnType<typeof messageBox> ) => void
 ) {
-	const { text, full, white } = frame, priced = "price" in view;
+	const { text, full, white, resources } = frame, priced = "price" in view;
+	const tokens = priced ? null : guideTokens( "<center>" + view.order + "</center>" );
+	const measured = tokens ? text.guide( tokens, MEASURE, MEASURE, white, resources.size ).height : 0;
+	const extra = Math.max( 0, Math.ceil( measured ) - ORDER[3] );
 	const [seedX, seedY] = guildProposalLayout( frame.w, frame.h ).frame;
-	const box = messageBox( frame.w, frame.h, BOX_WIDTH, priced ? REPAIR_HEIGHT : ORDER_HEIGHT, [
+	const box = messageBox( frame.w, frame.h, BOX_WIDTH, priced ? REPAIR_HEIGHT : ORDER_HEIGHT + extra, [
 		seedX - OUT_X,
-		seedY - OUT_Y
+		seedY - OUT_Y - Math.trunc( extra / 2 )
 	] );
 	const at = ( r: UiRect ): UiRect => [ box.frame[0] + r[0], box.frame[1] + r[1], r[2], r[3] ];
 	chrome( box );
 	draw.image( frame, { r: at( PLATE ), path: PLATE_ART } );
 	frame.quads.push( ...text.quads( view.heading, at( PLATE ), full, white, PLATE_STYLE ) );
-	if ( priced ) {
-		draw.image( frame, { r: at( PRICE ), path: PRICE_ART } );
-		frame.quads.push(
-			...text.quads( view.ask, at( ASK ), full, white, LINE_STYLE ),
-			// "%d": the box groups no thousands.
-			...text.quads( String( view.price ), at( PRICE_TEXT ), full, white, PRICE_STYLE ),
-			...text.quads( frame.copy( "UIIT_STT_GOLD" ), at( UNIT ), full, white, LINE_STYLE )
-		);
-	} else {
-		const tokens = guideTokens( "<center>" + view.order + "</center>" );
-		const order = text.guide( tokens, at( ORDER ), full, white, frame.resources.size );
+	if ( priced ) drawPrice( frame, draw, view, at );
+	if ( tokens ) {
+		const [x, y, width, height] = ORDER;
+		const order = text.guide( tokens, at( [ x, y, width, height + extra ] ), full, white, resources.size );
 		frame.paths.push( ...order.paths );
 		frame.quads.push( ...order.quads );
 	}
-	const y = priced ? REPAIR_ANSWER_Y : ORDER_ANSWER_Y;
+	const answerY = priced ? REPAIR_ANSWER_Y : ORDER_ANSWER_Y + extra;
 	return {
-		accept: at( [ YES_X, y, ANSWER_WIDTH, ANSWER_HEIGHT ] ),
-		refuse: at( [ NO_X, y, ANSWER_WIDTH, ANSWER_HEIGHT ] )
+		accept: at( [ YES_X, answerY, ANSWER_WIDTH, ANSWER_HEIGHT ] ),
+		refuse: at( [ NO_X, answerY, ANSWER_WIDTH, ANSWER_HEIGHT ] )
 	};
 }
