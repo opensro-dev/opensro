@@ -245,10 +245,14 @@ function drawEffect( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyVi
 /*
 ================
 drawSlots
+
+A running fuse holds the reinforce page's slots only: material processing
+stays free while its result effect plays out.
 ================
 */
 function drawSlots( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyView, page: AlchemyPage ) {
 	const capacity = alchemySlotCapacity( view.mode, !!page.later );
+	const held = page.busy || view.fusing && !page.processing;
 	const nodes = Object.values( page.layout ).filter( node => node.type === "CIFSlotWithHelp" );
 	nodes.sort( ( a, b ) => a.id - b.id );
 	for ( const [i, node] of nodes.entries() ) {
@@ -258,7 +262,7 @@ function drawSlots( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyVie
 			id: slot === undefined ? "alchemy-empty:" + i : "alchemy-slot:" + slot,
 			item: view.game?.inventory.find( row => row.slot === slot ),
 			r,
-			disabled: page.busy || view.fusing || closed
+			disabled: held || closed
 		} );
 	}
 }
