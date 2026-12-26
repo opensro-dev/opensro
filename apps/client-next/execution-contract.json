@@ -3880,6 +3880,21 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "closeButton", "endWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["frame"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
+			"functions": ["drawList", "drawTracker", "maxScroll", "scroll", "scrollRect", "trackerHeight"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
 			"provider": "src/engine/runtime/ui/res-layout/res-layout.ts",
 			"functions": ["createResLayoutWindow"]
@@ -3907,7 +3922,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
-			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "drawList", "drawTracker", "scrollBy", "locateQuest", "lastLocated"]
+			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "scrollBy", "locateQuest", "lastLocated"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
