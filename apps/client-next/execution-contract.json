@@ -200,6 +200,56 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/companion-potions.ts",
+			"functions": ["state", "begin", "selectTab", "toggle", "step", "percent", "choice", "save"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/hud/auto-potion-hud.ts",
+			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["read", "drag"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredLabeledButton", "beginWindow", "closeButton", "comboBox", "endWindow", "image", "rect", "windowBox", "windowOrigin", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-rows.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredImage", "authoredText", "image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-rows.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-rows.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"functions": ["measure"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
 			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
 			"functions": ["state"]
