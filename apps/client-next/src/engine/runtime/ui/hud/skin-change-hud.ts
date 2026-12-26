@@ -17,26 +17,12 @@ import {
 	skinDraftChoice,
 	type PlayerModel,
 	type SkinChoice,
-	type SkinDraft,
-	type SkinDraftKey
+	type SkinDraftKey,
+	type SkinWindow
 } from "@/engine/foundation/gameplay/skin-change";
 
 // The rotate buttons' step: a twelfth of a turn per press.
 const SKIN_ROTATE_STEP = Math.PI / 6;
-
-/*
-================
-SkinWindow
-================
-*/
-interface SkinWindow {
-	readonly slot: number;
-	readonly models: readonly PlayerModel[];
-	readonly model: number;
-	readonly shape: number;
-	readonly draft: SkinDraft;
-	readonly yaw: number;
-}
 
 /*
 ================

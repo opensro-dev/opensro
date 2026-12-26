@@ -111,6 +111,23 @@ function shapeStep( value: number ): number {
 
 /*
 ================
+SkinWindow
+
+The open window: the scroll's slot, the body it started from, the draft
+and the preview's turn. skin-change-hud.ts owns it.
+================
+*/
+export interface SkinWindow {
+	readonly slot: number;
+	readonly models: readonly PlayerModel[];
+	readonly model: number;
+	readonly shape: number;
+	readonly draft: SkinDraft;
+	readonly yaw: number;
+}
+
+/*
+================
 initialSkinDraft
 
 The worn body: its sex and figure, and its shape steps.

@@ -503,6 +503,7 @@ import { DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
 import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui/window-positions";
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
+import { drawSkinChangeWindow, type SkinChangePaint } from "./hud/skin-change-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
@@ -763,7 +764,7 @@ import {
 	jobWarLeaveQuestion,
 	noJob
 } from "@/engine/foundation/gameplay/job-guild";
-import { isSkinChangeScroll, skinDraftRange, type SkinDraftKey } from "@/engine/foundation/gameplay/skin-change";
+import { isSkinChangeScroll } from "@/engine/foundation/gameplay/skin-change";
 import { repairAllCost } from "@/engine/foundation/gameplay/repair";
 import { createSlotEffectClock } from "./hud/slot-effects";
 import {
@@ -1570,8 +1571,6 @@ const MAIN_POPUP_PANELS: readonly string[] = [
 // The windows in which a dragged bag item is carried as an icon under the
 // pointer: every bag-popup panel, and CIFGhaCha, which embeds its own bag.
 const ITEM_CARRY_PANELS: readonly string[] = [ ...INVENTORY_POPUP_PANELS, "Magic Pang" ];
-// The slider's thumb travel inside GDR_SLIDER_CTRL (prev 2..22, next at 125).
-const SKIN_SLIDER_TRAVEL = 85;
 // CIFStall_OnCreate (5A2D60): the "Sell goods" tab's rect in the window.
 const STALL_TAB_X = 0x1c, STALL_TAB_Y = 0x56, STALL_TAB_W = 0x50, STALL_TAB_H = 0x18;
 // The buyback strip's art (com_redeem_window) starts this far left of its
@@ -2929,7 +2928,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint & FortressProductionPaint = {
+	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint & FortressProductionPaint & SkinChangePaint = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
@@ -2943,6 +2942,7 @@ export function createUi( ports: UiPorts ) {
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
 		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
+		authoredButton: ( frame, spec ) => frameDraw.authoredButton( frame, spec ),
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec )
@@ -21030,81 +21030,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:" + GRANT_PANEL );
 				}
 				const skin = skinHud.state();
-				if ( panel === SKIN_PANEL && skin && hudData?.windows.ifchangeplayermodel ) {
-					const admission = beginWindow(),
-						root = hudData.root.GDR_CHANGE_PLAYER_MODEL!,
-						layout = hudData.windows.ifchangeplayermodel,
-						nodes = Object.values( layout ),
-						byName = ( name: string ) => nodes.find( n => n.name === name ),
-						[px, py] = windowOrigin( SKIN_PANEL, [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] );
-					nativeFrame( root, px, py, hudCopy( "UIIT_PAG_CHAR_SKIN_CHANGE" ), "skin-close" );
-					// The sex buttons, sliders, rotate and confirm controls are live.
-					nativePage( layout, px, py, [ 17, 18, 31, 32, 33, 34, 35, 41, 42, 43, 71, 72, 73, 100 ] );
-					for (
-						const [id, sex, name] of [ [ "skin:male", 1, "MALE" ], [ "skin:female", 0, "FEMALE" ] ] as const
-					) {
-						const node = byName( "GDR_CHANGE_PLAYER_MODEL_INFO_BTN_" + name );
-						if ( node ) {
-							authoredLabeledButton( node, px, py, id, hudCopy( node.text ), skin.draft.sex === sex );
-						}
-					}
-					const prev = byName( "GDR_SLIDER_CTRL_BTN_PREV" ),
-						next = byName( "GDR_SLIDER_CTRL_BTN_NEXT" ),
-						thumb = byName( "GDR_SLIDER_CTRL_BTN_THUMB" );
-					for ( const key of [ "figure", "height", "volume" ] as const satisfies readonly SkinDraftKey[] ) {
-						const node = byName( "GDR_CHANGE_PLAYER_MODEL_INFO_SLI_" + key.toUpperCase() );
-						if ( !node || !prev || !next || !thumb ) continue;
-						const [min, max] = skinDraftRange( skin.models, skin.draft, key ),
-							value = skin.draft[key],
-							[sx, sy] = authoredRect( node, px, py );
-						authoredImage( node, px, py );
-						authoredButton( prev, sx, sy, "skin:" + key + ":prev", "", value <= min );
-						authoredButton( next, sx, sy, "skin:" + key + ":next", "", value >= max );
-						authoredImage(
-							thumb,
-							sx + (max > min ? (value - min) / (max - min) * SKIN_SLIDER_TRAVEL : 0),
-							sy
-						);
-					}
-					for (
-						const [id, name] of [ [ "skin-rotate:left", "LEFT" ], [ "skin-rotate:reset", "RESET" ], [
-							"skin-rotate:right",
-							"RIGHT"
-						] ] as const
-					) {
-						const node = byName( "GDR_CHANGE_PLAYER_MODEL_VIEW_BTN_" + name );
-						if ( node ) authoredButton( node, px, py, id, "" );
-					}
-					for ( const [id, name] of [ [ "skin-confirm", "OK" ], [ "skin-cancel", "CANCEL" ] ] as const ) {
-						const node = byName( "GDR_CHANGE_PLAYER_MODEL_INFO_BTN_" + name );
-						if ( node ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								id,
-								hudCopy( node.text ),
-								id === "skin-confirm" && (!skinHud.changed() || !!game?.inventoryPending)
-							);
-						}
-					}
-					const view = byName( "GDR_CHANGE_PLAYER_MODEL_VIEW" ), doll = itemMall.previewGid();
-					if ( view && doll !== undefined ) {
-						quads.push( {
-							doll: { gid: doll, yaw: skin.yaw },
-							texture: "__doll",
-							rect: authoredRect( view, px, py ),
-							uv: [ 0, 0, 1, 1 ],
-							color: white,
-							clip: full
-						} );
-					}
-					endWindow( admission, "service:" + SKIN_PANEL );
+				if ( panel === SKIN_PANEL && skin ) {
+					drawSkinChangeWindow( drawFrame, winDraw, {
+						panel: SKIN_PANEL,
+						skin,
+						canConfirm: skinHud.changed() && !game?.inventoryPending,
+						doll: itemMall.previewGid()
+					} );
 				}
 				const heldIn = ( slot: number ) => game?.inventory.find( row => row.slot === slot )?.quantity ?? 0;
 				const wholeChat = globalChatHud.state();

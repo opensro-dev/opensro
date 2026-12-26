@@ -196,6 +196,7 @@
 		"skill-notices.test.mjs",
 		"skill-presentation.test.mjs",
 		"skill-sound-admission.test.mjs",
+		"skin-change-window.test.mjs",
 		"socket-page.test.mjs",
 		"socket-skills-ui.test.mjs",
 		"sound-presentation.test.mjs",
