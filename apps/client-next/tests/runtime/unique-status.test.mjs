@@ -554,7 +554,7 @@ test("the view shapes the four tabs and both row states", () => {
 	);
 	assert.deepEqual( view.list, { rect: [ 110, 148, 540, 240 ], total: 2, page: 12 } );
 	const tabs = view.ops.flatMap( ( op ) =>
-		op.kind === "button" && op.id.startsWith( "unique-status-tab:" ) ? [ op ] : []
+		op.kind === "action" && op.id.startsWith( "unique-status-tab:" ) ? [ op ] : []
 	);
 	assert.deepEqual(
 		tabs.map( ( op ) => [ op.id, op.label, op.selected ] ),
@@ -612,7 +612,7 @@ test("the view shapes the four tabs and both row states", () => {
 		dirty: true
 	}, statusCopy );
 	assert.deepEqual(
-		marked.ops.flatMap( ( op ) => (op.kind === "hit" ? [ op ] : []) ).map( ( op ) => [ op.id, op.selected ] ),
+		marked.ops.flatMap( ( op ) => (op.kind === "button" ? [ op ] : []) ).map( ( op ) => [ op.id, op.selected ] ),
 		[
 			[ "unique-status-mark:1954", false ],
 			[ "unique-status-mark:2002", true ],
@@ -625,7 +625,7 @@ test("the view shapes the four tabs and both row states", () => {
 	assert.ok( defined( checks[0] ).endsWith( "com_checkbutton_off.texture" ) );
 	assert.ok( defined( checks[1] ).endsWith( "com_checkbutton_on.texture" ) );
 	const saveOf = ( shaped ) =>
-		shaped.ops.flatMap( ( op ) => (op.kind === "button" && op.id === "unique-status-save" ? [ op ] : []) )[0];
+		shaped.ops.flatMap( ( op ) => (op.kind === "action" && op.id === "unique-status-save" ? [ op ] : []) )[0];
 	assert.equal( defined( saveOf( view ) ).disabled, true );
 	assert.equal( defined( saveOf( marked ) ).disabled, false );
 });
@@ -801,7 +801,7 @@ test("the status window's lines ride port keys", () => {
 	}, copy );
 	assert.ok( view.ops.some( op => op.kind === "box" && op.title === "{UIIT_PORT_UNIQUE_STATUS_TITLE}" ) );
 	const tabs = view.ops.flatMap( op =>
-		op.kind === "button" && op.id.startsWith( "unique-status-tab:" ) ? [ op.label ] : []
+		op.kind === "action" && op.id.startsWith( "unique-status-tab:" ) ? [ op.label ] : []
 	);
 	assert.deepEqual( tabs, [
 		"{UIIT_PORT_UNIQUE_STATUS_ALL}",
@@ -823,7 +823,7 @@ test("the status window's lines ride port keys", () => {
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_SPAWNS}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEATHS}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_BROWSER}" ) );
-	assert.ok( view.ops.some( op => op.kind === "button" && op.label === "{UIIT_PORT_UNIQUE_STATUS_SAVE}" ) );
+	assert.ok( view.ops.some( op => op.kind === "action" && op.label === "{UIIT_PORT_UNIQUE_STATUS_SAVE}" ) );
 	const empty = uniqueStatusView( { ...VIEW_BASE, feed: null }, copy );
 	assert.ok( viewTexts( empty ).includes( "{UIIT_PORT_UNIQUE_STATUS_EMPTY}" ) );
 	const noRows = uniqueStatusView(

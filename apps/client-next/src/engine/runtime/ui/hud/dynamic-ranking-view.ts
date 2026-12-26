@@ -19,47 +19,11 @@ board is live rather than a snapshot.
 */
 import { emblem, JADE, AMBER, SKY, INK, STRIPE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
+import { type BoardOp, boardText } from "@/engine/foundation/ui/window-ops";
 import type { DynamicRankingBoard, DynamicRankingFeed } from "@/engine/contracts/dynamic-ranking";
 import { DYNAMIC_RANKING_BOARDS } from "@/engine/foundation/gameplay/dynamic-ranking";
 
 type Color = readonly [number, number, number, number];
-
-/*
-================
-DynamicRankingOp
-
-One draw operation, in screen pixels. "box" is the window frame with
-its title and close button; "button" is a board tab; "scrollbar" is
-a hit area as well as pixels. ui.ts paints them with its ordinary
-window primitives.
-================
-*/
-export type DynamicRankingOp =
-	| { readonly kind: "box"; readonly title: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly selected: boolean;
-	}
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "scrollbar";
-		readonly id: string;
-		readonly rect: UiRect;
-		readonly total: number;
-		readonly page: number;
-		readonly value: number;
-	};
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const HEADER: Color = [ 180 / 255, 180 / 255, 180 / 255, 1 ];
@@ -109,7 +73,7 @@ thumb routing scrolls by.
 ================
 */
 export interface DynamicRankingView {
-	readonly ops: readonly DynamicRankingOp[];
+	readonly ops: readonly BoardOp[];
 	readonly list: { readonly rect: UiRect; readonly total: number; readonly page: number; };
 }
 
@@ -130,18 +94,11 @@ export function dynamicRankingView(
 	const rows = input.feed && input.feed.board === input.board ? input.feed.rows : [];
 	const waiting = !input.feed || input.feed.board !== input.board;
 	const firstRow = Math.min( input.firstRow, Math.max( 0, rows.length - DYNAMIC_RANKING_PAGE_ROWS ) );
-	const ops: DynamicRankingOp[] = [];
+	const ops: BoardOp[] = [];
 	const cells = ( values: readonly string[], top: number, color: Color ) => {
 		values.forEach( ( value, i ) => {
 			const [left, width, hAlign] = COLUMNS[i]!;
-			ops.push( {
-				kind: "text",
-				value,
-				rect: [ px + left, top, width, ROW_PITCH ],
-				color,
-				hAlign,
-				vAlign: 1
-			} );
+			ops.push( boardText( value, [ px + left, top, width, ROW_PITCH ], color, hAlign ) );
 		} );
 	};
 
@@ -152,7 +109,7 @@ export function dynamicRankingView(
 	} );
 	DYNAMIC_RANKING_BOARDS.forEach( ( entry, i ) => {
 		ops.push( {
-			kind: "button",
+			kind: "action",
 			id: `dynamic-ranking-board-${entry.board}`,
 			label: copy( entry.label ),
 			rect: [ px + 14 + i * 140, py + TAB_TOP, 132, TAB_HEIGHT ],
@@ -204,23 +161,23 @@ export function dynamicRankingView(
 		);
 	} );
 	if ( waiting ) {
-		ops.push( {
-			kind: "text",
-			value: copy( "UIIT_PORT_DYNAMIC_RANKING_WAITING" ),
-			rect: [ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_DYNAMIC_RANKING_WAITING" ),
+				[ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	} else if ( rows.length === 0 ) {
-		ops.push( {
-			kind: "text",
-			value: copy( "UIIT_PORT_DYNAMIC_RANKING_EMPTY" ),
-			rect: [ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_DYNAMIC_RANKING_EMPTY" ),
+				[ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	}
 
 	if ( rows.length > DYNAMIC_RANKING_PAGE_ROWS ) {
@@ -236,14 +193,14 @@ export function dynamicRankingView(
 		} );
 	}
 
-	ops.push( {
-		kind: "text",
-		value: copy( "UIIT_PORT_DYNAMIC_RANKING_FOOTNOTE" ),
-		rect: [ px + 14, py + DYNAMIC_RANKING_HEIGHT - 36, 300, 16 ],
-		color: HEADER,
-		hAlign: 0,
-		vAlign: 1
-	} );
+	ops.push(
+		boardText(
+			copy( "UIIT_PORT_DYNAMIC_RANKING_FOOTNOTE" ),
+			[ px + 14, py + DYNAMIC_RANKING_HEIGHT - 36, 300, 16 ],
+			HEADER,
+			0
+		)
+	);
 
 	return {
 		ops,

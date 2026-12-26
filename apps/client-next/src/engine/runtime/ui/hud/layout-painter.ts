@@ -21,7 +21,7 @@ import {
 	type ResLayout,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
-import type { WindowOp } from "@/engine/foundation/ui/window-ops";
+import type { WindowOp, WindowScrollbarOp } from "@/engine/foundation/ui/window-ops";
 
 export type Color = readonly [number, number, number, number];
 
@@ -51,16 +51,7 @@ One draw operation, in screen pixels: the later windows' shapes
 as well as pixels.
 ================
 */
-export type LayoutOp =
-	| WindowOp
-	| {
-		readonly kind: "scrollbar";
-		readonly id: string;
-		readonly rect: UiRect;
-		readonly total: number;
-		readonly page: number;
-		readonly value: number;
-	};
+export type LayoutOp = WindowOp | WindowScrollbarOp;
 
 /*
 ================

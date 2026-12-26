@@ -208,7 +208,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/window-ops.ts",
-			"functions": ["paintWindowOp", "paintWindowOps"]
+			"functions": ["paintScrollbarOp", "paintWindowOp", "paintWindowOps"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/message-chrome.ts",

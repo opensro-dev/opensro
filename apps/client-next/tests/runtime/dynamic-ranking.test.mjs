@@ -146,9 +146,9 @@ test("the window draws a populated board and waits with none", () => {
 	const texts = view.ops.filter( op => op.kind === "text" ).map( op => op.value );
 	assert.ok( texts.includes( "Bo" ) && texts.includes( "110" ) && texts.includes( "3" ) );
 	assert.ok( texts.includes( "Ann" ) );
-	assert.ok( view.ops.some( op => op.kind === "button" && op.id === "dynamic-ranking-board-level" && op.selected ) );
+	assert.ok( view.ops.some( op => op.kind === "action" && op.id === "dynamic-ranking-board-level" && op.selected ) );
 	assert.ok(
-		view.ops.some( op => op.kind === "button" && op.id === "dynamic-ranking-board-uniques" && !op.selected )
+		view.ops.some( op => op.kind === "action" && op.id === "dynamic-ranking-board-uniques" && !op.selected )
 	);
 
 	const waiting = dynamicRankingView( { origin: [ 0, 0, 560, 300 ], board: "level", feed: null, firstRow: 0 } );

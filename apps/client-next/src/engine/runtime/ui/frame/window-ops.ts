@@ -7,6 +7,7 @@ The shapes are foundation/ui/window-ops.ts's.
 
 ===========================================================================
 */
+import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
@@ -16,6 +17,7 @@ import {
 	windowButtonFace,
 	type WindowOp,
 	windowOpPictures,
+	type WindowScrollbarOp,
 	type WindowTextOp
 } from "@/engine/foundation/ui/window-ops";
 import { rect } from "./draw";
@@ -112,6 +114,22 @@ export function paintWindowOp( frame: UiFrame, op: WindowOp ) {
 			paintButton( frame, op );
 			break;
 	}
+}
+
+/*
+================
+paintScrollbarOp
+
+The bar with its three controls. Returns the thumb's travel in pixels.
+================
+*/
+export function paintScrollbarOp( frame: UiFrame, op: WindowScrollbarOp ): number {
+	const { resources, full, hover, pressed } = frame;
+	const bar = chatScrollbar( op.id, op.rect, op.total, op.page, op.value, resources.size, full, hover, pressed );
+	frame.paths.push( ...bar.paths );
+	frame.quads.push( ...bar.quads );
+	frame.controls.push( ...bar.controls );
+	return bar.travel;
 }
 
 /*

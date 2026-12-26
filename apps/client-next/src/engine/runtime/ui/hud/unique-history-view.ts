@@ -19,39 +19,11 @@ respawn time, and none is drawn.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
+import { type BoardOp, boardText } from "@/engine/foundation/ui/window-ops";
 import type { UniqueHistoryFeed } from "@/engine/contracts/unique-history";
 import { uniqueHistoryWhen } from "@/engine/foundation/gameplay/unique-history";
 
 type Color = readonly [number, number, number, number];
-
-/*
-================
-UniqueHistoryOp
-
-One draw operation, in screen pixels. "box" is the window frame with
-its title and close button; "scrollbar" is a hit area as well as
-pixels. ui.ts paints them with its ordinary window primitives.
-================
-*/
-export type UniqueHistoryOp =
-	| { readonly kind: "box"; readonly title: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "scrollbar";
-		readonly id: string;
-		readonly rect: UiRect;
-		readonly total: number;
-		readonly page: number;
-		readonly value: number;
-	};
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const HEADER: Color = [ 180 / 255, 180 / 255, 180 / 255, 1 ];
@@ -98,7 +70,7 @@ thumb routing scrolls by.
 ================
 */
 export interface UniqueHistoryView {
-	readonly ops: readonly UniqueHistoryOp[];
+	readonly ops: readonly BoardOp[];
 	readonly list: { readonly rect: UiRect; readonly total: number; readonly page: number; };
 }
 
@@ -117,18 +89,11 @@ export function uniqueHistoryView(
 	const px = input.origin[0], py = input.origin[1];
 	const kills = input.feed ? input.feed.kills : [];
 	const firstRow = Math.min( input.firstRow, Math.max( 0, kills.length - UNIQUE_HISTORY_PAGE_ROWS ) );
-	const ops: UniqueHistoryOp[] = [];
+	const ops: BoardOp[] = [];
 	const cells = ( values: readonly string[], top: number, color: Color ) => {
 		values.forEach( ( value, i ) => {
 			const [left, width, hAlign] = COLUMNS[i]!;
-			ops.push( {
-				kind: "text",
-				value,
-				rect: [ px + left, top, width, ROW_PITCH ],
-				color,
-				hAlign,
-				vAlign: 1
-			} );
+			ops.push( boardText( value, [ px + left, top, width, ROW_PITCH ], color, hAlign ) );
 		} );
 	};
 
@@ -165,23 +130,23 @@ export function uniqueHistoryView(
 		);
 	} );
 	if ( !input.feed ) {
-		ops.push( {
-			kind: "text",
-			value: copy( "UIIT_PORT_UNIQUE_HISTORY_WAITING" ),
-			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_HISTORY_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_UNIQUE_HISTORY_WAITING" ),
+				[ px + 14, py + LIST_TOP + 40, UNIQUE_HISTORY_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	} else if ( kills.length === 0 ) {
-		ops.push( {
-			kind: "text",
-			value: copy( "UIIT_PORT_UNIQUE_HISTORY_EMPTY" ),
-			rect: [ px + 14, py + LIST_TOP + 40, UNIQUE_HISTORY_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_UNIQUE_HISTORY_EMPTY" ),
+				[ px + 14, py + LIST_TOP + 40, UNIQUE_HISTORY_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	}
 
 	if ( kills.length > UNIQUE_HISTORY_PAGE_ROWS ) {
@@ -197,14 +162,14 @@ export function uniqueHistoryView(
 		} );
 	}
 
-	ops.push( {
-		kind: "text",
-		value: copy( "UIIT_PORT_UNIQUE_HISTORY_FOOTER" ),
-		rect: [ px + 14, py + UNIQUE_HISTORY_HEIGHT - 36, 240, 16 ],
-		color: HEADER,
-		hAlign: 0,
-		vAlign: 1
-	} );
+	ops.push(
+		boardText(
+			copy( "UIIT_PORT_UNIQUE_HISTORY_FOOTER" ),
+			[ px + 14, py + UNIQUE_HISTORY_HEIGHT - 36, 240, 16 ],
+			HEADER,
+			0
+		)
+	);
 
 	return {
 		ops,
