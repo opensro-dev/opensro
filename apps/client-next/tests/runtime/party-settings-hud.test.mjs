@@ -8,9 +8,8 @@ party-settings-hud.test.mjs - the sharing rules chosen for the next party
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-const { createPartySettingsHud, EXP_SHARE, ITEM_SHARE, JOIN_ANYONE } = await import(
-	"../../src/engine/runtime/ui/hud/party-settings-hud.ts"
-);
+const { createPartySettingsHud } = await import( "../../src/engine/runtime/ui/hud/party-settings-hud.ts" );
+const { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE } = await import( "../../src/engine/foundation/ui/party-options.ts" );
 
 /*
 ================

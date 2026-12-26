@@ -11,7 +11,7 @@ the later interface's window.
 ===========================================================================
 */
 import type { GameplayState } from "@/engine/contracts/gameplay";
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { SocialState } from "@/engine/foundation/gameplay/social";
 import {
@@ -20,10 +20,10 @@ import {
 	authoredPaintOrder,
 	authoredRect
 } from "@/engine/foundation/ui/authored-layout";
-import { partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
+import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE, partyInviteAllowed } from "@/engine/foundation/ui/party-options";
+import { partyMemberGuild, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import { tooltipColor } from "@/engine/foundation/ui/tooltip-rows";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
-import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE } from "./party-settings-hud";
 
 // Control ids of ifparty.txt.
 const TITLE_FRAME = 1;
@@ -31,6 +31,7 @@ const INVITE = 20;
 const SETTINGS = 21;
 const MATCHING = 22;
 const FIRST_SLOT = 30;
+const LEADER_RACE = 15;
 const LEADER_PICTURE = 41;
 const LEADER_NAME = 42;
 const LEADER_LEVEL = 44;
@@ -41,7 +42,7 @@ const EXP_RULE = 49;
 const ITEM_RULE = 50;
 const RULE_MARKS: readonly number[] = [ 52, 53 ];
 // The leader's crown, race mark, picture and level, hidden without a party.
-const LEADER_NODES: readonly number[] = [ 14, 15, LEADER_PICTURE, 43, LEADER_LEVEL ];
+const LEADER_NODES: readonly number[] = [ 14, LEADER_RACE, LEADER_PICTURE, 43, LEADER_LEVEL ];
 // Control ids of ifpartyslot.txt.
 const SLOT_PICTURE = 9;
 const SLOT_RACE = 10;
@@ -53,6 +54,10 @@ const SLOT_HP = 16;
 const TITLE_TEXT: UiRect = [ 10, 7, 344, 12 ];
 const NO_PARTY_COLOR = tooltipColor( 0xffa79b7a );
 const GREY = tooltipColor( 0xff999999 );
+// The leader's name and guild (5B8554, 5B8691, 5B86E3), and both sharing rules
+// with their marks (5B83F3), whose own colours in the layout differ.
+const LEADER_COLOR = tooltipColor( 0xffffe194 );
+const RULE_COLOR = tooltipColor( 0xfff0d9a5 );
 const RACE_MARK = "Media/interface/ifcommon/com_kindred_";
 const COUNTRY_CHINA = 0;
 const COUNTRY_EUROPE = 1;
@@ -177,16 +182,23 @@ function drawTitle( frame: UiAuthoredFrame, draw: PartyPaint, node: AuthoredCont
 ================
 drawGuild
 
-The guild in white, or the grey text of a character without one.
+The guild, or the no-guild text.
 ================
 */
 function drawGuild(
 	frame: UiAuthoredFrame,
 	draw: PartyPaint,
-	{ node, ox, oy, guild }: { node: AuthoredControl; ox: number; oy: number; guild: string | undefined; }
+	{ node, ox, oy, guild, color, empty = GREY }: {
+		node: AuthoredControl;
+		ox: number;
+		oy: number;
+		guild: string | undefined;
+		color: UiQuad["color"];
+		empty?: UiQuad["color"];
+	}
 ) {
 	draw.authoredText( frame, {
-		node: { ...node, color: guild ? frame.white : GREY },
+		node: { ...node, color: guild ? color : empty },
 		ox,
 		oy,
 		value: guild || frame.copy( "UIIT_STT_NO_GUILD" )
@@ -195,9 +207,37 @@ function drawGuild(
 
 /*
 ================
+drawRace
+
+81D5B0: the kindred mark of the member's own reference.
+================
+*/
+function drawRace(
+	frame: UiAuthoredFrame,
+	draw: PartyPaint,
+	{ node, ox, oy, country }: { node: AuthoredControl; ox: number; oy: number; country: number | undefined; }
+) {
+	if ( country !== COUNTRY_CHINA && country !== COUNTRY_EUROPE ) return;
+	const race = country === COUNTRY_CHINA ? "china" : "europe";
+	draw.authoredImage( frame, { node, ox, oy, path: nativeImage( RACE_MARK + race + "16.ddj" ) } );
+}
+
+/*
+================
+memberName
+
+5B857E, 5B9665: "*%s" in a job party, "%s" otherwise.
+================
+*/
+function memberName( social: SocialState | undefined, { name }: PartyMember ): string {
+	return (social?.jobParty ? "*" : "") + name;
+}
+
+/*
+================
 drawLeaderNode
 
-One control of the leader's line.
+One control of the leader's line. A job party hides the guild (5B8626).
 ================
 */
 function drawLeaderNode(
@@ -207,19 +247,24 @@ function drawLeaderNode(
 	view: PartyPageView,
 	leader: PartyMember | undefined
 ) {
-	const [ox, oy] = view.pane;
+	const [ox, oy] = view.pane, { social } = view;
 	if ( node.id === LEADER_NAME ) {
 		draw.authoredText( frame, {
-			node: leader ? node : { ...node, color: NO_PARTY_COLOR, hAlign: 1 },
+			node: leader ? { ...node, color: LEADER_COLOR } : { ...node, color: NO_PARTY_COLOR, hAlign: 1 },
 			ox,
 			oy,
-			value: leader?.name ?? frame.copy( "UIIT_STT_NO_PARTY_LEADER" )
+			value: leader ? memberName( social, leader ) : frame.copy( "UIIT_STT_NO_PARTY_LEADER" )
 		} );
 	}
+	if ( node.id === LEADER_RACE ) drawRace( frame, draw, { node, ox, oy, country: leader?.country } );
 	if ( node.id === LEADER_LEVEL ) {
 		draw.authoredText( frame, { node, ox, oy, value: String( leader?.level ?? view.level ?? "" ) } );
 	}
-	if ( node.id === LEADER_GUILD ) drawGuild( frame, draw, { node, ox, oy, guild: leader?.guild } );
+	if ( node.id === LEADER_GUILD ) {
+		const guild = leader && !social?.jobParty ? partyMemberGuild( social, leader ) : undefined;
+		const empty = social?.leader ? GREY : NO_PARTY_COLOR;
+		drawGuild( frame, draw, { node, ox, oy, guild, color: LEADER_COLOR, empty } );
+	}
 	if ( node.id !== LEADER_PICTURE ) return;
 	draw.authoredImage( frame, { node, ox, oy, path: view.face } );
 	if ( !leader ) return;
@@ -258,7 +303,7 @@ How the party shares experience or items.
 function drawRule( frame: UiAuthoredFrame, draw: PartyPaint, node: AuthoredControl, view: PartyPageView ) {
 	const exp = node.id === EXP_RULE, shared = view.options & (exp ? EXP_SHARE : ITEM_SHARE);
 	draw.authoredText( frame, {
-		node: view.social?.leader ? node : { ...node, color: NO_PARTY_COLOR },
+		node: { ...node, color: view.social?.leader ? RULE_COLOR : NO_PARTY_COLOR },
 		ox: view.pane[0],
 		oy: view.pane[1],
 		value: frame.copy( `UIIT_STT_PARTY_${exp ? "EXP" : "ITEM"}_${shared ? "SHARE" : "SELF"}` )
@@ -269,13 +314,14 @@ function drawRule( frame: UiAuthoredFrame, draw: PartyPaint, node: AuthoredContr
 ================
 pageButton
 
+5B849C: Invite is grey for a member of a party only its leader may grow.
 75E3A0 / 75B220 -> CIFParty_SetMatchingButtonEnabled (5B7A20): settings lock
 while an own listing exists.
 ================
 */
 function pageButton( { social, ownListing }: PartyPageView, id: number ) {
 	const hasParty = !!social?.leader;
-	if ( id === INVITE ) return { id: "party-invite", disabled: false };
+	if ( id === INVITE ) return { id: "party-invite", disabled: !partyInviteAllowed( social ) };
 	if ( id === SETTINGS ) return { id: "party-settings", disabled: hasParty || ownListing };
 	if ( id === MATCHING ) return { id: "open-window:Party Matching", disabled: false };
 	return { id: "party-disband", disabled: !hasParty || social?.self !== social?.leader };
@@ -351,9 +397,8 @@ function drawSlotGauge(
 ================
 drawSlotNode
 
-5B93A0: "*%s" in a job party, "%s" otherwise; the member's guild in white,
-or the grey no-guild text (always, in a job party); and through 81D5B0 the
-kindred mark of the member's own reference.
+5B93A0: the member's guild in white, or the grey no-guild text (always, in a
+job party).
 ================
 */
 function drawSlotNode(
@@ -362,19 +407,19 @@ function drawSlotNode(
 	{ node, ox, oy, member }: { node: AuthoredControl; ox: number; oy: number; member: PartyMember; },
 	view: PartyPageView
 ) {
-	const job = view.social?.jobParty, { country } = member;
+	const { social } = view;
 	draw.authoredChrome( frame, { node, ox, oy } );
-	if ( node.id === SLOT_NAME ) draw.authoredText( frame, { node, ox, oy, value: (job ? "*" : "") + member.name } );
+	if ( node.id === SLOT_NAME ) draw.authoredText( frame, { node, ox, oy, value: memberName( social, member ) } );
 	if ( node.id === SLOT_LEVEL ) draw.authoredText( frame, { node, ox, oy, value: String( member.level ) } );
-	if ( node.id === SLOT_GUILD ) drawGuild( frame, draw, { node, ox, oy, guild: job ? "" : member.guild } );
+	if ( node.id === SLOT_GUILD ) {
+		const guild = social?.jobParty ? undefined : partyMemberGuild( social, member );
+		drawGuild( frame, draw, { node, ox, oy, guild, color: frame.white } );
+	}
 	if ( node.id === SLOT_PICTURE ) {
 		const rect = authoredRect( node, ox, oy );
 		drawPartyPortrait( frame, { gid: portraitGid( view, member ), rect, face: view.face } );
 	}
-	if ( node.id === SLOT_RACE && (country === COUNTRY_CHINA || country === COUNTRY_EUROPE) ) {
-		const race = country === COUNTRY_CHINA ? "china" : "europe";
-		draw.authoredImage( frame, { node, ox, oy, path: nativeImage( RACE_MARK + race + "16.ddj" ) } );
-	}
+	if ( node.id === SLOT_RACE ) drawRace( frame, draw, { node, ox, oy, country: member.country } );
 	if ( node.type === "CIFGauge" ) drawSlotGauge( frame, draw, { node, ox, oy, member }, view );
 }
 
@@ -408,15 +453,16 @@ export function drawPartyPage( frame: UiAuthoredFrame, draw: PartyPaint, view: P
 	const members = social?.members.filter( m => m.id !== social.leader ) ?? [];
 	for ( const node of authoredPaintOrder( view.page ) ) {
 		if ( !hasParty && LEADER_NODES.includes( node.id ) ) continue;
-		if ( !hasParty && RULE_MARKS.includes( node.id ) ) {
-			draw.authoredImage( frame, { node, ox, oy, tint: NO_PARTY_COLOR } );
+		if ( RULE_MARKS.includes( node.id ) ) {
+			draw.authoredImage( frame, { node, ox, oy, tint: hasParty ? RULE_COLOR : NO_PARTY_COLOR } );
 			continue;
 		}
 		if ( node.id === TITLE_FRAME ) {
 			drawTitle( frame, draw, node, view );
 			continue;
 		}
-		draw.authoredChrome( frame, { node, ox, oy } );
+		// The layout gives the leader's race mark one race's picture.
+		if ( node.id !== LEADER_RACE ) draw.authoredChrome( frame, { node, ox, oy } );
 		drawLeaderNode( frame, draw, node, view, leader );
 		if ( node.type === "CIFGauge" ) drawLeaderGauge( frame, draw, node, view, leader );
 		if ( node.id === EXP_RULE || node.id === ITEM_RULE ) drawRule( frame, draw, node, view );

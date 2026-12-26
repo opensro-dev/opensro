@@ -29,6 +29,7 @@ import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import { matchingSlots } from "@/engine/foundation/ui/matching-slots";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
+import { EXP_SHARE } from "@/engine/foundation/ui/party-options";
 import { partyMatchColumnCell } from "@/engine/foundation/ui/party-match-columns";
 import type { AuthoredFormPaint, UiAuthoredFrame } from "../frame/frame-contract";
 import {
@@ -86,7 +87,6 @@ const PURPOSES_COLOR: UiQuad["color"] = [ 0, 0, 0, 1 ];
 // on their leader's listing too.
 const CURRENT_COLOR: UiQuad["color"] = [ 135 / 255, 233 / 255, 1, 1 ];
 // PartyListing.type's EXP share bit, and the party size with and without it.
-const EXP_SHARE = 1;
 const SHARED_SIZE = 8;
 const PLAIN_SIZE = 4;
 

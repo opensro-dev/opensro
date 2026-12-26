@@ -199,6 +199,7 @@ import {
 	partyIsFull,
 	partyPurposeAllowed
 } from "@/engine/foundation/gameplay/party-matching";
+import { partyInviteAllowed } from "@/engine/foundation/ui/party-options";
 import { NATIVE_LEVEL_CAP, publishedLevelCap } from "@/engine/foundation/gameplay/level-cap";
 import { publishedSocketStones } from "@/engine/foundation/gameplay/socket-stones";
 import { type EquipmentSet, publishedEquipmentSets } from "@/engine/foundation/gameplay/equipment-sets";
@@ -5439,6 +5440,7 @@ state here before a command can claim a native wire conversation.
 					dirty = true;
 					return null;
 				}
+				if ( command.kind === "party-invite" && !partyInviteAllowed( social ) ) return null;
 				if ( command.kind === "party-appoint" && !v1696SocialRule ) return null;
 				if ( command.kind === "social-consent" && !social.invitation ) return null;
 				if ( command.kind === "resurrection-consent" && !social.resurrection ) return null;
