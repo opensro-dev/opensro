@@ -498,6 +498,9 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 		rt.Pending.Clear(pending.Key)
 		return OpResult{}, nil
 	}
+	if rt.approachStopQueued(pending) {
+		return OpResult{}, character
+	}
 	matured, _ := rt.Pending.TakeMatured(pending.Key, pending.ItemGid, now)
 	if !matured {
 		return OpResult{}, character

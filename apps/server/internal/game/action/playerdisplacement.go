@@ -17,8 +17,10 @@ distance.
 
 While a player is down, the native move command drops its
 ground commands and its commands wait (skillCastPostureBlocked); a hit on
-it reads motion 8 (reqc). This file owns the state; the strike owners plan
-and commit it.
+it reads motion 8 (reqc). The object command itself is not refused in motion
+8: a pickup within reach is taken lying down, and one that must walk first
+waits for the player to stand (holdApproach). This file owns the state; the
+strike owners plan and commit it.
 
 ===========================================================================
 */
@@ -204,6 +206,7 @@ func (rt *Runtime) commitPlayerDisplacementInDoor(division string, victim *enter
 	rt.notePlacement(victim, "knockback")
 	victim.World.MoveSegment = nil
 	rt.ClearCombatIntent(division, victim.Name)
+	rt.retirePickupApproach(division, victim.Name)
 	withdrawn := rt.cancelPreparingProjectile(division, victim.Name)
 	rt.playerDisplacements.Store(key, *d)
 	return point, withdrawn, true
@@ -240,16 +243,30 @@ A knocked-down player's motion 8, until its hold ends.
 ================
 */
 func (rt *Runtime) PlayerKnockedDown(division, name string, now int64) bool {
+	return rt.playerDownUntil(division, name, now) != 0
+}
+
+/*
+================
+playerDownUntil
+
+When a knocked-down player's hold ends, 0 for a player who is not down.
+================
+*/
+func (rt *Runtime) playerDownUntil(division, name string, now int64) int64 {
 	value, ok := rt.playerDisplacements.Load(simulation.WorldKey(division, name))
 	if !ok {
-		return false
+		return 0
 	}
 	d := value.(playerDisplacement)
 	if now >= d.untilMs {
 		rt.playerDisplacements.Delete(simulation.WorldKey(division, name))
-		return false
+		return 0
 	}
-	return d.down
+	if !d.down {
+		return 0
+	}
+	return d.untilMs
 }
 
 /*

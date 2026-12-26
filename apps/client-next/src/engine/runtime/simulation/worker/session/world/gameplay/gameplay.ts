@@ -623,6 +623,7 @@ import type {
 } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import { nearestMonster } from "@/engine/foundation/gameplay/select-nearest";
+import { KNOCKBACK_IMPACT, KNOCKDOWN_IMPACT, knockdownHoldMs } from "@/engine/foundation/gameplay/cast-knockback";
 import { nearestPickable } from "@/engine/foundation/gameplay/pickup-nearest";
 import { npcRefusesWalk } from "@/engine/foundation/gameplay/npc-click-refusal";
 import {
@@ -1039,6 +1040,8 @@ export function createGameplay(
 	// 877230: *(pDeadreckon + 0x48) deadline suppressing ground/angle movement
 	// packets for 500 ms after a ground-targeted skill press sends 0x72CD.
 	let groundSkillMoveSuppressUntil = 0;
+	// When the server walks a knocked-down local player again.
+	let downUntil = 0;
 	// groundWalkRefusal() was null at the last step (published, #1440).
 	let walkPredictable = false;
 	// The last step's refusal was a holding gate (cast, suppress): a click
@@ -1664,12 +1667,29 @@ interaction lock on both sides.
 	back, and a refused one still started the walking gait. A ground or
 	arrow walk is therefore not sent at all, as while frozen (the outcome
 	is the server's), and any other walk (an NPC approach, a run-up) is
-	sent unpredicted (movement.holdPrediction).
+	sent unpredicted (movement.holdPrediction). A knocked-down player is
+	held the same way: the server keeps its pickup or attack command and
+	walks once it stands (holdApproach).
 	================
 	*/
-	function movementDropped(): boolean {
+	function movementDropped( now: number ): boolean {
+		if ( now < downUntil ) return true;
 		return ((combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0) & MOVEMENT_DROPPED_ABNORMAL) !==
 			0;
+	}
+	/*
+	================
+	trackKnockdown
+
+	A knockdown starts the local player's hold on the ground, timed as the
+	server times it; a knockback ends one, as the server's replaces it.
+	================
+	*/
+	function trackKnockdown( command: import("@/engine/contracts/gameplay").CastDisplacement, now: number ): void {
+		if ( command.kind === KNOCKBACK_IMPACT ) downUntil = 0;
+		if ( command.kind !== KNOCKDOWN_IMPACT ) return;
+		const skill = combat.state().casts.find( cast => cast.token === command.token )?.skill;
+		downUntil = now + knockdownHoldMs( skill === undefined ? 0 : motionWindows.get( skill )?.actionMs );
 	}
 	/*
 	================
@@ -1714,7 +1734,7 @@ interaction lock on both sides.
 		if ( teleportMode === 1 ) return "teleport";
 		if ( interactionBlocked() || inventory.tradePinned() ) return "blocked";
 		if ( frozen() ) return "frozen";
-		if ( movementDropped() ) return "dropped";
+		if ( movementDropped( now ) ) return "dropped";
 		if ( castLocked( now ) ) return "cast";
 		if ( local.mountedOn && (!activeCos || activeCos.gid !== local.mountedOn || activeCos.dead) ) return "mounted";
 		return null;
@@ -2815,7 +2835,7 @@ The state half of predictPickupRunUp's gate, shared with the snapshot's
 pickupPredictable: a pickup click now would reach the run-up and start
 it. The dispatch gates that intercept a pickup first (teleport mode,
 seated) and the run-up's own holds (a live cast incl. a held wall or
-chain root, any mount, death) all close it; it differs from the ground
+chain root, any mount, death, a dropped walk) all close it; it differs from the ground
 click's gate (groundWalkRefusal) exactly there, so the main-thread
 mover predicts a pickup leg only when the worker walks one (#1567).
 The item's space and range are per-click and stay with the callers.
@@ -2824,7 +2844,7 @@ The item's space and range are per-click and stay with the callers.
 	function pickupPredictableNow( now: number, local: EntityState | undefined ): boolean {
 		return protocol === 1 && teleportMode !== 1 &&
 			local?.movementMode !== MOVEMENT_SEATED && !local?.mountedOn &&
-			local?.appearanceState?.[0] !== 2 && !localCastHolds( now );
+			local?.appearanceState?.[0] !== 2 && !movementDropped( now ) && !localCastHolds( now );
 	}
 	/*
 ================
@@ -2940,6 +2960,7 @@ clears it when another character enters.
 		journalRows = null;
 		journalBag = new Map();
 		groundSkillMoveSuppressUntil = 0;
+		downUntil = 0;
 		summonFlowerPlacement = null;
 		summonFlowerSentAtMs = null;
 		walkPredictable = false;
@@ -3970,7 +3991,7 @@ state here before a command can claim a native wire conversation.
 			) return null;
 			dirty = true;
 			soundClock = now;
-			movement.holdPrediction( movementDropped() );
+			movement.holdPrediction( movementDropped( now ) );
 			if ( command.kind === "arena-decision" ) {
 				if ( command.operation === 0 && !inventory.requestArenaState() ) return null;
 				if ( !localGid || ![ 0, 1, 2, 4, 5 ].includes( command.operation ) || command.id.length > 128 ) {
@@ -4677,7 +4698,9 @@ state here before a command can claim a native wire conversation.
 				cancelActionForMovement();
 				if ( command.kind === "ground-move" && command.departing ) sendFrame( logoutCancelRequest() );
 			}
-			if ( (frozen() || movementDropped()) && [ "move", "ground-move" ].includes( command.kind ) ) return null;
+			if ( (frozen() || movementDropped( now )) && [ "move", "ground-move" ].includes( command.kind ) ) {
+				return null;
+			}
 			// 693392..6933bd ground click / 692d07..692d1e entity click:
 			// seated interaction requests stand and RETURNS before any
 			// goal is stored, so the click is dropped, not walked later;
@@ -8471,7 +8494,7 @@ before take assembles the presentation snapshot.
 		*/
 		step( now: number, local?: EntityState ) {
 			inventorySince = inventory.state().inventoryPending ? inventorySince ?? now : undefined;
-			movement.holdPrediction( movementDropped() );
+			movement.holdPrediction( movementDropped( now ) );
 			if ( arrowKeys.step( now, arrowMover( local ), arrowGate( now, local ) === "open" ) ) {
 				pickup.clear();
 				selectionDecal = null;
@@ -8754,6 +8777,7 @@ die
 			combat.cancelGuided( gid, now );
 			if ( gid === localGid ) {
 				groundSkillMoveSuppressUntil = 0;
+				downUntil = 0;
 				summonFlowerPlacement = null;
 				summonFlowerSentAtMs = null;
 				movement.life( 2, now );
@@ -8793,6 +8817,7 @@ displace
 		displace( command: import("@/engine/contracts/gameplay").CastDisplacement, now: number ) {
 			if ( command.gid === localGid ) {
 				const arrival = movement.displace( command, now );
+				trackKnockdown( command, now );
 				dirty = true;
 				return arrival;
 			}
@@ -9066,6 +9091,7 @@ World transfer retires spatial work while retaining character/session data.
 			pickup.clear();
 			cosPickup.clear();
 			groundSkillMoveSuppressUntil = 0;
+			downUntil = 0;
 			summonFlowerPlacement = null;
 			summonFlowerSentAtMs = null;
 			removeSiegePreviews();

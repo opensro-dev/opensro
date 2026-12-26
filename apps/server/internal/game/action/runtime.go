@@ -1630,7 +1630,8 @@ type Runtime struct {
 	basicAttackCursor string
 	// actionSessions owns the pending back command and private B2CD count.
 	// Existing continuation and cast owners execute and commit gameplay.
-	groundApproachStops sync.Map // motion revision terminal events; action tick owns retirement
+	groundApproachStops sync.Map      // motion revision terminal events; action tick owns retirement
+	heldApproaches      atomic.Uint64 // pickups held for a knocked-down player (holdApproach)
 	actionSessions      sync.Map
 
 	// Exchanges holds the open player-to-player exchanges and their
