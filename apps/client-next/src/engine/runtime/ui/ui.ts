@@ -326,6 +326,9 @@ import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
 import { createCompanionPotions, companionRecovery } from "./hud/companion-potions";
+import { createGameGuideHud, GUIDE_HEIGHT, GUIDE_WIDTH } from "./hud/game-guide-hud";
+import { drawGameGuideWindow, type GameGuidePaint } from "./hud/game-guide-window";
+import { createGuideEventsHud } from "./hud/guide-events-hud";
 import { createAutoPotionHud } from "./hud/auto-potion-hud";
 import type { AutoPotionPaint } from "./hud/auto-potion-rows";
 import { drawAutoPotionWindow } from "./hud/auto-potion-window";
@@ -989,7 +992,6 @@ import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
 import { drawQuestInfoWindow } from "./hud/quest-info-window";
 import { QUEST_INFO_ICON_X_INSET, QUEST_INFO_ICON_Y } from "@/engine/foundation/ui/quest-info";
-import { automaticGuide } from "@/engine/foundation/gameplay/guide";
 import {
 	loadingArtDemand,
 	missionLoadingQuads,
@@ -1226,7 +1228,6 @@ import {
 	academyJoinBoxLines
 } from "@/engine/foundation/gameplay/academy-join";
 import { carriedRow, createPrizePrompt } from "./hud/storage-carry";
-import { withJobWarGuide } from "@/engine/foundation/ui/job-war-guide";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
 import type {
@@ -1612,6 +1613,7 @@ type WindowPaints =
 	& StandingsPaint
 	& AuthoredFormPaint
 	& ExperimentalPaint
+	& GameGuidePaint
 	& AutoPotionPaint
 	& FortressProductionPaint
 	& AlchemyPaint
@@ -2149,17 +2151,13 @@ export function createUi( ports: UiPorts ) {
 		titleWarmAdded = true;
 	}
 
-	let guideThumbTravel = 0, guideScrollMax = 0, guideIndexMax = 0;
-	let guideX: number | null = null, guideY: number | null = null;
+	const gameGuide = createGameGuideHud();
+	const guideEvents = createGuideEventsHud( { send: sendGameplay, sound } );
 	let academySelection = 0, academySort = "ID_BTN", academyAscending = true;
 	let academyName = "", academyGrade = 5, academyKind = 2, academyCombo = 0;
 	let academyFilter = { name: "", grade: 5, kind: 2 };
 	let academyDialog: "register" | "modify" | null = null;
 	let academyForm = { recruit: ACADEMY_KIND_STUDENT, detail: "" };
-	let guideSidebar = false, guideTab: "general" | "events" | "quests" = "general", guideIndexScroll = 0;
-	const guideGroups = new Set<number>();
-	let guideEvent = 0, guideObserved = 0, guideRequested = 0, guidePending = 0, guideScroll = 0, guideBubbleTitle = "";
-	let guideOrigin: { regionId: number; x: number; z: number; } | null = null;
 	const compactHud = createCompactHud();
 	// Read once, as the renderer does for the phone display class: the primary
 	// pointer's coarseness does not change while the interface lives. The
@@ -2771,7 +2769,7 @@ export function createUi( ports: UiPorts ) {
 		> = {
 			mainPopup: [ popup[0], popup[1] ],
 			worldMap: mapHud.position(),
-			...(guideX !== null && guideY !== null ? { gameGuide: [ guideX, guideY ] as const } : {}),
+			...(gameGuide.position() ? { gameGuide: gameGuide.position()! } : {}),
 			...(extPlacement.saveOrigin() ? { extendedQuickslot: extPlacement.saveOrigin()! } : {})
 		};
 		for (
@@ -2861,6 +2859,7 @@ export function createUi( ports: UiPorts ) {
 		image: ( frame, spec ) => frameDraw.image( frame, spec ),
 		additiveImage: ( frame, spec ) => frameDraw.additiveImage( frame, spec.r, spec.path, spec.uv ),
 		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
+		frameCaption: ( frame, caption, r ) => frameDraw.frameCaption( frame, caption, r ),
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
 		authoredChrome: ( frame, spec ) => frameDraw.authoredChrome( frame, spec ),
@@ -3415,14 +3414,23 @@ export function createUi( ports: UiPorts ) {
 
 	/*
 	================
+	guideScreen
+	================
+	*/
+	function guideScreen() {
+		return [ view?.width ?? GUIDE_WIDTH, view?.height ?? GUIDE_HEIGHT ] as const;
+	}
+	/*
+	================
 	closeGuide
 	================
 	*/
 	function closeGuide() {
 		// 69CAB2 remembers the origin before 69CB0F destroys the guide section.
 		if ( panel !== "Game Guide" ) return;
-		if ( guideX !== null && guideY !== null ) windowPlacement.remember( "gameGuide", [ guideX, guideY ] );
-		guideX = guideY = null;
+		const origin = gameGuide.position();
+		if ( origin ) windowPlacement.remember( "gameGuide", origin );
+		gameGuide.close();
 	}
 	/*
 	================
@@ -6618,24 +6626,9 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "skill:" ) ) selectedSkill = Number( id.slice( 6 ) );
 		else if ( id === "skills-next" ) skillPage++;
 		else if ( id === "skills-prev" ) skillPage = Math.max( 0, skillPage - 1 );
-		else if ( id === "guide-indicator" ) {
-			guideTab = "events";
-			guideEvent = guidePending;
-			guidePending = 0;
-			guideScroll = 0;
+		else if ( id === "guide-indicator" || id === "guide-bubble" ) {
+			gameGuide.show( guideEvents.take( id === "guide-bubble" ) );
 			setPanel( "Game Guide" );
-		} else if ( id === "guide-bubble" ) {
-			// Port-only beginner bubble (#5735): opening the article from
-			// its bubble is the dismissal; the ack rides its own lane.
-			if ( guidePending ) sendGameplay( { kind: "bubble-guide-dismiss", event: guidePending } );
-			guideTab = "events";
-			guideEvent = guidePending;
-			guidePending = 0;
-			guideScroll = 0;
-			setPanel( "Game Guide" );
-		} else if ( id.startsWith( "guide-article:" ) ) {
-			guideEvent = Number( id.slice( 14 ) );
-			guideScroll = 0;
 		} else if ( id === "academy-open" ) setPanel( "Academy", "toggle" );
 		else if ( id.startsWith( "academy-row:" ) ) academySelection = Number( id.slice( 12 ) );
 		else if ( id.startsWith( "academy-sort:" ) ) {
@@ -6701,29 +6694,7 @@ export function createUi( ports: UiPorts ) {
 						a.page
 				} );
 			}
-		} else if ( id === "guide-sidebar" ) guideSidebar = !guideSidebar;
-		else if ( id.startsWith( "guide-tab:" ) ) {
-			const tab = id.slice( 10 );
-			if ( tab === "general" || tab === "events" || tab === "quests" ) {
-				if ( guideTab !== tab ) {
-					guideTab = tab;
-					guideEvent = 0;
-					guideGroups.clear();
-					guideIndexScroll = 0;
-					guideScroll = 0;
-				}
-			}
-		} else if ( id.startsWith( "guide-group:" ) ) {
-			const group = Number( id.slice( 12 ) );
-			guideEvent = group;
-			guideScroll = 0;
-			if ( guideGroups.has( group ) ) guideGroups.delete( group );
-			else guideGroups.add( group );
-		} else if ( id === "guide-index-next" || id === "guide-index-down" ) guideIndexScroll++;
-		else if ( id === "guide-index-prev" || id === "guide-index-up" ) {
-			guideIndexScroll = Math.max( 0, guideIndexScroll - 1 );
-		} else if ( id === "guide-down" ) guideScroll += 100;
-		else if ( id === "guide-up" ) guideScroll = Math.max( 0, guideScroll - 100 );
+		} else if ( gameGuide.press( id ) ) {}
 		else if ( (routed = activateHud( id, panel, view.gameplay, controls )) !== ACTIVATION_NONE ) {
 			if ( routed === ACTIVATION_CLEAN ) return;
 		} else if ( id.startsWith( "compact-" ) ) {
@@ -11290,39 +11261,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if ( panel !== "Game Guide" ) return;
-				if ( event.id === "guide-index-thumb" ) {
-					guideIndexScroll = Math.max(
-						0,
-						Math.min( guideIndexMax, guideIndexScroll + event.dy * guideIndexMax / 282 )
-					);
-					dirty = true;
-					return;
-				}
-				if ( event.id === "guide-thumb" && guideThumbTravel > 0 ) {
-					guideScroll = Math.max(
-						0,
-						Math.min( guideScrollMax, guideScroll + event.dy * guideScrollMax / guideThumbTravel )
-					);
-					dirty = true;
-					return;
-				}
-				if ( event.id === "guide-drag" && panel === "Game Guide" ) {
-					guideX = Math.max(
-						0,
-						Math.min(
-							(view?.width ?? 420) - 420,
-							(guideX ?? Math.floor( ((view?.width ?? 420) - 420) / 2 )) + event.dx
-						)
-					);
-					guideY = Math.max(
-						0,
-						Math.min(
-							(view?.height ?? 452) - 452,
-							(guideY ?? Math.floor( ((view?.height ?? 452) - 452) / 2 )) + event.dy
-						)
-					);
-					dirty = true;
-				}
+				if ( gameGuide.drag( event.id, [ event.dx, event.dy ], guideScreen() ) ) dirty = true;
 				return;
 			}
 			if ( event.kind === "scroll" && panel === "Option" && (optionTab === 0 || optionTab === 3) ) {
@@ -11371,27 +11310,8 @@ export function createUi( ports: UiPorts ) {
 					}
 					return;
 				}
-				if ( panel === "Game Guide" ) {
-					if (
-						guideSidebar && event.x >= (guideX ?? Math.floor( ((view?.width ?? 420) - 420) / 2 )) - 206 &&
-						event.x < (guideX ?? Math.floor( ((view?.width ?? 420) - 420) / 2 )) &&
-						event.y >= (guideY ?? Math.floor( ((view?.height ?? 452) - 452) / 2 )) + 45 &&
-						event.y < (guideY ?? Math.floor( ((view?.height ?? 452) - 452) / 2 )) + 435
-					) {
-						guideIndexScroll = Math.max( 0, guideIndexScroll + Math.sign( event.delta ) );
-						dirty = true;
-					} else if (
-						event.x >= (guideX ?? Math.floor( ((view?.width ?? 420) - 420) / 2 )) &&
-						event.x < (guideX ?? Math.floor( ((view?.width ?? 420) - 420) / 2 )) + 420 &&
-						event.y >= (guideY ?? Math.floor( ((view?.height ?? 452) - 452) / 2 )) + 35 &&
-						event.y < (guideY ?? Math.floor( ((view?.height ?? 452) - 452) / 2 )) + 435
-					) {
-						guideScroll = Math.max(
-							0,
-							Math.min( guideScrollMax, guideScroll + Math.sign( event.delta ) * 30 )
-						);
-						dirty = true;
-					}
+				if ( panel === "Game Guide" && gameGuide.wheel( [ event.x, event.y ], event.delta, guideScreen() ) ) {
+					dirty = true;
 				}
 				return;
 			}
@@ -13176,7 +13096,7 @@ export function createUi( ports: UiPorts ) {
 					if ( remembered ) {
 						popupPosition = remembered.mainPopup ?? null;
 						mapHud.restorePosition( remembered.worldMap, next );
-						guideX = guideY = null;
+						gameGuide.close();
 						extPlacement.reset();
 					}
 				}
@@ -13223,19 +13143,9 @@ export function createUi( ports: UiPorts ) {
 					chatTab = 0;
 					chatHud.state().statusRows = 2;
 					mapHud.reset();
-					guideObserved = 0;
-					guideRequested = 0;
-					guidePending = 0;
-					guideScroll = 0;
-					guideOrigin = null;
+					guideEvents.reset();
+					gameGuide.reset();
 					admittedWindows.clear();
-					guideSidebar = false;
-					guideTab = "general";
-					guideEvent = 0;
-					guideX = null;
-					guideY = null;
-					guideGroups.clear();
-					guideIndexScroll = 0;
 					goldAmount = "";
 					confirmDrop = "";
 					inventorySlot = -1;
@@ -13271,10 +13181,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( resizedWorld && (phase === "world" || retainedWorld) ) {
 				// GraphicApply relays layout to live children; a closed guide is absent.
-				if ( panel === "Game Guide" && guideX !== null && guideY !== null ) {
-					guideX = Math.trunc( next.width / 2 ) - 210;
-					guideY = Math.trunc( next.height / 2 ) - 226;
-				}
+				if ( panel === "Game Guide" ) gameGuide.relay( [ next.width, next.height ] );
 				const extended = hud.data()
 					?.extended[
 						Number( extendedQuickslotHud.state().extVertical ) * 2 +
@@ -22537,71 +22444,28 @@ Only the original modal policy retires controls outside the question.
 				}
 			}
 			if ( worldVisible && guideData && game?.guide ) {
-				if ( !guideOrigin && pose ) guideOrigin = { regionId: pose.regionId, x: pose.x, z: pose.z };
-				guideBubbleTitle = "";
-				const state = game.guide;
-				if ( state.event && state.event !== guideObserved ) {
-					guideObserved = state.event;
-					if ( state.event === 1 || panel === "Game Guide" ) {
-						guideTab = "events";
-						guideEvent = state.event;
-						guideScroll = 0;
-						setPanel( "Game Guide" );
-						drawFrame.focus = focus;
-						dirty = true;
-					} else {
-						if ( !guidePending ) sound( "quest" );
-						guidePending = state.event;
-					}
+				const shown = guideEvents.observe( game.guide.event, panel === "Game Guide" );
+				if ( shown ) {
+					gameGuide.show( shown );
+					setPanel( "Game Guide" );
+					drawFrame.focus = focus;
+					dirty = true;
 				}
-				let event: number | null = null;
-				/*
-				================
-				available
-				================
-				*/
-				const available = ( id: number ) => {
-					const article = guideData.articles.find( a => a.id === id );
-					return article && (state.country === 0 || article.european !== null);
-				};
-				if ( state.pending?.some( available ) ) event = state.pending.find( available )!;
-				else if ( !(state.seenMask & 1) && available( 1 ) ) event = 1;
-				else if ( pose && guideOrigin ) {
-					const max = game?.progression?.stats?.maxHp ?? roster.find( c =>
-						c.name === next.session?.character
-					)?.maxHp ?? 0;
-					event = automaticGuide( state.seenMask, {
-						moved: pose.regionId !== guideOrigin.regionId || pose.x !== guideOrigin.x ||
-							pose.z !== guideOrigin.z,
-						regionId: pose.regionId,
-						monster: next.entities.some( e => e.kind === "monster" ),
-						hp: local?.hp ?? max,
-						maxHp: max
-					} );
-				}
-				if ( event && !(guideRequested & (1 << (event - 1))) ) {
-					const article = guideData.articles.find( r => r.id === event )!;
-					const tokens = state.country === 1 ? article.european : article.tokens;
-					const images = (tokens ?? []).flatMap( t => t.kind === "image" ? [ t.path ] : [] );
-					paths.push( ...images );
-					if ( tokens && text.path() && images.every( resources.has ) ) {
-						sendGameplay( { kind: "guide-event", event } );
-						guideRequested |= 1 << (event - 1);
-					}
-				}
-				// Port-only beginner bubble (#5735): the pending article's
-				// title rides its icon until the bubble's own bit is acked.
-				const bubbleMask = game.bubbleGuide?.seenMask;
-				if ( bubbleMask !== undefined && guidePending && !(bubbleMask & (1 << (guidePending - 1))) ) {
-					const article = guideData.articles.find( a => a.id === guidePending );
-					if ( article && (state.country === 0 || article.european !== null) ) {
-						guideBubbleTitle = article.title;
-					}
-				}
+				guideEvents.follow( drawFrame, {
+					guide: game.guide,
+					bubble: game.bubbleGuide,
+					articles: guideData.articles,
+					pose: pose ?? null,
+					monster: next.entities.some( e => e.kind === "monster" ),
+					hp: local?.hp,
+					maxHp: game.progression?.stats?.maxHp ??
+						roster.find( c => c.name === next.session?.character )?.maxHp ?? 0
+				} );
 			}
 			hudView.worldVisible = worldVisible;
-			hudView.guidePending = guidePending;
-			hudView.guideBubble = guideBubbleTitle ? { event: guidePending, title: guideBubbleTitle } : null;
+			const waitingGuide = guideEvents.waiting();
+			hudView.guidePending = waitingGuide.event;
+			hudView.guideBubble = waitingGuide.bubble;
 			hudView.options = options;
 			hudView.panel = panel;
 			guideIconsHud.drawEventGuide( drawFrame, hudView );
@@ -22635,329 +22499,15 @@ Only the original modal policy retires controls outside the question.
 					blocks.push( fill );
 				}
 			}
-			if ( worldVisible && panel === "Game Guide" && guideData ) {
-				const admission = beginWindow();
-				const questLevel = game?.progression?.level ??
-					next.session?.characters?.find( c => c.name === next.session?.character )?.level;
-				const questRows = guideTab === "quests" && questLevel !== undefined ?
-					guideResources.quests(
-						questLevel,
-						(game?.quests ?? []).map( q => q.refId ),
-						game?.completedQuests ?? []
-					) :
-					[];
-				if ( guideX === null || guideY === null ) {
-					[guideX, guideY] = windowPlacement.takeRemembered( "gameGuide", w, h, [ 420, 452 ] ) ??
-						[ Math.trunc( w / 2 ) - 210, Math.trunc( h / 2 ) - 226 ];
-				}
-				const gx = guideX,
-					gy = guideY,
-					nodes = guideData.layout;
-				controls.push( {
-					id: "guide-drag",
-					label: "Move Game Guide",
-					kind: "button",
-					draggable: true,
-					rect: [ gx + 10, gy + 5, 380, 25 ]
+			if ( worldVisible && panel === "Game Guide" ) {
+				drawGameGuideWindow( drawFrame, winDraw, {
+					hud: gameGuide,
+					guide: guideResources,
+					game,
+					level: game?.progression?.level ??
+						next.session?.characters?.find( c => c.name === next.session?.character )?.level,
+					placement: windowPlacement
 				} );
-				const bounds: UiRect = [ gx, gy, 420, 452 ];
-				blocks.push( bounds );
-				quads.push(
-					...frameRing(
-						bounds,
-						frameParts().map( framePart( FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				const guideTitle = guideTab === "quests" ? guideData.strings.UIIT_STT_QUESTGUIDE2! : guideData.caption;
-				frameDraw.frameCaption( drawFrame, guideTitle, bounds );
-				closeButton( gx + 399, gy + 10, panelCloseId( "Game Guide" ) );
-				for (
-					const name of [
-						"GDR_GUIDE_FRAME_1",
-						"GDR_GUIDE_TILE_1",
-						"GDR_GUIDE_TILE_2",
-						"GDR_GUIDE_PAPER",
-						"GDR_GUIDE_DATA_SCL_BG"
-					]
-				) {
-					const node = nodes[name]!;
-					const r = authoredRect( node, gx, gy );
-					if ( node.type === "CIFFrame" ) {
-						const family = PARTS.map( p => nativeImageFile( node.texture + p ) );
-						paths.push( ...family );
-						quads.push(
-							...frameRing(
-								r,
-								frameParts().map( p => nativeImageFile( node.texture + p ) ),
-								family.map( p => resources.size( p ) ),
-								full
-							)
-						);
-					} else if ( node.type === "CIFNormalTile" ) {
-						paths.push( node.texture );
-						quads.push( ...normalTile( r, node.texture, resources.size( node.texture ), full ) );
-					} else authoredImage( node, gx, gy );
-				}
-				const sidebarX = gx - (guideSidebar ? 221 : 19),
-					side = guideData.artwork.side,
-					handle = guideSidebar ? guideData.artwork.expanded : guideData.artwork.collapsed;
-				for (
-					const [path, sx, sy] of [ [ side, sidebarX, gy + 45 ], [ handle, sidebarX + 4, gy + 183 ] ] as const
-				) {
-					paths.push( path );
-					const size = resources.size( path );
-					if ( size ) rect( [ sx, sy, ...size ], white, path );
-				}
-				const handleSize = resources.size( handle );
-				if ( handleSize ) {
-					const r: UiRect = [ sidebarX + 4, gy + 183, ...handleSize ];
-					controls.push( {
-						id: "guide-sidebar",
-						label: guideSidebar ? "Collapse guide index" : "Expand guide index",
-						kind: "button",
-						rect: r
-					} );
-					blocks.push( r );
-				}
-				if ( guideSidebar ) {
-					const sx = gx - 206,
-						sy = gy + 45,
-						menuRect: UiRect = [ sx, sy, 213, 390 ],
-						family = ROOT + "interface/messagebox/msgbox_window_",
-						tile = nativeImage( ROOT + "interface/ifcommon/bg_tile/com_bg_tile_d.ddj" );
-					const familyPaths = PARTS.map( p => nativeImage( family + p + ".ddj" ) );
-					paths.push( ...familyPaths );
-					quads.push(
-						...frameRing(
-							menuRect,
-							frameParts().map( framePart( family ) ),
-							familyPaths.map( p => resources.size( p ) ),
-							full
-						)
-					);
-					blocks.push( menuRect );
-					for ( const node of Object.values( guideData.menu ) ) {
-						const r = authoredRect( node, sx, sy );
-						if ( node.type === "CIFNormalTile" ) {
-							paths.push( node.texture );
-							quads.push( ...normalTile( r, node.texture, resources.size( node.texture ), full ) );
-						} else {
-							const family = PARTS.map( p => nativeImageFile( node.texture + p ) );
-							paths.push( ...family );
-							quads.push(
-								...frameRing(
-									r,
-									frameParts().map( p => nativeImageFile( node.texture + p ) ),
-									family.map( p => resources.size( p ) ),
-									full
-								)
-							);
-						}
-					}
-					for ( const [i, tab] of ([ "general", "events", "quests" ] as const).entries() ) {
-						const skin = guideTab === tab ? guideData.artwork.tabOn : guideData.artwork.tabOff,
-							r: UiRect = [ sx + 14 + i * 62, sy + 12, 60, 24 ],
-							label = guideData
-								.strings[[ "UIIT_STT_GAMEGUIDE", "UIIT_STT_EVENTGUIDE", "UIIT_STT_QUESTGUIDE1" ][i]!]!;
-						paths.push(
-							guideData.artwork.tabOn,
-							guideData.artwork.tabOff
-						);
-						if ( resources.has( skin ) ) rect( r, white, skin );
-						quads.push( ...text.quads( label, r, full, white, { hAlign: 1, vAlign: 1 } ) );
-						controls.push( {
-							id: "guide-tab:" + tab,
-							label,
-							kind: "button",
-							rect: r,
-							selected: guideTab === tab
-						} );
-					}
-
-					const rows = guideTab === "events" ?
-						guideData.articles.filter( a => !!((game?.guide?.seenMask ?? 0) & (1 << (a.id - 1))) ).map(
-							a => ({ id: a.id, title: a.title, depth: 1 })
-						) :
-						guideTab === "general" ?
-						withJobWarGuide( guideData.general, guideData.jobWar, {
-							jobWar: game?.jobWarGuide === true,
-							topics: game?.shardHelp,
-							honor: game?.activityHonor === true
-						} ).filter( a => a.depth === 0 || guideGroups.has( a.parent ) ) :
-						questRows.filter( a => a.depth === 0 || guideGroups.has( a.parent ) );
-					guideIndexScroll = Math.min( guideIndexScroll, Math.max( 0, rows.length - 11 ) );
-					rows.slice( Math.round( guideIndexScroll ), Math.round( guideIndexScroll ) + 11 ).forEach(
-						( row, i ) => {
-							const y = sy + 45 + i * 30,
-								r: UiRect = [ sx + 17, y, 164, 28 ],
-								id = (row.depth === 0 ? "guide-group:" : "guide-article:") + row.id;
-							const titleX = r[0] + (row.depth === 0 ? 28 : guideTab === "events" ? 18 : 43);
-							const skin = row.depth === 0 ?
-								guideData.artwork.group :
-								guideTab === "events" ?
-								guideData.artwork.event :
-								guideData.artwork.article;
-							paths.push( skin );
-							if ( resources.has( skin ) ) {
-								rect( r, white, skin );
-							}
-							let title = row.title;
-							if ( guideTab === "quests" && row.depth === 1 && text.run( title ).width > 90 ) {
-								while ( title && text.run( title ).width > 90 ) title = title.slice( 0, -1 );
-								title += "...";
-							}
-							const rowColor = "color" in row ? row.color as UiQuad["color"] : white;
-							quads.push(
-								...text.quads(
-									title,
-									[ titleX, y + 8, row.depth === 0 ? 131 : guideTab === "events" ? 132 : 107, 12 ],
-									r,
-									rowColor,
-									{ hAlign: row.depth === 0 ? 1 : 0 }
-								)
-							);
-							if ( row.depth === 1 && guideEvent === row.id ) {
-								const lamp = guideData.artwork.selected;
-								paths.push( lamp );
-								if ( resources.has( lamp ) ) {
-									rect( [ r[0] + (guideTab === "events" ? 8 : 33), y + 7, 8, 16 ], white, lamp );
-								}
-							}
-							if ( row.depth === 0 ) {
-								const path = guideGroups.has( row.id ) ?
-									guideData.artwork.groupOpen :
-									guideData.artwork.groupClosed;
-								paths.push( path );
-								if ( resources.has( path ) ) {
-									rect( [ r[0] + 4, y + 4, 24, 24 ], white, path );
-								}
-							}
-							controls.push( {
-								id,
-								label: row.title,
-								kind: "button",
-								rect: r,
-								selected: guideEvent === row.id
-							} );
-						}
-					);
-					guideIndexMax = Math.max( 0, rows.length - 11 );
-					const indexBar = chatScrollbar(
-						"guide-index",
-						[ sx + 179, sy + 61, 16, 282 ],
-						rows.length,
-						11,
-						guideIndexMax - guideIndexScroll,
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					quads.push( ...indexBar.quads );
-					paths.push( ...indexBar.paths );
-					controls.push(
-						...indexBar.controls.map( c => ({ ...c, label: c.draggable ? "Scroll guide index" : c.label }) )
-					);
-				}
-				const article = guideTab === "events" ?
-					guideData.articles.find( a => a.id === guideEvent ) :
-					guideTab === "general" ?
-					withJobWarGuide( guideData.general, guideData.jobWar, {
-						jobWar: game?.jobWarGuide === true,
-						topics: game?.shardHelp,
-						honor: game?.activityHonor === true
-					} ).find( a => a.id === guideEvent ) :
-					questRows.find( a => a.id === guideEvent );
-				if ( guideEvent === 0 ) {
-					authoredImage( nodes.GDR_GUIDE_STARTPGDECO!, gx, gy );
-					for ( const n of [ 1, 2 ] ) {
-						const node = nodes["GDR_GUIDE_STARTPGDECO_TEXT_" + n]!, r = authoredRect( node, gx, gy );
-						quads.push(
-							...text.guide(
-								guideTokens( guideData.strings["UIIT_STT_GAMEGUIDE_START_" + n] ?? "" ),
-								r,
-								r,
-								node.color,
-								resources.size
-							).quads
-						);
-					}
-				}
-				const tokens = article ?
-					(guideTab === "events" && game?.guide?.country === 1 && "european" in article ?
-						(article.european ?? []) :
-						article.tokens) :
-					[];
-				if ( guideTab === "quests" && article && "depth" in article && article.depth === 1 ) {
-					const node = nodes.GDR_GUIDE_QUEST_NAME_STA!;
-					quads.push(
-						...text.quads( article.title, authoredRect( node, gx, gy ), full, node.color, { fontStyle: 2 } )
-					);
-				}
-				const contentNode = nodes.GDR_GUIDE_DATA_PML!,
-					clip: UiRect = guideTab === "quests" ?
-						[ gx + 53, gy + 116, 290, 273 ] :
-						authoredRect( contentNode, gx, gy ),
-					measure = text.guide( tokens, clip, clip, contentNode.color, resources.size );
-				guideScroll = Math.min( guideScroll, Math.max( 0, measure.height - clip[3] ) );
-				const content = text.guide(
-					tokens,
-					[ clip[0], clip[1] - guideScroll, clip[2], clip[3] ],
-					clip,
-					contentNode.color,
-					resources.size
-				);
-				paths.push( ...content.paths );
-				quads.push( ...content.quads );
-				const scroll = authoredRect( nodes.GDR_GUIDE_DATA_SCL!, gx, gy ),
-					travel = contentNode.rect[3] - 48,
-					overflow = Math.max( 0, measure.height - clip[3] );
-				for (
-					const [id, skin, sy, disabled] of [ [ "guide-up", "up", scroll[1], guideScroll === 0 ], [
-						"guide-down",
-						"down",
-						scroll[1] + travel + 16,
-						guideScroll >= overflow
-					] ] as const
-				) {
-					const path = nativeImage( ROOT + "interface/guide/gd_scroll_" + skin + ".ddj" ),
-						size = resources.size( path );
-					paths.push( path );
-					const r: UiRect = [ scroll[0], sy, size?.[0] ?? 16, size?.[1] ?? 16 ];
-					if ( size ) rect( r, white, path );
-					controls.push( {
-						id,
-						label: skin === "up" ? "Scroll guide up" : "Scroll guide down",
-						kind: "button",
-						rect: r,
-						disabled
-					} );
-					blocks.push( r );
-				}
-				const thumb = nativeImage( ROOT + "interface/guide/gd_scroll_button.ddj" ),
-					thumbSize = resources.size( thumb );
-				paths.push( thumb );
-				guideScrollMax = overflow;
-				guideThumbTravel = thumbSize ? Math.max( 0, travel - thumbSize[1] ) : 0;
-				if ( overflow && thumbSize ) {
-					const r: UiRect = [
-						scroll[0],
-						scroll[1] + 16 + Math.floor( guideThumbTravel * guideScroll / overflow ),
-						thumbSize[0],
-						thumbSize[1]
-					];
-					rect( r, white, thumb );
-					controls.push( {
-						id: "guide-thumb",
-						label: "Scroll guide",
-						kind: "button",
-						draggable: true,
-						rect: r
-					} );
-				}
-				endWindow( admission );
 			}
 			/*
 			================

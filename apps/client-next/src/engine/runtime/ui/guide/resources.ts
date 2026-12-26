@@ -50,7 +50,7 @@ type Load = { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "read
 	kind: "failed";
 	message: string;
 } | { kind: "disposed"; };
-type GuideData = {
+export type GuideData = {
 	warmPaths: readonly string[];
 	artwork: typeof GUIDE_ARTWORK;
 	questPresentation: QuestPresentation;
