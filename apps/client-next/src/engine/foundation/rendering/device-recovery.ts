@@ -25,6 +25,9 @@ const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30
 // scalar, and a RegExp carries lastIndex.
 const DEVICE_LOST_SOURCE =
 	"device (was|is|has been) lost|\\[device[^\\]]*\\] is lost|valid external instance reference no longer exists";
+// Firefox's wording for a pipeline it could not build a layout for
+// (isPipelineLayoutRefusal).
+const LAYOUT_REFUSAL_SOURCE = "unable to derive an implicit layout";
 // A device that stays up this long has recovered: a loss hours later in the
 // same session starts a fresh budget instead of spending the old one.
 const DEVICE_STABLE_MS = 60000;
@@ -72,14 +75,32 @@ export function isDeviceLostRejection( error: unknown ): boolean {
 
 /*
 ================
+isPipelineLayoutRefusal
+
+Whether an error is Firefox failing to derive a pipeline's bind group
+layout ("GPUPipelineError: Unable to derive an implicit layout"). The same
+page builds the same pipelines moments earlier and later: its GPU process
+was out of descriptors or going away, and the error does not say so. Both
+players it hit (12-22 and 12-25) were back after a reload, so a new device
+is tried first; a pipeline that truly cannot be built still ends the
+renderer once the recovery budget is spent.
+================
+*/
+export function isPipelineLayoutRefusal( error: unknown ): boolean {
+	return new RegExp( LAYOUT_REFUSAL_SOURCE, "i" ).test( String( error ) );
+}
+
+/*
+================
 newDeviceCures
 
-Whether a failure is one a new device can cure: an allocation refusal or
-a loss of the device itself. Every other failure would repeat.
+Whether a failure is one a new device can cure: an allocation refusal, a
+loss of the device itself or Firefox's layout refusal. Every other failure
+would repeat.
 ================
 */
 export function newDeviceCures( error: unknown ): boolean {
-	return isOutOfMemoryRefusal( error ) || isDeviceLostRejection( error );
+	return isOutOfMemoryRefusal( error ) || isDeviceLostRejection( error ) || isPipelineLayoutRefusal( error );
 }
 
 /*

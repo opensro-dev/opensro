@@ -111,4 +111,6 @@ test("a readback rejected by a lost device is cured by a new device, like a memo
 		true
 	);
 	assert.equal( newDeviceCures( '[Texture "shadow"] is destroyed.' ), false );
+	// Firefox's words for a pipeline its failing GPU process could not build.
+	assert.equal( newDeviceCures( "GPUPipelineError: Unable to derive an implicit layout" ), true );
 });

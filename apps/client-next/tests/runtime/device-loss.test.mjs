@@ -348,6 +348,17 @@ test("an out-of-memory refusal reported as a plain error takes the recovery path
 	device.dispose();
 });
 
+test("Firefox's implicit layout refusal takes the recovery path", async () => {
+	installGpu( {
+		rejectRenderPipeline: () => new Error( "GPUPipelineError: Unable to derive an implicit layout" )
+	} );
+	const device = createDevice();
+	for ( let i = 0; i < 20 && device.phase() !== "failed"; i++ ) await settle();
+	assert.equal( device.phase(), "failed" );
+	assert.equal( device.recoverable(), true, "the same pipelines build on a new device" );
+	device.dispose();
+});
+
 test("a pipeline failure that is not a memory refusal stays permanent", async () => {
 	installGpu( {
 		rejectRenderPipeline: () => new Error( "GPUPipelineError: shader module compile failed" )

@@ -559,6 +559,22 @@ fs
 	let last: UiScene | null = null, draws: readonly UiDraw[] = [], resourceRevision = 0, recordedResources = -1;
 	/*
 	================
+	textureChanged
+
+	Forgets the bind groups that name this texture, as an image or as a mask,
+	and has the next prepare build the draws again. Only those: every other
+	bind group still names what it was made with. Forgetting all of them made
+	each item a mass sale sold rebuild every binding on the screen, some
+	10,000 a second (Firefox's GPU process did not survive that, 12-25).
+	================
+	*/
+	function textureChanged( id: string ) {
+		bindings.delete( id );
+		for ( const masks of bindings.values() ) masks.delete( id );
+		resourceRevision++;
+	}
+	/*
+	================
 	texture
 
 	A native texture draws its first level. Block-compressed levels upload
@@ -571,7 +587,7 @@ fs
 		if ( !image ) {
 			const released = textures.get( id );
 			if ( released ) retire( released.texture );
-			if ( textures.delete( id ) ) resourceRevision++;
+			if ( textures.delete( id ) ) textureChanged( id );
 			return true;
 		}
 		// A texture the residency budget cannot hold is refused, not fatal:
@@ -612,7 +628,7 @@ fs
 				format
 			};
 			textures.set( id, slot );
-			resourceRevision++;
+			textureChanged( id );
 		}
 		if ( "kind" in image ) {
 			device.queue.writeTexture(
@@ -684,7 +700,7 @@ fs
 					portrait: target
 				};
 				textures.set( id, slot );
-				resourceRevision++;
+				textureChanged( id );
 			}
 			slot.view ??= slot.texture.createView();
 			return slot.view;
@@ -719,7 +735,7 @@ fs
 				if ( !slot.portrait ) continue;
 				retire( slot.texture );
 				textures.delete( id );
-				resourceRevision++;
+				textureChanged( id );
 			}
 		},
 		/*
@@ -733,7 +749,10 @@ fs
 			// A camera move alone lands here: the anchor rows and view change,
 			// the scene (and every record) stays. A replaced table needs new
 			// bind groups, like a replaced texture.
-			if ( anchorRows.write( anchors ) ) resourceRevision++;
+			if ( anchorRows.write( anchors ) ) {
+				resourceRevision++;
+				bindings.clear();
+			}
 			// The cache return writes the viewport too: a density change, and the
 			// staff layers' clock, keep the same scene. Output pixels per UI unit; 0 when the caller does not say (the
 			// shader then pads every quad, which is correct, only slower).
@@ -758,7 +777,7 @@ fs
 				packedGlyph.length = 0;
 				uploaded.fill( NaN );
 				bindings.clear();
-			} else if ( recordedResources !== resourceRevision ) bindings.clear();
+			}
 			const needed = records * UI_RECORD_FLOATS;
 			if ( values.length < needed ) {
 				const capacity = 2 ** Math.ceil( Math.log2( Math.max( 1, records ) ) ) * UI_RECORD_FLOATS,
