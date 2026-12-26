@@ -23,6 +23,7 @@ const STEP_MS = 100;
 // QNO_CH_SHAMAN_1 and QNO_EU_CONS_11, and one weapon each of them offers.
 const FIRST_QUEST = 9;
 const FIRST_ITEM = 75;
+const FIRST_OTHER_ITEM = 111;
 const SECOND_QUEST = 160;
 const SECOND_ITEM = 10744;
 const SECOND_CHINESE_ITEM = 76;
@@ -204,6 +205,24 @@ test("a late yes to giving up one quest does not give up the next", t => {
 	hud.press( "quest-abandon" );
 	hud.press( "quest-abandon-yes" );
 	assert.deepEqual( hud.answers(), [ { kind: "quest-abandon", refId: SECOND_QUEST } ] );
+});
+
+test("changing the pick withdraws the question asked about it", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: true } );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-choice:" + FIRST_ITEM );
+	hud.press( "quest-reward" );
+	hud.press( "quest-choice:" + FIRST_OTHER_ITEM );
+	assert.ok( hud.has( "quest-reward-yes" ), "a refused second pick changes nothing" );
+	hud.stale( "quest-choice:" + FIRST_ITEM, "quest-reward-yes" );
+	hud.settle();
+	assert.equal( hud.has( "quest-reward-yes" ), false );
+	hud.stale( "quest-choice:" + FIRST_OTHER_ITEM, "quest-reward-yes" );
+	hud.settle();
+	assert.deepEqual( hud.answers(), [] );
+	hud.press( "quest-reward" );
+	hud.press( "quest-reward-yes" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: FIRST_QUEST, picks: [ FIRST_OTHER_ITEM ] } ] );
 });
 
 test("answering no keeps the pick", t => {
