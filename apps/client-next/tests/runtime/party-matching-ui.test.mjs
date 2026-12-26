@@ -207,3 +207,94 @@ for ( const on of [ false, true ] ) {
 		}
 	});
 }
+
+for ( const flexibleGameWindows of [ false, true ] ) {
+	test(`the party box drawn is the one that answers, movable windows ${flexibleGameWindows}`, t => {
+		/** @type {any[]} */
+		const sent = [];
+		const f = uiFixture( c => {
+			// Opening the window asks for its page.
+			if ( c.kind === "gameplay" && c.command.kind !== "party-match-page" ) sent.push( c.command );
+		} );
+		t.after( () => f.dispose() );
+		const own = listing( 9, 0 ),
+			ask = ( a, name ) => ({
+				a,
+				b: 42,
+				expires: 1e9,
+				member: { id: 77, name, model: 1907, level: 20, region: 1 }
+			});
+		let now = 0;
+		/** @type {any} */
+		let frame;
+		const show = request => {
+			f.state.gameplay = {
+				...f.state.gameplay,
+				partyMatching: {
+					auto: [],
+					page: 1,
+					pages: 1,
+					rows: [ own ],
+					own,
+					request,
+					pending: null,
+					result: null
+				}
+			};
+			for ( let i = 0; i < 10; i++ ) frame = f.ui.step( f.state, now += 100 ) ?? frame;
+			return frame.controls.map( c => c.id ).filter( id => /^party-(form|answer)/.test( id ) ).sort();
+		};
+		const click = id => f.ui.event( { kind: "activate", id } ), key = code => f.ui.event( { kind: "key", code } );
+		f.state.gameplay.social = { localName: "Player", self: 1, leader: 0, options: 3, members: [] };
+		f.state.gameplay.progression = { level: 10, masteries: [] };
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { flexibleGameWindows } }) );
+		show( null );
+		click( "open-window:Party Matching" );
+		show( null );
+
+		// Deleting: the request takes the question's place, buttons and keys.
+		const question = [ "party-form-cancel", "party-form-confirm" ],
+			answers = [ "party-answer:0", "party-answer:1" ];
+		click( "party-match:20" );
+		assert.deepEqual( show( null ), question );
+		assert.deepEqual( show( ask( 7, "First" ) ), answers );
+		click( "party-form-confirm" );
+		assert.equal( sent.length, 0, "the covered question deletes nothing" );
+		click( "party-answer:0" );
+		assert.deepEqual( show( ask( 8, "Second" ) ), answers );
+		key( "Enter" );
+		assert.deepEqual( sent.map( c => [ c.kind, c.a, c.answer ] ), [
+			[ "party-match-answer", 7, 0 ],
+			[ "party-match-answer", 8, 1 ]
+		] );
+		assert.deepEqual( show( null ), question, "the question returns when the request is gone" );
+		key( "Escape" );
+		assert.deepEqual( show( null ), [] );
+		click( "party-match:20" );
+		show( null );
+		key( "Enter" );
+		assert.equal( sent.at( -1 ).kind, "party-match-delete" );
+
+		// Typing a title: what is typed on goes nowhere, and the form keeps its text.
+		click( "party-match:19" );
+		show( null );
+		const type = value =>
+			f.ui.event( {
+				kind: "edit",
+				id: "party-form-title",
+				value,
+				start: value.length,
+				end: value.length,
+				composing: false
+			} );
+		f.ui.event( { kind: "focus", id: "party-form-title" } );
+		type( "Kept" );
+		assert.deepEqual( show( ask( 9, "Third" ) ), answers );
+		type( "Kepttttt" );
+		f.ui.event( { kind: "focus", id: null } );
+		key( "Escape" );
+		assert.deepEqual( [ sent.at( -1 ).a, sent.at( -1 ).answer ], [ 9, 2 ] );
+		show( null );
+		assert.equal( frame.controls.find( c => c.id === "party-form-title" ).value, "Kept" );
+	});
+}

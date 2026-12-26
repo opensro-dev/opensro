@@ -5,12 +5,14 @@ party-form-hud.ts - the state of the boxes over the Party Matching window
 
 Owns which box is open (record a listing, change it, delete it, or join
 automatically) and what is chosen in it, and answers a player who asks to
-join the own listing. ui.ts routes the clicks and typed values here,
+join the own listing. dialog() names the one box on the screen: drawing, keys
+and clicks all go by it. ui.ts routes the clicks and typed values here,
 party-form-window.ts draws. The listings are the worker's.
 
 ===========================================================================
 */
 import type { GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
+import type { UiEvent } from "@/engine/contracts/ui";
 import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import {
 	PARTY_TITLE_MAX_LENGTH,
@@ -32,6 +34,11 @@ const AUTO_PREFIX = "party-form-auto:";
 const PURPOSE_PREFIX = "party-form-purpose:";
 const EDIT_PREFIX = "party-form-";
 const ANSWER_PREFIX = "party-answer:";
+// Escape leaves the request unanswered, as its ten seconds running out does.
+const NO_REPLY = 2;
+const ACCEPT = 1;
+// What a box keeps from the windows behind it, whatever it points at.
+const MODAL_BLOCKS: readonly UiEvent["kind"][] = [ "scroll", "drag", "drag-end", "double-activate" ];
 
 export type PartyFormBox = "register" | "modify" | "delete" | "auto";
 type PartyAnswer = Extract<GameplayCommand, { kind: "party-match-answer"; }>["answer"];
@@ -210,8 +217,56 @@ export function createPartyFormHud( { game, strings, options, listed, send, mess
 				return false;
 		}
 	}
+	/*
+	================
+	dialog
+
+	The box on the screen. A player who asks to join comes before the open
+	box, which returns once the request is answered or gone.
+	================
+	*/
+	function dialog(): "request" | PartyFormBox | null {
+		return game()?.partyMatching?.request ? "request" : box;
+	}
+	/*
+	================
+	pressKey
+
+	Enter and Escape press the visible box's buttons. Enter that ends a
+	composition is the editor's.
+	================
+	*/
+	function pressKey( code: string, composing: boolean ) {
+		const asked = dialog() === "request";
+		if ( code === "Escape" ) {
+			if ( asked ) answer( NO_REPLY );
+			else press( "party-form-cancel" );
+		} else if ( code === "Enter" && !composing ) {
+			if ( asked ) answer( ACCEPT );
+			else press( "party-form-confirm" );
+		}
+	}
 	return {
-		box: () => box,
+		dialog,
+		/*
+		================
+		modalInput
+
+		Input while a box is on the screen. True keeps it from everything behind:
+		keys, and what is aimed at another control, a hidden box's included.
+		================
+		*/
+		modalInput( event: UiEvent, composing: boolean ): boolean {
+			const shown = dialog();
+			if ( !shown ) return false;
+			if ( event.kind === "key" ) {
+				pressKey( event.code, composing );
+				return true;
+			}
+			if ( MODAL_BLOCKS.includes( event.kind ) ) return true;
+			const own = shown === "request" ? ANSWER_PREFIX : EDIT_PREFIX;
+			return "id" in event && typeof event.id === "string" && !event.id.startsWith( own );
+		},
 		state: () => ({ form, auto }),
 		allowed,
 		/*

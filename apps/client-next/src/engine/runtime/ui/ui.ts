@@ -9328,25 +9328,10 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
-				(view?.gameplay?.partyMatching?.request || partyForm.box()) &&
-				(accepts( "party-form-" ) || accepts( "party-answer:" ))
+				(accepts( "party-form-" ) || accepts( "party-answer:" )) && partyForm.modalInput( event, composing )
 			) {
-				const request = !!view?.gameplay?.partyMatching?.request;
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( request ? "party-answer:2" : "party-form-cancel" );
-					else if ( event.code === "Enter" && !composing ) {
-						activate( request ? "party-answer:1" : "party-form-confirm" );
-					}
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					!(request ? event.id.startsWith( "party-answer:" ) : event.id.startsWith( "party-form-" ))
-				) return;
+				dirty = true;
+				return;
 			}
 			if ( academyDialog && accepts( "academy-form-" ) ) {
 				if ( event.kind === "key" ) {
@@ -22532,28 +22517,18 @@ Only the original modal policy retires controls outside the question.
 				}
 				endWindow( mark, "party-join-progress", box );
 			}
-			if ( worldVisible && hud.data() && (partyForm.box() || game?.partyMatching?.request) ) {
+			if ( worldVisible && hud.data() && partyForm.dialog() ) {
 				const mark = beginWindow();
 				if ( !flexible ) controls = drawFrame.controls = [];
 				if ( !flexible ) blocks.push( full );
-				if ( partyForm.box() === "delete" ) {
-					// 635300 asks through a 6888C0 simple message box, type 1 (Yes/No).
-					simpleMessageBox( {
-						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-						lines: [ hudCopy( "UIIT_STT_PARTYMATCH_DELETE_CONFIRM" ) ],
-						yes: "party-form-confirm",
-						no: "party-form-cancel"
-					} );
-				} else {
-					drawPartyForm( drawFrame, winDraw, {
-						hud: partyForm,
-						request: game?.partyMatching?.request,
-						options: effectivePartyOptions( game?.social, partySettings.chosen() ),
-						iconPath,
-						edit: ( { node, ox, oy, id, value, maxLength } ) =>
-							partyEdit( node, ox, oy, id, value, maxLength )
-					} );
-				}
+				drawPartyForm( drawFrame, winDraw, {
+					hud: partyForm,
+					request: game?.partyMatching?.request,
+					options: effectivePartyOptions( game?.social, partySettings.chosen() ),
+					iconPath,
+					edit: ( { node, ox, oy, id, value, maxLength } ) => partyEdit( node, ox, oy, id, value, maxLength ),
+					ask: simpleMessageBox
+				} );
 				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
 				if ( !flexible ) blocks.push( full );
 			}

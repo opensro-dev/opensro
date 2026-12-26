@@ -322,7 +322,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-form-window.ts",
 			"provider": "src/engine/runtime/ui/hud/party-form-hud.ts",
-			"functions": ["box", "state", "allowed"]
+			"functions": ["dialog", "state", "allowed"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-form-window.ts",

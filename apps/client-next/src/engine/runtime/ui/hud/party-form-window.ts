@@ -94,8 +94,8 @@ const REQUEST_NAMES_GUILD = 4;
 ================
 PartyFormView
 
-options are the sharing rules a new listing takes. request, when a player
-asks to join, comes before the open form.
+options are the sharing rules a new listing takes. ask draws the Yes or No
+question before a listing is deleted.
 ================
 */
 export interface PartyFormView {
@@ -105,6 +105,9 @@ export interface PartyFormView {
 	readonly iconPath: ( icon: string | undefined ) => string | null;
 	readonly edit: (
 		spec: { node: AuthoredControl; ox: number; oy: number; id: string; value: string; maxLength: number; }
+	) => void;
+	readonly ask: (
+		box: { title: string; lines: readonly string[]; yes: string; no: string; }
 	) => void;
 }
 
@@ -406,12 +409,31 @@ function drawRequest(
 
 /*
 ================
+drawDelete
+
+635300 asks through a 6888C0 simple message box, type 1 (Yes/No).
+================
+*/
+function drawDelete( frame: UiAuthoredFrame, { ask }: PartyFormView ) {
+	ask( {
+		title: frame.copy( "UIIT_STT_CONFIRM_BOX" ),
+		lines: [ frame.copy( "UIIT_STT_PARTYMATCH_DELETE_CONFIRM" ) ],
+		yes: "party-form-confirm",
+		no: "party-form-cancel"
+	} );
+}
+
+/*
+================
 drawPartyForm
+
+Draws the one box that party-form-hud.ts puts on the screen.
 ================
 */
 export function drawPartyForm( frame: UiAuthoredFrame, draw: AuthoredControlPaint, view: PartyFormView ) {
-	const { windows } = frame.hud!;
-	if ( view.request ) drawRequest( frame, draw, view, view.request );
-	else if ( view.hud.box() === "auto" ) drawAuto( frame, draw, view, windows.ifpartymatchauto! );
-	else drawRecord( frame, draw, view, windows.ifpartymatchregister! );
+	const { windows } = frame.hud!, dialog = view.hud.dialog();
+	if ( dialog === "request" && view.request ) drawRequest( frame, draw, view, view.request );
+	else if ( dialog === "delete" ) drawDelete( frame, view );
+	else if ( dialog === "auto" ) drawAuto( frame, draw, view, windows.ifpartymatchauto! );
+	else if ( dialog ) drawRecord( frame, draw, view, windows.ifpartymatchregister! );
 }
