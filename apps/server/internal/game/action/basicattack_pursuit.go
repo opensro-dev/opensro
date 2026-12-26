@@ -140,6 +140,11 @@ func (rt *Runtime) commitIntentMovement(character, snapshot *enterworld.Characte
 	if rt.PlayerAttackLocked(move.intent.DivisionID, character.Name) {
 		return OpResult{}
 	}
+	// The same handler drops the move in motion 8: a knocked-down player
+	// keeps its command and walks once it stands.
+	if rt.PlayerKnockedDown(move.intent.DivisionID, character.Name, move.nowMs) {
+		return OpResult{}
+	}
 	if mountedOnCOS(snapshot) {
 		return rt.commitRiddenIntentMovement(character, snapshot, move)
 	}

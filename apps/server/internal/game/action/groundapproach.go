@@ -51,6 +51,20 @@ func (rt *Runtime) RetireGroundApproach(divisionID, characterName string, revisi
 
 /*
 ================
+approachStopQueued
+
+Whether a pickup's walk was already stopped (a blocked step, a knockdown) and
+only waits for the next drain to release it. One maturing in the same tick
+must not start the walk again.
+================
+*/
+func (rt *Runtime) approachStopQueued(pending grounditem.Pending) bool {
+	value, queued := rt.groundApproachStops.Load(simulation.WorldKey(pending.DivisionID, pending.CharacterName))
+	return queued && pending.MovementRevision != 0 && value.(groundApproachStop).revision == pending.MovementRevision
+}
+
+/*
+================
 retireGroundApproaches
 
 The division lane is cached across consecutive stops of one division
