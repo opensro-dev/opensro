@@ -157,7 +157,7 @@ test(
 							await new Promise( requestAnimationFrame );
 						} while ( true );
 						const frame = await sample( state + .2 );
-						images["state-" + state] = frame.texture;
+						images["state-" + state] = frame.png;
 						samples.push( {
 							state,
 							actors: frame.actors,
