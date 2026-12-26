@@ -33,19 +33,19 @@ import { guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content
 import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { latticeCells } from "@/engine/foundation/ui/inventory-layout";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import { MESSAGE_FRAME, MESSAGE_TILE, partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
 import { nativeImage, nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 
 export { beginWindow, endWindow, unloadedImages } from "./admission";
-export { messageChrome } from "./message-chrome";
 export { tickBox } from "./tick-box";
 export { paintScrollbarOp, paintWindowOp, paintWindowOps } from "./window-ops";
 import { image, rect, stretchedRect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
+import { messageChrome } from "./message-chrome";
 
+export { messageChrome };
 export { portWindowTile } from "@/engine/foundation/ui/window-box";
 export { image, rect } from "./draw";
 export { createGameWindows, markWindow, promptInput } from "./game-windows";
@@ -767,8 +767,7 @@ blocks and controls around it.
 ================
 */
 export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
-	const quads = frame.quads, text = frame.text, resources = frame.resources, full = frame.full;
-	const white: UiQuad["color"] = frame.white, PARTS = frame.chrome.parts;
+	const { quads, text, full, white } = frame;
 	const lines = messageBoxLines( box.lines, value => text.run( value ).width );
 	const layout = textMessageBoxLayout(
 		frame.w,
@@ -776,22 +775,7 @@ export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
 		lines.map( line => text.run( line ).width ),
 		box.position ?? null
 	);
-	frame.paths.push( ...partyProposalAssets() );
-	quads.push(
-		...normalTile(
-			layout.background,
-			nativeImage( MESSAGE_TILE ),
-			resources.size( nativeImage( MESSAGE_TILE ) ),
-			full
-		),
-		...frameRing(
-			layout.frame,
-			frameParts().map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) ),
-			PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-			full
-		),
-		...text.quads( box.title, layout.title, full, white, { hAlign: 1, vAlign: 0 } )
-	);
+	messageChrome( frame, layout, box.title );
 	for ( const [i, line] of lines.entries() ) {
 		quads.push( ...text.quads( line, layout.lines[i]!, full, box.colors?.[i] ?? white, { vAlign: 0 } ) );
 	}
