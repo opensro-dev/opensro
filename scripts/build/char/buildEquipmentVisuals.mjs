@@ -27,7 +27,7 @@ import {
 	chooseDonor,
 	createDonorLoader
 } from "./itemAttachments.mjs";
-import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
 import { replayReads, trackReads } from "../graph/reads.mjs";
 import { openStore } from "../graph/store.mjs";
