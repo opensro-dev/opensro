@@ -2719,21 +2719,6 @@ export function createUi( ports: UiPorts ) {
 	}
 	/*
 	================
-	extendedOrigin
-
-	The extended bar's origin (extended-quickslot-placement.ts).
-	================
-	*/
-	function extendedOrigin(
-		w: number,
-		h: number,
-		header: AuthoredControl,
-		compact: boolean
-	): readonly [number, number] {
-		return extPlacement.origin( w, h, [ header.rect[2], header.rect[3] ], compact );
-	}
-	/*
-	================
 	persistWindowPositions
 
 	Retire the placement session before UI teardown, including pagehide.
@@ -2932,7 +2917,8 @@ export function createUi( ports: UiPorts ) {
 		draw: hudDraw,
 		hotbar: hotbarHud,
 		hudCopy,
-		extendedOrigin,
+		extendedOrigin: ( w, h, header, compact, fullHeight ) =>
+			extPlacement.origin( w, h, [ header.rect[2], header.rect[3] ], compact, fullHeight ),
 		compactWindowDrag,
 		persistQuickslots,
 		// Port-only, not native (v1.696 interface, #5118): lazy per-character storage.

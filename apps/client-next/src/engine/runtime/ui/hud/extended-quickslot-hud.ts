@@ -67,7 +67,14 @@ export interface ExtendedQuickslotHudDeps {
 		): void;
 	};
 	hudCopy( key: string ): string;
-	extendedOrigin( w: number, h: number, header: AuthoredControl, compact: boolean ): readonly [number, number];
+	// fullHeight: the bar from its header's top to its last slot's bottom.
+	extendedOrigin(
+		w: number,
+		h: number,
+		header: AuthoredControl,
+		compact: boolean,
+		fullHeight: number
+	): readonly [number, number];
 	compactWindowDrag( control: UiControl ): boolean;
 	persistQuickslots(): void;
 	// Port-only, not native (v1.696 interface, #5118): later bar resources and scoped storage.
@@ -208,12 +215,17 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 			const laterLayout = deps.v1696.hud()!
 				.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
 			const laterHeader = Object.values( laterLayout ).find( node => node.id === HEADER_ID );
-			if ( laterHeader ) drawn = layoutBounds( laterLayout, deps.extendedOrigin( w, h, laterHeader, false ) );
+			if ( laterHeader ) {
+				drawn = layoutBounds(
+					laterLayout,
+					deps.extendedOrigin( w, h, laterHeader, false, layoutBottom( laterLayout ) )
+				);
+			}
 			if ( extOptions ) {
 				const layout = deps.v1696.hud()!
 					.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
 				const header = Object.values( layout ).find( node => node.id === HEADER_ID )!;
-				const [ex, ey] = deps.extendedOrigin( w, h, header, false );
+				const [ex, ey] = deps.extendedOrigin( w, h, header, false, layoutBottom( layout ) );
 				paint.options( frame, view, { bar, draft: extDraft, later: laterWasActive, header, x: ex, y: ey } );
 			}
 			return;
@@ -224,7 +236,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		const compactMark = deps.draw.beginWindow( frame );
 		const layout = hudData.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
 		const header = Object.values( layout ).find( n => n.id === HEADER_ID )!;
-		const [ex, ey] = deps.extendedOrigin( w, h, header, !!compact );
+		const [ex, ey] = deps.extendedOrigin( w, h, header, !!compact, layoutBottom( layout ) );
 		drawn = layoutBounds( layout, [ ex, ey ] );
 		paint.bar( frame, view, { bar, layout, header, x: ex, y: ey } );
 		if ( extOptions ) {
@@ -400,4 +412,16 @@ function layoutBounds( layout: Record<string, AuthoredControl>, origin: readonly
 		bottom = Math.max( bottom, r[1] + r[3] );
 	}
 	return [ left, top, right - left, bottom - top ];
+}
+
+/*
+================
+layoutBottom
+
+How far an authored layout reaches below its own origin.
+================
+*/
+function layoutBottom( layout: Record<string, AuthoredControl> ): number {
+	const bounds = layoutBounds( layout, [ 0, 0 ] );
+	return bounds[1] + bounds[3];
 }
