@@ -140,6 +140,21 @@
 			"functions": ["nativePage", "image", "hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
+			"provider": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
+			"functions": ["drawContainerSort", "drawStorageTakeAllButtons"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/storage-window.ts",
+			"functions": ["callback:drawContainerSort:5"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "image", "itemSlot", "nativeSpin", "authoredButton", "authoredText", "hudCopy", "endWindow"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/whole-chat-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow"]
