@@ -85,8 +85,8 @@ interface OptionPage {
 drawCount
 
 6EA540: "<part> - <ADD_COUNT>: <free><UNIT>". The English line is wider than
-its static: cut it there, as a native CIFStatic does, instead of drawing
-under the inventory beside the window.
+its static, and the number stands at its end. Port-only, not native (label
+fitting): it wraps onto two lines inside the static's columns.
 ================
 */
 function drawCount( page: OptionPage, item: InventoryItem | undefined ) {
@@ -97,7 +97,7 @@ function drawCount( page: OptionPage, item: InventoryItem | undefined ) {
 	const free = (item.tooltip?.fields.maxMagicOptions51c ?? 0) - avatarMagicOptionCount( item );
 	const value = frame.copy( symbol ) + " - " + frame.copy( "UIIT_STT_AVATAR_MAGICOPTION_ADD_COUNT" ) + ": " + free +
 		frame.copy( "UIIT_STT_UNIT" );
-	draw.authoredText( frame, { node, ox, oy, value, clipToControl: "clip" } );
+	draw.authoredText( frame, { node, ox, oy, value, clipToControl: true, label: true } );
 }
 
 /*

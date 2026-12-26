@@ -325,6 +325,7 @@ export interface AuthoredWindowPaint {
 			oy: number;
 			value: string;
 			clipToControl?: boolean | "clip";
+			label?: boolean;
 		}
 	): void;
 	authoredLabeledButton(
