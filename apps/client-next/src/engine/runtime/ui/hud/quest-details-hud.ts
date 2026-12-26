@@ -1,0 +1,259 @@
+/*
+===========================================================================
+
+quest-details-hud.ts - the quest details window's state
+
+Owns which quest the window shows, where it stands, how far its text is
+scrolled, the reward items picked in it (#3920) and the question it asks
+before giving a quest up or taking a reward. ui.ts routes the window's
+events here and draws from state().
+
+A pick belongs to the quest it was made in, and a question to the window
+that asked it: opening a quest starts with neither, and closing the window
+withdraws the question.
+
+===========================================================================
+*/
+import type { GameplayCommand } from "@/engine/contracts/gameplay";
+import type { UiControl, UiEvent } from "@/engine/contracts/ui";
+import { containsPoint } from "@/engine/foundation/ui/hit-test";
+import { type QuestReward, rewardNeedsPick } from "@/engine/foundation/ui/quest-presentation";
+
+// GDR_QUESTREWARD's size, and how far the thumb travels on its track.
+export const QUEST_DETAILS_WIDTH = 376;
+export const QUEST_DETAILS_HEIGHT = 384;
+export const QUEST_DETAILS_THUMB_TRAVEL = 206;
+export const QUEST_DETAILS_DRAG_ID = "quest-detail-drag";
+const THUMB_ID = "quest-detail-thumb";
+const CHOICE_PREFIX = "quest-choice:";
+// The later client's own lines (CIFQuestReward): none picked, too many
+// picked, and not all picked.
+const PICK_NONE = "UIIT_STT_QUESTREWARD_MSG01";
+const PICK_TOO_MANY = "UIIT_STT_QUESTREWARD_MSG03";
+const PICK_TOO_FEW = "UIIT_STT_QUESTREWARD_MSG04";
+
+export type QuestQuestion = "" | "abandon" | "reward";
+
+/*
+================
+QuestDetailsState
+
+scrollMax is what the last drawn page could scroll.
+================
+*/
+export interface QuestDetailsState {
+	readonly refId: number;
+	readonly x: number;
+	readonly y: number;
+	readonly scroll: number;
+	readonly scrollMax: number;
+	readonly picks: readonly number[];
+	readonly question: QuestQuestion;
+}
+
+/*
+================
+QuestDetailsDeps
+
+reward is a quest's reward block, when it has one; lineStep the distance one
+arrow or wheel step scrolls; refuse shows one of the window's own lines.
+================
+*/
+interface QuestDetailsDeps {
+	readonly reward: ( refId: number ) => QuestReward | undefined;
+	readonly lineStep: () => number;
+	readonly refuse: ( key: string ) => void;
+	readonly send: ( command: GameplayCommand ) => void;
+}
+
+const CLOSED: QuestDetailsState = {
+	refId: 0,
+	x: 0,
+	y: 0,
+	scroll: 0,
+	scrollMax: 0,
+	picks: [],
+	question: ""
+};
+
+/*
+================
+clamp
+================
+*/
+function clamp( value: number, max: number ): number {
+	return Math.max( 0, Math.min( Math.max( 0, max ), value ) );
+}
+
+/*
+================
+createQuestDetailsHud
+================
+*/
+export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
+	let shown = false;
+	let state = CLOSED;
+	/*
+	================
+	scrollBy
+	================
+	*/
+	function scrollBy( distance: number ) {
+		state = { ...state, scroll: clamp( state.scroll + distance, state.scrollMax ) };
+	}
+	/*
+	================
+	close
+	================
+	*/
+	function close() {
+		shown = false;
+		state = { ...state, question: "" };
+	}
+	/*
+	================
+	pick
+
+	Toggles one item. The row's count refuses with the window's own line.
+	================
+	*/
+	function pick( choice: number ) {
+		const reward = deps.reward( state.refId );
+		if ( !reward?.choices.some( row => row.refId === choice ) ) return;
+		if ( state.picks.includes( choice ) ) {
+			state = { ...state, picks: state.picks.filter( picked => picked !== choice ) };
+			return;
+		}
+		if ( state.picks.length >= reward.selectionCount ) {
+			deps.refuse( PICK_TOO_MANY );
+			return;
+		}
+		state = { ...state, picks: [ ...state.picks, choice ] };
+	}
+	/*
+	================
+	claim
+
+	A selection quest asks for its picks, then for a confirmation. A daily's
+	values-only block (#6167) claims at once, as a quest with no block does.
+	================
+	*/
+	function claim() {
+		const reward = deps.reward( state.refId );
+		if ( !reward || !rewardNeedsPick( reward ) ) {
+			deps.send( { kind: "quest-reward", refId: state.refId } );
+			close();
+			return;
+		}
+		if ( state.picks.length < reward.selectionCount ) {
+			deps.refuse( state.picks.length === 0 ? PICK_NONE : PICK_TOO_FEW );
+			return;
+		}
+		state = { ...state, question: "reward" };
+	}
+	/*
+	================
+	confirm
+	================
+	*/
+	function confirm( question: QuestQuestion ) {
+		const { refId, picks } = state;
+		deps.send( question === "abandon" ? { kind: "quest-abandon", refId } : { kind: "quest-reward", refId, picks } );
+		close();
+	}
+	return {
+		/*
+		================
+		open
+		================
+		*/
+		open( refId: number ) {
+			shown = true;
+			state = { ...state, refId, scroll: 0, picks: [], question: "" };
+		},
+		close,
+		/*
+		================
+		isOpen
+		================
+		*/
+		isOpen(): boolean {
+			return shown;
+		},
+		/*
+		================
+		state
+		================
+		*/
+		state(): QuestDetailsState {
+			return state;
+		},
+		/*
+		================
+		withdraw
+
+		Takes the open question back; the window stays.
+		================
+		*/
+		withdraw() {
+			state = { ...state, question: "" };
+		},
+		/*
+		================
+		fit
+
+		The drawn page can scroll by max.
+		================
+		*/
+		fit( max: number ) {
+			state = { ...state, scrollMax: Math.max( 0, max ), scroll: clamp( state.scroll, max ) };
+		},
+		/*
+		================
+		control
+
+		True when the pressed control is this window's.
+		================
+		*/
+		control( id: string ): boolean {
+			if ( id === "quest-details-close" ) close();
+			else if ( id === "quest-detail-up" ) scrollBy( -deps.lineStep() );
+			else if ( id === "quest-detail-down" ) scrollBy( deps.lineStep() );
+			else if ( id === "quest-abandon" ) state = { ...state, question: "abandon" };
+			else if ( id === "quest-reward" ) claim();
+			else if ( id === "quest-abandon-yes" ) confirm( "abandon" );
+			else if ( id === "quest-reward-yes" ) confirm( "reward" );
+			else if ( id === "quest-abandon-no" || id === "quest-reward-no" ) this.withdraw();
+			else if ( id.startsWith( CHOICE_PREFIX ) ) pick( Number( id.slice( CHOICE_PREFIX.length ) ) );
+			else return false;
+			return true;
+		},
+		/*
+		================
+		pointer
+
+		The window's drag, thumb and wheel. True when it took the event.
+		================
+		*/
+		pointer( event: UiEvent, controls: readonly UiControl[], screen: { width: number; height: number; } ): boolean {
+			if ( !shown ) return false;
+			if ( event.kind === "drag" && event.id === QUEST_DETAILS_DRAG_ID ) {
+				state = {
+					...state,
+					x: clamp( state.x + event.dx, screen.width - QUEST_DETAILS_WIDTH ),
+					y: clamp( state.y + event.dy, screen.height - QUEST_DETAILS_HEIGHT )
+				};
+				return true;
+			}
+			if ( event.kind === "drag" && event.id === THUMB_ID ) {
+				scrollBy( event.dy * state.scrollMax / QUEST_DETAILS_THUMB_TRAVEL );
+				return true;
+			}
+			if ( event.kind !== "scroll" ) return false;
+			const page = controls.find( c => c.id === QUEST_DETAILS_DRAG_ID );
+			if ( !page || !containsPoint( page.rect, event.x, event.y ) ) return false;
+			scrollBy( Math.sign( event.delta ) * deps.lineStep() );
+			return true;
+		}
+	};
+}
