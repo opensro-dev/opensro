@@ -223,6 +223,14 @@ test("on: the friend, block and note pages share the shell", t => {
 	control( out, "letter-write" );
 	assert.equal( control( out, "letter-delete" ).disabled, true, "nothing selected to delete" );
 	assert.equal( control( out, "letter-page:1" ).disabled, true, "one page" );
+	// Every page greys a button with the archive's own disabled art, untinted.
+	const grey = f.scenes.at( -1 ).quads.filter( q => /_disable\.texture$/.test( q.texture ) );
+	for ( const [id, face] of [ [ "letter-delete", "com_mid_button02" ], [ "letter-page:1", "com_right_arrow" ] ] ) {
+		const { rect } = control( out, id );
+		const quad = defined( grey.find( q => q.rect[0] === rect[0] && q.rect[1] === rect[1] ), id );
+		assert.ok( quad.texture.endsWith( "/" + face + "_disable.texture" ), quad.texture );
+		assert.deepEqual( quad.color, [ 1, 1, 1, 1 ], id );
+	}
 	f.ui.event( { kind: "activate", id: "letter-open:0" } );
 	out = step( o => o.controls.some( c => c.id === "letter-delete" && !c.disabled ) );
 	assert.equal( control( out, "letter-open:0" ).selected, true, "the opened letter is selected" );

@@ -20,9 +20,20 @@ import {
 import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import { gpHistoryLine } from "@/engine/foundation/gameplay/guild-introduce";
 import type { GuildGpHistoryRow } from "@/engine/foundation/gameplay/social-roster";
-import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import type { UiFrame } from "../frame/frame-contract";
-import { RES_LAYOUT_TYPE_BUTTON, type ResLayoutWindow } from "../res-layout/res-layout";
+import {
+	button,
+	buttonFace,
+	caption,
+	childKey,
+	controlRect,
+	interaction,
+	kindredMark,
+	scrollbar,
+	scrollbarArt,
+	V1696_SCROLL_ARROW,
+	type V1696View
+} from "./v1696-controls";
 import type { V1696Windows } from "./v1696-windows";
 import { drawV1696GuildRelations, type V1696GuildRelationsInput } from "./v1696-guild-relations";
 import { drawV1696Community, type V1696CommunityInput } from "./v1696-community-window";
@@ -31,7 +42,6 @@ import { drawV1696Community, type V1696CommunityInput } from "./v1696-community-
 export const V1696_GUILD_VISIBLE_ROWS = 9;
 // The authored scrollbar is 162 pixels tall, including two 16-pixel arrows.
 export const V1696_GUILD_SCROLL_TRACK = 130;
-const SCROLL_ARROW = 16;
 const GRANT_SHIFT_X = 129 - 854; // Inference: the grant panel's authored name gives its intended x.
 const GRANT_SHIFT_Y = 286 - 373; // Inference: the grant panel's authored name gives its intended y.
 const GUILD_ROWS = [ "47/28", "47/663", "47/673", "47/683", "47/693", "47/703", "47/704", "47/705", "47/706" ] as const;
@@ -62,8 +72,6 @@ const ROLE_KEYS: Readonly<Record<number, string>> = {
 };
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ 0.75, 0.75, 0.75, 1 ] as const;
-// The archive's disabled button face suffix (com_mid_button02_disable).
-const DISABLED_FACE = "_disable";
 const GRANT_CHECK_FIRST = 105;
 const HIDDEN_ROW_CHILDREN = [ 69, 70, 1818 ] as const;
 // The header values a player without a guild sees blank: level, master,
@@ -182,121 +190,8 @@ export interface V1696GuildResult {
 GuildView
 ================
 */
-interface GuildView {
-	readonly frame: UiFrame;
+interface GuildView extends V1696View {
 	readonly input: V1696GuildInput;
-	readonly window: ResLayoutWindow;
-	readonly rect: UiRect;
-}
-
-/*
-================
-childKey
-
-Repeated child ids are resolved inside their own row.
-================
-*/
-function childKey( window: ResLayoutWindow, parent: string, id: number ): string {
-	return window.control( parent )!.children.find( key => window.control( key )?.id === id )!;
-}
-
-/*
-================
-placedRect
-================
-*/
-function placedRect( view: GuildView, key: string, shifted = false ): UiRect {
-	const r = view.window.control( key )!.rect, root = view.window.layout.root.rect;
-	return [
-		view.rect[0] + r[0] - root[0] + (shifted ? GRANT_SHIFT_X : 0),
-		view.rect[1] + r[1] - root[1] + (shifted ? GRANT_SHIFT_Y : 0),
-		r[2],
-		r[3]
-	];
-}
-
-/*
-================
-kindredMark
-
-The race mark stem v1.150 binds for a model (com_kindred_europe16 or
-com_kindred_china16, by the model's country).
-================
-*/
-function kindredMark( view: GuildView, model: number ): string {
-	return "interface/ifcommon/com_kindred_" + (view.input.countries[model] === 1 ? "europe" : "china") + "16.ddj";
-}
-
-/*
-================
-interaction
-
-Controls are registered separately so the existing disabled and selected
-semantics survive the layout renderer's otherwise unconditional hit boxes.
-================
-*/
-function interaction( view: GuildView, key: string, id: string, label: string, options: {
-	readonly disabled?: boolean;
-	readonly selected?: boolean;
-	readonly shifted?: boolean;
-} = {} ) {
-	const rect = placedRect( view, key, options.shifted );
-	view.frame.controls.push( {
-		id,
-		label,
-		rect,
-		kind: "button",
-		disabled: options.disabled,
-		selected: options.selected
-	} );
-	view.window.setStates( key, {
-		focus: !options.disabled && view.frame.hover === id,
-		press: !options.disabled && view.frame.pressed === id && view.frame.hover === id
-	} );
-	buttonFace( view, key, !!options.disabled );
-}
-
-/*
-================
-buttonFace
-
-A disabled button draws its archive "_disable" face, as the original does
-(org_ss/guild_menu.png greys the commands without a guild); an enabled one
-its authored face.
-================
-*/
-function buttonFace( view: GuildView, key: string, disabled: boolean ) {
-	const node = view.window.control( key )!;
-	if ( node.type !== RES_LAYOUT_TYPE_BUTTON ) return;
-	view.window.setImage( key, disabled ? node.texture.replace( /\.ddj$/i, DISABLED_FACE + ".ddj" ) : "" );
-}
-
-/*
-================
-buttonCaption
-
-The layout renderer draws button art, while the page owns button captions.
-================
-*/
-function buttonCaption( view: GuildView, key: string, label: string, shifted = false ) {
-	const r = placedRect( view, key, shifted );
-	view.frame.quads.push(
-		...view.frame.text.quads( label, r, view.frame.full, view.frame.white, {
-			hAlign: 1,
-			vAlign: 1,
-			overflow: "clip"
-		} )
-	);
-}
-
-/*
-================
-button
-================
-*/
-function button( view: GuildView, key: string, id: string, label: string, disabled = false, shifted = false ) {
-	interaction( view, key, id, label, { disabled, shifted } );
-	buttonCaption( view, key, label, shifted );
 }
 
 /*
@@ -318,7 +213,7 @@ function sideButton( view: GuildView, key: string, id: string, label: string ) {
 	view.frame.controls.push( {
 		id: "v1696-guild-side:" + key,
 		label,
-		rect: placedRect( view, key ),
+		rect: controlRect( view, key ),
 		kind: "button",
 		disabled: true,
 		helpText: label
@@ -335,10 +230,10 @@ function configureShell( view: GuildView ) {
 	// The community group is the friend, block and note tabs only; the
 	// About and GP tabs (6, 7) stay in the guild group.
 	const communityGroup = input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB;
-	const caption = communityGroup ?
+	const title = communityGroup ?
 		view.frame.hud?.root.GDR_COMMUNITY?.text ?? "UIIT_CTL_FRIEND" :
 		GUILD_CAPTION;
-	win.setText( win.layout.root.key, input.copy( caption ) );
+	win.setText( win.layout.root.key, input.copy( title ) );
 	// The storage plate (180) stays hidden: the port's guild storage
 	// opens from its own panel, not this shell.
 	win.hide( "180" );
@@ -425,7 +320,7 @@ function memberRow( view: GuildView, key: string, row: GuildMember | undefined )
 		win.setTint( child, guildMemberTextColor( row.grade, row.offline ) );
 	}
 	win.show( childKey( win, key, 64 ), !row.offline );
-	win.setImage( childKey( win, key, 231 ), kindredMark( view, row.model ) );
+	win.setImage( childKey( win, key, 231 ), kindredMark( view.input.countries, row.model ) );
 	win.setShift( childKey( win, key, 68 ), NAME_MARK_CLEARANCE, 0 );
 	// Inference: tint the authored bar for selection; no selected face was traced.
 	win.setTint( key, row.id === view.input.socialMember ? SELECTED_TINT : UNSELECTED_TINT );
@@ -439,8 +334,8 @@ memberRows
 */
 function memberRows( view: GuildView, rows: readonly GuildMember[], offset: number ) {
 	const first = Math.round( offset );
-	const firstRow = placedRect( view, GUILD_ROWS[0] );
-	const lastRow = placedRect( view, GUILD_ROWS[GUILD_ROWS.length - 1]! );
+	const firstRow = controlRect( view, GUILD_ROWS[0] );
+	const lastRow = controlRect( view, GUILD_ROWS[GUILD_ROWS.length - 1]! );
 	view.frame.controls.push( {
 		id: "guild-list",
 		label: view.input.copy( "UIIT_STT_GUILD_INFO" ),
@@ -448,21 +343,7 @@ function memberRows( view: GuildView, rows: readonly GuildMember[], offset: numb
 		rect: [ firstRow[0], firstRow[1], firstRow[2], lastRow[1] + lastRow[3] - firstRow[1] ]
 	} );
 	for ( const [index, key] of GUILD_ROWS.entries() ) memberRow( view, key, rows[first + index] );
-	const r = placedRect( view, "47/21" );
-	const scroll = chatScrollbar(
-		"guild-member",
-		[ r[0], r[1] + SCROLL_ARROW, r[2], V1696_GUILD_SCROLL_TRACK ],
-		Math.max( V1696_GUILD_VISIBLE_ROWS, rows.length ),
-		V1696_GUILD_VISIBLE_ROWS,
-		Math.max( 0, rows.length - V1696_GUILD_VISIBLE_ROWS ) - offset,
-		view.frame.resources.size,
-		view.frame.full,
-		view.frame.hover,
-		view.frame.pressed
-	);
-	view.frame.paths.push( ...scroll.paths );
-	view.frame.quads.push( ...scroll.quads );
-	view.frame.controls.push( ...scroll.controls );
+	scrollbar( view, "47/21", "guild-member", { total: rows.length, visible: V1696_GUILD_VISIBLE_ROWS, offset } );
 }
 
 /*
@@ -486,36 +367,10 @@ function grantRow( view: GuildView, key: string, entry: V1696GuildInput["grantRo
 			selected ? "interface/ifcommon/com_checkbutton02_on.ddj" : "interface/ifcommon/com_checkbutton02_off.ddj"
 		);
 		interaction( view, child, "guild-grant:" + entry.row.id + ":" + right, entry.row.name, {
-			shifted: true,
 			disabled: !view.input.grantEditable,
 			selected
 		} );
 	}
-}
-
-/*
-================
-grantScrollbar
-
-The bar's art and thumb; its arrows click through the v1.150 pager ids
-below, and the thumb has no v1.150 drag route.
-================
-*/
-function grantScrollbar( view: GuildView ) {
-	const r = placedRect( view, "47/1000/97", true ), input = view.input;
-	const bar = chatScrollbar(
-		"guild-grant",
-		[ r[0], r[1] + SCROLL_ARROW, r[2], Math.max( 0, r[3] - 2 * SCROLL_ARROW ) ],
-		Math.max( V1696_GRANT_VISIBLE_ROWS, input.grantTotal ),
-		V1696_GRANT_VISIBLE_ROWS,
-		Math.max( 0, input.grantTotal - V1696_GRANT_VISIBLE_ROWS - input.grantFirst ),
-		view.frame.resources.size,
-		view.frame.full,
-		view.frame.hover,
-		view.frame.pressed
-	);
-	view.frame.paths.push( ...bar.paths );
-	view.frame.quads.push( ...bar.quads );
 }
 
 /*
@@ -527,37 +382,44 @@ function grantPanel( view: GuildView ) {
 	const win = view.window;
 	win.show( "47/1000" );
 	// Inference: the Korean authored name places this off-window panel at 129,286.
+	const panel: GuildView = {
+		frame: view.frame,
+		window: win,
+		input: view.input,
+		origin: [ view.origin[0] + GRANT_SHIFT_X, view.origin[1] + GRANT_SHIFT_Y ]
+	};
 	for ( const key of win.layout.order ) {
 		if ( key === "47/1000" || key.startsWith( "47/1000/" ) ) win.setShift( key, GRANT_SHIFT_X, GRANT_SHIFT_Y );
 	}
-	win.hide( "47/1000/97" );
-	grantScrollbar( view );
-	for ( const [index, key] of GRANT_ROWS.entries() ) grantRow( view, key, view.input.grantRows[index] );
+	// The bar's arrows click through the v1.150 pager ids below; the thumb
+	// has no v1.150 drag route, so the bar's own controls stay out.
+	scrollbarArt( panel, "47/1000/97", "guild-grant", {
+		total: view.input.grantTotal,
+		visible: V1696_GRANT_VISIBLE_ROWS,
+		offset: view.input.grantFirst
+	} );
+	for ( const [index, key] of GRANT_ROWS.entries() ) grantRow( panel, key, view.input.grantRows[index] );
 	button(
-		view,
+		panel,
 		"47/1000/151",
 		"guild-grant-ok",
-		view.input.copy( "UIIT_CTL_CONFIRM" ),
 		!view.input.grantEditable,
-		true
+		view.input.copy( "UIIT_CTL_CONFIRM" )
 	);
-	button( view, "47/1000/152", "guild-grant-cancel", view.input.copy( "UIIT_CTL_CANCEL" ), false, true );
-	for ( const key of [ "90", "91", "92", "93", "95", "96" ] ) {
-		const full = "47/1000/" + key, node = win.control( full )!;
-		buttonCaption( view, full, view.input.copy( node.textKey ), true );
-	}
-	const scroll = placedRect( view, "47/1000/97", true );
+	button( panel, "47/1000/152", "guild-grant-cancel", false, view.input.copy( "UIIT_CTL_CANCEL" ) );
+	for ( const key of [ "90", "91", "92", "93", "95", "96" ] ) caption( panel, "47/1000/" + key );
+	const scroll = controlRect( panel, "47/1000/97" );
 	view.frame.controls.push( {
 		id: "guild-grant-prev",
 		label: "Scroll up",
-		rect: [ scroll[0], scroll[1], scroll[2], SCROLL_ARROW ],
+		rect: [ scroll[0], scroll[1], scroll[2], V1696_SCROLL_ARROW ],
 		kind: "button",
 		disabled: !view.input.grantCanPrevious
 	} );
 	view.frame.controls.push( {
 		id: "guild-grant-next",
 		label: "Scroll down",
-		rect: [ scroll[0], scroll[1] + scroll[3] - SCROLL_ARROW, scroll[2], SCROLL_ARROW ],
+		rect: [ scroll[0], scroll[1] + scroll[3] - V1696_SCROLL_ARROW, scroll[2], V1696_SCROLL_ARROW ],
 		kind: "button",
 		disabled: !view.input.grantCanNext
 	} );
@@ -571,13 +433,13 @@ noticePanel
 function noticePanel( view: GuildView ) {
 	const guild = view.input.social?.guild;
 	view.window.show( "47/1200" );
-	const body = placedRect( view, "47/1200/155" );
+	const body = controlRect( view, "47/1200/155" );
 	const contents = [ guild?.subject ?? "", guild?.contents ?? "" ].filter( Boolean ).join( "\n" );
 	view.frame.controls.push( { id: "guild-notice-body", label: contents, rect: body, kind: "region" } );
 	view.frame.quads.push(
 		...view.frame.text.quads( contents, body, body, view.frame.white, { vAlign: 0, overflow: "clip" } )
 	);
-	button( view, "47/1200/153", "guild-notice-close", view.input.copy( "UIIT_CTL_CONFIRM" ) );
+	button( view, "47/1200/153", "guild-notice-close", false, view.input.copy( "UIIT_CTL_CONFIRM" ) );
 }
 
 /*
@@ -600,31 +462,32 @@ function guildCommands( view: GuildView ) {
 		view,
 		"47/37",
 		"guild-invite",
-		view.input.copy( "UIIT_STT_GUILD_JOIN" ),
-		!(self?.permissions! & INVITE_RIGHT)
+		!(self?.permissions! & INVITE_RIGHT),
+		view.input.copy( "UIIT_STT_GUILD_JOIN" )
 	);
 	button(
 		view,
 		"47/38",
 		"guild-dialog:authority",
+		false,
 		view.input.copy( self?.grade === 0 ? AUTHORITY_GRANT : AUTHORITY_CONFIRM )
 	);
 	button(
 		view,
 		"47/39",
 		"guild-kick",
-		view.input.copy( "UIIT_STT_GUILD_EXPULSION" ),
-		!(self?.permissions! & EXPEL_RIGHT)
+		!(self?.permissions! & EXPEL_RIGHT),
+		view.input.copy( "UIIT_STT_GUILD_EXPULSION" )
 	);
 	// Port-only, not native (v1.696 interface, #5118): expose the later title-grant button.
 	button(
 		view,
 		"47/40",
 		"guild-dialog:title",
-		view.input.copy( "UIIT_STT_GUILD_NAME_GRANT" ),
-		self?.grade !== 0 || guild.level < TITLE_LEVEL
+		self?.grade !== 0 || guild.level < TITLE_LEVEL,
+		view.input.copy( "UIIT_STT_GUILD_NAME_GRANT" )
 	);
-	button( view, "47/41", "guild-dialog:role", view.input.copy( "UIIT_CTL_GUILD_POSITION_GRANT" ), self?.grade !== 0 );
+	button( view, "47/41", "guild-dialog:role", self?.grade !== 0, view.input.copy( "UIIT_CTL_GUILD_POSITION_GRANT" ) );
 }
 
 /*
@@ -661,7 +524,7 @@ function guildHeader( view: GuildView ): boolean {
 	}
 	const leader = guild.members.find( member => member.grade === 0 );
 	win.show( "47/150", !!leader );
-	if ( leader ) win.setImage( "47/150", kindredMark( view, leader.model ) );
+	if ( leader ) win.setImage( "47/150", kindredMark( view.input.countries, leader.model ) );
 	for ( const key of [ "47/122", "47/123", "47/125" ] ) {
 		const node = win.control( key )!;
 		win.setText( key, input.copy( node.textKey ) );
@@ -703,8 +566,8 @@ The member list's rect, where the About and GP pages draw.
 ================
 */
 function pageBody( view: GuildView ): UiRect {
-	const first = placedRect( view, GUILD_ROWS[0] );
-	const last = placedRect( view, GUILD_ROWS[GUILD_ROWS.length - 1]! );
+	const first = controlRect( view, GUILD_ROWS[0] );
+	const last = controlRect( view, GUILD_ROWS[GUILD_ROWS.length - 1]! );
 	return [ first[0], first[1], first[2], last[1] + last[3] - first[1] ];
 }
 
@@ -800,21 +663,7 @@ function gpPage( view: GuildView ): { offset: number; range: number; } {
 			)
 		);
 	}
-	const r = placedRect( view, "47/21" );
-	const scroll = chatScrollbar(
-		"guild-gp-history-scroll",
-		[ r[0], r[1] + SCROLL_ARROW, r[2], V1696_GUILD_SCROLL_TRACK ],
-		Math.max( visible, rows.length ),
-		visible,
-		Math.max( 0, rows.length - visible ) - offset,
-		view.frame.resources.size,
-		view.frame.full,
-		view.frame.hover,
-		view.frame.pressed
-	);
-	view.frame.paths.push( ...scroll.paths );
-	view.frame.quads.push( ...scroll.quads );
-	view.frame.controls.push( ...scroll.controls );
+	scrollbar( view, "47/21", "guild-gp-history-scroll", { total: rows.length, visible, offset } );
 	return { offset, range };
 }
 
@@ -870,9 +719,9 @@ function guildInfoControls( view: GuildView ) {
 		// their captions over the disabled face, with no action.
 		for ( const [key, text] of COMMANDS ) {
 			buttonFace( view, key, true );
-			buttonCaption( view, key, view.input.copy( text ) );
+			caption( view, key, view.input.copy( text ) );
 		}
-		for ( const key of HEADERS ) buttonCaption( view, key, view.input.copy( view.window.control( key )!.textKey ) );
+		for ( const key of HEADERS ) caption( view, key );
 		return;
 	}
 	interaction( view, "47/222", "guild-notice-read", guild.subject, { disabled: !guild.contents } );
@@ -880,15 +729,12 @@ function guildInfoControls( view: GuildView ) {
 	if ( view.input.grantOpen || view.input.noticeOpen ) return;
 	const name = NAME_KEYS[view.input.guildNameMode] ?? NAME_KEYS[0];
 	// v1.150 ids: the name header sorts (121), the arrow beside it cycles the name column (126).
-	button( view, "47/400", "guild-sort:121", view.input.copy( name ) );
+	button( view, "47/400", "guild-sort:121", false, view.input.copy( name ) );
 	interaction( view, "47/23", "guild-sort:126", view.input.copy( name ) );
 	for ( const [key, id] of [ [ "47/403", 122 ], [ "47/404", 123 ], [ "47/405", 124 ] ] as const ) {
-		const node = view.window.control( key )!;
-		button( view, key, "guild-sort:" + id, view.input.copy( node.textKey ) );
+		button( view, key, "guild-sort:" + id );
 	}
-	for ( const key of [ "47/401", "47/402" ] ) {
-		buttonCaption( view, key, view.input.copy( view.window.control( key )!.textKey ) );
-	}
+	for ( const key of [ "47/401", "47/402" ] ) caption( view, key );
 }
 
 /*
@@ -935,7 +781,7 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	const pageInput: V1696GuildInput = (input.tab === ABOUT_TAB || input.tab === GP_TAB) && !input.social?.guild ?
 		{ ...input, tab: 0 } :
 		input;
-	const view: GuildView = { frame, input: pageInput, window, rect };
+	const view: GuildView = { frame, input: pageInput, window, origin: [ rect[0], rect[1] ] };
 	configureShell( view );
 	if ( loading ) {
 		window.hide( "47" );

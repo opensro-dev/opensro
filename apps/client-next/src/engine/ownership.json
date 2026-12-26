@@ -544,6 +544,7 @@
     "src/engine/runtime/ui/hud/v1696-guild-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/v1696-guild-relations.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/v1696-community-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/v1696-controls.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/renderer/device/character-shadows.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/animation.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/animation-shader.ts": "src/engine/runtime/renderer/device/device.ts",
