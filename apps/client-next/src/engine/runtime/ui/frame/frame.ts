@@ -43,7 +43,7 @@ export { beginWindow, endWindow, unloadedImages } from "./admission";
 export { messageChrome } from "./message-chrome";
 export { tickBox } from "./tick-box";
 export { paintScrollbarOp, paintWindowOp, paintWindowOps } from "./window-ops";
-import { image, rect } from "./draw";
+import { image, rect, stretchedRect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 
 export { portWindowTile } from "@/engine/foundation/ui/window-box";
@@ -65,6 +65,7 @@ const TITLE_TOP = 12;
 const TITLE_TRIM = 21;
 const TITLE_HEIGHT = 12;
 const TITLE_ALIGNMENT = { hAlign: 1, vAlign: 0 } as const;
+const BUTTON_END = 12; // com_button's rim and rivets, at each side.
 
 /*
 ================
@@ -237,8 +238,7 @@ export function button(
 		focus = frame.focus,
 		resources = frame.resources,
 		quads = frame.quads,
-		text = frame.text,
-		white = frame.white;
+		text = frame.text;
 	const BUTTON = frame.chrome.button,
 		BUTTON_FOCUS = frame.chrome.buttonFocus,
 		BUTTON_PRESS = frame.chrome.buttonPress,
@@ -255,7 +255,7 @@ export function button(
 			BUTTON_FOCUS :
 			BUTTON;
 	if ( [ BUTTON, BUTTON_FOCUS, BUTTON_PRESS, BUTTON_DISABLE ].every( resources.has ) ) {
-		rect( frame, { r: r, color: white, textureId: path } );
+		stretchedRect( frame, r, path, BUTTON_END );
 	}
 	quads.push(
 		...text.quads(

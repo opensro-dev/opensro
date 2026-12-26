@@ -153,6 +153,26 @@ function paintWindow( frame, path = CONTENT ) {
 	return mark;
 }
 
+test("a button wider or narrower than its art keeps both ends and stretches the middle", () => {
+	const { frame, loaded } = fixture();
+	for ( const face of [ "focus", "press", "disable" ] ) loaded.add( face );
+	frame.resources.size = () => [ 76, 24 ];
+	const faces = ( /** @type {number} */ width ) => {
+		frame.quads.length = 0;
+		button( frame, { id: "ok", value: "OK", x: 10, y: 20, width } );
+		return frame.quads.map( quad => [ quad.rect, quad.uv ] );
+	};
+	assert.deepEqual( faces( 76 ), [ [ [ 10, 20, 76, 24 ], [ 0, 0, 1, 1 ] ] ], "its own width draws whole" );
+	const edge = 12 / 76;
+	assert.deepEqual( faces( 120 ), [
+		[ [ 10, 20, 12, 24 ], [ 0, 0, edge, 1 ] ],
+		[ [ 22, 20, 96, 24 ], [ edge, 0, 1 - 2 * edge, 1 ] ],
+		[ [ 118, 20, 12, 24 ], [ 1 - edge, 0, edge, 1 ] ]
+	] );
+	assert.deepEqual( faces( 40 ).map( ( [rect] ) => defined( rect )[2] ), [ 12, 16, 12 ] );
+	assert.deepEqual( frame.controls.at( -1 )?.rect, [ 10, 20, 40, 24 ], "the click area stays the asked size" );
+});
+
 test("missing window chrome rolls back only its output and keeps demand", () => {
 	const { frame, loaded } = fixture();
 	loaded.delete( CHROME );
