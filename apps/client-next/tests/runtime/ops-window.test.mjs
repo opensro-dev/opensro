@@ -28,7 +28,7 @@ place a player dragged it to.
 */
 function recorder( moved = {} ) {
 	const calls = [];
-	const note = ( name, answer = undefined ) => ( _frame, ...rest ) => {
+	const note = ( name, answer = /** @type {any} */ (undefined) ) => ( _frame, ...rest ) => {
 		calls.push( [ name, ...rest ] );
 		return answer;
 	};
