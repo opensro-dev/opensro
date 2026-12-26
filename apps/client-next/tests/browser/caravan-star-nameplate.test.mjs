@@ -21,6 +21,10 @@ import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
+// The star's size limit, and how many frames its delivery may take.
+const ART_BYTES = 4 * 1024 * 1024;
+const ART_FRAMES = 600;
+
 test( "a rostered 5-star transport carries its mark in the browser", { timeout: 120000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
 	const errors = [];
@@ -32,7 +36,7 @@ test( "a rostered 5-star transport carries its mark in the browser", { timeout: 
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		const proof = await page.evaluate( async levelCap => {
+		const proof = await page.evaluate( async ( { levelCap, artBytes, artFrames } ) => {
 			const boot = Array.from( document.scripts ).find(
 				s => s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 			);
@@ -85,12 +89,22 @@ test( "a rostered 5-star transport carries its mark in the browser", { timeout: 
 			const mark = overheadLayout( transport, local, game, options ).caravanMark;
 			const unmarked = overheadLayout( transport, local, { ...game, caravanStars: [] }, options ).caravanMark;
 
-			// The mark's art is published and decodes.
-			const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
-			const art = await publishedBitmap( mark.path );
+			// The mark's art arrives through the asset owner as a texture
+			// container, and that container decodes.
 			const canvas = document.querySelector( "canvas" ), renderer = createRenderer( canvas );
 			const assets = createAssets();
 			assets.textureFeatures( await renderer.textureFeatures() );
+			const { decodeNativeTexture } = await import( "/src/engine/foundation/assets/native-texture.ts" );
+			const id = assets.request( new URL( mark.path, location.origin ).href, artBytes );
+			let art = null;
+			for ( let i = 0; i < artFrames && !art; i++ ) {
+				art = assets.take( id );
+				if ( !art ) await new Promise( requestAnimationFrame );
+			}
+			if ( art?.kind !== "bytes" ) {
+				throw Error( "The star did not arrive: " + (art?.error ?? art?.kind ?? "timeout") );
+			}
+			const star = decodeNativeTexture( new Uint8Array( art.buffer ) );
 
 			// The production UI paints the transport's name board.
 			const scenes = [];
@@ -153,10 +167,10 @@ test( "a rostered 5-star transport carries its mark in the browser", { timeout: 
 				gids: stars.gids(),
 				mark,
 				unmarked,
-				art: { width: art.width, height: art.height },
+				art: { width: star.width, height: star.height },
 				board
 			};
-		}, configuredLevelCap() );
+		}, { levelCap: configuredLevelCap(), artBytes: ART_BYTES, artFrames: ART_FRAMES } );
 		assert.deepEqual( proof.gids, [ 9 ] );
 		assert.ok( proof.mark, "the rostered transport is marked" );
 		assert.match( proof.mark.path, /com_star\.texture$/ );

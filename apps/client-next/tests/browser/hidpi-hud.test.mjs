@@ -18,6 +18,9 @@ import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mj
 const ARTIFACT_DIRECTORY = "temp/artifacts/hidpi-hud";
 const ADMISSION_TIMEOUT_MS = 30000;
 const FRAME_WAIT_MS = 50;
+// How far past the drawn bag slot the gap is probed: inside the 2 px a cell
+// reaches toward its neighbour.
+const GAP_REACH = 1;
 
 test( "Retina HUD keeps native logical size and blocks inventory clicks", { timeout: 90000 }, async () => {
 	const { browser, page } = await launchProbeBrowser( {
@@ -98,6 +101,7 @@ test( "Retina HUD keeps native logical size and blocks inventory clicks", { time
 						error: renderer.error(),
 						phase: renderer.phase(),
 						slot: slot?.rect,
+						hit: slot?.hitRect,
 						logical: scene && [ scene.width, scene.height ],
 						physical: [ canvas.width, canvas.height ],
 						clicks: worldClicks.length
@@ -140,12 +144,22 @@ test( "Retina HUD keeps native logical size and blocks inventory clicks", { time
 			assert.ok( report.slot );
 			const slot = await page.locator( '[data-ui-id="slot:13"]' ).boundingBox();
 			assert.ok( slot );
-			// A bag cell takes the pointer up to its neighbours (hitRect), so
-			// its button is larger than the drawn slot, around the same centre.
-			const [x, y, width, height] = report.slot;
-			assert.ok( Math.abs( slot.x + slot.width / 2 - x - width / 2 ) < .1 );
-			assert.ok( Math.abs( slot.y + slot.height / 2 - y - height / 2 ) < .1 );
-			assert.ok( slot.width >= width && slot.height >= height );
+			// A bag cell takes the pointer up to its neighbours, so its button
+			// covers the semantic hitRect, not only the drawn slot.
+			assert.ok( report.hit, "a bag cell names its hit area" );
+			for ( const [index, value] of [ slot.x, slot.y, slot.width, slot.height ].entries() ) {
+				assert.ok( Math.abs( value - report.hit[index] ) < .1, `edge ${index} of the button` );
+			}
+			// A point past the drawn slot, in its share of the gap, is the slot's.
+			const gap = [ report.slot[0] + report.slot[2] + GAP_REACH, report.slot[1] + report.slot[3] / 2 ];
+			assert.equal(
+				await page.evaluate(
+					( [x, y] ) =>
+						document.elementFromPoint( x, y )?.closest( "[data-ui-id]" )?.getAttribute( "data-ui-id" ),
+					gap
+				),
+				"slot:13"
+			);
 			const inside = [ slot.x + slot.width / 2, slot.y + slot.height / 2 ];
 			assert.equal( await fixture.evaluate( ( owner, point ) => owner.blocked( point ), inside ), true );
 			await page.mouse.click( inside[0], inside[1] );
