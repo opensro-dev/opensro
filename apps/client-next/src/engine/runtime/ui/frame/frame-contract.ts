@@ -319,7 +319,13 @@ export interface AuthoredWindowPaint {
 	): void;
 	authoredText(
 		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; value: string; }
+		spec: {
+			node: AuthoredControl;
+			ox: number;
+			oy: number;
+			value: string;
+			clipToControl?: boolean | "clip";
+		}
 	): void;
 	authoredLabeledButton(
 		frame: UiAuthoredFrame,

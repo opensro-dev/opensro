@@ -125,6 +125,7 @@
 		"latin-glyphs.test.mjs",
 		"live-weather.test.mjs",
 		"local-mover.test.mjs",
+		"magic-option-window.test.mjs",
 		"main-popup-drag.test.mjs",
 		"maintenance-notice.test.mjs",
 		"mall-use.test.mjs",

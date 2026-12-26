@@ -710,6 +710,7 @@ import {
 import { createGuildManagerHud, GUILD_FIELD_MAX_LENGTH } from "./hud/guild-manager-hud";
 import { createGuildNoticeHud } from "./hud/guild-notice-hud";
 import { createMagicOptionHud, MAGIC_OPTION_LIST_ROWS } from "./hud/magic-option-hud";
+import { drawMagicOptionWindow } from "./hud/magic-option-window";
 import {
 	premiumCommand,
 	REVERSE_RETURN_LAST_DEATH,
@@ -720,11 +721,7 @@ import { tradeChatCommand, tradeChatOrder } from "@/engine/foundation/gameplay/t
 import { cosChatCommand, cosChatStance, type CosChatCommand } from "@/engine/foundation/gameplay/cos-chat-command";
 import {
 	AVATAR_MAGIC_OPTION_FUNCTION,
-	avatarMagicOptionCount,
-	avatarMagicOptionsForItem,
-	avatarMagicOptionText,
-	avatarPartSymbol,
-	grantableAvatarPart
+	avatarMagicOptionsForItem
 } from "@/engine/foundation/gameplay/avatar-magic-option";
 import {
 	guildBanRefused,
@@ -20913,121 +20910,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:" + ACADEMY_HONOR_PANEL );
 				}
 				const grant = game?.magicOption;
-				if ( panel === GRANT_PANEL && grant && hudData?.windows.ifgrantmagicattributewnd ) {
-					// CIFGrantMagicAttributeWnd (6EB3E0): the item slot (8), its count
-					// line (9), the five option rows (0x28..0x2C) and the buttons are live.
-					const admission = beginWindow(),
-						root = hudData.root.GDR_GRANT_MAGIC_ATTRIBUTE!,
-						layout = hudData.windows.ifgrantmagicattributewnd,
-						nodes = Object.values( layout ),
-						at = ( id: number ) => nodes.find( n => n.id === id ),
-						[px, py] = windowOrigin( GRANT_PANEL, [
-							Math.max( 0, w - 388 - root.rect[2] - 8 ),
-							Math.max( 0, h - 478 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						item = game?.inventory.find( r => r.slot === grant.item ),
-						part = item ? grantableAvatarPart( item.typeFlags ) : null,
-						options = avatarMagicOptionsForItem( grant.parts, item ),
-						choice = magicOptionHud.state(),
-						busy = !!game?.inventoryPending || grant.phase !== "idle";
-					// Frame close and authored Cancel are separate native controls with one action.
-					nativeFrame( root, px, py, hudCopy( root.text ), "magic-option-close" );
-					nativePage( layout, px, py, [ 5, 6, 8, 9, 40, 41, 42, 43, 44 ] );
-					const slot = at( 8 );
-					if ( slot ) nativeItem( "magic-option-slot", item, authoredRect( slot, px, py ), busy );
-					// 6EA540: "<part> - <ADD_COUNT>: <free><UNIT>".
-					const count = at( 9 ), symbol = part === null ? null : avatarPartSymbol( part );
-					if ( count && item && symbol ) {
-						const free = (item.tooltip?.fields.maxMagicOptions51c ?? 0) - avatarMagicOptionCount( item );
-						authoredText(
-							count,
-							px,
-							py,
-							hudCopy( symbol ) + " - " + hudCopy( "UIIT_STT_AVATAR_MAGICOPTION_ADD_COUNT" ) + ": " +
-								free +
-								hudCopy( "UIIT_STT_UNIT" ),
-							// The English line is wider than its static: cut it at the static,
-							// as a native CIFStatic does, instead of drawing under the
-							// inventory beside the window.
-							"clip"
-						);
-					}
-					// 6EB3E0 backs every row with gil_bar02; the chosen row is selected.
-					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
-						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
-					paths.push( select, deselect );
-					// The scroll manager's area (32) takes the wheel; pushed before the
-					// rows so a row stays the topmost control under the cursor.
-					const listArea = at( 32 );
-					if ( listArea ) {
-						controls.push( {
-							id: "magic-option-list",
-							label: "Magic option list",
-							rect: authoredRect( listArea, px, py ),
-							kind: "region"
-						} );
-					}
-					for ( let i = 0; i < MAGIC_OPTION_LIST_ROWS; i++ ) {
-						const bar = at( 0x28 + i ), option = options[choice.top + i];
-						if ( !bar ) continue;
-						const r = authoredRect( bar, px, py );
-						if ( resources.has( select ) && resources.has( deselect ) ) {
-							rect( r, white, option && option.codename === choice.codename ? select : deselect );
-						}
-						if ( !option ) continue;
-						quads.push(
-							...text.quads(
-								avatarMagicOptionText( option.codename, option.value, hudCopy ),
-								[ r[0] + 8, r[1], r[2] - 16, r[3] ],
-								full,
-								white,
-								{ vAlign: 1 }
-							)
-						);
-						controls.push( {
-							id: "magic-option-row:" + option.codename,
-							label: option.codename,
-							rect: r,
-							kind: "button",
-							disabled: busy,
-							selected: option.codename === choice.codename
-						} );
-					}
-					const list = at( 32 );
-					if ( list && options.length > MAGIC_OPTION_LIST_ROWS ) {
-						const r = authoredRect( list, px, py ), range = options.length - MAGIC_OPTION_LIST_ROWS;
-						const scroll = chatScrollbar(
-							"magic-option",
-							[ r[0] + r[2] - 16, r[1] + 16, 16, r[3] - 48 ],
-							options.length,
-							MAGIC_OPTION_LIST_ROWS,
-							range - choice.top,
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-					}
-					for (
-						const [id, nodeId] of [ [ "magic-option-confirm", 5 ], [ "magic-option-cancel", 6 ] ] as const
-					) {
-						const node = at( nodeId );
-						if ( !node ) continue;
-						authoredLabeledButton(
-							node,
-							px,
-							py,
-							id,
-							hudCopy( node.text ),
-							id === "magic-option-confirm" && (busy || !item || !choice.codename)
-						);
-					}
-					endWindow( admission, "service:" + GRANT_PANEL );
+				if ( panel === GRANT_PANEL && grant ) {
+					drawMagicOptionWindow( drawFrame, winDraw, {
+						panel: GRANT_PANEL,
+						grant,
+						item: game?.inventory.find( row => row.slot === grant.item ),
+						choice: magicOptionHud.state(),
+						rows: MAGIC_OPTION_LIST_ROWS,
+						pending: !!game?.inventoryPending,
+						itemSlot: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec )
+					} );
 				}
 				const skin = skinHud.state();
 				if ( panel === SKIN_PANEL && skin ) {
