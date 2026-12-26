@@ -632,6 +632,8 @@ import { drawFortressWar } from "./hud/fortress-war-window";
 import { drawSpecialtyDeal } from "./hud/specialty-deal-window";
 import { createPartyMatchingHud } from "./hud/party-matching-hud";
 import { drawPartyMatchingWindow } from "./hud/party-matching-window";
+import { createPartyFormHud } from "./hud/party-form-hud";
+import { drawPartyForm } from "./hud/party-form-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
@@ -804,15 +806,6 @@ import {
 import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel } from "@/engine/foundation/ui/panels";
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
-import {
-	PARTY_PURPOSE_KEYS,
-	partyAutoCandidates,
-	partyActiveJob,
-	partyPurposeAllowed,
-	partyDefaultPurpose,
-	partyFormTitle,
-	PARTY_TITLE_MAX_LENGTH
-} from "@/engine/foundation/gameplay/party-matching";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { createSkillGauge, createGaugePresentation } from "./hud/progression-bars";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
@@ -2643,9 +2636,17 @@ export function createUi( ports: UiPorts ) {
 		whisper: beginWhisper
 	} );
 	let partyProgressTick = -1;
-	let partyAuto = { purpose: 0, race: 2, exp: 0, item: 0 };
-	let partyDialog: "register" | "modify" | "delete" | "auto" | null = null,
-		partyForm = { purpose: 0, min: "1", max: String( NATIVE_LEVEL_CAP ), title: "" };
+	const partyForm = createPartyFormHud( {
+		game: () => view?.gameplay,
+		strings: () => hud.data()?.strings ?? {},
+		options: () => effectivePartyOptions( view?.gameplay?.social, partySettings.chosen() ),
+		listed: () => partyMatching.listed(),
+		send: sendGameplay,
+		message: text => hudMessages.append( text ),
+		blur: () => {
+			focus = null;
+		}
+	} );
 	const planner = createTrainingHud( sendGameplay );
 	const questDetailsHud = createQuestDetailsHud( {
 		questState: refId => view?.gameplay?.quests?.find( quest => quest.refId === refId )?.u10,
@@ -6463,99 +6464,9 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "guild-role" ) sendGameplay( { kind: id, id: socialMember, role: Number( socialAmount ) } );
 		else if ( mapHud.activate( id, view.gameplay?.pose ) ) {}
 		else if ( partyMatching.activate( id ) ) {}
-		else if ( id === "party-match:18" || id === "party-match:19" ) {
-			const own = view.gameplay?.partyMatching?.own;
-			partyDialog = id === "party-match:19" ? "modify" : "register";
-			const job = partyActiveJob( view.gameplay?.inventory ?? [] );
-			partyForm = own ?
-				{ purpose: own.purpose, min: String( own.min ), max: String( own.max ), title: own.title } :
-				{
-					purpose: partyDefaultPurpose( job ),
-					min: "1",
-					max: String( view.gameplay?.levelCap ?? NATIVE_LEVEL_CAP ),
-					title: ""
-				};
-			// 63BE00 runs once the job-based purpose is selected (63C20B /
-			// 63C2D8): the box opens on the purpose's default title.
-			partyForm.title = partyFormTitle( partyForm.title, partyForm.purpose, hud.data()?.strings ?? {} );
-		} else if ( id === "party-match:20" ) partyDialog = "delete";
-		else if ( id === "party-match:17" ) partyDialog = "auto";
+		else if ( partyForm.activate( id ) ) {}
 		else if ( id === "party-auto-stop" ) sendGameplay( { kind: "party-match-auto-stop" } );
-		else if ( id.startsWith( "party-form-auto:" ) ) {
-			const [key, index] = id.slice( 16 ).split( ":" );
-			if ( key === "purpose" || key === "race" || key === "exp" || key === "item" ) {
-				partyAuto[key] = Number( index );
-			}
-		} else if ( id === "party-form-cancel" ) {
-			partyDialog = null;
-			focus = null;
-		} else if ( id.startsWith( "party-form-purpose:" ) ) {
-			const purpose = Number( id.slice( 19 ) );
-			if ( partyPurposeAllowed( partyActiveJob( view.gameplay?.inventory ?? [] ), purpose ) ) {
-				partyForm.purpose = purpose;
-				// 63BE00 is also the radio's handler (data 0xBB6DE8): a default
-				// title follows the new purpose, a typed one stays.
-				partyForm.title = partyFormTitle( partyForm.title, purpose, hud.data()?.strings ?? {} );
-			}
-		} else if ( id === "party-form-confirm" ) {
-			if ( partyDialog === "delete" ) {
-				sendGameplay( { kind: "party-match-delete" } );
-				partyDialog = null;
-			} else if ( partyDialog === "auto" ) {
-				const game = view.gameplay,
-					rows = partyMatching.listed(),
-					type = (partyAuto.exp === 0 ? 1 : 0) | (partyAuto.item === 0 ? 2 : 0) |
-						(effectivePartyOptions( game?.social, partySettings.chosen() ) & 4),
-					ids = partyAutoCandidates(
-						rows,
-						partyAuto.purpose,
-						partyAuto.race,
-						type,
-						game?.progression?.level ?? 1
-					);
-				sendGameplay( { kind: "party-match-auto", ids } );
-				partyDialog = null;
-			} else if ( partyDialog ) {
-				if (
-					!partyPurposeAllowed( partyActiveJob( view.gameplay?.inventory ?? [] ), partyForm.purpose )
-				) return;
-				const min = Number( partyForm.min ), max = Number( partyForm.max );
-				if (
-					min >= 1 && max <= (view.gameplay?.levelCap ?? NATIVE_LEVEL_CAP) && min <= max &&
-					partyForm.title.length
-				) {
-					sendGameplay( {
-						kind: partyDialog === "modify" ? "party-match-modify" : "party-match-register",
-						registration: {
-							party: 0,
-							type: effectivePartyOptions( view.gameplay?.social, partySettings.chosen() ),
-							purpose: partyForm.purpose,
-							min,
-							max,
-							title: partyForm.title
-						}
-					} );
-					partyDialog = null;
-					focus = null;
-				} else {hudMessages.append(
-						hud.data()?.strings[
-							!partyForm.title.length ?
-								"UIIT_MSG_PARTYMATCH_RECORD_ERROR_TITLE" :
-								"UIIT_MSG_PARTYMATCH_RECORD_ERROR_LEVEL"
-						] ?? ""
-					);}
-			}
-		} else if ( id.startsWith( "party-answer:" ) ) {
-			const request = view.gameplay?.partyMatching?.request;
-			if ( request ) {
-				sendGameplay( {
-					kind: "party-match-answer",
-					a: request.a,
-					b: request.b,
-					answer: Number( id.slice( 13 ) ) as 0 | 1 | 2
-				} );
-			}
-		} else if ( id.startsWith( "action:" ) ) selectedAction = Number( id.slice( 7 ) );
+		else if ( id.startsWith( "action:" ) ) selectedAction = Number( id.slice( 7 ) );
 		else if ( id === "skills-mode" ) {
 			trainingMode = !trainingMode;
 			skillPage = 0;
@@ -9417,7 +9328,7 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
-				(view?.gameplay?.partyMatching?.request || partyDialog) &&
+				(view?.gameplay?.partyMatching?.request || partyForm.box()) &&
 				(accepts( "party-form-" ) || accepts( "party-answer:" ))
 			) {
 				const request = !!view?.gameplay?.partyMatching?.request;
@@ -11630,13 +11541,8 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			} else if ( event.kind === "edit" ) {
 				if ( partyMatching.edit( event.id, event.value ) ) {}
-				else if ( event.id.startsWith( "party-form-" ) ) {
-					const key = event.id.slice( 11 );
-					if ( key === "title" ) partyForm.title = event.value.slice( 0, PARTY_TITLE_MAX_LENGTH );
-					else if ( key === "min" || key === "max" ) {
-						partyForm[key] = event.value.replace( /[^0-9]/g, "" ).slice( 0, 3 );
-					}
-				} else if ( event.id === "academy-form-detail" ) {
+				else if ( partyForm.edit( event.id, event.value ) ) {}
+				else if ( event.id === "academy-form-detail" ) {
 					academyForm.detail = event.value.slice( 0, ACADEMY_DETAIL_MAX_LENGTH );
 				} else if ( event.id === "experimental-ui-scale" && panel === "Experimental" ) {
 					// Port-only, not native: the range control reports the slider's
@@ -13137,7 +13043,7 @@ export function createUi( ports: UiPorts ) {
 					confirmDrop = "";
 					inventorySlot = -1;
 					selectedAction = 4000;
-					partyDialog = null;
+					partyForm.close();
 					partyMatching.reset();
 					resetPanel();
 					socialName = "";
@@ -22626,19 +22532,11 @@ Only the original modal policy retires controls outside the question.
 				}
 				endWindow( mark, "party-join-progress", box );
 			}
-			const partyHudData = hud.data();
-			if ( worldVisible && partyHudData && (partyDialog || game?.partyMatching?.request) ) {
-				const mark = beginWindow(),
-					request = game?.partyMatching?.request,
-					remove = partyDialog === "delete",
-					automatic = partyDialog === "auto",
-					width = request ? 360 : 314,
-					height = request ? 315 : automatic ? 337 : 373,
-					px = Math.floor( (w - width) / 2 ),
-					py = Math.floor( (h - height) / 2 );
+			if ( worldVisible && hud.data() && (partyForm.box() || game?.partyMatching?.request) ) {
+				const mark = beginWindow();
 				if ( !flexible ) controls = drawFrame.controls = [];
 				if ( !flexible ) blocks.push( full );
-				if ( remove ) {
+				if ( partyForm.box() === "delete" ) {
 					// 635300 asks through a 6888C0 simple message box, type 1 (Yes/No).
 					simpleMessageBox( {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
@@ -22647,195 +22545,14 @@ Only the original modal policy retires controls outside the question.
 						no: "party-form-cancel"
 					} );
 				} else {
-					const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
-					quads.push(
-						...frameRing(
-							[ px, py, width, height ],
-							frameParts().map( framePart( prefix ) ),
-							PARTS.map( p => resources.size( nativeImage( prefix + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads(
-							hudCopy(
-								request ?
-									"UIIT_PAG_PARTYMATCH_JOINREQUEST" :
-									automatic ?
-									"UIIT_PAG_PARTYMATCH_AUTOMATCH" :
-									"UIIT_PAG_PARTYMATCH_RECORD"
-							),
-							[ px + 10, py + 11, width - 20, 12 ],
-							full,
-							white,
-							{ hAlign: 1 }
-						)
-					);
-					const layout = partyHudData.windows[
-						request ?
-							"ifpartymatchreqjoin" :
-							automatic ?
-							"ifpartymatchauto" :
-							"ifpartymatchregister"
-					]!;
-					for ( const node of authoredPaintOrder( layout ) ) {
-						if ( node.type === "CIFButton" ) {
-							const id = request ?
-									"party-answer:" + (node.id === 45 ? 1 : 0) :
-									node.id === (automatic ? 50 : 60) ?
-									"party-form-confirm" :
-									"party-form-cancel",
-								caption = hudCopy(
-									request ?
-										node.text :
-										node.id === (automatic ? 50 : 60) ?
-										"UIIT_CTL_CONFIRM" :
-										"UIIT_CTL_CANCEL"
-								);
-							authoredLabeledButton( node, px, py, id, caption );
-						} else if ( node.type === "CIFEdit" ) {
-							const key = node.id === 49 ? "title" : node.id === 42 ? "min" : "max";
-							partyEdit(
-								node,
-								px,
-								py,
-								"party-form-" + key,
-								partyForm[key],
-								key === "title" ? PARTY_TITLE_MAX_LENGTH : 3
-							);
-						} else if ( automatic && node.type === "CIFRadioButton" ) {
-							const key = node.id === 35 ?
-									"purpose" :
-									node.id === 37 ?
-									"race" :
-									node.id === 39 ?
-									"exp" :
-									"item",
-								items = key === "purpose" ?
-									PARTY_PURPOSE_KEYS.slice( 0, 4 ) :
-									key === "race" ?
-									// 63AD00 labels the race radio CH, EU, ANYTHING ("Open").
-									[
-										"UIIT_CTL_PARTYMATCH_AUTOMATCH_RACE_CH",
-										"UIIT_CTL_PARTYMATCH_AUTOMATCH_RACE_EU",
-										"UIIT_CTL_PARTYMATCH_AUTOMATCH_RACE_ANYTHING"
-									] :
-									[
-										"UIIT_STT_PARTY_" + (key === "exp" ? "EXP" : "ITEM") + "_SHARE",
-										"UIIT_STT_PARTY_" + (key === "exp" ? "EXP" : "ITEM") + "_SELF"
-									];
-							items.forEach( ( copy, i ) => {
-								const vertical = key === "exp" || key === "item",
-									r: UiRect = [
-										px + node.rect[0] + (vertical ? 0 : i * (key === "race" ? 88 : 66)),
-										py + node.rect[1] + (vertical ? i * 22 : 0),
-										16,
-										16
-									],
-									path = tickBoxArt( "radio", partyAuto[key] === i );
-								image( r, path );
-								quads.push(
-									...text.quads(
-										hudCopy( copy ),
-										[ r[0] + 22, r[1] + 2, vertical ? 95 : 60, 12 ],
-										full,
-										white
-									)
-								);
-								controls.push( {
-									id: "party-form-auto:" + key + ":" + i,
-									label: hudCopy( copy ),
-									rect: [ r[0], r[1], vertical ? 120 : 66, 16 ],
-									kind: "button"
-								} );
-							} );
-						} else if ( node.type === "CIFRadioButton" ) {
-							const job = partyActiveJob( game?.inventory ?? [] );
-							for ( let i = 0; i < 4; i++ ) {
-								const disabled = !partyPurposeAllowed( job, i ),
-									r: UiRect = [ px + 30 + i * 66, py + 77, 16, 16 ],
-									path = tickBoxArt( "radio", partyForm.purpose === i );
-								paths.push( path );
-								if ( resources.has( path ) ) {
-									rect( r, disabled ? [ .5, .5, .5, 1 ] : white, path );
-								}
-								quads.push(
-									...text.quads(
-										hudCopy( PARTY_PURPOSE_KEYS[i]! ),
-										[ r[0] + 22, r[1] + 2, 44, 12 ],
-										full,
-										white
-									)
-								);
-								controls.push( {
-									id: "party-form-purpose:" + i,
-									label: hudCopy( PARTY_PURPOSE_KEYS[i]! ),
-									rect: [ r[0], r[1], 66, 16 ],
-									kind: "button",
-									disabled
-								} );
-							}
-						} else if ( request && (node.id === 34 || node.id === 35) ) {
-							const mastery = partyHudData.skillUi.masteries.find( m =>
-								m.id === (node.id === 34 ? request.primary : request.secondary)
-							);
-							if ( mastery ) {
-								const path = iconPath( mastery.icon ), r = authoredRect( node, px, py );
-								if ( path ) image( r, path );
-								controls.push( {
-									id: "party-request-mastery:" + node.id,
-									label: hudCopy( mastery.name ),
-									helpText: hudCopy( mastery.name ),
-									kind: "region",
-									rect: r
-								} );
-							}
-						} else if ( request && [ 21, 30, 31, 32, 33 ].includes( node.id ) ) {
-							const member = request.member,
-								entity = next.entities.find( e => e.gid === member.id ),
-								value = node.id === 21 ?
-									hudCopy( "UIIT_STT_PARTYMATCH_JOIN_REQUEST" ).replace( "%s", member.name ) :
-									node.id === 30 ?
-									String( member.level ) :
-									node.id === 31 ?
-									hudCopy(
-										"UIIT_CTL_PARTYMATCH_AUTOMATCH_RACE_" +
-											(partyHudData.countries[member.model] === 0 ?
-												"CH" :
-												partyHudData.countries[member.model] === 1 ?
-												"EU" :
-												"")
-									) :
-									node.id === 32 ?
-									(partyHudData
-										.zones[(partyHudData.regionCodes[String( member.region )] ?? "") + "_01"] ??
-										"") :
-									request.flags === 4 ?
-									member.guild ?? "" :
-									"";
-							if ( node.type === "CIFPML" ) {
-								const r = authoredRect( node, px, py ),
-									out = text.guide( guideTokens( value ), r, r, white, resources.size );
-								quads.push( ...out.quads );
-								paths.push( ...out.paths );
-							} else authoredText( node, px, py, value );
-						} else if ( !request && (node.id === 45 || node.id === 47) ) {
-							const opts = effectivePartyOptions( game?.social, partySettings.chosen() );
-							authoredText(
-								node,
-								px,
-								py,
-								hudCopy(
-									node.id === 45 ?
-										opts & 1 ? "UIIT_STT_PARTY_EXP_SHARE" : "UIIT_STT_PARTY_EXP_SELF" :
-										opts & 2 ?
-										"UIIT_STT_PARTY_ITEM_SHARE" :
-										"UIIT_STT_PARTY_ITEM_SELF"
-								)
-							);
-						} else authoredChrome( node, px, py );
-					}
+					drawPartyForm( drawFrame, winDraw, {
+						hud: partyForm,
+						request: game?.partyMatching?.request,
+						options: effectivePartyOptions( game?.social, partySettings.chosen() ),
+						iconPath,
+						edit: ( { node, ox, oy, id, value, maxLength } ) =>
+							partyEdit( node, ox, oy, id, value, maxLength )
+					} );
 				}
 				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
 				if ( !flexible ) blocks.push( full );

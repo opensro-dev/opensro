@@ -636,6 +636,8 @@
     "src/engine/runtime/ui/hud/party-settings-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-settings-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/party-form-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/party-form-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/window-placement.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/companion-potions.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/auto-potion-hud.ts": "src/engine/runtime/ui/ui.ts",
