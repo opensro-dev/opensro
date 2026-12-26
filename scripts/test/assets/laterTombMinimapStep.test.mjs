@@ -58,7 +58,12 @@ test("a configured archive: the plan runs the importer against its folder", () =
 	const plan = laterTombMinimapImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, true );
 	assert.equal( plan.run, true );
 	assert.equal( plan.root, "D:/later-client" );
-	assert.deepEqual( plan.args, [ "scripts/vsro/import_vsro_tomb_minimap.py", "--vsro-root", "D:/later-client" ] );
+	assert.deepEqual( plan.args, [
+		"scripts/vsro/import_vsro_tomb_minimap.py",
+		"--vsro-root",
+		"D:/later-client",
+		"--flag-war"
+	] );
 });
 
 test("the step fails on a named folder without the archive, and skips in one line with none", async ( t ) => {
@@ -99,9 +104,16 @@ test("one catalogue publishes exactly itself and its tiles", () => {
 	assert.deepEqual( laterTombMinimapPublicPaths( null ), [ "/assets/data/later-dungeon-minimap.json" ] );
 });
 
-test("CTF minimap requires the extended arena switch", () => {
+test("CTF minimap follows the release profile and allows the compact map", () => {
 	const env = { SRO_VSRO_ROOT: "D:/later-client" };
-	assert.equal( laterTombMinimapImportPlan( env, true, "" ).args.includes( "--flag-war" ), false );
+	assert.equal( laterTombMinimapImportPlan( env, true, "" ).args.includes( "--flag-war" ), true );
+	assert.equal( laterTombMinimapImportPlan( {}, true, "E:/stamped-client" ).args.includes( "--flag-war" ), true );
+	assert.equal(
+		laterTombMinimapImportPlan( { ...env, SRO_FLAGWAR_EXTENDED_MAP: "off" }, true, "" ).args.includes(
+			"--flag-war"
+		),
+		false
+	);
 	assert.equal(
 		laterTombMinimapImportPlan( { ...env, SRO_FLAGWAR_EXTENDED_MAP: "on" }, true, "" ).args.includes(
 			"--flag-war"
