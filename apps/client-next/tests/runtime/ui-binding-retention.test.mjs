@@ -50,12 +50,14 @@ function fakeDevice() {
 	return { groups, device };
 }
 
+/** @returns {any} */
 const image = ( width = 2 ) => ({
 	data: new Uint8ClampedArray( width * 2 * 4 ),
 	width,
 	height: 2,
 	colorSpace: "srgb"
 });
+/** @param {string} texture @param {number} x @param {string} [mask] @returns {any} */
 const quad = ( texture, x, mask ) => ({
 	texture,
 	rect: [ x, 0, 10, 10 ],
@@ -64,6 +66,7 @@ const quad = ( texture, x, mask ) => ({
 	clip: [ 0, 0, 100, 100 ],
 	...(mask && { mask: { texture: mask, rect: [ 0, 0, 1, 1 ] } })
 });
+/** @returns {any} */
 const scene = quads => ({ width: 100, height: 100, quads });
 
 test("a replaced or released texture rebuilds only the bind groups that name it", async t => {
