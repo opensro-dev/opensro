@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
+const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { friendAddPrefill, friendNameOrder } = await import( "../../src/engine/foundation/gameplay/friends.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 
@@ -48,7 +49,11 @@ The Community window's Friend tab with three friends (Cale offline).
 ================
 */
 function friendWindow( t ) {
-	const f = uiFixture();
+	/** @type {any[]} */
+	const sent = [];
+	const f = uiFixture( c => {
+		if ( c.kind === "gameplay" ) sent.push( c.command );
+	} );
 	t.after( () => f.dispose() );
 	Object.assign( f.state.gameplay, {
 		social: emptySocial( "Player" ),
@@ -70,7 +75,7 @@ function friendWindow( t ) {
 	f.ui.event( { kind: "activate", id: "open-window:Guild" } );
 	step();
 	f.ui.event( { kind: "activate", id: "guild-tab:3" } );
-	return { f, step };
+	return { f, step, sent };
 }
 
 test("Whisper and Delete stay enabled, as the original never disables them", t => {
@@ -121,4 +126,21 @@ test("Add opens with the selected player's name", t => {
 	f.ui.event( { kind: "activate", id: "friend-add" } );
 	const out = step();
 	assert.equal( out.controls.find( c => c.id === "friend-name" )?.value, "Berk" );
+});
+
+test("another pick withdraws the delete question, which names nobody", t => {
+	const { f, step, sent } = friendWindow( t );
+	f.ui.event( { kind: "experimental-preferences", value: experimentalOptions( { flexibleGameWindows: true } ) } );
+	const press = id => {
+		f.ui.event( { kind: "activate", id } );
+		return step();
+	};
+	press( "friend-row:7" );
+	assert.ok( press( "friend-remove" ).controls.some( c => c.id === "friend-ok" ) );
+	assert.ok( !press( "friend-row:9" ).controls.some( c => c.id === "friend-ok" ) );
+	press( "friend-ok" );
+	assert.deepEqual( sent.filter( c => c.kind === "friend-delete" ), [] );
+	press( "friend-remove" );
+	press( "friend-ok" );
+	assert.deepEqual( sent.filter( c => c.kind === "friend-delete" ), [ { kind: "friend-delete", jid: 9 } ] );
 });

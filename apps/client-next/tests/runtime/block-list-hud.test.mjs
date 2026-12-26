@@ -125,8 +125,43 @@ test("closing drops the question and the choice, and other windows' controls are
 	hud.activate( "blocking-add" );
 	hud.edit( "someone" );
 	hud.close();
-	assert.deepEqual( hud.state(), { tab: 0, offset: 0, selected: "", question: null, input: "", own: [] } );
+	assert.deepEqual( hud.state(), { tab: 0, offset: 0, selected: "", question: null, asked: "", input: "", own: [] } );
 	assert.equal( hud.activate( "blocking-ok" ), null );
 	assert.equal( hud.activate( "friend-accept" ), null );
 	assert.deepEqual( hud.activate( "blocking-up" ), {} );
+});
+
+test("a question stays about the name it asked for", () => {
+	const { hud, sent } = blockList();
+	hud.activate( "blocking-row:0" );
+	hud.activate( "blocking-remove" );
+	hud.activate( "blocking-row:1" );
+	assert.equal( hud.state().asked, "playera" );
+	hud.activate( "blocking-ok" );
+	assert.deepEqual( sent, [ { kind: "whisper-block", name: "playera", blocked: false } ] );
+});
+
+test("turning to the other list withdraws the question", () => {
+	const { hud, sent, saved } = blockList();
+	hud.activate( "blocking-tab:1" );
+	hud.activate( "blocking-add" );
+	hud.edit( "louder" );
+	assert.deepEqual( hud.activate( "blocking-tab:0" ), { focus: null } );
+	assert.equal( hud.activate( "blocking-ok" ), null );
+	assert.deepEqual( [ sent, saved ], [ [], [] ] );
+	assert.deepEqual( hud.activate( "blocking-tab:1" ), {}, "no question, so the keyboard stays where it is" );
+});
+
+test("a name that left the list is not asked about any longer", () => {
+	for ( const look of [ "page", "sync", "confirm" ] ) {
+		const { hud, sent, blocked } = blockList();
+		hud.activate( "blocking-row:0" );
+		hud.activate( "blocking-remove" );
+		blocked.shift();
+		if ( look === "page" ) hud.page( BLOCK_LIST_ROWS );
+		if ( look === "sync" ) hud.sync( { blockOffset: 0, blockSelected: "" } );
+		hud.activate( "blocking-ok" );
+		assert.equal( hud.state().question, null, look );
+		assert.deepEqual( sent, [], look );
+	}
 });

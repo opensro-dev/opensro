@@ -65,7 +65,9 @@ createBlockListHud
 */
 export function createBlockListHud( { chat, nameRules, send, save, notice, warn }: BlockListDeps ) {
 	let tab: BlockTab = WHISPERS, offset = 0, selected = "";
-	let question: "add" | "remove" | null = null, input = "";
+	// The question keeps the name it asked about: the list stays clickable
+	// beside it while the game windows are movable.
+	let question: "add" | "remove" | null = null, asked = "", input = "";
 	let own: readonly string[] = [];
 	/*
 	================
@@ -103,6 +105,7 @@ export function createBlockListHud( { chat, nameRules, send, save, notice, warn 
 	function ask( next: "add" | "remove" ): BlockListPress {
 		if ( pending() || next === "remove" && !selected ) return HANDLED;
 		question = next;
+		asked = next === "remove" ? selected : "";
 		input = "";
 		return { focus: next === "add" ? BLOCK_NAME_ID : null };
 	}
@@ -114,6 +117,16 @@ export function createBlockListHud( { chat, nameRules, send, save, notice, warn 
 	function dismiss(): BlockListPress {
 		question = null;
 		return { focus: null };
+	}
+	/*
+	================
+	dropStale
+
+	A name that left the list has nothing left to remove.
+	================
+	*/
+	function dropStale() {
+		if ( question === "remove" && !names().includes( asked ) ) question = null;
 	}
 	/*
 	================
@@ -160,12 +173,13 @@ export function createBlockListHud( { chat, nameRules, send, save, notice, warn 
 	*/
 	function confirm(): BlockListPress {
 		if ( !question ) return null;
-		const add = question === "add", name = add ? input : selected;
+		dropStale();
+		const add = question === "add", name = add ? input : question ? asked : "";
 		const change = tab === ALL_CHAT ? changeOwn : changeWhispers;
 		return !name || change( name, add ) ? dismiss() : HANDLED;
 	}
 	return {
-		state: () => ({ tab, offset, selected, question, input, own }),
+		state: () => ({ tab, offset, selected, question, asked, input, own }),
 		names,
 		pending,
 		scroll,
@@ -181,6 +195,7 @@ export function createBlockListHud( { chat, nameRules, send, save, notice, warn 
 			const listed = names();
 			offset = Math.max( 0, Math.min( Math.max( 0, listed.length - rows ), offset ) );
 			if ( selected && !listed.includes( selected ) ) selected = "";
+			dropStale();
 			return Math.round( offset );
 		},
 		/*
@@ -193,6 +208,7 @@ export function createBlockListHud( { chat, nameRules, send, save, notice, warn 
 		sync( drawn: { blockOffset: number; blockSelected: string; } ) {
 			offset = drawn.blockOffset;
 			selected = drawn.blockSelected;
+			dropStale();
 		},
 		/*
 		================
@@ -246,6 +262,8 @@ export function createBlockListHud( { chat, nameRules, send, save, notice, warn 
 				tab = id === TAB_PREFIX + ALL_CHAT ? ALL_CHAT : WHISPERS;
 				selected = "";
 				offset = 0;
+				// The question was about the list that just left.
+				if ( question ) return dismiss();
 			} else if ( id.startsWith( ROW_PREFIX ) ) selected = names()[Number( id.slice( ROW_PREFIX.length ) )] ?? "";
 			else if ( id === "blocking-up" ) scroll( -1 );
 			else if ( id === "blocking-down" ) scroll( 1 );
