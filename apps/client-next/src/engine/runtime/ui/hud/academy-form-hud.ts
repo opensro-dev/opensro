@@ -4,20 +4,21 @@
 academy-form-hud.ts - the form that lists an Academy for matching
 
 Owns whether the form is open (a new listing or a change to the own one) and
-what is chosen in it. It belongs to the Academy Matching window: with that
-window away the form is not on the screen and takes no input.
+what is chosen in it. It belongs to the Academy Matching window, and a player
+who asks to join the party comes before it: until then the form is not on
+the screen, keeps what was typed and takes no input.
 academy-form-window.ts draws, ui.ts routes the input here.
 
 ===========================================================================
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
-import type { UiEvent } from "@/engine/contracts/ui";
+import type { UiControl, UiEvent } from "@/engine/contracts/ui";
 import {
 	ACADEMY_DETAIL_MAX_LENGTH,
 	ACADEMY_KIND_STUDENT,
 	type AcademyState
 } from "@/engine/foundation/gameplay/academy";
-import { modalKeeps } from "@/engine/foundation/ui/modal-input";
+import { modalDrawn, modalKeeps } from "@/engine/foundation/ui/modal-input";
 
 const PREFIX = "academy-form-";
 const KIND_PREFIX = "academy-form-kind:";
@@ -27,7 +28,7 @@ const DETAIL = "academy-form-detail";
 ================
 AcademyFormDeps
 
-open says whether the Academy Matching window is up, own is the listing the
+open says whether the form may be on the screen, own is the listing the
 player already has. blur leaves the edited field.
 ================
 */
@@ -112,12 +113,13 @@ export function createAcademyFormHud( { open, own, send, blur }: AcademyFormDeps
 		activate
 
 		A click on one of the form's controls, or on a button that opens it;
-		false when it is neither.
+		false when it is neither. A late click on a covered form does nothing.
 		================
 		*/
 		activate( id: string ): boolean {
 			if ( id === "academy-register" ) show( "register" );
 			else if ( id === "academy-modify" ) show( "modify" );
+			else if ( id.startsWith( PREFIX ) && !shown() ) return true;
 			else if ( id === "academy-form-cancel" ) cancel();
 			else if ( id === "academy-form-confirm" ) confirm();
 			else if ( id.startsWith( KIND_PREFIX ) ) form.recruit = Number( id.slice( KIND_PREFIX.length ) );
@@ -133,7 +135,7 @@ export function createAcademyFormHud( { open, own, send, blur }: AcademyFormDeps
 		*/
 		edit( id: string, value: string ): boolean {
 			if ( id !== DETAIL ) return false;
-			form.detail = value.slice( 0, ACADEMY_DETAIL_MAX_LENGTH );
+			if ( shown() ) form.detail = value.slice( 0, ACADEMY_DETAIL_MAX_LENGTH );
 			return true;
 		},
 		/*
@@ -144,8 +146,8 @@ export function createAcademyFormHud( { open, own, send, blur }: AcademyFormDeps
 		behind. Enter that ends a composition is the editor's.
 		================
 		*/
-		modalInput( event: UiEvent, composing: boolean ): boolean {
-			if ( !shown() ) return false;
+		modalInput( event: UiEvent, composing: boolean, controls: readonly UiControl[] ): boolean {
+			if ( !shown() || !modalDrawn( controls, PREFIX ) ) return false;
 			if ( event.kind !== "key" ) return modalKeeps( event, PREFIX );
 			if ( event.code === "Escape" ) cancel();
 			else if ( event.code === "Enter" && !composing ) confirm();

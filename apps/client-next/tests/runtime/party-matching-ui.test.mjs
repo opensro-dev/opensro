@@ -298,3 +298,126 @@ for ( const flexibleGameWindows of [ false, true ] ) {
 		assert.equal( frame.controls.find( c => c.id === "party-form-title" ).value, "Kept" );
 	});
 }
+
+for (
+	const [flexibleGameWindows, v1696Interface] of [ [ false, false ], [ false, true ], [ true, false ], [
+		true,
+		true
+	] ]
+) {
+	test(`a request to join comes before the Academy form, movable ${flexibleGameWindows}, later ${v1696Interface}`, t => {
+		/** @type {any[]} */
+		const sent = [];
+		const f = uiFixture( c => {
+			if ( c.kind === "gameplay" && !c.command.kind.endsWith( "-page" ) ) sent.push( c.command );
+		} );
+		t.after( () => f.dispose() );
+		const own = listing( 9, 0 ), member = { id: 77, name: "Asker", model: 1907, level: 20, region: 1 };
+		const academy = { page: 1, pages: 1, rows: [], own: null, request: null };
+		let now = 0;
+		/** @type {any} */
+		let frame;
+		const show = request => {
+			const partyMatching = {
+				auto: [],
+				page: 1,
+				pages: 1,
+				rows: [ own ],
+				own,
+				request,
+				pending: null,
+				result: null
+			};
+			f.state.gameplay = /** @type {any} */ ({ ...f.state.gameplay, academy, partyMatching });
+			for ( let i = 0; i < 12; i++ ) frame = f.ui.step( f.state, now += 100 ) ?? frame;
+			const ids = frame.controls.map( c => c.id );
+			return [ "party-answer:1", "academy-form-confirm" ].filter( id => ids.includes( id ) );
+		};
+		const click = id => f.ui.event( { kind: "activate", id } ), key = code => f.ui.event( { kind: "key", code } );
+		const type = value =>
+			f.ui.event( {
+				kind: "edit",
+				id: "academy-form-detail",
+				value,
+				start: value.length,
+				end: value.length,
+				composing: false
+			} );
+		const preferences = { flexibleGameWindows, v1696Interface };
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: preferences }) );
+		show( null );
+		show( null );
+		click( "open-window:Academy Matching" );
+		show( null );
+		click( "academy-register" );
+		type( "Draft" );
+		assert.deepEqual( show( null ), [ "academy-form-confirm" ] );
+		assert.deepEqual( show( { a: 7, b: 42, expires: 1e9, member } ), [ "party-answer:1" ] );
+		type( "Late" );
+		click( "academy-form-confirm" );
+		assert.equal( sent.length, 0, "the covered form sends nothing" );
+		key( "Enter" );
+		assert.deepEqual( sent, [ { kind: "party-match-answer", a: 7, b: 42, answer: 1 } ] );
+		assert.deepEqual( show( null ), [ "academy-form-confirm" ] );
+		key( "Enter" );
+		assert.deepEqual( sent.at( -1 ), { kind: "academy-register", recruit: 1, detail: "Draft" } );
+	});
+}
+
+test("a request to join under a shop question leaves the keys and buttons to the question", t => {
+	/** @type {any[]} */
+	const sent = [];
+	const f = uiFixture( c => sent.push( c.command ) );
+	t.after( () => f.dispose() );
+	Object.assign( f.state.gameplay, {
+		target: 17,
+		targetCapabilities: 1,
+		inventorySlotCount: 109,
+		equipmentSlotCount: 13,
+		progression: { gold: "5000", masteries: [] }
+	} );
+	f.state.entities.push( { ...f.state.entities[0], gid: 17, kind: "npc", name: "Merchant" } );
+	let now = 0;
+	/** @type {any} */
+	let frame;
+	const draw = () => {
+		for ( let i = 0; i < 12; i++ ) frame = f.ui.step( f.state, now += 100 ) ?? frame;
+		return frame.controls.map( c => c.id );
+	};
+	draw();
+	f.ui.event( { kind: "activate", id: "shop-open" } );
+	draw();
+	const offers = [ { tab: 0, slot: 2, refObjId: 3630, name: "Potion", price: "60", maxStack: 50 } ];
+	Object.assign( f.state.gameplay, { shop: { npc: 17, name: "Merchant", offers }, shopCompletionRevision: 1 } );
+	draw();
+	const buy = { kind: "shop-buy", tab: 0, slot: 2, quantity: 1 };
+	for ( const answer of [ { kind: "key", code: "Enter" }, { kind: "activate", id: "shop-trade" } ] ) {
+		f.state.gameplay = /** @type {any} */ ({ ...f.state.gameplay, partyMatching: null });
+		draw();
+		f.ui.event( { kind: "activate", id: "shop-offer:0" } );
+		draw();
+		const request = {
+			a: 7,
+			b: 42,
+			expires: 1e9,
+			member: { id: 77, name: "Asker", model: 1907, level: 20, region: 1 }
+		};
+		const partyMatching = {
+			auto: [],
+			page: 1,
+			pages: 1,
+			rows: [],
+			own: null,
+			request,
+			pending: null,
+			result: null
+		};
+		f.state.gameplay = /** @type {any} */ ({ ...f.state.gameplay, partyMatching });
+		const ids = draw();
+		assert.deepEqual( [ ids.includes( "shop-trade" ), ids.includes( "party-answer:1" ) ], [ true, false ] );
+		sent.length = 0;
+		f.ui.event( /** @type {any} */ (answer) );
+		assert.deepEqual( sent, [ buy ], answer.kind );
+		draw();
+	}
+});

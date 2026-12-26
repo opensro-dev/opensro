@@ -12,7 +12,7 @@ party-form-window.ts draws. The listings are the worker's.
 ===========================================================================
 */
 import type { GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
-import type { UiEvent } from "@/engine/contracts/ui";
+import type { UiControl, UiEvent } from "@/engine/contracts/ui";
 import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import {
 	PARTY_TITLE_MAX_LENGTH,
@@ -23,7 +23,7 @@ import {
 	type PartyListing,
 	partyPurposeAllowed
 } from "@/engine/foundation/gameplay/party-matching";
-import { modalKeeps } from "@/engine/foundation/ui/modal-input";
+import { modalDrawn, modalKeeps } from "@/engine/foundation/ui/modal-input";
 import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE } from "@/engine/foundation/ui/party-options";
 
 // The digits a level field takes.
@@ -251,18 +251,19 @@ export function createPartyFormHud( { game, strings, options, listed, send, mess
 		================
 		modalInput
 
-		Input while a box is on the screen. True keeps it from everything behind:
-		keys, and what is aimed at another control, a hidden box's included.
+		Input while a box is among the drawn controls. True keeps it from
+		everything behind: keys, and what is aimed at another control, a hidden
+		box's included. A box that another one covers answers nothing.
 		================
 		*/
-		modalInput( event: UiEvent, composing: boolean ): boolean {
-			const shown = dialog();
-			if ( !shown ) return false;
+		modalInput( event: UiEvent, composing: boolean, controls: readonly UiControl[] ): boolean {
+			const shown = dialog(), own = shown === "request" ? ANSWER_PREFIX : EDIT_PREFIX;
+			if ( !shown || !modalDrawn( controls, own ) ) return false;
 			if ( event.kind === "key" ) {
 				pressKey( event.code, composing );
 				return true;
 			}
-			return modalKeeps( event, shown === "request" ? ANSWER_PREFIX : EDIT_PREFIX );
+			return modalKeeps( event, own );
 		},
 		state: () => ({ form, auto }),
 		allowed,

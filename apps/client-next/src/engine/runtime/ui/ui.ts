@@ -2633,7 +2633,7 @@ export function createUi( ports: UiPorts ) {
 	} );
 	const joinProgressHud = createJoinProgressHud();
 	const academyForm = createAcademyFormHud( {
-		open: () => panel === "Academy Matching",
+		open: () => panel === "Academy Matching" && partyForm.dialog() !== "request",
 		own: () => view?.gameplay?.academy?.own,
 		send: sendGameplay,
 		blur: () => {
@@ -9312,12 +9312,13 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
-				(accepts( "party-form-" ) || accepts( "party-answer:" )) && partyForm.modalInput( event, composing )
+				(accepts( "party-form-" ) || accepts( "party-answer:" )) &&
+				partyForm.modalInput( event, composing, controls )
 			) {
 				dirty = true;
 				return;
 			}
-			if ( accepts( "academy-form-" ) && academyForm.modalInput( event, composing ) ) {
+			if ( accepts( "academy-form-" ) && academyForm.modalInput( event, composing, controls ) ) {
 				dirty = true;
 				return;
 			}

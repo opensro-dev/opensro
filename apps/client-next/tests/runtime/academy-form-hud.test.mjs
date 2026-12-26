@@ -15,6 +15,7 @@ import { test } from "node:test";
 const { createAcademyFormHud } = await import( "../../src/engine/runtime/ui/hud/academy-form-hud.ts" );
 
 const OWN = { id: 9, kind: 2, detail: "Mine" };
+const DRAWN = [ { id: "academy-join" }, { id: "academy-form-confirm" } ];
 
 /*
 ================
@@ -32,8 +33,9 @@ function fixture( { own = null } = {} ) {
 		send: command => sent.push( command ),
 		blur: () => state.blurs++
 	} );
-	const key = ( code, composing = false ) => hud.modalInput( { kind: "key", code }, composing );
-	return { hud, sent, state, key };
+	const input = ( event, composing = false ) => hud.modalInput( event, composing, /** @type {any} */ (DRAWN) );
+	const key = ( code, composing = false ) => input( { kind: "key", code }, composing );
+	return { hud, sent, state, key, input };
 }
 
 test("a listing is sent with its kind and title, and one without a title stays open", () => {
@@ -73,15 +75,22 @@ test("a form whose window is away takes no input and sends nothing", () => {
 	hud.activate( "academy-modify" );
 	state.open = false;
 	assert.deepEqual( [ key( "Enter" ), key( "Escape" ), hud.shown(), sent ], [ false, false, false, [] ] );
+	hud.activate( "academy-form-kind:1" );
+	hud.activate( "academy-form-confirm" );
+	hud.activate( "academy-form-cancel" );
+	assert.equal( hud.edit( "academy-form-detail", "late" ), true, "the field is still this form's" );
+	assert.deepEqual( sent, [] );
 	state.open = true;
+	assert.deepEqual( [ hud.shown(), hud.form() ], [ true, { recruit: 2, detail: "Mine" } ] );
+	const covered = hud.modalInput( { kind: "key", code: "Enter" }, false, [] );
+	assert.deepEqual( [ covered, sent ], [ false, [] ], "nor one that another box covers" );
 	hud.close();
 	assert.equal( hud.shown(), false );
 });
 
 test("the open form keeps clicks, scrolls and typing from what is behind it", () => {
-	const { hud } = fixture();
+	const { hud, input: taken } = fixture();
 	hud.activate( "academy-register" );
-	const taken = event => hud.modalInput( /** @type {any} */ (event), false );
 	assert.deepEqual( [
 		taken( { kind: "scroll", x: 0, y: 0, delta: 1 } ),
 		taken( { kind: "activate", id: "academy-join" } ),
