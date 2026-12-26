@@ -100,7 +100,8 @@ func (rt *Runtime) planPlayerDisplacement(r displacementRoll) (*playerDisplaceme
 		return nil, nil
 	}
 	return rt.planActorDisplacement(r, displacementTarget{flags: flags, recovery: recovery, level: levelByte(r.victim),
-		allowed: rt.playerDisplaceable(r.division, r.victim, r.now)})
+		allowed: rt.playerDisplaceable(r.division, r.victim, r.now),
+		walled:  !r.skill.WallBypass && rt.wallStanding(r.division, r.victim.Name)})
 }
 
 /*
@@ -108,6 +109,8 @@ func (rt *Runtime) planPlayerDisplacement(r displacementRoll) (*playerDisplaceme
 displacementTarget
 
 A creature uses its own authored flags and level, never its owner's model.
+walled says a standing Force wall takes the hit: the native hit pushes
+nobody behind one, down or back.
 ================
 */
 type displacementTarget struct {
@@ -115,6 +118,7 @@ type displacementTarget struct {
 	recovery uint32
 	level    uint8
 	allowed  bool
+	walled   bool
 }
 
 /*
@@ -125,6 +129,9 @@ The native admission, roll and displacement are shared for every actor class.
 ================
 */
 func (rt *Runtime) planActorDisplacement(r displacementRoll, target displacementTarget) (*playerDisplacement, error) {
+	if target.walled {
+		return nil, nil
+	}
 	to := monster.Pose{RegionID: r.at.RegionID, X: r.at.X, Y: r.at.Y, Z: r.at.Z}
 	if r.skill.Knockdown.Present && target.flags&displacementFlagKnockdown != 0 && target.allowed {
 		chance := uint32(combat.KnockdownChance(r.skill.Knockdown.Rank, r.skill.Knockdown.Chance, target.level))

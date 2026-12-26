@@ -373,3 +373,35 @@ func TestWallRootsItsCasterUntilItRetires(t *testing.T) {
 		t.Fatal("basic attack after the wall retired left the monster's HP untouched")
 	}
 }
+
+/*
+================
+TestStandingWallHoldsItsCasterAgainstAPush
+
+A knockback that always lands pushes a bare player and nobody behind a
+standing wall. A row the wall never takes (the bypass tag) still pushes.
+================
+*/
+func TestStandingWallHoldsItsCasterAgainstAPush(t *testing.T) {
+	rt, clock, c, mob := wallFixture(t, fireWallA1, 4)
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	at := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
+	from := at
+	from.X -= 10
+	push := func(name string, bypass, want bool) {
+		t.Helper()
+		row := enterworld.SkillRow{ID: 9, ActionDurationMs: 1000, WallBypass: bypass,
+			Knockback: enterworld.SkillKnockback{Present: true, Chance: 100, Distance: 30}}
+		plan, err := rt.planPlayerDisplacement(displacementRoll{division: testDivision,
+			actor: criticalActor{division: testDivision, monster: mob.Gid}, from: from, skill: row, victim: c, at: at, now: clock.NowMs()})
+		if err != nil || (plan != nil) != want {
+			t.Fatalf("%s: plan %+v, %v, want a push %v", name, plan, err, want)
+		}
+	}
+	push("behind the wall", false, false)
+	push("a row past the wall", true, true)
+	rt.wallMu.Lock()
+	delete(rt.walls, wallKey(testDivision, c.Name))
+	rt.wallMu.Unlock()
+	push("no wall", false, true)
+}
