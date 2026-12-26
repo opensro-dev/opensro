@@ -146,11 +146,15 @@ const FlagWarTrophyExchangeService = "CTF_TROPHY:exchange"
 // Use the active server's Jewel Box table, including configured overrides.
 func (rt *Runtime) flagWarTrophyExchange() *seasonalExchange {
 	return &seasonalExchange{
-		name: "ctf-trophy", host: progression.SoOkChristmasHostCodename, token: flagWarTrophyCodename,
+		name: trophyCardSource, cardLimit: jewelBoxCardsDailyLimit, host: progression.SoOkChristmasHostCodename, token: flagWarTrophyCodename,
 		perGift: 1, active: func(time.Time) bool { return rt.FlagWar.TrophyExchange },
 		gifts: rt.sookChristmasGifts, service: FlagWarTrophyExchangeService,
-		talk:    exchangeTalk{prompt: "SN_TALK_CTF_TROPHY_PROMPT", option: "SN_TALK_CTF_TROPHY_EXCHANGE", granted: "SN_TALK_CTF_TROPHY_GRANTED", bagFull: "SN_TALK_CTF_TROPHY_FULL", noToken: "SN_TALK_CTF_TROPHY_EMPTY"},
-		banners: exchangeBanners{giftDone: "Exchanged CTF Trophies for %d gift(s).", giftLeft: "Received %d gift(s). Your bag is full. %d CTF Trophy item(s) left."},
+		talk: exchangeTalk{prompt: "SN_TALK_CTF_TROPHY_PROMPT", option: "SN_TALK_CTF_TROPHY_EXCHANGE", granted: "SN_TALK_CTF_TROPHY_GRANTED", bagFull: "SN_TALK_CTF_TROPHY_FULL", noToken: "SN_TALK_CTF_TROPHY_EMPTY"},
+		banners: exchangeBanners{giftDone: "Exchanged CTF Trophies for %d gift(s).", giftLeft: "Received %d gift(s). Your bag is full. %d CTF Trophy item(s) left.",
+			cardsDone: "Your account has its %d Gacha Cards for today. Trophies give other gifts until 04:00 UTC.",
+			cardsKept: "Card limit (%d) reached until 04:00 UTC. %d CTF Trophy item(s) kept. Exchange again for other gifts.",
+			cardsOnly: "Your account has its %d Gacha Cards for today. Keep your trophies until 04:00 UTC.",
+		},
 	}
 }
 

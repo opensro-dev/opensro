@@ -76,7 +76,7 @@ the grant lane takes the division lock itself, which is exactly why the
 death hook queues its mint instead of granting inline.
 ================
 */
-func (rt *Runtime) flagWarGrantTrophy(division, name string) {
+func (rt *Runtime) flagWarGrantTrophy(division, name string, limit earnLimit) {
 	trophy := []inventory.ItemAmount{{Codename: flagWarTrophyCodename, Count: 1}}
-	rt.grantOrHoldReward(division, name, matchReward{grants: trophy, source: "flagwar", label: "Capture the Flag trophy"})
+	rt.grantOrHoldReward(division, name, matchReward{limit: limit, grants: trophy, source: "flagwar", label: "Capture the Flag trophy"})
 }

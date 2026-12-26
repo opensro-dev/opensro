@@ -312,6 +312,7 @@ var catalogueExempt = map[string]string{
 	"SRO_TEAM_DEATH_REVIVE":                    "where a battle death revives at runtime; no catalogue file carries it",
 	"SRO_FLAGWAR_START_UTC":                    "the Capture the Flag schedule; the catalogue's event list carries no Capture the Flag row",
 	"SRO_FLAGWAR_MIN_PLAYERS":                  "the Capture the Flag team minimum; the catalogue's event list carries no Capture the Flag row",
+	"SRO_FLAGWAR_EXTENDED_MAP":                 "Builds CTF arena assets and navigation, outside the event catalogue",
 	"SRO_FLAGWAR_AI":                           "Capture the Flag rules are published by GameWorld, outside the catalogue event list",
 	"SRO_FLAGWAR_KILL_TROPHIES":                "Capture the Flag rules are published by GameWorld, outside the catalogue event list",
 	"SRO_FLAGWAR_TROPHY_EXCHANGE":              "Capture the Flag rules are published by GameWorld, outside the catalogue event list",

@@ -80,7 +80,10 @@ func (rt *Runtime) grantOrHoldReward(division, name string, reward matchReward) 
 		entry.Warn("match reward: the character is gone")
 		return
 	}
-	payments, count := rt.withinDay(c, reward.limit)
+	payments, count, finish := rt.withinDay(c, reward.limit)
+	if finish != nil {
+		defer finish()
+	}
 	if payments == 0 {
 		entry.Infof("match reward: withheld, the day's %d are paid", reward.limit.perDay)
 		return

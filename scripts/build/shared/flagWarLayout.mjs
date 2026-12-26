@@ -3,7 +3,7 @@
 flagWarLayout.mjs - paired CTF map, navigation and zone names
 ===========================================================================
 */
-import { switchOn } from "../../lib/buildSettings.mjs";
+import { deployedSwitchOn, switchOn } from "../../lib/buildSettings.mjs";
 import { createGameTree } from "../../lib/gameTree.mjs";
 import { resolveVsroRoot } from "./laterClientRoot.mjs";
 
@@ -48,7 +48,12 @@ withFlagWarArchive
 export function withFlagWarArchive( read ) {
 	if ( !extendedFlagWarEnabled() ) return null;
 	const { root } = resolveVsroRoot();
-	if ( !root ) throw new Error( "SRO_FLAGWAR_EXTENDED_MAP requires a later client archive (SRO_VSRO_ROOT)" );
+	// A base-only installation can use the compact map. An explicit
+	// request for the extended layout must still fail without its archive.
+	if ( !root ) {
+		if ( !switchOn( "SRO_FLAGWAR_EXTENDED_MAP" ) ) return null;
+		throw new Error( "SRO_FLAGWAR_EXTENDED_MAP requires a later client archive (SRO_VSRO_ROOT)" );
+	}
 	const archive = createGameTree( { archiveRoot: root } );
 	try {
 		return read( archive );
@@ -86,5 +91,5 @@ extendedFlagWarEnabled
 ================
 */
 export function extendedFlagWarEnabled( env = process.env ) {
-	return switchOn( "SRO_FLAGWAR_EXTENDED_MAP", env );
+	return deployedSwitchOn( "SRO_FLAGWAR_EXTENDED_MAP", env );
 }

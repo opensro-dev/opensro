@@ -61,7 +61,11 @@ func TestDailyEarnedUpgradeRewritesNothing(t *testing.T) {
 	if _, err := UpgradeAuthority(dir, true); !errors.Is(err, ErrAuthorityCurrent) {
 		t.Fatalf("second upgrade = %v, want ErrAuthorityCurrent", err)
 	}
-	got := openTest(t, dir, clock).Characters().CharactersForDivision(testDivision)[0]
+	restored := openTest(t, dir, clock)
+	if n := restored.DailyEarnedByAccount(source, dayMs)["account"]; n != count {
+		t.Fatalf("account earned %d, want %d", n, count)
+	}
+	got := restored.Characters().CharactersForDivision(testDivision)[0]
 	if kept := got.DailyCount(source, dayMs); kept != count {
 		t.Fatalf("a restart left a count of %d, want %d", kept, count)
 	}

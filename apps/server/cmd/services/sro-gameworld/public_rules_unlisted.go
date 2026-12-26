@@ -31,6 +31,7 @@ import (
 // unlistedSettings are the shard settings the rules page leaves out, each
 // with the reason; every other setting is a rule (public_rules_test.go).
 var unlistedSettings = map[string]string{
+	"SRO_FLAGWAR_EXTENDED_MAP":            "the build selects the CTF map from available archives, so the runtime setting cannot identify the installed layout",
 	gearexchange.EnvPrice:                 "the price of the gear exchange rule, not a rule of its own",
 	progression.EnvHalloweenEventWindow:   "the dates of the Halloween event rule, not a rule of its own",
 	progression.EnvChristmasEventWindow:   "the dates of the Christmas event rule, not a rule of its own",
