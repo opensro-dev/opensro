@@ -21,7 +21,7 @@ import {
 	type ResLayout,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
-import type { BattleArenaOp } from "./battle-arena-view";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 
 export type Color = readonly [number, number, number, number];
 
@@ -52,7 +52,7 @@ as well as pixels.
 ================
 */
 export type LayoutOp =
-	| BattleArenaOp
+	| WindowOp
 	| {
 		readonly kind: "scrollbar";
 		readonly id: string;

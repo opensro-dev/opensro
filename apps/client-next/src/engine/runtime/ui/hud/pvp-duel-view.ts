@@ -6,7 +6,7 @@ pvp-duel-view.ts - the ranked duel's two windows as draw operations
 Port-only, custom (server SRO_PVP_QUEUE; Experimental row "PvP queue").
 Turns the duel feed (contracts/pvp-duel.ts) and the HUD's choices
 (hud/pvp-duel-hud.ts) into the Battle Arena windows' op shapes
-(hud/battle-arena-view.ts), whose painter ui.ts shares; ui.ts owns
+(hud/battle-arena-view.ts), drawn by frame/window-ops.ts; ui.ts owns
 nothing else of them. Two pictures, and the kit the top-center overlay
 (hud/pvp-duel-overlay.ts) shares with them:
 
@@ -26,6 +26,7 @@ frame over com_bg_tile_b, com_blacksquare_ boxes and com_mid_button02.
 */
 import { emblem, type Mark, JADE, SKY, INK, STRIPE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import type {
 	PvpDuelBoard,
 	PvpDuelBoardRow,
@@ -52,37 +53,6 @@ import {
 } from "@/engine/foundation/gameplay/pvp-duel";
 
 export type Color = readonly [number, number, number, number];
-
-/*
-================
-PvpDuelOp
-
-One draw operation, in screen pixels: the Battle Arena windows' shapes.
-================
-*/
-export type PvpDuelOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
 
 // The arena family's art (hud/battle-arena-view.ts); the overlay module
 // reads the same ART prefix.
@@ -216,7 +186,7 @@ The shared op helpers, at an origin.
 ================
 */
 export function opsBuilder( ox: number, oy: number ) {
-	const ops: PvpDuelOp[] = [];
+	const ops: WindowOp[] = [];
 	const at = ( r: UiRect ): UiRect => [ ox + r[0], oy + r[1], r[2], r[3] ];
 	return {
 		ops,
@@ -438,7 +408,7 @@ The queue window: the two mode cards and the rules line.
 export function pvpQueueView(
 	input: PvpQueueViewInput,
 	copy: ( key: string ) => string
-): PvpDuelOp[] {
+): WindowOp[] {
 	const b = opsBuilder( input.origin[0], input.origin[1] );
 	const { feed } = input;
 	b.window( copy( "UIIT_PORT_PVP_DUEL_QUEUE_TITLE" ), PVP_QUEUE_WIDTH, PVP_QUEUE_HEIGHT );
@@ -671,7 +641,7 @@ The PvP Kings window.
 export function pvpKingsView(
 	input: PvpKingsViewInput,
 	copy: ( key: string ) => string
-): PvpDuelOp[] {
+): WindowOp[] {
 	const b = opsBuilder( input.origin[0], input.origin[1] );
 	const board = input.board && input.board.mode === input.mode && input.board.page === input.page ?
 		input.board :

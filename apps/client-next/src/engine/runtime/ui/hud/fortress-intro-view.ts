@@ -15,40 +15,10 @@ line's edge, as the native text board clips.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 type Color = readonly [number, number, number, number];
-
-/*
-================
-FortressIntroOp
-
-One draw operation, in screen pixels. Same shapes as the Battle Arena
-windows' (hud/battle-arena-view.ts), whose painter ui.ts shares.
-================
-*/
-export type FortressIntroOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
 
 export const FORTRESS_INTRO_WIDTH = 360;
 export const FORTRESS_INTRO_HEIGHT = 208;
@@ -100,9 +70,9 @@ query's answer the body is one waiting line; an unwritten
 introduction says so in place of the text.
 ================
 */
-export function fortressIntroView( input: FortressIntroViewInput ): FortressIntroOp[] {
+export function fortressIntroView( input: FortressIntroViewInput ): WindowOp[] {
 	const [ox, oy] = input.origin, copy = input.copy;
-	const ops: FortressIntroOp[] = [
+	const ops: WindowOp[] = [
 		{ kind: "tile", path: TILE_B, rect: [ ox, oy, FORTRESS_INTRO_WIDTH, FORTRESS_INTRO_HEIGHT ] },
 		{ kind: "frame", prefix: MESSAGE_FRAME, rect: [ ox, oy, FORTRESS_INTRO_WIDTH, FORTRESS_INTRO_HEIGHT ] },
 		{
@@ -198,7 +168,7 @@ function introButton( button: {
 	readonly label: string;
 	readonly rect: UiRect;
 	readonly armed: boolean;
-} ): FortressIntroOp[] {
+} ): WindowOp[] {
 	if ( button.armed ) {
 		return [ {
 			kind: "button",

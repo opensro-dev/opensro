@@ -16,6 +16,7 @@ event's detail under the grid. All times are the feed's server time.
 
 import { emblem, SKY, JADE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "@/engine/foundation/ui/text-lines";
 import {
@@ -55,37 +56,6 @@ const GOLD: Color = [ 1, .85, .5, 1 ];
 const DIM: Color = [ .72, .72, .72, 1 ];
 const GREEN: Color = [ .55, 1, .55, 1 ];
 const TODAY_TINT: Color = [ 1, .85, .5, .08 ];
-
-/*
-================
-EventCalendarOp
-
-One draw operation, in screen pixels. "tile" repeats its picture over
-rect; "rect" is a flat wash; "button" is a hit area whose pixels are
-its own skinned rect (ui.ts admits the texture and draws it while the
-resource lasts).
-================
-*/
-export type EventCalendarOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
 
 /*
 ================
@@ -149,8 +119,8 @@ columns (or the loading/failed line), the detail plate and its texts,
 then the footer.
 ================
 */
-export function eventCalendarView( input: EventCalendarViewInput ): EventCalendarOp[] {
-	const ops: EventCalendarOp[] = [];
+export function eventCalendarView( input: EventCalendarViewInput ): WindowOp[] {
+	const ops: WindowOp[] = [];
 	const [ox, oy] = input.origin;
 	const state = input.state;
 
@@ -268,7 +238,7 @@ day's own (dayClockText); it shows green only in today's column, where
 "running" means now.
 ================
 */
-function dayColumnOps( ops: EventCalendarOp[], column: DayColumn ) {
+function dayColumnOps( ops: WindowOp[], column: DayColumn ) {
 	const { day, dayIndex, x, top } = column, today = dayIndex === 0;
 	const heading = dayHeading( day.startMs, today );
 	const push = ( value: string, rect: UiRect, color: Color, hAlign = 0 ) =>
@@ -290,6 +260,7 @@ function dayColumnOps( ops: EventCalendarOp[], column: DayColumn ) {
 			label: event.title,
 			rect: r,
 			texture: EVENT_SKIN,
+			flat: true,
 			color: chosen ? GOLD : WHITE,
 			selected: chosen
 		} );
@@ -315,27 +286,11 @@ function dayColumnOps( ops: EventCalendarOp[], column: DayColumn ) {
 			rect,
 			id: "event-calendar-event:" + dayIndex + ":" + next,
 			texture: EVENT_SKIN,
+			flat: true,
 			color: GOLD,
 			selected: false
 		} );
 		push( label, rect, GOLD, 1 );
 	}
 	if ( !day.events.length ) push( "No events", [ x, top + 36, COLUMN_WIDTH, LINE_HEIGHT ], DIM, 1 );
-}
-
-/*
-================
-eventCalendarPictures
-
-Every picture the window may draw this frame, for the window's
-resource admission: the plates and the event rows' skin.
-================
-*/
-export function eventCalendarPictures( ops: readonly EventCalendarOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-	}
-	return [ ...out ];
 }

@@ -9,6 +9,7 @@ use; the coordinator owns every provider's lifetime.
 
 ===========================================================================
 */
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import type { WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
@@ -272,6 +273,17 @@ export interface WindowPaint {
 		spec: WindowBoxSpec
 	): void;
 	closeButton( frame: UiFrame, x: number, y: number, id: CloseControlId ): void;
+}
+
+/*
+================
+WindowOpsPaint
+
+The common window chrome plus the shared shapes (frame/window-ops.ts).
+================
+*/
+export interface WindowOpsPaint extends WindowPaint {
+	paintWindowOps( frame: UiFrame, ops: readonly WindowOp[] ): void;
 }
 
 /*

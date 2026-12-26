@@ -419,7 +419,7 @@ import type { AttendanceReward } from "@/engine/contracts/attendance";
 import { attendanceTooltip, dayChecked } from "@/engine/foundation/gameplay/attendance";
 import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_NOTICE_PREFIX, attendanceNotice } from "@/engine/foundation/ui/attendance-notice";
-import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendancePictures, attendanceView } from "./hud/attendance-view";
+import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendanceView } from "./hud/attendance-view";
 import { drawV1696Attendance } from "./hud/v1696-attendance-window";
 import { drawTempleReputationPanel } from "./hud/temple-reputation-window";
 import { createJobHonorHud } from "./hud/job-honor-hud";
@@ -431,20 +431,15 @@ import { createBattleArenaHud } from "./hud/battle-arena-hud";
 import { createCollectionBookHud } from "./hud/collection-book-hud";
 import {
 	COLLECTION_BOOK_CLOSE_ID,
-	collectionBookPictures,
 	collectionBookStoryOrigin,
 	collectionBookStorySize,
 	collectionBookView,
-	collectionBookWindowSize,
-	type CollectionBookOp
+	collectionBookWindowSize
 } from "./hud/collection-book-view";
 import {
-	type BattleArenaOp,
 	battleArenaConfirmLine,
 	battleArenaGauge,
 	battleArenaHudOps,
-	battleArenaButtonTexture,
-	battleArenaPictures,
 	battleArenaView,
 	battleArenaGuildMembers,
 	battleArenaRosterLastTop,
@@ -464,17 +459,11 @@ import {
 	STYRIA_STRIP_HEIGHT,
 	STYRIA_STRIP_WIDTH,
 	STYRIA_WIDTH,
-	styriaPictures,
 	styriaStripOps,
 	styriaView
 } from "./hud/styria-view";
 import { styriaConversationChoices } from "@/engine/foundation/ui/styria";
-import {
-	EVENT_CALENDAR_HEIGHT,
-	EVENT_CALENDAR_WIDTH,
-	eventCalendarPictures,
-	eventCalendarView
-} from "./hud/event-calendar-view";
+import { EVENT_CALENDAR_HEIGHT, EVENT_CALENDAR_WIDTH, eventCalendarView } from "./hud/event-calendar-view";
 import { createNoteList, drawChangelog } from "./hud/changelog-view";
 import {
 	EXPERIMENTAL_DESCRIPTION_WIDTH,
@@ -894,6 +883,7 @@ import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-cr
 import { checkedNameError } from "@/engine/foundation/ui/character-create";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -13867,6 +13857,17 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
+			paintWindowOps
+
+			The shared shapes of the later-client and board windows
+			(frame/window-ops.ts).
+			================
+			*/
+			function paintWindowOps( ops: readonly WindowOp[] ) {
+				return frameDraw.paintWindowOps( drawFrame, ops );
+			}
+			/*
+			================
 			additiveImage
 
 			An effect sheet without alpha, drawn additively: black adds nothing. INFERENCE: the
@@ -15384,8 +15385,8 @@ Only the original modal policy retires controls outside the question.
 				if ( panel === "Event Calendar" && hudData ) {
 					const admission = beginWindow();
 					// Port-only, not native (#3532): the window's drawing is
-					// hud/event-calendar-view.ts's ops; admission, the chrome
-					// and the op-to-quad loop stay here.
+					// hud/event-calendar-view.ts's ops; admission and the
+					// chrome stay here.
 					const [px, py] = windowOrigin( "Event Calendar", [
 						(w - EVENT_CALENDAR_WIDTH) / 2,
 						(h - EVENT_CALENDAR_HEIGHT) / 2,
@@ -15394,36 +15395,13 @@ Only the original modal policy retires controls outside the question.
 					] );
 					windowBox( "Event Calendar", px, py, EVENT_CALENDAR_WIDTH, EVENT_CALENDAR_HEIGHT );
 					closeButton( px + EVENT_CALENDAR_WIDTH - 26, py + 10, panelCloseId( "Event Calendar" ) );
-					const ops = eventCalendarView( {
+					paintWindowOps( eventCalendarView( {
 						origin: [ px, py ],
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: eventCalendar.state(),
 						serverNowMs: eventCalendar.serverNowMs( Date.now() ),
 						measure: value => text.run( value ).width
-					} );
-					paths.push( ...eventCalendarPictures( ops ) );
-					for ( const op of ops ) {
-						if ( op.kind === "tile" ) {
-							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign
-							} ) );
-						} else {
-							if ( op.texture && resources.has( op.texture ) ) rect( op.rect, op.color, op.texture );
-							controls.push( {
-								id: op.id,
-								label: op.label,
-								rect: op.rect,
-								kind: "button",
-								selected: op.selected,
-								disabled: false
-							} );
-						}
-					}
+					} ) );
 					endWindow( admission );
 				}
 				if ( panel === "Changelog" && hudData ) {
@@ -15484,8 +15462,8 @@ Only the original modal policy retires controls outside the question.
 					if ( !drawV1696AttendancePanel() ) {
 						const admission = beginWindow();
 						// Port-only, not native (#3255): the window's drawing is
-						// hud/attendance-view.ts's ops; admission, the chrome and
-						// the op-to-quad loop stay here.
+						// hud/attendance-view.ts's ops; admission and the
+						// chrome stay here.
 						const [px, py] = windowOrigin( "Attendance Calendar", [
 							(w - ATTENDANCE_WIDTH) / 2,
 							(h - ATTENDANCE_HEIGHT) / 2,
@@ -15494,40 +15472,12 @@ Only the original modal policy retires controls outside the question.
 						] );
 						windowBox( "Attendance Calendar", px, py, ATTENDANCE_WIDTH, ATTENDANCE_HEIGHT );
 						closeButton( px + ATTENDANCE_WIDTH - 26, py + 10, panelCloseId( "Attendance Calendar" ) );
-						const ops = attendanceView( {
+						paintWindowOps( attendanceView( {
 							origin: [ px, py ],
 							tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 							state: attendance.state( Date.now() ),
 							itemName: attendanceItemName
-						} );
-						paths.push( ...attendancePictures( ops ) );
-						for ( const op of ops ) {
-							if ( op.kind === "tile" ) {
-								quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-							} else if ( op.kind === "image" ) {
-								if ( resources.has( op.path ) ) rect( op.rect, white, op.path );
-							} else if ( op.kind === "rect" ) {
-								rect( op.rect, op.color );
-							} else if ( op.kind === "hover" ) {
-								controls.push( { id: op.id, label: op.label, rect: op.rect, kind: "region" } );
-							} else if ( op.kind === "text" ) {
-								quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-									hAlign: op.hAlign,
-									vAlign: op.vAlign,
-									overflow: "ellipsis"
-								} ) );
-							} else {
-								if ( op.texture && resources.has( op.texture ) ) rect( op.rect, op.color, op.texture );
-								controls.push( {
-									id: op.id,
-									label: op.label,
-									rect: op.rect,
-									kind: "button",
-									selected: op.selected,
-									disabled: op.disabled
-								} );
-							}
-						}
+						} ) );
 						endWindow( admission );
 					}
 				}
@@ -15536,7 +15486,7 @@ Only the original modal policy retires controls outside the question.
 					// Port-only, not native (#3648 slice 5): the window's
 					// drawing is hud/styria-view.ts's ops, in the msgbox2
 					// frame of the Battle Arena windows (#3910, #5819);
-					// admission and the op-to-quad loop stay here.
+					// admission stays here.
 					const [px, py] = windowOrigin( "Styria Clash", [
 						(w - STYRIA_WIDTH) / 2,
 						(h - STYRIA_HEIGHT) / 2,
@@ -15544,45 +15494,12 @@ Only the original modal policy retires controls outside the question.
 						STYRIA_HEIGHT
 					] );
 					closeButton( px + STYRIA_WIDTH - 26, py + 10, panelCloseId( "Styria Clash" ) );
-					const ops = styriaView( {
+					paintWindowOps( styriaView( {
 						origin: [ px, py ],
 						state: styria.state( Date.now() ),
 						copy: hudCopy,
 						choices: styriaConversationChoices( next.gameplay?.npcConversation )
-					} );
-					paths.push( ...styriaPictures( ops ) );
-					for ( const op of ops ) {
-						if ( op.kind === "tile" ) {
-							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-						} else if ( op.kind === "frame" ) {
-							paths.push( ...PARTS.map( p => nativeImage( op.prefix + p + ".ddj" ) ) );
-							quads.push(
-								...frameRing(
-									op.rect,
-									frameParts().map( framePart( op.prefix ) ),
-									PARTS.map( p => resources.size( nativeImage( op.prefix + p + ".ddj" ) ) ),
-									full
-								)
-							);
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign
-							} ) );
-						} else {
-							if ( op.texture && resources.has( op.texture ) ) rect( op.rect, op.color, op.texture );
-							controls.push( {
-								id: op.id,
-								label: op.label,
-								rect: op.rect,
-								kind: "button",
-								selected: op.selected,
-								disabled: false
-							} );
-						}
-					}
+					} ) );
 					endWindow( admission );
 				}
 				if ( panel === FORTRESS_DUNGEON_PANEL && hudData ) {
@@ -15599,7 +15516,7 @@ Only the original modal policy retires controls outside the question.
 					closeButton( px + FORTRESS_DUNGEON_WIDTH - 26, py + 10, panelCloseId( FORTRESS_DUNGEON_PANEL ) );
 					const staff = fortressStaffView();
 					const canCreate = staff.holder && fortressGateOperator( staff.member?.role ?? 0 );
-					paintArenaOps( fortressDungeonView( {
+					paintWindowOps( fortressDungeonView( {
 						origin: [ px, py ],
 						...fortressDungeonHud.viewState( canCreate ),
 						copy: hudCopy
@@ -15617,7 +15534,7 @@ Only the original modal policy retires controls outside the question.
 						FORTRESS_INTRO_HEIGHT
 					] );
 					closeButton( px + FORTRESS_INTRO_WIDTH - 26, py + 10, panelCloseId( FORTRESS_INTRO_PANEL ) );
-					paintArenaOps( fortressIntroView( {
+					paintWindowOps( fortressIntroView( {
 						origin: [ px, py ],
 						text: fortressIntroHud.text(),
 						canEdit: fortressStaffView().holder &&
@@ -15636,7 +15553,7 @@ Only the original modal policy retires controls outside the question.
 					const social = next.gameplay?.social;
 					const ranks = pvpDuelHud.rankAsk( pvpDuel, Date.now() );
 					if ( ranks ) sendGameplay( ranks );
-					paintArenaOps( pvpQueueView( {
+					paintWindowOps( pvpQueueView( {
 						rankPages: pvpDuelHud.rankPages,
 						origin: [ px, py ],
 						feed: pvpDuel,
@@ -15656,7 +15573,7 @@ Only the original modal policy retires controls outside the question.
 					const admission = beginWindow();
 					const [px, py] = windowOrigin( PVP_KINGS_PANEL, pvpPanelRect( "kings", w, h ) );
 					const boardState = pvpDuelHud.state();
-					paintArenaOps( pvpKingsView( {
+					paintWindowOps( pvpKingsView( {
 						origin: [ px, py ],
 						board: pvpDuel?.boards?.[boardState.boardMode] ?? pvpDuel?.board ?? null,
 						mode: boardState.boardMode,
@@ -15664,85 +15581,6 @@ Only the original modal policy retires controls outside the question.
 					}, hudCopy ) );
 					closeButton( px + PVP_KINGS_WIDTH - 26, py + 10, panelCloseId( PVP_KINGS_PANEL ) );
 					endWindow( admission );
-				}
-				/*
-				================
-				paintArenaOps
-				paintCollectionOps
-
-				Each later window's own picture admission, then the shared
-				op loop.
-				================
-				*/
-				function paintArenaOps( ops: readonly BattleArenaOp[] ) {
-					paths.push( ...battleArenaPictures( ops ) );
-					paintWindowOps( ops );
-				}
-				function paintCollectionOps( ops: readonly CollectionBookOp[] ) {
-					paths.push( ...collectionBookPictures( ops ) );
-					paintWindowOps( ops );
-				}
-				/*
-				================
-				paintWindowOps
-
-				The later client's window ops onto the frame: the Battle
-				Arena's (#3910, hud/battle-arena-view.ts) and the Collection
-				Book's (#4898, hud/collection-book-view.ts) share the shapes,
-				which the arena's op union names (pictures, msgbox2 and
-				black-square rings, text, buttons). The caller admits its
-				window's own pictures first.
-				================
-				*/
-				function paintWindowOps( ops: readonly BattleArenaOp[] ) {
-					for ( const op of ops ) {
-						if ( op.kind === "tile" ) {
-							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-						} else if ( op.kind === "image" ) {
-							if ( resources.has( op.path ) ) rect( op.rect, white, op.path );
-						} else if ( op.kind === "frame" ) {
-							paths.push( ...PARTS.map( p => nativeImage( op.prefix + p + ".ddj" ) ) );
-							quads.push(
-								...frameRing(
-									op.rect,
-									frameParts().map( framePart( op.prefix ) ),
-									PARTS.map( p => resources.size( nativeImage( op.prefix + p + ".ddj" ) ) ),
-									full
-								)
-							);
-						} else if ( op.kind === "stretch" ) {
-							// A CNIFStretch's six pieces (0x5648D0): corners and sides.
-							const ring = stretchRing(
-								op.rect,
-								stretchRingParts().map( p => nativeImage( op.prefix + p + ".ddj" ) ),
-								resources.size,
-								full
-							);
-							paths.push( ...ring.paths );
-							quads.push( ...ring.quads );
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, op.clip ?? full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign,
-								...(op.fontIndex === undefined ? {} : { fontIndex: op.fontIndex }),
-								...(op.overflow === undefined ? {} : { overflow: op.overflow })
-							} ) );
-						} else {
-							const face = battleArenaButtonTexture( op, hover, pressed );
-							const art = resources.has( face ) ? face : op.texture;
-							if ( art && resources.has( art ) ) rect( op.rect, op.color, art );
-							controls.push( {
-								id: op.id,
-								label: op.label,
-								rect: op.rect,
-								kind: "button",
-								selected: op.selected,
-								disabled: false
-							} );
-						}
-					}
 				}
 				if ( panel === "Battle Arena" && hudData ) {
 					const admission = beginWindow();
@@ -15754,7 +15592,7 @@ Only the original modal policy retires controls outside the question.
 					const [ww, wh] = battleArenaWindowSize( state.page );
 					const [ax, ay] = battleArenaWindowOrigin( state.page, w, h );
 					const [px, py] = windowOrigin( "Battle Arena:" + (state.page ?? "rule"), [ ax, ay, ww, wh ] );
-					paintArenaOps( battleArenaView( {
+					paintWindowOps( battleArenaView( {
 						origin: [ px, py ],
 						state,
 						copy: hudCopy,
@@ -15783,7 +15621,7 @@ Only the original modal policy retires controls outside the question.
 				// unless the rule is Flag, while an arena match stands.
 				if ( hudData && phase === "world" ) {
 					// Port-only, not native (v1.696 interface, #5118): the later rank includes one empty strip.
-					paintArenaOps( battleArenaHudOps( {
+					paintWindowOps( battleArenaHudOps( {
 						screenWidth: w,
 						state: battleArena.state(),
 						v1696: v1696Ui
@@ -15796,7 +15634,7 @@ Only the original modal policy retires controls outside the question.
 					if ( ask ) sendGameplay( ask );
 					pvpDuelHud.noteFeed( pvpDuel, Date.now() );
 					if ( pvpDuel ) {
-						paintArenaOps( pvpDuelOverlay( {
+						paintWindowOps( pvpDuelOverlay( {
 							pose: next.gameplay?.pose ?? null,
 							screenWidth: w,
 							feed: pvpDuel,
@@ -15834,7 +15672,7 @@ Only the original modal policy retires controls outside the question.
 							storyOrigin = [ sx, sy ];
 							windowBox( hudCopy( "UIIT_PAG_COLLECTION_SCENARIO_BOOK" ), sx, sy, sw, sh );
 						}
-						paintCollectionOps( collectionBookView( {
+						paintWindowOps( collectionBookView( {
 							origin: [ px, py ],
 							state,
 							copy: hudCopy,
@@ -15849,19 +15687,10 @@ Only the original modal policy retires controls outside the question.
 				// Port-only (#3648 slice 5): the score strip over the
 				// world while a Styria match runs.
 				if ( hudData && phase === "world" ) {
-					const strip = styriaStripOps( {
+					paintWindowOps( styriaStripOps( {
 						origin: [ (w - STYRIA_STRIP_WIDTH) / 2, 10 ],
 						state: styria.state( Date.now() )
-					} );
-					for ( const op of strip ) {
-						if ( op.kind === "rect" ) rect( op.rect, op.color );
-						else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign
-							} ) );
-						}
-					}
+					} ) );
 				}
 				if ( panel === "Auto Potion" && hudData ) {
 					/*
@@ -19502,7 +19331,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					paths.push( ...titleWindowPictures( titleView.ops ) );
 					for ( const op of titleView.ops ) {
 						if ( op.kind !== "scrollbar" ) {
-							paintWindowOps( [ op ] );
+							frameDraw.paintWindowOp( drawFrame, op );
 							continue;
 						}
 						const bar = chatScrollbar(
