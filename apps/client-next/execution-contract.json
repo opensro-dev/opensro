@@ -125,6 +125,11 @@
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredImage", "authoredButton", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/system-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredLabeledButton", "hudCopy", "endWindow"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/whole-chat-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow"]

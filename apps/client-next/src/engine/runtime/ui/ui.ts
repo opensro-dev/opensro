@@ -498,6 +498,7 @@ import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
 import { drawSkinChangeWindow, type SkinChangePaint } from "./hud/skin-change-window";
+import { drawSystemWindow } from "./hud/system-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
@@ -1252,7 +1253,6 @@ import {
 } from "@/engine/foundation/gameplay/party-recall";
 import type { SocialState } from "@/engine/foundation/gameplay/social";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
-import { systemMenu, SYSTEM_MENU_HEIGHT, EXPERIMENTAL_MENU_ID } from "@/engine/foundation/ui/system-menu";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import {
 	bagTabRow,
@@ -2423,7 +2423,6 @@ export function createUi( ports: UiPorts ) {
 		} | undefined,
 		noticeDialogPosition: readonly [number, number] | null = null,
 		noticeDialogFrame: UiRect | null = null;
-	let systemX: number | null = null, systemY: number | null = null;
 	let dollYaw = .100000001, avatarView = false;
 	let tooltipMemo: {
 		item: import("@/engine/contracts/gameplay").InventoryItem | undefined;
@@ -11551,16 +11550,6 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "drag" && event.id === "system-drag" && panel === "System" ) {
-				const menuHeight = SYSTEM_MENU_HEIGHT;
-				systemX = Math.max( 0, Math.min( (view?.width ?? 214) - 214, (systemX ?? 0) + event.dx ) );
-				systemY = Math.max(
-					0,
-					Math.min( (view?.height ?? menuHeight) - menuHeight, (systemY ?? 0) + event.dy )
-				);
-				dirty = true;
-				return;
-			}
 			if ( view?.session?.phase === "disconnected" ) {
 				if ( event.kind === "activate" && event.id === "disconnect-confirm" ) activate( event.id );
 				else if ( event.kind === "key" && event.code === "Enter" ) activate( "disconnect-confirm" );
@@ -15350,72 +15339,10 @@ Only the original modal policy retires controls outside the question.
 				hudCorner = compact && panel === "Map" ? undefined : minimapHud.draw( drawFrame, hudView );
 				probe?.uiMark?.( "hud-minimap" );
 				if ( panel === "System" && hudData ) {
-					const admission = beginWindow();
-					// Clamp at render like the drag does: a position stored on a
-					// larger viewport must not strand the menu off screen after
-					// the window shrinks.
-					const menuHeight = SYSTEM_MENU_HEIGHT;
-					const sx = Math.max( 0, Math.min( w - 214, systemX ?? Math.trunc( (w - 214) / 2 ) ) ),
-						sy = Math.max(
-							0,
-							Math.min( h - menuHeight, systemY ?? Math.trunc( (h - menuHeight) / 2 ) )
-						);
-					systemX = sx;
-					systemY = sy;
-					const authored = hudData.windows.ifsystemwnd!,
-						layout = systemMenu( authored, sx, sy ),
-						inner = authored.GDR_SYSTEM_FRAME!,
-						tile = authored.GDR_SYSTEM_BGTILE!;
-					blocks.push( layout.frame );
-					controls.push( {
-						id: "system-drag",
-						label: hudCopy( "UIIT_PAG_SYSTEM" ),
-						kind: "button",
-						draggable: true,
-						rect: [ sx + 10, sy, 193, 34 ]
+					drawSystemWindow( drawFrame, winDraw, {
+						page: hudData.windows.ifsystemwnd!,
+						closeId: panelCloseId( "System" )
 					} );
-					paths.push( tile.texture, ...PARTS.map( p => nativeImageFile( inner.texture + p ) ) );
-					quads.push(
-						...frameRing(
-							layout.frame,
-							frameParts().map( framePart( FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push( ...normalTile( layout.tile, tile.texture, resources.size( tile.texture ), full ) );
-					quads.push(
-						...frameRing(
-							layout.inner,
-							frameParts().map( p => nativeImageFile( inner.texture + p ) ),
-							PARTS.map( p => resources.size( nativeImageFile( inner.texture + p ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads( hudCopy( "UIIT_PAG_SYSTEM" ), [ sx + 10, sy + 12, 193, 12 ], full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
-					closeButton( sx + 188, sy + 10, panelCloseId( "System" ) );
-					for ( const node of layout.buttons ) {
-						const id = node.id === EXPERIMENTAL_MENU_ID ? "open-window:Experimental" : node.id === 10 ?
-							"open-window:Option" :
-							node.id === 11 ?
-							"open-window:Game Guide" :
-							node.id === 13 ?
-							"system-restart" :
-							"system-exit";
-						authoredLabeledButton(
-							node,
-							sx,
-							sy,
-							id,
-							node.id === EXPERIMENTAL_MENU_ID ? "Experimental" : hudCopy( node.text )
-						);
-					}
-					endWindow( admission );
 				}
 				if ( panel === "Event Calendar" && hudData ) {
 					// Port-only, not native (#3532).

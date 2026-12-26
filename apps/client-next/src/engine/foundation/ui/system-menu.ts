@@ -13,41 +13,65 @@ from its under menu bar, where the later client opens them.
 
 ===========================================================================
 */
-import type { AuthoredLayout } from "./authored-layout";
-import type { UiRect } from "@/engine/contracts/ui";
+import { nativeImagePrefix } from "@/engine/foundation/assets/native-image-path";
+import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
 
 export const SYSTEM_MENU_HEIGHT = 246; // the native frame plus the Experimental row
-export const EXPERIMENTAL_MENU_ID = 15;
+const MENU_FRAME = "Media/interface/frame/mframe_wnd_"; // the main frame every window wears
 const ROW_HEIGHT = 34; // 0x22, 5D1920's row pitch
-const MENU_ROWS = [ 10, 15, 11, 13, 14 ] as const; // 15 is EXPERIMENTAL_MENU_ID
-const OPTION_ROW_ID = 10; // the row whose art the Experimental row borrows
 const MENU_WIDTH = 214; // ifsystemwnd frame width
 const NATIVE_INNER_HEIGHT = 151; // GDR_SYSTEM_FRAME for the four native rows
 const NATIVE_TILE_HEIGHT = 112; // GDR_SYSTEM_BGTILE for the four native rows
 const ROW_LEFT = 31; // the rows' x inside the frame
 const FIRST_ROW_TOP = 58; // slot 0's y inside the frame
 
+// The rows from the top, each with the control whose art it wears. The
+// Experimental row borrows the Option button and brings its own caption.
+const MENU_ROWS = [
+	{ row: "option", control: 10, caption: null },
+	{ row: "experimental", control: 10, caption: "Experimental" },
+	{ row: "guide", control: 11, caption: null },
+	{ row: "restart", control: 13, caption: null },
+	{ row: "exit", control: 14, caption: null }
+] as const;
+export type SystemMenuRow = typeof MENU_ROWS[number]["row"];
+
+/*
+================
+withHeight
+================
+*/
+function withHeight( node: AuthoredControl, height: number ): AuthoredControl {
+	return { ...node, rect: [ node.rect[0], node.rect[1], node.rect[2], height ] };
+}
+
 /*
 ================
 systemMenu
 
-The native rows plus the Experimental row, which borrows the Option
-row's art.
+The menu's controls, each placed from the window's corner: the main frame,
+the page's ring and tile grown by the added row, and the buttons.
 ================
 */
-export function systemMenu( layout: AuthoredLayout, x: number, y: number ) {
-	const at = ( a: number, b: number, w: number, h: number ): UiRect => [ x + a, y + b, w, h ];
-	const frame = layout.GDR_SYSTEM_FRAME!, tile = layout.GDR_SYSTEM_BGTILE!;
-	return {
-		frame: at( 0, 0, MENU_WIDTH, SYSTEM_MENU_HEIGHT ),
-		inner: at( frame.rect[0], frame.rect[1], frame.rect[2], NATIVE_INNER_HEIGHT + ROW_HEIGHT ),
-		tile: at( tile.rect[0], tile.rect[1], tile.rect[2], NATIVE_TILE_HEIGHT + ROW_HEIGHT ),
-		buttons: MENU_ROWS.map( ( id, index ) => {
-			const node = Object.values( layout ).find( n =>
-				n.id === (id === EXPERIMENTAL_MENU_ID ? OPTION_ROW_ID : id)
-			);
-			if ( !node ) throw Error( "Missing System menu control" );
-			return { ...node, id, rect: [ ROW_LEFT, FIRST_ROW_TOP + ROW_HEIGHT * index, ...node.size ] as UiRect };
-		} )
+export function systemMenu( layout: AuthoredLayout ) {
+	const ring = layout.GDR_SYSTEM_FRAME!, tile = layout.GDR_SYSTEM_BGTILE!;
+	const frame: AuthoredControl = {
+		...ring,
+		texture: nativeImagePrefix( MENU_FRAME ),
+		rect: [ 0, 0, MENU_WIDTH, SYSTEM_MENU_HEIGHT ]
 	};
+	const chrome: AuthoredLayout = {
+		GDR_SYSTEM_FRAME: withHeight( ring, NATIVE_INNER_HEIGHT + ROW_HEIGHT ),
+		GDR_SYSTEM_BGTILE: withHeight( tile, NATIVE_TILE_HEIGHT + ROW_HEIGHT )
+	};
+	const buttons = MENU_ROWS.map( ( { row, control, caption }, index ) => {
+		const art = Object.values( layout ).find( node => node.id === control );
+		if ( !art ) throw Error( "Missing System menu control" );
+		const node: AuthoredControl = {
+			...art,
+			rect: [ ROW_LEFT, FIRST_ROW_TOP + ROW_HEIGHT * index, ...art.size ]
+		};
+		return { row, node, caption };
+	} );
+	return { frame, chrome, buttons };
 }
