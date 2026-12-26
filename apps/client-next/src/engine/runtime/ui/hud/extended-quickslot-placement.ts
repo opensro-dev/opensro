@@ -12,7 +12,8 @@ Owns the bar's origin, moved here out of ui.ts. Two kinds of spot:
     recomputed every frame so it follows what stands above it. Where the
     caller names no column (no port-only icon in it, the v1.696 skin, the
     compact layout), the default is the native spot. A bar that would
-    end below the screen there stands beside the column instead.
+    end below the screen there, or on the main skill bar, stands in the
+    free lane between the chat and the column instead.
 
 The player's spot is free, like any window's: the bar stands wherever it
 was dropped, over the quest tracker too, and the tracker keeps its own
@@ -28,7 +29,9 @@ lands there again whenever the column is empty.
 
 ===========================================================================
 */
+import { VIEWPORT_MINIMAP_INSET } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { QUEST_TRACKER_WIDTH } from "@/engine/foundation/ui/quest-list";
+import { UNDERBAR_WIDTH } from "./compact-hud";
 import { barOrigin, COLUMN_GAP } from "./right-column-layout";
 
 // The native default spot (CGInterface_ShowExtendedQuickSlot 0x69e330,
@@ -42,6 +45,9 @@ const BESIDE_COLUMN_INSET = QUEST_TRACKER_WIDTH + COLUMN_GAP;
 // Port-only: what such a bar leaves free for the main skill bar under it,
 // the taller of its two skins (under-bar-hud.ts, LATER_UNDERBAR_HEIGHT).
 const MAIN_BAR_ROOM = 68;
+// The chat's right edge: its tabs and lines take the pointer up to here
+// (chat-layout.ts, 399 wide from the screen's left).
+const CHAT_RIGHT = 400;
 // The compact layout's default: horizontally centred at this y, and the
 // band top the compact fit measures from.
 const COMPACT_TOP = 80;
@@ -119,18 +125,23 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 	================
 	defaultOrigin
 
-	Under the column, or beside it where the screen ends above the bar's
-	last slot (a short window, or a long quest tracker): no slot is out of
-	reach, and neither the column nor the main skill bar is covered.
+	Under the column, or in the lane beside it where the bar's last slots
+	would end below the screen or on the main skill bar (a short window, or
+	a long quest tracker). The lane starts right of the chat; in a narrow
+	window it reaches over the quest tracker, never over the minimap. A
+	window too small for a lane keeps the usual spot.
 	================
 	*/
 	function defaultOrigin( width: number, height: number, extent: Extent ): Origin {
 		const under: Origin = column === undefined ?
 			[ Math.max( 0, width - extent[0] - NATIVE_RIGHT_INSET ), NATIVE_TOP ] :
 			barOrigin( width, column, extent[0] );
-		const lowest = height - barHeight;
-		if ( under[1] <= lowest ) return under;
-		return [ Math.max( 0, width - extent[0] - BESIDE_COLUMN_INSET ), Math.max( 0, lowest - MAIN_BAR_ROOM ) ];
+		const lowest = height - barHeight, aboveMainBar = lowest - MAIN_BAR_ROOM;
+		const besideMainBar = under[0] >= (width + UNDERBAR_WIDTH) / 2;
+		if ( under[1] <= (besideMainBar ? lowest : aboveMainBar) ) return under;
+		const lane = Math.max( CHAT_RIGHT, width - extent[0] - BESIDE_COLUMN_INSET );
+		const laneFits = aboveMainBar >= 0 && lane + extent[0] <= width - VIEWPORT_MINIMAP_INSET;
+		return laneFits ? [ lane, aboveMainBar ] : under;
 	}
 
 	/*

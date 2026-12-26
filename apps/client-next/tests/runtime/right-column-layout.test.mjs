@@ -52,6 +52,8 @@ const NATIVE_RIGHT_INSET = 0x1a, NATIVE_TOP = 0xb5;
 const BAR_HEIGHT = 208;
 // The main skill bar's height at the screen's bottom, its later skin.
 const MAIN_BAR = 68;
+// The chat ends here; the minimap starts this far from the right edge.
+const CHAT_WIDTH = 400, MINIMAP_INSET = 0x81;
 // The guide icons' size, and the level-up quest notice's art.
 const GUIDE = 40;
 /** @type {[number, number]} */
@@ -276,9 +278,19 @@ test("without a column the bar keeps its native spot (0x69e330)", () => {
 
 test("a bar that would end below the screen stands beside the column", () => {
 	const owner = placement();
-	// The browser test's 667x375 window, with no icon in the column.
-	const [, top] = owner.origin( 667, 375, HEADER, false, BAR_HEIGHT );
-	assert.equal( top, 375 - MAIN_BAR - BAR_HEIGHT );
+	// Small windows with no icon in the column: the lane between the chat
+	// and the minimap. At 854x393 the usual spot ends on the main bar.
+	for ( const [width, height] of [ [ 640, 360 ], [ 667, 375 ], [ 667, 390 ], [ 854, 393 ] ] ) {
+		const [left, top] = owner.origin( width, height, HEADER, false, BAR_HEIGHT );
+		assert.ok( left >= CHAT_WIDTH, `${width}x${height}: right of the chat` );
+		assert.ok( left + HEADER[0] <= width - MINIMAP_INSET, `${width}x${height}: left of the minimap` );
+		assert.equal( top, height - MAIN_BAR - BAR_HEIGHT );
+	}
+	// No lane is free at 568x320: the native spot stays.
+	assert.deepEqual( owner.origin( 568, 320, HEADER, false, BAR_HEIGHT ), [
+		568 - HEADER[0] - NATIVE_RIGHT_INSET,
+		NATIVE_TOP
+	] );
 	// A long quest tracker pushes the bar past a laptop window's bottom.
 	const height = 640, above = trackerBottom( 230, 240 );
 	owner.setColumn( above );

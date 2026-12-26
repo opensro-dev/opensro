@@ -23,8 +23,19 @@ const ARTIFACT_DIRECTORY = "temp/artifacts/responsive-hud";
 const ADMISSION_TIMEOUT_MS = 30000;
 const FRAME_WAIT_MS = 50;
 const DESKTOP = { width: 1512, height: 982 };
+// The original's smallest screen mode.
+const DESKTOP_MIN = { width: 800, height: 600 };
 const PARTY_BAND_WIDTH = 480;
 const RECT_EPSILON = 0.1;
+// The extended bar's ten slots, and the chat tabs: small targets that must
+// not end up under each other.
+const FIRST_EXTENDED_SLOT = 41;
+const EXTENDED_SLOT_IDS = Array.from( { length: 10 }, ( _, index ) => `hotbar:${FIRST_EXTENDED_SLOT + index}` );
+const CHAT_TAB_PREFIX = "chat-tab:";
+// A window narrower than the chat has the system messages over its tabs.
+const CHAT_WIDTH = 400;
+// The Item Mall's news box, which stands over the HUD until it is closed.
+const NEWS_CLOSE = '[data-ui-id="mall-notice-close"]';
 const HOTBAR_IDS = Array.from( { length: 11 }, ( _, index ) => `hotbar:${index}` );
 // The fine-pointer windows: every one is below the original's smallest mode,
 // so each exercises the scaled underbar, the native chat and the
@@ -33,7 +44,9 @@ const FINE_VIEWPORTS = [
 	{ width: 1024, height: 600 },
 	{ width: 1000, height: 550 },
 	{ width: 854, height: 393 },
+	{ width: 667, height: 390 },
 	{ width: 667, height: 375 },
+	{ width: 640, height: 360 },
 	{ width: 640, height: 480 },
 	{ width: 393, height: 854 }
 ];
@@ -96,6 +109,30 @@ function partyRows( report, viewport ) {
 		);
 	}
 	return rows;
+}
+
+/*
+================
+reachable
+
+The browser gives the centre of every chat tab and extended slot to that
+control, not to something standing over it.
+================
+*/
+async function reachable( page, report, name ) {
+	const targets = report.controls.filter( row =>
+		row.id.startsWith( CHAT_TAB_PREFIX ) || EXTENDED_SLOT_IDS.includes( row.id )
+	);
+	assert.ok( targets.length > EXTENDED_SLOT_IDS.length, `${name}: tabs and slots admitted` );
+	const hits = await page.evaluate(
+		rows =>
+			rows.map( ( { rect: [x, y, width, height] } ) =>
+				document.elementFromPoint( x + width / 2, y + height / 2 )
+					?.closest( "[data-ui-id]" )?.getAttribute( "data-ui-id" )
+			),
+		targets
+	);
+	assert.deepEqual( hits, targets.map( row => row.id ), `${name}: each target takes its own click` );
 }
 
 /*
@@ -258,6 +295,7 @@ for ( const touch of [ false, true ] ) {
 				const context = await launched.browser.newContext( {
 					viewport: DESKTOP,
 					hasTouch: touch,
+					isMobile: touch,
 					deviceScaleFactor: 1
 				} );
 				const page = await context.newPage();
@@ -268,13 +306,17 @@ for ( const touch of [ false, true ] ) {
 				const partyRow = "party-target:100";
 				try {
 					await admit( page, fixture, [ ...HOTBAR_IDS, "hud-menu", "chat-text", partyRow ] );
+					if ( !touch ) await page.locator( NEWS_CLOSE ).click( { timeout: ADMISSION_TIMEOUT_MS } );
 					for ( const viewport of FINE_VIEWPORTS ) {
 						await page.setViewportSize( viewport );
 						await page.evaluate( async () => {
 							await new Promise( requestAnimationFrame );
 							await new Promise( requestAnimationFrame );
 						} );
-						const required = touch ?
+						// A touch screen of the desktop's smallest size keeps the desktop HUD.
+						const compact = touch &&
+							(viewport.width < DESKTOP_MIN.width || viewport.height < DESKTOP_MIN.height);
+						const required = compact ?
 							[ "hud-menu", partyRow, ...HOTBAR_IDS ] :
 							[ "hud-menu", "chat-text", partyRow, ...HOTBAR_IDS ];
 						const report = await admit( page, fixture, required );
@@ -287,23 +329,35 @@ for ( const touch of [ false, true ] ) {
 						// pointer; the touch layout keeps its chat behind the
 						// "chat" overlay, so no chat input is admitted there.
 						const chat = report.controls.find( row => row.id === "chat-text" );
-						if ( touch ) {
+						if ( compact ) {
 							assert.equal( chat, undefined, `${name}: touch chat stays behind its overlay` );
 						} else {
 							assert.ok( chat, `${name}: chat line admitted` );
 							assert.ok( chat.rect[1] + chat.rect[3] <= viewport.height, `${name}: chat inside` );
+							console.log(
+								"DBG",
+								name,
+								JSON.stringify(
+									report.controls.filter( r =>
+										/status-panel|chat-tab:0|hotbar:41|party-target:106/.test( r.id )
+									)
+								)
+							);
+							await page.screenshot( { path: `${artifactDirectory}/${name}.png` } );
+							if ( viewport.width > CHAT_WIDTH ) await reachable( page, report, name );
 						}
 						// The compact tool row belongs to touch alone; a fine pointer
 						// keeps the native underbar scaled to the window.
 						assert.equal(
 							report.controls.some( row => row.id === "compact-chat" ),
-							touch,
+							compact,
 							`${name}: compact tool row is the touch layout`
 						);
-						assert.equal(
+						// Both layouts keep the window buttons: the underbar's own, or the
+						// touch tool row's.
+						assert.ok(
 							report.controls.some( row => row.id === "toggle-window:Guild" ),
-							!touch || viewport.width >= 800,
-							`${name}: native underbar buttons stay reachable`
+							`${name}: the window buttons stay reachable`
 						);
 						await page.screenshot( { path: `${artifactDirectory}/${name}.png` } );
 					}
