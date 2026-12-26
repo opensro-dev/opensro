@@ -12,7 +12,7 @@ pack format, the asset worker or the release tools.
 
 1. `pnpm assets build` turns the game tree — the client's archives read in
    place, plus the `extracted/` overlay — into the public tree
-   `.generated/client-public/assets/` and packs it into about 190 binary
+   `.generated/client-public/assets/` and packs it into fewer than 200 binary
    packs (`assets/packs/*.bin`) listed in `assets/packs/manifest.json`.
 2. The browser's asset worker reads every file through that manifest:
    a whole small pack or a byte range of a large pack. A member that gzip
@@ -38,51 +38,59 @@ pack format, the asset worker or the release tools.
 | --- | --- | --- |
 | Client | `<game root>/*.pk2`, `SRO_Client.exe` | the player's own install, never committed |
 | Overlay | `<game root>/extracted/` | imports and the variant write here; `pnpm assets prepare` adds only `Music_mp3` |
-| Converted sources | `.generated/intermediate/` | image conversion, native texture mips |
+| Intermediate results | `.generated/intermediate/` | outdoor region records, encoded block textures |
 | Public tree | `.generated/client-public/assets/` | the build steps (`scripts/build/`) |
 | Packs | `.generated/client-public/assets/packs/` | the pack tail (`scripts/build/packPublicTree.mjs`) |
 | Publication ledger | `.generated/publication-ledger/` | `scripts/build/shared/publicationLedger.mjs` |
 | Release package | `apps/client-next/temp/artifacts/beta/<stamp>/package/` | `apps/client-next/tools/beta/build.mjs` |
 
 `.generated/` is resolved by one owner (`scripts/lib/generatedRoot.mjs`).
-Worktrees point `SRO_GENERATED_ROOT` at the main checkout's `.generated`
+A worktree finds the main checkout's `.generated` by itself
 (see [AGENTS.md](../../AGENTS.md#worktrees)), so the public tree, the packs and
 the ledger are shared by every worktree on a machine.
 
-## Sizes, measured (2026-10-08 build)
+## Sizes, measured (2026-12-26 build)
 
-The original install is 2.36 GB of PK2 archives: Data 1.3 GB, Map 594 MB,
-Media 276 MB, Particles 65 MB, Music 34 MB. "The game is 1.3 GB" usually
+The original install is 2.36 GB of PK2 archives: Data 1.3 GB, Map 622 MB,
+Media 289 MB, Particles 68 MB, Music 36 MB. "The game is 1.3 GB" usually
 means Data.pk2 alone.
 
-| Group | Load | Raw in packs | On the wire today |
-| --- | --- | --- | --- |
-| outdoor-world | manual (streamed by region) | 893 MiB | 648 MiB |
-| game-models | lazy | 520 MiB | 273 MiB |
-| game-images | startup | 337 MiB | 314 MiB |
-| equipment-models | lazy | 271 MiB | 159 MiB |
-| mission-minimap | lazy | 269 MiB | 269 MiB |
-| mission-npc-vat | lazy | 226 MiB | 114 MiB |
-| game-audio | manual | 130 MiB | 123 MiB |
-| mission-cos-models | lazy | 86 MiB | 46 MiB |
-| game-data | startup | 61 MiB | 59 MiB |
-| native-ui | startup | 25 MiB | 25 MiB |
-| title-crowd-vat | lazy | 18 MiB | 9 MiB |
-| **Total** | | **2.84 GiB** | **2.04 GiB** |
+A full build of a plain v1.150 client, without the optional later content, at
+asset schema 6. The live site's release also packs later content, so its
+totals differ.
 
-"On the wire" was measured before SROPACK2 (2026-10-08), when large members
-travelled as separate gzip transports and the rest raw. A player never downloads all of it at once: the client requests
-files on demand, so the first world entry costs a few hundred MiB and the
+| Group | Load | Raw in packs | On the wire | Packs |
+| --- | --- | --- | --- | --- |
+| outdoor-world | manual (streamed by region) | 658 MiB | 390 MiB | 83 |
+| game-models | lazy | 616 MiB | 331 MiB | 13 |
+| mission-npc-vat | lazy | 288 MiB | 149 MiB | 44 |
+| equipment-models | lazy | 260 MiB | 151 MiB | 6 |
+| game-data | startup | 130 MiB | 124 MiB | 4 |
+| game-audio | manual | 129 MiB | 120 MiB | 3 |
+| mission-minimap | lazy | 101 MiB | 70 MiB | 3 |
+| world-textures | startup | 98 MiB | 52 MiB | 3 |
+| native-ui | startup | 97 MiB | 17 MiB | 3 |
+| mission-cos-models | lazy | 84 MiB | 45 MiB | 2 |
+| map-tiles | startup | 68 MiB | 54 MiB | 2 |
+| particle-textures | startup | 25 MiB | 6 MiB | 1 |
+| game-images | startup | 11 MiB | 3 MiB | 1 |
+| ui-icons | startup | 9 MiB | 4 MiB | 2 |
+| title-crowd-vat | lazy | 4 MiB | 2 MiB | 1 |
+| hwan-models, developer-labs | lazy, manual | under 1 MiB | under 1 MiB | 2 |
+| **Total** | | **2.52 GiB** | **1.48 GiB** | **173** |
+
+"On the wire" is the packs' size: members are compressed inside them. A player
+never downloads all of it at once: the client requests files on demand, and the
 world streams as the player moves. "Load" is the group's intent label in
 the manifest; the client does not preload a group because of it.
 
-Why the raw total exceeds the original:
+What the sizes come from:
 
-- **Images that were DXT in the original are shipped as PNG.** A PNG of a
-  decoded DXT1 texture is 1.7 to 2.6 times the original block data
-  (minimap tiles: 268 MiB of PNG from 104 MiB of DXT1; outdoor object
-  textures: 213 MiB from 125 MiB). Images whose original was uncompressed
-  RGBA (icons, most UI) are smaller as PNG.
+- **Archive images ship as the original's compressed blocks.** Since asset
+  schema 6 (#5301, #5302) every image from a client archive is published as a
+  `.texture` container; only images the build draws itself (portraits, stitched
+  pages, masks, the cursor) are PNG. The 2026-10-08 build, which still shipped
+  PNG, came to 2.84 GiB raw and 2.04 GiB on the wire.
 - **Outdoor region records are JSON**, gzip-compressed inside the packs
   (about 18% of the JSON). The original binary map files are smaller: a
   region's terrain is about 74 KiB gzipped, against 37 KiB for its gzipped
@@ -95,15 +103,12 @@ Why the raw total exceeds the original:
   421,141 bytes gzipped). Every reader (client, server water surface,
   region index) takes the top-level rows when the list is absent, so the
   data needs no client release.
-- **Leftovers of older builds were still packed** (for example tile2d
-  PNGs next to the `.texture` files that replaced them). The publication
-  ledger exists to stop this; see below.
+- **Leftovers of older builds are kept out** by the publication ledger; see
+  below.
 - **The host serves packs uncompressed, and must.** A ranged read cannot use
   HTTP `Content-Encoding` (the range would apply to the compressed bytes),
   so compression is part of our own pack format (SROPACK2, below). Never
   configure the web server to encode `application/octet-stream`.
-
-[Planned work](#planned-work) lists the measured fixes.
 
 ## The public tree and its owners
 
@@ -439,13 +444,15 @@ All reads happen in the asset worker
    older single cache `sro-next-verified-v1` when the browser still has it,
    and that copy moves; the older cache is deleted 14 days after its first
    open, or when the origin refuses a write for quota.
-2. **A resident pack** already in memory (up to 128 MiB of whole packs).
+2. **A resident pack** already in memory (up to 32 MiB of whole packs).
 3. **The pack**:
    - a pack of at most 4 MiB is fetched whole, verified and kept;
    - a larger pack is read by HTTP Range. `packs/blocks.ts` groups adjacent
      members into reads of at most 1 MiB, never splitting a member, with at
-     most four reads in flight and a 64 MiB block cache. The header is read
-     first (also by range) and must agree with the manifest.
+     most four reads in flight and a 64 MiB block cache. A device that
+     reports less than 4 GiB of memory, or reports none (Safari), reads
+     256 KiB blocks and keeps 16 MiB. The header is read first (also by
+     range) and must agree with the manifest.
    A stored member is decoded with `DecompressionStream("gzip")`, bounded
    by its declared length.
 4. **A loose file**, for development trees that are not packed.
@@ -475,7 +482,7 @@ So on most machines the whole game stays local and a player who explores
 never downloads an area twice. Beyond the budget, files no admitted
 manifest names (an older release's) leave first, then the rest least
 recently used first, except the files of the startup groups (`native-ui`,
-`game-images`, `game-data`, whose packs the manifest marks `load: startup`):
+`game-data` and every other group the manifest marks `load: startup`):
 those are never evicted, so the next start never waits for them. Which
 files those are comes from the manifest the worker admitted
 (`setStartup`), not from anything an older release stored: a file the new
@@ -553,15 +560,3 @@ together.
 | A live folder was archived | Its builder writes or skips without claiming and nothing names the files. Fix the builder as above and restore the files from `<build state>/cache/generated-artifacts-archive/<day>/unclaimed-public-asset/`. |
 | The packager says "files the current pipeline did not produce" | Run `pnpm assets build full`, then `pnpm assets ledger`. |
 | Another build "holds the generated-assets lock" | `pnpm assets lock` shows the holder. Builds refuse rather than corrupt the shared tree. |
-
-## Planned work
-
-Measured on the 2026-10-08 build. Each item ships with tests and a
-data release.
-
-| Change | Measured effect |
-| --- | --- |
-| Original DXT blocks (`.texture`) instead of PNG for minimap, outdoor object textures and tile2d | minimap about 269 → 70 MiB; outdoor textures about 213 → 85 MiB; 4-8× less GPU memory |
-
-Target: a full download of about 1.1 GiB instead of 2.04 GiB, with no
-visual change.
