@@ -2492,6 +2492,36 @@ test("modal admission retires a captured System title drag before its handler ru
 	}
 });
 
+test("a drag still captured when its window closes does not move it", () => {
+	for ( const panel of [ "System", "Party Matching" ] ) {
+		const f = uiFixture(), id = "window-drag:" + panel;
+		const open = { kind: "activate", id: "open-window:" + panel };
+		let now = 0, scene;
+		const settle = () => {
+			for ( let i = 0; i < 12; i++ ) scene = f.ui.step( f.state, now += 100 ) ?? scene;
+			return scene.controls.find( c => c.id === id )?.rect;
+		};
+		try {
+			settle();
+			f.ui.event( open );
+			const start = settle();
+			f.ui.event( { kind: "drag", id, dx: 24, dy: 18 } );
+			const placed = settle();
+			assert.deepEqual( placed, [ start[0] + 24, start[1] + 18, start[2], start[3] ], panel );
+			// Escape closes the window; its title is still published until the next step.
+			f.ui.event( { kind: "key", code: "Escape" } );
+			f.ui.event( { kind: "drag", id, dx: 60, dy: 40 } );
+			assert.equal( settle(), undefined, panel );
+			f.ui.event( open );
+			assert.deepEqual( settle(), placed, panel );
+			f.ui.event( { kind: "drag", id, dx: 5, dy: 0 } );
+			assert.equal( settle()[0], placed[0] + 5, panel + " drags again once drawn" );
+		} finally {
+			f.dispose();
+		}
+	}
+});
+
 test("System menu render clamps a stored corner back on screen when the viewport shrinks", () => {
 	const f = uiFixture();
 	try {

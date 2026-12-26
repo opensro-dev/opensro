@@ -3615,6 +3615,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		const wasOpen = !!panel, previousPanel = panel;
 		panel = next;
+		windowPlacement.retire( "window-drag:" + previousPanel );
 		if ( isMainPopupPage( next ) ) mainPopupHud.remember( next );
 		// Enter hooks are shared by sidebar, menu, keyboard and contextual links.
 		if ( next === "Experimental" ) experimental.open();
@@ -11431,6 +11432,7 @@ export function createUi( ports: UiPorts ) {
 			// Retired controls must not keep a captured drag alive behind a modal.
 			if (
 				event.kind === "drag" && (event.id === "npc-drag" || event.id.startsWith( "window-drag:" )) &&
+				windowPlacement.takesDrag( event.id ) &&
 				windowPlacement.drag( event.id, event.dx, event.dy )
 			) {
 				dirty = true;

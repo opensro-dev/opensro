@@ -44,6 +44,8 @@ createWindowPlacement
 */
 export function createWindowPlacement() {
 	const frames = new Map<string, { rect: UiRect; viewport: readonly [number, number]; }>();
+	// Closed since they were last drawn: a drag still captured moves nothing.
+	const retired = new Set<string>();
 	const consumedOrigins = new Set<RememberedWindow>();
 	let saved: WindowPositions | null = null;
 	let session: { width: number; height: number; windows: PlacedWindows; } | null = null;
@@ -176,6 +178,7 @@ export function createWindowPlacement() {
 				rect = clamp( rect, w, h );
 			}
 			frames.set( id, { rect, viewport: [ w, h ] } );
+			retired.delete( id );
 			return [ Math.floor( rect[0] ), Math.floor( rect[1] ), rect[2], rect[3] ];
 		},
 		/*
@@ -191,6 +194,28 @@ export function createWindowPlacement() {
 				...entry.viewport
 			);
 			return true;
+		},
+		/*
+		================
+		retire
+
+		The window closed. Its title control stays published until the next
+		frame, so a drag can still arrive; the origin must not follow it.
+		================
+		*/
+		retire( id: string ) {
+			retired.add( id );
+		},
+		/*
+		================
+		takesDrag
+
+		Whether the pointer may move the window: not while it is closed. A
+		window that corrects its own origin as it opens calls drag directly.
+		================
+		*/
+		takesDrag( id: string ) {
+			return !retired.has( id );
 		},
 		/*
 		================
@@ -217,6 +242,7 @@ export function createWindowPlacement() {
 		*/
 		reset() {
 			frames.clear();
+			retired.clear();
 			consumedOrigins.clear();
 		},
 		/*
