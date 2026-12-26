@@ -15,7 +15,7 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readServedBytes, uiFixture } from "../helpers/ui-fixture.mjs";
+import { fontAtlas, readServedBytes, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
 const STEPS = 80;
@@ -355,7 +355,8 @@ test("with the v1.696 interface the window draws the authored reputation layout"
 	assert.ok( f.hasText( "sanctum of Atonement / sanctum of punishment" ) );
 	assert.ok( f.hasText( "Hunter Guild" ) );
 	assert.ok( f.hasText( "400pt" ) );
-	const fills = defined( f.scenes.at( -1 ) ).quads.filter( quad => quad.texture.includes( "_grad_gage." ) );
+	const quads = defined( f.scenes.at( -1 ) ).quads;
+	const fills = quads.filter( quad => quad.texture.includes( "_grad_gage." ) );
 	assert.deepEqual( fills.map( quad => quad.texture.match( /com_(\w+)_grad_gage/ )?.[1] ), [
 		"orange",
 		"green",
@@ -363,9 +364,21 @@ test("with the v1.696 interface the window draws the authored reputation layout"
 		"green"
 	], "each slot draws the orange art, then the green over its share" );
 	const [orange, green, , second] = fills;
-	assert.deepEqual( [ orange.rect[2], green.rect[2], second.rect[2] ].map( Math.round ), [ 302, 272, 30 ] );
-	assert.deepEqual( [ orange.uv, green.uv ], [ [ 0, 0, 1, 1 ], [ 0, 0, .9, 1 ] ] );
+	assert.deepEqual( [ orange.rect[2], green.rect[2], second.rect[2] ], [ 302, 271, 30 ] );
+	assert.deepEqual( [ orange.uv, green.uv ], [ [ 0, 0, 1, 1 ], [ 0, 0, 271 / 302, 1 ] ] );
 	for ( const quad of fills ) assert.deepEqual( quad.color, [ 1, 1, 1, 1 ], "neither art is tinted" );
+	// The frame's unset authored text is transparent, so only visible ink counts.
+	for ( const slot of [ 0, 1 ] ) {
+		const [x, y, width, height] = fills[slot * 2].rect, last = quads.indexOf( fills[slot * 2 + 1] );
+		const ink = quads.flatMap( ( quad, i ) =>
+			quad.texture === fontAtlas.image && quad.color[3] > 0 && quad.rect[0] >= x && quad.rect[0] < x + width &&
+				quad.rect[1] >= y - 2 && quad.rect[1] < y + height ?
+				[ { i, left: quad.rect[0] < x + width / 2 } ] :
+				[]
+		);
+		assert.ok( ink.some( glyph => glyph.left ) && ink.some( glyph => !glyph.left ), "both totals are written" );
+		assert.ok( ink.every( glyph => glyph.i > last ), "the totals stand over the gauge, not under it" );
+	}
 });
 
 test("no request is sent while the Experimental row is off", t => {

@@ -6340,14 +6340,6 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/temple-reputation-window.ts",
-			"provider": "src/engine/runtime/ui/resources/resources.ts",
-			"functions": [
-				"has"
-			],
-			"reason": "The temple window draws its split gauges only while the gauge art is resident."
-		},
-		{
-			"consumer": "src/engine/runtime/ui/hud/temple-reputation-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
 				"quads"

@@ -13,7 +13,8 @@ replaces it, and a hidden control hides its whole subtree.
 
 Nine-piece frames draw through foundation's frame ring; root textures draw
 as images when no frame is named, and image quads can use UV sub-rectangles.
-Tiles repeat, gauges clip their art, bars use left/mid/right pieces, tabs
+Tiles repeat, gauges clip their art (a two-sided one over its second
+art), bars use left/mid/right pieces, tabs
 and radios select faces, 2DAni uses owner-driven frames, and CNIFWnd draws
 its frame ring. Text keys resolve through the optional caller lookup.
 Buttons and checkboxes retain their existing interaction and face rules.
@@ -174,6 +175,18 @@ function drawGauge( draw: LayoutImageDraw, ratio: number ) {
 }
 /*
 ================
+drawBothSidesGauge
+
+CNIFBothSidesGauge (v1.696 client 0x541c70): the second art over the whole
+gauge, untinted, then the control's own art over its share.
+================
+*/
+function drawBothSidesGauge( draw: ControlDraw ) {
+	layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.gaugeBack ?? "", draw.images ), null );
+	drawGauge( draw, draw.gauge );
+}
+/*
+================
 drawBar
 
 CNIFBarWnd 0x538330 resolves the left, middle and right pieces.
@@ -263,6 +276,7 @@ export interface ResLayoutWindow {
 	setStates( key: string, states: ButtonStates | null ): void;
 	setChecked( key: string, checked: boolean ): void;
 	setGauge( key: string, ratio: number ): void;
+	setGaugeBack( key: string, texture: string ): void;
 	setFrame( key: string, n: number ): void;
 	setId( key: string, id: string ): void;
 	setLabel( key: string, label: string | null ): void;
@@ -288,6 +302,7 @@ interface WindowState {
 	readonly text: TextLookup | undefined;
 	readonly uvs: Map<string, readonly [number, number, number, number]>;
 	readonly gauges: Map<string, number>;
+	readonly gaugeBacks: Map<string, string>;
 	readonly frames: Map<string, number>;
 	readonly hidden: Map<string, boolean>;
 	readonly shifts: Map<string, readonly [number, number]>;
@@ -320,6 +335,8 @@ interface ControlDraw extends LayoutImageDraw {
 	readonly override: string | undefined;
 	readonly checked: boolean;
 	readonly gauge: number;
+	// A two-sided gauge's second art, which the layout does not name.
+	readonly gaugeBack: string | undefined;
 	readonly animationFrame: number;
 	readonly overlay: ButtonStates | null | undefined;
 	readonly ownerText: string | null | undefined;
@@ -343,6 +360,7 @@ function newWindowState( layout: ResLayout, text: TextLookup | undefined ): Wind
 		text,
 		uvs,
 		gauges: new Map(),
+		gaugeBacks: new Map(),
 		frames: new Map(),
 		hidden: new Map(),
 		shifts: new Map(),
@@ -422,6 +440,7 @@ function controlDraw(
 		override,
 		checked: state.checked.get( key ) === true,
 		gauge: state.gauges.get( key ) ?? 0,
+		gaugeBack: state.gaugeBacks.get( key ),
 		animationFrame: state.frames.get( key ) ?? FIRST_ANIMATION_FRAME,
 		overlay: state.overlays.get( key ),
 		ownerText: state.texts.get( key ),
@@ -701,6 +720,9 @@ function drawControl( draw: ControlDraw ) {
 		case RES_LAYOUT_TYPE_GAUGE:
 			drawGauge( draw, draw.gauge );
 			return pushHit( draw );
+		case RES_LAYOUT_TYPE_BOTH_SIDES_GAUGE:
+			drawBothSidesGauge( draw );
+			return pushHit( draw );
 		case RES_LAYOUT_TYPE_BAR:
 			drawBar( draw );
 			return pushHit( draw );
@@ -770,6 +792,9 @@ export function createResLayoutWindow(
 		},
 		setGauge( key, ratio ) {
 			state.gauges.set( key, ratio );
+		},
+		setGaugeBack( key, texture ) {
+			state.gaugeBacks.set( key, texture );
 		},
 		setFrame( key, n ) {
 			state.frames.set( key, n );

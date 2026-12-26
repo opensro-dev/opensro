@@ -27,7 +27,6 @@ import {
 	templeZoneText
 } from "@/engine/foundation/gameplay/temple-reputation";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
-import { resLayoutImagePath } from "@/engine/foundation/ui/res-layout";
 import type { ResLayoutWindow } from "../res-layout/res-layout";
 import type { V1696Windows } from "./v1696-windows";
 
@@ -44,8 +43,8 @@ const SLOT_KEYS = [ "4", "20" ] as const;
 const SLOT_ZONE = "/6", SLOT_UNION = "/7", SLOT_STATE = "/8", SLOT_TIME = "/9";
 const SLOT_ENTERING = "/10", SLOT_PERIOD_CAPTION = "/11", SLOT_PERIOD = "/12";
 const SLOT_GAUGE = "/14", SLOT_HUNTER = "/18", SLOT_ROBBER = "/19";
-// The two gauge arts the native slot init loads (client 0xe564a7).
-const GREEN_GAGE = "interface/ifcommon/com_green_grad_gage.ddj";
+// The gauge's second art; the layout names only the green one, and the
+// native slot init loads this one itself (client 0xe56505).
 const ORANGE_GAGE = "interface/ifcommon/com_orange_grad_gage.ddj";
 // The v1.150 fallback bar's plain fills, close to the two arts.
 const GREEN_TINT: readonly [number, number, number, number] = [ .2, .78, .25, 1 ];
@@ -94,20 +93,6 @@ export interface TempleReputationInput {
 
 /*
 ================
-TempleView
-
-The per-frame draw context for one window instance.
-================
-*/
-interface TempleView {
-	readonly frame: UiFrame;
-	readonly input: TempleReputationInput;
-	readonly window: ResLayoutWindow;
-	readonly rect: UiRect;
-}
-
-/*
-================
 areaAt
 
 The feed's row for one slot in the window's order (Anubis then Haroeris).
@@ -116,18 +101,6 @@ The feed's row for one slot in the window's order (Anubis then Haroeris).
 function areaAt( feed: TempleReputationFeed | null, index: number ): TempleReputationArea | null {
 	if ( !feed ) return null;
 	return index === 0 ? feed.anubis : feed.haroeris;
-}
-
-/*
-================
-placedRect
-
-A control's screen rectangle inside the placed layout window.
-================
-*/
-function placedRect( view: TempleView, key: string ): UiRect {
-	const r = view.window.control( key )!.rect, root = view.window.layout.root.rect;
-	return [ view.rect[0] + r[0] - root[0], view.rect[1] + r[1] - root[1], r[2], r[3] ];
 }
 
 /*
@@ -145,17 +118,18 @@ function bracket( copy: ( key: string ) => string, key: string ): string {
 ================
 configureSlot
 
-Arms one slot's statics with the row's words and hides its authored
-single-colour gauge (painted by drawSlotGauge instead).
+Arms one slot's statics with the row's words and its two-sided gauge with
+the Trader/Hunter share; the layout draws the totals over the gauge.
 ================
 */
-function configureSlot( view: TempleView, index: number, slot: string ) {
-	const win = view.window, input = view.input, area = areaAt( input.feed, index );
+function configureSlot( win: ResLayoutWindow, input: TempleReputationInput, index: number, slot: string ) {
+	const area = areaAt( input.feed, index );
 	win.setText( slot + SLOT_ZONE, templeZoneText( index as 0 | 1, input.copy ) );
 	win.setText( slot + SLOT_UNION, bracket( input.copy, "UIIT_STT_EGYPT_SHRINE_ENTRANCE_UNION" ) );
 	win.setText( slot + SLOT_TIME, bracket( input.copy, "UIIT_STT_EGYPT_SHRINE_ENTRANCE_TIME" ) );
 	win.setText( slot + SLOT_PERIOD_CAPTION, bracket( input.copy, "UIIT_STT_EGYPT_SHRINE_REPUTATION_PERIOD" ) );
-	win.hide( slot + SLOT_GAUGE );
+	win.show( slot + SLOT_GAUGE, area !== null );
+	win.setGaugeBack( slot + SLOT_GAUGE, ORANGE_GAGE );
 	if ( !area ) {
 		for ( const key of [ SLOT_STATE, SLOT_ENTERING, SLOT_PERIOD, SLOT_HUNTER, SLOT_ROBBER ] ) {
 			win.setText( slot + key, "" );
@@ -167,42 +141,7 @@ function configureSlot( view: TempleView, index: number, slot: string ) {
 	win.setText( slot + SLOT_PERIOD, templePeriodText( area ) );
 	win.setText( slot + SLOT_HUNTER, templeTotalText( area.hunter ) );
 	win.setText( slot + SLOT_ROBBER, templeTotalText( area.robber ) );
-}
-
-/*
-================
-gaugeFill
-
-One gauge art over the left `share` of the gauge, clipped, not squeezed.
-================
-*/
-function gaugeFill( view: TempleView, rect: UiRect, art: string, share: number ) {
-	const frame = view.frame, path = resLayoutImagePath( art, view.input.windows.images() );
-	frame.paths.push( path );
-	if ( !frame.resources.has( path ) ) return;
-	frame.quads.push( {
-		rect: [ rect[0], rect[1], rect[2] * share, rect[3] ],
-		texture: path,
-		uv: [ 0, 0, share, 1 ],
-		color: frame.white,
-		clip: frame.full
-	} );
-}
-
-/*
-================
-drawSlotGauge
-
-CNIFBothSidesGauge (client 0x541c70): the orange (Robber) art over the whole
-gauge, then the green (Trader/Hunter) art over its share. Neither is tinted.
-================
-*/
-function drawSlotGauge( view: TempleView, index: number, slot: string ) {
-	const area = areaAt( view.input.feed, index );
-	if ( !area ) return;
-	const rect = placedRect( view, slot + SLOT_GAUGE );
-	gaugeFill( view, rect, ORANGE_GAGE, 1 );
-	gaugeFill( view, rect, GREEN_GAGE, templeGaugeRatio( area ) );
+	win.setGauge( slot + SLOT_GAUGE, templeGaugeRatio( area ) );
 }
 
 /*
@@ -234,16 +173,14 @@ function drawWaiting( frame: UiFrame, rect: UiRect ) {
 ================
 drawLater
 
-The v1.696 layout window: both slots' statics, the split gauges, the
+The v1.696 layout window: both slots' statics and split gauges, the
 close control and the waiting line when no feed has landed.
 ================
 */
 function drawLater( frame: UiFrame, input: TempleReputationInput, window: ResLayoutWindow ) {
 	const rect = input.windows.place( frame, "v1696-temple-reputation", window.layout );
-	const view: TempleView = { frame, input, window, rect };
-	for ( const [index, slot] of SLOT_KEYS.entries() ) configureSlot( view, index, slot );
+	for ( const [index, slot] of SLOT_KEYS.entries() ) configureSlot( window, input, index, slot );
 	window.draw( frame, rect[0], rect[1] );
-	for ( const [index, slot] of SLOT_KEYS.entries() ) drawSlotGauge( view, index, slot );
 	if ( !input.feed ) drawWaiting( frame, rect );
 	input.paint.closeButton( frame, rect[0] + rect[2] - 26, rect[1] + 10, panelCloseId( TEMPLE_REPUTATION_PANEL ) );
 }
