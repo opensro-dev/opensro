@@ -291,7 +291,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/frame/draw.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
-			"functions": ["has"]
+			"functions": ["has", "size"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/item-slot.ts",
