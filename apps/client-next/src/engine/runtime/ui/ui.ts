@@ -192,7 +192,6 @@ import {
 	WITHDRAWAL_SKILL_FRAME_HEIGHT
 } from "./hud/withdrawal";
 import { isRestorationPotion } from "@/engine/foundation/gameplay/withdrawal";
-import { playerInfoJob } from "@/engine/foundation/gameplay/player-info-job";
 import { MALL_NOTIFY_HEIGHT, MALL_NOTIFY_WIDTH, mallNotifyOrigin } from "@/engine/foundation/ui/mall-notify";
 import {
 	EVENT_INTERFACE_HEIGHT,
@@ -489,6 +488,7 @@ import { createQuestDetailsHud, questQuestionKey } from "./hud/quest-details-hud
 import { drawQuestDetailsWindow, type QuestDetailsPaint } from "./hud/quest-details-window";
 import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
+import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
@@ -1011,7 +1011,6 @@ import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/found
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
-import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
@@ -2935,6 +2934,7 @@ export function createUi( ports: UiPorts ) {
 		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
+		authoredChrome: ( frame, spec ) => frameDraw.authoredChrome( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
 		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
 		authoredButton: ( frame, spec ) => frameDraw.authoredButton( frame, spec ),
@@ -16988,99 +16988,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 				}
 				if ( panel === "Character" && hudData ) {
-					const admission = beginWindow(),
-						popup = popupGeometry( "Character" ),
-						[px, py] = popup.frame,
-						[ox, oy] = popup.pane,
-						layout = hudData.windows.ifplayerinfo_trijob2!;
+					const admission = beginWindow(), popup = popupGeometry( "Character" );
+					const level = game?.progression?.level ?? character?.level;
 					mainPopup( "Character", popup );
-					const p = game?.progression,
-						level = p?.level ?? character?.level,
-						stats = p?.stats,
-						values: Record<string, string> = {
-							GDR_PI_TEXT_LEVEL: level === undefined ?
-								"" :
-								hudCopy( "UIIT_STT_LV_LEVEL" ).replace( "%d", String( level ) ),
-							GDR_PI_TEXT_CURXP2: p?.experience ?? "",
-							GDR_PI_TEXT_NEXTXP2: level === undefined ? "" : levels.get( level )?.[0] ?? "",
-							GDR_PI_TEXT_STAT2: p?.statPoints === undefined ? "" : String( p.statPoints ),
-							GDR_PI_TEXT_STRENGTH_DAT: stats ? String( stats.strength ) : "",
-							GDR_PI_TEXT_INTELLECT_DAT: stats ? String( stats.intellect ) : "",
-							GDR_PI_TEXT_HP_DAT: stats && local?.hp !== undefined ?
-								Math.min( local.hp, stats.maxHp ) + " / " + stats.maxHp :
-								"",
-							GDR_PI_TEXT_MP_DAT: stats && local?.mp !== undefined ?
-								Math.min( local.mp, stats.maxMp ) + " / " + stats.maxMp :
-								""
-						};
-					// 59FFA0: the native empty job/academy branches explicitly publish these values.
-					const academySelf = game?.academy?.members?.find( m => m.id === game.academy?.localMemberId );
-					values.GDR_PI_HONOR_DATA = game?.academy?.member ?
-						(academySelf ? String( academySelf.honor ) : "") :
-						hudCopy( "UIIT_STT_TC_CAMP_NOT_JOIN" );
-					// 59FFA0's job block: alias, icon, grade title, grade and experience.
-					const job = playerInfoJob(
-						game?.job ?? noJob(),
-						next.entities.find( e => e.gid === game?.localGid )?.countryByte9c,
-						hudData.jobExpThresholds,
-						hudCopy
-					);
-					values.GDR_PI_JOB_ALIAS = job.alias;
-					values.GDR_PI_JOB_TITLE = job.title;
-					values.GDR_PI_JOB_GRADE = job.grade;
-					values.GDR_PI_JOB_EXP = job.exp;
-					if ( stats && level !== undefined ) {
-						const v = playerAbilityValues( stats, level );
-						for (
-							const key of [ "PHYATT", "PHYDEF", "PHYBAL", "HIT", "MAGATT", "MAGDEF", "MAGBAL", "PARRY" ]
-						) values["GDR_PI_TEXT_" + key + "_DAT"] = v[(key + "DAT") as keyof typeof v] ?? "";
-					}
-					for ( const node of authoredPaintOrder( layout ) ) {
-						authoredChrome( node, ox, oy );
-						if ( node.id === 1 ) {
-							quads.push(
-								...text.quads(
-									next.session?.character ?? "",
-									[ ox + 10, oy + 7, 344, 12 ],
-									full,
-									white,
-									{ hAlign: 1, vAlign: 0 }
-								)
-							);
-						}
-						if ( node.name in values ) authoredText( node, ox, oy, values[node.name]! );
-						if ( node.id === 71 && job.icon ) {
-							authoredImage(
-								{ ...node, uv: [ 0, 0, 1, 1 ] },
-								ox,
-								oy,
-								nativeImage( "Media/interface/ifcommon/" + job.icon + ".ddj" )
-							);
-						}
-						if ( node.id === 74 ) authoredImage( node, ox, oy, undefined, job.fraction );
-						if ( node.type === "CIFGauge" && node.id !== 74 ) {
-							const hp = node.id === 20,
-								max = hp ? stats?.maxHp : stats?.maxMp,
-								current = hp ? local?.hp : local?.mp;
-							authoredImage(
-								node,
-								ox,
-								oy,
-								undefined,
-								max && current !== undefined ? Math.max( 0, Math.min( 1, current / max ) ) : 0
-							);
-						}
-						if ( node.type === "CIFButton" ) {
-							authoredButton(
-								node,
-								ox,
-								oy,
-								node.id === 14 ? "stat-str" : "stat-int",
-								hudCopy( node.id === 14 ? "PARAM_STR" : "PARAM_INT" ),
-								(p?.statPoints ?? 0) === 0
-							);
-						}
-					}
+					drawCharacterPage( drawFrame, winDraw, {
+						page: hudData.windows.ifplayerinfo_trijob2!,
+						pane: popup.pane,
+						name: next.session?.character ?? "",
+						game,
+						vitals: local,
+						level,
+						nextExperience: level === undefined ? "" : levels.get( level )?.[0] ?? "",
+						country: next.entities.find( e => e.gid === game?.localGid )?.countryByte9c
+					} );
 					endWindow( admission );
 				}
 				if ( panel === "Academy" && hudData ) {
