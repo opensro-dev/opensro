@@ -308,7 +308,14 @@ the page's chrome, and its statics and buttons with live values.
 export interface AuthoredWindowPaint {
 	beginWindow( frame: UiAuthoredFrame ): UiWindowMark;
 	endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string ): void;
-	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; } ): UiRect;
+	windowOrigin(
+		frame: UiAuthoredFrame,
+		spec: {
+			name: string;
+			initial: UiRect;
+			options?: { drag?: UiRect; nativeExtent?: readonly [number, number]; };
+		}
+	): UiRect;
 	nativeFrame(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; px: number; py: number; caption: string; closeId: CloseControlId; }
@@ -361,11 +368,12 @@ export interface AuthoredArtPaint extends AuthoredWindowPaint {
 ================
 AuthoredControlPaint
 
-An authored window that also draws a button by its texture alone and the
-page arrows.
+An authored window that also draws one control's own art, a button by its
+texture alone and the page arrows.
 ================
 */
 export interface AuthoredControlPaint extends AuthoredArtPaint {
+	authoredChrome( frame: UiAuthoredFrame, spec: { node: AuthoredControl; ox: number; oy: number; } ): void;
 	authoredButton(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; ox: number; oy: number; id: string; label: string; disabled?: boolean; }
@@ -382,6 +390,23 @@ export interface AuthoredControlPaint extends AuthoredArtPaint {
 			pages: number;
 		}
 	): void;
+}
+
+/*
+================
+AuthoredFormPaint
+
+An authored window with a form in it: closed drop-down boxes, the plain
+fills behind their open lists, and the common close button.
+================
+*/
+export interface AuthoredFormPaint extends AuthoredControlPaint {
+	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; } ): void;
+	comboBox(
+		frame: UiAuthoredFrame,
+		spec: { r: UiRect; id: string; label: string; value: string; disabled?: boolean; }
+	): void;
+	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
 }
 
 /*

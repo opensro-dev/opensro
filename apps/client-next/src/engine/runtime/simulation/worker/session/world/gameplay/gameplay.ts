@@ -190,6 +190,7 @@ import {
 	partyMatchCompletionNotice,
 	partyMatchDeleteNotice,
 	partyMatchNoResultNotice,
+	partyMatchOvertaken,
 	partyMatchPacket,
 	partyMatchRegisterNotice,
 	partyMatchRequest,
@@ -4738,6 +4739,7 @@ state here before a command can claim a native wire conversation.
 			// that publishes the switch answers, so nothing is sent without it.
 			if ( command.kind === "party-match-card" || command.kind === "party-match-card-close" ) {
 				if ( command.kind === "party-match-card" && !v1696SocialRule ) return null;
+				if ( partyMatchOvertaken( partyMatching, command ) ) return null;
 				const next = partyMatchCardRequest( partyMatching, command );
 				if ( next.frame ) send( next.frame );
 				partyMatching = next.state;
@@ -4754,12 +4756,7 @@ state here before a command can claim a native wire conversation.
 					(command.kind === "party-match-register" || command.kind === "party-match-modify") &&
 					!partyPurposeAllowed( partyActiveJob( inventory.state().inventory ), command.registration.purpose )
 				) return null;
-				// Expiry or a replacement request may win the worker queue race.
-				if (
-					command.kind === "party-match-answer" &&
-					(!partyMatching.request || partyMatching.request.a !== command.a ||
-						partyMatching.request.b !== command.b)
-				) return null;
+				if ( partyMatchOvertaken( partyMatching, command ) ) return null;
 				// The register validator (6356A0): first match prints
 				// a type-4 line and nothing is sent. Modify skips it -
 				// a listing exists by construction there.

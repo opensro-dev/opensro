@@ -13,6 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ADMISSION_TIMEOUT_MS = 30000;
 
@@ -25,15 +26,17 @@ test( "quest details survive popup changes and own their close and abandon actio
 	page.on( "pageerror", error => errors.push( String( error ) ) );
 	try {
 		await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-		const fixture = await page.evaluateHandle( async () => {
+		const fixture = await page.evaluateHandle( async levelCap => {
 			const uiPath = "/src/engine/runtime/ui/ui.ts";
 			const assetsPath = "/src/engine/runtime/assets/assets.ts";
 			const rendererPath = "/src/engine/runtime/renderer/renderer.ts";
 			const platformPath = "/src/engine/runtime/platform/platform.ts";
+			const optionsPath = "/src/engine/foundation/ui/experimental-options.ts";
 			const { createUi } = await import( uiPath );
 			const { createAssets } = await import( assetsPath );
 			const { createRenderer } = await import( rendererPath );
 			const { createPlatform } = await import( platformPath );
+			const { experimentalOptions } = await import( optionsPath );
 			const skillData = await (await fetch( "/assets/data/skillUi.json" )).json();
 			// Match the shipped Smashing Series setup in ui.test.mjs: rank one
 			// learned, rank two (291) available for the real practice dialog.
@@ -55,6 +58,7 @@ test( "quest details survive popup changes and own their close and abandon actio
 			style.textContent = "body{overflow:hidden}canvas{display:block;width:100vw;height:100vh}";
 			document.head.append( style );
 			const renderer = createRenderer( canvas ), assets = createAssets();
+			assets.textureFeatures( await renderer.textureFeatures() );
 			const commands = [], worldClicks = [];
 			let semantics;
 			const ui = createUi( {
@@ -64,6 +68,11 @@ test( "quest details survive popup changes and own their close and abandon actio
 				texture: ( id, image ) => renderer.setUiTexture( id, image ),
 				base: location.origin,
 				apiBase: "https://fixture.invalid"
+			} );
+			// The original's fixed windows: a question covers the windows behind it.
+			ui.event( {
+				kind: "experimental-preferences",
+				value: experimentalOptions( { flexibleGameWindows: false } )
 			} );
 			const platform = createPlatform(
 				canvas,
@@ -89,6 +98,7 @@ test( "quest details survive popup changes and own their close and abandon actio
 					skills: skillData.skills.filter( row => row.mastery === 257 && row.level === 1 ).map( row =>
 						row.id
 					),
+					levelCap,
 					progression: {
 						level: 20,
 						skillPoints: 100,
@@ -169,7 +179,7 @@ test( "quest details survive popup changes and own their close and abandon actio
 					renderer.dispose();
 				}
 			};
-		} );
+		}, configuredLevelCap() );
 		/*
 		================
 		settle
@@ -208,41 +218,22 @@ test( "quest details survive popup changes and own their close and abandon actio
 		try {
 			await settle( [ "hotbar:1" ] );
 			await key( "KeyQ" );
-			await settle( [ "quest:3" ], [ "party-invite" ] );
+			await settle( [ "quest-list-content:3" ], [ "party-invite" ] );
 			await key( "KeyP" );
-			await settle( [ "party-invite" ], [ "quest:3", "quest-details-close" ] );
+			await settle( [ "party-invite" ], [ "quest-list-content:3", "quest-details-close" ] );
 
 			await key( "KeyQ" );
-			await settle( [ "quest:3" ] );
-			await page.locator( '[data-ui-id="quest:3"]' ).click();
+			await settle( [ "quest-list-content:3" ] );
+			await page.locator( '[data-ui-id="quest-list-content:3"]' ).click();
 			await settle( [ "quest-details-close" ] );
-			// Place details beneath the centered practice dialog with actual drag
-			// events; its controls must not survive on top of modal controls.
-			const initialDetails = await page.locator( '[data-ui-id="quest-detail-drag"]' ).boundingBox();
-			assert.ok( initialDetails );
-			await page.mouse.move( initialDetails.x + 40, initialDetails.y + 10 );
-			await page.mouse.down();
-			await page.mouse.move( 580, 330, { steps: 4 } );
-			await page.mouse.up();
-			await settle( [ "quest-details-close" ] );
+			// The practice box stands beside the open windows (#6420) and neither
+			// closes nor covers the details; a real click must reach its buttons.
 			await key( "KeyS" );
 			await settle( [ "skill-learn:291", "quest-details-close" ] );
-			const underPractice = await page.locator( '[data-ui-id="quest-detail-drag"]' ).boundingBox();
-			assert.ok( underPractice );
 			await page.locator( '[data-ui-id="skill-learn:291"]' ).click();
-			await settle( [ "skill-confirm-ok", "skill-confirm-cancel" ], [
-				"quest-details-close",
-				"quest-detail-drag",
-				"skill-learn:291"
-			] );
-			assert.equal( await page.locator( '[data-ui-id="quest-details-close"]' ).count(), 0 );
-			const cancel = await page.locator( '[data-ui-id="skill-confirm-cancel"]' ).boundingBox();
-			assert.ok( cancel );
-			const cancelPoint = [ cancel.x + cancel.width / 2, cancel.y + cancel.height / 2 ];
-			assert.ok( cancelPoint[0] > underPractice.x && cancelPoint[0] < underPractice.x + underPractice.width );
-			assert.ok( cancelPoint[1] > underPractice.y && cancelPoint[1] < underPractice.y + underPractice.height );
+			await settle( [ "skill-confirm-ok", "skill-confirm-cancel", "quest-details-close" ] );
 			const practice = await fixture.evaluate( owner => owner.draw() );
-			await page.mouse.click( cancelPoint[0], cancelPoint[1] );
+			await page.locator( '[data-ui-id="skill-confirm-cancel"]' ).click();
 			await settle( [ "skill-learn:291", "quest-details-close" ], [
 				"skill-confirm-ok",
 				"skill-confirm-cancel"
@@ -252,7 +243,7 @@ test( "quest details survive popup changes and own their close and abandon actio
 			assert.equal( cancelledPractice.worldClicks, practice.worldClicks );
 
 			await key( "KeyE" );
-			await settle( [ "party-match-next", "quest-details-close" ], [ "quest:3" ] );
+			await settle( [ "party-match-next", "quest-details-close" ], [ "quest-list-content:3" ] );
 			await key( "KeyE" );
 			await settle( [ "quest-details-close" ], [ "party-match-next" ] );
 			await key( "KeyE" );
@@ -284,8 +275,8 @@ test( "quest details survive popup changes and own their close and abandon actio
 			await page.locator( '[data-ui-id="quest-details-close"]' ).click();
 			await settle( [ "party-invite" ], [ "quest-details-close" ] );
 			await key( "KeyQ" );
-			await settle( [ "quest:3" ] );
-			await page.locator( '[data-ui-id="quest:3"]' ).click();
+			await settle( [ "quest-list-content:3" ] );
+			await page.locator( '[data-ui-id="quest-list-content:3"]' ).click();
 			await settle( [ "quest-details-close" ] );
 			await key( "KeyP" );
 			await settle( [ "party-invite", "quest-details-close" ] );
@@ -293,8 +284,8 @@ test( "quest details survive popup changes and own their close and abandon actio
 			await settle( [ "party-invite" ], [ "quest-details-close" ] );
 
 			await key( "KeyQ" );
-			await settle( [ "quest:3" ] );
-			await page.locator( '[data-ui-id="quest:3"]' ).click();
+			await settle( [ "quest-list-content:3" ] );
+			await page.locator( '[data-ui-id="quest-list-content:3"]' ).click();
 			await settle( [ "quest-details-close" ] );
 			await key( "KeyP" );
 			await settle( [ "party-invite", "quest-details-close" ] );
@@ -321,8 +312,8 @@ test( "quest details survive popup changes and own their close and abandon actio
 			await settle( [], [ "party-invite", "main-popup-drag", "quest-details-close" ] );
 
 			await key( "KeyQ" );
-			await settle( [ "quest:3" ] );
-			await page.locator( '[data-ui-id="quest:3"]' ).click();
+			await settle( [ "quest-list-content:3" ] );
+			await page.locator( '[data-ui-id="quest-list-content:3"]' ).click();
 			await settle( [ "quest-details-close" ] );
 			await key( "KeyP" );
 			await settle( [ "party-invite", "quest-details-close" ] );

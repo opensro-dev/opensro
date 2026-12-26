@@ -14,24 +14,9 @@ import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { tradeProgressLine } from "@/engine/foundation/gameplay/cos-trade-info";
 import { dealSums, tradeScale, tradeScaleRow, tradeTierScale } from "@/engine/foundation/gameplay/specialty-deal";
 import { type AuthoredControl, authoredRect } from "@/engine/foundation/ui/authored-layout";
-import type { AuthoredWindowPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredFormPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 type Color = UiQuad["color"];
-
-/*
-================
-SpecialtyDealPaint
-
-The frame primitives ui.ts lends this window.
-================
-*/
-export interface SpecialtyDealPaint extends AuthoredWindowPaint {
-	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: Color; } ): void;
-	comboBox(
-		frame: UiAuthoredFrame,
-		spec: { r: UiRect; id: string; label: string; value: string; disabled?: boolean; }
-	): void;
-}
 
 /*
 ================
@@ -119,7 +104,7 @@ rows 2 and 3). Port-only, not native (owner 2026-11-21: the default, no
 row): a list that would leave the window opens upward from the box.
 ================
 */
-function scaleList( frame: UiAuthoredFrame, draw: SpecialtyDealPaint, box: UiRect, bounds: UiRect, rows: number ) {
+function scaleList( frame: UiAuthoredFrame, draw: AuthoredFormPaint, box: UiRect, bounds: UiRect, rows: number ) {
 	const [left, top, width, boxHeight] = box, height = rows * LIST_ROW_HEIGHT;
 	const up = top + boxHeight + height > bounds[1] + bounds[3] && top - height >= bounds[1];
 	const list: UiRect = [ left, up ? top - height : top + boxHeight, width, height ];
@@ -139,7 +124,7 @@ function scaleList( frame: UiAuthoredFrame, draw: SpecialtyDealPaint, box: UiRec
 drawSpecialtyDeal
 ================
 */
-export function drawSpecialtyDeal( frame: UiAuthoredFrame, draw: SpecialtyDealPaint, view: SpecialtyDealView ) {
+export function drawSpecialtyDeal( frame: UiAuthoredFrame, draw: AuthoredFormPaint, view: SpecialtyDealView ) {
 	const layout = frame.hud?.windows.ifspecialtydeal, root = frame.hud?.root.GDR_SPECIALTY_DEAL;
 	if ( !layout || !root ) return;
 	const { deal, count, scale } = view, buying = deal.mode === "buy", nodes = Object.values( layout );

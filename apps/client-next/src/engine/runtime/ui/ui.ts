@@ -157,7 +157,6 @@ import {
 	type StorageMove
 } from "@/engine/foundation/gameplay/storage-room";
 import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
-import { partyMatchColumnCell } from "@/engine/foundation/ui/party-match-columns";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
 import { restoreSlotEntry } from "@/engine/foundation/gameplay/commerce";
@@ -192,7 +191,6 @@ import {
 	WITHDRAWAL_SKILL_FRAME_HEIGHT
 } from "./hud/withdrawal";
 import { isRestorationPotion } from "@/engine/foundation/gameplay/withdrawal";
-import { playerInfoJob } from "@/engine/foundation/gameplay/player-info-job";
 import { MALL_NOTIFY_HEIGHT, MALL_NOTIFY_WIDTH, mallNotifyOrigin } from "@/engine/foundation/ui/mall-notify";
 import {
 	EVENT_INTERFACE_HEIGHT,
@@ -219,8 +217,7 @@ import {
 	ACADEMY_KIND_GUARDIAN,
 	ACADEMY_KIND_STUDENT,
 	ACADEMY_OPEN_LEVEL,
-	academyJoinLabel,
-	academyRank
+	academyJoinLabel
 } from "@/engine/foundation/gameplay/academy";
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
@@ -273,13 +270,10 @@ import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engin
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { masteryTrainingReason, skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import {
-	ALCHEMY_BOX_TABS,
 	alchemyBoxSelection,
 	alchemyBoxTabMode,
-	alchemyBoxTip,
 	alchemyDisjointAll,
 	alchemySelection,
-	alchemySlotCapacity,
 	type AlchemyBoxTab,
 	WORN_SPIRIT_ALCHEMY_COPY,
 	WORN_SPIRIT_ALCHEMY_KEY,
@@ -321,7 +315,8 @@ import {
 } from "./hud/unique-banner";
 import { createQuestBanner, questBannerPaths } from "./hud/quest-banner";
 import { createQuestTimers } from "./hud/quest-timers";
-import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
+import { createQuestList } from "./hud/quest-list";
+import { drawQuestListWindow, drawQuestTracker } from "./hud/quest-list-window";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
@@ -341,7 +336,16 @@ import {
 	V1696_GUILD_VISIBLE_ROWS
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
-import { COMMUNITY_COUNT_IDS, communityCount, WHISPER_BLOCK_LIMIT } from "./hud/community-count";
+import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
+import {
+	BLOCK_LIST_ROWS,
+	BLOCK_LIST_TRACK,
+	BLOCK_NAME_ID,
+	BLOCK_NAME_LENGTH,
+	type BlockListPress,
+	createBlockListHud
+} from "./hud/block-list-hud";
+import { drawBlockListWindow } from "./hud/block-list-window";
 import {
 	V1696_BLOCK_SCROLL_TRACK,
 	V1696_BLOCK_VISIBLE_ROWS,
@@ -358,7 +362,8 @@ import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-wi
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
-import { drawQuestion, drawTabs, SOCKET_TAB_ID } from "./hud/alchemy-parts";
+import { SOCKET_TAB_ID } from "./hud/alchemy-parts";
+import { type AlchemyPaint, drawAlchemyWindow } from "./hud/alchemy-window";
 import { createSocketSkillHud } from "./hud/socket-skill-hud";
 import { drawLentSkill, drawLentSkillPlate, type LentSkillView } from "./hud/lent-skill-slot";
 import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
@@ -488,6 +493,8 @@ import { createQuestDetailsHud, questQuestionKey } from "./hud/quest-details-hud
 import { drawQuestDetailsWindow, type QuestDetailsPaint } from "./hud/quest-details-window";
 import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
+import { drawAcademyPage } from "./hud/academy-window";
+import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
@@ -584,13 +591,7 @@ import {
 	fortressProductionFactor,
 	fortressProductionMayOperate
 } from "@/engine/foundation/gameplay/fortress-production";
-import {
-	ALCHEMY_DESTROYED,
-	alchemyEffectAdditive,
-	alchemyEffectCell,
-	alchemyEffectTexture,
-	alchemyResultLines
-} from "@/engine/foundation/ui/alchemy-result";
+import { ALCHEMY_DESTROYED, alchemyEffectCell, alchemyResultLines } from "@/engine/foundation/ui/alchemy-result";
 import { createUnionHud } from "./hud/union-hud";
 import { createGuildWarHud } from "./hud/guild-war-hud";
 import { guildWarRequest, warScoreLimits, WAR_UNLIMITED } from "@/engine/foundation/gameplay/guild-war";
@@ -639,7 +640,9 @@ import { drawFortressProduction, type FortressProductionPaint } from "./hud/fort
 import { drawFortressSchedule } from "./hud/fortress-schedule-window";
 import { drawFortressTax, FORTRESS_TAX_RATE } from "./hud/fortress-tax-window";
 import { drawFortressWar } from "./hud/fortress-war-window";
-import { drawSpecialtyDeal, type SpecialtyDealPaint } from "./hud/specialty-deal-window";
+import { drawSpecialtyDeal } from "./hud/specialty-deal-window";
+import { createPartyMatchingHud } from "./hud/party-matching-hud";
+import { drawPartyMatchingWindow } from "./hud/party-matching-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
@@ -725,7 +728,6 @@ import { noticeText } from "@/engine/foundation/ui/notice-text";
 import {
 	ACADEMY_HONOR_PANEL,
 	ACADEMY_JUDGE_OPTIONS,
-	academyHonorBadge,
 	academyHonorHeadText,
 	academyHonorPage,
 	academyHonorPages,
@@ -801,7 +803,7 @@ import {
 	questObjectivePresentation,
 	offeredReward
 } from "@/engine/foundation/ui/quest-presentation";
-import { questHuntTarget, questTrackerPlacement } from "@/engine/foundation/ui/quest-list";
+import { questHuntTarget } from "@/engine/foundation/ui/quest-list";
 import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -814,16 +816,13 @@ import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel }
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import {
-	partySearchState,
-	partyMatchButtons,
-	partyMatchRows,
+	PARTY_PURPOSE_KEYS,
 	partyAutoCandidates,
 	partyActiveJob,
 	partyPurposeAllowed,
 	partyDefaultPurpose,
 	partyFormTitle,
-	PARTY_TITLE_MAX_LENGTH,
-	type PartyListing
+	PARTY_TITLE_MAX_LENGTH
 } from "@/engine/foundation/gameplay/party-matching";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { createSkillGauge, createGaugePresentation } from "./hud/progression-bars";
@@ -864,7 +863,6 @@ import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
-import { checkedNameError } from "@/engine/foundation/ui/character-create";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { type BoardOp, type WindowOp, windowOpPictures } from "@/engine/foundation/ui/window-ops";
@@ -883,7 +881,6 @@ import {
 	type BuffViewerState,
 	type SkillLookup
 } from "@/engine/foundation/ui/buff-viewer";
-import { matchingSlots } from "@/engine/foundation/ui/matching-slots";
 import {
 	BRIGHTNESS_STEP_DEFAULT,
 	brightnessStepKeys,
@@ -954,7 +951,6 @@ import {
 	riderBoardPosition,
 	overheadBoardVisible
 } from "@/engine/foundation/ui/name-visibility";
-import { chatBlocks, chatBlockError } from "@/engine/foundation/gameplay/chat-blocks";
 import { mallNoticeClosed, rememberMallNoticeClosed } from "@/engine/foundation/ui/mall-notice-memory";
 import {
 	gameOptionRows,
@@ -1010,7 +1006,6 @@ import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/found
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
-import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
@@ -1091,7 +1086,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { AuthoredControlPaint, CloseControlId, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
+import type { AuthoredFormPaint, CloseControlId, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -1302,11 +1297,7 @@ const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "Media/";
 // The com_button file and its faces (the BUTTON_FOCUS family below).
 const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
-// The Alchemy window's footprint: the 376x152 root and the tall pane under
-// it (GDR_ALCHEMYBOX, ifnewalchemybox), and its body control's id (#6206):
-// not "alchemy-", which a dropped bag item reads as the Alchemy slot.
-const ALCHEMY_WINDOW_WIDTH = 376, ALCHEMY_WINDOW_HEIGHT = 378;
-const ALCHEMY_BODY_ID = "window-body:Alchemy";
+// The Magic Pop roll borrows the reinforcement's prepare effect.
 const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
 	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
@@ -1395,25 +1386,12 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
 // The frame ring's part files, spelled by the native-image owner.
 const framePart = ( prefix: string ) => ( p: string ) => nativeImage( prefix + p + ".ddj" );
-const PARTY_MATCH_RANGE_SEPARATOR_ID = 43;
-const PARTY_MATCH_VISIBLE_ROWS = 12;
-// GDR_PARTYMATCH_SLOTLIST_DUMY (gil_shape, id 68): the header's end above
-// the scrollbar; the original draws its art without the "L" placeholder.
-const PARTY_MATCH_HEADER_CAP_ID = 68;
-// GDR_PARTYMATCH_SCROLL (id 26, x 743) runs beside the twelve slots
-// (y 144-421) in the original (org_ss/party_matching.png): a 16-pixel arrow
-// at each end and the thumb's track between them.
-const PARTY_MATCH_SCROLL_X = 743, PARTY_MATCH_SCROLL_TOP = 160, PARTY_MATCH_SCROLL_TRACK = 230;
 // The properties dialog (ifsetpartymode) lists Auto Share above Distribution
 // in both radio groups: row 0 sets the share bit, row 1 clears it.
 const PARTY_SETTING_ROW_SHARE = 0;
 // A labelled radio line: the 16 pixel box and the 100 wide caption band 20
 // pixels to its right (the shared tick box's 4 pixel gap).
 const PARTY_RADIO_LINE_WIDTH = 120;
-// 63D500 tints all eight slot children (ids 10-17, the MARK icon included)
-// 0xFF87E9FF for the own listing. Port-only, not native: members get the tint
-// on their leader's listing too.
-const PARTY_MATCH_CURRENT_COLOR: UiQuad["color"] = [ 135 / 255, 233 / 255, 1, 1 ];
 // The bug reporter (issue #90): its chat command and its Option window row.
 const BUG_COMMAND = /^\/bug(?:\s+|$)/i;
 const BUG_REPORTS_DISABLED = "Bug reports are disabled on this server.";
@@ -1667,9 +1645,9 @@ The frame primitives lent to the windows that draw from their own modules.
 type WindowPaints =
 	& MacroPaint
 	& StandingsPaint
-	& SpecialtyDealPaint
+	& AuthoredFormPaint
 	& FortressProductionPaint
-	& AuthoredControlPaint
+	& AlchemyPaint
 	& QuestDetailsPaint
 	& WindowOpsPaint;
 
@@ -1787,9 +1765,14 @@ export function createUi( ports: UiPorts ) {
 	let bindings = defaultInputOptions(), bindingDraft = bindings, bindingSelected = -1, bindingScroll = 0;
 	let sight: SightMode = 0, sightDraft: SightMode = 0;
 	let audioSaved = initialAudioOptions(), audioDraft = audioSaved;
-	let localBlocks: readonly string[] = [];
-	let blockTab: 0 | 1 = 0, blockOffset = 0, blockSelected = "", blockInput = "";
-	let blockDialog: "add" | "remove" | null = null;
+	const blockList = createBlockListHud( {
+		chat: () => view?.gameplay?.chat ?? null,
+		nameRules: () => hud.data()?.nameRules,
+		send: sendGameplay,
+		save: names => saveBlocks( names ),
+		notice: key => hudMessages.append( hud.data()?.strings[key] ?? "" ),
+		warn: line => hudMessages.append( line )
+	} );
 	// The Friends tab (CIFFriend, community panel member +0x7DC): the selected
 	// row's jid, the list scroll and the add/delete dialog.
 	let friendSelected = 0, friendOffset = 0, friendInput = "";
@@ -2708,21 +2691,15 @@ export function createUi( ports: UiPorts ) {
 		processPage = 0,
 		gachaWasVisible = false;
 	let selectedAction = 4000;
-	let partyMatchSelection = 0, partyMatchOffset = 0;
-	let partyMatchSort: keyof PartyListing = "id", partyMatchDescending = false;
-	let partySearch = partySearchState(), partyPurposeOpen = false;
+	const partyMatching = createPartyMatchingHud( {
+		listings: () => view?.gameplay?.partyMatching,
+		send: sendGameplay,
+		whisper: beginWhisper
+	} );
 	let partyProgressTick = -1;
 	let partyAuto = { purpose: 0, race: 2, exp: 0, item: 0 };
 	let partyDialog: "register" | "modify" | "delete" | "auto" | null = null,
 		partyForm = { purpose: 0, min: "1", max: String( NATIVE_LEVEL_CAP ), title: "" };
-	const partyPurposes = [
-		"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTCOMBAT",
-		"UIIT_STT_QUEST",
-		"UIIT_CTL_PARTYMATCH_PSEARCH_FIND_OBJECTTRADER",
-		"UIIT_CTL_PARTYMATCH_PSEARCH_FIND_OBJECTTHIEF",
-		"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTALL"
-	];
-	const partyListingPurposes = partyPurposes.slice( 0, 4 );
 	const planner = createTrainingHud( sendGameplay );
 	const questDetailsHud = createQuestDetailsHud( {
 		questState: refId => view?.gameplay?.quests?.find( quest => quest.refId === refId )?.u10,
@@ -2931,9 +2908,11 @@ export function createUi( ports: UiPorts ) {
 		button: ( frame, spec ) => frameDraw.button( frame, spec ),
 		rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
 		image: ( frame, spec ) => frameDraw.image( frame, spec ),
+		additiveImage: ( frame, spec ) => frameDraw.additiveImage( frame, spec.r, spec.path, spec.uv ),
 		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
+		authoredChrome: ( frame, spec ) => frameDraw.authoredChrome( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
 		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
 		authoredButton: ( frame, spec ) => frameDraw.authoredButton( frame, spec ),
@@ -3553,9 +3532,7 @@ export function createUi( ports: UiPorts ) {
 		if ( next !== ACADEMY_HONOR_PANEL ) academyHud.closeHonor();
 		// Leave hooks run only after admission. Never restore drafts or close a
 		// server workflow for a rejected switch or a repeated open/select action.
-		blockDialog = null;
-		blockSelected = "";
-		blockOffset = 0;
+		blockList.close();
 		friendDialog = null;
 		letterHud.closeDrafts();
 		petNameDialog = null;
@@ -3643,10 +3620,7 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "alchemy-open" } );
 		}
 		if ( next === "Party Matching" ) {
-			partyMatchSelection = 0;
-			if ( view?.gameplay?.partyMatching && !view.gameplay.partyMatching.pending ) {
-				sendGameplay( { kind: "party-match-page", page: 1 } );
-			}
+			partyMatching.open();
 		}
 		if ( next === "Academy Matching" ) {
 			academySelection = 0;
@@ -3776,9 +3750,7 @@ export function createUi( ports: UiPorts ) {
 		compactHud.reset();
 		closeGuide();
 		withdrawal.close();
-		blockDialog = null;
-		blockSelected = "";
-		blockInput = "";
+		blockList.close();
 		friendDialog = null;
 		friendSelected = 0;
 		friendOffset = 0;
@@ -3787,7 +3759,6 @@ export function createUi( ports: UiPorts ) {
 		guideIconsHud.resetLetterAlarm();
 		petNameDialog = null;
 		petNameInput = "";
-		blockOffset = 0;
 		panel = "";
 		admittedWindows.clear();
 		planner.close();
@@ -4174,6 +4145,22 @@ export function createUi( ports: UiPorts ) {
 		sendMarket( done.requests );
 		if ( done.whisper ) beginWhisper( done.whisper );
 		dirty = true;
+		return true;
+	}
+	/*
+	================
+	pressBlockList
+
+	Gives the keyboard to the name field of the Block List's question, or
+	takes it back when the question is gone. False when the click was not
+	the window's.
+	================
+	*/
+	function pressBlockList( press: BlockListPress ): boolean {
+		if ( press?.focus === undefined ) return press !== null;
+		focus = press.focus;
+		selection = [ 0, 0 ];
+		focusRequest = { id: focus, revision: ++focusRevision, caret: 0 };
 		return true;
 	}
 	/*
@@ -5737,7 +5724,7 @@ export function createUi( ports: UiPorts ) {
 			if ( id === "submit" ) id = "drop-gold";
 			if ( ![ "drop-gold", "gold-cancel" ].includes( id ) ) return;
 		}
-		if ( blockDialog && (exclusive || id === "blocking-ok" || id === "blocking-cancel") ) {
+		if ( blockList.state().question && (exclusive || id === "blocking-ok" || id === "blocking-cancel") ) {
 			if ( id === "submit" ) id = "blocking-ok";
 			if ( ![ "blocking-ok", "blocking-cancel" ].includes( id ) ) return;
 		}
@@ -5836,9 +5823,6 @@ export function createUi( ports: UiPorts ) {
 		else if ( id === "friend-down" ) friendOffset++;
 		else if ( id === "guild-member-up" ) guildMemberOffset = Math.max( 0, guildMemberOffset - 1 );
 		else if ( id === "guild-member-down" ) guildMemberOffset++;
-		// The draw clamps the offset to the list's last page.
-		else if ( id === "party-match-scroll-up" ) partyMatchOffset = Math.max( 0, partyMatchOffset - 1 );
-		else if ( id === "party-match-scroll-down" ) partyMatchOffset++;
 		else if ( id === "friend-whisper" ) {
 			const row = view.gameplay?.friends?.rows.find( r => r.jid === friendSelected );
 			if ( row ) beginWhisper( row.name );
@@ -5903,52 +5887,8 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "friend-conclusion-close" } );
 		} else if ( id.startsWith( "letter-" ) ) {
 			letterHud.activate( id );
-		} else if ( id.startsWith( "blocking-tab:" ) ) {
-			blockTab = id === "blocking-tab:1" ? 1 : 0;
-			blockSelected = "";
-			blockOffset = 0;
-		} else if ( id.startsWith( "blocking-row:" ) ) {
-			const rows = blockTab === 0 ? view.gameplay?.chat?.blocked ?? [] : localBlocks;
-			blockSelected = rows[Number( id.slice( 13 ) )] ?? "";
-		} else if ( id === "blocking-up" ) blockOffset = Math.max( 0, blockOffset - 1 );
-		else if ( id === "blocking-down" ) blockOffset++;
-		else if ( id === "blocking-add" || id === "blocking-remove" ) {
-			if ( blockTab === 0 && view.gameplay?.chat?.blockPending ) return;
-			if ( id === "blocking-remove" && !blockSelected ) return;
-			blockDialog = id === "blocking-add" ? "add" : "remove";
-			blockInput = "";
-			focus = blockDialog === "add" ? "blocking-name" : null;
-			selection = [ 0, 0 ];
-			focusRequest = { id: focus, revision: ++focusRevision, caret: 0 };
-		} else if ( id === "blocking-cancel" ) {
-			blockDialog = null;
-			focus = null;
-			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
-		} else if ( id === "blocking-ok" && blockDialog ) {
-			const name = blockDialog === "add" ? blockInput : blockSelected, add = blockDialog === "add";
-			if ( name ) {
-				if ( blockTab === 1 ) {
-					const key = add ? chatBlockError( name, localBlocks ) : null;
-					if ( key ) hudMessages.append( hud.data()?.strings[key] ?? "" );
-					else {try {
-							saveBlocks( add ? [ ...localBlocks, name ] : localBlocks.filter( n => n !== name ) );
-						} catch ( error ) {
-							hudMessages.append( "Could not save block list: " + String( error ) );
-							dirty = true;
-							return;
-						}}
-				} else {
-					const rules = hud.data()?.nameRules;
-					if ( add && !rules ) return;
-					const key = add ? checkedNameError( name, rules! ) : null;
-					if ( key ) hudMessages.append( hud.data()?.strings[key] ?? "" );
-					else sendGameplay( { kind: "whisper-block", name, blocked: add } );
-				}
-			}
-			blockDialog = null;
-			focus = null;
-			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
-		} else if ( id === "stat-str" || id === "stat-int" ) {
+		} else if ( pressBlockList( blockList.activate( id ) ) ) {}
+		else if ( id === "stat-str" || id === "stat-int" ) {
 			sendGameplay( { kind: "stat-increase", stat: id === "stat-str" ? "str" : "int" } );
 		} else if ( id.startsWith( "option-tab:" ) ) {
 			const index = Number( id.slice( 11 ) );
@@ -6652,45 +6592,8 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "guild-role" ) sendGameplay( { kind: id, id: socialMember, role: Number( socialAmount ) } );
 		else if ( mapHud.activate( id, view.gameplay?.pose ) ) {}
-		else if ( id.startsWith( "party-match-row:" ) ) partyMatchSelection = Number( id.slice( 16 ) );
-		else if ( id === "party-match:56" || id === "party-match-prev" || id === "party-match-next" ) {
-			const state = view.gameplay?.partyMatching;
-			if ( state && !state.pending ) {
-				partyMatchOffset = 0;
-				sendGameplay( {
-					kind: "party-match-page",
-					page: state.page + (id === "party-match-prev" ? -1 : id === "party-match-next" ? 1 : 0)
-				} );
-			}
-		} else if ( id === "party-match:15" && partyMatchSelection ) {
-			sendGameplay( { kind: "party-match-join", id: partyMatchSelection } );
-		} else if ( id === "party-match:16" ) {
-			const row = view.gameplay?.partyMatching?.rows.find( r => r.id === partyMatchSelection );
-			if ( row ) {
-				beginWhisper( row.name );
-			}
-		} else if ( id === "party-match:55" ) {
-			const filter = partySearch.commit();
-			if ( filter ) {
-				partyMatchOffset = 0;
-				partyMatchSelection = 0;
-				sendGameplay( { kind: "party-match-search", filter } );
-			}
-		} else if ( id === "party-match:purpose" ) partyPurposeOpen = !partyPurposeOpen;
-		else if ( id.startsWith( "party-purpose:" ) ) {
-			partySearch.draft.purpose = Number( id.slice( 14 ) );
-			partyPurposeOpen = false;
-		} else if ( /^party-match:6[0-3567]$/.test( id ) ) {
-			const key =
-				({ 60: "id", 61: "type", 62: "race", 63: "name", 65: "purpose", 66: "members", 67: "min" } as const)[
-					Number( id.slice( 12 ) ) as 60
-				];
-			if ( key ) {
-				partyMatchDescending = partyMatchSort === key ? !partyMatchDescending : false;
-				partyMatchSort = key;
-				partyMatchSelection = 0;
-			}
-		} else if ( id === "party-match:18" || id === "party-match:19" ) {
+		else if ( partyMatching.activate( id ) ) {}
+		else if ( id === "party-match:18" || id === "party-match:19" ) {
 			const own = view.gameplay?.partyMatching?.own;
 			partyDialog = id === "party-match:19" ? "modify" : "register";
 			const job = partyActiveJob( view.gameplay?.inventory ?? [] );
@@ -6730,12 +6633,7 @@ export function createUi( ports: UiPorts ) {
 				partyDialog = null;
 			} else if ( partyDialog === "auto" ) {
 				const game = view.gameplay,
-					rows = partyMatchRows(
-						game?.partyMatching?.rows ?? [],
-						partySearch.filter(),
-						partyMatchSort,
-						partyMatchDescending
-					),
+					rows = partyMatching.listed(),
 					type = (partyAuto.exp === 0 ? 1 : 0) | (partyAuto.item === 0 ? 2 : 0) |
 						(effectivePartyOptions( game?.social, partyOptions ) & 4),
 					ids = partyAutoCandidates(
@@ -9681,7 +9579,7 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( event.kind === "chat-blocks" ) {
-				localBlocks = chatBlocks( event.value );
+				blockList.load( event.value );
 				dirty = true;
 				return;
 			}
@@ -9917,14 +9815,7 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( event.kind === "drag" && event.id === "party-match-scroll-thumb" && panel === "Party Matching" ) {
-				const extra = Math.max(
-					0,
-					(view?.gameplay?.partyMatching?.rows.length ?? 0) - PARTY_MATCH_VISIBLE_ROWS
-				);
-				partyMatchOffset = Math.max(
-					0,
-					Math.min( extra, partyMatchOffset + event.dy * extra / PARTY_MATCH_SCROLL_TRACK )
-				);
+				partyMatching.drag( event.dy );
 				dirty = true;
 				return;
 			}
@@ -9938,7 +9829,7 @@ export function createUi( ports: UiPorts ) {
 				sendGameplay( { kind: "party-match-card-close" } );
 			}
 			if ( event.kind === "scroll" && panel === "Party Matching" ) {
-				partyMatchOffset = Math.max( 0, partyMatchOffset + Math.sign( event.delta ) );
+				partyMatching.scroll( Math.sign( event.delta ) );
 				dirty = true;
 				return;
 			}
@@ -9967,7 +9858,7 @@ export function createUi( ports: UiPorts ) {
 					split: !!splitStack,
 					count: !!exchangeCount,
 					gold: !!goldDialog,
-					block: !!blockDialog,
+					block: !!blockList.state().question,
 					pet: !!petNameDialog,
 					friend: !!friendDialog,
 					letter: letterHud.deleting()
@@ -10028,16 +9919,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "drag" && event.id === "blocking-thumb" && panel === "Blocking" ) {
 				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
-				const rows = blockTab === 0 ? view?.gameplay?.chat?.blocked ?? [] : localBlocks,
-					later = skin.v1696(),
-					visible = later ? V1696_BLOCK_VISIBLE_ROWS : 10,
-					track = later ? V1696_BLOCK_SCROLL_TRACK : 185;
-				blockOffset = Math.max(
-					0,
-					Math.min(
-						Math.max( 0, rows.length - visible ),
-						blockOffset + event.dy * Math.max( 0, rows.length - visible ) / track
-					)
+				blockList.drag(
+					event.dy,
+					skin.v1696() ?
+						{ rows: V1696_BLOCK_VISIBLE_ROWS, track: V1696_BLOCK_SCROLL_TRACK } :
+						{ rows: BLOCK_LIST_ROWS, track: BLOCK_LIST_TRACK }
 				);
 				dirty = true;
 				return;
@@ -10137,7 +10023,7 @@ export function createUi( ports: UiPorts ) {
 			if ( event.kind === "scroll" && panel === "Blocking" ) {
 				const area = controls.find( c => c.id === "blocking-list" );
 				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
-					blockOffset = Math.max( 0, blockOffset + Math.sign( event.delta ) );
+					blockList.scroll( Math.sign( event.delta ) );
 					dirty = true;
 				}
 				return;
@@ -11834,9 +11720,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				// Port-only (SRO_V1696_SOCIAL): the v1.696 listing member card.
-				if ( event.id.startsWith( "party-match-row:" ) ) {
-					partyMatchSelection = Number( event.id.slice( 16 ) );
-					sendGameplay( { kind: "party-match-card", id: partyMatchSelection } );
+				if ( partyMatching.showCard( event.id ) ) {
 					dirty = true;
 					return;
 				}
@@ -11976,13 +11860,8 @@ export function createUi( ports: UiPorts ) {
 				if ( !focus ) composing = false;
 				dirty = true;
 			} else if ( event.kind === "edit" ) {
-				if ( event.id.startsWith( "party-search-" ) ) {
-					const key = event.id.slice( 13 );
-					if ( key === "name" ) partySearch.draft.name = event.value.slice( 0, 13 );
-					else if ( key === "min" || key === "max" ) {
-						partySearch.draft[key] = event.value.replace( /[^0-9]/g, "" ).slice( 0, 3 );
-					}
-				} else if ( event.id.startsWith( "party-form-" ) ) {
+				if ( partyMatching.edit( event.id, event.value ) ) {}
+				else if ( event.id.startsWith( "party-form-" ) ) {
 					const key = event.id.slice( 11 );
 					if ( key === "title" ) partyForm.title = event.value.slice( 0, PARTY_TITLE_MAX_LENGTH );
 					else if ( key === "min" || key === "max" ) {
@@ -12013,8 +11892,8 @@ export function createUi( ports: UiPorts ) {
 					if ( key === "hp" || key === "mp" ) setAutoPotionPercent( key, percent );
 				} else if ( event.id.startsWith( "market-" ) && marketHud.edit( event.id, event.value ) ) {
 					// Port-only (#3529): the market's search, price and offer fields.
-				} else if ( event.id === "blocking-name" && blockDialog === "add" ) {
-					blockInput = event.value.slice( 0, 13 );
+				} else if ( event.id === BLOCK_NAME_ID ) {
+					blockList.edit( event.value );
 				} else if ( event.id === "pet-name" && petNameDialog?.phase === "input" ) {
 					petNameInput = event.value.slice( 0, PET_NAME_MAX );
 				} else if ( event.id === "friend-name" && friendDialog === "add" ) {
@@ -12716,11 +12595,7 @@ export function createUi( ports: UiPorts ) {
 			const guideNeeded = next.session?.phase === "world";
 			if ( !guideNeeded ) quickbarKeysHud.endEdit();
 			if ( !guideNeeded ) extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release Alt keys outside the world.
-			if ( next.gameplay && partySearch.cap !== (next.gameplay.levelCap ?? NATIVE_LEVEL_CAP) ) {
-				partySearch = partySearchState( next.gameplay.levelCap );
-				partyMatchSelection = partyMatchOffset = 0;
-				dirty = true;
-			}
+			if ( next.gameplay && partyMatching.useCap( next.gameplay.levelCap ?? NATIVE_LEVEL_CAP ) ) dirty = true;
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
 			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
 			// The skin under its own name: the skin window's state shadows
@@ -13511,10 +13386,7 @@ export function createUi( ports: UiPorts ) {
 					inventorySlot = -1;
 					selectedAction = 4000;
 					partyDialog = null;
-					partyPurposeOpen = false;
-					partyMatchSelection = 0;
-					partyMatchOffset = 0;
-					partySearch = partySearchState();
+					partyMatching.reset();
 					resetPanel();
 					socialName = "";
 					socialSubject = "";
@@ -16987,252 +16859,30 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 				}
 				if ( panel === "Character" && hudData ) {
-					const admission = beginWindow(),
-						popup = popupGeometry( "Character" ),
-						[px, py] = popup.frame,
-						[ox, oy] = popup.pane,
-						layout = hudData.windows.ifplayerinfo_trijob2!;
+					const admission = beginWindow(), popup = popupGeometry( "Character" );
+					const level = game?.progression?.level ?? character?.level;
 					mainPopup( "Character", popup );
-					const p = game?.progression,
-						level = p?.level ?? character?.level,
-						stats = p?.stats,
-						values: Record<string, string> = {
-							GDR_PI_TEXT_LEVEL: level === undefined ?
-								"" :
-								hudCopy( "UIIT_STT_LV_LEVEL" ).replace( "%d", String( level ) ),
-							GDR_PI_TEXT_CURXP2: p?.experience ?? "",
-							GDR_PI_TEXT_NEXTXP2: level === undefined ? "" : levels.get( level )?.[0] ?? "",
-							GDR_PI_TEXT_STAT2: p?.statPoints === undefined ? "" : String( p.statPoints ),
-							GDR_PI_TEXT_STRENGTH_DAT: stats ? String( stats.strength ) : "",
-							GDR_PI_TEXT_INTELLECT_DAT: stats ? String( stats.intellect ) : "",
-							GDR_PI_TEXT_HP_DAT: stats && local?.hp !== undefined ?
-								Math.min( local.hp, stats.maxHp ) + " / " + stats.maxHp :
-								"",
-							GDR_PI_TEXT_MP_DAT: stats && local?.mp !== undefined ?
-								Math.min( local.mp, stats.maxMp ) + " / " + stats.maxMp :
-								""
-						};
-					// 59FFA0: the native empty job/academy branches explicitly publish these values.
-					const academySelf = game?.academy?.members?.find( m => m.id === game.academy?.localMemberId );
-					values.GDR_PI_HONOR_DATA = game?.academy?.member ?
-						(academySelf ? String( academySelf.honor ) : "") :
-						hudCopy( "UIIT_STT_TC_CAMP_NOT_JOIN" );
-					// 59FFA0's job block: alias, icon, grade title, grade and experience.
-					const job = playerInfoJob(
-						game?.job ?? noJob(),
-						next.entities.find( e => e.gid === game?.localGid )?.countryByte9c,
-						hudData.jobExpThresholds,
-						hudCopy
-					);
-					values.GDR_PI_JOB_ALIAS = job.alias;
-					values.GDR_PI_JOB_TITLE = job.title;
-					values.GDR_PI_JOB_GRADE = job.grade;
-					values.GDR_PI_JOB_EXP = job.exp;
-					if ( stats && level !== undefined ) {
-						const v = playerAbilityValues( stats, level );
-						for (
-							const key of [ "PHYATT", "PHYDEF", "PHYBAL", "HIT", "MAGATT", "MAGDEF", "MAGBAL", "PARRY" ]
-						) values["GDR_PI_TEXT_" + key + "_DAT"] = v[(key + "DAT") as keyof typeof v] ?? "";
-					}
-					for ( const node of authoredPaintOrder( layout ) ) {
-						authoredChrome( node, ox, oy );
-						if ( node.id === 1 ) {
-							quads.push(
-								...text.quads(
-									next.session?.character ?? "",
-									[ ox + 10, oy + 7, 344, 12 ],
-									full,
-									white,
-									{ hAlign: 1, vAlign: 0 }
-								)
-							);
-						}
-						if ( node.name in values ) authoredText( node, ox, oy, values[node.name]! );
-						if ( node.id === 71 && job.icon ) {
-							authoredImage(
-								{ ...node, uv: [ 0, 0, 1, 1 ] },
-								ox,
-								oy,
-								nativeImage( "Media/interface/ifcommon/" + job.icon + ".ddj" )
-							);
-						}
-						if ( node.id === 74 ) authoredImage( node, ox, oy, undefined, job.fraction );
-						if ( node.type === "CIFGauge" && node.id !== 74 ) {
-							const hp = node.id === 20,
-								max = hp ? stats?.maxHp : stats?.maxMp,
-								current = hp ? local?.hp : local?.mp;
-							authoredImage(
-								node,
-								ox,
-								oy,
-								undefined,
-								max && current !== undefined ? Math.max( 0, Math.min( 1, current / max ) ) : 0
-							);
-						}
-						if ( node.type === "CIFButton" ) {
-							authoredButton(
-								node,
-								ox,
-								oy,
-								node.id === 14 ? "stat-str" : "stat-int",
-								hudCopy( node.id === 14 ? "PARAM_STR" : "PARAM_INT" ),
-								(p?.statPoints ?? 0) === 0
-							);
-						}
-					}
+					drawCharacterPage( drawFrame, winDraw, {
+						page: hudData.windows.ifplayerinfo_trijob2!,
+						pane: popup.pane,
+						name: next.session?.character ?? "",
+						game,
+						vitals: local,
+						level,
+						nextExperience: level === undefined ? "" : levels.get( level )?.[0] ?? "",
+						country: next.entities.find( e => e.gid === game?.localGid )?.countryByte9c
+					} );
 					endWindow( admission );
 				}
 				if ( panel === "Academy" && hudData ) {
-					const admission = beginWindow(),
-						popup = popupGeometry( "Academy" ),
-						[px, py] = popup.frame,
-						[ox, oy] = popup.pane,
-						layout = hudData.windows.ifapprenticeship!;
+					const admission = beginWindow(), popup = popupGeometry( "Academy" );
 					mainPopup( "Academy", popup );
-					const camp = game?.academy,
-						leader = camp?.member ? camp.members?.find( m => m.kind === 0 ) : undefined,
-						assistants = camp?.members?.filter( m => m.kind === 1 ) ?? [],
-						students = camp?.members?.filter( m => m.kind === 2 ) ?? [];
-					const rankKeys = [
-						"",
-						"UIIT_STT_TC_FIRST_STUDENT",
-						"UIIT_STT_TC_STUDENT",
-						"UIIT_STT_TC_SECOND_STUDENT",
-						"UIIT_STT_TC_THIRD_STUDENT",
-						"UIIT_STT_TC_FIRST_GUARDIAN",
-						"UIIT_STT_TC_SECOND_GUARDIAN",
-						"UIIT_STT_TC_GUARDIAN"
-					];
-					for ( const node of authoredPaintOrder( layout ) ) {
-						if ( node.id === 140 || !leader && [ 14, 15, 41, 42, 43, 44, 45, 46 ].includes( node.id ) ) {
-							continue;
-						}
-						if ( node.id === 15 ) {
-							const badge = leader ? academyHonorBadge( camp?.evaluation ) : "";
-							if ( badge ) authoredImage( node, ox, oy, nativeImage( ROOT + badge ) );
-							continue;
-						}
-						if ( node.type === "CIFApprenticeShipSlot" ) {
-							authoredImage( node, ox, oy );
-							const member = node.id < 32 ? assistants[node.id - 30] : students[node.id - 32];
-							if ( member ) {
-								const sx = ox + node.rect[0], sy = oy + node.rect[1], rank = academyRank( member );
-								for ( const child of authoredPaintOrder( hudData.windows.ifapprenticeshipslot! ) ) {
-									if ( child.type === "CIFButton" ) {
-										const slotAction = academySlotAction( camp, member );
-										if ( slotAction ) {
-											const label = hudCopy( slotAction.labelKey );
-											authoredButton(
-												child,
-												sx,
-												sy,
-												"academy-slot-action:" + member.id,
-												label,
-												false
-											);
-											if ( label ) authoredCaption( child, sx, sy, label );
-										}
-										continue;
-									}
-									authoredChrome( child, sx, sy );
-									if ( child.id === 11 ) authoredText( child, sx, sy, member.name );
-									if ( child.id === 13 ) {
-										// Under "Fit window labels" the "80(80)" level runs
-										// past its 19-pixel field into the free room, as a
-										// label does, instead of reading "8...".
-										frameDraw.authoredText( drawFrame, {
-											node: child,
-											ox: sx,
-											oy: sy,
-											value: member.entryLevel + "(" + member.level + ")",
-											label: true
-										} );
-									}
-									if ( child.id === 14 && rank ) {
-										authoredText( child, sx, sy, hudCopy( rankKeys[rank]! ) );
-									}
-									if ( child.id === 10 && rank ) {
-										authoredImage(
-											child,
-											sx,
-											sy,
-											nativeImage( ROOT + "interface/ifcommon/com_icon_level_" + rank + ".ddj" )
-										);
-									}
-									if ( child.id === 20 && member.offline ) {
-										authoredImage(
-											child,
-											sx,
-											sy,
-											nativeImage( ROOT + "interface/party/pt_no_face.ddj" )
-										);
-									}
-								}
-							}
-							continue;
-						}
-						if ( node.id === 61 ) {
-							const r = authoredRect( node, ox, oy ),
-								path = nativeImage( ROOT + "interface/guild/gil_windo02_off.ddj" );
-							image( r, path );
-							if ( camp?.member ) {
-								authoredText(
-									{ ...node, client: [ 70, 7, 0, 0 ] },
-									ox,
-									oy,
-									camp.subject || hudCopy( "UIIT_MSG_GUILD_COMMON_NOTEXIST" )
-								);
-							}
-							continue;
-						}
-						if ( node.type === "CIFButton" ) {
-							const id = node.id === 22 ?
-									"open-window:Academy Matching" :
-									node.id === 20 ?
-									"academy-invite" :
-									node.id === 48 ?
-									"academy-dismiss" :
-									"academy-notice",
-								copy = node.id === 48 ? hudCopy( "UIIT_STT_PARTY_DISSOLVE" ) : hudCopy( node.text ),
-								// 5C5EF0 enables Invite (20), Dismiss (48) and the
-								// notice button for the academy's leader only.
-								disabled = node.id !== 22 &&
-									((id !== "academy-notice" && id !== "academy-dismiss" && id !== "academy-invite") ||
-										!academyIsLeader( camp ));
-							authoredButton( node, ox, oy, id, copy, disabled );
-							if ( copy ) {
-								authoredCaption(
-									disabled ? { ...node, color: tooltipColor( 0xff999999 ) } : node,
-									ox,
-									oy,
-									copy
-								);
-							}
-							continue;
-						}
-						authoredChrome( node, ox, oy );
-						if ( leader ) {
-							if ( node.id === 42 ) {
-								authoredText( { ...node, color: tooltipColor( 0xffffe194 ) }, ox, oy, leader.name );
-							}
-							if ( node.id === 44 ) {
-								// The leader's level, fitted as the members' (above).
-								frameDraw.authoredText( drawFrame, {
-									node,
-									ox,
-									oy,
-									value: leader.entryLevel + "(" + leader.level + ")",
-									label: true
-								} );
-							}
-							if ( node.id === 45 && academyRank( leader ) === 7 ) {
-								authoredText( node, ox, oy, hudCopy( "UIIT_STT_TC_GUARDIAN" ) );
-							}
-							if ( node.id === 46 && leader.offline ) {
-								authoredImage( node, ox, oy, nativeImage( ROOT + "interface/party/pt_no_face.ddj" ) );
-							}
-						}
-					}
+					drawAcademyPage( drawFrame, winDraw, {
+						page: hudData.windows.ifapprenticeship!,
+						slot: hudData.windows.ifapprenticeshipslot!,
+						pane: popup.pane,
+						camp: game?.academy
+					} );
 					endWindow( admission );
 				}
 				if ( panel === "Party" && hudData ) {
@@ -18255,43 +17905,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, restoring ? "withdrawal" : "primary" );
 				}
 				if ( panel === "Quests" && questList ) {
-					// The native quest list window (issue #4245): the
-					// later client's CNIFQuest layout, drawn standalone
-					// at its own placement frame. The old authored-page
-					// content stays absent once the layout stream runs:
-					// its rows are this window's CNIFQuestSlot rows.
-					const admission = beginWindow(),
-						placed = windowPlacement.frame( "quest-list", [ 198, 193, 624, 369 ], [ w, h ] );
-					blocks.push( [ placed[0], placed[1], placed[2], placed[3] ] );
-					controls.push( {
-						id: "quest-list-drag",
-						label: "Move quest list",
-						kind: "button",
-						draggable: true,
-						rect: placed
-					} );
-					questList.drawList( drawFrame, placed[0], placed[1], hudCopy, questTimers, winDraw );
-					// After the list so its frame art never covers the button;
-					// the mframe_wnd_ title strip's place, as every framed window.
-					closeButton( placed[0] + placed[2] - 26, placed[1] + 10, panelCloseId( "Quests" ) );
-					// The layout's scrollbar (id 6) carries no art; the shared
-					// scrollbar draws over its rect, its arrows inside it.
-					const bar = questList.scrollRect( placed[0], placed[1] ),
-						scroll = chatScrollbar(
-							"quest-scroll",
-							[ bar[0], bar[1] + 16, bar[2], Math.max( 0, bar[3] - 48 ) ],
-							questList.maxScroll() + QUEST_LIST_SLOTS,
-							QUEST_LIST_SLOTS,
-							questList.maxScroll() - questList.scroll(),
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					endWindow( admission );
+					drawQuestListWindow( drawFrame, winDraw, { list: questList, timers: questTimers } );
 				}
 				if ( questDetailsHud.isOpen() && hudData ) {
 					const { refId } = questDetailsHud.state(),
@@ -18312,20 +17926,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					drawQuestInfoWindow( drawFrame, winDraw, { hud: hudData, info: questInfo } );
 				}
 				if ( questList?.trackedCount() ) {
-					// The HUD mini tracker (issue #4245): tracked quests at the right
-					// edge from y=267, under the minimap, stepping below the windows
-					// and the right column's members already occupying it (guide-icons-hud.ts).
-					const height = questList.trackerHeight( hudCopy );
-					const column = guideIconsHud.occupied( extPlacement.columnBar( extendedQuickslotHud.bounds() ) );
-					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks ).concat( column );
-					const [tx, ty] = questTrackerPlacement( {
-						screenWidth: w,
-						screenHeight: h,
-						width: 324,
-						height,
-						windows
-					} );
-					questList.drawTracker( drawFrame, tx, ty, hudCopy );
+					const bar = extPlacement.columnBar( extendedQuickslotHud.bounds() );
+					drawQuestTracker( drawFrame, questList, guideIconsHud.occupied( bar ) );
 				}
 				const offer = planner.read();
 				if ( offer && panel === "Skills" && hudData ) {
@@ -18948,147 +18550,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
 				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
-					const admission = beginWindow(),
-						[px, py] = windowOrigin( "Blocking", [
-							Math.max( 0, Math.floor( (w - 477) / 2 ) ),
-							Math.max( 0, Math.floor( (h - 400) / 2 ) ),
-							477,
-							400
-						] ),
-						ox = px + 19,
-						oy = py + 92;
-					windowBox( hudCopy( "UIIT_STT_BLOCKMAN_LIST" ), px, py, 477, 400 );
-					closeButton( px + 451, py + 10, panelCloseId( "Blocking" ) );
-					button( "open-window:Guild", "Community", px + 16, py + 35, 110 );
-					const tabRoot = ROOT + "interface/guild/gil_subj_tab_";
-					paths.push( nativeImage( tabRoot + "on.ddj" ), nativeImage( tabRoot + "off.ddj" ) );
-					for (
-						const [index, caption] of [ [ 0, hudCopy( "UIIT_STT_GET_WHISPER" ) ], [
-							1,
-							hudCopy( "UIIT_CTL_WARENETWORK_DETAIL_TOTAL" )
-						] ] as const
-					) {
-						const r: UiRect = [ px + 25 + index * 76, py + 68, 76, 28 ];
-						if (
-							resources.has( nativeImage( tabRoot + "on.ddj" ) ) &&
-							resources.has( nativeImage( tabRoot + "off.ddj" ) )
-						) {
-							rect(
-								r,
-								white,
-								nativeImage( tabRoot + (blockTab === index ? "on" : "off") + ".ddj" )
-							);
-						}
-						quads.push(
-							...text.quads( caption, [ r[0], r[1] + 8, 76, 20 ], full, gold, { hAlign: 1, vAlign: 0 } )
-						);
-						controls.push( { id: "blocking-tab:" + index, label: caption, rect: r, kind: "button" } );
-					}
-					const prefix = blockTab === 0 ? "WHISPER" : "CHATTING",
-						page = hudData.windows[blockTab === 0 ? "ifwhisperblocking" : "ifchattingblocking"]!,
-						slot = hudData.windows[blockTab === 0 ? "ifwhisperblockingslot" : "ifchattingblockingslot"]!,
-						rows = blockTab === 0 ? game?.chat?.blocked ?? [] : localBlocks;
-					blockOffset = Math.max( 0, Math.min( Math.max( 0, rows.length - 10 ), blockOffset ) );
-					const firstBlock = Math.round( blockOffset );
-					if ( blockSelected && !rows.includes( blockSelected ) ) blockSelected = "";
-					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
-						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
-					paths.push( select, deselect );
-					for ( const node of authoredPaintOrder( page ) ) {
-						if ( COMMUNITY_COUNT_IDS.includes( node.id ) ) continue;
-						if ( node.type === "CIFButton" ) {
-							if ( node.name.endsWith( "BTN_1" ) || node.name.endsWith( "BTN_2" ) ) continue;
-							authoredImage( node, ox, oy );
-							if ( node.text ) authoredText( node, ox, oy, hudCopy( node.text ) );
-						} else if ( node.type === "CIFWnd" ) {
-							// Both pages replace the layout's com_bar01_ on their ten rows (61B5D4, 61E214).
-							image( authoredRect( node, ox, oy ), deselect );
-						} else authoredChrome( node, ox, oy );
-					}
-					const blockLimit = blockTab === 0 ? WHISPER_BLOCK_LIMIT : undefined;
-					communityCount( drawFrame, page, ox, oy, rows.length, blockLimit );
-					for (
-						const [suffix, id, disabled] of [ [
-							"BTN_1",
-							"blocking-add",
-							blockTab === 0 && !!game?.chat?.blockPending
-						], [
-							"BTN_2",
-							"blocking-remove",
-							!blockSelected || blockTab === 0 && !!game?.chat?.blockPending
-						] ] as const
-					) {
-						const node = page["GDR_" + prefix + "_BLOCKING_" + suffix]!, r = authoredRect( node, ox, oy );
-						const family = [ "", "_focus", "_press", "_disable" ].map( s => imageFace( node.texture, s ) );
-						paths.push( ...family );
-						if ( family.every( resources.has ) ) {
-							rect(
-								r,
-								white,
-								family[disabled ? 3 : pressed === id && hover === id ? 2 : hover === id ? 1 : 0]!
-							);
-						}
-						const label = authoredCaption(
-							{ ...node, color: buttonTextColor( node.color, buttonAccess( false, disabled ) ) },
-							ox,
-							oy,
-							hudCopy( node.text )
-						);
-						controls.push( { id, label, rect: r, kind: "button", disabled } );
-					}
-					if ( blockTab === 0 && game?.chat?.blockError ) {
-						quads.push(
-							...text.quads( game.chat.blockError, [ ox + 346, oy + 108, 88, 125 ], full, gold )
-						);
-					}
-					controls.push( {
-						id: "blocking-list",
-						label: "Block list",
-						rect: [ ox + 11, oy + 34, 328, 233 ],
-						kind: "button"
-					} );
-					rows.slice( firstBlock, firstBlock + 10 ).forEach( ( name, i ) => {
-						const sx = ox + 11, sy = oy + 34 + i * 23, r: UiRect = [ sx, sy, 312, 24 ];
-						if ( resources.has( select ) && resources.has( deselect ) ) {
-							rect( r, white, name === blockSelected ? select : deselect );
-						}
-						authoredImage( slot["GDR_" + prefix + "_BLOCKING_SLOT_CONTACT"]!, sx, sy );
-						authoredText( slot["GDR_" + prefix + "_BLOCKING_SLOT_NAME"]!, sx, sy, name );
-						controls.push( {
-							id: "blocking-row:" + (firstBlock + i),
-							label: name,
-							rect: r,
-							kind: "button"
-						} );
-					} );
-					const scroll = chatScrollbar(
-						"blocking",
-						[ ox + 323, oy + 50, 16, 185 ],
-						Math.max( 10, rows.length ),
-						10,
-						Math.max( 0, rows.length - 10 ) - blockOffset,
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					// Blocking help uses the same native helper-bubble owner as the HUD.
-					controls.push( {
-						id: "blocking-help",
-						label: hudCopy(
-							blockTab === 0 ?
-								"UIIT_STT_CHATING_SHUT_SAVE_SERVER_HELP" :
-								"UIIT_STT_CHATING_SHUT_SAVE_PC_HELP"
-						),
-						rect: authoredRect( page["GDR_" + prefix + "_BLOCK_LIST_BTN_SHAPE_END"]!, ox, oy ),
-						kind: "button"
-					} );
-					endWindow( admission );
+					drawBlockListWindow( drawFrame, winDraw, { hud: blockList, refusal: game?.chat?.blockError } );
 				}
 				if ( panel === "Blocking" && hudData ) {
+					const { question: blockDialog, input: blockInput, selected: blockSelected } = blockList.state();
 					if ( blockDialog === "remove" ) {
 						// 61B6C0 / 61E340 ask through a 6888C0 simple message box, type 1:
 						// white text and Yes/No, unlike the entry window below.
@@ -19153,18 +18618,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const r: UiRect = [ dx + 19, dy + 73, 266, 20 ];
 							insertMessageChrome( 7, dx, dy );
 							controls.push( {
-								id: "blocking-name",
+								id: BLOCK_NAME_ID,
 								label: copy,
 								kind: "text",
 								value: blockInput,
 								rect: r,
-								maxLength: 13
+								maxLength: BLOCK_NAME_LENGTH
 							} );
 							const start = Math.min( blockInput.length, selection[0] ?? 0 ),
 								end = Math.min( blockInput.length, selection[1] ?? start ),
 								before = text.run( blockInput.slice( 0, start ) ).width,
 								through = text.run( blockInput.slice( 0, end ) ).width;
-							if ( focus === "blocking-name" && end > start ) {
+							if ( focus === BLOCK_NAME_ID && end > start ) {
 								rect( [ r[0] + before, r[1], through - before, 20 ], [ .2, .4, .7, .6 ], "", [
 									0,
 									0,
@@ -19173,7 +18638,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								], r );
 							}
 							quads.push( ...text.quads( blockInput, r, r, white, { overflow: "clip" } ) );
-							if ( focus === "blocking-name" && caretVisible ) {
+							if ( focus === BLOCK_NAME_ID && caretVisible ) {
 								rect( [ r[0] + through, r[1], 1, text.height() + 2 ], white, "", [ 0, 0, 1, 1 ], r );
 							}
 							if ( composing ) {
@@ -19193,33 +18658,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 				if ( panel === "Party Matching" && hudData ) {
-					const admission = beginWindow(),
-						[px, py] = windowOrigin( "Party Matching", [
-							Math.max( 0, Math.floor( (w - 785) / 2 ) ),
-							Math.max( 0, Math.floor( (h - 480) / 2 ) ),
-							785,
-							480
-						] ),
-						page = hudData.windows.ifpartymatch!;
-					blocks.push( [ px, py, 785, 480 ] );
-					quads.push(
-						...frameRing(
-							[ px, py, 785, 480 ],
-							frameParts().map( framePart( FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_PAG_PARTYMATCH_PSEARCH" ),
-							[ px + 10, py + 12, 765, 12 ],
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					closeButton( px + 759, py + 10, panelCloseId( "Party Matching" ) );
 					// Port-only (v1.696 interface, SRO_V1696_SOCIAL): a right-click
 					// opens the listing's member card while both are on.
 					const cardOn = interfaceSkin.v1696() && game?.v1696Social === true,
@@ -19227,208 +18665,27 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( cardOn && cardImages ) {
 						resLayoutResources.request( "res-ui-v1696", "party_tooltip_ptinfo", cardImages );
 					}
-					let cardAnchor: UiRect | null = null;
-					const match = game?.partyMatching,
-						slot = hudData.windows.ifpartymatchslot!,
-						social = game?.social,
-						localName = social?.localName ?? next.session?.character ?? "",
-						currentPartyName = social?.leader ?
-							social.members.find( member => member.id === social.leader )?.name ?? "" :
-							localName,
-						buttons = partyMatchButtons( {
-							own: match?.own ?? null,
-							ownName: match?.own ? localName : "",
-							localName,
-							inParty: !!social?.leader,
-							leader: !!social?.leader && social.leader === social.self,
-							members: Math.max( 1, social?.members.length ?? 0 ),
-							options: social?.options ?? 0,
-							level: game?.progression?.level ?? 0,
-							rows: match?.rows.length ?? 0
-						} );
-					for ( const node of authoredPaintOrder( page ) ) {
-						if ( node.type === "CIFButton" ) {
-							const enabled = node.id === 56 || node.id === 55 || node.id >= 60 && node.id <= 67 ||
-								node.id >= 15 && node.id <= 20 && buttons[node.id as 15];
-							// Port-only, not native (v1.696 interface, #5118): the later
-							// client's captions ("No.", "Auto match") while the option is on.
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								"party-match:" + node.id,
-								v1696Copy( node.text ),
-								!!match?.pending || !enabled
-							);
-						} else if ( node.type === "CIFComboBox" ) {
-							comboBox(
-								authoredRect( node, px, py ),
-								"party-match:purpose",
-								hudCopy( "UIIT_CTL_PARTYMATCH_PSEARCH_OBJECT" ),
-								v1696Copy( partyPurposes[partySearch.draft.purpose]! )
-							);
-						} else if ( node.type === "CIFEdit" ) {
-							const key = node.id === 47 ? "name" : node.id === 49 ? "min" : "max";
-							partyEdit(
-								node,
-								px,
-								py,
-								"party-search-" + key,
-								partySearch.draft[key],
-								key === "name" ? 13 : 3
-							);
-						} else if ( node.id === PARTY_MATCH_RANGE_SEPARATOR_ID ) {
-							// 6374CF installs this caption after creating SearchInfo.
-							authoredText( node, px, py, "~" );
-						} else if ( node.id === PARTY_MATCH_HEADER_CAP_ID ) {
-							// The header's end over the scrollbar: its art only, without
-							// its placeholder caption (org_ss/party_matching.png).
-							authoredImage( node, px, py );
-						} else if ( !node.name.endsWith( "DUMY" ) ) authoredChrome( node, px, py );
-					}
-					const filtered = partyMatchRows(
-						match?.rows ?? [],
-						partySearch.filter(),
-						partyMatchSort,
-						partyMatchDescending,
-						currentPartyName
-					);
-					partyMatchOffset = Math.min(
-						partyMatchOffset,
-						Math.max( 0, filtered.length - PARTY_MATCH_VISIBLE_ROWS )
-					);
-					const pinned = filtered[0]?.name === currentPartyName ? filtered[0] : undefined,
-						visible = pinned ?
-							[ pinned, ...filtered.slice( partyMatchOffset + 1 ) ] :
-							filtered.slice( partyMatchOffset );
-					for (
-						const { row, rect: r } of matchingSlots(
-							page,
-							"CIFPartyMatchSlot",
-							visible.slice( 0, PARTY_MATCH_VISIBLE_ROWS ),
-							px,
-							py
-						)
-					) {
-						const [sx, sy] = r,
-							prefix = ROOT + "interface/ifcommon/com_bar01" +
-								(row && row.id === partyMatchSelection ? "select" : "") + "_";
-						const bar = barChrome(
-							r,
-							barParts().map( part => nativeImage( prefix + part + ".ddj" ) ),
-							resources.size,
-							full
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-						if ( !row ) continue;
-						const color = row === pinned ? PARTY_MATCH_CURRENT_COLOR : white;
-						const values: Record<string, string> = {
-							ID: String( row.id ),
-							NAME: row.name,
-							RACE: v1696Copy( "UIIT_CTL_PARTYMATCH_AUTOMATCH_RACE_" + (row.race === 0 ? "CH" : "EU") ),
-							SUBJECT: row.title,
-							OBJECT: v1696Copy( partyListingPurposes[row.purpose] ?? "" ),
-							NUMBER: row.members + "/" + (row.type & 1 ? 8 : 4),
-							LEVEL: row.min + "~" + row.max
-						};
-						for ( const [key, value] of Object.entries( values ) ) {
-							const n = slot["GDR_PARTYMATCH_SLOT_" + key]!;
-							// Port-only (owner 12-04): race and purpose center in their header column.
-							const cell = partyMatchColumnCell( key, authoredRect( n, sx, sy ), n.hAlign, page, px );
-							quads.push(
-								...text.quads( value, cell.rect, r, color, {
-									fontIndex: n.fontIndex,
-									hAlign: cell.hAlign,
-									vAlign: n.vAlign
-								} )
-							);
-						}
-						const mark = slot.GDR_PARTYMATCH_SLOT_MARK!,
-							path = nativeImage(
-								ROOT + "interface/party/pt_" + (row.type & 1 ? "association" : "eachone") + ".ddj"
-							);
-						paths.push( path );
-						if ( resources.has( path ) ) rect( authoredRect( mark, sx, sy ), color, path );
-						controls.push( {
-							id: "party-match-row:" + row.id,
-							label: row.title,
-							rect: r,
-							kind: "button",
-							selected: row.id === partyMatchSelection,
-							...(cardOn ? { rightActivate: true } : {})
-						} );
-						if ( row.id === match?.card?.listing ) cardAnchor = r;
-					}
-					const scroll = chatScrollbar(
-						"party-match-scroll",
-						[ px + PARTY_MATCH_SCROLL_X, py + PARTY_MATCH_SCROLL_TOP, 16, PARTY_MATCH_SCROLL_TRACK ],
-						Math.max( PARTY_MATCH_VISIBLE_ROWS, filtered.length ),
-						PARTY_MATCH_VISIBLE_ROWS,
-						Math.max( 0, filtered.length - PARTY_MATCH_VISIBLE_ROWS ) - partyMatchOffset,
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					for (
-						const [id, dx, skin, disabled] of [ [
-							"party-match-prev",
-							360,
-							"left",
-							!match || !!match.pending || match.page <= 1
-						], [
-							"party-match-next",
-							394,
-							"right",
-							!match || !!match.pending || match.page >= match.pages
-						] ] as const
-					) {
-						const path = nativeImageState(
-								ROOT + "interface/ifcommon/com_" + skin + "_arrow.ddj",
-								disabled ? "_disable" : ""
-							),
-							r: UiRect = [ px + dx, py + 437, 16, 16 ];
-						image( r, path );
-						controls.push( { id, label: skin, kind: "button", rect: r, disabled } );
-					}
-					quads.push(
-						...text.quads( String( match?.page ?? 1 ), [ px + 376, py + 441, 18, 12 ], full, white, {
-							fontIndex: 2,
-							hAlign: 1
-						} )
-					);
-					// Port-only (SRO_V1696_SOCIAL): the right-clicked listing's members.
-					const cardLayout = cardOn ?
-						resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ) :
-						null;
-					if ( cardLayout && cardAnchor && match?.card?.members ) {
+					const memberCard = ( anchor: UiRect ) => {
+						const layout = resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ),
+							members = game?.partyMatching?.card?.members;
+						if ( !layout || !members ) return;
 						partyMatchCard.draw( drawFrame, {
-							layout: cardLayout,
-							members: match.card.members,
-							anchor: cardAnchor,
+							layout,
+							members,
+							anchor,
 							levelPrefix: v1696Copy( "UIIT_STT_LEVEL_LV" ) || "Lv",
 							masteryIcon: id => iconPath( hudData.skillUi.masteries.find( m => m.id === id )?.icon )
 						} );
-					}
-					if ( partyPurposeOpen ) {
-						const r: UiRect = [ px + 253, py + 95, 100, 74 ];
-						rect( r, [ 0, 0, 0, 1 ] );
-						for ( let i = 0; i < 5; i++ ) {
-							const cell: UiRect = [ r[0] + 2, r[1] + 2 + i * 14, r[2] - 4, 14 ];
-							quads.push( ...text.quads( v1696Copy( partyPurposes[i]! ), cell, cell, white ) );
-							controls.push( {
-								id: "party-purpose:" + i,
-								label: v1696Copy( partyPurposes[i]! ),
-								rect: cell,
-								kind: "button"
-							} );
-						}
-					}
-					endWindow( admission );
+					};
+					drawPartyMatchingWindow( drawFrame, winDraw, {
+						game,
+						character: next.session?.character ?? "",
+						hud: partyMatching,
+						names: v1696Copy,
+						memberCard: cardOn ? memberCard : null,
+						edit: ( { node, ox, oy, id, value, maxLength } ) =>
+							partyEdit( node, ox, oy, id, value, maxLength )
+					} );
 				}
 
 				if (
@@ -19803,206 +19060,22 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:Shop" );
 				}
 				if ( panel === "Alchemy" && hudData ) {
-					const admission = beginWindow(),
-						frame = hudData.windows.ifnewalchemybox!,
-						root = Object.values( hudData.root ).find( node => node.id === 0x2c )!,
-						[px, py] = windowOrigin(
-							"Alchemy",
-							[
-								Math.max( 0, w - 388 - 392 ),
-								Math.max( 0, h - 478 ),
-								ALCHEMY_WINDOW_WIDTH,
-								ALCHEMY_WINDOW_HEIGHT
-							],
-							"window-drag:Alchemy",
-							{
-								drag: frame.GDR_ALCHEMYBOX_DRAG!.rect,
-								// 61FFD3 leaves the root at its authored extent; the tall pane is a child.
-								nativeExtent: [ root.rect[2], root.rect[3] ]
-							}
-						),
-						processing = [ "compound", "advanced", "dissolve" ].includes( alchemyMode ),
-						sockets = game?.socketAlchemy,
-						onSockets = socketPage.shown( sockets ),
-						// The Socket page has no authored page of this client's.
-						page = onSockets ?
-							{} :
-							hudData.windows[processing ? "ifalchemyprocess" : "ifnewalchemyreinforce"]!,
-						busy = !!game?.inventoryPending,
-						fusing = !processing && alchemyFusing();
-					const top = nativeImage( ROOT + "interface/alchemy/alcm_window_2.ddj" );
-					paths.push( top );
-					// 620180 sets alcm_window_2 (376x148) as the box's own texture and
-					// 53F4B0 stretches it over the window's authored extent (ginterface
-					// GDR_ALCHEMYBOX 376x152), which keeps the parchment under the PML.
-					if ( resources.has( top ) ) rect( [ px, py, root.rect[2], root.rect[3] ], white, top );
-					const alchemyBody: UiRect = [ px, py, ALCHEMY_WINDOW_WIDTH, ALCHEMY_WINDOW_HEIGHT ];
-					blocks.push( alchemyBody );
-					// The window takes the pointer over its whole footprint, as a
-					// native CGWnd does: the slots of a window behind it (the
-					// equipment and inventory) must not hover or pick up through it
-					// (#6206). Under the drag bar windowOrigin just pushed.
-					controls.splice( controls.length - 1, 0, {
-						id: ALCHEMY_BODY_ID,
-						label: hudCopy( "UIIT_CTL_ALCHEMYBOX" ),
-						kind: "region",
-						rect: alchemyBody
+					drawAlchemyWindow( drawFrame, winDraw, {
+						mode: alchemyMode,
+						tab: alchemyTab,
+						slots: alchemySlots,
+						game,
+						fusing: alchemyFusing(),
+						effect: alchemyEffect,
+						clock: alchemyClock,
+						now: view?.simulationTimeMs ?? alchemyClock,
+						confirmDismantle: alchemyConfirmDismantle,
+						socketPage,
+						iconPath,
+						itemSlot: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
+						quantityEdit: ( node, ox, oy, maxLength ) =>
+							partyEdit( node, ox, oy, "alchemy-quantity", alchemyQuantity, maxLength )
 					} );
-					authoredText( frame.GDR_ALCHEMYBOX_TITLE!, px, py, hudCopy( "UIIT_CTL_ALCHEMYBOX" ) );
-					authoredButton(
-						frame.GDR_ALCHEMYBOX_CLOSE!,
-						px,
-						py,
-						panelCloseId( "Alchemy" ),
-						hudCopy( CLOSE_CAPTION ),
-						busy
-					);
-					const pane = frame[
-						processing ?
-							"GDR_ALCHEMYBOX_ELEMENT_MANUFACTURING" :
-							"GDR_ALCHEMYBOX_REINFORCE_EQUIPMENT"
-					]!;
-					authoredImage( pane, px, py );
-					// The tabbed Alchemy box (v1.696, #3915) while the shard
-					// runs it: four tabs over the same two authored pages.
-					const box = game?.alchemyBox === true,
-						boxTab = ALCHEMY_BOX_TABS.find( t => t.tab === alchemyTab )!;
-					const pml = {
-						...frame.GDR_ALCHEMYBOX_PML_TEXT!,
-						text: onSockets ?
-							"UIIT_STT_SOCKET_SELECT_LEVEL" :
-							box ?
-							boxTab.help :
-							processing ?
-							"UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT" :
-							"UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR_TEXT"
-					};
-					authoredChrome( pml, px, py );
-					drawTabs( drawFrame, {
-						px,
-						py,
-						box: !!box,
-						current: onSockets ? "socket" : box ? alchemyTab : processing ? "compound" : "reinforce",
-						sockets: !!sockets,
-						disabled: busy,
-						copy: hudCopy
-					} );
-					if ( onSockets ) {
-						socketPage.draw( drawFrame, {
-							px,
-							py: py + 150,
-							nowMs: view?.simulationTimeMs ?? alchemyClock,
-							inventory: game?.inventory ?? [],
-							state: sockets,
-							copy: hudCopy,
-							item: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
-							iconPath
-						} );
-					}
-					nativePage( page, px, py + 150 );
-					// CIFAlchemyReinforce's effect sprite, control 50 (625600).
-					const deco = page.GDR_AB_REINFORCE_PROCESS_DECO,
-						cell = alchemyEffect && alchemyEffectCell( alchemyClock - alchemyEffect.startedAt ),
-						preparing = game?.alchemy?.preparing,
-						prepareCell = preparing !== undefined &&
-							alchemyEffectCell( (view?.simulationTimeMs ?? alchemyClock) - preparing );
-					// 62AFA0 shows alcm_effect_prepare additively (51EDB0 with 1)
-					// until the held request is sent. The worker stamps the start
-					// on the simulation clock, so the cell is read on it too.
-					if ( !processing && deco && prepareCell ) {
-						additiveImage( authoredRect( deco, px, py + 150 ), PREPARE_SHEET, prepareCell );
-					} else if ( !processing && deco && alchemyEffect && cell ) {
-						const effect = nativeImage( ROOT + alchemyEffectTexture( alchemyEffect.flags ) + ".ddj" ),
-							r = authoredRect( deco, px, py + 150 );
-						if ( alchemyEffectAdditive( alchemyEffect.flags ) ) additiveImage( r, effect, cell );
-						else {
-							paths.push( effect );
-							if ( resources.has( effect ) ) image( r, effect, white, cell );
-						}
-					}
-					const slots = Object.values( page ).filter( n => n.type === "CIFSlotWithHelp" ).sort( ( a, b ) =>
-						a.id - b.id
-					);
-					slots.forEach( ( node, i ) => {
-						const slot = alchemySlots[i],
-							item = game?.inventory.find( row => row.slot === slot ),
-							closed = i >= alchemySlotCapacity( alchemyMode, box ),
-							r = authoredRect( node, px, py + 150 );
-						if ( closed ) {
-							const path = nativeImage( ROOT + "interface/alchemy/alcm_slot_closed.ddj" );
-							image( r, path );
-						}
-						nativeItem(
-							slot === undefined ? "alchemy-empty:" + i : "alchemy-slot:" + slot,
-							item,
-							r,
-							busy || fusing || closed
-						);
-					} );
-					for ( const node of Object.values( page ).filter( n => n.type === "CIFButton" ) ) {
-						// The reinforce page keeps Fuse up while it runs: 62AFA0
-						// only ignores the press (alchemyFusing).
-						if (
-							node.name.endsWith( "_CANCEL" ) ?
-								!busy :
-								node.name.endsWith( "_PROCESS" ) && busy && processing
-						) continue;
-						// The box's Disjoint tab owns the all-slots button;
-						// the other tabs have no all-process press.
-						if ( box && alchemyTab !== "disjoint" && node.name.endsWith( "_ALL_PROCESS" ) ) continue;
-						const id = node.name.endsWith( "_CANCEL" ) ?
-							"alchemy-cancel" :
-							node.name.endsWith( "_LEFT" ) ?
-							"alchemy-count:-1" :
-							node.name.endsWith( "_RIGHT" ) ?
-							"alchemy-count:1" :
-							node.name.endsWith( "_ALL_PROCESS" ) ?
-							box ? "alchemy-disjoint-all" : "alchemy-all" :
-							"alchemy-start";
-						authoredLabeledButton(
-							node,
-							px,
-							py + 150,
-							id,
-							box && id === "alchemy-start" ?
-								hudCopy( boxTab.start ) :
-								box && id === "alchemy-disjoint-all" ?
-								hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISJOINTING_ALLSLOT" ) :
-								hudCopy( node.text ),
-							id === "alchemy-cancel" ?
-								!busy :
-								// Disjoint-all names the bag's slots itself, so
-								// (unlike the classic all-count) it needs none bound.
-								id === "alchemy-disjoint-all" ?
-								busy && processing :
-								busy && processing || alchemySlots.length < 2
-						);
-					}
-					const edit = page.GDR_AB_MANUFACTURING_EDIT_COUNT;
-					if ( edit ) partyEdit( edit, px, py + 150, "alchemy-quantity", alchemyQuantity, 10 );
-					if ( box && !onSockets ) {
-						const tip = hudCopy( alchemyBoxTip( alchemyTab, alchemySlots, game?.inventory ?? [] ) );
-						quads.push( ...text.quads( tip, [ px + 18, py + 336, 340, 18 ], full, white ) );
-					}
-					if ( box && alchemyConfirmDismantle ) {
-						// The dismantle alert (the box asks before it sends):
-						// the notice and its OK / Cancel over the page.
-						drawQuestion( drawFrame, {
-							x: px + 38,
-							y: py + 118,
-							text: hudCopy( "UIIT_STT_ALCHEMYBOX_NOTICE_DISMANTLING" ),
-							yes: {
-								id: "alchemy-dismantle-ok",
-								label: hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_OK" )
-							},
-							no: {
-								id: "alchemy-dismantle-cancel",
-								label: hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_CANCEL" )
-							},
-							disabled: busy
-						} );
-					}
-					endWindow( admission, "service:Alchemy" );
 				}
 				if ( panel === "Storage" && hudData && hudData.windows.ifstorageroom ) {
 					drawStorageWindow( drawFrame, winDraw, {
@@ -22244,11 +21317,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						friends: game?.friends,
 						friendOffset,
 						friendSelected,
-						blockTab,
-						blockOffset,
-						blockSelected,
+						blockTab: blockList.state().tab,
+						blockOffset: blockList.state().offset,
+						blockSelected: blockList.state().selected,
 						blockedWhisper: game?.chat?.blocked ?? [],
-						blockedAll: localBlocks,
+						blockedAll: blockList.state().own,
 						blockPending: !!game?.chat?.blockPending,
 						blockError: game?.chat?.blockError ?? null,
 						letterRows,
@@ -22267,8 +21340,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					gpHistoryRange = result.gpHistoryRange;
 					friendOffset = result.friendOffset;
 					friendSelected = result.friendSelected;
-					blockOffset = result.blockOffset;
-					blockSelected = result.blockSelected;
+					blockList.sync( result );
 					if ( tab === V1696_NOTE_TAB ) letterHud.syncOffset( result.letterOffset );
 					const r = result.rect;
 					closeButton( r[0] + r[2] - 19, r[1] + 2, panelCloseId( name ) );
@@ -25422,7 +24494,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									"exp" :
 									"item",
 								items = key === "purpose" ?
-									partyPurposes.slice( 0, 4 ) :
+									PARTY_PURPOSE_KEYS.slice( 0, 4 ) :
 									key === "race" ?
 									// 63AD00 labels the race radio CH, EU, ANYTHING ("Open").
 									[
@@ -25471,7 +24543,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								}
 								quads.push(
 									...text.quads(
-										hudCopy( partyPurposes[i]! ),
+										hudCopy( PARTY_PURPOSE_KEYS[i]! ),
 										[ r[0] + 22, r[1] + 2, 44, 12 ],
 										full,
 										white
@@ -25479,7 +24551,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								);
 								controls.push( {
 									id: "party-form-purpose:" + i,
-									label: hudCopy( partyPurposes[i]! ),
+									label: hudCopy( PARTY_PURPOSE_KEYS[i]! ),
 									rect: [ r[0], r[1], 66, 16 ],
 									kind: "button",
 									disabled
@@ -30719,7 +29791,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const control = whatsNewHud.active()?.controlId === hover ?
 						undefined :
 						controls.find( c => c.id === hover ),
-					key = control && hudTooltipKey( control.id, avatarView, blockTab ),
+					key = control && hudTooltipKey( control.id, avatarView, blockList.state().tab ),
 					value = control?.helpText ??
 						(control &&
 								(control.id.startsWith( "buff:" ) || control.id.startsWith( "abnormal:" ) ||

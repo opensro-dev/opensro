@@ -160,6 +160,91 @@
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "authoredChrome", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "itemSlot", "quantityEdit"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"functions": ["drawQuestion", "drawTabs"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/socket-page.ts",
+			"functions": ["shown", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/block-list-hud.ts",
+			"functions": ["state", "names", "pending", "page"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/community-count.ts",
+			"functions": ["communityCount"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "button", "windowBox", "closeButton", "beginWindow", "windowOrigin", "endWindow", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-matching-hud.ts",
+			"functions": ["page", "state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "comboBox", "image", "rect", "closeButton", "windowOrigin", "hudCopy", "edit", "memberCard", "v1696Copy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["listings", "sendGameplay", "beginWhisper"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/academy-hud.ts",
+			"functions": ["academyHonorBadge", "academyIsLeader", "academySlotAction"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredButton", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/actions-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["nativePage", "image", "hudCopy"]
@@ -2696,12 +2781,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/socket-page.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["hudCopy", "item"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/ui.ts",
-			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
-			"functions": ["drawQuestion", "drawTabs"]
+			"functions": ["hudCopy"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/item-tooltip-stone.ts",
@@ -3880,6 +3960,21 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "closeButton", "endWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["frame"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
+			"functions": ["drawList", "drawTracker", "maxScroll", "scroll", "scrollRect", "trackerHeight"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
 			"provider": "src/engine/runtime/ui/res-layout/res-layout.ts",
 			"functions": ["createResLayoutWindow"]
@@ -3907,7 +4002,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
-			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "drawList", "drawTracker", "scrollBy", "locateQuest", "lastLocated"]
+			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "scrollBy", "locateQuest", "lastLocated"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
