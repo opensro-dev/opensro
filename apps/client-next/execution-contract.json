@@ -160,6 +160,16 @@
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/academy-hud.ts",
+			"functions": ["academyHonorBadge", "academyIsLeader", "academySlotAction"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "hudCopy"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredButton", "hudCopy"]
