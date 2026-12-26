@@ -30,8 +30,8 @@ lands there again whenever the column is empty.
 ===========================================================================
 */
 import { VIEWPORT_MINIMAP_INSET } from "@/engine/foundation/ui/flagwar-timer-plate";
+import { DESKTOP_WIDTH } from "@/engine/foundation/ui/layout";
 import { QUEST_TRACKER_WIDTH } from "@/engine/foundation/ui/quest-list";
-import { UNDERBAR_WIDTH } from "./compact-hud";
 import { barOrigin, COLUMN_GAP } from "./right-column-layout";
 
 // The native default spot (CGInterface_ShowExtendedQuickSlot 0x69e330,
@@ -137,7 +137,8 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 			[ Math.max( 0, width - extent[0] - NATIVE_RIGHT_INSET ), NATIVE_TOP ] :
 			barOrigin( width, column, extent[0] );
 		const lowest = height - barHeight, aboveMainBar = lowest - MAIN_BAR_ROOM;
-		const besideMainBar = under[0] >= (width + UNDERBAR_WIDTH) / 2;
+		// The main bar is centred and as wide as the smallest desktop screen.
+		const besideMainBar = under[0] >= (width + DESKTOP_WIDTH) / 2;
 		if ( under[1] <= (besideMainBar ? lowest : aboveMainBar) ) return under;
 		const lane = Math.max( CHAT_RIGHT, width - extent[0] - BESIDE_COLUMN_INSET );
 		const laneFits = aboveMainBar >= 0 && lane + extent[0] <= width - VIEWPORT_MINIMAP_INSET;

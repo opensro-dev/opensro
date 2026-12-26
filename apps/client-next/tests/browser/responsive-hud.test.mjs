@@ -31,7 +31,8 @@ const RECT_EPSILON = 0.1;
 // not end up under each other.
 const FIRST_EXTENDED_SLOT = 41;
 const EXTENDED_SLOT_IDS = Array.from( { length: 10 }, ( _, index ) => `hotbar:${FIRST_EXTENDED_SLOT + index}` );
-const CHAT_TAB_PREFIX = "chat-tab:";
+// All, Party, Guild, Union and Event.
+const CHAT_TAB_IDS = Array.from( { length: 5 }, ( _, index ) => `chat-tab:${index}` );
 // A window narrower than the chat has the system messages over its tabs.
 const CHAT_WIDTH = 400;
 // The Item Mall's news box, which stands over the HUD until it is closed.
@@ -120,10 +121,9 @@ control, not to something standing over it.
 ================
 */
 async function reachable( page, report, name ) {
-	const targets = report.controls.filter( row =>
-		row.id.startsWith( CHAT_TAB_PREFIX ) || EXTENDED_SLOT_IDS.includes( row.id )
-	);
-	assert.ok( targets.length > EXTENDED_SLOT_IDS.length, `${name}: tabs and slots admitted` );
+	const expected = [ ...CHAT_TAB_IDS, ...EXTENDED_SLOT_IDS ];
+	const targets = expected.map( id => report.controls.find( row => row.id === id ) );
+	assert.deepEqual( targets.map( row => row?.id ), expected, `${name}: tabs and slots admitted` );
 	const hits = await page.evaluate(
 		rows =>
 			rows.map( ( { rect: [x, y, width, height] } ) =>
@@ -132,7 +132,7 @@ async function reachable( page, report, name ) {
 			),
 		targets
 	);
-	assert.deepEqual( hits, targets.map( row => row.id ), `${name}: each target takes its own click` );
+	assert.deepEqual( hits, expected, `${name}: each target takes its own click` );
 }
 
 /*
@@ -334,16 +334,6 @@ for ( const touch of [ false, true ] ) {
 						} else {
 							assert.ok( chat, `${name}: chat line admitted` );
 							assert.ok( chat.rect[1] + chat.rect[3] <= viewport.height, `${name}: chat inside` );
-							console.log(
-								"DBG",
-								name,
-								JSON.stringify(
-									report.controls.filter( r =>
-										/status-panel|chat-tab:0|hotbar:41|party-target:106/.test( r.id )
-									)
-								)
-							);
-							await page.screenshot( { path: `${artifactDirectory}/${name}.png` } );
 							if ( viewport.width > CHAT_WIDTH ) await reachable( page, report, name );
 						}
 						// The compact tool row belongs to touch alone; a fine pointer
