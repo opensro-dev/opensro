@@ -160,6 +160,16 @@
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredButton", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/actions-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["nativePage", "image", "hudCopy"]

@@ -361,11 +361,12 @@ export interface AuthoredArtPaint extends AuthoredWindowPaint {
 ================
 AuthoredControlPaint
 
-An authored window that also draws a button by its texture alone and the
-page arrows.
+An authored window that also draws one control's own art, a button by its
+texture alone and the page arrows.
 ================
 */
 export interface AuthoredControlPaint extends AuthoredArtPaint {
+	authoredChrome( frame: UiAuthoredFrame, spec: { node: AuthoredControl; ox: number; oy: number; } ): void;
 	authoredButton(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; ox: number; oy: number; id: string; label: string; disabled?: boolean; }
