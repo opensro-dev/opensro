@@ -403,8 +403,10 @@ test("party registration submits formation options even when an empty social sna
 				auto: []
 			}
 		} );
-		f.ui.event( { kind: "activate", id: "party-option:1" } );
-		f.ui.event( { kind: "activate", id: "party-option:2" } );
+		f.ui.event( { kind: "activate", id: "party-settings" } );
+		f.ui.event( { kind: "activate", id: "party-setting:1:0" } );
+		f.ui.event( { kind: "activate", id: "party-setting:2:0" } );
+		f.ui.event( { kind: "activate", id: "party-settings-ok" } );
 		f.ui.event( { kind: "key", code: "KeyE" } );
 		f.step();
 		f.ui.event( { kind: "activate", id: "party-match:18" } );

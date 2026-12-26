@@ -290,6 +290,36 @@
 			"functions": ["uiSound"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredLabeledButton", "authoredText", "hudCopy", "tickBox"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": ["child"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredImage", "authoredLabeledButton", "authoredText", "gauge", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
 			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
 			"functions": ["state"]

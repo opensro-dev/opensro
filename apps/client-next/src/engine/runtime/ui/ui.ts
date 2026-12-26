@@ -1057,6 +1057,9 @@ import { createPartyBoardHud } from "./hud/party-board-hud";
 import { createTargetWindowHud } from "./hud/target-window-hud";
 import { createTargetMenuHud } from "./hud/target-menu-hud";
 import { createPartyWindowV1696 } from "./hud/party-window-v1696";
+import { createPartySettingsHud } from "./hud/party-settings-hud";
+import { drawPartySettingsBox } from "./hud/party-settings-window";
+import { drawPartyPage, drawPartyPortrait, type PartyPaint } from "./hud/party-window";
 import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint-hud";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
@@ -1352,12 +1355,6 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
 // The frame ring's part files, spelled by the native-image owner.
 const framePart = ( prefix: string ) => ( p: string ) => nativeImage( prefix + p + ".ddj" );
-// The properties dialog (ifsetpartymode) lists Auto Share above Distribution
-// in both radio groups: row 0 sets the share bit, row 1 clears it.
-const PARTY_SETTING_ROW_SHARE = 0;
-// A labelled radio line: the 16 pixel box and the 100 wide caption band 20
-// pixels to its right (the shared tick box's 4 pixel gap).
-const PARTY_RADIO_LINE_WIDTH = 120;
 // The bug reporter (issue #90): its chat command and its Option window row.
 const BUG_COMMAND = /^\/bug(?:\s+|$)/i;
 const BUG_REPORTS_DISABLED = "Bug reports are disabled on this server.";
@@ -1614,6 +1611,7 @@ type WindowPaints =
 	& AuthoredFormPaint
 	& ExperimentalPaint
 	& GameGuidePaint
+	& PartyPaint
 	& AutoPotionPaint
 	& FortressProductionPaint
 	& AlchemyPaint
@@ -2525,7 +2523,7 @@ export function createUi( ports: UiPorts ) {
 		account = "",
 		password = "",
 		endpoint = apiBase;
-	let partySettings = false, partyDraft = 0;
+	const partySettings = createPartySettingsHud();
 	let popupPosition: readonly [number, number] | null = null;
 	/*
 	================
@@ -2575,8 +2573,7 @@ export function createUi( ports: UiPorts ) {
 		socialAmount = "",
 		socialMember = 0,
 		socialPage = 0,
-		confirmSocial = "",
-		partyOptions = 4;
+		confirmSocial = "";
 	// The Guild tab's member list scroll (ifguild.txt id 82): the first
 	// visible row, one row per wheel tick or arrow click.
 	// Whether the last frame drew the paged compact guild list instead of
@@ -2859,6 +2856,8 @@ export function createUi( ports: UiPorts ) {
 		image: ( frame, spec ) => frameDraw.image( frame, spec ),
 		additiveImage: ( frame, spec ) => frameDraw.additiveImage( frame, spec.r, spec.path, spec.uv ),
 		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
+		gauge: ( frame, { slot, identity, node, ox, oy, fraction } ) =>
+			hudDraw.authoredGauge( frame, slot, identity, node, ox, oy, fraction ),
 		frameCaption: ( frame, caption, r ) => frameDraw.frameCaption( frame, caption, r ),
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
@@ -3512,7 +3511,7 @@ export function createUi( ports: UiPorts ) {
 		inventorySlot = -1;
 		goldDialog = false;
 		splitStack = null;
-		partySettings = false;
+		partySettings.close();
 		carriedItem = null;
 		if ( panel === "Option" ) audioPreference( audioSaved, false );
 		if ( releasesNpcWindow( panel, next ) ) sendGameplay( { kind: "npc-close" } );
@@ -3659,7 +3658,7 @@ export function createUi( ports: UiPorts ) {
 				sendGameplay( {
 					kind: "party-invite",
 					gid: game.target,
-					options: effectivePartyOptions( game.social, partyOptions )
+					options: effectivePartyOptions( game.social, partySettings.chosen() )
 				} );
 			}
 			return;
@@ -6122,21 +6121,9 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( {
 				kind: "party-invite",
 				gid: view.gameplay.target,
-				options: effectivePartyOptions( view.gameplay.social, partyOptions )
+				options: effectivePartyOptions( view.gameplay.social, partySettings.chosen() )
 			} );
-		} else if ( id === "party-settings" ) {
-			partySettings = true;
-			partyDraft = partyOptions;
-		} else if ( id === "party-settings-cancel" ) partySettings = false;
-		else if ( id === "party-settings-ok" ) {
-			partyOptions = partyDraft;
-			partySettings = false;
-		} else if ( id.startsWith( "party-setting:" ) ) {
-			const [bit, row] = id.slice( 14 ).split( ":" ).map( Number );
-			if ( bit === 1 || bit === 2 ) {
-				partyDraft = (partyDraft & ~bit) | (row === PARTY_SETTING_ROW_SHARE ? bit : 0);
-			} else if ( bit === 4 ) partyDraft ^= 4;
-		} else if ( id.startsWith( "party-option:" ) ) partyOptions ^= Number( id.slice( 13 ) );
+		} else if ( partySettings.press( id ) ) {}
 		else if ( id.startsWith( "social-member:" ) ) {
 			socialMember = Number( id.slice( 14 ) );
 			confirmSocial = "";
@@ -6518,7 +6505,7 @@ export function createUi( ports: UiPorts ) {
 				const game = view.gameplay,
 					rows = partyMatching.listed(),
 					type = (partyAuto.exp === 0 ? 1 : 0) | (partyAuto.item === 0 ? 2 : 0) |
-						(effectivePartyOptions( game?.social, partyOptions ) & 4),
+						(effectivePartyOptions( game?.social, partySettings.chosen() ) & 4),
 					ids = partyAutoCandidates(
 						rows,
 						partyAuto.purpose,
@@ -6541,7 +6528,7 @@ export function createUi( ports: UiPorts ) {
 						kind: partyDialog === "modify" ? "party-match-modify" : "party-match-register",
 						registration: {
 							party: 0,
-							type: effectivePartyOptions( view.gameplay?.social, partyOptions ),
+							type: effectivePartyOptions( view.gameplay?.social, partySettings.chosen() ),
 							purpose: partyForm.purpose,
 							min,
 							max,
@@ -6805,7 +6792,7 @@ export function createUi( ports: UiPorts ) {
 			return;
 		} else if ( partyLine ) {
 			// 6AD990: the party commands act on the party; they are never sent as chat.
-			const order = partyChatOrder( partyLine, view.gameplay?.social, partyOptions );
+			const order = partyChatOrder( partyLine, view.gameplay?.social, partySettings.chosen() );
 			if ( order ) sendGameplay( order );
 			chatText = tabPrefix;
 			selection = [ chatText.length, chatText.length ];
@@ -15744,318 +15731,61 @@ Only the original modal policy retires controls outside the question.
 						null;
 					const admission = beginWindow(),
 						popup = popupGeometry( "Party" ),
-						[ox, oy] = popup.pane,
-						layout = hudData.windows.ifparty!,
 						social = game?.social;
-					const leader = social?.members.find( m => m.id === social.leader ),
-						members = social?.members.filter( m => m.id !== social.leader ) ?? [],
-						hasParty = !!social?.leader,
-						displayOptions = effectivePartyOptions( social, partyOptions ),
+					const face = hudData.popupArt.portrait,
+						localLevel = game?.progression?.level ?? character?.level,
+						displayOptions = effectivePartyOptions( social, partySettings.chosen() ),
 						partyAppointMember = partyAppointHud.sync(
 							game?.v1696Social ? social : undefined,
 							laterParty ? undefined : game?.target ?? 0
 						);
-					/*
-					================
-					memberPortrait
-
-					GDR_PTY_PICTURE and GDR_PTYSLOT_PICTURE are CIFStaticWithPictureClip:
-					no texture of their own, a rendered head shot of the member. The
-					identities are the ones the HUD already renders (the local player's
-					gid, partyPortraitGid for the others), so the window adds none.
-					================
-					*/
-					const memberPortrait = ( memberId: number, rect: UiRect ) => {
-						const gid = memberId === social?.self || (laterParty && memberId === 0) ?
-							game?.localGid :
-							partyPortraitGid( memberId );
-						if ( !gid ) return;
-						quads.push( {
-							portraitGid: gid,
-							texture: "__portrait",
-							rect,
-							uv: [ 0, 0, 1, 1 ],
-							color: white,
-							clip: full,
-							mask: pictureClip( hudData.popupArt.portrait, rect )
-						} );
-					};
 					const partyFrame = laterParty ?
 						partyWindowV1696.draw( drawFrame, {
 							layout: laterParty,
 							social,
 							local,
 							localName: next.session?.character ?? social?.localName ?? "",
-							localLevel: game?.progression?.level ?? character?.level,
+							localLevel,
 							localCountry: game?.guide?.country,
 							options: displayOptions,
 							ownListing: !!game?.partyMatching?.own,
 							appointments: game?.v1696Social === true,
-							memberPortrait,
+							memberPortrait: ( id, rect ) =>
+								drawPartyPortrait( drawFrame, {
+									gid: id === 0 || id === social?.self ? game?.localGid : partyPortraitGid( id ),
+									rect,
+									face
+								} ),
 							hudCopy
 						} ) :
 						popup.frame;
 					if ( !laterParty ) {
 						mainPopup( "Party", popup );
-						for ( const node of authoredPaintOrder( layout ) ) {
-							if ( !hasParty && [ 14, 15, 41, 43, 44 ].includes( node.id ) ) continue;
-							if ( !hasParty && (node.id === 52 || node.id === 53) ) {
-								authoredImage( node, ox, oy, undefined, 1, tooltipColor( 0xffa79b7a ) );
-								continue;
-							}
-							if ( node.id === 1 ) {
-								authoredChrome( { ...node, text: "" }, ox, oy );
-								const caption = hudCopy( node.text ) +
-									((displayOptions & 4) ? " (" + hudCopy( "UIIT_STT_PARTY_JOIN_ANYONE" ) + ")" : "");
-								quads.push(
-									...text.quads( caption, [ ox + 10, oy + 7, 344, 12 ], full, node.color, {
-										hAlign: 1,
-										vAlign: 0
-									} )
-								);
-								continue;
-							}
-							authoredChrome( node, ox, oy );
-							if ( node.id === 42 ) {
-								authoredText(
-									leader ? node : { ...node, color: tooltipColor( 0xffa79b7a ), hAlign: 1 },
-									ox,
-									oy,
-									leader?.name ?? hudCopy( "UIIT_STT_NO_PARTY_LEADER" )
-								);
-							}
-							if ( node.id === 44 ) {
-								authoredText(
-									node,
-									ox,
-									oy,
-									String( leader?.level ?? game?.progression?.level ?? character?.level ?? "" )
-								);
-							}
-							if ( node.id === 45 ) {
-								authoredText(
-									{ ...node, color: leader?.guild ? white : tooltipColor( 0xff999999 ) },
-									ox,
-									oy,
-									leader?.guild || hudCopy( "UIIT_STT_NO_GUILD" )
-								);
-							}
-							if ( node.id === 41 ) {
-								authoredImage( { ...node, texture: hudData.popupArt.portrait }, ox, oy );
-								if ( leader ) memberPortrait( leader.id, authoredRect( node, ox, oy ) );
-							}
-							if ( node.type === "CIFGauge" && !hasParty ) {
-								authoredImage(
-									{ ...node, texture: imageFace( node.texture, "_disable" ) },
-									ox,
-									oy
-								);
-								continue;
-							}
-							if ( node.type === "CIFGauge" ) {
-								const hp = node.id === 46,
-									max = hp ? local?.maxHp : local?.maxMp,
-									current = hp ? local?.hp : local?.mp;
-								authoredImage(
-									node,
-									ox,
-									oy,
-									undefined,
-									leader && leader.id !== social?.self ?
-										((leader.status >> (hp ? 0 : 4)) & 15) / 10 :
-										max && current !== undefined ?
-										Math.max( 0, Math.min( 1, current / max ) ) :
-										0
-								);
-							}
-							if ( node.id === 49 || node.id === 50 ) {
-								authoredText(
-									hasParty ? node : { ...node, color: tooltipColor( 0xffa79b7a ) },
-									ox,
-									oy,
-									hudCopy(
-										node.id === 49 ?
-											(displayOptions & 1 ?
-												"UIIT_STT_PARTY_EXP_SHARE" :
-												"UIIT_STT_PARTY_EXP_SELF") :
-											(displayOptions & 2 ?
-												"UIIT_STT_PARTY_ITEM_SHARE" :
-												"UIIT_STT_PARTY_ITEM_SELF")
-									)
-								);
-							}
-							if ( node.type === "CIFButton" ) {
-								const id = node.id === 20 ?
-										"party-invite" :
-										node.id === 21 ?
-										"party-settings" :
-										node.id === 22 ?
-										"open-window:Party Matching" :
-										"party-disband",
-									copy = node.id === 48 ? hudCopy( "UIIT_STT_PARTY_DISSOLVE" ) : hudCopy( node.text );
-								// 75E3A0 / 75B220 -> CIFParty_SetMatchingButtonEnabled (5B7A20):
-								// settings lock while an own listing exists.
-								const disabled = node.id === 48 ?
-									!hasParty || social?.self !== social?.leader :
-									node.id === 21 ?
-									hasParty || !!game?.partyMatching?.own :
-									false;
-								authoredButton( node, ox, oy, id, copy, disabled );
-								authoredCaption(
-									disabled ? { ...node, color: tooltipColor( 0xff999999 ) } : node,
-									ox,
-									oy,
-									copy
-								);
-							}
-							if ( node.type === "CIFPartySlot" ) {
-								const member = members[node.id - 30];
-								if ( !member ) continue;
-								const sx = ox + node.rect[0], sy = oy + node.rect[1];
-								for ( const child of authoredPaintOrder( hudData.windows.ifpartyslot! ) ) {
-									if ( child.type === "CIFButton" ) {
-										const self = member.id === social?.self;
-										if ( self || social?.self === social?.leader ) {
-											const id = self ? "party-leave" : "party-member-kick:" + member.id,
-												copy = hudCopy( self ? "UIIT_CTL_LEAVE_PARTY" : "UIIT_CTL_BAN_PARTY" );
-											authoredLabeledButton( child, sx, sy, id, copy );
-										}
-										continue;
-									}
-									authoredChrome( child, sx, sy );
-									// 5B93A0: "*%s" in a job party, "%s" otherwise.
-									if ( child.name === "GDR_PTYSLOT_STATIC_NAME" ) {
-										authoredText( child, sx, sy, (social?.jobParty ? "*" : "") + member.name );
-									}
-									if ( child.name === "GDR_PTYSLOT_PICTURE" ) {
-										memberPortrait( member.id, authoredRect( child, sx, sy ) );
-									}
-									if ( child.name === "GDR_PTYSLOT_STATIC_LEVEL_DATA" ) {
-										authoredText( child, sx, sy, String( member.level ) );
-									}
-									// 5B93A0: the member's guild in white, or the grey no-guild text
-									// (always, in a job party).
-									if ( child.name === "GDR_PTYSLOT_STATIC_GUILD" ) {
-										const guild = social?.jobParty ? "" : member.guild;
-										authoredText(
-											guild ?
-												{ ...child, color: white } :
-												{ ...child, color: tooltipColor( 0xff999999 ) },
-											sx,
-											sy,
-											guild || hudCopy( "UIIT_STT_NO_GUILD" )
-										);
-									}
-									// 5B93A0 -> 81D5B0: the kindred mark of the member's own reference.
-									if (
-										child.name === "GDR_PTYSLOT_RACE" &&
-										(member.country === 0 || member.country === 1)
-									) {
-										authoredImage(
-											child,
-											sx,
-											sy,
-											nativeImage(
-												ROOT + "interface/ifcommon/com_kindred_" +
-													(member.country === 0 ? "china" : "europe") + "16.ddj"
-											)
-										);
-									}
-									if ( child.type === "CIFGauge" ) {
-										const hp = child.texture.includes( "pt_hp" ),
-											current = hp ? local?.hp : local?.mp,
-											max = hp ? local?.maxHp : local?.maxMp;
-										if ( member.id === social?.self ) {
-											authoredGauge(
-												"party-self-" + child.id,
-												member.id,
-												child,
-												sx,
-												sy,
-												current !== undefined && max ? current / max : 0
-											);
-										} else {authoredImage(
-												child,
-												sx,
-												sy,
-												undefined,
-												Math.min( 1, ((member.status >> (hp ? 0 : 4)) & 15) / 10 )
-											);}
-									}
-								}
-							}
-						}
+						drawPartyPage( drawFrame, winDraw, {
+							page: hudData.windows.ifparty!,
+							slot: hudData.windows.ifpartyslot!,
+							pane: popup.pane,
+							social,
+							local,
+							level: localLevel,
+							options: displayOptions,
+							ownListing: !!game?.partyMatching?.own,
+							face,
+							localGid: game?.localGid
+						} );
 					}
-					if ( partySettings ) {
-						drawFrame.gameWindows?.child( drawFrame, "party-settings" );
-						const sx = Math.max( 0, (w - 300) / 2 ),
-							sy = Math.max( 0, (h - 200) / 2 ),
-							mode = hudData.windows.ifsetpartymode!;
-						blocks.push( [ sx, sy, 300, 200 ] );
-						paths.push( ...PARTS.map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) );
-						quads.push(
-							...frameRing(
-								[ sx, sy, 300, 200 ],
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-								full
-							)
-						);
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-								[ sx + 10, sy + 11, 279, 12 ],
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-						for ( const node of authoredPaintOrder( mode ) ) {
-							if ( node.id === 18 ) {
-								authoredText( { ...node, rect: [ 12, 132, 246, 17 ] }, sx, sy, hudCopy( node.text ) );
-								continue;
-							}
-							authoredChrome( node, sx, sy );
-							if ( node.type === "CIFButton" ) {
-								const id = node.id === 20 ? "party-settings-ok" : "party-settings-cancel";
-								authoredLabeledButton( node, sx, sy, id, hudCopy( node.text ) );
-							}
-							if ( node.type === "CIFRadioButton" || node.type === "CIFCheckBox" ) {
-								const bit = node.id === 13 ? 1 : node.id === 14 ? 2 : 4;
-								for ( let row = 0; row < (bit === 4 ? 1 : 2); row++ ) {
-									const box: UiRect = [ sx + node.rect[0], sy + node.rect[1] + row * 22, 16, 16 ],
-										shared = !!(partyDraft & bit),
-										on = bit === 4 ?
-											shared :
-											shared === (row === PARTY_SETTING_ROW_SHARE),
-										copy = bit === 4 ?
-											hudCopy( "UIIT_STT_PARTY_INVITATION_ANYONE" ) :
-											hudCopy(
-												"UIIT_STT_PARTY_" + (bit === 1 ? "EXP" : "ITEM") + "_" +
-													(row === PARTY_SETTING_ROW_SHARE ? "SHARE" : "SELF")
-											);
-									frameDraw.tickBox( drawFrame, {
-										id: "party-setting:" + bit + ":" + row,
-										caption: bit === 4 ? "" : copy,
-										label: copy,
-										r: bit === 4 ? box : [ box[0], box[1], PARTY_RADIO_LINE_WIDTH, box[3] ],
-										selected: on,
-										color: white,
-										kind: "radio",
-										whole: true
-									} );
-								}
-							}
-						}
+					const draft = partySettings.draft();
+					if ( draft !== null ) {
+						drawPartySettingsBox( drawFrame, winDraw, { layout: hudData.windows.ifsetpartymode!, draft } );
 					}
 					endWindow( admission );
-					if ( partySettings ) {
+					if ( draft !== null ) {
 						if ( !flexible ) {
 							controls = drawFrame.controls = controls.filter( c => c.id.startsWith( "party-setting" ) );
 						}
 						if ( !flexible ) blocks.push( full );
 					}
-					if ( !partySettings ) {
+					if ( draft === null ) {
 						partyAppointUnderBar(
 							social,
 							!laterParty && game?.v1696Social ? partyAppointMember : undefined,
@@ -23091,7 +22821,7 @@ Only the original modal policy retires controls outside the question.
 								paths.push( ...out.paths );
 							} else authoredText( node, px, py, value );
 						} else if ( !request && (node.id === 45 || node.id === 47) ) {
-							const opts = effectivePartyOptions( game?.social, partyOptions );
+							const opts = effectivePartyOptions( game?.social, partySettings.chosen() );
 							authoredText(
 								node,
 								px,
