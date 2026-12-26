@@ -11,6 +11,7 @@ boxes (665BA0, 664CE0), through the production HUD and the 0xB1E1 notices.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
@@ -24,6 +25,10 @@ const { fortressWarFormat } = await import( "../../src/engine/foundation/ui/fort
 const TEXT_FILE = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" );
 const TEXT = TEXT_FILE.entries ?? TEXT_FILE;
 
+const SCHEDULE = new URL( "../../../server/internal/game/siege/data/schedule.cfg", import.meta.url );
+// schedule.cfg counts weekdays from Sunday.
+const WEEKDAYS = [ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" ];
+const TAX_DAYS = createPortCopy()( "UIIT_PORT_FORTRESS_TAX_PERIOD" );
 const MANAGER = 23;
 // Jangan's forge group with a row in each staff vector, and Bandit's
 // smith-only group (#5433: the v1.188 Bandit list has no trainer items).
@@ -295,6 +300,23 @@ test("rate and levy answers report through the native messages", () => {
 	assert.equal( tracked, 1 );
 	assert.equal( fold( [ 1, 1, 0xfb, 0xff ] ), "Tax rate of [Jangan] has been changed to [-5]%." );
 	assert.equal( fold( [ 2, 1, 0x10, 0x27, 0, 0, 0, 0, 0, 0 ] ), "[10000] gold was levied as the tax." );
+});
+
+test("the window names the tax period before anyone asks", t => {
+	const { f, step } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-tax" } );
+	step();
+	assert.ok( f.hasText( "Period of tax levying" ) );
+	assert.ok( f.hasText( TAX_DAYS ) );
+});
+
+test("the named tax day is the server schedule's", () => {
+	const schedule = readFileSync( SCHEDULE, "utf8" );
+	const job = schedule.slice( schedule.indexOf( "Schedule AllowSiegeTaxJob" ) );
+	const days = /Weekly\s+1,\s*\{([^}]*)\}/.exec( job )?.[1]?.split( "," ).map( day => day.trim() ).filter( Boolean );
+	assert.deepEqual( days?.map( day => WEEKDAYS[Number( day )] ), [ "Wednesday" ] );
+	assert.ok( TAX_DAYS.startsWith( "Wednesday" ) );
 });
 
 test("a refusal on the wrong day names the tax day", () => {
