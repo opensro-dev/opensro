@@ -5584,7 +5584,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-read" ) {
-				letters.read( command.index );
+				letters.read( command.id );
 				dirty = true;
 				return null;
 			}
@@ -5594,7 +5594,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-delete" ) {
-				letters.remove( command.index );
+				letters.remove( command.id );
 				return null;
 			}
 			if ( command.kind === "letter-view" ) {

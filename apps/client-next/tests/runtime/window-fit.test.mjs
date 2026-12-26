@@ -63,7 +63,7 @@ function openLetter( { write } ) {
 		assert.equal( fixture.ui.stats().error, null );
 		return defined( published );
 	};
-	const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
+	const row = { id: 0, sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
 	Object.assign( fixture.state.gameplay, {
 		social: emptySocial( "Player" ),
 		letters: { rows: [ row ], reading: -1, alarm: false }

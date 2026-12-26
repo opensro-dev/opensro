@@ -45,6 +45,7 @@ function letterBox( ctx ) {
 	ctx.state.gameplay.letters = {
 		rows: [
 			{
+				id: 0,
 				sender: "Master",
 				modelRefId: 1,
 				received: 26 | (11 << 6) | (4 << 10) | (15 << 15) | (30 << 20),
@@ -52,6 +53,7 @@ function letterBox( ctx ) {
 				body: "See you at the fortress gate."
 			},
 			{
+				id: 1,
 				sender: "Member",
 				modelRefId: 2,
 				received: 26 | (11 << 6) | (5 << 10) | (9 << 15) | (5 << 20),

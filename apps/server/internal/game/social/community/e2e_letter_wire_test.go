@@ -292,8 +292,12 @@ func TestLetterLaneEndToEndOverWire(t *testing.T) {
 		t.Fatalf("mailbox after delete = %+v, want empty", got)
 	}
 
-	// Out-of-range delete: silent (the barrier proves no frame rode).
+	// Out-of-range delete: answered with result 2, so the client's next
+	// delete need not wait.
 	sendFrame(t, connBee2, community.OpLetterDeleteRequest, []byte{0x05})
+	if got := expectFrame(t, connBee2, community.OpLetterDeleteAckAnswer, "delete refusal"); !bytes.Equal(got, []byte{0x02}) {
+		t.Fatalf("0xB0CC refusal payload = % X, want [02]", got)
+	}
 	gameReadyBarrier(t, connBee2, "post-out-of-range")
 
 	if dropped := second.srv.Hub.Metrics().RateLimitedFrames; dropped != 0 {

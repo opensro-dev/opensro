@@ -99,7 +99,7 @@ export interface V1696CommunityInput {
 	readonly blockedAll: readonly string[];
 	readonly blockPending: boolean;
 	readonly blockError?: string | null;
-	// The mailbox in display order, each row naming its mailbox index.
+	// The mailbox in display order, each row naming its letter's id.
 	readonly letterRows: readonly V1696LetterRow[];
 	readonly letterSelected: number;
 	readonly letterOffset: number;
@@ -115,7 +115,7 @@ One mailbox letter as the page shows it: the owner formats its time.
 ================
 */
 export interface V1696LetterRow {
-	readonly index: number;
+	readonly id: number;
 	readonly sender: string;
 	readonly time: string;
 	readonly read: boolean;
@@ -342,7 +342,7 @@ function mailRow( view: CommunityView, key: string, row: V1696LetterRow | undefi
 	for ( const name of win.control( key )!.children ) win.show( name, !!row );
 	for ( const id of MAIL_ROW_HIDDEN ) win.hide( childKey( win, key, id ) );
 	if ( !row ) return;
-	const selected = row.index === view.input.letterSelected;
+	const selected = row.id === view.input.letterSelected;
 	// Inference: an unread letter's text stays bright, a read one dims (v1.150
 	// marks unread with a heavier style, 60C7E0); the bar brightens when selected.
 	const tint = row.read ? UNSELECTED_TINT : SELECTED_TINT;
@@ -352,7 +352,7 @@ function mailRow( view: CommunityView, key: string, row: V1696LetterRow | undefi
 	win.setTint( childKey( win, key, MAIL_TIME ), tint );
 	win.setTint( key, selected ? SELECTED_TINT : UNSELECTED_TINT );
 	view.frame.controls.push( {
-		id: "letter-open:" + row.index,
+		id: "letter-open:" + row.id,
 		label: row.sender + " " + row.time,
 		rect: controlRect( view, key ),
 		kind: "button",
@@ -389,7 +389,7 @@ function mailPage( view: CommunityView ): V1696CommunityResult {
 	const pages = Math.max( 1, Math.ceil( rows.length / V1696_MAIL_VISIBLE_ROWS ) );
 	const page = Math.min( pages - 1, Math.max( 0, Math.floor( input.letterOffset / V1696_MAIL_VISIBLE_ROWS ) ) );
 	const first = page * V1696_MAIL_VISIBLE_ROWS;
-	const selected = rows.some( row => row.index === input.letterSelected );
+	const selected = rows.some( row => row.id === input.letterSelected );
 	for ( const key of MAIL_HIDDEN ) win.hide( key );
 	mailTabs( view );
 	win.setText( "17", input.copy( "UIIT_STT_LETTER" ) + " :" );

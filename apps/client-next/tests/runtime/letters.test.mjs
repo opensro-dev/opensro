@@ -199,14 +199,14 @@ test("an arrival lights the LetterAlarmGuide and viewing the mailbox puts it out
 	g.receive( { opcode: 0x3f9a, payload: bytes( 8, "Dora", u32( 1909 ), u32( 5 ) ) }, 0 );
 	assert.equal( lettersOf( g.take() ).alarm, true, "an arrival lights it (69D400)" );
 	// Reading a letter is not the mailbox view: the light stays.
-	g.command( { kind: "letter-read", index: 0 }, 0, undefined );
+	g.command( { kind: "letter-read", id: 0 }, 0, undefined );
 	g.receive( { opcode: 0xb3f2, payload: bytes( 1, 0, "Hi" ) }, 0 );
 	assert.equal( lettersOf( g.take() ).alarm, true, "the read window does not put it out" );
 	g.command( { kind: "letter-view" }, 0, undefined );
 	assert.equal( lettersOf( g.take() ).alarm, false, "the mailbox view puts it out" );
 	g.receive( { opcode: 0x3f9a, payload: bytes( 8, "Edda", u32( 1910 ), u32( 6 ) ) }, 0 );
 	assert.equal( lettersOf( g.take() ).alarm, true, "the next arrival lights it again" );
-	g.command( { kind: "letter-delete", index: 0 }, 0, undefined );
+	g.command( { kind: "letter-delete", id: 0 }, 0, undefined );
 	g.receive( { opcode: 0xb0cc, payload: bytes( 1, 0 ) }, 0 );
 	assert.equal( lettersOf( g.take() ).alarm, true, "a delete does not put it out" );
 });
@@ -215,7 +215,7 @@ test("a read fetches a body once, opens the read window, and marks the letter re
 	const { sent, g } = lane();
 	g.receive( { opcode: 0xb3cd, payload: MAILBOX }, 0 );
 	g.take();
-	g.command( { kind: "letter-read", index: 1 }, 0, undefined );
+	g.command( { kind: "letter-read", id: 1 }, 0, undefined );
 	assert.deepEqual( sent.at( -1 ), { opcode: 0x73f2, payload: Uint8Array.of( 1 ) } );
 	assert.equal( lettersOf( g.take() ).reading, -1, "the window opens on the answer" );
 	g.receive( { opcode: 0xb3f2, payload: bytes( 1, 1, "Meet at Jangan" ) }, 0 );
@@ -225,7 +225,7 @@ test("a read fetches a body once, opens the read window, and marks the letter re
 	g.command( { kind: "letter-close" }, 0, undefined );
 	assert.equal( lettersOf( g.take() ).reading, -1 );
 	const count = sent.length;
-	g.command( { kind: "letter-read", index: 1 }, 0, undefined );
+	g.command( { kind: "letter-read", id: 1 }, 0, undefined );
 	assert.equal( sent.length, count, "609B50 opens a fetched letter without asking again" );
 	assert.equal( lettersOf( g.take() ).reading, 1 );
 	g.receive( { opcode: 0xb0cc, payload: bytes( 1, 0 ) }, 0 );
@@ -233,7 +233,7 @@ test("a read fetches a body once, opens the read window, and marks the letter re
 	assert.equal( state.reading, 0, "the open letter moves up with the list" );
 	g.receive( { opcode: 0xb0cc, payload: bytes( 1, 0 ) }, 0 );
 	assert.equal( lettersOf( g.take() ).reading, -1, "deleting the open letter closes the window" );
-	g.command( { kind: "letter-read", index: 5 }, 0, undefined );
+	g.command( { kind: "letter-read", id: 5 }, 0, undefined );
 	assert.equal( sent.length, count, "no letter, nothing to read" );
 });
 
@@ -269,9 +269,9 @@ test("a send refuses empty fields with the write window's notices and confirms w
 test("a delete is sent only for a letter in the mailbox", () => {
 	const { sent, g } = lane();
 	g.receive( { opcode: 0xb3cd, payload: MAILBOX }, 0 );
-	g.command( { kind: "letter-delete", index: 2 }, 0, undefined );
+	g.command( { kind: "letter-delete", id: 2 }, 0, undefined );
 	assert.equal( sent.length, 0 );
-	g.command( { kind: "letter-delete", index: 1 }, 0, undefined );
+	g.command( { kind: "letter-delete", id: 1 }, 0, undefined );
 	assert.deepEqual( sent.at( -1 ), { opcode: 0x70cc, payload: Uint8Array.of( 1 ) } );
 });
 
@@ -382,4 +382,114 @@ test("a group send refuses an empty body and its answer banners and names full b
 	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk" ], body: "Hi" }, 0, undefined );
 	g.receive( { opcode: 0xb600, payload: bytes( 2, 0x15 ) }, 0 );
 	assert.equal( noticesNow().length, before );
+});
+
+const LETTER_ABC = bytes( 1, 3, ...[ "Alma", "Berk", "Cale" ].flatMap( name => [ name, u32( 1907 ), u32( 0 ), 0 ] ) );
+const erased = place => ({ opcode: 0xb0cc, payload: bytes( 1, place ) });
+const REFUSED = { opcode: 0xb0cc, payload: bytes( 2 ) };
+const LONG_WAIT_MS = 60_000;
+
+/*
+================
+mailbox
+
+Three unread letters, A B and C, with their ids and the places the client
+asks for.
+================
+*/
+function mailbox() {
+	const { sent, g } = lane();
+	g.receive( { opcode: 0xb3cd, payload: LETTER_ABC }, 0 );
+	const [a, b, c] = lettersOf( g.take() ).rows.map( row => row.id );
+	return {
+		g,
+		a,
+		b,
+		c,
+		press: ( kind, id ) => g.command( { kind, id }, 0, undefined ),
+		asked: () => sent.splice( 0 ).map( frame => [ frame.opcode === 0x70cc ? "delete" : "read", frame.payload[0] ] ),
+		names: () => lettersOf( g.take() ).rows.map( row => row.sender )
+	};
+}
+
+test("two deletes confirmed before the first answer erase the letters that were picked", () => {
+	const { g, a, b, press, asked, names } = mailbox();
+	press( "letter-delete", a );
+	press( "letter-delete", b );
+	press( "letter-delete", a );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ], "the places differ until the server answers" );
+	g.receive( erased( 0 ), 0 );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ], "B stands first now" );
+	g.receive( erased( 0 ), 0 );
+	assert.deepEqual( names(), [ "Cale" ] );
+	assert.deepEqual( asked(), [], "the second click on A finds nothing" );
+});
+
+test("a click made on the old list still means its own letter", () => {
+	const { g, a, b, press, asked } = mailbox();
+	press( "letter-delete", a );
+	g.receive( erased( 0 ), 0 );
+	asked();
+	press( "letter-read", b );
+	press( "letter-delete", b );
+	press( "letter-read", a );
+	assert.deepEqual( asked(), [ [ "read", 0 ], [ "delete", 0 ] ] );
+});
+
+test("a read waits for the delete before it and opens the letter that was picked", () => {
+	const { g, a, b, c, press, asked } = mailbox();
+	press( "letter-delete", a );
+	press( "letter-read", b );
+	press( "letter-delete", b );
+	press( "letter-read", c );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ] );
+	g.receive( erased( 0 ), 0 );
+	assert.deepEqual( asked(), [ [ "read", 0 ], [ "delete", 0 ] ], "C waits for B in its turn" );
+	g.receive( { opcode: 0xb3f2, payload: bytes( 1, 0, "From Berk" ) }, 0 );
+	g.receive( erased( 0 ), 0 );
+	assert.deepEqual( asked(), [ [ "read", 0 ] ] );
+	g.receive( { opcode: 0xb3f2, payload: bytes( 1, 0, "From Cale" ) }, 0 );
+	const state = lettersOf( g.take() );
+	assert.deepEqual( [ state.reading, state.rows[0].id, state.rows[0].body ], [ 0, c, "From Cale" ] );
+});
+
+test("a refused delete holds nothing for good", () => {
+	const { g, a, b, press, asked, names } = mailbox();
+	press( "letter-delete", a );
+	press( "letter-delete", b );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ] );
+	g.receive( REFUSED, 0 );
+	assert.deepEqual( asked(), [ [ "delete", 1 ] ], "A stays, so B stands second" );
+	g.receive( REFUSED, 0 );
+	press( "letter-delete", a );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ] );
+	assert.deepEqual( names(), [ "Alma", "Berk", "Cale" ] );
+});
+
+test("a late answer moves no later request, however long it takes", () => {
+	const { g, a, b, press, asked, names } = mailbox();
+	press( "letter-delete", a );
+	for ( let now = 0; now <= LONG_WAIT_MS; now += 5000 ) g.step( now );
+	press( "letter-delete", b );
+	press( "letter-delete", a );
+	press( "letter-read", b );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ], "late is not refused" );
+	g.receive( erased( 0 ), LONG_WAIT_MS );
+	assert.deepEqual( asked(), [ [ "delete", 0 ] ], "B stands first; trying A again finds nothing" );
+	g.receive( erased( 0 ), LONG_WAIT_MS );
+	assert.deepEqual( names(), [ "Cale" ] );
+	assert.deepEqual( asked(), [] );
+});
+
+test("a new mailbox forgets what waited, and old letters are not found in it", () => {
+	const { g, a, b, press, asked } = mailbox();
+	press( "letter-delete", a );
+	press( "letter-delete", b );
+	asked();
+	g.receive( { opcode: 0xb3cd, payload: LETTER_ABC }, 0 );
+	const rows = lettersOf( g.take() ).rows;
+	press( "letter-delete", b );
+	assert.deepEqual( asked(), [] );
+	press( "letter-delete", rows[1].id );
+	assert.deepEqual( asked(), [ [ "delete", 1 ] ] );
 });

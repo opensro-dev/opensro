@@ -101,7 +101,7 @@ function open( t, on, inGuild = true, published = {} ) {
 			pending: false
 		},
 		letters: {
-			rows: [ { sender: "Dora", modelRefId: 1907, received: 0, read: false, body: null } ],
+			rows: [ { id: 0, sender: "Dora", modelRefId: 1907, received: 0, read: false, body: null } ],
 			reading: -1,
 			alarm: false
 		}
@@ -236,7 +236,7 @@ test("on: the friend, block and note pages share the shell", t => {
 	assert.equal( control( out, "letter-open:0" ).selected, true, "the opened letter is selected" );
 	assert.equal( control( out, "letter-delete" ).disabled, false, "the selected letter can be deleted" );
 	assert.ok(
-		sent.some( c => c.kind === "gameplay" && c.command.kind === "letter-read" && c.command.index === 0 ),
+		sent.some( c => c.kind === "gameplay" && c.command.kind === "letter-read" && c.command.id === 0 ),
 		"opening a row reads it"
 	);
 });
