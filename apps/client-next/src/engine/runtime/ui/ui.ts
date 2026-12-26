@@ -499,6 +499,7 @@ import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
 import { drawSkinChangeWindow, type SkinChangePaint } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
+import { drawActionsPage } from "./hud/actions-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
@@ -14853,6 +14854,21 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
+			popupGeometry
+			================
+			*/
+			function popupGeometry( page: MainPopupPage ) {
+				return mainPopupGeometry(
+					page,
+					hud.data()!.windows.ifmainpopup!,
+					w,
+					h,
+					mainPopupStart( page, w, h ),
+					underBarHud.popupLift( !!compact )
+				);
+			}
+			/*
+			================
 			mainPopup
 			================
 			*/
@@ -17082,14 +17098,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( panel === "Character" && hudData ) {
 					const admission = beginWindow(),
-						popup = mainPopupGeometry(
-							"Character",
-							hudData.windows.ifmainpopup!,
-							w,
-							h,
-							popupPosition,
-							underBarHud.popupLift( !!compact )
-						),
+						popup = popupGeometry( "Character" ),
 						[px, py] = popup.frame,
 						[ox, oy] = popup.pane,
 						layout = hudData.windows.ifplayerinfo_trijob2!;
@@ -17185,14 +17194,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( panel === "Academy" && hudData ) {
 					const admission = beginWindow(),
-						popup = mainPopupGeometry(
-							"Academy",
-							hudData.windows.ifmainpopup!,
-							w,
-							h,
-							mainPopupStart( "Academy", w, h ),
-							underBarHud.popupLift( !!compact )
-						),
+						popup = popupGeometry( "Academy" ),
 						[px, py] = popup.frame,
 						[ox, oy] = popup.pane,
 						layout = hudData.windows.ifapprenticeship!;
@@ -17355,14 +17357,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						resLayoutResources.take( "res-ui-v1696", "union" ) :
 						null;
 					const admission = beginWindow(),
-						popup = mainPopupGeometry(
-							"Party",
-							hudData.windows.ifmainpopup!,
-							w,
-							h,
-							popupPosition,
-							underBarHud.popupLift( !!compact )
-						),
+						popup = popupGeometry( "Party" ),
 						[ox, oy] = popup.pane,
 						layout = hudData.windows.ifparty!,
 						social = game?.social;
@@ -17689,14 +17684,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					!(panel === "Shop" && game?.shop?.cosGid) && hudData
 				) {
 					const admission = beginWindow();
-					const popup = mainPopupGeometry(
-							"Inventory",
-							hudData.windows.ifmainpopup!,
-							w,
-							h,
-							popupPosition,
-							underBarHud.popupLift( !!compact )
-						),
+					const popup = popupGeometry( "Inventory" ),
 						[px, py] = popup.frame,
 						main = hudData.windows.ifmainpopup!,
 						bag = hudData.windows.ifinventory!,
@@ -18021,67 +18009,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, panel === "Inventory" ? "primary" : "companion:Inventory" );
 				}
 				if ( panel === "Actions" && hudData ) {
-					const admission = beginWindow(),
-						popup = mainPopupGeometry(
-							"Actions",
-							hudData.windows.ifmainpopup!,
-							w,
-							h,
-							popupPosition,
-							underBarHud.popupLift( !!compact )
-						),
-						[px, py] = popup.frame,
-						[ox, oy] = popup.pane;
+					const admission = beginWindow(), popup = popupGeometry( "Actions" );
 					mainPopup( "Actions", popup );
-					const page = hudData.windows.ifaction!,
-						actionLocal = next.entities.find( e => e.gid === game?.localGid );
-					for ( const node of authoredPaintOrder( page ) ) {
-						authoredChrome(
-							node,
-							ox,
-							oy
-						);
-					}
-					for ( const action of offeredActions( hudData.actions, experimental.state().saved.autoSelect ) ) {
-						const node = Object.values( page ).find( n =>
-							n.type === "CIFSlotWithHelp" && n.id === action.slot
-						);
-						if ( !node ) throw Error( "Missing authored action slot" );
-						const r = authoredRect( node, ox, oy ),
-							icon = iconPath(
-								action.id === 1000 ?
-									"action/icon_cha_" + (actionLocal?.movementMode === 4 ? "stand" : "sit") + ".ddj" :
-									action.id === 1001 ?
-									"action/icon_cha_" + (actionLocal?.movementMode === 2 ? "run" : "walk") + ".ddj" :
-									action.icon
-							),
-							id = "action:" + action.id;
-						if ( icon ) {
-							paths.push( icon );
-							if ( resources.has( icon ) ) rect( r, white, icon );
-						}
-						controls.push( {
-							id,
-							label: hudCopy( action.name ),
-							rightActivate: true,
-							rect: r,
-							kind: "button",
-							draggable: true,
-							selected: selectedAction === action.id
-						} );
-					}
+					drawActionsPage( drawFrame, winDraw, {
+						page: hudData.windows.ifaction!,
+						pane: popup.pane,
+						actions: offeredActions( hudData.actions, experimental.state().saved.autoSelect ),
+						selected: selectedAction,
+						movementMode: next.entities.find( e => e.gid === game?.localGid )?.movementMode,
+						iconPath
+					} );
 					endWindow( admission );
 				}
 				if ( (panel === "Skills" || withdrawal.active()) && hudData ) {
 					const admission = beginWindow(),
-						popup = mainPopupGeometry(
-							"Skills",
-							hudData.windows.ifmainpopup!,
-							w,
-							h,
-							popupPosition,
-							underBarHud.popupLift( !!compact )
-						),
+						popup = popupGeometry( "Skills" ),
 						restoring = withdrawal.active(),
 						root = hudData.root.GDR_SKILLWITHDRAWAL!,
 						withdrawalFrame = restoring ?
