@@ -453,6 +453,18 @@ test("a read waits for the delete before it and opens the letter that was picked
 	assert.deepEqual( [ state.reading, state.rows[0].id, state.rows[0].body ], [ 0, c, "From Cale" ] );
 });
 
+test("repeated clicks behind an unanswered delete are asked once", () => {
+	const { g, a, b, c, press, asked } = mailbox();
+	press( "letter-delete", a );
+	for ( let i = 0; i < 3; i++ ) press( "letter-read", c );
+	for ( let i = 0; i < 3; i++ ) press( "letter-delete", b );
+	asked();
+	g.receive( erased( 0 ), 0 );
+	assert.deepEqual( asked(), [ [ "read", 1 ], [ "delete", 0 ] ] );
+	g.receive( erased( 0 ), 0 );
+	assert.deepEqual( asked(), [] );
+});
+
 test("a refused delete holds nothing for good", () => {
 	const { g, a, b, press, asked, names } = mailbox();
 	press( "letter-delete", a );

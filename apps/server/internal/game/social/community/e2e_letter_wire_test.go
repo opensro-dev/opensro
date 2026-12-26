@@ -52,6 +52,19 @@ const (
 // resolves recipients through.
 func startLetterServer(t *testing.T, dir string, seeds []*enterworld.Character) e2eServer {
 	t.Helper()
+	return startHookedLetterServer(t, dir, seeds, letterServerHooks{})
+}
+
+// letterServerHooks reach into the moments a letter can be stored in: after
+// one is stored and before its push, and while an entry's list is built.
+type letterServerHooks struct {
+	stored    func()
+	entryList func()
+}
+
+// startHookedLetterServer is startLetterServer with the hooks installed.
+func startHookedLetterServer(t *testing.T, dir string, seeds []*enterworld.Character, hooks letterServerHooks) e2eServer {
+	t.Helper()
 
 	authority, err := store.Open(dir, store.Options{DefaultSkills: communitySkillSeeder})
 	if err != nil {
@@ -80,7 +93,7 @@ func startLetterServer(t *testing.T, dir string, seeds []*enterworld.Character) 
 	deps.MutateCharacter = func(c *enterworld.Character, label string, fn func()) {
 		authority.MutateCharacter(c, label, fn)
 	}
-	deps.Letters = authority.Letters()
+	deps.Letters = hookedLetterStore{LetterStore: authority.Letters(), stored: hooks.stored}
 	deps.Guilds = authority.Guilds()
 
 	srv, err := transport.NewServer(transport.Config{
@@ -99,16 +112,31 @@ func startLetterServer(t *testing.T, dir string, seeds []*enterworld.Character) 
 	srv.Hub.SetHelloAuth(entryauth.UniqueAccountHelloAuth())
 	entryauth.NewAuthenticatedSessionFixture(t, srv.Hub)
 	directory := presence.NewDirectory(srv.Hub)
-	deps.CommunitySeedFramesFor = community.SeedFramesFunc(directory, deps.Letters)
+	seedFrames := community.SeedFramesFunc(directory, deps.Letters)
+	deps.CommunitySeedFramesFor = func(divisionID string, character *enterworld.Character) []enterworld.Packet {
+		if hooks.entryList != nil {
+			hooks.entryList()
+		}
+		return seedFrames(divisionID, character)
+	}
+	var room *community.Mailroom
 	// The presence bind: the same key server.go's OnWorldBound claims -
 	// without it the case-8 push cannot resolve the online recipient.
 	deps.OnWorldBound = func(s *transport.Session, divisionID string, character *enterworld.Character) {
 		srv.Hub.BindExclusive(presence.BindKey(divisionID, character.Name), s)
+		room.Relist(s, divisionID, character)
+	}
+	deps.PublishEntry = func(s *transport.Session, divisionID string, character *enterworld.Character, send func() error) error {
+		if err := send(); err != nil {
+			return err
+		}
+		room.Relist(s, divisionID, character)
+		return nil
 	}
 	enterworld.Register(srv.Hub, deps)
 	community.Register(srv.Hub, deps)
 	community.RegisterFriend(srv.Hub, deps, directory)
-	community.RegisterLetter(srv.Hub, deps, directory)
+	room = community.RegisterLetter(srv.Hub, deps, directory)
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +145,8 @@ func startLetterServer(t *testing.T, dir string, seeds []*enterworld.Character) 
 }
 
 // letterEnterWorld performs the 0x0006 bind as name, consumes the frozen
-// bootstrap sequence and the friend seed, and returns the letter seed
-// (0xB3CD) payload for the caller's assertion.
+// bootstrap sequence and the friend seed, activates the world, and returns
+// the letter seed (0xB3CD) payload for the caller's assertion.
 func letterEnterWorld(t *testing.T, c *websocket.Conn, name string) []byte {
 	t.Helper()
 	sendFrame(t, c, transport.OpEnterWorld, transport.EncodeEnterWorld(
@@ -143,6 +171,9 @@ func letterEnterWorld(t *testing.T, c *websocket.Conn, name string) []byte {
 	}
 	letters := expectFrame(t, c, community.OpLetterListAnswer, "letter list seed")
 	wiretest.ActivateWorld(t, c, "enter world "+name)
+	if got := expectFrame(t, c, community.OpLetterListAnswer, "letter list of the bound world"); !bytes.Equal(got, letters) {
+		t.Fatalf("bound world's letter list = % X, want the entry's % X", got, letters)
+	}
 	gameReadyBarrier(t, c, "world-bound tail "+name)
 	return letters
 }

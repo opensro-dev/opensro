@@ -159,6 +159,7 @@ type gameplayPlane struct {
 	chatFeed     *chatfeed.Feed
 	parties      *party.Runtime
 	friends      *community.FriendRequests
+	mailroom     *community.Mailroom
 	guildInvites *guild.InviteRuntime
 	unions       *guild.UnionRuntime
 	guildWars    *guild.WarRuntime

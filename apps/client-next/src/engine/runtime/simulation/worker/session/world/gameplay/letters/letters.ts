@@ -137,6 +137,17 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 	}
 	/*
 	================
+	hold
+
+	Repeated clicks while the server is quiet ask once.
+	================
+	*/
+	function hold( request: HeldRequest ) {
+		const waiting = held.some( other => other.kind === request.kind && other.id === request.id );
+		if ( !waiting ) held = [ ...held, request ];
+	}
+	/*
+	================
 	read
 
 	609B50: a letter whose body is already here opens at once; any other
@@ -150,7 +161,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 			reading = index;
 			return;
 		}
-		if ( deleting !== null ) held = [ ...held, { kind: "read", id } ];
+		if ( deleting !== null ) hold( { kind: "read", id } );
 		else send( letterRead( index ) );
 	}
 	/*
@@ -164,7 +175,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 		const index = rows.findIndex( row => row.id === id );
 		if ( index < 0 || deleting === id ) return;
 		if ( deleting !== null ) {
-			held = [ ...held, { kind: "delete", id } ];
+			hold( { kind: "delete", id } );
 			return;
 		}
 		send( letterDelete( index ) );
