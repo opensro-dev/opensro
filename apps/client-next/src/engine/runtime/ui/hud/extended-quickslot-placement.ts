@@ -11,7 +11,8 @@ Owns the bar's origin, moved here out of ui.ts. Two kinds of spot:
     Server Mission gauge's slot and the icon row (right-column-layout.ts),
     recomputed every frame so it follows what stands above it. Where the
     caller names no column (no port-only icon in it, the v1.696 skin, the
-    compact layout), the default is the native spot.
+    compact layout), the default is the native spot. A bar that would
+    end below the screen there stands beside the column instead.
 
 The player's spot is free, like any window's: the bar stands wherever it
 was dropped, over the quest tracker too, and the tracker keeps its own
@@ -27,13 +28,20 @@ lands there again whenever the column is empty.
 
 ===========================================================================
 */
-import { barOrigin } from "./right-column-layout";
+import { QUEST_TRACKER_WIDTH } from "@/engine/foundation/ui/quest-list";
+import { barOrigin, COLUMN_GAP } from "./right-column-layout";
 
 // The native default spot (CGInterface_ShowExtendedQuickSlot 0x69e330,
 // no remembered position): the bar's right edge 0x1a from the screen's
 // right edge, its top at 0xb5.
 const NATIVE_RIGHT_INSET = 0x1a;
 const NATIVE_TOP = 0xb5;
+// Port-only: the inset of a bar beside the column, clear of the column's
+// widest member, the quest tracker at the screen's edge.
+const BESIDE_COLUMN_INSET = QUEST_TRACKER_WIDTH + COLUMN_GAP;
+// Port-only: what such a bar leaves free for the main skill bar under it,
+// the taller of its two skins (under-bar-hud.ts, LATER_UNDERBAR_HEIGHT).
+const MAIN_BAR_ROOM = 68;
 // The compact layout's default: horizontally centred at this y, and the
 // band top the compact fit measures from.
 const COMPACT_TOP = 80;
@@ -91,6 +99,8 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 	// The right column's bottom above the bar this frame; undefined
 	// leaves the native default.
 	let column: number | undefined;
+	// The whole bar's height as last asked for, slots included.
+	let barHeight = 0;
 
 	/*
 	================
@@ -108,11 +118,19 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 	/*
 	================
 	defaultOrigin
+
+	Under the column, or beside it where the screen ends above the bar's
+	last slot (a short window, or a long quest tracker): no slot is out of
+	reach, and neither the column nor the main skill bar is covered.
 	================
 	*/
-	function defaultOrigin( width: number, extent: Extent ): Origin {
-		if ( column === undefined ) return [ Math.max( 0, width - extent[0] - NATIVE_RIGHT_INSET ), NATIVE_TOP ];
-		return barOrigin( width, column, extent[0] );
+	function defaultOrigin( width: number, height: number, extent: Extent ): Origin {
+		const under: Origin = column === undefined ?
+			[ Math.max( 0, width - extent[0] - NATIVE_RIGHT_INSET ), NATIVE_TOP ] :
+			barOrigin( width, column, extent[0] );
+		const lowest = height - barHeight;
+		if ( under[1] <= lowest ) return under;
+		return [ Math.max( 0, width - extent[0] - BESIDE_COLUMN_INSET ), Math.max( 0, lowest - MAIN_BAR_ROOM ) ];
 	}
 
 	/*
@@ -135,15 +153,17 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 		origin
 
 		The bar's origin this frame. extent is the header's size: the
-		native widget root is sized from header ID10 (548490).
+		native widget root is sized from header ID10 (548490). fullHeight
+		reaches from the header's top to the last slot's bottom.
 		================
 		*/
-		origin( width: number, height: number, extent: Extent, compact: boolean ): Origin {
+		origin( width: number, height: number, extent: Extent, compact: boolean, fullHeight = extent[1] ): Origin {
+			barHeight = fullHeight;
 			adopt( width, height, extent );
 			const x = width - extent[0] - NATIVE_RIGHT_INSET;
 			if ( nativeSpot?.[0] !== x ) nativeSpot = [ x, NATIVE_TOP ];
 			if ( compact ) return compactOrigin( width, height, extent );
-			return placed ?? defaultOrigin( width, extent );
+			return placed ?? defaultOrigin( width, height, extent );
 		},
 		/*
 		================
@@ -162,7 +182,7 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 			const compact = step.compactBandTop !== undefined;
 			const origin = compact ?
 				compactOrigin( step.width, step.height, step.extent ) :
-				placed ?? defaultOrigin( step.width, step.extent );
+				placed ?? defaultOrigin( step.width, step.height, step.extent );
 			// On compact the renderer fits the bar into a band of this
 			// height; storing a lower spot would strand the drag in a dead
 			// zone the fit pulls back from.

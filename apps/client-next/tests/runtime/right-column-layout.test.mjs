@@ -50,6 +50,8 @@ const HEADER = [ 80, 32 ];
 const NATIVE_RIGHT_INSET = 0x1a, NATIVE_TOP = 0xb5;
 // A bar's full drawn rect at its default spot (header plus two slot columns).
 const BAR_HEIGHT = 208;
+// The main skill bar's height at the screen's bottom, its later skin.
+const MAIN_BAR = 68;
 // The guide icons' size, and the level-up quest notice's art.
 const GUIDE = 40;
 /** @type {[number, number]} */
@@ -270,6 +272,34 @@ test("without a column the bar keeps its native spot (0x69e330)", () => {
 		WIDTH - HEADER[0] - NATIVE_RIGHT_INSET,
 		NATIVE_TOP
 	] );
+});
+
+test("a bar that would end below the screen stands beside the column", () => {
+	const owner = placement();
+	// The browser test's 667x375 window, with no icon in the column.
+	const [, top] = owner.origin( 667, 375, HEADER, false, BAR_HEIGHT );
+	assert.equal( top, 375 - MAIN_BAR - BAR_HEIGHT );
+	// A long quest tracker pushes the bar past a laptop window's bottom.
+	const height = 640, above = trackerBottom( 230, 240 );
+	owner.setColumn( above );
+	/** @type {[number, number, number, number]} */
+	const bar = [ ...owner.origin( WIDTH, height, HEADER, false, BAR_HEIGHT ), HEADER[0], BAR_HEIGHT ];
+	assert.equal( bar[1] + bar[3], height - MAIN_BAR, "above the main skill bar" );
+	assert.equal( overlaps( bar, [ WIDTH - TRACKER_WIDTH, 0, TRACKER_WIDTH, above ] ), false );
+	// One pixel more room and it hangs under the tracker again.
+	const fits = above + COLUMN_GAP + BAR_HEIGHT;
+	assert.deepEqual(
+		owner.origin( WIDTH, fits, HEADER, false, BAR_HEIGHT ),
+		barOrigin( WIDTH, above, HEADER[0] )
+	);
+	assert.notDeepEqual(
+		owner.origin( WIDTH, fits - 1, HEADER, false, BAR_HEIGHT ),
+		barOrigin( WIDTH, above, HEADER[0] )
+	);
+	// A drag starts from where the bar is shown.
+	const shown = owner.origin( WIDTH, height, HEADER, false, BAR_HEIGHT );
+	owner.drag( { width: WIDTH, height, extent: HEADER, dx: -10, dy: -20 } );
+	assert.deepEqual( owner.position(), [ shown[0] - 10, shown[1] - 20 ] );
 });
 
 test("a drag becomes the player's spot and outlives the column", () => {
