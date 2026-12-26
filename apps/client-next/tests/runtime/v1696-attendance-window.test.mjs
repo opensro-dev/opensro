@@ -95,6 +95,11 @@ test("on: the calendar cells and reward routes use the later layout", t => {
 	// November 2026 begins on Sunday; authored cell 101 is [73, 189, 80, 48].
 	assert.deepEqual( control( out, "attendance-day:1" ).rect, [ drag.rect[0] + 23, drag.rect[1] + 123, 80, 48 ] );
 	assert.deepEqual( control( out, "attendance-day:8" ).rect, [ drag.rect[0] + 23, drag.rect[1] + 171, 80, 48 ] );
+	// Only today's cell carries the gold highlight.
+	const cells = f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/summer_day_frame.texture" ) );
+	const gold = cells.filter( q => q.color[2] < 1 );
+	assert.equal( gold.length, 1, "one highlighted day" );
+	assert.deepEqual( gold[0]?.rect, control( out, "attendance-day:" + FEED.today ).rect );
 	control( out, "attendance-check-in" );
 	f.ui.event( { kind: "activate", id: "attendance-check-in" } );
 	assert.ok( sent.some( message => message.command?.kind === "attendance" ) );

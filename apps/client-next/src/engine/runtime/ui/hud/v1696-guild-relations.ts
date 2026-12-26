@@ -22,9 +22,9 @@ import {
 	allianceLeader,
 	allianceMemberCountText
 } from "@/engine/foundation/ui/alliance-guild";
-import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import type { UiFrame } from "../frame/frame-contract";
 import type { ResLayoutWindow } from "../res-layout/res-layout";
+import { button, childKey, controlRect, kindredMark, scrollbar, type V1696View } from "./v1696-controls";
 
 // guild_r_ko.2dt and guild_w_ko.2dt: row keys in ascending y order.
 const UNION_ROWS = [
@@ -66,13 +66,11 @@ const HOSTILE_TRACK = 222;
 const WAR_TRACK = 82;
 const CONTRIBUTION_TRACK = 83;
 const WAR_TAB = 2; // The guild window's war tab; the hostile list is on the relations tab.
-const SCROLL_ARROW = 16;
 const TIME_MINUTE = 60;
 const TIME_HOUR = 3600;
 const TIME_PAD = 2;
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ .75, .75, .75, 1 ] as const;
-const DISABLED_TINT = [ .5, .5, .5, 1 ] as const;
 
 /*
 ================
@@ -102,65 +100,8 @@ export interface V1696GuildRelationsInput {
 RelationsView
 ================
 */
-interface RelationsView {
-	readonly frame: UiFrame;
-	readonly window: ResLayoutWindow;
-	readonly origin: readonly [number, number];
+interface RelationsView extends V1696View {
 	readonly input: V1696GuildRelationsInput;
-}
-
-/*
-================
-rect
-================
-*/
-function rect( view: RelationsView, key: string ): UiRect {
-	const r = view.window.control( key )!.rect, root = view.window.layout.root.rect;
-	return [ view.origin[0] + r[0] - root[0], view.origin[1] + r[1] - root[1], r[2], r[3] ];
-}
-
-/*
-================
-child
-================
-*/
-function child( view: RelationsView, parent: string, id: number ): string {
-	return view.window.control( parent )!.children.find( key => view.window.control( key )?.id === id )!;
-}
-
-/*
-================
-raceImage
-
-The race mark follows the same country lookup as v1.150.
-================
-*/
-function raceImage( view: RelationsView, key: string, model: number ) {
-	const country = view.input.countries[model] === 1 ? "europe" : "china";
-	view.window.setImage( key, "interface/ifcommon/com_kindred_" + country + "16.ddj" );
-}
-
-/*
-================
-button
-================
-*/
-function button( view: RelationsView, key: string, id: string, disabled = false, selected?: boolean ) {
-	const node = view.window.control( key )!, r = rect( view, key );
-	const label = view.input.copy( node.textKey );
-	view.window.setStates( key, {
-		focus: !disabled && view.frame.hover === id,
-		press: !disabled && view.frame.pressed === id && view.frame.hover === id
-	} );
-	view.window.setTint( key, disabled ? DISABLED_TINT : null );
-	view.frame.controls.push( { id, label, rect: r, kind: "button", disabled, selected } );
-	view.frame.quads.push(
-		...view.frame.text.quads( label, r, view.frame.full, view.frame.white, {
-			hAlign: 1,
-			vAlign: 1,
-			overflow: "clip"
-		} )
-	);
 }
 
 /*
@@ -200,34 +141,10 @@ function row(
 	view.frame.controls.push( {
 		id: id + entry.id,
 		label: entry.name,
-		rect: rect( view, key ),
+		rect: controlRect( view, key ),
 		kind: "button",
 		selected
 	} );
-}
-
-/*
-================
-scrollbar
-================
-*/
-function scrollbar( view: RelationsView, key: string, id: string, total: number, visible: number, offset: number ) {
-	const r = rect( view, key );
-	view.window.hide( key );
-	const bar = chatScrollbar(
-		id,
-		[ r[0], r[1] + SCROLL_ARROW, r[2], Math.max( 0, r[3] - 2 * SCROLL_ARROW ) ],
-		total,
-		visible,
-		Math.max( 0, total - visible - offset ),
-		view.frame.resources.size,
-		view.frame.full,
-		view.frame.hover,
-		view.frame.pressed
-	);
-	view.frame.quads.push( ...bar.quads );
-	view.frame.paths.push( ...bar.paths );
-	view.frame.controls.push( ...bar.controls );
 }
 
 /*
@@ -242,9 +159,9 @@ function unionRow(
 ) {
 	row( view, key, entry, "social-member:", !!entry && entry.id === view.input.socialMember );
 	if ( !entry ) return;
-	view.window.setText( child( view, key, 127 ), entry.name );
-	view.window.setText( child( view, key, 128 ), String( entry.level ) );
-	view.window.hide( child( view, key, 131 ) );
+	view.window.setText( childKey( view.window, key, 127 ), entry.name );
+	view.window.setText( childKey( view.window, key, 128 ), String( entry.level ) );
+	view.window.hide( childKey( view.window, key, 131 ) );
 }
 
 /*
@@ -271,13 +188,13 @@ function unionPage( view: RelationsView ) {
 		win.setText( "86/158", leader.name );
 		win.setText( "86/179", leader.master );
 		win.setText( "86/151", allianceGuildCountText( rows.length ) );
-		raceImage( view, "86/149", leader.model );
+		win.setImage( "86/149", kindredMark( input.countries, leader.model ) );
 	}
 	if ( selected ) {
 		win.setText( "86/155", selected.name );
 		win.setText( "86/148", selected.master );
 		win.setText( "86/160", allianceMemberCountText( selected.flags, selected.level ) );
-		raceImage( view, "86/162", selected.model );
+		win.setImage( "86/162", kindredMark( input.countries, selected.model ) );
 	}
 	for ( const [index, key] of UNION_ROWS.entries() ) unionRow( view, key, rows[index] );
 	button( view, "86/56", "union-sort:name" );
@@ -285,7 +202,7 @@ function unionPage( view: RelationsView ) {
 	button( view, "86/51", "guild-union-invite", !armed.invite );
 	button( view, "86/52", "guild-union-exit", !armed.exit );
 	button( view, "86/53", "guild-union-expel", !armed.expel );
-	scrollbar( view, "86/61", "union-scroll", rows.length, UNION_ROWS.length, 0 );
+	scrollbar( view, "86/61", "union-scroll", { total: rows.length, visible: UNION_ROWS.length, offset: 0 } );
 }
 
 /*
@@ -296,10 +213,10 @@ hostileRow
 function hostileRow( view: RelationsView, key: string, entry: GuildWar | undefined ) {
 	row( view, key, entry, "war-select:", !!entry && entry.id === view.input.warState.selected );
 	if ( !entry ) return;
-	view.window.setText( child( view, key, 127 ), entry.name );
+	view.window.setText( childKey( view.window, key, 127 ), entry.name );
 	// The v1.150 hostile record has no level or crest.
-	view.window.setText( child( view, key, 128 ), "" );
-	view.window.hide( child( view, key, 131 ) );
+	view.window.setText( childKey( view.window, key, 128 ), "" );
+	view.window.hide( childKey( view.window, key, 131 ) );
 }
 
 /*
@@ -328,7 +245,7 @@ function hostilePage( view: RelationsView ) {
 	const master = guildSelf( input.social )?.grade === 0;
 	button( view, "2000/52", "war-declare", !master );
 	button( view, "2000/53", "war-surrender", !master || !selected || !!selected.ending );
-	scrollbar( view, "2000/61", "war-scroll", rows.length, HOSTILE_VISIBLE, first );
+	scrollbar( view, "2000/61", "war-scroll", { total: rows.length, visible: HOSTILE_VISIBLE, offset: first } );
 }
 
 /*
@@ -372,7 +289,7 @@ warRow
 */
 function warRow( view: RelationsView, key: string, entry: GuildWar | undefined ) {
 	row( view, key, entry, "war-select:", !!entry && entry.id === view.input.warState.selected );
-	if ( entry ) view.window.setText( child( view, key, 518 ), entry.name );
+	if ( entry ) view.window.setText( childKey( view.window, key, 518 ), entry.name );
 }
 
 /*
@@ -387,9 +304,9 @@ function contributionRow(
 ) {
 	for ( const name of view.window.control( key )!.children ) view.window.show( name, !!entry );
 	if ( !entry ) return;
-	view.window.setText( child( view, key, 503 ), entry.name );
-	view.window.setText( child( view, key, 504 ), String( entry.rank ) );
-	view.window.setText( child( view, key, 505 ), String( entry.warScore ?? 0 ) );
+	view.window.setText( childKey( view.window, key, 503 ), entry.name );
+	view.window.setText( childKey( view.window, key, 504 ), String( entry.rank ) );
+	view.window.setText( childKey( view.window, key, 505 ), String( entry.warScore ?? 0 ) );
 }
 
 /*
@@ -445,7 +362,7 @@ function warTabHelp( view: RelationsView, label: string ) {
 	view.frame.controls.push( {
 		id: "v1696-war-tab",
 		label,
-		rect: rect( view, "87" ),
+		rect: controlRect( view, "87" ),
 		kind: "button",
 		disabled: true,
 		helpText: label
@@ -478,8 +395,12 @@ function warPage( view: RelationsView ) {
 	button( view, "248", "war-contribution-sort:60" );
 	button( view, "247", "war-contribution-sort:61" );
 	button( view, "63", "war-contribution-sort:62" );
-	scrollbar( view, "246", "war-scroll", rows.length, WAR_VISIBLE, first );
-	scrollbar( view, "256", "war-members", members.length, CONTRIBUTION_VISIBLE, memberFirst );
+	scrollbar( view, "246", "war-scroll", { total: rows.length, visible: WAR_VISIBLE, offset: first } );
+	scrollbar( view, "256", "war-members", {
+		total: members.length,
+		visible: CONTRIBUTION_VISIBLE,
+		offset: memberFirst
+	} );
 }
 
 /*

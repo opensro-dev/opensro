@@ -4709,7 +4709,7 @@
 			"functions": ["quads"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/v1696-guild-relations.ts",
+			"consumer": "src/engine/runtime/ui/hud/v1696-controls.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
 		},
