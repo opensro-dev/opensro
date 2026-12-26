@@ -10,6 +10,7 @@ package action
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -682,6 +683,9 @@ func TestJewelBoxSeedAcrossTheDayTurn(t *testing.T) {
 		nowMs := nextMs - 1
 		rt.earnCaps.now = func() int64 { return nowMs }
 		err := rt.SeedJewelBoxCards(func(source string, sinceMs int64) (map[string]int, error) {
+			if source == trophyCardSource {
+				return nil, nil
+			}
 			if source != jewelBoxCardSource || sinceMs != dayMs {
 				t.Fatalf("history asked for %s since %d, want since %d", source, sinceMs, dayMs)
 			}
@@ -694,5 +698,63 @@ func TestJewelBoxSeedAcrossTheDayTurn(t *testing.T) {
 		if room := rt.earnCaps.room(key, jewelBoxCardsDailyLimit); room != tc.room {
 			t.Fatalf("read of %d ms: room %d, want %d", tc.readMs, room, tc.room)
 		}
+	}
+}
+
+/*
+================
+TestFlagWarTrophyCardLimit
+================
+*/
+func TestFlagWarTrophyCardLimit(t *testing.T) {
+	for _, boxes := range []int64{0, 2} {
+		c := testCharacter()
+		rt := sookChristmasRuntime(t, c, true)
+		rt.GachaEarnSources = true
+		rt.FlagWar.TrophyExchange = true
+		items := rt.deps.ItemReferences().(staticItemSource)
+		items[flagWarTrophyCodename] = flagWarMatchTestItems()[flagWarTrophyCodename]
+		rt.DropRoll = func() (uint32, error) { return 32767, nil }
+		c.MissionInventory = []enterworld.InventoryRow{{Slot: 21, RefObjID: 23353, Codename: flagWarTrophyCodename, TypeFlags: items[flagWarTrophyCodename].TypeFlags(), StackCount: 5}}
+		if boxes > 0 {
+			c.MissionInventory = append(c.MissionInventory, halloweenBoxRow(20, boxes))
+			if _, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename); err != nil {
+				t.Fatal(err)
+			}
+		}
+		frames, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bagCount(c, gacha.CardCodename) != 3 || bagCount(c, flagWarTrophyCodename) != 2+int(boxes) {
+			t.Fatalf("after %d boxes: %+v", boxes, c.MissionInventory)
+		}
+		if !slices.ContainsFunc(frames, func(f wire.Frame) bool {
+			return bytes.Equal(f.Payload, exchangeBanner(fmt.Sprintf("Card limit (3) reached until 04:00 UTC. %d CTF Trophy item(s) kept. Exchange again for other gifts.", 2+boxes)).Payload)
+		}) {
+			t.Fatal("missing kept trophy notice")
+		}
+		if _, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename); err != nil {
+			t.Fatal(err)
+		}
+		if bagCount(c, gacha.CardCodename) != 3 || bagCount(c, flagWarTrophyCodename) != 0 {
+			t.Fatal("expected other gifts after the limit")
+		}
+	}
+}
+
+/*
+================
+TestJewelBoxCardsSeedIncludesTrophies
+================
+*/
+func TestJewelBoxCardsSeedIncludesTrophies(t *testing.T) {
+	rt := sookChristmasRuntime(t, testCharacter(), true)
+	rt.GachaEarnSources = true
+	err := rt.SeedJewelBoxCards(func(source string, _ int64) (map[string]int, error) {
+		return map[string]int{"main": map[string]int{"jewel-box": 1, "ctf-trophy": 2}[source]}, nil
+	})
+	if err != nil || rt.earnCaps.room(earnCapKey{source: earnCapJewelBoxCards, name: "main"}, 3) != 0 {
+		t.Fatalf("mixed card history not restored: %v", err)
 	}
 }
