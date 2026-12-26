@@ -5,7 +5,7 @@
 | Document | For |
 | --- | --- |
 | [Getting started](guides/GETTING_STARTED.md) | Running the server and client locally, from nothing |
-| [Architecture](architecture/ARCHITECTURE.md) | How the server, client and asset pipeline fit together |
+| [Architecture](architecture/ARCHITECTURE.md) | How it all works, from zero: the tech stack, the server, the client, the asset pipeline, a glossary |
 | [Contributing](../.github/CONTRIBUTING.md) | Getting a change merged: setup, native first, flags for non-native behaviour |
 | [AGENTS.md](../AGENTS.md) | Code style (id Software) and working rules for contributors and coding agents |
 
@@ -15,6 +15,7 @@
 | --- | --- |
 | [Asset pipeline](architecture/ASSET_PIPELINE.md) | Building and packaging game data |
 | [Asset delivery](architecture/ASSET_DELIVERY.md) | How game data reaches the browser: sizes, packs, caching |
+| [Character presentation](architecture/CHARACTER_PRESENTATION.md) | How a server update becomes a drawn character in the client |
 | [Profiling](guides/PROFILING.md) | Measuring frame rate and allocations, finding the cost, proving a fix |
 | [Tick tracing](guides/TICK_TRACING.md) | One slow tick as a nested timeline: capturing and opening a Perfetto trace |
 | [Tick profiling](guides/TICK_PROFILING.md) | The live tick budget: capture metrics, CPU profile and trace, reconcile them per zone |

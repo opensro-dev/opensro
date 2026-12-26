@@ -10,7 +10,7 @@ OpenSRO is a complete game stack, not just an emulator:
 - 🎮 **A full browser client:** TypeScript and WebGPU, no install and no plugin. The original interface, world, characters, effects and sound, drawn natively in the browser.
 - ⚔️ **A full game server:** Go, with an Agent (login, accounts, characters) and GameWorld shards (combat, skills, monsters, quests, guilds, fortresses, PK, trade).
 - 🧰 **An asset pipeline:** turns your own v1.150 client installation into compact browser- and server-ready game data.
-- 🛰️ **Operations tooling:** Nomad jobs and a release pipeline for running your own server.
+- 🛰️ **Operations tooling:** operator commands and release packaging. The Nomad job files and deployment scripts are not in this repository.
 
 Behaviour is ported from the original game, not guessed: the v1.150 client defines what exists, and server rules follow the original server's instructions. Reverse-engineering evidence (function addresses) sits right next to the code that ports it.
 
@@ -22,7 +22,7 @@ Behaviour is ported from the original game, not guessed: the v1.150 client defin
 
 The full walkthrough, with the exact tool versions, is [docs/guides/GETTING_STARTED.md](docs/guides/GETTING_STARTED.md). In short:
 
-1. **Install the tools:** Go, Node.js 24, pnpm (through Corepack), Python 3.12, and a WebGPU browser (current Chrome or Edge). Nomad is a pinned download.
+1. **Install the tools:** Go, Node.js 24, pnpm (through Corepack), Python 3.12, ffmpeg, and a WebGPU browser (current Chrome or Edge).
 2. **Build the game data** from your own v1.150 client:
    ```sh
    corepack pnpm install --frozen-lockfile
@@ -30,12 +30,13 @@ The full walkthrough, with the exact tool versions, is [docs/guides/GETTING_STAR
    corepack pnpm assets build full     # about 6 minutes on 16 cores, once
    corepack pnpm task build server-game-data
    ```
-3. **Start the server cluster** (two terminals):
+3. **Start the game**, server and client together:
    ```sh
-   go -C apps/server run ./cmd/operations/sro-nomad dev-agent
-   go -C apps/server run ./cmd/operations/sro-nomad deploy -build
+   corepack pnpm local
    ```
-4. **Start the client** with `corepack pnpm dev` and open <http://127.0.0.1:5180>. 🎉
+4. **Open <http://127.0.0.1:5180>** and log in with the account the command prints. 🎉
+
+New to the code? [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) explains how it all fits together, from zero.
 
 Only changing code, not game data? `corepack pnpm check source` runs the CI gates with no game data at all.
 
@@ -46,12 +47,12 @@ Only changing code, not game data? `corepack pnpm check source` runs the CI gate
 | Folder | What's inside |
 | --- | --- |
 | 🎮 `apps/client-next/` | The browser client: TypeScript, WebGPU, Vite |
-| ⚔️ `apps/server/` | The Go Agent and GameWorld, Nomad jobs, operator docs |
+| ⚔️ `apps/server/` | The Go Agent and GameWorld, and the operator commands |
 | 🧰 `scripts/` | Asset pipeline, repository checks and the `pnpm task` runner |
 | 📚 `docs/` | Setup, architecture, asset pipeline and design notes |
-| 🩹 `patches/` | Dependency patches applied by pnpm |
+| 🔎 `tools/re/` | revtool, for reading the original client and server |
 
-Local only and ignored: `.generated/` (all generated game data), `.state/` (caches and locks), `.tools/` (pinned binaries such as Nomad), `temp/` (scratch output) and `node_modules/`.
+Local only and ignored: `.generated/` (all generated game data), `.state/` (caches and locks), `.tools/` (pinned binaries), `temp/` (scratch output) and `node_modules/`.
 
 Retail game media is never committed. The asset build reads your own client's PK2 archives in place, next to the checkout; see [docs/architecture/ASSET_PIPELINE.md](docs/architecture/ASSET_PIPELINE.md).
 
@@ -61,7 +62,8 @@ Retail game media is never committed. The asset build reads your own client's PK
 
 | Command | What it does |
 | --- | --- |
-| `pnpm dev` | Client dev server on <http://127.0.0.1:5180> |
+| `pnpm local` | The whole game on this computer: Agent, GameWorld and client |
+| `pnpm dev` | Only the client dev server, on <http://127.0.0.1:5180> |
 | `pnpm assets prepare` | Convert your client's music into `extracted/Music_mp3` |
 | `pnpm assets doctor` | Check the game root and build tools, with a fix for each problem |
 | `pnpm assets build full` | Full asset build, outdoor world included (`assets build` reuses the last outdoor world) |

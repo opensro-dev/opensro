@@ -13,7 +13,7 @@ is not part of this repository.
 
 | Tool | Version |
 | --- | --- |
-| Go | 1.27.1, the release `apps/server/go.mod` names; an older Go downloads it automatically |
+| Go | 1.27.5, the release `apps/server/go.mod` names; an older Go downloads it automatically |
 | Node.js | 24 LTS (CI runs it); 22.15 is the oldest supported |
 | pnpm | 12.6.0, the version `package.json` `packageManager` names; through Corepack (`npm install --global corepack` if missing) |
 | Python | 3.12 (`py -3`) with `py -3 -m pip install -r scripts/config/requirements-build.txt`: reading the archives (pycryptodome), image and font conversion, cursor extraction |
@@ -196,8 +196,8 @@ to an absolute directory; `node scripts/local/smoke.mjs` does so itself.
 Settings for the run live in the checked-in
 `apps/server/config/local.env`: `LOCAL_SHARD_ID` picks the shard,
 `LOCAL_AGENT_ADDR` the Agent's listen address, and any other `KEY=VALUE`
-line is passed to both server processes as environment (server tuning
-flags such as `SRO_TICK_RATE` go there - see `apps/server/AGENTS.md`).
+line is passed to both server processes as environment (shard rules, the
+`SRO_*` switches, go there; the file has examples).
 
 `pnpm --filter @sro/client-next dev:https` serves the same client over TLS for other devices on
 your network, once the stack is up; see
