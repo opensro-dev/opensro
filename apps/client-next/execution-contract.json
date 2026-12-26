@@ -70,6 +70,11 @@
 			"functions": ["masteryBudget", "trainingQuote"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/quest-details-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["lineStep", "questState", "refuse", "reward", "sendGameplay"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["sendGameplay"]
