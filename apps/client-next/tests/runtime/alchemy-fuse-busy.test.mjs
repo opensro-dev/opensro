@@ -127,3 +127,28 @@ test("under the server's quick rule Fuse answers once the result is in, during t
 	press();
 	assert.equal( sent.length, 2, "the next press goes while the result effect still plays" );
 });
+
+for (
+	const { box, tab } of [
+		{ box: false, tab: "alchemy-mode:compound" },
+		{ box: true, tab: "alchemy-tab:disjoint" }
+	]
+) {
+	test(`the result effect holds no slot of the processing page (${tab})`, t => {
+		const { f, step, press } = fuseFixture( t );
+		const slots = () => step().controls.filter( c => /^alchemy-(slot|empty):/.test( c.id ) );
+		press();
+		f.state.gameplay.alchemyBox = box;
+		f.state.gameplay.alchemy = {
+			...f.state.gameplay.alchemy,
+			flags: 0x10,
+			outcome: { sequence: 1, flags: 0x10, plus: 1, previousPlus: 0, durability: 1, previousDurability: 1 }
+		};
+		step();
+		assert.ok( slots().every( c => c.disabled ), "the reinforce page is held" );
+		f.ui.event( { kind: "activate", id: tab } );
+		const open = slots();
+		assert.equal( open.length, 9 );
+		assert.ok( open.every( c => !c.disabled ), "every slot takes an item" );
+	});
+}

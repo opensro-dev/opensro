@@ -271,13 +271,10 @@ import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engin
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { masteryTrainingReason, skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import {
-	ALCHEMY_BOX_TABS,
 	alchemyBoxSelection,
 	alchemyBoxTabMode,
-	alchemyBoxTip,
 	alchemyDisjointAll,
 	alchemySelection,
-	alchemySlotCapacity,
 	type AlchemyBoxTab,
 	WORN_SPIRIT_ALCHEMY_COPY,
 	WORN_SPIRIT_ALCHEMY_KEY,
@@ -357,7 +354,8 @@ import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-wi
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
-import { drawQuestion, drawTabs, SOCKET_TAB_ID } from "./hud/alchemy-parts";
+import { SOCKET_TAB_ID } from "./hud/alchemy-parts";
+import { type AlchemyPaint, drawAlchemyWindow } from "./hud/alchemy-window";
 import { createSocketSkillHud } from "./hud/socket-skill-hud";
 import { drawLentSkill, drawLentSkillPlate, type LentSkillView } from "./hud/lent-skill-slot";
 import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
@@ -585,13 +583,7 @@ import {
 	fortressProductionFactor,
 	fortressProductionMayOperate
 } from "@/engine/foundation/gameplay/fortress-production";
-import {
-	ALCHEMY_DESTROYED,
-	alchemyEffectAdditive,
-	alchemyEffectCell,
-	alchemyEffectTexture,
-	alchemyResultLines
-} from "@/engine/foundation/ui/alchemy-result";
+import { ALCHEMY_DESTROYED, alchemyEffectCell, alchemyResultLines } from "@/engine/foundation/ui/alchemy-result";
 import { createUnionHud } from "./hud/union-hud";
 import { createGuildWarHud } from "./hud/guild-war-hud";
 import { guildWarRequest, warScoreLimits, WAR_UNLIMITED } from "@/engine/foundation/gameplay/guild-war";
@@ -1301,11 +1293,7 @@ const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "Media/";
 // The com_button file and its faces (the BUTTON_FOCUS family below).
 const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
-// The Alchemy window's footprint: the 376x152 root and the tall pane under
-// it (GDR_ALCHEMYBOX, ifnewalchemybox), and its body control's id (#6206):
-// not "alchemy-", which a dropped bag item reads as the Alchemy slot.
-const ALCHEMY_WINDOW_WIDTH = 376, ALCHEMY_WINDOW_HEIGHT = 378;
-const ALCHEMY_BODY_ID = "window-body:Alchemy";
+// The Magic Pop roll borrows the reinforcement's prepare effect.
 const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
 	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
@@ -1669,6 +1657,7 @@ type WindowPaints =
 	& SpecialtyDealPaint
 	& FortressProductionPaint
 	& AuthoredControlPaint
+	& AlchemyPaint
 	& QuestDetailsPaint
 	& WindowOpsPaint;
 
@@ -2930,6 +2919,7 @@ export function createUi( ports: UiPorts ) {
 		button: ( frame, spec ) => frameDraw.button( frame, spec ),
 		rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
 		image: ( frame, spec ) => frameDraw.image( frame, spec ),
+		additiveImage: ( frame, spec ) => frameDraw.additiveImage( frame, spec.r, spec.path, spec.uv ),
 		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
@@ -19533,206 +19523,22 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:Shop" );
 				}
 				if ( panel === "Alchemy" && hudData ) {
-					const admission = beginWindow(),
-						frame = hudData.windows.ifnewalchemybox!,
-						root = Object.values( hudData.root ).find( node => node.id === 0x2c )!,
-						[px, py] = windowOrigin(
-							"Alchemy",
-							[
-								Math.max( 0, w - 388 - 392 ),
-								Math.max( 0, h - 478 ),
-								ALCHEMY_WINDOW_WIDTH,
-								ALCHEMY_WINDOW_HEIGHT
-							],
-							"window-drag:Alchemy",
-							{
-								drag: frame.GDR_ALCHEMYBOX_DRAG!.rect,
-								// 61FFD3 leaves the root at its authored extent; the tall pane is a child.
-								nativeExtent: [ root.rect[2], root.rect[3] ]
-							}
-						),
-						processing = [ "compound", "advanced", "dissolve" ].includes( alchemyMode ),
-						sockets = game?.socketAlchemy,
-						onSockets = socketPage.shown( sockets ),
-						// The Socket page has no authored page of this client's.
-						page = onSockets ?
-							{} :
-							hudData.windows[processing ? "ifalchemyprocess" : "ifnewalchemyreinforce"]!,
-						busy = !!game?.inventoryPending,
-						fusing = !processing && alchemyFusing();
-					const top = nativeImage( ROOT + "interface/alchemy/alcm_window_2.ddj" );
-					paths.push( top );
-					// 620180 sets alcm_window_2 (376x148) as the box's own texture and
-					// 53F4B0 stretches it over the window's authored extent (ginterface
-					// GDR_ALCHEMYBOX 376x152), which keeps the parchment under the PML.
-					if ( resources.has( top ) ) rect( [ px, py, root.rect[2], root.rect[3] ], white, top );
-					const alchemyBody: UiRect = [ px, py, ALCHEMY_WINDOW_WIDTH, ALCHEMY_WINDOW_HEIGHT ];
-					blocks.push( alchemyBody );
-					// The window takes the pointer over its whole footprint, as a
-					// native CGWnd does: the slots of a window behind it (the
-					// equipment and inventory) must not hover or pick up through it
-					// (#6206). Under the drag bar windowOrigin just pushed.
-					controls.splice( controls.length - 1, 0, {
-						id: ALCHEMY_BODY_ID,
-						label: hudCopy( "UIIT_CTL_ALCHEMYBOX" ),
-						kind: "region",
-						rect: alchemyBody
+					drawAlchemyWindow( drawFrame, winDraw, {
+						mode: alchemyMode,
+						tab: alchemyTab,
+						slots: alchemySlots,
+						game,
+						fusing: alchemyFusing(),
+						effect: alchemyEffect,
+						clock: alchemyClock,
+						now: view?.simulationTimeMs ?? alchemyClock,
+						confirmDismantle: alchemyConfirmDismantle,
+						socketPage,
+						iconPath,
+						itemSlot: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
+						quantityEdit: ( node, ox, oy, maxLength ) =>
+							partyEdit( node, ox, oy, "alchemy-quantity", alchemyQuantity, maxLength )
 					} );
-					authoredText( frame.GDR_ALCHEMYBOX_TITLE!, px, py, hudCopy( "UIIT_CTL_ALCHEMYBOX" ) );
-					authoredButton(
-						frame.GDR_ALCHEMYBOX_CLOSE!,
-						px,
-						py,
-						panelCloseId( "Alchemy" ),
-						hudCopy( CLOSE_CAPTION ),
-						busy
-					);
-					const pane = frame[
-						processing ?
-							"GDR_ALCHEMYBOX_ELEMENT_MANUFACTURING" :
-							"GDR_ALCHEMYBOX_REINFORCE_EQUIPMENT"
-					]!;
-					authoredImage( pane, px, py );
-					// The tabbed Alchemy box (v1.696, #3915) while the shard
-					// runs it: four tabs over the same two authored pages.
-					const box = game?.alchemyBox === true,
-						boxTab = ALCHEMY_BOX_TABS.find( t => t.tab === alchemyTab )!;
-					const pml = {
-						...frame.GDR_ALCHEMYBOX_PML_TEXT!,
-						text: onSockets ?
-							"UIIT_STT_SOCKET_SELECT_LEVEL" :
-							box ?
-							boxTab.help :
-							processing ?
-							"UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT" :
-							"UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR_TEXT"
-					};
-					authoredChrome( pml, px, py );
-					drawTabs( drawFrame, {
-						px,
-						py,
-						box: !!box,
-						current: onSockets ? "socket" : box ? alchemyTab : processing ? "compound" : "reinforce",
-						sockets: !!sockets,
-						disabled: busy,
-						copy: hudCopy
-					} );
-					if ( onSockets ) {
-						socketPage.draw( drawFrame, {
-							px,
-							py: py + 150,
-							nowMs: view?.simulationTimeMs ?? alchemyClock,
-							inventory: game?.inventory ?? [],
-							state: sockets,
-							copy: hudCopy,
-							item: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
-							iconPath
-						} );
-					}
-					nativePage( page, px, py + 150 );
-					// CIFAlchemyReinforce's effect sprite, control 50 (625600).
-					const deco = page.GDR_AB_REINFORCE_PROCESS_DECO,
-						cell = alchemyEffect && alchemyEffectCell( alchemyClock - alchemyEffect.startedAt ),
-						preparing = game?.alchemy?.preparing,
-						prepareCell = preparing !== undefined &&
-							alchemyEffectCell( (view?.simulationTimeMs ?? alchemyClock) - preparing );
-					// 62AFA0 shows alcm_effect_prepare additively (51EDB0 with 1)
-					// until the held request is sent. The worker stamps the start
-					// on the simulation clock, so the cell is read on it too.
-					if ( !processing && deco && prepareCell ) {
-						additiveImage( authoredRect( deco, px, py + 150 ), PREPARE_SHEET, prepareCell );
-					} else if ( !processing && deco && alchemyEffect && cell ) {
-						const effect = nativeImage( ROOT + alchemyEffectTexture( alchemyEffect.flags ) + ".ddj" ),
-							r = authoredRect( deco, px, py + 150 );
-						if ( alchemyEffectAdditive( alchemyEffect.flags ) ) additiveImage( r, effect, cell );
-						else {
-							paths.push( effect );
-							if ( resources.has( effect ) ) image( r, effect, white, cell );
-						}
-					}
-					const slots = Object.values( page ).filter( n => n.type === "CIFSlotWithHelp" ).sort( ( a, b ) =>
-						a.id - b.id
-					);
-					slots.forEach( ( node, i ) => {
-						const slot = alchemySlots[i],
-							item = game?.inventory.find( row => row.slot === slot ),
-							closed = i >= alchemySlotCapacity( alchemyMode, box ),
-							r = authoredRect( node, px, py + 150 );
-						if ( closed ) {
-							const path = nativeImage( ROOT + "interface/alchemy/alcm_slot_closed.ddj" );
-							image( r, path );
-						}
-						nativeItem(
-							slot === undefined ? "alchemy-empty:" + i : "alchemy-slot:" + slot,
-							item,
-							r,
-							busy || fusing || closed
-						);
-					} );
-					for ( const node of Object.values( page ).filter( n => n.type === "CIFButton" ) ) {
-						// The reinforce page keeps Fuse up while it runs: 62AFA0
-						// only ignores the press (alchemyFusing).
-						if (
-							node.name.endsWith( "_CANCEL" ) ?
-								!busy :
-								node.name.endsWith( "_PROCESS" ) && busy && processing
-						) continue;
-						// The box's Disjoint tab owns the all-slots button;
-						// the other tabs have no all-process press.
-						if ( box && alchemyTab !== "disjoint" && node.name.endsWith( "_ALL_PROCESS" ) ) continue;
-						const id = node.name.endsWith( "_CANCEL" ) ?
-							"alchemy-cancel" :
-							node.name.endsWith( "_LEFT" ) ?
-							"alchemy-count:-1" :
-							node.name.endsWith( "_RIGHT" ) ?
-							"alchemy-count:1" :
-							node.name.endsWith( "_ALL_PROCESS" ) ?
-							box ? "alchemy-disjoint-all" : "alchemy-all" :
-							"alchemy-start";
-						authoredLabeledButton(
-							node,
-							px,
-							py + 150,
-							id,
-							box && id === "alchemy-start" ?
-								hudCopy( boxTab.start ) :
-								box && id === "alchemy-disjoint-all" ?
-								hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISJOINTING_ALLSLOT" ) :
-								hudCopy( node.text ),
-							id === "alchemy-cancel" ?
-								!busy :
-								// Disjoint-all names the bag's slots itself, so
-								// (unlike the classic all-count) it needs none bound.
-								id === "alchemy-disjoint-all" ?
-								busy && processing :
-								busy && processing || alchemySlots.length < 2
-						);
-					}
-					const edit = page.GDR_AB_MANUFACTURING_EDIT_COUNT;
-					if ( edit ) partyEdit( edit, px, py + 150, "alchemy-quantity", alchemyQuantity, 10 );
-					if ( box && !onSockets ) {
-						const tip = hudCopy( alchemyBoxTip( alchemyTab, alchemySlots, game?.inventory ?? [] ) );
-						quads.push( ...text.quads( tip, [ px + 18, py + 336, 340, 18 ], full, white ) );
-					}
-					if ( box && alchemyConfirmDismantle ) {
-						// The dismantle alert (the box asks before it sends):
-						// the notice and its OK / Cancel over the page.
-						drawQuestion( drawFrame, {
-							x: px + 38,
-							y: py + 118,
-							text: hudCopy( "UIIT_STT_ALCHEMYBOX_NOTICE_DISMANTLING" ),
-							yes: {
-								id: "alchemy-dismantle-ok",
-								label: hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_OK" )
-							},
-							no: {
-								id: "alchemy-dismantle-cancel",
-								label: hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_CANCEL" )
-							},
-							disabled: busy
-						} );
-					}
-					endWindow( admission, "service:Alchemy" );
 				}
 				if ( panel === "Storage" && hudData && hudData.windows.ifstorageroom ) {
 					drawStorageWindow( drawFrame, winDraw, {
