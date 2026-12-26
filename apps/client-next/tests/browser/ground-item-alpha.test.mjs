@@ -32,6 +32,7 @@ test(
 					canvas = document.createElement( "canvas" ),
 					renderer = createRenderer( canvas ),
 					out = document.createElement( "canvas" );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				out.width = out.height = 256;
 				const ctx = out.getContext( "2d" );
 				const samples = [];
@@ -153,6 +154,7 @@ test(
 					renderer = createRenderer( canvas ),
 					assets = createAssets(),
 					output = document.createElement( "canvas" );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				output.width = output.height = 256;
 				const ctx = output.getContext( "2d" );
 				try {

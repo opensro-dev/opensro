@@ -31,6 +31,7 @@ test(
 				const assets = createAssets(), canvas = document.createElement( "canvas" );
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas ), owner = createSceneryEmission();
+				assets.textureFeatures( await renderer.textureFeatures() );
 				const capture = document.createElement( "canvas" );
 				capture.width = capture.height = 192;
 				const ctx = capture.getContext( "2d" ), results = [];

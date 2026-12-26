@@ -26,6 +26,7 @@ test( "published plate effect remains visible through camera rotation and expire
 			const assets = createAssets(), canvas = document.createElement( "canvas" );
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			const output = document.createElement( "canvas" );
 			output.width = output.height = 192;
 			const context = output.getContext( "2d" );

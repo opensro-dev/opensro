@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test(
 	"party matching paints all twelve empty retail bars without inventing selectable records",
@@ -24,7 +25,7 @@ test(
 			await page.waitForFunction( () =>
 				document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 			);
-			await page.evaluate( async () => {
+			await page.evaluate( async levelCap => {
 				const { runtime } = await import( "/src/bootstrap.ts" );
 				runtime.dispose();
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -32,6 +33,7 @@ test(
 					{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 					{ createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
 				const assets = createAssets(), renderer = createRenderer( document.querySelector( "canvas" ) );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				let scene, semantics;
 				const commands = [];
 				const ui = createUi( {
@@ -57,7 +59,9 @@ test(
 				const state = {
 					session: { phase: "world", revision: 1, character: "Fixture" },
 					gameplay: {
+						levelCap,
 						localGid: 1,
+						progression: { level: 5 },
 						inventory: [],
 						vitals: [],
 						casts: [],
@@ -104,7 +108,7 @@ test(
 				};
 				matchingFixture.draw();
 				ui.event( { kind: "activate", id: "open-window:Party Matching" } );
-			} );
+			}, configuredLevelCap() );
 			await page.waitForFunction( () => {
 				matchingFixture.draw();
 				return matchingFixture.scene?.quads.filter( q => q.texture.endsWith( "com_bar01_left.texture" ) )
@@ -162,6 +166,29 @@ test(
 				await page.evaluate( () => matchingFixture.commands.at( -1 ).command.kind ),
 				"party-match-register"
 			);
+			// Auto Match needs a listing on the page.
+			await page.evaluate( () => {
+				const partyMatching = matchingFixture.state.gameplay.partyMatching;
+				matchingFixture.state.gameplay.partyMatching = {
+					...partyMatching,
+					rows: [ {
+						id: 5,
+						party: 0,
+						type: 0,
+						purpose: 0,
+						min: 1,
+						max: 90,
+						title: "Hunting",
+						name: "Peer",
+						race: 0,
+						members: 1
+					} ]
+				};
+			} );
+			await page.waitForFunction( () => {
+				matchingFixture.draw();
+				return matchingFixture.semantics.controls.some( c => c.id === "party-match:17" && !c.disabled );
+			} );
 			await page.locator( '[data-ui-id="party-match:17"]' ).click();
 			await page.waitForFunction( () => {
 				matchingFixture.draw();

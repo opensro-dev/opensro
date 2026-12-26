@@ -18,12 +18,28 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 // Installed on the page's global by the setup evaluate below; declared
 // so the browser-side closures type-check (in the page they resolve the
 // global the setup installed).
 /** @type {any} */
 let mallRenewalSearchFixture;
+
+/*
+================
+settled
+
+Draw until the window's new art is admitted: until then its controls are
+published disabled, and a disabled field takes no key.
+================
+*/
+async function settled( page ) {
+	await page.waitForFunction( () => {
+		mallRenewalSearchFixture.draw();
+		return mallRenewalSearchFixture.semantics?.controls.some( c => c.id === "item-mall-search" && !c.disabled );
+	} );
+}
 
 test( "renewal Item Mall search field deletes with Backspace and Delete after Enter", { timeout: 120000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
@@ -35,7 +51,7 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -45,6 +61,7 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 			const assets = createAssets(),
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let semantics, scene;
 			const ui = createUi( {
 				assets,
@@ -80,6 +97,7 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 			const state = {
 				session: { phase: "world", revision: 1, character: "Player" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					pose: { ...entity, angle: 0 },
 					vitals: [],
@@ -155,10 +173,10 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 				}
 			};
 			mallRenewalSearchFixture.draw();
-		} );
+		}, configuredLevelCap() );
 		await mkdir( "temp/artifacts/item-mall-renewal-search", { recursive: true } );
 		await page.evaluate( () => {
-			mallRenewalSearchFixture.event( { kind: "key", code: 121 } );
+			mallRenewalSearchFixture.event( { kind: "key", code: "F10" } );
 			mallRenewalSearchFixture.draw();
 		} );
 		await page.waitForFunction( () => {
@@ -179,7 +197,7 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 		);
 		await page.screenshot( { path: "temp/artifacts/item-mall-renewal-search/typed.png" } );
 		await page.keyboard.press( "Enter" );
-		await page.evaluate( () => mallRenewalSearchFixture.draw() );
+		await settled( page );
 		assert.equal( await search.inputValue(), "DRESS", "Enter applies the search and keeps the draft" );
 		await page.keyboard.press( "Backspace" );
 		await page.evaluate( () => mallRenewalSearchFixture.draw() );
@@ -222,11 +240,12 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 		// button does: the open category's tabs stand while the draft is
 		// unapplied and give way once the search takes.
 		await page.evaluate( () => {
-			// The main page closes the rail; a rail click opens Expendables.
+			// The main page closes the rail; a rail click opens Avatar, the fixture's goods.
 			mallRenewalSearchFixture.event( { kind: "activate", id: "item-mall-home" } );
-			mallRenewalSearchFixture.event( { kind: "activate", id: "item-mall-rail:0" } );
+			mallRenewalSearchFixture.event( { kind: "activate", id: "item-mall-rail:1" } );
 			mallRenewalSearchFixture.draw();
 		} );
+		await settled( page );
 		assert.equal(
 			await page.evaluate( () =>
 				mallRenewalSearchFixture.semantics.controls.some( c => c.id.startsWith( "item-mall-tab:" ) )
@@ -245,7 +264,7 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 			"an unapplied draft leaves the category tabs standing"
 		);
 		await page.keyboard.press( "Enter" );
-		await page.evaluate( () => mallRenewalSearchFixture.draw() );
+		await settled( page );
 		assert.equal( await search.inputValue(), "ZZZZ", "Enter keeps the draft it applied" );
 		assert.equal(
 			await page.evaluate( () =>

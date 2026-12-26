@@ -131,6 +131,7 @@ test(
 				const { createPresentationRandom } = await import( "/src/engine/runtime/random/random.ts" );
 				const assets = createAssets(),
 					audio = createAudio( assets, location.origin, createPresentationRandom( 7 ) );
+				assets.textureFeatures( [] );
 				audio.unlock();
 				audio.music( false, true );
 				const rows = [];

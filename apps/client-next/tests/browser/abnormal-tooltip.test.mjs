@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ARTIFACT_DIRECTORY = "temp/artifacts/abnormal-tooltip";
 const FRAME_WAIT_MS = 50;
@@ -26,7 +27,7 @@ test( "local Burn power and Stun grade render through native status help", { tim
 	try {
 		await mkdir( ARTIFACT_DIRECTORY, { recursive: true } );
 		await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-		const fixture = await page.evaluateHandle( async () => {
+		const fixture = await page.evaluateHandle( async levelCap => {
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 			const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -36,6 +37,7 @@ test( "local Burn power and Stun grade render through native status help", { tim
 			canvas.style.width = "100vw";
 			canvas.style.height = "100vh";
 			const renderer = createRenderer( canvas ), assets = createAssets();
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene, semantics;
 			const ui = createUi( {
 				assets,
@@ -65,6 +67,7 @@ test( "local Burn power and Stun grade render through native status help", { tim
 						frontend: { phase: "world" },
 						session: { phase: "world", revision: 1, character: "Fixture" },
 						gameplay: {
+							levelCap,
 							localGid: 7,
 							inventory: [],
 							inventorySlotCount: 45,
@@ -104,7 +107,7 @@ test( "local Burn power and Stun grade render through native status help", { tim
 					renderer.dispose();
 				}
 			};
-		} );
+		}, configuredLevelCap() );
 		try {
 			for ( const { name, bit } of [ { name: "burn-power", bit: 3 }, { name: "stun-grade", bit: 14 } ] ) {
 				const deadline = Date.now() + ADMISSION_TIMEOUT_MS;

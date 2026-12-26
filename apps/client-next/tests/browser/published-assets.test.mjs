@@ -58,6 +58,8 @@ test( "installed atlas decodes in the worker and draws with a device-owned textu
 			canvas.style.cssText = "position:fixed;inset:0;width:256px;height:256px";
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas );
+			assets.textureFeatures( await renderer.textureFeatures() );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			try {
 				const id = assets.request( url, 1 << 20, "png" );
 				let result;

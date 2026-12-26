@@ -29,6 +29,7 @@ test( "every published ambient drop model produces animated GPU pixels through i
 			const assets = createAssets(), canvas = document.createElement( "canvas" );
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas ), capture = document.createElement( "canvas" );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			capture.width = capture.height = 192;
 			const ctx = capture.getContext( "2d" ), results = [], loaded = new Set();
 			let id = -1;

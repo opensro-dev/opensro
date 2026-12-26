@@ -26,6 +26,7 @@ test(
 				const assets = createAssets(), canvas = document.createElement( "canvas" );
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas ), output = document.createElement( "canvas" );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				output.width = output.height = 192;
 				const context = output.getContext( "2d" );
 				const rows = [];

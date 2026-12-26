@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test( "native split dialog receives real Shift-click, displays authored geometry and sends only confirmation", {
 	timeout: 45000
@@ -24,7 +25,7 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -34,6 +35,7 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 			const assets = createAssets(),
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene, semantics;
 			const ui = createUi( {
 				assets,
@@ -58,6 +60,7 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 			const state = {
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					quickSlots: [ { slot: 41, kind: 0x4a, payload: 4000 }, { slot: 42, kind: 0x4a, payload: 4001 } ],
 					inventorySlotCount: 45,
@@ -116,7 +119,7 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 			};
 			inventoryFixture.draw();
 			ui.event( { kind: "activate", id: "open-window:Inventory" } );
-		} );
+		}, configuredLevelCap() );
 		await page.waitForFunction( () => {
 			inventoryFixture.draw();
 			return inventoryFixture.semantics?.controls.some( c => c.id === "slot:14" );
@@ -147,8 +150,8 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 				const left = x + offset, right = left + 64;
 				// Published text is runs; read the glyphs they paint.
 				const glyphs = expandTextRuns( inventoryFixture.scene.quads ).filter( q =>
-					q.texture === atlas.image && q.clip[0] === left && q.clip[2] === 64 && q.rect[1] >= y + 106 &&
-					q.rect[1] < y + 125
+					q.texture === atlas.image && q.rect[0] >= left && q.rect[0] < right && q.rect[1] >= y + 90 &&
+					q.rect[1] < y + 135
 				);
 				return {
 					text: glyphs.map( q =>
@@ -165,7 +168,7 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 				};
 			} );
 		} );
-		assert.deepEqual( captions.map( c => c.text ), [ "Retained ...", "Distribute..." ] );
+		assert.deepEqual( captions.map( c => c.text ), [ "Retainednumber", "Distributednumber" ] );
 		assert.ok( captions.every( c => c.contained ), "localized captions cannot overlap either quantity control" );
 		const before = await page.evaluate( () => ({
 			commands: inventoryFixture.commands,

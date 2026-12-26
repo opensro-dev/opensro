@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 /*
 ================
@@ -147,7 +148,7 @@ outgoing callbacks are captured; no character or reporting server is used.
 */
 async function hudToolsFixture( page ) {
 	await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-	return page.evaluateHandle( async () => {
+	return page.evaluateHandle( async levelCap => {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 		const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 		const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -176,6 +177,7 @@ async function hudToolsFixture( page ) {
 		const canvas = document.querySelector( "canvas" );
 		if ( !canvas ) throw Error( "Missing fixture canvas" );
 		const assets = createAssets(), renderer = createRenderer( canvas );
+		assets.textureFeatures( await renderer.textureFeatures() );
 		let scene, semantics;
 		const commands = [], worldClicks = [], actions = [];
 		const ui = createUi( {
@@ -252,6 +254,7 @@ async function hudToolsFixture( page ) {
 			frontend: { phase: "world" },
 			session: { phase: "world", revision: 1, character: "HUD fixture" },
 			gameplay: {
+				levelCap,
 				localGid: 7,
 				pose: { ...entity, angle: 0 },
 				inventory: [],
@@ -312,7 +315,7 @@ async function hudToolsFixture( page ) {
 				assets.dispose();
 			}
 		};
-	} );
+	}, configuredLevelCap() );
 }
 
 /*
