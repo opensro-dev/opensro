@@ -180,6 +180,31 @@
 			"functions": ["shown", "draw"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-matching-hud.ts",
+			"functions": ["page", "state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "comboBox", "image", "rect", "closeButton", "windowOrigin", "hudCopy", "edit", "memberCard", "v1696Copy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["listings", "sendGameplay", "beginWhisper"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
 			"provider": "src/engine/runtime/ui/hud/academy-hud.ts",
 			"functions": ["academyHonorBadge", "academyIsLeader", "academySlotAction"]

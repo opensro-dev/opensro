@@ -394,6 +394,23 @@ export interface AuthoredControlPaint extends AuthoredArtPaint {
 
 /*
 ================
+AuthoredFormPaint
+
+An authored window with a form in it: closed drop-down boxes, the plain
+fills behind their open lists, and the common close button.
+================
+*/
+export interface AuthoredFormPaint extends AuthoredControlPaint {
+	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; } ): void;
+	comboBox(
+		frame: UiAuthoredFrame,
+		spec: { r: UiRect; id: string; label: string; value: string; disabled?: boolean; }
+	): void;
+	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
+}
+
+/*
+================
 TickBox
 
 One line. inset keeps the box and caption off the control's sides, gap is

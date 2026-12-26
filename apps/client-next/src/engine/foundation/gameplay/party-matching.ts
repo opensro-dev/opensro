@@ -566,6 +566,16 @@ export function partyMatchNoResultNotice(): SystemNotice {
 	return { key: "UIIT_MSG_PARTYMATCH_PSEARCH_NORESULT", value: 0, nativeType: 4 };
 }
 // 637CF0 uses exact name equality and inclusive overlapping level intervals.
+// What a party gathers for, by its purpose number: hunting, quest, trade and
+// thief. The last one, "all", only searches.
+export const PARTY_PURPOSE_KEYS = [
+	"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTCOMBAT",
+	"UIIT_STT_QUEST",
+	"UIIT_CTL_PARTYMATCH_PSEARCH_FIND_OBJECTTRADER",
+	"UIIT_CTL_PARTYMATCH_PSEARCH_FIND_OBJECTTHIEF",
+	"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTALL"
+] as const;
+
 /*
 ================
 partySearchState
