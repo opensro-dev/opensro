@@ -31,7 +31,13 @@ import { matchingSlots } from "@/engine/foundation/ui/matching-slots";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import { partyMatchColumnCell } from "@/engine/foundation/ui/party-match-columns";
 import type { AuthoredFormPaint, UiAuthoredFrame } from "../frame/frame-contract";
-import { type createPartyMatchingHud, PARTY_MATCHING_ROWS, PARTY_MATCHING_TRACK } from "./party-matching-hud";
+import {
+	type createPartyMatchingHud,
+	PARTY_MATCHING_ROWS,
+	PARTY_MATCHING_TRACK,
+	PARTY_SEARCH_LEVEL_LENGTH,
+	PARTY_SEARCH_NAME_LENGTH
+} from "./party-matching-hud";
 
 const PANEL = "Party Matching";
 // The panels under this name share one place: the last one stays up until the
@@ -56,8 +62,6 @@ const SEARCH = 55;
 const REFRESH = 56;
 const FIRST_HEADER = 60;
 const LAST_HEADER = 67;
-const NAME_LENGTH = 13;
-const LEVEL_LENGTH = 3;
 
 // GDR_PARTYMATCH_SCROLL (id 26, x 743) runs beside the twelve slots
 // (y 144-421) in the original (org_ss/party_matching.png): a 16-pixel arrow
@@ -168,7 +172,7 @@ function drawEdit( node: AuthoredControl, view: PartyMatchingView, { px, py, sta
 		oy: py,
 		id: "party-search-" + key,
 		value: state.draft[key],
-		maxLength: key === "name" ? NAME_LENGTH : LEVEL_LENGTH
+		maxLength: key === "name" ? PARTY_SEARCH_NAME_LENGTH : PARTY_SEARCH_LEVEL_LENGTH
 	} );
 }
 

@@ -140,6 +140,34 @@ export function emptyPartyMatching(): PartyMatching {
 }
 /*
 ================
+partyMatchOvertaken
+
+Whether the worker's state moved on while the command waited in its queue:
+another request is out, the listing went with the last page, or the join
+request was answered or replaced. The click answered a window that is no
+longer shown, so nothing is sent; 635444 (join) and 634C80 (whisper) look the
+listing up in the current page the same way.
+================
+*/
+export function partyMatchOvertaken( state: PartyMatching, command: PartyMatchCommand ): boolean {
+	const listed = ( id: number ) => state.rows.some( row => row.id === id );
+	switch ( command.kind ) {
+		case "party-match-page":
+			return !!state.pending;
+		case "party-match-join":
+			return !!state.pending || !listed( command.id );
+		case "party-match-auto":
+			return !!state.pending || !command.ids.every( listed );
+		case "party-match-card":
+			return !listed( command.id );
+		case "party-match-answer":
+			return state.request?.a !== command.a || state.request.b !== command.b;
+		default:
+			return false;
+	}
+}
+/*
+================
 partyMatchRequest
 
 A registration's window may not pass levelCap: the shard's configured cap

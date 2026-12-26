@@ -95,6 +95,42 @@ test("a stale matching button cannot answer a replacement request", () => {
 	game.dispose();
 });
 
+/*
+================
+listingPage
+
+A page of the party board (0xB588) holding one listing per id.
+================
+*/
+function listingPage( page, ids ) {
+	const payload = [ 1, page, 2, ids.length ];
+	for ( const id of ids ) payload.push( id, 0, 0, 0, 0, 0, 0, 0, 1, 0, 65, 0, 1, 0, 0, 1, 90, 1, 0, 84, 0 );
+	return { opcode: 0xb588, payload: Uint8Array.from( payload ) };
+}
+
+test("a join or auto match queued behind another page is dropped", () => {
+	const { game, frames } = fixture();
+	game.receive( listingPage( 1, [ 4, 5 ] ), 0 );
+	game.receive( listingPage( 2, [ 25, 26 ] ), 1 );
+	assert.doesNotThrow( () => game.command( { kind: "party-match-join", id: 4 }, 2, undefined ) );
+	assert.doesNotThrow( () => game.command( { kind: "party-match-auto", ids: [ 5, 25 ] }, 2, undefined ) );
+	assert.deepEqual( frames, [] );
+	game.command( { kind: "party-match-join", id: 25 }, 3, undefined );
+	assert.deepEqual( frames, [ { opcode: 0x75bf, payload: Uint8Array.of( 25, 0, 0, 0 ) } ] );
+	game.dispose();
+});
+
+test("a second party board request waits for the first one's answer", () => {
+	const { game, frames } = fixture();
+	game.receive( listingPage( 1, [ 4 ] ), 0 );
+	game.command( { kind: "party-match-page", page: 2 }, 1, undefined );
+	assert.doesNotThrow( () => game.command( { kind: "party-match-page", page: 2 }, 2, undefined ) );
+	assert.doesNotThrow( () => game.command( { kind: "party-match-join", id: 4 }, 2, undefined ) );
+	assert.doesNotThrow( () => game.command( { kind: "party-match-auto", ids: [ 4 ] }, 2, undefined ) );
+	assert.deepEqual( frames.map( frame => frame.opcode ), [ 0x7588 ] );
+	game.dispose();
+});
+
 test("queued direct invitation replies after timeout are harmless", () => {
 	for ( const type of [ 2, 3 ] ) {
 		for ( const accept of [ false, true ] ) {

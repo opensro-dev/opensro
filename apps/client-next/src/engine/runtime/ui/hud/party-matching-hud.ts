@@ -21,12 +21,13 @@ import {
 // The listings one page shows, and how far the scroll thumb travels.
 export const PARTY_MATCHING_ROWS = 12;
 export const PARTY_MATCHING_TRACK = 230;
+// The longest values the search form takes.
+export const PARTY_SEARCH_NAME_LENGTH = 13;
+export const PARTY_SEARCH_LEVEL_LENGTH = 3;
 
 const ROW_PREFIX = "party-match-row:";
 const PURPOSE_PREFIX = "party-purpose:";
 const EDIT_PREFIX = "party-search-";
-const NAME_LENGTH = 13;
-const LEVEL_LENGTH = 3;
 // The header buttons (ifpartymatch.txt) and the value each sorts by. The
 // title's, 64, sorts nothing.
 const SORT_KEYS: Readonly<Record<string, keyof PartyListing>> = {
@@ -69,13 +70,28 @@ export function createPartyMatchingHud( { listings, send, whisper }: PartyMatchi
 	let search = partySearchState();
 	/*
 	================
+	selected
+
+	The chosen listing while the current page still holds it: the page it came
+	from may have been replaced since.
+	================
+	*/
+	function selected(): PartyListing | undefined {
+		return listings()?.rows.find( row => row.id === selection );
+	}
+	/*
+	================
 	turnPage
+
+	Another page starts with nothing selected; asking for the same one again
+	keeps the choice.
 	================
 	*/
 	function turnPage( step: number ) {
 		const state = listings();
 		if ( !state || state.pending ) return;
 		offset = 0;
+		if ( step ) selection = 0;
 		send( { kind: "party-match-page", page: state.page + step } );
 	}
 	/*
@@ -105,8 +121,17 @@ export function createPartyMatchingHud( { listings, send, whisper }: PartyMatchi
 	================
 	*/
 	function whisperLeader() {
-		const row = listings()?.rows.find( listing => listing.id === selection );
+		const row = selected();
 		if ( row ) whisper( row.name );
+	}
+	/*
+	================
+	joinSelected
+	================
+	*/
+	function joinSelected() {
+		const row = selected();
+		if ( row ) send( { kind: "party-match-join", id: row.id } );
 	}
 	/*
 	================
@@ -145,7 +170,7 @@ export function createPartyMatchingHud( { listings, send, whisper }: PartyMatchi
 				scroll( 1 );
 				return true;
 			case "party-match:15":
-				if ( selection ) send( { kind: "party-match-join", id: selection } );
+				joinSelected();
 				return true;
 			case "party-match:16":
 				whisperLeader();
@@ -161,7 +186,7 @@ export function createPartyMatchingHud( { listings, send, whisper }: PartyMatchi
 		}
 	}
 	return {
-		state: () => ({ selection, purposeOpen, draft: search.draft }),
+		state: () => ({ selection: selected()?.id ?? 0, purposeOpen, draft: search.draft }),
 		listed,
 		/*
 		================
@@ -241,9 +266,9 @@ export function createPartyMatchingHud( { listings, send, whisper }: PartyMatchi
 		edit( id: string, value: string ): boolean {
 			if ( !id.startsWith( EDIT_PREFIX ) ) return false;
 			const key = id.slice( EDIT_PREFIX.length );
-			if ( key === "name" ) search.draft.name = value.slice( 0, NAME_LENGTH );
+			if ( key === "name" ) search.draft.name = value.slice( 0, PARTY_SEARCH_NAME_LENGTH );
 			else if ( key === "min" || key === "max" ) {
-				search.draft[key] = value.replace( /[^0-9]/g, "" ).slice( 0, LEVEL_LENGTH );
+				search.draft[key] = value.replace( /[^0-9]/g, "" ).slice( 0, PARTY_SEARCH_LEVEL_LENGTH );
 			}
 			return true;
 		},
