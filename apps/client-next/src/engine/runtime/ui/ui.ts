@@ -77,12 +77,6 @@ const TEAM_DEATH_MODE = 2;
 // Port-only, not native (#2406): the widest band the small-viewport party
 // board may occupy, on the left of the screen.
 const PARTY_BAND_MAX_WIDTH = 480;
-// The quest detail page's default body color (the native quest texts' own 255,44,15,1 as ARGB).
-const QUEST_DETAIL_TEXT: UiQuad["color"] = [ 44 / 255, 15 / 255, 1 / 255, 1 ];
-// The selection reward layout on the contents plate (#3920): the body
-// band, then the value rows, then one row per pickable choice.
-const REWARD_BODY_HEIGHT = 84;
-const REWARD_CHOICE_ROW = 36;
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
@@ -490,6 +484,8 @@ import { DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
 import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui/window-positions";
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
+import { createQuestDetailsHud, questQuestionKey } from "./hud/quest-details-hud";
+import { drawQuestDetailsWindow, type QuestDetailsPaint } from "./hud/quest-details-window";
 import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
 import { drawActionsPage } from "./hud/actions-window";
@@ -803,8 +799,7 @@ import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
 import {
 	QUEST_REWARD_HONOR_KEY,
 	questObjectivePresentation,
-	questRewardValueRows,
-	rewardNeedsPick
+	offeredReward
 } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget, questTrackerPlacement } from "@/engine/foundation/ui/quest-list";
 import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
@@ -1019,15 +1014,8 @@ import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
-import {
-	QUEST_INFO_ICON_X_INSET,
-	QUEST_INFO_ICON_Y,
-	QUEST_INFO_DIVIDER_TEXTURE,
-	QUEST_INFO_WINDOW_WIDTH,
-	questInfoDividers,
-	questInfoRows,
-	questInfoWindowHeight
-} from "@/engine/foundation/ui/quest-info";
+import { drawQuestInfoWindow } from "./hud/quest-info-window";
+import { QUEST_INFO_ICON_X_INSET, QUEST_INFO_ICON_Y } from "@/engine/foundation/ui/quest-info";
 import { automaticGuide } from "@/engine/foundation/gameplay/guide";
 import {
 	loadingArtDemand,
@@ -1682,6 +1670,7 @@ type WindowPaints =
 	& SpecialtyDealPaint
 	& FortressProductionPaint
 	& AuthoredControlPaint
+	& QuestDetailsPaint
 	& WindowOpsPaint;
 
 /*
@@ -2734,9 +2723,18 @@ export function createUi( ports: UiPorts ) {
 		"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTALL"
 	];
 	const partyListingPurposes = partyPurposes.slice( 0, 4 );
-	let questPosition: readonly [number, number] = [ 0, 0 ], questDetailScroll = 0, questDetailMax = 0;
 	const planner = createTrainingHud( sendGameplay );
-	let questDetails = false;
+	const questDetailsHud = createQuestDetailsHud( {
+		questState: refId => view?.gameplay?.quests?.find( quest => quest.refId === refId )?.u10,
+		reward: refId =>
+			offeredReward(
+				guideResources.data()?.questPresentation.records[refId]?.reward,
+				view?.gameplay?.guide?.country
+			),
+		lineStep: () => text.height() + 5,
+		refuse: key => hudMessages.append( hudCopy( key ), 0xffff7070 ),
+		send: sendGameplay
+	} );
 	let skillTab = 0, selectedMastery = 0, skillScroll = 0;
 	// The mastery last selected on each skill tab: a tab switch returns to
 	// it, as the native window's per-tab mastery map does (5910F0 records
@@ -2867,11 +2865,7 @@ export function createUi( ports: UiPorts ) {
 		const remembered = windowPlacement.leave( view.width, view.height, own );
 		if ( remembered ) extensions.saveWindowPositions?.( remembered );
 	}
-	const expandedQuests = new Set<number>();
-	let selectedQuest = 0, trackedQuest = 0, confirmAbandon = false, questPage = 0;
-	// The reward window's pick (chosen item RefObjIDs) and its take-reward
-	// confirm (#3920), plus the refusal line last answered.
-	let rewardPicks: readonly number[] = [], confirmReward = false;
+	let trackedQuest = 0;
 	let chatText = "", chatTarget = "", chatChannel = 1, chatFeedbackObserved = 0;
 	let caretDue = 0, caretVisible = true;
 	let focusRevision = 0;
@@ -3593,7 +3587,7 @@ export function createUi( ports: UiPorts ) {
 		if ( !next ) {
 			for ( const owner of admittedWindows.keys() ) {
 				if (
-					questDetails &&
+					questDetailsHud.isOpen() &&
 					(owner === "quest-details" || owner === "quest-abandon" || owner === "quest-reward-confirm")
 				) continue;
 				admittedWindows.delete( owner );
@@ -3797,13 +3791,11 @@ export function createUi( ports: UiPorts ) {
 		panel = "";
 		admittedWindows.clear();
 		planner.close();
-		questDetails = false;
-		confirmAbandon = false;
+		questDetailsHud.close();
 		skillTab = 0;
 		selectedMastery = 0;
 		skillScroll = 0;
 		masteryByTab.clear();
-		expandedQuests.clear();
 		windowMissing = [];
 	}
 	/*
@@ -5445,8 +5437,8 @@ export function createUi( ports: UiPorts ) {
 		if ( !gameWindows.movable() ) {
 			if ( withdrawal.confirming() ) return;
 
-			if ( confirmAbandon && !id.startsWith( "quest-abandon-" ) ) return;
-			if ( confirmReward && !id.startsWith( "quest-reward-" ) ) return;
+			const question = questDetailsHud.state().question;
+			if ( question && !id.startsWith( `quest-${question}-` ) ) return;
 		}
 		const phase = view.session?.phase ?? "signed-out";
 		if ( npcPanel.event( { kind: "activate", id } ) ) {
@@ -6814,13 +6806,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "quest-list-track:" ) ) {
 			questList?.handleControl( id );
 		} else if ( id.startsWith( "quest-list-content:" ) ) {
-			const refId = Number( id.slice( 19 ) ), quest = view.gameplay?.quests?.find( q => q.refId === refId );
-			if ( quest && [ 1, 2, 7, 8 ].includes( quest.u10 ?? 0 ) ) {
-				selectedQuest = refId;
-				questDetailScroll = 0;
-				questDetails = true;
-				confirmAbandon = false;
-			}
+			questDetailsHud.open( Number( id.slice( 19 ) ) );
 		} else if ( id.startsWith( "quest-list-locate:" ) ) {
 			const refId = Number( id.slice( 18 ) ),
 				quest = view.gameplay?.quests?.find( q => q.refId === refId ),
@@ -6848,13 +6834,10 @@ export function createUi( ports: UiPorts ) {
 			planner.open( { mode: PRACTICE_SKILL, id: Number( id.slice( 12 ) ) }, view, hud.data() );
 		} else if ( id.startsWith( "skill-confirm-" ) ) {
 			planner.control( id, view, hud.data() );
-		} else if ( id === "quest-details-close" ) questDetails = false;
-		else if ( id.startsWith( "quest-info-" ) ) questInfo.press( id );
-		else if ( id === "quest-detail-up" || id === "quest-detail-down" ) {
-			questDetailScroll = Math.max(
-				0,
-				Math.min( questDetailMax, questDetailScroll + (id.endsWith( "up" ) ? -1 : 1) * (text.height() + 5) )
-			);
+		} else if ( id.startsWith( "quest-info-" ) ) {
+			questInfo.press( id );
+		} else if ( questDetailsHud.control( id ) ) {
+			// Its own buttons, picks and questions.
 		} else if ( id.startsWith( "mastery:" ) ) {
 			// The board's level-up opens the practice box in its mastery face;
 			// nothing is sent until the box is confirmed.
@@ -7041,68 +7024,7 @@ export function createUi( ports: UiPorts ) {
 					null;
 				if ( command ) sendGameplay( command );
 			}
-		} else if ( id === "quest-next" ) {
-			questPage = Math.min(
-				Math.max( 0, Math.ceil( (view.gameplay?.quests?.length ?? 0) / 4 ) - 1 ),
-				questPage + 1
-			);
-		} else if ( id === "quest-prev" ) questPage = Math.max( 0, questPage - 1 );
-		else if ( id.startsWith( "quest:" ) ) {
-			const refId = Number( id.slice( 6 ) ), quest = view.gameplay?.quests?.find( q => q.refId === refId );
-			if ( quest && [ 1, 2, 7, 8 ].includes( quest.u10 ?? 0 ) ) {
-				selectedQuest = refId;
-				questDetailScroll = 0;
-				questDetails = true;
-				confirmAbandon = false;
-				confirmReward = false;
-				rewardPicks = [];
-			}
-		} else if ( id === "quest-abandon" ) confirmAbandon = true;
-		else if ( id === "quest-abandon-yes" ) {
-			sendGameplay( { kind: "quest-abandon", refId: selectedQuest } );
-			confirmAbandon = false;
-			questDetails = false;
-		} else if ( id === "quest-abandon-no" ) confirmAbandon = false;
-		else if ( id.startsWith( "quest-choice:" ) ) {
-			// Toggle one pick. The cap refuses with the window's own line
-			// (the later client's "You cannot select more."); the choice
-			// list itself comes from the quest's reward block.
-			const choiceId = Number( id.slice( 13 ) ),
-				reward = guideResources.data()?.questPresentation.records[selectedQuest]?.reward;
-			if ( reward && reward.choices.some( choice => choice.refId === choiceId ) ) {
-				if ( rewardPicks.includes( choiceId ) ) {
-					rewardPicks = rewardPicks.filter( picked => picked !== choiceId );
-				} else if ( rewardPicks.length >= reward.selectionCount ) {
-					hudMessages.append( hudCopy( "UIIT_STT_QUESTREWARD_MSG03" ), 0xffff7070 );
-				} else {
-					rewardPicks = [ ...rewardPicks, choiceId ];
-				}
-			}
-		} else if ( id === "quest-reward" ) {
-			const reward = guideResources.data()?.questPresentation.records[selectedQuest]?.reward;
-			// A daily's values-only block (#6167) claims at once, as a
-			// quest with no block does.
-			if ( reward && rewardNeedsPick( reward ) ) {
-				// The window's own prompts: none picked, then not all picked,
-				// then the take-reward confirm.
-				if ( rewardPicks.length === 0 ) {
-					hudMessages.append( hudCopy( "UIIT_STT_QUESTREWARD_MSG01" ), 0xffff7070 );
-				} else if ( rewardPicks.length < reward.selectionCount ) {
-					hudMessages.append( hudCopy( "UIIT_STT_QUESTREWARD_MSG04" ), 0xffff7070 );
-				} else {
-					confirmReward = true;
-				}
-			} else {
-				sendGameplay( { kind: "quest-reward", refId: selectedQuest } );
-				questDetails = false;
-			}
-		} else if ( id === "quest-reward-yes" ) {
-			sendGameplay( { kind: "quest-reward", refId: selectedQuest, picks: rewardPicks } );
-			confirmReward = false;
-			questDetails = false;
-			rewardPicks = [];
-		} else if ( id === "quest-reward-no" ) confirmReward = false;
-		else if ( id === "chat-send" && BUG_COMMAND.test( chatText.slice( tabPrefix.length ) ) ) {
+		} else if ( id === "chat-send" && BUG_COMMAND.test( chatText.slice( tabPrefix.length ) ) ) {
 			// /bug opens the bug reporter (issue #90); it is never sent as chat.
 			const text = chatText.slice( tabPrefix.length ).trim().replace( BUG_COMMAND, "" );
 			const opened = bugReport ? bugReport.open( text ) : "off";
@@ -7517,7 +7439,7 @@ export function createUi( ports: UiPorts ) {
 			id === COLLECTION_BOOK_CLOSE_ID
 		) {
 			confirmDrop = "";
-			confirmAbandon = false;
+			questDetailsHud.withdraw();
 			closePanelByPlayer();
 			inventorySlot = -1;
 		} else if ( id === "select-window:Character-stats" ) setPanel( "Character", "select" );
@@ -10375,14 +10297,15 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "key" && accepts( "" ) && confirmAbandon ) {
-				if ( event.code === "Escape" ) confirmAbandon = false;
-				else if ( event.code === "Enter" ) activate( "quest-abandon-yes" );
+			const questQuestion = questDetailsHud.state().question;
+			if ( event.kind === "key" && accepts( "" ) && questQuestion ) {
+				if ( event.code === "Escape" ) questDetailsHud.withdraw();
+				else if ( event.code === "Enter" ) activate( `quest-${questQuestion}-yes` );
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "key" && questDetails && event.code === "Escape" ) {
-				questDetails = false;
+			if ( event.kind === "key" && questDetailsHud.isOpen() && event.code === "Escape" ) {
+				questDetailsHud.close();
 				dirty = true;
 				return;
 			}
@@ -10439,30 +10362,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
-			if ( questDetails && event.kind === "drag" && event.id === "quest-detail-drag" && view ) {
-				questPosition = [
-					Math.max( 0, Math.min( Math.max( 0, view.width - 376 ), questPosition[0] + event.dx ) ),
-					Math.max( 0, Math.min( Math.max( 0, view.height - 384 ), questPosition[1] + event.dy ) )
-				];
-				dirty = true;
-				return;
-			}
-			if ( questDetails && event.kind === "drag" && event.id === "quest-detail-thumb" ) {
-				questDetailScroll = Math.max(
-					0,
-					Math.min( questDetailMax, questDetailScroll + event.dy * questDetailMax / 206 )
-				);
-				dirty = true;
-				return;
-			}
-			if (
-				questDetails && event.kind === "scroll" &&
-				controls.some( c => c.id === "quest-detail-drag" && containsPoint( c.rect, event.x, event.y ) )
-			) {
-				questDetailScroll = Math.max(
-					0,
-					Math.min( questDetailMax, questDetailScroll + Math.sign( event.delta ) * (text.height() + 5) )
-				);
+			if ( view && questDetailsHud.pointer( event, controls, view ) ) {
 				dirty = true;
 				return;
 			}
@@ -12242,7 +12142,7 @@ export function createUi( ports: UiPorts ) {
 					}
 					confirmDrop = "";
 					closeServer();
-					confirmAbandon = false;
+					questDetailsHud.withdraw();
 					if ( panel ) closePanelByPlayer();
 					else if ( view?.session?.phase === "world" ) setPanel( "System" );
 					inventorySlot = -1;
@@ -13629,11 +13529,8 @@ export function createUi( ports: UiPorts ) {
 					hotbarHud.setPage( 0 );
 					trainingMode = false;
 					clearHotbar = false;
-					selectedQuest = 0;
 					trackedQuest = 0;
 					minimapQueryKey = "";
-					confirmAbandon = false;
-					questPage = 0;
 					chatHud.state().chatPage = 0;
 					chatText = "";
 					chatTarget = "";
@@ -18396,246 +18293,23 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					controls.push( ...scroll.controls );
 					endWindow( admission );
 				}
-				if ( questDetails && hudData ) {
-					const q = game?.quests?.find( q => q.refId === selectedQuest ),
-						page = hudData.windows.ifquestreward!,
-						px = questPosition[0],
-						py = questPosition[1],
-						admission = beginWindow();
-					blocks.push( [ px, py, 376, 384 ] );
-					controls.push( {
-						id: "quest-detail-drag",
-						label: "Move quest details",
-						kind: "button",
-						draggable: true,
-						rect: [ px, py, 376, 384 ]
+				if ( questDetailsHud.isOpen() && hudData ) {
+					const { refId } = questDetailsHud.state(),
+						quest = game?.quests?.find( row => row.refId === refId ),
+						meta = guideResources.data()?.questPresentation.records[refId];
+					drawQuestDetailsWindow( drawFrame, winDraw, {
+						layout: hudData.windows.ifquestreward!,
+						details: questDetailsHud,
+						title: meta?.rewardTitle ?? "",
+						body: meta?.rewardBody ?? "",
+						held: !!quest,
+						ready: quest?.u10 === 2,
+						activityHonor: game?.activityHonor === true,
+						iconPath
 					} );
-					for ( const node of authoredPaintOrder( page ) ) {
-						if ( node.type !== "CIFButton" && node.type !== "CIFCloseButton" ) {
-							authoredChrome( node, px, py );
-						}
-					}
-					const meta = guideResources.data()?.questPresentation.records[selectedQuest];
-					authoredText( page.GDR_QUESTREWARD_TITLE!, px, py, meta?.rewardTitle ?? "" );
-					if ( q ) {
-						const r = authoredRect( page.GDR_QUESTREWARD_CONTENTS!, px, py );
-						if ( meta?.reward ) {
-							// A reward block (#3920; a daily's values-only one, #6167):
-							// the body keeps the top of the plate, then the value rows,
-							// then the pickable choices (icon, name, count);
-							// the scroll track walks the choice list. The
-							// layout is the later client's CIFQuestReward
-							// drawn on the v1.150 plate.
-							const reward = meta.reward;
-							const body = text.guide(
-								guideTokens( meta.rewardBody ),
-								[ r[0], r[1], r[2], REWARD_BODY_HEIGHT ],
-								[ r[0], r[1], r[2], REWARD_BODY_HEIGHT ],
-								QUEST_DETAIL_TEXT,
-								resources.size
-							);
-							quads.push( ...body.quads );
-							paths.push( ...body.paths );
-							const values = questRewardValueRows( reward, game?.activityHonor === true );
-							values.forEach( ( [key, amount], i ) => {
-								const column = i % 2 ? 150 : 0,
-									row = Math.floor( i / 2 ),
-									y = r[1] + REWARD_BODY_HEIGHT + 8 + row * 15,
-									// A row alone on its line (the honor row) has
-									// the room of both label cells.
-									alone = i % 2 === 0 && i === values.length - 1;
-								quads.push( ...text.quads(
-									hudCopy( key ),
-									[ r[0] + column, y, alone ? 100 : 64, 13 ],
-									full,
-									QUEST_DETAIL_TEXT,
-									{ hAlign: 0, vAlign: 0 }
-								) );
-								quads.push( ...text.quads(
-									String( amount ),
-									[ r[0] + column + 66, y, 74, 13 ],
-									full,
-									QUEST_DETAIL_TEXT,
-									{ hAlign: 2, vAlign: 0 }
-								) );
-							} );
-							const listTop = r[1] + REWARD_BODY_HEIGHT + 13 + Math.ceil( values.length / 2 ) * 15,
-								listHeight = r[1] + r[3] - listTop;
-							questDetailMax = Math.max(
-								0,
-								reward.choices.length * REWARD_CHOICE_ROW - listHeight
-							);
-							questDetailScroll = Math.min( questDetailScroll, questDetailMax );
-							reward.choices.forEach( ( choice, i ) => {
-								const row: UiRect = [
-									r[0],
-									listTop + i * REWARD_CHOICE_ROW - questDetailScroll,
-									r[2],
-									REWARD_CHOICE_ROW - 4
-								];
-								if ( row[1] + row[3] < listTop || row[1] > r[1] + r[3] ) return;
-								const picked = rewardPicks.includes( choice.refId );
-								if ( picked ) {
-									rect( row, [ 1, 156 / 255, 104 / 255, 0.45 ] );
-								}
-								const icon = choice.icon ? iconPath( choice.icon ) : undefined;
-								if ( icon ) {
-									paths.push( icon );
-									if ( resources.has( icon ) ) {
-										rect( [ row[0] + 2, row[1] + 2, 28, 28 ], white, icon );
-									}
-								}
-								quads.push( ...text.quads(
-									choice.count > 1 ? `${choice.name} x${choice.count}` : choice.name,
-									[ row[0] + 38, row[1], row[2] - 38, row[3] ],
-									full,
-									QUEST_DETAIL_TEXT,
-									{ hAlign: 0, vAlign: 1 }
-								) );
-								controls.push( {
-									id: "quest-choice:" + choice.refId,
-									label: choice.name,
-									rect: row,
-									kind: "button"
-								} );
-							} );
-						} else {
-							// The default color of a body without its own font tag. Every v1.150 quest text sets
-							// 255,44,15,1 itself; the later client's strings (the cap-110 chains) leave the
-							// section bodies to the default, which must read on the parchment.
-							const result = text.guide(
-								guideTokens( meta?.rewardBody ?? "" ),
-								[ r[0], r[1] - questDetailScroll, r[2], r[3] ],
-								r,
-								QUEST_DETAIL_TEXT,
-								resources.size
-							);
-							questDetailMax = Math.max( 0, result.height - r[3] );
-							questDetailScroll = Math.min( questDetailScroll, questDetailMax );
-							quads.push( ...result.quads );
-							paths.push( ...result.paths );
-						}
-					}
-					const give = page.GDR_QUESTREWARD_GIVEUP!,
-						caption = hudCopy( q?.u10 === 2 ? "UIIT_STT_QUEST_REWARD" : "UIIT_STT_QUEST_GIVEUP" );
-					authoredLabeledButton( give, px, py, q?.u10 === 2 ? "quest-reward" : "quest-abandon", caption );
-					const close = page.GDR_QUESTREWARD_CLOSE!;
-					closeButton( px + close.rect[0], py + close.rect[1], "quest-details-close" );
-					const track = authoredRect( page.GDR_QUESTREWARD_SCROLL!, px, py );
-					for (
-						const [id, skin, yy] of [ [ "quest-detail-up", "up", track[1] - 16 ], [
-							"quest-detail-down",
-							"down",
-							track[1] + 222
-						], [
-							"quest-detail-thumb",
-							"button",
-							track[1] + Math.trunc( questDetailMax ? questDetailScroll * 206 / questDetailMax : 0 )
-						] ] as const
-					) {
-						const path = nativeImage( ROOT + "interface/guide/gd_scroll_" + skin + ".ddj" ),
-							r: UiRect = [ track[0], yy, 16, 16 ];
-						image( r, path );
-						controls.push( {
-							id,
-							label: id === "quest-detail-thumb" ?
-								"Scroll quest details" :
-								skin === "up" ?
-								"Scroll up" :
-								"Scroll down",
-							rect: r,
-							kind: "button",
-							draggable: skin === "button"
-						} );
-					}
-					endWindow( admission, "quest-details" );
 				}
 				if ( hudData && questInfo.windowOpen() ) {
-					const infoEntries = questInfo.entries(),
-						infoHeight = questInfoWindowHeight( infoEntries.length ),
-						infoPage = hudData.windows.ifquestinfo!,
-						infoSlot = hudData.windows.ifquestinfoslot!,
-						px = Math.floor( (w - QUEST_INFO_WINDOW_WIDTH) / 2 ),
-						py = Math.floor( (h - infoHeight) / 2 ),
-						infoAdmission = beginWindow();
-					// CIFQuestInfo (GDR_QUESTINFO) is a main frame on mframe_wnd_,
-					// captioned UIIT_STT_QUEST_REPORT (62D1C0); 62D260 sizes it.
-					const infoFrame = hudData.root.GDR_QUESTINFO!;
-					// The window's own surface goes first: a control stacks by
-					// its push order, so a surface pushed after the frame covered
-					// its close button and the window closed only on a reload.
-					controls.push( {
-						id: "quest-info-drag",
-						label: "Move quest info",
-						kind: "button",
-						draggable: true,
-						rect: [ px, py, QUEST_INFO_WINDOW_WIDTH, infoHeight ]
-					} );
-					nativeFrame(
-						{
-							...infoFrame,
-							rect: [ infoFrame.rect[0], infoFrame.rect[1], QUEST_INFO_WINDOW_WIDTH, infoHeight ]
-						},
-						px,
-						py,
-						hudCopy( "UIIT_STT_QUEST_REPORT" ),
-						"quest-info-close"
-					);
-					for ( const node of authoredPaintOrder( infoPage ) ) authoredChrome( node, px, py );
-					// 62D260: up to three rows from the first shown one, a divider
-					// under each but the last, and the scroll past three (6F3C30).
-					const rows = questInfoRows( infoEntries.length ),
-						list = infoPage.GDR_QUESTINFO_SCROLLMGR!.rect,
-						bar = questInfo.scrollbar( px + list[0], py + list[1], resources.size, full, hover, pressed );
-					paths.push( ...bar.paths );
-					quads.push( ...bar.quads );
-					controls.push( ...bar.controls );
-					for ( const [index, entry] of questInfo.shownEntries( rows.visible ).entries() ) {
-						const ox = px + list[0], oy = py + list[1] + index * rows.pitch;
-						if ( infoSlot.GDR_QUESTINFO_SLOT!.texture ) {
-							authoredImage( infoSlot.GDR_QUESTINFO_SLOT!, ox, oy );
-						}
-						// Port-only, not native (owner decision on #2806, on by
-						// default): the native statics draw one unbounded line
-						// (CIFQuestInfoGuideSlot_Populate 62E240), sized for the
-						// Korean names; the English title, NPC and condition run
-						// past the plate, so each is cut at its control's edge.
-						authoredText( infoSlot.GDR_QUESTINFO_SLOT_TITLE!, ox, oy, entry.title, "clip" );
-						authoredText(
-							infoSlot.GDR_QUESTINFO_SLOT_NPC_STATIC!,
-							ox,
-							oy,
-							hudCopy( infoSlot.GDR_QUESTINFO_SLOT_NPC_STATIC!.text )
-						);
-						authoredText( infoSlot.GDR_QUESTINFO_SLOT_NPC!, ox, oy, entry.notify, "clip" );
-						authoredText(
-							infoSlot.GDR_QUESTINFO_SLOT_CONDITION_STATIC!,
-							ox,
-							oy,
-							hudCopy( infoSlot.GDR_QUESTINFO_SLOT_CONDITION_STATIC!.text )
-						);
-						// Under "Fit window labels" a condition wider than its
-						// 200-pixel field ("Available Once. Link (2nd betting
-						// (Mamoje))") wraps onto two lines inside the field's
-						// columns, in the plate's free band below it; off keeps
-						// the cut above.
-						frameDraw.authoredText( drawFrame, {
-							node: infoSlot.GDR_QUESTINFO_SLOT_CONDITION!,
-							ox,
-							oy,
-							value: entry.condition,
-							clipToControl: true,
-							label: true
-						} );
-					}
-					const divider = nativeImage( ROOT + QUEST_INFO_DIVIDER_TEXTURE );
-					for ( const [dx, dy, dw, dh] of questInfoDividers( infoEntries.length ) ) {
-						paths.push( divider );
-						quads.push(
-							...normalTile( [ px + dx, py + dy, dw, dh ], divider, resources.size( divider ), full )
-						);
-					}
-					endWindow( infoAdmission, "quest-info" );
+					drawQuestInfoWindow( drawFrame, winDraw, { hud: hudData, info: questInfo } );
 				}
 				if ( questList?.trackedCount() ) {
 					// The HUD mini tracker (issue #4245): tracked quests at the right
@@ -18787,36 +18461,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					trainingButtons( frameDraw, drawFrame, offer, px, py, page, hudCopy );
 					endWindow( admission, "skill-confirm" );
 				}
-				if ( confirmAbandon && questDetails ) {
+				const { question: questQuestion, refId: questAsked } = questDetailsHud.state();
+				if ( questQuestion ) {
 					if ( !flexible ) controls = drawFrame.controls = [];
 					const admission = beginWindow(),
-						meta = guideResources.data()?.questPresentation.records[selectedQuest];
+						warn = !!guideResources.data()?.questPresentation.records[questAsked]?.warn;
 					if ( !flexible ) blocks.push( full );
 					// 5C2290 asks through a 6888C0 simple message box, type 1. Its
 					// line is plain text under the 600-pixel wrap (52DB20), so one line.
 					simpleMessageBox( {
 						title: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
-						lines: [
-							hudCopy( meta?.warn ? "UIIT_MSG_QUEST_GIVEUP_WINDOW_2" : "UIIT_MSG_QUEST_GIVEUP_WINDOW_1" )
-						],
-						yes: "quest-abandon-yes",
-						no: "quest-abandon-no"
+						lines: [ hudCopy( questQuestionKey( questQuestion, warn ) ) ],
+						yes: `quest-${questQuestion}-yes`,
+						no: `quest-${questQuestion}-no`
 					} );
-					endWindow( admission, "quest-abandon" );
-				}
-				if ( confirmReward && questDetails ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					const admission = beginWindow();
-					if ( !flexible ) blocks.push( full );
-					// The take-reward confirm asks the window's own line
-					// (the later client's "Will you take this reward?").
-					simpleMessageBox( {
-						title: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
-						lines: [ hudCopy( "UIIT_STT_QUESTREWARD_MSG02" ) ],
-						yes: "quest-reward-yes",
-						no: "quest-reward-no"
-					} );
-					endWindow( admission, "quest-reward-confirm" );
+					endWindow( admission, questQuestion === "abandon" ? "quest-abandon" : "quest-reward-confirm" );
 				}
 				const compositePackage = compositeItemHud.packageId(),
 					compositeRoot = hudData?.root.GDR_COMPOSITE_ITEM,

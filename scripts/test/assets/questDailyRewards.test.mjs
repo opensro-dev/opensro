@@ -1,11 +1,13 @@
 /*
 ===========================================================================
 
-questDailyRewards.test.mjs - the daily quests' values-only reward blocks
+questDailyRewards.test.mjs - the quests' reward blocks
 
 Port-only, custom (#6167). A daily quest the questdata table keeps ships
 a reward block with no pick (selectionCount 0, no choices) carrying its
 EXP, SP and Activity Honor; a daily the table does not keep ships none.
+A selection quest ships its choices, each with the country that may pick it
+when the quest checks the country.
 
 ===========================================================================
 */
@@ -13,7 +15,12 @@ EXP, SP and Activity Honor; a daily the table does not keep ships none.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { dailyHunts, dailyRewardBlocks, questMarkerCategories } from "../../build/data/buildQuestDataAsset.mjs";
+import {
+	dailyHunts,
+	dailyRewardBlocks,
+	questMarkerCategories,
+	selectionRewardBlock
+} from "../../build/data/buildQuestDataAsset.mjs";
 
 const MOCK = {
 	codename: "QSP_PORT_DAILY_CH_MANGNYANG",
@@ -119,4 +126,29 @@ test("Road to 100 uses one-time markers and fixed skill EXP in every journal rew
 		assert.equal( blocks[row.id].skillPoints, 0 );
 		assert.equal( blocks[row.id].honor, 0 );
 	}
+});
+
+/*
+================
+a selection quest names a one-country item's country only when it checks it
+================
+*/
+test("a selection quest's choices carry the country the quest checks", () => {
+	const items = new Map( [
+		[ "ITEM_CH", { refId: 1, nameStrId: "SN_CH", country: 0 } ],
+		[ "ITEM_EU", { refId: 2, nameStrId: "SN_EU", country: 1 } ],
+		[ "ITEM_ANY", { refId: 3, nameStrId: "SN_ANY", country: 3 } ]
+	] );
+	const names = { SN_CH: "Sword", SN_EU: "Dagger", SN_ANY: "Scroll" };
+	const row = ( checkCountry ) => ({
+		selectionCount: 1,
+		checkCountry,
+		items: [ ...items.keys() ].map( ( item ) => ({ item, count: 1, choice: 0 }) )
+	});
+	const countries = ( checkCountry ) =>
+		selectionRewardBlock( "QNO_TEST", row( checkCountry ), items, names ).choices.map( ( choice ) =>
+			choice.country
+		);
+	assert.deepEqual( countries( true ), [ 0, 1, undefined ] );
+	assert.deepEqual( countries( false ), [ undefined, undefined, undefined ] );
 });

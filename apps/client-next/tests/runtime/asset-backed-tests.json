@@ -179,6 +179,7 @@
 		"quest-guide.test.mjs",
 		"quest-info.test.mjs",
 		"quest-presentation.test.mjs",
+		"quest-reward-window.test.mjs",
 		"quest-time.test.mjs",
 		"quest-tracker-frame.test.mjs",
 		"race-switch.test.mjs",
