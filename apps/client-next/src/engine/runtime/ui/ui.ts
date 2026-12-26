@@ -429,13 +429,7 @@ import { honorRows } from "@/engine/foundation/ui/job-honor";
 import { createStyriaHud } from "./hud/styria-hud";
 import { createBattleArenaHud } from "./hud/battle-arena-hud";
 import { createCollectionBookHud } from "./hud/collection-book-hud";
-import {
-	COLLECTION_BOOK_CLOSE_ID,
-	collectionBookStoryOrigin,
-	collectionBookStorySize,
-	collectionBookView,
-	collectionBookWindowSize
-} from "./hud/collection-book-view";
+import { COLLECTION_BOOK_CLOSE_ID, drawCollectionBook } from "./hud/collection-book-view";
 import {
 	battleArenaConfirmLine,
 	battleArenaGauge,
@@ -1088,6 +1082,7 @@ import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
 import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
 import * as frameDraw from "./frame/frame";
+import { drawOpsWindow } from "./frame/ops-window";
 import { createHudView, ACTIVATION_NONE, ACTIVATION_CLEAN } from "./hud/hud-view";
 import type { HudActivation } from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
@@ -1112,7 +1107,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
+import type { CloseControlId, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -1692,7 +1687,8 @@ type WindowPaints =
 	& SpecialtyDealPaint
 	& FortressProductionPaint
 	& SkinChangePaint
-	& AcademyHonorPaint;
+	& AcademyHonorPaint
+	& WindowOpsPaint;
 
 /*
 ================
@@ -2941,7 +2937,7 @@ export function createUi( ports: UiPorts ) {
 	} );
 	const winDraw: WindowPaints = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
-		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
+		endWindow: ( frame, mark, owner?: string ) => frameDraw.endWindow( frame, mark, owner ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
 		windowBox: ( frame, spec ) => frameDraw.windowBox( frame, spec ),
 		closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
@@ -2957,7 +2953,8 @@ export function createUi( ports: UiPorts ) {
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
 		nativeSpin: ( frame, spec ) => frameDraw.nativeSpin( frame, spec ),
-		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec )
+		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec ),
+		paintWindowOps: ( frame, ops ) => frameDraw.paintWindowOps( frame, ops )
 	};
 	const targetWindowHud = createTargetWindowHud( {
 		draw: hudDraw,
@@ -15421,26 +15418,22 @@ Only the original modal policy retires controls outside the question.
 					endWindow( admission );
 				}
 				if ( panel === "Event Calendar" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#3532): the window's drawing is
-					// hud/event-calendar-view.ts's ops; admission and the
-					// chrome stay here.
-					const [px, py] = windowOrigin( "Event Calendar", [
-						(w - EVENT_CALENDAR_WIDTH) / 2,
-						(h - EVENT_CALENDAR_HEIGHT) / 2,
-						EVENT_CALENDAR_WIDTH,
-						EVENT_CALENDAR_HEIGHT
-					] );
-					windowBox( "Event Calendar", px, py, EVENT_CALENDAR_WIDTH, EVENT_CALENDAR_HEIGHT );
-					closeButton( px + EVENT_CALENDAR_WIDTH - 26, py + 10, panelCloseId( "Event Calendar" ) );
-					paintWindowOps( eventCalendarView( {
-						origin: [ px, py ],
-						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
-						state: eventCalendar.state(),
-						serverNowMs: eventCalendar.serverNowMs( Date.now() ),
-						measure: value => text.run( value ).width
-					} ) );
-					endWindow( admission );
+					// Port-only, not native (#3532).
+					const tile = hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture;
+					drawOpsWindow( drawFrame, winDraw, {
+						name: "Event Calendar",
+						title: "Event Calendar",
+						size: [ EVENT_CALENDAR_WIDTH, EVENT_CALENDAR_HEIGHT ],
+						closeId: panelCloseId( "Event Calendar" ),
+						view: origin =>
+							eventCalendarView( {
+								origin,
+								tile,
+								state: eventCalendar.state(),
+								serverNowMs: eventCalendar.serverNowMs( Date.now() ),
+								measure: value => text.run( value ).width
+							} )
+					} );
 				}
 				if ( panel === "Changelog" && hudData ) {
 					drawChangelog( drawFrame, frameDraw, {
@@ -15498,88 +15491,70 @@ Only the original modal policy retires controls outside the question.
 						return true;
 					}
 					if ( !drawV1696AttendancePanel() ) {
-						const admission = beginWindow();
-						// Port-only, not native (#3255): the window's drawing is
-						// hud/attendance-view.ts's ops; admission and the
-						// chrome stay here.
-						const [px, py] = windowOrigin( "Attendance Calendar", [
-							(w - ATTENDANCE_WIDTH) / 2,
-							(h - ATTENDANCE_HEIGHT) / 2,
-							ATTENDANCE_WIDTH,
-							ATTENDANCE_HEIGHT
-						] );
-						windowBox( "Attendance Calendar", px, py, ATTENDANCE_WIDTH, ATTENDANCE_HEIGHT );
-						closeButton( px + ATTENDANCE_WIDTH - 26, py + 10, panelCloseId( "Attendance Calendar" ) );
-						paintWindowOps( attendanceView( {
-							origin: [ px, py ],
-							tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
-							state: attendance.state( Date.now() ),
-							itemName: attendanceItemName
-						} ) );
-						endWindow( admission );
+						// Port-only, not native (#3255).
+						const tile = hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture;
+						drawOpsWindow( drawFrame, winDraw, {
+							name: "Attendance Calendar",
+							title: "Attendance Calendar",
+							size: [ ATTENDANCE_WIDTH, ATTENDANCE_HEIGHT ],
+							closeId: panelCloseId( "Attendance Calendar" ),
+							view: origin =>
+								attendanceView( {
+									origin,
+									tile,
+									state: attendance.state( Date.now() ),
+									itemName: attendanceItemName
+								} )
+						} );
 					}
 				}
 				if ( panel === "Styria Clash" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#3648 slice 5): the window's
-					// drawing is hud/styria-view.ts's ops, in the msgbox2
-					// frame of the Battle Arena windows (#3910, #5819);
-					// admission stays here.
-					const [px, py] = windowOrigin( "Styria Clash", [
-						(w - STYRIA_WIDTH) / 2,
-						(h - STYRIA_HEIGHT) / 2,
-						STYRIA_WIDTH,
-						STYRIA_HEIGHT
-					] );
-					closeButton( px + STYRIA_WIDTH - 26, py + 10, panelCloseId( "Styria Clash" ) );
-					paintWindowOps( styriaView( {
-						origin: [ px, py ],
-						state: styria.state( Date.now() ),
-						copy: hudCopy,
-						choices: styriaConversationChoices( next.gameplay?.npcConversation )
-					} ) );
-					endWindow( admission );
+					// Port-only, not native (#3648 slice 5), in the msgbox2 frame of
+					// the Battle Arena windows (#3910, #5819).
+					drawOpsWindow( drawFrame, winDraw, {
+						name: "Styria Clash",
+						size: [ STYRIA_WIDTH, STYRIA_HEIGHT ],
+						closeId: panelCloseId( "Styria Clash" ),
+						view: origin =>
+							styriaView( {
+								origin,
+								state: styria.state( Date.now() ),
+								copy: hudCopy,
+								choices: styriaConversationChoices( next.gameplay?.npcConversation )
+							} )
+					} );
 				}
 				if ( panel === FORTRESS_DUNGEON_PANEL && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#5880): the cave window's
-					// drawing is hud/fortress-dungeon-view.ts's ops, in
-					// the msgbox2 frame of the Battle Arena windows.
-					const [px, py] = windowOrigin( FORTRESS_DUNGEON_PANEL, [
-						(w - FORTRESS_DUNGEON_WIDTH) / 2,
-						(h - FORTRESS_DUNGEON_HEIGHT) / 2,
-						FORTRESS_DUNGEON_WIDTH,
-						FORTRESS_DUNGEON_HEIGHT
-					] );
-					closeButton( px + FORTRESS_DUNGEON_WIDTH - 26, py + 10, panelCloseId( FORTRESS_DUNGEON_PANEL ) );
+					// Port-only, not native (#5880), in the same msgbox2 frame.
 					const staff = fortressStaffView();
 					const canCreate = staff.holder && fortressGateOperator( staff.member?.role ?? 0 );
-					paintWindowOps( fortressDungeonView( {
-						origin: [ px, py ],
-						...fortressDungeonHud.viewState( canCreate ),
-						copy: hudCopy
-					} ) );
-					endWindow( admission );
+					drawOpsWindow( drawFrame, winDraw, {
+						name: FORTRESS_DUNGEON_PANEL,
+						size: [ FORTRESS_DUNGEON_WIDTH, FORTRESS_DUNGEON_HEIGHT ],
+						closeId: panelCloseId( FORTRESS_DUNGEON_PANEL ),
+						view: origin =>
+							fortressDungeonView( {
+								origin,
+								...fortressDungeonHud.viewState( canCreate ),
+								copy: hudCopy
+							} )
+					} );
 				}
 				if ( panel === FORTRESS_INTRO_PANEL && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#5341): the introduction
-					// window's drawing is hud/fortress-intro-view.ts's ops.
-					const [px, py] = windowOrigin( FORTRESS_INTRO_PANEL, [
-						(w - FORTRESS_INTRO_WIDTH) / 2,
-						(h - FORTRESS_INTRO_HEIGHT) / 2,
-						FORTRESS_INTRO_WIDTH,
-						FORTRESS_INTRO_HEIGHT
-					] );
-					closeButton( px + FORTRESS_INTRO_WIDTH - 26, py + 10, panelCloseId( FORTRESS_INTRO_PANEL ) );
-					paintWindowOps( fortressIntroView( {
-						origin: [ px, py ],
-						text: fortressIntroHud.text(),
-						canEdit: fortressStaffView().holder &&
-							guildSelf( view?.gameplay?.social )?.grade === 0,
-						copy: hudCopy
-					} ) );
-					endWindow( admission );
+					// Port-only, not native (#5341).
+					drawOpsWindow( drawFrame, winDraw, {
+						name: FORTRESS_INTRO_PANEL,
+						size: [ FORTRESS_INTRO_WIDTH, FORTRESS_INTRO_HEIGHT ],
+						closeId: panelCloseId( FORTRESS_INTRO_PANEL ),
+						view: origin =>
+							fortressIntroView( {
+								origin,
+								text: fortressIntroHud.text(),
+								canEdit: fortressStaffView().holder &&
+									guildSelf( view?.gameplay?.social )?.grade === 0,
+								copy: hudCopy
+							} )
+					} );
 				}
 				const pvpQueueOn = experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true;
 				const pvpDuel = pvpQueueOn ? next.gameplay?.pvpDuel ?? null : null;
@@ -15682,45 +15657,12 @@ Only the original modal policy retires controls outside the question.
 					}
 				}
 				if ( panel === "Collection Book" && hudData ) {
-					const admission = beginWindow();
-					// The v1.188 Collection Book (#4898): the later client's own
-					// nifcollectionwnd window (hud/collection-book-view.ts) in
-					// the HUD's window chrome, with the story window beside it
-					// while a registered slot is open. A build whose import never
-					// ran has no layout; the chrome still opens and closes.
-					const layouts = resLayoutResources.collection();
-					const [ww, wh] = collectionBookWindowSize( layouts?.window ?? null );
-					const [px, py] = windowOrigin( "Collection Book", [ (w - ww) / 2, (h - wh) / 2, ww, wh ] );
-					windowBox( hudCopy( "UIIT_PAG_COLLECTION_WINDOW" ), px, py, ww, wh );
-					closeButton( px + ww - 26, py + 10, panelCloseId( "Collection Book" ) );
-					if ( layouts ) {
-						const state = collectionBook.state();
-						let storyOrigin: readonly [number, number] | null = null;
-						if ( state.story !== null ) {
-							const [sw, sh] = collectionBookStorySize( layouts.story );
-							// Beside the book at the layouts' authored offset
-							// (collectionBookStoryOrigin), not the screen centre.
-							const [bx, by] = collectionBookStoryOrigin( layouts.window, layouts.story, [ px, py ] );
-							const [sx, sy] = windowOrigin( "Collection Book: story", [
-								Math.max( 0, bx ),
-								Math.max( 0, by ),
-								sw,
-								sh
-							] );
-							storyOrigin = [ sx, sy ];
-							windowBox( hudCopy( "UIIT_PAG_COLLECTION_SCENARIO_BOOK" ), sx, sy, sw, sh );
-						}
-						paintWindowOps( collectionBookView( {
-							origin: [ px, py ],
-							state,
-							copy: hudCopy,
-							measure: value => text.run( value, 0 ).width,
-							window: layouts.window,
-							story: layouts.story,
-							storyOrigin
-						} ) );
-					}
-					endWindow( admission );
+					drawCollectionBook( drawFrame, winDraw, {
+						layouts: resLayoutResources.collection(),
+						state: collectionBook.state(),
+						copy: hudCopy,
+						measure: value => text.run( value, 0 ).width
+					} );
 				}
 				// Port-only (#3648 slice 5): the score strip over the
 				// world while a Styria match runs.

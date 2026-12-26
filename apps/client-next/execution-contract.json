@@ -105,6 +105,16 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow", "view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/collection-book-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/academy-honor-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredImage", "authoredText", "authoredLabeledButton", "nativeSpin", "headText", "hudCopy", "endWindow"]
@@ -3840,7 +3850,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/collection-book-view.ts",
-			"functions": ["collectionBookView", "collectionBookWindowSize", "collectionBookStorySize", "collectionBookStoryOrigin"]
+			"functions": ["drawCollectionBook"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
