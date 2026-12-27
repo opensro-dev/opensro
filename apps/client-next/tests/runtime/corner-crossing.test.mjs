@@ -70,14 +70,14 @@ besideWalks
 The walk over the corner in this direction and the two beside it.
 ================
 */
-function besideWalks( placement, cell, x, z ) {
-	const at = aside =>
-		walk( placement, cell, [ x * WALK_HALF + z * aside, 0, z * WALK_HALF + x * aside ], [
-			-x * WALK_HALF + z * aside,
+function besideWalks( placement, cell, x, z, aside = ASIDE ) {
+	const at = offset =>
+		walk( placement, cell, [ x * WALK_HALF + z * offset, 0, z * WALK_HALF + x * offset ], [
+			-x * WALK_HALF + z * offset,
 			0,
-			-z * WALK_HALF + x * aside
+			-z * WALK_HALF + x * offset
 		] );
-	return [ at( 0 ), at( ASIDE ), at( -ASIDE ) ];
+	return [ at( 0 ), at( aside ), at( -aside ) ];
 }
 
 test("a walk over a corner between four cells meets the edges it crosses there", () => {
@@ -94,6 +94,21 @@ test("a walk over a corner between four cells meets the edges it crosses there",
 			assert.equal( over.end, open ? "arrives" : "held", name );
 			assert.ok( over.end !== "held" || Math.abs( over.at - .5 ) < 1e-6, `${name} held at ${over.at}` );
 		}
+	}
+});
+
+test("a walk that misses a corner by a hair still meets the rails there", () => {
+	const cells = [ [ 0, 1, 4 ], [ 1, 2, 4 ], [ 2, 3, 4 ], [ 3, 0, 4 ] ],
+		rim = cells.map( ( [a, b], cell ) => [ a, b, cell, NO_CELL, SHUT, OUTLINE ] ),
+		flags = 100,
+		inner = cells.map( ( [, b], cell ) => [ b, 4, cell, (cell + 1) % 4, flags >> (2 * cell) & 3, INTERNAL ] ),
+		placement = square( cells, [ ...rim, ...inner ] );
+	const [, left, right] = besideWalks( placement, 1, 1, 0 );
+	assert.equal( left.end, "held", "the walk a hundredth beside the corner is held" );
+	assert.equal( right.end, "held", "and the one on its other side" );
+	for ( const miss of [ 1e-4, 3e-5, 1e-5, 3e-6, 1e-6, 3e-7 ] ) {
+		const over = besideWalks( placement, 1, 1, 0, miss )[1];
+		assert.equal( over.end, "held", `a miss of ${miss} still meets the rail` );
 	}
 });
 

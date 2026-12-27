@@ -228,6 +228,19 @@ function cornerAt( corners: readonly OwnedSpan[] | undefined, t: number ): reado
 }
 /*
 ================
+cornerSpanOf
+
+The corner span that names this edge among the ones crossed there, whatever
+fraction the edge's own solve lands on: a rounded target misses the corner
+by about 1e-6, and a shallow edge then crosses the chord well outside the
+tie's reach with its u past 0..1. The span's own fraction is the crossing.
+================
+*/
+function cornerSpanOf( corners: readonly OwnedSpan[] | undefined, edge: number ): OwnedSpan | undefined {
+	return corners?.find( span => span.corner?.includes( edge ) );
+}
+/*
+================
 withCornerEdges
 
 The broad phase's edges plus those crossed in corners: one that ends within
@@ -286,12 +299,16 @@ export function navContactDetail(
 		const ax = v[aa]!, az = v[aa + 2]!, sx = v[ab]! - ax, sz = v[ab + 2]! - az, den = rx * sz - rz * sx;
 		if ( Math.abs( den ) < 1e-12 ) continue;
 		const t = ((ax - a[0]) * sz - (az - a[2]) * sx) / den, u = ((ax - a[0]) * rz - (az - a[2]) * rx) / den;
-		const corner = cornerAt( corners, t ), crossed = corner?.includes( i / 6 ) ?? false;
-		if ( t <= 0 || t > 1 || t >= best || !crossed && (corner || u < 0 || u > 1) ) continue;
-		if ( !ownership && p.terrainCells && t < visit - 1e-9 ) continue;
+		const span = cornerSpanOf( corners, i / 6 ), corner = span?.corner ?? cornerAt( corners, t );
+		const crossed = span !== undefined || (corner?.includes( i / 6 ) ?? false);
+		// An edge the corner's list names takes the corner's fraction: its own
+		// solve can sit a hair off it, and past 0..1 on a shallow edge.
+		const at = span ? span.from : t;
+		if ( at <= 0 || at > 1 || at >= best || !crossed && (corner || u < 0 || u > 1) ) continue;
+		if ( !ownership && p.terrainCells && at < visit - 1e-9 ) continue;
 		if (
 			!ownership && !p.terrainCells &&
-			Math.abs( a[1] + (b[1] - a[1]) * t - (v[aa + 1]! + (v[ab + 1]! - v[aa + 1]!) * u) ) > 2
+			Math.abs( a[1] + (b[1] - a[1]) * at - (v[aa + 1]! + (v[ab + 1]! - v[aa + 1]!) * u) ) > 2
 		) continue;
 		let cx = 0, cz = 0;
 		for ( let k = 0; k < 3; k++ ) {
@@ -304,8 +321,8 @@ export function navContactDetail(
 			approach = start || -(sx * (b[2] - az) - sz * (b[0] - ax));
 		if (
 			ownership && !crossed &&
-			!ownership.some( span =>
-				span.cell === (approach * side > 0 ? src : e[i + 3]) && t >= span.from - 1e-8 && t <= span.to + 1e-8
+			!ownership.some( row =>
+				row.cell === (approach * side > 0 ? src : e[i + 3]) && at >= row.from - 1e-8 && at <= row.to + 1e-8
 			)
 		) continue;
 		// An event doorway (a fortress gate, tower or barricade footing) is no
@@ -332,7 +349,7 @@ export function navContactDetail(
 			outline && exits && approach * side > 0 || outline && ((flags & 8) || !(flags & 3)) ||
 			(approach * side > 0 ? flags & 2 : flags & 1)
 		) {
-			best = t;
+			best = at;
 			edge = i;
 			owner = approach * side > 0 ? src : e[i + 3]!;
 		}
