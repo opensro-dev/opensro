@@ -342,6 +342,11 @@ export interface ExperimentalOptions {
 	// CIFCOSStatus maps no left-click message (6A9BC0). On unless turned off
 	// (the owner's choice, 2026-10-18, BUG-086); off is native.
 	readonly petClickOpensWindow: boolean;
+	// Port-only, not native (BR-261226-1139-508C): the open stats page of the
+	// player window stays readable. The attack pet's panel (CIFPetMiniInfo)
+	// moves beside it and the party board passes under it. Natively all three
+	// share that corner. Off is native.
+	readonly statsPageInFront: boolean;
 	// Port-only, not native (#3924): a stationary left click on another
 	// living player opens a small menu (Whisper, Exchange, Party invite,
 	// Add friend, Trace) in the default interface, each entry only when it
@@ -623,6 +628,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		transportAutoPotion: record.transportAutoPotion !== false,
 		webTransport: record.webTransport !== false,
 		petClickOpensWindow: record.petClickOpensWindow !== false,
+		statsPageInFront: enabled( "statsPageInFront" ),
 		playerMenuOnClick: enabled( "playerMenuOnClick" ),
 		petPickupFilter: enabled( "petPickupFilter" ),
 		petFilterGold: record.petFilterGold !== false,

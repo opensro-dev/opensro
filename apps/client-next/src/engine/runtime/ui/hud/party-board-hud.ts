@@ -7,7 +7,7 @@ party-board-hud.ts - draw the quick party board and caravan lead badges
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { caravanLeadToggle } from "@/engine/foundation/gameplay/caravan-hire";
-import type { UiRect, UiQuad } from "@/engine/contracts/ui";
+import type { UiControl, UiRect, UiQuad } from "@/engine/contracts/ui";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { DESKTOP_HEIGHT, fitUiGroup } from "@/engine/foundation/ui/layout";
@@ -354,10 +354,44 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 
 	/*
 	================
+	leftOf
+
+	What a panel in front leaves to click of one board control: all of it, its
+	part left of the panel, or nothing.
+	================
+	*/
+	function leftOf( control: UiControl, front: UiRect ): UiControl[] {
+		const [x, y, width, height] = control.rect;
+		if ( x + width <= front[0] || x >= front[0] + front[RECT_WIDTH] ) return [ control ];
+		if ( y + height <= front[1] || y >= front[1] + front[RECT_HEIGHT] ) return [ control ];
+		return x < front[0] ? [ { ...control, rect: [ x, y, front[0] - x, height ] } ] : [];
+	}
+
+	/*
+	================
 	draw
+
+	The board, then the stats page (and a pet panel below it) where that page
+	stays in front.
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
+		const { controls, blocks } = drawFrame, firstControl = controls.length;
+		const bottom = drawBoard( drawFrame, view );
+		if ( !view.statsPage ) return bottom;
+		view.statsPage( drawFrame );
+		const page = blocks.at( -1 )!, pet = view.petRect;
+		const free = controls.splice( firstControl ).flatMap( control => leftOf( control, page ) );
+		controls.push( ...pet ? free.flatMap( control => leftOf( control, pet ) ) : free );
+		return bottom;
+	}
+
+	/*
+	================
+	drawBoard
+	================
+	*/
+	function drawBoard( drawFrame: UiAuthoredFrame, view: HudView ): number {
 		const { hudData, game, compact, next: nextView, options, partyFloor } = view;
 		const next = nextView!;
 		const { w, h, quads, controls, blocks, paths, full } = drawFrame;
