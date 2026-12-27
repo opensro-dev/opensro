@@ -4,7 +4,6 @@ apps/client-next/src/engine/foundation/rendering/star-construction.ts
 scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/char/compileBanTimeline.mjs
 scripts/build/char/materialVariants.mjs
-scripts/build/char/weatherEvents.mjs
 scripts/build/world/assets/dungeonWater.mjs
 scripts/build/world/assets/environment/environmentTracks.mjs
 scripts/build/world/assets/environment/readEnvironmentIfo.mjs
