@@ -198,6 +198,8 @@ const TECHNICAL_FIELDS = new Set( [
 	"graphsAlive",
 	"graphsHeld",
 	"graphsTicks",
+	"attachedPrograms",
+	"visualRows",
 	"control",
 	"index",
 	"refusal",
