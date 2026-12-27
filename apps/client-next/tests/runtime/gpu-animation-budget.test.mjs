@@ -8,7 +8,9 @@ tables each) are admitted until the resident static budget is full; the
 models past it decline. A budget refusal is not a capability verdict:
 once the admitted streams release and the tables empty, a model that
 declined is admitted by a later ask. A model the GPU cannot run at all
-(a clip set it must refuse) stays refused.
+(a clip set it must refuse) stays refused. The reason tells the two apart
+(gpuTablesFull): only the second stops a development build, where a crowd
+in enough different outfits blacked out the whole screen.
 
 ===========================================================================
 */
@@ -19,6 +21,13 @@ import assert from "node:assert/strict";
 
 const { createGpuAnimationResources } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/device/animation.ts" ).href
+);
+
+const { gpuTablesFull } = await import(
+	sourceFileUrl( "src/engine/foundation/animation/gpu-pose-layers.ts" ).href
+);
+const { createCharacterPoses } = await import(
+	sourceFileUrl( "src/engine/runtime/renderer/characters/character-poses.ts" ).href
 );
 
 globalThis.GPUBufferUsage = { UNIFORM: 1, COPY_DST: 2, STORAGE: 4 };
@@ -150,17 +159,21 @@ const sample = clip => ({
 	rotation: [ 0, 0, 0, 1 ]
 });
 
+// Why each declined model was declined.
+const refusals = new Map();
+
 /*
 ================
 prepare
 
-owner.prepare for model's first stream, held in sources for release.
+owner.prepare for model's first stream, held in sources for release; a
+declined one leaves its reason in refusals.
 ================
 */
 function prepare( owner, sources, model ) {
 	const source = new Float32Array( NODES * 16 );
 	sources.set( model, source );
-	return owner.prepare( {
+	const request = {
 		source,
 		model,
 		primitive: model.primitives[0],
@@ -168,7 +181,10 @@ function prepare( owner, sources, model ) {
 		owners: [ {} ],
 		versions: [ 1 ],
 		revision: 1
-	}, { size: 1 << 20 } );
+	};
+	const taken = owner.prepare( request, { size: 1 << 20 } );
+	if ( !taken ) refusals.set( model, request.refusal );
+	return taken;
 }
 
 test("a model declined by a full budget is admitted once room frees", async () => {
@@ -181,6 +197,7 @@ test("a model declined by a full budget is admitted once room frees", async () =
 	}
 	assert.ok( admitted.length >= HELD, `the budget holds a busy screen (${admitted.length} admitted)` );
 	assert.ok( declined.length > 0, "the budget still declines once full" );
+	for ( const m of declined ) assert.ok( gpuTablesFull( refusals.get( m ) ), refusals.get( m ) );
 	for ( const m of admitted ) owner.release( sources.get( m ) );
 	assert.equal( owner.stats().staticBytes, 0 );
 	assert.ok( prepare( owner, sources, declined[0] ), "a budget refusal is not remembered" );
@@ -193,5 +210,16 @@ test("a clip set the GPU must refuse stays refused with room to spare", async ()
 	const sources = new Map(), broken = model( true );
 	assert.equal( prepare( owner, sources, broken ), false );
 	assert.equal( prepare( owner, sources, broken ), false );
+	assert.equal( gpuTablesFull( refusals.get( broken ) ), false, refusals.get( broken ) );
 	owner.dispose();
+});
+
+test("a refusal is reported once, with its reason ahead of the model", () => {
+	const poses = createCharacterPoses( new Map(), {}, {} ), outfit = "assembly:" + "x".repeat( 2000 );
+	poses.reportGpuRefusal( outfit, "static budget" );
+	poses.reportGpuRefusal( outfit, "static budget" );
+	const reports = poses.takeDegradations();
+	assert.equal( reports.length, 1 );
+	assert.equal( reports[0].code, "gpu-pose-refused" );
+	assert.match( reports[0].message, /^GPU skeleton pass refused a pose \(static budget\) of assembly:x/ );
 });
