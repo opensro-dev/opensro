@@ -18914,9 +18914,11 @@ Only the original modal policy retires controls outside the question.
 							offset: state.offset,
 							contributionOffset: state.contributionOffset,
 							rows: guildWarHud.order( social?.wars ?? [] ),
-							members: guildWarHud.members( social?.guild?.members ?? [] ),
+							// The hostile list shows no ranking: the score page's own
+							// work is skipped there (it was behind the old early return).
+							members: scores ? guildWarHud.members( social?.guild?.members ?? [] ) : [],
 							master: guildSelf( social )?.grade === 0,
-							scoreLimits: warScoreLimits(),
+							scoreLimits: scores ? warScoreLimits() : [],
 							unlimited: WAR_UNLIMITED,
 							copy: hudCopy
 						}
