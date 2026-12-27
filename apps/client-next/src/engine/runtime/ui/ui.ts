@@ -82,10 +82,6 @@ const STALL_PROMPT_PRICE = "stall-prompt-price";
 const STALL_CHAT_TEXT = "stall-chat-text";
 // CIFChatModule sets both text boxes' row pitch through 523C20(15).
 const STALL_CHAT_ROW = 15;
-// A single-line edit's caret: 2 px wide, one line tall. The native
-// CIFEdit geometry is not yet located, so the width and the line box
-// below are inference from the authored-layout model (#2615).
-const EDIT_CARET_WIDTH = 2;
 import { pageStorage, stampedClientRevision } from "./ui-page";
 import {
 	AVATAR_STORAGE_SLOTS,
@@ -180,13 +176,6 @@ import {
 } from "./hud/withdrawal";
 import { isRestorationPotion } from "@/engine/foundation/gameplay/withdrawal";
 import { MALL_NOTIFY_HEIGHT, MALL_NOTIFY_WIDTH, mallNotifyOrigin } from "@/engine/foundation/ui/mall-notify";
-import {
-	EVENT_INTERFACE_HEIGHT,
-	EVENT_INTERFACE_WIDTH,
-	eventInterfaceOrigin,
-	eventInterfaceShown,
-	type EventInterfaceLayout
-} from "@/engine/foundation/ui/event-interface";
 import { jobContributionSelf, jobRankPage, jobRankPages } from "@/engine/foundation/gameplay/job-rank";
 import { drawJobStandings, type StandingsPaint } from "./hud/job-standings";
 import { columnHeadKey } from "@/engine/foundation/ui/column-heads";
@@ -287,10 +276,9 @@ import {
 	uniqueBannerPaths,
 	createNoticeBanner,
 	noticeTiming,
-	notificationBannerPaths,
-	centreBannerPaths,
-	noticeBannerRow
+	notificationBannerPaths
 } from "./hud/unique-banner";
+import { BANNER_GAP, drawNoticeBanners } from "./hud/notice-banners";
 import { createQuestBanner, questBannerPaths } from "./hud/quest-banner";
 import { createQuestTimers } from "./hud/quest-timers";
 import { createQuestList } from "./hud/quest-list";
@@ -356,6 +344,7 @@ import {
 } from "./hud/v1696-community-window";
 import { createCosHud } from "./hud/cos-hud";
 import { drawCosPanel } from "./hud/cos-panel";
+import { createEventInterfaceHud, drawEventInterfaces } from "./hud/event-interface-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
@@ -790,7 +779,6 @@ import {
 	offeredReward
 } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget } from "@/engine/foundation/ui/quest-list";
-import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
 	mainPopupGeometry,
@@ -1048,6 +1036,7 @@ import { createWindowWarm, skillWindowIcons, windowWarmArt } from "./warm/window
 import {
 	authoredRect,
 	authoredClientRect,
+	authoredEditAlign,
 	authoredPaintOrder,
 	type AuthoredControl,
 	type AuthoredLayout
@@ -1583,19 +1572,6 @@ type WindowPaints =
 
 /*
 ================
-authoredEditAlign
-
-The editor alignment for an authored horizontal alignment (0 left, 1
-centre, 2 right). The editor is transparent over the canvas drawing, so
-its text layout must start where the drawing does (#4153).
-================
-*/
-function authoredEditAlign( hAlign: number ): "left" | "center" | "right" {
-	return hAlign === 2 ? "right" : hAlign === 1 ? "center" : "left";
-}
-
-/*
-================
 createUi
 ================
 */
@@ -2077,12 +2053,7 @@ export function createUi( ports: UiPorts ) {
 	// Deliberate deviation (owner, 2026-10-28): a close is remembered per
 	// account until the next release (mall-notice-memory.ts).
 	let mallNotice: "pending" | "open" | "closed" = "pending";
-	// CIFEventInterface (547750) rides the same +0x6FC latch: on the
-	// session's first world entry the gate window (type 0) is created
-	// unconditionally and the PC-room one (type 1) when the player is
-	// PC-room eligible (862A80); each closes with its own button.
-	let eventGate: "pending" | "open" | "closed" = "pending";
-	let eventPcRoom: "pending" | "open" | "closed" = "pending";
+	const eventInterfaceHud = createEventInterfaceHud();
 	const mallNoticeStorage = extensions.mallNoticeStorage === undefined ? pageStorage() : extensions.mallNoticeStorage;
 	const mallNoticeRevision = extensions.clientRevision ?? stampedClientRevision();
 	const windowWarm = createWindowWarm();
@@ -5080,13 +5051,7 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( id === "event-interface-close" ) {
-			eventGate = "closed";
-			dirty = true;
-			return;
-		}
-		if ( id === "event-interface-pcroom-close" ) {
-			eventPcRoom = "closed";
+		if ( eventInterfaceHud.close( id ) ) {
 			dirty = true;
 			return;
 		}
@@ -11812,8 +11777,7 @@ export function createUi( ports: UiPorts ) {
 			const sessionPhase = next.session?.phase;
 			if ( sessionPhase !== "world" && sessionPhase !== "disconnected" && sessionPhase !== "reconnecting" ) {
 				mallNotice = "pending";
-				eventGate = "pending";
-				eventPcRoom = "pending";
+				eventInterfaceHud.reset();
 				// A restarted server may now provide pet stats after earlier requests were refused.
 				petStateAsked = { ref: 0, asks: 0, atMs: 0 };
 				petTrainingAskedRef = 0;
@@ -11828,24 +11792,11 @@ export function createUi( ports: UiPorts ) {
 				mallNotice = hud.data()!.mallNotify.open && !remembered ? "open" : "closed";
 				dirty = true;
 			}
-			// 683B40 also creates both event windows under the same latch;
-			// 546B50's Open verdict and 862a80's eligibility bit decide.
+			const eventLayouts = sessionPhase === "world" && !next.travel ? hud.data()?.eventInterface : undefined;
 			if (
-				sessionPhase === "world" && !next.travel &&
-				(eventGate === "pending" || eventPcRoom === "pending") && hud.data()
+				eventLayouts && eventInterfaceHud.enterWorld( eventLayouts, !!next.gameplay?.eligibility?.pcRoomEvent )
 			) {
-				const events = hud.data()!.eventInterface;
-				if ( eventGate === "pending" ) {
-					eventGate = eventInterfaceShown( events.gate ) ? "open" : "closed";
-					dirty = true;
-				}
-				if ( eventPcRoom === "pending" ) {
-					eventPcRoom = next.gameplay?.eligibility?.pcRoomEvent &&
-							eventInterfaceShown( events.pcroom ) ?
-						"open" :
-						"closed";
-					dirty = true;
-				}
+				dirty = true;
 			}
 			// 0x366A reset -> CGInterface_CloseTransientWindowsOnReset (685400) destroys
 			// the ItemMall section. A world transfer starting is that reset here.
@@ -13339,99 +13290,20 @@ Only the original modal policy retires controls outside the question.
 			================
 			drawTransientBanners
 
-			Desktop retains the native draw order and fixed origins. Compact mode
-			wraps native-size text below the occupied combat header, warning first.
+			The notice lines, below top or a duel's overlay when either is given.
+			A touch screen keeps them above the chat and the window at panelTop.
 			================
 			*/
 			function drawTransientBanners( top?: number, panelTop = h ) {
 				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
-				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
-				// Port-only (#1976): only a seal drop's notice takes its
-				// tier's weight (noticeBannerRow); every other notice on
-				// this row keeps the native plate untouched. A reinforcement
-				// success wears the later client's violet plate (#3260)
-				// while its art is published, on the same notice row as
-				// every other line (NOTICE_ROW_Y).
-				const noticeRow = noticeBannerRow(
-					notificationBanner,
-					centreBannerPaths.every( p => !!resources.size( p ) )
-				);
-				const rows = [
+				return drawNoticeBanners(
+					drawFrame,
+					{ warning: uniqueBanner, notice: notificationBanner, quest: questBanner },
 					{
-						value: uniqueBanner.value( hudCopy ),
-						alpha: uniqueBanner.alpha(),
-						paths: uniqueBannerPaths,
-						y: 130,
-						color: [ 0, 52, 92 ] as const,
-						textRgb: undefined as readonly [number, number, number] | undefined,
-						frame: {}
-					},
-					{
-						value: notificationBanner.value( hudCopy ),
-						alpha: notificationBanner.alpha(),
-						paths: noticeRow.paths,
-						y: noticeRow.y,
-						color: noticeRow.color,
-						textRgb: noticeRow.textRgb,
-						frame: noticeRow.frame
-					},
-					{
-						value: questBanner.value(),
-						alpha: questBanner.alpha(),
-						paths: questBannerPaths,
-						y: 160,
-						color: [ 0, 91, 66 ] as const,
-						textRgb: undefined as readonly [number, number, number] | undefined,
-						frame: {}
+						top: occupied ? Math.max( top ?? 0, occupied + BANNER_GAP ) : top,
+						limit: compact ? Math.min( panelTop, compact.top - room.chatStrip ) : Infinity
 					}
-				];
-				if ( top !== undefined ) rows.sort( ( a, b ) => a.y - b.y );
-				let bottom = top ?? 0;
-				// The centre plate's art loads ahead of the first success
-				// line, the way the notice art does through its own row.
-				paths.push( ...centreBannerPaths );
-				for ( const row of rows ) {
-					paths.push( ...row.paths );
-					if ( row.alpha <= 0 ) continue;
-					const lines = top === undefined ?
-						[ row.value ] :
-						textLines( row.value, Math.max( 1, w - 80 ), value => text.run( value, 2 ).width );
-					const lineHeight = text.extentHeight( 0, 2 ),
-						width = Math.ceil( Math.max( 0, ...lines.map( value => text.run( value, 2 ).width ) ) ),
-						height = lineHeight * lines.length,
-						y = top === undefined ? row.y : bottom,
-						x = (w >> 1) - (width >> 1);
-					// Never paint part of a plate across chat or the touch bar.
-					if ( compact && y + height + 4 > Math.min( panelTop, compact.top - room.chatStrip ) ) continue;
-					quads.push(
-						...uniqueBannerQuads(
-							row.value,
-							row.alpha,
-							w,
-							h,
-							width,
-							height,
-							row.paths,
-							resources.size,
-							y,
-							row.color,
-							row.frame
-						)
-					);
-					const textRgb = row.textRgb ?? ([ 1, 1, 1 ] as const);
-					lines.forEach( ( value, index ) =>
-						quads.push(
-							...text.quads( value, [ x, y + index * lineHeight, width, lineHeight ], full, [
-								textRgb[0],
-								textRgb[1],
-								textRgb[2],
-								row.alpha
-							], { fontIndex: 0, fontStyle: 2, hAlign: 1, vAlign: 0 } )
-						)
-					);
-					bottom = y + height + 12;
-				}
-				return bottom;
+				);
 			}
 			/*
 			================
@@ -13503,142 +13375,25 @@ Only the original modal policy retires controls outside the question.
 				maxLength: number,
 				native = false
 			) {
-				const multiline = id === "social-contents" || id === LETTER_BODY_EDIT;
-				if ( multiline ) {
-					// The guild notice editor (#710): a left-aligned multiline board.
+				const cursor = { focused: focus === id, selection, caretVisible };
+				if ( id === "social-contents" || id === LETTER_BODY_EDIT ) {
 					const r = authoredRect( node, ox, oy );
-					controls.push( {
-						id,
-						label: node.name,
-						kind: "text",
-						value,
-						rect: r,
-						maxLength,
-						multiline: true,
-						textAlign: "left"
-					} );
-					const LINE_HEIGHT = 16;
-					const measure = ( line: string ) => text.run( line ).width,
-						lines = textBoardLines( value, r[2], measure ),
-						start = Math.min( value.length, selection[0] ?? 0 ),
-						end = Math.min( value.length, selection[1] ?? start ),
-						caretLines = textBoardLines( value.slice( 0, end ), r[2], measure ),
-						capacity = Math.max( 1, Math.floor( r[3] / LINE_HEIGHT ) ),
-						first = focus === id ? Math.max( 0, caretLines.length - capacity ) : 0;
-					let offset = 0;
-					for ( const [index, line] of lines.entries() ) {
-						const y = r[1] + (index - first) * LINE_HEIGHT;
-						if ( index >= first && index < first + capacity ) {
-							if ( focus === id && end > offset && start < offset + line.length ) {
-								const left = measure( line.slice( 0, Math.max( 0, start - offset ) ) ),
-									right = measure( line.slice( 0, Math.min( line.length, end - offset ) ) );
-								rect( [ r[0] + left, y, right - left, LINE_HEIGHT ], [ .2, .4, .7, .6 ], "", [
-									0,
-									0,
-									1,
-									1
-								], r );
-							}
-							quads.push(
-								...text.quads( line, [ r[0], y, r[2], LINE_HEIGHT ], r, white, {
-									vAlign: 0,
-									overflow: "clip"
-								} )
-							);
-						}
-						offset += line.length;
-						if ( value[offset] === "\n" ) offset++;
-					}
-					if ( focus === id && caretVisible ) {
-						rect(
-							[
-								r[0] + measure( caretLines.at( -1 ) ?? "" ),
-								r[1] + (caretLines.length - 1 - first) * LINE_HEIGHT,
-								1,
-								LINE_HEIGHT
-							],
-							white,
-							"",
-							[ 0, 0, 1, 1 ],
-							r
-						);
-					}
-					return;
+					return frameDraw.textBoard( drawFrame, { ...cursor, r, id, label: node.name, value, maxLength } );
 				}
 				// Port-only item links: the Global Chatting box draws a marker as its
 				// label and keeps its focus on Alt presses (chat-link-hud.ts).
-				const shown = ( part: string ) => chatLinkHud.display( id, part ),
-					linkable = id === GLOBAL_CHAT_TEXT && chatLinksOn();
-				const r = authoredRect( node, ox, oy ),
-					ink = native ? authoredClientRect( node, ox, oy ) : r,
-					hAlign = native ? node.hAlign : 0,
-					vAlign = node.vAlign,
-					width = text.run( shown( value ) ).width,
-					offset = Math.max( 0, ink[2] - width ) *
-						(hAlign === 2 ? 1 : hAlign === 1 ? .5 : 0);
-				controls.push( {
+				frameDraw.textEdit( drawFrame, {
+					...cursor,
+					node,
+					ox,
+					oy,
 					id,
-					label: node.name,
-					kind: "text",
 					value,
-					rect: r,
 					maxLength,
-					...(linkable ? { keepFocusOnAltPress: true } : {}),
-					...(native ?
-						{
-							textInsets: node.client,
-							textAlign: authoredEditAlign( hAlign )
-						} :
-						{})
+					native,
+					keepFocusOnAltPress: id === GLOBAL_CHAT_TEXT && chatLinksOn(),
+					display: part => chatLinkHud.display( id, part )
 				} );
-				const start = Math.min( value.length, selection[0] ?? 0 ),
-					end = Math.min( value.length, selection[1] ?? start ),
-					before = text.run( shown( value.slice( 0, start ) ) ).width,
-					through = text.run( shown( value.slice( 0, end ) ) ).width,
-					caret = selection[2] === selection[0] ? before : through;
-				// Match chatLayout's caret-following viewport; fitting text keeps its authored alignment.
-				const scroll = focus === id && width > ink[2] ? Math.max( 0, caret - ink[2] + EDIT_CARET_WIDTH ) : 0,
-					box: UiRect = [ ink[0] - scroll, ink[1], Math.max( ink[2], width ), ink[3] ];
-				// The one line sits in the client rect by authored VAlign
-				// and the caret covers that line box alone, never the
-				// whole control height (inference, see EDIT_CARET_WIDTH).
-				const lineHeight = Math.min( text.boardHeight() || ink[3], ink[3] ),
-					lineTop = Math.round( ink[1] ) +
-						(vAlign === 1 ?
-							Math.floor( (ink[3] - lineHeight) / 2 ) :
-							vAlign === 2 ?
-							Math.floor( ink[3] - lineHeight ) :
-							0);
-				if ( focus === id && end > start ) {
-					rect(
-						[ ink[0] + offset + before - scroll, ink[1], through - before, ink[3] ],
-						[ .2, .4, .7, .6 ],
-						"",
-						[
-							0,
-							0,
-							1,
-							1
-						],
-						ink
-					);
-				}
-				quads.push( ...text.quads( shown( value ), box, ink, white, { overflow: "clip", hAlign, vAlign } ) );
-				if ( focus === id && caretVisible ) {
-					// A right-aligned empty edit puts the caret on the clip's right
-					// edge, which the clip excludes; keep the native-looking caret
-					// one pixel inside so 5A1A40's focused price edit stays visible.
-					const caretX = Math.min(
-						ink[0] + ink[2] - EDIT_CARET_WIDTH,
-						Math.max( ink[0], ink[0] + offset + caret - scroll )
-					);
-					rect( [ caretX, lineTop, EDIT_CARET_WIDTH, lineHeight ], white, "", [
-						0,
-						0,
-						1,
-						1
-					], ink );
-				}
 			}
 			/*
 			================
@@ -18135,7 +17890,12 @@ Only the original modal policy retires controls outside the question.
 				*/
 				function guildIntroduceWindow() {
 					guildIntroduceOpen = drawGuildIntroduce(
-						{ frame: drawFrame, closeButton, rect, copy: hudCopy },
+						{
+							frame: drawFrame,
+							closeButton,
+							textBoard: board => frameDraw.textBoard( drawFrame, board ),
+							copy: hudCopy
+						},
 						{
 							windows: v1696Windows,
 							open: guildIntroduceOpen,
@@ -19477,110 +19237,7 @@ Only the original modal policy retires controls outside the question.
 					placement: windowPlacement
 				} );
 			}
-			/*
-			================
-			eventInterfaceWindow
-
-			CIFEventInterface_OnCreate (547750): the ifeventgate window with
-			its layout file's texts (or the string codes they resolve
-			through), fonts, colors, positions, background and close-button
-			pictures. The body wraps to the body static's authored width;
-			its line pitch is the font's extent plus the file's TextMargin
-			(the field the native line-spacing setter receives).
-			================
-			*/
-			function eventInterfaceWindow(
-				layout: EventInterfaceLayout,
-				closeId: string,
-				tag: string
-			): void {
-				const page = hud.data()?.windows.ifeventgate;
-				if ( !page ) return;
-				const node = ( id: number ) => Object.values( page ).find( n => n.id === id ),
-					pic = node( 11 ),
-					button = node( 12 ),
-					body = node( 13 ),
-					title = node( 14 );
-				const admission = beginWindow();
-				const [ex, ey] = eventInterfaceOrigin( w, h );
-				blocks.push( [ ex, ey, EVENT_INTERFACE_WIDTH, EVENT_INTERFACE_HEIGHT ] );
-				if ( pic ) {
-					image( authoredRect( pic, ex, ey ), layout.picBg ?? pic.texture );
-				}
-				if ( title ) {
-					const lines = textBoxLines(
-							layout.title || hudCopy( layout.titleCode ),
-							title.rect[2],
-							value => text.run( value, 0, layout.titleFont ).width
-						),
-						pitch = text.extentHeight( layout.titleFont );
-					lines.forEach( ( line, index ) =>
-						quads.push(
-							...text.quads(
-								line,
-								[
-									ex + layout.titlePosition[0],
-									ey + layout.titlePosition[1] + index * pitch,
-									title.rect[2],
-									pitch
-								],
-								full,
-								layout.titleColor,
-								{ fontIndex: layout.titleFont, vAlign: 0, overflow: "clip" }
-							)
-						)
-					);
-				}
-				if ( body ) {
-					const lines = textBoxLines(
-							layout.text || hudCopy( layout.textCode ),
-							body.rect[2],
-							value => text.run( value, 0, layout.textFont ).width
-						),
-						pitch = text.extentHeight( layout.textFont ) + layout.textMargin,
-						clip: UiRect = [
-							ex + body.rect[0],
-							ey + body.rect[1],
-							body.rect[2],
-							body.rect[3]
-						];
-					lines.forEach( ( line, index ) =>
-						quads.push(
-							...text.quads(
-								line,
-								[
-									ex + layout.textPosition[0],
-									ey + layout.textPosition[1] + index * pitch,
-									body.rect[2],
-									pitch
-								],
-								clip,
-								layout.textColor,
-								{ fontIndex: layout.textFont, vAlign: 0, overflow: "clip" }
-							)
-						)
-					);
-				}
-				if ( button ) {
-					const moved = layout.buttonRect ? { ...button, rect: layout.buttonRect } : button,
-						shown = layout.picButton ? { ...moved, texture: layout.picButton } : moved;
-					authoredButton( shown, ex, ey, closeId, "" );
-				}
-				endWindow( admission, tag );
-			}
-			const eventData = hud.data();
-			if ( worldVisible && eventData?.windows.ifeventgate ) {
-				if ( eventGate === "open" && eventData.eventInterface.gate ) {
-					eventInterfaceWindow( eventData.eventInterface.gate, "event-interface-close", "event-interface" );
-				}
-				if ( eventPcRoom === "open" && eventData.eventInterface.pcroom ) {
-					eventInterfaceWindow(
-						eventData.eventInterface.pcroom,
-						"event-interface-pcroom-close",
-						"event-interface-pcroom"
-					);
-				}
-			}
+			if ( worldVisible ) drawEventInterfaces( drawFrame, winDraw, eventInterfaceHud.isOpen );
 			const noticeData = hud.data(), noticeLayout = noticeData?.windows.ifmallnotifywnd;
 			if ( worldVisible && !compact && mallNotice === "open" && noticeData && noticeLayout ) {
 				// CIFMallNotifyWnd (6CCC20): the mall_communicate frame, its two titles,
@@ -23472,12 +23129,12 @@ Only the original modal policy retires controls outside the question.
 								if ( focus === op.id && caretVisible ) {
 									const box = op.textRect, lineHeight = text.extentHeight( 0 );
 									const caretX = Math.min(
-										box[0] + box[2] - EDIT_CARET_WIDTH,
+										box[0] + box[2] - frameDraw.EDIT_CARET_WIDTH,
 										box[0] + text.run( op.value ).width
 									);
 									const caretY = box[1] + Math.floor( (box[3] - lineHeight) / 2 );
 									rect(
-										[ caretX, caretY, EDIT_CARET_WIDTH, lineHeight ],
+										[ caretX, caretY, frameDraw.EDIT_CARET_WIDTH, lineHeight ],
 										white,
 										"",
 										[ 0, 0, 1, 1 ],

@@ -507,7 +507,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads", "run"]
+			"functions": ["quads"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
@@ -528,6 +528,31 @@
 			"consumer": "src/engine/runtime/ui/hud/gacha-window.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/event-interface-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["extentHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/event-interface-hud.ts",
+			"functions": ["callback:textBoxLines:2"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["extentHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"functions": ["measure"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/cos-panel.ts",
@@ -702,6 +727,21 @@
 			"functions": ["drawTrainingWindow", "trainingTitle", "trainingButtons", "trainingOrigin"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/frame/text-edit.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["boardHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/text-edit.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["display"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/text-edit.ts",
+			"functions": ["textBoard", "textEdit"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/tick-box.ts",
 			"provider": "src/engine/runtime/ui/frame/draw.ts",
 			"functions": ["image"]
@@ -866,7 +906,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
-			"provider": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
+			"provider": "src/engine/runtime/ui/frame/text-edit.ts",
 			"functions": ["measure"]
 		},
 		{
