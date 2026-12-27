@@ -29,20 +29,28 @@ const (
 cornerWalk
 
 How one walk over a mesh ends: "arrives", "held" or "leaves", and where.
+Held from outside, the walker is put off the deck: that leaves it too.
 ================
 */
-func cornerWalk(mesh *objectNavMesh, gate simulation.GateRule, cell int, x0, z0, x1, z1 float64) (string, float64) {
+func cornerWalk(mesh *objectNavMesh, gate simulation.GateRule, cell int, x0, z0, x1, z1 float64) (string, float64, objectContactPoint) {
 	stand := &objectDeckStand{mesh: mesh, cellIndex: cell}
 	path := traceObjectCells(stand, x0, z0, x1, z1)
-	t, held := objectMeshChordContactDetail(mesh, path.x0, path.z0, 0, path.x1, path.z1, 0, math.Inf(1), nil, nil, gate, "",
+	var rest objectContactPoint
+	t, held := objectMeshChordContactDetail(mesh, path.x0, path.z0, 0, path.x1, path.z1, 0, math.Inf(1), nil, &rest, gate, "",
 		objectContactOptions{exits: true, path: path, ownedMesh: true, walk: &navWalk{paths: []*objectOwnedPath{path}}})
+	if held && rest.outside {
+		return "leaves", t, rest
+	}
 	if held {
-		return "held", t
+		return "held", t, rest
 	}
-	if end := path.spans[len(path.spans)-1].to; end < 1 {
-		return "leaves", end
+	if len(path.spans) == 0 {
+		return "leaves", 0, rest
 	}
-	return "arrives", 1
+	if end := path.spans[len(path.spans)-1].to; end < 1-cornerTieFraction {
+		return "leaves", end, rest
+	}
+	return "arrives", 1, rest
 }
 
 /*
@@ -56,10 +64,10 @@ func assertCornerWalks(t *testing.T, mesh *objectNavMesh, flags int, cells [][2]
 	t.Helper()
 	for cell, side := range cells {
 		x, z := side[0]*cornerWalkHalf, side[1]*cornerWalkHalf
-		got, at := cornerWalk(mesh, simulation.GateRule{}, cell, x, z, -x, -z)
+		got, at, _ := cornerWalk(mesh, simulation.GateRule{}, cell, x, z, -x, -z)
 		dx, dz := side[1]*cornerAside, side[0]*cornerAside
-		left, _ := cornerWalk(mesh, simulation.GateRule{}, cell, x+dx, z+dz, -x+dx, -z+dz)
-		right, _ := cornerWalk(mesh, simulation.GateRule{}, cell, x-dx, z-dz, -x-dx, -z-dz)
+		left, _, _ := cornerWalk(mesh, simulation.GateRule{}, cell, x+dx, z+dz, -x+dx, -z+dz)
+		right, _, _ := cornerWalk(mesh, simulation.GateRule{}, cell, x-dx, z-dz, -x-dx, -z-dz)
 		if got != left && got != right {
 			t.Fatalf("flags %04x from cell %d: %s over the corner, %s and %s beside it", flags, cell, got, left, right)
 		}
@@ -115,9 +123,9 @@ func TestCornerCrossingMeetsOutlineEdges(t *testing.T) {
 			t.Fatal(err)
 		}
 		stand := [2]float64{-cornerWalkHalf, 0}
-		got, _ := cornerWalk(mesh, simulation.GateRule{}, 2, stand[0], 0, cornerWalkHalf, 0)
-		north, _ := cornerWalk(mesh, simulation.GateRule{}, 2, stand[0], cornerAside, cornerWalkHalf, cornerAside)
-		south, _ := cornerWalk(mesh, simulation.GateRule{}, 2, stand[0], -cornerAside, cornerWalkHalf, -cornerAside)
+		got, _, _ := cornerWalk(mesh, simulation.GateRule{}, 2, stand[0], 0, cornerWalkHalf, 0)
+		north, _, _ := cornerWalk(mesh, simulation.GateRule{}, 2, stand[0], cornerAside, cornerWalkHalf, cornerAside)
+		south, _, _ := cornerWalk(mesh, simulation.GateRule{}, 2, stand[0], -cornerAside, cornerWalkHalf, -cornerAside)
 		if got != north && got != south {
 			t.Fatalf("flags %04x: %s over the corner, %s and %s beside it", flags, got, north, south)
 		}
@@ -147,9 +155,9 @@ func assertGateAtCorner(t *testing.T, mesh *objectNavMesh, west int) {
 			gate := simulation.GateRule{Blocks: func(_ simulation.GateMover, _ string, entering bool) (bool, bool) {
 				return entering && shut&1 != 0 || !entering && shut&2 != 0, true
 			}}
-			got, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, 0, cornerWalkHalf, 0)
-			north, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, cornerAside, cornerWalkHalf, cornerAside)
-			south, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, -cornerAside, cornerWalkHalf, -cornerAside)
+			got, _, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, 0, cornerWalkHalf, 0)
+			north, _, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, cornerAside, cornerWalkHalf, cornerAside)
+			south, _, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, -cornerAside, cornerWalkHalf, -cornerAside)
 			if got != north && got != south {
 				t.Fatalf("zone cells %04b, shut %02b: %s over the corner, %s and %s beside it", zone, shut, got, north, south)
 			}

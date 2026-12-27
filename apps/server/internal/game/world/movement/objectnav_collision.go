@@ -476,17 +476,21 @@ func objectEdgeGroupChordContactDetail(
 		if math.Abs(den) < parallelEps {
 			continue
 		}
-		t := ((ax-x0)*sZ - (az-z0)*sX) / den
+		cut := ((ax-x0)*sZ - (az-z0)*sX) / den
 		u := ((ax-x0)*rZ - (az-z0)*rX) / den
-		atCorner, crossed := opts.path.cornerEdge(t, outline, i)
-		if t <= 0 || t > 1 || t >= bestT || !crossed && (atCorner || u < 0 || u > 1) {
+		t, atCorner, crossed := opts.path.cornerEdge(cut, outline, i)
+		if t <= 0 || t > 1 || t >= bestT || crossed == nil && (atCorner || u < 0 || u > 1) {
 			continue
 		}
 		edgeY := ay + (by-ay)*u
 		chordY := y0 + (y1-y0)*t
 		owner, owned := opts.path.cellAt(t)
+		// A walk begun on a corner has no span before it, but meets the edges there from its deck.
+		if crossed != nil {
+			owner, owned = crossed.cell, true
+		}
 		deckWall := false
-		if owned && !crossed && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
+		if owned && crossed == nil && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
 			continue
 		}
 		if !owned {
@@ -546,6 +550,11 @@ func objectEdgeGroupChordContactDetail(
 		if originSide == 0 {
 			originSide = -(sX*(z1-az) - sZ*(x1-ax))
 		}
+		if crossed != nil {
+			// The start can lie a hair past the line of an edge it crosses in
+			// a corner: the walk's direction tells the side.
+			originSide = den
+		}
 		cx, cz := objectCellCentroid2D(mesh, int(edges.srcCell[i]))
 		srcSide := sX*(cz-az) - sZ*(cx-ax)
 		if srcSide == 0 || originSide == 0 {
@@ -554,6 +563,11 @@ func objectEdgeGroupChordContactDetail(
 			continue
 		}
 		fromSrcSide := originSide*srcSide > 0
+		// A walker enters the mesh over a rail from outside. Later on the path
+		// it only meets one from there by a hair, at a corner: it is behind it.
+		if owned && outline && !fromSrcSide && opts.path.enteredBefore(t) {
+			continue
+		}
 		inNudgeMargin := false
 		if !owned && opts.walk != nil && outline && fromSrcSide {
 			// Native CRTNavMeshObj_Move (client 428F40) dispatches an unowned
@@ -570,6 +584,26 @@ func objectEdgeGroupChordContactDetail(
 				continue
 			}
 			inNudgeMargin = withinOutlineNudgeMargin(mesh, ox, oz)
+		}
+		contact := func(source bool, ox, oz float64, reflection bool) objectContactPoint {
+			cell := int(edges.dstCell[i])
+			if source {
+				cell = int(edges.srcCell[i])
+			}
+			if owned && cell < mesh.cellCount() {
+				// The walker stays in its own cell, at the walk's own crossing:
+				// in single precision the edge's line meets a walk nearly along
+				// it anywhere, and in a corner far beside it.
+				if !reflection {
+					cell = owner
+				}
+				return nativeCellRest(mesh, cell, x0+rX*t, z0+rZ*t, y0, reflection)
+			}
+			rest := nativeObjectContact(mesh, edges, i, source, ox, oz, y0, x1, z1, reflection)
+			if math.IsNaN(rest.x) {
+				return objectContactPoint{}
+			}
+			return rest
 		}
 		// The event-zone doorway answer replaces the wall answer on an edge
 		// the mover's own surface reaches: natively the cell walker reports
@@ -592,7 +626,7 @@ func objectEdgeGroupChordContactDetail(
 				bestT = t
 				found = true
 				if response != nil {
-					*response = nativeObjectContact(mesh, edges, i, fromSrcSide, x0, z0, y0, x1, z1)
+					*response = contact(fromSrcSide, x0, z0, false)
 					response.outline = outline
 					response.edgeFlags = flags
 				}
@@ -641,7 +675,7 @@ func objectEdgeGroupChordContactDetail(
 		found = true
 		if response != nil {
 			sourceSide := fromSrcSide && !inNudgeMargin
-			*response = nativeObjectContact(mesh, edges, i, sourceSide, ox, oz, y0, x1, z1, reflection)
+			*response = contact(sourceSide, ox, oz, reflection)
 			response.outline = outline
 			response.edgeFlags = flags
 		}
