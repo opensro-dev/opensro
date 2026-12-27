@@ -486,15 +486,19 @@ func (s *MonsterState) ReferenceByCodename(code string) (monster.MonsterRef, boo
 ================
 LevelReference
 
-The row of a level group for one level: the reference whose original
-codename (characterdata column 4, the group every MOB_FW_* level row
-names) is group and whose level is level, as the v1.188 server's
-character group lookup picks a siege summon's row for its user.
+The row of a level group for one level: the siege object whose original
+codename (characterdata column 4, the group every MOB_FW_* and
+COS_GUARD_* level row names) is group and whose level is level, as the
+v1.188 server's character group lookup picks a siege summon's row for its
+user. That server's groups hold siege objects alone
+(monster.SiegeObjectCandidate). Other rows name a guard as their original
+too: the Blue Berserk quests' soldiers (MOB_QT_CH_SOLDIER_*) copy the
+second spear and bow guards at levels 80, 95 and 100.
 ================
 */
 func (s *MonsterState) LevelReference(group string, level uint8) (monster.MonsterRef, bool) {
 	for _, ref := range s.template.Refs {
-		if ref.OriginalCodename == group && ref.Level == level {
+		if ref.OriginalCodename == group && ref.Level == level && monster.SiegeObjectCandidate(ref) {
 			return ref, true
 		}
 	}

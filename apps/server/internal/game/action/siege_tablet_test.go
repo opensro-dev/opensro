@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
@@ -47,17 +48,20 @@ siegeTabletFixture
 The construction fixture at war, the user (level 1, a commander of the
 holder 77) at x 180, a tablet in the bag, and Jangan listing the
 monster in its siegefortressguard rows. The template also holds two
-guard rows for the guard scroll tests and a flag for the flag tests.
+guard rows and a quest monster copied from them for the guard scroll
+tests, and a flag for the flag tests.
 ================
 */
 func siegeTabletFixture(t *testing.T) (*Runtime, *enterworld.Character, uint32) {
 	t.Helper()
 	refs := map[uint32]monster.MonsterRef{
-		testTabletMonster: {RefObjID: testTabletMonster, Codename: "MOB_FW_HANGA_001", OriginalCodename: testTabletGroup, Level: 1, MaxHP: 5000, ScaleDenom: 100, TypeID4: 3},
-		testTabletLevel2:  {RefObjID: testTabletLevel2, Codename: "MOB_FW_HANGA_002", OriginalCodename: testTabletGroup, Level: 2, MaxHP: 6000, ScaleDenom: 100, TypeID4: 3},
+		testTabletMonster: {RefObjID: testTabletMonster, Codename: "MOB_FW_HANGA_001", OriginalCodename: testTabletGroup, Level: 1, MaxHP: 5000, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: 3},
+		testTabletLevel2:  {RefObjID: testTabletLevel2, Codename: "MOB_FW_HANGA_002", OriginalCodename: testTabletGroup, Level: 2, MaxHP: 6000, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: 3},
 		// The guard scroll tests' rows (siege_guard_test.go).
 		testGuardBase:   {RefObjID: testGuardBase, Codename: testGuardGroup, OriginalCodename: testGuardGroup, Level: 1, MaxHP: 830, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: testGuardTypeID4},
 		testGuardLevel2: {RefObjID: testGuardLevel2, Codename: "COS_GUARD_CH_BOW_01_002", OriginalCodename: testGuardGroup, Level: 2, MaxHP: 830, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: testGuardTypeID4},
+		// A quest monster that copies the guard (TestSiegeGuardScrollNeverRaisesAQuestMonster).
+		testGuardCopy: {RefObjID: testGuardCopy, Codename: "MOB_QT_CH_SOLDIER_02_1", OriginalCodename: testGuardGroup, Level: 2, MaxHP: 830, ScaleDenom: 100, TidWord: testQuestTidWord, TypeID4: testGuardTypeID4},
 		// The flag tests' row (siege_flag_test.go).
 		testFlagStructure: testFlagMonsterRef(),
 	}
@@ -261,6 +265,34 @@ func TestSiegeSummonTableListsTheTabletMonsters(t *testing.T) {
 	// Column 2 is the fortress id: Jangan is 1, the only fortress v1.150 ships.
 	if !table[1][testTabletMonster] {
 		t.Fatalf("Jangan does not list MOB_FW_HANGA_001 (%d)", testTabletMonster)
+	}
+}
+
+/*
+================
+TestEveryListedSiegeSummonIsItsLevelsRow
+
+Over the shipped data, each group and level a fortress lists leads to that
+one listed row, whatever other monsters name the group as their original.
+================
+*/
+func TestEveryListedSiegeSummonIsItsLevelsRow(t *testing.T) {
+	dir := gamedatatest.TextdataDir(t)
+	table, err := loadSiegeSummons(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := monster.LoadMonsterRefs(dir)
+	state := simulation.NewMonsterState(monster.Template{Refs: refs})
+	for fortressID, listed := range table {
+		for id := range listed {
+			want := refs[id]
+			row, found := state.LevelReference(want.OriginalCodename, want.Level)
+			if !found || row.RefObjID != id {
+				t.Errorf("fortress %d: level %d of %s is %q (%d), want %s (%d)", fortressID, want.Level,
+					want.OriginalCodename, row.Codename, row.RefObjID, want.Codename, id)
+			}
+		}
 	}
 }
 
