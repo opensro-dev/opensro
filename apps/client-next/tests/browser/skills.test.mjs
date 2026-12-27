@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 
@@ -18,7 +19,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import(
 				Array.from( document.scripts ).find( s => s.src && new URL( s.src ).pathname === "/src/bootstrap.ts" )
 					.src
@@ -56,6 +57,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
 					localGid: 1,
+					levelCap,
 					skills: [ 3 ],
 					skillCatalog: [ skill ],
 					quickSlots: [ { slot: 1, kind: 0x49, payload: 3 } ],
@@ -157,7 +159,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				semantics: () => semantics
 			};
 			await settle();
-		} );
+		}, configuredLevelCap() );
 		const rows = await page.evaluate( () =>
 			quickbarFixture.semantics().controls.filter( c => c.id.startsWith( "hotbar:" ) ).map( c => c.id )
 		);
