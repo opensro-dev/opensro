@@ -244,6 +244,11 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 				"The daily allowance restarts with the new ticket. A weaker ticket is refused and not used up: one with a lower bonus of a kind both tickets have, " +
 				"with fewer hours a day, or with the same hours over a shorter period. A skill-only ticket can replace a full one, and the EXP bonus then ends.",
 			Why: "Owner request (#1624): a better premium bought with silk could not be used until a four-week ticket expired."},
+		{Flag: action.EnvStarterPremium, On: action.StarterPremiumFromEnv(),
+			Native: "A new character starts without a premium.",
+			Now: fmt.Sprintf("Every new character starts with Premium Gold Time PLUS already running for %d days, counted from its creation. Characters created before this rule do not receive it.",
+				action.StarterPremiumDays),
+			Why: "Requested by a player, so a new character has time to earn its first Honor points."},
 		{Flag: enterworld.EnvUnicornLikeRudolph, On: enterworld.UnicornLikeRudolphFromEnv(),
 			Native: "The Unicorn summon takes one bag slot each and can be neither sold to a merchant, traded, stored nor dropped.",
 			Now:    "It works like the Rudolph summon: it stacks to 50, sells to merchants at the Rudolph's price, and can be traded, stored and dropped.",

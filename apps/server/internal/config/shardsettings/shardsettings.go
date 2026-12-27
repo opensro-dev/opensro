@@ -860,6 +860,8 @@ var Settings = []Setting{
 	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 5: the skin change cooldown, starter copy and guild line.
 	{Env: "SRO_SKIN_CHANGE_RULES", NomadVar: "skin_change_rules", Default: "off", Origin: OriginCustom},
+	// Owner, 2026-12-27: a new character starts with 7 days of Premium PLUS.
+	{Env: "SRO_STARTER_PREMIUM", NomadVar: "starter_premium", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},
 	// A magic stone the item can never take is refused before the roll (#6704).
 	{Env: "SRO_ALCHEMY_STONE_CHECK_FIRST", NomadVar: "alchemy_stone_check_first", Default: "off", Origin: OriginCustom},
