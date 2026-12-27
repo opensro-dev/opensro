@@ -48,6 +48,7 @@ const SECOND_BAR = "ext2-drag";
 // and the target frame is clear above the later skin's second bar.
 const GAUGE_FOOT = 84;
 const ORB_RIGHT = 70;
+const SELF_TARGET = "self-target";
 const VITALS_BOTTOM = 65;
 const TARGET_HALF_WIDTH = 120;
 const MIN_BAR_HEIGHT = 20;
@@ -247,8 +248,10 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 		if ( options.open ) drawSpent( frame, layout, live );
 		if ( !options.position && !bar.vertical && x === 0 && y < GAUGE_FOOT ) {
 			const room = frame.w / 2 - TARGET_HALF_WIDTH - ORB_RIGHT;
-			const available = Math.max( MIN_BAR_HEIGHT, y + extent[1] - VITALS_BOTTOM );
-			const band: UiRect = [ ORB_RIGHT, VITALS_BOTTOM, room, available ];
+			const self = frame.controls.find( c => c.id === SELF_TARGET )?.rect;
+			const top = self ? self[1] + self[3] : VITALS_BOTTOM;
+			const available = Math.max( MIN_BAR_HEIGHT, y + extent[1] - top );
+			const band: UiRect = [ ORB_RIGHT, top, room, available ];
 			fitUiGroup( frame.quads, frame.controls, firstQuad, firstControl, band, frame.full, {
 				blocks: frame.blocks,
 				firstBlock,

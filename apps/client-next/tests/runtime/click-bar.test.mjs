@@ -124,7 +124,9 @@ function checkNarrowWindow( width, height, later ) {
 		const status = controls.find( c => c.id === "status-panel" );
 		const handle = controls.find( c => c.id === "click-bar-drag" );
 		const last = controls.find( c => c.id === LAST );
-		assert.ok( chat && status && handle && last );
+		const self = controls.find( c => c.id === "self-target" );
+		assert.ok( chat && status && handle && last && self );
+		assert.ok( handle.rect[1] >= self.rect[1] + self.rect[3] );
 		const bottom = Math.max( handle.rect[1] + handle.rect[3], last.rect[1] + last.rect[3] );
 		assert.ok( bottom <= chat.rect[1] && bottom <= status.rect[1] );
 		const second = controls.find( c => c.id === "ext2-drag" );
