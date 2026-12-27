@@ -106,12 +106,7 @@ import {
 	SPIRIT_SOCKET_RECT
 } from "@/engine/foundation/gameplay/spirit-skills";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
-import {
-	FRIEND_LIST_LIMIT,
-	FRIEND_NAME_LIMIT,
-	friendAddPrefill,
-	friendNameOrder
-} from "@/engine/foundation/gameplay/friends";
+import { FRIEND_NAME_LIMIT, friendAddPrefill } from "@/engine/foundation/gameplay/friends";
 import {
 	GROUP_LETTER_GUILD,
 	GROUP_LETTER_UNION,
@@ -336,6 +331,7 @@ import {
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
+import { drawCompactFriends } from "./hud/community-compact-friends";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
 import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
@@ -19093,75 +19089,29 @@ Only the original modal policy retires controls outside the question.
 						if ( guildTab === 3 ) {
 							// The Friends page reflowed: the same rows, in the same order
 							// (friendNameOrder), marks and actions.
-							const rows = [ ...game?.friends?.rows ?? [] ].sort( ( a, b ) =>
-								friendNameOrder( a.name, b.name )
+							const result = drawCompactFriends(
+								{
+									put,
+									memberRow,
+									button,
+									image,
+									region: ( id, label, rect ) => controls.push( { id, label, rect, kind: "button" } )
+								},
+								{
+									left,
+									top,
+									inner,
+									bottom,
+									rows: game?.friends?.rows ?? [],
+									selected: friendSelected,
+									offset: friendOffset,
+									lineHeight: LINE_HEIGHT,
+									rowHeight: ROW_HEIGHT,
+									copy: hudCopy
+								}
 							);
-							if ( friendSelected && !rows.some( row => row.jid === friendSelected ) ) friendSelected = 0;
-							const selected = rows.find( row => row.jid === friendSelected ),
-								listTop = top + LINE_HEIGHT + 4,
-								visible = Math.max( 1, Math.floor( (bottom - 60 - listTop) / ROW_HEIGHT ) );
-							friendOffset = Math.max(
-								0,
-								Math.min( Math.max( 0, rows.length - visible ), friendOffset )
-							);
-							const first = Math.round( friendOffset );
-							put( hudCopy( "UIIT_CTL_FRIEND" ) + ": " + rows.length + " / " + FRIEND_LIST_LIMIT, [
-								left,
-								top,
-								inner,
-								LINE_HEIGHT
-							] );
-							controls.push( {
-								id: "friend-list",
-								label: hudCopy( "UIIT_STT_FRIENDLIST" ),
-								rect: [ left, listTop, inner, visible * ROW_HEIGHT ],
-								kind: "button"
-							} );
-							rows.slice( first, first + visible ).forEach( ( row, i ) => {
-								const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ];
-								memberRow( "friend-row:" + row.jid, row.name, r, row.jid === friendSelected );
-								image(
-									[ r[0] + 6, r[1] + 5, 12, 12 ],
-									nativeImageState(
-										ROOT + "interface/guild/gil_contact.ddj",
-										row.online ? "_on" : "_off"
-									)
-								);
-								put( row.name, [ r[0] + 24, r[1], r[2] - 30, r[3] ] );
-							} );
-							const actionY = bottom - 54, third = Math.floor( inner / 3 );
-							if ( rows.length > visible ) {
-								button( "friend-up", "<", left, actionY, 40, first === 0 );
-								button(
-									"friend-down",
-									">",
-									left + inner - 40,
-									actionY,
-									40,
-									first + visible >= rows.length
-								);
-							}
-							button(
-								"friend-whisper",
-								hudCopy( "UIIT_STT_GET_WHISPER" ),
-								left,
-								actionY + 28,
-								third - 2
-							);
-							button(
-								"friend-add",
-								hudCopy( "UIIT_CTL_FRIENDADD" ),
-								left + third,
-								actionY + 28,
-								third - 2
-							);
-							button(
-								"friend-remove",
-								hudCopy( "UIIT_CTL_FRIENDDEL" ),
-								left + third * 2,
-								actionY + 28,
-								third - 2
-							);
+							friendSelected = result.selected;
+							friendOffset = result.offset;
 							return;
 						}
 						if ( guildTab === 5 ) {
