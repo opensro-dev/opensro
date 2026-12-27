@@ -8,6 +8,8 @@ import gacha_week as audit
 
 SUN = "ITEM_EVENT_CH_SWORD_09_C_RARE"
 MOON = "ITEM_EU_W_CLOTHES_09_FA_B_RARE"
+BOSS = "MOB_CH_TIGERWOMAN"
+BOSS_REF = 1954
 
 
 class GachaReport(unittest.TestCase):
@@ -83,11 +85,16 @@ class GachaReport(unittest.TestCase):
                         (1, "private-seller", json.dumps({"rewardSale": True})))
         self.db.execute("INSERT INTO market_sales VALUES(?,?,?,?,?,?,?)",
                         (1, self.start, 100, 1, sun, "private-buyer", "gold"))
-        def event(card, stage, stamp, source="", won=True, qty=1, division="A"):
+        def event(card, stage, stamp, source="", won=True, qty=1, division="A", ref=92, target=sun):
             self.db.execute("INSERT INTO gacha_card_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                            (division, card, stage, stamp, 777, source, 11, 92, sun, 250,
+                            (division, card, stage, stamp, 777, source, 11, ref, target, 250,
                              1000/32768, won, 92, sun, qty))
+        event("a", "drop", self.start-3, "unique", ref=BOSS_REF, target=BOSS)
         event("a", "issue", self.start-2, "unique")
+        event("e", "drop", self.start, "unique", ref=BOSS_REF, target=BOSS)
+        event("f", "drop", self.end-1, "unique", ref=BOSS_REF, target=BOSS)
+        event("g", "drop", self.start, "unique", ref=0, target="")
+        event("h", "drop", self.end, "unique", ref=BOSS_REF, target=BOSS)
         event("a", "roll", self.start-1, qty=2)
         event("a", "redeem", self.start, qty=2)
         event("a", "issue", self.start, "attendance", division="B")
@@ -102,6 +109,10 @@ class GachaReport(unittest.TestCase):
         self.assertEqual(result["earned_d10"]["fees_removed"], 1)
         self.assertNotIn("days_below_review_level", result["d10_gold"]["earned_Sun"])
         data = result["attribution"]
+        self.assertEqual(data["unique_cards_dropped"], 3)
+        self.assertEqual(data["unique_cards_by_monster"], [
+            dict(monster_ref=BOSS_REF, monster=BOSS, cards=2),
+            dict(monster_ref=0, monster="unknown", cards=1)])
         self.assertEqual(data["untracked_seals"], {"d10_Sun": 1})
         self.assertEqual(data["issued"], {"jewel-box": 1, "attendance": 1})
         self.assertEqual(data["untracked_rolls"], 1)

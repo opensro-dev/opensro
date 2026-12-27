@@ -139,10 +139,14 @@ def card_history(db, start, end, ledger):
         if match:
             gaps[f"d{int(match[2])}_{TIERS[match[3]]}"] -= units
     drops = db.execute("""
-        SELECT count(*) FROM gacha_card_events
+        SELECT target_ref, target, count(*) FROM gacha_card_events
         WHERE stage='drop' AND at_ms>=? AND at_ms<?
-    """, (start, end)).fetchone()[0]
-    return dict(available=True, issued=issued, unique_cards_dropped=drops,
+        GROUP BY target_ref, target ORDER BY 3 DESC, 2, 1
+    """, (start, end))
+    by_monster = [dict(monster_ref=ref, monster=code or "unknown", cards=n)
+                  for ref, code, n in drops]
+    return dict(available=True, issued=issued, unique_cards_by_monster=by_monster,
+                unique_cards_dropped=sum(row["cards"] for row in by_monster),
                 seal_funding=seal_funding(attempts, delivered), rolls=attempts, redemptions=delivered,
                 untracked_rolls=ledger["cards_spent"]["units"] - sum(r["attempts"] for r in attempts),
                 untracked_seals={key: n for key, n in gaps.items() if n},
