@@ -276,7 +276,7 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 		p.SaleQuotes = rt.shopSaleQuotes(division, snapshot, npc)
 		tax := rt.commerceTax(division, npc, snapshot)
 		rt.eachShopOffer(npc, func(tab uint8, o commerce.Offer) {
-			price, valid := offerUnitPrice(o, tax)
+			price, valid := offerUnitPrice(o, rt.offerTax(o, tax))
 			if !valid {
 				return
 			}

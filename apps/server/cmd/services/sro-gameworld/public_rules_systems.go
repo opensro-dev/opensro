@@ -118,6 +118,10 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 		{Flag: action.EnvTradeDelivery, On: action.TradeDeliveryFromEnv() && items.HonorWallet != nil,
 			Native: "Deliveries pay the normal trade proceeds.",
 			Now:    "On profitable foreign deliveries of your own purchases, earn 75% extra gold on the first 10M spent per account per rolling 45 minutes. Every 10M delivered earns 1 wallet Honor. Partial progress carries over."},
+		{Flag: action.EnvTradeTaxProfitOnly, On: action.TradeTaxProfitOnlyFromEnv(),
+			Native: "A fortress tax is taken from the full price of trade goods, both when you buy them and when you sell them in that fortress's town.",
+			Now:    "A fortress tax on trade goods is taken only from the profit of a sale in that fortress's town. Buying trade goods is not taxed. All other shop prices keep the normal tax.",
+			Why:    "Requested because a 20% tax on the full price was more than a short trade run earns; the original returns with one setting."},
 		{Flag: action.EnvTradeTiers, On: action.TradeTiersFromEnv(),
 			Native: "Every trade good is worth 348 gold, a caravan's stars count its goods against the trader's level, and every route pays its listed price.",
 			Now: fmt.Sprintf("Trade goods are worth %d times as much (%s for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are %d times larger too. ", enterworld.TradeGoodsPriceFactor, groupedGold(348*enterworld.TradeGoodsPriceFactor), enterworld.TradeGoodsPriceFactor) +
