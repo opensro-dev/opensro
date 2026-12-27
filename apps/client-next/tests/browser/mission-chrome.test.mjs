@@ -143,7 +143,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			const atlas = await (await fetch( "/assets/fonts/native-ui-font-atlas.json" )).json(),
 				font = atlas.fonts["0"];
 			const [skin, mask, capture] = await Promise.all( [
-				load( "/assets/images/Media_extracted/interface/ifcommon/com_button.texture" ),
+				load( "/assets/images/Media_extracted/interface/system/sys_button.texture" ),
 				load( atlas.image ),
 				load( "data:image/png;base64," + screenshot )
 			] );
@@ -201,7 +201,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		);
 		assert.ok(
 			await page.evaluate( () =>
-				chromeFixture.scene.quads.some( q => q.texture.endsWith( "com_button_focus.texture" ) )
+				chromeFixture.scene.quads.some( q => q.texture.endsWith( "sys_button_focus.texture" ) )
 			)
 		);
 		await page.evaluate( () => {
@@ -210,7 +210,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		} );
 		assert.ok(
 			await page.evaluate( () =>
-				chromeFixture.scene.quads.some( q => q.texture.endsWith( "com_button_press.texture" ) )
+				chromeFixture.scene.quads.some( q => q.texture.endsWith( "sys_button_press.texture" ) )
 			)
 		);
 		await page.evaluate( () => {
@@ -219,12 +219,11 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		} );
 		assert.ok(
 			!await page.evaluate( () =>
-				chromeFixture.scene.quads.some( q =>
-					q.texture.endsWith( "com_button_press.texture" ) && q.rect[2] === 330
-				)
+				chromeFixture.scene.quads.some( q => q.texture.endsWith( "sys_button_press.texture" ) )
 			),
 			"drag-out releases pressed skin"
 		);
+		// 0x3080 types 2 and 3 invite to a party; type 1 asks for a trade and has no option boxes.
 		await page.evaluate( () => {
 			chromeFixture.state.entities = [ {
 				gid: 7,
@@ -237,7 +236,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			} ];
 			chromeFixture.state.gameplay = {
 				...chromeFixture.state.gameplay,
-				social: { invitation: { type: 1, gid: 7 } }
+				social: { invitation: { type: 2, gid: 7 } }
 			};
 			chromeFixture.draw();
 		} );
@@ -310,7 +309,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		await page.evaluate( () => {
 			chromeFixture.state.gameplay = {
 				...chromeFixture.state.gameplay,
-				social: { invitation: { type: 1, gid: 7 } }
+				social: { invitation: { type: 2, gid: 7 } }
 			};
 			chromeFixture.draw();
 		} );
@@ -450,6 +449,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		const guideCapture = (await page.screenshot()).toString( "base64" );
 		const guidePixels = await page.evaluate( async capture => {
 			const q = chromeFixture.scene.quads.find( q => q.texture.endsWith( "gd_start.texture" ) );
+			const paper = chromeFixture.scene.quads.find( q => q.texture.endsWith( "gd_paper.texture" ) );
 			const load = async p => (await import( "/tests/browser/published-bitmap.mjs" )).publishedBitmap( p );
 			const [native, actual] = await Promise.all( [
 				load( q.texture ),
@@ -471,9 +471,9 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			}
 			native.close();
 			actual.close();
-			return { max, count, position: q.rect.slice( 0, 2 ) };
+			return { max, count, position: [ q.rect[0] - paper.rect[0], q.rect[1] - paper.rect[1] ] };
 		}, guideCapture );
-		assert.deepEqual( guidePixels.position, [ 413, 270 ] );
+		assert.deepEqual( guidePixels.position, [ 30, 47 ], "the picture keeps its place on the paper" );
 		assert.ok( guidePixels.count > 2000 && guidePixels.max <= 2, JSON.stringify( guidePixels ) );
 		await writeFile(
 			"temp/artifacts/mission-chrome/guide-pixel-result.json",
@@ -525,11 +525,19 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			1,
 			"closing does not acknowledge or reopen welcome again"
 		);
-		await page.locator( '[data-ui-id="academy-open"]' ).click();
-		await page.evaluate( () => chromeFixture.guideDraw() );
+		// The icon opens the Academy window; its Matching button opens the board.
+		for ( const id of [ "academy-open", "open-window:Academy Matching" ] ) {
+			await page.waitForFunction( id => {
+				chromeFixture.guideDraw();
+				const control = document.querySelector( '[data-ui-id="' + id + '"]' );
+				return control && !control.disabled;
+			}, id );
+			await page.locator( '[data-ui-id="' + id + '"]' ).click();
+			await page.evaluate( () => chromeFixture.guideDraw() );
+		}
 		assert.deepEqual( await page.evaluate( () => chromeFixture.guideFrames.at( -1 ) ), {
 			opcode: 0x7701,
-			payload: [ 0 ]
+			payload: [ 1 ]
 		} );
 		await page.evaluate( () =>
 			chromeFixture.guideGame.receive( { opcode: 0xb701, payload: Uint8Array.of( 1, 0, 0, 0 ) }, 0 )
@@ -577,8 +585,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			chromeFixture.ui.event( { kind: "drag", id: "guide-drag", dx: 200, dy: 0 } );
 			chromeFixture.guideDraw();
 		} );
-		await page.locator( '[data-ui-id="guide-sidebar"]' ).click();
-		await page.evaluate( () => chromeFixture.guideDraw() );
+		// The index was open when the window closed, and still is.
 		await page.locator( '[data-ui-id="guide-tab:general"]' ).click();
 		await page.evaluate( () => chromeFixture.guideDraw() );
 		await page.locator( '[data-ui-id="guide-group:1000"]' ).click();
