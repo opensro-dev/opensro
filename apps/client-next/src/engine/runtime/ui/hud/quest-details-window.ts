@@ -78,7 +78,8 @@ The authored page's drawing, plus the common close button and a filled box.
 */
 export interface QuestDetailsPaint extends AuthoredArtPaint {
 	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
-	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; textureId?: string; } ): void;
+	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; clip?: UiRect; } ): void;
+	image( frame: UiAuthoredFrame, spec: { r: UiRect; path: string; clip?: UiRect; } ): void;
 }
 
 /*
@@ -112,21 +113,42 @@ interface Page {
 ================
 drawText
 
-The body text in a box, moved up by scroll. Returns its whole height.
+The original PML scrolls by the text overflow (5342E0). On a combined
+page keep the amounts visible. The same thumb first moves the text,
+then passes any remaining travel to the choices below it.
 ================
 */
-function drawText( { frame, view }: Page, box: UiRect, scroll: number ): number {
-	const [x, y, width, height] = box;
-	const out = frame.text.guide(
-		guideTokens( view.body ),
-		[ x, y - scroll, width, height ],
-		box,
-		TEXT_COLOR,
-		frame.resources.size
-	);
-	frame.quads.push( ...out.quads );
+function drawText( { frame, view }: Page, box: UiRect, choiceRange = 0 ): number {
+	const [x, y, width, height] = box, { details } = view;
+	const tokens = guideTokens( view.body );
+	/*
+	================
+	layout
+
+	Move the line origins while the visible box stays fixed.
+	================
+	*/
+	const layout = ( offset: number ) =>
+		frame.text.guide( tokens, [ x, y - offset, width, height ], box, TEXT_COLOR, frame.resources.size );
+	const { scroll, scrollMax } = details.state();
+	const offset = Math.min( scroll, Math.max( 0, scrollMax - choiceRange ) );
+	let out = layout( offset );
+	const range = Math.max( 0, out.height - height );
+	details.fit( range + choiceRange );
+	// A new line wrap or a late image can move the boundary during a drag.
+	const current = details.state().scroll;
+	const bodyOffset = Math.min( current, range );
+	if ( offset !== bodyOffset ) out = layout( bodyOffset );
+	// A fifth line can start one pixel before the reward band ends.
+	// Keep its measured height for scrolling, but show whole text runs.
+	// Images and unusually tall runs still need ordinary clipping.
+	for ( const q of out.quads ) {
+		const [, top, , ink] = q.rect;
+		if ( height === BODY_HEIGHT && q.run && ink <= height && (top < y || top + ink > y + height) ) continue;
+		frame.quads.push( q );
+	}
 	frame.paths.push( ...out.paths );
-	return out.height;
+	return Math.max( 0, current - range );
 }
 
 /*
@@ -156,30 +178,32 @@ function drawValues( { frame, view, plate }: Page, reward: QuestReward ): number
 drawChoice
 ================
 */
-function drawChoice( { frame, draw, view }: Page, choice: QuestRewardChoice, row: UiRect ) {
+function drawChoice( { frame, draw, view }: Page, choice: QuestRewardChoice, row: UiRect, clip: UiRect ) {
 	const [x, y, width, height] = row, icon = choice.icon ? view.iconPath( choice.icon ) : null;
-	if ( view.details.state().picks.includes( choice.refId ) ) draw.rect( frame, { r: row, color: PICKED_COLOR } );
-	if ( icon ) draw.image( frame, { r: [ x + ICON_INSET, y + ICON_INSET, ICON_SIZE, ICON_SIZE ], path: icon } );
+	if ( view.details.state().picks.includes( choice.refId ) ) draw.rect( frame, { r: clip, color: PICKED_COLOR } );
+	if ( icon ) draw.image( frame, { r: [ x + ICON_INSET, y + ICON_INSET, ICON_SIZE, ICON_SIZE ], path: icon, clip } );
 	const name = choice.count > 1 ? `${choice.name} x${choice.count}` : choice.name;
 	const box: UiRect = [ x + NAME_LEFT, y, width - NAME_LEFT, height ];
-	frame.quads.push( ...frame.text.quads( name, box, frame.full, TEXT_COLOR, MIDDLE_LEFT ) );
-	frame.controls.push( { id: "quest-choice:" + choice.refId, label: choice.name, rect: row, kind: "button" } );
+	frame.quads.push( ...frame.text.quads( name, box, clip, TEXT_COLOR, MIDDLE_LEFT ) );
+	frame.controls.push( { id: "quest-choice:" + choice.refId, label: choice.name, rect: clip, kind: "button" } );
 }
 
 /*
 ================
 drawChoices
 
-The items to choose from, below top. The scroll track walks this list.
+Clip the hit area and artwork together. A partially visible choice must
+never intercept a click on the amounts or below the parchment.
 ================
 */
 function drawChoices( page: Page, choices: readonly QuestRewardChoice[], top: number ) {
-	const [x, y, width, height] = page.plate, bottom = y + height, { details } = page.view;
-	details.fit( choices.length * CHOICE_PITCH - (bottom - top) );
-	const first = top - details.state().scroll;
+	const [x, y, width, height] = page.plate, bottom = y + height;
+	const range = Math.max( 0, choices.length * CHOICE_PITCH - (bottom - top) );
+	const first = top - drawText( page, [ x, y, width, BODY_HEIGHT ], range );
 	for ( const [i, choice] of choices.entries() ) {
 		const row: UiRect = [ x, first + i * CHOICE_PITCH, width, CHOICE_PITCH - CHOICE_GAP ];
-		if ( row[1] + row[3] >= top && row[1] <= bottom ) drawChoice( page, choice, row );
+		const start = Math.max( top, row[1] ), end = Math.min( bottom, row[1] + row[3] );
+		if ( end > start ) drawChoice( page, choice, row, [ x, start, width, end - start ] );
 	}
 }
 
@@ -191,10 +215,9 @@ drawContents
 function drawContents( page: Page ) {
 	const { view: { details }, plate } = page, reward = details.reward();
 	if ( !reward ) {
-		details.fit( drawText( page, plate, details.state().scroll ) - plate[3] );
+		drawText( page, plate );
 		return;
 	}
-	drawText( page, [ plate[0], plate[1], plate[2], BODY_HEIGHT ], 0 );
 	drawChoices( page, reward.choices, drawValues( page, reward ) );
 }
 

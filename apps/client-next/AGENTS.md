@@ -101,6 +101,7 @@ declares the probes their page code reads.
 | Every client gate (CI runs it on every PR; not a local gate) | `pnpm --filter @sro/client-next check` |
 | Unit and architecture tests (CI) | `pnpm --filter @sro/client-next test` |
 | Browser tests | `pnpm --filter @sro/client-next test:browser` |
+| Named browser tests on their own dev server, one after another | `node tools/run-browser-tests.mjs <name>...` |
 | Frame rate and allocations (goal: 500 fps in every scenario) | `node tools/perf/bench/fps-bench.mjs`; process in [docs/guides/PROFILING.md](../../docs/guides/PROFILING.md) |
 
 `verify:quick` runs the typecheck and the ownership, capability and
