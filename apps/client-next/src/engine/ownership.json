@@ -660,6 +660,7 @@
     "src/engine/runtime/ui/hud/minimap-motion.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/minimap-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-window-v1696.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/guild-introduce-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guild-notice-panel.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guild-grant-panel.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-friend-page.ts": "src/engine/runtime/ui/ui.ts",
