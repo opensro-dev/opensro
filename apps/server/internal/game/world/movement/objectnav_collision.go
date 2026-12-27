@@ -478,14 +478,15 @@ func objectEdgeGroupChordContactDetail(
 		}
 		t := ((ax-x0)*sZ - (az-z0)*sX) / den
 		u := ((ax-x0)*rZ - (az-z0)*rX) / den
-		if t <= 0 || t > 1 || t >= bestT || u < 0 || u > 1 {
+		atCorner, crossed := opts.path.cornerEdge(t, outline, i)
+		if t <= 0 || t > 1 || t >= bestT || !crossed && (atCorner || u < 0 || u > 1) {
 			continue
 		}
 		edgeY := ay + (by-ay)*u
 		chordY := y0 + (y1-y0)*t
 		owner, owned := opts.path.cellAt(t)
 		deckWall := false
-		if owned && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
+		if owned && !crossed && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
 			continue
 		}
 		if !owned {
@@ -693,6 +694,10 @@ func objectMeshChordContact(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT f
 // Every chord sector therefore searches its 3x3 anchor neighborhood.
 const objectAnchorSearchRadiusSectors = 1
 
+// contactKeyTie is how close two visit keys (chord fractions) count as one.
+// A deck's own rail and the end of the walk on it are computed apart.
+const contactKeyTie = 1e-9
+
 /*
 ================
 chordSectors
@@ -744,6 +749,7 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 	bestT, bestKey := math.Inf(1), math.Inf(1)
 	var rest objectContactPoint
 	found := false
+	departed := walk.departureEnd()
 
 	for _, sector := range chordSectors {
 		if sector.x < 0 || sector.z < 0 || sector.x > 0xff || sector.z > 0xff {
@@ -801,6 +807,14 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 					if path == nil && math.IsInf(visit, 1) {
 						continue
 					}
+					// A walked mesh is tested on the walk's own chord. The walk
+					// repairs its start, and each region's copy of a placement
+					// is rounded apart: on this frame's chord a rail can lie just
+					// past the walk's end and wall nothing.
+					mx0, mz0, mx1, mz1 := ox0, oz0, ox1, oz1
+					if path != nil {
+						mx0, mz0, mx1, mz1 = path.x0, path.z0, path.x1, path.z1
+					}
 					walkerAt := func(t float64) float64 { return math.Max(visit, walk.lastExitBefore(t)) }
 					terrainYAt := func(x, z float64) (float64, bool) {
 						groundY, ok := surface.terrainHeightAt(surfaceBaseAt(surface,
@@ -825,12 +839,14 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 						}
 						return verdict
 					}
-					if t, ok := objectMeshChordContactDetail(mesh, ox0, oz0, oy0, ox1, oz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
-						key := visit
+					if t, ok := objectMeshChordContactDetail(mesh, mx0, mz0, oy0, mx1, mz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
+						// Another placement is only visited from the terrain, so not
+						// before the walker has left the deck it started on.
+						key := math.Max(visit, departed)
 						if path != nil {
 							key = t // an owned mesh is walked cell by cell: its own contact order
 						}
-						if key > bestKey || key == bestKey && t >= bestT {
+						if key > bestKey+contactKeyTie || key >= bestKey-contactKeyTie && t >= bestT {
 							continue
 						}
 						bestKey = key
