@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test( "GM console uses production input, authority gates and reply channels", { timeout: 90000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
 	try {
@@ -21,7 +22,7 @@ test( "GM console uses production input, authority gates and reply channels", { 
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			localStorage.removeItem( "sro:v1150:game-options:1" );
 			const entry = Array.from( document.scripts ).find( s =>
 				s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
@@ -31,40 +32,11 @@ test( "GM console uses production input, authority gates and reply channels", { 
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
 				{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 				{ createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
-			const jobs = new Map(),
-				requests = [],
-				commands = [],
-				renderer = createRenderer( document.querySelector( "canvas" ) );
-			let serial = 0, scene = null;
-			const assets = {
-				available: () => Math.max( 0, 32 - jobs.size ),
-				request( url, limit, kind ) {
-					const id = ++serial;
-					jobs.set( id, null );
-					requests.push( url );
-					fetch( url ).then( async r => {
-						if ( !r.ok ) throw Error( r.status + " " + url );
-						const result = kind === "png" ?
-							{ kind: "image", image: await createImageBitmap( await r.blob() ) } :
-							{ kind: "bytes", buffer: await r.arrayBuffer() };
-						if ( jobs.has( id ) ) jobs.set( id, result );
-						else if ( result.kind === "image" ) result.image.close();
-					} ).catch( e => {
-						if ( jobs.has( id ) ) jobs.set( id, { kind: "error", error: String( e ) } );
-					} );
-					return id;
-				},
-				take( id ) {
-					const result = jobs.get( id );
-					if ( result ) jobs.delete( id );
-					return result;
-				},
-				cancel( id ) {
-					const result = jobs.get( id );
-					if ( result?.kind === "image" ) result.image.close();
-					jobs.delete( id );
-				}
-			};
+			const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
+			const commands = [],
+				renderer = createRenderer( document.querySelector( "canvas" ) ),
+				{ assets, requests, pending } = await createRecordingAssets( await renderer.textureFeatures() );
+			let scene = null;
 			let platform;
 			const ui = createUi( {
 				assets,
@@ -99,6 +71,7 @@ test( "GM console uses production input, authority gates and reply channels", { 
 					characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 				},
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					inventory: [],
 					inventorySlotCount: 45,
@@ -122,7 +95,7 @@ test( "GM console uses production input, authority gates and reply channels", { 
 					return scene;
 				},
 				get pending() {
-					return jobs.size;
+					return pending();
 				},
 				draw() {
 					const semantic = ui.step( { ...state }, performance.now() );
@@ -132,7 +105,7 @@ test( "GM console uses production input, authority gates and reply channels", { 
 			};
 			state.gameplay.eligibility = { gm: false, pcRoomEvent: true };
 			flagFixture.draw();
-		} );
+		}, configuredLevelCap() );
 		await page.waitForFunction(
 			() => {
 				flagFixture.draw();

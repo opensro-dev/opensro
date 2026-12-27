@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
 
 async function createChromeFixture( page ) {
 	await page.setViewportSize( { width: 1200, height: 900 } );
 	await page.goto( CLIENT_NEXT_BASE_URL );
 	await page.waitForFunction( () => document.querySelector( "output" )?.textContent?.includes( "runtime: running" ) );
-	await page.evaluate( async () => {
+	await page.evaluate( async levelCap => {
 		const entry = Array.from( document.scripts ).find( s =>
 			s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 		);
@@ -18,41 +19,14 @@ async function createChromeFixture( page ) {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
 			{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 			{ createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
-		const jobs = new Map(),
-			requests = [],
-			commands = [],
-			renderer = createRenderer( document.querySelector( "canvas" ) );
-		let serial = 0, scene = null;
-		const assets = {
-			available: () => Math.max( 0, 32 - jobs.size ),
-			request( url, limit, kind ) {
-				const id = ++serial;
-				jobs.set( id, null );
-				requests.push( url );
-				fetch( url ).then( async r => {
-					if ( !r.ok ) throw Error( r.status + " " + url );
-					const result = kind === "png" ?
-						{ kind: "image", image: await createImageBitmap( await r.blob() ) } :
-						{ kind: "bytes", buffer: await r.arrayBuffer() };
-					if ( jobs.has( id ) ) jobs.set( id, result );
-					else if ( result.kind === "image" ) result.image.close();
-				} ).catch( e => {
-					if ( jobs.has( id ) ) jobs.set( id, { kind: "error", error: String( e ) } );
-				} );
-				return id;
-			},
-			take( id ) {
-				if ( window.chromeFixture?.holdAssets ) return null;
-				const result = jobs.get( id );
-				if ( result ) jobs.delete( id );
-				return result;
-			},
-			cancel( id ) {
-				const result = jobs.get( id );
-				if ( result?.kind === "image" ) result.image.close();
-				jobs.delete( id );
-			}
-		};
+		const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
+		const commands = [],
+			renderer = createRenderer( document.querySelector( "canvas" ) ),
+			{ assets, requests } = await createRecordingAssets(
+				await renderer.textureFeatures(),
+				() => !!window.chromeFixture?.holdAssets
+			);
+		let scene = null;
 		const ui = createUi( {
 			assets,
 			commands: c => commands.push( c ),
@@ -81,6 +55,7 @@ async function createChromeFixture( page ) {
 				characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 			},
 			gameplay: {
+				levelCap,
 				localGid: 1,
 				inventory: [],
 				inventorySlotCount: 45,
@@ -111,7 +86,7 @@ async function createChromeFixture( page ) {
 		};
 		chromeFixture.draw();
 		ui.event( { kind: "activate", id: "open-window:System" } );
-	} );
+	}, configuredLevelCap() );
 }
 
 test( "mission shared chrome uses resident retail artwork and bitmap text", { timeout: 60000 }, async () => {
@@ -159,14 +134,16 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			0,
 			"placeholder menu strip stays out of the persistent HUD"
 		);
-		const rect = await page.locator( '[data-ui-id="logout"]' ).boundingBox(),
+		const restart = page.locator( '[data-ui-id="system-restart"]' ),
+			rect = await restart.boundingBox(),
+			caption = await restart.getAttribute( "aria-label" ) ?? await restart.textContent(),
 			screenshot = (await page.screenshot()).toString( "base64" );
-		const pixels = await page.evaluate( async ( { rect, screenshot } ) => {
+		const pixels = await page.evaluate( async ( { rect, screenshot, caption } ) => {
 			const load = async path => (await import( "/tests/browser/published-bitmap.mjs" )).publishedBitmap( path );
 			const atlas = await (await fetch( "/assets/fonts/native-ui-font-atlas.json" )).json(),
 				font = atlas.fonts["0"];
 			const [skin, mask, capture] = await Promise.all( [
-				load( "/assets/images/Media_extracted/interface/ifcommon/com_button.texture" ),
+				load( "/assets/images/Media_extracted/interface/system/sys_button.texture" ),
 				load( atlas.image ),
 				load( "data:image/png;base64," + screenshot )
 			] );
@@ -174,7 +151,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			ctx.drawImage( skin, 0, 0, rect.width, rect.height );
 			const glyphCanvas = new OffscreenCanvas( rect.width, rect.height ),
 				gctx = glyphCanvas.getContext( "2d" ),
-				glyphs = Array.from( "Sign out", c => font.glyphs[c.codePointAt( 0 )] );
+				glyphs = Array.from( caption, c => font.glyphs[c.codePointAt( 0 )] );
 			let x = Math.floor( (rect.width - glyphs.reduce( ( n, g ) => n + g.advanceX, 0 )) / 2 );
 			const baseline = Math.floor( (24 - font.recordHeight - 5) / 2 ) + font.ascent;
 			for ( const g of glyphs ) {
@@ -209,12 +186,12 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			mask.close();
 			capture.close();
 			return { max, mean: total / a.length, pixels: a.length / 4 };
-		}, { rect, screenshot } );
+		}, { rect, screenshot, caption } );
 		await writeFile( "temp/artifacts/mission-chrome/pixel-result.json", JSON.stringify( pixels, null, 2 ) );
 		assert.ok( pixels.mean < 1 && pixels.max <= 5, JSON.stringify( pixels ) );
 		const requests = await page.evaluate( () => chromeFixture.requests.length );
 		await page.evaluate( () => {
-			chromeFixture.ui.event( { kind: "hover", id: "logout" } );
+			chromeFixture.ui.event( { kind: "hover", id: "system-restart" } );
 			chromeFixture.draw();
 		} );
 		assert.equal(
@@ -224,16 +201,16 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		);
 		assert.ok(
 			await page.evaluate( () =>
-				chromeFixture.scene.quads.some( q => q.texture.endsWith( "com_button_focus.texture" ) )
+				chromeFixture.scene.quads.some( q => q.texture.endsWith( "sys_button_focus.texture" ) )
 			)
 		);
 		await page.evaluate( () => {
-			chromeFixture.ui.event( { kind: "press", id: "logout" } );
+			chromeFixture.ui.event( { kind: "press", id: "system-restart" } );
 			chromeFixture.draw();
 		} );
 		assert.ok(
 			await page.evaluate( () =>
-				chromeFixture.scene.quads.some( q => q.texture.endsWith( "com_button_press.texture" ) )
+				chromeFixture.scene.quads.some( q => q.texture.endsWith( "sys_button_press.texture" ) )
 			)
 		);
 		await page.evaluate( () => {
@@ -242,12 +219,11 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		} );
 		assert.ok(
 			!await page.evaluate( () =>
-				chromeFixture.scene.quads.some( q =>
-					q.texture.endsWith( "com_button_press.texture" ) && q.rect[2] === 330
-				)
+				chromeFixture.scene.quads.some( q => q.texture.endsWith( "sys_button_press.texture" ) )
 			),
 			"drag-out releases pressed skin"
 		);
+		// 0x3080 types 2 and 3 invite to a party; type 1 asks for a trade and has no option boxes.
 		await page.evaluate( () => {
 			chromeFixture.state.entities = [ {
 				gid: 7,
@@ -260,7 +236,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			} ];
 			chromeFixture.state.gameplay = {
 				...chromeFixture.state.gameplay,
-				social: { invitation: { type: 1, gid: 7 } }
+				social: { invitation: { type: 2, gid: 7 } }
 			};
 			chromeFixture.draw();
 		} );
@@ -281,7 +257,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			height: 24
 		} );
 		assert.equal(
-			await page.locator( '[data-ui-id="logout"]' ).count(),
+			await page.locator( '[data-ui-id="system-restart"]' ).count(),
 			0,
 			"modal removes background input targets"
 		);
@@ -333,7 +309,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		await page.evaluate( () => {
 			chromeFixture.state.gameplay = {
 				...chromeFixture.state.gameplay,
-				social: { invitation: { type: 1, gid: 7 } }
+				social: { invitation: { type: 2, gid: 7 } }
 			};
 			chromeFixture.draw();
 		} );
@@ -357,7 +333,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			return chromeFixture.ui.stats().pending === 0 && chromeFixture.scene.quads.some( q => q.mask );
 		} );
 		await page.screenshot( { path: "temp/artifacts/mission-chrome/hud-1200.png" } );
-		assert.equal( await page.locator( '[data-ui-id="logout"]' ).count(), 0 );
+		assert.equal( await page.locator( '[data-ui-id="system-restart"]' ).count(), 0 );
 		assert.ok(
 			await page.evaluate( () =>
 				chromeFixture.scene.quads.some( q =>
@@ -473,6 +449,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 		const guideCapture = (await page.screenshot()).toString( "base64" );
 		const guidePixels = await page.evaluate( async capture => {
 			const q = chromeFixture.scene.quads.find( q => q.texture.endsWith( "gd_start.texture" ) );
+			const paper = chromeFixture.scene.quads.find( q => q.texture.endsWith( "gd_paper.texture" ) );
 			const load = async p => (await import( "/tests/browser/published-bitmap.mjs" )).publishedBitmap( p );
 			const [native, actual] = await Promise.all( [
 				load( q.texture ),
@@ -494,9 +471,9 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			}
 			native.close();
 			actual.close();
-			return { max, count, position: q.rect.slice( 0, 2 ) };
+			return { max, count, position: [ q.rect[0] - paper.rect[0], q.rect[1] - paper.rect[1] ] };
 		}, guideCapture );
-		assert.deepEqual( guidePixels.position, [ 413, 270 ] );
+		assert.deepEqual( guidePixels.position, [ 30, 47 ], "the picture keeps its place on the paper" );
 		assert.ok( guidePixels.count > 2000 && guidePixels.max <= 2, JSON.stringify( guidePixels ) );
 		await writeFile(
 			"temp/artifacts/mission-chrome/guide-pixel-result.json",
@@ -548,11 +525,19 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			1,
 			"closing does not acknowledge or reopen welcome again"
 		);
-		await page.locator( '[data-ui-id="academy-open"]' ).click();
-		await page.evaluate( () => chromeFixture.guideDraw() );
+		// The icon opens the Academy window; its Matching button opens the board.
+		for ( const id of [ "academy-open", "open-window:Academy Matching" ] ) {
+			await page.waitForFunction( id => {
+				chromeFixture.guideDraw();
+				const control = document.querySelector( '[data-ui-id="' + id + '"]' );
+				return control && !control.disabled;
+			}, id );
+			await page.locator( '[data-ui-id="' + id + '"]' ).click();
+			await page.evaluate( () => chromeFixture.guideDraw() );
+		}
 		assert.deepEqual( await page.evaluate( () => chromeFixture.guideFrames.at( -1 ) ), {
 			opcode: 0x7701,
-			payload: [ 0 ]
+			payload: [ 1 ]
 		} );
 		await page.evaluate( () =>
 			chromeFixture.guideGame.receive( { opcode: 0xb701, payload: Uint8Array.of( 1, 0, 0, 0 ) }, 0 )
@@ -600,8 +585,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			chromeFixture.ui.event( { kind: "drag", id: "guide-drag", dx: 200, dy: 0 } );
 			chromeFixture.guideDraw();
 		} );
-		await page.locator( '[data-ui-id="guide-sidebar"]' ).click();
-		await page.evaluate( () => chromeFixture.guideDraw() );
+		// The index was open when the window closed, and still is.
 		await page.locator( '[data-ui-id="guide-tab:general"]' ).click();
 		await page.evaluate( () => chromeFixture.guideDraw() );
 		await page.locator( '[data-ui-id="guide-group:1000"]' ).click();
