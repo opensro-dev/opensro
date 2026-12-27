@@ -28,6 +28,9 @@ const TESTS = path.join( CLIENT, "tests/browser" );
 const SOURCE_LIST = path.join( TESTS, "source-tests.json" );
 const TEST_SUFFIX = ".test.mjs";
 const HOST = "127.0.0.1";
+// What one file may take before it fails: a browser that hangs must not
+// hold the files after it.
+const FILE_TIMEOUT_MS = 120000;
 
 /*
 ================
@@ -70,7 +73,7 @@ Every file in turn, reported as they run; false when one failed.
 function runFiles( files ) {
 	return new Promise( ( resolve, reject ) => {
 		let passed = true;
-		const events = run( { files, concurrency: 1 } );
+		const events = run( { files, concurrency: 1, timeout: FILE_TIMEOUT_MS } );
 		events.on( "test:fail", () => {
 			passed = false;
 		} );
