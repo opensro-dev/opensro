@@ -11,9 +11,9 @@ table has no such skill (the later uniques' skills, installed by their
 own steps). A codename with two different v1.150 IDs refuses the run.
 
 --later names the server's published textdata. From it only the rows in
-LATER_TIMED_ATTACKS resolve: plain attacks on a timer, which the timer
-lane fires as it is. The later summons and self effects need work of
-their own and stay 0.
+LATER_BOSS_SKILLS resolve: plain attacks on a timer and the summons of
+three bosses at a share of health. The Undine's summons and the later
+self effects need work of their own and stay 0.
 
 The artifact pins its source: the generated header carries the source
 table's SHA256, and the Go loader refuses an artifact whose pin is not
@@ -35,10 +35,15 @@ SKILL_CODE_COLUMN = 3
 # The shard index the client and server both read (skilldata_load.go).
 SKILL_INDEX = "skilldata.txt"
 SKILL_VIRTUAL = "skilldata_virtual.txt"
-# The Forgotten World bosses' timed attacks: (codename prefix, suffix).
-LATER_TIMED_ATTACKS = (
+# The Forgotten World bosses' skills in use: (codename prefix, suffix).
+LATER_BOSS_SKILLS = (
+	# Timed attacks.
 	("MSKILL_GOD_FLAME_COWKING_", "_ATTACK04"),
 	("MSKILL_GOD_TOGUI_TOGUIELDER_", "_ATTACK03"),
+	# Summons at a share of health.
+	("MSKILL_GOD_FLAME_COWKING_", "_ATTACK05"),
+	("MSKILL_GOD_TOGUI_TOGUIELDER_", "_ATTACK04"),
+	("MSKILL_GOD_TOGUI_TOGUICAPTAIN_", "_ATTACK05"),
 )
 
 
@@ -68,7 +73,7 @@ def skill_ids(textdata):
 # ================
 # later_ids
 #
-# The published textdata's IDs for the later bosses' timed attacks. One
+# The published textdata's IDs for the later bosses' skills in use. One
 # that is missing there refuses, so a wrong directory cannot blank a row.
 # ================
 def later_ids(textdata, rows):
@@ -76,7 +81,7 @@ def later_ids(textdata, rows):
 	ids = {}
 	for row, _ in rows:
 		code = row["SkillCodeName"]
-		if any(code.startswith(prefix) and code.endswith(suffix) for prefix, suffix in LATER_TIMED_ATTACKS):
+		if any(code.startswith(prefix) and code.endswith(suffix) for prefix, suffix in LATER_BOSS_SKILLS):
 			ids[code] = published[code]
 	return ids
 

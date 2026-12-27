@@ -10,8 +10,9 @@ carries every row, its skill codename resolved to the v1.150 skill ID
 or 0 where the v1.150 table has no such skill - the later uniques'
 skills arrive with their own steps, and a 0 binding can never fire
 (the selector only matches skills the monster itself carries).
-The Forgotten World bosses' timed attacks already have their skill
-(ai_timed_skills.go); their summons and self effects are #7006.
+The Forgotten World bosses' timed attacks (ai_timed_skills.go) and three
+bosses' summons (ai_health_skills.go) already have their skill; the
+Undine's summons and the self effects are #7006.
 
 This loader is the catalog's only reader: strict, fail-closed, and
 pinned to the source table's SHA256, so a re-export changes the

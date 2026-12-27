@@ -334,7 +334,9 @@ func producibleMonsters(source MonsterSource) (map[uint32]string, error) {
 	}
 	var summoners []uint32
 	for id := range produced {
-		if monster.UniqueSummonPolicy(template.Refs[id].BaseCodename()) != monster.NoSummonPolicy || monster.IsTemplePillar(template.Refs[id].BaseCodename()) {
+		ref := template.Refs[id]
+		if monster.UniqueSummonPolicy(ref.BaseCodename()) != monster.NoSummonPolicy ||
+			monster.IsTemplePillar(ref.BaseCodename()) || monster.CallsHelpers(ref) {
 			summoners = append(summoners, id)
 		}
 	}

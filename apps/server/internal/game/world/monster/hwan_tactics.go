@@ -37,5 +37,5 @@ Adds the quest monsters' default tactics to the summon table.
 ================
 */
 func loadHwanTactics(out map[string][2][]SummonTactics) {
-	loadShardTactics(out, "hwan tactics", hwanTacticsJSON, hwanTacticsRows)
+	loadShardTactics(out, "hwan tactics", hwanTacticsJSON, shardTacticsSource, hwanTacticsRows)
 }
