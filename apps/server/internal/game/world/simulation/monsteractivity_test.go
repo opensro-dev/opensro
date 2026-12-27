@@ -144,9 +144,9 @@ func TestActivityGateReportsGenerationAdvance(t *testing.T) {
 	_, genBefore, _ := ops.Monsters.MoverGeneration(monsterTestDivision, actor.Gid)
 	ops.activity = ops.captureActivity(nil, now+1001)
 	current, _ := ops.Monsters.Mover(monsterTestDivision, actor.Gid)
-	_, gated, handled, generationAdvanced := ops.runActivityGate(monsterTestDivision, &actor, current, now+1001)
-	if !handled || gated.Mode() != monster.MoverPending {
-		t.Fatalf("unobserved actor was not suspended: %v", gated.Mode())
+	_, handled, generationAdvanced := ops.runActivityGate(monsterTestDivision, &actor, &current, now+1001)
+	if !handled || current.Mode() != monster.MoverPending {
+		t.Fatalf("unobserved actor was not suspended: %v", current.Mode())
 	}
 	if !generationAdvanced {
 		t.Fatal("suspension rewrote the row but the gate denied advancing the generation")
@@ -322,7 +322,7 @@ func TestSummonFactoryBindsControllerAndExemptsActivity(t *testing.T) {
 	m.BehaviorDeadlineMs = now + 10000
 	ops.Monsters.CommitMover("summon", child.Gid, m)
 	ops.activity = ops.captureActivity(nil, now+1001)
-	frames, _, handled, _ := ops.runActivityGate("summon", &child, m, now+1001)
+	frames, handled, _ := ops.runActivityGate("summon", &child, &m, now+1001)
 	after, _ := ops.Monsters.Mover("summon", child.Gid)
 	if handled || len(frames) != 0 || after != m {
 		t.Fatal("controlled actor ran unobserved suspension/cadence")

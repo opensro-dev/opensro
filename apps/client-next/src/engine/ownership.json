@@ -666,6 +666,7 @@
     "src/engine/runtime/ui/hud/community-war-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-compact-friends.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-compact-guild-tab.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/community-compact-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-banner.ts": "src/engine/runtime/ui/ui.ts",
