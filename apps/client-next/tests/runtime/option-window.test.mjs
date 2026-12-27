@@ -93,9 +93,9 @@ test("a game list's arrows switch off at its ends", t => {
 });
 
 test("only a character of up to level 19 can wear the beginner's mark", t => {
-	for ( const [level, disabled] of [ [ BEGINNER_LEVEL, false ], [ BEGINNER_LEVEL + 1, true ] ] ) {
+	for ( const level of [ BEGINNER_LEVEL, BEGINNER_LEVEL + 1 ] ) {
 		const { click, starting } = optionWindow( t, level );
 		click( "option-tab:" + GAME );
-		assert.equal( starting( "option-beginner" )[0].disabled, disabled );
+		assert.equal( starting( "option-beginner" )[0].disabled, level > BEGINNER_LEVEL );
 	}
 });
