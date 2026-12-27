@@ -24,8 +24,8 @@ const (
 ================
 TestTimedBossAttacksResolve
 
-The Forgotten World bosses' fourteen timed attacks have their skill, each
-on a one-minute timer. Their summons are ai_health_skills_test.go's.
+The Forgotten World bosses' fourteen timed attacks and fourteen timed self
+effects have their skill, each on a one-minute timer. Their summons are ai_health_skills_test.go's.
 ================
 */
 func TestTimedBossAttacksResolve(t *testing.T) {
@@ -41,8 +41,8 @@ func TestTimedBossAttacksResolve(t *testing.T) {
 			}
 		}
 	}
-	if found != 14 {
-		t.Fatalf("resolved boss attacks = %d, want 14", found)
+	if found != 28 {
+		t.Fatalf("resolved boss skills = %d, want 28", found)
 	}
 	if SkillOnTimer(cowKingOrdinary) || SkillOnTimer(0) {
 		t.Fatal("an ordinary attack is on a timer")

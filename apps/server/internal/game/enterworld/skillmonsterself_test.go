@@ -77,3 +77,88 @@ func TestRocEnrageParsesAsAStackingEffect(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+bossSelfRow
+
+A Forgotten World boss's timed self effect as its skill row holds it: 30 s
+of 30 more physical damage. changes overrides columns, program the program.
+================
+*/
+func bossSelfRow(changes map[int]string, program ...string) string {
+	fields := make([]string, 118)
+	for i := range fields {
+		fields[i] = "0"
+	}
+	for col, value := range map[int]string{0: "1", 1: "34681", 3: "MSKILL_GOD_GHOST_BEAST_A1_ATTACK03", 4: "xxx", 7: "1", 8: "2",
+		13: "1000", 14: "1000", 15: "3500", 19: "1", 21: "100", 26: "1", 50: "255", 51: "255", 66: "100", 68: "3"} {
+		fields[col] = value
+	}
+	for col, value := range changes {
+		fields[col] = value
+	}
+	copy(fields[69:], program)
+	return joinSkillRow(fields)
+}
+
+/*
+================
+TestBossSelfEffectRows
+
+The two shapes parse: an effect on the boss alone and one on its comrades
+too. Any other area, or comrades named without an area, pins nothing.
+================
+*/
+func TestBossSelfEffectRows(t *testing.T) {
+	const (
+		dura = "1685418593"
+		efr  = "6645362"
+		dru  = "6582901"
+	)
+	comrades := map[int]string{22: "1", 23: "1", 27: "1"}
+	alone := SkillMonsterSelfEffect{Pinned: true, Tag: tagTimedDamageRate, First: 30}
+	group := SkillMonsterSelfEffect{Pinned: true, Group: true, Tag: tagTimedDamageRate, First: 10}
+	for name, tc := range map[string]struct {
+		changes map[int]string
+		program []string
+		want    SkillMonsterSelfEffect
+	}{
+		"alone":            {nil, []string{dura, "30000", dru, "30", "0"}, alone},
+		"group":            {comrades, []string{dura, "15000", efr, "1", "7", "100", "4", "0", "1", dru, "10", "0"}, group},
+		"comrades no area": {comrades, []string{dura, "30000", dru, "30", "0"}, SkillMonsterSelfEffect{}},
+		"another shape":    {comrades, []string{dura, "15000", efr, "1", "2", "100", "4", "0", "1", dru, "10", "0"}, SkillMonsterSelfEffect{}},
+		"without itself":   {comrades, []string{dura, "15000", efr, "1", "7", "100", "4", "0", "2", dru, "10", "0"}, SkillMonsterSelfEffect{}},
+	} {
+		row, ok := loadDuplicateRows(t, bossSelfRow(tc.changes, tc.program...)).SkillByID(34681)
+		if !ok || row.MonsterSelfEffect != tc.want {
+			t.Errorf("%s: loaded %v, effect %+v, want %+v", name, ok, row.MonsterSelfEffect, tc.want)
+		}
+	}
+}
+
+/*
+================
+TestShippedBossSelfEffects
+
+The fourteen shipped rows: six strengths of the Togui General, eight of the
+Ghost Beast.
+================
+*/
+func TestShippedBossSelfEffects(t *testing.T) {
+	clientdata.RequireGameDataImport(t, "god")
+	skills := NewTextdataSkills(gamedatatest.TextdataDir(t))
+	check := func(id, first, lasts uint32, group bool) {
+		row, ok := skills.SkillByID(id)
+		want := SkillMonsterSelfEffect{Pinned: true, Group: group, Tag: tagTimedDamageRate, First: first}
+		if !ok || row.MonsterSelfEffect != want || row.EffectDurationMs != lasts || !row.TimingPinned {
+			t.Errorf("%d: loaded %v, %+v for %d ms", id, ok, row.MonsterSelfEffect, row.EffectDurationMs)
+		}
+	}
+	for id := uint32(35437); id <= 35442; id++ {
+		check(id, 10, 15000, true)
+	}
+	for _, id := range []uint32{34681, 35987, 35988, 35989, 35990, 35991, 35992, 35993} {
+		check(id, 30, 30000, false)
+	}
+}

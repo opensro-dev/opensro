@@ -11,9 +11,9 @@ table has no such skill (the later uniques' skills, installed by their
 own steps). A codename with two different v1.150 IDs refuses the run.
 
 --later names the server's published textdata. From it only the rows in
-LATER_BOSS_SKILLS resolve: plain attacks on a timer and the summons of
-three bosses at a share of health. The Undine's summons and the later
-self effects need work of their own and stay 0.
+LATER_BOSS_SKILLS resolve: attacks and self effects on a timer, and the
+summons of three bosses at a share of health. The Undine's summons are left
+out on purpose: her helpers have as much health as she has. They stay 0.
 
 The artifact pins its source: the generated header carries the source
 table's SHA256, and the Go loader refuses an artifact whose pin is not
@@ -40,6 +40,9 @@ LATER_BOSS_SKILLS = (
 	# Timed attacks.
 	("MSKILL_GOD_FLAME_COWKING_", "_ATTACK04"),
 	("MSKILL_GOD_TOGUI_TOGUIELDER_", "_ATTACK03"),
+	# Self effects on a timer.
+	("MSKILL_GOD_TOGUI_TOGUIGENERAL_", "_ATTACK04"),
+	("MSKILL_GOD_GHOST_BEAST_", "_ATTACK03"),
 	# Summons at a share of health.
 	("MSKILL_GOD_FLAME_COWKING_", "_ATTACK05"),
 	("MSKILL_GOD_TOGUI_TOGUIELDER_", "_ATTACK04"),

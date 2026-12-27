@@ -70,7 +70,7 @@ func (rt *Runtime) MonsterAttackPlan(instance monster.Instance, requestedSkillID
 			if !valid || duration == 0 || row.CoolTimeMs == 0 {
 				return zero, false
 			}
-			return simulation.MonsterAttackPlan{SkillID: row.ID, SelfEffect: true, CooldownMs: int64(row.CooldownDurationMs((monsterAbnormalContext{rt}).Param(instance, actionSpeedParameter))), ActionLifecycleMs: int64(duration)}, true
+			return simulation.MonsterAttackPlan{SkillID: row.ID, SelfEffect: true, Reach: rt.monsterActionReach(instance, row), CooldownMs: int64(row.CooldownDurationMs((monsterAbnormalContext{rt}).Param(instance, actionSpeedParameter))), ActionLifecycleMs: int64(duration)}, true
 		}
 		if exists && row.Summon.Present {
 			duration, valid := row.ActionLifecycleMs()
@@ -196,11 +196,12 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 		return result
 	} else {
 		instance.SelfEffects = live.SelfEffects
+		instance.TargetEffects = live.TargetEffects
 		instance.Abnormal = live.Abnormal
 	}
 	if release != nil {
 		if row, exists := rt.deps.SkillData().SkillByID(skillID); exists && row.MonsterSelfEffect.Pinned {
-			return rt.releaseMonsterSelfEffect(divisionID, instance, row, nowMs, release)
+			return rt.releaseMonsterSelfEffect(divisionID, instance, targetGid, row, nowMs, release)
 		}
 	}
 	skill, ok := rt.deps.SkillData().SkillByID(skillID)
@@ -301,7 +302,7 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 		if !exists {
 			return result
 		}
-		spacing, valid := rt.monsterToPlayerCombatSpacing(instance, snapshot, 0)
+		spacing, valid := rt.monsterToPlayerCombatSpacing(instance, snapshot, rt.monsterActionReach(instance, skill))
 		pose := mover.LivePoseAt(nowMs, nil)
 		if !valid || !spacing.Contains(simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, rt.liveSpawn(simulation.WorldKey(divisionID, snapshot.Name), snapshot, nowMs)) {
 			result.Refusal = simulation.MonsterAttackApproachRequired
@@ -310,7 +311,7 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 		if skill.ActionCastingTimeMs > 0 {
 			return rt.prepareMonsterCast(divisionID, instance, monsterCastRecipient{snapshot, enterworld.ObjectIDForCharacter(snapshot)}, skill, nowMs)
 		}
-		return rt.releaseMonsterSelfEffect(divisionID, instance, skill, nowMs, nil)
+		return rt.releaseMonsterSelfEffect(divisionID, instance, targetGid, skill, nowMs, nil)
 	}
 	// The mob target checks refuse a player whose stone instance stands
 	// (char+0xC44). Only the command path asks here: the native checks are
