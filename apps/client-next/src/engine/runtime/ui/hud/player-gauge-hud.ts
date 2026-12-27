@@ -96,7 +96,7 @@ export interface PlayerGaugeHudDeps {
 	petLayoutCache: ReturnType<
 		typeof createRetainedLayout<{ quads: UiQuad[]; controls: UiControl[]; blocks: UiRect[]; paths: string[]; }>
 	>;
-	experimental: { state(): { saved: { petClickOpensWindow: boolean; statsPageInFront: boolean; }; }; };
+	experimental: { state(): { saved: { petClickOpensWindow: boolean; }; }; };
 	hudCopy: ( key: string ) => string;
 	iconPath: ( value: string | undefined ) => string | null;
 	skillsOf: ( catalog: readonly SkillMetadata[] | undefined ) => SkillLookup;
@@ -495,7 +495,6 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			"ability-details",
 			hudCopy( "UIIT_STT_CHARACTER_ABILITY_VIEW_OFF" ) || "See/hide major ability"
 		);
-		if ( !experimental.state().saved.statsPageInFront ) drawAbilities( drawFrame, view, px, py, p );
 		// 6B5150: GDR_PMI_PK shows while any PK counter is non-zero.
 		const pkTip = game?.pkStatus && pkStatusTooltip( game.pkStatus, hudCopy );
 		if ( pkTip && p.GDR_PMI_PK ) {
@@ -651,7 +650,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 
 	How far the pet panel sits from its native place. Natively the open
 	stats page and the pet panel share the same corner and the panel covers
-	the page's first rows. Port-only (Experimental statsPageInFront): the
+	the page's first rows. Port-only (BR-261226-1139-508C): the
 	panel stands right of the page for as long as the page is open, clear of
 	the party board and the chat under it. Where the screen or the minimap
 	leaves no room for that, it stands below the page, over the party board.
@@ -666,7 +665,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		bottom: number
 	): readonly [number, number] {
 		const stats = player.GDR_PMI_STA_CINFOBG;
-		if ( !abilityDetails || !stats || !experimental.state().saved.statsPageInFront ) return NO_SHIFT;
+		if ( !abilityDetails || !stats ) return NO_SHIFT;
 		const page = authoredRect( stats, root[0], root[1] ), pet = authoredRect( petPanel, root[0], root[1] );
 		const beside = Math.max( root[0] + root[RECT_WIDTH], page[0] + page[RECT_WIDTH] ) + PET_STATS_GAP;
 		const below = page[1] + page[RECT_HEIGHT] + PET_STATS_GAP;
@@ -771,7 +770,6 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				pressed,
 				focus,
 				abilityDetails,
-				experimental.state().saved.statsPageInFront,
 				options.hpWarning,
 				options.mpWarning,
 				warning ? Math.floor( now / CAUTION_FRAME_MS ) % CAUTION_FRAME_COUNT : -1,
@@ -819,7 +817,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			null;
 		view.pet = pet;
 		view.statsPage = null;
-		if ( abilityDetails && experimental.state().saved.statsPageInFront && playerLayout && playerRoot ) {
+		if ( abilityDetails && playerLayout && playerRoot ) {
 			const [left, top] = playerRoot.rect;
 			view.statsPage = frame => drawAbilities( frame, view, left, top, playerLayout );
 		}
