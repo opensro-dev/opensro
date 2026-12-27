@@ -288,6 +288,14 @@ func (s *MonsterState) consumeConditionalTimer(division string, gid uint32, skil
 	state.instances.setTimerLast(gid, last)
 }
 
+/*
+================
+InstallMonsterSelfEffect
+
+A self buff the AI table chose. One at a share of health owns its entry's
+slot, once; one on a timer takes a free slot each time it comes.
+================
+*/
 func (s *MonsterState) InstallMonsterSelfEffect(division string, gid uint32, effect monster.SelfEffect, now int64) bool {
 	if effect.Token == 0 || effect.SkillID == 0 || effect.UntilMs <= now {
 		return false
@@ -303,20 +311,57 @@ func (s *MonsterState) InstallMonsterSelfEffect(division string, gid uint32, eff
 	if i.CurrentHP == 0 || i.Motion.StateAt(now) != 0 {
 		return false
 	}
-	// A consumed conditional can install only its own default skill once.
-	slot := -1
-	for n, c := range i.Nest.ConditionalSkills {
-		if c.SkillID == effect.SkillID && i.ConditionalUsed&(1<<n) != 0 {
-			slot = n
-			break
-		}
+	slot := conditionalEffectSlot(&i, effect.SkillID)
+	if slot < 0 && monster.SkillOnTimer(effect.SkillID) && skillCarried(i.Ref.DefaultSkillIDs[:], effect.SkillID) {
+		slot = freeEffectSlot(&i, effect.SkillID)
 	}
-	if slot < 0 || i.SelfEffects[slot].Token != 0 {
+	if slot < 0 {
 		return false
 	}
 	i.SelfEffects[slot] = effect
 	state.instances.set(gid, i)
 	return true
+}
+
+/*
+================
+conditionalEffectSlot
+
+The slot of the spent health entry that names the skill, or -1. A consumed
+conditional can install only its own default skill, once.
+================
+*/
+func conditionalEffectSlot(i *monster.Instance, skill uint32) int {
+	for n, c := range i.Nest.ConditionalSkills {
+		if c.SkillID == skill && i.ConditionalUsed&(1<<n) != 0 && i.SelfEffects[n].Token == 0 {
+			return n
+		}
+	}
+	return -1
+}
+
+/*
+================
+freeEffectSlot
+
+A self-effect slot no conditional entry owns, or -1: none is free, the
+monster already carries the skill, or its create row is full.
+================
+*/
+func freeEffectSlot(i *monster.Instance, skill uint32) int {
+	if spawnEffectCount(*i) >= maxMonsterSpawnSkills {
+		return -1
+	}
+	slot := -1
+	for n, e := range i.SelfEffects {
+		if e.Token != 0 && e.SkillID == skill {
+			return -1
+		}
+		if slot < 0 && e.Token == 0 && i.Nest.ConditionalSkills[n].SkillID == 0 {
+			slot = n
+		}
+	}
+	return slot
 }
 
 /*
@@ -341,18 +386,10 @@ func (s *MonsterState) InstallMonsterStackingEffect(division string, gid uint32,
 		return false
 	}
 	i := state.instances.hotValue(gid, r)
-	if i.CurrentHP == 0 || spawnEffectCount(i) >= maxMonsterSpawnSkills {
+	if i.CurrentHP == 0 {
 		return false
 	}
-	slot := -1
-	for n, e := range i.SelfEffects {
-		if e.Token != 0 && e.SkillID == effect.SkillID {
-			return false
-		}
-		if slot < 0 && e.Token == 0 && i.Nest.ConditionalSkills[n].SkillID == 0 {
-			slot = n
-		}
-	}
+	slot := freeEffectSlot(&i, effect.SkillID)
 	if slot < 0 {
 		return false
 	}
