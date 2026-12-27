@@ -418,7 +418,7 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 			return false;
 		}
 		syncClaim();
-		const origin = deps.extendedOrigin( frame.w, frame.h, header, false );
+		const origin = deps.extendedOrigin( frame.w, frame.h, header, false, barExtent( layout )[1] );
 		view.localQuickslots = localRows();
 		drawBar( frame, view, layout, origin, false );
 		if ( !record.second.enabled ) return true;
