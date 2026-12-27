@@ -11,6 +11,7 @@ into blue-count rarity tier and affix category flags.
 
 ===========================================================================
 */
+import { PET_GEAR_FILTER_COPY } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { isPetGearRef, PET_GEAR_REF_FIRST } from "./inventory-item";
 
 // Basic filter masks: D1-D10, slots, seals.
@@ -247,15 +248,32 @@ export function matchesPetGearFilter( refObjId: number, tint: number, filter: Pe
 
 /*
 ================
-petGearFilterSummary
+summaryEnglish
 
-Short one-line summary for the Experimental window row.
+The summary's English words when the caller has no text lookup of its
+own (the Experimental row).
 ================
 */
-export function petGearFilterSummary( filter: PetGearFilter ): string {
+function summaryEnglish( key: string ): string {
+	return (PET_GEAR_FILTER_COPY as Record<string, string>)[key] ?? key;
+}
+
+/*
+================
+petGearFilterSummary
+
+Short one-line summary of a filter: the window's Active tooltip and the
+Experimental row. copy names the words, so the window can show them in
+the player's language.
+================
+*/
+export function petGearFilterSummary(
+	filter: PetGearFilter,
+	copy: ( key: string ) => string = summaryEnglish
+): string {
 	const parts: string[] = [];
 	if ( filter.degrees !== PET_GEAR_DEGREE_ALL ) {
-		if ( filter.degrees === 0 ) parts.push( "No degrees" );
+		if ( filter.degrees === 0 ) parts.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_NO_DEGREES" ) );
 		else {
 			const picked: number[] = [];
 			for ( let d = 1; d <= 10; d++ ) {
@@ -270,39 +288,69 @@ export function petGearFilterSummary( filter: PetGearFilter ): string {
 	}
 	if ( filter.slots !== PET_GEAR_SLOT_ALL ) {
 		const names: string[] = [];
-		if ( filter.slots & PET_GEAR_SLOT_COLLAR ) names.push( "Collar" );
-		if ( filter.slots & PET_GEAR_SLOT_HARNESS ) names.push( "Harness" );
-		if ( filter.slots & PET_GEAR_SLOT_CHARM ) names.push( "Charm" );
-		parts.push( names.length ? names.join( "/" ) : "No slots" );
+		if ( filter.slots & PET_GEAR_SLOT_COLLAR ) names.push( copy( "UIIT_PORT_PET_FILTER_COLLAR" ) );
+		if ( filter.slots & PET_GEAR_SLOT_HARNESS ) names.push( copy( "UIIT_PORT_PET_FILTER_HARNESS" ) );
+		if ( filter.slots & PET_GEAR_SLOT_CHARM ) names.push( copy( "UIIT_PORT_PET_FILTER_CHARM" ) );
+		parts.push(
+			names.length ? names.join( "/" ) : copy( "UIIT_PORT_PET_FILTER_SUMMARY_NO_SLOTS" )
+		);
 	}
 	if ( filter.seals !== PET_GEAR_SEAL_ALL ) {
 		const names: string[] = [];
-		if ( filter.seals & PET_GEAR_SEAL_NORMAL ) names.push( "Normal" );
-		if ( filter.seals & PET_GEAR_SEAL_STAR ) names.push( "SoS" );
-		if ( filter.seals & PET_GEAR_SEAL_MOON ) names.push( "SoM" );
-		if ( filter.seals & PET_GEAR_SEAL_SUN ) names.push( "SoSun" );
-		parts.push( names.length ? names.join( "/" ) : "No seals" );
+		if ( filter.seals & PET_GEAR_SEAL_NORMAL ) names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_SEAL_NORMAL" ) );
+		if ( filter.seals & PET_GEAR_SEAL_STAR ) names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_SEAL_STAR" ) );
+		if ( filter.seals & PET_GEAR_SEAL_MOON ) names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_SEAL_MOON" ) );
+		if ( filter.seals & PET_GEAR_SEAL_SUN ) names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_SEAL_SUN" ) );
+		parts.push(
+			names.length ? names.join( "/" ) : copy( "UIIT_PORT_PET_FILTER_SUMMARY_NO_SEALS" )
+		);
 	}
 	if ( filter.rarities !== PET_GEAR_RARITY_ALL ) {
 		const names: string[] = [];
-		if ( filter.rarities & PET_GEAR_RARITY_NORMAL ) names.push( "0B" );
-		if ( filter.rarities & PET_GEAR_RARITY_MAGIC ) names.push( "Magic" );
-		if ( filter.rarities & PET_GEAR_RARITY_RARE ) names.push( "Rare" );
-		if ( filter.rarities & PET_GEAR_RARITY_HIGH_RARE ) names.push( "5-6B" );
-		parts.push( names.length ? names.join( "/" ) : "No blues" );
+		if ( filter.rarities & PET_GEAR_RARITY_NORMAL ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_RARITY_NORMAL" ) );
+		}
+		if ( filter.rarities & PET_GEAR_RARITY_MAGIC ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_RARITY_MAGIC" ) );
+		}
+		if ( filter.rarities & PET_GEAR_RARITY_RARE ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_RARITY_RARE" ) );
+		}
+		if ( filter.rarities & PET_GEAR_RARITY_HIGH_RARE ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_RARITY_HIGH" ) );
+		}
+		parts.push(
+			names.length ? names.join( "/" ) : copy( "UIIT_PORT_PET_FILTER_SUMMARY_NO_BLUES" )
+		);
 	}
 	if ( filter.affixCategories !== 0 ) {
 		const names: string[] = [];
-		if ( filter.affixCategories & PET_GEAR_AFFIX_OFFENSE ) names.push( "Off" );
-		if ( filter.affixCategories & PET_GEAR_AFFIX_DEFENSE ) names.push( "Def" );
-		if ( filter.affixCategories & PET_GEAR_AFFIX_SPEED ) names.push( "Spd" );
-		if ( filter.affixCategories & PET_GEAR_AFFIX_UTILITY ) names.push( "Util" );
-		if ( filter.affixCategories & PET_GEAR_AFFIX_PROC ) names.push( "Proc" );
-		if ( filter.affixCategories & PET_GEAR_AFFIX_SKILLS ) names.push( "Skl" );
-		parts.push( (filter.affixMatchMode === "all" ? "All:" : "Any:") + names.join( "+" ) );
+		if ( filter.affixCategories & PET_GEAR_AFFIX_OFFENSE ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_OFFENSE" ) );
+		}
+		if ( filter.affixCategories & PET_GEAR_AFFIX_DEFENSE ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_DEFENSE" ) );
+		}
+		if ( filter.affixCategories & PET_GEAR_AFFIX_SPEED ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_SPEED" ) );
+		}
+		if ( filter.affixCategories & PET_GEAR_AFFIX_UTILITY ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_UTILITY" ) );
+		}
+		if ( filter.affixCategories & PET_GEAR_AFFIX_PROC ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_PROC" ) );
+		}
+		if ( filter.affixCategories & PET_GEAR_AFFIX_SKILLS ) {
+			names.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_SKILLS" ) );
+		}
+		parts.push(
+			(filter.affixMatchMode === "all" ?
+				copy( "UIIT_PORT_PET_FILTER_SUMMARY_ALL" ) :
+				copy( "UIIT_PORT_PET_FILTER_SUMMARY_ANY" )) + names.join( "+" )
+		);
 	}
-	if ( filter.alwaysPickSealed ) parts.push( "+Sealed" );
-	return parts.length ? parts.join( " · " ) : "All degrees, slots, seals & blues";
+	if ( filter.alwaysPickSealed ) parts.push( copy( "UIIT_PORT_PET_FILTER_SUMMARY_SEALED" ) );
+	return parts.length ? parts.join( " · " ) : copy( "UIIT_PORT_PET_FILTER_SUMMARY_EMPTY" );
 }
 
 /*

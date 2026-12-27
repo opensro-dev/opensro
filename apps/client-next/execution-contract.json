@@ -620,6 +620,12 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/foundation/gameplay/pet-gear-filter.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"],
+			"reason": "The filter's one-line summary takes the HUD's text lookup for its words when the window draws its Active tooltip."
+		},
+		{
 			"consumer": "src/engine/foundation/ui/chat-panel-copy.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
