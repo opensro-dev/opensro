@@ -16,12 +16,11 @@ them). The files run one after another: each opens its own Chrome.
 
 ===========================================================================
 */
-import { run } from "node:test";
-import { spec } from "node:test/reporters";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { runTestFiles } from "./lib/run-test-files.mjs";
 
 const CLIENT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
 const TESTS = path.join( CLIENT, "tests/browser" );
@@ -63,30 +62,12 @@ async function startServer() {
 	return server;
 }
 
-/*
-================
-runFiles
-
-Every file in turn, reported as they run; false when one failed.
-================
-*/
-function runFiles( files ) {
-	return new Promise( ( resolve, reject ) => {
-		let passed = true;
-		const events = run( { files, concurrency: 1, timeout: FILE_TIMEOUT_MS } );
-		events.on( "test:fail", () => {
-			passed = false;
-		} );
-		events.on( "error", reject );
-		const report = events.compose( spec );
-		report.on( "end", () => resolve( passed ) );
-		report.pipe( process.stdout );
-	} );
-}
-
 const files = testFiles( process.argv.slice( 2 ) ), server = await startServer();
 try {
-	if ( !await runFiles( files ) ) process.exitCode = 1;
+	const failed = await runTestFiles( files, FILE_TIMEOUT_MS );
+	for ( const { name, reason } of failed ) console.error( `FAILED ${name}: ${reason}` );
+	console.log( `browser tests: ${files.length - failed.length} of ${files.length} files passed` );
+	if ( failed.length ) process.exitCode = 1;
 } finally {
 	await server.close();
 }
