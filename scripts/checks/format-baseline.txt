@@ -13,7 +13,6 @@ scripts/build/world/jmx/JMXVMAPO1001.mjs
 scripts/build/world/jmx/JMXVMAPT1001.mjs
 scripts/build/world/jmx/JMXVOBJI1000.mjs
 scripts/build/world/jmx/index.mjs
-scripts/build/world/maploader/selectTerrainTileTextureId.mjs
 scripts/build/world/navmesh/buildRegionNavmeshData.mjs
 scripts/build/world/navmesh/parseNavmesh.mjs
 scripts/build/world/sworld/deriveTitleTerrainSectorCoverage.mjs
