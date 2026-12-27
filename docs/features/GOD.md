@@ -147,6 +147,7 @@ The entry slice's rules are:
 | Pillar landing | Native: the 300-unit banded ring around the killer; a blocked walk drops the rarity-0 pillar |
 | Pillar summon timing | Native: the only skill is a death skill, cast once in the dead state; nothing while alive |
 | Hole location rule | Native: anywhere in the normal world outside an instance world; no party check on use |
+| Gate place | Port choice: 20 to 100 from the user on each axis, where a straight walk arrives; the user's own spot when eight tries find none |
 | Gate access | Native: only the character who used the Hole, no party; other clients never show it |
 | Gate lifetime | Until its destination layer closes |
 | Layer lifetime | Authored two-hour deadline and ten-minute empty-remain interval |
