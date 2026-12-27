@@ -320,6 +320,7 @@ var catalogueExempt = map[string]string{
 	"SRO_MALL_EXTRA_GOODS":                     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_CATEGORIES":                      "the Item Mall's categories and listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_ALCHEMY_STONE_CHECK_FIRST":            "when a misplaced stone is refused at runtime; alchemy.json publishes the rates, not the outcome rule",
+	"SRO_STARTER_PREMIUM":                      "a new character's running premium in the GameWorld; the catalogue publishes no grants",
 	"SRO_SKIN_CHANGE_RULES":                    "a skin scroll's use and a new character's bag in the GameWorld; the catalogue publishes neither",
 
 	"SRO_GEAR_EXCHANGE":            "a town trader's talk service at runtime; the catalogue publishes no NPC talk rows",

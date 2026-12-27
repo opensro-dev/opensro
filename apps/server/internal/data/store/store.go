@@ -436,6 +436,9 @@ type Store struct {
 	// characterEventSink is the installed lifecycle observer
 	// (SetCharacterEventSink); nil records nothing.
 	characterEventSink func(CharacterEvent)
+	// creationGift is the port-only gift a new character starts with
+	// (SetCreationGift); nil gives nothing.
+	creationGift func(*domain.Character)
 	// goldChangeSink is the installed committed-gold observer
 	// (SetGoldChangeSink, gold_sink.go); nil records nothing.
 	goldChangeSink func([]GoldChange)

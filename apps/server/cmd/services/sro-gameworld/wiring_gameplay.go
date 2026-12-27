@@ -568,6 +568,9 @@ func newGameplayPlane(
 	deps.AvatarMagicOptions = items.AvatarMagicOptions
 	items.Ground.Restore(authorityStore.GroundSnapshotForRestore())
 	authorityStore.AttachGround(items.Ground)
+	if action.StarterPremiumFromEnv() {
+		authorityStore.SetCreationGift(items.GrantStarterPremium)
+	}
 
 	logAuthorityReady(authorityStore, deps)
 	appendGroundObjectRows(deps, items)

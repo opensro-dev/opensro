@@ -80,6 +80,24 @@ func (s *Store) SetCharacterEventSink(sink func(CharacterEvent)) {
 
 /*
 ================
+SetCreationGift
+
+SetCreationGift installs what a new character's record is handed after the
+creation seeds (port-only, SRO_STARTER_PREMIUM). It comes from the item lane,
+which is built after the store, so it is installed at composition and not an
+option. The gift runs under the store lock on a record nothing else sees yet:
+it must only write that record and never call back into the store. Nil, the
+default, gives nothing.
+================
+*/
+func (s *Store) SetCreationGift(gift func(*domain.Character)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.creationGift = gift
+}
+
+/*
+================
 noteCharacterEventLocked
 
 noteCharacterEventLocked reports one committed fact to the sink. The
@@ -262,6 +280,9 @@ func (s *Store) CreateCharacter(divisionID, accountID string, c *domain.Characte
 	// raise leaves a caller-stamped larger capacity alone.
 	if s.inventoryPages {
 		c.RaiseInventoryFloor(domain.InventoryPagesBase)
+	}
+	if s.creationGift != nil && !c.RuntimeOnly {
+		s.creationGift(c)
 	}
 	id := s.meta.NextCharID[divisionID]
 	if id < 1 {
