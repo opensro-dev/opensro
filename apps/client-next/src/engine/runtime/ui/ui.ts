@@ -207,7 +207,7 @@ import {
 import { createGmHelper, GM_HELPER_HEIGHT, GM_HELPER_ROWS, GM_HELPER_ROW_HEIGHT } from "./hud/gm-helper";
 import type { GmCatalog } from "@/engine/foundation/gameplay/gm-command";
 import { gmLocalCommand } from "@/engine/foundation/gameplay/gm-local-commands";
-import { drawSkillsWindow, SKILL_BOARD_ROWS, type SkillsPaint } from "./hud/skills-window";
+import { drawSkillsWindow, scrollSkillsWindow, type SkillsPaint } from "./hud/skills-window";
 import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundation/gameplay/academy";
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
@@ -11053,40 +11053,22 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if (
-				event.kind === "drag" &&
-				(event.id === "skill-scroll-thumb" && panel === "Skills" ||
-					event.id === "quest-scroll-thumb" && panel === "Quests")
-			) {
-				const prefix = panel === "Skills" ? "skill-scroll" : "quest-scroll",
-					up = controls.find( c => c.id === prefix + "-up" ),
-					down = controls.find( c => c.id === prefix + "-down" );
+			if ( (panel === "Skills" || withdrawal.active()) && !withdrawal.confirming() ) {
+				const next = scrollSkillsWindow( event, controls, hud.data()?.skillUi, selectedMastery, skillScroll );
+				if ( next !== null ) {
+					skillScroll = next;
+					dirty = true;
+					return;
+				}
+			}
+			if ( event.kind === "drag" && event.id === "quest-scroll-thumb" && panel === "Quests" ) {
+				const up = controls.find( c => c.id === "quest-scroll-up" ),
+					down = controls.find( c => c.id === "quest-scroll-down" );
 				if ( up && down ) {
-					const travel = Math.max( 1, down.rect[1] - up.rect[1] - 32 );
-					if ( panel === "Skills" ) {
-						const range = Math.max(
-							0,
-							(hud.data()?.skillUi.groups.filter( g => g.mastery === selectedMastery ).length ?? 0) -
-								SKILL_BOARD_ROWS
-						);
-						skillScroll = Math.max( 0, Math.min( range, skillScroll + event.dy * range / travel ) );
-					} else questList?.dragScroll( event.dy * (questList.maxScroll()) / travel );
+					const travel = Math.max( 1, down.rect[1] - up.rect[1] - up.rect[3] - down.rect[3] );
+					questList?.dragScroll( event.dy * questList.maxScroll() / travel );
 				}
 				dirty = true;
-				return;
-			}
-			if ( event.kind === "scroll" && (panel === "Skills" || panel === "Quests") ) {
-				const prefix = panel === "Skills" ? "skill-scroll" : "quest-scroll",
-					up = controls.find( c => c.id === prefix + "-up" ),
-					down = controls.find( c => c.id === prefix + "-down" );
-				if (
-					up && down && event.x >= up.rect[0] - 342 && event.x <= up.rect[0] + 16 && event.y >= up.rect[1] &&
-					event.y <= down.rect[1] + 16
-				) {
-					if ( panel === "Skills" ) skillScroll = Math.max( 0, skillScroll + Math.sign( event.delta ) );
-					else questList?.scrollBy( Math.sign( event.delta ) );
-					dirty = true;
-				}
 				return;
 			}
 			if ( event.kind === "drag" && event.id === "fortress-map-pan" && panel === FORTRESS_MAP_PANEL ) {
