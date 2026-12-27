@@ -67,11 +67,6 @@ const (
 	// questGateRecallPoint is row kind 0: the last recall point.
 	questGateRecallPoint uint8 = 0
 
-	// The reference quest handlers place the gate 20 to 100 from the
-	// fallen boss on each horizontal axis, facing a random direction.
-	questGateOffsetMin  = 20.0
-	questGateOffsetSpan = 80.0
-
 	// errCodeGateMoveFailed is the low byte the reference case 3 answers
 	// when the resolved point cannot be entered (its move failure).
 	errCodeGateMoveFailed uint8 = 0x03
@@ -192,7 +187,8 @@ type questGateBook struct {
 SpawnQuestExitGate
 
 Raises the exit gate in a world beside the point a boss fell: 20 to 100
-along each horizontal axis, a random heading, the height of the fall.
+along each horizontal axis where the fall can be walked from (gateSpot), a
+random heading.
 False when the data lacks the gate or the gid band is full.
 ================
 */
@@ -230,19 +226,16 @@ func (rt *Runtime) spawnOffsetGate(gate questGate) (uint32, bool) {
 		return 0, false
 	}
 	book := &rt.questGates
-	book.mu.Lock()
-	defer book.mu.Unlock()
 	roll := book.roll
 	if roll == nil {
 		roll = rand.Float64
 	}
-	if len(book.byGID) >= questGateGIDSpan {
-		return 0, false
-	}
-	gate.spawn.X += roll()*questGateOffsetSpan + questGateOffsetMin
-	gate.spawn.Z += roll()*questGateOffsetSpan + questGateOffsetMin
+	// The walk test asks the world, so it runs before the book is locked.
+	gate.spawn = rt.gateSpot(gate.owner, gate.spawn, roll)
 	gate.spawn.Angle = uint16(roll() * 65536)
 	gate.rows = []uint8{questGateRecallPoint}
+	book.mu.Lock()
+	defer book.mu.Unlock()
 	return book.add(gate)
 }
 

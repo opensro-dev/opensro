@@ -386,6 +386,122 @@ func TestLegPlanConditionalSpentOnlyAtCommit(t *testing.T) {
 
 /*
 ================
+TestLegPlanTimerStartsAtCommit
+
+A timer's first check only starts it, and the planned step records that
+start like a fire: a dropped plan starts nothing, a landed one does. A boss
+planned on the pool then uses his timed attack once a minute, not never.
+================
+*/
+func TestLegPlanTimerStartsAtCommit(t *testing.T) {
+	const timed, stepMs, minuteMs = 35768, 1000, 60000
+	ops, actor := monsterLegFixture(t, aggressiveTactics())
+	ops.Monsters.mu.Lock()
+	pop := ops.Monsters.populationForObject(monsterTestDivision, actor.Gid)
+	row := pop.instances.get(actor.Gid)
+	row.Ref.DefaultSkillIDs = [10]uint32{timed}
+	pop.instances.set(actor.Gid, row)
+	ops.Monsters.mu.Unlock()
+	probe := func(nowMs int64, land bool) bool {
+		mover, gen, ok := ops.Monsters.MoverGeneration(monsterTestDivision, actor.Gid)
+		if !ok {
+			t.Fatal("fixture actor has no mover row")
+		}
+		planOps := *ops
+		planOps.plan = &legPlan{actor: behaviorActorSnapshot{instance: actor, mover: mover, moverGen: gen, ok: true}}
+		skill, selected := planOps.selectStepConditionalSkill(monsterTestDivision, actor.Gid, nowMs)
+		if again, repeated := planOps.selectStepConditionalSkill(monsterTestDivision, actor.Gid, nowMs); repeated {
+			t.Fatalf("one step selected %d twice", again)
+		}
+		if land {
+			ops.commitLegPlan(legBatchWork{division: monsterTestDivision, push: &fakePusher{}, nowMs: nowMs}, planOps.plan, &legStats{})
+		}
+		return selected && skill == timed
+	}
+	if probe(stepMs, false) || timerLastFor(ops.Monsters, monsterTestDivision, actor.Gid)[0] != 0 {
+		t.Fatal("a dropped plan started the timer")
+	}
+	fires := []int64{}
+	for now := int64(2 * stepMs); now <= 5*minuteMs; now += stepMs {
+		if probe(now, true) {
+			fires = append(fires, now)
+		}
+	}
+	if len(fires) != 4 || fires[0] != 2*stepMs+minuteMs || fires[1]-fires[0] != minuteMs {
+		t.Fatalf("planned timed attacks at %v, want one a minute from 62000", fires)
+	}
+}
+
+/*
+================
+timedLegFight
+
+Two and a half minutes of whole monster legs at a worker count, every
+monster carrying one timed attack: the times each used it.
+================
+*/
+func timedLegFight(t *testing.T, workers int, timed uint32) map[uint32][]int64 {
+	t.Helper()
+	const fightTicks, tickMs = 1500, 100
+	ops, sessions, now := seededLegWorld(t, 40)
+	ops.LegWorkers = workers
+	instances := ops.Monsters.InstancesInRegions(monsterTestDivision, []uint16{monsterTestRegion})
+	ops.Monsters.mu.Lock()
+	for _, instance := range instances {
+		instance.Ref.DefaultSkillIDs = [10]uint32{timed}
+		ops.Monsters.populationForObject(monsterTestDivision, instance.Gid).instances.set(instance.Gid, instance)
+	}
+	ops.Monsters.mu.Unlock()
+	ordinary := ops.AttackPlan
+	ops.AttackPlan = func(instance monster.Instance, requested uint32, pick AttackPick) (MonsterAttackPlan, bool) {
+		plan, ok := ordinary(instance, requested, pick)
+		if requested != 0 {
+			plan.SkillID = requested
+		}
+		return plan, ok
+	}
+	used := map[uint32][]int64{}
+	ops.BasicAttack = func(_ string, instance monster.Instance, _, skillID uint32, nowMs int64) MonsterAttackResult {
+		if skillID == timed {
+			used[instance.Gid] = append(used[instance.Gid], nowMs)
+		}
+		return MonsterAttackResult{Accepted: true, TargetAlive: true}
+	}
+	for tick := 0; tick < fightTicks; tick++ {
+		*now = seededLegBaseMs + int64(tick)*tickMs
+		ops.RunMonsterLeg(*now, sessions, &fakePusher{})
+	}
+	return used
+}
+
+/*
+================
+TestTimedAttackSurvivesEveryLegPath
+
+The serial leg and the pooled one, on one worker and on more: the timed
+attack comes, and never twice within its minute.
+================
+*/
+func TestTimedAttackSurvivesEveryLegPath(t *testing.T) {
+	const timed, minuteMs = 35768, 60000
+	for _, workers := range []int{0, 1, 2} {
+		used := timedLegFight(t, workers, timed)
+		if len(used) == 0 {
+			t.Fatalf("workers=%d: no monster used its timed attack", workers)
+		}
+		for gid, times := range used {
+			if times[0]-seededLegBaseMs < minuteMs {
+				t.Fatalf("workers=%d: %d used it %d ms into the fight", workers, gid, times[0]-seededLegBaseMs)
+			}
+			if len(times) != 2 || times[1]-times[0] < minuteMs {
+				t.Fatalf("workers=%d: %d used it at %v, want twice, a minute apart", workers, gid, times)
+			}
+		}
+	}
+}
+
+/*
+================
 TestSeededLegWorkerMatrix
 
 The seeded leg at worker counts 1, 2, 4 and GOMAXPROCS must

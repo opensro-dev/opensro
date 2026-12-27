@@ -53,7 +53,7 @@ import {
 	type ViewerFill
 } from "@/engine/foundation/rendering/viewer-camera";
 import { particleGraphsSettled } from "@/engine/foundation/rendering/gpu-facts";
-import { opaqueBox } from "@/engine/foundation/rendering/texel-readback";
+import { glowPixels, opaqueBox } from "@/engine/foundation/rendering/texel-readback";
 import { attachViewerInput, type ViewerView } from "./viewer-input";
 import type { AssetRequestTiming } from "@/engine/contracts/assets";
 
@@ -571,7 +571,8 @@ export function createViewer( host: ViewerHost ) {
 	================
 	paint
 
-	The interactive view's picture: the doll's pixels into the visible canvas.
+	The interactive view's picture: the doll's pixels into the visible canvas,
+	its light as bright beside the body as over it (glowPixels).
 	================
 	*/
 	const paint = ( still: { width: number; height: number; rgba: Uint8ClampedArray; } ) => {
@@ -579,7 +580,8 @@ export function createViewer( host: ViewerHost ) {
 		if ( !context ) return;
 		if ( host.picture.width !== still.width ) host.picture.width = still.width;
 		if ( host.picture.height !== still.height ) host.picture.height = still.height;
-		context.putImageData( new ImageData( new Uint8ClampedArray( still.rgba ), still.width, still.height ), 0, 0 );
+		const shown = glowPixels( new Uint8ClampedArray( still.rgba ) );
+		context.putImageData( new ImageData( shown, still.width, still.height ), 0, 0 );
 	};
 	/*
 	================

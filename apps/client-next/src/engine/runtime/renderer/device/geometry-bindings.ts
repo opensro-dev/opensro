@@ -16,6 +16,8 @@ A draw uploaded with rowStates binds its row-state table (binding 16)
 and its pipelines' shader variant reads it; a weather draw binds its
 drop region (binding 17). Every other draw keeps the plain shader and a
 bind group without either.
+A draw with a fold (geometry-folds.ts) draws with that folded shader in
+every pass but the water reflection's capture.
 
 ===========================================================================
 */
@@ -71,6 +73,7 @@ export type BindingSource = Pick<
 	| "rowStates"
 	| "compacted"
 	| "weather"
+	| "fold"
 	| "clampedSampling"
 	| "image"
 	| "skin"
@@ -112,11 +115,15 @@ export type BindingPorts = {
 ================
 variantOf
 
-The shader variant a draw's record needs.
+The shader variant a draw's record needs. The water reflection's capture
+clips at the water plane, which a fold leaves out: a capture never folds.
 ================
 */
-export function variantOf( meta: Pick<DrawMeta, "rowStates" | "weather"> ): GeometryVariant | undefined {
-	return meta.rowStates ? "rows" : meta.weather ? "weather" : undefined;
+export function variantOf(
+	meta: Pick<DrawMeta, "rowStates" | "weather" | "fold">,
+	capture = false
+): GeometryVariant | undefined {
+	return meta.rowStates ? "rows" : meta.weather ? "weather" : capture ? undefined : meta.fold;
 }
 
 /*
@@ -333,7 +340,7 @@ export function createGeometryBindings( ports: BindingPorts ) {
 		let cached = reflectedBindings.get( draw );
 		if ( !cached || cached.source !== draw.binding ) {
 			const surface = { sceneFloat: scene.floatScene, msaa: scene.msaaScene };
-			const pipeline = pipelines( meta.state, surface, variantOf( meta ) );
+			const pipeline = pipelines( meta.state, surface, variantOf( meta, true ) );
 			const binding = drawBinding( meta, pipeline, true );
 			cached = { source: draw.binding, draw: { ...draw, pipeline, binding } };
 			reflectedBindings.set( draw, cached );

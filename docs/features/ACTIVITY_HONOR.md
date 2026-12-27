@@ -4,14 +4,14 @@ These examples use the beta shard profile in [shard-settings.json](../../apps/se
 
 ## What makes a useful play session?
 
-These examples assume that events are available and the player qualifies. They estimate progress from zero balance, with gold costs separate. The beta has no daily Activity Honor earning ceiling.
+These examples assume that events are available and the player qualifies. They estimate progress from zero balance, with gold costs separate. One character earns at most 40 a day, and within that 20 from unique kills, 20 from the Survival Arena and 10 from trade deliveries (SRO_ACTIVITY_HONOR_CAPS). Achievements count toward no limit.
 
 | Example day, including 2 for attendance | Honor | Days to 30 | Days to 60 | Days to 70 |
 | --- | ---: | ---: | ---: | ---: |
 | One CTF match | 7 | 5 | 9 | 10 |
 | One Survival Arena run below level 80 | 12 | 3 | 5 | 6 |
 | Two Forgotten World bosses | 10 | 3 | 6 | 7 |
-| Five qualifying high-tier unique kills | 102 | 1 | 1 | 1 |
+| Five qualifying high-tier unique kills | 22 | 2 | 3 | 4 |
 | One full caravan payout and quest | 17 | 2 | 4 | 5 |
 | Two contested deliveries and three ranked wins | 12 | 3 | 5 | 6 |
 
@@ -36,6 +36,7 @@ The balance belongs to one character. Spending never lowers rank. The day resets
 | Fortress War | 8 participation, 20 holder bonus | Per qualifying result | Participation only |
 | Achievement | 5, 10, 15 or 25 by tier | Once per achievement | No |
 | Contested delivery, escort or stolen sale | 2 | Per qualifying run | No |
+| Foreign trade delivery | 1 per 10,000,000 gold of cargo | Up to 10 a day | No |
 | Ranked PvP | 2 win, 1 loss | Per qualifying match | No |
 
 Every qualifying run or rematch can pay against the same rival. Job Honor rank limits and repeat penalties stay separate. See [unique eligibility and drops](NASRUN.md) and [caravan payout rules](JOB_WAR.md).
