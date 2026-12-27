@@ -455,6 +455,16 @@
 			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/skills-window.ts",
+			"provider": "src/engine/runtime/ui/localization/localization.ts",
+			"functions": ["text"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/skills-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredButton", "hudCopy"]

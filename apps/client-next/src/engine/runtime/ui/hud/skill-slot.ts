@@ -23,7 +23,8 @@ native board is unchanged without it; the optional cap-110 skill tier
 (SRO_CAP110_SKILLS, port-only) adds ranks up to mastery 110, and they show
 here as the mastery reaches them (#1746).
 
-This module only decides. ui.ts draws what SkillSlot_Resolve returns.
+This module only decides. skills-window.ts draws what SkillSlot_Resolve
+returns.
 
 ===========================================================================
 */
