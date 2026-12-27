@@ -4721,7 +4721,12 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 					a,
 					b
 				) => a - b ),
-			[ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50 ]
+			[
+				...[ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 ],
+				...[ 41, 42, 43, 44, 45, 46, 47, 48, 49, 50 ],
+				// The Click bar, on by default.
+				...[ 121, 122, 123, 124, 125, 126, 127, 128, 129, 130 ]
+			]
 		);
 		const first = defined( output ).controls.find( c => c.id === "hotbar:41" ),
 			last = defined( output ).controls.find( c => c.id === "hotbar:50" );
@@ -4758,8 +4763,7 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 		assert.equal( commands.length, 0 );
 		click( "ext-open" );
 		assert.equal(
-			defined( output ).controls.filter( c => c.id.startsWith( "hotbar:" ) && Number( c.id.slice( 7 ) ) >= 41 )
-				.length,
+			defined( output ).controls.filter( c => /^hotbar:(4[1-9]|50)$/.test( c.id ) ).length,
 			0
 		);
 		click( "ext-open" );

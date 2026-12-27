@@ -4692,6 +4692,14 @@ state here before a command can claim a native wire conversation.
 				interactionBlocked() &&
 				[ "move", "ground-move", "attack", "pickup", "cos-attack" ].includes( command.kind )
 			) return null;
+			// That lock refuses a world click's select too. A portrait (6813E0) and
+			// the target window's X (582020) change only the shown target there,
+			// apart from the NPC the window trades with; here both are the target,
+			// so the NPC stays selected.
+			if (
+				npcConversation.interactionLocked() && (command.kind === "release-target" ||
+					command.kind === "select" && command.gid !== targeting.state().target)
+			) return null;
 			// INFERENCE (#3433): a stall or an open exchange pins the player as
 			// the server does (action PlayerInteractionLocked): no walk, attack
 			// or skill, so a teleport cannot carry it out. Nothing is sent, so
