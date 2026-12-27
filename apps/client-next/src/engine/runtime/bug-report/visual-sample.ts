@@ -20,6 +20,7 @@ import { planarDistanceSquared, type RegionXZ } from "@/engine/foundation/world/
 export const VISUAL_SAMPLE_LIMIT = 12;
 const MS_PER_SECOND = 1000;
 const NO_MOUNT = 0;
+const MAX_HOLDER_LINKS = 8;
 const ENCODER = new TextEncoder();
 
 /*
@@ -36,23 +37,44 @@ function attachedProgram( actor: CharacterActor ): boolean {
 
 /*
 ================
+rootHolder
+
+Follow intermediate effect models even when the child was published first.
+Keep the last known gid for missing actors and the direct link for cycles.
+================
+*/
+function rootHolder( direct: number, actors: ReadonlyMap<number, CharacterActor> ): number {
+	let gid = direct;
+	for ( let depth = 0; depth < MAX_HOLDER_LINKS; depth++ ) {
+		const parent = actors.get( gid )?.attachment;
+		if ( !parent ) return gid;
+		gid = parent.gid;
+	}
+	return direct;
+}
+
+/*
+================
 visualRow
 
 [effect gid, holder gid, mount gid, catalogue checksum, age in ms, loop,
 worn, hidden by LOD]. Match the checksum against crc32 of the UTF-8 bytes
 of effectProgramModel(path) in the reported build. Gids are session-local.
+Worn describes the direct attachment, including staged effect models.
+It does not identify equipment.
 ================
 */
-function visualRow( actor: CharacterActor, mounts: ReadonlyMap<number, number> ): number[] {
-	const holder = actor.attachment!;
+function visualRow( actor: CharacterActor, actors: ReadonlyMap<number, CharacterActor> ): number[] {
+	const attachment = actor.attachment!;
+	const holder = rootHolder( attachment.gid, actors );
 	return [
 		actor.gid,
-		holder.gid,
-		mounts.get( holder.gid ) ?? NO_MOUNT,
+		holder,
+		actors.get( holder )?.mountedOn ?? NO_MOUNT,
 		crc32( ENCODER.encode( actor.model ) ),
 		Math.round( actor.time * MS_PER_SECOND ),
 		Number( actor.loop ),
-		Number( !!holder.worn ),
+		Number( !!attachment.worn ),
 		Number( !!actor.deferredParticle?.lodHidden )
 	];
 }
@@ -91,19 +113,19 @@ export function visualSample(
 	local: RegionXZ | undefined,
 	graphs?: ParticleGraphFacts
 ) {
-	const mounts = new Map<number, number>();
+	const byGid = new Map<number, CharacterActor>();
 	const effects: CharacterActor[] = [];
 	const distances: number[] = [];
 	let attachedPrograms = 0;
 	for ( const actor of actors ) {
-		if ( actor.mountedOn ) mounts.set( actor.gid, actor.mountedOn );
+		byGid.set( actor.gid, actor );
 		if ( !attachedProgram( actor ) ) continue;
 		attachedPrograms++;
 		keepNearest( effects, distances, actor, local ? planarDistanceSquared( local, actor.pose ) : 0 );
 	}
 	return {
 		attachedPrograms,
-		visualRows: effects.flatMap( actor => visualRow( actor, mounts ) ),
+		visualRows: effects.flatMap( actor => visualRow( actor, byGid ) ),
 		...(graphs ?
 			{
 				graphsAlive: graphs.graphsAlive,

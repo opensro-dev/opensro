@@ -60,6 +60,29 @@ test("a rider change preserves effect identity and distinguishes a restart from 
 	assert.deepEqual( sampleRider( newEffect ).visualRows, [ -58, RIDER.gid, RIDER.mountedOn, CHECKSUM, 0, 0, 1, 1 ] );
 });
 
+test("nested particles identify the rider and mount through a staged model", () => {
+	const stage = { ...EFFECT, gid: -71, model: "stage", attachment: { ...EFFECT.attachment, worn: false } };
+	const child = { ...EFFECT, attachment: { ...EFFECT.attachment, gid: stage.gid } };
+	const sample = visualSample( [ child, stage, RIDER ], LOCAL );
+	assert.equal( sample.attachedPrograms, 1 );
+	assert.deepEqual( sample.visualRows, [ child.gid, RIDER.gid, RIDER.mountedOn, CHECKSUM, 1234, 1, 1, 0 ] );
+	assert.deepEqual(
+		visualSample( [ child, stage ], LOCAL ).visualRows,
+		visualSample( [ EFFECT ], LOCAL ).visualRows
+	);
+	const cycle = { ...stage, attachment: child.attachment };
+	assert.deepEqual( visualSample( [ cycle, child ], LOCAL ).visualRows, [
+		child.gid,
+		stage.gid,
+		0,
+		CHECKSUM,
+		1234,
+		1,
+		1,
+		0
+	] );
+});
+
 test("nearest attached programs survive a crowd and empty samples record departure", () => {
 	const crowd = Array.from( { length: VISUAL_SAMPLE_LIMIT + 1 }, ( _, index ) => ({
 		...EFFECT,
