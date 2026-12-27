@@ -10,8 +10,10 @@ package main
 import (
 	"encoding/binary"
 	"math"
+	"slices"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -136,5 +138,48 @@ func TestCaravanParkedTransport(t *testing.T) {
 	next.State = caravanai.StateTraveling
 	if !caravanPetMoved(&prev, &next) {
 		t.Fatal("missed departure")
+	}
+}
+
+/*
+================
+TestCaravanRides
+
+A Thief rides with its haul: on the scroll to the Den, and there until its
+hirer comes to sell it. Without goods it walks; a Trader always rides.
+================
+*/
+func TestCaravanRides(t *testing.T) {
+	const division, hirer, thief = "division", "Rogue", "[AI]Thief_Wisp"
+	den := caravanai.TownWaypoint(caravanai.TownThiefDen)
+	agents := caravanai.NewRuntime(caravanai.Config{Enabled: true}, nil, nil, caravanai.WorldHooks{
+		Player: func(_, name string) (caravanai.PlayerPosition, bool) {
+			seen := caravanai.ObservedPlayer{Name: name, JobType: domain.JobThief, HPPercent: 100}
+			return caravanai.PlayerPosition{ObservedPlayer: seen, At: den}, true
+		},
+		OnHireFee: func(string, string, int64) bool { return true },
+	})
+	t.Cleanup(func() { _ = agents.Close() })
+	game := &gameplayPlane{divisionID: division, caravanAgents: agents, caravanThiefReturning: map[string]bool{}}
+	rides := func(name string) bool {
+		roster := agents.EnsureDivisionRoster(division)
+		return game.caravanRides(name, roster[slices.IndexFunc(roster, func(u *caravanai.AgentUnit) bool { return u.Name == name })])
+	}
+	if rides(thief) || !rides("[AI]Trader_Fen") {
+		t.Fatal("want a Trader riding and a Thief without goods on foot")
+	}
+	game.caravanThiefReturning[thief] = true
+	if !rides(thief) {
+		t.Fatal("a Thief on its scroll is on foot")
+	}
+	delete(game.caravanThiefReturning, thief)
+	if agents.HireAgent(division, hirer, domain.JobThief, thief, 1000) == "" || agents.ThiefLandedInDen(division, thief, den, 2000) {
+		t.Fatal("the hired Thief did not hold its haul")
+	}
+	if !rides(thief) {
+		t.Fatal("a Thief leads its loaded transport on foot in the Den")
+	}
+	if _, sold := agents.ThiefDenSale(division, thief); !sold || rides(thief) {
+		t.Fatal("a Thief still rides after the sale")
 	}
 }

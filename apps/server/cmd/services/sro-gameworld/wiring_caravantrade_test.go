@@ -199,7 +199,14 @@ func TestShippedBuffaloFiveStarProfitLootAndHiredJobExp(t *testing.T) {
 		})
 	}
 	deps.Mutate(thief, "test-thief-haul", func() { thief.ActiveCOS = buffalo })
+	act.ServerActorRide(div, thief.Name, true)
+	if thief.MountedCOS() != buffalo {
+		t.Fatal("the Thief did not mount its loaded Buffalo")
+	}
 	game.sellThiefHaul(thief, hirerThief.Name)
+	if thief.ActiveCOS != nil || buffalo.Mounted {
+		t.Fatalf("the Thief kept its Buffalo after the sale: mounted=%v", buffalo.Mounted)
+	}
 
 	if *hirerThief.Gold != cost*3/4 {
 		t.Fatalf("HirerThief loot gold = %d, want %d", *hirerThief.Gold, cost*3/4)
