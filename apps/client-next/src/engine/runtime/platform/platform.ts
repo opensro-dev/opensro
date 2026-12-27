@@ -411,8 +411,8 @@ export function createPlatform(
 	================
 	*/
 	function uiPixelScale(): number {
-		if ( video.displaySize ) return 1;
 		const physical = readViewport();
+		if ( video.displaySize ) return 1;
 		return uiPixelScaleFor( physical.width, physical.height, surfacePixelRatio );
 	}
 	/*

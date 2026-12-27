@@ -26,7 +26,8 @@ test( "production renderer fades deferred pixels on delivered visibility and pre
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas ),
 				I = () => Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
-			const model = ( color, blend ) => ({
+			// A light effect is an emitter, as every published one is; the wall is a plain mesh.
+			const model = ( color, light ) => ({
 				nodes: [ {
 					name: "root",
 					parent: -1,
@@ -42,13 +43,14 @@ test( "production renderer fades deferred pixels on delivered visibility and pre
 					joints: [ 0 ],
 					inverseBind: I(),
 					image: -1,
+					...(light ? { emission: { births: [ 0 ], lifetime: 10 } } : {}),
 					geometry: {
 						positions: Float32Array.of( -20, -20, 0, 20, -20, 0, 20, 20, 0, -20, 20, 0 ),
 						indices: Uint32Array.of( 0, 1, 2, 0, 2, 3 ),
 						joints: new Uint32Array( 16 ),
 						weights: Float32Array.of( 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 ),
 						transform: I(),
-						material: { color, alphaCutoff: 0, blend, doubleSided: true, unlit: true }
+						material: { color, alphaCutoff: 0, blend: light, doubleSided: true, unlit: true }
 					}
 				} ]
 			});
@@ -88,6 +90,8 @@ test( "production renderer fades deferred pixels on delivered visibility and pre
 					if ( performance.now() > deadline ) throw Error( "GPU deadline" );
 					await new Promise( requestAnimationFrame );
 				}
+				const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+				await effectsReady( renderer );
 				renderer.setWorld( { id: "deferred", originRegion: 257, warnings: [], groups: [] } );
 				renderer.setWorldCamera( {
 					originRegion: 257,
