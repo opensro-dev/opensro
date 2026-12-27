@@ -248,8 +248,8 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 		if ( options.open ) drawSpent( frame, layout, live );
 		if ( !options.position && !bar.vertical && x === 0 && y < GAUGE_FOOT ) {
 			const room = frame.w / 2 - TARGET_HALF_WIDTH - ORB_RIGHT;
-			const self = frame.controls.find( c => c.id === SELF_TARGET )?.rect;
-			const top = self ? self[1] + self[3] : VITALS_BOTTOM;
+			const player = frame.controls.find( c => c.id === SELF_TARGET )?.rect;
+			const top = player ? player[1] + player[3] : VITALS_BOTTOM;
 			const available = Math.max( MIN_BAR_HEIGHT, y + extent[1] - top );
 			const band: UiRect = [ ORB_RIGHT, top, room, available ];
 			fitUiGroup( frame.quads, frame.controls, firstQuad, firstControl, band, frame.full, {
