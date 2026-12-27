@@ -337,6 +337,7 @@ import {
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
+import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
 import {
 	BLOCK_LIST_ROWS,
 	BLOCK_LIST_TRACK,
@@ -13968,61 +13969,23 @@ Only the original modal policy retires controls outside the question.
 			function guildNoticePanel( px: number, py: number, width = 440, height = 177 ) {
 				const page = hud.data()?.windows.ifguildnotifycontents;
 				if ( !page ) return;
-				const at = ( id: number ) => Object.values( page ).find( node => node.id === id )!;
-				const dx = width - 440, dy = height - 177;
-				for ( const id of [ 2, 3, 1 ] ) {
-					const node = at( id ), r = node.rect;
-					authoredChrome(
-						{ ...node, rect: [ r[0], r[1] + (id === 2 ? dy : 0), r[2] + dx, r[3] + (id === 2 ? 0 : dy) ] },
-						px,
-						py
-					);
-				}
-				// Six native baselines need 108 pixels; clip within the 117-pixel
-				// backing, rather than cutting the sixth glyph row at the authored 101.
-				const body: UiRect = [ px + 27, py + 27, 371 + dx, 108 + dy ];
-				const lines = textBoxLines(
-					game?.social?.guild?.contents ?? "",
-					body[2],
-					value => text.run( value ).width
-				);
-				const visible = Math.max( 1, Math.ceil( body[3] / 18 ) ),
-					offset = guildNoticeHud.position( lines.length, visible );
-				controls.push( {
-					id: "guild-notice-body",
-					label: lines.slice( offset, offset + visible ).join( "\n" ),
-					rect: body,
-					kind: "region"
-				} );
-				lines.slice( offset, offset + visible ).forEach( ( line, index ) =>
-					quads.push(
-						...text.quads( line, [ body[0], body[1] + index * 18, body[2], 18 ], body, white, {
-							vAlign: 0,
-							overflow: "clip"
-						} )
-					)
-				);
-				const scroll = chatScrollbar(
-					"guild-notice-scroll",
-					[ px + 406 + dx, py + 32, 16, 75 + dy ],
-					lines.length,
-					visible,
-					Math.max( 0, lines.length - visible - offset ),
-					resources.size,
-					full,
-					hover,
-					pressed
-				);
-				paths.push( ...scroll.paths );
-				quads.push( ...scroll.quads );
-				controls.push( ...scroll.controls.map( c => ({ ...c, disabled: lines.length <= visible }) ) );
-				const confirm = at( 4 );
-				authoredLabeledButton(
-					{ ...confirm, rect: [ confirm.rect[0] + dx / 2, confirm.rect[1] + dy, 76, 24 ] },
-					px,
-					py,
-					"guild-notice-close",
-					hudCopy( confirm.text )
+				drawGuildNoticePanel(
+					{
+						frame: drawFrame,
+						authoredChrome,
+						authoredLabeledButton,
+						measure: value => text.run( value ).width
+					},
+					{
+						page,
+						x: px,
+						y: py,
+						width,
+						height,
+						contents: game?.social?.guild?.contents ?? "",
+						position: ( lines, visible ) => guildNoticeHud.position( lines, visible ),
+						copy: hudCopy
+					}
 				);
 			}
 			/*
