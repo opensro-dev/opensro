@@ -5,7 +5,6 @@ scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/world/assets/environment/readEnvironmentIfo.mjs
 scripts/build/world/index.mjs
 scripts/build/world/jmx/JMXV2DTI1001.mjs
-scripts/build/world/jmx/JMXVMAPM1000.mjs
 scripts/build/world/jmx/JMXVMAPO1001.mjs
 scripts/build/world/jmx/JMXVMAPT1001.mjs
 scripts/build/world/navmesh/buildRegionNavmeshData.mjs
