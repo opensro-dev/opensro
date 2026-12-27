@@ -485,6 +485,7 @@
     "src/engine/runtime/renderer/device/geometry-stores.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-meshes.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-palettes.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/geometry-folds.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-material.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-shadows.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-bindings.ts": "src/engine/runtime/renderer/device/device.ts",
