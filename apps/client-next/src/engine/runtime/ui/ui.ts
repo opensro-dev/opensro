@@ -396,7 +396,7 @@ import { attendanceTooltip, dayChecked } from "@/engine/foundation/gameplay/atte
 import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_NOTICE_PREFIX, attendanceNotice } from "@/engine/foundation/ui/attendance-notice";
 import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendanceView } from "./hud/attendance-view";
-import { drawV1696Attendance } from "./hud/v1696-attendance-window";
+import { drawV1696AttendancePanel } from "./hud/attendance-window";
 import { drawTempleReputationPanel } from "./hud/temple-reputation-window";
 import { createJobHonorHud } from "./hud/job-honor-hud";
 import { drawJobHonor, JOB_HONOR_ROWS } from "./hud/job-honor-view";
@@ -14205,34 +14205,19 @@ Only the original modal policy retires controls outside the question.
 					} );
 				}
 				if ( panel === "Attendance Calendar" && hudData ) {
-					/*
-					================
-					drawV1696AttendancePanel
-
-					Port-only, not native (v1.696 interface, #5118): the attendance
-					window under the later skin, over the v1.150 state and click ids.
-					False keeps the v1.150 window for this frame (the skin is off, the
-					layout is still loading, or no feed has arrived).
-					================
-					*/
-					function drawV1696AttendancePanel(): boolean {
-						if ( !v1696Windows.enabled() || !hudData ) return false;
-						const admission = beginWindow();
-						const drawn = drawV1696Attendance( drawFrame, {
-							windows: v1696Windows,
-							copy: v1696Copy,
-							state: attendance.state( Date.now() ),
-							itemName: attendanceItemName
-						} );
-						if ( !drawn ) {
-							// Nothing drew: drop the admitted common paths before v1.150 admits its own.
-							drawFrame.paths.length = admission[3];
-							return false;
-						}
-						endWindow( admission );
-						return true;
-					}
-					if ( !drawV1696AttendancePanel() ) {
+					if (
+						!(v1696Windows.enabled() &&
+							drawV1696AttendancePanel(
+								drawFrame,
+								{ beginWindow, endWindow },
+								{
+									windows: v1696Windows,
+									copy: v1696Copy,
+									state: attendance.state( Date.now() ),
+									itemName: attendanceItemName
+								}
+							))
+					) {
 						// Port-only, not native (#3255).
 						const tile = hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture;
 						drawOpsWindow( drawFrame, winDraw, {
