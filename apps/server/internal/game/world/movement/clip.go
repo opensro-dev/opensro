@@ -631,7 +631,10 @@ func (v *WaterValidator) clipObjectRest(report ClipReport, walk *navWalk, from, 
 		v.settleRest(&report, walk, restT)
 		return report
 	}
-	if point.outside || point.continuation && point.outline {
+	// A closed object met on another object's deck (closedWallAtStand) leaves
+	// the walker on that deck, not on the ground below it.
+	onDeck := point.outside && walk.ownerAt(contactT).Kind == simulation.NavOwnerObject
+	if point.outside && !onDeck || point.continuation && point.outline {
 		tile, blocked := v.exitTileBlocked(from.RegionID, point.x, point.z)
 		if !blocked {
 			// Native outline reflection returns no object cell (428930 bit
@@ -666,6 +669,9 @@ func (v *WaterValidator) clipObjectRest(report ClipReport, walk *navWalk, from, 
 	// it has one there; otherwise this is the object the walker reached, and
 	// the exact plane height lets the teleport rule identify it.
 	hint := walk.ownerAt(restT)
+	if onDeck {
+		hint = walk.ownerAt(contactT)
+	}
 	if hint.Kind != simulation.NavOwnerObject {
 		hint = simulation.NavOwner{}
 	}
