@@ -18,7 +18,7 @@ import type { NavPlacement } from "@/engine/contracts/navigation";
 import { navCrossings, navHeight, navLocal, terrainVisit } from "./object-navigation";
 import { linkPassages } from "./topology";
 import { ownedPlacementStart } from "./owned-start";
-import { cellPastCorner } from "./corner-crossing";
+import { cellHolds, shortestSpan, walkOn } from "./corner-crossing";
 export interface NavOwner {
 	readonly placement: number;
 	readonly cell: number;
@@ -26,7 +26,7 @@ export interface NavOwner {
 export interface NavOwnerSpan extends NavOwner {
 	readonly from: number;
 	readonly to: number;
-	/** A corner of the mesh, a span without length: the edge rows crossed in it (corner-crossing.ts). */
+	/** A corner of the mesh, a span without length: the edge rows crossed in it, coming from this cell (corner-crossing.ts). */
 	readonly corner?: readonly number[];
 }
 export interface NavOwnerPath {
@@ -164,21 +164,31 @@ contains
 	function contains( owner: NavOwner, t: number, initial = false ) {
 		const p = objects[owner.placement]!,
 			v = point( t ),
-			q = index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! ),
-			h = navHeight( p.mesh, q[0], q[2], q[1], owner.cell );
+			q = index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! );
+		if ( outdoors && t > 0 ) return cellHolds( p.mesh, owner.cell, q[0], q[2] );
+		const h = navHeight( p.mesh, q[0], q[2], q[1], owner.cell );
 		return h !== null && (!initial || Math.abs( h - q[1] ) <= 2);
 	}
 	/*
 ================
-cornerPast
+goOn
 ================
 	*/
-	function cornerPast( owner: NavOwner, at: number, t: number ) {
-		const p = objects[owner.placement]!, v = point( at );
-		return cellPastCorner(
+	function goOn( owner: NavOwner, next: NavOwner | null, spans: readonly NavOwnerSpan[], at: number, t: number ) {
+		const p = objects[owner.placement]!;
+		const local = ( v: readonly number[] ) => index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! );
+		return walkOn(
 			p.mesh,
-			owner.cell,
-			index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! ),
+			{
+				owner: owner.cell,
+				next: next?.cell ?? null,
+				passed: spans.filter( span => !span.corner && span.placement === owner.placement ).map( span =>
+					span.cell
+				),
+				from: local( from ),
+				to: local( to ),
+				fraction: at
+			},
 			cell => contains( { placement: owner.placement, cell }, t )
 		);
 	}
@@ -227,7 +237,7 @@ cornerPast
 	cuts.sort( ( a, b ) => a - b );
 	for ( let i = 1; i < cuts.length; i++ ) {
 		const lo = cuts[i - 1]!, hi = cuts[i]!;
-		if ( hi - lo < 1e-8 ) continue;
+		if ( hi - lo < shortestSpan( outdoors ) ) continue;
 		const t = (lo + hi) / 2;
 		if ( !contains( owner, t ) ) {
 			const p: NavPlacement = objects[owner.placement]!,
@@ -249,10 +259,10 @@ cornerPast
 					break;
 				}
 			}
-			if ( !next && outdoors ) {
-				const corner = cornerPast( owner, lo, t );
-				if ( corner.edges.length ) spans.push( { ...owner, from: lo, to: lo, corner: corner.edges } );
-				if ( corner.cell !== null ) next = { placement: owner.placement, cell: corner.cell };
+			if ( outdoors ) {
+				const crossing = goOn( owner, next, spans, lo, t );
+				if ( crossing.edges.length ) spans.push( { ...owner, from: lo, to: lo, corner: crossing.edges } );
+				if ( crossing.cell !== null ) next = { placement: owner.placement, cell: crossing.cell };
 			}
 			if ( !next ) {
 				for ( const link of passages ) {
@@ -272,7 +282,7 @@ cornerPast
 			owner = next;
 		}
 		const last = spans.at( -1 );
-		if ( last && last.placement === owner.placement && last.cell === owner.cell ) {
+		if ( last && !last.corner && last.placement === owner.placement && last.cell === owner.cell ) {
 			spans[spans.length - 1] = { ...last, to: hi };
 		} else spans.push( { ...owner, from: lo, to: hi } );
 	}
