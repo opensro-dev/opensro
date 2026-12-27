@@ -140,16 +140,20 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 		================
 		bodyLines
 
-		Text run positions relative to the description's clip rectangle.
+		Identify visible text by its glyphs. No fragments at either edge.
 		================
 		*/
 		bodyLines() {
 			const top = control( "quest-detail-drag" ).rect[1] + CONTENTS_TOP;
 			const scene = f.products.at( -1 );
 			assert.ok( scene );
-			return scene.quads.filter( q => q.run && q.clip[1] === top && q.clip[3] === BODY_HEIGHT ).map( q =>
-				q.rect[1] - top
-			);
+			const lines = scene.quads.filter( q => q.run && q.clip[1] === top && q.clip[3] === BODY_HEIGHT );
+			assert.ok( lines.length, "visible description" );
+			for ( const q of lines ) {
+				assert.ok( q.rect[1] >= top, "no clipped line above" );
+				assert.ok( q.rect[1] + q.rect[3] <= top + BODY_HEIGHT, "no clipped line below" );
+			}
+			return lines.map( q => q.run?.glyphs.map( glyph => glyph.uv ) );
 		},
 		key( code ) {
 			f.ui.event( { kind: "key", code } );
@@ -175,15 +179,13 @@ test("the full reward description scrolls before the item list and choices stay 
 	const hud = rewardWindow( t );
 	hud.press( "quest-list-content:" + FIRST_QUEST );
 	const first = hud.bodyLines();
-	assert.ok( Math.max( ...first ) > BODY_HEIGHT );
 	const firstRow = hud.control( "quest-choice:" + FIRST_ITEM ).rect;
 	const bottom = hud.control( "quest-detail-drag" ).rect[1] + CONTENTS_TOP + CONTENTS_HEIGHT;
 	hud.press( "quest-detail-down" );
-	assert.ok( Math.min( ...hud.bodyLines() ) < Math.min( ...first ), "the description moves" );
+	assert.deepEqual( hud.bodyLines()[0], first[1], "the second line moved to the top" );
 	assert.deepEqual( hud.control( "quest-choice:" + FIRST_ITEM ).rect, firstRow );
 	hud.scroll( FULL_DRAG );
-	const lastLine = Math.max( ...hud.bodyLines() );
-	assert.ok( lastLine >= 0 && lastLine < BODY_HEIGHT, "the last line is visible" );
+	assert.notDeepEqual( hud.bodyLines(), first, "the final section is visible" );
 	assert.equal( hud.has( "quest-choice:" + FIRST_ITEM ), false );
 	const choices = readPublishedAssetJsonSync( QUEST_DATA_PATH ).rewards[FIRST_QUEST].choices;
 	for ( const choice of choices ) {
@@ -204,10 +206,9 @@ test("a long description with no item list still scrolls and claims immediately"
 	const assets = { [QUEST_DATA_PATH]: new TextEncoder().encode( JSON.stringify( data ) ) };
 	const hud = rewardWindow( t, {}, READY_TO_CLAIM, { assets } );
 	hud.press( "quest-list-content:" + FIRST_QUEST );
-	assert.ok( Math.max( ...hud.bodyLines() ) > BODY_HEIGHT );
+	const first = hud.bodyLines();
 	hud.scroll( FULL_DRAG );
-	const last = Math.max( ...hud.bodyLines() );
-	assert.ok( last >= 0 && last < BODY_HEIGHT );
+	assert.notDeepEqual( hud.bodyLines(), first, "scrolling needs no item list" );
 	hud.press( "quest-reward" );
 	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: FIRST_QUEST } ] );
 });
