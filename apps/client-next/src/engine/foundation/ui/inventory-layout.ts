@@ -13,7 +13,7 @@ the native constants, each cited by address.
 import type { UiRect } from "@/engine/contracts/ui";
 
 // 59DF10: a bag page holds 32 cells, four columns of eight, 36 px apart.
-const BAG_PAGE_SLOTS = 32;
+export const BAG_PAGE_SLOTS = 32;
 const BAG_COLUMNS = 4;
 const BAG_CELL_PITCH = 36;
 const BAG_CELL_SIZE = 32;
