@@ -8,7 +8,8 @@ leader (convoy.go) and scrolls to the Thief Den with them (the world's
 wiring). An unhired Thief sells at once and goes about its business. A
 hired one holds the goods in the Den until its hirer comes there, then
 sells them to the Den's buyer for the hirer and follows it again. A hire
-that ends while the goods wait lets the Thief sell them for itself.
+that ends while the goods wait lets the Thief sell them for itself. It
+rides its transport while it waits (HoldsHaul).
 
 ===========================================================================
 */
@@ -71,6 +72,17 @@ func (r *Runtime) ThiefLandedInDen(division, name string, at Waypoint, nowMs int
 	u.denCargo, u.denArrivedAtMs, u.lootGID, u.catchingUp = true, nowMs, 0, false
 	u.Route, u.WaypointIndex = nil, 0
 	return false
+}
+
+/*
+================
+AgentUnit.HoldsHaul
+
+Whether a Thief waits in the Den with its loaded transport.
+================
+*/
+func (u *AgentUnit) HoldsHaul() bool {
+	return u.Role == RoleThief && u.denCargo
 }
 
 /*

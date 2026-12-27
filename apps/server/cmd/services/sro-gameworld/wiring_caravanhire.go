@@ -259,8 +259,8 @@ func (game *gameplayPlane) pushCaravanLeads(ticker *simulation.Ticker, views []s
 ================
 sellThiefHaul
 
-A Thief sells the goods on its transport to the Den's buyer and lets the
-transport go. A hirer gets the sale (the Den buyer's price for each
+A Thief sells the goods on its transport to the Den's buyer, steps down and
+lets the transport go. A hirer gets the sale (the Den buyer's price for each
 row, as a player Thief's sale is valued), its job EXP and the job honor
 a player Thief's sale of the haul would score (action
 ScoreHiredThiefSale, scored before the transport goes); without one the
@@ -270,6 +270,7 @@ gold is the agent's own and leaves the world with the goods.
 func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) {
 	gold, jobExp, _ := game.items.ServerActorCargoSaleReward(game.divisionID, c.Name, caravanThiefDenNPC)
 	honor := game.items.ScoreHiredThiefSale(game.divisionID, c.Name, hirer, caravanThiefDenNPC)
+	game.publishCaravanAction(c, game.items.ServerActorRide(game.divisionID, c.Name, false))
 	frames := game.items.ServerActorDismissTransport(game.divisionID, c.Name)
 	if len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
 		game.items.PushDivisionPeerFrames(game.divisionID, c.Name, frames)
