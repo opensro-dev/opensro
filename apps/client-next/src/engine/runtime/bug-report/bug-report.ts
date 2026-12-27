@@ -44,6 +44,7 @@ import { createReportArchive, createDiagnosticUpload, diagnosticUploadBudget, di
 import { fitTrack } from "./transcode";
 import { createJournal, JOURNAL_WINDOW_MS, refusalReason, timelineEvents } from "./journal";
 import { createAssetHistory } from "./asset-history";
+import { visualSample } from "./visual-sample";
 import {
 	beatPageLifetime,
 	endPageLifetime,
@@ -104,6 +105,8 @@ BugReportOptions
 ================
 */
 export interface BugReportOptions {
+	/** Read the published scene only on the journal's one-second sample. */
+	readonly visualActors?: () => readonly import("@/engine/contracts/character").CharacterActor[];
 	readonly canvas: HTMLCanvasElement;
 	readonly apiBase: string;
 	/**
@@ -586,6 +589,9 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 				} :
 				{}),
 			...(target ? { targetName: target.name, targetKind: target.kind } : {}),
+			...(options.visualActors && pose ?
+				visualSample( options.visualActors(), pose, options.gpu?.()?.particleGraphs ) :
+				{}),
 			entities,
 			...(memory ? { heapMB: Math.round( memory.usedJSHeapSize / 1048576 ) } : {})
 		};

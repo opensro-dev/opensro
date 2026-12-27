@@ -3492,7 +3492,8 @@
 				"nativeHistory",
 				"network",
 				"renderer",
-				"state"
+				"state",
+				"visualActors"
 			]
 		},
 		{
