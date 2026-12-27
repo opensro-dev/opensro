@@ -10,20 +10,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { crc32 } from "node:zlib";
 const { effectProgramModel } = await import( "../../src/engine/foundation/assets/effect-programs.ts" );
+const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { visualSample, VISUAL_SAMPLE_LIMIT } = await import( "../../src/engine/runtime/bug-report/visual-sample.ts" );
 
 const MODEL = effectProgramModel( "system/system_raretype_a_step3.efp" );
 const CHECKSUM = crc32( Buffer.from( MODEL ) );
-const LOCAL = { regionId: 0x8005, x: 0, z: 0 };
-const RIDER = { gid: 11, mountedOn: 42, model: "rider", name: "private" };
+const LOCAL = { regionId: 0x8005, x: 0, y: 0, z: 0, yaw: radians( 0 ) };
+const BASE = { pose: LOCAL, scale: 1, time: 0, loop: true };
+const RIDER = { ...BASE, gid: 11, mountedOn: 42, model: "rider", name: "private", clip: "stand" };
 const GRAPH = { graphsAlive: 9, graphsHeld: 2, graphsTicks: 99 };
+const FACTS = { ...GRAPH, graphsReady: true, graphsBuildMs: 200, graphsEarly: 0 };
 const AGE = 1.234;
 const EFFECT = {
+	...BASE,
 	gid: -57,
-	pose: LOCAL,
-	attachment: { gid: RIDER.gid, worn: true },
+	clip: "effect",
+	attachment: { gid: RIDER.gid, worn: true, bone: "hand", offset: /** @type {const} */ ([ 0, 0, 0 ]) },
 	model: MODEL,
-	loop: true,
 	time: AGE
 };
 
@@ -33,7 +36,7 @@ sampleRider
 ================
 */
 function sampleRider( effect ) {
-	return visualSample( [ effect, RIDER ], LOCAL, GRAPH );
+	return visualSample( [ effect, RIDER ], LOCAL, FACTS );
 }
 
 test("a rider change preserves effect identity and distinguishes a restart from a running loop", () => {
@@ -53,7 +56,7 @@ test("a rider change preserves effect identity and distinguishes a restart from 
 		1,
 		0
 	] );
-	const newEffect = { ...EFFECT, gid: -58, time: 0, loop: false, deferredParticle: { lodHidden: true } };
+	const newEffect = { ...EFFECT, gid: -58, time: 0, loop: false, deferredParticle: { offset: 0, lodHidden: true } };
 	assert.deepEqual( sampleRider( newEffect ).visualRows, [ -58, RIDER.gid, RIDER.mountedOn, CHECKSUM, 0, 0, 1, 1 ] );
 });
 
