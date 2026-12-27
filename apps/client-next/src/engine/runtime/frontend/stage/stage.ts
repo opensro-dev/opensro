@@ -281,14 +281,15 @@ export function createFrontendStage( assets: AssetOwner, renderer: Renderer, bas
 		waiting
 
 		What the stage has asked for and not received, for a stalled load's
-		report: its open requests, the free request slots, and the first
-		texture the scene still needs.
+		report: the free request slots, the first texture the scene still
+		needs, and its open requests. The paths stand last: a report's text
+		is cut at a fixed length.
 		================
 		*/
 		waiting(): string {
 			const open = [ ...jobs.values() ].map( job => job.path );
-			return `open [${open.join( ", " )}], free slots ${assets.available()}, ` +
-				`needs ${renderer.neededWorldTextures()[0] ?? "no texture"}`;
+			return `free slots ${assets.available()}, open ${open.length}, ` +
+				`needs ${renderer.neededWorldTextures()[0] ?? "no texture"} [${open.join( ", " )}]`;
 		},
 		ready,
 		manifest: () => manifest,

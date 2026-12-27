@@ -258,7 +258,7 @@ test("a loading gate that stops changing fails with a report instead of loading 
 	assert.equal( reports.length, 1 );
 	assert.equal( reports[0].code, "frontend_loading_stalled" );
 	assert.match( reports[0].message, /loading-dock/ );
-	assert.match( reports[0].message, /stage open \[\], free slots \d+, needs no texture/ );
+	assert.match( reports[0].message, /stage free slots \d+, open 0, needs no texture \[\]/ );
 	const { createIncidents } = await import( "../../src/engine/runtime/runtime-incidents.ts" );
 	const incidents = createIncidents( {
 		renderer: { error: () => null, errorStack: () => null, adapterFacts: () => null },
