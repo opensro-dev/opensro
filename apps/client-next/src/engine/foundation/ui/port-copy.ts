@@ -19,7 +19,7 @@ import { CHAT_PANEL_COPY } from "@/engine/foundation/ui/chat-panel-copy";
 import { CLICK_BAR_COPY } from "@/engine/foundation/ui/click-bar-copy";
 import { DYNAMIC_RANKING_COPY } from "@/engine/foundation/ui/dynamic-ranking-copy";
 import { FORTRESS_COPY } from "@/engine/foundation/ui/fortress-copy";
-import { SPIRIT_ALCHEMY_COPY } from "@/engine/foundation/ui/item-tooltip-spirit";
+import { SPIRIT_ITEM_COPY } from "@/engine/foundation/ui/item-tooltip-spirit";
 import { JOB_HONOR_COPY } from "@/engine/foundation/ui/job-honor-copy";
 import { JOB_STANDINGS_COPY } from "@/engine/foundation/ui/job-standings-copy";
 import { MACRO_POTION_COPY } from "@/engine/foundation/ui/macro-potion-copy";
@@ -130,7 +130,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		PET_GEAR_FILTER_COPY,
 		PVP_DUEL_COPY,
 		QUICKBAR_KEYS_COPY,
-		SPIRIT_ALCHEMY_COPY,
+		SPIRIT_ITEM_COPY,
 		TRADE_RECEIPT_COPY,
 		UNIQUE_HISTORY_COPY,
 		UNIQUE_STATUS_COPY
