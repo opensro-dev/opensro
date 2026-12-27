@@ -18,8 +18,8 @@ nasrunoption.go) and the jewel's fall is alchemy/nasrun.go's; change them
 together. The jewel's chance differs per "+" level, so its line has none.
 
 The Extension Gear's shipped description promises four weeks. Here each
-gear adds seven days, never past 28 days from now (the owner's rule, the
-server's nasrun/extension.go; change them together), so the port's words
+gear adds seven days, never past 28 days from now (this server's rule,
+nasrun/extension.go; change them together), so the port's words
 stand under the item's own description key and replace the shipped ones.
 
 ===========================================================================
