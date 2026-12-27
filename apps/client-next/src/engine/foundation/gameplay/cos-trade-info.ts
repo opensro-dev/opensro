@@ -259,6 +259,9 @@ export function sellAllStep(
 	now: number
 ): SellAllStep {
 	if ( !run ) {
+		// The question's own price request may still be out: a sale sent under
+		// it would be refused.
+		if ( pending ) return { kind: "wait" };
 		const first = nextSellAllSlot( rows, 0 );
 		return first ? { kind: "send", row: first } : { kind: "done" };
 	}

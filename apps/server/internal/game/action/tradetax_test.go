@@ -136,3 +136,55 @@ func TestTradeGoodsPurchaseTax(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestTradeShopNamesItsTax
+
+A specialty shop's catalogue names each taxed town once, and its quotes add
+up: the gold paid is the price less the tax. The guild that holds the
+fortress sees neither, and a shop without a tax sends the plain catalogue.
+================
+*/
+func TestTradeShopNamesItsTax(t *testing.T) {
+	holder := int64(77)
+	for _, tc := range []struct {
+		name       string
+		rate       int16
+		profitOnly bool
+		guild      *int64
+		towns      []shopTownTax
+		prices     []string
+		taxes      []string
+	}{
+		{"full price", tradeTaxRate, false, nil, []shopTownTax{{1, 20}}, []string{"111", "222", "333"}, []string{"22", "44", "66"}},
+		{"profit only", tradeTaxRate, true, nil, []shopTownTax{{1, 20}}, []string{"111", "222", "333"}, []string{"2", "4", "6"}},
+		{"a bonus", -tradeTaxRate, false, nil, []shopTownTax{{1, -20}}, []string{"111", "222", "333"}, []string{"-22", "-44", "-66"}},
+		{"the holder", tradeTaxRate, false, &holder, nil, nil, nil},
+		{"no tax", 0, true, nil, nil, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, c := traderFixture(t, false)
+			rt.TradeTaxProfitOnly = tc.profitOnly
+			c.GuildID = tc.guild
+			// A second trader of the same fortress adds no second row.
+			second := rt.NpcRoster[0]
+			second.ObjectID++
+			rt.NpcRoster = append(rt.NpcRoster, second)
+			bindMerchantTax(t, rt, tradeTaxNpcRef, tc.rate, holder)
+			var shop shopProjection
+			if err := json.Unmarshal(rt.shopCatalog(testDivision, c, 17).Payload, &shop); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(shop.TownTaxes, tc.towns) || shop.TaxOnProfit != (tc.profitOnly && tc.towns != nil) {
+				t.Fatalf("towns %+v on profit %v", shop.TownTaxes, shop.TaxOnProfit)
+			}
+			if len(shop.SaleQuotes) != 1 {
+				t.Fatalf("quotes %+v", shop.SaleQuotes)
+			}
+			if quote := shop.SaleQuotes[0]; !reflect.DeepEqual(quote.Prices, tc.prices) || !reflect.DeepEqual(quote.Taxes, tc.taxes) {
+				t.Fatalf("prices %v taxes %v", quote.Prices, quote.Taxes)
+			}
+		})
+	}
+}

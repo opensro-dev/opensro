@@ -181,6 +181,11 @@ type shopProjection struct {
 	// (port-only, not native: the v1.150 client shows an honor balance
 	// only in the Academy window). Off, the catalogue is the native one.
 	HonorPoints *uint64 `json:"honorPoints,omitempty"`
+	// TownTaxes: the towns that tax this character's trade goods now, and
+	// TaxOnProfit whether the tax is taken from the profit alone. Port-only
+	// (tradetax_notice.go), sent only by a specialty shop.
+	TownTaxes   []shopTownTax `json:"townTaxes,omitempty"`
+	TaxOnProfit bool          `json:"taxOnProfit,omitempty"`
 }
 
 /*
@@ -270,6 +275,10 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 		p.Name = npc.Name
 		if npc.TalkFlags&simulation.NpcTalkFlagSpecialTrade != 0 && snapshot.ActiveCOS != nil && snapshot.ActiveCOS.Summoned {
 			p.CosGID = snapshot.ActiveCOS.GID
+		}
+		if npc.TalkFlags&simulation.NpcTalkFlagSpecialTrade != 0 {
+			p.TownTaxes = rt.tradeTownTaxes(division, snapshot)
+			p.TaxOnProfit = rt.TradeTaxProfitOnly && len(p.TownTaxes) > 0
 		}
 		p.Tabs = rt.shopTabs(npc)
 		p.Buyback = rt.buybackOffers(rt.characterSnapshot(division, c), npc.RefObjID)

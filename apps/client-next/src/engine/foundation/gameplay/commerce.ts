@@ -17,6 +17,10 @@ import { viewOf } from "@/engine/foundation/binary/byte-view";
 import { bodyReference } from "./inventory-item";
 import { isMagicCube } from "./magic-cube";
 
+// Port-only: the most fortresses a shop answer names, and the widest rate a
+// holder may set, in percent (fortress-tax-hud.ts, the server's own limit).
+const MAX_TAXED_TOWNS = 16, MAX_TOWN_TAX = 20;
+
 /*
 ================
 saleResult
@@ -141,9 +145,17 @@ export interface BuybackOffer {
 }
 export interface ShopState {
 	readonly cosGid?: number;
+	// Port-only: the towns whose specialty shops tax this character now, in
+	// signed percent, and whether the tax is taken from the profit alone.
+	readonly townTaxes?: readonly { readonly fortressId: number; readonly rate: number; }[];
+	readonly taxOnProfit?: boolean;
 	readonly saleQuotes?: readonly {
 		readonly cosGid?: number;
 		readonly totals?: readonly string[];
+		// Port-only (server tradetax_notice.go): the price before the tax and
+		// the tax for the same amounts, while a town tax is taken.
+		readonly prices?: readonly string[];
+		readonly taxes?: readonly string[];
 		readonly noBuyback?: boolean;
 		readonly disposal?: string;
 		readonly retire?: boolean;
@@ -218,6 +230,51 @@ commerceGold
 */
 function commerceGold( value: unknown ): boolean {
 	return typeof value === "string" && /^\d{1,19}$/.test( value ) && BigInt( value ) <= 0x7fffffffffffffffn;
+}
+
+/*
+================
+signedGold
+================
+*/
+function signedGold( value: unknown ): boolean {
+	return typeof value === "string" && commerceGold( value.replace( /^-/, "" ) );
+}
+
+/*
+================
+townTaxRows
+
+Port-only: each fortress once, with a rate in the range a holder may set.
+================
+*/
+function townTaxRows( value: unknown ) {
+	if ( !Array.isArray( value ) || value.length > MAX_TAXED_TOWNS ) throw Error( "Invalid town taxes" );
+	const seen = new Set<number>();
+	for ( const row of value ) {
+		if ( !row || typeof row !== "object" ) throw Error( "Invalid town tax" );
+		seen.add( commerceInteger( row.fortressId, 0xffffffff, 1 ) );
+		commerceInteger( row.rate, MAX_TOWN_TAX, -MAX_TOWN_TAX );
+	}
+	if ( seen.size !== value.length ) throw Error( "Duplicate town tax" );
+}
+
+/*
+================
+saleTaxColumns
+
+Port-only: a taxed quote carries the price and the tax for every amount its
+totals answer, or neither.
+================
+*/
+function saleTaxColumns( quote: { totals?: unknown; prices?: unknown; taxes?: unknown; } ) {
+	const { totals, prices, taxes } = quote;
+	if ( prices === undefined && taxes === undefined ) return;
+	if (
+		!Array.isArray( totals ) || !Array.isArray( prices ) || !Array.isArray( taxes ) ||
+		prices.length !== totals.length || taxes.length !== totals.length ||
+		!prices.every( commerceGold ) || !taxes.every( signedGold )
+	) throw Error( "Invalid sale tax" );
 }
 
 /*
@@ -343,6 +400,8 @@ export function shopCatalog( p: Uint8Array, arenaStore = false ): ShopState {
 		}
 	}
 	if ( r.cosGid !== undefined ) commerceInteger( r.cosGid, 0xffffffff, 1 );
+	if ( r.townTaxes !== undefined ) townTaxRows( r.townTaxes );
+	if ( r.taxOnProfit !== undefined && r.taxOnProfit !== true ) throw Error( "Invalid tax rule" );
 	if ( r.honorPoints !== undefined ) commerceInteger( r.honorPoints, Number.MAX_SAFE_INTEGER );
 	if ( r.buyback !== undefined && r.buyback !== null ) buybackEntries( r.buyback );
 	if ( r.saleQuotes !== undefined && r.saleQuotes !== null ) {
@@ -371,6 +430,7 @@ export function shopCatalog( p: Uint8Array, arenaStore = false ): ShopState {
 				q.totals !== undefined && (!Array.isArray( q.totals ) || q.totals.length !== q.quantity ||
 					q.totals.length > 40)
 			) throw Error( "Invalid cargo sale totals" );
+			saleTaxColumns( q );
 			if ( Array.isArray( q.totals ) ) {
 				for ( const total of q.totals ) {
 					if ( !commerceGold( total ) ) throw Error( "Invalid cargo sale total" );

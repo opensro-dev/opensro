@@ -362,6 +362,10 @@ export function createPetBagHud() {
 		transportBusy(): boolean {
 			return transportPhase !== null;
 		},
+		// The transport an open Sell All question would empty, or 0.
+		askedCargo(): number {
+			return transportPhase === "confirm" ? transportGid : 0;
+		},
 		openTransportSellAll( gid: number ) {
 			transportPhase = "confirm";
 			transportGid = gid;
@@ -378,15 +382,18 @@ export function createPetBagHud() {
 			cosGid: number,
 			game: MaybeGameplay,
 			enabled: boolean
-		): { readonly kind: "none" | "handled"; } | { readonly kind: "transfer"; readonly gid: number; } {
+		):
+			| { readonly kind: "none" | "handled"; }
+			| { readonly kind: "transfer"; readonly gid: number; }
+			| { readonly kind: "prices"; readonly npc: number; } {
 			if ( id === "cos-allsell" ) {
-				const gid = game?.shop?.cosGid;
-				if ( gid ) {
-					transportPhase = "confirm";
-					transportGid = gid;
-					transportRun = null;
-				}
-				return { kind: "handled" };
+				const shop = game?.shop;
+				if ( !shop?.cosGid ) return { kind: "handled" };
+				transportPhase = "confirm";
+				transportGid = shop.cosGid;
+				transportRun = null;
+				// The tax card adds the cargo's quotes up: ask for today's.
+				return game?.inventoryPending ? { kind: "handled" } : { kind: "prices", npc: shop.npc };
 			}
 			if ( !enabled ) return { kind: "none" };
 			if ( id === PET_BAG_TRANSFER_ID ) {

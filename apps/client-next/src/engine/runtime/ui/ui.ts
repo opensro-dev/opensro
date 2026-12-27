@@ -483,6 +483,7 @@ import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
 import { createNameChangeHud } from "./hud/name-change-hud";
 import { createReverseReturnHud } from "./hud/reverse-return-hud";
+import { drawCargoReceipt, drawGoodsReceipt } from "./hud/trade-receipt-card";
 import { createSpecialtyDealHud } from "./hud/specialty-deal-hud";
 import { socialQuestion } from "@/engine/foundation/ui/social-question";
 import {
@@ -4332,6 +4333,7 @@ export function createUi( ports: UiPorts ) {
 			count: item.quantity
 		} );
 		focusAndSelect( SPECIALTY_DEAL_COUNT, 0, String( item.quantity ).length );
+		sendGameplay( { kind: "shop-open", gid: choice.npc } );
 	}
 	/*
 	================
@@ -7650,6 +7652,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "cos-allsell" || id.startsWith( "pet-bag-" ) || id === "pet-shop-sell" ) {
 			const res = petBagHud.activate( id, cosGid, view.gameplay, experimental.state().saved.petBagActions );
 			if ( res.kind === "transfer" ) sendGameplay( { kind: "pet-bag-action", action: "transfer", gid: res.gid } );
+			if ( res.kind === "prices" ) sendGameplay( { kind: "shop-open", gid: res.npc } );
 		} else if ( id.startsWith( "cos-tab:" ) ) {
 			const tab = Number( id.slice( 8 ) ),
 				record = view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
@@ -17710,18 +17713,11 @@ Only the original modal policy retires controls outside the question.
 						panel: SPECIALTY_DEAL_PANEL,
 						deal: specialtyDeal,
 						count,
-						// A sale's sum is the server's quote (the shop dialog's).
-						saleTotal: specialtyDeal.mode === "buy" ?
-							undefined :
-							merchantQuote(
-								specialtyDeal.selection,
-								game?.shop,
-								merchantRows( game ),
-								String( count ),
-								game?.progression?.gold
-							)?.total ?? undefined,
+						game,
+						taxCard: window =>
+							experimental.state().saved.tradeTaxCard &&
+							drawGoodsReceipt( drawFrame, game, { ...specialtyDeal, count }, window ),
 						scale: { ...specialtyInputs( game ), tiers: game?.tradeTiers === true },
-						progress: game?.tradeProgress,
 						listOpen: specialtyCombo,
 						pending: !!game?.inventoryPending,
 						edit: ( node, px, py, value ) => partyEdit( node, px, py, SPECIALTY_DEAL_COUNT, value, 12 )
@@ -24085,13 +24081,16 @@ Only the original modal policy retires controls outside the question.
 				null;
 			if ( cosSellPrompt ) {
 				const promptMark = prompt();
-				simpleMessageBox( {
+				const { frame: asked } = simpleMessageBox( {
 					title: cosSellPrompt.titleKey ? hudCopy( cosSellPrompt.titleKey ) : (cosSellPrompt.title ?? ""),
 					lines: cosSellPrompt.lineKeys ? cosSellPrompt.lineKeys.map( hudCopy ) : (cosSellPrompt.lines ?? []),
 					yes: cosSellPrompt.yes,
 					no: cosSellPrompt.no,
 					single: cosSellPrompt.single
 				} );
+				if ( experimental.state().saved.tradeTaxCard ) {
+					drawCargoReceipt( drawFrame, game, petBagHud.askedCargo(), asked );
+				}
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && shopWarning ) {

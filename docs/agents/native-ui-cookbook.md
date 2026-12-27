@@ -55,6 +55,7 @@ These are the only looks the client may use. Anything else is a defect.
 | Magic Pang | `ifghacha` | Frames `frame/mgame_wnd_` and `frame/game_window_`, pictures in `interface/game` | Original |
 | v1.696 skin and renewal mall | `runtime/ui/hud/v1696-*`, `renewal-mall-*`, behind their switches | The later client's `res_ui` layouts and art | Owner, with each switch |
 | Modern | Browser controls outside the game's own UI | The tokens below | Owner (#5856 for the Features button) |
+| **Receipt card** | The trade tax card, beside the trade goods window and the Sell All question | No art: its own dark card and number colours (below) | The owner, 2026-12-27 |
 
 The outer arrows `server_up` and `server_down` also appear in two in-game boxes (`ifmessagebox`,
 `ifitemmallconfirmbuy`). That is the original's own mix, not a precedent.
@@ -75,6 +76,21 @@ attendance and update notices, the bug reporter, and the startup screens. It liv
 | Icons | SVG in `currentColor` on a 16x16 grid, drawn at 12px in the button and 14px in the menu |
 | Attention dot | 6px, `#ff4a3a` |
 | Keyboard | Focus outline 2px `#f0dca8`, offset 2px. Menus follow the WAI-ARIA menu pattern, as `features-menu.ts` does |
+
+### Receipt card tokens
+
+A small card that explains the money of a trade the original shows as one sum. It stands beside the original window,
+never inside it, and takes no clicks. The native message box has no row of label and number, and the modern language is
+for the browser shell, so neither fits. Approved by the owner on 2026-12-27 for the trade tax card (`tradeTaxCard`); it
+lives in `runtime/ui/hud/trade-receipt-card.ts`. Another use needs the owner's approval.
+
+| Token | Value |
+| --- | --- |
+| Card | 240 wide, radius 10, padding 14, 6 from its window; fill `[0.11, 0.11, 0.118, 0.95]`, rim white at 0.18 |
+| Title and small print | `[0.72, 0.72, 0.76]` in the small face |
+| Row | 20 high: the label on the left in white, its number on the right |
+| Result | Under a white hairline at 0.16; its number in the large face (font 2) |
+| Number colours | Tax `[1, 0.7, 0.25]`, gain `[0.38, 0.87, 0.5]`, loss `[1, 0.47, 0.43]`; always with a sign or a label that says the same |
 
 ### Rules for the register
 
@@ -123,6 +139,7 @@ issue is in the audit table.
 | Question or notice | `ifmessagebox` | `simpleMessageBox` |
 | Message box with its own rows | `ifmessagebox` | `messageChrome`: images, tile, frame ring and caption from a box layout; then draw the rows |
 | Yes and No question | `MsgBoxINIF` | `drawQuestionBox` from `runtime/ui/hud/question-box.ts` (`questionBox` in `ui.ts`): name the caption, the question (`lines`, `wrapped` text, or a `heading` for the wide box with a plate) and the two answers |
+| Card that explains a trade's sum | - | `drawGoodsReceipt` or `drawCargoReceipt` from `runtime/ui/hud/trade-receipt-card.ts`; the words and sums come from `foundation/ui/trade-receipt.ts` |
 | Box to type one line into | `MsgBoxInsertMsg` | `drawInsertMessage` from `runtime/ui/hud/insert-message-window.ts` (`insertMessage` in `ui.ts`): name the input mode, the prompt, the text and the two buttons |
 
 **Input.** Every window pushes its rect to `frame.blocks`, or clicks reach the world behind it. Every clickable thing
