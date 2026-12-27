@@ -617,7 +617,7 @@ import {
 	type StallState
 } from "@/engine/foundation/gameplay/stall";
 import { textAllowed } from "@/engine/foundation/ui/character-create";
-import { createGrantPowerHud, GRANT_RIGHTS } from "./hud/grant-power-hud";
+import { createGrantPowerHud, GRANT_RIGHTS, GRANT_VISIBLE_ROWS } from "./hud/grant-power-hud";
 import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } from "./hud/composite-item-hud";
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { drawUniqueRank } from "./hud/unique-rank-window";
@@ -18489,6 +18489,7 @@ Only the original modal policy retires controls outside the question.
 							y: oy,
 							editable,
 							rows: grantPowerHud.visible(),
+							rowCount: GRANT_VISIBLE_ROWS,
 							rights: GRANT_RIGHTS,
 							copy: hudCopy
 						}

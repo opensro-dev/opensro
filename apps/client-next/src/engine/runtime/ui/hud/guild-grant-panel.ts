@@ -20,7 +20,7 @@ type Color = UiQuad["color"];
 
 const ROOT = "Media/";
 // Inference from the authored list/slot extents: five 402x24 bar children.
-const GRANT_ROWS = 5;
+// The count is the HUD's own (GRANT_VISIBLE_ROWS) and comes in the view.
 const GRANT_ROW_STEP = 23;
 const GRANT_ROW_WIDTH = 402;
 const GRANT_ROW_HEIGHT = 24;
@@ -76,6 +76,8 @@ export interface GuildGrantView {
 	readonly y: number;
 	readonly editable: boolean;
 	readonly rows: readonly GuildGrantRow[];
+	// How many bar rows the page carries, drawn whether or not a member fills them.
+	readonly rowCount: number;
 	readonly rights: readonly number[];
 	readonly copy: ( key: string ) => string;
 }
@@ -89,14 +91,14 @@ checkbox columns, and the OK (disabled without the right) and Cancel.
 ================
 */
 export function drawGuildGrantPanel( paint: GuildGrantPaint, view: GuildGrantView ) {
-	const frame = paint.frame, { page, slot, x: ox, y: oy, editable, rows, rights, copy } = view;
+	const frame = paint.frame, { page, slot, x: ox, y: oy, editable, rows, rowCount, rights, copy } = view;
 	const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
 		slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!,
 		list = at( 6 );
 	paint.nativePage( page, ox, oy, [ 4, 5 ] );
 	paint.authoredImage( at( 11 ), ox, oy );
 	paint.authoredText( at( 11 ), ox, oy, copy( at( 11 ).text ) );
-	for ( let i = 0; i < GRANT_ROWS; i++ ) {
+	for ( let i = 0; i < rowCount; i++ ) {
 		const bar = barChrome(
 			[ ox + list.rect[0], oy + list.rect[1] + i * GRANT_ROW_STEP, GRANT_ROW_WIDTH, GRANT_ROW_HEIGHT ],
 			barParts().map( part => nativeImage( ROOT + "interface/ifcommon/com_bar01_" + part + ".ddj" ) ),
