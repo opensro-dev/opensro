@@ -337,6 +337,8 @@ import {
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
 import { drawCompactFriends } from "./hud/community-compact-friends";
+import { drawGuildIntroduce } from "./hud/guild-introduce-window";
+import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
 import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
 import { drawFriendPage, FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
 import {
@@ -13970,61 +13972,23 @@ Only the original modal policy retires controls outside the question.
 			function guildNoticePanel( px: number, py: number, width = 440, height = 177 ) {
 				const page = hud.data()?.windows.ifguildnotifycontents;
 				if ( !page ) return;
-				const at = ( id: number ) => Object.values( page ).find( node => node.id === id )!;
-				const dx = width - 440, dy = height - 177;
-				for ( const id of [ 2, 3, 1 ] ) {
-					const node = at( id ), r = node.rect;
-					authoredChrome(
-						{ ...node, rect: [ r[0], r[1] + (id === 2 ? dy : 0), r[2] + dx, r[3] + (id === 2 ? 0 : dy) ] },
-						px,
-						py
-					);
-				}
-				// Six native baselines need 108 pixels; clip within the 117-pixel
-				// backing, rather than cutting the sixth glyph row at the authored 101.
-				const body: UiRect = [ px + 27, py + 27, 371 + dx, 108 + dy ];
-				const lines = textBoxLines(
-					game?.social?.guild?.contents ?? "",
-					body[2],
-					value => text.run( value ).width
-				);
-				const visible = Math.max( 1, Math.ceil( body[3] / 18 ) ),
-					offset = guildNoticeHud.position( lines.length, visible );
-				controls.push( {
-					id: "guild-notice-body",
-					label: lines.slice( offset, offset + visible ).join( "\n" ),
-					rect: body,
-					kind: "region"
-				} );
-				lines.slice( offset, offset + visible ).forEach( ( line, index ) =>
-					quads.push(
-						...text.quads( line, [ body[0], body[1] + index * 18, body[2], 18 ], body, white, {
-							vAlign: 0,
-							overflow: "clip"
-						} )
-					)
-				);
-				const scroll = chatScrollbar(
-					"guild-notice-scroll",
-					[ px + 406 + dx, py + 32, 16, 75 + dy ],
-					lines.length,
-					visible,
-					Math.max( 0, lines.length - visible - offset ),
-					resources.size,
-					full,
-					hover,
-					pressed
-				);
-				paths.push( ...scroll.paths );
-				quads.push( ...scroll.quads );
-				controls.push( ...scroll.controls.map( c => ({ ...c, disabled: lines.length <= visible }) ) );
-				const confirm = at( 4 );
-				authoredLabeledButton(
-					{ ...confirm, rect: [ confirm.rect[0] + dx / 2, confirm.rect[1] + dy, 76, 24 ] },
-					px,
-					py,
-					"guild-notice-close",
-					hudCopy( confirm.text )
+				drawGuildNoticePanel(
+					{
+						frame: drawFrame,
+						authoredChrome,
+						authoredLabeledButton,
+						measure: value => text.run( value ).width
+					},
+					{
+						page,
+						x: px,
+						y: py,
+						width,
+						height,
+						contents: game?.social?.guild?.contents ?? "",
+						position: ( lines, visible ) => guildNoticeHud.position( lines, visible ),
+						copy: hudCopy
+					}
 				);
 			}
 			/*
@@ -18666,124 +18630,24 @@ Only the original modal policy retires controls outside the question.
 				================
 				*/
 				function guildIntroduceWindow() {
-					if ( !guildIntroduceOpen ) return;
-					// The editor belongs to a guild: leaving or losing
-					// it closes the editor with the window.
-					if ( !game?.social?.guild ) {
-						guildIntroduceOpen = false;
-						return;
-					}
-					const win = v1696Windows.window( "guild_intro" );
-					if ( !win ) return;
-					const rect = v1696Windows.place( drawFrame, "guild-introduce", win.layout ),
-						root = win.layout.root,
-						at = ( key: string ): UiRect => {
-							const r = win.control( key )!.rect;
-							return [ rect[0] + r[0] - root.rect[0], rect[1] + r[1] - root.rect[1], r[2], r[3] ];
-						};
-					win.setText( root.key, hudCopy( "UIIT_PAG_GUILD_INTRODUCE" ) );
-					win.setId( "1228", "guild-introduce-confirm" );
-					win.setStates( "1228", {
-						focus: drawFrame.hover === "guild-introduce-confirm",
-						press: drawFrame.pressed === "guild-introduce-confirm" &&
-							drawFrame.hover === "guild-introduce-confirm"
-					} );
-					const count = introduceCharCount( guildIntroduceDraft );
-					win.setText(
-						"1216",
-						hudCopy( "UIIT_STT_GUILD_INTRODUCE_LIMIT" )
-							.replace( "%d", String( count ) )
-							.replace( "%d", String( GUILD_INTRODUCE_MAX_CHARS ) )
+					guildIntroduceOpen = drawGuildIntroduce(
+						{ frame: drawFrame, closeButton, rect, copy: hudCopy },
+						{
+							windows: v1696Windows,
+							open: guildIntroduceOpen,
+							hasGuild: !!game?.social?.guild,
+							draft: guildIntroduceDraft,
+							selection,
+							focused: focus === "guild-introduce-text",
+							caretVisible
+						}
 					);
-					win.draw( drawFrame, rect[0], rect[1] );
-					const tip = at( "1214" ), edit = at( "1215" ), confirm = at( "1228" );
-					drawFrame.quads.push(
-						...drawFrame.text.quads(
-							hudCopy( "UIIT_STT_GUILD_INTRODUCE_TIP" ),
-							tip,
-							tip,
-							drawFrame.white,
-							{ vAlign: 0, overflow: "clip" }
-						),
-						...drawFrame.text.quads(
-							hudCopy( "UIIT_CTL_CONFIRM" ),
-							confirm,
-							confirm,
-							drawFrame.white,
-							{ hAlign: 1, vAlign: 1, overflow: "clip" }
-						)
-					);
-					drawGuildIntroduceEdit( edit );
-					closeButton( rect[0] + rect[2] - 19, rect[1] + 2, "guild-introduce-close" );
 				}
 				/*
 				================
-				drawGuildIntroduceEdit
-
-				The editor's draft over its CNIFEdit: the board's wrapped
-				lines, the selection and the caret, as the notice board
-				draws them (partyEdit's multiline arm).
+				unionPage
 				================
 				*/
-				function drawGuildIntroduceEdit( r: UiRect ) {
-					const value = guildIntroduceDraft, id = "guild-introduce-text";
-					drawFrame.controls.push( {
-						id,
-						label: "About Guild",
-						kind: "text",
-						value,
-						rect: r,
-						maxLength: GUILD_INTRODUCE_MAX_CHARS,
-						multiline: true,
-						textAlign: "left"
-					} );
-					const LINE_HEIGHT = 16;
-					const measure = ( line: string ) => text.run( line ).width,
-						lines = textBoardLines( value, r[2], measure ),
-						start = Math.min( value.length, selection[0] ?? 0 ),
-						end = Math.min( value.length, selection[1] ?? start ),
-						caretLines = textBoardLines( value.slice( 0, end ), r[2], measure ),
-						capacity = Math.max( 1, Math.floor( r[3] / LINE_HEIGHT ) ),
-						first = focus === id ? Math.max( 0, caretLines.length - capacity ) : 0;
-					let offset = 0;
-					for ( const [index, line] of lines.entries() ) {
-						const y = r[1] + (index - first) * LINE_HEIGHT;
-						if ( index >= first && index < first + capacity ) {
-							if ( focus === id && end > offset && start < offset + line.length ) {
-								const left = measure( line.slice( 0, Math.max( 0, start - offset ) ) ),
-									right = measure( line.slice( 0, Math.min( line.length, end - offset ) ) );
-								rect( [ r[0] + left, y, right - left, LINE_HEIGHT ], [ .2, .4, .7, .6 ], "", [
-									0,
-									0,
-									1,
-									1
-								], r );
-							}
-							drawFrame.quads.push(
-								...drawFrame.text.quads( line, [ r[0], y, r[2], LINE_HEIGHT ], r, drawFrame.white, {
-									vAlign: 0,
-									overflow: "clip"
-								} )
-							);
-						}
-						offset += line.length;
-						if ( value[offset] === "\n" ) offset++;
-					}
-					if ( focus === id && caretVisible ) {
-						rect(
-							[
-								r[0] + measure( caretLines.at( -1 ) ?? "" ),
-								r[1] + (caretLines.length - 1 - first) * LINE_HEIGHT,
-								1,
-								LINE_HEIGHT
-							],
-							drawFrame.white,
-							"",
-							[ 0, 0, 1, 1 ],
-							r
-						);
-					}
-				}
 				function unionPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
 					const social = game?.social;
 					drawUnionPage(

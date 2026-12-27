@@ -7,8 +7,9 @@ A port history is recreated whenever its actor's model, cycle or presence
 changes, and a looping effect then had to replay every 20 Hz tick from its
 creation to the actor's age in one frame: an hour-old bard dance cost 1.6 s,
 rare weapon glows 2 s. This module picks a later start for such a clock and
-converts actor times onto it. Port-only cost bound, not a native rule; the
-tick simulation itself runs on the GPU (particle-graph-shader.ts).
+converts actor times onto it. It also bounds what a running one ticks in a
+frame (graphSkippedTicks). Port-only cost bounds, not native rules; the tick
+simulation itself runs on the GPU (particle-graph-shader.ts).
 
 ===========================================================================
 */
@@ -21,6 +22,9 @@ import { PARTICLE_TICKS_PER_SECOND } from "@/engine/foundation/animation/particl
 // chains kept the mean live count of 2009 of 2088 runs equal to a full
 // replay.
 const START_WINDOW_CHAINS = 2;
+// The most ticks a running, repeating graph runs in a frame: real time down
+// to 10 frames a second.
+const RUNNING_FRAME_TICKS = 2;
 
 /*
 ================
@@ -55,6 +59,44 @@ function lifetimeChain( graph: readonly ParticleEmitter[], n: number, memo: numb
 
 /*
 ================
+graphRepeats
+
+Whether every root repeats (def.loop, or keepRoots) and the graph never
+ends: such a graph has no moment of its own that a moved clock would miss.
+================
+*/
+function graphRepeats( graph: readonly ParticleEmitter[], keepRoots: boolean ): boolean {
+	let repeats = false;
+	for ( let n = 0; n < graph.length; n++ ) {
+		const def = graph[n]!;
+		if ( def.loop || def.emission ) repeats = true;
+		// A root that ends would restart with its new clock.
+		if ( def.parent < 0 && (!def.loop && !keepRoots || !(def.frames > 0)) ) return false;
+	}
+	return repeats;
+}
+
+/*
+================
+graphSkippedTicks
+
+How far a running graph's clock start moves on, behind ticks short of its
+actor: past RUNNING_FRAME_TICKS a repeating graph lets the rest go and
+plays slower. Port-only cost bound, not a native rule: one GPU thread runs
+a graph's ticks in order, so on a phone the ticks a slow frame owed made
+the next frame slower and owe more, until a glowing weapon held the game at
+one or two frames a second (BR-261223-0138-F3F4). A hidden tab owed twenty
+a second for every effect, the GPU hang of #5894. A graph that ends keeps
+its time.
+================
+*/
+export function graphSkippedTicks( graph: readonly ParticleEmitter[], behind: number, keepRoots: boolean ): number {
+	if ( behind <= RUNNING_FRAME_TICKS || !graphRepeats( graph, keepRoots ) ) return 0;
+	return behind - RUNNING_FRAME_TICKS;
+}
+
+/*
+================
 graphStartTick
 
 The actor tick a fresh history's clock starts at when it is first advanced
@@ -73,18 +115,15 @@ looping child whose period does not divide the root period changes phase.
 ================
 */
 export function graphStartTick( graph: readonly ParticleEmitter[], target: number, keepRoots: boolean ): number {
-	let repeats = false, period = 1, chain = 0;
+	if ( !graphRepeats( graph, keepRoots ) ) return 0;
+	let period = 1, chain = 0;
 	const memo: number[] = [];
 	for ( let n = 0; n < graph.length; n++ ) {
 		const def = graph[n]!;
-		if ( def.loop || def.emission ) repeats = true;
 		if ( def.parent >= 0 ) continue;
-		// A root that ends would restart with its new clock.
-		if ( !def.loop && !keepRoots || !(def.frames > 0) ) return 0;
 		period = period / greatestDivisor( period, def.frames ) * def.frames;
 		chain = Math.max( chain, lifetimeChain( graph, n, memo ) );
 	}
-	if ( !repeats ) return 0;
 	const start = Math.floor( (target - START_WINDOW_CHAINS * chain) / period ) * period;
 	return Number.isSafeInteger( start ) && start > 0 ? start : 0;
 }
