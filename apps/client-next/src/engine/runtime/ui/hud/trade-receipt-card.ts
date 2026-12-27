@@ -16,6 +16,7 @@ import { cosCargoRows } from "@/engine/foundation/gameplay/cos-trade-info";
 import type { MerchantSelection } from "@/engine/foundation/ui/merchant";
 import {
 	cargoSaleReceipt,
+	compactReceipt,
 	goodsSaleReceipt,
 	purchaseReceipt,
 	type ReceiptRow,
@@ -26,17 +27,20 @@ import type { UiAuthoredFrame } from "../frame/frame-contract";
 
 type Color = UiQuad["color"];
 type Gameplay = NonNullable<UiView["gameplay"]>;
+type Measures = typeof FULL;
 
 const CARD_WIDTH = 240;
-const PADDING = 14;
+// The narrowest card that still holds the short words and a load's gold.
+const CARD_MIN_WIDTH = 132;
 const RADIUS = 10;
 // The corners are cut in half pixels, so they stay round on a dense display.
 const CORNER_STEP = 0.5;
 // Between the card and its window, and the least room left at the screen's edge.
 const GAP = 6, EDGE = 4;
-const TITLE_HEIGHT = 20, ROW_HEIGHT = 20, RESULT_HEIGHT = 26, NOTE_HEIGHT = 15;
-// Room around the hairline, and over the small print.
-const RULE_SPACE = 6, NOTE_SPACE = 4;
+// The card's measures, and those of the short card for a screen with little
+// room. rule is the room on each side of the hairline.
+const FULL = { padding: 14, title: 20, row: 20, result: 26, note: 15, noteSpace: 4, rule: 6 };
+const COMPACT: Measures = { padding: 8, title: 16, row: 17, result: 22, note: 0, noteSpace: 0, rule: 0 };
 const LARGE_FACE = 2;
 
 const FILL: Color = [ 0.11, 0.11, 0.118, 0.95 ];
@@ -64,29 +68,37 @@ function toneColor( tone: ReceiptRow["tone"] ): Color {
 cardHeight
 ================
 */
-function cardHeight( { rows, result, notes }: TradeReceipt ): number {
-	return 2 * PADDING + TITLE_HEIGHT + rows.length * ROW_HEIGHT +
-		(result.length ? 2 * RULE_SPACE + RESULT_HEIGHT + (result.length - 1) * ROW_HEIGHT : 0) +
-		(notes.length ? NOTE_SPACE + notes.length * NOTE_HEIGHT : 0);
+function cardHeight( { title, rows, result, notes }: TradeReceipt, size: Measures ): number {
+	return 2 * size.padding + (title ? size.title : 0) + rows.length * size.row +
+		(result.length ? 2 * size.rule + size.result + (result.length - 1) * size.row : 0) +
+		(notes.length ? size.noteSpace + notes.length * size.note : 0);
 }
 
 /*
 ================
 cardPlace
 
-Under the window, else on the side with room for it, else over it at the
-bottom of the screen.
+Under the window, else beside it, else over it; never on it, where it would
+cover the buttons. narrowest is the least width taken beside it. Null when
+no side has room.
 ================
 */
-function cardPlace( [x, y, width, height]: UiRect, cardTall: number, w: number, h: number ): UiRect {
-	const below = y + height + GAP, right = x + width + GAP, left = x - GAP - CARD_WIDTH;
+function cardPlace(
+	[x, y, width, height]: UiRect,
+	tall: number,
+	narrowest: number,
+	{ w, h }: UiAuthoredFrame
+): UiRect | null {
 	const inside = ( value: number, room: number ) => Math.max( EDGE, Math.min( value, room - EDGE ) );
 	const middle = inside( x + Math.trunc( (width - CARD_WIDTH) / 2 ), w - CARD_WIDTH );
-	if ( below + cardTall + EDGE <= h ) return [ middle, below, CARD_WIDTH, cardTall ];
-	const top = inside( y, h - cardTall );
-	if ( right + CARD_WIDTH + EDGE <= w ) return [ right, top, CARD_WIDTH, cardTall ];
-	if ( left >= EDGE ) return [ left, top, CARD_WIDTH, cardTall ];
-	return [ middle, inside( h, h - cardTall ), CARD_WIDTH, cardTall ];
+	const below = y + height + GAP, above = y - GAP - tall, right = x + width + GAP;
+	const across = CARD_WIDTH + 2 * EDGE <= w;
+	if ( across && below + tall + EDGE <= h ) return [ middle, below, CARD_WIDTH, tall ];
+	const top = inside( y, h - tall ), short = tall + 2 * EDGE <= h;
+	const rightWidth = Math.min( CARD_WIDTH, w - EDGE - right ), leftWidth = Math.min( CARD_WIDTH, x - GAP - EDGE );
+	if ( short && rightWidth >= narrowest ) return [ right, top, rightWidth, tall ];
+	if ( short && leftWidth >= narrowest ) return [ x - GAP - leftWidth, top, leftWidth, tall ];
+	return across && above >= EDGE ? [ middle, above, CARD_WIDTH, tall ] : null;
 }
 
 /*
@@ -112,13 +124,28 @@ function roundedRect( quads: UiQuad[], [x, y, width, height]: UiRect, radius: nu
 /*
 ================
 drawTradeReceipt
+
+The whole card where it fits, else the short one, else none: the trade's own
+window always stays free.
 ================
 */
 function drawTradeReceipt( frame: UiAuthoredFrame, receipt: TradeReceipt, beside: UiRect ) {
-	const { quads, text, full, w, h } = frame;
-	const card = cardPlace( beside, cardHeight( receipt ), w, h ), [x, y, width, height] = card;
-	const left = x + PADDING, inner = width - 2 * PADDING;
-	let top = y + PADDING;
+	const whole = cardPlace( beside, cardHeight( receipt, FULL ), CARD_WIDTH, frame );
+	if ( whole ) return drawCard( frame, receipt, whole, FULL );
+	const short = compactReceipt( receipt );
+	const place = cardPlace( beside, cardHeight( short, COMPACT ), CARD_MIN_WIDTH, frame );
+	if ( place ) drawCard( frame, short, place, COMPACT );
+}
+
+/*
+================
+drawCard
+================
+*/
+function drawCard( frame: UiAuthoredFrame, receipt: TradeReceipt, card: UiRect, size: Measures ) {
+	const { quads, text, full } = frame, [x, y, width, height] = card;
+	const left = x + size.padding, inner = width - 2 * size.padding;
+	let top = y + size.padding;
 	const line = ( row: ReceiptRow, tall: number, fontIndex: number ) => {
 		const value = text.quads( row.value, [ left, top, inner, tall ], full, toneColor( row.tone ), {
 			fontIndex,
@@ -132,21 +159,24 @@ function drawTradeReceipt( frame: UiAuthoredFrame, receipt: TradeReceipt, beside
 
 	roundedRect( quads, [ x - 1, y - 1, width + 2, height + 2 ], RADIUS + 1, RIM, full );
 	roundedRect( quads, card, RADIUS, FILL, full );
-	quads.push( ...text.quads( receipt.title, [ left, top, inner, TITLE_HEIGHT ], full, SECONDARY, { vAlign: 0 } ) );
-	top += TITLE_HEIGHT;
-	for ( const row of receipt.rows ) line( row, ROW_HEIGHT, 0 );
-	if ( receipt.result.length ) {
-		top += RULE_SPACE;
-		quads.push( { rect: [ left, top, inner, 1 ], color: RULE, texture: "", uv: [ 0, 0, 1, 1 ], clip: full } );
-		top += RULE_SPACE;
+	if ( receipt.title ) {
+		const title = text.quads( receipt.title, [ left, top, inner, size.title ], full, SECONDARY, { vAlign: 0 } );
+		quads.push( ...title );
+		top += size.title;
+	}
+	for ( const row of receipt.rows ) line( row, size.row, 0 );
+	if ( receipt.result.length && size.rule ) {
+		const rule: UiRect = [ left, top + size.rule, inner, 1 ];
+		quads.push( { rect: rule, color: RULE, texture: "", uv: [ 0, 0, 1, 1 ], clip: full } );
+		top += 2 * size.rule;
 	}
 	for ( const [i, row] of receipt.result.entries() ) {
-		line( row, i ? ROW_HEIGHT : RESULT_HEIGHT, i ? 0 : LARGE_FACE );
+		line( row, i ? size.row : size.result, i ? 0 : LARGE_FACE );
 	}
-	top += NOTE_SPACE;
+	top += size.noteSpace;
 	for ( const note of receipt.notes ) {
-		quads.push( ...text.quads( note, [ left, top, inner, NOTE_HEIGHT ], full, SECONDARY ) );
-		top += NOTE_HEIGHT;
+		quads.push( ...text.quads( note, [ left, top, inner, size.note ], full, SECONDARY ) );
+		top += size.note;
 	}
 	frame.blocks.push( card );
 }
@@ -176,14 +206,21 @@ window waits for (merchantQuote), never showing the one from before.
 export function drawGoodsReceipt(
 	frame: UiAuthoredFrame,
 	game: Gameplay | null | undefined,
-	deal: { readonly selection: MerchantSelection; readonly unitBuy: number; readonly count: number; },
+	deal: {
+		readonly selection: MerchantSelection;
+		readonly refObjId: number;
+		readonly stack: number;
+		readonly unitBuy: number;
+		readonly count: number;
+	},
 	beside: UiRect
 ) {
-	const { selection, unitBuy, count } = deal;
+	const { selection } = deal;
 	if ( !game?.shop || selection.kind === "sell" && game.shop.saleQuotes === selection.previousQuotes ) return;
 	const words = receiptWords( frame, game );
+	const stack = ( slot: number ) => ({ slot, refObjId: deal.refObjId, quantity: deal.stack, price: deal.unitBuy });
 	const receipt = selection.kind === "sell" ?
-		goodsSaleReceipt( game.shop, { slot: selection.slot, amount: count, unitCost: unitBuy }, words ) :
+		goodsSaleReceipt( game.shop, stack( selection.slot ), deal.count, words ) :
 		purchaseReceipt( game.shop, words );
 	if ( receipt ) drawTradeReceipt( frame, receipt, beside );
 }

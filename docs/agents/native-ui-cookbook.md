@@ -86,7 +86,9 @@ lives in `runtime/ui/hud/trade-receipt-card.ts`. Another use needs the owner's a
 
 | Token | Value |
 | --- | --- |
+| Place | Under its window, else beside it, else over it; never on the window. Where the whole card has no room the short one is drawn, and where that has none, no card |
 | Card | 240 wide, radius 10, padding 14, 6 from its window; fill `[0.11, 0.11, 0.118, 0.95]`, rim white at 0.18 |
+| Short card | At least 132 wide, padding 8, rows 17, result 22: the tax and what is left in short words, without the price, the hairline and the small print |
 | Title and small print | `[0.72, 0.72, 0.76]` in the small face |
 | Row | 20 high: the label on the left in white, its number on the right |
 | Result | Under a white hairline at 0.16; its number in the large face (font 2) |

@@ -40,14 +40,13 @@ type shopTownTax struct {
 ================
 tradeGoodsQuote
 
-A trade-goods stack's amounts 1..Quantity: the seller's gold, and, where a
-tax is taken, the price before it and the tax. The seller's gold differs
+A trade-goods stack's amounts 1..Quantity: the seller's gold, the price
+before the town's tax and the tax. The seller's gold differs
 from price less tax by what a party shares or adds.
 ================
 */
 type tradeGoodsQuote struct {
 	totals, prices, taxes []string
-	taxed                 bool
 }
 
 /*
@@ -59,7 +58,6 @@ func (q *tradeGoodsQuote) add(gold int64, credit uint64, tax int64) {
 	q.totals = append(q.totals, strconv.FormatInt(gold, 10))
 	q.prices = append(q.prices, strconv.FormatInt(int64(credit)+tax, 10))
 	q.taxes = append(q.taxes, strconv.FormatInt(tax, 10))
-	q.taxed = q.taxed || tax != 0
 }
 
 /*

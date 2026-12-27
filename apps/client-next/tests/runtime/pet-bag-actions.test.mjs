@@ -206,7 +206,7 @@ test("createPetBagHud gates pick-pet actions and beside-shop on Experimental pet
 	// Native transport Sell All still works with petBagActions off.
 	/** @type {any} */
 	const transportGame = { ...game, shop: { ...game.shop, cosGid: 700 } };
-	assert.deepEqual( hud.activate( "cos-allsell", 700, transportGame, false ), { kind: "prices", npc: 42 } );
+	assert.deepEqual( hud.activate( "cos-allsell", 700, transportGame, false ), { kind: "handled" } );
 	assert.equal( hud.modalPrompt( transportGame, false )?.yes, "cos-allsell-yes" );
 	assert.equal( hud.handleModalInput( { kind: "activate", id: "cos-allsell-no" }, false ).kind, "dirty" );
 

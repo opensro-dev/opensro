@@ -49,11 +49,12 @@ const STAR_TINT_5 = 0xfffa4848;
 ================
 CargoRow
 
-A transport bag row: its slot, count and the item's buy price.
+A transport bag row: its slot, item, count and the item's buy price.
 ================
 */
 export interface CargoRow {
 	readonly slot: number;
+	readonly refObjId?: number;
 	readonly quantity: number;
 	readonly price: number;
 	// The item's published max stack: one more stack of this row's
@@ -70,6 +71,7 @@ What a transport bag row carries that the section reads.
 */
 export interface CargoItem {
 	readonly slot: number;
+	readonly refObjId?: number;
 	readonly quantity: number;
 	readonly tooltip?: { readonly fields: Readonly<Record<string, number>>; };
 }
@@ -85,6 +87,7 @@ reference's price field).
 export function cosCargoRows( items: readonly CargoItem[] ): CargoRow[] {
 	return items.map( item => ({
 		slot: item.slot,
+		refObjId: item.refObjId,
 		quantity: item.quantity,
 		price: item.tooltip?.fields.price ?? 0,
 		maxStack: item.tooltip?.fields.maxStack ?? 0

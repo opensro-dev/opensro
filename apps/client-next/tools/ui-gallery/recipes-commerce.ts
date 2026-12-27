@@ -362,15 +362,20 @@ async function taxedTrade( context: RecipeContext, trade: "buy" | "sell" | "sell
 		}
 	} );
 	if ( trade === "buy" ) return press( context, "shop-offer:0" );
-	if ( trade === "sell-all" ) return press( context, "cos-allsell" );
 	await context.step();
+	if ( trade === "sell-all" ) await press( context, "cos-allsell" );
 	const shelf = context.controls().find( row => row.id === "shop-offer:0" )?.rect;
 	if ( !shelf ) throw Error( "The shop's shelf is not shown" );
-	context.ui.event( { kind: "drag-end", id: "cos-slot:0", x: shelf[0] + 4, y: shelf[1] + 4 } );
-	// The server's answer to the window's request for a fresh price.
+	if ( trade === "sell" ) {
+		context.ui.event( { kind: "drag-end", id: "cos-slot:0", x: shelf[0] + 4, y: shelf[1] + 4 } );
+	}
+	// The server's answer to the request for a fresh price.
 	await context.step();
-	const open = context.state.gameplay.shop;
-	if ( open ) context.state.gameplay.shop = { ...open, saleQuotes: [ ...open.saleQuotes ?? [] ] };
+	const current = context.state.gameplay, open = current.shop;
+	Object.assign( current, {
+		shop: open && { ...open, saleQuotes: [ ...open.saleQuotes ?? [] ] },
+		shopCompletionRevision: (current.shopCompletionRevision ?? 0) + 1
+	} );
 	await context.step();
 }
 

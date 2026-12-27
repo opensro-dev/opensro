@@ -159,7 +159,9 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	}
 	quote.Totals = goods.totals
 	quote.Price = goods.totals[0]
-	if goods.taxed {
+	// A row that owes nothing in a taxed town names its zero, so a whole
+	// load still adds up on the client.
+	if rt.grantTaxRate(ctx.division, ctx.npc, ctx.character) != 0 {
 		quote.Prices, quote.Taxes = goods.prices, goods.taxes
 	}
 	return quote, true

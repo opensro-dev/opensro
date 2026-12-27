@@ -110,6 +110,32 @@ func TestTradeTaxLeavesALosslessSaleAlone(t *testing.T) {
 
 /*
 ================
+TestTradeShopNamesAZeroTax
+
+Goods sold without profit owe nothing under the profit-only rule. Their
+quote still names the zero, so a mixed load adds up on the client.
+================
+*/
+func TestTradeShopNamesAZeroTax(t *testing.T) {
+	rt, c := traderFixture(t, false)
+	rt.TradeTaxProfitOnly = true
+	bindMerchantTax(t, rt, tradeTaxNpcRef, tradeTaxRate, 77)
+	clear(rt.Commerce.TradeQuotations)
+	var shop shopProjection
+	if err := json.Unmarshal(rt.shopCatalog(testDivision, c, 17).Payload, &shop); err != nil {
+		t.Fatal(err)
+	}
+	if len(shop.SaleQuotes) != 1 {
+		t.Fatalf("quotes %+v", shop.SaleQuotes)
+	}
+	quote := shop.SaleQuotes[0]
+	if !reflect.DeepEqual(quote.Taxes, []string{"0", "0", "0"}) || !reflect.DeepEqual(quote.Prices, quote.Totals) {
+		t.Fatalf("prices %v taxes %v totals %v", quote.Prices, quote.Taxes, quote.Totals)
+	}
+}
+
+/*
+================
 TestTradeGoodsPurchaseTax
 
 Under the rule only trade goods are bought untaxed; the shop's other offers

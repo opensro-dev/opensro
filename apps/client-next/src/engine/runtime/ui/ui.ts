@@ -7650,7 +7650,8 @@ export function createUi( ports: UiPorts ) {
 				);
 			}
 		} else if ( id === "cos-allsell" || id.startsWith( "pet-bag-" ) || id === "pet-shop-sell" ) {
-			const res = petBagHud.activate( id, cosGid, view.gameplay, experimental.state().saved.petBagActions );
+			const { petBagActions, tradeTaxCard } = experimental.state().saved,
+				res = petBagHud.activate( id, cosGid, view.gameplay, petBagActions, tradeTaxCard );
 			if ( res.kind === "transfer" ) sendGameplay( { kind: "pet-bag-action", action: "transfer", gid: res.gid } );
 			if ( res.kind === "prices" ) sendGameplay( { kind: "shop-open", gid: res.npc } );
 		} else if ( id.startsWith( "cos-tab:" ) ) {
@@ -12116,7 +12117,7 @@ export function createUi( ports: UiPorts ) {
 					slot: transportStep.slot,
 					quantity: transportStep.quantity
 				} );
-			} else if ( transportStep.kind === "done" ) dirty = true;
+			} else if ( transportStep.kind !== "idle" ) dirty = true;
 			if ( shopOpenRequest ) {
 				const request = shopOpenRequest, game = next.gameplay;
 				if ( next.session?.phase !== "world" || game?.target !== request.gid ) shopOpenRequest = null;
@@ -17706,23 +17707,6 @@ Only the original modal policy retires controls outside the question.
 							partyEdit( node, px, py, RENAME_TEXT, renameWindow.text, NAME_CHANGE_MAX_LENGTH )
 					} );
 				}
-				const specialtyDeal = specialtyDealHud.state();
-				if ( specialtyDeal ) {
-					const count = specialtyDealHud.count();
-					drawSpecialtyDeal( drawFrame, winDraw, {
-						panel: SPECIALTY_DEAL_PANEL,
-						deal: specialtyDeal,
-						count,
-						game,
-						taxCard: window =>
-							experimental.state().saved.tradeTaxCard &&
-							drawGoodsReceipt( drawFrame, game, { ...specialtyDeal, count }, window ),
-						scale: { ...specialtyInputs( game ), tiers: game?.tradeTiers === true },
-						listOpen: specialtyCombo,
-						pending: !!game?.inventoryPending,
-						edit: ( node, px, py, value ) => partyEdit( node, px, py, SPECIALTY_DEAL_COUNT, value, 12 )
-					} );
-				}
 				const besideShop = panel === "Shop" ?
 					petBagHud.activeBesideShopGid( game, experimental.state().saved.petBagActions ) :
 					0;
@@ -18417,6 +18401,23 @@ Only the original modal policy retires controls outside the question.
 						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
 						if ( !flexible ) blocks.push( full );
 					}
+				}
+				const specialtyDeal = specialtyDealHud.state();
+				if ( specialtyDeal ) {
+					const count = specialtyDealHud.count();
+					drawSpecialtyDeal( drawFrame, winDraw, {
+						panel: SPECIALTY_DEAL_PANEL,
+						deal: specialtyDeal,
+						count,
+						game,
+						taxCard: window =>
+							experimental.state().saved.tradeTaxCard &&
+							drawGoodsReceipt( drawFrame, game, { ...specialtyDeal, count }, window ),
+						scale: { ...specialtyInputs( game ), tiers: game?.tradeTiers === true },
+						listOpen: specialtyCombo,
+						pending: !!game?.inventoryPending,
+						edit: ( node, px, py, value ) => partyEdit( node, px, py, SPECIALTY_DEAL_COUNT, value, 12 )
+					} );
 				}
 				/*
 				================
@@ -24082,11 +24083,9 @@ Only the original modal policy retires controls outside the question.
 			if ( cosSellPrompt ) {
 				const promptMark = prompt();
 				const { frame: asked } = simpleMessageBox( {
+					...cosSellPrompt,
 					title: cosSellPrompt.titleKey ? hudCopy( cosSellPrompt.titleKey ) : (cosSellPrompt.title ?? ""),
-					lines: cosSellPrompt.lineKeys ? cosSellPrompt.lineKeys.map( hudCopy ) : (cosSellPrompt.lines ?? []),
-					yes: cosSellPrompt.yes,
-					no: cosSellPrompt.no,
-					single: cosSellPrompt.single
+					lines: cosSellPrompt.lineKeys ? cosSellPrompt.lineKeys.map( hudCopy ) : (cosSellPrompt.lines ?? [])
 				} );
 				if ( experimental.state().saved.tradeTaxCard ) {
 					drawCargoReceipt( drawFrame, game, petBagHud.askedCargo(), asked );
