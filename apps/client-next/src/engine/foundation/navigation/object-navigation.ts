@@ -12,6 +12,7 @@ blocking edge on a chord, and the native visit order of a terrain walker
 */
 import { outsideEdgeStart } from "./vertex-direction";
 import type { NavigationIndex } from "./spatial-index";
+import type { OverBuried } from "./buried-object";
 import { cellEntry, edgeResponse, slideNormal } from "./contact-response";
 import { CORNER_TIE_FRACTION, shortestSpan } from "./corner-crossing";
 import type { NavPassage } from "./topology";
@@ -275,6 +276,7 @@ navContactDetail
 The first blocking edge crossing of the chord on this placement, with the
 native response point. An unowned walker meets the object from its visit.
 walked: the cells of every object the whole walk crosses.
+overBuried: whether the walk passes over a deeply buried object there.
 ================
 */
 export function navContactDetail(
@@ -287,7 +289,8 @@ export function navContactDetail(
 	exits = false,
 	ownership?: readonly OwnedSpan[],
 	index?: NavigationIndex,
-	walked?: readonly OwnedSpan[]
+	walked?: readonly OwnedSpan[],
+	overBuried?: OverBuried
 ) {
 	const a = index ? index.local( p, from ) : navLocal( p, from[0]!, from[1]!, from[2]! ),
 		b = index ? index.local( p, to ) : navLocal( p, to[0]!, to[1]!, to[2]! ),
@@ -361,6 +364,11 @@ export function navContactDetail(
 		// entry, never this departure (sealed-lane.ts; server #4148, #6127).
 		if ( !ownership && outline && exits && approach * side > 0 && sunkenLaneExit( p, objects, a, src ) ) continue;
 		if ( outline && leaves && flags === 0 && approach * side <= 0 ) continue;
+		const edgeY = v[aa + 1]! + (v[ab + 1]! - v[aa + 1]!) * u + p.y;
+		if (
+			!ownership &&
+			overBuried?.( p, from[0]! + (to[0]! - from[0]!) * at, edgeY, from[2]! + (to[2]! - from[2]!) * at )
+		) continue;
 		if (
 			outline && (flags & 8) && passages.some( link =>
 				(objects[link.source] === p && link.edge === i / 6) ||
