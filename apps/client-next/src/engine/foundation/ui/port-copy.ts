@@ -78,6 +78,11 @@ const PORT_NOTICE_COPY = {
 	UIIT_PORT_SOOK_STAGE_4: "GM: Enter Survival Arena stage 4",
 	UIIT_PORT_SOOK_STAGE_5: "GM: Enter Survival Arena stage 5"
 } as const;
+// Shipped lines whose English cannot be understood, in the port's words.
+// The first one reads "Cannot the skill on the vehicle to move or transport".
+const REWORDED_COPY = {
+	UIIT_MSG_SKILL_USE_FAIL_CANT_USESKILL_IN_RIDESTATE: "You can't use skills while riding a mount or transport."
+} as const;
 // Later clients' keys the v1.150 catalogue has no row for.
 const LATER_CLIENT_COPY = {
 	// The two title-indicator option rows (#3502), in the catalogue's own
@@ -114,6 +119,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		SCROLLBAR_COPY,
 		CHARACTER_DELETE_COPY,
 		PORT_NOTICE_COPY,
+		REWORDED_COPY,
 		LATER_CLIENT_COPY,
 		CARAVAN_HIRE_COPY,
 		CHAT_PANEL_COPY,
