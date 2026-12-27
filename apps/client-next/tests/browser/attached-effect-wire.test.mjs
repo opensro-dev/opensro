@@ -39,6 +39,8 @@ test(
 					renderer = createRenderer( canvas ),
 					core = createWorldCore( () => {} );
 				assets.textureFeatures( await renderer.textureFeatures() );
+				const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+				await effectsReady( renderer );
 				const effects = createCharacterEffects(
 						assets,
 						location.origin,
@@ -70,7 +72,7 @@ test(
 					heading: 0
 				} ];
 				const base = {
-					protocolVersion: 2,
+					protocolVersion: 3,
 					nativeResult: 1,
 					refObjSnapshot: [],
 					character: { name: fixture.name, skills: [] },

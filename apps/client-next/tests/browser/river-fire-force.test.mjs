@@ -15,7 +15,7 @@ import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 
 // Produce this artifact with TestAttachedEffectAuthenticatedTransport and
-// SRO_EFFECT_FIXTURE_OUT. Missing transport evidence must fail this check.
+// SRO_EFFECT_FIXTURE_OUT, for skill 124 (SRO_EFFECT_FIXTURE_SKILL). Missing transport evidence must fail this check.
 test( "River Fire Force hand attachment survives browser decode and GPU teardown", { timeout: 90000 }, async () => {
 	const fixture = JSON.parse( await readFile( "temp/artifacts/vfx-regression/river-fire-wire.json", "utf8" ) );
 	const { browser, page } = await launchProbeBrowser();
@@ -34,6 +34,8 @@ test( "River Fire Force hand attachment survives browser decode and GPU teardown
 				renderer = createRenderer( canvas ),
 				core = createWorldCore( () => {} );
 			assets.textureFeatures( await renderer.textureFeatures() );
+			const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+			await effectsReady( renderer );
 			const effects = createCharacterEffects( assets, location.origin, () => {}, createPresentationRandom( 1 ) ),
 				pending = new Map(),
 				resident = new Set(),
@@ -59,7 +61,7 @@ test( "River Fire Force hand attachment survives browser decode and GPU teardown
 				heading: 0
 			} ];
 			const base = {
-				protocolVersion: 2,
+				protocolVersion: 3,
 				nativeResult: 1,
 				refObjSnapshot: [],
 				character: { name: fixture.name, skills: [] },

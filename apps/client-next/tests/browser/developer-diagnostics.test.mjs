@@ -580,9 +580,10 @@ test( "legacy opt-in migrates without overriding an explicit Experimental choice
 		assert.equal( await page.locator( "#developer-readout" ).isVisible(), false );
 		await page.evaluate( () => window.sroDebug?.setDiagnostics( false ) );
 		assert.equal( await page.evaluate( () => localStorage.getItem( "sro.developerDiagnostics" ) ), null );
-		const stored = await page.evaluate( () =>
-			JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) ?? "null" )
-		);
+		const stored = await page.evaluate( async () => {
+			const { EXPERIMENTAL_STORAGE_KEY } = await import( "/src/engine/foundation/ui/experimental-storage.ts" );
+			return JSON.parse( localStorage.getItem( EXPERIMENTAL_STORAGE_KEY ) ?? "null" );
+		} );
 		assert.equal( stored.developerDiagnostics, false );
 		assert.equal( stored.chatTimestamps, false );
 		await page.reload();

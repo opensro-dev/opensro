@@ -30,6 +30,8 @@ test( "every published ambient drop model produces animated GPU pixels through i
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas ), capture = document.createElement( "canvas" );
 			assets.textureFeatures( await renderer.textureFeatures() );
+			const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+			await effectsReady( renderer );
 			capture.width = capture.height = 192;
 			const ctx = capture.getContext( "2d" ), results = [], loaded = new Set();
 			let id = -1;

@@ -10,11 +10,12 @@ submitting retired GPU handles
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
+import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 
 test( "world clear removes visible geometry without submitting retired GPU handles", { timeout: 30000 }, async t => {
 	const { browser, page } = await launchProbeBrowser();
 	try {
-		await page.goto( "http://127.0.0.1:5180/" );
+		await page.goto( CLIENT_NEXT_BASE_URL );
 		const result = await page.evaluate( async () => {
 			const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
 			const canvas = document.createElement( "canvas" );

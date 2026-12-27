@@ -10,13 +10,14 @@ legacy modules
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
+import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 test( "replacement foundation runs its worker and GPU without legacy modules", { timeout: 30000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
 	const errors = [], requests = [];
 	page.on( "pageerror", error => errors.push( error.message ) );
 	page.on( "request", request => requests.push( request.url() ) );
 	try {
-		await page.goto( "http://127.0.0.1:5180/" );
+		await page.goto( CLIENT_NEXT_BASE_URL );
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);

@@ -32,6 +32,8 @@ test(
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas );
 				assets.textureFeatures( await renderer.textureFeatures() );
+				const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+				await effectsReady( renderer );
 				const effects = createCharacterEffects(
 					assets,
 					location.origin,
@@ -155,7 +157,7 @@ test(
 							await new Promise( requestAnimationFrame );
 						} while ( true );
 						const frame = await sample( state + .2 );
-						images["state-" + state] = frame.texture;
+						images["state-" + state] = frame.png;
 						samples.push( {
 							state,
 							actors: frame.actors,
