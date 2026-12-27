@@ -47,7 +47,8 @@ function bag( ...items ) {
 world
 ================
 */
-function world( on = undefined ) {
+/** @param {boolean} [on] */
+function world( on ) {
 	const commands = [], saves = [];
 	const f = uiFixture(
 		command => commands.push( command ),
@@ -104,10 +105,12 @@ test("a fresh desktop shows the Click bar clear of chat without saving shortcuts
 	t.after( () => w.f.dispose() );
 	w.f.state.width = NARROW_DESKTOP;
 	const controls = w.settle( FIRST_DRAW )?.controls;
-	assert.ok( controls?.some( c => c.id === FIRST ) );
-	const chat = controls.find( c => c.id === "chat-text" ).rect;
-	const handle = controls.find( c => c.id === "click-bar-drag" ).rect;
-	assert.ok( handle[0] >= chat[0] + chat[2] );
+	assert.ok( controls );
+	assert.ok( controls.some( c => c.id === FIRST ) );
+	const chat = controls.find( c => c.id === "chat-text" );
+	const handle = controls.find( c => c.id === "click-bar-drag" );
+	assert.ok( chat && handle );
+	assert.ok( handle.rect[0] >= chat.rect[0] + chat.rect[2] );
 	assert.equal( w.saves.length, 0 );
 });
 
