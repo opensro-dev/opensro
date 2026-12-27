@@ -306,7 +306,6 @@
     "src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
   },
   "internals": {
-    "src/engine/runtime/ui/hud/guild-introduce-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-overlay.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/simulation/worker/network/links.ts": "src/engine/runtime/simulation/worker/network/network.ts",
@@ -662,6 +661,7 @@
     "src/engine/runtime/ui/hud/minimap-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-window-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guild-introduce-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/guild-notice-panel.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guild-grant-panel.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-friend-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-union-page.ts": "src/engine/runtime/ui/ui.ts",

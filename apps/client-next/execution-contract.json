@@ -510,6 +510,11 @@
 			"functions": ["quads", "run"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
@@ -843,6 +848,11 @@
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
 			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
+			"functions": ["callback:textBoxLines:2"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
@@ -10309,6 +10319,13 @@
 			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "letter-windows.ts calls resources.size, which the coordinator's frame lends it per draw (the draw frame's resources); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
+			"expression": "paint.measure",
+			"function": "callback:textBoxLines:2",
+			"kind": "callback",
+			"reason": "guild-notice-panel.ts calls paint.measure, the text measurer ui.ts lends the notice panel (GuildNoticePaint); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
