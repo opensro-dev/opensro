@@ -11,4 +11,3 @@ scripts/build/world/jmx/JMXVMAPT1001.mjs
 scripts/build/world/navmesh/buildRegionNavmeshData.mjs
 scripts/build/world/navmesh/parseNavmesh.mjs
 scripts/build/world/sworld/deriveTitleTerrainSectorCoverage.mjs
-scripts/tasks/define.mjs
