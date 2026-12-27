@@ -30,6 +30,33 @@ so the area owners call this for a killed victim too.
 */
 func (rt *Runtime) commitSkillHostility(division string, attacker, target uint32, skill enterworld.SkillRow, impacts []simulation.MonsterDamageResult, now int64) {
 	rt.commitLinkedMana(division, attacker, impacts, now)
+	rt.commitImpactAggression(division, attacker, target, skill, impacts, now)
+}
+
+/*
+================
+commitCompanionHostility
+
+A companion on foot owns the anger it earns. A ridden one is struck through
+its rider, and the native hostility evaluation credits the rider: the
+monster turns on the player in the saddle and hits the vehicle. The rider's
+Mana Switch links still see only the rider's own damage.
+================
+*/
+func (rt *Runtime) commitCompanionHostility(step petCombatStep, target uint32, skill enterworld.SkillRow, impacts []simulation.MonsterDamageResult) {
+	if !step.pet.Mounted {
+		rt.commitSkillHostility(step.key.division, step.pet.GID, target, skill, impacts, step.nowMs)
+		return
+	}
+	rt.commitImpactAggression(step.key.division, enterworld.ObjectIDForCharacter(step.snapshot), target, skill, impacts, step.nowMs)
+}
+
+/*
+================
+commitImpactAggression
+================
+*/
+func (rt *Runtime) commitImpactAggression(division string, attacker, target uint32, skill enterworld.SkillRow, impacts []simulation.MonsterDamageResult, now int64) {
 	if len(impacts) == 0 || impacts[len(impacts)-1].Fatal {
 		return
 	}

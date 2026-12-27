@@ -20,6 +20,8 @@ is no flip.
 package action
 
 import (
+	"strings"
+
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -50,8 +52,8 @@ unmountCompanion
 The rider leaves the vehicle - stepping off, the vehicle's death, the
 rider's death or departure, a fresh summon: the vehicle stands where
 the rider stood, parked in its own mover, before Mounted clears and
-the mover becomes its pose owner again. A companion not mounted is
-left alone.
+the mover becomes its pose owner again. The fight it had under its rider
+ends with the ride. A companion not mounted is left alone.
 ================
 */
 func (rt *Runtime) unmountCompanion(division string, c *enterworld.Character, pet *enterworld.CharacterCOS, now int64) {
@@ -60,6 +62,7 @@ func (rt *Runtime) unmountCompanion(division string, c *enterworld.Character, pe
 	}
 	pose := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now)
 	if state := rt.petSessionFor(division, c.Name, pet.GID); state != nil {
+		rt.cancelPetCombat(petOwnerKey{division: division, name: strings.ToLower(c.Name), gid: pet.GID}, state, now)
 		state.mover.Park(pet.GID, pose)
 	}
 	pet.Mounted = false
