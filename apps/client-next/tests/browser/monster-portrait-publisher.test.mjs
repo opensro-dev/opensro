@@ -47,8 +47,10 @@ test(
 				renderMonsterPortrait( page, CLIENT_NEXT_BASE_URL + "/", 99999999 ),
 				/unknown-monster/
 			);
-			assert.equal( page.url(), "about:blank" );
-			const recovered = await renderMonsterPortrait( page, CLIENT_NEXT_BASE_URL + "/", 1933 );
+			// A failed draw retires its page; the lane opens a new one (viewerPage).
+			assert.ok( page.isClosed() );
+			const fresh = await browser.newPage();
+			const recovered = await renderMonsterPortrait( fresh, CLIENT_NEXT_BASE_URL + "/", 1933 );
 			assert.equal( recovered.readUInt32BE( 16 ), MONSTER_PORTRAIT_SIZE );
 		} finally {
 			await browser.close();
