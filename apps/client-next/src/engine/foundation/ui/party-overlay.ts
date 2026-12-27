@@ -59,27 +59,56 @@ export function partyMembers( game: GameplayState ) {
 }
 /*
 ================
+partyScale
+
+The uniform scale that fits `count` rows in `columns` columns into a band
+`bandWidth` x `bandHeight`, never above full size.
+================
+*/
+function partyScale( count: number, columns: number, bandWidth: number, bandHeight: number ): number {
+	return Math.min(
+		1,
+		bandWidth / (columns * PARTY_COLUMN_PITCH),
+		bandHeight / (Math.ceil( count / columns ) * PARTY_ROW_PITCH)
+	);
+}
+
+/*
+================
 partyColumns
 
 The column count whose board best fits a band `bandWidth` x `bandHeight`
 without the buff rows: the uniform scale the UI runtime would apply,
 min(width fit, height fit), is maximized. Keeping the whole board inside
 the band is what stops the roster from walking toward the screen center.
+A low band takes more columns than fit at full size: two scaled rows of four
+read better than three rows of three scaled further.
 ================
 */
 export function partyColumns( count: number, bandWidth: number, bandHeight: number ): number {
-	if ( count <= 1 ) return 1;
-	const widest = Math.max( 1, Math.floor( bandWidth / PARTY_COLUMN_PITCH ) );
-	const fit = ( columns: number ) =>
-		Math.min(
-			bandWidth / (columns * PARTY_COLUMN_PITCH),
-			bandHeight / (Math.ceil( count / columns ) * PARTY_ROW_PITCH)
-		);
 	let best = 1;
-	for ( let columns = 2; columns <= Math.min( count, widest ); columns++ ) {
-		if ( fit( columns ) > fit( best ) ) best = columns;
+	for ( let columns = 2; columns <= count; columns++ ) {
+		if (
+			partyScale( count, columns, bandWidth, bandHeight ) > partyScale( count, best, bandWidth, bandHeight )
+		) best = columns;
 	}
 	return best;
+}
+
+/*
+================
+partyRoomiest
+
+Of several free bands (width, height), the one that shows `count` rows largest.
+================
+*/
+export function partyRoomiest(
+	count: number,
+	bands: readonly (readonly [number, number])[]
+): readonly [number, number] {
+	const scaleOf = ( [width, height]: readonly [number, number] ) =>
+		partyScale( count, partyColumns( count, width, height ), width, height );
+	return bands.reduce( ( best, band ) => scaleOf( band ) > scaleOf( best ) ? band : best );
 }
 /*
 ================
