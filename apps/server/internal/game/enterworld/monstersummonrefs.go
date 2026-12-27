@@ -23,9 +23,9 @@ import (
 ================
 WithMonsterSummonReferences
 
-Sets template.SummonRefs to every unique-policy reference plus the summon
-children of their default skills, transitively, and the Enraged uniques'
-raised summons. Computed before network
+Sets template.SummonRefs to every unique-policy reference and every boss
+that calls helpers, plus the summon children of their default skills,
+transitively, and the Enraged uniques' raised summons. Computed before network
 admission: omitting a summoned creature from the initial mirror makes a
 valid later spawn disappear in the client.
 ================
@@ -33,7 +33,8 @@ valid later spawn disappear in the client.
 func WithMonsterSummonReferences(template monster.Template, skills SkillDataSource) (monster.Template, error) {
 	var seeds []uint32
 	for id, ref := range template.Refs {
-		if monster.UniqueSummonPolicy(ref.BaseCodename()) != monster.NoSummonPolicy || monster.IsTemplePillar(ref.BaseCodename()) {
+		if monster.UniqueSummonPolicy(ref.BaseCodename()) != monster.NoSummonPolicy ||
+			monster.IsTemplePillar(ref.BaseCodename()) || monster.CallsHelpers(ref) {
 			seeds = append(seeds, id)
 		}
 	}

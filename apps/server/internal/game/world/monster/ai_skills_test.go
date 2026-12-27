@@ -16,7 +16,8 @@ TestAISkillBindingsCarryTheWholeTable
 
 The publication is the whole native table: 198 rows over 131 tactics,
 129 health-band and 69 timer rows, 22 of them resolved to a v1.150
-skill and 14 to a later boss's timed attack. A resolved row keeps its authored shape; a later unique's rows
+skill and 34 to a later boss's: 14 timed attacks and 20 summons. A
+resolved row keeps its authored shape; a later unique's other rows
 publish unresolved (skill 0) for their own installing steps.
 ================
 */
@@ -30,8 +31,8 @@ func TestAISkillBindingsCarryTheWholeTable(t *testing.T) {
 			}
 		}
 	}
-	if total != aiSkillRows || resolved != 36 {
-		t.Fatalf("bindings = %d rows, %d resolved; want %d rows, 36 resolved", total, resolved, aiSkillRows)
+	if total != aiSkillRows || resolved != 56 {
+		t.Fatalf("bindings = %d rows, %d resolved; want %d rows, 56 resolved", total, resolved, aiSkillRows)
 	}
 	if len(aiSkillBindings) != 131 {
 		t.Fatalf("tactics = %d, want 131", len(aiSkillBindings))

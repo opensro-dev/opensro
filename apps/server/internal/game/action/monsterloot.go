@@ -517,6 +517,20 @@ func UniquePopTickets(rarity uint8, codename string) int {
 	return uniquePopTicketCount
 }
 
+/*
+================
+bossHelper
+
+Whether the monster is a helper a Forgotten World boss called to its side.
+Its kill leaves the native drops only: this server's own extras for a
+unique (the Magic Pop ticket, the stone and scroll rows) are for the boss,
+and two of its helpers wear the same boss grade.
+================
+*/
+func bossHelper(mob monster.Instance) bool {
+	return mob.SummonerGID != 0 && monster.IsTempleSpecies(mob.Ref.BaseCodename())
+}
+
 // consumableMixNames are the drop mix's names for the planner's seven
 // consumable categories (loot.ConsumableFamilies order).
 var consumableMixNames = [7]string{"potion", "cure", "scroll", "elixir", "ammo", "stone", "tablet"}
@@ -753,6 +767,9 @@ func (rt *Runtime) planKillLoot(
 	// cards stay, rather than retiring them for a partial guarantee.
 	if rt.UniqueRules.PopTicket && RollsUniqueDrops(monster.Rarity()) {
 		count := UniquePopTickets(monster.Rarity(), monster.Ref.BaseCodename())
+		if bossHelper(monster) {
+			count = 0
+		}
 		tickets := make([]grounditem.Item, 0, count)
 		for range count {
 			ticket, ok := rt.prepareSelectedDrop(loot.DropItem{Codename: gacha.CardCodename, Count: 1, Assigned: true}, at, snapshot.Name, now)
