@@ -41,8 +41,9 @@ const RECT_WIDTH = 2;
 const RECT_HEIGHT = 3;
 // Gap below the compact mini panels.
 const COMPACT_PANEL_GAP = 4;
-// Port-only: gap between the open stats page and the pet panel moved below it.
-const PET_BELOW_STATS_GAP = 2;
+// Port-only: gap between the open stats page and the pet panel moved off it.
+const PET_STATS_GAP = 2;
+const NO_SHIFT = [ 0, 0 ] as const;
 // Native caution atlas frame interval in milliseconds.
 const CAUTION_FRAME_MS = 100;
 // Native caution atlas frame count.
@@ -92,7 +93,7 @@ export interface PlayerGaugeHudDeps {
 	petLayoutCache: ReturnType<
 		typeof createRetainedLayout<{ quads: UiQuad[]; controls: UiControl[]; blocks: UiRect[]; paths: string[]; }>
 	>;
-	experimental: { state(): { saved: { petClickOpensWindow: boolean; petPanelBelowStats: boolean; }; }; };
+	experimental: { state(): { saved: { petClickOpensWindow: boolean; statsPageInFront: boolean; }; }; };
 	hudCopy: ( key: string ) => string;
 	iconPath: ( value: string | undefined ) => string | null;
 	skillsOf: ( catalog: readonly SkillMetadata[] | undefined ) => SkillLookup;
@@ -491,7 +492,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			"ability-details",
 			hudCopy( "UIIT_STT_CHARACTER_ABILITY_VIEW_OFF" ) || "See/hide major ability"
 		);
-		drawAbilities( drawFrame, view, px, py, p );
+		if ( !experimental.state().saved.statsPageInFront ) drawAbilities( drawFrame, view, px, py, p );
 		// 6B5150: GDR_PMI_PK shows while any PK counter is non-zero.
 		const pkTip = game?.pkStatus && pkStatusTooltip( game.pkStatus, hudCopy );
 		if ( pkTip && p.GDR_PMI_PK ) {
@@ -643,19 +644,28 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 
 	/*
 	================
-	petDrop
+	petShift
 
-	How far the pet panel sits below its native place. Natively the open
+	How far the pet panel sits from its native place. Natively the open
 	stats page and the pet panel share the same corner and the panel covers
-	the page's first rows. Port-only (Experimental petPanelBelowStats): the
-	panel moves under the page for as long as the page is open.
+	the page's first rows. Port-only (Experimental statsPageInFront): the
+	panel stands right of the page for as long as the page is open, clear of
+	the party board and the chat under it. A screen too narrow for that
+	takes it below the page.
 	================
 	*/
-	function petDrop( player: AuthoredLayout, petPanel: AuthoredControl, px: number, py: number ): number {
+	function petShift(
+		player: AuthoredLayout,
+		petPanel: AuthoredControl,
+		root: UiRect,
+		w: number
+	): readonly [number, number] {
 		const stats = player.GDR_PMI_STA_CINFOBG;
-		if ( !abilityDetails || !stats || !experimental.state().saved.petPanelBelowStats ) return 0;
-		const page = authoredRect( stats, px, py );
-		return Math.max( 0, page[1] + page[RECT_HEIGHT] + PET_BELOW_STATS_GAP - authoredRect( petPanel, px, py )[1] );
+		if ( !abilityDetails || !stats || !experimental.state().saved.statsPageInFront ) return NO_SHIFT;
+		const page = authoredRect( stats, root[0], root[1] ), pet = authoredRect( petPanel, root[0], root[1] );
+		const beside = Math.max( root[0] + root[RECT_WIDTH], page[0] + page[RECT_WIDTH] ) + PET_STATS_GAP;
+		if ( beside + pet[RECT_WIDTH] <= w ) return [ beside - pet[0], page[1] - pet[1] ];
+		return [ 0, page[1] + page[RECT_HEIGHT] + PET_STATS_GAP - pet[1] ];
 	}
 
 	/*
@@ -755,6 +765,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				pressed,
 				focus,
 				abilityDetails,
+				experimental.state().saved.statsPageInFront,
 				options.hpWarning,
 				options.mpWarning,
 				warning ? Math.floor( now / CAUTION_FRAME_MS ) % CAUTION_FRAME_COUNT : -1,
@@ -801,14 +812,18 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			) :
 			null;
 		view.pet = pet;
+		view.statsPage = null;
+		if ( abilityDetails && experimental.state().saved.statsPageInFront && playerLayout && playerRoot ) {
+			const [left, top] = playerRoot.rect;
+			view.statsPage = frame => drawAbilities( frame, view, left, top, playerLayout );
+		}
 		view.petRect = null;
 		// The later SP-gain button is not drawn: its use is untraced.
 		const petPanel = playerLayout?.GDR_PMI_PET_MINI_INFO,
 			petLayout = useLater ? laterPet : hudData?.windows.ifpetminiinfo;
 		if ( hudData && playerRoot && pet && petPanel && petLayout ) {
-			const px = playerRoot.rect[0],
-				py = playerRoot.rect[1] +
-					petDrop( playerLayout, petPanel, playerRoot.rect[0], playerRoot.rect[1] );
+			const [shiftX, shiftY] = petShift( playerLayout, petPanel, playerRoot.rect, w );
+			const px = playerRoot.rect[0] + shiftX, py = playerRoot.rect[1] + shiftY;
 			const petRect = view.petRect = authoredRect( petPanel, px, py );
 			if ( compact ) {
 				targetBottom = Math.max( targetBottom, petRect[1] + petRect[RECT_HEIGHT] + COMPACT_PANEL_GAP );
@@ -838,6 +853,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				hudData,
 				skinKey,
 				layoutResourcesRevision,
+				px,
 				py,
 				pet.gid,
 				pet.name,

@@ -7,7 +7,7 @@ party-board-hud.ts - draw the quick party board and caravan lead badges
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { caravanLeadToggle } from "@/engine/foundation/gameplay/caravan-hire";
-import type { UiRect, UiQuad } from "@/engine/contracts/ui";
+import type { UiControl, UiRect, UiQuad } from "@/engine/contracts/ui";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { DESKTOP_HEIGHT, fitUiGroup } from "@/engine/foundation/ui/layout";
@@ -354,10 +354,42 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 
 	/*
 	================
+	leftOfPage
+
+	What the stats page in front leaves to click of one board control: all of
+	it, its part left of the page, or nothing.
+	================
+	*/
+	function leftOfPage( control: UiControl, page: UiRect ): UiControl[] {
+		const [x, y, width, height] = control.rect;
+		if ( x + width <= page[0] || x >= page[0] + page[RECT_WIDTH] ) return [ control ];
+		if ( y + height <= page[1] || y >= page[1] + page[RECT_HEIGHT] ) return [ control ];
+		return x < page[0] ? [ { ...control, rect: [ x, y, page[0] - x, height ] } ] : [];
+	}
+
+	/*
+	================
 	draw
+
+	The board, then the stats page where that page stays in front of it.
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
+		const { controls, blocks } = drawFrame, firstControl = controls.length;
+		const bottom = drawBoard( drawFrame, view );
+		if ( !view.statsPage ) return bottom;
+		view.statsPage( drawFrame );
+		const page = blocks.at( -1 )!;
+		controls.push( ...controls.splice( firstControl ).flatMap( control => leftOfPage( control, page ) ) );
+		return bottom;
+	}
+
+	/*
+	================
+	drawBoard
+	================
+	*/
+	function drawBoard( drawFrame: UiAuthoredFrame, view: HudView ): number {
 		const { hudData, game, compact, next: nextView, options, partyFloor } = view;
 		const next = nextView!;
 		const { w, h, quads, controls, blocks, paths, full } = drawFrame;

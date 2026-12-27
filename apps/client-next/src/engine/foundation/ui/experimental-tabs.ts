@@ -295,6 +295,13 @@ export const EXPERIMENTAL_TABS = [
 						label: "Fortress introduction",
 						description: "Fortress manager menu: holding guild's introduction.",
 						origin: "later-native:v1.188"
+					},
+					{
+						key: "statsPageInFront",
+						id: "experimental-stats-page-in-front",
+						label: "Stats page in front",
+						description: "Your open stats page is not covered by pet or party.",
+						origin: "custom"
 					}
 				]
 			},
@@ -670,13 +677,6 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-pet-click-opens-window",
 						label: "Pet panel opens window",
 						description: "Click a pet panel to open its window."
-					},
-					{
-						key: "petPanelBelowStats",
-						id: "experimental-pet-panel-below-stats",
-						label: "Pet panel below stats",
-						description: "Moves the pet panel while the stats page is open.",
-						origin: "custom"
 					}
 				]
 			},

@@ -5,6 +5,7 @@ hud-view.ts - per-frame values lent to HUD owners
 
 ===========================================================================
 */
+import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { UiRect, UiView } from "@/engine/contracts/ui";
 import type { InventorySortContainer } from "@/engine/contracts/gameplay";
 import type { UiPanel } from "@/engine/foundation/ui/panels";
@@ -104,6 +105,8 @@ export interface HudView {
 	pet: ReturnType<typeof petMiniInfo>;
 	/** Where the pet panel is drawn this frame; null when it is not. */
 	petRect: UiRect | null;
+	/** Draws the open stats page after the party board; null where the player window drew it. */
+	statsPage: (( drawFrame: UiAuthoredFrame ) => void) | null;
 	/** Bottom of upper HUD content, read by the player, party, target, and minimap owners. */
 	targetBottom: number;
 	/** Local pose used to draw the minimap. */
@@ -220,6 +223,7 @@ export function createHudView(): HudView {
 		petBuffState: null,
 		pet: null,
 		petRect: null,
+		statsPage: null,
 		targetBottom: 0,
 		pose: undefined,
 		trackedQuest: 0,

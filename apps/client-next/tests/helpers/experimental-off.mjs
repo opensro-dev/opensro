@@ -112,7 +112,7 @@ export const OFF = Object.freeze( {
 	// On by default (owner 2026-10-18, BUG-086): clicking CIFPetMiniInfo opens CIFCos;
 	// off restores the native no-op click (6B3760).
 	petClickOpensWindow: true,
-	petPanelBelowStats: false,
+	statsPageInFront: false,
 	// Off by default (#3924): the player action menu opens on a click only
 	// while the row is on; off, a click only selects, as native.
 	playerMenuOnClick: false,
