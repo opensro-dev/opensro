@@ -310,6 +310,7 @@ import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/st
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
+import { drawUnionPage } from "./hud/community-union-page";
 import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
 import { optionListTrack, type OptionPaint } from "./hud/option-page";
 import {
@@ -18858,139 +18859,27 @@ Only the original modal policy retires controls outside the question.
 					}
 				}
 				function unionPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
-					const social = game?.social,
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!,
-						alliances = social?.alliances ?? [],
-						leader = allianceLeader( social ),
-						selected = alliances.find( row => row.id === socialMember ),
-						armed = allianceButtons( social );
-					// 5F6FA0 / 5F72B0: empty notices replace the detail controls.
-					// Do not let nativePage paint both visibility branches first.
-					nativePage( page, gx, gy, [
-						22,
-						23,
-						24,
-						25,
-						26,
-						27,
-						28,
-						29,
-						30,
-						43,
-						44,
-						45,
-						46,
-						47,
-						48,
-						49,
-						50,
-						51,
-						52,
-						63,
-						64,
-						81,
-						82,
-						83
-					] );
-					for ( const id of [ ...(leader ? [ 22, 23, 24 ] : []), ...(selected ? [ 43, 44, 45 ] : []) ] ) {
-						authoredText( at( id ), gx, gy, hudCopy( at( id ).text ), true );
-					}
-					if ( !leader ) authoredText( at( 30 ), gx, gy, hudCopy( "UIIT_STT_NOT_EXIST_GUILD_RESPECT_ALLY" ) );
-					else {
-						authoredImage( at( 25 ), gx, gy );
-						authoredImage(
-							at( 27 ),
-							gx,
-							gy,
-							at( 27 ).texture.replace(
-								"china",
-								hudData!.countries[leader.model] === 1 ? "europe" : "china"
-							)
-						);
-						authoredText( at( 26 ), gx, gy, leader.name );
-						authoredText( at( 28 ), gx, gy, leader.master );
-						authoredText( at( 29 ), gx, gy, allianceGuildCountText( alliances.length ) );
-					}
-					if ( !selected ) authoredText( at( 52 ), gx, gy, hudCopy( "UIIT_STT_NOT_EXIST_GUILD" ) );
-					else {
-						authoredImage( at( 46 ), gx, gy );
-						authoredImage(
-							at( 49 ),
-							gx,
-							gy,
-							at( 49 ).texture.replace(
-								"china",
-								hudData!.countries[selected.model] === 1 ? "europe" : "china"
-							)
-						);
-						authoredText( at( 47 ), gx, gy, selected.name );
-						authoredText( { ...at( 48 ), color: gold }, gx, gy, String( selected.level ) );
-						authoredText( at( 50 ), gx, gy, selected.master );
-						authoredText(
-							at( 51 ),
-							gx,
-							gy,
-							allianceMemberCountText( selected.flags, selected.level )
-						);
-					}
-					authoredLabeledButton( at( 63 ), gx, gy, "union-sort:name", hudCopy( at( 63 ).text ) );
-					authoredLabeledButton( at( 64 ), gx, gy, "union-sort:level", hudCopy( at( 64 ).text ) );
-					const list = at( 62 ), rows = unionHud.order( alliances );
-					// The scroll manager has no skin. Its CIFBarWnd children supply it;
-					// 5FB790 switches between com_bar01_ and com_bar01select_.
-					for ( let i = 0; i < Math.floor( list.rect[3] / 23 ); i++ ) {
-						const bar = barChrome(
-							[ gx + list.rect[0], gy + list.rect[1] + i * 23, 177, 24 ],
-							barParts().map( part =>
-								nativeImage(
-									ROOT + "interface/ifcommon/com_bar01" +
-										(rows[i]?.id === socialMember ? "select_" : "_") +
-										part + ".ddj"
-								)
-							),
-							resources.size,
-							full
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-					}
-					// The scroll manager draws its vertical scroll even when every row fits,
-					// as the sibling Hostility list (600120). A union holds at most
-					// ALLIANCE_MAX_GUILDS (8) guilds against nine rows, so it never moves.
-					const unionScroll = chatScrollbar(
-						"union-scroll",
-						[ gx + list.rect[0] + list.rect[2] - 16, gy + list.rect[1] + 16, 16, list.rect[3] - 32 ],
-						rows.length,
-						Math.floor( list.rect[3] / 23 ),
-						0,
-						resources.size,
-						full,
-						hover,
-						pressed
+					const social = game?.social;
+					drawUnionPage(
+						{
+							frame: drawFrame,
+							authoredText,
+							authoredImage,
+							authoredLabeledButton,
+							nativePage
+						},
+						{
+							page,
+							slot,
+							x: gx,
+							y: gy,
+							social,
+							socialMember,
+							countries: hudData!.countries,
+							rows: unionHud.order( social?.alliances ?? [] ),
+							copy: hudCopy
+						}
 					);
-					paths.push( ...unionScroll.paths );
-					quads.push( ...unionScroll.quads );
-					controls.push( ...unionScroll.controls );
-					rows.slice( 0, Math.floor( list.rect[3] / 23 ) ).forEach( ( row, i ) => {
-						const ox = gx + list.rect[0], oy = gy + list.rect[1] + i * 23;
-						authoredText( slotAt( 11 ), ox, oy, row.name );
-						authoredText( slotAt( 12 ), ox, oy, String( row.level ) );
-						controls.push( {
-							id: "social-member:" + row.id,
-							label: row.name,
-							rect: [ ox, oy, 177, 23 ],
-							kind: "button",
-							selected: row.id === socialMember
-						} );
-					} );
-					for (
-						const [id, action, allowed] of [
-							[ 81, "guild-union-invite", armed.invite ],
-							[ 82, "guild-union-exit", armed.exit ],
-							[ 83, "guild-union-expel", armed.expel ]
-						] as const
-					) authoredLabeledButton( at( id ), gx, gy, action, hudCopy( at( id ).text ), !allowed );
 				}
 				/*
 				================
