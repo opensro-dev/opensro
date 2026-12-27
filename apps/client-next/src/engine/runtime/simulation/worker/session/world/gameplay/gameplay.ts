@@ -10020,9 +10020,10 @@ macroHuntFights
 
 Whether the server's running attack is on this target. It then owns the
 distance: it refuses the hunt's own walk, and it stands wherever that
-attack reaches, which for a bow is beyond most of its skills. A target
-knocked back into that gap would get basic attacks only, so the skill is
-pressed behind the attack and the server's pursuit closes in for it.
+attack reaches with both bodies added. That is farther than the hunt allows
+any weapon skill, and with a bow much farther than a force skill's range. A
+target knocked back into that gap would get basic attacks only, so the skill
+is pressed behind the attack and the server's pursuit closes in for it.
 Casts are kept in the order they opened, and a shot can outlive its action:
 only the latest one aimed at something says what the server attacks now.
 ================

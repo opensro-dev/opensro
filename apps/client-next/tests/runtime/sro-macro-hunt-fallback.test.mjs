@@ -332,10 +332,10 @@ test("a walking target outside the hunt circle is not chased by the server", () 
 	g.dispose();
 });
 
-// BR-261227-0635-9E77: a bow outreaches its skills. A target knocked back past
-// their range but still inside the bow's kept the server's basic attack alive,
-// which refuses the hunt's own walk, so no skill was pressed again until the
-// player walked by hand. The press goes behind the running attack instead, and
+// BR-261227-0635-9E77: a target knocked back past the range the hunt allows a
+// skill, but still inside the bow's, kept the server's basic attack alive. That
+// refuses the hunt's own walk, so no skill was pressed again until the player
+// walked by hand. The press goes behind the running attack instead, and
 // the server's pursuit closes the gap.
 for (
 	const { name, attacked, before, distance = 40, pressed } of [
