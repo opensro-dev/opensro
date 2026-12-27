@@ -16,6 +16,7 @@ import { uiFixture } from "../helpers/ui-fixture.mjs";
 const {
 	bindClickBar,
 	CLICK_BAR_FIRST_SLOT,
+	CLICK_BAR_SLOT_END,
 	clickBarRecord,
 	clickBarRows,
 	defaultClickBar,
@@ -26,6 +27,9 @@ const {
 const BAG_KIND = 0x46;
 const EQUIPMENT_SLOTS = 13;
 const FIRST = "hotbar:" + CLICK_BAR_FIRST_SLOT;
+const NARROW_WINDOWS = [ [ 800, 400 ], [ 800, 600 ], [ 960, 540 ], [ 1024, 400 ], [ 1024, 768 ] ];
+const LAST = "hotbar:" + (CLICK_BAR_SLOT_END - 1);
+const FIRST_DRAW = 1000;
 
 /*
 ================
@@ -45,6 +49,7 @@ function bag( ...items ) {
 world
 ================
 */
+/** @param {boolean} [on] */
 function world( on ) {
 	const commands = [], saves = [];
 	const f = uiFixture(
@@ -66,7 +71,9 @@ function world( on ) {
 		})
 	);
 	/** @type {any} */ (f.state.gameplay).quickSlots = [ { slot: 1, kind: 0x4a, payload: 4001 } ];
-	f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { clickBar: on } }) );
+	if ( on !== undefined ) {
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { clickBar: on } }) );
+	}
 	const settle = now => {
 		let scene = null;
 		for ( let i = 0; i < 60; i++ ) scene = f.ui.step( f.state, now + i * 50 ) ?? scene;
@@ -94,6 +101,54 @@ test("saving one character's bar leaves another's alone", () => {
 	assert.deepEqual( clickBarRows( both, "b" ), [] );
 	assert.throws( () => clickBarRecord( { ...both, version: 9 } ) );
 });
+
+/*
+================
+checkNarrowWindow
+
+The full bar must clear both message histories and the later skin's second row.
+================
+*/
+function checkNarrowWindow( width, height, later ) {
+	const w = world();
+	try {
+		w.f.state.width = width;
+		w.f.state.height = height;
+		/** @type {any} */ (w.f.state.gameplay).notices = [ { key: "", sequence: 1, text: "Newest line" } ];
+		if ( later ) {
+			w.f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: true } }) );
+		}
+		const controls = w.settle( FIRST_DRAW )?.controls;
+		assert.ok( controls );
+		const chat = controls.find( c => c.id === "chat-tab:0" );
+		const status = controls.find( c => c.id === "status-panel" );
+		const handle = controls.find( c => c.id === "click-bar-drag" );
+		const last = controls.find( c => c.id === LAST );
+		const self = controls.find( c => c.id === "self-target" );
+		assert.ok( chat && status && handle && last && self );
+		assert.ok( handle.rect[1] >= self.rect[1] + self.rect[3] );
+		const bottom = Math.max( handle.rect[1] + handle.rect[3], last.rect[1] + last.rect[3] );
+		assert.ok( bottom <= chat.rect[1] && bottom <= status.rect[1] );
+		const second = controls.find( c => c.id === "ext2-drag" );
+		if ( later ) assert.ok( second );
+		if ( second ) {
+			assert.ok(
+				second.rect[0] >= last.rect[0] + last.rect[2] ||
+					second.rect[1] + second.rect[3] <= handle.rect[1] || second.rect[1] >= bottom
+			);
+		}
+		assert.equal( w.saves.length, 0 );
+	} finally {
+		w.f.dispose();
+	}
+}
+
+for ( const [width, height] of NARROW_WINDOWS ) {
+	for ( const later of [ false, true ] ) {
+		test(`Click bar clears messages at ${width}x${height}, v1696=${later}`, () =>
+			checkNarrowWindow( width, height, later ));
+	}
+}
 
 test("off, there is no Click bar and nothing is stored", () => {
 	const w = world( false );

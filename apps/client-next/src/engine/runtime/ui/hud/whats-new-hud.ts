@@ -24,6 +24,7 @@ import {
 	WHATS_NEW_BACK_ID,
 	WHATS_NEW_CONFIRM_HINT,
 	WHATS_NEW_DISMISS_ID,
+	WHATS_NEW_NEXT_ID,
 	WHATS_NEW_SEEN_KEY,
 	WHATS_NEW_SHOW_PREFIX
 } from "@/engine/foundation/ui/whats-new-guide";
@@ -43,7 +44,6 @@ export interface WhatsNewTextOp {
 const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
 const DARK_BG: Color = [ 0.045, 0.075, 0.10, 1 ];
 const EDGE: Color = [ .23, .42, .44, 1 ];
-const GOLD_BRIGHT: Color = [ 0.98, 0.86, 0.45, 1 ];
 const GOLD_TEXT: Color = [ 1, 0.88, 0.52, 1 ];
 const WHITE: Color = [ 0.96, 0.95, 0.92, 1 ];
 const BTN_NORMAL: Color = [ 0.24, 0.19, 0.11, 1 ];
@@ -56,12 +56,28 @@ const MARGIN = 6;
 const GAP = 14;
 const ROW = 17;
 const PAD = 12;
-const TEXT_TOP = 36;
-const BUTTON_W = 80;
-const BUTTON_H = 24;
+const TEXT_TOP = 34;
+const BUTTON_W = 94;
+const BUTTON_H = 26;
+const BORDER = 1;
+const STROKE = 2;
+const PROGRESS_H = 3;
+const STATUS_W = 46;
+const STEP_W = 48;
+const PRIMARY: Color = [ .08, .27, .26, 1 ];
+const PRIMARY_HOVER: Color = [ .10, .38, .36, 1 ];
+const SECONDARY: Color = [ .07, .12, .15, 1 ];
+const STEP_HINT = "Change the highlighted setting, or press Next to keep it.";
 const MIN_HEIGHT = PAD * 2 + BUTTON_H * 2 + MARGIN;
+const FIRST_HEIGHT = MIN_HEIGHT + BUTTON_H + MARGIN;
 const CARD_ID = "whats-new-guide-card";
-const ACTIONS = [ WHATS_NEW_BACK_ID, WHATS_NEW_DISMISS_ID ];
+
+interface GuidePaint {
+	readonly frame: UiFrame;
+	readonly texts: WhatsNewTextOp[];
+	readonly hover: string | null;
+	readonly pressed: string | null;
+}
 
 export interface ActiveWhatsNewGuide {
 	readonly guide: FeatureGuide;
@@ -133,6 +149,68 @@ function pushBorder( frame: UiFrame, [x, y, w, h]: UiRect, thickness: number, co
 
 /*
 ================
+guideButton
+
+The high-contrast button advances the guide without changing a preference.
+================
+*/
+function guideButton( paint: GuidePaint, id: string, label: string, rect: UiRect ) {
+	const { frame, texts, hover, pressed } = paint;
+	const primary = id === WHATS_NEW_NEXT_ID;
+	const normal = primary ? PRIMARY : SECONDARY;
+	const focus = primary ? PRIMARY_HOVER : BTN_HOVER;
+	pushRect( frame, rect, pressed === id ? BTN_PRESS : hover === id ? focus : normal );
+	pushBorder( frame, rect, BORDER, primary ? ACCENT : EDGE );
+	texts.push( { value: label, rect, clip: rect, color: primary ? WHITE : GOLD_TEXT, hAlign: 1, vAlign: 1 } );
+	frame.controls.push( { id, label, rect, kind: "button" } );
+}
+
+/*
+================
+guideHeader
+
+Show the draft value if the selected control is a toggle.
+================
+*/
+function guideHeader( paint: GuidePaint, card: UiRect, guide: ActiveWhatsNewGuide, selected?: boolean ) {
+	const [x, y, w] = card, choosing = guide.phase === "option";
+	const left = x + PAD, top = y + PAD, right = x + w - PAD - BUTTON_W - PAD;
+	const progress: UiRect = [ x, y, choosing ? Math.floor( w / 2 ) : w, PROGRESS_H ];
+	pushRect( paint.frame, progress, ACCENT );
+	const step: UiRect = [ left, top, STEP_W, ROW ];
+	paint.texts.push( {
+		value: choosing ? "1 / 2" : "2 / 2",
+		rect: step,
+		clip: card,
+		color: ACCENT,
+		hAlign: 0,
+		vAlign: 1
+	} );
+	const title: UiRect = [ left + STEP_W, top, right - left - STEP_W - STATUS_W, ROW ];
+	paint.texts.push( {
+		value: guide.guide.title,
+		rect: title,
+		clip: title,
+		color: GOLD_TEXT,
+		hAlign: 0,
+		vAlign: 1,
+		overflow: "ellipsis"
+	} );
+	if ( selected === undefined ) return;
+	const badge: UiRect = [ right - STATUS_W, top, STATUS_W, ROW ];
+	pushRect( paint.frame, badge, selected ? PRIMARY : BTN_NORMAL );
+	paint.texts.push( {
+		value: selected ? "ON" : "OFF",
+		rect: badge,
+		clip: card,
+		color: selected ? ACCENT : GOLD_TEXT,
+		hAlign: 1,
+		vAlign: 1
+	} );
+}
+
+/*
+================
 createWhatsNewHud
 ================
 */
@@ -171,6 +249,14 @@ export function createWhatsNewHud(
 				return true;
 			}
 			if ( !current ) return false;
+			if ( id === WHATS_NEW_NEXT_ID ) {
+				current = { ...current, phase: "confirm" };
+				return true;
+			}
+			if ( id === WHATS_NEW_BACK_ID && current.phase === "confirm" ) {
+				current = { ...current, phase: "option" };
+				return true;
+			}
 			if (
 				current.phase === "option" &&
 				(id === current.controlId ||
@@ -216,8 +302,7 @@ export function createWhatsNewHud(
 		================
 		drawSpotlight
 
-		Highlights the active guide's target control (Experimental option or
-		Confirm button) with a pulsing gold border and callout tooltip card.
+		Highlight the option or the real Confirm button. Navigation never saves.
 		================
 		*/
 		drawSpotlight(
@@ -232,68 +317,64 @@ export function createWhatsNewHud(
 			}
 		): WhatsNewTextOp[] {
 			if ( !current ) return [];
-			const targetId = current.phase === "option" ? current.controlId : EXPERIMENTAL_CONFIRM_ID;
-			const control = frame.controls.find( c => c.id === targetId );
+			const choosing = current.phase === "option";
+			const { controlId } = current;
+			const option = frame.controls.find( c => c.id === controlId );
+			const save = frame.controls.find( c => c.id === EXPERIMENTAL_CONFIRM_ID );
+			const control = choosing ? option : save;
 			if ( !control ) return [];
 			const [tx, ty, tw, th] = control.rect;
 			pushRect( frame, control.rect, HIGHLIGHT );
-			pushBorder( frame, [ tx - 2, ty - 2, tw + 4, th + 4 ], 2, ACCENT );
-			const confirm = frame.controls.find( c => c.id === EXPERIMENTAL_CONFIRM_ID )?.rect;
+			pushBorder( frame, [ tx - STROKE, ty - STROKE, tw + STROKE * 2, th + STROKE * 2 ], STROKE, ACCENT );
+			const confirm = save?.rect;
 			const width = Math.min( CARD_WIDTH, opts.viewportW - MARGIN * 2 );
 			const center = confirm ? confirm[0] + confirm[2] / 2 : tx + tw / 2;
 			const cx = Math.max(
 				MARGIN,
 				Math.min( opts.viewportW - width - MARGIN, Math.round( center - width / 2 ) )
 			);
-			const choosing = current.phase === "option";
 			const available = width - PAD * 2 - BUTTON_W - PAD;
 			const hint = choosing ? current.guide.hint : WHATS_NEW_CONFIRM_HINT;
 			const measure = opts.measure;
 			const lines = noteLines( hint, available, measure );
-			const height = Math.max( MIN_HEIGHT, TEXT_TOP + lines.length * ROW + PAD );
+			const instruction = choosing ? noteLines( STEP_HINT, available, measure ) : [];
+			const height = Math.max(
+				choosing ? FIRST_HEIGHT : MIN_HEIGHT,
+				TEXT_TOP + (lines.length + instruction.length) * ROW + PAD
+			);
 			const bottom = (confirm?.[1] ?? opts.viewportH) - height - GAP;
 			const preferred = bottom >= ty + th + GAP || !choosing ? bottom : ty - height - GAP;
 			const cy = Math.max( MARGIN, preferred >= MARGIN ? preferred : Math.min( bottom, ty + th + GAP ) );
 			const card: UiRect = [ cx, cy, width, height ];
 			pushRect( frame, card, DARK_BG );
-			pushBorder( frame, card, 1, EDGE );
-			pushRect( frame, [ cx, cy, 3, height ], ACCENT );
+			pushBorder( frame, card, BORDER, EDGE );
 			const texts: WhatsNewTextOp[] = [];
-			const label = (choosing ? "1 / 2    " : "2 / 2    Save    ") + current.guide.title;
-			texts.push( {
-				value: label,
-				rect: [ cx + PAD, cy + PAD, available, ROW ],
-				clip: card,
-				color: GOLD_TEXT,
-				hAlign: 0,
-				vAlign: 1,
-				overflow: "ellipsis"
-			} );
-			lines.forEach( ( value, index ) =>
+			const paint = { frame, texts, hover: opts.hover, pressed: opts.pressed };
+			guideHeader( paint, card, current, option?.selected );
+			[ ...lines, ...instruction ].forEach( ( value, index ) =>
 				texts.push( {
 					value,
 					rect: [ cx + PAD, cy + TEXT_TOP + ROW * index, available, ROW ],
 					clip: card,
-					color: WHITE,
+					color: index < lines.length ? WHITE : ACCENT,
 					hAlign: 0,
 					vAlign: 1
 				} )
 			);
 			frame.blocks.push( card );
 			frame.controls.push( { id: CARD_ID, label: "Setting guide", rect: card, kind: "button" } );
-			for ( const [index, id] of ACTIONS.entries() ) {
-				const caption = id === WHATS_NEW_BACK_ID ? "Back" : "Got it";
-				const rect: UiRect = [
-					cx + width - PAD - BUTTON_W,
-					cy + PAD + index * (BUTTON_H + MARGIN),
+			const right = cx + width - PAD - BUTTON_W;
+			const first: UiRect = [ right, cy + PAD, BUTTON_W, BUTTON_H ];
+			const last: UiRect = [ right, cy + height - PAD - BUTTON_H, BUTTON_W, BUTTON_H ];
+			guideButton( paint, choosing ? WHATS_NEW_NEXT_ID : WHATS_NEW_BACK_ID, choosing ? "Next" : "Back", first );
+			guideButton( paint, WHATS_NEW_DISMISS_ID, "Close guide", last );
+			if ( choosing ) {
+				guideButton( paint, WHATS_NEW_BACK_ID, "Changelog", [
+					right,
+					cy + PAD + BUTTON_H + MARGIN,
 					BUTTON_W,
 					BUTTON_H
-				];
-				const fill = opts.pressed === id ? BTN_PRESS : opts.hover === id ? BTN_HOVER : BTN_NORMAL;
-				pushRect( frame, rect, fill );
-				pushBorder( frame, rect, 1, id === WHATS_NEW_BACK_ID ? EDGE : GOLD_BRIGHT );
-				texts.push( { value: caption, rect, clip: rect, color: GOLD_TEXT, hAlign: 1, vAlign: 1 } );
-				frame.controls.push( { id, label: caption, rect, kind: "button" } );
+				] );
 			}
 
 			return texts;

@@ -522,7 +522,7 @@ export interface ExperimentalOptions {
 	// in place of v1.150's. Off unless turned on; off, every window is v1.150's.
 	readonly v1696Interface: boolean;
 	// Port-only, custom: the Click bar, ten browser-kept shortcuts for the
-	// mouse (click-bar.ts). Off unless turned on; off, no bar shows.
+	// mouse (click-bar.ts). On by default on desktop (owner, 2026-12-27).
 	readonly clickBar: boolean;
 	// Port-only, custom: the player's own skill bar keys (quickbar-keys.ts).
 	// Off unless turned on; off, F1-F4, 1-0 and Space+1-0 are v1.150's.
@@ -673,7 +673,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		attendanceNotice: enabled( "attendanceNotice" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),
-		clickBar: enabled( "clickBar" ),
+		clickBar: record.clickBar !== false,
 		quickbarKeys: enabled( "quickbarKeys" ),
 		guildGpHistory: enabled( "guildGpHistory" ),
 		fortressIntroduction: enabled( "fortressIntroduction" )

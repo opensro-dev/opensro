@@ -257,9 +257,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "clickBar",
 						id: "experimental-click-bar",
 						label: "Click bar",
-						description: "Ten more shortcuts to click with the mouse.",
-						help:
-							"An extra bar for the mouse. Drag skills, items or actions onto it; it remembers them per character.",
+						description: "Ten extra mouse shortcuts on desktop.",
+						help: "Drag skills, items or actions onto the bar. Each character keeps its own shortcuts.",
 						origin: "custom"
 					},
 					{
