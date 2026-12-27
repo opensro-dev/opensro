@@ -500,6 +500,11 @@
 			"functions": ["has"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
@@ -823,6 +828,11 @@
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/hud/letter-windows.ts",
 			"functions": ["callback:textBoxLines:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
+			"functions": ["measure"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
