@@ -16,6 +16,8 @@ package honor
 import (
 	"testing"
 	"time"
+
+	"opensro.online/server/internal/domain"
 )
 
 // The test's numbers: the spec's proposed styria and total caps.
@@ -232,4 +234,29 @@ func TestUncappedAwardLeavesTotalRoom(t *testing.T) {
 	if r := h.earn(SourceAttendance, "d1", capTestTotal); r.Granted != capTestTotal || r.Capped {
 		t.Fatalf("attendance after an uncapped daily = %+v, want the whole %d", r, capTestTotal)
 	}
+}
+
+/*
+================
+TestDeliveryRoomFollowsTheCaps
+================
+*/
+func TestDeliveryRoomFollowsTheCaps(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{SourceDelivery: 10, CapTotal: 25}))
+	trader := h.character(capTestChar, "acct")
+	room := func(want uint64) {
+		t.Helper()
+		if got, err := h.engine.DeliveryRoom(trader); err != nil || got != want {
+			t.Fatalf("room = %d, %v, want %d", got, err, want)
+		}
+	}
+	room(10)
+	if !h.engine.CreditDeliveryInDoor(trader, domain.DeliveryResult{Honor: 7, Serial: 7}) {
+		t.Fatal("delivery refused")
+	}
+	room(3)
+	h.earn(SourceStyria, "m1", 17)
+	room(1)
+	h.now = h.now.Add(24 * time.Hour)
+	room(10)
 }

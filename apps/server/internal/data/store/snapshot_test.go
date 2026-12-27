@@ -160,6 +160,123 @@ func TestSnapshotWaitsForTheBootReads(t *testing.T) {
 
 /*
 ================
+snapshotGold
+
+Every character's gold a copy holds, summed.
+================
+*/
+func snapshotGold(t *testing.T, path string) int64 {
+	t.Helper()
+	db, err := connectDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var gold int64
+	if err := db.QueryRow("SELECT sum(json_extract(record,'$.gold')) FROM characters").Scan(&gold); err != nil {
+		t.Fatal(err)
+	}
+	return gold
+}
+
+/*
+================
+TestASnapshotDuringTheBootTakesItsSpare
+
+A snapshot that waited for the boot reads becomes the spare copy itself when
+that copy began after it was asked for, twice in a row too. One that began
+earlier misses what was committed since, so the snapshot copies again.
+================
+*/
+func TestASnapshotDuringTheBootTakesItsSpare(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name  string
+		began time.Duration
+		takes bool
+	}{{"began after the request", time.Hour, true}, {"began before the request", -time.Hour, false}} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			s := openTest(t, dir, newTestClock())
+			s.waitBootVerified()
+			c := newLedgerCharacter(t, s, "SnapSpare", 700)
+			s.mu.RLock()
+			spare := s.dbBakPath
+			s.mu.RUnlock()
+			if err := s.SnapshotTo(t.Context(), spare); err != nil {
+				t.Fatal(err)
+			}
+			setGoldIn(s, c, "npc-repair", 900)
+			held := holdBootReads(s)
+			held.spareFrom = time.Now().Add(test.began)
+			close(held.stopped)
+			path := filepath.Join(dir, "snapshot.db")
+			for range 2 {
+				if err := s.SnapshotTo(t.Context(), path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertSpareTaken(t, spare, path, test.takes)
+		})
+	}
+}
+
+/*
+================
+TestTheBootRecordsWhenItsSpareBegan
+================
+*/
+func TestTheBootRecordsWhenItsSpareBegan(t *testing.T) {
+	t.Parallel()
+
+	// Only a database that was there before the open gets a boot verifier.
+	dir, clock := t.TempDir(), newTestClock()
+	seedBootStore(t, dir, clock)
+	opened := time.Now()
+	s := openTest(t, dir, clock)
+	s.waitBootVerified()
+	s.mu.RLock()
+	verifier := s.verifier
+	s.mu.RUnlock()
+	if verifier == nil {
+		t.Fatal("the open started no boot verifier")
+	}
+	began := verifier.spareFrom
+	if !began.After(opened) || began.After(time.Now()) {
+		t.Fatalf("the spare copy began at %v, the store opened at %v", began, opened)
+	}
+}
+
+/*
+================
+assertSpareTaken
+================
+*/
+func assertSpareTaken(t *testing.T, spare, path string, taken bool) {
+	t.Helper()
+	first, err := os.Stat(spare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := int64(900)
+	if taken {
+		want = 700
+	}
+	if gold := snapshotGold(t, path); os.SameFile(first, second) != taken || gold != want {
+		t.Fatalf("same file %v with %d gold, want %v with %d", os.SameFile(first, second), gold, taken, want)
+	}
+	if _, err := os.Stat(path + ".partial"); !os.IsNotExist(err) {
+		t.Fatalf("a partial copy stayed behind (err %v)", err)
+	}
+}
+
+/*
+================
 TestAStopEndsASnapshotThatWaits
 
 A shutdown during the boot reads returns the waiting snapshot at once and

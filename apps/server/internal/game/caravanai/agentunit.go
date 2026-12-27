@@ -157,8 +157,11 @@ type AgentUnit struct {
 	vengeanceAt      Waypoint
 	vengeanceUntilMs int64
 	walkFactor       float32
-	// trail is the leader's footsteps a following Trader walks (convoy.go).
-	trail []Waypoint
+	// trail is the leader's footsteps a following Trader walks (convoy.go)
+	// and a stranded hired Thief rejoins by; onTrail says that Thief is on
+	// them (thieffollow.go).
+	trail   []Waypoint
+	onTrail bool
 	// loot is the ground item the agent goes to pick up (loot.go).
 	lootGID           uint32
 	lootAt            Waypoint

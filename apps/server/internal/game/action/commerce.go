@@ -566,6 +566,9 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		availableGuildPoints: availableGuildPoints,
 		result:               result, refusal: refusal,
 	}
+	if !s.readDeliveryRoom(snapshot) {
+		return failureResult(refusal)
+	}
 	committed := rt.deps.SettleTrade(roster.members, label, s.settle)
 	if !committed {
 		return failureResult(s.refusal)

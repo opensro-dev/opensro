@@ -121,6 +121,7 @@
 		"item-mall-wear.test.mjs",
 		"item-mall.test.mjs",
 		"item-tooltip-magic.test.mjs",
+		"item-tooltip-port-text.test.mjs",
 		"job-alias-window.test.mjs",
 		"label-fit-overlaps.test.mjs",
 		"label-wrap-room.test.mjs",

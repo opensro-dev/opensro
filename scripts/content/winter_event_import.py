@@ -52,8 +52,11 @@ native WINTER_EVENT_2009 table ride with it: the Edenp balloons
 3/3/13/1 rows whose Desc1 names a 30-minute buff skill
 (SKILL_MALL_BALLOON_*_01: dru, odar, stri, inti), so the item-owned
 skill lane (action/skillitemuse.go) serves them; their skills are staged
-with the kinds' (stage_kinds' extra_skills). The Devil's Spirit magic stone,
-the second week's gift (progression/christmas_weekly.go), rides with them.
+with the kinds' (stage_kinds' extra_skills). The later client gives them
+the names of the Item Mall's worn balloons; here they and their skills
+have texts of their own (event_text), because the worn balloons' texts
+say "grants no buff" while SRO_BALLOON_BUFF_OFF is on, and a gift does
+grant one. The Devil's Spirit magic stone, the second week's gift (progression/christmas_weekly.go), rides with them.
 
 The third week's gift is authored here (port-only: no client has it):
 the Alchemy Lucky Potion (ITEM_ETC_E261225_REINFORCE_LUCK_POTION), the
@@ -116,6 +119,10 @@ BALLOON_SKILLS = {
 	"ITEM_EVENT_BALLOON_B_EDENP_STR": "SKILL_MALL_BALLOON_B_EDENP_STR_01",
 	"ITEM_EVENT_BALLOON_B_EDENP_INT": "SKILL_MALL_BALLOON_B_EDENP_INT_01",
 }
+# The texts the gifts share with the mall's worn balloons in the later
+# client (balloon_import.BALLOON_TEXT_PREFIX), and the gifts' own here.
+MALL_BALLOON_TEXT = "SN_ITEM_MALL_BALLOON_"
+EVENT_BALLOON_TEXT = "SN_ITEM_EVENT_BALLOON_"
 # The second week's gift: the Devil's Spirit magic stone (3/3/11/7,
 # MATTR_NASRUN_UMDU), whose option the server's catalog adds.
 SPIRIT_STONE = "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU"
@@ -155,6 +162,9 @@ LUCK_PERCENT = 5
 SKILL_GROUP, SKILL_CODENAME, SKILL_KOREAN, SKILL_BASIC_CODE = 2, 3, 4, 5
 SKILL_OVERLAP, SKILL_ICON, SKILL_NAME, SKILL_DESCRIPTION = 18, 61, 62, 64
 SKILL_PARAMS_FIRST, SKILL_COLUMNS = 69, 118
+# An item row's name and description symbols; a text row's own symbol.
+ITEM_NAME, ITEM_DESCRIPTION = 5, 6
+TEXT_SYMBOL = 1
 ITEM_COLUMNS = 160
 TALK_SYMBOLS = tuple(f"SN_TALK_QEV_SERVER_EVENT_QUEST_{part}" for part in "ABCDE")
 ARCHIVES = ("Data", "Media", "Particles")
@@ -229,6 +239,7 @@ def stage_winter(variant, env):
 		luck_item, luck_skill, luck_texts = author_luck_potion(later_items, skill_tables.client_skill_rows(read))
 		kinds = later_world_import.stage_kinds(SPEC.label, read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
 			lambda code: code in refs, extra_skills=tuple(BALLOON_SKILLS.values()), authored_skills=(luck_skill,))
+		name_balloon_skills_apart(variant)
 		staged = add_winter_items(variant, (read, archives), prior, later_items, ((luck_item,), luck_texts))
 		presentation = add_winter_presentation(variant, read, set(refs))
 	kinds["characterInfo"] = sorted(set(kinds["characterInfo"]) | set(presentation.pop("characterInfo")))
@@ -320,6 +331,52 @@ def replace_text_rows(raw, symbols, rows):
 
 
 # ================
+# event_text
+#
+# A gift balloon's own symbol for a text it shares with the mall's worn
+# balloon; any other symbol as it is.
+# ================
+def event_text(symbol):
+	return symbol.replace(MALL_BALLOON_TEXT, EVENT_BALLOON_TEXT, 1)
+
+
+# ================
+# with_event_texts
+#
+# The later texts by symbol, with each worn balloon's text a second time
+# under the gift's own symbol.
+# ================
+def with_event_texts(texts):
+	own = {}
+	for symbol, row in texts.items():
+		if symbol.startswith(MALL_BALLOON_TEXT):
+			own[event_text(symbol)] = [*row[:TEXT_SYMBOL], event_text(symbol), *row[TEXT_SYMBOL + 1:]]
+	return {**texts, **own}
+
+
+# ================
+# name_balloon_skills_apart
+#
+# The staged buff skills name the gifts' own texts, as the gifts do.
+# ================
+def name_balloon_skills_apart(variant):
+	path = variant_tables.text_path(SKILL_SHARD)
+	text = tables.decode_table(variant.read(path)).lstrip("\ufeff")
+	named = text.replace(MALL_BALLOON_TEXT, EVENT_BALLOON_TEXT)
+	variant.write(path, variant_tables.UTF16_MARK + named.encode("utf-16-le"))
+
+
+# ================
+# stale_symbols
+#
+# A previous build's symbols whose rows may leave. An older build recorded
+# the worn balloons' symbols too: those rows are the avatar import's.
+# ================
+def stale_symbols(prior):
+	return [symbol for symbol in prior.get("itemSymbols", []) if not symbol.startswith(MALL_BALLOON_TEXT)]
+
+
+# ================
 # select_item_rows
 #
 # The ITEMS rows of the later item table (codename to row), in ITEMS
@@ -335,7 +392,9 @@ def select_item_rows(later_items):
 			raise ValueError(f"the v1.696 client has no item row {code}")
 		if code in BALLOON_SKILLS and row[ITEM_PARAM_DESCRIPTION] != BALLOON_SKILLS[code]:
 			raise ValueError(f"item row {code} names skill {row[ITEM_PARAM_DESCRIPTION]!r}, want {BALLOON_SKILLS[code]}")
-		rows.append(list(row))
+		own = list(row)
+		own[ITEM_NAME], own[ITEM_DESCRIPTION] = event_text(row[ITEM_NAME]), event_text(row[ITEM_DESCRIPTION])
+		rows.append(own)
 	return rows
 
 
@@ -436,14 +495,15 @@ def add_winter_items(variant, source, prior, later_items, authored=((), ())):
 	resources = item_import.copy_asset_closure(closure_rows, variant, archives, worn=False)
 	if LUCK_POTION in authored_codes:
 		resources.append(copy_luck_icon(variant, archives))
-	name_symbols = [symbol for row in rows for symbol in (row[5], row[6])]
+	name_symbols = [symbol for row in rows for symbol in (row[ITEM_NAME], row[ITEM_DESCRIPTION])]
 	later_names = {row[1]: row for row in later_text_table(read, "textdata_object.txt") if len(row) >= 10}
+	later_names = with_event_texts(later_names)
 	later_names.update({row[1]: row for row in authored_texts})
 	missing = [symbol for symbol in name_symbols if symbol not in later_names]
 	if missing:
 		raise ValueError(f"missing winter item texts: {missing}")
 	# A previous build's symbols leave too, so a renamed item leaves no row.
-	replace_table_rows(variant, NAME_TABLE, name_symbols + prior.get("itemSymbols", []),
+	replace_table_rows(variant, NAME_TABLE, name_symbols + stale_symbols(prior),
 		[native_text_layout(later_names[symbol]) for symbol in name_symbols])
 	later_talk = {row[1]: row for row in later_text_table(read, EVENT_TABLE) if len(row) >= 10}
 	missing = [symbol for symbol in TALK_SYMBOLS if symbol not in later_talk]
@@ -476,9 +536,9 @@ def replace_table_rows(variant, name, symbols, rows):
 # ================
 def reap_items(variant, prior):
 	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
-	for table, key in ((NAME_TABLE, "itemSymbols"), (EVENT_TABLE, "talkSymbols")):
+	for table, listed in ((NAME_TABLE, stale_symbols(prior)), (EVENT_TABLE, prior.get("talkSymbols", []))):
 		game_path = variant_tables.text_path(table)
-		symbols = set(prior.get(key, []))
+		symbols = set(listed)
 		if symbols and variant.laid_file(game_path) is not None:
 			variant.write(game_path, drop_text_rows(variant.read(game_path), symbols))
 	variant_tables.remove_later_assets(variant, prior.get("itemResources", []))
