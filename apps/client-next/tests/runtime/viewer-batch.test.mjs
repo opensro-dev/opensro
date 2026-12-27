@@ -185,6 +185,7 @@ function framingHost( search, known, glowing ) {
 		renderer: {
 			setViewerLight() {},
 			phase: () => "running",
+			adapterFacts: () => null,
 			setUi() {},
 			frame() {},
 			characterBounds: () => [ -1, 0, -1, 1, 2, 1 ],
@@ -241,6 +242,7 @@ function latchHost( search ) {
 		renderer: {
 			setViewerLight() {},
 			phase: () => "running",
+			adapterFacts: () => null,
 			setUi() {},
 			frame() {},
 			characterBounds: () => [ -1, 0, -1, 1, 2, 1 ],
@@ -375,6 +377,7 @@ function clockHost( search, loadFrames ) {
 		renderer: {
 			setViewerLight() {},
 			phase: () => "running",
+			adapterFacts: () => null,
 			setUi() {},
 			frame() {},
 			characterBounds: () => [ -1, 0, -1, 1, 2, 1 ],

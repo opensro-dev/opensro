@@ -72,8 +72,8 @@ P6 `look` object: `bodyRefObjId`, `worn[]` of `{slot, refItemId, plus}`,
   drawing and settling wait for the renderer to run. The particle graph passes
   compile without holding the renderer's start (`particles.ts`); a doll's glows
   draw once they are built. An interactive view paints its first picture without
-  waiting for glows; a still still waits for them (`GLOW_WARMUP_MS`), so a
-  portrait's pixels do not change.
+  waiting for glows; a still waits for the passes and then for the glows
+  (`GLOW_BUILD_WAIT_MS`, `GLOW_WARMUP_MS`), so a portrait's pixels do not change.
 - On failure the page posts `{ type: "viewer-error", reason, stage }` and rejects
   `window.__viewerStill` with `Error(reason)`, whose `cause.stage` is the same stage.
   `reason` is one of a fixed set, exported from `viewer-request.ts`:

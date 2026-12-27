@@ -23,6 +23,13 @@ import assert from "node:assert/strict";
 const { createViewer } = await import( "../../src/engine/runtime/viewer/viewer.ts" );
 const { createViewerTimeline } = await import( "../../src/engine/runtime/viewer/viewer-timeline.ts" );
 
+// One frame at 60 Hz, and a compile of about ten seconds of them.
+const FRAME_MS = 16;
+const COMPILE_FRAMES = 625;
+// A still's glows run 600 ms of its own clock (1/64 s a frame).
+const WARM_FRAMES = 38;
+const SETTLE_SLACK = 6;
+
 /*
 ================
 quietTimeline
@@ -49,11 +56,19 @@ target exists once it runs: readDoll records every call and answers a
 small opaque still. The character owner knows the monster and has it
 ready and dressed, so a running renderer frames it at once. options:
 the page's query (a batch still by default) and whether the doll has
-glows that never draw.
+glows. They never draw until state.glowing says so, and the particle
+passes are built from the start unless state.graphs says otherwise.
 ================
 */
 function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", glows: false } ) {
-	const state = { phase, readbacks: 0, steps: 0, error: /** @type {string | null} */ (null) };
+	const state = {
+		phase,
+		readbacks: 0,
+		steps: 0,
+		error: /** @type {string | null} */ (null),
+		glowing: false,
+		graphs: /** @type {any} */ ({ particleGraphs: { graphsReady: true } })
+	};
 	const host = {
 		...quietTimeline(),
 		canvas: { width: 0, height: 0 },
@@ -71,6 +86,7 @@ function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", g
 			setViewerLight() {},
 			phase: () => state.phase,
 			error: () => state.error,
+			adapterFacts: () => state.graphs,
 			setUi() {},
 			frame() {},
 			characterBounds: () => /** @type {const} */ ([ -1, 0, -1, 1, 2, 1 ]),
@@ -91,7 +107,7 @@ function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", g
 			dressed: () => true,
 			linkedRide: () => undefined,
 			glows: () => options.glows,
-			glowing: () => false,
+			glowing: () => state.glowing,
 			error: () => null,
 			failure: () => null
 		}
@@ -240,4 +256,42 @@ test("only a still waits for its glows; the interactive view reads its first pic
 			}
 			assert.equal( state.readbacks === 0, waits, search );
 		}
+	} ));
+
+/*
+================
+framesUntilStill
+
+How many of count frames, from first on, pass before the still is read.
+================
+*/
+async function framesUntilStill( viewer, state, first, count ) {
+	for ( let i = 0; i < count; i++ ) {
+		viewer.frame( (first + i) * FRAME_MS );
+		await tick();
+		if ( state.readbacks ) return i;
+	}
+	return count;
+}
+
+test("a still is not read while the particle passes still compile", () =>
+	withBrowserGlobals( async () => {
+		const { host, state } = fakeHost( "running", { search: "?monster=1933&still=1", glows: true } );
+		// The effect actors are out at once; the passes that draw them are not.
+		state.glowing = true;
+		state.graphs = { particleGraphs: { graphsReady: false } };
+		const viewer = createViewer( host );
+		assert.equal( await framesUntilStill( viewer, state, 0, COMPILE_FRAMES ), COMPILE_FRAMES );
+		state.graphs = { particleGraphs: { graphsReady: true } };
+		const warm = await framesUntilStill( viewer, state, COMPILE_FRAMES, COMPILE_FRAMES );
+		assert.ok( warm >= WARM_FRAMES && warm < WARM_FRAMES + SETTLE_SLACK, `read after ${warm} frames` );
+	} ));
+
+test("a still goes on without its glows when their passes cannot be built", () =>
+	withBrowserGlobals( async () => {
+		const { host, state } = fakeHost( "running", { search: "?monster=1933&still=1", glows: true } );
+		state.glowing = true;
+		state.graphs = { particleGraphs: { graphsReady: false }, degradedPipelines: [ "particle-graph" ] };
+		const viewer = createViewer( host );
+		assert.ok( await framesUntilStill( viewer, state, 0, COMPILE_FRAMES ) < WARM_FRAMES + SETTLE_SLACK );
 	} ));

@@ -1065,7 +1065,8 @@
 				"setUi",
 				"frame",
 				"readDoll",
-				"error"
+				"error",
+				"adapterFacts"
 			]
 		},
 		{

@@ -128,6 +128,10 @@ test( "GPU star quads retain native two/one pixel sizes and byte-quantized alpha
 			const stars = skyGroups( { starPrimitive: { vertices } } ).filter( g => g.material.sky === 2 );
 			const black = [ { t: 0, r: 0, g: 0, b: 0 } ];
 			const show = async factor => {
+				// The sky eases from one environment to the next, so an empty world
+				// between the two shows drops the last one's brightness.
+				renderer.setWorld( null );
+				renderer.frame( { width: 64, height: 64 }, 0 );
 				// Native star storage starts at zero. Seed 1792 selects the first batch at
 				// full intensity on the first 100 ms timer event; static stars stay at 255.
 				renderer.setWorld( {
