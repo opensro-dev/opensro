@@ -13,6 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 
 test( "Item Mall uses native category and merchandise controls", { timeout: 180000 }, async () => {
@@ -23,7 +24,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 	try {
 		await mkdir( directory, { recursive: true } );
 		await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-		const fixture = await page.evaluateHandle( async () => {
+		const fixture = await page.evaluateHandle( async levelCap => {
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 			const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -84,6 +85,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 				session: { phase: "world", revision: 1, character: "Player" },
 				gameplay: {
 					localGid: 1,
+					levelCap,
 					pose: { ...entity, angle: 0 },
 					vitals: [],
 					inventory: [],
@@ -238,7 +240,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 					renderer.dispose();
 				}
 			};
-		} );
+		}, configuredLevelCap() );
 		try {
 			/*
 			================

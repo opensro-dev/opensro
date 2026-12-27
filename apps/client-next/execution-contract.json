@@ -455,6 +455,61 @@
 			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/option-window.ts",
+			"functions": ["drawOptionWindow", "optionBeginnerDisabled"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/option-page.ts",
+			"functions": ["optionListTrack"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"functions": ["optionResolutions", "optionVideoRows"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/hud/option-page.ts",
+			"functions": ["drawOptionScrollbar", "optionControl", "optionListTrack"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"functions": ["drawOptionVideoPage"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"provider": "src/engine/runtime/ui/hud/option-page.ts",
+			"functions": ["drawOptionScrollbar", "optionControl", "optionListTrack"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "image", "rect", "authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "nativeTab", "nativeFrame", "beginWindow", "endWindow", "windowOrigin"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "image", "rect", "authoredText", "comboBox"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/skills-window.ts",
 			"provider": "src/engine/runtime/ui/localization/localization.ts",
 			"functions": ["text"]

@@ -145,6 +145,7 @@
 		"notice-links.test.mjs",
 		"npc-panel-retail.test.mjs",
 		"npc-storage-window.test.mjs",
+		"option-window.test.mjs",
 		"packs.test.mjs",
 		"particle-catalog.test.mjs",
 		"particle-ribbon.test.mjs",
