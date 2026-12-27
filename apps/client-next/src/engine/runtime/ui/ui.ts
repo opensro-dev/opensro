@@ -25040,7 +25040,7 @@ Only the original modal policy retires controls outside the question.
 										box
 									);
 								}
-							} else if ( game.localGid ) {
+							} else if ( op.kind === "doll" && game.localGid ) {
 								quads.push( mallDoll.quad( op.rect, state.previewGid ?? game.localGid, full ) );
 								controls.push( mallDoll.control( op.rect ) );
 							}

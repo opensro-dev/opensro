@@ -76,9 +76,7 @@ function paintButton( frame: UiFrame, op: WindowButtonOp ) {
 	const { id, label, selected, disabled = false } = op;
 	const face = windowButtonFace( op, frame.hover, frame.pressed );
 	const art = frame.resources.has( face ) ? face : op.texture;
-	if ( art && frame.resources.has( art ) ) {
-		rect( frame, { r: op.rect, color: op.color ?? frame.white, textureId: art } );
-	}
+	if ( art && frame.resources.has( art ) ) rect( frame, { r: op.rect, color: op.color, textureId: art } );
 	frame.controls.push( { id, label, rect: op.rect, kind: "button", selected, disabled } );
 }
 
