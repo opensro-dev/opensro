@@ -28,6 +28,7 @@ test(
 					canvas = document.createElement( "canvas" ),
 					renderer = createRenderer( canvas ),
 					copy = document.createElement( "canvas" );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				copy.width = copy.height = 256;
 				const ctx = copy.getContext( "2d" );
 				const path = "/assets/npc/mob/china/chakji.glb",
