@@ -672,6 +672,7 @@
     "src/engine/runtime/ui/hud/gacha-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/cos-panel.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/event-interface-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-select-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/combo-popup-list.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-page.ts": "src/engine/runtime/ui/ui.ts",
