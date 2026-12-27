@@ -105,7 +105,7 @@ export interface HudView {
 	pet: ReturnType<typeof petMiniInfo>;
 	/** Where the pet panel is drawn this frame; null when it is not. */
 	petRect: UiRect | null;
-	/** Draws the open stats page after the party board; null where the player window drew it. */
+	/** Draws the open stats page, and a pet panel below it, after the party board; null where the player window drew it. */
 	statsPage: (( drawFrame: UiAuthoredFrame ) => void) | null;
 	/** Bottom of upper HUD content, read by the player, party, target, and minimap owners. */
 	targetBottom: number;

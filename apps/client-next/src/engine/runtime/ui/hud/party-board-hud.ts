@@ -354,24 +354,25 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 
 	/*
 	================
-	leftOfPage
+	leftOf
 
-	What the stats page in front leaves to click of one board control: all of
-	it, its part left of the page, or nothing.
+	What a panel in front leaves to click of one board control: all of it, its
+	part left of the panel, or nothing.
 	================
 	*/
-	function leftOfPage( control: UiControl, page: UiRect ): UiControl[] {
+	function leftOf( control: UiControl, front: UiRect ): UiControl[] {
 		const [x, y, width, height] = control.rect;
-		if ( x + width <= page[0] || x >= page[0] + page[RECT_WIDTH] ) return [ control ];
-		if ( y + height <= page[1] || y >= page[1] + page[RECT_HEIGHT] ) return [ control ];
-		return x < page[0] ? [ { ...control, rect: [ x, y, page[0] - x, height ] } ] : [];
+		if ( x + width <= front[0] || x >= front[0] + front[RECT_WIDTH] ) return [ control ];
+		if ( y + height <= front[1] || y >= front[1] + front[RECT_HEIGHT] ) return [ control ];
+		return x < front[0] ? [ { ...control, rect: [ x, y, front[0] - x, height ] } ] : [];
 	}
 
 	/*
 	================
 	draw
 
-	The board, then the stats page where that page stays in front of it.
+	The board, then the stats page (and a pet panel below it) where that page
+	stays in front.
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
@@ -379,8 +380,9 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 		const bottom = drawBoard( drawFrame, view );
 		if ( !view.statsPage ) return bottom;
 		view.statsPage( drawFrame );
-		const page = blocks.at( -1 )!;
-		controls.push( ...controls.splice( firstControl ).flatMap( control => leftOfPage( control, page ) ) );
+		const page = blocks.at( -1 )!, pet = view.petRect;
+		const free = controls.splice( firstControl ).flatMap( control => leftOf( control, page ) );
+		controls.push( ...pet ? free.flatMap( control => leftOf( control, pet ) ) : free );
 		return bottom;
 	}
 

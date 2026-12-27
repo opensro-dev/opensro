@@ -21,6 +21,7 @@ import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
 import { pkStatusTooltip } from "@/engine/foundation/gameplay/pk-status";
 import { fortressMiniIndicators } from "@/engine/foundation/ui/fortress-mini-info";
 import { hwanSkin } from "@/engine/foundation/gameplay/hwan-skin";
+import { VIEWPORT_MINIMAP_INSET } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { berserkHud } from "@/engine/foundation/ui/berserk-hud";
 import { COS_CLASS_ATTACK, cosClass } from "@/engine/foundation/ui/cos-command";
 import { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
@@ -650,21 +651,21 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	stats page and the pet panel share the same corner and the panel covers
 	the page's first rows. Port-only (Experimental statsPageInFront): the
 	panel stands right of the page for as long as the page is open, clear of
-	the party board and the chat under it. A screen too narrow for that
-	takes it below the page.
+	the party board and the chat under it. Where the screen or the minimap
+	leaves no room for that, it stands below the page, over the party board.
 	================
 	*/
 	function petShift(
 		player: AuthoredLayout,
 		petPanel: AuthoredControl,
 		root: UiRect,
-		w: number
+		right: number
 	): readonly [number, number] {
 		const stats = player.GDR_PMI_STA_CINFOBG;
 		if ( !abilityDetails || !stats || !experimental.state().saved.statsPageInFront ) return NO_SHIFT;
 		const page = authoredRect( stats, root[0], root[1] ), pet = authoredRect( petPanel, root[0], root[1] );
 		const beside = Math.max( root[0] + root[RECT_WIDTH], page[0] + page[RECT_WIDTH] ) + PET_STATS_GAP;
-		if ( beside + pet[RECT_WIDTH] <= w ) return [ beside - pet[0], page[1] - pet[1] ];
+		if ( beside + pet[RECT_WIDTH] <= right ) return [ beside - pet[0], page[1] - pet[1] ];
 		return [ 0, page[1] + page[RECT_HEIGHT] + PET_STATS_GAP - pet[1] ];
 	}
 
@@ -822,7 +823,12 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		const petPanel = playerLayout?.GDR_PMI_PET_MINI_INFO,
 			petLayout = useLater ? laterPet : hudData?.windows.ifpetminiinfo;
 		if ( hudData && playerRoot && pet && petPanel && petLayout ) {
-			const [shiftX, shiftY] = petShift( playerLayout, petPanel, playerRoot.rect, w );
+			const [shiftX, shiftY] = petShift(
+				playerLayout,
+				petPanel,
+				playerRoot.rect,
+				compact ? w : w - VIEWPORT_MINIMAP_INSET
+			);
 			const px = playerRoot.rect[0] + shiftX, py = playerRoot.rect[1] + shiftY;
 			const petRect = view.petRect = authoredRect( petPanel, px, py );
 			if ( compact ) {
@@ -848,7 +854,8 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				hpGauge = gauges.read( "pet-mini-hp", pet.gid, protection.health, "empty" ),
 				hgpGauge = gauges.read( "pet-mini-hgp", pet.gid, pet.hgp, "empty" ),
 				cautionFrame = pet.caution ? Math.floor( now / CAUTION_FRAME_MS ) % CAUTION_FRAME_COUNT : -1,
-				petControlStart = controls.length;
+				petControlStart = controls.length,
+				petQuadStart = drawFrame.quads.length;
 			retainedHud( drawFrame, petLayoutCache, [
 				hudData,
 				skinKey,
@@ -889,6 +896,14 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			} );
 			if ( compact ) {
 				targetBottom = petControlsBottom( drawFrame, petControlStart, targetBottom );
+			}
+			const page = view.statsPage;
+			if ( page && shiftY > 0 ) {
+				const moved = drawFrame.quads.splice( petQuadStart );
+				view.statsPage = frame => {
+					page( frame );
+					frame.quads.push( ...moved );
+				};
 			}
 		}
 		return targetBottom;

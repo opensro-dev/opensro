@@ -21,8 +21,22 @@ globalThis.matchMedia = /** @type {typeof globalThis.matchMedia} */ (
 
 // COS_P_WOLF_001 (characterdata 6106): icon cos\cos_p_wolf_01.ddj.
 const WOLF = 6106;
+const WOLF_RECORD = {
+	gid: 7,
+	refObjId: WOLF,
+	band: 3,
+	hp: 300,
+	mp: 0,
+	status: 0,
+	dead: false,
+	level: 1,
+	satiety: 10000,
+	name: "Fang"
+};
 // The stats page beside the portrait (GDR_PMI_STA_CINFOBG).
 const STATS_PAGE_WIDTH = 135, STATS_PAGE_HEIGHT = 189;
+// The minimap in the right corner: its own width, and its height with room to spare.
+const MINIMAP_WIDTH = 129, MINIMAP_HEIGHT = 180;
 
 test("a summoned wolf's mini window draws its icon over the face disc", () => {
 	const f = uiFixture();
@@ -36,18 +50,7 @@ test("a summoned wolf's mini window draws its icon over the face disc", () => {
 				value: { petClickOpensWindow: false }
 			})
 		);
-		f.state.gameplay.cosRecords = [ {
-			gid: 7,
-			refObjId: WOLF,
-			band: 3,
-			hp: 300,
-			mp: 0,
-			status: 0,
-			dead: false,
-			level: 1,
-			satiety: 10000,
-			name: "Fang"
-		} ];
+		f.state.gameplay.cosRecords = [ { ...WOLF_RECORD } ];
 		let semantics = null;
 		for ( let i = 0; i < 60; i++ ) semantics = f.ui.step( f.state, 1000 + i * 50 ) ?? semantics;
 		const quads = [ ...f.scenes ].reverse().find( scene => scene?.quads )?.quads ?? [];
@@ -223,6 +226,9 @@ const SCREENS = [
 	[ 667, 375, true ],
 	[ 844, 390, true ],
 	[ 360, 740, true ],
+	[ 360, 740, false ],
+	[ 390, 844, false ],
+	[ 480, 800, false ],
 	[ 800, 600, false ],
 	[ 1024, 768, false ]
 ];
@@ -237,6 +243,11 @@ for ( const v1696Interface of [ false, true ] ) {
 			assert.ok( !overlaps( open.button, open.page ), "the page is free" );
 			assert.ok( open.button[0] + open.button[2] <= screen[0] && open.button[1] + open.button[3] <= screen[1] );
 			assert.deepEqual( open.hit, [], "no other button is under the panel" );
+			if ( !screen[2] ) {
+				assert.ok(
+					open.button[0] + open.button[2] <= screen[0] - MINIMAP_WIDTH || open.button[1] > MINIMAP_HEIGHT
+				);
+			}
 			assert.deepEqual(
 				[ open.face[0] - closed.face[0], open.face[1] - closed.face[1] ],
 				[ open.button[0] - closed.button[0], open.button[1] - closed.button[1] ],
@@ -283,5 +294,46 @@ test("Stats page in front draws over the party board and takes its clicks", () =
 		} finally {
 			f.dispose();
 		}
+	}
+});
+
+test("a pet panel below the stats page stays over the party board and leaves every member selectable", () => {
+	touchScreen = false;
+	const f = uiFixture();
+	try {
+		Object.assign( f.state, { width: 360, height: 740 } );
+		const value = { statsPageInFront: true, petClickOpensWindow: true };
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value }) );
+		const ids = [ 21, 22, 23, 24 ];
+		f.state.gameplay.social = /** @type {any} */ ({
+			leader: 21,
+			localName: "Player",
+			members: ids.map( id => ({ id, name: "Member" + id, level: 40, hp: 100, mp: 100, model: 1907 }) )
+		});
+		for ( const gid of ids ) {
+			f.state.entities.push( { ...f.state.entities[0], gid, kind: "player", name: "Member" + gid } );
+		}
+		f.state.gameplay.cosRecords = [ { ...WOLF_RECORD } ];
+		let semantics = null, time = 1000;
+		const settle = () => {
+			for ( let i = 0; i < 60; i++, time += 50 ) semantics = f.ui.step( f.state, time ) ?? semantics;
+		};
+		settle();
+		f.ui.event( { kind: "activate", id: "ability-details" } );
+		settle();
+		const controls = (/** @type {any} */ (semantics))?.controls ?? [],
+			pet = controls.find( c => c.id === "pet-mini-open" )?.rect;
+		const rows = controls.filter( c => c.id.startsWith( "party-target:" ) );
+		assert.ok( pet && rows.length === ids.length );
+		assert.ok(
+			rows.some( row => row.rect[1] < pet[1] + pet[3] && pet[1] < row.rect[1] + row.rect[3] ),
+			"a row beside it"
+		);
+		assert.ok( !rows.some( row => overlaps( row.rect, pet ) ) );
+		const quads = [ ...f.scenes ].reverse().find( scene => scene?.quads )?.quads ?? [];
+		const board = quads.findLastIndex( q => q.texture.includes( "/quickparty/" ) || q.texture.includes( "qp_" ) );
+		assert.ok( quads.findIndex( q => q.texture.endsWith( "/playerminiinfo/pmi_pet_face.texture" ) ) > board );
+	} finally {
+		f.dispose();
 	}
 });
