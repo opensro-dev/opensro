@@ -73,6 +73,9 @@ func TestFellowEvolutionAtStable(t *testing.T) {
 			if goldOf(c) != 22 || c.MissionInventory[0].StackCount != 1 || len(result.Frames) < 4 {
 				t.Fatalf("failed to commit evolution: balance=%d frames=%+v", goldOf(c), result)
 			}
+			if result.Frames[0].Opcode != opCommerceItemReferences {
+				t.Fatalf("the evolved scroll was not named first: %+v", result.Frames)
+			}
 			now := c.MissionInventory[1]
 			if now.RecordID != before.RecordID || now.Slot != before.Slot || now.Codename != scroll ||
 				now.Summon.Codename != family+"_002" || now.Summon.Name != "Silver" || now.Summon.Level != 2 ||

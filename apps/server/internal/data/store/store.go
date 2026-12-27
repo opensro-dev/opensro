@@ -274,6 +274,9 @@ type Store struct {
 	// the scratch's ownership domain; its records are consumed by the
 	// statement that follows each encode.
 	encodeScratch jsonscratch.Scratch
+	// marketOwed is MarketOwedCharacters' answer until a market
+	// transaction drops it (market_proceeds.go); nil means unread.
+	marketOwed atomic.Pointer[map[int64]bool]
 	// beforeSQLiteCommit, nil in production, runs inside a commit's sqlite
 	// phase: tests make a commit slow to watch what waits on it.
 	beforeSQLiteCommit func()

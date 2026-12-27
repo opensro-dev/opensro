@@ -650,14 +650,17 @@ func (rt *Runtime) MarketFreeBagSlot(c *domain.Character) int64 {
 ================
 marketDelivered
 
-The frames that show an item the store just put in c's bag at slot: the
-native pickup result, then the quest counters.
+The frames that show an item the store just put in c's bag at slot: its
+reference, the native pickup result, then the quest counters. The client
+may never have been told of the item (an accepted offer, a buy after a
+reconnect), and it drops the session on a pickup it cannot name.
 ================
 */
 func (rt *Runtime) marketDelivered(c *enterworld.Character, slot int64) []wire.Frame {
 	for _, item := range invItemsFromBag(c) {
 		if int64(item.Slot) == slot {
-			frames := []wire.Frame{{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodePickupItemResult(item.Slot, item.Body())}}
+			frames := append(rt.itemReferenceFrames([]inventory.Item{item}),
+				wire.Frame{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodePickupItemResult(item.Slot, item.Body())})
 			return append(frames, rt.updateQuestInventory(c)...)
 		}
 	}

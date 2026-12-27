@@ -209,7 +209,7 @@ export function createFrontend(
 			code: "frontend_loading_stalled",
 			message: `Loading stalled at ${state.phase}: stage ready ${facts.stage}, dock ready ${facts.dock}, ` +
 				`creation ready ${facts.creation}, art ready ${facts.art}, progress ${progress}, ` +
-				`status ${status}, pending ${pending || "none"}`
+				`status ${status}, pending ${pending || "none"}, stage ${stage.waiting()}`
 		} );
 		reportedStall = "Loading stalled: " + status;
 		flow.fail( reportedStall );

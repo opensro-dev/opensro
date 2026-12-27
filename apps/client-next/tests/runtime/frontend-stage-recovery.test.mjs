@@ -33,10 +33,10 @@ const PAST_BACKOFF_MS = 60000;
 harness
 
 An asset owner whose results the test hands out, and a renderer that
-admits whatever world it is given.
+admits whatever world it is given and still needs the textures in needed.
 ================
 */
-function harness() {
+function harness( needed = [] ) {
 	let serial = 0, sceneId = null;
 	const results = new Map(), requests = [];
 	const assets = {
@@ -59,7 +59,7 @@ function harness() {
 		},
 		settleWorld: () => true,
 		setWorldTexture() {},
-		neededWorldTextures: () => [],
+		neededWorldTextures: () => needed,
 		worldStats: () => ({ sceneId, pendingGroups: 0, pendingTextures: 0 })
 	};
 	const stage = createFrontendStage( assets, renderer, "http://localhost" );
@@ -171,4 +171,18 @@ test("a completed load ends the failure sequence", () => {
 		stage.step( now += PAST_BACKOFF_MS );
 	}
 	assert.equal( requests.filter( row => row.kind === "frontend-world" ).length, 9 );
+});
+
+test("a stall report names the slots and the needed texture before its open paths", () => {
+	const paths = [ 1, 2, 3 ].map( index => `/assets/world/${"long-folder-name/".repeat( 20 )}${index}.dds` );
+	const { stage, answer, manifest } = harness( paths );
+	stage.install( "/assets/world/title.manifest.json" );
+	stage.step( 0 );
+	manifest();
+	stage.step( 1 );
+	answer( { kind: "world", world: { sceneId: "title" }, images: [] } );
+	stage.step( 2 );
+	const waiting = stage.waiting(), facts = `free slots 4, open 3, needs ${paths[0]}`;
+	assert.ok( waiting.startsWith( facts ), waiting );
+	assert.ok( paths.every( path => waiting.includes( path, facts.length ) ), waiting );
 });

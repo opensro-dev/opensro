@@ -30,7 +30,12 @@ import (
 MarketOwedCharacters
 
 The characters some sale still owes gold, for the lane's claim pass to
-test against who is online.
+test against who is online. The pass runs on the tick every two seconds,
+and the query waits for every queued write (syncDBLocked; 75 ms of one
+tick live on 2026-12-27), so the answer is kept until a market
+transaction changes it (commitMarketTxLocked). Those hold the write lock,
+so none can fall between the query and the store below. The caller only
+reads the map.
 ================
 */
 func (s *Store) MarketOwedCharacters() (map[int64]bool, error) {
@@ -38,6 +43,9 @@ func (s *Store) MarketOwedCharacters() (map[int64]bool, error) {
 	defer s.mu.RUnlock()
 	if s.db == nil {
 		return nil, domain.ErrMarketUnavailable
+	}
+	if owed := s.marketOwed.Load(); owed != nil {
+		return *owed, nil
 	}
 	rows, err := s.syncDBLocked().Query("SELECT DISTINCT seller_char FROM market_sales WHERE unpaid = 1")
 	if err != nil {
@@ -52,7 +60,11 @@ func (s *Store) MarketOwedCharacters() (map[int64]bool, error) {
 		}
 		owed[id] = true
 	}
-	return owed, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	s.marketOwed.Store(&owed)
+	return owed, nil
 }
 
 /*

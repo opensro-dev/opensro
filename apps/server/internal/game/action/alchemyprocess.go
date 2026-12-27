@@ -76,7 +76,8 @@ func (rt *Runtime) commitAlchemyProcess(character *enterworld.Character, op uint
 		if err != nil {
 			return false
 		}
-		frames = alchemy.ProcessFrames(op, before, result)
+		// The client may never have been told of a product.
+		frames = append(rt.itemReferenceFrames(changedItems(result.Items, before)), alchemy.ProcessFrames(op, before, result)...)
 		character.MissionInventory = alchemyRows(character.MissionInventory, before, result.Items)
 		if rt.UpdateQuestInventory != nil {
 			quest, _ := rt.UpdateQuestInventory(character)

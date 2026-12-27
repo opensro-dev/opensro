@@ -752,10 +752,11 @@ commit failure (FailCommits) after every write in it was made, so the
 tests prove the rollback rather than an early refusal. A failure counts
 in the store's write health either way. The caller's deferred Rollback
 undoes the writes, and no door touches a live record before this returns
-nil.
+nil. Either way the remembered owed characters are read again.
 ================
 */
 func (s *Store) commitMarketTxLocked(tx interface{ Commit() error }, label string) error {
+	s.marketOwed.Store(nil)
 	err := s.commitFail
 	if err == nil {
 		err = tx.Commit()

@@ -176,8 +176,8 @@ func TestFortressSmithOrderLifecycle(t *testing.T) {
 	expect(send(siege.ActionSmithCollect, fortressTaxTestID, forgeTestSmithItem, 11), 0x10, 2, domain.FortressForgeErrQuantity)
 	out := rt.HandleFortressInteraction(testDivision, c, forgeRequest(siege.ActionSmithCollect, fortressTaxTestID, forgeTestSmithItem, 4))
 	expect(forgeReply(t, out), wire.NewWriter(12).U8(0x10).U8(1).U32(fortressTaxTestID).U32(forgeTestSmithItem).U16(4).Payload()...)
-	if out.Frames[0].Opcode != wire.OpItemMoveResponse {
-		t.Fatalf("collected stack not granted first: %+v", out.Frames)
+	if out.Frames[0].Opcode != opCommerceItemReferences || out.Frames[1].Opcode != wire.OpItemMoveResponse {
+		t.Fatalf("collected stack not named and granted first: %+v", out.Frames)
 	}
 	stacks := 0
 	for _, row := range c.MissionInventory {

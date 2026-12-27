@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/platform/sqlitecol"
@@ -103,6 +104,9 @@ func TestMarketGoldSaleOwesTheListingCharacter(t *testing.T) {
 	stored, err := s.MarketListingByID(listing.ID)
 	if err != nil || stored.SellerName != seller.Name || !stored.Anonymous {
 		t.Fatalf("stored listing = %+v, %v", stored, err)
+	}
+	if owed, err := s.MarketOwedCharacters(); err != nil || len(owed) != 0 {
+		t.Fatalf("owed before the sale = %v, %v", owed, err)
 	}
 	sale, err := s.MarketBuy(domain.MarketBuyRequest{Admit: admitAll, ListingID: listing.ID, Version: listing.Version,
 		BuyerAccount: marketBuyer, Payer: buyer, Rules: testOfferRules})
@@ -499,4 +503,41 @@ buyer_name, price, dest, state, at_ms) VALUES (?, ?, ?, ?, ?, ?, 'bag', 'open', 
 	if err != nil || len(incoming) != 3 || incoming[0].BuyerName != "Flood4" {
 		t.Fatalf("incoming = %+v, %v", incoming, err)
 	}
+}
+
+/*
+================
+TestMarketOwedCharactersAsksOnceUntilASale
+
+The claim pass runs on the tick. Once read, the owed characters are
+answered without waiting for the queued writes. That a sale and its claim
+are seen: TestMarketGoldSaleOwesTheListingCharacter.
+================
+*/
+func TestMarketOwedCharactersAsksOnceUntilASale(t *testing.T) {
+	t.Parallel()
+	s, c := asyncStoreWithCharacter(t, t.TempDir(), "owedcache")
+	if owed, err := s.MarketOwedCharacters(); err != nil || len(owed) != 0 {
+		t.Fatalf("owed = %v, %v", owed, err)
+	}
+	park := newParkedCommit(t)
+	s.mu.Lock()
+	s.beforeSQLiteCommit = park.seam
+	s.mu.Unlock()
+	s.MutateCharacter(c, "owed-slow", func() { c.Gold = int64Ptr(2) })
+	<-park.inCommit
+	answered := make(chan error, 1)
+	go func() {
+		_, err := s.MarketOwedCharacters()
+		answered <- err
+	}()
+	select {
+	case err := <-answered:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(asyncWriterParked):
+		t.Fatal("the pass waited for a parked commit")
+	}
+	park.free()
 }
