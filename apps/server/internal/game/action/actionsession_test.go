@@ -595,6 +595,55 @@ func TestReadySkillPressQueuesDuringBasicSwing(t *testing.T) {
 
 /*
 ================
+TestSkillQueuedBehindSwingWalksIntoItsReach
+
+A target knocked out of the skill's reach while the normal attack runs: the
+press still queues behind the swing, and once promoted it walks the
+character in and casts. The port's Auto-Hunt relies on this
+(BR-261227-0635-9E77).
+================
+*/
+func TestSkillQueuedBehindSwingWalksIntoItsReach(t *testing.T) {
+	const knockedBack = 75
+	rt, clock, character, target := newCombatTestRuntime(t, 100_000)
+	skill := shippedOffense(t, "SKILL_CH_SWORD_SMASH_A_01")
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	character.Skills = append(character.Skills, skill.ID)
+	character.CurrentMP = testInt64(10_000)
+	rt.HandleTargetInteract(testDivision, character, wire.BasicAttackEngage{TargetGid: target.Gid}.Encode())
+	if !rt.hasOpenSkillCast(testDivision, character.Name) {
+		t.Fatal("fixture: the normal swing is not open")
+	}
+	apart := rt.Worlds.Update(simulation.WorldKey(testDivision, character.Name),
+		func() simulation.WorldState { return simulation.SeedWorldState(character) },
+		func(world *simulation.WorldState) { world.Spawn.X -= knockedBack }).Spawn
+
+	press := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target.Gid}.Encode()
+	result := rt.HandleTargetInteract(testDivision, character, press)
+	if len(result.Frames) == 0 || !bytes.Equal(result.Frames[len(result.Frames)-1].Payload, []byte{1, 2}) {
+		t.Fatalf("expected a queued skill press, got %+v", result.Frames)
+	}
+	for range 60 {
+		clock.Advance(100 * time.Millisecond)
+		for _, route := range rt.TickHook()(clock.NowMs()) {
+			for _, frame := range route.Frames {
+				if frame.Opcode != wire.OpSkillCastResult || len(frame.Payload) < 6 || frame.Payload[0] != 1 ||
+					binary.LittleEndian.Uint32(frame.Payload[2:6]) != skill.ID {
+					continue
+				}
+				live := rt.liveSpawn(simulation.WorldKey(testDivision, character.Name), character, clock.NowMs())
+				if live.X <= apart.X {
+					t.Fatalf("the skill was cast without closing in: %v", live)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("the queued skill never walked in and started")
+}
+
+/*
+================
 TestSkillQueuedBehindChainStartsWithoutBasicSwing
 
 Auto-Skills presses the next entry of its list while a chain still runs.

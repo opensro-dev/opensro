@@ -9,7 +9,13 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { product } from "../helpers/navigation-fixture.mjs";
-import { attachCoating, castAt, finishCoatingCast, publishCoatingEffect } from "../helpers/sro-macro-combat-frames.mjs";
+import {
+	attachCoating,
+	castAt,
+	finishCoatingCast,
+	publishCoatingEffect,
+	releaseHit
+} from "../helpers/sro-macro-combat-frames.mjs";
 import { macroAnswer, macroReplay } from "../helpers/sro-macro-frames.mjs";
 
 const { createGameplay } = await import(
@@ -22,6 +28,9 @@ const { defaultHuntBlock } = await import( "../../src/engine/foundation/gameplay
 const { HUNT_BYTE_PICKUP, HUNT_BYTE_RANGE } = await import( "../../src/engine/foundation/gameplay/sro-macro-hunt.ts" );
 const MOVE = 9, MOVE_RECEIPT = 10, SELECT = 0x745a, ACTION = 0x72cd, BERSERK = 0x7341;
 const FIXTURE_SKILL = 700;
+// The basic attack the server runs; no fixture row describes it.
+const UNKNOWN_BASIC = 7;
+const ACTION_STATE = 0xb2cd;
 const RETURN_SCROLL = {
 	refObjId: 61,
 	typeFlags: 0x09ec,
@@ -322,6 +331,45 @@ test("a walking target outside the hunt circle is not chased by the server", () 
 	assert.ok( !sent.some( row => row.opcode === ACTION ) );
 	g.dispose();
 });
+
+// BR-261227-0635-9E77: a target knocked back past the range the hunt allows a
+// skill, but still inside the bow's, kept the server's basic attack alive. That
+// refuses the hunt's own walk, so no skill was pressed again until the player
+// walked by hand. The press goes behind the running attack instead, and
+// the server's pursuit closes the gap.
+for (
+	const { name, attacked, before, distance = 40, pressed } of [
+		{
+			name: "presses a skill at the target its basic attack already fights",
+			attacked: 2,
+			pressed: [ FIXTURE_SKILL ]
+		},
+		{ name: "does not chase a far target while it still fights another", attacked: 3, pressed: [] },
+		{ name: "forgets an older shot once it fights another", attacked: 3, before: 2, pressed: [] },
+		{ name: "presses after an older shot at another", attacked: 2, before: 3, pressed: [ FIXTURE_SKILL ] },
+		{ name: "lets a target knocked out of its circle go", attacked: 2, distance: 400, pressed: [] }
+	]
+) {
+	test(`the hunt ${name}`, () => {
+		const { g, local, mob, other, sent } = huntWorld( 1, false, true, {
+			skill: { name: "SKILL_CH_BOW_CALL_A_01", range: 24 },
+			targetOffset: [ 4, 0 ]
+		} );
+		other.appearanceState = [ 2, 0, 0 ];
+		g.receive( { opcode: ACTION_STATE, payload: Uint8Array.of( 1, 1 ) }, 1 );
+		if ( before ) {
+			g.receive( castAt( local.gid, before, 8, UNKNOWN_BASIC ), 2 );
+			g.receive( releaseHit( local.gid, before, 8 ), 2 );
+		}
+		g.receive( castAt( local.gid, attacked, 9, UNKNOWN_BASIC ), 3 );
+		g.command( { kind: "select", gid: mob.gid }, 5, mob, local );
+		mob.x = local.x + distance;
+		for ( const at of [ 10, 110, 1010, 2010 ] ) g.step( at, local );
+		assert.deepEqual( macroSkillPresses( sent ), pressed );
+		assert.ok( !sent.some( row => row.opcode === MOVE ), "the server walks, not the client" );
+		g.dispose();
+	});
+}
 
 test("a starter warrior swings at a walking monster inside body reach instead of chasing its centre", () => {
 	const basic = { name: "SKILL_EU_TSWORD_BASE_01", id: 7128, group: 407, weapon: 10731, kind: 8, itemRange: 18 };
