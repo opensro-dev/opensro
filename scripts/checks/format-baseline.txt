@@ -4,4 +4,3 @@ scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/world/index.mjs
 scripts/build/world/jmx/JMXVMAPM1000.mjs
 scripts/build/world/jmx/JMXVMAPT1001.mjs
-scripts/tasks/define.mjs
