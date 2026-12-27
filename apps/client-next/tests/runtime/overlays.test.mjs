@@ -29,6 +29,7 @@ const { overheadLayout, withoutBoardPass } = await load( "foundation/ui/overhead
 const { STALL_TITLE_MODE } = await load( "foundation/gameplay/interaction-approach.ts", "interaction" );
 const {
 	partyColumns,
+	partyRoomiest,
 	partyDistanceShade,
 	partyLocalPose,
 	partyOverlay,
@@ -229,6 +230,9 @@ test("a small viewport fills a bounded column grid instead of marching one membe
 	assert.equal( partyColumns( 1, 400, 200 ), 1 );
 	// A tall narrow band prefers rows over columns.
 	assert.equal( partyColumns( 8, 476, 900 ), 1 );
+	// Beside the messages (narrow, tall) or above them (wide, low): the larger board.
+	assert.deepEqual( partyRoomiest( 7, [ [ 396, 16 ], [ 279, 59 ] ] ), [ 279, 59 ] );
+	assert.deepEqual( partyRoomiest( 7, [ [ 396, 156 ], [ 32, 159 ] ] ), [ 396, 156 ] );
 });
 test("party rows list the member's trained masteries left of the buff row", () => {
 	const member = ( id, primaryMastery, secondaryMastery ) => ({

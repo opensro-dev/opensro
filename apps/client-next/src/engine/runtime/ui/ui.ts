@@ -74,9 +74,6 @@ const STALL_PROMPT_TEXT = "stall-prompt-text";
 const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
-// Port-only, not native (#2406): the widest band the small-viewport party
-// board may occupy, on the left of the screen.
-const PARTY_BAND_MAX_WIDTH = 480;
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
@@ -2833,7 +2830,7 @@ export function createUi( ports: UiPorts ) {
 		pictureClip,
 		ROOT,
 		PICTURE_CLIP_QUICK_PARTY,
-		PARTY_BAND_MAX_WIDTH,
+		statusRows: () => chatHud.state().statusRows,
 		sendGameplay,
 		caravanHireLeadRequest
 	} );

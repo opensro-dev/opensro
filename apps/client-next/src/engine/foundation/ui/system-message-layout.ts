@@ -23,6 +23,24 @@ const CONTINUATION_INDENT = 20;
 
 /*
 ================
+systemMessageBounds
+
+Where the panel stands: at the right edge, over the main bar. rows is its
+count of 42px text groups.
+================
+*/
+export function systemMessageBounds(
+	width: number,
+	height: number,
+	rows: number,
+	panelWidth = NATIVE_PANEL_WIDTH
+): UiRect {
+	const panelHeight = rows * 42 + 33;
+	return [ width - panelWidth - PANEL_MARGIN, height - 90 - panelHeight, panelWidth, panelHeight ];
+}
+
+/*
+================
 systemMessageLayout
 
 CIFSystemMessage: 42px groups of three text lines; two groups at construction.
@@ -67,12 +85,11 @@ export function systemMessageLayout(
 	const quads: UiQuad[] = [],
 		controls: UiControl[] = [],
 		paths: string[] = [],
-		x = width - panelWidth - PANEL_MARGIN,
-		y = height - 90 - (rows * 42 + 33),
+		background = systemMessageBounds( width, height, rows, panelWidth ),
+		[x, y] = background,
 		full: UiRect = [ 0, 0, width, height ],
 		white = [ 1, 1, 1, 1 ] as const;
-	const chrome = keepChrome || hover?.startsWith( "status-" ) === true,
-		background: UiRect = [ x, y, panelWidth, rows * 42 + 33 ];
+	const chrome = keepChrome || hover?.startsWith( "status-" ) === true;
 	controls.push( { id: "status-panel", label: "System messages", kind: "region", rect: background } );
 	for (
 		const [suffix, dy, h] of [ [ "UP", 0, 4 ], [ "MID", 4, rows * 42 + 25 ], [

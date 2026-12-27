@@ -51,6 +51,8 @@ const FINE_VIEWPORTS = [
 	{ width: 667, height: 390 },
 	{ width: 667, height: 375 },
 	{ width: 640, height: 360 },
+	{ width: 640, height: 390 },
+	{ width: 640, height: 400 },
 	{ width: 640, height: 480 },
 	{ width: 393, height: 854 }
 ];
@@ -121,14 +123,13 @@ function partyRows( report, viewport ) {
 ================
 reachable
 
-The browser gives the centre of every chat tab and extended slot to that
+The browser gives the centre of every control named in expected to that
 control, not to something standing over it.
 ================
 */
-async function reachable( page, report, name ) {
-	const expected = [ ...CHAT_TAB_IDS, ...EXTENDED_SLOT_IDS ];
+async function reachable( page, report, name, expected ) {
 	const targets = expected.map( id => report.controls.find( row => row.id === id ) );
-	assert.deepEqual( targets.map( row => row?.id ), expected, `${name}: tabs and slots admitted` );
+	assert.deepEqual( targets.map( row => row?.id ), expected, `${name}: controls admitted` );
 	const hits = await page.evaluate(
 		rows =>
 			rows.map( ( { rect: [x, y, width, height] } ) =>
@@ -329,7 +330,8 @@ for ( const touch of [ false, true ] ) {
 						assert.deepEqual( errors, [], `${name}: page errors` );
 						assert.deepEqual( report.logical, [ viewport.width, viewport.height ], name );
 						contained( report.controls, viewport );
-						partyRows( report, viewport );
+						const party = partyRows( report, viewport );
+						await reachable( page, report, name, party.map( row => row.id ) );
 						// The native chat line never leaves the screen on a fine
 						// pointer; the touch layout keeps its chat behind the
 						// "chat" overlay, so no chat input is admitted there.
@@ -339,7 +341,9 @@ for ( const touch of [ false, true ] ) {
 						} else {
 							assert.ok( chat, `${name}: chat line admitted` );
 							assert.ok( chat.rect[1] + chat.rect[3] <= viewport.height, `${name}: chat inside` );
-							if ( viewport.width > CHAT_WIDTH ) await reachable( page, report, name );
+							if ( viewport.width > CHAT_WIDTH ) {
+								await reachable( page, report, name, [ ...CHAT_TAB_IDS, ...EXTENDED_SLOT_IDS ] );
+							}
 						}
 						// The compact tool row belongs to touch alone; a fine pointer
 						// keeps the native underbar scaled to the window.

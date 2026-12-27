@@ -59,6 +59,22 @@ export function partyMembers( game: GameplayState ) {
 }
 /*
 ================
+partyScale
+
+The uniform scale that fits `count` rows in `columns` columns into a band
+`bandWidth` x `bandHeight`, never above full size.
+================
+*/
+function partyScale( count: number, columns: number, bandWidth: number, bandHeight: number ): number {
+	return Math.min(
+		1,
+		bandWidth / (columns * PARTY_COLUMN_PITCH),
+		bandHeight / (Math.ceil( count / columns ) * PARTY_ROW_PITCH)
+	);
+}
+
+/*
+================
 partyColumns
 
 The column count whose board best fits a band `bandWidth` x `bandHeight`
@@ -70,18 +86,29 @@ read better than three rows of three scaled further.
 ================
 */
 export function partyColumns( count: number, bandWidth: number, bandHeight: number ): number {
-	if ( count <= 1 ) return 1;
-	const fit = ( columns: number ) =>
-		Math.min(
-			1,
-			bandWidth / (columns * PARTY_COLUMN_PITCH),
-			bandHeight / (Math.ceil( count / columns ) * PARTY_ROW_PITCH)
-		);
 	let best = 1;
 	for ( let columns = 2; columns <= count; columns++ ) {
-		if ( fit( columns ) > fit( best ) ) best = columns;
+		if (
+			partyScale( count, columns, bandWidth, bandHeight ) > partyScale( count, best, bandWidth, bandHeight )
+		) best = columns;
 	}
 	return best;
+}
+
+/*
+================
+partyRoomiest
+
+Of several free bands (width, height), the one that shows `count` rows largest.
+================
+*/
+export function partyRoomiest(
+	count: number,
+	bands: readonly (readonly [number, number])[]
+): readonly [number, number] {
+	const scaleOf = ( [width, height]: readonly [number, number] ) =>
+		partyScale( count, partyColumns( count, width, height ), width, height );
+	return bands.reduce( ( best, band ) => scaleOf( band ) > scaleOf( best ) ? band : best );
 }
 /*
 ================
