@@ -36,6 +36,8 @@ const WOLF_RECORD = {
 // The stats page beside the portrait (GDR_PMI_STA_CINFOBG).
 const STATS_PAGE_WIDTH = 135, STATS_PAGE_HEIGHT = 189;
 // The minimap in the right corner: its own width, and its height with room to spare.
+// A window this low has no room but over the minimap's picture.
+const LOW_WINDOW = 320;
 const MINIMAP_WIDTH = 129, MINIMAP_HEIGHT = 180;
 
 test("a summoned wolf's mini window draws its icon over the face disc", () => {
@@ -226,6 +228,7 @@ const SCREENS = [
 	[ 667, 375, true ],
 	[ 844, 390, true ],
 	[ 360, 740, true ],
+	[ 480, 320, false ],
 	[ 360, 740, false ],
 	[ 390, 844, false ],
 	[ 480, 800, false ],
@@ -243,7 +246,7 @@ for ( const v1696Interface of [ false, true ] ) {
 			assert.ok( !overlaps( open.button, open.page ), "the page is free" );
 			assert.ok( open.button[0] + open.button[2] <= screen[0] && open.button[1] + open.button[3] <= screen[1] );
 			assert.deepEqual( open.hit, [], "no other button is under the panel" );
-			if ( !screen[2] ) {
+			if ( !screen[2] && screen[1] > LOW_WINDOW ) {
 				assert.ok(
 					open.button[0] + open.button[2] <= screen[0] - MINIMAP_WIDTH || open.button[1] > MINIMAP_HEIGHT
 				);

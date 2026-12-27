@@ -44,6 +44,8 @@ const RECT_HEIGHT = 3;
 const COMPACT_PANEL_GAP = 4;
 // Port-only: gap between the open stats page and the pet panel moved off it.
 const PET_STATS_GAP = 2;
+// Port-only: the chat line's room at the bottom, kept free by a panel below the page.
+const CHAT_LINE_ROOM = 60;
 const NO_SHIFT = [ 0, 0 ] as const;
 // Native caution atlas frame interval in milliseconds.
 const CAUTION_FRAME_MS = 100;
@@ -653,20 +655,23 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	panel stands right of the page for as long as the page is open, clear of
 	the party board and the chat under it. Where the screen or the minimap
 	leaves no room for that, it stands below the page, over the party board.
+	A window too low for either keeps it beside the page, over the minimap.
 	================
 	*/
 	function petShift(
 		player: AuthoredLayout,
 		petPanel: AuthoredControl,
 		root: UiRect,
-		right: number
+		right: number,
+		bottom: number
 	): readonly [number, number] {
 		const stats = player.GDR_PMI_STA_CINFOBG;
 		if ( !abilityDetails || !stats || !experimental.state().saved.statsPageInFront ) return NO_SHIFT;
 		const page = authoredRect( stats, root[0], root[1] ), pet = authoredRect( petPanel, root[0], root[1] );
 		const beside = Math.max( root[0] + root[RECT_WIDTH], page[0] + page[RECT_WIDTH] ) + PET_STATS_GAP;
-		if ( beside + pet[RECT_WIDTH] <= right ) return [ beside - pet[0], page[1] - pet[1] ];
-		return [ 0, page[1] + page[RECT_HEIGHT] + PET_STATS_GAP - pet[1] ];
+		const below = page[1] + page[RECT_HEIGHT] + PET_STATS_GAP;
+		if ( beside + pet[RECT_WIDTH] > right && below + pet[RECT_HEIGHT] <= bottom ) return [ 0, below - pet[1] ];
+		return [ beside - pet[0], page[1] - pet[1] ];
 	}
 
 	/*
@@ -827,7 +832,8 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				playerLayout,
 				petPanel,
 				playerRoot.rect,
-				compact ? w : w - VIEWPORT_MINIMAP_INSET
+				compact ? w : w - VIEWPORT_MINIMAP_INSET,
+				h - CHAT_LINE_ROOM
 			);
 			const px = playerRoot.rect[0] + shiftX, py = playerRoot.rect[1] + shiftY;
 			const petRect = view.petRect = authoredRect( petPanel, px, py );
