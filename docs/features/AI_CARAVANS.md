@@ -388,6 +388,9 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   run from there. When the hirer then portals away, an empty Thief moves to another gate if that saves it
   at least 150m, and it runs at 105 (a Hunter's speed) until it is back. A Thief with goods, a transport or
   loot in reach, on a return scroll or hit in the last 10s stays where it is (`thieffollow.go`).
+  It remembers its hirer's last 150m of footsteps. When no way leads to the hirer (a river crossed by
+  ferry), it goes on from the oldest of them that is 30m or more from the hirer after 10s without progress,
+  and walks them until it is back. While the hirer waits near the landing, the Thief waits too.
 - **Following Traders** keep their own spot 5m from the leader (the angle comes from the name, so two
   never share one), do not stroll, and never teleport: they run until they are back in the spot. They
   walk the leader's footsteps (one every 3m, the last 400), so they go around the railings and walls
@@ -736,7 +739,7 @@ transports. See `.state/grand-browser-live.log` for the live ferry trace and
   - Killing an AI Thief or AI Trader dismounts the dead rider and leaves its living Buffalo transport standing at the death spot with its cargo intact; cargo scatters onto the ground **only** when the Buffalo transport itself is killed (`cosdeath.go`).
   - AI Thieves sweep multi-stack cargo piles continuously every `100ms` (`10` stacks/sec) while holding position at the pile (`lootHoldUntilMs`, `3.5m` reach) instead of waiting `1s` and running back between stacks, then immediately start the Bandit Den Return Scroll once all nearby stacks are loaded.
   - AI Thieves cannot summon transports in, target dropped trade goods inside, or walk into non-Den city safe zones and town wall rectangles (`CitySafeZoneAt` / `CitySafeZoneEntered` across protected town regions and `regioninfo.txt` `ThiefCartTownAreas`), and patrol routes turn back at town outskirts before city gates.
-  - AI Thieves never teleport onto mid-highway waypoints or onto players (`!hire`, escort distance, route stalls, or vengeance hunts); highway patrol, vengeance, and Den-exiting Thieves spawn at a city's outer gate road (`thiefRouteBounds` / `nearestTownOutskirtsLocked`) and travel the highway on foot.
+  - AI Thieves never teleport onto mid-highway waypoints or onto players (`!hire`, escort distance, route stalls, or vengeance hunts); highway patrol, vengeance, and Den-exiting Thieves spawn at a city's outer gate road (`thiefRouteBounds` / `nearestTownOutskirtsLocked`) and travel the highway on foot. The one exception is a hired Thief cut off by a river, which goes on from its hirer's old footsteps (see Hired Thieves above).
 
 ## Donwhang-Hotan route and combat regression verification
 

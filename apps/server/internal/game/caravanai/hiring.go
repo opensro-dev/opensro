@@ -248,6 +248,7 @@ func bindHire(unit *AgentUnit, player string, town TownID, goods, hiredAtMs int6
 	unit.OriginTown, unit.DestTown = town, nextTown(town)
 	unit.Route, unit.WaypointIndex = nil, 0
 	unit.catchingUp, unit.combatRejoining, unit.roamAtMs = false, false, 0
+	unit.trail, unit.onTrail = nil, false
 }
 
 /*
