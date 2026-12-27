@@ -65,6 +65,18 @@ export function verticalScrollPieces( bar: readonly [number, number, number], to
 
 /*
 ================
+verticalScrollIds
+
+The three control ids one vertical scroll binds under its prefix: the
+up and down arrows and the drag handle.
+================
+*/
+export function verticalScrollIds( id: string ) {
+	return { up: id + "-up", down: id + "-down", thumb: id + "-thumb" };
+}
+
+/*
+================
 restingScrollOps
 
 A vertical scroll with nothing to scroll, as image ops: the track, the
