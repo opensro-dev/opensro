@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 /*
@@ -153,12 +154,32 @@ Keep consecutive frames in order, splitting only on a change of audience.
 ================
 */
 func observerBatch(frames []Frame) ([]Frame, []Frame) {
+	observer, rider := frameAudience(&frames[0])
 	for i := 1; i < len(frames); i++ {
-		if frames[i].ObserverGID != frames[0].ObserverGID {
+		if o, r := frameAudience(&frames[i]); o != observer || r != rider {
 			return frames[:i:i], frames[i:]
 		}
 	}
 	return frames, nil
+}
+
+/*
+================
+frameAudience
+
+Whose viewers may take a frame instead of its batch's: a victim's
+(ObserverGID), or for a 0xB4B5 ride state its rider's, whatever else the
+frame says. The client writes into that rider with no absent-actor arm
+(client 777FB2..777FC3), and a transport killed by a released projectile or
+a repeated basic attack puts its rider's dismount in the attacker's batch.
+Zero for both leaves the batch its own source.
+================
+*/
+func frameAudience(frame *Frame) (observer, rider uint32) {
+	if gid, ok := wire.FrameRideRider(frame.Opcode, frame.Payload); ok {
+		return 0, gid
+	}
+	return frame.ObserverGID, 0
 }
 
 /*
@@ -178,9 +199,9 @@ routePublicBatch
 ================
 */
 func (t *Ticker) routePublicBatch(routed DivisionFrames, work []divisionTickWork) {
-	victim := routed.Frames[0].ObserverGID
-	if victim != 0 {
-		routed.SourceGID = victim
+	victim, rider := frameAudience(&routed.Frames[0])
+	if audience := max(victim, rider); audience != 0 {
+		routed.SourceGID = audience
 	}
 	if routed.SourceGID != 0 {
 		// Ground items, and the port-only server actors when wired, are
