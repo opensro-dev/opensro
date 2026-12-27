@@ -2,26 +2,12 @@
 	"tests": [
 		"background-resume",
 		"chat-enter-ime",
-		"cursor-focus",
-		"dev-updates",
-		"foundation",
 		"ground-item-input",
-		"hdr-stages",
 		"intro-skip",
 		"loading-compact",
-		"monster-portrait-publisher",
-		"movement-cadence-click",
-		"music-autoplay",
 		"picking",
-		"return-scroll-presentation",
-		"runtime-errors",
-		"session-refresh",
-		"sun-shadow-placement",
-		"title-resize",
-		"tombstone-projectile",
 		"touch-camera-platform",
 		"window-position-storage",
-		"world-gestures",
-		"world-loading-recovery"
+		"world-gestures"
 	]
 }

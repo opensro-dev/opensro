@@ -5,10 +5,10 @@ run-browser-tests.mjs - browser tests against their own dev server
 
 	node tools/run-browser-tests.mjs [name...]
 
-Without names it runs tests/browser/source-tests.json: the tests that need
-no published game asset and no game server, which is what CI can run
-(#6900). A name is a file of tests/browser without its ".test.mjs"; a named
-test may need the built tree.
+Without names it runs tests/browser/source-tests.json: the tests that pass
+without a published game asset, a game server or a graphics card, which is
+all a hosted runner has (#6900). A name is a file of tests/browser without
+its ".test.mjs"; a named test may need any of the three.
 
 The server is this folder's Vite on a free port, so a run never reads
 another checkout's pages (a dev server on the usual port may serve any of

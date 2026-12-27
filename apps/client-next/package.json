@@ -29,6 +29,7 @@
     "audit:vfx": "node tools/audit/effects.mjs",
     "test": "node ../../scripts/lib/rebuildLock.mjs --mode read --label \"client test\" -- node tools/run-tests.mjs tests/architecture tests/runtime",
     "test:browser": "node --test tests/browser/*.test.mjs",
+    "test:browser:source": "node tools/run-browser-tests.mjs",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4180 --strictPort",
     "build:bench": "vite build --mode bench",
