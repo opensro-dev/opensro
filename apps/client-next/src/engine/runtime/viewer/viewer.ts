@@ -739,7 +739,10 @@ export function createViewer( host: ViewerHost ) {
 			// The warm-up counts on the presentation clock, the give-up on wall
 			// time (an effect still loading is not part of the picture).
 			const glows = host.characters.glows( entity.gid ), clock = request?.still ? pose * 1000 : elapsed;
-			const built = !glows || particleGraphsSettled( host.renderer.adapterFacts() );
+			// Only a still that waits asks for the passes: the facts are gathered
+			// anew on every read, too much for a live view's every frame.
+			const built = !request?.still || !glows || glowingAt >= 0 ||
+				particleGraphsSettled( host.renderer.adapterFacts() );
 			if ( glows ) {
 				if ( glowWaitAt < 0 ) glowWaitAt = elapsed;
 				if ( glowingAt < 0 && built && host.characters.glowing( entity.gid ) ) {

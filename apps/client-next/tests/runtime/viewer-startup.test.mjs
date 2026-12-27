@@ -67,6 +67,7 @@ function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", g
 		steps: 0,
 		error: /** @type {string | null} */ (null),
 		glowing: false,
+		factReads: 0,
 		graphs: /** @type {any} */ ({ particleGraphs: { graphsReady: true } })
 	};
 	const host = {
@@ -86,7 +87,10 @@ function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", g
 			setViewerLight() {},
 			phase: () => state.phase,
 			error: () => state.error,
-			adapterFacts: () => state.graphs,
+			adapterFacts: () => {
+				state.factReads++;
+				return state.graphs;
+			},
 			setUi() {},
 			frame() {},
 			characterBounds: () => /** @type {const} */ ([ -1, 0, -1, 1, 2, 1 ]),
@@ -283,8 +287,22 @@ test("a still is not read while the particle passes still compile", () =>
 		const viewer = createViewer( host );
 		assert.equal( await framesUntilStill( viewer, state, 0, COMPILE_FRAMES ), COMPILE_FRAMES );
 		state.graphs = { particleGraphs: { graphsReady: true } };
+		const reads = state.factReads;
 		const warm = await framesUntilStill( viewer, state, COMPILE_FRAMES, COMPILE_FRAMES );
+		assert.equal( state.factReads, reads + 1, "a glow that draws needs no further read" );
 		assert.ok( warm >= WARM_FRAMES && warm < WARM_FRAMES + SETTLE_SLACK, `read after ${warm} frames` );
+	} ));
+
+test("a live view never reads the device's facts for its glow", () =>
+	withBrowserGlobals( async () => {
+		const { host, state } = fakeHost( "running", { search: "?monster=1933", glows: true } );
+		const viewer = createViewer( host );
+		for ( let i = 0; i < WARM_FRAMES; i++ ) {
+			state.glowing = i > WARM_FRAMES / 2;
+			viewer.frame( i * FRAME_MS );
+			await tick();
+		}
+		assert.equal( state.factReads, 0 );
 	} ));
 
 test("a still goes on without its glows when their passes cannot be built", () =>
