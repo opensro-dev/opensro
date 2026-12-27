@@ -659,6 +659,7 @@
     "src/engine/runtime/ui/hud/minimap-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-window-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-union-page.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/community-war-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-video-page.ts": "src/engine/runtime/ui/ui.ts",

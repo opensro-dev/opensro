@@ -311,6 +311,7 @@ import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { drawUnionPage } from "./hud/community-union-page";
+import { drawWarPage } from "./hud/community-war-page";
 import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
 import { optionListTrack, type OptionPaint } from "./hud/option-page";
 import {
@@ -18893,163 +18894,33 @@ Only the original modal policy retires controls outside the question.
 					const page = hudData?.windows[scores ? "ifguildwar" : "ifhostileguild"];
 					if ( !page ) return;
 					guildWarHud.reconcile( game?.social );
-					const state = guildWarHud.state(),
-						social = game?.social,
-						rows = guildWarHud.order( social?.wars ?? [] );
-					const selected = rows.find( row => row.id === state.selected );
-					const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!;
-					const put = ( id: number, value: string ) => {
-						// Inference: keep localized Guild detail ink inside its authored
-						// field; overflowing it can cover another pane or value.
-						if ( at( id ) ) authoredText( at( id ), gx, gy, value, true );
-					};
-					nativePage(
-						page,
-						gx,
-						gy,
-						scores ?
-							[ 12, 30, 60, 61, 62, 90, 91, 92, 93, 100, 101, 102, 108 ] :
-							[ 12, 13, 14, 15, 16, 22, 33, 34, 51, 52 ]
-					);
-					const count = scores ? 6 : 9, first = Math.min( state.offset, Math.max( 0, rows.length - count ) );
-					for ( let i = 0; i < count; i++ ) {
-						const row = rows[first + i],
-							r: UiRect = scores ?
-								[ gx + 11, gy + 33 + i * 23, 144, 24 ] :
-								[ gx + 236, gy + 35 + i * 23, 177, 24 ];
-						// 5FF670 fills nine empty rows with the native bar skin.
-						const bar = barChrome(
-							r,
-							barParts().map( part =>
-								nativeImage(
-									ROOT + "interface/ifcommon/com_bar01" +
-										(row?.id === state.selected ? "select_" : "_") +
-										part + ".ddj"
-								)
-							),
-							resources.size,
-							full
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-						if ( row ) {
-							const name = !scores && hudData?.windows.ifhostileguildslot?.GDR_HOSTILE_GUILD_NAME;
-							quads.push(
-								...text.quads(
-									row.name,
-									name ?
-										authoredClientRect( name, r[0], r[1] ) :
-										[ r[0] + 6, r[1] + 7, r[2] - 12, 14 ],
-									r,
-									white,
-									{ overflow: "clip" }
-								)
-							);
-							controls.push( {
-								id: "war-select:" + row.id,
-								label: row.name,
-								rect: r,
-								kind: "button",
-								selected: row.id === state.selected
-							} );
+					const state = guildWarHud.state(), social = game?.social;
+					drawWarPage(
+						{
+							frame: drawFrame,
+							authoredText,
+							authoredImage,
+							authoredLabeledButton,
+							nativePage,
+							authoredClientRect
+						},
+						{
+							scores,
+							x: gx,
+							y: gy,
+							page,
+							slot: scores ? undefined : hudData?.windows.ifhostileguildslot,
+							selected: state.selected,
+							offset: state.offset,
+							contributionOffset: state.contributionOffset,
+							rows: guildWarHud.order( social?.wars ?? [] ),
+							members: guildWarHud.members( social?.guild?.members ?? [] ),
+							master: guildSelf( social )?.grade === 0,
+							scoreLimits: warScoreLimits(),
+							unlimited: WAR_UNLIMITED,
+							copy: hudCopy
 						}
-					}
-					const scroll = chatScrollbar(
-						"war-scroll",
-						scores ? [ gx + 155, gy + 48, 16, 93 ] : [ gx + 413, gy + 51, 16, 159 ],
-						rows.length,
-						count,
-						Math.max( 0, rows.length - count - first ),
-						resources.size,
-						full,
-						hover,
-						pressed
 					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					if ( !scores ) {
-						for ( const id of selected ? [ 12, 13, 14, 15 ] : [ 12 ] ) put( id, hudCopy( at( id ).text ) );
-						if ( selected ) {
-							authoredImage( at( 16 ), gx, gy );
-							put( 17, selected.name );
-							for ( const id of [ 20, 21 ] ) put( id, hudCopy( "UIIT_CTL_GUILD_DONOTKNOW" ) );
-						} else put( 22, hudCopy( at( 22 ).text ) );
-						for ( const id of [ 33, 34 ] ) {
-							authoredLabeledButton( at( id ), gx, gy, "war-sort:" + id, hudCopy( at( id ).text ) );
-						}
-						const master = guildSelf( social )?.grade === 0;
-						authoredLabeledButton( at( 51 ), gx, gy, "war-declare", hudCopy( at( 51 ).text ), !master );
-						authoredLabeledButton(
-							at( 52 ),
-							gx,
-							gy,
-							"war-surrender",
-							hudCopy( at( 52 ).text ),
-							!master || !selected || !!selected.ending
-						);
-						return;
-					}
-					for ( const id of [ 30, 60, 61, 62 ] ) {
-						authoredLabeledButton(
-							at( id ),
-							gx,
-							gy,
-							id === 30 ? "war-sort" : "war-contribution-sort:" + id,
-							hudCopy( at( id ).text )
-						);
-					}
-					for ( const id of selected ? [ 90, 91, 92, 93, 100, 101, 102 ] : [ 90 ] ) {
-						put( id, hudCopy( at( id ).text ) );
-					}
-					if ( selected ) {
-						authoredImage( at( 12 ), gx, gy );
-						put( 95, selected.name );
-						put( 96, String( selected.localScore ) );
-						put( 97, String( selected.enemyScore ) );
-						put(
-							105,
-							selected.type === 0 ?
-								hudCopy( "UIIT_CTL_GUILDWAR_UNLIMITED" ) :
-								String( warScoreLimits()[selected.type] ?? 0 )
-						);
-						put( 106, selected.word38.toLocaleString( "en-US" ) + " " + hudCopy( "UIIT_STT_GOLD" ) );
-						put(
-							107,
-							selected.word3c === WAR_UNLIMITED ?
-								hudCopy( "UIIT_CTL_GUILDWAR_UNLIMITED" ) :
-								[
-									Math.trunc( (selected.word3c | 0) / 3600 ),
-									Math.trunc( ((selected.word3c | 0) % 3600) / 60 ),
-									(selected.word3c | 0) % 60
-								].map( n => String( n ).padStart( 2, "0" ) ).join( " : " )
-						);
-					} else put( 108, hudCopy( at( 108 ).text ) );
-					const members = guildWarHud.members( social?.guild?.members ?? [] );
-					members.slice( state.contributionOffset, state.contributionOffset + 3 ).forEach( ( row, i ) => {
-						const y = gy + 211 + i * 23;
-						for (
-							const [value, x, width] of [ [ row.name, gx + 17, 162 ], [
-								String( row.rank ),
-								gx + 187,
-								52
-							], [ String( row.warScore ?? 0 ), gx + 244, 151 ] ] as const
-						) quads.push( ...text.quads( value, [ x, y, width, 14 ], full, white ) );
-					} );
-					const memberScroll = chatScrollbar(
-						"war-members",
-						[ gx + 414, gy + 220, 16, 24 ],
-						members.length,
-						3,
-						Math.max( 0, members.length - 3 - state.contributionOffset ),
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...memberScroll.paths );
-					quads.push( ...memberScroll.quads );
-					controls.push( ...memberScroll.controls );
 				}
 				if ( (panel === "Guild" || panel === "Guild tools") && hudData ) {
 					/*
