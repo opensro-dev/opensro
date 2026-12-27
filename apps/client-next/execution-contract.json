@@ -505,6 +505,11 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/community-war-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/option-video-page.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
@@ -10163,6 +10168,13 @@
 			"function": "drawTrainingWindow",
 			"kind": "callback",
 			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends button for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/community-war-page.ts",
+			"expression": "paint.authoredClientRect",
+			"function": "drawWarPage",
+			"kind": "callback",
+			"reason": "community-war-page.ts calls paint.authoredClientRect, the authored-node rect ui.ts lends the war page through WarPagePaint; the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/training-window.ts",
