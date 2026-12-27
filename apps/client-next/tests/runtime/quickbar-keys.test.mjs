@@ -249,6 +249,9 @@ test("with the Click bar off, its key opens the window again and the browser get
 	const w = world( true, stored );
 	const held = () => w.claims.at( -1 ).keys.some( entry => entry.key === VK_I );
 	try {
+		w.f.ui.event(
+			/** @type {any} */ ({ kind: "experimental-preferences", value: { quickbarKeys: true, clickBar: false } })
+		);
 		w.settle( 1000 );
 		assert.equal( held(), false );
 		w.f.ui.event( { kind: "key", code: "KeyI" } );

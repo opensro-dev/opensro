@@ -3,7 +3,7 @@
 
 click-bar-hud.ts - the Click bar: ten more shortcuts for the mouse
 
-Port-only, custom (Experimental "Click bar", off by default). Owns the
+Port-only, custom (Experimental "Click bar", on by default). Owns the
 bar's look, spot and this character's shortcuts. The rules and the stored
 record are foundation/ui/click-bar.ts, the drawing quickslot-bar-paint.ts;
 extended-quickslot-hud.ts routes the shared slot code here by slot number.
@@ -36,8 +36,11 @@ const HEADER_ID = 10; // ifextquickslot
 const FIRST_SLOT_ID = 100; // ifextquickslot
 const LAYOUTS_PER_ORIENTATION = 2; // single, double
 const DRAG_ID = "click-bar-drag";
-// The untouched bar stands this far above the under bar.
-const DEFAULT_LIFT = 12;
+// Leave space for the pet commands above the main bar, even before a pet appears.
+const DEFAULT_LIFT = 40;
+const CHAT_GAP = 3;
+const CHAT_INPUT = "chat-text";
+const CHAT_FIRST_TAB = "chat-tab:0";
 // An item the bag no longer holds: its icon, faded.
 const SPENT_COLOR = [ 1, 1, 1, 0.3 ] as const;
 const LABELS = {
@@ -190,8 +193,17 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 		const [width, height] = extent,
 			right = Math.max( 0, frame.w - width ),
 			bottom = Math.max( 0, frame.h - height );
-		const [x, y] = options.position ?? [ Math.trunc( right / 2 ), view.barY - height - DEFAULT_LIFT ];
-		return [ Math.max( 0, Math.min( right, x ) ), Math.max( 0, Math.min( bottom, y ) ) ];
+		if ( options.position ) {
+			const [x, y] = options.position;
+			return [ Math.max( 0, Math.min( right, x ) ), Math.max( 0, Math.min( bottom, y ) ) ];
+		}
+		const center = Math.trunc( right / 2 ), above = Math.max( 0, view.barY - height - DEFAULT_LIFT );
+		const chat = frame.controls.find( c => c.id === CHAT_INPUT )?.rect;
+		if ( !chat ) return [ center, above ];
+		const beside = chat[0] + chat[2] + CHAT_GAP;
+		if ( beside <= right ) return [ Math.max( center, beside ), above ];
+		const top = frame.controls.find( c => c.id === CHAT_FIRST_TAB )?.rect[1] ?? chat[1];
+		return [ center, Math.max( 0, Math.min( above, top - height - CHAT_GAP ) ) ];
 	}
 	/*
 	================

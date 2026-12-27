@@ -26,6 +26,8 @@ const {
 const BAG_KIND = 0x46;
 const EQUIPMENT_SLOTS = 13;
 const FIRST = "hotbar:" + CLICK_BAR_FIRST_SLOT;
+const NARROW_DESKTOP = 800;
+const FIRST_DRAW = 1000;
 
 /*
 ================
@@ -45,7 +47,7 @@ function bag( ...items ) {
 world
 ================
 */
-function world( on ) {
+function world( on = undefined ) {
 	const commands = [], saves = [];
 	const f = uiFixture(
 		command => commands.push( command ),
@@ -66,7 +68,9 @@ function world( on ) {
 		})
 	);
 	/** @type {any} */ (f.state.gameplay).quickSlots = [ { slot: 1, kind: 0x4a, payload: 4001 } ];
-	f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { clickBar: on } }) );
+	if ( on !== undefined ) {
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { clickBar: on } }) );
+	}
 	const settle = now => {
 		let scene = null;
 		for ( let i = 0; i < 60; i++ ) scene = f.ui.step( f.state, now + i * 50 ) ?? scene;
@@ -93,6 +97,18 @@ test("saving one character's bar leaves another's alone", () => {
 	assert.deepEqual( clickBarRows( both, "a" ), [ row ] );
 	assert.deepEqual( clickBarRows( both, "b" ), [] );
 	assert.throws( () => clickBarRecord( { ...both, version: 9 } ) );
+});
+
+test("a fresh desktop shows the Click bar clear of chat without saving shortcuts", t => {
+	const w = world();
+	t.after( () => w.f.dispose() );
+	w.f.state.width = NARROW_DESKTOP;
+	const controls = w.settle( FIRST_DRAW )?.controls;
+	assert.ok( controls?.some( c => c.id === FIRST ) );
+	const chat = controls.find( c => c.id === "chat-text" ).rect;
+	const handle = controls.find( c => c.id === "click-bar-drag" ).rect;
+	assert.ok( handle[0] >= chat[0] + chat[2] );
+	assert.equal( w.saves.length, 0 );
 });
 
 test("off, there is no Click bar and nothing is stored", () => {
