@@ -81,12 +81,14 @@ export function createEventInterfaceHud() {
 	================
 	*/
 	function enterWorld( layouts: EventInterfaceData, pcRoomEligible: boolean ): boolean {
-		const waiting = WINDOWS.filter( ( { kind } ) => states[kind] === "pending" );
-		for ( const { kind } of waiting ) {
+		let decided = false;
+		for ( const { kind } of WINDOWS ) {
+			if ( states[kind] !== "pending" ) continue;
 			const allowed = kind === "gate" || pcRoomEligible;
 			states[kind] = allowed && eventInterfaceShown( layouts[kind] ) ? "open" : "closed";
+			decided = true;
 		}
-		return waiting.length > 0;
+		return decided;
 	}
 
 	/*
