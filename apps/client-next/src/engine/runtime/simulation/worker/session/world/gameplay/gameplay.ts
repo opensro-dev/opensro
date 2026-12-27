@@ -10023,14 +10023,16 @@ distance: it refuses the hunt's own walk, and it stands wherever that
 attack reaches, which for a bow is beyond most of its skills. A target
 knocked back into that gap would get basic attacks only, so the skill is
 pressed behind the attack and the server's pursuit closes in for it.
+Casts are kept in the order they opened, and a shot can outlive its action:
+only the latest one aimed at something says what the server attacks now.
 ================
 	*/
 	function macroHuntFights( target: EntityState ): boolean {
-		return !actionSession.released() &&
-			combat.state().casts.some( cast =>
-				cast.caster === localGid && cast.target === target.gid && cast.cancelledAtMs === undefined &&
-				!cast.resultOnly
-			);
+		if ( actionSession.released() ) return false;
+		const latest = combat.state().casts.filter( cast =>
+			cast.caster === localGid && !!cast.target && cast.target !== localGid && !cast.resultOnly
+		).at( -1 );
+		return latest?.target === target.gid && latest.cancelledAtMs === undefined;
 	}
 	/*
 ================

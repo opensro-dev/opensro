@@ -9,7 +9,13 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { product } from "../helpers/navigation-fixture.mjs";
-import { attachCoating, castAt, finishCoatingCast, publishCoatingEffect } from "../helpers/sro-macro-combat-frames.mjs";
+import {
+	attachCoating,
+	castAt,
+	finishCoatingCast,
+	publishCoatingEffect,
+	releaseHit
+} from "../helpers/sro-macro-combat-frames.mjs";
 import { macroAnswer, macroReplay } from "../helpers/sro-macro-frames.mjs";
 
 const { createGameplay } = await import(
@@ -332,13 +338,15 @@ test("a walking target outside the hunt circle is not chased by the server", () 
 // player walked by hand. The press goes behind the running attack instead, and
 // the server's pursuit closes the gap.
 for (
-	const { name, attacked, distance = 40, pressed } of [
+	const { name, attacked, before, distance = 40, pressed } of [
 		{
 			name: "presses a skill at the target its basic attack already fights",
 			attacked: 2,
 			pressed: [ FIXTURE_SKILL ]
 		},
 		{ name: "does not chase a far target while it still fights another", attacked: 3, pressed: [] },
+		{ name: "forgets an older shot once it fights another", attacked: 3, before: 2, pressed: [] },
+		{ name: "presses after an older shot at another", attacked: 2, before: 3, pressed: [ FIXTURE_SKILL ] },
 		{ name: "lets a target knocked out of its circle go", attacked: 2, distance: 400, pressed: [] }
 	]
 ) {
@@ -349,7 +357,11 @@ for (
 		} );
 		other.appearanceState = [ 2, 0, 0 ];
 		g.receive( { opcode: ACTION_STATE, payload: Uint8Array.of( 1, 1 ) }, 1 );
-		g.receive( castAt( local.gid, attacked, 9, UNKNOWN_BASIC ), 2 );
+		if ( before ) {
+			g.receive( castAt( local.gid, before, 8, UNKNOWN_BASIC ), 2 );
+			g.receive( releaseHit( local.gid, before, 8 ), 2 );
+		}
+		g.receive( castAt( local.gid, attacked, 9, UNKNOWN_BASIC ), 3 );
 		g.command( { kind: "select", gid: mob.gid }, 5, mob, local );
 		mob.x = local.x + distance;
 		for ( const at of [ 10, 110, 1010, 2010 ] ) g.step( at, local );
