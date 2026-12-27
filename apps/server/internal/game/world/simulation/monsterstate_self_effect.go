@@ -101,6 +101,10 @@ func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe
 	if set := monster.SkillTimers(&instance); set != nil {
 		timers = *set
 	}
+	var health [8]monster.ConditionalSkill
+	if set := monster.HealthSkills(&instance); set != nil {
+		health = *set
+	}
 	stored := state.instances.timerLast(gid)
 	last, armed := armConditionalTimers(instance.Ref.DefaultSkillIDs[:], timers, stored, probe)
 	started := startedTimers(timers, stored, last)
@@ -108,7 +112,7 @@ func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe
 		if skill == 0 {
 			continue
 		}
-		for slot, condition := range instance.Nest.ConditionalSkills {
+		for slot, condition := range health {
 			if condition.SkillID != skill || condition.ConditionType != 0 || instance.ConditionalUsed&(1<<slot) != 0 || probe.extraUsed&(1<<slot) != 0 {
 				continue
 			}
@@ -246,8 +250,8 @@ func (s *MonsterState) consumeConditionalSkill(division string, gid uint32, skil
 		return
 	}
 	instance := state.instances.hotValue(gid, r)
-	if slot < 0 || slot >= len(instance.Nest.ConditionalSkills) ||
-		instance.Nest.ConditionalSkills[slot].SkillID != skill ||
+	set := monster.HealthSkills(&instance)
+	if set == nil || slot < 0 || slot >= len(set) || set[slot].SkillID != skill ||
 		instance.ConditionalUsed&(1<<slot) != 0 {
 		return
 	}

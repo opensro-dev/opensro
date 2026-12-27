@@ -32,7 +32,7 @@ func (s *MonsterState) BeginSummon(divisionID string, expected monster.Instance,
 	if _, pending := state.pendingSummons[expected.Gid]; pending {
 		return nil, false
 	}
-	if !ok || releaseAtMs < nowMs || endsAtMs < releaseAtMs || !skill.Present || !monster.SummonDue(parent) || parent.CurrentHP != expected.CurrentHP || parent.DamageSinceSummon != expected.DamageSinceSummon {
+	if !ok || releaseAtMs < nowMs || endsAtMs < releaseAtMs || !skill.Present || !monster.SummonAdmitted(&parent, skill.SkillCodename) || parent.CurrentHP != expected.CurrentHP || parent.DamageSinceSummon != expected.DamageSinceSummon {
 		return nil, false
 	}
 	if reach, exists := actionRanges[parent.Ref.RefObjID]; !exists || reach < 0 || math.IsNaN(reach) || math.IsInf(reach, 0) {

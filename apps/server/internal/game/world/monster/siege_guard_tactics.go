@@ -46,7 +46,7 @@ Adds the guards' default tactics to the summon table.
 ================
 */
 func loadSiegeGuardTactics(out map[string][2][]SummonTactics) {
-	loadShardTactics(out, "siege guard tactics", siegeGuardTacticsJSON, siegeGuardTacticsRows)
+	loadShardTactics(out, "siege guard tactics", siegeGuardTacticsJSON, shardTacticsSource, siegeGuardTacticsRows)
 }
 
 /*
@@ -55,10 +55,11 @@ loadShardTactics
 
 Adds one published set of the shard's default tactics to the summon table,
 each row in the list its champion id selects, as the other default lists are
-partitioned. label names the set in a refusal and want is its row count.
+partitioned. label names the set in a refusal, source is the file it was read
+from and want its row count.
 ================
 */
-func loadShardTactics(out map[string][2][]SummonTactics, label string, data []byte, want int) {
+func loadShardTactics(out map[string][2][]SummonTactics, label string, data []byte, source string, want int) {
 	var doc struct {
 		Source string
 		Rows   map[string][]TacticsControls
@@ -68,7 +69,7 @@ func loadShardTactics(out map[string][2][]SummonTactics, label string, data []by
 	if err := decoder.Decode(&doc); err != nil {
 		panic(fmt.Errorf("%s: %w", label, err))
 	}
-	if doc.Source != shardTacticsSource || len(doc.Rows) != want {
+	if doc.Source != source || len(doc.Rows) != want {
 		panic(label + " provenance mismatch")
 	}
 	for code, records := range doc.Rows {

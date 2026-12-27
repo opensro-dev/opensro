@@ -62,6 +62,7 @@ func loadSummonTactics() map[string][2][]SummonTactics {
 	loadSupplementalSummonTactics(out)
 	loadSiegeGuardTactics(out)
 	loadHwanTactics(out)
+	loadBossHelperTactics(out)
 	return out
 }
 

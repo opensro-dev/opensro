@@ -25,14 +25,14 @@ const (
 TestTimedBossAttacksResolve
 
 The Forgotten World bosses' fourteen timed attacks have their skill, each
-on a one-minute timer. Their summons and self effects do not yet.
+on a one-minute timer. Their summons are ai_health_skills_test.go's.
 ================
 */
 func TestTimedBossAttacksResolve(t *testing.T) {
 	found := 0
 	for _, rows := range aiSkillBindings {
 		for _, binding := range rows {
-			if !strings.HasPrefix(binding.Codename, "MSKILL_GOD_") || binding.SkillID == 0 {
+			if !strings.HasPrefix(binding.Codename, "MSKILL_GOD_") || binding.SkillID == 0 || binding.ConditionType == 0 {
 				continue
 			}
 			found++
