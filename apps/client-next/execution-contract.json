@@ -5241,7 +5241,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/party-recall-view.ts",
-			"functions": ["createPartyRecallViews", "view", "size", "draw"]
+			"functions": ["createPartyRecallViews", "view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-recall-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-recall-view.ts",
+			"functions": ["size", "draw"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-recall-view.ts",
