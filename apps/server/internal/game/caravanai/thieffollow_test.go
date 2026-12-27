@@ -216,3 +216,131 @@ func TestOnlyAFreeHiredThiefSprints(t *testing.T) {
 		}
 	}
 }
+
+// The river of the crossing tests runs north to south, this far down the
+// road from the gate, and nobody walks over it.
+const riverAt float64 = 1000
+
+/*
+================
+riverThief
+
+A hired Thief at the west gate and its hirer just short of the river.
+================
+*/
+func riverThief(t *testing.T) (*Runtime, *hirePlayer, *AgentUnit) {
+	t.Helper()
+	gate := waypointDonwhangWestGate
+	rt, hirer, unit := hiredThief(t, offsetPoint(gate, 60-riverAt, 0))
+	bank := offsetPoint(gate, -riverAt, 0)
+	west := func(at Waypoint) bool {
+		return WaypointDistance(at, offsetPoint(bank, -farOut, 0)) < WaypointDistance(at, offsetPoint(bank, farOut, 0))
+	}
+	rt.hooks.Move = func(_ string, from, to Waypoint, distance float32) (Waypoint, bool) {
+		region, x, z, arrived := StepWaypoint(from.RegionID, from.X, from.Z, to, distance)
+		next := Waypoint{RegionID: region, X: x, Y: from.Y, Z: z}
+		if west(from) != west(next) {
+			return from, false
+		}
+		return next, arrived
+	}
+	unit.place(gate, 0)
+	return rt, hirer, unit
+}
+
+/*
+================
+TestHiredThiefFollowsAcrossARiver
+
+The hirer takes a ferry and runs on. The Thief cannot walk over the river. It
+waits followStuckMs at the bank, goes on from the landing and catches up
+once the hirer stops, on foot and never beside the hirer.
+================
+*/
+func TestHiredThiefFollowsAcrossARiver(t *testing.T) {
+	rt, hirer, _ := riverThief(t)
+	landing := offsetPoint(waypointDonwhangWestGate, -riverAt-2*thiefTrailJump, 0)
+	now := int64(1000)
+	stepThief(rt, now)
+	hirer.at = landing
+	placed := 0
+	last := position(stepThief(rt, now+int64(stepMs)))
+	for i := 1; i < 600; i++ {
+		now += int64(stepMs)
+		if i < 200 {
+			hirer.at = offsetPoint(landing, 0, float64(i)*5)
+		}
+		here := position(stepThief(rt, now))
+		if WaypointDistance(last, here) > 50 {
+			placed++
+			if WaypointDistance(here, landing) > trailStep || WaypointDistance(here, hirer.at) < EscortRoamRadius {
+				t.Fatalf("the Thief was put %.0f units from the landing and %.0f from its hirer", WaypointDistance(here, landing), WaypointDistance(here, hirer.at))
+			}
+		}
+		last = here
+	}
+	if placed != 1 || WaypointDistance(last, hirer.at) > EscortRoamRadius {
+		t.Fatalf("put on the trail %d times, and at the end %.0f units behind", placed, WaypointDistance(last, hirer.at))
+	}
+}
+
+/*
+================
+TestBusyThiefIsNotPutOnTheTrail
+
+A Thief with goods, a transport or a fresh wound stays where it is.
+================
+*/
+func TestBusyThiefIsNotPutOnTheTrail(t *testing.T) {
+	for name, change := range map[string]func(u *AgentUnit, nowMs int64){
+		"goods":       func(u *AgentUnit, _ int64) { u.carriesGoods = true },
+		"transport":   func(u *AgentUnit, _ int64) { u.transportOut = true },
+		"fresh wound": func(u *AgentUnit, nowMs int64) { u.lastAttackedAtMs = nowMs },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt, _, unit := riverThief(t)
+			across := offsetPoint(waypointDonwhangWestGate, -riverAt-600, 0)
+			unit.noteThiefTrail(across)
+			for now := int64(1000); now < 1000+3*followStuckMs; now += int64(stepMs) {
+				change(unit, now)
+				rt.stepThiefCatchUpLocked(unit, across, now)
+			}
+			if WaypointDistance(position(unit), across) < 500 {
+				t.Fatal("a busy Thief crossed the river")
+			}
+		})
+	}
+}
+
+/*
+================
+TestThiefTrail
+
+The trail keeps the last 150m, starts anew after a ferry or a portal, and
+leaves towns and caves out.
+================
+*/
+func TestThiefTrail(t *testing.T) {
+	unit := &AgentUnit{Role: RoleThief}
+	road := offsetPoint(waypointDonwhangWestGate, -farOut, 0)
+	for i := 0; i < 2*thiefTrailMax; i++ {
+		unit.noteThiefTrail(offsetPoint(road, 0, float64(i)*trailStep))
+	}
+	newest := offsetPoint(road, 0, float64(2*thiefTrailMax-1)*trailStep)
+	if n := len(unit.trail); n != thiefTrailMax || WaypointDistance(unit.trail[n-1], newest) > 1 || WaypointDistance(unit.trail[0], newest) > EscortTeleportDistance {
+		t.Fatalf("the trail keeps %d footsteps", n)
+	}
+	unit.onTrail = true
+	unit.noteThiefTrail(road)
+	if len(unit.trail) != 1 || unit.onTrail {
+		t.Fatalf("after a jump the trail has %d footsteps, on it %v", len(unit.trail), unit.onTrail)
+	}
+	unit.noteThiefTrail(TownWaypoint(TownHotan))
+	if len(unit.trail) != 0 {
+		t.Fatal("the trail leads into a town")
+	}
+	unit.noteThiefTrail(Waypoint{RegionID: dungeonRegionBit | 1})
+	if len(unit.trail) != 0 {
+		t.Fatal("the trail leads into a cave")
+	}
+}

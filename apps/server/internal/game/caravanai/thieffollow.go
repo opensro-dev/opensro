@@ -11,6 +11,11 @@ never reached the fight). A stranded hired Thief therefore moves to a gate
 that is really nearer, and a hired Thief that is behind runs at a Hunter's
 speed until it is back.
 
+No road leads over a river or a cliff its leader crossed by ferry, portal or
+a way round. A hired Thief that stands still on its way back is therefore
+put on the leader's own footsteps, as far behind as they are kept, and walks
+them from there (BR-261227-1334-36DA).
+
 ===========================================================================
 */
 package caravanai
@@ -26,6 +31,14 @@ const (
 	thiefRegroupCalmMs int64 = 10_000
 	// ThiefCatchUpRunSpeed is the AI Hunter's run speed (75 +40%).
 	ThiefCatchUpRunSpeed float32 = 105
+	// thiefTrailMax is how many of its leader's footsteps a hired Thief
+	// remembers: 150m of them, so it rejoins from out of sight.
+	thiefTrailMax = int(EscortTeleportDistance / trailStep)
+	// thiefTrailJump is a gap between two footsteps nobody walks: the leader
+	// took a ferry or a portal, and its way starts anew at the landing.
+	thiefTrailJump float64 = 32 * UnitsPerMeter
+	// dungeonRegionBit marks the regions without a road (caves, instances).
+	dungeonRegionBit uint16 = 0x8000
 )
 
 /*
@@ -63,15 +76,23 @@ func (r *Runtime) regroupThiefLocked(unit *AgentUnit, leader Waypoint, nowMs int
 ================
 mayRegroup
 
-Only a hired Thief with nothing else going on: no transport out, no loot in
-hand or in reach, no return scroll running, and no blow taken lately.
+Whether a hired Thief may look for a nearer gate now.
 ================
 */
 func (u *AgentUnit) mayRegroup(nowMs int64) bool {
-	if u.HiredBy == "" || nowMs < u.regroupAtMs {
-		return false
-	}
-	if u.transportOut || u.thiefReturning || nowMs < u.lootHoldUntilMs {
+	return u.HiredBy != "" && nowMs >= u.regroupAtMs && u.freeToMoveOn(nowMs)
+}
+
+/*
+================
+freeToMoveOn
+
+Whether a Thief has nothing else going on: no goods, no transport out, no
+loot in reach, no return scroll running, and no blow taken lately.
+================
+*/
+func (u *AgentUnit) freeToMoveOn(nowMs int64) bool {
+	if u.carriesGoods || u.transportOut || u.thiefReturning || nowMs < u.lootHoldUntilMs {
 		return false
 	}
 	// The world stops looking for loot while the Thief must rejoin, so an
@@ -103,4 +124,78 @@ func (u *AgentUnit) catchUpStep() float32 {
 		return ThiefCatchUpRunSpeed / StepsPerSecond
 	}
 	return stepDistanceFor(u)
+}
+
+/*
+================
+noteThiefTrail
+
+Remembers where a hired Thief's leader walks. The steps inside a town are
+left out: a Thief does not enter one.
+================
+*/
+func (u *AgentUnit) noteThiefTrail(leader Waypoint) {
+	if n := len(u.trail); n > 0 {
+		gap := WaypointDistance(u.trail[n-1], leader)
+		if gap < trailStep {
+			return
+		}
+		if gap > thiefTrailJump {
+			u.trail, u.onTrail = nil, false
+		}
+	}
+	if leader.RegionID&dungeonRegionBit != 0 || isThiefCityWaypoint(leader) {
+		return
+	}
+	u.trail = append(u.trail, leader)
+	if len(u.trail) > thiefTrailMax {
+		u.trail = u.trail[len(u.trail)-thiefTrailMax:]
+	}
+}
+
+/*
+================
+stepThiefCatchUpLocked
+
+A hired Thief runs straight at its leader. Once it has stood still for
+followStuckMs it goes on from the oldest footstep instead, and keeps to
+them until it is back.
+================
+*/
+func (r *Runtime) stepThiefCatchUpLocked(unit *AgentUnit, leader Waypoint, nowMs int64) {
+	target := leader
+	if unit.onTrail {
+		target = unit.nextFootstep(leader)
+	}
+	r.moveLocked(unit, target, unit.catchUpStep())
+	if unit.noteProgress(nowMs) < followStuckMs || len(unit.trail) == 0 || !unit.freeToMoveOn(nowMs) {
+		return
+	}
+	unit.place(unit.trail[0], nowMs)
+	unit.onTrail = true
+}
+
+/*
+================
+nextFootstep
+
+The footstep after the last one the Thief has reached, or the leader itself
+after the newest.
+================
+*/
+func (u *AgentUnit) nextFootstep(leader Waypoint) Waypoint {
+	here := position(u)
+	for i := len(u.trail) - 1; i >= 0; i-- {
+		if WaypointDistance(here, u.trail[i]) > trailReached {
+			continue
+		}
+		if i+1 < len(u.trail) {
+			return u.trail[i+1]
+		}
+		return leader
+	}
+	if len(u.trail) > 0 {
+		return u.trail[0]
+	}
+	return leader
 }

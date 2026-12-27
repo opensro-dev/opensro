@@ -388,6 +388,8 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   run from there. When the hirer then portals away, an empty Thief moves to another gate if that saves it
   at least 150m, and it runs at 105 (a Hunter's speed) until it is back. A Thief with goods, a transport or
   loot in reach, on a return scroll or hit in the last 10s stays where it is (`thieffollow.go`).
+  It remembers its hirer's last 150m of footsteps. When no way leads to the hirer (a river crossed by
+  ferry), it goes on from the oldest of them after 10s without progress and walks them until it is back.
 - **Following Traders** keep their own spot 5m from the leader (the angle comes from the name, so two
   never share one), do not stroll, and never teleport: they run until they are back in the spot. They
   walk the leader's footsteps (one every 3m, the last 400), so they go around the railings and walls
