@@ -26015,8 +26015,8 @@ Only the original modal policy retires controls outside the question.
 						lookup = ( symbol: string ) =>
 							!symbol || symbol === "xxx" ?
 								"" :
-								localization.text( symbol, "" ) || hudData.strings[symbol] || MAGIC_CUBE_COPY[symbol] ||
-								"";
+								portCopy( symbol ) || localization.text( symbol, "" ) || hudData.strings[symbol] ||
+								MAGIC_CUBE_COPY[symbol] || "";
 					const items = macroGear ? [ macroGear ] : tooltipItems(
 							id,
 							game,
