@@ -13,8 +13,8 @@ speed until it is back.
 
 No road leads over a river or a cliff its leader crossed by ferry, portal or
 a way round. A hired Thief that stands still on its way back is therefore
-put on the leader's own footsteps, as far behind as they are kept, and walks
-them from there (BR-261227-1334-36DA).
+put on the leader's own footsteps, as far behind as they are kept but never
+beside the leader, and walks them from there (BR-261227-1334-36DA).
 
 ===========================================================================
 */
@@ -158,8 +158,9 @@ func (u *AgentUnit) noteThiefTrail(leader Waypoint) {
 stepThiefCatchUpLocked
 
 A hired Thief runs straight at its leader. Once it has stood still for
-followStuckMs it goes on from the oldest footstep instead, and keeps to
-them until it is back.
+followStuckMs it goes on from an old footstep instead, and keeps to them
+until it is back. While the leader waits near all of them the Thief waits
+too: it never appears beside a player.
 ================
 */
 func (r *Runtime) stepThiefCatchUpLocked(unit *AgentUnit, leader Waypoint, nowMs int64) {
@@ -168,11 +169,30 @@ func (r *Runtime) stepThiefCatchUpLocked(unit *AgentUnit, leader Waypoint, nowMs
 		target = unit.nextFootstep(leader)
 	}
 	r.moveLocked(unit, target, unit.catchUpStep())
-	if unit.noteProgress(nowMs) < followStuckMs || len(unit.trail) == 0 || !unit.freeToMoveOn(nowMs) {
+	if unit.noteProgress(nowMs) < followStuckMs || !unit.freeToMoveOn(nowMs) {
 		return
 	}
-	unit.place(unit.trail[0], nowMs)
-	unit.onTrail = true
+	if step, ok := unit.farFootstep(leader); ok {
+		unit.place(step, nowMs)
+		unit.onTrail = true
+	}
+}
+
+/*
+================
+farFootstep
+
+The oldest footstep outside the leader's escort radius; false when the
+leader has not left that radius since its last ferry or portal.
+================
+*/
+func (u *AgentUnit) farFootstep(leader Waypoint) (Waypoint, bool) {
+	for _, step := range u.trail {
+		if WaypointDistance(step, leader) >= EscortRoamRadius {
+			return step, true
+		}
+	}
+	return Waypoint{}, false
 }
 
 /*

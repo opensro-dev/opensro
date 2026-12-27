@@ -286,6 +286,41 @@ func TestHiredThiefFollowsAcrossARiver(t *testing.T) {
 
 /*
 ================
+TestThiefWaitsForAHirerAtTheLanding
+
+The hirer takes the ferry and stays about, walking a little to and fro. The
+Thief stays on its bank rather than appear beside the hirer, and comes once
+the hirer has gone on.
+================
+*/
+func TestThiefWaitsForAHirerAtTheLanding(t *testing.T) {
+	rt, hirer, _ := riverThief(t)
+	landing := offsetPoint(waypointDonwhangWestGate, -riverAt-2*thiefTrailJump, 0)
+	now := int64(1000)
+	stepThief(rt, now)
+	for ; now < 1000+4*followStuckMs; now += int64(stepMs) {
+		hirer.at = offsetPoint(landing, 0, float64(now/int64(stepMs)%10)*20)
+		if here := position(stepThief(rt, now)); WaypointDistance(here, hirer.at) < EscortRoamRadius {
+			t.Fatalf("the Thief appeared %.0f units from its waiting hirer", WaypointDistance(here, hirer.at))
+		}
+	}
+	for walked := 0.0; walked < 3*EscortRoamRadius; walked += 5 {
+		now += int64(stepMs)
+		hirer.at = offsetPoint(landing, 0, walked)
+		stepThief(rt, now)
+	}
+	last := hirer.at
+	for i := 0; i < 300; i++ {
+		now += int64(stepMs)
+		last = position(stepThief(rt, now))
+	}
+	if d := WaypointDistance(last, hirer.at); d > EscortRoamRadius {
+		t.Fatalf("after the hirer went on the Thief is %.0f units behind", d)
+	}
+}
+
+/*
+================
 TestBusyThiefIsNotPutOnTheTrail
 
 A Thief with goods, a transport or a fresh wound stays where it is.
