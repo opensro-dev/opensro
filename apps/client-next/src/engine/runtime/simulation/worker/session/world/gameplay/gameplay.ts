@@ -862,6 +862,18 @@ const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
 
 /*
 ================
+ordersRide
+
+692CB0's rider arm: every attack at a monster or a pet, from the world, a
+quickslot or the Action window, is the ridden companion's order. The server
+refuses a rider's own swing without a word.
+================
+*/
+function ordersRide( target: EntityState, local: EntityState | undefined ): boolean {
+	return !!local?.mountedOn && (target.kind === "monster" || target.kind === "cos");
+}
+/*
+================
 skillPressAnswer
 
 What a frame says about the local player's newest skill press. B2CD is the
@@ -6175,7 +6187,7 @@ state here before a command can claim a native wire conversation.
 				payload[4] = 0x0b;
 				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
-			if ( command.kind === "cos-attack" ) {
+			if ( command.kind === "cos-attack" || (command.kind === "attack" && ordersRide( entity, local )) ) {
 				// 692CB0: a ride attacks a monster or another player's pet alike.
 				if (
 					!activeCos || activeCos.dead || (entity.kind !== "monster" && entity.kind !== "cos") ||
