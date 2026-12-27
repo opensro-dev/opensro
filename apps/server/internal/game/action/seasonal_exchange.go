@@ -89,11 +89,13 @@ the day's limit) is a second line once the account has its cards: a
 notice is cut at 100 characters, so the two never share one. cardsKept
 (%d, and %d tokens) replaces it on the click that stopped at the limit
 with tokens left, cardsOnly (%d) where the gifts are nothing but cards.
+cardsSplit (%d before, %d now, %d the limit) and cardsSplitKept (and %d
+tokens) replace the first two when an earlier click of the day gave some.
 The zero value sends none: the talk lines alone answer, as natively.
 ================
 */
 type exchangeBanners struct {
-	giftDone, giftLeft, saleDone, short, cardsDone, cardsKept, cardsOnly string
+	giftDone, giftLeft, saleDone, short, cardsDone, cardsKept, cardsOnly, cardsSplit, cardsSplitKept string
 }
 
 /*
@@ -153,6 +155,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 	var frames []wire.Frame
 	var rollErr error
 	cardsDone, reachedLimit := false, false
+	cardsNow := 0 // the cards of the click that reached the limit
 	cardsOnly := len(giftsWithinCards(ex.gifts(), 0)) == 0
 	rt.deps.Update(character, ex.name+"-exchange", func() bool {
 		tokens = bagTokens(character, ex.token)
@@ -189,7 +192,9 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 			rt.issueGachaCards(character, character.MissionInventory, rows, jewelBoxCardSource)
 		}
 		cardsDone = rt.countExchangeCards(ex, character, rows)
-		reachedLimit = cardsDone && cards > 0
+		if reachedLimit = cardsDone && cards > 0; reachedLimit {
+			cardsNow = cards
+		}
 		character.MissionInventory = rows
 		committed = true
 		return true
@@ -209,7 +214,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 		frames = append(frames, exchangeBanner(ex.giftsBanner(gifts, left)))
 	}
 	if cardsDone {
-		frames = append(frames, exchangeBanner(ex.cardsBanner(cardsOnly, kept)))
+		frames = append(frames, exchangeBanner(ex.cardsBanner(cardsOnly, kept, cardsNow)))
 	}
 	return append(frames, wire.Frame{Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogAnswer(answer)}), nil
 }
@@ -427,12 +432,23 @@ func (ex *seasonalExchange) giftsBanner(gifts, tokensLeft uint32) string {
 seasonalExchange.cardsBanner
 
 The day's limit is reached: tokens give other gifts, or none at all. kept
-is how many tokens the click that reached it left in the bag.
+is how many tokens the click that reached it left in the bag, now how many
+cards that click gave (0: an earlier click reached it). When the day's
+others came before, the line counts both: a player who had one card in the
+morning read "3 cards" over the two they got.
 ================
 */
-func (ex *seasonalExchange) cardsBanner(cardsOnly bool, kept uint32) string {
+func (ex *seasonalExchange) cardsBanner(cardsOnly bool, kept uint32, now int) string {
 	if cardsOnly {
 		return fmt.Sprintf(ex.banners.cardsOnly, ex.cardLimit)
+	}
+	before := ex.cardLimit - now
+	split := now > 0 && before > 0
+	if split && kept >= ex.perGift {
+		return fmt.Sprintf(ex.banners.cardsSplitKept, before, now, ex.cardLimit, kept)
+	}
+	if split {
+		return fmt.Sprintf(ex.banners.cardsSplit, before, now, ex.cardLimit)
 	}
 	if kept >= ex.perGift {
 		return fmt.Sprintf(ex.banners.cardsKept, ex.cardLimit, kept)

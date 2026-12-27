@@ -57,6 +57,8 @@ const (
 	sookChristmasCardsDoneBanner = "Your account has its %d Gacha Cards for today. Boxes give other gifts until 04:00 UTC."
 	sookChristmasCardsKeptBanner = "Card limit (%d) reached until 04:00 UTC. %d Jewel Box(es) kept. Exchange again for other gifts."
 	sookChristmasCardsOnlyBanner = "Your account has its %d Gacha Cards for today. Keep your boxes until 04:00 UTC."
+	sookChristmasSplitBanner     = "Gacha Cards since 04:00 UTC: %d before, %d now (limit %d). Boxes still give other gifts."
+	sookChristmasSplitKeptBanner = "Gacha Cards since 04:00 UTC: %d before, %d now (limit %d). %d box(es) kept: click for other gifts."
 )
 
 // sookChristmasChanceScale is the drop roll's domain (0..32767, as every
@@ -79,7 +81,8 @@ func (rt *Runtime) sookChristmasExchange() *seasonalExchange {
 		},
 		banners: exchangeBanners{giftDone: sookChristmasGiftsDoneBanner, giftLeft: sookChristmasGiftsLeftBanner,
 			cardsDone: sookChristmasCardsDoneBanner, cardsKept: sookChristmasCardsKeptBanner,
-			cardsOnly: sookChristmasCardsOnlyBanner},
+			cardsOnly: sookChristmasCardsOnlyBanner, cardsSplit: sookChristmasSplitBanner,
+			cardsSplitKept: sookChristmasSplitKeptBanner},
 		cardLimit: jewelBoxCardsDailyLimit,
 	}
 }
