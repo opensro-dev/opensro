@@ -18,6 +18,7 @@ import type { NavPlacement } from "@/engine/contracts/navigation";
 import { navCrossings, navHeight, navLocal, terrainVisit } from "./object-navigation";
 import { linkPassages } from "./topology";
 import { ownedPlacementStart } from "./owned-start";
+import { cellPastCorner } from "./corner-crossing";
 export interface NavOwner {
 	readonly placement: number;
 	readonly cell: number;
@@ -25,6 +26,8 @@ export interface NavOwner {
 export interface NavOwnerSpan extends NavOwner {
 	readonly from: number;
 	readonly to: number;
+	/** A corner of the mesh, a span without length: the edge rows crossed in it (corner-crossing.ts). */
+	readonly corner?: readonly number[];
 }
 export interface NavOwnerPath {
 	readonly spans: readonly NavOwnerSpan[];
@@ -51,7 +54,7 @@ export function terrainOwnerPath(
 	terrainY?: number,
 	retainedTerrain?: boolean
 ): NavOwnerPath {
-	let resident = dungeonOwnerPath( objects, from, to, preferred, index );
+	let resident = dungeonOwnerPath( objects, from, to, preferred, index, true );
 	// An unretained mover stands where native FindNavCell puts it (the server's
 	// ResolveNavOwner): the nearest surface by |deltaY|, terrain winning ties. A
 	// deck level with the ground does not capture a mover walking on terrain.
@@ -121,7 +124,7 @@ export function terrainOwnerPath(
 	const h = navHeight( p.mesh, q[0], q[2], q[1], entry.cell );
 	if ( h === null ) return resident;
 	start[1] = h + p.y;
-	const path = dungeonOwnerPath( objects, start, to, entry, index );
+	const path = dungeonOwnerPath( objects, start, to, entry, index, true );
 	return {
 		bridges: [ [ entryVisit, fraction ] ],
 		owner: path.owner,
@@ -140,7 +143,8 @@ export function terrainOwnerPath(
 /*
 ================
 dungeonOwnerPath
-The owner path of a mover on an object mesh, cell by cell.
+The owner path of a mover on an object mesh, cell by cell. Outdoors a walk
+over a corner goes on past it (corner-crossing.ts).
 ================
 */
 export function dungeonOwnerPath(
@@ -148,7 +152,8 @@ export function dungeonOwnerPath(
 	from: readonly number[],
 	to: readonly number[],
 	preferred?: NavOwner,
-	index?: NavigationIndex
+	index?: NavigationIndex,
+	outdoors = false
 ): NavOwnerPath {
 	const point = ( t: number ) => from.map( ( v, i ) => v + (to[i]! - v) * t );
 	/*
@@ -162,6 +167,20 @@ contains
 			q = index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! ),
 			h = navHeight( p.mesh, q[0], q[2], q[1], owner.cell );
 		return h !== null && (!initial || Math.abs( h - q[1] ) <= 2);
+	}
+	/*
+================
+cornerPast
+================
+	*/
+	function cornerPast( owner: NavOwner, at: number, t: number ) {
+		const p = objects[owner.placement]!, v = point( at );
+		return cellPastCorner(
+			p.mesh,
+			owner.cell,
+			index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! ),
+			cell => contains( { placement: owner.placement, cell }, t )
+		);
 	}
 	if (
 		preferred &&
@@ -229,6 +248,11 @@ contains
 					next = { placement: owner.placement, cell: c };
 					break;
 				}
+			}
+			if ( !next && outdoors ) {
+				const corner = cornerPast( owner, lo, t );
+				if ( corner.edges.length ) spans.push( { ...owner, from: lo, to: lo, corner: corner.edges } );
+				if ( corner.cell !== null ) next = { placement: owner.placement, cell: corner.cell };
 			}
 			if ( !next ) {
 				for ( const link of passages ) {

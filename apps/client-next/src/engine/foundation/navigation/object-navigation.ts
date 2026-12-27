@@ -27,6 +27,15 @@ const WALL_BOTH_WAYS = 3, WALL_ENTRY = 1;
 // (428300 shifts the two high bits out of cell byte +0x38).
 const CELL_EVENT_ENTERING = 0x40;
 const CELL_EVENT_LEAVING = 0x80;
+// How close a contact and a corner lie on the chord to be the same point: the
+// shortest span the owner path keeps (dungeon-ownership.ts).
+const CORNER_TIE_FRACTION = 1e-8;
+interface OwnedSpan {
+	readonly cell: number;
+	readonly from: number;
+	readonly to: number;
+	readonly corner?: readonly number[];
+}
 /*
 ================
 objectNavigation
@@ -208,6 +217,29 @@ export function navHeight( mesh: NavMesh, x: number, z: number, hint: number, ce
 // explicit passages bypass a linked edge; missing topology retains collision.
 /*
 ================
+cornerAt
+
+The edges a walk crosses in the mesh corner it passes at this fraction. The
+other edges there only touch the crossing.
+================
+*/
+function cornerAt( corners: readonly OwnedSpan[] | undefined, t: number ): readonly number[] | undefined {
+	return corners?.find( span => t >= span.from - CORNER_TIE_FRACTION && t <= span.to + CORNER_TIE_FRACTION )?.corner;
+}
+/*
+================
+withCornerEdges
+
+The broad phase's edges plus those crossed in corners: one that ends within
+rounding of the chord can lie outside its box.
+================
+*/
+function withCornerEdges( edges: number[] | undefined, corners: readonly OwnedSpan[] | undefined ) {
+	if ( !edges || !corners ) return edges;
+	return [ ...new Set( [ ...edges, ...corners.flatMap( span => span.corner ?? [] ) ] ) ].sort( ( a, b ) => a - b );
+}
+/*
+================
 navContactDetail
 The first blocking edge crossing of the chord on this placement, with the
 native response point. An unowned walker meets the object from its visit.
@@ -221,7 +253,7 @@ export function navContactDetail(
 	passages: readonly NavPassage[] = [],
 	slide = false,
 	exits = false,
-	ownership?: readonly { cell: number; from: number; to: number; }[],
+	ownership?: readonly OwnedSpan[],
 	index?: NavigationIndex
 ) {
 	const a = index ? index.local( p, from ) : navLocal( p, from[0]!, from[1]!, from[2]! ),
@@ -239,7 +271,8 @@ export function navContactDetail(
 	if ( visit === Infinity ) return null;
 	const rx = b[0] - a[0], rz = b[2] - a[2];
 	let best = Infinity, edge = -1, owner = -1;
-	const candidates = index?.edges( m, a, b );
+	const corners = ownership?.some( span => span.corner ) ? ownership.filter( span => span.corner ) : undefined;
+	const candidates = withCornerEdges( index?.edges( m, a, b ), corners );
 	for ( let row = 0; row < (candidates ? candidates.length : m.edges.length / 6); row++ ) {
 		const i = (candidates ? candidates[row]! : row) * 6;
 		const e = m.edges,
@@ -253,7 +286,8 @@ export function navContactDetail(
 		const ax = v[aa]!, az = v[aa + 2]!, sx = v[ab]! - ax, sz = v[ab + 2]! - az, den = rx * sz - rz * sx;
 		if ( Math.abs( den ) < 1e-12 ) continue;
 		const t = ((ax - a[0]) * sz - (az - a[2]) * sx) / den, u = ((ax - a[0]) * rz - (az - a[2]) * rx) / den;
-		if ( t <= 0 || t > 1 || t >= best || u < 0 || u > 1 ) continue;
+		const corner = cornerAt( corners, t ), crossed = corner?.includes( i / 6 ) ?? false;
+		if ( t <= 0 || t > 1 || t >= best || !crossed && (corner || u < 0 || u > 1) ) continue;
 		if ( !ownership && p.terrainCells && t < visit - 1e-9 ) continue;
 		if (
 			!ownership && !p.terrainCells &&
@@ -269,7 +303,7 @@ export function navContactDetail(
 			start = sx * (a[2] - az) - sz * (a[0] - ax),
 			approach = start || -(sx * (b[2] - az) - sz * (b[0] - ax));
 		if (
-			ownership &&
+			ownership && !crossed &&
 			!ownership.some( span =>
 				span.cell === (approach * side > 0 ? src : e[i + 3]) && t >= span.from - 1e-8 && t <= span.to + 1e-8
 			)
