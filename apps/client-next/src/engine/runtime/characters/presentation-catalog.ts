@@ -273,6 +273,51 @@ const strIntUniqueModels: Readonly<Record<number, number>> = {
 
 /*
 ================
+unshippedMountModels
+
+The model a mount without one wears, keyed by the mount's reference id and
+holding the id it borrows from. characterdata enables these ten and the item
+mall sells them, but neither the v1.150 nor the v1.696 Data.pk2 holds their
+.bsr, so the build publishes no row (npcModelRoster.mjs enabledCosReferences)
+and they streamed invisible. Port-only: each wears the first tier of its own
+kind, and the riding donkey and camels wear the transport of the same tier.
+================
+*/
+const unshippedMountModels: Readonly<Record<number, number>> = {
+	// COS_C_DONKEY, COS_C_CAMEL1..3: COS_T_DONKEY, COS_T_CAMEL1..3
+	2190: 2183,
+	2194: 2187,
+	2195: 2188,
+	2196: 2189,
+	// COS_T_DHORSE2, COS_T_DHORSE3: COS_T_DHORSE1
+	3913: 3912,
+	3914: 3912,
+	// COS_T_COW2, COS_T_COW3: COS_T_COW1
+	3916: 3915,
+	3917: 3915,
+	// COS_C_DHORSE2, COS_C_DHORSE3: COS_C_DHORSE1
+	3919: 3918,
+	3920: 3918
+} as const;
+
+/*
+================
+lendModels
+
+Gives each reference of a table its base's row under its own id. A reference
+the build did publish keeps its own model, and one whose base is absent stays
+without a row.
+================
+*/
+function lendModels( catalog: Map<number, Resource>, table: Readonly<Record<number, number>> ) {
+	for ( const [key, base] of Object.entries( table ) ) {
+		const refObjId = Number( key ), row = catalog.get( base );
+		if ( row && !catalog.has( refObjId ) ) catalog.set( refObjId, { ...row, refObjId } );
+	}
+}
+
+/*
+================
 PRESENTATION_MANIFESTS
 
 Every catalogue manifest, in admission order. A catalogue built for a
@@ -544,15 +589,6 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 						animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined
 					} );
 				}
-				const dhorseBase = nextCatalog.get( 3912 );
-				if ( dhorseBase ) {
-					for ( const id of [ 3913, 3914 ] as const ) {
-						if ( !nextCatalog.has( id ) ) {
-							nextCatalog.set( id, { ...dhorseBase, refObjId: id } );
-						}
-					}
-				}
-
 				if ( result.path === "/assets/anim/manifest.json" ) {
 					for (
 						const [name, entry] of Object.entries(
@@ -833,10 +869,8 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 				// manifest has no row for, so it wears its base's model. The
 				// ids are the server's constants, assigned in roster order
 				// (apps/server/internal/game/world/monster/strint_uniques.go).
-				for ( const [copy, base] of Object.entries( strIntUniqueModels ) ) {
-					const row = nextCatalog.get( base );
-					if ( row ) nextCatalog.set( Number( copy ), { ...row, refObjId: Number( copy ) } );
-				}
+				lendModels( nextCatalog, strIntUniqueModels );
+				lendModels( nextCatalog, unshippedMountModels );
 				for ( const [key, row] of nextCatalog ) catalog.set( key, row );
 				ridesByRider.clear();
 				for ( const [key, row] of nextRides ) ridesByRider.set( key, row );
