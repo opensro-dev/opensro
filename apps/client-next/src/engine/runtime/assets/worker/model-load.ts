@@ -23,6 +23,7 @@ import {
 	validateNativeTexture
 } from "@/engine/foundation/assets/native-texture";
 import { pngBytes, DECODED_IMAGE_BYTES } from "@/engine/foundation/assets/image-budget";
+import { ritualSoulSurfaces } from "@/engine/foundation/rendering/ritual-soul";
 import { isNativeImageUrl } from "@/engine/foundation/assets/native-image-path";
 import type { CharacterModel, CharacterSource } from "@/engine/contracts/character";
 import type { WorldTexture } from "@/engine/contracts/texture";
@@ -249,6 +250,7 @@ export function createModelLoads( ports: ModelLoadPorts ) {
 			const transfers = modelTransfers( model, images );
 			const delivered: CharacterModel = {
 				...model,
+				primitives: ritualSoulSurfaces( job.url.pathname, model.primitives ),
 				images: images.map( bitmap => ({ width: bitmap.width, height: bitmap.height }) )
 			};
 			job.deliver( { kind: "character", id: job.request.id, model: delivered, images }, [ ...transfers ] );
