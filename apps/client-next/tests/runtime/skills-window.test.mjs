@@ -74,13 +74,14 @@ function board( t, potions = 1 ) {
 	const step = () => {
 		for ( let i = 0; i < SETTLE_STEPS; i++ ) f.ui.step( f.state, now += STEP_MS );
 	};
-	const click = id => {
-		f.ui.event( { kind: "activate", id } );
-		step();
-	};
 	const starting = prefix => f.presented()?.controls.filter( c => c.id.startsWith( prefix ) ) ?? [];
 	step();
-	return { game, learned, step, click, starting };
+	const click = id => event( { kind: "activate", id } );
+	const event = input => {
+		f.ui.event( input );
+		step();
+	};
+	return { game, learned, step, click, starting, event };
 }
 
 test("the Skills page offers the next rank and never a restoration", t => {
@@ -115,4 +116,33 @@ test("a restoration without a potion shows its choices switched off", t => {
 	const offers = starting( "withdrawal-choice:" );
 	assert.ok( offers.length );
 	assert.ok( offers.every( c => c.disabled ) );
+});
+
+test("the skill board scrolls by wheel and thumb without requiring the Skills popup", t => {
+	const { game, step, click, starting, event } = board( t );
+	game.restorationRevision = 1;
+	step();
+	const thumb = () => starting( "skill-scroll-thumb" )[0].rect;
+	const [x, top, , height] = thumb();
+	const bottom = starting( "skill-scroll-down" )[0].rect[1] - height;
+	const wheel = { kind: "scroll", x, y: top, delta: 1 };
+	const drag = { kind: "drag", id: "skill-scroll-thumb", x, y: top, dx: 0, dy: bottom - top };
+	event( { ...wheel, x: 0 } );
+	assert.equal( thumb()[1], top, "wheel outside the board" );
+	event( wheel );
+	assert.ok( thumb()[1] > top, "wheel over the standalone board" );
+	event( drag );
+	assert.equal( thumb()[1], bottom );
+	event( { ...drag, dy: -drag.dy } );
+	assert.equal( thumb()[1], top );
+	click( "withdrawal-close" );
+	event( drag );
+	click( "open-window:Skills" );
+	const [sx, sy, , arrow] = starting( "skill-scroll-up" )[0].rect;
+	assert.equal( thumb()[1], sy + arrow, "a stale drag after closing did not move the board" );
+	event( drag );
+	const last = starting( "skill-scroll-down" )[0].rect[1] - height;
+	assert.equal( thumb()[1], last, "ordinary Skills still drags" );
+	event( { ...wheel, x: sx, y: sy + arrow, delta: -1 } );
+	assert.ok( thumb()[1] < last );
 });

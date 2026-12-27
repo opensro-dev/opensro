@@ -13,7 +13,7 @@ keeps the picks and takes the clicks.
 ===========================================================================
 */
 import type { GameplayState } from "@/engine/contracts/gameplay";
-import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import type { UiControl, UiEvent, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { imageFace, nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { type createSkillTrainingContext, masteryTrainingReason } from "@/engine/foundation/gameplay/skill-catalog";
 import { type AuthoredLayout, authoredPaintOrder, authoredRect } from "@/engine/foundation/ui/authored-layout";
@@ -54,6 +54,7 @@ const GROUP_ICON = [ 7, 8, 20, 20 ] as const;
 const COLUMNS = 8;
 const COLUMN_PITCH = 36;
 const SLOT = [ 37, 3, 32, 32 ] as const;
+const SCROLL_ID = "skill-scroll";
 const SCROLL_TRACK = [ 326, 19, 16, 177 ] as const;
 const LEVEL_PLATE = [ 19, 17, 16, 16 ] as const;
 const DIGIT_TOP = 24;
@@ -63,7 +64,7 @@ const ONE_DIGIT_LEFT = 26;
 const TWO_DIGITS_LEFT = 24;
 
 // The rows of the board on screen at once.
-export const SKILL_BOARD_ROWS = 4;
+const SKILL_BOARD_ROWS = 4;
 
 type Quote = ReturnType<ReturnType<typeof createWithdrawalDialog>["read"]>;
 type Group = SkillUi["groups"][number];
@@ -178,6 +179,17 @@ function groupsOf( { hud }: Page, mastery: number ) {
 
 /*
 ================
+scrollRange
+
+The last possible first row, shared by drawing and thumb movement.
+================
+*/
+function scrollRange( rows: number ): number {
+	return Math.max( 0, rows - SKILL_BOARD_ROWS );
+}
+
+/*
+================
 settledPick
 
 A pick the character no longer has falls back to the first one there is.
@@ -188,7 +200,7 @@ function settledPick( page: Page ): SkillsPick {
 	const tab = all.some( m => m.tab === pick.tab ) ? pick.tab : all[0]?.tab ?? 0;
 	const shown = all.filter( m => m.tab === tab );
 	const mastery = shown.some( m => m.id === pick.mastery ) ? pick.mastery : shown[0]?.id ?? 0;
-	const range = Math.max( 0, groupsOf( page, mastery ).length - SKILL_BOARD_ROWS );
+	const range = scrollRange( groupsOf( page, mastery ).length );
 	return { tab, mastery, scroll: Math.min( pick.scroll, range ) };
 }
 
@@ -442,6 +454,38 @@ function drawGroup( page: Page, group: Group, x: number, y: number ) {
 
 /*
 ================
+scrollSkillsWindow
+
+Both windows draw the same controls. Accept a drag only for the visible
+thumb. Wheel input stays inside the board under the pointer.
+================
+*/
+export function scrollSkillsWindow(
+	event: UiEvent,
+	controls: readonly UiControl[],
+	catalog: SkillUi | undefined,
+	mastery: number,
+	scroll: number
+): number | null {
+	if ( event.kind !== "scroll" && event.kind !== "drag" ) return null;
+	if ( event.kind === "drag" && event.id !== SCROLL_ID + "-thumb" ) return null;
+	const up = controls.find( c => c.id === SCROLL_ID + "-up" )?.rect;
+	const down = controls.find( c => c.id === SCROLL_ID + "-down" )?.rect;
+	if ( !up || !down || !catalog ) return null;
+	if ( event.kind === "scroll" ) {
+		const left = up[0] - SCROLL_TRACK[0] - up[2];
+		if ( event.x < left || event.x >= up[0] + up[2] || event.y < up[1] || event.y >= down[1] + down[3] ) {
+			return null;
+		}
+		return Math.max( 0, scroll + Math.sign( event.delta ) );
+	}
+	const rows = catalog.groups.filter( group => group.mastery === mastery ).length;
+	const range = scrollRange( rows );
+	return Math.max( 0, Math.min( range, scroll + event.dy * range / SCROLL_TRACK[3] ) );
+}
+
+/*
+================
 drawBoard
 ================
 */
@@ -452,11 +496,11 @@ function drawBoard( page: Page, { mastery, scroll }: SkillsPick, ox: number, oy:
 		drawGroup( page, group, x, y + i * ROW_PITCH );
 	}
 	const bar = chatScrollbar(
-		"skill-scroll",
+		SCROLL_ID,
 		placed( SCROLL_TRACK, x, y ),
 		groups.length,
 		SKILL_BOARD_ROWS,
-		Math.max( 0, groups.length - SKILL_BOARD_ROWS ) - scroll,
+		scrollRange( groups.length ) - scroll,
 		frame.resources.size,
 		frame.full,
 		frame.hover,
