@@ -63,8 +63,8 @@ func hwanArenaSpecs() []QuestSpec {
 			if chain == 2 {
 				ritual.CompletePromptSymbol, ritual.AchievedNowSymbol, ritual.InventoryFullSymbol = ritualTalk+"07", ritualTalk+"08", ritualTalk+"06"
 			}
-			// SR_GameServer 8F7A00, 8FF280, 904FA0 and 90ACD0 check bag
-			// room and deliver the sight item before committing acceptance.
+			// Both guides check bag space and deliver the sight item before
+			// committing acceptance, including on the second chain.
 			ritual.AcceptanceGrants = []RewardItemLead{{ItemCodename: orb, Count: 1}}
 			ritual.ClearOnEnd = []string{orb}
 			specs = append(specs, ritual)
