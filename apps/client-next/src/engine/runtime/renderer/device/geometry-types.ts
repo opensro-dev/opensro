@@ -13,6 +13,7 @@ refuses a stale handle.
 */
 import type { BufferSlice } from "./buffer-slabs";
 import type { DeviceDraw } from "./device-draw";
+import type { GeometryFold } from "./geometry-folds";
 import type { GeometryPipelineState } from "./pipelines";
 import type { GeometryDraw, ImageDraw } from "../internal/gpu-contract";
 
@@ -100,6 +101,8 @@ export type DrawMeta = {
 	rowStates?: Binding;
 	// A weather draw's region of the drop pool (binding 17).
 	weather?: GPUBufferBinding;
+	// The folded shader the scene pass draws it with (geometry-folds.ts).
+	fold?: GeometryFold;
 	stores: DrawStores;
 	image?: ImageDraw;
 	environmentImage?: ImageDraw;

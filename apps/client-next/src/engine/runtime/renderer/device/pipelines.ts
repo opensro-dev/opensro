@@ -32,6 +32,7 @@ import {
 	type BlendPair,
 	validBlend
 } from "@/engine/foundation/rendering/blend-state";
+import { FOLDED_STATES, foldShader, type GeometryFold } from "./geometry-folds";
 
 /*
 ================
@@ -207,10 +208,12 @@ GeometryVariant
 
 The shader variants: "rows" reads a draw's row states (Geometry.rowStates,
 binding 16), "weather" its region of the drop pool (Geometry.weather,
-binding 17, weather-particles.ts). Absent: the plain shader.
+binding 17, weather-particles.ts); a fold is the plain shader with a kind
+of draw's settled inputs constant (geometry-folds.ts). Absent: the plain
+shader.
 ================
 */
-export type GeometryVariant = "rows" | "weather";
+export type GeometryVariant = "rows" | "weather" | GeometryFold;
 
 /*
 ================
@@ -780,6 +783,22 @@ ${
 	const variantShaders = new Map<GeometryVariant, GPUShaderModule>();
 	/*
 	================
+	variantModule
+	================
+	*/
+	function variantModule( variant?: GeometryVariant ): GPUShaderModule {
+		if ( !variant ) return geometryShader;
+		let module = variantShaders.get( variant );
+		if ( !module ) {
+			const own = variant === "rows" || variant === "weather";
+			const code = own ? geometrySource( variant ) : foldShader( geometrySource(), variant );
+			module = created.createShaderModule( { label: "geometry", code } );
+			variantShaders.set( variant, module );
+		}
+		return module;
+	}
+	/*
+	================
 	compiled
 
 	The startup modules' own verdicts, read before a pipeline built on
@@ -806,9 +825,9 @@ ${
 		state: GeometryPipelineState,
 		target: GPUTextureFormat = format,
 		previewCoverage = false,
-		module = geometryShader,
 		variant?: GeometryVariant
 	): GPURenderPipelineDescriptor => {
+		const module = variantModule( variant );
 		const blend = state.blend ? blendState( state.blend ) : undefined;
 		const overwrite = blend?.color.srcFactor === "one" && blend.color.dstFactor === "zero";
 		// Port-only, not native: scratch RGB is already premultiplied by
@@ -827,7 +846,8 @@ ${
 			label: "geometry",
 			layout: "auto",
 			vertex: {
-				module,
+				// A fold keeps the plain vertex stage: passes at equal depth agree.
+				module: variant === "rows" || variant === "weather" ? module : geometryShader,
 				entryPoint: variant === "weather" ? "vsWeather" : "vs",
 				// A weather draw reads its drops from binding 17, no vertex stream.
 				buffers: variant === "weather" ? [] : [ {
@@ -861,13 +881,16 @@ ${
 	// Geometry pipelines by state. The states every scene uses are compiled
 	// before the device runs; any other is compiled at its first upload.
 	const geometryPipelines = new Map<string, GPURenderPipeline>();
-	const preparedGeometry = Promise.all(
-		COMMON_GEOMETRY_STATES.map( state =>
-			created.createRenderPipelineAsync( geometryDescriptor( state ) ).then( pipeline => {
-				geometryPipelines.set( geometryPipelineKey( state ), pipeline );
-			} )
-		)
-	);
+	const preparedGeometry = Promise.all( [
+		...COMMON_GEOMETRY_STATES.map( state => ({ state, fold: undefined }) ),
+		...FOLDED_STATES
+	].map( ( { state, fold } ) =>
+		created.createRenderPipelineAsync(
+			geometryDescriptor( state, format, false, fold )
+		).then( pipeline => {
+			geometryPipelines.set( geometryPipelineKey( state ) + (fold ? "|" + fold : ""), pipeline );
+		} )
+	) );
 	// Retail 87cbc0 sets MIN/MAG/MIP to LINEAR (2) with no anisotropic filter;
 	// these defaults are that. Experimental > Image / World > Anisotropic filtering
 	// swaps in the ANISOTROPY samplers below (geometry textureOptions).
@@ -955,19 +978,8 @@ the same rule, and so does each one's shader variant (GeometryVariant).
 				(previewCoverage ? "|preview" : "") + (msaa ? "|msaa" : "") + (variant ? "|" + variant : "");
 			let selected = geometryPipelines.get( key );
 			if ( !selected ) {
-				let module = geometryShader;
-				if ( variant ) {
-					module = variantShaders.get( variant ) ??
-						created.createShaderModule( { label: "geometry", code: geometrySource( variant ) } );
-					variantShaders.set( variant, module );
-				}
-				const descriptor = geometryDescriptor(
-					state,
-					sceneFloat ? SCENE_FLOAT_FORMAT : format,
-					previewCoverage,
-					module,
-					variant
-				);
+				const target = sceneFloat ? SCENE_FLOAT_FORMAT : format;
+				const descriptor = geometryDescriptor( state, target, previewCoverage, variant );
 				if ( msaa ) descriptor.multisample = { count: MSAA_SAMPLE_COUNT };
 				selected = created.createRenderPipeline( descriptor );
 				geometryPipelines.set( key, selected );
