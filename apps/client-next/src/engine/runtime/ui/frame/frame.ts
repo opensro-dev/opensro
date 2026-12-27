@@ -149,6 +149,11 @@ export function buffViewer(
 /*
 ================
 additiveImage
+
+An effect sheet without alpha, drawn additively: black adds nothing. INFERENCE: the
+native effect statics (ga_effect_*, alcm_effect_prepare, alcm_effect_success) are opaque
+art, alpha 255 in every texel, so the original can only show them by adding them to what
+is behind.
 ================
 */
 export function additiveImage( frame: UiFrame, r: UiRect, path: string, uv: UiRect = [ 0, 0, 1, 1 ] ) {

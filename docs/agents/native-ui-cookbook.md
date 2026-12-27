@@ -130,7 +130,7 @@ issue is in the audit table.
 | Check box, radio button | `iftaxmanagement`, `ifpartymatchauto` | `tickBox` for a line the port places itself: box, caption and control. At an authored control, still none: the art is `com_checkbutton` and `com_radiobutton`, 16x16 |
 | One-line input | `ifmessagebox` | A control of kind `text` (or `password`) over the drawn field |
 | Rich text | `ifgameguide` | `frame.text.guide`; `authoredText` handles markup by itself |
-| Drop-down | `ifguildwarrequest` | `comboBox`; the open list is `comboListLayout` in `foundation/ui/combo-box.ts` |
+| Drop-down | `ifguildwarrequest` | `comboBox`; the open list is `drawComboPopupList` in `hud/combo-popup-list.ts` |
 | Page arrows | `ifcosinventory` | `nativeSpin`; up and down arrows are `verticalSpinChrome` |
 | Slider | `ifchatoptionboard` | A control of kind `range` over the drawn track |
 | Scrollbar | `ifchatmodule` | `chatScrollbar` |
