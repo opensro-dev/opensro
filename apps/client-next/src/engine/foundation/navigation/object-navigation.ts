@@ -250,9 +250,31 @@ function withCornerEdges( edges: number[] | undefined, corners: readonly OwnedSp
 }
 /*
 ================
+leavesUnseen
+
+Whether a walk out of this cell meets no edge: an event doorway's.
+================
+*/
+export function leavesUnseen( mesh: NavPlacement["mesh"], cell: number ): boolean {
+	return ((mesh.cellEvents?.[cell] ?? 0) & CELL_EVENT_LEAVING) !== 0;
+}
+/*
+================
+lastExitBefore
+
+Where the walker last left an object before this fraction, 0 when it never
+did. Server navWalk.lastExitBefore.
+================
+*/
+function lastExitBefore( walked: readonly OwnedSpan[] | undefined, t: number ): number {
+	return Math.max( 0, ...(walked ?? []).map( span => span.to ).filter( to => to <= t + CORNER_TIE_FRACTION ) );
+}
+/*
+================
 navContactDetail
 The first blocking edge crossing of the chord on this placement, with the
 native response point. An unowned walker meets the object from its visit.
+walked: the cells of every object the whole walk crosses.
 ================
 */
 export function navContactDetail(
@@ -264,7 +286,8 @@ export function navContactDetail(
 	slide = false,
 	exits = false,
 	ownership?: readonly OwnedSpan[],
-	index?: NavigationIndex
+	index?: NavigationIndex,
+	walked?: readonly OwnedSpan[]
 ) {
 	const a = index ? index.local( p, from ) : navLocal( p, from[0]!, from[1]!, from[2]! ),
 		b = index ? index.local( p, to ) : navLocal( p, to[0]!, to[1]!, to[2]! ),
@@ -280,6 +303,8 @@ export function navContactDetail(
 	const visit = ownership ? 0 : terrainVisit( p.terrainCells, from, to );
 	if ( visit === Infinity ) return null;
 	const rx = b[0] - a[0], rz = b[2] - a[2], tie = shortestSpan( exits );
+	// Only a walker on the deck leaves it: one on the ground below meets no open edge.
+	const leaves = exits && ownership !== undefined;
 	let best = Infinity, edge = -1, owner = -1, stays = -1;
 	const corners = ownership?.some( span => span.corner ) ? ownership.filter( span => span.corner ) : undefined;
 	const candidates = withCornerEdges( index?.edges( m, a, b ), corners );
@@ -292,7 +317,7 @@ export function navContactDetail(
 			flags = e[i + 4]!,
 			outline = e[i + 5] === 0;
 		if ( !ownership && p.terrainCells && (!outline || flags & 0x10) ) continue;
-		if ( outline ? flags === 0 && !exits : !(flags & 3) ) continue;
+		if ( outline ? flags === 0 && !leaves : !(flags & 3) ) continue;
 		const ax = v[aa]!, az = v[aa + 2]!, sx = v[ab]! - ax, sz = v[ab + 2]! - az, den = rx * sz - rz * sx;
 		if ( Math.abs( den ) < 1e-12 ) continue;
 		const t = ((ax - a[0]) * sz - (az - a[2]) * sx) / den, u = ((ax - a[0]) * rz - (az - a[2]) * rx) / den;
@@ -335,7 +360,7 @@ export function navContactDetail(
 		// Leaving a sealed sunken lane on the terrain plane: its outline walls
 		// entry, never this departure (sealed-lane.ts; server #4148, #6127).
 		if ( !ownership && outline && exits && approach * side > 0 && sunkenLaneExit( p, objects, a, src ) ) continue;
-		if ( outline && exits && flags === 0 && approach * side <= 0 ) continue;
+		if ( outline && leaves && flags === 0 && approach * side <= 0 ) continue;
 		if (
 			outline && (flags & 8) && passages.some( link =>
 				(objects[link.source] === p && link.edge === i / 6) ||
@@ -343,7 +368,7 @@ export function navContactDetail(
 			)
 		) continue;
 		if (
-			outline && exits && approach * side > 0 || outline && ((flags & 8) || !(flags & 3)) ||
+			outline && leaves && approach * side > 0 || outline && ((flags & 8) || !(flags & 3)) ||
 			(approach * side > 0 ? flags & 2 : flags & 1)
 		) {
 			best = at;
@@ -372,8 +397,10 @@ export function navContactDetail(
 			return { fraction: best, point: null, normal: null, cell: owner, edge: edge / 6, visit, status: 1 };
 		}
 		// 428300 nudges the walker where it stood when it stepped this object (its visit), not the leg start.
-		const origin: [number, number] = visit > 0 ?
-			[ f( a[0] + (b[0] - a[0]) * visit ), f( a[2] + (b[2] - a[2]) * visit ) ] :
+		// A walker that crossed another object since then stands where it left that one.
+		const stood = Math.max( visit, lastExitBefore( walked, best ) );
+		const origin: [number, number] = stood > 0 ?
+			[ f( a[0] + (b[0] - a[0]) * stood ), f( a[2] + (b[2] - a[2]) * stood ) ] :
 			[ x0, z0 ];
 		const q = outsideEdgeStart(
 			origin,
@@ -394,7 +421,7 @@ export function navContactDetail(
 			status: 1
 		};
 	}
-	const reflection = exits && e[edge + 5] === 0 && !(e[edge + 4]! & 0x1a);
+	const reflection = leaves && e[edge + 5] === 0 && !(e[edge + 4]! & 0x1a);
 	if ( !reflection ) owner = stays;
 	let cx = 0, cz = 0;
 	for ( let k = 0; k < 3; k++ ) {

@@ -61,6 +61,8 @@ export interface NavPlacement {
 	readonly yaw: number;
 	readonly mesh: NavMesh;
 	readonly links?: readonly NavLink[];
+	/** It has link edges, also ones whose neighbour is not placed here: not a closed object. */
+	readonly linked?: boolean;
 	readonly block?: number;
 	readonly floor?: number;
 	readonly room?: number;
