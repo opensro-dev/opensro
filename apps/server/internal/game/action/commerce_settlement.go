@@ -273,7 +273,7 @@ func (s *commerceSettlement) buy() bool {
 	if offer.Ref != nil {
 		s.honorItem = offer.Ref.Codename
 	}
-	unit, valid := offerUnitPrice(*offer, rt.commerceTax(s.division, s.npc, s.c))
+	unit, valid := offerUnitPrice(*offer, rt.offerTax(*offer, rt.commerceTax(s.division, s.npc, s.c)))
 	if !valid || unit > math.MaxInt64/uint64(q.Quantity) {
 		return false
 	}

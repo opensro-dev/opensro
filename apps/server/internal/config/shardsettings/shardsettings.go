@@ -487,6 +487,9 @@ var Settings = []Setting{
 	// Owner, 2026-12-14: register the trader delivery reward (#6370) and turn
 	// it on for the live shard. Port-only, custom; it also needs SRO_TRADE_TIERS.
 	{Env: "SRO_TRADE_DELIVERY", NomadVar: "trade_delivery", Default: "off", Origin: OriginCustom},
+	// Port-only, custom: the fortress tax on trade goods is a share of the
+	// profit, not of the whole price. "off" is native.
+	{Env: "SRO_TRADE_TAX_PROFIT_ONLY", NomadVar: "trade_tax_profit_only", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-10-25: the revival's grace after a teleport arrival
 	// (port-only, not native; off is native, #1518). Server only: the
 	// catalogue publishes no arrival timing; the shard rules page states
