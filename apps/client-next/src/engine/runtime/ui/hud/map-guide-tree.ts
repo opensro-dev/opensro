@@ -341,7 +341,7 @@ function paintScrollbar(
 		out.quads.push( { texture: face, rect, uv: FULL_UV, color: WHITE, clip: tree.full } );
 		out.controls.push( { id, kind: "button", label, rect, draggable } );
 	};
-	button( GUIDE_SCROLL_ID + "-up", SCROLL_UP, "Scroll up", pieces.up, false );
-	button( GUIDE_SCROLL_ID + "-down", SCROLL_DOWN, "Scroll down", pieces.down, false );
+	button( GUIDE_SCROLL_UP, SCROLL_UP, "Scroll up", pieces.up, false );
+	button( GUIDE_SCROLL_DOWN, SCROLL_DOWN, "Scroll down", pieces.down, false );
 	button( GUIDE_SCROLL_THUMB, SCROLL_THUMB, "Scroll the guide", pieces.thumb, true );
 }
