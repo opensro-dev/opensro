@@ -611,6 +611,9 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		state.mover.StopInPlace(nowMs)
 		return nil
 	}
+	if out, handled := rt.advanceVehicleAttack(key, state, nowMs); handled {
+		return out
+	}
 	if facts.admitted {
 		if state.awaitingTrader && rt.transportStillSeparated(key, state, nowMs) && rt.TransportReviveRecovery {
 			return nil

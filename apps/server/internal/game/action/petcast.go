@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -27,6 +28,22 @@ Port-only echoes are independent casts, not another release of the windup.
 func petCastPrepared(step petCombatStep) bool {
 	return step.state.combat != nil && step.state.combat.castToken != 0 &&
 		!(step.trained != nil && step.trained.penguinRepeat)
+}
+
+/*
+================
+openPetCast
+
+Starts the companion's windup and returns the frame that shows it. The
+native battle action arms the strategy timer before submitting the cast.
+================
+*/
+func (rt *Runtime) openPetCast(step petCombatStep, intent *petCombatIntent, skill enterworld.SkillRow, target uint32) wire.Frame {
+	intent.castToken = atomic.AddUint32(&rt.castTokenCounter, 1)
+	intent.releaseAtMs = step.nowMs + int64(skill.ActionCastingTimeMs) + 1
+	intent.nextAttackMs = step.nowMs + int64(intent.intervalMs)
+	return wire.SkillCastUntargetedFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: step.pet.GID,
+		InstanceToken: intent.castToken, OwnerOrTargetGid: target})
 }
 
 /*

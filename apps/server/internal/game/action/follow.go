@@ -223,6 +223,7 @@ func (rt *Runtime) commitRiddenIntentMovement(character, snapshot *enterworld.Ch
 	if rt.MoveCOS == nil || ride == nil || ride.CurrentHP == 0 || rt.cosMovementBlocked(intent.DivisionID, snapshot) {
 		return OpResult{}
 	}
+	rt.endVehicleAttack(intent.DivisionID, character, ride.GID)
 	key := simulation.WorldKey(intent.DivisionID, character.Name)
 	rt.bindResidentRegion(key, nowMs)
 	request := simulation.MovementRequest{Mode: simulation.MovementAckDestinationMode,
