@@ -109,7 +109,8 @@ func TestStrandedThiefStaysWhenItShould(t *testing.T) {
 		"goods":            {far, func(u *AgentUnit) { u.carriesGoods = true }, false},
 		"transport":        {far, func(u *AgentUnit) { u.transportOut = true }, false},
 		"return scroll":    {far, func(u *AgentUnit) { u.thiefReturning = true }, false},
-		"loot in reach":    {far, func(u *AgentUnit) { u.lootGID = 7 }, false},
+		"loot in reach":    {far, func(u *AgentUnit) { u.lootGID, u.lootUntilMs = 7, now+1 }, false},
+		"loot given up":    {far, func(u *AgentUnit) { u.lootGID, u.lootUntilMs = 7, now }, true},
 		"at a cargo pile":  {far, func(u *AgentUnit) { u.lootHoldUntilMs = now + 1 }, false},
 		"fresh wound":      {far, func(u *AgentUnit) { u.lastAttackedAtMs = now - 1 }, false},
 		"nobody's Thief":   {far, func(u *AgentUnit) { u.HiredBy = "" }, false},
@@ -130,6 +131,61 @@ func TestStrandedThiefStaysWhenItShould(t *testing.T) {
 				t.Fatalf("moved = %v, want %v", moved, tc.moves)
 			}
 		})
+	}
+}
+
+/*
+================
+TestOldLootDoesNotStrandAThief
+
+The world notes loot beside the Thief, then the hirer takes a portal. From
+then on nothing refreshes or clears that note, because a Thief that must
+rejoin is shown no loot. The Thief waits for as long as the walk to the loot
+was allowed to take, then goes.
+================
+*/
+func TestOldLootDoesNotStrandAThief(t *testing.T) {
+	rt, hirer, _ := hiredThief(t, waypointJanganFerry)
+	start := position(stepThief(rt, 2000))
+	const seenAt int64 = 2100
+	rt.NoteLootItem("division", "[AI]Thief_Wisp", 7, offsetPoint(start, 200, 0), true, seenAt)
+	hirer.at = offsetPoint(waypointDonwhangWestGate, -farOut, 0)
+	last := start
+	for now := seenAt + int64(stepMs); now < seenAt+lootGiveUpMs; now += int64(stepMs) {
+		here := position(stepThief(rt, now))
+		if d := WaypointDistance(last, here); d > EscortTeleportDistance {
+			t.Fatalf("the Thief left its loot %d ms after seeing it", now-seenAt)
+		}
+		last = here
+	}
+	if d := WaypointDistance(position(stepThief(rt, seenAt+lootGiveUpMs)), hirer.at); d > farOut+thiefRegroupGain {
+		t.Fatalf("with the loot given up the Thief is still %.0f units behind", d)
+	}
+}
+
+/*
+================
+TestThiefAlwaysLeavesTheDen
+
+The Den has no road out: whatever else an empty Thief is doing, staying
+there would lose its hirer for good.
+================
+*/
+func TestThiefAlwaysLeavesTheDen(t *testing.T) {
+	for name, change := range map[string]func(u *AgentUnit){
+		"transport":     func(u *AgentUnit) { u.transportOut = true },
+		"return scroll": func(u *AgentUnit) { u.thiefReturning = true },
+		"fresh wound":   func(u *AgentUnit) { u.lastAttackedAtMs = 1999 },
+	} {
+		rt, _, wisp := hiredThief(t, waypointJanganFerry)
+		rt.mu.Lock()
+		change(wisp)
+		rt.regroupThiefLocked(wisp, waypointJanganFerry, 2000)
+		_, inTown := rt.placeAtLocked(position(wisp))
+		rt.mu.Unlock()
+		if inTown {
+			t.Errorf("%s: the Thief stayed in the Den", name)
+		}
 	}
 }
 

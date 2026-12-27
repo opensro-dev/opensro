@@ -71,7 +71,12 @@ func (u *AgentUnit) mayRegroup(nowMs int64) bool {
 	if u.HiredBy == "" || nowMs < u.regroupAtMs {
 		return false
 	}
-	if u.transportOut || u.thiefReturning || u.lootGID != 0 || nowMs < u.lootHoldUntilMs {
+	if u.transportOut || u.thiefReturning || nowMs < u.lootHoldUntilMs {
+		return false
+	}
+	// The world stops looking for loot while the Thief must rejoin, so an
+	// old target stays on record: it counts only until its walk gives up.
+	if u.lootGID != 0 && nowMs < u.lootUntilMs {
 		return false
 	}
 	return u.lastAttackedAtMs == 0 || nowMs-u.lastAttackedAtMs >= thiefRegroupCalmMs
