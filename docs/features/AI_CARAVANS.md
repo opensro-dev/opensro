@@ -380,8 +380,12 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   Anyone on a run, mustering, escorting or hired is not offered.
 - **Followers** (escorts, grand-caravan members, hired Hunters and Thieves) roam 15-50m around their
   leader, run straight after it past 120m (and stop fighting to do so), and are teleported beside it
-  past 200m or when a catch-up makes no progress for 10s. A Trader waits while a follower within 120m
+  past 150m or when a catch-up makes no progress for 10s. A Trader waits while a follower within 120m
   fights or one 120-200m back catches up.
+- **Hired Thieves** are never put beside their hirer. They leave the Den at the town gate nearest to it and
+  run from there. When the hirer then portals away, an empty Thief moves to another gate if that saves it
+  at least 150m, and it runs at 105 (a Hunter's speed) until it is back. A Thief with goods, a transport or
+  loot in reach, on a return scroll or hit in the last 10s stays where it is (`thieffollow.go`).
 - **Following Traders** keep their own spot 5m from the leader (the angle comes from the name, so two
   never share one), do not stroll, and never teleport: they run until they are back in the spot. They
   walk the leader's footsteps (one every 3m, the last 400), so they go around the railings and walls
@@ -494,7 +498,7 @@ published client tree of `opensro-arena-main-sync` (`SRO_GENERATED_ROOT`), live 
 | 3 | Idle agents read as available: no job suit, "[Hunter for hire]" row under the name | browser |
 | 4 | Specialty shop talk lists Hunters and Traders only, Thief Den buyer lists Thieves only, rows readable | talk window |
 | 5 | Hiring charges the fee (+ goods), agent appears beside the player, greets in chat, joins the party | browser, gold, party list |
-| 6 | Hired Hunter roams around the player, runs after past 120m, teleports past 200m | `/MOVETOUSER`-free walking, logs |
+| 6 | Hired Hunter roams around the player, runs after past 120m, teleports past 150m | `/MOVETOUSER`-free walking, logs |
 | 7 | Two hired Traders: first in party leads, `!leed` hands the lead to the player | browser, `!caravans` |
 | 8 | Run end in another town pays the Trader's sale; `!dismiss` returns goods cost | gold, chat notices |
 | 9 | Grand caravan musters and departs (`!grandcaravan` for GM) | chat, world map |

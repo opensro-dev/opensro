@@ -364,6 +364,7 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 		r.mu.Unlock()
 		return mustRejoin
 	}
+	unit.transportOut = obs.COSMaxHP > 0
 	if obs.COSMaxHP <= 0 {
 		unit.transportHPPercent = FullHPPercent
 	} else {

@@ -455,18 +455,11 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	if unit.Role == RoleTrader {
 		return r.stepTraderFollowLocked(unit, leader, leaderUnit, nowMs)
 	}
-	// A Thief never teleports onto a player: if its leader has left the closed
-	// Thief Den enclave, the Thief exits from the nearest town's outer gate road
-	// and runs down the highway on foot.
+	// A Thief never teleports onto a player: it starts from a town's outer
+	// gate road and runs from there (thieffollow.go).
 	if unit.Role == RoleThief {
-		if !unit.carriesGoods {
-			if place, inPlace := r.placeAtLocked(position(unit)); inPlace && place == TownThiefDen {
-				if lPlace, lIn := r.placeAtLocked(leader); !lIn || lPlace != TownThiefDen {
-					unit.place(r.nearestTownOutskirtsLocked(leader), nowMs)
-					unit.catchingUp, unit.escortMoving, unit.roamAtMs = true, false, 0
-				}
-			}
-		}
+		r.regroupThiefLocked(unit, leader, nowMs)
+		dist = WaypointDistance(position(unit), leader)
 	} else if !unit.carriesGoods && (dist > EscortTeleportDistance || (unit.catchingUp && unit.noteProgress(nowMs) >= followStuckMs)) {
 		angle := escortFormationAngle(unit.Name)
 		unit.place(offsetPoint(leader, 28*math.Cos(angle), 28*math.Sin(angle)), nowMs)
@@ -490,7 +483,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 			if leaderUnit == nil && dist > 320 {
 				follow = &leader
 			}
-			r.moveLocked(unit, leader, stepDistanceFor(unit))
+			r.moveLocked(unit, leader, unit.catchUpStep())
 		}
 		unit.noteProgress(nowMs)
 		return follow

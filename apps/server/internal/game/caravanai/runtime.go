@@ -99,7 +99,8 @@ type AgentUnit struct {
 	Vengeance string
 	// Walking is set while the agent strolls (published as walk mode).
 	Walking bool
-	// EscortPace is the reduced run speed on the last approach to a moving flank.
+	// EscortPace overrides the published run speed for one step: slower on the
+	// last approach to a moving flank, faster while a hired Thief catches up.
 	EscortPace float32
 	// nextRemoteAtMs is the earliest time the next remote decision may be
 	// asked for this agent.
@@ -143,6 +144,11 @@ type AgentUnit struct {
 	// denArrivedAtMs (thiefcargo.go).
 	carriesGoods   bool
 	thiefReturning bool
+	// transportOut: the world reports a summoned transport beside the
+	// agent; regroupAtMs is a hired Thief's next look for a nearer town
+	// gate (thieffollow.go).
+	transportOut   bool
+	regroupAtMs    int64
 	denCargo       bool
 	denArrivedAtMs int64
 	// lastAction is the decision the last step applied (!caravandebug).
