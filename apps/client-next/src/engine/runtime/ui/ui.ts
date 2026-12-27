@@ -106,12 +106,7 @@ import {
 	SPIRIT_SOCKET_RECT
 } from "@/engine/foundation/gameplay/spirit-skills";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
-import {
-	FRIEND_LIST_LIMIT,
-	FRIEND_NAME_LIMIT,
-	friendAddPrefill,
-	friendNameOrder
-} from "@/engine/foundation/gameplay/friends";
+import { FRIEND_NAME_LIMIT, friendAddPrefill } from "@/engine/foundation/gameplay/friends";
 import {
 	GROUP_LETTER_GUILD,
 	GROUP_LETTER_UNION,
