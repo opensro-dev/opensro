@@ -11,6 +11,8 @@ server's guide events.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
+
 export const GUIDE_WIDTH = 420;
 export const GUIDE_HEIGHT = 452;
 export const GUIDE_INDEX_ROWS = 11;
@@ -26,6 +28,8 @@ const BAND_BOTTOM = 435;
 const PAGE_STEP = 100;
 const WHEEL_STEP = 30;
 
+// The index's scroll bar: its arrows and its thumb.
+const INDEX_SCROLL = verticalScrollIds( "guide-index" );
 const ARTICLE_PREFIX = "guide-article:";
 const GROUP_PREFIX = "guide-group:";
 const TAB_PREFIX = "guide-tab:";
@@ -136,8 +140,8 @@ export function createGameGuideHud() {
 			else if ( id.startsWith( GROUP_PREFIX ) ) chooseGroup( Number( id.slice( GROUP_PREFIX.length ) ) );
 			else if ( id.startsWith( TAB_PREFIX ) ) chooseTab( id.slice( TAB_PREFIX.length ) );
 			else if ( id === "guide-sidebar" ) indexOpen = !indexOpen;
-			else if ( id === "guide-index-down" ) indexScroll++;
-			else if ( id === "guide-index-up" ) indexScroll = Math.max( 0, indexScroll - 1 );
+			else if ( id === INDEX_SCROLL.down ) indexScroll++;
+			else if ( id === INDEX_SCROLL.up ) indexScroll = Math.max( 0, indexScroll - 1 );
 			else if ( id === "guide-down" ) scroll += PAGE_STEP;
 			else if ( id === "guide-up" ) scroll = Math.max( 0, scroll - PAGE_STEP );
 			else return false;
@@ -151,7 +155,7 @@ export function createGameGuideHud() {
 		================
 		*/
 		drag( id: string | null, [dx, dy]: Point, screen: Point ): boolean {
-			if ( id === "guide-index-thumb" ) {
+			if ( id === INDEX_SCROLL.thumb ) {
 				indexScroll = clamp( indexScroll + dy * indexMax / GUIDE_INDEX_TRACK, indexMax );
 			} else if ( id === "guide-thumb" && thumbTravel > 0 ) {
 				scroll = clamp( scroll + dy * scrollMax / thumbTravel, scrollMax );

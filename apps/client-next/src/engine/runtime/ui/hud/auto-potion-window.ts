@@ -12,6 +12,7 @@ auto-potion-hud.ts owns the draft and the clicks.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
@@ -159,11 +160,12 @@ function drawOpenList(
 		frame.hover,
 		frame.pressed
 	);
-	const spent = first === 0 ? "-up" : first === last ? "-down" : "";
+	const ids = verticalScrollIds( POTION_COMBO_ID );
+	const spent = first === 0 ? ids.up : first === last ? ids.down : "";
 	frame.paths.push( ...scroll.paths );
 	frame.quads.push( ...scroll.quads );
 	frame.controls.push(
-		...scroll.controls.map( c => ({ ...c, disabled: spent !== "" && c.id.endsWith( spent ) }) )
+		...scroll.controls.map( c => ({ ...c, disabled: c.id === spent }) )
 	);
 }
 

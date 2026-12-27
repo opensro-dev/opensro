@@ -10,6 +10,7 @@ auto-potion-window.ts draws from it.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiControl } from "@/engine/contracts/ui";
 import {
@@ -24,6 +25,8 @@ import {
 import type { createCompanionPotions } from "./companion-potions";
 
 export const POTION_COMBO_ID = "potion-combo";
+// The open drop-down's scroll bar: its arrows and its thumb.
+const COMBO_SCROLL = verticalScrollIds( POTION_COMBO_ID );
 // The open list shows four of its rows, so the ten keys scroll by six.
 export const POTION_LIST_ROWS = 4;
 
@@ -211,8 +214,8 @@ export function createAutoPotionHud( { companion, saved, send }: AutoPotionDeps 
 		if ( id.startsWith( COMBO_PREFIX ) ) {
 			combo = combo === id ? "" : id;
 			comboOffset = 0;
-		} else if ( id === POTION_COMBO_ID + "-up" ) comboOffset = clampOffset( comboOffset - 1 );
-		else if ( id === POTION_COMBO_ID + "-down" ) comboOffset = clampOffset( comboOffset + 1 );
+		} else if ( id === COMBO_SCROLL.up ) comboOffset = clampOffset( comboOffset - 1 );
+		else if ( id === COMBO_SCROLL.down ) comboOffset = clampOffset( comboOffset + 1 );
 		else if ( id.startsWith( CHOICE_PREFIX ) ) choose( id.slice( CHOICE_PREFIX.length ).split( ":" ) );
 		else return null;
 		return "handled";
@@ -302,7 +305,7 @@ export function createAutoPotionHud( { companion, saved, send }: AutoPotionDeps 
 		================
 		*/
 		drag( id: string, dy: number, controls: readonly UiControl[] ): boolean {
-			if ( id !== POTION_COMBO_ID + "-thumb" || !combo ) return false;
+			if ( id !== COMBO_SCROLL.thumb || !combo ) return false;
 			if ( !controls.some( c => c.id === id && !c.disabled ) ) return false;
 			comboOffset = clampOffset( comboOffset + dy / DRAG_PER_ROW );
 			return true;

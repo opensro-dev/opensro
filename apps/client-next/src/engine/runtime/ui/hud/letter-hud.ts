@@ -48,6 +48,7 @@ import {
 import { type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { V1696_MAIL_VISIBLE_ROWS } from "./v1696-community-window";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./community-count";
@@ -70,6 +71,9 @@ const V1696_NOTE_TAB = 5;
 // scrolls exactly as the Friends list scrolls (23-pixel rows, 224 track).
 const FRIEND_ROW_STEP = 23;
 const FRIEND_SCROLL_TRACK = 224;
+// The mailbox's and the picker's scroll bars.
+const LIST_SCROLL = verticalScrollIds( "letter" );
+const PICKER_SCROLL = verticalScrollIds( "letter-picker" );
 
 /*
 ================
@@ -317,8 +321,8 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			const byTime = id === "letter-sort-time";
 			state.letterSortDescending = state.letterSortByTime === byTime ? !state.letterSortDescending : false;
 			state.letterSortByTime = byTime;
-		} else if ( id === "letter-up" ) state.letterOffset = Math.max( 0, state.letterOffset - 1 );
-		else if ( id === "letter-down" ) state.letterOffset++;
+		} else if ( id === LIST_SCROLL.up ) state.letterOffset = Math.max( 0, state.letterOffset - 1 );
+		else if ( id === LIST_SCROLL.down ) state.letterOffset++;
 		else if ( id === "letter-guild" || id === "letter-union" ) {
 			// 607AA0/607B10: the command opens its picker on the list,
 			// freshly populated - re-clicking re-reads the roster.
@@ -349,8 +353,8 @@ export function createLetterHud( deps: LetterHudDeps ) {
 				state.letterPicker = { ...state.letterPicker, byName: !state.letterPicker.byName };
 				state.letterPickerOffset = 0;
 			}
-		} else if ( id === "letter-picker-up" ) state.letterPickerOffset = Math.max( 0, state.letterPickerOffset - 1 );
-		else if ( id === "letter-picker-down" ) state.letterPickerOffset++;
+		} else if ( id === PICKER_SCROLL.up ) state.letterPickerOffset = Math.max( 0, state.letterPickerOffset - 1 );
+		else if ( id === PICKER_SCROLL.down ) state.letterPickerOffset++;
 		else if ( id === "letter-write" || id === "letter-read-reply" ) {
 			const reading = letters && letters.reading >= 0 ? rows[letters.reading] : undefined;
 			// The window keeps its mode while the picker stands (607A10

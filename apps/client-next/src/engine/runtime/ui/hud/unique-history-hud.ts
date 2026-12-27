@@ -17,10 +17,14 @@ draw-operation loop.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UniqueHistoryFeed } from "@/engine/contracts/unique-history";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+
+// The list's scroll bar: its arrows and its thumb.
+const SCROLL = verticalScrollIds( "unique-history-scroll" );
 
 /*
 ================
@@ -94,8 +98,8 @@ id is this window's.
 ================
 		*/
 		click( id: string ): boolean {
-			if ( id === "unique-history-scroll-up" || id === "unique-history-scroll-down" ) {
-				scroll( id === "unique-history-scroll-up" ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
+			if ( id === SCROLL.up || id === SCROLL.down ) {
+				scroll( id === SCROLL.up ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
 				return true;
 			}
 			return false;
@@ -117,7 +121,7 @@ geometry the last frame drew. True when the event was the list's
 				scroll( Math.sign( event.delta ?? 0 ), drawnList.total, drawnList.page );
 				return true;
 			}
-			if ( event.id === "unique-history-scroll-thumb" && drawnList ) {
+			if ( event.id === SCROLL.thumb && drawnList ) {
 				if ( event.kind === "drag" ) dragThumb( event.dy ?? 0, drawnList.total, drawnList.page );
 				return true;
 			}

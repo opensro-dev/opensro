@@ -10,6 +10,7 @@ option-window-v1696.ts. The video page has its own file.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage, nativeImagePrefix, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { AUDIO_SLIDER_MAX, audioLevelText, audioSliderPosition } from "@/engine/foundation/audio/volume-control";
@@ -504,10 +505,9 @@ Its arrows are named by their step, and each is off at its end of the list.
 */
 function drawGameScrollbar( { frame, view }: OptionPage, group: 0 | 1, bounds: UiRect, count: number ) {
 	const at = view.gameScroll[group]!, first = Math.round( at ) * COLUMNS;
-	const prefix = "option-scroll:" + group;
+	const prefix = "option-scroll:" + group, ids = verticalScrollIds( prefix );
 	// Match the whole action. The second list's own ID also ends in :1.
-	const arrow = ( id: string | null ) =>
-		id === prefix + ":-1" ? prefix + "-up" : id === prefix + ":1" ? prefix + "-down" : id;
+	const arrow = ( id: string | null ) => id === prefix + ":-1" ? ids.up : id === prefix + ":1" ? ids.down : id;
 	const scroll = chatScrollbar(
 		prefix,
 		optionListTrack( bounds, ...PLATE_INSET ),
@@ -522,9 +522,9 @@ function drawGameScrollbar( { frame, view }: OptionPage, group: 0 | 1, bounds: U
 	frame.paths.push( ...scroll.paths );
 	frame.quads.push( ...scroll.quads );
 	for ( const control of scroll.controls ) {
-		const up = control.id.endsWith( "-up" ), down = control.id.endsWith( "-down" );
+		const up = control.id === ids.up, down = control.id === ids.down;
 		const atEnd = first + GAME_LINES * COLUMNS >= count;
-		const id = control.id.replace( "-up", ":-1" ).replace( "-down", ":1" );
+		const id = up ? prefix + ":-1" : down ? prefix + ":1" : control.id;
 		frame.controls.push( { ...control, id, disabled: up ? first === 0 : down && atEnd } );
 	}
 }
