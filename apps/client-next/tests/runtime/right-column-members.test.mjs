@@ -22,6 +22,10 @@ every case, which holds only when the HUD hands the tracker the column.
 On the v1.150 skin with an icon in the row the order is the owner's
 picture (2026-12-12): gauge, icon row, tracker, then the bar.
 
+The event gauges under the minimap (the Christmas gauge, the Server
+Mission gauge under it) are members too: the v1.696 stack started on its
+own line whatever stood there, so its icons covered them.
+
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
@@ -79,6 +83,32 @@ const MEMBER_IDS = {
 	academy: "academy-open",
 	quest: "quest-info-icon"
 };
+// The gauge cases: the Christmas gauge open or closed to its icon, with
+// and without the Server Mission gauge under it.
+const GAUGES = [
+	{ christmas: true, closed: false, mission: false },
+	{ christmas: false, closed: false, mission: true },
+	{ christmas: true, closed: false, mission: true },
+	{ christmas: true, closed: true, mission: true }
+];
+const GAUGE_CASES = GAUGES.flatMap( gauges => [ { ...gauges, barAway: false }, { ...gauges, barAway: true } ] );
+const NO_GAUGES = { christmas: false, closed: false, mission: false };
+// A drag that takes the extended bar out of the column.
+const BAR_AWAY = /** @type {const} */ ({ kind: "drag", id: "ext-drag", dx: -400, dy: 120 });
+const CHRISTMAS_GAUGE = { id: 1, count: 2000, goal: 2008 };
+const CHRISTMAS_CLOSE_ID = "server-event-close";
+// The Christmas gauge's box around its close button (server-event-hud.ts
+// SNOW, FRAME and CLOSE): left and top of the button, width and height.
+const CHRISTMAS_BOX = [ -106, -5, 122, 24 ];
+// The gauges' controls: the closed Christmas gauge's icon and the Server
+// Mission gauge's three parts.
+const GAUGE_IDS = {
+	christmasIcon: "server-event-open",
+	globe: "server-mission-globe",
+	mission: "server-mission-gauge",
+	missionClose: "server-mission-close"
+};
+const MISSION_HOURS_MS = 24 * 3_600_000;
 
 /*
 ================
@@ -204,6 +234,69 @@ function settle( f, now, last = undefined ) {
 
 /*
 ================
+serverMission
+
+A running mission as the server syncs it, so its gauge has a line.
+================
+*/
+function serverMission() {
+	const now = Date.now();
+	const mission = {
+		instance: 1,
+		name: "Test Mission",
+		description: "",
+		status: "active",
+		progress: 2,
+		target: 3,
+		startedAtMs: now,
+		expiresAtMs: now + MISSION_HOURS_MS,
+		endedAtMs: 0,
+		cooldownUntilMs: 0,
+		unit: ""
+	};
+	return { generation: 1, revision: 1, serverNowMs: now, mission, previous: null, events: [] };
+}
+
+/*
+================
+gaugeMembers
+
+The drawn gauges' rects by name.
+================
+*/
+function gaugeMembers( controls ) {
+	const members = {};
+	for ( const [name, id] of Object.entries( GAUGE_IDS ) ) {
+		const rect = controls.find( c => c.id === id )?.rect;
+		if ( rect ) members[name] = rect;
+	}
+	const close = controls.find( c => c.id === CHRISTMAS_CLOSE_ID )?.rect;
+	if ( close ) {
+		const [dx, dy, width, height] = CHRISTMAS_BOX;
+		members.christmas = [ close[0] + dx, close[1] + dy, width, height ];
+	}
+	return members;
+}
+
+/*
+================
+assertApart
+
+No two of the members touch.
+================
+*/
+function assertApart( members, label ) {
+	const names = Object.keys( members );
+	for ( let i = 0; i < names.length; i++ ) {
+		for ( const b of names.slice( i + 1 ) ) {
+			const a = names[i];
+			assert.ok( !overlaps( members[a], members[b] ), `${label}: ${a} ${members[a]} x ${b} ${members[b]}` );
+		}
+	}
+}
+
+/*
+================
 drawColumn
 
 Draws the HUD with every member up and returns the members' rects, the
@@ -211,7 +304,7 @@ first tracker fold button and the tracker's height (its fold pitch per
 tracked quest).
 ================
 */
-function drawColumn( width, height, v1696, row ) {
+function drawColumn( width, height, v1696, row, gauges = NO_GAUGES, barAway = false ) {
 	const extensions = { clientRevision: CLIENT_REVISION, mallNoticeStorage: closedNoticeStorage( FIXTURE_CHARACTER ) };
 	const f = uiFixture( undefined, undefined, undefined, undefined, undefined, undefined, undefined, extensions, {
 		[DUEL_ART_PATH]: DUEL_ART,
@@ -226,6 +319,8 @@ function drawColumn( width, height, v1696, row ) {
 		f.state.height = height;
 		if ( row.macro ) Object.assign( f.state.gameplay, { sroMacro: defaultMacroSettings() } );
 		if ( row.duel ) Object.assign( f.state.gameplay, { pvpQueue: true } );
+		if ( gauges.christmas ) Object.assign( f.state.gameplay, { serverEventGauge: CHRISTMAS_GAUGE } );
+		if ( gauges.mission ) Object.assign( f.state.gameplay, { serverMission: serverMission() } );
 		const progression = { ...(f.state.gameplay.progression ?? {}), level: LEVEL_BEFORE };
 		Object.assign( f.state.gameplay, {
 			progression,
@@ -237,6 +332,8 @@ function drawColumn( width, height, v1696, row ) {
 		// The headed tracker starts hidden: the quest list's switch shows it,
 		// once the HUD has built the quest list from its layouts.
 		f.ui.event( { kind: "activate", id: "quest-tracker-shown" } );
+		if ( barAway ) f.ui.event( BAR_AWAY );
+		if ( gauges.closed ) f.ui.event( { kind: "activate", id: CHRISTMAS_CLOSE_ID } );
 		f.state.gameplay = { ...f.state.gameplay, progression: { ...progression, level: LEVEL_AFTER } };
 		const { view } = settle( f, first.now, first.view );
 		assert.ok( view, "the HUD drew" );
@@ -249,7 +346,7 @@ function drawColumn( width, height, v1696, row ) {
 		const folds = view.controls.filter( c => c.id.startsWith( "quest-tracker-fold:" ) ).map( c => c.rect );
 		const header = view.controls.find( c => c.id === TRACKER_HEADER_ID )?.rect;
 		assert.ok( !view.controls.some( c => c.id === MALL_NOTICE_CLOSE ), "the mall notice stays closed" );
-		return { members, folds, header };
+		return { members, folds, header, gauges: gaugeMembers( view.controls ) };
 	} finally {
 		f.dispose();
 	}
@@ -271,16 +368,7 @@ for ( const [width, height] of SIZES ) {
 					const centres = new Set( icons.map( name => members[name][1] + members[name][3] / 2 ) );
 					assert.equal( centres.size, 1, `${label}: ${icons.map( name => name + " " + members[name] )}` );
 				}
-				const names = Object.keys( members );
-				for ( let i = 0; i < names.length; i++ ) {
-					for ( let j = i + 1; j < names.length; j++ ) {
-						const [a, b] = [ names[i], names[j] ];
-						assert.ok(
-							!overlaps( members[a], members[b] ),
-							`${label}: ${a} ${members[a]} x ${b} ${members[b]}`
-						);
-					}
-				}
+				assertApart( members, label );
 				assert.equal( folds.length, TRACKED_QUESTS.length, `${label}: the tracker draws` );
 				if ( !v1696 && (row.macro || row.duel) ) {
 					assert.ok( header, `${label}: the tracker's header draws` );
@@ -308,6 +396,33 @@ for ( const [width, height] of SIZES ) {
 				offsets.add( `${folds[0][0] - tx},${folds[0][1] - ty}` );
 			}
 			assert.equal( offsets.size, 1, `the tracker stands where the column puts it: ${[ ...offsets ]}` );
+		});
+	}
+}
+
+for ( const v1696 of [ false, true ] ) {
+	for ( const { barAway, ...shown } of GAUGE_CASES ) {
+		const label = `barAway=${barAway} christmas=${shown.christmas} closed=${shown.closed} mission=${shown.mission}`;
+		test(`v1696=${v1696} ${label}: no icon and no bar covers the event gauges`, () => {
+			for ( const [width, height] of SIZES ) {
+				const { members, gauges } = drawColumn(
+					width,
+					height,
+					v1696,
+					{ macro: true, duel: true },
+					shown,
+					barAway
+				);
+				assert.equal( !!gauges.christmas, shown.christmas && !shown.closed, "the Christmas gauge" );
+				assert.equal( !!gauges.christmasIcon, shown.closed, "its closed icon" );
+				assert.equal( !!(gauges.globe && gauges.mission), shown.mission, "the Server Mission gauge" );
+				assert.ok( members.duel && members.macro && members.bar, "the icons and the bar draw" );
+				const inColumn = members.bar[0] + members.bar[2] > width - 100;
+				assert.equal( inColumn, !barAway, `the bar: ${members.bar}` );
+				for ( const [name, rect] of Object.entries( gauges ) ) {
+					assertApart( { ...members, [name]: rect }, `${width}` );
+				}
+			}
 		});
 	}
 }

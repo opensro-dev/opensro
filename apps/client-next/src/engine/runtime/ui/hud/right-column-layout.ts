@@ -29,8 +29,9 @@ overlaps), and the tracker steps below every member it would cover
 (questTrackerPlacement), as it does below any window.
 
 The v1.696 skin stacks its guide icons in rows (guide-icons-hud.ts
-slot()); that stack starts under the bar when the bar stands in its
-band (stackTop).
+slot()); that stack starts under the gauges that stand, and under the
+bar when the bar stands in its band (stackTop). The bar's default spot
+hangs under those gauges too, so its second bar never covers them.
 
 Every function here is pure: the caller hands in the gauge slot's bottom
 (serverEventLayout under the minimap) and the members' sizes, so the
