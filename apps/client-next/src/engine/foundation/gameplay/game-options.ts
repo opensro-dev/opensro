@@ -15,6 +15,12 @@ v1.150 catalogue cannot resolve (ui.ts hudCopy carries the text).
 ===========================================================================
 */
 
+// The Game page draws each list as three lines of two checkboxes.
+const GAME_OPTION_COLUMNS = 2;
+const GAME_OPTION_LINES = 3;
+// The list that also holds the beginner's mark.
+const BEGINNER_GROUP = 0;
+
 // The title rows postdate the first saved records: a stored record
 // without them validates with their defaults, so a player's saved
 // choices survive the rows arriving (#3502 slice 2). Every other row
@@ -69,6 +75,31 @@ export function gameOptionRows() {
 	] as const;
 }
 export type GameOption = ReturnType<typeof gameOptionRows>[number][0];
+
+/*
+================
+gameOptionScrollSteps
+
+How far one Game list scrolls, in lines: until its last checkbox shows. The
+left list also holds the beginner's mark, which is no stored option.
+================
+*/
+export function gameOptionScrollSteps( group: number ): number {
+	const boxes = gameOptionRows().filter( row => row[4] === group ).length + (group === BEGINNER_GROUP ? 1 : 0);
+	return Math.max( 0, Math.ceil( boxes / GAME_OPTION_COLUMNS ) - GAME_OPTION_LINES );
+}
+
+/*
+================
+gameOptionScroll
+
+A list's asked-for place, kept between its first and its last line.
+================
+*/
+export function gameOptionScroll( group: number, line: number ): number {
+	return Math.max( 0, Math.min( gameOptionScrollSteps( group ), line ) );
+}
+
 export type GameOptions = Readonly<Record<GameOption, boolean>>;
 
 /*
