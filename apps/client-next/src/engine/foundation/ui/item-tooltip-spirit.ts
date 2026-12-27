@@ -36,8 +36,7 @@ const FAILURE_KEYS = [
 // Port key -> its English text (port-copy.ts portCopyTables).
 export const SPIRIT_ITEM_COPY = {
 	SN_ITEM_MALL_NASRUN_EXTENSION_TT_DESC:
-		"<sml2>Adds 7 days to the awakening of a Devil's Spirit, up to 28 days from now.<br>" +
-		"Drop it on an awakened Spirit in your bag. Take a worn one off first.</sml2>",
+		"<sml2>Adds 7 days to the awakening of a Devil's Spirit, up to 28 days from now.<br>Drop it on an awakened Spirit in your bag. Take a worn one off first.</sml2>",
 	UIIT_PORT_SPIRIT_ALCHEMY_USE: "Use it in the alchemy window, on a Devil's Spirit in your bag.",
 	UIIT_PORT_SPIRIT_STONE_FAILURE: "It works 50% of the time. The stone is used up either way.",
 	UIIT_PORT_SPIRIT_JEWEL_FAILURE:
