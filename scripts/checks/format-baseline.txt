@@ -2,8 +2,6 @@
 # format a file, then delete its line. See scripts/checks/check_formatting.mjs.
 apps/client-next/src/engine/foundation/rendering/star-construction.ts
 scripts/build/char/avatarVisualOverrides.mjs
-scripts/build/char/materialVariants.mjs
-scripts/build/world/assets/environment/environmentTracks.mjs
 scripts/build/world/assets/environment/readEnvironmentIfo.mjs
 scripts/build/world/assets/index.mjs
 scripts/build/world/index.mjs

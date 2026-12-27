@@ -456,15 +456,16 @@ const RELEASE_REFUSED = { opcode: RELEASE_RESULT, payload: Uint8Array.of( 2, 1 )
 ================
 serviceFixture
 
-NPC 7 selected and its window open and acknowledged.
+NPC 7 selected and its window open; once acknowledged, the window's lock
+keeps the NPC selected.
 ================
 */
-function serviceFixture( service ) {
+function serviceFixture( service, acknowledged = true ) {
 	const f = fixture();
 	f.select();
 	f.grant( NPC_GID, service.word );
 	f.game.command( { kind: service.open, gid: NPC_GID }, 2, f.entity );
-	f.game.receive( { opcode: SERVICE_RESULT, payload: Uint8Array.of( 1, ...service.lock ) }, 3 );
+	if ( acknowledged ) f.game.receive( { opcode: SERVICE_RESULT, payload: Uint8Array.of( 1, ...service.lock ) }, 3 );
 	const opened = f.sent.length;
 	return {
 		...f,
@@ -478,7 +479,8 @@ function serviceFixture( service ) {
 
 test("a window closed after its NPC's target went away still releases the NPC", () => {
 	// BR-261223-1713-6D27: the X forgot the NPC, so the shop's own close sent
-	// nothing and the server refused every walk from then on.
+	// nothing and the server refused every walk from then on. The target can
+	// still go before the acknowledgement locks it.
 	const away = {
 		"the target window's X": f => f.dismiss(),
 		"a self selection": f => f.choose( 1, "local-player" ),
@@ -496,7 +498,7 @@ test("a window closed after its NPC's target went away still releases the NPC", 
 	};
 	for ( const service of SERVICES ) {
 		for ( const [name, leave] of Object.entries( away ) ) {
-			const f = serviceFixture( service );
+			const f = serviceFixture( service, false );
 			try {
 				leave( f );
 				assert.deepEqual( f.releases(), [], `${service.name}, ${name}: the open window stays usable` );
@@ -509,9 +511,37 @@ test("a window closed after its NPC's target went away still releases the NPC", 
 	}
 });
 
+test("an open NPC window keeps its NPC when something else is clicked", () => {
+	// The pet's portrait took the target from an open shop, which then showed
+	// every tab and sold nothing.
+	const clicks = {
+		"the pet's portrait": f => f.choose( 9, "cos" ),
+		"the own portrait": f => f.choose( 1, "local-player" ),
+		"another NPC": f => f.choose( 8 ),
+		"the target window's X": f => f.dismiss()
+	};
+	for ( const service of SERVICES ) {
+		for ( const [name, click] of Object.entries( clicks ) ) {
+			const f = serviceFixture( service );
+			try {
+				const before = f.sent.length;
+				click( f );
+				assert.equal( f.snapshot().target, NPC_GID, `${service.name}, ${name}` );
+				assert.equal( f.sent.length, before, `${service.name}, ${name}: the server keeps its selection` );
+				f.close();
+				f.game.receive( RELEASED, 6 );
+				f.choose( 9, "cos" );
+				assert.equal( f.snapshot().target, 9, `${service.name}, ${name}: a closed window lets go` );
+			} finally {
+				f.game.dispose();
+			}
+		}
+	}
+});
+
 test("a select refused before the window closes leaves the NPC to release", () => {
 	for ( const service of SERVICES ) {
-		const f = serviceFixture( service );
+		const f = serviceFixture( service, false );
 		try {
 			f.choose( 8 );
 			f.game.receive( SELECT_REFUSED, 5 );
@@ -528,7 +558,7 @@ test("a select refused before the window closes leaves the NPC to release", () =
 test("a newer selection survives the closed window's release and its refusal", () => {
 	for ( const service of SERVICES ) {
 		for ( const grantedFirst of [ true, false ] ) {
-			const f = serviceFixture( service );
+			const f = serviceFixture( service, false );
 			try {
 				f.choose( 8 );
 				if ( !grantedFirst ) f.close();

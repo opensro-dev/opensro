@@ -32,7 +32,6 @@ package action
 import (
 	"opensro.online/server/internal/game/companion"
 	"strings"
-	"sync/atomic"
 
 	log "github.com/sirupsen/logrus"
 
@@ -80,6 +79,10 @@ type petCombatIntent struct {
 	// ordered marks a fight its owner ordered (orderPetAttack): one that
 	// cannot be carried out answers the owner (yieldPetBattle).
 	ordered bool
+	// ridden marks a vehicle's fight under its rider (vehicleattack.go).
+	ridden bool
+	// approachAtMs is when a ridden vehicle last took a leg to its target.
+	approachAtMs int64
 }
 
 /*
@@ -88,6 +91,7 @@ petAttackRequest
 
 One attack order on one pet: whose, on what, and whether its owner gave it
 (the owner's command or training spell) or a brood mother relayed hers.
+ridden names the vehicle under its rider instead of a pet on foot.
 ================
 */
 type petAttackRequest struct {
@@ -97,6 +101,7 @@ type petAttackRequest struct {
 	nowMs               int64
 	doors               characterDoors
 	relayed             bool
+	ridden              bool
 }
 
 /*
@@ -147,19 +152,18 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 		return OpResult{DiagnosticRefusal: "pet attack: " + reason}
 	}
 	pet := snapshot.CompanionByGID(cosGID)
-	if pet == nil || !pet.Summoned || pet.Mounted || pet.CurrentHP == 0 || targetGID == 0 {
+	if pet == nil || !pet.Summoned || pet.Mounted != order.ridden || pet.CurrentHP == 0 || targetGID == 0 {
 		return refuse("pet not summoned, mounted, dead or no target")
 	}
 	ref, ok := rt.cosReference(pet, snapshot)
-	if !ok || ref.TidWord>>11 != attackPetBand {
+	if !ok || !order.ridden && ref.TidWord>>11 != attackPetBand {
 		return refuse("not an attack pet")
 	}
 	// The native owned-COS command validates a COS target through its owner and
 	// retains the requested object for the AI event. Use the tick's resolver
 	// so a companion GID reaches that same permission and damage path.
-	target, ok := rt.resolvePetCombatTarget(petCombatStep{
-		key: petOwnerKey{division: division}, snapshot: snapshot, pet: pet, ref: ref, nowMs: nowMs,
-	}, targetGID)
+	step := petCombatStep{key: petOwnerKey{division: division}, snapshot: snapshot, pet: pet, ref: ref, nowMs: nowMs}
+	target, ok := rt.resolvePetCombatTarget(step, targetGID)
 	if !ok {
 		// An order on a monster that just died is the normal end of a fight.
 		if ended := rt.petTargetEnded(division, snapshot, targetGID); ended != "" {
@@ -171,20 +175,8 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	if !petAttackBodyAllowed(pet, target.combatTarget) {
 		return refuse("body status forbids the attack")
 	}
-	// A companion's attack is validated through its owner (#2080): the
-	// owner's job state refuses an own-side job bandit at the order, as
-	// it refuses the owner. In a Battle Arena world the arena's check
-	// alone answers, with the COS as the attacker (battlearena_attack.go).
-	if target.monster != nil && rt.companionMonsterRefusal(division, snapshot, pet, *target.monster, nowMs) != 0 {
-		return refuse("monster target not attackable")
-	}
-	if code, arena := rt.battleArenaCompanionRefusal(division, snapshot, pet, target, nowMs); arena && target.monster == nil {
-		if code != 0 {
-			return refuse("arena target not attackable")
-		}
-	} else if target.player != nil && (rt.companionTeamRefusal(snapshot, target.snapshot) != 0 ||
-		rt.playerAttackTargetRefusal(division, snapshot, target.snapshot, nowMs) != 0) {
-		return refuse("player target not attackable")
+	if reason := rt.petTargetRefusal(step, target); reason != "" {
+		return refuse(reason)
 	}
 	state := rt.petSessionFor(division, character.Name, cosGID)
 	if state == nil {
@@ -207,9 +199,12 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	}
 	// The native battle target change keeps the strategy; a new BATTLE
 	// starts with a fresh one. Either way the next strike is due now.
-	intent := &petCombatIntent{target: targetGID, nextAttackMs: nowMs, ordered: !order.relayed}
+	intent := &petCombatIntent{target: targetGID, nextAttackMs: nowMs, ordered: !order.relayed, ridden: order.ridden}
 	if state.combat != nil {
 		intent.intervalMs = state.combat.intervalMs
+	}
+	if order.ridden {
+		intent.nextAttackMs = max(nowMs, state.vehicleReadyAtMs)
 	}
 	rt.cancelPetCombat(petOwnerKey{division: division, name: strings.ToLower(character.Name), gid: cosGID}, state, nowMs)
 	// An owner's order is the owner's word: re-ordering the target a
@@ -227,6 +222,70 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	// Entering BATTLE leaves PICKITEM, which answers a pending pickup.
 	expireCosPickup(state)
 	return OpResult{}
+}
+
+/*
+================
+petTargetRefusal
+
+Why a companion may not attack this target, or "". The attack is validated
+through its owner (#2080): the owner's job state refuses an own-side job
+bandit, as it refuses the owner. In a Battle Arena world the arena's check
+alone answers, with the COS as the attacker (battlearena_attack.go).
+================
+*/
+func (rt *Runtime) petTargetRefusal(step petCombatStep, target petCombatTarget) string {
+	division, snapshot, nowMs := step.key.division, step.snapshot, step.nowMs
+	if target.monster != nil && rt.companionMonsterRefusal(division, snapshot, step.pet, *target.monster, nowMs) != 0 {
+		return "monster target not attackable"
+	}
+	if code, arena := rt.battleArenaCompanionRefusal(division, snapshot, step.pet, target, nowMs); arena && target.monster == nil {
+		if code != 0 {
+			return "arena target not attackable"
+		}
+		return ""
+	}
+	if target.player != nil && (rt.companionTeamRefusal(snapshot, target.snapshot) != 0 ||
+		rt.playerAttackTargetRefusal(division, snapshot, target.snapshot, nowMs) != 0) {
+		return "player target not attackable"
+	}
+	return ""
+}
+
+/*
+================
+petTargetRadius
+
+The body radius of whatever a companion attacks.
+================
+*/
+func (rt *Runtime) petTargetRadius(target petCombatTarget) float64 {
+	if target.cosRef != nil {
+		return target.cosRef.Parameters.BodyRadius
+	}
+	if target.monster != nil {
+		return target.monster.BodyRadius()
+	}
+	radius, valid := rt.deps.CharacterBodyRadius(target.snapshot)
+	if !valid {
+		return 0
+	}
+	return radius
+}
+
+/*
+================
+petStepPose
+
+Where the attacking companion stands: on its own follower, or in its
+rider's world while it is ridden.
+================
+*/
+func (rt *Runtime) petStepPose(step petCombatStep) simulation.Spawn {
+	if step.pet.Mounted {
+		return rt.liveSpawn(simulation.WorldKey(step.key.division, step.snapshot.Name), step.snapshot, step.nowMs)
+	}
+	return step.state.mover.AnyFollower().Position(step.nowMs)
 }
 
 /*
@@ -315,14 +374,7 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 	}
 	owner := rt.liveSpawn(simulation.WorldKey(step.key.division, step.snapshot.Name), step.snapshot, step.nowMs)
 	targetAt := target.at
-	targetRadius := float64(0)
-	if target.cosRef != nil {
-		targetRadius = target.cosRef.Parameters.BodyRadius
-	} else if target.monster != nil {
-		targetRadius = target.monster.BodyRadius()
-	} else if radius, valid := rt.deps.CharacterBodyRadius(target.snapshot); valid {
-		targetRadius = radius
-	}
+	targetRadius := rt.petTargetRadius(target)
 	// INFERENCE: the pet's BATTLE leash is its owner's neighbourhood. A target
 	// that leaves the owner's sector and its neighbours (the same
 	// same-plane adjacent-sector test the native command applies to its position
@@ -401,12 +453,7 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 	}
 	if step.huntTier == 0 && skill.ActionCastingTimeMs != 0 {
 		if intent.castToken == 0 {
-			intent.castToken = atomic.AddUint32(&rt.castTokenCounter, 1)
-			intent.releaseAtMs = step.nowMs + int64(skill.ActionCastingTimeMs) + 1
-			// The native battle action arms the strategy timer before submitting the cast.
-			intent.nextAttackMs = step.nowMs + int64(intent.intervalMs)
-			frame := wire.SkillCastUntargetedFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: step.pet.GID, InstanceToken: intent.castToken, OwnerOrTargetGid: target.gid})
-			cast := []wire.Frame{frame}
+			cast := []wire.Frame{rt.openPetCast(step, intent, skill, target.gid)}
 			if id, ok := rt.petSkillWindupEmote(step); ok {
 				// The owned skill clip plays from the windup; the release may still refuse it.
 				cast = append(cast, wolfEmoteFrame(step.pet.GID, id))
@@ -581,7 +628,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	}
 	plans, planned := rt.planCreatureMonsterImpacts(monsterImpactCaster{division: division,
 		owner: step.snapshot,
-		actor: actor, credit: ownerGID, level: level, from: step.state.mover.AnyFollower().Position(step.nowMs)}, skill, target, formulas, step.nowMs)
+		actor: actor, credit: ownerGID, level: level, from: rt.petStepPose(step)}, skill, target, formulas, step.nowMs)
 	if !planned {
 		return petStrikeResult{}, false
 	}
@@ -669,7 +716,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	}) {
 		return petStrikeResult{}, false
 	}
-	rt.commitSkillHostility(division, step.pet.GID, target.Gid, skill, committed, step.nowMs)
+	rt.commitCompanionHostility(step, target.Gid, skill, committed)
 
 	impacts := make([]wire.SkillCastTargetImpact, 0, len(committed))
 	for index, applied := range committed {
@@ -768,7 +815,7 @@ func (rt *Runtime) petStrikePlayer(step petCombatStep, target combatTarget, skil
 		}) {
 		return petStrikeResult{}, false
 	}
-	from := step.state.mover.AnyFollower().Position(step.nowMs)
+	from := rt.petStepPose(step)
 	if err := rt.planStrikeDisplacement(&hit.strike, actor, from, target.at); err != nil {
 		return petStrikeResult{}, false
 	}

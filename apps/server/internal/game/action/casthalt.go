@@ -31,14 +31,19 @@ import (
 sourceCorrectionFrame
 
 The B2F5 stop of a character standing at spawn: path halt for its own
-client, position correction for its peers.
+client, position correction for its peers. While it rides, the vehicle is
+the mover the clients know, so the frame names the vehicle.
 ================
 */
 func sourceCorrectionFrame(c *enterworld.Character, spawn simulation.Spawn) wire.Frame {
+	mover := enterworld.ObjectIDForCharacter(c)
+	if ride := ridingCOS(c); ride != 0 {
+		mover = ride
+	}
 	return wire.Frame{
 		Opcode: wire.OpObjectSourceCorrection,
 		Payload: wire.ObjectSourceCorrection{
-			Gid: enterworld.ObjectIDForCharacter(c),
+			Gid: mover,
 			Position: wire.Position{
 				RegionID: spawn.RegionID,
 				X:        float32(spawn.X), Y: float32(spawn.Y), Z: float32(spawn.Z),
