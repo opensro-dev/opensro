@@ -397,7 +397,7 @@ export function drawPetGearFilterWindow(
 	rect( [ left, summaryY, innerW, 26 ], CARD_BG );
 	rect( [ left, summaryY, 3, 26 ], JADE );
 	label(
-		tooltipFormat( copy( "UIIT_PORT_PET_FILTER_ACTIVE" ), petGearFilterSummary( filter ) ),
+		tooltipFormat( copy( "UIIT_PORT_PET_FILTER_ACTIVE" ), petGearFilterSummary( filter, copy ) ),
 		[ left + 10, summaryY, innerW - 16, 26 ],
 		WHITE,
 		{ vAlign: 1 }
