@@ -924,6 +924,9 @@ type Runtime struct {
 	// TradeTiers rates caravans by cargo gold and raises Jangan route profit
 	// (tradetiers.go; port-only, not native). False is native.
 	TradeTiers bool
+	// TradeTaxProfitOnly takes the fortress tax on trade goods from the
+	// profit (tradetax.go; port-only, not native). False is native.
+	TradeTaxProfitOnly bool
 	// TradeDelivery pays the optional account delivery bonus.
 	TradeDelivery bool
 	// CaravanTransportStepDown stops a moving trade transport on dismount (port-only, not native).
