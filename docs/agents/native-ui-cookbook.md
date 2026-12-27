@@ -128,7 +128,8 @@ issue is in the audit table.
 | Movable shortcut bar and its options box | `ifextquickslot`, `ifextquickslotoption` | `createQuickslotBarPaint` (`hud/quickslot-bar-paint.ts`), handed the bar's state; the extended bar and the Click bar share it |
 | Tabs | `ifchatmodule` | `nativeTab` with the family `com_tab`, `com_short_tab` or `com_long_tab` |
 | Check box, radio button | `iftaxmanagement`, `ifpartymatchauto` | `tickBox` for a line the port places itself: box, caption and control. At an authored control, still none: the art is `com_checkbutton` and `com_radiobutton`, 16x16 |
-| One-line input | `ifmessagebox` | A control of kind `text` (or `password`) over the drawn field |
+| One-line input | `ifmessagebox` | `textEdit` (`frame/text-edit.ts`): value, selection, caret and the `text` control. A `password` control still goes over the drawn field |
+| Multiline input | `ifguildwarrequest` | `textBoard` (`frame/text-edit.ts`): the same, wrapped and scrolled by lines |
 | Rich text | `ifgameguide` | `frame.text.guide`; `authoredText` handles markup by itself |
 | Drop-down | `ifguildwarrequest` | `comboBox`; the open list is `drawComboPopupList` in `hud/combo-popup-list.ts` |
 | Page arrows | `ifcosinventory` | `nativeSpin`; up and down arrows are `verticalSpinChrome` |

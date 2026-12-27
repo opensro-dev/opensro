@@ -241,6 +241,7 @@ export interface UiAuthoredFrame extends UiFrame {
 	readonly text: UiFrame["text"] & {
 		run( value: string, fontStyle?: number, fontIndex?: number ): { width: number; };
 		extentHeight( index?: number, style?: number ): number;
+		boardHeight(): number;
 		lineInk( index?: number, style?: number ): { top: number; height: number; };
 		guide(
 			tokens: readonly GuideToken[],
@@ -434,4 +435,55 @@ export interface TickBox {
 	readonly whole?: boolean;
 	readonly helpText?: string;
 	readonly label?: string;
+}
+
+/*
+================
+EditCursor
+
+A text control's editing state. selection is the editor's start, end and
+caret end; until the editor has reported them they are unknown.
+================
+*/
+export interface EditCursor {
+	readonly focused: boolean;
+	readonly selection: readonly (number | undefined)[];
+	readonly caretVisible: boolean;
+}
+
+/*
+================
+TextBoard
+
+A multiline text control over r. label is its accessible name.
+================
+*/
+export interface TextBoard extends EditCursor {
+	readonly r: UiRect;
+	readonly id: string;
+	readonly label: string;
+	readonly value: string;
+	readonly maxLength: number;
+}
+
+/*
+================
+TextEdit
+
+A single-line text control on an authored edit at the window origin ox, oy.
+native keeps the control's own insets and horizontal alignment. display maps
+a part of the value to what is drawn for it, and keepFocusOnAltPress leaves
+the editor open on an Alt press: item links in a chat line use both.
+================
+*/
+export interface TextEdit extends EditCursor {
+	readonly node: AuthoredControl;
+	readonly ox: number;
+	readonly oy: number;
+	readonly id: string;
+	readonly value: string;
+	readonly maxLength: number;
+	readonly native?: boolean;
+	readonly keepFocusOnAltPress?: boolean;
+	readonly display?: ( part: string ) => string;
 }
