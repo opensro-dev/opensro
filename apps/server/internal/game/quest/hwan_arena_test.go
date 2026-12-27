@@ -13,6 +13,7 @@ tables, like the other catalog tests).
 package quest
 
 import (
+	"errors"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -272,6 +273,40 @@ func TestTrialTwoSpawnsOneHealerWithTheCommander(t *testing.T) {
 	got := w.spawnedCodes()
 	if countOf(got, "MOB_QT_CH_SOLDIER_02_1") != 1 || countOf(got, "MOB_QT_CH_SOLDIER_02_2") != 1 {
 		t.Fatalf("spawned %v, want the level 100 commander and one healer", got)
+	}
+}
+
+/*
+================
+TestRitualRequiresSightItem
+
+Refuse a full bag before acceptance and before repairing an old quest.
+================
+*/
+func TestRitualRequiresSightItem(t *testing.T) {
+	w := newHwanWorld(t)
+	c := hwanChainCharacter(t, w.rt.Defs, 95, "QNO_CH_HWAN_1_1", "QNO_CH_HWAN_1_2", "QNO_CH_HWAN_1_3", "QNO_CH_HWAN_1_3_1", "QNO_CH_HWAN_1_4", "QNO_CH_HWAN_1_4_1")
+	def := mustDef(t, w.rt, "QNO_CH_HWAN_1_5")
+	orb := hwanRaces[0].ritualOrb1
+	fillBag(c)
+	var refusal *dialogueRefusal
+	_, err := w.rt.StartQuest(c, def.Codename)
+	if !errors.As(err, &refusal) || refusal.symbol != def.InventoryFullSymbol || activeQuestIndex(c, def.RefID) >= 0 {
+		t.Fatalf("full bag should leave the quest unaccepted with its bag line: %v", err)
+	}
+	c.MissionInventory = nil
+	if _, err := w.rt.StartQuest(c, def.Codename); err != nil || captureItemCount(c, orb) != 1 {
+		t.Fatalf("missing talisman at acceptance: %v", err)
+	}
+	c.MissionInventory = nil
+	fillBag(c)
+	_, err = w.rt.AdvanceNpcQuest(c, hwanEntryPrefix+def.Codename, def.StartNpcCodename)
+	if !errors.As(err, &refusal) || refusal.symbol != def.InventoryFullSymbol || len(w.invites) != 0 {
+		t.Fatalf("old save with no room should stay outside: %v", err)
+	}
+	c.MissionInventory = nil
+	if _, err := w.rt.AdvanceNpcQuest(c, hwanEntryPrefix+def.Codename, def.StartNpcCodename); err != nil || captureItemCount(c, orb) != 1 || len(w.invites) != 1 {
+		t.Fatalf("old save did not recover and enter: %v", err)
 	}
 }
 

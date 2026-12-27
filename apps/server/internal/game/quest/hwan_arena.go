@@ -672,19 +672,53 @@ func hwanArenaForQuest(codename string) *hwanArena {
 
 /*
 ================
+recoverRitualItem
+
+Older saves accepted the ritual without receiving the sight item.
+Repair those at the door, using the same grant and refusal as acceptance.
+================
+*/
+func (rt *Runtime) recoverRitualItem(c *enterworld.Character, def *Definition) ([]wire.Frame, error) {
+	grants := specAcceptanceGrants(def)
+	if len(grants) != 1 || rt.PlanInventory == nil {
+		return nil, fmt.Errorf("quest %s: ritual item unavailable", def.Codename)
+	}
+	var frames []wire.Frame
+	var refusal error
+	rt.deps.Update(c, "hwan-ritual-orb", func() bool {
+		if captureItemCount(c, grants[0].Codename) > 0 {
+			return false
+		}
+		rows, updates, err := rt.PlanInventory(c, nil, grants)
+		if err != nil {
+			refusal = inventoryRefusal(def, err)
+			return false
+		}
+		c.MissionInventory = rows
+		objectives, _ := rt.applyInventoryChange(c)
+		frames = append(updates, objectives...)
+		return true
+	})
+	return frames, refusal
+}
+
+/*
+================
 advanceHwanEntry
 
 The confirmed entry row. Refusals carry the quest's own line: a job outfit
 (trial and first ritual) or a summoned trade transport (second ritual) stays
-outside. The ritual first hands out the Shaman's Talisman (a full bag only skips
-it, as the original only logs); then the solo layer opens and the player lands in it.
+outside. Only enter an unfinished ritual with its sight item.
 ================
 */
 func (rt *Runtime) advanceHwanEntry(c *enterworld.Character, token, npc string) (OpResult, error) {
 	code := strings.TrimPrefix(token, hwanEntryPrefix)
 	def, ok := rt.Defs.ByCodename(code)
 	arena := hwanArenaForQuest(code)
-	if !ok || arena == nil || npc != def.StartNpcCodename || activeQuestIndex(c, def.RefID) < 0 {
+	if !ok || arena == nil {
+		return OpResult{}, fmt.Errorf("quest %s: unknown arena", code)
+	}
+	if _, offered := rt.hwanEntryOption(c, def, npc); !offered {
 		return OpResult{}, fmt.Errorf("quest %s: no arena entry here", code)
 	}
 	if rt.InstanceInvite == nil || rt.InstancePartyFacts == nil {
@@ -720,21 +754,10 @@ func (rt *Runtime) advanceHwanEntry(c *enterworld.Character, token, npc string) 
 	}
 	var frames []wire.Frame
 	if arena.kind == hwanRitual {
-		orb := arena.race.ritualOrb1
-		if arena.chain == 2 {
-			orb = arena.race.orb2
-		}
-		if rt.PlanInventory != nil && captureItemCount(c, orb) == 0 {
-			rt.deps.Update(c, "hwan-ritual-orb", func() bool {
-				rows, updates, err := rt.PlanInventory(c, nil, []inventory.ItemAmount{{Codename: orb, Count: 1}})
-				if err != nil {
-					return false
-				}
-				c.MissionInventory = rows
-				objectives, _ := rt.applyInventoryChange(c)
-				frames = append(updates, objectives...)
-				return true
-			})
+		var err error
+		frames, err = rt.recoverRitualItem(c, def)
+		if err != nil {
+			return OpResult{}, err
 		}
 	}
 	outcome := rt.InstanceInvite(c, InstanceInviteCall{

@@ -14,6 +14,7 @@ import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer, FrameWork } from "@/engine/contracts/runtime";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import type { FrameClocks, Republisher } from "@/engine/foundation/animation/actor-clock";
+import { ritualSoulOpacity } from "@/engine/foundation/rendering/ritual-soul";
 import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
 import { berserkSuit } from "@/engine/foundation/animation/berserk-suit";
 import { visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
@@ -151,8 +152,10 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 	for ( let entityIndex = 0, entityList = entities; entityIndex < entityList.length; entityIndex++ ) {
 		const entity = entityList[entityIndex]!;
 		const actor = next.get( entity.gid );
-		if ( actor?.opacity !== undefined ) {
-			next.set( entity.gid, republish( actor, { opacity: undefined }, clocks ) );
+		if ( !actor ) continue;
+		const opacity = ritualSoulOpacity( actor.model, gameplay?.inventory );
+		if ( actor.opacity !== opacity ) {
+			next.set( entity.gid, republish( actor, { opacity }, clocks ) );
 		}
 	}
 	// 866B90 (CICPlayer_OnUpdate): when camera fade is not transitioning,
