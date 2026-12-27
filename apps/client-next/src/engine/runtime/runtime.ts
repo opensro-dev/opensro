@@ -310,6 +310,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 				failed: () => simulation.error() !== null
 			},
 			gpu: () => renderer.adapterFacts(),
+			visualActors: () => renderer.characterActors(),
 			gpuAllocations: () => renderer.gpuAllocations(),
 			nativeHistory: () => presentation.nativeHistory(),
 			renderer: () => renderer.startState(),

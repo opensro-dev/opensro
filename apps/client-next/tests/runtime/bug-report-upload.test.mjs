@@ -293,6 +293,22 @@ test("a report keeps the speed, effect, mount, buff and companion journals (#350
 	}
 });
 
+test("the shared timeline correlates visual clocks with graph work and leaves out actor names", async () => {
+	const input = fixture();
+	const sample = {
+		kind: "sample",
+		t: 1,
+		attachedPrograms: 1,
+		visualRows: [ -57, 11, 42, 1234, 86, 1, 1, 0 ],
+		graphsAlive: 9,
+		graphsHeld: 2,
+		graphsTicks: 99
+	};
+	input["timeline.json"] = JSON.stringify( { events: [ { ...sample, name: "PRIVATE", model: "PRIVATE" } ] } );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	assert.deepEqual( documents["timeline.json"].events, [ sample ] );
+});
+
 test("a report keeps the nearby movers' numbers and nothing else of them", async () => {
 	const input = fixture();
 	input["state.json"] = JSON.stringify( { movers: [ 7, 1907, "a name", 16 ], gameplay: { inventory: [] } } );
