@@ -11,8 +11,10 @@ and cargo scattering.
 
 See [November 19 handoff verification](#november-19-handoff-verification) for the current local test status.
 
-Both optional settings default to `off`. Routes and escorts work with ordinary gear,
-base fees and original job-suit pet stats. `SRO_CARAVAN_SUN_ROSTER=on` opts into
+Both optional settings default to `off`. AI traders, hunters and thieves use
++5 weapons, armour, shields and accessories at the configured level cap.
+Job suits and ammunition stay at +0. Base hire fees and original job-suit
+pet stats apply by default. `SRO_CARAVAN_SUN_ROSTER=on` opts into
 enhanced equipment and premium hire fees. `SRO_JOB_PET_EXPANSION=on` allows
 job suits to keep pet bonuses in the open world. Neither setting enables its
 parent feature. Restart the shard after changing these settings.

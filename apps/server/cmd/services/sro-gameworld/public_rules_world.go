@@ -53,9 +53,9 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 	dailyQuestsOn, _ := quest.DailyQuestsFromEnv(os.Getenv)
 	hideAlexandriaD11, _ := commerce.AlexandriaHideD11GoodsFromEnv()
 	caravanCfg := caravanai.ConfigFromEnv()
-	sunPrice := ""
+	gearRule := " Agents wear +5 weapons, armour, shields and accessories."
 	if caravanai.SunRosterEnabled() {
-		sunPrice = " Seal of Sun agents charge twice the base hire and renewal fee. Trader goods cost the same."
+		gearRule = " Agents wear +5 weapons and +7 armour, shields and accessories. Seal of Sun agents charge twice the base hire and renewal fee. Trader goods cost the same."
 	}
 	petRule := "Job suits, Fortress War, Capture the Flag, Styria Clash and Battle Arena use original pet combat stats. Free-battle capes dismiss growth pets."
 	if companion.JobPetExpansionEnabled() {
@@ -72,7 +72,7 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 		{Flag: caravanai.EnvAICaravans, On: caravanCfg.Enabled,
 			Native: "These autonomous player-like caravan agents are a port-only addition.",
 			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold, at most %d at once.",
-				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold), caravanai.MaxHiresPerPlayer) + sunPrice,
+				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold), caravanai.MaxHiresPerPlayer) + gearRule,
 			Why: "Populates the trade roads with optional job encounters."},
 		{Flag: progression.EnvMaxLevel, On: levelCap > progression.LevelCap,
 			Native: "The character level cap is 90.",
