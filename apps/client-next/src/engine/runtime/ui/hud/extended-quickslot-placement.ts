@@ -10,8 +10,8 @@ Owns the bar's origin, moved here out of ui.ts. Two kinds of spot:
   - the default: right-aligned in the HUD's right column, under the
     Server Mission gauge's slot and the icon row (right-column-layout.ts),
     recomputed every frame so it follows what stands above it. Where the
-    caller names no column (no port-only icon in it, the v1.696 skin, the
-    compact layout), the default is the native spot. A bar that would
+    caller names no column (no port-only icon in it, the v1.696 skin with
+    no gauge up, the compact layout), the default is the native spot. A bar that would
     end below the screen there, or on the main skill bar, stands in the
     free lane between the chat and the column instead.
 
