@@ -17,7 +17,11 @@ const SIGHT_ITEMS: readonly string[] = [
 	"ITEM_QNO_CH_HWAN_1_5_01",
 	"ITEM_QNO_EU_HWAN_1_5_01",
 	"ITEM_QNO_CH_HWAN_2_5_01",
-	"ITEM_QNO_EU_HWAN_2_5_01"
+	"ITEM_QNO_EU_HWAN_2_5_01",
+	// The kill exchanges the item before the death animation ends.
+	// Both races receive the Chinese fragment for their chain.
+	"ITEM_QNO_CH_HWAN_1_5_02",
+	"ITEM_QNO_CH_HWAN_2_5_02"
 ] as const;
 
 /*

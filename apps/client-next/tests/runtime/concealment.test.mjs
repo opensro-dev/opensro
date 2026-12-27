@@ -24,11 +24,11 @@ const { createRepublisher } = await import( sourceFileUrl( "src/engine/foundatio
 
 const { ritualSoulSurfaces } = await import( sourceFileUrl( "src/engine/foundation/rendering/ritual-soul.ts" ).href );
 const SOUL = "/assets/npc/mob/common/questghost_01.glb";
-const SIGHT_ITEMS = [
-	"ITEM_QNO_CH_HWAN_1_5_01",
-	"ITEM_QNO_EU_HWAN_1_5_01",
-	"ITEM_QNO_CH_HWAN_2_5_01",
-	"ITEM_QNO_EU_HWAN_2_5_01"
+const RITUAL_EXCHANGES = [
+	[ "ITEM_QNO_CH_HWAN_1_5_01", "ITEM_QNO_CH_HWAN_1_5_02" ],
+	[ "ITEM_QNO_EU_HWAN_1_5_01", "ITEM_QNO_CH_HWAN_1_5_02" ],
+	[ "ITEM_QNO_CH_HWAN_2_5_01", "ITEM_QNO_CH_HWAN_2_5_02" ],
+	[ "ITEM_QNO_EU_HWAN_2_5_01", "ITEM_QNO_CH_HWAN_2_5_02" ]
 ];
 
 // Shipped levels: rogue stealth hide 1/3, wizard invisibility hide 2/3,
@@ -161,8 +161,15 @@ test("Ritual sight follows the bag across frames for both races and chains", () 
 	const next = new Map( [ [ HIDDEN, ghost ] ] );
 	const republish = createRepublisher();
 	const clocks = new Map();
-	for ( const codename of [ ...SIGHT_ITEMS, "ITEM_QNO_CH_HWAN_1_5_02" ] ) {
-		for ( const quantity of [ 0, 1, 0 ] ) {
+	for ( const [sight, fragment] of RITUAL_EXCHANGES ) {
+		for (
+			const [codename, quantity, expected] of [
+				[ "ITEM_ETC_HP_POTION_01", 1, 0 ],
+				[ sight, 1, undefined ],
+				[ fragment, 1, undefined ],
+				[ fragment, 0, 0 ]
+			]
+		) {
 			applyCharacterVisibility( {
 				entities: [ ghost ],
 				next,
@@ -175,7 +182,7 @@ test("Ritual sight follows the bag across frames for both races and chains", () 
 				concealmentSkills: () => skill,
 				entityLod: { distance: () => 0 }
 			}, { cameraTarget: null, cameraFade: null } );
-			assert.equal( next.get( HIDDEN )?.opacity, quantity && SIGHT_ITEMS.includes( codename ) ? undefined : 0 );
+			assert.equal( next.get( HIDDEN )?.opacity, expected );
 		}
 	}
 });
