@@ -495,6 +495,11 @@
 			"functions": ["hudCopy", "image", "rect", "authoredText", "comboBox"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/community-friend-page.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": ["has"]

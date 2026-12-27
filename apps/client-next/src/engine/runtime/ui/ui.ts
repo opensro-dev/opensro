@@ -27,7 +27,6 @@ const NATIVE_GOLD_DROP_MAX = 100000000n;
 const COS_INFO_NAME_BUTTON = 26;
 // The Friends list (iffriend.txt id 30, 328 x 256): eleven 23-pixel
 // gil_bar02 rows and a scrollbar between its 16-pixel arrows.
-const FRIEND_VISIBLE_ROWS = 11;
 // The speech board's wrap width over a speaker.
 const SPEECH_BOARD_WIDTH = 200;
 // Port-only, not native (v1.696 interface, #5118): the community window's
@@ -50,8 +49,6 @@ const EXCHANGE_START = "UIIT_MSG_EXCHANGE_START";
 const EXCHANGE_DISTRUST = "UIIT_MSG_EXCHANGE_DECEPTION_COMPARE";
 const EXCHANGE_REAFFIRM = "UIIT_MSG_EXCHANGE_DECEPTION_REAFFIRM";
 const EXCHANGE_WAIT = "UIIT_MSG_EXCHANGE_AGREEMENT_WAIT";
-const FRIEND_ROW_STEP = 23;
-const FRIEND_SCROLL_TRACK = 224;
 // The Guild tab's member list (ifguild.txt GDR_GUILD_USERVIEW_SCROLLMGR,
 // id 82, 328 x 139): six 23-pixel gil_bar02 rows (5E8850). Its vertical
 // scroll is laid out by CIFControlList_SetInsets (6F3620) with zero header
@@ -339,6 +336,7 @@ import {
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
+import { drawFriendPage, FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
 import {
 	BLOCK_LIST_ROWS,
 	BLOCK_LIST_TRACK,
@@ -18538,77 +18536,22 @@ Only the original modal policy retires controls outside the question.
 				================
 				*/
 				function friendPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
-					const state = game?.friends,
-						// 604FD0 fills the list from a name-ordered tree: always ascending.
-						rows = [ ...state?.rows ?? [] ].sort( ( a, b ) => friendNameOrder( a.name, b.name ) ),
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!;
-					if ( friendSelected && !rows.some( row => row.jid === friendSelected ) ) friendSelected = 0;
-					friendOffset = Math.max(
-						0,
-						Math.min( Math.max( 0, rows.length - FRIEND_VISIBLE_ROWS ), friendOffset )
-					);
-					const first = Math.round( friendOffset ), selected = rows.find( row => row.jid === friendSelected );
-					nativePage( page, gx, gy, [ ...COMMUNITY_COUNT_IDS, 22, 41, 42, 43 ] );
-					communityCount( drawFrame, page, gx, gy, rows.length, FRIEND_LIST_LIMIT );
-					authoredLabeledButton( at( 22 ), gx, gy, "friend-sort", hudCopy( at( 22 ).text ) );
-					const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
-					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
-						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ),
-						contactOn = nativeImage( ROOT + "interface/guild/gil_contact_on.ddj" );
-					paths.push( select, deselect, contactOn );
-					controls.push( {
-						id: "friend-list",
-						label: hudCopy( "UIIT_STT_FRIENDLIST" ),
-						rect: [ lx, ly, list.rect[2], list.rect[3] ],
-						kind: "button"
-					} );
-					for ( let i = 0; i < FRIEND_VISIBLE_ROWS; i++ ) {
-						const row = rows[first + i], r: UiRect = [ lx, ly + i * FRIEND_ROW_STEP, 312, 24 ];
-						if ( resources.has( select ) && resources.has( deselect ) ) {
-							rect( r, white, row && row.jid === friendSelected ? select : deselect );
+					const result = drawFriendPage(
+						{ frame: drawFrame, authoredText, authoredImage, authoredLabeledButton, nativePage, rect },
+						{
+							page,
+							slot,
+							x: gx,
+							y: gy,
+							rows: game?.friends?.rows ?? [],
+							selected: friendSelected,
+							offset: friendOffset,
+							countries: hudData!.countries,
+							copy: hudCopy
 						}
-						if ( !row ) continue;
-						if ( row.online ) authoredImage( slotAt( 10 ), lx, r[1], contactOn );
-						else authoredImage( slotAt( 10 ), lx, r[1] );
-						authoredImage(
-							slotAt( 11 ),
-							lx,
-							r[1],
-							slotAt( 11 ).texture.replace(
-								"china",
-								hudData!.countries[row.modelRefId] === 1 ? "europe" : "china"
-							)
-						);
-						authoredText( slotAt( 12 ), lx, r[1], row.name );
-						controls.push( { id: "friend-row:" + row.jid, label: row.name, rect: r, kind: "button" } );
-					}
-					const scroll = chatScrollbar(
-						"friend",
-						[ lx + list.rect[2] - 16, ly + 16, 16, FRIEND_SCROLL_TRACK ],
-						Math.max( FRIEND_VISIBLE_ROWS, rows.length ),
-						FRIEND_VISIBLE_ROWS,
-						Math.max( 0, rows.length - FRIEND_VISIBLE_ROWS ) - friendOffset,
-						resources.size,
-						full,
-						hover,
-						pressed
 					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					authoredLabeledButton(
-						at( 41 ),
-						gx,
-						gy,
-						"friend-whisper",
-						hudCopy( at( 41 ).text )
-					);
-					authoredLabeledButton( at( 42 ), gx, gy, "friend-add", hudCopy( at( 42 ).text ) );
-					// The original never disables Whisper or Delete (no CIFButton_SetEnabled
-					// from 6054D0, 604390 or 604FD0): each does nothing without a selection,
-					// and Whisper reaches an offline friend too (600740).
-					authoredLabeledButton( at( 43 ), gx, gy, "friend-remove", hudCopy( at( 43 ).text ) );
+					friendSelected = result.selected;
+					friendOffset = result.offset;
 				}
 				/*
 				================
