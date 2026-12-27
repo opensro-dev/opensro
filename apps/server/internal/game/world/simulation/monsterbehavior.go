@@ -119,17 +119,16 @@ func (ops *MonsterMoverOps) advanceInstanceStep(divisionID string, instance *mon
 	restCandidate := restFailure == restGuardCadence && !completedIdleEntry
 	drainedEvents := ops.stepDrainedEvents
 	if mover.Mode() != monster.MoverPending {
-		// The gate hands back the mover it gated (its cadence may have
+		// The gate updates this private mover in place (its cadence may have
 		// been consumed and committed); re-reading the row here would
 		// repeat the locked lookup the gate just made.
-		frames, gated, handled, gateAdvanced := ops.runActivityGate(divisionID, instance, mover, nowMs)
-		if gated.Mode() == monster.MoverPending {
+		frames, handled, gateAdvanced := ops.runActivityGate(divisionID, instance, &mover, nowMs)
+		if mover.Mode() == monster.MoverPending {
 			ops.leg.noteGateSuspended()
 		}
 		if handled {
 			return frames, nil
 		}
-		mover = gated
 		// The gate's own commit may have advanced the row (a whole
 		// write past the cadence stamp): re-base the step on the
 		// generation the gated value sits at (#2137 slice 1). A pure
@@ -149,7 +148,7 @@ func (ops *MonsterMoverOps) advanceInstanceStep(divisionID string, instance *mon
 	// state's tick. PENDING's cadence belongs to its own state, not
 	// the pre-command gate.
 	if mover.Mode() == monster.MoverPending {
-		frames, _, _, _ := ops.runActivityGate(divisionID, instance, mover, nowMs)
+		frames, _, _ := ops.runActivityGate(divisionID, instance, &mover, nowMs)
 		return frames, nil
 	}
 	if mover.Mode() == monster.MoverBattleReentry {
