@@ -220,3 +220,26 @@ func TestOperatorCharacterShowsTheMoversSpeedAndItsEffects(t *testing.T) {
 		t.Fatalf("effects %+v", effects)
 	}
 }
+
+/*
+================
+TestOperatorCharacterShowsItsLook
+================
+*/
+func TestOperatorCharacterShowsItsLook(t *testing.T) {
+	c := rebirthTestCharacter(20, 100)
+	c.PublicHidden = true
+	dress := domain.InventoryRow{Slot: 1, RefObjID: 24315}
+	c.AvatarInventory = &domain.AvatarInventory{Capacity: 4, Rows: []domain.InventoryRow{dress}}
+	rt, _ := newTestRuntime(c, testItems())
+	info, err := rt.OperatorCharacter(testDivision, c.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := info["avatar"].([]domain.InventoryRow); len(got) != 1 || got[0].RefObjID != dress.RefObjID {
+		t.Fatalf("avatar %+v", info["avatar"])
+	}
+	if want := rt.deps.(*enterworld.Deps).CharacterModelRef(c); info["bodyRefObjId"] != want || want == 0 {
+		t.Fatalf("body %v, want %d", info["bodyRefObjId"], want)
+	}
+}

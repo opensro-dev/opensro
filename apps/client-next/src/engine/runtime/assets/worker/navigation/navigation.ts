@@ -324,7 +324,7 @@ export function createNavigationResources() {
 						}
 						linked.push( { ...link, target: targets[0]! } );
 					}
-					objects[at] = { ...objects[at]!, links: linked };
+					objects[at] = { ...objects[at]!, links: linked, linked: links.length > 0 };
 				}
 			}
 			validateLinks( objects );

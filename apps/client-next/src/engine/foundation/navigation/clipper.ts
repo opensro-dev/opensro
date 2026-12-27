@@ -34,13 +34,16 @@ import {
 } from "@/engine/foundation/navigation/region-move";
 import { linkedEntry, linkPassages } from "@/engine/foundation/navigation/topology";
 import { admitObjectProduct } from "./admission";
+import { createOverBuried } from "./buried-object";
+import { deckAt, deckLeft, deckWall, stepsBefore } from "./deck-wall";
 import {
+	leavesUnseen,
 	navHeight,
 	navLocal,
 	navContactDetail,
 	navObstacleContact
 } from "@/engine/foundation/navigation/object-navigation";
-import { ownedPlacementStart } from "@/engine/foundation/navigation/owned-start";
+import { ownedHeight, ownedPlacementStart } from "@/engine/foundation/navigation/owned-start";
 import type { NavMesh, NavPlacement, NavigationProduct } from "@/engine/contracts/navigation";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { base64Bytes } from "@/engine/foundation/assets/base64";
@@ -55,6 +58,8 @@ import {
 	sectorX,
 	sectorY
 } from "@/engine/foundation/world/world-space";
+// A leg that left a deck over its open edge and goes on from the ground.
+const LEFT_DECK = 0x10;
 // Published region navmesh, same z-major 96*96 tile/cell gate as the server's
 // water_assets_schema.go. No fetch, mesh building or per-entity graph scan.
 /*
@@ -213,6 +218,9 @@ export function createNavigation() {
 		}
 		return h;
 	}
+	const overBuried = createOverBuried( ( x, z ) =>
+		surfaceHeight( { regionId: origin, x, y: 0, z, angle: 0 }, undefined, false )
+	);
 	// A NavOwner indexes the installed product, and each install clones its
 	// placements, so the same placed object gets a new index/mesh identity when
 	// the product re-centres on another region. The native cell pointer survives
@@ -733,6 +741,13 @@ export function createNavigation() {
 				// part of the chord to CRTNavMeshObj_EnterFromOutside (428300): the first
 				// outline crossing blocks when its edge is blocked, whichever side the
 				// mover comes from. Owned spans follow their own mesh below.
+				const left = deckLeft( ownerPath?.spans );
+				// A walker that leaves an object goes on in a new leg, which
+				// meets what lies behind it.
+				const last = ownerPath?.spans.at( -1 );
+				const legEnd = last && last.to < 1 && !leavesUnseen( objects[last.placement]!.mesh, last.cell ) ?
+					last.to :
+					Infinity;
 				const terrainParts = !onTerrainPlane ? [] : terrainIntervals( ownerPath?.spans ?? [] );
 				// Only visit placements overlapping this chord. The spatial index
 				// returns authored order, including ties on a shared edge.
@@ -750,26 +765,33 @@ export function createNavigation() {
 							output?.slide === true,
 							true,
 							undefined,
-							index
+							index,
+							ownerPath?.spans,
+							overBuried
 						);
 						// Visited while the walker stands on terrain; ordered by (visit, crossing).
+						const visit = terrain &&
+							(objectSpans?.length ? terrain.visit : Math.max( terrain.visit, left ));
 						if (
-							terrain &&
-							terrainParts.some( ( [lo, hi] ) =>
-								terrain.visit >= lo - 1e-8 && terrain.visit <= hi + 1e-8
-							) &&
+							terrain && visit !== null && terrain.fraction <= legEnd + 1e-8 &&
+							terrainParts.some( ( [lo, hi] ) => visit >= lo - 1e-8 && visit <= hi + 1e-8 ) &&
 							// A nearer outline entry already took the walker onto another object.
 							terrainParts.some( ( [lo, hi] ) =>
 								terrain.fraction >= lo - 1e-8 && terrain.fraction <= hi + 1e-8
 							) &&
-							(terrain.visit < contactKey || terrain.visit === contactKey && terrain.fraction < contact)
+							stepsBefore( { fraction: terrain.fraction, key: visit }, {
+								fraction: contact,
+								key: contactKey
+							} )
 						) {
 							contact = terrain.fraction;
-							contactKey = terrain.visit;
+							contactKey = visit;
 							response = terrain;
 						}
 					}
-					const edge = navContactDetail(
+					// On the ground the pass above has asked for every object
+					// the walker never stands on.
+					const edge = onTerrainPlane && !objectSpans?.length ? null : navContactDetail(
 						p,
 						fromPoint,
 						toPoint,
@@ -785,7 +807,13 @@ export function createNavigation() {
 							objects[span.placement] === p && edge && edge.fraction >= span.from - 1e-8 &&
 							edge.fraction <= span.to + 1e-8
 						);
-					if ( edge && owned && edge.fraction < contactKey ) {
+					if (
+						edge && owned &&
+						stepsBefore( { fraction: edge.fraction, key: edge.fraction }, {
+							fraction: contact,
+							key: contactKey
+						} )
+					) {
 						contact = edge.fraction;
 						contactKey = edge.fraction;
 						response = edge;
@@ -796,6 +824,21 @@ export function createNavigation() {
 						contactKey = obstacle;
 						response = null;
 					}
+				}
+				const wall = onTerrainPlane && ownerPath ?
+					deckWall( {
+						objects,
+						from: fromPoint,
+						to: toPoint,
+						spans: ownerPath.spans,
+						slide: output?.slide === true,
+						index
+					}, candidates ) :
+					null;
+				if ( wall && stepsBefore( wall, { fraction: contact, key: contactKey } ) ) {
+					contact = wall.fraction;
+					contactKey = wall.key;
+					response = wall.response;
 				}
 				if ( (globalThis as any).NAVDBG ) console.log( "CONTACT", contact, JSON.stringify( response ) );
 				if ( !onTerrainPlane && output?.context && ownerPath ) {
@@ -841,7 +884,11 @@ export function createNavigation() {
 						output.owners = ownerPath!.spans.filter( s => s.from < transfer!.fraction );
 					}
 				} else if ( response?.point ) {
-					status = response.status;
+					// Blocked ground under an open deck's edge: the walk ends at
+					// the edge, on the deck (server exitTileBlocked).
+					const atEdge = response.status === LEFT_DECK && onTerrainPlane &&
+						cell( from.regionId, response.point[0] - ox, response.point[2] - oz ) === "blocked";
+					status = atEdge ? 1 : response.status;
 					if ( output && status === 1 ) {
 						output.cell = response.cell;
 						output.edge = response.edge;
@@ -872,8 +919,12 @@ export function createNavigation() {
 							sourceOwner
 						) :
 						null;
-					reachedOwner = status & 0x10 ?
+					// Stopped, the walker stands on what it walked on at the contact.
+					const stopped = response !== null || contact <= 1;
+					reachedOwner = status & LEFT_DECK ?
 						undefined :
+						stopped ?
+						deckAt( ownerPath?.spans, retainedFraction ) :
 						resolved?.stop === 1 ?
 						resolved.owner ?? undefined :
 						undefined;
@@ -883,11 +934,11 @@ export function createNavigation() {
 					}
 					to = {
 						...to,
-						y: surfaceHeight(
-							to,
-							status & 0x10 ? undefined : resolved?.stop === 1 ? resolved.owner ?? undefined : undefined,
-							false
-						) ?? to.y
+						y: (reachedOwner && ownedHeight( objects[reachedOwner.placement]!, reachedOwner.cell, [
+							to.x + ox,
+							to.y,
+							to.z + oz
+						] )) ?? surfaceHeight( to, undefined, false ) ?? to.y
 					};
 				}
 				if ( !onTerrainPlane ) {

@@ -99,7 +99,7 @@ var MallPowerItems = []string{
 	"ITEM_PET2_SCROLL_PRO_DOG_A",
 	"ITEM_PET2_SCROLL_PRO_KLOX_A",
 	"ITEM_PET2_SCROLL_PRO_SILVERBACK_A",
-	// Extension Gear (the Devil's Spirit, 4 more weeks): only the silk
+	// Extension Gear (the Devil's Spirit, 7 more days): only the silk
 	// listing goes; Nasrun goods sell it for gold or honor.
 	"ITEM_MALL_NASRUN_EXTENSION",
 	"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME",

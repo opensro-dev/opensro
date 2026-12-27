@@ -178,3 +178,30 @@ func TestDeckWalkAcrossCornerStaysOnDeck(t *testing.T) {
 	// The east cell closed off: the corner holds the walker, on the deck.
 	assertHeldByRail(t, world(0x3), from, to, deckX)
 }
+
+/*
+================
+TestClosedObjectOnADeckLeavesTheWalkerOnTheDeck
+
+An unlinked closed object half a unit higher than the deck stands on it. Its
+wall holds the walker (closedWallAtStand), who rests on the deck and not on
+the ground below.
+================
+*/
+func TestClosedObjectOnADeckLeavesTheWalkerOnTheDeck(t *testing.T) {
+	const deckX, closedX = 500.0, 535.0
+	closed := fmt.Sprintf(`{"assetId": 700, "x": %v, "y": %v, "z": 500, "yaw": 0}`, closedX, railDeckY+0.5)
+	v := railDeckWorld(t, deckPayload(false), closed+","+railDeckAt(deckX), "")
+	from := simulation.Spawn{RegionID: railRegion, X: deckX - 5, Y: railDeckY, Z: 503}
+	to := from
+	to.X = closedX
+	owner, _, _ := v.ResolveNavOwner(from, simulation.NavOwner{})
+	report := v.ClipMovementPathFrom(from, owner, to)
+	wall := closedX - railDeckHalf
+	if report.Outcome != ClipBlocked || report.Rest.X > wall || report.Rest.X < wall-2 {
+		t.Fatalf("the wall at %.0f must hold the walker: %s at x %.2f", wall, report.Outcome, report.Rest.X)
+	}
+	if report.RestOwner.Kind != owner.Kind || report.RestOwner.Object.Object != owner.Object.Object || math.Abs(report.Rest.Y-railDeckY) > 0.01 {
+		t.Fatalf("the walker must stay on its deck: y %.2f, owner %+v", report.Rest.Y, report.RestOwner)
+	}
+}

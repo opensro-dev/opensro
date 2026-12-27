@@ -16,6 +16,7 @@ a button through, so the parts cannot draw one differently.
 
 import type { UiRect } from "@/engine/contracts/ui";
 import type { RenewalMallControl } from "./renewal-mall";
+import type { WindowOp, WindowTextOp } from "./window-ops";
 
 export type RenewalMallColor = readonly [number, number, number, number];
 
@@ -33,33 +34,23 @@ const TILE_PATH = "/bg_tile/";
 ================
 RenewalMallOp
 
-One draw operation, in screen pixels. "frame" is an eight-part ring
-under prefix, a published part prefix like the authored controls carry;
-"tile" repeats its picture over rect; "button" and "edit" are hit areas
-as well as pixels; "icon" is an item icon by its catalogue name; "doll"
-is the try-on mannequin.
+One draw operation, in screen pixels. The shapes the mall shares with the
+later-client windows come from window-ops.ts (`frame`, `tile` and the text
+board); the rest are the mall's own, because the shared painter does not
+draw them: an image that names its uv, the catalogue icon, the mannequin,
+the edit field, the wallet's hover help and the mall's own button.
+
+The mall's list is painted by ui.ts's loop, which checks every kind it
+names.
 ================
 */
 export type RenewalMallOp =
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
+	| Extract<WindowOp, { kind: "frame" | "tile"; }>
+	| (WindowTextOp & { readonly wrap: boolean; readonly bold?: boolean; })
 	// uv: the part of the picture drawn, [u, v, width, height] (0 to 1); the
 	// whole picture when absent (the wallet box's bands use a part).
 	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; readonly uv?: UiRect; }
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "icon"; readonly icon: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: RenewalMallColor;
-		readonly hAlign: number;
-		readonly vAlign: number;
-		// Word-wrapped from the rect's top (a card's name); otherwise one
-		// line, aligned in the rect and cut with "..." when too long.
-		readonly wrap: boolean;
-		// The bold face (the selected rail sub-category's title).
-		readonly bold?: boolean;
-	}
 	| {
 		readonly kind: "button";
 		readonly id: string;
