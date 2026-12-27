@@ -504,9 +504,12 @@ Its arrows are named by their step, and each is off at its end of the list.
 */
 function drawGameScrollbar( { frame, view }: OptionPage, group: 0 | 1, bounds: UiRect, count: number ) {
 	const at = view.gameScroll[group]!, first = Math.round( at ) * COLUMNS;
-	const arrow = ( id: string | null ) => id?.replace( ":-1", "-up" ).replace( ":1", "-down" ) ?? null;
+	const prefix = "option-scroll:" + group;
+	// Match the whole action. The second list's own ID also ends in :1.
+	const arrow = ( id: string | null ) =>
+		id === prefix + ":-1" ? prefix + "-up" : id === prefix + ":1" ? prefix + "-down" : id;
 	const scroll = chatScrollbar(
-		"option-scroll:" + group,
+		prefix,
 		optionListTrack( bounds, ...PLATE_INSET ),
 		Math.ceil( count / COLUMNS ),
 		GAME_LINES,
