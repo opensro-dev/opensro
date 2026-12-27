@@ -161,8 +161,11 @@ func (r *Runtime) departGrandLocked(division string, town TownID, nowMs int64) {
 }
 
 func townTitle(town TownID) string {
-	if town == "" {
+	switch town {
+	case "":
 		return ""
+	case TownThiefDen:
+		return "Thief Den"
 	}
 	return strings.ToUpper(string(town[:1])) + string(town[1:])
 }
