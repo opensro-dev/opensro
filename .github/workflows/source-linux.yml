@@ -108,6 +108,25 @@ jobs:
           SRO_TEST_SUITE_BUDGET_MS: "300000"
         run: node apps/client-next/tools/check/run.mjs --source=runtime
 
+  # The browser tests that need no built asset, game server or graphics card
+  # (tests/browser/source-tests.json, #6900): no workflow ran a browser test,
+  # so they stopped working unseen. They run in the runner's own Chrome.
+  client-browser:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          require-lockfile: true
+      - name: Run the asset-free browser tests
+        run: node apps/client-next/tools/run-browser-tests.mjs
+
   # The repository source policies that cover server files too. source-check
   # (check.yml) skips a server-only pull request, so without this job such a
   # pull request ran none of them (#881 merged a file past the size limit).
@@ -245,7 +264,7 @@ jobs:
   # failed, or was skipped although this pull request's files needed it.
   gate-summary:
     name: gate-summary (linux)
-    needs: [changes, client-source, client-runtime, server-policy, server-source]
+    needs: [changes, client-source, client-runtime, client-browser, server-policy, server-source]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -257,6 +276,7 @@ jobs:
           SERVER: ${{ needs.changes.outputs.server }}
           CLIENT_SOURCE: ${{ needs.client-source.result }}
           CLIENT_RUNTIME: ${{ needs.client-runtime.result }}
+          CLIENT_BROWSER: ${{ needs.client-browser.result }}
           SERVER_POLICY: ${{ needs.server-policy.result }}
           SERVER_SOURCE: ${{ needs.server-source.result }}
         run: |
@@ -273,6 +293,7 @@ jobs:
           }
           need client-source "$CLIENT_SOURCE" "$CLIENT"
           need client-runtime "$CLIENT_RUNTIME" "$CLIENT"
+          need client-browser "$CLIENT_BROWSER" "$CLIENT"
           need server-policy "$SERVER_POLICY" "$SERVER"
           need server-source "$SERVER_SOURCE" "$SERVER"
           exit $failed

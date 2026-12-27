@@ -18,6 +18,7 @@ or from this folder with `pnpm <script>`.
 | `preview` | Serve the production build on port 4180 |
 | `test` | Architecture and runtime tests |
 | `test:browser` | Browser tests against a running dev server and server cluster |
+| `test:browser:source` | The browser tests CI runs, on their own dev server. Add names (`node tools/run-browser-tests.mjs viewer-still`) to run others the same way |
 | `audit:audio`, `audit:bsr`, `audit:vfx` | Parity censuses. Add `--verify` to execute the production tests and native validators, `--strict` to fail on any open item, and (BSR only) `--packed` to include packed assets |
 | `verify:<name>` | One gate from `check` on its own |
 

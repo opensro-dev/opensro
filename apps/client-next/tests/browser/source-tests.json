@@ -1,0 +1,13 @@
+{
+	"tests": [
+		"background-resume",
+		"chat-enter-ime",
+		"ground-item-input",
+		"intro-skip",
+		"loading-compact",
+		"picking",
+		"touch-camera-platform",
+		"window-position-storage",
+		"world-gestures"
+	]
+}
