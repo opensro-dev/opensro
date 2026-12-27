@@ -33,6 +33,11 @@ const UNDER_WAY = 1;
 const READY_TO_CLAIM = 2;
 const CHINESE = 0;
 const EUROPEAN = 1;
+// The published ifquestreward contents and its reward description band.
+const CONTENTS_TOP = 74;
+const CONTENTS_HEIGHT = 247;
+const BODY_HEIGHT = 84;
+const FULL_DRAG = 1000;
 const QUEST_DATA_PATH = "/assets/data/questData.json";
 
 /*
@@ -90,6 +95,18 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 		for ( let i = 0; i < SETTLE_STEPS; i++ ) controls = f.ui.step( f.state, now += STEP_MS )?.controls ?? controls;
 	};
 	const has = id => controls.some( c => c.id === id );
+	/*
+	================
+	control
+
+	Require a visible control before reading its bounds.
+	================
+	*/
+	const control = id => {
+		const row = controls.find( c => c.id === id );
+		assert.ok( row, id + " is on screen" );
+		return row;
+	};
 	const press = id => {
 		assert.ok( has( id ), id + " is on screen" );
 		f.ui.event( { kind: "activate", id } );
@@ -107,6 +124,33 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 	return {
 		has,
 		press,
+		control,
+		/*
+		================
+		scroll
+
+		Drag the existing thumb through the normal input path.
+		================
+		*/
+		scroll( dy ) {
+			f.ui.event( { kind: "drag", id: "quest-detail-thumb", dx: 0, dy } );
+			settle();
+		},
+		/*
+		================
+		bodyLines
+
+		Text run positions relative to the description's clip rectangle.
+		================
+		*/
+		bodyLines() {
+			const top = control( "quest-detail-drag" ).rect[1] + CONTENTS_TOP;
+			const scene = f.products.at( -1 );
+			assert.ok( scene );
+			return scene.quads.filter( q => q.run && q.clip[1] === top && q.clip[3] === BODY_HEIGHT ).map( q =>
+				q.rect[1] - top
+			);
+		},
 		key( code ) {
 			f.ui.event( { kind: "key", code } );
 		},
@@ -126,6 +170,47 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 			sent.map( row => row.command ).filter( command => /^quest-(reward|abandon)$/.test( command?.kind ?? "" ) )
 	};
 }
+
+test("the full reward description scrolls before the item list and choices stay on the parchment", t => {
+	const hud = rewardWindow( t );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	const first = hud.bodyLines();
+	assert.ok( Math.max( ...first ) > BODY_HEIGHT );
+	const firstRow = hud.control( "quest-choice:" + FIRST_ITEM ).rect;
+	const bottom = hud.control( "quest-detail-drag" ).rect[1] + CONTENTS_TOP + CONTENTS_HEIGHT;
+	hud.press( "quest-detail-down" );
+	assert.ok( Math.min( ...hud.bodyLines() ) < Math.min( ...first ), "the description moves" );
+	assert.deepEqual( hud.control( "quest-choice:" + FIRST_ITEM ).rect, firstRow );
+	hud.scroll( FULL_DRAG );
+	const lastLine = Math.max( ...hud.bodyLines() );
+	assert.ok( lastLine >= 0 && lastLine < BODY_HEIGHT, "the last line is visible" );
+	assert.equal( hud.has( "quest-choice:" + FIRST_ITEM ), false );
+	const choices = readPublishedAssetJsonSync( QUEST_DATA_PATH ).rewards[FIRST_QUEST].choices;
+	for ( const choice of choices ) {
+		const id = "quest-choice:" + choice.refId;
+		if ( hud.has( id ) ) assert.ok( hud.control( id ).rect[1] >= firstRow[1] );
+	}
+	const last = hud.control( "quest-choice:" + choices.at( -1 ).refId ).rect;
+	assert.ok( last[1] + last[3] <= bottom );
+	hud.scroll( -FULL_DRAG );
+	assert.deepEqual( hud.bodyLines(), first );
+});
+
+test("a long description with no item list still scrolls and claims immediately", t => {
+	const data = readPublishedAssetJsonSync( QUEST_DATA_PATH );
+	const reward = data.rewards[FIRST_QUEST];
+	reward.choices = [];
+	reward.selectionCount = 0;
+	const assets = { [QUEST_DATA_PATH]: new TextEncoder().encode( JSON.stringify( data ) ) };
+	const hud = rewardWindow( t, {}, READY_TO_CLAIM, { assets } );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	assert.ok( Math.max( ...hud.bodyLines() ) > BODY_HEIGHT );
+	hud.scroll( FULL_DRAG );
+	const last = Math.max( ...hud.bodyLines() );
+	assert.ok( last >= 0 && last < BODY_HEIGHT );
+	hud.press( "quest-reward" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: FIRST_QUEST } ] );
+});
 
 test("a reward picked for one quest is not carried into the next", t => {
 	const hud = rewardWindow( t );
