@@ -26,7 +26,12 @@ themselves.
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
-import { SCROLL_FILES, SCROLL_PIECE, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
+import {
+	SCROLL_FILES,
+	SCROLL_PIECE,
+	verticalScrollIds,
+	verticalScrollPieces
+} from "@/engine/foundation/ui/vertical-scroll";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import type { GuideRow } from "@/engine/foundation/ui/worldmap-guide";
 
@@ -79,9 +84,10 @@ const SCROLL_TRACK: UiRect = [ 264, 72, SCROLL_PIECE, 146 ];
 // A main row's id prefix, in both trees.
 export const GUIDE_MAIN = "map-guide-main:";
 const GUIDE_SCROLL_ID = "map-guide-scroll";
-const GUIDE_SCROLL_UP = GUIDE_SCROLL_ID + "-up";
-const GUIDE_SCROLL_DOWN = GUIDE_SCROLL_ID + "-down";
-export const GUIDE_SCROLL_THUMB = GUIDE_SCROLL_ID + "-thumb";
+const { up: GUIDE_SCROLL_UP, down: GUIDE_SCROLL_DOWN, thumb: GUIDE_SCROLL_THUMB } = verticalScrollIds(
+	GUIDE_SCROLL_ID
+);
+export { GUIDE_SCROLL_THUMB };
 // The thumb's travel in pixels, for turning a drag into rows.
 const GUIDE_SCROLL_TRAVEL = SCROLL_TRACK[3];
 // A hair under a whole row of drag still counts as one, so a drag across
@@ -335,7 +341,7 @@ function paintScrollbar(
 		out.quads.push( { texture: face, rect, uv: FULL_UV, color: WHITE, clip: tree.full } );
 		out.controls.push( { id, kind: "button", label, rect, draggable } );
 	};
-	button( GUIDE_SCROLL_ID + "-up", SCROLL_UP, "Scroll up", pieces.up, false );
-	button( GUIDE_SCROLL_ID + "-down", SCROLL_DOWN, "Scroll down", pieces.down, false );
+	button( GUIDE_SCROLL_UP, SCROLL_UP, "Scroll up", pieces.up, false );
+	button( GUIDE_SCROLL_DOWN, SCROLL_DOWN, "Scroll down", pieces.down, false );
 	button( GUIDE_SCROLL_THUMB, SCROLL_THUMB, "Scroll the guide", pieces.thumb, true );
 }
