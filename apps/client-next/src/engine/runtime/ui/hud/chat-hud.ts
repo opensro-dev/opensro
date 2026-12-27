@@ -388,7 +388,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 				layoutResourcesRevision,
 				w,
 				h,
-				chatRows,
+				view.chatRows,
 				compact?.bottom ?? underbarHeight,
 				chatTab,
 				chatText,
@@ -475,7 +475,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					modeButton,
 					width: w,
 					height: h,
-					rows: chatRows,
+					rows: view.chatRows,
 					tab: chatTab,
 					input: chatText,
 					lines: live ? liveEventLines( lines, now ) : lines,
@@ -867,5 +867,17 @@ export function createChatHud( deps: ChatHudDeps ) {
 	function stripControl( control: UiControl ) {
 		return chatWheelControls.includes( control ) || statusWheelControls.includes( control );
 	}
-	return { draw, drawPopups, activate, state: chatState, stripBlock, stripControl };
+	/*
+	================
+	reset
+
+	A character change shows both panes again at their first sizes, with no
+	popup open.
+	================
+	*/
+	function reset() {
+		chatHidden = whispersOpen = statusFilterOpen = false;
+		chatRows = statusRows = INITIAL_VISIBLE_ROWS;
+	}
+	return { draw, drawPopups, activate, reset, state: chatState, stripBlock, stripControl };
 }

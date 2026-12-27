@@ -89,6 +89,9 @@ export function createRecordControl( host: RecordControlHost, signal: AbortSigna
 	const time = element( "span", "sro-bug-record__time" );
 	time.setAttribute( "role", "timer" );
 	time.hidden = true;
+	// The length limit after the elapsed time; a narrow window hides it
+	// (bug-report.css).
+	const limit = element( "span", "sro-bug-record__limit" );
 	const button = element( "button", "sro-bug-record__button" );
 	button.type = "button";
 	button.append( element( "span", "sro-bug-record__icon" ) );
@@ -117,7 +120,10 @@ export function createRecordControl( host: RecordControlHost, signal: AbortSigna
 		button.setAttribute( "aria-label", host.labels[next] );
 		button.disabled = next === "finishing";
 		time.hidden = next === "idle";
-		time.textContent = next === "recording" ? `${minutes( whole )} / ${minutes( maxSeconds )}` : host.status[next];
+		time.textContent = next === "recording" ? minutes( whole ) : host.status[next];
+		if ( next !== "recording" ) return;
+		limit.textContent = ` / ${minutes( maxSeconds )}`;
+		time.append( limit );
 	}
 
 	/*

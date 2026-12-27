@@ -74,9 +74,6 @@ const STALL_PROMPT_TEXT = "stall-prompt-text";
 const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
-// Port-only, not native (#2406): the widest band the small-viewport party
-// board may occupy, on the left of the screen.
-const PARTY_BAND_MAX_WIDTH = 480;
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
@@ -374,6 +371,7 @@ import {
 } from "@/engine/foundation/gameplay/magic-cube";
 import {
 	chatReservation,
+	hudToolsPlace,
 	createCompactHud,
 	compactHudLayout,
 	compactWindowDrag,
@@ -2832,7 +2830,7 @@ export function createUi( ports: UiPorts ) {
 		pictureClip,
 		ROOT,
 		PICTURE_CLIP_QUICK_PARTY,
-		PARTY_BAND_MAX_WIDTH,
+		statusRows: () => chatHud.state().statusRows,
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
@@ -12971,14 +12969,10 @@ export function createUi( ports: UiPorts ) {
 					mainPopupHud.remember( "Character" );
 					chatScroll.reset();
 					statusScroll.reset();
-					chatHud.state().chatHidden = false;
-					chatHud.state().whispersOpen = false;
-					chatHud.state().statusFilterOpen = false;
+					chatHud.reset();
 					minimapHud.reset();
 					playerGaugeHud.resetAbilityDetails();
-					chatHud.state().chatRows = 2;
 					chatTab = 0;
-					chatHud.state().statusRows = 2;
 					mapHud.reset();
 					guideEvents.reset();
 					gameGuide.reset();
@@ -13153,7 +13147,9 @@ Only the original modal policy retires controls outside the question.
 			let targetBottom = 0, compactTelemetryTop = 4;
 			const underbarScale = !compact && w < UNDERBAR_WIDTH ? w / UNDERBAR_WIDTH : 1,
 				underbarHeight = compact ? compact.bottom : underBarHud.height( false ) * underbarScale;
-			const { chatStrip, partyFloor } = chatReservation( compact, h - underbarHeight, chatHud.state().chatRows );
+			const besideParty = partyBoardHud.sharesWithChat( game, h ),
+				room = chatReservation( compact, h - underbarHeight, chatHud.state().chatRows, besideParty );
+			Object.assign( hudView, room );
 			if ( berserkActor ) {
 				const alpha = berserkEntryFlash( now - berserkStarted );
 				if ( alpha > 0 ) {
@@ -13648,7 +13644,7 @@ Only the original modal policy retires controls outside the question.
 						y = top === undefined ? row.y : bottom,
 						x = (w >> 1) - (width >> 1);
 					// Never paint part of a plate across chat or the touch bar.
-					if ( compact && y + height + 4 > Math.min( panelTop, compact.top - chatStrip ) ) continue;
+					if ( compact && y + height + 4 > Math.min( panelTop, compact.top - room.chatStrip ) ) continue;
 					quads.push(
 						...uniqueBannerQuads(
 							row.value,
@@ -14506,7 +14502,6 @@ Only the original modal policy retires controls outside the question.
 						);
 					}
 				}
-				hudView.partyFloor = partyFloor;
 				hudView.partyBuffStates = partyBuffStates;
 				hudView.targetBottom = targetBottom;
 				targetBottom = partyBoardHud.draw( drawFrame, hudView );
@@ -14583,7 +14578,6 @@ Only the original modal policy retires controls outside the question.
 						);
 					}
 				}
-				hudView.chatStrip = chatStrip;
 				chatHud.drawPopups( drawFrame, hudView );
 				probe?.uiMark?.( "hud-underbar" );
 				hudView.quickslotTime = quickslotTime;
@@ -27654,7 +27648,7 @@ Only the original modal policy retires controls outside the question.
 					collectionBook: collectionBook.on() && !!resLayoutResources.collection(),
 					laterBar: underBarHud.active( !!compact )
 				} ),
-				hudCorner: compact ? [ w, compactTelemetryTop, 0, 0 ] as UiRect : hudCorner,
+				...hudToolsPlace( compact, w, hudCorner, compactTelemetryTop, targetBottom ),
 				hudToolsHidden: hudToolsHidden || undefined,
 				focusRequest: worldVisible && phase === "world" ? focusRequest : undefined,
 				loadingProgress: loading?.progress,

@@ -164,6 +164,8 @@ export interface HudView {
 	underbarHeight: number;
 	/** Underbar width scale below the native width. */
 	underbarScale: number;
+	/** Chat rows shown this frame: the player's size, less what a small window takes. */
+	chatRows: number;
 	/** Chat strip height the popups clear. */
 	chatStrip: number;
 	/** Whether the region banner's art and font are ready. */
@@ -245,6 +247,7 @@ export function createHudView(): HudView {
 		selection: [ 0, 0 ],
 		underbarHeight: 0,
 		underbarScale: 1,
+		chatRows: 0,
 		chatStrip: 0,
 		regionReady: false,
 		transientBanners: () => 0,
