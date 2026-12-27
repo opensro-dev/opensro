@@ -686,6 +686,34 @@ export function createEntities(
 	}
 	/*
 	================
+	steppedDown
+
+	The row of a rider that leaves its mount: it stands where the mount
+	stands. While it rode, its movement moved the mount's row and its own
+	kept the place it mounted at, so it was drawn back there until its next
+	step. Native has one place for both (868260 keeps the ride on its
+	rider's position), and 85E930 stands the rider on it. The local player's
+	own pose is the gameplay owner's (placeMount).
+	================
+	*/
+	function steppedDown( rider: EntityState, mount: EntityState | undefined ): EntityState {
+		const row = { ...rider, mountedOn: undefined };
+		if ( !mount || rider.mountedOn !== mount.gid || rider.kind === "local-player" ) return row;
+		motion.remove( rider.gid );
+		return {
+			...row,
+			regionId: mount.regionId,
+			x: mount.x,
+			y: mount.y,
+			z: mount.z,
+			heading: mount.heading,
+			moving: false,
+			movementPath: undefined,
+			movementRevision: (rider.movementRevision ?? 0) + 1
+		};
+	}
+	/*
+	================
 	apply
 	================
 	*/
@@ -724,12 +752,11 @@ export function createEntities(
 			);
 			entities.set( event.entity.gid, event.entity );
 		} else if ( event.kind === "despawn" ) {
+			const gone = entities.get( event.gid );
 			entities.delete( event.gid );
 			motion.remove( event.gid );
 			for ( const rider of entities.values() ) {
-				if ( rider.mountedOn === event.gid ) {
-					apply( { kind: "state", entity: { ...rider, mountedOn: undefined } } );
-				}
+				if ( rider.mountedOn === event.gid ) apply( { kind: "state", entity: steppedDown( rider, gone ) } );
 			}
 		}
 		if ( event.kind === "state" ) queueState( event );
@@ -1741,7 +1768,10 @@ export function createEntities(
 					(entities.get( mount )?.mountedOn ||
 						[ ...entities.values() ].some( entity => entity.mountedOn === rider.gid ))
 				) throw new Error( "Nested mount state is unsupported" );
-				apply( { kind: "state", entity: { ...rider, mountedOn: p[5] === 1 ? mount : undefined } } );
+				apply( {
+					kind: "state",
+					entity: p[5] === 1 ? { ...rider, mountedOn: mount } : steppedDown( rider, entities.get( mount ) )
+				} );
 				return;
 			}
 			if ( frame.opcode === RESET_CLIENT_OPCODE || frame.opcode === RESET_REGION_OPCODE ) {
