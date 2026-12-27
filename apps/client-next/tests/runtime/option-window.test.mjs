@@ -12,6 +12,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
+const { SCROLL_FILES } = await import( "../../src/engine/foundation/ui/vertical-scroll.ts" );
+const { nativeImageState } = await import( "../../src/engine/foundation/assets/native-image-path.ts" );
+const SCROLL_GROUPS = [ "option-scroll:0", "option-scroll:1" ];
+const SCROLL_STATES = [ [ "hover", "_focus" ], [ "press", "_press" ] ];
 const SETTLE_STEPS = 6;
 const STEP_MS = 100;
 const VIDEO = 0;
@@ -46,7 +50,7 @@ function optionWindow( t, level = BEGINNER_LEVEL ) {
 	const starting = prefix => f.presented()?.controls.filter( c => c.id.startsWith( prefix ) ) ?? [];
 	step();
 	click( "open-window:Option" );
-	return { click, starting };
+	return { click, starting, f, step };
 }
 
 test("a tab shows its own page, and only video can be applied before OK", t => {
@@ -90,6 +94,38 @@ test("a game list's arrows switch off at its ends", t => {
 	assert.deepEqual( off(), [ true, false ] );
 	for ( let i = 0; i < TURNS; i++ ) click( "option-scroll:0:1" );
 	assert.deepEqual( off(), [ false, true ] );
+});
+
+/*
+================
+checkScrollFaces
+
+Only the pointed control should show the highlighted texture.
+================
+*/
+function checkScrollFaces( { f, step, starting }, id, art ) {
+	const control = starting( id )[0];
+	assert.ok( !control.disabled, id );
+	for ( const [kind, state] of SCROLL_STATES ) {
+		f.ui.event( { kind, id } );
+		step();
+		const texture = nativeImageState( art, state );
+		const faces = f.scenes.at( -1 ).quads.filter( q => q.texture === texture );
+		assert.deepEqual( faces.map( q => q.rect ), [ control.rect ], kind + " " + id );
+	}
+	f.ui.event( { kind: "press", id: null } );
+	f.ui.event( { kind: "hover", id: null } );
+}
+
+test("both Game scrollbars highlight the pointed arrow or thumb", t => {
+	const page = optionWindow( t );
+	page.click( "option-tab:" + GAME );
+	for ( const group of SCROLL_GROUPS ) {
+		checkScrollFaces( page, group + ":1", SCROLL_FILES.down );
+		checkScrollFaces( page, group + "-thumb", SCROLL_FILES.thumb );
+		page.click( group + ":1" );
+		checkScrollFaces( page, group + ":-1", SCROLL_FILES.up );
+	}
 });
 
 test("only a character of up to level 19 can wear the beginner's mark", t => {
