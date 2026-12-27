@@ -438,8 +438,10 @@ test(
 			await page.evaluate( () => {
 				fixture.activate( "open-window:Option" );
 				fixture.activate( "option-tab:1" );
-				fixture.activate( "option-default" );
 			} );
+			// While art of the page reloads, the window shows the page before it.
+			await page.locator( '[data-ui-id="option-audio:bgm"]' ).waitFor();
+			await page.evaluate( () => fixture.activate( "option-default" ) );
 			assert.equal( await page.evaluate( () => fixture.changes.at( -1 ).value.bgm ), 50 );
 			await page.evaluate( () => {
 				fixture.ui.event( { kind: "key", code: "Escape" } );
