@@ -1,6 +1,5 @@
 # Files written before dprint was adopted. This ledger may only shrink:
 # format a file, then delete its line. See scripts/checks/check_formatting.mjs.
-scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/world/index.mjs
 scripts/build/world/jmx/JMXVMAPM1000.mjs
 scripts/build/world/jmx/JMXVMAPT1001.mjs
