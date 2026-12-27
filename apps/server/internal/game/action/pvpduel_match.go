@@ -544,7 +544,7 @@ corrective trip.
 */
 func (rt *Runtime) pvpDuelReturnToMark(match *pvpDuelMatch, f *pvpDuelFighter, c *enterworld.Character) bool {
 	at := rt.LiveSpawnFor(match.division, c)
-	walled := rt.pvpDuelWalled(at)
+	walled := rt.placementEnclosed(at)
 	if !walled && !rt.pvpDuelOutside(match, f, c) {
 		return true
 	}
@@ -557,22 +557,6 @@ func (rt *Runtime) pvpDuelReturnToMark(match *pvpDuelMatch, f *pvpDuelFighter, c
 	return rt.relocateCharacter(match.division, c, "pvp-duel-mark", func() (travelPoint, bool) {
 		return travelPoint{spawn: mark, world: f.homeWorld}, true
 	})
-}
-
-/*
-================
-pvpDuelWalled
-
-Whether a fighter stands inside an object no walk leaves:
-left there, they could not move in the next round either.
-================
-*/
-func (rt *Runtime) pvpDuelWalled(at simulation.Spawn) bool {
-	if rt.InsideClosedObject == nil {
-		return false
-	}
-	_, inside := rt.InsideClosedObject(at)
-	return inside
 }
 
 /*

@@ -207,10 +207,8 @@ func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Charac
 		}
 		// A parked companion can be inside a closed mesh. Reject the
 		// relocation before changing either actor or sending a correction.
-		if rt.InsideClosedObject != nil {
-			if _, blocked := rt.InsideClosedObject(vehicle); blocked {
-				return cosRideFailure(cosRideNotUsable)
-			}
+		if rt.placementEnclosed(vehicle) {
+			return cosRideFailure(cosRideNotUsable)
 		}
 		if snapshot.NativeBodyStatus == 6 || snapshot.NativeBodyStatus == 7 {
 			return cosRideFailure(cosRideInvalidPosture)
