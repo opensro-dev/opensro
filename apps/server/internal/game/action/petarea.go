@@ -91,6 +91,10 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 				return
 			}
 		}
+		// A ridden vehicle's area takes the sight rule of the other areas.
+		if step.pet.Mounted && !rt.areaVisible(from, target.at) {
+			return
+		}
 		targets[target.gid] = target
 		candidates = append(candidates, monsterAreaVictim{gid: target.gid, pose: target.at, radius: radius})
 	}

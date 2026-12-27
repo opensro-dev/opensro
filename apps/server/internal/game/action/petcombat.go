@@ -203,6 +203,9 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	if state.combat != nil {
 		intent.intervalMs = state.combat.intervalMs
 	}
+	if order.ridden {
+		intent.nextAttackMs = max(nowMs, state.vehicleReadyAtMs)
+	}
 	rt.cancelPetCombat(petOwnerKey{division: division, name: strings.ToLower(character.Name), gid: cosGID}, state, nowMs)
 	// An owner's order is the owner's word: re-ordering the target a
 	// fight yielded on clears that target's cooldown instead of sitting

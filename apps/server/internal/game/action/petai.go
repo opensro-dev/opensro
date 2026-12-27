@@ -167,6 +167,10 @@ type petSession struct {
 	roar    *petRoarCast
 	// combat is the attack pet's BATTLE state (petcombat.go); nil follows.
 	combat *petCombatIntent
+	// vehicleReadyAtMs is when a ridden vehicle may attack again. It
+	// outlives the fight (vehicleattack.go), so leaving one and ordering
+	// the next does not skip the wait.
+	vehicleReadyAtMs int64
 	// stallTarget/stallUntilMs pause the un-ordered re-pick of a target
 	// a fight yielded on (petrecovery.go): without the pause, the
 	// mercenary sight acquisition sends the pet straight back. An

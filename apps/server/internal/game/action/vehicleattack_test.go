@@ -34,6 +34,11 @@ const (
 	vehicleFightSteps = 100
 	// vehicleStallSteps outlasts the approach watchdog.
 	vehicleStallSteps = 200
+	// vehicleTimingSteps is ten seconds of fighting.
+	vehicleTimingSteps = 100
+	// lizardAttack and behemothAttack are the shipped attack skills.
+	lizardAttack   = 22927
+	behemothAttack = 22928
 )
 
 /*
@@ -90,6 +95,23 @@ func vehicleCasts(frames []simulation.Frame, gid uint32) int {
 		}
 	}
 	return casts
+}
+
+/*
+================
+obstacleNotices
+
+How often the frames tell the rider that the target cannot be reached.
+================
+*/
+func obstacleNotices(frames []simulation.Frame) int {
+	told := 0
+	for _, frame := range frames {
+		if frame.Opcode == wire.OpCosCommandResult {
+			told++
+		}
+	}
+	return told
 }
 
 /*
@@ -187,13 +209,7 @@ func TestRiddenVehicleGivesUpBehindAWall(t *testing.T) {
 	rt.MoveCOS = func(string, *enterworld.Character, uint32, []byte) []wire.Frame { return nil }
 	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, m.Gid))
 	frames := tickPetCombat(t, rt, clock, vehicleStallSteps, func() bool { return !vehicleFighting(rt, c) })
-	told := 0
-	for _, frame := range frames {
-		if frame.Opcode == wire.OpCosCommandResult {
-			told++
-		}
-	}
-	if told != 1 {
+	if told := obstacleNotices(frames); told != 1 {
 		t.Fatalf("the rider was told %d times that the target cannot be reached, want once", told)
 	}
 }
@@ -207,10 +223,7 @@ A move of the rider's own and stepping off both leave the fight.
 */
 func TestTheRiderEndsTheVehiclesFight(t *testing.T) {
 	for name, leave := range map[string]func(*Runtime, *enterworld.Character){
-		"steers away": func(rt *Runtime, c *enterworld.Character) {
-			rt.SteerCOS = func(string, *enterworld.Character, uint32, uint16) ([]wire.Frame, []wire.Frame) { return nil, nil }
-			rt.HandleCosCommand(testDivision, c, wire.NewWriter(7).U32(c.ActiveCOS.GID).U8(wire.CosCommandSteerTag).U16(1).Payload())
-		},
+		"steers away": steerVehicle,
 		"steps off": func(rt *Runtime, c *enterworld.Character) {
 			rt.unmountCompanion(testDivision, c, c.ActiveCOS, rt.Now().UnixMilli())
 		},
@@ -255,4 +268,160 @@ func TestVehicleWithoutAnAttackStrikesNothing(t *testing.T) {
 	if vehicleFighting(rt, c) {
 		t.Fatal("a parked vehicle entered a fight")
 	}
+}
+
+/*
+================
+steerVehicle
+================
+*/
+func steerVehicle(rt *Runtime, c *enterworld.Character) {
+	rt.SteerCOS = func(string, *enterworld.Character, uint32, uint16) ([]wire.Frame, []wire.Frame) { return nil, nil }
+	rt.HandleCosCommand(testDivision, c, wire.NewWriter(7).U32(c.ActiveCOS.GID).U8(wire.CosCommandSteerTag).U16(1).Payload())
+}
+
+/*
+================
+vehicleHits
+
+How often the vehicle hits its target in vehicleTimingSteps, with interrupt run
+and the attack ordered again after every hit.
+================
+*/
+func vehicleHits(t *testing.T, skillID uint32, interrupt func(*Runtime, *enterworld.Character)) int {
+	t.Helper()
+	row, ok := shippedSkills(t).SkillByID(skillID)
+	if !ok {
+		t.Fatalf("missing skill %d", skillID)
+	}
+	rt, clock, c, m := rideVehicle(t, vehicleFightHP)
+	skills := rt.deps.SkillData().(staticSkillSource)
+	skills[skillID] = row
+	ref, _ := rt.cosReference(c.ActiveCOS, c)
+	ref.Parameters.DefaultSkillIDs[0] = skillID
+	order := petAttackOrder(c.ActiveCOS.GID, m.Gid)
+	rt.HandleCosCommand(testDivision, c, order)
+	hits, hp := 0, uint32(vehicleFightHP)
+	for range vehicleTimingSteps {
+		tickPetCombat(t, rt, clock, 1, func() bool { return true })
+		live, _ := rt.Monsters.Get(testDivision, m.Gid)
+		if live.CurrentHP == hp {
+			continue
+		}
+		hits, hp = hits+1, live.CurrentHP
+		interrupt(rt, c)
+		rt.HandleCosCommand(testDivision, c, order)
+	}
+	return hits
+}
+
+/*
+================
+TestVehicleWaitOutlivesItsFight
+
+Leaving the fight and ordering it again after every hit wins no extra hit,
+whichever way the rider leaves it.
+================
+*/
+func TestVehicleWaitOutlivesItsFight(t *testing.T) {
+	interrupts := map[string]func(*Runtime, *enterworld.Character){
+		"steer": steerVehicle,
+		"stop": func(rt *Runtime, c *enterworld.Character) {
+			rt.StopCOS = func(string, *enterworld.Character, uint32, uint16) ([]wire.Frame, []wire.Frame) { return nil, nil }
+			rt.HandleCosCommand(testDivision, c, wire.NewWriter(7).U32(c.ActiveCOS.GID).U8(wire.CosCommandStopTag).U16(1).Payload())
+		},
+		"target switch": func(rt *Runtime, c *enterworld.Character) {
+			// The fight stands on another target when the next order comes.
+			rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID).combat.target++
+		},
+		"remount": func(rt *Runtime, c *enterworld.Character) {
+			now := rt.Now().UnixMilli()
+			rt.unmountCompanion(testDivision, c, c.ActiveCOS, now)
+			rt.mountCompanion(testDivision, c, c.ActiveCOS, now)
+		},
+	}
+	for vehicle, skillID := range map[string]uint32{"lizard": lizardAttack, "behemoth": behemothAttack} {
+		steady := vehicleHits(t, skillID, func(*Runtime, *enterworld.Character) {})
+		if steady == 0 {
+			t.Fatalf("the %s never hit", vehicle)
+		}
+		for name, interrupt := range interrupts {
+			t.Run(vehicle+" "+name, func(t *testing.T) {
+				if hits := vehicleHits(t, skillID, interrupt); hits != steady {
+					t.Fatalf("%d hits, want the steady fight's %d", hits, steady)
+				}
+			})
+		}
+	}
+}
+
+/*
+================
+TestSteeringDuringTheWindupCostsTheHit
+
+The pending hit never lands, and the wait it started still runs: the next
+order hits no sooner than a finished attack would have allowed.
+================
+*/
+func TestSteeringDuringTheWindupCostsTheHit(t *testing.T) {
+	row, ok := shippedSkills(t).SkillByID(lizardAttack)
+	if !ok {
+		t.Fatal("missing the lizard's attack")
+	}
+	rt, clock, c, m := rideVehicle(t, vehicleFightHP)
+	rt.deps.SkillData().(staticSkillSource)[lizardAttack] = row
+	ref, _ := rt.cosReference(c.ActiveCOS, c)
+	ref.Parameters.DefaultSkillIDs[0] = lizardAttack
+	order := petAttackOrder(c.ActiveCOS.GID, m.Gid)
+	rt.HandleCosCommand(testDivision, c, order)
+	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
+	tickPetCombat(t, rt, clock, 1, func() bool { return state.combat.castToken != 0 })
+	started := clock.NowMs()
+	steerVehicle(rt, c)
+	rt.HandleCosCommand(testDivision, c, order)
+	tickPetCombat(t, rt, clock, vehicleFightSteps, func() bool {
+		live, _ := rt.Monsters.Get(testDivision, m.Gid)
+		return live.CurrentHP < vehicleFightHP
+	})
+	if waited := clock.NowMs() - started; waited < int64(row.CoolTimeMs)+int64(row.ActionCastingTimeMs) {
+		t.Fatalf("the next hit landed after %d ms, inside the wait of the interrupted attack", waited)
+	}
+}
+
+/*
+================
+TestVehicleNeverStrikesThroughAWall
+
+In reach but out of sight: the vehicle starts no attack and tells its rider
+why. An attack begun in clear sight still lands.
+================
+*/
+func TestVehicleNeverStrikesThroughAWall(t *testing.T) {
+	rt, clock, c, m := rideVehicle(t, vehicleFightHP)
+	rt.LineOfSight = func(simulation.Spawn, simulation.NavOwner, simulation.Spawn) bool { return false }
+	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, m.Gid))
+	frames := tickPetCombat(t, rt, clock, vehicleStallSteps, func() bool { return !vehicleFighting(rt, c) })
+	if live, _ := rt.Monsters.Get(testDivision, m.Gid); live.CurrentHP != vehicleFightHP || vehicleCasts(frames, c.ActiveCOS.GID) != 0 {
+		t.Fatal("the vehicle attacked through a wall")
+	}
+	if told := obstacleNotices(frames); told != 1 {
+		t.Fatalf("the rider was told %d times about the wall, want once", told)
+	}
+
+	row, ok := shippedSkills(t).SkillByID(lizardAttack)
+	if !ok {
+		t.Fatal("missing the lizard's attack")
+	}
+	rt, clock, c, m = rideVehicle(t, vehicleFightHP)
+	rt.deps.SkillData().(staticSkillSource)[lizardAttack] = row
+	ref, _ := rt.cosReference(c.ActiveCOS, c)
+	ref.Parameters.DefaultSkillIDs[0] = lizardAttack
+	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, m.Gid))
+	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
+	tickPetCombat(t, rt, clock, 1, func() bool { return state.combat.castToken != 0 })
+	rt.LineOfSight = func(simulation.Spawn, simulation.NavOwner, simulation.Spawn) bool { return false }
+	tickPetCombat(t, rt, clock, vehicleFightSteps, func() bool {
+		live, _ := rt.Monsters.Get(testDivision, m.Gid)
+		return live.CurrentHP < vehicleFightHP
+	})
 }

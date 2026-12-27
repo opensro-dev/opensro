@@ -16,7 +16,9 @@ owner a rider's own move uses, and the monster's anger goes to the rider
 (skillhostility.go). The rider never swings their own weapon.
 
 The rider keeps the reins: a move, steer, stop or Trace of theirs ends the
-fight, and so does stepping off.
+fight, and so does stepping off. The wait for the next attack belongs to the
+vehicle and outlives the fight, or an order repeated after every hit would
+skip it.
 
 INFERENCE: the vehicle closes in on a target out of its reach, as an attack
 pet does with the same event; the original's walk under a rider was not
@@ -152,10 +154,26 @@ func (rt *Runtime) advanceVehicleAttack(key petOwnerKey, state *petSession, nowM
 		rt.cancelPetCombat(key, state, nowMs)
 		return nil, true
 	}
-	if intent.castToken == 0 && !spacing.Contains(at, target.at) {
+	if intent.castToken == 0 && (!spacing.Contains(at, target.at) || rt.riddenLineBlocked(step, target.at)) {
 		return rt.approachRidden(step, target, spacing, at), true
 	}
 	return rt.strikeRidden(step, target, skill), true
+}
+
+/*
+================
+riddenLineBlocked
+
+A wall between the vehicle and its target. Every cast asks before it
+starts; one already started finishes, as every other caster's does.
+================
+*/
+func (rt *Runtime) riddenLineBlocked(step petCombatStep, target simulation.Spawn) bool {
+	if rt.LineOfSight == nil {
+		return false
+	}
+	from, owner := rt.liveNav(simulation.WorldKey(step.key.division, step.snapshot.Name), step.snapshot, step.nowMs)
+	return !rt.LineOfSight(from, owner, target)
 }
 
 /*
@@ -164,7 +182,8 @@ approachRidden
 
 Walks the vehicle toward its target through the movement owner of the
 rider's own moves, so walls, gates and the town's rules apply alike. A
-vehicle that gets no closer gives up and tells its rider why.
+vehicle that gets no closer, or stands in reach behind a wall, gives up and
+tells its rider why.
 ================
 */
 func (rt *Runtime) approachRidden(step petCombatStep, target petCombatTarget, spacing simulation.CombatSpacing, at simulation.Spawn) []simulation.Frame {
@@ -216,6 +235,7 @@ func (rt *Runtime) strikeRidden(step petCombatStep, target petCombatTarget, skil
 	}
 	if intent.castToken == 0 && skill.ActionCastingTimeMs != 0 {
 		cast := []wire.Frame{rt.openPetCast(step, intent, skill, target.gid)}
+		state.vehicleReadyAtMs = intent.nextAttackMs
 		state.public = append(state.public, cast...)
 		return append(frames, simFrames(cast)...)
 	}
@@ -226,6 +246,7 @@ func (rt *Runtime) strikeRidden(step petCombatStep, target petCombatTarget, skil
 	}
 	if intent.castToken == 0 {
 		intent.nextAttackMs = step.nowMs + int64(intent.intervalMs)
+		state.vehicleReadyAtMs = intent.nextAttackMs
 	}
 	intent.skillID, intent.castToken, intent.releaseAtMs = 0, 0, 0
 	if strike.fatal {
