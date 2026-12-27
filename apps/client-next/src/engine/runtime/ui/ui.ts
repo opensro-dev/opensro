@@ -354,6 +354,7 @@ import {
 	V1696_MAIL_VISIBLE_ROWS
 } from "./hud/v1696-community-window";
 import { createCosHud } from "./hud/cos-hud";
+import { drawCosPanel } from "./hud/cos-panel";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
@@ -769,11 +770,7 @@ import {
 	cosAbilities,
 	cosAttackText,
 	cosClass,
-	cosCommandButtons,
 	cosCommandEnabled,
-	cosCommandIcon,
-	cosCommandLabel,
-	cosCommandLayout,
 	type CosCommandContext,
 	cosHasInventory,
 	cosHpText,
@@ -782,11 +779,7 @@ import {
 	cosRentText,
 	cosSatietyText,
 	cosStanceToggle,
-	cosStatusChrome,
-	cosStatusDesktopTop,
 	cosStatusRatios,
-	cosStatusRect,
-	COS_STATUS_OUTLINE_MARGIN,
 	HUD_TOOLS_HEIGHT
 } from "@/engine/foundation/ui/cos-command";
 import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
@@ -13272,164 +13265,6 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
-			drawCosHud
-
-			CIFCOSManager: one CIFCOSStatus icon per owned companion (6AA290 bind,
-			6A9C50 gauges, the selected one outlined) and the CIFCOSCommand panel
-			of the selected companion, anchored to the under bar (6A34F0).
-			================
-			*/
-			function drawCosHud(
-				data: NonNullable<ReturnType<typeof hud.data>>,
-				records: readonly import("@/engine/contracts/gameplay").CosRecord[],
-				barX: number,
-				barY: number
-			) {
-				const shown = records.filter( r => cosClass( r.band ) !== null );
-				const compactMargin = 15, compactPitch = 60, compactRowHeight = 90;
-				const compactColumns = Math.max( 1, Math.floor( (w - compactMargin * 2) / compactPitch ) );
-				let statusBottom = targetBottom;
-				shown.forEach( ( record, i ) => {
-					const cls = cosClass( record.band )!, chrome = cosStatusChrome( cls );
-					// The server's pool, whatever the display row (#1548): it publishes
-					// training and spirit only while the expansion is on.
-					const reference = petReference(
-						data.cosReferences.get( record.refObjId ),
-						game?.petTraining?.gid === record.gid ? game.petTraining : undefined,
-						next.entities.find( e => e.gid === record.gid )?.petResolve,
-						next.simulationTimeMs ?? 0,
-						record.level
-					);
-					const nativeRect = cosStatusRect( w, i, cls, cosStatusDesktopTop() );
-					const r: UiRect = compact ?
-						[
-							compactMargin + i % compactColumns * compactPitch,
-							targetBottom + compactMargin + Math.floor( i / compactColumns ) * compactRowHeight,
-							nativeRect[2],
-							nativeRect[3]
-						] :
-						nativeRect;
-					const [x, y] = r;
-					statusBottom = Math.max( statusBottom, y + r[3] );
-					if ( record.gid === cosHud.selected() ) {
-						image(
-							[
-								x - COS_STATUS_OUTLINE_MARGIN,
-								y - COS_STATUS_OUTLINE_MARGIN,
-								chrome.outlineSize[0],
-								chrome.outlineSize[1]
-							],
-							chrome.outline
-						);
-					}
-					image( r, chrome.frame );
-					const icon = iconPath( reference?.icon );
-					if ( icon ) image( [ x + 6, y + 7, 32, 32 ], icon );
-					const ratios = cosStatusRatios( record, reference ),
-						protection = shieldGauge(
-							next.entities.find( e => e.gid === record.gid ),
-							ratios.hp ?? 0,
-							next.simulationTimeMs ?? 0
-						);
-					const gauges = [
-						[ chrome.showHp, ratios.hp === null ? null : protection.health, "am_hp", 47 ],
-						[ chrome.showHgp, ratios.hgp, "am_hgp", 56 ]
-					] as const;
-					for ( const [shown, ratio, name, dy] of gauges ) {
-						const path = nativeImage( "Media/interface/animal/" + name + ".ddj" );
-						const size = resources.size( path );
-						if ( !shown || ratio === null ) continue;
-						paths.push( path );
-						if ( size ) {
-							image( [ x + 4, y + dy, size[0] * ratio, size[1] ], path, white, [ 0, 0, ratio, 1 ] );
-							if ( name === "am_hp" && protection.shield > 0 ) {
-								quads.push( ...shieldGaugeFill( [
-									x + 4 + size[0] * protection.start,
-									y + dy,
-									size[0] * protection.shield,
-									size[1]
-								], full ) );
-							}
-						}
-					}
-					blocks.push( r );
-					const name = record.name || hudCopy( "UIIT_STT_COSNEWUI_TITLE" );
-					controls.push( {
-						id: "cos-status:" + record.gid,
-						label: name,
-						helpText: name,
-						rect: r,
-						kind: "button",
-						rightActivate: true,
-						// CIFCOSStatus's slot carries message 0x27 to the window it
-						// is released over; only a store reads it (5B6CA0).
-						draggable: true
-					} );
-				} );
-				const context = cosCommandContext(), record = context.record;
-				if ( !record ) return;
-				const commands = cosCommandButtons( cosClass( record.band )! );
-				if ( !commands.length ) return;
-				const nativeLayout = cosCommandLayout( barX, barY, commands.length );
-				const commandLeft = compactMargin + shown.length * compactPitch;
-				const beside = commandLeft + nativeLayout.toggle[0] - nativeLayout.rows[0]!.at[0] + compactPitch <= w;
-				const layout = compact ?
-					cosCommandLayout(
-						barX + (beside ? commandLeft : compactMargin) - nativeLayout.rows[0]!.at[0],
-						barY + (beside ? targetBottom : statusBottom) + compactMargin - nativeLayout.rows[0]!.at[1],
-						commands.length
-					) :
-					nativeLayout;
-				const animal = "Media/interface/animal/";
-				if ( cosHud.open() ) {
-					commands.forEach( ( command, i ) => {
-						const row = layout.rows[i]!, size = resources.size( row.frame );
-						paths.push( row.frame );
-						if ( size ) image( [ row.at[0], row.at[1], size[0], size[1] ], row.frame );
-						image( row.slot, cosCommandIcon( command, context ) );
-						blocks.push( row.slot );
-						const help = hudCopy( cosCommandLabel( command, context ) );
-						controls.push( {
-							id: "cos-command:" + command,
-							label: help,
-							helpText: help,
-							rect: row.slot,
-							kind: "button",
-							rightActivate: true,
-							// Dragging a command onto the hotbar binds kind 0x25
-							// with this command id (quickSlotDrag); the press
-							// dispatches it through executeCosCommand.
-							draggable: true,
-							disabled: !cosCommandEnabled( command, context )
-						} );
-					} );
-				}
-				const board = nativeImage( animal + "am_ctrl_tab.ddj" ), boardSize = resources.size( board );
-				paths.push( board );
-				if ( boardSize ) image( [ layout.board[0], layout.board[1], boardSize[0], boardSize[1] ], board );
-				// The control's rect comes from the base art and every state is
-				// requested up front: switching to a not-yet-loaded focus image
-				// must not drop the control under the cursor (it flickered).
-				const id = "cos-command-toggle",
-					base = animal + (cosHud.open() ? "am_ctrl_close" : "am_ctrl_open") + ".ddj",
-					states = [
-						nativeImage( base ),
-						nativeImageState( base, "_focus" ),
-						nativeImageState( base, "_press" )
-					],
-					wanted = states[pressed === id && hover === id ? 2 : hover === id ? 1 : 0]!,
-					toggle = resources.has( wanted ) ? wanted : states[0]!,
-					toggleSize = resources.size( states[0]! );
-				paths.push( ...states );
-				if ( toggleSize ) {
-					const r: UiRect = [ layout.toggle[0], layout.toggle[1], toggleSize[0], toggleSize[1] ];
-					image( r, toggle );
-					blocks.push( r );
-					controls.push( { id, label: "", rect: r, kind: "button" } );
-				}
-			}
-			/*
-			================
 			retainedHud
 			================
 			*/
@@ -14445,7 +14280,19 @@ Only the original modal policy retires controls outside the question.
 						game.cosRecords?.find( current => current.gid === record.gid ) ?? record
 					);
 					const mark = beginWindow();
-					drawCosHud( hudData, shown, barX, barY );
+					drawCosPanel( drawFrame, winDraw, {
+						records: shown,
+						references: hudData.cosReferences,
+						training: game.petTraining,
+						entities: next.entities,
+						now: next.simulationTimeMs ?? 0,
+						selected: cosHud.selected(),
+						open: cosHud.open(),
+						context: cosCommandContext(),
+						bar: [ barX, barY ],
+						touchTop: compact ? targetBottom : null,
+						iconPath
+					} );
 					if ( compact ) {
 						fitUiGroup(
 							quads,
