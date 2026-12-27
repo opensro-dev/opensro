@@ -478,14 +478,15 @@ func objectEdgeGroupChordContactDetail(
 		}
 		t := ((ax-x0)*sZ - (az-z0)*sX) / den
 		u := ((ax-x0)*rZ - (az-z0)*rX) / den
-		if t <= 0 || t > 1 || t >= bestT || u < 0 || u > 1 {
+		atCorner, crossed := opts.path.cornerEdge(t, outline, i)
+		if t <= 0 || t > 1 || t >= bestT || !crossed && (atCorner || u < 0 || u > 1) {
 			continue
 		}
 		edgeY := ay + (by-ay)*u
 		chordY := y0 + (y1-y0)*t
 		owner, owned := opts.path.cellAt(t)
 		deckWall := false
-		if owned && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
+		if owned && !crossed && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
 			continue
 		}
 		if !owned {

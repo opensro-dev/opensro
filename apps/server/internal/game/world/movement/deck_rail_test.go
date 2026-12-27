@@ -160,8 +160,11 @@ func TestDeckWalkAcrossCornerStaysOnDeck(t *testing.T) {
 	vertices := [][3]float32{{-20, 0, -20}, {20, 0, -20}, {20, 0, 20}, {-20, 0, 20}, {0, 0, 0}}
 	cells := [][3]uint16{{0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}}
 	outline := []testNavEdge{{0, 1, 0, 0xffff, 0x3}, {1, 2, 1, 0xffff, 0x3}, {2, 3, 2, 0xffff, 0x3}, {3, 0, 3, 0xffff, 0x3}}
-	internal := []testNavEdge{{1, 4, 0, 1, 0}, {2, 4, 1, 2, 0}, {3, 4, 2, 3, 0}, {0, 4, 3, 0, 0}}
-	v := railDeckWorld(t, encodeObjectNavPayload(vertices, cells, outline, internal), railDeckAt(deckX), "")
+	world := func(east byte) *WaterValidator {
+		internal := []testNavEdge{{1, 4, 0, 1, east}, {2, 4, 1, 2, east}, {3, 4, 2, 3, 0}, {0, 4, 3, 0, 0}}
+		return railDeckWorld(t, encodeObjectNavPayload(vertices, cells, outline, internal), railDeckAt(deckX), "")
+	}
+	v := world(0)
 	from := simulation.Spawn{RegionID: railRegion, X: deckX - 10, Y: railDeckY, Z: 500}
 	to := from
 	to.X += 20
@@ -172,4 +175,6 @@ func TestDeckWalkAcrossCornerStaysOnDeck(t *testing.T) {
 	}
 	to.X = deckX + 60
 	assertHeldByRail(t, v, from, to, deckX+railDeckHalf)
+	// The east cell closed off: the corner holds the walker, on the deck.
+	assertHeldByRail(t, world(0x3), from, to, deckX)
 }

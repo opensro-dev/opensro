@@ -17,6 +17,14 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// cornerTouchUnits is how close an outline edge passes to a crossing it
+// takes part in: rounding of the crossing itself, never a real distance.
+const cornerTouchUnits = 1e-4
+
+// cornerTieFraction is how close a contact and a corner crossing lie on the
+// chord to be the same point.
+const cornerTieFraction = 1e-9
+
 /*
 ================
 objectCellSpan
@@ -36,6 +44,32 @@ type objectOwnedPath struct {
 	stand          *objectDeckStand
 	x0, z0, x1, z1 float64 // object local chord; Y follows the owned cell plane
 	spans          []objectCellSpan
+	corners        []cornerCrossing
+}
+
+/*
+================
+objectOwnedPath.cornerEdge
+
+Whether a contact at fraction t lies on a corner this path crosses, and
+whether the path crosses this edge there: the other edges only touch it.
+================
+*/
+func (p *objectOwnedPath) cornerEdge(t float64, outline bool, edge int) (corner, crossed bool) {
+	if p == nil {
+		return false, false
+	}
+	for i := range p.corners {
+		if math.Abs(p.corners[i].t-t) > cornerTieFraction {
+			continue
+		}
+		edges := p.corners[i].internal
+		if outline {
+			edges = p.corners[i].outline
+		}
+		return true, slices.Contains(edges, edge)
+	}
+	return false, false
 }
 
 /*
@@ -83,8 +117,68 @@ func traceObjectCellsFrom(stand *objectDeckStand, x0, z0, x1, z1, tStart float64
 		z0 += (nz - z) / (1 - tStart)
 	}
 	path := &objectOwnedPath{stand: stand, x0: x0, z0: z0, x1: x1, z1: z1}
-	path.spans = traceMeshCells(stand.mesh, stand.cellIndex, x0, z0, x1, z1, tStart, nil)
+	path.spans, path.corners = traceMeshCells(stand.mesh, stand.cellIndex, x0, z0, x1, z1, tStart, nil)
 	return path
+}
+
+/*
+================
+cornerCrossing
+
+The edges a chord crosses in one point: the sliver it cuts from the cells
+between is too short to own a span, so the spans before and after it name
+cells that share no edge. The contact test judges these edges as it judges
+every crossed edge (objectEdgeGroupChordContactDetail).
+================
+*/
+type cornerCrossing struct {
+	t float64 // chord fraction
+	// The way to the next span's cell. With no next cell, the outline edges at
+	// the point, or the closed internal ones when no outline edge is there.
+	internal, outline []int
+}
+
+/*
+================
+internalEdgeBetween
+
+The internal edge between two neighbouring cells and whether its flags stop
+a step from one to the other.
+================
+*/
+func internalEdgeBetween(m *objectNavMesh, from, to int) (edge int, closed bool) {
+	for i, flags := range m.internal.flags {
+		src, dst := int(m.internal.srcCell[i]), int(m.internal.dstCell[i])
+		if src == from && dst == to || src == to && dst == from {
+			return i, objectNavEdgeBlocks(flags, false, src == from)
+		}
+	}
+	return -1, true
+}
+
+/*
+================
+cornerFan
+
+The search of cellPastCorner: the cells around one point, reached from
+neighbour to neighbour, with the edge each was entered by.
+================
+*/
+type cornerFan struct {
+	cells, parents, edges []int
+}
+
+/*
+================
+cornerFan.way
+================
+*/
+func (f *cornerFan) way(last, edge int) []int {
+	way := []int{edge}
+	for i := last; i > 0; i = f.parents[i] {
+		way = append(way, f.edges[i])
+	}
+	return way
 }
 
 /*
@@ -92,29 +186,81 @@ func traceObjectCellsFrom(stand *objectDeckStand, x0, z0, x1, z1, tStart float64
 cellPastCorner
 
 The cell that holds a chord's next span when the chord passes a corner
-within rounding: the sliver it cuts from the cells between is too short to
-own a span, so the next cell is no direct neighbour. The search goes from
-neighbour to neighbour, only through cells that touch the crossing (x, z).
--1 when none holds the span: the chord left the mesh there. Outdoors only:
-a dungeon walk that finds no next cell stops where it stands, on its floor.
+within rounding. The search goes from neighbour to neighbour, only through
+cells that touch the crossing (x, z), and takes a way round without a closed
+edge when there is one; else the closed edge on its way stops the walk. -1
+when none holds the span: the chord left the mesh there. Outdoors only: a
+dungeon walk that finds no next cell stops where it stands, on its floor.
 ================
 */
-func cellPastCorner(m *objectNavMesh, neighbors [][]int, owner int, x, z float64, holds func(cell int) bool) int {
-	fan := []int{owner}
-	for i := 0; i < len(fan); i++ {
-		for _, cell := range neighbors[fan[i]] {
-			if slices.Contains(fan, cell) {
-				continue
-			}
-			if holds(cell) {
-				return cell
-			}
-			if _, touches := objectCellPlaneYAt(m, cell, x, z); touches {
-				fan = append(fan, cell)
+func cellPastCorner(m *objectNavMesh, neighbors [][]int, owner int, x, z float64, holds func(cell int) bool) (int, cornerCrossing) {
+	var open, walls []int
+	for _, openOnly := range []bool{true, false} {
+		fan := cornerFan{cells: []int{owner}, parents: []int{0}, edges: []int{-1}}
+		for i := 0; i < len(fan.cells); i++ {
+			for _, cell := range neighbors[fan.cells[i]] {
+				edge, closed := internalEdgeBetween(m, fan.cells[i], cell)
+				if openOnly && closed {
+					walls = append(walls, edge)
+					continue
+				}
+				if slices.Contains(fan.cells, cell) {
+					continue
+				}
+				if holds(cell) {
+					return cell, cornerCrossing{internal: fan.way(i, edge)}
+				}
+				if _, touches := objectCellPlaneYAt(m, cell, x, z); touches {
+					fan.cells, fan.parents, fan.edges = append(fan.cells, cell), append(fan.parents, i), append(fan.edges, edge)
+				}
 			}
 		}
+		if openOnly {
+			open = fan.cells
+		}
 	}
-	return -1
+	if outline := outlineEdgesAt(m, open, x, z); len(outline) > 0 {
+		return -1, cornerCrossing{outline: outline}
+	}
+	return -1, cornerCrossing{internal: edgesAt(m, &m.internal, walls, x, z)}
+}
+
+/*
+================
+outlineEdgesAt
+
+The outline edges of these cells that pass through a point.
+================
+*/
+func outlineEdgesAt(m *objectNavMesh, cells []int, x, z float64) []int {
+	var edges []int
+	for i := range m.outline.flags {
+		if slices.Contains(cells, int(m.outline.srcCell[i])) {
+			edges = append(edges, i)
+		}
+	}
+	return edgesAt(m, &m.outline, edges, x, z)
+}
+
+/*
+================
+edgesAt
+
+Those of a group's edges that pass through a point.
+================
+*/
+func edgesAt(m *objectNavMesh, group *objectNavEdges, edges []int, x, z float64) []int {
+	var at []int
+	for _, i := range edges {
+		a, b := group.vertA[i], group.vertB[i]
+		ax, az := float64(m.vertices[a*3]), float64(m.vertices[a*3+2])
+		sx, sz := float64(m.vertices[b*3])-ax, float64(m.vertices[b*3+2])-az
+		u := math.Max(0, math.Min(1, ((x-ax)*sx+(z-az)*sz)/(sx*sx+sz*sz)))
+		if math.Hypot(ax+sx*u-x, az+sz*u-z) <= cornerTouchUnits {
+			at = append(at, i)
+		}
+	}
+	return at
 }
 
 /*
@@ -127,11 +273,13 @@ owned by the cell that holds its midpoint, moving only to a neighbour
 across an internal edge. It stops where no neighbour holds the next span -
 the chord left the mesh through an outline edge - or where crosses (when
 set) refuses a crossing from one cell to the next (a one-sided edge). Spans
-keep the chord parameter. No height enters the walk.
+keep the chord parameter. No height enters the walk. The second result is
+what the chord crossed in single points (cornerCrossing).
 ================
 */
-func traceMeshCells(m *objectNavMesh, startCell int, x0, z0, x1, z1, tStart float64, crosses func(from, to int) bool) []objectCellSpan {
+func traceMeshCells(m *objectNavMesh, startCell int, x0, z0, x1, z1, tStart float64, crosses func(from, to int) bool) ([]objectCellSpan, []cornerCrossing) {
 	var spans []objectCellSpan
+	var corners []cornerCrossing
 	neighbors := m.cellNeighbors
 	if neighbors == nil {
 		// Hand-built geometry can omit decoded metadata. Keep it local so
@@ -202,9 +350,13 @@ func traceMeshCells(m *objectNavMesh, startCell int, x0, z0, x1, z1, tStart floa
 				}
 			}
 			if next < 0 && crosses == nil {
-				next = cellPastCorner(m, neighbors, owner, x0+dx*lo, z0+dz*lo, func(cell int) bool {
+				var corner cornerCrossing
+				next, corner = cellPastCorner(m, neighbors, owner, x0+dx*lo, z0+dz*lo, func(cell int) bool {
 					return containsSpan(cell, lo, hi)
 				})
+				if corner.t = lo; len(corner.internal)+len(corner.outline) > 0 {
+					corners = append(corners, corner)
+				}
 			}
 			if next < 0 || (crosses != nil && !crosses(owner, next)) {
 				break
@@ -218,7 +370,7 @@ func traceMeshCells(m *objectNavMesh, startCell int, x0, z0, x1, z1, tStart floa
 			spans = append(spans, objectCellSpan{lo, hi, owner})
 		}
 	}
-	return spans
+	return spans, corners
 }
 
 /*
