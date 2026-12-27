@@ -3002,11 +3002,8 @@ export function createUi( ports: UiPorts ) {
 		experimental,
 		serverEventLayout,
 		trackerHeight: () => questList?.columnHeight( hudCopy ) ?? 0,
-		gaugeSlots: () =>
-			serverMissionHud.columnSlots(
-				serverEventHud.present( experimental.state().saved.serverEventReopen ),
-				Date.now()
-			)
+		christmasGauge: () => serverEventHud.present( experimental.state().saved.serverEventReopen ),
+		gaugeSlots: christmas => serverMissionHud.columnSlots( christmas, Date.now() )
 	} );
 	const mainPopupHud = createMainPopupHud( {
 		draw: hudDraw,
