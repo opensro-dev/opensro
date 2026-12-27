@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { firefox } from "playwright-core";
 const FIXTURE_URL = CLIENT_NEXT_BASE_URL + "/tests/browser/fixtures/audio-volume.html";
@@ -270,7 +271,7 @@ initializeUi
 ================
 */
 async function initializeUi( page ) {
-	await page.evaluate( async () => {
+	await page.evaluate( async levelCap => {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 		const { createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
 		const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
@@ -313,7 +314,7 @@ async function initializeUi( page ) {
 		};
 		const state = {
 			session: { phase: "world", revision: 1, character: "Audio fixture" },
-			gameplay: { localGid: 1, pose: { ...entity, angle: 0 }, inventory: [], vitals: [], target: 0 },
+			gameplay: { levelCap, localGid: 1, pose: { ...entity, angle: 0 }, inventory: [], vitals: [], target: 0 },
 			entities: [ entity ],
 			width: 1600,
 			height: 900,
@@ -351,7 +352,7 @@ async function initializeUi( page ) {
 			fixture.draw();
 			requestAnimationFrame( frame );
 		} );
-	} );
+	}, configuredLevelCap() );
 	await page.waitForFunction(
 		() => {
 			fixture.draw();

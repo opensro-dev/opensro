@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
 
 async function createChromeFixture( page ) {
 	await page.setViewportSize( { width: 1200, height: 900 } );
 	await page.goto( CLIENT_NEXT_BASE_URL );
 	await page.waitForFunction( () => document.querySelector( "output" )?.textContent?.includes( "runtime: running" ) );
-	await page.evaluate( async () => {
+	await page.evaluate( async levelCap => {
 		const entry = Array.from( document.scripts ).find( s =>
 			s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 		);
@@ -54,6 +55,7 @@ async function createChromeFixture( page ) {
 				characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 			},
 			gameplay: {
+				levelCap,
 				localGid: 1,
 				inventory: [],
 				inventorySlotCount: 45,
@@ -84,7 +86,7 @@ async function createChromeFixture( page ) {
 		};
 		chromeFixture.draw();
 		ui.event( { kind: "activate", id: "open-window:System" } );
-	} );
+	}, configuredLevelCap() );
 }
 
 test( "mission shared chrome uses resident retail artwork and bitmap text", { timeout: 60000 }, async () => {
@@ -132,9 +134,11 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			0,
 			"placeholder menu strip stays out of the persistent HUD"
 		);
-		const rect = await page.locator( '[data-ui-id="logout"]' ).boundingBox(),
+		const restart = page.locator( '[data-ui-id="system-restart"]' ),
+			rect = await restart.boundingBox(),
+			caption = await restart.getAttribute( "aria-label" ) ?? await restart.textContent(),
 			screenshot = (await page.screenshot()).toString( "base64" );
-		const pixels = await page.evaluate( async ( { rect, screenshot } ) => {
+		const pixels = await page.evaluate( async ( { rect, screenshot, caption } ) => {
 			const load = async path => (await import( "/tests/browser/published-bitmap.mjs" )).publishedBitmap( path );
 			const atlas = await (await fetch( "/assets/fonts/native-ui-font-atlas.json" )).json(),
 				font = atlas.fonts["0"];
@@ -147,7 +151,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			ctx.drawImage( skin, 0, 0, rect.width, rect.height );
 			const glyphCanvas = new OffscreenCanvas( rect.width, rect.height ),
 				gctx = glyphCanvas.getContext( "2d" ),
-				glyphs = Array.from( "Sign out", c => font.glyphs[c.codePointAt( 0 )] );
+				glyphs = Array.from( caption, c => font.glyphs[c.codePointAt( 0 )] );
 			let x = Math.floor( (rect.width - glyphs.reduce( ( n, g ) => n + g.advanceX, 0 )) / 2 );
 			const baseline = Math.floor( (24 - font.recordHeight - 5) / 2 ) + font.ascent;
 			for ( const g of glyphs ) {
@@ -182,12 +186,12 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			mask.close();
 			capture.close();
 			return { max, mean: total / a.length, pixels: a.length / 4 };
-		}, { rect, screenshot } );
+		}, { rect, screenshot, caption } );
 		await writeFile( "temp/artifacts/mission-chrome/pixel-result.json", JSON.stringify( pixels, null, 2 ) );
 		assert.ok( pixels.mean < 1 && pixels.max <= 5, JSON.stringify( pixels ) );
 		const requests = await page.evaluate( () => chromeFixture.requests.length );
 		await page.evaluate( () => {
-			chromeFixture.ui.event( { kind: "hover", id: "logout" } );
+			chromeFixture.ui.event( { kind: "hover", id: "system-restart" } );
 			chromeFixture.draw();
 		} );
 		assert.equal(
@@ -201,7 +205,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			)
 		);
 		await page.evaluate( () => {
-			chromeFixture.ui.event( { kind: "press", id: "logout" } );
+			chromeFixture.ui.event( { kind: "press", id: "system-restart" } );
 			chromeFixture.draw();
 		} );
 		assert.ok(
@@ -254,7 +258,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			height: 24
 		} );
 		assert.equal(
-			await page.locator( '[data-ui-id="logout"]' ).count(),
+			await page.locator( '[data-ui-id="system-restart"]' ).count(),
 			0,
 			"modal removes background input targets"
 		);
@@ -330,7 +334,7 @@ test( "mission shared chrome uses resident retail artwork and bitmap text", { ti
 			return chromeFixture.ui.stats().pending === 0 && chromeFixture.scene.quads.some( q => q.mask );
 		} );
 		await page.screenshot( { path: "temp/artifacts/mission-chrome/hud-1200.png" } );
-		assert.equal( await page.locator( '[data-ui-id="logout"]' ).count(), 0 );
+		assert.equal( await page.locator( '[data-ui-id="system-restart"]' ).count(), 0 );
 		assert.ok(
 			await page.evaluate( () =>
 				chromeFixture.scene.quads.some( q =>

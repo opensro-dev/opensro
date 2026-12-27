@@ -14,6 +14,9 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
+
+const NATIVE_GROUPS = [ 100000, 103000, 104000, 106000, 109000, 120000, 121000, 124000, 127000, 140000 ];
 
 test(
 	"guide uses retail tabs and retains its admitted window across cold asset transitions",
@@ -26,7 +29,7 @@ test(
 			await page.waitForFunction( () =>
 				document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 			);
-			await page.evaluate( async () => {
+			await page.evaluate( async levelCap => {
 				const entry = Array.from( document.scripts ).find( s =>
 					s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 				);
@@ -71,6 +74,7 @@ test(
 						characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 					},
 					gameplay: {
+						levelCap,
 						localGid: 1,
 						inventory: [],
 						inventorySlotCount: 45,
@@ -106,7 +110,7 @@ test(
 				};
 				chromeFixture.draw();
 				ui.event( { kind: "activate", id: "open-window:Game Guide" } );
-			} );
+			}, configuredLevelCap() );
 			await page.waitForFunction( () => {
 				chromeFixture.draw();
 				return chromeFixture.ui.stats().pending === 0 && document.querySelector( '[data-ui-id="guide-drag"]' );
@@ -156,7 +160,10 @@ test(
 				return chromeFixture.ui.stats().pending === 0 &&
 					document.querySelector( '[data-ui-id="guide-group:100000"]' );
 			} );
-			assert.equal( await page.locator( '[data-ui-id^="guide-group:"]' ).count(), 10 );
+			// v1.150's own ten; a later level cap adds groups of its own after them.
+			for ( const group of NATIVE_GROUPS ) {
+				assert.equal( await control( "guide-group:" + group ).count(), 1, "quest group " + group );
+			}
 			await control( "guide-group:100000" ).click();
 			await page.waitForFunction( () => {
 				chromeFixture.draw();

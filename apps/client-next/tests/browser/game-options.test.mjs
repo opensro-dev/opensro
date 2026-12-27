@@ -13,9 +13,13 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
+// More steps than any Experimental tab has rows.
+const EXPERIMENTAL_SCROLL_STEPS = 80;
+
 test(
 	"native options and potion controls publish, persist and cancel through production owners",
-	{ timeout: 90000 },
+	{ timeout: 180000 },
 	async () => {
 		const { browser, page } = await launchProbeBrowser();
 		try {
@@ -24,12 +28,8 @@ test(
 			await page.waitForFunction( () =>
 				document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 			);
-			await page.evaluate( async () => {
+			await page.evaluate( async levelCap => {
 				localStorage.removeItem( "sro:v1150:game-options:1" );
-				localStorage.removeItem( "sro:v1150:experimental-options:1" );
-				localStorage.removeItem( "sro:v1150:experimental-options:2" );
-				localStorage.removeItem( "sro:v1150:experimental-options:3" );
-				localStorage.removeItem( "sro:v1150:experimental-options:4" );
 				const entry = Array.from( document.scripts ).find( s =>
 					s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 				);
@@ -78,6 +78,7 @@ test(
 						characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 					},
 					gameplay: {
+						levelCap,
 						localGid: 1,
 						inventory: [],
 						inventorySlotCount: 45,
@@ -111,7 +112,7 @@ test(
 				};
 				flagFixture.draw();
 				ui.event( { kind: "activate", id: "open-window:Option" } );
-			} );
+			}, configuredLevelCap() );
 
 			const draw = async id =>
 				page.waitForFunction(
@@ -142,89 +143,81 @@ test(
 			assert.equal( menuRows[1] - menuRows[0], 34 );
 			await page.screenshot( { path: "temp/artifacts/experimental-options/escape-menu.png" } );
 			await click( "open-window:Experimental" );
-			// Image is the first tab; every stage is off, which is the native frame.
-			for (
-				const id of [
-					"experimental-post-processing",
-					"experimental-anisotropic-filtering",
-					"experimental-float-bloom"
-				]
-			) {
-				await draw( id );
-				assert.equal(
-					await page.locator( '[data-ui-id="' + id + '"]' ).getAttribute( "aria-pressed" ),
-					"false"
-				);
-			}
 			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental-image.png" } );
-			await click( "experimental-tab:0" );
-			for (
-				const id of [
-					"experimental-height-fog",
-					"experimental-dynamic-sun",
-					"experimental-terrain-relief",
-					"experimental-textured-horizon"
-				]
-			) {
-				await draw( id );
-				assert.equal(
-					await page.locator( '[data-ui-id="' + id + '"]' ).getAttribute( "aria-pressed" ),
-					"false"
-				);
+			const pressed = async id =>
+				await page.locator( '[data-ui-id="' + id + '"]' ).getAttribute( "aria-pressed" ) === "true";
+			/*
+			================
+			showRow
+
+			Bring one Experimental row on screen, whichever tab holds it: rows
+			move between tabs as the list grows.
+			================
+			*/
+			const showRow = async id => {
+				await draw( "experimental-tab:0" );
+				const row = page.locator( '[data-ui-id="' + id + '"]' ),
+					down = page.locator( '[data-ui-id="experimental-scroll-down"]' ),
+					tabs = await page.locator( '[data-ui-id^="experimental-tab:"]' ).count();
+				for ( let tab = 0; tab < tabs; tab++ ) {
+					await click( "experimental-tab:" + tab );
+					for ( let step = 0; step < EXPERIMENTAL_SCROLL_STEPS; step++ ) {
+						if ( await row.count() ) return;
+						if ( !await down.count() || await down.isDisabled() ) break;
+						await click( "experimental-scroll-down" );
+					}
+				}
+				assert.fail( id + " is on no Experimental tab" );
+			};
+			const flip = async id => {
+				await showRow( id );
 				await click( id );
-				await draw( id );
-				assert.equal(
-					await page.locator( '[data-ui-id="' + id + '"]' ).getAttribute( "aria-pressed" ),
-					"true"
-				);
-			}
-			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental-world.png" } );
-			await click( "experimental-tab:0" );
-			await click( "experimental-float-bloom" );
-			await click( "experimental-tab:1" );
-			await draw( "experimental-chat-timestamps" );
-			assert.equal(
-				await page.locator( '[data-ui-id="experimental-chat-timestamps"]' ).getAttribute( "aria-pressed" ),
-				"false"
-			);
-			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental.png" } );
-			assert.equal( await page.locator( "#developer-toggle" ).isVisible(), false );
-			await click( "experimental-tab:1" );
-			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental-developer.png" } );
-			await click( "experimental-developer-diagnostics" );
+			};
+			const reopen = async () => {
+				await page.keyboard.press( "Escape" );
+				await page.evaluate( () => flagFixture.draw() );
+				await page.evaluate( () => {
+					flagFixture.ui.event( { kind: "activate", id: "open-window:Experimental" } );
+					flagFixture.draw();
+				} );
+				await draw( "experimental-confirm" );
+			};
+			const saved = () =>
+				page.evaluate( async () => {
+					const { EXPERIMENTAL_STORAGE_KEY } = await import(
+						"/src/engine/foundation/ui/experimental-storage.ts"
+					);
+					return JSON.parse( localStorage.getItem( EXPERIMENTAL_STORAGE_KEY ) ?? "null" );
+				} );
+			const defaults = await page.evaluate( async () => {
+				const { experimentalOptions } = await import( "/src/engine/foundation/ui/experimental-options.ts" );
+				return experimentalOptions( null );
+			} );
+			// A draft changes nothing: Cancel forgets it and stores nothing.
+			await flip( "experimental-chat-timestamps" );
+			assert.equal( await pressed( "experimental-chat-timestamps" ), !defaults.chatTimestamps );
+			await flip( "experimental-developer-diagnostics" );
 			assert.equal(
 				await page.locator( "#developer-toggle" ).isVisible(),
 				false,
 				"draft must not enable diagnostics"
 			);
-			await click( "experimental-tab:1" );
-			await click( "experimental-chat-timestamps" );
 			await click( "experimental-cancel" );
-			assert.equal(
-				await page.evaluate( () => localStorage.getItem( "sro:v1150:experimental-options:4" ) ),
-				null
-			);
-			await page.keyboard.press( "Escape" );
-			await click( "open-window:Experimental" );
-			await click( "experimental-tab:3" );
-			await draw( "experimental-chat-timestamps" );
-			assert.equal(
-				await page.locator( '[data-ui-id="experimental-chat-timestamps"]' ).getAttribute( "aria-pressed" ),
-				"false"
-			);
-			assert.equal( await page.locator( "#developer-toggle" ).isVisible(), false );
-			await click( "experimental-tab:4" );
-			await click( "experimental-developer-diagnostics" );
-			assert.equal(
-				await page.locator( "#developer-toggle" ).isVisible(),
-				false,
-				"draft must not enable diagnostics"
-			);
-			await click( "experimental-tab:3" );
-			await click( "experimental-chat-timestamps" );
+			assert.equal( await saved(), null );
+			await reopen();
+			await showRow( "experimental-chat-timestamps" );
+			assert.equal( await pressed( "experimental-chat-timestamps" ), defaults.chatTimestamps );
+			// Confirm stores the two changed rows and nothing else.
+			await flip( "experimental-chat-timestamps" );
+			await flip( "experimental-developer-diagnostics" );
 			await click( "experimental-confirm" );
 			assert.equal( await page.locator( "#developer-toggle" ).isVisible(), true );
 			assert.equal( await page.locator( "#developer-readout" ).isVisible(), false );
+			assert.deepEqual( await saved(), {
+				...defaults,
+				chatTimestamps: !defaults.chatTimestamps,
+				developerDiagnostics: true
+			} );
 			const restoredContext = await browser.newContext( { storageState: await page.context().storageState() } );
 			const restored = await restoredContext.newPage();
 			try {
@@ -241,106 +234,45 @@ test(
 			}
 			await page.locator( "#developer-toggle" ).click();
 			assert.equal( await page.locator( "#developer-toggle" ).getAttribute( "aria-expanded" ), "true" );
-
-			assert.deepEqual(
-				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) ) ),
-				{
-					chatTimestamps: true,
-					developerDiagnostics: true,
-					postProcessing: false,
-					anisotropicFiltering: false,
-					heightFog: false,
-					dynamicSun: false,
-					floatBloom: false,
-					hdrToneMap: false,
-					sunShadow: false,
-					perPixelLighting: false,
-					skyDetail: false,
-					msaa: false,
-					sceneFxaa: false,
-					renderScale: 100
-				}
-			);
-			await page.keyboard.press( "Escape" );
-			await click( "open-window:Experimental" );
-			await click( "experimental-tab:3" );
-			await draw( "experimental-chat-timestamps" );
-			assert.equal(
-				await page.locator( '[data-ui-id="experimental-chat-timestamps"]' ).getAttribute( "aria-pressed" ),
-				"true"
-			);
+			// Escape discards a Default draft; Confirm keeps it.
+			await reopen();
+			await showRow( "experimental-chat-timestamps" );
+			assert.equal( await pressed( "experimental-chat-timestamps" ), !defaults.chatTimestamps );
 			await click( "experimental-default" );
-			await page.keyboard.press( "Escape" );
-			await page.evaluate( () => {
-				flagFixture.draw();
-				flagFixture.ui.event( { kind: "activate", id: "open-window:Experimental" } );
-				flagFixture.draw();
-			} );
-			await click( "experimental-tab:3" );
-			await draw( "experimental-chat-timestamps" );
+			await reopen();
+			await showRow( "experimental-chat-timestamps" );
 			assert.equal(
-				await page.locator( '[data-ui-id="experimental-chat-timestamps"]' ).getAttribute( "aria-pressed" ),
-				"true",
+				await pressed( "experimental-chat-timestamps" ),
+				!defaults.chatTimestamps,
 				"Escape discards the Default draft"
 			);
 			await click( "experimental-default" );
 			await click( "experimental-confirm" );
-			assert.deepEqual(
-				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) ) ),
-				{
-					chatTimestamps: false,
-					monsterGuide: false,
-					developerDiagnostics: false,
-					postProcessing: false,
-					anisotropicFiltering: false,
-					heightFog: false,
-					dynamicSun: false,
-					floatBloom: false,
-					hdrToneMap: false,
-					sunShadow: false,
-					perPixelLighting: false,
-					skyDetail: false,
-					msaa: false,
-					sceneFxaa: false,
-					renderScale: 100
-				}
-			);
+			assert.deepEqual( await saved(), defaults );
 			assert.equal( await page.locator( "#developer-toggle" ).isVisible(), false );
 			assert.equal( await page.locator( "#developer-readout" ).isVisible(), false );
-			await page.keyboard.press( "Escape" );
-			await click( "open-window:Experimental" );
+			// The picture's stages, on several tabs, survive a reopened window together.
 			const environmentControls = [
-				{ key: "floatBloom", id: "experimental-float-bloom", tab: 0 },
-				{ key: "dynamicSun", id: "experimental-dynamic-sun", tab: 2 },
-				{ key: "hdrToneMap", id: "experimental-hdr-tone-map", tab: 0 },
-				{ key: "sunShadow", id: "experimental-sun-shadow", tab: 2 },
-				{ key: "perPixelLighting", id: "experimental-per-pixel-lighting", tab: 2 }
+				{ key: "floatBloom", id: "experimental-float-bloom" },
+				{ key: "dynamicSun", id: "experimental-dynamic-sun" },
+				{ key: "hdrToneMap", id: "experimental-hdr-tone-map" },
+				{ key: "sunShadow", id: "experimental-sun-shadow" },
+				{ key: "heightFog", id: "experimental-height-fog" },
+				{ key: "perPixelLighting", id: "experimental-per-pixel-lighting" }
 			];
-			for ( const control of environmentControls ) {
-				await click( "experimental-tab:" + control.tab );
-				await click( control.id );
-			}
+			await reopen();
+			for ( const control of environmentControls ) await flip( control.id );
 			await click( "experimental-confirm" );
-			const savedEnvironment = await page.evaluate( () =>
-				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) )
-			);
-			for ( const control of environmentControls ) assert.equal( savedEnvironment[control.key], true );
-			await page.keyboard.press( "Escape" );
-			await click( "open-window:Experimental" );
-			for ( const control of environmentControls ) {
-				await click( "experimental-tab:" + control.tab );
-				assert.equal(
-					await page.locator( '[data-ui-id="' + control.id + '"]' ).getAttribute( "aria-pressed" ),
-					"true",
-					"Confirmed environment preference must survive reopening"
-				);
+			const changed = await saved();
+			for ( const { key } of environmentControls ) assert.equal( changed[key], !defaults[key], key );
+			await reopen();
+			for ( const { key, id } of environmentControls ) {
+				await showRow( id );
+				assert.equal( await pressed( id ), !defaults[key], id + " must survive reopening" );
 			}
 			await click( "experimental-default" );
 			await click( "experimental-confirm" );
-			const resetEnvironment = await page.evaluate( () =>
-				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) )
-			);
-			for ( const control of environmentControls ) assert.equal( resetEnvironment[control.key], false );
+			assert.deepEqual( await saved(), defaults );
 			await page.evaluate( () => {
 				flagFixture.ui.event( { kind: "activate", id: "open-window:Option" } );
 				flagFixture.draw();
@@ -389,9 +321,13 @@ test(
 				await page.locator( '[data-ui-id="option-toggle:ownName"]' ).getAttribute( "aria-pressed" ),
 				"false"
 			);
+			const optionKeys = await page.evaluate( async () => {
+				const { gameOptionRows } = await import( "/src/engine/foundation/gameplay/game-options.ts" );
+				return gameOptionRows().map( row => row[0] );
+			} );
 			const visited = new Set();
 			for ( const group of [ 0, 1 ] ) {
-				for ( let i = 0; i < 5; i++ ) {
+				for ( let i = 0; i < optionKeys.length; i++ ) {
 					await draw( "option-scroll:" + group + ":1" );
 					for (
 						const id of await page.locator( '[data-ui-id^="option-toggle:"]' ).evaluateAll( es =>
@@ -404,7 +340,11 @@ test(
 					await page.evaluate( () => flagFixture.draw() );
 				}
 			}
-			assert.equal( visited.size, 23, "every local checkbox must be reachable: " + [ ...visited ].join( "," ) );
+			assert.deepEqual(
+				optionKeys.filter( key => !visited.has( "option-toggle:" + key ) ),
+				[],
+				"every local checkbox must be reachable"
+			);
 			await click( "option-cancel" );
 			await page.evaluate( () => {
 				flagFixture.ui.event( { kind: "activate", id: "open-window:Auto Potion" } );

@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test( "GM console uses production input, authority gates and reply channels", { timeout: 90000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
 	try {
@@ -21,7 +22,7 @@ test( "GM console uses production input, authority gates and reply channels", { 
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			localStorage.removeItem( "sro:v1150:game-options:1" );
 			const entry = Array.from( document.scripts ).find( s =>
 				s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
@@ -70,6 +71,7 @@ test( "GM console uses production input, authority gates and reply channels", { 
 					characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 				},
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					inventory: [],
 					inventorySlotCount: 45,
@@ -103,7 +105,7 @@ test( "GM console uses production input, authority gates and reply channels", { 
 			};
 			state.gameplay.eligibility = { gm: false, pcRoomEvent: true };
 			flagFixture.draw();
-		} );
+		}, configuredLevelCap() );
 		await page.waitForFunction(
 			() => {
 				flagFixture.draw();

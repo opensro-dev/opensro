@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test( "party overlays use shipped art and update through the production UI", { timeout: 90000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
 	try {
@@ -20,7 +21,7 @@ test( "party overlays use shipped art and update through the production UI", { t
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			localStorage.removeItem( "sro:v1150:game-options:1" );
 			const entry = Array.from( document.scripts ).find( s =>
 				s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
@@ -69,6 +70,7 @@ test( "party overlays use shipped art and update through the production UI", { t
 					characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 				},
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					inventory: [],
 					inventorySlotCount: 45,
@@ -133,7 +135,7 @@ test( "party overlays use shipped art and update through the production UI", { t
 			} ];
 			state.gameplay.vitals.push( { gid: 2, hp: 50, mp: 80, abnormal: 16 } );
 			flagFixture.draw();
-		} );
+		}, configuredLevelCap() );
 
 		await page.waitForFunction(
 			() => {
