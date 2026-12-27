@@ -18,12 +18,83 @@ import (
 	"math"
 	"testing"
 
+	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 // treeX, treeZ and treeRadius place the trap disc of the fake world.
 const treeX, treeZ, treeRadius = 600.0, 300.0, 20.0
 
+// BR-261227-0242-4D23, the sealed tree surface and an actual skill stop.
+const (
+	treeRegion                      = 0x6399
+	treeAsset                       = 861
+	treeSeatX, treeSeatY, treeSeatZ = 885, 200.67266845703125, 1481
+)
+
+/*
+================
+TestSkillTravelSealedTree
+
+The reported deck has room to walk but no exit. The same horizontal
+point on the ground below must remain available.
+================
+*/
+func TestSkillTravelSealedTree(t *testing.T) {
+	v := movement.NewAuthorityValidator(gamedatatest.Paths(t).WorldAuthorityDir)
+	at := simulation.Spawn{RegionID: treeRegion, X: treeSeatX, Y: treeSeatY, Z: treeSeatZ}
+	if asset, inside := v.InsideClosedObject(at); !inside || asset != treeAsset {
+		t.Fatalf("expected the sealed tree, got asset %d inside %v", asset, inside)
+	}
+	rt := &Runtime{InsideClosedObject: v.InsideClosedObject}
+	rt.ConstrainMovement = func(_ string, _, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) {
+		return to, nil
+	}
+	if rt.landingHasExit("c", skillTravelPlan{to: at}) {
+		t.Fatal("a short step inside the tree counted as an exit")
+	}
+	ground, found := v.WalkableTerrainHeightAt(at.RegionID, at.X, at.Z)
+	at.Y = ground
+	if !found || !rt.landingHasExit("c", skillTravelPlan{to: at}) {
+		t.Fatal("the terrain below the tree was excluded")
+	}
+}
+
+/*
+================
+TestSkillMoveChecksEverySeat
+
+Even when local walking succeeds, pull back to a safe seat or decline
+the whole cast. A character already trapped may still reach open ground.
+================
+*/
+func TestSkillMoveChecksEverySeat(t *testing.T) {
+	from := simulation.Spawn{RegionID: treeRegion, X: treeX - treeRadius*2, Z: treeZ}
+	to := simulation.Spawn{RegionID: treeRegion, X: treeX, Z: treeZ}
+	rt := &Runtime{InsideClosedObject: func(p simulation.Spawn) (int, bool) { return treeAsset, insideTree(p) }}
+	rt.ConstrainMovement = func(_ string, _, goal simulation.Spawn) (simulation.Spawn, *simulation.MoveError) {
+		return goal, nil
+	}
+	for _, teleport := range []bool{false, true} {
+		plan, ok := rt.planSkillMove("c", from, simulation.NavOwner{}, to, teleport)
+		if !ok || plan.to.X != treeX-treeRadius {
+			t.Fatalf("teleport=%v: wanted the last clear seat, got %+v ok=%v", teleport, plan.to, ok)
+		}
+		if _, ok := rt.planSkillMove("c", to, simulation.NavOwner{}, to, teleport); ok {
+			t.Fatalf("teleport=%v: accepted an enclosed chord", teleport)
+		}
+		if plan, ok := rt.planSkillMove("c", to, simulation.NavOwner{}, from, teleport); !ok || plan.to != from {
+			t.Fatalf("teleport=%v: did not escape to the open seat", teleport)
+		}
+	}
+}
+
+/*
+================
+insideTree
+================
+*/
 func insideTree(p simulation.Spawn) bool {
 	return math.Hypot(p.X-treeX, p.Z-treeZ) < treeRadius
 }

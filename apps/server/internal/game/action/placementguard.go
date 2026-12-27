@@ -31,6 +31,23 @@ const placementWarnQuietMs = 60000
 
 /*
 ================
+placementEnclosed
+
+Use the same height-aware wall check before committing a landing, a
+mount or a duel reset. A runtime without the geometry hook keeps its
+existing movement checks.
+================
+*/
+func (rt *Runtime) placementEnclosed(at simulation.Spawn) bool {
+	if rt.InsideClosedObject == nil {
+		return false
+	}
+	_, inside := rt.InsideClosedObject(at)
+	return inside
+}
+
+/*
+================
 placementGuard
 
 The placement counters by path and the Warn throttle.
