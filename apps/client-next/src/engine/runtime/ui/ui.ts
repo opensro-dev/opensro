@@ -319,8 +319,6 @@ import {
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
-import { drawCompactGuildTab } from "./hud/community-compact-guild-tab";
-import { drawCompactFriends } from "./hud/community-compact-friends";
 import { drawCompactCommunityPage } from "./hud/community-compact-page";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
@@ -667,13 +665,7 @@ import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/
 import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
 import type { UniqueStatusFlip, UniqueStatusTab } from "@/engine/foundation/gameplay/unique-status";
-import {
-	allianceButtons,
-	allianceGuildCountText,
-	allianceLeader,
-	allianceMemberCountText,
-	guildMemberCountText
-} from "@/engine/foundation/ui/alliance-guild";
+import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import { fortressOrderQuestion } from "@/engine/foundation/ui/fortress-order-question";
 import {
 	fortressWarFormat,
