@@ -139,7 +139,14 @@ function drawText( { frame, view }: Page, box: UiRect, choiceRange = 0 ): number
 	const current = details.state().scroll;
 	const bodyOffset = Math.min( current, range );
 	if ( offset !== bodyOffset ) out = layout( bodyOffset );
-	frame.quads.push( ...out.quads );
+	// A fifth line can start one pixel before the reward band ends.
+	// Keep its measured height for scrolling, but show whole text runs.
+	// Images and unusually tall runs still need ordinary clipping.
+	for ( const q of out.quads ) {
+		const [, top, , ink] = q.rect;
+		if ( height === BODY_HEIGHT && q.run && ink <= height && (top < y || top + ink > y + height) ) continue;
+		frame.quads.push( q );
+	}
 	frame.paths.push( ...out.paths );
 	return Math.max( 0, current - range );
 }
