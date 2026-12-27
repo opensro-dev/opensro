@@ -667,6 +667,7 @@
     "src/engine/runtime/ui/hud/community-union-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-war-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-compact-friends.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/community-compact-guild-tab.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-video-page.ts": "src/engine/runtime/ui/ui.ts",

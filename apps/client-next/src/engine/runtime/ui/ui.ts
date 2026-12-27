@@ -331,6 +331,7 @@ import {
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
+import { drawCompactGuildTab } from "./hud/community-compact-guild-tab";
 import { drawCompactFriends } from "./hud/community-compact-friends";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
@@ -18827,263 +18828,50 @@ Only the original modal policy retires controls outside the question.
 							)
 						);
 						if ( guildTab === 0 ) {
-							const half = Math.floor( inner / 2 ),
-								leader = guild?.members.find( member => member.grade === 0 );
-							put( guild?.name ?? hudCopy( "UIIT_STT_NO_GUILD" ), [ left, top, half, LINE_HEIGHT ] );
-							if ( !guild ) return;
-							field( page, 33, String( guild.level ), [ left + half, top, half, LINE_HEIGHT ] );
-							field( page, 34, leader?.name ?? "", [ left, top + LINE_HEIGHT, inner, LINE_HEIGHT ] );
-							field( page, 35, guildMemberCountText( guild.members.length, guild.level ), [
-								left,
-								top + LINE_HEIGHT * 2,
-								half,
-								LINE_HEIGHT
-							] );
-							field( page, 36, String( guild.gp ), [
-								left + half,
-								top + LINE_HEIGHT * 2,
-								half,
-								LINE_HEIGHT
-							] );
-							const noticeY = top + LINE_HEIGHT * 3;
-							image(
-								[ left, noticeY, inner, 24 ],
-								nativeImage( ROOT + "interface/guild/gil_windo02_off.ddj" )
+							socialPage = drawCompactGuildTab(
+								{
+									put,
+									field,
+									command,
+									memberRow,
+									button,
+									image,
+									authoredImage,
+									at,
+									noticePanel: guildNoticePanel,
+									controls
+								},
+								{
+									columns,
+									left,
+									top,
+									inner,
+									bottom,
+									lineHeight: LINE_HEIGHT,
+									rowHeight: ROW_HEIGHT,
+									page,
+									grantPage: hudData.windows.ifguildgrantpower,
+									grantSlot: hudData.windows.ifguildgrantpowerslot,
+									memberSlot: hudData.windows.ifguildmemberslot,
+									countries: hudData.countries,
+									guild,
+									self,
+									socialMember,
+									sort: guildSort,
+									descending: guildDescending,
+									nameMode: guildNameMode,
+									socialPage,
+									noticeOpen: guildNoticeHud.isOpen(),
+									grantOpen: grantPowerHud.isOpen(),
+									grantRights: GRANT_RIGHTS,
+									grantRows: capacity => grantPowerHud.visible( capacity ),
+									grantCanPrevious: grantPowerHud.canScroll( -1 ),
+									grantCanNext: grantPowerHud.canScroll( 1 ),
+									authorityButton: GUILD_AUTHORITY_BUTTON,
+									authorityLabel,
+									copy: hudCopy
+								}
 							);
-							put( guild.subject || hudCopy( "UIIT_MSG_GUILD_COMMON_NOTEXIST" ), [
-								left + 4,
-								noticeY,
-								inner - 8,
-								24
-							] );
-							const listTop = noticeY + 28;
-							controls.push( {
-								id: "guild-notice-read",
-								label: guild.subject,
-								rect: [ left, noticeY, inner, 24 ],
-								kind: "button",
-								disabled: !guild.contents
-							} );
-							if ( guildNoticeHud.isOpen() ) {
-								guildNoticePanel( left - 15, listTop, inner + 30, Math.max( 130, bottom - listTop ) );
-								return;
-							}
-							if (
-								grantPowerHud.isOpen() && hudData.windows.ifguildgrantpower &&
-								hudData.windows.ifguildgrantpowerslot
-							) {
-								const grants = hudData.windows.ifguildgrantpower,
-									slot = hudData.windows.ifguildgrantpowerslot,
-									nameWidth = Math.floor( inner * .35 ),
-									cell = (inner - nameWidth) / GRANT_RIGHTS.length,
-									footerY = bottom - 24,
-									pagerY = footerY - 28,
-									rowsY = listTop + 24,
-									capacity = Math.max( 1, Math.floor( (pagerY - rowsY - 4) / ROW_HEIGHT ) ),
-									visible = grantPowerHud.visible( capacity );
-								GRANT_RIGHTS.forEach( ( right, column ) =>
-									put( hudCopy( at( grants, 12 + column ).text ), [
-										left + nameWidth + column * cell,
-										listTop,
-										cell - 2,
-										24
-									] )
-								);
-								visible.forEach( ( { row, mask }, i ) => {
-									const ry = rowsY + i * ROW_HEIGHT;
-									put( row.name, [ left, ry, nameWidth - 4, ROW_HEIGHT ] );
-									GRANT_RIGHTS.forEach( ( right, column ) => {
-										const node = at( slot, 11 + column ),
-											r: UiRect = [ left + nameWidth + column * cell, ry, cell - 2, ROW_HEIGHT ],
-											box: UiRect = [ Math.floor( r[0] + (cell - 16) / 2 ), ry + 3, 0, 0 ];
-										// The selected mark is an ifcheckbox child, not a sibling of
-										// com_checkbutton02_off. Keep both authored texture dimensions.
-										authoredImage( { ...node, rect: box }, 0, 0 );
-										if ( mask & right ) {
-											image( [ box[0], box[1], 16, 16 ], tickBoxArt( "check", true ) );
-										}
-										controls.push( {
-											id: "guild-grant:" + row.id + ":" + right,
-											label: hudCopy( at( grants, 12 + column ).text ),
-											rect: r,
-											kind: "button",
-											selected: !!(mask & right),
-											disabled: self?.grade !== 0
-										} );
-									} );
-								} );
-								button( "guild-grant-prev", "<", left, pagerY, 40, !grantPowerHud.canScroll( -1 ) );
-								button(
-									"guild-grant-next",
-									">",
-									left + inner - 40,
-									pagerY,
-									40,
-									!grantPowerHud.canScroll( 1 )
-								);
-								command(
-									at( grants, 4 ),
-									[ left, footerY, half - 2, 24 ],
-									"guild-grant-ok",
-									self?.grade !== 0
-								);
-								command(
-									at( grants, 5 ),
-									[ left + half, footerY, half - 2, 24 ],
-									"guild-grant-cancel"
-								);
-								return;
-							}
-							const actionColumns = columns === 3 ? 3 : 4,
-								actionRows = Math.ceil( 7 / actionColumns ),
-								actionTop = bottom - actionRows * 26,
-								count = Math.max(
-									1,
-									Math.min( 6, Math.floor( (actionTop - listTop - 50) / ROW_HEIGHT ) )
-								),
-								rows = [ ...guild.members ].sort( ( a, b ) =>
-									(guildSort === 122 ?
-										a.level - b.level :
-										guildSort === 123 ?
-										a.grade - b.grade :
-										guildSort === 124 ?
-										a.donated - b.donated :
-										a.name.localeCompare( b.name )) * (guildDescending ? -1 : 1)
-								),
-								cellWidths = [ inner * .39, inner * .13, inner * .22, inner * .26 ],
-								cellLeft = [
-									0,
-									cellWidths[0]!,
-									cellWidths[0]! + cellWidths[1]!,
-									inner - cellWidths[3]!
-								];
-							[ 121, 122, 123, 124 ].forEach( ( id, i ) =>
-								command(
-									at( page, id ),
-									[ left + cellLeft[i]!, listTop, cellWidths[i]! - 2, 24 ],
-									"guild-sort:" + id
-								)
-							);
-							socialPage = Math.min( socialPage, Math.max( 0, Math.ceil( rows.length / count ) - 1 ) );
-							// The list blocks the world behind its empty area; member buttons
-							// must follow it in hit order so a touch selects the painted row.
-							controls.push( {
-								id: "guild-list",
-								label: hudCopy( "UIIT_STT_GUILD_INFO" ),
-								rect: [ left, listTop + 26, inner, count * ROW_HEIGHT ],
-								kind: "region"
-							} );
-							rows.slice( socialPage * count, socialPage * count + count ).forEach( ( row, i ) => {
-								const ry = listTop + 26 + i * ROW_HEIGHT;
-								memberRow(
-									"social-member:" + row.id,
-									row.name,
-									[ left, ry, inner, ROW_HEIGHT ],
-									row.id === socialMember
-								);
-								const role = ({
-										1: "COMMANDER",
-										2: "SUBCOMMANDER",
-										4: "BATTLEMANAGER",
-										8: "PRODUCTMANAGER",
-										16: "TRAINERMANAGER",
-										32: "ENGINEER"
-									} as Record<number, string>)[row.role],
-									caption = guildNameMode === 0 ?
-										row.name :
-										guildNameMode === 1 ?
-										row.grant :
-										role ?
-										hudCopy( "UIIT_STT_FORT_GUILD_" + role ) :
-										"";
-								// Column 3 is the grade column: the rank of the grade byte,
-								// never the grant name (0x5F2ED0), in the row's native colour.
-								const rankSymbol = guildRankSymbol( row.grade ),
-									rowColor = guildMemberTextColor( row.grade, row.offline );
-								[
-									caption,
-									String( row.level ),
-									rankSymbol ? hudCopy( rankSymbol ) : "",
-									String( row.donated )
-								]
-									.forEach( (
-										value,
-										column
-									) => put( value, [
-										left + cellLeft[column]! + (column === 0 ? 31 : 3),
-										ry,
-										cellWidths[column]! - (column === 0 ? 34 : 6),
-										ROW_HEIGHT
-									], rowColor ) );
-								const slot = hudData!.windows.ifguildmemberslot!;
-								[ 9, 10 ].forEach( ( id, icon ) => {
-									const node = at( slot, id );
-									authoredImage(
-										{ ...node, rect: [ left + 2 + icon * 14, ry + 4, 14, 14 ] },
-										0,
-										0,
-										id === 9 ?
-											node.texture.replace( "_off", row.offline ? "_off" : "_on" ) :
-											node.texture.replace(
-												"china",
-												hudData!.countries[row.model] === 1 ? "europe" : "china"
-											)
-									);
-								} );
-							} );
-							button( "social-prev", "<", left, actionTop - 24, 28, socialPage === 0 );
-							command( at( page, 126 ), [ left + 32, actionTop - 24, 24, 24 ], "guild-sort:126" );
-							put(
-								hudCopy(
-									[
-										"UIIT_STT_GUILDSMAN",
-										"UIIT_STT_TITLE",
-										"UIIT_STT_GUILD_POSITION"
-									][guildNameMode]!
-								),
-								[ left + 60, actionTop - 24, inner - 92, 24 ]
-							);
-							button(
-								"social-next",
-								">",
-								left + inner - 28,
-								actionTop - 24,
-								28,
-								(socialPage + 1) * count >= rows.length
-							);
-							[
-								[ 101, "guild-invite" ],
-								[ 102, "guild-dialog:authority" ],
-								[ 103, "guild-kick" ],
-								[ 105, "guild-dialog:title" ],
-								[ 106, "guild-dialog:role" ],
-								[ 45, "guild-dialog:donate" ],
-								[ 62, "guild-dialog:notice" ]
-							].forEach( ( [id, action], i ) => {
-								const number = Number( id ),
-									allowed = number === 45 ? !!self : number === 101 ?
-										!!(self?.permissions! & 1) :
-										number === 103 ?
-										!!(self?.permissions! & 2) :
-										number === 62 ?
-										!!(self?.permissions! & 16) :
-										number === 102 ?
-										true :
-										self?.grade === 0 && (number !== 105 || guild.level >= 4);
-								command(
-									number === GUILD_AUTHORITY_BUTTON ?
-										{ ...at( page, number ), text: authorityLabel( self?.grade === 0 ) } :
-										at( page, number ),
-									[
-										left + (i % actionColumns) * (inner / actionColumns),
-										actionTop + Math.floor( i / actionColumns ) * 26,
-										inner / actionColumns - 2,
-										24
-									],
-									String( action ),
-									!allowed
-								);
-							} );
 							return;
 						}
 						if ( guildTab === 3 ) {
