@@ -184,8 +184,7 @@ import {
 	WITHDRAWAL_CONFIRM_FILL_HEIGHT,
 	RESUSCITATION_CONFIRM_SIZE,
 	RESUSCITATION_CONFIRM_BUTTON_Y,
-	RESUSCITATION_CONFIRM_FILL_HEIGHT,
-	WITHDRAWAL_SKILL_FRAME_HEIGHT
+	RESUSCITATION_CONFIRM_FILL_HEIGHT
 } from "./hud/withdrawal";
 import { isRestorationPotion } from "@/engine/foundation/gameplay/withdrawal";
 import { MALL_NOTIFY_HEIGHT, MALL_NOTIFY_WIDTH, mallNotifyOrigin } from "@/engine/foundation/ui/mall-notify";
@@ -208,7 +207,7 @@ import {
 import { createGmHelper, GM_HELPER_HEIGHT, GM_HELPER_ROWS, GM_HELPER_ROW_HEIGHT } from "./hud/gm-helper";
 import type { GmCatalog } from "@/engine/foundation/gameplay/gm-command";
 import { gmLocalCommand } from "@/engine/foundation/gameplay/gm-local-commands";
-import { SkillSlot_Resolve } from "./hud/skill-slot";
+import { drawSkillsWindow, SKILL_BOARD_ROWS, type SkillsPaint } from "./hud/skills-window";
 import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundation/gameplay/academy";
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
@@ -252,14 +251,10 @@ import {
 	mallPriceAmount,
 	mallPriceUnitKey
 } from "@/engine/foundation/ui/mall-honor";
-import {
-	quickslotCooldownQuads,
-	inventoryItemCooldownQuads,
-	quickslotTimerPaths
-} from "@/engine/foundation/ui/quickslot-cooldown";
+import { inventoryItemCooldownQuads } from "@/engine/foundation/ui/quickslot-cooldown";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
-import { masteryTrainingReason, skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
+import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import {
 	alchemyBoxSelection,
 	alchemyBoxTabMode,
@@ -1609,6 +1604,7 @@ type WindowPaints =
 	& FortressProductionPaint
 	& AlchemyPaint
 	& QuestDetailsPaint
+	& SkillsPaint
 	& WindowOpsPaint;
 
 /*
@@ -2855,6 +2851,7 @@ export function createUi( ports: UiPorts ) {
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
 		authoredChrome: ( frame, spec ) => frameDraw.authoredChrome( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
+		authoredSkillPoints: ( frame, spec ) => frameDraw.authoredSkillPoints( frame, spec ),
 		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
 		authoredButton: ( frame, spec ) => frameDraw.authoredButton( frame, spec ),
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
@@ -11074,7 +11071,8 @@ export function createUi( ports: UiPorts ) {
 					if ( panel === "Skills" ) {
 						const range = Math.max(
 							0,
-							(hud.data()?.skillUi.groups.filter( g => g.mastery === selectedMastery ).length ?? 0) - 4
+							(hud.data()?.skillUi.groups.filter( g => g.mastery === selectedMastery ).length ?? 0) -
+								SKILL_BOARD_ROWS
 						);
 						skillScroll = Math.max( 0, Math.min( range, skillScroll + event.dy * range / travel ) );
 					} else questList?.dragScroll( event.dy * (questList.maxScroll()) / travel );
@@ -13566,19 +13564,6 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
-			authoredSkillPoints
-
-			A skill point count in its static: the first of skillPointReadouts
-			that fits the static's width (port-only shortening, hud-readouts.ts).
-			The underbar's GDR_STATIC_SP (48) and the restoration page's
-			GDR_SKILL_TEXT_SP_NUM (45) overflow at beta counts.
-			================
-			*/
-			function authoredSkillPoints( node: AuthoredControl, ox: number, oy: number, points: number ) {
-				return frameDraw.authoredSkillPoints( drawFrame, { node, ox, oy, points } );
-			}
-			/*
-			================
 			drawTransientBanners
 
 			Desktop retains the native draw order and fixed origins. Compact mode
@@ -15950,347 +15935,30 @@ Only the original modal policy retires controls outside the question.
 					endWindow( admission );
 				}
 				if ( (panel === "Skills" || withdrawal.active()) && hudData ) {
-					const admission = beginWindow(),
-						popup = popupGeometry( "Skills" ),
-						restoring = withdrawal.active(),
-						root = hudData.root.GDR_SKILLWITHDRAWAL!,
-						withdrawalFrame = restoring ?
-							windowOrigin( "withdrawal", [
-								Math.max( 0, (w - root.rect[2]) / 2 ),
-								Math.max( 0, (h - root.rect[3]) / 2 ),
-								root.rect[2],
-								root.rect[3]
-							] ) :
-							popup.frame,
-						[px, py] = withdrawalFrame,
-						child = hudData.windows.ifskillwithdrawal!.GDR_SKILL!,
-						[ox, oy] = restoring ? [ px + child.rect[0], py + child.rect[1] ] : popup.pane,
-						withdrawalState = restoring && game ?
+					const restoring = withdrawal.active();
+					const pick = drawSkillsWindow( drawFrame, winDraw, {
+						pick: { tab: skillTab, mastery: selectedMastery, scroll: skillScroll },
+						selected: selectedSkill,
+						game,
+						training,
+						restoring,
+						quote: restoring && game ?
 							withdrawal.read( game, hudData.masteryCosts, hudData.withdrawalGoldPrices ) :
-							null;
-					if ( restoring ) {
-						blocks.push( withdrawalFrame );
-						quads.push(
-							...frameRing(
-								withdrawalFrame,
-								frameParts().map( framePart( FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
-								full
-							)
-						);
-						quads.push(
-							...text.quads(
-								hudCopy( root.text ),
-								[ px + 10, py + 12, root.rect[2] - 21, 12 ],
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-						closeButton( px + root.rect[2] - 26, py + 10, "withdrawal-close" );
-					} else mainPopup( "Skills", popup );
-					const page = restoring ? hudData.withdrawalPage : hudData.windows.ifskill!,
-						board = hudData.windows.ifskillboard!,
-						catalog = hudData.skillUi,
-						learned = training,
-						masteries = game?.progression?.masteries ?? [];
-					if ( restoring ) {
-						// Create and Withdrawal both call a different control GDR_SKILL_BG.
-						// Native keeps both IDs (6 and 19); preserve the tab backing too.
-						authoredChrome( hudData.windows.ifskill!.GDR_SKILL_BG!, ox, oy );
-					}
-					for ( const node of authoredPaintOrder( page ) ) {
-						if ( node.name === "GDR_SKILL_BOARD" || node.text ) continue;
-						const chrome = restoring && node.id === 5 ?
-							{
-								...node,
-								rect: [
-									node.rect[0],
-									node.rect[1],
-									node.rect[2],
-									WITHDRAWAL_SKILL_FRAME_HEIGHT
-								] as UiRect
-							} :
-							node;
-						authoredChrome( chrome, ox, oy );
-					}
-					const available = catalog.masteries.filter( m => masteries.some( a => a.id === m.id ) ),
-						tabs = [ ...new Set( available.map( m => m.tab ) ) ];
-					if ( !tabs.includes( skillTab ) ) skillTab = tabs[0] ?? 0;
-					for ( const [i, tab] of tabs.entries() ) {
-						nativeTab(
-							"skill-tab:" + tab,
-							hudCopy( available.find( m => m.tab === tab )!.tabName ),
-							[ ox + 4 + 62 * i, oy - 23, 60, 24 ],
-							tab === skillTab,
-							{ family: "com_tab" }
-						);
-					}
-					const active = available.filter( m => m.tab === skillTab );
-					if ( !active.some( m => m.id === selectedMastery ) ) selectedMastery = active[0]?.id ?? 0;
-					for ( const [i, m] of active.entries() ) {
-						const r: UiRect = [ ox + 12 + i * 68, oy + 4, 68, 28 ],
-							path = nativeImageState(
-								ROOT + "interface/skill/skl_mastery_tab.ddj",
-								m.id === selectedMastery ? "_on" : "_off"
-							);
-						image( r, path );
-						authoredText(
-							hudData.windows.ifskill_mastery!.GDR_STM_STATIC_TITLE!,
-							r[0],
-							r[1],
-							hudCopy( m.name )
-						);
-						controls.push( {
-							id: "skill-mastery:" + m.id,
-							label: hudCopy( m.name ),
-							rect: r,
-							kind: "button",
-							selected: m.id === selectedMastery
-						} );
-					}
-					authoredChrome(
-						{
-							...page.GDR_SKILL_BOARD!,
-							type: "CIFFrame"
-						},
-						ox,
-						oy
-					);
-					const bx = ox + 6,
-						by = oy + 29,
-						mastery = available.find( m => m.id === selectedMastery ),
-						level = masteries.find( m => m.id === selectedMastery )?.level ?? 0;
-					authoredImage( board.GDR_SKILLBOARD_MASTERYBOARD!, bx, by );
-					if ( mastery ) {
-						authoredText(
-							board.GDR_SKILLBOARD_MASTERYNAME!,
-							bx,
-							by,
-							hudCopy( mastery.name ) + " " + hudCopy( "PARAM_MASTERY" )
-						);
-						authoredText( board.GDR_SKILLBOARD_MASTERYLEV!, bx, by, "Lv " + level );
-						const icon = iconPath( mastery.icon );
-						if ( icon ) {
-							paths.push( icon );
-							if ( resources.has( icon ) ) rect( [ bx + 7, by + 7, 32, 32 ], white, icon );
-							controls.push( {
-								id: "mastery-info:" + mastery.id,
-								label: hudCopy( mastery.name ),
-								rect: [ bx + 7, by + 7, 32, 32 ],
-								kind: "region"
-							} );
+							null,
+						cap: masteryBudget( next, hudData.countries ),
+						time: quickslotTime,
+						inspect: experimental.state().saved.touchInspect,
+						iconPath,
+						name: localization.text,
+						popup() {
+							const popup = popupGeometry( "Skills" );
+							mainPopup( "Skills", popup );
+							return popup.pane;
 						}
-						const removable = withdrawalState?.rows.find( row =>
-							row.kind === "mastery-withdraw" && row.id === mastery.id
-						);
-						if ( restoring && removable && !removable.blocked ) {
-							authoredButton(
-								{
-									...board.GDR_SKILLBOARD_BTNLEVUP!,
-									texture: nativeImage( ROOT + "interface/recycle/rec_setup_button.ddj" )
-								},
-								bx,
-								by,
-								"withdrawal-choice:mastery-withdraw:" + mastery.id,
-								hudCopy( "UIIT_STT_CIRCULATION_WITHDRAW_MASTERY_WND" ),
-								!withdrawalState?.quantity || !!game?.trainingPending
-							);
-						} else if (
-							!restoring &&
-							game?.progression &&
-							!masteryTrainingReason( mastery.id, game.progression, hudData.masteryCosts )
-						) {
-							authoredButton(
-								board.GDR_SKILLBOARD_BTNLEVUP!,
-								bx,
-								by,
-								"mastery:" + mastery.id,
-								hudCopy( "PARAM_MASTERY_LEVEL_TOTAL" ),
-								!!game.trainingPending
-							);
-						}
-					}
-					const mgr = board.GDR_SKILLBOARD_BOARD!,
-						bounds = authoredRect( mgr, bx, by ),
-						groups = catalog.groups.filter( g => g.mastery === selectedMastery ).sort( ( a, b ) =>
-							a.row - b.row
-						);
-					skillScroll = Math.min( skillScroll, Math.max( 0, groups.length - 4 ) );
-					for (
-						const [i, group] of groups.slice( Math.floor( skillScroll ), Math.floor( skillScroll ) + 4 )
-							.entries()
-					) {
-						// 6F3C30 positions rows using originY (0) and pitch (55). The 3 set by
-						// 5840C0/6F3700 reserves scrollbar space; it is not a row inset.
-						const gx = bounds[0],
-							gy = bounds[1] + i * 55,
-							skin = nativeImage( ROOT + "interface/skill/skl_mastery_bar.ddj" );
-						paths.push( skin );
-						if ( resources.has( skin ) ) rect( [ gx, gy, 328, 60 ], white, skin );
-						const groupId = "skill-group:" + group.mastery + ":" + group.row,
-							gi = iconPath( group.icon ),
-							gr: UiRect = [ gx + 7, gy + 8, 20, 20 ];
-						if ( gi ) {
-							const focus = imageFace( gi, "_focus" );
-							paths.push( gi, focus );
-							if ( resources.has( gi ) ) {
-								rect( gr, white, hover === groupId && resources.has( focus ) ? focus : gi );
-							}
-							controls.push( {
-								id: groupId,
-								label: hudCopy( group.name ),
-								helpText: hudCopy( group.name ),
-								rect: gr,
-								kind: "region"
-							} );
-						}
-						for ( let col = 0; col < 8; col++ ) {
-							const slot = SkillSlot_Resolve( {
-									candidates: catalog.slots[selectedMastery + ":" + group.row + ":" + col] ?? [],
-									training: learned,
-									masteries,
-									progression: game?.progression
-								} ),
-								entry = slot.entry,
-								owned = slot.owned,
-								r: UiRect = [ gx + 37 + 36 * col, gy + 3, 32, 32 ];
-							const icon = slot.icon.kind === "skill" ?
-								iconPath( slot.icon.icon ) :
-								slot.icon.kind === "mastery-disable" ?
-								nativeImage( ROOT + "interface/skill/skl_mastery_disable.ddj" ) :
-								nativeImage( ROOT + "interface/skill/skl_mastery_nothing.ddj" );
-							if ( icon ) {
-								paths.push( icon );
-								if ( resources.has( icon ) ) {
-									rect( r, slot.alpha < 1 ? [ 1, 1, 1, slot.alpha ] : white, icon );
-								}
-							}
-							if ( !entry ) continue;
-							const removable = owned &&
-								withdrawalState?.rows.find( row =>
-									row.kind === "skill-withdraw" && row.id === owned.id
-								);
-							if ( restoring && removable && !removable.blocked ) {
-								authoredButton(
-									{
-										...hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-										texture: nativeImage( ROOT + "interface/recycle/rec_set_button.ddj" )
-									},
-									r[0],
-									r[1],
-									"withdrawal-choice:skill-withdraw:" + removable.id,
-									hudCopy( "UIIT_STT_CIRCULATION_WITHDRAW_SKILL" ),
-									!withdrawalState?.quantity || !!game?.trainingPending
-								);
-							} else if ( !restoring && slot.button.kind === "learn" ) {
-								const ref = slot.button.skill,
-									node = {
-										...hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-										texture: nativeImage(
-											ROOT + "interface/skill/" +
-												(slot.button.upgrade ? "skl_button_up" : "skl_button_add") + ".ddj"
-										)
-									};
-								authoredButton(
-									node,
-									r[0],
-									r[1],
-									"skill-learn:" + ref.id,
-									localization.text( ref.nameSymbol, ref.name )
-								);
-							} else if ( !restoring && slot.button.kind === "max" ) {
-								const node = {
-									...hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-									texture: nativeImage( ROOT + "interface/skill/skl_level_max.ddj" )
-								};
-								authoredImage( node, r[0], r[1] );
-							}
-							// 589050 disables the drag source for passive skills (info+61 == 0).
-							controls.push( {
-								id: "skill:" + entry.id,
-								label: localization.text( entry.name, "" ),
-								rect: r,
-								kind: "button",
-								rightActivate: !restoring && !!owned &&
-									(hudData.tooltipSkills.get( entry.id )?.basicActivity ?? 0) !== 0,
-								draggable: !!owned && (hudData.tooltipSkills.get( entry.id )?.basicActivity ?? 0) !== 0,
-								selected: entry.id === selectedSkill,
-								inspect: experimental.state().saved.touchInspect
-							} );
-							if ( owned ) {
-								// The cooldown sweep the quickslot draws, on the skill window's
-								// own icon: a cast shares its cooldown group with every rank of
-								// the chain, so the used skill's lower ranks sweep with it.
-								const defined = training.skill( owned.id );
-								if ( defined ) {
-									paths.push( ...quickslotTimerPaths() );
-									quads.push(
-										...quickslotCooldownQuads(
-											game?.skillCooldowns ?? [],
-											defined,
-											quickslotTime,
-											r,
-											full
-										).filter( q => resources.has( q.texture ) )
-									);
-								}
-								const tab = nativeImage( ROOT + "interface/skill/skl_level_tab.ddj" );
-								paths.push( tab );
-								if ( resources.has( tab ) ) rect( [ r[0] + 19, r[1] + 17, 16, 16 ], white, tab );
-								for ( const [n, d] of String( owned.level ).split( "" ).entries() ) {
-									const digit = nativeImage( ROOT + "interface/skill/skl_lv_number_" + d + ".ddj" );
-									paths.push( digit );
-									if ( resources.has( digit ) ) {
-										rect(
-											[ r[0] + (owned.level < 10 ? 26 : 24 + n * 5), r[1] + 24, 8, 8 ],
-											white,
-											digit
-										);
-									}
-								}
-							}
-						}
-					}
-					const scroll = chatScrollbar(
-						"skill-scroll",
-						[ bounds[0] + 326, bounds[1] + 19, 16, 177 ],
-						groups.length,
-						4,
-						Math.max( 0, groups.length - 4 ) - skillScroll,
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					for ( const node of Object.values( page ) ) {
-						if ( node.text ) authoredText( node, ox, oy, hudCopy( node.text ) );
-					}
-					if ( restoring && withdrawalState ) {
-						const item = withdrawalState.potion, icon = iconPath( item?.icon );
-						if ( icon ) image( authoredRect( page.GDR_SKILL_ICON_QSP_ALL_POTION!, ox, oy ), icon );
-						authoredText( page.GDR_SKILL_TEXT_QSP_ITEM_NAME!, ox, oy, item?.name ?? "" );
-						authoredText(
-							page.GDR_SKILL_TEXT_QSP_ITEM_NUM!,
-							ox,
-							oy,
-							`${withdrawalState.quantity} ${hudCopy( "UIIT_STT_UNIT" )}`
-						);
-					}
-					authoredSkillPoints( page.GDR_SKILL_TEXT_SP_NUM!, ox, oy, game?.progression?.skillPoints ?? 0 );
-					const cap = masteryBudget( next, hudData.countries );
-					authoredText(
-						page.GDR_SKILL_TEXT_TOTAL_MASTERYLEV_NUM!,
-						ox,
-						oy,
-						masteries.reduce( ( n, m ) => n + m.level, 0 ) + "/" + cap
-					);
-					// Restoration coexists with inventory; its cold-resource cache must
-					// never replay the primary popup's controls into this second window.
-					endWindow( admission, restoring ? "withdrawal" : "primary" );
+					} );
+					skillTab = pick.tab;
+					selectedMastery = pick.mastery;
+					skillScroll = pick.scroll;
 				}
 				if ( panel === "Quests" && questList ) {
 					drawQuestListWindow( drawFrame, winDraw, { list: questList, timers: questTimers } );

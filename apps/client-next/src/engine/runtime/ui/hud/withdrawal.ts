@@ -13,8 +13,6 @@ import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { WithdrawalCommand } from "@/engine/foundation/gameplay/withdrawal";
 
 const BAG_START = 13;
-// 58DEE0 resizes control 5 (the outer skill frame), not control 10 (the board).
-export const WITHDRAWAL_SKILL_FRAME_HEIGHT = 305;
 // 5DE8A0 mode 3 resizes the authored box and moves its two action buttons.
 export const WITHDRAWAL_CONFIRM_SIZE = [ 300, 208 ] as const;
 export const WITHDRAWAL_CONFIRM_BUTTON_Y = 167;
