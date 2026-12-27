@@ -8,6 +8,7 @@ window reads them, places the later controls, and owns only its sub-tab.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { UiRect } from "@/engine/contracts/ui";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -492,15 +493,15 @@ export function createOptionWindowV1696( skin: InterfaceSkin ) {
 	) {
 		const bar = node( input.layout, id, parent );
 		if ( !bar ) return;
-		const r = placed( input, bar );
+		const r = placed( input, bar ), ids = verticalScrollIds( prefix );
 		frame.controls.push( {
-			id: prefix + "-up",
+			id: ids.up,
 			label: "Scroll up",
 			kind: "button",
 			rect: [ r[0], r[1], r[2], SCROLL_OFFSET ]
 		} );
 		frame.controls.push( {
-			id: prefix + "-down",
+			id: ids.down,
 			label: "Scroll down",
 			kind: "button",
 			rect: [ r[0], r[1] + r[3] - SCROLL_OFFSET, r[2], SCROLL_OFFSET ]

@@ -12,6 +12,7 @@ keeps the picks and takes the clicks.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { UiControl, UiEvent, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { imageFace, nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
@@ -55,6 +56,7 @@ const COLUMNS = 8;
 const COLUMN_PITCH = 36;
 const SLOT = [ 37, 3, 32, 32 ] as const;
 const SCROLL_ID = "skill-scroll";
+const SCROLL = verticalScrollIds( SCROLL_ID );
 const SCROLL_TRACK = [ 326, 19, 16, 177 ] as const;
 const LEVEL_PLATE = [ 19, 17, 16, 16 ] as const;
 const DIGIT_TOP = 24;
@@ -468,9 +470,9 @@ export function scrollSkillsWindow(
 	scroll: number
 ): number | null {
 	if ( event.kind !== "scroll" && event.kind !== "drag" ) return null;
-	if ( event.kind === "drag" && event.id !== SCROLL_ID + "-thumb" ) return null;
-	const up = controls.find( c => c.id === SCROLL_ID + "-up" )?.rect;
-	const down = controls.find( c => c.id === SCROLL_ID + "-down" )?.rect;
+	if ( event.kind === "drag" && event.id !== SCROLL.thumb ) return null;
+	const up = controls.find( c => c.id === SCROLL.up )?.rect;
+	const down = controls.find( c => c.id === SCROLL.down )?.rect;
 	if ( !up || !down || !catalog ) return null;
 	if ( event.kind === "scroll" ) {
 		const left = up[0] - SCROLL_TRACK[0] - up[2];

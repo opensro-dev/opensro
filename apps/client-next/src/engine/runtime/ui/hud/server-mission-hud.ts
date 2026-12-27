@@ -37,6 +37,7 @@ hands a row's "Show on map" to the coordinator with its zone.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { ServerMissionState } from "@/engine/contracts/server-mission";
 import type { Pose } from "@/engine/contracts/gameplay";
@@ -66,10 +67,8 @@ export const SERVER_MISSION_RESTORE_ID = "server-mission-restore";
 // The gauge's tooltip region.
 export const SERVER_MISSION_GAUGE_ID = "server-mission-gauge";
 const MS_PER_SECOND = 1000;
-// The scrollbar's controls (chatScrollbar's id suffixes).
-const SCROLL_UP_ID = SERVER_MISSION_SCROLL_ID + "-up";
-const SCROLL_DOWN_ID = SERVER_MISSION_SCROLL_ID + "-down";
-const SCROLL_THUMB_ID = SERVER_MISSION_SCROLL_ID + "-thumb";
+// The scrollbar's arrows and its thumb.
+const SCROLL = verticalScrollIds( SERVER_MISSION_SCROLL_ID );
 
 /*
 ================
@@ -401,8 +400,8 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 				firstLine = 0;
 				drawn = null;
 				deps.togglePanel();
-			} else if ( id === SCROLL_UP_ID || id === SCROLL_DOWN_ID ) {
-				scrollTo( firstLine + (id === SCROLL_UP_ID ? -1 : 1) );
+			} else if ( id === SCROLL.up || id === SCROLL.down ) {
+				scrollTo( firstLine + (id === SCROLL.up ? -1 : 1) );
 			} else if ( id === SERVER_MISSION_FOLD_ALL_ID ) foldAll();
 			else if ( id.startsWith( SERVER_MISSION_FOLD_PREFIX ) ) {
 				const block = sectionOf( id.slice( SERVER_MISSION_FOLD_PREFIX.length ) );
@@ -427,7 +426,7 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 				scrollTo( firstLine + Math.sign( event.delta ?? 0 ) );
 				return true;
 			}
-			if ( event.id !== SCROLL_THUMB_ID ) return false;
+			if ( event.id !== SCROLL.thumb ) return false;
 			if ( event.kind === "drag" && drawn.travel > 0 ) {
 				firstLine = dragRow( firstLine, event.dy ?? 0, drawn.lastFirst, drawn.travel );
 			}

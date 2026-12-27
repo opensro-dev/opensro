@@ -11,9 +11,13 @@ block-list-window.ts and the later client's community page draw from it.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
 import { chatBlockError, chatBlocks } from "@/engine/foundation/gameplay/chat-blocks";
 import { checkedNameError, type NameRules } from "@/engine/foundation/ui/character-create";
+
+// The list's scroll bar: its arrows.
+const SCROLL = verticalScrollIds( "blocking" );
 
 export const BLOCK_NAME_ID = "blocking-name";
 export const BLOCK_NAME_LENGTH = 13;
@@ -265,8 +269,8 @@ export function createBlockListHud( { chat, nameRules, send, save, notice, warn 
 				// The question was about the list that just left.
 				if ( question ) return dismiss();
 			} else if ( id.startsWith( ROW_PREFIX ) ) selected = names()[Number( id.slice( ROW_PREFIX.length ) )] ?? "";
-			else if ( id === "blocking-up" ) scroll( -1 );
-			else if ( id === "blocking-down" ) scroll( 1 );
+			else if ( id === SCROLL.up ) scroll( -1 );
+			else if ( id === SCROLL.down ) scroll( 1 );
 			else if ( id === "blocking-add" ) return ask( "add" );
 			else if ( id === "blocking-remove" ) return ask( "remove" );
 			else if ( id === "blocking-cancel" ) return dismiss();

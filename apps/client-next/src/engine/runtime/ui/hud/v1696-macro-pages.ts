@@ -13,6 +13,7 @@ caller places each page's top-left on the shell's control 95.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
@@ -384,8 +385,9 @@ function scrollBar(
 		bottom = Math.max( bottom, y + h );
 	}
 	wheelZone( view, [ left, top, right - left, bottom - top ], `${zone}:bar`, max );
+	const ids = verticalScrollIds( name );
 	for ( const control of bar.controls ) {
-		const delta = control.id === name + "-up" ? -1 : control.id === name + "-down" ? 1 : 0;
+		const delta = control.id === ids.up ? -1 : control.id === ids.down ? 1 : 0;
 		if ( !delta || (delta < 0 ? scroll <= 0 : scroll >= max) ) continue;
 		view.frame.controls.push( { ...control, id: MACRO_ID + name + ":" + delta } );
 	}

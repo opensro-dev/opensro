@@ -11,6 +11,7 @@ every tab edits the same draft.
 ===========================================================================
 */
 
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import {
 	experimentalOptions,
 	V1696_INTERFACE_ROW_VISIBLE,
@@ -37,6 +38,9 @@ import {
 } from "@/engine/foundation/ui/experimental-tabs";
 import { EXPERIMENTAL_ROW_HEIGHT } from "@/engine/foundation/ui/experimental-list";
 import type { UiControl } from "@/engine/contracts/ui";
+
+// The page's scroll bar: its arrows and its thumb.
+const SCROLL = verticalScrollIds( "experimental-scroll" );
 
 // Port-only, custom: confirms the window, then opens the skill bar key window.
 export const EXPERIMENTAL_KEY_EDITOR_ID = "experimental-quickbar-key-editor:open";
@@ -208,8 +212,8 @@ export function createExperimentalHud() {
 				return "handled";
 			}
 			if ( !id.startsWith( "experimental-" ) ) return "none";
-			if ( id === "experimental-scroll-up" || id === "experimental-scroll-down" ) {
-				scroll = Math.max( 0, Math.min( Math.max( 0, range ), scroll + (id.endsWith( "-up" ) ? -1 : 1) ) );
+			if ( id === SCROLL.up || id === SCROLL.down ) {
+				scroll = Math.max( 0, Math.min( Math.max( 0, range ), scroll + (id === SCROLL.up ? -1 : 1) ) );
 			} else if ( id.startsWith( "experimental-tab:" ) ) {
 				const index = Number( id.slice( 17 ) );
 				if ( Number.isInteger( index ) && index >= 0 && index < EXPERIMENTAL_TAB_COUNT ) {
@@ -380,9 +384,9 @@ export function createExperimentalHud() {
 			controls: readonly UiControl[]
 		): boolean {
 			const onRow = !!page && experimentalRows( page ).some( row => row.id === id );
-			if ( id === "experimental-scroll-thumb" ) {
-				const up = controls.find( c => c.id === "experimental-scroll-up" ),
-					down = controls.find( c => c.id === "experimental-scroll-down" );
+			if ( id === SCROLL.thumb ) {
+				const up = controls.find( c => c.id === SCROLL.up ),
+					down = controls.find( c => c.id === SCROLL.down );
 				const travel = up && down ? Math.max( 1, down.rect[1] - up.rect[1] - 32 ) : 1;
 				if ( range > 0 ) {
 					dragCarry += dy;
@@ -412,7 +416,7 @@ export function createExperimentalHud() {
 		},
 		handleDragEnd( id: string, tabs: readonly ExperimentalTab[] ): "none" | "consumed" | "activate" {
 			if (
-				id !== "experimental-scroll-thumb" && !tabs.flatMap( experimentalRows ).some( row => row.id === id )
+				id !== SCROLL.thumb && !tabs.flatMap( experimentalRows ).some( row => row.id === id )
 			) {
 				return "none";
 			}
@@ -420,7 +424,7 @@ export function createExperimentalHud() {
 			dragCarry = 0;
 			dragTravel = 0;
 			dragStepped = false;
-			return click && id !== "experimental-scroll-thumb" ? "activate" : "consumed";
+			return click && id !== SCROLL.thumb ? "activate" : "consumed";
 		},
 		/*
 		================

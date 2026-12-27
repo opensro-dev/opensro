@@ -10,6 +10,7 @@ themselves are the worker's (foundation/gameplay/party-matching.ts).
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import {
 	type PartyListing,
@@ -17,6 +18,9 @@ import {
 	type PartyMatching,
 	partySearchState
 } from "@/engine/foundation/gameplay/party-matching";
+
+// The list's scroll bar: its arrows.
+const SCROLL = verticalScrollIds( "party-match-scroll" );
 
 // The listings one page shows, and how far the scroll thumb travels.
 export const PARTY_MATCHING_ROWS = 12;
@@ -163,10 +167,10 @@ export function createPartyMatchingHud( { listings, send, whisper }: PartyMatchi
 	*/
 	function press( id: string ): boolean {
 		switch ( id ) {
-			case "party-match-scroll-up":
+			case SCROLL.up:
 				scroll( -1 );
 				return true;
-			case "party-match-scroll-down":
+			case SCROLL.down:
 				scroll( 1 );
 				return true;
 			case "party-match:15":
