@@ -523,8 +523,9 @@ bossHelper
 
 Whether the monster is a helper a Forgotten World boss called to its side.
 Its kill leaves the native drops only: this server's own extras for a
-unique (the Magic Pop ticket, the stone and scroll rows) are for the boss,
-and two of its helpers wear the same boss grade.
+unique (the Magic Pop ticket, the guaranteed seals with their pet gear, the
+stone and scroll rows) are for the boss, and two of its helpers wear the same
+boss grade.
 ================
 */
 func bossHelper(mob monster.Instance) bool {
@@ -798,7 +799,7 @@ func (rt *Runtime) planKillLoot(
 	// drop level offers. Appended after admission and the drop cap like the
 	// ticket, so neither can take it; the ordinary rare rolls may still add
 	// seals on top.
-	if rt.UniqueRules.SealDrops {
+	if rt.UniqueRules.SealDrops && !bossHelper(monster) {
 		ctx := uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}
 		seals := rt.prepareUniqueSeals(ctx)
 		if mode.enragedSeals {

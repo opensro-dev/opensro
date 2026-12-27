@@ -14,6 +14,7 @@ package action
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -250,27 +251,65 @@ func fightForHelpers(t *testing.T, f helperFight, threshold uint32, want map[str
 
 /*
 ================
+helperKillDrops
+
+The drops of one boss-grade Flame Captain, sorted, on rolls that win
+everything: from its own nest or called by a boss, with this server's extras
+on or off.
+================
+*/
+func helperKillDrops(t *testing.T, summoner uint32, extras bool) []string {
+	t.Helper()
+	rt, c, target := uniqueKillFixture(t, "MOB_GOD_FLAME_CAPTAIN_B4", 90, 8, 90)
+	installLootReferences(t, rt)
+	items := rt.deps.ItemReferences().(staticItemSource)
+	stones := EarnRowCodenames(EarnDropRow{Family: EarnFamilyStone}, earnStoneDegree(90))
+	for i, code := range stones {
+		items[code] = &enterworld.ItemRef{RefObjID: uint32(earnTestStoneRef + i), Codename: code, TypeIDs: [4]int64{3, 3, 11, 7},
+			NativeFields: enterworld.NewNativeFields(map[string]float64{"itemClass": 9})}
+	}
+	rt.UniqueRules = progression.UniqueRules{GapExempt: true, MaxLevelLoot: true, PopTicket: extras, SealDrops: extras}
+	rt.EarnDropRows = extras
+	// The cap brakes the scaled passes, so what is left is the native round
+	// and what is appended after it.
+	rt.DropCap = 1
+	target.SummonerGID = summoner
+	var out []string
+	for _, drop := range planUniqueKill(rt, c, target) {
+		out = append(out, drop.Codename)
+	}
+	slices.Sort(out)
+	return out
+}
+
+/*
+================
 TestBossHelperLeavesNoServerExtras
 
-A helper with the boss grade keeps the native boss drops but not the
-guaranteed ticket or this server's extra rows; the same monster from its
-own nest keeps both.
+A helper with the boss grade leaves exactly its native drops: no ticket, no
+guaranteed seal, no extra row. The same monster from its own nest leaves
+them all.
 ================
 */
 func TestBossHelperLeavesNoServerExtras(t *testing.T) {
-	for name, tc := range map[string]struct {
-		summoner uint32
-		tickets  int
-	}{"nest": {0, 1}, "helper": {monster.GidBase + 1, 0}} {
-		rt, c, target := uniqueKillFixture(t, "MOB_GOD_FLAME_CAPTAIN_B4", 90, 8, 90)
-		rt.UniqueRules = progression.UniqueRules{GapExempt: true, PopTicket: true}
-		target.SummonerGID = tc.summoner
-		drops := planUniqueKill(rt, c, target)
-		if items, _ := countDrops(drops, gacha.CardCodename); items != tc.tickets {
-			t.Errorf("%s left %d tickets, want %d", name, items, tc.tickets)
+	const boss = monster.GidBase + 1
+	native := helperKillDrops(t, boss, false)
+	if len(native) == 0 {
+		t.Fatal("a helper leaves nothing at all")
+	}
+	if got := helperKillDrops(t, boss, true); !slices.Equal(got, native) {
+		t.Errorf("a helper with the extras on leaves %v, want its native %v", got, native)
+	}
+	if plain := helperKillDrops(t, 0, false); !slices.Equal(plain, native) {
+		t.Errorf("a helper's native drops %v differ from the monster's own %v", native, plain)
+	}
+	nest := helperKillDrops(t, 0, true)
+	for name, part := range map[string]string{"ticket": gacha.CardCodename, "seal": "_RARE", "extra row": "STONE"} {
+		if !slices.ContainsFunc(nest, func(code string) bool { return strings.Contains(code, part) }) {
+			t.Errorf("the monster's own nest leaves no %s: %v", name, nest)
 		}
-		if bossHelper(target) != (tc.summoner != 0) {
-			t.Errorf("%s: helper = %v", name, bossHelper(target))
-		}
+	}
+	if len(nest) <= len(native)+1 {
+		t.Errorf("the monster's own nest leaves %v, want the extras over %v", nest, native)
 	}
 }
