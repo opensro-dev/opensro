@@ -106,6 +106,13 @@ func TestGachaAuditJewelBoxBatch(t *testing.T) {
 	}
 }
 
+/*
+================
+TestGachaAuditGroundSource
+
+Keep the boss on the drop even when another character picks up the card.
+================
+*/
 func TestGachaAuditGroundSource(t *testing.T) {
 	rt, c, target := uniqueKillFixture(t, "MOB_CH_TIGERWOMAN", 20, 3, 90)
 	events := watchCards(rt)
@@ -114,9 +121,17 @@ func TestGachaAuditGroundSource(t *testing.T) {
 	if len(*events) != 0 {
 		t.Fatal("attributed an old ground item")
 	}
-	drop := rt.addRewardGround(testDivision, c, target.Gid, grounditem.Item{UniqueGacha: true, Codename: gacha.CardCodename, StackCount: 1})
-	rt.issueGroundGacha(c, drop)
-	if len(*events) != 2 || (*events)[0].Stage != domain.GachaDrop || (*events)[1].Stage != domain.GachaIssue || (*events)[1].CardID != domain.ItemRecordBase {
+	drop := rt.addRewardGround(testDivision, c, &target, grounditem.Item{UniqueGacha: true, Codename: gacha.CardCodename, StackCount: 1})
+	rt.issueGroundGacha(testCharacter(), drop)
+	if len(*events) != 2 {
+		t.Fatalf("events %+v", *events)
+	}
+	wantDrop := domain.GachaEvent{
+		CardID: domain.ItemRecordBase, Stage: domain.GachaDrop, Source: domain.GachaUnique,
+		TargetRef: target.Ref.RefObjID, Target: target.Ref.Codename,
+	}
+	wantIssue := domain.GachaEvent{CardID: wantDrop.CardID, Stage: domain.GachaIssue, Source: domain.GachaUnique}
+	if (*events)[0] != wantDrop || (*events)[1] != wantIssue {
 		t.Fatalf("events %+v", *events)
 	}
 }

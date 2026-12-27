@@ -171,7 +171,7 @@ func (rt *Runtime) payEnragedBonus(division string, o *enragedOutcome, impact si
 		for j := range bonus {
 			planned = append(planned, rt.scatterMonsterDrop(bonus[j], at, impact.Instance.Rarity()))
 		}
-		_, drops, _ := rt.applyMonsterKillInsideDoor(division, rep, 0, 0, impact.Instance.Gid, o.reserve(place, planned), sealPityDelta{}, now)
+		_, drops, _ := rt.applyMonsterKillInsideDoor(division, rep, 0, 0, &impact.Instance, o.reserve(place, planned), sealPityDelta{}, now)
 		if o.countSeals {
 			rt.countSealDrops(rep, drops, now)
 			rt.countSunDrops(rep, drops, now)
