@@ -126,31 +126,59 @@ func TestCornerCrossingMeetsOutlineEdges(t *testing.T) {
 
 /*
 ================
+assertGateAtCorner
+
+One walk from the west cell with every set of the mesh's cells in a gate
+zone, shut for those who enter, who leave, or both.
+================
+*/
+func assertGateAtCorner(t *testing.T, mesh *objectNavMesh, west int) {
+	t.Helper()
+	mesh.eventZones, mesh.genericEvents, mesh.namedEventZones = []string{"GATE"}, []bool{false}, true
+	for zone := 0; zone < 1<<mesh.cellCount(); zone++ {
+		mesh.cellEvents, mesh.cellEventBytes = make([]int8, mesh.cellCount()), make([]byte, mesh.cellCount())
+		for cell := range mesh.cellEvents {
+			mesh.cellEvents[cell] = noCellEvent
+			if zone>>cell&1 == 1 {
+				mesh.cellEvents[cell], mesh.cellEventBytes[cell] = 0, cellEventEntering|cellEventLeaving
+			}
+		}
+		for shut := 0; shut < edgeFlagKinds; shut++ {
+			gate := simulation.GateRule{Blocks: func(_ simulation.GateMover, _ string, entering bool) (bool, bool) {
+				return entering && shut&1 != 0 || !entering && shut&2 != 0, true
+			}}
+			got, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, 0, cornerWalkHalf, 0)
+			north, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, cornerAside, cornerWalkHalf, cornerAside)
+			south, _ := cornerWalk(mesh, gate, west, -cornerWalkHalf, -cornerAside, cornerWalkHalf, -cornerAside)
+			if got != north && got != south {
+				t.Fatalf("zone cells %04b, shut %02b: %s over the corner, %s and %s beside it", zone, shut, got, north, south)
+			}
+		}
+	}
+}
+
+/*
+================
 TestCornerCrossingAsksTheGate
 
-The cell past the corner is a gate zone behind open edges: the gate's answer
-stops the walk over the corner too.
+Open edges all round the corner, to the cell past it and off the mesh: the
+gate's answer stops the walk over the corner too.
 ================
 */
 func TestCornerCrossingAsksTheGate(t *testing.T) {
 	vertices := [][3]float32{{-20, 0, -20}, {20, 0, -20}, {20, 0, 20}, {-20, 0, 20}, {0, 0, 0}}
-	cells := [][3]uint16{{0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}}
-	outline := []testNavEdge{{0, 1, 0, 0xffff, 0x3}, {1, 2, 1, 0xffff, 0x3}, {2, 3, 2, 0xffff, 0x3}, {3, 0, 3, 0xffff, 0x3}}
-	internal := []testNavEdge{{1, 4, 0, 1, 0}, {2, 4, 1, 2, 0}, {3, 4, 2, 3, 0}, {0, 4, 3, 0, 0}}
-	mesh, err := decodeObjectNavPayload(encodeObjectNavPayload(vertices, cells, outline, internal), 0)
+	closed, err := decodeObjectNavPayload(encodeObjectNavPayload(vertices, [][3]uint16{{0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}},
+		[]testNavEdge{{0, 1, 0, 0xffff, 0x3}, {1, 2, 1, 0xffff, 0x3}, {2, 3, 2, 0xffff, 0x3}, {3, 0, 3, 0xffff, 0x3}},
+		[]testNavEdge{{1, 4, 0, 1, 0}, {2, 4, 1, 2, 0}, {3, 4, 2, 3, 0}, {0, 4, 3, 0, 0}}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mesh.eventZones, mesh.genericEvents, mesh.namedEventZones = []string{"GATE"}, []bool{false}, true
-	mesh.cellEvents = []int8{noCellEvent, 0, noCellEvent, noCellEvent}
-	mesh.cellEventBytes = []byte{0, cellEventEntering | cellEventLeaving, 0, 0}
-	for _, shut := range []bool{true, false} {
-		want := map[bool]string{true: "held", false: "arrives"}[shut]
-		gate := simulation.GateRule{Blocks: func(simulation.GateMover, string, bool) (bool, bool) { return shut, true }}
-		for _, aside := range []float64{0, cornerAside, -cornerAside} {
-			if got, _ := cornerWalk(mesh, gate, 3, -cornerWalkHalf, aside, cornerWalkHalf, aside); got != want {
-				t.Fatalf("gate shut %v, %v beside the corner: %s, want %s", shut, aside, got, want)
-			}
-		}
+	assertGateAtCorner(t, closed, 3)
+	leaving, err := decodeObjectNavPayload(encodeObjectNavPayload(vertices, [][3]uint16{{0, 1, 4}, {2, 3, 4}, {3, 0, 4}},
+		[]testNavEdge{{0, 1, 0, 0xffff, 0x3}, {2, 3, 1, 0xffff, 0x3}, {3, 0, 2, 0xffff, 0x3}, {1, 4, 0, 0xffff, 0}, {2, 4, 1, 0xffff, 0}},
+		[]testNavEdge{{3, 4, 1, 2, 0}, {0, 4, 2, 0, 0}}), 0)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertGateAtCorner(t, leaving, 2)
 }

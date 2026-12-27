@@ -134,7 +134,8 @@ every crossed edge (objectEdgeGroupChordContactDetail).
 type cornerCrossing struct {
 	t float64 // chord fraction
 	// The way to the next span's cell. With no next cell, the outline edges at
-	// the point, or the closed internal ones when no outline edge is there.
+	// the point and the ways to them, or the closed internal edges when no
+	// outline edge is there.
 	internal, outline []int
 }
 
@@ -171,14 +172,37 @@ type cornerFan struct {
 /*
 ================
 cornerFan.way
+
+The edges crossed from the first cell to the one at this index.
 ================
 */
-func (f *cornerFan) way(last, edge int) []int {
-	way := []int{edge}
+func (f *cornerFan) way(last int) []int {
+	var way []int
 	for i := last; i > 0; i = f.parents[i] {
 		way = append(way, f.edges[i])
 	}
 	return way
+}
+
+/*
+================
+cornerFan.exits
+
+The outline edges at the point and the internal edges on the ways to them,
+which may bound a gate zone.
+================
+*/
+func (f *cornerFan) exits(m *objectNavMesh, x, z float64) cornerCrossing {
+	var exits cornerCrossing
+	for i, cell := range f.cells {
+		outline := outlineEdgesAt(m, cell, x, z)
+		if len(outline) == 0 {
+			continue
+		}
+		exits.outline = append(exits.outline, outline...)
+		exits.internal = append(exits.internal, f.way(i)...)
+	}
+	return exits
 }
 
 /*
@@ -194,7 +218,8 @@ dungeon walk that finds no next cell stops where it stands, on its floor.
 ================
 */
 func cellPastCorner(m *objectNavMesh, neighbors [][]int, owner int, x, z float64, holds func(cell int) bool) (int, cornerCrossing) {
-	var open, walls []int
+	var exits cornerCrossing
+	var walls []int
 	for _, openOnly := range []bool{true, false} {
 		fan := cornerFan{cells: []int{owner}, parents: []int{0}, edges: []int{-1}}
 		for i := 0; i < len(fan.cells); i++ {
@@ -208,7 +233,7 @@ func cellPastCorner(m *objectNavMesh, neighbors [][]int, owner int, x, z float64
 					continue
 				}
 				if holds(cell) {
-					return cell, cornerCrossing{internal: fan.way(i, edge)}
+					return cell, cornerCrossing{internal: append(fan.way(i), edge)}
 				}
 				if _, touches := objectCellPlaneYAt(m, cell, x, z); touches {
 					fan.cells, fan.parents, fan.edges = append(fan.cells, cell), append(fan.parents, i), append(fan.edges, edge)
@@ -216,11 +241,11 @@ func cellPastCorner(m *objectNavMesh, neighbors [][]int, owner int, x, z float64
 			}
 		}
 		if openOnly {
-			open = fan.cells
+			exits = fan.exits(m, x, z)
 		}
 	}
-	if outline := outlineEdgesAt(m, open, x, z); len(outline) > 0 {
-		return -1, cornerCrossing{outline: outline}
+	if len(exits.outline) > 0 {
+		return -1, exits
 	}
 	return -1, cornerCrossing{internal: edgesAt(m, &m.internal, walls, x, z)}
 }
@@ -229,13 +254,13 @@ func cellPastCorner(m *objectNavMesh, neighbors [][]int, owner int, x, z float64
 ================
 outlineEdgesAt
 
-The outline edges of these cells that pass through a point.
+The outline edges of a cell that pass through a point.
 ================
 */
-func outlineEdgesAt(m *objectNavMesh, cells []int, x, z float64) []int {
+func outlineEdgesAt(m *objectNavMesh, cell int, x, z float64) []int {
 	var edges []int
 	for i := range m.outline.flags {
-		if slices.Contains(cells, int(m.outline.srcCell[i])) {
+		if int(m.outline.srcCell[i]) == cell {
 			edges = append(edges, i)
 		}
 	}
