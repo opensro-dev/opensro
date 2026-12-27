@@ -36,6 +36,14 @@ two frames, so a character entering the view is presented the frame
 before it is drawn. Both off-view tiers keep their last published actor
 and clocks (keepShown).
 
+A rider stands where its vehicle is: only the vehicle's row moves, the
+rider's own keeps the place it mounted at.
+
+A sleeper's attached effects leave the frame and come back with it as rows
+restored from a spawn are: the lasting stage alone. Their start had its
+moment while nobody saw it, and native never replays it: the effect stays on
+the unseen object (853600 skips the pose, not the object).
+
 ===========================================================================
 */
 import type { ActorClock, ActorClocks, CharacterActor } from "@/engine/contracts/character";
@@ -79,6 +87,12 @@ export interface ViewFrame {
 interface WokenGameplay {
 	readonly casts: readonly CastState[];
 	readonly attachedEffects?: readonly AttachedEffect[];
+}
+
+// One slept effect: its row, and the row it comes back as once its owner wakes.
+interface SleptEffect {
+	readonly row: AttachedEffect;
+	readonly woken: AttachedEffect;
 }
 
 // The clock entry each bare shown actor republishes under (ownEntry),
@@ -151,15 +165,21 @@ function ownEntry( actor: CharacterActor ): ActorClock {
 viewTier
 
 Awake in view or when unknown; off view, listening within hearing of the
-camera eye, asleep beyond it.
+camera eye, asleep beyond it. at is the row that places the entity: its
+own, or its vehicle's.
 ================
 */
-function viewTier( view: PresentationView, camera: LodPoint | null, entity: EntityState ): ViewTier {
+function viewTier(
+	view: PresentationView,
+	camera: LodPoint | null,
+	entity: EntityState,
+	at: EntityState
+): ViewTier {
 	if ( !SLEEPING_KINDS.has( entity.kind ) ) return "awake";
 	const radius = view.radius( entity.gid );
 	if ( radius === undefined ) return "awake";
-	const distance = camera ? nativeEntityDistance( camera, entity ) : 0;
-	if ( !viewMisses( view, entity, radius, distance ) ) return "awake";
+	const distance = camera ? nativeEntityDistance( camera, at ) : 0;
+	if ( !viewMisses( view, at, radius, distance ) ) return "awake";
 	return camera && distance >= HEARING_UNITS + HEARING_MARGIN ? "asleep" : "listening";
 }
 
@@ -178,6 +198,21 @@ function castWakes( cast: CastState, offView: ReadonlyMap<number, ViewTier> ): b
 
 /*
 ================
+placeOf
+
+The row that places an entity: its vehicle's while it rides one that is
+here (85E000), else its own.
+================
+*/
+function placeOf( entity: EntityState, entities: readonly EntityState[] ): EntityState {
+	const mount = entity.mountedOn;
+	if ( mount === undefined ) return entity;
+	for ( let i = 0; i < entities.length; i++ ) if ( entities[i]!.gid === mount ) return entities[i]!;
+	return entity;
+}
+
+/*
+================
 createPresentationView
 
 classify sorts the frame's entities once, before any phase runs; every
@@ -190,6 +225,90 @@ export function createPresentationView() {
 	// The frame's off-view characters by gid; every other gid is awake.
 	const offView = new Map<number, ViewTier>();
 	const awake = new Set<number>();
+	// The effects whose owner slept while they were on, by server instance.
+	const slept = new Map<number, SleptEffect>();
+	// The rows slept was last pruned against.
+	let pruned: readonly AttachedEffect[] | undefined;
+	// The last list wokenEffects built: readers compare it by identity.
+	let wokenRows: readonly AttachedEffect[] = [];
+
+	/*
+	================
+	pruneSlept
+
+	Forgets the slept effects the server ended.
+	================
+	*/
+	function pruneSlept( effects: readonly AttachedEffect[] ) {
+		if ( !slept.size || effects === pruned ) return;
+		pruned = effects;
+		const live = new Set<number>();
+		for ( let i = 0; i < effects.length; i++ ) live.add( effects[i]!.token );
+		for ( const token of slept.keys() ) if ( !live.has( token ) ) slept.delete( token );
+	}
+
+	/*
+	================
+	noteSleeper
+
+	Keeps an effect that is on while its owner sleeps. A one-shot (token 0)
+	is not kept: it is over before the owner wakes.
+	================
+	*/
+	function noteSleeper( effect: AttachedEffect ) {
+		if ( !effect.token || slept.get( effect.token )?.row === effect ) return;
+		slept.set( effect.token, { row: effect, woken: effect.restored ? effect : { ...effect, restored: true } } );
+	}
+
+	/*
+	================
+	wokenEffect
+
+	The row the frame presents for an effect of someone awake. The row that
+	slept is told by its identity fields: a publication may copy it.
+	================
+	*/
+	function wokenEffect( effect: AttachedEffect ): AttachedEffect {
+		const held = slept.get( effect.token );
+		if ( !held || held.row.gid !== effect.gid || held.row.receivedAtMs !== effect.receivedAtMs ) return effect;
+		if ( held.row === effect ) return held.woken;
+		const woken = { ...effect, restored: true };
+		slept.set( effect.token, { row: effect, woken } );
+		return woken;
+	}
+
+	/*
+	================
+	wokenEffects
+
+	The effects of everyone awake, a sleeper's kept for its waking; the same
+	list when nothing changes, and the last frame's when its rows are the
+	same.
+	================
+	*/
+	function wokenEffects( effects: readonly AttachedEffect[] ): readonly AttachedEffect[] {
+		pruneSlept( effects );
+		if ( !offView.size && !slept.size ) return effects;
+		const result: AttachedEffect[] = [];
+		let same = true;
+		for ( let i = 0; i < effects.length; i++ ) {
+			const effect = effects[i]!;
+			if ( offView.get( effect.gid ) === "asleep" ) {
+				noteSleeper( effect );
+				same = false;
+				continue;
+			}
+			const woken = wokenEffect( effect );
+			if ( woken !== effect ) same = false;
+			result.push( woken );
+		}
+		if ( same ) return effects;
+		if ( result.length !== wokenRows.length || result.some( ( row, i ) => row !== wokenRows[i] ) ) {
+			wokenRows = result;
+		}
+		return wokenRows;
+	}
+
 	return {
 		/*
 		================
@@ -208,7 +327,7 @@ export function createPresentationView() {
 			for ( let entityIndex = 0, entityList = entities; entityIndex < entityList.length; entityIndex++ ) {
 				const entity = entityList[entityIndex]!;
 				if ( awake.has( entity.gid ) ) continue;
-				const tier = viewTier( view, frame.camera, entity );
+				const tier = viewTier( view, frame.camera, entity, placeOf( entity, entities ) );
 				if ( tier !== "awake" ) offView.set( entity.gid, tier );
 			}
 		},
@@ -265,16 +384,17 @@ export function createPresentationView() {
 		================
 		wokenGameplay
 
-		The frame's gameplay without the casts and attached effects of
-		sleepers (castWakes); the same object when none sleeps.
+		The frame's gameplay without the casts (castWakes) and attached
+		effects (wokenEffects) of sleepers; the same object when nothing
+		changes.
 		================
 		*/
 		wokenGameplay<T extends WokenGameplay>( gameplay: T | null ): T | null {
-			if ( !gameplay || !offView.size ) return gameplay;
+			if ( !gameplay || (!offView.size && !slept.size) ) return gameplay;
 			const casts = gameplay.casts.filter( cast => castWakes( cast, offView ) );
-			const attached = gameplay.attachedEffects?.filter( effect => offView.get( effect.gid ) !== "asleep" );
+			const attached = gameplay.attachedEffects && wokenEffects( gameplay.attachedEffects );
 			const castsKept = casts.length === gameplay.casts.length;
-			const attachedKept = attached === undefined || attached.length === gameplay.attachedEffects!.length;
+			const attachedKept = attached === gameplay.attachedEffects;
 			if ( castsKept && attachedKept ) return gameplay;
 			return { ...gameplay, casts, ...(attached ? { attachedEffects: attached } : {}) };
 		}
