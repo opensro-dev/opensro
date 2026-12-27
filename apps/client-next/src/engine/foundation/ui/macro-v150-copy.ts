@@ -46,6 +46,9 @@ export const MACRO_V150_COPY = {
 	UIIT_PORT_MACRO_V150_BUFF_SKILLS: "Buff skills",
 	UIIT_PORT_MACRO_V150_ACQUIRED_SKILLS: "Acquired Skills",
 	UIIT_PORT_MACRO_V150_SKILLS_TO_USE: "Skills to Use",
+	UIIT_PORT_MACRO_V150_SKILL_ASSIGNED: "%s (assigned)",
+	UIIT_PORT_MACRO_V150_SKILL_ATTACK_ONLY: "%s (attack only)",
+	UIIT_PORT_MACRO_V150_SKILL_BUFF_ONLY: "%s (buff only)",
 	// The hunt tab's party-revive tip.
 	UIIT_PORT_MACRO_V150_PARTY_REVIVE_TIP: "Party only. Up to 2 revives per 2 min. Mutation always asks."
 } as const;

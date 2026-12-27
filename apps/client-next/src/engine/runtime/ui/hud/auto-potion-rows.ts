@@ -14,6 +14,7 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { type AutoPotionEntry, autoPotionEntry } from "@/engine/foundation/gameplay/auto-potion";
 import { type AuthoredControl, type AuthoredLayout, authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { verticalSpinChrome } from "@/engine/foundation/ui/vertical-spin";
 import type { AuthoredFormPaint, UiAuthoredFrame, WindowPaint } from "../frame/frame-contract";
 import { type createAutoPotionHud, POTION_DELAY_ON, POTION_DELAY_TENTHS } from "./auto-potion-hud";
@@ -24,10 +25,10 @@ const SLOT = "GDR_AUTOPOTION_SLOT_";
 
 // The gauge rows; the larger layout has all four.
 const GAUGES = [
-	{ key: "hp", caption: "HP" },
-	{ key: "mp", caption: "MP" },
-	{ key: "vigorHp", caption: "Vigor HP" },
-	{ key: "vigorMp", caption: "Vigor MP" }
+	{ key: "hp", caption: "UIIT_PORT_MACRO_POTION_HP" },
+	{ key: "mp", caption: "UIIT_PORT_MACRO_POTION_MP" },
+	{ key: "vigorHp", caption: "UIIT_PORT_MACRO_POTION_VIGOR_HP" },
+	{ key: "vigorMp", caption: "UIIT_PORT_MACRO_POTION_VIGOR_MP" }
 ] as const;
 const NATIVE_GAUGES = 2;
 
@@ -48,7 +49,10 @@ const RAIL_HEIGHT = 21;
 const RAIL_PIECES = [ [ 0, 20, 0, 20 ], [ 20, 314, 20, 294 ], [ 334, 20, 314, 20 ] ] as const;
 
 // The companion tab's rows.
-const PETS = [ { key: "transport", label: "Transport HP" }, { key: "attack", label: "Attack pet HP" } ] as const;
+const PETS = [ { key: "transport", caption: "UIIT_PORT_MACRO_POTION_TRANSPORT_HP" }, {
+	key: "attack",
+	caption: "UIIT_PORT_MACRO_POTION_ATTACK_PET_HP"
+} ] as const;
 const PET_ROW = { x: 23, y: 205, pitch: 86 } as const;
 const PET_LABEL: UiRect = [ 30, 10, 230, 16 ];
 const PET_VALUE_BOX_X = 241;
@@ -56,8 +60,8 @@ const PET_VALUE_BOX_X = 241;
 const PET_VALUE: UiRect = [ 331, 11, 25, 12 ];
 const PET_UNIT: UiRect = [ 364, 10, 14, 12 ];
 const BINDINGS = [
-	{ key: "hp", combo: "companionHp", label: "Pet HP potion" },
-	{ key: "cure", combo: "companionCure", label: "Universal pill" }
+	{ key: "hp", combo: "companionHp", caption: "UIIT_PORT_MACRO_POTION_PET_HP_POTION" },
+	{ key: "cure", combo: "companionCure", caption: "UIIT_PORT_MACRO_POTION_PET_CURE" }
 ] as const;
 const BINDING_ROW = { y: 381, pitch: 38 } as const;
 const BINDING_LABEL: UiRect = [ 53, 4, 110, 16 ];
@@ -170,6 +174,7 @@ The two step buttons and the range between them.
 ================
 */
 function sliderControls(
+	copy: UiAuthoredFrame["copy"],
 	r: UiRect,
 	{ family, key, label, entry, expanded }: {
 		family: string;
@@ -181,7 +186,10 @@ function sliderControls(
 ): { steps: readonly UiControl[]; range: UiControl; } {
 	const step = ( delta: -1 | 1 ): UiControl => ({
 		id: family + "-step:" + key + ":" + delta,
-		label: label + (delta < 0 ? " decrease" : " increase"),
+		label: tooltipFormat(
+			copy( delta < 0 ? "UIIT_PORT_MACRO_POTION_DECREASE" : "UIIT_PORT_MACRO_POTION_INCREASE" ),
+			label
+		),
 		kind: "button",
 		rect: [ delta < 0 ? r[0] : r[0] + r[2] - STEP_WIDTH, r[1] + STEP_TOP, STEP_WIDTH, STEP_HEIGHT ],
 		disabled: !entry.enabled || (delta < 0 ? entry.percent <= 1 : entry.percent >= PERCENT_MAX)
@@ -192,7 +200,7 @@ function sliderControls(
 		range: {
 			id: family + "-percent:" + key,
 			disabled: !entry.enabled,
-			label: label + " threshold",
+			label: tooltipFormat( copy( "UIIT_PORT_MACRO_POTION_THRESHOLD" ), label ),
 			kind: "range",
 			rect: [ r[0] + STEP_WIDTH, r[1] + STEP_TOP, width, STEP_HEIGHT ],
 			min: 1,
@@ -246,6 +254,7 @@ function drawGauge(
 ) {
 	const { slot, state, px, py, expanded, combos } = at;
 	const entry = autoPotionEntry( key === "hp" || key === "mp" ? state.draft[key] : state.companion[key] );
+	const label = frame.copy( caption );
 	const parent = at.page[PAGE + "SLOT_" + key.toUpperCase()]!;
 	const x = px + parent.rect[0], y = py + parent.rect[1];
 	const write = ( name: string, value: string ) =>
@@ -255,10 +264,10 @@ function drawGauge(
 		x,
 		y,
 		id: "potion-enable:" + key,
-		label: caption,
+		label,
 		on: entry.enabled
 	} );
-	write( "NAME", caption );
+	write( "NAME", label );
 	draw.authoredImage( frame, { node: slot[SLOT + "DATA_BOX"]!, ox: x, oy: y } );
 	write( "DATA", String( entry.percent ) );
 	write( "DATA_UNIT_STA", "%" );
@@ -267,10 +276,10 @@ function drawGauge(
 	}
 	const rail = slot[SLOT + "SLIDERCTRL"]!;
 	drawRail( frame, draw, rail, { x, y, expanded } );
-	const { steps, range } = sliderControls( authoredRect( rail, x, y ), {
+	const { steps, range } = sliderControls( frame.copy, authoredRect( rail, x, y ), {
 		family: "potion",
 		key,
-		label: caption,
+		label,
 		entry,
 		expanded
 	} );
@@ -364,8 +373,13 @@ function drawDelay( frame: UiAuthoredFrame, draw: AutoPotionPaint, { page, state
 	);
 	frame.controls.push(
 		{ id: "potion-time", label: caption, kind: "region", rect: spin.textRect, value: seconds },
-		{ id: "potion-time-up", label: "Increase potion delay", kind: "button", rect: spin.up },
-		{ id: "potion-time-down", label: "Decrease potion delay", kind: "button", rect: spin.down }
+		{ id: "potion-time-up", label: frame.copy( "UIIT_PORT_MACRO_POTION_DELAY_UP" ), kind: "button", rect: spin.up },
+		{
+			id: "potion-time-down",
+			label: frame.copy( "UIIT_PORT_MACRO_POTION_DELAY_DOWN" ),
+			kind: "button",
+			rect: spin.down
+		}
 	);
 }
 
@@ -381,9 +395,9 @@ function drawPet(
 	frame: UiAuthoredFrame,
 	draw: AutoPotionPaint,
 	at: PotionPage,
-	{ pet: { key, label }, x, y }: { pet: (typeof PETS)[number]; x: number; y: number; }
+	{ pet: { key, caption }, x, y }: { pet: (typeof PETS)[number]; x: number; y: number; }
 ) {
-	const { slot, state, px } = at, { quads, text, full, white } = frame;
+	const { slot, state, px } = at, { quads, text, full, white } = frame, label = frame.copy( caption );
 	const entry = autoPotionEntry( state.companion[key] );
 	drawCheck( frame, draw, {
 		node: slot[SLOT + "CHECKBOX"]!,
@@ -401,7 +415,7 @@ function drawPet(
 	);
 	const rail = slot[SLOT + "SLIDERCTRL"]!;
 	drawRail( frame, draw, rail, { x, y, expanded: true } );
-	const { steps, range } = sliderControls( authoredRect( rail, x, y ), {
+	const { steps, range } = sliderControls( frame.copy, authoredRect( rail, x, y ), {
 		family: "companion-potion",
 		key,
 		label,
@@ -423,9 +437,10 @@ function drawBinding(
 	frame: UiAuthoredFrame,
 	draw: AutoPotionPaint,
 	{ slot, state, px, combos }: PotionPage,
-	{ binding: { key, combo, label }, y }: { binding: (typeof BINDINGS)[number]; y: number; }
+	{ binding: { key, combo, caption }, y }: { binding: (typeof BINDINGS)[number]; y: number; }
 ) {
 	const { bindings } = state.companion, entry = autoPotionEntry( bindings[key] ), cure = key === "cure";
+	const label = frame.copy( caption );
 	if ( cure ) {
 		drawCheck( frame, draw, {
 			node: slot[SLOT + "CHECKBOX"]!,

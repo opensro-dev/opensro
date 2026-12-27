@@ -687,6 +687,9 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	const left = x + 8;
 	const right = left + colW + colGap;
 	pen.heading( pen.copy( "UIIT_PORT_MACRO_V150_ACQUIRED_SKILLS" ), left, gridTop, colW );
+	const otherPage = page === "attack" ?
+		"UIIT_PORT_MACRO_V150_SKILL_BUFF_ONLY" :
+		"UIIT_PORT_MACRO_V150_SKILL_ATTACK_ONLY";
 	const acquiredTop = gridTop + 20;
 	const acquiredH = gridBottom - acquiredTop;
 	const acquiredCols = Math.max( 1, Math.floor( (colW - SCROLL_PIECE + SKILL_GAP) / pitch ) );
@@ -717,9 +720,9 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			pen.skillSlot(
 				blocked ? (view.skillEditor ? `skill-info:${skill.id}` : undefined) : `skill-add:${skill.id}`,
 				bound ?
-					`${skill.name} (assigned)` :
+					tooltipFormat( pen.copy( "UIIT_PORT_MACRO_V150_SKILL_ASSIGNED" ), skill.name ) :
 					!fits ?
-					`${skill.name} (${page === "attack" ? "buff" : "attack"} only)` :
+					tooltipFormat( pen.copy( otherPage ), skill.name ) :
 					skill.name,
 				r,
 				view.iconPath( skill.icon ) ?? undefined

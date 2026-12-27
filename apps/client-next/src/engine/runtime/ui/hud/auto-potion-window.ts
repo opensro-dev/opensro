@@ -50,7 +50,10 @@ const COMPANION_HEIGHT = 524;
 const CLOSE_AT = [ 25, 10 ] as const;
 const LATER_CLOSE_AT = [ 19, 2 ] as const;
 
-const TABS = [ { key: "character", caption: "Character" }, { key: "companion", caption: "Companion" } ] as const;
+const TABS = [ { key: "character", caption: "UIIT_PORT_MACRO_V150_CHARACTER" }, {
+	key: "companion",
+	caption: "UIIT_PORT_MACRO_V150_COMPANION"
+} ] as const;
 const TAB: UiRect = [ 24, 40, 72, 24 ];
 const TAB_PITCH = 74;
 const TAB_ART = "Media/interface/ifcommon/com_long_tab.ddj";
@@ -62,14 +65,12 @@ const HEADING: UiRect = [ 43, 91, 330, 17 ];
 const HEADING_COLOR: UiQuad["color"] = [ 239 / 255, 218 / 255, 164 / 255, 1 ];
 const BODY: UiRect = [ 43, 110, 330, 74 ];
 const CHARACTER_HELP = {
-	heading: "Auto recovery settings",
-	body: "Set the % of the HP, MP, or Vigor gage to the preferred value, then auto potion recovery will be in use. " +
-		"Remove the check to disable a category."
+	heading: "UIIT_PORT_MACRO_POTION_HELP_TITLE",
+	body: "UIIT_PORT_MACRO_POTION_HELP"
 } as const;
 const COMPANION_HELP = {
-	heading: "Companion recovery settings",
-	body: "Set the % of your transport or attack pet HP gage for auto recovery. " +
-		"Both companions share the pet HP potion and universal pill quick slots below."
+	heading: "UIIT_PORT_MACRO_POTION_PET_HELP_TITLE",
+	body: "UIIT_PORT_MACRO_POTION_PET_HELP"
 } as const;
 
 const COMBO_HEIGHT = 20;
@@ -237,12 +238,12 @@ drawTabs
 */
 function drawTabs( frame: UiAuthoredFrame, draw: AutoPotionPaint, { px, py, state }: PotionPage ) {
 	for ( const [i, { key, caption }] of TABS.entries() ) {
-		const selected = state.tab === key, r = within( px + i * TAB_PITCH, py, TAB );
+		const selected = state.tab === key, r = within( px + i * TAB_PITCH, py, TAB ), label = frame.copy( caption );
 		draw.image( frame, { r, path: nativeImageState( TAB_ART, selected ? "_on" : "_off" ) } );
-		frame.controls.push( { id: "potion-tab:" + key, label: caption, rect: r, kind: "button", selected } );
+		frame.controls.push( { id: "potion-tab:" + key, label, rect: r, kind: "button", selected } );
 		const color = selected ? frame.white : TAB_GREY;
 		frame.quads.push(
-			...frame.text.quads( caption, r, frame.full, color, { hAlign: CENTERED, vAlign: CENTERED } )
+			...frame.text.quads( label, r, frame.full, color, { hAlign: CENTERED, vAlign: CENTERED } )
 		);
 	}
 }
@@ -283,8 +284,8 @@ function drawHelp( frame: UiAuthoredFrame, draw: AutoPotionPaint, at: PotionPage
 	}
 	const { heading, body } = at.companionTab ? COMPANION_HELP : CHARACTER_HELP;
 	draw.rect( frame, { r: within( px, py, HELP_BOX ), color: HELP_SHADE } );
-	quads.push( ...text.quads( heading, within( px, py, HEADING ), full, HEADING_COLOR ) );
-	const out = text.guide( guideTokens( body ), within( px, py, BODY ), full, white, resources.size );
+	quads.push( ...text.quads( frame.copy( heading ), within( px, py, HEADING ), full, HEADING_COLOR ) );
+	const out = text.guide( guideTokens( frame.copy( body ) ), within( px, py, BODY ), full, white, resources.size );
 	quads.push( ...out.quads );
 	paths.push( ...out.paths );
 }
