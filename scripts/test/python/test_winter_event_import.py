@@ -210,6 +210,35 @@ class WinterItemRowsTest(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, "names skill"):
 			winter.select_item_rows(items)
 
+	# ================
+	# test_the_gifts_have_texts_of_their_own
+	#
+	# The worn mall balloon's text may say it grants no buff; the gift that
+	# does grant one keeps the later client's words under its own symbol.
+	# ================
+	def test_the_gifts_have_texts_of_their_own(self):
+		code, shared = "ITEM_EVENT_BALLOON_B_EDENP_STR", "SN_ITEM_MALL_BALLOON_B_EDENP_STR"
+		items = self.later_items()
+		items[code][winter.ITEM_NAME], items[code][winter.ITEM_DESCRIPTION] = shared, shared + "_TT_DESC"
+		row = next(row for row in winter.select_item_rows(items) if row[2] == code)
+		self.assertEqual((row[winter.ITEM_NAME], row[winter.ITEM_DESCRIPTION]),
+			("SN_ITEM_EVENT_BALLOON_B_EDENP_STR", "SN_ITEM_EVENT_BALLOON_B_EDENP_STR_TT_DESC"))
+		self.assertEqual(items[code][winter.ITEM_NAME], shared)
+		texts = winter.with_event_texts({shared: ["1", shared, "Edenp Balloon"], "SN_OTHER": ["1", "SN_OTHER", "x"]})
+		self.assertEqual(texts[row[winter.ITEM_NAME]], ["1", row[winter.ITEM_NAME], "Edenp Balloon"])
+		self.assertEqual(texts[shared], ["1", shared, "Edenp Balloon"])
+		self.assertEqual(len(texts), 3)
+
+	def test_a_rebuild_leaves_the_worn_balloons_texts(self):
+		prior = {"itemSymbols": ["SN_ITEM_MALL_BALLOON_B_EDENP_STR", "SN_ITEM_ETC_E091216_SNOWFLAKE"]}
+		self.assertEqual(winter.stale_symbols(prior), ["SN_ITEM_ETC_E091216_SNOWFLAKE"])
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({
+			winter.SKILL_SHARD: utf16([["1", "SN_ITEM_MALL_BALLOON_B_EDENP_STR", "SN_OTHER"]]),
+		}))
+		winter.name_balloon_skills_apart(variant)
+		named = variant.read(pk2_fixture.text_path(winter.SKILL_SHARD))
+		self.assertEqual(named, utf16([["1", "SN_ITEM_EVENT_BALLOON_B_EDENP_STR", "SN_OTHER"]]))
+
 
 
 # ================
