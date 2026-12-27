@@ -62,6 +62,8 @@ func (rt *Runtime) OperatorTowns() []OperatorTown {
 OperatorCharacter
 
 Explicit projection excludes account IDs, authentication material and chat.
+bodyRefObjId, inventory and avatar are what a character viewer draws: staff
+see a character as the world does, whatever its public profile hides.
 ================
 */
 func (rt *Runtime) OperatorCharacter(division, name string) (map[string]any, error) {
@@ -80,6 +82,14 @@ func (rt *Runtime) OperatorCharacter(division, name string) (map[string]any, err
 		"bodyStatus": c.NativeBodyStatus, "companions": c.Companions(), "inventory": c.MissionInventory,
 		"pk": c.PK, "pvpState": c.PVPState(), "aggressions": c.Aggressions,
 		"strength": domain.CharacterStrength(c), "intellect": domain.CharacterIntellect(c), "statPoints": c.StatPoints}
+	if c.AvatarInventory != nil {
+		facts["avatar"] = c.AvatarInventory.Rows
+	}
+	if models, ok := rt.deps.(interface {
+		CharacterModelRef(*domain.Character) uint32
+	}); ok {
+		facts["bodyRefObjId"] = models.CharacterModelRef(c)
+	}
 	unlock()
 	facts["pickupCargo"] = rt.operatorPickupCargo(live, c)
 	return facts, nil
