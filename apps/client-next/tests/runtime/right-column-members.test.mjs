@@ -91,9 +91,10 @@ const GAUGES = [
 	{ christmas: true, closed: false, mission: true },
 	{ christmas: true, closed: true, mission: true }
 ];
+const GAUGE_CASES = GAUGES.flatMap( gauges => [ { ...gauges, barAway: false }, { ...gauges, barAway: true } ] );
 const NO_GAUGES = { christmas: false, closed: false, mission: false };
 // A drag that takes the extended bar out of the column.
-const BAR_AWAY = { kind: "drag", id: "ext-drag", dx: -400, dy: 120 };
+const BAR_AWAY = /** @type {const} */ ({ kind: "drag", id: "ext-drag", dx: -400, dy: 120 });
 const CHRISTMAS_GAUGE = { id: 1, count: 2000, goal: 2008 };
 const CHRISTMAS_CLOSE_ID = "server-event-close";
 // The Christmas gauge's box around its close button (server-event-hud.ts
@@ -400,7 +401,7 @@ for ( const [width, height] of SIZES ) {
 }
 
 for ( const v1696 of [ false, true ] ) {
-	for ( const [shown, barAway] of GAUGES.flatMap( gauges => [ [ gauges, false ], [ gauges, true ] ] ) ) {
+	for ( const { barAway, ...shown } of GAUGE_CASES ) {
 		const label = `barAway=${barAway} christmas=${shown.christmas} closed=${shown.closed} mission=${shown.mission}`;
 		test(`v1696=${v1696} ${label}: no icon and no bar covers the event gauges`, () => {
 			for ( const [width, height] of SIZES ) {

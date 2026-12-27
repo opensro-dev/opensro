@@ -465,9 +465,9 @@ ${lobby.matches} matches running` :
 	quest tracker standing under the gauge slot and the icon row, or of
 	the row while no quest is tracked. Undefined while the icon row is
 	empty: with no port-only icon in the column the bar keeps its native
-	spot (0x69e330: width - bar - 0x1a, y 0xb5) and the guides theirs. Undefined too without a minimap.
-	On the v1.696 skin, whose icons stack by slot() under the bar, it is the
-	bottom of the gauges, or undefined while none stands.
+	spot (0x69e330: width - bar - 0x1a, y 0xb5) and the guides theirs. Undefined too without a minimap and
+	on the v1.696 skin, whose icons stack by slot(), while no gauge stands.
+	With one, that skin's bar hangs from the gauges' bottom.
 	================
 	*/
 	function columnAbove( drawFrame: UiAuthoredFrame, view: HudView, minimap: UiRect | undefined ): number | undefined {
