@@ -32,7 +32,7 @@ export interface WindowButtonOp {
 	readonly label: string;
 	readonly rect: UiRect;
 	readonly texture: string;
-	readonly color: Color;
+	readonly color?: Color;
 	readonly selected: boolean;
 	readonly disabled?: boolean;
 	readonly flat?: boolean;
@@ -58,6 +58,10 @@ export interface WindowTextOp {
 	readonly clip?: UiRect;
 	readonly fontIndex?: number;
 	readonly overflow?: "ellipsis";
+	// Word-wrapped from the rect's top (a card's name) instead of one cut line.
+	readonly wrap?: boolean;
+	// The bold face (the selected rail sub-category's title).
+	readonly bold?: boolean;
 }
 
 /*
@@ -70,11 +74,29 @@ their shared prefix. `hover` is an area with a tooltip and no click.
 */
 export type WindowOp =
 	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
+	// uv: the part of the picture drawn, [u, v, width, height] (0 to 1); the
+	// whole picture when absent.
+	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; readonly uv?: UiRect; }
 	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
 	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
 	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
 	| { readonly kind: "hover"; readonly id: string; readonly label: string; readonly rect: UiRect; }
+	// An item icon by its catalogue name, and the try-on mannequin.
+	| { readonly kind: "icon"; readonly icon: string; readonly rect: UiRect; }
+	| { readonly kind: "doll"; readonly rect: UiRect; }
+	// A text field: the renderer puts a blinking caret after the value while
+	// it has focus, at textRect.
+	| {
+		readonly kind: "edit";
+		readonly id: string;
+		readonly label: string;
+		readonly rect: UiRect;
+		readonly value: string;
+		readonly maxLength: number;
+		readonly textRect: UiRect;
+	}
+	// A hover region whose help the HUD shows as a tooltip (port-only).
+	| { readonly kind: "help"; readonly id: string; readonly text: string; readonly rect: UiRect; }
 	| WindowTextOp
 	| WindowButtonOp;
 
