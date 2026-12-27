@@ -18,41 +18,14 @@ async function createChromeFixture( page ) {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
 			{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 			{ createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
-		const jobs = new Map(),
-			requests = [],
-			commands = [],
-			renderer = createRenderer( document.querySelector( "canvas" ) );
-		let serial = 0, scene = null;
-		const assets = {
-			available: () => Math.max( 0, 32 - jobs.size ),
-			request( url, limit, kind ) {
-				const id = ++serial;
-				jobs.set( id, null );
-				requests.push( url );
-				fetch( url ).then( async r => {
-					if ( !r.ok ) throw Error( r.status + " " + url );
-					const result = kind === "png" ?
-						{ kind: "image", image: await createImageBitmap( await r.blob() ) } :
-						{ kind: "bytes", buffer: await r.arrayBuffer() };
-					if ( jobs.has( id ) ) jobs.set( id, result );
-					else if ( result.kind === "image" ) result.image.close();
-				} ).catch( e => {
-					if ( jobs.has( id ) ) jobs.set( id, { kind: "error", error: String( e ) } );
-				} );
-				return id;
-			},
-			take( id ) {
-				if ( window.chromeFixture?.holdAssets ) return null;
-				const result = jobs.get( id );
-				if ( result ) jobs.delete( id );
-				return result;
-			},
-			cancel( id ) {
-				const result = jobs.get( id );
-				if ( result?.kind === "image" ) result.image.close();
-				jobs.delete( id );
-			}
-		};
+		const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
+		const commands = [],
+			renderer = createRenderer( document.querySelector( "canvas" ) ),
+			{ assets, requests } = await createRecordingAssets(
+				await renderer.textureFeatures(),
+				() => !!window.chromeFixture?.holdAssets
+			);
+		let scene = null;
 		const ui = createUi( {
 			assets,
 			commands: c => commands.push( c ),

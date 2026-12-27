@@ -273,40 +273,14 @@ async function initializeUi( page ) {
 	await page.evaluate( async () => {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 		const { createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
-		const jobs = new Map(), changes = [], scenes = [];
-		let serial = 0;
-		const assets = {
-			available: () => Math.max( 0, 32 - jobs.size ),
-			request( url, _limit, kind ) {
-				const id = ++serial;
-				jobs.set( id, null );
-				fetch( url ).then( async response => {
-					if ( !response.ok ) throw Error( `${response.status} ${url}` );
-					const result = kind === "png" ?
-						{ kind: "image", id, image: await createImageBitmap( await response.blob() ) } :
-						{ kind: "bytes", id, buffer: await response.arrayBuffer() };
-					if ( jobs.has( id ) ) jobs.set( id, result );
-					else if ( result.image ) result.image.close();
-				} ).catch( error => {
-					if ( jobs.has( id ) ) jobs.set( id, { kind: "error", id, error: String( error ) } );
-				} );
-				return id;
-			},
-			take( id ) {
-				const result = jobs.get( id );
-				if ( result ) jobs.delete( id );
-				return result;
-			},
-			cancel( id ) {
-				jobs.delete( id );
-			}
-		};
+		const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
+		const { assets } = await createRecordingAssets( [] ), changes = [], scenes = [];
 		let platform;
 		const ui = createUi( {
 			assets,
 			commands: () => {},
 			publish: scene => scenes.push( scene ),
-			texture: ( _id, image ) => image?.close(),
+			texture: ( _id, image ) => image?.close?.(),
 			base: location.origin,
 			apiBase: "http://fixture.invalid",
 			clickSound: () => {},
