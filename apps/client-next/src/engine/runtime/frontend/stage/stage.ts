@@ -276,6 +276,20 @@ export function createFrontendStage( assets: AssetOwner, renderer: Renderer, bas
 					Math.max( 1, stats.residentGroups + stats.pendingGroups + stats.pendingTextures ) :
 					0)) / 3;
 		},
+		/*
+		================
+		waiting
+
+		What the stage has asked for and not received, for a stalled load's
+		report: its open requests, the free request slots, and the first
+		texture the scene still needs.
+		================
+		*/
+		waiting(): string {
+			const open = [ ...jobs.values() ].map( job => job.path );
+			return `open [${open.join( ", " )}], free slots ${assets.available()}, ` +
+				`needs ${renderer.neededWorldTextures()[0] ?? "no texture"}`;
+		},
 		ready,
 		manifest: () => manifest,
 		error: () => error,

@@ -74,6 +74,14 @@ func TestAlchemyPublishedDissolveCommitsOnceThroughHandler(t *testing.T) {
 		}
 		if reflect.DeepEqual(last.Payload, []byte{1}) {
 			wins++
+			// The products are named first: a grant the client cannot name
+			// drops its session.
+			if frames[0].Opcode != opCommerceItemReferences {
+				t.Fatal("rewards not named first", frames)
+			}
+			for frames[0].Opcode == opCommerceItemReferences {
+				frames = frames[1:]
+			}
 			if frames[0].Opcode != 0x3645 || !reflect.DeepEqual(frames[0].Payload, []byte{13, 8, 0, 0}) {
 				t.Fatal("equipment removal must precede rewards", frames)
 			}

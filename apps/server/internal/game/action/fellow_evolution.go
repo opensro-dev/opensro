@@ -184,12 +184,13 @@ func (rt *Runtime) applyFellowEvolution(c *enterworld.Character, potion *enterwo
 	c.MissionInventory[sourceIndex] = source
 	remaining := rt.consumeItemUseRow(c, potionIndex)
 	setGold(c, goldOf(c)-fellowEvolutionGold)
-	*result = OpResult{Frames: []wire.Frame{
+	// The client may never have been told of the evolved scroll.
+	*result = OpResult{Frames: append(rt.itemReferenceFrames([]inventory.Item{{RefObjID: scroll.RefObjID, Codename: scroll.Codename, TypeFlags: scroll.TypeFlags()}}), []wire.Frame{
 		{Opcode: wire.OpItemUseResponse, Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)},
 		{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodeGroundDropResult(tail[0])},
 		{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodePickupItemResult(tail[0], body)},
 		{Opcode: wire.OpPointsUpdate, Payload: (wire.GoldRefresh{Balance: goldOf(c)}).Encode()},
-	}}
+	}...)}
 	result.Frames = append(result.Frames, rt.updateQuestInventory(c)...)
 	return true
 }
