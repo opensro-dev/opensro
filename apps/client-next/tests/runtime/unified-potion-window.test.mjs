@@ -43,6 +43,7 @@ function render( companion = false, transportEnabled = false, transportPercent =
 			},
 			run: () => ({ width: 0 }),
 			extentHeight: () => 12,
+			boardHeight: () => 16,
 			lineInk: () => ({ top: 0, height: 12 }),
 			guide: () => ({ quads: [], paths: [], height: 0 })
 		},

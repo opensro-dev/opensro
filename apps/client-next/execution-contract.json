@@ -507,7 +507,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads", "run"]
+			"functions": ["quads"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
@@ -697,6 +697,21 @@
 			"functions": ["drawTrainingWindow", "trainingTitle", "trainingButtons", "trainingOrigin"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/frame/text-edit.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["boardHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/text-edit.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["display"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/text-edit.ts",
+			"functions": ["textBoard", "textEdit"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/tick-box.ts",
 			"provider": "src/engine/runtime/ui/frame/draw.ts",
 			"functions": ["image"]
@@ -861,7 +876,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
-			"provider": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
+			"provider": "src/engine/runtime/ui/frame/text-edit.ts",
 			"functions": ["measure"]
 		},
 		{

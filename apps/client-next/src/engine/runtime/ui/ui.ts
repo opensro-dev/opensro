@@ -82,10 +82,6 @@ const STALL_PROMPT_PRICE = "stall-prompt-price";
 const STALL_CHAT_TEXT = "stall-chat-text";
 // CIFChatModule sets both text boxes' row pitch through 523C20(15).
 const STALL_CHAT_ROW = 15;
-// A single-line edit's caret: 2 px wide, one line tall. The native
-// CIFEdit geometry is not yet located, so the width and the line box
-// below are inference from the authored-layout model (#2615).
-const EDIT_CARET_WIDTH = 2;
 import { pageStorage, stampedClientRevision } from "./ui-page";
 import {
 	AVATAR_STORAGE_SLOTS,
@@ -1047,6 +1043,7 @@ import { createWindowWarm, skillWindowIcons, windowWarmArt } from "./warm/window
 import {
 	authoredRect,
 	authoredClientRect,
+	authoredEditAlign,
 	authoredPaintOrder,
 	type AuthoredControl,
 	type AuthoredLayout
@@ -1579,19 +1576,6 @@ type WindowPaints =
 	& SkillsPaint
 	& OptionPaint
 	& WindowOpsPaint;
-
-/*
-================
-authoredEditAlign
-
-The editor alignment for an authored horizontal alignment (0 left, 1
-centre, 2 right). The editor is transparent over the canvas drawing, so
-its text layout must start where the drawing does (#4153).
-================
-*/
-function authoredEditAlign( hAlign: number ): "left" | "center" | "right" {
-	return hAlign === 2 ? "right" : hAlign === 1 ? "center" : "left";
-}
 
 /*
 ================
@@ -13502,142 +13486,25 @@ Only the original modal policy retires controls outside the question.
 				maxLength: number,
 				native = false
 			) {
-				const multiline = id === "social-contents" || id === LETTER_BODY_EDIT;
-				if ( multiline ) {
-					// The guild notice editor (#710): a left-aligned multiline board.
+				const cursor = { focused: focus === id, selection, caretVisible };
+				if ( id === "social-contents" || id === LETTER_BODY_EDIT ) {
 					const r = authoredRect( node, ox, oy );
-					controls.push( {
-						id,
-						label: node.name,
-						kind: "text",
-						value,
-						rect: r,
-						maxLength,
-						multiline: true,
-						textAlign: "left"
-					} );
-					const LINE_HEIGHT = 16;
-					const measure = ( line: string ) => text.run( line ).width,
-						lines = textBoardLines( value, r[2], measure ),
-						start = Math.min( value.length, selection[0] ?? 0 ),
-						end = Math.min( value.length, selection[1] ?? start ),
-						caretLines = textBoardLines( value.slice( 0, end ), r[2], measure ),
-						capacity = Math.max( 1, Math.floor( r[3] / LINE_HEIGHT ) ),
-						first = focus === id ? Math.max( 0, caretLines.length - capacity ) : 0;
-					let offset = 0;
-					for ( const [index, line] of lines.entries() ) {
-						const y = r[1] + (index - first) * LINE_HEIGHT;
-						if ( index >= first && index < first + capacity ) {
-							if ( focus === id && end > offset && start < offset + line.length ) {
-								const left = measure( line.slice( 0, Math.max( 0, start - offset ) ) ),
-									right = measure( line.slice( 0, Math.min( line.length, end - offset ) ) );
-								rect( [ r[0] + left, y, right - left, LINE_HEIGHT ], [ .2, .4, .7, .6 ], "", [
-									0,
-									0,
-									1,
-									1
-								], r );
-							}
-							quads.push(
-								...text.quads( line, [ r[0], y, r[2], LINE_HEIGHT ], r, white, {
-									vAlign: 0,
-									overflow: "clip"
-								} )
-							);
-						}
-						offset += line.length;
-						if ( value[offset] === "\n" ) offset++;
-					}
-					if ( focus === id && caretVisible ) {
-						rect(
-							[
-								r[0] + measure( caretLines.at( -1 ) ?? "" ),
-								r[1] + (caretLines.length - 1 - first) * LINE_HEIGHT,
-								1,
-								LINE_HEIGHT
-							],
-							white,
-							"",
-							[ 0, 0, 1, 1 ],
-							r
-						);
-					}
-					return;
+					return frameDraw.textBoard( drawFrame, { ...cursor, r, id, label: node.name, value, maxLength } );
 				}
 				// Port-only item links: the Global Chatting box draws a marker as its
 				// label and keeps its focus on Alt presses (chat-link-hud.ts).
-				const shown = ( part: string ) => chatLinkHud.display( id, part ),
-					linkable = id === GLOBAL_CHAT_TEXT && chatLinksOn();
-				const r = authoredRect( node, ox, oy ),
-					ink = native ? authoredClientRect( node, ox, oy ) : r,
-					hAlign = native ? node.hAlign : 0,
-					vAlign = node.vAlign,
-					width = text.run( shown( value ) ).width,
-					offset = Math.max( 0, ink[2] - width ) *
-						(hAlign === 2 ? 1 : hAlign === 1 ? .5 : 0);
-				controls.push( {
+				frameDraw.textEdit( drawFrame, {
+					...cursor,
+					node,
+					ox,
+					oy,
 					id,
-					label: node.name,
-					kind: "text",
 					value,
-					rect: r,
 					maxLength,
-					...(linkable ? { keepFocusOnAltPress: true } : {}),
-					...(native ?
-						{
-							textInsets: node.client,
-							textAlign: authoredEditAlign( hAlign )
-						} :
-						{})
+					native,
+					keepFocusOnAltPress: id === GLOBAL_CHAT_TEXT && chatLinksOn(),
+					display: part => chatLinkHud.display( id, part )
 				} );
-				const start = Math.min( value.length, selection[0] ?? 0 ),
-					end = Math.min( value.length, selection[1] ?? start ),
-					before = text.run( shown( value.slice( 0, start ) ) ).width,
-					through = text.run( shown( value.slice( 0, end ) ) ).width,
-					caret = selection[2] === selection[0] ? before : through;
-				// Match chatLayout's caret-following viewport; fitting text keeps its authored alignment.
-				const scroll = focus === id && width > ink[2] ? Math.max( 0, caret - ink[2] + EDIT_CARET_WIDTH ) : 0,
-					box: UiRect = [ ink[0] - scroll, ink[1], Math.max( ink[2], width ), ink[3] ];
-				// The one line sits in the client rect by authored VAlign
-				// and the caret covers that line box alone, never the
-				// whole control height (inference, see EDIT_CARET_WIDTH).
-				const lineHeight = Math.min( text.boardHeight() || ink[3], ink[3] ),
-					lineTop = Math.round( ink[1] ) +
-						(vAlign === 1 ?
-							Math.floor( (ink[3] - lineHeight) / 2 ) :
-							vAlign === 2 ?
-							Math.floor( ink[3] - lineHeight ) :
-							0);
-				if ( focus === id && end > start ) {
-					rect(
-						[ ink[0] + offset + before - scroll, ink[1], through - before, ink[3] ],
-						[ .2, .4, .7, .6 ],
-						"",
-						[
-							0,
-							0,
-							1,
-							1
-						],
-						ink
-					);
-				}
-				quads.push( ...text.quads( shown( value ), box, ink, white, { overflow: "clip", hAlign, vAlign } ) );
-				if ( focus === id && caretVisible ) {
-					// A right-aligned empty edit puts the caret on the clip's right
-					// edge, which the clip excludes; keep the native-looking caret
-					// one pixel inside so 5A1A40's focused price edit stays visible.
-					const caretX = Math.min(
-						ink[0] + ink[2] - EDIT_CARET_WIDTH,
-						Math.max( ink[0], ink[0] + offset + caret - scroll )
-					);
-					rect( [ caretX, lineTop, EDIT_CARET_WIDTH, lineHeight ], white, "", [
-						0,
-						0,
-						1,
-						1
-					], ink );
-				}
 			}
 			/*
 			================
@@ -18134,7 +18001,12 @@ Only the original modal policy retires controls outside the question.
 				*/
 				function guildIntroduceWindow() {
 					guildIntroduceOpen = drawGuildIntroduce(
-						{ frame: drawFrame, closeButton, rect, copy: hudCopy },
+						{
+							frame: drawFrame,
+							closeButton,
+							textBoard: board => frameDraw.textBoard( drawFrame, board ),
+							copy: hudCopy
+						},
 						{
 							windows: v1696Windows,
 							open: guildIntroduceOpen,
@@ -23822,12 +23694,12 @@ Only the original modal policy retires controls outside the question.
 								if ( focus === op.id && caretVisible ) {
 									const box = op.textRect, lineHeight = text.extentHeight( 0 );
 									const caretX = Math.min(
-										box[0] + box[2] - EDIT_CARET_WIDTH,
+										box[0] + box[2] - frameDraw.EDIT_CARET_WIDTH,
 										box[0] + text.run( op.value ).width
 									);
 									const caretY = box[1] + Math.floor( (box[3] - lineHeight) / 2 );
 									rect(
-										[ caretX, caretY, EDIT_CARET_WIDTH, lineHeight ],
+										[ caretX, caretY, frameDraw.EDIT_CARET_WIDTH, lineHeight ],
 										white,
 										"",
 										[ 0, 0, 1, 1 ],
