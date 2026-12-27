@@ -337,6 +337,7 @@ import {
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
+import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
 import {
 	BLOCK_LIST_ROWS,
 	BLOCK_LIST_TRACK,
@@ -18472,47 +18473,26 @@ Only the original modal policy retires controls outside the question.
 					oy: number,
 					editable: boolean
 				) {
-					const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!,
-						list = at( 6 );
-					nativePage( page, ox, oy, [ 4, 5 ] );
-					authoredImage( at( 11 ), ox, oy );
-					authoredText( at( 11 ), ox, oy, hudCopy( at( 11 ).text ) );
-					// Inference from the authored list/slot extents: five 402x24 bar children.
-					for ( let i = 0; i < 5; i++ ) {
-						const bar = barChrome(
-							[ ox + list.rect[0], oy + list.rect[1] + i * 23, 402, 24 ],
-							barParts().map( part =>
-								nativeImage( ROOT + "interface/ifcommon/com_bar01_" + part + ".ddj" )
-							),
-							resources.size,
-							full
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-					}
-					grantPowerHud.visible().forEach( ( { row, mask }, i ) => {
-						const rx = ox + list.rect[0], ry = oy + list.rect[1] + i * 23;
-						authoredText( slotAt( 10 ), rx, ry, row.name );
-						GRANT_RIGHTS.forEach( ( right, column ) => {
-							const box = slotAt( 11 + column ), boxRect = authoredRect( box, rx, ry );
-							// ifcheckbox owns the mark; com_checkbutton02 has no _on sibling.
-							authoredImage( box, rx, ry );
-							if ( mask & right ) {
-								image( [ boxRect[0], boxRect[1], 16, 16 ], tickBoxArt( "check", true ) );
-							}
-							controls.push( {
-								id: "guild-grant:" + row.id + ":" + right,
-								label: hudCopy( at( 12 + column ).text ),
-								rect: authoredRect( box, rx, ry ),
-								kind: "button",
-								selected: !!(mask & right),
-								disabled: !editable
-							} );
-						} );
-					} );
-					authoredLabeledButton( at( 4 ), ox, oy, "guild-grant-ok", hudCopy( at( 4 ).text ), !editable );
-					authoredLabeledButton( at( 5 ), ox, oy, "guild-grant-cancel", hudCopy( at( 5 ).text ) );
+					drawGuildGrantPanel(
+						{
+							frame: drawFrame,
+							authoredText,
+							authoredImage,
+							authoredLabeledButton,
+							nativePage,
+							image
+						},
+						{
+							page,
+							slot,
+							x: ox,
+							y: oy,
+							editable,
+							rows: grantPowerHud.visible(),
+							rights: GRANT_RIGHTS,
+							copy: hudCopy
+						}
+					);
 				}
 				/*
 				================
