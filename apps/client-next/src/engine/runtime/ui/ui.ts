@@ -333,6 +333,7 @@ import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
 import { drawCompactGuildTab } from "./hud/community-compact-guild-tab";
 import { drawCompactFriends } from "./hud/community-compact-friends";
+import { drawCompactCommunityPage } from "./hud/community-compact-page";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
 import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
@@ -18217,409 +18218,58 @@ Only the original modal policy retires controls outside the question.
 					);
 				}
 				if ( (panel === "Guild" || panel === "Guild tools") && hudData ) {
-					/*
-					================
-					appendCompactGuild
-
-					The compact community page reflows controls before text layout. Glyph
-					metrics stay native; the desktop resource layouts below are untouched.
-					Existing action IDs retain the social, grant and war state owners.
-					================
-					*/
-					function appendCompactGuild() {
-						if ( !hudData ) return;
-						const NATIVE_WIDTH = 477, ROW_HEIGHT = 23, LINE_HEIGHT = 18, TAB_HEIGHT = 24;
-						const width = Math.min( w, NATIVE_WIDTH ),
-							columns = width < NATIVE_WIDTH ? 3 : 6,
-							height = Math.min( h, columns === 3 ? 443 : 375 ),
-							x = Math.floor( (w - width) / 2 ),
-							y = Math.floor( (h - height) / 2 ),
-							left = x + 12,
-							inner = width - 24,
-							top = y + 39 + (6 / columns) * TAB_HEIGHT + 4,
-							bottom = y + height - 10,
-							root = hudData.root.GDR_COMMUNITY!,
-							page = hudData.windows.ifguild!,
-							social = game?.social,
-							guild = social?.guild,
-							self = guildSelf( social );
-						image( [ x + 6, y + 28, width - 12, height - 34 ], at( page, 1 ).texture );
-						nativeFrame(
-							{ ...root, rect: [ 0, 0, width, height ] },
-							x,
-							y,
-							hudCopy( root.text ),
-							panelCloseId( "Guild" )
-						);
-						/*
-						================
-						put
-
-						Clip/ellipsize within the new cell before glyph quads are generated.
-						================
-						*/
-						function put(
-							value: string,
-							r: UiRect,
-							color: readonly [number, number, number, number] = white
-						) {
-							const cell: UiRect = [
-								Math.floor( r[0] ),
-								Math.floor( r[1] ),
-								Math.floor( r[2] ),
-								Math.floor( r[3] )
-							];
-							quads.push(
-								...text.quads( value, cell, cell, color, { overflow: "ellipsis", vAlign: 1 } )
-							);
-						}
-						/*
-						================
-						at
-						================
-						*/
-						function at( layout: AuthoredLayout, id: number ) {
-							return Object.values( layout ).find( node => node.id === id )!;
-						}
-						/*
-						================
-						command
-						================
-						*/
-						function command( node: AuthoredControl, r: UiRect, action: string, disabled = false ) {
-							const caption = action === "guild-sort:123" ? "Rank" : hudCopy( node.text );
-							authoredButton( { ...node, rect: r }, 0, 0, action, caption, disabled );
-							put( caption, [ r[0] + 4, r[1], r[2] - 8, r[3] ] );
-						}
-						/*
-						================
-						field
-						================
-						*/
-						function field( layout: AuthoredLayout, id: number, value: string, r: UiRect ) {
-							put( hudCopy( at( layout, id ).text ) + " " + value, r );
-						}
-						/*
-						================
-						memberRow
-						================
-						*/
-						function memberRow( id: string, label: string, r: UiRect, selected: boolean ) {
-							image( r, nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) );
-							if ( selected ) rect( r, [ .25, .3, .35, .6 ] );
-							controls.push( { id, label, rect: r, kind: "button", selected } );
-						}
-						[
-							"UIIT_STT_GUILD_INFO",
-							"UIIT_CTL_GUILD_RESPECT",
-							"UIIT_CTL_WARSIT_WARSITUATION",
-							"UIIT_CTL_FRIEND",
-							"UIIT_STT_BLOCKMAN_BLOCK",
-							"UIIT_STT_LETTER"
-						].forEach( ( key, i ) =>
-							nativeTab(
-								"guild-tab:" + i,
-								hudCopy( key ),
-								[
-									left + (i % columns) * (inner / columns),
-									y + 39 + Math.floor( i / columns ) * TAB_HEIGHT,
-									inner / columns - 2,
-									TAB_HEIGHT
-								],
-								guildTab === i,
-								{
-									family: "com_long_tab",
-									client: [ 6, 5, 6, 0 ],
-									disabled: ![ 0, 1, 2, 3, 4, 5 ].includes( i )
-								}
-							)
-						);
-						if ( guildTab === 0 ) {
-							socialPage = drawCompactGuildTab(
-								{
-									put,
-									field,
-									command,
-									memberRow,
-									button,
-									image,
-									authoredImage,
-									at,
-									noticePanel: guildNoticePanel,
-									controls
-								},
-								{
-									columns,
-									left,
-									top,
-									inner,
-									bottom,
-									lineHeight: LINE_HEIGHT,
-									rowHeight: ROW_HEIGHT,
-									page,
-									grantPage: hudData.windows.ifguildgrantpower,
-									grantSlot: hudData.windows.ifguildgrantpowerslot,
-									memberSlot: hudData.windows.ifguildmemberslot,
-									countries: hudData.countries,
-									guild,
-									self,
-									socialMember,
-									sort: guildSort,
-									descending: guildDescending,
-									nameMode: guildNameMode,
-									socialPage,
-									noticeOpen: guildNoticeHud.isOpen(),
-									grantOpen: grantPowerHud.isOpen(),
-									grantRights: GRANT_RIGHTS,
-									grantRows: capacity => grantPowerHud.visible( capacity ),
-									grantCanScroll: delta => grantPowerHud.canScroll( delta ),
-									authorityButton: GUILD_AUTHORITY_BUTTON,
-									authorityLabel,
-									copy: hudCopy
-								}
-							);
-							return;
-						}
-						if ( guildTab === 3 ) {
-							// The Friends page reflowed: the same rows, in the same order
-							// (friendNameOrder), marks and actions.
-							const result = drawCompactFriends(
-								{
-									put,
-									memberRow,
-									button,
-									image,
-									region: ( id, label, rect ) => controls.push( { id, label, rect, kind: "button" } )
-								},
-								{
-									left,
-									top,
-									inner,
-									bottom,
-									rows: game?.friends?.rows ?? [],
-									selected: friendSelected,
-									offset: friendOffset,
-									lineHeight: LINE_HEIGHT,
-									rowHeight: ROW_HEIGHT,
-									copy: hudCopy
-								}
-							);
-							friendSelected = result.selected;
-							friendOffset = result.offset;
-							return;
-						}
-						if ( guildTab === 5 ) {
-							letterHud.compactGuild( drawFrame, { partyEdit }, hudData, {
-								put,
-								memberRow,
-								button,
-								image,
-								left,
-								top,
-								inner,
-								bottom,
-								LINE_HEIGHT,
-								ROW_HEIGHT
-							} );
-							return;
-						}
-						const contentTop = top + 30;
-						if ( guildTab === 1 ) {
-							[ "UIIT_STT_GUILD_RESPECT_ALLY", "UIIT_STT_GUILD_RESPECT_WAR" ].forEach( ( key, i ) =>
-								button(
-									"war-relation:" + i,
-									hudCopy( key ),
-									left + i * (inner / 2),
-									top,
-									inner / 2 - 2,
-									false,
-									guildWarHud.state().relation === i
-								)
-							);
-						}
-						if ( guildTab === 1 && guildWarHud.state().relation === 0 ) {
-							const alliance = hudData.windows.ifallianceguild;
-							if ( !alliance ) return;
-							const leader = allianceLeader( social ),
-								selected = social?.alliances?.find( row => row.id === socialMember ),
-								armed = allianceButtons( social ),
-								rows = unionHud.order( social?.alliances ?? [] ),
-								half = Math.floor( inner / 2 ),
-								listX = left + half,
-								count = Math.max( 1, Math.floor( (bottom - contentTop - 54) / ROW_HEIGHT ) );
-							[
-								[ 22, leader?.name ?? "" ],
-								[ 23, leader?.master ?? "" ],
-								[ 24, allianceGuildCountText( rows.length ) ],
-								[ 43, selected?.name ?? "" ],
-								[ 64, selected ? String( selected.level ) : "" ],
-								[ 44, selected?.master ?? "" ],
-								[ 45, selected ? allianceMemberCountText( selected.flags, selected.level ) : "" ]
-							].forEach( ( [id, value], i ) =>
-								field( alliance, Number( id ), String( value ), [
-									left,
-									contentTop + i * 28,
-									half - 6,
-									24
-								] )
-							);
-							command( at( alliance, 63 ), [ listX, contentTop, half * .7 - 2, 24 ], "union-sort:name" );
-							command(
-								at( alliance, 64 ),
-								[ listX + half * .7, contentTop, half * .3 - 2, 24 ],
-								"union-sort:level"
-							);
-							rows.slice( 0, count ).forEach( ( row, i ) => {
-								const ry = contentTop + 26 + i * ROW_HEIGHT;
-								memberRow(
-									"social-member:" + row.id,
-									row.name,
-									[ listX, ry, half, ROW_HEIGHT ],
-									row.id === socialMember
-								);
-								put( row.name, [ listX + 3, ry, half * .7 - 6, ROW_HEIGHT ] );
-								put( String( row.level ), [ listX + half * .7, ry, half * .3, ROW_HEIGHT ] );
-							} );
-							[ [ 81, "guild-union-invite", armed.invite ], [ 82, "guild-union-exit", armed.exit ], [
-								83,
-								"guild-union-expel",
-								armed.expel
-							] ].forEach( ( [id, action, allowed], i ) =>
-								command(
-									at( alliance, Number( id ) ),
-									[ left + i * (inner / 3), bottom - 24, inner / 3 - 2, 24 ],
-									String( action ),
-									!allowed
-								)
-							);
-							return;
-						}
-						const scores = guildTab === 2, war = hudData.windows[scores ? "ifguildwar" : "ifhostileguild"];
-						if ( !war ) return;
-						guildWarHud.reconcile( social );
-						const state = guildWarHud.state(),
-							rows = guildWarHud.order( social?.wars ?? [] ),
-							selected = rows.find( row => row.id === state.selected ),
-							count = scores ? 6 : 9,
-							first = Math.min( state.offset, Math.max( 0, rows.length - count ) ),
-							half = Math.floor( inner / 2 ),
-							listWidth = half - 20,
-							listY = scores ? top + 26 : contentTop + 26,
-							pitch = Math.min( ROW_HEIGHT, Math.floor( (bottom - listY - (scores ? 98 : 28)) / count ) );
-						command(
-							at( war, scores ? 30 : 33 ),
-							[ left, listY - 26, listWidth, 24 ],
-							scores ? "war-sort" : "war-sort:33"
-						);
-						if ( !scores ) command( at( war, 34 ), [ left + half, listY - 26, half, 24 ], "war-sort:34" );
-						rows.slice( first, first + count ).forEach( ( row, i ) => {
-							const r: UiRect = [ left, listY + i * pitch, listWidth, pitch ];
-							memberRow( "war-select:" + row.id, row.name, r, row.id === state.selected );
-							put( row.name, [ r[0] + 3, r[1], r[2] - 6, r[3] ] );
-						} );
-						// Thumb travel is shared with the existing event owner (93 / 159 / 24).
-						const scroll = chatScrollbar(
-							"war-scroll",
-							[ left + listWidth, listY + 16, 16, scores ? 93 : 159 ],
-							rows.length,
-							count,
-							Math.max( 0, rows.length - count - first ),
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-						if ( !scores ) {
-							put( selected?.name ?? hudCopy( at( war, 22 ).text ), [ left + half, listY, half, 24 ] );
-							if ( selected ) {
-								for ( const [i, id] of [ 20, 21 ].entries() ) {
-									put( hudCopy( "UIIT_CTL_GUILD_DONOTKNOW" ), [
-										left + half,
-										listY + 26 + i * 24,
-										half,
-										24
-									] );
-								}
-							}
-							command(
-								at( war, 51 ),
-								[ left, bottom - 24, half - 2, 24 ],
-								"war-declare",
-								self?.grade !== 0
-							);
-							command(
-								at( war, 52 ),
-								[ left + half, bottom - 24, half - 2, 24 ],
-								"war-surrender",
-								self?.grade !== 0 || !selected || !!selected.ending
-							);
-							return;
-						}
-						const values = selected ?
-							[
-								selected.name,
-								String( selected.localScore ),
-								String( selected.enemyScore ),
-								selected.type === 0 ?
-									hudCopy( "UIIT_CTL_GUILDWAR_UNLIMITED" ) :
-									String( warScoreLimits()[selected.type] ?? 0 ),
-								selected.word38.toLocaleString( "en-US" ) + " " + hudCopy( "UIIT_STT_GOLD" ),
-								selected.word3c === WAR_UNLIMITED ?
-									hudCopy( "UIIT_CTL_GUILDWAR_UNLIMITED" ) :
-									[
-										Math.trunc( (selected.word3c | 0) / 3600 ),
-										Math.trunc( ((selected.word3c | 0) % 3600) / 60 ),
-										(selected.word3c | 0) % 60
-									].map( n => String( n ).padStart( 2, "0" ) ).join( " : " )
-							] :
-							[];
-						[ 91, 92, 93, 100, 101, 102 ].forEach( ( id, i ) =>
-							field( war, id, values[i] ?? "", [ left + half, top + i * 24, half, 24 ] )
-						);
-						const memberY = bottom - 3 * ROW_HEIGHT,
-							memberWidths = [ inner * .45, inner * .2, inner * .35 ],
-							memberLeft = [ 0, inner * .45, inner * .65 ],
-							members = guildWarHud.members( guild?.members ?? [] );
-						[ 60, 61, 62 ].forEach( ( id, i ) =>
-							command( at( war, id ), [
-								left + memberLeft[i]!,
-								memberY - 24,
-								memberWidths[i]! - (i === 2 ? 18 : 2),
-								24
-							], "war-contribution-sort:" + id )
-						);
-						members.slice( state.contributionOffset, state.contributionOffset + 3 ).forEach( ( row, i ) =>
-							[ row.name, String( row.rank ), String( row.warScore ?? 0 ) ].forEach( ( value, column ) =>
-								put( value, [
-									left + memberLeft[column]!,
-									memberY + i * ROW_HEIGHT,
-									memberWidths[column]! - (column === 2 ? 18 : 2),
-									ROW_HEIGHT
-								] )
-							)
-						);
-						const memberScroll = chatScrollbar(
-							"war-members",
-							[ left + inner - 16, memberY + 16, 16, 24 ],
-							members.length,
-							3,
-							Math.max( 0, members.length - 3 - state.contributionOffset ),
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...memberScroll.paths );
-						quads.push( ...memberScroll.quads );
-						controls.push( ...memberScroll.controls );
-					}
 					compactGuildShown = !!compact && (w < 477 || h < 393);
 					if ( compactGuildShown ) {
 						const admission = beginWindow();
-						appendCompactGuild();
+						const result = drawCompactCommunityPage(
+							drawFrame,
+							{
+								image,
+								rect,
+								button,
+								nativeFrame,
+								nativeTab,
+								authoredImage,
+								authoredButton,
+								noticePanel: guildNoticePanel
+							},
+							{
+								width: w,
+								height: h,
+								guildTab,
+								hudData,
+								social: game?.social,
+								friends: game?.friends?.rows ?? [],
+								socialMember,
+								socialPage,
+								friendSelected,
+								friendOffset,
+								sort: guildSort,
+								descending: guildDescending,
+								nameMode: guildNameMode,
+								noticeOpen: guildNoticeHud.isOpen(),
+								grantOpen: grantPowerHud.isOpen(),
+								grantRows: capacity => grantPowerHud.visible( capacity ),
+								grantCanScroll: delta => grantPowerHud.canScroll( delta ),
+								grantRights: GRANT_RIGHTS,
+								authorityButton: GUILD_AUTHORITY_BUTTON,
+								authorityLabel,
+								unionOrder: rows => unionHud.order( rows ),
+								war: {
+									relation: () => guildWarHud.state().relation,
+									reconcile: social => guildWarHud.reconcile( social ),
+									state: () => guildWarHud.state(),
+									order: rows => guildWarHud.order( rows ),
+									members: members => guildWarHud.members( members )
+								},
+								letterHud,
+								letterPaint: { partyEdit },
+								copy: hudCopy
+							}
+						);
+						socialPage = result.socialPage;
+						friendSelected = result.friendSelected;
+						friendOffset = result.friendOffset;
 						endWindow( admission, "compact-guild" );
 						if ( friendDialog ) friendDialogBox();
 						if ( letterHud.deleting() ) {
