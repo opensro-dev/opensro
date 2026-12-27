@@ -48,6 +48,7 @@ test("sell-all needs the special trade open, a stocked bag and no request in fli
 });
 
 test("the run sells whole stacks in slot order, one at a time", () => {
+	assert.equal( info.sellAllStep( null, rows, true, 0 ).kind, "wait", "a request is still out" );
 	let step = info.sellAllStep( null, rows, false, 0 );
 	assert.deepEqual( step, { kind: "send", row: rows[1] } );
 	const run = { slot: 0, quantity: 10, sentAt: 0 };
@@ -68,13 +69,19 @@ test("a sale left unanswered for 5000 ms ends the run", () => {
 
 test("the bag rows carry each item's published buy price", () => {
 	assert.deepEqual(
-		info.cosCargoRows( [ { slot: 2, quantity: 7, tooltip: { fields: { price: 348, maxStack: 40 } } }, {
+		info.cosCargoRows( [ {
+			slot: 2,
+			refObjId: 2151,
+			quantity: 7,
+			tooltip: { fields: { price: 348, maxStack: 40 } }
+		}, {
 			slot: 4,
+			refObjId: 2152,
 			quantity: 1
 		} ] ),
 		[
-			{ slot: 2, quantity: 7, price: 348, maxStack: 40 },
-			{ slot: 4, quantity: 1, price: 0, maxStack: 0 }
+			{ slot: 2, refObjId: 2151, quantity: 7, price: 348, maxStack: 40 },
+			{ slot: 4, refObjId: 2152, quantity: 1, price: 0, maxStack: 0 }
 		]
 	);
 });

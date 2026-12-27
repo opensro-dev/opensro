@@ -9,6 +9,7 @@ production owners. Seeded server publications are explicit; no sale is settled.
 import type { ExtendedRecipe, RecipeContext } from "./extended";
 import { decodeTooltipSkills } from "../../src/engine/foundation/ui/skill-tooltip-catalog";
 import { createCountJobs } from "../../src/engine/foundation/gameplay/count-job";
+import { fortressBootstrap } from "../../src/engine/foundation/gameplay/fortress";
 import { decodeSkillUi } from "../../src/engine/foundation/ui/skill-layout";
 import { decodeCosReferences } from "../../src/engine/foundation/ui/cos-command";
 import { herb, npc, openPanel, press, published } from "./recipe-input";
@@ -299,6 +300,85 @@ async function consignment(
 commerceRecipes
 ================
 */
+/*
+================
+taxedTrade
+
+A Jangan trader under a 20% fortress tax: buying one offer, selling a load
+that loses to the tax, or the Sell All question over it.
+================
+*/
+async function taxedTrade( context: RecipeContext, trade: "buy" | "sell" | "sell-all" ) {
+	const goods = {
+		...herb,
+		slot: 0,
+		refObjId: 2151,
+		quantity: 40,
+		typeFlags: 0x46c,
+		name: "Synthetic specialty goods",
+		tooltip: { fields: { price: 33060, maxStack: 40 } }
+	};
+	const column = ( unit: number ) =>
+		Array.from( goods.quantity ? Array( goods.quantity ).keys() : [], i => String( (i + 1) * unit ) );
+	await merchant( context );
+	const game = context.state.gameplay, shop = game.shop;
+	if ( !shop?.offers[0] ) throw Error( "Specialty recipe requires the merchant offer" );
+	Object.assign( game, {
+		targetTaxFortress: 1,
+		targetTaxRate: 20,
+		fortress: fortressBootstrap( {
+			siegeFortressData: [ { fortressId: 1, codeName: "FORTRESS_JANGAN", nameStrId: "SN_FORTRESS_JANGAN" } ]
+		} ),
+		cosRecords: [ {
+			gid: 7,
+			refObjId: 2183,
+			band: 2,
+			hp: 100,
+			mp: 0,
+			status: 28,
+			dead: false,
+			inventory: [ goods ]
+		} ],
+		shop: {
+			...shop,
+			cosGid: 7,
+			townTaxes: [ { fortressId: 1, rate: 20 } ],
+			offers: [ {
+				...shop.offers[0],
+				name: goods.name,
+				items: [ { ...herb, typeFlags: 0x46c, name: goods.name } ]
+			} ],
+			saleQuotes: [ {
+				cosGid: 7,
+				slot: 0,
+				refObjId: goods.refObjId,
+				quantity: goods.quantity,
+				price: "31738",
+				noBuyback: false,
+				totals: column( 31738 ),
+				prices: column( 39672 ),
+				taxes: column( 7934 )
+			} ]
+		}
+	} );
+	if ( trade === "buy" ) return press( context, "shop-offer:0" );
+	await context.step();
+	if ( trade === "sell-all" ) await press( context, "cos-allsell" );
+	const shelf = context.controls().find( row => row.id === "shop-offer:0" )?.rect;
+	if ( !shelf ) throw Error( "The shop's shelf is not shown" );
+	if ( trade === "sell" ) {
+		context.ui.event( { kind: "drag-end", id: "cos-slot:0", x: shelf[0] + 4, y: shelf[1] + 4 } );
+	}
+	// The server's answer to the request for a fresh price.
+	await context.step();
+	const current = context.state.gameplay, open = current.shop;
+	Object.assign( current, {
+		shop: open && { ...open, saleQuotes: [ ...open.saleQuotes ?? [] ] },
+		shopCompletionRevision: (current.shopCompletionRevision ?? 0) + 1
+	} );
+	await context.step();
+}
+
 export const commerceRecipes: readonly ExtendedRecipe[] = [
 	...([
 		[ "browse", "mine", "market-row-buy:101" ],
@@ -471,5 +551,14 @@ export const commerceRecipes: readonly ExtendedRecipe[] = [
 			} ];
 			await press( context, "shop-offer:0" );
 		}
-	}
+	},
+	...([ "buy", "sell", "sell-all" ] as const).map( trade => ({
+		id: "breadth:specialty-tax-" + trade,
+		title: `Specialty trade - fortress tax card (${trade})`,
+		family: "Services" as const,
+		source: "runtime/ui/hud/trade-receipt-card.ts; tests/runtime/trade-receipt.test.mjs",
+		resources: [ "ifspecialtydeal" ],
+		controls: [ trade === "sell-all" ? "cos-allsell-yes" : "specialty-deal-ok" ],
+		open: ( context: RecipeContext ) => taxedTrade( context, trade )
+	}) )
 ];

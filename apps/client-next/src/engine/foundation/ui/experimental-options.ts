@@ -411,6 +411,11 @@ export interface ExperimentalOptions {
 	// prepares, instead of the native 4 s (642170, timer 2). On unless
 	// turned off (the owner's choice, 2026-12-25); off is native.
 	readonly quickMagicPang: boolean;
+	// Port-only, custom: a card beside the trade windows says what a town's
+	// fortress tax takes. The original names the tax only in the line over a
+	// merchant's menu (5D9337). On unless turned off (the owner's choice,
+	// 2026-12-27); off is native.
+	readonly tradeTaxCard: boolean;
 	// Port-only, not native: the four Christmas carols (event_carol_01..04,
 	// music mode 1) while the Christmas event group (1) is on. The native
 	// carol branch (8F7A43) is reached only through the music manager's
@@ -640,6 +645,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		uniqueSpawnPoints: record.uniqueSpawnPoints !== false,
 		sunDropMarker: enabled( "sunDropMarker" ),
 		quickMagicPang: record.quickMagicPang !== false,
+		tradeTaxCard: record.tradeTaxCard !== false,
 		christmasCarols: record.christmasCarols !== false,
 		staffNameplateFx: record.staffNameplateFx !== false,
 		serverEventReopen: record.serverEventReopen !== false,
