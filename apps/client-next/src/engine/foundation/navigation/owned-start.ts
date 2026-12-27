@@ -9,7 +9,7 @@ that owns it
 
 import type { NavMesh, NavPlacement } from "@/engine/contracts/navigation";
 import { cellEntry } from "./contact-response";
-import { navLocal } from "./object-navigation";
+import { navHeight, navLocal } from "./object-navigation";
 
 /*
 ================
@@ -64,4 +64,22 @@ export function ownedPlacementStart( p: NavPlacement, cell: number, point: reado
 	if ( a[0] === q[0] && a[1] === q[2] ) return point;
 	const c = Math.cos( p.yaw ), s = Math.sin( p.yaw );
 	return [ c * a[0] - s * a[1] + p.x, point[1]!, s * a[0] + c * a[1] + p.z ];
+}
+
+/*
+================
+ownedHeight
+
+The height of the retained cell under a point. A resting point can lie a hair
+outside it: the walker still stands on that cell, not on what lies below.
+Server resolveOutdoorNavOwner.
+================
+*/
+export function ownedHeight( p: NavPlacement, cell: number, point: readonly number[] ): number | undefined {
+	const q = navLocal( p, point[0]!, point[1]!, point[2]! );
+	const [x, z] = navHeight( p.mesh, q[0], q[2], q[1], cell ) === null ?
+		ownedCellStart( p.mesh, cell, q[0], q[2] ) :
+		[ q[0], q[2] ];
+	const height = navHeight( p.mesh, x, z, q[1], cell );
+	return height === null ? undefined : height + p.y;
 }
