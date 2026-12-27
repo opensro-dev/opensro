@@ -123,12 +123,14 @@ bootVerifier
 
 The goroutine that finishes what the gate left: the full integrity
 check and the spare copy. One per opened database; Close interrupts it
-and waits.
+and waits. spareFrom is when the finished spare copy began reading, zero
+without one; read it only after stopped has closed.
 ================
 */
 type bootVerifier struct {
-	cancel  context.CancelFunc
-	stopped chan struct{}
+	cancel    context.CancelFunc
+	stopped   chan struct{}
+	spareFrom time.Time
 }
 
 /*
@@ -175,6 +177,7 @@ func (s *Store) startBootVerifier() {
 			}
 			return
 		}
+		verifier.spareFrom = copyStarted
 		log.Infof("store: full integrity check ok in %s; checkpoint gap %s; %s refreshed in %s (after boot, off the serving path)",
 			checked.Round(time.Millisecond), (copyStarted.Sub(started) - checked).Round(time.Millisecond),
 			DBBakFileName, time.Since(copyStarted).Round(time.Millisecond))
