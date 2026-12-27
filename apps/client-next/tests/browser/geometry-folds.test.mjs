@@ -19,8 +19,9 @@ import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs
 ================
 captureFolds
 
-Runs in the page. Returns each scene's two images, the folds its uploads
-asked for and the device's errors.
+Runs in the page. Returns how each scene's two images compare, the folds
+its uploads asked for and the device's errors. The images stay in the page:
+they are millions of values.
 ================
 */
 async function captureFolds() {
@@ -140,7 +141,7 @@ async function captureFolds() {
 		pixelLight: { 94: 1 },
 		noFog: { 33: 0 }
 	};
-	const images = {};
+	const comparisons = {};
 	/*
 	================
 	draw
@@ -175,9 +176,28 @@ async function captureFolds() {
 		encoder.copyTextureToBuffer( { texture: color }, { buffer: readback, bytesPerRow }, [ size, size ] );
 		device.queue.submit( [ encoder.finish() ] );
 		await readback.mapAsync( GPUMapMode.READ );
-		const image = Array.from( new Uint8Array( readback.getMappedRange() ) );
+		const image = new Uint8Array( readback.getMappedRange() ).slice();
 		readback.unmap();
 		return image;
+	}
+	/*
+	================
+	compare
+
+	The channel values that differ, the first of them, and the red shades of
+	the whole shader's image.
+	================
+	*/
+	function compare( folded, whole ) {
+		const shades = new Set();
+		let differing = 0, first = null;
+		for ( let i = 0; i < whole.length; i++ ) {
+			if ( i % 4 === 0 ) shades.add( whole[i] );
+			if ( folded[i] === whole[i] ) continue;
+			differing++;
+			first ??= { index: i, folded: folded[i], whole: whole[i] };
+		}
+		return { differing, first, shades: shades.size };
 	}
 	const folds = {};
 	try {
@@ -190,10 +210,10 @@ async function captureFolds() {
 				const env = native.slice();
 				for ( const [at, value] of Object.entries( words ) ) env[Number( at )] = value;
 				device.queue.writeBuffer( environment, 0, env );
-				images[`${name}/${stage}`] = [ await draw( folded ), await draw( whole ) ];
+				comparisons[`${name}/${stage}`] = compare( await draw( folded ), await draw( whole ) );
 			}
 		}
-		return { images, folds, errors };
+		return { comparisons, folds, errors };
 	} finally {
 		for ( const geometry of owners ) geometry.dispose();
 		for ( const resource of [ environment, color, depth, readback, noise ] ) resource.destroy();
@@ -210,7 +230,7 @@ test( "folded terrain and scenery match the whole shader pixel for pixel", { tim
 				body: "<!doctype html><body></body>"
 			} ) );
 		await page.goto( CLIENT_NEXT_BASE_URL );
-		const { images, folds, errors } = await page.evaluate( captureFolds );
+		const { comparisons, folds, errors } = await page.evaluate( captureFolds );
 		assert.deepEqual( errors, [] );
 		assert.deepEqual( folds, {
 			ground: [ "ground" ],
@@ -222,11 +242,14 @@ test( "folded terrain and scenery match the whole shader pixel for pixel", { tim
 			unlit: [ "scenery" ],
 			fogless: [ "scenery" ]
 		} );
-		for ( const [name, [folded, whole]] of Object.entries( images ) ) {
-			const shades = new Set( whole.filter( ( _, index ) => index % 4 === 0 ) );
-			assert.ok( shades.size > (name.endsWith( "/band" ) ? 0 : 20), `${name} draws a varied image` );
-			const differing = whole.filter( ( value, index ) => value !== folded[index] ).length;
-			assert.equal( differing, 0, `${name}: ${differing} channel values differ` );
+		assert.equal( Object.keys( comparisons ).length, 56, "8 scenes in 7 environments" );
+		for ( const [name, { differing, first, shades }] of Object.entries( comparisons ) ) {
+			assert.ok( shades > (name.endsWith( "/band" ) ? 0 : 20), `${name} draws a varied image` );
+			assert.equal(
+				differing,
+				0,
+				`${name}: ${differing} channel values differ, first ${JSON.stringify( first )}`
+			);
 		}
 	} finally {
 		await browser.close();

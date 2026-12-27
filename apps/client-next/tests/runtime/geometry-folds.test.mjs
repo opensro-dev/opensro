@@ -87,6 +87,12 @@ test("the states compiled at startup are the ones the folds draw with", () => {
 	);
 });
 
+test("scenery is checked for its terrain mask input but still reads it", () => {
+	const source = "fn shadeGeometry(x)->y {\n let a=material.options.z;\n}\n";
+	assert.equal( foldShader( source, "scenery" ), source );
+	assert.notEqual( foldShader( source, "ground" ), source );
+});
+
 test("folding changes only the fragment function", () => {
 	const source =
 		"a material.skin.z\nfn shadeGeometry(x)->y {\n let a=material.skin.z+material.stage.x;\n}\nb material.skin.z\n";

@@ -52,6 +52,7 @@ FoldedWord
 One material input: its name in the shader, its word in the packed uniform
 (geometry-material.ts packMaterial) and the value a folding draw holds
 there. literal is what the shader reads instead, when that is not value.
+A live word must match too, but the shader still reads it.
 ================
 */
 export interface FoldedWord {
@@ -59,6 +60,7 @@ export interface FoldedWord {
 	readonly word: number;
 	readonly value: number;
 	readonly literal?: number;
+	readonly live?: boolean;
 }
 
 // Where shadeGeometry begins and ends in the geometry shader's text.
@@ -114,7 +116,8 @@ const FOLDS: Readonly<Record<GeometryFold, readonly FoldedWord[]>> = {
 	],
 	"scenery": [
 		...PLAIN_SURFACE,
-		{ input: "options.z", word: 6, value: 0 },
+		// Folding it moved some pixels by one 8-bit step on an AMD RDNA 2 (#7008).
+		{ input: "options.z", word: 6, value: 0, live: true },
 		{ input: "skin.y", word: 9, value: 0 }
 	]
 };
@@ -176,7 +179,8 @@ export function foldShader( source: string, fold: GeometryFold ): string {
 	const begin = source.indexOf( SHADE_BEGIN ), end = source.indexOf( SHADE_END, begin );
 	if ( begin < 0 || end < 0 ) throw Error( "Geometry shader has no shadeGeometry to fold" );
 	let body = source.slice( begin, end ).replaceAll( WATER_CLIP_INPUT, "0.0" );
-	for ( const { input, value, literal = value } of FOLDS[fold] ) {
+	for ( const { input, value, literal = value, live } of FOLDS[fold] ) {
+		if ( live ) continue;
 		body = body.replaceAll( `material.${input}`, literal.toFixed( 1 ) );
 	}
 	return source.slice( 0, begin ) + body + source.slice( end );
