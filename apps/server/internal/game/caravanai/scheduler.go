@@ -493,36 +493,6 @@ func (r *Runtime) claimCommandSlot(division, playerName string, nowMs int64) boo
 	return true
 }
 
-func formatAgentRosterStatus(u *AgentUnit) string {
-	duty := string(u.State)
-	if u.Role == RoleHunter {
-		if u.State == StateReinforcing && u.ReinforcingTrader != "" {
-			duty = fmt.Sprintf("REINFORCING(%s)", u.ReinforcingTrader)
-		} else if u.EscortingTrader != "" {
-			duty = fmt.Sprintf("ESCORTING(%s)", u.EscortingTrader)
-		} else if u.AvailableForHire {
-			duty = fmt.Sprintf("%s/AVAILABLE_FOR_HIRE", u.State)
-		}
-	} else if u.Role == RoleTrader && u.State == StateReinforcing && u.ReinforcingTrader != "" {
-		duty = fmt.Sprintf("REINFORCING(%s)", u.ReinforcingTrader)
-	}
-	if u.HiredBy != "" {
-		duty = fmt.Sprintf("HIRED(%s)", u.HiredBy)
-	} else if u.RunKind != RunNone {
-		duty = fmt.Sprintf("%s/%s", duty, strings.ToUpper(string(u.RunKind)))
-	}
-	if u.Role == RoleTrader {
-		return fmt.Sprintf(
-			"%s [%s/%s] HP:%d/%d Cargo:%d-star(%d stacks) Route:%s->%s Region:%d",
-			u.Name, duty, u.Personality, u.HP, u.MaxHP, u.CargoStars, u.CargoStacks, u.OriginTown, u.DestTown, u.RegionID,
-		)
-	}
-	return fmt.Sprintf(
-		"%s [%s/%s] HP:%d/%d Route:%s->%s Region:%d",
-		u.Name, duty, u.Personality, u.HP, u.MaxHP, u.OriginTown, u.DestTown, u.RegionID,
-	)
-}
-
 /*
 ================
 eligibleTraderLocked
