@@ -29,7 +29,7 @@ query clock.
 */
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
 import { writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
-import { graphStartTick } from "@/engine/foundation/animation/particle-graph-clock";
+import { graphSkippedTicks, graphStartTick } from "@/engine/foundation/animation/particle-graph-clock";
 import { particleRandomTable, initializeParticle } from "@/engine/foundation/animation/particle-program";
 import { scaleDraws } from "@/engine/foundation/animation/particle-gpu-program";
 import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
@@ -62,10 +62,6 @@ const NO_JOB = -1;
 // before it reaches a whole tick (advanceParticleGraph's 1e-6).
 const NO_TICK = -1;
 const TICK_SLACK = 1e-6;
-// A graph's backlog below this many seconds always steps on: a frame that
-// slow is already a hitch, so a running game never restarts a graph, and a
-// graph whose warm window is tiny is not restarted every slow frame.
-const MIN_GRAPH_RESTART_SECONDS = 2;
 // How far the shared random cursor moves at each graph instance's
 // creation. INFERENCE: the native cursor is one for every effect, and each
 // instance now draws from its own cursor (particle-graph-shader.ts), so
@@ -280,41 +276,13 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		const history = births.get( actor.gid );
 		const current = history && history.model === actor.model && actor.time >= history.time &&
 			history.cycle === (frame.cycles.get( actor.gid ) ?? 0) &&
-			(!model.particleGraph || history.graph?.graphs === frame.geometry.particleGraphs?.()) &&
-			!graphFellBehind( history, actor, model );
+			(!model.particleGraph || history.graph?.graphs === frame.geometry.particleGraphs?.());
 		if ( current ) return history;
 		forget( history );
 		const fresh = newHistory( frame, actor, model, plan );
 		births.set( actor.gid, fresh );
 		noteBirth( actor.gid, fresh );
 		return fresh;
-	}
-
-	/*
-	================
-	graphFellBehind
-
-	Whether the graph's clock is further behind the actor than a fresh
-	start would tick (graphStartTick's warm window). The step shader ticks
-	every tick from its last to its target on one thread (advance), and a
-	repeating graph's target has no horizon: after a hidden tab (no frames,
-	the actor clock running on) each looping effect replayed the whole gap
-	in one dispatch, 20 ticks a second hidden for every instance - in a
-	crowded fight a multi-second GPU hang, the desktop freeze and "Device
-	was lost" of #5894. A restart reaches the same steady state from its
-	warm window: two lifetime chains, measured to keep the live count of a
-	full 600 s replay (particle-graph-clock.ts). A non-repeating graph starts
-	at 0, so its fresh window is never the smaller and it never restarts.
-	================
-	*/
-	function graphFellBehind( history: EmitterHistory, actor: CharacterActor, model: CharacterModel ): boolean {
-		const clock = history.graph;
-		if ( !clock || clock.frame < 0 || !model.particleGraph ) return false;
-		const actorTick = Math.floor( actor.time * PARTICLE_TICKS_PER_SECOND + TICK_SLACK );
-		const backlog = Math.min( actorTick - clock.startTick, clock.image.horizon ) - clock.frame;
-		if ( backlog <= MIN_GRAPH_RESTART_SECONDS * PARTICLE_TICKS_PER_SECOND ) return false;
-		const fresh = actorTick - graphStartTick( model.particleGraph, actorTick, !!actor.loop );
-		return backlog > fresh;
 	}
 
 	/*
@@ -356,8 +324,9 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	advanceGraphEmitter
 
 	Step a particle-graph emitter's GPU instance to the actor's time: a
-	fresh clock starts at graphStartTick, and a step runs every frame, its
-	ticks only when one is due. B153A0 carries linked elements by the
+	fresh clock starts at graphStartTick, one far behind moves its start on
+	(graphSkippedTicks), and a step runs every frame, its ticks only when
+	one is due. B153A0 carries linked elements by the
 	holder every draw: the step measures this frame's holder against the
 	graph's last tick on the GPU (particle-graph-shader.ts writeFollow).
 	================
@@ -371,6 +340,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		const clock = history.graph!, model = step.model!;
 		const actorTick = Math.floor( actor.time * PARTICLE_TICKS_PER_SECOND + TICK_SLACK );
 		if ( clock.frame < 0 ) clock.startTick = graphStartTick( model.particleGraph!, actorTick, !!actor.loop );
+		else {
+			const behind = actorTick - clock.startTick - clock.frame;
+			clock.startTick += graphSkippedTicks( model.particleGraph!, behind, !!actor.loop );
+		}
 		step.target = Math.min( actorTick - clock.startTick, clock.image.horizon );
 		step.job = sockets.jobOf( actor, frame.transforms );
 		stepGraph( actor, model, clock, step );
