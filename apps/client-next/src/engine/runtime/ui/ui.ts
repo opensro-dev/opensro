@@ -310,6 +310,15 @@ import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/st
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
+import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
+import { optionListTrack, type OptionPaint } from "./hud/option-page";
+import {
+	optionResolutions,
+	optionVideoRows,
+	VIDEO_BRIGHTNESS_SLOT,
+	VIDEO_FRAME_LIMIT_SLOT,
+	VIDEO_VISIBLE_ROWS
+} from "./hud/option-video-page";
 import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
 import { createCompanionPotions, companionRecovery } from "./hud/companion-potions";
 import { createGameGuideHud, GUIDE_HEIGHT, GUIDE_WIDTH } from "./hud/game-guide-hud";
@@ -808,7 +817,6 @@ import { buffTooltip } from "@/engine/foundation/ui/buff-tooltip";
 import { masteryPractice, PRACTICE_MASTERY, PRACTICE_SKILL } from "@/engine/foundation/ui/practice-box";
 import { masteryTooltip } from "@/engine/foundation/ui/mastery-tooltip";
 import { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
-import { mouseModeLabel } from "@/engine/foundation/ui/mouse-modes";
 import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
 import { tooltipItems, actionTooltipKey, fortressPortalTooltipLine } from "@/engine/foundation/ui/tooltip-target";
 import { AUTO_SELECT_ACTION_ID, offeredActions } from "@/engine/foundation/ui/action-layout";
@@ -858,7 +866,6 @@ import {
 	type SkillLookup
 } from "@/engine/foundation/ui/buff-viewer";
 import {
-	BRIGHTNESS_STEP_DEFAULT,
 	brightnessStepKeys,
 	defaultVideoOptions,
 	DEFAULT_FRAME_LIMIT,
@@ -899,8 +906,7 @@ import {
 	AUDIO_SLIDER_MAX,
 	audioSliderLevel,
 	audioSliderPosition,
-	stepAudioLevel,
-	audioLevelText
+	stepAudioLevel
 } from "@/engine/foundation/audio/volume-control";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { LIST_SCROLL_ARROW } from "@/engine/foundation/ui/list-scrollbar";
@@ -1245,10 +1251,7 @@ const COS_LOW_SATIETY = [ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] as const;
 // No video option combo is open (slot -1 is the screen-size combo;
 // slot -2 is the later client's brightness spin, #3908).
 const VIDEO_COMBO_CLOSED = -99;
-const VIDEO_BRIGHTNESS_SLOT = -2;
-const VIDEO_FRAME_LIMIT_SLOT = -3;
-const VIDEO_VISIBLE_ROWS = 6;
-const VIDEO_SCROLL_MAX = videoRows().length + 1 - VIDEO_VISIBLE_ROWS;
+const VIDEO_SCROLL_MAX = optionVideoRows().length - VIDEO_VISIBLE_ROWS;
 // Port-only, not native (v1.696 interface, #5118): the later Input grid's row count.
 const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "Media/";
@@ -1605,6 +1608,7 @@ type WindowPaints =
 	& AlchemyPaint
 	& QuestDetailsPaint
 	& SkillsPaint
+	& OptionPaint
 	& WindowOpsPaint;
 
 /*
@@ -3034,15 +3038,6 @@ export function createUi( ports: UiPorts ) {
 	function experimentalRange( session: UiView["session"] | undefined, gameplay?: UiView["gameplay"] ): number {
 		const page = experimentalTabsFor( session, gameplay )[experimental.state().tab];
 		return page ? experimentalListRange( experimentalListItems( page.sections ) ) : 0;
-	}
-	// CGWndListHost::LayoutScrollbar 6F3620: content insets also govern the scrollbar.
-	/*
-	================
-	optionListTrack
-	================
-	*/
-	function optionListTrack( r: UiRect, insetX: number, insetY: number ): UiRect {
-		return [ r[0] + r[2] - insetX - 16, r[1] + insetY + 16, 16, r[3] - insetY * 2 - 48 ];
 	}
 	// Every panel entry uses this owner. Open/select is idempotent; only explicit
 	// toggle callers may close an already selected panel. Validate before changing
@@ -14948,6 +14943,9 @@ Only the original modal policy retires controls outside the question.
 				}
 				// Port-only, not native (v1.696 interface, #5118): the later option
 				// window, admitted with the later HUD; without it v1.150 draws.
+				const beginnerDisabled = optionBeginnerDisabled(
+					game?.progression?.maxLevel ?? game?.progression?.level ?? character?.level
+				);
 				const optionLater = panel === "Option" && hudData && interfaceSkin.v1696() ?
 					v1696Resources.resUiWindow( "optionwnd" ) :
 					null;
@@ -14968,15 +14966,8 @@ Only the original modal policy retires controls outside the question.
 						video: videoDraft,
 						videoCombo,
 						videoScroll,
-						videoRows: [ ...videoRows(), {
-							slot: VIDEO_FRAME_LIMIT_SLOT,
-							key: "Frame rate",
-							entries: frameLimits().map( fps => fps ? `${fps} FPS` : "Display refresh rate" ),
-							supported: true
-						} ],
-						resolutionEntries: displaySizes().map( ( [width, height] ) =>
-							width === 0 ? "Native" : width + " x " + height
-						),
+						videoRows: optionVideoRows(),
+						resolutionEntries: optionResolutions(),
 						resolutionIndex: displaySizeIndex( videoDraft.displaySize ),
 						brightnessEntries: brightnessStepKeys(),
 						frameIndex: frameLimits().indexOf( videoDraft.frameLimit ?? DEFAULT_FRAME_LIMIT ),
@@ -14996,9 +14987,7 @@ Only the original modal policy retires controls outside the question.
 						game: optionDraft,
 						gameRows: gameOptionRows(),
 						beginner: beginnerDraft,
-						beginnerDisabled:
-							(game?.progression?.maxLevel ?? game?.progression?.level ?? character?.level ?? 255) >
-								19,
+						beginnerDisabled,
 						copy: ( key: string ) =>
 							key.startsWith( "UI" ) ? interfaceSkin.text( key, hudCopy( key ) ) : key
 					} );
@@ -15006,487 +14995,22 @@ Only the original modal policy retires controls outside the question.
 					endWindow( admission );
 				}
 				if ( panel === "Option" && hudData && !optionLater ) {
-					const admission = beginWindow();
-					// CIFOption::OnTab 5C92A0 changes height, background and button positions.
-					const geometry = [
-						{ height: 413, tile: [ 27, 130, 332, 230 ], row: 379, x: [ 29, 113, 197 ] },
-						{ height: 319, tile: [ 27, 100, 332, 165 ], row: 285, x: [ 52, 155, 258 ] },
-						{ height: 312, tile: [ 27, 78, 332, 180 ], row: 278, x: [ 52, 155, 258 ] },
-						{ height: 413, tile: [ 27, 103, 332, 256 ], row: 379, x: [ 52, 155, 258 ] },
-						{ height: 415, tile: [ 27, 78, 332, 281 ], row: 380, x: [ 52, 155, 258 ] }
-					][optionTab]!;
-					const [px, py] = windowOrigin( "Option", [
-							optionOrigin()[0],
-							optionOrigin()[1],
-							386,
-							geometry.height
-						] ),
-						layout = hudData.windows.ifoption!,
-						gameLayout = hudData.windows.ifoption_game!,
-						slotLayout = hudData.windows.ifgameoptionslot!;
-					blocks.push( [ px, py, 386, geometry.height ] );
-					quads.push(
-						...frameRing(
-							[ px, py, 386, geometry.height ],
-							frameParts().map( framePart( FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads( hudCopy( "UIIT_PAG_OPTION" ), [ px + 10, py + 12, 365, 12 ], full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
-					closeButton( px + 360, py + 10, panelCloseId( "Option" ) );
-					const tile = { ...layout.GDR_OPTION_BGTILE!, rect: geometry.tile as unknown as UiRect };
-					authoredChrome( tile, px, py );
-					const tabs = [ "VIDEO", "AUDIO", "CAMERA", "INPUT", "GAME" ];
-					// 5C9D7B sets (0,9,0,6) insets; 53FB10 changes format flags, not alignment.
-					// CTextBoard 5404AF/5404BB keeps both axes centered.
-					for ( let i = 0; i < 5; i++ ) {
-						nativeTab(
-							"option-tab:" + i,
-							hudCopy( "UIIT_CTL_MENU_" + tabs[i] + "SET" ),
-							[ px + 40 + i * 62, py + 40, 60, 24 ],
-							optionTab === i,
-							{ family: "com_tab", client: [ 0, 9, 0, 6 ] }
-						);
-					}
-					for (
-						const [index, key, id] of [ [ 0, "DEF", "option-default" ], [ 1, "OK", "option-ok" ], [
-							2,
-							"CANC",
-							"option-cancel"
-						], [ 3, "APPLY", "option-apply" ] ] as const
-					) {
-						if ( index === 3 && optionTab !== 0 ) continue;
-						const source = layout["GDR_OPTION_BTN_" + key]!,
-							node = {
-								...source,
-								rect: [
-									index === 3 ? 281 : geometry.x[index]!,
-									geometry.row,
-									source.rect[2],
-									source.rect[3]
-								] as UiRect
-							};
-						authoredLabeledButton( node, px, py, id, hudCopy( node.text ) );
-					}
-					const ox = px + 11,
-						oy = py + 62,
-						page = hudData.windows["ifoption_" + tabs[optionTab]!.toLowerCase()]!,
-						host = Object.values( layout ).find( node => node.id === 10 + optionTab )!;
-					authoredChrome( { ...host, type: "CIFFrame" }, px, py );
-					if ( optionTab !== 4 ) {
-						for ( const node of authoredPaintOrder( page ) ) {
-							authoredChrome(
-								node,
-								ox,
-								oy
-							);
-						}
-					}
-					if ( optionTab === 0 ) {
-						const manager = page.GDR_OPT_VIDEO_DETAIL_OPT!,
-							bounds = authoredRect( manager, ox, oy ),
-							slot = hudData.windows.ifvideooptionslot!,
-							rows = [ ...videoRows(), {
-								slot: VIDEO_FRAME_LIMIT_SLOT,
-								key: "Frame rate",
-								entries: frameLimits().map( fps => fps ? `${fps} FPS` : "Display refresh rate" ),
-								supported: true
-							} ],
-							combos: {
-								slot: number;
-								r: UiRect;
-								entries: readonly string[];
-								selected: number;
-								label: string;
-								disabled: boolean;
-							}[] = [];
-						for ( let i = 0; i < 2; i++ ) {
-							const node = Object.values( page ).find( n => n.id === 25 + i )!,
-								r = authoredRect( node, ox, oy );
-							for ( const suffix of [ "", "_press" ] ) {
-								paths.push(
-									nativeImageState( ROOT + "interface/option/opt_video_tab_back.ddj", suffix )
-								);
-							}
-							const path = nativeImageState(
-								ROOT + "interface/option/opt_video_tab_back.ddj",
-								videoDraft.active === i ? "_press" : ""
-							);
-							if ( resources.has( path ) ) rect( r, white, path );
-							authoredText( node, ox, oy, hudCopy( node.text ) );
-							controls.push( {
-								id: "option-video-record:" + i,
-								label: hudCopy( node.text ),
-								rect: r,
-								kind: "button",
-								selected: videoDraft.active === i
-							} );
-						}
-						// Screen size: the game area is the chosen mode, centred on the page
-						// in physical pixels (platform displayScale). Hardware
-						// gamma is not a browser display mode.
-						combos.push( {
-							slot: -1,
-							r: authoredRect( page.GDR_OPT_VIDEO_CB_SS!, ox, oy ),
-							entries: displaySizes().map( ( [width, height] ) =>
-								width === 0 ? "Native" : width + " x " + height
-							),
-							selected: displaySizeIndex( videoDraft.displaySize ),
-							label: hudCopy( page.GDR_OPT_VIDEO_ST_SS!.text ),
-							disabled: false
-						}, {
-							// The later client's brightness spin (GDR_OPT_VIDEO_SP_BR,
-							// #3908): five steps, the video draft's choice among
-							// them presented by the device's gamma stage.
-							slot: VIDEO_BRIGHTNESS_SLOT,
-							r: authoredRect( page.GDR_OPT_VIDEO_SP_BR!, ox, oy ),
-							entries: brightnessStepKeys(),
-							selected: videoDraft.brightness ?? BRIGHTNESS_STEP_DEFAULT,
-							label: hudCopy( page.GDR_OPT_VIDEO_ST_BR!.text ),
-							disabled: false
-						} );
-						for (
-							const [i, row] of rows.slice( Math.round( videoScroll ), Math.round( videoScroll ) + 6 )
-								.entries()
-						) {
-							const x = bounds[0] + 7,
-								y = bounds[1] + 7 + i * 30,
-								path = nativeImage( ROOT + "interface/option/opt_video_control_02.ddj" );
-							paths.push( path );
-							if ( resources.has( path ) ) rect( [ x, y, 308, 28 ], white, path );
-							combos.push( {
-								slot: row.slot,
-								r: authoredRect( slot.GDR_OPT_VOS_CB!, x, y ),
-								entries: row.entries,
-								selected: row.slot === VIDEO_FRAME_LIMIT_SLOT ?
-									frameLimits().indexOf( videoDraft.frameLimit ?? DEFAULT_FRAME_LIMIT ) :
-									videoDraft.records[videoDraft.active][row.slot]!,
-								label: row.slot === VIDEO_FRAME_LIMIT_SLOT ? row.key : hudCopy( row.key ),
-								disabled: !row.supported
-							} );
-						}
-						const scroll = chatScrollbar(
-							"option-video",
-							optionListTrack( bounds, 7, 7 ),
-							rows.length,
-							VIDEO_VISIBLE_ROWS,
-							VIDEO_SCROLL_MAX - videoScroll,
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-						/*
-						================
-						entryText
-						================
-						*/
-						const entryText = ( value: string ) => value.startsWith( "UI" ) ? hudCopy( value ) : value;
-						for ( const combo of combos ) {
-							comboBox(
-								combo.r,
-								"option-video-combo:" + combo.slot,
-								combo.label,
-								entryText( combo.entries[combo.selected] ?? "" ),
-								combo.disabled && combo.slot < 0
-							);
-						}
-						// Native reverse child traversal paints the label after its combo sibling.
-						for (
-							const [i, row] of rows.slice( Math.round( videoScroll ), Math.round( videoScroll ) + 6 )
-								.entries()
-						) {
-							authoredText(
-								slot.GDR_OPT_VOS_ST!,
-								bounds[0] + 7,
-								bounds[1] + 7 + i * 30,
-								row.slot === VIDEO_FRAME_LIMIT_SLOT ? row.key : hudCopy( row.key )
-							);
-						}
-						const open = combos.find( c =>
-							c.slot === videoCombo &&
-							(c.slot >= -1 || c.slot === VIDEO_FRAME_LIMIT_SLOT || c.slot === VIDEO_BRIGHTNESS_SLOT)
-						);
-						if ( open ) {
-							const r = open.r, list: UiRect = [ r[0], r[1] + 20, r[2], open.entries.length * 18 ];
-							rect( list, [ 0, 0, 0, 1 ] );
-							blocks.push( list );
-							for ( const [i, value] of open.entries.entries() ) {
-								const cell: UiRect = [ list[0], list[1] + i * 18, list[2], 18 ];
-								if ( i === open.selected ) rect( cell, [ .2, .25, .3, 1 ] );
-								quads.push(
-									...text.quads(
-										entryText( value ),
-										[ cell[0] + 4, cell[1], cell[2] - 8, 18 ],
-										cell,
-										white
-									)
-								);
-								controls.push( {
-									id: "option-video-choice:" + open.slot + ":" + i,
-									label: entryText( value ),
-									rect: cell,
-									kind: "button",
-									selected: i === open.selected,
-									disabled: open.disabled
-								} );
-							}
-						}
-					}
-					if ( optionTab === 3 ) {
-						const slot = hudData.windows.ifkeyoptionslot!,
-							manager = Object.values( page ).find( n => n.type === "CIFScrollManager" )!,
-							bounds = authoredRect( manager, ox, oy ),
-							labels = inputLabels();
-						for ( let i = 0; i < 2; i++ ) {
-							const r: UiRect = [ ox + 29, oy + 43 + i * 22, 16, 16 ],
-								key = mouseModeLabel( i as 0 | 1 );
-							paths.push( tickBoxArt( "radio", false ), tickBoxArt( "radio", true ) );
-							const path = tickBoxArt( "radio", bindingDraft.mouseMode === i );
-							if ( resources.has( path ) ) rect( r, white, path );
-							quads.push( ...text.quads( hudCopy( key ), [ r[0] + 30, r[1], 299, 16 ], full, white ) );
-							controls.push( {
-								id: "option-mouse:" + i,
-								label: hudCopy( key ),
-								rect: [ r[0], r[1], 326, 20 ],
-								kind: "button",
-								selected: bindingDraft.mouseMode === i
-							} );
-						}
-						for ( let i = 0; i < 10; i++ ) {
-							const index = Math.round( bindingScroll ) * 2 + i;
-							if ( index >= 34 ) break;
-							const x = bounds[0] + 5 + (i % 2) * 155, y = bounds[1] + 6 + Math.floor( i / 2 ) * 30;
-							for ( const state of [ "", "_select" ] ) {
-								paths.push( nativeImageState( ROOT + "interface/option/opt_key.ddj", state ) );
-							}
-							const path = nativeImageState(
-								ROOT + "interface/option/opt_key.ddj",
-								bindingSelected === index ? "_select" : ""
-							);
-							if ( resources.has( path ) ) rect( [ x, y, 156, 28 ], white, path );
-							const nodes = Object.values( slot ),
-								key = nodes.find( n => n.rect[0] === 6 )!,
-								name = nodes.find( n => n.rect[0] === 65 )!;
-							authoredText( key, x, y, bindingName( bindingDraft.keys[index]! ) );
-							authoredText( name, x, y, hudCopy( labels[index]! ) );
-							controls.push( {
-								id: "option-bind:" + index,
-								label: hudCopy( labels[index]! ) + " " + bindingName( bindingDraft.keys[index]! ),
-								rect: [ x, y, 156, 28 ],
-								kind: "button",
-								captureKeys: true,
-								selected: bindingSelected === index
-							} );
-						}
-						const scroll = chatScrollbar(
-							"option-input",
-							optionListTrack( bounds, 5, 6 ),
-							17,
-							5,
-							12 - bindingScroll,
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-					}
-					if ( optionTab === 1 || optionTab === 2 ) {
-						paths.push( tickBoxArt( "radio", true ), tickBoxArt( "radio", false ) );
-					}
-					if ( optionTab === 2 ) {
-						for ( const [i, key] of [ "FREE", "THIRD_PERSON", "QUARTER_VIEW" ].entries() ) {
-							const node = Object.values( page ).find( n => n.id === 10 + i )!,
-								r = authoredRect( node, ox, oy ),
-								path = tickBoxArt( "radio", sightDraft === i );
-							image( r, path );
-							controls.push( {
-								id: "option-sight:" + i,
-								label: hudCopy( "UIIT_STT_SIGHT_" + key + "_DESC" ),
-								kind: "button",
-								rect: [ r[0], r[1] - 7, 310, 36 ],
-								selected: sightDraft === i
-							} );
-						}
-					}
-					if ( optionTab === 1 ) {
-						for (
-							const [i, key, mute] of [ [ 0, "bgm", "muteBgm" ], [ 1, "effects", "muteEffects" ], [
-								2,
-								"environment",
-								"muteEnvironment"
-							] ] as const
-						) {
-							const slider = Object.values( page ).find( n => n.id === 19 + i )!,
-								check = Object.values( page ).find( n => n.id === 13 + i )!,
-								caption = Object.values( page ).find( n => n.id === 10 + i )!,
-								muteLabel = Object.values( page ).find( n => n.id === 16 + i )!;
-							const r = authoredRect( slider, ox, oy ),
-								c = authoredRect( check, ox, oy ),
-								path = tickBoxArt( "radio", audioDraft[mute] );
-							const position = audioSliderPosition( audioDraft[key] ), max = AUDIO_SLIDER_MAX;
-							const valueText = audioLevelText( audioDraft[key], audioDraft[mute] );
-							paths.push( path );
-							if ( resources.has( path ) ) rect( c, white, path );
-							authoredText( muteLabel, ox, oy, hudCopy( muteLabel.text ) );
-							controls.push( {
-								id: "option-mute:" + mute,
-								label: hudCopy( caption.text ) + " " + hudCopy( muteLabel.text ),
-								kind: "button",
-								rect: [ ox + muteLabel.rect[0], c[1], c[0] + c[2] - ox - muteLabel.rect[0], 16 ],
-								selected: audioDraft[mute]
-							} );
-							controls.push( {
-								id: "option-audio:" + key,
-								label: hudCopy( caption.text ),
-								kind: "range",
-								rect: [ r[0], r[1], 202, 16 ],
-								min: 0,
-								max,
-								value: String( position ),
-								valueText,
-								helpText: valueText
-							} );
-							const thumb = nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" );
-							paths.push( thumb );
-							if ( resources.has( thumb ) ) {
-								rect(
-									[ r[0] + Math.trunc( position * 186 / max ), r[1], 16, 16 ],
-									white,
-									thumb
-								);
-							}
-							for ( const delta of [ -1, 1 ] ) {
-								const arrow = nativeImage(
-										ROOT + "interface/ifcommon/com_" + (delta < 0 ? "left" : "right") +
-											"_bigarrow.ddj"
-									),
-									a: UiRect = [ r[0] + (delta < 0 ? -21 : 202), r[1] - 3, 24, 24 ];
-								paths.push( arrow );
-								if ( resources.has( arrow ) ) rect( a, white, arrow );
-								controls.push( {
-									id: "option-audio-step:" + key + ":" + delta,
-									label: hudCopy( caption.text ) +
-										(delta < 0 ?
-											" -" :
-											" +"),
-									kind: "button",
-									rect: a,
-									disabled: delta < 0 ? position === 0 : position === max
-								} );
-							}
-						}
-					}
-					if ( optionTab === 4 ) {
-						for ( const group of [ 0, 1 ] as const ) {
-							const tab = gameLayout["GDR_GAME_OPTION_TAB_" + (group + 1)]!,
-								manager = gameLayout["GDR_GAME_OPTION_SCROLLMANAGER_" + (group + 1)]!;
-							authoredChrome( { ...manager, type: "CIFFrame" }, ox, oy );
-							authoredImage( tab, ox, oy );
-							authoredText( tab, ox, oy, hudCopy( tab.text ) );
-							const bounds = authoredRect( manager, ox, oy );
-							blocks.push( bounds );
-							const rows: { key: string; text: string; enabled: boolean; disabled: boolean; }[] =
-								gameOptionRows().filter( row => row[4] === group ).map( ( [key, , text] ) => ({
-									key,
-									text,
-									enabled: optionDraft[key],
-									disabled: false
-								}) );
-							if ( group === 0 ) {
-								rows.splice( 5, 0, {
-									key: "beginner",
-									text: "UIIT_STT_FIRSTSTEP_MARK_SIGN",
-									enabled: beginnerDraft,
-									disabled:
-										(game?.progression?.maxLevel ?? game?.progression?.level ?? character?.level ??
-											255) > 19
-								} );
-							}
-							const first = Math.round( optionScroll[group]! ) * 2;
-							rows.slice( first, first + 6 ).forEach( ( row, i ) => {
-								const sx = bounds[0] + 5 + (i % 2) * 155,
-									sy = bounds[1] + 6 + Math.floor( i / 2 ) * 30,
-									labelNode = slotLayout.GDR_GAME_OPTION_SLOT_STA1!,
-									check = slotLayout.GDR_GAME_OPTION_SLOT_CHECKBOX!,
-									r = authoredRect( check, sx, sy ),
-									path = tickBoxArt( "check", row.enabled );
-								const skin = nativeImage( ROOT + "interface/option/opt_key02.ddj" );
-								paths.push( skin );
-								if ( resources.has( skin ) ) rect( [ sx, sy, 156, 28 ], white, skin );
-								paths.push( path );
-								const caption = hudCopy( row.text );
-								// 5C8810 keeps the authored label bounds and enables style 5 bit 1.
-								// 780EA0 draws that shadow at (+1,+1) in black before the glyph.
-								const labelRect = authoredClientRect( labelNode, sx, sy );
-								const labelColor = row.disabled ? [ .5, .5, .5, 1 ] as const : labelNode.color;
-								const style = {
-									fontIndex: labelNode.fontIndex,
-									hAlign: labelNode.hAlign,
-									vAlign: labelNode.vAlign
-								};
-								const labelQuads = text.quads( caption, labelRect, full, labelColor, style ).map(
-									q => ({ ...q, textLayout: undefined })
-								);
-								quads.push(
-									...labelQuads.map( q => ({
-										...q,
-										rect: [ q.rect[0] + 1, q.rect[1] + 1, q.rect[2], q.rect[3] ] as UiRect,
-										color: [ 0, 0, 0, labelColor[3] ] as const
-									}) ),
-									...labelQuads
-								);
-								// Resource child order paints the checkbox after its label.
-								if ( resources.has( path ) ) rect( r, row.disabled ? [ .5, .5, .5, 1 ] : white, path );
-								controls.push( {
-									id: row.key === "beginner" ? "option-beginner" : "option-toggle:" + row.key,
-									label: caption,
-									rect: r,
-									kind: "button",
-									selected: row.enabled,
-									disabled: row.disabled
-								} );
-							} );
-							const total = Math.ceil( rows.length / 2 ),
-								scroll = chatScrollbar(
-									"option-scroll:" + group,
-									optionListTrack( bounds, 5, 6 ),
-									total,
-									3,
-									gameOptionScrollSteps( group ) - optionScroll[group]!,
-									resources.size,
-									full,
-									hover?.replace( ":-1", "-up" ).replace( ":1", "-down" ) ?? null,
-									pressed?.replace( ":-1", "-up" ).replace( ":1", "-down" ) ?? null
-								);
-							paths.push( ...scroll.paths );
-							quads.push( ...scroll.quads );
-							controls.push(
-								...scroll.controls.map( c => ({
-									...c,
-									id: c.id.replace( "-up", ":-1" ).replace( "-down", ":1" ),
-									disabled: c.id.endsWith( "-up" ) ?
-										first === 0 :
-										c.id.endsWith( "-down" ) ?
-										first + 6 >= rows.length :
-										false
-								}) )
-							);
-						}
-					}
-					endWindow( admission );
+					drawOptionWindow( drawFrame, winDraw, {
+						origin: optionOrigin(),
+						tab: optionTab,
+						video: videoDraft,
+						videoCombo,
+						videoScroll,
+						input: bindingDraft,
+						bindingSelected,
+						bindingScroll,
+						audio: audioDraft,
+						sight: sightDraft,
+						game: optionDraft,
+						gameScroll: optionScroll,
+						beginner: beginnerDraft,
+						beginnerDisabled
+					} );
 				}
 				if ( panel === "Character" && hudData ) {
 					const admission = beginWindow(), popup = popupGeometry( "Character" );
