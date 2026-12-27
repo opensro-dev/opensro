@@ -295,13 +295,6 @@ export const EXPERIMENTAL_TABS = [
 						label: "Fortress introduction",
 						description: "Fortress manager menu: holding guild's introduction.",
 						origin: "later-native:v1.188"
-					},
-					{
-						key: "statsPageInFront",
-						id: "experimental-stats-page-in-front",
-						label: "Stats page in front",
-						description: "Your open stats page is not covered by pet or party.",
-						origin: "custom"
 					}
 				]
 			},

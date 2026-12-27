@@ -212,13 +212,6 @@ function overlaps( a, b ) {
 	return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 }
 
-test("the pet panel keeps its native corner under the stats page unless its option is on", () => {
-	const [closed, open, again] = petPanelWithStats( { petClickOpensWindow: true } );
-	assert.ok( closed.button && closed.face && !closed.page && open.page, "both panels were drawn" );
-	assert.deepEqual( [ open.button, open.face ], [ closed.button, closed.face ] );
-	assert.deepEqual( again, closed );
-});
-
 // Phones on their side and upright with the touch layout, and desktops.
 /** @type {[number, number, boolean][]} */
 const SCREENS = [
@@ -237,9 +230,9 @@ const SCREENS = [
 ];
 for ( const v1696Interface of [ false, true ] ) {
 	for ( const screen of SCREENS ) {
-		test(`Stats page in front leaves the page and every button free at ${screen.slice( 0, 2 ).join( "x" )}, v1.696 interface ${v1696Interface}`, () => {
+		test(`the pet panel leaves the open stats page and every button free at ${screen.slice( 0, 2 ).join( "x" )}, v1.696 interface ${v1696Interface}`, () => {
 			const [closed, open, again] = petPanelWithStats(
-				{ petClickOpensWindow: true, statsPageInFront: true, v1696Interface },
+				{ petClickOpensWindow: true, v1696Interface },
 				screen
 			);
 			assert.ok( closed.button && closed.face && open.button && open.face && open.page );
@@ -261,42 +254,37 @@ for ( const v1696Interface of [ false, true ] ) {
 	}
 }
 
-test("Stats page in front draws over the party board and takes its clicks", () => {
-	for ( const statsPageInFront of [ false, true ] ) {
-		const f = uiFixture();
-		try {
-			f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { statsPageInFront } }) );
-			f.state.gameplay.social = /** @type {any} */ ({
-				leader: 21,
-				localName: "Player",
-				members: [ 21, 22 ].map( id => ({ id, name: "Member" + id, level: 40, hp: 100, mp: 100, model: 1907 }) )
-			});
-			for ( const gid of [ 21, 22 ] ) {
-				f.state.entities.push( { ...f.state.entities[0], gid, kind: "player", name: "Member" + gid } );
-			}
-			let time = 1000, semantics = null;
-			const settle = () => {
-				for ( let i = 0; i < 60; i++, time += 50 ) semantics = f.ui.step( f.state, time ) ?? semantics;
-			};
-			const rows = () => (semantics?.controls ?? []).filter( c => c.id.startsWith( "party-target:" ) );
-			settle();
-			const before = rows().map( row => row.rect );
-			assert.ok( before.length >= 2, "both members are on the board" );
-			f.ui.event( { kind: "activate", id: "ability-details" } );
-			settle();
-			const quads = [ ...f.scenes ].reverse().find( scene => scene?.quads )?.quads ?? [];
-			const isPage = q => q.rect[2] === STATS_PAGE_WIDTH && q.rect[3] === STATS_PAGE_HEIGHT;
-			const page = quads.findIndex( isPage ), rect = quads[page].rect;
-			const board = quads.findLastIndex( q =>
-				q.texture.includes( "/quickparty/" ) || q.texture.includes( "qp_" )
-			);
-			assert.ok( board >= 0, "the board has its own pictures" );
-			assert.equal( page > board, statsPageInFront );
-			assert.equal( rows().length, before.length, "every member stays selectable" );
-			assert.equal( rows().some( row => overlaps( row.rect, rect ) ), !statsPageInFront );
-		} finally {
-			f.dispose();
+test("the open stats page draws over the party board and takes its clicks", () => {
+	const f = uiFixture();
+	try {
+		f.state.gameplay.social = /** @type {any} */ ({
+			leader: 21,
+			localName: "Player",
+			members: [ 21, 22 ].map( id => ({ id, name: "Member" + id, level: 40, hp: 100, mp: 100, model: 1907 }) )
+		});
+		for ( const gid of [ 21, 22 ] ) {
+			f.state.entities.push( { ...f.state.entities[0], gid, kind: "player", name: "Member" + gid } );
 		}
+		let time = 1000, semantics = null;
+		const settle = () => {
+			for ( let i = 0; i < 60; i++, time += 50 ) semantics = f.ui.step( f.state, time ) ?? semantics;
+		};
+		const rows = () => (semantics?.controls ?? []).filter( c => c.id.startsWith( "party-target:" ) );
+		settle();
+		const before = rows().map( row => row.rect );
+		assert.ok( before.length >= 2, "both members are on the board" );
+		f.ui.event( { kind: "activate", id: "ability-details" } );
+		settle();
+		const quads = [ ...f.scenes ].reverse().find( scene => scene?.quads )?.quads ?? [];
+		const isPage = q => q.rect[2] === STATS_PAGE_WIDTH && q.rect[3] === STATS_PAGE_HEIGHT;
+		const page = quads.findIndex( isPage ), rect = quads[page].rect;
+		const board = quads.findLastIndex( q => q.texture.includes( "/quickparty/" ) || q.texture.includes( "qp_" ) );
+		assert.ok( board >= 0, "the board has its own pictures" );
+		assert.ok( page > board, "the page is drawn after the board" );
+		assert.equal( rows().length, before.length, "every member stays selectable" );
+		assert.equal( rows().some( row => overlaps( row.rect, rect ) ), false );
+	} finally {
+		f.dispose();
 	}
 });
 
@@ -305,7 +293,7 @@ test("a pet panel below the stats page stays over the party board and leaves eve
 	const f = uiFixture();
 	try {
 		Object.assign( f.state, { width: 360, height: 740 } );
-		const value = { statsPageInFront: true, petClickOpensWindow: true };
+		const value = { petClickOpensWindow: true };
 		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value }) );
 		const ids = [ 21, 22, 23, 24 ];
 		f.state.gameplay.social = /** @type {any} */ ({
