@@ -82,7 +82,7 @@ func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe
 		return 0, 0, false, false
 	}
 	var timers [monster.MaxConditionalTimers]monster.ConditionalSkill
-	if set := instance.Nest.TimerBindings(); set != nil {
+	if set := monster.SkillTimers(&instance); set != nil {
 		timers = *set
 	}
 	last, armed := armConditionalTimers(instance.Ref.DefaultSkillIDs[:], timers, state.instances.timerLast(gid), probe)
@@ -240,7 +240,7 @@ func (s *MonsterState) consumeConditionalTimer(division string, gid uint32, skil
 		return
 	}
 	instance := state.instances.hotValue(gid, r)
-	set := instance.Nest.TimerBindings()
+	set := monster.SkillTimers(&instance)
 	if slot < 0 || slot >= monster.MaxConditionalTimers || set == nil || set[slot].SkillID != skill {
 		return
 	}
