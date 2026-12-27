@@ -20,6 +20,7 @@ import (
 	"sort"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/monster"
 )
 
 //go:embed catalog_generated.json
@@ -108,24 +109,38 @@ type characterRefs interface {
 
 /*
 ================
-shippedMonsterSpecs
+openQuestSpecs
 
-The specs whose RequiresMonster the build ships, or that name none. A
-source that cannot answer for characters ships none of them.
+The specs a player of this server can finish: the build ships the
+RequiresMonster, and the Baghdad dungeon is open for the quests that
+hunt in it (the switch its nests and gates follow).
 ================
 */
-func shippedMonsterSpecs(specs []QuestSpec, items enterworld.ItemRefSource) []QuestSpec {
+func openQuestSpecs(specs []QuestSpec, items enterworld.ItemRefSource) []QuestSpec {
 	characters, _ := items.(characterRefs)
+	dungeonOpen := monster.BaghdadDungeonEnabled()
 	return slices.DeleteFunc(specs, func(spec QuestSpec) bool {
-		if spec.RequiresMonster == "" {
-			return false
-		}
-		if characters == nil {
-			return true
-		}
-		_, shipped := characters.CharacterRefObjIDByCodename(spec.RequiresMonster)
-		return !shipped
+		return spec.InBaghdadDungeon && !dungeonOpen || !shipsMonster(characters, spec.RequiresMonster)
 	})
+}
+
+/*
+================
+shipsMonster
+
+No codename asks for nothing. A source that cannot answer for characters
+ships none of them.
+================
+*/
+func shipsMonster(characters characterRefs, codename string) bool {
+	if codename == "" {
+		return true
+	}
+	if characters == nil {
+		return false
+	}
+	_, shipped := characters.CharacterRefObjIDByCodename(codename)
+	return shipped
 }
 
 /*

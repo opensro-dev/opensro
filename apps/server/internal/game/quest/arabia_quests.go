@@ -60,7 +60,9 @@ Two more of its defects are fixed the same way (#4134):
 
 QNO_AR_059 hunts Kalia, whose lair a build carries only when its nest
 extraction does (scripts/content/arabia_import.py). The spec names her in
-RequiresMonster, so a build without her does not offer the quest.
+RequiresMonster, so a build without her does not offer the quest. Her
+lair is entered from the Baghdad dungeon, so InBaghdadDungeon holds the
+quest back with Karem's essence collects while SRO_BAGHDAD_DUNGEON is off.
 
 KindByte is 1, the authored policy of definitions.go (the tiger chain
 and the Blue Berserk quests): these quests complete at their NPC, not
@@ -124,12 +126,13 @@ func arabiaKill(code string, completions uint32, npc string, reward arabiaReward
 ================
 arabiaBossHunt
 
-One boss, once: offered only while the build ships the boss.
+One boss of the dungeon, once: offered only while the build ships the boss.
 ================
 */
 func arabiaBossHunt(code, npc string, reward arabiaReward, boss string) QuestSpec {
 	spec := arabiaKill(code, 1, npc, reward, arabiaHunt{symbol: "SN_CON_" + code + "_1", monsters: []string{boss}, count: 1})
 	spec.RequiresMonster = boss
+	spec.InBaghdadDungeon = true
 	return spec
 }
 

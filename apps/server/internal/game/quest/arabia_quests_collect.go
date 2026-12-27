@@ -70,12 +70,14 @@ func arabiaCollect(code string, completions uint32, npc string, reward arabiaRew
 ================
 arabiaEssence
 
-One of Karem's unlimited collects in the Baghdad dungeon.
+One of Karem's unlimited collects in the Baghdad dungeon, offered while
+the dungeon is open.
 ================
 */
 func arabiaEssence(code string, reward arabiaReward, item string, count uint32, monsters ...string) QuestSpec {
 	spec := arabiaCollect(code, 0, "NPC_AR_KAREM", reward, item, count, monsters...)
 	spec.Repeatable = true
+	spec.InBaghdadDungeon = true
 	return spec
 }
 

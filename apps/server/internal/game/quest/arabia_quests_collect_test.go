@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/testsupport/clientdata"
 )
 
@@ -174,6 +175,7 @@ func TestArabiaCollectSpecsLoadOnlyWithTheirRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Setenv(monster.EnvBaghdadDungeon, "on")
 	defs, err := LoadDefinitions(catalog, arabiaItems{})
 	if err != nil {
 		t.Fatalf("LoadDefinitions: %v", err)
@@ -185,6 +187,18 @@ func TestArabiaCollectSpecsLoadOnlyWithTheirRows(t *testing.T) {
 		}
 		if def.ContentsSymbol != "SN_CON_"+code+"_1" {
 			t.Errorf("%s contents symbol %s", code, def.ContentsSymbol)
+		}
+	}
+	// With the dungeon closed only Karem's essence collects leave.
+	t.Setenv(monster.EnvBaghdadDungeon, "off")
+	defs, err = LoadDefinitions(catalog, arabiaItems{})
+	if err != nil {
+		t.Fatalf("LoadDefinitions with the dungeon closed: %v", err)
+	}
+	for _, spec := range arabiaCollectSpecs() {
+		_, offered := defs.ByCodename(spec.Codename)
+		if inDungeon := spec.Repeatable; offered == inDungeon {
+			t.Errorf("%s offered %v with the dungeon closed", spec.Codename, offered)
 		}
 	}
 	// The same specs over a catalog without the Arabia rows: admission

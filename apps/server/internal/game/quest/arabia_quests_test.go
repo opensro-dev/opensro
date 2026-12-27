@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/testsupport/clientdata"
 )
 
@@ -221,6 +222,7 @@ func TestArabiaSpecsLoadOnlyWithTheirRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Setenv(monster.EnvBaghdadDungeon, "on")
 	defs, err := LoadDefinitions(catalog, kaliaItems{})
 	if err != nil {
 		t.Fatalf("LoadDefinitions: %v", err)
@@ -244,6 +246,15 @@ func TestArabiaSpecsLoadOnlyWithTheirRows(t *testing.T) {
 	}
 	if _, ok := defs.ByCodename("QNO_AR_060"); !ok {
 		t.Fatal("QNO_AR_060 left with Kalia's hunt")
+	}
+	// Nor does a build that ships her while her dungeon is closed.
+	t.Setenv(monster.EnvBaghdadDungeon, "off")
+	defs, err = LoadDefinitions(catalog, kaliaItems{})
+	if err != nil {
+		t.Fatalf("LoadDefinitions with the dungeon closed: %v", err)
+	}
+	if _, ok := defs.ByCodename("QNO_AR_059"); ok {
+		t.Fatal("Kalia's hunt is offered while her dungeon is closed")
 	}
 	// The same specs over a catalog without the Arabia rows: admission
 	// skips them (a build without the layer stays native, never a
