@@ -1157,17 +1157,11 @@ import {
 	createPartyRecallViews,
 	PARTY_RECALL_LAYOUT,
 	PARTY_RECALL_ROW_ID,
-	PARTY_RECALL_SLOT_COUNT,
 	PARTY_RECALL_SUMMON_ID
 } from "./hud/party-recall-view";
+import { drawPartyRecallWindow } from "./hud/party-recall-window";
 import { createLetterHud, LETTER_BODY_EDIT } from "./hud/letter-hud";
-import {
-	attendantTalkRows,
-	godRecallStatusColor,
-	godRecallStatusHelp,
-	godRecallStatusLabel,
-	godRecallWaitLabel
-} from "@/engine/foundation/gameplay/party-recall";
+import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
 import type { SocialState } from "@/engine/foundation/gameplay/social";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
@@ -22518,55 +22512,27 @@ Only the original modal policy retires controls outside the question.
 				button( recallPrompt.id + "-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
-			/*
-			================
-			drawPartyRecall
-
-			The Forgotten World recall roster (0xB519, #4896): the v1.188
-			CNIFSummonPartyUserWnd over its own layout (party-recall-view.ts),
-			centred, with the title bar's close. The owner holds the selection
-			and whether Summon is enabled.
-			================
-			*/
-			function drawPartyRecall( social: SocialState, layout: ResLayout ) {
-				const view = partyRecallViews.view( layout ),
-					[width, height] = view.size(),
-					px = Math.round( (w - width) / 2 ),
-					py = Math.round( (h - height) / 2 ),
-					rect: UiRect = [ px, py, width, height ],
-					rows = (social.partyRecall?.rows ?? []).slice( 0, PARTY_RECALL_SLOT_COUNT ).map( row => ({
-						gid: row.gid,
-						name: social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
-						state: godRecallStatusLabel( row.status, hudCopy ),
-						stateColor: godRecallStatusColor( row.status ),
-						stateHelp: godRecallStatusHelp( row.status, hudCopy ),
-						level: String( row.level ),
-						limit: godRecallWaitLabel( row.cooldownMinutes, hudCopy )
-					}) );
-				controls.push( {
-					id: "party-recall-window-body",
-					label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
-					kind: "region",
-					rect
-				} );
-				blocks.push( rect );
-				view.draw( drawFrame, {
-					x: px,
-					y: py,
-					copy: hudCopy,
-					rows,
-					selected: partyRecallHud.selected(),
-					summonEnabled: partyRecallHud.canSummon( uiNow )
-				} );
-				closeButton( px + width - 19, py + 2, "party-recall-close" );
-			}
 			// The window draws once its layout is decoded; a build whose VSRO
 			// import never ran has none and opens no window.
 			if ( partyRecallHud.visible() && game?.social?.partyRecall && worldVisible ) {
 				const startWindow = markWindow( drawFrame );
 				resLayoutResources.request( "res-ui", PARTY_RECALL_LAYOUT );
 				const layout = resLayoutResources.take( "res-ui", PARTY_RECALL_LAYOUT );
-				if ( layout ) drawPartyRecall( game.social, layout );
+				if ( layout ) {
+					drawPartyRecallWindow(
+						drawFrame,
+						{ closeButton },
+						partyRecallViews.view( layout ),
+						{
+							screenWidth: w,
+							screenHeight: h,
+							social: game.social,
+							selected: partyRecallHud.selected(),
+							summonEnabled: partyRecallHud.canSummon( uiNow ),
+							copy: hudCopy
+						}
+					);
+				}
 				drawFrame.gameWindows?.capture( drawFrame, startWindow, "party-recall" );
 			}
 			const fatalAssetFailure = next.frontend?.error ?? next.resourceError ?? hud.error() ?? text.error() ??
