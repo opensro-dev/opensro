@@ -223,7 +223,7 @@ gachaArt
 The Magic Pang reel and effect frames (gacha-window.ts: reel frames
 gacha_roll0000..0020 even, effect frames ga_effect_01..19), the still
 reel, the success sheet and the prepare sheet the window shares with
-Alchemy. ui.ts's gachaWindow demands the same set while it is open.
+Alchemy. hud/gacha-window.ts demands the same set while it is open.
 ================
 */
 function gachaArt(): string[] {

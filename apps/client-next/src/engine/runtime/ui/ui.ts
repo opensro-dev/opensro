@@ -752,9 +752,7 @@ import {
 	equipmentSlotMirror,
 	itemIsMallItem,
 	itemIsRare,
-	itemSlotBlockedOverlay,
-	slotGlowOverlay,
-	slotSeed
+	itemSlotBlockedOverlay
 } from "@/engine/foundation/ui/item-slot-effects";
 import {
 	COS_CLASS_ATTACK,
@@ -969,13 +967,6 @@ import {
 import { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
 import type { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
 import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
-import {
-	comboListLayout,
-	POPUP_LIST_HOVER_BAR,
-	POPUP_LIST_HOVER_TEXT,
-	POPUP_LIST_PRESSED_TEXT,
-	popupListRowBar
-} from "@/engine/foundation/ui/combo-box";
 import type { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
@@ -995,24 +986,13 @@ import {
 	travelLoadingBackground
 } from "@/engine/foundation/ui/mission-loading";
 import { catalogMessage } from "@/engine/foundation/ui/catalog-message";
-import {
-	GACHA_FUNCTION,
-	GACHA_OPERATOR_FUNCTION,
-	GACHA_PRIZE_SLOT_FIRST,
-	gachaPrizeEntry,
-	gachaSheet,
-	gachaSheetFrameRect,
-	isGachaVoucher
-} from "@/engine/foundation/ui/gacha-window";
-import { createGachaHud, gachaSelectCombos, GACHA_SELECT_COMBO_CLASS, GACHA_SELECT_COMBO_ROWS } from "./hud/gacha-hud";
+import { GACHA_FUNCTION, GACHA_OPERATOR_FUNCTION, isGachaVoucher } from "@/engine/foundation/ui/gacha-window";
+import { createGachaHud } from "./hud/gacha-hud";
+import { drawGachaSelectWindow } from "./hud/gacha-select-window";
+import { drawGachaWindow } from "./hud/gacha-window";
+import { drawComboPopupList } from "./hud/combo-popup-list";
 import { gachaLastPage, gachaPageRows, gachaSelectBoxes } from "@/engine/foundation/gameplay/gacha-pool";
-import {
-	GACHA_SELECT_CAPTION_IDS,
-	GACHA_SELECT_START_ID,
-	GACHA_SPIN_PAGE_RECT,
-	gachaSelectLayout,
-	gachaSelectRoot
-} from "@/engine/foundation/ui/gacha-select-layout";
+import { gachaSelectLayout } from "@/engine/foundation/ui/gacha-select-layout";
 import {
 	quickSlotCommand,
 	quickSlotItemSlot,
@@ -1211,8 +1191,6 @@ import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/fou
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import {
 	bagTabRow,
-	GACHA_BAG_CELL_SHIFT,
-	GACHA_BAG_TABS,
 	INVENTORY_BAG_TABS,
 	inventoryLattice,
 	inventorySlots
@@ -1257,9 +1235,7 @@ const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "Media/";
 // The com_button file and its faces (the BUTTON_FOCUS family below).
 const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
-// The Magic Pop roll borrows the reinforcement's prepare effect.
-const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
-	BUTTON = nativeImage( BUTTON_FILE );
+const BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
 const MALL_NOTICE_FRAME = nativeImage( ROOT + "interface/mall/mall_communicate.ddj" );
 // A disabled renewal mall button's picture: the later art has no disable
@@ -13224,19 +13200,6 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
-			additiveImage
-
-			An effect sheet without alpha, drawn additively: black adds nothing. INFERENCE: the
-			native effect statics (ga_effect_*, alcm_effect_prepare, alcm_effect_success) are opaque
-			art, alpha 255 in every texel, so the original can only show them by adding them to what
-			is behind.
-			================
-			*/
-			function additiveImage( r: UiRect, path: string, uv: UiRect = [ 0, 0, 1, 1 ] ) {
-				return frameDraw.additiveImage( drawFrame, r, path, uv );
-			}
-			/*
-			================
 			label
 			================
 			*/
@@ -17554,351 +17517,46 @@ Only the original modal policy retires controls outside the question.
 				}
 				/*
 				================
-				comboPopupList
-
-				CIFComboBox_OpenList (51EA20): the open list under its box, one button per
-				visible row (<prefix>-choice:<index>) and the scroll bar
-				(<prefix>-combo-scroll) when the entries outrun the rows. Returns the
-				list's scroll range.
-				================
-				*/
-				function comboPopupList( list: {
-					anchor: UiRect;
-					entries: readonly string[];
-					rows: number;
-					first: number;
-					prefix: string;
-				} ) {
-					const layout = comboListLayout(
-						list.anchor,
-						list.entries.length,
-						list.rows,
-						text.height(),
-						list.first
-					);
-					rect( layout.popup, [ 0, 0, 0, 1 ] );
-					const ring = stretchRing(
-						layout.popup,
-						stretchRingParts().map( part =>
-							nativeImage( "Media/interface/ifcommon/com_blacksquare_" + part + ".ddj" )
-						),
-						resources.size,
-						full
-					);
-					paths.push( ...ring.paths );
-					quads.push( ...ring.quads );
-					blocks.push( layout.popup );
-					for ( const { index, rect: entry } of layout.rows ) {
-						const id = list.prefix + "-choice:" + index;
-						// The popup list's row look (combo-box.ts POPUP_LIST_*): a bar
-						// behind the hovered row, pressed text blue, hovered pale
-						// yellow, else white.
-						if ( hover === id || pressed === id ) {
-							quads.push( {
-								rect: popupListRowBar( entry, text.height() ),
-								uv: [ 0, 0, 1, 1 ],
-								color: POPUP_LIST_HOVER_BAR,
-								rightColor: POPUP_LIST_HOVER_BAR,
-								texture: "",
-								clip: full
-							} );
-						}
-						const color: UiQuad["color"] = pressed === id ?
-							POPUP_LIST_PRESSED_TEXT :
-							hover === id ?
-							POPUP_LIST_HOVER_TEXT :
-							white;
-						quads.push( ...text.quads( list.entries[index]!, entry, entry, color ) );
-						controls.push( { id, label: list.entries[index]!, rect: entry, kind: "button" } );
-					}
-					if ( layout.track ) {
-						const scroll = chatScrollbar(
-							list.prefix + "-combo-scroll",
-							layout.track,
-							list.entries.length,
-							list.rows,
-							layout.range - layout.first,
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-					}
-					return layout.range;
-				}
-				/*
-				================
-				gachaSpinner
-
-				GDR_GHACHA_SPIN_PAGE (CIFSpinButtonCtrl 700, ifghacha.txt under
-				GACHA_SECOND_VER) drawn with the ifspincontrol.txt children every spin
-				control uses: the page number and the two arrows.
-				================
-				*/
-				function gachaSpinner( grid: { page: number; last: number; }, px: number, py: number, busy: boolean ) {
-					const spin = hudData?.windows.ifspincontrol;
-					if ( !spin ) return;
-					const at = ( id: number ) => Object.values( spin ).find( node => node.id === id )!;
-					const sx = px + GACHA_SPIN_PAGE_RECT[0], sy = py + GACHA_SPIN_PAGE_RECT[1];
-					authoredText( at( 0 ), sx, sy, String( grid.page + 1 ) );
-					for ( const [id, delta] of [ [ 1, -1 ], [ 2, 1 ] ] as const ) {
-						const next = grid.page + delta;
-						authoredButton(
-							at( id ),
-							sx,
-							sy,
-							"gacha-page:" + next,
-							"",
-							busy || next < 0 || next > grid.last
-						);
-					}
-				}
-				/*
-				================
 				gachaSelectWindow
-
-				CIFGhachaSelectWnd (ifghacha.txt section GhachaSelect, window 600, and
-				ifghachaselectwnd.txt; gacha-select-layout.ts): Class, Type and Degree
-				combo boxes over the published tree, and Start, which needs the first
-				two chosen (0xA75A30). Its close closes the machine (0xA75F90).
 				================
 				*/
 				function gachaSelectWindow() {
 					const boxes = gachaSelectNow();
 					if ( !boxes || !game ) return;
-					const root = gachaSelectRoot(),
+					const range = drawGachaSelectWindow( drawFrame, winDraw, {
 						// Port-only, not native (v1.696 interface, #5118): use the later select layout when available.
-						layout = v1696Resources.window( "ifghachaselectwnd" ) ?? gachaSelectLayout(),
-						select = gachaHud.selectState(),
-						admission = beginWindow(),
-						[px, py] = windowOrigin( "Magic Pang", [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						captions = GACHA_SELECT_CAPTION_IDS.map( id =>
-							hudCopy( Object.values( layout ).find( node => node.id === id )!.text )
-						),
-						combos = gachaSelectCombos( boxes.degrees, select, {
-							choose: hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" ),
-							degreeWord: hudCopy( "UIIT_STT_CLASS" ),
-							none: hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-							groups: boxes.groups.map( group => hudCopy( group.label ) ),
-							subs: boxes.subs.map( sub => hudCopy( sub.label ) )
-						} );
-					nativeFrame( root, px, py, "", panelCloseId( "Magic Pang" ) );
-					for ( const node of authoredPaintOrder( layout ) ) {
-						const combo = combos.find( row => row.id === node.id && node.type === "CIFComboBox" );
-						if ( combo ) {
-							comboBox(
-								authoredRect( node, px, py ),
-								"gacha-select-combo:" + combo.id,
-								captions[combo.id - GACHA_SELECT_COMBO_CLASS]!,
-								combo.entries[combo.index] ?? combo.entries[0]!,
-								combo.disabled
-							);
-						} else if ( boxes.countryChoice && node.id === 604 ) {
-							// Port-only. Only filter the server-published catalogue.
-							button( "gacha-china", "China", px + 57, py + 44, 99, false, boxes.target === 0 );
-							button( "gacha-europe", "Europe", px + 163, py + 44, 99, false, boxes.target === 1 );
-						} else if ( node.id === GACHA_SELECT_START_ID ) {
-							const label = hudCopy( node.text );
-							authoredLabeledButton( node, px, py, "gacha-select-start", label, !boxes.filter );
-						} else authoredChrome( node, px, py );
-					}
-					const open = combos.find( row => row.id === select.combo && !row.disabled );
-					if ( open ) {
-						const anchor = Object.values( layout ).find( node => node.id === open.id )!;
-						gachaHud.setComboRange( comboPopupList( {
-							anchor: authoredRect( anchor, px, py ),
-							entries: open.entries,
-							rows: GACHA_SELECT_COMBO_ROWS,
-							first: select.comboFirst,
-							prefix: "gacha-select"
-						} ) );
-					}
-					endWindow( admission, "service:Magic Pang" );
+						layout: v1696Resources.window( "ifghachaselectwnd" ) ?? gachaSelectLayout(),
+						closeId: panelCloseId( "Magic Pang" ),
+						boxes,
+						select: gachaHud.selectState(),
+						lineHeight: text.height()
+					} );
+					if ( range !== null ) gachaHud.setComboRange( range );
 				}
 				/*
 				================
 				gachaWindow
-
-				CIFGhaCha (ginterface GDR_GHACHA, resinfo\ifghacha.txt, 6450F0). The authored
-				controls paint in native order. The reels, effect, DECO sheet, prize slots, card
-				slot and Play button are live (643070, 642170, 645180); the bag at the right is
-				the Inventory section, laid out as the main bag is (59DF10).
 				================
 				*/
 				function gachaWindow() {
-					const root = hudData?.root.GDR_GHACHA, page = hudData?.windows.ifghacha;
-					if ( !root || !page || !game ) return;
-					const admission = beginWindow(),
-						firstControl = controls.length,
-						[px, py] = windowOrigin( "Magic Pang", [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						frame = gachaHud.frame( gachaInput() ),
-						prizes = game.gacha?.prizes ?? [],
-						grid = gachaGrid(),
-						art = ( name: string ) => nativeImage( ROOT + "interface/game/" + name + ".ddj" ),
-						digits = ( n: number, width: number ) => String( n ).padStart( width, "0" );
-					// 645180 is the window's own drop handler (vtable 27), not the card slot's: a bag item
-					// released anywhere over the window registers. This region sits under every other control.
-					controls.splice( firstControl, 0, {
-						id: "gacha-window",
-						label: "Magic Pang",
-						kind: "region",
-						rect: [ px, py, root.rect[2], root.rect[3] ]
+					const root = hudData?.root.GDR_GHACHA, layout = hudData?.windows.ifghacha;
+					if ( !root || !layout || !game ) return;
+					drawGachaWindow( drawFrame, winDraw, {
+						root,
+						layout,
+						spin: hudData!.windows.ifspincontrol,
+						blocked: hudData!.popupArt.blocked,
+						closeId: panelCloseId( "Magic Pang" ),
+						game,
+						machine: gachaHud.frame( gachaInput() ),
+						grid: gachaGrid(),
+						now: view?.simulationTimeMs ?? uiNow,
+						bagPage: gachaHud.bag,
+						prizeName: symbol => localization.text( symbol, symbol ?? "" ),
+						iconPath,
+						item: nativeItem,
+						itemCount
 					} );
-					// 643070 names these in code. Demand them with the window so the first spin
-					// never shows an empty reel.
-					for ( let f = 0; f <= 20; f += 2 ) paths.push( art( "gacha_roll" + digits( f, 4 ) ) );
-					for ( let f = 1; f <= 19; f++ ) paths.push( art( "ga_effect_" + digits( f, 2 ) ) );
-					paths.push( art( "gacha_roll_original" ), art( "ga_effect_sucess" ), PREPARE_SHEET );
-					nativeFrame( root, px, py, hudCopy( "UIIT_PAG_GACHA_TITLE" ), panelCloseId( "Magic Pang" ) );
-					for ( const node of authoredPaintOrder( page ) ) {
-						const r = authoredRect( node, px, py );
-						if ( node.name === "GDR_GHACHA_STA_ROLLING_L" || node.name === "GDR_GHACHA_STA_ROLLING_R" ) {
-							image(
-								r,
-								art(
-									frame.reelFrame === null ?
-										"gacha_roll_original" :
-										"gacha_roll" + digits( frame.reelFrame, 4 )
-								)
-							);
-						} else if ( node.name === "GDR_GHACHA_STA_EFFACT" ) {
-							additiveImage( r, art( "ga_effect_" + digits( frame.effectFrame, 2 ) ) );
-						} else if ( node.name === "GDR_GHACHA_DECO" ) {
-							if ( !frame.deco ) continue;
-							const sheet = frame.deco.sheet === "success",
-								sheetPath = sheet ? art( "ga_effect_sucess" ) : PREPARE_SHEET,
-								size = resources.size( sheetPath );
-							if ( size ) {
-								additiveImage(
-									r,
-									sheetPath,
-									gachaSheetFrameRect( gachaSheet( frame.deco.sheet ), frame.deco.frame, size )
-								);
-							} else paths.push( sheetPath );
-						} else if ( node.name === "GDR_GHACHA_CARD_SLOT" ) {
-							nativeItem(
-								"gacha-card",
-								frame.cardSlot >= 0 ?
-									game.inventory.find( item => item.slot === frame.cardSlot ) :
-									undefined,
-								r,
-								frame.busy
-							);
-						} else if ( node.name === "GDR_GHACHA_BTN_START" ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								"gacha-play",
-								hudCopy( node.text ),
-								!frame.playEnabled
-							);
-						} else if ( node.type === "CIFSlotWithHelp" ) {
-							// The v1.696 grid's slot i shows the filtered page's row i (0xA716A2).
-							const prize = grid ?
-								grid.rows[node.id - GACHA_PRIZE_SLOT_FIRST] :
-								prizes.find( row => row.entry === gachaPrizeEntry( node.id ) );
-							if ( !prize ) continue;
-							const entry = prize.entry;
-							const icon = iconPath( prize.icon );
-							if ( icon ) image( r, icon );
-							itemCount( { quantity: prize.quantity }, r );
-							// 642550 arms the chosen prize slot's glow (CIFSlotWithHelp_SetRentGlow
-							// 54FAA0, selected byte +0x4FE) and 641DD0 clears the others; 565850
-							// draws it as the summoned companion's pt_edge_effect loop.
-							if ( frame.entry === entry ) {
-								const glow = slotGlowOverlay(
-									r,
-									slotSeed( "gacha-prize:" + entry ),
-									view?.simulationTimeMs ?? uiNow
-								);
-								image( glow.rect, glow.path, white, glow.uv );
-							}
-							controls.push( {
-								id: "gacha-prize:" + entry,
-								label: localization.text( prize.nameSymbol, prize.nameSymbol ) + " x" + prize.quantity,
-								rect: r,
-								kind: "button",
-								disabled: frame.busy,
-								selected: frame.entry === entry
-							} );
-						} else {
-							authoredChrome( node, px, py );
-							if ( node.name === "GDR_GHACHA_GRADATION" ) {
-								const line = frame.result === "win" ?
-									hudCopy( "UIIT_MSG_GACHA_WIN" ).replace(
-										"%s",
-										() => {
-											// A v1.696 prize's name is the item reference's
-											// own English name, not a text symbol.
-											const name = prizes.find( row => row.refObjId === frame.reward?.refObjId )
-												?.nameSymbol;
-											return localization.text( name, name ?? "" );
-										}
-									).replace( "%d", () => String( frame.reward?.quantity ?? 0 ) ) :
-									frame.result === "lose" ?
-									hudCopy( "UIIT_MSG_GACHA_LOSE" ) :
-									hudCopy( frame.text ?? "" );
-								authoredText( node, px, py, line );
-							} else if ( node.name === "GDR_CHACHA_STA_MONEY" ) {
-								authoredText( { ...node, hAlign: 2 }, px, py, String( game.progression?.gold ?? "0" ) );
-							}
-						}
-					}
-					if ( grid ) gachaSpinner( grid, px, py, frame.busy );
-					// The Inventory section's bag, with the main bag's page tabs (above its frame).
-					const bagFrame = page.GDR_INVENTORY_FRAME;
-					if ( bagFrame ) {
-						const bx = px + bagFrame.rect[0],
-							by = py + bagFrame.rect[1],
-							// 644C20: the gacha's cells sit one pixel in from the inventory's.
-							bag = inventorySlots(
-								bx + GACHA_BAG_CELL_SHIFT,
-								by + GACHA_BAG_CELL_SHIFT,
-								game.inventorySlotCount ?? 0,
-								game.equipmentSlotCount ?? 13,
-								gachaHud.bag(
-									1 +
-										Math.max(
-											0,
-											Math.ceil(
-												((game.inventorySlotCount ?? 0) - (game.equipmentSlotCount ?? 13)) / 32
-											) - 1
-										)
-								)
-							);
-						for ( const tab of bagTabRow( bx, by, GACHA_BAG_TABS, bag.pages, bag.page ) ) {
-							nativeTab(
-								"gacha-bag-page:" + tab.page,
-								hudCopy( tab.page ? "UIIT_STT_INVENTORY_EXTENSION_TEB" : "UIIT_CTL_BELOINGING" ),
-								tab.rect,
-								tab.page === bag.page,
-								{ family: "com_tab" }
-							);
-						}
-						for ( const cell of bag.slots ) {
-							const item = game.inventory.find( row => row.slot === cell.slot );
-							if ( !cell.enabled ) {
-								image( cell.rect, hudData!.popupArt.blocked );
-								continue;
-							}
-							nativeItem( "gacha-bag:" + cell.slot, item, cell.rect, frame.busy );
-						}
-					}
-					endWindow( admission, "service:Magic Pang" );
 				}
 				const exchangeLater = game?.exchange?.open && interfaceSkin.v1696() ?
 					v1696Resources.window( "ifexchange" ) :
@@ -18235,12 +17893,13 @@ Only the original modal policy retires controls outside the question.
 					}
 					const open = combos.findIndex( combo => combo.id === draft.combo && !combo.disabled );
 					if ( open >= 0 ) {
-						stallComboRange = comboPopupList( {
+						stallComboRange = drawComboPopupList( drawFrame, {
 							anchor: places.combos[open]!,
 							entries: combos[open]!.entries,
 							rows: STALL_COMBO_ROWS,
 							first: draft.comboFirst,
-							prefix: "stall-net"
+							prefix: "stall-net",
+							lineHeight: text.height()
 						} );
 					}
 					endWindow( admission, "service:Stall network" );
@@ -18406,12 +18065,13 @@ Only the original modal policy retires controls outside the question.
 					const open = combos.find( combo => combo.id === draft.combo && !combo.disabled );
 					if ( open ) {
 						// The twelve visible rows CIFStallNetwork_OnCreate sets on each combo.
-						stallComboRange = comboPopupList( {
+						stallComboRange = drawComboPopupList( drawFrame, {
 							anchor: authoredRect( at( open.id ), px, py ),
 							entries: open.entries,
 							rows: STALL_COMBO_ROWS,
 							first: draft.comboFirst,
-							prefix: "stall-net"
+							prefix: "stall-net",
+							lineHeight: text.height()
 						} );
 					}
 					endWindow( admission, "service:Stall network" );

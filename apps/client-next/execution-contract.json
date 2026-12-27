@@ -520,6 +520,16 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/combo-popup-list.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/gacha-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/community-war-page.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
