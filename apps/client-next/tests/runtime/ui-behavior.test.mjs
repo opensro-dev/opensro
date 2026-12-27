@@ -6082,6 +6082,47 @@ test("open game options rebase acknowledged settings without reverting untouched
 	}
 });
 
+test("both Game option lists scroll to their last checkbox", async () => {
+	const { gameOptionRows } = await load( "src/engine/foundation/gameplay/game-options.ts" );
+	const rows = gameOptionRows(), wanted = rows.map( ( [key] ) => "option-toggle:" + key );
+	// By the arrows, the wheel over a row, and the thumb.
+	const ways = {
+		arrow: ( f, list ) => f.ui.event( { kind: "activate", id: list.arrow } ),
+		wheel: ( f, list ) => f.ui.event( { kind: "scroll", x: list.x, y: list.y, delta: 1 } ),
+		thumb: ( f, list ) => f.ui.event( { kind: "drag", id: list.thumb, dx: 0, dy: 20 } )
+	};
+	for ( const [way, move] of Object.entries( ways ) ) {
+		const f = uiFixture(), seen = new Set();
+		let time = 0, controls = f.ui.step( f.state, time ).controls;
+		const draw = () => {
+			controls = f.ui.step( f.state, time += 100 )?.controls ?? controls;
+		};
+		try {
+			f.ui.event( { kind: "activate", id: "open-window:Option" } );
+			f.ui.event( { kind: "activate", id: "option-tab:4" } );
+			draw();
+			for ( const group of [ 0, 1 ] ) {
+				for ( let step = 0; step < rows.length; step++ ) {
+					for ( const control of controls ) seen.add( control.id );
+					const box = controls.find( c =>
+						rows.some( r => r[4] === group && c.id === "option-toggle:" + r[0] )
+					);
+					move( f, {
+						arrow: "option-scroll:" + group + ":1",
+						thumb: "option-scroll:" + group + "-thumb",
+						x: box.rect[0] + 2,
+						y: box.rect[1] + 2
+					} );
+					draw();
+				}
+			}
+			assert.deepEqual( wanted.filter( id => !seen.has( id ) ), [], way );
+		} finally {
+			f.dispose();
+		}
+	}
+});
+
 test("both Enter keys focus chat; unknown keys never match unassigned bindings", () => {
 	for ( const code of [ "Enter", "NumpadEnter" ] ) {
 		const f = uiFixture();

@@ -934,6 +934,8 @@ import {
 import { mallNoticeClosed, rememberMallNoticeClosed } from "@/engine/foundation/ui/mall-notice-memory";
 import {
 	gameOptionRows,
+	gameOptionScroll,
+	gameOptionScrollSteps,
 	defaultGameOptions,
 	initialGameOptions,
 	gameOptions,
@@ -5963,10 +5965,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "option-scroll:" ) ) {
 			const [group, delta] = id.slice( 14 ).split( ":" ).map( Number );
 			if ( group === 0 || group === 1 ) {
-				optionScroll[group] = Math.max(
-					0,
-					Math.min( group === 0 ? 3 : 4, optionScroll[group]! + (delta ?? 0) )
-				);
+				optionScroll[group] = gameOptionScroll( group, optionScroll[group]! + (delta ?? 0) );
 			}
 		} else if ( id === "recovery-enable" && sroMacroHud === recoveryHud ) {
 			recoveryEnabled = !recoveryEnabled;
@@ -10851,14 +10850,11 @@ export function createUi( ports: UiPorts ) {
 				if ( group === 0 || group === 1 ) {
 					const manager = hud.data()?.windows.ifoption_game?.["GDR_GAME_OPTION_SCROLLMANAGER_" + (group + 1)];
 					if ( manager ) {
-						const range = group === 0 ? 3 : 4;
-						optionScroll[group] = Math.max(
-							0,
-							Math.min(
-								range,
-								optionScroll[group]! +
-									event.dy * range / Math.max( 1, optionListTrack( manager.rect, 5, 6 )[3] )
-							)
+						const range = gameOptionScrollSteps( group );
+						optionScroll[group] = gameOptionScroll(
+							group,
+							optionScroll[group]! +
+								event.dy * range / Math.max( 1, optionListTrack( manager.rect, 5, 6 )[3] )
 						);
 						dirty = true;
 					}
@@ -11148,9 +11144,9 @@ export function createUi( ports: UiPorts ) {
 							node && event.x >= px + node.rect[0] && event.x < px + node.rect[0] + node.rect[2] &&
 							event.y >= py + node.rect[1] && event.y < py + node.rect[1] + node.rect[3]
 						) {
-							optionScroll[group] = Math.max(
-								0,
-								Math.min( group === 0 ? 3 : 4, optionScroll[group]! + Math.sign( event.delta ) )
+							optionScroll[group] = gameOptionScroll(
+								group,
+								optionScroll[group]! + Math.sign( event.delta )
 							);
 							dirty = true;
 						}
@@ -15475,13 +15471,12 @@ Only the original modal policy retires controls outside the question.
 								} );
 							} );
 							const total = Math.ceil( rows.length / 2 ),
-								range = total - 3,
 								scroll = chatScrollbar(
 									"option-scroll:" + group,
 									optionListTrack( bounds, 5, 6 ),
 									total,
 									3,
-									range - optionScroll[group]!,
+									gameOptionScrollSteps( group ) - optionScroll[group]!,
 									resources.size,
 									full,
 									hover?.replace( ":-1", "-up" ).replace( ":1", "-down" ) ?? null,
