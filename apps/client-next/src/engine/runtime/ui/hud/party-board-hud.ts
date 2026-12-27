@@ -306,6 +306,19 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 
 	/*
 	================
+	sharesWithChat
+
+	Whether a board stands above the chat in a desktop window too short for
+	both at full size. At the original's smallest height and above, the board
+	keeps the original's own place.
+	================
+	*/
+	function sharesWithChat( game: HudView["game"], h: number ): boolean {
+		return h < DESKTOP_HEIGHT && !!game?.social?.leader && partyMembers( game ).length > 0;
+	}
+
+	/*
+	================
 	draw
 	================
 	*/
@@ -360,7 +373,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				partyMark[1],
 				[ origin[0], partyTop, partyWidth, partyHeight ],
 				full,
-				{ blocks, firstBlock: partyMark[MARK_BLOCKS], leaveWhenFits: true }
+				{ blocks, firstBlock: partyMark[MARK_BLOCKS], leaveWhenFits: true, alignLeft: true }
 			);
 		}
 		if ( partyMark && compact ) {
@@ -410,5 +423,5 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 		} else return ACTIVATION_NONE;
 		return ACTIVATION_DIRTY;
 	}
-	return { draw, activate };
+	return { draw, sharesWithChat, activate };
 }

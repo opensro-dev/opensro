@@ -36,6 +36,8 @@ export interface FitUiGroupOptions {
 	// fits the bounds: the caller places fitted groups itself, and a window
 	// the player dragged must not snap back to the bounds' center.
 	readonly leaveWhenFits?: boolean;
+	// Keep the group at the left of the bounds instead of centred on its old place.
+	readonly alignLeft?: boolean;
 }
 
 /*
@@ -95,7 +97,9 @@ export function fitUiGroup(
 	);
 	const x = Math.max(
 		bounds[0],
-		Math.min( (left + right) / 2 - (right - left) * scale / 2, bounds[0] + bounds[2] - (right - left) * scale )
+		options.alignLeft ?
+			bounds[0] :
+			Math.min( (left + right) / 2 - (right - left) * scale / 2, bounds[0] + bounds[2] - (right - left) * scale )
 	);
 	const y = Math.max(
 		bounds[1],

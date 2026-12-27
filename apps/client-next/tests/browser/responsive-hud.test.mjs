@@ -27,6 +27,9 @@ const DESKTOP = { width: 1512, height: 982 };
 const DESKTOP_MIN = { width: 800, height: 600 };
 const PARTY_BAND_WIDTH = 480;
 const RECT_EPSILON = 0.1;
+// The lowest party row a pointer can still pick out.
+const PARTY_ROW_MIN = 14;
+const PARTY_LEFT_MAX = 20;
 // The extended bar's ten slots, and the chat tabs: small targets that must
 // not end up under each other.
 const FIRST_EXTENDED_SLOT = 41;
@@ -103,11 +106,13 @@ band, which is what stops the roster from marching across the screen.
 function partyRows( report, viewport ) {
 	const rows = report.controls.filter( row => row.id.startsWith( "party-target:" ) );
 	assert.ok( rows.length >= 7, `expected the party roster, saw ${rows.length} rows` );
+	assert.ok( rows[0].rect[0] <= PARTY_LEFT_MAX, "the board starts at the left edge" );
 	for ( const row of rows ) {
 		assert.ok(
 			row.rect[0] + row.rect[2] <= Math.min( viewport.width, PARTY_BAND_WIDTH ) + RECT_EPSILON,
 			`${row.id}: stays in the left band`
 		);
+		assert.ok( row.rect[3] >= PARTY_ROW_MIN, `${row.id}: ${row.rect[3]} pixels high` );
 	}
 	return rows;
 }

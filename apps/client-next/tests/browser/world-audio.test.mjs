@@ -103,7 +103,7 @@ test( "published movement, Manyang and Jangan ambience WAVs decode intact throug
 		await writeFile( "temp/artifacts/audio-parity/published-waveforms.json", JSON.stringify( result, null, 2 ) );
 		assert.ok( result.length > 10 );
 		for ( const row of result ) {
-			assert.equal( row.hash, hashes[row.path], row.path + " matches extracted retail bytes" );
+			assert.equal( row.hash, hashes[row.path], row.path + " decodes from its own bytes" );
 			assert.equal( row.invalid, 0 );
 			assert.ok( row.seconds > 0 && row.seconds < 60 );
 			assert.ok( Number.isFinite( row.peak ) && row.peak > 0 );

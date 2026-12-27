@@ -209,8 +209,10 @@ test("a small viewport fills a bounded column grid instead of marching one membe
 		}
 	};
 	// The phone-landscape band (476 wide, 120 tall under the compact chat line):
-	// three columns of three rows give every member its full row.
-	assert.equal( partyColumns( 8, 476, 120 ), 3 );
+	// four columns of two rows shrink to 0.89, three of three to 0.71.
+	assert.equal( partyColumns( 8, 476, 120 ), 4 );
+	// The band a 640x360 window leaves beside one chat row.
+	assert.equal( partyColumns( 7, 476, 59 ), 4 );
 	const rows = partyOverlay( state, [], 393, 4, 140, false, 3 );
 	assert.deepEqual( rows.map( r => r.position ), [
 		[ 17, 140 ],
