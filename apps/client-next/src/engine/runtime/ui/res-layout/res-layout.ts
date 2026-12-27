@@ -596,7 +596,15 @@ function drawButton( draw: ControlDraw ) {
 	const focused = draw.overlay?.focus ?? (!!id && frame.hover === id);
 	const stem = draw.override ? draw.override : draw.control.texture;
 	const face = pressed ? BUTTON_PRESS_FACE : focused ? BUTTON_FOCUS_FACE : "";
-	layoutImage( frame, draw.rect, buttonFacePath( stem, face, draw.images ), draw.tint, draw.uv );
+	const path = buttonFacePath( stem, face, draw.images );
+	// A pending hover or press must not disable its own control. That drops
+	// hover, cancels the request and starts it again under a still pointer.
+	// Keep the normal button clickable until the alternate face is ready.
+	if ( face && path && !frame.resources.has( path ) ) {
+		frame.paths.push( path );
+		frame.contentImages.add( path );
+		layoutImage( frame, draw.rect, buttonFacePath( stem, "", draw.images ), draw.tint, draw.uv );
+	} else layoutImage( frame, draw.rect, path, draw.tint, draw.uv );
 	pushHit( draw );
 }
 

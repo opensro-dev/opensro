@@ -29,9 +29,21 @@ RETAIL_CAPTURE = CLIENT_ROOT / "tests/fixtures/native/native-system-retail.png"
 
 # The window's place in each image: (left, top, right, bottom).
 RETAIL_WINDOW = (19, 3, 233, 215)
-PORT_WINDOW = (693, 344, 907, 556)
-WINDOW_WIDTH = 214
-WINDOW_HEIGHT = 212
+WINDOW_WIDTH = RETAIL_WINDOW[2] - RETAIL_WINDOW[0]
+WINDOW_HEIGHT = RETAIL_WINDOW[3] - RETAIL_WINDOW[1]
+
+# The port inserts Experimental under Option. Buttons move with their row,
+# the frame and inner ring grow at their bottom seams, and the background
+# tile stays anchored at the top. Keep comparing every opaque retail pixel.
+ROW_PITCH = 34
+PORT_HEIGHT = WINDOW_HEIGHT + ROW_PITCH
+GUIDE_TOP = 92
+BUTTON_LEFT = 31
+BUTTON_RIGHT = WINDOW_WIDTH - BUTTON_LEFT - 1
+BUTTON_HEIGHT = 24
+FRAME_SIDE = 17
+FRAME_FOOT = 48
+RING_FOOT = 32
 
 # The corner textures and their x offset inside the window.
 FRAME_FOLDER = "Media/interface/frame"
@@ -62,6 +74,24 @@ def corner_mask() -> Image.Image:
 
 """
 ================
+port_row
+
+Match each retail pixel to its layer in the taller Escape menu.
+The four transparent corners of a button show the stationary tile.
+================
+"""
+def port_row(x: int, y: int) -> int:
+	if BUTTON_LEFT <= x <= BUTTON_RIGHT and y >= GUIDE_TOP:
+		local_y = (y - GUIDE_TOP) % ROW_PITCH
+		corner = x in (BUTTON_LEFT, BUTTON_RIGHT) and local_y in (0, BUTTON_HEIGHT - 1)
+		if local_y < BUTTON_HEIGHT and not corner:
+			return y + ROW_PITCH
+	foot = FRAME_FOOT if min(x, WINDOW_WIDTH - 1 - x) < FRAME_SIDE else RING_FOOT
+	return y + ROW_PITCH if y >= WINDOW_HEIGHT - foot else y
+
+
+"""
+================
 compare
 
 Counts the opaque pixels that differ and the largest channel error.
@@ -76,7 +106,7 @@ def compare(retail: Image.Image, port: Image.Image, mask: Image.Image) -> dict:
 				continue
 			compared += 1
 			p = retail.getpixel((x, y))
-			q = port.getpixel((x, y))
+			q = port.getpixel((x, port_row(x, y)))
 			error = max(abs(p[i] - q[i]) for i in range(3))
 			different += error != 0
 			maximum = max(maximum, error)
@@ -99,7 +129,10 @@ def main(argv: list[str]) -> int:
 		print("usage: compare-system-window.py <port-screenshot.png>", file=sys.stderr)
 		return 2
 	retail = Image.open(RETAIL_CAPTURE).convert("RGB").crop(RETAIL_WINDOW)
-	port = Image.open(argv[1]).convert("RGB").crop(PORT_WINDOW)
+	screen = Image.open(argv[1]).convert("RGB")
+	left = (screen.width - WINDOW_WIDTH) // 2
+	top = (screen.height - PORT_HEIGHT) // 2
+	port = screen.crop((left, top, left + WINDOW_WIDTH, top + PORT_HEIGHT))
 	result = compare(retail, port, corner_mask())
 	print(json.dumps(result))
 	if result["excludedSourceTransparent"] != EXPECTED_TRANSPARENT or result["differingPixels"]:
