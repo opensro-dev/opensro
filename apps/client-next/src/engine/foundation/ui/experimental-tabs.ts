@@ -329,6 +329,13 @@ export const EXPERIMENTAL_TABS = [
 						label: "Quick Magic Pang",
 						description: "The reels spin 0.8 seconds instead of 4.",
 						origin: "custom"
+					},
+					{
+						key: "tradeTaxCard",
+						id: "experimental-trade-tax-card",
+						label: "Trade tax card",
+						description: "Shows the town tax while you buy or sell trade goods.",
+						origin: "custom"
 					}
 				]
 			},

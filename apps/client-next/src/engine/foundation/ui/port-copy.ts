@@ -31,6 +31,7 @@ import { PET_GEAR_FILTER_COPY } from "@/engine/foundation/ui/pet-gear-filter-cop
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 import { PVP_DUEL_COPY } from "@/engine/foundation/ui/pvp-duel-copy";
 import { QUICKBAR_KEYS_COPY } from "@/engine/foundation/ui/quickbar-keys-copy";
+import { TRADE_RECEIPT_COPY } from "@/engine/foundation/ui/trade-receipt";
 import { UNIQUE_HISTORY_COPY } from "@/engine/foundation/ui/unique-history-copy";
 import { UNIQUE_STATUS_COPY } from "@/engine/foundation/ui/unique-status-copy";
 
@@ -130,6 +131,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		PVP_DUEL_COPY,
 		QUICKBAR_KEYS_COPY,
 		SPIRIT_ALCHEMY_COPY,
+		TRADE_RECEIPT_COPY,
 		UNIQUE_HISTORY_COPY,
 		UNIQUE_STATUS_COPY
 	];

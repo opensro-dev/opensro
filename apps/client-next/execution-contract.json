@@ -510,9 +510,29 @@
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "image", "authoredImage", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/trade-receipt-card.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/trade-receipt-card.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/trade-receipt.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/trade-receipt.ts",
+			"provider": "src/engine/runtime/ui/hud/trade-receipt-card.ts",
+			"functions": ["town"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/specialty-deal-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "rect", "comboBox", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "rect", "comboBox", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow", "taxCard"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
