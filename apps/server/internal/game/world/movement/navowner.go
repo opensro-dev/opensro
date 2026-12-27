@@ -395,6 +395,25 @@ func (w *navWalk) heightAt(t float64) (float64, bool) {
 	return path.heightAt(t)
 }
 
+/*
+================
+navWalk.departureEnd
+
+The chord fraction at which the walker leaves the object it started on, 0
+when it started on terrain.
+================
+*/
+func (w *navWalk) departureEnd() float64 {
+	if w == nil || len(w.paths) == 0 {
+		return 0
+	}
+	spans := w.paths[0].spans
+	if len(spans) == 0 || spans[0].from > 0 {
+		return 0
+	}
+	return spans[len(spans)-1].to
+}
+
 // pathForMesh returns the walk span owning this placement mesh, if any.
 /*
 ================

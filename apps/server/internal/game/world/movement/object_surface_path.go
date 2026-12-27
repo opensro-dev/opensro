@@ -11,6 +11,7 @@ package movement
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	"opensro.online/server/internal/game/world/simulation"
@@ -84,6 +85,36 @@ func traceObjectCellsFrom(stand *objectDeckStand, x0, z0, x1, z1, tStart float64
 	path := &objectOwnedPath{stand: stand, x0: x0, z0: z0, x1: x1, z1: z1}
 	path.spans = traceMeshCells(stand.mesh, stand.cellIndex, x0, z0, x1, z1, tStart, nil)
 	return path
+}
+
+/*
+================
+cellPastCorner
+
+The cell that holds a chord's next span when the chord passes a corner
+within rounding: the sliver it cuts from the cells between is too short to
+own a span, so the next cell is no direct neighbour. The search goes from
+neighbour to neighbour, only through cells that touch the crossing (x, z).
+-1 when none holds the span: the chord left the mesh there. Outdoors only:
+a dungeon walk that finds no next cell stops where it stands, on its floor.
+================
+*/
+func cellPastCorner(m *objectNavMesh, neighbors [][]int, owner int, x, z float64, holds func(cell int) bool) int {
+	fan := []int{owner}
+	for i := 0; i < len(fan); i++ {
+		for _, cell := range neighbors[fan[i]] {
+			if slices.Contains(fan, cell) {
+				continue
+			}
+			if holds(cell) {
+				return cell
+			}
+			if _, touches := objectCellPlaneYAt(m, cell, x, z); touches {
+				fan = append(fan, cell)
+			}
+		}
+	}
+	return -1
 }
 
 /*
@@ -169,6 +200,11 @@ func traceMeshCells(m *objectNavMesh, startCell int, x0, z0, x1, z1, tStart floa
 					next = cell
 					break
 				}
+			}
+			if next < 0 && crosses == nil {
+				next = cellPastCorner(m, neighbors, owner, x0+dx*lo, z0+dz*lo, func(cell int) bool {
+					return containsSpan(cell, lo, hi)
+				})
 			}
 			if next < 0 || (crosses != nil && !crosses(owner, next)) {
 				break
