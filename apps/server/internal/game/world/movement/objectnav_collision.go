@@ -151,14 +151,6 @@ const objectEdgeContactWindowUnits = 2.0
 // terrain walker standing on the ground above it (#4148).
 const sealedDeckBelowGradeUnits = 0.5
 
-// buriedOutlineDepthUnits is how far below the ground an object's whole
-// outline must lie before its walls no longer meet a terrain walker
-// (outlineBuried). Port-only, not native. Trees and rocks on a slope reach
-// tens of units into it and still stand in view: of the 2,088 shipped
-// placements whose outline is wholly 10 to 100 under the ground, 2,059 rise
-// out of it. The buried tree of #3667 lies 127 under its road.
-const buriedOutlineDepthUnits = 100.0
-
 // deckWallBackoffUnits is how far short of a closed object's wall a walker
 // crossing another object's deck is taken to stand (closedWallAtStand): one
 // unit, well outside the outline's 0.01u nudge margin.
@@ -308,31 +300,6 @@ func objectMeshCellPlaneAt(mesh *objectNavMesh, x, z float64) (float64, bool) {
 		}
 	}
 	return 0, false
-}
-
-/*
-================
-outlineBuried
-
-Whether the object's whole outline lies more than buriedOutlineDepthUnits
-under the ground: no part of it can meet a walker on the terrain. One vertex
-nearer the surface, or one without known ground, keeps every wall.
-================
-*/
-func outlineBuried(mesh *objectNavMesh, terrainYAt func(x, z float64) (float64, bool)) bool {
-	buried := func(vertex uint16) bool {
-		at := int(vertex) * 3
-		x, y, z := float64(mesh.vertices[at]), float64(mesh.vertices[at+1]), float64(mesh.vertices[at+2])
-		groundY, ok := terrainYAt(x, z)
-		return ok && groundY-y > buriedOutlineDepthUnits
-	}
-	edges := &mesh.outline
-	for i := range edges.vertA {
-		if !buried(edges.vertA[i]) || !buried(edges.vertB[i]) {
-			return false
-		}
-	}
-	return len(edges.vertA) > 0
 }
 
 /*
@@ -515,18 +482,9 @@ func objectEdgeGroupChordContactDetail(
 		// deep at its uphill edge and stands open to view at its foot
 		// (asset 449 at 0x5EA1), so every outline vertex is asked.
 		if !owned && opts.terrainYAt != nil {
-			arriveCell := int(edges.srcCell[i])
-			if !outline {
-				arriveCell = int(edges.dstCell[i])
-			}
-			if arriveCell >= 0 && arriveCell < mesh.cellCount() {
-				crossX, crossZ := x0+rX*t, z0+rZ*t
-				if entryY, onCell := objectCellPlaneYAt(mesh, arriveCell, crossX, crossZ); onCell {
-					if groundY, onGround := opts.terrainYAt(crossX, crossZ); onGround && groundY-entryY > buriedOutlineDepthUnits &&
-						outlineBuried(mesh, opts.terrainYAt) {
-						continue
-					}
-				}
+			if groundY, onGround := opts.terrainYAt(x0+rX*t, z0+rZ*t); onGround && groundY-edgeY > buriedOutlineDepthUnits &&
+				outlineBuried(mesh, opts.terrainYAt) {
+				continue
 			}
 		}
 		if !owned && opts.terrainEntry == nil && math.Abs(chordY-edgeY) > objectEdgeContactWindowUnits {
@@ -851,9 +809,9 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 					}
 					walkerAt := func(t float64) float64 { return math.Max(visit, walk.lastExitBefore(t)) }
 					terrainYAt := func(x, z float64) (float64, bool) {
-						groundY, ok := surface.terrainHeightAt(surfaceBaseAt(surface,
+						groundY, ok := v.groundUnder(surface,
 							cosYaw*x-sinYaw*z+placement.x+anchorWX,
-							sinYaw*x+cosYaw*z+placement.z+anchorWZ))
+							sinYaw*x+cosYaw*z+placement.z+anchorWZ)
 						if !ok {
 							return 0, false
 						}

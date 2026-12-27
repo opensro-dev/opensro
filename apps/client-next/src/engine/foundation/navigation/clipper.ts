@@ -34,6 +34,7 @@ import {
 } from "@/engine/foundation/navigation/region-move";
 import { linkedEntry, linkPassages } from "@/engine/foundation/navigation/topology";
 import { admitObjectProduct } from "./admission";
+import { createOverBuried } from "./buried-object";
 import { deckAt, deckLeft, deckWall, stepsBefore } from "./deck-wall";
 import {
 	leavesUnseen,
@@ -217,6 +218,9 @@ export function createNavigation() {
 		}
 		return h;
 	}
+	const overBuried = createOverBuried( ( x, z ) =>
+		surfaceHeight( { regionId: origin, x, y: 0, z, angle: 0 }, undefined, false )
+	);
 	// A NavOwner indexes the installed product, and each install clones its
 	// placements, so the same placed object gets a new index/mesh identity when
 	// the product re-centres on another region. The native cell pointer survives
@@ -762,7 +766,8 @@ export function createNavigation() {
 							true,
 							undefined,
 							index,
-							ownerPath?.spans
+							ownerPath?.spans,
+							overBuried
 						);
 						// Visited while the walker stands on terrain; ordered by (visit, crossing).
 						const visit = terrain &&
@@ -784,7 +789,9 @@ export function createNavigation() {
 							response = terrain;
 						}
 					}
-					const edge = navContactDetail(
+					// On the ground the pass above has asked for every object
+					// the walker never stands on.
+					const edge = onTerrainPlane && !objectSpans?.length ? null : navContactDetail(
 						p,
 						fromPoint,
 						toPoint,
