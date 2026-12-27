@@ -81,7 +81,10 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 			for ( let recovery = 0; recovery < 2; recovery++ ) {
 				const device = await (await navigator.gpu.requestAdapter()).requestDevice();
 				device.addEventListener( "uncapturederror", e => errors.push( e.error.message ) );
-				const owner = createGpuAnimationResources( device );
+				// A grown bone buffer is still read by the frame that copies it, so
+				// retired buffers live until the device has finished, as in the game.
+				const retired = [];
+				const owner = createGpuAnimationResources( device, resource => retired.push( resource ) );
 				await owner.ready;
 				try {
 					const cases = m.clips.flatMap( clip =>
@@ -197,7 +200,16 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 								pose.palette( primitive, cpu, i * primitive.joints.length * 16 );
 								return pose.gpuSample();
 							} );
-						if ( !owner.prepare( source, output, model, primitive, samples ) ) {
+						const request = {
+							source,
+							model,
+							primitive,
+							samples,
+							owners: samples.map( () => ({}) ),
+							versions: samples.map( () => 1 ),
+							revision: 1
+						};
+						if ( !owner.prepare( request, output ) ) {
 							throw Error( "Published animation unexpectedly refused" );
 						}
 						if ( model === assembled && owner.stats().clipSets !== 1 ) {
@@ -225,7 +237,7 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 						}
 						read.unmap();
 						// A retired output must not remain in the next command encoder.
-						owner.prepare( source, output, model, primitive, samples );
+						owner.prepare( request, output );
 						owner.release( source );
 						const empty = device.createCommandEncoder();
 						owner.encode( empty );
@@ -234,6 +246,7 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 						read.destroy();
 					}
 					await device.queue.onSubmittedWorkDone();
+					for ( const resource of retired ) resource.destroy();
 					runs.push( { maxError, worst, compared, stats: owner.stats() } );
 				} finally {
 					owner.dispose();

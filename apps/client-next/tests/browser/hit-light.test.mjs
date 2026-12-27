@@ -167,16 +167,11 @@ for ( const enabled of [ false, true ] ) {
 				);
 				assert.deepEqual( result.restored, result.original );
 				assert.deepEqual( result.peer, result.original );
-				if ( enabled ) {
-					assert.deepEqual( result.colored, result.reference );
-					assert.notDeepEqual( result.colored, result.original );
-					assert.ok( result.nearPoint[0] > result.farPoint[0] );
-					assert.ok( result.farPoint[0] > result.unlitPoint[0] );
-				} else {
-					assert.deepEqual( result.colored, result.original );
-					assert.deepEqual( result.nearPoint, result.unlitPoint );
-					assert.deepEqual( result.farPoint, result.unlitPoint );
-				}
+				// A bound point light lights in both modes since the dungeon blocks' lights (#2998).
+				assert.deepEqual( result.colored, result.reference );
+				assert.notDeepEqual( result.colored, result.original );
+				assert.ok( result.nearPoint[0] > result.farPoint[0] );
+				assert.ok( result.farPoint[0] > result.unlitPoint[0] );
 			} finally {
 				await browser.close();
 			}
