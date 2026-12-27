@@ -9833,7 +9833,10 @@ the next entry may be tried immediately.
 			admission.gate === "own cast running";
 		if ( behindCast && admissionFor( bag, false ).kind === "refuse" ) return false;
 		if ( pick.list === "attack" && (!targetGid || !target) ) return false;
-		if ( pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) ) {
+		if (
+			pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) &&
+			!macroHuntFights( target )
+		) {
 			if ( casting || !macroHuntApproach( target, now, local ) ) return false;
 			// An approach is not a cast: keep this entry for the next look.
 			macroSkillLoop = { ...macroSkillLoop, attack: Math.max( 0, macroSkillLoop.attack - 1 ) };
@@ -10010,6 +10013,24 @@ combat commands can still pursue if the live server spacing changes.
 		const pose = movement.state().pose;
 		const reach = metadata.range || equippedReach();
 		return !!pose && reach !== undefined && huntContains( pose, target, reach );
+	}
+	/*
+================
+macroHuntFights
+
+Whether the server's running attack is on this target. It then owns the
+distance: it refuses the hunt's own walk, and it stands wherever that
+attack reaches, which for a bow is beyond most of its skills. A target
+knocked back into that gap would get basic attacks only, so the skill is
+pressed behind the attack and the server's pursuit closes in for it.
+================
+	*/
+	function macroHuntFights( target: EntityState ): boolean {
+		return !actionSession.released() &&
+			combat.state().casts.some( cast =>
+				cast.caster === localGid && cast.target === target.gid && cast.cancelledAtMs === undefined &&
+				!cast.resultOnly
+			);
 	}
 	/*
 ================
