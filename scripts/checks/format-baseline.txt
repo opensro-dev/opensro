@@ -1,13 +1,6 @@
 # Files written before dprint was adopted. This ledger may only shrink:
 # format a file, then delete its line. See scripts/checks/check_formatting.mjs.
-apps/client-next/src/engine/foundation/rendering/star-construction.ts
 scripts/build/char/avatarVisualOverrides.mjs
-scripts/build/world/assets/environment/readEnvironmentIfo.mjs
 scripts/build/world/index.mjs
-scripts/build/world/jmx/JMXV2DTI1001.mjs
-scripts/build/world/jmx/JMXVMAPO1001.mjs
 scripts/build/world/jmx/JMXVMAPT1001.mjs
-scripts/build/world/navmesh/buildRegionNavmeshData.mjs
-scripts/build/world/navmesh/parseNavmesh.mjs
-scripts/build/world/sworld/deriveTitleTerrainSectorCoverage.mjs
 scripts/tasks/define.mjs
