@@ -29,7 +29,11 @@ type DeliverySlice struct {
 	At    int64
 	Basis uint64
 }
-type DeliveryResult struct{ Bonus, Honor, Progress, Serial, Paid uint64 }
+type DeliveryResult struct {
+	Bonus, Honor, Progress, Serial, Paid uint64
+	// Capped: the day's honor caps cut the points.
+	Capped bool
+}
 
 func (p *TradeRewardPool) delivery(account string) DeliveryAccount {
 	if p.Deliveries == nil {

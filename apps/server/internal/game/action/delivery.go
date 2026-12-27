@@ -3,12 +3,14 @@ package action
 
 import (
 	"fmt"
+	log "github.com/sirupsen/logrus"
 	"math"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 	"os"
 	"strings"
 )
@@ -25,6 +27,7 @@ func TradeDeliveryFromEnv() bool {
 }
 
 type deliveryWallet interface {
+	DeliveryRoom(*domain.Character) (uint64, error)
 	CreditDeliveryInDoor(*domain.Character, domain.DeliveryResult) bool
 }
 
@@ -68,7 +71,41 @@ func (s *commerceSettlement) rewardDelivery(item inventory.Item, profit int64) b
 	s.credit += s.delivery.Bonus
 	return true
 }
+
+/*
+================
+readDeliveryRoom
+
+What today's honor caps leave a seller's delivery, read before the door
+opens. False when the ledger cannot be read: the sale is refused whole.
+================
+*/
+func (s *commerceSettlement) readDeliveryRoom(seller *enterworld.Character) bool {
+	w, ok := s.rt.HonorWallet.(deliveryWallet)
+	if !ok || !s.rt.TradeDelivery || s.q.MovementType != wire.MoveTypeShopSell {
+		return true
+	}
+	room, err := w.DeliveryRoom(seller)
+	if err != nil {
+		log.Errorf("commerce: delivery honor caps unread for %s: %v", seller.Name, err)
+		return false
+	}
+	s.deliveryRoom = room
+	return true
+}
+
+/*
+================
+commitDeliveryHonor
+
+Credits the delivery's points as far as the day's caps allow. A full day
+pays none and the cargo still sells.
+================
+*/
 func (s *commerceSettlement) commitDeliveryHonor() bool {
+	due := s.delivery.Honor
+	s.delivery.Honor = min(due, s.deliveryRoom)
+	s.delivery.Capped = s.delivery.Honor < due
 	if s.delivery.Honor == 0 {
 		return true
 	}

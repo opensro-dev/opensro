@@ -12,7 +12,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { unpackRgba8, paddedRowBytes, texelBytes, opaqueBox, COPY_ROW_ALIGNMENT } = await import(
+const { unpackRgba8, paddedRowBytes, texelBytes, glowPixels, opaqueBox, COPY_ROW_ALIGNMENT } = await import(
 	"../../src/engine/foundation/rendering/texel-readback.ts"
 );
 
@@ -62,6 +62,16 @@ test("short or unreadable copies are refused", () => {
 	assert.throws( () => unpackRgba8( new Uint8Array( 10 ), 2, 2, "rgba8unorm" ) );
 	assert.throws( () => unpackRgba8( new Uint8Array( 512 ), 1, 1, "depth24plus" ) );
 	assert.throws( () => unpackRgba8( new Uint8Array( 512 ), 0, 1, "rgba8unorm" ) );
+});
+
+test("light beside the body keeps its strength on a page, and the body its pixels", () => {
+	// Half a red light: its alpha was squared by the blend. Light without any
+	// alpha, an opaque texel, and an empty one.
+	const drawn = Uint8ClampedArray.of( 128, 0, 0, 64, 0, 40, 80, 0, 9, 8, 7, 255, 0, 0, 0, 0 );
+	const shown = [ ...glowPixels( drawn ) ];
+	assert.deepEqual( shown, [ 255, 0, 0, 128, 0, 128, 255, 80, 9, 8, 7, 255, 0, 0, 0, 0 ] );
+	// What a black page then shows is the light as it was drawn.
+	assert.equal( Math.round( shown[0] * shown[3] / 255 ), 128 );
 });
 
 test("the opaque box spans every drawn pixel, exclusive at right and bottom", () => {

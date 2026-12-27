@@ -27,7 +27,6 @@ const NATIVE_GOLD_DROP_MAX = 100000000n;
 const COS_INFO_NAME_BUTTON = 26;
 // The Friends list (iffriend.txt id 30, 328 x 256): eleven 23-pixel
 // gil_bar02 rows and a scrollbar between its 16-pixel arrows.
-const FRIEND_VISIBLE_ROWS = 11;
 // The speech board's wrap width over a speaker.
 const SPEECH_BOARD_WIDTH = 200;
 // Port-only, not native (v1.696 interface, #5118): the community window's
@@ -50,8 +49,6 @@ const EXCHANGE_START = "UIIT_MSG_EXCHANGE_START";
 const EXCHANGE_DISTRUST = "UIIT_MSG_EXCHANGE_DECEPTION_COMPARE";
 const EXCHANGE_REAFFIRM = "UIIT_MSG_EXCHANGE_DECEPTION_REAFFIRM";
 const EXCHANGE_WAIT = "UIIT_MSG_EXCHANGE_AGREEMENT_WAIT";
-const FRIEND_ROW_STEP = 23;
-const FRIEND_SCROLL_TRACK = 224;
 // The Guild tab's member list (ifguild.txt GDR_GUILD_USERVIEW_SCROLLMGR,
 // id 82, 328 x 139): six 23-pixel gil_bar02 rows (5E8850). Its vertical
 // scroll is laid out by CIFControlList_SetInsets (6F3620) with zero header
@@ -310,6 +307,8 @@ import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/st
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
+import { drawUnionPage } from "./hud/community-union-page";
+import { drawWarPage } from "./hud/community-war-page";
 import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
 import { optionListTrack, type OptionPaint } from "./hud/option-page";
 import {
@@ -338,6 +337,7 @@ import {
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
 import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
+import { drawFriendPage, FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
 import {
 	BLOCK_LIST_ROWS,
 	BLOCK_LIST_TRACK,
@@ -18517,77 +18517,22 @@ Only the original modal policy retires controls outside the question.
 				================
 				*/
 				function friendPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
-					const state = game?.friends,
-						// 604FD0 fills the list from a name-ordered tree: always ascending.
-						rows = [ ...state?.rows ?? [] ].sort( ( a, b ) => friendNameOrder( a.name, b.name ) ),
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!;
-					if ( friendSelected && !rows.some( row => row.jid === friendSelected ) ) friendSelected = 0;
-					friendOffset = Math.max(
-						0,
-						Math.min( Math.max( 0, rows.length - FRIEND_VISIBLE_ROWS ), friendOffset )
-					);
-					const first = Math.round( friendOffset ), selected = rows.find( row => row.jid === friendSelected );
-					nativePage( page, gx, gy, [ ...COMMUNITY_COUNT_IDS, 22, 41, 42, 43 ] );
-					communityCount( drawFrame, page, gx, gy, rows.length, FRIEND_LIST_LIMIT );
-					authoredLabeledButton( at( 22 ), gx, gy, "friend-sort", hudCopy( at( 22 ).text ) );
-					const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
-					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
-						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ),
-						contactOn = nativeImage( ROOT + "interface/guild/gil_contact_on.ddj" );
-					paths.push( select, deselect, contactOn );
-					controls.push( {
-						id: "friend-list",
-						label: hudCopy( "UIIT_STT_FRIENDLIST" ),
-						rect: [ lx, ly, list.rect[2], list.rect[3] ],
-						kind: "button"
-					} );
-					for ( let i = 0; i < FRIEND_VISIBLE_ROWS; i++ ) {
-						const row = rows[first + i], r: UiRect = [ lx, ly + i * FRIEND_ROW_STEP, 312, 24 ];
-						if ( resources.has( select ) && resources.has( deselect ) ) {
-							rect( r, white, row && row.jid === friendSelected ? select : deselect );
+					const result = drawFriendPage(
+						{ frame: drawFrame, authoredText, authoredImage, authoredLabeledButton, nativePage, rect },
+						{
+							page,
+							slot,
+							x: gx,
+							y: gy,
+							rows: game?.friends?.rows ?? [],
+							selected: friendSelected,
+							offset: friendOffset,
+							countries: hudData!.countries,
+							copy: hudCopy
 						}
-						if ( !row ) continue;
-						if ( row.online ) authoredImage( slotAt( 10 ), lx, r[1], contactOn );
-						else authoredImage( slotAt( 10 ), lx, r[1] );
-						authoredImage(
-							slotAt( 11 ),
-							lx,
-							r[1],
-							slotAt( 11 ).texture.replace(
-								"china",
-								hudData!.countries[row.modelRefId] === 1 ? "europe" : "china"
-							)
-						);
-						authoredText( slotAt( 12 ), lx, r[1], row.name );
-						controls.push( { id: "friend-row:" + row.jid, label: row.name, rect: r, kind: "button" } );
-					}
-					const scroll = chatScrollbar(
-						"friend",
-						[ lx + list.rect[2] - 16, ly + 16, 16, FRIEND_SCROLL_TRACK ],
-						Math.max( FRIEND_VISIBLE_ROWS, rows.length ),
-						FRIEND_VISIBLE_ROWS,
-						Math.max( 0, rows.length - FRIEND_VISIBLE_ROWS ) - friendOffset,
-						resources.size,
-						full,
-						hover,
-						pressed
 					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					authoredLabeledButton(
-						at( 41 ),
-						gx,
-						gy,
-						"friend-whisper",
-						hudCopy( at( 41 ).text )
-					);
-					authoredLabeledButton( at( 42 ), gx, gy, "friend-add", hudCopy( at( 42 ).text ) );
-					// The original never disables Whisper or Delete (no CIFButton_SetEnabled
-					// from 6054D0, 604390 or 604FD0): each does nothing without a selection,
-					// and Whisper reaches an offline friend too (600740).
-					authoredLabeledButton( at( 43 ), gx, gy, "friend-remove", hudCopy( at( 43 ).text ) );
+					friendSelected = result.selected;
+					friendOffset = result.offset;
 				}
 				/*
 				================
@@ -18839,139 +18784,27 @@ Only the original modal policy retires controls outside the question.
 					}
 				}
 				function unionPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
-					const social = game?.social,
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!,
-						alliances = social?.alliances ?? [],
-						leader = allianceLeader( social ),
-						selected = alliances.find( row => row.id === socialMember ),
-						armed = allianceButtons( social );
-					// 5F6FA0 / 5F72B0: empty notices replace the detail controls.
-					// Do not let nativePage paint both visibility branches first.
-					nativePage( page, gx, gy, [
-						22,
-						23,
-						24,
-						25,
-						26,
-						27,
-						28,
-						29,
-						30,
-						43,
-						44,
-						45,
-						46,
-						47,
-						48,
-						49,
-						50,
-						51,
-						52,
-						63,
-						64,
-						81,
-						82,
-						83
-					] );
-					for ( const id of [ ...(leader ? [ 22, 23, 24 ] : []), ...(selected ? [ 43, 44, 45 ] : []) ] ) {
-						authoredText( at( id ), gx, gy, hudCopy( at( id ).text ), true );
-					}
-					if ( !leader ) authoredText( at( 30 ), gx, gy, hudCopy( "UIIT_STT_NOT_EXIST_GUILD_RESPECT_ALLY" ) );
-					else {
-						authoredImage( at( 25 ), gx, gy );
-						authoredImage(
-							at( 27 ),
-							gx,
-							gy,
-							at( 27 ).texture.replace(
-								"china",
-								hudData!.countries[leader.model] === 1 ? "europe" : "china"
-							)
-						);
-						authoredText( at( 26 ), gx, gy, leader.name );
-						authoredText( at( 28 ), gx, gy, leader.master );
-						authoredText( at( 29 ), gx, gy, allianceGuildCountText( alliances.length ) );
-					}
-					if ( !selected ) authoredText( at( 52 ), gx, gy, hudCopy( "UIIT_STT_NOT_EXIST_GUILD" ) );
-					else {
-						authoredImage( at( 46 ), gx, gy );
-						authoredImage(
-							at( 49 ),
-							gx,
-							gy,
-							at( 49 ).texture.replace(
-								"china",
-								hudData!.countries[selected.model] === 1 ? "europe" : "china"
-							)
-						);
-						authoredText( at( 47 ), gx, gy, selected.name );
-						authoredText( { ...at( 48 ), color: gold }, gx, gy, String( selected.level ) );
-						authoredText( at( 50 ), gx, gy, selected.master );
-						authoredText(
-							at( 51 ),
-							gx,
-							gy,
-							allianceMemberCountText( selected.flags, selected.level )
-						);
-					}
-					authoredLabeledButton( at( 63 ), gx, gy, "union-sort:name", hudCopy( at( 63 ).text ) );
-					authoredLabeledButton( at( 64 ), gx, gy, "union-sort:level", hudCopy( at( 64 ).text ) );
-					const list = at( 62 ), rows = unionHud.order( alliances );
-					// The scroll manager has no skin. Its CIFBarWnd children supply it;
-					// 5FB790 switches between com_bar01_ and com_bar01select_.
-					for ( let i = 0; i < Math.floor( list.rect[3] / 23 ); i++ ) {
-						const bar = barChrome(
-							[ gx + list.rect[0], gy + list.rect[1] + i * 23, 177, 24 ],
-							barParts().map( part =>
-								nativeImage(
-									ROOT + "interface/ifcommon/com_bar01" +
-										(rows[i]?.id === socialMember ? "select_" : "_") +
-										part + ".ddj"
-								)
-							),
-							resources.size,
-							full
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-					}
-					// The scroll manager draws its vertical scroll even when every row fits,
-					// as the sibling Hostility list (600120). A union holds at most
-					// ALLIANCE_MAX_GUILDS (8) guilds against nine rows, so it never moves.
-					const unionScroll = chatScrollbar(
-						"union-scroll",
-						[ gx + list.rect[0] + list.rect[2] - 16, gy + list.rect[1] + 16, 16, list.rect[3] - 32 ],
-						rows.length,
-						Math.floor( list.rect[3] / 23 ),
-						0,
-						resources.size,
-						full,
-						hover,
-						pressed
+					const social = game?.social;
+					drawUnionPage(
+						{
+							frame: drawFrame,
+							authoredText,
+							authoredImage,
+							authoredLabeledButton,
+							nativePage
+						},
+						{
+							page,
+							slot,
+							x: gx,
+							y: gy,
+							social,
+							socialMember,
+							countries: hudData!.countries,
+							rows: unionHud.order( social?.alliances ?? [] ),
+							copy: hudCopy
+						}
 					);
-					paths.push( ...unionScroll.paths );
-					quads.push( ...unionScroll.quads );
-					controls.push( ...unionScroll.controls );
-					rows.slice( 0, Math.floor( list.rect[3] / 23 ) ).forEach( ( row, i ) => {
-						const ox = gx + list.rect[0], oy = gy + list.rect[1] + i * 23;
-						authoredText( slotAt( 11 ), ox, oy, row.name );
-						authoredText( slotAt( 12 ), ox, oy, String( row.level ) );
-						controls.push( {
-							id: "social-member:" + row.id,
-							label: row.name,
-							rect: [ ox, oy, 177, 23 ],
-							kind: "button",
-							selected: row.id === socialMember
-						} );
-					} );
-					for (
-						const [id, action, allowed] of [
-							[ 81, "guild-union-invite", armed.invite ],
-							[ 82, "guild-union-exit", armed.exit ],
-							[ 83, "guild-union-expel", armed.expel ]
-						] as const
-					) authoredLabeledButton( at( id ), gx, gy, action, hudCopy( at( id ).text ), !allowed );
 				}
 				/*
 				================
@@ -18985,163 +18818,35 @@ Only the original modal policy retires controls outside the question.
 					const page = hudData?.windows[scores ? "ifguildwar" : "ifhostileguild"];
 					if ( !page ) return;
 					guildWarHud.reconcile( game?.social );
-					const state = guildWarHud.state(),
-						social = game?.social,
-						rows = guildWarHud.order( social?.wars ?? [] );
-					const selected = rows.find( row => row.id === state.selected );
-					const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!;
-					const put = ( id: number, value: string ) => {
-						// Inference: keep localized Guild detail ink inside its authored
-						// field; overflowing it can cover another pane or value.
-						if ( at( id ) ) authoredText( at( id ), gx, gy, value, true );
-					};
-					nativePage(
-						page,
-						gx,
-						gy,
-						scores ?
-							[ 12, 30, 60, 61, 62, 90, 91, 92, 93, 100, 101, 102, 108 ] :
-							[ 12, 13, 14, 15, 16, 22, 33, 34, 51, 52 ]
-					);
-					const count = scores ? 6 : 9, first = Math.min( state.offset, Math.max( 0, rows.length - count ) );
-					for ( let i = 0; i < count; i++ ) {
-						const row = rows[first + i],
-							r: UiRect = scores ?
-								[ gx + 11, gy + 33 + i * 23, 144, 24 ] :
-								[ gx + 236, gy + 35 + i * 23, 177, 24 ];
-						// 5FF670 fills nine empty rows with the native bar skin.
-						const bar = barChrome(
-							r,
-							barParts().map( part =>
-								nativeImage(
-									ROOT + "interface/ifcommon/com_bar01" +
-										(row?.id === state.selected ? "select_" : "_") +
-										part + ".ddj"
-								)
-							),
-							resources.size,
-							full
-						);
-						paths.push( ...bar.paths );
-						quads.push( ...bar.quads );
-						if ( row ) {
-							const name = !scores && hudData?.windows.ifhostileguildslot?.GDR_HOSTILE_GUILD_NAME;
-							quads.push(
-								...text.quads(
-									row.name,
-									name ?
-										authoredClientRect( name, r[0], r[1] ) :
-										[ r[0] + 6, r[1] + 7, r[2] - 12, 14 ],
-									r,
-									white,
-									{ overflow: "clip" }
-								)
-							);
-							controls.push( {
-								id: "war-select:" + row.id,
-								label: row.name,
-								rect: r,
-								kind: "button",
-								selected: row.id === state.selected
-							} );
+					const state = guildWarHud.state(), social = game?.social;
+					drawWarPage(
+						{
+							frame: drawFrame,
+							authoredText,
+							authoredImage,
+							authoredLabeledButton,
+							nativePage,
+							authoredClientRect
+						},
+						{
+							scores,
+							x: gx,
+							y: gy,
+							page,
+							slot: scores ? undefined : hudData?.windows.ifhostileguildslot,
+							selected: state.selected,
+							offset: state.offset,
+							contributionOffset: state.contributionOffset,
+							rows: guildWarHud.order( social?.wars ?? [] ),
+							// The hostile list shows no ranking: the score page's own
+							// work is skipped there (it was behind the old early return).
+							members: scores ? guildWarHud.members( social?.guild?.members ?? [] ) : [],
+							master: guildSelf( social )?.grade === 0,
+							scoreLimits: scores ? warScoreLimits() : [],
+							unlimited: WAR_UNLIMITED,
+							copy: hudCopy
 						}
-					}
-					const scroll = chatScrollbar(
-						"war-scroll",
-						scores ? [ gx + 155, gy + 48, 16, 93 ] : [ gx + 413, gy + 51, 16, 159 ],
-						rows.length,
-						count,
-						Math.max( 0, rows.length - count - first ),
-						resources.size,
-						full,
-						hover,
-						pressed
 					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
-					if ( !scores ) {
-						for ( const id of selected ? [ 12, 13, 14, 15 ] : [ 12 ] ) put( id, hudCopy( at( id ).text ) );
-						if ( selected ) {
-							authoredImage( at( 16 ), gx, gy );
-							put( 17, selected.name );
-							for ( const id of [ 20, 21 ] ) put( id, hudCopy( "UIIT_CTL_GUILD_DONOTKNOW" ) );
-						} else put( 22, hudCopy( at( 22 ).text ) );
-						for ( const id of [ 33, 34 ] ) {
-							authoredLabeledButton( at( id ), gx, gy, "war-sort:" + id, hudCopy( at( id ).text ) );
-						}
-						const master = guildSelf( social )?.grade === 0;
-						authoredLabeledButton( at( 51 ), gx, gy, "war-declare", hudCopy( at( 51 ).text ), !master );
-						authoredLabeledButton(
-							at( 52 ),
-							gx,
-							gy,
-							"war-surrender",
-							hudCopy( at( 52 ).text ),
-							!master || !selected || !!selected.ending
-						);
-						return;
-					}
-					for ( const id of [ 30, 60, 61, 62 ] ) {
-						authoredLabeledButton(
-							at( id ),
-							gx,
-							gy,
-							id === 30 ? "war-sort" : "war-contribution-sort:" + id,
-							hudCopy( at( id ).text )
-						);
-					}
-					for ( const id of selected ? [ 90, 91, 92, 93, 100, 101, 102 ] : [ 90 ] ) {
-						put( id, hudCopy( at( id ).text ) );
-					}
-					if ( selected ) {
-						authoredImage( at( 12 ), gx, gy );
-						put( 95, selected.name );
-						put( 96, String( selected.localScore ) );
-						put( 97, String( selected.enemyScore ) );
-						put(
-							105,
-							selected.type === 0 ?
-								hudCopy( "UIIT_CTL_GUILDWAR_UNLIMITED" ) :
-								String( warScoreLimits()[selected.type] ?? 0 )
-						);
-						put( 106, selected.word38.toLocaleString( "en-US" ) + " " + hudCopy( "UIIT_STT_GOLD" ) );
-						put(
-							107,
-							selected.word3c === WAR_UNLIMITED ?
-								hudCopy( "UIIT_CTL_GUILDWAR_UNLIMITED" ) :
-								[
-									Math.trunc( (selected.word3c | 0) / 3600 ),
-									Math.trunc( ((selected.word3c | 0) % 3600) / 60 ),
-									(selected.word3c | 0) % 60
-								].map( n => String( n ).padStart( 2, "0" ) ).join( " : " )
-						);
-					} else put( 108, hudCopy( at( 108 ).text ) );
-					const members = guildWarHud.members( social?.guild?.members ?? [] );
-					members.slice( state.contributionOffset, state.contributionOffset + 3 ).forEach( ( row, i ) => {
-						const y = gy + 211 + i * 23;
-						for (
-							const [value, x, width] of [ [ row.name, gx + 17, 162 ], [
-								String( row.rank ),
-								gx + 187,
-								52
-							], [ String( row.warScore ?? 0 ), gx + 244, 151 ] ] as const
-						) quads.push( ...text.quads( value, [ x, y, width, 14 ], full, white ) );
-					} );
-					const memberScroll = chatScrollbar(
-						"war-members",
-						[ gx + 414, gy + 220, 16, 24 ],
-						members.length,
-						3,
-						Math.max( 0, members.length - 3 - state.contributionOffset ),
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...memberScroll.paths );
-					quads.push( ...memberScroll.quads );
-					controls.push( ...memberScroll.controls );
 				}
 				if ( (panel === "Guild" || panel === "Guild tools") && hudData ) {
 					/*
@@ -25021,7 +24726,7 @@ Only the original modal policy retires controls outside the question.
 										box
 									);
 								}
-							} else if ( game.localGid ) {
+							} else if ( op.kind === "doll" && game.localGid ) {
 								quads.push( mallDoll.quad( op.rect, state.previewGid ?? game.localGid, full ) );
 								controls.push( mallDoll.control( op.rect ) );
 							}

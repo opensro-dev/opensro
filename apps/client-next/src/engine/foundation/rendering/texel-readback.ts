@@ -15,6 +15,8 @@ the HDR stage is on (clamped to 0..1, alpha kept). Pure.
 
 // COPY_ROW_ALIGNMENT is WebGPU's bytesPerRow alignment for a buffer copy.
 export const COPY_ROW_ALIGNMENT = 256;
+// A channel in full.
+const FULL = 255;
 
 /*
 ================
@@ -106,6 +108,30 @@ export function unpackRgba8( source: Uint8Array, width: number, height: number, 
 		}
 	}
 	return out;
+}
+
+/*
+================
+glowPixels
+
+A drawn figure's pixels as a page shows them, in place. The target holds light
+already multiplied by its strength, with that strength squared as alpha (one D3D
+blend pair for both, blendState): shown as they are, an aura beside the body
+all but disappears. Its brightest channel says how much of the page each pixel
+covers at least, and the colour is told apart from it.
+================
+*/
+export function glowPixels( rgba: Uint8ClampedArray<ArrayBuffer> ): Uint8ClampedArray<ArrayBuffer> {
+	for ( let i = 0; i < rgba.length; i += 4 ) {
+		const red = rgba[i]!, green = rgba[i + 1]!, blue = rgba[i + 2]!, alpha = rgba[i + 3]!;
+		const cover = Math.max( red, green, blue, alpha );
+		if ( alpha === FULL || cover === 0 ) continue;
+		rgba[i] = red * FULL / cover;
+		rgba[i + 1] = green * FULL / cover;
+		rgba[i + 2] = blue * FULL / cover;
+		rgba[i + 3] = cover;
+	}
+	return rgba;
 }
 
 /*

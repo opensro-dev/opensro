@@ -230,6 +230,14 @@ With the interior published, the entry chain no longer refuses Flame Mountain's 
 opens world 69-76 raises its gate like Togui's and its user arrives at the Flame start position in `0x8012`
 (`_RefInstance_World_Start_Pos`, entry finding claim 7.2).
 
+## Timed boss attacks
+
+The Flame Cow King's fire storm (`MSKILL_GOD_FLAME_COWKING_*_ATTACK04`) and the Togui Elder's
+`ATTACK03` take a share of the target's maximum hit points on top of their damage. `Tab_RefAISkill` puts
+both on a 60-second timer, and the reference server never draws such a skill in its weighted choice. The
+server does the same for the bosses in the temple and for their copies in the Survival Arena
+(`world/monster/ai_timed_skills.go`). Their summons and self effects are #7006.
+
 ## Drops (#4892)
 
 The Forgotten World's authored drops are per monster. There is no region-keyed drop table: the old

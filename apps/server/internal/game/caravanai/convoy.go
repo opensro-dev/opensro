@@ -457,6 +457,10 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	}
 	// A Thief never teleports onto a player: it starts from a town's outer
 	// gate road and runs from there (thieffollow.go).
+	hiredThief := unit.Role == RoleThief && unit.HiredBy != "" && leaderUnit == nil
+	if hiredThief {
+		unit.noteThiefTrail(leader)
+	}
 	if unit.Role == RoleThief {
 		r.regroupThiefLocked(unit, leader, nowMs)
 		dist = WaypointDistance(position(unit), leader)
@@ -472,7 +476,15 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 		unit.catchingUp = true
 	}
 	if unit.catchingUp && dist <= EscortRoamRadius*0.65 {
-		unit.catchingUp = false
+		unit.catchingUp, unit.onTrail = false, false
+	}
+	if unit.catchingUp && hiredThief {
+		unit.escortMoving = true
+		r.stepThiefCatchUpLocked(unit, leader, nowMs)
+		if dist > thiefTrailJump {
+			return &leader
+		}
+		return nil
 	}
 	if unit.catchingUp {
 		unit.escortMoving = true
