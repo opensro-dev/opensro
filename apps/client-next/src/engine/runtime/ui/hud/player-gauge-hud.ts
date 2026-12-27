@@ -41,6 +41,8 @@ const RECT_WIDTH = 2;
 const RECT_HEIGHT = 3;
 // Gap below the compact mini panels.
 const COMPACT_PANEL_GAP = 4;
+// Port-only: gap between the open stats page and the pet panel moved below it.
+const PET_BELOW_STATS_GAP = 2;
 // Native caution atlas frame interval in milliseconds.
 const CAUTION_FRAME_MS = 100;
 // Native caution atlas frame count.
@@ -90,7 +92,7 @@ export interface PlayerGaugeHudDeps {
 	petLayoutCache: ReturnType<
 		typeof createRetainedLayout<{ quads: UiQuad[]; controls: UiControl[]; blocks: UiRect[]; paths: string[]; }>
 	>;
-	experimental: { state(): { saved: { petClickOpensWindow: boolean; }; }; };
+	experimental: { state(): { saved: { petClickOpensWindow: boolean; petPanelBelowStats: boolean; }; }; };
 	hudCopy: ( key: string ) => string;
 	iconPath: ( value: string | undefined ) => string | null;
 	skillsOf: ( catalog: readonly SkillMetadata[] | undefined ) => SkillLookup;
@@ -641,6 +643,23 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 
 	/*
 	================
+	petDrop
+
+	How far the pet panel sits below its native place. Natively the open
+	stats page and the pet panel share the same corner and the panel covers
+	the page's first rows. Port-only (Experimental petPanelBelowStats): the
+	panel moves under the page for as long as the page is open.
+	================
+	*/
+	function petDrop( player: AuthoredLayout, petPanel: AuthoredControl, px: number, py: number ): number {
+		const stats = player.GDR_PMI_STA_CINFOBG;
+		if ( !abilityDetails || !stats || !experimental.state().saved.petPanelBelowStats ) return 0;
+		const page = authoredRect( stats, px, py );
+		return Math.max( 0, page[1] + page[RECT_HEIGHT] + PET_BELOW_STATS_GAP - authoredRect( petPanel, px, py )[1] );
+	}
+
+	/*
+	================
 	petControlsBottom
 	================
 	*/
@@ -782,26 +801,27 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			) :
 			null;
 		view.pet = pet;
+		view.petRect = null;
 		// The later SP-gain button is not drawn: its use is untraced.
 		const petPanel = playerLayout?.GDR_PMI_PET_MINI_INFO,
 			petLayout = useLater ? laterPet : hudData?.windows.ifpetminiinfo;
 		if ( hudData && playerRoot && pet && petPanel && petLayout ) {
+			const px = playerRoot.rect[0],
+				py = playerRoot.rect[1] +
+					petDrop( playerLayout, petPanel, playerRoot.rect[0], playerRoot.rect[1] );
+			const petRect = view.petRect = authoredRect( petPanel, px, py );
 			if ( compact ) {
-				const player = playerRoot!.rect;
-				const petBounds = authoredRect( petPanel, player[0], player[1] );
-				targetBottom = Math.max( targetBottom, petBounds[1] + petBounds[RECT_HEIGHT] + COMPACT_PANEL_GAP );
+				targetBottom = Math.max( targetBottom, petRect[1] + petRect[RECT_HEIGHT] + COMPACT_PANEL_GAP );
 			}
 			if ( experimental.state().saved.petClickOpensWindow ) {
-				const player = playerRoot!.rect;
 				controls.push( {
 					id: "pet-mini-open",
 					label: pet.name?.length ? pet.name : hudCopy( "UIIT_STT_COSNEWUI_TITLE" ),
 					kind: "button",
-					rect: authoredRect( petPanel, player[0], player[1] )
+					rect: petRect
 				} );
 			}
-			const [px, py] = playerRoot.rect,
-				hpPath = nativeImage( ROOT + "interface/playerminiinfo/pmi_pet_hp.ddj" ),
+			const hpPath = nativeImage( ROOT + "interface/playerminiinfo/pmi_pet_hp.ddj" ),
 				hgpPath = nativeImage( ROOT + "interface/playerminiinfo/pmi_pet_hgp.ddj" ),
 				facePath = PICTURE_CLIP_PET,
 				icon = iconPath( pet.icon ),
@@ -818,6 +838,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				hudData,
 				skinKey,
 				layoutResourcesRevision,
+				py,
 				pet.gid,
 				pet.name,
 				pet.level,

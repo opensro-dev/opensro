@@ -670,6 +670,13 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-pet-click-opens-window",
 						label: "Pet panel opens window",
 						description: "Click a pet panel to open its window."
+					},
+					{
+						key: "petPanelBelowStats",
+						id: "experimental-pet-panel-below-stats",
+						label: "Pet panel below stats",
+						description: "Moves the pet panel while the stats page is open.",
+						origin: "custom"
 					}
 				]
 			},

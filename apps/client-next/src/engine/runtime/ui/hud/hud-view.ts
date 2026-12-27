@@ -102,6 +102,8 @@ export interface HudView {
 	petBuffState: BuffViewerState | null;
 	/** Pet mini info written by playerGaugeHud.draw. */
 	pet: ReturnType<typeof petMiniInfo>;
+	/** Where the pet panel is drawn this frame; null when it is not. */
+	petRect: UiRect | null;
 	/** Bottom of upper HUD content, read by the player, party, target, and minimap owners. */
 	targetBottom: number;
 	/** Local pose used to draw the minimap. */
@@ -217,6 +219,7 @@ export function createHudView(): HudView {
 		berserkStarted: 0,
 		petBuffState: null,
 		pet: null,
+		petRect: null,
 		targetBottom: 0,
 		pose: undefined,
 		trackedQuest: 0,
