@@ -276,10 +276,9 @@ import {
 	uniqueBannerPaths,
 	createNoticeBanner,
 	noticeTiming,
-	notificationBannerPaths,
-	centreBannerPaths,
-	noticeBannerRow
+	notificationBannerPaths
 } from "./hud/unique-banner";
+import { BANNER_GAP, drawNoticeBanners } from "./hud/notice-banners";
 import { createQuestBanner, questBannerPaths } from "./hud/quest-banner";
 import { createQuestTimers } from "./hud/quest-timers";
 import { createQuestList } from "./hud/quest-list";
@@ -779,7 +778,6 @@ import {
 	offeredReward
 } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget } from "@/engine/foundation/ui/quest-list";
-import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
 	mainPopupGeometry,
@@ -13291,99 +13289,20 @@ Only the original modal policy retires controls outside the question.
 			================
 			drawTransientBanners
 
-			Desktop retains the native draw order and fixed origins. Compact mode
-			wraps native-size text below the occupied combat header, warning first.
+			The notice lines, below top or a duel's overlay when either is given.
+			A touch screen keeps them above the chat and the window at panelTop.
 			================
 			*/
 			function drawTransientBanners( top?: number, panelTop = h ) {
 				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
-				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
-				// Port-only (#1976): only a seal drop's notice takes its
-				// tier's weight (noticeBannerRow); every other notice on
-				// this row keeps the native plate untouched. A reinforcement
-				// success wears the later client's violet plate (#3260)
-				// while its art is published, on the same notice row as
-				// every other line (NOTICE_ROW_Y).
-				const noticeRow = noticeBannerRow(
-					notificationBanner,
-					centreBannerPaths.every( p => !!resources.size( p ) )
-				);
-				const rows = [
+				return drawNoticeBanners(
+					drawFrame,
+					{ warning: uniqueBanner, notice: notificationBanner, quest: questBanner },
 					{
-						value: uniqueBanner.value( hudCopy ),
-						alpha: uniqueBanner.alpha(),
-						paths: uniqueBannerPaths,
-						y: 130,
-						color: [ 0, 52, 92 ] as const,
-						textRgb: undefined as readonly [number, number, number] | undefined,
-						frame: {}
-					},
-					{
-						value: notificationBanner.value( hudCopy ),
-						alpha: notificationBanner.alpha(),
-						paths: noticeRow.paths,
-						y: noticeRow.y,
-						color: noticeRow.color,
-						textRgb: noticeRow.textRgb,
-						frame: noticeRow.frame
-					},
-					{
-						value: questBanner.value(),
-						alpha: questBanner.alpha(),
-						paths: questBannerPaths,
-						y: 160,
-						color: [ 0, 91, 66 ] as const,
-						textRgb: undefined as readonly [number, number, number] | undefined,
-						frame: {}
+						top: occupied ? Math.max( top ?? 0, occupied + BANNER_GAP ) : top,
+						limit: compact ? Math.min( panelTop, compact.top - room.chatStrip ) : Infinity
 					}
-				];
-				if ( top !== undefined ) rows.sort( ( a, b ) => a.y - b.y );
-				let bottom = top ?? 0;
-				// The centre plate's art loads ahead of the first success
-				// line, the way the notice art does through its own row.
-				paths.push( ...centreBannerPaths );
-				for ( const row of rows ) {
-					paths.push( ...row.paths );
-					if ( row.alpha <= 0 ) continue;
-					const lines = top === undefined ?
-						[ row.value ] :
-						textLines( row.value, Math.max( 1, w - 80 ), value => text.run( value, 2 ).width );
-					const lineHeight = text.extentHeight( 0, 2 ),
-						width = Math.ceil( Math.max( 0, ...lines.map( value => text.run( value, 2 ).width ) ) ),
-						height = lineHeight * lines.length,
-						y = top === undefined ? row.y : bottom,
-						x = (w >> 1) - (width >> 1);
-					// Never paint part of a plate across chat or the touch bar.
-					if ( compact && y + height + 4 > Math.min( panelTop, compact.top - room.chatStrip ) ) continue;
-					quads.push(
-						...uniqueBannerQuads(
-							row.value,
-							row.alpha,
-							w,
-							h,
-							width,
-							height,
-							row.paths,
-							resources.size,
-							y,
-							row.color,
-							row.frame
-						)
-					);
-					const textRgb = row.textRgb ?? ([ 1, 1, 1 ] as const);
-					lines.forEach( ( value, index ) =>
-						quads.push(
-							...text.quads( value, [ x, y + index * lineHeight, width, lineHeight ], full, [
-								textRgb[0],
-								textRgb[1],
-								textRgb[2],
-								row.alpha
-							], { fontIndex: 0, fontStyle: 2, hAlign: 1, vAlign: 0 } )
-						)
-					);
-					bottom = y + height + 12;
-				}
-				return bottom;
+				);
 			}
 			/*
 			================

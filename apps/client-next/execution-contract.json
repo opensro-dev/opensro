@@ -540,6 +540,21 @@
 			"functions": ["callback:textBoxLines:2"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["extentHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"functions": ["measure"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/cos-panel.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": ["has", "size"]
