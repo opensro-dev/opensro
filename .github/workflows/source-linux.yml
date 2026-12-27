@@ -108,6 +108,27 @@ jobs:
           SRO_TEST_SUITE_BUDGET_MS: "300000"
         run: node apps/client-next/tools/check/run.mjs --source=runtime
 
+  # The browser tests that need neither a built asset nor a game server
+  # (tests/browser/source-tests.json, #6900): nothing ran them, so they stopped
+  # working unseen. The runner's own Chrome draws them in software.
+  client-browser:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          require-lockfile: true
+      - name: Run the asset-free browser tests
+        env:
+          SRO_PROBE_EXTRA_CHROME_ARGS: --enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-features=Vulkan
+        run: node apps/client-next/tools/run-browser-tests.mjs
+
   # The repository source policies that cover server files too. source-check
   # (check.yml) skips a server-only pull request, so without this job such a
   # pull request ran none of them (#881 merged a file past the size limit).
