@@ -23,7 +23,7 @@ import (
 )
 
 // arabiaCollectWanted is the authored set, in table order: 15
-// deliveries and 26 collects (QNO_AR_091 is held: its NPC is unplaced).
+// deliveries and 29 collects.
 var arabiaCollectWanted = []string{
 	"QNO_AR_006", "QNO_AR_007", "QNO_AR_011", "QNO_AR_012", "QNO_AR_013",
 	"QNO_AR_014", "QNO_AR_015", "QNO_AR_016", "QNO_AR_017", "QNO_AR_018",
@@ -32,7 +32,8 @@ var arabiaCollectWanted = []string{
 	"QNO_AR_037", "QNO_AR_038", "QNO_AR_039", "QNO_AR_044", "QNO_AR_046",
 	"QNO_AR_048", "QNO_AR_050", "QNO_AR_051", "QNO_AR_055", "QNO_AR_056",
 	"QNO_AR_057", "QNO_AR_058", "QNO_AR_061", "QNO_AR_062", "QNO_AR_063",
-	"QNO_AR_064", "QNO_AR_065", "QNO_AR_067", "QNO_AR_069", "QNO_AR_095",
+	"QNO_AR_064", "QNO_AR_065", "QNO_AR_066", "QNO_AR_067", "QNO_AR_068",
+	"QNO_AR_069", "QNO_AR_091", "QNO_AR_095",
 	"QNO_AR_100", "QNO_AR_101",
 }
 
@@ -74,7 +75,7 @@ func TestArabiaCollectTableIsTheEvidenceSet(t *testing.T) {
 	if general.CollectCount != 1 || general.MonsterDrop.MonsterCodenames[0] != "MOB_ARABIA_MAD_GENERAL" {
 		t.Errorf("QNO_AR_069 %+v", general)
 	}
-	for _, code := range []string{"QNO_AR_095", "QNO_AR_100"} {
+	for _, code := range []string{"QNO_AR_091", "QNO_AR_095", "QNO_AR_100"} {
 		five := known[code]
 		if five.MaxCompletions != 5 || five.CollectItemCodename != "ITEM_"+code || five.CollectCount != 300 {
 			t.Errorf("%s %+v, want a 5-completion collect of 300 %s", code, five, "ITEM_"+code)
@@ -113,12 +114,14 @@ func TestArabiaCollectTableIsTheEvidenceSet(t *testing.T) {
 	if len(last.RequiredQuests) != 1 || last.RequiredQuests[0] != "QNO_AR_100" {
 		t.Errorf("QNO_AR_101 %+v", last)
 	}
-	// Held back, by the file's own evidence rule (the unplaced kinds,
-	// the quest whose target kind no source carries, the unplaced
-	// NPC): none may appear.
-	for _, held := range []string{"QNO_AR_059", "QNO_AR_066", "QNO_AR_068", "QNO_AR_091"} {
-		if _, ok := known[held]; ok {
-			t.Errorf("%s is authored ahead of its evidence", held)
+	for code, target := range map[string]string{
+		"QNO_AR_066": "MOB_AR_TELBASTA_2_ARMOR", "QNO_AR_068": "MOB_ARABIA_MAD_GENERAL_CLONE",
+	} {
+		hundred := known[code]
+		if !hundred.Repeatable || hundred.CollectCount != 100 || hundred.CollectItemCodename != "ITEM_"+code+"_01" ||
+			hundred.StartNpcCodename != "NPC_AR_KAREM" || hundred.MonsterDrop.MonsterCodenames[0] != target ||
+			hundred.RewardExp != 45533747 || hundred.RewardGold != 4850 || hundred.RewardSkillExp != 1245 {
+			t.Errorf("%s %+v", code, hundred)
 		}
 	}
 }

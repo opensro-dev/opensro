@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+
+	"opensro.online/server/internal/game/enterworld"
 )
 
 //go:embed catalog_generated.json
@@ -96,6 +98,34 @@ func catalogSpecs(catalog *Catalog) ([]QuestSpec, error) {
 		return nil, err
 	}
 	return specs, nil
+}
+
+// characterRefs says whether the build ships a character row
+// (enterworld.TextdataItems is the production source).
+type characterRefs interface {
+	CharacterRefObjIDByCodename(codename string) (uint32, bool)
+}
+
+/*
+================
+shippedMonsterSpecs
+
+The specs whose RequiresMonster the build ships, or that name none. A
+source that cannot answer for characters ships none of them.
+================
+*/
+func shippedMonsterSpecs(specs []QuestSpec, items enterworld.ItemRefSource) []QuestSpec {
+	characters, _ := items.(characterRefs)
+	return slices.DeleteFunc(specs, func(spec QuestSpec) bool {
+		if spec.RequiresMonster == "" {
+			return false
+		}
+		if characters == nil {
+			return true
+		}
+		_, shipped := characters.CharacterRefObjIDByCodename(spec.RequiresMonster)
+		return !shipped
+	})
 }
 
 /*

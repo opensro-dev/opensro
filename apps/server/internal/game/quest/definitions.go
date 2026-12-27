@@ -283,6 +283,10 @@ type QuestSpec struct {
 	KillMonsterCodenames []string
 	KillRanks            []uint8
 	KillCount            uint32
+	// RequiresMonster names a kind only some builds import. The quest joins
+	// the definitions only where that kind's row is shipped. Empty: no such
+	// condition.
+	RequiresMonster string
 	// PlayerKill is the ObjectivePlayerKill target rule: the victim's worn
 	// job suit, minimum level and region set. Nil on every other objective.
 	PlayerKill *PlayerKillRule
@@ -699,7 +703,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 	if err != nil {
 		return nil, err
 	}
-	for _, spec := range specs {
+	for _, spec := range shippedMonsterSpecs(specs, items) {
 		if spec.DayOrNight > 2 || spec.PeriodStartLimit > 0 && spec.DayOrNight == 0 || spec.DayOrNight > 0 && len(spec.Stages) > 0 {
 			return nil, fmt.Errorf("quest %s has unsupported calendar conditions", spec.Codename)
 		}

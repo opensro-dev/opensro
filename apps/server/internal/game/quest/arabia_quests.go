@@ -35,9 +35,7 @@ QUEST_ENGLISH contract (scripts/content/arabia_quest_tables.py): the
 QNO_AR_001 to 004 chain, QNO_AR_019, QNO_AR_026 and the hunts
 QNO_AR_010 and QNO_AR_027 waited for that call (owner, 2026-11-26,
 #4134) and are in. The collects and deliveries (ITEM_QNO_AR_* quest items)
-live in arabia_quests_collect.go. QNO_AR_059 (its hunt names a kind
-no source carries) and QNO_AR_066/068 (target kinds no source places)
-stay out, recorded on #4134.
+live in arabia_quests_collect.go.
 
 The later questcontentsdata misspells four NPCs its own character table
 names: NPC_AR_FARMER_1..3 for NPC_AR_FARMER1..3 and NPC_AR_YAMAI for
@@ -46,6 +44,23 @@ each placed once by its npcpos). The specs use the character table's
 names: under the misspelling no NPC carries the marker and the GameWorld
 refuses the roster at boot (r204k). A defect in the source is fixed, not
 copied (owner, 2026-11-24).
+
+Two more of its defects are fixed the same way (#4134):
+
+  - From QNO_AR_091 on, every NPC_AR_SPECIAL_SOLDIER_n is one number too
+    low. The quests' own texts name the giver (SN_NN_*) and the NPC to
+    talk to (SN_CON_*), and each of those names belongs to the next
+    soldier in the character table: Mallarun is 12, not 11. The codes as
+    written also leave 11 without a placement and 16 without a quest.
+  - quest.txt spells three hunted kinds in a way no character row does:
+    MOB_AR_THIEF_BOSS (QNO_AR_059), MOB_AR_TELBASTA2_ARMOR (QNO_AR_066)
+    and MOB_AR_MAD_GENERAL_CLON (QNO_AR_068) are the character table's
+    MOB_ARABIA_THIEF_BOSS, MOB_AR_TELBASTA_2_ARMOR and
+    MOB_ARABIA_MAD_GENERAL_CLONE, the kinds the quest texts name.
+
+QNO_AR_059 hunts Kalia, whose lair a build carries only when its nest
+extraction does (scripts/content/arabia_import.py). The spec names her in
+RequiresMonster, so a build without her does not offer the quest.
 
 KindByte is 1, the authored policy of definitions.go (the tiger chain
 and the Blue Berserk quests): these quests complete at their NPC, not
@@ -107,9 +122,22 @@ func arabiaKill(code string, completions uint32, npc string, reward arabiaReward
 
 /*
 ================
+arabiaBossHunt
+
+One boss, once: offered only while the build ships the boss.
+================
+*/
+func arabiaBossHunt(code, npc string, reward arabiaReward, boss string) QuestSpec {
+	spec := arabiaKill(code, 1, npc, reward, arabiaHunt{symbol: "SN_CON_" + code + "_1", monsters: []string{boss}, count: 1})
+	spec.RequiresMonster = boss
+	return spec
+}
+
+/*
+================
 arabiaSpecs
 
-The 37 quests, in codename order: 15 talks and 22 hunts.
+The 38 quests, in codename order: 15 talks and 23 hunts.
 ================
 */
 func arabiaSpecs() []QuestSpec {
@@ -142,16 +170,17 @@ func arabiaSpecs() []QuestSpec {
 		arabiaKill("QNO_AR_052", 1, "NPC_AR_SPECIAL_SOLDIER_9", arabiaReward{562600, 468347116, 12807}, arabiaHunt{symbol: "SN_CON_QNO_AR_052_1", monsters: []string{"MOB_AR_BLACKROBBERARCHER_THIEF_CLONE"}, count: 580}, arabiaHunt{symbol: "SN_CON_QNO_AR_052_2", monsters: []string{"MOB_AR_BLACKROBBER_THIEF_CLONE"}, count: 580}),
 		arabiaTalk("QNO_AR_053", 1, "NPC_AR_SPECIAL_SOLDIER_9", "NPC_AR_SPECIAL_SOLDIER_10", arabiaReward{48500, 113834369, 3113}),
 		arabiaKill("QNO_AR_054", 1, "NPC_AR_SPECIAL_SOLDIER_10", arabiaReward{562600, 468347116, 12807}, arabiaHunt{symbol: "SN_CON_QNO_AR_054_1", monsters: []string{"MOB_AR_DARKKHEPRI_EVIL_CLONE2"}, count: 380}, arabiaHunt{symbol: "SN_CON_QNO_AR_054_2", monsters: []string{"MOB_AR_SNAKE_CLONE1"}, count: 380}, arabiaHunt{symbol: "SN_CON_QNO_AR_054_3", monsters: []string{"MOB_AR_KARMOS_CACTUS"}, count: 380}),
+		arabiaBossHunt("QNO_AR_059", "NPC_AR_SPECIAL_SOLDIER_10", arabiaReward{242500, 234173558, 6404}, "MOB_ARABIA_THIEF_BOSS"),
 		arabiaTalk("QNO_AR_060", 1, "NPC_AR_SPECIAL_SOLDIER_10", "NPC_AR_MAHMUD", arabiaReward{48500, 113834369, 3113}),
-		arabiaKill("QNO_AR_092", 1, "NPC_AR_SPECIAL_SOLDIER_12", arabiaReward{293400, 231196843, 6942}, arabiaHunt{symbol: "SN_CON_QNO_AR_092_1", monsters: []string{"MOB_AR_SABRA_STRANGE"}, count: 600}),
-		arabiaTalk("QNO_AR_093", 1, "NPC_AR_SPECIAL_SOLDIER_12", "NPC_AR_SPECIAL_SOLDIER_13", arabiaReward{48900, 57799210, 1735}),
-		arabiaKill("QNO_AR_094", 1, "NPC_AR_SPECIAL_SOLDIER_13", arabiaReward{295500, 159063428, 5160}, arabiaHunt{symbol: "SN_CON_QNO_AR_094_1", monsters: []string{"MOB_AR_WHITESPIDER_FALLINBLOOD_CLONE"}, count: 600}),
-		arabiaTalk("QNO_AR_096", 1, "NPC_AR_SPECIAL_SOLDIER_13", "NPC_AR_SPECIAL_SOLDIER_14", arabiaReward{49250, 238595142, 7740}),
-		arabiaKill("QNO_AR_097", 5, "NPC_AR_SPECIAL_SOLDIER_14", arabiaReward{300000, 184806947, 6998}, arabiaHunt{symbol: "SN_CON_QNO_AR_097_1", monsters: []string{"MOB_AR_FIRESPIRIT_CLONE"}, count: 300}, arabiaHunt{symbol: "SN_CON_QNO_AR_097_2", monsters: []string{"MOB_AR_FIRESPIRIT_DEMON_CLONE"}, count: 300}),
-		arabiaTalk("QNO_AR_098", 1, "NPC_AR_SPECIAL_SOLDIER_14", "NPC_AR_SPECIAL_INVESTIGATION_2", arabiaReward{50000, 254109552, 9623}),
+		arabiaKill("QNO_AR_092", 1, "NPC_AR_SPECIAL_SOLDIER_13", arabiaReward{293400, 231196843, 6942}, arabiaHunt{symbol: "SN_CON_QNO_AR_092_1", monsters: []string{"MOB_AR_SABRA_STRANGE"}, count: 600}),
+		arabiaTalk("QNO_AR_093", 1, "NPC_AR_SPECIAL_SOLDIER_13", "NPC_AR_SPECIAL_SOLDIER_14", arabiaReward{48900, 57799210, 1735}),
+		arabiaKill("QNO_AR_094", 1, "NPC_AR_SPECIAL_SOLDIER_14", arabiaReward{295500, 159063428, 5160}, arabiaHunt{symbol: "SN_CON_QNO_AR_094_1", monsters: []string{"MOB_AR_WHITESPIDER_FALLINBLOOD_CLONE"}, count: 600}),
+		arabiaTalk("QNO_AR_096", 1, "NPC_AR_SPECIAL_SOLDIER_14", "NPC_AR_SPECIAL_SOLDIER_15", arabiaReward{49250, 238595142, 7740}),
+		arabiaKill("QNO_AR_097", 5, "NPC_AR_SPECIAL_SOLDIER_15", arabiaReward{300000, 184806947, 6998}, arabiaHunt{symbol: "SN_CON_QNO_AR_097_1", monsters: []string{"MOB_AR_FIRESPIRIT_CLONE"}, count: 300}, arabiaHunt{symbol: "SN_CON_QNO_AR_097_2", monsters: []string{"MOB_AR_FIRESPIRIT_DEMON_CLONE"}, count: 300}),
+		arabiaTalk("QNO_AR_098", 1, "NPC_AR_SPECIAL_SOLDIER_15", "NPC_AR_SPECIAL_INVESTIGATION_2", arabiaReward{50000, 254109552, 9623}),
 		arabiaKill("QNO_AR_099", 1, "NPC_AR_SPECIAL_INVESTIGATION_2", arabiaReward{325000, 184806947, 6998}, arabiaHunt{symbol: "SN_CON_QNO_AR_099_1", monsters: []string{"MOB_AR_SNAKE_CLONE2"}, count: 650}),
-		arabiaKill("QNO_AR_102", 5, "NPC_AR_SPECIAL_SOLDIER_15", arabiaReward{352450, 99901355, 4087}, arabiaHunt{symbol: "SN_CON_QNO_AR_102_1", monsters: []string{"MOB_AR_CURSEFIRE_CLONE1"}, count: 350}, arabiaHunt{symbol: "SN_CON_QNO_AR_102_2", monsters: []string{"MOB_AR_CURSEBLOOD_CLONE1"}, count: 350}),
-		arabiaKill("QNO_AR_103", 5, "NPC_AR_SPECIAL_SOLDIER_15", arabiaReward{352450, 99901355, 4087}, arabiaHunt{symbol: "SN_CON_QNO_AR_103_1", monsters: []string{"MOB_AR_FLAME_WITCH_CLONE"}, count: 350}, arabiaHunt{symbol: "SN_CON_QNO_AR_103_2", monsters: []string{"MOB_AR_FLAME_WITCH_SUMMONER_CLONE"}, count: 350}),
+		arabiaKill("QNO_AR_102", 5, "NPC_AR_SPECIAL_SOLDIER_16", arabiaReward{352450, 99901355, 4087}, arabiaHunt{symbol: "SN_CON_QNO_AR_102_1", monsters: []string{"MOB_AR_CURSEFIRE_CLONE1"}, count: 350}, arabiaHunt{symbol: "SN_CON_QNO_AR_102_2", monsters: []string{"MOB_AR_CURSEBLOOD_CLONE1"}, count: 350}),
+		arabiaKill("QNO_AR_103", 5, "NPC_AR_SPECIAL_SOLDIER_16", arabiaReward{352450, 99901355, 4087}, arabiaHunt{symbol: "SN_CON_QNO_AR_103_1", monsters: []string{"MOB_AR_FLAME_WITCH_CLONE"}, count: 350}, arabiaHunt{symbol: "SN_CON_QNO_AR_103_2", monsters: []string{"MOB_AR_FLAME_WITCH_SUMMONER_CLONE"}, count: 350}),
 	}
 }
 
