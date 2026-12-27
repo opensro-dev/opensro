@@ -123,8 +123,8 @@ export interface CompactGuildView {
 	readonly grantOpen: boolean;
 	readonly grantRights: readonly number[];
 	readonly grantRows: ( capacity: number ) => readonly CompactGuildGrantRow[];
-	readonly grantCanPrevious: boolean;
-	readonly grantCanNext: boolean;
+	// Asked after grantRows, which sets how many rows a page holds.
+	readonly grantCanScroll: ( delta: number ) => boolean;
 	readonly authorityButton: number;
 	readonly authorityLabel: ( master: boolean ) => string;
 	readonly copy: ( key: string ) => string;
@@ -213,8 +213,8 @@ export function drawCompactGuildTab( paint: CompactGuildPaint, view: CompactGuil
 				} );
 			}
 		}
-		paint.button( "guild-grant-prev", "<", left, pagerY, 40, !view.grantCanPrevious );
-		paint.button( "guild-grant-next", ">", left + inner - 40, pagerY, 40, !view.grantCanNext );
+		paint.button( "guild-grant-prev", "<", left, pagerY, 40, !view.grantCanScroll( -1 ) );
+		paint.button( "guild-grant-next", ">", left + inner - 40, pagerY, 40, !view.grantCanScroll( 1 ) );
 		paint.command(
 			paint.at( grants, 4 ),
 			[ left, footerY, half - 2, 24 ],

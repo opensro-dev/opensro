@@ -18865,8 +18865,7 @@ Only the original modal policy retires controls outside the question.
 									grantOpen: grantPowerHud.isOpen(),
 									grantRights: GRANT_RIGHTS,
 									grantRows: capacity => grantPowerHud.visible( capacity ),
-									grantCanPrevious: grantPowerHud.canScroll( -1 ),
-									grantCanNext: grantPowerHud.canScroll( 1 ),
+									grantCanScroll: delta => grantPowerHud.canScroll( delta ),
 									authorityButton: GUILD_AUTHORITY_BUTTON,
 									authorityLabel,
 									copy: hudCopy

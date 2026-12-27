@@ -313,6 +313,30 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 
 /*
 ================
+Authority pager
+
+Five members fit the native panel but not this short one, so the first
+frame's pager must already count the rows that fit.
+================
+*/
+test("the authority panel's first frame offers its next page on a short screen", t => {
+	const f = uiFixture(), social = guildState();
+	t.after( () => f.dispose() );
+	social.guild.members.length = 6;
+	Object.assign( f.state.gameplay, { social } );
+	Object.assign( f.state, { width: 667, height: 320 } );
+	f.ui.step( f.state, 100 );
+	f.ui.event( { kind: "activate", id: "open-window:Guild" } );
+	f.ui.step( f.state, 200 );
+	f.ui.event( { kind: "activate", id: "guild-dialog:authority" } );
+	const { controls } = defined( f.ui.step( f.state, 300 ) );
+	assert.equal( controls.filter( control => /^guild-grant:\d+:1$/.test( control.id ) ).length, 3, "three rows fit" );
+	assert.equal( controls.find( control => control.id === "guild-grant-prev" )?.disabled, true );
+	assert.equal( controls.find( control => control.id === "guild-grant-next" )?.disabled, false );
+});
+
+/*
+================
 Community counters
 
 Measure the two runs above the first button at full capacity. Comparing
