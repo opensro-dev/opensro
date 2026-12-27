@@ -115,7 +115,10 @@ test( "transferred admission matches copying admission pixels through repeated r
 				row.b.pixels,
 				JSON.stringify( { cycle: row.cycle, cameraX: row.cameraX, clear: row.clear } )
 			);
-			assert.deepEqual( row.stats[0], row.stats[1] );
+			// How often a bundle was recorded is not compared: the draw revision
+			// that asks for it is one count for every renderer on the page.
+			const [copied, adopted] = row.stats.map( stats => ({ ...stats, bundleRecords: null }) );
+			assert.deepEqual( copied, adopted );
 		}
 		const first = result.rows[0];
 		assert.ok( first.a.pixels[(32 * 64 + 32) * 4] > 150, "oracle must contain the visible triangle" );

@@ -286,7 +286,7 @@ test( "the job alias window's frame and background leave no gap between them", {
 					const rgba = await render( [
 						...frameRing(
 							[ ox, oy, 297, 180 ],
-							FRAME,
+							frameParts().map( part => FRAME + part + ".texture" ),
 							frameParts().map( part => sizes[FRAME + part + ".texture"] ),
 							screen
 						),
