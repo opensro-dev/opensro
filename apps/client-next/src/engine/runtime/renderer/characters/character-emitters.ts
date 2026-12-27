@@ -324,11 +324,11 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	advanceGraphEmitter
 
 	Step a particle-graph emitter's GPU instance to the actor's time: a
-	fresh clock starts at graphStartTick, one far behind moves its start on
-	(graphSkippedTicks), and a step runs every frame, its ticks only when
-	one is due. B153A0 carries linked elements by the
+	fresh clock starts at graphStartTick, and a step runs every frame, its
+	ticks only when one is due. B153A0 carries linked elements by the
 	holder every draw: the step measures this frame's holder against the
 	graph's last tick on the GPU (particle-graph-shader.ts writeFollow).
+	A clock far behind moves its start on (graphSkippedTicks).
 	================
 	*/
 	function advanceGraphEmitter(
