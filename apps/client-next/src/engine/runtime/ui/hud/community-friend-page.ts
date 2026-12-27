@@ -29,9 +29,11 @@ type FriendRow = {
 
 const ROOT = "Media/";
 // The list shows eleven rows on a 23 pixel pitch beside a 224 pixel track.
-const FRIEND_VISIBLE_ROWS = 11;
+// The visible count and the track length are the drag's too (ui.ts), so they
+// are exported; the row step is drawing's own.
+export const FRIEND_VISIBLE_ROWS = 11;
+export const FRIEND_SCROLL_TRACK = 224;
 const FRIEND_ROW_STEP = 23;
-const FRIEND_SCROLL_TRACK = 224;
 
 /*
 ================
