@@ -67,8 +67,10 @@ func assertStarterEnds(t *testing.T, c *enterworld.Character, want time.Time) {
 }
 
 func TestANewCharacterStartsWithAWeekOfPremiumPlus(t *testing.T) {
-	rt, c, clock := starterCharacter(t)
+	rt, c, clock := familyRuntime(t)
+	rt.PremiumUpgrade = true
 	bag := len(c.MissionInventory)
+	rt.GrantStarterPremium(c)
 	assertStarterEnds(t, c, clock.Now().Add(starterWeek))
 	if len(c.TimedSkillJobs) != 1 || c.TimedSkillJobs[0].SkillID != familyPlusSkill ||
 		time.Duration(c.TimedSkillJobs[0].RemainingMs)*time.Millisecond != starterWeek {

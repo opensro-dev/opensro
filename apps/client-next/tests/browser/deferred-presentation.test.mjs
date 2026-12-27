@@ -102,6 +102,7 @@ test( "deferred presentation survives browser turns and submits the visible HUD 
 						},
 						undefined,
 						undefined,
+						undefined,
 						surface
 					);
 					const before = { submissions, browserTurns };
