@@ -9,15 +9,25 @@ the local player rides, its walk belongs to the gameplay owner and the
 mount's own row never moves; the dismount (0xB4B5 state 0) now puts that
 row at the rider's live pose, as native's one mover leaves it.
 
+Another player's ride is the other way round: its movement moves the
+mount's row, and the rider takes the mount's place when it steps down.
+
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { defined } from "../helpers/defined.mjs";
 const { createWorldCore } = await import( "../../src/engine/runtime/simulation/worker/session/world/core.ts" );
+const { createEntities } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"
+);
 const REGION = 0x5ca0;
 const PLAYER_GID = 7;
 const MOUNT_GID = 123;
+const OTHER_GID = 9;
+const DISTANCE = 100;
+const RIDE_MS = 5000;
 const START = { regionId: REGION, x: 100, y: 0, z: 100, angle: 0 };
 const END = { regionId: REGION, x: 300, y: 0, z: 140, angle: 0 };
 
@@ -172,4 +182,70 @@ test("a refused ride request leaves the ridden vehicle's row alone", () => {
 	core.receive( { opcode: 0xb4b5, payload: Buffer.from( [ 2, 5 ] ) }, 2000 );
 	assert.equal( mountState( flush( core, 2000 ) ), undefined );
 	core.dispose();
+});
+
+/*
+================
+otherRide
+
+The entity owner with another player (OTHER_GID) that mounted at START and
+rode DISTANCE along x, and what it takes to end the ride.
+================
+*/
+function otherRide() {
+	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
+	owner.bootstrap( {
+		protocolVersion: 3,
+		nativeResult: 1,
+		refObjSnapshot: [ { refObjId: 2183, kind: "cos", tidWord: 0x11c6 }, { refObjId: 1, kind: "npc" } ],
+		localPlayerEntry: { modelRef: 1933, startProfile: START }
+	} );
+	owner.receive( { opcode: 0x30d7, payload: mountSpawn() }, 0 );
+	const rider = Buffer.alloc( 49 );
+	mountSpawn().copy( rider, 0, 0, 46 );
+	rider.writeUInt32LE( 1, 0 );
+	rider.writeUInt32LE( OTHER_GID, 4 );
+	owner.receive( { opcode: 0x30d7, payload: rider }, 0 );
+	owner.receive( ride( OTHER_GID, true ), 0 );
+	const move = Buffer.alloc( 14 );
+	move.writeUInt32LE( OTHER_GID );
+	move[4] = 1;
+	move.writeUInt16LE( REGION, 5 );
+	move.writeInt16LE( START.x + DISTANCE, 7 );
+	move.writeInt16LE( START.z, 11 );
+	owner.receive( { opcode: 0xb738, payload: move }, 0 );
+	owner.step( RIDE_MS );
+	const mount = defined( owner.read( MOUNT_GID ) );
+	assert.ok( Math.abs( mount.x - START.x - DISTANCE ) < .5, `the ride went to ${mount.x}` );
+	assert.equal( defined( owner.read( OTHER_GID ) ).x, START.x, "the rider's own row did not move" );
+	return owner;
+}
+
+/*
+================
+assertStoodDown
+================
+*/
+function assertStoodDown( owner ) {
+	owner.step( RIDE_MS * 2 );
+	const rider = defined( owner.read( OTHER_GID ) );
+	assert.equal( rider.mountedOn, undefined );
+	assert.ok( Math.abs( rider.x - START.x - DISTANCE ) < .5, `the rider stands at ${rider.x}` );
+	assert.ok( !rider.moving && !rider.movementPath, "the rider stands still" );
+}
+
+test("another player's dismount leaves the rider where the ride ended", () => {
+	const owner = otherRide();
+	owner.receive( ride( OTHER_GID, false ), RIDE_MS );
+	assertStoodDown( owner );
+	owner.dispose();
+});
+
+test("a vehicle that vanishes under another player leaves the rider where it was", () => {
+	const owner = otherRide();
+	const despawn = Buffer.alloc( 4 );
+	despawn.writeUInt32LE( MOUNT_GID );
+	owner.receive( { opcode: 0x36ab, payload: despawn }, RIDE_MS );
+	assertStoodDown( owner );
+	owner.dispose();
 });
