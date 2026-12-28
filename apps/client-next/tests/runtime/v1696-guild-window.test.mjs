@@ -34,6 +34,9 @@ const PAGE_LAYOUTS = [ "guild_r_ko", "guild_w_ko", "cumunity_friend_ko", "commun
 	.map( name => "/assets/data/res-ui-v1696/" + name + ".json" );
 const SHELL_DRAG = "window-drag:v1696-guild";
 const STEPS = 80;
+const ABOUT_ID = "guild-tab:6";
+const GP_ID = "guild-tab:7";
+const MISSING_PLATE = /\/gil_(?:gp_)?explain_tab_/;
 
 /*
 ================
@@ -196,6 +199,7 @@ test("on: the friend, block and note pages share the shell", t => {
 	// page paints the same rows meanwhile, so a page is read only once
 	// the shell is up (the guild page above waits the same way).
 	let out = step( o => o.controls.some( c => c.id === "friend-row:9" ) && shell( o ) );
+	assert.ok( !out.controls.some( c => c.id === ABOUT_ID || c.id === GP_ID ), "no guild-only tabs over friends" );
 	const origin = control( out, SHELL_DRAG ).rect;
 	const rows = out.controls.filter( c => c.id.startsWith( "friend-row:" ) );
 	assert.equal( rows.length, 3, "three friends" );
@@ -282,6 +286,29 @@ test("on: the icon tabs and side buttons name themselves in a tooltip", t => {
 		const over = glyphs.filter( q => q.rect[0] >= x && q.rect[0] < x + w && q.rect[1] >= y && q.rect[1] < y + h );
 		assert.equal( over.length, 0, tab.id );
 	}
+});
+
+test("on: the two missing guild plates use labelled tabs with a visible selection", t => {
+	const { f, step, shell } = open( t, true );
+	step( shell );
+	for ( const id of [ ABOUT_ID, GP_ID ] ) {
+		f.ui.event( { kind: "activate", id } );
+		const out = step( o => shell( o ) && control( o, id ).selected );
+		for ( const tab of [ ABOUT_ID, GP_ID ] ) {
+			const c = control( out, tab );
+			const face = tab === id ? "com_long_tab_on.texture" : "com_long_tab_off.texture";
+			assert.equal( !!c.selected, tab === id );
+			assert.ok( c.helpText );
+			assert.ok(
+				f.scenes.at( -1 ).quads.some( q =>
+					q.texture.endsWith( face ) && q.rect[0] === c.rect[0] && q.rect[1] === c.rect[1]
+				),
+				face
+			);
+		}
+		assert.ok( f.hasText( "About" ) && f.hasText( "GP log" ) );
+	}
+	assert.ok( !f.requested.some( path => MISSING_PLATE.test( path ) ) );
 });
 
 test("on: the About page stands on the shell's explain tab and its editor sends the edit", t => {

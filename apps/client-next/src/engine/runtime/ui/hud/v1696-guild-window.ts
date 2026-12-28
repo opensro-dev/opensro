@@ -56,10 +56,6 @@ const GRANT_ROWS = [
 	"47/1000/1107",
 	"47/1000/1108"
 ] as const;
-const GUILD_TABS = [ [ "72", "UIIT_STT_GUILD_INFO" ], [ "73", "UIIT_CTL_GUILD_RESPECT" ], [
-	"74",
-	"UIIT_CTL_WARSIT_WARSITUATION"
-] ] as const;
 const HEADERS = [ "47/400", "47/401", "47/402", "47/403", "47/404", "47/405" ] as const;
 const NAME_KEYS = [ "UIIT_STT_GUILDSMAN", "UIIT_STT_TITLE", "UIIT_STT_GUILD_POSITION" ] as const;
 const ROLE_KEYS: Readonly<Record<number, string>> = {
@@ -104,6 +100,17 @@ const NOTE_TAB = 5;
 // ids continue the v1.150 set above.
 const ABOUT_TAB = 6;
 const GP_TAB = 7;
+// Port-only, later-native skin. guild_ko names two plates missing from
+// v1.696 Media.pk2. Use its blank 72x24 tab at the authored position,
+// with short captions and the original full hover text.
+const BLANK_TAB = "interface/ifcommon/com_long_tab_off.ddj";
+const GUILD_TABS = [
+	[ "72", 0, "UIIT_STT_GUILD_INFO", "" ],
+	[ "73", RELATION_TAB, "UIIT_CTL_GUILD_RESPECT", "" ],
+	[ "74", WAR_TAB, "UIIT_CTL_WARSIT_WARSITUATION", "" ],
+	[ "178", ABOUT_TAB, "UIIT_PAG_GUILD_INTRODUCE", "About" ],
+	[ "179", GP_TAB, "UIIT_STT_GUILD_GP_HISTORY", "GP log" ]
+] as const;
 // One drawn history or About line (the notice board's line height).
 const PAGE_LINE_HEIGHT = 16;
 // The authority button reads "grant" for the master and "confirm" for the rest (v1.150 authorityLabel).
@@ -222,6 +229,30 @@ function sideButton( view: GuildView, key: string, id: string, label: string ) {
 
 /*
 ================
+isCommunityTab
+================
+*/
+function isCommunityTab( tab: number ) {
+	return tab >= FRIEND_TAB && tab <= NOTE_TAB;
+}
+
+/*
+================
+drawShell
+
+Paint the two replacement captions over their plates on every guild page.
+================
+*/
+function drawShell( view: GuildView ) {
+	view.window.draw( view.frame, view.origin[0], view.origin[1] );
+	if ( isCommunityTab( view.input.tab ) ) return;
+	for ( const [key, , , label] of GUILD_TABS ) {
+		if ( label ) caption( view, key, label );
+	}
+}
+
+/*
+================
 configureShell
 ================
 */
@@ -229,7 +260,7 @@ function configureShell( view: GuildView ) {
 	const win = view.window, input = view.input;
 	// The community group is the friend, block and note tabs only; the
 	// About and GP tabs (6, 7) stay in the guild group.
-	const communityGroup = input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB;
+	const communityGroup = isCommunityTab( input.tab );
 	const title = communityGroup ?
 		view.frame.hud?.root.GDR_COMMUNITY?.text ?? "UIIT_CTL_FRIEND" :
 		GUILD_CAPTION;
@@ -237,22 +268,10 @@ function configureShell( view: GuildView ) {
 	// The storage plate (180) stays hidden: the port's guild storage
 	// opens from its own panel, not this shell.
 	win.hide( "180" );
-	for ( const [index, [key, text]] of GUILD_TABS.entries() ) {
-		win.show( key );
-		win.setChecked( key, input.tab === index );
-		win.setId( key, "guild-tab:" + index );
-		win.setLabel( key, input.copy( text ) );
-		win.setHelp( key, input.copy( text ) );
-	}
-	// The shell's own About and GP plates (178, 179), hidden until now:
-	// the About Guild page and the GP usage history (#3917).
-	for (
-		const [key, tab, text] of [
-			[ "178", ABOUT_TAB, "UIIT_PAG_GUILD_INTRODUCE" ],
-			[ "179", GP_TAB, "UIIT_STT_GUILD_GP_HISTORY" ]
-		] as const
-	) {
-		win.show( key );
+	for ( const [key, tab, text, label] of GUILD_TABS ) {
+		win.show( key, !communityGroup );
+		if ( communityGroup ) continue;
+		if ( label ) win.setImage( key, BLANK_TAB );
 		win.setChecked( key, input.tab === tab );
 		win.setId( key, "guild-tab:" + tab );
 		win.setLabel( key, input.copy( text ) );
@@ -768,12 +787,12 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	for ( const name of PAGE_LAYOUTS ) input.windows.layout( name );
 	const relations = input.tab === RELATION_TAB || input.tab === WAR_TAB;
 	const page = relations ? input.windows.window( input.tab === RELATION_TAB ? "guild_r_ko" : "guild_w_ko" ) : null;
-	const community = input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB ?
+	const community = isCommunityTab( input.tab ) ?
 		input.windows.window( "cumunity_friend_ko" ) :
 		null;
 	const block = input.tab === BLOCK_TAB ? input.windows.window( "community_cut_ko" ) : null;
 	const mail = input.tab === NOTE_TAB ? input.windows.window( "community_note_mailbox" ) : null;
-	const loading = relations && !page || input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB && !community ||
+	const loading = relations && !page || isCommunityTab( input.tab ) && !community ||
 		input.tab === BLOCK_TAB && !block || input.tab === NOTE_TAB && !mail;
 	const rect = input.windows.place( frame, "v1696-guild", window.layout );
 	// The About and GP pages belong to a guild; without one they read
@@ -785,20 +804,18 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	configureShell( view );
 	if ( loading ) {
 		window.hide( "47" );
-		if ( input.tab >= FRIEND_TAB ) { for ( const [key] of GUILD_TABS ) window.hide( key ); }
-		window.draw( frame, rect[0], rect[1] );
+		drawShell( view );
 		return { ...fallback, drawn: true, rect };
 	}
 	if ( community ) {
 		window.hide( "47" );
-		for ( const [key] of GUILD_TABS ) window.hide( key );
-		window.draw( frame, rect[0], rect[1] );
+		drawShell( view );
 		const result = drawV1696Community( frame, community, block, mail, rect, window.layout.root.rect, input );
 		return { ...fallback, ...result, drawn: true, rect };
 	}
 	if ( page ) {
 		window.hide( "47" );
-		window.draw( frame, rect[0], rect[1] );
+		drawShell( view );
 		drawV1696GuildRelations( frame, page, rect, window.layout.root.rect, input, input.tab );
 		return { ...fallback, drawn: true, rect };
 	}
@@ -816,7 +833,7 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	const foregroundQuads = frame.quads.splice( quadStart );
 	const foregroundPaths = frame.paths.splice( pathStart );
 	const foregroundControls = frame.controls.splice( controlStart );
-	window.draw( frame, rect[0], rect[1] );
+	drawShell( view );
 	frame.quads.push( ...foregroundQuads );
 	frame.paths.push( ...foregroundPaths );
 	frame.controls.push( ...foregroundControls );
