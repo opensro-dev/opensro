@@ -30,9 +30,9 @@ export const MALL_PAGE_SIZE_LIMIT = 10;
 export const MALL_SILK_BACKDROP = [ 0, 0, 0, 1 ] as const;
 // The phone mall's goods page, port-only: below the action row stand the
 // search field, the tabs, the product cards and the pager.
-const COMPACT_MALL_MARGIN = 8;
-const COMPACT_MALL_GAP = 4;
-const COMPACT_MALL_BROWSE_TOP = 124;
+export const COMPACT_MALL_MARGIN = 8;
+export const COMPACT_MALL_GAP = 4;
+export const COMPACT_MALL_BROWSE_TOP = 124;
 const COMPACT_MALL_SEARCH_HEIGHT = 32;
 const COMPACT_MALL_SEARCH_PITCH = 36;
 const COMPACT_MALL_TAB_PITCH = 28;
@@ -40,10 +40,10 @@ const COMPACT_MALL_TAB_WIDTH = 140;
 // A tab's caption stands this far in from either side.
 const COMPACT_MALL_TAB_INSET = 4;
 const COMPACT_MALL_CARD_WIDTH = 240;
-const COMPACT_MALL_CARD_PITCH = 112;
+export const COMPACT_MALL_CARD_PITCH = 112;
 // A card as drawn: its pitch less the gap under it.
-const COMPACT_MALL_CARD_HEIGHT = 108;
-const COMPACT_MALL_PAGER_SIZE = 40;
+export const COMPACT_MALL_CARD_HEIGHT = 108;
+export const COMPACT_MALL_PAGER_SIZE = 40;
 // The page count's room between the pager's buttons, beside the search.
 const COMPACT_MALL_PAGE_COUNT_WIDTH = 48;
 const COMPACT_MALL_CARDS = 6;
