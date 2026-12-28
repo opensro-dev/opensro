@@ -29,6 +29,36 @@ import (
 
 /*
 ================
+groundRevisionLocked
+
+The ground plane's live revision, zero while no registry is attached.
+Caller holds s.mu.
+================
+*/
+func (s *Store) groundRevisionLocked() uint64 {
+	if s.ground.source == nil {
+		return 0
+	}
+	return s.ground.source.Revision()
+}
+
+/*
+================
+groundWaitsLocked
+
+Whether the ground moved since its last committed write, or none is
+recorded. Caller holds s.mu.
+================
+*/
+func (s *Store) groundWaitsLocked() bool {
+	if s.ground.source == nil {
+		return false
+	}
+	return !s.ground.revisionRecorded || s.ground.source.Revision() != s.ground.committedRev
+}
+
+/*
+================
 takeGroundChangesLocked
 
 The ground rows this commit must write, or nil when the revision has
@@ -38,10 +68,7 @@ reports. Caller holds s.mu.
 ================
 */
 func (s *Store) takeGroundChangesLocked() *domain.GroundChanges {
-	if s.ground.source == nil {
-		return nil
-	}
-	if s.ground.revisionRecorded && s.ground.source.Revision() == s.ground.committedRev {
+	if !s.groundWaitsLocked() {
 		return nil
 	}
 	changes := s.ground.source.Changes()
