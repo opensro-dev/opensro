@@ -38,7 +38,7 @@ import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ri
 import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 
-export { beginWindow, endWindow, unloadedImages } from "./admission";
+export { beginWindow, endWindow, modalWindow, unloadedImages } from "./admission";
 export { EDIT_CARET_WIDTH, textBoard, textEdit } from "./text-edit";
 export { tickBox } from "./tick-box";
 export { paintScrollbarOp, paintWindowOp, paintWindowOps } from "./window-ops";

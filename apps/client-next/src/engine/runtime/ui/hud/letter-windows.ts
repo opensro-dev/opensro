@@ -166,6 +166,7 @@ export interface LetterPaint {
 		source?: UiRect
 	): void;
 	simpleMessageBox( frame: UiAuthoredFrame, box: LetterMessageBox ): void;
+	modalWindow( frame: UiAuthoredFrame, name: string, paint: () => void ): void;
 }
 
 /*
@@ -489,24 +490,14 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 		================
 		*/
 	function dialogBox( drawFrame: UiAuthoredFrame ) {
-		const { full, blocks } = drawFrame;
-		const beginWindow = () => frameDraw.beginWindow( drawFrame );
-		const endWindow = ( mark: readonly [number, number, number, number], owner = "primary", source?: UiRect ) =>
-			frameDraw.endWindow( drawFrame, mark, owner, source );
-		const simpleMessageBox = ( box: LetterMessageBox ) => frameDraw.simpleMessageBox( drawFrame, box );
-		const mark = beginWindow();
-		if ( !drawFrame.gameWindows ) {
-			drawFrame.controls = [];
-			blocks.push( full );
-		}
-		simpleMessageBox( {
-			title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-			lines: [ hudCopy( "UIIT_MSG_LETTER_LETTERDELETE" ) ],
-			yes: "letter-delete-ok",
-			no: "letter-delete-cancel"
+		frameDraw.modalWindow( drawFrame, "letter", () => {
+			frameDraw.simpleMessageBox( drawFrame, {
+				title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+				lines: [ hudCopy( "UIIT_MSG_LETTER_LETTERDELETE" ) ],
+				yes: "letter-delete-ok",
+				no: "letter-delete-cancel"
+			} );
 		} );
-		endWindow( drawFrame.gameWindows ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:letter" );
-		if ( !drawFrame.gameWindows ) blocks.push( full );
 	}
 
 	return { pickerList, childWindow, dialogBox };

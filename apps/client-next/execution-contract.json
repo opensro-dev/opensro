@@ -922,7 +922,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/admission.ts",
-			"functions": ["beginWindow", "endWindow", "unloadedImages"]
+			"functions": ["beginWindow", "endWindow", "modalWindow", "unloadedImages"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/admission.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["callback:modalWindow:2"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
@@ -10678,8 +10683,15 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.modalWindow",
+			"function": "dialogBox",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.modalWindow, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
 			"expression": "frameDraw.simpleMessageBox",
-			"function": "simpleMessageBox",
+			"function": "callback:modalWindow:2",
 			"kind": "callback",
 			"reason": "letter-windows.ts calls frameDraw.simpleMessageBox, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
 		},
