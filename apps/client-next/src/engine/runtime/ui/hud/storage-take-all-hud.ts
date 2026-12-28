@@ -20,7 +20,7 @@ import { storageRow } from "@/engine/foundation/gameplay/storage-transfer";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { GameplayCommand, GameplayState, InventorySortContainer } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import type { UiFrame } from "../frame/frame-contract";
+import type { AuthoredArtPaint, UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
 
 // Port-only, not native (SRO_INVENTORY_SORT): the target
 // window's dark "D" button (16x16, the close button's size) in its three
@@ -372,12 +372,12 @@ The shared sort control stays disabled during bulk transfers.
 ================
 */
 export function drawContainerSort(
-	frame: UiFrame,
+	frame: UiAuthoredFrame,
+	draw: Pick<AuthoredArtPaint, "image">,
 	game: GameplayState | null | undefined,
 	container: InventorySortContainer,
 	closeX: number,
-	closeY: number,
-	image: ( rect: UiRect, path: string ) => void
+	closeY: number
 ) {
 	const { hover, pressed, paths, controls, blocks, resources } = frame;
 	if ( !game?.inventorySort ) return;
@@ -393,7 +393,7 @@ export function drawContainerSort(
 		];
 	paths.push( ...INVENTORY_SORT_FACES );
 	const drawn = resources.has( face ) ? face : INVENTORY_SORT_FACES[0];
-	if ( resources.has( drawn ) ) image( r, drawn );
+	if ( resources.has( drawn ) ) draw.image( frame, { r, path: drawn } );
 	blocks.push( r );
 	controls.push( {
 		id,

@@ -13,9 +13,9 @@ import type { UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { GuildMember, GuildWar } from "@/engine/foundation/gameplay/social";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
-import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import { authoredClientRect, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 type Color = readonly [number, number, number, number];
 type RankedMember = GuildMember & { readonly rank: number; };
@@ -30,21 +30,10 @@ The frame's own drawing steps, lent by ui.ts: the authored page, its
 controls and the four authored steps these two pages draw with.
 ================
 */
-export interface WarPagePaint {
-	readonly frame: UiAuthoredFrame;
-	authoredText( node: AuthoredControl, ox: number, oy: number, value: string, fit?: boolean ): void;
-	authoredImage( node: AuthoredControl, ox: number, oy: number, path?: string ): void;
-	authoredLabeledButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		caption: string,
-		disabled?: boolean
-	): void;
-	nativePage( layout: AuthoredLayout, ox: number, oy: number, exclude?: readonly number[] ): void;
-	authoredClientRect( node: AuthoredControl, ox: number, oy: number ): UiRect;
-}
+export type WarPagePaint = Pick<
+	AuthoredControlPaint,
+	"authoredText" | "authoredImage" | "authoredLabeledButton" | "nativePage"
+>;
 
 /*
 ================
@@ -81,24 +70,24 @@ score page (the selected war's terms and the three top contributors),
 with the list's bar skin and scroll bars.
 ================
 */
-export function drawWarPage( paint: WarPagePaint, view: WarPageView ) {
-	const { frame } = paint, { scores, x: gx, y: gy, page, slot, rows, selected: selectedId, copy } = view;
+export function drawWarPage( frame: UiAuthoredFrame, draw: WarPagePaint, view: WarPageView ) {
+	const { scores, x: gx, y: gy, page, slot, rows, selected: selectedId, copy } = view;
 	const state = { selected: selectedId, offset: view.offset, contributionOffset: view.contributionOffset };
 	const selected = rows.find( row => row.id === state.selected );
 	const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!;
 	const put = ( id: number, value: string ) => {
 		// Inference: keep localized Guild detail ink inside its authored field;
 		// overflowing it can cover another pane or value.
-		if ( at( id ) ) paint.authoredText( at( id ), gx, gy, value, true );
+		if ( at( id ) ) draw.authoredText( frame, { node: at( id ), ox: gx, oy: gy, value, clipToControl: true } );
 	};
-	paint.nativePage(
-		page,
-		gx,
-		gy,
-		scores ?
+	draw.nativePage( frame, {
+		layout: page,
+		px: gx,
+		py: gy,
+		exclude: scores ?
 			[ 12, 30, 60, 61, 62, 90, 91, 92, 93, 100, 101, 102, 108 ] :
 			[ 12, 13, 14, 15, 16, 22, 33, 34, 51, 52 ]
-	);
+	} );
 	const count = scores ? 6 : 9, first = Math.min( state.offset, Math.max( 0, rows.length - count ) );
 	for ( let i = 0; i < count; i++ ) {
 		const row = rows[first + i],
@@ -124,7 +113,7 @@ export function drawWarPage( paint: WarPagePaint, view: WarPageView ) {
 			frame.quads.push(
 				...frame.text.quads(
 					row.name,
-					name ? paint.authoredClientRect( name, r[0], r[1] ) : [ r[0] + 6, r[1] + 7, r[2] - 12, 14 ],
+					name ? authoredClientRect( name, r[0], r[1] ) : [ r[0] + 6, r[1] + 7, r[2] - 12, 14 ],
 					r,
 					frame.white as Color,
 					{ overflow: "clip" }
@@ -156,38 +145,51 @@ export function drawWarPage( paint: WarPagePaint, view: WarPageView ) {
 	if ( !scores ) {
 		for ( const id of selected ? [ 12, 13, 14, 15 ] : [ 12 ] ) put( id, copy( at( id ).text ) );
 		if ( selected ) {
-			paint.authoredImage( at( 16 ), gx, gy );
+			draw.authoredImage( frame, { node: at( 16 ), ox: gx, oy: gy } );
 			put( 17, selected.name );
 			for ( const id of [ 20, 21 ] ) put( id, copy( "UIIT_CTL_GUILD_DONOTKNOW" ) );
 		} else put( 22, copy( at( 22 ).text ) );
 		for ( const id of [ 33, 34 ] ) {
-			paint.authoredLabeledButton( at( id ), gx, gy, "war-sort:" + id, copy( at( id ).text ) );
+			draw.authoredLabeledButton( frame, {
+				node: at( id ),
+				ox: gx,
+				oy: gy,
+				id: "war-sort:" + id,
+				caption: copy( at( id ).text )
+			} );
 		}
-		paint.authoredLabeledButton( at( 51 ), gx, gy, "war-declare", copy( at( 51 ).text ), !view.master );
-		paint.authoredLabeledButton(
-			at( 52 ),
-			gx,
-			gy,
-			"war-surrender",
-			copy( at( 52 ).text ),
-			!view.master || !selected || !!selected.ending
-		);
+		draw.authoredLabeledButton( frame, {
+			node: at( 51 ),
+			ox: gx,
+			oy: gy,
+			id: "war-declare",
+			caption: copy( at( 51 ).text ),
+			disabled: !view.master
+		} );
+		draw.authoredLabeledButton( frame, {
+			node: at( 52 ),
+			ox: gx,
+			oy: gy,
+			id: "war-surrender",
+			caption: copy( at( 52 ).text ),
+			disabled: !view.master || !selected || !!selected.ending
+		} );
 		return;
 	}
 	for ( const id of [ 30, 60, 61, 62 ] ) {
-		paint.authoredLabeledButton(
-			at( id ),
-			gx,
-			gy,
-			id === 30 ? "war-sort" : "war-contribution-sort:" + id,
-			copy( at( id ).text )
-		);
+		draw.authoredLabeledButton( frame, {
+			node: at( id ),
+			ox: gx,
+			oy: gy,
+			id: id === 30 ? "war-sort" : "war-contribution-sort:" + id,
+			caption: copy( at( id ).text )
+		} );
 	}
 	for ( const id of selected ? [ 90, 91, 92, 93, 100, 101, 102 ] : [ 90 ] ) {
 		put( id, copy( at( id ).text ) );
 	}
 	if ( selected ) {
-		paint.authoredImage( at( 12 ), gx, gy );
+		draw.authoredImage( frame, { node: at( 12 ), ox: gx, oy: gy } );
 		put( 95, selected.name );
 		put( 96, String( selected.localScore ) );
 		put( 97, String( selected.enemyScore ) );

@@ -12,7 +12,7 @@ whether it stays open.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "@/engine/foundation/gameplay/guild-introduce";
-import type { TextBoard, UiAuthoredFrame } from "../frame/frame-contract";
+import type { TextBoard, UiAuthoredFrame, WindowPaint } from "../frame/frame-contract";
 import type { V1696Windows } from "./v1696-windows";
 
 const TEXT_ID = "guild-introduce-text";
@@ -26,10 +26,8 @@ ui.ts.
 ================
 */
 export interface GuildIntroducePaint {
-	readonly frame: UiAuthoredFrame;
-	closeButton( x: number, y: number, id: string ): void;
-	textBoard( board: TextBoard ): void;
-	copy( key: string ): string;
+	closeButton: WindowPaint["closeButton"];
+	textBoard( frame: UiAuthoredFrame, board: TextBoard ): void;
 }
 
 /*
@@ -61,21 +59,24 @@ the tip and the confirm caption, then the board with its text, selection
 and caret. The editor closes when the guild is gone.
 ================
 */
-export function drawGuildIntroduce( paint: GuildIntroducePaint, view: GuildIntroduceView ): boolean {
+export function drawGuildIntroduce(
+	frame: UiAuthoredFrame,
+	draw: GuildIntroducePaint,
+	view: GuildIntroduceView
+): boolean {
 	if ( !view.open ) return false;
 	// The editor belongs to a guild: leaving or losing it closes the editor
 	// with the window.
 	if ( !view.hasGuild ) return false;
 	const win = view.windows.window( "guild_intro" );
 	if ( !win ) return true;
-	const frame = paint.frame,
-		placed = view.windows.place( frame, "guild-introduce", win.layout ),
+	const placed = view.windows.place( frame, "guild-introduce", win.layout ),
 		root = win.layout.root,
 		at = ( key: string ): UiRect => {
 			const r = win.control( key )!.rect;
 			return [ placed[0] + r[0] - root.rect[0], placed[1] + r[1] - root.rect[1], r[2], r[3] ];
 		};
-	win.setText( root.key, paint.copy( "UIIT_PAG_GUILD_INTRODUCE" ) );
+	win.setText( root.key, frame.copy( "UIIT_PAG_GUILD_INTRODUCE" ) );
 	win.setId( "1228", "guild-introduce-confirm" );
 	win.setStates( "1228", {
 		focus: frame.hover === "guild-introduce-confirm",
@@ -84,7 +85,7 @@ export function drawGuildIntroduce( paint: GuildIntroducePaint, view: GuildIntro
 	const count = introduceCharCount( view.draft );
 	win.setText(
 		"1216",
-		paint.copy( "UIIT_STT_GUILD_INTRODUCE_LIMIT" )
+		frame.copy( "UIIT_STT_GUILD_INTRODUCE_LIMIT" )
 			.replace( "%d", String( count ) )
 			.replace( "%d", String( GUILD_INTRODUCE_MAX_CHARS ) )
 	);
@@ -92,21 +93,21 @@ export function drawGuildIntroduce( paint: GuildIntroducePaint, view: GuildIntro
 	const tip = at( "1214" ), edit = at( "1215" ), confirm = at( "1228" );
 	frame.quads.push(
 		...frame.text.quads(
-			paint.copy( "UIIT_STT_GUILD_INTRODUCE_TIP" ),
+			frame.copy( "UIIT_STT_GUILD_INTRODUCE_TIP" ),
 			tip,
 			tip,
 			frame.white,
 			{ vAlign: 0, overflow: "clip" }
 		),
 		...frame.text.quads(
-			paint.copy( "UIIT_CTL_CONFIRM" ),
+			frame.copy( "UIIT_CTL_CONFIRM" ),
 			confirm,
 			confirm,
 			frame.white,
 			{ hAlign: 1, vAlign: 1, overflow: "clip" }
 		)
 	);
-	paint.textBoard( {
+	draw.textBoard( frame, {
 		r: edit,
 		id: TEXT_ID,
 		label: "About Guild",
@@ -116,6 +117,6 @@ export function drawGuildIntroduce( paint: GuildIntroducePaint, view: GuildIntro
 		selection: view.selection,
 		caretVisible: view.caretVisible
 	} );
-	paint.closeButton( placed[0] + placed[2] - 19, placed[1] + 2, "guild-introduce-close" );
+	draw.closeButton( frame, placed[0] + placed[2] - 19, placed[1] + 2, "guild-introduce-close" );
 	return true;
 }

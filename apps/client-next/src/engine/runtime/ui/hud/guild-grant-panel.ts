@@ -14,7 +14,7 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 type Color = UiQuad["color"];
 
@@ -33,21 +33,10 @@ The frame's own drawing steps, lent by ui.ts: the authored page, its
 controls and the authored nodes and picture this panel draws.
 ================
 */
-export interface GuildGrantPaint {
-	readonly frame: UiAuthoredFrame;
-	authoredText( node: AuthoredControl, ox: number, oy: number, value: string, fit?: boolean ): void;
-	authoredImage( node: AuthoredControl, ox: number, oy: number, path?: string ): void;
-	authoredLabeledButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		caption: string,
-		disabled?: boolean
-	): void;
-	nativePage( layout: AuthoredLayout, ox: number, oy: number, exclude?: readonly number[] ): void;
-	image( r: UiRect, path: string, color?: Color ): void;
-}
+export type GuildGrantPaint = Pick<
+	AuthoredControlPaint,
+	"authoredText" | "authoredImage" | "authoredLabeledButton" | "nativePage" | "image"
+>;
 
 /*
 ================
@@ -90,14 +79,14 @@ The grant panel: the title, the five row bars, each member's name and
 checkbox columns, and the OK (disabled without the right) and Cancel.
 ================
 */
-export function drawGuildGrantPanel( paint: GuildGrantPaint, view: GuildGrantView ) {
-	const frame = paint.frame, { page, slot, x: ox, y: oy, editable, rows, rowCount, rights, copy } = view;
+export function drawGuildGrantPanel( frame: UiAuthoredFrame, draw: GuildGrantPaint, view: GuildGrantView ) {
+	const { page, slot, x: ox, y: oy, editable, rows, rowCount, rights, copy } = view;
 	const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
 		slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!,
 		list = at( 6 );
-	paint.nativePage( page, ox, oy, [ 4, 5 ] );
-	paint.authoredImage( at( 11 ), ox, oy );
-	paint.authoredText( at( 11 ), ox, oy, copy( at( 11 ).text ) );
+	draw.nativePage( frame, { layout: page, px: ox, py: oy, exclude: [ 4, 5 ] } );
+	draw.authoredImage( frame, { node: at( 11 ), ox, oy } );
+	draw.authoredText( frame, { node: at( 11 ), ox, oy, value: copy( at( 11 ).text ) } );
 	for ( let i = 0; i < rowCount; i++ ) {
 		const bar = barChrome(
 			[ ox + list.rect[0], oy + list.rect[1] + i * GRANT_ROW_STEP, GRANT_ROW_WIDTH, GRANT_ROW_HEIGHT ],
@@ -110,12 +99,14 @@ export function drawGuildGrantPanel( paint: GuildGrantPaint, view: GuildGrantVie
 	}
 	rows.forEach( ( { row, mask }, i ) => {
 		const rx = ox + list.rect[0], ry = oy + list.rect[1] + i * GRANT_ROW_STEP;
-		paint.authoredText( slotAt( 10 ), rx, ry, row.name );
+		draw.authoredText( frame, { node: slotAt( 10 ), ox: rx, oy: ry, value: row.name } );
 		rights.forEach( ( right, column ) => {
 			const box = slotAt( 11 + column ), boxRect = authoredRect( box, rx, ry );
 			// ifcheckbox owns the mark; com_checkbutton02 has no _on sibling.
-			paint.authoredImage( box, rx, ry );
-			if ( mask & right ) paint.image( [ boxRect[0], boxRect[1], 16, 16 ], tickBoxArt( "check", true ) );
+			draw.authoredImage( frame, { node: box, ox: rx, oy: ry } );
+			if ( mask & right ) {
+				draw.image( frame, { r: [ boxRect[0], boxRect[1], 16, 16 ], path: tickBoxArt( "check", true ) } );
+			}
 			frame.controls.push( {
 				id: "guild-grant:" + row.id + ":" + right,
 				label: copy( at( 12 + column ).text ),
@@ -126,6 +117,19 @@ export function drawGuildGrantPanel( paint: GuildGrantPaint, view: GuildGrantVie
 			} );
 		} );
 	} );
-	paint.authoredLabeledButton( at( 4 ), ox, oy, "guild-grant-ok", copy( at( 4 ).text ), !editable );
-	paint.authoredLabeledButton( at( 5 ), ox, oy, "guild-grant-cancel", copy( at( 5 ).text ) );
+	draw.authoredLabeledButton( frame, {
+		node: at( 4 ),
+		ox,
+		oy,
+		id: "guild-grant-ok",
+		caption: copy( at( 4 ).text ),
+		disabled: !editable
+	} );
+	draw.authoredLabeledButton( frame, {
+		node: at( 5 ),
+		ox,
+		oy,
+		id: "guild-grant-cancel",
+		caption: copy( at( 5 ).text )
+	} );
 }

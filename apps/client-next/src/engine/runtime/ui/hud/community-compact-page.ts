@@ -27,9 +27,10 @@ import {
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
-import type { CloseControlId, HudData, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawCompactFriends } from "./community-compact-friends";
 import { drawCompactGuildTab, type CompactGuildGrantRow } from "./community-compact-guild-tab";
+import type { HudDrawPrimitives } from "./hud-draw";
 import type { LetterHudCompact } from "./letter-hud";
 import type { LetterHudPaint } from "./letter-windows";
 
@@ -66,44 +67,23 @@ button, the frame and its tab bar, an authored node and the guild notice
 panel.
 ================
 */
-export interface CompactPagePaint {
-	image( r: UiRect, path: string, color?: Color ): void;
-	rect( r: UiRect, color: Color ): void;
-	button(
-		id: string,
-		caption: string,
-		x: number,
-		y: number,
-		width?: number,
-		disabled?: boolean,
-		selected?: boolean,
-		clientTop?: number
-	): void;
-	nativeFrame(
-		node: AuthoredControl,
-		px: number,
-		py: number,
-		caption: string,
-		closeId: CloseControlId
-	): void;
-	nativeTab(
-		id: string,
-		caption: string,
-		r: UiRect,
-		selected: boolean,
-		style: { family: string; disabled?: boolean; busy?: boolean; client?: UiRect; }
-	): void;
-	authoredImage( node: AuthoredControl, ox: number, oy: number, path?: string ): void;
-	authoredButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		label: string,
-		disabled?: boolean
-	): void;
-	noticePanel( x: number, y: number, width: number, height: number ): void;
-}
+export type CompactPagePaint =
+	& Pick<
+		HudDrawPrimitives,
+		"image" | "rect" | "button" | "nativeFrame" | "authoredImage" | "authoredButton"
+	>
+	& {
+		nativeTab(
+			frame: UiAuthoredFrame,
+			spec: {
+				id: string;
+				caption: string;
+				r: UiRect;
+				selected: boolean;
+				style: { family: string; disabled?: boolean; client?: UiRect; };
+			}
+		): void;
+	};
 
 /*
 ================
@@ -165,6 +145,7 @@ export interface CompactPageView {
 	readonly descending: boolean;
 	readonly nameMode: number;
 	readonly noticeOpen: boolean;
+	readonly noticePanel: ( x: number, y: number, width: number, height: number ) => void;
 	readonly grantOpen: boolean;
 	readonly grantRows: ( capacity: number ) => readonly CompactGuildGrantRow[];
 	readonly grantCanScroll: ( delta: number ) => boolean;
@@ -463,25 +444,32 @@ export function drawCompactCommunityPage(
 	};
 	const command = ( node: AuthoredControl, r: UiRect, action: string, disabled = false ) => {
 		const caption = action === "guild-sort:123" ? "Rank" : copy( node.text );
-		draw.authoredButton( { ...node, rect: r }, 0, 0, action, caption, disabled );
+		draw.authoredButton( frame, {
+			node: { ...node, rect: r },
+			ox: 0,
+			oy: 0,
+			id: action,
+			label: caption,
+			disabled
+		} );
 		put( caption, [ r[0] + 4, r[1], r[2] - 8, r[3] ] );
 	};
 	const field = ( layout: AuthoredLayout, id: number, value: string, r: UiRect ) => {
 		put( copy( at( layout, id ).text ) + " " + value, r );
 	};
 	const memberRow = ( id: string, label: string, r: UiRect, selected: boolean ) => {
-		draw.image( r, nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) );
-		if ( selected ) draw.rect( r, [ .25, .3, .35, .6 ] );
+		draw.image( frame, { r, path: nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) } );
+		if ( selected ) draw.rect( frame, { r, color: [ .25, .3, .35, .6 ] } );
 		frame.controls.push( { id, label, rect: r, kind: "button", selected } );
 	};
-	draw.image( [ x + 6, y + 28, width - 12, height - 34 ], at( page, 1 ).texture );
-	draw.nativeFrame(
-		{ ...root, rect: [ 0, 0, width, height ] },
-		x,
-		y,
-		copy( root.text ),
-		panelCloseId( "Guild" )
-	);
+	draw.image( frame, { r: [ x + 6, y + 28, width - 12, height - 34 ], path: at( page, 1 ).texture } );
+	draw.nativeFrame( frame, {
+		node: { ...root, rect: [ 0, 0, width, height ] },
+		px: x,
+		py: y,
+		caption: copy( root.text ),
+		closeId: panelCloseId( "Guild" )
+	} );
 	const unchanged: CompactPageResult = {
 		socialPage: view.socialPage,
 		friendSelected: view.friendSelected,
@@ -489,22 +477,22 @@ export function drawCompactCommunityPage(
 	};
 	const ctx: Page = { frame, draw, view, social, guild, self, put, at, command, field, memberRow };
 	for ( const [i, key] of TAB_KEYS.entries() ) {
-		draw.nativeTab(
-			"guild-tab:" + i,
-			copy( key ),
-			[
+		draw.nativeTab( frame, {
+			id: "guild-tab:" + i,
+			caption: copy( key ),
+			r: [
 				left + (i % columns) * (inner / columns),
 				y + 39 + Math.floor( i / columns ) * TAB_HEIGHT,
 				inner / columns - 2,
 				TAB_HEIGHT
 			],
-			guildTab === i,
-			{
+			selected: guildTab === i,
+			style: {
 				family: "com_long_tab",
 				client: [ 6, 5, 6, 0 ],
 				disabled: ![ 0, 1, 2, 3, 4, 5 ].includes( i )
 			}
-		);
+		} );
 	}
 	if ( guildTab === 0 ) {
 		const socialPage = drawCompactGuildTab(
@@ -513,12 +501,9 @@ export function drawCompactCommunityPage(
 				field,
 				command,
 				memberRow,
-				button: draw.button,
-				image: draw.image,
-				authoredImage: draw.authoredImage,
-				at,
-				noticePanel: draw.noticePanel,
-				controls: frame.controls
+				frame,
+				draw,
+				at
 			},
 			{
 				columns,
@@ -541,6 +526,7 @@ export function drawCompactCommunityPage(
 				nameMode: view.nameMode,
 				socialPage: view.socialPage,
 				noticeOpen: view.noticeOpen,
+				noticePanel: view.noticePanel,
 				grantOpen: view.grantOpen,
 				grantRights: view.grantRights,
 				grantRows: view.grantRows,
@@ -557,9 +543,8 @@ export function drawCompactCommunityPage(
 			{
 				put,
 				memberRow,
-				button: draw.button,
-				image: draw.image,
-				region: ( id, label, rect ) => frame.controls.push( { id, label, rect, kind: "button" } )
+				frame,
+				draw
 			},
 			{
 				left,
@@ -580,8 +565,7 @@ export function drawCompactCommunityPage(
 		view.letterHud.compactGuild( frame, view.letterPaint, hudData, {
 			put,
 			memberRow,
-			button: draw.button,
-			image: draw.image,
+			draw,
 			left,
 			top,
 			inner,
@@ -595,15 +579,15 @@ export function drawCompactCommunityPage(
 	if ( guildTab === 1 ) {
 		const relation = view.war.relation();
 		for ( const [i, key] of [ "UIIT_STT_GUILD_RESPECT_ALLY", "UIIT_STT_GUILD_RESPECT_WAR" ].entries() ) {
-			draw.button(
-				"war-relation:" + i,
-				copy( key ),
-				left + i * (inner / 2),
-				top,
-				inner / 2 - 2,
-				false,
-				relation === i
-			);
+			draw.button( frame, {
+				id: "war-relation:" + i,
+				value: copy( key ),
+				x: left + i * (inner / 2),
+				y: top,
+				width: inner / 2 - 2,
+				disabled: false,
+				selected: relation === i
+			} );
 		}
 	}
 	if ( guildTab === 1 && view.war.relation() === 0 ) {

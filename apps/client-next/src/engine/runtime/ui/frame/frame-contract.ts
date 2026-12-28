@@ -168,7 +168,7 @@ export interface UiGameWindowLayers {
 	prepend( count: number ): void;
 }
 
-type UiWindowMark = readonly [number, number, number, number];
+export type UiWindowMark = readonly [number, number, number, number];
 
 /*
 ================
@@ -295,7 +295,10 @@ The common window chrome plus a standard action button.
 ================
 */
 export interface WindowButtonPaint extends WindowPaint {
-	button( frame: UiFrame, spec: { id: string; value: string; x: number; y: number; width: number; } ): void;
+	button(
+		frame: UiFrame,
+		spec: { id: string; value: string; x: number; y: number; width: number; disabled?: boolean; }
+	): void;
 }
 
 /*

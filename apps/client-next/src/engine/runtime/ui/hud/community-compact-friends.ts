@@ -14,6 +14,8 @@ selection and the offset; the clamped values come back.
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { FRIEND_LIST_LIMIT, friendNameOrder } from "@/engine/foundation/gameplay/friends";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudDrawPrimitives } from "./hud-draw";
 
 type Color = UiQuad["color"];
 type FriendRow = {
@@ -29,16 +31,15 @@ const ROOT = "Media/";
 ================
 CompactFriendsPaint
 
-The compact page's helpers, lent by ui.ts: a clipped line of text, a row
-button, a plain button and a picture.
+The compact page's helpers, a clipped line of text and a row button, with
+the frame and what a plain button and a picture draw with.
 ================
 */
 export interface CompactFriendsPaint {
 	put( value: string, r: UiRect, color?: Color ): void;
 	memberRow( id: string, label: string, r: UiRect, selected: boolean ): void;
-	button( id: string, caption: string, x: number, y: number, width: number, disabled?: boolean ): void;
-	image( r: UiRect, path: string, color?: Color ): void;
-	region( id: string, label: string, rect: UiRect ): void;
+	readonly frame: UiAuthoredFrame;
+	readonly draw: Pick<HudDrawPrimitives, "button" | "image">;
 }
 
 /*
@@ -71,6 +72,7 @@ back to the page that owns them.
 ================
 */
 export function drawCompactFriends( paint: CompactFriendsPaint, view: CompactFriendsView ) {
+	const { frame, draw } = paint;
 	const { left, top, inner, bottom, lineHeight: LINE_HEIGHT, rowHeight: ROW_HEIGHT, copy } = view;
 	const rows = [ ...view.rows ].sort( ( a, b ) => friendNameOrder( a.name, b.name ) );
 	let selected = view.selected;
@@ -85,23 +87,53 @@ export function drawCompactFriends( paint: CompactFriendsPaint, view: CompactFri
 		inner,
 		LINE_HEIGHT
 	] );
-	paint.region( "friend-list", copy( "UIIT_STT_FRIENDLIST" ), [ left, listTop, inner, visible * ROW_HEIGHT ] );
+	frame.controls.push( {
+		id: "friend-list",
+		label: copy( "UIIT_STT_FRIENDLIST" ),
+		rect: [ left, listTop, inner, visible * ROW_HEIGHT ],
+		kind: "button"
+	} );
 	rows.slice( first, first + visible ).forEach( ( row, i ) => {
 		const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ];
 		paint.memberRow( "friend-row:" + row.jid, row.name, r, row.jid === selected );
-		paint.image(
-			[ r[0] + 6, r[1] + 5, 12, 12 ],
-			nativeImageState( ROOT + "interface/guild/gil_contact.ddj", row.online ? "_on" : "_off" )
-		);
+		draw.image( frame, {
+			r: [ r[0] + 6, r[1] + 5, 12, 12 ],
+			path: nativeImageState( ROOT + "interface/guild/gil_contact.ddj", row.online ? "_on" : "_off" )
+		} );
 		paint.put( row.name, [ r[0] + 24, r[1], r[2] - 30, r[3] ] );
 	} );
 	const actionY = bottom - 54, third = Math.floor( inner / 3 );
 	if ( rows.length > visible ) {
-		paint.button( "friend-up", "<", left, actionY, 40, first === 0 );
-		paint.button( "friend-down", ">", left + inner - 40, actionY, 40, first + visible >= rows.length );
+		draw.button( frame, { id: "friend-up", value: "<", x: left, y: actionY, width: 40, disabled: first === 0 } );
+		draw.button( frame, {
+			id: "friend-down",
+			value: ">",
+			x: left + inner - 40,
+			y: actionY,
+			width: 40,
+			disabled: first + visible >= rows.length
+		} );
 	}
-	paint.button( "friend-whisper", copy( "UIIT_STT_GET_WHISPER" ), left, actionY + 28, third - 2 );
-	paint.button( "friend-add", copy( "UIIT_CTL_FRIENDADD" ), left + third, actionY + 28, third - 2 );
-	paint.button( "friend-remove", copy( "UIIT_CTL_FRIENDDEL" ), left + third * 2, actionY + 28, third - 2 );
+	draw.button( frame, {
+		id: "friend-whisper",
+		value: copy( "UIIT_STT_GET_WHISPER" ),
+		x: left,
+		y: actionY + 28,
+		width: third - 2
+	} );
+	draw.button( frame, {
+		id: "friend-add",
+		value: copy( "UIIT_CTL_FRIENDADD" ),
+		x: left + third,
+		y: actionY + 28,
+		width: third - 2
+	} );
+	draw.button( frame, {
+		id: "friend-remove",
+		value: copy( "UIIT_CTL_FRIENDDEL" ),
+		x: left + third * 2,
+		y: actionY + 28,
+		width: third - 2
+	} );
 	return { selected, offset };
 }

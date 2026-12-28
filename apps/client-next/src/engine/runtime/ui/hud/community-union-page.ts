@@ -20,9 +20,9 @@ import {
 	allianceMemberCountText
 } from "@/engine/foundation/ui/alliance-guild";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
-import { type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import type { AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 type Color = UiQuad["color"];
 type AllianceRow = NonNullable<SocialState["alliances"]>[number];
@@ -39,20 +39,10 @@ The frame's own drawing steps, lent by ui.ts: the authored page, its
 controls and the three kinds of authored node this page draws.
 ================
 */
-export interface UnionPagePaint {
-	readonly frame: UiAuthoredFrame;
-	authoredText( node: AuthoredControl, ox: number, oy: number, value: string, fit?: boolean ): void;
-	authoredImage( node: AuthoredControl, ox: number, oy: number, path?: string ): void;
-	authoredLabeledButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		caption: string,
-		disabled?: boolean
-	): void;
-	nativePage( layout: AuthoredLayout, ox: number, oy: number, exclude?: readonly number[] ): void;
-}
+export type UnionPagePaint = Pick<
+	AuthoredControlPaint,
+	"authoredText" | "authoredImage" | "authoredLabeledButton" | "nativePage"
+>;
 
 /*
 ================
@@ -84,8 +74,8 @@ list of the union's guilds with its bar, and the invite, leave and expel
 commands the player's role allows.
 ================
 */
-export function drawUnionPage( paint: UnionPagePaint, view: UnionPageView ) {
-	const { frame } = paint, { page, slot, x, y, social, socialMember, countries, rows, copy } = view;
+export function drawUnionPage( frame: UiAuthoredFrame, draw: UnionPagePaint, view: UnionPageView ) {
+	const { page, slot, x, y, social, socialMember, countries, rows, copy } = view;
 	const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
 		slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!,
 		alliances = social?.alliances ?? [],
@@ -94,64 +84,98 @@ export function drawUnionPage( paint: UnionPagePaint, view: UnionPageView ) {
 		armed = allianceButtons( social );
 	// 5F6FA0 / 5F72B0: empty notices replace the detail controls.
 	// Do not let nativePage paint both visibility branches first.
-	paint.nativePage( page, x, y, [
-		22,
-		23,
-		24,
-		25,
-		26,
-		27,
-		28,
-		29,
-		30,
-		43,
-		44,
-		45,
-		46,
-		47,
-		48,
-		49,
-		50,
-		51,
-		52,
-		63,
-		64,
-		81,
-		82,
-		83
-	] );
+	draw.nativePage( frame, {
+		layout: page,
+		px: x,
+		py: y,
+		exclude: [
+			22,
+			23,
+			24,
+			25,
+			26,
+			27,
+			28,
+			29,
+			30,
+			43,
+			44,
+			45,
+			46,
+			47,
+			48,
+			49,
+			50,
+			51,
+			52,
+			63,
+			64,
+			81,
+			82,
+			83
+		]
+	} );
 	for ( const id of [ ...(leader ? [ 22, 23, 24 ] : []), ...(selected ? [ 43, 44, 45 ] : []) ] ) {
-		paint.authoredText( at( id ), x, y, copy( at( id ).text ), true );
+		draw.authoredText( frame, { node: at( id ), ox: x, oy: y, value: copy( at( id ).text ), clipToControl: true } );
 	}
-	if ( !leader ) paint.authoredText( at( 30 ), x, y, copy( "UIIT_STT_NOT_EXIST_GUILD_RESPECT_ALLY" ) );
-	else {
-		paint.authoredImage( at( 25 ), x, y );
-		paint.authoredImage(
-			at( 27 ),
-			x,
-			y,
-			at( 27 ).texture.replace( "china", countries[leader.model] === 1 ? "europe" : "china" )
-		);
-		paint.authoredText( at( 26 ), x, y, leader.name );
-		paint.authoredText( at( 28 ), x, y, leader.master );
-		paint.authoredText( at( 29 ), x, y, allianceGuildCountText( alliances.length ) );
+	if ( !leader ) {
+		draw.authoredText( frame, {
+			node: at( 30 ),
+			ox: x,
+			oy: y,
+			value: copy( "UIIT_STT_NOT_EXIST_GUILD_RESPECT_ALLY" )
+		} );
+	} else {
+		draw.authoredImage( frame, { node: at( 25 ), ox: x, oy: y } );
+		draw.authoredImage( frame, {
+			node: at( 27 ),
+			ox: x,
+			oy: y,
+			path: at( 27 ).texture.replace( "china", countries[leader.model] === 1 ? "europe" : "china" )
+		} );
+		draw.authoredText( frame, { node: at( 26 ), ox: x, oy: y, value: leader.name } );
+		draw.authoredText( frame, { node: at( 28 ), ox: x, oy: y, value: leader.master } );
+		draw.authoredText( frame, { node: at( 29 ), ox: x, oy: y, value: allianceGuildCountText( alliances.length ) } );
 	}
-	if ( !selected ) paint.authoredText( at( 52 ), x, y, copy( "UIIT_STT_NOT_EXIST_GUILD" ) );
-	else {
-		paint.authoredImage( at( 46 ), x, y );
-		paint.authoredImage(
-			at( 49 ),
-			x,
-			y,
-			at( 49 ).texture.replace( "china", countries[selected.model] === 1 ? "europe" : "china" )
-		);
-		paint.authoredText( at( 47 ), x, y, selected.name );
-		paint.authoredText( { ...at( 48 ), color: GOLD as Color }, x, y, String( selected.level ) );
-		paint.authoredText( at( 50 ), x, y, selected.master );
-		paint.authoredText( at( 51 ), x, y, allianceMemberCountText( selected.flags, selected.level ) );
+	if ( !selected ) {
+		draw.authoredText( frame, { node: at( 52 ), ox: x, oy: y, value: copy( "UIIT_STT_NOT_EXIST_GUILD" ) } );
+	} else {
+		draw.authoredImage( frame, { node: at( 46 ), ox: x, oy: y } );
+		draw.authoredImage( frame, {
+			node: at( 49 ),
+			ox: x,
+			oy: y,
+			path: at( 49 ).texture.replace( "china", countries[selected.model] === 1 ? "europe" : "china" )
+		} );
+		draw.authoredText( frame, { node: at( 47 ), ox: x, oy: y, value: selected.name } );
+		draw.authoredText( frame, {
+			node: { ...at( 48 ), color: GOLD as Color },
+			ox: x,
+			oy: y,
+			value: String( selected.level )
+		} );
+		draw.authoredText( frame, { node: at( 50 ), ox: x, oy: y, value: selected.master } );
+		draw.authoredText( frame, {
+			node: at( 51 ),
+			ox: x,
+			oy: y,
+			value: allianceMemberCountText( selected.flags, selected.level )
+		} );
 	}
-	paint.authoredLabeledButton( at( 63 ), x, y, "union-sort:name", copy( at( 63 ).text ) );
-	paint.authoredLabeledButton( at( 64 ), x, y, "union-sort:level", copy( at( 64 ).text ) );
+	draw.authoredLabeledButton( frame, {
+		node: at( 63 ),
+		ox: x,
+		oy: y,
+		id: "union-sort:name",
+		caption: copy( at( 63 ).text )
+	} );
+	draw.authoredLabeledButton( frame, {
+		node: at( 64 ),
+		ox: x,
+		oy: y,
+		id: "union-sort:level",
+		caption: copy( at( 64 ).text )
+	} );
 	const list = at( 62 );
 	// The scroll manager has no skin. Its CIFBarWnd children supply it;
 	// 5FB790 switches between com_bar01_ and com_bar01select_.
@@ -189,8 +213,8 @@ export function drawUnionPage( paint: UnionPagePaint, view: UnionPageView ) {
 	frame.controls.push( ...unionScroll.controls );
 	rows.slice( 0, Math.floor( list.rect[3] / 23 ) ).forEach( ( row, i ) => {
 		const ox = x + list.rect[0], oy = y + list.rect[1] + i * 23;
-		paint.authoredText( slotAt( 11 ), ox, oy, row.name );
-		paint.authoredText( slotAt( 12 ), ox, oy, String( row.level ) );
+		draw.authoredText( frame, { node: slotAt( 11 ), ox, oy, value: row.name } );
+		draw.authoredText( frame, { node: slotAt( 12 ), ox, oy, value: String( row.level ) } );
 		frame.controls.push( {
 			id: "social-member:" + row.id,
 			label: row.name,
@@ -206,6 +230,13 @@ export function drawUnionPage( paint: UnionPagePaint, view: UnionPageView ) {
 			[ 83, "guild-union-expel", armed.expel ]
 		] as const
 	) {
-		paint.authoredLabeledButton( at( id ), x, y, action, copy( at( id ).text ), !allowed );
+		draw.authoredLabeledButton( frame, {
+			node: at( id ),
+			ox: x,
+			oy: y,
+			id: action,
+			caption: copy( at( id ).text ),
+			disabled: !allowed
+		} );
 	}
 }

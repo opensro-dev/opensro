@@ -13,7 +13,7 @@ copies; this module draws the panel.
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { textBoxLines } from "@/engine/foundation/ui/text-lines";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 // One line of the notice text: 18 pixels tall, inside a 117 third.
 const LINE_HEIGHT = 18;
@@ -31,19 +31,7 @@ The frame's own drawing steps, lent by ui.ts, and a glyph width probe for
 wrapping the notice text into its board.
 ================
 */
-export interface GuildNoticePaint {
-	readonly frame: UiAuthoredFrame;
-	authoredChrome( node: AuthoredControl, ox: number, oy: number ): void;
-	authoredLabeledButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		caption: string,
-		disabled?: boolean
-	): void;
-	measure( value: string ): number;
-}
+export type GuildNoticePaint = Pick<AuthoredControlPaint, "authoredChrome" | "authoredLabeledButton">;
 
 /*
 ================
@@ -72,20 +60,20 @@ The notice panel at its place: the three authored pieces grown to the
 panel's size, the wrapped notice text with its bar, and the close button.
 ================
 */
-export function drawGuildNoticePanel( paint: GuildNoticePaint, view: GuildNoticeView ) {
-	const { frame } = paint, { page, x: px, y: py, width, height, copy } = view;
+export function drawGuildNoticePanel( frame: UiAuthoredFrame, draw: GuildNoticePaint, view: GuildNoticeView ) {
+	const { page, x: px, y: py, width, height, copy } = view;
 	const at = ( id: number ) => Object.values( page ).find( node => node.id === id )!;
 	const dx = width - NOTICE_WIDTH, dy = height - NOTICE_HEIGHT;
 	for ( const id of [ 2, 3, 1 ] ) {
 		const node = at( id ), r = node.rect;
-		paint.authoredChrome(
-			{ ...node, rect: [ r[0], r[1] + (id === 2 ? dy : 0), r[2] + dx, r[3] + (id === 2 ? 0 : dy) ] },
-			px,
-			py
-		);
+		draw.authoredChrome( frame, {
+			node: { ...node, rect: [ r[0], r[1] + (id === 2 ? dy : 0), r[2] + dx, r[3] + (id === 2 ? 0 : dy) ] },
+			ox: px,
+			oy: py
+		} );
 	}
 	const body: [number, number, number, number] = [ px + 27, py + 27, 371 + dx, BODY_HEIGHT + dy ];
-	const lines = textBoxLines( view.contents, body[2], value => paint.measure( value ) );
+	const lines = textBoxLines( view.contents, body[2], value => frame.text.run( value ).width );
 	const visible = Math.max( 1, Math.ceil( body[3] / LINE_HEIGHT ) ),
 		offset = view.position( lines.length, visible );
 	frame.controls.push( {
@@ -120,11 +108,11 @@ export function drawGuildNoticePanel( paint: GuildNoticePaint, view: GuildNotice
 	frame.quads.push( ...scroll.quads );
 	frame.controls.push( ...scroll.controls.map( c => ({ ...c, disabled: lines.length <= visible }) ) );
 	const confirm = at( 4 );
-	paint.authoredLabeledButton(
-		{ ...confirm, rect: [ confirm.rect[0] + dx / 2, confirm.rect[1] + dy, 76, 24 ] },
-		px,
-		py,
-		"guild-notice-close",
-		copy( confirm.text )
-	);
+	draw.authoredLabeledButton( frame, {
+		node: { ...confirm, rect: [ confirm.rect[0] + dx / 2, confirm.rect[1] + dy, 76, 24 ] },
+		ox: px,
+		oy: py,
+		id: "guild-notice-close",
+		caption: copy( confirm.text )
+	} );
 }

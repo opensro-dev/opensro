@@ -62,14 +62,7 @@ The port-only sort and move-all buttons, once the room answered.
 function drawTitleButtons( frame: UiAuthoredFrame, draw: AuthoredControlPaint, view: StorageView, at: UiRect ) {
 	const { game } = view, [px, py, rootWidth] = at;
 	if ( game?.storage?.phase !== "open" ) return;
-	drawContainerSort(
-		frame,
-		game,
-		"storage",
-		px + rootWidth - CLOSE_RIGHT,
-		py + CLOSE_TOP,
-		( r, path ) => draw.image( frame, { r, path } )
-	);
+	drawContainerSort( frame, draw, game, "storage", px + rootWidth - CLOSE_RIGHT, py + CLOSE_TOP );
 	drawStorageTakeAllButtons( frame, { px, py, rootWidth, game, hover: frame.hover, pressed: frame.pressed } );
 }
 

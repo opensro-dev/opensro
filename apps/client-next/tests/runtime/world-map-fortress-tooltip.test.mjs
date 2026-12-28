@@ -333,12 +333,15 @@ function presentMap( page, state, holder ) {
 				quads,
 				controls,
 				hudCopy: lookup,
-				beginWindow: () => [ 0, 0, 0, 0 ],
-				endWindow: () => {},
-				windowBox: () => {},
-				authoredButton: () => {},
-				closeButton: () => {},
-				image: () => {}
+				frame: {},
+				draw: {
+					beginWindow: () => [ 0, 0, 0, 0 ],
+					endWindow: () => {},
+					windowBox: () => {},
+					authoredButton: () => {},
+					closeButton: () => {},
+					image: () => {}
+				}
 			})
 		);
 	try {
