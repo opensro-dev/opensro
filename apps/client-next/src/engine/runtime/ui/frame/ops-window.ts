@@ -12,43 +12,27 @@ live here, so ui.ts names only what each window shows.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
-import type { WindowOp } from "@/engine/foundation/ui/window-ops";
-import type { CloseControlId, UiFrame, WindowOpsPaint } from "./frame-contract";
+import type { OpsWindow, UiFrame, WindowOpsPaint } from "./frame-contract";
 
 // The close button's place, from the window's top right corner.
 const CLOSE_RIGHT = 26, CLOSE_TOP = 10;
 
 /*
 ================
-OpsWindow
-
-name keys the remembered place and size is the window's own. A title asks for
-the HUD's window chrome; a window without one brings its frame in its shapes.
-view lists the shapes for the window's top left corner.
-================
-*/
-export interface OpsWindow {
-	readonly name: string;
-	readonly size: readonly [number, number];
-	readonly title?: string;
-	readonly closeId: CloseControlId;
-	readonly view: ( origin: readonly [number, number] ) => readonly WindowOp[];
-}
-
-/*
-================
 drawOpsWindow
 
-Opens centred, then wherever the player left it.
+Opens at its place, then wherever the player left it. The close button comes
+last: a frame among the shapes is solid and would cover it.
 ================
 */
 export function drawOpsWindow( frame: UiFrame, draw: WindowOpsPaint, window: OpsWindow ) {
 	const { name, size, title, closeId, view } = window, [width, height] = size;
 	const mark = draw.beginWindow( frame );
-	const initial: UiRect = [ (frame.w - width) / 2, (frame.h - height) / 2, width, height ];
+	const [left, top] = window.place ?? [ (frame.w - width) / 2, (frame.h - height) / 2 ];
+	const initial: UiRect = [ left, top, width, height ];
 	const [x, y] = draw.windowOrigin( frame, { name, initial } );
 	if ( title !== undefined ) draw.windowBox( frame, { title, x, y, width, height } );
-	draw.closeButton( frame, x + width - CLOSE_RIGHT, y + CLOSE_TOP, closeId );
 	draw.paintWindowOps( frame, view( [ x, y ] ) );
+	draw.closeButton( frame, x + width - CLOSE_RIGHT, y + CLOSE_TOP, closeId );
 	draw.endWindow( frame, mark );
 }
