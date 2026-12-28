@@ -78,7 +78,7 @@ func (rt *Runtime) crowSupportRecipients(step petCombatStep, party, allowTown bo
 		snapshot := rt.characterSnapshotCompanionAdmitted(step.key.division, member, func(live *enterworld.Character) bool {
 			return !live.DeletePending && enterworld.CharacterAlive(live)
 		})
-		if snapshot == nil || !rt.petExpansionAllowed(snapshot, step.pet) || !allowTown && rt.inTown(step.key.division, snapshot) {
+		if snapshot == nil || !rt.petExpansionAllowed(snapshot, step.pet) || !allowTown && rt.inTownAt(step.key.division, snapshot, step.nowMs) {
 			continue
 		}
 		session := rt.petSessionFor(step.key.division, snapshot.Name, 0)

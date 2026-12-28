@@ -21,7 +21,7 @@ time, the row count on a snapshot, and each row's fields in order.
 ================
 */
 func TestEncodeUniqueStatusFrames(t *testing.T) {
-	row := UniqueStatusRow{RefObjID: 1954, Name: "Tiger Girl", Level: 20, RegionID: 25001,
+	row := UniqueStatusRow{RefObjID: 1954, Name: "Tiger Girl", Level: 20,
 		Alive: false, DiedAtMs: 1_700_000_100_000, Killer: "Lune"}
 	snapshot := EncodeUniqueStatusSnapshot([]UniqueStatusRow{row}, 1_700_000_200_000)
 	if got := binary.LittleEndian.Uint64(snapshot); got != 1_700_000_200_000 {
@@ -42,8 +42,8 @@ func TestEncodeUniqueStatusFrames(t *testing.T) {
 	if body[at] != 20 {
 		t.Fatalf("row level = %d", body[at])
 	}
-	if got := binary.LittleEndian.Uint16(body[at+1:]); got != 25001 {
-		t.Fatalf("row region = %d", got)
+	if got := binary.LittleEndian.Uint16(body[at+1:]); got != 0 {
+		t.Fatalf("row's two unused bytes = %d", got)
 	}
 	if body[at+3] != 0 {
 		t.Fatalf("row alive = %d, want 0 (dead)", body[at+3])

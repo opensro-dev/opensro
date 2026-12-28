@@ -91,8 +91,8 @@ func TestGachaAuditFailureAndRetry(t *testing.T) {
 	})
 	countCardFacts(t, s, 0)
 	s.FailCommits(nil)
-	for range 2 {
-		s.UpdateCharacter(c, "move", func() bool { return true })
+	for gold := range int64(2) {
+		s.UpdateCharacter(c, "sale", setGold(c, gold+1))
 	}
 	countCardFacts(t, s, 1)
 	var source string

@@ -103,14 +103,64 @@ func (b *commitBatch) Exec(query string, args ...any) (sql.Result, error) {
 
 /*
 ================
+commitStatements
+
+The statements commits run, compiled once for the database handle and
+kept with it. SQLite spent 2.2% of the GameWorld's CPU at 250 players
+compiling the same few texts for every commit, under the store lock
+(#4587). Every text is a constant of this package, so the set is small.
+database/sql compiles a kept statement again by itself when the handle
+had to open a new connection.
+
+One owner at a time uses a set: the store under its lock, the
+asynchronous writer on its goroutine. Each has its own.
+================
+*/
+type commitStatements struct {
+	db       *sql.DB
+	compiled map[string]*sql.Stmt
+}
+
+/*
+================
+commitStatements::compile
+
+Compiles what a batch needs and no commit ran before. It runs before the
+batch's transaction begins, because the transaction holds the handle's one
+connection and a compile would wait for it forever.
+================
+*/
+func (c *commitStatements) compile(db *sql.DB, batch []batchStatement) error {
+	if c.db != db {
+		// A closed handle took its statements with it.
+		c.db, c.compiled = db, map[string]*sql.Stmt{}
+	}
+	for i := range batch {
+		query := batch[i].query
+		if c.compiled[query] != nil {
+			continue
+		}
+		stmt, err := db.Prepare(query)
+		if err != nil {
+			return err
+		}
+		c.compiled[query] = stmt
+	}
+	return nil
+}
+
+/*
+================
 batchApply
 
-What one apply needs besides the batch: the database, the clock the
-commit timing uses, and the test seam that runs inside the sqlite phase.
+What one apply needs besides the batch: the database and its compiled
+statements, the clock the commit timing uses, and the test seam that runs
+inside the sqlite phase.
 ================
 */
 type batchApply struct {
 	db           *sql.DB
+	statements   *commitStatements
 	now          func() time.Time
 	beforeCommit func()
 }
@@ -119,35 +169,30 @@ type batchApply struct {
 ================
 commitBatch::apply
 
-Runs the batch as one transaction. Each distinct statement is prepared
-once and reused (#1943 W3, which the row writers did per statement before:
-on the real driver prepare-once took a 16-row write from 625us to 235us).
-Returns the time spent running statements and the time of the SQLite
-commit itself, the two apply phases lock_timing.go reports.
+Runs the batch as one transaction, on statements compiled once for the
+handle (commitStatements). Returns the time spent running statements and
+the time of the SQLite commit itself, the two apply phases lock_timing.go
+reports.
 ================
 */
 func (b *commitBatch) apply(a batchApply) (statements, commit time.Duration, err error) {
 	begun := a.now()
+	if err := a.statements.compile(a.db, b.statements); err != nil {
+		return 0, 0, err
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		return 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	prepared := map[string]*sql.Stmt{}
-	defer func() {
-		for _, stmt := range prepared {
-			_ = stmt.Close()
-		}
-	}()
+	// The transaction closes its own form of a statement; the kept one stays.
+	inTx := map[string]*sql.Stmt{}
 	for i := range b.statements {
 		st := &b.statements[i]
-		stmt, ok := prepared[st.query]
+		stmt, ok := inTx[st.query]
 		if !ok {
-			stmt, err = tx.Prepare(st.query)
-			if err != nil {
-				return 0, 0, err
-			}
-			prepared[st.query] = stmt
+			stmt = tx.Stmt(a.statements.compiled[st.query])
+			inTx[st.query] = stmt
 		}
 		if _, err = stmt.Exec(st.args...); err != nil {
 			return 0, 0, err

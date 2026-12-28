@@ -654,7 +654,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		}
 		frames := state.mover.AnyFollower().Stop(nowMs)
 		// Port-only: a living guardian must keep its real anchor while awaiting its owner's revival timer.
-		_, _, _, _, guardian := rt.bondSource(key, state)
+		_, _, _, _, guardian := rt.bondSource(key, state, nowMs)
 		if !guardian || !ownerDead {
 			state.mover.StopInPlace(nowMs)
 		}

@@ -207,3 +207,22 @@ func (m *CompanionMover) Pose(gid uint32, nowMs int64) (Spawn, bool) {
 	}
 	return m.parked.LiveSpawnAt(nowMs), true
 }
+
+/*
+================
+CanReach
+
+False when no moment of companion gid's walk lies within reach of center,
+or it has no pose here. True promises nothing: the caller measures Pose.
+
+An area skill asks about every companion online, and nearly all of them are
+far away. Their poses, two copies of a world state and a walk's arithmetic
+each, were most of what gathering its targets cost (#4587).
+================
+*/
+func (m *CompanionMover) CanReach(gid uint32, center Spawn, reach float64) bool {
+	if f := m.Follower(gid); f != nil {
+		return f.world.canStandWithin(center, reach)
+	}
+	return m.placed && m.gid == gid && m.parked.canStandWithin(center, reach)
+}

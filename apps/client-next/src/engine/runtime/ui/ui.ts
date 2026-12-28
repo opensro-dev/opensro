@@ -109,6 +109,13 @@ import {
 import { siegeManualKind, siegeManualPlan } from "@/engine/foundation/gameplay/siege-manual";
 import { siegeGroundKind, siegeGroundPlan } from "@/engine/foundation/gameplay/siege-tablet";
 import {
+	type Consent,
+	consentKeeps,
+	type ConsentWords,
+	openConsents,
+	recallConsent
+} from "@/engine/foundation/ui/consent";
+import {
 	createStoragePanel,
 	firstFreeSlot,
 	storageMovePages,
@@ -141,6 +148,7 @@ import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/en
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
 import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
+import { type AmountPaint, drawGoldAmount, drawStackCount } from "./hud/amount-box";
 import { createMinimapResources } from "./hud/minimap";
 import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud, type MapWindowPaint } from "./hud/world-map";
 import { createTrainingHud } from "./hud/training-hud";
@@ -264,6 +272,7 @@ import { createV1696Resources } from "./hud/v1696-resources";
 import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/stall-network-v1696";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
+import { drawPartySummonWindow, type PartySummonPaint } from "./hud/party-summon-window";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { drawReverseReturnWindows } from "./hud/reverse-return-windows";
 import { drawUnionPage } from "./hud/community-union-page";
@@ -580,7 +589,13 @@ import { drawPartyMatchingWindow } from "./hud/party-matching-window";
 import { createAcademyFormHud } from "./hud/academy-form-hud";
 import { drawAcademyForm } from "./hud/academy-form-window";
 import { drawInsertMessage, type InsertMessageView } from "./hud/insert-message-window";
-import { drawFriendRequest, drawInvitation, invitationOpens, type InvitationPaint } from "./hud/invitation-box";
+import {
+	drawFriendAccepted,
+	drawFriendRequest,
+	drawInvitation,
+	invitationOpens,
+	type InvitationPaint
+} from "./hud/invitation-box";
 import { drawQuestionBox, type QuestionBoxView } from "./hud/question-box";
 import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
@@ -977,23 +992,10 @@ import { warList } from "@/engine/foundation/ui/guild-war-list";
 import { noticeDialog, noticeDialogLines } from "@/engine/foundation/ui/notice-dialog";
 import { rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
 import { fortressReviveLines, fortressReviveNotice } from "@/engine/foundation/ui/fortress-revive";
-import {
-	createResurrectionPrompt,
-	resurrectionBoxLayout,
-	resurrectionNoteColor,
-	resurrectionQuestion
-} from "@/engine/foundation/ui/resurrection-proposal";
-import { createInstancePrompt, instanceQuestion } from "@/engine/foundation/ui/instance-proposal";
-import {
-	createPartySummonPrompt,
-	partySummonBoxLayout,
-	partySummonQuestion,
-	partySummonWindowLayout,
-	PARTY_SUMMON_POSSIBLE
-} from "@/engine/foundation/ui/party-summon";
 import { createPartySummonHud } from "./hud/party-summon-hud";
+import { type ConsentPaint, drawConsent } from "./hud/consent-box";
+import { createConsentHud } from "./hud/consent-hud";
 import { createPartyRecallHud } from "./hud/party-recall-hud";
-import { RECALL_PROMPT_LINE_PITCH, recallPromptView } from "@/engine/foundation/ui/recall-prompt";
 import {
 	createPartyRecallViews,
 	PARTY_RECALL_LAYOUT,
@@ -1003,7 +1005,7 @@ import {
 import { drawPartyRecallWindow } from "./hud/party-recall-window";
 import { createLetterHud, LETTER_BODY_EDIT } from "./hud/letter-hud";
 import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
-import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
+import { markupLines } from "@/engine/foundation/ui/text-message-box";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import {
 	bagTabRow,
@@ -1322,6 +1324,9 @@ type WindowPaints =
 	& GuildManagerPaint
 	& GuildWarPaint
 	& InvitationPaint
+	& AmountPaint
+	& ConsentPaint
+	& PartySummonPaint
 	& WindowOpsPaint;
 
 /*
@@ -1775,29 +1780,9 @@ export function createUi( ports: UiPorts ) {
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
 	const v1696Windows = createV1696Windows( { resLayouts: resLayoutResources, skin, images: v1696Resources.images } );
-	const resurrectionPrompt = createResurrectionPrompt();
-	const instancePrompt = createInstancePrompt();
-	/*
-	================
-	instanceBoxFrame
-
-	The quest instance prompt's frame: the simple message box around its
-	question (7644E0 -> 6888C0), wrapped and measured as simpleMessageBox
-	draws it, so the drag moves the box the draw shows.
-	================
-	*/
-	const instanceQuestionText = () => hudCopy( instanceQuestion()[0]! );
-	const instanceBoxFrame = ( width: number, height: number, position: readonly [number, number] | null ) =>
-		textMessageBoxLayout(
-			width,
-			height,
-			messageBoxLines( [ instanceQuestionText() ], value => text.run( value ).width ).map( value =>
-				text.run( value ).width
-			),
-			position
-		).frame;
-	// The party summon window and its invitation box (#3918).
-	const partySummonPrompt = createPartySummonPrompt();
+	const consentHud = createConsentHud();
+	const consentWords: ConsentWords = { copy: hudCopy, measure: value => text.run( value ).width };
+	// The party summon window (#3918).
 	const partySummonHud = createPartySummonHud(), partyAppointHud = createPartyAppointHud();
 	// The Forgotten World recall roster and its status labels (#4896).
 	const partyRecallHud = createPartyRecallHud();
@@ -2889,44 +2874,6 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function v1696Copy( key: string ) {
 		return skin.text( key, hudCopy( key ) );
-	}
-	/*
-	================
-	resurrectionLines
-
-	The question's drawn lines, top to bottom. Type 4's three lines are one
-	system text each; type 8's SML2 body is split at its breaks and wrapped
-	as 52DB20 lays it out (markupLines), so its tags never show (#3002).
-	================
-	*/
-	function resurrectionLines( mutation: boolean ): string[] {
-		if ( !mutation ) return resurrectionQuestion( false ).map( hudCopy );
-		return messageBoxLines(
-			resurrectionQuestion( true ).flatMap( key => markupLines( hudCopy( key ) ) ),
-			value => text.run( value ).width
-		);
-	}
-	/*
-	================
-	resurrectionLayout
-
-	Type 4 is confirm box kind 4 at its native geometry; type 8 (an rmut
-	revival) is a simple message box sized by its measured lines.
-	================
-	*/
-	function resurrectionLayout(
-		width: number,
-		height: number,
-		position: readonly [number, number] | null,
-		mutation = false
-	) {
-		if ( !mutation ) return resurrectionBoxLayout( width, height, position );
-		return textMessageBoxLayout(
-			width,
-			height,
-			resurrectionLines( true ).map( line => text.run( line ).width ),
-			position
-		);
 	}
 	/*
 	================
@@ -10554,42 +10501,9 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
-			if ( event.kind === "drag" && event.id === "resurrection-drag" && view ) {
-				const mutation = !!view.gameplay?.social?.resurrection?.mutation,
-					layout = resurrectionLayout( view.width, view.height, resurrectionPrompt.position(), mutation ),
-					next = resurrectionLayout( view.width, view.height, [
-						layout.frame[0] + event.dx,
-						layout.frame[1] + event.dy
-					], mutation );
-				resurrectionPrompt.place( [ next.frame[0], next.frame[1] ] );
-				dirty = true;
-				return;
-			}
-			if ( event.kind === "drag" && event.id === "instance-drag" && view ) {
-				const frame = instanceBoxFrame( view.width, view.height, instancePrompt.position() ),
-					next = instanceBoxFrame( view.width, view.height, [ frame[0] + event.dx, frame[1] + event.dy ] );
-				instancePrompt.place( [ next[0], next[1] ] );
-				dirty = true;
-				return;
-			}
-			if ( event.kind === "drag" && event.id === "party-summon-drag" && view ) {
-				const layout = partySummonBoxLayout( view.width, view.height, partySummonPrompt.position() ),
-					next = partySummonBoxLayout( view.width, view.height, [
-						layout.frame[0] + event.dx,
-						layout.frame[1] + event.dy
-					] );
-				partySummonPrompt.place( [ next.frame[0], next.frame[1] ] );
-				dirty = true;
-				return;
-			}
-			if ( event.kind === "drag" && event.id === "party-summon-window-drag" && view ) {
-				const rows = view.gameplay?.social?.summon?.rows.length ?? 0,
-					layout = partySummonWindowLayout( view.width, view.height, rows, partySummonHud.position() ),
-					next = partySummonWindowLayout( view.width, view.height, rows, [
-						layout.frame[0] + event.dx,
-						layout.frame[1] + event.dy
-					] );
-				partySummonHud.place( [ next.frame[0], next.frame[1] ] );
+			if (
+				event.kind === "drag" && view && consentHud.drag( event, view, view.gameplay?.social, consentWords )
+			) {
 				dirty = true;
 				return;
 			}
@@ -12253,16 +12167,10 @@ export function createUi( ports: UiPorts ) {
 			// 7644E0 (types 4 and 8) clears the pending death-box timer 0xF and
 			// retires the death box (kind 3) when a question opens; selecting
 			// oneself while dead brings it back (6813E0, portrait or corpse).
-			const proposer = phase === "world" || retainedWorld ? next.gameplay?.social?.resurrection?.gid ?? 0 : 0;
-			if ( proposer && resurrectionPrompt.opens( proposer ) ) {
+			if ( consentHud.sync( phase === "world" || retainedWorld ? next.gameplay?.social : null ) ) {
 				deathDismissed = true;
 				deathRequested = false;
 			}
-			resurrectionPrompt.sync( proposer );
-			const instanceLeader = phase === "world" || retainedWorld ? next.gameplay?.social?.instance?.gid ?? 0 : 0;
-			instancePrompt.sync( instanceLeader );
-			const summonLeader = phase === "world" || retainedWorld ? next.gameplay?.social?.summonPrompt?.gid ?? 0 : 0;
-			partySummonPrompt.sync( summonLeader );
 			if ( partySummonHud.sync( phase === "world" || retainedWorld ? next.gameplay?.social : null ) ) {
 				dirty = true;
 			}
@@ -12926,13 +12834,28 @@ Only the original modal policy retires controls outside the question.
 			================
 			overWorld
 
-			Draws a box over the world, in front of what is drawn.
+			Draws a box over the world, in front of what is drawn. A screen
+			smaller than the box shrinks it, answers and all. keep names the
+			controls that stay usable behind it.
 			================
 			*/
-			function overWorld( paint: () => void ) {
-				const mark = prompt();
+			function overWorld( paint: () => void, keep?: ( id: string | null ) => boolean ) {
+				const mark = prompt( keep ), firstQuad = quads.length, firstControl = drawFrame.controls.length;
 				paint();
+				fitUiGroup( quads, drawFrame.controls, firstQuad, firstControl, full, full, { leaveWhenFits: true } );
 				drawFrame.gameWindows?.capture( drawFrame, mark );
+			}
+			/*
+			================
+			keepFocus
+
+			Takes the focus from anything keep does not name.
+			================
+			*/
+			function keepFocus( keep: ( id: string | null ) => boolean ) {
+				if ( keep( focus ) ) return;
+				focus = drawFrame.focus = null;
+				composing = false;
 			}
 			/*
 			================
@@ -12942,9 +12865,17 @@ Only the original modal policy retires controls outside the question.
 			================
 			*/
 			function keepAnswerFocus( ...answers: readonly string[] ) {
-				if ( focus !== null && answers.includes( focus ) ) return;
-				focus = drawFrame.focus = null;
-				composing = false;
+				keepFocus( id => id !== null && answers.includes( id ) );
+			}
+			/*
+			================
+			askConsent
+			================
+			*/
+			function askConsent( consent: Consent ) {
+				const keep = ( id: string | null ) => consentKeeps( consent.id, id );
+				if ( !flexible ) keepFocus( keep );
+				overWorld( () => drawConsent( drawFrame, winDraw, consent, consentHud.position( consent.id ) ), keep );
 			}
 			/*
 			================
@@ -16818,20 +16749,12 @@ Only the original modal policy retires controls outside the question.
 			}
 			const friendConclusion = game?.friends?.conclusion;
 			if ( friendConclusion && worldVisible && !game?.social?.invitation ) {
-				// 760FB0 case 2 opens confirm box 0x22 (52F460): "[friend] and
-				// [local]'s" over the acceptance line, with one Confirm.
-				askBox( {
-					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					lines: [
-						hudCopy( "UIIT_MSG_YOUNME" )
-							.replace( "%s", friendConclusion )
-							.replace( "%s", game?.social?.localName ?? "" ),
-						hudCopy( "UIIT_MSG_FRIEND_CONCLUSION" )
-					],
-					yes: "friend-conclusion-confirm",
-					no: "",
-					single: "confirm"
-				} );
+				overWorld( () =>
+					drawFriendAccepted( drawFrame, winDraw, {
+						friend: friendConclusion,
+						local: game?.social?.localName ?? ""
+					} )
+				);
 			}
 			const joining = joinProgress( game, next.simulationTimeMs ?? now );
 			if ( worldVisible && joining && hud.data() && !game?.partyMatching?.request ) {
@@ -16962,8 +16885,7 @@ Only the original modal policy retires controls outside the question.
 			);
 			if ( confirmSocial === "party-appoint" && !socialAsk ) confirmSocial = "";
 			if ( worldVisible && socialAsk ) {
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( socialAsk.title ),
 					lines: socialAsk.lines.map( line => {
 						let index = 0;
@@ -16972,7 +16894,6 @@ Only the original modal policy retires controls outside the question.
 					yes: "social-confirm-yes",
 					no: "social-confirm-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && crestDeleteAsk ) {
 				// 52F460 types 0x16/0x19 (#2282): the confirm box title and
@@ -17720,100 +17641,23 @@ Only the original modal policy retires controls outside the question.
 				worldVisible && (splitStack || exchangeCount) &&
 				[ "Inventory", "Shop", "COS inventory", "Storage" ].includes( panel )
 			) {
-				// Native 529E90, MsgBoxDivideCount authored 300x183; edit stays 42x24.
-				// The exchange count box (stageExchangeItem) is the same box with
-				// its own ids and the full quantity as the cap.
-				const promptStack = splitStack ?? exchangeCount!,
-					promptAmount = splitStack ? splitAmount : exchangeAmount,
-					promptEdit = splitStack ? "split-amount" : "exchange-count",
-					promptConfirm = splitStack ? "split-confirm" : "exchange-count-confirm",
-					promptCancel = splitStack ? "split-cancel" : "exchange-count-cancel",
-					layout = messageBox( w, h, 300, 183 ),
-					[x, y] = layout.frame,
-					item = game?.inventory.find( i => i.slot === promptStack.slot );
-				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
-				for (
-					const [file, r] of [ [ "interface/messagebox/msgbox_itemwindow.png", [ x + 18, y + 44, 48, 48 ] ], [
-						"interface/messagebox/msgbox_iteminfo_3.png",
-						[ x + 73, y + 44, 212, 48 ]
-					], [ "interface/messagebox/msgbox_quantity.png", [ x + 223, y + 102, 42, 24 ] ] ] as const
-				) {
-					const path = nativeImage( ROOT + file );
-					image( r, path );
-				}
-				const icon = iconPath( item?.icon );
-				if ( icon ) {
-					paths.push( icon );
-					if ( resources.has( icon ) ) rect( [ x + 25, y + 51, 32, 32 ], white, icon );
-				}
-				// Retain authored geometry; shared single-line fitting contains long
-				// localized captions before the neighboring quantity controls.
-				for (
-					const [value, r, color, vAlign] of [
-						[ item?.name ?? "", [ x + 77, y + 47, 202, 19 ], [ 238 / 255, 218 / 255, 164 / 255, 1 ], 1 ],
-						[ hudCopy( "UIIT_MSG_MSGBOX_DIVIDE_CURRENT_ITEM" ), [ x + 77, y + 68, 202, 19 ], white, 1 ],
-						[ hudCopy( "UIIT_MSG_MSGBOX_CURRENT_COUNT" ), [ x + 34, y + 106, 64, 19 ], white, 0 ],
-						[ hudCopy( "UIIT_MSG_MSGBOX_DIVIDE_COUNT" ), [ x + 153, y + 106, 64, 19 ], [
-							239 / 255,
-							218 / 255,
-							164 / 255,
-							1
-						], 0 ]
-					] as const
-				) quads.push( ...text.quads( value, r, full, color, { hAlign: 1, vAlign } ) );
-				quads.push(
-					...text.quads(
-						String( promptStack.quantity ),
-						[ x + 105, y + 106, 41, 19 ],
-						[ x + 105, y + 106, 41, 19 ],
-						white,
-						{ hAlign: 0, vAlign: 0 }
-					)
+				// The exchange count box (stageExchangeItem) is the split's with its
+				// own ids and the full quantity as the cap.
+				const stack = splitStack ?? exchangeCount!, field = splitStack ? "split-amount" : "exchange-count";
+				const item = game?.inventory.find( i => i.slot === stack.slot );
+				overWorld( () =>
+					drawStackCount( drawFrame, winDraw, {
+						field,
+						confirm: splitStack ? "split-confirm" : "exchange-count-confirm",
+						cancel: splitStack ? "split-cancel" : "exchange-count-cancel",
+						amount: splitStack ? splitAmount : exchangeAmount,
+						name: item?.name ?? "",
+						icon: iconPath( item?.icon ),
+						held: stack.quantity,
+						busy: !!game?.inventoryPending,
+						cursor: { focused: focus === field, selection, caretVisible }
+					} )
 				);
-				const edit: UiRect = [ x + 230, y + 107, 28, 14 ];
-				controls.push( {
-					id: promptEdit,
-					label: hudCopy( "UIIT_MSG_MSGBOX_DIVIDE_COUNT" ),
-					kind: "text",
-					value: promptAmount,
-					rect: edit,
-					maxLength: 5,
-					// The count is drawn centred in its box (hAlign 1 below).
-					textAlign: "center"
-				} );
-				quads.push(
-					...text.quads( promptAmount, edit, edit, white, { hAlign: 1, vAlign: 1, overflow: "clip" } )
-				);
-				if ( focus === promptEdit ) {
-					const left = edit[0] + (edit[2] - text.run( promptAmount ).width) / 2,
-						start = Math.min( ...selection, promptAmount.length ),
-						end = Math.min( Math.max( ...selection ), promptAmount.length ),
-						before = text.run( promptAmount.slice( 0, start ) ).width,
-						through = text.run( promptAmount.slice( 0, end ) ).width;
-					if ( end > start ) {
-						rect(
-							[ left + before, edit[1], through - before, 14 ],
-							[ .2, .4, .7, .5 ],
-							"",
-							[ 0, 0, 1, 1 ],
-							edit
-						);
-					}
-					if ( caretVisible ) rect( [ left + through, edit[1], 2, 14 ], white, "", [ 0, 0, 1, 1 ], edit );
-				}
-				button(
-					promptConfirm,
-					hudCopy( "UIIT_CTL_CONFIRM" ),
-					x + 71,
-					y + 143,
-					76,
-					!!game?.inventoryPending,
-					false,
-					6
-				);
-				button( promptCancel, hudCopy( "UIIT_CTL_CANCEL" ), x + 151, y + 143, 76, false, false, 6 );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if (
 				worldVisible &&
@@ -17823,79 +17667,18 @@ Only the original modal policy retires controls outside the question.
 							goldDialog === "exchange" && !!game?.exchange?.open && !game.exchange.ownLocked
 						))
 			) {
-				const amount = warDialog.money ?? goldAmount,
-					inputId = warDialog.money !== null ? "war-money" : "gold-amount";
-				const layout = messageBox( w, h, 308, 148 ), [x, y] = layout.frame;
-				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				for (
-					const [file, r] of [ [ "interface/messagebox/msgbox_itemwindow.png", [ x + 18, y + 44, 48, 48 ] ], [
-						"icon/mini_gold_icon.png",
-						[ x + 25, y + 51, 32, 32 ]
-					], [ "interface/messagebox/msgbox_iteminfo.png", [ x + 73, y + 44, 212, 48 ] ] ] as const
-				) {
-					const path = nativeImage( ROOT + file );
-					image( r, path );
-				}
-				quads.push(
-					...text.quads( hudCopy( "UIIT_STT_AMOUNT_MONEY" ), [ x + 73, y + 51, 212, 12 ], full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
-					...text.quads( hudCopy( "UIIT_STT_GOLD" ), [ x + 255, y + 72, 23, 12 ], full, white )
-				);
-				const edit: UiRect = [ x + 128, y + 71, 107, 14 ];
-				controls.push( {
-					id: inputId,
-					label: hudCopy( "UIIT_STT_AMOUNT_MONEY" ),
-					kind: "text",
-					value: amount,
-					rect: edit,
-					maxLength: 20,
-					// The amount is drawn right-aligned in its box (hAlign 2 below).
-					textAlign: "right"
-				} );
-				quads.push(
-					...text.quads( amount, [ edit[0], edit[1], edit[2] - 2, edit[3] ], edit, white, {
-						hAlign: 2,
-						vAlign: 0,
-						overflow: "clip"
+				const staking = warDialog.money !== null, field = staking ? "war-money" : "gold-amount";
+				overWorld( () =>
+					drawGoldAmount( drawFrame, winDraw, {
+						use: staking ? "stake" : goldDialog || "drop",
+						field,
+						confirm: staking ? "war-money-ok" : "drop-gold",
+						cancel: staking ? "war-money-cancel" : "gold-cancel",
+						amount: warDialog.money ?? goldAmount,
+						busy: !!game?.inventoryPending,
+						cursor: { focused: focus === field, selection, caretVisible }
 					} )
 				);
-				if ( focus === inputId ) {
-					const width = text.run( amount ).width,
-						start = Math.min( selection[0] ?? 0, selection[1] ?? 0, amount.length ),
-						end = Math.min( Math.max( selection[0] ?? 0, selection[1] ?? 0 ), amount.length ),
-						left = edit[0] + edit[2] - 2 - width,
-						before = text.run( amount.slice( 0, start ) ).width,
-						through = text.run( amount.slice( 0, end ) ).width;
-					if ( end > start ) {
-						rect(
-							[ left + before, edit[1], through - before, 14 ],
-							[ .2, .4, .7, .5 ],
-							"",
-							[ 0, 0, 1, 1 ],
-							edit
-						);
-					}
-					if ( caretVisible ) rect( [ left + through, edit[1], 2, 14 ], white, "", [ 0, 0, 1, 1 ], edit );
-				}
-				button(
-					warDialog.money !== null ? "war-money-ok" : "drop-gold",
-					hudCopy( "UIIT_CTL_CONFIRM" ),
-					x + 123,
-					y + 101,
-					76,
-					!!game?.inventoryPending
-				);
-				button(
-					warDialog.money !== null ? "war-money-cancel" : "gold-cancel",
-					hudCopy( "UIIT_CTL_CANCEL" ),
-					x + 203,
-					y + 101,
-					76
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			/*
 			================
@@ -18144,313 +17927,20 @@ Only the original modal policy retires controls outside the question.
 			// invitation box keep their controls. Every other open dialog loses
 			// its controls until the question is answered; the question is not
 			// dismissed by a revive or the server's 30 s expiry.
-			if ( game?.social?.resurrection && worldVisible ) {
-				/*
-				================
-				kept
-
-				Controls that survive the question: the death box, a pending
-				invitation box and the question itself.
-				================
-				*/
-				const kept = ( id: string | null ) =>
-					!!id &&
-					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ));
-				const promptMark = prompt( kept );
-				if ( !flexible && !kept( focus ) ) {
-					focus = drawFrame.focus = null;
-					composing = false;
-				}
-				paths.push( ...partyProposalAssets() );
-				const mutation = !!game.social.resurrection.mutation,
-					layout = resurrectionLayout( w, h, resurrectionPrompt.position(), mutation );
-				controls.push( {
-					id: "resurrection-body",
-					label: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
-					kind: "region",
-					rect: layout.frame
-				}, {
-					id: "resurrection-drag",
-					label: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
-					kind: "region",
-					draggable: true,
-					rect: layout.drag
-				} );
-				// Both boxes carry the agreement caption (52F460 case 3, 7644E0 case 7).
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_AGREEMENT_BOX" ) );
-				// Kind 4's third line is the note in 0xFFFFF1D3 (52F460 case 3).
-				resurrectionLines( mutation ).forEach( ( line, i ) =>
-					quads.push(
-						...text.quads(
-							line,
-							layout.lines[i]!,
-							full,
-							!mutation && i === 2 ?
-								resurrectionNoteColor() :
-								white,
-							{ vAlign: 0 }
-						)
-					)
-				);
-				button( "resurrection-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
-				button( "resurrection-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
-			}
-			// The quest instance invitation (0x3393 type 7) is the same kind of
-			// modal question: it keeps the death box, a pending invitation box,
-			// the resurrection question and itself, and every other open dialog
-			// loses its controls until it is answered. Unlike the resurrection
-			// question it can be up while the player is alive or dead; a dead
-			// confirm is refused in the gameplay lane (0x52EDD0), not here.
-			if ( game?.social?.instance && worldVisible ) {
-				const kept = ( id: string | null ) =>
-					!!id &&
-					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
-						id.startsWith( "instance-" ));
-				const promptMark = prompt( kept );
-				if ( !flexible && !kept( focus ) ) {
-					focus = drawFrame.focus = null;
-					composing = false;
-				}
-				// The simple message box's look (frame.ts simpleMessageBox);
-				// only the body and the drag region are this box's own.
-				const layout = frameDraw.simpleMessageBox( drawFrame, {
-					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					lines: [ instanceQuestionText() ],
-					yes: "instance-accept",
-					no: "instance-refuse",
-					position: instancePrompt.position()
-				} );
-				controls.push( {
-					id: "instance-body",
-					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					kind: "region",
-					rect: layout.frame
-				}, {
-					id: "instance-drag",
-					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					kind: "region",
-					draggable: true,
-					rect: layout.drag
-				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
-			}
-			// The party summon invitation (0xB4C6 kind 2, #3918): the
-			// shared confirm box with the leader's question line. The
-			// server never offers two prompts at once (one-transaction
-			// rule), so this simply draws after the instance box.
-			if ( game?.social?.summonPrompt && worldVisible ) {
-				const kept = ( id: string | null ) =>
-					!!id &&
-					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
-						id.startsWith( "instance-" ) || id.startsWith( "party-summon-" ));
-				const promptMark = prompt( kept );
-				if ( !flexible && !kept( focus ) ) {
-					focus = drawFrame.focus = null;
-					composing = false;
-				}
-				paths.push( ...partyProposalAssets() );
-				const layout = partySummonBoxLayout( w, h, partySummonPrompt.position() ),
-					question = partySummonQuestion( game.social.summonPrompt.name );
-				controls.push( {
-					id: "party-summon-body",
-					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					kind: "region",
-					rect: layout.frame
-				}, {
-					id: "party-summon-drag",
-					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					kind: "region",
-					draggable: true,
-					rect: layout.drag
-				} );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				quads.push(
-					...text.quads(
-						hudCopy( question.key ).replace( "%s", question.arg ),
-						layout.question,
-						full,
-						white,
-						{ vAlign: 0 }
-					)
-				);
-				button( "party-summon-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
-				button( "party-summon-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
-			}
-			// The party summon window (0xB4C6 kind 1, #3918; the later
-			// client's interface 214, drawn programmatically as no
-			// authored layout for it ships here): title, the native
-			// header lines, member rows with their eligibility, and
-			// the Summon button. Non-modal: the party window and the
-			// world stay usable beside it.
+			// A quest instance's or a party summon's question opens over it.
+			if ( worldVisible ) openConsents( game?.social, consentWords ).forEach( askConsent );
 			if ( partySummonHud.visible() && game?.social?.summon && worldVisible ) {
-				const startWindow = markWindow( drawFrame );
-				// Port-only, not native (v1.696 interface, #5118): select the later summon layout on demand.
-				const later = skin.v1696() ? v1696Resources.resUiWindow( "nifsummonpartyuserwnd" ) : null;
-				if ( later ) {
-					const social = game.social,
-						summon = social.summon!,
-						origin = partySummonWindowLayout( w, h, summon.rows.length, partySummonHud.position() ).frame,
-						[px, py] = origin,
-						width = later.root.rect[2],
-						height = later.root.rect[3],
-						limit = summon.limitSeconds ?
-							Math.floor( summon.limitSeconds / 60 ) + ":" +
-							String( summon.limitSeconds % 60 ).padStart( 2, "0" ) :
-							"-",
-						copy = ( key: string ) => skin.text( key, hudCopy( key ) ),
-						rows = summon.rows.slice( 0, 8 ).map( row => {
-							const member = social.members.find( m => m.id === row.gid ),
-								possible = row.eligibility === PARTY_SUMMON_POSSIBLE;
-							return {
-								name: member?.name ?? String( row.gid ),
-								state: copy(
-									possible ? "UIIT_CTL_PARTY_SUMMON_POSSILBE" : "UIIT_CTL_PARTY_SUMMON_IMPOSSILBE"
-								),
-								stateColor: row.entered ?
-									[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] as const :
-									possible ?
-									[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] as const :
-									white,
-								level: member ? String( member.level ) : "",
-								limit
-							};
-						} );
-					const rect: UiRect = [ px, py, width, height ];
-					controls.push( {
-						id: "party-summon-window-body",
-						label: copy( "UIIT_PAG_PARTY_SUMMON" ),
-						kind: "region",
-						rect
-					}, {
-						id: "party-summon-window-drag",
-						label: copy( "UIIT_PAG_PARTY_SUMMON" ),
-						kind: "region",
-						draggable: true,
-						rect: [ px, py, width, 30 ]
-					} );
-					blocks.push( rect );
-					// The four legacy header lines have no place in the later layout.
-					partySummonV1696.view( later ).draw( drawFrame, { x: px, y: py, copy, rows } );
-					closeButton( px + width - 19, py + 2, "party-summon-close" );
-				} else {
-					const summon = game.social.summon,
-						layout = partySummonWindowLayout( w, h, summon.rows.length, partySummonHud.position() ),
-						remaining = summon.rows[0]?.remaining ?? Math.max( 0, summon.allowed - summon.summoned ),
-						minutes = Math.floor( summon.limitSeconds / 60 ),
-						seconds = String( summon.limitSeconds % 60 ).padStart( 2, "0" ),
-						headers = [
-							hudCopy( "UIIT_STT_PARTY_SUMMON" ).replace( "%d", String( summon.allowed ) ),
-							hudCopy( "UIIT_STT_PARTY_SUMMON_PERSONNEL" ).replace( "%d", String( summon.summoned ) ),
-							hudCopy( "UIIT_STT_PARTY_SUMMON_LIMIT_TIME" ) + ": " +
-							(summon.limitSeconds ? minutes + ":" + seconds : "-"),
-							hudCopy( "UIIT_STT_PARTY_SUMMON_LIMIT_COUNT" ) + ": " + remaining
-						];
-					paths.push( ...partyProposalAssets() );
-					controls.push( {
-						id: "party-summon-window-body",
-						label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
-						kind: "region",
-						rect: layout.frame
-					}, {
-						id: "party-summon-window-drag",
-						label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
-						kind: "region",
-						draggable: true,
-						rect: layout.drag
-					} );
-					frameDraw.messageChrome(
-						drawFrame,
-						{ ...layout, background: layout.frame },
-						hudCopy( "UIIT_PAG_PARTY_SUMMON" )
-					);
-					for ( let i = 0; i < headers.length; i++ ) {
-						quads.push( ...text.quads( headers[i]!, layout.headers[i]!, full, white, { vAlign: 0 } ) );
-					}
-					quads.push(
-						...text.quads( hudCopy( "UIIT_STT_PARTY_SUMMON_MEMBER_NAME" ), layout.columns[0], full, white, {
-							vAlign: 0
-						} ),
-						...text.quads( hudCopy( "UIIT_STT_PARTY_SUMMON_ENTRANCE" ), layout.columns[1], full, white, {
-							vAlign: 0
-						} )
-					);
-					for ( let i = 0; i < summon.rows.length; i++ ) {
-						const row = summon.rows[i]!,
-							name = game.social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
-							possible = row.eligibility === PARTY_SUMMON_POSSIBLE,
-							color: readonly [number, number, number, number] = row.entered ?
-								[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] :
-								possible ?
-								[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] :
-								white;
-						quads.push(
-							...text.quads( name, layout.rows[i]!.name, full, white, { vAlign: 0 } ),
-							...text.quads(
-								hudCopy(
-									possible ? "UIIT_CTL_PARTY_SUMMON_POSSILBE" : "UIIT_CTL_PARTY_SUMMON_IMPOSSILBE"
-								),
-								layout.rows[i]!.state,
-								full,
-								color,
-								{ vAlign: 0 }
-							)
-						);
-					}
-					button(
-						"party-summon",
-						hudCopy( "UIIT_CTL_PARTY_SUMMON" ),
-						layout.summon[0],
-						layout.summon[1],
-						96
-					);
-					button( "party-summon-close", hudCopy( CLOSE_CAPTION ), layout.close[0], layout.close[1], 76 );
-				}
-				drawFrame.gameWindows?.capture( drawFrame, startWindow, "party-summon" );
-			}
-			// The member's recall asks (recall-prompt.ts): the Forgotten World
-			// recall (S->C 0x751A, #4896, the 20 s box with the leader's name,
-			// finding claim 3.4) or the Guild Recall Scroll's Agreement window
-			// (S->C 0x77C0, 5495A0), in the shared proposal geometry.
-			const recallPrompt = recallPromptView( game?.social, hudCopy );
-			if ( recallPrompt && worldVisible ) {
-				const kept = ( id: string | null ) =>
-					!!id &&
-					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
-						id.startsWith( "instance-" ) || id.startsWith( "party-summon-" ) ||
-						id.startsWith( "party-recall-" ) || id.startsWith( "guild-recall-" ));
-				const promptMark = prompt( kept );
-				if ( !flexible && !kept( focus ) ) {
-					focus = drawFrame.focus = null;
-					composing = false;
-				}
-				paths.push( ...partyProposalAssets() );
-				const layout = partySummonBoxLayout( w, h, null );
-				controls.push( {
-					id: recallPrompt.id + "-body",
-					label: recallPrompt.title,
-					kind: "region",
-					rect: layout.frame
+				drawPartySummonWindow( drawFrame, winDraw, {
+					summon: game.social.summon,
+					members: game.social.members,
+					copy: key => skin.text( key, hudCopy( key ) ),
+					later: skin.v1696() ? v1696Resources.resUiWindow( "nifsummonpartyuserwnd" ) : null,
+					views: partySummonV1696
 				} );
-				frameDraw.messageChrome( drawFrame, layout, recallPrompt.title );
-				quads.push(
-					...recallPrompt.question.flatMap( ( line, row ) => {
-						const [x, y, width, height] = layout.question;
-						const rect: UiRect = [ x, y + row * RECALL_PROMPT_LINE_PITCH, width, height ];
-						return text.quads( line, rect, full, white, { vAlign: 0 } );
-					} )
-				);
-				button(
-					recallPrompt.id + "-accept",
-					hudCopy( "UIIT_CTL_YES" ),
-					layout.accept[0],
-					layout.accept[1],
-					76
-				);
-				button( recallPrompt.id + "-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
+			// The member's recall asks open over the summon window too.
+			const recall = worldVisible && recallConsent( game?.social, consentWords );
+			if ( recall ) askConsent( recall );
 			// The window draws once its layout is decoded; a build whose VSRO
 			// import never ran has none and opens no window.
 			if ( partyRecallHud.visible() && game?.social?.partyRecall && worldVisible ) {

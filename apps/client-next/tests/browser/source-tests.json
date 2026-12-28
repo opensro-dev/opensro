@@ -2,6 +2,7 @@
 	"tests": [
 		"background-resume",
 		"chat-enter-ime",
+		"fitted-text-caret",
 		"ground-item-input",
 		"intro-skip",
 		"loading-compact",

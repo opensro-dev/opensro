@@ -18,7 +18,8 @@ so a second's lag buys a feed that costs nothing between events.
 Off (the default, and the native state: neither original publishes any
 such feed), wiring builds no Service, installs no tick hook and sends no
 frame. When a dead unique returns stays secret (owner, 2026-10-11): the
-rows carry no respawn delay, exactly as the public page's do.
+rows carry no respawn delay, exactly as the public page's do. Nor do they
+say where a unique is: the window does not show it, so no client gets it.
 
 ===========================================================================
 */
@@ -152,7 +153,6 @@ func (s *Service) compose() []wire.UniqueStatusRow {
 			RefObjID: state.RefObjID,
 			Name:     name,
 			Level:    state.Level,
-			RegionID: state.RegionID,
 			Alive:    state.Alive,
 		}
 		if kill, ok := s.lastKill[state.RefObjID]; ok {

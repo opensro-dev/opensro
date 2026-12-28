@@ -1,20 +1,19 @@
 /*
 ===========================================================================
 
-party-summon.ts - the party summon window and invitation box geometry
+party-summon.ts - the party summon window's geometry and the member's question
 
 The v1.696 party summon window (interface 214) is an authored CIF
 window in the later client; this client holds no authored layout for
-it, so the window is drawn programmatically in the message-box frame
-family, sized from its roster. The native row shape is the window's:
+it, so hud/party-summon-window.ts draws it in the message box's frame,
+sized from its roster. The native row shape is the window's:
 one row per member, the name, and the eligibility line (Possible /
 Impossible, native bytes 2 / 3). The header lines are the native ones:
 Number of Players Allowed: 1-%d, Current summoned number: %d, Time
 Limit for Entry, Entry Remaining.
 
-The member's invitation box is the shared CIFMessageBox proposal
-geometry (partyProposalLayout) with the summon question
-UIIT_STT_PARTY_SUMMON_CONFIRM_BOX naming the leader.
+The member is asked UIIT_STT_PARTY_SUMMON_CONFIRM_BOX, naming the
+leader, in the simple message box (hud/consent-box.ts).
 
 Inferred, not read (#4403): the v1.696 client (sha256 8af7afc2...)
 never names that row: a byte scan finds no UTF-16 or ASCII copy of
@@ -22,20 +21,25 @@ the key, and every PARTY_SUMMON string it does hold belongs to the
 leader's window (title 0xB88F36, controls 0xE251F4 / 0xE2525B) or its
 error router (0xBEE21C..0xBEE2AF). The row itself is native textdata
 ("[%s] invites you to the world unknown. Would you like to comply?"),
-so the member is asked with it, in the proposal frame the party
-invitation already uses; the original's own box for it is unread.
+so the member is asked with it, in the box the other system questions
+use; the original's own box for it is unread.
 
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
-import { partyProposalLayout } from "./party-proposal";
+import { messageBox } from "./message-box";
 
-// Window geometry (port-drawn; the authored native layout is unread).
-const WINDOW_WIDTH = 320;
+// Window geometry (port-drawn; the authored native layout is unread). The rows
+// start below the message box's title bar.
+export const PARTY_SUMMON_WIDTH = 320;
 const WINDOW_PAD = 12;
-const TITLE_HEIGHT = 20;
+const BODY_TOP = 44;
+const HEADER_LINES = 4;
 const LINE_HEIGHT = 14;
 const ROW_HEIGHT = 16;
+const STATE_WIDTH = 100;
+const SUMMON_WIDTH = 96;
+const CLOSE_WIDTH = 76;
 const BUTTON_HEIGHT = 24;
 
 // The native status-cell bytes (social-roster.ts summon rows).
@@ -55,140 +59,51 @@ export function partySummonQuestion( name: string ): { key: string; arg: string;
 
 /*
 ================
-partySummonBoxLayout
+rowsTop
 
-The shared proposal geometry with the question line only, as the
-instance invitation box lays itself out.
+Below the header lines and the line of column captions.
 ================
 */
-export function partySummonBoxLayout(
-	width: number,
-	height: number,
-	position: readonly [number, number] | null
-): {
-	frame: UiRect;
-	drag: UiRect;
-	title: UiRect;
-	background: UiRect;
-	question: UiRect;
-	accept: UiRect;
-	refuse: UiRect;
-} {
-	const box = partyProposalLayout( width, height, undefined, position );
-	return {
-		frame: box.frame,
-		drag: box.drag,
-		title: box.title,
-		background: box.background,
-		question: box.question,
-		accept: box.accept,
-		refuse: box.refuse
-	};
+function rowsTop(): number {
+	return BODY_TOP + (HEADER_LINES + 1) * LINE_HEIGHT;
+}
+
+/*
+================
+partySummonWindowHeight
+================
+*/
+export function partySummonWindowHeight( rowCount: number ): number {
+	return rowsTop() + rowCount * ROW_HEIGHT + WINDOW_PAD + BUTTON_HEIGHT + WINDOW_PAD;
 }
 
 /*
 ================
 partySummonWindowLayout
 
-The window's rects for a roster of rowCount members: the frame, the
-title drag band, the four header lines, the two column captions, one
-row per member (name left, eligibility right), and the Summon and
-Close buttons along the bottom.
+The window's parts for a roster of rowCount members, standing at rect: the
+message box, the four header lines, the two column captions, one row per member (name left,
+eligibility right), and the Summon and Close buttons along the bottom.
 ================
 */
-export function partySummonWindowLayout(
-	width: number,
-	height: number,
-	rowCount: number,
-	position: readonly [number, number] | null
-): {
-	frame: UiRect;
-	drag: UiRect;
-	title: UiRect;
-	headers: readonly UiRect[];
-	columns: readonly [UiRect, UiRect];
-	rows: readonly { name: UiRect; state: UiRect; }[];
-	summon: UiRect;
-	close: UiRect;
-} {
-	const frameHeight = TITLE_HEIGHT + 4 * LINE_HEIGHT + LINE_HEIGHT + rowCount * ROW_HEIGHT + BUTTON_HEIGHT +
-			3 * WINDOW_PAD,
-		x = position ? position[0] : Math.round( (width - WINDOW_WIDTH) / 2 ),
-		y = position ? position[1] : Math.round( (height - frameHeight) / 2 ),
-		frame: UiRect = [ x, y, WINDOW_WIDTH, frameHeight ],
-		at = ( dx: number, dy: number, w: number, h: number ): UiRect => [ x + dx, y + dy, w, h ],
-		inner = WINDOW_WIDTH - 2 * WINDOW_PAD,
-		rows: { name: UiRect; state: UiRect; }[] = [];
-	let cursor = TITLE_HEIGHT + WINDOW_PAD;
-	const headers: UiRect[] = [];
-	for ( let i = 0; i < 4; i++ ) {
-		headers.push( at( WINDOW_PAD, cursor, inner, LINE_HEIGHT ) );
-		cursor += LINE_HEIGHT;
-	}
-	const columns: readonly [UiRect, UiRect] = [
-		at( WINDOW_PAD, cursor, inner - 100, LINE_HEIGHT ),
-		at( WINDOW_PAD + inner - 100, cursor, 100, LINE_HEIGHT )
-	];
-	cursor += LINE_HEIGHT;
-	for ( let i = 0; i < rowCount; i++ ) {
-		rows.push( {
-			name: at( WINDOW_PAD, cursor, inner - 100, ROW_HEIGHT ),
-			state: at( WINDOW_PAD + inner - 100, cursor, 100, ROW_HEIGHT )
-		} );
-		cursor += ROW_HEIGHT;
-	}
-	cursor += WINDOW_PAD;
+export function partySummonWindowLayout( [x, y, width, height]: UiRect, rowCount: number ) {
+	const at = ( dx: number, dy: number, w: number, h: number ): UiRect => [ x + dx, y + dy, w, h ];
+	const inner = width - 2 * WINDOW_PAD, stateX = WINDOW_PAD + inner - STATE_WIDTH;
+	const cells = ( top: number, h: number ) => ({
+		name: at( WINDOW_PAD, top, inner - STATE_WIDTH, h ),
+		state: at( stateX, top, STATE_WIDTH, h )
+	});
+	const captions = cells( rowsTop() - LINE_HEIGHT, LINE_HEIGHT );
+	const buttonY = height - WINDOW_PAD - BUTTON_HEIGHT;
 	return {
-		frame,
-		drag: at( 0, 0, WINDOW_WIDTH, TITLE_HEIGHT ),
-		title: at( 0, 2, WINDOW_WIDTH, 16 ),
-		headers,
-		columns,
-		rows,
-		summon: at( WINDOW_PAD, cursor, 96, BUTTON_HEIGHT ),
-		close: at( WINDOW_WIDTH - WINDOW_PAD - 76, cursor, 76, BUTTON_HEIGHT )
-	};
-}
-
-/*
-================
-createPartySummonPrompt
-
-The dragged position of the open invitation box. An invitation from
-another leader (or the next one after it closes) opens centred again;
-0 means none is open.
-================
-*/
-export function createPartySummonPrompt() {
-	let leader = 0;
-	let position: readonly [number, number] | null = null;
-	return {
-		/*
-================
-sync
-================
-		*/
-		sync( gid: number ) {
-			if ( gid !== leader ) {
-				leader = gid;
-				position = null;
-			}
-		},
-		/*
-================
-position
-================
-		*/
-		position(): readonly [number, number] | null {
-			return position;
-		},
-		/*
-================
-place
-================
-		*/
-		place( frame: readonly [number, number] ) {
-			position = frame;
-		}
+		...messageBox( Infinity, Infinity, width, height, [ x, y ] ),
+		headers: Array.from(
+			{ length: HEADER_LINES },
+			( _, i ) => at( WINDOW_PAD, BODY_TOP + i * LINE_HEIGHT, inner, LINE_HEIGHT )
+		),
+		columns: [ captions.name, captions.state ] as const,
+		rows: Array.from( { length: rowCount }, ( _, i ) => cells( rowsTop() + i * ROW_HEIGHT, ROW_HEIGHT ) ),
+		summon: at( WINDOW_PAD, buttonY, SUMMON_WIDTH, BUTTON_HEIGHT ),
+		close: at( width - WINDOW_PAD - CLOSE_WIDTH, buttonY, CLOSE_WIDTH, BUTTON_HEIGHT )
 	};
 }

@@ -75,7 +75,7 @@ func TestSlowCommitShowsInAConcurrentReadersWait(t *testing.T) {
 	written, read := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(written)
-		s.MutateCharacter(c, lockTimingSlowLabel, func() {})
+		s.MutateCharacter(c, lockTimingSlowLabel, func() { c.Gold = int64Ptr(1) })
 	}()
 
 	<-inCommit

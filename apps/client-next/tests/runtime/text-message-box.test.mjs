@@ -5,7 +5,8 @@ text-message-box.test.mjs - tests for text-message-box.ts
 
 The simple message box wraps its body at 600 px (52DB20) and grows to the
 wrapped lines (52BCF0), never past the wrap width plus its margins. An
-SML2 body is split at its breaks and never shows its tags (#3002).
+SML2 body is split at its breaks and never shows its tags (#3002). Each
+line is centred in the box and in its row (52A0F0, 5248A0).
 
 ===========================================================================
 */
@@ -13,10 +14,12 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { painted } from "../helpers/noted-paint.mjs";
 
 const { markupLines, messageBoxLines, textMessageBoxLayout } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/text-message-box.ts" ).href
 );
+const { simpleMessageBox } = await import( "../../src/engine/runtime/ui/frame/frame.ts" );
 
 const GLYPH = 10;
 const measure = value => value.length * GLYPH;
@@ -65,4 +68,22 @@ test("plain text is one line, and unreadable markup falls back to the raw text",
 	assert.deepEqual( markupLines( "Leave the party?" ), [ "Leave the party?" ] );
 	const broken = "<sml2><left>unbalanced</right></sml2>";
 	assert.deepEqual( markupLines( broken ), [ broken ] );
+});
+
+test("a message box centres each line across the box and in its own row", () => {
+	const lines = [ "Short", "A longer line" ];
+	const { frame } = painted( at => {
+		at.chrome = {};
+		at.text.quads = ( value, rect, _clip, _color, style ) => [ { value, rect, style } ];
+		simpleMessageBox( at, { title: "Confirm", lines, yes: "yes", no: "no" } );
+	} );
+	const [x, y, width] = textMessageBoxLayout( frame.w, frame.h, [ 0, 0 ] ).frame;
+	assert.deepEqual(
+		frame.quads.filter( quad => lines.includes( quad.value ) ),
+		lines.map( ( value, row ) => ({
+			value,
+			rect: [ x + 30, y + 65 + row * 23, width - 60, 23 ],
+			style: { hAlign: 1, vAlign: 1 }
+		}) )
+	);
 });

@@ -78,7 +78,9 @@ never reads as "unchanged".
 func (s *Store) ReleaseCommittedCopy(divisionID string, id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.committedRows, committedCharacterKey{division: divisionID, id: id})
+	key := committedCharacterKey{division: divisionID, id: id}
+	delete(s.committedRows, key)
+	s.bags.forget(key)
 }
 
 /*

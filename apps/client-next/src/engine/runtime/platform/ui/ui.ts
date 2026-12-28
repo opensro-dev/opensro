@@ -1082,10 +1082,12 @@ export function createUiBridge(
 					el.value = control.value ?? "";
 				}
 				// The transparent editor's glyph metrics and hit box use the same
-				// physical-to-CSS conversion as the visible bitmap UI.
-				const fontSize = INPUT_FONT_PIXELS * scale + "px";
+				// physical-to-CSS conversion as the visible bitmap UI, and the
+				// letters shrink with a box fitted to a small screen.
+				const textScale = scale * (control.textScale ?? 1);
+				const fontSize = INPUT_FONT_PIXELS * textScale + "px";
 				if ( el.style.fontSize !== fontSize ) el.style.fontSize = fontSize;
-				if ( el instanceof HTMLTextAreaElement ) el.style.lineHeight = 16 * scale + "px";
+				if ( el instanceof HTMLTextAreaElement ) el.style.lineHeight = 16 * textScale + "px";
 				// The element covers the control's hit area, which can be larger
 				// than what it draws (controlHitRect), so the browser's hit test
 				// and topmostControlAt agree.

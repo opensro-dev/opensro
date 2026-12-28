@@ -44,6 +44,9 @@ const (
 	// maxPlayerInterestCells caps the cells one actor or one query spans;
 	// past it the actor is filed unbounded and the query visits every key.
 	maxPlayerInterestCells = 256
+	// standWithinSlack widens canStandWithin past the rounding between it
+	// and the exact distance: a unit, where doubles lose far less.
+	standWithinSlack = 1.0
 )
 
 /*
@@ -113,6 +116,47 @@ func worldInterestEntryFor(w *WorldState) worldInterestEntry {
 		return worldInterestEntry{unbounded: true}
 	}
 	return worldInterestEntry{bounds: bounds}
+}
+
+/*
+================
+WorldState.canStandWithin
+
+False when no position of the current walk lies within reach of center. A
+segment runs straight from its origin to the goal, so it stays out when both
+ends lie past reach on the same side of one axis. A ground walk and a dungeon
+have no such bound here: true leaves them to the caller's exact test.
+================
+*/
+func (w *WorldState) canStandWithin(center Spawn, reach float64) bool {
+	from := &w.Spawn
+	if w.MoveSegment != nil {
+		from = &w.MoveSegment.From
+	}
+	dungeon := worldgeom.IsDungeonRegion(center.RegionID)
+	fromDungeon, goalDungeon := worldgeom.IsDungeonRegion(from.RegionID), worldgeom.IsDungeonRegion(w.Spawn.RegionID)
+	if w.Ground != nil || fromDungeon != goalDungeon {
+		return true
+	}
+	if dungeon || goalDungeon {
+		return dungeon == goalDungeon
+	}
+	at := worldgeom.RegionXZ{RegionID: center.RegionID, X: center.X, Z: center.Z}
+	fromX, fromZ := worldgeom.Delta(at, worldgeom.RegionXZ{RegionID: from.RegionID, X: from.X, Z: from.Z})
+	goalX, goalZ := worldgeom.Delta(at, worldgeom.RegionXZ{RegionID: w.Spawn.RegionID, X: w.Spawn.X, Z: w.Spawn.Z})
+	limit := reach + standWithinSlack
+	return !pastOneSide(fromX, goalX, limit) && !pastOneSide(fromZ, goalZ, limit)
+}
+
+/*
+================
+pastOneSide
+
+Whether both ends of a straight walk lie past limit on one side of zero.
+================
+*/
+func pastOneSide(from, goal, limit float64) bool {
+	return from > limit && goal > limit || from < -limit && goal < -limit
 }
 
 /*

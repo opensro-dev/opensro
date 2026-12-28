@@ -183,7 +183,7 @@ func (rt *Runtime) advancePetRoar(step petCombatStep) bool {
 	if cast == nil {
 		return false
 	}
-	if rt.inTown(step.key.division, step.snapshot) || townRegion(step.state.mover.AnyFollower().Position(step.nowMs).RegionID) {
+	if rt.inTownAt(step.key.division, step.snapshot, step.nowMs) || townRegion(step.state.mover.AnyFollower().Position(step.nowMs).RegionID) {
 		step.state.roar = nil
 		return false
 	}
