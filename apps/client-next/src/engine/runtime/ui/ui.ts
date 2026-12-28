@@ -816,7 +816,7 @@ import { autoPotionEntry } from "@/engine/foundation/gameplay/auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
 import { textBoxLines, textLines } from "@/engine/foundation/ui/text-lines";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
-import { PET_NAME_MAX, petNameError } from "@/engine/foundation/gameplay/pet-name";
+import { PET_NAME_MAX, petMayBeNamed, petNameError } from "@/engine/foundation/gameplay/pet-name";
 import { createSpeech } from "./hud/speech";
 import { createDebugConsole } from "./hud/debug-console";
 import { createMessageScroll } from "./hud/scroll";
@@ -5564,7 +5564,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "cos-name" ) {
 			// 6A5990: the name box for the shown, still unnamed pet.
 			const record = view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
-			if ( !record || record.name || (record.band !== 3 && record.band !== 4) ) return;
+			if ( !record || !petMayBeNamed( record ) ) return;
 			petNameDialog = { gid: record.gid, phase: "input" };
 			petNameInput = "";
 			focus = "pet-name";
@@ -15093,7 +15093,7 @@ Only the original modal policy retires controls outside the question.
 						tab: cosTab,
 						info: {
 							references: hudData.cosReferences,
-							entity: next.entities.find( e => e.gid === record?.gid ),
+							entities: next.entities,
 							now: next.simulationTimeMs ?? 0,
 							nextLevel: record?.level === undefined ? undefined : levels.get( record.level )?.[0],
 							attack: skill => {

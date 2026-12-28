@@ -13,6 +13,7 @@ notice and the new name on the record.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { defined } from "../helpers/defined.mjs";
 const { petNameError, petNameRefusal, petNameRequest, petNameUpdate } = await import(
 	"../../src/engine/foundation/gameplay/pet-name.ts"
 );
@@ -132,15 +133,21 @@ function petWindow( name ) {
 	// The HUD must have seen the world once before a window opens.
 	step();
 	f.ui.event( { kind: "activate", id: "open-window:COS inventory" } );
-	return { f, commands, step };
+	const nameButton = () => {
+		step();
+		return defined( seen?.controls.find( control => control.id === "cos-name" ) );
+	};
+	return { f, commands, step, nameButton };
 }
 
-test("the Name button shows only for an unnamed pet; a valid name is confirmed, then sent", () => {
+test("the Name button is grey for a named pet; a valid name is confirmed, then sent", () => {
 	const named = petWindow( "Rex" );
-	assert.ok( !named.step().includes( "cos-name" ), "a named pet has no Name button" );
+	assert.equal( named.nameButton().disabled, true );
+	named.f.ui.event( { kind: "activate", id: "cos-name" } );
+	assert.ok( !named.step().includes( "pet-name" ), "a named pet opens no name box" );
 	named.f.dispose();
-	const { f, commands, step } = petWindow( "" );
-	assert.ok( step().includes( "cos-name" ) );
+	const { f, commands, step, nameButton } = petWindow( "" );
+	assert.equal( nameButton().disabled, false );
 	f.ui.event( { kind: "activate", id: "cos-name" } );
 	assert.ok( step().includes( "pet-name" ) );
 	// 6A59E0: one character is refused before anything is sent.
