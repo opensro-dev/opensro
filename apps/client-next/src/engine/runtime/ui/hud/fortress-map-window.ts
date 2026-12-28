@@ -21,6 +21,7 @@ import {
 	fortressMapStatus,
 	type FortressMapZone,
 	fortressMarker,
+	fortressTowerTypes,
 	type FortressZoneRecord
 } from "@/engine/foundation/gameplay/fortress-map";
 import {
@@ -39,7 +40,7 @@ import {
 	fortressZoneTooltip,
 	type FortressZoneViewer
 } from "@/engine/foundation/ui/world-map-fortress";
-import type { AuthoredWindowPaint, HudData, UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { type createFortressMapHud, fortressMapLayout } from "./fortress-map-hud";
 
 // 65E660: the page's view, inset (3, 2) in its frame control.
@@ -71,13 +72,26 @@ const LIVE_CONTROLS = [
 // which 7824F0 adds to the font height at every wrapped or "\n" line).
 const FEATURE_LINE_GAP = 8;
 const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
+// CheckConfirmWnd's controls (ifcheckconfirmwnd.txt): the parts that grow
+// with the rows, the first row's caption and check box, and the two answers.
+const TYPE_BACKGROUND_NODES = [ 701, 702, 703 ];
+const TYPE_LABEL_NODE = 711, TYPE_BOX_NODE = 720;
+const TYPE_ANSWERS = [ { node: 704, id: "fortress-map-type-ok" }, {
+	node: 705,
+	id: "fortress-map-type-cancel"
+} ] as const;
+// 64F3B0: each row past the second adds 0x1E pixels.
+const TYPE_AUTHORED_ROWS = 2, TYPE_ROW = 0x1e;
+// A row's check box, how far its click reaches, and an answer's size.
+const TYPE_BOX_SIZE = 16, TYPE_ROW_WIDTH = 140;
+const TYPE_ANSWER_SIZE = [ 76, 24 ] as const;
 
 /*
 ================
 FortressMapPaint
 ================
 */
-export interface FortressMapPaint extends AuthoredWindowPaint {
+export interface FortressMapPaint extends AuthoredControlPaint {
 	image(
 		frame: UiAuthoredFrame,
 		spec: { r: UiRect; path: string; color?: UiQuad["color"]; uv?: UiRect; clip?: UiRect; }
@@ -340,4 +354,86 @@ export function drawFortressMap(
 	drawPanel( window );
 	drawButtons( window );
 	draw.endWindow( frame, mark, "service:" + view.panel );
+}
+
+/*
+================
+drawTowerType
+
+One row of drawTowerTypes: its check box, its caption, and the control over
+both.
+================
+*/
+function drawTowerType(
+	frame: UiAuthoredFrame,
+	draw: FortressMapPaint,
+	{ box, label, ox, oy, index, key, ticked }: {
+		box: AuthoredControl;
+		label: AuthoredControl;
+		ox: number;
+		oy: number;
+		index: number;
+		key: string;
+		ticked: boolean;
+	}
+) {
+	const down = index * TYPE_ROW, caption = frame.copy( key ), [x, y, width, height] = label.rect;
+	const node: AuthoredControl = { ...box, rect: [ box.rect[0], box.rect[1] + down, TYPE_BOX_SIZE, TYPE_BOX_SIZE ] };
+	draw.authoredImage( frame, { node, ox, oy, path: box.texture.replace( "_off", ticked ? "_on" : "_off" ) } );
+	const at = authoredRect( node, ox, oy );
+	frame.controls.push( {
+		id: "fortress-map-type:" + index,
+		label: caption,
+		kind: "button",
+		rect: [ at[0], at[1], TYPE_ROW_WIDTH, TYPE_BOX_SIZE ]
+	} );
+	draw.authoredText( frame, { node: { ...label, rect: [ x, y + down, width, height ] }, ox, oy, value: caption } );
+}
+
+/*
+================
+drawTowerTypes
+
+CheckConfirmWnd (69ED30, filled by 64F3B0): one radio row per tower type,
+choice the ticked one, over OK and Cancel.
+================
+*/
+export function drawTowerTypes(
+	frame: UiAuthoredFrame,
+	draw: FortressMapPaint,
+	{ root, page, choice }: { root: AuthoredControl; page: AuthoredLayout; choice: number; }
+) {
+	const types = fortressTowerTypes(), grow = (types.length - TYPE_AUTHORED_ROWS) * TYPE_ROW;
+	const nodes = Object.values( page ), [left, top, width, authored] = root.rect, height = authored + grow;
+	const node = ( id: number ) => nodes.find( row => row.id === id );
+	const ox = Math.max( 0, (frame.w - width) / 2 ), oy = Math.max( 0, (frame.h - height) / 2 );
+	draw.nativeFrame( frame, {
+		node: { ...root, rect: [ left, top, width, height ] },
+		px: ox,
+		py: oy,
+		caption: frame.copy( "UIIT_PAG_FORT_BATTLEAIDE_UPGRADETYPE" ),
+		closeId: "fortress-map-type-close"
+	} );
+	for ( const id of TYPE_BACKGROUND_NODES ) {
+		const part = node( id );
+		if ( !part ) continue;
+		const [x, y, w, h] = part.rect;
+		draw.authoredChrome( frame, { node: { ...part, rect: [ x, y, w, h + grow ] }, ox, oy } );
+	}
+	const box = node( TYPE_BOX_NODE ), label = node( TYPE_LABEL_NODE );
+	for ( const [index, key] of box && label ? types.entries() : [] ) {
+		drawTowerType( frame, draw, { box: box!, label: label!, ox, oy, index, key, ticked: index === choice } );
+	}
+	for ( const { node: id, id: control } of TYPE_ANSWERS ) {
+		const button = node( id );
+		if ( !button ) continue;
+		const rect: UiRect = [ button.rect[0], button.rect[1] + grow, ...TYPE_ANSWER_SIZE ];
+		draw.authoredLabeledButton( frame, {
+			node: { ...button, rect },
+			ox,
+			oy,
+			id: control,
+			caption: frame.copy( button.text )
+		} );
+	}
 }
