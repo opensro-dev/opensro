@@ -275,7 +275,7 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 		s = current
 		owner := rt.characterSnapshotCompanionAdmitted(s.key.division, rt.findCharacter(s.key.division, s.source.name), nil)
 		valid := owner != nil && enterworld.CharacterAlive(owner) && rt.petShieldRecipientAllowed(s.key.division, owner) &&
-			(rt.sookRun(s.key.division, owner) != nil || !rt.inTown(s.key.division, owner))
+			(rt.sookRun(s.key.division, owner) != nil || !rt.inTownAt(s.key.division, owner, now))
 		if valid && !s.hunt {
 			pet := owner.CompanionByGID(s.source.gid)
 			session := rt.petSessionFor(s.key.division, owner.Name, s.source.gid)
@@ -287,7 +287,7 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 			valid = recipient != nil && enterworld.CharacterAlive(recipient) &&
 				rt.petShieldRecipientAllowed(s.key.division, recipient) &&
 				domain.CharacterWorldInstance(recipient) == domain.CharacterWorldInstance(owner) &&
-				(rt.sookRun(s.key.division, recipient) != nil || !rt.inTown(s.key.division, recipient))
+				(rt.sookRun(s.key.division, recipient) != nil || !rt.inTownAt(s.key.division, recipient, now))
 		}
 		if valid && recipient != nil && recipient.Name != owner.Name {
 			_, valid = rt.auraParty(s.key.division, owner)[s.key.gid]
