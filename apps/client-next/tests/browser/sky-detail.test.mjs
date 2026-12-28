@@ -55,6 +55,7 @@ test(
 					sunShadow: false,
 					perPixelLighting: false,
 					msaa: false,
+					lowerInputDelay: false,
 					skyDetail: false,
 					hideWeather: false,
 					smoothCamera: false,

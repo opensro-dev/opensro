@@ -8,7 +8,8 @@ One policy owns the frame budget. The effective target is the validated
 display cadence, or the player's frame limit when that is slower (zero is
 display-paced). The CPU budget, the recovery threshold and the optional
 allowance are shares of that target's period, so a 9 ms frame is headroom
-at 60 Hz and an overload at 240 Hz.
+at 60 Hz and an overload at 240 Hz. A frame held back for the GPU had the
+whole wait to work in, so its budget is a share of that instead.
 
 The runtime supplies every visible RAF callback and each frame's measured
 CPU time. This owner never changes saved graphics preferences or admits
@@ -173,6 +174,8 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 	// Awaited time inside the frame, and when the open suspension began.
 	let suspendedMs = 0, suspendedAt: number | undefined;
 	let longFrames = 0, lastDisplay: number | undefined, limitPeriod = 0;
+	// A refresh since the last frame was held for the GPU, and the period that gave this one.
+	let held = false, heldPeriod = 0;
 	// When the last visible callback's own work ended, in RAF time.
 	let workEnd = 0;
 	const cadence = createCadence();
@@ -181,10 +184,11 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 	================
 	targetPeriod
 
-	A frame limit only ever lengthens the display's period.
+	A frame limit, or a wait for the GPU, only ever lengthens the display's
+	period.
 	================
 	*/
-	const targetPeriod = () => Math.max( cadence.period(), limitPeriod );
+	const targetPeriod = () => Math.max( cadence.period(), limitPeriod, heldPeriod );
 	/*
 	================
 	resetHysteresis
@@ -222,6 +226,18 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 		},
 		/*
 		================
+		hold
+
+		This refresh stays undrawn because the GPU is behind (frame-queue.ts).
+		Without it a fast display's budget would read the GPU's overload as
+		the CPU's.
+		================
+		*/
+		hold() {
+			held = true;
+		},
+		/*
+		================
 		setFrameLimit
 
 		The pacing owner's normalized limit; zero means display-paced. A new
@@ -244,6 +260,8 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 				now - last :
 				0;
 			if ( !interval ) resetHysteresis();
+			heldPeriod = held ? Math.min( MAX_PERIOD_MS, interval ) : 0;
+			held = false;
 			last = visible ? now : undefined;
 			cpuStart = clock();
 			optionalSpent = suspendedMs = 0;

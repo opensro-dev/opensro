@@ -144,6 +144,7 @@ dispose
 	} );
 	owners.renderer.setCharacterPreview = () => {};
 	owners.renderer.setSelectionDecal = () => {};
+	owners.renderer.frameQueueFull = () => false;
 	// The frame hands the free-fly arm its keys before each world step.
 	owners.world.setFreeCameraKeys = () => {};
 	// Each polled session state hands the fortress banners their crest source;

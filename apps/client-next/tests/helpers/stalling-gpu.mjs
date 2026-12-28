@@ -39,7 +39,13 @@ const RENDER_PASS = {
 };
 const BUNDLE_ENCODER = { setPipeline() {}, setBindGroup() {}, draw() {}, finish: () => ({}) };
 const COMMAND_ENCODER = { beginRenderPass: () => RENDER_PASS, finish: () => ({}) };
-const QUEUE = { writeBuffer() {}, writeTexture() {}, submit() {}, copyExternalImageToTexture() {} };
+const QUEUE = {
+	writeBuffer() {},
+	writeTexture() {},
+	submit() {},
+	copyExternalImageToTexture() {},
+	onSubmittedWorkDone: async () => undefined
+};
 
 /*
 ================

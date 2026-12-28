@@ -158,7 +158,13 @@ test("a replacement device refused for memory is retried, not the end of the ses
 								}
 							};
 						},
-						queue: { writeBuffer() {}, writeTexture() {}, submit() {}, copyExternalImageToTexture() {} }
+						queue: {
+							writeBuffer() {},
+							writeTexture() {},
+							submit() {},
+							copyExternalImageToTexture() {},
+							onSubmittedWorkDone: async () => undefined
+						}
 					};
 					devices.push( { device, lose } );
 					return device;

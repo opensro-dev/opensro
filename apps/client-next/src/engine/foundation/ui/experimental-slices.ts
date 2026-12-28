@@ -47,6 +47,7 @@ export interface ExperimentalVideo {
 	readonly hideWeather: boolean;
 	readonly msaa: boolean;
 	readonly sceneFxaa: boolean;
+	readonly lowerInputDelay: boolean;
 	readonly smoothCamera: boolean;
 	readonly enchantSparks: boolean;
 	readonly vHidesCompanions: boolean;
@@ -74,6 +75,7 @@ export function experimentalVideo( options: ExperimentalOptions ): ExperimentalV
 		hideWeather: options.hideWeather,
 		msaa: options.msaa,
 		sceneFxaa: options.sceneFxaa,
+		lowerInputDelay: options.lowerInputDelay,
 		smoothCamera: options.smoothCamera,
 		enchantSparks: options.enchantSparks,
 		vHidesCompanions: options.vHidesCompanions

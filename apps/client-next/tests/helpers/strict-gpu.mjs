@@ -241,6 +241,7 @@ export function createStrictGpu() {
 			},
 			writeTexture() {},
 			copyExternalImageToTexture() {},
+			onSubmittedWorkDone: async () => undefined,
 			/*
 			================
 			submit

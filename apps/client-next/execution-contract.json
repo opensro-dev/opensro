@@ -1884,7 +1884,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/frame-work.ts",
-			"functions": ["begin", "cpuMs", "display", "level", "recordCpu", "resume", "suspend"]
+			"functions": ["begin", "cpuMs", "display", "hold", "level", "recordCpu", "resume", "suspend"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -1934,7 +1934,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/renderer/renderer.ts",
-			"functions": ["audioListener", "error", "frame", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
+			"functions": ["audioListener", "error", "frame", "frameQueueFull", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
