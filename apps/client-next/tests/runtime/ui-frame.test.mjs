@@ -14,9 +14,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 
-const { beginWindow, endWindow, image, rect, button, closeButton, windowBox, portWindowTile } = await import(
-	"../../src/engine/runtime/ui/frame/frame.ts"
-);
+const { beginWindow, endWindow, image, modalWindow, rect, button, closeButton, windowBox, portWindowTile } =
+	await import(
+		"../../src/engine/runtime/ui/frame/frame.ts"
+	);
 const { compactHudLayout, compactWindowDrag, compactCloseControl } = await import(
 	"../../src/engine/runtime/ui/hud/compact-hud.ts"
 );
@@ -284,6 +285,22 @@ test("compact admission fits the window and enlarges its exit before caching", (
 	assert.equal( frame.controls[0].draggable, false );
 	assert.deepEqual( frame.controls[1].rect, [ 350, 288, 40, 40 ] );
 	assert.deepEqual( defined( frame.admittedWindows.get( "primary" ) ).controls, frame.controls );
+});
+
+test("a modal box silences what is behind it, also when a small screen scales it down", () => {
+	const { frame } = fixture( { w: 400, h: 300, full: [ 0, 0, 400, 300 ] } );
+	/** @type {import("../../src/engine/contracts/ui.ts").UiControl} */
+	const behind = { id: "behind", label: "Behind", kind: "button", rect: [ 0, 0, 40, 20 ] };
+	frame.controls.push( behind );
+	const controls = modalWindow( frame, "ask", () => {
+		windowBox( frame, { title: "Ask", x: 0, y: 0, width: 800, height: 200 } );
+		frame.controls.push( { ...behind, id: "yes", rect: [ 700, 160, 60, 24 ] } );
+	} );
+	assert.equal( controls, frame.controls );
+	assert.deepEqual( controls.map( c => c.id ), [ "yes" ] );
+	assert.ok( defined( controls[0] ).rect[0] < 400, "the box was scaled into the screen" );
+	assert.deepEqual( frame.blocks.at( -1 ), frame.full, "the whole screen still blocks the pointer" );
+	assert.ok( frame.admittedWindows.has( "modal:ask" ) );
 });
 
 test("primitives follow replaced arrays and current input in the frame record", () => {
