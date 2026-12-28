@@ -13,6 +13,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
+const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 const {
 	bindClickBar,
 	CLICK_BAR_FIRST_SLOT,
@@ -30,6 +31,11 @@ const FIRST = "hotbar:" + CLICK_BAR_FIRST_SLOT;
 const NARROW_WINDOWS = [ [ 800, 400 ], [ 800, 600 ], [ 960, 540 ], [ 1024, 400 ], [ 1024, 768 ] ];
 const LAST = "hotbar:" + (CLICK_BAR_SLOT_END - 1);
 const FIRST_DRAW = 1000;
+const PARTY_WINDOWS = [ [ 854, 393 ], [ 640, 360 ], [ 667, 375 ], [ 393, 854 ] ];
+const OTHER_MEMBERS = 7;
+const FIRST_MEMBER = 11;
+const FIRST_ENTITY = 100;
+const LEADER_STATUS = 0x87, MEMBER_STATUS = 0x85;
 
 /*
 ================
@@ -147,6 +153,64 @@ for ( const [width, height] of NARROW_WINDOWS ) {
 	for ( const later of [ false, true ] ) {
 		test(`Click bar clears messages at ${width}x${height}, v1696=${later}`, () =>
 			checkNarrowWindow( width, height, later ));
+	}
+}
+
+/*
+================
+checkPartyDock
+
+The board wraps and scales before the bar draws. Check every shortcut
+against the actual targets on both skins, including the second bar.
+================
+*/
+function checkPartyDock( width, height, later ) {
+	const { f, settle, saves } = world();
+	try {
+		const self = f.state.entities[0];
+		const others = Array.from( { length: OTHER_MEMBERS }, ( _, i ) => ({
+			id: FIRST_MEMBER + i,
+			name: "Member" + i,
+			status: MEMBER_STATUS
+		}) );
+		f.state.entities.push( ...others.map( ( m, i ) => ({ ...self, name: m.name, gid: FIRST_ENTITY + i }) ) );
+		/** @type {any} */ (f.state.gameplay).social = {
+			...emptySocial( self.name ),
+			self: self.gid,
+			leader: FIRST_MEMBER,
+			members: [ { id: self.gid, name: self.name, status: LEADER_STATUS }, ...others ]
+		};
+		f.state.width = width;
+		f.state.height = height;
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: later } }) );
+		const controls = settle( FIRST_DRAW )?.controls;
+		assert.ok( controls );
+		const party = controls.filter( c => c.id.startsWith( "party-target:" ) );
+		assert.equal( party.length, OTHER_MEMBERS );
+		const otherBars = controls.filter( c =>
+			c.id.startsWith( "hotbar:" ) && Number( c.id.split( ":" )[1] ) < CLICK_BAR_FIRST_SLOT
+		);
+		const reserved = [ ...party, ...otherBars ];
+		for ( let slot = CLICK_BAR_FIRST_SLOT; slot < CLICK_BAR_SLOT_END; slot++ ) {
+			const cell = controls.find( c => c.id === "hotbar:" + slot );
+			assert.ok( cell );
+			const [x, y, w, h] = cell.rect;
+			assert.ok( x >= 0 && y >= 0 && x + w <= width && y + h <= height );
+			assert.ok(
+				reserved.every( ( { rect: [a, b, u, v] } ) => x + w <= a || y + h <= b || x >= a + u || y >= b + v ),
+				cell.id + " covers another target"
+			);
+		}
+		assert.equal( saves.length, 0 );
+	} finally {
+		f.dispose();
+	}
+}
+
+for ( const [width, height] of PARTY_WINDOWS ) {
+	for ( const later of [ false, true ] ) {
+		test(`Click bar clears party at ${width}x${height}, v1696=${later}`, () =>
+			checkPartyDock( width, height, later ));
 	}
 }
 
