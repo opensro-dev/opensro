@@ -228,7 +228,12 @@ func TestMoverStorageScheduleMatchesLookup(t *testing.T) {
 			m, exists := s.lookup(probe)
 			got, ok := s.schedule(probe)
 			want := moverSchedule{mode: m.Mode(), activity: m.Activity, arriveMs: m.ArriveMs, regionID: m.Pose.RegionID}
-			if _, pending := m.PendingSnapshot(); !pending {
+			_, pending := m.PendingSnapshot()
+			if pending && m.Mode() == monster.MoverSpawning {
+				// A compact spawning row carries its hold too (#4587).
+				want.deadlineMs, want.stuck = m.BehaviorDeadlineMs, m.Stuck()
+			}
+			if !pending {
 				// The idle gate's facts ride live rows only (#2136).
 				want.deadlineMs = m.BehaviorDeadlineMs
 				want.idleEntryPending = m.IdleEntryPending()
@@ -238,6 +243,10 @@ func TestMoverStorageScheduleMatchesLookup(t *testing.T) {
 				_, want.goalHeld = m.NavigationGoal()
 				want.segmentHeld = m.From != (monster.Pose{}) || m.To != (monster.Pose{}) || m.ArriveMs != 0 || m.DepartMs != 0
 			}
+			if held := got.walk != nil; held != (m.Mode() == monster.MoverWandering) || held && *got.walk != m {
+				t.Fatalf("step %d gid %d: schedule holds walk %v for a %v row", step, probe, got.walk, m.Mode())
+			}
+			got.walk = nil
 			if ok != exists || got != want {
 				t.Fatalf("step %d gid %d: schedule = %+v %v, want %+v %v", step, probe, got, ok, want, exists)
 			}

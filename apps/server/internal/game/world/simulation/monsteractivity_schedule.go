@@ -20,7 +20,21 @@ stays in one file where a due-rule change sees all of them.
 package simulation
 
 import (
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
+)
+
+const (
+	// corpseRecheckMs is how long a corpse sleeps between two steps.
+	// The step returns at once for it and its removal takes it off the
+	// queue, so nothing waits on this; the bound only keeps an actor a
+	// repair raises again (a fortress structure) from sleeping for good.
+	corpseRecheckMs int64 = 1000
+	// homeSegmentSlack is how far inside the home radius both ends of a
+	// walk must lie before the whole walk counts as inside, in units.
+	// The distance test rounds through float32; one unit is far above
+	// that error at any region-grid displacement.
+	homeSegmentSlack float32 = 1.0
 )
 
 /*
@@ -120,32 +134,103 @@ func (s *MonsterState) scheduleBehaviorCommitted(state *divisionMonsterState, gi
 MonsterState.nextBehaviorDue
 
 When the actor's next behaviour step falls due: the next tick, or
-the pending row's cadence phase when it is armed and no help
-command pends - the activity cadence's own deadline, brought
-forward to the arrival when the mover lands sooner. An idle row
-arms at its real next due instead (idleBehaviorDue, #2136). The
-gid door and the batch build's carried door share it, so both arm
-the same due for the same rows.
+the first time its mode's own read can prove a step may act. A
+pending row arms at its cadence phase (pendingBehaviorDue), a
+spawning one at the end of its hold (spawnBehaviorDue), an idle one
+at its decision (idleBehaviorDue, #2136), a wandering one at the end
+of its undisturbed walk (wanderBehaviorDue, #4587); the modes that
+fight or walk to a goal keep the next tick, as does any actor whose
+read refuses and any with a help command waiting. A corpse has no
+behaviour left to step (corpseRecheckMs). The gid door and the batch
+build's carried door share it, so both arm the same due for the same
+rows.
 ================
 */
 func (s *MonsterState) nextBehaviorDue(state *divisionMonsterState, gid uint32, m moverSchedule, resident *residentMonster, now int64) int64 {
-	at := now + 1
-	commandPending := resident != nil && resident.help.HasPending()
-	if m.mode == monster.MoverPending && m.activity.Interval != 0 && !commandPending {
-		elapsed := uint32(now) - m.activity.LastCheck
-		if elapsed <= uint32(m.activity.Interval) {
-			at = now + int64(uint32(m.activity.Interval)-elapsed) + 1
-		}
-		if m.arriveMs > now && m.arriveMs < at {
-			at = m.arriveMs
-		}
+	if resident != nil && resident.currentHP == 0 && resident.ref.Value().MaxHP > 0 {
+		return now + corpseRecheckMs
 	}
-	if m.mode == monster.MoverIdle && !commandPending {
-		if due, gated := s.idleBehaviorDue(state, gid, m, resident, now); gated {
-			at = due
-		}
+	if resident != nil && resident.help.HasPending() {
+		return now + 1
+	}
+	at, gated := int64(0), false
+	switch m.mode {
+	case monster.MoverPending:
+		at, gated = pendingBehaviorDue(m, now)
+	case monster.MoverSpawning:
+		at, gated = spawnBehaviorDue(m, resident, now)
+	case monster.MoverIdle:
+		at, gated = s.idleBehaviorDue(state, gid, m, resident, now)
+	case monster.MoverWandering:
+		at, gated = s.wanderBehaviorDue(state, gid, m, resident, now)
+	}
+	if !gated {
+		return now + 1
 	}
 	return at
+}
+
+/*
+================
+activityDue
+
+The first millisecond the activity gate finds this cadence due
+(ActivityCadence.Due), the next tick for one that already lapsed.
+================
+*/
+func activityDue(activity monster.ActivityCadence, now int64) int64 {
+	elapsed := uint32(now) - activity.LastCheck
+	if elapsed > uint32(activity.Interval) {
+		return now + 1
+	}
+	return now + int64(uint32(activity.Interval)-elapsed) + 1
+}
+
+/*
+================
+pendingBehaviorDue
+
+A suspended monster's next step: its cadence phase, brought forward
+to the arrival when the mover lands sooner. An unarmed cadence keeps
+the next tick.
+================
+*/
+func pendingBehaviorDue(m moverSchedule, now int64) (int64, bool) {
+	if m.activity.Interval == 0 {
+		return 0, false
+	}
+	at := activityDue(m.activity, now)
+	if m.arriveMs > now && m.arriveMs < at {
+		at = m.arriveMs
+	}
+	return at, true
+}
+
+/*
+================
+spawnBehaviorDue
+
+A spawned monster holds still until its deadline and its step does
+nothing before it (advanceInstanceStep's SPAWN branch): the activity
+gate, the sight scan and the homing test all pass over the mode.
+Damage and help still end the hold early, through the event doors
+that wake the actor. The rows a step reads ahead of that branch keep
+the next tick: a held target, a stuck latch, an abnormal, a motion
+hold, and an attached nest on the other plane, which the step
+detaches.
+================
+*/
+func spawnBehaviorDue(m moverSchedule, resident *residentMonster, now int64) (int64, bool) {
+	if resident == nil || m.stuck || m.targetGID != 0 {
+		return 0, false
+	}
+	if resident.sparse&sparseAbnormal != 0 || resident.motion.StateAt(now) != 0 {
+		return 0, false
+	}
+	if !resident.nestDetached && !worldgeom.SamePlane(resident.nest.Value().RegionID, m.regionID) {
+		return 0, false
+	}
+	return max(m.deadlineMs, now+1), true
 }
 
 /*
@@ -216,16 +301,9 @@ func (s *MonsterState) idleBehaviorDue(state *divisionMonsterState, gid uint32, 
 		}
 	}
 	if s.tacticsReplaced {
-		if elapsed := uint32(now) - m.activity.LastCheck; elapsed <= uint32(m.activity.Interval) {
-			if due := now + int64(uint32(m.activity.Interval)-elapsed) + 1; due < at {
-				at = due
-			}
-		} else {
-			at = now + 1
-		}
+		at = min(at, activityDue(m.activity, now))
 	}
-	nest := resident.nest.Value()
-	if (nest.PolicyPinned || nest.RetailEvidence || nest.HasControls) && nest.Aggressive {
+	if nest := resident.nest.Value(); nestScansSight(&nest) {
 		due, known := s.acquisitionDue(state, gid, now)
 		if !known {
 			return 0, false
@@ -235,6 +313,107 @@ func (s *MonsterState) idleBehaviorDue(state *divisionMonsterState, gid uint32, 
 		}
 	}
 	return at, true
+}
+
+/*
+================
+nestScansSight
+
+Whether a monster of nest looks for targets on its acquisition timer:
+monster.ResolveTactics' Aggressive answer, off the nest row alone.
+================
+*/
+func nestScansSight(nest *monster.NestRow) bool {
+	return (nest.PolicyPinned || nest.RetailEvidence || nest.HasControls) && nest.Aggressive
+}
+
+/*
+================
+MonsterState.wanderBehaviorDue
+
+When a wandering monster next needs its step: idleBehaviorDue's rule
+for a monster on its walk (#4587). Nearly every awake monster walks
+or idles, and the walk used to be stepped every tick although the
+client moves the monster on its own and the server derives its pose
+from the segment whenever somebody asks.
+
+The step of an undisturbed walk (advanceInstanceStep) can act at four
+times: the segment's arrival; the end of the wander state; the
+activity cadence, where the gate may suspend a wanderer nobody is
+near; and, for an aggressive nest, the acquisition timer. The step
+also asks three things of the place the monster stands on, and the
+walk is a straight line whose place is known in advance, so they are
+answered for the whole segment here:
+
+  - whether it must walk home (needsHoming). The home area is a disc,
+    so a segment with both ends inside never leaves it.
+  - whether it left its nest's plane (detachCrossPlaneNest) or stands
+    in a town (vanishInSafeZone). Both read only the region, and a
+    segment with both ends in one region never leaves it
+    (MoverState.LiveRegionAt).
+
+Everything else that can move the monster - damage, help, hostility,
+a tactics event, a status that stops or retimes the walk - arrives
+through a door that wakes it. Any fact this read cannot prove keeps
+the next tick, as in idleBehaviorDue. A replaced tactics resolver
+(fixtures only) keeps it too: the step may then be aggressive where
+the tables say passive.
+================
+*/
+func (s *MonsterState) wanderBehaviorDue(state *divisionMonsterState, gid uint32, m moverSchedule, resident *residentMonster, now int64) (int64, bool) {
+	if s.tacticsReplaced || m.stuck || m.controlMode != monster.ControlNone || m.targetGID != 0 || m.activity.Interval == 0 {
+		return 0, false
+	}
+	if resident == nil || resident.sparse&sparseAbnormal != 0 || resident.motion.StateAt(now) != 0 {
+		return 0, false
+	}
+	nest := resident.nest.Value()
+	if !m.walk.InFlight(now) || !segmentKeepsRules(m.walk, &nest, resident) {
+		return 0, false
+	}
+	at := m.arriveMs
+	if m.deadlineMs > 0 {
+		at = min(at, max(m.deadlineMs, now)+1)
+	}
+	if monster.MaySuspendWander(nest.NativeTacticsFlags, false, m.mode) {
+		at = min(at, activityDue(m.activity, now))
+	}
+	if nestScansSight(&nest) {
+		due, _, known := state.acquisitionTimerDue(gid, now)
+		if !known {
+			return 0, false
+		}
+		at = min(at, due)
+	}
+	return at, true
+}
+
+/*
+================
+segmentKeepsRules
+
+Whether no point of the segment in flight can trip a rule the wander
+step reads off the monster's place: the walk home, the cross-plane
+nest detach and the town vanish (wanderBehaviorDue). An Enraged
+unique answers to a leash of its own instead (enraged_leash.go) and
+is never proven.
+================
+*/
+func segmentKeepsRules(walk *monster.MoverState, nest *monster.NestRow, resident *residentMonster) bool {
+	if walk.From.RegionID != walk.To.RegionID {
+		return false
+	}
+	if !resident.nestDetached && !worldgeom.SamePlane(nest.RegionID, walk.From.RegionID) {
+		return false
+	}
+	ref := resident.ref.Value()
+	if ref.EnragedOf != 0 {
+		return false
+	}
+	if !nestCallsHome(nest, ref.RunSpeed, resident.nestDetached) {
+		return true
+	}
+	return insideHome(nest, walk.From, homeSegmentSlack) && insideHome(nest, walk.To, homeSegmentSlack)
 }
 
 /*
@@ -254,27 +433,46 @@ func (s *MonsterState) noteTacticsReplaced(replaced bool) {
 
 /*
 ================
-MonsterState.acquisitionDue
+divisionMonsterState.acquisitionTimerDue
 
 When the actor's acquisition timer next fires, read off its bank
 without consuming it: an armed-immediate entry fires at the first
 check, so the next tick; otherwise the first millisecond whose
 uint32 clock reaches LastCheckMs + IntervalMs, the fire test's own
-arithmetic. False when the bank does not exist yet.
+arithmetic. The second answer marks the armed-immediate entry, the
+third is false when the bank does not exist yet.
 ================
 */
-func (s *MonsterState) acquisitionDue(state *divisionMonsterState, gid uint32, now int64) (int64, bool) {
+func (state *divisionMonsterState) acquisitionTimerDue(gid uint32, now int64) (int64, bool, bool) {
 	timers := state.aiTimer(gid)
 	if timers == nil {
-		return 0, false
+		return 0, false, false
 	}
 	entry := timers.GetTimer(monster.TimerIDAcquisition)
 	if entry.ArmedImmediate {
-		return now + 1, true
+		return now + 1, true, true
 	}
 	due := now + 1
 	if delta := entry.LastCheckMs + entry.IntervalMs - uint32(now); delta <= 1<<31 {
 		due = now + int64(delta)
+	}
+	return due, false, true
+}
+
+/*
+================
+MonsterState.acquisitionDue
+
+When an idle actor next scans: its timer's due, pushed to the end of
+the quiet its last empty scan left (monster_sightquiet.go). An
+armed-immediate timer ignores the quiet. False when the bank does not
+exist yet.
+================
+*/
+func (s *MonsterState) acquisitionDue(state *divisionMonsterState, gid uint32, now int64) (int64, bool) {
+	due, immediate, known := state.acquisitionTimerDue(gid, now)
+	if !known || immediate {
+		return due, known
 	}
 	return state.sightQuietDue(gid, due, now), true
 }
