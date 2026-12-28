@@ -68,7 +68,9 @@ func readRow(t *testing.T, body []byte, at int) (wire.UniqueStatusRow, int) {
 	at += nameLen
 	row.Level = body[at]
 	at++
-	row.RegionID = binary.LittleEndian.Uint16(body[at:])
+	if place := binary.LittleEndian.Uint16(body[at:]); place != 0 {
+		t.Fatalf("row %d says where the unique is: %d", row.RefObjID, place)
+	}
 	at += 2
 	row.Alive = body[at] == 1
 	at++
@@ -202,6 +204,27 @@ func TestTickSnapshotsAndUpdates(t *testing.T) {
 	snapshots, _ = feed.Tick(5000, []string{"s1", "s2"})
 	if _, ok := snapshots["s1"]; !ok {
 		t.Fatal("the returning session got no snapshot")
+	}
+}
+
+/*
+================
+TestMovedUniqueSendsNothing
+
+A unique that stands somewhere else than last time is no news: the feed
+says nothing about its place.
+================
+*/
+func TestMovedUniqueSendsNothing(t *testing.T) {
+	world := &feedWorld{states: []simulation.UniqueState{
+		{RefObjID: 1954, Codename: "MOB_CH_TIGERGIRL", Level: 20, RegionID: 25001, Alive: true},
+	}}
+	feed := New(world.sources())
+	snapshots, _ := feed.Tick(0, []string{"s1"})
+	readSnapshot(t, snapshots["s1"])
+	world.states[0].RegionID = 25002
+	if _, updates := feed.Tick(1000, []string{"s1"}); len(updates) != 0 {
+		t.Fatalf("a new place sent %d updates", len(updates))
 	}
 }
 

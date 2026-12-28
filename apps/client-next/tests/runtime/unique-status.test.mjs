@@ -55,19 +55,17 @@ const ALIVE_A = {
 	refObjId: TIGER_GIRL,
 	name: "Tiger Girl",
 	level: 20,
-	regionId: 25000,
 	alive: true,
 	diedAtMs: 0,
 	killer: ""
 };
 const DEAD_A = { ...ALIVE_A, alive: false, diedAtMs: 1_700_000_000_000, killer: "Ann" };
-const ALIVE_B = { refObjId: URUCHI, name: "Uruchi", level: 24, regionId: 25242, alive: true, diedAtMs: 0, killer: "" };
+const ALIVE_B = { refObjId: URUCHI, name: "Uruchi", level: 24, alive: true, diedAtMs: 0, killer: "" };
 const DEAD_B = { ...ALIVE_B, alive: false, diedAtMs: 1_700_000_100_000, killer: "" };
 const DEAD_C = {
 	refObjId: ISYUTARU,
 	name: "Isyutaru",
 	level: 45,
-	regionId: 31337,
 	alive: false,
 	diedAtMs: 1_700_000_200_000,
 	killer: "Bo"
@@ -78,7 +76,7 @@ const DEAD_C = {
 rowBytes
 
 One row in the server's wire layout (wire uniquestatus.go): u32 ref,
-u8 name length + name, u8 level, u16 region, u8 alive, u64 diedAtMs,
+u8 name length + name, u8 level, two unused bytes, u8 alive, u64 diedAtMs,
 u8 killer length + killer.
 ================
 */
@@ -92,7 +90,8 @@ function rowBytes( row ) {
 	name.copy( body, at );
 	at += name.length;
 	body[at++] = row.level;
-	body.writeUInt16LE( row.regionId, at );
+	// A server from before the row lost its region still fills them.
+	body.writeUInt16LE( 25000, at );
 	at += 2;
 	body[at++] = row.alive ? 1 : 0;
 	body.writeBigUInt64LE( BigInt( row.diedAtMs ), at );
