@@ -55,23 +55,21 @@ func ordinaryPlayerAcquisition(actor *monster.Instance, from monster.Pose, playe
 	// allocation (#1820 part C). The stack buffer holds the usual few.
 	var stack [acquisitionCandidateStack]acquisitionCandidate
 	ordered := stack[:0]
-	for index, player := range players {
+	for index := range players {
+		player := &players[index]
 		if player.OwnerGid != 0 || player.SiegeMonster {
 			continue // a companion is weighed with its owner; a siege foe is no player candidate
 		}
-		block := worldgeom.InterestBlockAt(worldgeom.RegionXZ{
-			RegionID: player.Pose.RegionID, X: float64(float32(player.Pose.X)), Z: float64(float32(player.Pose.Z)),
-		})
 		// A job monster's own side is skipped with its companions (a COS
 		// answers with its owner's job): native target validation refuses
 		// every strike on them.
 		// Inference, not a native branch: native acquisition has no job test,
 		// but a monster that kept choosing a target it may never strike would
 		// stand at it forever; passing it over is the visible native result.
-		if order, exists := blocks.order(block); exists && player.Gid != 0 &&
+		if order, exists := blocks.order(player.interestBlock()); exists && player.Gid != 0 &&
 			!actor.JobTargetRefused(player.JobState) &&
 			monster.AllowsTargetStatus(actor.Ref.TidWord, actor.Nest.NativeTacticsFlags, player.NativeBodyStatus) &&
-			ordinaryPlayerHostility(actor, player) {
+			ordinaryPlayerHostility(actor, *player) {
 			ordered = append(ordered, acquisitionCandidate{index: int32(index), gid: player.Gid, block: int32(order)})
 		}
 	}
@@ -184,10 +182,11 @@ func mountedOwnerRedirect(target playerPose, players []playerPose) playerPose {
 	if target.OwnerGid == 0 {
 		return target
 	}
-	for _, p := range players {
+	for i := range players {
+		p := &players[i]
 		if p.OwnerGid == 0 && p.Gid == target.OwnerGid {
 			if p.Mounted {
-				return p
+				return *p
 			}
 			return target
 		}
@@ -207,14 +206,15 @@ wins, a tie keeping the earlier (the player first, then container order).
 */
 func nearestOwnerOrCompanion(actor *monster.Instance, from monster.Pose, owner playerPose, players []playerPose) (playerPose, float32) {
 	best, bestDistance := owner, acquisitionDistance(from, owner.Pose)
-	for _, companion := range players {
+	for i := range players {
+		companion := &players[i]
 		if companion.OwnerGid != owner.Gid ||
 			!monster.AllowsTargetStatus(actor.Ref.TidWord, actor.Nest.NativeTacticsFlags, companion.NativeBodyStatus) ||
-			!ordinaryCompanionHostility(actor, companion) {
+			!ordinaryCompanionHostility(actor, *companion) {
 			continue
 		}
 		if distance := acquisitionDistance(from, companion.Pose); distance < bestDistance {
-			best, bestDistance = companion, distance
+			best, bestDistance = *companion, distance
 		}
 	}
 	return best, bestDistance
@@ -296,7 +296,7 @@ type acquisitionBlockSet struct {
 order
 ================
 */
-func (s acquisitionBlockSet) order(block worldgeom.InterestBlock) (int, bool) {
+func (s *acquisitionBlockSet) order(block worldgeom.InterestBlock) (int, bool) {
 	for i := 0; i < s.count; i++ {
 		// A Whole dungeon block (no grid cell) neighbours its whole region
 		// (worldgeom.InterestBlock.Adjacent), so it ranks with the first
@@ -438,14 +438,12 @@ func siegeObjectAcquisition(actor *monster.Instance, from monster.Pose, players 
 	observer := hostilityObserver(actor)
 	var stack [acquisitionCandidateStack]acquisitionCandidate
 	ordered := stack[:0]
-	for index, player := range players {
+	for index := range players {
+		player := &players[index]
 		if player.OwnerGid != 0 || player.Gid == 0 {
 			continue
 		}
-		block := worldgeom.InterestBlockAt(worldgeom.RegionXZ{
-			RegionID: player.Pose.RegionID, X: float64(float32(player.Pose.X)), Z: float64(float32(player.Pose.Z)),
-		})
-		order, exists := blocks.order(block)
+		order, exists := blocks.order(player.interestBlock())
 		if !exists {
 			continue
 		}
@@ -580,9 +578,9 @@ playerByGid
 ================
 */
 func playerByGid(divisionPlayers []playerPose, gid uint32) (playerPose, bool) {
-	for _, player := range divisionPlayers {
-		if player.Gid == gid {
-			return player, true
+	for i := range divisionPlayers {
+		if divisionPlayers[i].Gid == gid {
+			return divisionPlayers[i], true
 		}
 	}
 	return playerPose{}, false

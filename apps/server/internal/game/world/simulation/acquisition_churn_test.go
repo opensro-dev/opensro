@@ -230,7 +230,8 @@ func churnActor(rng *rand.Rand) monster.Instance {
 TestAcquisitionQueriesMatchTheReference
 
 Every query answers exactly as the previous implementation did, over
-random populations from empty to past the stack buffer's capacity.
+random populations from empty to past the stack buffer's capacity, with the
+players' blocks noted as the leg notes them and without.
 ================
 */
 func TestAcquisitionQueriesMatchTheReference(t *testing.T) {
@@ -240,6 +241,9 @@ func TestAcquisitionQueriesMatchTheReference(t *testing.T) {
 	for trial := range 4000 {
 		owners := rng.Intn(3 * acquisitionCandidateStack)
 		players := churnPopulation(rng, from, owners)
+		if trial%2 == 0 {
+			notePlayerBlocks(players)
+		}
 		actor := churnActor(rng)
 		sight := float64(rng.Intn(400))
 		want, wantOK := referenceOrdinaryPlayerAcquisition(actor, from, players, sight)
@@ -372,13 +376,40 @@ func TestNpcFrameBuildersSkipARosterWithoutPatrols(t *testing.T) {
 BenchmarkOrdinaryPlayerAcquisitionCrowd
 
 One acquisition query over a 40-owner division (about 80 entries with
-companions), the shape of the live shard's busy divisions.
+companions), the shape of the live shard's busy divisions. The leg has noted
+the players' blocks before its first query.
 ================
 */
 func BenchmarkOrdinaryPlayerAcquisitionCrowd(b *testing.B) {
 	rng := rand.New(rand.NewSource(40))
 	from := monster.Pose{RegionID: monsterTestRegion, X: 1000, Z: 1000}
 	players := churnPopulation(rng, from, 40)
+	notePlayerBlocks(players)
+	var actor monster.Instance
+	actor.Ref.TidWord, actor.Ref.TypeID4 = 0x00c6, 1
+	b.ReportAllocs()
+	for b.Loop() {
+		ordinaryPlayerAcquisition(&actor, from, players, 300)
+	}
+}
+
+/*
+================
+BenchmarkOrdinaryPlayerAcquisitionElsewhere
+
+One acquisition query of a monster with nobody near while 250 players and
+their companions hunt in five other places: what most queries of a busy shard
+come to (#4587).
+================
+*/
+func BenchmarkOrdinaryPlayerAcquisitionElsewhere(b *testing.B) {
+	rng := rand.New(rand.NewSource(250))
+	from := monster.Pose{RegionID: monsterTestRegion, X: 1000, Z: 1000}
+	var players []playerPose
+	for place := range uint16(5) {
+		players = append(players, churnPopulation(rng, monster.Pose{RegionID: from.RegionID + 10 + place, X: 1000, Z: 1000}, 50)...)
+	}
+	notePlayerBlocks(players)
 	var actor monster.Instance
 	actor.Ref.TidWord, actor.Ref.TypeID4 = 0x00c6, 1
 	b.ReportAllocs()
@@ -396,6 +427,7 @@ func BenchmarkJobQueryAcquisitionCrowd(b *testing.B) {
 	rng := rand.New(rand.NewSource(40))
 	from := monster.Pose{RegionID: monsterTestRegion, X: 1000, Z: 1000}
 	players := churnPopulation(rng, from, 40)
+	notePlayerBlocks(players)
 	var actor monster.Instance
 	actor.Ref.TidWord, actor.Ref.TypeID4 = 0x00c6, 1
 	b.ReportAllocs()

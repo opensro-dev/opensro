@@ -37,8 +37,8 @@ func (s *MonsterState) TargetSquad(division string, target uint32) []uint32 {
 		if state == nil {
 			return
 		}
-		for gid, record := range state.movers.records() {
-			if record.live != nil && record.live.TargetGID() == target && state.instances.get(gid).CurrentHP != 0 {
+		for _, gid := range state.movers.squad(target) {
+			if state.instances.get(gid).CurrentHP != 0 {
 				out = append(out, gid)
 			}
 		}
@@ -73,8 +73,8 @@ func (s *MonsterState) squadAdmits(division string, gid, target uint32) bool {
 	state := s.populationForObject(division, gid)
 	limit := monster.SquadLimitForWorld(state.worldCode)
 	members := 0
-	for other, record := range state.movers.records() {
-		if other == gid || record.live == nil || record.live.TargetGID() != target || state.instances.isDead(other) {
+	for _, other := range state.movers.squad(target) {
+		if other == gid || state.instances.isDead(other) {
 			continue
 		}
 		members++
@@ -243,9 +243,9 @@ stands under its rider and could never be the margin closer.
 ==================
 */
 func activeVehicle(players []playerPose, owner uint32) (playerPose, bool) {
-	for _, p := range players {
-		if p.OwnerGid == owner && (p.Band == 1 || p.Band == 2) {
-			return p, true
+	for i := range players {
+		if p := &players[i]; p.OwnerGid == owner && (p.Band == 1 || p.Band == 2) {
+			return *p, true
 		}
 	}
 	return playerPose{}, false

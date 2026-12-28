@@ -16,6 +16,7 @@ package owns their shape, the action owner fills them.
 package simulation
 
 import (
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -85,6 +86,43 @@ type playerPose struct {
 	// SiegeGuildID is a SiegeMonster candidate's owner guild, the guild
 	// its hostility is judged against. Zero for players and companions.
 	SiegeGuildID uint32
+	// block is the message block Pose stands in, filled by notePlayerBlocks
+	// (blockNoted): read it through interestBlock.
+	block      worldgeom.InterestBlock
+	blockNoted bool
+}
+
+/*
+================
+notePlayerBlocks
+
+Works out every player's message block once, when the leg has gathered them:
+each scan of each monster asks for all of them.
+================
+*/
+func notePlayerBlocks(players []playerPose) {
+	for i := range players {
+		players[i].block = players[i].interestBlock()
+		players[i].blockNoted = true
+	}
+}
+
+/*
+================
+playerPose.interestBlock
+
+The message block an acquisition query files the player under. The query
+samples float32 coordinates. A pose the leg did not gather (a siege or
+temptation foe) works its block out on each ask.
+================
+*/
+func (player *playerPose) interestBlock() worldgeom.InterestBlock {
+	if player.blockNoted {
+		return player.block
+	}
+	return worldgeom.InterestBlockAt(worldgeom.RegionXZ{
+		RegionID: player.Pose.RegionID, X: float64(float32(player.Pose.X)), Z: float64(float32(player.Pose.Z)),
+	})
 }
 
 /*

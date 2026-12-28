@@ -18,7 +18,6 @@ import (
 	"math"
 	"slices"
 
-	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -85,23 +84,23 @@ func jobQueryAcquisition(actor *monster.Instance, from monster.Pose, players []p
 	blocks := acquisitionBlocks(from, sight)
 	var stack [acquisitionCandidateStack]acquisitionCandidate
 	ordered := stack[:0]
-	for index, p := range players {
+	for index := range players {
+		p := &players[index]
 		if p.SiegeMonster {
 			continue // a siege foe is no job-query candidate
 		}
-		block := worldgeom.InterestBlockAt(worldgeom.RegionXZ{RegionID: p.Pose.RegionID, X: float64(float32(p.Pose.X)), Z: float64(float32(p.Pose.Z))})
-		order, inside := blocks.order(block)
+		order, inside := blocks.order(p.interestBlock())
 		if !inside || p.Gid == 0 || !monster.AllowsTargetStatus(actor.Ref.TidWord, actor.Nest.NativeTacticsFlags, p.NativeBodyStatus) {
 			continue
 		}
 		job, companion := p.JobState, p.OwnerGid != 0
 		if companion {
 			owner, known := ownerJobState(players, p.OwnerGid)
-			if !known || !ordinaryCompanionHostility(actor, p) {
+			if !known || !ordinaryCompanionHostility(actor, *p) {
 				continue
 			}
 			job = owner
-		} else if !ordinaryPlayerHostility(actor, p) {
+		} else if !ordinaryPlayerHostility(actor, *p) {
 			continue
 		}
 		if !query.admits(job) || actor.JobTargetRefused(job) {
