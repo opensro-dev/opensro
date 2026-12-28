@@ -8,8 +8,6 @@ shipwreck_floor.go - the regions the two Shipwreck maps cover
 
 package temple
 
-import worldgeom "opensro.online/server/internal/game/world"
-
 // The region rows name both maps: GOD_WRECK_OUT is the western block of
 // sectors, GOD_WRECK_IN the eastern one, over the same rows.
 const (
@@ -19,6 +17,8 @@ const (
 	shipwreckInLastX   = 252
 	shipwreckFirstY    = 104
 	shipwreckLastY     = 117
+	// A region id carries its sector row in the high byte.
+	sectorRowShift = 8
 )
 
 /*
@@ -50,7 +50,7 @@ appendSectorRow
 */
 func appendSectorRow(regions []uint16, firstX, lastX, y int) []uint16 {
 	for x := firstX; x <= lastX; x++ {
-		regions = append(regions, worldgeom.RegionIDForSectors(x, y))
+		regions = append(regions, uint16(y<<sectorRowShift|x))
 	}
 	return regions
 }
