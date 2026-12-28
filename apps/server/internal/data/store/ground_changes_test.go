@@ -161,7 +161,7 @@ func TestEveryRegistryMutatorPersists(t *testing.T) {
 		{"ReleaseExpiredOwners", func(f *groundChangeFixture) {
 			f.r.Add(testDivision, grounditem.Item{RefObjID: 62, GoldAmount: 1, OwnerJID: 7, DroppedAt: dropped})
 			f.s.Mutate("ground-change-arm", nil)
-			if len(f.r.ReleaseExpiredOwners(testDivision, dropped.Add(time.Hour), time.Minute)) != 1 {
+			if len(f.r.ReleaseExpiredOwners(testDivision, dropped.Add(time.Hour))) != 1 {
 				panic("nothing released")
 			}
 		}},

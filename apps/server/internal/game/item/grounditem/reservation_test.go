@@ -77,10 +77,10 @@ func TestReleaseMakesAReservedDropPublic(t *testing.T) {
 	dropped := time.Unix(10_000, 0)
 	item := registry.Add("1", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: dropped, OwnerUntil: dropped.Add(2 * time.Minute),
 		Reserved: NewReservation([]uint32{7, 8}, false)})
-	if len(registry.ReleaseExpiredOwners("1", dropped.Add(OwnerLifetime), OwnerLifetime)) != 0 {
+	if len(registry.ReleaseExpiredOwners("1", dropped.Add(OwnerLifetime))) != 0 {
 		t.Fatal("the reservation ended at the native 30 s")
 	}
-	if len(registry.ReleaseExpiredOwners("1", dropped.Add(2*time.Minute), OwnerLifetime)) != 1 {
+	if len(registry.ReleaseExpiredOwners("1", dropped.Add(2*time.Minute))) != 1 {
 		t.Fatal("the reservation did not end at its instant")
 	}
 	got, _ := registry.Get("1", item.Gid)

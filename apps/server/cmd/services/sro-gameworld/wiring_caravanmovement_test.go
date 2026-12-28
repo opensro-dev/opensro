@@ -237,6 +237,10 @@ func TestCaravanPartyAndMovementPolish(t *testing.T) {
 	if _, ok := game.caravanPrey(other.Name); ok {
 		t.Fatal("an agent observed a player out of a job suit as prey")
 	}
+	suitRead := testing.AllocsPerRun(100, func() { game.caravanStrikeable(deps.CharacterByName(wiringPublicationDivision, other.Name)) })
+	if passing := testing.AllocsPerRun(100, func() { game.caravanPrey(other.Name) }); passing > suitRead {
+		t.Fatalf("passing a player out of a job suit allocates %v times, its suit's read %v: the player is copied first", passing, suitRead)
+	}
 	if game.caravanStrikeable(other) {
 		t.Fatal("an agent may strike a player out of a job suit")
 	}
