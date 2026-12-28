@@ -164,7 +164,7 @@ test("the count stays between one and the offer's limit", () => {
 		return [ "up", "down" ].map( way => arrow( shown, "shop-quantity-" + way ).disabled );
 	};
 	assert.deepEqual( refused( "1" ), [ false, true ] );
-	assert.deepEqual( refused( "3" ), [ false, false ] );
+	assert.deepEqual( refused( "4" ), [ false, false ] );
 	assert.deepEqual( refused( "5" ), [ true, false ] );
 	assert.equal( button( asked( "buy", 0, { count: "6" } ), "shop-trade" ).disabled, true );
 	assert.equal( button( asked( "buy", 0, { count: "" } ), "shop-trade" ).disabled, true );
