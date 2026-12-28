@@ -12,8 +12,7 @@ target when it names a fellow member.
 */
 import type { SocialState } from "@/engine/foundation/gameplay/social";
 import type { UiRect } from "@/engine/contracts/ui";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
-import type { HudDrawPrimitives } from "./hud-draw";
+import type { UiAuthoredFrame, WindowButtonPaint } from "../frame/frame-contract";
 
 /*
 ================
@@ -54,7 +53,7 @@ Summon + Appoint tabs under the v1.150 party frame (port-drawn).
 */
 export function partyAppointUnderBar(
 	frame: UiAuthoredFrame,
-	draw: Pick<HudDrawPrimitives, "button">,
+	draw: Pick<WindowButtonPaint, "button">,
 	social: SocialState | undefined,
 	selected: number | undefined,
 	party: UiRect

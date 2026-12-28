@@ -60,8 +60,7 @@ import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { huntingPose } from "@/engine/foundation/gameplay/hunting";
 import { HUNTING_AREA_PREFIX, HUNTING_MONSTER_SIGN } from "@/engine/foundation/ui/hunting-guide";
 import { UNIQUE_NEST_SIGN } from "@/engine/foundation/ui/unique-nests";
-import type { UiAuthoredFrame, UiWindowMark, WindowPaint } from "../frame/frame-contract";
-import type { HudDrawPrimitives } from "./hud-draw";
+import type { AuthoredControlPaint, UiAuthoredFrame, UiWindowMark, WindowPaint } from "../frame/frame-contract";
 import { createHuntingGuideHud } from "./hunting-guide";
 import type { FortressMapCatalog } from "@/engine/foundation/gameplay/fortress-map";
 import {
@@ -253,9 +252,12 @@ tiles reach past it through a clip, and the fit measures this instead.
 ================
 */
 export type MapWindowPaint =
-	& Pick<HudDrawPrimitives, "authoredButton" | "beginWindow" | "closeButton" | "image" | "rect">
-	& Pick<WindowPaint, "windowBox">
-	& { endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string, source: UiRect ): void; };
+	& Pick<AuthoredControlPaint, "authoredButton" | "image">
+	& Pick<WindowPaint, "beginWindow" | "closeButton" | "windowBox">
+	& {
+		endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string, source: UiRect ): void;
+		rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; textureId?: string; } ): void;
+	};
 
 /*
 ================

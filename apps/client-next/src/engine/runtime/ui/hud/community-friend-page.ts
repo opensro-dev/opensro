@@ -44,10 +44,12 @@ The frame's own drawing steps, lent by ui.ts: the authored page, its
 controls and the authored nodes and rectangle this page draws.
 ================
 */
-export type FriendPagePaint = Pick<
-	HudDrawPrimitives,
-	"authoredText" | "authoredImage" | "authoredLabeledButton" | "rect"
-> & Pick<AuthoredControlPaint, "nativePage">;
+export type FriendPagePaint =
+	& Pick<
+		HudDrawPrimitives,
+		"authoredText" | "authoredImage" | "authoredLabeledButton" | "rect"
+	>
+	& Pick<AuthoredControlPaint, "nativePage">;
 
 /*
 ================

@@ -83,7 +83,6 @@ export type CompactPagePaint =
 				style: { family: string; disabled?: boolean; client?: UiRect; };
 			}
 		): void;
-		noticePanel( x: number, y: number, width: number, height: number ): void;
 	};
 
 /*
@@ -146,6 +145,7 @@ export interface CompactPageView {
 	readonly descending: boolean;
 	readonly nameMode: number;
 	readonly noticeOpen: boolean;
+	readonly noticePanel: ( x: number, y: number, width: number, height: number ) => void;
 	readonly grantOpen: boolean;
 	readonly grantRows: ( capacity: number ) => readonly CompactGuildGrantRow[];
 	readonly grantCanScroll: ( delta: number ) => boolean;
@@ -526,6 +526,7 @@ export function drawCompactCommunityPage(
 				nameMode: view.nameMode,
 				socialPage: view.socialPage,
 				noticeOpen: view.noticeOpen,
+				noticePanel: view.noticePanel,
 				grantOpen: view.grantOpen,
 				grantRights: view.grantRights,
 				grantRows: view.grantRows,

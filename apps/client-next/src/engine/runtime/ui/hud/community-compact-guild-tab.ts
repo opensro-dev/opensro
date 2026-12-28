@@ -102,9 +102,7 @@ export interface CompactGuildPaint {
 	memberRow( id: string, label: string, r: UiRect, selected: boolean ): void;
 	at( layout: AuthoredLayout, id: number ): AuthoredControl;
 	readonly frame: UiAuthoredFrame;
-	readonly draw: Pick<HudDrawPrimitives, "button" | "image" | "authoredImage"> & {
-		noticePanel( x: number, y: number, width: number, height: number ): void;
-	};
+	readonly draw: Pick<HudDrawPrimitives, "button" | "image" | "authoredImage">;
 }
 
 /*
@@ -184,6 +182,7 @@ export interface CompactGuildView {
 	readonly nameMode: number;
 	readonly socialPage: number;
 	readonly noticeOpen: boolean;
+	readonly noticePanel: ( x: number, y: number, width: number, height: number ) => void;
 	readonly grantOpen: boolean;
 	readonly grantRights: readonly number[];
 	readonly grantRows: ( capacity: number ) => readonly CompactGuildGrantRow[];
@@ -562,7 +561,7 @@ export function drawCompactGuildTab( paint: CompactGuildPaint, view: CompactGuil
 	drawNoticeLine( tab );
 	if ( view.noticeOpen ) {
 		const height = Math.max( NOTICE_LEAST_HEIGHT, view.bottom - listTop );
-		paint.draw.noticePanel( left - NOTICE_INSET, listTop, inner + 2 * NOTICE_INSET, height );
+		view.noticePanel( left - NOTICE_INSET, listTop, inner + 2 * NOTICE_INSET, height );
 		return view.socialPage;
 	}
 	if ( view.grantOpen && grantPage && grantSlot ) {

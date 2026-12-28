@@ -821,7 +821,7 @@ import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
-import { type BoardOp, type WindowOp, windowOpPictures } from "@/engine/foundation/ui/window-ops";
+import { type BoardOp, windowOpPictures } from "@/engine/foundation/ui/window-ops";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -833,7 +833,6 @@ import {
 	petBuffViewer,
 	skillLookup,
 	targetBuffViewer,
-	type BuffViewerIcon,
 	type BuffViewerState,
 	type SkillLookup
 } from "@/engine/foundation/ui/buff-viewer";
@@ -990,6 +989,7 @@ import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
 import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
 import * as frameDraw from "./frame/frame";
+import { createStepDraw } from "./frame/step-draw";
 import { drawOpsWindow } from "./frame/ops-window";
 import { createHudView, ACTIVATION_NONE, ACTIVATION_CLEAN } from "./hud/hud-view";
 import type { HudActivation } from "./hud/hud-view";
@@ -1018,7 +1018,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { AuthoredFormPaint, CloseControlId, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
+import type { AuthoredFormPaint, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -13043,68 +13043,32 @@ Only the original modal policy retires controls outside the question.
 					} );
 				}
 			}
-			/*
-			================
-			windowOrigin
-			================
-			*/
-			function windowOrigin(
-				name: string,
-				initial: UiRect,
-				id = "window-drag:" + name,
-				options: { drag?: UiRect; nativeExtent?: readonly [number, number]; } = {}
-			) {
-				return frameDraw.windowOrigin( drawFrame, { name, initial, id, options } );
-			}
-			/*
-			================
-			rect
-			================
-			*/
-			function rect(
-				r: UiRect,
-				color: readonly [number, number, number, number],
-				textureId = "",
-				uv: UiRect = [ 0, 0, 1, 1 ],
-				clip: UiRect = full
-			) {
-				return frameDraw.rect( drawFrame, { r, color, textureId, uv, clip } );
-			}
-			// CIFStateSlot children render after the icon: the admittance overlay
-			// (6E8410), then the gauge at {0, cell, cell, 4} (6E7FA0).
-			/*
-			================
-			buffViewer
-			================
-			*/
-			function buffViewer( prefix: string, icons: readonly BuffViewerIcon[], ox: number, oy: number ) {
-				return frameDraw.buffViewer( drawFrame, { prefix, icons, ox, oy } );
-			}
-			/*
-			================
-			image
-			================
-			*/
-			function image(
-				r: UiRect,
-				path: string,
-				color: UiQuad["color"] = white,
-				uv: UiRect = [ 0, 0, 1, 1 ],
-				clip: UiRect = full
-			) {
-				return frameDraw.image( drawFrame, { r, path, color, uv, clip } );
-			}
-			/*
-			================
-			paintWindowOps
-
-			The shared shapes of the later-client and board windows
-			(frame/window-ops.ts).
-			================
-			*/
-			function paintWindowOps( ops: readonly WindowOp[] ) {
-				return frameDraw.paintWindowOps( drawFrame, ops );
-			}
+			const {
+				authoredButton,
+				authoredChrome,
+				authoredImage,
+				authoredLabeledButton,
+				authoredText,
+				beginWindow,
+				button,
+				closeButton,
+				comboBox,
+				endWindow,
+				equipmentOverlay,
+				image,
+				itemCount,
+				itemEffects,
+				label,
+				nativeFrame,
+				nativeItem,
+				nativePage,
+				nativeSpin,
+				nativeTab,
+				paintWindowOps,
+				rect,
+				windowBox,
+				windowOrigin
+			} = createStepDraw( drawFrame, frameDraw, itemSlots );
 			/*
 			================
 			paintBoardOps
@@ -13138,120 +13102,6 @@ Only the original modal policy retires controls outside the question.
 				}
 				return travel;
 			}
-			/*
-			================
-			label
-			================
-			*/
-			function label(
-				value: string,
-				x: number,
-				y: number,
-				color: readonly [number, number, number, number] = white,
-				clip: UiRect = full
-			) {
-				return frameDraw.label( drawFrame, { value, x, y, color, clip } );
-			}
-			// A window is one resource admission. Keep demand while withholding BOTH
-			// pixels and hit areas, so a cold open cannot expose an empty clickable shell.
-			/*
-			================
-			beginWindow
-			================
-			*/
-			function beginWindow() {
-				return frameDraw.beginWindow( drawFrame );
-			}
-			/*
-			================
-			endWindow
-			================
-			*/
-			function endWindow(
-				mark: readonly [number, number, number, number],
-				owner = "primary",
-				// The window's own rect, when its quads paint past it through a
-				// clip (the world map's page tiles): the fit measures this
-				// instead of every quad's raw extent.
-				source?: UiRect
-			) {
-				return frameDraw.endWindow( drawFrame, mark, owner, source );
-			}
-			/*
-			================
-			windowBox
-			================
-			*/
-			function windowBox( title: string, x: number, y: number, width: number, height: number, tile?: string ) {
-				return frameDraw.windowBox( drawFrame, { title, x, y, width, height, tile } );
-			}
-			/*
-			================
-			button
-			================
-			*/
-			function button(
-				id: string,
-				value: string,
-				x: number,
-				y: number,
-				width = 120,
-				disabled = false,
-				selected = false,
-				clientTop?: number
-			) {
-				return frameDraw.button( drawFrame, { id, value, x, y, width, disabled, selected, clientTop } );
-			}
-			/*
-			================
-			closeButton
-			================
-			*/
-			function closeButton( x: number, y: number, id: CloseControlId ) {
-				return frameDraw.closeButton( drawFrame, x, y, id );
-			}
-			/*
-			================
-			retainedHud
-			================
-			*/
-			function retainedHud(
-				cache: ReturnType<typeof createRetainedLayout<HudSection>>,
-				key: readonly unknown[],
-				build: () => void
-			) {
-				return hudDraw.retainedHud( drawFrame, cache, key, build );
-			}
-			/*
-			================
-			authoredGauge
-			================
-			*/
-			function authoredGauge(
-				slot: string,
-				identity: number,
-				node: import("@/engine/foundation/ui/authored-layout").AuthoredControl,
-				ox: number,
-				oy: number,
-				fraction: number
-			) {
-				return hudDraw.authoredGauge( drawFrame, slot, identity, node, ox, oy, fraction );
-			}
-			/*
-			================
-			authoredImage
-			================
-			*/
-			function authoredImage(
-				node: AuthoredControl,
-				ox: number,
-				oy: number,
-				path = node.texture,
-				fraction = 1,
-				tint: UiQuad["color"] = white
-			) {
-				return frameDraw.authoredImage( drawFrame, { node, ox, oy, path, fraction, tint } );
-			}
 
 			if ( gmObserved < 0 ) gmObserved = Math.max( 0, ...(game?.gmReplies ?? []).map( reply => reply.sequence ) );
 			for ( const reply of game?.gmReplies ?? [] ) {
@@ -13261,25 +13111,6 @@ Only the original modal policy retires controls outside the question.
 					if ( reply.console ) appendConsoleLine( value );
 					else hudMessages.append( value );
 				}
-			}
-			/*
-			================
-			authoredText
-
-			A static's text in its client rect. clipToControl keeps it inside
-			that rect: true ends a long line with an ellipsis, "clip" cuts it
-			at the edge.
-			================
-			*/
-			function authoredText(
-				node: AuthoredControl,
-				ox: number,
-				oy: number,
-				value: string,
-				clipToControl: boolean | "clip" = false,
-				fontStyle = 0
-			) {
-				return frameDraw.authoredText( drawFrame, { node, ox, oy, value, clipToControl, fontStyle } );
 			}
 			/*
 			================
@@ -13299,62 +13130,6 @@ Only the original modal policy retires controls outside the question.
 						limit: compact ? Math.min( panelTop, compact.top - room.chatStrip ) : Infinity
 					}
 				);
-			}
-			/*
-			================
-			comboBox
-			================
-			*/
-			function comboBox( r: UiRect, id: string, label: string, value: string, disabled = false ) {
-				return frameDraw.comboBox( drawFrame, { r, id, label, value, disabled } );
-			}
-			/*
-			================
-			authoredButton
-			================
-			*/
-			function authoredButton(
-				node: AuthoredControl,
-				ox: number,
-				oy: number,
-				id: string,
-				label: string,
-				disabled = false
-			) {
-				return frameDraw.authoredButton( drawFrame, { node, ox, oy, id, label, disabled } );
-			}
-			/*
-			================
-			authoredLabeledButton
-			================
-			*/
-			function authoredLabeledButton(
-				node: AuthoredControl,
-				ox: number,
-				oy: number,
-				id: string,
-				caption: string,
-				disabled = false
-			) {
-				return frameDraw.authoredLabeledButton( drawFrame, { node, ox, oy, id, caption, disabled } );
-			}
-			/*
-			================
-			authoredCaption
-			================
-			*/
-			function authoredCaption( node: AuthoredControl, ox: number, oy: number, caption: string ) {
-				return frameDraw.authoredCaption( drawFrame, { node, ox, oy, caption } );
-			}
-			// Resource sections are reverse-insertion lists (9BD240), so native child
-			// paint order is the reverse of controlsByName, not numeric control ID.
-			/*
-			================
-			authoredChrome
-			================
-			*/
-			function authoredChrome( node: AuthoredControl, ox: number, oy: number ) {
-				return frameDraw.authoredChrome( drawFrame, { node, ox, oy } );
 			}
 			/*
 			================
@@ -13389,29 +13164,6 @@ Only the original modal policy retires controls outside the question.
 					keepFocusOnAltPress: id === GLOBAL_CHAT_TEXT && chatLinksOn(),
 					display: part => chatLinkHud.display( id, part )
 				} );
-			}
-			/*
-			================
-			simpleMessageBox
-
-			The box every caller of CGInterface_ShowSimpleMessageBox (6888C0)
-			opens: the tiled CIFMessageBox client under its frame ring, the
-			caption, the body lines left at (30,65) and the centred Yes/No pair
-			(52E720), sized by its lines (textMessageBoxLayout). Its sisters draw
-			through this one owner so they share one look. The caller owns the
-			blocks and controls around it.
-			================
-			*/
-			function simpleMessageBox( box: frameDraw.MessageBox ) {
-				return frameDraw.simpleMessageBox( drawFrame, box );
-			}
-			/*
-			================
-			nativePage
-			================
-			*/
-			function nativePage( layout: AuthoredLayout, px: number, py: number, exclude: readonly number[] = [] ) {
-				return frameDraw.nativePage( drawFrame, { layout, px, py, exclude } );
 			}
 			/*
 			================
@@ -13532,100 +13284,10 @@ Only the original modal policy retires controls outside the question.
 					}
 				);
 			}
-			/*
-			================
-			nativeFrame
-			================
-			*/
-			function nativeFrame(
-				node: AuthoredControl,
-				px: number,
-				py: number,
-				caption: string,
-				closeId: CloseControlId
-			) {
-				frameDraw.nativeFrame( drawFrame, { node, px, py, caption, closeId } );
-			}
-			/*
-			================
-			nativeTab
-			================
-			*/
-			function nativeTab(
-				id: string,
-				caption: string,
-				r: UiRect,
-				selected: boolean,
-				style: { family: string; disabled?: boolean; busy?: boolean; client?: UiRect; }
-			) {
-				frameDraw.nativeTab( drawFrame, { id, caption, r, selected, style } );
-			}
 			equipmentWarningVisible = false;
 			cautionVisible = false;
 			probe?.uiMark?.( "hud-setup" );
 			slotEffects.beginPaint();
-			/*
-			================
-			equipmentOverlay
-			================
-			*/
-			function equipmentOverlay(
-				item: import("@/engine/contracts/gameplay").InventoryItem | undefined,
-				r: UiRect
-			) {
-				frameDraw.equipmentOverlay( drawFrame, itemSlots, { item, r } );
-			}
-			/*
-			================
-			itemEffects
-			================
-			*/
-			function itemEffects( id: string, owned: import("@/engine/contracts/gameplay").InventoryItem, r: UiRect ) {
-				frameDraw.itemEffects( drawFrame, itemSlots, { id, owned, r } );
-			}
-			/*
-			================
-			nativeItem
-			================
-			*/
-			function nativeItem(
-				id: string,
-				item: { readonly icon?: string; readonly name?: string; readonly quantity?: number; } | undefined,
-				r: UiRect,
-				disabled = false,
-				selected = false
-			) {
-				frameDraw.nativeItem( drawFrame, itemSlots, { id, item, r, disabled, selected } );
-			}
-			/*
-			================
-			itemCount
-			================
-			*/
-			function itemCount(
-				item:
-					| { readonly quantity?: number; readonly typeFlags?: number; readonly refObjId?: number; }
-					| undefined,
-				r: UiRect
-			) {
-				frameDraw.itemCount( drawFrame, itemSlots, { item, r } );
-			}
-			/*
-			================
-			nativeSpin
-			================
-			*/
-			function nativeSpin(
-				node: AuthoredControl,
-				px: number,
-				py: number,
-				previous: string,
-				next: string,
-				page: number,
-				pages: number
-			) {
-				frameDraw.nativeSpin( drawFrame, { node, px, py, previous, next, page, pages } );
-			}
 			/*
 			================
 			inventorySortButton
@@ -14348,7 +14010,7 @@ Only the original modal policy retires controls outside the question.
 						const mark = beginWindow();
 						if ( !flexible ) controls = drawFrame.controls = [];
 						if ( !flexible ) blocks.push( full );
-						simpleMessageBox( {
+						frameDraw.simpleMessageBox( drawFrame, {
 							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 							lines: [ question ],
 							yes: "battle-arena-confirm-yes",
@@ -15130,7 +14792,7 @@ Only the original modal policy retires controls outside the question.
 					if ( !flexible ) blocks.push( full );
 					// 5C2290 asks through a 6888C0 simple message box, type 1. Its
 					// line is plain text under the 600-pixel wrap (52DB20), so one line.
-					simpleMessageBox( {
+					frameDraw.simpleMessageBox( drawFrame, {
 						title: hudCopy( "UIIT_STT_AGREEMENT_BOX" ),
 						lines: [ hudCopy( questQuestionKey( questQuestion, warn ) ) ],
 						yes: `quest-${questQuestion}-yes`,
@@ -15619,7 +15281,7 @@ Only the original modal policy retires controls outside the question.
 						const mark = beginWindow();
 						if ( !flexible ) controls = drawFrame.controls = [];
 						if ( !flexible ) blocks.push( full );
-						simpleMessageBox( {
+						frameDraw.simpleMessageBox( drawFrame, {
 							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 							lines: [ hudCopy( "UIIT_STT_BLOCKMAN_DELETE_WND" ).replace( "%s", () => blockAsked ) ],
 							yes: "blocking-ok",
@@ -16634,7 +16296,15 @@ Only the original modal policy retires controls outside the question.
 							] );
 							const gauge = node( 35 );
 							if ( gauge ) {
-								authoredGauge( "cos-info-hp", record.gid, gauge, ox, oy, protection.health );
+								hudDraw.authoredGauge(
+									drawFrame,
+									"cos-info-hp",
+									record.gid,
+									gauge,
+									ox,
+									oy,
+									protection.health
+								);
 								if ( protection.shield > 0 ) {
 									const r = authoredRect( gauge, ox, oy );
 									quads.push(
@@ -16669,7 +16339,8 @@ Only the original modal policy retires controls outside the question.
 							texts.push( [ 43, cosSatietyText( satiety ) ] );
 							const hgp = node( 36 );
 							if ( hgp ) {
-								authoredGauge(
+								hudDraw.authoredGauge(
+									drawFrame,
 									"cos-info-hgp",
 									record.gid,
 									hgp,
@@ -16686,7 +16357,8 @@ Only the original modal policy retires controls outside the question.
 								texts.push( [ 45, exp.text ] );
 								const gauge = node( 37 );
 								if ( gauge ) {
-									authoredGauge(
+									hudDraw.authoredGauge(
+										drawFrame,
 										"cos-info-exp",
 										record.gid,
 										gauge,
@@ -17047,7 +16719,7 @@ Only the original modal policy retires controls outside the question.
 						if ( !flexible ) controls = drawFrame.controls = [];
 						if ( !flexible ) blocks.push( full );
 						if ( dialog.phase === "confirm" ) {
-							simpleMessageBox( {
+							frameDraw.simpleMessageBox( drawFrame, {
 								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 								lines: [
 									petNameInput,
@@ -17738,7 +17410,7 @@ Only the original modal policy retires controls outside the question.
 					if ( !flexible ) controls = drawFrame.controls = [];
 					if ( !flexible ) blocks.push( full );
 					if ( friendDialog === "remove" ) {
-						simpleMessageBox( {
+						frameDraw.simpleMessageBox( drawFrame, {
 							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 							lines: [ hudCopy( "UIIT_MSG_FRIEND_IDDELET" ) ],
 							yes: "friend-ok",
@@ -17935,7 +17607,7 @@ Only the original modal policy retires controls outside the question.
 						const admission = beginWindow();
 						const result = drawCompactCommunityPage(
 							drawFrame,
-							{ ...winDraw, noticePanel: guildNoticePanel },
+							winDraw,
 							{
 								width: w,
 								height: h,
@@ -17951,6 +17623,7 @@ Only the original modal policy retires controls outside the question.
 								descending: guildDescending,
 								nameMode: guildNameMode,
 								noticeOpen: guildNoticeHud.isOpen(),
+								noticePanel: guildNoticePanel,
 								grantOpen: grantPowerHud.isOpen(),
 								grantRows: capacity => grantPowerHud.visible( capacity ),
 								grantCanScroll: delta => grantPowerHud.canScroll( delta ),
@@ -19388,7 +19061,7 @@ Only the original modal policy retires controls outside the question.
 				// 760FB0 case 2 opens confirm box 0x22 (52F460): "[friend] and
 				// [local]'s" over the acceptance line, with one Confirm.
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [
 						hudCopy( "UIIT_MSG_YOUNME" )
@@ -20111,7 +19784,7 @@ Only the original modal policy retires controls outside the question.
 						hudCopy( "UIIT_MSG_GUILD_QUESTION_ALLY_EXIT" ) :
 						hudCopy( "UIIT_MSG_QUESTION_GUILD_RESPECT_ALLY_EXPEL" ).replace( "%s", () => unionAsk.name );
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( title ),
 					lines: [ question ],
 					yes: "union-ask-yes",
@@ -20129,7 +19802,7 @@ Only the original modal policy retires controls outside the question.
 			if ( confirmSocial === "party-appoint" && !socialAsk ) confirmSocial = "";
 			if ( worldVisible && socialAsk ) {
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( socialAsk.title ),
 					lines: socialAsk.lines.map( line => {
 						let index = 0;
@@ -20144,7 +19817,7 @@ Only the original modal policy retires controls outside the question.
 				// 52F460 types 0x16/0x19 (#2282): the confirm box title and
 				// the one-line question whether to delete the emblem.
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( crestDeleteKeys( crestDeleteAsk.kind ).confirm ) ],
 					yes: "crest-delete-yes",
@@ -20155,7 +19828,7 @@ Only the original modal policy retires controls outside the question.
 			const transfer = worldVisible && prize.question();
 			if ( transfer ) {
 				const promptMark = prompt();
-				simpleMessageBox( transfer );
+				frameDraw.simpleMessageBox( drawFrame, transfer );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && collectionBook.state().ask ) {
@@ -20163,7 +19836,7 @@ Only the original modal policy retires controls outside the question.
 				// confirm box's title and its one-line question before the
 				// talisman's ordinary use registers it.
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( "UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM" ) ],
 					yes: "collection-book-yes",
@@ -20176,7 +19849,7 @@ Only the original modal policy retires controls outside the question.
 				// title and its USER_CREST/FILE/FOLDER instruction lines.
 				const promptMark = prompt();
 				const registerKeys = crestRegisterKeys( crestRegisterAsk.kind );
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( registerKeys.title ),
 					lines: registerKeys.lines.map( key => hudCopy( key ) ),
 					yes: "crest-register-yes",
@@ -20374,7 +20047,7 @@ Only the original modal policy retires controls outside the question.
 						[ name, row?.requestFee ?? 0 ]
 				);
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: message.split( "\n" ),
 					yes: staffAsk ? "fortress-staff-yes" : "fortress-war-yes",
@@ -20531,7 +20204,7 @@ Only the original modal policy retires controls outside the question.
 				// 769E30 -> message box kind 0xE: a student asks to join this
 				// master's camp (academy-join.ts, #6205).
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_PAG_PARTYMATCH_JOINREQUEST" ),
 					lines: academyJoinBoxLines(
 						academyJoinAsk,
@@ -20585,7 +20258,7 @@ Only the original modal policy retires controls outside the question.
 					// type 1: 52DB20 sizes the box to its widest line (600 px wrap), each
 					// <br> starting a line, with Yes and No centred under them (#3550).
 					const promptMark = prompt();
-					simpleMessageBox( {
+					frameDraw.simpleMessageBox( drawFrame, {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 						lines: markupLines( filled ),
 						yes,
@@ -20903,7 +20576,7 @@ Only the original modal policy retires controls outside the question.
 					// UIIT_STT_CONFIRM_BOX, then appends "[name]" in 0xFFEFDAA4 and
 					// UIIT_MSG_MLEAVE_CONFIRM in white.
 					const promptMark = prompt();
-					simpleMessageBox( {
+					frameDraw.simpleMessageBox( drawFrame, {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 						lines: [ "[" + guildField.text + "]", hudCopy( "UIIT_MSG_MLEAVE_CONFIRM" ) ],
 						colors: [ gold ],
@@ -21289,7 +20962,7 @@ Only the original modal policy retires controls outside the question.
 				// 6E2840: the pass question is a plain simple message box
 				// (type 9): the confirm title and UIIT_CTL_TC_PASS_BUFF.
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( "UIIT_CTL_TC_PASS_BUFF" ) ],
 					yes: "academy-buff-pass-confirm",
@@ -21300,7 +20973,7 @@ Only the original modal policy retires controls outside the question.
 			if ( allBuyProgress && !specialtyDealHud.state()?.dealing ) allBuyProgress = false;
 			if ( worldVisible && allBuyProgress ) {
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_EVENTGUIDE" ),
 					lines: [ hudCopy( "UIIT_MSG_SPECIALTY_ALLBUY_PROGRESS_WINDOW" ) ],
 					yes: "specialty-allbuy-yes",
@@ -21315,7 +20988,7 @@ Only the original modal policy retires controls outside the question.
 				null;
 			if ( cosSellPrompt ) {
 				const promptMark = prompt();
-				const { frame: asked } = simpleMessageBox( {
+				const { frame: asked } = frameDraw.simpleMessageBox( drawFrame, {
 					...cosSellPrompt,
 					title: cosSellPrompt.titleKey ? hudCopy( cosSellPrompt.titleKey ) : (cosSellPrompt.title ?? ""),
 					lines: cosSellPrompt.lineKeys ? cosSellPrompt.lineKeys.map( hudCopy ) : (cosSellPrompt.lines ?? [])
@@ -21327,7 +21000,8 @@ Only the original modal policy retires controls outside the question.
 			}
 			if ( worldVisible && shopWarning ) {
 				const promptMark = prompt();
-				simpleMessageBox(
+				frameDraw.simpleMessageBox(
+					drawFrame,
 					warningBox(
 						shopWarning,
 						!!game?.inventoryPending,
@@ -21339,7 +21013,7 @@ Only the original modal policy retires controls outside the question.
 			}
 			if ( worldVisible && groundDrop ) {
 				const promptMark = prompt();
-				simpleMessageBox( {
+				frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ "UIIT_MSG_DROP_WARNING_1", "UIIT_MSG_DROP_WARNING_2" ].map( key => hudCopy( key ) ),
 					yes: "ground-drop-confirm",
@@ -21628,7 +21302,7 @@ Only the original modal policy retires controls outside the question.
 				} else {
 					// 5A2795 / 5ADA0F use 6888C0's text-sized MsgBoxSimple. The personal
 					// purchase question uses that same native construction by inference.
-					simpleMessageBox( {
+					frameDraw.simpleMessageBox( drawFrame, {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 						lines: stallBox.kind === "register" ?
 							[ "01", "02", "03" ].map( key => hudCopy( "UIIT_MSG_WARENETWORK_REGIST_" + key ) ) :
@@ -21892,7 +21566,7 @@ Only the original modal policy retires controls outside the question.
 				}
 				// The simple message box's look (frame.ts simpleMessageBox);
 				// only the body and the drag region are this box's own.
-				const layout = simpleMessageBox( {
+				const layout = frameDraw.simpleMessageBox( drawFrame, {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ instanceQuestionText() ],
 					yes: "instance-accept",
@@ -23877,7 +23551,7 @@ Only the original modal policy retires controls outside the question.
 					const modal = beginWindow();
 					controls = drawFrame.controls = [];
 					blocks.push( full );
-					simpleMessageBox( itemMall.errorBox() );
+					frameDraw.simpleMessageBox( drawFrame, itemMall.errorBox() );
 					endWindow( [ modal[0], 0, modal[2], modal[3] ], "modal:mall-error" );
 				}
 			}

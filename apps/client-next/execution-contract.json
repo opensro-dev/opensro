@@ -512,7 +512,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads"]
+			"functions": ["quads", "run"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
@@ -605,14 +605,9 @@
 			"functions": ["drawContainerSort", "drawStorageTakeAllButtons"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
-			"provider": "src/engine/runtime/ui/hud/storage-window.ts",
-			"functions": ["callback:drawContainerSort:5"]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "image", "itemSlot", "nativeSpin", "authoredButton", "authoredText", "hudCopy", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "itemSlot", "nativeSpin", "authoredButton", "authoredText", "hudCopy", "endWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/whole-chat-window.ts",
@@ -877,7 +872,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/item-slot.ts",
-			"functions": ["equipmentOverlay", "itemEffects", "nativeItem", "itemCount"]
+			"functions": ["nativeItem", "itemCount"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
@@ -4794,11 +4789,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"functions": [
-				"createHudDraw",
-				"retainedHud",
-				"authoredGauge"
-			]
+			"functions": ["createHudDraw", "authoredGauge"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
@@ -7178,13 +7169,6 @@
 			"function": "draw",
 			"kind": "callback",
 			"reason": "The UI holds the appoint pick for the Appoint button."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
-			"expression": "button",
-			"function": "partyAppointUnderBar",
-			"kind": "callback",
-			"reason": "The UI draws the under-frame Summon and Appoint tabs."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
@@ -10232,13 +10216,6 @@
 			"reason": "letter-hud.ts calls put, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
 		},
 		{
-			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
-			"expression": "button",
-			"function": "compactGuild",
-			"kind": "callback",
-			"reason": "letter-hud.ts calls button, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
-		},
-		{
 			"file": "src/engine/runtime/ui/hud/training-window.ts",
 			"expression": "paint.label",
 			"function": "drawTrainingWindow",
@@ -10258,13 +10235,6 @@
 			"function": "drawTrainingWindow",
 			"kind": "callback",
 			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends button for this draw."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/community-war-page.ts",
-			"expression": "paint.authoredClientRect",
-			"function": "drawWarPage",
-			"kind": "callback",
-			"reason": "community-war-page.ts calls paint.authoredClientRect, the authored-node rect ui.ts lends the war page through WarPagePaint; the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/training-window.ts",
@@ -10386,11 +10356,186 @@
 			"reason": "letter-windows.ts calls resources.size, which the coordinator's frame lends it per draw (the draw frame's resources); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
-			"file": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
-			"expression": "paint.measure",
-			"function": "callback:textBoxLines:2",
+			"file": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
+			"expression": "draw.textBoard",
+			"function": "drawGuildIntroduce",
 			"kind": "callback",
-			"reason": "guild-notice-panel.ts calls paint.measure, the text measurer ui.ts lends the notice panel (GuildNoticePaint); the flow cannot follow a value lent across the owner boundary."
+			"reason": "ui.ts lends the editor the frame owner's text board through GuildIntroducePaint; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.windowOrigin",
+			"function": "windowOrigin",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds windowOrigin to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.rect",
+			"function": "rect",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds rect to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.image",
+			"function": "image",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds image to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.paintWindowOps",
+			"function": "paintWindowOps",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds paintWindowOps to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.label",
+			"function": "label",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds label to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.beginWindow",
+			"function": "beginWindow",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds beginWindow to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.endWindow",
+			"function": "endWindow",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds endWindow to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.windowBox",
+			"function": "windowBox",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds windowBox to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.button",
+			"function": "button",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds button to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.closeButton",
+			"function": "closeButton",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds closeButton to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredImage",
+			"function": "authoredImage",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredImage to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredText",
+			"function": "authoredText",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredText to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.comboBox",
+			"function": "comboBox",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds comboBox to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredButton",
+			"function": "authoredButton",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredButton to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredLabeledButton",
+			"function": "authoredLabeledButton",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredLabeledButton to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredChrome",
+			"function": "authoredChrome",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredChrome to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativePage",
+			"function": "nativePage",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativePage to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeFrame",
+			"function": "nativeFrame",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeFrame to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeTab",
+			"function": "nativeTab",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeTab to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.equipmentOverlay",
+			"function": "equipmentOverlay",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds equipmentOverlay to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.itemEffects",
+			"function": "itemEffects",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds itemEffects to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeItem",
+			"function": "nativeItem",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeItem to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.itemCount",
+			"function": "itemCount",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds itemCount to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeSpin",
+			"function": "nativeSpin",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeSpin to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/frame.ts",
+			"expression": "resources.has",
+			"function": "buffViewer",
+			"kind": "callback",
+			"reason": "The HUD owners draw their buff icons through this; the frame they pass carries ui.ts's resource owner, asked whether each icon is admitted."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/letter-windows.ts",

@@ -32,7 +32,6 @@ import {
 import { worldMapFrame, type WorldMapLayout } from "@/engine/foundation/ui/world-map";
 import { featuresAt } from "@/engine/foundation/world/plane";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
-import type { HudDrawPrimitives } from "./hud-draw";
 
 const EMPTY: HuntingProjection = { quads: [], controls: [], labels: [], paths: [], areas: [] };
 const ART_BYTES_LIMIT = 512 * 1024;
@@ -228,7 +227,9 @@ export function createHuntingGuideHud(
 			};
 			resources: { has( path: string ): boolean; size( path: string ): readonly [number, number] | undefined; };
 			frame: UiAuthoredFrame;
-			draw: Pick<HudDrawPrimitives, "rect">;
+			draw: {
+				rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; textureId?: string; } ): void;
+			};
 		} ) {
 			const detail = huntingGuideDetails(
 				projection,
