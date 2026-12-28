@@ -42,7 +42,7 @@ function opened( { summon = {}, later = null } = {} ) {
 		at.white = WHITE;
 		at.text.quads = ( value, rect, _, color, style ) => [ { value, rect, color, style } ];
 		drawPartySummonWindow( at, paint, {
-			summon: { allowed: 8, summoned: 2, limitSeconds: 605, rows: ROWS, ...summon },
+			summon: { answer: 1, allowed: 8, summoned: 2, limitSeconds: 605, rows: ROWS, ...summon },
 			members: /** @type {any} */ (MEMBERS),
 			copy: key => COPY[key] ?? key,
 			later,

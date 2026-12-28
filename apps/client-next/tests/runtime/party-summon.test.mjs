@@ -18,6 +18,7 @@ const { socialPacket, socialRequest, emptySocial, withoutSummonPrompt } = await 
 	"../../src/engine/foundation/gameplay/social.ts"
 );
 const { partySummonRefusalKey } = await import( "../../src/engine/foundation/gameplay/party-summon.ts" );
+const { createPartySummonHud } = await import( "../../src/engine/runtime/ui/hud/party-summon-hud.ts" );
 const { PARTY_SUMMON_WIDTH, partySummonQuestion, partySummonWindowHeight, partySummonWindowLayout } = await import(
 	"../../src/engine/foundation/ui/party-summon.ts"
 );
@@ -97,6 +98,7 @@ test("a roster answer publishes its header and native-shaped rows", () => {
 		] )
 	);
 	assert.deepEqual( after?.summon, {
+		answer: 1,
 		allowed: 8,
 		summoned: 1,
 		limitSeconds: 600,
@@ -105,6 +107,100 @@ test("a roster answer publishes its header and native-shaped rows", () => {
 			{ gid: 33, eligibility: 3, entered: true, remaining: 0 }
 		]
 	} );
+});
+
+/*
+================
+answered
+
+The party after one more of the server's answers.
+================
+*/
+function answered( social, payload ) {
+	const after = socialPacket( social, frame( payload ) );
+	assert.ok( after );
+	return after;
+}
+
+const EMPTY_ROSTER = [ 1, ...u16( 8 ), 0, ...u32( 600 ), 0 ];
+const BUSY = [ 0, ...u16( 0x1c0b ) ];
+const WAIT = [ 3, ...str( "UIIT_STT_PARTY_SUMMON_BUTTON" ) ];
+
+/*
+================
+asked
+
+The window's state after a click, with the party it was made in.
+================
+*/
+function asked( social ) {
+	const hud = createPartySummonHud();
+	hud.sync( social );
+	hud.request();
+	return hud;
+}
+
+test("a click opens the window however long the roster takes", () => {
+	const hud = asked( leading() );
+	for ( let frames = 0; frames < 3; frames++ ) assert.equal( hud.sync( leading() ), false );
+	assert.equal( hud.visible(), false );
+	assert.equal( hud.sync( answered( leading(), EMPTY_ROSTER ) ), true );
+	assert.equal( hud.visible(), true );
+});
+
+test("the roster from before the click does not open the window", () => {
+	const held = answered( leading(), EMPTY_ROSTER ), hud = asked( held );
+	// Any change to the party reaches the window as a copy of the whole state.
+	hud.sync( structuredClone( held ) );
+	assert.equal( hud.visible(), false );
+	hud.sync( answered( held, EMPTY_ROSTER ) );
+	assert.equal( hud.visible(), true );
+});
+
+test("a refused click is over, and a later roster opens nothing", () => {
+	for ( const refusal of [ BUSY, WAIT ] ) {
+		const held = answered( leading(), EMPTY_ROSTER ), hud = asked( held );
+		const refused = answered( held, refusal );
+		hud.sync( refused );
+		assert.equal( hud.visible(), false );
+		hud.sync( answered( refused, EMPTY_ROSTER ) );
+		assert.equal( hud.visible(), false );
+	}
+});
+
+test("a roster and a refusal in one frame still open the window", () => {
+	const hud = asked( leading() );
+	hud.sync( answered( answered( leading(), EMPTY_ROSTER ), WAIT ) );
+	assert.equal( hud.visible(), true );
+});
+
+test("a refused second click leaves the open window open", () => {
+	const hud = asked( leading() ), roster = answered( leading(), EMPTY_ROSTER );
+	hud.sync( roster );
+	hud.request();
+	assert.equal( hud.sync( answered( roster, BUSY ) ), false );
+	assert.equal( hud.visible(), true );
+});
+
+test("losing the party or its lead, leaving the world, or closing ends the wait and the window", () => {
+	const roster = answered( leading(), EMPTY_ROSTER );
+	const ends = [
+		hud => hud.sync( null ),
+		hud => hud.sync( { ...leading(), leader: LEADER_ID } ),
+		hud => hud.sync( { ...leading(), leader: 0, members: [] } ),
+		hud => hud.close()
+	];
+	for ( const end of ends ) {
+		const waiting = asked( leading() );
+		end( waiting );
+		waiting.sync( roster );
+		assert.equal( waiting.visible(), false );
+		const open = asked( leading() );
+		open.sync( roster );
+		assert.equal( open.visible(), true );
+		end( open );
+		assert.equal( open.visible(), false );
+	}
 });
 
 test("a refused answer names its router code, and _5/_9 codes stay silent", () => {

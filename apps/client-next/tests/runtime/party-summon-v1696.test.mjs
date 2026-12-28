@@ -28,14 +28,23 @@ function openSummon( enabled, sent ) {
 	}
 	for ( let time = 0; time < 300; time += 100 ) fixture.ui.step( fixture.state, time );
 	assert.equal( fixture.requested.includes( LAYOUT ), false );
+	const party = {
+		...fixture.state.gameplay.social,
+		self: 1,
+		leader: 1,
+		members: [ { id: 1, name: "One", level: 20 }, { id: 2, name: "Two", level: 30 } ]
+	};
+	fixture.state.gameplay = /** @type {any} */ ({ ...fixture.state.gameplay, social: party });
 	fixture.ui.event( { kind: "activate", id: "party-summon-open" } );
+	// The server's roster takes a frame at least.
+	fixture.ui.step( fixture.state, 300 );
 	fixture.state.gameplay = /** @type {any} */ ({
 		...fixture.state.gameplay,
 		social: {
-			...fixture.state.gameplay.social,
-			leader: 1,
-			members: [ { id: 1, name: "One", level: 20 }, { id: 2, name: "Two", level: 30 } ],
+			...party,
+			summonAnswers: 1,
 			summon: {
+				answer: 1,
 				allowed: 8,
 				summoned: 0,
 				limitSeconds: 600,
