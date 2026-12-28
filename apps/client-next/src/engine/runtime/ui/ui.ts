@@ -276,6 +276,7 @@ import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/st
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
+import { drawReverseReturnWindows } from "./hud/reverse-return-windows";
 import { drawUnionPage } from "./hud/community-union-page";
 import { drawWarPage } from "./hud/community-war-page";
 import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
@@ -980,7 +981,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { AuthoredFormPaint, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
+import type { AuthoredFormPaint, MessageBoxPaint, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -1443,6 +1444,7 @@ type WindowPaints =
 	& OptionPaint
 	& MapWindowPaint
 	& ItemCellPaint
+	& MessageBoxPaint
 	& WindowOpsPaint;
 
 /*
@@ -2676,6 +2678,7 @@ export function createUi( ports: UiPorts ) {
 		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
 		authoredButton: ( frame, spec ) => frameDraw.authoredButton( frame, spec ),
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
+		messageChrome: ( frame, box, caption ) => frameDraw.messageChrome( frame, box, caption ),
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
 		nativeSpin: ( frame, spec ) => frameDraw.nativeSpin( frame, spec ),
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec ),
@@ -14934,229 +14937,16 @@ Only the original modal policy retires controls outside the question.
 					}
 					endWindow( admission, "title-window" );
 				}
-				// The bag scroll's box (561D50 opens type 0x21 at 562251) and
-				// 6AD990's type 0x24 box are one box: 52F460 runs 53259C for both,
-				// the reverse return's two points and Cancel.
-				const reverseBox = game?.reverseReturnChoice ?
-					{ prefix: "premium-reverse:", cancel: "premium-reverse-cancel" } :
-					reverseScrollHud.active() ?
-					{ prefix: "reverse-scroll:", cancel: "reverse-scroll-cancel" } :
-					null;
-				if ( reverseBox ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					// Port-only: the scroll's box grows a map row when it is offered.
-					const mapRow = reverseScrollHud.active() && reverseMapOffered();
-					// Later-native (#3903): the scroll's box grows the user row,
-					// and the party row only while another member exists
-					// (#4391: the v1.696 party window's show is state-gated,
-					// sub_E11F40, so an empty member window is never offered;
-					// the premium box keeps its two).
-					const userRow = reverseScrollHud.active(),
-						partyRow = userRow && reverseScrollHud.partyOffered( game );
-					const laterRows = (userRow ? 1 : 0) + (partyRow ? 1 : 0);
-					const admission = beginWindow(),
-						box = reverseReturnLayout( w, h, 2 + (mapRow ? 1 : 0) + laterRows );
-					if ( !flexible ) blocks.push( full );
-					// 53259C titles the box UIIT_STT_CONFIRM_BOX; 532611 puts the
-					// question in id 1.
-					frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_REVERSE_PORTAL" ),
-							box.question,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					let pointRow = 0;
-					authoredLabeledButton(
-						reverseReturnButton( box.points[pointRow++]! ),
-						0,
-						0,
-						reverseBox.prefix + REVERSE_RETURN_LAST_RECALL,
-						hudCopy( "UIIT_MSG_ITEM_USE_REVERSE_PORTAL_RETRUN_TO_LAST_RETURN" )
-					);
-					authoredLabeledButton(
-						reverseReturnButton( box.points[pointRow++]! ),
-						0,
-						0,
-						reverseBox.prefix + REVERSE_RETURN_LAST_DEATH,
-						hudCopy( "UIIT_MSG_ITEM_USE_REVERSE_PORTAL_RETRUN_TO_LAST_DEATH" )
-					);
-					if ( mapRow ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[pointRow++]! ),
-							0,
-							0,
-							"reverse-scroll-map",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_TO_APPOINT_CHANGE" )
-						);
-					}
-					if ( partyRow ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[pointRow++]! ),
-							0,
-							0,
-							"reverse-scroll-party",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_PARTY_MOVE" )
-						);
-					}
-					if ( userRow ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[pointRow++]! ),
-							0,
-							0,
-							"reverse-scroll-user",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT" )
-						);
-					}
-					// 5327AE captions id 201 UIO_COMMON_CTL_CANCEL; the port's text
-					// tables carry its English twin, UIIT_CTL_CANCEL ("Cancel").
-					authoredLabeledButton(
-						reverseReturnButton( box.refuse ),
-						0,
-						0,
-						reverseBox.cancel,
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "premium-reverse-return" );
-				}
-				// Later-native (#3903): the party window the box's party row
-				// opens (v1.696 CNIFReversePortalParty, 0x2ca): one button
-				// per member but the player; the member is the answer.
-				if ( reverseScrollHud.party() ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					const members = (game?.social?.members ?? []).filter( member => member.id !== game?.localGid );
-					// Port-only, not native (v1.696 interface, #5118): the
-					// later party move window, ui_return.2dt (loaded by
-					// 0x809760, string ref 0x809787), centred and modal as
-					// the v1.150 posture is.
-					const later = interfaceSkin.v1696() ? v1696Resources.resUiWindow( "ui_return" ) : null;
-					if ( later ) {
-						const admission = beginWindow(), [, , width, height] = later.root.rect;
-						const x = Math.max( 0, Math.floor( (w - width) / 2 ) ),
-							y = Math.max( 0, Math.floor( (h - height) / 2 ) );
-						if ( !flexible ) blocks.push( full );
-						reversePartyV1696.view( later ).draw( drawFrame, {
-							x,
-							y,
-							copy: ( key: string ) => interfaceSkin.text( key, hudCopy( key ) ),
-							rows: members.map( member => ({
-								gid: member.id,
-								name: member.name,
-								// The zone name the party matching window derives:
-								// the regioncode's zone text by sector key.
-								region: hudData?.zones[(hudData?.regionCodes[String( member.region )] ?? "") + "_01"] ??
-									"",
-								leader: member.id === game?.social?.leader
-							}) )
-						} );
-						endWindow( admission, "reverse-party" );
-					} else {
-						const admission = beginWindow(),
-							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
-						if ( !flexible ) blocks.push( full );
-						frameDraw.messageChrome(
-							drawFrame,
-							box,
-							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" )
-						);
-						members.forEach( ( member, index ) => {
-							authoredLabeledButton(
-								reverseReturnButton( box.points[index]! ),
-								0,
-								0,
-								"reverse-party:" + member.id,
-								member.name
-							);
-						} );
-						authoredLabeledButton(
-							reverseReturnButton( box.refuse ),
-							0,
-							0,
-							"reverse-window-close",
-							hudCopy( "UIIT_CTL_CANCEL" )
-						);
-						endWindow( admission, "reverse-party" );
-					}
-				}
-				// Later-native (#3903): the user settings window the box's
-				// user row opens (v1.696 CNIFReversePortalUserSave, 0x2cb).
-				// The later client splits enroll and move into their own
-				// windows; this one panel carries both buttons, the
-				// overwrite question and the no-location line.
-				if ( reverseScrollHud.user() ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					const saved = game?.reverseUserPoint;
-					const admission = beginWindow(), box = reverseReturnLayout( w, h, 2 );
-					if ( !flexible ) blocks.push( full );
-					frameDraw.messageChrome(
-						drawFrame,
-						box,
-						hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" )
-					);
-					if ( reverseScrollHud.confirmEnroll() ) {
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_RE_CHECK" ),
-								box.question,
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-					} else {
-						const intro = hudCopy(
-							"UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_INTRODUCTION"
-						).split( "\n" );
-						intro.forEach( ( line, index ) => {
-							quads.push(
-								...text.quads(
-									line,
-									[ box.question[0], box.question[1] - 6 + index * 16, box.question[2], 16 ],
-									full,
-									white,
-									{ hAlign: 1, vAlign: 0 }
-								)
-							);
-						} );
-					}
-					authoredLabeledButton(
-						reverseReturnButton( box.points[0]! ),
-						0,
-						0,
-						"reverse-user-enroll",
-						hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT_BUTTON" )
-					);
-					if ( saved ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[1]! ),
-							0,
-							0,
-							"reverse-user-move",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_MOVE" )
-						);
-					} else {
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_INTRODUCTION_1" ),
-								box.points[1]!,
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-					}
-					authoredLabeledButton(
-						reverseReturnButton( box.refuse ),
-						0,
-						0,
-						"reverse-window-close",
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "reverse-user" );
-				}
+				controls = drawReverseReturnWindows( drawFrame, winDraw, {
+					hud: reverseScrollHud,
+					game,
+					mapOffered: reverseMapOffered(),
+					later: reverseScrollHud.party() && interfaceSkin.v1696() ?
+						v1696Resources.resUiWindow( "ui_return" ) :
+						null,
+					laterParty: reversePartyV1696,
+					laterCopy: key => interfaceSkin.text( key, hudCopy( key ) )
+				} );
 				if ( fellowLoadoutHud.modal( game ) ) {
 					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
