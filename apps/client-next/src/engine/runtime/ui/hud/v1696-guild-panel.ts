@@ -15,7 +15,7 @@ import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { GuildMember, GuildWar, SocialState } from "@/engine/foundation/gameplay/social";
 import { guildSelf } from "@/engine/foundation/gameplay/social-roster";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
-import type { CloseControlId, HudData, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudData, UiAuthoredFrame, WindowPaint } from "../frame/frame-contract";
 import type { createBlockListHud } from "./block-list-hud";
 import type { createLetterHud } from "./letter-hud";
 import type { LetterHudPaint } from "./letter-windows";
@@ -65,16 +65,12 @@ interface GuildPanelUnionHud {
 
 /*
 ================
-V1696GuildPanelPaint
+V1696GuildPanelSteps
 
-The coordinator steps the panel borrows: window admission, close control,
-the letter edit painter and the child dialogs that stay in ui.ts.
+The letter edit painter and the child dialogs that stay in ui.ts.
 ================
 */
-export interface V1696GuildPanelPaint {
-	beginWindow(): readonly [number, number, number, number];
-	endWindow( admission: readonly [number, number, number, number] ): void;
-	closeButton( x: number, y: number, id: CloseControlId ): void;
+export interface V1696GuildPanelSteps {
 	readonly letterPaint: LetterHudPaint;
 	friendDialogBox(): void;
 	syncControls(): void;
@@ -154,13 +150,14 @@ dialog, and returns the state fields it clamped.
 */
 export function drawV1696GuildPanel(
 	frame: UiAuthoredFrame,
-	paint: V1696GuildPanelPaint,
+	draw: WindowPaint,
+	steps: V1696GuildPanelSteps,
 	view: V1696GuildPanelView
 ): V1696GuildPanelResult {
 	const { game, letterHud, blockList } = view;
 	const letterRows = letterHud.v1696Rows( game, view.tab ),
 		social = game?.social,
-		admission = paint.beginWindow();
+		admission = draw.beginWindow( frame );
 	view.guildWarHud.reconcile( social );
 	const result = drawV1696Guild( frame, {
 		windows: view.windows,
@@ -211,16 +208,16 @@ export function drawV1696GuildPanel(
 	blockList.sync( result );
 	if ( view.noteTab ) letterHud.syncOffset( result.letterOffset );
 	const r = result.rect;
-	paint.closeButton( r[0] + r[2] - 19, r[1] + 2, panelCloseId( view.name ) );
+	draw.closeButton( frame, r[0] + r[2] - 19, r[1] + 2, panelCloseId( view.name ) );
 	// The read and write windows stay v1.150's popups over the later list.
-	if ( view.noteTab ) letterHud.childWindow( frame, paint.letterPaint, view.hudData );
-	paint.endWindow( admission );
-	if ( view.name === "Guild" && view.friendDialog ) paint.friendDialogBox();
+	if ( view.noteTab ) letterHud.childWindow( frame, steps.letterPaint, view.hudData );
+	draw.endWindow( frame, admission );
+	if ( view.name === "Guild" && view.friendDialog ) steps.friendDialogBox();
 	if ( view.noteTab && letterHud.deleting() ) {
 		letterHud.dialogBox( frame );
-		paint.syncControls();
+		steps.syncControls();
 	}
-	if ( view.name === "Guild" ) paint.guildIntroduceWindow();
+	if ( view.name === "Guild" ) steps.guildIntroduceWindow();
 	return {
 		drawn: true,
 		guildMemberOffset: result.guildMemberOffset,

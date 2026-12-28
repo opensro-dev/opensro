@@ -299,7 +299,7 @@ import { drawAutoPotionWindow } from "./hud/auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createV1696Windows } from "./hud/v1696-windows";
 import { V1696_GRANT_VISIBLE_ROWS, V1696_GUILD_SCROLL_TRACK, V1696_GUILD_VISIBLE_ROWS } from "./hud/v1696-guild-window";
-import { drawV1696GuildPanel as drawGuildPanelStep } from "./hud/v1696-guild-panel";
+import { drawV1696GuildPanel } from "./hud/v1696-guild-panel";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { drawCompactCommunityPage } from "./hud/community-compact-page";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
@@ -14932,7 +14932,7 @@ Only the original modal policy retires controls outside the question.
 				if ( fellowLoadoutHud.modal( game ) ) {
 					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
-				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
+				if ( panel === "Blocking" && hudData && !laterGuildPanel( "Blocking" ) ) {
 					drawBlockListWindow( drawFrame, winDraw, { hud: blockList, refusal: game?.chat?.blockError } );
 				}
 				if ( panel === "Blocking" && hudData ) {
@@ -16916,7 +16916,7 @@ Only the original modal policy retires controls outside the question.
 				}
 				/*
 				================
-				drawV1696GuildPanel
+				laterGuildPanel
 
 				Port-only, not native (v1.696 interface, #5118): the guild and
 				community pages under the later skin, over the v1.150 state and
@@ -16925,15 +16925,13 @@ Only the original modal policy retires controls outside the question.
 				later mailbox list over the v1.150 letter wire.
 				================
 				*/
-				function drawV1696GuildPanel( name: "Guild" | "Blocking" ): boolean {
+				function laterGuildPanel( name: "Guild" | "Blocking" ): boolean {
 					if ( !v1696Windows.enabled() || !hudData ) return false;
 					const tab = name === "Blocking" ? V1696_BLOCK_TAB : guildTab;
-					const result = drawGuildPanelStep(
+					const result = drawV1696GuildPanel(
 						drawFrame,
+						winDraw,
 						{
-							beginWindow,
-							endWindow,
-							closeButton,
 							letterPaint: { partyEdit },
 							friendDialogBox,
 							syncControls: () => {
@@ -17115,7 +17113,7 @@ Only the original modal policy retires controls outside the question.
 							letterHud.dialogBox( drawFrame );
 							controls = drawFrame.controls;
 						}
-					} else if ( !drawV1696GuildPanel( "Guild" ) ) {
+					} else if ( !laterGuildPanel( "Guild" ) ) {
 						const admission = beginWindow(),
 							root = hudData.root.GDR_COMMUNITY!,
 							[px, py] = windowOrigin( "Guild", [
