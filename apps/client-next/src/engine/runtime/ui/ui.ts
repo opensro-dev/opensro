@@ -422,6 +422,7 @@ import { drawAcademyPage } from "./hud/academy-window";
 import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
+import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { createNameChangeHud } from "./hud/name-change-hud";
@@ -837,7 +838,7 @@ import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapImagePaths } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
-import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
+import { ACADEMY_SCROLL_TRAVEL_PX } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
 import { drawQuestInfoWindow } from "./hud/quest-info-window";
@@ -17012,69 +17013,27 @@ Only the original modal policy retires controls outside the question.
 					blocks.push( r );
 				}
 				if ( panel === "Academy Matching" && guideData ) {
-					const admission = beginWindow();
-					const [ax, ay] = windowOrigin( "Academy Matching", [
-							Math.max( 0, (w - 786) / 2 ),
-							Math.max( 0, (h - 482) / 2 ),
-							786,
-							482
-						] ),
-						r: UiRect = [ ax, ay, 786, 482 ];
-					blocks.push( r );
-					quads.push(
-						...frameRing(
-							r,
-							frameParts().map( framePart( FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
-							full
-						)
+					drawAcademyMatchingWindow(
+						drawFrame,
+						winDraw,
+						{
+							academy,
+							guideData,
+							level,
+							// The later client titles the window with its own key.
+							title: skin.v1696() ?
+								skin.text( ACADEMY_V1696_TITLE, "Guardian Matching" ) :
+								guideData.strings.UIIT_PAG_TC_MACHING ?? "Academy Matching",
+							sort: academySort,
+							ascending: academyAscending,
+							selection: academySelection,
+							name: academyName,
+							grade: academyGrade,
+							kind: academyKind,
+							comboOpen: academyCombo,
+							filter: academyFilter
+						}
 					);
-					// The later client titles the window with its own key.
-					const academyTitle = skin.v1696() ?
-						skin.text( ACADEMY_V1696_TITLE, "Guardian Matching" ) :
-						guideData.strings.UIIT_PAG_TC_MACHING ?? "Academy Matching";
-					frameDraw.frameCaption( drawFrame, academyTitle, r );
-					closeButton( ax + 760, ay + 10, panelCloseId( "Academy Matching" ) );
-					const field: Record<string, keyof import("@/engine/foundation/gameplay/academy").AcademyListing> = {
-						ID_BTN: "id",
-						LEVEL_BTN: "level",
-						RACE_BTN: "model",
-						NAME_BTN: "name",
-						GRADUATE_BTN: "graduates",
-						NUM_BTN: "students",
-						GRADE_BTN: "grade"
-					};
-					const order = field[academySort] ?? "id",
-						rows = academy.rows.filter( r =>
-							(!academyFilter.name ||
-								r.name.toLowerCase().includes( academyFilter.name.toLowerCase() )) &&
-							(academyFilter.grade === 5 || r.grade === academyFilter.grade + 1) &&
-							(academyFilter.kind === 2 || r.kind === academyFilter.kind)
-						).sort( ( a, b ) => {
-							const av = a[order], bv = b[order];
-							return (typeof av === "number" && typeof bv === "number" ?
-								av - bv :
-								String( av ).localeCompare( String( bv ) )) * (academyAscending ? 1 : -1);
-						} );
-					const projected = academyLayout( {
-						data: guideData,
-						state: { ...academy, rows },
-						selected: academySelection,
-						x: ax,
-						y: ay,
-						clip: full,
-						size: resources.size,
-						text: ( s, r, c, color, style ) => text.quads( s, r, c, color, style ),
-						measure: ( value, fontIndex ) => text.run( value, 0, fontIndex ).width,
-						hover,
-						pressed,
-						filter: { name: academyName, grade: academyGrade, kind: academyKind, open: academyCombo },
-						level
-					} );
-					quads.push( ...projected.quads );
-					paths.push( ...projected.paths );
-					controls.push( ...projected.controls );
-					endWindow( admission );
 				}
 			}
 			if ( worldVisible && guideData && game?.guide ) {
