@@ -37,7 +37,8 @@ drawTimerPlate
 
 The native red tint under a minute is mode 2 only, which no match arms, so
 the digits stay plain at every remainder. The viewport layout moves the plate
-beside the minimap; the statics keep their places inside it.
+beside the minimap; the statics keep their places inside it. Their pictures
+overlap, so they are drawn from left to right.
 ================
 */
 export function drawTimerPlate(
@@ -47,14 +48,15 @@ export function drawTimerPlate(
 ) {
 	const [ox, oy] = timerPlateOrigin( frame.w, authoredRect( window, 0, 0 )[2] ),
 		reading = flagWarTimerReading( remainingMs );
-	const digits = [
+	const parts = [
 		[ "GDR_TIMER_MIN_0_STA", reading.minTens ],
 		[ "GDR_TIMER_MIN_1_STA", reading.minOnes ],
+		[ "GDR_TIMER_CENTER_STA", null ],
 		[ "GDR_TIMER_SEC_0_STA", reading.secTens ],
 		[ "GDR_TIMER_SEC_1_STA", reading.secOnes ]
 	] as const;
-	draw.authoredImage( frame, { node: statics.GDR_TIMER_CENTER_STA!, ox, oy } );
-	for ( const [name, digit] of digits ) {
-		draw.authoredImage( frame, { node: statics[name]!, ox, oy, path: flagWarTimerDigitTexture( digit ) } );
+	for ( const [name, digit] of parts ) {
+		const node = statics[name]!, path = digit === null ? node.texture : flagWarTimerDigitTexture( digit );
+		draw.authoredImage( frame, { node, ox, oy, path } );
 	}
 }
