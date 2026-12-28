@@ -53,8 +53,8 @@ The authored lines of one message box body. 52DB20 appends SML2 text
 (Text_HasSml2Markup, 843100) through the text board, which applies its
 scopes and starts a new line at each <br>, so a body such as
 UIIT_MSG_MSGBOX_ASK_REBIRTH_MUTATION never shows its tags (opensro#3002).
-The bodies this box carries are left-aligned and uncoloured, so the lines
-are the text between breaks, an empty line for each doubled <br>. Plain
+The lines are the text between breaks, an empty line for each doubled
+<br>; the caller draws them and owns their alignment and colour. Plain
 text is one line, and markup the text board cannot read falls back to the
 raw text as the other SML2 boxes do.
 ================

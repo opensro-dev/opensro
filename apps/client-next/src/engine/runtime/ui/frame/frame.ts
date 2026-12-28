@@ -358,6 +358,8 @@ const TAB_FIT_MARGIN = 2;
 const LATTICE_CELL = 36;
 // The Yes/No pair's buttons are this wide (52E720).
 const MESSAGE_BUTTON_WIDTH = 76;
+// 52A0F0: the body text's two alignments, both centre.
+const BODY_STYLE = { hAlign: 1, vAlign: 1 } as const;
 
 /*
 ================
@@ -766,10 +768,11 @@ simpleMessageBox
 
 The CIFSimpleMessageBox every confirmation or notice on the HUD
 opens: the tiled CIFMessageBox client under its frame ring, the
-caption, the body lines left at (30,65) and the centred Yes/No pair
-(52E720), sized by its lines (textMessageBoxLayout). Its sisters draw
-through this one owner so they share one look. The caller owns the
-blocks and controls around it.
+caption, the body from (30,65) and the centred Yes/No pair (52E720),
+sized by its lines (textMessageBoxLayout). 52A0F0 gives the body both
+alignments 1, so 5248A0 centres each line in the box and in its row.
+Its sisters draw through this one owner so they share one look. The
+caller owns the blocks and controls around it.
 ================
 */
 export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
@@ -783,7 +786,7 @@ export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
 	);
 	messageChrome( frame, layout, box.title );
 	for ( const [i, line] of lines.entries() ) {
-		quads.push( ...text.quads( line, layout.lines[i]!, full, box.colors?.[i] ?? white, { vAlign: 0 } ) );
+		quads.push( ...text.quads( line, layout.lines[i]!, full, box.colors?.[i] ?? white, BODY_STYLE ) );
 	}
 	if ( box.single === "confirm" ) {
 		button( frame, {
