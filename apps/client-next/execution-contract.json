@@ -1770,6 +1770,21 @@
 			"functions": ["measure"]
 		},
 		{
+			"consumer": "src/engine/foundation/gameplay/guild-members.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy",
+				"v1696Copy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/npc-talk-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads", "run"]
@@ -5899,7 +5914,8 @@
 				"movable",
 				"prepend",
 				"promptInput",
-				"publish"
+				"publish",
+				"sameWindow"
 			]
 		},
 		{

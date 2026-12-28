@@ -239,6 +239,18 @@ Whether a box's controls are drawn with no other question over them.
 
 	/*
  ================
+ sameWindow
+
+Whether two published controls belong to one window. Windows that do not
+stack have no layers, and any two controls count as one.
+ ================
+ */
+	function sameWindow( a: string, b: string ) {
+		return owners.get( a ) === owners.get( b );
+	}
+
+	/*
+ ================
  publish
 
 Remove back-to-front in source order so earlier indices stay valid.
@@ -313,7 +325,7 @@ Newly visible windows go above survivors regardless of painter order.
 			ids: controls.map( c => c.id )
 		}) );
 	}
-	return { begin, covered, inFront, input, movable, publish };
+	return { begin, covered, inFront, input, movable, publish, sameWindow };
 }
 
 /*

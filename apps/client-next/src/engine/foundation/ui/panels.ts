@@ -14,6 +14,7 @@ crashes (BUG-064, #499, #627, the shop beside its transport) came from two.
 
 ===========================================================================
 */
+import type { UiControl, UiRect } from "@/engine/contracts/ui";
 
 // The windows an NPC's interaction draws (the shop and the warehouse). The
 // server holds the player at the keeper while either is open.
@@ -108,6 +109,27 @@ panelCloseId
 */
 export function panelCloseId( panel: UiPanel ): PanelCloseId {
 	return `${CLOSE_WINDOW_PREFIX}${panel}`;
+}
+
+/*
+================
+panelBody
+
+A region as large as the panel's window, drawn under its other controls. It
+is fitted and moved with them, so it says where the window is on the screen.
+================
+*/
+export function panelBody( panel: UiPanel, rect: UiRect ): UiControl {
+	return { id: panelBodyId( panel ), label: "", kind: "region", rect };
+}
+
+/*
+================
+panelBodyId
+================
+*/
+export function panelBodyId( panel: UiPanel ): string {
+	return panel + "-body";
 }
 
 /*

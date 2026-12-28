@@ -31,6 +31,8 @@ const SPEECH_BOARD_WIDTH = 200;
 // multi-select need wire 0x70de, BACKLOG).
 const V1696_BLOCK_TAB = 4;
 const V1696_NOTE_TAB = 5;
+// The ranking on the war page starts this far above its up arrow.
+const WAR_RANKING_REACH = 16;
 // v1.696's typed whisper command (UIIT_STT_CHAT_COMMAND_SECRET_TALK "/Whisper"), any case.
 const V1696_WHISPER_COMMAND = /^\/whisper\s+/i;
 // v1.696's academy matching title (UIIT_STT_TC_MACHING_TITLE "Guardian
@@ -50,8 +52,6 @@ const EXCHANGE_WAIT = "UIIT_MSG_EXCHANGE_AGREEMENT_WAIT";
 // scroll is laid out by CIFControlList_SetInsets (6F3620) with zero header
 // and insets (5EAEA2, 5EAEB1): the thumb travels 139 - 48 pixels, so the
 // down arrow ends at the list's bottom.
-const GUILD_MEMBER_VISIBLE_ROWS = 6;
-const GUILD_MEMBER_SCROLL_TRACK = 91;
 // 695420 case 9 opens the own stall's title prompt, case 0xD toggles the
 // stall network window (CGInterface_ToggleStallNetworkWindow 69DB80).
 const ACTION_STALL = 1009;
@@ -67,6 +67,7 @@ const STALL_PROMPT_TEXT = "stall-prompt-text";
 const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
+const LETTER_LISTS = [ "letter-list", "letter-picker-list" ] as const;
 // Titles the shared window placement moves beside the "window-drag:" ones.
 const PLACED_TITLES: readonly string[] = [ NPC_TALK_TITLE_ID, REBIRTH_TITLE_ID, DISCONNECT_TITLE_ID ];
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
@@ -154,7 +155,6 @@ import { isRestorationPotion } from "@/engine/foundation/gameplay/withdrawal";
 import { MALL_NOTIFY_HEIGHT, MALL_NOTIFY_WIDTH, mallNotifyOrigin } from "@/engine/foundation/ui/mall-notify";
 import { jobContributionSelf, jobRankPage, jobRankPages } from "@/engine/foundation/gameplay/job-rank";
 import { drawJobStandings, type StandingsPaint } from "./hud/job-standings";
-import { columnHeadKey } from "@/engine/foundation/ui/column-heads";
 import { createMapTeleport } from "./hud/map-teleport";
 import {
 	REVERSE_MAP_FLOOR,
@@ -260,8 +260,6 @@ import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { drawPartySummonWindow, type PartySummonPaint } from "./hud/party-summon-window";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { drawReverseReturnWindows } from "./hud/reverse-return-windows";
-import { drawUnionPage } from "./hud/community-union-page";
-import { drawWarPage } from "./hud/community-war-page";
 import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
 import { optionListTrack, type OptionPaint } from "./hud/option-page";
 import {
@@ -284,7 +282,17 @@ import { createV1696Windows } from "./hud/v1696-windows";
 import { V1696_GRANT_VISIBLE_ROWS, V1696_GUILD_SCROLL_TRACK, V1696_GUILD_VISIBLE_ROWS } from "./hud/v1696-guild-window";
 import { drawV1696GuildPanel } from "./hud/v1696-guild-panel";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
-import { drawCompactCommunityPage } from "./hud/community-compact-page";
+import { drawCompactCommunityPage, type CompactWarView } from "./hud/community-compact-page";
+import { GUILD_MEMBER_SCROLL_TRACK, GUILD_MEMBER_VISIBLE_ROWS, type GuildInfoPaint } from "./hud/guild-info-page";
+import { createGuildListHud } from "./hud/guild-list-hud";
+import {
+	drawGuildWindow,
+	GUILD_FRIENDS_TAB,
+	GUILD_LETTERS_TAB,
+	GUILD_POINTS_TAB,
+	GUILD_RELATIONS_TAB,
+	GUILD_WAR_TAB
+} from "./hud/guild-window";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
 import { drawGuildDialog, type GuildDialogPaint } from "./hud/guild-dialog";
@@ -307,8 +315,7 @@ import {
 	type FortressDialogPaint,
 	type ProductionQuestionView
 } from "./hud/fortress-dialog";
-import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
-import { drawFriendPage, FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
+import { FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
 import {
 	BLOCK_LIST_ROWS,
 	BLOCK_LIST_TRACK,
@@ -524,8 +531,8 @@ import { ALCHEMY_DESTROYED, alchemyEffectCell, alchemyResultLines } from "@/engi
 import { createUnionHud } from "./hud/union-hud";
 import { drawGuildWarDialog, type GuildWarPaint, surrenderQuestion, warResultBox } from "./hud/guild-war-dialog";
 import { createGuildWarHud } from "./hud/guild-war-hud";
-import { guildWarRequest, warScoreLimits, WAR_UNLIMITED } from "@/engine/foundation/gameplay/guild-war";
-import { guildMemberTextColor, guildRankSymbol, guildSelf } from "@/engine/foundation/gameplay/social-roster";
+import { guildWarRequest } from "@/engine/foundation/gameplay/guild-war";
+import { guildSelf } from "@/engine/foundation/gameplay/social-roster";
 import { targetPlayer } from "@/engine/foundation/gameplay/target-player";
 import { createExchangeHud } from "./hud/exchange-hud";
 import { drawExchangeWindow, type ExchangePaint } from "./hud/exchange-window";
@@ -613,7 +620,6 @@ import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
-import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import { fortressOrderQuestion } from "@/engine/foundation/ui/fortress-order-question";
 import { fortressStaffQuestion } from "@/engine/foundation/ui/fortress-staff";
 import {
@@ -699,7 +705,14 @@ import {
 	isMainPopupPage,
 	type MainPopupPage
 } from "@/engine/foundation/ui/main-popup";
-import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel } from "@/engine/foundation/ui/panels";
+import {
+	closedPanel,
+	isUiPanel,
+	panelBodyId,
+	panelCloseId,
+	releasesNpcWindow,
+	type UiPanel
+} from "@/engine/foundation/ui/panels";
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
@@ -953,7 +966,7 @@ import { loadCameraDataKeyframes } from "@/engine/foundation/ui/camera-waypoints
 import { debugCommand } from "@/engine/foundation/ui/debug-commands";
 import { debugClockNoteSeed, debugClockSeed } from "@/engine/foundation/gameplay/debug-clock";
 import { messageBox } from "@/engine/foundation/ui/message-box";
-import { warList } from "@/engine/foundation/ui/guild-war-list";
+import { warList, warRowsExtent } from "@/engine/foundation/ui/guild-war-list";
 import { fortressReviveLines } from "@/engine/foundation/ui/fortress-revive";
 import { createPartySummonHud } from "./hud/party-summon-hud";
 import { type ConsentPaint, drawConsent } from "./hud/consent-box";
@@ -1070,22 +1083,6 @@ const FORTRESS_MAP_PANEL = "Fortress map";
 const FORTRESS_PRODUCTION_PANEL = "Fortress production";
 // CIFJobRank and CIFJobContributionRank share one panel (job-hud.ts).
 const JOB_RANK_PANEL = "Job ranking";
-// The guild window's command button 102 and the notice the window's ban
-// raises for the master or oneself (5E4C30 → 703DD0: 0x10/0x1F).
-const GUILD_AUTHORITY_BUTTON = 102;
-
-/*
-================
-authorityLabel
-
-CIFGuildMember_RefreshButtons (5E1E80) relabels the authority button: the
-master gives authority (UIIT_CTL_GUILD_UNION_CHAT_GRANT), a member checks
-it (…_CONFIRM); the layout's UIIT_CTL_AUTHORITY_GRANT never shows.
-================
-*/
-function authorityLabel( master: boolean ): string {
-	return master ? "UIIT_CTL_GUILD_UNION_CHAT_GRANT" : "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
-}
 const JOB_ALIAS_PANEL = "Job alias";
 // CIFJobAlias_OpenForMode (645E90): modify grows the window to 297 x 180
 // and its background tile (id 5) to 265 x 124 for the AliasModify cost row
@@ -1266,6 +1263,7 @@ type WindowPaints =
 	& ShopDialogPaint
 	& FortressDialogPaint
 	& GuildDialogPaint
+	& GuildInfoPaint
 	& GuildManagerPaint
 	& GuildWarPaint
 	& InvitationPaint
@@ -1634,6 +1632,15 @@ export function createUi( ports: UiPorts ) {
 	const fortressStaffHud = createFortressStaffHud();
 	const unionHud = createUnionHud();
 	const guildWarHud = createGuildWarHud();
+	const guildListHud = createGuildListHud();
+	// What the guild windows read of the war state.
+	const guildWarView: CompactWarView = {
+		relation: () => guildWarHud.state().relation,
+		reconcile: social => guildWarHud.reconcile( social ),
+		state: () => guildWarHud.state(),
+		order: rows => guildWarHud.order( rows ),
+		members: members => guildWarHud.members( members )
+	};
 	const exchangeHud = createExchangeHud();
 	const gachaHud = createGachaHud();
 	const stallHud = createStallHud();
@@ -1809,6 +1816,53 @@ export function createUi( ports: UiPorts ) {
 		if ( blocks.some( r => containsPoint( r, x, y ) && !chatHud.stripBlock( r ) ) ) return true;
 		const top = topmostControlAt( controls, x, y );
 		return !!top && !chatHud.stripControl( top );
+	}
+	/*
+	================
+	wheelOver
+
+	Whether the pointer is on that control and no other window lies over it.
+	================
+	*/
+	function wheelOver( id: string, x: number, y: number ): boolean {
+		const own = controls.find( c => c.id === id ), top = topmostControlAt( controls, x, y );
+		return !!own && !!top && containsPoint( own.rect, x, y ) && gameWindows.sameWindow( id, top.id );
+	}
+	/*
+	================
+	guildWarExtent
+
+	How many rows a war list has and shows, and how far its thumb travels.
+	================
+	*/
+	function guildWarExtent( target: "combo" | "enemies" | "members" ) {
+		if ( target === "combo" ) return warList( guildWarHud.state().combo );
+		const social = view?.gameplay?.social, rows = target === "members" ? social?.guild?.members : social?.wars;
+		// Port-only, not native (v1.696 interface, #5118): the later lists' sizes.
+		const extent = skin.v1696() ? v1696WarScroll : warRowsExtent;
+		return { count: rows?.length ?? 0, ...extent( target, guildTab ) };
+	}
+	/*
+	================
+	scrollGuildPage
+
+	One wheel step over the guild window, on the tabs whose one list takes it
+	wherever the pointer stands. The friend and letter tabs keep to their lists.
+	================
+	*/
+	function scrollGuildPage( rows: number, y: number ) {
+		const wars = guildTab === GUILD_WAR_TAB ||
+			guildTab === GUILD_RELATIONS_TAB && guildWarHud.state().relation === 1;
+		if ( guildTab === GUILD_POINTS_TAB ) gpHistoryOffset = Math.max( 0, gpHistoryOffset + rows );
+		else if ( wars ) {
+			const ranking = controls.find( c => c.id === "war-members-up" );
+			const target = ranking && y >= ranking.rect[1] - WAR_RANKING_REACH ? "members" : "enemies";
+			const { count, visible } = guildWarExtent( target );
+			guildWarHud.scroll( target, rows, count, visible );
+		} else if ( guildNoticeHud.isOpen() ) guildNoticeHud.scroll( rows );
+		else if ( grantPowerHud.isOpen() ) grantPowerHud.scroll( rows );
+		else if ( compactGuildShown ) socialPage = Math.max( 0, socialPage + rows );
+		else guildListHud.scroll( rows );
 	}
 	/*
 	================
@@ -2138,11 +2192,9 @@ export function createUi( ports: UiPorts ) {
 		socialMember = 0,
 		socialPage = 0,
 		confirmSocial = "";
-	// The Guild tab's member list scroll (ifguild.txt id 82): the first
-	// visible row, one row per wheel tick or arrow click.
 	// Whether the last frame drew the paged compact guild list instead of
 	// the native window, so the wheel moves the list that is on screen.
-	let guildMemberOffset = 0, compactGuildShown = false;
+	let compactGuildShown = false;
 	// The GP history page's first row and the About editor (v1.696, #3917):
 	// the editor's open stand and its draft; the standing text itself is
 	// the social state's (0x3FD9).
@@ -2187,10 +2239,7 @@ export function createUi( ports: UiPorts ) {
 		cosBoundGid = 0,
 		cosBoundMode: number | undefined,
 		guildDialog = "",
-		guildTab = 0,
-		guildSort = 121,
-		guildDescending = false,
-		guildNameMode = 0;
+		guildTab = 0;
 	let alchemyMode: import("@/engine/contracts/item-process").AlchemyMode = "reinforce",
 		alchemySlots: number[] = [],
 		alchemyQuantity = "1",
@@ -2438,6 +2487,7 @@ export function createUi( ports: UiPorts ) {
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
 		nativeSpin: ( frame, spec ) => frameDraw.nativeSpin( frame, spec ),
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec ),
+		fittedLabel: ( frame, spec ) => frameDraw.fittedLabel( frame, spec ),
 		nativeItem: ( frame, slots, spec ) => frameDraw.nativeItem( frame, slots, spec ),
 		itemCount: ( frame, slots, spec ) => frameDraw.itemCount( frame, slots, spec ),
 		equipmentOverlay: ( frame, slots, spec ) => frameDraw.equipmentOverlay( frame, slots, spec ),
@@ -3021,7 +3071,7 @@ export function createUi( ports: UiPorts ) {
 		grantPowerHud.close();
 		if ( next !== "Guild tools" ) socialMember = 0;
 		socialPage = 0;
-		guildMemberOffset = 0;
+		guildListHud.top();
 		inventorySlot = -1;
 		goldDialog = false;
 		splitStack = null;
@@ -5331,8 +5381,6 @@ export function createUi( ports: UiPorts ) {
 		else if ( id === "friend-sort" ) friendOffset = 0;
 		else if ( id === "friend-up" ) friendOffset = Math.max( 0, friendOffset - 1 );
 		else if ( id === "friend-down" ) friendOffset++;
-		else if ( id === "guild-member-up" ) guildMemberOffset = Math.max( 0, guildMemberOffset - 1 );
-		else if ( id === "guild-member-down" ) guildMemberOffset++;
 		else if ( id === "friend-whisper" ) {
 			const row = view.gameplay?.friends?.rows.find( r => r.jid === friendSelected );
 			if ( row ) beginWhisper( row.name );
@@ -5911,26 +5959,8 @@ export function createUi( ports: UiPorts ) {
 					id.startsWith( "war-members" ) ?
 					"members" :
 					"enemies";
-				const count = target === "combo" ?
-					warList( state.combo ).count :
-					target === "members" ?
-					social?.guild?.members.length ?? 0 :
-					social?.wars?.length ?? 0;
-				// Port-only, not native (v1.696 interface, #5118): the later lists' row counts.
-				const later = skin.v1696() && target !== "combo" ? v1696WarScroll( target, guildTab ) : null;
-				guildWarHud.scroll(
-					target,
-					id.endsWith( "up" ) ? -1 : 1,
-					count,
-					later?.visible ??
-						(target === "combo" ?
-							warList( state.combo ).visible :
-							target === "members" ?
-							3 :
-							guildTab === 2 ?
-							6 :
-							9)
-				);
+				const { count, visible } = guildWarExtent( target );
+				guildWarHud.scroll( target, id.endsWith( "up" ) ? -1 : 1, count, visible );
 			} else {
 				if ( id === "war-confirm" && state.mode === "input" && social ) {
 					// 619620 mode 1 refuses in the chat and the centre and keeps the
@@ -7217,7 +7247,7 @@ export function createUi( ports: UiPorts ) {
 				guildTab = tab;
 				socialMember = 0;
 				socialPage = 0;
-				guildMemberOffset = 0;
+				guildListHud.top();
 				if ( tab === 7 ) {
 					gpHistoryOffset = 0;
 					// The GP history read stands at a guild manager
@@ -7306,13 +7336,8 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "guild-dialog-close" ) guildDialog = "";
 		else if ( id.startsWith( "guild-role-choice:" ) ) {
 			socialAmount = String( fortressGrantRole( Number( id.slice( 18 ) ) ) );
-		} else if ( id === "guild-sort:126" ) guildNameMode = (guildNameMode + 1) % 3;
-		else if ( id.startsWith( "guild-sort:" ) ) {
-			const sort = Number( id.slice( 11 ) );
-			guildDescending = guildSort === sort ? !guildDescending : false;
-			guildSort = sort;
-			socialPage = 0;
-			guildMemberOffset = 0;
+		} else if ( guildListHud.press( id ) ) {
+			if ( guildListHud.sortsBy( id ) ) socialPage = 0;
 		} else if ( id.startsWith( "alchemy-count:" ) ) {
 			alchemyQuantity = String( Math.max( 1, Number( alchemyQuantity ) + Number( id.slice( 14 ) ) ) );
 		} else if ( id === "alchemy-all" ) {
@@ -8872,34 +8897,16 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			if ( event.kind === "scroll" && controls.some( c => c.id === "war-combo-thumb" ) ) {
-				const state = guildWarHud.state();
-				guildWarHud.scroll(
-					"combo",
-					Math.sign( event.delta ),
-					warList( state.combo ).count,
-					warList( state.combo ).visible
-				);
+				const { count, visible } = guildWarExtent( "combo" );
+				guildWarHud.scroll( "combo", Math.sign( event.delta ), count, visible );
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "scroll" && panel === "Guild" ) {
-				if ( guildNoticeHud.isOpen() ) guildNoticeHud.scroll( Math.sign( event.delta ) );
-				else if ( grantPowerHud.isOpen() ) grantPowerHud.scroll( Math.sign( event.delta ) );
-				else if ( guildTab === 7 ) gpHistoryOffset = Math.max( 0, gpHistoryOffset + Math.sign( event.delta ) );
-				else if ( guildTab === 2 || guildTab === 1 && guildWarHud.state().relation === 1 ) {
-					const state = guildWarHud.state(), social = view?.gameplay?.social;
-					const memberControl = controls.find( c => c.id === "war-members-up" );
-					const members = !!memberControl && event.y >= memberControl.rect[1] - 16;
-					// Port-only, not native (v1.696 interface, #5118): the later lists' row counts.
-					const later = skin.v1696() ? v1696WarScroll( members ? "members" : "enemies", guildTab ) : null;
-					guildWarHud.scroll(
-						members ? "members" : "enemies",
-						Math.sign( event.delta ),
-						members ? social?.guild?.members.length ?? 0 : social?.wars?.length ?? 0,
-						later?.visible ?? (members ? 3 : guildTab === 2 ? 6 : 9)
-					);
-				} else if ( compactGuildShown ) socialPage = Math.max( 0, socialPage + Math.sign( event.delta ) );
-				else guildMemberOffset = Math.max( 0, guildMemberOffset + Math.sign( event.delta ) );
+			if (
+				event.kind === "scroll" && panel === "Guild" && guildTab !== GUILD_FRIENDS_TAB &&
+				guildTab !== GUILD_LETTERS_TAB && wheelOver( panelBodyId( "Guild" ), event.x, event.y )
+			) {
+				scrollGuildPage( Math.sign( event.delta ), event.y );
 				dirty = true;
 				return;
 			}
@@ -9058,25 +9065,20 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "scroll" && panel === "Guild" && guildTab === 5 ) {
-				if ( letterHud.scrollAt( controls, event.x, event.y, event.delta ) ) {
-					dirty = true;
-					return;
-				}
+			if (
+				event.kind === "scroll" && panel === "Guild" && guildTab === GUILD_LETTERS_TAB &&
+				LETTER_LISTS.some( id => wheelOver( id, event.x, event.y ) ) &&
+				letterHud.scrollAt( controls, event.x, event.y, event.delta )
+			) {
+				dirty = true;
+				return;
 			}
 			if ( event.kind === "drag" && event.id === "guild-member-thumb" && panel === "Guild" ) {
 				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
 				const later = skin.v1696(),
 					members = view?.gameplay?.social?.guild?.members.length ?? 0,
 					extra = Math.max( 0, members - (later ? V1696_GUILD_VISIBLE_ROWS : GUILD_MEMBER_VISIBLE_ROWS) );
-				guildMemberOffset = Math.max(
-					0,
-					Math.min(
-						extra,
-						guildMemberOffset +
-							event.dy * extra / (later ? V1696_GUILD_SCROLL_TRACK : GUILD_MEMBER_SCROLL_TRACK)
-					)
-				);
+				guildListHud.drag( event.dy, extra, later ? V1696_GUILD_SCROLL_TRACK : GUILD_MEMBER_SCROLL_TRACK );
 				dirty = true;
 				return;
 			}
@@ -9093,13 +9095,13 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "scroll" && panel === "Guild" && guildTab === 3 ) {
-				const area = controls.find( c => c.id === "friend-list" );
-				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
-					friendOffset = Math.max( 0, friendOffset + Math.sign( event.delta ) );
-					dirty = true;
-					return;
-				}
+			if (
+				event.kind === "scroll" && panel === "Guild" && guildTab === GUILD_FRIENDS_TAB &&
+				wheelOver( "friend-list", event.x, event.y )
+			) {
+				friendOffset = Math.max( 0, friendOffset + Math.sign( event.delta ) );
+				dirty = true;
+				return;
 			}
 			if ( event.kind === "drag" && event.id === "blocking-thumb" && panel === "Blocking" ) {
 				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
@@ -10240,33 +10242,12 @@ export function createUi( ports: UiPorts ) {
 				[ "war-scroll-thumb", "war-members-thumb", "war-combo-thumb" ].includes( event.id ) &&
 				controls.some( c => c.id === event.id )
 			) {
-				const state = guildWarHud.state(), social = view?.gameplay?.social;
 				const target = event.id === "war-combo-thumb" ?
 					"combo" :
 					event.id === "war-members-thumb" ?
 					"members" :
 					"enemies";
-				const count = target === "combo" ?
-					warList( state.combo ).count :
-					target === "members" ?
-					social?.guild?.members.length ?? 0 :
-					social?.wars?.length ?? 0;
-				// Port-only, not native (v1.696 interface, #5118): the later lists' rows and tracks.
-				const later = skin.v1696() && target !== "combo" ? v1696WarScroll( target, guildTab ) : null;
-				const visible = later?.visible ?? (target === "combo" ?
-					warList( state.combo ).visible :
-					target === "members" ?
-					3 :
-					guildTab === 2 ?
-					6 :
-					9);
-				const travel = later?.track ?? (target === "combo" ?
-					warList( state.combo ).travel :
-					target === "members" ?
-					24 :
-					guildTab === 2 ?
-					93 :
-					159);
+				const { count, visible, travel } = guildWarExtent( target );
 				guildWarHud.scroll( target, event.dy * Math.max( 0, count - visible ) / travel, count, visible );
 				dirty = true;
 				return;
@@ -12333,7 +12314,7 @@ export function createUi( ports: UiPorts ) {
 					socialAmount = "";
 					socialMember = 0;
 					socialPage = 0;
-					guildMemberOffset = 0;
+					guildListHud.top();
 					confirmSocial = "";
 					selectedSkill = 0;
 					skillPage = 0;
@@ -12780,7 +12761,7 @@ Only the original modal policy retires controls outside the question.
 			The compact adaptation retains the same controls within the available area.
 			================
 			*/
-			function guildNoticePanel( px: number, py: number, width = 440, height = 177 ) {
+			function guildNoticePanel( px: number, py: number, width: number, height: number ) {
 				const page = hud.data()?.windows.ifguildnotifycontents;
 				if ( !page ) return;
 				drawGuildNoticePanel(
@@ -14976,79 +14957,6 @@ Only the original modal policy retires controls outside the question.
 				stallNetworkWindow();
 				/*
 				================
-				grantPanel
-
-				CIFGuildGrantPower (resinfo\ifguildgrantpower.txt) at its GrantPower
-				section: the column titles, five member rows with their rights
-				checkboxes (ifguildgrantpowerslot), confirm and cancel. Only the
-				master may change a right.
-				================
-				*/
-				function grantPanel(
-					page: AuthoredLayout,
-					slot: AuthoredLayout,
-					ox: number,
-					oy: number,
-					editable: boolean
-				) {
-					drawGuildGrantPanel(
-						drawFrame,
-						winDraw,
-						{
-							page,
-							slot,
-							x: ox,
-							y: oy,
-							editable,
-							rows: grantPowerHud.visible(),
-							rowCount: GRANT_VISIBLE_ROWS,
-							rights: GRANT_RIGHTS,
-							copy: hudCopy
-						}
-					);
-				}
-				/*
-				================
-				unionPage
-
-				CIFAllianceGuild (resinfo\ifallianceguild.txt): the leading guild and
-				the union's size, the selected guild's details, the union's guilds
-				(ifallianceguildslot rows of 23 px, 5FB6F0) and the three commands
-				CIFAllianceGuild_RefreshButtons (5F6880) arms.
-				================
-				*/
-				/*
-				================
-				friendPage
-
-				CIFFriend (iffriend.txt, OnCreate 6054D0) and its CIFFriendSlot rows
-				(iffriendslot.txt): the roster with its online mark (605880 binds
-				gil_contact_on for state 0), race mark and name, the ": n / 20" count
-				(600F80), and Whisper / Add / Delete. Unused rows keep the
-				gil_bar02_deselect filler (604830).
-				================
-				*/
-				function friendPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
-					const result = drawFriendPage(
-						drawFrame,
-						winDraw,
-						{
-							page,
-							slot,
-							x: gx,
-							y: gy,
-							rows: game?.friends?.rows ?? [],
-							selected: friendSelected,
-							offset: friendOffset,
-							countries: hudData!.countries,
-							copy: hudCopy
-						}
-					);
-					friendSelected = result.selected;
-					friendOffset = result.offset;
-				}
-				/*
-				================
 				friendDialogBox
 
 				The add box (UIIT_MSG_FRIEND_IDINPUT, a CIFMessageBox input, 52C870)
@@ -15110,10 +15018,7 @@ Only the original modal policy retires controls outside the question.
 							windows: v1696Windows,
 							copy: v1696Copy,
 							socialMember,
-							guildMemberOffset,
-							guildSort,
-							guildDescending,
-							guildNameMode,
+							guildList: guildListHud.state(),
 							gpHistoryOffset,
 							friendSelected,
 							friendOffset,
@@ -15130,7 +15035,7 @@ Only the original modal policy retires controls outside the question.
 						}
 					);
 					if ( !result.drawn ) return false;
-					guildMemberOffset = result.guildMemberOffset;
+					guildListHud.settle( result.guildMemberOffset );
 					gpHistoryOffset = result.gpHistoryOffset;
 					gpHistoryRange = result.gpHistoryRange;
 					friendOffset = result.friendOffset;
@@ -15165,65 +15070,6 @@ Only the original modal policy retires controls outside the question.
 						}
 					);
 				}
-				/*
-				================
-				unionPage
-				================
-				*/
-				function unionPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
-					const social = game?.social;
-					drawUnionPage(
-						drawFrame,
-						winDraw,
-						{
-							page,
-							slot,
-							x: gx,
-							y: gy,
-							social,
-							socialMember,
-							countries: hudData!.countries,
-							rows: unionHud.order( social?.alliances ?? [] ),
-							copy: hudCopy
-						}
-					);
-				}
-				/*
-				================
-				guildWarPage
-
-				600120's hostile guild list and the authored war-score page share
-				selection. Unknown enemy details remain native unknown labels.
-				================
-				*/
-				function guildWarPage( scores: boolean, gx: number, gy: number ) {
-					const page = hudData?.windows[scores ? "ifguildwar" : "ifhostileguild"];
-					if ( !page ) return;
-					guildWarHud.reconcile( game?.social );
-					const state = guildWarHud.state(), social = game?.social;
-					drawWarPage(
-						drawFrame,
-						winDraw,
-						{
-							scores,
-							x: gx,
-							y: gy,
-							page,
-							slot: scores ? undefined : hudData?.windows.ifhostileguildslot,
-							selected: state.selected,
-							offset: state.offset,
-							contributionOffset: state.contributionOffset,
-							rows: guildWarHud.order( social?.wars ?? [] ),
-							// The hostile list shows no ranking: the score page's own
-							// work is skipped there (it was behind the old early return).
-							members: scores ? guildWarHud.members( social?.guild?.members ?? [] ) : [],
-							master: guildSelf( social )?.grade === 0,
-							scoreLimits: scores ? warScoreLimits() : [],
-							unlimited: WAR_UNLIMITED,
-							copy: hudCopy
-						}
-					);
-				}
 				if ( (panel === "Guild" || panel === "Guild tools") && hudData ) {
 					compactGuildShown = !!compact && (w < 477 || h < 393);
 					if ( compactGuildShown ) {
@@ -15242,25 +15088,17 @@ Only the original modal policy retires controls outside the question.
 								socialPage,
 								friendSelected,
 								friendOffset,
-								sort: guildSort,
-								descending: guildDescending,
-								nameMode: guildNameMode,
+								sort: guildListHud.state().sort,
+								descending: guildListHud.state().descending,
+								nameMode: guildListHud.state().nameMode,
 								noticeOpen: guildNoticeHud.isOpen(),
 								noticePanel: guildNoticePanel,
 								grantOpen: grantPowerHud.isOpen(),
 								grantRows: capacity => grantPowerHud.visible( capacity ),
 								grantCanScroll: delta => grantPowerHud.canScroll( delta ),
 								grantRights: GRANT_RIGHTS,
-								authorityButton: GUILD_AUTHORITY_BUTTON,
-								authorityLabel,
 								unionOrder: rows => unionHud.order( rows ),
-								war: {
-									relation: () => guildWarHud.state().relation,
-									reconcile: social => guildWarHud.reconcile( social ),
-									state: () => guildWarHud.state(),
-									order: rows => guildWarHud.order( rows ),
-									members: members => guildWarHud.members( members )
-								},
+								war: guildWarView,
 								letterHud,
 								letterPaint: { partyEdit },
 								copy: hudCopy
@@ -15276,365 +15114,34 @@ Only the original modal policy retires controls outside the question.
 							controls = drawFrame.controls;
 						}
 					} else if ( !laterGuildPanel( "Guild" ) ) {
-						const admission = beginWindow(),
-							root = hudData.root.GDR_COMMUNITY!,
-							[px, py] = windowOrigin( "Guild", [
-								Math.max( 0, (w - 477) / 2 ),
-								Math.max( 0, (h - 393) / 2 ),
-								root.rect[2],
-								root.rect[3]
-							] ),
-							page = hudData.windows.ifguild!,
-							gx = px + 13,
-							gy = py + 61,
-							guild = game?.social?.guild;
-						nativeFrame( root, px, py, hudCopy( root.text ), panelCloseId( "Guild" ) );
-						[
-							"UIIT_STT_GUILD_INFO",
-							"UIIT_CTL_GUILD_RESPECT",
-							"UIIT_CTL_WARSIT_WARSITUATION",
-							"UIIT_CTL_FRIEND",
-							"UIIT_STT_BLOCKMAN_BLOCK",
-							"UIIT_STT_LETTER"
-						].forEach( ( key, i ) =>
-							nativeTab(
-								"guild-tab:" + i,
-								hudCopy( key ),
-								[ px + 15 + i * 75, py + 39, 72, 24 ],
-								guildTab === i,
-								// 5DFCF0: community tab content starts five pixels down.
-								{
-									family: "com_long_tab",
-									client: [ 6, 5, 6, 0 ],
-									disabled: ![ 0, 1, 2, 3, 4, 5 ].includes( i )
-								}
-							)
-						);
-						authoredChrome(
-							{ ...hudData.windows.ifcommunity!.GDR_COMMUNITY_GUILD!, type: "CIFFrame" },
-							px,
-							py
-						);
-						if (
-							guildTab === 1 && hudData.windows.ifallianceguild && hudData.windows.ifallianceguildslot
-						) {
-							const relations = hudData.windows.ifguildrelations!;
-							nativePage( relations, gx, gy, [ 9, 10 ] );
-							for (
-								const [i, symbol] of [ "UIIT_STT_GUILD_RESPECT_ALLY", "UIIT_STT_GUILD_RESPECT_WAR" ]
-									.entries()
-							) {
-								const selected = guildWarHud.state().relation === i;
-								const r: UiRect = [ gx + 12 + i * 76, gy + 5, 76, 28 ];
-								image(
-									r,
-									nativeImageState(
-										ROOT + "interface/guild/gil_subj_tab.ddj",
-										selected ? "_on" : "_off"
-									)
-								);
-								quads.push(
-									...text.quads( hudCopy( symbol ), [ r[0], r[1] + 8, r[2], 14 ], full, white, {
-										hAlign: 1
-									} )
-								);
-								controls.push( {
-									id: "war-relation:" + i,
-									label: hudCopy( symbol ),
-									rect: r,
-									kind: "button",
-									selected
-								} );
-							}
-							if ( guildWarHud.state().relation === 0 ) {
-								unionPage(
-									hudData.windows.ifallianceguild,
-									hudData.windows.ifallianceguildslot,
-									gx + 6,
-									gy + 29
-								);
-							} else guildWarPage( false, gx + 6, gy + 29 );
-						} else if ( guildTab === 2 ) {
-							nativePage( hudData.windows.ifwarstate!, gx, gy );
-							guildWarPage( true, gx + 6, gy + 29 );
-						} else if ( guildTab === 3 && hudData.windows.iffriend && hudData.windows.iffriendslot ) {
-							friendPage( hudData.windows.iffriend, hudData.windows.iffriendslot, gx, gy );
-						} else if ( guildTab === 5 && hudData.windows.ifletter && hudData.windows.ifletterslot ) {
-							letterHud.page(
-								drawFrame,
-								{ partyEdit },
-								hudData,
-								hudData.windows.ifletter,
-								hudData.windows.ifletterslot,
-								gx,
-								gy
-							);
-						} else {
-							// 5EA9D0 creates Create before the subsequent resource sections. Their
-							// insertion lists reverse within a section, not across constructor calls.
-							for ( const id of [ 1, 2, 3 ] ) {
-								authoredChrome( Object.values( page ).find( n => n.id === id )!, gx, gy );
-							}
-							nativePage( page, gx, gy, [
-								1,
-								2,
-								3,
-								34,
-								104,
-								...(guildNoticeHud.isOpen() ?
-									[ 80, 81, 82, 101, 102, 103, 105, 106, 120, 121, 122, 123, 124, 125, 126 ] :
-									[])
-							] );
-							/*
-						================
-						at
-						================
-						*/
-							const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!;
-							// Inference: the localized leader caption must stop before its race icon.
-							const leaderLabel = at( 34 ), leaderIcon = at( 40 );
-							authoredText(
-								{
-									...leaderLabel,
-									rect: [
-										leaderLabel.rect[0],
-										leaderLabel.rect[1],
-										leaderIcon.rect[0] - leaderLabel.rect[0] - 2,
-										leaderLabel.rect[3]
-									]
-								},
-								gx,
-								gy,
-								hudCopy( leaderLabel.text ),
-								true
-							);
-							const notice = at( 61 ),
-								noticePath = nativeImage( ROOT + "interface/guild/gil_windo02_off.ddj" );
-							authoredImage( notice, gx, gy, noticePath );
-							authoredText( at( 63 ), gx, gy, hudCopy( at( 63 ).text ) );
-							for (
-								const id of grantPowerHud.isOpen() || guildNoticeHud.isOpen() ?
-									[] :
-									[ 121, 122, 123, 124, 126 ]
-							) {
-								const node = at( id ),
-									caption = hudCopy(
-										id === 121 ?
-											[
-												"UIIT_STT_GUILDSMAN",
-												"UIIT_STT_TITLE",
-												"UIIT_STT_GUILD_POSITION"
-											][guildNameMode]! :
-											columnHeadKey( node.text )
-									);
-								authoredLabeledButton( node, gx, gy, "guild-sort:" + id, caption );
-							}
-							// 5E8850 creates empty 312x24 rows until six exist. Those native row
-							// textures are the backing; a bare scroll-manager rectangle is transparent.
-							for ( let i = 0; !grantPowerHud.isOpen() && !guildNoticeHud.isOpen() && i < 6; i++ ) {
-								const path = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
-								paths.push( path );
-								if ( resources.has( path ) ) {
-									rect( [ gx + 17, gy + 163 + i * 23, 312, 24 ], white, path );
-								}
-							}
-							if ( !guild ) authoredText( at( 38 ), gx, gy, hudCopy( "UIIT_STT_NO_GUILD" ) );
-							if ( guild ) {
-								controls.push( {
-									id: "guild-notice-read",
-									label: guild.subject,
-									rect: [
-										gx + notice.rect[0],
-										gy + notice.rect[1],
-										notice.rect[2] - 28,
-										notice.rect[3]
-									],
-									kind: "button",
-									disabled: !guild.contents
-								} );
-								const leader = guild.members.find( m => m.grade === 0 ),
-									self = guildSelf( game?.social );
-								for (
-									const [id, value] of [
-										[ 38, guild.name ],
-										[ 39, String( guild.level ) ],
-										[ 41, leader?.name ?? "" ],
-										[ 42, guildMemberCountText( guild.members.length, guild.level ) ],
-										[ 44, String( guild.gp ) ]
-									] as const
-								) authoredText( { ...at( id ), ...(id === 39 ? { color: gold } : {}) }, gx, gy, value );
-								authoredText(
-									{ ...notice, client: [ 70, 7, 0, 0 ] },
-									gx,
-									gy,
-									guild.subject || hudCopy( "UIIT_MSG_GUILD_COMMON_NOTEXIST" )
-								);
-								const rows = [ ...guild.members ].sort( ( a, b ) =>
-										(guildSort === 122 ?
-											a.level - b.level :
-											guildSort === 123 ?
-											a.grade - b.grade :
-											guildSort === 124 ?
-											a.donated - b.donated :
-											a.name.localeCompare( b.name )) * (guildDescending ? -1 : 1)
-									),
-									s = at( 82 ),
-									slot = hudData.windows.ifguildmemberslot!;
-								guildMemberOffset = Math.max(
-									0,
-									Math.min(
-										Math.max( 0, rows.length - GUILD_MEMBER_VISIBLE_ROWS ),
-										guildMemberOffset
-									)
-								);
-								const first = Math.round( guildMemberOffset );
-								// Register the empty region first so member/authority controls win hits.
-								controls.push( {
-									id: "guild-list",
-									label: hudCopy( "UIIT_STT_GUILD_INFO" ),
-									rect: authoredRect( s, gx, gy ),
-									kind: "region"
-								} );
-								if ( guildNoticeHud.isOpen() ) guildNoticePanel( gx + 6, gy + 138 );
-								else if (
-									grantPowerHud.isOpen() && hudData.windows.ifguildgrantpower &&
-									hudData.windows.ifguildgrantpowerslot
-								) {
-									grantPanel(
-										hudData.windows.ifguildgrantpower,
-										hudData.windows.ifguildgrantpowerslot,
-										// ifguild/GrantPower control 150 is a separately created
-										// child, deliberately absent from the base page decoder.
-										gx + 14,
-										gy + 138,
-										self?.grade === 0
-									);
-								} else {
-									// The scroll manager's vertical scroll sits at its right edge,
-									// between 16-pixel arrows, as the Friends list's (iffriend id 30).
-									const scroll = chatScrollbar(
-										"guild-member",
-										[
-											gx + s.rect[0] + s.rect[2] - 16,
-											gy + s.rect[1] + 16,
-											16,
-											GUILD_MEMBER_SCROLL_TRACK
-										],
-										Math.max( GUILD_MEMBER_VISIBLE_ROWS, rows.length ),
-										GUILD_MEMBER_VISIBLE_ROWS,
-										Math.max( 0, rows.length - GUILD_MEMBER_VISIBLE_ROWS ) - guildMemberOffset,
-										resources.size,
-										full,
-										hover,
-										pressed
-									);
-									paths.push( ...scroll.paths );
-									quads.push( ...scroll.quads );
-									controls.push( ...scroll.controls );
-									rows.slice( first, first + GUILD_MEMBER_VISIBLE_ROWS ).forEach( ( row, i ) => {
-										const ox = gx + s.rect[0], oy = gy + s.rect[1] + i * 23;
-										if ( row.id === socialMember ) {
-											image(
-												[ ox, oy, 312, 24 ],
-												nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" )
-											);
-										}
-										nativePage( slot, ox, oy, [ 9, 10 ] );
-										const roleSymbol = ({
-											1: "COMMANDER",
-											2: "SUBCOMMANDER",
-											4: "BATTLEMANAGER",
-											8: "PRODUCTMANAGER",
-											16: "TRAINERMANAGER",
-											32: "ENGINEER"
-										} as Record<number, string>)[row.role];
-										const memberCaption = guildNameMode === 0 ?
-											row.name :
-											guildNameMode === 1 ?
-											row.grant :
-											roleSymbol ?
-											hudCopy( "UIIT_STT_FORT_GUILD_" + roleSymbol ) :
-											"";
-										// Control 13 is the grade column: the rank of the grade
-										// byte, never the grant name (0x5F2ED0). All four texts
-										// take the row's native colour for its grade/state.
-										const rankSymbol = guildRankSymbol( row.grade ),
-											rowColor = guildMemberTextColor( row.grade, row.offline );
-										for (
-											const [id, value] of [ [ 11, memberCaption ], [ 12, String( row.level ) ], [
-												13,
-												rankSymbol ? hudCopy( rankSymbol ) : ""
-											], [ 14, String( row.donated ) ] ] as const
-										) {
-											authoredText(
-												{ ...Object.values( slot ).find( n => n.id === id )!, color: rowColor },
-												ox,
-												oy,
-												value
-											);
-										}
-										const online = Object.values( slot ).find( n => n.id === 9 )!;
-										authoredImage(
-											online,
-											ox,
-											oy,
-											online.texture.replace( "_off", row.offline ? "_off" : "_on" )
-										);
-										const race = Object.values( slot ).find( n => n.id === 10 )!;
-										authoredImage(
-											race,
-											ox,
-											oy,
-											race.texture.replace(
-												"china",
-												hudData.countries[row.model] === 1 ? "europe" : "china"
-											)
-										);
-										controls.push( {
-											id: "social-member:" + row.id,
-											label: row.name,
-											rect: [ ox, oy, 312, 23 ],
-											kind: "button",
-											selected: row.id === socialMember
-										} );
-									} );
-								}
-								// 5E3090 mode 3 hides the command section beneath the panel.
-								if ( !grantPowerHud.isOpen() ) {
-									for (
-										const [id, action] of [
-											[ 101, "guild-invite" ],
-											[ 102, "guild-dialog:authority" ],
-											[ 103, "guild-kick" ],
-											[ 105, "guild-dialog:title" ],
-											[ 106, "guild-dialog:role" ],
-											[ 45, "guild-dialog:donate" ],
-											[ 62, "guild-dialog:notice" ]
-										] as const
-									) {
-										if ( guildNoticeHud.isOpen() && id !== 45 && id !== 62 ) continue;
-										const node = id === 105 ?
-											{ ...at( id ), rect: [ 353, 223, 0, 0 ] as UiRect } :
-											id === GUILD_AUTHORITY_BUTTON ?
-											{ ...at( id ), text: authorityLabel( self?.grade === 0 ) } :
-											at( id );
-										const allowed = id === 45 ?
-											!!self :
-											id === 101 ?
-											!!(self?.permissions! & 1) :
-											id === 103 ?
-											!!(self?.permissions! & 2) :
-											id === 62 ?
-											!!(self?.permissions! & 16) :
-											id === 102 ?
-											true :
-											self?.grade === 0 && (id !== 105 || guild.level >= 4);
-										authoredLabeledButton( node, gx, gy, action, hudCopy( node.text ), !allowed );
-									}
-								}
-							}
-						}
-						endWindow( admission );
+						const result = drawGuildWindow( drawFrame, winDraw, {
+							tab: guildTab,
+							hudData,
+							social: game?.social,
+							socialMember,
+							friends: {
+								rows: game?.friends?.rows ?? [],
+								selected: friendSelected,
+								offset: friendOffset
+							},
+							info: {
+								list: guildListHud.state(),
+								noticeOpen: guildNoticeHud.isOpen(),
+								noticePanel: guildNoticePanel,
+								grantOpen: grantPowerHud.isOpen(),
+								grantRows: () => grantPowerHud.visible(),
+								grantRowCount: GRANT_VISIBLE_ROWS,
+								grantRights: GRANT_RIGHTS
+							},
+							unionOrder: rows => unionHud.order( rows ),
+							war: guildWarView,
+							letters: letterHud,
+							letterPaint: { partyEdit },
+							copy: hudCopy
+						} );
+						guildListHud.settle( result.memberOffset );
+						friendSelected = result.friendSelected;
+						friendOffset = result.friendOffset;
 						if ( friendDialog ) friendDialogBox();
 						if ( letterHud.deleting() ) {
 							letterHud.dialogBox( drawFrame );

@@ -9,6 +9,15 @@ fall back to that window until their own views are available.
 
 ===========================================================================
 */
+import {
+	guildAuthorityKey,
+	guildCommandAllowed,
+	guildMemberCaption,
+	guildNameColumnKey,
+	sortedGuildMembers,
+	type GuildCommand,
+	type GuildListState
+} from "@/engine/foundation/gameplay/guild-members";
 import type { UiRect } from "@/engine/contracts/ui";
 import {
 	guildMemberTextColor,
@@ -57,15 +66,6 @@ const GRANT_ROWS = [
 	"47/1000/1108"
 ] as const;
 const HEADERS = [ "47/400", "47/401", "47/402", "47/403", "47/404", "47/405" ] as const;
-const NAME_KEYS = [ "UIIT_STT_GUILDSMAN", "UIIT_STT_TITLE", "UIIT_STT_GUILD_POSITION" ] as const;
-const ROLE_KEYS: Readonly<Record<number, string>> = {
-	1: "COMMANDER",
-	2: "SUBCOMMANDER",
-	4: "BATTLEMANAGER",
-	8: "PRODUCTMANAGER",
-	16: "TRAINERMANAGER",
-	32: "ENGINEER"
-};
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ 0.75, 0.75, 0.75, 1 ] as const;
 const GRANT_CHECK_FIRST = 105;
@@ -84,10 +84,7 @@ const COMMANDS = [
 	[ "47/40", "UIIT_STT_GUILD_NAME_GRANT" ],
 	[ "47/41", "UIIT_CTL_GUILD_POSITION_GRANT" ]
 ] as const;
-const INVITE_RIGHT = 1;
-const EXPEL_RIGHT = 2;
 const NOTICE_RIGHT = 16;
-const TITLE_LEVEL = 4; // CIFGuildMember permits a title grant at guild level four.
 // The v1.150 tab ids the window draws: guild info, union, war, friends, block, note.
 const RELATION_TAB = 1;
 const WAR_TAB = 2;
@@ -113,9 +110,6 @@ const GUILD_TABS = [
 ] as const;
 // One drawn history or About line (the notice board's line height).
 const PAGE_LINE_HEIGHT = 16;
-// The authority button reads "grant" for the master and "confirm" for the rest (v1.150 authorityLabel).
-const AUTHORITY_GRANT = "UIIT_CTL_GUILD_UNION_CHAT_GRANT";
-const AUTHORITY_CONFIRM = "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
 export const V1696_GRANT_VISIBLE_ROWS = 9; // guild_ko CNIFGuildGrantPow rows 1100..1108.
 // The page layouts a tab switch can need, requested with the shell so a
 // switch never waits on a fetch (port-only: the original reads its 2dt
@@ -147,10 +141,7 @@ export interface V1696GuildInput extends V1696GuildRelationsInput, V1696Communit
 	readonly tab: number;
 	readonly social: SocialState | null | undefined;
 	readonly socialMember: number;
-	readonly guildMemberOffset: number;
-	readonly guildSort: number;
-	readonly guildDescending: boolean;
-	readonly guildNameMode: number;
+	readonly guildList: GuildListState;
 	readonly countries: Readonly<Record<number, number>>;
 	readonly grantOpen: boolean;
 	readonly grantRows: readonly {
@@ -302,18 +293,6 @@ function resetGuildPage( view: GuildView ) {
 
 /*
 ================
-memberName
-================
-*/
-function memberName( view: GuildView, row: GuildMember ): string {
-	if ( view.input.guildNameMode === 0 ) return row.name;
-	if ( view.input.guildNameMode === 1 ) return row.grant;
-	const role = ROLE_KEYS[row.role];
-	return role ? view.input.copy( "UIIT_STT_FORT_GUILD_" + role ) : "";
-}
-
-/*
-================
 memberRow
 ================
 */
@@ -326,7 +305,7 @@ function memberRow( view: GuildView, key: string, row: GuildMember | undefined )
 	}
 	const rank = guildRankSymbol( row.grade );
 	const values: readonly (readonly [number, string])[] = [
-		[ 68, memberName( view, row ) ],
+		[ 68, guildMemberCaption( row, view.input.guildList.nameMode, view.input.copy ) ],
 		[ 71, String( row.level ) ],
 		[ 1650, rank ? view.input.copy( rank ) : "" ],
 		[ 1651, String( row.donated ) ]
@@ -467,19 +446,20 @@ guildCommands
 function guildCommands( view: GuildView ) {
 	const guild = view.input.social?.guild, self = guildSelf( view.input.social );
 	if ( !guild || view.input.grantOpen ) return;
+	const allowed = ( command: GuildCommand ) => guildCommandAllowed( command, self, guild.level );
 	// Icon buttons: no caption over their art.
 	interaction( view, "47/250", "guild-dialog:donate", view.input.copy( "UIIT_STT_GUILD_POINT" ), {
-		disabled: !self
+		disabled: !allowed( "guild-dialog:donate" )
 	} );
 	interaction( view, "47/222/81", "guild-dialog:notice", view.input.copy( "UIIT_MSG_NOTIFY" ), {
-		disabled: !(self?.permissions! & NOTICE_RIGHT)
+		disabled: !allowed( "guild-dialog:notice" )
 	} );
 	if ( view.input.noticeOpen ) return;
 	button(
 		view,
 		"47/37",
 		"guild-invite",
-		!(self?.permissions! & INVITE_RIGHT),
+		!allowed( "guild-invite" ),
 		view.input.copy( "UIIT_STT_GUILD_JOIN" )
 	);
 	button(
@@ -487,13 +467,13 @@ function guildCommands( view: GuildView ) {
 		"47/38",
 		"guild-dialog:authority",
 		false,
-		view.input.copy( self?.grade === 0 ? AUTHORITY_GRANT : AUTHORITY_CONFIRM )
+		view.input.copy( guildAuthorityKey( self ) )
 	);
 	button(
 		view,
 		"47/39",
 		"guild-kick",
-		!(self?.permissions! & EXPEL_RIGHT),
+		!allowed( "guild-kick" ),
 		view.input.copy( "UIIT_STT_GUILD_EXPULSION" )
 	);
 	// Port-only, not native (v1.696 interface, #5118): expose the later title-grant button.
@@ -501,10 +481,16 @@ function guildCommands( view: GuildView ) {
 		view,
 		"47/40",
 		"guild-dialog:title",
-		self?.grade !== 0 || guild.level < TITLE_LEVEL,
+		!allowed( "guild-dialog:title" ),
 		view.input.copy( "UIIT_STT_GUILD_NAME_GRANT" )
 	);
-	button( view, "47/41", "guild-dialog:role", self?.grade !== 0, view.input.copy( "UIIT_CTL_GUILD_POSITION_GRANT" ) );
+	button(
+		view,
+		"47/41",
+		"guild-dialog:role",
+		!allowed( "guild-dialog:role" ),
+		view.input.copy( "UIIT_CTL_GUILD_POSITION_GRANT" )
+	);
 }
 
 /*
@@ -696,18 +682,10 @@ function guildInfo( view: GuildView ): number {
 	win.hide( "47/120" );
 	win.hide( "47/121" );
 	if ( !guildHeader( view ) || !guild ) return 0;
-	const rows = [ ...guild.members ].sort( ( a, b ) =>
-		(input.guildSort === 122 ?
-			a.level - b.level :
-			input.guildSort === 123 ?
-			a.grade - b.grade :
-			input.guildSort === 124 ?
-			a.donated - b.donated :
-			a.name.localeCompare( b.name )) * (input.guildDescending ? -1 : 1)
-	);
+	const rows = sortedGuildMembers( guild.members, input.guildList.sort, input.guildList.descending );
 	const offset = Math.max(
 		0,
-		Math.min( Math.max( 0, rows.length - V1696_GUILD_VISIBLE_ROWS ), input.guildMemberOffset )
+		Math.min( Math.max( 0, rows.length - V1696_GUILD_VISIBLE_ROWS ), input.guildList.offset )
 	);
 	const overlay = input.grantOpen || input.noticeOpen;
 	win.show( "47/222/81", !input.grantOpen );
@@ -744,7 +722,7 @@ function guildInfoControls( view: GuildView ) {
 	interaction( view, "47/222", "guild-notice-read", guild.subject, { disabled: !guild.contents } );
 	guildCommands( view );
 	if ( view.input.grantOpen || view.input.noticeOpen ) return;
-	const name = NAME_KEYS[view.input.guildNameMode] ?? NAME_KEYS[0];
+	const name = guildNameColumnKey( view.input.guildList.nameMode );
 	// v1.150 ids: the name header sorts (121), the arrow beside it cycles the name column (126).
 	button( view, "47/400", "guild-sort:121", false, view.input.copy( name ) );
 	interaction( view, "47/23", "guild-sort:126", view.input.copy( name ) );
@@ -769,7 +747,7 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	// Port-only, not native (v1.696 interface, #5118): the guild layout is optional.
 	const fallback: V1696GuildResult = {
 		drawn: false,
-		guildMemberOffset: input.guildMemberOffset,
+		guildMemberOffset: input.guildList.offset,
 		gpHistoryOffset: input.gpHistoryOffset,
 		gpHistoryRange: 0,
 		friendOffset: input.friendOffset,
@@ -818,7 +796,7 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 		return { ...fallback, drawn: true, rect };
 	}
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
-	let memberOffset = input.guildMemberOffset, gpOffset = input.gpHistoryOffset, gpRange = 0;
+	let memberOffset = input.guildList.offset, gpOffset = input.gpHistoryOffset, gpRange = 0;
 	if ( pageInput.tab === ABOUT_TAB ) aboutPage( view );
 	else if ( pageInput.tab === GP_TAB ) {
 		const gp = gpPage( view );

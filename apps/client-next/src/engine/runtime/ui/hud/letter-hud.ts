@@ -55,6 +55,8 @@ import { COMMUNITY_COUNT_IDS, communityCount } from "./community-count";
 import type { HudDrawPrimitives } from "./hud-draw";
 import { createLetterWindows, type LetterHudPaint, type LetterPaint, type LetterText } from "./letter-windows";
 
+// Only the v1.696 mailbox draws page buttons.
+const LATER_NEXT_PAGE = "letter-page:1";
 // The letter list shares the Friends list's scroll manager (ifletter.txt
 // id 30, 328 x 256): eleven 23-pixel rows. The write window's contents
 // edit is the one multiline letter control.
@@ -304,9 +306,9 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			// row selects and reads its letter, as it has no read button.
 			state.letterSelected = Number( id.slice( 12 ) );
 			readSelected();
-		} else if ( id === "letter-page:-1" || id === "letter-page:1" ) {
+		} else if ( id === "letter-page:-1" || id === LATER_NEXT_PAGE ) {
 			// Port-only, not native (v1.696 interface, #5118): the later mailbox pages.
-			const step = id === "letter-page:1" ? V1696_MAIL_VISIBLE_ROWS : -V1696_MAIL_VISIBLE_ROWS;
+			const step = id === LATER_NEXT_PAGE ? V1696_MAIL_VISIBLE_ROWS : -V1696_MAIL_VISIBLE_ROWS;
 			state.letterOffset = Math.max( 0, state.letterOffset + step );
 		} else if ( id === "letter-sort-sender" || id === "letter-sort-time" ) {
 			const byTime = id === "letter-sort-time";
@@ -828,8 +830,8 @@ export function createLetterHud( deps: LetterHudDeps ) {
 
 	The letter lists' drag and scroll writes, moved from the
 	coordinator's event gates: a thumb drag scales the track exactly as
-	the scroll manager does, a wheel step moves one row. scrollAt
-	answers whether the point stood over a letter list.
+	the scroll manager does, a wheel step moves one row, or one page of
+	the later mailbox. scrollAt answers whether the point stood over a letter list.
 	================
 	*/
 	function dragList( dy: number ) {
@@ -853,7 +855,9 @@ export function createLetterHud( deps: LetterHudDeps ) {
 		}
 		const area = controls.find( c => c.id === "letter-list" );
 		if ( area && containsPoint( area.rect, x, y ) ) {
-			state.letterOffset = Math.max( 0, state.letterOffset + Math.sign( delta ) );
+			// Port-only, not native (v1.696 interface, #5118): the later mailbox turns whole pages.
+			const step = controls.some( c => c.id === LATER_NEXT_PAGE ) ? V1696_MAIL_VISIBLE_ROWS : 1;
+			state.letterOffset = Math.max( 0, state.letterOffset + step * Math.sign( delta ) );
 			return true;
 		}
 		return false;

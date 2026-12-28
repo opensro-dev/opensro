@@ -436,6 +436,20 @@ An authored window that also draws one control's own art, a button by its
 texture alone and the page arrows.
 ================
 */
+/*
+================
+FittedLabelPaint
+
+Lays the first value that fits the room: on one line, on two, or in the
+narrow face. False when none fits, with nothing drawn.
+================
+*/
+export interface FittedLabelPaint {
+	fittedLabel(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; room: UiRect; values: readonly string[]; }
+	): boolean;
+}
 export interface AuthoredControlPaint extends AuthoredArtPaint {
 	authoredChrome( frame: UiAuthoredFrame, spec: { node: AuthoredControl; ox: number; oy: number; } ): void;
 	authoredButton(
