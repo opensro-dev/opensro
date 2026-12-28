@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"sync"
 	"testing"
 )
 
@@ -459,4 +460,34 @@ func TestFlatGraphCloneLinksDoNotLeak(t *testing.T) {
 	graphApply(t, g, 50, Flat, 0, 30)
 	graphValue(t, g, 5, 30)
 	graphValue(t, clone, 5, 19)
+}
+
+/*
+================
+TestFlatGraphClonesConcurrently
+
+Sessions entering the world clone the one cached player template at the same
+time, so Clone may not write it unguarded. Only the race detector sees that
+write, which is why the server gate runs this package under it.
+================
+*/
+func TestFlatGraphClonesConcurrently(t *testing.T) {
+	const cloners = 8
+	g := testGraph(t)
+	clones := make([]*Graph, cloners)
+	var wg sync.WaitGroup
+	for i := range clones {
+		wg.Go(func() { clones[i] = g.Clone() })
+	}
+	wg.Wait()
+	for i, clone := range clones {
+		if err := clone.Link(50, 5, Flat); err != nil {
+			t.Fatal(err)
+		}
+		graphApply(t, clone, 50, Flat, 0, float32(i+1))
+	}
+	graphValue(t, g, 5, 0)
+	for i, clone := range clones {
+		graphValue(t, clone, 5, float32(i+1))
+	}
 }

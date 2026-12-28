@@ -155,6 +155,7 @@ const racePackages = [
 	"./internal/transport/worldsession",
 	"./internal/cluster/shard",
 	"./internal/data/store",
+	"./internal/game/paramkeeper",
 	"./internal/transport"
 ];
 
