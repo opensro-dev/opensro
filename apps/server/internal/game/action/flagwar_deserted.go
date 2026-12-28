@@ -7,7 +7,9 @@ Port-only, custom (SRO_FLAGWAR_AI). One player can start a match, so one
 player leaving can empty it, and fifteen AI players would fight on for the
 rest of the twenty minutes with nobody there. Such a match ends after a
 grace, long enough to come back from a lost connection. It has no winner:
-taking the flag and logging off is not a way to win.
+taking the flag and logging off is not a way to win. Neither is logging off
+right before the end: with nobody there at the last second there is no winner,
+grace or not.
 
 A match without AI players keeps the native clock.
 
@@ -22,8 +24,8 @@ const flagWarDesertedGraceMs int64 = 3 * 60 * 1000
 ================
 flagWarDesertedLocked
 
-Whether the grace ran out with no player in the match. The caller holds the
-match's mu.
+Whether no player is in the match and either the grace or the match ran out.
+The caller holds the match's mu.
 ================
 */
 func (rt *Runtime) flagWarDesertedLocked(match *flagWarMatch, nowMs int64) bool {
@@ -34,7 +36,7 @@ func (rt *Runtime) flagWarDesertedLocked(match *flagWarMatch, nowMs int64) bool 
 	if match.emptySinceMs == 0 {
 		match.emptySinceMs = nowMs
 	}
-	return nowMs-match.emptySinceMs >= flagWarDesertedGraceMs
+	return nowMs >= match.endsMs || nowMs-match.emptySinceMs >= flagWarDesertedGraceMs
 }
 
 /*
