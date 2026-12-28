@@ -101,6 +101,7 @@
 		"grey-disabled-tabs.test.mjs",
 		"ground-items.test.mjs",
 		"guide.test.mjs",
+		"guild-master-transfer.test.mjs",
 		"guild-names-native.test.mjs",
 		"guild-presentation.test.mjs",
 		"guild-rank.test.mjs",
