@@ -130,7 +130,6 @@ import {
 import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
-import { restoreSlotEntry } from "@/engine/foundation/gameplay/commerce";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
 import {
 	flagWarTimerDigitTexture,
@@ -173,6 +172,7 @@ import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundati
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
+import { drawShopWindow } from "./hud/shop-window";
 import { drawMallSilkPage } from "./hud/mall-silk-page";
 import {
 	mallControl,
@@ -408,28 +408,15 @@ import { createNoteList, drawChangelog } from "./hud/changelog-view";
 import { experimentalListItems, experimentalListRange } from "@/engine/foundation/ui/experimental-list";
 import { browserDisplayClass } from "@/engine/foundation/ui/experimental-options";
 import {
-	PET_GEAR_SLOTS,
 	PET_TRAINING_OP,
-	petRowCooldown,
 	petStateAsk,
 	type PetStateAsk,
-	petCooldownQuads,
-	petRows,
-	petSkillHelp,
 	petSkillDesign,
 	petReference,
 	petAbilities,
 	petSkillTooltip
 } from "@/engine/foundation/ui/pet-training";
-import {
-	PET_SKILL_ATLAS,
-	petSkillIcon,
-	petSkillIconUV,
-	petSkillStack,
-	petStackQuads,
-	petRowHelp
-} from "@/engine/foundation/ui/pet-skill-icons";
-import { DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
+import { petSkillIcon, petSkillIconUV } from "@/engine/foundation/ui/pet-skill-icons";
 import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui/window-positions";
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
@@ -441,6 +428,9 @@ import { drawAcademyPage } from "./hud/academy-window";
 import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
+import { drawPetGearPage } from "./hud/pet-gear-page";
+import { drawPetSetupPage } from "./hud/pet-setup-page";
+import { drawPetSkillPage } from "./hud/pet-skill-page";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
@@ -928,7 +918,8 @@ import {
 	ACTIVATION_NONE,
 	createHudView,
 	type HudActivation,
-	type ItemCellPaint
+	type ItemCellPaint,
+	type ItemMarkPaint
 } from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
 import { createQuickbarKeysHud } from "./hud/quickbar-keys-hud";
@@ -1279,12 +1270,6 @@ const MAIN_POPUP_PANELS: readonly string[] = [
 const ITEM_CARRY_PANELS: readonly string[] = [ ...INVENTORY_POPUP_PANELS, "Magic Pang" ];
 // CIFStall_OnCreate (5A2D60): the "Sell goods" tab's rect in the window.
 const STALL_TAB_X = 0x1c, STALL_TAB_Y = 0x56, STALL_TAB_W = 0x50, STALL_TAB_H = 0x18;
-// The buyback strip's art (com_redeem_window) starts this far left of its
-// first slot; a fitted "Repurchase" ends this far before the art.
-const BUYBACK_STRIP_INSET = 4, BUYBACK_LABEL_GAP = 2;
-// Port-only, not native (label fitting): the merchant's buyback
-// label where no face fits "Repurchase" beside the strip (#3728).
-const BUYBACK_SHORT_LABEL = "Buy back";
 // A fitted Item Mall bag count starts this far right of its bag icon and
 // ends inside mall_bar02's bevel, this many pixels from its right edge.
 const MALL_SPACES_GAP = 2, MALL_BAR_BEVEL = 3;
@@ -1415,6 +1400,7 @@ type WindowPaints =
 	& OptionPaint
 	& MapWindowPaint
 	& ItemCellPaint
+	& ItemMarkPaint
 	& CaravanHirePaint
 	& ArenaChestPaint
 	& MagicCubePaint
@@ -2659,6 +2645,8 @@ export function createUi( ports: UiPorts ) {
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec ),
 		nativeItem: ( frame, slots, spec ) => frameDraw.nativeItem( frame, slots, spec ),
 		itemCount: ( frame, slots, spec ) => frameDraw.itemCount( frame, slots, spec ),
+		equipmentOverlay: ( frame, slots, spec ) => frameDraw.equipmentOverlay( frame, slots, spec ),
+		itemEffects: ( frame, slots, spec ) => frameDraw.itemEffects( frame, slots, spec ),
 		paintWindowOps: ( frame, ops ) => frameDraw.paintWindowOps( frame, ops ),
 		paintWindowOp: ( frame, op ) => frameDraw.paintWindowOp( frame, op ),
 		paintScrollbarOp: ( frame, op ) => frameDraw.paintScrollbarOp( frame, op )
@@ -14864,130 +14852,52 @@ Only the original modal policy retires controls outside the question.
 					drawFrame.gameWindows?.capture( drawFrame, mark, "npc" );
 				}
 				if ( panel === "Shop" && hudData ) {
-					const admission = beginWindow(),
-						root = hudData.root.GDR_STORE!,
-						page = hudData.windows.ifstore!,
-						[px, py] = windowOrigin( "Shop", [
-							Math.max( 0, w - 388 - 254 - 16 ),
-							Math.max( 0, h - 478 ),
-							root.rect[2],
-							root.rect[3]
-						] );
-					const shop = game?.shop,
-						valid = !!shop && shop.npc === game?.target && !shop.error,
-						busy = !!game?.inventoryPending;
-					nativeFrame( root, px, py, shop?.name ?? "", panelCloseId( "Shop" ) );
-					// GDR_STORE_CHARGY_STATIC (60) right-aligns "Repurchase" (68
-					// pixels) in a 43-pixel box at x = 7, so it ran past the window's
-					// left edge. Port-only, not native (Experimental "Fit window
-					// labels"): it is laid in the room between the item frame's left
-					// edge and the buyback strip's art, centred on the strip; no
-					// face fits the word there, so it reads "Buy" over "back".
-					// The lines go after the page: its opaque background tile
-					// would cover them.
-					const repurchase = page.GDR_STORE_CHARGY_STATIC!,
-						strip = page.GDR_STORE_ICON_SLOT_01!,
-						repurchaseLeft = px + page.GDR_STORE_FRAME!.rect[0],
-						repurchaseFit = frameDraw.labelFit( drawFrame, {
-							node: repurchase,
-							room: [
-								repurchaseLeft,
-								py + strip.rect[1],
-								px + strip.rect[0] - BUYBACK_STRIP_INSET - BUYBACK_LABEL_GAP - repurchaseLeft,
-								strip.rect[3]
-							],
-							values: [ hudCopy( repurchase.text ), BUYBACK_SHORT_LABEL ]
-						} );
-					nativePage( page, px, py, repurchaseFit ? [ repurchase.id ] : [] );
-					if ( repurchaseFit ) frameDraw.drawLabelFit( drawFrame, repurchaseFit );
-					if ( compact ) {
-						controls.push( {
-							id: "shop-scroll-area",
-							kind: "region",
-							label: "Shop items",
-							rect: [ px + 18, py + 60, 227, 219 ]
-						} );
-					}
-					const projection = merchantPage(
-							shop,
-							shopTab,
-							shopPage,
-							target?.merchantBranches?.find( b => b.tabs.includes( shopTab ) )?.tabs
-						),
-						{ tabs, pages } = projection;
-					shopTab = projection.tab;
-					shopPage = projection.page;
-					for ( let i = 0; i < Math.min( 4, tabs.length ); i++ ) {
-						nativeTab(
-							"shop-tab:" + tabs[i],
-							localization.text(
-								shop?.tabs?.find( t => t.index === tabs[i] )?.labelSymbol,
-								hudCopy( shop?.tabs?.find( t => t.index === tabs[i] )?.labelSymbol ?? "" )
-							),
-							[ px + 16 + i * 56, py + 38, 56, 24 ],
-							tabs[i] === shopTab,
-							// 5B22B3: shop content insets are 4, 4, 7, 4. A pending buy or
-							// sell only locks the tabs until the answer: busy, not greyed.
-							{ family: "com_short_tab", busy, client: [ 4, 4, 7, 4 ] }
-						);
-					}
-					for ( let i = 0; i < 30; i++ ) {
-						const e = projection.slots[i], node = page["GDR_STORE_SLOT_" + (100 + i)]!;
-						nativeItem(
-							e ? "shop-offer:" + e.index : "shop-empty:" + i,
-							e?.item,
-							authoredRect( node, px, py ),
-							!valid || busy || !e
-						);
-						const offered = e?.item.items?.find( item => item.refObjId === e.item.refObjId );
-						if ( e && offered ) {
-							itemEffects( "shop-offer:" + e.index, offered, authoredRect( node, px, py ) );
-						}
-					}
-					for ( let i = 0; i < 5; i++ ) {
-						const entry = restoreSlotEntry( shop?.buyback ?? [], i ),
-							index = shop?.buyback?.indexOf( entry! ) ?? -1,
-							node = page["GDR_STORE_ICON_SLOT_0" + (i + 1)]!;
-						nativeItem(
-							entry ? "shop-buyback:" + index : "shop-buyback-empty:" + i,
-							entry,
-							authoredRect( node, px, py ),
-							!valid || busy || !entry
-						);
-						if ( entry?.item ) {
-							itemEffects( "shop-buyback:" + index, entry.item, authoredRect( node, px, py ) );
-						}
-					}
-					nativeSpin( page.GDR_STORE_SPIN_PAGE!, px, py, "shop-prev", "shop-next", shopPage, pages );
-					// 764FFC..76502A -> 5B4750: only a store whose NPC offers repair
-					// (talkFlags & 8) shows GDR_STORE_BTN_REPAIR (11) and GDR_STORE_BTN_REPAIRALL (12).
-					if ( (game?.targetCapabilities ?? 0) & 8 ) {
-						// Repair remains a typed gameplay operation; never route its button to buy/sell.
-						for ( const node of [ page.GDR_STORE_BTN_REPAIR!, page.GDR_STORE_BTN_REPAIRALL! ] ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								// The control name, not its numeric resource id, names the button.
-								"shop-repair:" + node.name,
-								hudCopy( node.text ),
-								!valid || busy
-							);
-						}
-					}
 					const shopPickPet = experimental.state().saved.petBagActions ? activePickPet( game ) : null;
-					if ( shopPickPet ) {
-						drawPetTitleButtons( drawFrame, {
-							closeX: px + root.rect[2] - 26,
-							closeY: py + 10,
-							record: shopPickPet,
+					const result = drawShopWindow(
+						drawFrame,
+						{
+							beginWindow: winDraw.beginWindow,
+							endWindow: winDraw.endWindow,
+							windowOrigin: winDraw.windowOrigin,
+							nativeFrame: winDraw.nativeFrame,
+							nativePage: winDraw.nativePage,
+							nativeTab: winDraw.nativeTab,
+							nativeItem: ( frame, slots, spec ) => frameDraw.nativeItem( frame, slots, spec ),
+							nativeSpin: winDraw.nativeSpin,
+							authoredLabeledButton: winDraw.authoredLabeledButton,
+							itemEffects: winDraw.itemEffects,
+							fitLabel: ( frame, node, room, values ) =>
+								frameDraw.labelFit( frame, { node, room, values } ),
+							drawFittedLabel: ( frame, fit ) => frameDraw.drawLabelFit( frame, fit ),
+							drawPickPet: ( frame, closeX, closeY ) => {
+								if ( !shopPickPet ) return;
+								drawPetTitleButtons( frame, {
+									closeX,
+									closeY,
+									record: shopPickPet,
+									game,
+									hover,
+									pressed,
+									shopOnly: true
+								} );
+							}
+						},
+						{
+							root: hudData.root.GDR_STORE!,
+							page: hudData.windows.ifstore!,
 							game,
-							hover,
-							pressed,
-							shopOnly: true
-						} );
-					}
-					endWindow( admission, "service:Shop" );
+							itemSlots,
+							tab: shopTab,
+							pageIndex: shopPage,
+							branchTabs: target?.merchantBranches?.find( b => b.tabs.includes( shopTab ) )?.tabs,
+							compact: !!compact,
+							hasPickPet: !!shopPickPet,
+							copy: hudCopy,
+							localize: ( symbol, fallback ) => localization.text( symbol, fallback )
+						}
+					);
+					shopTab = result.tab;
+					shopPage = result.page;
 				}
 				if ( panel === "Alchemy" && hudData ) {
 					drawAlchemyWindow( drawFrame, winDraw, {
@@ -15522,12 +15432,10 @@ Only the original modal policy retires controls outside the question.
 							const at = node( id );
 							if ( at ) authoredText( at, ox, oy, value );
 						}
-					} else if ( training && cosTab !== 0 ) {
+					} else if ( cosTab !== 0 && training && record && game?.petTraining ) {
 						// Port-only wolf skill tree and gear (pet-training.ts). Every rule is
-						// the server's 0x3FB1 state; this page draws it and sends F0 commands.
-						const state = game?.petTraining?.gid === cosGid ? game.petTraining : undefined,
-							petLevel = record?.level ?? 0;
-						if ( record && petTrainingAskedRef !== record.refObjId ) {
+						// the server's 0x3FB1 state; the pages draw it and send F0 commands.
+						if ( petTrainingAskedRef !== record.refObjId ) {
 							petTrainingAskedRef = record.refObjId;
 							sendGameplay( {
 								kind: "cos-training",
@@ -15536,270 +15444,29 @@ Only the original modal policy retires controls outside the question.
 								arg: 2
 							} );
 						}
+						const pet = { ox, oy, training: game.petTraining, level: record.level ?? 0, busy };
 						if ( cosTab === 1 ) {
-							// The character inventory's equipment side: the model between its
-							// sockets (the wolf framed from its own bounds).
-							quads.push( {
-								doll: { gid: cosGid, yaw: 0, fit: true },
-								texture: DOLL2_TEXTURE,
-								rect: [ ox + 74, oy + 18, 182, 200 ],
-								uv: [ 0, 0, 1, 1 ],
-								color: white,
-								clip: full
+							drawPetGearPage( drawFrame, winDraw, {
+								...pet,
+								sockets: hudData.popupArt.sockets,
+								itemSlots
 							} );
-							const at: readonly (readonly [number, number])[] = [
-								[ ox + 32, oy + 46 ],
-								[ ox + 32, oy + 120 ],
-								[ ox + 266, oy + 46 ]
-							];
-							PET_GEAR_SLOTS.forEach( ( gear, i ) => {
-								const r: UiRect = [ at[i]![0], at[i]![1], 32, 32 ],
-									socket = hudData.popupArt.sockets[gear.socket]!,
-									item = state?.gear[i] ?? undefined,
-									icon = iconPath( item?.icon );
-								paths.push( socket );
-								if ( resources.has( socket ) ) rect( [ r[0] - 4, r[1] - 4, 40, 40 ], white, socket );
-								if ( icon && item ) {
-									image( r, icon );
-									equipmentOverlay( item, r );
-									itemEffects( "pet-gear:" + i, item, r );
-								}
-								quads.push(
-									...text.quads( gear.name, [ r[0] - 12, r[1] + 38, 56, 12 ], full, white, {
-										hAlign: 1
-									} )
-								);
-								controls.push( {
-									id: "pet-gear:" + i,
-									label: item?.name ?? gear.name,
-									...(item ? {} : { helpText: gear.name + ": drag pet gear here from the bag." }),
-									rect: r,
-									kind: "button",
-									disabled: busy,
-									rightActivate: !!item,
-									draggable: !!item && !busy,
-									inspect: !!item && experimental.state().saved.touchInspect
-								} );
-							} );
-							[
-								`Pet level ${petLevel}    Equipment ${
-									state?.gear.filter( item => item !== null ).length ?? 0
-								}/3`,
-								`Skill cooldown reduction: ${state?.stats?.cooldownPercent ?? 0}%`
-							].forEach( ( value, i ) =>
-								quads.push(
-									...text.quads(
-										value,
-										[ ox + 20, oy + 232 + i * 20, 290, 16 ],
-										full,
-										i === 0 ? gold : [ .45, .75, 1, 1 ],
-										{
-											hAlign: 1
-										}
-									)
-								)
-							);
 						} else {
-							// The character skill window's rows (native mastery bar, icons in
-							// its cells, level badge, add/up/max buttons): two action rows that
-							// share a cooldown each, then three passive rows of which one
-							// skill is slotted.
-							quads.push(
-								...text.quads(
-									`Skill points ${state?.points ?? 0}`,
-									[ ox + 16, oy + 12, 220, 14 ],
-									full,
-									white
-								)
-							);
-							button( "pet-skill-reset", "Reset", ox + 250, oy + 8, 66, busy );
-							const levelUp = hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-								bar = nativeImage( ROOT + "interface/skill/skl_mastery_bar.ddj" ),
-								badge = nativeImage( ROOT + "interface/skill/skl_level_tab.ddj" ),
-								rows = state ? petRows( state ) : [];
-							paths.push( bar, badge );
-							rows.forEach( ( row, i ) => {
-								const gx = ox + 1, gy = oy + 30 + i * 55, action = i < 2;
-								if ( resources.has( bar ) ) rect( [ gx, gy, 328, 60 ], white, bar );
-								const info: UiRect = [ gx + 7, gy + 8, 20, 20 ];
-								const family = row[0]?.design;
-								if ( family ) {
-									paths.push( PET_SKILL_ATLAS );
-									if ( resources.has( PET_SKILL_ATLAS ) ) {
-										rect( info, white, PET_SKILL_ATLAS, petSkillIconUV( family ) );
-									}
-								}
-								controls.push( {
-									id: "pet-row-info:" + i,
-									label: (row[0]?.design.family ?? "Pet skills") + " information",
-									helpText: petRowHelp( state!, i, quickslotTime ),
-									rect: info,
-									kind: "button"
-								} );
-								for ( let col = row.length; col < 8; col++ ) {
-									image(
-										[ gx + 37 + 36 * col, gy + 3, 32, 32 ],
-										nativeImage( ROOT + "interface/skill/skl_mastery_nothing.ddj" )
-									);
-								}
-								row.forEach( ( { design, skill }, col ) => {
-									const revealed = skill.live && (skill.level > 0 || petLevel >= design.unlockLevel),
-										icon = revealed ?
-											petSkillIcon( design ) :
-											nativeImage( ROOT + "interface/skill/skl_mastery_disable.ddj" ),
-										r: UiRect = [ gx + 37 + 36 * col, gy + 3, 32, 32 ],
-										alpha = !revealed ?
-											1 :
-											skill.effectiveLevel === 0 ?
-											0x80 / 0xff :
-											!action && !skill.slotted ?
-											0.65 :
-											1;
-									if ( icon ) {
-										paths.push( icon );
-										if ( resources.has( icon ) ) {
-											rect(
-												r,
-												alpha < 1 ? [ 1, 1, 1, alpha ] : white,
-												icon,
-												revealed ? petSkillIconUV( design ) : undefined
-											);
-										}
-									}
-									if ( Math.max( skill.level, skill.effectiveLevel ) >= design.maxLevel ) {
-										authoredImage(
-											{
-												...levelUp,
-												texture: nativeImage( ROOT + "interface/skill/skl_level_max.ddj" )
-											},
-											r[0],
-											r[1]
-										);
-									} else if ( skill.learnable ) {
-										authoredButton(
-											{
-												...levelUp,
-												texture: nativeImage(
-													ROOT + "interface/skill/" +
-														(skill.level ? "skl_button_up" : "skl_button_add") + ".ddj"
-												)
-											},
-											r[0],
-											r[1],
-											"pet-skill-up:" + design.id,
-											design.name,
-											busy
-										);
-									}
-									const prerequisiteMet = design.option === 1 ||
-										(state!.skills.find( entry => entry.id === skill.id - 1 )?.effectiveLevel ??
-												0) >=
-											(petSkillDesign( design.id - 1 )?.maxLevel ?? design.maxLevel);
-									controls.push( {
-										id: "pet-skill:" + design.id,
-										label: design.name,
-										helpText: petSkillHelp(
-											design,
-											skill,
-											petLevel,
-											state!.points,
-											prerequisiteMet
-										),
-										rect: r,
-										kind: "button",
-										disabled: busy || !action || !skill.live || skill.effectiveLevel === 0 ||
-											(action && !!petRowCooldown( state!, i, quickslotTime )),
-										selected: skill.slotted,
-										draggable: skill.action && skill.live && skill.effectiveLevel > 0
-									} );
-									if ( skill.effectiveLevel > 0 && (action || skill.slotted) ) {
-										const timer = petCooldownQuads( state!, i, quickslotTime, r, full );
-										for ( const q of timer ) if ( q.texture ) paths.push( q.texture );
-										quads.push( ...timer.filter( q => !q.texture || resources.has( q.texture ) ) );
-									}
-									const shown = skill.effectiveLevel;
-									if ( shown > 0 ) {
-										if ( resources.has( badge ) ) {
-											rect( [ r[0] + 19, r[1] + 17, 16, 16 ], white, badge );
-										}
-										for ( const [n, d] of String( shown ).split( "" ).entries() ) {
-											const digit = nativeImage(
-												ROOT + "interface/skill/skl_lv_number_" + d + ".ddj"
-											);
-											paths.push( digit );
-											if ( resources.has( digit ) ) {
-												rect(
-													[ r[0] + (shown < 10 ? 26 : 24 + n * 5), r[1] + 24, 8, 8 ],
-													white,
-													digit
-												);
-											}
-										}
-									}
-									const stacks = petStackQuads( petSkillStack( state!, design, skill ), r, full );
-									for ( const q of stacks ) if ( q.texture ) paths.push( q.texture );
-									quads.push( ...stacks.filter( q => !q.texture || resources.has( q.texture ) ) );
-								} );
+							drawPetSkillPage( drawFrame, winDraw, {
+								...pet,
+								levelButton: hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
+								now: quickslotTime
 							} );
 						}
 					} else if ( cosTab !== 0 ) {
-						for ( const node of Object.values( page ).filter( n => n.type === "CIFCheckBox" ) ) {
-							const bit = 1 << (node.id - 25),
-								path = node.texture.replace( "_off", "_" + (cosDraft & bit ? "on" : "off") );
-							authoredImage( node, ox, oy, path );
-							controls.push( {
-								id: "cos-setting:" + bit,
-								label: node.name,
-								rect: authoredRect( node, ox, oy ),
-								kind: "button",
-								selected: !!(cosDraft & bit),
-								disabled: busy
-							} );
-						}
-						for ( const [id, bit] of [ [ 20, 128 ], [ 22, 64 ] ] as const ) {
-							const node = Object.values( page ).find( n => n.id === id )!,
-								r = authoredRect( node, ox, oy );
-							for ( let i = 0; i < 2; i++ ) {
-								const selected = bit === 128 ?
-										!!(cosDraft & bit) === (i === 0) :
-										!!(cosDraft & bit) === (i === 1),
-									path = tickBoxArt( "radio", selected );
-								paths.push( path );
-								if ( resources.has( path ) ) rect( [ r[0] + i * 130, r[1], 16, 16 ], white, path );
-								controls.push( {
-									id: "cos-radio:" + bit + ":" + i,
-									label: node.name,
-									rect: [ r[0] + i * 130, r[1], 130, 16 ],
-									kind: "button",
-									selected,
-									disabled: busy
-								} );
-								const key = bit === 128 ?
-									"UIIT_STT_COSNEWUI_PICKUP_SWITCH_" + (i ? "OFF" : "ON") :
-									"UIIT_STT_COSNEWUI_PICKUPITEM_ASSORTMENT_" + (i ? "ALL" : "SELF");
-								quads.push(
-									...text.quads(
-										hudCopy( key ),
-										[ r[0] + i * 130 + 20, r[1] + 2, 110, 14 ],
-										full,
-										white
-									)
-								);
-							}
-						}
-						for ( const node of Object.values( page ).filter( n => n.type === "CIFButton" ) ) {
-							const id = node.id === 40 ? "cos-save" : "cos-reset";
-							// 6A96E5..6A96FA / 6A97C3..6A97FE / 6A98CD..6A9906: button 0x28
-							// (cos-save) is enabled only while draftMode != record.commandMode.
-							authoredLabeledButton(
-								node,
-								ox,
-								oy,
-								id,
-								hudCopy( node.text ),
-								busy || (node.id === 40 && cosDraft === (record?.commandMode ?? 0))
-							);
-						}
+						drawPetSetupPage( drawFrame, winDraw, {
+							page,
+							ox,
+							oy,
+							draft: cosDraft,
+							saved: record?.commandMode ?? 0,
+							busy
+						} );
 					}
 					if ( cosWindowOpen() ) {
 						drawFellowOpenButton( drawFrame, frameDraw, {

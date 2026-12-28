@@ -63,6 +63,7 @@ export async function captureLightingStages(
 		hideWeather: false,
 		msaa: false,
 		sceneFxaa: false,
+		lowerInputDelay: false,
 		smoothCamera: false,
 		enchantSparks: false,
 		vHidesCompanions: false

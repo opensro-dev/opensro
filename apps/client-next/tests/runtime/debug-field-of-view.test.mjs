@@ -176,6 +176,7 @@ function fieldOfViewWorldFixture( t ) {
 		setGeometry: unexpectedCameraWork,
 		setImage: unexpectedCameraWork,
 		frame: unexpectedCameraWork,
+		frameQueueFull: unexpectedCameraWork,
 		phase: unexpectedCameraWork,
 		error: unexpectedCameraWork,
 		errorStack: unexpectedCameraWork,

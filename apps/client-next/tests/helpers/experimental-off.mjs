@@ -38,6 +38,8 @@ export const OFF = Object.freeze( {
 	msaa: false,
 	// Off by default: scene FXAA is a port-only deviation.
 	sceneFxaa: false,
+	// Off by default: the frame queue limit is port-only.
+	lowerInputDelay: false,
 	// Off by default: ambient occlusion is a port-only stage (#2094).
 	ambientOcclusion: false,
 	// Off by default: sky detail is a port-only deviation.

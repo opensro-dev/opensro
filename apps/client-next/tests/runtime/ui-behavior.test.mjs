@@ -5325,7 +5325,22 @@ test("GPU merchant menu branches retain all tabs, sparse pages and native purcha
 		click( "shop-tab:4" );
 		click( "shop-tab:5" );
 		assert.ok( !defined( semantics ).controls.some( c => c.id === "shop-offer:5" ) );
-		click( "shop-next" );
+		f.ui.event( { kind: "activate", id: "shop-next" } );
+		f.ui.event( { kind: "activate", id: "shop-next" } );
+		semantics = f.ui.step( f.state, now++ ) ?? semantics;
+		// The number between the arrows never passes the last page.
+		const arrow = id => defined( defined( semantics ).controls.find( c => c.id === id ) ).rect;
+		const left = arrow( "shop-prev" ), right = arrow( "shop-next" ), face = fontAtlas.fonts["0"];
+		const drawn = defined( f.scenes.at( -1 ) ).quads.filter( q =>
+			q.texture === fontAtlas.image && q.rect[0] >= left[0] + left[2] && q.rect[0] < right[0] &&
+			q.rect[1] >= left[1] - left[3] && q.rect[1] < left[1] + left[3]
+		).map( q => q.uv.slice( 0, 2 ).join( "," ) );
+		const digit = value => {
+			const glyph = face.glyphs[value.codePointAt( 0 )];
+			return [ glyph.x / fontAtlas.atlasWidth, glyph.y / fontAtlas.atlasHeight ].join( "," );
+		};
+		assert.ok( drawn.includes( digit( "2" ) ), "the arrows show the last page" );
+		assert.ok( !drawn.includes( digit( "3" ) ), "two quick clicks draw no page past it" );
 		click( "shop-offer:5" );
 		click( "shop-trade" );
 		assert.deepEqual( sent.at( -1 ), { kind: "shop-buy", tab: 5, slot: 31, quantity: 1 } );

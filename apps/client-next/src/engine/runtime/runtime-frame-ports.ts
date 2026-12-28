@@ -101,6 +101,7 @@ export interface FramePorts {
 		| "characterStats"
 		| "error"
 		| "frame"
+		| "frameQueueFull"
 		| "maintenance"
 		| "phase"
 		| "setCharacterPreview"
@@ -165,6 +166,7 @@ export interface FrameWorkPort extends FrameWork {
 	begin( now: number, visible: boolean ): void;
 	cpuMs(): number;
 	display( now: number, visible: boolean ): void;
+	hold(): void;
 	recordCpu( cpuMs: number ): void;
 	resume(): void;
 	suspend(): void;
