@@ -10,10 +10,10 @@ answers and what they send; the guild war's terms are guild-war-dialog.ts's.
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { SocialState } from "@/engine/foundation/gameplay/social";
-import { guildProposalLayout, PARTY_OPTION, proposalLayout } from "@/engine/foundation/ui/party-proposal";
+import { friendBoxLayout, PARTY_OPTION, proposalLayout } from "@/engine/foundation/ui/party-proposal";
 import type { MessageBoxPaint, UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
 
 // 7644E0's proposal types; every other one that opens this box is a party's.
@@ -28,6 +28,11 @@ const SHARED_ITEMS = 2;
 // buttons' captions, 6 pixels down.
 const LINE_STYLE = { hAlign: 1, vAlign: 0 } as const;
 const BUTTON_CLIENT_TOP = 6;
+// 532998 and 5327BD draw the names in 0xFFEFDAA4. The request stands 3 pixels
+// behind the name (532B30), both left aligned.
+const NAME_COLOR: UiQuad["color"] = [ 239 / 255, 218 / 255, 164 / 255, 1 ];
+const FRIEND_NAME_GAP = 3;
+const PAIR_STYLE = { hAlign: 0, vAlign: 0 } as const;
 
 // The text keys of one kind. first names the player, or the guild for the
 // union, which asks on that single line; second names the guild.
@@ -125,8 +130,8 @@ function wordsOf( type: Invitation["type"] ) {
 drawLine
 ================
 */
-function drawLine( { text, quads, full, white }: UiAuthoredFrame, value: string, r: UiRect ) {
-	quads.push( ...text.quads( value, r, full, white, LINE_STYLE ) );
+function drawLine( { text, quads, full, white }: UiAuthoredFrame, value: string, r: UiRect, color = white ) {
+	quads.push( ...text.quads( value, r, full, color, LINE_STYLE ) );
 }
 
 /*
@@ -187,15 +192,41 @@ export function drawInvitation(
 ================
 drawFriendRequest
 
-760C90 opens kind 0x23: "'name' proposed to make friends with you." over
-"Will you accept it?", answered Yes or No.
+760C90 opens kind 0x23 (532998): the name in gold and the request behind it,
+centred together, over the question. The original writes Refuse on a button
+it hides (532C48) and so shows its authored No; the port shows Refuse.
 ================
 */
 export function drawFriendRequest( frame: UiAuthoredFrame, draw: InvitationPaint, name: string ) {
-	const layout = guildProposalLayout( frame.w, frame.h );
+	const { text, quads, full, white } = frame, layout = friendBoxLayout( frame.w, frame.h );
+	const quoted = "'" + name + "'", request = frame.copy( "UIIT_MSG_FRIEND_REQUEST_01" );
+	const [x, y, width, height] = layout.names, step = text.run( quoted ).width + FRIEND_NAME_GAP;
+	const left = x + Math.trunc( (width - text.run( request ).width - step) / 2 );
+	draw.messageChrome( frame, layout, frame.copy( "UIIT_STT_AGREEMENT_BOX" ) );
+	quads.push( ...text.quads( quoted, [ left, y, width, height ], full, NAME_COLOR, PAIR_STYLE ) );
+	quads.push( ...text.quads( request, [ left + step, y, width, height ], full, white, PAIR_STYLE ) );
+	drawLine( frame, frame.copy( "UIIT_MSG_FRIEND_REQUEST_02" ), layout.message );
+	drawAnswer( frame, draw, "friend-accept", "UIIT_STT_ACCEPT", layout.accept );
+	drawAnswer( frame, draw, "friend-refuse", "UIIT_STT_REFUSE", layout.refuse );
+}
+
+/*
+================
+drawFriendAccepted
+
+760FB0 answer 2 opens kind 0x22 (5327BD) for both friends: "[friend] and
+[local]'s" in gold over the acceptance, with the box's Yes alone.
+================
+*/
+export function drawFriendAccepted(
+	frame: UiAuthoredFrame,
+	draw: InvitationPaint,
+	{ friend, local }: { friend: string; local: string; }
+) {
+	const layout = friendBoxLayout( frame.w, frame.h ), names = [ friend, local ];
+	const line = frame.copy( "UIIT_MSG_YOUNME" ).replace( /%s/g, () => names.shift() ?? "" );
 	draw.messageChrome( frame, layout, frame.copy( "UIIT_STT_CONFIRM_BOX" ) );
-	drawLine( frame, "'" + name + "' " + frame.copy( "UIIT_MSG_FRIEND_REQUEST_01" ), layout.name );
-	drawLine( frame, frame.copy( "UIIT_MSG_FRIEND_REQUEST_02" ), layout.question );
-	drawAnswer( frame, draw, "friend-accept", "UIIT_CTL_YES", layout.accept );
-	drawAnswer( frame, draw, "friend-refuse", "UIIT_CTL_NO", layout.refuse );
+	drawLine( frame, line, layout.names, NAME_COLOR );
+	drawLine( frame, frame.copy( "UIIT_MSG_FRIEND_CONCLUSION" ), layout.message );
+	drawAnswer( frame, draw, "friend-conclusion-confirm", "UIIT_CTL_YES", layout.single );
 }
