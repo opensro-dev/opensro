@@ -163,3 +163,28 @@ export function endWindow(
 	}
 	frame.gameWindows?.capture( frame, first, keyOwner );
 }
+
+/*
+================
+modalWindow
+
+A question or entry box in front of its window. With the fixed layout
+nothing drawn before it answers, and the pointer stays in the box; a
+flexible window keeps both by its owner, modal:name. Returns the frame's
+controls.
+================
+*/
+export function modalWindow( frame: UiFrame, name: string, paint: () => void ) {
+	const mark = beginWindow( frame ), owner = "modal:" + name;
+	if ( frame.gameWindows ) {
+		paint();
+		endWindow( frame, mark, owner );
+		return frame.controls;
+	}
+	frame.controls = [];
+	frame.blocks.push( frame.full );
+	paint();
+	endWindow( frame, [ mark[0], 0, mark[2], mark[3] ], owner );
+	frame.blocks.push( frame.full );
+	return frame.controls;
+}

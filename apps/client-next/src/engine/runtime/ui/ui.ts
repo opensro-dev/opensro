@@ -13042,6 +13042,18 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
+			askBox
+
+			A simple message box over the world, in front of what is drawn.
+			================
+			*/
+			function askBox( box: Parameters<typeof frameDraw.simpleMessageBox>[1] ) {
+				const mark = prompt();
+				frameDraw.simpleMessageBox( drawFrame, box );
+				drawFrame.gameWindows?.capture( drawFrame, mark );
+			}
+			/*
+			================
 			guildNoticePanel
 
 			5F3D70 / 5F417A: six lines, 18-pixel pitch, scrollbar range lines - 6.
@@ -13789,17 +13801,14 @@ Only the original modal policy retires controls outside the question.
 					endWindow( admission );
 					const question = battleArenaConfirmLine( { state, copy: hudCopy } );
 					if ( question ) {
-						const mark = beginWindow();
-						if ( !flexible ) controls = drawFrame.controls = [];
-						if ( !flexible ) blocks.push( full );
-						frameDraw.simpleMessageBox( drawFrame, {
-							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-							lines: [ question ],
-							yes: "battle-arena-confirm-yes",
-							no: "battle-arena-confirm-no"
+						controls = frameDraw.modalWindow( drawFrame, panel, () => {
+							frameDraw.simpleMessageBox( drawFrame, {
+								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+								lines: [ question ],
+								yes: "battle-arena-confirm-yes",
+								no: "battle-arena-confirm-no"
+							} );
 						} );
-						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-						if ( !flexible ) blocks.push( full );
 					}
 				}
 				// Port-only (#3910): the score window, and the rank window
@@ -14579,31 +14588,25 @@ Only the original modal policy retires controls outside the question.
 					if ( blockDialog === "remove" ) {
 						// 61B6C0 / 61E340 ask through a 6888C0 simple message box, type 1:
 						// white text and Yes/No, unlike the entry window below.
-						const mark = beginWindow();
-						if ( !flexible ) controls = drawFrame.controls = [];
-						if ( !flexible ) blocks.push( full );
-						frameDraw.simpleMessageBox( drawFrame, {
-							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-							lines: [ hudCopy( "UIIT_STT_BLOCKMAN_DELETE_WND" ).replace( "%s", () => blockAsked ) ],
-							yes: "blocking-ok",
-							no: "blocking-cancel"
+						controls = frameDraw.modalWindow( drawFrame, panel, () => {
+							frameDraw.simpleMessageBox( drawFrame, {
+								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+								lines: [ hudCopy( "UIIT_STT_BLOCKMAN_DELETE_WND" ).replace( "%s", () => blockAsked ) ],
+								yes: "blocking-ok",
+								no: "blocking-cancel"
+							} );
 						} );
-						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-						if ( !flexible ) blocks.push( full );
 					} else if ( blockDialog ) {
-						const mark = beginWindow();
-						if ( !flexible ) controls = drawFrame.controls = [];
-						if ( !flexible ) blocks.push( full );
-						insertMessage( {
-							mode: 7,
-							prompt: hudCopy( "UIIT_STT_BLOCKMAN_ENTRY_WND" ),
-							id: BLOCK_NAME_ID,
-							value: blockInput,
-							limit: BLOCK_NAME_LENGTH,
-							buttons: [ "blocking-ok", "blocking-cancel" ]
+						controls = frameDraw.modalWindow( drawFrame, panel, () => {
+							insertMessage( {
+								mode: 7,
+								prompt: hudCopy( "UIIT_STT_BLOCKMAN_ENTRY_WND" ),
+								id: BLOCK_NAME_ID,
+								value: blockInput,
+								limit: BLOCK_NAME_LENGTH,
+								buttons: [ "blocking-ok", "blocking-cancel" ]
+							} );
 						} );
-						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-						if ( !flexible ) blocks.push( full );
 					}
 				}
 				if ( panel === "Party Matching" && hudData ) {
@@ -15765,34 +15768,29 @@ Only the original modal policy retires controls outside the question.
 					================
 					*/
 					function petNameDialogBox( dialog: { readonly phase: "input" | "confirm"; } ) {
-						const mark = beginWindow();
-						if ( !flexible ) controls = drawFrame.controls = [];
-						if ( !flexible ) blocks.push( full );
-						if ( dialog.phase === "confirm" ) {
-							frameDraw.simpleMessageBox( drawFrame, {
-								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-								lines: [
-									petNameInput,
-									hudCopy( "UIIT_MSG_COSPET_NOTREVISION_NAME" ),
-									hudCopy( "UIIT_MSG_COSPET_CHOOSE_NAME" )
-								],
-								yes: "pet-name-ok",
-								no: "pet-name-cancel"
+						controls = frameDraw.modalWindow( drawFrame, "pet-name", () => {
+							if ( dialog.phase === "confirm" ) {
+								frameDraw.simpleMessageBox( drawFrame, {
+									title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+									lines: [
+										petNameInput,
+										hudCopy( "UIIT_MSG_COSPET_NOTREVISION_NAME" ),
+										hudCopy( "UIIT_MSG_COSPET_CHOOSE_NAME" )
+									],
+									yes: "pet-name-ok",
+									no: "pet-name-cancel"
+								} );
+								return;
+							}
+							insertMessage( {
+								mode: 6,
+								prompt: hudCopy( "UIIT_STT_COSPET_MAKENAME" ),
+								id: "pet-name",
+								value: petNameInput,
+								limit: PET_NAME_MAX,
+								buttons: [ "pet-name-ok", "pet-name-cancel" ]
 							} );
-							endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
-							if ( !flexible ) blocks.push( full );
-							return;
-						}
-						insertMessage( {
-							mode: 6,
-							prompt: hudCopy( "UIIT_STT_COSPET_MAKENAME" ),
-							id: "pet-name",
-							value: petNameInput,
-							limit: PET_NAME_MAX,
-							buttons: [ "pet-name-ok", "pet-name-cancel" ]
 						} );
-						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
-						if ( !flexible ) blocks.push( full );
 					}
 				}
 				const specialtyDeal = specialtyDealHud.state();
@@ -16455,30 +16453,25 @@ Only the original modal policy retires controls outside the question.
 				================
 				*/
 				function friendDialogBox() {
-					const mark = beginWindow();
-					if ( !flexible ) controls = drawFrame.controls = [];
-					if ( !flexible ) blocks.push( full );
-					if ( friendDialog === "remove" ) {
-						frameDraw.simpleMessageBox( drawFrame, {
-							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-							lines: [ hudCopy( "UIIT_MSG_FRIEND_IDDELET" ) ],
-							yes: "friend-ok",
-							no: "friend-cancel"
+					controls = frameDraw.modalWindow( drawFrame, "friend", () => {
+						if ( friendDialog === "remove" ) {
+							frameDraw.simpleMessageBox( drawFrame, {
+								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+								lines: [ hudCopy( "UIIT_MSG_FRIEND_IDDELET" ) ],
+								yes: "friend-ok",
+								no: "friend-cancel"
+							} );
+							return;
+						}
+						insertMessage( {
+							mode: 4,
+							prompt: hudCopy( "UIIT_MSG_FRIEND_IDINPUT" ),
+							id: "friend-name",
+							value: friendInput,
+							limit: FRIEND_NAME_LIMIT,
+							buttons: [ "friend-ok", "friend-cancel" ]
 						} );
-						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:friend" );
-						if ( !flexible ) blocks.push( full );
-						return;
-					}
-					insertMessage( {
-						mode: 4,
-						prompt: hudCopy( "UIIT_MSG_FRIEND_IDINPUT" ),
-						id: "friend-name",
-						value: friendInput,
-						limit: FRIEND_NAME_LIMIT,
-						buttons: [ "friend-ok", "friend-cancel" ]
 					} );
-					endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:friend" );
-					if ( !flexible ) blocks.push( full );
 				}
 				/*
 				================
@@ -18087,8 +18080,7 @@ Only the original modal policy retires controls outside the question.
 			if ( friendConclusion && worldVisible && !game?.social?.invitation ) {
 				// 760FB0 case 2 opens confirm box 0x22 (52F460): "[friend] and
 				// [local]'s" over the acceptance line, with one Confirm.
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [
 						hudCopy( "UIIT_MSG_YOUNME" )
@@ -18100,7 +18092,6 @@ Only the original modal policy retires controls outside the question.
 					no: "",
 					single: "confirm"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const joining = joinProgress( game, next.simulationTimeMs ?? now );
 			if ( worldVisible && joining && hud.data() && !game?.partyMatching?.request ) {
@@ -18115,31 +18106,27 @@ Only the original modal policy retires controls outside the question.
 				);
 			}
 			if ( worldVisible && hud.data() && partyForm.dialog() ) {
-				const mark = beginWindow();
-				if ( !flexible ) controls = drawFrame.controls = [];
-				if ( !flexible ) blocks.push( full );
-				drawPartyForm( drawFrame, winDraw, {
-					hud: partyForm,
-					request: game?.partyMatching?.request,
-					options: effectivePartyOptions( game?.social, partySettings.chosen() ),
-					iconPath,
-					edit: ( { node, ox, oy, id, value, maxLength } ) => partyEdit( node, ox, oy, id, value, maxLength ),
-					ask: box => frameDraw.simpleMessageBox( drawFrame, box )
+				controls = frameDraw.modalWindow( drawFrame, panel, () => {
+					drawPartyForm( drawFrame, winDraw, {
+						hud: partyForm,
+						request: game?.partyMatching?.request,
+						options: effectivePartyOptions( game?.social, partySettings.chosen() ),
+						iconPath,
+						edit: ( { node, ox, oy, id, value, maxLength } ) =>
+							partyEdit( node, ox, oy, id, value, maxLength ),
+						ask: box => frameDraw.simpleMessageBox( drawFrame, box )
+					} );
 				} );
-				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-				if ( !flexible ) blocks.push( full );
 			}
 			if ( worldVisible && academyForm.shown() && hud.data()?.windows.ifmessagebox ) {
-				const mark = beginWindow();
-				if ( !flexible ) controls = drawFrame.controls = [];
-				if ( !flexible ) blocks.push( full );
-				drawAcademyForm( drawFrame, winDraw, {
-					hud: academyForm,
-					chrome: ( box, caption ) => frameDraw.messageChrome( drawFrame, box, caption ),
-					edit: ( { node, ox, oy, id, value } ) =>
-						partyEdit( node, ox, oy, id, value, ACADEMY_DETAIL_MAX_LENGTH )
+				controls = frameDraw.modalWindow( drawFrame, "academy-form", () => {
+					drawAcademyForm( drawFrame, winDraw, {
+						hud: academyForm,
+						chrome: ( box, caption ) => frameDraw.messageChrome( drawFrame, box, caption ),
+						edit: ( { node, ox, oy, id, value } ) =>
+							partyEdit( node, ox, oy, id, value, ACADEMY_DETAIL_MAX_LENGTH )
+					} );
 				} );
-				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:academy-form" );
 			}
 			if ( worldVisible && shopDialog && panel === "Shop" && game?.shop && hud.data() ) {
 				const admission = beginWindow(),
@@ -18810,14 +18797,12 @@ Only the original modal policy retires controls outside the question.
 					question = unionAsk.kind === "exit" ?
 						hudCopy( "UIIT_MSG_GUILD_QUESTION_ALLY_EXIT" ) :
 						hudCopy( "UIIT_MSG_QUESTION_GUILD_RESPECT_ALLY_EXPEL" ).replace( "%s", () => unionAsk.name );
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( title ),
 					lines: [ question ],
 					yes: "union-ask-yes",
 					no: "union-ask-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const socialAsk = socialQuestion(
 				confirmSocial,
@@ -18843,46 +18828,38 @@ Only the original modal policy retires controls outside the question.
 			if ( worldVisible && crestDeleteAsk ) {
 				// 52F460 types 0x16/0x19 (#2282): the confirm box title and
 				// the one-line question whether to delete the emblem.
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( crestDeleteKeys( crestDeleteAsk.kind ).confirm ) ],
 					yes: "crest-delete-yes",
 					no: "crest-delete-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const transfer = worldVisible && prize.question();
 			if ( transfer ) {
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, transfer );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				askBox( transfer );
 			}
 			if ( worldVisible && collectionBook.state().ask ) {
 				// The v1.188 Collection Book (#4898, port choice 2): the native
 				// confirm box's title and its one-line question before the
 				// talisman's ordinary use registers it.
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( "UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM" ) ],
 					yes: "collection-book-yes",
 					no: "collection-book-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && crestRegisterAsk ) {
 				// 52F460 types 0x15/0x18 (#2282): the register box's own
 				// title and its USER_CREST/FILE/FOLDER instruction lines.
-				const promptMark = prompt();
 				const registerKeys = crestRegisterKeys( crestRegisterAsk.kind );
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( registerKeys.title ),
 					lines: registerKeys.lines.map( key => hudCopy( key ) ),
 					yes: "crest-register-yes",
 					no: "crest-register-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && recallConfirm !== null ) {
 				// 5C82D0 / 52F460 type 5 retain the 308x148 MsgBoxINIF geometry.
@@ -19073,14 +19050,12 @@ Only the original modal policy retires controls outside the question.
 						] :
 						[ name, row?.requestFee ?? 0 ]
 				);
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: message.split( "\n" ),
 					yes: staffAsk ? "fortress-staff-yes" : "fortress-war-yes",
 					no: staffAsk ? "fortress-staff-no" : "fortress-war-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const jobAsk = jobHud.confirm(), aliasWindow = jobHud.alias(), aliasData = hud.data();
 			if ( worldVisible && aliasWindow && aliasData?.windows.ifjobalias && aliasData.root.GDR_JOB_ALIAS ) {
@@ -19230,8 +19205,7 @@ Only the original modal policy retires controls outside the question.
 			if ( worldVisible && academyJoinAsk && !academyAsk ) {
 				// 769E30 -> message box kind 0xE: a student asks to join this
 				// master's camp (academy-join.ts, #6205).
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_PAG_PARTYMATCH_JOINREQUEST" ),
 					lines: academyJoinBoxLines(
 						academyJoinAsk,
@@ -19243,7 +19217,6 @@ Only the original modal policy retires controls outside the question.
 					yes: ACADEMY_JOIN_YES,
 					no: ACADEMY_JOIN_NO
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && (jobAsk || aliasWindow?.confirming || academyAsk) ) {
 				// 5D26F0's question boxes (types 4, 5 and 6), the alias window's
@@ -19284,14 +19257,12 @@ Only the original modal policy retires controls outside the question.
 					// 5D26F0 types 4-6 and the camp confirms are CIFSimpleMessageBox
 					// type 1: 52DB20 sizes the box to its widest line (600 px wrap), each
 					// <br> starting a line, with Yes and No centred under them (#3550).
-					const promptMark = prompt();
-					frameDraw.simpleMessageBox( drawFrame, {
+					askBox( {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 						lines: markupLines( filled ),
 						yes,
 						no
 					} );
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else {
 					// Markup the guide layout cannot read falls back to plain text.
 					let markup: ReturnType<typeof guideTokens> | null = null;
@@ -19602,15 +19573,13 @@ Only the original modal policy retires controls outside the question.
 					// (5D3880) opens the text-sized MsgBoxSimple captioned
 					// UIIT_STT_CONFIRM_BOX, then appends "[name]" in 0xFFEFDAA4 and
 					// UIIT_MSG_MLEAVE_CONFIRM in white.
-					const promptMark = prompt();
-					frameDraw.simpleMessageBox( drawFrame, {
+					askBox( {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 						lines: [ "[" + guildField.text + "]", hudCopy( "UIIT_MSG_MLEAVE_CONFIRM" ) ],
 						colors: [ gold ],
 						yes: "guild-manager-yes",
 						no: "guild-manager-no"
 					} );
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else {
 					// The guild manager's boxes (guild-manager-hud.ts) in the job box's frame.
 					let layout = guildProposalLayout( w, h );
@@ -19988,26 +19957,22 @@ Only the original modal policy retires controls outside the question.
 			if ( worldVisible && academyBuffPass ) {
 				// 6E2840: the pass question is a plain simple message box
 				// (type 9): the confirm title and UIIT_CTL_TC_PASS_BUFF.
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( "UIIT_CTL_TC_PASS_BUFF" ) ],
 					yes: "academy-buff-pass-confirm",
 					no: "academy-buff-pass-cancel"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( allBuyProgress && !specialtyDealHud.state()?.dealing ) allBuyProgress = false;
 			if ( worldVisible && allBuyProgress ) {
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_STT_EVENTGUIDE" ),
 					lines: [ hudCopy( "UIIT_MSG_SPECIALTY_ALLBUY_PROGRESS_WINDOW" ) ],
 					yes: "specialty-allbuy-yes",
 					no: "specialty-allbuy-cancel",
 					single: "cancel"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const cosSellPrompt = worldVisible ?
 				petBagHud.modalPrompt( view?.gameplay, experimental.state().saved.petBagActions ) ??
@@ -20026,9 +19991,7 @@ Only the original modal policy retires controls outside the question.
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && shopWarning ) {
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox(
-					drawFrame,
+				askBox(
 					warningBox(
 						shopWarning,
 						!!game?.inventoryPending,
@@ -20036,18 +19999,15 @@ Only the original modal policy retires controls outside the question.
 						hudCopy( "UIIT_MSG_CANNOT_BUYBACK_ITEM_SELL" )
 					)
 				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && groundDrop ) {
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ "UIIT_MSG_DROP_WARNING_1", "UIIT_MSG_DROP_WARNING_2" ].map( key => hudCopy( key ) ),
 					yes: "ground-drop-confirm",
 					no: "ground-drop-cancel",
 					yesDisabled: !!game?.inventoryPending
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const gathering = game?.questGathering;
 			const delayRows = [
