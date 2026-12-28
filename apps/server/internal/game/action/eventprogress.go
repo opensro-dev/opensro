@@ -147,14 +147,8 @@ func (rt *Runtime) recruitmentFor(division string, now time.Time, rows map[event
 	settings := rt.flagWarSettings()
 	if open, closeAt := settings.NextMatch(now); !now.Before(open) {
 		count := waitingInDivision(&rt.flagWar.mu, &rt.flagWar.registrants, division, func(e FlagWarRegistrant) string { return e.Division })
-		text := fmt.Sprintf("%s · %d/%d ready", flagWarCallName, count, settings.MinPlayers)
-		if settings.AI {
-			text = fmt.Sprintf("%s · %d/%d ready · AI fills open slots", flagWarCallName, count, settings.MinPlayers)
-		}
-		if settings.Practice && count == flagWarPracticePlayers && settings.MinPlayers > count {
-			text += practiceHint
-		}
-		rows[eventLobby{division, wire.EventCallFlagWar, 0}] = newEventProgress(text, closeAt.UnixMilli(), settings.MinPlayers-count)
+		text, missing := settings.recruitment(count)
+		rows[eventLobby{division, wire.EventCallFlagWar, 0}] = newEventProgress(text, closeAt.UnixMilli(), missing)
 	}
 	if rt.battleArena != nil {
 		rt.recruitArena(division, now, rows)
@@ -162,6 +156,29 @@ func (rt *Runtime) recruitmentFor(division string, now time.Time, rows map[event
 	if rt.styria != nil {
 		rt.recruitStyria(division, now, rows)
 	}
+}
+
+/*
+================
+FlagWarSettings.recruitment
+
+The live line and how many sign-ups the match still needs. With AI
+teammates a quorum of one, or one already met, is no goal to count
+towards: the line says how many joined and asks for nobody.
+================
+*/
+func (s FlagWarSettings) recruitment(count int) (text string, missing int) {
+	if s.AI && (s.MinPlayers == 1 || count >= s.MinPlayers) {
+		return fmt.Sprintf("%s · %d joined · AI fills both teams", flagWarCallName, count), 0
+	}
+	text = fmt.Sprintf("%s · %d/%d ready", flagWarCallName, count, s.MinPlayers)
+	if s.AI {
+		text += " · AI fills open slots"
+	}
+	if s.Practice && count == flagWarPracticePlayers && s.MinPlayers > count {
+		text += practiceHint
+	}
+	return text, s.MinPlayers - count
 }
 
 /*

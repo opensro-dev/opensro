@@ -186,4 +186,16 @@ test("So-Ok distinguishes withdrawal, a cancelled match, a full match and the on
 	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_CANCEL, /Too few players/ );
 	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_START_NOT_ENTER, /full/ );
 	assert.match( entries.UIIT_MSG_FLAGWAR_STANDBY_1, /1 minute.*town/ );
+	// A shard whose chat links join from anywhere never sends players to town.
+	const anywhere = {
+		UIIT_MSG_FLAGWAR_STANDBY_1: "",
+		UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES: "",
+		UIIT_MSG_FLAGWAR_GAME_ENTERD_ERORR: ""
+	};
+	const notices = Object.keys( anywhere ); // The completion adds rows of its own.
+	completeUiText( anywhere, { joinAnywhere: true } );
+	for ( const key of notices ) {
+		assert.match( anywhere[key], /dismount|on foot/i, key );
+		assert.doesNotMatch( anywhere[key], /town|So-Ok/, key );
+	}
 });

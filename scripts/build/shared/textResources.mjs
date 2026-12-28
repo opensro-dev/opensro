@@ -9,7 +9,9 @@ sourcePath names it.
 
 ===========================================================================
 */
+import { deployedSwitchOn } from "../../lib/buildSettings.mjs";
 import { flagWarZoneNames } from "./flagWarLayout.mjs";
+import { FLAG_WAR_ANYWHERE_TEXT, FLAG_WAR_TEXT } from "./flagWarText.mjs";
 import path from "node:path";
 
 import { EVENT_DATA_FOLDER, publicRoot, readGameText, TEXTDATA_FOLDER, writeJson } from "./resourceIo.mjs";
@@ -23,7 +25,7 @@ import { EXPANDED_BUILD } from "../../lib/expandedBuild.mjs";
 export async function buildTextResources() {
 	assertTextEnglishCoverage();
 	const textCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textuisystem.txt` );
-	completeUiText( textCatalog.entries );
+	completeUiText( textCatalog.entries, { joinAnywhere: deployedSwitchOn( "SRO_EVENT_CALLS" ) } );
 	const zoneNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textzonename.txt` );
 	Object.assign( zoneNameCatalog.entries, flagWarZoneNames() );
 	// SN_* symbol -> text catalog (textdataname.txt): the world-map overlay
@@ -191,17 +193,7 @@ export const UI_TEXT_COMPLETIONS = Object.freeze( {
 	// The shipped English cart-distance line mistakenly mentions a ferry dock.
 	UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART:
 		"Your transport is over 100 m away. Walk back to it. Clean destroys it and drops its cargo there.",
-	UIIT_MSG_FLAGWAR_GO_TO_ZONE: "Camp revival in 30 seconds if the match is still active.",
-	UIIT_MSG_FLAGWAR_GAME_START_MISSION: "Defeat the monsters, take the key to open your gate, then capture the flag.",
-	UIIT_MSG_FLAGWAR_STANDBY_1: "Capture the Flag starts in 1 minute. Be in town and dismount to enter.",
-	UIIT_MSG_FLAGWAR_GAME_JOIN_REQ: "Register for Capture the Flag",
-	UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL: "Cancel Capture the Flag registration",
-	UIIT_MSG_FLAGWAR_GAME_CANCEL: "Capture the Flag cancelled. Too few players were ready to enter.",
-	UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES: "Registered for Capture the Flag. Be in town at the start. Cancel with So-Ok.",
-	UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL: "You cancelled your Capture the Flag registration.",
-	UIIT_MSG_FLAGWAR_GAME_START_NOT_ENTER: "Capture the Flag is full. You did not get a spot this round.",
-	UIIT_MSG_FLAGWAR_GAME_ENTERD_ERORR:
-		"CTF entry failed. Be in town on foot. End trades, job mode, free battle and travel quests.",
+	...FLAG_WAR_TEXT,
 	UIIT_CTL_MENU_CAMERASET: "View",
 	SN_STORE_SMITH_GROUP1: "Purchase/sell/repair Chinese weapon",
 	SN_STORE_SMITH_EU_GROUP1: "Purchase/sell/repair European weapon",
@@ -453,7 +445,14 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	UIIT_STT_STORAGE_EXPANSION_USE_ERORR: "Limit is reached, unable to use it."
 } );
 
-export function completeUiText( entries ) {
+/*
+================
+completeUiText
+
+joinAnywhere: the deployed shard signs players up outside town too.
+================
+*/
+export function completeUiText( entries, { joinAnywhere = false } = {} ) {
 	completeRestrictionText( entries );
 	// Port-only, custom. Private town revival guidance on opted-in shards.
 	if ( !entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY?.trim() ) {
@@ -481,7 +480,8 @@ export function completeUiText( entries ) {
 			entries[key] = english;
 		}
 	}
-	for ( const [key, english] of Object.entries( UI_TEXT_COMPLETIONS ) ) {
+	const corrections = joinAnywhere ? { ...UI_TEXT_COMPLETIONS, ...FLAG_WAR_ANYWHERE_TEXT } : UI_TEXT_COMPLETIONS;
+	for ( const [key, english] of Object.entries( corrections ) ) {
 		if ( key in entries ) {
 			entries[key] = english;
 		}
