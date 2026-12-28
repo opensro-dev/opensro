@@ -10,12 +10,12 @@ out of ui.ts.
 
 ===========================================================================
 */
-import type { CosRecord, GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
+import type { CosRecord, GameplayCommand, GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { UiFrame } from "../frame/frame-contract";
 import { cosCargoRows, type SellAllRun, sellAllStep } from "@/engine/foundation/gameplay/cos-trade-info";
 import { petAutoSellTargets, PICK_PET_BAND } from "@/engine/foundation/gameplay/pet-bag-actions";
-import { cosHasInventory } from "@/engine/foundation/ui/cos-command";
+import { COS_CLASS_GUILD, cosClass, cosHasInventory } from "@/engine/foundation/ui/cos-command";
 
 export const PET_BAG_TRANSFER_ID = "pet-bag-transfer";
 export const PET_BAG_SELL_ID = "pet-bag-sell";
@@ -268,6 +268,17 @@ export function activePickPet( game: MaybeGameplay ): CosRecord | null {
 
 /*
 ================
+standsBesideShop
+
+A living companion of the player's own; hired guards have no window.
+================
+*/
+export function standsBesideShop( record: CosRecord ): boolean {
+	return !record.dead && record.hp > 0 && cosClass( record.band ) !== COS_CLASS_GUILD;
+}
+
+/*
+================
 shopOpenForSale
 ================
 */
@@ -334,32 +345,24 @@ export function createPetBagHud() {
 		besideShop(): boolean {
 			return besideShopGid !== 0;
 		},
-		openBesideShop( gid: number, enabled: boolean ) {
-			besideShopGid = enabled ? gid : 0;
+		openBesideShop( gid: number ) {
+			besideShopGid = gid;
 		},
-		toggleBesideShop( gid: number, enabled: boolean ): boolean {
-			if ( !enabled ) {
-				besideShopGid = 0;
-				return false;
-			}
-			besideShopGid = besideShopGid === gid ? 0 : gid;
-			return besideShopGid !== 0;
+		// The pet whose window now opened or closed, or null with none to show.
+		toggleBesideShop( game: MaybeGameplay, gid: number ): CosRecord | null {
+			const records = game?.cosRecords?.filter( standsBesideShop ) ?? [],
+				record = records.find( r => r.gid === gid ) ?? records[0] ?? null;
+			besideShopGid = record && besideShopGid !== record.gid ? record.gid : 0;
+			return record;
 		},
 		closeBesideShop() {
 			besideShopGid = 0;
 		},
-		activeBesideShopGid( game: MaybeGameplay, enabled: boolean ): number {
-			if ( !enabled || !besideShopGid || game?.shop?.cosGid ) {
-				if ( !enabled ) besideShopGid = 0;
-				return 0;
-			}
-			const ok = game?.cosRecords?.some( r =>
-				r.gid === besideShopGid && r.band === PICK_PET_BAND && !r.dead && r.hp > 0 && !!r.inventory
-			);
-			if ( !ok ) {
-				besideShopGid = 0;
-				return 0;
-			}
+		// A transport's trade shop shows its cargo in that place instead.
+		activeBesideShopGid( game: MaybeGameplay ): number {
+			const stands = !game?.shop?.cosGid &&
+				game?.cosRecords?.some( r => r.gid === besideShopGid && standsBesideShop( r ) );
+			if ( !stands ) besideShopGid = 0;
 			return besideShopGid;
 		},
 		transportBusy(): boolean {
@@ -583,6 +586,27 @@ export interface CosBagActionResult {
 	readonly command: GameplayCommand;
 	readonly clearCosSlot: boolean;
 	readonly clearInventorySlot: boolean;
+}
+
+/*
+================
+cosSlotDropCommand
+
+Where an item dragged out of a pet's bag was dropped. An ordinary shop
+refuses it with this line (5B6CA0, source window 0x7A); a transport's trade
+shop sells it, which the caller asks about first.
+================
+*/
+export function cosSlotDropCommand( gid: number, item: InventoryItem, target: string ): GameplayCommand | null {
+	const slot = Number( target.slice( target.indexOf( ":" ) + 1 ) );
+	if ( target.startsWith( "shop-" ) ) {
+		return { kind: "local-notice", notice: { key: "UIIT_MSG_COSPETERR_CANT_TRADE_SHOP", value: 0 } };
+	}
+	if ( target.startsWith( "slot:" ) ) {
+		return { kind: "cos-transfer", gid, toCos: false, source: item.slot, destination: slot };
+	}
+	if ( !target.startsWith( "cos-slot:" ) || slot === item.slot ) return null;
+	return { kind: "cos-inventory-move", gid, source: item.slot, destination: slot, quantity: item.quantity };
 }
 
 /*
