@@ -28,8 +28,6 @@ const SPIRIT_STONE_FLAGS = 0x3dec;
 // The line a worn Spirit dropped on the alchemy window prints (port-only
 // copy: no client's catalogue has a row for it; see wornAlchemyNotice).
 export const WORN_SPIRIT_ALCHEMY_KEY = "UIIT_PORT_NASRUN_TAKE_OFF_FOR_ALCHEMY";
-export const WORN_SPIRIT_ALCHEMY_COPY =
-	"Take the Devil's Spirit off to strengthen it: the alchemy window takes items from your bag. Its awakening time keeps running.";
 
 // 0x005504C0: the fortress hammer (TypeID 3/1/6/16), equipment the
 // Reinforce page names as unreinforceable rather than as missing.
