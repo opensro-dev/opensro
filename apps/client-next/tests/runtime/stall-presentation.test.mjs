@@ -15,7 +15,7 @@ import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
 import { uiFixture, fontAtlas } from "../helpers/ui-fixture.mjs";
 const { emptyStall, stallRequest, stallFrame } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
-const { stallTradingPresentation } = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+const { stallTradingPresentation } = await import( "../../src/engine/foundation/ui/stall.ts" );
 const { POPUP_LIST_HOVER_BAR, POPUP_LIST_HOVER_TEXT, POPUP_LIST_PRESSED_TEXT, popupListRowBar } = await import(
 	"../../src/engine/foundation/ui/combo-box.ts"
 );
@@ -718,7 +718,7 @@ test("the stall network page manager is the mall's: groups of four 20 pixel page
 
 test("an open stall network combo shows twelve rows at the font height plus four", async () => {
 	const { comboListLayout } = await import( "../../src/engine/foundation/ui/combo-box.ts" );
-	const { STALL_COMBO_ROWS } = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+	const { STALL_COMBO_ROWS } = await import( "../../src/engine/foundation/ui/stall-network.ts" );
 	assert.equal( STALL_COMBO_ROWS, 12 );
 	// Fourteen large categories: a scroll bar, a list 20 narrower, the top clamped to the range.
 	const long = comboListLayout( [ 100, 50, 96, 20 ], 14, STALL_COMBO_ROWS, 12, 5 );

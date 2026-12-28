@@ -78,9 +78,6 @@ const BERSERK_RESUME_ELAPSED_MS = 59000;
 const JOB_MARK_GAP = 5.5;
 const STALL_PROMPT_QUANTITY = "stall-prompt-quantity";
 const STALL_PROMPT_PRICE = "stall-prompt-price";
-const STALL_CHAT_TEXT = "stall-chat-text";
-// CIFChatModule sets both text boxes' row pitch through 523C20(15).
-const STALL_CHAT_ROW = 15;
 import { pageStorage, stampedClientRevision } from "./ui-page";
 import {
 	AVATAR_STORAGE_SLOTS,
@@ -184,8 +181,6 @@ import {
 	mallTabControl,
 	mallCategoryIcon,
 	mallPageLayout,
-	mallPageNumberPresentation,
-	pageManagerLayout,
 	mallCurrencyRows,
 	mallPurchaseOutcomeText,
 	mallQuestionLayout,
@@ -249,7 +244,7 @@ import { drawQuestListWindow, drawQuestTracker } from "./hud/quest-list-window";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
-import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/stall-network-v1696";
+import { createStallNetworkV1696Views } from "./hud/stall-network-v1696";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { drawPartySummonWindow, type PartySummonPaint } from "./hud/party-summon-window";
@@ -533,35 +528,27 @@ import { createExchangeHud } from "./hud/exchange-hud";
 import { drawExchangeWindow, type ExchangePaint } from "./hud/exchange-window";
 import {
 	createStallHud,
-	stallNetworkOrder,
-	stallListingLevel,
-	stallNetworkCombos,
 	stallPriceDigits,
 	stallPriceLimit,
 	stallPromptCommand,
 	stallPromptLive,
-	STALL_CELL_INSET,
-	STALL_CELL_PITCH_X,
-	STALL_CELL_PITCH_Y,
-	STALL_COMBO_ROWS,
-	STALL_CHAT_LIMIT,
 	STALL_PROMPT_SIZE,
 	STALL_TEXT_LIMIT,
 	STALL_TITLE_LIMIT,
-	STALL_SLOT_IMAGES,
-	stallTradingPresentation,
-	type StallNetworkSort,
 	type StallPrompt
 } from "./hud/stall-hud";
-import { createStallNetworkCategories } from "./hud/stall-network-categories";
+import { STALL_CHAT_TEXT } from "@/engine/foundation/ui/stall";
+import type { StallNetworkSort } from "@/engine/foundation/ui/stall-network";
+import { drawStallWindow } from "./hud/stall-window";
 import {
-	STALL_CHAT_CHANNEL,
-	STALL_NETWORK_PAGE_ROWS,
-	STALL_SLOTS,
-	type StallListing,
-	type StallOffer,
-	type StallState
-} from "@/engine/foundation/gameplay/stall";
+	drawLaterStallNetworkWindow,
+	drawStallNetworkWindow,
+	type StallNetworkPaint,
+	type StallNetworkView
+} from "./hud/stall-network-window";
+import { drawPageManager } from "./hud/page-manager";
+import { createStallNetworkCategories } from "./hud/stall-network-categories";
+import { STALL_CHAT_CHANNEL, type StallListing, type StallOffer } from "@/engine/foundation/gameplay/stall";
 import { textAllowed } from "@/engine/foundation/ui/character-create";
 import { createGrantPowerHud, GRANT_RIGHTS, GRANT_VISIBLE_ROWS } from "./hud/grant-power-hud";
 import { createCompositeItemHud } from "./hud/composite-item-hud";
@@ -644,7 +631,6 @@ import {
 	MASTER_RELEASE_VOTE
 } from "@/engine/foundation/gameplay/guild-manager";
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "@/engine/foundation/gameplay/guild-introduce";
-import { noticeText } from "@/engine/foundation/ui/notice-text";
 import {
 	ACADEMY_HONOR_PANEL,
 	ACADEMY_JUDGE_OPTIONS,
@@ -797,7 +783,6 @@ import {
 	audioSliderPosition,
 	stepAudioLevel
 } from "@/engine/foundation/audio/volume-control";
-import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { LIST_SCROLL_ARROW } from "@/engine/foundation/ui/list-scrollbar";
 import {
 	companionOwnerNameplate,
@@ -835,7 +820,7 @@ import {
 } from "@/engine/foundation/gameplay/game-options";
 import { autoPotionEntry } from "@/engine/foundation/gameplay/auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
-import { textBoxLines, textLines } from "@/engine/foundation/ui/text-lines";
+import { textLines } from "@/engine/foundation/ui/text-lines";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
 import { PET_NAME_MAX, petMayBeNamed, petNameError } from "@/engine/foundation/gameplay/pet-name";
 import { createSpeech } from "./hud/speech";
@@ -874,7 +859,6 @@ import { isGachaVoucher } from "@/engine/foundation/ui/gacha-window";
 import { createGachaHud } from "./hud/gacha-hud";
 import { drawGachaSelectWindow } from "./hud/gacha-select-window";
 import { drawGachaWindow } from "./hud/gacha-window";
-import { drawComboPopupList } from "./hud/combo-popup-list";
 import { gachaLastPage, gachaPageRows, gachaSelectBoxes } from "@/engine/foundation/gameplay/gacha-pool";
 import { gachaSelectLayout } from "@/engine/foundation/ui/gacha-select-layout";
 import {
@@ -1119,8 +1103,6 @@ const MAIN_POPUP_PANELS: readonly string[] = [
 // The windows in which a dragged bag item is carried as an icon under the
 // pointer: every bag-popup panel, and CIFGhaCha, which embeds its own bag.
 const ITEM_CARRY_PANELS: readonly string[] = [ ...INVENTORY_POPUP_PANELS, "Magic Pang" ];
-// CIFStall_OnCreate (5A2D60): the "Sell goods" tab's rect in the window.
-const STALL_TAB_X = 0x1c, STALL_TAB_Y = 0x56, STALL_TAB_W = 0x50, STALL_TAB_H = 0x18;
 // A fitted Item Mall bag count starts this far right of its bag icon and
 // ends inside mall_bar02's bevel, this many pixels from its right edge.
 const MALL_SPACES_GAP = 2, MALL_BAR_BEVEL = 3;
@@ -1268,6 +1250,7 @@ type WindowPaints =
 	& PartySummonPaint
 	& RebirthPaint
 	& ConnectionPaint
+	& StallNetworkPaint
 	& WindowOpsPaint;
 
 /*
@@ -12568,66 +12551,12 @@ Only the original modal policy retires controls outside the question.
 			================
 			pageManager
 
-			A CIFPageManager (ifpagemanager) in its authored rect (window
-			relative, at ox, oy): "[" page numbers "]" with the arrows outside,
-			the current page in the manager's highlight colour and styled face.
-			Each number and arrow is a control `prefix + page`.
+			The item mall's page numbers (hud/page-manager.ts).
 			================
 			*/
 			function pageManager( rect: UiRect, ox: number, oy: number, page: number, pages: number, prefix: string ) {
-				const authored = hud.data()?.windows.ifpagemanager,
-					manager = pageManagerLayout( rect, page, pages );
-				if ( !authored || manager.count <= 0 ) return;
-				const node = ( id: number ) => Object.values( authored ).find( entry => entry.id === id )!;
-				const template = { ...node( 10 ), client: [ 0, 0, 0, 0 ] as UiRect, hAlign: 1, vAlign: 1 };
-				authoredText( { ...template, rect: [ manager.x - 4, manager.y, 4, manager.height ] }, ox, oy, "[" );
-				authoredText(
-					{ ...template, rect: [ manager.x + manager.count * manager.width, manager.y, 4, manager.height ] },
-					ox,
-					oy,
-					"]"
-				);
-				for ( let index = 0; index < manager.count; index++ ) {
-					const number = manager.first + index;
-					const control = {
-						...template,
-						rect: [ manager.x + index * manager.width, manager.y, manager.width, manager.height ] as UiRect
-					};
-					const presentation = mallPageNumberPresentation( number, page );
-					authoredText(
-						presentation.color ? { ...control, color: presentation.color } : control,
-						ox,
-						oy,
-						String( number + 1 ),
-						false,
-						presentation.fontStyle
-					);
-					controls.push( {
-						id: prefix + number,
-						label: String( number + 1 ),
-						rect: authoredRect( control, ox, oy ),
-						kind: "button"
-					} );
-				}
-				if ( manager.previous >= 0 ) {
-					const arrow = node( 1 );
-					authoredButton(
-						{ ...arrow, rect: [ manager.left - arrow.size[0], manager.y, 0, 0 ] },
-						ox,
-						oy,
-						prefix + manager.previous,
-						""
-					);
-				}
-				if ( manager.next < manager.pages ) {
-					authoredButton(
-						{ ...node( 2 ), rect: [ manager.right, manager.y, 0, 0 ] },
-						ox,
-						oy,
-						prefix + manager.next,
-						""
-					);
-				}
+				const layout = hud.data()?.windows.ifpagemanager;
+				drawPageManager( drawFrame, winDraw, { layout, rect, ox, oy, page, pages, prefix } );
 			}
 			/*
 			================
@@ -14424,491 +14353,62 @@ Only the original modal policy retires controls outside the question.
 				/*
 				================
 				stallWindow
-
-				CIFStall (ginterface GDR_STALL, resinfo\ifstall.txt): the title and
-				greeting with their change buttons (5, 6), the trading-state button
-				(4) and line (14), and ten ifstallslot cells over the display (12).
-				The owner drops bag items on empty cells and drags offers back to the
-				bag while the stall is being modified; a visitor buys from an open
-				stall.
 				================
 				*/
 				function stallWindow() {
-					const state = game?.stall,
-						root = hudData?.root.GDR_STALL,
-						page = hudData?.windows.ifstall,
-						chat = hudData?.windows.ifchatmodule,
-						cell = hudData?.windows.ifstallslot;
-					if (
-						!state || (state.phase !== "owner" && state.phase !== "visitor") || !root || !page || !chat ||
-						!cell
-					) {
+					const state = game?.stall, root = hudData?.root.GDR_STALL;
+					const { ifstall: page, ifchatmodule: chat, ifstallslot: cell } = hudData?.windows ?? {};
+					if ( !root || !page || !chat || !cell || state?.phase !== "owner" && state?.phase !== "visitor" ) {
 						return;
 					}
-					const admission = beginWindow(),
-						[px, py] = windowOrigin( "Stall", [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!,
-						owner = state.phase === "owner",
-						keeper = next.entities.find( e => e.gid === state.owner ),
-						title = owner ? state.title : keeper?.titleText ?? "",
-						presentation = stallTradingPresentation( owner, state.open );
-					nativeFrame( root, px, py, hudCopy( root.text ), owner ? "stall-close" : "stall-leave" );
-					// 0x5A2277/0x5A23F7 replace the invalid authored icon; never request it.
-					nativePage( page, px, py, [ 3, 4, 5, 6, 14, 15 ] );
-					// CIFStall_OnCreate (5A2D60) adds one runtime tab, id 0x32: "Sell goods",
-					// selected, com_long_tab, its rect and content insets literal there.
-					// The loop stops before the "Buy goods" branch, so v1.150 shows only this.
-					nativeTab(
-						"stall-tab-sell",
-						hudCopy( "UIIT_STT_SELL_GOODS" ),
-						[ px + STALL_TAB_X, py + STALL_TAB_Y, STALL_TAB_W, STALL_TAB_H ],
-						true,
-						{ family: "com_long_tab", client: [ 0, 10, 0, 5 ] }
-					);
-					authoredImage( at( 15 ), px, py, presentation.icon );
-					authoredImage( at( 14 ), px, py );
-					// The chat module (3) owns separate message and input controls in the left pane.
-					const box = authoredRect( at( 3 ), px, py ),
-						messages = authoredRect( chat.GDR_CHAT_CHATMESSAGE!, box[0], box[1] ),
-						rows = Math.max( 0, Math.floor( messages[3] / STALL_CHAT_ROW ) ),
-						// Players print "name:text" in white; the stall's own state,
-						// sale and network lines print in the system message gold.
-						said = stallHud.messages().flatMap( entry =>
-							textBoxLines(
-								entry.kind === "chat" ?
-									entry.line.name + ":" + entry.line.text :
-									noticeText( hudCopy, {
-										key: entry.line.key,
-										value: 0,
-										arguments: entry.line.args
-									} ),
-								messages[2],
-								value => text.run( value ).width
-							).map( value => ({ value, color: entry.kind === "chat" ? white : gold }) )
-						),
-						end = Math.max( 0, said.length - stallChatScroll.offset() ),
-						first = Math.max( 0, end - rows ),
-						padding = Math.max( 0, rows - said.length ) * STALL_CHAT_ROW;
-					// CIFChatModule's constructor (545BE0) attaches resinfo\ifchatmodule.txt.
-					nativePage( chat, box[0], box[1] );
-					for ( const [i, line] of said.slice( first, end ).entries() ) {
-						const row: UiRect = [
-							messages[0],
-							messages[1] + padding + i * STALL_CHAT_ROW,
-							messages[2],
-							STALL_CHAT_ROW
-						];
-						quads.push(
-							...text.quads( line.value, row, messages, line.color, { overflow: "clip" } )
-						);
-					}
-					const messageScroll = chatScrollbar(
-						"stall-chat-scroll",
-						authoredRect( chat.GDR_CHAT_VSCROLL!, box[0], box[1] ),
-						said.length,
-						rows,
-						stallChatScroll.offset(),
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...messageScroll.paths );
-					quads.push( ...messageScroll.quads );
-					controls.push( ...messageScroll.controls );
-					stallChatScroll.geometry( { ...messageScroll, bounds: messages } );
-					partyEdit(
-						chat.GDR_CHAT_INPUTBOX!,
-						box[0],
-						box[1],
-						STALL_CHAT_TEXT,
-						stallHud.chat(),
-						STALL_CHAT_LIMIT
-					);
-					// 5A24D0 adds the owner; 751720 then adds packet visitors and the local visitor.
-					const members = authoredRect( chat.GDR_CHAT_OTHERUSER!, box[0], box[1] ),
-						memberIds = new Set( [ state.owner, ...state.visitors, ...(owner ? [] : [ game.localGid ]) ] ),
-						memberNames = Array.from(
-							memberIds,
-							gid =>
-								next.entities.find( entity => entity.gid === gid && entity.kind === "player" )?.name ||
-								(gid === game.localGid ? next.session?.character ?? "" : "")
-						).filter( name => name ),
-						memberRows = Math.floor( members[3] / STALL_CHAT_ROW ),
-						memberBar = authoredRect( chat.GDR_CHAT_USERVSCROLL!, box[0], box[1] ),
-						memberRange = Math.max( 0, memberNames.length - memberRows );
-					// 545570 appends names without the message box's explicit tail selection.
-					stallMemberScroll.geometry( { range: memberRange, travel: memberBar[3], bounds: members } );
-					const memberFirst = memberRange - stallMemberScroll.offset();
-					for ( const [i, name] of memberNames.slice( memberFirst, memberFirst + memberRows ).entries() ) {
-						const row: UiRect = [
-							members[0],
-							members[1] + i * STALL_CHAT_ROW,
-							members[2],
-							STALL_CHAT_ROW
-						];
-						quads.push( ...text.quads( name, row, members, white, { overflow: "clip" } ) );
-					}
-					const memberScroll = chatScrollbar(
-						"stall-member-scroll",
-						memberBar,
-						memberNames.length,
-						memberRows,
-						stallMemberScroll.offset(),
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...memberScroll.paths );
-					quads.push( ...memberScroll.quads );
-					controls.push( ...memberScroll.controls );
-					authoredText( at( 10 ), px, py, title );
-					authoredText( at( 11 ), px, py, state.greeting );
-					authoredText(
-						at( 14 ),
-						px,
-						py,
-						hudCopy( presentation.status )
-					);
-					if ( owner ) {
-						authoredLabeledButton(
-							at( 4 ),
-							px,
-							py,
-							"stall-trading",
-							hudCopy( presentation.toggle )
-						);
-						authoredButton(
-							at( 5 ),
-							px,
-							py,
-							"stall-change-title",
-							hudCopy( "UIIT_STT_INSERT_STALL_NAME" ),
-							state.open
-						);
-						authoredButton( at( 6 ), px, py, "stall-change-greeting", hudCopy( "UIIT_STT_STALL" ) );
-					}
-					const display = at( 12 ).rect;
-					for ( let slot = 0; slot < STALL_SLOTS; slot++ ) {
-						const ox = px + display[0] + STALL_CELL_INSET + (slot % 2) * STALL_CELL_PITCH_X,
-							oy = py + display[1] + STALL_CELL_INSET + Math.floor( slot / 2 ) * STALL_CELL_PITCH_Y,
-							offer = state.offers.find( row => row.slot === slot ),
-							r = authoredRect( part( 1 ), ox, oy );
-						const background = offer ? STALL_SLOT_IMAGES.occupied : STALL_SLOT_IMAGES.empty;
-						paths.push( background );
-						const backgroundSize = resources.size( background );
-						if ( backgroundSize ) image( [ ox, oy, backgroundSize[0], backgroundSize[1] ], background );
-						// CIFStallSlot (5A2FED..5A3052) is the whole cell: 0x5A14C0
-						// accepts a drop anywhere on its ifstallslot.txt window and
-						// 5A11C0 reads the index from it, not only the 32x32 icon.
-						const cellRect: UiRect = backgroundSize ? [ ox, oy, backgroundSize[0], backgroundSize[1] ] : r;
-						nativePage( cell, ox, oy, [ 2, 3, 4, 5 ] );
-						const icon = offer ? iconPath( offer.item.icon ) : null;
-						if ( offer && icon ) {
-							image( r, icon, [ 1, 1, 1, presentation.slotAlpha ] );
-							itemEffects( "stall-slot:" + slot, offer.item, r );
-							itemCount( offer.item, r );
-						}
-						if ( offer ) {
-							authoredText( part( 2 ), ox, oy, offer.item.name ?? "" );
-							authoredText( part( 3 ), ox, oy, `${offer.quantity} ${hudCopy( "UIIT_STT_UNIT" )}` );
-							const price = moneyPresentation( String( offer.price ) );
-							authoredText(
-								{ ...part( 4 ), color: price.color },
-								ox,
-								oy,
-								`${price.text} ${hudCopy( "UIIT_STT_GOLD" )}`
-							);
-						}
-						controls.push( {
-							id: "stall-slot:" + slot,
-							label: offer?.item.name ?? "Stall slot " + slot,
-							rect: cellRect,
-							kind: "button",
-							disabled: !offer && !(owner && !state.open),
-							draggable: owner && !state.open && !!offer,
-							// Item slots move by click-carry: the offer lifts the way a
-							// bag item does, and the bag's release removes it.
-							carry: owner && !state.open && !!offer
-						} );
-						// GDR_STALLSLOT_MODIFY is added after the slot, so it stays
-						// topmost over the cell's top-right corner.
-						if ( offer ) {
-							authoredButton(
-								part( 5 ),
-								ox,
-								oy,
-								"stall-modify:" + slot,
-								hudCopy( "UIIT_STT_TOGGLE_STORE_PRICE_CHANGE" ),
-								!presentation.canModify
-							);
-						}
-					}
-					endWindow( admission, "service:Stall" );
+					stallChatScroll.geometry( drawStallWindow( drawFrame, winDraw, {
+						state,
+						root,
+						page,
+						chat,
+						cell,
+						entities: next.entities,
+						localGid: game?.localGid,
+						character: next.session?.character ?? "",
+						messages: stallHud.messages(),
+						chatOffset: stallChatScroll.offset(),
+						draft: stallHud.chat(),
+						itemSlots,
+						copy: hudCopy,
+						placeMembers: place => {
+							stallMemberScroll.geometry( place );
+							return stallMemberScroll.offset();
+						},
+						edit: ( { node, ox, oy, id, value, maxLength } ) =>
+							partyEdit( node, ox, oy, id, value, maxLength )
+					} ) );
 				}
 				stallWindow();
 				/*
 				================
-				stallNetworkV1696Window
-
-				Port-only, not native (v1.696 interface, #5118): draw the later network layout.
-				================
-				*/
-				function stallNetworkV1696Window( state: StallState, later: ResLayout ) {
-					const network = state.network, draft = stallHud.network(), roots = stallCategories.roots();
-					const large = roots?.[draft.large], medium = large?.children[draft.medium];
-					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
-					const rows = order.slice( 0, STALL_NETWORK_PAGE_ROWS ).map( index => {
-						const row = network.rows[index]!, price = moneyPresentation( String( row.price ) );
-						return {
-							index,
-							number: String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 ),
-							level: String( stallListingLevel( row ) || "" ),
-							name: row.item.name ?? "",
-							quantity: String( row.quantity ),
-							price: price.text,
-							color: price.color,
-							selected: draft.row === index
-						};
-					} );
-					// The window's size is its CNIFMainFrame root (stallnetwork.2dt 150, 662x561).
-					const admission = beginWindow(), [, , width, height] = later.root.rect;
-					const [px, py] = windowOrigin( "Stall network", [
-						Math.max( 0, (w - width) / 2 ),
-						Math.max( 0, (h - height) / 2 ),
-						width,
-						height
-					] );
-					blocks.push( [ px, py, width, height ] );
-					const places = stallNetworkV1696.view( later ).draw( drawFrame, {
-						x: px,
-						y: py,
-						copy: hudCopy,
-						rows,
-						pages: network.pages,
-						gold: moneyPresentation( String( game?.progression?.gold ?? 0 ) ).text,
-						searchDisabled: !medium || !stallHud.searchReady( uiNow ),
-						buyDisabled: draft.row < 0 || network.buying !== null
-					} );
-					closeButton( px + width - 19, py + 2, "stall-net-close" );
-					const combos = stallNetworkCombos( draft, roots, hudCopy );
-					combos.forEach( ( combo, i ) => {
-						comboBox(
-							places.combos[i]!,
-							"stall-net-combo:" + combo.id,
-							hudCopy( STALL_V1696_COMBO_LABELS[i]! ),
-							combo.value,
-							combo.disabled
-						);
-					} );
-					rows.forEach( ( row, i ) => {
-						const item = network.rows[row.index]!.item, r = places.icons[i]!, icon = iconPath( item.icon );
-						if ( icon ) {
-							image( r, icon );
-							itemEffects( "stall-net-item:" + row.index, item, r );
-							itemCount( item, r );
-						}
-						controls.push( {
-							id: "stall-net-item:" + row.index,
-							label: item.name ?? "",
-							rect: r,
-							kind: "button"
-						} );
-					} );
-					if ( network.pages > 0 ) {
-						pageManager( places.page, 0, 0, network.page, network.pages, "stall-net-page:" );
-					}
-					const open = combos.findIndex( combo => combo.id === draft.combo && !combo.disabled );
-					if ( open >= 0 ) {
-						stallComboRange = drawComboPopupList( drawFrame, {
-							anchor: places.combos[open]!,
-							entries: combos[open]!.entries,
-							rows: STALL_COMBO_ROWS,
-							first: draft.comboFirst,
-							prefix: "stall-net",
-							lineHeight: text.height()
-						} );
-					}
-					endWindow( admission, "service:Stall network" );
-				}
-				/*
-				================
 				stallNetworkWindow
-
-				CIFStallNetwork (ginterface GDR_STALL_NETWORK, resinfo\ifstallnetwork
-				.txt): the category combos (41..43) and search button (51), fifteen
-				ifstallnetworkslot result rows (100..114) under the sort buttons
-				(60..64), the page manager (80), the carried gold (55) and the
-				purchase button (50).
 				================
 				*/
 				function stallNetworkWindow() {
-					const state = game?.stall,
-						root = hudData?.root.GDR_STALL_NETWORK,
-						page = hudData?.windows.ifstallnetwork,
-						cell = hudData?.windows.ifstallnetworkslot;
-					if ( !state?.network.open || !root || !page || !cell ) return;
+					const network = game?.stall?.network, root = hudData?.root.GDR_STALL_NETWORK;
+					const { ifstallnetwork: page, ifstallnetworkslot: cell, ifpagemanager } = hudData?.windows ?? {};
+					if ( !network?.open || !root || !page || !cell ) return;
+					const view: StallNetworkView = {
+						network,
+						draft: stallHud.network(),
+						roots: stallCategories.roots(),
+						searchReady: stallHud.searchReady( uiNow ),
+						gold: game?.progression?.gold ?? 0,
+						pageManager: ifpagemanager,
+						itemSlots,
+						lineHeight: text.height(),
+						copy: hudCopy
+					};
 					// Port-only, not native (v1.696 interface, #5118): draw the later stall network when loaded.
-					const later = v1696Resources.resUiWindow( "stallnetwork" );
-					if ( later ) {
-						stallNetworkV1696Window( state, later );
-						return;
-					}
-					const network = state.network,
-						draft = stallHud.network(),
-						roots = stallCategories.roots(),
-						large = roots?.[draft.large],
-						medium = large?.children[draft.medium],
-						admission = beginWindow(),
-						[px, py] = windowOrigin( "Stall network", [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!;
-					nativeFrame( root, px, py, hudCopy( root.text ), "stall-net-close" );
-					const rowIds = Array.from( { length: STALL_NETWORK_PAGE_ROWS }, ( _, i ) => 100 + i );
-					nativePage( page, px, py, [
-						41,
-						42,
-						43,
-						44,
-						45,
-						46,
-						47,
-						50,
-						51,
-						52,
-						53,
-						55,
-						60,
-						61,
-						62,
-						63,
-						64,
-						65,
-						80,
-						...rowIds
-					] );
-					for ( const id of [ 44, 45, 46, 47, 52, 53 ] ) {
-						authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
-					}
-					const combos = stallNetworkCombos( draft, roots, hudCopy );
-					for ( const combo of combos ) {
-						comboBox(
-							authoredRect( at( combo.id ), px, py ),
-							"stall-net-combo:" + combo.id,
-							hudCopy( at( combo.id - 41 + 44 ).text ),
-							combo.value,
-							combo.disabled
-						);
-					}
-					authoredLabeledButton(
-						at( 51 ),
-						px,
-						py,
-						"stall-net-search",
-						hudCopy( at( 51 ).text ),
-						!medium || !stallHud.searchReady( uiNow )
-					);
-					const sorts: readonly [number, StallNetworkSort][] = [
-						[ 60, "number" ],
-						[ 61, "name" ],
-						[ 62, "quantity" ],
-						[ 63, "level" ],
-						[ 64, "price" ]
-					];
-					for ( const [id, sort] of sorts ) {
-						authoredLabeledButton( at( id ), px, py, "stall-net-sort:" + sort, hudCopy( at( id ).text ) );
-					}
-					// The Item column head (65) is a CIFStatic with header art
-					// (gil_subj_button05) created with the sort buttons in the
-					// StallSearchResult section, after the Create section's result
-					// tile (BG_01), so it paints over that tile like the buttons.
-					nativePage( { [at( 65 ).name]: at( 65 ) }, px, py );
-					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
-					for ( let i = 0; i < rowIds.length; i++ ) {
-						const index = order[i], row = index === undefined ? undefined : network.rows[index];
-						const [ox, oy] = authoredRect( at( rowIds[i]! ), px, py );
-						nativePage( cell, ox, oy, [ 11, 12, 13, 14, 15, 16 ] );
-						if ( !row || index === undefined ) continue;
-						const r = authoredRect( part( 12 ), ox, oy ), icon = iconPath( row.item.icon );
-						if ( icon ) {
-							image( r, icon );
-							itemEffects( "stall-net-item:" + index, row.item, r );
-							itemCount( row.item, r );
-						}
-						authoredText(
-							part( 11 ),
-							ox,
-							oy,
-							String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 )
-						);
-						authoredText( part( 13 ), ox, oy, row.item.name ?? "" );
-						authoredText( part( 14 ), ox, oy, String( row.quantity ) );
-						authoredText( part( 15 ), ox, oy, String( stallListingLevel( row ) || "" ) );
-						// 5AF9B0: the price grouped by thousands in UI_GetMoneyAmountColor's tier.
-						const price = moneyPresentation( String( row.price ) );
-						authoredText( { ...part( 16 ), color: price.color }, ox, oy, price.text );
-						controls.push( {
-							id: "stall-net-row:" + index,
-							label: row.item.name ?? "Stall network row " + index,
-							rect: authoredRect( at( rowIds[i]! ), px, py ),
-							kind: "button",
-							selected: draft.row === index
-						} );
-						// The slot over the row, so hovering the icon shows its help.
-						controls.push( {
-							id: "stall-net-item:" + index,
-							label: row.item.name ?? "",
-							rect: r,
-							kind: "button"
-						} );
-					}
-					// The page manager (80), hidden until the first result arrives
-					// (5ABE6E hides it; the 0xB6F9 answer shows it at its page).
-					if ( network.pages > 0 ) {
-						pageManager( at( 80 ).rect, px, py, network.page, network.pages, "stall-net-page:" );
-					}
-					// 5A64D0: "%s %s", the carried gold grouped by thousands, then UIIT_STT_GOLD.
-					authoredText(
-						at( 55 ),
-						px,
-						py,
-						`${moneyPresentation( String( game?.progression?.gold ?? 0 ) ).text} ${
-							hudCopy( "UIIT_STT_GOLD" )
-						}`
-					);
-					authoredLabeledButton(
-						at( 50 ),
-						px,
-						py,
-						"stall-net-buy",
-						hudCopy( at( 50 ).text ),
-						draft.row < 0 || network.buying !== null
-					);
-					const open = combos.find( combo => combo.id === draft.combo && !combo.disabled );
-					if ( open ) {
-						// The twelve visible rows CIFStallNetwork_OnCreate sets on each combo.
-						stallComboRange = drawComboPopupList( drawFrame, {
-							anchor: authoredRect( at( open.id ), px, py ),
-							entries: open.entries,
-							rows: STALL_COMBO_ROWS,
-							first: draft.comboFirst,
-							prefix: "stall-net",
-							lineHeight: text.height()
-						} );
-					}
-					endWindow( admission, "service:Stall network" );
+					const layout = v1696Resources.resUiWindow( "stallnetwork" );
+					stallComboRange = (layout ?
+						drawLaterStallNetworkWindow( drawFrame, winDraw, view, { layout, views: stallNetworkV1696 } ) :
+						drawStallNetworkWindow( drawFrame, winDraw, view, { root, page, cell } )) ?? stallComboRange;
 				}
 				stallNetworkWindow();
 				/*

@@ -137,6 +137,7 @@ issue is in the audit table.
 | Page arrows | `ifcosinventory` | `nativeSpin`; up and down arrows are `verticalSpinChrome` |
 | Slider | `ifchatoptionboard` | A control of kind `range` over the drawn track |
 | Scrollbar | `ifchatmodule` | `chatScrollbar` |
+| Page numbers | `ifpagemanager` | `drawPageManager` in `hud/page-manager.ts`: brackets, groups of four and both arrows |
 | Item grid | `ifaction` | `latticeCells`, then `nativeItem`, `itemEffects` and `itemCount` from `runtime/ui/frame/item-slot.ts` |
 | Item grid of a port-only window | `ifstorageroom` | `itemCell` and `drawItemCell`, then `nativeItem`; `drawMessageTile` for the body (`runtime/ui/hud/item-box.ts`) |
 | Slot of a skill an item lends (Spirit strip, socket column) | `ifequipskillslotwnd` | `drawLentSkillPlate`, then `drawLentSkill` from `runtime/ui/hud/lent-skill-slot.ts` |
