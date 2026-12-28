@@ -33,6 +33,7 @@ import {
 	stageSocketItem
 } from "@/engine/foundation/ui/socket-staging";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
 import { drawButton, drawImage, drawPanel, drawQuestion, drawWords, placed } from "./alchemy-parts";
 
 const INTERFACE = "Media/interface/";
@@ -84,7 +85,7 @@ const NOT_MADE_TEXT = "UIIT_STT_SOCKET_BUTTON_SOCKET_MAKE";
 ================
 SocketPageInput
 
-Item draws one item slot by the window's shared rule; nowMs is the
+Paint draws the item slot from the shared slot state; nowMs is the
 simulation clock the request was stamped with.
 ================
 */
@@ -95,9 +96,8 @@ export interface SocketPageInput {
 	readonly inventory: readonly InventoryItem[];
 	readonly state: SocketAlchemyState;
 	readonly copy: ( key: string ) => string;
-	readonly item: (
-		spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; }
-	) => void;
+	readonly paint: Pick<ItemCellPaint, "nativeItem">;
+	readonly itemSlots: HudItemSlotContext;
 	readonly iconPath: ( icon: string | undefined ) => string | null;
 }
 
@@ -345,7 +345,7 @@ export function createSocketPage() {
 			const slot = placed( ITEM_RECT, input.px, input.py );
 			drawPanel( frame, placed( PAGE_RECT, input.px, input.py ) );
 			drawImage( frame, slot, ITEM_FRAME );
-			input.item( {
+			input.paint.nativeItem( frame, input.itemSlots, {
 				id: target ? ITEM_ID + target.slot : NO_ITEM_ID,
 				item: target,
 				r: [ slot[0] + ICON_INSET, slot[1] + ICON_INSET, ICON_SIZE, ICON_SIZE ],

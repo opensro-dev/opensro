@@ -122,7 +122,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/magic-option-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "itemSlot", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "nativeItem", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/magic-option-window.ts",
@@ -162,7 +162,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "authoredChrome", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "itemSlot", "quantityEdit"]
+			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "authoredChrome", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "quantityEdit"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
@@ -607,7 +607,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "itemSlot", "nativeSpin", "authoredButton", "authoredText", "hudCopy", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "nativeSpin", "authoredButton", "authoredText", "hudCopy", "endWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/whole-chat-window.ts",

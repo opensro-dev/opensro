@@ -11,7 +11,7 @@ owns the bound slots and the count, and takes the clicks.
 
 ===========================================================================
 */
-import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
+import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { AlchemyMode } from "@/engine/contracts/item-process";
 import type { UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -27,6 +27,7 @@ import type { createIconPaths } from "@/engine/foundation/ui/icon";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawQuestion, drawTabs } from "./alchemy-parts";
+import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
 import type { createSocketPage } from "./socket-page";
 
 const PANEL = "Alchemy";
@@ -63,7 +64,7 @@ AlchemyPaint
 An authored window that also adds light: the reinforcement's effect sheets.
 ================
 */
-export interface AlchemyPaint extends AuthoredControlPaint {
+export interface AlchemyPaint extends AuthoredControlPaint, Pick<ItemCellPaint, "nativeItem"> {
 	additiveImage( frame: UiAuthoredFrame, spec: { r: UiRect; path: string; uv: UiRect; } ): void;
 }
 
@@ -73,8 +74,8 @@ AlchemyView
 
 One frame of the window. slots are the bag slots bound to the page, fusing
 whether a reinforcement runs, effect the last result's sheet with its start
-on clock, and now the simulation's time. itemSlot and quantityEdit draw what
-ui.ts keeps the state of: a slot and the count's editor.
+on clock, and now the simulation's time. itemSlots is the state every item
+slot shares; quantityEdit draws the count's editor, which ui.ts keeps.
 ================
 */
 export interface AlchemyView {
@@ -89,9 +90,7 @@ export interface AlchemyView {
 	readonly confirmDismantle: boolean;
 	readonly socketPage: ReturnType<typeof createSocketPage>;
 	readonly iconPath: ReturnType<typeof createIconPaths>;
-	readonly itemSlot: (
-		spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; }
-	) => void;
+	readonly itemSlots: HudItemSlotContext;
 	readonly quantityEdit: ( node: AuthoredControl, ox: number, oy: number, maxLength: number ) => void;
 }
 
@@ -258,7 +257,7 @@ function drawSlots( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyVie
 	for ( const [i, node] of nodes.entries() ) {
 		const slot = view.slots[i], closed = i >= capacity, r = authoredRect( node, page.px, page.top );
 		if ( closed ) draw.image( frame, { r, path: CLOSED_SLOT } );
-		view.itemSlot( {
+		draw.nativeItem( frame, view.itemSlots, {
 			id: slot === undefined ? "alchemy-empty:" + i : "alchemy-slot:" + slot,
 			item: view.game?.inventory.find( row => row.slot === slot ),
 			r,
@@ -370,7 +369,8 @@ export function drawAlchemyWindow( frame: UiAuthoredFrame, draw: AlchemyPaint, v
 			inventory: game?.inventory ?? [],
 			state: sockets,
 			copy: frame.copy,
-			item: view.itemSlot,
+			paint: draw,
+			itemSlots: view.itemSlots,
 			iconPath: view.iconPath
 		} );
 	}

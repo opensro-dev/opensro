@@ -25,8 +25,6 @@ const NATIVE_TRADE_GOLD_MAX = 0xffffffffn;
 const NATIVE_GOLD_DROP_MAX = 100000000n;
 // GDR_COS_INFO_NAME_BTN in ifcosinfo.txt: the pet's Name button.
 const COS_INFO_NAME_BUTTON = 26;
-// The Friends list (iffriend.txt id 30, 328 x 256): eleven 23-pixel
-// gil_bar02 rows and a scrollbar between its 16-pixel arrows.
 // The speech board's wrap width over a speaker.
 const SPEECH_BOARD_WIDTH = 200;
 // Port-only, not native (v1.696 interface, #5118): the community window's
@@ -103,19 +101,7 @@ import {
 } from "@/engine/foundation/gameplay/spirit-skills";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
 import { FRIEND_NAME_LIMIT, friendAddPrefill } from "@/engine/foundation/gameplay/friends";
-import {
-	GROUP_LETTER_GUILD,
-	GROUP_LETTER_UNION,
-	LETTER_BODY_LIMIT,
-	LETTER_MAILBOX_LIMIT,
-	LETTER_RECEIVER_LIMIT,
-	clampLetterText,
-	groupLetterSend,
-	letterSend,
-	letterTime,
-	letterTimeKey,
-	type LetterRow
-} from "@/engine/foundation/gameplay/letters";
+import { LETTER_MAILBOX_LIMIT } from "@/engine/foundation/gameplay/letters";
 import {
 	companionItemTargetCommand,
 	armsItemTargetCursor,
@@ -318,7 +304,6 @@ import {
 	V1696_GUILD_VISIBLE_ROWS
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
-import { COMMUNITY_COUNT_IDS, communityCount } from "./hud/community-count";
 import { drawCompactCommunityPage } from "./hud/community-compact-page";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
@@ -337,8 +322,7 @@ import {
 	V1696_BLOCK_SCROLL_TRACK,
 	V1696_BLOCK_VISIBLE_ROWS,
 	V1696_FRIEND_SCROLL_TRACK,
-	V1696_FRIEND_VISIBLE_ROWS,
-	V1696_MAIL_VISIBLE_ROWS
+	V1696_FRIEND_VISIBLE_ROWS
 } from "./hud/v1696-community-window";
 import { createCosHud } from "./hud/cos-hud";
 import { drawCosPanel } from "./hud/cos-panel";
@@ -369,8 +353,6 @@ import {
 	compactHudLayout,
 	compactWindowDrag,
 	compactCloseControl,
-	DESKTOP_WIDTH,
-	UNDERBAR_HEIGHT,
 	UNDERBAR_WIDTH
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
@@ -385,7 +367,6 @@ import { drawExperimentalWindow, type ExperimentalPaint } from "./hud/experiment
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
 import { drawContainerSort, INVENTORY_SORT_ID, createStorageTakeAllHud } from "./hud/storage-take-all-hud";
-import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
 import { createChangelogHud } from "./hud/changelog-hud";
@@ -424,14 +405,7 @@ import {
 	BATTLE_ARENA_COPY,
 	battleArenaCopy
 } from "@/engine/foundation/gameplay/battle-arena";
-import {
-	STYRIA_HEIGHT,
-	STYRIA_STRIP_HEIGHT,
-	STYRIA_STRIP_WIDTH,
-	STYRIA_WIDTH,
-	styriaStripOps,
-	styriaView
-} from "./hud/styria-view";
+import { STYRIA_HEIGHT, STYRIA_STRIP_WIDTH, STYRIA_WIDTH, styriaStripOps, styriaView } from "./hud/styria-view";
 import { styriaConversationChoices } from "@/engine/foundation/ui/styria";
 import { EVENT_CALENDAR_HEIGHT, EVENT_CALENDAR_WIDTH, eventCalendarView } from "./hud/event-calendar-view";
 import { createNoteList, drawChangelog } from "./hud/changelog-view";
@@ -664,7 +638,6 @@ import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
-import type { UniqueStatusFlip, UniqueStatusTab } from "@/engine/foundation/gameplay/unique-status";
 import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import { fortressOrderQuestion } from "@/engine/foundation/ui/fortress-order-question";
 import {
@@ -740,7 +713,6 @@ import {
 import {
 	COS_CLASS_ATTACK,
 	COS_CLASS_GUILD,
-	COS_CLASS_PICKUP,
 	COS_CLASS_TRANSPORT,
 	COS_COMMAND_ATTACK,
 	COS_COMMAND_CANCEL,
@@ -765,11 +737,7 @@ import {
 	HUD_TOOLS_HEIGHT
 } from "@/engine/foundation/ui/cos-command";
 import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
-import {
-	QUEST_REWARD_HONOR_KEY,
-	questObjectivePresentation,
-	offeredReward
-} from "@/engine/foundation/ui/quest-presentation";
+import { QUEST_REWARD_HONOR_KEY, offeredReward } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget } from "@/engine/foundation/ui/quest-list";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -819,7 +787,6 @@ import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
-import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { type BoardOp, windowOpPictures } from "@/engine/foundation/ui/window-ops";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
@@ -859,14 +826,6 @@ import {
 	type InputOptions
 } from "@/engine/foundation/ui/input-options";
 import { sightLineKey, sightMode, type SightMode } from "@/engine/foundation/rendering/camera-options";
-import {
-	GRAPHIC_OPTION_CHARACTERS,
-	GRAPHIC_OPTION_GROUND,
-	GRAPHIC_OPTION_LEVEL_OF_DETAIL,
-	GRAPHIC_OPTION_MAP_OBJECTS,
-	GRAPHIC_OPTION_SKY,
-	GRAPHIC_OPTION_WIRE_FRAME
-} from "@/engine/foundation/rendering/graphic-options";
 import {
 	initialAudioOptions,
 	defaultAudioOptions,
@@ -917,7 +876,7 @@ import {
 } from "@/engine/foundation/gameplay/game-options";
 import { autoPotionEntry } from "@/engine/foundation/gameplay/auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
-import { textBoardLines, textBoxLines, textLines } from "@/engine/foundation/ui/text-lines";
+import { textBoxLines, textLines } from "@/engine/foundation/ui/text-lines";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
 import { PET_NAME_MAX, petNameError } from "@/engine/foundation/gameplay/pet-name";
 import { createSpeech } from "./hud/speech";
@@ -944,7 +903,6 @@ import type { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
-import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
@@ -987,12 +945,16 @@ import {
 import { createLocalization } from "./localization/localization";
 import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
-import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
 import * as frameDraw from "./frame/frame";
 import { createStepDraw } from "./frame/step-draw";
 import { drawOpsWindow } from "./frame/ops-window";
-import { createHudView, ACTIVATION_NONE, ACTIVATION_CLEAN } from "./hud/hud-view";
-import type { HudActivation } from "./hud/hud-view";
+import {
+	ACTIVATION_CLEAN,
+	ACTIVATION_NONE,
+	createHudView,
+	type HudActivation,
+	type ItemCellPaint
+} from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
 import { createQuickbarKeysHud } from "./hud/quickbar-keys-hud";
 import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
@@ -1035,7 +997,6 @@ import {
 } from "@/engine/foundation/ui/authored-layout";
 import {
 	partyProposalAssets,
-	partyProposalLayout,
 	guildProposalLayout,
 	guildQuestionLayout,
 	GUILD_MESSAGE_LINE,
@@ -1047,82 +1008,9 @@ import {
 	MESSAGE_TILE,
 	PARTY_OPTION
 } from "@/engine/foundation/ui/party-proposal";
-import {
-	cameraWaypointSaveText,
-	createCameraWaypointStore,
-	loadCameraDataKeyframes,
-	resetCameraWaypoints
-} from "@/engine/foundation/ui/camera-waypoints";
-import {
-	commandFloat,
-	commandInteger,
-	DEBUG_COMMAND_CAMERA_SPEED,
-	DEBUG_COMMAND_CLEAR,
-	DEBUG_COMMAND_COLON,
-	DEBUG_COMMAND_COLON_OFF,
-	DEBUG_COMMAND_CURSOR,
-	DEBUG_COMMAND_DAY,
-	DEBUG_COMMAND_DEBUG,
-	DEBUG_COMMAND_EQUIP,
-	DEBUG_COMMAND_FAST,
-	DEBUG_COMMAND_FRAME,
-	DEBUG_COMMAND_FREE_CAMERA,
-	DEBUG_COMMAND_GET_POSITION,
-	DEBUG_COMMAND_HIDE_ME,
-	DEBUG_COMMAND_ID,
-	DEBUG_COMMAND_ITEM,
-	DEBUG_COMMAND_MAKE_OBJECT,
-	DEBUG_COMMAND_MESSAGE_CLEAR,
-	DEBUG_COMMAND_NIGHT,
-	DEBUG_COMMAND_NULL,
-	DEBUG_COMMAND_PLAYER_COUNT,
-	DEBUG_COMMAND_POSITION,
-	DEBUG_COMMAND_POWER,
-	DEBUG_COMMAND_RAIN,
-	DEBUG_COMMAND_SHOW_ME,
-	DEBUG_COMMAND_SNOW,
-	DEBUG_COMMAND_SOUND,
-	DEBUG_COMMAND_TIME_MINUS,
-	DEBUG_COMMAND_TIME_OFF,
-	DEBUG_COMMAND_TIME_ON,
-	DEBUG_COMMAND_TIME_PLUS,
-	DEBUG_COMMAND_TIME_SET,
-	DEBUG_COMMAND_UI_OFF,
-	DEBUG_COMMAND_UI_ON,
-	DEBUG_COMMAND_WAYPOINT_CLEAR,
-	DEBUG_COMMAND_WAYPOINT_GO,
-	DEBUG_COMMAND_WAYPOINT_POP,
-	DEBUG_COMMAND_WAYPOINT_SAVE,
-	DEBUG_COMMAND_WAYPOINT_STOP,
-	DEBUG_COMMAND_ZOOM,
-	DEBUG_COMMAND_WIRE_FRAME,
-	DEBUG_COMMAND_GROUND,
-	DEBUG_COMMAND_SKY,
-	DEBUG_COMMAND_MAP_OBJECTS,
-	DEBUG_COMMAND_CHARACTERS,
-	DEBUG_COMMAND_LEVEL_OF_DETAIL,
-	DEBUG_COMMAND_SET_FIELD_OF_VIEW,
-	DEBUG_COMMAND_SET_SPEED,
-	debugCameraSpeedValue,
-	debugCommand,
-	debugFastSpeedValue,
-	debugFieldOfView,
-	debugPosition,
-	debugSetSpeedValue,
-	type DebugCommand
-} from "@/engine/foundation/ui/debug-commands";
-import {
-	createDebugClock,
-	DEBUG_CLOCK_STEP_MINUTES,
-	debugClockHold,
-	debugClockNoteSeed,
-	debugClockResume,
-	debugClockSeed,
-	debugClockSetFraction,
-	debugClockSetHours,
-	debugClockStep,
-	type DebugClock
-} from "@/engine/foundation/gameplay/debug-clock";
+import { loadCameraDataKeyframes } from "@/engine/foundation/ui/camera-waypoints";
+import { debugCommand } from "@/engine/foundation/ui/debug-commands";
+import { debugClockNoteSeed, debugClockSeed } from "@/engine/foundation/gameplay/debug-clock";
 import { messageBox } from "@/engine/foundation/ui/message-box";
 import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
 import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
@@ -1155,7 +1043,6 @@ import {
 import { drawPartyRecallWindow } from "./hud/party-recall-window";
 import { createLetterHud, LETTER_BODY_EDIT } from "./hud/letter-hud";
 import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
-import type { SocialState } from "@/engine/foundation/gameplay/social";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import {
@@ -1555,6 +1442,7 @@ type WindowPaints =
 	& SkillsPaint
 	& OptionPaint
 	& MapWindowPaint
+	& ItemCellPaint
 	& WindowOpsPaint;
 
 /*
@@ -2791,6 +2679,8 @@ export function createUi( ports: UiPorts ) {
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
 		nativeSpin: ( frame, spec ) => frameDraw.nativeSpin( frame, spec ),
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec ),
+		nativeItem: ( frame, slots, spec ) => frameDraw.nativeItem( frame, slots, spec ),
+		itemCount: ( frame, slots, spec ) => frameDraw.itemCount( frame, slots, spec ),
 		paintWindowOps: ( frame, ops ) => frameDraw.paintWindowOps( frame, ops )
 	};
 	const targetWindowHud = createTargetWindowHud( {
@@ -15720,7 +15610,7 @@ Only the original modal policy retires controls outside the question.
 						confirmDismantle: alchemyConfirmDismantle,
 						socketPage,
 						iconPath,
-						itemSlot: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
+						itemSlots,
 						quantityEdit: ( node, ox, oy, maxLength ) =>
 							partyEdit( node, ox, oy, "alchemy-quantity", alchemyQuantity, maxLength )
 					} );
@@ -15732,7 +15622,7 @@ Only the original modal policy retires controls outside the question.
 						closeId: panelCloseId( "Storage" ),
 						game,
 						page: storagePanel.page( game?.storage?.capacity ?? 0 ),
-						itemSlot: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec )
+						itemSlots
 					} );
 				}
 				if ( panel === FORTRESS_SCHEDULE_PANEL && fortressScheduleHud.isOpen() ) {
@@ -16003,7 +15893,7 @@ Only the original modal policy retires controls outside the question.
 						choice: magicOptionHud.state(),
 						rows: MAGIC_OPTION_LIST_ROWS,
 						pending: !!game?.inventoryPending,
-						itemSlot: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec )
+						itemSlots
 					} );
 				}
 				const skin = skinHud.state();
@@ -16801,8 +16691,7 @@ Only the original modal policy retires controls outside the question.
 						bagPage: gachaHud.bag,
 						prizeName: symbol => localization.text( symbol, symbol ?? "" ),
 						iconPath,
-						item: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
-						itemCount: spec => frameDraw.itemCount( drawFrame, itemSlots, spec )
+						itemSlots
 					} );
 				}
 				const exchangeLater = game?.exchange?.open && interfaceSkin.v1696() ?

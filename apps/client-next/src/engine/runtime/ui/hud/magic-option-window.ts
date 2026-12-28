@@ -25,6 +25,7 @@ import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredWindowPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
 
 // The authored controls: the buttons, the item slot, its count line, the
 // scroll manager's area and the first of the five option rows.
@@ -43,14 +44,16 @@ const ROW_INSET = 8;
 // above and below the track.
 const SCROLL_WIDTH = 16, SCROLL_TOP = 16, SCROLL_ENDS = 48;
 
+type MagicOptionPaint = AuthoredWindowPaint & Pick<ItemCellPaint, "nativeItem">;
+
 /*
 ================
 MagicOptionView
 
 One frame of the window. panel names its placement, rows is how many
 options the list shows, choice the picked option and the first shown row,
-pending that an item use is waiting. itemSlot draws the item: ui.ts owns
-the slot's state.
+pending that an item use is waiting. itemSlots is the state every item slot
+shares.
 ================
 */
 interface MagicOptionView {
@@ -60,9 +63,7 @@ interface MagicOptionView {
 	readonly choice: { readonly codename: string | null; readonly top: number; };
 	readonly rows: number;
 	readonly pending: boolean;
-	readonly itemSlot: (
-		spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; }
-	) => void;
+	readonly itemSlots: HudItemSlotContext;
 }
 
 /*
@@ -203,7 +204,7 @@ The frame's close and the authored Cancel are separate native controls
 with one action.
 ================
 */
-export function drawMagicOptionWindow( frame: UiAuthoredFrame, draw: AuthoredWindowPaint, view: MagicOptionView ) {
+export function drawMagicOptionWindow( frame: UiAuthoredFrame, draw: MagicOptionPaint, view: MagicOptionView ) {
 	const layout = frame.hud?.windows.ifgrantmagicattributewnd, root = frame.hud?.root.GDR_GRANT_MAGIC_ATTRIBUTE;
 	if ( !layout || !root ) return;
 	const [, , width, height] = root.rect, nodes = Object.values( layout ), item = view.item;
@@ -221,7 +222,10 @@ export function drawMagicOptionWindow( frame: UiAuthoredFrame, draw: AuthoredWin
 	const caption = frame.copy( root.text );
 	draw.nativeFrame( frame, { node: root, px: ox, py: oy, caption, closeId: "magic-option-close" } );
 	draw.nativePage( frame, { layout, px: ox, py: oy, exclude: LIVE_CONTROLS } );
-	if ( slot ) view.itemSlot( { id: "magic-option-slot", item, r: authoredRect( slot, ox, oy ), disabled: busy } );
+	if ( slot ) {
+		const r = authoredRect( slot, ox, oy );
+		draw.nativeItem( frame, view.itemSlots, { id: "magic-option-slot", item, r, disabled: busy } );
+	}
 	drawCount( page, item );
 	drawOptions( page, view, busy );
 	labeledButton( page, CONFIRM_NODE, "magic-option-confirm", busy || !item || !view.choice.codename );

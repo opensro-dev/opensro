@@ -7,7 +7,7 @@ hud-view.ts - per-frame values lent to HUD owners
 */
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { UiRect, UiView } from "@/engine/contracts/ui";
-import type { InventorySortContainer } from "@/engine/contracts/gameplay";
+import type { InventoryItem, InventorySortContainer } from "@/engine/contracts/gameplay";
 import type { UiPanel } from "@/engine/foundation/ui/panels";
 import type { HudData } from "../frame/frame-contract";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
@@ -47,6 +47,26 @@ export interface HudItemSlotContext {
 	touchInspect(): boolean;
 	markEffect(): void;
 	warningShown(): void;
+}
+
+/*
+================
+ItemCellPaint
+
+An item slot and its stack count, drawn with the frame's shared slot state.
+================
+*/
+export interface ItemCellPaint {
+	nativeItem(
+		frame: UiAuthoredFrame,
+		slots: HudItemSlotContext,
+		spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; }
+	): void;
+	itemCount(
+		frame: UiAuthoredFrame,
+		slots: HudItemSlotContext,
+		spec: { item: { readonly quantity: number; }; r: UiRect; }
+	): void;
 }
 
 /*
