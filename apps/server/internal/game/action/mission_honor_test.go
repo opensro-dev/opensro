@@ -176,6 +176,47 @@ func TestWinterExchangeNamesTheReachedLimit(t *testing.T) {
 
 /*
 ================
+TestWinterExchangeNamesTheLimitThatCutIt
+
+One exchange worth two awards with room for one: the line tells both the
+honor that came and the limit that kept the rest.
+================
+*/
+func TestWinterExchangeNamesTheLimitThatCutIt(t *testing.T) {
+	seed := testCharacter()
+	seed.MissionInventory = []enterworld.InventoryRow{flakeRow(20, 100)}
+	d := openDoorRuntime(t, t.TempDir(), seed)
+	rt, e := winterExchangeStoreCapped(t, d, map[string]int64{honor.CapTotal: 1})
+	frames, err := rt.ExchangeChristmasSnowflakes(d.character, halloweenSoOkCodename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const line = "So-ok | +1 Honor to F10, daily limit reached | Balance 1 | 0/50 Snowflakes"
+	want := wire.StatusNotificationFrame(line)
+	if len(frames) < 2 || string(frames[len(frames)-2].Payload) != string(want.Payload) {
+		t.Fatalf("missing the line %q", line)
+	}
+	if e.Balance(d.character) != 1 {
+		t.Fatalf("balance %d, want the capped 1", e.Balance(d.character))
+	}
+}
+
+/*
+================
+TestWinterHonorLineFits
+
+Status lines are cut at 100 characters; a large balance still fits.
+================
+*/
+func TestWinterHonorLineFits(t *testing.T) {
+	line := winterHonorLine(honor.WinterReceipt{Granted: 9999, Balance: 9999999999, Progress: 4, Capped: true})
+	if len(line) > 100 {
+		t.Fatalf("%d characters: %q", len(line), line)
+	}
+}
+
+/*
+================
 TestMissionHonorStaysQuietOutsideTheEvent
 
 With the event off a contribution counts nothing and pays nothing.
