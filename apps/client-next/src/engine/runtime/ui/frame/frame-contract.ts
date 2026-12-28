@@ -9,7 +9,7 @@ use; the coordinator owns every provider's lifetime.
 
 ===========================================================================
 */
-import type { WindowOp } from "@/engine/foundation/ui/window-ops";
+import type { WindowOp, WindowScrollbarOp } from "@/engine/foundation/ui/window-ops";
 import type { WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
@@ -289,6 +289,20 @@ export interface WindowOpsPaint extends WindowPaint {
 
 /*
 ================
+ScrolledOpsPaint
+
+What a window painting its own mix of shapes and a scrollbar draws with; its
+end names the window that owns what it covers.
+================
+*/
+export interface ScrolledOpsPaint extends WindowPaint {
+	endWindow( frame: UiFrame, mark: readonly [number, number, number, number], owner?: string ): void;
+	paintWindowOp( frame: UiFrame, op: WindowOp ): void;
+	paintScrollbarOp( frame: UiFrame, op: WindowScrollbarOp ): number;
+}
+
+/*
+================
 WindowButtonPaint
 
 The common window chrome plus a standard action button.
@@ -342,6 +356,22 @@ export interface AuthoredWindowPaint {
 	authoredLabeledButton(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
+	): void;
+}
+
+/*
+================
+MessageBoxPaint
+
+A window in the client's message box (message-box.ts) with authored buttons.
+================
+*/
+export interface MessageBoxPaint
+	extends Pick<AuthoredWindowPaint, "beginWindow" | "endWindow" | "authoredLabeledButton"> {
+	messageChrome(
+		frame: UiFrame,
+		box: { readonly frame: UiRect; readonly background: UiRect; readonly title: UiRect; },
+		caption: string
 	): void;
 }
 

@@ -3113,7 +3113,6 @@
 			"consumer": "src/engine/foundation/ui/world-map-fortress.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
-				"feature",
 				"hudCopy"
 			]
 		},
@@ -5267,7 +5266,42 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
-			"functions": ["createReversePartyV1696Views", "view", "draw"]
+			"functions": ["createReversePartyV1696Views"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/reverse-return-windows.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/reverse-return-windows.ts",
+			"provider": "src/engine/runtime/ui/hud/reverse-return-hud.ts",
+			"functions": ["active", "partyOffered", "confirmEnroll", "party", "user"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/title-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["extentHeight", "run", "quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"functions": ["callback:textLines:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/world-map-fortress.ts",
+			"provider": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"functions": ["feature"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
