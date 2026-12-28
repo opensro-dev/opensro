@@ -146,6 +146,7 @@ issue is in the audit table.
 | Box in front of its own window | `ifmessagebox` | `modalWindow` from `runtime/ui/frame/admission.ts`: name the box and paint it; it keeps clicks from what is behind |
 | Message box with its own rows | `ifmessagebox` | `messageChrome`: images, tile, frame ring and caption from a box layout; then draw the rows |
 | Yes and No question | `MsgBoxINIF` | `drawQuestionBox` from `runtime/ui/hud/question-box.ts` (`questionBox` in `ui.ts`): name the caption, the question (`lines`, `wrapped` text, or a `heading` for the wide box with a plate) and the two answers |
+| Three or more answers | `MsgBoxINIF` (the reverse return box) | `drawChoiceBox` from `runtime/ui/hud/choice-box.ts`: a question, one wide button per choice and the refusal under them. The caller opens and closes the window, or wraps it in `overWorld` in `ui.ts` |
 | Card that explains a trade's sum | - | `drawGoodsReceipt` or `drawCargoReceipt` from `runtime/ui/hud/trade-receipt-card.ts`; the words and sums come from `foundation/ui/trade-receipt.ts` |
 | Box to type one line into | `MsgBoxInsertMsg` | `drawInsertMessage` from `runtime/ui/hud/insert-message-window.ts` (`insertMessage` in `ui.ts`): name the input mode, the prompt, the text and the two buttons |
 

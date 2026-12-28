@@ -15,13 +15,12 @@ the whole screen.
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { UiControl, UiRect } from "@/engine/contracts/ui";
 import { REVERSE_RETURN_LAST_DEATH, REVERSE_RETURN_LAST_RECALL } from "@/engine/foundation/gameplay/count-job";
-import { reverseReturnButton, reverseReturnLayout } from "@/engine/foundation/ui/party-proposal";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import type { MessageBoxPaint, UiAuthoredFrame, UiWindowMark } from "../frame/frame-contract";
+import { type ChoiceBox, drawChoiceBox, drawChoiceLine } from "./choice-box";
 import type { createReversePartyV1696Views } from "./reverse-party-v1696";
 import type { createReverseReturnHud } from "./reverse-return-hud";
 
-const CENTRED = { hAlign: 1, vAlign: 0 } as const;
 // The control prefixes of the two items that raise the box.
 const PREMIUM_BOX = "premium-reverse", SCROLL_BOX = "reverse-scroll";
 const CLOSE_ID = "reverse-window-close";
@@ -58,14 +57,6 @@ export interface ReverseReturnView {
 	readonly laterCopy: ( key: string ) => string;
 }
 
-// A window being drawn: its box and the mark it was opened with.
-interface OpenBox {
-	readonly frame: UiAuthoredFrame;
-	readonly draw: MessageBoxPaint;
-	readonly mark: UiWindowMark;
-	readonly box: ReturnType<typeof reverseReturnLayout>;
-}
-
 /*
 ================
 beginModal
@@ -80,31 +71,24 @@ function beginModal( frame: UiAuthoredFrame, draw: MessageBoxPaint ): UiWindowMa
 
 /*
 ================
-openBox
-================
-*/
-function openBox( frame: UiAuthoredFrame, draw: MessageBoxPaint, rows: number, title: string ): OpenBox {
-	const mark = beginModal( frame, draw ), box = reverseReturnLayout( frame.w, frame.h, rows );
-	draw.messageChrome( frame, box, frame.copy( title ) );
-	return { frame, draw, mark, box };
-}
+drawModal
 
-/*
-================
-rowButton
+A choice box as a modal window. more draws lines of the window's own.
 ================
 */
-function rowButton( { frame, draw }: OpenBox, r: UiRect, id: string, caption: string ) {
-	draw.authoredLabeledButton( frame, { node: reverseReturnButton( r ), ox: 0, oy: 0, id, caption } );
-}
-
-/*
-================
-line
-================
-*/
-function line( { frame }: OpenBox, value: string, r: UiRect ) {
-	frame.quads.push( ...frame.text.quads( value, r, frame.full, frame.white, CENTRED ) );
+function drawModal(
+	frame: UiAuthoredFrame,
+	draw: MessageBoxPaint,
+	{ owner, box, more }: {
+		readonly owner: string;
+		readonly box: ChoiceBox;
+		readonly more?: ( at: ReturnType<typeof drawChoiceBox> ) => void;
+	}
+) {
+	const mark = beginModal( frame, draw );
+	const at = drawChoiceBox( frame, draw, box );
+	more?.( at );
+	draw.endWindow( frame, mark, owner );
 }
 
 /*
@@ -117,19 +101,19 @@ map when it is offered (port-only), the party while another member exists
 empty member window is never offered) and the user window.
 ================
 */
-function choiceRows( { hud, game, mapOffered }: ReverseReturnView, prefix: string ) {
+function choiceRows( { hud, game, mapOffered }: ReverseReturnView, prefix: string, copy: UiAuthoredFrame["copy"] ) {
 	const rows = [
-		{ id: prefix + ":" + REVERSE_RETURN_LAST_RECALL, text: LAST_RETURN_TEXT },
-		{ id: prefix + ":" + REVERSE_RETURN_LAST_DEATH, text: LAST_DEATH_TEXT }
+		{ id: prefix + ":" + REVERSE_RETURN_LAST_RECALL, caption: copy( LAST_RETURN_TEXT ) },
+		{ id: prefix + ":" + REVERSE_RETURN_LAST_DEATH, caption: copy( LAST_DEATH_TEXT ) }
 	];
 	if ( !hud.active() ) return rows;
 	if ( mapOffered ) {
-		rows.push( { id: "reverse-scroll-map", text: "UIIT_CLT_REVERSE_RETRUN_SCROLL_TO_APPOINT_CHANGE" } );
+		rows.push( { id: "reverse-scroll-map", caption: copy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_TO_APPOINT_CHANGE" ) } );
 	}
 	if ( hud.partyOffered( game ) ) {
-		rows.push( { id: "reverse-scroll-party", text: "UIIT_CLT_REVERSE_RETRUN_SCROLL_PARTY_MOVE" } );
+		rows.push( { id: "reverse-scroll-party", caption: copy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ) } );
 	}
-	rows.push( { id: "reverse-scroll-user", text: "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT" } );
+	rows.push( { id: "reverse-scroll-user", caption: copy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT" ) } );
 	return rows;
 }
 
@@ -141,11 +125,15 @@ drawChoice
 ================
 */
 function drawChoice( frame: UiAuthoredFrame, draw: MessageBoxPaint, view: ReverseReturnView, prefix: string ) {
-	const rows = choiceRows( view, prefix ), open = openBox( frame, draw, rows.length, "UIIT_STT_CONFIRM_BOX" );
-	line( open, frame.copy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_REVERSE_PORTAL" ), open.box.question );
-	for ( const [i, row] of rows.entries() ) rowButton( open, open.box.points[i]!, row.id, frame.copy( row.text ) );
-	rowButton( open, open.box.refuse, prefix + "-cancel", frame.copy( CANCEL_TEXT ) );
-	draw.endWindow( frame, open.mark, "premium-reverse-return" );
+	drawModal( frame, draw, {
+		owner: "premium-reverse-return",
+		box: {
+			title: frame.copy( "UIIT_STT_CONFIRM_BOX" ),
+			question: frame.copy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_REVERSE_PORTAL" ),
+			rows: choiceRows( view, prefix, frame.copy ),
+			refuse: { id: prefix + "-cancel", caption: frame.copy( CANCEL_TEXT ) }
+		}
+	} );
 }
 
 /*
@@ -195,17 +183,14 @@ function drawParty( frame: UiAuthoredFrame, draw: MessageBoxPaint, view: Reverse
 		draw.endWindow( frame, mark, "reverse-party" );
 		return;
 	}
-	const open = openBox(
-		frame,
-		draw,
-		Math.max( 1, members.length ),
-		"UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE"
-	);
-	for ( const [i, member] of members.entries() ) {
-		rowButton( open, open.box.points[i]!, "reverse-party:" + member.id, member.name );
-	}
-	rowButton( open, open.box.refuse, CLOSE_ID, frame.copy( CANCEL_TEXT ) );
-	draw.endWindow( frame, open.mark, "reverse-party" );
+	drawModal( frame, draw, {
+		owner: "reverse-party",
+		box: {
+			title: frame.copy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ),
+			rows: members.map( member => ({ id: "reverse-party:" + member.id, caption: member.name }) ),
+			refuse: { id: CLOSE_ID, caption: frame.copy( CANCEL_TEXT ) }
+		}
+	} );
 }
 
 /*
@@ -216,14 +201,14 @@ The user window's words: what saving a location does, or the question
 before it overwrites one.
 ================
 */
-function userQuestion( open: OpenBox, again: boolean ) {
-	const { frame, box } = open, [x, y, width] = box.question;
+function userQuestion( frame: UiAuthoredFrame, question: UiRect, again: boolean ) {
+	const [x, y, width] = question;
 	if ( again ) {
-		line( open, frame.copy( ENROLL_AGAIN_TEXT ), box.question );
+		drawChoiceLine( frame, frame.copy( ENROLL_AGAIN_TEXT ), question );
 		return;
 	}
 	for ( const [i, value] of frame.copy( ENROLL_INTRO_TEXT ).split( "\n" ).entries() ) {
-		line( open, value, [ x, y - INTRO_RISE + i * INTRO_LINE, width, INTRO_LINE ] );
+		drawChoiceLine( frame, value, [ x, y - INTRO_RISE + i * INTRO_LINE, width, INTRO_LINE ] );
 	}
 }
 
@@ -238,22 +223,31 @@ overwrite question and the no-location line.
 ================
 */
 function drawUser( frame: UiAuthoredFrame, draw: MessageBoxPaint, { hud, game }: ReverseReturnView ) {
-	const open = openBox( frame, draw, USER_ROWS, "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" );
-	const enroll = open.box.points[0]!, move = open.box.points[1]!;
-	userQuestion( open, hud.confirmEnroll() );
-	rowButton(
-		open,
-		enroll,
-		"reverse-user-enroll",
-		frame.copy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT_BUTTON" )
-	);
-	if ( game?.reverseUserPoint ) {
-		rowButton( open, move, "reverse-user-move", frame.copy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_MOVE" ) );
-	} else {
-		line( open, frame.copy( "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_INTRODUCTION_1" ), move );
-	}
-	rowButton( open, open.box.refuse, CLOSE_ID, frame.copy( CANCEL_TEXT ) );
-	draw.endWindow( frame, open.mark, "reverse-user" );
+	const saved = !!game?.reverseUserPoint;
+	const enroll = {
+		id: "reverse-user-enroll",
+		caption: frame.copy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT_BUTTON" )
+	};
+	const move = { id: "reverse-user-move", caption: frame.copy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_MOVE" ) };
+	drawModal( frame, draw, {
+		owner: "reverse-user",
+		box: {
+			title: frame.copy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" ),
+			rows: saved ? [ enroll, move ] : [ enroll ],
+			leastRows: USER_ROWS,
+			refuse: { id: CLOSE_ID, caption: frame.copy( CANCEL_TEXT ) }
+		},
+		more( { question, points } ) {
+			userQuestion( frame, question, hud.confirmEnroll() );
+			if ( !saved ) {
+				drawChoiceLine(
+					frame,
+					frame.copy( "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_INTRODUCTION_1" ),
+					points[1]!
+				);
+			}
+		}
+	} );
 }
 
 /*
