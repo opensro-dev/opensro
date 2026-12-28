@@ -165,12 +165,20 @@ interface Page {
 	readonly width: number;
 }
 
-// One of the two member lists. Each row has its control's id and its texts,
-// the name first.
+// One row: its control's id and its texts, the name first.
+interface ListRow {
+	readonly id: string;
+	readonly texts: readonly string[];
+	readonly selected: boolean;
+}
+
+// One of the two member lists. rowAt builds the row at a place in the whole
+// list of count; only the rows on show are asked for.
 interface MemberList {
 	readonly id: "guild-election" | "guild-transfer";
 	readonly slot: AuthoredLayout;
-	readonly rows: readonly { readonly id: string; readonly texts: readonly string[]; readonly selected: boolean; }[];
+	readonly count: number;
+	readonly rowAt: ( index: number ) => ListRow;
 	readonly offset: number;
 	readonly rowWidth: number;
 	readonly scrollX: number;
@@ -241,9 +249,10 @@ The rows from offset on and the scroll bar, which rests while all fit.
 ================
 */
 function drawList( { frame, draw, page, ox, oy }: Page, list: MemberList ) {
-	const { rows, slot, offset, rowWidth } = list, box = byId( slot, ROW_TICK );
-	for ( const [index, row] of rows.slice( offset, offset + GUILD_LIST_ROWS ).entries() ) {
-		const [left, top] = byId( page, LIST_FIRST_ROW + index ).rect, x = ox + left, y = oy + top;
+	const { count, slot, offset, rowWidth } = list, box = byId( slot, ROW_TICK );
+	for ( let line = 0; line < Math.min( GUILD_LIST_ROWS, count - offset ); line++ ) {
+		const row = list.rowAt( offset + line );
+		const [left, top] = byId( page, LIST_FIRST_ROW + line ).rect, x = ox + left, y = oy + top;
 		draw.nativePage( frame, { layout: slot, px: x, py: y } );
 		draw.authoredImage( frame, { node: box, ox: x, oy: y } );
 		if ( row.selected ) {
@@ -264,11 +273,11 @@ function drawList( { frame, draw, page, ox, oy }: Page, list: MemberList ) {
 			selected: row.selected
 		} );
 	}
-	const below = Math.max( 0, rows.length - GUILD_LIST_ROWS - offset ), disabled = rows.length <= GUILD_LIST_ROWS;
+	const below = Math.max( 0, count - GUILD_LIST_ROWS - offset ), disabled = count <= GUILD_LIST_ROWS;
 	const scroll = chatScrollbar(
 		list.id,
 		[ ox + list.scrollX, oy + SCROLL_Y, SCROLL_WIDTH, GUILD_LIST_TRAVEL ],
-		rows.length,
+		count,
 		GUILD_LIST_ROWS,
 		below,
 		frame.resources.size,
@@ -290,7 +299,7 @@ its name and ballots. OK waits for a ticked candidate (5EFF00).
 ================
 */
 export function drawGuildElection( frame: UiAuthoredFrame, draw: GuildManagerPaint, view: GuildElectionView ) {
-	const { root, page, slot, members, option, offset } = view;
+	const { root, page, slot, candidates, members, option, offset } = view;
 	const at = openPage( frame, draw, {
 		root,
 		page,
@@ -315,11 +324,15 @@ export function drawGuildElection( frame: UiAuthoredFrame, draw: GuildManagerPai
 	drawList( at, {
 		id: "guild-election",
 		slot,
-		rows: view.candidates.map( ( candidate, index ) => ({
-			id: "guild-election-pick:" + index,
-			texts: [ members.find( m => m.id === candidate.id )?.name ?? "", String( candidate.ballots ) ],
-			selected: index === option
-		}) ),
+		count: candidates.length,
+		rowAt: index => {
+			const { id, ballots } = candidates[index]!;
+			return {
+				id: "guild-election-pick:" + index,
+				texts: [ members.find( m => m.id === id )?.name ?? "", String( ballots ) ],
+				selected: index === option
+			};
+		},
 		offset,
 		rowWidth: VOTE_ROW_WIDTH,
 		scrollX: VOTE_SCROLL_X
@@ -342,11 +355,11 @@ export function drawGuildTransfer( frame: UiAuthoredFrame, draw: GuildManagerPai
 	drawList( at, {
 		id: "guild-transfer",
 		slot,
-		rows: members.map( member => ({
-			id: "guild-transfer-member:" + member.id,
-			texts: [ member.name ],
-			selected: member.id === chosen
-		}) ),
+		count: members.length,
+		rowAt: index => {
+			const { id, name } = members[index]!;
+			return { id: "guild-transfer-member:" + id, texts: [ name ], selected: id === chosen };
+		},
 		offset,
 		rowWidth: TRANSFER_ROW_WIDTH,
 		scrollX: TRANSFER_SCROLL_X

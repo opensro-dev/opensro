@@ -154,6 +154,25 @@ test("each list's scroll bar stands beside it and rests while every row fits", (
 	assert.equal( thumb( transfer( { members: eight } ), "guild-transfer" ).disabled, false );
 });
 
+test("only the rows on show are read, however large the guild", () => {
+	const reads = { name: 0, ballots: 0 };
+	const counted = people( 50 ).map( ( { id, name } ) => ({
+		id,
+		get name() {
+			reads.name++;
+			return name;
+		},
+		get ballots() {
+			reads.ballots++;
+			return 1;
+		}
+	}) );
+	election( { candidates: counted, members: counted, offset: 20 } );
+	assert.deepEqual( reads, { name: SHOWN, ballots: SHOWN } );
+	transfer( { members: counted, offset: 20 } );
+	assert.deepEqual( reads, { name: 2 * SHOWN, ballots: SHOWN } );
+});
+
 const LEVEL_PAGE = layout( ...[ 2, 3, 5, 6, 7, 8, 9, 10 ].map( id => node( id, { rect: [ 20, id * 10, 150, 14 ] } ) ) );
 const levelUp = ( level, name = "Lanterns" ) => {
 	const { calls } = opened( drawGuildLevelUp, { root: ROOT, page: LEVEL_PAGE, name, level } );
