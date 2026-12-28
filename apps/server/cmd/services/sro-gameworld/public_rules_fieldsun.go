@@ -32,7 +32,7 @@ func fieldSunPublicRule() publicstats.Rule {
 		rule.Now = rule.Native
 		return rule
 	}
-	rule.Now = fmt.Sprintf("An ordinary monster of level %d or more can drop a degree-%d Seal of Sun: on average one in %s eligible kills. "+
+	rule.Now = fmt.Sprintf("An ordinary monster of level %d or more can drop a degree-%d Seal of Sun: up to one in %s eligible kills. "+
 		"A kill far below your own level counts less often, as for any drop. It can be traded and sold like any other item.",
 		action.FieldSunFirstLevel, action.FieldSunDegree, groupedGold(int64(kills)))
 	rule.Why = "Owner-chosen (2026-12-24) so hunting can pay the top seal too, very rarely; off leaves it to the uniques."
