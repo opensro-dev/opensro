@@ -499,15 +499,14 @@ import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { drawTitleWindow } from "./hud/title-window";
 import { createFortressMapHud } from "./hud/fortress-map-hud";
-import { drawFortressMap, type FortressMapPaint } from "./hud/fortress-map-window";
+import { drawFortressMap, drawTowerTypes, type FortressMapPaint } from "./hud/fortress-map-window";
 import {
 	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,
 	FORTRESS_STRUCTURE_REPAIR,
 	FORTRESS_STRUCTURE_UPGRADE,
 	fortressMapButtons,
-	fortressNeedsTowerType,
-	fortressTowerTypes
+	fortressNeedsTowerType
 } from "@/engine/foundation/gameplay/fortress-map";
 import { createFortressProductionHud, FORTRESS_PRODUCTION_ROWS } from "./hud/fortress-production-hud";
 import {
@@ -581,6 +580,7 @@ import { drawPartyMatchingWindow } from "./hud/party-matching-window";
 import { createAcademyFormHud } from "./hud/academy-form-hud";
 import { drawAcademyForm } from "./hud/academy-form-window";
 import { drawInsertMessage, type InsertMessageView } from "./hud/insert-message-window";
+import { drawFriendRequest, drawInvitation, invitationOpens, type InvitationPaint } from "./hud/invitation-box";
 import { drawQuestionBox, type QuestionBoxView } from "./hud/question-box";
 import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
@@ -965,8 +965,7 @@ import {
 	reverseReturnLayout,
 	proposalLayout,
 	MESSAGE_FRAME,
-	MESSAGE_TILE,
-	PARTY_OPTION
+	MESSAGE_TILE
 } from "@/engine/foundation/ui/party-proposal";
 import { loadCameraDataKeyframes } from "@/engine/foundation/ui/camera-waypoints";
 import { debugCommand } from "@/engine/foundation/ui/debug-commands";
@@ -1113,8 +1112,6 @@ const FORTRESS_DUNGEON_PANEL = "Cave of Discipline";
 const FORTRESS_INTRO_PANEL = "Fortress Introduction";
 const FORTRESS_INTRO_TEXT = "fortress-intro-text";
 const FORTRESS_MAP_PANEL = "Fortress map";
-// 64F3B0: each type popup row past the second adds 0x1E pixels.
-const FORTRESS_TYPE_ROW = 0x1e;
 // CIFFortressMakeItemWnd, the smith's and trainer's production window
 // (fortress-production-hud.ts).
 const FORTRESS_PRODUCTION_PANEL = "Fortress production";
@@ -1324,6 +1321,7 @@ type WindowPaints =
 	& GuildDialogPaint
 	& GuildManagerPaint
 	& GuildWarPaint
+	& InvitationPaint
 	& WindowOpsPaint;
 
 /*
@@ -12938,6 +12936,18 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
+			keepAnswerFocus
+
+			A question on screen takes the focus from anything but its answers.
+			================
+			*/
+			function keepAnswerFocus( ...answers: readonly string[] ) {
+				if ( focus !== null && answers.includes( focus ) ) return;
+				focus = drawFrame.focus = null;
+				composing = false;
+			}
+			/*
+			================
 			questionBox
 
 			A Yes and No question over the world, in front of what is drawn.
@@ -16787,159 +16797,24 @@ Only the original modal policy retires controls outside the question.
 				}
 				endWindow( admission, "mall-notice" );
 			}
-			if (
-				game?.social?.invitation && game.social.invitation.type !== 10 && worldVisible &&
-				(game.social.invitation.type !== 5 && game.social.invitation.type !== 6 ||
-					next.entities.some( e => e.gid === game.social!.invitation!.gid && e.guildName ))
-			) {
-				const promptMark = prompt();
-				if ( !flexible && focus !== "invite-accept" && focus !== "invite-refuse" ) {
-					focus = drawFrame.focus = null;
-					composing = false;
-				}
-				paths.push( ...partyProposalAssets() );
-				const invite = game.social.invitation,
-					union = invite.type === 6,
-					guild = invite.type === 5 || union,
-					exchange = invite.type === 1,
-					inviter = next.entities.find( e => e.gid === invite.gid ),
-					layout = proposalLayout(
-						invite.type,
-						w,
-						h,
-						resources.size( nativeImage( PARTY_OPTION ) ),
-						invitePosition
-					),
-					// 52F460 case 0x1C titles the union box and asks with the
-					// inviter's guild name on its single line.
-					heading = union ?
-						"UIIT_STT_GUILD_RESPECT_ALLY_JOIN" :
-						guild ?
-						"UIIT_STT_AGREEMENT_BOX" :
-						"UIIT_STT_CONFIRM_BOX";
-				controls.push( {
-					id: "invite-drag",
-					label: hudCopy( heading ),
-					kind: "region",
-					draggable: true,
-					rect: layout.drag
-				} );
-				/*
-				================
-				copy
-				================
-				*/
-				const copy = ( key: string, fallback: string ) => hudCopy( key ) || title.catalog( key ) || fallback;
-				frameDraw.messageChrome( drawFrame, layout, copy( heading, "Confirmation window" ) );
-				/*
-				================
-				line
-				================
-				*/
-				const line = ( value: string, r: UiRect ) =>
-					quads.push( ...text.quads( value, r, full, white, { hAlign: 1, vAlign: 0 } ) );
-				line(
-					union ?
-						copy( "UIIT_MSG_QUESTION_GUILD_RESPECT_ALLY_JOIN", "[%s]" ).replace(
-							"%s",
-							() => inviter?.guildName ?? ""
-						) :
-						copy( guild ? "UIIT_MSG_GUILD_JOIN_REQUEST" : "UIIT_STT_PARTY_SOMEUSER", "[%s] has" ).replace(
-							"%s",
-							() => inviter?.name ?? ""
-						),
-					layout.name
+			const invite = game?.social?.invitation,
+				inviter = invite && next.entities.find( e => e.gid === invite.gid ),
+				guildName = inviter?.guildName ?? "";
+			if ( worldVisible && invite && invitationOpens( invite, guildName ) ) {
+				if ( !flexible ) keepAnswerFocus( "invite-accept", "invite-refuse" );
+				overWorld( () =>
+					drawInvitation( drawFrame, winDraw, {
+						invite,
+						name: inviter?.name ?? "",
+						guildName,
+						position: invitePosition
+					} )
 				);
-				if ( !union ) {
-					line(
-						guild ?
-							copy( "UIIT_MSG_GUILD_QUESTION_JOIN", "" ).replace( "%s", () => inviter?.guildName ?? "" ) :
-							copy( exchange ? "UIIT_MSG_DEAL_ASK" : "UIIT_STT_PARTY_PROPOSAL_ASK", "" ),
-						layout.question
-					);
-				}
-				if ( !exchange ) {
-					layout.options.forEach( ( option, i ) => {
-						rect( option.image, white, nativeImage( PARTY_OPTION ) );
-						line(
-							copy(
-								i === 0 ?
-									((invite.options ?? 0) & 1 ?
-										"UIIT_STT_PARTY_EXP_SHARE" :
-										"UIIT_STT_PARTY_EXP_SELF") :
-									((invite.options ?? 0) & 2 ?
-										"UIIT_STT_PARTY_ITEM_SHARE" :
-										"UIIT_STT_PARTY_ITEM_SELF"),
-								""
-							),
-							option.text
-						);
-					} );
-				}
-				button(
-					"invite-accept",
-					copy( guild ? "UIIT_CTL_YES" : "UIIT_STT_ACCEPT", "Accept" ),
-					layout.accept[0],
-					layout.accept[1],
-					76,
-					false,
-					false,
-					6
-				);
-				button(
-					"invite-refuse",
-					copy( guild ? "UIIT_CTL_NO" : "UIIT_STT_REFUSE", "Refuse" ),
-					layout.refuse[0],
-					layout.refuse[1],
-					76,
-					false,
-					false,
-					6
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const friendPrompt = game?.friends?.prompt;
-			if ( friendPrompt && worldVisible && !game?.social?.invitation ) {
-				// 760C90 opens confirm box 0x23 (52F460): "'name' proposed to make
-				// friends with you." over "Will you accept it?", answered Yes / No.
-				const promptMark = prompt();
-				if ( focus !== "friend-accept" && focus !== "friend-refuse" ) {
-					focus = drawFrame.focus = null;
-					composing = false;
-				}
-				paths.push( ...partyProposalAssets() );
-				const layout = proposalLayout( 5, w, h, undefined, null );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				/*
-				================
-				line
-				================
-				*/
-				const line = ( value: string, r: UiRect ) =>
-					quads.push( ...text.quads( value, r, full, white, { hAlign: 1, vAlign: 0 } ) );
-				line( "'" + friendPrompt.name + "' " + hudCopy( "UIIT_MSG_FRIEND_REQUEST_01" ), layout.name );
-				line( hudCopy( "UIIT_MSG_FRIEND_REQUEST_02" ), layout.question );
-				button(
-					"friend-accept",
-					hudCopy( "UIIT_CTL_YES" ) || "Yes",
-					layout.accept[0],
-					layout.accept[1],
-					76,
-					false,
-					false,
-					6
-				);
-				button(
-					"friend-refuse",
-					hudCopy( "UIIT_CTL_NO" ) || "No",
-					layout.refuse[0],
-					layout.refuse[1],
-					76,
-					false,
-					false,
-					6
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+			if ( friendPrompt && worldVisible && !invite ) {
+				keepAnswerFocus( "friend-accept", "friend-refuse" );
+				overWorld( () => drawFriendRequest( drawFrame, winDraw, friendPrompt.name ) );
 			}
 			const friendConclusion = game?.friends?.conclusion;
 			if ( friendConclusion && worldVisible && !game?.social?.invitation ) {
@@ -17572,73 +17447,9 @@ Only the original modal policy retires controls outside the question.
 				typeRoot = hud.data()?.root.GDR_CHECK_CONFIRM_WND,
 				typePage = hud.data()?.windows.ifcheckconfirmwnd;
 			if ( worldVisible && mapPopup && typeRoot && typePage ) {
-				// CheckConfirmWnd (69ED30, filled by 64F3B0): one radio row per tower
-				// type; each row past the second grows the window by 0x1E.
-				const types = fortressTowerTypes(), grow = (types.length - 2) * FORTRESS_TYPE_ROW;
-				const at = ( id: number ) => Object.values( typePage ).find( row => row.id === id );
-				const height = typeRoot.rect[3] + grow;
-				const px = Math.max( 0, (w - typeRoot.rect[2]) / 2 ), py = Math.max( 0, (h - height) / 2 );
-				const promptMark = prompt();
-				nativeFrame(
-					{ ...typeRoot, rect: [ typeRoot.rect[0], typeRoot.rect[1], typeRoot.rect[2], height ] },
-					px,
-					py,
-					hudCopy( "UIIT_PAG_FORT_BATTLEAIDE_UPGRADETYPE" ),
-					"fortress-map-type-close"
+				overWorld( () =>
+					drawTowerTypes( drawFrame, winDraw, { root: typeRoot, page: typePage, choice: mapPopup.choice } )
 				);
-				for ( const id of [ 701, 702, 703 ] ) {
-					const part = at( id );
-					if ( part ) {
-						authoredChrome(
-							{ ...part, rect: [ part.rect[0], part.rect[1], part.rect[2], part.rect[3] + grow ] },
-							px,
-							py
-						);
-					}
-				}
-				const box = at( 720 ), label = at( 711 );
-				types.forEach( ( key, i ) => {
-					if ( !box || !label ) return;
-					const dy = i * FORTRESS_TYPE_ROW;
-					const radio = { ...box, rect: [ box.rect[0], box.rect[1] + dy, 16, 16 ] as const };
-					authoredImage(
-						radio,
-						px,
-						py,
-						box.texture.replace( "_off", i === mapPopup.choice ? "_on" : "_off" )
-					);
-					const row = authoredRect( radio, px, py );
-					controls.push( {
-						id: "fortress-map-type:" + i,
-						label: hudCopy( key ),
-						kind: "button",
-						rect: [ row[0], row[1], 140, 16 ]
-					} );
-					authoredText(
-						{ ...label, rect: [ label.rect[0], label.rect[1] + dy, label.rect[2], label.rect[3] ] },
-						px,
-						py,
-						hudCopy( key )
-					);
-				} );
-				for (
-					const [id, control] of [ [ 704, "fortress-map-type-ok" ], [
-						705,
-						"fortress-map-type-cancel"
-					] ] as const
-				) {
-					const node = at( id );
-					if ( node ) {
-						authoredLabeledButton(
-							{ ...node, rect: [ node.rect[0], node.rect[1] + grow, 76, 24 ] },
-							px,
-							py,
-							control,
-							hudCopy( node.text )
-						);
-					}
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const mapAsk = fortressMapHud.question(), mapCatalog = hud.data()?.fortressMap;
 			if ( worldVisible && mapAsk && mapCatalog ) {
