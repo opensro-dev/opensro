@@ -108,8 +108,8 @@ const GUILD_TABS = [
 	[ "72", 0, "UIIT_STT_GUILD_INFO", "" ],
 	[ "73", RELATION_TAB, "UIIT_CTL_GUILD_RESPECT", "" ],
 	[ "74", WAR_TAB, "UIIT_CTL_WARSIT_WARSITUATION", "" ],
-	[ "178", ABOUT_TAB, "UIIT_PAG_GUILD_INTRODUCE", "About" ],
-	[ "179", GP_TAB, "UIIT_STT_GUILD_GP_HISTORY", "GP log" ]
+	[ "178", ABOUT_TAB, "UIIT_PAG_GUILD_INTRODUCE", "UIIT_PORT_GUILD_ABOUT_TAB" ],
+	[ "179", GP_TAB, "UIIT_STT_GUILD_GP_HISTORY", "UIIT_PORT_GUILD_GP_TAB" ]
 ] as const;
 // One drawn history or About line (the notice board's line height).
 const PAGE_LINE_HEIGHT = 16;
@@ -246,9 +246,7 @@ Paint the two replacement captions over their plates on every guild page.
 function drawShell( view: GuildView ) {
 	view.window.draw( view.frame, view.origin[0], view.origin[1] );
 	if ( isCommunityTab( view.input.tab ) ) return;
-	for ( const [key, , , label] of GUILD_TABS ) {
-		if ( label ) caption( view, key, label );
-	}
+	for ( const [key, , , short] of GUILD_TABS ) if ( short ) caption( view, key, view.input.copy( short ) );
 }
 
 /*
@@ -268,10 +266,10 @@ function configureShell( view: GuildView ) {
 	// The storage plate (180) stays hidden: the port's guild storage
 	// opens from its own panel, not this shell.
 	win.hide( "180" );
-	for ( const [key, tab, text, label] of GUILD_TABS ) {
+	for ( const [key, tab, text, short] of GUILD_TABS ) {
 		win.show( key, !communityGroup );
 		if ( communityGroup ) continue;
-		if ( label ) win.setImage( key, BLANK_TAB );
+		if ( short ) win.setImage( key, BLANK_TAB );
 		win.setChecked( key, input.tab === tab );
 		win.setId( key, "guild-tab:" + tab );
 		win.setLabel( key, input.copy( text ) );

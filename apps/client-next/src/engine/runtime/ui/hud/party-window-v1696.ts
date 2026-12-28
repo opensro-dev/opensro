@@ -256,8 +256,7 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function race( paint: PartyPaint, key: string, country: number | undefined ) {
 		if ( country !== 0 && country !== 1 ) return;
-		// The marks are v1.150 art the later index lists only when a layout
-		// names it (europe alone), so the china mark is read from v1.150.
+		// Both clients share the marks' art, so it is read from v1.150.
 		image( paint, key, resLayoutImagePath( RACE_STEM + (country === 0 ? "china" : "europe") + "16" ) );
 	}
 

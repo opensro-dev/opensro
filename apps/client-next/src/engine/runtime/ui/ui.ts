@@ -224,8 +224,6 @@ import {
 	alchemyDisjointAll,
 	alchemySelection,
 	type AlchemyBoxTab,
-	WORN_SPIRIT_ALCHEMY_COPY,
-	WORN_SPIRIT_ALCHEMY_KEY,
 	wornAlchemyNotice
 } from "@/engine/foundation/ui/alchemy-selection";
 import {
@@ -679,7 +677,7 @@ import {
 	HUD_TOOLS_HEIGHT
 } from "@/engine/foundation/ui/cos-command";
 import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
-import { QUEST_REWARD_HONOR_KEY, offeredReward } from "@/engine/foundation/ui/quest-presentation";
+import { offeredReward } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget } from "@/engine/foundation/ui/quest-list";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -955,7 +953,7 @@ import { messageBox } from "@/engine/foundation/ui/message-box";
 import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
 import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
 import { warList } from "@/engine/foundation/ui/guild-war-list";
-import { noticeDialog, noticeDialogLines, PRIVATE_PROMPT_COPY } from "@/engine/foundation/ui/notice-dialog";
+import { noticeDialog, noticeDialogLines } from "@/engine/foundation/ui/notice-dialog";
 import { rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
 import { fortressReviveLines, fortressReviveNotice } from "@/engine/foundation/ui/fortress-revive";
 import {
@@ -1049,67 +1047,6 @@ const RENEWAL_NAME_DESCENT = 4;
 const PARTS = frameParts();
 // The message boxes' background tile URL (party-proposal owns the file).
 const MESSAGE_TILE_URL = nativeImage( MESSAGE_TILE );
-// The Contributor login prompt's copy (port-only, not native; owner
-// 2026-11-14): the client has no text rows for it, so hudCopy serves
-// these keys. The account names stay off the wire, so the prompt names
-// no account.
-// The Styria Clash windows' copy (port-only, not native; #3648 slice
-// 5): the client has no text rows for the arena, so hudCopy serves
-// these keys. The wordings the later client's own tables evidence
-// are carried as they stand ("Styria Clash", "Join Styria Clash",
-// "Cancel Registration", "Registration completed.", "Styria Clash
-// Results", "Styria Clash Rewards", "Skill exp : %d"); the rest is
-// the port's English for the manager's rules.
-const STYRIA_COPY: Readonly<Record<string, string>> = {
-	UIIT_STT_ARENA_JOB_WAR: "Styria Clash",
-	UIIT_PORT_STYRIA_APPLY: "Join Styria Clash",
-	UIIT_PORT_STYRIA_CANCEL: "Cancel Registration",
-	UIIT_PORT_STYRIA_PROMPT:
-		"Hunters and Thieves fight over the treasure of Styria. The side holding more treasure when the clock ends wins.",
-	UIIT_PORT_STYRIA_WAITING: "Waiting for the arena...",
-	UIIT_PORT_STYRIA_DESC:
-		"Earn points by opening treasure boxes and\ndefeating the opposing team. The side with\nmore points when the clock ends wins.",
-	UIIT_PORT_STYRIA_OPENS_IN: "Registration opens in",
-	UIIT_PORT_STYRIA_STARTS_IN: "Starts in",
-	UIIT_PORT_STYRIA_APPLICANTS: "Applicants",
-	UIIT_PORT_STYRIA_YOUR_SIDE: "Your side",
-	UIIT_PORT_STYRIA_APPLIED: "Registration completed.",
-	UIIT_PORT_STYRIA_SUIT_HINT: "Wear a job suit to fight for its side.",
-	UIIT_PORT_STYRIA_TIME_LEFT: "Time left",
-	UIIT_PORT_STYRIA_RESULT: "Styria Clash Results",
-	UIIT_PORT_STYRIA_REWARDS: "Styria Clash Rewards",
-	UIIT_PORT_STYRIA_SKILL_EXP: "Skill exp : %d",
-	UIIT_PORT_STYRIA_JOB_EXP: "Job EXP : %d",
-	UIIT_PORT_STYRIA_WIN: "Victory",
-	UIIT_PORT_STYRIA_LOSE: "Defeat",
-	UIIT_PORT_STYRIA_DRAW: "Draw",
-	UIIT_PORT_STYRIA_CONFIRM: "Confirm"
-};
-// The About Guild and GP history copy (v1.696, #3917): the later
-// client's own rows, which neither the v1.150 catalogue nor the
-// skin's later table carries, so hudCopy serves them as they stand in
-// the later Media text. The one port-written row (the history page's
-// hint) is keyed UIIT_PORT_* like the other port copy.
-const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
-	UIIT_PAG_GUILD_INTRODUCE: "About Guild",
-	UIIT_STT_GUILD_INTRODUCE_TIP:
-		"The content in About Guild will be displayed in the fortress tool tip in the world map upon occupying the fortress.",
-	UIIT_STT_GUILD_INTRODUCE_LIMIT: "Max. number of characters (%d/%d)",
-	UIIT_MSG_GUILD_INTRODUCE_CHANGE: "About Guild has been updated.",
-	UIIT_MSG_GUILD_INTRODUCE_ERR: "Cannot edit About Guild",
-	UIIT_STT_MAP_FORTRESS_GUILD_INTRODUCE: "About Guild: %s",
-	UIIT_STT_GUILD_GP_HISTORY: "GP Usage History",
-	UIIT_MSG_GUILD_GP_HISTORY: "[%s] has spent [%d] GP for [%s]. (%d/%d/%d %d:%d)",
-	UIIT_STT_FORTRESS_GP_HISTORY_STRUCTURE: "Fortress Structures",
-	UIIT_STT_FORTRESS_GP_HISTORY_NPC_EMPLOYMENT: "Fortress NPC Employment",
-	UIIT_STT_FORTRESS_GP_HISTORY_GUARD_EMPLOYMENT: "Fortress Guard Employment",
-	UIIT_STT_FORTRESS_GP_HISTORY_FORTRESS_ITEM_CREATE: "Fortress Items Production",
-	UIIT_STT_FORTRESS_GP_HISTORY_GROWTH: "Guild Growth",
-	UIIT_STT_FORTRESS_GP_HISTORY_DUNGEON: "Cave of Discipline (Fortress Instance Dungeon)",
-	UIIT_STT_FORTRESS_GP_HISTORY_GUILD_ITEM_BUY: "Guild Item Purchases",
-	UIIT_STT_FORTRESS_GP_HISTORY_ETC: "Misc.",
-	UIIT_PORT_GUILD_GP_HISTORY_HINT: "No GP usage history has been read yet. Read it at a guild manager."
-};
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
 // The frame ring's part files, spelled by the native-image owner.
 const framePart = ( prefix: string ) => ( p: string ) => nativeImage( prefix + p + ".ddj" );
@@ -2917,25 +2854,12 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function hudCopy( key: string ) {
-		// The translated "Position allocating" wraps outside the guild role button.
-		if ( key === "UIIT_CTL_GUILD_POSITION_GRANT" ) return "Assign role";
-		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
-		// Port-only, custom (#6167): the reward window's Activity Honor row.
-		if ( key === QUEST_REWARD_HONOR_KEY ) return "Activity Honor";
-		// Server-owned Contributor and refund prompts.
-		const promptCopy = PRIVATE_PROMPT_COPY[key];
-		if ( promptCopy ) return promptCopy;
-		// The Styria Clash windows and manager rows (port-only, #3648).
-		const styriaCopy = STYRIA_COPY[key];
-		if ( styriaCopy ) return styriaCopy;
-		// The About Guild and GP history rows (v1.696, #3917).
-		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
-		if ( guildHistoryCopy ) return guildHistoryCopy;
 		// The Battle Arena's windows and notices (port-only, #3910): the
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
 		if ( arenaCopy ) return arenaCopy;
-		// The port's own keys: its windows' words, shop tabs, notices (port-copy.ts).
+		// The port's words for its own windows, for later clients' rows and for
+		// the shipped lines it rewords (port-copy.ts).
 		const portText = portCopy( key );
 		if ( portText ) return portText;
 		const missionCopy = serverMissionCopy( key );
