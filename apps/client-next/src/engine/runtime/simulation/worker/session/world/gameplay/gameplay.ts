@@ -521,6 +521,7 @@ import {
 	huntBerserkMatches,
 	huntContains,
 	huntItemKind,
+	huntKeepsClicked,
 	energyOfLifeSlot,
 	huntReturnSlot,
 	huntMunitionCount,
@@ -10483,8 +10484,9 @@ native combat step's own fallback (006de280, #5170).
 			huntPreferredMonster( listMonsters(), pose, macroHuntPolicy.priority ?? "none", attackers, eligible ) :
 			undefined;
 		const targetLivingMonster = currentEligible && (!nearest || !attackers.has( nearest.gid ));
+		const clicked = stationary && huntKeepsClicked( target, macroHuntArea.engagedGid );
 		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
-		if ( target?.kind === "monster" && !targetLivingMonster ) macroHuntStopCombat( now, local );
+		if ( target?.kind === "monster" && !targetLivingMonster && !clicked ) macroHuntStopCombat( now, local );
 		const party = new Set( social.members.map( member => member.id ) );
 		// Loot waits for a living target and for an attacker, and each route
 		// test walks the navigation mesh: look only when a drop could be taken.
