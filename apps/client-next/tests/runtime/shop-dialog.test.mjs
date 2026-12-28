@@ -6,7 +6,8 @@ shop-dialog.test.mjs - the store's buy, sell, buyback and transport questions
 Each question runs with painters that only note what they are asked to draw.
 A purchase grows with its currencies and lets the player type a count within
 the stock's limit. A sale names its price, a bound item is destroyed instead,
-a buyback shows a fixed count, and a pending trade locks every answer.
+a buyback shows a fixed count, and a pending trade locks every answer. A drag
+moves the box from where it is drawn.
 
 ===========================================================================
 */
@@ -15,7 +16,7 @@ import assert from "node:assert/strict";
 import "../helpers/native-source-loader.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { layout, LETTER_WIDTH, node, painted } from "../helpers/noted-paint.mjs";
-const { drawShopDialog, drawTransportSale, shopDialogBox } = await import(
+const { draggedShopDialog, drawShopDialog, drawTransportSale, shopDialogBox } = await import(
 	"../../src/engine/runtime/ui/hud/shop-dialog.ts"
 );
 const { merchantSelection } = await import( "../../src/engine/foundation/ui/merchant.ts" );
@@ -99,30 +100,42 @@ const CURSOR = { focused: true, selection: [ 1, 2 ], caretVisible: true };
 
 /*
 ================
-asked
+question
 
-A question about the row at index, or the bag slot of a sale. more replaces
-parts of the view, game parts of the character.
+A question about the row at index, or the bag slot of a sale. game replaces
+parts of the character.
 ================
 */
-function asked( kind, index, more = {}, game = {} ) {
+function question( kind, index, game = {} ) {
 	const world = /** @type {any} */ ({
 		target: NPC,
 		inventory: [ ARROWS, BLADE, BOUND ],
 		progression: { gold: "1000" },
 		...game
 	});
-	const choice = merchantSelection( kind, index, /** @type {any} */ (SHOP), world.inventory );
+	return {
+		game: world,
+		shop: /** @type {any} */ ({ ...SHOP, saleQuotes: QUOTES }),
+		choice: merchantSelection( kind, index, /** @type {any} */ (SHOP), world.inventory ),
+		count: "1",
+		position: null
+	};
+}
+
+/*
+================
+asked
+
+The question, drawn. more replaces parts of the view.
+================
+*/
+function asked( kind, index, more = {}, game = {} ) {
 	return painted( ( frame, draw ) =>
 		drawShopDialog( frame, draw, {
+			...question( kind, index, game ),
 			windows: WINDOWS,
 			priceRow: () => PRICE_ROW_PAGE,
-			game: world,
-			shop: /** @type {any} */ ({ ...SHOP, saleQuotes: QUOTES }),
-			choice,
-			count: "1",
 			cursor: { focused: false, selection: [], caretVisible: true },
-			position: null,
 			iconPath: icon => icon ?? null,
 			...more
 		} )
@@ -223,11 +236,27 @@ test("the answer waits while another target is selected", () => {
 });
 
 test("the box goes where it was dragged and stays on the screen", () => {
-	assert.deepEqual( shopDialogBox( SCREEN, true, [ 40, 60 ] ).frame.slice( 0, 2 ), [ 40, 60 ] );
-	const [x, y, width, height] = shopDialogBox( SCREEN, false, [ 9000, 9000 ] ).frame;
+	const sale = question( "sell", BLADE.slot );
+	assert.deepEqual( shopDialogBox( SCREEN, { ...sale, position: [ 40, 60 ] } ).frame.slice( 0, 2 ), [ 40, 60 ] );
+	const [x, y, width, height] = shopDialogBox( SCREEN, { ...sale, position: [ 9000, 9000 ] } ).frame;
 	assert.deepEqual( [ x + width, y + height ], [ SCREEN.width, SCREEN.height ] );
 	const shown = asked( "buy", 0, { position: [ 40, 60 ] } );
 	assert.deepEqual( shown.calls.messageChrome[0][0].frame.slice( 0, 2 ), [ 40, 60 ] );
+});
+
+// A box with two prices used to be measured without its second row, so the
+// first drag dropped it 11 pixels and the bottom edge held on to it.
+test("a drag moves the box from where it is drawn, with one price or two", () => {
+	for ( const activityHonor of [ false, true ] ) {
+		const drawnAt = position =>
+			asked( "buy", 1, { position }, { activityHonor } ).calls.messageChrome[0][0].frame.slice( 0, 2 );
+		const dragged = ( position, dx, dy ) =>
+			draggedShopDialog( SCREEN, { ...question( "buy", 1, { activityHonor } ), position }, dx, dy );
+		const [x, y] = drawnAt( null );
+		assert.deepEqual( drawnAt( dragged( null, 20, 0 ) ), [ x + 20, y ] );
+		const [, bottom] = drawnAt( [ x, 9000 ] );
+		assert.deepEqual( drawnAt( dragged( [ x, 9000 ], 0, -5 ) ), [ x, bottom - 5 ] );
+	}
 });
 
 test("a transport's sale shows its name, price and a count of one", () => {

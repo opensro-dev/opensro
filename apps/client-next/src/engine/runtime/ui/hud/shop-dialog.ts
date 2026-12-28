@@ -66,6 +66,7 @@ const TRADE_CAPTION = {
 } as const;
 
 type Quote = ReturnType<typeof merchantQuote>;
+type Screen = { readonly width: number; readonly height: number; };
 
 /*
 ================
@@ -81,21 +82,31 @@ export interface ShopDialogPaint
 
 /*
 ================
-ShopDialogView
+ShopQuestion
 
 What is asked about, the count typed so far and where the player dragged the
-box. priceRow is the page of one currency row; only a purchase asks for it.
+box.
 ================
 */
-export interface ShopDialogView {
-	readonly windows: Readonly<Record<string, AuthoredLayout>>;
-	readonly priceRow: () => AuthoredLayout;
+export interface ShopQuestion {
 	readonly game: GameplayState;
 	readonly shop: ShopState;
 	readonly choice: MerchantSelection | null;
 	readonly count: string;
-	readonly cursor: EditCursor;
 	readonly position: readonly [number, number] | null;
+}
+
+/*
+================
+ShopDialogView
+
+priceRow is the page of one currency row; only a purchase asks for it.
+================
+*/
+export interface ShopDialogView extends ShopQuestion {
+	readonly windows: Readonly<Record<string, AuthoredLayout>>;
+	readonly priceRow: () => AuthoredLayout;
+	readonly cursor: EditCursor;
 	readonly iconPath: ( icon: string | undefined ) => string | null;
 }
 
@@ -124,20 +135,57 @@ interface Placed {
 
 /*
 ================
+shopQuote
+
+What the asked trade costs, null while nothing is asked.
+================
+*/
+export function shopQuote( question: ShopQuestion | undefined ) {
+	if ( !question ) return null;
+	const { choice, shop, game, count } = question;
+	return merchantQuote( choice, shop, merchantRows( game ), count, game.progression?.gold );
+}
+
+/*
+================
+quoted
+
+The quote and its currency rows. A package priced in several currencies stacks
+one row per price, under Activity Honor only; off is the native single gold
+row. extra is the height the further rows add.
+================
+*/
+function quoted( question: ShopQuestion ) {
+	const { choice, game } = question, quote = shopQuote( question );
+	const prices = choice?.kind === "buy" ?
+		merchantPriceRows( quote?.item, quote?.quantity ?? 0, quote?.total ?? null, game.activityHonor === true ) :
+		[];
+	return { quote, prices, extra: Math.max( 0, prices.length - 1 ) * MERCHANT_PRICE_ROW_STEP };
+}
+
+/*
+================
 shopDialogBox
 
 The box's parts at the place it was dragged to, kept on the screen. A
 purchase is taller, and grows with its currency rows.
 ================
 */
-export function shopDialogBox(
-	screen: { readonly width: number; readonly height: number; },
-	buying: boolean,
-	position: ShopDialogView["position"],
-	extra = 0
-) {
-	const height = buying ? BUY_HEIGHT + extra : CONFIRM_HEIGHT;
-	return messageBox( screen.width, screen.height, BOX_WIDTH, height, position );
+export function shopDialogBox( screen: Screen, question: ShopQuestion, { extra } = quoted( question ) ) {
+	const height = question.choice?.kind === "buy" ? BUY_HEIGHT + extra : CONFIRM_HEIGHT;
+	return messageBox( screen.width, screen.height, BOX_WIDTH, height, question.position );
+}
+
+/*
+================
+draggedShopDialog
+
+Where the box stands after it is dragged by dx, dy.
+================
+*/
+export function draggedShopDialog( screen: Screen, question: ShopQuestion, dx: number, dy: number ) {
+	const [x, y] = shopDialogBox( screen, question ).frame;
+	return [ x + dx, y + dy ] as const;
 }
 
 /*
@@ -303,16 +351,10 @@ drawShopDialog
 ================
 */
 export function drawShopDialog( frame: UiAuthoredFrame, draw: ShopDialogPaint, view: ShopDialogView ) {
-	const { choice, count, cursor, game, shop, windows } = view, buying = choice?.kind === "buy";
-	const quote = merchantQuote( choice, shop, merchantRows( game ), count, game.progression?.gold );
-	const item = quote?.item, locked = !!game.inventoryPending, mode = quote?.quantityMode ?? "readonly";
-	// A package priced in several currencies stacks one row per price, under
-	// Activity Honor only; off is the native single gold row.
-	const prices = buying ?
-		merchantPriceRows( item, quote?.quantity ?? 0, quote?.total ?? null, game.activityHonor === true ) :
-		[];
-	const extra = Math.max( 0, prices.length - 1 ) * MERCHANT_PRICE_ROW_STEP;
-	const box = shopDialogBox( { width: frame.w, height: frame.h }, buying, view.position, extra );
+	const { choice, count, cursor, game, windows } = view, buying = choice?.kind === "buy";
+	const trade = quoted( view ), { quote, prices, extra } = trade, item = quote?.item;
+	const locked = !!game.inventoryPending, mode = quote?.quantityMode ?? "readonly";
+	const box = shopDialogBox( { width: frame.w, height: frame.h }, view, trade );
 	const page = buying ? windows.ifitemmallconfirmbuy! : merchantDialogPage( windows.ifmessagebox!, true );
 	const [ox, oy] = box.frame, prefix = buying ? BUY_PREFIX : CONFIRM_PREFIX;
 	const at: Placed = { frame, draw, page, prefix, ox, oy }, title = frame.copy( "UIIT_STT_CONFIRM_BOX" );
