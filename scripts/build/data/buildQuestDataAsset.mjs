@@ -89,7 +89,8 @@ row sets IsCheckCountry adds the item's country (0 Chinese, 1 European) to
 a choice only that country may pick. The data
 is the checked-in SQL snapshot the server catalog generator reads
 (scripts/data/quest/sql-rewards-source.json: refqusetreward SelectionCnt
-and refquestrewarditems rows) joined by codename; each choice's refId
+and refquestrewarditems rows; forgotten-world-source.json: the same rows
+of the Forgotten World quests) joined by codename; each choice's refId
 resolves through the itemdata shards (column 1). Additive - format
 version stays 5, as with the seasonal talk merge above.
 
@@ -163,14 +164,10 @@ const guideDataPath = `${TEXTDATA_FOLDER}/gameguidedata.txt`;
 // The checked-in SQL reward snapshot (scripts/data/quest): the same join
 // source the server's compiled-quest generator reads (SelectionCnt and
 // the choice items, VERSION 6 above).
-const sqlRewardsPath = path.join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"data",
-	"quest",
-	"sql-rewards-source.json"
-);
+const questSnapshotRoot = path.join( import.meta.dirname, "..", "..", "data", "quest" );
+const sqlRewardsPath = path.join( questSnapshotRoot, "sql-rewards-source.json" );
+// The Forgotten World quests' snapshot, whose quests carry their own row.
+const forgottenWorldPath = path.join( questSnapshotRoot, "forgotten-world-source.json" );
 // The server's daily-quest table (VERSION 6 addendum above).
 // The marker categories' file (/assets/data/), beside questData.json.
 export const QUEST_MARKER_CATEGORIES_FILE = "questMarkers.json";
@@ -304,6 +301,24 @@ function rewardChoice( codename, item, found, name, checksCountry ) {
 		...(checksCountry && found.country !== COUNTRY_EVERY ? { country: found.country } : {}),
 		...(found.icon ? { icon: found.icon } : {})
 	};
+}
+
+/*
+================
+selectionRewardRows
+
+The reward rows of every quest whose reward the player picks, by codename.
+The server refuses a claim without a pick, so a quest missing here could
+never be claimed.
+================
+*/
+export function selectionRewardRows() {
+	const read = ( file ) => Object.entries( JSON.parse( fs.readFileSync( file, "utf8" ) ).quests ?? {} );
+	const rows = [
+		...read( sqlRewardsPath ),
+		...read( forgottenWorldPath ).map( ( [codename, quest] ) => [ codename, quest.reward ] )
+	];
+	return new Map( rows.filter( ( [, row] ) => row?.selectionCount ) );
 }
 
 /*
@@ -442,7 +457,7 @@ export function buildQuestDataAsset() {
 	const rewards = {};
 	const hunts = {};
 	{
-		const sqlQuests = JSON.parse( fs.readFileSync( sqlRewardsPath, "utf8" ) ).quests ?? {};
+		const selectionRows = selectionRewardRows();
 		// The textdataname slice the choice names resolve through (the same
 		// table the helmet merge below reads): key column 1, English column 8.
 		const textDataNameEntries = {};
@@ -454,8 +469,8 @@ export function buildQuestDataAsset() {
 		}
 		let itemByCodename = null;
 		for ( const kept of keptQuests ) {
-			const row = sqlQuests[kept.codename];
-			if ( !row || !row.selectionCount ) {
+			const row = selectionRows.get( kept.codename );
+			if ( !row ) {
 				continue;
 			}
 			if ( !Number.isSafeInteger( kept.id ) || kept.id <= 0 ) {
