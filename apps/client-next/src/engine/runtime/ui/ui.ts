@@ -295,6 +295,17 @@ import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
 import { drawGuildDialog, type GuildDialogPaint } from "./hud/guild-dialog";
 import {
+	drawGuildElection,
+	drawGuildLevelUp,
+	drawGuildQuestion,
+	drawGuildTransfer,
+	type GuildElectionView,
+	type GuildLevelUpView,
+	type GuildManagerPaint,
+	guildManagerQuestion,
+	type GuildTransferView
+} from "./hud/guild-manager-dialog";
+import {
 	drawProductionQuestion,
 	drawTaxQuestion,
 	FORTRESS_PRODUCTION_COUNT,
@@ -626,7 +637,6 @@ import {
 import {
 	guildBanRefused,
 	GUILD_CAPABILITY,
-	guildLevelUpPrice,
 	guildManagerRows,
 	guildTransferRefusal,
 	guildTransferTargetMissing,
@@ -951,8 +961,6 @@ import {
 	partyProposalAssets,
 	guildProposalLayout,
 	guildQuestionLayout,
-	GUILD_MESSAGE_LINE,
-	GUILD_MESSAGE_SECOND_TOP,
 	reverseReturnLayout,
 	proposalLayout,
 	MESSAGE_FRAME,
@@ -1313,6 +1321,7 @@ type WindowPaints =
 	& ShopDialogPaint
 	& FortressDialogPaint
 	& GuildDialogPaint
+	& GuildManagerPaint
 	& GuildWarPaint
 	& WindowOpsPaint;
 
@@ -17755,260 +17764,61 @@ Only the original modal policy retires controls outside the question.
 				guildVote = guildManagerHud.vote(),
 				insertPage = hud.data()?.stallTextPage;
 			if ( worldVisible && (guildAsk || guildField || guildVote) ) {
-				const levelPage = hud.data()?.windows.ifguildlevelup;
-				const levelRoot = hud.data()?.root.GDR_GUILD_LEVEL_UP;
-				const transferPage = hud.data()?.windows.ifguildmasterleave,
-					transferSlot = hud.data()?.windows.ifguildmasterleaveslot;
-				const transferRoot = hud.data()?.root.GDR_GUILDMASTER_LEAVE;
-				const electionPage = hud.data()?.windows.ifguildmasterelection,
-					electionSlot = hud.data()?.windows.ifguildmasterelectionslot,
-					electionRoot = hud.data()?.root.GDR_GUILDMASTER_ELECTION;
-				if ( guildVote && electionPage && electionSlot && electionRoot ) {
-					// 5F0940: Create then ListWnd with seven rows; 5F0F30 fills one
-					// slot per candidate 0xB332 brought (name, ballots), and Confirm
-					// waits for a ticked candidate (5EFF00).
-					const candidates = game?.social?.guild?.votes?.find( v => v.id === guildVote.id )?.candidates ?? [];
-					const members = game?.social?.guild?.members ?? [];
-					const x = Math.max( 0, (w - electionRoot.rect[2]) / 2 ),
-						y = Math.max( 0, (h - electionRoot.rect[3]) / 2 );
-					const at = ( id: number ) => Object.values( electionPage ).find( n => n.id === id )!;
-					const promptMark = prompt();
-					authoredChrome(
-						{
-							...electionRoot,
-							type: "CIFFrame",
-							rect: [ 0, 0, electionRoot.rect[2], electionRoot.rect[3] ]
-						},
-						x,
-						y
-					);
-					nativePage( electionPage, x, y, [ 11, 12, 14, 22, 23, 24 ] );
-					for ( const id of [ 22, 23, 24 ] ) {
-						const node = at( id );
-						authoredImage( node, x, y );
-						authoredText( node, x, y, hudCopy( node.text ), true );
-					}
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_CTL_MRELEASE_PROGRESSWINDOW" ),
-							[ x + 10, y + 12, electionRoot.rect[2] - 21, 12 ],
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					// 5F0130 formats integer milliseconds / 60000 with "%d%s".
-					const remaining = Math.floor( Math.max( 0, guildVote.remainingMs ) / 60000 ) +
-						hudCopy( "PARAM_MINUTE" );
-					authoredText( at( 14 ), x, y, remaining, true );
-					controls.push( {
-						id: "guild-election-remaining",
-						label: remaining,
-						rect: authoredRect( at( 14 ), x, y ),
-						kind: "region"
-					} );
-					const offset = guildManagerHud.electionPosition( candidates.length );
-					const slotNode = ( id: number ) => Object.values( electionSlot ).find( n => n.id === id )!;
-					candidates.slice( offset, offset + 7 ).forEach( ( candidate, i ) => {
-						const option = offset + i, row = at( 31 + i ), rx = x + row.rect[0], ry = y + row.rect[1];
-						const name = members.find( m => m.id === candidate.id )?.name ?? "";
-						nativePage( electionSlot, rx, ry );
-						authoredImage( slotNode( 10 ), rx, ry );
-						if ( option === guildVote.option ) {
-							image( [ rx + 14, ry + 7, 16, 16 ], tickBoxArt( "check", true ) );
-						}
-						authoredText( slotNode( 11 ), rx, ry, name, true );
-						authoredText( slotNode( 12 ), rx, ry, String( candidate.ballots ), true );
-						controls.push( {
-							id: "guild-election-pick:" + option,
-							label: name,
-							rect: [ rx, ry, 221, 23 ],
-							kind: "button",
-							selected: option === guildVote.option
-						} );
-					} );
-					const scroll = chatScrollbar(
-						"guild-election",
-						[ x + 239, y + 80, 16, 116 ],
-						candidates.length,
-						7,
-						Math.max( 0, candidates.length - 7 - offset ),
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls.map( c => ({ ...c, disabled: candidates.length <= 7 }) ) );
-					authoredLabeledButton(
-						at( 11 ),
-						x,
-						y,
-						"guild-manager-yes",
-						hudCopy( at( 11 ).text ),
-						guildVote.option === null
-					);
-					authoredLabeledButton( at( 12 ), x, y, "guild-manager-no", hudCopy( at( 12 ).text ) );
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
+				const windows = hud.data()?.windows, roots = hud.data()?.root, guild = game?.social?.guild;
+				if ( guildVote && windows?.ifguildmasterelection && windows.ifguildmasterelectionslot ) {
+					const candidates = guild?.votes?.find( v => v.id === guildVote.id )?.candidates ?? [];
+					const election: GuildElectionView = {
+						root: roots!.GDR_GUILDMASTER_ELECTION!,
+						page: windows.ifguildmasterelection,
+						slot: windows.ifguildmasterelectionslot,
+						remainingMs: guildVote.remainingMs,
+						candidates,
+						members: guild?.members ?? [],
+						option: guildVote.option,
+						offset: guildManagerHud.electionPosition( candidates.length )
+					};
+					overWorld( () => drawGuildElection( drawFrame, winDraw, election ) );
 				} else if (
-					guildField?.kind === "master-leave" && !guildField.confirmed && transferPage && transferSlot &&
-					transferRoot
+					guildField?.kind === "master-leave" && !guildField.confirmed && windows?.ifguildmasterleave &&
+					windows.ifguildmasterleaveslot
 				) {
-					// 5F25F0 creates Create then ListWnd; 5F2390 omits the current master.
-					const x = Math.max( 0, (w - transferRoot.rect[2]) / 2 ),
-						y = Math.max( 0, (h - transferRoot.rect[3]) / 2 );
-					const at = ( id: number ) => Object.values( transferPage ).find( n => n.id === id )!;
-					const members = game?.social?.guild?.members.filter( m =>
-						m.grade !== 0
-					).sort( ( a, b ) => a.id - b.id ) ?? [];
-					const offset = guildManagerHud.transferPosition( members.length );
-					const promptMark = prompt();
-					authoredChrome(
-						{
-							...transferRoot,
-							type: "CIFFrame",
-							rect: [ 0, 0, transferRoot.rect[2], transferRoot.rect[3] ]
-						},
-						x,
-						y
+					const members = guild?.members.filter( m => m.grade !== 0 ).sort( ( a, b ) => a.id - b.id ) ?? [];
+					const transfer: GuildTransferView = {
+						root: roots!.GDR_GUILDMASTER_LEAVE!,
+						page: windows.ifguildmasterleave,
+						slot: windows.ifguildmasterleaveslot,
+						members,
+						chosen: guildField.member,
+						offset: guildManagerHud.transferPosition( members.length )
+					};
+					overWorld( () => drawGuildTransfer( drawFrame, winDraw, transfer ) );
+				} else if ( guildAsk?.kind === "level-up" && windows?.ifguildlevelup ) {
+					const levelUp: GuildLevelUpView = {
+						root: roots!.GDR_GUILD_LEVEL_UP!,
+						page: windows.ifguildlevelup,
+						name: guild?.name ?? "",
+						level: guildAsk.value
+					};
+					overWorld( () => drawGuildLevelUp( drawFrame, winDraw, levelUp ) );
+				} else if ( guildAsk ) {
+					overWorld( () =>
+						drawGuildQuestion( drawFrame, winDraw, guildManagerQuestion( hudCopy, guildAsk ) )
 					);
-					nativePage( transferPage, x, y, [ 11, 12 ] );
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_STT_MLEAVE_WINDOWS" ),
-							[ x + 10, y + 12, transferRoot.rect[2] - 21, 14 ],
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					members.slice( offset, offset + 7 ).forEach( ( member, i ) => {
-						const row = at( 31 + i ), rx = x + row.rect[0], ry = y + row.rect[1];
-						nativePage( transferSlot, rx, ry );
-						authoredImage( Object.values( transferSlot ).find( n => n.id === 10 )!, rx, ry );
-						const name = Object.values( transferSlot ).find( n => n.id === 11 )!;
-						authoredText( name, rx, ry, member.name, true );
-						if ( member.id === guildField.member ) {
-							image( [ rx + 15, ry + 7, 16, 16 ], tickBoxArt( "check", true ) );
-						}
-						controls.push( {
-							id: "guild-transfer-member:" + member.id,
-							label: member.name,
-							rect: [ rx, ry, 196, 23 ],
-							kind: "button",
-							selected: member.id === guildField.member
-						} );
-					} );
-					const scroll = chatScrollbar(
-						"guild-transfer",
-						[ x + 214, y + 80, 16, 116 ],
-						members.length,
-						7,
-						Math.max( 0, members.length - 7 - offset ),
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls.map( c => ({ ...c, disabled: members.length <= 7 }) ) );
-					authoredLabeledButton(
-						at( 11 ),
-						x,
-						y,
-						"guild-manager-yes",
-						hudCopy( at( 11 ).text ),
-						!members.some( m => m.id === guildField.member )
-					);
-					authoredLabeledButton( at( 12 ), x, y, "guild-manager-no", hudCopy( at( 12 ).text ) );
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
-				} else if ( guildAsk?.kind === "level-up" && levelPage && levelRoot ) {
-					// CIFGuildLevelUp::OnCreate 5EF9A0; NPC case 5DAEF0 opens root 49.
-					const x = Math.max( 0, (w - levelRoot.rect[2]) / 2 ),
-						y = Math.max( 0, (h - levelRoot.rect[3]) / 2 );
-					const at = ( id: number ) => Object.values( levelPage ).find( n => n.id === id )!;
-					const guild = game?.social?.guild, name = guild?.name ?? "", level = guildAsk.value;
-					const price = guildLevelUpPrice( level );
-					const say = ( key: string, ...args: string[] ) =>
-						noticeText( hudCopy, { key, value: 0, arguments: args } );
-					const promptMark = prompt();
-					authoredChrome(
-						{ ...levelRoot, type: "CIFFrame", rect: [ 0, 0, levelRoot.rect[2], levelRoot.rect[3] ] },
-						x,
-						y
-					);
-					nativePage( levelPage, x, y, [ 2, 3, 4, 5, 6, 7, 8, 9, 10, 49 ] );
-					const nameWidth = Math.min( 180, text.run( name ).width ), center = levelRoot.rect[2] / 2;
-					image(
-						[ x + center - nameWidth / 2 - 18, y + 43, 16, 16 ],
-						nativeImage( ROOT + "interface/guild/gil_mark01.ddj" )
-					);
-					authoredText( at( 5 ), x, y, name, true );
-					authoredText(
-						{ ...at( 6 ), rect: [ center + nameWidth / 2 + 20, 45, 63, 15 ] },
-						x,
-						y,
-						say( "UIIT_STT_LV_LEVEL", String( level ) ),
-						true
-					);
-					for (
-						const [id, value] of [
-							[ 7, say( "UIIT_MSG_GUILD_LEVEL_UP_CONDITION", String( Math.min( 5, level + 1 ) ) ) ],
-							[
-								8,
-								price ?
-									hudCopy( "UIIT_STT_NEED_GP" ) + " :  " + price.gp + " GP" :
-									hudCopy( "UIIT_MSG_ERROR_GUILD_LEVEL_UP_FULL" )
-							],
-							[
-								9,
-								price ?
-									hudCopy( "UIIT_STT_CIRCULATION_NEEDMONEY" ) + " :  " + price.gold + " " +
-									hudCopy( "UIIT_STT_GOLD" ) :
-									""
-							],
-							[ 10, say( "UIIT_MSG_QUESTION_GUILD_LEVEL_UP", name, String( Math.min( 5, level + 1 ) ) ) ]
-						] as const
-					) {
-						// Preserve authored origins. Inference: allow longer translations
-						// up to the inner frame edge instead of overflowing that frame.
-						const node = at( id );
-						authoredText(
-							{
-								...node,
-								rect: [
-									node.rect[0],
-									node.rect[1],
-									id === 7 ? node.rect[2] : 342 - node.rect[0],
-									node.rect[3]
-								]
-							},
-							x,
-							y,
-							value,
-							true
-						);
-					}
-					authoredLabeledButton( at( 2 ), x, y, "guild-manager-yes", hudCopy( at( 2 ).text ) );
-					authoredLabeledButton( at( 3 ), x, y, "guild-manager-no", hudCopy( at( 3 ).text ) );
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
-				} else if ( guildField?.kind === "create" && !guildAsk && insertPage ) {
+				} else if ( guildField?.kind === "create" && insertPage ) {
 					// CIFNPCTalk_ShowGuildCreateInput 5D2540: a 280x144 MsgBoxInsertMsg
 					// (52E4F0 kind 4) in input mode 2. 52C870 captions it
 					// UIIT_STT_INPUT_BOX and nothing after it renames the box.
-					const promptMark = prompt();
-					insertMessage( {
-						mode: 2,
-						prompt: hudCopy( "UIIT_MSG_GUILD_NAME_INPUT" ),
-						id: "guild-manager-text",
-						value: guildField.text,
-						limit: GUILD_FIELD_MAX_LENGTH,
-						buttons: [ "guild-manager-yes", "guild-manager-no" ]
-					} );
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
-				} else if ( guildField?.kind === "master-leave" && guildField.confirmed && !guildAsk ) {
+					overWorld( () =>
+						insertMessage( {
+							mode: 2,
+							prompt: hudCopy( "UIIT_MSG_GUILD_NAME_INPUT" ),
+							id: "guild-manager-text",
+							value: guildField.text,
+							limit: GUILD_FIELD_MAX_LENGTH,
+							buttons: [ "guild-manager-yes", "guild-manager-no" ]
+						} )
+					);
+				} else if ( guildField?.confirmed ) {
 					// CIFNpcTalk_AskMasterTransfer 5D3EB0: ShowJobGuildMsgBox(1)
 					// (5D3880) opens the text-sized MsgBoxSimple captioned
 					// UIIT_STT_CONFIRM_BOX, then appends "[name]" in 0xFFEFDAA4 and
@@ -18020,121 +17830,6 @@ Only the original modal policy retires controls outside the question.
 						yes: "guild-manager-yes",
 						no: "guild-manager-no"
 					} );
-				} else {
-					// The guild manager's boxes (guild-manager-hud.ts) in the job box's frame.
-					let layout = guildProposalLayout( w, h );
-					const say = ( key: string, ...args: string[] ) =>
-						noticeText( hudCopy, { key, value: 0, arguments: args } );
-					const price = guildAsk?.kind === "level-up" ? guildLevelUpPrice( guildAsk.value ) : undefined;
-					const title = guildField ?
-						"UIIT_STT_MLEAVE_WINDOWS" :
-						guildVote ?
-						"UIIT_STT_MRELEASE_VOTESTATE" :
-						"UIIT_STT_CONFIRM_BOX";
-					const lines: Record<string, readonly [string, string]> = {
-						"level-up": [
-							say( "UIIT_MSG_GUILD_LEVEL_UP_CONDITION", String( (guildAsk?.value ?? 0) + 1 ) ),
-							price ?
-								hudCopy( "UIIT_STT_NEED_GP" ) + " : " + price.gp + "   " +
-								hudCopy( "UIIT_STT_CIRCULATION_NEEDMONEY" ) + " : " + price.gold :
-								hudCopy( "UIIT_MSG_ERROR_GUILD_LEVEL_UP_FULL" )
-						],
-						"dissolve": [
-							hudCopy( "UIIT_MSG_GUILD_BREAK_CONFIRM" ),
-							hudCopy( "UIIT_MSG_GUILD_BREAK_ANOTHER_EXPLAIN" )
-						],
-						"secede": [ hudCopy( "UIIT_MSG_GUILD_SECESSION_CONFIRM" ), "" ],
-						"release": [ hudCopy( "UIIT_MSG_MRELEASE_CONFIRM" ), "" ],
-						"compensation": [
-							say( "UIIT_CTL_GUILDWAR_COMPENSATION_01", String( guildAsk?.value ?? 0 ) ),
-							hudCopy( "UIIT_CTL_GUILDWAR_COMPENSATION_02" )
-						],
-						// Reached only without the transfer pages (asset fallback).
-						"master-leave": [ "[" + (guildField?.text ?? "") + "]", hudCopy( "UIIT_MSG_MLEAVE_CONFIRM" ) ],
-						// 52F460 cases 0x10 and 0x11 (box types 0x11 and 0x12).
-						"create-name": [ say( "UIIT_MSG_GUILD_QUESTION_NAME_CONFIRM", guildAsk?.text ?? "" ), "" ],
-						"create-cost": [
-							say( "UIIT_MSG_GUILD_QUESTION_CREATE", guildAsk?.text ?? "" ),
-							hudCopy( "UIIT_MSG_GUILD_QUESTION_CREATE_CONFIRM" )
-						],
-						"vote": [
-							Math.ceil( (guildVote?.remainingMs ?? 0) / 60000 ) + " " + hudCopy( "PARAM_MINUTE" ),
-							""
-						]
-					};
-					const [first, second] = lines[guildAsk?.kind ?? guildField?.kind ?? "vote"]!;
-					// The first line wraps inside the frame too (UIIT_MSG_MRELEASE_CONFIRM
-					// is one 85-character line); when it does, the box grows as
-					// CIFSimpleMessageBox_ResizeToText (52BCF0) grows it and the second
-					// line and the buttons move down under it.
-					const firstLines = textLines(
-						first,
-						// The width of the line's own rect, so a line that fits stays one.
-						layout.name[2],
-						value => text.run( value ).width
-					);
-					if ( firstLines.length > 1 ) {
-						const below = (firstLines.length - 1) * GUILD_MESSAGE_LINE;
-						layout = guildQuestionLayout(
-							w,
-							h,
-							second ?
-								GUILD_MESSAGE_SECOND_TOP + below + 2 * GUILD_MESSAGE_LINE :
-								below + GUILD_MESSAGE_LINE,
-							false
-						);
-					}
-					const promptMark = prompt();
-					frameDraw.messageChrome( drawFrame, layout, hudCopy( title ) );
-					quads.push(
-						...firstLines.flatMap( ( line, index ) =>
-							text.quads(
-								line,
-								[ layout.name[0], layout.name[1] + index * GUILD_MESSAGE_LINE, layout.name[2], 12 ],
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						)
-					);
-					// Inference: wrap manager explanations inside their message frame.
-					// The generic proposal's single text line let long English strings
-					// escape both sides of the dialog and cover the NPC menu behind it.
-					const body: UiRect = [
-						layout.frame[0] + 12,
-						layout.name[1] + GUILD_MESSAGE_SECOND_TOP + (firstLines.length - 1) * GUILD_MESSAGE_LINE,
-						layout.frame[2] - 24,
-						2 * GUILD_MESSAGE_LINE
-					];
-					textLines( second, body[2], value => text.run( value ).width ).slice( 0, 2 ).forEach(
-						( line, index ) =>
-							quads.push(
-								...text.quads( line, [ body[0], body[1] + index * 14, body[2], 14 ], body, white, {
-									hAlign: 1,
-									vAlign: 0
-								} )
-							)
-					);
-					frameDraw.button( drawFrame, {
-						id: "guild-manager-yes",
-						// Without an ask this is an asset fallback (the vote state or the
-						// unconfirmed transfer). The text tables have no UIIT_CTL_OK;
-						// inference: the button confirms, as the single box's does.
-						value: hudCopy( guildAsk ? "UIIT_CTL_YES" : "UIIT_CTL_CONFIRM" ),
-						x: layout.accept[0],
-						y: layout.accept[1],
-						width: layout.accept[2]
-					} );
-					if ( !guildVote ) {
-						frameDraw.button( drawFrame, {
-							id: "guild-manager-no",
-							value: hudCopy( guildAsk ? "UIIT_CTL_NO" : "UIIT_CTL_CANCEL" ),
-							x: layout.refuse[0],
-							y: layout.refuse[1],
-							width: layout.refuse[2]
-						} );
-					}
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				}
 			}
 			// 5D8C6F: the fortress smith's talk row asks with no shop window.
