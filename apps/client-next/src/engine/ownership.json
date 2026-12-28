@@ -694,6 +694,7 @@
     "src/engine/runtime/ui/hud/main-popup-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/academy-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/academy-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/academy-matching-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/skills-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/composite-item-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/withdrawal-window.ts": "src/engine/runtime/ui/ui.ts",
