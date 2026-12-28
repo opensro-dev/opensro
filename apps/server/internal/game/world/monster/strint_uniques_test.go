@@ -65,12 +65,57 @@ nests, same hives.
 */
 func TestStrIntUniquesOffIsNative(t *testing.T) {
 	base := strIntTestTemplate()
-	got, err := AppendStrIntUniques(base, false)
+	got, err := AppendStrIntUniques(base, StrIntOff)
 	if err != nil {
 		t.Fatalf("AppendStrIntUniques(off): %v", err)
 	}
 	if !reflect.DeepEqual(got.Nests, base.Nests) || !reflect.DeepEqual(got.Refs, base.Refs) {
 		t.Fatal("off changed the loaded population")
+	}
+}
+
+/*
+================
+TestStrIntUniquesForEventsLeaveTheField
+
+"events" loads the same references as "on", each with its build lock, and
+leaves every nest as the data shipped it: only a spawn by reference brings a
+copy into the world.
+================
+*/
+func TestStrIntUniquesForEventsLeaveTheField(t *testing.T) {
+	base := strIntTestTemplate()
+	events, err := AppendStrIntUniques(base, StrIntEvents)
+	if err != nil {
+		t.Fatalf("AppendStrIntUniques(events): %v", err)
+	}
+	field, err := AppendStrIntUniques(base, StrIntField)
+	if err != nil {
+		t.Fatalf("AppendStrIntUniques(on): %v", err)
+	}
+	if !reflect.DeepEqual(events.Refs, field.Refs) || len(events.Refs) == len(base.Refs) {
+		t.Fatal("events does not load the field's copies")
+	}
+	if !reflect.DeepEqual(events.Nests, base.Nests) {
+		t.Fatal("events changed the field's spawn points")
+	}
+}
+
+/*
+================
+TestStrIntUniquesFromEnv
+================
+*/
+func TestStrIntUniquesFromEnv(t *testing.T) {
+	for value, want := range map[string]StrIntUniques{
+		"": StrIntOff, "off": StrIntOff, "event": StrIntOff,
+		"events": StrIntEvents, " Events ": StrIntEvents,
+		"on": StrIntField, "1": StrIntField, "TRUE": StrIntField,
+	} {
+		t.Setenv(EnvStrIntUniques, value)
+		if got := StrIntUniquesFromEnv(); got != want {
+			t.Errorf("%s=%q is %d, want %d", EnvStrIntUniques, value, got, want)
+		}
 	}
 }
 
@@ -86,7 +131,7 @@ taking anchors away from anyone.
 */
 func TestStrIntUniquesShareEveryAnchor(t *testing.T) {
 	base := strIntTestTemplate()
-	got, err := AppendStrIntUniques(base, true)
+	got, err := AppendStrIntUniques(base, StrIntField)
 	if err != nil {
 		t.Fatalf("AppendStrIntUniques(on): %v", err)
 	}
@@ -239,7 +284,7 @@ silently smaller roster.
 func TestStrIntUniquesMissingBaseFails(t *testing.T) {
 	base := strIntTestTemplate()
 	delete(base.Refs, 1000)
-	if _, err := AppendStrIntUniques(base, true); err == nil {
+	if _, err := AppendStrIntUniques(base, StrIntField); err == nil {
 		t.Fatal("a missing base unique was accepted")
 	}
 }
@@ -252,7 +297,7 @@ TestStrIntUniquesReferenceCollisionFails
 func TestStrIntUniquesReferenceCollisionFails(t *testing.T) {
 	base := strIntTestTemplate()
 	base.Refs[strIntRefBase] = MonsterRef{RefObjID: strIntRefBase, Codename: "MOB_TAKEN"}
-	if _, err := AppendStrIntUniques(base, true); err == nil {
+	if _, err := AppendStrIntUniques(base, StrIntField); err == nil {
 		t.Fatal("an occupied reference id was overwritten")
 	}
 }

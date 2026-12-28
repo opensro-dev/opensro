@@ -105,7 +105,7 @@ var catalogueReaders = map[string]string{
 	"SRO_FIELD_SUN_KILLS":                    "BuildDropTables publishes the rule at the top level (fieldSun, progression.FieldSunKillsFromEnv)",
 	"SRO_UNIQUE_LOOT_DEGREE":                 "BuildDropTables publishes it in the unique object (unique.lootDegree, progression.UniqueTuningFromEnv)",
 	"SRO_UNIQUE_SEAL_CHANCES":                "BuildDropTables publishes it in the unique object (unique.sealPercents, progression.UniqueTuningFromEnv)",
-	"SRO_STR_INT_UNIQUES":                    "shardPopulation reads it (monster.StrIntUniquesEnabled) to append the build-locked STR and INT copies of the field uniques",
+	"SRO_STR_INT_UNIQUES":                    "shardPopulation reads it (monster.StrIntUniquesFromEnv) to append the build-locked STR and INT copies of the field uniques",
 	"SRO_SHOP_EXTRA_GOODS":                   "shardShops reads it (commerce.ExtraGoodsFromEnv) into the shops' extra tabs",
 	"SRO_JANGAN_ALCHEMY_SHOP":                "shardShops reads it through the extra goods (commerce.JanganAlchemyShopFromEnv regroups Jangan's alchemy tabs)",
 	"SRO_TOWN_XL_POTIONS":                    "shardShops reads it (commerce.TownXLPotionGoodsFromEnv) into every non-Hotan potion tab",

@@ -983,10 +983,11 @@ var Settings = []Setting{
 	// both rules above (progression/uniquerules.go).
 	{Env: "SRO_UNIQUE_LOOT_DEGREE", NomadVar: "unique_loot_degree", Default: "", Catalogue: true},
 	{Env: "SRO_UNIQUE_SEAL_CHANCES", NomadVar: "unique_seal_chances", Default: "", Catalogue: true},
-	// Port-only, not native (owner 2026-11-24): the field uniques also spawn
-	// as build-locked STR and INT copies, each admitting only a character
-	// whose permanent allocation matches. Off is the native population; on
-	// adds the copies, which share the species' spawn points and never stand
+	// Port-only, not native: build-locked STR and INT copies of the field
+	// uniques, each admitting only a character whose permanent allocation
+	// matches. Off is the native population; "events" loads the copies for
+	// events to spawn and leaves the field alone; "on" also puts them in the
+	// field, where they share the species' spawn points and never stand
 	// on one already held (monster/strint_uniques.go).
 	{Env: "SRO_STR_INT_UNIQUES", NomadVar: "str_int_uniques", Default: "off", Catalogue: true},
 	// Owner, 2026-10-18: respawning unique nests draw over 45-90 minutes
