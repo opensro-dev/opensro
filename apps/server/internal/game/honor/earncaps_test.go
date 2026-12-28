@@ -25,6 +25,8 @@ const (
 	capTestStyria = 18
 	capTestTotal  = 40
 	capTestChar   = 7
+	// What a status line shows (wire.StatusNotificationFrame).
+	capTestLineMax = 100
 )
 
 // capDayLate is 03:59 UTC on Thursday: still Wednesday's honor day, which
@@ -110,6 +112,48 @@ func TestTotalCapSpansSourcesButNotAchievementsOrStaff(t *testing.T) {
 	}
 	if r := h.earn(SourceAttendance, "d1", 2); r.Granted != 0 || !r.Capped {
 		t.Fatalf("attendance past the total = %+v", r)
+	}
+}
+
+/*
+================
+TestReachedCapTellsThePlayer
+
+The line names the limit that cut the award: the activity's own, or the
+overall one when nothing else pays either. An award that fits says
+nothing about limits.
+================
+*/
+func TestReachedCapTellsThePlayer(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{SourceSurvivalArena: 20, CapTotal: capTestTotal}))
+	h.character(capTestChar, "acct")
+	steps := []struct {
+		source, ref string
+		points      int64
+		want        string
+	}{
+		{SourceSurvivalArena, "run-1", 20, "You earned 20 Activity Honor Points. This week: 20, balance: 20."},
+		{SourceSurvivalArena, "run-2", 20, "No Activity Honor: this activity's daily limit of 20 is reached. It resets at 04:00 UTC."},
+		{SourceNasrunUnique, "kill-1", 13, "You earned 13 Activity Honor Points. This week: 20, balance: 33."},
+		{SourceNasrunUnique, "kill-2", 10, "You earned 7 Activity Honor Points. This week: 20, balance: 40. Daily limit reached."},
+		{SourceSurvivalArena, "run-3", 20, "No Activity Honor: today's limit of 40 is reached. It resets at 04:00 UTC."},
+		{SourceGM, "gift", 5, "You earned 5 Activity Honor Points. This week: 25, balance: 45."},
+	}
+	for i, step := range steps {
+		h.earn(step.source, step.ref, step.points)
+		if len(h.notes) != i+1 || h.notes[i] != step.want {
+			t.Fatalf("%s: lines = %q, want one more: %q", step.ref, h.notes, step.want)
+		}
+	}
+	for _, note := range h.notes {
+		if len(note) > capTestLineMax {
+			t.Fatalf("%q is cut on screen after %d characters", note, capTestLineMax)
+		}
+	}
+	// The same reward again is no news.
+	h.earn(SourceSurvivalArena, "run-1", 20)
+	if len(h.notes) != len(steps) {
+		t.Fatalf("a repeated award told the player again: %q", h.notes)
 	}
 }
 

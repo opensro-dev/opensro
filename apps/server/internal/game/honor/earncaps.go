@@ -133,36 +133,81 @@ func (c Config) CapFor(source string) (int64, bool) {
 	return points, ok
 }
 
+// dayRoom is how many of an award's points today still has room for, and
+// the cap that cut it: its daily limit, and whether it is the overall one.
+type dayRoom struct {
+	points  int64
+	limit   int64
+	overall bool
+}
+
+// The lines a daily cap leaves, in place of the earned line and after it.
+// A status line holds 100 characters (wire.StatusNotificationFrame).
+const (
+	cappedNotice         = "No Activity Honor: today's limit of %d is reached. It resets at %02d:00 UTC."
+	cappedActivityNotice = "No Activity Honor: this activity's daily limit of %d is reached. It resets at %02d:00 UTC."
+	cappedSuffix         = " Daily limit reached."
+)
+
+/*
+================
+notice
+
+The player's line for an award with no room left.
+================
+*/
+func (r dayRoom) notice() string {
+	if r.overall {
+		return fmt.Sprintf(cappedNotice, r.limit, EarnDayResetHour)
+	}
+	return fmt.Sprintf(cappedActivityNotice, r.limit, EarnDayResetHour)
+}
+
+/*
+================
+cut
+
+Lowers the room to what one cap leaves of the day. The overall cap wins
+a tie: with it reached, no other activity pays either.
+================
+*/
+func (r *dayRoom) cut(limit, earned int64, overall bool) {
+	left := max(limit-earned, 0)
+	if left < r.points || overall && left == r.points && r.limit != 0 {
+		*r = dayRoom{points: left, limit: limit, overall: overall}
+	}
+}
+
 /*
 ================
 earnableLocked
 
-How many of an award's points today still has room for, under the
-source's cap and the overall cap (none when neither is set or the
-award is the staff's). Called with e.mu held, so the ledger it reads
-already holds every award made before this one.
+The room today's caps leave an award, under the source's cap and the
+overall cap (all of it when neither is set or the award is the staff's).
+Called with e.mu held, so the ledger it reads already holds every award
+made before this one.
 ================
 */
-func (e *Engine) earnableLocked(a Award, nowMs int64) (int64, error) {
+func (e *Engine) earnableLocked(a Award, nowMs int64) (dayRoom, error) {
+	room := dayRoom{points: a.Points}
 	sourceCap, hasSourceCap := e.config.CapFor(a.Source)
 	totalCap, hasTotalCap := e.config.CapFor(CapTotal)
 	hasTotalCap = hasTotalCap && CountsTowardTotal(a.Source)
 	if a.Source == SourceGM || !hasSourceCap && !hasTotalCap {
-		return a.Points, nil
+		return room, nil
 	}
 	fromMs, toMs := EarnDayWindow(nowMs)
 	earned, err := e.deps.Store.HonorEarnedBySource(e.deps.Division, a.CharacterID, fromMs, toMs)
 	if err != nil {
-		return 0, fmt.Errorf("honor: read today's earnings: %w", err)
+		return dayRoom{}, fmt.Errorf("honor: read today's earnings: %w", err)
 	}
-	grant := a.Points
 	if hasSourceCap {
-		grant = min(grant, sourceCap-earned[a.Source])
+		room.cut(sourceCap, earned[a.Source], false)
 	}
 	if hasTotalCap {
-		grant = min(grant, totalCap-totalEarned(earned))
+		room.cut(totalCap, totalEarned(earned), true)
 	}
-	return max(grant, 0), nil
+	return room, nil
 }
 
 /*

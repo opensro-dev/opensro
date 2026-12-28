@@ -51,8 +51,11 @@ func (rt *Runtime) exchangeWinterGifts(c *enterworld.Character, npc string) ([]w
 	}
 	const flakes = honor.WinterGiftsPerAward * progression.ChristmasSnowflakesPerGift
 	text := fmt.Sprintf("So-ok | %d/%d Snowflakes toward F10 Honor", receipt.Progress*progression.ChristmasSnowflakesPerGift, flakes)
-	if receipt.Granted > 0 {
+	switch {
+	case receipt.Granted > 0:
 		text = fmt.Sprintf("So-ok | +%d Honor to F10 | Balance %d | %d/%d Snowflakes", receipt.Granted, receipt.Balance, receipt.Progress*progression.ChristmasSnowflakesPerGift, flakes)
+	case receipt.Capped:
+		text = fmt.Sprintf("So-ok | Today's Activity Honor limit is reached | %d/%d Snowflakes", receipt.Progress*progression.ChristmasSnowflakesPerGift, flakes)
 	}
 	// Keep the NPC answer last, just like every other seasonal exchange.
 	return slices.Insert(frames, len(frames)-1, wire.StatusNotificationFrame(text)), nil
