@@ -23,8 +23,6 @@ const NATIVE_TRADE_GOLD_MAX = 0xffffffffn;
 // ground drop past it lands at the ceiling whatever the draft says, and
 // no raised-cap setting widens a drop the way it widens a deposit.
 const NATIVE_GOLD_DROP_MAX = 100000000n;
-// GDR_COS_INFO_NAME_BTN in ifcosinfo.txt: the pet's Name button.
-const COS_INFO_NAME_BUTTON = 26;
 // The speech board's wrap width over a speaker.
 const SPEECH_BOARD_WIDTH = 200;
 // Port-only, not native (v1.696 interface, #5118): the community window's
@@ -320,7 +318,9 @@ import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
 import { createFellowLoadoutHud } from "./hud/fellow-loadout-hud";
-import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-window";
+import { drawFellowLoadout } from "./hud/fellow-loadout-window";
+import type { CosRecord } from "@/engine/contracts/gameplay";
+import { drawPetWindow, PET_TAB_BAG, PET_TAB_INFO, petTabsOffered } from "./hud/pet-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
@@ -412,8 +412,6 @@ import {
 	petStateAsk,
 	type PetStateAsk,
 	petSkillDesign,
-	petReference,
-	petAbilities,
 	petSkillTooltip
 } from "@/engine/foundation/ui/pet-training";
 import { petSkillIcon, petSkillIconUV } from "@/engine/foundation/ui/pet-skill-icons";
@@ -429,9 +427,6 @@ import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
-import { drawPetGearPage } from "./hud/pet-gear-page";
-import { drawPetSetupPage } from "./hud/pet-setup-page";
-import { drawPetSkillPage } from "./hud/pet-skill-page";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
@@ -446,19 +441,6 @@ import {
 	guildGrantNameCheck,
 	guildWarNameRefusal
 } from "@/engine/foundation/gameplay/guild-names";
-import {
-	cargoBuyTotal,
-	COS_TRADE_LEVEL,
-	COS_TRADE_SELL_ALL,
-	COS_TRADE_STAR_FIRST,
-	COS_TRADE_STAR_LAST,
-	COS_TRADE_TOTAL,
-	cosCargoRows,
-	sellAllEnabled,
-	tradeProgressLine,
-	tradeStarCount,
-	tradeStarTint
-} from "@/engine/foundation/gameplay/cos-trade-info";
 import {
 	isTradeGoods,
 	NATIVE_LANGUAGE_ENGLISH,
@@ -688,19 +670,11 @@ import {
 	COS_COMMAND_INFO,
 	COS_COMMAND_RIDE,
 	COS_COMMAND_STANCE,
-	cosAbilities,
-	cosAttackText,
 	cosClass,
 	cosCommandEnabled,
 	type CosCommandContext,
 	cosHasInventory,
-	cosHpText,
-	cosInfoSections,
-	cosExperienceText,
-	cosRentText,
-	cosSatietyText,
 	cosStanceToggle,
-	cosStatusRatios,
 	HUD_TOOLS_HEIGHT
 } from "@/engine/foundation/ui/cos-command";
 import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
@@ -718,7 +692,6 @@ import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { createSkillGauge, createGaugePresentation } from "./hud/progression-bars";
-import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { createRegionBanner } from "./hud/region-banner";
 import { buffTooltip } from "@/engine/foundation/ui/buff-tooltip";
 import { PRACTICE_MASTERY, PRACTICE_SKILL } from "@/engine/foundation/ui/practice-box";
@@ -1041,8 +1014,6 @@ import type {
 import type { EntityState } from "@/engine/contracts/world";
 import type { UiTexture } from "@/engine/contracts/texture";
 
-// CIFCosInfo_RefreshSatietyDependentStats (6A4600) font colour 0xFF999999.
-const COS_LOW_SATIETY = [ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] as const;
 // Port-only, not native (owner 2026-10-15, Experimental "Grey disabled
 // tabs"): a disabled tab's dimmed look. Natively a disabled tab draws like an
 // unselected one (SetStateTextures 5376A0 falls back to the off texture at
@@ -4516,6 +4487,44 @@ export function createUi( ports: UiPorts ) {
 		cosDraft = record?.commandMode ?? 0;
 		cosBoundGid = record?.gid ?? 0;
 		cosBoundMode = record?.commandMode;
+	}
+	/*
+	================
+	bindShownPet
+
+	The pet the window shows: the one chosen, or beside a shop the shop's. The
+	settings draft follows it: 0xB05B selector 2 re-binds CIFCOSSetup (6A95E0)
+	when the bound companion's commandMode changes while its window is open
+	(7785D9..77864C).
+	================
+	*/
+	function bindShownPet( place: "alone" | "shop" | "trade", shopGid: number ): CosRecord | undefined {
+		const records = view?.gameplay?.cosRecords?.filter( r => !r.dead && r.hp > 0 ) ?? [];
+		if ( place !== "alone" ) cosGid = shopGid;
+		else if ( !records.some( r => r.gid === cosGid ) ) {
+			cosGid = records[0]?.gid ?? 0;
+			cosSlot = -1;
+			cosPage = 0;
+			bindCosDraft( records[0] );
+		}
+		if ( place === "trade" ) cosTab = PET_TAB_BAG;
+		const record = records.find( r => r.gid === cosGid );
+		const bound = cosBoundGid === (record?.gid ?? 0) && cosBoundMode === record?.commandMode;
+		if ( place !== "trade" && !bound ) bindCosDraft( record );
+		return record;
+	}
+	/*
+	================
+	askPetPageState
+
+	Port-only wolf skill tree and gear (pet-training.ts). Every rule is the
+	server's 0x3FB1 state; the pages draw it and send F0 commands.
+	================
+	*/
+	function askPetPageState( record: CosRecord ) {
+		if ( petTrainingAskedRef === record.refObjId ) return;
+		petTrainingAskedRef = record.refObjId;
+		sendGameplay( { kind: "cos-training", gid: record.gid, operation: PET_TRAINING_OP.state, arg: 2 } );
 	}
 	/*
 	================
@@ -15060,423 +15069,62 @@ Only the original modal policy retires controls outside the question.
 				if (
 					(panel === "COS inventory" || panel === "Shop" && game?.shop?.cosGid || besideShop > 0) && hudData
 				) {
-					const admission = beginWindow(),
-						root = hudData.root.GDR_COS_WND!,
-						[px, py] = windowOrigin( "COS inventory", [
-							besideShop > 0 ?
-								Math.max( 0, w - 388 - 254 - 16 - 371 - 8 ) :
-								panel === "Shop" ?
-								Math.max( 0, w - 371 ) :
-								Math.max( 0, w - 388 - 371 ),
-							Math.max( 0, h - 478 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						records = game?.cosRecords?.filter( r => !r.dead && r.hp > 0 ) ?? [];
-					if ( panel === "Shop" ) {
-						cosGid = besideShop > 0 ? besideShop : game?.shop?.cosGid ?? 0;
-						if ( !besideShop ) cosTab = 1;
-					}
-					if ( panel !== "Shop" && !records.some( r => r.gid === cosGid ) ) {
-						cosGid = records[0]?.gid ?? 0;
-						cosSlot = -1;
-						cosPage = 0;
-						bindCosDraft( records[0] );
-					}
-					const record = records.find( r => r.gid === cosGid ),
-						training = record?.band === 3 && game?.petTraining?.gid === record.gid,
-						hasInventory = cosHasInventory( record ) || training,
-						busy = !!game?.inventoryPending;
-					// 7785D9..77864C: 0xB05B selector 2 re-binds CIFCOSSetup (6A95E0) when
-					// the bound companion's commandMode changes while its window is open.
-					if (
-						(panel !== "Shop" || besideShop > 0) &&
-						(cosBoundGid !== (record?.gid ?? 0) || cosBoundMode !== record?.commandMode)
-					) {
-						bindCosDraft( record );
-					}
-					if ( cosTab === 1 && !hasInventory || cosTab === 2 && record?.band !== 4 && !training ) cosTab = 0;
-					// Beside a shop (trade goods loading into a transport) the bag keeps
-					// its own close identity; closing it ends the trade, as the shop's does.
-					nativeFrame( root, px, py, record?.name ?? "", panelCloseId( "COS inventory" ) );
-					if (
-						(panel === "COS inventory" || besideShop > 0) && cosTab === 1 && cosHasInventory( record ) &&
-						record?.inventory
-					) {
-						const closeX = px + root.rect[2] - 26, closeY = py + 10;
-						inventorySortButton( closeX, closeY, "cos" );
-						if ( record.band === 4 && experimental.state().saved.petBagActions ) {
-							drawPetTitleButtons( drawFrame, { closeX, closeY, record, game, hover, pressed } );
-						}
-					}
-					nativePage( hudData.windows.ifcos!, px, py );
-					[
-						"UIIT_STT_COSNEWUI_TABMENU_BASICINFO",
-						"UIIT_STT_COS_INVENTORY",
-						"UIIT_STT_COSNEWUI_TABMENU_TECHNOLOGY"
-					].forEach( ( key, i ) =>
-						nativeTab(
-							"cos-tab:" + i,
-							training && i === 2 ? "Skills" : hudCopy( key ),
-							[ px + 18 + i * 78, py + 44, 72, 24 ],
-							cosTab === i,
-							// 6A1404: companion tabs have an asymmetric left inset.
-							{
-								family: "com_long_tab",
-								client: [ 3, 6, 6, 0 ],
-								// Unavailable, not busy: an open shop window, or a tab the
-								// record's class lacks (6A1920), holds the lock.
-								disabled: (panel === "Shop" && !besideShop) ||
-									(i === 1 ? !hasInventory : i === 2 ? record?.band !== 4 && !training : false)
+					const place = panel !== "Shop" ? "alone" : besideShop > 0 ? "shop" : "trade";
+					const record = bindShownPet( place, besideShop || (game?.shop?.cosGid ?? 0) );
+					const training = record?.band === 3 && game?.petTraining?.gid === record.gid ?
+						game.petTraining :
+						undefined;
+					if ( !petTabsOffered( record, !!training )[cosTab] ) cosTab = PET_TAB_INFO;
+					if ( training && record && cosTab !== PET_TAB_INFO ) askPetPageState( record );
+					cosPage = drawPetWindow( drawFrame, winDraw, {
+						root: hudData.root.GDR_COS_WND!,
+						layouts: {
+							window: hudData.windows.ifcos!,
+							// Port-only, not native (v1.696 interface, #5118): restyle the info tab alone.
+							info: (cosTab === PET_TAB_INFO ? v1696Resources.window( "ifcosinfo" ) : null) ??
+								hudData.windows.ifcosinfo!,
+							bag: hudData.windows.ifcosinventory!,
+							setup: hudData.windows.ifcossetup!
+						},
+						place,
+						open: cosWindowOpen(),
+						game,
+						record,
+						training,
+						tab: cosTab,
+						info: {
+							references: hudData.cosReferences,
+							entity: next.entities.find( e => e.gid === record?.gid ),
+							now: next.simulationTimeMs ?? 0,
+							nextLevel: record?.level === undefined ? undefined : levels.get( record.level )?.[0],
+							attack: skill => {
+								const attack = hudData.tooltipSkills.get( skill )?.attack;
+								return attack?.present ? attack : undefined;
 							}
-						)
-					);
-					const ox = px + 12,
-						oy = py + 66,
-						// Port-only, not native (v1.696 interface, #5118): restyle the info tab alone.
-						page = (cosTab === 0 ? v1696Resources.window( "ifcosinfo" ) : null) ??
-							hudData.windows[
-								cosTab === 1 && !training ? "ifcosinventory" : cosTab !== 0 ? "ifcossetup" : "ifcosinfo"
-							]!;
-					// CIFCOSInfo_SetCompanion (6A69F0) shows each block by record
-					// class; the gauges (35..37) fill from the record below.
-					const sections = cosInfoSections( cosClass( record?.band ?? 0 ) ?? -1 );
-					const hiddenInfo = [
-						// GDR_COS_INFO_NAME_BTN: drawn below, only for an unnamed pet (6A5990).
-						COS_INFO_NAME_BUTTON,
-						35,
-						36,
-						37,
-						...(sections.hp ? [] : [ 30, 40, 41 ]),
-						...(sections.rentTime ? [] : [ 50, 51, 52 ]),
-						...(sections.growth ?
-							[ 100 ] :
-							[ 31, 32, 42, 43, 44, 45, 60, 61, 62, 63, 65, 66, 67, 68, 71, 72, 73, 76, 77, 78 ])
-					];
-					// The training page keeps only the setup page's backdrop (the inner
-					// box 3 and background tile 7) under its own controls.
-					const setupControls = [
-						9,
-						10,
-						11,
-						12,
-						13,
-						14,
-						15,
-						16,
-						17,
-						18,
-						20,
-						22,
-						25,
-						26,
-						27,
-						30,
-						31,
-						32,
-						40,
-						41
-					];
-					// 6A9420 creates TradeInfo for a transport only; its stars and the
-					// sell-all button are drawn below with their state.
-					const transport = cosClass( record?.band ?? 0 ) === COS_CLASS_TRANSPORT,
-						tradeInfo = Object.values( page ).filter( n => n.creationSection === 1 ).map( n => n.id );
-					nativePage(
-						page,
-						ox,
-						oy,
-						cosTab === 0 ? hiddenInfo : training ?
-							setupControls :
-							cosTab === 1 ?
-							(transport ?
-								[ COS_TRADE_STAR_FIRST, 27, 28, 29, COS_TRADE_STAR_LAST, COS_TRADE_SELL_ALL ] :
-								tradeInfo) :
-							[]
-					);
-					if ( cosTab === 1 && !training ) {
-						const capacity = record?.status ?? 0,
-							pages = Math.max( 1, Math.ceil( capacity / 28 ) );
-						cosPage = Math.min( cosPage, pages - 1 );
-						for ( let i = 0; i < 28; i++ ) {
-							const slot = cosPage * 28 + i,
-								item = record?.inventory?.find( r => r.slot === slot ),
-								r: UiRect = [ ox + 41 + (i % 7) * 36, oy + 59 + Math.floor( i / 7 ) * 36, 32, 32 ];
-							// INFERENCE: a cell past the bag's capacity (a 99-slot
-							// transport's last page) shows the pet folder's
-							// pt_block, as the player bag's cells past its size do;
-							// it stays a disabled control so a drop there is refused.
-							if ( slot >= capacity ) {
-								image( r, hudData.popupArt.blocked );
-								nativeItem( "cos-slot:" + slot, undefined, r, true );
-								continue;
-							}
-							nativeItem( "cos-slot:" + slot, item, r, busy, slot === cosSlot );
-						}
-						authoredText(
-							page.GDR_COS_INVENTORY_NAME ?? Object.values( page ).find( n => n.id === 6 )!,
-							ox,
-							oy,
-							record?.name ?? ""
-						);
-						nativeSpin(
-							Object.values( page ).find( n => n.id === 17 )!,
-							ox,
-							oy,
-							"cos-prev",
-							"cos-next",
-							cosPage,
-							pages
-						);
-						if ( transport && record ) {
-							const node = ( id: number ) => Object.values( page ).find( n => n.id === id );
-							const rows = cosCargoRows( record.inventory ?? [] ), total = node( COS_TRADE_TOTAL );
-							// 6A8240: the cargo's cost at its buy prices.
-							if ( total ) authoredText( total, ox, oy, cargoBuyTotal( rows ) );
-							// 6A7DD0: the server's trade level, every star tinted by the count.
-							const stars = tradeStarCount( game?.tradeStars ?? 0 ), tint = tradeStarTint( stars );
-							for ( let i = 0; i < stars; i++ ) {
-								const star = node( COS_TRADE_STAR_FIRST + i );
-								if ( star ) authoredImage( star, ox, oy, star.texture, 1, tint );
-							}
-							// Port-only (#3163): the distance to the next star,
-							// one line under the trade level, in stacks of the
-							// goods in front of the player - the selected
-							// cargo row, else the first stocked one. Nothing
-							// without the server's published answer.
-							const level = node( COS_TRADE_LEVEL ),
-								front = rows.find( r => r.slot === cosSlot && r.quantity > 0 ) ??
-									rows.find( r => r.quantity > 0 ),
-								progressLine = tradeProgressLine(
-									game?.tradeProgress,
-									front ? front.price * front.maxStack : 0
-								);
-							if ( level && progressLine ) {
-								authoredText(
-									{ ...level, rect: [ level.rect[0], level.rect[1] + 14, 240, 12 ] },
-									ox,
-									oy,
-									progressLine
-								);
-							}
-							const sell = node( COS_TRADE_SELL_ALL );
-							if ( sell ) {
-								authoredLabeledButton(
-									sell,
-									ox,
-									oy,
-									"cos-allsell",
-									hudCopy( sell.text ),
-									petBagHud.transportBusy() ||
-										!sellAllEnabled( {
-											busy,
-											specialTradeOpen: game?.shop?.cosGid === record.gid,
-											rows
-										} )
-								);
-							}
-						}
-					} else if ( cosTab === 0 && record ) {
-						// Every number is the server's (#1548); only this pet's
-						// published state may override its native reference.
-						const publishedTraining = game?.petTraining?.gid === record.gid ? game.petTraining : undefined;
-						const trainingState = publishedTraining;
-						const reference = petReference(
-							hudData.cosReferences.get( record.refObjId ),
-							publishedTraining,
-							next.entities.find( e => e.gid === record.gid )?.petResolve,
-							next.simulationTimeMs ?? 0,
-							record.level
-						);
-						const node = ( id: number ) => Object.values( page ).find( n => n.id === id );
-						const texts: [number, string][] = [
-							// CIFCosInfo_RefreshName (6A5320): an unnamed companion reads "No name".
-							[ 27, record.name || hudCopy( "UIIT_STT_COSNEWUI_TITLE" ) ]
-						];
-						// CIFCOSInfo +0x38C: the Name button shows while a pet has no name.
-						const nameButton = node( COS_INFO_NAME_BUTTON );
-						if ( nameButton && !record.name && (record.band === 3 || record.band === 4) ) {
-							authoredLabeledButton( nameButton, ox, oy, "cos-name", hudCopy( nameButton.text ), busy );
-						}
-						if ( sections.hp ) {
-							const ratio = cosStatusRatios( record, reference ).hp ?? 1,
-								protection = shieldGauge(
-									next.entities.find( e => e.gid === record.gid ),
-									ratio,
-									next.simulationTimeMs ?? 0
-								);
-							texts.push( [
-								41,
-								cosHpText( record, reference ) +
-								(protection.amount ? " (+" + protection.amount + ")" : "")
-							] );
-							const gauge = node( 35 );
-							if ( gauge ) {
-								hudDraw.authoredGauge(
-									drawFrame,
-									"cos-info-hp",
-									record.gid,
-									gauge,
-									ox,
-									oy,
-									protection.health
-								);
-								if ( protection.shield > 0 ) {
-									const r = authoredRect( gauge, ox, oy );
-									quads.push(
-										...shieldGaugeFill( [
-											r[0] + r[2] * protection.start,
-											r[1],
-											r[2] * protection.shield,
-											r[3]
-										], full )
-									);
-								}
-							}
-						}
-						if ( sections.rentTime ) {
-							// 6A4FD0 -> 59DAA0 finds the summoner item by companion GID
-							// (CSOItem auxParam2), falling back to the initial inventorySlot.
-							const summoner = game?.inventory?.find( item => item.summon?.gid === record.gid ) ??
-								game?.inventory?.find( item => item.slot === record.inventorySlot );
-							const remaining = (summoner?.summon?.remainingSeconds ?? 0) * 1000;
-							texts.push( [
-								52,
-								cosRentText(
-									remaining,
-									hudCopy( "PARAM_DAY" ),
-									hudCopy( "PARAM_HOUR" ),
-									hudCopy( "PARAM_MINUTE" )
-								)
-							] );
-						}
-						if ( sections.growth ) {
-							const satiety = record.satiety ?? 0;
-							texts.push( [ 43, cosSatietyText( satiety ) ] );
-							const hgp = node( 36 );
-							if ( hgp ) {
-								hudDraw.authoredGauge(
-									drawFrame,
-									"cos-info-hgp",
-									record.gid,
-									hgp,
-									ox,
-									oy,
-									cosStatusRatios( record, reference ).hgp ?? 1
-								);
-							}
-							const required = record.level === undefined ? undefined : levels.get( record.level )?.[0];
-							if ( record.experience && required ) {
-								const [low, high] = record.experience;
-								const current = BigInt( high ) << 32n | BigInt( low );
-								const exp = cosExperienceText( current, BigInt( required ) );
-								texts.push( [ 45, exp.text ] );
-								const gauge = node( 37 );
-								if ( gauge ) {
-									hudDraw.authoredGauge(
-										drawFrame,
-										"cos-info-exp",
-										record.gid,
-										gauge,
-										ox,
-										oy,
-										Math.min( 1, exp.ratio )
-									);
-								}
-							}
-							if ( record.level !== undefined ) texts.push( [ 65, String( record.level ) ] );
-							if ( reference ) {
-								// 6A4600 greys the ability values at low satiety (0xFF999999).
-								const ability = petAbilities(
-									cosAbilities(
-										record,
-										reference,
-										reference.skills.map( skill => {
-											const attack = hudData.tooltipSkills.get( skill )?.attack;
-											return attack?.present ? attack : undefined;
-										} )
-									),
-									publishedTraining
-								);
-								const values: [number, string][] = [
-									[ 66, String( ability.hit ) ],
-									[ 67, cosAttackText( ability.physical ) ],
-									[ 68, String( ability.physicalDefence ) ],
-									[ 76, String( ability.parry ) ],
-									[ 77, cosAttackText( ability.magical ) ],
-									[ 78, String( ability.magicalDefence ) ]
-								];
-								for ( const [id, value] of values ) {
-									const at = node( id );
-									if ( at ) {
-										if ( trainingState && (id === 67 || id === 77) ) {
-											const label = id === 67 ? "Physical attack" : "Magical attack";
-											controls.push( {
-												id: "pet-stat:" + id,
-												kind: "region",
-												label,
-												helpText: label + ": " + value,
-												rect: authoredClientRect( at, ox, oy )
-											} );
-										}
-										authoredText(
-											ability.low ? { ...at, color: COS_LOW_SATIETY } : at,
-											ox,
-											oy,
-											value
-										);
-									}
-								}
-							}
-						}
-						for ( const [id, value] of texts ) {
-							const at = node( id );
-							if ( at ) authoredText( at, ox, oy, value );
-						}
-					} else if ( cosTab !== 0 && training && record && game?.petTraining ) {
-						// Port-only wolf skill tree and gear (pet-training.ts). Every rule is
-						// the server's 0x3FB1 state; the pages draw it and send F0 commands.
-						if ( petTrainingAskedRef !== record.refObjId ) {
-							petTrainingAskedRef = record.refObjId;
-							sendGameplay( {
-								kind: "cos-training",
-								gid: cosGid,
-								operation: PET_TRAINING_OP.state,
-								arg: 2
-							} );
-						}
-						const pet = { ox, oy, training: game.petTraining, level: record.level ?? 0, busy };
-						if ( cosTab === 1 ) {
-							drawPetGearPage( drawFrame, winDraw, {
-								...pet,
-								sockets: hudData.popupArt.sockets,
-								itemSlots
-							} );
-						} else {
-							drawPetSkillPage( drawFrame, winDraw, {
-								...pet,
-								levelButton: hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-								now: quickslotTime
-							} );
-						}
-					} else if ( cosTab !== 0 ) {
-						drawPetSetupPage( drawFrame, winDraw, {
-							page,
-							ox,
-							oy,
-							draft: cosDraft,
-							saved: record?.commandMode ?? 0,
-							busy
-						} );
-					}
-					if ( cosWindowOpen() ) {
-						drawFellowOpenButton( drawFrame, frameDraw, {
-							game,
-							record,
-							right: px + root.rect[2],
-							top: py
-						} );
-					}
-					endWindow( admission, "service:COS inventory" );
+						},
+						bag: {
+							bagPage: cosPage,
+							picked: cosSlot,
+							blocked: hudData.popupArt.blocked,
+							selling: petBagHud.transportBusy()
+						},
+						draft: cosDraft,
+						levelButton: hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
+						sockets: hudData.popupArt.sockets,
+						quickslotTime,
+						itemSlots,
+						titleButtons: experimental.state().saved.petBagActions ?
+							( pet, closeX, closeY ) =>
+								drawPetTitleButtons( drawFrame, {
+									closeX,
+									closeY,
+									record: pet,
+									game,
+									hover,
+									pressed
+								} ) :
+							null
+					} );
 					if ( petNameDialog ) petNameDialogBox( petNameDialog );
 					/*
 					================
