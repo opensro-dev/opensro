@@ -9,6 +9,15 @@ fall back to that window until their own views are available.
 
 ===========================================================================
 */
+import {
+	guildAuthorityKey,
+	guildCommandAllowed,
+	guildMemberCaption,
+	guildNameColumnKey,
+	sortedGuildMembers,
+	type GuildCommand,
+	type GuildListState
+} from "@/engine/foundation/gameplay/guild-members";
 import type { UiRect } from "@/engine/contracts/ui";
 import {
 	guildMemberTextColor,
@@ -56,20 +65,7 @@ const GRANT_ROWS = [
 	"47/1000/1107",
 	"47/1000/1108"
 ] as const;
-const GUILD_TABS = [ [ "72", "UIIT_STT_GUILD_INFO" ], [ "73", "UIIT_CTL_GUILD_RESPECT" ], [
-	"74",
-	"UIIT_CTL_WARSIT_WARSITUATION"
-] ] as const;
 const HEADERS = [ "47/400", "47/401", "47/402", "47/403", "47/404", "47/405" ] as const;
-const NAME_KEYS = [ "UIIT_STT_GUILDSMAN", "UIIT_STT_TITLE", "UIIT_STT_GUILD_POSITION" ] as const;
-const ROLE_KEYS: Readonly<Record<number, string>> = {
-	1: "COMMANDER",
-	2: "SUBCOMMANDER",
-	4: "BATTLEMANAGER",
-	8: "PRODUCTMANAGER",
-	16: "TRAINERMANAGER",
-	32: "ENGINEER"
-};
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ 0.75, 0.75, 0.75, 1 ] as const;
 const GRANT_CHECK_FIRST = 105;
@@ -88,10 +84,7 @@ const COMMANDS = [
 	[ "47/40", "UIIT_STT_GUILD_NAME_GRANT" ],
 	[ "47/41", "UIIT_CTL_GUILD_POSITION_GRANT" ]
 ] as const;
-const INVITE_RIGHT = 1;
-const EXPEL_RIGHT = 2;
 const NOTICE_RIGHT = 16;
-const TITLE_LEVEL = 4; // CIFGuildMember permits a title grant at guild level four.
 // The v1.150 tab ids the window draws: guild info, union, war, friends, block, note.
 const RELATION_TAB = 1;
 const WAR_TAB = 2;
@@ -104,11 +97,19 @@ const NOTE_TAB = 5;
 // ids continue the v1.150 set above.
 const ABOUT_TAB = 6;
 const GP_TAB = 7;
+// Port-only, later-native skin. guild_ko names two plates missing from
+// v1.696 Media.pk2. Use its blank 72x24 tab at the authored position,
+// with short captions and the original full hover text.
+const BLANK_TAB = "interface/ifcommon/com_long_tab_off.ddj";
+const GUILD_TABS = [
+	[ "72", 0, "UIIT_STT_GUILD_INFO", "" ],
+	[ "73", RELATION_TAB, "UIIT_CTL_GUILD_RESPECT", "" ],
+	[ "74", WAR_TAB, "UIIT_CTL_WARSIT_WARSITUATION", "" ],
+	[ "178", ABOUT_TAB, "UIIT_PAG_GUILD_INTRODUCE", "UIIT_PORT_GUILD_ABOUT_TAB" ],
+	[ "179", GP_TAB, "UIIT_STT_GUILD_GP_HISTORY", "UIIT_PORT_GUILD_GP_TAB" ]
+] as const;
 // One drawn history or About line (the notice board's line height).
 const PAGE_LINE_HEIGHT = 16;
-// The authority button reads "grant" for the master and "confirm" for the rest (v1.150 authorityLabel).
-const AUTHORITY_GRANT = "UIIT_CTL_GUILD_UNION_CHAT_GRANT";
-const AUTHORITY_CONFIRM = "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
 export const V1696_GRANT_VISIBLE_ROWS = 9; // guild_ko CNIFGuildGrantPow rows 1100..1108.
 // The page layouts a tab switch can need, requested with the shell so a
 // switch never waits on a fetch (port-only: the original reads its 2dt
@@ -140,10 +141,7 @@ export interface V1696GuildInput extends V1696GuildRelationsInput, V1696Communit
 	readonly tab: number;
 	readonly social: SocialState | null | undefined;
 	readonly socialMember: number;
-	readonly guildMemberOffset: number;
-	readonly guildSort: number;
-	readonly guildDescending: boolean;
-	readonly guildNameMode: number;
+	readonly guildList: GuildListState;
 	readonly countries: Readonly<Record<number, number>>;
 	readonly grantOpen: boolean;
 	readonly grantRows: readonly {
@@ -222,6 +220,28 @@ function sideButton( view: GuildView, key: string, id: string, label: string ) {
 
 /*
 ================
+isCommunityTab
+================
+*/
+function isCommunityTab( tab: number ) {
+	return tab >= FRIEND_TAB && tab <= NOTE_TAB;
+}
+
+/*
+================
+drawShell
+
+Paint the two replacement captions over their plates on every guild page.
+================
+*/
+function drawShell( view: GuildView ) {
+	view.window.draw( view.frame, view.origin[0], view.origin[1] );
+	if ( isCommunityTab( view.input.tab ) ) return;
+	for ( const [key, , , short] of GUILD_TABS ) if ( short ) caption( view, key, view.input.copy( short ) );
+}
+
+/*
+================
 configureShell
 ================
 */
@@ -229,7 +249,7 @@ function configureShell( view: GuildView ) {
 	const win = view.window, input = view.input;
 	// The community group is the friend, block and note tabs only; the
 	// About and GP tabs (6, 7) stay in the guild group.
-	const communityGroup = input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB;
+	const communityGroup = isCommunityTab( input.tab );
 	const title = communityGroup ?
 		view.frame.hud?.root.GDR_COMMUNITY?.text ?? "UIIT_CTL_FRIEND" :
 		GUILD_CAPTION;
@@ -237,22 +257,10 @@ function configureShell( view: GuildView ) {
 	// The storage plate (180) stays hidden: the port's guild storage
 	// opens from its own panel, not this shell.
 	win.hide( "180" );
-	for ( const [index, [key, text]] of GUILD_TABS.entries() ) {
-		win.show( key );
-		win.setChecked( key, input.tab === index );
-		win.setId( key, "guild-tab:" + index );
-		win.setLabel( key, input.copy( text ) );
-		win.setHelp( key, input.copy( text ) );
-	}
-	// The shell's own About and GP plates (178, 179), hidden until now:
-	// the About Guild page and the GP usage history (#3917).
-	for (
-		const [key, tab, text] of [
-			[ "178", ABOUT_TAB, "UIIT_PAG_GUILD_INTRODUCE" ],
-			[ "179", GP_TAB, "UIIT_STT_GUILD_GP_HISTORY" ]
-		] as const
-	) {
-		win.show( key );
+	for ( const [key, tab, text, short] of GUILD_TABS ) {
+		win.show( key, !communityGroup );
+		if ( communityGroup ) continue;
+		if ( short ) win.setImage( key, BLANK_TAB );
 		win.setChecked( key, input.tab === tab );
 		win.setId( key, "guild-tab:" + tab );
 		win.setLabel( key, input.copy( text ) );
@@ -285,18 +293,6 @@ function resetGuildPage( view: GuildView ) {
 
 /*
 ================
-memberName
-================
-*/
-function memberName( view: GuildView, row: GuildMember ): string {
-	if ( view.input.guildNameMode === 0 ) return row.name;
-	if ( view.input.guildNameMode === 1 ) return row.grant;
-	const role = ROLE_KEYS[row.role];
-	return role ? view.input.copy( "UIIT_STT_FORT_GUILD_" + role ) : "";
-}
-
-/*
-================
 memberRow
 ================
 */
@@ -309,7 +305,7 @@ function memberRow( view: GuildView, key: string, row: GuildMember | undefined )
 	}
 	const rank = guildRankSymbol( row.grade );
 	const values: readonly (readonly [number, string])[] = [
-		[ 68, memberName( view, row ) ],
+		[ 68, guildMemberCaption( row, view.input.guildList.nameMode, view.input.copy ) ],
 		[ 71, String( row.level ) ],
 		[ 1650, rank ? view.input.copy( rank ) : "" ],
 		[ 1651, String( row.donated ) ]
@@ -450,19 +446,20 @@ guildCommands
 function guildCommands( view: GuildView ) {
 	const guild = view.input.social?.guild, self = guildSelf( view.input.social );
 	if ( !guild || view.input.grantOpen ) return;
+	const allowed = ( command: GuildCommand ) => guildCommandAllowed( command, self, guild.level );
 	// Icon buttons: no caption over their art.
 	interaction( view, "47/250", "guild-dialog:donate", view.input.copy( "UIIT_STT_GUILD_POINT" ), {
-		disabled: !self
+		disabled: !allowed( "guild-dialog:donate" )
 	} );
 	interaction( view, "47/222/81", "guild-dialog:notice", view.input.copy( "UIIT_MSG_NOTIFY" ), {
-		disabled: !(self?.permissions! & NOTICE_RIGHT)
+		disabled: !allowed( "guild-dialog:notice" )
 	} );
 	if ( view.input.noticeOpen ) return;
 	button(
 		view,
 		"47/37",
 		"guild-invite",
-		!(self?.permissions! & INVITE_RIGHT),
+		!allowed( "guild-invite" ),
 		view.input.copy( "UIIT_STT_GUILD_JOIN" )
 	);
 	button(
@@ -470,13 +467,13 @@ function guildCommands( view: GuildView ) {
 		"47/38",
 		"guild-dialog:authority",
 		false,
-		view.input.copy( self?.grade === 0 ? AUTHORITY_GRANT : AUTHORITY_CONFIRM )
+		view.input.copy( guildAuthorityKey( self ) )
 	);
 	button(
 		view,
 		"47/39",
 		"guild-kick",
-		!(self?.permissions! & EXPEL_RIGHT),
+		!allowed( "guild-kick" ),
 		view.input.copy( "UIIT_STT_GUILD_EXPULSION" )
 	);
 	// Port-only, not native (v1.696 interface, #5118): expose the later title-grant button.
@@ -484,10 +481,16 @@ function guildCommands( view: GuildView ) {
 		view,
 		"47/40",
 		"guild-dialog:title",
-		self?.grade !== 0 || guild.level < TITLE_LEVEL,
+		!allowed( "guild-dialog:title" ),
 		view.input.copy( "UIIT_STT_GUILD_NAME_GRANT" )
 	);
-	button( view, "47/41", "guild-dialog:role", self?.grade !== 0, view.input.copy( "UIIT_CTL_GUILD_POSITION_GRANT" ) );
+	button(
+		view,
+		"47/41",
+		"guild-dialog:role",
+		!allowed( "guild-dialog:role" ),
+		view.input.copy( "UIIT_CTL_GUILD_POSITION_GRANT" )
+	);
 }
 
 /*
@@ -679,18 +682,10 @@ function guildInfo( view: GuildView ): number {
 	win.hide( "47/120" );
 	win.hide( "47/121" );
 	if ( !guildHeader( view ) || !guild ) return 0;
-	const rows = [ ...guild.members ].sort( ( a, b ) =>
-		(input.guildSort === 122 ?
-			a.level - b.level :
-			input.guildSort === 123 ?
-			a.grade - b.grade :
-			input.guildSort === 124 ?
-			a.donated - b.donated :
-			a.name.localeCompare( b.name )) * (input.guildDescending ? -1 : 1)
-	);
+	const rows = sortedGuildMembers( guild.members, input.guildList.sort, input.guildList.descending );
 	const offset = Math.max(
 		0,
-		Math.min( Math.max( 0, rows.length - V1696_GUILD_VISIBLE_ROWS ), input.guildMemberOffset )
+		Math.min( Math.max( 0, rows.length - V1696_GUILD_VISIBLE_ROWS ), input.guildList.offset )
 	);
 	const overlay = input.grantOpen || input.noticeOpen;
 	win.show( "47/222/81", !input.grantOpen );
@@ -727,7 +722,7 @@ function guildInfoControls( view: GuildView ) {
 	interaction( view, "47/222", "guild-notice-read", guild.subject, { disabled: !guild.contents } );
 	guildCommands( view );
 	if ( view.input.grantOpen || view.input.noticeOpen ) return;
-	const name = NAME_KEYS[view.input.guildNameMode] ?? NAME_KEYS[0];
+	const name = guildNameColumnKey( view.input.guildList.nameMode );
 	// v1.150 ids: the name header sorts (121), the arrow beside it cycles the name column (126).
 	button( view, "47/400", "guild-sort:121", false, view.input.copy( name ) );
 	interaction( view, "47/23", "guild-sort:126", view.input.copy( name ) );
@@ -752,7 +747,7 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	// Port-only, not native (v1.696 interface, #5118): the guild layout is optional.
 	const fallback: V1696GuildResult = {
 		drawn: false,
-		guildMemberOffset: input.guildMemberOffset,
+		guildMemberOffset: input.guildList.offset,
 		gpHistoryOffset: input.gpHistoryOffset,
 		gpHistoryRange: 0,
 		friendOffset: input.friendOffset,
@@ -768,12 +763,12 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	for ( const name of PAGE_LAYOUTS ) input.windows.layout( name );
 	const relations = input.tab === RELATION_TAB || input.tab === WAR_TAB;
 	const page = relations ? input.windows.window( input.tab === RELATION_TAB ? "guild_r_ko" : "guild_w_ko" ) : null;
-	const community = input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB ?
+	const community = isCommunityTab( input.tab ) ?
 		input.windows.window( "cumunity_friend_ko" ) :
 		null;
 	const block = input.tab === BLOCK_TAB ? input.windows.window( "community_cut_ko" ) : null;
 	const mail = input.tab === NOTE_TAB ? input.windows.window( "community_note_mailbox" ) : null;
-	const loading = relations && !page || input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB && !community ||
+	const loading = relations && !page || isCommunityTab( input.tab ) && !community ||
 		input.tab === BLOCK_TAB && !block || input.tab === NOTE_TAB && !mail;
 	const rect = input.windows.place( frame, "v1696-guild", window.layout );
 	// The About and GP pages belong to a guild; without one they read
@@ -785,25 +780,23 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	configureShell( view );
 	if ( loading ) {
 		window.hide( "47" );
-		if ( input.tab >= FRIEND_TAB ) { for ( const [key] of GUILD_TABS ) window.hide( key ); }
-		window.draw( frame, rect[0], rect[1] );
+		drawShell( view );
 		return { ...fallback, drawn: true, rect };
 	}
 	if ( community ) {
 		window.hide( "47" );
-		for ( const [key] of GUILD_TABS ) window.hide( key );
-		window.draw( frame, rect[0], rect[1] );
+		drawShell( view );
 		const result = drawV1696Community( frame, community, block, mail, rect, window.layout.root.rect, input );
 		return { ...fallback, ...result, drawn: true, rect };
 	}
 	if ( page ) {
 		window.hide( "47" );
-		window.draw( frame, rect[0], rect[1] );
+		drawShell( view );
 		drawV1696GuildRelations( frame, page, rect, window.layout.root.rect, input, input.tab );
 		return { ...fallback, drawn: true, rect };
 	}
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
-	let memberOffset = input.guildMemberOffset, gpOffset = input.gpHistoryOffset, gpRange = 0;
+	let memberOffset = input.guildList.offset, gpOffset = input.gpHistoryOffset, gpRange = 0;
 	if ( pageInput.tab === ABOUT_TAB ) aboutPage( view );
 	else if ( pageInput.tab === GP_TAB ) {
 		const gp = gpPage( view );
@@ -816,7 +809,7 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	const foregroundQuads = frame.quads.splice( quadStart );
 	const foregroundPaths = frame.paths.splice( pathStart );
 	const foregroundControls = frame.controls.splice( controlStart );
-	window.draw( frame, rect[0], rect[1] );
+	drawShell( view );
 	frame.quads.push( ...foregroundQuads );
 	frame.paths.push( ...foregroundPaths );
 	frame.controls.push( ...foregroundControls );

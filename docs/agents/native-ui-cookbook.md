@@ -137,15 +137,17 @@ issue is in the audit table.
 | Page arrows | `ifcosinventory` | `nativeSpin`; up and down arrows are `verticalSpinChrome` |
 | Slider | `ifchatoptionboard` | A control of kind `range` over the drawn track |
 | Scrollbar | `ifchatmodule` | `chatScrollbar` |
+| Page numbers | `ifpagemanager` | `drawPageManager` in `hud/page-manager.ts`: brackets, groups of four and both arrows |
 | Item grid | `ifaction` | `latticeCells`, then `nativeItem`, `itemEffects` and `itemCount` from `runtime/ui/frame/item-slot.ts` |
 | Item grid of a port-only window | `ifstorageroom` | `itemCell` and `drawItemCell`, then `nativeItem`; `drawMessageTile` for the body (`runtime/ui/hud/item-box.ts`) |
 | Slot of a skill an item lends (Spirit strip, socket column) | `ifequipskillslotwnd` | `drawLentSkillPlate`, then `drawLentSkill` from `runtime/ui/hud/lent-skill-slot.ts` |
 | Gauge | `ifplayerinfo` | `authoredGauge` in `runtime/ui/hud/hud-draw.ts`: it cuts the picture, never squeezes it |
 | Tooltip | - | Build `TooltipRow` lines (`foundation/ui/tooltip-rows.ts`) |
-| Question or notice | `ifmessagebox` | `simpleMessageBox`; over the world, `askBox` in `ui.ts` |
+| Question or notice | `ifmessagebox` | `simpleMessageBox`; over the world, `askBox` in `ui.ts`. `dragId` lets the player drag it by its title |
 | Box in front of its own window | `ifmessagebox` | `modalWindow` from `runtime/ui/frame/admission.ts`: name the box and paint it; it keeps clicks from what is behind |
 | Message box with its own rows | `ifmessagebox` | `messageChrome`: images, tile, frame ring and caption from a box layout; then draw the rows |
 | Yes and No question | `MsgBoxINIF` | `drawQuestionBox` from `runtime/ui/hud/question-box.ts` (`questionBox` in `ui.ts`): name the caption, the question (`lines`, `wrapped` text, or a `heading` for the wide box with a plate) and the two answers |
+| Three or more answers | `MsgBoxINIF` (the reverse return box) | `drawChoiceBox` from `runtime/ui/hud/choice-box.ts`: a question, one wide button per choice and the refusal under them. The caller opens and closes the window, or wraps it in `overWorld` in `ui.ts` |
 | Card that explains a trade's sum | - | `drawGoodsReceipt` or `drawCargoReceipt` from `runtime/ui/hud/trade-receipt-card.ts`; the words and sums come from `foundation/ui/trade-receipt.ts` |
 | Box to type one line into | `MsgBoxInsertMsg` | `drawInsertMessage` from `runtime/ui/hud/insert-message-window.ts` (`insertMessage` in `ui.ts`): name the input mode, the prompt, the text and the two buttons |
 
@@ -165,6 +167,7 @@ handler lives in its own module (`party-form-hud.ts`). `modalKeeps` keeps the re
 2. Take its frame, body tile, inner panels, button family, font and caption colour.
 3. Put the state in `hud/<name>-hud.ts` and the drawing in `hud/<name>-window.ts`. `ui.ts` only calls them.
 4. Place the window with `windowOrigin`, so that it can be dragged and remembers its place.
+   When the mouse wheel works anywhere on the window, lay `panelBody` (`foundation/ui/panels.ts`) under its controls and test the pointer against it: it is fitted and moved with them.
 5. Give every word a text key. Use the original's key where one says the same. Otherwise add a `UIIT_PORT_*` key with
    its English in one table, as `foundation/ui/server-mission.ts` does.
 6. Compare it with the original window in the gallery at the same UI scale, and put both pictures in the PR.

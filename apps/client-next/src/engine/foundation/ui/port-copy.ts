@@ -20,6 +20,7 @@ import { CHAT_PANEL_COPY } from "@/engine/foundation/ui/chat-panel-copy";
 import { CLICK_BAR_COPY } from "@/engine/foundation/ui/click-bar-copy";
 import { DYNAMIC_RANKING_COPY } from "@/engine/foundation/ui/dynamic-ranking-copy";
 import { FORTRESS_COPY } from "@/engine/foundation/ui/fortress-copy";
+import { GUILD_COPY } from "@/engine/foundation/ui/guild-copy";
 import { SPIRIT_ITEM_COPY } from "@/engine/foundation/ui/item-tooltip-spirit";
 import { JOB_HONOR_COPY } from "@/engine/foundation/ui/job-honor-copy";
 import { JOB_STANDINGS_COPY } from "@/engine/foundation/ui/job-standings-copy";
@@ -28,13 +29,16 @@ import { MACRO_V150_COPY } from "@/engine/foundation/ui/macro-v150-copy";
 import { MACRO_HUNT_COPY } from "@/engine/foundation/ui/macro-hunt-copy";
 import { MACRO_WINDOW_COPY } from "@/engine/foundation/ui/macro-window-copy";
 import { MARKET_COPY } from "@/engine/foundation/ui/market-copy";
+import { PRIVATE_PROMPT_COPY } from "@/engine/foundation/ui/notice-dialog";
 import { PET_GEAR_FILTER_COPY } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 import { PVP_DUEL_COPY } from "@/engine/foundation/ui/pvp-duel-copy";
 import { QUICKBAR_KEYS_COPY } from "@/engine/foundation/ui/quickbar-keys-copy";
+import { STYRIA_COPY } from "@/engine/foundation/ui/styria-copy";
 import { TRADE_RECEIPT_COPY } from "@/engine/foundation/ui/trade-receipt";
 import { UNIQUE_HISTORY_COPY } from "@/engine/foundation/ui/unique-history-copy";
 import { UNIQUE_STATUS_COPY } from "@/engine/foundation/ui/unique-status-copy";
+import { WEAPON_SWITCH_COPY } from "@/engine/foundation/ui/weapon-switch-copy";
 
 // The caravan hire rows and answers (port-only) carry their own text
 // after this prefix.
@@ -65,6 +69,11 @@ export const CHARACTER_DELETE_COPY = {
 // The port's own notices and the Survival Arena's talk rows.
 const PORT_NOTICE_COPY = {
 	UIIT_PORT_PARTY_APPOINT: "Make %s the new party leader?",
+	// The alchemy window's refusal of a worn spirit item.
+	UIIT_PORT_NASRUN_TAKE_OFF_FOR_ALCHEMY:
+		"Take the Devil's Spirit off to strengthen it: the alchemy window takes items from your bag. Its awakening time keeps running.",
+	// Port-only, custom (#6167): the reward window's Activity Honor row.
+	UIIT_PORT_QUESTREWARD_HONOR: "Activity Honor",
 	// Port-only, custom (SRO_SERVER_MISSIONS F37; unique-notices.ts
 	// ENRAGED_APPEAR_KEY): the unique's name, which carries its build
 	// ("[STR] Enraged Tiger Girl"), and its region's name, in the native
@@ -79,9 +88,12 @@ const PORT_NOTICE_COPY = {
 	UIIT_PORT_SOOK_STAGE_4: "GM: Enter Survival Arena stage 4",
 	UIIT_PORT_SOOK_STAGE_5: "GM: Enter Survival Arena stage 5"
 } as const;
-// Shipped lines whose English cannot be understood, in the port's words.
-// The first one reads "Cannot the skill on the vehicle to move or transport".
+// Shipped lines in the port's words, where the English cannot be understood
+// or does not fit.
 const REWORDED_COPY = {
+	// The translated "Position allocating" wraps outside the guild role button.
+	UIIT_CTL_GUILD_POSITION_GRANT: "Assign role",
+	// Reads "Cannot the skill on the vehicle to move or transport".
 	UIIT_MSG_SKILL_USE_FAIL_CANT_USESKILL_IN_RIDESTATE: "You can't use skills while riding a mount or transport."
 } as const;
 // Later clients' keys the v1.150 catalogue has no row for.
@@ -128,6 +140,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		CLICK_BAR_COPY,
 		DYNAMIC_RANKING_COPY,
 		FORTRESS_COPY,
+		GUILD_COPY,
 		JOB_HONOR_COPY,
 		JOB_STANDINGS_COPY,
 		MACRO_POTION_COPY,
@@ -136,12 +149,15 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		MACRO_WINDOW_COPY,
 		MARKET_COPY,
 		PET_GEAR_FILTER_COPY,
+		PRIVATE_PROMPT_COPY,
 		PVP_DUEL_COPY,
 		QUICKBAR_KEYS_COPY,
 		SPIRIT_ITEM_COPY,
+		STYRIA_COPY,
 		TRADE_RECEIPT_COPY,
 		UNIQUE_HISTORY_COPY,
-		UNIQUE_STATUS_COPY
+		UNIQUE_STATUS_COPY,
+		WEAPON_SWITCH_COPY
 	];
 }
 

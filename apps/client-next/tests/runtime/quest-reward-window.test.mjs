@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { coverQuestion } from "../helpers/covered-question.mjs";
 
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
@@ -122,6 +123,8 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 	f.ui.event( { kind: "activate", id: "open-window:Quests" } );
 	settle();
 	return {
+		f,
+		sent,
 		has,
 		press,
 		control,
@@ -351,4 +354,27 @@ test("the window lists only the reward items this character's country may take",
 	hud.press( "quest-list-content:" + SECOND_QUEST );
 	assert.equal( hud.has( "quest-choice:" + SECOND_ITEM ), false, "a European weapon" );
 	assert.ok( hud.has( "quest-choice:" + SECOND_CHINESE_ITEM ), "a Chinese weapon" );
+});
+
+test("a fixed quest question keeps shortcuts out of the world", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: false } );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-choice:" + FIRST_ITEM );
+	hud.press( "quest-reward" );
+	const before = hud.sent.length;
+	hud.key( "KeyN" );
+	hud.settle();
+	assert.ok( hud.has( "quest-reward-yes" ) );
+	assert.deepEqual( hud.sent.slice( before ), [] );
+});
+
+test("a covered quest cannot claim or lose its chosen reward", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: true } );
+	hud.press( "quest-list-content:" + SECOND_QUEST );
+	hud.press( "quest-choice:" + SECOND_ITEM );
+	hud.press( "quest-reward" );
+	coverQuestion( hud.f, hud.settle, "quest-reward-yes" );
+	assert.deepEqual( hud.answers(), [] );
+	hud.key( "Enter" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: SECOND_QUEST, picks: [ SECOND_ITEM ] } ] );
 });

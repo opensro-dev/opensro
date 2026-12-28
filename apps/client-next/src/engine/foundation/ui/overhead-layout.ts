@@ -30,6 +30,7 @@ import { fortressActive, fortressStatus } from "@/engine/foundation/gameplay/for
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { NAME_COLOR_WHITE, nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { TRADE_STARS_MAX, tradeStarTint } from "@/engine/foundation/gameplay/cos-trade-info";
+import { guildPositionKey } from "@/engine/foundation/gameplay/guild-members";
 import { NO_JOB_CLASS } from "@/engine/foundation/gameplay/job-guild";
 import { hwanTitleKey } from "@/engine/foundation/gameplay/hwan-skin";
 import { staffBoardName, type StaffRosterEntry } from "@/engine/foundation/gameplay/staff-roster";
@@ -343,17 +344,10 @@ export function overheadLayout(
 	const plain = entity.activeJob === undefined || entity.activeJob === NO_JOB_CLASS;
 	// +7E0 is a guild office bit, not a separate attacker/defender team.
 	const role = own ? guild?.members.find( m => m.name === social?.localName )?.role : entity.guildWarTeam;
-	const roleKey = ({
-		1: "COMMANDER",
-		2: "SUBCOMMANDER",
-		4: "BATTLEMANAGER",
-		8: "PRODUCTMANAGER",
-		16: "TRAINERMANAGER",
-		32: "ENGINEER"
-	} as Record<number, string>)[role ?? 0];
+	const roleKey = guildPositionKey( role ?? 0 );
 	const roleText = roleKey && game.fortress &&
 			(fortressActive( game.fortress ) || game.fortress.wars.some( w => w.name === name )) ?
-		copy( "UIIT_STT_FORT_GUILD_" + roleKey ) :
+		copy( roleKey ) :
 		"";
 	const guildText = options.guildNames && plain && name ?
 		"[" + name + (grant ? " * " + grant : "") + (roleText ? (grant ? "" : " * ") + "(" + roleText + ")" : "") +

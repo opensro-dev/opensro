@@ -2,6 +2,136 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["windowOrigin", "button", "messageChrome"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["callback:disconnectLines:1", "callback:loadFailureLayout:3"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/resource-error.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["callback:loadFailureLayout:3"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-box-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/notice-box-hud.ts",
+			"functions": ["createNoticeBoxHud", "read", "answer", "visible", "box"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["drawDisconnectBox", "drawLoadFailure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "windowOrigin", "image", "messageChrome"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-hud.ts",
+			"functions": ["createRebirthHud", "step", "request", "retire", "choose", "visible", "standsWhereItFell"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"functions": ["drawRebirthBox"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/consent-box.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "messageChrome", "button"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/consent.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["measure", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/consent-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/consent-hud.ts",
+			"functions": ["createConsentHud", "drag", "sync", "position"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/consent-box.ts",
+			"functions": ["drawConsent"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/amount-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/invitation-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/invitation-box.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-manager-dialog.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-manager-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/fortress-staff.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["copy", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/fortress-war-apply.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/shop-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/academy-matching-window.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": ["size"]
@@ -685,6 +815,11 @@
 			"functions": ["nativePage", "image", "hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/inventory-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
 			"provider": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
 			"functions": ["drawContainerSort", "drawStorageTakeAllButtons"]
@@ -1046,11 +1181,6 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["hudCopy"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/hud/stall-hud.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]
 		},
@@ -1621,30 +1751,73 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"copy",
-				"draw",
-				"choiceColor",
-				"callback:npcChoiceColor:2"
+				"questLevel"
 			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/npc-talk.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"functions": ["draw"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/guild-members.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy",
+				"v1696Copy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/stall-network.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/stall-window.ts",
+			"functions": [
+				"measure"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/gear-exchange-copy.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"copy"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/text-lines.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:noticeDialog:3"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/notice-dialog.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:noticeDialog:3"
 			]
 		},
 		{
@@ -3082,9 +3255,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"callback:textLines:2",
-				"callback:textBoxLines:2",
-				"callback:textBoxLines:2",
-				"callback:messageBoxLines:1",
 				"measure"
 			]
 		},
@@ -3417,7 +3587,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/gameplay/portal.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-menu.ts",
 			"functions": [
 				"callback:portalMenu:2"
 			]
@@ -3427,13 +3597,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"hudCopy"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/resource-error.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:resourceErrorLines:2"
 			]
 		},
 		{
@@ -4467,7 +4630,11 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
-			"functions": ["createStallNetworkV1696Views", "view", "buy", "draw"]
+			"functions": [
+				"createStallNetworkV1696Views",
+				"buy",
+				"draw"
+			]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
@@ -5349,7 +5516,22 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/party-summon-v1696.ts",
-			"functions": ["createPartySummonV1696Views", "view", "draw"]
+			"functions": ["createPartySummonV1696Views"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/party-summon-window.ts",
+			"functions": ["drawPartySummonWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-summon-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-summon-v1696.ts",
+			"functions": ["view", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-summon-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-summon-v1696.ts",
@@ -5392,7 +5574,17 @@
 			"functions": ["createReversePartyV1696Views"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/reverse-return-windows.ts",
+			"consumer": "src/engine/runtime/ui/hud/delay-bars.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/delay-bars.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/choice-box.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
 		},
@@ -5748,7 +5940,8 @@
 				"movable",
 				"prepend",
 				"promptInput",
-				"publish"
+				"publish",
+				"sameWindow"
 			]
 		},
 		{

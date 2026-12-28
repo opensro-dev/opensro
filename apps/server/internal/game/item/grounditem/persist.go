@@ -204,8 +204,6 @@ func (r *Registry) Restore(s domain.GroundSnapshot) {
 		r.divRevisions[divisionID] = r.revision
 	}
 	r.forgetDivisionLogsLocked()
-	// The plane was replaced wholesale, so the earliest owned stamp
-	// may have moved either way: a stale stamp must stay a lower bound
-	// (HasExpiredOwner), so it is computed here.
-	r.refreshOwnerStampLocked()
+	// The plane was replaced wholesale, and its reservations with it.
+	r.relistOwnedLocked()
 }

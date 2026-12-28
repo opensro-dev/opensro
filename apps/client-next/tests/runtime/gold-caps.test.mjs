@@ -571,6 +571,9 @@ test("the withdraw draft clamps to one move's width, so confirming always sends"
 				draft,
 				"the withdraw draft clamps to the move's width"
 			);
+			// 528EFD and 528F2A name the storage's box and its button.
+			const { label } = defined( defined( scene ).controls.find( c => c.id === "drop-gold" ) );
+			assert.equal( label, "Take" );
 			click( "drop-gold" );
 			assert.deepEqual( sent.pop(), {
 				kind: "gameplay",

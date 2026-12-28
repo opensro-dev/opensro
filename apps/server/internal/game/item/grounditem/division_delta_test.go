@@ -114,7 +114,7 @@ func TestDeltasRebuildTheDivision(t *testing.T) {
 		case choice < 88:
 			registry.SetStackCount("main", live[random.Intn(len(live))], uint16(1+random.Intn(900)))
 		case choice < 93:
-			registry.ReleaseExpiredOwners("main", clock, 30*time.Second)
+			registry.ReleaseExpiredOwners("main", clock)
 		case choice < 97:
 			for _, gone := range registry.ExpireItems("main", clock, 120*time.Second) {
 				live = slices.DeleteFunc(live, func(gid uint32) bool { return gid == gone.Gid })

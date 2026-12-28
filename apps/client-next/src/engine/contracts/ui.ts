@@ -235,6 +235,9 @@ export interface UiControl {
 	readonly whisperTarget?: string;
 	readonly textAlign?: "left" | "center" | "right";
 	readonly textInsets?: UiRect;
+	// How much smaller than its font a fitted text control is drawn
+	// (fitUiGroup); the browser's editor takes the same size. 1 when absent.
+	readonly textScale?: number;
 	readonly rightActivate?: boolean;
 	readonly helpSource?: UiHelpSource;
 	readonly helpText?: string;

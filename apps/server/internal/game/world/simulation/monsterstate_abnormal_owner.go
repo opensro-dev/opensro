@@ -125,10 +125,26 @@ func (o *monsterAbnormalOwner) refreshMovementSpeed() {
 		elapsed := int64(float64(o.now-mover.DepartMs) * before / after)
 		mover.DepartMs = o.now - elapsed
 		mover.ArriveMs = mover.DepartMs + duration
+		o.wakeWalker()
 	}
 	_, channel := mover.NavigationMotion()
 	mover.SetNavigationMotion(after, channel)
 	o.state.movers.set(o.instance.Gid, mover)
+}
+
+/*
+================
+monsterAbnormalOwner.wakeWalker
+
+A walk this status stops or retimes no longer ends when the scheduler
+was told it would (wanderBehaviorDue): step its monster next tick,
+which arms it again from the new row. Call it only for a mover in
+flight. A monster asleep for want of players holds no segment, so
+none of those is woken here.
+================
+*/
+func (o *monsterAbnormalOwner) wakeWalker() {
+	o.state.behavior.set(o.instance.Gid, 0)
 }
 
 /*
@@ -294,6 +310,7 @@ func (o *monsterAbnormalOwner) StopMove() {
 	if !ok || !mover.InFlight(o.now) {
 		return
 	}
+	o.wakeWalker()
 	mover.Pose = groundedLivePose(mover, o.now, o.ground)
 	mover.NoteMoveStopped(mover.Pose)
 	if err := mover.Transition(monster.MoverEventDisplaced, mover.TargetGID()); err != nil {

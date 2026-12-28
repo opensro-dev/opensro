@@ -839,7 +839,7 @@ func anchorPose(instance *monster.Instance) monster.Pose {
 		// The native home tests use the nest anchor, not the randomized
 		// spawn candidate.
 		// Using Spawn shifts the home boundary separately for every sibling.
-		return monster.Pose{RegionID: instance.Nest.RegionID, X: instance.Nest.X, Y: instance.Nest.Y, Z: instance.Nest.Z}
+		return nestAnchorPose(&instance.Nest)
 	}
 	return monster.Pose{
 		RegionID: instance.Spawn.RegionID,
@@ -847,6 +847,17 @@ func anchorPose(instance *monster.Instance) monster.Pose {
 		Y:        instance.Spawn.Y,
 		Z:        instance.Spawn.Z,
 	}
+}
+
+/*
+================
+nestAnchorPose
+
+The point a nest with controls measures its home boundary from.
+================
+*/
+func nestAnchorPose(nest *monster.NestRow) monster.Pose {
+	return monster.Pose{RegionID: nest.RegionID, X: nest.X, Y: nest.Y, Z: nest.Z}
 }
 
 /*

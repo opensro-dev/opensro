@@ -228,7 +228,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	stagedRows := map[committedCharacterKey]*domain.Character{}
 	rowCommit := characterRowCommit{tx: tx, scratch: &s.encodeScratch, committed: s.committedDigests,
 		staged: stagedDigests, rows: rows, now: s.mu.now, encode: &phases[commitPhaseEncode],
-		committedRows: s.committedRows, stagedRows: stagedRows, residues: s.residues.characters}
+		committedRows: s.committedRows, stagedRows: stagedRows, residues: s.residues.characters, bags: &s.bags}
 	// The attempt's prepared character upsert (#1943 W3) goes back
 	// with the attempt, committed or rolled back.
 	defer rowCommit.close()
@@ -414,7 +414,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		phases[commitPhaseStatements] = built
 		phases[commitPhaseSQLite] = s.mu.now().Sub(waited)
 	} else {
-		statements, committed, err := tx.apply(batchApply{db: s.db, now: s.mu.now, beforeCommit: s.beforeSQLiteCommit})
+		statements, committed, err := tx.apply(batchApply{db: s.db, statements: &s.commitStatements, now: s.mu.now, beforeCommit: s.beforeSQLiteCommit})
 		// The statements phase keeps its meaning: everything but encoding
 		// before the SQLite commit, now the recording plus the apply's run.
 		phases[commitPhaseStatements] = built + statements
@@ -685,6 +685,8 @@ type characterRowCommit struct {
 	stagedRows    map[committedCharacterKey]*domain.Character
 	// residues are the characters' stored unknown fields (json.go).
 	residues map[committedCharacterKey]unknownFields
+	// bags holds the bags' saved texts (character_bag.go).
+	bags *bagTexts
 }
 
 /*
@@ -764,8 +766,9 @@ func upsertTimedTx(w *characterRowCommit, division string, c *domain.Character) 
 		w.rows.skipped++
 		return nil
 	}
+	staged := domain.CloneCharacterStaged(c, w.committedRows[key])
 	start := w.now()
-	record, err := encodeCharacterBorrowed(w.scratch, division, c, w.residues[key])
+	record, err := w.encodeRecord(key, c, staged.MissionInventory)
 	*w.encode += w.now().Sub(start)
 	if err != nil {
 		return err
@@ -775,7 +778,7 @@ func upsertTimedTx(w *characterRowCommit, division string, c *domain.Character) 
 		// Sections moved but the bytes did not (a nil slice became an
 		// empty one): refresh the staged copy so the next commit's
 		// comparison starts clean instead of re-encoding forever.
-		w.stagedRows[key] = domain.CloneCharacterStaged(c, w.committedRows[key])
+		w.stagedRows[key] = staged
 		w.rows.skipped++
 		return nil
 	}
@@ -783,7 +786,7 @@ func upsertTimedTx(w *characterRowCommit, division string, c *domain.Character) 
 		return err
 	}
 	w.staged[key] = digest
-	w.stagedRows[key] = domain.CloneCharacterStaged(c, w.committedRows[key])
+	w.stagedRows[key] = staged
 	w.rows.written++
 	return nil
 }

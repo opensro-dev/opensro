@@ -113,10 +113,10 @@ scroll routes: the enemy list (hostile on the relations tab, wars on the war
 tab) or the war tab's contribution list.
 ================
 */
-export function v1696WarScroll( target: "enemies" | "members", tab: number ): { visible: number; track: number; } {
-	if ( target === "members" ) return { visible: CONTRIBUTION_VISIBLE, track: CONTRIBUTION_TRACK };
-	if ( tab === WAR_TAB ) return { visible: WAR_VISIBLE, track: WAR_TRACK };
-	return { visible: HOSTILE_VISIBLE, track: HOSTILE_TRACK };
+export function v1696WarScroll( target: "enemies" | "members", tab: number ): { visible: number; travel: number; } {
+	if ( target === "members" ) return { visible: CONTRIBUTION_VISIBLE, travel: CONTRIBUTION_TRACK };
+	if ( tab === WAR_TAB ) return { visible: WAR_VISIBLE, travel: WAR_TRACK };
+	return { visible: HOSTILE_VISIBLE, travel: HOSTILE_TRACK };
 }
 
 /*

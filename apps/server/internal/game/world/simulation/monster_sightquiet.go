@@ -111,7 +111,8 @@ func nearestTargetDistance(from monster.Pose, players []playerPose, limit float6
 	nearest, found := math.Inf(1), false
 	fromX, fromZ := sectorGrid(from.RegionID, float64(from.X), float64(from.Z))
 	bound := limit + targetGridSlack
-	for _, player := range players {
+	for i := range players {
+		player := &players[i]
 		if player.OwnerGid != 0 || player.SiegeMonster {
 			continue
 		}
@@ -234,8 +235,8 @@ func (s *MonsterState) watchSightQuiet(key populationKey, players []playerPose, 
 	if next == nil {
 		next = make(map[uint32]sightQuietWatch, len(players))
 	}
-	for _, player := range players {
-		next[player.Gid] = sightQuietWatch{pose: player.Pose, atMs: now}
+	for i := range players {
+		next[players[i].Gid] = sightQuietWatch{pose: players[i].Pose, atMs: now}
 	}
 	state.sightQuietSpare, state.sightQuietSeen = state.sightQuietSeen, next
 }
@@ -249,7 +250,8 @@ its last pose than sightQuietTopSpeed allows.
 ================
 */
 func (state *divisionMonsterState) sightQuietJumped(players []playerPose, now int64) bool {
-	for _, player := range players {
+	for i := range players {
+		player := &players[i]
 		last, ok := state.sightQuietSeen[player.Gid]
 		if !ok {
 			return true

@@ -153,19 +153,37 @@ func monsterWithinHomeTrace(instance *monster.Instance, live monster.Pose, dista
 }
 
 func needsHoming(instance *monster.Instance, pose monster.Pose) bool {
-	if !instance.Nest.HasControls || instance.Ref.RunSpeed <= 0 {
+	return nestCallsHome(&instance.Nest, instance.Ref.RunSpeed, instance.NestDetached) && !insideHome(&instance.Nest, pose, 0)
+}
+
+/*
+================
+nestCallsHome
+
+Whether a monster of nest is ever called home for its distance alone.
+After nest removal, the retained home is consulted only when the
+tactics row enables HomingData. Do not erase that row.
+================
+*/
+func nestCallsHome(nest *monster.NestRow, runSpeed float64, detached bool) bool {
+	if !nest.HasControls || runSpeed <= 0 {
 		return false
 	}
-	// After nest removal, the retained home is consulted only
-	// when the tactics row enables HomingData. Do not erase that row.
-	if instance.NestDetached && instance.Nest.Controls.HomingData <= 0 {
-		return false
-	}
-	anchor := anchorPose(instance)
-	// The boundary test reads the planar relative helper, whose
-	// height output is always zero. Reusing combat's 3D delta
-	// makes actors above/below a nest return early.
-	return !instance.Nest.Controls.InsideHome(tacticsHomeDistance(pose, anchor), float32(instance.Nest.Radius))
+	return !detached || nest.Controls.HomingData > 0
+}
+
+/*
+================
+insideHome
+
+Whether pose lies inside the home boundary of a nest with controls,
+at least slack units from it. The boundary test reads the planar
+relative helper, whose height output is always zero. Reusing combat's
+3D delta makes actors above/below a nest return early.
+================
+*/
+func insideHome(nest *monster.NestRow, pose monster.Pose, slack float32) bool {
+	return nest.Controls.InsideHome(tacticsHomeDistance(pose, nestAnchorPose(nest))+slack, float32(nest.Radius))
 }
 
 // Both home tests use the planar, float32 home displacement.

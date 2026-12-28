@@ -245,7 +245,7 @@ enabled. No route planning or movement toward the town while separated.
 */
 func (rt *Runtime) transportStillSeparated(key petOwnerKey, state *petSession, nowMs int64) bool {
 	world := &state.judgedOwnerWorld
-	if !rt.Worlds.SnapshotExistingInto(simulation.WorldKey(key.division, state.character.Name), world) {
+	if !rt.Worlds.SnapshotExistingInto(simulation.WorldKey(key.division, state.character.Name), world, nowMs) {
 		return true
 	}
 	at, ok := state.mover.Pose(key.gid, nowMs)

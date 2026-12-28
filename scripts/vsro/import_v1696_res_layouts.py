@@ -57,6 +57,8 @@ MINIMAP_ART = ("interface/minimap/*.ddj",)  # Minimap chrome.
 TARGET_WINDOW_ART = ("interface/ifcommon/window_all.ddj",)  # Target window background.
 # Job emblems placed by player mini-info code (0xb39af0).
 JOB_MARK_ART = ("interface/ifcommon/com_job_hunter_icon.ddj", "interface/ifcommon/com_job_teaf_icon.ddj")
+# Guild, alliance and friend rows choose the mark by country at runtime.
+KINDRED_ART = ("interface/ifcommon/com_kindred_china16.ddj", "interface/ifcommon/com_kindred_europe16.ddj")
 QUICK_SLOT_ART = ("interface/quick_slot/*.ddj",)  # Quick-slot art.
 # Icons placed by guide and HUD code.
 GUIDE_ICON_ART = (
@@ -75,7 +77,8 @@ TEMPLE_GAUGE_ART = ("interface/ifcommon/com_orange_grad_gage.ddj",)  # The templ
 ATTENDANCE_ART = ("interface/event/summer_*.ddj",)  # Attendance digits and months (exe-formatted).
 # All curated code-placed patterns.
 CODE_PLACED_ART = (
-	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + JOB_MARK_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
+	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + JOB_MARK_ART + KINDRED_ART + QUICK_SLOT_ART
+	+ GUIDE_ICON_ART + BUFF_ICON_ART
 	+ PET_ART + TITLE_ART + MACRO_ART + TEMPLE_GAUGE_ART + ATTENDANCE_ART
 )
 LAYOUT_ROOT = "assets/data/res-ui-v1696"  # Public .2dt layout root.

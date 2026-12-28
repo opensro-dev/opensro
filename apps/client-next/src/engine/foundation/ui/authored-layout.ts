@@ -158,6 +158,16 @@ function labelRoom( label: AuthoredControl, controls: readonly AuthoredControl[]
 }
 /*
 ================
+authoredControl
+
+The control a layout is known to have, by its number.
+================
+*/
+export function authoredControl( layout: AuthoredLayout, id: number ): AuthoredControl {
+	return Object.values( layout ).find( node => node.id === id )!;
+}
+/*
+================
 authoredRect
 ================
 */

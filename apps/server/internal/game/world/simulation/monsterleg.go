@@ -286,6 +286,7 @@ func (ops *MonsterMoverOps) legPlayers(divisionID string, lease instance.Lease, 
 		players = append(players, player)
 		players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
 	}
+	notePlayerBlocks(players)
 	return players
 }
 

@@ -26,8 +26,8 @@ import {
 } from "@/engine/foundation/ui/alliance-guild";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
-import { panelCloseId } from "@/engine/foundation/ui/panels";
-import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
+import { panelBody, panelCloseId } from "@/engine/foundation/ui/panels";
+import type { FittedLabelPaint, HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawCompactFriends } from "./community-compact-friends";
 import { drawCompactGuildTab, type CompactGuildGrantRow } from "./community-compact-guild-tab";
 import type { HudDrawPrimitives } from "./hud-draw";
@@ -49,6 +49,7 @@ const NATIVE_WIDTH = 477;
 const ROW_HEIGHT = 23;
 const LINE_HEIGHT = 18;
 const TAB_HEIGHT = 24;
+const CENTRED = 1;
 const TAB_KEYS = [
 	"UIIT_STT_GUILD_INFO",
 	"UIIT_CTL_GUILD_RESPECT",
@@ -68,6 +69,7 @@ panel.
 ================
 */
 export type CompactPagePaint =
+	& FittedLabelPaint
 	& Pick<
 		HudDrawPrimitives,
 		"image" | "rect" | "button" | "nativeFrame" | "authoredImage" | "authoredButton"
@@ -150,8 +152,6 @@ export interface CompactPageView {
 	readonly grantRows: ( capacity: number ) => readonly CompactGuildGrantRow[];
 	readonly grantCanScroll: ( delta: number ) => boolean;
 	readonly grantRights: readonly number[];
-	readonly authorityButton: number;
-	readonly authorityLabel: ( master: boolean ) => string;
 	readonly unionOrder: ( rows: readonly AllianceRow[] ) => readonly AllianceRow[];
 	readonly war: CompactWarView;
 	readonly letterHud: CompactLetterView;
@@ -433,14 +433,16 @@ export function drawCompactCommunityPage(
 	Clip/ellipsize within the new cell before glyph quads are generated.
 	================
 	*/
-	const put = ( value: string, r: UiRect, color: Color = white ) => {
+	const put = ( value: string, r: UiRect, color: Color = white, hAlign = 0 ) => {
 		const cell: UiRect = [
 			Math.floor( r[0] ),
 			Math.floor( r[1] ),
 			Math.floor( r[2] ),
 			Math.floor( r[3] )
 		];
-		frame.quads.push( ...frame.text.quads( value, cell, cell, color, { overflow: "ellipsis", vAlign: 1 } ) );
+		frame.quads.push(
+			...frame.text.quads( value, cell, cell, color, { overflow: "ellipsis", hAlign, vAlign: 1 } )
+		);
 	};
 	const command = ( node: AuthoredControl, r: UiRect, action: string, disabled = false ) => {
 		const caption = action === "guild-sort:123" ? "Rank" : copy( node.text );
@@ -452,7 +454,7 @@ export function drawCompactCommunityPage(
 			label: caption,
 			disabled
 		} );
-		put( caption, [ r[0] + 4, r[1], r[2] - 8, r[3] ] );
+		put( caption, [ r[0] + 4, r[1], r[2] - 8, r[3] ], white, CENTRED );
 	};
 	const field = ( layout: AuthoredLayout, id: number, value: string, r: UiRect ) => {
 		put( copy( at( layout, id ).text ) + " " + value, r );
@@ -463,6 +465,7 @@ export function drawCompactCommunityPage(
 		frame.controls.push( { id, label, rect: r, kind: "button", selected } );
 	};
 	draw.image( frame, { r: [ x + 6, y + 28, width - 12, height - 34 ], path: at( page, 1 ).texture } );
+	frame.controls.push( panelBody( "Guild", [ x, y, width, height ] ) );
 	draw.nativeFrame( frame, {
 		node: { ...root, rect: [ 0, 0, width, height ] },
 		px: x,
@@ -531,8 +534,6 @@ export function drawCompactCommunityPage(
 				grantRights: view.grantRights,
 				grantRows: view.grantRows,
 				grantCanScroll: view.grantCanScroll,
-				authorityButton: view.authorityButton,
-				authorityLabel: view.authorityLabel,
 				copy
 			}
 		);

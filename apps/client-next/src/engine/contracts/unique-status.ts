@@ -26,7 +26,6 @@ export interface UniqueStatusRow {
 	readonly refObjId: number;
 	readonly name: string;
 	readonly level: number;
-	readonly regionId: number;
 	readonly alive: boolean;
 	readonly diedAtMs: number;
 	readonly killer: string;
