@@ -31,6 +31,8 @@ import {
 } from "@/engine/foundation/ui/hunting-guide";
 import { worldMapFrame, type WorldMapLayout } from "@/engine/foundation/ui/world-map";
 import { featuresAt } from "@/engine/foundation/world/plane";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudDrawPrimitives } from "./hud-draw";
 
 const EMPTY: HuntingProjection = { quads: [], controls: [], labels: [], paths: [], areas: [] };
 const ART_BYTES_LIMIT = 512 * 1024;
@@ -225,7 +227,8 @@ export function createHuntingGuideHud(
 				): UiQuad[];
 			};
 			resources: { has( path: string ): boolean; size( path: string ): readonly [number, number] | undefined; };
-			rect( rect: UiRect, color: UiQuad["color"], texture?: string ): void;
+			frame: UiAuthoredFrame;
+			draw: Pick<HudDrawPrimitives, "rect">;
 		} ) {
 			const detail = huntingGuideDetails(
 				projection,
@@ -240,11 +243,11 @@ export function createHuntingGuideHud(
 				quads = input.quads,
 				text = input.text,
 				resources = input.resources,
-				rect = input.rect,
+				{ frame, draw } = input,
 				full = input.full;
 			paths.push( ...detail.paths );
 			const [x, y, width, height] = detail.rect;
-			rect( detail.rect, [ .06, .075, .065, .97 ] );
+			draw.rect( frame, { r: detail.rect, color: [ .06, .075, .065, .97 ] } );
 			quads.push(
 				...frameRing(
 					detail.rect,
@@ -261,12 +264,16 @@ export function createHuntingGuideHud(
 			);
 			for ( const row of detail.rows ) {
 				const [left, top] = row.rect;
-				rect( [ left, top, 32, 32 ], WHITE, nativeImage( HUNTING_PORTRAIT_FRAME ) );
-				rect(
-					[ left + 2, top + 2, 28, 28 ],
-					WHITE,
-					resources.has( row.image ) ? row.image : nativeImage( HUNTING_MONSTER_SIGN )
-				);
+				draw.rect( frame, {
+					r: [ left, top, 32, 32 ],
+					color: WHITE,
+					textureId: nativeImage( HUNTING_PORTRAIT_FRAME )
+				} );
+				draw.rect( frame, {
+					r: [ left + 2, top + 2, 28, 28 ],
+					color: WHITE,
+					textureId: resources.has( row.image ) ? row.image : nativeImage( HUNTING_MONSTER_SIGN )
+				} );
 				quads.push(
 					...text.quads(
 						row.monster.name,

@@ -18,8 +18,7 @@ import {
 	godRecallWaitLabel
 } from "@/engine/foundation/gameplay/party-recall";
 import type { SocialState } from "@/engine/foundation/gameplay/social";
-import type { UiFrame } from "../frame/frame-contract";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { UiAuthoredFrame, UiFrame, WindowPaint } from "../frame/frame-contract";
 import { PARTY_RECALL_SLOT_COUNT, type PartyRecallInput } from "./party-recall-view";
 
 /*
@@ -41,9 +40,7 @@ PartyRecallWindowPaint
 The one coordinator painter the window lends per draw: the close control.
 ================
 */
-export interface PartyRecallWindowPaint {
-	closeButton( x: number, y: number, id: `${string}-close` ): void;
-}
+export type PartyRecallWindowPaint = Pick<WindowPaint, "closeButton">;
 
 /*
 ================
@@ -72,7 +69,7 @@ close control around the per-layout view.
 */
 export function drawPartyRecallWindow(
 	frame: UiAuthoredFrame,
-	paint: PartyRecallWindowPaint,
+	draw: PartyRecallWindowPaint,
 	view: PartyRecallWindowView,
 	input: PartyRecallWindowInput
 ) {
@@ -104,5 +101,5 @@ export function drawPartyRecallWindow(
 		selected: input.selected,
 		summonEnabled: input.summonEnabled
 	} );
-	paint.closeButton( px + width - 19, py + 2, "party-recall-close" );
+	draw.closeButton( frame, px + width - 19, py + 2, "party-recall-close" );
 }

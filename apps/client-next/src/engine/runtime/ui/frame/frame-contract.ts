@@ -168,7 +168,7 @@ export interface UiGameWindowLayers {
 	prepend( count: number ): void;
 }
 
-type UiWindowMark = readonly [number, number, number, number];
+export type UiWindowMark = readonly [number, number, number, number];
 
 /*
 ================

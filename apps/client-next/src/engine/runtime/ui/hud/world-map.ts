@@ -60,6 +60,8 @@ import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { huntingPose } from "@/engine/foundation/gameplay/hunting";
 import { HUNTING_AREA_PREFIX, HUNTING_MONSTER_SIGN } from "@/engine/foundation/ui/hunting-guide";
 import { UNIQUE_NEST_SIGN } from "@/engine/foundation/ui/unique-nests";
+import type { UiAuthoredFrame, UiWindowMark, WindowPaint } from "../frame/frame-contract";
+import type { HudDrawPrimitives } from "./hud-draw";
 import { createHuntingGuideHud } from "./hunting-guide";
 import type { FortressMapCatalog } from "@/engine/foundation/gameplay/fortress-map";
 import {
@@ -238,13 +240,22 @@ interface MapPaint {
 	quads: UiQuad[];
 	controls: UiControl[];
 	hudCopy: ( key: string ) => string;
-	beginWindow: () => readonly [number, number, number, number];
-	endWindow: ( mark: readonly [number, number, number, number], owner?: string, source?: UiRect ) => void;
-	windowBox: ( title: string, x: number, y: number, width: number, height: number ) => void;
-	authoredButton: ( node: AuthoredControl, x: number, y: number, id: string, label: string ) => void;
-	closeButton: ( x: number, y: number, id: ReturnType<typeof panelCloseId> ) => void;
-	image: ( rect: UiRect, path: string ) => void;
+	frame: UiAuthoredFrame;
+	draw: MapWindowPaint;
 }
+
+/*
+================
+MapWindowPaint
+
+What the map window draws with. source is the window's own rect: its page
+tiles reach past it through a clip, and the fit measures this instead.
+================
+*/
+export type MapWindowPaint =
+	& Pick<HudDrawPrimitives, "authoredButton" | "beginWindow" | "closeButton" | "image" | "rect">
+	& Pick<WindowPaint, "windowBox">
+	& { endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string, source: UiRect ): void; };
 
 /*
 ================
@@ -261,7 +272,8 @@ interface MapDetails {
 	quads: UiQuad[];
 	text: MapText;
 	resources: MapImages;
-	rect: ( rect: UiRect, color: UiQuad["color"], texture?: string ) => void;
+	frame: UiAuthoredFrame;
+	draw: Pick<MapWindowPaint, "rect">;
 }
 
 /*
@@ -304,10 +316,10 @@ function huntingToggle( input: MapPaint, [x, y, width]: UiRect, caption: string,
 	const labelWidth = Math.max( 0, Math.min( room, text.run( label, 0, 0 ).width ) );
 	const left = x + HUNTING_MARGIN, top = y + HUNTING_TOP;
 	paths.push( HUNTING_ON, HUNTING_OFF );
-	input.image(
-		[ left + HUNTING_INSET, top + HUNTING_INSET, HUNTING_BOX, HUNTING_BOX ],
-		selected ? HUNTING_ON : HUNTING_OFF
-	);
+	input.draw.image( input.frame, {
+		r: [ left + HUNTING_INSET, top + HUNTING_INSET, HUNTING_BOX, HUNTING_BOX ],
+		path: selected ? HUNTING_ON : HUNTING_OFF
+	} );
 	const line: UiRect = [ x + HUNTING_TEXT_LEFT, top, labelWidth, HUNTING_HEIGHT ];
 	if ( labelWidth ) quads.push( ...text.quads( label, line, full, HUNTING_TEXT_COLOR, { vAlign: 1 } ) );
 	controls.push( {
@@ -722,11 +734,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				quads = input.quads,
 				controls = input.controls,
 				hudCopy = input.hudCopy,
-				beginWindow = input.beginWindow,
-				endWindow = input.endWindow,
-				windowBox = input.windowBox,
-				authoredButton = input.authoredButton,
-				closeButton = input.closeButton;
+				frame = input.frame,
+				draw = input.draw;
 			// A page's caption string: a town's UIIT_STT_ text, a fortress's
 			// SN_ object text (576949), or a later regional page's own text.
 			const pageName = ( page: { readonly name: string; readonly caption?: string; } ) => {
@@ -1414,7 +1423,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				// Map tiles and icons stream in as a pan reveals them (demanded above, and
 				// absent textures simply do not draw). Gating admission on them disabled
 				// map-pan mid-drag, which cancelled the drag. Chrome stays gated.
-				const admission = beginWindow();
+				const admission = draw.beginWindow( frame );
 				const mw = mapWidth, mh = mapHeight, mx = mapLeft, my = mapTop;
 				if ( mapFollow && poseOnMap ) {
 					mapPage = worldMapPageAt( poseOnMap, mapLayout );
@@ -1433,7 +1442,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 							hudCopy( "UIIT_PAG_LOCALMAP" ) + " - " + pageName( page ) :
 							hudCopy( "UIIT_PAG_WORLDMAP" )) ||
 						"World Map";
-				windowBox( caption, mx, my, mw, mh );
+				draw.windowBox( frame, { title: caption, x: mx, y: my, width: mw, height: mh } );
 				const inner = mapClip;
 				// The map surface is CIFWorldMap itself, not a CIFButton: pressing or
 				// dragging it never activates or plays SND_BUTTON_CLICK.
@@ -1447,14 +1456,14 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				quads.push( ...mapImages );
 				controls.push( ...(mapGuide?.controls ?? []), ...mapHits );
 				const nodes = hudData.map;
-				authoredButton(
-					{ ...nodes.GDR_WM_BTN_WNDSIZE!, rect: [ mw - 44, 10, 16, 16 ] },
-					mx,
-					my,
-					"map-size",
-					"Change map size"
-				);
-				closeButton( mx + mw - 26, my + 10, panelCloseId( "Map" ) );
+				draw.authoredButton( frame, {
+					node: { ...nodes.GDR_WM_BTN_WNDSIZE!, rect: [ mw - 44, 10, 16, 16 ] },
+					ox: mx,
+					oy: my,
+					id: "map-size",
+					label: "Change map size"
+				} );
+				draw.closeButton( frame, mx + mw - 26, my + 10, panelCloseId( "Map" ) );
 				// The tools strip and drawer (issue #3167) draw inside
 				// the window, above the map and its hits.
 				const tools = mapTools.present( {
@@ -1512,7 +1521,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				}
 				// The page tiles reach past the window through mapClip; the
 				// window rect is what the compact fit must measure.
-				endWindow( admission, "primary", [ mx, my, mw, mh + footDepth ] );
+				draw.endWindow( frame, admission, "primary", [ mx, my, mw, mh + footDepth ] );
 			}
 			return hover;
 		},

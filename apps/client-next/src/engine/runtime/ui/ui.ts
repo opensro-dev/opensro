@@ -160,7 +160,7 @@ import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test
 import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
-import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
+import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud, type MapWindowPaint } from "./hud/world-map";
 import { createTrainingHud } from "./hud/training-hud";
 import { drawTrainingWindow, trainingOrigin, trainingTitle, trainingButtons } from "./hud/training-window";
 import { masteryBudget } from "./hud/training-plan";
@@ -1554,6 +1554,7 @@ type WindowPaints =
 	& QuestDetailsPaint
 	& SkillsPaint
 	& OptionPaint
+	& MapWindowPaint
 	& WindowOpsPaint;
 
 /*
@@ -2766,7 +2767,8 @@ export function createUi( ports: UiPorts ) {
 	} );
 	const winDraw: WindowPaints = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
-		endWindow: ( frame, mark, owner?: string ) => frameDraw.endWindow( frame, mark, owner ),
+		endWindow: ( frame, mark, owner?: string, source?: UiRect ) =>
+			frameDraw.endWindow( frame, mark, owner, source ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
 		windowBox: ( frame, spec ) => frameDraw.windowBox( frame, spec ),
 		closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
@@ -13117,7 +13119,14 @@ Only the original modal policy retires controls outside the question.
 				for ( const op of ops ) {
 					const [x, y, width] = op.rect;
 					if ( op.kind === "box" ) {
-						windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
+						frameDraw.windowBox( drawFrame, {
+							title: op.title,
+							x,
+							y,
+							width,
+							height: op.rect[3],
+							tile: frameDraw.portWindowTile()
+						} );
 						closeButton( x + width - 26, y + 10, panelCloseId( panel ) );
 					} else if ( op.kind === "action" ) {
 						button( op.id, op.label, x, y, width, op.disabled, op.selected );
@@ -13509,12 +13518,8 @@ Only the original modal policy retires controls outside the question.
 				const page = hud.data()?.windows.ifguildnotifycontents;
 				if ( !page ) return;
 				drawGuildNoticePanel(
-					{
-						frame: drawFrame,
-						authoredChrome,
-						authoredLabeledButton,
-						measure: value => text.run( value ).width
-					},
+					drawFrame,
+					winDraw,
 					{
 						page,
 						x: px,
@@ -13637,7 +13642,7 @@ Only the original modal policy retires controls outside the question.
 				closeY: number,
 				container: import("@/engine/contracts/gameplay").InventorySortContainer
 			) {
-				drawContainerSort( drawFrame, view?.gameplay, container, closeX, closeY, image );
+				drawContainerSort( drawFrame, winDraw, view?.gameplay, container, closeX, closeY );
 			}
 			/*
 			================
@@ -14140,12 +14145,8 @@ Only the original modal policy retires controls outside the question.
 					quads,
 					controls,
 					hudCopy,
-					beginWindow,
-					endWindow,
-					windowBox,
-					authoredButton,
-					closeButton,
-					image
+					frame: drawFrame,
+					draw: winDraw
 				} );
 				probe?.uiMark?.( "hud-hotbar" );
 				hudView.pose = pose;
@@ -14209,7 +14210,7 @@ Only the original modal policy retires controls outside the question.
 						!(v1696Windows.enabled() &&
 							drawV1696AttendancePanel(
 								drawFrame,
-								{ beginWindow, endWindow },
+								winDraw,
 								{
 									windows: v1696Windows,
 									copy: v1696Copy,
@@ -14586,11 +14587,11 @@ Only the original modal policy retires controls outside the question.
 					}
 					if ( draft === null ) {
 						partyAppointUnderBar(
+							drawFrame,
+							winDraw,
 							social,
 							!laterParty && game?.v1696Social ? partyAppointMember : undefined,
-							partyFrame,
-							hudCopy,
-							button
+							partyFrame
 						);
 					}
 				}
@@ -17128,8 +17129,8 @@ Only the original modal policy retires controls outside the question.
 						bagPage: gachaHud.bag,
 						prizeName: symbol => localization.text( symbol, symbol ?? "" ),
 						iconPath,
-						item: nativeItem,
-						itemCount
+						item: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
+						itemCount: spec => frameDraw.itemCount( drawFrame, itemSlots, spec )
 					} );
 				}
 				const exchangeLater = game?.exchange?.open && interfaceSkin.v1696() ?
@@ -17669,14 +17670,8 @@ Only the original modal policy retires controls outside the question.
 					editable: boolean
 				) {
 					drawGuildGrantPanel(
-						{
-							frame: drawFrame,
-							authoredText,
-							authoredImage,
-							authoredLabeledButton,
-							nativePage,
-							image
-						},
+						drawFrame,
+						winDraw,
 						{
 							page,
 							slot,
@@ -17713,7 +17708,8 @@ Only the original modal policy retires controls outside the question.
 				*/
 				function friendPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
 					const result = drawFriendPage(
-						{ frame: drawFrame, authoredText, authoredImage, authoredLabeledButton, nativePage, rect },
+						drawFrame,
+						winDraw,
 						{
 							page,
 							slot,
@@ -17861,12 +17857,8 @@ Only the original modal policy retires controls outside the question.
 				*/
 				function guildIntroduceWindow() {
 					guildIntroduceOpen = drawGuildIntroduce(
-						{
-							frame: drawFrame,
-							closeButton,
-							textBoard: board => frameDraw.textBoard( drawFrame, board ),
-							copy: hudCopy
-						},
+						drawFrame,
+						{ closeButton: winDraw.closeButton, textBoard: frameDraw.textBoard },
 						{
 							windows: v1696Windows,
 							open: guildIntroduceOpen,
@@ -17886,13 +17878,8 @@ Only the original modal policy retires controls outside the question.
 				function unionPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
 					const social = game?.social;
 					drawUnionPage(
-						{
-							frame: drawFrame,
-							authoredText,
-							authoredImage,
-							authoredLabeledButton,
-							nativePage
-						},
+						drawFrame,
+						winDraw,
 						{
 							page,
 							slot,
@@ -17920,14 +17907,8 @@ Only the original modal policy retires controls outside the question.
 					guildWarHud.reconcile( game?.social );
 					const state = guildWarHud.state(), social = game?.social;
 					drawWarPage(
-						{
-							frame: drawFrame,
-							authoredText,
-							authoredImage,
-							authoredLabeledButton,
-							nativePage,
-							authoredClientRect
-						},
+						drawFrame,
+						winDraw,
 						{
 							scores,
 							x: gx,
@@ -17954,16 +17935,7 @@ Only the original modal policy retires controls outside the question.
 						const admission = beginWindow();
 						const result = drawCompactCommunityPage(
 							drawFrame,
-							{
-								image,
-								rect,
-								button,
-								nativeFrame,
-								nativeTab,
-								authoredImage,
-								authoredButton,
-								noticePanel: guildNoticePanel
-							},
+							{ ...winDraw, noticePanel: guildNoticePanel },
 							{
 								width: w,
 								height: h,
@@ -19452,7 +19424,7 @@ Only the original modal policy retires controls outside the question.
 					options: effectivePartyOptions( game?.social, partySettings.chosen() ),
 					iconPath,
 					edit: ( { node, ox, oy, id, value, maxLength } ) => partyEdit( node, ox, oy, id, value, maxLength ),
-					ask: simpleMessageBox
+					ask: box => frameDraw.simpleMessageBox( drawFrame, box )
 				} );
 				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
 				if ( !flexible ) blocks.push( full );
@@ -20119,11 +20091,13 @@ Only the original modal policy retires controls outside the question.
 						} )
 					);
 				}
-				button(
-					"war-result-close",
-					hudCopy( "UIIT_CTL_CONFIRM" ),
-					...box.confirm.slice( 0, 3 ) as [number, number, number]
-				);
+				frameDraw.button( drawFrame, {
+					id: "war-result-close",
+					value: hudCopy( "UIIT_CTL_CONFIRM" ),
+					x: box.confirm[0],
+					y: box.confirm[1],
+					width: box.confirm[2]
+				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const unionAsk = unionHud.question();
@@ -20644,12 +20618,20 @@ Only the original modal policy retires controls outside the question.
 						quads.push( ...out.quads );
 						paths.push( ...out.paths );
 					} else quads.push( ...text.quads( filled, layout.name, full, white, { hAlign: 1, vAlign: 0 } ) );
-					button(
-						yes,
-						hudCopy( "UIIT_CTL_YES" ),
-						...layout.accept.slice( 0, 3 ) as [number, number, number]
-					);
-					button( no, hudCopy( "UIIT_CTL_NO" ), ...layout.refuse.slice( 0, 3 ) as [number, number, number] );
+					frameDraw.button( drawFrame, {
+						id: yes,
+						value: hudCopy( "UIIT_CTL_YES" ),
+						x: layout.accept[0],
+						y: layout.accept[1],
+						width: layout.accept[2]
+					} );
+					frameDraw.button( drawFrame, {
+						id: no,
+						value: hudCopy( "UIIT_CTL_NO" ),
+						x: layout.refuse[0],
+						y: layout.refuse[1],
+						width: layout.refuse[2]
+					} );
 					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				}
 			}
@@ -21024,20 +21006,24 @@ Only the original modal policy retires controls outside the question.
 								} )
 							)
 					);
-					button(
-						"guild-manager-yes",
+					frameDraw.button( drawFrame, {
+						id: "guild-manager-yes",
 						// Without an ask this is an asset fallback (the vote state or the
 						// unconfirmed transfer). The text tables have no UIIT_CTL_OK;
 						// inference: the button confirms, as the single box's does.
-						hudCopy( guildAsk ? "UIIT_CTL_YES" : "UIIT_CTL_CONFIRM" ),
-						...layout.accept.slice( 0, 3 ) as [number, number, number]
-					);
+						value: hudCopy( guildAsk ? "UIIT_CTL_YES" : "UIIT_CTL_CONFIRM" ),
+						x: layout.accept[0],
+						y: layout.accept[1],
+						width: layout.accept[2]
+					} );
 					if ( !guildVote ) {
-						button(
-							"guild-manager-no",
-							hudCopy( guildAsk ? "UIIT_CTL_NO" : "UIIT_CTL_CANCEL" ),
-							...layout.refuse.slice( 0, 3 ) as [number, number, number]
-						);
+						frameDraw.button( drawFrame, {
+							id: "guild-manager-no",
+							value: hudCopy( guildAsk ? "UIIT_CTL_NO" : "UIIT_CTL_CANCEL" ),
+							x: layout.refuse[0],
+							y: layout.refuse[1],
+							width: layout.refuse[2]
+						} );
 					}
 					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				}
@@ -21247,16 +21233,20 @@ Only the original modal policy retires controls outside the question.
 				quads.push(
 					...message.quads
 				);
-				button(
-					"mall-use-confirm",
-					hudCopy( "UIIT_CTL_YES" ),
-					...layout.accept.slice( 0, 3 ) as [number, number, number]
-				);
-				button(
-					"mall-use-cancel",
-					hudCopy( "UIIT_CTL_NO" ),
-					...layout.refuse.slice( 0, 3 ) as [number, number, number]
-				);
+				frameDraw.button( drawFrame, {
+					id: "mall-use-confirm",
+					value: hudCopy( "UIIT_CTL_YES" ),
+					x: layout.accept[0],
+					y: layout.accept[1],
+					width: layout.accept[2]
+				} );
+				frameDraw.button( drawFrame, {
+					id: "mall-use-cancel",
+					value: hudCopy( "UIIT_CTL_NO" ),
+					x: layout.refuse[0],
+					y: layout.refuse[1],
+					width: layout.refuse[2]
+				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && magicCubeHud.pending() !== null ) {
@@ -22148,7 +22138,7 @@ Only the original modal policy retires controls outside the question.
 				if ( layout ) {
 					drawPartyRecallWindow(
 						drawFrame,
-						{ closeButton },
+						winDraw,
 						partyRecallViews.view( layout ),
 						{
 							screenWidth: w,
@@ -24660,7 +24650,19 @@ Only the original modal policy retires controls outside the question.
 				}
 			}
 			const guideIconsChanged = guideIconsHud.endFrame();
-			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
+			mapHud.details( {
+				worldVisible,
+				panel,
+				pressed,
+				hover,
+				full,
+				paths,
+				quads,
+				text,
+				resources,
+				frame: drawFrame,
+				draw: winDraw
+			} );
 			targetMenuHud.draw( drawFrame, hudView );
 			if ( worldVisible && panel === "Experimental" && whatsNewHud.active() ) {
 				const overlayTexts = whatsNewHud.drawSpotlight( drawFrame, {

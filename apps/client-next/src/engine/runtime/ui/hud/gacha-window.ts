@@ -109,8 +109,8 @@ export interface GachaView {
 	readonly bagPage: ( pages: number ) => number;
 	readonly prizeName: ( symbol: string | undefined ) => string;
 	readonly iconPath: ( icon: string | undefined ) => string | null;
-	readonly item: ( id: string, item: InventoryItem | undefined, r: UiRect, disabled: boolean ) => void;
-	readonly itemCount: ( item: { readonly quantity: number; }, r: UiRect ) => void;
+	readonly item: ( spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; } ) => void;
+	readonly itemCount: ( spec: { item: { readonly quantity: number; }; r: UiRect; } ) => void;
 }
 
 // The machine being drawn, at its place on the screen.
@@ -218,7 +218,7 @@ drawCard
 function drawCard( { view, px, py }: MachinePage, node: AuthoredControl ) {
 	const { cardSlot, busy } = view.machine;
 	const card = cardSlot >= 0 ? view.game.inventory.find( item => item.slot === cardSlot ) : undefined;
-	view.item( "gacha-card", card, authoredRect( node, px, py ), busy );
+	view.item( { id: "gacha-card", item: card, r: authoredRect( node, px, py ), disabled: busy } );
 }
 
 /*
@@ -265,7 +265,7 @@ function drawPrize( { frame, draw, view, px, py }: MachinePage, node: AuthoredCo
 	const id = "gacha-prize:" + prize.entry, r = authoredRect( node, px, py ), icon = view.iconPath( prize.icon );
 	const selected = view.machine.entry === prize.entry;
 	if ( icon ) draw.image( frame, { r, path: icon } );
-	view.itemCount( { quantity: prize.quantity }, r );
+	view.itemCount( { item: { quantity: prize.quantity }, r } );
 	if ( selected ) {
 		const glow = slotGlowOverlay( r, slotSeed( id ), view.now );
 		draw.image( frame, { r: glow.rect, path: glow.path, uv: glow.uv } );
@@ -407,7 +407,7 @@ function drawBag( page: MachinePage ) {
 	drawBagTabs( page, [ bx, by ], bag.pages, bag.page );
 	for ( const { slot, enabled, rect } of bag.slots ) {
 		const item = game.inventory.find( row => row.slot === slot );
-		if ( enabled ) view.item( "gacha-bag:" + slot, item, rect, view.machine.busy );
+		if ( enabled ) view.item( { id: "gacha-bag:" + slot, item, r: rect, disabled: view.machine.busy } );
 		else draw.image( frame, { r: rect, path: view.blocked } );
 	}
 }

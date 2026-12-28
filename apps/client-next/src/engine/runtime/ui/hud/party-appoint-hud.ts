@@ -12,6 +12,8 @@ target when it names a fellow member.
 */
 import type { SocialState } from "@/engine/foundation/gameplay/social";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudDrawPrimitives } from "./hud-draw";
 
 /*
 ================
@@ -51,32 +53,31 @@ Summon + Appoint tabs under the v1.150 party frame (port-drawn).
 ================
 */
 export function partyAppointUnderBar(
+	frame: UiAuthoredFrame,
+	draw: Pick<HudDrawPrimitives, "button">,
 	social: SocialState | undefined,
 	selected: number | undefined,
-	frame: UiRect,
-	copy: ( key: string ) => string,
-	button: (
-		id: string,
-		value: string,
-		x: number,
-		y: number,
-		width?: number,
-		disabled?: boolean
-	) => void
+	party: UiRect
 ): void {
 	if ( !social?.leader || social.self !== social.leader ) return;
-	const underY = frame[1] + frame[3] + 4;
-	button( "party-summon-open", copy( "UIIT_CTL_PARTY_SUMMON" ), frame[0] + 8, underY, 96 );
+	const underY = party[1] + party[3] + 4;
+	draw.button( frame, {
+		id: "party-summon-open",
+		value: frame.copy( "UIIT_CTL_PARTY_SUMMON" ),
+		x: party[0] + 8,
+		y: underY,
+		width: 96
+	} );
 	if ( selected === undefined ) return;
 	const canAppoint = partyAppointReady( social, selected );
-	button(
-		"party-appoint",
-		copy( "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint",
-		frame[0] + 112,
-		underY,
-		96,
-		!canAppoint
-	);
+	draw.button( frame, {
+		id: "party-appoint",
+		value: frame.copy( "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint",
+		x: party[0] + 112,
+		y: underY,
+		width: 96,
+		disabled: !canAppoint
+	} );
 }
 
 /*

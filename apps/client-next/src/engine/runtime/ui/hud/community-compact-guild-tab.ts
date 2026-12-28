@@ -12,12 +12,14 @@ the clamped page number comes back.
 
 ===========================================================================
 */
-import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { guildMemberTextColor, guildRankSymbol } from "@/engine/foundation/gameplay/social-roster";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudDrawPrimitives } from "./hud-draw";
 
 type Color = UiQuad["color"];
 
@@ -98,12 +100,11 @@ export interface CompactGuildPaint {
 	field( layout: AuthoredLayout, id: number, value: string, r: UiRect ): void;
 	command( node: AuthoredControl, r: UiRect, action: string, disabled?: boolean ): void;
 	memberRow( id: string, label: string, r: UiRect, selected: boolean ): void;
-	button( id: string, caption: string, x: number, y: number, width: number, disabled?: boolean ): void;
-	image( r: UiRect, path: string, color?: Color ): void;
-	authoredImage( node: AuthoredControl, ox: number, oy: number, path?: string ): void;
 	at( layout: AuthoredLayout, id: number ): AuthoredControl;
-	noticePanel( x: number, y: number, width: number, height: number ): void;
-	readonly controls: UiControl[];
+	readonly frame: UiAuthoredFrame;
+	readonly draw: Pick<HudDrawPrimitives, "button" | "image" | "authoredImage"> & {
+		noticePanel( x: number, y: number, width: number, height: number ): void;
+	};
 }
 
 /*
@@ -247,9 +248,9 @@ function drawNoticeLine( { paint, view, guild, listTop }: GuildTab ) {
 		y = listTop - LINE_GAP - BUTTON_HEIGHT,
 		rect: UiRect = [ left, y, inner, BUTTON_HEIGHT ];
 	const subject = guild.subject || view.copy( "UIIT_MSG_GUILD_COMMON_NOTEXIST" );
-	paint.image( rect, NOTICE_ART );
+	paint.draw.image( paint.frame, { r: rect, path: NOTICE_ART } );
 	paint.put( subject, [ left + LINE_GAP, y, inner - 2 * LINE_GAP, BUTTON_HEIGHT ] );
-	paint.controls.push( {
+	paint.frame.controls.push( {
 		id: "guild-notice-read",
 		label: guild.subject,
 		rect,
@@ -271,9 +272,11 @@ function drawGrantCell( panel: GrantPanel, { row, mask }: CompactGuildGrantRow, 
 	const x = view.left + nameWidth + column * cell, boxX = Math.floor( x + (cell - TICK_SIZE) / 2 ), boxY = y + 3;
 	const selected = !!(mask & right),
 		box = { ...paint.at( slot, GRANT_BOX_ID + column ), rect: [ boxX, boxY, 0, 0 ] as const };
-	paint.authoredImage( box, 0, 0 );
-	if ( selected ) paint.image( [ boxX, boxY, TICK_SIZE, TICK_SIZE ], tickBoxArt( "check", true ) );
-	paint.controls.push( {
+	paint.draw.authoredImage( paint.frame, { node: box, ox: 0, oy: 0 } );
+	if ( selected ) {
+		paint.draw.image( paint.frame, { r: [ boxX, boxY, TICK_SIZE, TICK_SIZE ], path: tickBoxArt( "check", true ) } );
+	}
+	paint.frame.controls.push( {
 		id: "guild-grant:" + row.id + ":" + right,
 		label: view.copy( paint.at( page, GRANT_TITLE_ID + column ).text ),
 		rect: [ x, y, cell - 2, view.rowHeight ],
@@ -317,8 +320,22 @@ function drawGrantPanel( tab: GuildTab, page: AuthoredLayout, slot: AuthoredLayo
 	const footerY = view.bottom - BUTTON_HEIGHT, pagerY = footerY - LIST_BUTTON;
 	const notMaster = view.self?.grade !== MASTER;
 	drawGrantRows( { tab, page, slot, nameWidth, cell, pagerY } );
-	paint.button( "guild-grant-prev", "<", left, pagerY, PAGER_WIDTH, !view.grantCanScroll( -1 ) );
-	paint.button( "guild-grant-next", ">", left + inner - PAGER_WIDTH, pagerY, PAGER_WIDTH, !view.grantCanScroll( 1 ) );
+	paint.draw.button( paint.frame, {
+		id: "guild-grant-prev",
+		value: "<",
+		x: left,
+		y: pagerY,
+		width: PAGER_WIDTH,
+		disabled: !view.grantCanScroll( -1 )
+	} );
+	paint.draw.button( paint.frame, {
+		id: "guild-grant-next",
+		value: ">",
+		x: left + inner - PAGER_WIDTH,
+		y: pagerY,
+		width: PAGER_WIDTH,
+		disabled: !view.grantCanScroll( 1 )
+	} );
 	paint.command(
 		paint.at( page, GRANT_OK_ID ),
 		[ left, footerY, half - 2, BUTTON_HEIGHT ],
@@ -388,8 +405,13 @@ function drawMemberIcons( { paint, view }: GuildTab, row: CompactGuildMember, y:
 	const presenceArt = presence.texture.replace( "_off", row.offline ? "_off" : "_on" );
 	const raceArt = race.texture.replace( "china", view.countries[row.model] === EUROPE ? "europe" : "china" );
 	const place = ( index: number ): UiRect => [ view.left + 2 + index * ICON_SIZE, y + 4, ICON_SIZE, ICON_SIZE ];
-	paint.authoredImage( { ...presence, rect: place( 0 ) }, 0, 0, presenceArt );
-	paint.authoredImage( { ...race, rect: place( 1 ) }, 0, 0, raceArt );
+	paint.draw.authoredImage( paint.frame, {
+		node: { ...presence, rect: place( 0 ) },
+		ox: 0,
+		oy: 0,
+		path: presenceArt
+	} );
+	paint.draw.authoredImage( paint.frame, { node: { ...race, rect: place( 1 ) }, ox: 0, oy: 0, path: raceArt } );
 }
 
 /*
@@ -436,7 +458,7 @@ function drawMembers( tab: GuildTab, list: MemberList ) {
 		const r: UiRect = [ left + list.lefts[i]!, listTop, list.widths[i]! - 2, BUTTON_HEIGHT ];
 		paint.command( paint.at( view.page, id ), r, "guild-sort:" + id );
 	}
-	paint.controls.push( {
+	paint.frame.controls.push( {
 		id: "guild-list",
 		label: view.copy( "UIIT_STT_GUILD_INFO" ),
 		rect: [ left, rowsY, inner, list.rows * rowHeight ],
@@ -458,14 +480,28 @@ The pager, with the name switch and what it shows between its buttons.
 function drawListFoot( { paint, view, guild }: GuildTab, { rows, actionTop }: MemberList, socialPage: number ) {
 	const { left, inner } = view, y = actionTop - LIST_FOOT, atEnd = (socialPage + 1) * rows >= guild.members.length;
 	const shown = view.copy( NAME_MODE_CAPTIONS[view.nameMode]! ), side = BUTTON_HEIGHT;
-	paint.button( "social-prev", "<", left, y, LIST_BUTTON, socialPage === 0 );
+	paint.draw.button( paint.frame, {
+		id: "social-prev",
+		value: "<",
+		x: left,
+		y,
+		width: LIST_BUTTON,
+		disabled: socialPage === 0
+	} );
 	paint.command(
 		paint.at( view.page, NAME_SWITCH_ID ),
 		[ left + 32, y, side, side ],
 		"guild-sort:" + NAME_SWITCH_ID
 	);
 	paint.put( shown, [ left + 60, y, inner - 92, side ] );
-	paint.button( "social-next", ">", left + inner - LIST_BUTTON, y, LIST_BUTTON, atEnd );
+	paint.draw.button( paint.frame, {
+		id: "social-next",
+		value: ">",
+		x: left + inner - LIST_BUTTON,
+		y,
+		width: LIST_BUTTON,
+		disabled: atEnd
+	} );
 }
 
 /*
@@ -526,7 +562,7 @@ export function drawCompactGuildTab( paint: CompactGuildPaint, view: CompactGuil
 	drawNoticeLine( tab );
 	if ( view.noticeOpen ) {
 		const height = Math.max( NOTICE_LEAST_HEIGHT, view.bottom - listTop );
-		paint.noticePanel( left - NOTICE_INSET, listTop, inner + 2 * NOTICE_INSET, height );
+		paint.draw.noticePanel( left - NOTICE_INSET, listTop, inner + 2 * NOTICE_INSET, height );
 		return view.socialPage;
 	}
 	if ( view.grantOpen && grantPage && grantSlot ) {

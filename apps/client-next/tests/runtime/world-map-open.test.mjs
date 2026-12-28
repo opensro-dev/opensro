@@ -546,12 +546,15 @@ function presentFrame( { panel, pose, caveMaps, drawer = false, tab = "monster",
 		quads: [],
 		controls: [],
 		hudCopy: key => key,
-		beginWindow: () => [ 0, 0, 0, paths.length ],
-		endWindow: mark => gated.push( ...paths.slice( mark[3] ) ),
-		windowBox: () => {},
-		authoredButton: () => {},
-		closeButton: () => {},
-		image: ( rect, path ) => paths.push( path )
+		frame: {},
+		draw: {
+			beginWindow: () => [ 0, 0, 0, paths.length ],
+			endWindow: ( _frame, mark ) => gated.push( ...paths.slice( mark[3] ) ),
+			windowBox: () => {},
+			authoredButton: () => {},
+			closeButton: () => {},
+			image: ( _frame, { path } ) => paths.push( path )
+		}
 	});
 	try {
 		if ( drawer ) {

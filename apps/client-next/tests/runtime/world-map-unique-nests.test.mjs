@@ -119,13 +119,16 @@ function present( setup ) {
 			quads,
 			controls,
 			hudCopy: ( /** @type {string} */ k ) => k,
-			beginWindow: () => [ 0, 0, 0, 0 ],
-			endWindow: () => {},
-			windowBox: () => {},
-			authoredButton: () => {},
-			authoredLabeledButton: () => {},
-			closeButton: () => {},
-			image: () => {}
+			frame: {},
+			draw: {
+				beginWindow: () => [ 0, 0, 0, 0 ],
+				endWindow: () => {},
+				windowBox: () => {},
+				authoredButton: () => {},
+				authoredLabeledButton: () => {},
+				closeButton: () => {},
+				image: () => {}
+			}
 		};
 		hud.present( input );
 	}

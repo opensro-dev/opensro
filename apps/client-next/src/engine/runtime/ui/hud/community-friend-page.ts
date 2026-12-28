@@ -16,7 +16,8 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { FRIEND_LIST_LIMIT, friendNameOrder } from "@/engine/foundation/gameplay/friends";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudDrawPrimitives } from "./hud-draw";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./community-count";
 
 type Color = UiQuad["color"];
@@ -43,21 +44,10 @@ The frame's own drawing steps, lent by ui.ts: the authored page, its
 controls and the authored nodes and rectangle this page draws.
 ================
 */
-export interface FriendPagePaint {
-	readonly frame: UiAuthoredFrame;
-	authoredText( node: AuthoredControl, ox: number, oy: number, value: string, fit?: boolean ): void;
-	authoredImage( node: AuthoredControl, ox: number, oy: number, path?: string ): void;
-	authoredLabeledButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		caption: string,
-		disabled?: boolean
-	): void;
-	nativePage( layout: AuthoredLayout, ox: number, oy: number, exclude?: readonly number[] ): void;
-	rect( r: UiRect, color: Color, textureId?: string ): void;
-}
+export type FriendPagePaint = Pick<
+	HudDrawPrimitives,
+	"authoredText" | "authoredImage" | "authoredLabeledButton" | "rect"
+> & Pick<AuthoredControlPaint, "nativePage">;
 
 /*
 ================
@@ -88,8 +78,8 @@ The friend tab's page: the count line, the name-ordered list with its row
 marks, the scroll bar and the sort, whisper, add and remove commands.
 ================
 */
-export function drawFriendPage( paint: FriendPagePaint, view: FriendPageView ) {
-	const { frame } = paint, { page, slot, x: gx, y: gy, countries, copy } = view;
+export function drawFriendPage( frame: UiAuthoredFrame, draw: FriendPagePaint, view: FriendPageView ) {
+	const { page, slot, x: gx, y: gy, countries, copy } = view;
 	const rows = [ ...view.rows ].sort( ( a, b ) => friendNameOrder( a.name, b.name ) );
 	const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
 		slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!;
@@ -97,9 +87,15 @@ export function drawFriendPage( paint: FriendPagePaint, view: FriendPageView ) {
 	if ( selected && !rows.some( row => row.jid === selected ) ) selected = 0;
 	const offset = Math.max( 0, Math.min( Math.max( 0, rows.length - FRIEND_VISIBLE_ROWS ), view.offset ) );
 	const first = Math.round( offset );
-	paint.nativePage( page, gx, gy, [ ...COMMUNITY_COUNT_IDS, 22, 41, 42, 43 ] );
+	draw.nativePage( frame, { layout: page, px: gx, py: gy, exclude: [ ...COMMUNITY_COUNT_IDS, 22, 41, 42, 43 ] } );
 	communityCount( frame, page, gx, gy, rows.length, FRIEND_LIST_LIMIT );
-	paint.authoredLabeledButton( at( 22 ), gx, gy, "friend-sort", copy( at( 22 ).text ) );
+	draw.authoredLabeledButton( frame, {
+		node: at( 22 ),
+		ox: gx,
+		oy: gy,
+		id: "friend-sort",
+		caption: copy( at( 22 ).text )
+	} );
 	const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
 	const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
 		deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ),
@@ -114,18 +110,18 @@ export function drawFriendPage( paint: FriendPagePaint, view: FriendPageView ) {
 	for ( let i = 0; i < FRIEND_VISIBLE_ROWS; i++ ) {
 		const row = rows[first + i], r: UiRect = [ lx, ly + i * FRIEND_ROW_STEP, 312, 24 ];
 		if ( frame.resources.has( select ) && frame.resources.has( deselect ) ) {
-			paint.rect( r, frame.white, row && row.jid === selected ? select : deselect );
+			draw.rect( frame, { r, color: frame.white, textureId: row && row.jid === selected ? select : deselect } );
 		}
 		if ( !row ) continue;
-		if ( row.online ) paint.authoredImage( slotAt( 10 ), lx, r[1], contactOn );
-		else paint.authoredImage( slotAt( 10 ), lx, r[1] );
-		paint.authoredImage(
-			slotAt( 11 ),
-			lx,
-			r[1],
-			slotAt( 11 ).texture.replace( "china", countries[row.modelRefId] === 1 ? "europe" : "china" )
-		);
-		paint.authoredText( slotAt( 12 ), lx, r[1], row.name );
+		if ( row.online ) draw.authoredImage( frame, { node: slotAt( 10 ), ox: lx, oy: r[1], path: contactOn } );
+		else draw.authoredImage( frame, { node: slotAt( 10 ), ox: lx, oy: r[1] } );
+		draw.authoredImage( frame, {
+			node: slotAt( 11 ),
+			ox: lx,
+			oy: r[1],
+			path: slotAt( 11 ).texture.replace( "china", countries[row.modelRefId] === 1 ? "europe" : "china" )
+		} );
+		draw.authoredText( frame, { node: slotAt( 12 ), ox: lx, oy: r[1], value: row.name } );
 		frame.controls.push( { id: "friend-row:" + row.jid, label: row.name, rect: r, kind: "button" } );
 	}
 	const scroll = chatScrollbar(
@@ -142,11 +138,29 @@ export function drawFriendPage( paint: FriendPagePaint, view: FriendPageView ) {
 	frame.paths.push( ...scroll.paths );
 	frame.quads.push( ...scroll.quads );
 	frame.controls.push( ...scroll.controls );
-	paint.authoredLabeledButton( at( 41 ), gx, gy, "friend-whisper", copy( at( 41 ).text ) );
-	paint.authoredLabeledButton( at( 42 ), gx, gy, "friend-add", copy( at( 42 ).text ) );
+	draw.authoredLabeledButton( frame, {
+		node: at( 41 ),
+		ox: gx,
+		oy: gy,
+		id: "friend-whisper",
+		caption: copy( at( 41 ).text )
+	} );
+	draw.authoredLabeledButton( frame, {
+		node: at( 42 ),
+		ox: gx,
+		oy: gy,
+		id: "friend-add",
+		caption: copy( at( 42 ).text )
+	} );
 	// The original never disables Whisper or Delete (no CIFButton_SetEnabled
 	// from 6054D0, 604390 or 604FD0): each does nothing without a selection,
 	// and Whisper reaches an offline friend too (600740).
-	paint.authoredLabeledButton( at( 43 ), gx, gy, "friend-remove", copy( at( 43 ).text ) );
+	draw.authoredLabeledButton( frame, {
+		node: at( 43 ),
+		ox: gx,
+		oy: gy,
+		id: "friend-remove",
+		caption: copy( at( 43 ).text )
+	} );
 	return { selected, offset };
 }

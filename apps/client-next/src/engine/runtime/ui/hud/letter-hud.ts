@@ -52,6 +52,7 @@ import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { V1696_MAIL_VISIBLE_ROWS } from "./v1696-community-window";
 import { COMMUNITY_COUNT_IDS, communityCount } from "./community-count";
+import type { HudDrawPrimitives } from "./hud-draw";
 import { createLetterWindows, type LetterHudPaint, type LetterPaint, type LetterText } from "./letter-windows";
 
 // The letter list shares the Friends list's scroll manager (ifletter.txt
@@ -80,24 +81,14 @@ const PICKER_SCROLL = verticalScrollIds( "letter-picker" );
 LetterHudCompact
 
 The compact guild window's own helpers and geometry, lent per draw: the
-letter page reflow paints through the same put/memberRow/button/image
-the other compact pages use, inside the same cell.
+letter page reflow paints through the same put, memberRow and draw the
+other compact pages use, inside the same cell.
 ================
 */
 export type LetterHudCompact = {
 	put: ( value: string, r: UiRect, color?: readonly [number, number, number, number] ) => void;
 	memberRow: ( id: string, label: string, r: UiRect, selected: boolean ) => void;
-	button: (
-		id: string,
-		value: string,
-		x: number,
-		y: number,
-		width?: number,
-		disabled?: boolean,
-		selected?: boolean,
-		clientTop?: number
-	) => void;
-	image: ( r: UiRect, path: string, color?: UiQuad["color"], uv?: UiRect, clip?: UiRect ) => void;
+	draw: Pick<HudDrawPrimitives, "button" | "image">;
 	left: number;
 	top: number;
 	inner: number;
@@ -651,7 +642,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 	) {
 		const { controls } = drawFrame;
 		const game = view?.gameplay;
-		const { put, memberRow, button, image, left, top, inner, bottom, LINE_HEIGHT, ROW_HEIGHT } = ctx;
+		const { put, memberRow, draw, left, top, inner, bottom, LINE_HEIGHT, ROW_HEIGHT } = ctx;
 		const letterChildWindow = () => childWindow( drawFrame, paint, hudData );
 		// The Letter page reflowed: the same rows, order and actions; the
 		// read and write windows open at the screen's centre. The Guild
@@ -693,34 +684,41 @@ export function createLetterHud( deps: LetterHudDeps ) {
 				const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ],
 					checked = picker.checked.has( entry.name );
 				memberRow( "letter-picker:" + entry.name, entry.name, r, false );
-				image( [ r[0] + 4, r[1] + 3, 16, 16 ], tickBoxArt( "check", checked ) );
+				draw.image( drawFrame, { r: [ r[0] + 4, r[1] + 3, 16, 16 ], path: tickBoxArt( "check", checked ) } );
 				put( entry.name, [ r[0] + 26, r[1], r[2] - 30, r[3] ] );
 			} );
 			if ( entries.length > visible ) {
-				button( "letter-picker-up", "<", left, actionY, 40, pFirst === 0 );
-				button(
-					"letter-picker-down",
-					">",
-					left + inner - 40,
-					actionY,
-					40,
-					pFirst + visible >= entries.length
-				);
+				draw.button( drawFrame, {
+					id: "letter-picker-up",
+					value: "<",
+					x: left,
+					y: actionY,
+					width: 40,
+					disabled: pFirst === 0
+				} );
+				draw.button( drawFrame, {
+					id: "letter-picker-down",
+					value: ">",
+					x: left + inner - 40,
+					y: actionY,
+					width: 40,
+					disabled: pFirst + visible >= entries.length
+				} );
 			}
-			button(
-				"letter-picker-all",
-				hudCopy( "UIIT_CTL_MLEAVE_SELECT" ),
-				left + 44,
-				actionY,
-				90
-			);
-			button(
-				"letter-picker-sort",
-				hudCopy( "UIIT_CTL_GUILD_NAME" ),
-				left + 138,
-				actionY,
-				90
-			);
+			draw.button( drawFrame, {
+				id: "letter-picker-all",
+				value: hudCopy( "UIIT_CTL_MLEAVE_SELECT" ),
+				x: left + 44,
+				y: actionY,
+				width: 90
+			} );
+			draw.button( drawFrame, {
+				id: "letter-picker-sort",
+				value: hudCopy( "UIIT_CTL_GUILD_NAME" ),
+				x: left + 138,
+				y: actionY,
+				width: 90
+			} );
 		} else {
 			controls.push( {
 				id: "letter-list",
@@ -745,50 +743,63 @@ export function createLetterHud( deps: LetterHudDeps ) {
 				] );
 			} );
 			if ( rows.length > visible ) {
-				button( "letter-up", "<", left, actionY, 40, first === 0 );
-				button(
-					"letter-down",
-					">",
-					left + inner - 40,
-					actionY,
-					40,
-					first + visible >= rows.length
-				);
+				draw.button( drawFrame, {
+					id: "letter-up",
+					value: "<",
+					x: left,
+					y: actionY,
+					width: 40,
+					disabled: first === 0
+				} );
+				draw.button( drawFrame, {
+					id: "letter-down",
+					value: ">",
+					x: left + inner - 40,
+					y: actionY,
+					width: 40,
+					disabled: first + visible >= rows.length
+				} );
 			}
 		}
-		button( "letter-write", hudCopy( "UIIT_CTL_LETTER_SEND" ), left, actionY + 28, fifth - 2 );
-		button(
-			"letter-read",
-			hudCopy( "UIIT_STT_LETTER_READ" ),
-			left + fifth,
-			actionY + 28,
-			fifth - 2,
-			state.letterSelected < 0
-		);
-		button(
-			"letter-delete",
-			hudCopy( "UIIT_CTL_LETTER_DELETE" ),
-			left + fifth * 2,
-			actionY + 28,
-			fifth - 2,
-			state.letterSelected < 0
-		);
-		button(
-			"letter-guild",
-			hudCopy( "UIIT_CTL_LETTERERR_GUILD" ),
-			left + fifth * 3,
-			actionY + 28,
-			fifth - 2,
-			!letterGroupArmed( GROUP_LETTER_GUILD )
-		);
-		button(
-			"letter-union",
-			hudCopy( "UIIT_CTL_LETTERERR_UNION" ),
-			left + fifth * 4,
-			actionY + 28,
-			fifth - 2,
-			!letterGroupArmed( GROUP_LETTER_UNION )
-		);
+		draw.button( drawFrame, {
+			id: "letter-write",
+			value: hudCopy( "UIIT_CTL_LETTER_SEND" ),
+			x: left,
+			y: actionY + 28,
+			width: fifth - 2
+		} );
+		draw.button( drawFrame, {
+			id: "letter-read",
+			value: hudCopy( "UIIT_STT_LETTER_READ" ),
+			x: left + fifth,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: state.letterSelected < 0
+		} );
+		draw.button( drawFrame, {
+			id: "letter-delete",
+			value: hudCopy( "UIIT_CTL_LETTER_DELETE" ),
+			x: left + fifth * 2,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: state.letterSelected < 0
+		} );
+		draw.button( drawFrame, {
+			id: "letter-guild",
+			value: hudCopy( "UIIT_CTL_LETTERERR_GUILD" ),
+			x: left + fifth * 3,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: !letterGroupArmed( GROUP_LETTER_GUILD )
+		} );
+		draw.button( drawFrame, {
+			id: "letter-union",
+			value: hudCopy( "UIIT_CTL_LETTERERR_UNION" ),
+			x: left + fifth * 4,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: !letterGroupArmed( GROUP_LETTER_UNION )
+		} );
 		letterChildWindow();
 		return;
 	}
