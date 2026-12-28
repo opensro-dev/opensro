@@ -735,6 +735,7 @@
     "src/engine/runtime/ui/hud/quest-info-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-take-all-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/shop-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-plan.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-face.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-window.ts": "src/engine/runtime/ui/ui.ts",
