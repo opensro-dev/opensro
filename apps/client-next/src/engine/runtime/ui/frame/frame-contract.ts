@@ -291,6 +291,25 @@ export interface WindowOpsPaint extends WindowPaint {
 
 /*
 ================
+OpsWindow
+
+name keys the remembered place and size is the window's own; place is where it
+first opens, the middle of the screen when not given. A title asks for the
+HUD's window chrome; a window without one brings its frame in its shapes.
+view lists the shapes for the window's top left corner.
+================
+*/
+export interface OpsWindow {
+	readonly name: string;
+	readonly size: readonly [number, number];
+	readonly place?: readonly [number, number];
+	readonly title?: string;
+	readonly closeId: CloseControlId;
+	readonly view: ( origin: readonly [number, number] ) => readonly WindowOp[];
+}
+
+/*
+================
 ScrolledOpsPaint
 
 What a window painting its own mix of shapes and a scrollbar draws with; its

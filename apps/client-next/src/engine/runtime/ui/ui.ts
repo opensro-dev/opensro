@@ -383,18 +383,16 @@ import type { JobHonorPeriod, JobHonorTab } from "@/engine/foundation/ui/job-hon
 import { honorRows } from "@/engine/foundation/ui/job-honor";
 import { createStyriaHud } from "./hud/styria-hud";
 import { createBattleArenaHud } from "./hud/battle-arena-hud";
+import { battleArenaWindow } from "./hud/battle-arena-window";
 import { createCollectionBookHud } from "./hud/collection-book-hud";
 import { COLLECTION_BOOK_CLOSE_ID, drawCollectionBook } from "./hud/collection-book-view";
 import {
 	battleArenaConfirmLine,
 	battleArenaGauge,
 	battleArenaHudOps,
-	battleArenaView,
 	battleArenaGuildMembers,
 	battleArenaRosterLastTop,
-	battleArenaRosterLists,
-	battleArenaWindowOrigin,
-	battleArenaWindowSize
+	battleArenaRosterLists
 } from "./hud/battle-arena-view";
 import {
 	ARENA_MANAGER_GREETING,
@@ -605,15 +603,8 @@ import { createPvpDuelHud } from "./hud/pvp-duel-hud";
 import { EVENT_CALL_ID, eventCallCommand } from "@/engine/foundation/gameplay/event-calls";
 import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
 import { pvpDuelOverlay, pvpDuelOverlayBottom } from "./hud/pvp-duel-overlay";
-import {
-	pvpPanelRect,
-	PVP_KINGS_WIDTH,
-	PVP_QUEUE_WIDTH,
-	pvpDuelClockEnd,
-	pvpDuelLiveMatch,
-	pvpKingsView,
-	pvpQueueView
-} from "./hud/pvp-duel-view";
+import { pvpDuelClockEnd, pvpDuelLiveMatch } from "./hud/pvp-duel-view";
+import { pvpKingsWindow, pvpQueueWindow } from "./hud/pvp-windows";
 import { createTitleWindowHud } from "./hud/title-window-hud";
 import { ACHIEVEMENT_PAGE, titleWindowWarmArt } from "./hud/title-window-view";
 import { createServerEventHud, serverEventLayout } from "./hud/server-event-hud";
@@ -13743,62 +13734,49 @@ Only the original modal policy retires controls outside the question.
 				const pvpQueueOn = experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true;
 				const pvpDuel = pvpQueueOn ? next.gameplay?.pvpDuel ?? null : null;
 				if ( panel === PVP_QUEUE_PANEL && hudData && pvpQueueOn ) {
-					// Port-only, custom (SRO_PVP_QUEUE): the queue window's
-					// drawing is hud/pvp-duel-view.ts's ops.
-					const admission = beginWindow();
-					const [px, py] = windowOrigin( PVP_QUEUE_PANEL, pvpPanelRect( "queue", w, h ) );
-					const social = next.gameplay?.social;
-					const ranks = pvpDuelHud.rankAsk( pvpDuel, Date.now() );
+					const now = Date.now(), ranks = pvpDuelHud.rankAsk( pvpDuel, now );
 					if ( ranks ) sendGameplay( ranks );
-					paintWindowOps( pvpQueueView( {
-						rankPages: pvpDuelHud.rankPages,
-						origin: [ px, py ],
-						feed: pvpDuel,
-						party: {
-							size: social?.leader && next.gameplay ? partyMembers( next.gameplay ).length + 1 : 1,
-							leader: !!social?.leader && social.leader === social.self
-						},
-						now: Date.now()
-					}, hudCopy ) );
-					closeButton( px + PVP_QUEUE_WIDTH - 26, py + 10, panelCloseId( PVP_QUEUE_PANEL ) );
-					endWindow( admission );
+					drawOpsWindow(
+						drawFrame,
+						winDraw,
+						pvpQueueWindow( drawFrame, {
+							feed: pvpDuel,
+							rankPages: pvpDuelHud.rankPages,
+							game: next.gameplay,
+							now,
+							copy: hudCopy
+						} )
+					);
 				}
 				if ( panel === PVP_KINGS_PANEL && hudData && pvpQueueOn ) {
-					// Port-only, custom: the PvP Kings board, re-asked while open.
+					// Re-asked while open.
 					const ask = pvpDuelHud.boardAskDue( Date.now() );
 					if ( ask ) sendGameplay( ask );
-					const admission = beginWindow();
-					const [px, py] = windowOrigin( PVP_KINGS_PANEL, pvpPanelRect( "kings", w, h ) );
-					const boardState = pvpDuelHud.state();
-					paintWindowOps( pvpKingsView( {
-						origin: [ px, py ],
-						board: pvpDuel?.boards?.[boardState.boardMode] ?? pvpDuel?.board ?? null,
-						mode: boardState.boardMode,
-						page: boardState.boardPage
-					}, hudCopy ) );
-					closeButton( px + PVP_KINGS_WIDTH - 26, py + 10, panelCloseId( PVP_KINGS_PANEL ) );
-					endWindow( admission );
+					const { boardMode, boardPage } = pvpDuelHud.state();
+					drawOpsWindow(
+						drawFrame,
+						winDraw,
+						pvpKingsWindow( drawFrame, {
+							feed: pvpDuel,
+							mode: boardMode,
+							page: boardPage,
+							copy: hudCopy
+						} )
+					);
 				}
 				if ( panel === "Battle Arena" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#3910): the later client's arena
-					// windows (hud/battle-arena-view.ts) where the later client
-					// opens them, in their own msgbox2 frame; the rule select's
+					// In front of the window: the rule select's
 					// confirm is a confirm box over it (5840A8).
 					const state = battleArena.state();
-					const [ww, wh] = battleArenaWindowSize( state.page );
-					const [ax, ay] = battleArenaWindowOrigin( state.page, w, h );
-					const [px, py] = windowOrigin( "Battle Arena:" + (state.page ?? "rule"), [ ax, ay, ww, wh ] );
-					paintWindowOps( battleArenaView( {
-						origin: [ px, py ],
-						state,
-						copy: hudCopy,
-						completionWidth: text.run( hudCopy( "UIIT_CTL_ARENA_JOIN_WINDOW_COMPLETION" ), 0 ).width,
-						measure: value => text.run( value, 0 ).width,
-						members: battleArenaGuildMembers( next.gameplay?.social?.guild )
-					} ) );
-					closeButton( px + ww - 26, py + 10, panelCloseId( "Battle Arena" ) );
-					endWindow( admission );
+					drawOpsWindow(
+						drawFrame,
+						winDraw,
+						battleArenaWindow( drawFrame, {
+							state,
+							guild: next.gameplay?.social?.guild,
+							copy: hudCopy
+						} )
+					);
 					const question = battleArenaConfirmLine( { state, copy: hudCopy } );
 					if ( question ) {
 						controls = frameDraw.modalWindow( drawFrame, panel, () => {
