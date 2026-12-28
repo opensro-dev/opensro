@@ -456,7 +456,7 @@ func TestGroundCacheDeltasMatchAWholeRebuild(t *testing.T) {
 		case choice < 90:
 			rt.Ground.SetStackCount("main", live[random.Intn(len(live))], uint16(1+random.Intn(900)))
 		case choice < 95:
-			rt.Ground.ReleaseExpiredOwners("main", clock, 30*time.Second)
+			rt.Ground.ReleaseExpiredOwners("main", clock)
 		case choice < 98:
 			for _, gone := range rt.Ground.ExpireItems("main", clock, 90*time.Second) {
 				live = slices.DeleteFunc(live, func(gid uint32) bool { return gid == gone.Gid })

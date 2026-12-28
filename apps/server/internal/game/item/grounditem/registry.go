@@ -241,13 +241,12 @@ type Registry struct {
 ================
 ownedDrop
 
-One reservation: the instant its lifetime counts from (ownerReleaseBase)
-and the drop it holds.
+One reservation: the instant it ends (reservationOf) and the drop it holds.
 ================
 */
 type ownedDrop struct {
-	base time.Time
-	gid  uint32
+	end time.Time
+	gid uint32
 }
 
 // Revision reports the mutation counter. Two equal reads with no
@@ -558,17 +557,17 @@ func (r *Registry) HasExpiredBy(divisionID string, now time.Time, lifetimeOf Lif
 HasExpiredOwner
 
 The owner-expiry peek behind ReleaseExpiredOwners, across every
-division: some reserved drop sits at or past its owner lifetime. It
-reads the front of each division's owned list, so an idle tick pays
-nothing for the drops that lie there (#2033).
+division: some drop's reservation is over. It reads the front of each
+division's owned list, so an idle tick pays nothing for the drops that
+lie there (#2033).
 ================
 */
-func (r *Registry) HasExpiredOwner(now time.Time, lifetime time.Duration) bool {
+func (r *Registry) HasExpiredOwner(now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	for divisionID := range r.owned {
-		if _, due := r.dueOwnerLocked(divisionID, now, lifetime); due {
+		if _, due := r.dueOwnerLocked(divisionID, now); due {
 			return true
 		}
 	}
@@ -592,7 +591,7 @@ func (r *Registry) noteOwnedLocked(divisionID string, item Item) {
 		r.owned = make(map[string][]ownedDrop)
 	}
 	queue := r.owned[divisionID]
-	at := sort.Search(len(queue), func(i int) bool { return queue[i].base.After(drop.base) })
+	at := sort.Search(len(queue), func(i int) bool { return queue[i].end.After(drop.end) })
 	r.owned[divisionID] = slices.Insert(queue, at, drop)
 }
 
@@ -613,7 +612,7 @@ func (r *Registry) relistOwnedLocked() {
 				queue = append(queue, drop)
 			}
 		}
-		slices.SortFunc(queue, func(a, b ownedDrop) int { return a.base.Compare(b.base) })
+		slices.SortFunc(queue, func(a, b ownedDrop) int { return a.end.Compare(b.end) })
 		r.owned[divisionID] = queue
 	}
 }
@@ -622,45 +621,35 @@ func (r *Registry) relistOwnedLocked() {
 ================
 reservationOf
 
-A public drop has none, and one without a drop time never ends.
+One stored row's reservation: it ends at the row's own OwnerUntil, or the
+native OwnerLifetime after the drop. A public drop has none, and one without
+a drop time never ends.
 ================
 */
 func reservationOf(item Item) (ownedDrop, bool) {
-	return ownedDrop{base: ownerReleaseBase(item, OwnerLifetime), gid: item.Gid}, item.OwnerJID != 0 && !item.DroppedAt.IsZero()
-}
-
-/*
-================
-ownerReleaseBase
-
-The instant a reservation's lifetime counts from: the drop for a native
-reservation, or OwnerUntil less the lifetime for one that ends at its
-own instant, so every release test stays "now - base >= lifetime".
-================
-*/
-func ownerReleaseBase(item Item, lifetime time.Duration) time.Time {
-	if !item.OwnerUntil.IsZero() {
-		return item.OwnerUntil.Add(-lifetime)
+	end := item.OwnerUntil
+	if end.IsZero() {
+		end = item.DroppedAt.Add(OwnerLifetime)
 	}
-	return item.DroppedAt
+	return ownedDrop{end: end, gid: item.Gid}, item.OwnerJID != 0 && !item.DroppedAt.IsZero()
 }
 
 /*
 ================
 dueOwnerLocked
 
-The division's next reservation at or past its lifetime. An entry whose drop
-left before its time (a pickup, an expiry, a retired population) is thrown
-out here, once it is due. The id of such a drop may lie on the ground again:
-the base tells the two apart. Caller holds r.mu.
+The division's next reservation that is over. An entry whose drop left before
+its time (a pickup, an expiry, a retired population) is thrown out here, once
+it is due. The id of such a drop may lie on the ground again: the end tells
+the two apart. Caller holds r.mu.
 ================
 */
-func (r *Registry) dueOwnerLocked(divisionID string, now time.Time, lifetime time.Duration) (uint32, bool) {
+func (r *Registry) dueOwnerLocked(divisionID string, now time.Time) (uint32, bool) {
 	queue := r.owned[divisionID]
-	for len(queue) > 0 && now.Sub(queue[0].base) >= lifetime {
+	for len(queue) > 0 && !now.Before(queue[0].end) {
 		// No row reads as a public drop.
 		lies, owned := reservationOf(r.byDivision[divisionID][queue[0].gid])
-		if owned && lies.base.Equal(queue[0].base) {
+		if owned && lies.end.Equal(queue[0].end) {
 			return lies.gid, true
 		}
 		queue = queue[1:]
@@ -678,13 +667,13 @@ func (r *Registry) dueOwnerLocked(divisionID string, now time.Time, lifetime tim
 ReleaseExpiredOwners
 ================
 */
-func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifetime time.Duration) []Item {
+func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time) []Item {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	items := r.byDivision[divisionID]
 	var released []Item
-	for gid, due := r.dueOwnerLocked(divisionID, now, lifetime); due; gid, due = r.dueOwnerLocked(divisionID, now, lifetime) {
+	for gid, due := r.dueOwnerLocked(divisionID, now); due; gid, due = r.dueOwnerLocked(divisionID, now) {
 		r.owned[divisionID] = r.owned[divisionID][1:]
 		item := items[gid]
 		item.OwnerJID, item.OwnerUntil, item.OwnerExclusive, item.Reserved = 0, time.Time{}, false, nil

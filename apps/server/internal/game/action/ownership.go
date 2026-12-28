@@ -36,7 +36,7 @@ func (rt *Runtime) ReleaseExpiredOwnership(nowMs int64) []simulation.DivisionFra
 	var out []simulation.DivisionFrames
 	rt.deps.MutateDeferred(nil, "ground-owner-release", func() {
 		for _, divisionID := range rt.Ground.DivisionIDs() {
-			released := rt.Ground.ReleaseExpiredOwners(divisionID, now, grounditem.OwnerLifetime)
+			released := rt.Ground.ReleaseExpiredOwners(divisionID, now)
 			if len(released) == 0 {
 				continue
 			}
@@ -56,15 +56,15 @@ func (rt *Runtime) ReleaseExpiredOwnership(nowMs int64) []simulation.DivisionFra
 ================
 hasExpiredOwner
 
-The tick's read-only probe: whether any reserved drop sits at or past
-its owner lifetime. The registry answers from its stored stamps
-under its own lock, so an idle tick pays no division list and no
-snapshot walk (#2033); the release pass above re-checks every row
-under the maintenance barrier before it publishes.
+The tick's read-only probe: whether any drop's reservation is over. The
+registry answers from the front of its reservation lists under its own
+lock, so an idle tick pays no division list and no snapshot walk (#2033);
+the release pass above asks again under the maintenance barrier before it
+publishes.
 ================
 */
 func (rt *Runtime) hasExpiredOwner(now time.Time) bool {
-	return rt.Ground.HasExpiredOwner(now, grounditem.OwnerLifetime)
+	return rt.Ground.HasExpiredOwner(now)
 }
 
 /*
