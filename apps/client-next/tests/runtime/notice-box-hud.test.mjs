@@ -116,3 +116,13 @@ test("leaving the world closes the box; only a new login counts from the start",
 	hud.read( view( [], "signed-out", 0 ) );
 	assert.equal( hud.read( view( [ boxed( 1 ) ] ) ), true );
 });
+
+test("a held box is neither shown nor answered, and comes back", () => {
+	const hud = createNoticeBoxHud();
+	hud.read( view( [ boxed( 1, { answers: ANSWERS } ) ] ) );
+	hud.hold( true );
+	assert.deepEqual( [ hud.visible(), hud.box( copy ), hud.answer( CONFIRM ) ], [ false, null, null ] );
+	hud.hold( false );
+	assert.equal( hud.visible(), true );
+	assert.equal( hud.answer( CONFIRM ), "/do" );
+});

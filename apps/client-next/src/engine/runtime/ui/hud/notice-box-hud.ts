@@ -26,6 +26,7 @@ createNoticeBoxHud
 export function createNoticeBoxHud() {
 	let seen = 0;
 	let open: SystemNotice | null = null;
+	let held = false;
 
 	return {
 		/*
@@ -41,10 +42,12 @@ export function createNoticeBoxHud() {
 				if ( !gameplay?.localGid ) seen = 0;
 				return false;
 			}
-			const last = seen, news = ( notice: SystemNotice ) => (notice.sequence ?? 0) > last;
-			const fresh = (gameplay?.notices ?? []).filter( news );
-			seen = Math.max( seen, ...fresh.map( notice => notice.sequence ?? 0 ) );
-			const boxed = fresh.filter( notice => notice.dialog ).at( -1 );
+			let boxed: SystemNotice | null = null;
+			for ( const notice of gameplay?.notices ?? [] ) {
+				if ( (notice.sequence ?? 0) <= seen ) continue;
+				seen = notice.sequence ?? 0;
+				if ( notice.dialog ) boxed = notice;
+			}
 			open = boxed ?? open;
 			return !!boxed;
 		},
@@ -58,9 +61,19 @@ export function createNoticeBoxHud() {
 		*/
 		answer( id: string ) {
 			const answers = open?.dialog?.answers;
-			if ( !open || id !== CONFIRM && !(id === CANCEL && answers?.cancelLabel) ) return null;
+			if ( held || !open || id !== CONFIRM && !(id === CANCEL && answers?.cancelLabel) ) return null;
 			open = null;
 			return (id === CONFIRM ? answers?.confirmChat : answers?.cancelChat) ?? "";
+		},
+		/*
+		================
+		hold
+
+		While the world's load failure is on screen the box waits behind it.
+		================
+		*/
+		hold( waits: boolean ) {
+			held = waits;
 		},
 		/*
 		================
@@ -68,7 +81,7 @@ export function createNoticeBoxHud() {
 		================
 		*/
 		visible() {
-			return !!open;
+			return !!open && !held;
 		},
 		/*
 		================
@@ -78,7 +91,7 @@ export function createNoticeBoxHud() {
 		================
 		*/
 		box( copy: ( key: string ) => string ) {
-			if ( !open?.dialog ) return null;
+			if ( held || !open?.dialog ) return null;
 			const { title, lines, answers } = open.dialog;
 			const words: readonly [string, string] | undefined = answers &&
 				[ copy( answers.confirmLabel ), copy( answers.cancelLabel ?? "" ) ];

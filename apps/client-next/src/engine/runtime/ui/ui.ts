@@ -16892,8 +16892,16 @@ Only the original modal policy retires controls outside the question.
 				} );
 			}
 			if ( worldVisible ) drawEventInterfaces( drawFrame, winDraw, eventInterfaceHud.isOpen );
+			const fatalAssetFailure = next.frontend?.error ?? next.resourceError ?? hud.error() ?? text.error() ??
+				guideResources.error() ??
+				minimapResources.error();
+			const assetFailure = next.worldError ?? fatalAssetFailure ?? (worldVisible ? null : resources.error());
+			const failure = phase === "disconnected" ? null : assetFailure;
+			noticeBox.hold( !!failure );
 			const noticeData = hud.data(), noticeLayout = noticeData?.windows.ifmallnotifywnd;
-			if ( worldVisible && !compact && mallNotice === "open" && noticeData && noticeLayout ) {
+			if (
+				worldVisible && !compact && mallNotice === "open" && !noticeBox.visible() && noticeData && noticeLayout
+			) {
 				// CIFMallNotifyWnd (6CCC20): the mall_communicate frame, its two titles,
 				// the notice text with TextMargin between lines, and buttons 4 and 5.
 				// One window admission: text and buttons wait for the frame, so a
@@ -18092,37 +18100,8 @@ Only the original modal policy retires controls outside the question.
 				}
 				drawFrame.gameWindows?.capture( drawFrame, startWindow, "party-recall" );
 			}
-			const fatalAssetFailure = next.frontend?.error ?? next.resourceError ?? hud.error() ?? text.error() ??
-				guideResources.error() ??
-				minimapResources.error();
-			const assetFailure = next.worldError ?? fatalAssetFailure ?? (worldVisible ? null : resources.error());
-			let nativeLoadError = false;
-			if ( assetFailure && phase !== "disconnected" ) {
-				const art = partyProposalAssets(), glyphs = text.path();
-				paths.push( ...art );
-				nativeLoadError = art.every( path => resources.has( path ) ) && !!glyphs && resources.has( glyphs ) &&
-					!text.error();
-				boxAlone( () => {
-					if ( !nativeLoadError ) return;
-					drawLoadFailure( drawFrame, winDraw, {
-						cause: next.worldError ? "world" : fatalAssetFailure ? "client" : "interface",
-						retrying: !!next.worldRetrying,
-						detail: assetFailure
-					} );
-				} );
-			}
 			const notice = worldVisible && noticeBox.box( hudCopy );
 			if ( notice ) askBox( notice );
-			if ( phase === "disconnected" ) {
-				keepFocus( id => id === "disconnect-confirm" );
-				boxAlone( () =>
-					drawDisconnectBox( drawFrame, winDraw, {
-						message: next.session?.disconnectMessage,
-						incident: next.session?.incidentID,
-						word: key => hudCopy( key ) || title.catalog( key ) || ""
-					} )
-				);
-			}
 			if ( worldVisible && game && itemMall.isOpen() && hud.data() ) {
 				const data = hud.data()!;
 				// The later rail is the mall's standing rail (#3916): the
@@ -19624,7 +19603,33 @@ Only the original modal policy retires controls outside the question.
 				const close = controls.find( c => c.id === closeId );
 				if ( close ) transientBannerLines( compactTelemetryTop, close.rect[1] );
 			}
-			if ( flexible && worldVisible && !assetFailure && !windowWarm.active() ) gameWindows.publish( drawFrame );
+			if ( flexible && worldVisible && !windowWarm.active() ) gameWindows.publish( drawFrame );
+			// Over every window: nothing else can be used until these are answered.
+			let nativeLoadError = false;
+			if ( failure ) {
+				const art = partyProposalAssets(), glyphs = text.path();
+				paths.push( ...art );
+				nativeLoadError = art.every( path => resources.has( path ) ) && !!glyphs && resources.has( glyphs ) &&
+					!text.error();
+				boxAlone( () => {
+					if ( !nativeLoadError ) return;
+					drawLoadFailure( drawFrame, winDraw, {
+						cause: next.worldError ? "world" : fatalAssetFailure ? "client" : "interface",
+						retrying: !!next.worldRetrying,
+						detail: failure
+					} );
+				} );
+			}
+			if ( phase === "disconnected" ) {
+				keepFocus( id => id === "disconnect-confirm" );
+				boxAlone( () =>
+					drawDisconnectBox( drawFrame, winDraw, {
+						message: next.session?.disconnectMessage,
+						incident: next.session?.incidentID,
+						word: key => hudCopy( key ) || title.catalog( key ) || ""
+					} )
+				);
+			}
 			if (
 				worldVisible && carriedItem &&
 				(ITEM_CARRY_PANELS.includes( panel ) || carriedItem.source.startsWith( "magic-cube-slot:" ) ||
