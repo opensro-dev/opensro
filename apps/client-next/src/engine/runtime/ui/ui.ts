@@ -166,27 +166,14 @@ import {
 	shopQuote
 } from "./hud/shop-dialog";
 import { drawShopWindow } from "./hud/shop-window";
-import { drawMallSilkPage } from "./hud/mall-silk-page";
 import { drawPhoneMall } from "./hud/mall-phone-window";
-import { drawRenewalMall, type RenewalMallPaint } from "./hud/mall-renewal-window";
+import { drawRenewalMall } from "./hud/mall-renewal-window";
+import { type ClassicMallPaint, drawClassicMall } from "./hud/mall-classic-window";
 import { drawMallDialogs } from "./hud/mall-dialogs";
 import type { PhoneMallPaint } from "./hud/mall-phone-pen";
-import {
-	mallControl,
-	mallBadgeMark,
-	mallDescription,
-	mallMenuControl,
-	mallMenuArtwork,
-	mallTabCaptionLater,
-	mallTabControl,
-	mallCategoryIcon,
-	mallPageLayout,
-	MALL_ROWS_PER_PAGE
-} from "@/engine/foundation/ui/item-mall-layout";
+import { mallMenuArtwork, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
 import { RENEWAL_GOODS_PER_PAGE } from "@/engine/foundation/ui/renewal-mall";
 import { createMallDoll } from "./hud/mall-doll";
-import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
-import { mallPriceAmount, mallPriceUnitKey } from "@/engine/foundation/ui/mall-honor";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
@@ -228,7 +215,6 @@ import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
 import { createStallNetworkV1696Views } from "./hud/stall-network-v1696";
-import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { drawPartySummonWindow, type PartySummonPaint } from "./hud/party-summon-window";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
@@ -530,9 +516,8 @@ import {
 	type StallNetworkPaint,
 	type StallNetworkView
 } from "./hud/stall-network-window";
-import { drawPageManager } from "./hud/page-manager";
 import { createStallNetworkCategories } from "./hud/stall-network-categories";
-import { STALL_CHAT_CHANNEL, type StallListing, type StallOffer } from "@/engine/foundation/gameplay/stall";
+import { STALL_CHAT_CHANNEL } from "@/engine/foundation/gameplay/stall";
 import { textAllowed } from "@/engine/foundation/ui/character-create";
 import { createGrantPowerHud, GRANT_RIGHTS, GRANT_VISIBLE_ROWS } from "./hud/grant-power-hud";
 import { createCompositeItemHud } from "./hud/composite-item-hud";
@@ -678,7 +663,6 @@ import {
 	releasesNpcWindow,
 	type UiPanel
 } from "@/engine/foundation/ui/panels";
-import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { createSkillGauge, createGaugePresentation } from "./hud/progression-bars";
@@ -904,13 +888,7 @@ import { createUiAssets } from "./resources/resources";
 import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { createHudResources } from "./hud/resources";
 import { createWindowWarm, skillWindowIcons, windowWarmArt } from "./warm/window-warm";
-import {
-	authoredRect,
-	authoredClientRect,
-	authoredPaintOrder,
-	type AuthoredControl,
-	type AuthoredLayout
-} from "@/engine/foundation/ui/authored-layout";
+import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import {
 	partyProposalAssets,
 	guildProposalLayout,
@@ -920,7 +898,6 @@ import {
 import { loadCameraDataKeyframes } from "@/engine/foundation/ui/camera-waypoints";
 import { debugCommand } from "@/engine/foundation/ui/debug-commands";
 import { debugClockNoteSeed, debugClockSeed } from "@/engine/foundation/gameplay/debug-clock";
-import { messageBox } from "@/engine/foundation/ui/message-box";
 import { warList, warRowsExtent } from "@/engine/foundation/ui/guild-war-list";
 import { fortressReviveLines } from "@/engine/foundation/ui/fortress-revive";
 import { createPartySummonHud } from "./hud/party-summon-hud";
@@ -983,12 +960,6 @@ const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
 const BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
 const MALL_NOTICE_FRAME = nativeImage( ROOT + "interface/mall/mall_communicate.ddj" );
-// The classic My information rows as [caption, black box, unit] control ids
-// (ifitemmallmyinfo); earned silk rides the Point row's place. Captions and
-// hover help are foundation/ui/mall-wallet.ts's.
-const MALL_SILK_ROW = [ 20, 6, 13 ] as const;
-const MALL_BONUS_SILK_ROW = [ 21, 16, 15 ] as const;
-const MALL_EARNED_SILK_ROW = [ 22, 17, 19 ] as const;
 const PARTS = frameParts();
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
 // The bug reporter (issue #90): its chat command and its Option window row.
@@ -1067,9 +1038,6 @@ const MAIN_POPUP_PANELS: readonly string[] = [
 // The windows in which a dragged bag item is carried as an icon under the
 // pointer: every bag-popup panel, and CIFGhaCha, which embeds its own bag.
 const ITEM_CARRY_PANELS: readonly string[] = [ ...INVENTORY_POPUP_PANELS, "Magic Pang" ];
-// A fitted Item Mall bag count starts this far right of its bag icon and
-// ends inside mall_bar02's bevel, this many pixels from its right edge.
-const MALL_SPACES_GAP = 2, MALL_BAR_BEVEL = 3;
 // Item slot controls a carry can leave: inventory, avatar, storage, pet bag.
 const BUTTON_FOCUS = nativeImageState( BUTTON_FILE, "_focus" ),
 	BUTTON_PRESS = nativeImageState( BUTTON_FILE, "_press" ),
@@ -1180,7 +1148,7 @@ The frame primitives lent to the windows that draw from their own modules.
 */
 type WindowPaints =
 	& PhoneMallPaint
-	& RenewalMallPaint
+	& ClassicMallPaint
 	& MacroPaint
 	& StandingsPaint
 	& AuthoredFormPaint
@@ -12515,17 +12483,6 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
-			pageManager
-
-			The item mall's page numbers (hud/page-manager.ts).
-			================
-			*/
-			function pageManager( rect: UiRect, ox: number, oy: number, page: number, pages: number, prefix: string ) {
-				const layout = hud.data()?.windows.ifpagemanager;
-				drawPageManager( drawFrame, winDraw, { layout, rect, ox, oy, page, pages, prefix } );
-			}
-			/*
-			================
 			insertMessage
 			================
 			*/
@@ -16294,19 +16251,6 @@ Only the original modal policy retires controls outside the question.
 				itemMall.setRenewal( renewalMall !== null );
 				itemMall.setNames( data.strings );
 				let state = itemMall.read( game.itemMall );
-				const root = data.windows.ifitemmall!;
-				const frame = data.root.GDR_ITEM_MALL!;
-				const ox = Math.floor( (w - frame.rect[2]) / 2 );
-				const oy = Math.floor( (h - frame.rect[3]) / 2 );
-				const mallSilkPage = ( sx: number, sy: number ) =>
-					drawMallSilkPage( drawFrame, winDraw, {
-						...state.silk,
-						shop: data.windows.ifitemmallshop!,
-						sx,
-						sy,
-						history: game.itemMallSilkHistory,
-						inventoryPending: !!game.inventoryPending
-					} );
 				// Underlying windows retain state while the mall is open; CGWndBase
 				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
 				// forwards world pointer events outside CIFItemMall's bounds.
@@ -16344,470 +16288,16 @@ Only the original modal policy retires controls outside the question.
 							goodsTitle: experimental.state().saved.mallGoodsTitle
 						} );
 					} else {
-						nativeFrame( frame, ox, oy, hudCopy( frame.text ), "item-mall-close" );
-						nativePage( root, ox, oy );
-						// 6BC17E..6BC197 explicitly disable Buying List and Obtained List
-						// through CIFButton_SetEnabled(false) in the v1.150 retail
-						// client. Both lists are the later client's live pages
-						// (#3916), so here 6 opens the Buying list and 7 the
-						// Obtained list, neither behind an option (#2269's gate
-						// is retired with it).
-						for ( const node of Object.values( root ) ) {
-							if ( node.type !== "CIFButton" ) continue;
-							// Control ids are unique: the frame X already owns "item-mall-close".
-							const id = node.id === 8 ? "item-mall-close-button" : node.id === 3 ?
-								"item-mall-home" :
-								node.id === 6 ?
-								"item-mall-silk-open" :
-								node.id === 7 ?
-								"item-mall-silk-receive" :
-								"item-mall-root:" + node.id;
-							authoredLabeledButton(
-								node,
-								ox,
-								oy,
-								id,
-								hudCopy( node.text ),
-								node.id === 4 || node.id === 5 ?
-									state.worn.length === 0 || state.batchPending || !!game.inventoryPending :
-									node.id !== 8 && node.id !== 3 && node.id !== 6 && node.id !== 7
-							);
-						}
-						for ( let index = 0; index < state.categories.length; index++ ) {
-							const category = state.categories[index]!;
-							const disabled = category.key !== "basket" &&
-								!game.itemMall?.tabs.some( row => row.category === category.key );
-							const node = mallMenuControl(
-								mallControl( root, 8 ),
-								index,
-								state.category === index,
-								disabled,
-								state.categories
-							);
-							authoredLabeledButton( node, ox, oy, node.name, hudCopy( node.text ), disabled );
-							authoredImage( mallCategoryIcon( node, index, disabled, state.categories ), ox, oy );
-						}
-						const infoOrigin = mallControl( root, 90 ).rect;
-						const info = data.windows.ifitemmallmyinfo!;
-						// CIFItemMallMyInfo_OnCreate (6BDA60) always hides the money sign
-						// (5); on an English client (GameConfig +0x138 language 4, the
-						// type.txt Language this port ships) it also hides the Point row
-						// (17 box, 18 value, 19 "P", 22 caption). Port-only (#4133): the
-						// earned Silk row takes the Point row's place, so its box (17)
-						// draws natively and only the "P" unit (19) and caption (22) are
-						// redrawn below. The Bonus Silk caption (21) is redrawn too: its
-						// authored 56-pixel rect wraps "Bonus Silk" onto two lines.
-						nativePage( info, ox + infoOrigin[0], oy + infoOrigin[1], [
-							5,
-							10,
-							11,
-							12,
-							14,
-							18,
-							19,
-							21,
-							22
-						] );
-						// 6BDA60 disables Buy silk (7) and Coupon (9) only when their link
-						// strings are shorter than 5; v1.150's open retail web pages.
-						// Deliberate deviation, port-only, not native: there is no shop to
-						// link to, so both stay disabled.
-						for ( const id of [ 7, 9 ] ) {
-							const node = mallControl( info, id );
-							authoredLabeledButton(
-								node,
-								ox + infoOrigin[0],
-								oy + infoOrigin[1],
-								"item-mall-funding:" + id,
-								hudCopy( node.text ),
-								true
-							);
-						}
-						if ( game.localGid ) {
-							const picture = authoredRect(
-								mallControl( info, 4 ),
-								ox + infoOrigin[0],
-								oy + infoOrigin[1]
-							);
-							paths.push( PICTURE_CLIP_PLAYER );
-							const [dx, dy, dw, dh] = authoredRect( mallControl( root, 9 ), ox, oy );
-							// 6BB5BA applies the native viewport insets before its 30-degree camera.
-							const dollRect: UiRect = [ dx + 2, dy + 15, dw - 2, dh - 37 ];
-							quads.push( {
-								portraitGid: game.localGid,
-								texture: "__portrait",
-								rect: picture,
-								uv: [ 0, 0, 1, 1 ],
-								color: white,
-								clip: full,
-								mask: pictureClip( PICTURE_CLIP_PLAYER, picture )
-							}, mallDoll.quad( dollRect, state.previewGid ?? game.localGid, full ) );
-							controls.push( mallDoll.control( dollRect ) );
-						}
-						for (
-							const [id, value] of [
-								[ 10, next.session?.character ],
-								[ 11, game.progression?.level ],
-								[ 12, game.itemMall?.silk ],
-								[ 14, game.itemMall?.giftSilk ]
-							] as const
-						) {
-							authoredText(
-								mallControl( info, id ),
-								ox + infoOrigin[0],
-								oy + infoOrigin[1],
-								String( value ?? "" )
-							);
-						}
-						// Port-only, not native (#4133): the earned Silk balance rides
-						// the Point row's place (17 box, 18 value, 19 unit, 22
-						// caption), which the English client never draws (6BDA60 above). It
-						// reads exactly like the Silk and Bonus Silk rows above it: a
-						// right-aligned caption, the black box, the value and the
-						// "Silk" unit. No native string names earned silk, so the
-						// caption and the hover help are the port's own.
-						const pointCaption = mallControl( info, 22 );
-						const giftCaption = mallControl( info, 21 );
-						// One line, right edge kept: the Point caption's width.
-						authoredText(
-							{
-								...giftCaption,
-								rect: [
-									pointCaption.rect[0],
-									giftCaption.rect[1],
-									pointCaption.rect[2],
-									giftCaption.rect[3]
-								]
-							},
-							ox + infoOrigin[0],
-							oy + infoOrigin[1],
-							hudCopy( giftCaption.text )
-						);
-						if ( game.itemMall ) {
-							authoredText( pointCaption, ox + infoOrigin[0], oy + infoOrigin[1], EARNED_SILK_CAPTION );
-							authoredText(
-								mallControl( info, 18 ),
-								ox + infoOrigin[0],
-								oy + infoOrigin[1],
-								String( game.itemMall.earnedSilk )
-							);
-							authoredText(
-								mallControl( info, 19 ),
-								ox + infoOrigin[0],
-								oy + infoOrigin[1],
-								hudCopy( "UIIT_STT_ROLL_OF_CLOTH" )
-							);
-							// Port-only, not native: hovering a wallet row, caption to
-							// unit, says what that balance is, so a player can tell the
-							// three Silk kinds apart.
-							const walletRowHelp = (
-								id: string,
-								row: readonly [number, number, number],
-								help: string
-							) => {
-								const [captionId, boxId, unitId] = row;
-								const at = ( control: number ) =>
-									authoredRect(
-										mallControl( info, control ),
-										ox + infoOrigin[0],
-										oy + infoOrigin[1]
-									);
-								const [cx] = at( captionId ), [bx, by, bw, bh] = at( boxId ), [ux, , uw] = at( unitId );
-								controls.push( {
-									id,
-									kind: "region",
-									label: help,
-									helpText: help,
-									rect: [ cx, by, Math.max( bx + bw, ux + uw ) - cx, bh ]
-								} );
-							};
-							const tradable = game.itemMall.earnedTradable;
-							walletRowHelp( "item-mall-silk", MALL_SILK_ROW, silkWalletHelp( "silk", tradable ) );
-							walletRowHelp(
-								"item-mall-bonus-silk",
-								MALL_BONUS_SILK_ROW,
-								silkWalletHelp( "bonus", tradable )
-							);
-							walletRowHelp(
-								"item-mall-earned-silk",
-								MALL_EARNED_SILK_ROW,
-								silkWalletHelp( "earned", tradable )
-							);
-						}
-						const trunkOrigin = mallControl( root, 102 ).rect;
-						const tx = ox + trunkOrigin[0], ty = oy + trunkOrigin[1];
-						nativePage( data.windows.ifitemmalltrunk!, tx, ty );
-						nativePage( data.windows.ifitemmallinventory!, tx, ty );
-						// 6CD535 creates 32x32 cells at (17,19), using the inventory's
-						// ordinary 32-slot pages and 36-pixel pitch. Share slot admission.
-						const mallBag = inventorySlots(
-							tx - 1,
-							ty + 6,
-							game.inventorySlotCount ?? 0,
-							game.equipmentSlotCount ?? 13,
-							state.bagPage
-						);
-						for ( const cell of mallBag.slots ) {
-							const item = game.inventory.find( row => row.slot === cell.slot );
-							const path = cell.enabled ? item && iconPath( item.icon ) : data.popupArt.blocked;
-							if ( path ) image( cell.rect, path );
-							if ( cell.enabled && item ) {
-								equipmentOverlay( item, cell.rect );
-								itemEffects( "item-mall-slot:" + cell.slot, item, cell.rect );
-								itemCount( item, cell.rect );
-								controls.push( {
-									id: "item-mall-slot:" + cell.slot,
-									label: item.name ?? "",
-									rect: cell.rect,
-									kind: "button"
-								} );
-							}
-						}
-						const selector = mallControl( data.windows.ifitemmallinventory!, 12 );
-						const expansion = data.windows.ifitemmalltrunkexpbar!;
-						for ( let index = 0; index < 3; index++ ) {
-							const position = mallControl( data.windows.ifitemmallinventory!, 51 + index ).rect;
-							const count = Math.max(
-								0,
-								Math.min(
-									32,
-									(game.inventorySlotCount ?? 0) -
-										(game.equipmentSlotCount ?? 13) - 32 * index
-								)
-							);
-							const ex = tx + position[0], ey = ty + position[1];
-							nativePage( expansion, ex, ey );
-							authoredImage(
-								{
-									...mallControl( expansion, 2 ),
-									texture: nativeImageState(
-										ROOT + "interface/mall/mall_inven_icon.ddj",
-										count > 0 ? "" : "_disable"
-									)
-								},
-								ex,
-								ey
-							);
-							const spaces = mallControl( expansion, 3 ),
-								icon = mallControl( expansion, 2 ),
-								spacesText = count > 0 ?
-									hudCopy( "UIIT_STT_SILKMALL_REMAIN_INVENTORY" ).replace( "%d", String( count ) ) :
-									hudCopy( "UIIT_STT_NONE" ),
-								bar = mallControl( expansion, 1 ),
-								spacesLeft = ex + icon.rect[0] + icon.rect[2] + MALL_SPACES_GAP,
-								spacesRight = ex + bar.rect[0] + bar.rect[2] - MALL_BAR_BEVEL;
-							// GDR_ITEM_MALL_TRUNK_EXP_NUM right-aligns "32 spaces" (58
-							// pixels) in 31, over the bag icon on its left. Port-only, not
-							// native (former Experimental "Fit window labels"): the count is laid
-							// between the icon and the bar art's bevel, on the icon's
-							// height ("32" over "spaces" in the narrow face).
-							if (
-								!frameDraw.fittedLabel( drawFrame, {
-									node: spaces,
-									room: [ spacesLeft, ey + icon.rect[1], spacesRight - spacesLeft, icon.rect[3] ],
-									values: [ spacesText ]
-								} )
-							) authoredText( spaces, ex, ey, spacesText );
-						}
-						const spin = data.windows.ifspincontrol!;
-						const spinX = tx + selector.rect[0], spinY = ty + selector.rect[1];
-						authoredText( mallControl( spin, 0 ), spinX, spinY, String( mallBag.page + 1 ) );
-						for ( const [id, delta] of [ [ 1, -1 ], [ 2, 1 ] ] as const ) {
-							const page = mallBag.page + delta;
-							authoredButton(
-								mallControl( spin, id ),
-								spinX,
-								spinY,
-								"item-mall-bag-page:" + page,
-								"",
-								page < 0 || page >= mallBag.pages
-							);
-						}
-						const shopOrigin = mallControl( root, 50 ).rect;
-						const shop = data.windows.ifitemmallshop!;
-						if ( !state.silk.open ) {
-							for ( const node of authoredPaintOrder( shop ) ) {
-								if (
-									node.creationSection === 0 || state.category === -1 && node.creationSection === 2
-								) authoredChrome( node, ox + shopOrigin[0], oy + shopOrigin[1] );
-							}
-						}
-
-						const sx = ox + shopOrigin[0], sy = oy + shopOrigin[1];
-						if ( state.silk.open ) {
-							mallSilkPage( sx, sy );
-						} else {
-							const currentTab = state.tabs[state.tab];
-							// Port-only (#3257): the later rail's search field
-							// stands where the subtitle stands while browsing.
-							const searching = state.categoriesLater && state.category >= 0 &&
-								state.categories[state.category]?.key !== "basket";
-							const description = state.category === -1 ?
-								"UIIT_STT_SILKMALL_MAIN_INTRO" :
-								state.categories[state.category]?.key === "basket" ?
-								"UIIT_STT_SILKMALL_MAIN_ZZIM_SUB_TITLE_ZZIM" :
-								currentTab ?
-								mallDescription( currentTab.category, currentTab.tab ) :
-								"";
-							if ( searching ) {
-								rect( [ sx + 26, sy + 39, 363, 32 ], [ .02, .025, .03, 1 ] );
-								if ( !state.search ) {
-									quads.push( ...text.quads( "Search", [ sx + 30, sy + 47, 355, 16 ], full, white, {
-										hAlign: 0,
-										vAlign: 0
-									} ) );
-								}
-								// Never locked: its edits are local state, and a locked
-								// editor silently eats its editing keys (#4153).
-								controls.push( {
-									id: "item-mall-search",
-									label: "Search",
-									kind: "text",
-									rect: [ sx + 26, sy + 39, 363, 32 ],
-									value: state.search,
-									maxLength: 32,
-									// The prompt is drawn 4 px into the box (the text
-									// quad above, at sx + 30).
-									textInsets: [ 4, 0, 0, 0 ]
-								} );
-							} else {
-								authoredChrome( { ...mallControl( shop, 41 ), text: description }, sx, sy );
-							}
-							if ( state.category === -1 ) {
-								authoredChrome(
-									{ ...mallControl( shop, 53 ), text: "UIIT_STT_SILKMALL_MAIN_EXPLAIN" },
-									sx,
-									sy
-								);
-							}
-							if ( state.categories[state.category]?.key === "basket" ) {
-								const tab = mallTabControl( mallControl( root, 8 ), 0, true );
-								authoredLabeledButton( tab, sx, sy, tab.name, hudCopy( "UIIT_STT_SILKMALL_ZZIM" ) );
-								const buyAll = mallControl( shop, 42 );
-								authoredLabeledButton(
-									buyAll,
-									sx,
-									sy,
-									"item-mall-buy-all",
-									hudCopy( buyAll.text ),
-									state.count === 0 || state.batchPending || !!game.inventoryPending
-								);
-								// Empty (UIIT_CTL_SILKMALL_DELETE_BASKET_ALL, #3916):
-								// the later zzim window pairs it with Lump Buy;
-								// this layout authors only Lump Buy (42), so the
-								// port stands Empty one button to its left on the
-								// same art. 100 px holds the caption; 4 px is
-								// the pair's gap, the tab row's own spacing.
-								const emptyRect: UiRect = [
-									buyAll.rect[0] - 104,
-									buyAll.rect[1],
-									100,
-									buyAll.rect[3]
-								];
-								authoredLabeledButton(
-									{ ...buyAll, rect: emptyRect },
-									sx,
-									sy,
-									"item-mall-basket-empty",
-									hudCopy( "UIIT_CTL_SILKMALL_DELETE_BASKET_ALL" ),
-									state.count === 0 || state.batchPending || !!game.inventoryPending
-								);
-							}
-							if ( state.category >= 0 ) {
-								for ( let index = 0; index < state.tabs.length; index++ ) {
-									const tab = state.tabs[index]!;
-									const control = mallTabControl(
-										mallControl( root, 8 ),
-										index,
-										index === state.tab
-									);
-									const caption = state.categoriesLater ?
-										(mallTabCaptionLater( tab, index ) ?? hudCopy( tab.label )) :
-										hudCopy( tab.label );
-									authoredLabeledButton( control, sx, sy, control.name, caption );
-								}
-								pageManager(
-									mallControl( shop, 74 ).rect,
-									sx,
-									sy,
-									state.page,
-									mallPageLayout( mallControl( shop, 74 ).rect, state.page, state.count ).pages,
-									"item-mall-page:"
-								);
-
-								const row = data.windows.ifitemmallshopslot!;
-								for ( let index = 0; index < MALL_ROWS_PER_PAGE; index++ ) {
-									const offer = state.offers[index];
-									const origin = mallControl( shop, 61 + index ).rect;
-									const rx = sx + origin[0], ry = sy + origin[1];
-									if ( !offer ) {
-										// CIFItemMallShopSlot_ApplyVisibilityAndButtonStates (6C9420):
-										// an empty slot hides its bar, name, price, silk mark, icon and
-										// buttons, but the slot and its background (50) stay.
-										authoredChrome( mallControl( row, 50 ), rx, ry );
-										continue;
-									}
-									nativePage( row, rx, ry, [ 8, 10, 11 ] );
-									authoredText(
-										mallControl( row, 11 ),
-										rx,
-										ry,
-										mallTitle( hudCopy( offer.name ), offer )
-									);
-									authoredText( mallControl( row, 10 ), rx, ry, String( mallPriceAmount( offer ) ) );
-									authoredText( mallControl( row, 8 ), rx, ry, hudCopy( mallPriceUnitKey( offer ) ) );
-									const icon = iconPath( offer.icon );
-									if ( icon ) authoredImage( { ...mallControl( row, 1 ), texture: icon }, rx, ry );
-									const mark = state.categoriesLater ? mallBadgeMark( offer.badge ) : undefined;
-									if ( mark ) {
-										const iconRect = authoredRect( mallControl( row, 1 ), rx, ry );
-										const chip: UiRect = [ iconRect[0] + iconRect[2] - 12, iconRect[1], 12, 12 ];
-										rect( chip, mark.color );
-										quads.push( ...text.quads(
-											mark.letter,
-											[
-												chip[0],
-												chip[1] + 1,
-												chip[2],
-												chip[3] - 2
-											],
-											full,
-											white,
-											{ hAlign: 1, vAlign: 1 }
-										) );
-									}
-									controls.push( {
-										id: "item-mall-offer:" + offer.packageId,
-										label: mallTitle( hudCopy( offer.name ), offer ),
-										rect: authoredRect( mallControl( row, 1 ), rx, ry ),
-										kind: "button"
-									} );
-									for ( const node of Object.values( row ) ) {
-										if ( node.type !== "CIFButton" ) continue;
-										const action = node.id === 3 ? "item-mall-wear:" + index : node.id === 4 ?
-											"item-mall-buy:" + index :
-											node.id === 6 ?
-											"item-mall-reserve:" + index :
-											"item-mall-row:" + index + ":" + node.id;
-										authoredLabeledButton(
-											node,
-											rx,
-											ry,
-											action,
-											hudCopy(
-												node.id === 6 && state.categories[state.category]?.key === "basket" ?
-													"UIIT_STT_SILKMALL_DEL" :
-													node.text
-											),
-											(node.id === 3 ?
-												!game.itemMall || !itemMall.wearEnabled( offer, game.itemMall ) :
-												node.id !== 4 && node.id !== 6) ||
-												!!game.inventoryPending || state.batchPending
-										);
-									}
-								}
-							}
-						}
+						drawClassicMall( drawFrame, winDraw, {
+							data,
+							game,
+							mall: itemMall,
+							doll: mallDoll,
+							itemSlots,
+							modal: !flexible,
+							state,
+							character: next.session?.character
+						} );
 					}
 					drawMallDialogs( drawFrame, winDraw, {
 						data,

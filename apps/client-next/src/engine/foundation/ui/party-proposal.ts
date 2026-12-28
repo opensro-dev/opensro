@@ -12,7 +12,7 @@ question lines and the two answer buttons.
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl } from "./authored-layout";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { frameParts } from "./frame-ring";
+import { nativeFrameParts } from "./frame-ring";
 import { messageBox } from "./message-box";
 
 export const MESSAGE_FRAME = "Media/interface/messagebox/msgbox2_window_";
@@ -55,7 +55,7 @@ export function partyProposalAssets() {
 	return [
 		nativeImage( MESSAGE_TILE ),
 		nativeImage( PARTY_OPTION ),
-		...frameParts().map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) )
+		...nativeFrameParts( MESSAGE_FRAME )
 	];
 }
 
