@@ -40,6 +40,9 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
+// strIntBuildRule: who may hurt which copy (monster.MonsterRef.AttackRefused).
+const strIntBuildRule = "A strictly physical character can damage the STR copy only; everyone else, balanced characters included, can damage the INT copy only."
+
 /*
 ================
 progressionRules
@@ -254,10 +257,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
 			Now:    fmt.Sprintf("Every unique kill can leave a Seal of Moon at up to %d%% and a Seal of Sun at up to %d%%, the same for every unique; these replace the Moon and Sun chances above.", uniqueSealChances.Moon, uniqueSealChances.Sun),
 			Why:    "Owner-chosen for this release (2026-12-06); the shipped chances return with one setting."},
-		{Flag: monster.EnvStrIntUniques, On: monster.StrIntUniquesEnabled(),
-			Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
-			Now:    "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. A strictly physical character can damage the STR copy only; everyone else, balanced characters included, can damage the INT copy only.",
-			Why:    "Port-only: the original has no such split, so a physical and a magical party can each hunt the same species here; the single spawn returns with one setting."},
+		strIntUniquesPublicRule(),
 		{Flag: progression.EnvBetaShopOnlyDegree9, On: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
 			Native: "Monsters drop magic stones and attribute stones of every degree; Lucky Powder never drops.",
 			Now:    shopOnlyNow(commerce.ShopOnlyFromEnv().Degree10()),
@@ -538,3 +538,24 @@ func shopOnlyNow(degree10 bool) string {
 // enforces it (progression.NativeMasteryLimit).
 var nativeMasteryTotals = fmt.Sprintf("The total of all mastery levels is capped at %d for Chinese characters and at twice the level, up to %d, for Europeans.",
 	progression.TotalMasteryCapChina, progression.TotalMasteryCapEuropeCeiling)
+
+/*
+================
+strIntUniquesPublicRule
+
+The STR and INT copies of the field uniques (SRO_STR_INT_UNIQUES): only for
+events, or in the field as well.
+================
+*/
+func strIntUniquesPublicRule() publicstats.Rule {
+	where := monster.StrIntUniquesFromEnv()
+	rule := publicstats.Rule{Flag: monster.EnvStrIntUniques, On: where != monster.StrIntOff,
+		Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
+		Now:    "Events can spawn Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan in three kinds: the normal one, a STR copy and an INT copy, with the same strength and loot. " + strIntBuildRule + " In the field only the normal ones appear, on their usual timers.",
+		Why:    "Port-only: the original has no such split, so an event can give physical and magical characters a boss each."}
+	if where == monster.StrIntField {
+		rule.Now = "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. " + strIntBuildRule
+		rule.Why = "Port-only: the original has no such split, so a physical and a magical party can each hunt the same species here; the single spawn returns with one setting."
+	}
+	return rule
+}

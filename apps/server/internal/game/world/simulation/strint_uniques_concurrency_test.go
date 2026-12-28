@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -93,6 +94,45 @@ func strIntConcurrentWorld(t *testing.T) *lifecycleWorld {
 	w.s.SetTimeSource(func() time.Time { return w.now })
 	w.s.SetRandomSource(constantWord(16384))
 	return w
+}
+
+/*
+================
+TestStrIntBuildsSpawnForAnEventWithoutNests
+
+With SRO_STR_INT_UNIQUES=events no nest holds a copy: the field starts
+empty of them, and a spawn by reference brings each build with its lock.
+================
+*/
+func TestStrIntBuildsSpawnForAnEventWithoutNests(t *testing.T) {
+	builds := []monster.UniqueBuild{monster.UniqueBuildAny, monster.UniqueBuildSTR, monster.UniqueBuildINT}
+	refs := map[uint32]monster.MonsterRef{}
+	for index, build := range builds {
+		id := uint32(index + 1)
+		refs[id] = strIntConcurrentRef(id, build)
+	}
+	state := NewMonsterState(monster.TemplateFromParts(refs, nil))
+	state.StartDivision("event")
+	lease, exists := state.PopulationLease("event", instance.Pack(1, 1))
+	if !exists || len(state.MaterializedInstances("event")) != 0 {
+		t.Fatal("the field does not start without the copies")
+	}
+	at := Spawn{RegionID: 0x655e, X: 253, Y: 85, Z: 449}
+	for index := range builds {
+		request := GMMonsterSpawn{Division: "event", Population: lease, RefObjID: uint32(index + 1), Count: 1, Position: at, NowMs: 1000}
+		if created := state.SpawnGMMonsters(request); created != 1 {
+			t.Fatalf("build %d: created %d, want 1", builds[index], created)
+		}
+	}
+	locks := map[monster.UniqueBuild]int{}
+	for _, actor := range state.MaterializedInstances("event") {
+		locks[actor.Ref.UniqueBuild]++
+	}
+	for _, build := range builds {
+		if locks[build] != 1 {
+			t.Fatalf("live copies by build = %v, want one each", locks)
+		}
+	}
 }
 
 /*

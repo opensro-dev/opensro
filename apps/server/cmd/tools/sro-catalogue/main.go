@@ -440,7 +440,7 @@ func shardPopulation(dir string, cap110 bool) (monster.Template, error) {
 	if err != nil {
 		return monster.Template{}, fmt.Errorf("catalogue pharaoh temple population: %w", err)
 	}
-	template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesEnabled())
+	template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesFromEnv())
 	if err != nil {
 		return monster.Template{}, fmt.Errorf("catalogue str/int unique variants: %w", err)
 	}
