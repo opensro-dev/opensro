@@ -13,8 +13,9 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { compositeItemCaption, compositeItemLayout, createCompositeItemHud } = await import(
-	"../../src/engine/runtime/ui/hud/composite-item-hud.ts"
+const { createCompositeItemHud } = await import( "../../src/engine/runtime/ui/hud/composite-item-hud.ts" );
+const { compositeItemCaption, compositeItemLayout } = await import(
+	"../../src/engine/runtime/ui/hud/composite-item-window.ts"
 );
 
 test("6AF780 grows the window to its rows plus the cancel button", () => {

@@ -1,28 +1,37 @@
 /*
 ===========================================================================
-training-window.ts - target picker inside the native practice box.
+training-window.ts - the box that confirms a skill's or mastery's next rank
+
+The client's practice box (ifskillpracticebox) with this port's picker for
+several ranks in place of its description. training-hud.ts owns the request
+and its receipts; this file draws them and owns nothing.
 ===========================================================================
 */
-import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import {
+	type AuthoredControl,
+	type AuthoredLayout,
+	authoredPaintOrder,
+	authoredRect
+} from "@/engine/foundation/ui/authored-layout";
+import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import { messageBox } from "@/engine/foundation/ui/message-box";
+import { MESSAGE_FRAME } from "@/engine/foundation/ui/party-proposal";
 import type { UiRect } from "@/engine/contracts/ui";
-import type { UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
+import type { AuthoredWindowPaint, UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
 import type { TrainingSelection } from "./training-hud";
 
 type Ink = readonly [number, number, number, number];
-type Origin = { node: AuthoredControl; ox: number; oy: number; };
-interface TrainingPaint {
+export interface TrainingPaint extends
+	Pick<
+		AuthoredWindowPaint,
+		"beginWindow" | "endWindow" | "windowOrigin" | "authoredText" | "authoredLabeledButton"
+	> {
+	authoredChrome( frame: UiAuthoredFrame, spec: { node: AuthoredControl; ox: number; oy: number; } ): void;
 	label( frame: UiFrame, spec: { value: string; x: number; y: number; color: Ink; } ): void;
-	rect( frame: UiFrame, spec: { r: UiRect; color: Ink; } ): void;
+	rect( frame: UiFrame, spec: { r: UiRect; color: Ink; textureId?: string; } ): void;
 	button(
 		frame: UiFrame,
 		spec: { id: string; value: string; x: number; y: number; width: number; disabled: boolean; }
-	): void;
-	windowOrigin( frame: UiFrame, spec: { name: string; initial: UiRect; } ): UiRect;
-	authoredText( frame: UiAuthoredFrame, spec: Origin & { value: string; } ): void;
-	authoredLabeledButton(
-		frame: UiAuthoredFrame,
-		spec: Origin & { id: string; caption: string; disabled?: boolean; }
 	): void;
 }
 
@@ -39,16 +48,61 @@ const PICKS = [ [ "one", "Min" ], [ "less", "-1" ], [ "more", "+1" ], [ "five", 
 ] ] as const;
 const WIDTH = 264;
 const BUTTON_WIDTH = 44;
+// 5DE5F8 initializes control 8's opaque fill; authored Color is only editor data.
+const FILL: Ink = [ 15 / 255, 15 / 255, 15 / 255, 1 ];
+// 5DE657 reserves 20 pixels of CIFEdit width.
+const DESCRIPTION_EDGE = 20;
 
 /*
 ================
-drawTrainingWindow
+TrainingFace
+
+What the box says about the picked skill or mastery. next is the message
+that names the rank asked about. A mastery has no rank number or icon; one
+the client has no row or price for shows its face without words.
+================
+*/
+interface TrainingWords {
+	readonly name: string;
+	readonly next: string;
+	readonly nextLevel: number;
+	readonly cost: number;
+}
+// description is read only when it is drawn: a skill's text is a search of the
+// whole skill list, and the rank picker takes its place.
+export type TrainingFace =
+	| {
+		readonly kind: "skill";
+		readonly description: () => string;
+		readonly icon: string | null;
+		readonly words: TrainingWords | null;
+	}
+	| { readonly kind: "mastery"; readonly description: () => string; readonly words: TrainingWords | null; };
+
+/*
+================
+TrainingView
+
+board is the skill page's window, which the box opens beside.
+================
+*/
+export interface TrainingView {
+	readonly page: AuthoredLayout;
+	readonly run: TrainingSelection;
+	readonly face: TrainingFace;
+	readonly skillPoints: number;
+	readonly board: UiRect;
+}
+
+/*
+================
+drawPicker
 
 Use the authored description inset for the picker. Keep the name, icon,
 SP price and native confirmation controls at their usual positions.
 ================
 */
-export function drawTrainingWindow(
+function drawPicker(
 	paint: TrainingPaint,
 	frame: UiAuthoredFrame,
 	run: TrainingSelection,
@@ -140,14 +194,14 @@ The flexible layer supplies its own handle. In fixed layout add just one
 drag region, without capturing the viewport or enabling other windows.
 ================
 */
-export function trainingOrigin( paint: TrainingPaint, frame: UiFrame, flexible: boolean, board: UiRect ) {
+function trainingOrigin( paint: TrainingPaint, frame: UiAuthoredFrame, board: UiRect ) {
 	const left = board[0] - BOX_WIDTH - BOARD_TABS_AND_GAP, right = board[0] + board[2] + 12;
 	const center = Math.floor( (frame.w - BOX_WIDTH) / 2 );
 	const x = left >= 0 ? Math.min( center, left ) : right + BOX_WIDTH <= frame.w ? Math.max( center, right ) : center;
 	const middle = Math.floor( (frame.h - BOX_HEIGHT) / 2 );
 	const y = x < CHAT_WIDTH ? Math.max( 0, Math.min( middle, frame.h - CHAT_HEIGHT - BOX_HEIGHT ) ) : middle;
 	const initial: UiRect = [ x, y, BOX_WIDTH, BOX_HEIGHT ];
-	return flexible ? initial : paint.windowOrigin( frame, { name: "Training", initial } );
+	return frame.gameWindows ? initial : paint.windowOrigin( frame, { name: "Training", initial } );
 }
 
 /*
@@ -155,7 +209,7 @@ export function trainingOrigin( paint: TrainingPaint, frame: UiFrame, flexible: 
 trainingTitle
 ================
 */
-export function trainingTitle( frame: UiFrame, x: number, y: number, title: string ) {
+function trainingTitle( frame: UiFrame, x: number, y: number, title: string ) {
 	const box = messageBox( frame.w, frame.h, BOX_WIDTH, BOX_HEIGHT, [ x, y ] );
 	frame.quads.push( ...frame.text.quads( title, box.title, frame.full, frame.white, { hAlign: 1, vAlign: 0 } ) );
 }
@@ -165,14 +219,13 @@ export function trainingTitle( frame: UiFrame, x: number, y: number, title: stri
 trainingButtons
 ================
 */
-export function trainingButtons(
+function trainingButtons(
 	paint: TrainingPaint,
 	frame: UiAuthoredFrame,
 	run: TrainingSelection,
 	ox: number,
 	oy: number,
-	page: AuthoredLayout,
-	copy: ( key: string ) => string
+	page: AuthoredLayout
 ) {
 	const busy = !run.error && (run.pending || run.done > 0);
 	const ok = page.GDR_SKLPB_BTN_PRACTICE!, cancel = page.GDR_SKLPB_BTN_CANCEL!;
@@ -181,7 +234,7 @@ export function trainingButtons(
 		ox,
 		oy,
 		id: "skill-confirm-ok",
-		caption: busy ? "Training" : copy( ok.text ),
+		caption: busy ? "Training" : frame.copy( ok.text ),
 		disabled: busy || !!run.error
 	} );
 	paint.authoredLabeledButton( frame, {
@@ -189,6 +242,107 @@ export function trainingButtons(
 		ox,
 		oy,
 		id: "skill-confirm-cancel",
-		caption: run.error ? "Close" : busy ? "Stop" : copy( cancel.text )
+		caption: run.error ? "Close" : busy ? "Stop" : frame.copy( cancel.text )
 	} );
+}
+
+/*
+================
+drawFace
+
+The message frame and the page's own panels.
+
+CIFSkillPracticeBox_SetMode (5DDF00) toggles the six controls
+CIFSkillPracticeBox_OnCreate (5DE4E0) stores: ids 11-13 and 15 (slot
+frame, slot, skill name, level number) for the skill face, ids 16-17
+(mastery band and name) for the mastery face. The "Lv" caption (14)
+is never stored, so it stays in both faces.
+================
+*/
+function drawFace( paint: TrainingPaint, frame: UiAuthoredFrame, view: TrainingView, ox: number, oy: number ) {
+	const { page } = view, parts = nativeFrameParts( MESSAGE_FRAME );
+	frame.paths.push( ...parts );
+	frame.quads.push(
+		...frameRing(
+			[ ox, oy, BOX_WIDTH, BOX_HEIGHT ],
+			parts,
+			parts.map( part => frame.resources.size( part ) ),
+			frame.full
+		)
+	);
+	const hidden = view.face.kind === "mastery" ?
+		[ page.GDR_SKLPB_SLOTDECO, page.GDR_SKLPB_SLOT, page.GDR_SKLPB_SKILLNAME, page.GDR_SKLPB_SKILLLEV ] :
+		[ page.GDR_SKLPB_MASTERYNAME, page.GDR_SKLPB_MNDECO ];
+	for ( const node of authoredPaintOrder( page ) ) {
+		if ( hidden.includes( node ) || node.type === "CIFButton" ) continue;
+		if ( node === page.GDR_SKLPB_FILL_COLOR ) paint.rect( frame, { r: authoredRect( node, ox, oy ), color: FILL } );
+		else paint.authoredChrome( frame, { node, ox, oy } );
+	}
+}
+
+/*
+================
+drawDescription
+
+Only the box for a single rank has room for it.
+================
+*/
+function drawDescription( frame: UiAuthoredFrame, view: TrainingView, ox: number, oy: number ) {
+	const node = view.page.GDR_SKLPB_DESCRIPTION!, clip = authoredRect( node, ox, oy ), [x, y, w, h] = clip;
+	const style = { fontIndex: node.fontIndex, hAlign: node.hAlign };
+	frame.quads.push(
+		...frame.text.box( view.face.description(), [ x, y, w - DESCRIPTION_EDGE, h ], clip, node.color, style )
+	);
+}
+
+/*
+================
+drawWords
+
+The name, the rank asked about and its price in skill points. A skill also
+shows its rank number and icon. single adds the message the picker replaces.
+================
+*/
+function drawWords(
+	paint: TrainingPaint,
+	frame: UiAuthoredFrame,
+	view: TrainingView,
+	{ ox, oy, single }: { ox: number; oy: number; single: boolean; }
+) {
+	const { page, run, face } = view, { words } = face;
+	if ( !words ) return;
+	const target = run.quote.steps[run.target - 1], level = String( target?.level ?? words.nextLevel );
+	const write = ( node: AuthoredControl, value: string ) => paint.authoredText( frame, { node, ox, oy, value } );
+	if ( single ) {
+		const message = frame.copy( words.next ).replace( "%s", words.name ).replace( "%d", level );
+		write( page.GDR_SKLPB_NEXTSTATEMSG!, message );
+	}
+	write( face.kind === "mastery" ? page.GDR_SKLPB_MASTERYNAME! : page.GDR_SKLPB_SKILLNAME!, words.name );
+	if ( face.kind === "skill" ) write( page.GDR_SKLPB_SKILLLEV!, level );
+	write( page.GDR_SKLPB_NEEDSP_AMOUNT!, String( target?.total ?? words.cost ) );
+	if ( face.kind !== "skill" || !face.icon ) return;
+	frame.paths.push( face.icon );
+	if ( !frame.resources.has( face.icon ) ) return;
+	paint.rect( frame, { r: authoredRect( page.GDR_SKLPB_SLOT!, ox, oy ), color: frame.white, textureId: face.icon } );
+}
+
+/*
+================
+drawTrainingWindow
+================
+*/
+export function drawTrainingWindow( frame: UiAuthoredFrame, paint: TrainingPaint, view: TrainingView ) {
+	const { page, run, face } = view, single = run.quote.steps.length <= 1 && !run.error;
+	const mark = paint.beginWindow( frame ), [ox, oy] = trainingOrigin( paint, frame, view.board );
+	frame.blocks.push( [ ox, oy, BOX_WIDTH, BOX_HEIGHT ] );
+	drawFace( paint, frame, view, ox, oy );
+	const title = face.kind === "mastery" ?
+		"UIIT_STT_CIRCULATION_PRACTICE_MASTERY_WND" :
+		"UIIT_STT_CIRCULATION_PRACTICE_SKILL_WND";
+	trainingTitle( frame, ox, oy, frame.copy( title ) );
+	if ( single ) drawDescription( frame, view, ox, oy );
+	drawWords( paint, frame, view, { ox, oy, single } );
+	if ( !single ) drawPicker( paint, frame, run, ox, oy, view.skillPoints, page );
+	trainingButtons( paint, frame, run, ox, oy, page );
+	paint.endWindow( frame, mark, "skill-confirm" );
 }

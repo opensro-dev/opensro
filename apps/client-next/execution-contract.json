@@ -685,9 +685,19 @@
 			"functions": ["beginWindow", "windowOrigin", "rect", "comboBox", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow", "taxCard"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/training-face.ts",
+			"provider": "src/engine/runtime/ui/localization/localization.ts",
+			"functions": ["text"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads"]
+			"functions": ["quads", "box"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size", "has"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
@@ -744,7 +754,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/training-window.ts",
-			"functions": ["drawTrainingWindow", "trainingTitle", "trainingButtons", "trainingOrigin"]
+			"functions": ["drawTrainingWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/text-edit.ts",
@@ -4318,6 +4328,20 @@
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
 				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/withdrawal-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/withdrawal-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
 			]
 		},
 		{
