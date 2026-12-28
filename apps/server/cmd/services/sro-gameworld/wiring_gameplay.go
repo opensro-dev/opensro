@@ -64,6 +64,7 @@ import (
 	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
+	"opensro.online/server/internal/game/world/temple"
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/platform/attendance"
 	"opensro.online/server/internal/platform/jobhonor"
@@ -588,6 +589,8 @@ func newGameplayPlane(
 	if battlearena.Enabled() {
 		water.ExemptStrandedRescue(battlearena.GateRegions())
 	}
+	// The Shipwreck is one deck over the sea bed, and arrivals belong on it.
+	water.ExemptStrandedRescue(temple.ShipwreckRegions())
 	// The client follows the server switch alone (the world-entry blob).
 	deps.BattleArena = battlearena.Enabled()
 	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob
