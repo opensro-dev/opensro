@@ -9,6 +9,7 @@ sourcePath names it.
 
 ===========================================================================
 */
+import { deployedSwitchOn } from "../../lib/buildSettings.mjs";
 import { flagWarZoneNames } from "./flagWarLayout.mjs";
 import path from "node:path";
 
@@ -23,7 +24,7 @@ import { EXPANDED_BUILD } from "../../lib/expandedBuild.mjs";
 export async function buildTextResources() {
 	assertTextEnglishCoverage();
 	const textCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textuisystem.txt` );
-	completeUiText( textCatalog.entries );
+	completeUiText( textCatalog.entries, { joinAnywhere: deployedSwitchOn( "SRO_EVENT_CALLS" ) } );
 	const zoneNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textzonename.txt` );
 	Object.assign( zoneNameCatalog.entries, flagWarZoneNames() );
 	// SN_* symbol -> text catalog (textdataname.txt): the world-map overlay
@@ -453,7 +454,24 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	UIIT_STT_STORAGE_EXPANSION_USE_ERORR: "Limit is reached, unable to use it."
 } );
 
-export function completeUiText( entries ) {
+// With SRO_EVENT_CALLS a player joins Capture the Flag from anywhere, so its
+// notices must not send them to town (action/flagwar_admission.go).
+const FLAG_WAR_ANYWHERE_TEXT = Object.freeze( {
+	UIIT_MSG_FLAGWAR_STANDBY_1: "Capture the Flag starts in 1 minute. Dismount and leave dungeons to enter.",
+	UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES:
+		"Registered for Capture the Flag. Be on foot and outside dungeons when it starts.",
+	UIIT_MSG_FLAGWAR_GAME_ENTERD_ERORR:
+		"CTF entry failed. Be on foot, outside dungeons. End trades, job mode, free battle and travel quests."
+} );
+
+/*
+================
+completeUiText
+
+joinAnywhere: the deployed shard signs players up outside town too.
+================
+*/
+export function completeUiText( entries, { joinAnywhere = false } = {} ) {
 	completeRestrictionText( entries );
 	// Port-only, custom. Private town revival guidance on opted-in shards.
 	if ( !entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY?.trim() ) {
@@ -481,7 +499,8 @@ export function completeUiText( entries ) {
 			entries[key] = english;
 		}
 	}
-	for ( const [key, english] of Object.entries( UI_TEXT_COMPLETIONS ) ) {
+	const corrections = joinAnywhere ? { ...UI_TEXT_COMPLETIONS, ...FLAG_WAR_ANYWHERE_TEXT } : UI_TEXT_COMPLETIONS;
+	for ( const [key, english] of Object.entries( corrections ) ) {
 		if ( key in entries ) {
 			entries[key] = english;
 		}
