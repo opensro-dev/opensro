@@ -1185,11 +1185,6 @@
 			"functions": ["hudCopy"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/stall-hud.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["hudCopy"]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/fortress-dungeon-view.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]
@@ -1782,6 +1777,35 @@
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
 				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/stall-network.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/stall-window.ts",
+			"functions": [
+				"measure"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
 			]
 		},
 		{
@@ -3231,8 +3255,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"callback:textLines:2",
-				"callback:textBoxLines:2",
-				"callback:textBoxLines:2",
 				"measure"
 			]
 		},
@@ -4608,7 +4630,11 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
-			"functions": ["createStallNetworkV1696Views", "view", "buy", "draw"]
+			"functions": [
+				"createStallNetworkV1696Views",
+				"buy",
+				"draw"
+			]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
