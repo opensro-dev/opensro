@@ -512,7 +512,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "comboBox", "image", "rect", "closeButton", "windowOrigin", "hudCopy", "edit", "memberCard", "v1696Copy"]
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "comboBox", "image", "rect", "closeButton", "windowOrigin", "hudCopy", "edit", "v1696Copy"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
@@ -5058,7 +5058,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/v1696-party-match-card.ts",
-			"functions": [ "createPartyMatchCardV1696", "draw" ]
+			"functions": [ "createPartyMatchCardV1696" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/v1696-party-match-card.ts",
