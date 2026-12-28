@@ -48,7 +48,7 @@ func (s *Store) SnapshotTo(ctx context.Context, path string) error {
 		return fmt.Errorf("snapshot: %w", err)
 	}
 	s.mu.RLock()
-	source, spare, open, verifier := s.dbPath, s.dbBakPath, s.db != nil, s.verifier
+	source, spare, open, verifier, checkpoints := s.dbPath, s.dbBakPath, s.db != nil, s.verifier, s.checkpoints
 	s.mu.RUnlock()
 	if !open {
 		return fmt.Errorf("snapshot: no database open")
@@ -68,6 +68,7 @@ func (s *Store) SnapshotTo(ctx context.Context, path string) error {
 	if err := os.Remove(partial); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	defer checkpoints.noteOwnRead("the economy snapshot")()
 	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", partial); err != nil {
 		_ = os.Remove(partial)
 		return fmt.Errorf("snapshot: %w", err)

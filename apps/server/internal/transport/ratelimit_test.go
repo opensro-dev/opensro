@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	testhook "github.com/sirupsen/logrus/hooks/test"
 )
 
 // rlCfg is testCfg with an explicit rate-limit budget (the default 25/75
@@ -88,6 +90,22 @@ func TestRateLimitFloodClamped(t *testing.T) {
 	}
 	if _, ok := hub.Session(s.ID); !ok {
 		t.Fatal("clamped session was closed; the limiter must drop frames, never the session")
+	}
+}
+
+// TestRateLimitWarningNamesTheAction: the clamp warning shows the leading
+// bytes of the dropped payload and nothing behind them, so one line tells an
+// attack flood from a pickup flood without a target id in the log.
+func TestRateLimitWarningNamesTheAction(t *testing.T) {
+	hook := testhook.NewGlobal()
+	defer hook.Reset()
+	hub, s, _ := limitedSession(t, rlCfg(1, 1))
+	pickup := Frame{Opcode: 0x72CD, Payload: []byte{1, 2, 1, 0xAA, 0xBB, 0xCC, 0xDD}}
+	hub.dispatch(s, pickup)
+	hub.dispatch(s, pickup)
+	entry := hook.LastEntry()
+	if entry == nil || entry.Data["head"] != "0102" {
+		t.Fatalf("clamp warning = %+v, want head 0102", entry)
 	}
 }
 

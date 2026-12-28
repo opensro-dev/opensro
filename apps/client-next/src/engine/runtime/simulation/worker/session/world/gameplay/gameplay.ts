@@ -100,6 +100,7 @@ import {
 } from "@/engine/foundation/gameplay/job-guild";
 import { recallAppointmentRequest, recallAppointmentNotice } from "@/engine/foundation/gameplay/recall-appointment";
 import { createPickup } from "./pickup";
+import { createRepeatPress } from "./repeat-press";
 import { createActionSession } from "./action-session";
 import { createCosPickup } from "./cos-pickup";
 import { createInventorySortRun } from "./inventory-sort-run";
@@ -500,6 +501,7 @@ import {
 import {
 	emptyMacroSkillLoop,
 	MACRO_SKILL_QUEUE_HOLD_MS,
+	MACRO_SKILL_REARM_MS,
 	MACRO_SKILL_SWAP_MS,
 	macroBuffAlreadyOn,
 	macroBuffLostOnRestore,
@@ -1071,6 +1073,7 @@ export function createGameplay(
 	// client applied, for a bug report (speed-journal.ts).
 	const speedJournal = createSpeedJournal(), cosJournal = cosJournalRows.createCosJournal();
 	const pickup = createPickup();
+	const repeatPress = createRepeatPress();
 	const actionSession = createActionSession();
 	const cosPickup = createCosPickup();
 	// Port-only, not native (SRO_INVENTORY_SORT): the container sort a
@@ -1257,6 +1260,7 @@ when the cast finally started.
 	): WireFrame {
 		const oneWay = skillPress.oneWayMs();
 		sendFrame( frame );
+		repeatPress.clear();
 		skillPress.sent( now, skillId, target || undefined );
 		if ( prediction === "cast" ) {
 			combat.pressed( skillId, now + oneWay, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS, now );
@@ -2020,6 +2024,7 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	function cancelActionForMovement( clearQueue = false ) {
 		// A ground click also drops a skill press held for its cooldown, and
 		// the run-up to a pressed skill's target.
+		repeatPress.clear();
 		if ( skillPress.cancel() ) dirty = true;
 		if ( skillPress.approachEnded() ) dirty = true;
 		const cancel = actionSession.cancelForMovement( clearQueue );
@@ -2287,6 +2292,8 @@ pending copy, and the next settings replay repairs what it commits.
 	let macroDotFlight: { skill: number; gid: number; token?: number; armed?: boolean; } | undefined;
 	// GameWorld has one back slot. A newer object action would replace it.
 	let macroQueuedAttack: { skill: number; gid: number; atMs: number; armed: boolean; } | undefined;
+	// The Auto-Skills attacks the server refused since the last cast opened.
+	const macroRefusedAttacks = new Set<number>();
 	// Inventory owns the outstanding move. Attribute its response to the
 	// macro entry that sent it (0 is the return to the attack loadout).
 	let macroSwapPending: number | undefined;
@@ -3000,6 +3007,7 @@ clears it when another character enters.
 		macroDotFlight = undefined;
 		macroSwapWaits.clear();
 		macroQueuedAttack = undefined;
+		macroRefusedAttacks.clear();
 		macroSwapPending = undefined;
 		macroSwapRetries.clear();
 		macroHuntStartedAtMs = 0;
@@ -3093,6 +3101,7 @@ clears it when another character enters.
 		if ( keepChat ) chat.suspend();
 		else chat.clear();
 		pickup.clear();
+		repeatPress.clear();
 		cosPickup.clear();
 		quests.clear();
 		npcConversation.clear();
@@ -3359,6 +3368,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			// A new login builds a new CGInterface, whose +0x640 starts at zero.
 			if ( !continued ) rebirthMode = 0;
 			pickup.clear();
+			repeatPress.clear();
 			cosPickup.clear();
 			approach = interactionApproachTransition( approach, { kind: "cancel" } );
 			returnScroll = undefined;
@@ -3793,6 +3803,7 @@ Entity removal retires targeting and combat references in the same frame.
 				if ( macroDotFlight?.gid === event.gid && !macroDotFlight.token ) macroDotFlight = undefined;
 				combat.remove( event.gid, soundClock );
 				pickup.remove( event.gid );
+				repeatPress.remove( event.gid );
 				targeting.remove( event.gid );
 				if ( skillPress.queued()?.command.gid === event.gid && skillPress.cancel() ) dirty = true;
 				if ( skillPress.targetGone( event.gid ) ) dirty = true;
@@ -6204,8 +6215,10 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "pickup" ) {
 				if ( entity.kind !== "ground-item" ) throw new Error( "Target is not a ground item" );
+				if ( repeatPress.held( "pickup", entity.gid, now ) ) return null;
 				const frame = pickup.request( entity.gid );
 				if ( !frame ) return null;
+				repeatPress.sent( "pickup", entity.gid, now );
 				predictPickupRunUp( entity, local, now );
 				return sendFrame( frame );
 			}
@@ -6270,6 +6283,8 @@ state here before a command can claim a native wire conversation.
 			// A targeted command settles the server's walk where it finds it: stop the
 			// local walk at the same point (movement.holdForCast).
 			if ( command.kind === "attack" ) {
+				if ( repeatPress.held( "attack", entity.gid, now ) ) return null;
+				repeatPress.sent( "attack", entity.gid, now );
 				const frame = combat.attack( entity.gid );
 				// The chase the server is about to walk is predicted from the
 				// click (chaseAttack); where it cannot be, the click settles
@@ -9116,6 +9131,7 @@ World transfer retires spatial work while retaining character/session data.
 			deferredSends = [];
 			actionSession.clear();
 			pickup.clear();
+			repeatPress.clear();
 			cosPickup.clear();
 			groundSkillMoveSuppressUntil = 0;
 			downUntil = 0;
@@ -9490,20 +9506,38 @@ for readiness. A refusal skips the sent entry without an action re-arm.
 		const p = frame.payload;
 		if ( frame.opcode === SKILL_CAST_RESULT_OPCODE ) {
 			if ( p[0] === MACRO_CAST_REFUSED ) {
-				macroQueuedAttack = undefined;
-				macroSkillLoop = { ...macroSkillLoop, readyAt: now };
+				macroAttackRefused( queued.skill, now );
 				return;
 			}
 			const cast = ownCastTarget( p, localGid );
-			if ( cast?.skill === queued.skill && cast.target === queued.gid ) macroQueuedAttack = undefined;
+			if ( cast?.skill === queued.skill && cast.target === queued.gid ) {
+				macroQueuedAttack = undefined;
+				macroRefusedAttacks.clear();
+			}
 			return;
 		}
 		if ( frame.opcode !== ACTION_STATE_OPCODE ) return;
 		if ( p[0] === ACTION_STATE_ARM ) queued.armed = true;
 		if ( p[1] === 0 && (p[0] === ACTION_STATE_NOTICE || queued.armed && p[0] === ACTION_STATE_RELEASE) ) {
-			macroQueuedAttack = undefined;
-			macroSkillLoop = { ...macroSkillLoop, readyAt: now };
+			macroAttackRefused( queued.skill, now );
 		}
+	}
+	/*
+================
+macroAttackRefused
+
+The next entry goes out at once. An attack refused for the second time with
+no cast in between means the whole list came round: the loop then re-arms as
+after a cast. Without that a list the server keeps refusing was pressed again
+as fast as the answers came back.
+================
+	*/
+	function macroAttackRefused( skill: number, now: number ) {
+		const again = macroRefusedAttacks.has( skill );
+		if ( again ) macroRefusedAttacks.clear();
+		macroRefusedAttacks.add( skill );
+		macroQueuedAttack = undefined;
+		macroSkillLoop = { ...macroSkillLoop, readyAt: again ? now + MACRO_SKILL_REARM_MS : now };
 	}
 	/*
 ================
@@ -9528,6 +9562,7 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 			macroSwapPending = undefined;
 			macroSwapRetries.clear();
 			macroQueuedAttack = undefined;
+			macroRefusedAttacks.clear();
 			return false;
 		}
 		// Keep the cursor on this skill until the equipment transaction resolves.
@@ -10271,6 +10306,7 @@ the held-skill and skill lanes; a return stays latched until the center.
 		macroHuntStopCombat( now, local );
 		moveReservation.clear();
 		pickup.clear();
+		repeatPress.clear();
 		if ( !actionSession.released() ) return true;
 		const aim = movement.state().movementAim;
 		if (
