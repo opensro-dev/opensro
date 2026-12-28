@@ -1756,10 +1756,23 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"copy",
-				"draw",
-				"choiceColor",
-				"callback:npcChoiceColor:2"
+				"questLevel"
 			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/npc-talk.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"functions": ["draw"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/gear-exchange-copy.ts",
@@ -3537,7 +3550,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/gameplay/portal.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-menu.ts",
 			"functions": [
 				"callback:portalMenu:2"
 			]

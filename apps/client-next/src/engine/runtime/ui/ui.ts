@@ -68,7 +68,7 @@ const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
 // Titles the shared window placement moves beside the "window-drag:" ones.
-const PLACED_TITLES: readonly string[] = [ "npc-drag", REBIRTH_TITLE_ID, DISCONNECT_TITLE_ID ];
+const PLACED_TITLES: readonly string[] = [ NPC_TALK_TITLE_ID, REBIRTH_TITLE_ID, DISCONNECT_TITLE_ID ];
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
@@ -128,7 +128,6 @@ import {
 } from "@/engine/foundation/gameplay/storage-room";
 import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
-import { portalMenu } from "@/engine/foundation/gameplay/portal";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
 import {
 	flagWarTimerDigitTexture,
@@ -166,7 +165,7 @@ import { createGmHelper, GM_HELPER_HEIGHT, GM_HELPER_ROWS, GM_HELPER_ROW_HEIGHT 
 import type { GmCatalog } from "@/engine/foundation/gameplay/gm-command";
 import { gmLocalCommand } from "@/engine/foundation/gameplay/gm-local-commands";
 import { drawSkillsWindow, scrollSkillsWindow, type SkillsPaint } from "./hud/skills-window";
-import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundation/gameplay/academy";
+import { ACADEMY_DETAIL_MAX_LENGTH } from "@/engine/foundation/gameplay/academy";
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
@@ -226,13 +225,7 @@ import {
 	type AlchemyBoxTab,
 	wornAlchemyNotice
 } from "@/engine/foundation/ui/alchemy-selection";
-import {
-	EVENT_EXCHANGE_FUNCTION,
-	FORTRESS_SMITH_REPAIR_ROW,
-	fortressShopTaxLine,
-	npcTalkLayout,
-	npcChoiceColor
-} from "@/engine/foundation/ui/npc-talk";
+import { FORTRESS_SMITH_REPAIR_ROW } from "@/engine/foundation/ui/npc-talk";
 import {
 	merchantBinding,
 	merchantRows,
@@ -349,6 +342,8 @@ import {
 	weaponSwitchBox
 } from "./hud/weapon-switch-box";
 import type { CosRecord } from "@/engine/contracts/gameplay";
+import { npcTalkMenu } from "./hud/npc-talk-menu";
+import { drawNpcTalkWindow, NPC_TALK_TITLE_ID } from "./hud/npc-talk-window";
 import { drawPetWindow, PET_TAB_BAG, PET_TAB_INFO, petTabsOffered } from "./hud/pet-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
@@ -423,13 +418,7 @@ import {
 	battleArenaRosterLastTop,
 	battleArenaRosterLists
 } from "./hud/battle-arena-view";
-import {
-	ARENA_MANAGER_GREETING,
-	arenaManagerPage,
-	arenaManagerRow,
-	BATTLE_ARENA_COPY,
-	battleArenaCopy
-} from "@/engine/foundation/gameplay/battle-arena";
+import { arenaManagerRow, BATTLE_ARENA_COPY, battleArenaCopy } from "@/engine/foundation/gameplay/battle-arena";
 import { STYRIA_HEIGHT, STYRIA_STRIP_WIDTH, STYRIA_WIDTH, styriaStripOps, styriaView } from "./hud/styria-view";
 import { styriaConversationChoices } from "@/engine/foundation/ui/styria";
 import { EVENT_CALENDAR_HEIGHT, EVENT_CALENDAR_WIDTH, eventCalendarView } from "./hud/event-calendar-view";
@@ -504,14 +493,12 @@ import { createFortressDungeonHud } from "./hud/fortress-dungeon-hud";
 import { FORTRESS_DUNGEON_HEIGHT, FORTRESS_DUNGEON_WIDTH, fortressDungeonView } from "./hud/fortress-dungeon-view";
 import { FORTRESS_INTRO_MAX_BYTES } from "@/engine/foundation/gameplay/fortress-services";
 import { createFortressBlessingHud } from "./hud/fortress-blessing-hud";
-import { fortressBlessingLabel } from "@/engine/foundation/ui/fortress-copy";
 import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { drawTitleWindow } from "./hud/title-window";
 import { createFortressMapHud } from "./hud/fortress-map-hud";
 import { drawFortressMap, drawTowerTypes, type FortressMapPaint } from "./hud/fortress-map-window";
 import {
-	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,
 	FORTRESS_STRUCTURE_REPAIR,
 	FORTRESS_STRUCTURE_UPGRADE,
@@ -628,7 +615,7 @@ import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
 import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import { fortressOrderQuestion } from "@/engine/foundation/ui/fortress-order-question";
-import { fortressStaffFee, fortressStaffQuestion } from "@/engine/foundation/ui/fortress-staff";
+import { fortressStaffQuestion } from "@/engine/foundation/ui/fortress-staff";
 import {
 	fortressWarQuestionText,
 	fortressWarRequest,
@@ -647,18 +634,12 @@ import { premiumCommand } from "@/engine/foundation/gameplay/count-job";
 import { partyChatCommand, partyChatOrder } from "@/engine/foundation/gameplay/party-chat-command";
 import { tradeChatCommand, tradeChatOrder } from "@/engine/foundation/gameplay/trade-chat-command";
 import { cosChatCommand, cosChatStance, type CosChatCommand } from "@/engine/foundation/gameplay/cos-chat-command";
-import {
-	AVATAR_MAGIC_OPTION_FUNCTION,
-	avatarMagicOptionsForItem
-} from "@/engine/foundation/gameplay/avatar-magic-option";
+import { avatarMagicOptionsForItem } from "@/engine/foundation/gameplay/avatar-magic-option";
 import {
 	guildBanRefused,
 	GUILD_CAPABILITY,
-	guildManagerRows,
 	guildTransferRefusal,
 	guildTransferTargetMissing,
-	guildSoldierRows,
-	guildSoldierPrompt,
 	MASTER_RELEASE_VOTE
 } from "@/engine/foundation/gameplay/guild-manager";
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "@/engine/foundation/gameplay/guild-introduce";
@@ -683,8 +664,6 @@ import {
 	JOB_OUTCOME_QUERY,
 	JOB_RANK_ACTIVITY,
 	JOB_RANK_CONTRIBUTION,
-	jobGuildsOffered,
-	jobMenuRows,
 	jobWarLeaveQuestion,
 	noJob
 } from "@/engine/foundation/gameplay/job-guild";
@@ -857,12 +836,7 @@ import { createMessageScroll } from "./hud/scroll";
 import { createHudMessages } from "./hud/messages";
 import { damageTextAssets } from "@/engine/foundation/ui/damage-text";
 import { fortressTargetKind } from "@/engine/foundation/ui/target-status";
-import {
-	fortressActive,
-	fortressDeleteAction,
-	fortressGateOperator,
-	FORTRESS_GATE_PULLEY_CAPABILITY
-} from "@/engine/foundation/gameplay/fortress";
+import { fortressActive, fortressDeleteAction, fortressGateOperator } from "@/engine/foundation/gameplay/fortress";
 import {
 	loadingPresentation,
 	type LoadingPresentation,
@@ -888,7 +862,7 @@ import {
 	travelLoadingBackground
 } from "@/engine/foundation/ui/mission-loading";
 import { catalogMessage } from "@/engine/foundation/ui/catalog-message";
-import { GACHA_FUNCTION, GACHA_OPERATOR_FUNCTION, isGachaVoucher } from "@/engine/foundation/ui/gacha-window";
+import { isGachaVoucher } from "@/engine/foundation/ui/gacha-window";
 import { createGachaHud } from "./hud/gacha-hud";
 import { drawGachaSelectWindow } from "./hud/gacha-select-window";
 import { drawGachaWindow } from "./hud/gacha-window";
@@ -997,7 +971,6 @@ import {
 } from "./hud/party-recall-view";
 import { drawPartyRecallWindow } from "./hud/party-recall-window";
 import { createLetterHud, LETTER_BODY_EDIT } from "./hud/letter-hud";
-import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
 import { markupLines } from "@/engine/foundation/ui/text-message-box";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import { inventorySlots } from "@/engine/foundation/ui/inventory-layout";
@@ -1113,12 +1086,6 @@ it (…_CONFIRM); the layout's UIIT_CTL_AUTHORITY_GRANT never shows.
 function authorityLabel( master: boolean ): string {
 	return master ? "UIIT_CTL_GUILD_UNION_CHAT_GRANT" : "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
 }
-// The hired-staff bits of the fortress staff flags the holder state
-// carries (the values the employ question hires by): battle aide,
-// smith, trainer. A staff row shows only while its bit stands (#5316).
-const FORTRESS_STAFF_AIDE_BIT = 1;
-const FORTRESS_STAFF_SMITH_BIT = 2;
-const FORTRESS_STAFF_TRAINER_BIT = 4;
 const JOB_ALIAS_PANEL = "Job alias";
 // CIFJobAlias_OpenForMode (645E90): modify grows the window to 297 x 180
 // and its background tile (id 5) to 265 x 124 for the AliasModify cost row
@@ -14092,242 +14059,42 @@ Only the original modal policy retires controls outside the question.
 					guideResources.data() && !npcPanel.hidden() &&
 					!(panel === "Shop" && game.shop?.npc === game.npcConversation.gid)
 				) {
-					const mark = beginWindow(),
-						root = hudData.root.GDR_NPCWINDOW!,
-						child = hudData.windows.if_npcwindow!.GDR_NW_NPCTALK!,
-						layout = hudData.windows.if_npctalk!;
-					const [px, py] = windowOrigin( "NPC conversation", root.rect, "npc-drag" );
-					nativeFrame( root, px, py, target?.name ?? "", "npc-close" );
-					const origin = [ px + child.rect[0], py + child.rect[1] ] as const;
-					// CIF_NPCTalk inherits CIFFrame (5D4A10 -> 6F64E0); its own
-					// decorative ring is separate from the parent and its tiled child.
-					authoredChrome( child, px, py );
-					nativePage( layout, origin[0], origin[1], [ 6, 10, 11, 12 ] );
-					/*
-					================
-					copy
-					================
-					*/
-					const copy = ( symbol: string ) =>
-						guideResources.data()!.questPresentation.text[symbol] ?? hudCopy( symbol );
-					// 75D030 clears the talk capabilities on a firing
-					// exchange answer: while its greeting stands, the
-					// menu reads as if the capability word were zero.
-					const capabilities = game.npcEventGreeting ? 0 : (game.targetCapabilities ?? 0);
-					// Port-only (#3910): the arena manager's pages. The menu shows
-					// the npcchat greeting over the mode row (the official guide's
-					// first page); a chosen mode shows its explanation page.
-					const arenaOn = game.battleArenaOn === true &&
-							game.targetArenaManager !== undefined && game.npcConversation.phase === "menu",
-						arenaTalk = arenaOn ?
-							battleArena.talkPage( game.npcConversation.gid, game.targetArenaManager ?? 0 ) :
-							null,
-						arenaGreeting = arenaOn && !arenaTalk && !!arenaManagerRow( game.targetArenaManager ?? 0 );
-					// 5D7870's outcome page replaces the menu of the NPC that told it.
-					const outcomePage = game.npcConversation.phase === "menu" &&
-							jobHud.outcome() === game.npcConversation.gid,
-						outcomeReward = game.jobOutcome?.reward ?? 0;
-					const output = npcTalkLayout( {
-						state: game.npcConversation,
-						layout,
-						origin,
+					const conversation = game.npcConversation,
+						guide = guideResources.data()!,
+						staff = fortressStaffView();
+					const copy = ( symbol: string ) => guide.questPresentation.text[symbol] ?? hudCopy( symbol );
+					const menuOpen = conversation.phase === "menu";
+					npcPanel.geometry( drawNpcTalkWindow( drawFrame, winDraw, {
+						hud: hudData,
+						conversation,
+						name: target?.name ?? "",
+						menu: npcTalkMenu( {
+							game,
+							conversation,
+							target,
+							hud: hudData,
+							pages: {
+								arena:
+									menuOpen && game.battleArenaOn === true && game.targetArenaManager !== undefined ?
+										battleArena.talkPage( conversation.gid, game.targetArenaManager ) :
+										null,
+								outcome: menuOpen && jobHud.outcome() === conversation.gid,
+								noVoucher: gachaHud.noVoucherFor() === conversation.gid,
+								soldiers: guildManagerHud.soldiers(),
+								staff: !!fortressStaffHud.target(),
+								blessings: !!fortressBlessingHud.target(),
+								destinations: npcPanel.destinations() ? npcPanel.destinationGroup() : null
+							},
+							staff,
+							blessings: fortressBlessingHud.offers( staff.fortress, game.skillCatalog ),
+							options: experimental.state().saved,
+							copy,
+							skillName: row => localization.text( row.nameSymbol, row.skill ),
+							questLevel: code => guide.quests.records.find( row => row.symbol === code )?.level
+						} ),
 						copy,
-						measure: value => text.run( value, 0 ).width,
-						draw: ( value, r, c, color ) =>
-							text.quads( value, r, c, color, { fontIndex: 0, hAlign: 0, vAlign: 0 } ),
-						size: resources.size,
-						hover,
-						pressed,
-						top: npcPanel.top(),
-						// NPC capability bits: 1 shop, 2 talk, 4 storage, 0x40 recall, 0x80 teleport,
-						// 0x200 skill withdrawal, 0x20000000 reverse return.
-						canShop: !!(capabilities & 0x801),
-						branches: target?.merchantBranches,
-						choiceColor: symbol =>
-							npcChoiceColor(
-								symbol,
-								game.progression?.level ?? 0,
-								code => guideResources.data()!.quests.records.find( row => row.symbol === code )?.level
-							),
-						canPortal: !!(capabilities & 0x80),
-						portalRows: npcPanel.destinations() ?
-							portalMenu(
-								hudData.portals,
-								target?.refObjId ?? 0,
-								key => hudData.zones[key] ?? copy( key ),
-								{ taxRate: game.targetTaxRate ?? 0, group: npcPanel.destinationGroup() }
-							) :
-							null,
-						canTalk: !!(capabilities & 2),
-						...(game.caravanHireNpc && game.caravanHireNpc.gid === game.npcConversation.gid ?
-							{ caravanHireRow: game.caravanHireNpc.label } :
-							{}),
-						prompt: arenaTalk ?
-							copy( arenaManagerPage( arenaTalk.mode ).prompt ) :
-							arenaGreeting ?
-							copy( ARENA_MANAGER_GREETING ) :
-							game.npcEventGreeting ?
-							copy( game.npcEventGreeting ) :
-							// 5D9409: EVENT_EXCHANGE_FUNCTION replaces the
-							// greeting with the event's own line.
-							(capabilities & EVENT_EXCHANGE_FUNCTION) ?
-							copy( "UIIT_MSG_XMAS_EVENT_SO-OK" ) :
-							gachaHud.noVoucherFor() === game.npcConversation.gid ?
-							copy( "SN_TALK_CH_GACHA_OPERATOR_3" ) :
-							outcomePage ?
-							copy( "UIIT_STT_OUTCOME_WINDOW" ).replace( "%s", game.social?.localName ?? "" ).replace(
-								"%s",
-								outcomeReward.toLocaleString( "en-US" )
-							) :
-							guildManagerHud.soldiers() ?
-							guildSoldierPrompt( game.social?.guild?.flags ?? 0, copy ) :
-							fortressStaffHud.target() ?
-							copy( "UIIT_STT_FORT_MANAGER_HIRE" ) :
-							fortressBlessingHud.target() ?
-							copy( "UIIT_MSG_FORTRESS_BUFF_SELECT" ) :
-							target?.kind === "teleport" ?
-							target.name :
-							"",
-						canRecall: !!(capabilities & 0x40),
-						canReturnPoint: !!(capabilities & 0x100),
-						// 5D959D..5D95C2: capability 0x20000000 adds action 0x2B only on a CICNPC
-						// (0xcf000c), never on a CITeleportGate.
-						canReverseReturn: !!(capabilities & 0x20000000) && target?.kind === "npc",
-						gateRows: capabilities & 0x8000000 ? game.targetGateRows : undefined,
-						canStorage: !!(capabilities & 4),
-						// Port-only (#3529): the storage keeper also opens the market
-						// while the shard runs it (server SRO_CONSIGNMENT).
-						canMarket: !!(capabilities & 4) && game.consignment === true,
-						// 5D9100: the TC manager's +0x20 (set by any camp record)
-						// is clear and the player is level 60 or more.
-						canAcademyOpen: !!(capabilities & 4) && !game.academy?.member &&
-							(game.progression?.level ?? 0) >= ACADEMY_OPEN_LEVEL,
-						canFortressOfficial: !!(capabilities & 0x800000),
-						canFortressAide: !!(capabilities & FORTRESS_AIDE_CAPABILITY) &&
-							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_AIDE_BIT),
-						canFortressManager: !!(capabilities & 0x400000) &&
-							(fortressStaffView().holder || fortressStaffView().ally),
-						// Port-only (#5341): the introduction row shows
-						// only with its Experimental row on.
-						fortressIntroduction: experimental.state().saved.fortressIntroduction,
-						fortressBlessing:
-							fortressBlessingHud.offers( fortressStaffView().fortress, game.skillCatalog ).length > 0,
-						fortressBlessingRows: fortressBlessingHud.target() &&
-							fortressBlessingHud.offers( fortressStaffView().fortress, game.skillCatalog ).map( row => ({
-								id: "npc-fortress-bless:" + row.id,
-								label: fortressBlessingLabel( localization.text( row.nameSymbol, row.skill ), row )
-							}) ),
-						canFortressHire: !!(capabilities & 0x400000) && fortressStaffView().holder,
-						canFortressSmith: !!(capabilities & 0x2000000) &&
-							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),
-						canFortressTrainer: !!(capabilities & 0x4000000) &&
-							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_TRAINER_BIT),
-						// 5D92B1: a talk context bound to a fortress prints its ratio.
-						taxLine: game.targetTaxFortress ?
-							fortressShopTaxLine(
-								copy( "SN_FORTRESS_SHOP_TAX" ),
-								copy(
-									game.fortress?.fortresses.find( row => row.id === game.targetTaxFortress )
-										?.nameStrId ?? ""
-								),
-								game.targetTaxRate ?? 0
-							) :
-							"",
-						// 5D7AD0 case 0x35: the pulley row belongs to the
-						// holding guild; its latch rides the select grant.
-						gatePulley: (capabilities & FORTRESS_GATE_PULLEY_CAPABILITY) &&
-								fortressStaffView().holder ?
-							{
-								state: game.targetGateState ?? 0,
-								allowed: fortressGateOperator( fortressStaffView().member?.role ?? 0 )
-							} :
-							undefined,
-						// 5D7870: the outcome page offers only the collect row (0x25),
-						// and only for a reward above zero.
-						guildSoldierRows: outcomePage ?
-							(outcomeReward > 0 ?
-								[ {
-									id: "npc-job-collect:" + (game.job?.type ?? 0),
-									label: copy( "UIIT_STT_NPC_CHATTING_HUNTERMENU_OUTCOME" )
-								} ] :
-								[]) :
-							guildManagerHud.soldiers() ?
-							guildSoldierRows().map( row => ({ id: row.id, label: copy( row.symbol ) }) ) :
-							null,
-						fortressStaffRows: fortressStaffHud.target() ?
-							fortressHireRows(
-								view?.gameplay?.fortressForge ?? [],
-								fortressStaffView().fortress
-							).map( ( [flag, name] ) => ({
-								id: "npc-fortress-hire:" + flag,
-								// 5D7AD0 fills the fee line with swprintf before it joins the row.
-								label: copy( "SN_FORTRESS_MANAGER_EMPLOY_" + name ) + " " +
-									fortressStaffFee( copy ),
-								disabled: !fortressStaffView().commander ||
-									!!(fortressStaffView().flags & Number( flag ))
-							}) ) :
-							null,
-						flagWarMode: game.targetFlagWarMode ?? 0,
-						// Port-only (#3910): the arena manager's row, while the
-						// shard runs the arena and the grant carried the word.
-						battleArenaRow: (() => {
-							if ( game.battleArenaOn !== true || game.targetArenaManager === undefined ) {
-								return null;
-							}
-							const row = arenaManagerRow( game.targetArenaManager );
-							if ( !row ) return null;
-							return row.kind === "cancel" ?
-								{ id: "npc-battle-arena-cancel", label: copy( row.label ) } :
-								{ id: "npc-battle-arena-mode", label: copy( row.label ) };
-						})(),
-						battleArenaPageRows: arenaTalk ?
-							arenaManagerPage( arenaTalk.mode ).rows.map( row => ({
-								id: row.id,
-								label: copy( row.label )
-							}) ) :
-							null,
-						// The two Forgotten World attendant codenames add their
-						// later-client rows (finding claim 4); every other NPC
-						// gets none.
-						attendantRows: attendantTalkRows( target?.codename, copy ),
-						canMagicOption: !!(capabilities & AVATAR_MAGIC_OPTION_FUNCTION),
-						canGacha: !!(capabilities & GACHA_FUNCTION),
-						canGachaOperator: !!(capabilities & GACHA_OPERATOR_FUNCTION),
-						canEventExchange: !!(capabilities & EVENT_EXCHANGE_FUNCTION),
-						canWithdrawSkill: !!(capabilities & 0x200),
-						// 5D9100 lists the guild set ahead of the job menu.
-						jobRows: [
-							...guildManagerRows(
-								capabilities,
-								game.social?.guild,
-								game.social?.localName ?? "",
-								experimental.state().saved.guildGpHistory
-							).map(
-								row => ({
-									id: "npc-guild:" + row.row,
-									label: copy( row.symbol )
-								})
-							),
-							...jobMenuRows( jobGuildsOffered( capabilities ), game.job ?? noJob() ).map( row => ({
-								id: row.id,
-								label: copy( row.symbol )
-							}) )
-						]
-					} );
-					npcPanel.geometry( output );
-					quads.push( ...output.quads );
-					controls.push( ...output.controls );
-					paths.push( ...output.paths );
-					// Independent window admission: a cold NPC must not reuse another popup's
-					// retained image or expose hit regions before its chrome/font is ready.
-					const missing = frameDraw.unloadedImages( resources, paths, mark[3] );
-					windowMissing.push( ...missing );
-					if ( !fontPath || !resources.has( fontPath ) || missing.length ) {
-						quads.length = mark[0];
-						controls.length = mark[1];
-						blocks.length = mark[2];
-					}
-					drawFrame.gameWindows?.capture( drawFrame, mark, "npc" );
+						top: npcPanel.top()
+					} ) );
 				}
 				if ( panel === "Shop" && hudData ) {
 					const shopPickPet = experimental.state().saved.petBagActions ? activePickPet( game ) : null;
