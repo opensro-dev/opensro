@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import "../helpers/native-source-loader.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { layout, node, painted } from "../helpers/noted-paint.mjs";
-const { drawGuildWarDialog, drawGuildWarResult, surrenderQuestion } = await import(
+const { drawGuildWarDialog, surrenderQuestion, warResultBox } = await import(
 	"../../src/engine/runtime/ui/hud/guild-war-dialog.ts"
 );
 const { createGuildWarHud } = await import( "../../src/engine/runtime/ui/hud/guild-war-hud.ts" );
@@ -210,13 +210,12 @@ test("the surrender question names the enemy", () => {
 	assert.deepEqual( [ yes, no ], [ "war-confirm", "war-cancel" ] );
 });
 
-test("the result has its second line only when there is one", () => {
-	const lines = result => {
-		const shown = painted( ( frame, draw ) => drawGuildWarResult( frame, draw, result ) );
-		assert.equal( shown.calls.button[0].id, "war-result-close" );
-		return shown.frame.quads.map( q => q.value );
-	};
-	const won = { sequence: 1, key: "%s lost", names: [ "Blue" ] };
-	assert.deepEqual( lines( won ), [ "Blue lost" ] );
-	assert.deepEqual( lines( { ...won, additionalKey: "Gold paid" } ), [ "Blue lost", "Gold paid" ] );
+test("the result has its second line only when there is one, and one button closes it", () => {
+	const won = { sequence: 1, key: "%s lost", names: [ "Blue" ] }, copy = key => key;
+	const { lines, yes, single } = warResultBox( copy, won );
+	assert.deepEqual( [ lines, yes, single ], [ [ "Blue lost" ], "war-result-close", "confirm" ] );
+	assert.deepEqual( warResultBox( copy, { ...won, additionalKey: "Gold paid" } ).lines, [
+		"Blue lost",
+		"Gold paid"
+	] );
 });

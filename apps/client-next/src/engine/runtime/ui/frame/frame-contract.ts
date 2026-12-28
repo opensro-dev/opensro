@@ -340,6 +340,7 @@ export interface WindowButtonPaint extends WindowPaint {
 			width: number;
 			disabled?: boolean;
 			selected?: boolean;
+			clientTop?: number;
 		}
 	): void;
 }

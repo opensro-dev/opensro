@@ -87,3 +87,48 @@ test("a message box centres each line across the box and in its own row", () => 
 		}) )
 	);
 });
+
+/*
+================
+buttons
+
+The box's buttons as [id, words, x from the middle, width], and its drag title.
+================
+*/
+function buttons( more ) {
+	const box = { title: "Confirm", lines: [ "Body" ], yes: "yes", no: "no", ...more };
+	const { frame } = painted( at => {
+		at.chrome = {};
+		at.windowPlacement = { frame: ( _id, [, , w, h] ) => [ 20, 30, w, h ] };
+		simpleMessageBox( at, box );
+	} );
+	const [left] = frame.quads.find( quad => quad.value === "Body" ).rect, middle = left - 30 + 180;
+	const shown = frame.controls.filter( control => control.kind === "button" );
+	return {
+		left: left - 30,
+		title: frame.controls.find( control => control.draggable ),
+		off: shown.filter( control => control.disabled ).map( control => control.id ),
+		shown: shown.map( ( { id, label, rect } ) => [ id, label, rect[0] - middle, rect[2] ] )
+	};
+}
+
+test("a message box has the pair, or the one button its type names", () => {
+	assert.deepEqual( buttons( {} ).shown, [ [ "yes", "UIIT_CTL_YES", -81, 76 ], [ "no", "UIIT_CTL_NO", 5, 76 ] ] );
+	assert.deepEqual( buttons( { single: "confirm" } ).shown, [ [ "yes", "UIIT_CTL_CONFIRM", -38, 76 ] ] );
+	assert.deepEqual( buttons( { single: "cancel" } ).shown, [ [ "no", "UIIT_CTL_CANCEL", -38, 76 ] ] );
+	assert.deepEqual( buttons( { yesDisabled: true } ).off, [ "yes" ] );
+	assert.deepEqual( buttons( {} ).off, [] );
+});
+
+test("a box's own words stand on wider buttons, a single one on the usual", () => {
+	const words = [ "Move it here", "Keep it there" ];
+	assert.deepEqual( buttons( { words } ).shown, [ [ "yes", words[0], -108, 104 ], [ "no", words[1], 4, 104 ] ] );
+	assert.deepEqual( buttons( { words, single: "confirm" } ).shown, [ [ "yes", words[0], -38, 76 ] ] );
+});
+
+test("only a box with a drag title moves", () => {
+	assert.equal( buttons( {} ).title, undefined );
+	const { left, title } = buttons( { dragId: "x-drag" } );
+	assert.equal( left, 20 );
+	assert.deepEqual( [ title.id, title.label, title.rect ], [ "x-drag", "Confirm", [ 30, 30, 339, 34 ] ] );
+});

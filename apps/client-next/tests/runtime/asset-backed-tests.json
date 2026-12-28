@@ -217,6 +217,7 @@
 		"stall-presentation.test.mjs",
 		"status-notices.test.mjs",
 		"storage-contents.test.mjs",
+		"system-boxes-screen.test.mjs",
 		"target-status.test.mjs",
 		"temple-bridge.test.mjs",
 		"temple-reputation.test.mjs",
