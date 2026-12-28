@@ -24,6 +24,9 @@ const item = ( /** @type {string} */ name ) => ({ name, icon: name.toLowerCase()
 const PRICE = { kind: "price", slot: 0, bagSlot: 13, carried: 9, quantity: "4", price: "70", modify: false };
 const LATER = { root: { rect: [ 0, 0, 454, 192 ] } };
 
+// The network's one listing.
+const LISTED = { slot: 0, owner: 2, serial: 1n, quantity: 6, price: 8000n, item: item( "Shield" ) };
+
 /*
 ================
 asked
@@ -38,7 +41,7 @@ function asked( /** @type {any} */ prompt, /** @type {any} */ more = {} ) {
 		...emptyStall(),
 		offers: [ { slot: 0, bagSlot: 20, quantity: 5, price: 900, item: item( "Sword" ) } ]
 	};
-	const rows = [ { slot: 0, owner: 2, serial: 1n, quantity: 6, price: 8000n, item: item( "Shield" ) } ];
+	const rows = [ LISTED ];
 	const view = {
 		prompt,
 		stall: { ...stall, network: { ...stall.network, rows, buying: more.buying ?? null } },
@@ -118,7 +121,7 @@ test("the network asks in words before a stall is listed and before a purchase",
 	assert.deepEqual( [ purchase.yes, purchase.no ], [ "stall-prompt-ok", "stall-prompt-cancel" ] );
 	const [worded] = asked( { kind: "network-buy", row: 0 }, { copy: () => "Buy %s x%d?" } ).boxes;
 	assert.equal( worded.lines[0], "Buy Shield x6?" );
-	assert.equal( asked( { kind: "network-buy", row: 0 }, { buying: 0 } ).boxes[0].yesDisabled, true );
+	assert.equal( asked( { kind: "network-buy", row: 0 }, { buying: LISTED } ).boxes[0].yesDisabled, true );
 	assert.deepEqual( asked( { kind: "network-buy", row: 9 } ).boxes[0].lines, [ copy, "" ] );
 });
 
@@ -132,7 +135,7 @@ test("the later look asks for a network purchase in its own box", () => {
 			}
 		})
 	};
-	const drawn = asked( { kind: "network-buy", row: 0 }, { later: LATER, laterViews, buying: 0 } );
+	const drawn = asked( { kind: "network-buy", row: 0 }, { later: LATER, laterViews, buying: LISTED } );
 	const [{ x, y, name, quantity, buyDisabled }] = drawnAt;
 	assert.deepEqual( [ x, y ], [ (1600 - 454) / 2, (900 - 192) / 2 ] );
 	assert.deepEqual( [ name, quantity, buyDisabled ], [ "Shield", "6", true ] );

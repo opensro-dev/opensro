@@ -168,7 +168,9 @@ export interface StallState {
 		readonly pages: number;
 		readonly page: number;
 		readonly category: number;
-		readonly buying: number | null;
+		// The listing whose purchase awaits its answer. The answer (0xB2CA)
+		// names nothing, and a search result can replace the rows before it.
+		readonly buying: StallListing | null;
 	};
 }
 
@@ -524,14 +526,14 @@ export function stallFrame( state: StallState, frame: WireFrame, ctx: StallConte
 					}
 				};
 			}
-			const row = buying === null ? undefined : state.network.rows[buying];
+			const bought = buying && listingKey( buying );
 			o = 1;
 			return done( {
 				state: {
 					...state,
-					network: { ...network, rows: state.network.rows.filter( ( _, i ) => i !== buying ) }
+					network: { ...network, rows: state.network.rows.filter( row => listingKey( row ) !== bought ) }
 				},
-				...(row ? { receive: [ row.item ] } : {})
+				...(buying ? { receive: [ buying.item ] } : {})
 			} );
 		}
 	}
@@ -713,7 +715,7 @@ export function stallRequest(
 			u16( row.quantity );
 			u8( 0 );
 			u64( row.serial );
-			return send( 0x72ca, { ...state, network: { ...state.network, buying: command.row } } );
+			return send( 0x72ca, { ...state, network: { ...state.network, buying: row } } );
 		}
 	}
 }

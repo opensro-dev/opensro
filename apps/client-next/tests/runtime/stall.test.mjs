@@ -303,6 +303,27 @@ test("the network lists rows and hands the bought one over", () => {
 	const bought = defined( stall.stallFrame( buy.state, frame( 0xb2ca, [ 1 ] ), ctx ) );
 	assert.equal( bought.receive?.[0]?.quantity, 4 );
 	assert.equal( bought.state.network.rows.length, 0 );
+	// A search answered before the purchase replaces the rows; the answer
+	// still hands over the listing that was bought, wherever it stands now.
+	/** @type {[string, number, number[][], bigint[]][]} */
+	const results = [
+		[ "another listing in its row", 1, [ newer ], [ 78n ] ],
+		[ "no listing left", 0, [], [] ],
+		[ "the listing one row down", 2, [ newer, row ], [ 78n ] ]
+	];
+	for ( const [why, count, rows, left] of results ) {
+		const searched = defined(
+			stall.stallFrame( buy.state, frame( 0xb6f9, [ 1, count, 2, ...rows.flat() ] ), ctx )
+		).state;
+		const late = defined( stall.stallFrame( searched, frame( 0xb2ca, [ 1 ] ), ctx ) );
+		assert.deepEqual( late.receive?.map( item => item.quantity ), [ 4 ], why );
+		assert.deepEqual( late.state.network.rows.map( listing => listing.serial ), left, why );
+		assert.equal( late.state.network.buying, null, why );
+		const refused = defined( stall.stallFrame( searched, frame( 0xb2ca, [ 2, 1 ] ), ctx ) );
+		assert.equal( refused.receive, undefined, why );
+		assert.equal( refused.state.network.buying, null, why );
+		assert.equal( refused.state.network.rows.length, count, why );
+	}
 	// 0x49 outside a town closes the window.
 	const town = defined( stall.stallFrame( state, frame( 0xb6f9, [ 2, 0x49 ] ), ctx ) );
 	assert.equal( town.state.network.open, false );
