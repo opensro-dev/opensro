@@ -18,7 +18,7 @@ and an open stall closes for modification without asking.
 
 ===========================================================================
 */
-import type { StallCommand, StallState } from "@/engine/foundation/gameplay/stall";
+import { listingKey, type StallCommand, type StallOffer, type StallState } from "@/engine/foundation/gameplay/stall";
 import type { ChatLine } from "@/engine/contracts/gameplay";
 import { STALL_CHAT_LIMIT, type StallChatEntry, type StallPrompt } from "@/engine/foundation/ui/stall";
 import {
@@ -71,10 +71,72 @@ export type StallPromptField = "text" | "quantity" | "price";
 
 /*
 ================
+offerKey
+
+Which offer of a visited stall it is: the owner, the terms and the item. An
+offer has no serial, so what sets one item apart from its like is listed.
+================
+*/
+function offerKey( owner: number, { slot, quantity, price, item }: StallOffer ): string {
+	return JSON.stringify( [
+		owner,
+		slot,
+		quantity,
+		price,
+		item.refObjId,
+		item.transformRefObjId,
+		item.plus,
+		item.durability,
+		item.variance,
+		item.magic,
+		item.sockets
+	] );
+}
+
+/*
+================
+stallPurchase
+
+The question for an offer of the visited stall; null when the slot is empty
+or the stall is not selling.
+================
+*/
+export function stallPurchase( stall: StallState | undefined, slot: number ): StallPrompt | null {
+	if ( stall?.phase !== "visitor" || !stall.open ) return null;
+	const offer = stall.offers.find( row => row.slot === slot );
+	return offer ? { kind: "buy", slot, goods: offerKey( stall.owner, offer ) } : null;
+}
+
+/*
+================
+stallNetworkPurchase
+
+The question for a listing of the stall network; null when the row is empty.
+================
+*/
+export function stallNetworkPurchase( stall: StallState | undefined, row: number ): StallPrompt | null {
+	const listing = stall?.network.open ? stall.network.rows[row] : undefined;
+	return listing ? { kind: "network-buy", row, goods: listingKey( listing ) } : null;
+}
+
+/*
+================
+sameGoods
+
+Whether a purchase still asks about what is for sale now.
+================
+*/
+function sameGoods( asked: string, now: StallPrompt | null ): boolean {
+	return !!now && "goods" in now && now.goods === asked;
+}
+
+/*
+================
 stallPromptLive
 
-False once the stall the prompt asks about has moved on (closed, opened
-for business, left), so the prompt closes with it.
+False once what the prompt asks about has moved on, so the prompt closes
+with it: the stall closed, opened for business or was left, or another
+buyer took the goods, or their terms changed.
 ================
 */
 export function stallPromptLive( prompt: StallPrompt, stall: StallState | undefined ): boolean {
@@ -88,9 +150,9 @@ export function stallPromptLive( prompt: StallPrompt, stall: StallState | undefi
 		case "price":
 			return stall.phase === "owner" && !stall.open;
 		case "buy":
-			return stall.phase === "visitor" && stall.open;
+			return sameGoods( prompt.goods, stallPurchase( stall, prompt.slot ) );
 		case "network-buy":
-			return stall.network.open && !!stall.network.rows[prompt.row];
+			return sameGoods( prompt.goods, stallNetworkPurchase( stall, prompt.row ) );
 	}
 }
 
@@ -130,7 +192,8 @@ stallPromptCommand
 
 The command a prompt's answer sends, or null when the answer sends
 nothing (a refusal, an empty or zero entry, a cancelled title prompt that
-the caller turns into stall-name-cancel).
+the caller turns into stall-name-cancel, or a prompt whose stall or goods
+have moved on).
 ================
 */
 export function stallPromptCommand(
@@ -139,6 +202,7 @@ export function stallPromptCommand(
 	accept: boolean,
 	defaultGreeting: string
 ): StallCommand | null {
+	if ( !stallPromptLive( prompt, stall ) ) return null;
 	switch ( prompt.kind ) {
 		case "title":
 			return titleCommand( accept ? prompt.text.trim() : "", stall, defaultGreeting );
@@ -156,7 +220,7 @@ export function stallPromptCommand(
 		case "buy":
 			return accept ? { kind: "stall-buy", slot: prompt.slot } : null;
 		case "network-buy":
-			return accept ? { kind: "stall-network-buy", row: prompt.row } : null;
+			return accept ? { kind: "stall-network-buy", row: prompt.row, goods: prompt.goods } : null;
 		case "register":
 			return { kind: "stall-open", open: true, network: accept };
 	}

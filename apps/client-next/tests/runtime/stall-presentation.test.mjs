@@ -592,6 +592,28 @@ test("a visitor's purchase shows the item with its quantity and price, and Buy s
 	assert.deepEqual( sent, [ { kind: "gameplay", command: { kind: "stall-buy", slot: 3 } } ] );
 });
 
+test("a purchase box closes when another buyer takes the item, and OK then sends nothing", t => {
+	const sent = [], f = uiFixture( command => sent.push( command ) );
+	t.after( () => f.dispose() );
+	const item = { slot: 13, refObjId: 1, typeFlags: 0x6c, quantity: 20, plus: 0, durability: 0, variance: "0" };
+	const offers = [
+		{ slot: 3, bagSlot: 13, quantity: 20, price: 12345, item: { ...item, magic: [], name: "Potion" } }
+	];
+	const shown = { ...emptyStall(), phase: "visitor", owner: 2, open: true, offers };
+	let now = 0;
+	const publish = stall => {
+		f.state.gameplay.stall = stall;
+		for ( let i = 0; i < 10; i++ ) f.ui.step( f.state, now += 100 );
+		return f.presented().controls.some( row => row.id === "stall-prompt-ok" );
+	};
+	publish( shown );
+	f.ui.event( { kind: "activate", id: "stall-slot:3" } );
+	assert.equal( publish( structuredClone( shown ) ), true, "a new snapshot of the same offer keeps the box" );
+	assert.equal( publish( { ...shown, offers: [] } ), false );
+	f.ui.event( { kind: "activate", id: "stall-prompt-ok" } );
+	assert.deepEqual( sent, [] );
+});
+
 test("a naming answer stays dismissed across queued commands and coalesced server acknowledgments", t => {
 	for ( const outcome of [ "success", "delayed", "refusal", "cancel" ] ) {
 		const queued = [], f = uiFixture( command => queued.push( command ) );

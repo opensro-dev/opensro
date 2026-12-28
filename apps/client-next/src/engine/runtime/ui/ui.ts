@@ -527,8 +527,10 @@ import {
 	createStallHud,
 	stallPriceDigits,
 	stallPriceLimit,
+	stallNetworkPurchase,
 	stallPromptCommand,
 	stallPromptLive,
+	stallPurchase,
 	STALL_TEXT_LIMIT,
 	STALL_TITLE_LIMIT
 } from "./hud/stall-hud";
@@ -5849,10 +5851,8 @@ export function createUi( ports: UiPorts ) {
 			const stall = view.gameplay?.stall;
 			if ( stall?.phase === "owner" ) openStallPrompt( { kind: "greeting", text: stall.greeting } );
 		} else if ( id.startsWith( "stall-slot:" ) ) {
-			const stall = view.gameplay?.stall, slot = Number( id.slice( 11 ) );
-			if ( stall?.phase === "visitor" && stall.open && stall.offers.some( row => row.slot === slot ) ) {
-				openStallPrompt( { kind: "buy", slot } );
-			}
+			const purchase = stallPurchase( view.gameplay?.stall, Number( id.slice( 11 ) ) );
+			if ( purchase ) openStallPrompt( purchase );
 		} else if ( id.startsWith( "stall-modify:" ) ) {
 			const stall = view.gameplay?.stall,
 				slot = Number( id.slice( 13 ) ),
@@ -5898,8 +5898,8 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 		} else if ( id === "stall-net-buy" ) {
-			const row = stallHud.network().row;
-			if ( row >= 0 && view.gameplay?.stall?.network.rows[row] ) openStallPrompt( { kind: "network-buy", row } );
+			const purchase = stallNetworkPurchase( view.gameplay?.stall, stallHud.network().row );
+			if ( purchase ) openStallPrompt( purchase );
 		} else if ( id === "exchange-confirm" || id === "exchange-cancel" || id === "exchange-close" ) {
 			const trade = view.gameplay?.exchange;
 			// Port-only, not native (v1.696 interface, #5118): the later

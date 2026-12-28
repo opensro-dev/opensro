@@ -38,7 +38,8 @@ export const STALL_PROMPT = {
 ================
 StallPrompt
 
-What the open box asks. modify is a price change of an offer on the table.
+What the open box asks. modify is a price change of an offer on the table;
+goods names what a purchase was asked about (offerKey, listingKey).
 ================
 */
 export type StallPrompt =
@@ -53,8 +54,8 @@ export type StallPrompt =
 		readonly price: string;
 		readonly modify: boolean;
 	}
-	| { readonly kind: "buy"; readonly slot: number; }
-	| { readonly kind: "network-buy"; readonly row: number; }
+	| { readonly kind: "buy"; readonly slot: number; readonly goods: string; }
+	| { readonly kind: "network-buy"; readonly row: number; readonly goods: string; }
 	| { readonly kind: "register"; };
 
 /*
