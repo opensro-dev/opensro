@@ -748,6 +748,8 @@
     "src/engine/runtime/ui/hud/pet-setup-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pet-skill-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/shop-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/guild-dialog.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/guild-war-dialog.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/shop-dialog.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-plan.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-face.ts": "src/engine/runtime/ui/ui.ts",

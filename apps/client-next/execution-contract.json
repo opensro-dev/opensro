@@ -7,6 +7,26 @@
 			"functions": ["has", "size"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/notice-dialog.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
+			"functions": ["callback:noticeDialog:3"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
+			"functions": ["callback:noticeDialog:3"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/shop-dialog.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads", "run"]
