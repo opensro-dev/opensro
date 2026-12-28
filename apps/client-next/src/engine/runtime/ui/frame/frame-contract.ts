@@ -347,6 +347,22 @@ export interface AuthoredWindowPaint {
 
 /*
 ================
+MessageBoxPaint
+
+A window in the client's message box (message-box.ts) with authored buttons.
+================
+*/
+export interface MessageBoxPaint
+	extends Pick<AuthoredWindowPaint, "beginWindow" | "endWindow" | "authoredLabeledButton"> {
+	messageChrome(
+		frame: UiFrame,
+		box: { readonly frame: UiRect; readonly background: UiRect; readonly title: UiRect; },
+		caption: string
+	): void;
+}
+
+/*
+================
 AuthoredArtPaint
 
 An authored window that also draws pictures of its own: a control's texture
