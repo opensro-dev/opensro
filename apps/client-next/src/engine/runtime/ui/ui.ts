@@ -86,19 +86,11 @@ import {
 	avatarSocket,
 	BALLOON_SLOT,
 	BALLOON_SOCKET,
-	BALLOON_SOCKET_RECT,
 	isAvatarItem,
-	isBalloonItem,
 	isDormantSpirit,
 	SPIRIT_SLOT,
 	SPIRIT_SOCKET
 } from "@/engine/foundation/gameplay/avatar-socket";
-import {
-	SPIRIT_SKILL_SLOT_X,
-	SPIRIT_SKILL_SLOT_Y,
-	SPIRIT_SKILL_STRIP_RECT,
-	SPIRIT_SOCKET_RECT
-} from "@/engine/foundation/gameplay/spirit-skills";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
 import { FRIEND_NAME_LIMIT, friendAddPrefill } from "@/engine/foundation/gameplay/friends";
 import { LETTER_MAILBOX_LIMIT } from "@/engine/foundation/gameplay/letters";
@@ -224,7 +216,6 @@ import {
 	mallPriceAmount,
 	mallPriceUnitKey
 } from "@/engine/foundation/ui/mall-honor";
-import { inventoryItemCooldownQuads } from "@/engine/foundation/ui/quickslot-cooldown";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
@@ -360,7 +351,7 @@ import { ARENA_ITEM_PREFIX, createArenaChestHud } from "./hud/arena-chest-hud";
 import { type ArenaChestPaint, drawArenaChest } from "./hud/arena-chest-window";
 import { drawMagicCube, type MagicCubePaint } from "./hud/magic-cube-window";
 import { createSocketSkillHud } from "./hud/socket-skill-hud";
-import { drawLentSkill, drawLentSkillPlate, type LentSkillView } from "./hud/lent-skill-slot";
+import { type LentSkillView } from "./hud/lent-skill-slot";
 import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
 import {
 	isMagicCube,
@@ -456,6 +447,7 @@ import { drawAcademyPage } from "./hud/academy-window";
 import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
+import { drawInventoryWindow } from "./hud/inventory-window";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
@@ -691,13 +683,7 @@ import {
 import { isSkinChangeScroll } from "@/engine/foundation/gameplay/skin-change";
 import { repairAllCost } from "@/engine/foundation/gameplay/repair";
 import { createSlotEffectClock } from "./hud/slot-effects";
-import {
-	avatarAttachmentBlocked,
-	equipmentSlotMirror,
-	itemIsMallItem,
-	itemIsRare,
-	itemSlotBlockedOverlay
-} from "@/engine/foundation/ui/item-slot-effects";
+import { itemIsMallItem, itemIsRare } from "@/engine/foundation/ui/item-slot-effects";
 import {
 	COS_CLASS_ATTACK,
 	COS_CLASS_GUILD,
@@ -876,7 +862,6 @@ import {
 } from "@/engine/foundation/ui/loading-presentation";
 import { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
 import type { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
-import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import type { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapImagePaths } from "@/engine/foundation/ui/world-map";
@@ -1008,12 +993,7 @@ import { createLetterHud, LETTER_BODY_EDIT } from "./hud/letter-hud";
 import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
 import { markupLines } from "@/engine/foundation/ui/text-message-box";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
-import {
-	bagTabRow,
-	INVENTORY_BAG_TABS,
-	inventoryLattice,
-	inventorySlots
-} from "@/engine/foundation/ui/inventory-layout";
+import { inventorySlots } from "@/engine/foundation/ui/inventory-layout";
 import { fillMarkup, groupedNumber, guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
 import {
 	ACADEMY_JOIN_BOX_KEYS,
@@ -13815,174 +13795,6 @@ Only the original modal policy retires controls outside the question.
 					INVENTORY_POPUP_PANELS.includes( panel ) &&
 					!(panel === "Shop" && game?.shop?.cosGid) && hudData
 				) {
-					const admission = beginWindow();
-					const popup = popupGeometry( "Inventory" ),
-						[px, py] = popup.frame,
-						main = hudData.windows.ifmainpopup!,
-						bag = hudData.windows.ifinventory!,
-						equipment = hudData.windows.ifequipment!,
-						[bx, by] = popup.pane,
-						[ex, ey] = authoredRect( main.GDR_EQUIPMENT!, px, py );
-					mainPopup( "Inventory", popup );
-					const frame = bag.GDR_INVENTORY_FRAME!;
-					paths.push( ...PARTS.map( p => nativeImageFile( frame.texture + p ) ) );
-					quads.push(
-						...frameRing(
-							authoredRect( frame, bx, by ),
-							frameParts().map( p => nativeImageFile( frame.texture + p ) ),
-							PARTS.map( p => resources.size( nativeImageFile( frame.texture + p ) ) ),
-							full
-						)
-					);
-					const lattice = bag.GDR_INVENTORY_LATTICE!;
-					for ( const cell of inventoryLattice( bx + lattice.rect[0], by + lattice.rect[1] ) ) {
-						const path = nativeImageFile( lattice.texture + cell.part );
-						paths.push( path );
-						if ( resources.has( path ) ) rect( cell.rect, white, path );
-					}
-					const outline = bag.GDR_INVENTORY_LATTICE_OUTLINE!,
-						ring = stretchRing(
-							authoredRect( outline, bx, by ),
-							stretchRingParts().map( part => nativeImageFile( outline.texture + part ) ),
-							resources.size,
-							full
-						);
-					paths.push( ...ring.paths );
-					quads.push( ...ring.quads );
-					const slots = inventorySlots(
-						bx,
-						by,
-						game?.inventorySlotCount ?? 0,
-						game?.equipmentSlotCount ?? 13,
-						inventoryPage
-					);
-					inventoryPage = slots.page;
-					for ( const tab of bagTabRow( bx, by, INVENTORY_BAG_TABS, slots.pages, inventoryPage ) ) {
-						// Port-only, not native: owner-approved deviation 2026-10-15,
-						// always on. The tabs read their page number ("1", "2", ...);
-						// the native UIIT_CTL_BELOINGING / UIIT_STT_INVENTORY_EXTENSION_TEB
-						// labels run past the 60-pixel tab.
-						nativeTab(
-							"inventory-page:" + tab.page,
-							String( tab.page + 1 ),
-							tab.rect,
-							tab.page === inventoryPage,
-							{ family: "com_tab" }
-						);
-					}
-					/*
-					================
-					itemSlot
-					================
-					*/
-					function itemSlot( slot: number, r: UiRect, enabled: boolean, empty?: string, hitRect?: UiRect ) {
-						const item = game?.inventory.find( i => i.slot === slot );
-						// 596190: while slot 6's weapon grips two-handed and slot 7 is
-						// empty, slot 7 mirrors the weapon's icon under int_effect and
-						// takes no input. No item binds to it, so no effects or count.
-						const mirrored = slot === 7 ?
-							equipmentSlotMirror( game?.inventory.find( i => i.slot === 6 ), item ) :
-							undefined;
-						const path = enabled ?
-							(item ? iconPath( item.icon ) : mirrored ? iconPath( mirrored.icon ) : empty) :
-							hudData!.popupArt.blocked;
-						if ( path ) {
-							image( r, path );
-							equipmentOverlay( item, r );
-							if ( enabled && item ) itemEffects( "slot:" + slot, item, r );
-							if ( mirrored ) {
-								const overlay = itemSlotBlockedOverlay( r );
-								image( overlay.rect, overlay.path, white, overlay.uv );
-							}
-						}
-						controls.push( {
-							id: "slot:" + slot,
-							label: item?.name ??
-								(slot < 13 ? "Equipment slot " + slot : "Empty bag slot " + (slot - 13)),
-							rect: r,
-							hitRect,
-							kind: "button",
-							// 699359: a move while one is pending is dropped (highlights reset);
-							// native slots stay enabled, so hover and tooltips keep working.
-							// The 596190 mirror is the exception: its control is disabled.
-							disabled: !enabled || !!mirrored,
-							selected: inventorySlot === slot,
-							rightActivate: !!item || repairHud.armed(),
-							draggable: !!item && !repairHud.armed() && cosHud.itemTargetCursor() === null,
-							carry: !repairHud.armed() && cosHud.itemTargetCursor() === null && !!item,
-							inspect: !!item && experimental.state().saved.touchInspect
-						} );
-						if ( enabled && item ) {
-							for (
-								const q of inventoryItemCooldownQuads(
-									game?.itemCooldowns ?? [],
-									item,
-									quickslotTime,
-									r,
-									full
-								)
-							) {
-								paths.push( q.texture );
-								if ( resources.has( q.texture ) ) quads.push( q );
-							}
-						}
-						itemCount( item, r );
-					}
-					// Port-only (BUG-092): a cell also takes its half of the gap to its
-					// neighbours, so a drop between two cells lands in the nearer one.
-					for ( const s of slots.slots ) itemSlot( s.slot, s.rect, s.enabled, undefined, s.hitRect );
-					// 5952F9/59530D explicitly draw hidden equipment children 4 then 5.
-					const ef = Object.values( equipment ).find( n => n.id === 4 )!,
-						eb = Object.values( equipment ).find( n => n.id === 5 )!;
-					paths.push( eb.texture, ...PARTS.map( p => nativeImageFile( ef.texture + p ) ) );
-					quads.push(
-						...frameRing(
-							authoredRect( ef, ex, ey ),
-							frameParts().map( p => nativeImageFile( ef.texture + p ) ),
-							PARTS.map( p => resources.size( nativeImageFile( ef.texture + p ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile( authoredRect( eb, ex, ey ), eb.texture, resources.size( eb.texture ), full )
-					);
-					if ( game?.localGid ) {
-						quads.push( {
-							doll: { gid: game.localGid, yaw: dollYaw },
-							texture: "__doll",
-							rect: [ ex + 2, ey + 15, 176, 318 ],
-							uv: [ 0, 0, 1, 1 ],
-							color: white,
-							clip: full
-						} );
-					}
-					controls.push( {
-						id: "equipment-drop-zone",
-						label: "Equip item",
-						kind: "button",
-						rect: [ ex + 2, ey + 15, 176, 318 ],
-						// 699359 drops moves while one is pending; the drop zone stays enabled.
-						disabled: false
-					} );
-					for (
-						const node of Object.values( equipment ).filter( n =>
-							n.id >= 100 && n.id <= 112 && (!avatarView || n.id === 108)
-						)
-					) {
-						const slot = node.id - 100,
-							r = authoredRect( node, ex, ey ),
-							large = slot === 6 || slot === 7,
-							path = hudData.popupArt.sockets[slot]!;
-						paths.push( path );
-						if ( resources.has( path ) ) {
-							rect(
-								[ r[0] - (large ? 12 : 4), r[1] - (large ? 12 : 4), large ? 56 : 40, large ? 56 : 40 ],
-								white,
-								path
-							);
-						}
-						itemSlot( slot, r, true );
-					}
 					const lentSkills: LentSkillView = {
 						cooldowns: game?.skillCooldowns,
 						nowMs: quickslotTime,
@@ -13992,153 +13804,28 @@ Only the original modal policy retires controls outside the question.
 						name: skill => localization.text( skill.nameSymbol, skill.name ),
 						iconPath
 					};
-					// 592C50: avatar mode retains the special-dress socket, replaces the
-					// other twelve equipment controls, and swaps buttons 13/14 in place.
-					if ( avatarView ) {
-						const sockets = Object.values( equipment ).filter( n => n.id >= 113 && n.id <= 116 )
-							.sort( ( a, b ) => a.id - b.id )
-							.map( node => ({ type: node.id - 112, r: authoredRect( node, ex, ey ) }) );
-						// Port-only, not native (SRO_NASRUN, #3456, #4384): the
-						// later clients lay out the fifth socket under the dress
-						// (GDR_AVATAR_SLOT_05, spirit-skills.ts) whenever the
-						// avatar tab shows, so a shard with the switch on draws
-						// it empty or filled (#5933); the bootstrap names the
-						// switch (spiritSocket), never the bag. The v1.150 layout
-						// has no node for it, so a native shard draws four.
-						const spiritShown = sockets.length === 4 && game?.spiritSocket === true;
-						if ( spiritShown ) {
-							sockets.push( {
-								type: SPIRIT_SOCKET,
-								r: [
-									ex + SPIRIT_SOCKET_RECT[0],
-									ey + SPIRIT_SOCKET_RECT[1],
-									SPIRIT_SOCKET_RECT[2],
-									SPIRIT_SOCKET_RECT[3]
-								]
-							} );
-						}
-						// Port-only, not native (#4668): a mall balloon, worn or
-						// carried, gets its own socket right of the Spirit's, so
-						// a player holding one sees where it goes.
-						const balloonShown = sockets.length >= 4 && (
-							game?.avatarInventory?.some( i => isBalloonItem( i.typeFlags, i.codename ) ) ||
-							game?.inventory.some( i => isBalloonItem( i.typeFlags, i.codename ) )
-						);
-						if ( balloonShown ) {
-							sockets.push( {
-								type: BALLOON_SOCKET,
-								r: [
-									ex + BALLOON_SOCKET_RECT[0],
-									ey + BALLOON_SOCKET_RECT[1],
-									BALLOON_SOCKET_RECT[2],
-									BALLOON_SOCKET_RECT[3]
-								]
-							} );
-						}
-						// Port-only (SRO_NASRUN, #4384): the worn Spirit's lent skills in
-						// the later clients' strip under its socket (GDR_AVATAR_SKILL_WND,
-						// CIFEquipSkillSlotWnd). A slot casts its skill on a right-click
-						// and drags to the hotbar, as the skill window's do; the strip
-						// is empty while no awake Spirit is worn.
-						// The strip's slot backgrounds show with the Spirit's socket,
-						// empty or filled, as the avatar sockets do: one per lent
-						// skill and at least one (the owner's reference screenshots).
-						const lent = game?.spiritSkills ?? [],
-							stripY = ey + SPIRIT_SKILL_STRIP_RECT[1] + SPIRIT_SKILL_SLOT_Y;
-						const stripX = SPIRIT_SKILL_SLOT_X.map( x => ex + SPIRIT_SKILL_STRIP_RECT[0] + x );
-						for ( const x of spiritShown ? stripX.slice( 0, Math.max( 1, lent.length ) ) : [] ) {
-							drawLentSkillPlate( drawFrame, x, stripY );
-						}
-						lent.forEach( ( id, i ) => drawLentSkill( drawFrame, lentSkills, id, stripX[i]!, stripY ) );
-						for ( const { type, r } of sockets ) {
-							const item = game?.avatarInventory?.find( i => avatarSocket( i.typeFlags ) === type ),
-								path = nativeImage(
-									ROOT + "interface/equipment/equip_slot_" +
-										// The two port-only sockets (Spirit, balloon) share
-										// the generic plate; the v1.150 art has none of theirs.
-										[ "helm", "cloth", "pandernt", "plag", "extraneous", "extraneous" ][type - 1] +
-										".ddj"
-								);
-							paths.push( path );
-							if ( resources.has( path ) ) {
-								rect( [ r[0] - 4, r[1] - 4, 40, 40 ], white, path );
-							}
-							const icon = item && iconPath( item.icon );
-							if ( icon ) {
-								paths.push( icon );
-								if ( resources.has( icon ) ) rect( r, white, icon );
-								equipmentOverlay( item, r );
-								if ( item ) itemEffects( "avatar:" + type, item, r );
-							}
-							// 5965E0: a one-piece dress (data byte +0x51d == 0) disables
-							// the empty attachment slot under the int_effect overlay.
-							const attachmentBlocked = type === 3 && avatarAttachmentBlocked(
-								game?.avatarInventory?.find( i => avatarSocket( i.typeFlags ) === 2 ),
-								item
-							);
-							if ( attachmentBlocked ) {
-								const overlay = itemSlotBlockedOverlay( r );
-								image( overlay.rect, overlay.path, white, overlay.uv );
-							}
-							controls.push( {
-								id: "avatar:" + type,
-								label: item?.name ?? "Avatar slot " + type,
-								rect: r,
-								kind: "button",
-								// 699359 drops moves while one is pending; avatar slots stay enabled.
-								disabled: attachmentBlocked,
-								rightActivate: !!item || repairHud.armed(),
-								draggable: !!item && !repairHud.armed() && cosHud.itemTargetCursor() === null,
-								carry: !repairHud.armed() && cosHud.itemTargetCursor() === null && !!item,
-								inspect: !!item && experimental.state().saved.touchInspect
-							} );
-						}
-					}
-					authoredButton(
-						Object.values( equipment ).find( n => n.id === (avatarView ? 14 : 13) )!,
-						ex,
-						ey,
-						"equipment-view",
-						avatarView ? "Equipment" : "Avatar"
-					);
-					for (
-						const [id, action] of [ [ 10, "doll-left" ], [ 11, "doll-right" ], [
-							12,
-							"doll-reset"
-						] ] as const
-					) {
-						const node = Object.values( equipment ).find( n => n.id === id )!;
-						authoredButton(
-							node,
-							ex,
-							ey,
-							action,
-							action === "doll-left" ?
-								"Rotate left" :
-								action === "doll-right" ?
-								"Rotate right" :
-								"Reset rotation"
-						);
-					}
-					authoredImage( bag.GDR_INVENTORY_STA_MONEY!, bx, by );
-					authoredButton(
-						bag.GDR_INVENTORY_BTN_MONEY!,
-						bx,
-						by,
-						"inventory-gold",
-						hudCopy( "UIIT_STT_GOLD" )
-					);
-					authoredText( bag.GDR_INVENTORY_STA_GOLD!, bx, by, hudCopy( "UIIT_STT_GOLD" ) );
-					if ( game?.progression?.gold !== undefined ) {
-						const money = moneyPresentation( game.progression.gold );
-						authoredText( { ...bag.GDR_INVENTORY_STA_MONEY!, color: money.color }, bx, by, money.text );
-					}
-					// Last, over the rest of the window.
-					socketSkillHud.draw( drawFrame, game?.inventory ?? [], lentSkills );
-					// Beside a service window the inventory is a companion with its own close
-					// identity. It retains only its own admission: replaying the standalone
-					// window would publish its own panel close beside the service window's.
-					endWindow( admission, panel === "Inventory" ? "primary" : "companion:Inventory" );
+					inventoryPage = drawInventoryWindow( drawFrame, winDraw, {
+						hud: hudData,
+						game,
+						// Beside a service window the inventory is a companion with its own close
+						// identity. It retains only its own admission: replaying the standalone
+						// window would publish its own panel close beside the service window's.
+						owner: panel === "Inventory" ? "primary" : "companion:Inventory",
+						page: inventoryPage,
+						selected: inventorySlot,
+						avatarView,
+						dollYaw,
+						clock: quickslotTime,
+						repairing: repairHud.armed(),
+						itemSlots,
+						lentSkills,
+						popup() {
+							const popup = popupGeometry( "Inventory" );
+							mainPopup( "Inventory", popup );
+							return popup;
+						},
+						over: () => socketSkillHud.draw( drawFrame, game?.inventory ?? [], lentSkills )
+					} );
 				}
 				if ( panel === "Actions" && hudData ) {
 					const admission = beginWindow(), popup = popupGeometry( "Actions" );

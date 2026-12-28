@@ -815,6 +815,11 @@
 			"functions": ["nativePage", "image", "hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/inventory-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
 			"provider": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
 			"functions": ["drawContainerSort", "drawStorageTakeAllButtons"]

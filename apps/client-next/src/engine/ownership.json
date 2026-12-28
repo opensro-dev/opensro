@@ -748,6 +748,7 @@
     "src/engine/runtime/ui/hud/quest-info.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-info-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-take-all-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/inventory-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pet-gear-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pet-info-page.ts": "src/engine/runtime/ui/ui.ts",
