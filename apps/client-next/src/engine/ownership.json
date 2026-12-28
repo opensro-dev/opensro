@@ -677,6 +677,7 @@
     "src/engine/runtime/ui/hud/cos-panel.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/event-interface-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/notice-banners.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/transient-banners.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-select-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/combo-popup-list.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-page.ts": "src/engine/runtime/ui/ui.ts",
