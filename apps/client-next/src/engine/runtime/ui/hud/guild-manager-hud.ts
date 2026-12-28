@@ -16,12 +16,19 @@ The UI draws from this owner every frame.
 ===========================================================================
 */
 
+import type { UiEvent } from "@/engine/contracts/ui";
 import type { GuildVote } from "@/engine/foundation/gameplay/social";
 
 // A guild name and a character name both fit twelve characters
 // (UIIT_MSG_GUILDERR_INVALID_GUILDNAME_LEN); 52C870 mode 2 caps the create
 // box's edit at 0xC (52CE64).
 export const GUILD_FIELD_MAX_LENGTH = 12;
+// Every control of the boxes: the questions, the release vote and the list of
+// possible new masters.
+export const GUILD_MANAGER_CONTROLS = [ "guild-manager-", "guild-election-", "guild-transfer-" ] as const;
+// The rows both lists show and the length their thumb travels.
+const LIST_ROWS = 7;
+const LIST_TRAVEL = 116;
 
 /*
 ================
@@ -62,6 +69,27 @@ export interface GuildElection {
 	readonly remainingMs: number;
 	readonly npc: number;
 	readonly option: number | null;
+}
+
+/*
+================
+guildListStep
+
+How many rows an event scrolls one of the two lists of count rows, or null
+when it is not about that list's scroll bar.
+================
+*/
+export function guildListStep(
+	event: UiEvent,
+	list: "guild-election" | "guild-transfer",
+	count: number
+): number | null {
+	if ( event.kind === "scroll" ) return Math.sign( event.delta );
+	if ( event.kind === "drag" && event.id === list + "-thumb" ) {
+		return event.dy * Math.max( 0, count - LIST_ROWS ) / LIST_TRAVEL;
+	}
+	if ( event.kind !== "activate" ) return null;
+	return event.id === list + "-up" ? -1 : event.id === list + "-down" ? 1 : null;
 }
 
 /*
@@ -171,7 +199,7 @@ export function createGuildManagerHud() {
 		================
 		*/
 		transferPosition( count: number, delta = 0 ) {
-			transferOffset = Math.max( 0, Math.min( Math.max( 0, count - 7 ), transferOffset + delta ) );
+			transferOffset = Math.max( 0, Math.min( Math.max( 0, count - LIST_ROWS ), transferOffset + delta ) );
 			return Math.floor( transferOffset );
 		},
 		/*
@@ -265,7 +293,7 @@ export function createGuildManagerHud() {
 		================
 		*/
 		electionPosition( count: number, delta = 0 ) {
-			electionOffset = Math.max( 0, Math.min( Math.max( 0, count - 7 ), electionOffset + delta ) );
+			electionOffset = Math.max( 0, Math.min( Math.max( 0, count - LIST_ROWS ), electionOffset + delta ) );
 			return Math.floor( electionOffset );
 		},
 		/*

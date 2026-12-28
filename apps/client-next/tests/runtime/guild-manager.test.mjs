@@ -301,3 +301,31 @@ test("soldier attribute deltas preserve flags and refresh only an already visibl
 	);
 	assert.equal( guildSoldierPrompt( 0, key => key ), "UIIT_MSG_GUILD_SOLDIER_ABILITY_ZERO" );
 });
+
+test("each list scrolls by the wheel, its own arrows and its own thumb", async () => {
+	const { GUILD_MANAGER_CONTROLS, guildListStep } = await import(
+		"../../src/engine/runtime/ui/hud/guild-manager-hud.ts"
+	);
+	const count = 12, travel = 116;
+	/** @param {any} event */
+	const step = ( event, rows = count ) => guildListStep( event, "guild-transfer", rows );
+	assert.equal( step( { kind: "scroll", delta: 120 } ), 1 );
+	assert.equal( step( { kind: "scroll", delta: -120 } ), -1 );
+	assert.equal( step( { kind: "activate", id: "guild-transfer-up" } ), -1 );
+	assert.equal( step( { kind: "activate", id: "guild-transfer-down" } ), 1 );
+	assert.equal( step( { kind: "drag", id: "guild-transfer-thumb", dy: travel } ), count - 7 );
+	assert.equal( step( { kind: "drag", id: "guild-transfer-thumb", dy: travel }, 3 ), 0 );
+	for (
+		const other of [
+			{ kind: "activate", id: "guild-transfer-member:2" },
+			{ kind: "activate", id: "guild-election-down" },
+			{ kind: "drag", id: "guild-election-thumb", dy: travel },
+			{ kind: "hover", id: "guild-transfer-down" }
+		]
+	) assert.equal( step( other ), null );
+	// A box in front takes the clicks on its own controls alone, so every
+	// kind of control the boxes draw has to be named (ui.ts, accepts).
+	for ( const id of [ "guild-manager-yes", "guild-election-pick:1", "guild-transfer-member:2" ] ) {
+		assert.ok( GUILD_MANAGER_CONTROLS.some( prefix => id.startsWith( prefix ) ), id );
+	}
+});
