@@ -15,14 +15,15 @@ The rows are composed from the same two owners the public API's uniques
 page reads (the monster state's live timeline and the unique kill
 record), so the window and the site can never disagree. No respawn
 delay is carried: when a dead unique returns stays secret (owner,
-2026-10-11).
+2026-10-11). No place is carried either: the window shows none, so the row
+has none.
 
 Body, little-endian:
 
 	snapshot: u64 serverNowMs, u16 count, count x row
 	update:   u64 serverNowMs, row
 	row:      u32 refObjID, u8 nameLength, name bytes, u8 level,
-	          u16 regionID, u8 alive (0 or 1), u64 diedAtMs (0 = never),
+	          u16 0 (once a region), u8 alive (0 or 1), u64 diedAtMs (0 = never),
 	          u8 killerLength, killer bytes
 
 ===========================================================================
@@ -51,7 +52,6 @@ type UniqueStatusRow struct {
 	RefObjID uint32
 	Name     string
 	Level    uint8
-	RegionID uint16
 	Alive    bool
 	DiedAtMs int64
 	Killer   string
@@ -75,7 +75,8 @@ func appendUniqueStatusRow(out []byte, row UniqueStatusRow) []byte {
 	out = append(out, uint8(len(name)))
 	out = append(out, name...)
 	out = append(out, row.Level)
-	out = binary.LittleEndian.AppendUint16(out, row.RegionID)
+	// Clients built before the row lost its region still read two bytes here.
+	out = append(out, 0, 0)
 	if row.Alive {
 		out = append(out, 1)
 	} else {
