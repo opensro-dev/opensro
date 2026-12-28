@@ -32,6 +32,9 @@ const CHOICE_PREFIX = "quest-choice:";
 const PICK_NONE = "UIIT_STT_QUESTREWARD_MSG01";
 const PICK_TOO_MANY = "UIIT_STT_QUESTREWARD_MSG03";
 const PICK_TOO_FEW = "UIIT_STT_QUESTREWARD_MSG04";
+// The reply under a finished quest's last line, where the reward has to be
+// chosen (the server's EncodeNpcDialogReward).
+const NPC_REWARD_REPLY = "SN_TALK_COMMON_REWARD";
 
 // The quest states (u10) the window opens for, and the one ready to claim.
 const SHOWN_STATES: readonly number[] = [ 1, 2, 7, 8 ];
@@ -61,6 +64,7 @@ export interface QuestDetailsState {
 QuestDetailsDeps
 
 questState is the quest's u10, undefined once the character no longer has it;
+titled the character's quest whose title has this text key;
 reward what it offers this character, when it has a reward block; lineStep the
 distance one arrow or wheel step scrolls; refuse shows one of the window's own
 lines.
@@ -68,6 +72,7 @@ lines.
 */
 interface QuestDetailsDeps {
 	readonly questState: ( refId: number ) => number | undefined;
+	readonly titled: ( titleKey: string ) => number | undefined;
 	readonly reward: ( refId: number ) => QuestReward | undefined;
 	readonly lineStep: () => number;
 	readonly refuse: ( key: string ) => void;
@@ -114,6 +119,8 @@ createQuestDetailsHud
 export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 	let shown = false;
 	let state = CLOSED;
+	// The quest last asked about at an NPC.
+	let talkedQuest = 0;
 	/*
 	================
 	scrollBy
@@ -198,6 +205,16 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 	}
 	/*
 	================
+	open
+	================
+	*/
+	function open( refId: number ) {
+		if ( !SHOWN_STATES.includes( deps.questState( refId ) ?? 0 ) ) return;
+		shown = true;
+		state = { ...state, refId, scroll: 0, picks: [], question: "" };
+	}
+	/*
+	================
 	askAbandon
 	================
 	*/
@@ -217,17 +234,21 @@ export function createQuestDetailsHud( deps: QuestDetailsDeps ) {
 		close();
 	}
 	return {
+		open,
+		close,
 		/*
 		================
-		open
+		npcReply
+
+		A row the player chose at an NPC: a quest's title, a page's reply or the
+		reward reply. The original opens the reward window together with the
+		NPC's last line; here the reply under it does.
 		================
 		*/
-		open( refId: number ) {
-			if ( !SHOWN_STATES.includes( deps.questState( refId ) ?? 0 ) ) return;
-			shown = true;
-			state = { ...state, refId, scroll: 0, picks: [], question: "" };
+		npcReply( symbol: string ) {
+			if ( symbol === NPC_REWARD_REPLY ) open( talkedQuest );
+			else talkedQuest = deps.titled( symbol ) ?? talkedQuest;
 		},
-		close,
 		/*
 		================
 		isOpen

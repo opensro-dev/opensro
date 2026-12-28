@@ -208,7 +208,7 @@ import {
 	type AlchemyBoxTab,
 	wornAlchemyNotice
 } from "@/engine/foundation/ui/alchemy-selection";
-import { FORTRESS_SMITH_REPAIR_ROW } from "@/engine/foundation/ui/npc-talk";
+import { FORTRESS_SMITH_REPAIR_ROW, npcChosenRow, npcTalkCommand } from "@/engine/foundation/ui/npc-talk";
 import {
 	merchantBinding,
 	merchantRows,
@@ -671,7 +671,7 @@ import {
 	HUD_TOOLS_HEIGHT
 } from "@/engine/foundation/ui/cos-command";
 import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
-import { offeredReward } from "@/engine/foundation/ui/quest-presentation";
+import { offeredReward, titledQuest } from "@/engine/foundation/ui/quest-presentation";
 import { questHuntTarget } from "@/engine/foundation/ui/quest-list";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -2253,6 +2253,7 @@ export function createUi( ports: UiPorts ) {
 	const planner = createTrainingHud( sendGameplay );
 	const questDetailsHud = createQuestDetailsHud( {
 		questState: refId => view?.gameplay?.quests?.find( quest => quest.refId === refId )?.u10,
+		titled: key => titledQuest( view?.gameplay?.quests, guideResources.data()?.questPresentation, key ),
 		reward: refId =>
 			offeredReward(
 				guideResources.data()?.questPresentation.records[refId]?.reward,
@@ -5159,17 +5160,8 @@ export function createUi( ports: UiPorts ) {
 			id === "npc-talk" || id === "npc-withdraw" || id === "npc-event-exchange" || id === "npc-close" ||
 			id === "npc-talkend" || id.startsWith( "npc-choice:" )
 		) {
-			sendGameplay(
-				id === "npc-talk" ?
-					{ kind: "npc-talk" } :
-					id === "npc-withdraw" ?
-					{ kind: "npc-withdraw" } :
-					id === "npc-event-exchange" ?
-					{ kind: "npc-event-exchange" } :
-					id.startsWith( "npc-choice:" ) ?
-					{ kind: "npc-choice", choice: Number( id.slice( 11 ) ) } :
-					{ kind: "npc-close" }
-			);
+			questDetailsHud.npcReply( npcChosenRow( view.gameplay?.npcConversation, id ) );
+			sendGameplay( npcTalkCommand( id ) );
 			dirty = true;
 			return;
 		}

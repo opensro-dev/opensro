@@ -664,6 +664,9 @@ type NpcOption struct {
 	// AdvanceNpcQuest (the server Rahid 4 dialogue talk's pending bit).
 	SideTalk bool
 	Complete bool
+	// Reward rows speak PromptSymbol and lead to the quest's reward window,
+	// where a selection quest is claimed.
+	Reward bool
 	// AcceptRowSymbol, on an offer, is its one reply row, which accepts
 	// (QuestSpec.OfferAcceptRowSymbol).
 	AcceptRowSymbol string
@@ -784,14 +787,12 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 			}
 		}
 		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) && rt.baekryoung4EscortReady(character, def) && rt.baekryoung14TalkReady(character, def) && rt.baekryoung15TalkReady(character, def) && rt.baekryoung16TalkReady(character, def) {
-			if len(def.RewardChoices) > 0 {
-				// A selection quest claims in the reward window, never
-				// at the NPC (the later client's CIFQuestReward).
-				continue
-			}
+			// A selection quest claims in the reward window, never at the
+			// NPC (the later client's CIFQuestReward): its row leads there.
+			choice := len(def.RewardChoices) > 0
 			done := NpcOption{
 				Codename: def.Codename, TitleSymbol: def.TitleSymbol,
-				PromptSymbol: def.CompletePromptSymbol, Pages: def.TalkPages, Complete: true,
+				PromptSymbol: def.CompletePromptSymbol, Pages: def.TalkPages, Complete: !choice, Reward: choice,
 			}
 			completes = append(completes, rt.completionOption(character, done, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)]))
 			continue

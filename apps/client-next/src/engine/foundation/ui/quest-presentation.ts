@@ -135,6 +135,8 @@ export interface QuestPresentation {
 			number,
 			{
 				readonly level: number;
+				// The title's text key, which an NPC's quest row carries.
+				readonly titleKey: string;
 				readonly title: string;
 				readonly rewardTitle: string;
 				readonly rewardBody: string;
@@ -152,6 +154,22 @@ export interface QuestPresentation {
 	>;
 	readonly text: Readonly<Record<string, string>>;
 }
+
+/*
+================
+titledQuest
+
+The held quest whose title has this text key.
+================
+*/
+export function titledQuest(
+	quests: readonly QuestRecord[] | undefined,
+	presentation: QuestPresentation | null | undefined,
+	titleKey: string
+): number | undefined {
+	return quests?.find( quest => presentation?.records[quest.refId]?.titleKey === titleKey )?.refId;
+}
+
 export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 	const v = value as {
 		version: number;
@@ -202,6 +220,7 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 		const reward = rewardById[String( id )], hunt = huntsById[String( id )];
 		records[id] = {
 			level,
+			titleKey: c[2]!.trim(),
 			title: v.textEntries[c[2]!.trim()] ?? "",
 			rewardTitle: v.textEntries[c[3]!.trim()] ?? "",
 			rewardBody: v.textEntries[c[4]!.trim()] ?? "",

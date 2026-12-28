@@ -150,7 +150,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 					PromptSymbol: row.PromptSymbol, Complete: row.Complete,
 					AcceptResponseSymbol: row.AcceptResponseSymbol, DenyResponseSymbol: row.DenyResponseSymbol,
 					Pages: pages, Branches: branches, Informational: row.Informational, SideTalk: row.SideTalk,
-					AcceptRowSymbol: row.AcceptRowSymbol,
+					AcceptRowSymbol: row.AcceptRowSymbol, Reward: row.Reward,
 				})
 			}
 			if resuscitation {
