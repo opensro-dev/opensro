@@ -7676,12 +7676,15 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			const accepts = ( prefix: string ) =>
+			const named = "id" in event && typeof event.id === "string" ? event.id : null;
+			// All of one box's prefixes go into one call: a kind it does not show
+			// now is never covered, so asked alone it would let a hidden box's keys in.
+			const accepts = ( ...prefixes: readonly string[] ) =>
 				!flexible ||
 				event.kind === "key" &&
 					(event.code === "Escape" || event.code === "Enter" || event.code === "NumpadEnter") &&
-					!gameWindows.covered( prefix ) ||
-				"id" in event && typeof event.id === "string" && event.id.startsWith( prefix );
+					!prefixes.some( prefix => gameWindows.covered( prefix ) ) ||
+				named !== null && prefixes.some( prefix => named.startsWith( prefix ) );
 			// The Item Mall mannequin's drag and wheel (mall-doll.ts) only ever name
 			// its region, which a dialog drawn over it hides from both.
 			if ( mallDoll.event( event, controls ) ) {
@@ -8197,7 +8200,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				(guildManagerHud.question() || guildManagerHud.field() || guildManagerHud.vote()) &&
-				(GUILD_MANAGER_CONTROLS.some( accepts ) || event.kind === "scroll")
+				(accepts( ...GUILD_MANAGER_CONTROLS ) || event.kind === "scroll")
 			) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
@@ -8963,7 +8966,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			const inFront = ( prefix: string ) => gameWindows.inFront( controls, prefix );
 			if (
-				(accepts( "party-form-" ) || accepts( "party-answer:" )) &&
+				accepts( "party-form-", "party-answer:" ) &&
 				partyForm.modalInput( event, composing, inFront )
 			) {
 				dirty = true;

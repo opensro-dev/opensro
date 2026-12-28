@@ -6,7 +6,8 @@ guild-master-transfer.test.mjs - choosing the new guild master
 The guild manager lists the members. The list scrolls by its arrows and its
 thumb, a click chooses a member, and a confirmed choice is sent. The same
 must hold when windows can be moved, as they always can on a phone: there a
-box in front sees only the clicks on its own controls.
+box in front sees only the clicks on its own controls. Enter and Escape name
+no control, so they go to the box in front alone.
 
 ===========================================================================
 */
@@ -19,7 +20,7 @@ const { emptySocial } = await import( "../../src/engine/foundation/gameplay/soci
 
 const GUILD_MANAGER = 23, GUILD_CAPABILITY = 0x4000, SELF = 5, FIRST = 20, MEMBERS = 12, SHOWN = 7;
 const ROW = "guild-transfer-member:";
-const MASTER_GRADE = 0, MEMBER_GRADE = 10;
+const MASTER_GRADE = 0, MEMBER_GRADE = 10, GUILD_INVITATION = 1;
 
 const member = ( id, name, grade ) => ({
 	id,
@@ -82,7 +83,16 @@ function transferList( t, movable ) {
 	controls();
 	click( "npc-guild:master-leave" );
 	const firstShown = () => Number( defined( controls().find( c => c.id.startsWith( ROW ) ) ).id.slice( ROW.length ) );
-	return { ui: f.ui, sent, controls, click, firstShown };
+	const press = code => {
+		f.ui.event( { kind: "key", code } );
+		return controls();
+	};
+	const invite = invitation => {
+		f.state.gameplay = { ...f.state.gameplay, social: { ...f.state.gameplay.social, invitation } };
+		return controls();
+	};
+	const transfers = () => sent.filter( command => command.kind === "guild-master-leave" );
+	return { ui: f.ui, controls, click, press, invite, transfers, firstShown };
 }
 
 for ( const movable of [ false, true ] ) {
@@ -107,10 +117,37 @@ for ( const movable of [ false, true ] ) {
 		assert.equal( refused( picked ), false );
 		// The list's OK opens the question, whose Yes sends the transfer.
 		list.click( "guild-manager-yes" );
-		assert.deepEqual( list.sent.filter( c => c.kind === "guild-master-leave" ), [] );
+		assert.deepEqual( list.transfers(), [] );
 		list.click( "guild-manager-yes" );
-		assert.deepEqual( list.sent.filter( c => c.kind === "guild-master-leave" ), [
+		assert.deepEqual( list.transfers(), [
 			{ kind: "guild-master-leave", gid: GUILD_MANAGER, id: FIRST + 2 }
 		] );
 	});
 }
+
+test("neither key reaches the transfer question behind an invitation", t => {
+	const list = transferList( t, true ), asks = controls => controls.some( c => c.id === "guild-manager-yes" );
+	list.click( ROW + (FIRST + 2) );
+	list.click( "guild-manager-yes" );
+	const covered = list.invite( { type: GUILD_INVITATION, gid: 9 } );
+	assert.ok( covered.some( c => c.id === "invite-accept" ) );
+	assert.ok( asks( covered ) );
+	assert.ok( asks( list.press( "Enter" ) ) );
+	assert.ok( asks( list.press( "Escape" ) ) );
+	assert.deepEqual( list.transfers(), [] );
+	// The invitation is gone: the question takes the keys again.
+	list.invite( null );
+	assert.equal( asks( list.press( "Enter" ) ), false );
+	assert.equal( list.transfers().length, 1 );
+});
+
+test("the visible question is confirmed by Enter and dropped by Escape", t => {
+	for ( const [code, sent] of /** @type {const} */ ([ [ "Enter", 1 ], [ "Escape", 0 ] ]) ) {
+		const list = transferList( t, true );
+		list.click( ROW + (FIRST + 2) );
+		list.click( "guild-manager-yes" );
+		const after = list.press( code );
+		assert.equal( after.some( c => c.id === "guild-manager-yes" ), false, code );
+		assert.equal( list.transfers().length, sent, code );
+	}
+});
