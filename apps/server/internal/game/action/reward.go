@@ -369,7 +369,7 @@ func (rt *Runtime) applyMonsterKillInsideDoor(
 	divisionID string,
 	character *enterworld.Character,
 	exp, skillExp int64,
-	defeatGid uint32,
+	defeated *monster.Instance,
 	plannedDrops []grounditem.Item,
 	pity sealPityDelta,
 	nowMs int64,
@@ -379,11 +379,11 @@ func (rt *Runtime) applyMonsterKillInsideDoor(
 	}
 	if rt.UpdateExperience != nil && (exp != 0 || skillExp != 0) {
 		var progressionChanged bool
-		frames, progressionChanged = rt.UpdateExperience(character, exp, skillExp, defeatGid)
+		frames, progressionChanged = rt.UpdateExperience(character, exp, skillExp, defeated.Gid)
 		changed = progressionChanged
 	}
 	for _, plannedDrop := range plannedDrops {
-		spawned := rt.addRewardGround(divisionID, character, defeatGid, plannedDrop)
+		spawned := rt.addRewardGround(divisionID, character, defeated, plannedDrop)
 		if spawned.Gid == 0 {
 			continue
 		}

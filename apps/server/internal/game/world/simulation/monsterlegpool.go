@@ -142,7 +142,7 @@ legPlanConditional
 One conditional-skill selection the step made (monsterattack.go):
 the spend is recorded, not taken, and lands at commit. A timer
 selection's slot indexes the timer bindings, not the health
-slots, and its spend is the step time it fired at.
+slots, and its spend is the step time it fired or started at.
 ================
 */
 type legPlanConditional struct {
@@ -258,6 +258,23 @@ func (plan *legPlan) recordFollow(follow monsterFollowPlan, mover monster.MoverS
 
 /*
 ================
+legPlan.recordTimerStarts
+
+A started timer lands like a fired one: its record becomes the step time.
+Dropping it would start the timer anew on every planned step, so it would
+never come due.
+================
+*/
+func (plan *legPlan) recordTimerStarts(started [monster.MaxConditionalTimers]uint32, nowMs int64) {
+	for slot, skill := range started {
+		if skill != 0 {
+			plan.conditionals = append(plan.conditionals, legPlanConditional{skill: skill, slot: slot, timer: true, nowMs: nowMs})
+		}
+	}
+}
+
+/*
+================
 legPlan.conditionalUsed
 
 The once-only bits this plan's recorded selections spend, so a
@@ -279,9 +296,9 @@ func (plan *legPlan) conditionalUsed() uint32 {
 ================
 legPlan.conditionalTimerMarks
 
-The timer fires this plan recorded, as the marks a repeated probe
-masks with: each fired slot at the step time it fired. Plans that
-recorded no timer fire have none.
+The timer fires and starts this plan recorded, as the marks a repeated
+probe masks with: each slot at its step time. Plans that recorded none
+have none.
 ================
 */
 func (plan *legPlan) conditionalTimerMarks() *conditionalTimerMarks {

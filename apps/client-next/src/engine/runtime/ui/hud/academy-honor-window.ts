@@ -15,7 +15,7 @@ import { nativeImage, nativeImageFile } from "@/engine/foundation/assets/native-
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import type { UiRect } from "@/engine/contracts/ui";
-import type { AuthoredArtPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 // The authored controls: Confirm, the spin control and the first of the ten
 // row holders (30 to 39, 0x1E..0x27).
@@ -30,28 +30,6 @@ const HEAD_NODES = [ 20, 21, 22, 23, 24 ] as const;
 // A row's authored cells.
 const BADGE_CELL = 2, ROW_CELLS = [ 1, BADGE_CELL, 3, 4, 5, 6 ] as const;
 const ROOT = "Media/";
-
-/*
-================
-AcademyHonorPaint
-
-The frame primitives ui.ts lends this window.
-================
-*/
-export interface AcademyHonorPaint extends AuthoredArtPaint {
-	nativeSpin(
-		frame: UiAuthoredFrame,
-		spec: {
-			node: AuthoredControl;
-			px: number;
-			py: number;
-			previous: string;
-			next: string;
-			page: number;
-			pages: number;
-		}
-	): void;
-}
 
 /*
 ================
@@ -115,7 +93,7 @@ draws its com_bar01_ bar, filled or not.
 */
 function drawRow(
 	frame: UiAuthoredFrame,
-	draw: AcademyHonorPaint,
+	draw: AuthoredControlPaint,
 	slot: { holder: AuthoredControl; layout: AuthoredLayout; ox: number; oy: number; row: AcademyHonorRowText | null; }
 ) {
 	const r = authoredRect( slot.holder, slot.ox, slot.oy ), [ox, oy] = r, row = slot.row;
@@ -140,7 +118,7 @@ function drawRow(
 drawAcademyHonorWindow
 ================
 */
-export function drawAcademyHonorWindow( frame: UiAuthoredFrame, draw: AcademyHonorPaint, view: AcademyHonorView ) {
+export function drawAcademyHonorWindow( frame: UiAuthoredFrame, draw: AuthoredControlPaint, view: AcademyHonorView ) {
 	const layout = frame.hud?.windows.ifapprenticeshiphonorranking,
 		rowLayout = frame.hud?.windows.ifapprenticeshiphonorslot;
 	const root = frame.hud?.root.GDR_APPRENTICESHIP_HONOR_RANK;

@@ -33,6 +33,7 @@ test(
 					assets = createAssets(),
 					renderer = createRenderer( canvas, createPresentationRandom( 1 ) ),
 					world = createWorldStream( assets, renderer, location.origin );
+				assets.textureFeatures( await renderer.textureFeatures() );
 				const pose = { regionId: 0x60a8, x: 950, y: -40, z: 530, angle: 0 },
 					camera = { yaw: 0, pitch: Math.PI / 18, distance: 40 };
 				const deadline = performance.now() + 90000;

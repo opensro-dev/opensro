@@ -12,6 +12,7 @@ with the weapon and the kind.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { OFF } from "../helpers/experimental-off.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
 /*
@@ -85,6 +86,45 @@ test("a picked race then kind sends the scroll's use with the weapon and the kin
 			command: { kind: "item-use", slot: 13, targetSlot: 14, weaponKind: 13 }
 		} ] );
 		assert.equal( f.ui.cursor(), null );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("movable windows take the picked kind too", () => {
+	const f = weaponSwitchFixture();
+	try {
+		f.ui.event( { kind: "experimental-preferences", value: { ...OFF, flexibleGameWindows: true } } );
+		f.settle();
+		f.ui.event( { kind: "right-activate", id: "slot:13" } );
+		f.settle();
+		f.ui.event( { kind: "activate", id: "slot:14" } );
+		f.settle();
+		f.ui.event( { kind: "activate", id: "weapon-switch-race:1" } );
+		f.settle();
+		f.ui.event( { kind: "activate", id: "weapon-switch:13" } );
+		assert.deepEqual( f.sent.map( row => row.command?.weaponKind ), [ 13 ] );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("the nine kinds and Back fit a low phone screen", () => {
+	const f = weaponSwitchFixture();
+	try {
+		f.state.width = 568;
+		f.state.height = 320;
+		f.settle();
+		f.ui.event( { kind: "right-activate", id: "slot:13" } );
+		f.settle();
+		f.ui.event( { kind: "activate", id: "slot:14" } );
+		f.settle();
+		f.ui.event( { kind: "activate", id: "weapon-switch-race:1" } );
+		const rows = f.settle().controls.filter( row => row.id.startsWith( "weapon-switch" ) );
+		assert.equal( rows.length, 10 );
+		for ( const { rect: [x, y, width, height] } of rows ) {
+			assert.ok( x >= 0 && y >= 0 && x + width <= 568 && y + height <= 320 );
+		}
 	} finally {
 		f.dispose();
 	}

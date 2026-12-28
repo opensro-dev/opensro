@@ -36,6 +36,24 @@ export interface FitUiGroupOptions {
 	// fits the bounds: the caller places fitted groups itself, and a window
 	// the player dragged must not snap back to the bounds' center.
 	readonly leaveWhenFits?: boolean;
+	// Keep the group at the left of the bounds instead of centred on its old place.
+	readonly alignLeft?: boolean;
+}
+
+/*
+================
+fittedText
+
+What a text control's editor needs to keep its letters under the drawn ones:
+the size they are drawn at and its insets in the same space.
+================
+*/
+function fittedText( control: UiControl, scale: number ): Partial<UiControl> {
+	if ( control.kind !== "text" && control.kind !== "password" ) return {};
+	const textScale = (control.textScale ?? 1) * scale;
+	if ( !control.textInsets ) return { textScale };
+	const [left, top, right, bottom] = control.textInsets;
+	return { textScale, textInsets: [ left * scale, top * scale, right * scale, bottom * scale ] };
 }
 
 /*
@@ -95,7 +113,9 @@ export function fitUiGroup(
 	);
 	const x = Math.max(
 		bounds[0],
-		Math.min( (left + right) / 2 - (right - left) * scale / 2, bounds[0] + bounds[2] - (right - left) * scale )
+		options.alignLeft ?
+			bounds[0] :
+			Math.min( (left + right) / 2 - (right - left) * scale / 2, bounds[0] + bounds[2] - (right - left) * scale )
 	);
 	const y = Math.max(
 		bounds[1],
@@ -151,7 +171,12 @@ export function fitUiGroup(
 	for ( let i = firstControl; i < controls.length; i++ ) {
 		const c = controls[i]!;
 		// The hit area is in the same space as the rect, so it fits with it.
-		controls[i] = { ...c, rect: transform( c.rect ), ...(c.hitRect ? { hitRect: transform( c.hitRect ) } : {}) };
+		controls[i] = {
+			...c,
+			rect: transform( c.rect ),
+			...(c.hitRect ? { hitRect: transform( c.hitRect ) } : {}),
+			...fittedText( c, scale )
+		};
 	}
 	const blocks = options.blocks;
 	if ( blocks ) {

@@ -387,7 +387,7 @@ func (rt *Runtime) crowBroodJudge(key petOwnerKey, state *petSession, now int64)
 		// tick that could actually retire a brood pet.
 		if petCount > 0 {
 			valid = source != nil && rt.petExpansionAllowed(live, source) && source.Summoned && source.CurrentHP > 0 &&
-				enterworld.CharacterAlive(live) && !rt.inTown(key.division, live)
+				enterworld.CharacterAlive(live) && !rt.inTownAt(key.division, live, now)
 		}
 	}
 	guard.Release()
@@ -520,7 +520,7 @@ func (rt *Runtime) advanceCrowBroodSession(key petOwnerKey, state *petSession, n
 	valid := false
 	if snapshot != nil {
 		source := crowBroodSource(snapshot, key.gid)
-		valid = source != nil && rt.petExpansionAllowed(snapshot, source) && source.Summoned && source.CurrentHP > 0 && enterworld.CharacterAlive(snapshot) && !rt.inTown(key.division, snapshot)
+		valid = source != nil && rt.petExpansionAllowed(snapshot, source) && source.Summoned && source.CurrentHP > 0 && enterworld.CharacterAlive(snapshot) && !rt.inTownAt(key.division, snapshot, now)
 	}
 	var output []wire.Frame
 	reuse := rt.crowBroodRecharge(key, state, now)

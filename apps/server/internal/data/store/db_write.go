@@ -204,6 +204,7 @@ func (w *characterRowTx) Commit() error {
 	for key := range w.deleted {
 		delete(w.store.committedDigests, key)
 		delete(w.store.committedRows, key)
+		w.store.bags.forget(key)
 	}
 	for key, digest := range w.written {
 		w.store.committedDigests[key] = digest

@@ -1,14 +1,14 @@
 /*
 ===========================================================================
 
-item-tooltip-spirit.ts - how the Devil's Spirit alchemy items are used
+item-tooltip-spirit.ts - how the Devil's Spirit items are used
 
 Port-only, not native. The shipped descriptions of the Devil's Spirit
 magic stone and of Sabakun's Jewel name what they grant, but not where
 they are used, nor that they can fail and are then gone: a player
 right-clicks the stone in vain, or takes a failed roll for a lost item.
 Two lines after the description say both. The words are port copy
-(port-copy.ts, SPIRIT_ALCHEMY_COPY).
+(port-copy.ts, SPIRIT_ITEM_COPY).
 
 The items are told by their description key: their type words are also
 those of the ordinary luck stones (3/3/11/7) and elixirs (3/3/10/1).
@@ -16,6 +16,11 @@ those of the ordinary luck stones (3/3/11/7) and elixirs (3/3/10/1).
 The stone's chance is the server's NasrunSpiritStoneChance (enterworld/
 nasrunoption.go) and the jewel's fall is alchemy/nasrun.go's; change them
 together. The jewel's chance differs per "+" level, so its line has none.
+
+The Extension Gear's shipped description promises four weeks. Here each
+gear adds seven days, never past 28 days from now (this server's rule,
+nasrun/extension.go; change them together), so the port's words
+stand under the item's own description key and replace the shipped ones.
 
 ===========================================================================
 */
@@ -29,7 +34,9 @@ const FAILURE_KEYS = [
 ] as const;
 
 // Port key -> its English text (port-copy.ts portCopyTables).
-export const SPIRIT_ALCHEMY_COPY = {
+export const SPIRIT_ITEM_COPY = {
+	SN_ITEM_MALL_NASRUN_EXTENSION_TT_DESC:
+		"<sml2>Adds 7 days to the awakening of a Devil's Spirit, up to 28 days from now.<br>Drop it on an awakened Spirit in your bag. Take a worn one off first.</sml2>",
 	UIIT_PORT_SPIRIT_ALCHEMY_USE: "Use it in the alchemy window, on a Devil's Spirit in your bag.",
 	UIIT_PORT_SPIRIT_STONE_FAILURE: "It works 50% of the time. The stone is used up either way.",
 	UIIT_PORT_SPIRIT_JEWEL_FAILURE:

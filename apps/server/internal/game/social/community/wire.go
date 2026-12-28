@@ -263,6 +263,9 @@ func EncodeLetterListB3CD(letters []LetterListEntry) []byte {
 // (LETTER RECEIVED).
 const CommunityEventLetterReceived uint8 = 8
 
+// letterDeleteRefused is the 0xB0CC result of a delete that changed nothing.
+const letterDeleteRefused uint8 = 2
+
 // Letter caps, pinned from the CIFLetterWrite edit controls and the
 // CIFLetter panel count literal.
 const (
@@ -470,6 +473,19 @@ func EncodeLetterReadBodyB3F2(index uint8, body string) []byte {
 // and repopulates the panel.
 func EncodeLetterDeleteAckB0CC(index uint8) []byte {
 	return []byte{0x01, index}
+}
+
+/*
+================
+EncodeLetterDeleteRefusalB0CC
+
+A refused 0x70CC. The native client (client 75CFD0) reads nothing past a
+result other than 1 and keeps its row; the answer tells ours that the two
+lists still agree, so a delete waiting behind this one may name its place.
+================
+*/
+func EncodeLetterDeleteRefusalB0CC() []byte {
+	return []byte{letterDeleteRefused}
 }
 
 // EncodeLetterReceivedEvent3F9A renders the 0x3F9A case-8 body: u8

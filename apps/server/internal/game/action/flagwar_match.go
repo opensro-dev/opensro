@@ -581,7 +581,7 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 			rt.flagWarGrantTrophy(match.division, name, flagWarKillLimit())
 		}
 		for _, name := range mints {
-			rt.flagWarGrantTrophy(match.division, name, earnLimit{})
+			rt.flagWarGrantTrophy(match.division, name, rt.FlagWar.winLimit())
 		}
 		for _, award := range cards {
 			rt.grantFlagWarCards(match.division, award)

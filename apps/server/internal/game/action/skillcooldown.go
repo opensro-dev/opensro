@@ -44,6 +44,11 @@ registerPlayerSkillCooldown
 
 Copy the row only for the existing cooldown-map writer. Other consumers
 must continue to see authored casting, animation and effect lifetimes.
+
+A chain's later stage starts the common action recovery but no reuse. The
+native keeper files reuse by skill ID, so a stage never touches the entry of
+the skill that was pressed. This port files it by family, which the stage
+shares: SKILL_CH_SPEAR_CHAIN_F restarted its 8 seconds on every hit.
 ================
 */
 func (rt *Runtime) registerPlayerSkillCooldown(division string, character *enterworld.Character, skill enterworld.SkillRow, now int64) {
@@ -58,6 +63,9 @@ func (rt *Runtime) registerPlayerSkillCooldown(division string, character *enter
 			percent, _ := stats.Param(actionSpeedParameter)
 			character.SkillActionRecoveryUntilMs = now + int64(skill.ActionRecoveryDurationMs(rt.playerSkillActionPercent(division, character, skill, percent)))
 		}
+	}
+	if skill.LinkedSkillID != 0 {
+		return
 	}
 	skill.CoolTimeMs = rt.playerSkillCooldown(division, character, skill)
 	registerOffensiveCooldown(character, skill, now)

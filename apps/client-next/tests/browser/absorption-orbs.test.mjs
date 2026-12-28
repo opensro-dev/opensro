@@ -23,9 +23,13 @@ test(
 			const result = await page.evaluate( async () => {
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 					{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
+				const { assetRequestBudget } = await import( "/src/engine/foundation/assets/asset-budget.ts" );
 				const assets = createAssets(), canvas = document.createElement( "canvas" );
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas ), output = document.createElement( "canvas" );
+				assets.textureFeatures( await renderer.textureFeatures() );
+				const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+				await effectsReady( renderer );
 				output.width = output.height = 192;
 				const context = output.getContext( "2d" );
 				const rows = [];
@@ -67,7 +71,11 @@ test(
 						]
 					) {
 						const path = "/assets/effects/programs.json#" + encodeURIComponent( "battle/" + name + ".efp" ),
-							request = assets.request( new URL( path, location.origin ).href, 32 << 20, "effect" );
+							request = assets.request(
+								new URL( path, location.origin ).href,
+								assetRequestBudget( "effect" ),
+								"effect"
+							);
 						let decoded;
 						const deadline = performance.now() + 30000;
 						while ( !(decoded = assets.take( request )) ) {

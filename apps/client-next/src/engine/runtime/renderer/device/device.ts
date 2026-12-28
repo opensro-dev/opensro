@@ -24,6 +24,7 @@ import { createParticleQuery } from "./particle-query";
 import { createGpuAnimationResources } from "./animation";
 import { createParticlePresentation } from "./particles";
 import { createGpuTiming } from "./timing";
+import { createFrameQueue } from "./frame-queue";
 import { createGpuWork } from "@/engine/foundation/rendering/gpu-work";
 import { createGpuAllocations } from "@/engine/foundation/rendering/gpu-allocations";
 import { instrumentGpuAllocations } from "./gpu-allocation-meter";
@@ -276,6 +277,8 @@ export function createDevice(
 	// Every owner below hands its released buffers and textures to this queue;
 	// beginFrame/endFrame bracket the span in which a frame may still name them.
 	const retirement = createRetirement();
+	const frameQueue = createFrameQueue();
+	let queueLimited = false;
 	let epoch = 1, recoverable = false;
 	let commands: FrameCommands | null = null, surface: SurfaceCommands | null = null;
 	const generation = epoch;
@@ -708,7 +711,11 @@ export function createDevice(
 			} finally {
 				retirement.close();
 			}
+			if ( queueLimited && device && phase === "running" ) {
+				frameQueue.submitted( device.queue.onSubmittedWorkDone() );
+			}
 		},
+		frameQueueFull: () => queueLimited && frameQueue.full(),
 		/*
 		================
 		bloom
@@ -847,6 +854,7 @@ export function createDevice(
 		================
 		*/
 		experimentalVideo( value ) {
+			queueLimited = value.lowerInputDelay;
 			finishEnabled = value.postProcessing;
 			bloomFloat = value.floatBloom;
 			packStages( stages, value );

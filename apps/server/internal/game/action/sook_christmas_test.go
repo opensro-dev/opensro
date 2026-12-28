@@ -23,6 +23,7 @@ import (
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/clientdata"
@@ -557,6 +558,45 @@ func TestJewelBoxCardsStopAtTheAccountsLimit(t *testing.T) {
 	nowMs += dayMs
 	if cards, _, _ := exchange("main", roomy); cards != jewelBoxCardsDailyLimit {
 		t.Fatalf("next day: %d cards", cards)
+	}
+}
+
+/*
+================
+TestJewelBoxBannerCountsTheDaysEarlierCards
+
+One card in the morning, two at night: the click that reaches the limit
+says both numbers, with and without boxes left, and the line fits the
+client's notice with a bag's most boxes.
+================
+*/
+func TestJewelBoxBannerCountsTheDaysEarlierCards(t *testing.T) {
+	const morning = 1
+	for boxes, want := range map[int64]string{
+		2: "Gacha Cards since 04:00 UTC: 1 before, 2 now (limit 3). Boxes still give other gifts.",
+		6: "Gacha Cards since 04:00 UTC: 1 before, 2 now (limit 3). 4 box(es) kept: click for other gifts.",
+	} {
+		c := testCharacter()
+		c.AccountID = "main"
+		c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(20, boxes)}
+		rt := sookChristmasRuntime(t, c, true)
+		rt.GachaEarnSources = true
+		rt.DropRoll = func() (uint32, error) { return 32767, nil } // the pool's last row, the card
+		rt.earnCaps.add(accountEarnKey(c, earnCapJewelBoxCards), morning)
+		frames, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cards := bagCount(c, gacha.CardCodename); cards != jewelBoxCardsDailyLimit-morning {
+			t.Fatalf("%d boxes gave %d cards", boxes, cards)
+		}
+		line := exchangeBanner(want)
+		if !slices.ContainsFunc(frames, func(f wire.Frame) bool { return bytes.Equal(f.Payload, line.Payload) }) {
+			t.Fatalf("%d boxes: no line %q", boxes, want)
+		}
+	}
+	if longest := fmt.Sprintf(sookChristmasSplitKeptBanner, 1, 2, jewelBoxCardsDailyLimit, 9999); len(longest) > chat.MaxChatNoticeUnits {
+		t.Fatalf("the line is %d characters: %q", len(longest), longest)
 	}
 }
 

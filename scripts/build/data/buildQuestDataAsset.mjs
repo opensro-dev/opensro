@@ -84,10 +84,13 @@ VERSION 6 (quest reward choices, #3920): a selection quest's window
 (the later client's CIFQuestReward) lists the reward row's values and
 the pickable items; the player picks SelectionCnt before claiming.
 Ships as `rewards`, keyed by quest id: {selectionCount, gold, exp,
-skillPoints, skillExp, ap, choices:[{item, refId, count}]}. The data
+skillPoints, skillExp, ap, choices:[{item, refId, count}]}. A quest whose
+row sets IsCheckCountry adds the item's country (0 Chinese, 1 European) to
+a choice only that country may pick. The data
 is the checked-in SQL snapshot the server catalog generator reads
 (scripts/data/quest/sql-rewards-source.json: refqusetreward SelectionCnt
-and refquestrewarditems rows) joined by codename; each choice's refId
+and refquestrewarditems rows; forgotten-world-source.json: the same rows
+of the Forgotten World quests) joined by codename; each choice's refId
 resolves through the itemdata shards (column 1). Additive - format
 version stays 5, as with the seasonal talk merge above.
 
@@ -161,14 +164,10 @@ const guideDataPath = `${TEXTDATA_FOLDER}/gameguidedata.txt`;
 // The checked-in SQL reward snapshot (scripts/data/quest): the same join
 // source the server's compiled-quest generator reads (SelectionCnt and
 // the choice items, VERSION 6 above).
-const sqlRewardsPath = path.join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"data",
-	"quest",
-	"sql-rewards-source.json"
-);
+const questSnapshotRoot = path.join( import.meta.dirname, "..", "..", "data", "quest" );
+const sqlRewardsPath = path.join( questSnapshotRoot, "sql-rewards-source.json" );
+// The Forgotten World quests' snapshot, whose quests carry their own row.
+const forgottenWorldPath = path.join( questSnapshotRoot, "forgotten-world-source.json" );
 // The server's daily-quest table (VERSION 6 addendum above).
 // The marker categories' file (/assets/data/), beside questData.json.
 export const QUEST_MARKER_CATEGORIES_FILE = "questMarkers.json";
@@ -195,6 +194,9 @@ const DAILY_PERIODS = new Set( [ "daily", "weekly", "seasonal" ] );
 const DEFAULT_DAILY_PERIOD = "daily";
 const ITEMDATA_CODENAME_COLUMN = 2;
 const ITEMDATA_NAME_STR_ID_COLUMN = 5;
+// itemdata column 14: 0 Chinese, 1 European, 3 every character.
+const ITEMDATA_COUNTRY_COLUMN = 14;
+const COUNTRY_EVERY = 3;
 
 // The projected source columns, in shipped order (see the contract above).
 const PROJECTED_COLUMNS = [ 1, 3, 5, 6, 8, 9, 10 ];
@@ -271,6 +273,82 @@ export function dailyRewardBlocks( keptQuests, dailyRows ) {
 		};
 	}
 	return blocks;
+}
+
+/*
+================
+rewardChoice
+
+One pickable item. With checksCountry the item of one country names it, and
+the window offers it to that country only, as the server does
+(quest/rewardchoice.go rewardChoiceOffered).
+================
+*/
+function rewardChoice( codename, item, found, name, checksCountry ) {
+	if ( !found ) {
+		throw new Error( `[questdata] selection quest ${codename} choice ${item.item} has no itemdata row` );
+	}
+	if ( !name ) {
+		throw new Error(
+			`[questdata] selection quest ${codename} choice ${item.item} name ${found.nameStrId} has no textdataname row`
+		);
+	}
+	return {
+		item: item.item,
+		refId: found.refId,
+		count: item.count,
+		name,
+		...(checksCountry && found.country !== COUNTRY_EVERY ? { country: found.country } : {}),
+		...(found.icon ? { icon: found.icon } : {})
+	};
+}
+
+/*
+================
+selectionRewardRows
+
+The reward rows of every quest whose reward the player picks, by codename.
+The server refuses a claim without a pick, so a quest missing here could
+never be claimed.
+================
+*/
+export function selectionRewardRows() {
+	const read = ( file ) => Object.entries( JSON.parse( fs.readFileSync( file, "utf8" ) ).quests ?? {} );
+	const rows = [
+		...read( sqlRewardsPath ),
+		...read( forgottenWorldPath ).map( ( [codename, quest] ) => [ codename, quest.reward ] )
+	];
+	return new Map( rows.filter( ( [, row] ) => row?.selectionCount ) );
+}
+
+/*
+================
+selectionRewardBlock
+
+A selection quest's reward block. The window names a choice by its item's
+NameStrID resolved through the textdataname slice.
+================
+*/
+export function selectionRewardBlock( codename, row, itemByCodename, names ) {
+	const items = row.items ?? [];
+	if ( items.some( ( item ) => item.choice !== 0 ) || items.length < 2 || row.selectionCount > items.length ) {
+		throw new Error( `[questdata] selection quest ${codename} picks ${row.selectionCount} of ${items.length}` );
+	}
+	return {
+		selectionCount: row.selectionCount,
+		gold: row.gold ?? 0,
+		exp: row.exp ?? 0,
+		skillPoints: row.skillPoints ?? 0,
+		skillExp: row.skillExp ?? 0,
+		ap: row.ap ?? 0,
+		// The later client's window lists a Job EXP row; no v1.150
+		// reward row grants it (the snapshot has no such column).
+		jobExp: 0,
+		choices: items.map( ( item ) => {
+			const found = itemByCodename.get( item.item );
+			return rewardChoice( codename, item, found, names[found?.nameStrId] ?? "", row.checkCountry );
+		} )
+	};
 }
 
 /*
@@ -379,7 +457,7 @@ export function buildQuestDataAsset() {
 	const rewards = {};
 	const hunts = {};
 	{
-		const sqlQuests = JSON.parse( fs.readFileSync( sqlRewardsPath, "utf8" ) ).quests ?? {};
+		const selectionRows = selectionRewardRows();
 		// The textdataname slice the choice names resolve through (the same
 		// table the helmet merge below reads): key column 1, English column 8.
 		const textDataNameEntries = {};
@@ -391,21 +469,12 @@ export function buildQuestDataAsset() {
 		}
 		let itemByCodename = null;
 		for ( const kept of keptQuests ) {
-			const row = sqlQuests[kept.codename];
-			if ( !row || !row.selectionCount ) {
+			const row = selectionRows.get( kept.codename );
+			if ( !row ) {
 				continue;
 			}
 			if ( !Number.isSafeInteger( kept.id ) || kept.id <= 0 ) {
 				throw new Error( `[questdata] selection quest ${kept.codename} has no quest id` );
-			}
-			const items = row.items ?? [];
-			if (
-				items.some( ( item ) => item.choice !== 0 ) || items.length < 2 ||
-				row.selectionCount > items.length
-			) {
-				throw new Error(
-					`[questdata] selection quest ${kept.codename} picks ${row.selectionCount} of ${items.length}`
-				);
 			}
 			if ( !itemByCodename ) {
 				itemByCodename = new Map();
@@ -433,46 +502,18 @@ export function buildQuestDataAsset() {
 						itemByCodename.set( codename, {
 							refId,
 							nameStrId: cols[ITEMDATA_NAME_STR_ID_COLUMN]?.trim() ?? "",
+							country: Number.parseInt( cols[ITEMDATA_COUNTRY_COLUMN] ?? "", 10 ),
 							...(icon ? { icon } : {})
 						} );
 					}
 				}
 			}
-			const choices = items.map( ( item ) => {
-				const found = itemByCodename.get( item.item );
-				if ( !found ) {
-					throw new Error(
-						`[questdata] selection quest ${kept.codename} choice ${item.item} has no itemdata row`
-					);
-				}
-				// The window names a choice by its NameStrID resolved
-				// through the textdataname slice.
-				const name = textDataNameEntries[found.nameStrId] ?? "";
-				if ( !name ) {
-					throw new Error(
-						`[questdata] selection quest ${kept.codename} choice ${item.item} name ${found.nameStrId} has no textdataname row`
-					);
-				}
-				return {
-					item: item.item,
-					refId: found.refId,
-					count: item.count,
-					name,
-					...(found.icon ? { icon: found.icon } : {})
-				};
-			} );
-			rewards[String( kept.id )] = {
-				selectionCount: row.selectionCount,
-				gold: row.gold ?? 0,
-				exp: row.exp ?? 0,
-				skillPoints: row.skillPoints ?? 0,
-				skillExp: row.skillExp ?? 0,
-				ap: row.ap ?? 0,
-				// The later client's window lists a Job EXP row; no v1.150
-				// reward row grants it (the snapshot has no such column).
-				jobExp: 0,
-				choices
-			};
+			rewards[String( kept.id )] = selectionRewardBlock(
+				kept.codename,
+				row,
+				itemByCodename,
+				textDataNameEntries
+			);
 		}
 		const dailyRows = JSON.parse( fs.readFileSync( dailyQuestTablePath, "utf8" ) ).quests ?? [];
 		Object.assign( rewards, dailyRewardBlocks( keptQuests, dailyRows ) );

@@ -22,6 +22,13 @@ const SHARED_IMAGES = model.resLayoutImages( model.RES_LAYOUT_V1696_IMAGE_ROOT, 
 	"interface/frame_mid_up"
 ] );
 const V1150_ROOT = "/assets/images/Media_extracted/";
+const BUTTON_TYPE = 4;
+const BUTTON_TEXTURE = "interface/button.ddj";
+const BUTTON_BASE = "/assets/images/v1696/interface/button.texture";
+const BUTTON_ID = "test-button";
+const BUTTON_KEY = "1";
+const INTERACTIONS = [ [ "hover", "focus" ], [ "pressed", "press" ] ];
+
 test("v2 underbar decodes and draws at its anchored origin", () => {
 	const layout = model.decodeResLayout( raw, V1696_IMAGES );
 	const v1 = model.decodeResLayout( {
@@ -247,6 +254,29 @@ function singleControlLayout( type, fields ) {
 		controls: [ root, child ]
 	}, V1696_IMAGES );
 }
+
+test("a button stays admitted while its focus or press image loads", () => {
+	const window = createResLayoutWindow( singleControlLayout( BUTTON_TYPE, { texture: BUTTON_TEXTURE } ) );
+	window.setId( BUTTON_KEY, BUTTON_ID );
+	for ( const [state, face] of INTERACTIONS ) {
+		const path = `/assets/images/v1696/interface/button_${face}.texture`;
+		const { frame } = fixtureFrame();
+		frame.contentImages = new Set();
+		frame[state] = BUTTON_ID;
+		frame.resources.has = image => image !== path;
+		window.draw( frame, 0, 0 );
+		assert.ok( frame.paths.includes( path ) );
+		assert.ok( frame.contentImages.has( path ) );
+		assert.ok( !frame.contentImages.has( BUTTON_BASE ) );
+		assert.ok( frame.quads.some( q => q.texture === BUTTON_BASE ) );
+		assert.ok( frame.controls.some( c => c.id === BUTTON_ID && !c.disabled ) );
+
+		const ready = fixtureFrame().frame;
+		ready[state] = BUTTON_ID;
+		window.draw( ready, 0, 0 );
+		assert.ok( ready.quads.some( q => q.texture === path ) );
+	}
+});
 
 test("all EXP gauges start empty", () => {
 	const layout = model.decodeResLayout( raw, V1696_IMAGES );

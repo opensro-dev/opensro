@@ -29,7 +29,7 @@ frameTexture
 
 A CIFFrame texture field carries a published part prefix, not a file:
 the prefix is cut from the frame's first part owner URL (the same
-derivation as runtime/ui/ui.ts's MESSAGE_FRAME_TEXTURE).
+derivation as hud/guild-war-dialog.ts's FRAME_TEXTURE).
 ================
 */
 function frameTexture( gamePrefix: string ): string {

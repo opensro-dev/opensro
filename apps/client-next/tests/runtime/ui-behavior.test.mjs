@@ -1482,11 +1482,11 @@ test("a cold System window admits its frame, buttons and input together after th
 		for ( let t = 0; t < 1200; t += 100 ) scene = f.ui.step( f.state, t ) ?? scene;
 		f.ui.event( { kind: "key", code: "Escape" } );
 		scene = f.ui.step( f.state, 1300 ) ?? scene;
-		assert.ok( !scene.controls.some( c => c.id === "system-drag" || c.id === "open-window:Option" ) );
+		assert.ok( !scene.controls.some( c => c.id === "window-drag:System" || c.id === "open-window:Option" ) );
 		assert.ok( !f.hasText( "Restart" ) );
 		blocked = false;
 		for ( let t = 1400; t < 1800; t += 100 ) scene = f.ui.step( f.state, t ) ?? scene;
-		assert.ok( scene.controls.some( c => c.id === "system-drag" ) );
+		assert.ok( scene.controls.some( c => c.id === "window-drag:System" ) );
 		assert.equal(
 			scene.controls.filter( c =>
 				[ "open-window:Option", "open-window:Game Guide", "system-restart", "system-exit" ].includes( c.id )
@@ -2275,6 +2275,69 @@ test("an answered notice dialog sends its button's chat command and closes", () 
 	}
 });
 
+// The widest names, over the widest boxes that open over the world.
+const WIDEST_NAME = "WWWWWWWWWWWW";
+// A line wider than its box makes the box shrink by up to this much more.
+const LINE_OVER_BOX = .95;
+/** @type {[number, number][]} */
+const WORLD_SCREENS = [ [ 1024, 768 ], [ 360, 640 ], [ 320, 568 ], [ 195, 422 ] ];
+const WORLD_BOXES = [
+	{
+		game: { friends: { prompt: { jid: 1, serial: 2, name: WIDEST_NAME } } },
+		invitation: null,
+		answers: [ "friend-accept", "friend-refuse" ],
+		width: 360
+	},
+	{
+		game: { friends: { conclusion: WIDEST_NAME } },
+		invitation: null,
+		answers: [ "friend-conclusion-confirm" ],
+		width: 360
+	},
+	{ game: {}, invitation: { type: 6, gid: 9 }, answers: [ "invite-accept", "invite-refuse" ], width: 470 }
+];
+
+/*
+================
+openWorldBox
+
+The box's art and text, and its answers, on a screen of this size.
+================
+*/
+function openWorldBox( t, { game, invitation, answers }, [width, height] ) {
+	const f = uiFixture();
+	t.after( () => f.dispose() );
+	Object.assign( f.state, { width, height } );
+	const inviter = { ...f.state.entities[0], gid: 9, kind: "player", name: WIDEST_NAME, guildName: WIDEST_NAME };
+	f.state.entities.push( inviter );
+	for ( let now = 0; now < 1000; now += 100 ) f.ui.step( f.state, now );
+	f.ui.event( { kind: "activate", id: "mall-notice-close" } );
+	const social = { invitation, localName: WIDEST_NAME, members: [] };
+	f.state.gameplay = { ...f.state.gameplay, ...game, social };
+	const shown = f.ui.step( { ...f.state }, 1100 );
+	const quads = defined( f.scenes.at( -1 ) ).quads;
+	const box = quads.slice( quads.findIndex( q => q.texture.includes( "msgbox2" ) ) );
+	return { box, buttons: answers.map( id => defined( shown?.controls.find( c => c.id === id ) ) ) };
+}
+
+for ( const size of WORLD_SCREENS ) {
+	test(`a box over the world fits a screen of ${size.join( " x " )}, names and answers with it`, t => {
+		for ( const world of WORLD_BOXES ) {
+			const { box, buttons } = openWorldBox( t, world, size ), scale = Math.min( 1, size[0] / world.width );
+			for ( const { rect: [x, y, w, h] } of [ ...box, ...buttons ] ) {
+				assert.ok( x >= -.01 && y >= -.01, `${world.answers[0]} starts at ${x}, ${y}` );
+				assert.ok( x + w <= size[0] + .01 && y + h <= size[1] + .01, `${world.answers[0]} ends at ${x + w}` );
+			}
+			for ( const { rect } of buttons ) {
+				assert.ok(
+					rect[2] >= 76 * scale * LINE_OVER_BOX && rect[2] <= 76,
+					`${world.answers[0]} is ${rect[2]} wide`
+				);
+			}
+		}
+	});
+}
+
 test("the friend-conclusion box formats the two-name line and leaves the acceptance plain", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );
 	try {
@@ -2481,14 +2544,44 @@ test("modal admission retires a captured System title drag before its handler ru
 		for ( let t = 0; t < 1000; t += 100 ) f.ui.step( f.state, t );
 		f.ui.event( { kind: "key", code: "Escape" } );
 		let scene = f.ui.step( { ...f.state }, 1100 );
-		const start = scene.controls.find( c => c.id === "system-drag" ).rect;
+		const start = scene.controls.find( c => c.id === "window-drag:System" ).rect;
 		const modal = { ...f.state, gameplay: { ...f.state.gameplay, social: { invitation: { type: 1, gid: 1 } } } };
 		f.ui.step( modal, 1200 );
-		f.ui.event( { kind: "drag", id: "system-drag", dx: 100, dy: 100 } );
+		f.ui.event( { kind: "drag", id: "window-drag:System", dx: 100, dy: 100 } );
 		scene = f.ui.step( f.state, 1300 );
-		assert.deepEqual( scene.controls.find( c => c.id === "system-drag" ).rect, start );
+		assert.deepEqual( scene.controls.find( c => c.id === "window-drag:System" ).rect, start );
 	} finally {
 		f.dispose();
+	}
+});
+
+test("a drag still captured when its window closes does not move it", () => {
+	for ( const panel of [ "System", "Party Matching" ] ) {
+		const f = uiFixture(), id = "window-drag:" + panel;
+		const open = { kind: "activate", id: "open-window:" + panel };
+		let now = 0, scene;
+		const settle = () => {
+			for ( let i = 0; i < 12; i++ ) scene = f.ui.step( f.state, now += 100 ) ?? scene;
+			return scene.controls.find( c => c.id === id )?.rect;
+		};
+		try {
+			settle();
+			f.ui.event( open );
+			const start = settle();
+			f.ui.event( { kind: "drag", id, dx: 24, dy: 18 } );
+			const placed = settle();
+			assert.deepEqual( placed, [ start[0] + 24, start[1] + 18, start[2], start[3] ], panel );
+			// Escape closes the window; its title is still published until the next step.
+			f.ui.event( { kind: "key", code: "Escape" } );
+			f.ui.event( { kind: "drag", id, dx: 60, dy: 40 } );
+			assert.equal( settle(), undefined, panel );
+			f.ui.event( open );
+			assert.deepEqual( settle(), placed, panel );
+			f.ui.event( { kind: "drag", id, dx: 5, dy: 0 } );
+			assert.equal( settle()[0], placed[0] + 5, panel + " drags again once drawn" );
+		} finally {
+			f.dispose();
+		}
 	}
 });
 
@@ -2499,17 +2592,17 @@ test("System menu render clamps a stored corner back on screen when the viewport
 		f.ui.event( { kind: "key", code: "Escape" } );
 		let scene = f.ui.step( f.state, 1100 );
 		// Park the menu in the bottom-right corner of the 1600x900 viewport.
-		f.ui.event( { kind: "drag", id: "system-drag", dx: 5000, dy: 5000 } );
+		f.ui.event( { kind: "drag", id: "window-drag:System", dx: 5000, dy: 5000 } );
 		scene = f.ui.step( f.state, 1200 );
 		assert.deepEqual(
-			scene.controls.find( c => c.id === "system-drag" ).rect,
+			scene.controls.find( c => c.id === "window-drag:System" ).rect,
 			[ 1600 - 214 + 10, 900 - SYSTEM_MENU_HEIGHT, 193, 34 ]
 		);
 		// Shrink the window: the stored corner is outside the new viewport, so
 		// the render clamps it back instead of stranding the menu off screen.
 		scene = f.ui.step( { ...f.state, width: 800, height: 600 }, 1300 );
 		assert.deepEqual(
-			scene.controls.find( c => c.id === "system-drag" ).rect,
+			scene.controls.find( c => c.id === "window-drag:System" ).rect,
 			[ 800 - 214 + 10, 600 - SYSTEM_MENU_HEIGHT, 193, 34 ]
 		);
 	} finally {
@@ -4691,7 +4784,12 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 					a,
 					b
 				) => a - b ),
-			[ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50 ]
+			[
+				...[ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 ],
+				...[ 41, 42, 43, 44, 45, 46, 47, 48, 49, 50 ],
+				// The Click bar, on by default.
+				...[ 121, 122, 123, 124, 125, 126, 127, 128, 129, 130 ]
+			]
 		);
 		const first = defined( output ).controls.find( c => c.id === "hotbar:41" ),
 			last = defined( output ).controls.find( c => c.id === "hotbar:50" );
@@ -4728,8 +4826,7 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 		assert.equal( commands.length, 0 );
 		click( "ext-open" );
 		assert.equal(
-			defined( output ).controls.filter( c => c.id.startsWith( "hotbar:" ) && Number( c.id.slice( 7 ) ) >= 41 )
-				.length,
+			defined( output ).controls.filter( c => /^hotbar:(4[1-9]|50)$/.test( c.id ) ).length,
 			0
 		);
 		click( "ext-open" );
@@ -5291,7 +5388,22 @@ test("GPU merchant menu branches retain all tabs, sparse pages and native purcha
 		click( "shop-tab:4" );
 		click( "shop-tab:5" );
 		assert.ok( !defined( semantics ).controls.some( c => c.id === "shop-offer:5" ) );
-		click( "shop-next" );
+		f.ui.event( { kind: "activate", id: "shop-next" } );
+		f.ui.event( { kind: "activate", id: "shop-next" } );
+		semantics = f.ui.step( f.state, now++ ) ?? semantics;
+		// The number between the arrows never passes the last page.
+		const arrow = id => defined( defined( semantics ).controls.find( c => c.id === id ) ).rect;
+		const left = arrow( "shop-prev" ), right = arrow( "shop-next" ), face = fontAtlas.fonts["0"];
+		const drawn = defined( f.scenes.at( -1 ) ).quads.filter( q =>
+			q.texture === fontAtlas.image && q.rect[0] >= left[0] + left[2] && q.rect[0] < right[0] &&
+			q.rect[1] >= left[1] - left[3] && q.rect[1] < left[1] + left[3]
+		).map( q => q.uv.slice( 0, 2 ).join( "," ) );
+		const digit = value => {
+			const glyph = face.glyphs[value.codePointAt( 0 )];
+			return [ glyph.x / fontAtlas.atlasWidth, glyph.y / fontAtlas.atlasHeight ].join( "," );
+		};
+		assert.ok( drawn.includes( digit( "2" ) ), "the arrows show the last page" );
+		assert.ok( !drawn.includes( digit( "3" ) ), "two quick clicks draw no page past it" );
 		click( "shop-offer:5" );
 		click( "shop-trade" );
 		assert.deepEqual( sent.at( -1 ), { kind: "shop-buy", tab: 5, slot: 31, quantity: 1 } );
@@ -6049,6 +6161,47 @@ test("open game options rebase acknowledged settings without reverting untouched
 		assert.equal( saved.length, 1, "cancel never saves Reset values" );
 	} finally {
 		f.dispose();
+	}
+});
+
+test("both Game option lists scroll to their last checkbox", async () => {
+	const { gameOptionRows } = await load( "src/engine/foundation/gameplay/game-options.ts" );
+	const rows = gameOptionRows(), wanted = rows.map( ( [key] ) => "option-toggle:" + key );
+	// By the arrows, the wheel over a row, and the thumb.
+	const ways = {
+		arrow: ( f, list ) => f.ui.event( { kind: "activate", id: list.arrow } ),
+		wheel: ( f, list ) => f.ui.event( { kind: "scroll", x: list.x, y: list.y, delta: 1 } ),
+		thumb: ( f, list ) => f.ui.event( { kind: "drag", id: list.thumb, dx: 0, dy: 20 } )
+	};
+	for ( const [way, move] of Object.entries( ways ) ) {
+		const f = uiFixture(), seen = new Set();
+		let time = 0, controls = f.ui.step( f.state, time ).controls;
+		const draw = () => {
+			controls = f.ui.step( f.state, time += 100 )?.controls ?? controls;
+		};
+		try {
+			f.ui.event( { kind: "activate", id: "open-window:Option" } );
+			f.ui.event( { kind: "activate", id: "option-tab:4" } );
+			draw();
+			for ( const group of [ 0, 1 ] ) {
+				for ( let step = 0; step < rows.length; step++ ) {
+					for ( const control of controls ) seen.add( control.id );
+					const box = controls.find( c =>
+						rows.some( r => r[4] === group && c.id === "option-toggle:" + r[0] )
+					);
+					move( f, {
+						arrow: "option-scroll:" + group + ":1",
+						thumb: "option-scroll:" + group + "-thumb",
+						x: box.rect[0] + 2,
+						y: box.rect[1] + 2
+					} );
+					draw();
+				}
+			}
+			assert.deepEqual( wanted.filter( id => !seen.has( id ) ), [], way );
+		} finally {
+			f.dispose();
+		}
 	}
 });
 

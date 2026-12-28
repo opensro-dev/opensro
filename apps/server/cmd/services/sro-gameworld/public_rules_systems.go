@@ -118,6 +118,10 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 		{Flag: action.EnvTradeDelivery, On: action.TradeDeliveryFromEnv() && items.HonorWallet != nil,
 			Native: "Deliveries pay the normal trade proceeds.",
 			Now:    "On profitable foreign deliveries of your own purchases, earn 75% extra gold on the first 10M spent per account per rolling 45 minutes. Every 10M delivered earns 1 wallet Honor. Partial progress carries over."},
+		{Flag: action.EnvTradeTaxProfitOnly, On: action.TradeTaxProfitOnlyFromEnv(),
+			Native: "A fortress tax is taken from the full price of trade goods, both when you buy them and when you sell them in that fortress's town.",
+			Now:    "A fortress tax on trade goods is taken only from the profit of a sale in that fortress's town. Buying trade goods is not taxed. All other shop prices keep the normal tax.",
+			Why:    "Requested because a 20% tax on the full price was more than a short trade run earns; the original returns with one setting."},
 		{Flag: action.EnvTradeTiers, On: action.TradeTiersFromEnv(),
 			Native: "Every trade good is worth 348 gold, a caravan's stars count its goods against the trader's level, and every route pays its listed price.",
 			Now: fmt.Sprintf("Trade goods are worth %d times as much (%s for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are %d times larger too. ", enterworld.TradeGoodsPriceFactor, groupedGold(348*enterworld.TradeGoodsPriceFactor), enterworld.TradeGoodsPriceFactor) +
@@ -240,6 +244,11 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 				"The daily allowance restarts with the new ticket. A weaker ticket is refused and not used up: one with a lower bonus of a kind both tickets have, " +
 				"with fewer hours a day, or with the same hours over a shorter period. A skill-only ticket can replace a full one, and the EXP bonus then ends.",
 			Why: "Owner request (#1624): a better premium bought with silk could not be used until a four-week ticket expired."},
+		{Flag: action.EnvStarterPremium, On: action.StarterPremiumFromEnv(),
+			Native: "A new character starts without a premium.",
+			Now: fmt.Sprintf("Every new character starts with Premium Gold Time PLUS already running for %d days, counted from its creation. Characters created before this rule do not receive it.",
+				action.StarterPremiumDays),
+			Why: "Requested by a player, so a new character has time to earn its first Honor points."},
 		{Flag: enterworld.EnvUnicornLikeRudolph, On: enterworld.UnicornLikeRudolphFromEnv(),
 			Native: "The Unicorn summon takes one bag slot each and can be neither sold to a merchant, traded, stored nor dropped.",
 			Now:    "It works like the Rudolph summon: it stacks to 50, sells to merchants at the Rudolph's price, and can be traded, stored and dropped.",
@@ -308,7 +317,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
 		{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 			Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
-			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier pays its listed items once per month per account.",
+			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier can pay its listed items once per month per account.",
 			Why:    "Owner ask (#3255), so regular play has a monthly goal of its own."},
 		{Flag: action.EnvAttendanceAuto, On: action.AttendanceFromEnv() && action.AttendanceAutoFromEnv(),
 			Native: "There is no attendance calendar.",
@@ -417,8 +426,8 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Play even in a quiet hour. No trophies or Gacha Cards in practice."},
 		{Flag: action.EnvFlagWarAI, On: flagWar.AI, Native: "Only registered players take part.", Now: "After players split evenly, AI fills both teams to eight. Invite AI teammates to your party.", Why: "Smaller groups can play a full match."},
 		{Flag: action.EnvFlagWarKillTrophies, On: flagWar.KillTrophies, Native: "The carrier's killer earns a trophy within nine levels.", Now: "Each opposing human pays one kill trophy per match to the first opponent within nine levels who kills them. Up to eight per account per day, resetting at 04:00 UTC. Bot kills never pay.", Why: "Reward combat while preventing trophy farming from bots."},
-		{Flag: action.EnvFlagWarTrophyExchange, On: flagWar.TrophyExchange, Native: "So-Ok does not exchange CTF trophies for Jewel Box gifts.", Now: "Exchange each CTF trophy with So-Ok for a random Jewel Box gift. Trophies and Jewel Boxes share a three-card daily limit per account when earned cards are enabled. Only contributors receive the winning team trophy.", Why: "Give trophies a use throughout the year."},
-		{Flag: action.EnvFlagWarResultCards, On: flagWar.ResultCards && action.GachaEarnSourcesFromEnv(), Native: "A flag capture pays one earned card when event cards are enabled.", Now: "Contributors earn up to three cards for winning and one otherwise, capped at three a day.", Why: "Reward participation without paying idle players."},
+		{Flag: action.EnvFlagWarTrophyExchange, On: flagWar.TrophyExchange, Native: "So-Ok does not exchange CTF trophies for Jewel Box gifts.", Now: "Exchange each CTF trophy with So-Ok for a random Jewel Box gift. Trophies and Jewel Boxes share a three-card daily limit per account when earned cards are enabled. Only contributors receive the winning team trophy, up to eight per account per day, resetting at 04:00 UTC.", Why: "Give trophies a use throughout the year."},
+		{Flag: action.EnvFlagWarResultCards, On: flagWar.ResultCards && action.GachaEarnSourcesFromEnv(), Native: "A flag capture can pay one earned card when event cards are enabled.", Now: "Contributors can earn up to three cards for winning and up to one otherwise, capped at three a day.", Why: "Reward participation without paying idle players."},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
 			Now:    flagWarReadinessNow(flagWar.MinPlayers, eventCalls),
@@ -491,11 +500,11 @@ flagWarCardRule
 ================
 */
 func flagWarCardRule(s action.FlagWarSettings) string {
-	ctf := "A Capture the Flag capture pays one card."
+	ctf := "A Capture the Flag capture can pay one card."
 	if s.ResultCards {
-		ctf = "Capture the Flag contributors earn three cards on a win or one on a draw or loss."
+		ctf = "Capture the Flag contributors can earn up to three cards on a win or one on a draw or loss."
 	}
-	return "A Styria Clash win pays one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes share a daily limit of three cards per account with any enabled CTF trophy exchange. The exchange stops at the third card and keeps your remaining items. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
+	return "A Styria Clash win can pay one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes and any enabled CTF trophy exchange can also award a card, together up to three a day per account: the exchange stops at the third and keeps your other items. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
 }
 
 /*

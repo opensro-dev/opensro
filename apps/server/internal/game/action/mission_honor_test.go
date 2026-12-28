@@ -41,10 +41,15 @@ func TestSnowSlaveKillOnlyAdvancesMission(t *testing.T) {
 
 func winterExchangeStore(t *testing.T, d *doorRuntime) (*Runtime, *honor.Engine) {
 	t.Helper()
+	return winterExchangeStoreCapped(t, d, nil)
+}
+
+func winterExchangeStoreCapped(t *testing.T, d *doorRuntime, caps map[string]int64) (*Runtime, *honor.Engine) {
+	t.Helper()
 	rt := winterMissionRuntime(t, d.character, &memoryWinterStore{})
 	rt.deps.(*enterworld.Deps).UpdateCharacter = d.authority.UpdateCharacter
 	e, err := honor.Open(honor.Deps{Store: d.authority, Division: testDivision, Now: rt.Now, Character: func(id int64) *enterworld.Character { return d.character }},
-		honor.Config{Enabled: true, MinPoints: 1, EvaluationHours: 12, WeekDays: 7, Rewards: map[string]int64{honor.SourceServerMission: 1}})
+		honor.Config{Enabled: true, MinPoints: 1, EvaluationHours: 12, WeekDays: 7, Rewards: map[string]int64{honor.SourceServerMission: 1}, Caps: caps})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +138,80 @@ func TestWinterHonorSurvivesRestartAndBatches(t *testing.T) {
 	ledger, err := d.authority.HonorRecentRewards(testDivision, 0)
 	if err != nil || len(ledger) != 2 || ledger[0].Ref == ledger[1].Ref || ledger[0].WeeklyDelta != 0 || ledger[1].WeeklyDelta != 0 {
 		t.Fatalf("ledger %+v %v", ledger, err)
+	}
+}
+
+/*
+================
+TestWinterExchangeNamesTheReachedLimit
+
+Gifts past the day's honor still trade; the line says why no honor came.
+================
+*/
+func TestWinterExchangeNamesTheReachedLimit(t *testing.T) {
+	seed := testCharacter()
+	seed.MissionInventory = []enterworld.InventoryRow{flakeRow(20, 100)}
+	d := openDoorRuntime(t, t.TempDir(), seed)
+	rt, e := winterExchangeStoreCapped(t, d, map[string]int64{honor.CapTotal: 1})
+	c := d.character
+	c.MissionInventory[0].StackCount = 50
+	for i, line := range []string{
+		"So-ok | +1 Honor to F10 | Balance 1 | 0/50 Snowflakes",
+		"So-ok | Today's Activity Honor limit is reached | 0/50 Snowflakes",
+	} {
+		frames, err := rt.ExchangeChristmasSnowflakes(c, halloweenSoOkCodename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := wire.StatusNotificationFrame(line)
+		if len(frames) < 2 || string(frames[len(frames)-2].Payload) != string(want.Payload) {
+			t.Fatalf("exchange %d: missing the line %q", i, line)
+		}
+		c.MissionInventory = []enterworld.InventoryRow{flakeRow(20, 50)}
+	}
+	if e.Balance(c) != 1 {
+		t.Fatalf("balance %d, want the capped 1", e.Balance(c))
+	}
+}
+
+/*
+================
+TestWinterExchangeNamesTheLimitThatCutIt
+
+One exchange worth two awards with room for one: the line tells both the
+honor that came and the limit that kept the rest.
+================
+*/
+func TestWinterExchangeNamesTheLimitThatCutIt(t *testing.T) {
+	seed := testCharacter()
+	seed.MissionInventory = []enterworld.InventoryRow{flakeRow(20, 100)}
+	d := openDoorRuntime(t, t.TempDir(), seed)
+	rt, e := winterExchangeStoreCapped(t, d, map[string]int64{honor.CapTotal: 1})
+	frames, err := rt.ExchangeChristmasSnowflakes(d.character, halloweenSoOkCodename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const line = "So-ok | +1 Honor to F10, daily limit reached | Balance 1 | 0/50 Snowflakes"
+	want := wire.StatusNotificationFrame(line)
+	if len(frames) < 2 || string(frames[len(frames)-2].Payload) != string(want.Payload) {
+		t.Fatalf("missing the line %q", line)
+	}
+	if e.Balance(d.character) != 1 {
+		t.Fatalf("balance %d, want the capped 1", e.Balance(d.character))
+	}
+}
+
+/*
+================
+TestWinterHonorLineFits
+
+Status lines are cut at 100 characters; a large balance still fits.
+================
+*/
+func TestWinterHonorLineFits(t *testing.T) {
+	line := winterHonorLine(honor.WinterReceipt{Granted: 9999, Balance: 9999999999, Progress: 4, Capped: true})
+	if len(line) > 100 {
+		t.Fatalf("%d characters: %q", len(line), line)
 	}
 }
 

@@ -17,6 +17,7 @@ const {
 	activePickPet,
 	canSellPetBag,
 	canTransferPetBag,
+	cosSlotDropCommand,
 	createPetBagHud,
 	PET_BAG_SELL_ID,
 	PET_BAG_SELL_NO_ID,
@@ -24,6 +25,9 @@ const {
 	PET_BAG_SELL_YES_ID,
 	PET_BAG_TRANSFER_ID
 } = await import( "../../src/engine/runtime/ui/hud/pet-bag-hud.ts" );
+
+// A hired guard's record (cos-command.ts cosClass: the guild class).
+const GUILD_GUARD_BAND = 5;
 
 /**
  * @param {number} slot
@@ -174,7 +178,7 @@ test("createPetBagRun skips refused slots and sells all non-seal items sequentia
 	assert.equal( run.action(), null );
 });
 
-test("createPetBagHud gates pick-pet actions and beside-shop on Experimental petBagActions (off vs on)", () => {
+test("createPetBagHud gates pick-pet actions on Experimental petBagActions (off vs on)", () => {
 	const hud = createPetBagHud();
 	const junk = item( 0, 888 );
 	const sun = item( 1, 999, { nativeFields: { rarity: 2, itemClass: 30 } } );
@@ -192,14 +196,10 @@ test("createPetBagHud gates pick-pet actions and beside-shop on Experimental pet
 	assert.equal( canSellPetBag( record, game ), true );
 	assert.equal( canSellPetBag( pet( [ sun ] ), game ), false );
 
-	// Off (native default): pick-pet activations, beside-shop, and sell modal are all inactive.
+	// Off (native default): pick-pet activations and the sell modal are inactive.
 	assert.deepEqual( hud.activate( PET_BAG_TRANSFER_ID, 500, game, false ), { kind: "none" } );
 	assert.deepEqual( hud.activate( PET_BAG_SELL_ID, 500, game, false ), { kind: "none" } );
 	assert.deepEqual( hud.activate( PET_BAG_SELL_SHOP_ID, 500, game, false ), { kind: "none" } );
-	hud.openBesideShop( 500, false );
-	assert.equal( hud.besideShop(), false );
-	assert.equal( hud.toggleBesideShop( 500, false ), false );
-	assert.equal( hud.activeBesideShopGid( game, false ), 0 );
 	hud.openPetSellConfirm( 500 );
 	assert.equal( hud.modalPrompt( game, false ), null );
 
@@ -210,7 +210,7 @@ test("createPetBagHud gates pick-pet actions and beside-shop on Experimental pet
 	assert.equal( hud.modalPrompt( transportGame, false )?.yes, "cos-allsell-yes" );
 	assert.equal( hud.handleModalInput( { kind: "activate", id: "cos-allsell-no" }, false ).kind, "dirty" );
 
-	// On (Experimental petBagActions enabled): transfer, sell confirmation, and beside-shop all work.
+	// On (Experimental petBagActions enabled): transfer and sell confirmation work.
 	assert.deepEqual( hud.activate( PET_BAG_TRANSFER_ID, 500, game, true ), { kind: "transfer", gid: 500 } );
 	assert.deepEqual( hud.activate( PET_BAG_SELL_SHOP_ID, 500, game, true ), { kind: "handled" } );
 	const prompt = hud.modalPrompt( game, true );
@@ -228,13 +228,66 @@ test("createPetBagHud gates pick-pet actions and beside-shop on Experimental pet
 	assert.deepEqual( hud.activate( PET_BAG_SELL_ID, 500, game, true ), { kind: "handled" } );
 	const yes = hud.handleModalInput( { kind: "activate", id: PET_BAG_SELL_YES_ID }, false );
 	assert.deepEqual( yes, { kind: "pet-sell", gid: 500 } );
+});
 
-	// Beside-shop opens/toggles when enabled, and clears if toggled off.
-	hud.openBesideShop( 500, true );
+/** @param {number} gid @param {number} band @param {boolean} [dead] */
+const companion = ( gid, band, dead = false ) => ({ ...pet( [], band ), gid, dead, hp: dead ? 0 : 100 });
+
+test("any living pet's window stands beside an ordinary shop", () => {
+	const hud = createPetBagHud();
+	/** @type {any} */
+	const game = {
+		target: 42,
+		cosRecords: [ companion( 500, PICK_PET_BAND ), companion( 501, 3 ) ],
+		shop: { npc: 42 }
+	};
+	assert.equal( hud.toggleBesideShop( game, 501 )?.gid, 501 );
+	assert.equal( hud.activeBesideShopGid( game ), 501 );
+	// Another pet's window takes its place; the same pet's closes it.
+	assert.equal( hud.toggleBesideShop( game, 500 )?.gid, 500 );
 	assert.equal( hud.besideShop(), true );
-	assert.equal( hud.activeBesideShopGid( game, true ), 500 );
-	assert.equal( hud.activeBesideShopGid( game, false ), 0 );
+	hud.toggleBesideShop( game, 500 );
 	assert.equal( hud.besideShop(), false );
-	assert.equal( hud.toggleBesideShop( 500, true ), true );
-	assert.equal( hud.toggleBesideShop( 500, true ), false );
+	// A gid that is gone falls back to a pet that is there.
+	assert.equal( hud.toggleBesideShop( game, 999 )?.gid, 500 );
+	// A transport's trade shop shows its cargo there instead.
+	assert.equal( hud.activeBesideShopGid( { ...game, shop: { npc: 42, cosGid: 700 } } ), 0 );
+	assert.equal( hud.besideShop(), false );
+});
+
+test("a dead pet and hired guards have no window beside a shop", () => {
+	const hud = createPetBagHud();
+	/** @type {any} */
+	const game = {
+		cosRecords: [ companion( 500, PICK_PET_BAND, true ), companion( 502, GUILD_GUARD_BAND ) ],
+		shop: { npc: 42 }
+	};
+	assert.equal( hud.toggleBesideShop( game, 500 ), null );
+	assert.equal( hud.toggleBesideShop( game, 502 ), null );
+	hud.openBesideShop( 500 );
+	assert.equal( hud.activeBesideShopGid( game ), 0 );
+});
+
+test("an item dragged out of a pet's bag moves, or is refused by an ordinary shop", () => {
+	const potion = item( 3, 888, { quantity: 7 } );
+	assert.deepEqual( cosSlotDropCommand( 500, potion, "slot:20" ), {
+		kind: "cos-transfer",
+		gid: 500,
+		toCos: false,
+		source: 3,
+		destination: 20
+	} );
+	assert.deepEqual( cosSlotDropCommand( 500, potion, "cos-slot:5" ), {
+		kind: "cos-inventory-move",
+		gid: 500,
+		source: 3,
+		destination: 5,
+		quantity: 7
+	} );
+	assert.equal( cosSlotDropCommand( 500, potion, "cos-slot:3" ), null );
+	assert.equal( cosSlotDropCommand( 500, potion, "chat-text" ), null );
+	assert.deepEqual( cosSlotDropCommand( 500, potion, "shop-item:0" ), {
+		kind: "local-notice",
+		notice: { key: "UIIT_MSG_COSPETERR_CANT_TRADE_SHOP", value: 0 }
+	} );
 });

@@ -10,6 +10,7 @@ tail after their owner resets the position on arrival.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { UiEvent, UiRect } from "@/engine/contracts/ui";
 
 /*
@@ -19,6 +20,7 @@ createMessageScroll
 */
 export function createMessageScroll( id: string, anchor: "tail" | "head" = "tail" ) {
 	let position = 0, range = 0, travel = 0, bounds: UiRect = [ 0, 0, 0, 0 ];
+	const ids = verticalScrollIds( id );
 	const clamp = ( value: number ) => Math.max( 0, Math.min( range, value ) );
 	return {
 		/*
@@ -62,11 +64,11 @@ export function createMessageScroll( id: string, anchor: "tail" | "head" = "tail
 		================
 		*/
 		event( event: UiEvent ) {
-			if ( event.kind === "activate" && (event.id === id + "-up" || event.id === id + "-down") ) {
-				position = clamp( Math.round( position ) + (event.id === id + "-up" ? 1 : -1) );
+			if ( event.kind === "activate" && (event.id === ids.up || event.id === ids.down) ) {
+				position = clamp( Math.round( position ) + (event.id === ids.up ? 1 : -1) );
 				return true;
 			}
-			if ( event.kind === "drag" && event.id === id + "-thumb" ) {
+			if ( event.kind === "drag" && event.id === ids.thumb ) {
 				if ( travel > 0 ) position = clamp( position - event.dy * range / travel );
 				return true;
 			}

@@ -462,7 +462,9 @@ func (rt *Runtime) fortressProductionCollect(division string, c *enterworld.Char
 	if code != 0 {
 		return fortressRefusal(request.Action, code)
 	}
-	frames := []wire.Frame{{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodePickupItemResult(item.Slot, item.Body())}}
+	// The client may never have been told of the product.
+	frames := append(rt.itemReferenceFrames([]inventory.Item{item}),
+		wire.Frame{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodePickupItemResult(item.Slot, item.Body())})
 	if rt.UpdateQuestInventory != nil {
 		quest, _ := rt.UpdateQuestInventory(c)
 		frames = append(frames, quest...)

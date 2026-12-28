@@ -24,8 +24,8 @@ import (
 // probe runs on the step clock nowMs. No RNG.
 // No active archive scan: caller names the live actor it is deciding for.
 func (s *MonsterState) SelectConditionalSkill(division string, gid uint32, nowMs int64) (uint32, bool) {
-	skill, _, _, selected := s.selectConditionalSkill(division, gid, conditionalProbe{nowMs: nowMs, consume: true})
-	return skill, selected
+	choice := s.selectConditionalSkill(division, gid, conditionalProbe{nowMs: nowMs, consume: true})
+	return choice.skill, choice.selected
 }
 
 /*
@@ -55,6 +55,24 @@ type conditionalTimerMarks struct {
 
 /*
 ================
+conditionalChoice
+
+One probe's answer. The slot indexes the health slots, or the timer
+bindings when timer is set. started names the skill of every timer the
+probe started, by timer slot (0 = none): a probe that does not consume
+leaves it to its caller to land them.
+================
+*/
+type conditionalChoice struct {
+	skill    uint32
+	slot     int
+	timer    bool
+	selected bool
+	started  [monster.MaxConditionalTimers]uint32
+}
+
+/*
+================
 selectConditionalSkill
 
 The selection itself. The timers arm first (native's first check
@@ -63,34 +81,38 @@ then the health arm in default-slot registration order, then a
 due timer in binding order. With consume set, spends, armings and
 fires land on the row at once (the serial step). Without it the
 selection is only read: extraUsed and timers mask what the caller
-has already chosen, and the spends land at commit via
-consumeConditionalSkill / consumeConditionalTimer. The returned
-slot indexes the health slots, or the timer bindings when timer
-is set.
+has already chosen, and the spends and armings land at commit via
+consumeConditionalSkill / consumeConditionalTimer.
 ================
 */
-func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe conditionalProbe) (uint32, int, bool, bool) {
+func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe conditionalProbe) conditionalChoice {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	r, ok := state.instances.hotRow(gid)
 	if !ok {
-		return 0, 0, false, false
+		return conditionalChoice{}
 	}
 	instance := state.instances.hotValue(gid, r)
 	if instance.CurrentHP == 0 {
-		return 0, 0, false, false
+		return conditionalChoice{}
 	}
 	var timers [monster.MaxConditionalTimers]monster.ConditionalSkill
-	if set := instance.Nest.TimerBindings(); set != nil {
+	if set := monster.SkillTimers(&instance); set != nil {
 		timers = *set
 	}
-	last, armed := armConditionalTimers(instance.Ref.DefaultSkillIDs[:], timers, state.instances.timerLast(gid), probe)
+	var health [8]monster.ConditionalSkill
+	if set := monster.HealthSkills(&instance); set != nil {
+		health = *set
+	}
+	stored := state.instances.timerLast(gid)
+	last, armed := armConditionalTimers(instance.Ref.DefaultSkillIDs[:], timers, stored, probe)
+	started := startedTimers(timers, stored, last)
 	for _, skill := range instance.Ref.DefaultSkillIDs {
 		if skill == 0 {
 			continue
 		}
-		for slot, condition := range instance.Nest.ConditionalSkills {
+		for slot, condition := range health {
 			if condition.SkillID != skill || condition.ConditionType != 0 || instance.ConditionalUsed&(1<<slot) != 0 || probe.extraUsed&(1<<slot) != 0 {
 				continue
 			}
@@ -102,7 +124,7 @@ func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe
 						state.instances.setTimerLast(gid, last)
 					}
 				}
-				return skill, slot, false, true
+				return conditionalChoice{skill: skill, slot: slot, selected: true, started: started}
 			}
 		}
 	}
@@ -111,12 +133,29 @@ func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe
 			last[slot] = probe.nowMs
 			state.instances.setTimerLast(gid, last)
 		}
-		return skill, slot, true, true
+		return conditionalChoice{skill: skill, slot: slot, timer: true, selected: true, started: started}
 	}
 	if armed && probe.consume {
 		state.instances.setTimerLast(gid, last)
 	}
-	return 0, 0, false, false
+	return conditionalChoice{started: started}
+}
+
+/*
+================
+startedTimers
+
+The skill of each timer an arming pass started, by timer slot.
+================
+*/
+func startedTimers(timers [monster.MaxConditionalTimers]monster.ConditionalSkill, before, after [monster.MaxConditionalTimers]int64) [monster.MaxConditionalTimers]uint32 {
+	var started [monster.MaxConditionalTimers]uint32
+	for slot, condition := range timers {
+		if before[slot] != after[slot] {
+			started[slot] = condition.SkillID
+		}
+	}
+	return started
 }
 
 /*
@@ -125,10 +164,10 @@ armConditionalTimers
 
 Start every carried timer the row has never checked (CheckInterval
 step 1: the first check stores now and fires nothing), in the
-row's storage-owned last-fire record. A timer a recorded fire
-already advanced this step is not armed again. Only a consuming
-probe's armings persist; they ride whichever write the probe ends
-with, or their own when nothing is selected.
+row's storage-owned last-fire record. A timer the step already
+recorded, fired or started, is not armed again. A consuming probe's
+armings ride whichever write the probe ends with, or their own when
+nothing is selected; a planning step records its own for the commit.
 ================
 */
 func armConditionalTimers(defaults []uint32, timers [monster.MaxConditionalTimers]monster.ConditionalSkill, last [monster.MaxConditionalTimers]int64, probe conditionalProbe) ([monster.MaxConditionalTimers]int64, bool) {
@@ -211,8 +250,8 @@ func (s *MonsterState) consumeConditionalSkill(division string, gid uint32, skil
 		return
 	}
 	instance := state.instances.hotValue(gid, r)
-	if slot < 0 || slot >= len(instance.Nest.ConditionalSkills) ||
-		instance.Nest.ConditionalSkills[slot].SkillID != skill ||
+	set := monster.HealthSkills(&instance)
+	if set == nil || slot < 0 || slot >= len(set) || set[slot].SkillID != skill ||
 		instance.ConditionalUsed&(1<<slot) != 0 {
 		return
 	}
@@ -224,7 +263,7 @@ func (s *MonsterState) consumeConditionalSkill(division string, gid uint32, skil
 ================
 consumeConditionalTimer
 
-Land one timer fire a planning step recorded (#2205), at commit:
+Land one timer fire or start a planning step recorded (#2205), at commit:
 the binding's last-fire becomes the step's now, so it comes due
 one interval later and keeps repeating. A row that no longer
 names the entry keeps its time, as the health spend above keeps
@@ -240,7 +279,7 @@ func (s *MonsterState) consumeConditionalTimer(division string, gid uint32, skil
 		return
 	}
 	instance := state.instances.hotValue(gid, r)
-	set := instance.Nest.TimerBindings()
+	set := monster.SkillTimers(&instance)
 	if slot < 0 || slot >= monster.MaxConditionalTimers || set == nil || set[slot].SkillID != skill {
 		return
 	}
@@ -249,6 +288,14 @@ func (s *MonsterState) consumeConditionalTimer(division string, gid uint32, skil
 	state.instances.setTimerLast(gid, last)
 }
 
+/*
+================
+InstallMonsterSelfEffect
+
+A self buff the AI table chose. One at a share of health owns its entry's
+slot, once; one on a timer takes a free slot each time it comes.
+================
+*/
 func (s *MonsterState) InstallMonsterSelfEffect(division string, gid uint32, effect monster.SelfEffect, now int64) bool {
 	if effect.Token == 0 || effect.SkillID == 0 || effect.UntilMs <= now {
 		return false
@@ -264,20 +311,57 @@ func (s *MonsterState) InstallMonsterSelfEffect(division string, gid uint32, eff
 	if i.CurrentHP == 0 || i.Motion.StateAt(now) != 0 {
 		return false
 	}
-	// A consumed conditional can install only its own default skill once.
-	slot := -1
-	for n, c := range i.Nest.ConditionalSkills {
-		if c.SkillID == effect.SkillID && i.ConditionalUsed&(1<<n) != 0 {
-			slot = n
-			break
-		}
+	slot := conditionalEffectSlot(&i, effect.SkillID)
+	if slot < 0 && monster.SkillOnTimer(effect.SkillID) && skillCarried(i.Ref.DefaultSkillIDs[:], effect.SkillID) {
+		slot = freeEffectSlot(&i, effect.SkillID)
 	}
-	if slot < 0 || i.SelfEffects[slot].Token != 0 {
+	if slot < 0 {
 		return false
 	}
 	i.SelfEffects[slot] = effect
 	state.instances.set(gid, i)
 	return true
+}
+
+/*
+================
+conditionalEffectSlot
+
+The slot of the spent health entry that names the skill, or -1. A consumed
+conditional can install only its own default skill, once.
+================
+*/
+func conditionalEffectSlot(i *monster.Instance, skill uint32) int {
+	for n, c := range i.Nest.ConditionalSkills {
+		if c.SkillID == skill && i.ConditionalUsed&(1<<n) != 0 && i.SelfEffects[n].Token == 0 {
+			return n
+		}
+	}
+	return -1
+}
+
+/*
+================
+freeEffectSlot
+
+A self-effect slot no conditional entry owns, or -1: none is free, the
+monster already carries the skill, or its create row is full.
+================
+*/
+func freeEffectSlot(i *monster.Instance, skill uint32) int {
+	if spawnEffectCount(*i) >= maxMonsterSpawnSkills {
+		return -1
+	}
+	slot := -1
+	for n, e := range i.SelfEffects {
+		if e.Token != 0 && e.SkillID == skill {
+			return -1
+		}
+		if slot < 0 && e.Token == 0 && i.Nest.ConditionalSkills[n].SkillID == 0 {
+			slot = n
+		}
+	}
+	return slot
 }
 
 /*
@@ -302,18 +386,10 @@ func (s *MonsterState) InstallMonsterStackingEffect(division string, gid uint32,
 		return false
 	}
 	i := state.instances.hotValue(gid, r)
-	if i.CurrentHP == 0 || spawnEffectCount(i) >= maxMonsterSpawnSkills {
+	if i.CurrentHP == 0 {
 		return false
 	}
-	slot := -1
-	for n, e := range i.SelfEffects {
-		if e.Token != 0 && e.SkillID == effect.SkillID {
-			return false
-		}
-		if slot < 0 && e.Token == 0 && i.Nest.ConditionalSkills[n].SkillID == 0 {
-			slot = n
-		}
-	}
+	slot := freeEffectSlot(&i, effect.SkillID)
 	if slot < 0 {
 		return false
 	}

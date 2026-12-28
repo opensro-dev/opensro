@@ -28,10 +28,9 @@ import {
 	type FellowLoadout,
 	isFellowBagItem
 } from "@/engine/foundation/gameplay/fellow-loadout";
-import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { messageBox } from "@/engine/foundation/ui/message-box";
-import { reverseReturnButton, reverseReturnLayout } from "@/engine/foundation/ui/party-proposal";
-import type { UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
+import type { MessageBoxPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import { drawChoiceBox, drawChoiceButton } from "./choice-box";
 import {
 	FELLOW_ACTION,
 	FELLOW_EVOLUTION_PREFIX,
@@ -96,29 +95,6 @@ const EMPTY_MARK = "-";
 
 /*
 ================
-FellowPaint
-
-The frame's primitives, handed in by ui.ts (its frame.ts module).
-================
-*/
-export type FellowMark = readonly [number, number, number, number];
-export interface FellowPaint {
-	beginWindow( frame: UiFrame ): FellowMark;
-	endWindow( frame: UiFrame, mark: FellowMark, owner?: string ): void;
-	authoredLabeledButton(
-		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
-	): void;
-	// frame/message-chrome.ts: the box is a message-box.ts layout.
-	messageChrome(
-		frame: UiFrame,
-		box: { readonly frame: UiRect; readonly background: UiRect; readonly title: UiRect; },
-		caption: string
-	): void;
-}
-
-/*
-================
 at
 
 A rect given from the window's corner, placed on the screen.
@@ -126,26 +102,6 @@ A rect given from the window's corner, placed on the screen.
 */
 function at( x: number, y: number, r: UiRect, row = 0, pitch = 0 ): UiRect {
 	return [ x + r[0], y + r[1] + row * pitch, r[2], r[3] ];
-}
-
-/*
-================
-button
-================
-*/
-function button(
-	frame: UiAuthoredFrame,
-	paint: FellowPaint,
-	spec: { id: string; caption: string; r: UiRect; disabled?: boolean; }
-) {
-	paint.authoredLabeledButton( frame, {
-		node: reverseReturnButton( spec.r ),
-		ox: 0,
-		oy: 0,
-		id: spec.id,
-		caption: spec.caption,
-		disabled: spec.disabled ?? false
-	} );
 }
 
 /*
@@ -197,13 +153,13 @@ drawSlots
 */
 function drawSlots(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { x: number; y: number; loadout: FellowLoadout; state: FellowWindowState; }
 ) {
 	const { x, y, loadout, state } = view;
 	const slots = state.skills ? loadout.skills : loadout.gear;
 	slots.forEach( ( _, index ) =>
-		button( frame, paint, {
+		drawChoiceButton( frame, paint, {
 			id: FELLOW_LOADOUT_PREFIX + FELLOW_ACTION.position + index,
 			caption: slotCaption( frame, loadout, state, index ),
 			r: at( x, y, SLOT_ROW, index, SLOT_PITCH ),
@@ -222,7 +178,7 @@ slot takes a book only while it is open and empty.
 */
 function drawBag(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: {
 		x: number;
 		y: number;
@@ -240,7 +196,7 @@ function drawBag(
 	const blocked = !!game.inventoryPending || state.skills && (!!worn || state.position >= loadout.unlocked);
 	frame.quads.push( ...frame.text.quads( BAG_CAPTION, at( x, y, BAG_CAPTION_RECT ), frame.full, frame.white ) );
 	eligible.slice( page * BAG_ROWS, (page + 1) * BAG_ROWS ).forEach( ( item, index ) =>
-		button( frame, paint, {
+		drawChoiceButton( frame, paint, {
 			id: FELLOW_LOADOUT_PREFIX + FELLOW_ACTION.bag + item.slot,
 			caption: item.name ?? item.codename ?? String( item.refObjId ),
 			r: at( x, y, BAG_ROW, index, BAG_PITCH ),
@@ -248,13 +204,13 @@ function drawBag(
 		} )
 	);
 	const pager = FELLOW_LOADOUT_PREFIX;
-	button( frame, paint, {
+	drawChoiceButton( frame, paint, {
 		id: pager + FELLOW_ACTION.prev,
 		caption: PREV_CAPTION,
 		r: at( x, y, PREV ),
 		disabled: page === 0
 	} );
-	button( frame, paint, {
+	drawChoiceButton( frame, paint, {
 		id: pager + FELLOW_ACTION.next,
 		caption: NEXT_CAPTION,
 		r: at( x, y, NEXT ),
@@ -273,14 +229,14 @@ EXP's withdrawal.
 */
 function drawActions(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { x: number; y: number; loadout: FellowLoadout; state: FellowWindowState; game: GameplayState; }
 ) {
 	const { x, y, loadout, state, game } = view;
 	const worn = (state.skills ? loadout.skills : loadout.gear)[state.position];
 	const rondo = game.inventory.some( item => item.codename === FELLOW_REMOVAL_RONDO );
 	const pending = !!game.inventoryPending;
-	button( frame, paint, {
+	drawChoiceButton( frame, paint, {
 		id: FELLOW_LOADOUT_PREFIX + FELLOW_ACTION.remove,
 		caption: state.skills ? frame.copy( FORGET_TEXT ) : RETURN_CAPTION,
 		r: at( x, y, REMOVE ),
@@ -289,7 +245,7 @@ function drawActions(
 	if ( state.skills ) {
 		const off = (loadout.disabledSkills & (1 << state.position)) !== 0;
 		const caption = off ? ENABLE_CAPTION : DISABLE_CAPTION;
-		button( frame, paint, {
+		drawChoiceButton( frame, paint, {
 			id: FELLOW_LOADOUT_PREFIX + FELLOW_ACTION.toggle,
 			caption,
 			r: at( x, y, ACTION ),
@@ -297,7 +253,7 @@ function drawActions(
 		} );
 		return;
 	}
-	button( frame, paint, {
+	drawChoiceButton( frame, paint, {
 		id: FELLOW_LOADOUT_PREFIX + FELLOW_ACTION.withdraw,
 		caption: `${WITHDRAW_CAPTION} ${frame.copy( STORED_SP_TEXT )} (${loadout.storedSp})`,
 		r: at( x, y, ACTION ),
@@ -312,7 +268,7 @@ drawWindow
 */
 function drawWindow(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { loadout: FellowLoadout; state: FellowWindowState; game: GameplayState; hud: FellowLoadoutHud; }
 ) {
 	const { loadout, state, game } = view;
@@ -322,19 +278,23 @@ function drawWindow(
 	const mark = paint.beginWindow( frame );
 	paint.messageChrome( frame, box, `${pet?.name || frame.copy( UNNAMED_TEXT )} - ${role}` );
 	const tab = FELLOW_LOADOUT_PREFIX;
-	button( frame, paint, {
+	drawChoiceButton( frame, paint, {
 		id: tab + FELLOW_ACTION.gear,
 		caption: frame.copy( GEAR_TAB_TEXT ),
 		r: at( x, y, TAB_GEAR ),
 		disabled: !state.skills
 	} );
-	button( frame, paint, {
+	drawChoiceButton( frame, paint, {
 		id: tab + FELLOW_ACTION.skills,
 		caption: frame.copy( SKILLS_TAB_TEXT ),
 		r: at( x, y, TAB_SKILLS ),
 		disabled: state.skills
 	} );
-	button( frame, paint, { id: tab + FELLOW_ACTION.close, caption: frame.copy( CANCEL_TEXT ), r: at( x, y, CLOSE ) } );
+	drawChoiceButton( frame, paint, {
+		id: tab + FELLOW_ACTION.close,
+		caption: frame.copy( CANCEL_TEXT ),
+		r: at( x, y, CLOSE )
+	} );
 	drawSlots( frame, paint, { x, y, loadout, state } );
 	drawBag( frame, paint, { x, y, loadout, state, game, hud: view.hud } );
 	drawActions( frame, paint, { x, y, loadout, state, game } );
@@ -349,20 +309,15 @@ The chooser: the reverse return box's geometry with a row per
 destination the potion names, the price as its question, and Cancel.
 ================
 */
-function drawEvolution( frame: UiAuthoredFrame, paint: FellowPaint, pick: FellowEvolutionPick ) {
+function drawEvolution( frame: UiAuthoredFrame, paint: MessageBoxPaint, pick: FellowEvolutionPick ) {
 	const choices = fellowEvolutionChoices( pick.potionCode );
-	const box = reverseReturnLayout( frame.w, frame.h, choices.length );
 	const price = frame.copy( EVOLUTION_PRICE_TEXT ).replace( "%d", FELLOW_EVOLUTION_GOLD.toLocaleString( "en-US" ) );
 	const mark = paint.beginWindow( frame );
-	paint.messageChrome( frame, box, frame.copy( EVOLUTION_TITLE_TEXT ) );
-	frame.quads.push( ...frame.text.quads( price, box.question, frame.full, frame.white, CENTRED ) );
-	choices.forEach( ( choice, index ) =>
-		button( frame, paint, { id: FELLOW_EVOLUTION_PREFIX + index, caption: choice, r: box.points[index]! } )
-	);
-	button( frame, paint, {
-		id: FELLOW_EVOLUTION_PREFIX + FELLOW_ACTION.cancel,
-		caption: frame.copy( CANCEL_TEXT ),
-		r: box.refuse
+	drawChoiceBox( frame, paint, {
+		title: frame.copy( EVOLUTION_TITLE_TEXT ),
+		question: price,
+		rows: choices.map( ( caption, index ) => ({ id: FELLOW_EVOLUTION_PREFIX + index, caption }) ),
+		refuse: { id: FELLOW_EVOLUTION_PREFIX + FELLOW_ACTION.cancel, caption: frame.copy( CANCEL_TEXT ) }
 	} );
 	paint.endWindow( frame, mark, "fellow-evolution" );
 }
@@ -377,7 +332,7 @@ list, which the caller keeps as its own.
 */
 export function drawFellowLoadout(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { hud: FellowLoadoutHud; game: GameplayState | null | undefined; }
 ): UiControl[] {
 	const { hud, game } = view;
@@ -403,12 +358,12 @@ top-right corner.
 */
 export function drawFellowOpenButton(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { game: GameplayState | null | undefined; record: CosRecord | undefined; right: number; top: number; }
 ) {
 	const loadout = view.game?.fellowLoadout, record = view.record;
 	if ( !loadout || !record || loadout.gid !== record.gid || loadout.ref !== record.refObjId ) return;
-	button( frame, paint, {
+	drawChoiceButton( frame, paint, {
 		id: FELLOW_LOADOUT_PREFIX + FELLOW_ACTION.open,
 		caption: frame.copy( GEAR_TAB_TEXT ),
 		r: [ view.right - OPEN_FROM_RIGHT, view.top + OPEN_TOP, OPEN_WIDTH, OPEN_HEIGHT ]

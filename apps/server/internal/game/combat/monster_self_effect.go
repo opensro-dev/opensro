@@ -129,6 +129,29 @@ const (
 	monsterHitRateDecrease = 0x74687264
 )
 
+// The dru program raises the physical, then the magical damage rates.
+const monsterDamageRate = 0x647275
+
+/*
+================
+damageRateValue
+
+What a live dru instance adds to a damage rate parameter.
+================
+*/
+func damageRateValue(e monster.SelfEffect, parameter uint16) (uint32, bool) {
+	if e.Token == 0 || e.Tag != monsterDamageRate {
+		return 0, false
+	}
+	switch parameter {
+	case 128, 129:
+		return e.First, true
+	case 130, 131:
+		return e.Second, true
+	}
+	return 0, false
+}
+
 func applyMonsterSelfEffects(s *Stats, effects monster.SelfEffects, targets monster.TargetEffects, block *abnormal.Block) error {
 	for _, entry := range []struct {
 		id      uint16
@@ -173,13 +196,8 @@ func applyMonsterSelfEffects(s *Stats, effects monster.SelfEffects, targets mons
 						return err
 					}
 				}
-			case 0x647275:
-				if entry.id == 128 || entry.id == 129 {
-					value, applies = e.First, true
-				}
-				if entry.id == 130 || entry.id == 131 {
-					value, applies = e.Second, true
-				}
+			case monsterDamageRate:
+				value, applies = damageRateValue(e, entry.id)
 			case enterworld.TagMonsterStacking:
 				// mom: steps * value per step. The flat channel takes the
 				// four damage rates, the percent channel both defences,
@@ -198,6 +216,16 @@ func applyMonsterSelfEffects(s *Stats, effects monster.SelfEffects, targets mons
 				if _, err = p.Apply(paramkeeper.Flat, e.Token, float32(value)); err != nil {
 					return err
 				}
+			}
+		}
+		// A comrade's group effect writes the damage rates as its own does.
+		for _, e := range targets {
+			value, applies := damageRateValue(e, entry.id)
+			if !applies {
+				continue
+			}
+			if _, err = p.Apply(paramkeeper.Flat, e.Token, float32(value)); err != nil {
+				return err
 			}
 		}
 		// The skill-parameter installer writes another actor's terd / thrd

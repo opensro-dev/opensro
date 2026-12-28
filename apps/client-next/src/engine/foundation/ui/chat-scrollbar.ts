@@ -9,7 +9,7 @@ chat-scrollbar.ts - draws the chat window's scrollbar and its controls
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { SCROLLBAR_COPY } from "@/engine/foundation/ui/port-copy";
-import { SCROLL_FILES, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
+import { SCROLL_FILES, verticalScrollIds, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 
 /*
 ================
@@ -39,15 +39,16 @@ export function chatScrollbar(
 		paths.push( path );
 		if ( size( path ) ) quads.push( { texture: path, rect, uv: [ 0, 0, 1, 1 ], color: [ 1, 1, 1, 1 ], clip } );
 	};
-	function button( suffix: string, label: string, path: string, rect: UiRect, draggable = false ) {
-		const key = id + "-" + suffix, variants = [ "", "_focus", "_press" ].map( s => nativeImageState( path, s ) );
+	function button( key: string, label: string, path: string, rect: UiRect, draggable = false ) {
+		const variants = [ "", "_focus", "_press" ].map( s => nativeImageState( path, s ) );
 		paths.push( ...variants );
 		image( variants[pressed === key ? 2 : hover === key ? 1 : 0]!, rect );
 		controls.push( { id: key, label, rect, kind: "button", draggable } );
 	}
+	const ids = verticalScrollIds( id );
 	image( nativeImage( SCROLL_FILES.track ), pieces.track );
-	button( "up", SCROLLBAR_COPY.UIIT_PORT_SCROLL_UP, SCROLL_FILES.up, pieces.up );
-	button( "down", SCROLLBAR_COPY.UIIT_PORT_SCROLL_DOWN, SCROLL_FILES.down, pieces.down );
-	button( "thumb", SCROLLBAR_COPY.UIIT_PORT_SCROLL_MESSAGES, SCROLL_FILES.thumb, pieces.thumb, true );
+	button( ids.up, SCROLLBAR_COPY.UIIT_PORT_SCROLL_UP, SCROLL_FILES.up, pieces.up );
+	button( ids.down, SCROLLBAR_COPY.UIIT_PORT_SCROLL_DOWN, SCROLL_FILES.down, pieces.down );
+	button( ids.thumb, SCROLLBAR_COPY.UIIT_PORT_SCROLL_MESSAGES, SCROLL_FILES.thumb, pieces.thumb, true );
 	return { quads, paths, controls, range, travel: r[3] };
 }

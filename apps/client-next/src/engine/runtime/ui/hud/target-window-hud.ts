@@ -247,9 +247,8 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
-		const { hudData, game, compact, character, target, pet, next: nextView } = view;
+		const { hudData, game, compact, character, target, petRect, next: nextView } = view;
 		const next = nextView!;
-		const petPanel = hudData?.player.GDR_PMI_PET_MINI_INFO, petLayout = hudData?.windows.ifpetminiinfo;
 		const { w, quads, controls, blocks, text, paths, resources } = drawFrame;
 		let targetBottom = view.targetBottom, compactTelemetryTop = view.compactTelemetryTop;
 		if ( !target || !hudData ) return targetBottom;
@@ -322,8 +321,7 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 		let ty = compact && !compactOutput && tx < playerRect[0] + playerRect[RECT_WIDTH] + COMPACT_GAP ?
 			playerRect[1] + playerRect[RECT_HEIGHT] + COMPACT_GAP :
 			Math.max( TARGET_TOP, deps.topReserve( view ) );
-		if ( compact && pet && petPanel && petLayout ) {
-			const petRect = authoredRect( petPanel, playerRect[0], playerRect[1] );
+		if ( compact && petRect ) {
 			if (
 				tx < petRect[0] + petRect[RECT_WIDTH] + COMPACT_GAP &&
 				tx + output.width + COMPACT_GAP > petRect[0] &&

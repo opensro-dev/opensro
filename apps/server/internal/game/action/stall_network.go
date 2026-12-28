@@ -34,7 +34,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
@@ -118,8 +118,19 @@ A region that forbids player combat is a town (_RefRegion.IsBattleField).
 ================
 */
 func (rt *Runtime) inTown(division string, c *enterworld.Character) bool {
-	allowed, known := world.RegionPlayerCombat(rt.LiveSpawnFor(division, c).RegionID)
-	return known && !allowed
+	return rt.inTownAt(division, c, rt.Now().UnixMilli())
+}
+
+/*
+================
+inTownAt
+
+inTown at a tick hook's own time, so the read does not step the walk a
+second time in one tick (WorldStore.SnapshotAt).
+================
+*/
+func (rt *Runtime) inTownAt(division string, c *enterworld.Character, nowMs int64) bool {
+	return townRegion(rt.liveSpawn(simulation.WorldKey(division, c.Name), c, nowMs).RegionID)
 }
 
 /*

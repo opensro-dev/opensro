@@ -14,6 +14,9 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
+
+const NATIVE_GROUPS = [ 100000, 103000, 104000, 106000, 109000, 120000, 121000, 124000, 127000, 140000 ];
 
 test(
 	"guide uses retail tabs and retains its admitted window across cold asset transitions",
@@ -26,7 +29,7 @@ test(
 			await page.waitForFunction( () =>
 				document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 			);
-			await page.evaluate( async () => {
+			await page.evaluate( async levelCap => {
 				const entry = Array.from( document.scripts ).find( s =>
 					s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 				);
@@ -35,56 +38,14 @@ test(
 				const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
 					{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 					{ createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
-				const jobs = new Map(),
-					requests = [],
-					commands = [],
-					renderer = createRenderer( document.querySelector( "canvas" ) );
-				let serial = 0, scene = null;
-				const assets = {
-					available: () => Math.max( 0, 32 - jobs.size ),
-					/*
-					================
-					request
-					================
-					*/
-					request( url, limit, kind ) {
-						const id = ++serial;
-						jobs.set( id, null );
-						requests.push( url );
-						fetch( url ).then( async r => {
-							if ( !r.ok ) throw Error( r.status + " " + url );
-							const result = kind === "png" ?
-								{ kind: "image", image: await createImageBitmap( await r.blob() ) } :
-								{ kind: "bytes", buffer: await r.arrayBuffer() };
-							if ( jobs.has( id ) ) jobs.set( id, result );
-							else if ( result.kind === "image" ) result.image.close();
-						} ).catch( e => {
-							if ( jobs.has( id ) ) jobs.set( id, { kind: "error", error: String( e ) } );
-						} );
-						return id;
-					},
-					/*
-					================
-					take
-					================
-					*/
-					take( id ) {
-						if ( window.chromeFixture?.holdAssets ) return null;
-						const result = jobs.get( id );
-						if ( result ) jobs.delete( id );
-						return result;
-					},
-					/*
-					================
-					cancel
-					================
-					*/
-					cancel( id ) {
-						const result = jobs.get( id );
-						if ( result?.kind === "image" ) result.image.close();
-						jobs.delete( id );
-					}
-				};
+				const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
+				const commands = [],
+					renderer = createRenderer( document.querySelector( "canvas" ) ),
+					{ assets, requests } = await createRecordingAssets(
+						await renderer.textureFeatures(),
+						() => !!window.chromeFixture?.holdAssets
+					);
+				let scene = null;
 				const ui = createUi( {
 					assets,
 					commands: c => commands.push( c ),
@@ -113,6 +74,7 @@ test(
 						characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 					},
 					gameplay: {
+						levelCap,
 						localGid: 1,
 						inventory: [],
 						inventorySlotCount: 45,
@@ -148,7 +110,7 @@ test(
 				};
 				chromeFixture.draw();
 				ui.event( { kind: "activate", id: "open-window:Game Guide" } );
-			} );
+			}, configuredLevelCap() );
 			await page.waitForFunction( () => {
 				chromeFixture.draw();
 				return chromeFixture.ui.stats().pending === 0 && document.querySelector( '[data-ui-id="guide-drag"]' );
@@ -198,7 +160,10 @@ test(
 				return chromeFixture.ui.stats().pending === 0 &&
 					document.querySelector( '[data-ui-id="guide-group:100000"]' );
 			} );
-			assert.equal( await page.locator( '[data-ui-id^="guide-group:"]' ).count(), 10 );
+			// v1.150's own ten; a later level cap adds groups of its own after them.
+			for ( const group of NATIVE_GROUPS ) {
+				assert.equal( await control( "guide-group:" + group ).count(), 1, "quest group " + group );
+			}
 			await control( "guide-group:100000" ).click();
 			await page.waitForFunction( () => {
 				chromeFixture.draw();

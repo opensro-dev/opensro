@@ -145,7 +145,17 @@ did, and a caller can still pass false to reproduce that.
 ================
 */
 export async function buildItemSetGlb(
-	{ tag, key, donor, donorSkel, pieces, outSubdir, write = writeIntoPublicTreeSync, ownModifiers = true }
+	{
+		tag,
+		key,
+		donor,
+		donorSkel,
+		pieces,
+		outSubdir,
+		write =
+			/** @type {( diskPath: string, bytes: any, publicPath: string ) => unknown} */ (writeIntoPublicTreeSync),
+		ownModifiers = true
+	}
 ) {
 	// Resolve every piece's item .bsr -> skinned mesh paths + material set + cover keys.
 	const meshPaths = [];

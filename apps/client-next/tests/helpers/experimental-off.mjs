@@ -38,6 +38,8 @@ export const OFF = Object.freeze( {
 	msaa: false,
 	// Off by default: scene FXAA is a port-only deviation.
 	sceneFxaa: false,
+	// Off by default: the frame queue limit is port-only.
+	lowerInputDelay: false,
 	// Off by default: ambient occlusion is a port-only stage (#2094).
 	ambientOcclusion: false,
 	// Off by default: sky detail is a port-only deviation.
@@ -155,6 +157,7 @@ export const OFF = Object.freeze( {
 	sunDropMarker: false,
 	// On by default (owner 2026-12-25): the native roll spins 4 s.
 	quickMagicPang: true,
+	tradeTaxCard: true,
 	// On by default (owner 2026-11-15): port-only carols during the
 	// Christmas event's snowfalls; no v1.150 code sets the native carol mode.
 	christmasCarols: true,
@@ -214,8 +217,8 @@ export const OFF = Object.freeze( {
 	maintenanceNotice: false,
 	// Off by default (#5118): the v1.696 interface is port-only; off, every window is v1.150's.
 	v1696Interface: false,
-	// Off by default: the Click bar and the player's own skill bar keys are port-only.
-	clickBar: false,
+	// The desktop Click bar starts on. Custom key bindings remain opt-in.
+	clickBar: true,
 	quickbarKeys: false,
 	// Off by default (#3917): the guild manager's GP history row is port-only; off,
 	// the manager's menu is the native list.

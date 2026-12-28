@@ -242,7 +242,7 @@ test( "a shared glow batch's row states draw each wearer as its one-row batch do
 						bitmap.close();
 						pixels.push( Array.from( ctx.getImageData( 0, 0, width, height ).data ) );
 						const s = renderers[r].characterStats();
-						stats.push( { frameGroups: s.frameGroups, visibleActors: s.visibleActors, draws: s.draws } );
+						stats.push( { frameGroups: s.frameGroups, visibleActors: s.visibleActors } );
 					}
 				}
 				return { pixels, stats, variants, outside, errors: renderers.map( r => r.error() ) };
@@ -251,10 +251,11 @@ test( "a shared glow batch's row states draw each wearer as its one-row batch do
 			}
 		}, { width: WIDTH, height: HEIGHT, actors: ACTORS } );
 		assert.deepEqual( result.errors, Array( ACTORS + 1 ).fill( null ) );
-		// Frame A: one batch of four rows, one draw. Each B: one row.
-		assert.deepEqual( result.stats[0], { frameGroups: 1, visibleActors: ACTORS, draws: 1 } );
+		// Frame A: one batch of four rows. Each B: one row. Total draws are not
+		// compared: a wearer's far-detail batch idles a while before it goes.
+		assert.deepEqual( result.stats[0], { frameGroups: 1, visibleActors: ACTORS } );
 		for ( let i = 1; i <= ACTORS; i++ ) {
-			assert.deepEqual( result.stats[i], { frameGroups: 1, visibleActors: 1, draws: 1 } );
+			assert.deepEqual( result.stats[i], { frameGroups: 1, visibleActors: 1 } );
 		}
 		// The shared renderer compiles and draws the row-state variant; every
 		// lone renderer only ever has the plain shader, and no bind group of

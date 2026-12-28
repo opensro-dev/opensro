@@ -18,6 +18,9 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/monster"
 )
 
 //go:embed catalog_generated.json
@@ -96,6 +99,48 @@ func catalogSpecs(catalog *Catalog) ([]QuestSpec, error) {
 		return nil, err
 	}
 	return specs, nil
+}
+
+// characterRefs says whether the build ships a character row
+// (enterworld.TextdataItems is the production source).
+type characterRefs interface {
+	CharacterRefObjIDByCodename(codename string) (uint32, bool)
+}
+
+/*
+================
+openQuestSpecs
+
+The specs a player of this server can finish: the build ships the
+RequiresMonster, and the Baghdad dungeon is open for the quests that
+hunt in it (the switch its nests and gates follow).
+================
+*/
+func openQuestSpecs(specs []QuestSpec, items enterworld.ItemRefSource) []QuestSpec {
+	characters, _ := items.(characterRefs)
+	dungeonOpen := monster.BaghdadDungeonEnabled()
+	return slices.DeleteFunc(specs, func(spec QuestSpec) bool {
+		return spec.InBaghdadDungeon && !dungeonOpen || !shipsMonster(characters, spec.RequiresMonster)
+	})
+}
+
+/*
+================
+shipsMonster
+
+No codename asks for nothing. A source that cannot answer for characters
+ships none of them.
+================
+*/
+func shipsMonster(characters characterRefs, codename string) bool {
+	if codename == "" {
+		return true
+	}
+	if characters == nil {
+		return false
+	}
+	_, shipped := characters.CharacterRefObjIDByCodename(codename)
+	return shipped
 }
 
 /*

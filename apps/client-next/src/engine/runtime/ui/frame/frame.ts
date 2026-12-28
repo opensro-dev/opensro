@@ -33,19 +33,20 @@ import { guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content
 import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { latticeCells } from "@/engine/foundation/ui/inventory-layout";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import { MESSAGE_FRAME, MESSAGE_TILE, partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
 import { nativeImage, nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 
-export { beginWindow, endWindow, unloadedImages } from "./admission";
-export { messageChrome } from "./message-chrome";
+export { beginWindow, endWindow, modalWindow, unloadedImages } from "./admission";
+export { EDIT_CARET_WIDTH, textBoard, textEdit } from "./text-edit";
 export { tickBox } from "./tick-box";
 export { paintScrollbarOp, paintWindowOp, paintWindowOps } from "./window-ops";
 import { image, rect, stretchedRect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
+import { messageChrome } from "./message-chrome";
 
+export { messageChrome };
 export { portWindowTile } from "@/engine/foundation/ui/window-box";
 export { image, rect } from "./draw";
 export { createGameWindows, markWindow, promptInput } from "./game-windows";
@@ -149,6 +150,11 @@ export function buffViewer(
 /*
 ================
 additiveImage
+
+An effect sheet without alpha, drawn additively: black adds nothing. INFERENCE: the
+native effect statics (ga_effect_*, alcm_effect_prepare, alcm_effect_success) are opaque
+art, alpha 255 in every texel, so the original can only show them by adding them to what
+is behind.
 ================
 */
 export function additiveImage( frame: UiFrame, r: UiRect, path: string, uv: UiRect = [ 0, 0, 1, 1 ] ) {
@@ -351,7 +357,8 @@ const TAB_FIT_MARGIN = 2;
 // The lattice cell of CIFLattice art (36 x 36 inventory squares).
 const LATTICE_CELL = 36;
 // The Yes/No pair's buttons are this wide (52E720).
-const MESSAGE_BUTTON_WIDTH = 76;
+// 52A0F0: the body text's two alignments, both centre.
+const BODY_STYLE = { hAlign: 1, vAlign: 1 } as const;
 
 /*
 ================
@@ -746,12 +753,46 @@ export interface MessageBox {
 	readonly yes: string;
 	readonly no: string;
 	readonly yesDisabled?: boolean;
-	readonly single?: "confirm" | "cancel";
+	readonly single?: "confirm" | "cancel" | undefined;
 	// Per drawn line; white where absent. 52E720's SetTextAndResize takes
 	// each appended line's own colour (5D3EB0's gold name line).
 	readonly colors?: readonly UiQuad["color"][];
-	// A dragged box's frame origin; centred where absent.
-	readonly position?: readonly [number, number] | null;
+	// The title's control id: the player can drag the box by it.
+	readonly dragId?: string;
+	// Port-only: the buttons' own words, a pair on wider buttons.
+	readonly words?: readonly [string, string] | undefined;
+}
+
+/*
+================
+messageBoxPlace
+
+The box in the middle, or where the player dragged it.
+================
+*/
+function messageBoxPlace( frame: UiAuthoredFrame, { title, dragId }: MessageBox, widths: readonly number[] ) {
+	const middle = textMessageBoxLayout( frame.w, frame.h, widths );
+	if ( !dragId ) return middle;
+	const [x, y] = windowOrigin( frame, { id: dragId, name: title, initial: middle.frame } );
+	return textMessageBoxLayout( frame.w, frame.h, widths, [ x, y ] );
+}
+
+/*
+================
+messageBoxButtons
+
+Each button's control id, words and place.
+================
+*/
+function messageBoxButtons(
+	{ copy }: UiAuthoredFrame,
+	{ yes, no, single, words }: MessageBox,
+	layout: ReturnType<typeof textMessageBoxLayout>
+): readonly (readonly [string, string, UiRect])[] {
+	if ( single === "cancel" ) return [ [ no, copy( "UIIT_CTL_CANCEL" ), layout.single ] ];
+	if ( single ) return [ [ yes, words?.[0] ?? copy( "UIIT_CTL_CONFIRM" ), layout.single ] ];
+	if ( words ) return [ [ yes, words[0], layout.phrases[0] ], [ no, words[1], layout.phrases[1] ] ];
+	return [ [ yes, copy( "UIIT_CTL_YES" ), layout.accept ], [ no, copy( "UIIT_CTL_NO" ), layout.refuse ] ];
 }
 
 /*
@@ -760,74 +801,23 @@ simpleMessageBox
 
 The CIFSimpleMessageBox every confirmation or notice on the HUD
 opens: the tiled CIFMessageBox client under its frame ring, the
-caption, the body lines left at (30,65) and the centred Yes/No pair
-(52E720), sized by its lines (textMessageBoxLayout). Its sisters draw
-through this one owner so they share one look. The caller owns the
-blocks and controls around it.
+caption, the body from (30,65) and the centred Yes/No pair (52E720),
+sized by its lines (textMessageBoxLayout). 52A0F0 gives the body both
+alignments 1, so 5248A0 centres each line in the box and in its row.
+Its sisters draw through this one owner so they share one look. The
+caller owns the blocks and controls around it.
 ================
 */
 export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
-	const quads = frame.quads, text = frame.text, resources = frame.resources, full = frame.full;
-	const white: UiQuad["color"] = frame.white, PARTS = frame.chrome.parts;
+	const { quads, text, full, white } = frame;
 	const lines = messageBoxLines( box.lines, value => text.run( value ).width );
-	const layout = textMessageBoxLayout(
-		frame.w,
-		frame.h,
-		lines.map( line => text.run( line ).width ),
-		box.position ?? null
-	);
-	frame.paths.push( ...partyProposalAssets() );
-	quads.push(
-		...normalTile(
-			layout.background,
-			nativeImage( MESSAGE_TILE ),
-			resources.size( nativeImage( MESSAGE_TILE ) ),
-			full
-		),
-		...frameRing(
-			layout.frame,
-			frameParts().map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) ),
-			PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-			full
-		),
-		...text.quads( box.title, layout.title, full, white, { hAlign: 1, vAlign: 0 } )
-	);
+	const layout = messageBoxPlace( frame, box, lines.map( line => text.run( line ).width ) );
+	messageChrome( frame, layout, box.title );
 	for ( const [i, line] of lines.entries() ) {
-		quads.push( ...text.quads( line, layout.lines[i]!, full, box.colors?.[i] ?? white, { vAlign: 0 } ) );
+		quads.push( ...text.quads( line, layout.lines[i]!, full, box.colors?.[i] ?? white, BODY_STYLE ) );
 	}
-	if ( box.single === "confirm" ) {
-		button( frame, {
-			id: box.yes,
-			value: frame.copy( "UIIT_CTL_CONFIRM" ),
-			x: layout.single[0],
-			y: layout.single[1],
-			width: MESSAGE_BUTTON_WIDTH,
-			disabled: !!box.yesDisabled
-		} );
-	} else if ( box.single === "cancel" ) {
-		button( frame, {
-			id: box.no,
-			value: frame.copy( "UIIT_CTL_CANCEL" ),
-			x: layout.single[0],
-			y: layout.single[1],
-			width: MESSAGE_BUTTON_WIDTH
-		} );
-	} else {
-		button( frame, {
-			id: box.yes,
-			value: frame.copy( "UIIT_CTL_YES" ),
-			x: layout.accept[0],
-			y: layout.accept[1],
-			width: MESSAGE_BUTTON_WIDTH,
-			disabled: !!box.yesDisabled
-		} );
-		button( frame, {
-			id: box.no,
-			value: frame.copy( "UIIT_CTL_NO" ),
-			x: layout.refuse[0],
-			y: layout.refuse[1],
-			width: MESSAGE_BUTTON_WIDTH
-		} );
+	for ( const [id, value, [x, y, width]] of messageBoxButtons( frame, box, layout ) ) {
+		button( frame, { id, value, x, y, width, disabled: id === box.yes && !!box.yesDisabled } );
 	}
 	return layout;
 }

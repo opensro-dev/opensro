@@ -15,6 +15,11 @@ const { createSroMacroHud } = await import( "../../src/engine/runtime/ui/hud/sro
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { drawUnifiedPotion } = await import( "../../src/engine/runtime/ui/hud/unified-potion-window.ts" );
 const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
+
+// The two texts the window takes from the client's own table.
+/** @type {Readonly<Record<string, string>>} */
+const NATIVE_TEXT = { UIIT_PAG_MACROPOTION_TITLE: "Auto potion recovery", UIIT_CTL_CANCEL: "Cancel" };
 
 function render( companion = false, transportEnabled = false, transportPercent = 1, height = 720 ) {
 	const hud = createSroMacroHud();
@@ -42,7 +47,9 @@ function render( companion = false, transportEnabled = false, transportPercent =
 				return [];
 			},
 			run: () => ({ width: 0 }),
+			box: () => [],
 			extentHeight: () => 12,
+			boardHeight: () => 16,
 			lineInk: () => ({ top: 0, height: 12 }),
 			guide: () => ({ quads: [], paths: [], height: 0 })
 		},
@@ -74,7 +81,7 @@ function render( companion = false, transportEnabled = false, transportPercent =
 		hover: null,
 		focus: null
 	};
-	drawUnifiedPotion( frame, paint, createPortCopy(), {
+	drawUnifiedPotion( frame, paint, key => NATIVE_TEXT[key] ?? portCopy( key ), {
 		hud: hud.state(),
 		live,
 		huntPreferences: saved,

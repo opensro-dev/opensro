@@ -181,6 +181,20 @@ cannot be mistaken.
 	}
 }
 
+/*
+Below this width the tool row would reach the target window's close button
+while it records, so the pill keeps only the elapsed time.
+*/
+@media (width < 900px) {
+	.sro-bug-record__limit {
+		display: none;
+	}
+
+	.sro-bug-record__time {
+		padding: 0 4px;
+	}
+}
+
 .sro-replay-source {
 	position: fixed;
 	left: 0;

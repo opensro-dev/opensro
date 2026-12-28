@@ -92,22 +92,24 @@ function present( w, h, bounds ) {
 		quads: [],
 		controls: [],
 		hudCopy: ( /** @type {string} */ k ) => k,
-		beginWindow: () => [ 0, 0, 0, 0 ],
-		endWindow: ( /** @type {any} */ _mark, /** @type {any} */ _owner, /** @type {any} */ source ) => {
-			seen.source = source;
-		},
-		windowBox: (
-			/** @type {string} */ _caption,
-			/** @type {number} */ x,
-			/** @type {number} */ y,
-			/** @type {number} */ mw,
-			/** @type {number} */ mh
-		) => {
-			seen.box = [ x, y, mw, mh ];
-		},
-		authoredButton: () => {},
-		closeButton: () => {},
-		image: () => {}
+		frame: {},
+		draw: {
+			beginWindow: () => [ 0, 0, 0, 0 ],
+			endWindow: (
+				/** @type {any} */ _frame,
+				/** @type {any} */ _mark,
+				/** @type {any} */ _owner,
+				/** @type {any} */ source
+			) => {
+				seen.source = source;
+			},
+			windowBox: ( /** @type {any} */ _frame, /** @type {any} */ { x, y, width, height } ) => {
+				seen.box = [ x, y, width, height ];
+			},
+			authoredButton: () => {},
+			closeButton: () => {},
+			image: () => {}
+		}
 	};
 	try {
 		hud.present( input );

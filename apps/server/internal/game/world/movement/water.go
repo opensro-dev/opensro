@@ -219,7 +219,8 @@ Port-only, not native: regions whose spawns RelocateStrandedSpawn never strands.
 The Blue Berserk trial arenas (quest/hwan_arena.go) are walled rooms whose floor
 is a sealed object-nav deck with no open exit by design; the rescue would drop
 every arrival off it, or refuse the entry when the isolated region has no mainland
-to drop onto. The Battle Arena worlds' fortresses are the same shape (#3910).
+to drop onto. The Battle Arena worlds' fortresses are the same shape (#3910), and
+so is the Shipwreck, a deck over a sea bed nobody can walk on.
 Each call adds its regions to those already exempt: every arena owner registers
 its own. Called at boot, before the first entry.
 ================

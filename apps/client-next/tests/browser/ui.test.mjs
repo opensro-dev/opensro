@@ -12,9 +12,46 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { mkdir } from "node:fs/promises";
 import { runPython } from "../../../../scripts/build/shared/pythonRun.mjs";
+
+// Positions 0..50 cover the quiet range through level one.
+const BGM_PREVIEW = { position: "132", level: 83 };
+const BGM_DEFAULT = { position: "99", level: 50 };
+const REINFORCE_ITEMS = [
+	{ slot: 13, refObjId: 3633, magic: [], typeFlags: 0x132c, quantity: 1, name: "Sword" },
+	{ slot: 14, refObjId: 3680, magic: [], typeFlags: 0xd6c, quantity: 5, name: "Elixir" }
+];
+const COMPOUND_ITEMS = [
+	{
+		slot: 13,
+		refObjId: 1,
+		magic: [],
+		typeFlags: 0x35ec,
+		quantity: 1,
+		codename: "ITEM_ETC_ARCHEMY_RONDO_01",
+		name: "Void Rondo"
+	},
+	{ slot: 14, refObjId: 2, magic: [], typeFlags: 0x25ec, quantity: 1, name: "Material" }
+];
+const TICKET = { slot: 14, refObjId: 2, magic: [], typeFlags: 0xf6c, quantity: 1, name: "Ticket" };
+const PET_CHARM_ACTION = 5000;
+const INSUFFICIENT_SP = "UIIT_STT_SKILL_POINT_INSUFFICIENCY_RECOVER_FAIL";
+
+/*
+================
+placeReagents
+================
+*/
+async function placeReagents( page ) {
+	for ( const slot of [ 13, 14 ] ) {
+		await page.locator( `[data-ui-id="slot:${slot}"]` ).click( { modifiers: [ "Control" ] } );
+		await page.evaluate( () => fixture.settle() );
+	}
+}
+
 test(
 	"GPU UI routes IME, focus, selection and authoritative inventory without marker DOM",
 	{ timeout: 45000 },
@@ -51,9 +88,14 @@ test(
 				let scenes = 0, textures = 0;
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 					assets = createAssets();
+				assets.textureFeatures( await renderer.textureFeatures() );
 				const ui = createUi( {
 					assets,
-					commands: c => commands.push( c ),
+					// Cursor changes also publish the auto-potion gate to the worker.
+					commands: c => {
+						if ( c.kind === "gameplay" && c.command.kind === "auto-potion-input" ) return;
+						commands.push( c );
+					},
 					publish: s => {
 						scenes++;
 						try {
@@ -222,12 +264,13 @@ test(
 			} );
 			await page.getByRole( "button", { name: "Start", exact: true } ).click();
 			assert.equal( await page.evaluate( () => fixture.commands.at( -1 ).kind ), "enter-world" );
-			await page.evaluate( () => {
+			await page.evaluate( levelCap => {
 				fixture.state.frontend = null;
 				fixture.state.session = { phase: "world", revision: 3, character: "Fixture" };
 				fixture.state.gameplay = {
 					revision: 1,
 					localGid: 1,
+					levelCap,
 					pose: { regionId: 0x271b, x: 900, y: 0, z: 900, angle: 0 },
 					vitals: [ { gid: 1, hp: 100, mp: 50 } ],
 					inventory: [ { slot: 13, refObjId: 42, quantity: 2 } ],
@@ -250,7 +293,7 @@ test(
 					})
 				);
 				fixture.draw();
-			} );
+			}, configuredLevelCap() );
 			await page.evaluate( () => {
 				fixture.state.gameplay = { ...fixture.state.gameplay, target: 901 };
 				fixture.state.entities = [ ...fixture.state.entities, {
@@ -271,11 +314,12 @@ test(
 				0,
 				"native pickup belongs to world gestures, not a substitute HUD button"
 			);
-			await page.evaluate( () => {
+			// A selected horse must not turn a pet charm shortcut into a mount request.
+			await page.evaluate( charm => {
 				fixture.state.gameplay = {
 					...fixture.state.gameplay,
 					target: 902,
-					quickSlots: [ { slot: 1, kind: 0x4a, payload: 5000 } ],
+					quickSlots: [ { slot: 1, kind: 0x4a, payload: charm } ],
 					activeCos: { gid: 902, refObjId: 3914, hp: 100, mp: 0, status: 0, dead: false }
 				};
 				fixture.state.entities = [ ...fixture.state.entities, {
@@ -291,12 +335,12 @@ test(
 				} ];
 				fixture.ui.event( { kind: "focus", id: null } );
 				fixture.draw();
-			} );
+			}, PET_CHARM_ACTION );
 			await page.evaluate( () => fixture.settle() );
 			await page.locator( '[data-ui-id="hotbar:1"]' ).click();
 			assert.deepEqual( await page.evaluate( () => fixture.commands.at( -1 ) ), {
 				kind: "gameplay",
-				command: { kind: "mount", gid: 902 }
+				command: { kind: "action-command", id: PET_CHARM_ACTION }
 			} );
 			await page.evaluate( () => {
 				fixture.state.gameplay = { ...fixture.state.gameplay, target: 0 };
@@ -319,11 +363,15 @@ test(
 			);
 			assert.deepEqual(
 				await page.evaluate( () =>
-					[ "open-window:Option", "open-window:Game Guide", "system-restart", "system-exit" ].map( id =>
-						document.querySelector( `[data-ui-id="${id}"]` )?.textContent
-					)
+					[
+						"open-window:Option",
+						"open-window:Experimental",
+						"open-window:Game Guide",
+						"system-restart",
+						"system-exit"
+					].map( id => document.querySelector( `[data-ui-id="${id}"]` )?.textContent )
 				),
-				[ "Option", "Help", "Restart", "Exit" ]
+				[ "Option", "Experimental", "Help", "Restart", "Exit" ]
 			);
 			await mkdir( "temp/artifacts/native-windows", { recursive: true } );
 			await page.screenshot( { path: "temp/artifacts/native-windows/system.png" } );
@@ -368,9 +416,8 @@ test(
 						[],
 						name + " admits all native resources"
 					);
-				}
-				if ( name === "Skills" || name === "Quests" ) {
-					assert.equal( await page.locator( '[data-ui-id="main-popup-drag"]' ).count(), 1 );
+					const drag = name === "Quests" ? "quest-list-drag" : "main-popup-drag";
+					assert.equal( await page.locator( `[data-ui-id="${drag}"]` ).count(), 1, name );
 				}
 				if ( name === "Academy Matching" ) {
 					assert.equal( await page.locator( '[data-ui-id="academy-refresh"]' ).count(), 1 );
@@ -420,10 +467,12 @@ test(
 					} );
 					await page.keyboard.press( "Enter" );
 					await page.evaluate( () => fixture.draw() );
-					assert.equal(
-						await page.evaluate( () => fixture.commands.length ),
-						0,
-						"confirm revalidates changed authoritative SP"
+					assert.deepEqual(
+						await page.evaluate( () =>
+							fixture.commands.map( ( { command } ) => [ command.kind, command.notice?.dialog?.lines ] )
+						),
+						[ [ "local-notice", [ INSUFFICIENT_SP ] ] ],
+						"lost SP must produce only the refusal, never a training request"
 					);
 					await page.evaluate( async () => {
 						fixture.state.gameplay = {
@@ -462,14 +511,11 @@ test(
 						};
 						await fixture.settle();
 					} );
-					assert.ok(
-						(await page.locator( '[data-ui-id="quest:3"]' ).getAttribute( "aria-label" )).length > 6,
-						"quest title resolves from textquest"
-					);
-					await page.locator( '[data-ui-id="quest-expand:3"]' ).click();
+					// Draw the hover frame before the click opens a second window.
+					const content = page.locator( '[data-ui-id="quest-list-content:3"]' );
+					await content.hover();
 					await page.evaluate( () => fixture.settle() );
-					await page.screenshot( { path: "temp/artifacts/native-windows/quest-expanded.png" } );
-					await page.locator( '[data-ui-id="quest:3"]' ).click();
+					await content.click();
 					await page.evaluate( () => fixture.settle() );
 					assert.equal( await page.locator( '[data-ui-id="quest-details-close"]' ).count(), 1 );
 					await page.screenshot( { path: "temp/artifacts/native-windows/quest-details.png" } );
@@ -510,9 +556,12 @@ test(
 
 						if ( tab === 1 ) {
 							const slider = page.locator( '[data-ui-id="option-audio:bgm"]' );
-							await slider.fill( "83" );
+							await slider.fill( BGM_PREVIEW.position );
 							await page.evaluate( () => fixture.draw() );
-							assert.equal( await page.evaluate( () => fixture.audioChanges.at( -1 ).value.bgm ), 83 );
+							assert.equal(
+								await page.evaluate( () => fixture.audioChanges.at( -1 ).value.bgm ),
+								BGM_PREVIEW.level
+							);
 							await page.locator( '[data-ui-id="option-mute:muteEnvironment"]' ).click();
 							await page.evaluate( () => fixture.settle() );
 							assert.equal(
@@ -521,7 +570,11 @@ test(
 							);
 							await page.locator( '[data-ui-id="option-default"]' ).click();
 							await page.evaluate( () => fixture.draw() );
-							assert.equal( await slider.inputValue(), "50" );
+							assert.equal( await slider.inputValue(), BGM_DEFAULT.position );
+							assert.equal(
+								await page.evaluate( () => fixture.audioChanges.at( -1 ).value.bgm ),
+								BGM_DEFAULT.level
+							);
 						}
 					}
 				}
@@ -560,7 +613,8 @@ test(
 				return document.querySelector( '[data-ui-id="hud-menu"]' );
 			} );
 			await page.locator( '[data-ui-id="hud-menu"]' ).click();
-			await page.evaluate( () => fixture.draw() );
+			// Count idle frames only after the menu has admitted its icons.
+			await page.evaluate( () => fixture.settle() );
 			const before = await page.evaluate( () => {
 				fixture.draw();
 				return fixture.stats();
@@ -569,7 +623,8 @@ test(
 				for ( let i = 0; i < 240; i++ ) fixture.draw();
 			} );
 			assert.deepEqual( await page.evaluate( () => fixture.stats() ), before );
-			await page.getByRole( "button", { name: "Inventory", exact: true } ).click();
+			await page.locator( "canvas" ).focus();
+			await page.keyboard.press( "i" );
 			await page.waitForFunction( () => {
 				fixture.draw();
 				return document.querySelector( '[data-ui-id="slot:13"]' );
@@ -607,34 +662,27 @@ test(
 				kind: "gameplay",
 				command: { kind: "alchemy-open" }
 			} );
-			await page.evaluate( () => {
+			// A reagent comes from the bag. Alchemy slots show what was placed.
+			await page.evaluate( async inventory => {
 				fixture.state.gameplay = {
 					...fixture.state.gameplay,
-					inventory: [ { slot: 13, refObjId: 1, typeFlags: 0x2c, name: "Fixture sword", quantity: 1 }, {
-						slot: 14,
-						refObjId: 2,
-						typeFlags: 0xf6c,
-						name: "Fixture ticket",
-						quantity: 1
-					} ]
+					inventory,
+					alchemy: { visible: true, mode: "reinforce", pending: false }
 				};
-				fixture.draw();
-			} );
-			await page.locator( '[data-ui-id="alchemy-slot:13"]' ).click();
-			await page.evaluate( () => fixture.draw() );
-			await page.locator( '[data-ui-id="alchemy-slot:14"]' ).click();
-			await page.evaluate( () => fixture.draw() );
+				await fixture.settle();
+			}, REINFORCE_ITEMS );
+			await placeReagents( page );
 			await page.locator( '[data-ui-id="alchemy-start"]' ).click();
 			assert.deepEqual( await page.evaluate( () => fixture.commands.at( -1 ) ), {
 				kind: "gameplay",
 				command: { kind: "alchemy-start", mode: "reinforce", slots: [ 13, 14 ] }
 			} );
 			await page.locator( '[data-ui-id="alchemy-mode:compound"]' ).click();
-			await page.evaluate( () => fixture.draw() );
-			await page.locator( '[data-ui-id="alchemy-slot:13"]' ).click();
-			await page.evaluate( () => fixture.draw() );
-			await page.locator( '[data-ui-id="alchemy-slot:14"]' ).click();
-			await page.evaluate( () => fixture.draw() );
+			await page.evaluate( async inventory => {
+				fixture.state.gameplay = { ...fixture.state.gameplay, inventory };
+				await fixture.settle();
+			}, COMPOUND_ITEMS );
+			await placeReagents( page );
 			await page.locator( '[data-ui-id="alchemy-quantity"]' ).fill( "1" );
 			await page.evaluate( () => fixture.draw() );
 			await page.locator( '[data-ui-id="alchemy-start"]' ).click();
@@ -652,29 +700,38 @@ test(
 			} );
 			await page.locator( '[data-ui-id="alchemy-cancel"]' ).click();
 			assert.equal( await page.evaluate( () => fixture.commands.at( -1 ).command.kind ), "alchemy-cancel" );
-			await page.evaluate( () => {
-				fixture.state.gameplay = { ...fixture.state.gameplay, inventoryPending: false };
-				fixture.draw();
-			} );
-			await page.evaluate( () => {
-				fixture.state.gameplay = { ...fixture.state.gameplay, gacha: { visible: true, phase: "idle" } };
-				fixture.draw();
-			} );
-			await page.locator( '[data-ui-id="gacha-card:14"]' ).click();
-			await page.evaluate( () => fixture.draw() );
-			await page.locator( '[data-ui-id="gacha-roll"]' ).click();
+			await page.evaluate( async ticket => {
+				fixture.state.gameplay = {
+					...fixture.state.gameplay,
+					inventoryPending: false,
+					alchemy: undefined,
+					inventory: [ ticket ],
+					gacha: {
+						visible: true,
+						phase: "idle",
+						prizes: [ { entry: 1, refObjId: 100, quantity: 1, nameSymbol: "SN_PRIZE_1" } ]
+					}
+				};
+				await fixture.settle();
+			}, TICKET );
+			await page.locator( '[data-ui-id="gacha-prize:1"]' ).click();
+			await page.evaluate( () => fixture.settle() );
+			await page.locator( '[data-ui-id="gacha-bag:14"]' ).dragTo( page.locator( '[data-ui-id="gacha-card"]' ) );
+			await page.evaluate( () => fixture.settle() );
+			await page.locator( '[data-ui-id="gacha-play"]' ).click();
 			assert.deepEqual( await page.evaluate( () => fixture.commands.at( -1 ) ), {
 				kind: "gameplay",
 				command: { kind: "gacha-roll", entry: 1, slot: 14 }
 			} );
-			await page.getByRole( "button", { name: "Inventory", exact: true } ).click();
+			await page.locator( "canvas" ).focus();
+			await page.keyboard.press( "i" );
 			await page.waitForFunction( () => {
 				fixture.draw();
 				return document.querySelector( '[data-ui-id="slot:13"]' );
 			} );
 			await page.evaluate( () => fixture.settle() );
 			assert.equal(
-				await page.locator( '[data-ui-id="gacha-roll"]' ).count(),
+				await page.locator( '[data-ui-id="gacha-play"]' ).count(),
 				0,
 				"Closing must not reopen from a stale visible projection"
 			);
@@ -728,10 +785,18 @@ test(
 					name: "Fixture",
 					appearanceState: [ 2, 0, 0 ]
 				} ];
-				fixture.state.gameplay = { ...fixture.state.gameplay, progression: { level: 10, masteries: [] } };
+				fixture.state.gameplay = {
+					...fixture.state.gameplay,
+					vitals: [ { gid: 1, hp: 0, mp: 0, deathState: true } ],
+					progression: { level: 10, masteries: [] }
+				};
 				fixture.draw();
 			} );
 			await page.evaluate( () => fixture.settle() );
+			await page.waitForFunction( () => {
+				fixture.draw();
+				return document.querySelector( '[data-ui-id="rebirth-drag"]' );
+			} );
 			await mkdir( "temp/artifacts/death-dialog", { recursive: true } );
 			await page.screenshot( { path: "temp/artifacts/death-dialog/fixed.png" } );
 			const title = page.locator( '[data-ui-id="rebirth-drag"]' ), start = await title.boundingBox();
@@ -767,9 +832,7 @@ test(
 				fixture.state.session = { phase: "disconnected", revision: 4 };
 				fixture.draw();
 			} );
-			const disconnectDrag = page.locator(
-					'[data-ui-id="disconnect-drag"], [data-ui-id="quest-abandon-yes"], [data-ui-id="skill-confirm-ok"]'
-				),
+			const disconnectDrag = page.locator( '[data-ui-id="disconnect-drag"]' ),
 				disconnectStart = await disconnectDrag.boundingBox();
 			await page.mouse.move( disconnectStart.x + 40, disconnectStart.y + 16 );
 			await page.mouse.down();

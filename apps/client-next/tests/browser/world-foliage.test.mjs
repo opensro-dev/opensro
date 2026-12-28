@@ -53,6 +53,8 @@ test( "animated maple uses native material admission instead of GLB export hints
 				canvas = document.createElement( "canvas" ),
 				renderer = createRenderer( canvas ),
 				copy = document.createElement( "canvas" );
+			assets.textureFeatures( await renderer.textureFeatures() );
+			const { decodeNativeTexture } = await import( "/src/engine/foundation/assets/native-texture.ts" );
 			copy.width = copy.height = 512;
 			const ctx = copy.getContext( "2d" );
 			try {
@@ -102,14 +104,14 @@ test( "animated maple uses native material admission instead of GLB export hints
 					}
 					renderer.setWorld( value );
 					for ( const texture of new Set( value.groups.map( g => g.material.texture ).filter( Boolean ) ) ) {
-						const id = assets.request( new URL( texture, location.origin ).href, 16 << 20, "png" );
+						const id = assets.request( new URL( texture, location.origin ).href, 16 << 20 );
 						let image;
 						while ( !(image = assets.take( id )) ) {
 							if ( performance.now() > deadline ) throw Error( "Tree texture deadline" );
 							await new Promise( requestAnimationFrame );
 						}
-						if ( image.kind !== "image" ) throw Error( image.error ?? "Tree texture unavailable" );
-						renderer.setWorldTexture( texture, image.image );
+						if ( image.kind !== "bytes" ) throw Error( image.error ?? "Tree texture unavailable" );
+						renderer.setWorldTexture( texture, decodeNativeTexture( new Uint8Array( image.buffer ) ) );
 					}
 					renderer.setWorldCamera( {
 						originRegion: 257,

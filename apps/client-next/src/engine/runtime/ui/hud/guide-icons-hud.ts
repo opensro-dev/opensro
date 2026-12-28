@@ -20,6 +20,7 @@ import type { UiRect } from "@/engine/contracts/ui";
 import type { SessionCommand } from "@/engine/contracts/session";
 import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
 import {
+	COLUMN_GAP,
 	type GuideColumn,
 	guideRowStart,
 	iconRow,
@@ -75,10 +76,12 @@ export interface GuideIconsHudDeps {
 	sendGameplay: ( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) => void;
 	experimental: { state(): { saved: { sroMacro: boolean; pvpQueue: boolean; }; }; };
 	serverEventLayout: ( width: number, minimap?: UiRect, bar?: UiRect | null, slot?: number ) => { snow: UiRect; };
+	// Whether the Christmas gauge, or its closed icon, stands this frame.
+	christmasGauge: () => boolean;
 	// The gauge slots standing under the minimap this frame (port-only,
 	// owner F44: server-mission-hud.ts columnSlots); null keeps the
 	// Christmas slot reserved, the rule while no Server Mission UI runs.
-	gaugeSlots: () => number | null;
+	gaugeSlots: ( christmas: boolean ) => number | null;
 	// The quest tracker's height in the column this frame, 0 while no
 	// quest is tracked or the player moved it (hud/quest-list.ts
 	// columnHeight): the bar's default spot hangs under it.
@@ -171,7 +174,8 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			arrivals.push( { key, seen: frameNumber } );
 		}
 		arrivals[index]!.seen = frameNumber;
-		const top = stackTop( STACK_TOP, stackBand(), view.guideColumn?.bar ?? null );
+		const start = view.guideColumn ? view.guideColumn.above + COLUMN_GAP : STACK_TOP;
+		const top = stackTop( start, stackBand( start ), view.guideColumn?.bar ?? null );
 		return place( [
 			frameWidth - STACK_RIGHT - (index % STACK_COLUMNS) * STACK_STEP_X,
 			top + Math.floor( index / STACK_COLUMNS ) * STACK_STEP_Y,
@@ -184,13 +188,13 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	================
 	stackBand
 
-	The v1.696 stack's first row: STACK_COLUMNS icons leftwards from the
-	right edge.
+	The v1.696 stack's first row at top: STACK_COLUMNS icons leftwards
+	from the right edge.
 	================
 	*/
-	function stackBand(): UiRect {
+	function stackBand( top: number ): UiRect {
 		const left = frameWidth - STACK_RIGHT - (STACK_COLUMNS - 1) * STACK_STEP_X;
-		return [ left, STACK_TOP, frameWidth - STACK_RIGHT + GUIDE_ICON_SIZE - left, GUIDE_ICON_SIZE ];
+		return [ left, top, frameWidth - STACK_RIGHT + GUIDE_ICON_SIZE - left, GUIDE_ICON_SIZE ];
 	}
 
 	/*
@@ -422,10 +426,35 @@ ${lobby.matches} matches running` :
 	================
 	*/
 	function gaugeSlotBottom( width: number, minimap: UiRect ): number {
-		const slots = deps.gaugeSlots() ?? 1;
-		if ( slots === 0 ) return minimap[RECT_Y] + minimap[RECT_HEIGHT];
+		const slots = deps.gaugeSlots( deps.christmasGauge() ) ?? 1;
+		return slots === 0 ? minimap[RECT_Y] + minimap[RECT_HEIGHT] : slotsBottom( width, minimap, slots );
+	}
+
+	/*
+	================
+	slotsBottom
+
+	The bottom of the last of slots gauges stacked under the minimap.
+	================
+	*/
+	function slotsBottom( width: number, minimap: UiRect, slots: number ): number {
 		const snow = serverEventLayout( width, minimap, undefined, slots - 1 ).snow;
 		return snow[RECT_Y] + snow[RECT_HEIGHT];
+	}
+
+	/*
+	================
+	standingGaugesBottom
+
+	The bottom of the gauges drawn under the minimap this frame, null
+	while none stands. The v1.696 skin's bar and icon stack keep their own
+	spots until a gauge stands there, so it reserves no empty slot.
+	================
+	*/
+	function standingGaugesBottom( width: number, minimap: UiRect ): number | null {
+		const christmas = deps.christmasGauge();
+		const slots = deps.gaugeSlots( christmas ) ?? Number( christmas );
+		return slots === 0 ? null : slotsBottom( width, minimap, slots );
 	}
 
 	/*
@@ -437,11 +466,13 @@ ${lobby.matches} matches running` :
 	the row while no quest is tracked. Undefined while the icon row is
 	empty: with no port-only icon in the column the bar keeps its native
 	spot (0x69e330: width - bar - 0x1a, y 0xb5) and the guides theirs. Undefined too without a minimap and
-	on the v1.696 skin, whose icons stack by slot().
+	on the v1.696 skin, whose icons stack by slot(), while no gauge stands.
+	With one, that skin's bar hangs from the gauges' bottom.
 	================
 	*/
 	function columnAbove( drawFrame: UiAuthoredFrame, view: HudView, minimap: UiRect | undefined ): number | undefined {
-		if ( !minimap || deps.skin.v1696() ) return undefined;
+		if ( !minimap ) return undefined;
+		if ( deps.skin.v1696() ) return standingGaugesBottom( drawFrame.w, minimap ) ?? undefined;
 		const row = iconRowRects( drawFrame, view, minimap );
 		if ( !row.some( rect => rect ) ) return undefined;
 		return trackerBottom( rowBottom( gaugeSlotBottom( drawFrame.w, minimap ), row ), deps.trackerHeight() );
@@ -453,7 +484,8 @@ ${lobby.matches} matches running` :
 
 	The right column the guides join this frame, named on every desktop
 	layout with a minimap: the bottom of the gauge slot, the icon row's
-	icons and the extended bar as drawn. Undefined without a minimap (the
+	icons and the extended bar as drawn. The v1.696 stack starts a gap
+	under above: under the gauges, or on its own line without one. Undefined without a minimap (the
 	compact layout), where the guides keep their native spots.
 	================
 	*/
@@ -464,7 +496,10 @@ ${lobby.matches} matches running` :
 		bar: UiRect | null
 	): GuideColumn | undefined {
 		if ( !minimap ) return undefined;
-		return { above: gaugeSlotBottom( drawFrame.w, minimap ), row: iconRowRects( drawFrame, view, minimap ), bar };
+		const above = deps.skin.v1696() ?
+			standingGaugesBottom( drawFrame.w, minimap ) ?? STACK_TOP - COLUMN_GAP :
+			gaugeSlotBottom( drawFrame.w, minimap );
+		return { above, row: iconRowRects( drawFrame, view, minimap ), bar };
 	}
 
 	/*

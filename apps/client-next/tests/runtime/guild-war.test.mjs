@@ -264,3 +264,67 @@ test("a war kill raises the kill-news banner (61A500)", () => {
 	);
 	assert.deepEqual( named.notice?.arguments, [ "Alice", "Victim", "Victim" ] );
 });
+
+/*
+================
+twoWars
+
+A guild master at war with guilds 77 and 88, the surrender question open for 77.
+================
+*/
+function twoWars() {
+	const war = id => ({
+		id,
+		enemyId: id,
+		name: "Enemy" + id,
+		type: 0,
+		localScore: 0,
+		enemyScore: 0,
+		word38: 0,
+		word3c: 0
+	});
+	const hud = createGuildWarHud(), social = { ...masterState(), wars: [ war( 77 ), war( 88 ) ] };
+	hud.command( "war-select:77", social );
+	hud.command( "war-surrender", social );
+	assert.deepEqual( [ hud.state().mode, hud.state().enemy ], [ "surrender", "Enemy77" ] );
+	return { hud, social };
+}
+
+test("the surrender answer ends the war the question named, whatever the list selects since", () => {
+	const { hud, social } = twoWars();
+	hud.command( "war-select:88", social );
+	hud.reconcile( social );
+	assert.deepEqual( [ hud.state().selected, hud.state().enemy ], [ 88, "Enemy77" ] );
+	assert.deepEqual( hud.command( "war-confirm", social ), { kind: "guild-war-surrender", id: 77 } );
+	assert.equal( hud.state().mode, "closed" );
+});
+
+test("the surrender question closes when its war is ending or gone, and only then", () => {
+	// 0x3B29: 0x1B begins the war's 60-second countdown, 0x1C ends it.
+	const countdown = writer().u8( 0x1b ).u32( 77 ), end = writer().u8( 0x1c ).u32( 77 ).u32( 7 );
+	for ( const receipt of [ countdown, end ] ) {
+		const { hud, social } = twoWars();
+		hud.command( "war-select:88", social );
+		hud.reconcile( defined( socialPacket( social, receipt.frame( 0x3b29 ), { now: 1000 } ) ) );
+		assert.equal( hud.state().mode, "closed" );
+	}
+	const { hud, social } = twoWars();
+	hud.command( "war-select:88", social );
+	hud.reconcile( { ...social, wars: social.wars.filter( row => row.id !== 88 ) } );
+	assert.deepEqual( [ hud.state().mode, hud.state().selected ], [ "surrender", 0 ] );
+});
+
+test("an answer to a war that ended since the last frame sends nothing", () => {
+	const { hud, social } = twoWars();
+	const wars = social.wars.map( row => ({ ...row, ending: true }) );
+	assert.equal( hud.command( "war-confirm", { ...social, wars } ), null );
+	assert.equal( hud.state().mode, "closed" );
+});
+
+test("losing the mastership answers no surrender question and closes it", () => {
+	const { hud, social } = twoWars();
+	const passed = { ...social, guild: { ...social.guild, members: [ { ...social.guild.members[0], grade: 1 } ] } };
+	assert.equal( hud.command( "war-confirm", passed ), null );
+	hud.reconcile( passed );
+	assert.equal( hud.state().mode, "closed" );
+});

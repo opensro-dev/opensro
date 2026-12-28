@@ -158,6 +158,16 @@ function labelRoom( label: AuthoredControl, controls: readonly AuthoredControl[]
 }
 /*
 ================
+authoredControl
+
+The control a layout is known to have, by its number.
+================
+*/
+export function authoredControl( layout: AuthoredLayout, id: number ): AuthoredControl {
+	return Object.values( layout ).find( node => node.id === id )!;
+}
+/*
+================
 authoredRect
 ================
 */
@@ -172,6 +182,18 @@ authoredClientRect
 export function authoredClientRect( node: AuthoredControl, x: number, y: number ): UiRect {
 	const r = authoredRect( node, x, y ), c = node.client;
 	return [ r[0] + c[0], r[1] + c[1], r[2] - c[0] - c[2], r[3] - c[1] - c[3] ];
+}
+/*
+================
+authoredEditAlign
+
+The editor alignment for an authored horizontal alignment (0 left, 1
+centre, 2 right). The editor is transparent over the canvas drawing, so
+its text layout must start where the drawing does (#4153).
+================
+*/
+export function authoredEditAlign( hAlign: number ): "left" | "center" | "right" {
+	return hAlign === 2 ? "right" : hAlign === 1 ? "center" : "left";
 }
 // 783F80 creates each section separately. Reverse the resource list within a
 // creation call, preserving the order of later calls (58DE80 -> 58DEE0).

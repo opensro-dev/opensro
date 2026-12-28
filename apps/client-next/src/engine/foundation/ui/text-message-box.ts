@@ -32,6 +32,9 @@ const BUTTON_HEIGHT = 24;
 const BUTTON_BOTTOM = 37;
 const YES_OFFSET = -81;
 const NO_OFFSET = 5;
+// Port-only: the pair with words of its own, wide enough for a short phrase each.
+const PHRASE_WIDTH = 104;
+const PHRASE_GAP = 4;
 
 /*
 ================
@@ -53,8 +56,8 @@ The authored lines of one message box body. 52DB20 appends SML2 text
 (Text_HasSml2Markup, 843100) through the text board, which applies its
 scopes and starts a new line at each <br>, so a body such as
 UIIT_MSG_MSGBOX_ASK_REBIRTH_MUTATION never shows its tags (opensro#3002).
-The bodies this box carries are left-aligned and uncoloured, so the lines
-are the text between breaks, an empty line for each doubled <br>. Plain
+The lines are the text between breaks, an empty line for each doubled
+<br>; the caller draws them and owns their alignment and colour. Plain
 text is one line, and markup the text board cannot read falls back to the
 raw text as the other SML2 boxes do.
 ================
@@ -102,5 +105,12 @@ export function textMessageBoxLayout(
 		refuse: UiRect = [ x + (w >> 1) + NO_OFFSET, y + h - BUTTON_BOTTOM, BUTTON_WIDTH, BUTTON_HEIGHT ];
 	// CIFSimpleMessageBox_LayoutControls types 0 and 2: one button at centre - 0x26.
 	const single: UiRect = [ x + (w >> 1) - (BUTTON_WIDTH >> 1), y + h - BUTTON_BOTTOM, BUTTON_WIDTH, BUTTON_HEIGHT ];
-	return { ...box, lines, accept, refuse, single };
+	const phrase = ( offset: number ): UiRect => [
+		x + (w >> 1) + offset,
+		y + h - BUTTON_BOTTOM,
+		PHRASE_WIDTH,
+		BUTTON_HEIGHT
+	];
+	const phrases = [ phrase( -PHRASE_WIDTH - PHRASE_GAP ), phrase( PHRASE_GAP ) ] as const;
+	return { ...box, lines, accept, refuse, single, phrases };
 }

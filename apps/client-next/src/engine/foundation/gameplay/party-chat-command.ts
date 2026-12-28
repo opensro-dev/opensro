@@ -17,10 +17,7 @@ name, so the commands work in the English client.
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { SocialState } from "./social";
-import { effectivePartyOptions } from "../ui/party-options";
-
-// Party data option bit 4 (6FD830's +8): any member may invite.
-const JOIN_ANYONE = 4;
+import { effectivePartyOptions, partyInviteAllowed } from "../ui/party-options";
 
 export type PartyChatCommand =
 	| { readonly kind: "invite"; readonly name: string; }
@@ -82,7 +79,7 @@ export function partyChatOrder(
 			return member ? { kind: "party-kick", id: member.id } : null;
 		}
 		case "invite":
-			if ( partied && social!.self !== social!.leader && !(social!.options & JOIN_ANYONE) ) return null;
+			if ( !partyInviteAllowed( social ) ) return null;
 			return {
 				kind: "party-invite-named",
 				name: command.name,

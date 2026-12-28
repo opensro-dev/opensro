@@ -37,7 +37,7 @@ test( "world button-down, double-click, camera chords and UI exclusion are separ
 			() => {},
 			() => {},
 			( x, y ) => x < 100 && y < 100,
-			( x, y, doubleClick = false ) => window.gestures.push( { x, y, doubleClick } )
+			( x, y, press ) => window.gestures.push( { x, y, doubleClick: press.double === true } )
 		);
 	} );
 	await page.mouse.move( 300, 200 );

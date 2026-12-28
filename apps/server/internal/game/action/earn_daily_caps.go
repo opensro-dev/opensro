@@ -19,8 +19,8 @@ setting (owner 2026-12-25).
 A restart opens no new allowance: the match caps are counted on the
 character's record (domain/character_dailyearned.go), and the account's
 Jewel Box and trophy exchange cards, held in memory, are seeded at boot from the card history
-(SeedJewelBoxCards). Kill trophies use the account total of the daily
-counts on its characters, independently of the card switch.
+(SeedJewelBoxCards). Kill and winner trophies use the account total of the
+daily counts on its characters, independently of the card switch.
 
 ===========================================================================
 */
@@ -41,6 +41,8 @@ const (
 	earnCapStyriaOtherItems = "styria-other-items"
 	earnCapFlagWarKills     = "flagwar-kills"
 	flagWarKillDailyLimit   = 8 // One full opposing team per account.
+	earnCapFlagWarWins      = "flagwar-wins"
+	flagWarWinDailyLimit    = 8 // As many as kills: hourly matches against AI would pay 24.
 	earnCapFlagWarCards     = "flagwar-cards"
 	earnCapJewelBoxCards    = "jewel-box-cards"
 
@@ -99,12 +101,14 @@ func accountEarnKey(character *enterworld.Character, source string) earnCapKey {
 earnLimit
 
 A match reward's daily limit: up to want payments of the grants, while the
-character's day allows them. The zero value has no limit and pays once.
+day allows them. The day is the character's, or with perAccount the whole
+account's. The zero value has no limit and pays once.
 ================
 */
 type earnLimit struct {
 	source       string
 	want, perDay int
+	perAccount   bool
 }
 
 /*
@@ -113,19 +117,34 @@ flagWarKillLimit
 ================
 */
 func flagWarKillLimit() earnLimit {
-	return earnLimit{source: earnCapFlagWarKills, want: 1, perDay: flagWarKillDailyLimit}
+	return earnLimit{source: earnCapFlagWarKills, want: 1, perDay: flagWarKillDailyLimit, perAccount: true}
 }
 
 /*
 ================
-earnDailyCaps.reserveKill
+FlagWarSettings.winLimit
+
+A trophy the exchange turns into a gift is worth farming, so its winners
+have a limit. Without the exchange the native trophy has none.
+================
+*/
+func (s FlagWarSettings) winLimit() earnLimit {
+	if !s.TrophyExchange {
+		return earnLimit{}
+	}
+	return earnLimit{source: earnCapFlagWarWins, want: 1, perDay: flagWarWinDailyLimit, perAccount: true}
+}
+
+/*
+================
+earnDailyCaps.reserveOne
 
 Two divisions can pay the same account concurrently. Reserve under the
 counter lock, then release the lock before entering the store. A failed
 grant returns its place only if the same honor day is still running.
 ================
 */
-func (caps *earnDailyCaps) reserveKill(c *enterworld.Character, limit earnLimit) (int, func(), func()) {
+func (caps *earnDailyCaps) reserveOne(c *enterworld.Character, limit earnLimit) (int, func(), func()) {
 	key := accountEarnKey(c, limit.source)
 	caps.mu.Lock()
 	defer caps.mu.Unlock()
@@ -161,8 +180,8 @@ reward, and defers finish to release any unused reservation. Division lock held.
 ================
 */
 func (rt *Runtime) withinDay(c *enterworld.Character, limit earnLimit) (payments int, count, finish func()) {
-	if limit.source == earnCapFlagWarKills {
-		return rt.earnCaps.reserveKill(c, limit)
+	if limit.perAccount {
+		return rt.earnCaps.reserveOne(c, limit)
 	}
 	if limit.source == "" {
 		return 1, func() {}, nil
@@ -244,14 +263,16 @@ func (rt *Runtime) SeedJewelBoxCards(issued func(source string, sinceMs int64) (
 
 /*
 ================
-Runtime.SeedFlagWarKillTrophies
+Runtime.SeedFlagWarTrophies
 
 Restore the account totals once at boot, before matches start.
 ================
 */
-func (rt *Runtime) SeedFlagWarKillTrophies(earned func(string, int64) map[string]int) {
+func (rt *Runtime) SeedFlagWarTrophies(earned func(string, int64) map[string]int) {
 	day := rt.earnCaps.dayStart()
-	rt.earnCaps.seed(day, earnCapFlagWarKills, earned(earnCapFlagWarKills, day))
+	for _, source := range []string{earnCapFlagWarKills, earnCapFlagWarWins} {
+		rt.earnCaps.seed(day, source, earned(source, day))
+	}
 }
 
 /*

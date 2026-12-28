@@ -130,7 +130,7 @@ func TestTradeHistoryRidesTheCommit(t *testing.T) {
 	if pending := s.snapshotPendingTrades(); len(pending) != 0 {
 		t.Fatalf("written rows stayed pending: %d", len(pending))
 	}
-	s.UpdateCharacter(second, "trade-later", func() bool { return true })
+	s.UpdateCharacter(second, "trade-later", setGold(second, 1))
 	if got := tradeRowCount(t, s); got != 2 {
 		t.Fatalf("a later commit doubled the trade: %d rows", got)
 	}
@@ -193,7 +193,7 @@ func TestTradeHistoryDropsRowsPastRetention(t *testing.T) {
 	}
 
 	clock.Advance(2 * time.Hour)
-	s.UpdateCharacter(first, "after-window", func() bool { return true })
+	s.UpdateCharacter(first, "after-window", setGold(first, 1))
 	if got := tradeRowCount(t, s); got != 2 {
 		t.Fatalf("past the old trade's window the table holds %d rows, want the young trade's 2", got)
 	}
@@ -206,11 +206,11 @@ VALUES (0, ?, 'keep-account-a', 1, 'KeepFirst', 'keep-account-b', 2, 'KeepSecond
 			t.Fatal(err)
 		}
 	}
-	s.UpdateCharacter(first, "drain-one", func() bool { return true })
+	s.UpdateCharacter(first, "drain-one", setGold(first, 2))
 	if got := tradeRowCount(t, s); got != 2+10 {
 		t.Fatalf("one commit left %d rows, want one batch dropped (12 left)", got)
 	}
-	s.UpdateCharacter(first, "drain-two", func() bool { return true })
+	s.UpdateCharacter(first, "drain-two", setGold(first, 3))
 	if got := tradeRowCount(t, s); got != 2 {
 		t.Fatalf("the second commit left %d rows, want the young trade's 2", got)
 	}

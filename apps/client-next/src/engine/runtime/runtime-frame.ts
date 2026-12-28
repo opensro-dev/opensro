@@ -480,7 +480,10 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			if ( commands ) simulation.sendInput( commands );
 			// Paced-out refreshes still measure the display period for the budget.
 			frameWork.display( now, visible );
-			if ( !framePacing.admit( now, visible ) ) {
+			// A frame the GPU cannot start yet would only be older when shown.
+			const waiting = visible && renderer.frameQueueFull();
+			if ( waiting ) frameWork.hold();
+			if ( waiting || !framePacing.admit( now, visible ) ) {
 				lifetime.frameRequested( requestAnimationFrame( displayFrame ) );
 				return;
 			}
@@ -676,9 +679,10 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	A hidden document gets no animation frames. While hidden, a worker
 	delivery at least HIDDEN_FRAME_MS after the last frame runs the next
 	one instead. A visible document waits for its RAF unless none came
-	STARVED_FRAME_MS after the last frame finished: a window the browser
-	stopped drawing without hiding it, which then runs at the hidden pace
-	until a RAF arrives again. The native client keeps updating while it
+	STARVED_FRAME_MS after the last frame finished, or every one found the
+	GPU's queue full (frame-queue.ts): a window the browser stopped drawing
+	without hiding it, which then runs at the hidden pace until a RAF
+	arrives again. The native client keeps updating while it
 	draws nothing (A0F430), so loading finishes either way. The frame
 	token retires this waiter once either path has run a frame.
 	================

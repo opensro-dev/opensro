@@ -56,6 +56,8 @@
 		"../checks/check_precompressed_freshness.mjs",
 		"../checks/check_source_file_size.mjs",
 		"../checks/check_world_space.mjs",
+		// build/ (a name used without its import stopped the full build)
+		"../build/char/buildEquipmentVisuals.mjs",
 		// probes/
 		// debug/
 		// dev/

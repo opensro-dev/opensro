@@ -64,6 +64,7 @@ import (
 	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
+	"opensro.online/server/internal/game/world/temple"
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/platform/attendance"
 	"opensro.online/server/internal/platform/jobhonor"
@@ -159,6 +160,7 @@ type gameplayPlane struct {
 	chatFeed     *chatfeed.Feed
 	parties      *party.Runtime
 	friends      *community.FriendRequests
+	mailroom     *community.Mailroom
 	guildInvites *guild.InviteRuntime
 	unions       *guild.UnionRuntime
 	guildWars    *guild.WarRuntime
@@ -273,7 +275,7 @@ func newGameplayPlane(
 	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
 	// Gacha Cards for Styria wins and CTF match results (action/gacha_earned.go).
 	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()
-	items.SeedFlagWarKillTrophies(authorityStore.DailyEarnedByAccount)
+	items.SeedFlagWarTrophies(authorityStore.DailyEarnedByAccount)
 	if err := items.SeedJewelBoxCards(authorityStore.GachaIssuedByAccount); err != nil {
 		return nil, err
 	}
@@ -513,6 +515,7 @@ func newGameplayPlane(
 	// SRO_TRADE_TIERS (port-only, not native) prices the shops' trade goods
 	// as ConfigureCommerce loads them, so it is set first.
 	items.TradeTiers = action.TradeTiersFromEnv()
+	items.TradeTaxProfitOnly = action.TradeTaxProfitOnlyFromEnv()
 	items.TradeDelivery = action.TradeDeliveryFromEnv()
 	if err := items.ConfigureCommerce(devPaths.TextdataDir, extraGoods); err != nil {
 		return nil, fmt.Errorf("commerce catalogue: %w", err)
@@ -567,6 +570,9 @@ func newGameplayPlane(
 	deps.AvatarMagicOptions = items.AvatarMagicOptions
 	items.Ground.Restore(authorityStore.GroundSnapshotForRestore())
 	authorityStore.AttachGround(items.Ground)
+	if action.StarterPremiumFromEnv() {
+		authorityStore.SetCreationGift(items.GrantStarterPremium)
+	}
 
 	logAuthorityReady(authorityStore, deps)
 	appendGroundObjectRows(deps, items)
@@ -584,6 +590,8 @@ func newGameplayPlane(
 	if battlearena.Enabled() {
 		water.ExemptStrandedRescue(battlearena.GateRegions())
 	}
+	// The Shipwreck is one deck over the sea bed, and arrivals belong on it.
+	water.ExemptStrandedRescue(temple.ShipwreckRegions())
 	// The client follows the server switch alone (the world-entry blob).
 	deps.BattleArena = battlearena.Enabled()
 	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob

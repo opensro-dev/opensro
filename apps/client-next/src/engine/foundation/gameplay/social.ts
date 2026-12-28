@@ -483,9 +483,9 @@ export function socialPacket(
 		// router; kind 1 the roster (the native row shape under a port
 		// header); kinds 2 and 3 are the port's completion: the
 		// invitation prompt and a leader-side UIIT key.
-		const kind = u8();
+		const kind = u8(), summonAnswers = (next.summonAnswers ?? 0) + 1;
 		if ( kind === 0 ) {
-			next = { ...next, summonNotice: { code: u16() } };
+			next = { ...next, summonAnswers, summonNotice: { code: u16() } };
 		} else if ( kind === 1 ) {
 			const allowed = u16(),
 				summoned = u8(),
@@ -504,7 +504,11 @@ export function socialPacket(
 				}
 				return { gid, eligibility, entered: entered !== 0, remaining };
 			} );
-			next = { ...next, summon: { allowed, summoned, limitSeconds, rows } };
+			next = {
+				...next,
+				summonAnswers,
+				summon: { answer: summonAnswers, allowed, summoned, limitSeconds, rows }
+			};
 		} else if ( kind === 2 ) {
 			const gid = u32();
 			if ( !gid ) {
@@ -512,7 +516,7 @@ export function socialPacket(
 			}
 			next = { ...next, summonPrompt: { gid, name: str() } };
 		} else if ( kind === 3 ) {
-			next = { ...next, summonNotice: { key: str() } };
+			next = { ...next, summonAnswers, summonNotice: { key: str() } };
 		} else {
 			throw Error( "Invalid party summon answer" );
 		}

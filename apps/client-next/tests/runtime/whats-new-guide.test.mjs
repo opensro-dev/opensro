@@ -9,6 +9,7 @@ const {
 	locateExperimentalRow,
 	WHATS_NEW_BACK_ID,
 	WHATS_NEW_DISMISS_ID,
+	WHATS_NEW_NEXT_ID,
 	WHATS_NEW_SEEN_KEY,
 	WHATS_NEW_SHOW_PREFIX
 } = await import( "../../src/engine/foundation/ui/whats-new-guide.ts" );
@@ -148,7 +149,7 @@ test("the menu tracks releases and Show me spotlights an option without changing
 	hud.onPanelChange( "Changelog", "Experimental", "2026.12.19" );
 	assert.equal( hud.hasUnread( "2026.12.19" ), false );
 
-	// Spotlight draws border + callout + "< Back" and "Got it" buttons when the target control is in the frame.
+	// Navigation and dismissal are separate actions.
 	const spotFrame = emptyFrame();
 	spotFrame.controls.push( {
 		id: "experimental-pet-bag-actions",
@@ -167,6 +168,7 @@ test("the menu tracks releases and Show me spotlights an option without changing
 	);
 	assert.ok( spotFrame.controls.some( c => c.id === WHATS_NEW_BACK_ID ) );
 	assert.ok( spotFrame.controls.some( c => c.id === WHATS_NEW_DISMISS_ID ) );
+	assert.ok( spotFrame.controls.some( c => c.id === WHATS_NEW_NEXT_ID && c.label === "Next" ) );
 	assert.deepEqual( hud.activate( WHATS_NEW_BACK_ID, "Experimental", entries, EXPERIMENTAL_TABS ), {
 		kind: "open-changelog"
 	} );
@@ -180,6 +182,38 @@ test("the menu tracks releases and Show me spotlights an option without changing
 	assert.equal( hud.active(), null );
 	hud.onPanelChange( "Changelog", "", "2026.12.19" );
 	assert.equal( hud.hasUnread( "2026.12.19" ), false );
+});
+
+test("Next keeps the Click bar choice, Back revisits it and Close guide dismisses either step", () => {
+	const entries = [ { area: "Interface", text: "Click bar", date: "2026-12-27", pr: 6847 } ];
+	const hud = createWhatsNewHud( memoryStorage() );
+	const press = id => hud.activate( id, "Experimental", entries, EXPERIMENTAL_TABS );
+	for ( const selected of [ false, true ] ) {
+		hud.activate( WHATS_NEW_SHOW_PREFIX + "0", "Changelog", entries, EXPERIMENTAL_TABS );
+		assert.equal( hud.active()?.controlId, "experimental-click-bar" );
+		assert.equal( press( WHATS_NEW_NEXT_ID ).kind, "handled" );
+		assert.equal( hud.active()?.phase, "confirm" );
+		const frame = emptyFrame();
+		frame.controls.push(
+			{ id: "experimental-click-bar", label: "Click bar", kind: "button", selected, rect: [ 240, 150, 300, 40 ] },
+			{ id: EXPERIMENTAL_CONFIRM_ID, label: "Confirm", kind: "button", rect: [ 320, 480, 80, 24 ] }
+		);
+		const texts = hud.drawSpotlight( frame, {
+			nowMs: 0,
+			viewportW: 720,
+			viewportH: 540,
+			hover: null,
+			pressed: null
+		} ).map( text => text.value );
+		assert.ok( texts.includes( "2 / 2" ) );
+		assert.ok( texts.includes( selected ? "ON" : "OFF" ) );
+		assert.equal( frame.controls.some( c => c.id === WHATS_NEW_NEXT_ID ), false );
+		assert.equal( press( WHATS_NEW_BACK_ID ).kind, "handled" );
+		assert.equal( hud.active()?.phase, "option" );
+		if ( selected ) press( WHATS_NEW_NEXT_ID );
+		assert.equal( press( WHATS_NEW_DISMISS_ID ).kind, "handled" );
+		assert.equal( hud.active(), null );
+	}
 });
 
 test("an unavailable storage area cannot break the HUD or repeat a badge in the same session", () => {

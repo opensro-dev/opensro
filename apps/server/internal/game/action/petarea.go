@@ -55,7 +55,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 	if skill.ActionArea.Shape == 0 || skill.ActionArea.MaxTargets <= 1 {
 		return nil
 	}
-	from := step.state.mover.AnyFollower().Position(step.nowMs)
+	from := rt.petStepPose(step)
 	center, reach := primary.at, float64(skill.ActionArea.Radius)
 	nearest := skill.ActionArea.Shape == 6
 	if skill.ActionArea.Shape == 1 {
@@ -90,6 +90,10 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 			if !rt.LineOfSight(from, world.LiveOwnerAt(step.nowMs), target.at) {
 				return
 			}
+		}
+		// A ridden vehicle's area takes the sight rule of the other areas.
+		if step.pet.Mounted && !rt.areaVisible(from, target.at) {
+			return
 		}
 		targets[target.gid] = target
 		candidates = append(candidates, monsterAreaVictim{gid: target.gid, pose: target.at, radius: radius})
@@ -239,7 +243,7 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 	} else {
 		rt.queueSkillFinalize(step.key.division, bracket, step.pet.GID, step.nowMs, wire.SkillCastReleaseFrame(token, first.strike.gid))
 	}
-	from := step.state.mover.AnyFollower().Position(step.nowMs)
+	from := rt.petStepPose(step)
 	closeAt := step.nowMs + max(int64(lifecycle), projectileFlightMs(from, primary.at, skill.ProjectileSpeed)+1)
 	rt.queueSkillFinalize(step.key.division, bracket, step.pet.GID, closeAt, wire.SkillCastFinalizeFrame(token))
 	public := []wire.Frame{frame}

@@ -19,14 +19,25 @@ SkillMonsterSelfEffect
 
 A complete, unlinked monster self-buff program. The self selector and
 ContinueBasicAttack column distinguish it from player timed effects.
-Admission still measures the enemy's body-contact radius.
+Admission still measures the skill's range to the enemy. A Group effect also
+reaches every other monster that fights the same enemy.
 ================
 */
 type SkillMonsterSelfEffect struct {
 	Pinned        bool
+	Group         bool
 	Tag           uint32
 	First, Second uint32
 }
+
+// A monster's group area (efr): the action area, the shape that takes the
+// caster's comrades, and the mask that takes the caster too. The original
+// reads neither the range nor the count for this shape.
+const (
+	groupAreaKind  = 1
+	groupAreaShape = 7
+	groupAreaMask  = 1
+)
 
 /*
 ================
@@ -55,35 +66,64 @@ func parseSkillMonsterSelfEffect(fields []string, row *SkillRow) {
 		return
 	}
 	// No implicit target domains, resource debits, projectiles or repeats.
-	for _, col := range []int{16, 17, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 52, 53, 54, 55, 56} {
-		if fields[col] != "0" {
-			return
-		}
-	}
-	if fields[50] != "255" || fields[51] != "255" {
+	if !columnsZero(fields, 16, 17, 20, 24, 25, 28, 29, 30, 31, 32, 33, 52, 53, 54, 55, 56) ||
+		fields[50] != "255" || fields[51] != "255" {
 		return
 	}
 	program, err := CompileSkillProgram(fields)
-	if err != nil || program.Len() != 2 {
+	if err != nil {
 		return
 	}
-	duration, effect := program.Instruction(0), program.Instruction(1)
-	if duration.Tag != 0x64757261 || duration.Count != 1 || duration.Arguments[0] != row.EffectDurationMs {
+	group := program.Len() == 3 && monsterGroupArea(program.Instruction(1))
+	// Only a group effect names its comrades as targets.
+	if !group && (program.Len() != 2 || !columnsZero(fields, 22, 23, 27)) {
+		return
+	}
+	duration, effect := program.Instruction(0), program.Instruction(program.Len()-1)
+	if duration.Tag != tagDura || duration.Count != 1 || duration.Arguments[0] != row.EffectDurationMs {
 		return
 	}
 	switch effect.Tag {
-	case 0x64656670:
+	case tagTimedDefense:
 		if effect.Count != 3 || effect.Arguments[2] != 0 {
 			return
 		}
-	case 0x6372, 0x647275:
+	case 0x6372, tagTimedDamageRate:
 		if effect.Count != 2 {
 			return
 		}
 	default:
 		return
 	}
-	row.MonsterSelfEffect = SkillMonsterSelfEffect{Pinned: true, Tag: effect.Tag, First: effect.Arguments[0], Second: effect.Arguments[1]}
+	// A buff without values is the dummy attack below.
+	if effect.Arguments[0] == 0 && effect.Arguments[1] == 0 {
+		return
+	}
+	row.MonsterSelfEffect = SkillMonsterSelfEffect{Pinned: true, Group: group, Tag: effect.Tag, First: effect.Arguments[0], Second: effect.Arguments[1]}
+}
+
+/*
+================
+columnsZero
+================
+*/
+func columnsZero(fields []string, columns ...int) bool {
+	for _, column := range columns {
+		if fields[column] != "0" {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+monsterGroupArea
+================
+*/
+func monsterGroupArea(op SkillInstruction) bool {
+	a := op.Arguments
+	return op.Tag == tagEfr && op.Count == 6 && a[0] == groupAreaKind && a[1] == groupAreaShape && a[4] == 0 && a[5] == groupAreaMask
 }
 
 /*
@@ -96,7 +136,7 @@ authored as a self-selected cast with an action range, timing and a
 weight, whose only program is a duration over a defense buff with no
 values: the monster plays its attack at a target in reach and nothing
 lands, on the target or on itself. The self-buff parse above refuses it
-for its range and its empty buff.
+for its empty buff.
 ================
 */
 func parseSkillMonsterDummyAttack(fields []string, row *SkillRow) {

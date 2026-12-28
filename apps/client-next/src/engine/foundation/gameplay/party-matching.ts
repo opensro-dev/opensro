@@ -140,6 +140,34 @@ export function emptyPartyMatching(): PartyMatching {
 }
 /*
 ================
+partyMatchOvertaken
+
+Whether the worker's state moved on while the command waited in its queue:
+another request is out, the listing went with the last page, or the join
+request was answered or replaced. The click answered a window that is no
+longer shown, so nothing is sent; 635444 (join) and 634C80 (whisper) look the
+listing up in the current page the same way.
+================
+*/
+export function partyMatchOvertaken( state: PartyMatching, command: PartyMatchCommand ): boolean {
+	const listed = ( id: number ) => state.rows.some( row => row.id === id );
+	switch ( command.kind ) {
+		case "party-match-page":
+			return !!state.pending;
+		case "party-match-join":
+			return !!state.pending || !listed( command.id );
+		case "party-match-auto":
+			return !!state.pending || !command.ids.every( listed );
+		case "party-match-card":
+			return !listed( command.id );
+		case "party-match-answer":
+			return state.request?.a !== command.a || state.request.b !== command.b;
+		default:
+			return false;
+	}
+}
+/*
+================
 partyMatchRequest
 
 A registration's window may not pass levelCap: the shard's configured cap
@@ -566,6 +594,16 @@ export function partyMatchNoResultNotice(): SystemNotice {
 	return { key: "UIIT_MSG_PARTYMATCH_PSEARCH_NORESULT", value: 0, nativeType: 4 };
 }
 // 637CF0 uses exact name equality and inclusive overlapping level intervals.
+// What a party gathers for, by its purpose number: hunting, quest, trade and
+// thief. The last one, "all", only searches.
+export const PARTY_PURPOSE_KEYS = [
+	"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTCOMBAT",
+	"UIIT_STT_QUEST",
+	"UIIT_CTL_PARTYMATCH_PSEARCH_FIND_OBJECTTRADER",
+	"UIIT_CTL_PARTYMATCH_PSEARCH_FIND_OBJECTTHIEF",
+	"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTALL"
+] as const;
+
 /*
 ================
 partySearchState

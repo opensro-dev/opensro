@@ -15,11 +15,11 @@ own. sro-macro-hud.ts owns every value shown and every click.
 
 ===========================================================================
 */
+import { SCROLL_PIECE, verticalScrollArt, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { macroNavigation } from "./macro-navigation";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
 	MACRO_HUNT,
@@ -63,7 +63,6 @@ import {
 	type MacroPotionRow
 } from "./sro-macro-hud";
 
-const IFCOMMON = "Media/interface/ifcommon/";
 // Keep the two return actions together without changing native byte IDs.
 const FALLBACK_HUNT_CHECKS = [
 	...MACRO_HUNT_CHECKS.filter( check => check.byte !== HUNT_BYTE_POTION_EMPTY ),
@@ -71,12 +70,8 @@ const FALLBACK_HUNT_CHECKS = [
 	MACRO_HUNT_CHECKS.find( check => check.byte === HUNT_BYTE_POTION_EMPTY )!,
 	MACRO_HUNT_PREFERENCES.find( check => check.key === "macroMunitionReturn" )!
 ];
-const CHAT_WND = "Media/interface/chattingwnd/";
-// Stock CIFVerticalScroll faces (same art as chat / the M-window guide).
-const SCROLL_TRACK = nativeImage( IFCOMMON + "com_scroll_bar.ddj" );
-const SCROLL_UP = nativeImage( CHAT_WND + "chat_arrow_up.ddj" );
-const SCROLL_DOWN = nativeImage( CHAT_WND + "chat_arrow_down.ddj" );
-const SCROLL_THUMB = nativeImage( IFCOMMON + "com_scroll_button.ddj" );
+// The stock vertical scroll's pictures.
+const SCROLL_ART = verticalScrollArt();
 const CHECK_GAP = 6;
 export const BUTTON_HEIGHT = 25;
 export const ROW = 26;
@@ -107,7 +102,6 @@ const GEAR_SLOT = 40;
 // CIFSlotWithHelpEx in macro_2.2dt: icon slots only; the name is the help tip.
 const SKILL_ICON = 32;
 const SKILL_GAP = 2;
-const SKILL_SCROLL = 16;
 export const ROW_GAP = 6;
 const BAG_FIRST_SLOT = 13;
 export const GOLD: UiQuad["color"] = [ 252 / 255, 210 / 255, 100 / 255, 1 ];
@@ -373,7 +367,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint, copy: Copy ) {
 			paint.rect( frame, { r: [ x, y + height / 2, width, 2 ], color: on ? GOLD : DIM } );
 			paint.image( frame, {
 				r: [ x + offset, y + (height - POTION_THUMB) / 2, POTION_THUMB, POTION_THUMB ],
-				path: SCROLL_THUMB
+				path: SCROLL_ART.thumb
 			} );
 			frame.controls.push( {
 				id: transport ? "companion-potion-percent:transport" : MACRO_ID + "slider:" + key,
@@ -494,30 +488,23 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint, copy: Copy ) {
 		================
 		scrollBar
 
-		Stock CIFVerticalScroll beside a skill grid: com_scroll_bar track,
-		chat_arrow up/down, and com_scroll_button thumb. The game font has
-		no ▲/▼ glyphs, so Unicode arrows painted as "?".
+		The stock vertical scroll beside a skill grid, as tall as the grid.
+		An arrow that cannot scroll farther takes no click.
 		================
 		*/
 		scrollBar( id: string, r: UiRect, scroll: number, maxScroll: number ) {
-			const [x, y, w, h] = r;
-			const arrow = Math.min( SKILL_SCROLL, Math.floor( h / 3 ) );
-			const travel = Math.max( arrow, h - arrow * 2 );
-			const up: UiRect = [ x, y, w, arrow ];
-			const rail: UiRect = [ x, y + arrow, w, travel ];
-			const down: UiRect = [ x, y + h - arrow, w, arrow ];
+			const [x, y, , h] = r, travel = Math.max( 0, h - 3 * SCROLL_PIECE );
+			const { track, thumb, up, down } = verticalScrollPieces(
+				[ x, y + SCROLL_PIECE, travel ],
+				scroll,
+				maxScroll
+			);
 			const zone = id === "acquired-scroll" ? "acquired" : "use";
 			this.wheelZone( `wheel:${zone}:bar`, r, maxScroll );
-			// Track art spans the rail plus the down arrow's slot, as chat's
-			// CIFVerticalScroll stretches com_scroll_bar under the thumb run.
-			paint.image( frame, { r: [ x, y + arrow, w, travel + arrow ], path: SCROLL_TRACK } );
-			paint.image( frame, { r: up, path: SCROLL_UP } );
-			paint.image( frame, { r: down, path: SCROLL_DOWN } );
-			if ( maxScroll > 0 ) {
-				const run = Math.max( 0, travel - arrow );
-				const thumbTop = rail[1] + Math.round( (scroll * run) / maxScroll );
-				paint.image( frame, { r: [ x, thumbTop, w, arrow ], path: SCROLL_THUMB } );
-			}
+			paint.image( frame, { r: track, path: SCROLL_ART.track } );
+			paint.image( frame, { r: up, path: SCROLL_ART.up } );
+			paint.image( frame, { r: down, path: SCROLL_ART.down } );
+			paint.image( frame, { r: thumb, path: SCROLL_ART.thumb } );
 			if ( scroll > 0 ) {
 				frame.controls.push( {
 					id: MACRO_ID + `${id}:-1`,
@@ -700,9 +687,12 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	const left = x + 8;
 	const right = left + colW + colGap;
 	pen.heading( pen.copy( "UIIT_PORT_MACRO_V150_ACQUIRED_SKILLS" ), left, gridTop, colW );
+	const otherPage = page === "attack" ?
+		"UIIT_PORT_MACRO_V150_SKILL_BUFF_ONLY" :
+		"UIIT_PORT_MACRO_V150_SKILL_ATTACK_ONLY";
 	const acquiredTop = gridTop + 20;
 	const acquiredH = gridBottom - acquiredTop;
-	const acquiredCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
+	const acquiredCols = Math.max( 1, Math.floor( (colW - SCROLL_PIECE + SKILL_GAP) / pitch ) );
 	const acquiredRows = Math.max( 1, Math.floor( acquiredH / pitch ) );
 	const acquiredTotalRows = Math.max( 1, Math.ceil( view.acquired.length / acquiredCols ) );
 	const acquiredMax = Math.max( 0, acquiredTotalRows - acquiredRows );
@@ -730,9 +720,9 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			pen.skillSlot(
 				blocked ? (view.skillEditor ? `skill-info:${skill.id}` : undefined) : `skill-add:${skill.id}`,
 				bound ?
-					`${skill.name} (assigned)` :
+					tooltipFormat( pen.copy( "UIIT_PORT_MACRO_V150_SKILL_ASSIGNED" ), skill.name ) :
 					!fits ?
-					`${skill.name} (${page === "attack" ? "buff" : "attack"} only)` :
+					tooltipFormat( pen.copy( otherPage ), skill.name ) :
 					skill.name,
 				r,
 				view.iconPath( skill.icon ) ?? undefined
@@ -742,7 +732,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	if ( acquiredMax > 0 ) {
 		pen.scrollBar(
 			"acquired-scroll",
-			[ left + acquiredGrid[2] + 2, acquiredTop, SKILL_SCROLL, acquiredGrid[3] ],
+			[ left + acquiredGrid[2] + 2, acquiredTop, SCROLL_PIECE, acquiredGrid[3] ],
 			acquiredScroll,
 			acquiredMax
 		);
@@ -769,7 +759,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	pen.heading( pen.copy( "UIIT_PORT_MACRO_V150_SKILLS_TO_USE" ), right, useTop, colW );
 	const useGridTop = useTop + 20;
 	const useH = gridBottom - useGridTop;
-	const useCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
+	const useCols = Math.max( 1, Math.floor( (colW - SCROLL_PIECE + SKILL_GAP) / pitch ) );
 	const useRows = Math.max( 1, Math.floor( useH / pitch ) );
 	const useTotalRows = Math.ceil( MACRO_SKILL_GRID / useCols );
 	const useMax = Math.max( 0, useTotalRows - useRows );
@@ -807,7 +797,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	if ( useMax > 0 ) {
 		pen.scrollBar(
 			"skill-scroll",
-			[ right + useGrid[2] + 2, useGridTop, SKILL_SCROLL, useGrid[3] ],
+			[ right + useGrid[2] + 2, useGridTop, SCROLL_PIECE, useGrid[3] ],
 			useScroll,
 			useMax
 		);

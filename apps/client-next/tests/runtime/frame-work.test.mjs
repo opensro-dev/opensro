@@ -297,3 +297,32 @@ test("an awaited span inside the frame is not frame CPU time", () => {
 	work.begin( NEXT_FRAME_MS, true );
 	assert.equal( work.cpuMs(), 0, "begin forgets the last frame's suspension" );
 });
+
+/*
+================
+levelBehindGpu
+
+The detail level after a loop on a 120 Hz display draws every third
+refresh, the other two held for the GPU or simply missed.
+================
+*/
+function levelBehindGpu( cpuMs, held ) {
+	const work = createFrameWork( () => 0 ), refresh = MS_PER_SECOND / HZ_120;
+	for ( let i = 0; i * refresh < STEADY_MS; i++ ) {
+		work.display( i * refresh, true );
+		if ( i % 3 ) {
+			if ( held ) work.hold();
+			continue;
+		}
+		work.begin( i * refresh, true );
+		work.recordCpu( cpuMs );
+	}
+	return work.level();
+}
+
+test("a wait for the GPU is not read as CPU overload", () => {
+	// 10 ms overruns one 120 Hz refresh and is headroom in the three it had.
+	assert.equal( levelBehindGpu( THREE_REFRESH_CPU_MS, true ), 0 );
+	assert.equal( levelBehindGpu( THREE_REFRESH_CPU_MS, false ), MAX_LEVEL );
+	assert.equal( levelBehindGpu( OVERLOAD_CPU_MS, true ), MAX_LEVEL, "a CPU that fills the wait is overloaded" );
+});

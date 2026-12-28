@@ -18,6 +18,7 @@ import type { NavPlacement } from "@/engine/contracts/navigation";
 import { navCrossings, navHeight, navLocal, terrainVisit } from "./object-navigation";
 import { linkPassages } from "./topology";
 import { ownedPlacementStart } from "./owned-start";
+import { cellHolds, shortestSpan, walkOn } from "./corner-crossing";
 export interface NavOwner {
 	readonly placement: number;
 	readonly cell: number;
@@ -25,6 +26,8 @@ export interface NavOwner {
 export interface NavOwnerSpan extends NavOwner {
 	readonly from: number;
 	readonly to: number;
+	/** A corner of the mesh, a span without length: the edge rows crossed in it, coming from this cell (corner-crossing.ts). */
+	readonly corner?: readonly number[];
 }
 export interface NavOwnerPath {
 	readonly spans: readonly NavOwnerSpan[];
@@ -51,7 +54,7 @@ export function terrainOwnerPath(
 	terrainY?: number,
 	retainedTerrain?: boolean
 ): NavOwnerPath {
-	let resident = dungeonOwnerPath( objects, from, to, preferred, index );
+	let resident = dungeonOwnerPath( objects, from, to, preferred, index, true );
 	// An unretained mover stands where native FindNavCell puts it (the server's
 	// ResolveNavOwner): the nearest surface by |deltaY|, terrain winning ties. A
 	// deck level with the ground does not capture a mover walking on terrain.
@@ -121,7 +124,7 @@ export function terrainOwnerPath(
 	const h = navHeight( p.mesh, q[0], q[2], q[1], entry.cell );
 	if ( h === null ) return resident;
 	start[1] = h + p.y;
-	const path = dungeonOwnerPath( objects, start, to, entry, index );
+	const path = dungeonOwnerPath( objects, start, to, entry, index, true );
 	return {
 		bridges: [ [ entryVisit, fraction ] ],
 		owner: path.owner,
@@ -140,7 +143,8 @@ export function terrainOwnerPath(
 /*
 ================
 dungeonOwnerPath
-The owner path of a mover on an object mesh, cell by cell.
+The owner path of a mover on an object mesh, cell by cell. Outdoors a walk
+over a corner goes on past it (corner-crossing.ts).
 ================
 */
 export function dungeonOwnerPath(
@@ -148,7 +152,8 @@ export function dungeonOwnerPath(
 	from: readonly number[],
 	to: readonly number[],
 	preferred?: NavOwner,
-	index?: NavigationIndex
+	index?: NavigationIndex,
+	outdoors = false
 ): NavOwnerPath {
 	const point = ( t: number ) => from.map( ( v, i ) => v + (to[i]! - v) * t );
 	/*
@@ -159,9 +164,33 @@ contains
 	function contains( owner: NavOwner, t: number, initial = false ) {
 		const p = objects[owner.placement]!,
 			v = point( t ),
-			q = index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! ),
-			h = navHeight( p.mesh, q[0], q[2], q[1], owner.cell );
+			q = index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! );
+		if ( outdoors && t > 0 ) return cellHolds( p.mesh, owner.cell, q[0], q[2] );
+		const h = navHeight( p.mesh, q[0], q[2], q[1], owner.cell );
 		return h !== null && (!initial || Math.abs( h - q[1] ) <= 2);
+	}
+	/*
+================
+goOn
+================
+	*/
+	function goOn( owner: NavOwner, next: NavOwner | null, spans: readonly NavOwnerSpan[], at: number, t: number ) {
+		const p = objects[owner.placement]!;
+		const local = ( v: readonly number[] ) => index?.local( p, v ) ?? navLocal( p, v[0]!, v[1]!, v[2]! );
+		return walkOn(
+			p.mesh,
+			{
+				owner: owner.cell,
+				next: next?.cell ?? null,
+				passed: spans.filter( span => !span.corner && span.placement === owner.placement ).map( span =>
+					span.cell
+				),
+				from: local( from ),
+				to: local( to ),
+				fraction: at
+			},
+			cell => contains( { placement: owner.placement, cell }, t )
+		);
 	}
 	if (
 		preferred &&
@@ -208,7 +237,7 @@ contains
 	cuts.sort( ( a, b ) => a - b );
 	for ( let i = 1; i < cuts.length; i++ ) {
 		const lo = cuts[i - 1]!, hi = cuts[i]!;
-		if ( hi - lo < 1e-8 ) continue;
+		if ( hi - lo < shortestSpan( outdoors ) ) continue;
 		const t = (lo + hi) / 2;
 		if ( !contains( owner, t ) ) {
 			const p: NavPlacement = objects[owner.placement]!,
@@ -230,6 +259,11 @@ contains
 					break;
 				}
 			}
+			if ( outdoors ) {
+				const crossing = goOn( owner, next, spans, lo, t );
+				if ( crossing.edges.length ) spans.push( { ...owner, from: lo, to: lo, corner: crossing.edges } );
+				if ( crossing.cell !== null ) next = { placement: owner.placement, cell: crossing.cell };
+			}
 			if ( !next ) {
 				for ( const link of passages ) {
 					if ( link.source !== owner.placement || lo > link.to || hi < link.from ) continue;
@@ -248,7 +282,7 @@ contains
 			owner = next;
 		}
 		const last = spans.at( -1 );
-		if ( last && last.placement === owner.placement && last.cell === owner.cell ) {
+		if ( last && !last.corner && last.placement === owner.placement && last.cell === owner.cell ) {
 			spans[spans.length - 1] = { ...last, to: hi };
 		} else spans.push( { ...owner, from: lo, to: hi } );
 	}

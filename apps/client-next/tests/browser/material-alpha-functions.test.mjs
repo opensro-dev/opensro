@@ -92,7 +92,8 @@ test(
 						pass.setBindGroup( 0, draw.binding );
 						pass.setVertexBuffer( 0, draw.vertices );
 						pass.setIndexBuffer( draw.indices, "uint32" );
-						pass.drawIndexed( draw.indexCount, draw.instanceCount );
+						// The streams share slab buffers: a draw starts at its own place in them.
+						pass.drawIndexed( draw.indexCount, draw.instanceCount, draw.firstIndex, draw.baseVertex );
 					}
 					pass.end();
 					device.commands().submit( encoder.finish() );

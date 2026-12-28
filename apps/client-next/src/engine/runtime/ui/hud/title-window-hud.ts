@@ -25,6 +25,7 @@ window admission and the draw-operation loop.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { UiRect } from "@/engine/contracts/ui";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
@@ -45,12 +46,8 @@ import {
 	TITLE_WINDOW_WEAR
 } from "./title-window-view";
 
-// The title page's scrollbar id (title-window-view.ts) and the parts
-// chatScrollbar names below a bar's id.
+// The title page's scrollbar id (title-window-view.ts).
 const TITLE_SCROLL = "title-window-scroll";
-const SCROLL_UP = "-up";
-const SCROLL_DOWN = "-down";
-const SCROLL_THUMB = "-thumb";
 
 /*
 ================
@@ -194,8 +191,9 @@ the id is none of that page's.
 			if ( picked !== undefined ) list.selectedId = picked;
 			return true;
 		}
-		if ( id !== route.scroll + SCROLL_UP && id !== route.scroll + SCROLL_DOWN ) return false;
-		scroll( list, id === route.scroll + SCROLL_UP ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
+		const { up, down } = verticalScrollIds( route.scroll );
+		if ( id !== up && id !== down ) return false;
+		scroll( list, id === up ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
 		return true;
 	}
 	return {
@@ -310,7 +308,7 @@ geometry the last frame drew. True when the event was the list's
 				scroll( current(), Math.sign( event.delta ?? 0 ), drawnList.total, drawnList.page );
 				return true;
 			}
-			const thumb = routes[page]!.scroll + SCROLL_THUMB;
+			const { thumb } = verticalScrollIds( routes[page]!.scroll );
 			if ( event.id !== thumb || !drawnList ) return false;
 			if ( event.kind === "drag" ) dragThumb( event.dy ?? 0, drawnList.total, drawnList.page );
 			return true;

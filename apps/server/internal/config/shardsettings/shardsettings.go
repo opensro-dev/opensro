@@ -487,6 +487,9 @@ var Settings = []Setting{
 	// Owner, 2026-12-14: register the trader delivery reward (#6370) and turn
 	// it on for the live shard. Port-only, custom; it also needs SRO_TRADE_TIERS.
 	{Env: "SRO_TRADE_DELIVERY", NomadVar: "trade_delivery", Default: "off", Origin: OriginCustom},
+	// Port-only, custom: the fortress tax on trade goods is a share of the
+	// profit, not of the whole price. "off" is native.
+	{Env: "SRO_TRADE_TAX_PROFIT_ONLY", NomadVar: "trade_tax_profit_only", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-10-25: the revival's grace after a teleport arrival
 	// (port-only, not native; off is native, #1518). Server only: the
 	// catalogue publishes no arrival timing; the shard rules page states
@@ -760,7 +763,7 @@ var Settings = []Setting{
 	{Env: "SRO_STORAGE_TAKE_ALL", NomadVar: "storage_take_all", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_REVERSE_RETURN_MAP", NomadVar: "reverse_return_map", Default: ""},
 	{Env: "SRO_REVERSE_RETURN_PARTY", NomadVar: "reverse_return_party", Default: "off", Origin: LaterNativeOrigin("v1.696")},
-	// The reverse return's battle check, 30 second wait and 10 minute map wait.
+	// The reverse return's battle check, 30 second wait and 1 minute map wait.
 	{Env: "SRO_REVERSE_RETURN_LIMITS", NomadVar: "reverse_return_limits", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_HUNTING_GUIDE", NomadVar: "hunting_guide", Default: ""},
 	{Env: "SRO_GM_SETSPEED", NomadVar: "gm_setspeed", Default: "on"},
@@ -859,6 +862,8 @@ var Settings = []Setting{
 	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 5: the skin change cooldown, starter copy and guild line.
 	{Env: "SRO_SKIN_CHANGE_RULES", NomadVar: "skin_change_rules", Default: "off", Origin: OriginCustom},
+	// Owner, 2026-12-27: a new character starts with 7 days of Premium PLUS.
+	{Env: "SRO_STARTER_PREMIUM", NomadVar: "starter_premium", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},
 	// A magic stone the item can never take is refused before the roll (#6704).
 	{Env: "SRO_ALCHEMY_STONE_CHECK_FIRST", NomadVar: "alchemy_stone_check_first", Default: "off", Origin: OriginCustom},

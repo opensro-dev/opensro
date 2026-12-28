@@ -5,6 +5,7 @@ import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
 import { assertNativeStretchRaster } from "./stretch-raster.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test( "native menu window audit uses real assets over a visible background", { timeout: 45000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
@@ -14,7 +15,7 @@ test( "native menu window audit uses real assets over a visible background", { t
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -25,6 +26,7 @@ test( "native menu window audit uses real assets over a visible background", { t
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [],
 				sounds = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene, semantics;
 			const ui = createUi( {
 				assets,
@@ -64,6 +66,7 @@ test( "native menu window audit uses real assets over a visible background", { t
 			const state = {
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					inventorySlotCount: 45,
 					equipmentSlotCount: 13,
@@ -128,8 +131,10 @@ test( "native menu window audit uses real assets over a visible background", { t
 				}
 			};
 			inventoryFixture.draw();
+			// The mall's notice would stand over the windows compared below.
+			ui.event( { kind: "activate", id: "mall-notice-close" } );
 			ui.event( { kind: "activate", id: "open-window:Inventory" } );
-		} );
+		}, configuredLevelCap() );
 		await page.waitForFunction( () => {
 			inventoryFixture.draw();
 			return inventoryFixture.semantics?.controls.some( c => c.id === "slot:14" );

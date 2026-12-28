@@ -345,7 +345,8 @@ func TestMarketBuyIntoTheBagOrTheWarehouse(t *testing.T) {
 		t.Fatalf("bag buy: %+v", answer)
 	}
 	// The sword holds slot 20; the first free bag slot is 13.
-	if desk.bagSlots[0] != 13 || opcodes[1] != wire.OpItemMoveResponse || opcodes[len(opcodes)-1] != wire.OpPointsUpdate {
+	// The item is named before it is granted.
+	if desk.bagSlots[0] != 13 || opcodes[1] != opCommerceItemReferences || opcodes[2] != wire.OpItemMoveResponse || opcodes[len(opcodes)-1] != wire.OpPointsUpdate {
 		t.Fatalf("bag slot %v, frames %v", desk.bagSlots, opcodes)
 	}
 	if *c.Gold != 3800 {
@@ -478,7 +479,7 @@ func TestMarketAcceptDeliversToTheBuyer(t *testing.T) {
 			toBuyer = recipient.Frames
 		}
 	}
-	if len(toBuyer) < 3 || toBuyer[0].Opcode != wire.OpItemMoveResponse || *buyer.Gold != 5000-700 {
+	if len(toBuyer) < 4 || toBuyer[0].Opcode != opCommerceItemReferences || toBuyer[1].Opcode != wire.OpItemMoveResponse || *buyer.Gold != 5000-700 {
 		t.Fatalf("buyer frames = %+v, gold %d", toBuyer, *buyer.Gold)
 	}
 	if events := marketEvents(t, toBuyer); len(events) != 1 || events[0].Kind != marketEventOfferAccepted {
@@ -537,7 +538,8 @@ func TestMarketReclaimIntoTheBag(t *testing.T) {
 	rt, c, desk := marketFixture()
 	result := rt.HandleMarket(testDivision, c, []byte(`{"op":"takeback","listing":5,"to":"bag"}`))
 	answer, opcodes := decodeMarketFrames(t, result.Frames)
-	if !answer.OK || len(desk.reclaimed) != 1 || desk.reclaimed[0] != domain.MarketToBag || opcodes[1] != wire.OpItemMoveResponse {
+	if !answer.OK || len(desk.reclaimed) != 1 || desk.reclaimed[0] != domain.MarketToBag ||
+		opcodes[1] != opCommerceItemReferences || opcodes[2] != wire.OpItemMoveResponse {
 		t.Fatalf("bag take-back: %+v, frames %v", answer, opcodes)
 	}
 	answer, opcodes = decodeMarketFrames(t, rt.HandleMarket(testDivision, c, []byte(`{"op":"cancel","listing":5,"to":"warehouse"}`)).Frames)

@@ -582,7 +582,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// The friend request's consent shares 0x3012 with game-ready
 	// (enterworld.ConsentAnswerLength).
 	game.deps.FriendConsent = game.friends.Consent
-	community.RegisterLetter(hub, game.deps, game.presence)
+	game.mailroom = community.RegisterLetter(hub, game.deps, game.presence)
 	game.chat = chat.Register(hub, game.deps, game.presence, game.parties.Registry())
 	if stats.Growth.Enabled {
 		game.chat.SkillProgress = game.skillProgress(stats.Growth)

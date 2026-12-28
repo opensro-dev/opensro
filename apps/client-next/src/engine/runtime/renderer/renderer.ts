@@ -978,6 +978,9 @@ export function createRenderer(
 				"starting" :
 				device.phase(),
 		error: () => failure ?? device.error(),
+		// Only a running device may hold a frame back: frame() also drives a
+		// lost one's replacement.
+		frameQueueFull: () => !disposed && !failure && device.phase() === "running" && device.frameQueueFull(),
 		errorStack: () => failure ? failureStack : null,
 		/*
 		================

@@ -10,6 +10,7 @@ fades and UV uniforms animate on the GPU
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
+import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 test(
 	"scenery texture alpha survives settled object fades and UV uniforms animate on the GPU",
 	{ timeout: 45000 },
@@ -18,7 +19,7 @@ test(
 		const errors = [];
 		page.on( "pageerror", e => errors.push( e.message ) );
 		try {
-			await page.goto( "http://127.0.0.1:5180/" );
+			await page.goto( CLIENT_NEXT_BASE_URL );
 			const result = await page.evaluate( async () => {
 				const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
 				const canvas = document.createElement( "canvas" );

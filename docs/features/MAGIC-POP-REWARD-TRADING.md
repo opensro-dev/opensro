@@ -132,6 +132,12 @@ random draw distribution. Keep different chances separate.
   difference after the first complete week. Old backups return
   `available=false`. Historical aggregate counts cannot identify the card.
 
+`attribution.unique_cards_by_monster` counts guaranteed cards dropped during
+the report window, including cards left on the ground. A boss can drop more
+than one card. Earlier drops with no recorded monster appear as `unknown`.
+Only on `stage='drop'` do `target_ref` and `target` identify the defeated
+monster and its codename. On a roll those fields identify the requested item.
+
 For individual reconciliation on a restricted backup, `gacha_card_history`
 joins issuance, play and redemption on division and persistent card ID.
 A missing redemption means no recorded payout yet. The receipt ends at

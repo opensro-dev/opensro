@@ -25,14 +25,21 @@ import (
 )
 
 const (
-	testGuardItem   = 19594 // ITEM_COS_GUARD_CH_BOW_01
-	testGuardBase   = 19783 // COS_GUARD_CH_BOW_01_001, level 1
-	testGuardLevel2 = 19784 // COS_GUARD_CH_BOW_01_002, level 2
+	testGuardItem   = 19594  // ITEM_COS_GUARD_CH_BOW_01
+	testGuardBase   = 19783  // COS_GUARD_CH_BOW_01_001, level 1
+	testGuardLevel2 = 19784  // COS_GUARD_CH_BOW_01_002, level 2
+	testGuardCopy   = 640065 // MOB_QT_CH_SOLDIER_02_1, a quest monster
 	testGuardGroup  = "COS_GUARD_CH_BOW_01_001"
 	// testGuardTidWord is TID1 1, TID2 2, TID3 4 with the character bit
 	// (characterdata's COS_GUARD_* rows); TID4 4 is a guard.
 	testGuardTidWord = 0x246
 	testGuardTypeID4 = 4
+	// testQuestTidWord is TID1 1, TID2 2, TID3 1 with the character bit, an
+	// ordinary monster; TID4 4 is a quest one.
+	testQuestTidWord = 0xc6
+	// testLevelLookups is how often the level row is looked up: a wrong row
+	// won some lookups only, by the order the references came in.
+	testLevelLookups = 200
 	// The guard scrolls' Param5 role mask (itemdata column 127).
 	testGuardRoleMask = 5
 	// testHolderGuild holds Jangan in the construction fixture.
@@ -129,6 +136,26 @@ func TestSiegeGuardScrollSummonsTheHoldersGuard(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no level-2 guard stands for a level-2 user")
+	}
+}
+
+/*
+================
+TestSiegeGuardScrollNeverRaisesAQuestMonster
+
+A quest monster can name a guard as its original and stand at a guard's
+level (MOB_QT_CH_SOLDIER_02_1, level 100, copies COS_GUARD_CH_SPEAR_02).
+It belongs to no guild and hunts everyone, so the scroll's level row is
+always the guard's.
+================
+*/
+func TestSiegeGuardScrollNeverRaisesAQuestMonster(t *testing.T) {
+	rt, _, _ := siegeGuardFixture(t)
+	for range testLevelLookups {
+		row, found := rt.Monsters.LevelReference(testGuardGroup, 2)
+		if !found || row.RefObjID != testGuardLevel2 {
+			t.Fatalf("the level-2 row is %s (%d), want the guard %d", row.Codename, row.RefObjID, testGuardLevel2)
+		}
 	}
 }
 

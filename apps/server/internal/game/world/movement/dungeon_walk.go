@@ -166,7 +166,7 @@ func (s *dungeonSpawnSurface) walkLeg(state dungeonWalkState, to simulation.Spaw
 	x0, z0 = ownedCellStart(mesh, state.cell, x0, z0)
 	gateStop := false
 	side := dungeonGateCrossing(mesh, dungeonSideCrossing(mesh), gate, &gateStop)
-	spans := traceMeshCells(mesh, state.cell, x0, z0, x1, z1, 0, side)
+	spans, _ := traceMeshCells(mesh, state.cell, x0, z0, x1, z1, 0, side)
 	work := len(spans) + mesh.cellCount()
 	endT, lastCell := 0.0, state.cell
 	if n := len(spans); n > 0 {

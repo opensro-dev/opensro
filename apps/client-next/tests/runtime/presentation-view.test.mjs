@@ -7,7 +7,8 @@ The off-view tiers (owner 2026-12-08): a body the last main frame's view
 missed, widened by the turn margin, listens within native's 300-unit
 voice range and sleeps beyond it; anything unknown stays awake. A
 sleeper's casts and auras leave the frame's gameplay unless they reach
-someone awake.
+someone awake. A rider is where its vehicle is, and a waking character's
+auras do not start again (BR-261225-1930-FBE8).
 
 ===========================================================================
 */
@@ -121,4 +122,44 @@ test("a frame with nobody asleep hands its gameplay on untouched", () => {
 	const gate = classified( [ monster( 11, 0, 400 ) ] );
 	const gameplay = { casts: [ { token: 1, caster: 11, target: 11 } ] };
 	assert.equal( gate.wokenGameplay( /** @type {any} */ (gameplay) ), gameplay );
+});
+
+test("a rider is off view only where its vehicle is, not where it mounted", () => {
+	const mountedBehind = { ...monster( 20, 0, -400 ), kind: "player", mountedOn: 21 };
+	const ahead = classified( [ mountedBehind, { ...monster( 21, 0, 400 ), kind: "cos" } ] );
+	assert.equal( ahead.tier( 20 ), "awake" );
+	const mountedAhead = { ...monster( 22, 0, 400 ), kind: "player", mountedOn: 23 };
+	const behind = classified( [ mountedAhead, { ...monster( 23, 0, -400 ), kind: "cos" } ] );
+	assert.equal( behind.tier( 22 ), "asleep" );
+	// Its vehicle has not arrived yet: its own row places it.
+	assert.equal( classified( [ mountedBehind ] ).tier( 20 ), "asleep" );
+});
+
+test("an aura that was on while its owner slept comes back without its start", () => {
+	const gate = createPresentationView();
+	const look = z =>
+		gate.classify( {
+			view: lastFrame(),
+			camera: { regionId: REGION, x: 0, y: 20, z: 0 },
+			keepAwake: []
+		}, /** @type {any} */ ([ monster( 10, 0, z ) ]) );
+	const woken = ( ...rows ) =>
+		/** @type {any} */ (gate.wokenGameplay( /** @type {any} */ ({ casts: [], attachedEffects: rows }) ))
+			.attachedEffects;
+	const aura = { gid: 10, token: 7, skill: 5, receivedAtMs: 100 }, oneShot = { gid: 10, token: 0, skill: 6 };
+	look( 400 );
+	assert.equal( woken( aura )[0].restored, undefined );
+	look( -400 );
+	assert.deepEqual( woken( aura, oneShot ), [] );
+	look( 400 );
+	const back = woken( aura )[0];
+	assert.deepEqual( back, { ...aura, restored: true } );
+	assert.equal( woken( aura )[0], back, "the same row every frame" );
+	assert.equal( woken( aura ), woken( aura ), "the same list while its rows are the same" );
+	assert.deepEqual( woken( { ...aura } )[0], back, "a republished copy is the same effect" );
+	// One that begins in view starts as ever, and an ended one is forgotten.
+	const fresh = { gid: 10, token: 8, skill: 5, receivedAtMs: 900 };
+	assert.equal( woken( fresh )[0], fresh );
+	const reused = { ...aura };
+	assert.equal( woken( reused )[0], reused );
 });

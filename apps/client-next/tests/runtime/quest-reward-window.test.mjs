@@ -1,0 +1,380 @@
+/*
+===========================================================================
+
+quest-reward-window.test.mjs - the reward pick and its question stay with
+their quest
+
+Two selection quests from the published table are ready to claim. Each asks
+for one of its own items, so a pick left over from the other would refuse
+every item and claim the wrong one. The window lists only the items this
+character's country may take.
+
+===========================================================================
+*/
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { coverQuestion } from "../helpers/covered-question.mjs";
+
+const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
+
+const SETTLE_STEPS = 16;
+const STEP_MS = 100;
+// QNO_CH_SHAMAN_1 and QNO_EU_CONS_11, and one weapon each of them offers.
+const FIRST_QUEST = 9;
+const FIRST_ITEM = 75;
+const FIRST_OTHER_ITEM = 111;
+const SECOND_QUEST = 160;
+const SECOND_ITEM = 10744;
+const SECOND_CHINESE_ITEM = 76;
+// A European weapon of the first quest.
+const EUROPEAN_ITEM = 10779;
+const UNDER_WAY = 1;
+const READY_TO_CLAIM = 2;
+const CHINESE = 0;
+const EUROPEAN = 1;
+// The published ifquestreward contents and its reward description band.
+const CONTENTS_TOP = 74;
+const CONTENTS_HEIGHT = 247;
+const BODY_HEIGHT = 84;
+const FULL_DRAG = 1000;
+const QUEST_DATA_PATH = "/assets/data/questData.json";
+
+/*
+================
+quest
+================
+*/
+function quest( refId, u10 ) {
+	return {
+		refId,
+		u08: 0,
+		u09: 0,
+		flags: 0,
+		u10,
+		targetIds: [],
+		contents: [ {
+			tag: 1,
+			kind: 1,
+			description: "Done",
+			objectiveSentinel: false,
+			objectiveValues: [ 1 ]
+		} ]
+	};
+}
+
+/*
+================
+rewardWindow
+
+The HUD with both quests listed. press clicks a control that must be there;
+stale sends clicks with no step between them, as clicks on the last drawn
+frame's controls arrive.
+================
+*/
+/** @param {{ assets?: object; country?: number; }} world */
+function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
+	/** @type {{ command?: { kind: string; }; }[]} */
+	const sent = [];
+	const f = uiFixture(
+		command => void sent.push( command ),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		world.assets ?? {}
+	);
+	t.after( () => f.dispose() );
+	let now = 0;
+	/** @type {readonly import("../../src/engine/contracts/ui.ts").UiControl[]} */
+	let controls = [];
+	const settle = () => {
+		for ( let i = 0; i < SETTLE_STEPS; i++ ) controls = f.ui.step( f.state, now += STEP_MS )?.controls ?? controls;
+	};
+	const has = id => controls.some( c => c.id === id );
+	/*
+	================
+	control
+
+	Require a visible control before reading its bounds.
+	================
+	*/
+	const control = id => {
+		const row = controls.find( c => c.id === id );
+		assert.ok( row, id + " is on screen" );
+		return row;
+	};
+	const press = id => {
+		assert.ok( has( id ), id + " is on screen" );
+		f.ui.event( { kind: "activate", id } );
+		settle();
+	};
+	f.ui.event( { kind: "experimental-preferences", value: experimentalOptions( preferences ) } );
+	f.state.gameplay = {
+		...f.state.gameplay,
+		quests: [ FIRST_QUEST, SECOND_QUEST ].map( refId => quest( refId, u10 ) ),
+		guide: { country: world.country }
+	};
+	settle();
+	f.ui.event( { kind: "activate", id: "open-window:Quests" } );
+	settle();
+	return {
+		f,
+		sent,
+		has,
+		press,
+		control,
+		/*
+		================
+		scroll
+
+		Drag the existing thumb through the normal input path.
+		================
+		*/
+		scroll( dy ) {
+			f.ui.event( { kind: "drag", id: "quest-detail-thumb", dx: 0, dy } );
+			settle();
+		},
+		/*
+		================
+		bodyLines
+
+		Identify visible text by its glyphs. No fragments at either edge.
+		================
+		*/
+		bodyLines() {
+			const top = control( "quest-detail-drag" ).rect[1] + CONTENTS_TOP;
+			const scene = f.products.at( -1 );
+			assert.ok( scene );
+			const lines = scene.quads.filter( q => q.run && q.clip[1] === top && q.clip[3] === BODY_HEIGHT );
+			assert.ok( lines.length, "visible description" );
+			for ( const q of lines ) {
+				assert.ok( q.rect[1] >= top, "no clipped line above" );
+				assert.ok( q.rect[1] + q.rect[3] <= top + BODY_HEIGHT, "no clipped line below" );
+			}
+			return lines.map( q => q.run?.glyphs.map( glyph => glyph.uv ) );
+		},
+		key( code ) {
+			f.ui.event( { kind: "key", code } );
+		},
+		settle,
+		stale( ...ids ) {
+			for ( const id of ids ) f.ui.event( { kind: "activate", id } );
+		},
+		drop( refId ) {
+			f.state.gameplay = {
+				...f.state.gameplay,
+				quests: f.state.gameplay.quests.filter( row => row.refId !== refId )
+			};
+			settle();
+		},
+		/** @returns {unknown[]} */
+		answers: () =>
+			sent.map( row => row.command ).filter( command => /^quest-(reward|abandon)$/.test( command?.kind ?? "" ) )
+	};
+}
+
+test("the full reward description scrolls before the item list and choices stay on the parchment", t => {
+	const hud = rewardWindow( t );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	const first = hud.bodyLines();
+	const firstRow = hud.control( "quest-choice:" + FIRST_ITEM ).rect;
+	const bottom = hud.control( "quest-detail-drag" ).rect[1] + CONTENTS_TOP + CONTENTS_HEIGHT;
+	hud.press( "quest-detail-down" );
+	assert.deepEqual( hud.bodyLines()[0], first[1], "the second line moved to the top" );
+	assert.deepEqual( hud.control( "quest-choice:" + FIRST_ITEM ).rect, firstRow );
+	hud.scroll( FULL_DRAG );
+	assert.notDeepEqual( hud.bodyLines(), first, "the final section is visible" );
+	assert.equal( hud.has( "quest-choice:" + FIRST_ITEM ), false );
+	const choices = readPublishedAssetJsonSync( QUEST_DATA_PATH ).rewards[FIRST_QUEST].choices;
+	for ( const choice of choices ) {
+		const id = "quest-choice:" + choice.refId;
+		if ( hud.has( id ) ) assert.ok( hud.control( id ).rect[1] >= firstRow[1] );
+	}
+	const last = hud.control( "quest-choice:" + choices.at( -1 ).refId ).rect;
+	assert.ok( last[1] + last[3] <= bottom );
+	hud.scroll( -FULL_DRAG );
+	assert.deepEqual( hud.bodyLines(), first );
+});
+
+test("a long description with no item list still scrolls and claims immediately", t => {
+	const data = readPublishedAssetJsonSync( QUEST_DATA_PATH );
+	const reward = data.rewards[FIRST_QUEST];
+	reward.choices = [];
+	reward.selectionCount = 0;
+	const assets = { [QUEST_DATA_PATH]: new TextEncoder().encode( JSON.stringify( data ) ) };
+	const hud = rewardWindow( t, {}, READY_TO_CLAIM, { assets } );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	const first = hud.bodyLines();
+	hud.scroll( FULL_DRAG );
+	assert.notDeepEqual( hud.bodyLines(), first, "scrolling needs no item list" );
+	hud.press( "quest-reward" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: FIRST_QUEST } ] );
+});
+
+test("a reward picked for one quest is not carried into the next", t => {
+	const hud = rewardWindow( t );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-choice:" + FIRST_ITEM );
+	hud.press( "quest-details-close" );
+	hud.press( "quest-list-content:" + SECOND_QUEST );
+	hud.press( "quest-choice:" + SECOND_ITEM );
+	hud.press( "quest-reward" );
+	hud.press( "quest-reward-yes" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: SECOND_QUEST, picks: [ SECOND_ITEM ] } ] );
+});
+
+test("a claim without a pick asks for one instead of sending", t => {
+	const hud = rewardWindow( t );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-reward" );
+	assert.equal( hud.has( "quest-reward-yes" ), false );
+	assert.deepEqual( hud.answers(), [] );
+});
+
+for ( const flexibleGameWindows of [ true, false ] ) {
+	test(`Escape answers the take-reward question with no (movable windows ${flexibleGameWindows})`, t => {
+		const hud = rewardWindow( t, { flexibleGameWindows } );
+		hud.press( "quest-list-content:" + FIRST_QUEST );
+		hud.press( "quest-choice:" + FIRST_ITEM );
+		hud.press( "quest-reward" );
+		assert.ok( hud.has( "quest-reward-yes" ) );
+		hud.key( "Escape" );
+		hud.settle();
+		assert.equal( hud.has( "quest-reward-yes" ), false );
+		assert.ok( hud.has( "quest-details-close" ), "the window stays, with its pick" );
+		hud.press( "quest-details-close" );
+		assert.equal( hud.has( "quest-details-close" ), false, "clicks still work" );
+		hud.press( "quest-list-content:" + SECOND_QUEST );
+		assert.equal( hud.has( "quest-reward-yes" ), false, "the next quest opens without the question" );
+		assert.deepEqual( hud.answers(), [] );
+	});
+}
+
+for ( const flexibleGameWindows of [ true, false ] ) {
+	test(`a late yes answers nothing (movable windows ${flexibleGameWindows})`, t => {
+		const hud = rewardWindow( t, { flexibleGameWindows } );
+		hud.press( "quest-list-content:" + FIRST_QUEST );
+		hud.press( "quest-choice:" + FIRST_ITEM );
+		hud.press( "quest-reward" );
+		hud.key( "Escape" );
+		hud.stale( "quest-reward-yes" );
+		hud.settle();
+		assert.deepEqual( hud.answers(), [], "after Escape" );
+		hud.press( "quest-reward" );
+		hud.key( "Enter" );
+		hud.stale( "quest-reward-yes", "quest-reward-yes", "quest-reward" );
+		hud.settle();
+		assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: FIRST_QUEST, picks: [ FIRST_ITEM ] } ] );
+	});
+	test(`a question goes with its quest (movable windows ${flexibleGameWindows})`, t => {
+		const hud = rewardWindow( t, { flexibleGameWindows } );
+		hud.press( "quest-list-content:" + FIRST_QUEST );
+		hud.press( "quest-choice:" + FIRST_ITEM );
+		hud.press( "quest-reward" );
+		hud.drop( FIRST_QUEST );
+		assert.equal( hud.has( "quest-reward-yes" ), false );
+		hud.key( "Enter" );
+		hud.stale( "quest-reward-yes" );
+		assert.deepEqual( hud.answers(), [] );
+	});
+}
+
+test("a late yes to giving up one quest does not give up the next", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: true }, UNDER_WAY );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-abandon" );
+	hud.stale( "quest-list-content:" + SECOND_QUEST, "quest-abandon-yes" );
+	hud.settle();
+	assert.deepEqual( hud.answers(), [] );
+	hud.press( "quest-abandon" );
+	hud.press( "quest-abandon-yes" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-abandon", refId: SECOND_QUEST } ] );
+});
+
+test("changing the pick withdraws the question asked about it", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: true } );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-choice:" + FIRST_ITEM );
+	hud.press( "quest-reward" );
+	hud.press( "quest-choice:" + FIRST_OTHER_ITEM );
+	assert.ok( hud.has( "quest-reward-yes" ), "a refused second pick changes nothing" );
+	hud.stale( "quest-choice:" + FIRST_ITEM, "quest-reward-yes" );
+	hud.settle();
+	assert.equal( hud.has( "quest-reward-yes" ), false );
+	hud.stale( "quest-choice:" + FIRST_OTHER_ITEM, "quest-reward-yes" );
+	hud.settle();
+	assert.deepEqual( hud.answers(), [] );
+	hud.press( "quest-reward" );
+	hud.press( "quest-reward-yes" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: FIRST_QUEST, picks: [ FIRST_OTHER_ITEM ] } ] );
+});
+
+test("answering no keeps the pick", t => {
+	const hud = rewardWindow( t );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-choice:" + FIRST_ITEM );
+	hud.press( "quest-reward" );
+	hud.press( "quest-reward-no" );
+	hud.press( "quest-reward" );
+	assert.ok( hud.has( "quest-reward-yes" ), "the pick still stands" );
+});
+
+/*
+================
+countryQuestData
+
+The served quest table with each weapon's country on its choice, read off
+the weapon's codename.
+================
+*/
+function countryQuestData() {
+	const served = readPublishedAssetJsonSync( QUEST_DATA_PATH );
+	for ( const refId of [ FIRST_QUEST, SECOND_QUEST ] ) {
+		for ( const choice of served.rewards[refId].choices ) {
+			choice.country = choice.item.startsWith( "ITEM_CH_" ) ? CHINESE : EUROPEAN;
+		}
+	}
+	return new TextEncoder().encode( JSON.stringify( served ) );
+}
+
+test("the window lists only the reward items this character's country may take", t => {
+	const hud = rewardWindow( t, {}, READY_TO_CLAIM, {
+		assets: { [QUEST_DATA_PATH]: countryQuestData() },
+		country: CHINESE
+	} );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	assert.ok( hud.has( "quest-choice:" + FIRST_ITEM ) );
+	assert.equal( hud.has( "quest-choice:" + EUROPEAN_ITEM ), false );
+	hud.press( "quest-details-close" );
+	hud.press( "quest-list-content:" + SECOND_QUEST );
+	assert.equal( hud.has( "quest-choice:" + SECOND_ITEM ), false, "a European weapon" );
+	assert.ok( hud.has( "quest-choice:" + SECOND_CHINESE_ITEM ), "a Chinese weapon" );
+});
+
+test("a fixed quest question keeps shortcuts out of the world", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: false } );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-choice:" + FIRST_ITEM );
+	hud.press( "quest-reward" );
+	const before = hud.sent.length;
+	hud.key( "KeyN" );
+	hud.settle();
+	assert.ok( hud.has( "quest-reward-yes" ) );
+	assert.deepEqual( hud.sent.slice( before ), [] );
+});
+
+test("a covered quest cannot claim or lose its chosen reward", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: true } );
+	hud.press( "quest-list-content:" + SECOND_QUEST );
+	hud.press( "quest-choice:" + SECOND_ITEM );
+	hud.press( "quest-reward" );
+	coverQuestion( hud.f, hud.settle, "quest-reward-yes" );
+	assert.deepEqual( hud.answers(), [] );
+	hud.key( "Enter" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: SECOND_QUEST, picks: [ SECOND_ITEM ] } ] );
+});

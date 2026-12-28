@@ -52,7 +52,8 @@ import {
 	type ViewerBounds,
 	type ViewerFill
 } from "@/engine/foundation/rendering/viewer-camera";
-import { opaqueBox } from "@/engine/foundation/rendering/texel-readback";
+import { particleGraphsSettled } from "@/engine/foundation/rendering/gpu-facts";
+import { glowPixels, opaqueBox } from "@/engine/foundation/rendering/texel-readback";
 import { attachViewerInput, type ViewerView } from "./viewer-input";
 import type { AssetRequestTiming } from "@/engine/contracts/assets";
 
@@ -95,6 +96,10 @@ const BATCH_GAP_SECONDS = 2;
 // How long a framed doll waits for its effect programs before it settles
 // without them (an effect that cannot load must not fail the picture).
 const GLOW_WAIT_MS = 8000;
+// The same wait while the particle passes still compile (5.4 s measured on a
+// desktop, 2026-12-27), short of VIEWER_TIMEOUT_MS: a still read before they
+// are built has no glow on it.
+const GLOW_BUILD_WAIT_MS = 20000;
 // How the drawn model fills the picture after the refit: a portrait view
 // by its height (a long weapon may leave the sides), a still whole.
 const VIEW_FILL: ViewerFill = { kind: "height", share: 0.88 };
@@ -566,7 +571,8 @@ export function createViewer( host: ViewerHost ) {
 	================
 	paint
 
-	The interactive view's picture: the doll's pixels into the visible canvas.
+	The interactive view's picture: the doll's pixels into the visible canvas,
+	its light as bright beside the body as over it (glowPixels).
 	================
 	*/
 	const paint = ( still: { width: number; height: number; rgba: Uint8ClampedArray; } ) => {
@@ -574,7 +580,8 @@ export function createViewer( host: ViewerHost ) {
 		if ( !context ) return;
 		if ( host.picture.width !== still.width ) host.picture.width = still.width;
 		if ( host.picture.height !== still.height ) host.picture.height = still.height;
-		context.putImageData( new ImageData( new Uint8ClampedArray( still.rgba ), still.width, still.height ), 0, 0 );
+		const shown = glowPixels( new Uint8ClampedArray( still.rgba ) );
+		context.putImageData( new ImageData( shown, still.width, still.height ), 0, 0 );
 	};
 	/*
 	================
@@ -730,13 +737,17 @@ export function createViewer( host: ViewerHost ) {
 			if ( !camera ) return "draw";
 			// A still of a doll with effect particles (a SoX glow, 8EA960)
 			// settles once they draw and have run GLOW_WARMUP_MS, or after
-			// GLOW_WAIT_MS without them.
+			// GLOW_WAIT_MS (GLOW_BUILD_WAIT_MS) without them.
 			// The warm-up counts on the presentation clock, the give-up on wall
 			// time (an effect still loading is not part of the picture).
 			const glows = host.characters.glows( entity.gid ), clock = request?.still ? pose * 1000 : elapsed;
+			// Only a still that waits asks for the passes: the facts are gathered
+			// anew on every read, too much for a live view's every frame.
+			const built = !request?.still || !glows || glowingAt >= 0 ||
+				particleGraphsSettled( host.renderer.adapterFacts() );
 			if ( glows ) {
 				if ( glowWaitAt < 0 ) glowWaitAt = elapsed;
-				if ( glowingAt < 0 && host.characters.glowing( entity.gid ) ) {
+				if ( glowingAt < 0 && built && host.characters.glowing( entity.gid ) ) {
 					glowingAt = clock;
 					host.timeline.mark( "glowing" );
 				}
@@ -748,8 +759,9 @@ export function createViewer( host: ViewerHost ) {
 			// drawing, so its glows show as they emit, and its first picture
 			// never waits on effect programs and textures still loading.
 			if ( glows && request?.still ) {
-				const warmed = glowingAt >= 0 && clock - glowingAt >= GLOW_WARMUP_MS;
-				if ( !warmed && elapsed - glowWaitAt < GLOW_WAIT_MS ) return "draw";
+				const limit = built ? GLOW_WAIT_MS : GLOW_BUILD_WAIT_MS;
+				const waits = glowingAt < 0 ? elapsed - glowWaitAt < limit : clock - glowingAt < GLOW_WARMUP_MS;
+				if ( waits ) return "draw";
 			}
 			if ( ++settled < SETTLE_FRAMES ) return "draw";
 			changed = false;

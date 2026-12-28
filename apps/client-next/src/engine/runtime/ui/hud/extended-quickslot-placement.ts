@@ -10,8 +10,10 @@ Owns the bar's origin, moved here out of ui.ts. Two kinds of spot:
   - the default: right-aligned in the HUD's right column, under the
     Server Mission gauge's slot and the icon row (right-column-layout.ts),
     recomputed every frame so it follows what stands above it. Where the
-    caller names no column (no port-only icon in it, the v1.696 skin, the
-    compact layout), the default is the native spot.
+    caller names no column (no port-only icon in it, the v1.696 skin with
+    no gauge up, the compact layout), the default is the native spot. A bar that would
+    end below the screen there, or on the main skill bar, stands in the
+    free lane between the chat and the column instead.
 
 The player's spot is free, like any window's: the bar stands wherever it
 was dropped, over the quest tracker too, and the tracker keeps its own
@@ -27,13 +29,25 @@ lands there again whenever the column is empty.
 
 ===========================================================================
 */
-import { barOrigin } from "./right-column-layout";
+import { VIEWPORT_MINIMAP_INSET } from "@/engine/foundation/ui/flagwar-timer-plate";
+import { DESKTOP_WIDTH } from "@/engine/foundation/ui/layout";
+import { QUEST_TRACKER_WIDTH } from "@/engine/foundation/ui/quest-list";
+import { barOrigin, COLUMN_GAP } from "./right-column-layout";
 
 // The native default spot (CGInterface_ShowExtendedQuickSlot 0x69e330,
 // no remembered position): the bar's right edge 0x1a from the screen's
 // right edge, its top at 0xb5.
 const NATIVE_RIGHT_INSET = 0x1a;
 const NATIVE_TOP = 0xb5;
+// Port-only: the inset of a bar beside the column, clear of the column's
+// widest member, the quest tracker at the screen's edge.
+const BESIDE_COLUMN_INSET = QUEST_TRACKER_WIDTH + COLUMN_GAP;
+// Port-only: what such a bar leaves free for the main skill bar under it,
+// the taller of its two skins (under-bar-hud.ts, LATER_UNDERBAR_HEIGHT).
+const MAIN_BAR_ROOM = 68;
+// The chat's right edge: its tabs and lines take the pointer up to here
+// (chat-layout.ts, 399 wide from the screen's left).
+const CHAT_RIGHT = 400;
 // The compact layout's default: horizontally centred at this y, and the
 // band top the compact fit measures from.
 const COMPACT_TOP = 80;
@@ -91,6 +105,8 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 	// The right column's bottom above the bar this frame; undefined
 	// leaves the native default.
 	let column: number | undefined;
+	// The whole bar's height as last asked for, slots included.
+	let barHeight = 0;
 
 	/*
 	================
@@ -108,11 +124,25 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 	/*
 	================
 	defaultOrigin
+
+	Under the column, or in the lane beside it where the bar's last slots
+	would end below the screen or on the main skill bar (a short window, or
+	a long quest tracker). The lane starts right of the chat; in a narrow
+	window it reaches over the quest tracker, never over the minimap. A
+	window too small for a lane keeps the usual spot.
 	================
 	*/
-	function defaultOrigin( width: number, extent: Extent ): Origin {
-		if ( column === undefined ) return [ Math.max( 0, width - extent[0] - NATIVE_RIGHT_INSET ), NATIVE_TOP ];
-		return barOrigin( width, column, extent[0] );
+	function defaultOrigin( width: number, height: number, extent: Extent ): Origin {
+		const under: Origin = column === undefined ?
+			[ Math.max( 0, width - extent[0] - NATIVE_RIGHT_INSET ), NATIVE_TOP ] :
+			barOrigin( width, column, extent[0] );
+		const lowest = height - barHeight, aboveMainBar = lowest - MAIN_BAR_ROOM;
+		// The main bar is centred and as wide as the smallest desktop screen.
+		const besideMainBar = under[0] >= (width + DESKTOP_WIDTH) / 2;
+		if ( under[1] <= (besideMainBar ? lowest : aboveMainBar) ) return under;
+		const lane = Math.max( CHAT_RIGHT, width - extent[0] - BESIDE_COLUMN_INSET );
+		const laneFits = aboveMainBar >= 0 && lane + extent[0] <= width - VIEWPORT_MINIMAP_INSET;
+		return laneFits ? [ lane, aboveMainBar ] : under;
 	}
 
 	/*
@@ -135,15 +165,17 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 		origin
 
 		The bar's origin this frame. extent is the header's size: the
-		native widget root is sized from header ID10 (548490).
+		native widget root is sized from header ID10 (548490). fullHeight
+		reaches from the header's top to the last slot's bottom.
 		================
 		*/
-		origin( width: number, height: number, extent: Extent, compact: boolean ): Origin {
+		origin( width: number, height: number, extent: Extent, compact: boolean, fullHeight = extent[1] ): Origin {
+			barHeight = fullHeight;
 			adopt( width, height, extent );
 			const x = width - extent[0] - NATIVE_RIGHT_INSET;
 			if ( nativeSpot?.[0] !== x ) nativeSpot = [ x, NATIVE_TOP ];
 			if ( compact ) return compactOrigin( width, height, extent );
-			return placed ?? defaultOrigin( width, extent );
+			return placed ?? defaultOrigin( width, height, extent );
 		},
 		/*
 		================
@@ -162,7 +194,7 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 			const compact = step.compactBandTop !== undefined;
 			const origin = compact ?
 				compactOrigin( step.width, step.height, step.extent ) :
-				placed ?? defaultOrigin( step.width, step.extent );
+				placed ?? defaultOrigin( step.width, step.height, step.extent );
 			// On compact the renderer fits the bar into a band of this
 			// height; storing a lower spot would strand the drag in a dead
 			// zone the fit pulls back from.

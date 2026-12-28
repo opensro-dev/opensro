@@ -125,12 +125,15 @@ func (rt *Runtime) planSkillMove(name string, from simulation.Spawn, owner simul
 ================
 landingHasExit
 
-Whether a planned seat can be walked away from: some short leg from it, in
-the seat's own navigation owner, gets anywhere. A tree's standable object
-cell clips every leg at its edge.
+A short walk can succeed entirely inside a large sealed object (asset
+861 in BR-261227-0242-4D23). Check the final seat first, then probe for
+an exit on its own navigation layer.
 ================
 */
 func (rt *Runtime) landingHasExit(name string, plan skillTravelPlan) bool {
+	if rt.placementEnclosed(plan.to) {
+		return false
+	}
 	probeLength, minimum := landingExitProbe, landingExitProgress
 	if plan.owner.Kind == simulation.NavOwnerTerrain {
 		probeLength, minimum = terrainExitDistance, terrainExitMinimum

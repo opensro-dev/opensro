@@ -1,81 +1,151 @@
+/*
+===========================================================================
+
+stretch-raster.mjs - checks the outer border against the retail geometry
+and published source pixels, independently of the scene's stretchRing.
+
+===========================================================================
+*/
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const oracle = JSON.parse(
 	readFileSync( new URL( "../fixtures/native/native-menu-geometry.json", import.meta.url ), "utf8" )
 );
+const MIN_SAMPLES = 20;
+const RASTER = {
+	border: 2, // later controls can cover the inside of the ring
+	gamma: 2.2, // ui-quads averages in linear light
+	opaque: 255,
+	channels: 4,
+	rgb: [ 0, 1, 2 ],
+	tolerance: 1,
+	maxDifferences: 8
+};
 
-// Expected slot order, UVs and rectangles come from executing retail bytes,
-// independently of the scene's quads and the TypeScript stretchRing helper.
+/*
+================
+readBorders
+
+Runs in the browser so screenshot and source use the same canvas decoder.
+================
+*/
+async function readBorders( { png, cases, parts, uvs, foreground, raster } ) {
+	const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
+	const shot = await createImageBitmap(
+		new Blob( [ Uint8Array.from( atob( png ), c => c.charCodeAt( 0 ) ) ], { type: "image/png" } )
+	);
+	const actual = pixels( shot );
+
+	/*
+	================
+	pixels
+	================
+	*/
+	function pixels( bitmap ) {
+		const canvas = new OffscreenCanvas( bitmap.width, bitmap.height ), ctx = canvas.getContext( "2d" );
+		if ( !ctx ) throw Error( "2D canvas unavailable" );
+		ctx.drawImage( bitmap, 0, 0 );
+		bitmap.close();
+		return ctx.getImageData( 0, 0, canvas.width, canvas.height );
+	}
+
+	/*
+	================
+	borderColor
+
+Only the length stretches. Count coverage in integer units of 1/length
+of a source texel. A pixel straddling a boundary takes both colours,
+including exact half-way ties. Transparent texels depend on the scene.
+	================
+	*/
+	function borderColor( tile, column, along, length ) {
+		const start = along * tile.height, end = start + tile.height;
+		const first = Math.floor( start / length ), last = Math.ceil( end / length ) - 1;
+		const a = (first * tile.width + column) * raster.channels;
+		const b = (last * tile.width + column) * raster.channels;
+		const alpha = raster.channels - 1;
+		if ( tile.data[a + alpha] !== raster.opaque || tile.data[b + alpha] !== raster.opaque ) return null;
+		if ( a === b ) return raster.rgb.map( c => tile.data[a + c] );
+		const weight = ((first + 1) * length - start) / tile.height;
+		return raster.rgb.map( c => {
+			const linear = weight * tile.data[a + c] ** raster.gamma + (1 - weight) * tile.data[b + c] ** raster.gamma;
+			return Math.round( linear ** (1 / raster.gamma) );
+		} );
+	}
+
+	/*
+	================
+	checkPixel
+	================
+	*/
+	function checkPixel( part, px, py ) {
+		const { row, tile, i, turned, length, result } = part;
+		const [rx, ry] = row.quads[i];
+		const dx = rx + px - row.rect[0], dy = ry + py - row.rect[1];
+		if ( Math.min( dx, dy, row.rect[2] - 1 - dx, row.rect[3] - 1 - dy ) >= raster.border ) return;
+		const x = rx + px + row.origin[0], y = ry + py + row.origin[1];
+		if ( foreground.some( ( [gx, gy, gw, gh] ) => x >= gx && x < gx + gw && y >= gy && y < gy + gh ) ) return;
+		const expected = borderColor( tile, turned ? py : px, turned ? length - 1 - px : py, length );
+		if ( !expected ) return;
+		const dst = (y * actual.width + x) * raster.channels;
+		const color = raster.rgb.map( c => actual.data[dst + c] );
+		result.compared++;
+		if ( color.every( ( value, c ) => Math.abs( value - expected[c] ) <= raster.tolerance ) ) return;
+		result.mismatched++;
+		if ( result.differences.length < raster.maxDifferences ) {
+			result.differences.push( { part: i, x, y, actual: color, expected } );
+		}
+	}
+
+	/*
+	================
+	checkPart
+
+Retail UVs are upright or a quarter turn on the horizontal strips.
+	================
+	*/
+	async function checkPart( row, i, result ) {
+		const tile = pixels( await publishedBitmap( row.prefix + parts[i] + ".texture" ) );
+		const [, , w, h] = row.quads[i];
+		const turned = uvs[i][0][1] === 1, length = turned ? w : h;
+		if ( (turned ? h : w) !== tile.width || length < tile.height ) throw Error( "Unexpected border scale" );
+		const part = { row, tile, i, turned, length, result };
+		for ( let py = 0; py < h; py++ ) {
+			for ( let px = 0; px < w; px++ ) checkPixel( part, px, py );
+		}
+	}
+
+	const results = [];
+	for ( const row of cases ) {
+		const result = { id: row.id, compared: 0, mismatched: 0, differences: [] };
+		for ( const i of parts.keys() ) await checkPart( row, i, result );
+		results.push( result );
+	}
+	return results;
+}
+
+/*
+================
+assertNativeStretchRaster
+================
+*/
 export async function assertNativeStretchRaster( page, png, windows, foreground = [] ) {
 	const cases = windows.map( ( { id, origin } ) => {
 		const row = oracle.cases.find( row => row.id === id );
 		assert.ok( row, id );
 		return { ...row, origin };
 	} );
-	const result = await page.evaluate( async ( { png, cases, parts, uvs, foreground } ) => {
-		const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
-		const shot = await createImageBitmap(
-			new Blob( [ Uint8Array.from( atob( png ), c => c.charCodeAt( 0 ) ) ], { type: "image/png" } )
-		);
-		const canvas = new OffscreenCanvas( shot.width, shot.height ), ctx = canvas.getContext( "2d" );
-		ctx.drawImage( shot, 0, 0 );
-		shot.close();
-		const actual = ctx.getImageData( 0, 0, canvas.width, canvas.height ).data, results = [];
-		for ( const row of cases ) {
-			let compared = 0, mismatched = 0;
-			const differences = [];
-			for ( let i = 0; i < 8; i++ ) {
-				const source = await publishedBitmap( row.prefix + parts[i] + ".texture" );
-				const tile = new OffscreenCanvas( source.width, source.height ), tc = tile.getContext( "2d" );
-				tc.drawImage( source, 0, 0 );
-				source.close();
-				const expected = tc.getImageData( 0, 0, tile.width, tile.height ).data;
-				const [rx, ry, w, h] = row.quads[i], x = rx + row.origin[0], y = ry + row.origin[1], uv = uvs[i];
-				for ( let py = 0; py < h; py++ ) {
-					for ( let px = 0; px < w; px++ ) {
-						// Only the outer two pixels: inner border pixels can legitimately be
-						// overpainted by a later authored fill or unclipped text control.
-						const dx = rx + px - row.rect[0], dy = ry + py - row.rect[1];
-						if ( dx >= 2 && dy >= 2 && dx < row.rect[2] - 2 && dy < row.rect[3] - 2 ) continue;
-						if (
-							foreground.some( ( [gx, gy, gw, gh] ) =>
-								x + px >= gx && x + px < gx + gw && y + py >= gy && y + py < gy + gh
-							)
-						) continue;
-						const a = (px + .5) / w, b = (py + .5) / h;
-						const u = uv[0][0] + a * (uv[1][0] - uv[0][0]) + b * (uv[3][0] - uv[0][0]);
-						const v = uv[0][1] + a * (uv[1][1] - uv[0][1]) + b * (uv[3][1] - uv[0][1]);
-						// Exact nearest-sampler boundaries can fall either side after GPU
-						// interpolation. Compare texel interiors, not floating-point ties.
-						if (
-							[ u * tile.width, v * tile.height ].some( n => Math.abs( n - Math.round( n ) ) < 1e-5 )
-						) continue;
-						const src = (Math.floor( v * tile.height ) * tile.width + Math.floor( u * tile.width )) * 4;
-						if ( expected[src + 3] !== 255 ) continue;
-						const dst = ((y + py) * canvas.width + x + px) * 4;
-						compared++;
-						if ( [ 0, 1, 2 ].some( c => Math.abs( actual[dst + c] - expected[src + c] ) > 1 ) ) {
-							mismatched++;
-							if ( differences.length < 8 ) {
-								differences.push( {
-									part: i,
-									x: x + px,
-									y: y + py,
-									actual: Array.from( actual.slice( dst, dst + 3 ) ),
-									expected: Array.from( expected.slice( src, src + 3 ) )
-								} );
-							}
-						}
-					}
-				}
-			}
-			results.push( { id: row.id, compared, mismatched, differences } );
-		}
-		return results;
-	}, { png: png.toString( "base64" ), cases, parts: oracle.textureInstaller.parts, uvs: oracle.uvs, foreground } );
+	const result = await page.evaluate( readBorders, {
+		png: png.toString( "base64" ),
+		cases,
+		parts: oracle.textureInstaller.parts,
+		uvs: oracle.uvs,
+		foreground,
+		raster: RASTER
+	} );
 	for ( const row of result ) {
-		assert.ok( row.compared > 20, row.id + " opaque raster samples" );
+		assert.ok( row.compared > MIN_SAMPLES, row.id + " opaque raster samples" );
 		assert.equal( row.mismatched, 0, JSON.stringify( row ) );
 	}
 	return result;

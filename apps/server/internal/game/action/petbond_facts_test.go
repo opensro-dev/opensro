@@ -32,11 +32,11 @@ TestBondSourceFactsAgreeWithTheCopy
 func TestBondSourceFactsAgreeWithTheCopy(t *testing.T) {
 	verdict := func(t *testing.T, rt *Runtime, key petOwnerKey, state *petSession) (bool, uint8, uint8) {
 		t.Helper()
-		_, _, factsSkill, factsLevel, factsOK := rt.bondSource(key, state)
+		_, _, factsSkill, factsLevel, factsOK := rt.bondSource(key, state, rt.Now().UnixMilli())
 		rt.companionCopy = func(divisionID string, character *enterworld.Character) *enterworld.Character {
 			return character.SnapshotCompanion()
 		}
-		_, _, copySkill, copyLevel, copyOK := rt.bondSource(key, state)
+		_, _, copySkill, copyLevel, copyOK := rt.bondSource(key, state, rt.Now().UnixMilli())
 		rt.companionCopy = nil
 		if factsOK != copyOK || factsSkill.ID != copySkill.ID || factsLevel != copyLevel {
 			t.Fatalf("verdict split: facts ok=%v skill=%d level=%d, copy ok=%v skill=%d level=%d",

@@ -29,9 +29,11 @@ player's timed self effect does (acceptTimedSelfEffect). The client keeps a
 cast until it is cancelled (client CIDecoSkill_Update 8DC440 returns 0 only after
 +D0), so without the close every self-buff stayed in each observer's cast
 table until the monster left view.
+
+A group effect also lands on every other monster that fights the target.
 ================
 */
-func (rt *Runtime) releaseMonsterSelfEffect(division string, instance monster.Instance, skill enterworld.SkillRow, now int64, pending *pendingMonsterCast) simulation.MonsterAttackResult {
+func (rt *Runtime) releaseMonsterSelfEffect(division string, instance monster.Instance, targetGid uint32, skill enterworld.SkillRow, now int64, pending *pendingMonsterCast) simulation.MonsterAttackResult {
 	result := simulation.MonsterAttackResult{TargetAlive: true}
 	if !skill.MonsterSelfEffect.Pinned {
 		return result
@@ -52,11 +54,64 @@ func (rt *Runtime) releaseMonsterSelfEffect(division string, instance monster.In
 		frames = append(frames, wire.SkillCastSelfFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: instance.Gid, InstanceToken: token}))
 	}
 	frames = append(frames, rt.landMonsterSelfCast(division, instance.Gid, skill, token, effectToken, now)...)
+	if skill.MonsterSelfEffect.Group {
+		frames = append(frames, rt.strengthenComrades(division, instance.Gid, targetGid, skill, effect, now)...)
+	}
 	for _, f := range frames {
 		result.Frames = append(result.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 	}
 	result.Accepted = true
 	return result
+}
+
+/*
+================
+strengthenComrades
+
+The caster's effect on the other monsters of its target's squad, each under
+a token of its own.
+================
+*/
+func (rt *Runtime) strengthenComrades(division string, caster, targetGid uint32, skill enterworld.SkillRow, effect monster.SelfEffect, now int64) []wire.Frame {
+	var frames []wire.Frame
+	for _, gid := range rt.Monsters.TargetSquad(division, targetGid) {
+		if gid == caster {
+			continue
+		}
+		effect.Token = atomic.AddUint32(&rt.castTokenCounter, 1)
+		frames = append(frames, rt.attachMonsterTargetEffect(division, gid, skill, effect, now)...)
+	}
+	return frames
+}
+
+/*
+================
+attachMonsterTargetEffect
+
+Another actor's effect on a monster, with the frames its observers see: the
+instance it replaces ends and the new one attaches. Nothing when the monster
+cannot take it.
+================
+*/
+func (rt *Runtime) attachMonsterTargetEffect(division string, gid uint32, skill enterworld.SkillRow, effect monster.SelfEffect, now int64) []wire.Frame {
+	replaced, ok := rt.Monsters.InstallMonsterTargetEffect(division, gid, effect, now)
+	if !ok {
+		return nil
+	}
+	var frames []wire.Frame
+	if replaced != 0 {
+		ended, err := (wire.EndedEffectInstances{InstanceTokens: []uint32{replaced}}).Encode()
+		if err != nil {
+			panic(err)
+		}
+		frames = append(frames, wire.Frame{Opcode: wire.OpEndedEffectInstances, Payload: ended})
+	}
+	payload, err := (wire.AttachedEffect{GID: gid, SkillID: skill.ID, InstanceToken: effect.Token, Phase: 2}).Encode(
+		wire.AttachedEffectLayout{Status: skill.SpawnStatus, Rider: skill.EffectRider})
+	if err != nil {
+		panic(err)
+	}
+	return append(frames, wire.Frame{Opcode: wire.OpAttachedEffect, Payload: payload})
 }
 
 /*

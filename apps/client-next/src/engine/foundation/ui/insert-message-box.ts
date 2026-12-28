@@ -37,7 +37,7 @@ it then joins mode 0's tail at 52CAD4, which places the edit at
 (0x12, 0x46, 0xF3 x 0x14) and the buttons at (0x37, 0x68) and (0x8F, 0x68).
 The buttons keep their authored 76x24; 52C870 only moves them.
 
-Modes 4, 6 and 7 draw their prompt in 0xFFEFDAA4 and size the frame
+Modes 4, 6 and 7 centre their prompt, draw it in 0xFFEFDAA4 and size the frame
 children 0x119 x 0x19 and 0x111 x 0x11; 4 and 7 share the tail at 52D1AA
 (edit at 0x13, 0x49, 0x10A x 0x14), 6 resizes the box to 0x132 x 0x97 and
 moves its edit to (0x18, 0x4E, 0xF5 x 0x10). All three put the buttons at
@@ -81,6 +81,7 @@ export const INSERT_MESSAGE_GEOMETRY = {
 	},
 	4: {
 		size: [ 306, 151 ],
+		promptColor: [ .9372549, .854902, .6431373, 1 ],
 		rects: {
 			10: [ 1, 49, 305, 12 ],
 			11: [ 12, 71, 281, 25 ],
@@ -92,6 +93,7 @@ export const INSERT_MESSAGE_GEOMETRY = {
 	},
 	6: {
 		size: [ 306, 151 ],
+		promptColor: [ .9372549, .854902, .6431373, 1 ],
 		rects: {
 			10: [ 16, 49, 275, 11 ],
 			11: [ 12, 71, 281, 25 ],
@@ -103,6 +105,7 @@ export const INSERT_MESSAGE_GEOMETRY = {
 	},
 	7: {
 		size: [ 306, 151 ],
+		promptColor: [ .9372549, .854902, .6431373, 1 ],
 		rects: {
 			10: [ 1, 49, 305, 12 ],
 			11: [ 12, 71, 281, 25 ],

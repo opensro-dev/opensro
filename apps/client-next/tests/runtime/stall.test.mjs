@@ -18,6 +18,7 @@ import { defined } from "../helpers/defined.mjs";
 
 const stall = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const hud = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+const { stallNetworkOrder } = await import( "../../src/engine/foundation/ui/stall-network.ts" );
 const { decodeStallNetworkCategories } = await import(
 	"../../src/engine/foundation/ui/stall-network-categories.ts"
 );
@@ -361,13 +362,13 @@ test("results sort by a column and reverse on a second press", () => {
 	});
 	const rows = /** @type {any} */ ([ row( "b", 30 ), row( "a", 10 ), row( "c", 20 ) ]);
 	const box = hud.createStallHud();
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 0, 1, 2 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 0, 1, 2 ] );
 	box.sortBy( "price" );
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 1, 2, 0 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 1, 2, 0 ] );
 	box.sortBy( "price" );
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 0, 2, 1 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 0, 2, 1 ] );
 	box.sortBy( "name" );
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 1, 0, 2 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 1, 0, 2 ] );
 	assert.equal( box.searchReady( 0 ), true );
 	box.searched( 0 );
 	assert.equal( box.searchReady( hud.STALL_SEARCH_COOLDOWN_MS - 1 ), false );

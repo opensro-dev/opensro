@@ -54,7 +54,7 @@ import {
 import { destroyNow, type Retire } from "./retirement";
 import { createStagedSlabs, type BufferSlice } from "./buffer-slabs";
 import { isCharacterAnimationExtension } from "@/engine/foundation/animation/character-render-plan";
-import { MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
+import { GPU_FULL, MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
 
 // One palette row's words (animation-shader.ts paletteShader): bone base,
 // palette slot, body volume, female.
@@ -792,7 +792,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			if ( !model.primitives.includes( primitive ) ) throw Error( "Unknown GPU palette binding" );
 			const fresh = !streams.has( source );
 			if ( fresh && streamBytes + capacity * ROW_WORDS * WORD_BYTES + CONFIGURATION_BYTES > STREAM_BYTES ) {
-				return decline( request, "stream budget" );
+				return decline( request, GPU_FULL.inputs );
 			}
 			const clipPlan = eligibleClipPlan( model, sampled );
 			if ( !clipPlan ) {
@@ -800,16 +800,16 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			}
 			rebindExtension( source, output, model, primitive );
 			const admitted = admit( model );
-			if ( !admitted ) return decline( request, unsupported.has( model ) ? "rig unsupported" : "static budget" );
+			if ( !admitted ) return decline( request, unsupported.has( model ) ? "rig unsupported" : GPU_FULL.tables );
 			const config = admitted.configurations.get( primitive );
 			if ( !config ) throw Error( "Unknown GPU palette binding" );
 			const row = streams.get( source ) ??
 				openStream( { source, output, admitted, primitive, config, capacity } );
-			if ( !row ) return decline( request, "stream unavailable" );
+			if ( !row ) return decline( request, GPU_FULL.bones );
 			if ( row.model !== admitted || row.primitive !== primitive || row.output !== output ) {
 				throw Error( "GPU animation stream identity changed" );
 			}
-			if ( !holdSamples( row, request ) ) return decline( request, "sample pool full" );
+			if ( !holdSamples( row, request ) ) return decline( request, GPU_FULL.samples );
 			writeRows( row, request, clipPlan.index );
 			inputs.write( row.input, row.data, row.count * ROW_WORDS * WORD_BYTES );
 			pending.add( row );

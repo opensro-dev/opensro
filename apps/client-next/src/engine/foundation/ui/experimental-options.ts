@@ -151,6 +151,11 @@ export interface ExperimentalOptions {
 	// scene renders into its own full-size colour and resolves into the
 	// frame through the FXAA pass. Off by default; off is the native frame.
 	readonly sceneFxaa: boolean;
+	// Port-only, not native: "Lower input delay". While the GPU is behind, a
+	// display refresh stays undrawn instead of adding another frame to the
+	// browser's queue (device/frame-queue.ts). Off by default; off counts no
+	// frames and draws every refresh as before.
+	readonly lowerInputDelay: boolean;
 	// Gameplay: a skill press's run-up walks before the server's answer.
 	readonly predictedRunUp: boolean;
 	// Camera: ease the follow target's height and the collision release
@@ -406,6 +411,11 @@ export interface ExperimentalOptions {
 	// prepares, instead of the native 4 s (642170, timer 2). On unless
 	// turned off (the owner's choice, 2026-12-25); off is native.
 	readonly quickMagicPang: boolean;
+	// Port-only, custom: a card beside the trade windows says what a town's
+	// fortress tax takes. The original names the tax only in the line over a
+	// merchant's menu (5D9337). On unless turned off (the owner's choice,
+	// 2026-12-27); off is native.
+	readonly tradeTaxCard: boolean;
 	// Port-only, not native: the four Christmas carols (event_carol_01..04,
 	// music mode 1) while the Christmas event group (1) is on. The native
 	// carol branch (8F7A43) is reached only through the music manager's
@@ -517,7 +527,7 @@ export interface ExperimentalOptions {
 	// in place of v1.150's. Off unless turned on; off, every window is v1.150's.
 	readonly v1696Interface: boolean;
 	// Port-only, custom: the Click bar, ten browser-kept shortcuts for the
-	// mouse (click-bar.ts). Off unless turned on; off, no bar shows.
+	// mouse (click-bar.ts). On by default on desktop (owner, 2026-12-27).
 	readonly clickBar: boolean;
 	// Port-only, custom: the player's own skill bar keys (quickbar-keys.ts).
 	// Off unless turned on; off, F1-F4, 1-0 and Space+1-0 are v1.150's.
@@ -634,6 +644,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		uniqueSpawnPoints: record.uniqueSpawnPoints !== false,
 		sunDropMarker: enabled( "sunDropMarker" ),
 		quickMagicPang: record.quickMagicPang !== false,
+		tradeTaxCard: record.tradeTaxCard !== false,
 		christmasCarols: record.christmasCarols !== false,
 		staffNameplateFx: record.staffNameplateFx !== false,
 		serverEventReopen: record.serverEventReopen !== false,
@@ -667,7 +678,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		attendanceNotice: enabled( "attendanceNotice" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),
-		clickBar: enabled( "clickBar" ),
+		clickBar: record.clickBar !== false,
 		quickbarKeys: enabled( "quickbarKeys" ),
 		guildGpHistory: enabled( "guildGpHistory" ),
 		fortressIntroduction: enabled( "fortressIntroduction" )

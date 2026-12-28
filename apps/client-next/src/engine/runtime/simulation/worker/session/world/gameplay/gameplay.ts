@@ -190,6 +190,7 @@ import {
 	partyMatchCompletionNotice,
 	partyMatchDeleteNotice,
 	partyMatchNoResultNotice,
+	partyMatchOvertaken,
 	partyMatchPacket,
 	partyMatchRegisterNotice,
 	partyMatchRequest,
@@ -198,6 +199,7 @@ import {
 	partyIsFull,
 	partyPurposeAllowed
 } from "@/engine/foundation/gameplay/party-matching";
+import { partyInviteAllowed } from "@/engine/foundation/ui/party-options";
 import { NATIVE_LEVEL_CAP, publishedLevelCap } from "@/engine/foundation/gameplay/level-cap";
 import { publishedSocketStones } from "@/engine/foundation/gameplay/socket-stones";
 import { type EquipmentSet, publishedEquipmentSets } from "@/engine/foundation/gameplay/equipment-sets";
@@ -240,7 +242,6 @@ import {
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
-	fortressTaxNotice,
 	fortressDismissNotice,
 	fortressStructureNotice,
 	type FortressApplication,
@@ -248,6 +249,7 @@ import {
 } from "@/engine/foundation/gameplay/fortress";
 import { fortressBlessingNotice } from "@/engine/foundation/gameplay/fortress-blessing";
 import { fortressDungeonNotice } from "@/engine/foundation/gameplay/fortress-dungeon-notice";
+import { fortressTaxNotice, fortressTaxRefusal } from "@/engine/foundation/gameplay/fortress-tax-notice";
 import {
 	FORTRESS_BLESSING,
 	FORTRESS_DUNGEON_CREATE,
@@ -519,6 +521,7 @@ import {
 	huntBerserkMatches,
 	huntContains,
 	huntItemKind,
+	huntKeepsClicked,
 	energyOfLifeSlot,
 	huntReturnSlot,
 	huntMunitionCount,
@@ -858,6 +861,18 @@ const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
 	"cos-shop-sell"
 ];
 
+/*
+================
+ordersRide
+
+692CB0's rider arm: every attack at a monster or a pet, from the world, a
+quickslot or the Action window, is the ridden companion's order. The server
+refuses a rider's own swing without a word.
+================
+*/
+function ordersRide( target: EntityState, local: EntityState | undefined ): boolean {
+	return !!local?.mountedOn && (target.kind === "monster" || target.kind === "cos");
+}
 /*
 ================
 skillPressAnswer
@@ -4690,6 +4705,14 @@ state here before a command can claim a native wire conversation.
 				interactionBlocked() &&
 				[ "move", "ground-move", "attack", "pickup", "cos-attack" ].includes( command.kind )
 			) return null;
+			// That lock refuses a world click's select too. A portrait (6813E0) and
+			// the target window's X (582020) change only the shown target there,
+			// apart from the NPC the window trades with; here both are the target,
+			// so the NPC stays selected.
+			if (
+				npcConversation.interactionLocked() && (command.kind === "release-target" ||
+					command.kind === "select" && command.gid !== targeting.state().target)
+			) return null;
 			// INFERENCE (#3433): a stall or an open exchange pins the player as
 			// the server does (action PlayerInteractionLocked): no walk, attack
 			// or skill, so a teleport cannot carry it out. Nothing is sent, so
@@ -4738,6 +4761,7 @@ state here before a command can claim a native wire conversation.
 			// that publishes the switch answers, so nothing is sent without it.
 			if ( command.kind === "party-match-card" || command.kind === "party-match-card-close" ) {
 				if ( command.kind === "party-match-card" && !v1696SocialRule ) return null;
+				if ( partyMatchOvertaken( partyMatching, command ) ) return null;
 				const next = partyMatchCardRequest( partyMatching, command );
 				if ( next.frame ) send( next.frame );
 				partyMatching = next.state;
@@ -4754,12 +4778,7 @@ state here before a command can claim a native wire conversation.
 					(command.kind === "party-match-register" || command.kind === "party-match-modify") &&
 					!partyPurposeAllowed( partyActiveJob( inventory.state().inventory ), command.registration.purpose )
 				) return null;
-				// Expiry or a replacement request may win the worker queue race.
-				if (
-					command.kind === "party-match-answer" &&
-					(!partyMatching.request || partyMatching.request.a !== command.a ||
-						partyMatching.request.b !== command.b)
-				) return null;
+				if ( partyMatchOvertaken( partyMatching, command ) ) return null;
 				// The register validator (6356A0): first match prints
 				// a type-4 line and nothing is sent. Modify skips it -
 				// a listing exists by construction there.
@@ -5442,6 +5461,7 @@ state here before a command can claim a native wire conversation.
 					dirty = true;
 					return null;
 				}
+				if ( command.kind === "party-invite" && !partyInviteAllowed( social ) ) return null;
 				if ( command.kind === "party-appoint" && !v1696SocialRule ) return null;
 				if ( command.kind === "social-consent" && !social.invitation ) return null;
 				if ( command.kind === "resurrection-consent" && !social.resurrection ) return null;
@@ -5587,7 +5607,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-read" ) {
-				letters.read( command.index );
+				letters.read( command.id );
 				dirty = true;
 				return null;
 			}
@@ -5597,7 +5617,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-delete" ) {
-				letters.remove( command.index );
+				letters.remove( command.id );
 				return null;
 			}
 			if ( command.kind === "letter-view" ) {
@@ -6168,7 +6188,7 @@ state here before a command can claim a native wire conversation.
 				payload[4] = 0x0b;
 				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
-			if ( command.kind === "cos-attack" ) {
+			if ( command.kind === "cos-attack" || (command.kind === "attack" && ordersRide( entity, local )) ) {
 				// 692CB0: a ride attacks a monster or another player's pet alike.
 				if (
 					!activeCos || activeCos.dead || (entity.kind !== "monster" && entity.kind !== "cos") ||
@@ -6930,7 +6950,8 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( fortressNext ) {
 					if ( fortressNext.service?.result === 2 && frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
 						const notice = fortressDungeonNotice( fortressNext.service ) ??
-							fortressBlessingNotice( fortressNext.service ) ?? constantNativeNotice(
+							fortressBlessingNotice( fortressNext.service ) ??
+							fortressTaxRefusal( fortressNext.service ) ?? constantNativeNotice(
 								FORTRESS_NOTICE_CATEGORY,
 								fortressNext.service.error ?? 0
 							);
@@ -9833,7 +9854,10 @@ the next entry may be tried immediately.
 			admission.gate === "own cast running";
 		if ( behindCast && admissionFor( bag, false ).kind === "refuse" ) return false;
 		if ( pick.list === "attack" && (!targetGid || !target) ) return false;
-		if ( pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) ) {
+		if (
+			pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) &&
+			!macroHuntFights( target )
+		) {
 			if ( casting || !macroHuntApproach( target, now, local ) ) return false;
 			// An approach is not a cast: keep this entry for the next look.
 			macroSkillLoop = { ...macroSkillLoop, attack: Math.max( 0, macroSkillLoop.attack - 1 ) };
@@ -10010,6 +10034,27 @@ combat commands can still pursue if the live server spacing changes.
 		const pose = movement.state().pose;
 		const reach = metadata.range || equippedReach();
 		return !!pose && reach !== undefined && huntContains( pose, target, reach );
+	}
+	/*
+================
+macroHuntFights
+
+Whether the server's running attack is on this target. It then owns the
+distance: it refuses the hunt's own walk, and it stands wherever that
+attack reaches with both bodies added. That is farther than the hunt allows
+any weapon skill, and with a bow much farther than a force skill's range. A
+target knocked back into that gap would get basic attacks only, so the skill
+is pressed behind the attack and the server's pursuit closes in for it.
+Casts are kept in the order they opened, and a shot can outlive its action:
+only the latest one aimed at something says what the server attacks now.
+================
+	*/
+	function macroHuntFights( target: EntityState ): boolean {
+		if ( actionSession.released() ) return false;
+		const latest = combat.state().casts.filter( cast =>
+			cast.caster === localGid && !!cast.target && cast.target !== localGid && !cast.resultOnly
+		).at( -1 );
+		return latest?.target === target.gid && latest.cancelledAtMs === undefined;
 	}
 	/*
 ================
@@ -10439,8 +10484,9 @@ native combat step's own fallback (006de280, #5170).
 			huntPreferredMonster( listMonsters(), pose, macroHuntPolicy.priority ?? "none", attackers, eligible ) :
 			undefined;
 		const targetLivingMonster = currentEligible && (!nearest || !attackers.has( nearest.gid ));
+		const clicked = stationary && !nearest && huntKeepsClicked( target, macroHuntArea.engagedGid );
 		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
-		if ( target?.kind === "monster" && !targetLivingMonster ) macroHuntStopCombat( now, local );
+		if ( target?.kind === "monster" && !targetLivingMonster && !clicked ) macroHuntStopCombat( now, local );
 		const party = new Set( social.members.map( member => member.id ) );
 		// Loot waits for a living target and for an attacker, and each route
 		// test walks the navigation mesh: look only when a drop could be taken.

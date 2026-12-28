@@ -278,13 +278,10 @@ func TestBaekryoung17ThreeStages(t *testing.T) {
 			t.Fatal("Moonshadow offers a completion row for a selection quest")
 		}
 	}
-	// The Chinese leader's pick is the Chinese ring; the European
-	// ring is refused him.
-	chinese, european := -1, -1
+	// The Chinese leader gets the Chinese ring; the European ring is
+	// refused him.
+	european := -1
 	for i, choice := range w.def.RewardChoices {
-		if choice.Items[0].ItemCodename == baekryoungItemChineseRing {
-			chinese = i
-		}
 		if choice.Items[0].ItemCodename == baekryoungItemEuropeanRing {
 			european = i
 		}
@@ -292,8 +289,10 @@ func TestBaekryoung17ThreeStages(t *testing.T) {
 	if _, err := w.rt.completeRewardPicks(leader, w.def, []int{european}); err == nil {
 		t.Fatal("the European ring was paid to a Chinese character")
 	}
-	if _, err := w.rt.completeRewardPicks(leader, w.def, []int{chinese}); err != nil {
-		t.Fatal(err)
+	// With one ring for each country there is nothing to choose, so the
+	// window claims without a pick.
+	if claim, err := w.rt.HandleRewardSelect(leader, u32le(w.def.RefID)); err != nil || len(claim.Frames) == 1 {
+		t.Fatalf("the claim without a pick: %+v, %v", claim, err)
 	}
 	if len(leader.CompletedQuestIds) != 2 || leader.CompletedQuestIds[1] != 311 ||
 		*leader.Experience != baekryoung17RewardExp {

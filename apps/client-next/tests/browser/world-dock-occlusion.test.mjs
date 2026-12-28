@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-	readPublishedAssetJsonSync as read,
-	readPublishedAssetBytesSync as bytes
-} from "../../../../scripts/lib/publishedAsset.mjs";
+import { readPublishedAssetJsonSync as read } from "../../../../scripts/lib/publishedAsset.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+
+// Frames a scene draws before it is read, .04 s each: past the objects'
+// fade-in, so every order is compared at the same opacity.
+const SETTLE_FRAMES = 60;
 
 test( "fading harbor stall cannot erase the dock submitted before it", { timeout: 60000 }, async () => {
 	const bundle = read( "/assets/world/constantinople/region-694e.json" ),
@@ -21,25 +22,23 @@ test( "fading harbor stall cannot erase the dock submitted before it", { timeout
 		refs.some( r => r.materialPaths.includes( s.sourcePath ) )
 	);
 	bundle.terrain = { blocks: [] };
+	// The scene waits for its sky's flare textures, which this page never loads.
+	delete bundle.sky;
 	delete bundle.water;
-	const materials = resources.materialSets.flatMap( s => s.materials ).map( m => ({
-		...m,
-		png: m.texturePublicPath ?
-			Buffer.from( bytes( m.texturePublicPath ) ).toString( "base64" ) :
-			null
-	}) );
+	const materials = resources.materialSets.flatMap( s => s.materials );
 	const camera = read( "/assets/title/constantinople/manifest.json" ).camera;
 	const { browser, page } = await launchProbeBrowser();
 	const errors = [];
 	page.on( "pageerror", e => errors.push( e.message ) );
 	try {
 		await page.goto( CLIENT_NEXT_BASE_URL );
-		const rows = await page.evaluate( async ( { bundle, materials, camera } ) => {
+		const rows = await page.evaluate( async ( { bundle, materials, camera, settleFrames } ) => {
 			const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
 			const { createWorldDecoder } = await import( "/src/engine/runtime/assets/worker/world/world.ts" );
 			const { sampleFrontendCamera, frontendCameraView } = await import(
 				"/src/engine/foundation/rendering/frontend-camera.ts"
 			);
+			const { decodeNativeTexture } = await import( "/src/engine/foundation/assets/native-texture.ts" );
 			const canvas = document.createElement( "canvas" ),
 				renderer = createRenderer( canvas ),
 				output = document.createElement( "canvas" );
@@ -47,7 +46,9 @@ test( "fading harbor stall cannot erase the dock submitted before it", { timeout
 			output.height = 937;
 			const ctx = output.getContext( "2d" );
 			const scene = createWorldDecoder().decode( bundle, true ), rows = [];
-			scene.groups = scene.groups.filter( g => g.id.startsWith( "object:" ) );
+			// The stall's tent cloth swings by a random table that runs on from one
+			// scene to the next, so no two scenes draw it alike.
+			scene.groups = scene.groups.filter( g => g.id.startsWith( "object:" ) && !g.geometry.cloth );
 			try {
 				const deadline = performance.now() + 15000;
 				while ( renderer.phase() === "starting" && performance.now() < deadline ) {
@@ -77,16 +78,14 @@ test( "fading harbor stall cannot erase the dock submitted before it", { timeout
 						renderer.setWorld( { ...scene, id: `${t}:${mode}`, groups } );
 						renderer.setWorldCamera( frontendCameraView( sampleFrontendCamera( camera, t ) ) );
 						for ( const m of materials ) {
-							if ( m.png ) {
-								renderer.setWorldTexture(
-									m.texturePublicPath,
-									await createImageBitmap(
-										await (await fetch( "data:image/png;base64," + m.png )).blob()
-									)
-								);
-							}
+							if ( !m.texturePublicPath ) continue;
+							const file = await (await fetch( m.texturePublicPath )).arrayBuffer();
+							renderer.setWorldTexture(
+								m.texturePublicPath,
+								decodeNativeTexture( new Uint8Array( file ) )
+							);
 						}
-						for ( let k = 0; k < 5; k++ ) {
+						for ( let k = 0; k < settleFrames; k++ ) {
 							renderer.frame( { width: 1823, height: 937 }, k * .04 );
 							await new Promise( requestAnimationFrame );
 						}
@@ -109,7 +108,7 @@ test( "fading harbor stall cannot erase the dock submitted before it", { timeout
 			} finally {
 				renderer.dispose();
 			}
-		}, { bundle, materials, camera } );
+		}, { bundle, materials, camera, settleFrames: SETTLE_FRAMES } );
 		for ( const row of rows ) {
 			assert.equal( row.production, 0, JSON.stringify( row ) );
 			assert.ok(

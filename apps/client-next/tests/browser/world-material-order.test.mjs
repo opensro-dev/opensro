@@ -1,9 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-	readPublishedAssetJsonSync as read,
-	readPublishedAssetBytesSync as bytes
-} from "../../../../scripts/lib/publishedAsset.mjs";
+import { readPublishedAssetJsonSync as read } from "../../../../scripts/lib/publishedAsset.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 
@@ -22,12 +19,7 @@ test( "published house material layers match native BMT order despite mesh filen
 	bundle.terrain = { blocks: [] };
 	delete bundle.sky;
 	delete bundle.water;
-	const materials = resources.materialSets.flatMap( s => s.materials ).map( m => ({
-		...m,
-		png: m.texturePublicPath ?
-			Buffer.from( bytes( m.texturePublicPath ) ).toString( "base64" ) :
-			null
-	}) );
+	const materials = resources.materialSets.flatMap( s => s.materials );
 	const camera = read( "/assets/title/constantinople/manifest.json" ).camera;
 	const { browser, page } = await launchProbeBrowser();
 	const errors = [];
@@ -40,6 +32,7 @@ test( "published house material layers match native BMT order despite mesh filen
 			const { sampleFrontendCamera, frontendCameraView } = await import(
 				"/src/engine/foundation/rendering/frontend-camera.ts"
 			);
+			const { decodeNativeTexture } = await import( "/src/engine/foundation/assets/native-texture.ts" );
 			const canvas = document.createElement( "canvas" ),
 				renderer = createRenderer( canvas ),
 				output = document.createElement( "canvas" );
@@ -75,14 +68,12 @@ test( "published house material layers match native BMT order despite mesh filen
 						renderer.setWorld( { ...scene, id: `${t}:${mode}`, groups } );
 						renderer.setWorldCamera( frontendCameraView( sampleFrontendCamera( camera, t ) ) );
 						for ( const m of materials ) {
-							if ( m.png ) {
-								renderer.setWorldTexture(
-									m.texturePublicPath,
-									await createImageBitmap(
-										await (await fetch( "data:image/png;base64," + m.png )).blob()
-									)
-								);
-							}
+							if ( !m.texturePublicPath ) continue;
+							const file = await (await fetch( m.texturePublicPath )).arrayBuffer();
+							renderer.setWorldTexture(
+								m.texturePublicPath,
+								decodeNativeTexture( new Uint8Array( file ) )
+							);
 						}
 						for ( let k = 0; k < 5; k++ ) {
 							renderer.frame( { width: 1823, height: 937 }, 0 );

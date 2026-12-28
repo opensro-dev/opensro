@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 test( "repair hammer consumes pickup, modifier clicks and right-button equipment use", {
 	timeout: 90000
@@ -24,7 +25,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -34,6 +35,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 			const assets = createAssets(),
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene, semantics;
 			const ui = createUi( {
 				assets,
@@ -58,6 +60,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 			const state = {
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					target: 42,
 					targetCapabilities: 9,
@@ -131,7 +134,7 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 			};
 			inventoryFixture.draw();
 			ui.event( { kind: "activate", id: "open-window:Shop" } );
-		} );
+		}, configuredLevelCap() );
 		await page.waitForFunction( () => {
 			inventoryFixture.draw();
 			return inventoryFixture.semantics?.controls.some( c => c.id === "slot:14" ) &&
@@ -206,28 +209,21 @@ test( "repair hammer consumes pickup, modifier clicks and right-button equipment
 		await page.locator( '[data-ui-id="shop-repair:GDR_STORE_BTN_REPAIRALL"]' ).click();
 		await draw();
 		assert.equal( await page.evaluate( () => inventoryFixture.ui.cursor() ), null );
-		// 530E91: the repair box's action button is captioned UIIT_CTL_REPAIR_ALL,
-		// not a generic Yes (#2276).
+		// 530D51 moves the box's two buttons and keeps their authored captions;
+		// UIIT_CTL_REPAIR_ALL is the heading's text (#6924).
 		assert.deepEqual(
 			await page.evaluate( () =>
 				inventoryFixture.semantics.controls
 					.filter( c => [ "repair-all-confirm", "repair-all-cancel" ].includes( c.id ) )
 					.map( c => [ c.id, c.label ] )
 			),
-			[ [ "repair-all-confirm", "Repair all" ], [ "repair-all-cancel", "No" ] ]
+			[ [ "repair-all-confirm", "Yes" ], [ "repair-all-cancel", "No" ] ]
 		);
 		await page.locator( '[data-ui-id="repair-all-cancel"]' ).click();
 		await draw();
 		await page.locator( '[data-ui-id="shop-repair:GDR_STORE_BTN_REPAIRALL"]' ).click();
 		await draw();
 		await page.evaluate( () => inventoryFixture.commands.length = 0 );
-		// The native repair-all confirm (type 0x0C, passed on as the
-		// 52F460 configure kind; kind-0x0C arm) captions the action
-		// button "Repair all" (UIIT_CTL_REPAIR_ALL), not a generic Yes.
-		const confirmLabel = await page.evaluate( () =>
-			inventoryFixture.semantics.controls.find( c => c.id === "repair-all-confirm" )?.label
-		);
-		assert.equal( confirmLabel, "Repair all" );
 		await page.locator( '[data-ui-id="repair-all-confirm"]' ).click();
 		await draw();
 		assert.deepEqual( await page.evaluate( () => inventoryFixture.commands ), [

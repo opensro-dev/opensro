@@ -345,7 +345,7 @@ import) drops nothing.
 ================
 */
 func (rt *Runtime) applyEarnDrops(admitted []grounditem.Item, ctx uniqueDropContext, looter *enterworld.Character) []grounditem.Item {
-	if !rt.EarnDropRows {
+	if !rt.EarnDropRows || bossHelper(ctx.mob) {
 		return admitted
 	}
 	kill := classifyEarnKill(ctx.mob, looter)

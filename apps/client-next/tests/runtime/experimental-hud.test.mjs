@@ -274,8 +274,9 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 106: the Click bar, the custom skill bar keys and their Choose the keys
 	// button joined Interface.
 	// 107: the pet's skills in Auto-Skills joined Macro.
-	// 108: Quick Magic Pang joined Interface > Items and mall.
-	assert.equal( keys.length, 108 );
+	// 109: Trade tax card joined Interface > Items and mall.
+	// 110: Lower input delay joined Graphics > Image.
+	assert.equal( keys.length, 110 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

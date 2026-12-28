@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ARTIFACTS = "temp/artifacts/ui-control-identities";
 
@@ -24,7 +25,7 @@ test( "service close and cancel controls survive real DOM publication and clicks
 	await page.context().tracing.start( { screenshots: true, snapshots: true } );
 	try {
 		await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-		const results = await page.evaluate( async () => {
+		const results = await page.evaluate( async levelCap => {
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 			const { emptyStall } = await import( "/src/engine/foundation/gameplay/stall.ts" );
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
@@ -37,6 +38,7 @@ test( "service close and cancel controls survive real DOM publication and clicks
 			for ( const panel of [ "magic-option", "skin", "exchange", "stall" ] ) {
 				for ( const action of panel === "stall" ? [ "close", "leave" ] : [ "close", "cancel" ] ) {
 					const assets = createAssets(), commands = [];
+					assets.textureFeatures( [] );
 					const ui = createUi( {
 						assets,
 						commands: command => commands.push( command ),
@@ -62,6 +64,7 @@ test( "service close and cancel controls survive real DOM publication and clicks
 					const state = {
 						session: { phase: "world", revision: 1, character: "Fixture" },
 						gameplay: {
+							levelCap,
 							localGid: 1,
 							pose: { ...entity, angle: 0 },
 							vitals: [],
@@ -158,7 +161,7 @@ test( "service close and cancel controls survive real DOM publication and clicks
 				}
 			}
 			return results;
-		} );
+		}, configuredLevelCap() );
 		await writeFile( `${ARTIFACTS}/results.json`, JSON.stringify( { errors, results }, null, 2 ) + "\n" );
 		assert.deepEqual( errors, [] );
 		for ( const result of results ) {

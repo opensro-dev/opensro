@@ -320,9 +320,14 @@ A player out of a job suit is no party to the job war. caravanPrey is
 what an agent observes: an online, living player in a suit.
 caravanStrikeable re-reads the worn suit at the blow, so a target from a
 grudge or a last attacker, or a suit taken off mid-fight, is never struck.
+caravanPrey asks it first: most players an agent passes wear no suit, and
+caravanPlayer copies the character and steps its walk (#4587).
 ================
 */
 func (game *gameplayPlane) caravanPrey(name string) (caravanai.PlayerPosition, bool) {
+	if c := game.deps.CharacterByName(game.divisionID, name); c == nil || !game.caravanStrikeable(c) {
+		return caravanai.PlayerPosition{}, false
+	}
 	p, ok := game.caravanPlayer(game.divisionID, name)
 	return p, ok && p.HPPercent > 0 && p.JobType != domain.JobNone
 }

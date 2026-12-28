@@ -262,7 +262,7 @@ func TestThievesSpawnFromTownOutskirtsTurnBeforeSafeZonesAndNeverTeleportToPlaye
 	}
 	// Even when > EscortTeleportDistance away outside the Den, step-by-step movement never teleports.
 	prev := position(unitAfterExit)
-	maxStep := float64(stepDistanceFor(unitAfterExit)) + 1.0
+	maxStep := float64(ThiefCatchUpRunSpeed)/StepsPerSecond + 1.0
 	for step := 0; step < 25; step++ {
 		_, nextUnit, _ := rt.StepAgent(context.Background(), "division", "[AI]Thief_Wisp", nil, int64(2200+step*100))
 		cur := position(nextUnit)

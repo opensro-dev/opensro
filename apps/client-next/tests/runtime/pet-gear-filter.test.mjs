@@ -271,6 +271,15 @@ test("handlePetGearFilterAction updates degrees, slots, seals, blues, match mode
 	f = apply( "pet-gear-filter-always-sealed", f );
 	assert.equal( f.alwaysPickSealed, true );
 	assert.ok( petGearFilterSummary( f ).includes( "D10" ) );
+	const localised = petGearFilterSummary( f, key => "<<" + key + ">>" );
+	assert.ok(
+		localised.includes( "<<UIIT_PORT_PET_FILTER_SUMMARY_RARITY_HIGH>>" ),
+		"the summary asks the caller's text lookup for its words"
+	);
+	assert.ok(
+		!localised.includes( "5-6B" ),
+		"no English word is typed into the summary when the caller names it"
+	);
 	assert.deepEqual( petGearFilter( f ), f );
 
 	const reset = apply( "pet-gear-filter-reset", f );

@@ -25,6 +25,8 @@ type WinterReceipt struct {
 	Gifts            uint32
 	Progress         uint64
 	Granted, Balance int64
+	// Capped: the day's honor caps cut the points.
+	Capped bool
 }
 
 /*
@@ -53,7 +55,7 @@ func (e *Engine) SettleWinterExchange(c *domain.Character, season int64, trade W
 	}
 	e.pruneLocked(now.UnixMilli())
 	award := Award{CharacterID: c.ID, Source: SourceServerMission, Points: math.MaxInt64}
-	budget, err := e.earnableLocked(award, now.UnixMilli())
+	room, err := e.earnableLocked(award, now.UnixMilli())
 	if err != nil {
 		return WinterReceipt{}, err
 	}
@@ -74,7 +76,7 @@ func (e *Engine) SettleWinterExchange(c *domain.Character, season int64, trade W
 			return ErrInvalidAward
 		}
 		due = int64(groups) * price
-		receipt = WinterReceipt{Gifts: gifts, Progress: total % WinterGiftsPerAward, Granted: min(due, budget)}
+		receipt = WinterReceipt{Gifts: gifts, Progress: total % WinterGiftsPerAward, Granted: min(due, room.points), Capped: due > room.points}
 		if receipt.Granted > 0 {
 			if err := e.creditWinterInDoor(c.ID, season, total, now, &receipt); err != nil {
 				return err
@@ -85,7 +87,7 @@ func (e *Engine) SettleWinterExchange(c *domain.Character, season int64, trade W
 	})
 	if due > 0 {
 		award.Points = due
-		e.observeAward(award, AwardResult{Granted: receipt.Granted, Capped: due > receipt.Granted}, err)
+		e.observeAward(award, AwardResult{Granted: receipt.Granted, Capped: receipt.Capped}, err)
 	}
 	if err != nil {
 		return WinterReceipt{}, err

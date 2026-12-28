@@ -35,6 +35,9 @@ test(
 					renderer = createRenderer( canvas ),
 					assets = createAssets(),
 					resources = createCharacterResources( assets, renderer, location.origin );
+				assets.textureFeatures( await renderer.textureFeatures() );
+				const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+				await effectsReady( renderer );
 				const output = document.createElement( "canvas" );
 				output.width = output.height = 256;
 				const context = output.getContext( "2d" );

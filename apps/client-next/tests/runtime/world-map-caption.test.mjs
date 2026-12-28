@@ -63,14 +63,17 @@ function captionAt( pose ) {
 				quads: [],
 				controls: [],
 				hudCopy: ( key ) => COPY[key] ?? "",
-				beginWindow: () => [ 0, 0, 0, 0 ],
-				endWindow: () => {},
-				windowBox: ( title ) => {
-					caption = title;
-				},
-				authoredButton: () => {},
-				closeButton: () => {},
-				image: () => {}
+				frame: {},
+				draw: {
+					beginWindow: () => [ 0, 0, 0, 0 ],
+					endWindow: () => {},
+					windowBox: ( _frame, { title } ) => {
+						caption = title;
+					},
+					authoredButton: () => {},
+					closeButton: () => {},
+					image: () => {}
+				}
 			})
 		);
 		return caption;

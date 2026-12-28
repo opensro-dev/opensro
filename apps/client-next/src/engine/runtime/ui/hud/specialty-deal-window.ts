@@ -10,28 +10,14 @@ box, the clicks and the open list's flag stay with ui.ts.
 
 ===========================================================================
 */
-import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
 import { tradeProgressLine } from "@/engine/foundation/gameplay/cos-trade-info";
 import { dealSums, tradeScale, tradeScaleRow, tradeTierScale } from "@/engine/foundation/gameplay/specialty-deal";
 import { type AuthoredControl, authoredRect } from "@/engine/foundation/ui/authored-layout";
-import type { AuthoredWindowPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import { merchantQuote, merchantRows, type MerchantSelection } from "@/engine/foundation/ui/merchant";
+import type { AuthoredFormPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 type Color = UiQuad["color"];
-
-/*
-================
-SpecialtyDealPaint
-
-The frame primitives ui.ts lends this window.
-================
-*/
-export interface SpecialtyDealPaint extends AuthoredWindowPaint {
-	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: Color; } ): void;
-	comboBox(
-		frame: UiAuthoredFrame,
-		spec: { r: UiRect; id: string; label: string; value: string; disabled?: boolean; }
-	): void;
-}
 
 /*
 ================
@@ -42,6 +28,7 @@ What the window shows of specialty-deal-hud.ts's deal.
 */
 interface SpecialtyDealGoods {
 	readonly mode: "buy" | "sell";
+	readonly selection: MerchantSelection;
 	readonly name: string;
 	readonly unitBuy: number;
 	readonly maxStack: number;
@@ -52,24 +39,24 @@ interface SpecialtyDealGoods {
 ================
 SpecialtyDealView
 
-One frame of the window. saleTotal is the server's quote for a sale, scale
-the trade scale's inputs, progress the caravan's stars when the server
-publishes them. edit draws the quantity box at the authored control: ui.ts
-owns the focus, selection and caret.
+One frame of the window. game holds the shop, whose quote is a sale's sum;
+taxCard draws the tax beside the window; scale is the trade scale's inputs.
+edit draws the quantity box at the authored control: ui.ts owns the focus,
+selection and caret.
 ================
 */
 interface SpecialtyDealView {
 	readonly panel: string;
 	readonly deal: SpecialtyDealGoods;
 	readonly count: number;
-	readonly saleTotal: bigint | undefined;
+	readonly game: UiView["gameplay"];
+	readonly taxCard: ( window: UiRect ) => unknown;
 	readonly scale: {
 		readonly basis: number;
 		readonly speed2: number;
 		readonly rows: number;
 		readonly tiers: boolean;
 	};
-	readonly progress: Parameters<typeof tradeProgressLine>[0];
 	readonly listOpen: boolean;
 	readonly pending: boolean;
 	readonly edit: ( node: AuthoredControl, px: number, py: number, value: string ) => void;
@@ -119,7 +106,7 @@ rows 2 and 3). Port-only, not native (owner 2026-11-21: the default, no
 row): a list that would leave the window opens upward from the box.
 ================
 */
-function scaleList( frame: UiAuthoredFrame, draw: SpecialtyDealPaint, box: UiRect, bounds: UiRect, rows: number ) {
+function scaleList( frame: UiAuthoredFrame, draw: AuthoredFormPaint, box: UiRect, bounds: UiRect, rows: number ) {
 	const [left, top, width, boxHeight] = box, height = rows * LIST_ROW_HEIGHT;
 	const up = top + boxHeight + height > bounds[1] + bounds[3] && top - height >= bounds[1];
 	const list: UiRect = [ left, up ? top - height : top + boxHeight, width, height ];
@@ -136,15 +123,28 @@ function scaleList( frame: UiAuthoredFrame, draw: SpecialtyDealPaint, box: UiRec
 
 /*
 ================
+saleTotal
+
+A sale's sum is the server's quote (the shop dialog's).
+================
+*/
+function saleTotal( { deal, count, game }: SpecialtyDealView ): bigint | undefined {
+	if ( deal.mode === "buy" ) return undefined;
+	const gold = game?.progression?.gold;
+	return merchantQuote( deal.selection, game?.shop, merchantRows( game ), String( count ), gold )?.total ?? undefined;
+}
+
+/*
+================
 drawSpecialtyDeal
 ================
 */
-export function drawSpecialtyDeal( frame: UiAuthoredFrame, draw: SpecialtyDealPaint, view: SpecialtyDealView ) {
+export function drawSpecialtyDeal( frame: UiAuthoredFrame, draw: AuthoredFormPaint, view: SpecialtyDealView ) {
 	const layout = frame.hud?.windows.ifspecialtydeal, root = frame.hud?.root.GDR_SPECIALTY_DEAL;
 	if ( !layout || !root ) return;
 	const { deal, count, scale } = view, buying = deal.mode === "buy", nodes = Object.values( layout );
 	const byId = ( id: number ) => nodes.find( node => node.id === id );
-	const sums = dealSums( count, deal.unitBuy, buying ? undefined : view.saleTotal );
+	const sums = dealSums( count, deal.unitBuy, saleTotal( view ) );
 	const [, , width, height] = root.rect;
 	const mark = draw.beginWindow( frame );
 	const [px, py] = draw.windowOrigin( frame, {
@@ -178,7 +178,8 @@ export function drawSpecialtyDeal( frame: UiAuthoredFrame, draw: SpecialtyDealPa
 	// Port-only (#3163): the caravan's distance to the next star in stacks of
 	// this window's goods, one line under the trade scale row; nothing
 	// without the server's published answer (SRO_TRADE_TIERS off).
-	const progress = tradeProgressLine( view.progress, deal.unitBuy * deal.maxStack ), label = byId( SCALE_LABEL );
+	const progress = tradeProgressLine( view.game?.tradeProgress, deal.unitBuy * deal.maxStack ),
+		label = byId( SCALE_LABEL );
 	if ( label && progress ) {
 		const [left, top] = label.rect;
 		write( { ...label, rect: [ left, top + PROGRESS_DROP, PROGRESS_WIDTH, PROGRESS_HEIGHT ] }, progress );
@@ -206,5 +207,6 @@ export function drawSpecialtyDeal( frame: UiAuthoredFrame, draw: SpecialtyDealPa
 		} );
 	}
 	if ( box && view.listOpen && buying ) scaleList( frame, draw, box, [ px, py, width, height ], scale.rows );
+	view.taxCard( [ px, py, width, height ] );
 	draw.endWindow( frame, mark, "service:" + view.panel );
 }

@@ -338,6 +338,7 @@ HandlePlayerCommand
 HandlePlayerCommand parses interactive player chat commands directed at AI
 caravan agents:
   - "!caravans"                 (Lists active trade runs, town-staged traders, and hireable/reinforcing hunters)
+  - "!caravans road"            (Lists only the traders on the road)
   - "!accept [TraderAgentName]" (Hunter player accepts an AI Trader escort run)
   - "!hire [AgentName]"         (Hires an idle agent for one trade run; without a name lists them)
   - "!leed"                     (Toggles the hirer leading its hired Traders; the party board's Lead badges pick anyone)
@@ -388,11 +389,7 @@ func (r *Runtime) HandlePlayerCommand(
 		r.scheduleRunsLocked(division, nowMs)
 		roster := cloneUnits(r.agents[strings.TrimSpace(division)])
 		r.mu.Unlock()
-		var lines []string
-		for _, u := range roster {
-			lines = append(lines, formatAgentRosterStatus(u))
-		}
-		return strings.Join(lines, "\n"), true
+		return rosterAnswer(roster, len(fields) > 1 && strings.EqualFold(fields[1], roadOnlyWord)), true
 
 	case "!accept":
 		targetAgent := "[AI]Trader_Jin"
@@ -491,36 +488,6 @@ func (r *Runtime) claimCommandSlot(division, playerName string, nowMs int64) boo
 	}
 	r.lastCommandAt[key] = nowMs
 	return true
-}
-
-func formatAgentRosterStatus(u *AgentUnit) string {
-	duty := string(u.State)
-	if u.Role == RoleHunter {
-		if u.State == StateReinforcing && u.ReinforcingTrader != "" {
-			duty = fmt.Sprintf("REINFORCING(%s)", u.ReinforcingTrader)
-		} else if u.EscortingTrader != "" {
-			duty = fmt.Sprintf("ESCORTING(%s)", u.EscortingTrader)
-		} else if u.AvailableForHire {
-			duty = fmt.Sprintf("%s/AVAILABLE_FOR_HIRE", u.State)
-		}
-	} else if u.Role == RoleTrader && u.State == StateReinforcing && u.ReinforcingTrader != "" {
-		duty = fmt.Sprintf("REINFORCING(%s)", u.ReinforcingTrader)
-	}
-	if u.HiredBy != "" {
-		duty = fmt.Sprintf("HIRED(%s)", u.HiredBy)
-	} else if u.RunKind != RunNone {
-		duty = fmt.Sprintf("%s/%s", duty, strings.ToUpper(string(u.RunKind)))
-	}
-	if u.Role == RoleTrader {
-		return fmt.Sprintf(
-			"%s [%s/%s] HP:%d/%d Cargo:%d-star(%d stacks) Route:%s->%s Region:%d",
-			u.Name, duty, u.Personality, u.HP, u.MaxHP, u.CargoStars, u.CargoStacks, u.OriginTown, u.DestTown, u.RegionID,
-		)
-	}
-	return fmt.Sprintf(
-		"%s [%s/%s] HP:%d/%d Route:%s->%s Region:%d",
-		u.Name, duty, u.Personality, u.HP, u.MaxHP, u.OriginTown, u.DestTown, u.RegionID,
-	)
 }
 
 /*

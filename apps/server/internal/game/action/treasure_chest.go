@@ -113,7 +113,7 @@ func (rt *Runtime) settleTreasureChest(division string, actor *enterworld.Charac
 		return out
 	}
 	planned := rt.planTreasureChestDrops(winner, reward, simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}, now)
-	frames, drops, _ := rt.applyMonsterKillInsideDoor(division, winner, 0, 0, impact.Instance.Gid, planned, sealPityDelta{}, now)
+	frames, drops, _ := rt.applyMonsterKillInsideDoor(division, winner, 0, 0, &impact.Instance, planned, sealPityDelta{}, now)
 	out.drops = drops
 	out.actorFrames = append(out.actorFrames, frames...)
 	return out

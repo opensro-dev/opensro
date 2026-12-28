@@ -34,10 +34,15 @@ loader. The source DDS blocks are copied verbatim; only missing mip levels come
 from D3DX. Each cached resource is bound to both its source bytes and generator
 code and checked against every authored level before use.
 
-Asset schema **3** allows embedded `application/x-sro-texture` images in the
-character model container. These carry BC1 (DXT1), BC2 (DXT3) or BC3 (DXT5)
+The published data is at asset schema **6**; `scripts/build/assetSchema.mjs`
+holds the number and what each version changed.
+
+Since asset schema 3, the character model container can embed
+`application/x-sro-texture` images. These carry BC1 (DXT1), BC2 (DXT3) or BC3 (DXT5)
 mips. Uncompressed images, premultiplied DXT2 lightmaps and non-power-of-two
-building images retain their existing PNG path. The worker transfers native
+building images embedded in a model stay PNG. Images published as their own
+files are `.texture` containers since schema 6, except the ones the build draws
+itself. The worker transfers native
 mip buffers once; the renderer keeps them for device restoration. A GPU without
 BC support receives temporary RGBA uploads from the shared block decoder.
 Terrain DDS fallback uses that decoder too.
@@ -48,7 +53,7 @@ prerequisite and the full build acquire the generated-asset lock. The cache
 lives in the build's `.state/cache/native-character-textures/` (or
 `SRO_SHARED_CACHE_ROOT/native-character`). A missing or
 mismatched entry fails publication rather than silently switching formats.
-An older client cannot consume schema 5 (since #3951 each EasyFX effect program and each BMS
+A client older than schema 5 cannot read these effects (since #3951 each EasyFX effect program and each BMS
 mesh it draws is its own file under `/assets/effects/programs/` and `/assets/effects/meshes/`,
 named by `apps/client-next/src/engine/foundation/assets/effect-programs.ts`; the single
 `effects/programs.json` is gone); ship rebuilt data and the matching client together as a data
@@ -58,7 +63,7 @@ release.
 | --- | --- |
 | `.generated/client-public/assets/` | Published browser assets, served at `/assets/...` |
 | `.generated/client-public/assets/packs/` | `manifest.json` plus content-addressed `<group>-NNN-<hash>.bin` packs |
-| `.generated/intermediate/` | Converted source images and their manifest, inputs to packing |
+| `.generated/intermediate/` | Outdoor region records and encoded block textures, reused by later builds |
 | `apps/server/.generated/game-data/1.150/server/` and sibling `server.srogz` | Verified server projection and its lossless archive, inside the Go module |
 
 ## Commands
@@ -153,8 +158,9 @@ map (a local page for the city, the world overview widened to the VSRO box,
 minimap tiles) and the 110 regions of the city and the Delta field. The M
 window reads its pages and the overview box from the published
 `worldmap-mapinfo.json`, so a build that ships them shows them and a plain
-v1.150 build is unchanged. NPCs, monsters and the server flag wiring are not
-done yet. After the region set changes, rebuild the outdoor world with
+v1.150 build is unchanged. On the server, `SRO_ALEXANDRIA` opens the city with
+its gates and NPCs, and `SRO_CAP110_MONSTERS` adds the field monsters; both are
+off by default. After the region set changes, rebuild the outdoor world with
 `pnpm assets build world-outdoor -- --force`: the shared object index is kept
 when it exists.
 
@@ -172,8 +178,8 @@ native-based root without editing PK2s. See
 [Survival Arena map import](../features/SURVIVAL-ARENA-MAP.md) for the pinned
 importer, shared texture/lighting publication and matched server projection.
 
-Small assets are delivered in binary packs (about 50 MiB each) instead of
-thousands of loose files. `packs/manifest.json` maps every logical `/assets/...`
+Small assets are delivered in binary packs (about 50 MiB each; 8 MiB for the
+outdoor world and the crowd animations) instead of thousands of loose files. `packs/manifest.json` maps every logical `/assets/...`
 path to a pack, byte offset, length, MIME type and SHA-256. The build refuses to
 write a manifest whose counts, sizes or ranges disagree, and the client verifies
 each pack's length and hash before exposing any slice. Code keeps using the

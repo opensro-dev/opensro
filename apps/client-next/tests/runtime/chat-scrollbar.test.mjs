@@ -90,3 +90,32 @@ test("every piece names the game's own file, with the hover and press faces of t
 	assert.equal( textures( "chat-up", null )[1], root + "chattingwnd/chat_arrow_up_focus.texture" );
 	assert.equal( textures( null, "chat-thumb" )[3], root + "ifcommon/com_scroll_button_press.texture" );
 });
+
+test("the macro window's rail fills its grid's height and moves its thumb the whole way", async () => {
+	const { penOf } = await import( "../../src/engine/runtime/ui/hud/sro-macro-window.ts" );
+	const height = 200, lastRow = 4;
+	/** @param {number} scroll */
+	const rail = scroll => {
+		/** @type {{ r: readonly number[], path: string }[]} */
+		const images = [];
+		/** @type {{ id: string, rect: readonly number[] }[]} */
+		const controls = [];
+		const frame = /** @type {never} */ ({ controls });
+		/** @type {( frame: unknown, spec: { r: readonly number[], path: string } ) => void} */
+		const image = ( _frame, spec ) => {
+			images.push( spec );
+		};
+		penOf( frame, /** @type {never} */ ({ image }), key => key )
+			.scrollBar( "skill-scroll", [ 300, 40, 16, height ], scroll, lastRow );
+		return { rects: images.map( spec => spec.r ), ids: controls.map( c => c.id ) };
+	};
+	const track = [ 300, 56, 16, 168 ], up = [ 300, 40, 16, 16 ], down = [ 300, 224, 16, 16 ];
+	assert.deepEqual( rail( 0 ), {
+		rects: [ track, up, down, [ 300, 56, 16, 16 ] ],
+		ids: [ "sro-macro:wheel:use:bar", "sro-macro:skill-scroll:1" ]
+	} );
+	assert.deepEqual( rail( lastRow ), {
+		rects: [ track, up, down, [ 300, 208, 16, 16 ] ],
+		ids: [ "sro-macro:wheel:use:bar", "sro-macro:skill-scroll:-1" ]
+	} );
+});

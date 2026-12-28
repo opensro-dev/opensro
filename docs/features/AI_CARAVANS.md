@@ -11,8 +11,10 @@ and cargo scattering.
 
 See [November 19 handoff verification](#november-19-handoff-verification) for the current local test status.
 
-Both optional settings default to `off`. Routes and escorts work with ordinary gear,
-base fees and original job-suit pet stats. `SRO_CARAVAN_SUN_ROSTER=on` opts into
+Both optional settings default to `off`. AI traders, hunters and thieves use
++5 weapons, armour, shields and accessories at the configured level cap.
+Job suits and ammunition stay at +0. Base hire fees and original job-suit
+pet stats apply by default. `SRO_CARAVAN_SUN_ROSTER=on` opts into
 enhanced equipment and premium hire fees. `SRO_JOB_PET_EXPANSION=on` allows
 job suits to keep pet bonuses in the open world. Neither setting enables its
 parent feature. Restart the shard after changing these settings.
@@ -59,7 +61,9 @@ node scripts/local/run.mjs
 The GameWorld log must contain `AI caravan & thief agents ON`. In Jangan, Bao and Kwan stand beside
 Adventurer Flora: region **25000**, approximately **X=1681/1691, Y=11, Z=261**. The stable is a different
 landmark. GM testing can use `/warp 25000 1675 11 260` while dismounted. Other agents travel or stage
-at Donwhang and Hotan. Only the default outdoor world receives them. Use `!caravans` for status;
+at Donwhang and Hotan. Only the default outdoor world receives them. Use `!caravans` for status:
+one line per agent with its road, cargo stars, duty and HP, short enough for one notice, never a player's name
+(`!caravans road` lists only the traders on a run and outside every town);
 with SRO_BETA_PLAYER_MAP on, only unsuited GMs see AI hunters and thieves. AI traders never appear on that overlay. A job suit removes the wearer from the public roster and clears their overlay. Native party signs stay available. Use full agent names, e.g. `!hire [AI]Hunter_Kwan`.
 
 ## Verification checkpoint (2026-11-17)
@@ -380,8 +384,15 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   Anyone on a run, mustering, escorting or hired is not offered.
 - **Followers** (escorts, grand-caravan members, hired Hunters and Thieves) roam 15-50m around their
   leader, run straight after it past 120m (and stop fighting to do so), and are teleported beside it
-  past 200m or when a catch-up makes no progress for 10s. A Trader waits while a follower within 120m
+  past 150m or when a catch-up makes no progress for 10s. A Trader waits while a follower within 120m
   fights or one 120-200m back catches up.
+- **Hired Thieves** are never put beside their hirer. They leave the Den at the town gate nearest to it and
+  run from there. When the hirer then portals away, an empty Thief moves to another gate if that saves it
+  at least 150m, and it runs at 105 (a Hunter's speed) until it is back. A Thief with goods, a transport or
+  loot in reach, on a return scroll or hit in the last 10s stays where it is (`thieffollow.go`).
+  It remembers its hirer's last 150m of footsteps. When no way leads to the hirer (a river crossed by
+  ferry), it goes on from the oldest of them that is 30m or more from the hirer after 10s without progress,
+  and walks them until it is back. While the hirer waits near the landing, the Thief waits too.
 - **Following Traders** keep their own spot 5m from the leader (the angle comes from the name, so two
   never share one), do not stroll, and never teleport: they run until they are back in the spot. They
   walk the leader's footsteps (one every 3m, the last 400), so they go around the railings and walls
@@ -494,7 +505,7 @@ published client tree of `opensro-arena-main-sync` (`SRO_GENERATED_ROOT`), live 
 | 3 | Idle agents read as available: no job suit, "[Hunter for hire]" row under the name | browser |
 | 4 | Specialty shop talk lists Hunters and Traders only, Thief Den buyer lists Thieves only, rows readable | talk window |
 | 5 | Hiring charges the fee (+ goods), agent appears beside the player, greets in chat, joins the party | browser, gold, party list |
-| 6 | Hired Hunter roams around the player, runs after past 120m, teleports past 200m | `/MOVETOUSER`-free walking, logs |
+| 6 | Hired Hunter roams around the player, runs after past 120m, teleports past 150m | `/MOVETOUSER`-free walking, logs |
 | 7 | Two hired Traders: first in party leads, `!leed` hands the lead to the player | browser, `!caravans` |
 | 8 | Run end in another town pays the Trader's sale; `!dismiss` returns goods cost | gold, chat notices |
 | 9 | Grand caravan musters and departs (`!grandcaravan` for GM) | chat, world map |
@@ -730,7 +741,7 @@ transports. See `.state/grand-browser-live.log` for the live ferry trace and
   - Killing an AI Thief or AI Trader dismounts the dead rider and leaves its living Buffalo transport standing at the death spot with its cargo intact; cargo scatters onto the ground **only** when the Buffalo transport itself is killed (`cosdeath.go`).
   - AI Thieves sweep multi-stack cargo piles continuously every `100ms` (`10` stacks/sec) while holding position at the pile (`lootHoldUntilMs`, `3.5m` reach) instead of waiting `1s` and running back between stacks, then immediately start the Bandit Den Return Scroll once all nearby stacks are loaded.
   - AI Thieves cannot summon transports in, target dropped trade goods inside, or walk into non-Den city safe zones and town wall rectangles (`CitySafeZoneAt` / `CitySafeZoneEntered` across protected town regions and `regioninfo.txt` `ThiefCartTownAreas`), and patrol routes turn back at town outskirts before city gates.
-  - AI Thieves never teleport onto mid-highway waypoints or onto players (`!hire`, escort distance, route stalls, or vengeance hunts); highway patrol, vengeance, and Den-exiting Thieves spawn at a city's outer gate road (`thiefRouteBounds` / `nearestTownOutskirtsLocked`) and travel the highway on foot.
+  - AI Thieves never teleport onto mid-highway waypoints or onto players (`!hire`, escort distance, route stalls, or vengeance hunts); highway patrol, vengeance, and Den-exiting Thieves spawn at a city's outer gate road (`thiefRouteBounds` / `nearestTownOutskirtsLocked`) and travel the highway on foot. The one exception is a hired Thief cut off by a river, which goes on from its hirer's old footsteps (see Hired Thieves above).
 
 ## Donwhang-Hotan route and combat regression verification
 

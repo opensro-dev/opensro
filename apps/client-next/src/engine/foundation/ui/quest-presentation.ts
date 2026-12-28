@@ -44,6 +44,8 @@ export interface QuestRewardChoice {
 	readonly count: number;
 	readonly name: string;
 	readonly icon?: string;
+	// The one country that may pick it (0 Chinese, 1 European); absent for all.
+	readonly country?: number;
 }
 
 // A quest's reward block (buildQuestDataAsset VERSION 6): the values the
@@ -104,6 +106,22 @@ A values-only block claims at once; a selection block opens the pick.
 */
 export function rewardNeedsPick( reward: QuestReward ): boolean {
 	return reward.selectionCount > 0;
+}
+
+/*
+================
+offeredReward
+
+The block with the choices a character of this country may pick, the server's
+own rule (quest/rewardchoice.go rewardChoiceOffered).
+================
+*/
+export function offeredReward( reward: QuestReward | undefined, country: number | undefined ): QuestReward | undefined {
+	if ( !reward || country === undefined ) return reward;
+	return {
+		...reward,
+		choices: reward.choices.filter( choice => choice.country === undefined || choice.country === country )
+	};
 }
 
 // CQuestData projection consumed by 5C3F90 and 5C1FA0. The quest text
@@ -224,6 +242,7 @@ function validQuestReward( value: unknown ): boolean {
 	return r.choices.every( choice =>
 		typeof choice?.item === "string" && choice.item !== "" && whole( choice.refId ) && choice.refId > 0 &&
 		Number.isSafeInteger( choice.count ) && choice.count > 0 && typeof choice.name === "string" &&
-		choice.name !== "" && (choice.icon === undefined || typeof choice.icon === "string")
+		choice.name !== "" && (choice.icon === undefined || typeof choice.icon === "string") &&
+		(choice.country === undefined || choice.country === 0 || choice.country === 1)
 	);
 }

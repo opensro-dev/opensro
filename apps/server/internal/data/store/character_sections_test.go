@@ -86,6 +86,8 @@ func TestCharacterSectionsCoverEveryPersistedField(t *testing.T) {
 /*
 ================
 TestCommitSkipsCharacterWhoseSectionsMatch
+
+The commit another character's change starts, over both.
 ================
 */
 func TestCommitSkipsCharacterWhoseSectionsMatch(t *testing.T) {
@@ -93,9 +95,13 @@ func TestCommitSkipsCharacterWhoseSectionsMatch(t *testing.T) {
 
 	s := openTest(t, t.TempDir(), newTestClock())
 	c, copy := stageCommittedCopy(t, s)
+	other := &domain.Character{Name: "Neighbour"}
+	if err := s.CreateCharacter(testDivision, "section-account", other); err != nil {
+		t.Fatal(err)
+	}
 	before := readCharacterRecordRaw(t, s, testDivision, strings.ToLower(c.Name))
 
-	s.MutateCharacter(c, "sections-test", func() {})
+	s.MutateCharacters([]*domain.Character{c, other}, "sections-test", func() { other.Gold = int64Ptr(1) })
 
 	key := committedCharacterKey{division: testDivision, id: c.ID}
 	if s.committedRows[key] != copy {

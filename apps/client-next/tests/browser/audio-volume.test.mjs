@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { firefox } from "playwright-core";
 const FIXTURE_URL = CLIENT_NEXT_BASE_URL + "/tests/browser/fixtures/audio-volume.html";
@@ -270,43 +271,17 @@ initializeUi
 ================
 */
 async function initializeUi( page ) {
-	await page.evaluate( async () => {
+	await page.evaluate( async levelCap => {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 		const { createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
-		const jobs = new Map(), changes = [], scenes = [];
-		let serial = 0;
-		const assets = {
-			available: () => Math.max( 0, 32 - jobs.size ),
-			request( url, _limit, kind ) {
-				const id = ++serial;
-				jobs.set( id, null );
-				fetch( url ).then( async response => {
-					if ( !response.ok ) throw Error( `${response.status} ${url}` );
-					const result = kind === "png" ?
-						{ kind: "image", id, image: await createImageBitmap( await response.blob() ) } :
-						{ kind: "bytes", id, buffer: await response.arrayBuffer() };
-					if ( jobs.has( id ) ) jobs.set( id, result );
-					else if ( result.image ) result.image.close();
-				} ).catch( error => {
-					if ( jobs.has( id ) ) jobs.set( id, { kind: "error", id, error: String( error ) } );
-				} );
-				return id;
-			},
-			take( id ) {
-				const result = jobs.get( id );
-				if ( result ) jobs.delete( id );
-				return result;
-			},
-			cancel( id ) {
-				jobs.delete( id );
-			}
-		};
+		const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
+		const { assets } = await createRecordingAssets( [] ), changes = [], scenes = [];
 		let platform;
 		const ui = createUi( {
 			assets,
 			commands: () => {},
 			publish: scene => scenes.push( scene ),
-			texture: ( _id, image ) => image?.close(),
+			texture: ( _id, image ) => image?.close?.(),
 			base: location.origin,
 			apiBase: "http://fixture.invalid",
 			clickSound: () => {},
@@ -339,7 +314,7 @@ async function initializeUi( page ) {
 		};
 		const state = {
 			session: { phase: "world", revision: 1, character: "Audio fixture" },
-			gameplay: { localGid: 1, pose: { ...entity, angle: 0 }, inventory: [], vitals: [], target: 0 },
+			gameplay: { levelCap, localGid: 1, pose: { ...entity, angle: 0 }, inventory: [], vitals: [], target: 0 },
 			entities: [ entity ],
 			width: 1600,
 			height: 900,
@@ -377,7 +352,7 @@ async function initializeUi( page ) {
 			fixture.draw();
 			requestAnimationFrame( frame );
 		} );
-	} );
+	}, configuredLevelCap() );
 	await page.waitForFunction(
 		() => {
 			fixture.draw();
@@ -463,8 +438,10 @@ test(
 			await page.evaluate( () => {
 				fixture.activate( "open-window:Option" );
 				fixture.activate( "option-tab:1" );
-				fixture.activate( "option-default" );
 			} );
+			// While art of the page reloads, the window shows the page before it.
+			await page.locator( '[data-ui-id="option-audio:bgm"]' ).waitFor();
+			await page.evaluate( () => fixture.activate( "option-default" ) );
 			assert.equal( await page.evaluate( () => fixture.changes.at( -1 ).value.bgm ), 50 );
 			await page.evaluate( () => {
 				fixture.ui.event( { kind: "key", code: "Escape" } );

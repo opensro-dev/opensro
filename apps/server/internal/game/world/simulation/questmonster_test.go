@@ -262,3 +262,42 @@ func TestSpawnRingsPickTheirThirdByTheRoll(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestHwanSoldierAttacksAnOrdinaryPlayer
+
+The Blue Berserk trial's soldier shares its model with a fortress guard. It
+takes a player in its sight, not only a siege enemy, so standing still does
+not pass the trial.
+================
+*/
+func TestHwanSoldierAttacksAnOrdinaryPlayer(t *testing.T) {
+	const (
+		code   = "MOB_QT_CH_SOLDIER_01_2"
+		inside = 100
+		beyond = 140
+	)
+	state := NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{
+		1: {RefObjID: 1, Codename: code, OriginalCodename: "COS_GUARD_CH_BOW_02_001", TidWord: 0xc6, MaxHP: 100, WalkSpeed: 40, RunSpeed: 75},
+	}, nil))
+	state.SetRandomSource(func() float64 { return 0 })
+	state.StartDivision("quest")
+	lease, _ := state.PopulationLease("quest", instance.Pack(1, 1))
+	at := Spawn{RegionID: monsterTestRegion, X: 1000, Z: 1000}
+	if !state.SpawnQuestMonster(QuestMonsterSpawn{Division: "quest", Population: lease, Codename: code, Position: at, FixedPosition: true, NowMs: 1000}) {
+		t.Fatal("the soldier did not spawn")
+	}
+	soldier := state.MaterializedInstances("quest")[0]
+	tactics := monster.ResolveTactics(&soldier)
+	if !tactics.Aggressive {
+		t.Fatal("the soldier is passive")
+	}
+	from := monster.Pose{RegionID: at.RegionID, X: at.X, Z: at.Z}
+	for distance, want := range map[float64]bool{inside: true, beyond: false} {
+		players := []playerPose{{Gid: 1, Pose: Spawn{RegionID: monsterTestRegion, X: at.X + distance, Z: at.Z}}}
+		if _, got := nearestEligiblePlayer(&soldier, from, players, tactics.SightRange, nil); got != want {
+			t.Errorf("a player %v away: taken %v, want %v", distance, got, want)
+		}
+	}
+}

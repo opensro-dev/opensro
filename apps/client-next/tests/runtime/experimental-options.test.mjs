@@ -109,6 +109,7 @@ test("every video stage defaults off and only an explicit true enables it", () =
 		perPixelLighting: false,
 		msaa: false,
 		sceneFxaa: false,
+		lowerInputDelay: false,
 		ambientOcclusion: false,
 		skyDetail: false,
 		hideWeather: false,
@@ -131,6 +132,7 @@ test("every video stage defaults off and only an explicit true enables it", () =
 			"ambientOcclusion",
 			"msaa",
 			"sceneFxaa",
+			"lowerInputDelay",
 			"hideWeather"
 		]
 	) {

@@ -43,13 +43,13 @@ func TestPetChecksKeepTheirVerdictWithoutCopyingRejectedOwners(t *testing.T) {
 	if _, ok := rt.elementalCompanion(testDivision, c, gid, "Wolf", now); ok {
 		t.Fatal("crow owner became wolf-eligible")
 	}
-	if _, _, _, _, ok := rt.bondSource(step.key, step.state); ok {
+	if _, _, _, _, ok := rt.bondSource(step.key, step.state, now); ok {
 		t.Fatal("crow became a bond source")
 	}
 
 	copyAllocs := testing.AllocsPerRun(20, func() { rt.characterSnapshot(testDivision, c) })
 	wolfAllocs := testing.AllocsPerRun(20, func() { rt.elementalCompanion(testDivision, c, gid, "Wolf", now) })
-	bondAllocs := testing.AllocsPerRun(20, func() { rt.bondSource(step.key, step.state) })
+	bondAllocs := testing.AllocsPerRun(20, func() { rt.bondSource(step.key, step.state, now) })
 	t.Logf("allocs: one owner copy %.0f, rejected wolf check %.0f, rejected bond check %.0f", copyAllocs, wolfAllocs, bondAllocs)
 	if wolfAllocs >= copyAllocs || bondAllocs >= copyAllocs {
 		t.Fatalf("rejected checks still copy the owner: wolf %.0f, bond %.0f allocs; one copy is %.0f",
@@ -268,7 +268,7 @@ func TestBagRowCompanionsKeepPetVerdicts(t *testing.T) {
 	if !ok {
 		t.Fatal("bear in a bag row lost eligibility")
 	}
-	owner, pet, _, _, ok := bearRT.bondSource(bearStep.key, bearStep.state)
+	owner, pet, _, _, ok := bearRT.bondSource(bearStep.key, bearStep.state, bearNow)
 	if !ok || owner == nil || pet == nil {
 		t.Fatal("bear in a bag row stopped being a bond source")
 	}

@@ -82,6 +82,15 @@ export const EXPERIMENTAL_TABS = [
 						description: "Light scene edge smoothing; text stays sharp."
 					},
 					{
+						// Port-only: the browser's frame queue, which the
+						// original does not have. Firefox is never held.
+						key: "lowerInputDelay",
+						id: "experimental-lower-input-delay",
+						label: "Lower input delay",
+						description: "Busy graphics card: fewer waiting frames. Not Firefox.",
+						origin: "port-fix"
+					},
+					{
 						key: "anisotropicFiltering",
 						id: "experimental-anisotropic-filtering",
 						label: "Anisotropic filtering",
@@ -257,9 +266,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "clickBar",
 						id: "experimental-click-bar",
 						label: "Click bar",
-						description: "Ten more shortcuts to click with the mouse.",
-						help:
-							"An extra bar for the mouse. Drag skills, items or actions onto it; it remembers them per character.",
+						description: "Ten extra mouse shortcuts on desktop.",
+						help: "Drag skills, items or actions onto the bar. Each character keeps its own shortcuts.",
 						origin: "custom"
 					},
 					{
@@ -328,6 +336,13 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-quick-magic-pang",
 						label: "Quick Magic Pang",
 						description: "The reels spin 0.8 seconds instead of 4.",
+						origin: "custom"
+					},
+					{
+						key: "tradeTaxCard",
+						id: "experimental-trade-tax-card",
+						label: "Trade tax card",
+						description: "Shows the town tax while you buy or sell trade goods.",
 						origin: "custom"
 					}
 				]
@@ -680,7 +695,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "petBagActions",
 						id: "experimental-pet-bag-actions",
 						label: "Pickup pet transfer & auto-sell",
-						description: "Transfer All, Auto-Sell, and pet bag beside shops.",
+						description: "Transfer All and Auto-Sell buttons for the pickup pet.",
 						origin: "custom"
 					},
 					{

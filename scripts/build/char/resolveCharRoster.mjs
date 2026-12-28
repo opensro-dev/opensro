@@ -29,7 +29,7 @@ const CODENAME_COL = 2;
 
 /**
  * The native title crowd roster (60 codenames) spawned by
- * SpawnEuropIntroCrowd (0x4E26D0 @0x4e2745+). COS_T_* entries are rideable mounts.
+ * SpawnEuropIntroCrowd (0x4E26D0, from 0x4e2745). COS_T_* entries are rideable mounts.
  */
 export const TITLE_CROWD_ROSTER = [
 	"CHAR_EU_MAN_ADVENTURER",

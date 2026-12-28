@@ -9,6 +9,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
+	"opensro.online/server/internal/game/world/monster"
 )
 
 // issueGachaCards is restricted to grant planners that leave existing
@@ -38,16 +39,26 @@ func ticketInSlot(rows []domain.InventoryRow, slot int64) bool {
 	return false
 }
 
-// Assign the ID before publishing a guaranteed drop. The normal ground
-// snapshot preserves it across restarts without a new saved-item field.
-func (rt *Runtime) addRewardGround(division string, c *domain.Character, gid uint32, item grounditem.Item) grounditem.Item {
+/*
+================
+addRewardGround
+
+Use the defeated monster's snapshot. A later lookup by runtime GID
+could find a replacement. Only a published ticket gets a drop fact.
+================
+*/
+func (rt *Runtime) addRewardGround(division string, c *domain.Character, defeated *monster.Instance, item grounditem.Item) grounditem.Item {
+	gid := defeated.Gid
 	if !item.UniqueGacha || rt.NoteGachaInDoor == nil || rt.ReserveGachaDropInDoor == nil {
 		return rt.addMonsterGround(division, gid, item)
 	}
 	item.RecordID = rt.ReserveGachaDropInDoor()
 	spawned := rt.addMonsterGround(division, gid, item)
 	if spawned.Gid != 0 && spawned.RecordID != 0 {
-		rt.NoteGachaInDoor(c, domain.GachaEvent{CardID: spawned.RecordID, Stage: domain.GachaDrop, Source: domain.GachaUnique})
+		rt.NoteGachaInDoor(c, domain.GachaEvent{
+			CardID: spawned.RecordID, Stage: domain.GachaDrop, Source: domain.GachaUnique,
+			TargetRef: defeated.Ref.RefObjID, Target: defeated.Ref.Codename,
+		})
 	}
 	return spawned
 }

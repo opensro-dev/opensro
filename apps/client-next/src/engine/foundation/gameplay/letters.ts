@@ -90,6 +90,19 @@ export interface LetterRow {
 
 /*
 ================
+MailboxLetter
+
+A row the mailbox holds. The wire names a letter by its place in the list,
+which moves when an earlier one is erased; id is the client's own name for
+it, never used again in the session.
+================
+*/
+export interface MailboxLetter extends LetterRow {
+	readonly id: number;
+}
+
+/*
+================
 LettersState
 
 The lane as the UI reads it: the mailbox, the letter the read window
@@ -98,7 +111,7 @@ arrival nobody has seen in the mailbox window yet; 69D400).
 ================
 */
 export interface LettersState {
-	readonly rows: readonly LetterRow[];
+	readonly rows: readonly MailboxLetter[];
 	readonly reading: number;
 	readonly alarm: boolean;
 }

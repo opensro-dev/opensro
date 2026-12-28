@@ -192,6 +192,43 @@ resolve
 		}
 		return surface( pose, reference, cursor );
 	}
+	/*
+================
+reseat
+
+A server correction (B2F5, 30E3) as native 86D9D0 takes it for any mover:
+walk from the cell it stands in, and a walk that reaches the point keeps
+that cell's surface. A blocked walk finds the cell at the point itself,
+nearest by |deltaY|. Without an owned cell the row's height may be the
+terrain under a deck, so the correction's own Y decides there too.
+================
+	*/
+	function reseat( gid: number, pose: Pose, reference: Pose ): Pose {
+		const sourceOwner = cursors.get( gid )?.owner;
+		const query = { slide: false, sourceOwner, owner: undefined as NavOwner | undefined };
+		const reached = sourceOwner ? clip( reference, pose, query ) : null;
+		if ( reached && poseDistance( reached, pose ) < ENDPOINT_EPSILON ) {
+			cursors.set( gid, { ...cursors.get( gid ), owner: query.owner } );
+			retainedTerrain.set( gid, !query.owner );
+			return { ...pose, y: reached.y };
+		}
+		cursors.delete( gid );
+		retainedTerrain.delete( gid );
+		return surface( pose, pose );
+	}
+	/*
+================
+movementSource
+
+Where a movement broadcast starts. One that names its source is an exact
+server position and is taken like a correction; one without continues from
+the current pose. Native keeps its own place when the walk to the source
+cannot be made. The port takes the source, as it always did.
+================
+	*/
+	function movementSource( gid: number, source: Pose, current: Pose, reference: Pose ): Pose {
+		return source === current ? resolve( gid, source, reference ) : reseat( gid, source, reference );
+	}
 	const active = new Map<number, RemoteSegment>();
 	/*
 ================
@@ -459,7 +496,7 @@ authored displacements and disconnected navigation never inherit it.
 		const reference = segment?.previous ??
 			{ regionId: entity.regionId, x: entity.x, y: entity.y, z: entity.z, angle: entity.heading };
 		const sourceOwner = cursors.get( entity.gid )?.owner;
-		const resolved = resolve( entity.gid, pose, reference );
+		const resolved = reseat( entity.gid, pose, reference );
 		const walkingPath = segment?.fixedTiming || entity.movementPath?.displacement ?
 			undefined :
 			correctWalkingHistory( {
@@ -703,7 +740,7 @@ receive
 			const sourceOwner = cursors.get( entity.gid )?.owner;
 			const from = isFlagWarBot( entity ) ?
 				current :
-				resolve( entity.gid, decoded.from, previous?.previous ?? published );
+				movementSource( entity.gid, decoded.from, current, previous?.previous ?? published );
 			const walkingPath = previous?.fixedTiming || entity.movementPath?.displacement ?
 				undefined :
 				correctWalkingHistory( {

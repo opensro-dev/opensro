@@ -183,10 +183,12 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 	}
 	// Walkable bends sampled from the 1.150 terrain from Jangan's west
 	// road to each ticket seller. Only the subsequent ferry leg crosses
-	// the river. Keep the two paths keyed by the departure NPC.
+	// the river. Keep the two paths keyed by the departure NPC. A bend
+	// stands clear of every object's outline: a tree on a slope walls
+	// the road on its uphill side too (movement outlineBuried).
 	janganApproach := map[string][]caravanai.Waypoint{
 		"GATE_NPC_CH_FERRY": {
-			{RoadBend: true, RegionID: 24997, X: 1740.00, Y: 86.75, Z: 1171.80},
+			{RoadBend: true, RegionID: 24997, X: 1740.00, Y: 77.81, Z: 1092.00},
 			{RoadBend: true, RegionID: 24997, X: 1647.60, Y: 83.36, Z: 1090.00},
 			{RoadBend: true, RegionID: 24995, X: 76.00, Y: 656.00, Z: 66.00},
 			{RoadBend: true, RegionID: 24738, X: 384.40, Y: 767.72, Z: 450.00},
@@ -205,7 +207,7 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 			{RoadBend: true, RegionID: 25253, X: 1203.09, Y: 71.97, Z: 1224.09},
 			{RoadBend: true, RegionID: 25252, X: 1625.20, Y: 353.14, Z: 465.00},
 			{RoadBend: true, RegionID: 25251, X: 1402.66, Y: 674.19, Z: 15.66},
-			{RoadBend: true, RegionID: 24481, X: 956.00, Y: 832.96, Z: 1772.20},
+			{RoadBend: true, RegionID: 24481, X: 1033.00, Y: 801.50, Z: 1793.00},
 			{RoadBend: true, RegionID: 24481, X: 685.15, Y: 842.51, Z: 1090.15},
 			{RoadBend: true, RegionID: 24481, X: 6.54, Y: 582.92, Z: 155.54},
 			{RoadBend: true, RegionID: 24224, X: 1614.80, Y: 589.32, Z: 1873.00},

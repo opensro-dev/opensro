@@ -76,14 +76,17 @@ function present( poses ) {
 			quads,
 			controls: [],
 			hudCopy: ( /** @type {string} */ k ) => k,
-			beginWindow: () => [ 0, 0, 0, 0 ],
-			endWindow: () => {},
-			windowBox: ( /** @type {string} */ caption ) => {
-				seen.caption = caption;
-			},
-			authoredButton: () => {},
-			closeButton: () => {},
-			image: () => {}
+			frame: {},
+			draw: {
+				beginWindow: () => [ 0, 0, 0, 0 ],
+				endWindow: () => {},
+				windowBox: ( /** @type {any} */ _frame, /** @type {any} */ { title } ) => {
+					seen.caption = title;
+				},
+				authoredButton: () => {},
+				closeButton: () => {},
+				image: () => {}
+			}
 		};
 		hud.present( input );
 	}
@@ -235,12 +238,15 @@ function caveTextures( betaPlayers, options = {} ) {
 		quads,
 		controls: [],
 		hudCopy: ( /** @type {string} */ k ) => k,
-		beginWindow: () => [ 0, 0, 0, 0 ],
-		endWindow: () => {},
-		windowBox: () => {},
-		authoredButton: () => {},
-		closeButton: () => {},
-		image: () => {}
+		frame: {},
+		draw: {
+			beginWindow: () => [ 0, 0, 0, 0 ],
+			endWindow: () => {},
+			windowBox: () => {},
+			authoredButton: () => {},
+			closeButton: () => {},
+			image: () => {}
+		}
 	};
 	try {
 		// A floor is picked on a shown map, as a click on its row is.

@@ -13,7 +13,7 @@ and the draft stay with skin-change-hud.ts; ui.ts takes the clicks.
 import { authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { skinDraftRange, type SkinDraftKey, type SkinWindow } from "@/engine/foundation/gameplay/skin-change";
 import type { UiRect } from "@/engine/contracts/ui";
-import type { AuthoredArtPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 // The controls drawn below with live values, left out of the page's chrome:
 // the sex buttons, the sliders and their parts, rotate, confirm and cancel.
@@ -40,20 +40,6 @@ const DOLL_TEXTURE = "__doll";
 
 /*
 ================
-SkinChangePaint
-
-The frame primitives ui.ts lends this window.
-================
-*/
-export interface SkinChangePaint extends AuthoredArtPaint {
-	authoredButton(
-		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; id: string; label: string; disabled?: boolean; }
-	): void;
-}
-
-/*
-================
 SkinChangeView
 
 One frame of the window. panel names its placement, canConfirm says the
@@ -77,7 +63,7 @@ The placed window its parts draw into.
 */
 interface SkinPage {
 	readonly frame: UiAuthoredFrame;
-	readonly draw: SkinChangePaint;
+	readonly draw: AuthoredControlPaint;
 	readonly ox: number;
 	readonly oy: number;
 	readonly byName: ( name: string ) => AuthoredControl | undefined;
@@ -142,7 +128,7 @@ drawSkinChangeWindow
 The frame's close and Cancel have the same effect but need two control ids.
 ================
 */
-export function drawSkinChangeWindow( frame: UiAuthoredFrame, draw: SkinChangePaint, view: SkinChangeView ) {
+export function drawSkinChangeWindow( frame: UiAuthoredFrame, draw: AuthoredControlPaint, view: SkinChangeView ) {
 	const layout = frame.hud?.windows.ifchangeplayermodel, root = frame.hud?.root.GDR_CHANGE_PLAYER_MODEL;
 	if ( !layout || !root ) return;
 	const [, , width, height] = root.rect, nodes = Object.values( layout ), skin = view.skin;

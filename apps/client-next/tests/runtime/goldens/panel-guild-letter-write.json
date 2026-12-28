@@ -132,6 +132,7 @@
   "{\"draggable\":false,\"id\":\"npc-scroll-up\",\"kind\":\"button\",\"label\":\"Scroll up\",\"rect\":[547,259,16,16]}",
   "{\"draggable\":false,\"id\":\"npc-scroll-down\",\"kind\":\"button\",\"label\":\"Scroll down\",\"rect\":[547,611,16,16]}",
   "{\"draggable\":true,\"id\":\"npc-scroll-thumb\",\"kind\":\"button\",\"label\":\"Scroll messages\",\"rect\":[547,275,16,16]}",
+  "{\"id\":\"Guild-body\",\"kind\":\"region\",\"label\":\"\",\"rect\":[561,253,477,393]}",
   "{\"draggable\":true,\"id\":\"window-drag:Guild\",\"kind\":\"region\",\"label\":\"Guild\",\"rect\":[571,253,456,34]}",
   "{\"id\":\"close-window:Guild\",\"kind\":\"button\",\"label\":\"Close\",\"rect\":[1012,263,16,16]}",
   "{\"disabled\":false,\"id\":\"guild-tab:0\",\"kind\":\"button\",\"label\":\"Guild info\",\"rect\":[576,292,72,24],\"selected\":false}",

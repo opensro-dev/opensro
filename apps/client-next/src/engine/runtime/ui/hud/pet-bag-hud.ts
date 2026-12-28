@@ -10,12 +10,12 @@ out of ui.ts.
 
 ===========================================================================
 */
-import type { CosRecord, GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
+import type { CosRecord, GameplayCommand, GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { UiFrame } from "../frame/frame-contract";
 import { cosCargoRows, type SellAllRun, sellAllStep } from "@/engine/foundation/gameplay/cos-trade-info";
 import { petAutoSellTargets, PICK_PET_BAND } from "@/engine/foundation/gameplay/pet-bag-actions";
-import { cosHasInventory } from "@/engine/foundation/ui/cos-command";
+import { COS_CLASS_GUILD, cosClass, cosHasInventory } from "@/engine/foundation/ui/cos-command";
 
 export const PET_BAG_TRANSFER_ID = "pet-bag-transfer";
 export const PET_BAG_SELL_ID = "pet-bag-sell";
@@ -268,6 +268,17 @@ export function activePickPet( game: MaybeGameplay ): CosRecord | null {
 
 /*
 ================
+standsBesideShop
+
+A living companion of the player's own; hired guards have no window.
+================
+*/
+export function standsBesideShop( record: CosRecord ): boolean {
+	return !record.dead && record.hp > 0 && cosClass( record.band ) !== COS_CLASS_GUILD;
+}
+
+/*
+================
 shopOpenForSale
 ================
 */
@@ -324,6 +335,9 @@ createPetBagHud
 export function createPetBagHud() {
 	let transportPhase: "confirm" | "selling" | null = null, transportGid = 0;
 	let transportRun: SellAllRun | null = null;
+	// The shop answer the Sell All question replaces: Yes waits until the
+	// server's answer (or its failure) moves the count on. Null asks nothing.
+	let priceRevision: number | null = null;
 	let petSellConfirmGid = 0;
 	let besideShopGid = 0;
 
@@ -331,40 +345,38 @@ export function createPetBagHud() {
 		besideShop(): boolean {
 			return besideShopGid !== 0;
 		},
-		openBesideShop( gid: number, enabled: boolean ) {
-			besideShopGid = enabled ? gid : 0;
+		openBesideShop( gid: number ) {
+			besideShopGid = gid;
 		},
-		toggleBesideShop( gid: number, enabled: boolean ): boolean {
-			if ( !enabled ) {
-				besideShopGid = 0;
-				return false;
-			}
-			besideShopGid = besideShopGid === gid ? 0 : gid;
-			return besideShopGid !== 0;
+		// The pet whose window now opened or closed, or null with none to show.
+		toggleBesideShop( game: MaybeGameplay, gid: number ): CosRecord | null {
+			const records = game?.cosRecords?.filter( standsBesideShop ) ?? [],
+				record = records.find( r => r.gid === gid ) ?? records[0] ?? null;
+			besideShopGid = record && besideShopGid !== record.gid ? record.gid : 0;
+			return record;
 		},
 		closeBesideShop() {
 			besideShopGid = 0;
 		},
-		activeBesideShopGid( game: MaybeGameplay, enabled: boolean ): number {
-			if ( !enabled || !besideShopGid || game?.shop?.cosGid ) {
-				if ( !enabled ) besideShopGid = 0;
-				return 0;
-			}
-			const ok = game?.cosRecords?.some( r =>
-				r.gid === besideShopGid && r.band === PICK_PET_BAND && !r.dead && r.hp > 0 && !!r.inventory
-			);
-			if ( !ok ) {
-				besideShopGid = 0;
-				return 0;
-			}
+		// A transport's trade shop shows its cargo in that place instead.
+		activeBesideShopGid( game: MaybeGameplay ): number {
+			const stands = !game?.shop?.cosGid &&
+				game?.cosRecords?.some( r => r.gid === besideShopGid && standsBesideShop( r ) );
+			if ( !stands ) besideShopGid = 0;
 			return besideShopGid;
 		},
 		transportBusy(): boolean {
 			return transportPhase !== null;
 		},
+		// The transport an open Sell All question would empty, once its prices
+		// are known, or 0.
+		askedCargo(): number {
+			return transportPhase === "confirm" && priceRevision === null ? transportGid : 0;
+		},
 		openTransportSellAll( gid: number ) {
 			transportPhase = "confirm";
 			transportGid = gid;
+			priceRevision = null;
 			transportRun = null;
 		},
 		openPetSellConfirm( gid: number ) {
@@ -377,16 +389,23 @@ export function createPetBagHud() {
 			id: string,
 			cosGid: number,
 			game: MaybeGameplay,
-			enabled: boolean
-		): { readonly kind: "none" | "handled"; } | { readonly kind: "transfer"; readonly gid: number; } {
+			enabled: boolean,
+			taxCard = false
+		):
+			| { readonly kind: "none" | "handled"; }
+			| { readonly kind: "transfer"; readonly gid: number; }
+			| { readonly kind: "prices"; readonly npc: number; } {
 			if ( id === "cos-allsell" ) {
-				const gid = game?.shop?.cosGid;
-				if ( gid ) {
-					transportPhase = "confirm";
-					transportGid = gid;
-					transportRun = null;
-				}
-				return { kind: "handled" };
+				const shop = game?.shop;
+				if ( !shop?.cosGid ) return { kind: "handled" };
+				transportPhase = "confirm";
+				transportGid = shop.cosGid;
+				transportRun = null;
+				// Port-only (Experimental tradeTaxCard): the card adds the cargo's
+				// quotes up, so in a taxed trade the question asks for fresh ones.
+				const asks = taxCard && !!shop.townTaxes?.length && !game?.inventoryPending;
+				priceRevision = asks ? game?.shopCompletionRevision ?? 0 : null;
+				return asks ? { kind: "prices", npc: shop.npc } : { kind: "handled" };
 			}
 			if ( !enabled ) return { kind: "none" };
 			if ( id === PET_BAG_TRANSFER_ID ) {
@@ -430,7 +449,7 @@ export function createPetBagHud() {
 					return { kind: "dirty" };
 				}
 				if (
-					transportPhase === "confirm" &&
+					transportPhase === "confirm" && priceRevision === null &&
 					(event.kind === "key" && event.code === "Enter" && !composing ||
 						event.kind === "activate" && event.id === "cos-allsell-yes")
 				) {
@@ -468,12 +487,16 @@ export function createPetBagHud() {
 		stepTransportSellAll(
 			game: MaybeGameplay,
 			now: number
-		): { readonly kind: "idle" | "done"; } | {
+		): { readonly kind: "idle" | "priced" | "done"; } | {
 			readonly kind: "send";
 			readonly gid: number;
 			readonly slot: number;
 			readonly quantity: number;
 		} {
+			if ( priceRevision !== null && (game?.shopCompletionRevision ?? 0) !== priceRevision ) {
+				priceRevision = null;
+				return { kind: "priced" };
+			}
 			if ( transportPhase !== "selling" ) return { kind: "idle" };
 			const record = game?.cosRecords?.find( r => r.gid === transportGid );
 			const step = !record || game?.shop?.cosGid !== transportGid ?
@@ -506,6 +529,7 @@ export function createPetBagHud() {
 			readonly lines?: readonly string[];
 			readonly yes: string;
 			readonly no: string;
+			readonly yesDisabled?: boolean;
 			readonly single?: "cancel";
 		} | null {
 			if ( transportPhase !== null ) {
@@ -514,7 +538,8 @@ export function createPetBagHud() {
 						titleKey: "UIIT_STT_CONFIRM_BOX",
 						lineKeys: [ "UIIT_MSG_SPECIALTY_ALLSELL_WINDOW" ],
 						yes: "cos-allsell-yes",
-						no: "cos-allsell-no"
+						no: "cos-allsell-no",
+						yesDisabled: priceRevision !== null
 					} :
 					{
 						titleKey: "UIIT_STT_EVENTGUIDE",
@@ -561,6 +586,27 @@ export interface CosBagActionResult {
 	readonly command: GameplayCommand;
 	readonly clearCosSlot: boolean;
 	readonly clearInventorySlot: boolean;
+}
+
+/*
+================
+cosSlotDropCommand
+
+Where an item dragged out of a pet's bag was dropped. An ordinary shop
+refuses it with this line (5B6CA0, source window 0x7A); a transport's trade
+shop sells it, which the caller asks about first.
+================
+*/
+export function cosSlotDropCommand( gid: number, item: InventoryItem, target: string ): GameplayCommand | null {
+	const slot = Number( target.slice( target.indexOf( ":" ) + 1 ) );
+	if ( target.startsWith( "shop-" ) ) {
+		return { kind: "local-notice", notice: { key: "UIIT_MSG_COSPETERR_CANT_TRADE_SHOP", value: 0 } };
+	}
+	if ( target.startsWith( "slot:" ) ) {
+		return { kind: "cos-transfer", gid, toCos: false, source: item.slot, destination: slot };
+	}
+	if ( !target.startsWith( "cos-slot:" ) || slot === item.slot ) return null;
+	return { kind: "cos-inventory-move", gid, source: item.slot, destination: slot, quantity: item.quantity };
 }
 
 /*

@@ -61,6 +61,8 @@ func loadSummonTactics() map[string][2][]SummonTactics {
 	attachSummonTacticsControls(out, loadTacticsPolicies(tacticsControlsJSON))
 	loadSupplementalSummonTactics(out)
 	loadSiegeGuardTactics(out)
+	loadHwanTactics(out)
+	loadBossHelperTactics(out)
 	return out
 }
 

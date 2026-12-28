@@ -76,12 +76,15 @@ function fixture() {
 		quads: [],
 		controls: [],
 		hudCopy: ( /** @type {string} */ k ) => k,
-		beginWindow: () => [ 0, 0, 0, 0 ],
-		endWindow: () => {},
-		windowBox: () => {},
-		authoredButton: () => {},
-		closeButton: () => {},
-		image: () => {}
+		frame: {},
+		draw: {
+			beginWindow: () => [ 0, 0, 0, 0 ],
+			endWindow: () => {},
+			windowBox: () => {},
+			authoredButton: () => {},
+			closeButton: () => {},
+			image: () => {}
+		}
 	};
 	/*
 	================

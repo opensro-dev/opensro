@@ -19,6 +19,7 @@ least one newly opened quest; with none, the section is destroyed
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { UiControl, UiEvent, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
@@ -40,6 +41,7 @@ export const questInfoIconPaths = [ 1, 2 ].map( n => nativeImage( `Media/icon/et
 type ImageSize = ( path: string ) => readonly [number, number] | undefined;
 // The scroll's control ids; its arrows and thumb take chatScrollbar's suffixes.
 const SCROLL_ID = "quest-info-scroll";
+const SCROLL = verticalScrollIds( SCROLL_ID );
 const LIST_ID = "quest-info-list";
 
 /*
@@ -180,8 +182,8 @@ The notice's buttons: the icon, the close button and the scroll arrows.
 		press( id: string ): void {
 			if ( id === "quest-info-icon" ) this.openWindow();
 			else if ( id === "quest-info-close" ) this.closeWindow();
-			else if ( id === SCROLL_ID + "-up" || id === SCROLL_ID + "-down" ) {
-				scrollBy( id.endsWith( "-up" ) ? -1 : 1 );
+			else if ( id === SCROLL.up || id === SCROLL.down ) {
+				scrollBy( id === SCROLL.up ? -1 : 1 );
 			}
 		},
 		/*
@@ -195,11 +197,11 @@ the event was the list's.
 		*/
 		pointer( event: UiEvent, controls: readonly UiControl[] ): boolean {
 			if ( !open || !lastTop() ) return false;
-			if ( event.kind === "drag-end" && event.id === SCROLL_ID + "-thumb" ) {
+			if ( event.kind === "drag-end" && event.id === SCROLL.thumb ) {
 				dragRest = 0;
 				return true;
 			}
-			if ( event.kind === "drag" && event.id === SCROLL_ID + "-thumb" ) {
+			if ( event.kind === "drag" && event.id === SCROLL.thumb ) {
 				dragRest += travel > 0 ? event.dy * lastTop() / travel : 0;
 				const moved = Math.trunc( dragRest );
 				dragRest -= moved;

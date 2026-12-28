@@ -18,6 +18,7 @@ import { autoPotionEntry, type AutoPotionDraft } from "@/engine/foundation/gamep
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "@/engine/foundation/ui/text-lines";
 import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import type { UiFrame } from "../frame/frame-contract";
 import type { ResLayoutWindow } from "../res-layout/res-layout";
 import type { V1696Windows } from "./v1696-windows";
@@ -335,7 +336,10 @@ function potionSlider( view: PotionView, row: (typeof POTION_ROWS)[number] ) {
 	for ( const delta of [ -1, 1 ] ) {
 		view.frame.controls.push( {
 			id: "potion-step:" + row.key + ":" + delta,
-			label: captionWord + (delta < 0 ? " decrease" : " increase"),
+			label: tooltipFormat(
+				view.input.copy( delta < 0 ? "UIIT_PORT_MACRO_POTION_DECREASE" : "UIIT_PORT_MACRO_POTION_INCREASE" ),
+				captionWord
+			),
 			kind: "button",
 			rect: [ delta < 0 ? r[0] : r[0] + r[2] - SLIDER_INSET, r[1] + 2, SLIDER_INSET, THUMB_SIZE ],
 			disabled: !entry.enabled || (delta < 0 ? entry.percent <= 1 : entry.percent >= 100)
@@ -344,7 +348,7 @@ function potionSlider( view: PotionView, row: (typeof POTION_ROWS)[number] ) {
 	view.frame.controls.push( {
 		id: "potion-percent:" + row.key,
 		disabled: !entry.enabled,
-		label: captionWord + " threshold",
+		label: tooltipFormat( view.input.copy( "UIIT_PORT_MACRO_POTION_THRESHOLD" ), captionWord ),
 		kind: "range",
 		rect: [ r[0] + SLIDER_INSET, r[1] + 2, r[2] - 2 * SLIDER_INSET, THUMB_SIZE ],
 		min: 1,

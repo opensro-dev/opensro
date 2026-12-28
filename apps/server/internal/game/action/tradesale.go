@@ -259,6 +259,6 @@ func (rt *Runtime) tradeSaleValue(division string, c *enterworld.Character, npc 
 		// Port-only, not native: Jangan route profit (tradetiers.go).
 		credit, profit = RaiseRouteProfit(credit, profit, rt.routeProfitPercent(npc, item, s))
 	}
-	taxed, valid := commerce.AdjustPrice(uint64(max(credit, 0)), rt.commerceTax(division, npc, c), false)
-	return taxed, max(profit, 0), int64(uint64(max(credit, 0)) - taxed), valid
+	taxed, collected, valid := rt.taxTradeSale(division, npc, c, credit, profit)
+	return taxed, max(profit, 0), collected, valid
 }

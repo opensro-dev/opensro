@@ -146,3 +146,16 @@ export interface GpuFacts {
 	readonly degradedPipelines?: readonly string[];
 	readonly particleGraphs?: ParticleGraphFacts;
 }
+
+/*
+================
+particleGraphsSettled
+
+Whether the particle graph passes are built or never will be: until then
+a graph effect is part of the scene but draws nothing.
+================
+*/
+export function particleGraphsSettled( facts: GpuFacts | null ): boolean {
+	const graphs = facts?.particleGraphs;
+	return !graphs || graphs.graphsReady || facts.degradedPipelines?.includes( "particle-graph" ) === true;
+}

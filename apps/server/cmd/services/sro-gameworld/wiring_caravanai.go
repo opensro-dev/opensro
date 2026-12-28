@@ -522,8 +522,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			c := game.caravanActors[i]
 			viewers = game.caravanViewersFresh(views, viewers, nowMs)
 			game.publishCaravanActor(ticker, viewers, unit, updated, c, nowMs)
-			if !deadNow && !casting && (updated.Role == caravanai.RoleTrader ||
-				(updated.Role == caravanai.RoleThief && game.caravanThiefReturning[c.Name])) {
+			if !deadNow && !casting && game.caravanRides(c.Name, updated) {
 				game.publishCaravanAction(c, game.items.ServerActorRide(game.divisionID, c.Name, updated.State != caravanai.StateInCombat && updated.State != caravanai.StateParleying))
 			}
 			if !deadNow && npcGID != 0 && !mustRejoin {
@@ -658,6 +657,23 @@ func thiefInSight(nearby []caravanai.ObservedPlayer) bool {
 		}
 	}
 	return false
+}
+
+/*
+================
+caravanRides
+
+Whether an agent travels on its transport: a Trader always, a Thief on its
+way to the Den and while it holds its haul there. A transport led on foot has
+no path of its own: it is put on its owner's spot at every step, so a Thief
+strolling the Den walked inside a jumping buffalo (BR-261227-1338-6C5A).
+================
+*/
+func (game *gameplayPlane) caravanRides(name string, unit *caravanai.AgentUnit) bool {
+	if unit.Role == caravanai.RoleThief {
+		return game.caravanThiefReturning[name] || unit.HoldsHaul()
+	}
+	return unit.Role == caravanai.RoleTrader
 }
 
 /*

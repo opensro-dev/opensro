@@ -581,6 +581,10 @@ export const runtimeCifImageReferences = [
 	// the rest of its chrome (msgbox2_window_ ring, com_bg_tile_b,
 	// com_radiobutton_off/_on, com_button family) already ships above.
 	"interface/messagebox/msgbox_blackbox_03.ddj",
+	// The Repair All and fortress order boxes (52F460): the heading plate and
+	// the price field, set by code, so no layout names them.
+	"interface/messagebox/msgbox_skillname.ddj",
+	"interface/messagebox/msgbox_blackbox_04.ddj",
 	"interface/ifcommon/com_button.ddj",
 	"interface/ifcommon/com_button_focus.ddj",
 	"interface/ifcommon/com_button_press.ddj",

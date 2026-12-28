@@ -99,6 +99,8 @@ async function runScript( uiFixture, script ) {
 		event: e => fx.ui.event( e )
 	};
 	try {
+		// Native window captures exclude the desktop Click bar. Its default has its own HUD test.
+		ctx.event( { kind: "experimental-preferences", value: { clickBar: false } } );
 		settle( ctx );
 		const hudControls = JSON.stringify( ctx.semantics?.controls ?? [] );
 		if ( script.stream ) {

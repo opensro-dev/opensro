@@ -17,6 +17,7 @@ import { EXPERIMENTAL_TABS, experimentalRows } from "./experimental-tabs";
 
 export const WHATS_NEW_SEEN_KEY = "opensro.whatsNew.seenRelease";
 export const WHATS_NEW_BACK_ID = "whats-new-guide-back";
+export const WHATS_NEW_NEXT_ID = "whats-new-guide-next";
 export const WHATS_NEW_SHOW_PREFIX = "whats-new-show:";
 export const WHATS_NEW_DISMISS_ID = "whats-new-guide-dismiss";
 export const EXPERIMENTAL_CONFIRM_ID = "experimental-confirm";
@@ -37,10 +38,17 @@ export interface ExperimentalRowLocation {
 	readonly label: string;
 }
 
-export const WHATS_NEW_CONFIRM_HINT = "Click Confirm to save and apply this setting.";
+export const WHATS_NEW_CONFIRM_HINT = "Choose Confirm below to save all changes. Cancel discards them.";
 
 // Curated mapping from PR numbers or release-note keywords to their Experimental setting.
 export const FEATURE_GUIDES = [
+	{
+		id: "click-bar",
+		title: "Click bar",
+		key: "clickBar",
+		keywords: [ "click bar" ],
+		hint: "Drag skills, items or actions onto ten extra desktop slots. Each character keeps its own shortcuts."
+	},
 	{
 		id: "chat-auto-translate",
 		title: "Auto-translate chat",
@@ -62,7 +70,7 @@ export const FEATURE_GUIDES = [
 		key: "petBagActions",
 		pr: 6573,
 		keywords: [ "petbagactions", "transfer all", "auto-sell", "beside npc shop" ],
-		hint: "Toggle this on to add Transfer All (T), Auto-Sell ($), and open pick pet beside NPC shops."
+		hint: "Toggle this on to add Transfer All (T) and Auto-Sell ($) to the pickup pet's bag."
 	},
 	{
 		id: "pet-gear-filter",

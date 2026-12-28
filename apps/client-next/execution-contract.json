@@ -2,6 +2,201 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["windowOrigin", "button", "messageChrome"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["callback:disconnectLines:1", "callback:loadFailureLayout:3"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/resource-error.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["callback:loadFailureLayout:3"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-box-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/notice-box-hud.ts",
+			"functions": ["createNoticeBoxHud", "read", "answer", "visible", "box"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["drawDisconnectBox", "drawLoadFailure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "windowOrigin", "image", "messageChrome"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-hud.ts",
+			"functions": ["createRebirthHud", "step", "request", "retire", "choose", "visible", "standsWhereItFell"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"functions": ["drawRebirthBox"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/consent-box.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "messageChrome", "button"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/consent.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["measure", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/consent-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/consent-hud.ts",
+			"functions": ["createConsentHud", "drag", "sync", "position"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/consent-box.ts",
+			"functions": ["drawConsent"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/amount-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/invitation-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/invitation-box.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-manager-dialog.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-manager-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/fortress-staff.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["copy", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/fortress-war-apply.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/shop-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-matching-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-matching-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/academy-matching-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-panel-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-gear-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-setup-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-skill-page.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-skill-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-silk-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-war-hud.ts",
+			"functions": ["reconcile", "order", "members", "state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/grant-power-hud.ts",
+			"functions": ["isOpen", "visible", "span", "canScroll"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-notice-hud.ts",
+			"functions": ["isOpen"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/union-hud.ts",
+			"functions": ["order"]
+		},
+		{
 			"consumer": "src/engine/runtime/runtime.ts",
 			"provider": "src/engine/runtime/platform/quickbar-platform.ts",
 			"functions": [ "loadClickBar", "saveClickBar", "loadQuickbarKeys", "saveQuickbarKeys", "claimQuickbarKeys" ]
@@ -70,6 +265,36 @@
 			"functions": ["masteryBudget", "trainingQuote"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/quest-details-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["guide", "quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-info-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-info-window.ts",
+			"provider": "src/engine/runtime/ui/hud/quest-info.ts",
+			"functions": ["entries", "scrollbar", "shownEntries"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-info-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "nativeFrame", "nativePage", "authoredImage", "authoredText", "hudCopy", "endWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-details-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "nativePage", "authoredText", "authoredLabeledButton", "closeButton", "rect", "image", "hudCopy", "endWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-details-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["lineStep", "questState", "refuse", "reward", "sendGameplay"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["sendGameplay"]
@@ -92,7 +317,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/magic-option-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "itemSlot", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "nativeItem", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/magic-option-window.ts",
@@ -105,6 +330,36 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
+			"provider": "src/engine/runtime/ui/hud/pvp-windows.ts",
+			"functions": ["view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-window.ts",
+			"functions": ["view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/battle-arena-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow", "view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/collection-book-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/academy-honor-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredImage", "authoredText", "authoredLabeledButton", "nativeSpin", "headText", "hudCopy", "endWindow"]
@@ -113,6 +368,466 @@
 			"consumer": "src/engine/runtime/ui/hud/skin-change-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredImage", "authoredButton", "authoredLabeledButton", "hudCopy", "endWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/system-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "authoredLabeledButton", "hudCopy", "endWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "authoredChrome", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "quantityEdit"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"functions": ["drawQuestion", "drawTabs"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/socket-page.ts",
+			"functions": ["shown", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/block-list-hud.ts",
+			"functions": ["state", "names", "pending", "page"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/community-count.ts",
+			"functions": ["communityCount"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "button", "windowBox", "closeButton", "beginWindow", "windowOrigin", "endWindow", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/companion-potions.ts",
+			"functions": ["state", "begin", "selectTab", "toggle", "step", "percent", "choice", "save"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/hud/auto-potion-hud.ts",
+			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["read", "drag"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredLabeledButton", "beginWindow", "closeButton", "comboBox", "endWindow", "image", "rect", "windowBox", "windowOrigin", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-rows.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredImage", "authoredText", "image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-rows.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/auto-potion-rows.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/auto-potion-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/hud/game-guide-hud.ts",
+			"functions": ["state", "place", "fitIndex", "fitPage"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/guide/resources.ts",
+			"functions": ["data", "quests"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["takeRemembered"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredImage", "beginWindow", "closeButton", "endWindow", "frameCaption", "image"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/game-guide-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guide-events-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guide-events-hud.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": ["uiSound"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredLabeledButton", "authoredText", "hudCopy", "tickBox"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-settings-window.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": ["child"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredImage", "authoredLabeledButton", "authoredText", "gauge", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-form-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-form-hud.ts",
+			"functions": ["dialog", "state", "allowed"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-form-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "hudCopy", "edit"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-form-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-form-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-form-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["game", "strings", "options", "listed", "sendGameplay", "message", "blur"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-form-window.ts",
+			"provider": "src/engine/runtime/ui/hud/academy-form-hud.ts",
+			"functions": ["form"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/question-box.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["button", "hudCopy", "chrome"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/question-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/fortress-order-question.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/headed-question.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/headed-question.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/insert-message-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredText", "authoredLabeledButton", "nativePage", "hudCopy", "chrome", "edit"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-form-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredText", "authoredLabeledButton", "image", "nativePage", "hudCopy", "edit"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-form-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["open", "own", "sendGameplay", "blur"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/join-progress-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredImage", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/join-progress-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "guide"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/join-progress-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredLabeledButton", "authoredText", "beginWindow", "button", "closeButton", "endWindow", "image", "nativeTab", "rect", "windowBox", "windowOrigin", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/experimental-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-matching-hud.ts",
+			"functions": ["page", "state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "comboBox", "image", "rect", "closeButton", "windowOrigin", "hudCopy", "edit", "memberCard", "v1696Copy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-matching-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["listings", "sendGameplay", "beginWhisper"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
+			"provider": "src/engine/runtime/ui/hud/academy-hud.ts",
+			"functions": ["academyHonorBadge", "academyIsLeader", "academySlotAction"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/academy-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/option-window.ts",
+			"functions": ["drawOptionWindow", "optionBeginnerDisabled"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/option-page.ts",
+			"functions": ["optionListTrack"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"functions": ["optionResolutions", "optionVideoRows"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/hud/option-page.ts",
+			"functions": ["drawOptionScrollbar", "optionControl", "optionListTrack"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"functions": ["drawOptionVideoPage"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"provider": "src/engine/runtime/ui/hud/option-page.ts",
+			"functions": ["drawOptionScrollbar", "optionControl", "optionListTrack"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "image", "rect", "authoredChrome", "authoredText", "authoredImage", "authoredLabeledButton", "nativeTab", "nativeFrame", "beginWindow", "endWindow", "windowOrigin"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "image", "rect", "authoredText", "comboBox"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/community-friend-page.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/combo-popup-list.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/gacha-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/event-interface-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["extentHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/event-interface-hud.ts",
+			"functions": ["callback:textBoxLines:2"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["extentHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/notice-banners.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/cos-panel.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has", "size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/community-war-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/community-compact-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/option-video-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/skills-window.ts",
+			"provider": "src/engine/runtime/ui/localization/localization.ts",
+			"functions": ["text"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/skills-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["authoredChrome", "authoredText", "authoredImage", "authoredButton", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/character-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/actions-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["nativePage", "image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/inventory-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
+			"provider": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
+			"functions": ["drawContainerSort", "drawStorageTakeAllButtons"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "nativeSpin", "authoredButton", "authoredText", "hudCopy", "endWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/whole-chat-window.ts",
@@ -140,14 +855,44 @@
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "image", "authoredImage", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/trade-receipt-card.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/trade-receipt-card.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/trade-receipt.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/trade-receipt.ts",
+			"provider": "src/engine/runtime/ui/hud/trade-receipt-card.ts",
+			"functions": ["town"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/specialty-deal-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "rect", "comboBox", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "rect", "comboBox", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow", "taxCard"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-face.ts",
+			"provider": "src/engine/runtime/ui/localization/localization.ts",
+			"functions": ["text"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads"]
+			"functions": ["quads", "box"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size", "has"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
@@ -163,6 +908,12 @@
 			"consumer": "src/engine/foundation/gameplay/unique-status.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/pet-gear-filter.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"],
+			"reason": "The filter's one-line summary takes the HUD's text lookup for its words when the window draws its Active tooltip."
 		},
 		{
 			"consumer": "src/engine/foundation/ui/chat-panel-copy.ts",
@@ -198,7 +949,22 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/training-window.ts",
-			"functions": ["drawTrainingWindow", "trainingTitle", "trainingButtons", "trainingOrigin"]
+			"functions": ["drawTrainingWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/text-edit.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["boardHeight", "quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/text-edit.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["display"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/text-edit.ts",
+			"functions": ["textBoard", "textEdit"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/tick-box.ts",
@@ -336,7 +1102,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/item-slot.ts",
-			"functions": ["equipmentOverlay", "itemEffects", "nativeItem", "itemCount"]
+			"functions": ["nativeItem", "itemCount", "itemEffects", "equipmentOverlay"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
@@ -351,7 +1117,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/admission.ts",
-			"functions": ["beginWindow", "endWindow", "unloadedImages"]
+			"functions": ["beginWindow", "endWindow", "modalWindow", "unloadedImages"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/admission.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["callback:modalWindow:2"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
@@ -361,6 +1132,16 @@
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"functions": ["callback:textBoxLines:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/frame/text-edit.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-notice-panel.ts",
 			"functions": ["callback:textBoxLines:2"]
 		},
 		{
@@ -400,11 +1181,6 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["hudCopy"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/hud/stall-hud.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]
 		},
@@ -675,7 +1451,8 @@
 				"setUi",
 				"frame",
 				"readDoll",
-				"error"
+				"error",
+				"adapterFacts"
 			]
 		},
 		{
@@ -909,7 +1686,6 @@
 			"provider": "src/engine/runtime/ui/hud/quest-info.ts",
 			"functions": [
 				"demandIcons",
-				"entries",
 				"iconLayers",
 				"iconPath",
 				"iconVisible",
@@ -917,8 +1693,6 @@
 				"pointer",
 				"press",
 				"reset",
-				"scrollbar",
-				"shownEntries",
 				"windowOpen"
 			]
 		},
@@ -977,30 +1751,73 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"copy",
-				"draw",
-				"choiceColor",
-				"callback:npcChoiceColor:2"
+				"questLevel"
 			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/npc-talk.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"functions": ["draw"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/guild-members.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy",
+				"v1696Copy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/stall-network.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/stall-window.ts",
+			"functions": [
+				"measure"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/gear-exchange-copy.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"copy"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/text-lines.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:noticeDialog:3"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/notice-dialog.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:noticeDialog:3"
 			]
 		},
 		{
@@ -1300,7 +2117,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/frame-work.ts",
-			"functions": ["begin", "cpuMs", "display", "level", "recordCpu", "resume", "suspend"]
+			"functions": ["begin", "cpuMs", "display", "hold", "level", "recordCpu", "resume", "suspend"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -1350,7 +2167,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/renderer/renderer.ts",
-			"functions": ["audioListener", "error", "frame", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
+			"functions": ["audioListener", "error", "frame", "frameQueueFull", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -2333,7 +3150,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/ui/academy-layout.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/academy-matching-window.ts",
 			"functions": [
 				"measure",
 				"text"
@@ -2438,9 +3255,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"callback:textLines:2",
-				"callback:textBoxLines:2",
-				"callback:textBoxLines:2",
-				"callback:messageBoxLines:1",
 				"measure"
 			]
 		},
@@ -2564,7 +3378,6 @@
 			"consumer": "src/engine/foundation/ui/world-map-fortress.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
-				"feature",
 				"hudCopy"
 			]
 		},
@@ -2634,12 +3447,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/socket-page.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["hudCopy", "item"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/ui.ts",
-			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
-			"functions": ["drawQuestion", "drawTabs"]
+			"functions": ["hudCopy"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/item-tooltip-stone.ts",
@@ -2779,7 +3587,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/gameplay/portal.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-menu.ts",
 			"functions": [
 				"callback:portalMenu:2"
 			]
@@ -2789,13 +3597,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"hudCopy"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/resource-error.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:resourceErrorLines:2"
 			]
 		},
 		{
@@ -3110,7 +3911,8 @@
 				"nativeHistory",
 				"network",
 				"renderer",
-				"state"
+				"state",
+				"visualActors"
 			]
 		},
 		{
@@ -3750,10 +4552,38 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/caravan-hire-window.ts",
+			"consumer": "src/engine/runtime/ui/hud/item-box.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
 				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/withdrawal-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/withdrawal-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/arena-chest-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/magic-cube-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
 			]
 		},
 		{
@@ -3800,7 +4630,11 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
-			"functions": ["createStallNetworkV1696Views", "view", "buy", "draw"]
+			"functions": [
+				"createStallNetworkV1696Views",
+				"buy",
+				"draw"
+			]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
@@ -3816,6 +4650,21 @@
 			"consumer": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "closeButton", "endWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["frame"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list-window.ts",
+			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
+			"functions": ["drawList", "drawTracker", "maxScroll", "scroll", "scrollRect", "trackerHeight"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
@@ -3840,12 +4689,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/collection-book-view.ts",
-			"functions": ["collectionBookView", "collectionBookWindowSize", "collectionBookStorySize", "collectionBookStoryOrigin"]
+			"functions": ["drawCollectionBook"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
-			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "drawList", "drawTracker", "scrollBy", "locateQuest", "lastLocated"]
+			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "scrollBy", "locateQuest", "lastLocated"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
@@ -4234,11 +5083,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"functions": [
-				"createHudDraw",
-				"retainedHud",
-				"authoredGauge"
-			]
+			"functions": ["createHudDraw", "authoredGauge"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
@@ -4671,7 +5516,22 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/party-summon-v1696.ts",
-			"functions": ["createPartySummonV1696Views", "view", "draw"]
+			"functions": ["createPartySummonV1696Views"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/party-summon-window.ts",
+			"functions": ["drawPartySummonWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-summon-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-summon-v1696.ts",
+			"functions": ["view", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-summon-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-summon-v1696.ts",
@@ -4686,7 +5546,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/party-recall-view.ts",
-			"functions": ["createPartyRecallViews", "view", "size", "draw"]
+			"functions": ["createPartyRecallViews", "view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-recall-window.ts",
+			"provider": "src/engine/runtime/ui/hud/party-recall-view.ts",
+			"functions": ["size", "draw"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-recall-view.ts",
@@ -4706,7 +5571,52 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
-			"functions": ["createReversePartyV1696Views", "view", "draw"]
+			"functions": ["createReversePartyV1696Views"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/delay-bars.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/delay-bars.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/choice-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/reverse-return-windows.ts",
+			"provider": "src/engine/runtime/ui/hud/reverse-return-hud.ts",
+			"functions": ["active", "partyOffered", "confirmEnroll", "party", "user"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/title-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["extentHeight", "run", "quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["size"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"functions": ["callback:textLines:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/world-map-fortress.ts",
+			"provider": "src/engine/runtime/ui/hud/fortress-map-window.ts",
+			"functions": ["feature"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
@@ -5022,13 +5932,16 @@
 				"begin",
 				"capture",
 				"child",
+				"covered",
 				"createGameWindows",
+				"inFront",
 				"input",
 				"markWindow",
 				"movable",
 				"prepend",
 				"promptInput",
-				"publish"
+				"publish",
+				"sameWindow"
 			]
 		},
 		{
@@ -6611,13 +7524,6 @@
 			"function": "draw",
 			"kind": "callback",
 			"reason": "The UI holds the appoint pick for the Appoint button."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
-			"expression": "button",
-			"function": "partyAppointUnderBar",
-			"kind": "callback",
-			"reason": "The UI draws the under-frame Summon and Appoint tabs."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
@@ -9324,7 +10230,7 @@
 		{
 			"file": "src/engine/runtime/ui/hud/guide-icons-hud.ts",
 			"expression": "serverEventLayout",
-			"function": "gaugeSlotBottom",
+			"function": "slotsBottom",
 			"kind": "callback",
 			"reason": "guide-icons-hud.ts calls serverEventLayout, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
@@ -9665,13 +10571,6 @@
 			"reason": "letter-hud.ts calls put, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
 		},
 		{
-			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
-			"expression": "button",
-			"function": "compactGuild",
-			"kind": "callback",
-			"reason": "letter-hud.ts calls button, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
-		},
-		{
 			"file": "src/engine/runtime/ui/hud/training-window.ts",
 			"expression": "paint.label",
 			"function": "drawTrainingWindow",
@@ -9812,6 +10711,188 @@
 			"reason": "letter-windows.ts calls resources.size, which the coordinator's frame lends it per draw (the draw frame's resources); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
+			"file": "src/engine/runtime/ui/hud/guild-introduce-window.ts",
+			"expression": "draw.textBoard",
+			"function": "drawGuildIntroduce",
+			"kind": "callback",
+			"reason": "ui.ts lends the editor the frame owner's text board through GuildIntroducePaint; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.windowOrigin",
+			"function": "windowOrigin",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds windowOrigin to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.rect",
+			"function": "rect",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds rect to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.image",
+			"function": "image",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds image to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.paintWindowOps",
+			"function": "paintWindowOps",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds paintWindowOps to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.label",
+			"function": "label",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds label to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.beginWindow",
+			"function": "beginWindow",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds beginWindow to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.endWindow",
+			"function": "endWindow",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds endWindow to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.windowBox",
+			"function": "windowBox",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds windowBox to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.button",
+			"function": "button",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds button to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.closeButton",
+			"function": "closeButton",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds closeButton to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredImage",
+			"function": "authoredImage",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredImage to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredText",
+			"function": "authoredText",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredText to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.comboBox",
+			"function": "comboBox",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds comboBox to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredButton",
+			"function": "authoredButton",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredButton to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredLabeledButton",
+			"function": "authoredLabeledButton",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredLabeledButton to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.authoredChrome",
+			"function": "authoredChrome",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredChrome to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativePage",
+			"function": "nativePage",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativePage to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeFrame",
+			"function": "nativeFrame",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeFrame to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeTab",
+			"function": "nativeTab",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeTab to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.equipmentOverlay",
+			"function": "equipmentOverlay",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds equipmentOverlay to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.itemEffects",
+			"function": "itemEffects",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds itemEffects to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeItem",
+			"function": "nativeItem",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeItem to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.itemCount",
+			"function": "itemCount",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds itemCount to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/step-draw.ts",
+			"expression": "draw.nativeSpin",
+			"function": "nativeSpin",
+			"kind": "callback",
+			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeSpin to the step's frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/frame/frame.ts",
+			"expression": "resources.has",
+			"function": "buffViewer",
+			"kind": "callback",
+			"reason": "The HUD owners draw their buff icons through this; the frame they pass carries ui.ts's resource owner, asked whether each icon is admitted."
+		},
+		{
 			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
 			"expression": "text.run",
 			"function": "callback:textBoxLines:2",
@@ -9855,8 +10936,15 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.modalWindow",
+			"function": "dialogBox",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.modalWindow, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
 			"expression": "frameDraw.simpleMessageBox",
-			"function": "simpleMessageBox",
+			"function": "callback:modalWindow:2",
 			"kind": "callback",
 			"reason": "letter-windows.ts calls frameDraw.simpleMessageBox, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
 		},

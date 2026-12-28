@@ -653,7 +653,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		if enraged != nil {
 			planned = enraged.reserve(enraged.places[0], planned)
 		}
-		frames, drops, _ := rt.applyMonsterKillInsideDoor(division, a.character, 0, 0, impact.Instance.Gid, planned, pity, now)
+		frames, drops, _ := rt.applyMonsterKillInsideDoor(division, a.character, 0, 0, &impact.Instance, planned, pity, now)
 		out.drops = drops
 		// The weekly seal board (sealboard.go) counts the committed loot
 		// here, before quest-supply drops join out.drops below: those

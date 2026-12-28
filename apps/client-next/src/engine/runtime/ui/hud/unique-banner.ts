@@ -105,11 +105,11 @@ function argbTextRgb( argb: number ): readonly [number, number, number] {
 
 // The native notice's and warning's plates and caption (uniqueBannerQuads).
 const NOTICE_PLATE = [ 128, 45, 67 ] as const;
-const WARNING_PLATE = [ 0, 52, 92 ] as const;
+export const WARNING_PLATE = [ 0, 52, 92 ] as const;
 // The centre plate's own violet (0x540066), read off the v1.696 art's
 // bytes the way the two plates above match their families' art.
 const CENTRE_PLATE = [ 84, 0, 102 ] as const;
-const NOTICE_TEXT_RGB = [ 1, 1, 1 ] as const;
+export const NOTICE_TEXT_RGB = [ 1, 1, 1 ] as const;
 // Port-only, custom (SRO_SERVER_MISSIONS): a Server Mission notice wears
 // the blue warning sibling's plate and art, white caption, on the notice
 // row (owner: "la notice bleue au milieu de l'écran").

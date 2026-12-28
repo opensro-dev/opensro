@@ -193,7 +193,7 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 			nativeGlyphs( fixture );
 			// The Letter page reflowed: its rows and commands, then the write and
 			// read windows narrowed into the viewport.
-			const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
+			const row = { id: 0, sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
 			Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: -1, alarm: false } } );
 			fixture.ui.event( { kind: "activate", id: "guild-tab:5" } );
 			output = draw();
@@ -313,6 +313,30 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 
 /*
 ================
+Authority pager
+
+Five members fit the native panel but not this short one, so the first
+frame's pager must already count the rows that fit.
+================
+*/
+test("the authority panel's first frame offers its next page on a short screen", t => {
+	const f = uiFixture(), social = guildState();
+	t.after( () => f.dispose() );
+	social.guild.members.length = 6;
+	Object.assign( f.state.gameplay, { social } );
+	Object.assign( f.state, { width: 667, height: 320 } );
+	f.ui.step( f.state, 100 );
+	f.ui.event( { kind: "activate", id: "open-window:Guild" } );
+	f.ui.step( f.state, 200 );
+	f.ui.event( { kind: "activate", id: "guild-dialog:authority" } );
+	const { controls } = defined( f.ui.step( f.state, 300 ) );
+	assert.equal( controls.filter( control => /^guild-grant:\d+:1$/.test( control.id ) ).length, 3, "three rows fit" );
+	assert.equal( controls.find( control => control.id === "guild-grant-prev" )?.disabled, true );
+	assert.equal( controls.find( control => control.id === "guild-grant-next" )?.disabled, false );
+});
+
+/*
+================
 Community counters
 
 Measure the two runs above the first button at full capacity. Comparing
@@ -331,7 +355,8 @@ test("full Friend and Message counters clear the caption and stay in the sidebar
 	Object.assign( f.state.gameplay, {
 		friends: { rows, prompt: null, pending: false },
 		letters: {
-			rows: rows.map( friend => ({
+			rows: rows.map( ( friend, id ) => ({
+				id,
 				sender: friend.name,
 				modelRefId: 1907,
 				received: 0,
@@ -668,7 +693,7 @@ test("the LetterAlarmGuide reports the mailbox view once per lighting", () => {
 	const views = () => sent.filter( c => c.kind === "gameplay" && c.command.kind === "letter-view" ).length;
 	const alarmed = () =>
 		(fixture.scenes.at( -1 )?.quads ?? []).some( q => q.texture.endsWith( "letteralarm_1.texture" ) );
-	const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
+	const row = { id: 0, sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
 	try {
 		Object.assign(
 			fixture.state.gameplay,
@@ -689,7 +714,9 @@ test("the LetterAlarmGuide reports the mailbox view once per lighting", () => {
 		assert.equal( alarmed(), false, "viewed: the guide icon is not drawn" );
 		Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: -1, alarm: false } } );
 		draw();
-		Object.assign( fixture.state.gameplay, { letters: { rows: [ row, row ], reading: -1, alarm: true } } );
+		Object.assign( fixture.state.gameplay, {
+			letters: { rows: [ row, { ...row, id: 1 } ], reading: -1, alarm: true }
+		} );
 		draw();
 		assert.equal( views(), 2, "a new lighting while viewed is reported again" );
 	} finally {

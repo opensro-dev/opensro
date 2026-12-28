@@ -9,10 +9,13 @@ party commands, portrait ownership and the native settings dialog.
 ===========================================================================
 */
 import { imageFace } from "@/engine/foundation/assets/native-image-path";
-import type { UiRect, UiView } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
 import type { SocialState, PartyMember } from "@/engine/foundation/gameplay/social";
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
+import { EXP_SHARE, ITEM_SHARE, JOIN_ANYONE, partyInviteAllowed } from "@/engine/foundation/ui/party-options";
+import { partyMemberGuild } from "@/engine/foundation/ui/party-overlay";
+import { tooltipColor } from "@/engine/foundation/ui/tooltip-rows";
 import {
 	resLayoutBarParts,
 	resLayoutBarRects,
@@ -28,15 +31,14 @@ import type { createHudDraw } from "./hud-draw";
 
 // CNIFPartyWndSlot controls 400-406; member status has HP and MP tenths.
 const FIRST_SLOT = 400, SLOT_COUNT = 7, STATUS_MASK = 15, STATUS_MP_SHIFT = 4, STATUS_SCALE = 10;
-const EXP_SHARE = 1, ITEM_SHARE = 2;
 const COLOR_MASK = 255, COLOR_SCALE = 255, COLOR_RED = 16, COLOR_GREEN = 8, COLOR_ALPHA = 24;
 const PICKED_NAME = [ 1, .84, .34, 1 ] as const;
 const GREY = [ .6, .6, .6, 1 ] as const;
 // The retail window's no-party tint (0xffa79b7a): the empty leader name,
 // the distribution text and its diamonds while no party exists.
 const NO_PARTY = [ 167 / 255, 155 / 255, 122 / 255, 1 ] as const;
-// displayOptions bit 2: anyone may join, shown after the header caption.
-const JOIN_ANYONE = 4;
+// The leader's name and guild (v1.696 F39841, F39B12, F39C74).
+const LEADER_GOLD = tooltipColor( 0xffffe194 );
 const WINDOW_DRAG_ID = "window-drag:party-v1696";
 // Shared mframe caption and close insets.
 const CAPTION_X = 10, CAPTION_Y = 7, CAPTION_HEIGHT = 18, CLOSE_RIGHT = 26, CLOSE_TOP = 10;
@@ -254,8 +256,7 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function race( paint: PartyPaint, key: string, country: number | undefined ) {
 		if ( country !== 0 && country !== 1 ) return;
-		// The marks are v1.150 art the later index lists only when a layout
-		// names it (europe alone), so the china mark is read from v1.150.
+		// Both clients share the marks' art, so it is read from v1.150.
 		image( paint, key, resLayoutImagePath( RACE_STEM + (country === 0 ? "china" : "europe") + "16" ) );
 	}
 
@@ -264,9 +265,9 @@ export function createPartyWindowV1696( deps: {
 	guild
 	================
 	*/
-	function guild( paint: PartyPaint, key: string, name: string | undefined ) {
+	function guild( paint: PartyPaint, key: string, name: string | undefined, color?: UiQuad["color"] ) {
 		const shown = paint.input.social?.jobParty ? "" : name;
-		text( paint, key, shown || copy( paint, "UIIT_STT_NO_GUILD" ), shown ? undefined : GREY );
+		text( paint, key, shown || copy( paint, "UIIT_STT_NO_GUILD" ), shown ? color : GREY );
 	}
 
 	/*
@@ -302,7 +303,7 @@ export function createPartyWindowV1696( deps: {
 		image( paint, "711/112" );
 		image( paint, "711/116" );
 		image( paint, "711/119" );
-		guild( paint, "711/120", leader?.guild || (self ? social?.guild?.name : undefined) );
+		guild( paint, "711/120", leader && partyMemberGuild( social, leader ), LEADER_GOLD );
 		if ( !leader ) {
 			text( paint, "711/114", copy( paint, "UIIT_STT_NO_PARTY_LEADER" ), NO_PARTY, false );
 			gauge( paint, "711/117", null );
@@ -311,7 +312,7 @@ export function createPartyWindowV1696( deps: {
 			return;
 		}
 		input.memberPortrait( leader.id, partyRect( paint, "711/113" ) );
-		text( paint, "711/114", (social?.jobParty ? "*" : "") + leader.name );
+		text( paint, "711/114", (social?.jobParty ? "*" : "") + leader.name, LEADER_GOLD );
 		const vitals = input.local;
 		gauge(
 			paint,
@@ -368,7 +369,7 @@ export function createPartyWindowV1696( deps: {
 		text( paint, key + "307", copy( paint, "UIIT_STT_LEVEL_LV" ) || "Lv" );
 		text( paint, key + "308", String( member.level ) );
 		image( paint, key + "309" );
-		guild( paint, key + "310", member.guild );
+		guild( paint, key + "310", partyMemberGuild( social, member ) );
 		if ( member.id === social?.self ) {
 			button( paint, key + "311", "party-leave", copy( paint, "UIIT_CTL_LEAVE_PARTY" ) || "Leave" );
 		} else if ( leader ) {
@@ -466,7 +467,14 @@ export function createPartyWindowV1696( deps: {
 		drawHeader( paint );
 		for ( let i = 0; i < Math.min( SLOT_COUNT, members.length ); i++ ) drawMember( paint, members[i]!, i );
 		drawDistribution( paint );
-		button( paint, "711/107", "party-invite", copy( paint, "UIIT_CTL_INVITE_PARTY" ) || "Invite" );
+		// v1.696 F396A4: grey for a member of a party only its leader may grow.
+		button(
+			paint,
+			"711/107",
+			"party-invite",
+			copy( paint, "UIIT_CTL_INVITE_PARTY" ) || "Invite",
+			!partyInviteAllowed( input.social )
+		);
 		button(
 			paint,
 			"711/108",

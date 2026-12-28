@@ -12,6 +12,7 @@ import { PARTY_APPOINT_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "./guild-introduce";
 import { guildWarRequest, type GuildWarCommand } from "./guild-war";
 import type { WireFrame } from "@/engine/contracts/network";
+import { partyInviteAllowed } from "../ui/party-options";
 import { UNION_PROPOSAL, type SocialState } from "./social";
 import { unionRequest, type UnionCommand } from "./guild-union";
 
@@ -179,7 +180,7 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			if ( c.options & ~7 ) {
 				throw Error( "Invalid party options" );
 			}
-			if ( state.leader && state.self !== state.leader && !(state.options & 4) ) {
+			if ( !partyInviteAllowed( state ) ) {
 				throw Error( "Only the party leader may invite" );
 			}
 			u32( c.gid );

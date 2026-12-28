@@ -61,8 +61,8 @@ func TestAlchemyAttemptCommitsWithItsDoor(t *testing.T) {
 	attempt(s, c, true)
 	wantAttempts(t, s, 0)
 	s.FailCommits(nil)
-	for range 2 {
-		s.UpdateCharacter(c, "move", func() bool { return true })
+	for gold := range int64(2) {
+		s.UpdateCharacter(c, "sale", setGold(c, gold+1))
 	}
 	wantAttempts(t, s, 1)
 

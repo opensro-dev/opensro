@@ -1,11 +1,11 @@
 /*
 ===========================================================================
 
-collection-book-view.ts - the Collection Book windows as draw operations
+collection-book-view.ts - draws the Collection Book windows
 
 #4898, a v1.188 port. Turns the window's state (hud/collection-book-hud.ts)
-into a flat list of draw operations; the renderer (ui.ts) paints them with
-its ordinary primitives. Geometry and art are the later client's own
+into a flat list of draw operations and paints them, with both windows'
+chrome, through the frame primitives ui.ts lends. Geometry and art are the later client's own
 res_ui layouts (scripts/vsro/import_vsro_res_layouts.py publishes
 nifcollectionwnd.2dt and nifcollectionitemstory.2dt with the art they
 name), read here by control key so the window follows the authored file:
@@ -39,6 +39,7 @@ stood flat black, which is #5818's report.
 import { imageUrlStem, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import type { CollectionBookHudState, CollectionBookSlotModel } from "@/engine/contracts/collection-book";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { UiFrame, WindowOpsPaint } from "../frame/frame-contract";
 import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import {
 	RES_LAYOUT_TYPE_STRETCH,
@@ -108,6 +109,8 @@ const WINDOW_CLOSE = "992";
 export const COLLECTION_BOOK_CLOSE_ID = "collection-book-close";
 // A Close button's caption when its key resolves to nothing.
 const CLOSE_CAPTION = "Close";
+// The title bar's X, from the window's top right corner.
+const CHROME_CLOSE_RIGHT = 26, CHROME_CLOSE_TOP = 10;
 
 /*
 ================
@@ -124,8 +127,7 @@ export interface CollectionBookViewInput {
 	readonly window: ResLayout;
 	readonly story: ResLayout;
 	// The story window's top left while a registered slot is open, or
-	// null while none is; the renderer owns its placement (it drags and
-	// remembers windows like every other).
+	// null while none is (drawCollectionBook places it).
 	readonly storyOrigin: readonly [number, number] | null;
 }
 
@@ -519,4 +521,64 @@ wrapped a second time and every border of the window drew nothing.
 function borderOp( node: ResLayoutControl, rect: UiRect ): WindowOp {
 	const prefix = ARCHIVE_ROOT + node.frame;
 	return node.type === RES_LAYOUT_TYPE_STRETCH ? { kind: "stretch", prefix, rect } : { kind: "frame", prefix, rect };
+}
+
+/*
+================
+CollectionBookWindow
+
+One frame of the book. layouts is null in a build whose import never ran:
+the chrome still opens and closes.
+================
+*/
+export interface CollectionBookWindow extends Pick<CollectionBookViewInput, "state" | "copy" | "measure"> {
+	readonly layouts: { readonly window: ResLayout; readonly story: ResLayout; } | null;
+}
+
+/*
+================
+drawStoryChrome
+
+Beside the book at the layouts' authored offset (collectionBookStoryOrigin),
+not the screen centre; the player may drag it from there.
+================
+*/
+function drawStoryChrome(
+	frame: UiFrame,
+	draw: WindowOpsPaint,
+	book: { window: ResLayout; story: ResLayout; origin: readonly [number, number]; title: string; }
+): readonly [number, number] {
+	const [width, height] = collectionBookStorySize( book.story );
+	const [left, top] = collectionBookStoryOrigin( book.window, book.story, book.origin );
+	const [x, y] = draw.windowOrigin( frame, {
+		name: "Collection Book: story",
+		initial: [ Math.max( 0, left ), Math.max( 0, top ), width, height ]
+	} );
+	draw.windowBox( frame, { title: book.title, x, y, width, height } );
+	return [ x, y ];
+}
+
+/*
+================
+drawCollectionBook
+
+The later client's own nifcollectionwnd window in the HUD's window chrome,
+with the story window beside it while a registered slot is open.
+================
+*/
+export function drawCollectionBook( frame: UiFrame, draw: WindowOpsPaint, view: CollectionBookWindow ) {
+	const { layouts, state, copy, measure } = view;
+	const mark = draw.beginWindow( frame ), [width, height] = collectionBookWindowSize( layouts?.window ?? null );
+	const [x, y] = draw.windowOrigin( frame, {
+		name: "Collection Book",
+		initial: [ (frame.w - width) / 2, (frame.h - height) / 2, width, height ]
+	} );
+	draw.windowBox( frame, { title: copy( "UIIT_PAG_COLLECTION_WINDOW" ), x, y, width, height } );
+	draw.closeButton( frame, x + width - CHROME_CLOSE_RIGHT, y + CHROME_CLOSE_TOP, "close-window:Collection Book" );
+	if ( layouts ) {
+		const origin = [ x, y ] as const, title = copy( "UIIT_PAG_COLLECTION_SCENARIO_BOOK" );
+		const storyOrigin = state.story === null ? null : drawStoryChrome( frame, draw, { ...layouts, origin, title } );
+		draw.paintWindowOps( frame, collectionBookView( { origin, state, copy, measure, ...layouts, storyOrigin } ) );
+	}
+	draw.endWindow( frame, mark );
 }

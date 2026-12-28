@@ -9,7 +9,7 @@ use; the coordinator owns every provider's lifetime.
 
 ===========================================================================
 */
-import type { WindowOp } from "@/engine/foundation/ui/window-ops";
+import type { WindowOp, WindowScrollbarOp } from "@/engine/foundation/ui/window-ops";
 import type { WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
@@ -168,7 +168,7 @@ export interface UiGameWindowLayers {
 	prepend( count: number ): void;
 }
 
-type UiWindowMark = readonly [number, number, number, number];
+export type UiWindowMark = readonly [number, number, number, number];
 
 /*
 ================
@@ -240,7 +240,10 @@ drawFrame is one.
 export interface UiAuthoredFrame extends UiFrame {
 	readonly text: UiFrame["text"] & {
 		run( value: string, fontStyle?: number, fontIndex?: number ): { width: number; };
+		// Text wrapped to rect's width.
+		box( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style?: GlyphStyle ): UiQuad[];
 		extentHeight( index?: number, style?: number ): number;
+		boardHeight(): number;
 		lineInk( index?: number, style?: number ): { top: number; height: number; };
 		guide(
 			tokens: readonly GuideToken[],
@@ -288,13 +291,58 @@ export interface WindowOpsPaint extends WindowPaint {
 
 /*
 ================
+OpsWindow
+
+name keys the remembered place and size is the window's own; place is where it
+first opens, the middle of the screen when not given. A title asks for the
+HUD's window chrome; a window without one brings its frame in its shapes.
+view lists the shapes for the window's top left corner.
+================
+*/
+export interface OpsWindow {
+	readonly name: string;
+	readonly size: readonly [number, number];
+	readonly place?: readonly [number, number];
+	readonly title?: string;
+	readonly closeId: CloseControlId;
+	readonly view: ( origin: readonly [number, number] ) => readonly WindowOp[];
+}
+
+/*
+================
+ScrolledOpsPaint
+
+What a window painting its own mix of shapes and a scrollbar draws with; its
+end names the window that owns what it covers.
+================
+*/
+export interface ScrolledOpsPaint extends WindowPaint {
+	endWindow( frame: UiFrame, mark: readonly [number, number, number, number], owner?: string ): void;
+	paintWindowOp( frame: UiFrame, op: WindowOp ): void;
+	paintScrollbarOp( frame: UiFrame, op: WindowScrollbarOp ): number;
+}
+
+/*
+================
 WindowButtonPaint
 
 The common window chrome plus a standard action button.
 ================
 */
 export interface WindowButtonPaint extends WindowPaint {
-	button( frame: UiFrame, spec: { id: string; value: string; x: number; y: number; width: number; } ): void;
+	button(
+		frame: UiFrame,
+		spec: {
+			id: string;
+			value: string;
+			x: number;
+			y: number;
+			width: number;
+			disabled?: boolean;
+			selected?: boolean;
+			clientTop?: number;
+		}
+	): void;
 }
 
 /*
@@ -308,7 +356,14 @@ the page's chrome, and its statics and buttons with live values.
 export interface AuthoredWindowPaint {
 	beginWindow( frame: UiAuthoredFrame ): UiWindowMark;
 	endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string ): void;
-	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; } ): UiRect;
+	windowOrigin(
+		frame: UiAuthoredFrame,
+		spec: {
+			name: string;
+			initial: UiRect;
+			options?: { drag?: UiRect; nativeExtent?: readonly [number, number]; };
+		}
+	): UiRect;
 	nativeFrame(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; px: number; py: number; caption: string; closeId: CloseControlId; }
@@ -331,6 +386,22 @@ export interface AuthoredWindowPaint {
 	authoredLabeledButton(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
+	): void;
+}
+
+/*
+================
+MessageBoxPaint
+
+A window in the client's message box (message-box.ts) with authored buttons.
+================
+*/
+export interface MessageBoxPaint
+	extends Pick<AuthoredWindowPaint, "beginWindow" | "endWindow" | "authoredLabeledButton"> {
+	messageChrome(
+		frame: UiFrame,
+		box: { readonly frame: UiRect; readonly background: UiRect; readonly title: UiRect; },
+		caption: string
 	): void;
 }
 
@@ -359,6 +430,65 @@ export interface AuthoredArtPaint extends AuthoredWindowPaint {
 
 /*
 ================
+AuthoredControlPaint
+
+An authored window that also draws one control's own art, a button by its
+texture alone and the page arrows.
+================
+*/
+/*
+================
+FittedLabelPaint
+
+Lays the first value that fits the room: on one line, on two, or in the
+narrow face. False when none fits, with nothing drawn.
+================
+*/
+export interface FittedLabelPaint {
+	fittedLabel(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; room: UiRect; values: readonly string[]; }
+	): boolean;
+}
+export interface AuthoredControlPaint extends AuthoredArtPaint {
+	authoredChrome( frame: UiAuthoredFrame, spec: { node: AuthoredControl; ox: number; oy: number; } ): void;
+	authoredButton(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; ox: number; oy: number; id: string; label: string; disabled?: boolean; }
+	): void;
+	nativeSpin(
+		frame: UiAuthoredFrame,
+		spec: {
+			node: AuthoredControl;
+			px: number;
+			py: number;
+			previous: string;
+			next: string;
+			page: number;
+			pages: number;
+		}
+	): void;
+}
+
+/*
+================
+AuthoredFormPaint
+
+An authored window with a form in it: closed drop-down boxes, the plain
+fills behind their open lists, and the common close button.
+================
+*/
+export interface AuthoredFormPaint extends AuthoredControlPaint {
+	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; } ): void;
+	comboBox(
+		frame: UiAuthoredFrame,
+		spec: { r: UiRect; id: string; label: string; value: string; disabled?: boolean; }
+	): void;
+	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
+}
+
+/*
+================
 TickBox
 
 One line. inset keeps the box and caption off the control's sides, gap is
@@ -382,4 +512,55 @@ export interface TickBox {
 	readonly whole?: boolean;
 	readonly helpText?: string;
 	readonly label?: string;
+}
+
+/*
+================
+EditCursor
+
+A text control's editing state. selection is the editor's start, end and
+caret end; until the editor has reported them they are unknown.
+================
+*/
+export interface EditCursor {
+	readonly focused: boolean;
+	readonly selection: readonly (number | undefined)[];
+	readonly caretVisible: boolean;
+}
+
+/*
+================
+TextBoard
+
+A multiline text control over r. label is its accessible name.
+================
+*/
+export interface TextBoard extends EditCursor {
+	readonly r: UiRect;
+	readonly id: string;
+	readonly label: string;
+	readonly value: string;
+	readonly maxLength: number;
+}
+
+/*
+================
+TextEdit
+
+A single-line text control on an authored edit at the window origin ox, oy.
+native keeps the control's own insets and horizontal alignment. display maps
+a part of the value to what is drawn for it, and keepFocusOnAltPress leaves
+the editor open on an Alt press: item links in a chat line use both.
+================
+*/
+export interface TextEdit extends EditCursor {
+	readonly node: AuthoredControl;
+	readonly ox: number;
+	readonly oy: number;
+	readonly id: string;
+	readonly value: string;
+	readonly maxLength: number;
+	readonly native?: boolean;
+	readonly keepFocusOnAltPress?: boolean;
+	readonly display?: ( part: string ) => string;
 }

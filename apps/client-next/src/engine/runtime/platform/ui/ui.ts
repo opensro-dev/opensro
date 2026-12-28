@@ -18,6 +18,7 @@ import type { UiBridge, UiControl, UiEvent, UiSemantics } from "@/engine/contrac
 import { controlHitRect, rangePressOnThumb } from "@/engine/foundation/ui/hit-test";
 import { clickCtrlHeld, createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
 import { configureCredentialHints } from "./credential-hints";
+import { configureEnterKey, screenEnter } from "./screen-keyboard";
 import { createDragShield } from "./drag-shield";
 import { createTouchInspection } from "./touch-inspect";
 const INPUT_FONT_PIXELS = 12;
@@ -251,9 +252,28 @@ export function createUiBridge(
 		) slot.element.value = slot.value.value ?? "";
 		emit( { kind: "focus", id: null } );
 	}, { signal: lifetime.signal } );
+	/*
+	================
+	submitFromScreen
+
+	Enter on an on-screen keyboard submits, also in the middle of a word: such
+	a keyboard composes every word it types, and an input method that takes
+	Enter for itself reports keyCode 229.
+	================
+	*/
+	function submitFromScreen( event: KeyboardEvent ) {
+		const el = event.target;
+		if ( event.repeat || event.keyCode === 229 || !(el instanceof HTMLInputElement) ) return;
+		event.preventDefault();
+		composing = false;
+		imeEnter = null;
+		edit( el, el.dataset.uiId! );
+		emit( { kind: "activate", id: "submit" } );
+	}
 	const layoutKeys = createLayoutKeys();
 	root.addEventListener( "keydown", event => {
 		event.stopPropagation();
+		if ( screenEnter( event ) ) submitFromScreen( event );
 		if ( !event.code ) return;
 		if ( event.isComposing || composing || event.keyCode === 229 ) {
 			if ( event.key === "Enter" && !event.repeat && event.target instanceof HTMLInputElement ) {
@@ -959,6 +979,7 @@ export function createUiBridge(
 							"text";
 						element.maxLength = control.maxLength ?? (control.kind === "password" ? 1024 : 256);
 						configureCredentialHints( element, control.id );
+						configureEnterKey( element, control.id );
 						element.spellcheck = false;
 						element.setAttribute( "autocapitalize", "off" );
 						element.setAttribute( "autocorrect", "off" );
@@ -1061,10 +1082,12 @@ export function createUiBridge(
 					el.value = control.value ?? "";
 				}
 				// The transparent editor's glyph metrics and hit box use the same
-				// physical-to-CSS conversion as the visible bitmap UI.
-				const fontSize = INPUT_FONT_PIXELS * scale + "px";
+				// physical-to-CSS conversion as the visible bitmap UI, and the
+				// letters shrink with a box fitted to a small screen.
+				const textScale = scale * (control.textScale ?? 1);
+				const fontSize = INPUT_FONT_PIXELS * textScale + "px";
 				if ( el.style.fontSize !== fontSize ) el.style.fontSize = fontSize;
-				if ( el instanceof HTMLTextAreaElement ) el.style.lineHeight = 16 * scale + "px";
+				if ( el instanceof HTMLTextAreaElement ) el.style.lineHeight = 16 * textScale + "px";
 				// The element covers the control's hit area, which can be larger
 				// than what it draws (controlHitRect), so the browser's hit test
 				// and topmostControlAt agree.
