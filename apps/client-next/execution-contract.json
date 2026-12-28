@@ -4309,10 +4309,24 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/caravan-hire-window.ts",
+			"consumer": "src/engine/runtime/ui/hud/item-box.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
 				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/arena-chest-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/magic-cube-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
 			]
 		},
 		{

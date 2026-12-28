@@ -19,12 +19,10 @@ whole screen before it draws.
 
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { CaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
-import { MESSAGE_TILE } from "@/engine/foundation/ui/party-proposal";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
 import type { CaravanHireHud, CaravanHirePick } from "./caravan-hire-hud";
+import { drawMessageTile } from "./item-box";
 
 const WIDTH = 540;
 const HEIGHT = 470;
@@ -126,17 +124,6 @@ function caption(
 
 /*
 ================
-messageTile
-================
-*/
-function messageTile( frame: UiAuthoredFrame, r: UiRect ) {
-	frame.quads.push(
-		...normalTile( r, nativeImage( MESSAGE_TILE ), frame.resources.size( nativeImage( MESSAGE_TILE ) ), frame.full )
-	);
-}
-
-/*
-================
 drawCaravanHire
 ================
 */
@@ -156,8 +143,7 @@ export function drawCaravanHire(
 	paint.windowBox( frame, { title: hire.title, x: px, y: py, width: WIDTH, height: HEIGHT } );
 	paint.closeButton( frame, px + WIDTH - 26, py + 6, "caravan-hire-close" );
 	// The window frame's parts are every window's common demand (beginWindow).
-	frame.paths.push( nativeImage( MESSAGE_TILE ) );
-	messageTile( frame, [ px + 16, py + 40, WIDTH - 32, HEIGHT - 56 ] );
+	drawMessageTile( frame, [ px + 16, py + 40, WIDTH - 32, HEIGHT - 56 ] );
 	const available = hire.rows.filter( r => r.available ).length;
 	paint.label( frame, {
 		value: tooltipFormat( copy( "UIIT_PORT_CARAVAN_AVAILABLE" ), available, hire.rows.length, hire.fee ),
@@ -297,7 +283,7 @@ function drawPick(
 		width: sw,
 		height: PICK_HEIGHT
 	} );
-	messageTile( frame, [ sx + 14, sy + 38, sw - 28, PICK_HEIGHT - 52 ] );
+	drawMessageTile( frame, [ sx + 14, sy + 38, sw - 28, PICK_HEIGHT - 52 ] );
 	if ( trader ) {
 		caption( frame, copy( "UIIT_PORT_CARAVAN_STARS_PROMPT" ), [ sx + 20, sy + 46, sw - 40, 18 ], MUTED );
 		paint.button( frame, {

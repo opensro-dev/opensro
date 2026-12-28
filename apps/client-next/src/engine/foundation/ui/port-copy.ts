@@ -14,6 +14,7 @@ share (the pager, a degree, a seal) is one row of SHARED_COPY.
 
 ===========================================================================
 */
+import { ARENA_CHEST_COPY } from "@/engine/foundation/ui/arena-chest-copy";
 import { CARAVAN_HIRE_COPY } from "@/engine/foundation/ui/caravan-hire-copy";
 import { CHAT_PANEL_COPY } from "@/engine/foundation/ui/chat-panel-copy";
 import { CLICK_BAR_COPY } from "@/engine/foundation/ui/click-bar-copy";
@@ -121,6 +122,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		PORT_NOTICE_COPY,
 		REWORDED_COPY,
 		LATER_CLIENT_COPY,
+		ARENA_CHEST_COPY,
 		CARAVAN_HIRE_COPY,
 		CHAT_PANEL_COPY,
 		CLICK_BAR_COPY,
