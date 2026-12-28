@@ -332,6 +332,9 @@ import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
 import { SOCKET_TAB_ID } from "./hud/alchemy-parts";
 import { type AlchemyPaint, drawAlchemyWindow } from "./hud/alchemy-window";
+import { ARENA_ITEM_PREFIX, createArenaChestHud } from "./hud/arena-chest-hud";
+import { type ArenaChestPaint, drawArenaChest } from "./hud/arena-chest-window";
+import { drawMagicCube, type MagicCubePaint } from "./hud/magic-cube-window";
 import { createSocketSkillHud } from "./hud/socket-skill-hud";
 import { drawLentSkill, drawLentSkillPlate, type LentSkillView } from "./hud/lent-skill-slot";
 import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
@@ -1423,6 +1426,9 @@ type WindowPaints =
 	& OptionPaint
 	& MapWindowPaint
 	& ItemCellPaint
+	& CaravanHirePaint
+	& ArenaChestPaint
+	& MagicCubePaint
 	& MessageBoxPaint
 	& WindowOpsPaint;
 
@@ -2643,6 +2649,7 @@ export function createUi( ports: UiPorts ) {
 		closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
 		button: ( frame, spec ) => frameDraw.button( frame, spec ),
 		rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
+		label: ( frame, spec ) => frameDraw.label( frame, spec ),
 		image: ( frame, spec ) => frameDraw.image( frame, spec ),
 		additiveImage: ( frame, spec ) => frameDraw.additiveImage( frame, spec.r, spec.path, spec.uv ),
 		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
@@ -4653,11 +4660,10 @@ export function createUi( ports: UiPorts ) {
 	activate
 	================
 	*/
-	let arenaPage = 0, arenaPageKey = "", arenaHiddenID = "";
+	const arenaChestHud = createArenaChestHud();
 	// The caravan hire window's filter, page and pending hire (port-only).
 	const caravanHireHud = createCaravanHireHud( hudCopy );
 	const fellowLoadoutHud = createFellowLoadoutHud();
-	const arenaDiscard = { chestID: "" };
 	/*
 	================
 	activateHud
@@ -4693,49 +4699,12 @@ export function createUi( ports: UiPorts ) {
 			return;
 		}
 		if ( id.startsWith( "market-" ) && activateMarket( id ) ) return;
-		if ( id === "arena-prev" || id === "arena-next" ) {
-			arenaPage = Math.max(
-				0,
-				Math.min(
-					Math.ceil( (view?.gameplay?.arenaChest?.items.length ?? 0) / 32 ) - 1,
-					arenaPage + (id === "arena-prev" ? -1 : 1)
-				)
-			);
-			dirty = true;
-			return;
-		}
-		if ( id === "arena-close" ) {
-			arenaDiscard.chestID = "";
-			sendGameplay( { kind: "arena-dismiss" } );
-			return;
-		}
 		if ( id === "arena-inventory" ) {
 			setPanel( "Inventory", "toggle" );
 			return;
 		}
-		if ( id === "arena-discard" ) {
-			const chest = view?.gameplay?.arenaChest;
-			if ( chest?.phase !== "claimable" ) return;
-			if ( arenaDiscard.chestID === chest.id ) {
-				arenaDiscard.chestID = "";
-				sendGameplay( { kind: "arena-decision", operation: 5, id: chest.id } );
-			} else {
-				arenaDiscard.chestID = chest.id;
-			}
+		if ( arenaChestHud.activate( id, view?.gameplay?.arenaChest, sendGameplay ) ) {
 			dirty = true;
-			return;
-		}
-		if ( (id === "arena-claim" || id === "arena-continue") && view?.gameplay?.arenaChest ) {
-			arenaDiscard.chestID = "";
-			if ( id === "arena-continue" ) {
-				arenaHiddenID = view.gameplay.arenaChest.id;
-				dirty = true;
-			}
-			sendGameplay( {
-				kind: "arena-decision",
-				operation: id === "arena-claim" ? 1 : 2,
-				id: view.gameplay.arenaChest.id
-			} );
 			return;
 		}
 		if ( panel === "Map" && mapHud.shortcut( id ) ) {
@@ -10067,20 +10036,10 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 					return;
 				}
-				if ( event.id.startsWith( "arena-chest-item:" ) ) {
-					arenaDiscard.chestID = "";
-					const game = view?.gameplay, chest = game?.arenaChest;
+				if ( event.id.startsWith( ARENA_ITEM_PREFIX ) ) {
 					const target = topmostControlAt( controls, event.x, event.y );
-					const source = Number( event.id.slice( 17 ) );
-					const destination = target?.id.startsWith( "slot:" ) ? Number( target.id.slice( 5 ) ) : -1;
-					if (
-						chest?.phase === "claimable" && !game?.inventoryPending && target && !target.disabled &&
-						destination >= (game?.equipmentSlotCount ?? 13) && chest.items.some( item =>
-							item.slot === source
-						)
-					) {
-						sendGameplay( { kind: "arena-decision", operation: 4, id: chest.id, source, destination } );
-					}
+					const over = target && !target.disabled ? target.id : "";
+					arenaChestHud.drop( event.id, over, view?.gameplay, sendGameplay );
 					return;
 				}
 				// Port-only: a worn wolf gear piece dragged onto a bag slot comes off.
@@ -10644,7 +10603,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				event.kind === "drag" && (ITEM_SLOT_PREFIXES.some( prefix => event.id.startsWith( prefix ) ) &&
-						(ITEM_CARRY_PANELS.includes( panel ) || event.id.startsWith( "arena-chest-item:" ) ||
+						(ITEM_CARRY_PANELS.includes( panel ) || event.id.startsWith( ARENA_ITEM_PREFIX ) ||
 							event.id.startsWith( "magic-cube-slot:" ) && magicCubeHud.cubeSlot() !== null) ||
 					// A store offer lifts by drag only: a click still opens the purchase box.
 					panel === "Shop" && event.id.startsWith( "shop-offer:" ))
@@ -22745,215 +22704,30 @@ Only the original modal policy retires controls outside the question.
 					endWindow( [ modal[0], 0, modal[2], modal[3] ], "modal:mall-error" );
 				}
 			}
-			// Port-only (#3906): Magic Cube linked-storage window. Client-local
-			// after the use confirm; contents from linkedStorage on the bag row.
 			if ( worldVisible && game && magicCubeHud.cubeSlot() !== null ) {
-				const cubeSlot = magicCubeHud.cubeSlot()!,
-					cube = game.inventory.find( row => row.slot === cubeSlot ),
-					capacity = cube?.linkedStorage?.capacity ?? cube?.nativeFields?.itemParam9_2bc ?? 0,
-					cols = 5,
-					rows = Math.max( 1, Math.ceil( capacity / cols ) ),
-					width = 36 + cols * 36 + 20,
-					height = 70 + rows * 36 + 48,
-					busy = !!game.inventoryPending;
-				if ( cube && isMagicCube( cube.typeFlags ) && capacity > 0 ) {
-					const admission = beginWindow();
-					const [px, py] = windowOrigin( "Magic Cube", [
-						Math.max( 0, Math.floor( (w - width) / 2 ) - 120 ),
-						Math.floor( (h - height) / 2 ),
-						width,
-						height
-					] );
-					controls.push( {
-						id: "magic-cube-body",
-						label: cube.name ?? "Magic Cube",
-						kind: "region",
-						rect: [ px, py + 34, width, height - 34 ]
-					} );
-					windowBox( cube.name ?? "Magic Cube", px, py, width, height );
-					paths.push( MESSAGE_TILE_URL, ...PARTS.map( part => nativeImage( FRAME + part + ".ddj" ) ) );
-					quads.push(
-						...normalTile(
-							[ px + 12, py + 40, width - 24, height - 56 ],
-							MESSAGE_TILE_URL,
-							resources.size( MESSAGE_TILE_URL ),
-							full
-						)
-					);
-					quads.push(
-						...text.quads(
-							`${cube.quantity} / ${capacity}`,
-							[ px + 16, py + 44, width - 32, 18 ],
-							full,
-							white,
-							{ hAlign: 1 }
-						)
-					);
-					for ( let slot = 0; slot < capacity; slot++ ) {
-						const x = px + 18 + (slot % cols) * 36,
-							y = py + 68 + Math.floor( slot / cols ) * 36;
-						rect( [ x - 1, y - 1, 34, 34 ], [ 0.38, 0.34, 0.25, 1 ] );
-						rect( [ x, y, 32, 32 ], [ 0.035, 0.04, 0.035, 1 ] );
-						const item = cube.linkedStorage?.rows.find( row => row.slot === slot );
-						nativeItem( `magic-cube-slot:${slot}`, item, [ x, y, 32, 32 ], busy );
-					}
-					button( "magic-cube-close", hudCopy( CLOSE_CAPTION ), px + width - 74, py + 5, 62 );
-					endWindow( admission, "magic-cube" );
-				}
-			}
-			if ( game?.arenaChest?.phase === "closed" || game?.arenaChest?.error ) arenaHiddenID = "";
-			if ( game?.arenaChest?.phase !== "claimable" ) arenaDiscard.chestID = "";
-			if (
-				worldVisible && game?.arenaChest && game.arenaChest.phase !== "closed" &&
-				game.arenaChest.phase !== "countdown" && game.arenaChest.id !== arenaHiddenID
-			) {
-				const chest = game.arenaChest, width = 460, height = 432;
-				const pageKey = chest.id + ":" + chest.stage;
-				if ( arenaPageKey !== pageKey ) {
-					arenaPage = 0;
-					arenaPageKey = pageKey;
-				}
-				const pages = Math.max( 1, Math.ceil( chest.items.length / 32 ) );
-				arenaPage = Math.min( arenaPage, pages - 1 );
-				const admission = beginWindow();
-				const [px, py] = windowOrigin( "Survival Arena", [
-					Math.max( 0, Math.floor( (w - width - 380) / 2 ) ),
-					Math.floor( (h - height) / 2 ),
-					width,
-					height
-				] );
-				controls.push( {
-					id: "arena-chest-body",
-					label: "Survival rewards",
-					kind: "region",
-					rect: [ px, py + 34, width, height - 34 ]
+				drawMagicCube( drawFrame, winDraw, {
+					cube: game.inventory.find( row => row.slot === magicCubeHud.cubeSlot() ),
+					busy: !!game.inventoryPending,
+					itemSlots
 				} );
-				if ( chest.phase === "checkpoint" ) { if ( !flexible ) blocks.push( full ); }
-				windowBox( "Survival Arena", px, py, width, height );
-				paths.push( MESSAGE_TILE_URL, ...PARTS.map( part => nativeImage( FRAME + part + ".ddj" ) ) );
-				quads.push(
-					...normalTile(
-						[ px + 16, py + 40, width - 32, height - 56 ],
-						MESSAGE_TILE_URL,
-						resources.size( MESSAGE_TILE_URL ),
-						full
-					)
-				);
-				const gold: UiQuad["color"] = [ 1, 0.84, 0.5, 1 ];
-				quads.push(
-					...text.quads( `Stage ${chest.stage} complete`, [ px + 24, py + 46, width - 48, 20 ], full, gold, {
-						hAlign: 1
-					} )
-				);
-				label( `Monsters defeated: ${chest.kills}`, px + 30, py + 76 );
-				quads.push(
-					...text.quads( `${chest.items.length} rewards`, [ px + 260, py + 76, 170, 16 ], full, white, {
-						hAlign: 2
-					} )
-				);
-				button( "arena-inventory", "Inventory", px + width - 107, py + 44, 83 );
-				rect( [ px + 30, py + 100, width - 60, 1 ], [ 0.46, 0.4, 0.28, 0.8 ] );
-				for ( let slot = 0; slot < 32; slot++ ) {
-					const x = px + 86 + (slot % 8) * 36, y = py + 120 + Math.floor( slot / 8 ) * 36;
-					rect( [ x - 1, y - 1, 34, 34 ], [ 0.38, 0.34, 0.25, 1 ] );
-					rect( [ x, y, 32, 32 ], [ 0.035, 0.04, 0.035, 1 ] );
-				}
-				for ( const [local, item] of chest.items.slice( arenaPage * 32, (arenaPage + 1) * 32 ).entries() ) {
-					nativeItem( `arena-chest-item:${item.slot}`, item, [
-						px + 86 + (local % 8) * 36,
-						py + 120 + Math.floor( local / 8 ) * 36,
-						32,
-						32
-					] );
-					if ( chest.phase !== "claimable" || game.inventoryPending ) {
-						controls[controls.length - 1] = {
-							...controls[controls.length - 1]!,
-							draggable: false,
-							carry: false
-						};
-					}
-				}
-				button( "arena-prev", "Previous", px + 50, py + 274, 100, arenaPage === 0 );
-				button( "arena-next", "Next page", px + 310, py + 274, 100, arenaPage >= pages - 1 );
-				quads.push(
-					...text.quads( `Page ${arenaPage + 1} / ${pages}`, [ px + 160, py + 279, 140, 20 ], full, white, {
-						hAlign: 1
-					} )
-				);
-				const seconds = Math.max(
-					0,
-					Math.ceil( (chest.decisionEndsAt - (next.simulationTimeMs ?? 0)) / 1000 )
-				);
-				const saved = chest.phase === "claimable" || chest.phase === "recoverable";
-				quads.push(
-					...text.quads(
-						chest.phase === "claimable" ?
-							"Drag rewards into your inventory or take all." :
-							saved ?
-							"Speak to Event So-ok to collect or resume." :
-							`Automatic collection in ${Math.floor( seconds / 60 )}:${
-								String( seconds % 60 ).padStart( 2, "0" )
-							}`,
-						[ px + 24, py + 312, width - 48, 20 ],
-						full,
-						white,
-						{ hAlign: 1 }
-					)
-				);
-				quads.push(
-					...text.quads(
-						`Gold: ${BigInt( chest.gold ).toLocaleString( "en-US" )}`,
-						[ px + 24, py + 334, width - 48, 20 ],
-						full,
-						gold,
-						{ hAlign: 1 }
-					)
-				);
-				const discarding = chest.phase === "claimable" && arenaDiscard.chestID === chest.id;
-				const notice = discarding ? "Discard the remaining items? You keep your gold." : chest.error ??
-					(chest.phase === "claimable" ?
-						"Close to save any remaining items for later." :
-						chest.stage === 5 ?
-						"All five stages cleared. Collect your rewards!" :
-						"Next clear replaces this chest. Death loses it.");
-				quads.push(
-					...text.quads(
-						notice,
-						[ px + 24, py + 357, width - 48, 24 ],
-						full,
-						chest.error ? [ 1, 0.45, 0.4, 1 ] : [ 0.82, 0.77, 0.66, 1 ],
-						{ hAlign: 1 }
-					)
-				);
-				if ( chest.phase === "claimable" ) {
-					button( "arena-claim", "Take all", px + 24, py + 394, 130 );
-					button( "arena-discard", discarding ? "Confirm discard" : "Discard rest", px + 165, py + 394, 130 );
-					button( "arena-close", "Close", px + 306, py + 394, 130 );
-				} else {
-					const hasNextStage = chest.stage < 5;
-					button( "arena-claim", "Take all & end run", px + (hasNextStage ? 42 : 150), py + 394, 160 );
-					if ( hasNextStage ) button( "arena-continue", "Next stage", px + 258, py + 394, 160 );
-				}
-				if ( chest.phase === "recoverable" ) button( "arena-close", "Close", px + width - 74, py + 5, 62 );
-
-				endWindow( admission, "arena-chest" );
+			}
+			arenaChestHud.reconcile( game?.arenaChest );
+			if ( worldVisible && game?.arenaChest && arenaChestHud.visible( game.arenaChest ) ) {
+				drawArenaChest( drawFrame, winDraw, {
+					chest: game.arenaChest,
+					hud: arenaChestHud,
+					now: next.simulationTimeMs ?? 0,
+					pending: !!game.inventoryPending,
+					flexible,
+					itemSlots
+				} );
 			}
 			if ( worldVisible && game?.caravanHire ) {
 				// Port-only and modal (caravan-hire-window.ts): the hire window
 				// takes every control and the whole screen while it is open.
 				if ( !flexible ) controls = drawFrame.controls = [];
 				if ( !flexible ) blocks.push( full );
-				const caravanHirePaint: CaravanHirePaint = {
-					beginWindow: frame => frameDraw.beginWindow( frame ),
-					endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
-					windowBox: ( frame, spec ) => frameDraw.windowBox( frame, spec ),
-					closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
-					button: ( frame, spec ) => frameDraw.button( frame, spec ),
-					rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
-					tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
-					label: ( frame, spec ) => frameDraw.label( frame, spec )
-				};
-				drawCaravanHire( drawFrame, caravanHirePaint, { hire: game.caravanHire, hud: caravanHireHud } );
+				drawCaravanHire( drawFrame, winDraw, { hire: game.caravanHire, hud: caravanHireHud } );
 			}
 			if ( worldVisible && game && withdrawal.confirming() && hud.data() ) {
 				const state = withdrawal.read( game, hud.data()?.masteryCosts ?? {}, hud.data()?.withdrawalGoldPrices );
@@ -23092,7 +22866,7 @@ Only the original modal policy retires controls outside the question.
 			if (
 				worldVisible && carriedItem &&
 				(ITEM_CARRY_PANELS.includes( panel ) || carriedItem.source.startsWith( "magic-cube-slot:" ) ||
-					carriedItem.source.startsWith( "arena-chest-item:" ))
+					carriedItem.source.startsWith( ARENA_ITEM_PREFIX ))
 			) {
 				const item = carriedRow( carriedItem, game, cosGid, magicCubeHud.cubeSlot() ),
 					path = iconPath( item?.icon );
