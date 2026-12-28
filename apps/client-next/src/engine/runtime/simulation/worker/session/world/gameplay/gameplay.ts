@@ -10484,7 +10484,7 @@ native combat step's own fallback (006de280, #5170).
 			huntPreferredMonster( listMonsters(), pose, macroHuntPolicy.priority ?? "none", attackers, eligible ) :
 			undefined;
 		const targetLivingMonster = currentEligible && (!nearest || !attackers.has( nearest.gid ));
-		const clicked = stationary && huntKeepsClicked( target, macroHuntArea.engagedGid );
+		const clicked = stationary && !nearest && huntKeepsClicked( target, macroHuntArea.engagedGid );
 		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
 		if ( target?.kind === "monster" && !targetLivingMonster && !clicked ) macroHuntStopCombat( now, local );
 		const party = new Set( social.members.map( member => member.id ) );

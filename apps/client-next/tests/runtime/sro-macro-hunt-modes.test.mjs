@@ -696,6 +696,25 @@ test("In place leaves a neutral monster the player clicked selected, and does no
 	g.dispose();
 });
 
+for ( const answerAt of [ 60, 90, 140 ] ) {
+	test(`In place turns to an attacker at once while the click waits for its answer until ${answerAt} ms`, () => {
+		const { g, local, mob, other, sent } = huntWorld( 0, false, false );
+		g.step( 10, local );
+		g.command( { kind: "select", gid: other.gid }, 20, other, local );
+		g.receive( monsterHit( mob.gid, local.gid, 10, 20 ), 30 );
+		g.step( 40, local );
+		const asked = sent.filter( row => row.opcode === SELECT ).map( row => row.payload[0] );
+		assert.deepEqual( asked, [ other.gid, mob.gid ], "the attacker is asked for on the next step" );
+		for ( let now = 50; now <= 300; now += 10 ) {
+			if ( now === answerAt ) g.receive( monsterGrant( other.gid ), now );
+			if ( now === answerAt + 20 ) g.receive( monsterGrant( mob.gid ), now );
+			g.step( now, local );
+		}
+		assert.equal( g.skillTarget(), mob.gid );
+		g.dispose();
+	});
+}
+
 test("In place turns from a clicked neutral monster to the one that attacks", () => {
 	const { g, local, mob, other } = huntWorld( 0, false, false );
 	g.step( 10, local );
