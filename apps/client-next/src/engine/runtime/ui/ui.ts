@@ -60,7 +60,6 @@ const ACTION_STALL_NETWORK = 1013;
 const STALL_NETWORK_BINDING = 25;
 // 5A2890: a title CStringCheck_IsTextAllowed refuses raises 0x0A/0x38.
 const STALL_TITLE_REFUSED = "UIIT_MSG_FLEAMARKET_ERR_NOT_ALLOWED_FMARKETNAME";
-const STALL_PROMPT_TEXT = "stall-prompt-text";
 // The one "Close" caption the shipped textuisystem holds (the letter
 // window's). The table has no generic UIIT_CTL_CLOSE row, so every
 // port-drawn Close button reads this key (#5281).
@@ -76,8 +75,6 @@ const BERSERK_RESUME_ELAPSED_MS = 59000;
 // The overhead job mark sits 4 px past the name board, which reaches 1.5 px
 // past the text (the beginner mark mirrors it at -21.5 = -20 - 1.5).
 const JOB_MARK_GAP = 5.5;
-const STALL_PROMPT_QUANTITY = "stall-prompt-quantity";
-const STALL_PROMPT_PRICE = "stall-prompt-price";
 import { pageStorage, stampedClientRevision } from "./ui-page";
 import {
 	AVATAR_STORAGE_SLOTS,
@@ -530,15 +527,16 @@ import {
 	createStallHud,
 	stallPriceDigits,
 	stallPriceLimit,
+	stallNetworkPurchase,
 	stallPromptCommand,
 	stallPromptLive,
-	STALL_PROMPT_SIZE,
+	stallPurchase,
 	STALL_TEXT_LIMIT,
-	STALL_TITLE_LIMIT,
-	type StallPrompt
+	STALL_TITLE_LIMIT
 } from "./hud/stall-hud";
-import { STALL_CHAT_TEXT } from "@/engine/foundation/ui/stall";
+import { STALL_CHAT_TEXT, STALL_PROMPT, type StallPrompt } from "@/engine/foundation/ui/stall";
 import type { StallNetworkSort } from "@/engine/foundation/ui/stall-network";
+import { drawStallBox, type StallBoxPaint, type StallBoxView } from "./hud/stall-boxes";
 import { drawStallWindow } from "./hud/stall-window";
 import {
 	drawLaterStallNetworkWindow,
@@ -1248,6 +1246,7 @@ type WindowPaints =
 	& AmountPaint
 	& ConsentPaint
 	& PartySummonPaint
+	& StallBoxPaint
 	& RebirthPaint
 	& ConnectionPaint
 	& StallNetworkPaint
@@ -4085,8 +4084,8 @@ export function createUi( ports: UiPorts ) {
 	function openStallPrompt( prompt: StallPrompt ) {
 		stallHud.open( prompt );
 		if ( prompt.kind === "title" || prompt.kind === "greeting" ) {
-			focusAndSelect( STALL_PROMPT_TEXT, 0, prompt.text.length );
-		} else if ( prompt.kind === "price" ) focusAndSelect( STALL_PROMPT_PRICE, 0, prompt.price.length );
+			focusAndSelect( STALL_PROMPT.text, 0, prompt.text.length );
+		} else if ( prompt.kind === "price" ) focusAndSelect( STALL_PROMPT.price, 0, prompt.price.length );
 		dirty = true;
 	}
 	/*
@@ -5852,10 +5851,8 @@ export function createUi( ports: UiPorts ) {
 			const stall = view.gameplay?.stall;
 			if ( stall?.phase === "owner" ) openStallPrompt( { kind: "greeting", text: stall.greeting } );
 		} else if ( id.startsWith( "stall-slot:" ) ) {
-			const stall = view.gameplay?.stall, slot = Number( id.slice( 11 ) );
-			if ( stall?.phase === "visitor" && stall.open && stall.offers.some( row => row.slot === slot ) ) {
-				openStallPrompt( { kind: "buy", slot } );
-			}
+			const purchase = stallPurchase( view.gameplay?.stall, Number( id.slice( 11 ) ) );
+			if ( purchase ) openStallPrompt( purchase );
 		} else if ( id.startsWith( "stall-modify:" ) ) {
 			const stall = view.gameplay?.stall,
 				slot = Number( id.slice( 13 ) ),
@@ -5901,8 +5898,8 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 		} else if ( id === "stall-net-buy" ) {
-			const row = stallHud.network().row;
-			if ( row >= 0 && view.gameplay?.stall?.network.rows[row] ) openStallPrompt( { kind: "network-buy", row } );
+			const purchase = stallNetworkPurchase( view.gameplay?.stall, stallHud.network().row );
+			if ( purchase ) openStallPrompt( purchase );
 		} else if ( id === "exchange-confirm" || id === "exchange-cancel" || id === "exchange-close" ) {
 			const trade = view.gameplay?.exchange;
 			// Port-only, not native (v1.696 interface, #5118): the later
@@ -10919,11 +10916,11 @@ export function createUi( ports: UiPorts ) {
 				else if ( event.id === "guild-introduce-text" ) guildIntroduceDraft = event.value;
 				else if ( event.id === "social-amount" ) socialAmount = event.value;
 				else if ( event.id === STALL_CHAT_TEXT ) stallHud.typeChat( event.value );
-				else if ( event.id === STALL_PROMPT_TEXT ) stallHud.type( "text", event.value );
+				else if ( event.id === STALL_PROMPT.text ) stallHud.type( "text", event.value );
 				else if ( event.id === "war-name" || event.id === "war-money" ) {
 					guildWarHud.type( event.id, event.value, Number( view?.gameplay?.progression?.gold ?? 0 ) );
-				} else if ( event.id === STALL_PROMPT_QUANTITY ) stallHud.type( "quantity", event.value );
-				else if ( event.id === STALL_PROMPT_PRICE ) stallHud.type( "price", event.value );
+				} else if ( event.id === STALL_PROMPT.quantity ) stallHud.type( "quantity", event.value );
+				else if ( event.id === STALL_PROMPT.price ) stallHud.type( "price", event.value );
 				else if ( event.id === "exchange-gold" ) {
 					exchangeHud.type( event.value, Number( view?.gameplay?.progression?.gold ?? 0 ) );
 				} else if ( event.id === "gm-input" ) consoleText = event.value;
@@ -16238,152 +16235,27 @@ Only the original modal policy retires controls outside the question.
 					} )
 				);
 			}
-			/*
-			================
-			stallNetworkBuyV1696Box
-
-			Port-only, not native (v1.696 interface, #5118): draw the later purchase box.
-			================
-			*/
-			function stallNetworkBuyV1696Box(
-				later: ResLayout,
-				offer: StallOffer | StallListing | undefined,
-				buyDisabled: boolean
-			) {
-				// Centred at its root's size (nifstallnetworkmsgbox.2dt 300, 454x192).
-				const [, , width, height] = later.root.rect;
-				const x = Math.floor( (w - width) / 2 ), y = Math.floor( (h - height) / 2 );
-				const price = moneyPresentation( String( offer?.price ?? 0 ) );
-				const r = stallNetworkV1696.buy( later ).draw( drawFrame, {
-					x,
-					y,
-					copy: hudCopy,
-					buyDisabled,
-					name: offer?.item.name ?? "",
-					quantity: String( offer?.quantity ?? 0 ),
-					price: price.text,
-					priceColor: price.color
-				} );
-				const icon = offer && iconPath( offer.item.icon );
-				if ( !icon || !offer ) return;
-				image( r, icon );
-				itemEffects( "stall-prompt-item", offer.item, r );
-				itemCount( offer.item, r );
-			}
 			const stallBox = stallHud.prompt(), stallPages = hud.data();
-			if (
-				worldVisible && game?.stall &&
-				(stallBox?.kind === "buy" || stallBox?.kind === "network-buy" || stallBox?.kind === "register")
-			) {
-				const stall = game.stall,
-					offer = stallBox.kind === "buy" ?
-						stall.offers.find( row => row.slot === stallBox.slot ) :
-						stallBox.kind === "network-buy" ?
-						stall.network.rows[stallBox.row] :
-						undefined;
-				const promptMark = prompt();
-				// Port-only, not native (v1.696 interface, #5118): use the later network purchase box.
-				const laterBuy = stallBox.kind === "network-buy" ?
-					v1696Resources.resUiWindow( "nifstallnetworkmsgbox" ) :
-					null;
-				if ( laterBuy ) {
-					stallNetworkBuyV1696Box( laterBuy, offer, stall.network.buying !== null );
-				} else {
-					// 5A2795 / 5ADA0F use 6888C0's text-sized MsgBoxSimple. The personal
-					// purchase question uses that same native construction by inference.
-					frameDraw.simpleMessageBox( drawFrame, {
-						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-						lines: stallBox.kind === "register" ?
-							[ "01", "02", "03" ].map( key => hudCopy( "UIIT_MSG_WARENETWORK_REGIST_" + key ) ) :
-							[
-								hudCopy( "UIIT_MSG_WARENETWORK_BUY_CONFIRM" ).replace( "%s", offer?.item.name ?? "" )
-									.replace(
-										"%d",
-										String( offer?.quantity ?? 0 )
-									),
-								String( offer?.price ?? "" )
-							],
-						yes: "stall-prompt-ok",
-						no: "stall-prompt-cancel",
-						yesDisabled: stallBox.kind === "network-buy" && stall.network.buying !== null
-					} );
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
-			} else if (
-				worldVisible && game?.stall && stallPages &&
-				(stallBox?.kind === "title" || stallBox?.kind === "greeting" || stallBox?.kind === "price")
-			) {
-				// CIFStall's message boxes (5A1DF0, 5A1A40): one modal box at a time.
-				const [boxWidth, boxHeight] = STALL_PROMPT_SIZE[stallBox.kind],
-					layout = messageBox( w, h, boxWidth, boxHeight ),
-					[x, y] = layout.frame;
-				const promptMark = prompt();
-				const stall = game.stall;
-				if ( stallBox.kind === "title" || stallBox.kind === "greeting" ) {
-					// 52C870 submodes 0/1 resize MsgBoxInsertMsg for the two fields.
-					const title = stallBox.kind === "title";
-					insertMessage( {
-						mode: title ? 0 : 1,
-						prompt: hudCopy( title ? "UIIT_STT_INSERT_STALL_NAME" : "UIIT_STT_INSERT_OWNER_MESSAGE" ),
-						id: STALL_PROMPT_TEXT,
-						value: stallBox.text,
-						limit: title ? STALL_TITLE_LIMIT : STALL_TEXT_LIMIT,
-						buttons: [ "stall-prompt-ok", "stall-prompt-cancel" ]
-					} );
-				} else if ( stallBox.kind === "price" ) {
-					frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_INPUT_BOX" ) );
-					// 5A1A40 creates kind 3 (528670), the authored MsgBoxStoreMoney.
-					const page = stallPages.stallPricePage,
-						at = ( id: number ) => Object.values( page ).find( node => node.id === id )!,
-						item = stallBox.modify ?
-							stall.offers.find( row => row.slot === stallBox.slot )?.item :
-							game.inventory.find( row => row.slot === stallBox.bagSlot ),
-						icon = iconPath( item?.icon );
-					nativePage( page, x, y, [ 1, 2, 3, 7, 8, 9, 11, 12, 215, 216 ] );
-					// 528920 mode 10 shows NAME1 and the price edit, hiding NAME2/static price.
-					authoredImage( at( 1 ), x, y );
-					// Inferred modal-boundary repair: 5381D0 does not clip plain CIFStatic
-					// text to its field. Keep NAME1's native alignment and complete name.
-					const name = at( 1 );
-					quads.push(
-						...text.quads( item?.name ?? "", authoredClientRect( name, x, y ), layout.frame, name.color, {
-							fontIndex: name.fontIndex,
-							hAlign: name.hAlign,
-							vAlign: name.vAlign
-						} )
-					);
-					// Native child order puts both price labels above NAME1's opaque background.
-					authoredChrome( at( 7 ), x, y );
-					authoredChrome( at( 8 ), x, y );
-					authoredImage( at( 3 ), x, y );
-					if ( icon ) image( authoredRect( at( 12 ), x, y ), icon );
-					partyEdit( at( 3 ), x, y, STALL_PROMPT_QUANTITY, stallBox.quantity, 5, true );
-					partyEdit(
-						at( 11 ),
-						x,
-						y,
-						STALL_PROMPT_PRICE,
-						stallBox.price,
-						stallPriceDigits( stallPriceLimit( game.raisedGoldCaps === true ) ),
-						true
-					);
-					// 528920 captions the primary button per mode: the
-					// register modal (mode 0xA, entry 52915C) falls into
-					// the tail at 52918F, which sets UIIT_CTL_STALL_REGISTER
-					// on the +0x800 button; the modify modal (mode 0xB,
-					// entry 529212) pushes UIIT_STT_BUY at 529240 and joins
-					// the same tail, so an existing offer's price edit
-					// confirms with Buy, a new registration with Register.
-					authoredLabeledButton(
-						at( 215 ),
-						x,
-						y,
-						"stall-prompt-ok",
-						hudCopy( stallBox.modify ? "UIIT_STT_BUY" : "UIIT_CTL_STALL_REGISTER" )
-					);
-					authoredLabeledButton( at( 216 ), x, y, "stall-prompt-cancel", hudCopy( "UIIT_CTL_CANCEL" ) );
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+			if ( worldVisible && game?.stall && stallBox && stallPages ) {
+				const view: StallBoxView = {
+					prompt: stallBox,
+					stall: game.stall,
+					inventory: game.inventory,
+					page: stallPages.stallPricePage,
+					slots: itemSlots,
+					priceLength: stallPriceDigits( stallPriceLimit( game.raisedGoldCaps === true ) ),
+					textLimits: { title: STALL_TITLE_LIMIT, greeting: STALL_TEXT_LIMIT },
+					// Port-only, not native (v1.696 interface, #5118): the later purchase box.
+					later: stallBox.kind === "network-buy" ?
+						v1696Resources.resUiWindow( "nifstallnetworkmsgbox" ) :
+						null,
+					laterViews: stallNetworkV1696,
+					ask: box => frameDraw.simpleMessageBox( drawFrame, box ),
+					insert: insertMessage,
+					edit: ( { node, ox, oy, id, value, maxLength } ) =>
+						partyEdit( node, ox, oy, id, value, maxLength, true )
+				};
+				overWorld( () => drawStallBox( drawFrame, winDraw, view ) );
 			}
 			probe?.uiMark?.( "hud-activities" );
 			if ( worldVisible && rebirthHud.visible() ) {

@@ -733,6 +733,7 @@
     "src/engine/runtime/ui/hud/stall-network-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/stall-network-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/stall-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/stall-boxes.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-recall-view.ts": "src/engine/runtime/ui/ui.ts",
