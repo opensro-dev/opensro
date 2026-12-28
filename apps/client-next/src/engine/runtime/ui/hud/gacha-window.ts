@@ -12,7 +12,7 @@ selection window that comes before it has its own file.
 
 ===========================================================================
 */
-import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
+import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { GachaPrizeRow } from "@/engine/contracts/item-process";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -40,6 +40,7 @@ import { slotGlowOverlay, slotSeed } from "@/engine/foundation/ui/item-slot-effe
 import type { PanelCloseId } from "@/engine/foundation/ui/panels";
 import type { AuthoredFormPaint, UiAuthoredFrame } from "../frame/frame-contract";
 import type { GachaFrame } from "./gacha-hud";
+import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
 
 const PANEL = "Magic Pang";
 const GAME_ART = "Media/interface/game/";
@@ -69,7 +70,7 @@ An authored form that also tints pictures and draws parts of them, adds
 light, and has tabs and standard buttons.
 ================
 */
-export interface GachaPaint extends AuthoredFormPaint {
+export interface GachaPaint extends AuthoredFormPaint, ItemCellPaint {
 	image(
 		frame: UiAuthoredFrame,
 		spec: { r: UiRect; path: string; color?: UiQuad["color"]; uv?: UiRect; }
@@ -92,8 +93,8 @@ GachaView
 One frame of the machine. machine is its state (gacha-hud.ts), grid the
 v1.696 pool's page of prizes or null for the v1.150 twelve, and now the
 simulation's time. bagPage clamps the bag's page to the pages there are,
-prizeName reads a prize's name, and item and itemCount draw what ui.ts keeps
-the slot state of.
+prizeName reads a prize's name, and itemSlots is the state every item slot
+shares.
 ================
 */
 export interface GachaView {
@@ -109,8 +110,7 @@ export interface GachaView {
 	readonly bagPage: ( pages: number ) => number;
 	readonly prizeName: ( symbol: string | undefined ) => string;
 	readonly iconPath: ( icon: string | undefined ) => string | null;
-	readonly item: ( spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; } ) => void;
-	readonly itemCount: ( spec: { item: { readonly quantity: number; }; r: UiRect; } ) => void;
+	readonly itemSlots: HudItemSlotContext;
 }
 
 // The machine being drawn, at its place on the screen.
@@ -215,10 +215,11 @@ function drawDeco( { frame, draw, view, px, py }: MachinePage, node: AuthoredCon
 drawCard
 ================
 */
-function drawCard( { view, px, py }: MachinePage, node: AuthoredControl ) {
+function drawCard( { frame, draw, view, px, py }: MachinePage, node: AuthoredControl ) {
 	const { cardSlot, busy } = view.machine;
 	const card = cardSlot >= 0 ? view.game.inventory.find( item => item.slot === cardSlot ) : undefined;
-	view.item( { id: "gacha-card", item: card, r: authoredRect( node, px, py ), disabled: busy } );
+	const r = authoredRect( node, px, py );
+	draw.nativeItem( frame, view.itemSlots, { id: "gacha-card", item: card, r, disabled: busy } );
 }
 
 /*
@@ -265,7 +266,7 @@ function drawPrize( { frame, draw, view, px, py }: MachinePage, node: AuthoredCo
 	const id = "gacha-prize:" + prize.entry, r = authoredRect( node, px, py ), icon = view.iconPath( prize.icon );
 	const selected = view.machine.entry === prize.entry;
 	if ( icon ) draw.image( frame, { r, path: icon } );
-	view.itemCount( { item: { quantity: prize.quantity }, r } );
+	draw.itemCount( frame, view.itemSlots, { item: { quantity: prize.quantity }, r } );
 	if ( selected ) {
 		const glow = slotGlowOverlay( r, slotSeed( id ), view.now );
 		draw.image( frame, { r: glow.rect, path: glow.path, uv: glow.uv } );
@@ -407,8 +408,12 @@ function drawBag( page: MachinePage ) {
 	drawBagTabs( page, [ bx, by ], bag.pages, bag.page );
 	for ( const { slot, enabled, rect } of bag.slots ) {
 		const item = game.inventory.find( row => row.slot === slot );
-		if ( enabled ) view.item( { id: "gacha-bag:" + slot, item, r: rect, disabled: view.machine.busy } );
-		else draw.image( frame, { r: rect, path: view.blocked } );
+		if ( !enabled ) {
+			draw.image( frame, { r: rect, path: view.blocked } );
+			continue;
+		}
+		const id = "gacha-bag:" + slot;
+		draw.nativeItem( frame, view.itemSlots, { id, item, r: rect, disabled: view.machine.busy } );
 	}
 }
 

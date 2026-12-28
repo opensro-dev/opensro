@@ -15,9 +15,10 @@ import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { storagePages, storageSlotControlId } from "@/engine/foundation/ui/storage-panel";
 import { STORAGE_PAGE_SLOTS } from "@/engine/foundation/gameplay/storage-room";
 import type { PanelCloseId } from "@/engine/foundation/ui/panels";
-import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
+import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
 import { drawContainerSort, drawStorageTakeAllButtons } from "./storage-take-all-hud";
 
 const PANEL = "Storage";
@@ -33,12 +34,14 @@ const BOTTOM_OFFSET = 478;
 const CLOSE_RIGHT = 26;
 const CLOSE_TOP = 10;
 
+type StoragePaint = AuthoredControlPaint & Pick<ItemCellPaint, "nativeItem">;
+
 /*
 ================
 StorageView
 
 One frame of the window: root is its frame, layout its page, and page the
-page of slots shown. itemSlot draws one slot: ui.ts owns the slots' state.
+page of slots shown. itemSlots is the state every item slot shares.
 ================
 */
 interface StorageView {
@@ -47,9 +50,7 @@ interface StorageView {
 	readonly closeId: PanelCloseId;
 	readonly game: GameplayState | null | undefined;
 	readonly page: number;
-	readonly itemSlot: (
-		spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; }
-	) => void;
+	readonly itemSlots: HudItemSlotContext;
 }
 
 /*
@@ -71,7 +72,7 @@ function drawTitleButtons( frame: UiAuthoredFrame, draw: AuthoredControlPaint, v
 drawStorageWindow
 ================
 */
-export function drawStorageWindow( frame: UiAuthoredFrame, draw: AuthoredControlPaint, view: StorageView ) {
+export function drawStorageWindow( frame: UiAuthoredFrame, draw: StoragePaint, view: StorageView ) {
 	const { root, layout, game, page } = view, room = game?.storage, capacity = room?.capacity ?? 0;
 	const busy = !!game?.inventoryPending || room?.phase !== "open";
 	const [, , width, height] = root.rect, nodes = Object.values( layout );
@@ -95,7 +96,7 @@ export function drawStorageWindow( frame: UiAuthoredFrame, draw: AuthoredControl
 	for ( const [i, id] of slotIds.entries() ) {
 		const node = nodes.find( n => n.id === id ), slot = page * STORAGE_PAGE_SLOTS + i;
 		if ( !node ) continue;
-		view.itemSlot( {
+		draw.nativeItem( frame, view.itemSlots, {
 			id: "storage-slot:" + slot,
 			item: room?.items.find( row => row.slot === slot ),
 			r: authoredRect( node, px, py ),
