@@ -438,9 +438,12 @@ divisionMonsterState.acquisitionTimerDue
 When the actor's acquisition timer next fires, read off its bank
 without consuming it: an armed-immediate entry fires at the first
 check, so the next tick; otherwise the first millisecond whose
-uint32 clock reaches LastCheckMs + IntervalMs, the fire test's own
-arithmetic. The second answer marks the armed-immediate entry, the
-third is false when the bank does not exist yet.
+uint32 clock reaches LastCheckMs + IntervalMs. The fire test subtracts
+instead (fireAITimer), so for one interval after that clock starts
+again from zero, every 49.7 days, it wraps and may fire long before
+the sum: there the next tick is due, and the timer decides. The second
+answer marks the armed-immediate entry, the third is false when the
+bank does not exist yet.
 ================
 */
 func (state *divisionMonsterState) acquisitionTimerDue(gid uint32, now int64) (int64, bool, bool) {
@@ -451,6 +454,9 @@ func (state *divisionMonsterState) acquisitionTimerDue(gid uint32, now int64) (i
 	entry := timers.GetTimer(monster.TimerIDAcquisition)
 	if entry.ArmedImmediate {
 		return now + 1, true, true
+	}
+	if uint32(now) < entry.IntervalMs {
+		return now + 1, false, true
 	}
 	due := now + 1
 	if delta := entry.LastCheckMs + entry.IntervalMs - uint32(now); delta <= 1<<31 {

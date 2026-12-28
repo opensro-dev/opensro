@@ -47,6 +47,12 @@ const (
 	// come into sight of it one after another.
 	wanderDueStrollX = 250.0
 	wanderDueStroll  = 1.5
+	// clockRestart is the instant the timers' uint32 clock starts again
+	// from zero. clockRestartScanMs is the scan's interval and
+	// clockRestartSight its range in TestWalkerSightsAcrossTheClockRestart.
+	clockRestart       = int64(1) << 32
+	clockRestartScanMs = int64(1100)
+	clockRestartSight  = 115.0
 )
 
 /*
@@ -258,12 +264,13 @@ TestWanderDueIsTheFirstTimeTheWalkCanAct
 
 Each row changes one fact of a walking monster and names the due the
 scheduler must arm: the earliest time its step may act, or the next tick
-where the fact cannot be proven ahead.
+where the fact cannot be proven ahead. The last rows set the walk beside
+the restart of the timers' uint32 clock (acquisitionTimerDue).
 ================
 */
 func TestWanderDueIsTheFirstTimeTheWalkCanAct(t *testing.T) {
-	const start = int64(100000)
-	const now = start + 200
+	const start, walked = int64(100000), int64(200)
+	const now = start + walked
 	const nextTick, cadence = now + 1, start + 1501
 	type facts struct {
 		mover    *monster.MoverState
@@ -306,21 +313,106 @@ func TestWanderDueIsTheFirstTimeTheWalkCanAct(t *testing.T) {
 		{"a lapsed scan is due at once", func(f facts) { scans(f, now-3000, 1100) }, nextTick},
 		{"an aggressive monster without a timer yet is stepped", func(f facts) { f.instance.Nest.PolicyPinned, f.instance.Nest.Aggressive = true, true }, nextTick},
 	}
-	for _, c := range cases {
-		ops, gid := walkingMonster(t, start)
+	due := func(now int64, change func(facts)) int64 {
+		ops, gid := walkingMonster(t, now-walked)
 		monsters := ops.Monsters
 		state := monsters.division(monsterTestDivision)
 		instance := state.instances.get(gid)
 		mover, _ := monsters.Mover(monsterTestDivision, gid)
-		c.change(facts{&mover, &instance, state})
+		change(facts{&mover, &instance, state})
 		state.instances.set(gid, instance)
 		state.movers.set(gid, mover)
 		schedule, _ := state.movers.schedule(gid)
 		resident, _ := state.instances.hotRowPtr(gid)
-		if got := monsters.nextBehaviorDue(state, gid, schedule, resident, now); got != c.want {
+		return monsters.nextBehaviorDue(state, gid, schedule, resident, now)
+	}
+	for _, c := range cases {
+		if got := due(now, c.change); got != c.want {
 			t.Errorf("%s: due at +%d ms, want +%d", c.name, got-start, c.want-start)
 		}
 	}
+	for _, c := range []struct {
+		name            string
+		now, scan, want int64
+	}{
+		{"before the restart the next scan is known, even behind it", clockRestart - 100, clockRestart - 1000, clockRestart + 100},
+		{"for one interval behind the restart the timer decides", clockRestart + 200, clockRestart + 10, clockRestart + 201},
+		{"after that the next scan is known again", clockRestart + 1100, clockRestart + 1000, clockRestart + 2100},
+	} {
+		if got := due(c.now, func(f facts) { scans(f, c.scan, 1100) }); got != c.want {
+			t.Errorf("%s: due at %+d ms, want %+d", c.name, got-clockRestart, c.want-clockRestart)
+		}
+	}
+}
+
+/*
+================
+TestWalkerSightsAcrossTheClockRestart
+
+The scan's timer runs on a uint32 clock that starts again from zero
+every 49.7 days, and for one interval after that its fire test wraps
+and fires early (fireAITimer). A walker that has just scanned an empty
+field takes the player who comes into sight one leg later at the same
+leg as one stepped every tick: a whole interval after its scan on
+either side of the restart, at once in the interval behind it.
+================
+*/
+func TestWalkerSightsAcrossTheClockRestart(t *testing.T) {
+	const wholeInterval = int(clockRestartScanMs / wanderDueLegMs)
+	for _, c := range []struct {
+		name  string
+		start int64
+		want  int
+	}{
+		{"an ordinary clock", 100000, wholeInterval},
+		{"scan and next scan before the restart", clockRestart - 2*clockRestartScanMs, wholeInterval},
+		{"the restart between scan and next scan", clockRestart - clockRestartScanMs/2, wholeInterval},
+		{"a scan just after the restart", clockRestart + 10, 1},
+		{"a scan one interval after the restart", clockRestart + clockRestartScanMs, wholeInterval},
+	} {
+		if got := sightingLeg(t, c.start, false); got != c.want {
+			t.Errorf("%s: the walker sighted the player at leg %d, want %d", c.name, got, c.want)
+		}
+		if got := sightingLeg(t, c.start, true); got != c.want {
+			t.Errorf("%s: stepped every tick it sighted the player at leg %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+/*
+================
+sightingLeg
+
+The first leg at which an aggressive walker holds the player who stood
+one stride out of its sight when it scanned at leg zero.
+================
+*/
+func sightingLeg(t *testing.T, start int64, everyTick bool) int {
+	t.Helper()
+	ops, gid := walkingMonster(t, start)
+	state := ops.Monsters.division(monsterTestDivision)
+	instance := state.instances.get(gid)
+	instance.Nest.PolicyPinned, instance.Nest.Aggressive = true, true
+	instance.Nest.SightRange = clockRestartSight
+	state.instances.set(gid, instance)
+	timers := monster.NewAITimeManager()
+	timers.SetTimer(monster.TimerIDAcquisition, uint32(clockRestartScanMs), 0, 0, false, func() uint32 { return 0 })
+	state.aiTimers = map[uint32]*monster.AITimeManager{gid: timers}
+	from := 1000.0
+	for leg := 0; leg <= 2*int(clockRestartScanMs/wanderDueLegMs); leg++ {
+		distance := clockRestartSight + 3.0
+		if leg > 0 {
+			distance = clockRestartSight - 3.0
+		}
+		if everyTick {
+			wakeEveryTick(ops, []uint32{gid})
+		}
+		ops.RunMonsterLeg(start+int64(leg)*wanderDueLegMs, []SessionSnapshot{playerSessionAt(1, from+distance, from)}, &fakePusher{})
+		if mover, _ := ops.Monsters.Mover(monsterTestDivision, gid); mover.TargetGID() == PlayerObjectID(1) {
+			return leg
+		}
+	}
+	return -1
 }
 
 /*
