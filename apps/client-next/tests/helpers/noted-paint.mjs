@@ -68,7 +68,7 @@ export function painted( draw ) {
 		hover: null,
 		pressed: null,
 		copy: key => key,
-		resources: { has: () => true },
+		resources: { has: () => true, size: () => [ 16, 16 ] },
 		text: {
 			run: part => ({ width: part.length * LETTER_WIDTH }),
 			quads: ( value, rect ) => [ { value, rect } ]

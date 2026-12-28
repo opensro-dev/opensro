@@ -61,6 +61,17 @@ export function packWarPeriod( days: number, hours: number, minutes: number ): n
 
 /*
 ================
+warPeriodParts
+
+The three combo indices of a limited period.
+================
+*/
+export function warPeriodParts( period: number ) {
+	return { days: period >>> 10 & 31, hours: period >>> 15 & 31, minutes: (period >>> 20 & 63) / 10 };
+}
+
+/*
+================
 advanceGuildWarClock
 
 6875F0 decrements the single surrender countdown on timer 0x0D. Zero

@@ -508,6 +508,7 @@ import {
 } from "@/engine/foundation/gameplay/fortress-production";
 import { ALCHEMY_DESTROYED, alchemyEffectCell, alchemyResultLines } from "@/engine/foundation/ui/alchemy-result";
 import { createUnionHud } from "./hud/union-hud";
+import { drawGuildWarDialog, drawGuildWarResult, type GuildWarPaint, surrenderQuestion } from "./hud/guild-war-dialog";
 import { createGuildWarHud } from "./hud/guild-war-hud";
 import { guildWarRequest, warScoreLimits, WAR_UNLIMITED } from "@/engine/foundation/gameplay/guild-war";
 import { guildMemberTextColor, guildRankSymbol, guildSelf } from "@/engine/foundation/gameplay/social-roster";
@@ -878,7 +879,6 @@ import {
 	imageFace,
 	nativeImage,
 	nativeImageFile,
-	nativeImagePrefix,
 	nativeImageState
 } from "@/engine/foundation/assets/native-image-path";
 import { createLocalization } from "./localization/localization";
@@ -954,6 +954,7 @@ import { debugClockNoteSeed, debugClockSeed } from "@/engine/foundation/gameplay
 import { messageBox } from "@/engine/foundation/ui/message-box";
 import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
 import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
+import { warList } from "@/engine/foundation/ui/guild-war-list";
 import { noticeDialog, noticeDialogLines, PRIVATE_PROMPT_COPY } from "@/engine/foundation/ui/notice-dialog";
 import { rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
 import { fortressReviveLines, fortressReviveNotice } from "@/engine/foundation/ui/fortress-revive";
@@ -1048,10 +1049,6 @@ const RENEWAL_NAME_DESCENT = 4;
 const PARTS = frameParts();
 // The message boxes' background tile URL (party-proposal owns the file).
 const MESSAGE_TILE_URL = nativeImage( MESSAGE_TILE );
-// A nativeFrame texture field carries a published part prefix, not a
-// file: the msgbox frame's, cut from its first part's owner URL (the
-// same derivation as the icon lane's root in runtime/ui/resources).
-const MESSAGE_FRAME_TEXTURE = nativeImagePrefix( MESSAGE_FRAME );
 // The Contributor login prompt's copy (port-only, not native; owner
 // 2026-11-14): the client has no text rows for it, so hudCopy serves
 // these keys. The account names stay off the wire, so the prompt names
@@ -1379,6 +1376,7 @@ type WindowPaints =
 	& MessageBoxPaint
 	& ShopDialogPaint
 	& GuildDialogPaint
+	& GuildWarPaint
 	& WindowOpsPaint;
 
 /*
@@ -6146,7 +6144,7 @@ export function createUi( ports: UiPorts ) {
 					"members" :
 					"enemies";
 				const count = target === "combo" ?
-					[ 8, 32, 25, 7 ][state.combo - 23] ?? 0 :
+					warList( state.combo ).count :
 					target === "members" ?
 					social?.guild?.members.length ?? 0 :
 					social?.wars?.length ?? 0;
@@ -6158,7 +6156,7 @@ export function createUi( ports: UiPorts ) {
 					count,
 					later?.visible ??
 						(target === "combo" ?
-							state.combo === 23 ? 8 : 7 :
+							warList( state.combo ).visible :
 							target === "members" ?
 							3 :
 							guildTab === 2 ?
@@ -9142,8 +9140,8 @@ export function createUi( ports: UiPorts ) {
 				guildWarHud.scroll(
 					"combo",
 					Math.sign( event.delta ),
-					[ 8, 32, 25, 7 ][state.combo - 23] ?? 0,
-					state.combo === 23 ? 8 : 7
+					warList( state.combo ).count,
+					warList( state.combo ).visible
 				);
 				dirty = true;
 				return;
@@ -10516,21 +10514,21 @@ export function createUi( ports: UiPorts ) {
 					"members" :
 					"enemies";
 				const count = target === "combo" ?
-					[ 8, 32, 25, 7 ][state.combo - 23] ?? 0 :
+					warList( state.combo ).count :
 					target === "members" ?
 					social?.guild?.members.length ?? 0 :
 					social?.wars?.length ?? 0;
 				// Port-only, not native (v1.696 interface, #5118): the later lists' rows and tracks.
 				const later = skin.v1696() && target !== "combo" ? v1696WarScroll( target, guildTab ) : null;
 				const visible = later?.visible ?? (target === "combo" ?
-					(state.combo === 23 ? 8 : 7) :
+					warList( state.combo ).visible :
 					target === "members" ?
 					3 :
 					guildTab === 2 ?
 					6 :
 					9);
 				const travel = later?.track ?? (target === "combo" ?
-					visible * 18 - 48 :
+					warList( state.combo ).travel :
 					target === "members" ?
 					24 :
 					guildTab === 2 ?
@@ -13014,18 +13012,30 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
+			overWorld
+
+			Draws a box over the world, in front of what is drawn.
+			================
+			*/
+			function overWorld( paint: () => void ) {
+				const mark = prompt();
+				paint();
+				drawFrame.gameWindows?.capture( drawFrame, mark );
+			}
+			/*
+			================
 			questionBox
 
 			A Yes and No question over the world, in front of what is drawn.
 			================
 			*/
 			function questionBox( box: Omit<QuestionBoxView, "chrome"> ) {
-				const mark = prompt();
-				drawQuestionBox( drawFrame, winDraw, {
-					...box,
-					chrome: ( at, caption ) => frameDraw.messageChrome( drawFrame, at, caption )
-				} );
-				drawFrame.gameWindows?.capture( drawFrame, mark );
+				overWorld( () =>
+					drawQuestionBox( drawFrame, winDraw, {
+						...box,
+						chrome: ( at, caption ) => frameDraw.messageChrome( drawFrame, at, caption )
+					} )
+				);
 			}
 			/*
 			================
@@ -13035,9 +13045,7 @@ Only the original modal policy retires controls outside the question.
 			================
 			*/
 			function askBox( box: Parameters<typeof frameDraw.simpleMessageBox>[1] ) {
-				const mark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, box );
-				drawFrame.gameWindows?.capture( drawFrame, mark );
+				overWorld( () => frameDraw.simpleMessageBox( drawFrame, box ) );
 			}
 			/*
 			================
@@ -17411,170 +17419,23 @@ Only the original modal policy retires controls outside the question.
 			guildWarHud.reconcile( game?.social );
 			const warDialog = guildWarHud.state(), warInvite = game?.social?.invitation?.war;
 			if ( worldVisible && hud.data() && !warInvite && warDialog.mode === "surrender" ) {
-				questionBox( {
-					caption: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					question: {
-						lines: [
-							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_01" ).replace( "%s", () => warDialog.enemy ),
-							hudCopy( "UIIT_MSG_GUILDWAR_SANCTION_ENDWAR_02" )
-						]
-					},
-					yes: "war-confirm",
-					no: "war-cancel"
-				} );
+				questionBox( surrenderQuestion( hudCopy, warDialog.enemy ) );
 			} else if ( worldVisible && hud.data() && (warDialog.mode !== "closed" || warInvite) ) {
-				const input = !warInvite && warDialog.mode === "input";
-				const terms = warInvite ?? warDialog.terms,
-					width = 350,
-					height = input ? 257 : 222;
-				const x = Math.floor( (w - width) / 2 ), y = Math.floor( (h - height) / 2 );
-				const layout = hud.data()!
-					.windows[warInvite ? "ifguildwaragree" : input ? "ifguildwarrequest" : "ifguildwarconfirm"]!;
-				const at = ( id: number ) => Object.values( layout ).find( n => n.id === id )!;
-				const put = ( id: number, value: string ) => {
-					if ( at( id ) ) authoredText( at( id ), x, y, value );
-				};
-				const unlimited = hudCopy( "UIIT_CTL_GUILDWAR_UNLIMITED" );
-				const choice = ( id: number, value: number ) =>
-					id === 23 ?
-						value === 0 ? unlimited : String( warScoreLimits()[value] ) :
-						value === [ 31, 24, 6 ][id - 24] ?
-						unlimited :
-						String( id === 26 ? value * 10 : value ) + " " +
-						hudCopy( id === 24 ? "PARAM_DAY" : id === 25 ? "UIIT_STT_HOUR" : "UIIT_STT_MINUTE" );
-				const promptMark = prompt();
-				const root = hud.data()!.root.GDR_REQUEST_GUILDWAR!;
-				nativeFrame(
-					{
-						...root,
-						texture: MESSAGE_FRAME_TEXTURE,
-						rect: [ 0, 0, width, height ]
-					},
-					x,
-					y,
-					hudCopy(
-						warInvite ? "UIIT_STT_AGREEMENT_BOX" : input ? "UIIT_STT_INPUT_BOX" : "UIIT_STT_CONFIRM_BOX"
-					),
-					warInvite ? "invite-close" : "war-close"
+				const { root, windows } = hud.data()!;
+				overWorld( () =>
+					drawGuildWarDialog( drawFrame, winDraw, {
+						root: root.GDR_REQUEST_GUILDWAR!,
+						windows,
+						war: warDialog,
+						invite: warInvite,
+						gold: Number( game?.progression?.gold ?? 0 ),
+						edit: ( { node, ox, oy, id, value, maxLength } ) =>
+							partyEdit( node, ox, oy, id, value, maxLength )
+					} )
 				);
-				nativePage( layout, x, y, [ 5, 6, 10, 11, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 40, 55, 56 ] );
-				if ( input ) {
-					for ( const id of [ 10, 29, 30, 31, 32, 56 ] ) {
-						if ( at( id ) ) put( id, hudCopy( at( id ).text ) );
-					}
-					put( 40, String( terms.stake ) );
-					partyEdit( at( 55 ), x, y, "war-name", warDialog.draft.name, 12 );
-					authoredButton( at( 28 ), x, y, "war-money-open", hudCopy( "UIIT_STT_AMOUNT_MONEY" ) );
-					const values = [
-						warDialog.draft.scoreIndex,
-						warDialog.draft.days,
-						warDialog.draft.hours,
-						warDialog.draft.minutes
-					];
-					for ( const [i, value] of values.entries() ) {
-						comboBox(
-							authoredRect( at( 23 + i ), x, y ),
-							"war-combo:" + (23 + i),
-							choice( 23 + i, value ),
-							choice( 23 + i, value )
-						);
-					}
-				} else {
-					for ( const id of [ 11, 27, 28, 29, 30 ] ) put( id, hudCopy( at( id ).text ) );
-					put( 10, hudCopy( at( 10 ).text ).replace( "%s", () => terms.name ) );
-					for ( const id of [ 23, 24, 25, 26 ] ) authoredChrome( at( id ), x, y );
-					put( 31, choice( 23, terms.scoreIndex ) );
-					put( 40, String( terms.stake ) );
-					put(
-						32,
-						terms.period >= WAR_UNLIMITED ?
-							unlimited :
-							[
-								choice( 24, terms.period >>> 10 & 31 ),
-								choice( 25, terms.period >>> 15 & 31 ),
-								choice( 26, (terms.period >>> 20 & 63) / 10 )
-							].join( " " )
-					);
-				}
-				authoredLabeledButton(
-					at( 5 ),
-					x,
-					y,
-					warInvite ? "invite-accept" : "war-confirm",
-					hudCopy( at( 5 ).text ),
-					// 619620 refuses a bad name or stake with its own notices
-					// (guildWarNameRefusal), so only an empty period disables OK.
-					warInvite ? Number( game?.progression?.gold ?? 0 ) < terms.stake : input && terms.period === 0
-				);
-				authoredLabeledButton(
-					at( 6 ),
-					x,
-					y,
-					warInvite ? "invite-refuse" : "war-cancel",
-					hudCopy( at( 6 ).text )
-				);
-				if ( input && warDialog.combo ) {
-					const id = warDialog.combo,
-						count = [ 8, 32, 25, 7 ][id - 23]!,
-						visible = id === 23 ? 8 : 7,
-						first = Math.min( warDialog.comboOffset, count - visible );
-					const r = authoredRect( at( id ), x, y ),
-						list: UiRect = [ r[0], r[1] + 20, r[2], visible * 18 ];
-					rect( list, [ 0, 0, 0, 1 ] );
-					blocks.push( list );
-					for ( let i = 0; i < visible; i++ ) {
-						const value = first + i,
-							cell: UiRect = [ list[0], list[1] + i * 18, list[2] - (count > visible ? 16 : 0), 18 ];
-						quads.push( ...text.quads( choice( id, value ), cell, cell, white ) );
-						controls.push( {
-							id: "war-choice:" + value,
-							label: choice( id, value ),
-							rect: cell,
-							kind: "button"
-						} );
-					}
-					if ( count > visible ) {
-						const scroll = chatScrollbar(
-							"war-combo",
-							[ list[0] + list[2] - 16, list[1] + 16, 16, list[3] - 48 ],
-							count,
-							visible,
-							count - visible - first,
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-					}
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
-			if ( worldVisible && warDialog.result ) {
-				const result = warDialog.result,
-					value = noticeText( hudCopy, { key: result.key, value: 0, arguments: result.names } ) +
-						(result.additionalKey ? "\n" + hudCopy( result.additionalKey ) : "");
-				const box = noticeDialog( w, h, value, value => text.run( value ).width );
-				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_EVENTGUIDE" ) );
-				for ( const [i, line] of box.lines.entries() ) {
-					quads.push(
-						...text.quads( line, [ box.body[0], box.body[1] + i * 23, box.body[2], 23 ], full, white, {
-							hAlign: 1
-						} )
-					);
-				}
-				frameDraw.button( drawFrame, {
-					id: "war-result-close",
-					value: hudCopy( "UIIT_CTL_CONFIRM" ),
-					x: box.confirm[0],
-					y: box.confirm[1],
-					width: box.confirm[2]
-				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
-			}
+			const warResult = warDialog.result;
+			if ( worldVisible && warResult ) overWorld( () => drawGuildWarResult( drawFrame, winDraw, warResult ) );
 			const unionAsk = unionHud.question();
 			if ( worldVisible && unionAsk ) {
 				// 5F7670 asks through a 6888C0 simple message box (both calls,
