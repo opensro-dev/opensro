@@ -43,10 +43,10 @@ import {
 	type PhoneMallPage,
 	type PhoneMallPaint,
 	type PhoneMallPen,
-	type PhoneMallState,
 	type PhoneMallView,
 	TOUCH
 } from "./mall-phone-pen";
+import type { MallShown } from "./mall-view";
 
 // The mall's own controls the reflow borrows art from: its ground, its menu
 // row and the fitting room's; the bag's lattice and that lattice's outline;
@@ -108,7 +108,7 @@ function moved( [x, y, width, height]: UiRect, left: number, top: number ): UiRe
 inBasket
 ================
 */
-function inBasket( { categories, category }: PhoneMallState ) {
+function inBasket( { categories, category }: MallShown ) {
 	return categories[category]?.key === "basket";
 }
 

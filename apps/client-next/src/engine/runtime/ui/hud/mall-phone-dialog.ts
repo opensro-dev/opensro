@@ -11,26 +11,14 @@ below its balances and keeps its answers at the bottom of the screen.
 */
 import type { MallOffer, MallState } from "@/engine/contracts/item-mall";
 import type { UiRect } from "@/engine/contracts/ui";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { mallTitle } from "@/engine/foundation/ui/commerce-tooltip";
-import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
 import { mallCurrencyRows, mallPurchaseOutcomeText, mallQuestionLayout } from "@/engine/foundation/ui/item-mall-layout";
-import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import { MESSAGE_FRAME, MESSAGE_TILE, partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
-import {
-	GAP,
-	halves,
-	MARGIN,
-	type PhoneMallPage,
-	type PhoneMallPen,
-	type PhoneMallState,
-	TOUCH
-} from "./mall-phone-pen";
+import { partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
+import { GAP, halves, MARGIN, type PhoneMallPage, type PhoneMallPen, TOUCH } from "./mall-phone-pen";
+import { drawMessageRing, drawMessageTile, type MallShown } from "./mall-view";
 
 // The box: below the balances, its first line this far in.
 const BOX_TOP = 80, TITLE_Y = 88, LINE_HEIGHT = 32;
-const TILE = nativeImage( MESSAGE_TILE );
-const RING = frameParts().map( part => nativeImage( MESSAGE_FRAME + part + ".ddj" ) );
 // The rows of each question, from its title.
 const LINE_2 = 36, LINE_3 = 72;
 const POINT_FIELD_Y = 76, POINT_ANSWER_Y = 124;
@@ -67,11 +55,10 @@ drawBox
 ================
 */
 function drawBox( { frame }: PhoneMallPen ) {
-	const { quads, resources, full } = frame;
 	const box: UiRect = [ MARGIN, BOX_TOP, frame.w - MARGIN * 2, frame.h - BOX_TOP - MARGIN ];
 	frame.paths.push( ...partyProposalAssets() );
-	quads.push( ...normalTile( box, TILE, resources.size( TILE ), full ) );
-	quads.push( ...frameRing( box, RING, RING.map( path => resources.size( path ) ), full ) );
+	drawMessageTile( frame, box );
+	drawMessageRing( frame, box );
 }
 
 /*
@@ -173,7 +160,7 @@ drawQuestion
 function drawQuestion(
 	pen: PhoneMallPen,
 	page: PhoneMallPage,
-	{ kind, offers }: NonNullable<PhoneMallState["question"]>
+	{ kind, offers }: NonNullable<MallShown["question"]>
 ) {
 	const { copy } = pen, { state, busy, game } = page, quote = mallQuestionLayout( kind, offers.length );
 	const only = offers.length === 1 ? offers[0]! : null;
