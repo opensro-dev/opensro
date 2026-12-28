@@ -28,6 +28,57 @@ export const MALL_PAGE_SIZE_LIMIT = 10;
 // its own window over the mall, so no goods card beneath shows through
 // its frame's gaps (owner, 2026-12-12).
 export const MALL_SILK_BACKDROP = [ 0, 0, 0, 1 ] as const;
+// The phone mall's goods page, port-only: below the action row stand the
+// search field, the tabs, the product cards and the pager.
+const COMPACT_MALL_MARGIN = 8;
+const COMPACT_MALL_BROWSE_TOP = 124;
+const COMPACT_MALL_SEARCH_HEIGHT = 36;
+const COMPACT_MALL_TAB_PITCH = 28;
+const COMPACT_MALL_TAB_WIDTH = 140;
+// The least a tab's caption needs, taken only where height is short.
+const COMPACT_MALL_TAB_WIDTH_SHORT = 100;
+const COMPACT_MALL_CARD_WIDTH = 240;
+const COMPACT_MALL_CARD_PITCH = 112;
+// A card's drawn part: its pitch less the gap under it.
+const COMPACT_MALL_CARD_HEIGHT = 104;
+const COMPACT_MALL_PAGER_HEIGHT = 40;
+const COMPACT_MALL_CARDS = 6;
+
+/*
+================
+compactMallShopLayout
+
+Port-only: where the phone mall's goods page puts its parts; the search
+field (#3257) stands above the tabs while a category is open. Where a card
+would reach into the pager (a phone on its side under a browser bar), the
+tabs narrow first; if that is not enough the search field gives up its row,
+but never while it is in use.
+================
+*/
+export function compactMallShopLayout( options: {
+	width: number;
+	height: number;
+	tabs: number;
+	searchable: boolean;
+	searching: boolean;
+} ) {
+	const contentWidth = options.width - COMPACT_MALL_MARGIN * 2;
+	const pagerTop = options.height - COMPACT_MALL_PAGER_HEIGHT - COMPACT_MALL_MARGIN;
+	const place = ( tabWidth: number, search: boolean ) => {
+		const tabColumns = Math.max( 1, Math.floor( contentWidth / tabWidth ) );
+		const browsingTop = COMPACT_MALL_BROWSE_TOP + (search ? COMPACT_MALL_SEARCH_HEIGHT : 0);
+		const productTop = browsingTop + Math.ceil( options.tabs / tabColumns ) * COMPACT_MALL_TAB_PITCH;
+		return { search, tabColumns, browsingTop, productTop };
+	};
+	const fits = ( at: { productTop: number; } ) => at.productTop + COMPACT_MALL_CARD_HEIGHT <= pagerTop;
+	let at = place( COMPACT_MALL_TAB_WIDTH, options.searchable );
+	if ( !fits( at ) ) at = place( COMPACT_MALL_TAB_WIDTH_SHORT, options.searchable );
+	if ( !fits( at ) && !options.searching ) at = place( COMPACT_MALL_TAB_WIDTH_SHORT, false );
+	const columns = Math.max( 1, Math.min( 2, Math.floor( contentWidth / COMPACT_MALL_CARD_WIDTH ) ) );
+	const rows = Math.max( 1, Math.floor( (pagerTop - at.productTop) / COMPACT_MALL_CARD_PITCH ) );
+	return { ...at, columns, pageSize: Math.min( COMPACT_MALL_CARDS, columns * rows ) };
+}
+
 /*
 ================
 compactMallBagLayout

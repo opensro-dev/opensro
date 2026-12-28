@@ -170,6 +170,7 @@ import { drawMallSilkPage } from "./hud/mall-silk-page";
 import {
 	mallControl,
 	compactMallBagLayout,
+	compactMallShopLayout,
 	mallBadgeMark,
 	mallDescription,
 	mallMenuControl,
@@ -16350,16 +16351,15 @@ Only the original modal policy retires controls outside the question.
 					// combine its background with a purchase dialog's fitting bounds.
 					const margin = 8, touch = 40, gap = 4, cardHeight = 112, tabPitch = 28;
 					const contentWidth = w - margin * 2;
-					const columns = Math.max( 1, Math.min( 2, Math.floor( contentWidth / 240 ) ) );
-					const tabColumns = Math.max( 1, Math.floor( contentWidth / 140 ) );
-					const tabRows = Math.ceil( state.tabs.length / tabColumns );
-					// Port-only (#3257): the later rail's search row takes
-					// 36 pixels above the tabs while browsing a category.
-					const searchTop = state.compactView === "shop" && state.category >= 0 && state.categoriesLater;
-					const browsingTop = 124 + (searchTop ? 36 : 0);
-					const productTop = browsingTop + tabRows * tabPitch;
-					const visibleRows = Math.max( 1, Math.floor( (h - touch - margin - productTop) / cardHeight ) );
-					itemMall.setPageSize( Math.min( 6, columns * visibleRows ) );
+					const shop = compactMallShopLayout( {
+						width: w,
+						height: h,
+						tabs: state.tabs.length,
+						searchable: state.compactView === "shop" && state.category >= 0 && state.categoriesLater,
+						searching: focus === "item-mall-search" || state.search !== ""
+					} );
+					const { columns, tabColumns, browsingTop, productTop } = shop;
+					itemMall.setPageSize( shop.pageSize );
 					state = itemMall.read( game.itemMall );
 					const busy = !!game.inventoryPending || state.batchPending;
 					/*
@@ -16674,7 +16674,7 @@ Only the original modal policy retires controls outside the question.
 								touch
 							], !state.worn.length || busy );
 						} else {
-							if ( searchTop ) {
+							if ( shop.search ) {
 								rect( [ margin, 124, contentWidth, 32 ], [ .02, .025, .03, 1 ] );
 								if ( !state.search ) mallText( "Search", [ margin + 4, 132, contentWidth - 8, 16 ] );
 								// Never locked: its edits are local state, and a locked

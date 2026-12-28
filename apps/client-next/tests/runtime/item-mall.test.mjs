@@ -17,6 +17,7 @@ const {
 	mallPageLayout,
 	mallPageNumberPresentation,
 	compactMallBagLayout,
+	compactMallShopLayout,
 	mallQuestionLayout,
 	mallCategories,
 	mallCategoriesLater,
@@ -865,4 +866,26 @@ test("a starter Monkey in the basket cannot spend the renewal's earned balance t
 	mall.askBatch( "basket", state );
 	assert.equal( mall.questionReady( state ), false );
 	assert.equal( mall.questionReady( { ...state, earnedSilk: 150 } ), true );
+});
+
+test("the phone mall keeps its cards off the pager on short screens", () => {
+	const page = ( width, height, searching = false ) =>
+		compactMallShopLayout( { width, height, tabs: 5, searchable: true, searching } );
+	// Room for all: the search field and the wide tabs stay as they were.
+	assert.deepEqual( page( 375, 667 ), {
+		search: true,
+		tabColumns: 2,
+		browsingTop: 160,
+		productTop: 244,
+		columns: 1,
+		pageSize: 3
+	} );
+	// Narrower tabs are enough on a wide, short screen.
+	assert.deepEqual( [ page( 667, 345 ).search, page( 667, 345 ).tabColumns ], [ true, 6 ] );
+	// The search row goes only when it must, and never under a search.
+	assert.equal( page( 667, 331 ).search, false );
+	assert.equal( page( 667, 331, true ).search, true );
+	for ( const [width, height] of [ [ 320, 568 ], [ 375, 375 ], [ 375, 667 ], [ 667, 375 ], [ 667, 331 ] ] ) {
+		assert.ok( page( width, height ).productTop + 104 <= height - 48, `${width}x${height}` );
+	}
 });
