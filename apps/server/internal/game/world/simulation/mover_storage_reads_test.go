@@ -6,7 +6,8 @@ mover_storage_reads_test.go - the visibility reads agree with lookup
 has and livePoseAt answer what lookup and lookup().LivePoseAt would, for
 every row the storage can hold: pending, spawning, live segments before,
 during and after flight, with and without a ground resolver, and across
-the transitions that turn one kind of row into another or remove it.
+the transitions that turn one kind of row into another or remove it. The
+squads (squad) hold exactly the rows whose target they name.
 
 ===========================================================================
 */
@@ -14,6 +15,7 @@ package simulation
 
 import (
 	"math/rand"
+	"slices"
 	"testing"
 
 	"opensro.online/server/internal/game/world/monster"
@@ -254,5 +256,71 @@ func TestMoverStorageScheduleMatchesLookup(t *testing.T) {
 	}
 	if !sawPending || !sawLive {
 		t.Fatalf("the walk never stored both kinds of row (pending %v, live %v)", sawPending, sawLive)
+	}
+}
+
+// squadsTestTargets is how many targets the rows of the squad test share.
+const squadsTestTargets = 4
+
+/*
+================
+squadsTestRow
+
+A readsTestRow that half the time has taken a target, and sometimes lost it
+again.
+================
+*/
+func squadsTestRow(r *rand.Rand) monster.MoverState {
+	row := readsTestRow(r)
+	if r.Intn(2) == 0 {
+		return row
+	}
+	mustMoverTransition(&row, monster.MoverEventRetaliationArmed, uint32(1+r.Intn(squadsTestTargets)))
+	if r.Intn(4) == 0 {
+		mustMoverTransition(&row, monster.MoverEventTargetLost, 0)
+	}
+	return row
+}
+
+/*
+================
+TestMoverStorageSquadsMatchTheRows
+
+Over a walk of rows that take, change, lose and carry away their targets,
+every target's squad is what a scan of all the rows finds.
+================
+*/
+func TestMoverStorageSquadsMatchTheRows(t *testing.T) {
+	r := rand.New(rand.NewSource(4587))
+	s := newMoverStorage(nil)
+	largest := 0
+	for step := 0; step < 4000; step++ {
+		gid := uint32(1 + r.Intn(64))
+		if r.Intn(5) == 0 {
+			s.remove(gid)
+		} else {
+			s.set(gid, squadsTestRow(r))
+		}
+		want := map[uint32][]uint32{}
+		for gid, row := range s.values() {
+			if target := row.TargetGID(); target != 0 {
+				want[target] = append(want[target], gid)
+			}
+		}
+		if len(s.hunters) != len(want) {
+			t.Fatalf("step %d: %d squads stand, the rows make %d", step, len(s.hunters), len(want))
+		}
+		for target := uint32(0); target <= squadsTestTargets+1; target++ {
+			got, scan := slices.Clone(s.squad(target)), want[target]
+			slices.Sort(got)
+			slices.Sort(scan)
+			if !slices.Equal(got, scan) {
+				t.Fatalf("step %d target %d: squad %v, the rows say %v", step, target, got, scan)
+			}
+			largest = max(largest, len(got))
+		}
+	}
+	if largest < squadsTestTargets {
+		t.Fatalf("the largest squad held %d rows: the walk proved little", largest)
 	}
 }

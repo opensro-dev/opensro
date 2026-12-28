@@ -13,6 +13,7 @@ import (
 	"math"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
+	"slices"
 	"sort"
 	"unique"
 )
@@ -175,6 +176,11 @@ type moverStorage struct {
 	// (mover_block_index.go).
 	blocks moverBlockIndex
 
+	// hunters lists, per target, the rows that hold it (TargetGID), in no
+	// order: a target's squad. setRow and remove, the only writers of a
+	// row's target, keep it (noteTarget).
+	hunters map[uint32][]uint32
+
 	// rosterJournal lists the gids whose row arrived or left since the
 	// statics last read it (takeRosterJournal); past
 	// maxRosterJournal entries only rosterOverflow is kept.
@@ -272,7 +278,8 @@ setRow
 
 The write set and setAt share once the row's slot is known: bump
 the commit generation, maintain the interest index against the
-bounds the value moves, and fold the value into the slot's record.
+bounds the value moves and the squads against its target, and fold
+the value into the slot's record.
 ================
 */
 func (s *moverStorage) setRow(slot uint32, gid uint32, row monster.MoverState, exists bool) {
@@ -280,6 +287,7 @@ func (s *moverStorage) setRow(slot uint32, gid uint32, row monster.MoverState, e
 	old := s.slots[slot].rec
 	s.spatial.move(gid, old.interestBounds(), moverInterestBoundsFor(row), exists)
 	s.reach.move(gid, old.interestBoundsSized(moverReachCellSize), moverInterestBoundsSized(row, moverReachCellSize), exists)
+	s.noteTarget(gid, old.target(), row.TargetGID())
 	if p, ok := row.PendingSnapshot(); ok {
 		if old.pending != nil {
 			old.pending.set(p)
@@ -297,6 +305,64 @@ func (s *moverStorage) setRow(slot uint32, gid uint32, row monster.MoverState, e
 	live := new(monster.MoverState)
 	*live = row
 	s.slots[slot].rec = moverRecord{live: live}
+}
+
+/*
+================
+moverRecord.target
+
+The target the row holds; a pending row holds none (PendingSnapshot).
+================
+*/
+func (r moverRecord) target() uint32 {
+	if r.live == nil {
+		return 0
+	}
+	return r.live.TargetGID()
+}
+
+/*
+================
+moverStorage.noteTarget
+
+Moves gid from the squad of the target it held to that of the one it holds.
+================
+*/
+func (s *moverStorage) noteTarget(gid, held, holds uint32) {
+	if held == holds {
+		return
+	}
+	if squad := s.hunters[held]; held != 0 {
+		if at := slices.Index(squad, gid); at >= 0 {
+			squad = slices.Delete(squad, at, at+1)
+		}
+		s.hunters[held] = squad
+		if len(squad) == 0 {
+			delete(s.hunters, held)
+		}
+	}
+	if holds == 0 {
+		return
+	}
+	if s.hunters == nil {
+		s.hunters = make(map[uint32][]uint32)
+	}
+	s.hunters[holds] = append(s.hunters[holds], gid)
+}
+
+/*
+================
+moverStorage.squad
+
+The rows that hold target, in no order. Shared: read it under the state lock
+and do not keep it.
+================
+*/
+func (s *moverStorage) squad(target uint32) []uint32 {
+	if s == nil {
+		return nil
+	}
+	return s.hunters[target]
 }
 
 /*
@@ -815,6 +881,7 @@ func (s *moverStorage) remove(gid uint32) {
 	s.noteRoster(gid)
 	s.spatial.remove(gid, s.slots[slot].rec.interestBounds())
 	s.reach.remove(gid, s.slots[slot].rec.interestBoundsSized(moverReachCellSize))
+	s.noteTarget(gid, s.slots[slot].rec.target(), 0)
 	last := uint32(len(s.slots) - 1)
 	if slot != last {
 		s.slots[slot] = s.slots[last]
