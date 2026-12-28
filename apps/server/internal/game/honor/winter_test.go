@@ -64,11 +64,11 @@ func TestWinterRefusedCreditPreservesProgress(t *testing.T) {
 	}
 	c.DeletePending = false
 	r, err := h.engine.SettleWinterExchange(c, 1, winterBatch(6))
-	if err != nil || r.Granted != 1 || c.WinterHonorGifts != 10 {
+	if err != nil || r.Granted != 1 || !r.Capped || c.WinterHonorGifts != 10 {
 		t.Fatalf("retry: %+v %v", r, err)
 	}
 	r, err = h.engine.SettleWinterExchange(c, 1, winterBatch(5))
-	if err != nil || r.Granted != 0 || c.WinterHonorGifts != 15 {
+	if err != nil || r.Granted != 0 || !r.Capped || c.WinterHonorGifts != 15 {
 		t.Fatalf("configured cap: %+v %v", r, err)
 	}
 }

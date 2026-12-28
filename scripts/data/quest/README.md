@@ -135,6 +135,10 @@ same reader as `sql-rewards-source.json`. The rows are the v1.188 shard's, not
 ISRO-R's: the two shards' Forgotten World reward weapons differ. Every input
 is pinned by its sha256.
 
+The client build reads the same rows (`buildQuestDataAsset.mjs`): a quest whose
+player picks the reward ships its choices from here or from
+`sql-rewards-source.json`, and the server refuses a claim without a pick.
+
 `generate_forgotten_world_quests.py` compiles the snapshot into
 `apps/server/internal/game/quest/.generated/forgotten_world_quests.json`.
 Every quest it does not project, and why, goes to
