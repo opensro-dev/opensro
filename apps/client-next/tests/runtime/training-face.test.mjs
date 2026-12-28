@@ -50,7 +50,7 @@ test("a mastery's face asks for the next rank at that rank's price", () => {
 test("a mastery without a price or a level says nothing about one", () => {
 	assert.equal( mastery( 6 ).words, null );
 	assert.equal( mastery( undefined ).words, null );
-	assert.equal( mastery( 6 ).description, "[ABOUT]" );
+	assert.equal( mastery( 6 ).description(), "[ABOUT]" );
 });
 
 test("a skill's first rank is learned and every later one reinforced", () => {
@@ -62,7 +62,30 @@ test("a skill's first rank is learned and every later one reinforced", () => {
 			( symbol, fallback ) => symbol ?? fallback,
 			icon => icon ?? null
 		);
-	const face = read( 1 ), words = { name: "SN", next: "UIIT_STT_SKILL_LEARN", nextLevel: 1, cost: 9 };
-	assert.deepEqual( face, { kind: "skill", description: "STUDY", icon: "a.ddj", words } );
+	const { description, ...face } = read( 1 ),
+		words = { name: "SN", next: "UIIT_STT_SKILL_LEARN", nextLevel: 1, cost: 9 };
+	assert.deepEqual( face, { kind: "skill", icon: "a.ddj", words } );
+	assert.equal( description(), "STUDY" );
 	assert.equal( read( 2 ).words?.next, "UIIT_STT_SKILL_REINFORCEMENT_MSG" );
+});
+
+test("a skill's text is searched only when the box shows it", () => {
+	let searches = 0;
+	const data = hudData();
+	const { skills } = data.skillUi;
+	Object.defineProperty( data.skillUi, "skills", {
+		get: () => {
+			searches++;
+			return skills;
+		}
+	} );
+	const face = skillFace(
+		/** @type {Parameters<typeof skillFace>[0]} */ (/** @type {unknown} */ ({ id: 3, level: 2, name: "Slash" })),
+		data,
+		( symbol, fallback ) => symbol ?? fallback,
+		() => null
+	);
+	assert.equal( searches, 0 );
+	assert.equal( face.description(), "STUDY" );
+	assert.equal( searches, 1 );
 });

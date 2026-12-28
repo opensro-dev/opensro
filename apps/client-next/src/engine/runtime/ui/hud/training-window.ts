@@ -68,14 +68,16 @@ interface TrainingWords {
 	readonly nextLevel: number;
 	readonly cost: number;
 }
+// description is read only when it is drawn: a skill's text is a search of the
+// whole skill list, and the rank picker takes its place.
 export type TrainingFace =
 	| {
 		readonly kind: "skill";
-		readonly description: string;
+		readonly description: () => string;
 		readonly icon: string | null;
 		readonly words: TrainingWords | null;
 	}
-	| { readonly kind: "mastery"; readonly description: string; readonly words: TrainingWords | null; };
+	| { readonly kind: "mastery"; readonly description: () => string; readonly words: TrainingWords | null; };
 
 /*
 ================
@@ -289,7 +291,7 @@ function drawDescription( frame: UiAuthoredFrame, view: TrainingView, ox: number
 	const node = view.page.GDR_SKLPB_DESCRIPTION!, clip = authoredRect( node, ox, oy ), [x, y, w, h] = clip;
 	const style = { fontIndex: node.fontIndex, hAlign: node.hAlign };
 	frame.quads.push(
-		...frame.text.box( view.face.description, [ x, y, w - DESCRIPTION_EDGE, h ], clip, node.color, style )
+		...frame.text.box( view.face.description(), [ x, y, w - DESCRIPTION_EDGE, h ], clip, node.color, style )
 	);
 }
 

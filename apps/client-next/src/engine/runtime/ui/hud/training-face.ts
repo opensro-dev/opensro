@@ -27,10 +27,10 @@ export function skillFace(
 	localized: ( symbol: string | undefined, fallback: string ) => string,
 	iconPath: ( icon: string | undefined ) => string | null
 ): TrainingFace {
-	if ( !row ) return { kind: "skill", description: "", icon: null, words: null };
+	if ( !row ) return { kind: "skill", description: () => "", icon: null, words: null };
 	return {
 		kind: "skill",
-		description: localized( data.skillUi.skills.find( s => s.id === row.id )?.study, "" ),
+		description: () => localized( data.skillUi.skills.find( s => s.id === row.id )?.study, "" ),
 		icon: iconPath( row.icon ),
 		words: {
 			name: localized( row.nameSymbol, row.name ),
@@ -55,12 +55,12 @@ export function masteryFace(
 	copy: ( key: string ) => string
 ): TrainingFace {
 	const record = data.tooltipMasteries.get( id );
-	if ( !record ) return { kind: "mastery", description: "", words: null };
+	if ( !record ) return { kind: "mastery", description: () => "", words: null };
 	const level = game?.progression?.masteries.find( m => m.id === record.id )?.level;
 	const next = level === undefined ? null : masteryPractice( level, data.masteryCosts );
 	return {
 		kind: "mastery",
-		description: copy( record.description ),
+		description: () => copy( record.description ),
 		words: next && {
 			name: copy( record.name ),
 			next: "UIIT_STT_SKILL_LEARN",
