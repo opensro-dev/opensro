@@ -16,76 +16,37 @@ either window's.
 */
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { MallSilkHistoryState, MallSilkList } from "@/engine/contracts/item-mall";
-import {
-	authoredPaintOrder,
-	authoredRect,
-	type AuthoredControl,
-	type AuthoredLayout
-} from "@/engine/foundation/ui/authored-layout";
+import { type AuthoredLayout, authoredPaintOrder, authoredRect } from "@/engine/foundation/ui/authored-layout";
 import {
 	mallControl,
 	mallSilkHistoryDate,
 	mallSilkPageNode,
 	mallSilkPeriodTexts
 } from "@/engine/foundation/ui/item-mall-layout";
-import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredFormPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 type Color = UiQuad["color"];
 
-const TITLE_ID = 40;
-const CLOSE_INSET_X = 12;
-const CLOSE_INSET_Y = 4;
-const SILK_NUMBER_ID = 30;
-const SILK_CHARGE_ID = 31;
-const SILK_DATE_ID = 32;
-const SILK_STATUS_ID = 36;
-const SILK_TOTAL_ID = 26;
-const SILK_INQUIRE_ID = 28;
-const SILK_PERIOD_ID = 70;
-const ROWS_Y = 189;
-const ROW_STEP = 23;
-const ROW_BARS = 14;
-const PERIOD_STEP = 18;
-const EMPTY_COLOR: Color = [ 0, 0, 0, 1 ];
-const SELECTED_COLOR: Color = [ .2, .25, .3, 1 ];
-
-/*
-================
-MallSilkPagePaint
-
-The coordinator drawing steps this page borrows: authored text, chrome and
-buttons, the close control, the combo box and a fill.
-================
-*/
-export interface MallSilkPagePaint {
-	authoredChrome( node: AuthoredControl, ox: number, oy: number ): void;
-	authoredText(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		value: string,
-		clipToControl?: boolean | "clip",
-		fontStyle?: number
-	): void;
-	authoredLabeledButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		caption: string,
-		disabled?: boolean
-	): void;
-	comboBox( r: UiRect, id: string, label: string, value: string, disabled?: boolean ): void;
-	closeButton( x: number, y: number, id: CloseControlId ): void;
-	rect( r: UiRect, color: Color ): void;
-}
+// The page's controls in the classic shop layout.
+const TITLE_ID = 40, NUMBER_ID = 30, CHARGE_ID = 31, DATE_ID = 32;
+const STATUS_ID = 36, TOTAL_ID = 26, INQUIRE_ID = 28, PERIOD_ID = 70;
+// The close button's place, from the title's top right corner.
+const CLOSE_INSET_X = 12, CLOSE_INSET_Y = 4;
+// The layout authors fourteen row bars (80..93 at y=189, step 23) under the
+// number, silk and date columns.
+const ROWS_Y = 189, ROW_STEP = 23, ROW_BARS = 14, ROW_HEIGHT = 24;
+const NUMBER_COLUMN = [ 24, 50 ] as const, CHARGE_COLUMN = [ 74, 146 ] as const, DATE_COLUMN = [ 220, 154 ] as const;
+const CENTRED = { hAlign: 1, vAlign: 1 } as const;
+// The open period list: its row height and the room beside its text.
+const PERIOD_STEP = 18, PERIOD_INSET = 4;
+const LIST_FILL: Color = [ 0, 0, 0, 1 ], SELECTED_FILL: Color = [ .2, .25, .3, 1 ];
 
 /*
 ================
 MallSilkPageView
 
-One frame of the page: the shop layout and its origin, the silk list state,
-the history the worker published and the text lookup.
+One frame of the page: the shop layout and its origin (sx, sy), the silk list
+state, the history the worker published and whether a bag change is pending.
 ================
 */
 export interface MallSilkPageView {
@@ -97,113 +58,93 @@ export interface MallSilkPageView {
 	readonly comboOpen: boolean;
 	readonly history: MallSilkHistoryState | undefined;
 	readonly inventoryPending: boolean;
-	readonly copy: ( key: string ) => string;
 }
 
 /*
 ================
-drawMallSilkPageShell
+statusKey
 
-The list's statics, the recorded rows, the inquiry button and the open
-period combo. (sx, sy) is the shop layout's origin.
+What the page says in place of rows: waiting, none recorded, or nothing.
 ================
 */
-function drawMallSilkPageShell( frame: UiAuthoredFrame, paint: MallSilkPagePaint, view: MallSilkPageView ) {
-	const { shop, sx, sy, copy } = view;
+function statusKey( shown: MallSilkHistoryState | undefined ) {
+	if ( shown?.pending ) return "UIIT_MSG_SILK_INQUIRY_WAIT";
+	return shown?.rows.length === 0 ? "UIIT_MSG_SILK_INQUIRY_NOT_INQUIRY" : null;
+}
+
+/*
+================
+drawStatics
+
+The page's own chrome with the list's title, the column captions, the status
+and the total.
+================
+*/
+function drawStatics(
+	frame: UiAuthoredFrame,
+	draw: AuthoredFormPaint,
+	{ shop, sx: ox, sy: oy, list }: MallSilkPageView,
+	shown: MallSilkHistoryState | undefined
+) {
+	const { copy } = frame, title = mallControl( shop, TITLE_ID ), status = statusKey( shown );
 	for ( const node of authoredPaintOrder( shop ) ) {
-		if ( mallSilkPageNode( node ) ) paint.authoredChrome( node, sx, sy );
+		if ( mallSilkPageNode( node ) ) draw.authoredChrome( frame, { node, ox, oy } );
 	}
-	const title = authoredRect( mallControl( shop, TITLE_ID ), sx, sy );
-	const shown = view.history?.period === view.period && view.history?.list === view.list ?
-		view.history :
-		undefined;
-	paint.authoredChrome(
-		{
-			...mallControl( shop, TITLE_ID ),
-			text: view.list === "receive" ?
-				"UIIT_STT_SILKMALL_RECEIVE_LIST" :
-				"UIIT_STT_SILK_INQUIRY_MONTH_SILK"
-		},
-		sx,
-		sy
-	);
-	paint.closeButton( title[0] + title[2] - CLOSE_INSET_X, title[1] + CLOSE_INSET_Y, "item-mall-silk-close" );
-	paint.authoredText( mallControl( shop, SILK_NUMBER_ID ), sx, sy, copy( "UIIT_STT_SILK_INQUIRY_NUMBER" ) );
-	paint.authoredText( mallControl( shop, SILK_CHARGE_ID ), sx, sy, copy( "UIIT_STT_SILK_INQUIRY_CHARGE_SILK" ) );
-	paint.authoredText( mallControl( shop, SILK_DATE_ID ), sx, sy, copy( "UIIT_STT_SILK_INQUIRY_DATE" ) );
-	paint.authoredText(
-		mallControl( shop, SILK_STATUS_ID ),
-		sx,
-		sy,
-		shown?.pending ?
-			copy( "UIIT_MSG_SILK_INQUIRY_WAIT" ) :
-			shown && shown.rows.length === 0 ?
-			copy( "UIIT_MSG_SILK_INQUIRY_NOT_INQUIRY" ) :
-			""
-	);
-	paint.authoredText(
-		mallControl( shop, SILK_TOTAL_ID ),
-		sx,
-		sy,
-		shown ? `${shown.total}${copy( "UIIT_STT_ROLL_OF_CLOTH" )}` : ""
-	);
-	if ( shown ) {
-		// The layout authors fourteen row bars (80..93 at y=189, step 23); the newest recorded uses fill them in order.
-		for ( let index = 0; index < Math.min( shown.rows.length, ROW_BARS ); index++ ) {
-			const row = shown.rows[index]!, y = sy + ROWS_Y + index * ROW_STEP;
-			frame.quads.push(
-				...frame.text.quads( String( index + 1 ), [ sx + 24, y, 50, 24 ], frame.full, frame.white, {
-					hAlign: 1,
-					vAlign: 1
-				} ),
-				...frame.text.quads( String( row.charged ), [ sx + 74, y, 146, 24 ], frame.full, frame.white, {
-					hAlign: 1,
-					vAlign: 1
-				} ),
-				...frame.text.quads( mallSilkHistoryDate( row.at ), [ sx + 220, y, 154, 24 ], frame.full, frame.white, {
-					hAlign: 1,
-					vAlign: 1
-				} )
-			);
+	const text = list === "receive" ? "UIIT_STT_SILKMALL_RECEIVE_LIST" : "UIIT_STT_SILK_INQUIRY_MONTH_SILK";
+	draw.authoredChrome( frame, { node: { ...title, text }, ox, oy } );
+	const [x, y, width] = authoredRect( title, ox, oy );
+	draw.closeButton( frame, x + width - CLOSE_INSET_X, y + CLOSE_INSET_Y, "item-mall-silk-close" );
+	const lines = [
+		[ NUMBER_ID, copy( "UIIT_STT_SILK_INQUIRY_NUMBER" ) ],
+		[ CHARGE_ID, copy( "UIIT_STT_SILK_INQUIRY_CHARGE_SILK" ) ],
+		[ DATE_ID, copy( "UIIT_STT_SILK_INQUIRY_DATE" ) ],
+		[ STATUS_ID, status ? copy( status ) : "" ],
+		[ TOTAL_ID, shown ? shown.total + copy( "UIIT_STT_ROLL_OF_CLOTH" ) : "" ]
+	] as const;
+	for ( const [id, value] of lines ) draw.authoredText( frame, { node: mallControl( shop, id ), ox, oy, value } );
+}
+
+/*
+================
+drawRows
+
+The newest recorded uses fill the row bars in order.
+================
+*/
+function drawRows( frame: UiAuthoredFrame, { sx, sy }: MallSilkPageView, rows: MallSilkHistoryState["rows"] ) {
+	const { text, quads, full, white } = frame;
+	for ( const [index, row] of rows.slice( 0, ROW_BARS ).entries() ) {
+		const cells = [
+			[ String( index + 1 ), NUMBER_COLUMN ],
+			[ String( row.charged ), CHARGE_COLUMN ],
+			[ mallSilkHistoryDate( row.at ), DATE_COLUMN ]
+		] as const;
+		for ( const [value, [left, width]] of cells ) {
+			const r: UiRect = [ sx + left, sy + ROWS_Y + index * ROW_STEP, width, ROW_HEIGHT ];
+			quads.push( ...text.quads( value, r, full, white, CENTRED ) );
 		}
 	}
-	paint.authoredLabeledButton(
-		mallControl( shop, SILK_INQUIRE_ID ),
-		sx,
-		sy,
-		"item-mall-silk-inquire",
-		copy( "UIIT_CTL_SILK_INQUIRY" ),
-		!!shown?.pending || view.inventoryPending
-	);
-	const combo = authoredRect( mallControl( shop, SILK_PERIOD_ID ), sx, sy );
-	paint.comboBox(
-		combo,
-		"item-mall-silk-combo",
-		copy( "UIIT_STT_SILK_INQUIRY_PERIOD" ),
-		copy( mallSilkPeriodTexts[view.period]! )
-	);
-	if ( !view.comboOpen ) return;
-	const list: UiRect = [ combo[0], combo[1] + combo[3], combo[2], mallSilkPeriodTexts.length * PERIOD_STEP ];
-	paint.rect( list, EMPTY_COLOR );
+}
+
+/*
+================
+drawPeriodList
+
+The open period combo's list, below its box.
+================
+*/
+function drawPeriodList( frame: UiAuthoredFrame, draw: AuthoredFormPaint, box: UiRect, period: number ) {
+	const [x, top, width] = [ box[0], box[1] + box[3], box[2] ];
+	const list: UiRect = [ x, top, width, mallSilkPeriodTexts.length * PERIOD_STEP ];
+	draw.rect( frame, { r: list, color: LIST_FILL } );
 	frame.blocks.push( list );
-	for ( let index = 0; index < mallSilkPeriodTexts.length; index++ ) {
-		const cell: UiRect = [ list[0], list[1] + index * PERIOD_STEP, list[2], PERIOD_STEP ];
-		if ( index === view.period ) paint.rect( cell, SELECTED_COLOR );
-		frame.quads.push(
-			...frame.text.quads(
-				copy( mallSilkPeriodTexts[index]! ),
-				[ cell[0] + 4, cell[1], cell[2] - 8, cell[3] ],
-				cell,
-				frame.white
-			)
-		);
-		frame.controls.push( {
-			id: "item-mall-silk-period:" + index,
-			label: copy( mallSilkPeriodTexts[index]! ),
-			rect: cell,
-			kind: "button",
-			selected: index === view.period
-		} );
+	for ( const [index, key] of mallSilkPeriodTexts.entries() ) {
+		const rect: UiRect = [ x, top + index * PERIOD_STEP, width, PERIOD_STEP ], label = frame.copy( key );
+		const line: UiRect = [ x + PERIOD_INSET, rect[1], width - PERIOD_INSET * 2, PERIOD_STEP ];
+		const selected = index === period;
+		if ( selected ) draw.rect( frame, { r: rect, color: SELECTED_FILL } );
+		frame.quads.push( ...frame.text.quads( label, line, rect, frame.white ) );
+		frame.controls.push( { id: "item-mall-silk-period:" + index, label, rect, kind: "button", selected } );
 	}
 }
 
@@ -211,9 +152,28 @@ function drawMallSilkPageShell( frame: UiAuthoredFrame, paint: MallSilkPagePaint
 ================
 drawMallSilkPage
 
-Both mall windows' silk list page, drawn at (sx, sy).
+A history of another list or period than the selected one is not shown.
 ================
 */
-export function drawMallSilkPage( frame: UiAuthoredFrame, paint: MallSilkPagePaint, view: MallSilkPageView ) {
-	drawMallSilkPageShell( frame, paint, view );
+export function drawMallSilkPage( frame: UiAuthoredFrame, draw: AuthoredFormPaint, view: MallSilkPageView ) {
+	const { shop, sx: ox, sy: oy, history, period } = view, { copy } = frame;
+	const shown = history?.period === period && history.list === view.list ? history : undefined;
+	drawStatics( frame, draw, view, shown );
+	if ( shown ) drawRows( frame, view, shown.rows );
+	draw.authoredLabeledButton( frame, {
+		node: mallControl( shop, INQUIRE_ID ),
+		ox,
+		oy,
+		id: "item-mall-silk-inquire",
+		caption: copy( "UIIT_CTL_SILK_INQUIRY" ),
+		disabled: !!shown?.pending || view.inventoryPending
+	} );
+	const r = authoredRect( mallControl( shop, PERIOD_ID ), ox, oy );
+	draw.comboBox( frame, {
+		r,
+		id: "item-mall-silk-combo",
+		label: copy( "UIIT_STT_SILK_INQUIRY_PERIOD" ),
+		value: copy( mallSilkPeriodTexts[period]! )
+	} );
+	if ( view.comboOpen ) drawPeriodList( frame, draw, r, period );
 }

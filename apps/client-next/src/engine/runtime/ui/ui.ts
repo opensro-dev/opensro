@@ -179,7 +179,7 @@ import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundati
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
-import { drawMallSilkPage as drawMallSilkPageStep } from "./hud/mall-silk-page";
+import { drawMallSilkPage } from "./hud/mall-silk-page";
 import {
 	mallControl,
 	compactMallBagLayout,
@@ -196,9 +196,6 @@ import {
 	mallCurrencyRows,
 	mallPurchaseOutcomeText,
 	mallQuestionLayout,
-	mallSilkPeriodTexts,
-	mallSilkHistoryDate,
-	mallSilkPageNode,
 	mallSilkPagePlace,
 	MALL_ROWS_PER_PAGE,
 	MALL_SILK_BACKDROP
@@ -21349,29 +21346,15 @@ Only the original modal policy retires controls outside the question.
 				const frame = data.root.GDR_ITEM_MALL!;
 				const ox = Math.floor( (w - frame.rect[2]) / 2 );
 				const oy = Math.floor( (h - frame.rect[3]) / 2 );
-				const drawMallSilkPage = ( sx: number, sy: number ) =>
-					drawMallSilkPageStep(
-						drawFrame,
-						{
-							authoredChrome,
-							authoredText,
-							authoredLabeledButton,
-							comboBox,
-							closeButton,
-							rect
-						},
-						{
-							shop: data.windows.ifitemmallshop!,
-							sx,
-							sy,
-							period: state.silk.period,
-							list: state.silk.list,
-							comboOpen: state.silk.comboOpen,
-							history: game?.itemMallSilkHistory,
-							inventoryPending: !!game?.inventoryPending,
-							copy: hudCopy
-						}
-					);
+				const mallSilkPage = ( sx: number, sy: number ) =>
+					drawMallSilkPage( drawFrame, winDraw, {
+						...state.silk,
+						shop: data.windows.ifitemmallshop!,
+						sx,
+						sy,
+						history: game.itemMallSilkHistory,
+						inventoryPending: !!game.inventoryPending
+					} );
 				// Underlying windows retain state while the mall is open; CGWndBase
 				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
 				// forwards world pointer events outside CIFItemMall's bounds.
@@ -22002,7 +21985,7 @@ Only the original modal policy retires controls outside the question.
 								blocks.push( place.block );
 								rect( place.block, MALL_SILK_BACKDROP );
 							}
-							drawMallSilkPage( place.sx, place.sy );
+							mallSilkPage( place.sx, place.sy );
 						}
 					} else {
 						nativeFrame( frame, ox, oy, hudCopy( frame.text ), "item-mall-close" );
@@ -22296,7 +22279,7 @@ Only the original modal policy retires controls outside the question.
 
 						const sx = ox + shopOrigin[0], sy = oy + shopOrigin[1];
 						if ( state.silk.open ) {
-							drawMallSilkPage( sx, sy );
+							mallSilkPage( sx, sy );
 						} else {
 							const currentTab = state.tabs[state.tab];
 							// Port-only (#3257): the later rail's search field
