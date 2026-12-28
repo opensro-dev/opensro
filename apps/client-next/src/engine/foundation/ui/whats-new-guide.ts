@@ -70,7 +70,7 @@ export const FEATURE_GUIDES = [
 		key: "petBagActions",
 		pr: 6573,
 		keywords: [ "petbagactions", "transfer all", "auto-sell", "beside npc shop" ],
-		hint: "Toggle this on to add Transfer All (T), Auto-Sell ($), and open pick pet beside NPC shops."
+		hint: "Toggle this on to add Transfer All (T) and Auto-Sell ($) to the pickup pet's bag."
 	},
 	{
 		id: "pet-gear-filter",
