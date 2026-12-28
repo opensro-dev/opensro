@@ -171,6 +171,7 @@ import {
 	mallControl,
 	compactMallBagLayout,
 	compactMallShopLayout,
+	compactMallTabRects,
 	mallBadgeMark,
 	mallDescription,
 	mallMenuControl,
@@ -16349,17 +16350,17 @@ Only the original modal policy retires controls outside the question.
 					if ( !flexible ) blocks = drawFrame.blocks = [ full ];
 					// Port-only, owner-approved reflow. Never scale the Mall's text or
 					// combine its background with a purchase dialog's fitting bounds.
-					const margin = 8, touch = 40, gap = 4, cardHeight = 112, tabPitch = 28;
+					const margin = 8, touch = 40, gap = 4, cardHeight = 112;
 					const contentWidth = w - margin * 2;
 					const shop = compactMallShopLayout( {
 						width: w,
 						height: h,
 						tabs: state.tabs.length,
 						searchable: state.compactView === "shop" && state.category >= 0 && state.categoriesLater,
-						searching: focus === "item-mall-search" || state.search !== ""
+						pagerTaken: state.categories[state.category]?.key === "basket"
 					} );
-					const { columns, tabColumns, browsingTop, productTop } = shop;
-					itemMall.setPageSize( shop.pageSize );
+					const { columns, productTop, pageSize } = shop;
+					itemMall.setPageSize( pageSize );
 					state = itemMall.read( game.itemMall );
 					const busy = !!game.inventoryPending || state.batchPending;
 					/*
@@ -16675,35 +16676,34 @@ Only the original modal policy retires controls outside the question.
 							], !state.worn.length || busy );
 						} else {
 							if ( shop.search ) {
-								rect( [ margin, 124, contentWidth, 32 ], [ .02, .025, .03, 1 ] );
-								if ( !state.search ) mallText( "Search", [ margin + 4, 132, contentWidth - 8, 16 ] );
+								const [sx, sy, sw] = shop.search;
+								rect( shop.search, [ .02, .025, .03, 1 ] );
+								if ( !state.search ) mallText( "Search", [ sx + 4, sy + 8, sw - 8, 16 ] );
 								// Never locked: its edits are local state, and a locked
 								// editor silently eats its editing keys (#4153).
 								controls.push( {
 									id: "item-mall-search",
 									label: "Search",
 									kind: "text",
-									rect: [ margin, 124, contentWidth, 32 ],
+									rect: shop.search,
 									value: state.search,
 									maxLength: 32,
 									// The prompt is drawn 4 px into the box (mallText above).
 									textInsets: [ 4, 0, 0, 0 ]
 								} );
 							}
-							const tabWidth = (contentWidth - gap * (tabColumns - 1)) / tabColumns;
+							const captions = state.tabs.map( ( tab, index ) =>
+								(state.categoriesLater ? mallTabCaptionLater( tab, index ) : undefined) ??
+									hudCopy( tab.label )
+							);
+							const captionWidths = captions.map( c => text.run( c, 0 ).width );
+							const tabRects = compactMallTabRects( captionWidths, w, shop );
 							state.tabs.forEach( ( tab, index ) => {
 								const node = mallTabControl( mallControl( root, 8 ), index, index === state.tab );
-								const r: UiRect = [
-									margin + index % tabColumns * (tabWidth + gap),
-									browsingTop + Math.floor( index / tabColumns ) * tabPitch,
-									tabWidth,
-									tabPitch
-								];
-								const caption = state.categoriesLater ?
-									(mallTabCaptionLater( tab, index ) ?? hudCopy( tab.label )) :
-									hudCopy( tab.label );
+								const r = tabRects[index]!, caption = captions[index]!;
+								const box: UiRect = [ r[0] + 4, r[1] + 6, r[2] - 8, 18 ];
 								image( r, node.texture );
-								mallText( caption, [ r[0] + 4, r[1] + 6, r[2] - 8, 18 ] );
+								quads.push( ...text.quads( caption, box, box, white, { overflow: "ellipsis" } ) );
 								controls.push( {
 									id: node.name,
 									label: caption,

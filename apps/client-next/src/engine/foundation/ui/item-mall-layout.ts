@@ -31,17 +31,21 @@ export const MALL_SILK_BACKDROP = [ 0, 0, 0, 1 ] as const;
 // The phone mall's goods page, port-only: below the action row stand the
 // search field, the tabs, the product cards and the pager.
 const COMPACT_MALL_MARGIN = 8;
+const COMPACT_MALL_GAP = 4;
 const COMPACT_MALL_BROWSE_TOP = 124;
-const COMPACT_MALL_SEARCH_HEIGHT = 36;
+const COMPACT_MALL_SEARCH_HEIGHT = 32;
+const COMPACT_MALL_SEARCH_PITCH = 36;
 const COMPACT_MALL_TAB_PITCH = 28;
 const COMPACT_MALL_TAB_WIDTH = 140;
-// The least a tab's caption needs, taken only where height is short.
-const COMPACT_MALL_TAB_WIDTH_SHORT = 100;
+// A tab's caption stands this far in from either side.
+const COMPACT_MALL_TAB_INSET = 4;
 const COMPACT_MALL_CARD_WIDTH = 240;
 const COMPACT_MALL_CARD_PITCH = 112;
-// A card's drawn part: its pitch less the gap under it.
-const COMPACT_MALL_CARD_HEIGHT = 104;
-const COMPACT_MALL_PAGER_HEIGHT = 40;
+// A card as drawn: its pitch less the gap under it.
+const COMPACT_MALL_CARD_HEIGHT = 108;
+const COMPACT_MALL_PAGER_SIZE = 40;
+// The page count's room between the pager's buttons, beside the search.
+const COMPACT_MALL_PAGE_COUNT_WIDTH = 48;
 const COMPACT_MALL_CARDS = 6;
 
 /*
@@ -51,8 +55,10 @@ compactMallShopLayout
 Port-only: where the phone mall's goods page puts its parts; the search
 field (#3257) stands above the tabs while a category is open. Where a card
 would reach into the pager (a phone on its side under a browser bar), the
-tabs narrow first; if that is not enough the search field gives up its row,
-but never while it is in use.
+search moves between the pager's buttons and the tabs take as few rows as
+the card needs, down to one. The basket's pager row holds its own buttons
+(pagerTaken), so there the search keeps its row while that fits. One card
+row fits from 308 px of height up.
 ================
 */
 export function compactMallShopLayout( options: {
@@ -60,23 +66,68 @@ export function compactMallShopLayout( options: {
 	height: number;
 	tabs: number;
 	searchable: boolean;
-	searching: boolean;
+	pagerTaken: boolean;
 } ) {
 	const contentWidth = options.width - COMPACT_MALL_MARGIN * 2;
-	const pagerTop = options.height - COMPACT_MALL_PAGER_HEIGHT - COMPACT_MALL_MARGIN;
-	const place = ( tabWidth: number, search: boolean ) => {
-		const tabColumns = Math.max( 1, Math.floor( contentWidth / tabWidth ) );
-		const browsingTop = COMPACT_MALL_BROWSE_TOP + (search ? COMPACT_MALL_SEARCH_HEIGHT : 0);
-		const productTop = browsingTop + Math.ceil( options.tabs / tabColumns ) * COMPACT_MALL_TAB_PITCH;
-		return { search, tabColumns, browsingTop, productTop };
-	};
-	const fits = ( at: { productTop: number; } ) => at.productTop + COMPACT_MALL_CARD_HEIGHT <= pagerTop;
-	let at = place( COMPACT_MALL_TAB_WIDTH, options.searchable );
-	if ( !fits( at ) ) at = place( COMPACT_MALL_TAB_WIDTH_SHORT, options.searchable );
-	if ( !fits( at ) && !options.searching ) at = place( COMPACT_MALL_TAB_WIDTH_SHORT, false );
+	const pagerTop = options.height - COMPACT_MALL_PAGER_SIZE - COMPACT_MALL_MARGIN;
+	const top = ( tabColumns: number, searchRow: boolean ) =>
+		COMPACT_MALL_BROWSE_TOP + (searchRow ? COMPACT_MALL_SEARCH_PITCH : 0) +
+		Math.ceil( options.tabs / tabColumns ) * COMPACT_MALL_TAB_PITCH;
+	const fits = ( productTop: number ) => productTop + COMPACT_MALL_CARD_HEIGHT <= pagerTop;
+	let tabColumns = Math.max( 1, Math.floor( contentWidth / COMPACT_MALL_TAB_WIDTH ) );
+	const searchRow = options.searchable && fits( top( tabColumns, true ) );
+	while ( !fits( top( tabColumns, searchRow ) ) && tabColumns < options.tabs ) tabColumns++;
+	const productTop = top( tabColumns, searchRow );
+	const pagerLeft = COMPACT_MALL_MARGIN + COMPACT_MALL_PAGER_SIZE + COMPACT_MALL_GAP;
+	const besideCount = pagerLeft + COMPACT_MALL_PAGE_COUNT_WIDTH + COMPACT_MALL_GAP;
+	const row: UiRect = [ COMPACT_MALL_MARGIN, COMPACT_MALL_BROWSE_TOP, contentWidth, COMPACT_MALL_SEARCH_HEIGHT ];
+	const inPager: UiRect = [
+		besideCount,
+		pagerTop + COMPACT_MALL_GAP,
+		options.width - pagerLeft - besideCount,
+		COMPACT_MALL_SEARCH_HEIGHT
+	];
 	const columns = Math.max( 1, Math.min( 2, Math.floor( contentWidth / COMPACT_MALL_CARD_WIDTH ) ) );
-	const rows = Math.max( 1, Math.floor( (pagerTop - at.productTop) / COMPACT_MALL_CARD_PITCH ) );
-	return { ...at, columns, pageSize: Math.min( COMPACT_MALL_CARDS, columns * rows ) };
+	const rows = Math.max( 1, Math.floor( (pagerTop - productTop) / COMPACT_MALL_CARD_PITCH ) );
+	return {
+		search: searchRow ? row : options.searchable && !options.pagerTaken ? inPager : null,
+		tabColumns,
+		browsingTop: COMPACT_MALL_BROWSE_TOP + (searchRow ? COMPACT_MALL_SEARCH_PITCH : 0),
+		productTop,
+		columns,
+		pageSize: Math.min( COMPACT_MALL_CARDS, columns * rows )
+	};
+}
+
+/*
+================
+compactMallTabRects
+
+Port-only: the phone mall's tabs, a row at a time. They share a row
+equally; where that would cut a caption, each takes its own caption's
+width and an equal part of what is left. captions are the drawn widths.
+================
+*/
+export function compactMallTabRects(
+	captions: readonly number[],
+	width: number,
+	at: { readonly tabColumns: number; readonly browsingTop: number; }
+): UiRect[] {
+	const room = width - COMPACT_MALL_MARGIN * 2 - COMPACT_MALL_GAP * (at.tabColumns - 1);
+	const equal = room / at.tabColumns;
+	return captions.map( ( _, index ) => {
+		const column = index % at.tabColumns, first = index - column;
+		const needs = captions.slice( first, first + at.tabColumns ).map( w => w + COMPACT_MALL_TAB_INSET * 2 );
+		const spare = (room - needs.reduce( ( sum, w ) => sum + w, 0 )) / needs.length;
+		const own = spare >= 0 && needs.some( w => w > equal );
+		const widths = needs.map( w => own ? w + spare : equal );
+		return [
+			COMPACT_MALL_MARGIN + widths.slice( 0, column ).reduce( ( sum, w ) => sum + w + COMPACT_MALL_GAP, 0 ),
+			at.browsingTop + first / at.tabColumns * COMPACT_MALL_TAB_PITCH,
+			widths[column]!,
+			COMPACT_MALL_TAB_PITCH
+		];
+	} );
 }
 
 /*

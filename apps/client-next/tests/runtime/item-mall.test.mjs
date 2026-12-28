@@ -18,6 +18,7 @@ const {
 	mallPageNumberPresentation,
 	compactMallBagLayout,
 	compactMallShopLayout,
+	compactMallTabRects,
 	mallQuestionLayout,
 	mallCategories,
 	mallCategoriesLater,
@@ -868,24 +869,58 @@ test("a starter Monkey in the basket cannot spend the renewal's earned balance t
 	assert.equal( mall.questionReady( { ...state, earnedSilk: 150 } ), true );
 });
 
-test("the phone mall keeps its cards off the pager on short screens", () => {
-	const page = ( width, height, searching = false ) =>
-		compactMallShopLayout( { width, height, tabs: 5, searchable: true, searching } );
-	// Room for all: the search field and the wide tabs stay as they were.
+test("the phone mall keeps its cards off the pager and its search in reach on every screen", () => {
+	const page = ( width, height, tabs = 5, pagerTaken = false ) =>
+		compactMallShopLayout( { width, height, tabs, searchable: true, pagerTaken } );
+	// Room for all: the search row and the wide tabs stay as they were.
 	assert.deepEqual( page( 375, 667 ), {
-		search: true,
+		search: [ 8, 124, 359, 32 ],
 		tabColumns: 2,
 		browsingTop: 160,
 		productTop: 244,
 		columns: 1,
 		pageSize: 3
 	} );
-	// Narrower tabs are enough on a wide, short screen.
-	assert.deepEqual( [ page( 667, 345 ).search, page( 667, 345 ).tabColumns ], [ true, 6 ] );
-	// The search row goes only when it must, and never under a search.
-	assert.equal( page( 667, 331 ).search, false );
-	assert.equal( page( 667, 331, true ).search, true );
-	for ( const [width, height] of [ [ 320, 568 ], [ 375, 375 ], [ 375, 667 ], [ 667, 375 ], [ 667, 331 ] ] ) {
-		assert.ok( page( width, height ).productTop + 104 <= height - 48, `${width}x${height}` );
+	// Short: the search stands between the pager's buttons.
+	assert.deepEqual( page( 667, 331 ).search, [ 104, 287, 511, 32 ] );
+	const sizes = [ [ 320, 568 ], [ 375, 375 ], [ 375, 667 ], [ 667, 375 ], [ 667, 331 ], [ 568, 320 ], [ 480, 320 ], [
+		320,
+		320
+	], [ 320, 308 ] ];
+	for ( const [width, height] of sizes ) {
+		for ( const tabs of [ 1, 3, 5 ] ) {
+			const at = page( width, height, tabs ), name = `${width}x${height}, ${tabs} tabs`, pagerTop = height - 48;
+			assert.ok( at.productTop + 108 <= pagerTop, `${name}: a card reaches the pager` );
+			assert.ok( at.search, `${name}: no search` );
+			const [x, y, w, h] = at.search;
+			const inRow = y + h <= at.browsingTop, inPager = y >= pagerTop && x >= 100 && x + w <= width - 52;
+			assert.ok( (inRow || inPager) && w >= 160 && y + h <= height, `${name}: search at ${at.search}` );
+		}
+		// The basket has no tabs, and its own buttons in the pager's row.
+		const basket = page( width, height, 0, true );
+		assert.ok( basket.productTop + 108 <= height - 48 && (!basket.search || basket.search[1] === 124) );
 	}
+});
+
+test("the phone mall's tabs share a row by their captions where equal parts would cut one", () => {
+	const captions = [ 41, 31, 35, 62, 37 ];
+	const row = compactMallTabRects( captions, 320, { tabColumns: 5, browsingTop: 124 } );
+	row.forEach( ( [x, y, w, h], i ) => {
+		assert.ok( w - 8 >= captions[i], `tab ${i} cuts its caption` );
+		assert.deepEqual( [ y, h ], [ 124, 28 ] );
+		assert.ok( Math.abs( x + w + 4 - (row[i + 1]?.[0] ?? 316) ) < .001, `tab ${i} ends beside its neighbour` );
+	} );
+	// Room for all: equal parts, rows of two.
+	assert.deepEqual( compactMallTabRects( captions, 320, { tabColumns: 2, browsingTop: 160 } ), [
+		[ 8, 160, 150, 28 ],
+		[ 162, 160, 150, 28 ],
+		[ 8, 188, 150, 28 ],
+		[ 162, 188, 150, 28 ],
+		[ 8, 216, 150, 28 ]
+	] );
+	// Too little room even so: equal parts, and the captions end in dots.
+	assert.deepEqual( compactMallTabRects( [ 90, 90 ], 160, { tabColumns: 2, browsingTop: 124 } ).map( r => r[2] ), [
+		70,
+		70
+	] );
 });
