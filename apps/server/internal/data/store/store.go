@@ -277,6 +277,8 @@ type Store struct {
 	// bags is each online character's bag as the last commit encoded it
 	// (character_bag.go), under mu like the scratch.
 	bags bagTexts
+	// commitStatements is what the commits under mu run (commit_batch.go).
+	commitStatements commitStatements
 	// marketOwed is MarketOwedCharacters' answer until a market
 	// transaction drops it (market_proceeds.go); nil means unread.
 	marketOwed atomic.Pointer[map[int64]bool]

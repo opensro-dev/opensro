@@ -114,8 +114,9 @@ whenever the queue, the applying flag or the stop request moves.
 ================
 */
 type commitWriter struct {
-	db  *sql.DB
-	now func() time.Time
+	db         *sql.DB
+	statements commitStatements
+	now        func() time.Time
 
 	mu       sync.Mutex
 	changed  *sync.Cond
@@ -437,7 +438,7 @@ func (w *commitWriter) applyWithRetry(next queuedCommit) bool {
 	delay := commitRetryFirst
 	stopTries := 0
 	for {
-		_, _, err := next.batch.apply(batchApply{db: w.db, now: w.now, beforeCommit: next.beforeCommit})
+		_, _, err := next.batch.apply(batchApply{db: w.db, statements: &w.statements, now: w.now, beforeCommit: next.beforeCommit})
 		w.mu.Lock()
 		if err == nil {
 			w.failure = commitWriterFailure{}

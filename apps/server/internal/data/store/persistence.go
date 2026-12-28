@@ -414,7 +414,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		phases[commitPhaseStatements] = built
 		phases[commitPhaseSQLite] = s.mu.now().Sub(waited)
 	} else {
-		statements, committed, err := tx.apply(batchApply{db: s.db, now: s.mu.now, beforeCommit: s.beforeSQLiteCommit})
+		statements, committed, err := tx.apply(batchApply{db: s.db, statements: &s.commitStatements, now: s.mu.now, beforeCommit: s.beforeSQLiteCommit})
 		// The statements phase keeps its meaning: everything but encoding
 		// before the SQLite commit, now the recording plus the apply's run.
 		phases[commitPhaseStatements] = built + statements
