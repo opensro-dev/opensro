@@ -124,6 +124,7 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 	settle();
 	return {
 		f,
+		sent,
 		has,
 		press,
 		control,
@@ -353,6 +354,18 @@ test("the window lists only the reward items this character's country may take",
 	hud.press( "quest-list-content:" + SECOND_QUEST );
 	assert.equal( hud.has( "quest-choice:" + SECOND_ITEM ), false, "a European weapon" );
 	assert.ok( hud.has( "quest-choice:" + SECOND_CHINESE_ITEM ), "a Chinese weapon" );
+});
+
+test("a fixed quest question keeps shortcuts out of the world", t => {
+	const hud = rewardWindow( t, { flexibleGameWindows: false } );
+	hud.press( "quest-list-content:" + FIRST_QUEST );
+	hud.press( "quest-choice:" + FIRST_ITEM );
+	hud.press( "quest-reward" );
+	const before = hud.sent.length;
+	hud.key( "KeyN" );
+	hud.settle();
+	assert.ok( hud.has( "quest-reward-yes" ) );
+	assert.deepEqual( hud.sent.slice( before ), [] );
 });
 
 test("a covered quest cannot claim or lose its chosen reward", t => {

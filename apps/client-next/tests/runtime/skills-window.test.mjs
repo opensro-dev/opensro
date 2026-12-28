@@ -112,7 +112,7 @@ test("the restoration window offers learned ranks back, over an open Skills page
 });
 
 test("the confirmation takes ranks one by one and leaves nothing behind it clickable", t => {
-	const { game, step, click, starting } = board( t, 2 );
+	const { game, sent, event, step, click, starting } = board( t, 2 );
 	game.progression = { ...game.progression, gold: "987654321" };
 	game.restorationRevision = 1;
 	step();
@@ -124,6 +124,8 @@ test("the confirmation takes ranks one by one and leaves nothing behind it click
 	click( "withdrawal-decrease" );
 	assert.equal( off( "withdrawal-confirm" ), false );
 	assert.equal( off( "withdrawal-recover" ), false );
+	event( { kind: "key", code: "KeyN" } );
+	assert.deepEqual( sent, [], "a fixed restoration question captures shortcuts without confirming" );
 	click( "withdrawal-decrease" );
 	assert.equal( off( "withdrawal-decrease" ), true, "two potions, two ranks" );
 	click( "withdrawal-cancel" );

@@ -9515,11 +9515,12 @@ export function createUi( ports: UiPorts ) {
 			}
 			const answerCode = event.kind === "key" ? event.code : null;
 			const answerKey = answerCode === "Escape" || answerCode === "Enter";
-			if ( answerKey && withdrawal.active() && (withdrawal.confirming() || answerCode === "Escape") ) {
+			const modalKey = answerKey || (!flexible && answerCode !== null);
+			if ( modalKey && withdrawal.active() && (withdrawal.confirming() || answerCode === "Escape") ) {
 				const button = withdrawal.confirming() ? "withdrawal-confirm" : "withdrawal-close";
 				if ( flexible && !inFront( button ) ) return;
 				if ( answerCode === "Escape" && withdrawal.confirming() ) withdrawal.select( "" );
-				else activate( button );
+				else if ( answerKey ) activate( button );
 				dirty = true;
 				return;
 			}
@@ -9532,10 +9533,10 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			const questQuestion = questDetailsHud.state().question;
-			if ( answerKey && questQuestion ) {
+			if ( modalKey && questQuestion ) {
 				if ( flexible && !inFront( `quest-${questQuestion}-yes` ) ) return;
 				if ( answerCode === "Escape" ) questDetailsHud.withdraw();
-				else activate( `quest-${questQuestion}-yes` );
+				else if ( answerKey ) activate( `quest-${questQuestion}-yes` );
 				dirty = true;
 				return;
 			}

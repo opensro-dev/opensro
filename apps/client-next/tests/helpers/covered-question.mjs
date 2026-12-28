@@ -32,7 +32,7 @@ export function coverQuestion( f, step, id ) {
 	assert.ok( shown( id ), id );
 	f.state.gameplay = { ...game, social: { ...game.social, invitation: INVITATION } };
 	step();
-	for ( const code of [ "Enter", "Escape" ] ) {
+	for ( const code of [ "Enter", "NumpadEnter", "Escape" ] ) {
 		assert.ok( shown( "invite-accept" ) );
 		f.ui.event( { kind: "key", code } );
 		step();
