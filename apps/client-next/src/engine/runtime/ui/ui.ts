@@ -12931,12 +12931,14 @@ Only the original modal policy retires controls outside the question.
 			================
 			overWorld
 
-			Draws a box over the world, in front of what is drawn.
+			Draws a box over the world, in front of what is drawn. A screen
+			smaller than the box shrinks it, answers and all.
 			================
 			*/
 			function overWorld( paint: () => void ) {
-				const mark = prompt();
+				const mark = prompt(), firstQuad = quads.length, firstControl = drawFrame.controls.length;
 				paint();
+				fitUiGroup( quads, drawFrame.controls, firstQuad, firstControl, full, full, { leaveWhenFits: true } );
 				drawFrame.gameWindows?.capture( drawFrame, mark );
 			}
 			/*
@@ -17245,8 +17247,7 @@ Only the original modal policy retires controls outside the question.
 			);
 			if ( confirmSocial === "party-appoint" && !socialAsk ) confirmSocial = "";
 			if ( worldVisible && socialAsk ) {
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( socialAsk.title ),
 					lines: socialAsk.lines.map( line => {
 						let index = 0;
@@ -17255,7 +17256,6 @@ Only the original modal policy retires controls outside the question.
 					yes: "social-confirm-yes",
 					no: "social-confirm-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && crestDeleteAsk ) {
 				// 52F460 types 0x16/0x19 (#2282): the confirm box title and

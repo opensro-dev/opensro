@@ -2275,6 +2275,69 @@ test("an answered notice dialog sends its button's chat command and closes", () 
 	}
 });
 
+// The widest names, over the widest boxes that open over the world.
+const WIDEST_NAME = "WWWWWWWWWWWW";
+// A line wider than its box makes the box shrink by up to this much more.
+const LINE_OVER_BOX = .95;
+/** @type {[number, number][]} */
+const WORLD_SCREENS = [ [ 1024, 768 ], [ 360, 640 ], [ 320, 568 ], [ 195, 422 ] ];
+const WORLD_BOXES = [
+	{
+		game: { friends: { prompt: { jid: 1, serial: 2, name: WIDEST_NAME } } },
+		invitation: null,
+		answers: [ "friend-accept", "friend-refuse" ],
+		width: 360
+	},
+	{
+		game: { friends: { conclusion: WIDEST_NAME } },
+		invitation: null,
+		answers: [ "friend-conclusion-confirm" ],
+		width: 360
+	},
+	{ game: {}, invitation: { type: 6, gid: 9 }, answers: [ "invite-accept", "invite-refuse" ], width: 470 }
+];
+
+/*
+================
+openWorldBox
+
+The box's art and text, and its answers, on a screen of this size.
+================
+*/
+function openWorldBox( t, { game, invitation, answers }, [width, height] ) {
+	const f = uiFixture();
+	t.after( () => f.dispose() );
+	Object.assign( f.state, { width, height } );
+	const inviter = { ...f.state.entities[0], gid: 9, kind: "player", name: WIDEST_NAME, guildName: WIDEST_NAME };
+	f.state.entities.push( inviter );
+	for ( let now = 0; now < 1000; now += 100 ) f.ui.step( f.state, now );
+	f.ui.event( { kind: "activate", id: "mall-notice-close" } );
+	const social = { invitation, localName: WIDEST_NAME, members: [] };
+	f.state.gameplay = { ...f.state.gameplay, ...game, social };
+	const shown = f.ui.step( { ...f.state }, 1100 );
+	const quads = defined( f.scenes.at( -1 ) ).quads;
+	const box = quads.slice( quads.findIndex( q => q.texture.includes( "msgbox2" ) ) );
+	return { box, buttons: answers.map( id => defined( shown?.controls.find( c => c.id === id ) ) ) };
+}
+
+for ( const size of WORLD_SCREENS ) {
+	test(`a box over the world fits a screen of ${size.join( " x " )}, names and answers with it`, t => {
+		for ( const world of WORLD_BOXES ) {
+			const { box, buttons } = openWorldBox( t, world, size ), scale = Math.min( 1, size[0] / world.width );
+			for ( const { rect: [x, y, w, h] } of [ ...box, ...buttons ] ) {
+				assert.ok( x >= -.01 && y >= -.01, `${world.answers[0]} starts at ${x}, ${y}` );
+				assert.ok( x + w <= size[0] + .01 && y + h <= size[1] + .01, `${world.answers[0]} ends at ${x + w}` );
+			}
+			for ( const { rect } of buttons ) {
+				assert.ok(
+					rect[2] >= 76 * scale * LINE_OVER_BOX && rect[2] <= 76,
+					`${world.answers[0]} is ${rect[2]} wide`
+				);
+			}
+		}
+	});
+}
+
 test("the friend-conclusion box formats the two-name line and leaves the acceptance plain", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );
 	try {
