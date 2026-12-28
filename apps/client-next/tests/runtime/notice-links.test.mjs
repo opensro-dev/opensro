@@ -21,7 +21,7 @@ const { decodeNoticeLinks, noticeRowLinks, noticeWrappedLinks } = await import(
 	"../../src/engine/foundation/gameplay/notice-links.ts"
 );
 const { decodeInventoryItem } = await import( "../../src/engine/foundation/gameplay/inventory-item.ts" );
-const { chatLayout, isSunDropChatLine } = await import(
+const { chatLayout } = await import(
 	"../../src/engine/foundation/ui/chat-layout.ts"
 );
 const { tooltipItems } = await import( "../../src/engine/foundation/ui/tooltip-target.ts" );
@@ -244,7 +244,7 @@ test("links in notices are on unless explicitly false", () => {
 	assert.equal( experimentalOptions( { noticeLinks: false } ).noticeLinks, false );
 });
 
-test("seal drop chat lines render in their tier colours (#1640): Sun bold orange-red, Star gold, Moon silver-blue", () => {
+test("seal drop chat lines render in their tier colours and the plain face of every other notice (#1640)", () => {
 	const withRarity = ( rarity, itemClass ) => ({
 		...POTION,
 		tooltip: { descriptionSymbol: "", fields: { rarity, itemClass } }
@@ -286,16 +286,11 @@ test("seal drop chat lines render in their tier colours (#1640): Sun bold orange
 			sequence: 14,
 			notice: { name: "Looter", item: { ...sunItem, plus: 8 } }
 		};
-	assert.equal( isSunDropChatLine( sunLine ), true );
-	assert.equal( isSunDropChatLine( sunFallbackLine ), true );
-	assert.equal( isSunDropChatLine( starLine ), false );
-	assert.equal( isSunDropChatLine( moonLine ), false );
-	assert.equal( isSunDropChatLine( plusLine ), false );
-	assert.equal( isSunDropChatLine( { ...sunFallbackLine, channel: 1 } ), false );
 	const calls = [], measuredStyles = [];
 	const out = layoutWith( {
 		noticeLinks: true,
-		lines: [ sunLine, starLine ],
+		rows: 4,
+		lines: [ sunLine, sunFallbackLine, starLine, moonLine, plusLine ],
 		measure: ( value, style ) => {
 			measuredStyles.push( style?.fontStyle ?? 0 );
 			return value.length * (style?.fontStyle === 2 ? 8 : 7);
@@ -307,21 +302,17 @@ test("seal drop chat lines render in their tier colours (#1640): Sun bold orange
 			return [];
 		}
 	} );
-	const sunCalls = calls.filter( c => c.value.includes( "(Seal Of Sun)" ) || c.color[1] === 0x45 / 255 );
-	const starCalls = calls.filter( c => c.color[1] !== 0x45 / 255 );
-	assert.ok( sunCalls.length > 0 );
-	for ( const call of sunCalls ) {
-		assert.deepEqual( call.color, [ 1, 0x45 / 255, 0x17 / 255, 1 ] );
-		assert.deepEqual( call.style, { fontStyle: 2 } );
-	}
-	assert.ok( starCalls.length > 0 );
-	for ( const call of starCalls ) {
-		assert.deepEqual( call.color, [ 1, 0xd9 / 255, 0x53 / 255, 1 ] );
-		assert.equal( call.style, undefined );
-	}
-	assert.ok( measuredStyles.includes( 2 ) );
-	const sunItemCtrl = out.controls.find( c => c.id === "notice-item:10" );
-	const starItemCtrl = out.controls.find( c => c.id === "notice-item:12" );
-	assert.equal( sunItemCtrl?.rect[2], 6 * 8 );
-	assert.equal( starItemCtrl?.rect[2], 6 * 7 );
+	const inked = ( color ) => calls.filter( c => c.color.every( ( part, i ) => part === color[i] ) );
+	const tiers = [ [ 1, 0x45 / 255, 0x17 / 255, 1 ], [ 1, 0xd9 / 255, 0x53 / 255, 1 ], [
+		0xc9 / 255,
+		0xd9 / 255,
+		0xf2 / 255,
+		1
+	] ];
+	for ( const color of tiers ) assert.ok( inked( color ).length > 0 );
+	// The bold face blurs at the log's size: the colour alone marks the tier.
+	assert.ok( calls.every( c => c.style === undefined ) );
+	assert.ok( !measuredStyles.includes( 2 ) );
+	assert.equal( out.controls.find( c => c.id === "notice-item:10" )?.rect[2], 6 * 7 );
+	assert.equal( out.controls.find( c => c.id === "notice-item:12" )?.rect[2], 6 * 7 );
 });

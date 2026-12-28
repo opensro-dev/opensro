@@ -82,8 +82,7 @@ function inviteControl(
 ================
 sunDropChatColor
 
-Port-only, not native: Seal of Sun drop lines in the chat log draw in bold
-gold instead of the standard channel-7 pink (0xffaec3).
+Port-only, not native: the gold of a marked Seal of Sun drop's name plate.
 ================
 */
 export function sunDropChatColor(): UiQuad["color"] {
@@ -167,24 +166,6 @@ function titleLeadSpan( state: ChatLayoutInput, line: ChatLine ): readonly ChatL
 	if ( line.channel === 7 || !line.name ) return noLeadSpans;
 	const label = titleLabel( state.titleFormats?.get( line.name ) ?? "" );
 	return label ? [ { text: chatTagText( label ), color: TITLE_CHAT_COLOR } ] : noLeadSpans;
-}
-
-/*
-================
-isSunDropChatLine
-
-Whether a channel-7 notice line announces a Seal of Sun drop: prefers the
-decoded item link's seal when present and falls back to the notice text.
-================
-*/
-export function isSunDropChatLine( line: Pick<ChatLine, "channel" | "text" | "notice"> ): boolean {
-	if ( line.channel !== 7 || !line.text.includes( " has dropped " ) ) return false;
-	const fields = line.notice?.item?.tooltip?.fields;
-	if ( fields ) {
-		const itemClass = fields.itemClass ?? 0;
-		return sealTier( fields.rarity, itemClass ) === 2;
-	}
-	return isSunDropNoticeText( line.text );
 }
 
 /*
@@ -322,20 +303,18 @@ chatWrappedLines
 
 One line's wrapped rows through the caller's wrap cache: a hit comes
 back as wrapped before (and is refreshed as most-recent), a miss wraps
-once and is kept. The key carries the style's fontStyle because the
-measure depends on the style only through it.
+once and is kept.
 ================
 */
 function chatWrappedLines(
 	cache: Map<string, readonly string[]> | undefined,
 	full: string,
 	width: number,
-	fontStyle: number,
 	wrap: () => readonly string[],
 	tagLength = 0
 ): readonly string[] {
 	if ( !cache ) return wrap();
-	const key = fontStyle + ":" + width + ":" + tagLength + ":" + full;
+	const key = width + ":" + tagLength + ":" + full;
 	const kept = cache.get( key );
 	if ( kept ) {
 		cache.delete( key );
@@ -537,14 +516,12 @@ button
 					state.wrapCache,
 					welcome,
 					wrapWidth,
-					0,
 					() => textLines( welcome, wrapWidth, measure, true )
 				).map( value => ({
 					value,
 					tag: "",
 					lead: noLeadSpans,
 					color: gold,
-					style: undefined as GlyphStyle | undefined,
 					recipient: undefined as string | undefined,
 					sentAt: undefined as number | undefined,
 					notice: undefined as ChatLine["notice"],
@@ -575,12 +552,10 @@ button
 				.slice( -CHAT_TAB_LINES )
 				.flatMap(
 					l => {
-						const sun = isSunDropChatLine( l ),
-							staff = l.channel !== 7 ? staffEntry( state.staffRoster, l.name ) : undefined,
+						const staff = l.channel !== 7 ? staffEntry( state.staffRoster, l.name ) : undefined,
 							color = sealNoticeChatColor( l ) ??
 								staffChatColor( state.staffRoster, l.channel, l.name ) ??
 								chatLineColor( l.channel ),
-							style: GlyphStyle | undefined = sun ? { fontStyle: 2 } : undefined,
 							// Port-only, not native (#3358): the contributor tag
 							// before a rostered sender, notices (channel 7)
 							// carry no sender and are never tagged.
@@ -622,15 +597,14 @@ button
 								state.wrapCache,
 								full,
 								wrapWidth,
-								style?.fontStyle ?? 0,
 								() => {
 									const extra = tag ?
-										Math.max( 0, measure( tag, CONTRIBUTOR_TAG_STYLE ) - measure( tag, style ) ) :
+										Math.max( 0, measure( tag, CONTRIBUTOR_TAG_STYLE ) - measure( tag ) ) :
 										0;
 									return textLines(
 										full,
 										wrapWidth,
-										value => measure( value, style ),
+										value => measure( value ),
 										true,
 										Math.max( 1, wrapWidth - extra )
 									);
@@ -660,7 +634,6 @@ button
 							tag: index === 0 ? tag : "",
 							lead: index === 0 ? lead : noLeadSpans,
 							color,
-							style,
 							recipient: l.channel !== 7 ? l.name : undefined,
 							sentAt: l.sentAt,
 							notice: state.noticeLinks ? l.notice : undefined,
@@ -734,7 +707,7 @@ button
 			if ( hover === id ) {
 				quads.push( {
 					texture: "",
-					rect: [ r[0], r[1], measure( line.value, line.style ), 15 ],
+					rect: [ r[0], r[1], measure( line.value ), 15 ],
 					clip,
 					uv: [ 0, 0, 1, 1 ],
 					color: [ 1, 1, 1, 102 / 255 ]
@@ -761,26 +734,25 @@ button
 						line.value.slice( line.tag.length ),
 						[ r[0] + tagWidth, r[1], r[2] - tagWidth, r[3] ],
 						clip,
-						line.color,
-						line.style
+						line.color
 					)
 				);
 			} else {
-				quads.push( ...text( line.value, r, clip, line.color, line.style ) );
+				quads.push( ...text( line.value, r, clip, line.color ) );
 			}
 			const prefixWidth = ( at: number ) =>
-				tagWidth + measure( line.value.slice( tagWidth ? line.tag.length : 0, at ), line.style );
+				tagWidth + measure( line.value.slice( tagWidth ? line.tag.length : 0, at ) );
 			// Only the dedicated server channel grants a queue action.
 			if ( line.invite ) {
 				const { at, value, part } = line.invite;
-				const x = r[0] + prefixWidth( at ), width = measure( value, line.style );
+				const x = r[0] + prefixWidth( at ), width = measure( value );
 				const rect: UiRect = [ x, r[1], width, r[3] ];
 				controls.push( {
 					...inviteControl( line.invite.kind, line.eventCall, line.sequence ?? 0, part ?? 0 ),
 					kind: "button",
 					rect
 				} );
-				quads.push( ...text( value, rect, clip, INVITE_INK, line.style ), {
+				quads.push( ...text( value, rect, clip, INVITE_INK ), {
 					texture: "",
 					rect: [ x, r[1] + r[3] - 1, width, 1 ],
 					clip,
@@ -797,7 +769,7 @@ button
 						rect: UiRect = [
 							r[0] + prefixWidth( link.at ),
 							r[1],
-							measure( link.value, line.style ),
+							measure( link.value ),
 							14
 						];
 					controls.push( {
@@ -826,7 +798,7 @@ button
 						rect: UiRect = [
 							r[0] + prefixWidth( link.at ),
 							r[1],
-							measure( link.value, line.style ),
+							measure( link.value ),
 							14
 						];
 					controls.push( {
