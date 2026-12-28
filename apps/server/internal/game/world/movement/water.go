@@ -59,6 +59,8 @@ type WaterValidator struct {
 	// rescueExempt: regions whose spawns the stranded-spawn rescue leaves alone
 	// (ExemptStrandedRescue): an arena's floor is a sealed deck by design.
 	rescueExempt map[uint16]bool
+	// rooms: the closed objects that are an arena's walled floor (OpenRooms).
+	rooms map[roomAsset]bool
 	// closedObjectRescue: RelocateStrandedSpawn also frees a spawn inside a
 	// closed object (placementguard.go, SRO_CLOSED_OBJECT_RESCUE).
 	closedObjectRescue bool

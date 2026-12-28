@@ -201,3 +201,36 @@ func TestRelocateStrandedSpawnSkipsAnEnclosedTileCentre(t *testing.T) {
 		t.Fatalf("the rescue point is itself stranded: %+v", rescued)
 	}
 }
+
+/*
+================
+TestOpenRoomsOpensTheTrialArenasOnly
+
+The two trial arenas are one walled object each, whose cells are the
+floor (the stands are quest.HwanTrialStands). Opened, their stands are
+free; a rock elsewhere is still a closed object.
+================
+*/
+func TestOpenRoomsOpensTheTrialArenasOnly(t *testing.T) {
+	v := NewAuthorityValidator(gamedatatest.Paths(t).WorldAuthorityDir)
+	stands := []simulation.Spawn{
+		{RegionID: 22966, X: 1043, Y: 52, Z: 1087},
+		{RegionID: 22454, X: 1195, Y: 91, Z: 653},
+	}
+	for _, stand := range stands {
+		if _, inside := v.InsideClosedObject(stand); !inside {
+			t.Fatalf("control: the arena stand %+v is not inside its walled object", stand)
+		}
+	}
+	v.OpenRooms(stands)
+	for _, stand := range stands {
+		if asset, inside := v.InsideClosedObject(stand); inside {
+			t.Fatalf("the arena stand %+v still counts as inside asset %d", stand, asset)
+		}
+	}
+	rock := simulation.Spawn{RegionID: ferryRockRegion, X: ferryRockX, Z: ferryRockZ}
+	rock.Y, _ = v.TerrainHeightAt(rock.RegionID, rock.X, rock.Z)
+	if asset, inside := v.InsideClosedObject(rock); !inside || asset != ferryRockAsset {
+		t.Fatalf("the ferry rock opened with the arenas: asset %d inside %t", asset, inside)
+	}
+}
