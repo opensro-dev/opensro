@@ -179,6 +179,7 @@ import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundati
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
+import { drawMallSilkPage } from "./hud/mall-silk-page";
 import {
 	mallControl,
 	compactMallBagLayout,
@@ -195,9 +196,6 @@ import {
 	mallCurrencyRows,
 	mallPurchaseOutcomeText,
 	mallQuestionLayout,
-	mallSilkPeriodTexts,
-	mallSilkHistoryDate,
-	mallSilkPageNode,
 	mallSilkPagePlace,
 	MALL_ROWS_PER_PAGE,
 	MALL_SILK_BACKDROP
@@ -21272,137 +21270,15 @@ Only the original modal policy retires controls outside the question.
 				const frame = data.root.GDR_ITEM_MALL!;
 				const ox = Math.floor( (w - frame.rect[2]) / 2 );
 				const oy = Math.floor( (h - frame.rect[3]) / 2 );
-				/*
-				================
-				drawMallSilkPage
-
-				The silk list page (the wire is port-only, #2269): CIFSilkBuyList's
-				OnCreate (0x6CED10) builds these sections of the classic
-				shop layout but never fills a row; the rows are the
-				worker's recorded-history publication for the selected
-				list and period - recorded uses on the Buying list,
-				recorded credits on the Obtained list (#3916), whose
-				title the later client's own key names. Both mall
-				windows draw it - the classic at its shop origin, the
-				renewal centred on its own window - because the page
-				state is the mall owner's, not either window's.
-				(sx, sy) is the shop layout's origin.
-				================
-				*/
-				function drawMallSilkPage( sx: number, sy: number ) {
-					const shop = data.windows.ifitemmallshop!;
-					for ( const node of authoredPaintOrder( shop ) ) {
-						if ( mallSilkPageNode( node ) ) authoredChrome( node, sx, sy );
-					}
-					const title = authoredRect( mallControl( shop, 40 ), sx, sy );
-					const history = game?.itemMallSilkHistory;
-					const shown = history?.period === state.silk.period && history?.list === state.silk.list ?
-						history :
-						undefined;
-					authoredChrome(
-						{
-							...mallControl( shop, 40 ),
-							text: state.silk.list === "receive" ?
-								"UIIT_STT_SILKMALL_RECEIVE_LIST" :
-								"UIIT_STT_SILK_INQUIRY_MONTH_SILK"
-						},
-						sx,
-						sy
-					);
-					closeButton( title[0] + title[2] - 12, title[1] + 4, "item-mall-silk-close" );
-					authoredText( mallControl( shop, 30 ), sx, sy, hudCopy( "UIIT_STT_SILK_INQUIRY_NUMBER" ) );
-					authoredText(
-						mallControl( shop, 31 ),
+				const mallSilkPage = ( sx: number, sy: number ) =>
+					drawMallSilkPage( drawFrame, winDraw, {
+						...state.silk,
+						shop: data.windows.ifitemmallshop!,
 						sx,
 						sy,
-						hudCopy( "UIIT_STT_SILK_INQUIRY_CHARGE_SILK" )
-					);
-					authoredText( mallControl( shop, 32 ), sx, sy, hudCopy( "UIIT_STT_SILK_INQUIRY_DATE" ) );
-					authoredText(
-						mallControl( shop, 36 ),
-						sx,
-						sy,
-						shown?.pending ?
-							hudCopy( "UIIT_MSG_SILK_INQUIRY_WAIT" ) :
-							shown && shown.rows.length === 0 ?
-							hudCopy( "UIIT_MSG_SILK_INQUIRY_NOT_INQUIRY" ) :
-							""
-					);
-					authoredText(
-						mallControl( shop, 26 ),
-						sx,
-						sy,
-						shown ? `${shown.total}${hudCopy( "UIIT_STT_ROLL_OF_CLOTH" )}` : ""
-					);
-					if ( shown ) {
-						// The layout authors fourteen row bars (80..93 at y=189,
-						// step 23); the newest recorded uses fill them in order.
-						for ( let index = 0; index < Math.min( shown.rows.length, 14 ); index++ ) {
-							const row = shown.rows[index]!, y = sy + 189 + index * 23;
-							quads.push(
-								...text.quads( String( index + 1 ), [ sx + 24, y, 50, 24 ], full, white, {
-									hAlign: 1,
-									vAlign: 1
-								} ),
-								...text.quads( String( row.charged ), [ sx + 74, y, 146, 24 ], full, white, {
-									hAlign: 1,
-									vAlign: 1
-								} ),
-								...text.quads(
-									mallSilkHistoryDate( row.at ),
-									[ sx + 220, y, 154, 24 ],
-									full,
-									white,
-									{ hAlign: 1, vAlign: 1 }
-								)
-							);
-						}
-					}
-					authoredLabeledButton(
-						mallControl( shop, 28 ),
-						sx,
-						sy,
-						"item-mall-silk-inquire",
-						hudCopy( "UIIT_CTL_SILK_INQUIRY" ),
-						!!shown?.pending || !!game?.inventoryPending
-					);
-					const combo = authoredRect( mallControl( shop, 70 ), sx, sy );
-					comboBox(
-						combo,
-						"item-mall-silk-combo",
-						hudCopy( "UIIT_STT_SILK_INQUIRY_PERIOD" ),
-						hudCopy( mallSilkPeriodTexts[state.silk.period]! )
-					);
-					if ( state.silk.comboOpen ) {
-						const list: UiRect = [
-							combo[0],
-							combo[1] + combo[3],
-							combo[2],
-							mallSilkPeriodTexts.length * 18
-						];
-						rect( list, [ 0, 0, 0, 1 ] );
-						blocks.push( list );
-						for ( let index = 0; index < mallSilkPeriodTexts.length; index++ ) {
-							const cell: UiRect = [ list[0], list[1] + index * 18, list[2], 18 ];
-							if ( index === state.silk.period ) rect( cell, [ .2, .25, .3, 1 ] );
-							quads.push(
-								...text.quads(
-									hudCopy( mallSilkPeriodTexts[index]! ),
-									[ cell[0] + 4, cell[1], cell[2] - 8, cell[3] ],
-									cell,
-									white
-								)
-							);
-							controls.push( {
-								id: "item-mall-silk-period:" + index,
-								label: hudCopy( mallSilkPeriodTexts[index]! ),
-								rect: cell,
-								kind: "button",
-								selected: index === state.silk.period
-							} );
-						}
-					}
-				}
+						history: game.itemMallSilkHistory,
+						inventoryPending: !!game.inventoryPending
+					} );
 				// Underlying windows retain state while the mall is open; CGWndBase
 				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
 				// forwards world pointer events outside CIFItemMall's bounds.
@@ -22033,7 +21909,7 @@ Only the original modal policy retires controls outside the question.
 								blocks.push( place.block );
 								rect( place.block, MALL_SILK_BACKDROP );
 							}
-							drawMallSilkPage( place.sx, place.sy );
+							mallSilkPage( place.sx, place.sy );
 						}
 					} else {
 						nativeFrame( frame, ox, oy, hudCopy( frame.text ), "item-mall-close" );
@@ -22327,7 +22203,7 @@ Only the original modal policy retires controls outside the question.
 
 						const sx = ox + shopOrigin[0], sy = oy + shopOrigin[1];
 						if ( state.silk.open ) {
-							drawMallSilkPage( sx, sy );
+							mallSilkPage( sx, sy );
 						} else {
 							const currentTab = state.tabs[state.tab];
 							// Port-only (#3257): the later rail's search field

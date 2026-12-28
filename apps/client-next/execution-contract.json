@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/mall-silk-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
 			"provider": "src/engine/runtime/ui/hud/guild-war-hud.ts",
 			"functions": ["reconcile", "order", "members", "state"]
