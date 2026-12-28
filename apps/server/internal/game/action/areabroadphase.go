@@ -140,14 +140,15 @@ appendCompanionOwnerKeysNear
 The owners, as world keys, of the division's companions whose own pose
 lies within reach of the centre. A companion without its own pose
 stands where its owner does (companionLiveSpawn), so the index already
-holds its owner.
+holds its owner. CanReach drops the many far companions before their pose
+is worked out.
 ================
 */
 func (rt *Runtime) appendCompanionOwnerKeysNear(keys []string, near areaReach) []string {
 	rt.petMu.Lock()
 	defer rt.petMu.Unlock()
 	for owner, state := range rt.petSessions {
-		if owner.division != near.division || state == nil {
+		if owner.division != near.division || state == nil || !state.mover.CanReach(owner.gid, near.center, near.reach) {
 			continue
 		}
 		pose, ok := state.mover.Pose(owner.gid, near.now)

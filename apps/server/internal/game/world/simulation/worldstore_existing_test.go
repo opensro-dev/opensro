@@ -29,7 +29,7 @@ func TestSnapshotExistingIntoRefillsRetainedSlot(t *testing.T) {
 	st := NewWorldStore()
 	key := WorldKey("division", "Jalk")
 	dst := WorldState{Spawn: Spawn{RegionID: 7}}
-	if st.SnapshotExistingInto(key, &dst) {
+	if st.SnapshotExistingInto(key, &dst, 1000) {
 		t.Fatalf("missing key filled the slot")
 	}
 	if dst.Spawn.RegionID != 7 || dst.Ground != nil || dst.MoveSegment != nil {
@@ -39,14 +39,14 @@ func TestSnapshotExistingIntoRefillsRetainedSlot(t *testing.T) {
 	st.Snapshot(key, func() WorldState {
 		return WorldState{Spawn: spawn, Ground: &GroundWalkState{Pose: spawn}, MoveSegment: &MoveSegment{From: spawn, StartedAtMs: 1000, ArrivesAtMs: 2000}}
 	})
-	if !st.SnapshotExistingInto(key, &dst) {
+	if !st.SnapshotExistingInto(key, &dst, 1000) {
 		t.Fatalf("held key refused the fill")
 	}
 	if dst.Spawn != spawn || dst.Ground == nil || dst.Ground.Pose != spawn || dst.MoveSegment == nil {
 		t.Fatalf("fill: spawn %+v ground %+v segment %v", dst.Spawn, dst.Ground, dst.MoveSegment)
 	}
 	ground, segment := dst.Ground, dst.MoveSegment
-	if !st.SnapshotExistingInto(key, &dst) {
+	if !st.SnapshotExistingInto(key, &dst, 1000) {
 		t.Fatalf("held key refused the refill")
 	}
 	if dst.Ground != ground || dst.MoveSegment != segment {

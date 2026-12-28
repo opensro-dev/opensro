@@ -615,7 +615,7 @@ func TestBondSourceReadsNothingOutsideTheCompanionCopy(t *testing.T) {
 		copied = append(copied, character.Name)
 		return character.SnapshotCompanion()
 	}
-	owner, pet, narrowSkill, narrowLevel, ok := rt.bondSource(step.key, step.state)
+	owner, pet, narrowSkill, narrowLevel, ok := rt.bondSource(step.key, step.state, now)
 	if !ok {
 		t.Fatal("bear in a bag row stopped being a bond source on the companion copy")
 	}
@@ -634,7 +634,7 @@ func TestBondSourceReadsNothingOutsideTheCompanionCopy(t *testing.T) {
 	rt.companionCopy = func(divisionID string, character *enterworld.Character) *enterworld.Character {
 		return rt.characterSnapshot(divisionID, character)
 	}
-	fullOwner, fullPet, fullSkill, fullLevel, ok := rt.bondSource(step.key, step.state)
+	fullOwner, fullPet, fullSkill, fullLevel, ok := rt.bondSource(step.key, step.state, now)
 	if !ok {
 		t.Fatal("bear in a bag row stopped being a bond source on the full copy")
 	}

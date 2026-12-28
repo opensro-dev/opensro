@@ -7,15 +7,30 @@ The stale-anchor bugs of PR #3464 were all one shape: an owner change
 that did not carry the pose across. Each case here walks a companion
 somewhere first, applies one transition, and asserts where it stands
 after: in place for a stop, a displacement's target for a knockback,
-the named pose for an explicit placement, nowhere after a release.
+the named pose for an explicit placement, nowhere after a release. The
+last test holds the area skills' quick distance test (CanReach) to the
+pose it stands for.
 
 ===========================================================================
 */
 package simulation
 
-import "testing"
+import (
+	"math"
+	"math/rand"
+	"testing"
 
-const moverGID = uint32(77)
+	worldgeom "opensro.online/server/internal/game/world"
+)
+
+const (
+	moverGID = uint32(77)
+	// reachWalks is how many random walks the CanReach test tries, and
+	// reachProbes how many moments and centres it asks of each.
+	reachWalks, reachProbes = 2000, 20
+	// reachWalkMs is how long each walk lasts.
+	reachWalkMs = 4000
+)
 
 /*
 ================
@@ -102,5 +117,89 @@ func TestCompanionMoverAnswersOnlyItsCompanion(t *testing.T) {
 	m.StopInPlace(3_000)
 	if _, ok := m.World(moverGID + 1); ok {
 		t.Fatal("a parked mover answered for another companion")
+	}
+}
+
+/*
+================
+randomSpawn
+
+A place in one of nine neighbouring outdoor regions, or now and then in a
+dungeon.
+================
+*/
+func randomSpawn(random *rand.Rand) Spawn {
+	region := worldgeom.RegionIDForSectors(0xa7+random.Intn(3), 0x61+random.Intn(3))
+	if random.Intn(8) == 0 {
+		region = worldgeom.DungeonRegionID(uint16(1 + random.Intn(2)))
+	}
+	return Spawn{RegionID: region, X: random.Float64() * worldgeom.OutdoorRegionSize, Y: random.Float64() * 50,
+		Z: random.Float64() * worldgeom.OutdoorRegionSize}
+}
+
+/*
+================
+TestCanReachNeverDropsACompanionInReach
+
+Whatever a companion's walk, wherever the centre and at any moment, a pose
+within reach was announced by CanReach. It must also drop most of the far
+ones, or it saves nothing.
+================
+*/
+func TestCanReachNeverDropsACompanionInReach(t *testing.T) {
+	random := rand.New(rand.NewSource(4587))
+	inReach, far, dropped := 0, 0, 0
+	for range reachWalks {
+		var m CompanionMover
+		from, goal := randomSpawn(random), randomSpawn(random)
+		if random.Intn(3) == 0 {
+			m.Park(moverGID, goal)
+		} else {
+			follower := m.Place(moverGID, from)
+			follower.world.Spawn = goal
+			follower.world.MoveSegment = &MoveSegment{From: from, StartedAtMs: 1, ArrivesAtMs: 1 + reachWalkMs}
+		}
+		for range reachProbes {
+			now := int64(random.Intn(reachWalkMs + 1000))
+			pose, _ := m.Pose(moverGID, now)
+			center, reach := randomSpawn(random), 20+random.Float64()*900
+			edge := random.Intn(2) == 0
+			if edge {
+				// Just inside or outside the reach, along one axis.
+				center = pose
+				center.X += (reach + random.Float64()*0.02 - 0.01) * float64(1-2*random.Intn(2))
+			}
+			near := worldgeom.SamePlane(pose.RegionID, center.RegionID) &&
+				math.Hypot(WorldDistance2D(center, pose), pose.Y-center.Y) <= reach
+			can := m.CanReach(moverGID, center, reach)
+			if near && !can {
+				t.Fatalf("walk %+v to %+v stands at %+v, within %.2f of %+v, and CanReach dropped it", from, goal, pose, reach, center)
+			}
+			if near {
+				inReach++
+			}
+			if near || edge {
+				continue
+			}
+			far++
+			if !can {
+				dropped++
+			}
+		}
+	}
+	if inReach < reachWalks || dropped*3 < far*2 {
+		t.Fatalf("%d poses in reach, %d of %d far ones dropped: the test or the shortcut is empty", inReach, dropped, far)
+	}
+	var m CompanionMover
+	if m.CanReach(moverGID, Spawn{RegionID: 0x62a8}, 100) {
+		t.Fatal("a mover with no pose is in reach of something")
+	}
+	m.Park(moverGID, Spawn{RegionID: 0x62a8})
+	if m.CanReach(moverGID+1, Spawn{RegionID: 0x62a8}, 100) {
+		t.Fatal("a mover answers for a companion it does not hold")
+	}
+	grounded := WorldState{Spawn: Spawn{RegionID: 0x61a7}, Ground: &GroundWalkState{}}
+	if !grounded.canStandWithin(Spawn{RegionID: 0x64aa}, 100) {
+		t.Fatal("a ground walk, which need not run straight, was judged by its ends")
 	}
 }

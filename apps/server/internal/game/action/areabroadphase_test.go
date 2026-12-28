@@ -46,6 +46,8 @@ const (
 	broadPhaseSeed = 0x2545F491
 	// broadPhaseReach is an area skill's ordinary reach.
 	broadPhaseReach = 50
+	// broadPhaseFirstPet is the first object ID of the crowd's companions.
+	broadPhaseFirstPet = 70000
 )
 
 /*
@@ -433,6 +435,101 @@ moveVictim
 */
 func moveVictim(rt *Runtime, victim *enterworld.Character, move func(*simulation.WorldState)) {
 	rt.Worlds.Update(simulation.WorldKey(testDivision, victim.Name), func() simulation.WorldState { return simulation.SeedWorldState(victim) }, move)
+}
+
+/*
+================
+crowdCompanions
+
+One walking companion for each of the crowd, on its own path: the owner's
+place says nothing about the companion's.
+================
+*/
+func crowdCompanions(rt *Runtime, victims []*enterworld.Character, now int64) {
+	r := broadPhaseRandom(broadPhaseSeed)
+	open := func(_, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) { return to, nil }
+	rt.petSessions = make(map[petOwnerKey]*petSession, len(victims))
+	for i, victim := range victims {
+		gid := uint32(broadPhaseFirstPet + i)
+		state := &petSession{character: victim, ready: true}
+		from := broadPhaseSpawn(&r, r.next(broadPhaseRegionSpread))
+		follower := state.mover.Place(gid, from)
+		if i%3 != 0 {
+			goal := from
+			goal.X += float64(r.next(2*broadPhaseStride) - broadPhaseStride)
+			goal.Z += float64(r.next(2*broadPhaseStride) - broadPhaseStride)
+			follower.Advance(goal, 50, now-1000, open)
+		}
+		rt.petSessions[petOwnerKey{division: testDivision, name: strings.ToLower(victim.Name), gid: gid}] = state
+	}
+}
+
+/*
+================
+companionOwnersNear
+
+The owners of every companion whose pose lies within near, each measured.
+================
+*/
+func companionOwnersNear(rt *Runtime, near areaReach) []string {
+	var keys []string
+	for owner, state := range rt.petSessions {
+		pose, ok := state.mover.Pose(owner.gid, near.now)
+		if ok && worldgeom.SamePlane(pose.RegionID, near.center.RegionID) && areaDistance(near.center, pose) <= near.reach {
+			keys = append(keys, simulation.WorldKey(near.division, owner.name))
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+/*
+================
+TestAreaBroadPhaseHoldsEveryCompanionInReach
+
+The owners handed over for their companions are those of a walk that measures
+every companion, around each companion and at reaches up to past one region.
+================
+*/
+func TestAreaBroadPhaseHoldsEveryCompanionInReach(t *testing.T) {
+	rt, _, victims, now := broadPhaseRuntime(t, broadPhaseCrowd, broadPhaseNear)
+	crowdCompanions(rt, victims, now)
+	held := 0
+	for owner, state := range rt.petSessions {
+		center, _ := state.mover.Pose(owner.gid, now)
+		for _, reach := range []float64{broadPhaseReach, 600, 2500} {
+			near := areaReach{division: testDivision, center: center, reach: reach, now: now}
+			got, want := rt.appendCompanionOwnerKeysNear(nil, near), companionOwnersNear(rt, near)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Fatalf("within %.0f of %+v: owners %v, want %v", reach, center, got, want)
+			}
+			held += len(got)
+		}
+	}
+	if held <= 3*len(victims) {
+		t.Fatalf("%d owners held: every probe found only its own companion", held)
+	}
+}
+
+/*
+================
+BenchmarkAreaCompanionOwners
+
+An area strike's walk over the crowd's companions, none of them near.
+================
+*/
+func BenchmarkAreaCompanionOwners(b *testing.B) {
+	rt, _, victims, now := broadPhaseRuntime(b, broadPhaseCrowd, broadPhaseNear)
+	crowdCompanions(rt, victims, now)
+	near := areaReach{division: testDivision, center: simulation.Spawn{RegionID: pvpRegion - broadPhaseRegionSpread, X: 960, Z: 960},
+		reach: broadPhaseReach + areaBroadPhasePad, now: now}
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := len(rt.appendCompanionOwnerKeysNear(nil, near)); got != 0 {
+			b.Fatalf("%d companions stand in an empty area", got)
+		}
+	}
 }
 
 /*

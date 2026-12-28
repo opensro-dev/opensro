@@ -80,7 +80,7 @@ One stack per landed monster impact, including shielded hits; blocks do not coun
 ================
 */
 func (rt *Runtime) gainPetSpirit(division string, owner *enterworld.Character, pet *domain.CharacterCOS, now int64) []wire.Frame {
-	if !rt.petExpansionAllowed(owner, pet) || rt.inTown(division, owner) || pet.CurrentHP == 0 {
+	if !rt.petExpansionAllowed(owner, pet) || rt.inTownAt(division, owner, now) || pet.CurrentHP == 0 {
 		return nil
 	}
 	skill, _, ok := companion.Spirit(pet)
@@ -127,8 +127,8 @@ weighs the same facts the copy path weighs: the stack count and the
 Unbroken Spirit book on the pet row (companion.Spirit reads Training
 values only), petExpansionAllowed on the live owner and pet, the
 summoned and life flags, the owner's own life, the session's expiry
-instant, and the town verdict from the owner world the judged pet
-tick reads (WorldStore.SnapshotExisting). No stacks and a standing
+instant, and the town verdict from the owner pose the judged pet
+tick reads (WorldStore.LivePoseAt). No stacks and a standing
 verdict both answer expires=false: nothing to do. Judged is false
 when the facts cannot decide - the forced-copy seam, or the owner
 has no world entry yet, so the copy path seeds and judges it exactly
@@ -156,11 +156,11 @@ func (rt *Runtime) petSpiritExpires(key petOwnerKey, state *petSession, now int6
 	if !standing {
 		return true, true
 	}
-	ownerWorld, ok := rt.Worlds.SnapshotExisting(simulation.WorldKey(key.division, owner.Name))
+	at, ok := rt.Worlds.LivePoseAt(simulation.WorldKey(key.division, owner.Name), now)
 	if !ok {
 		return false, false
 	}
-	return townRegion(ownerWorld.LiveSpawnAt(now).RegionID), true
+	return townRegion(at.RegionID), true
 }
 
 /*
@@ -238,7 +238,7 @@ func (rt *Runtime) advancePetSpiritSession(key petOwnerKey, state *petSession, n
 	}
 	skill, _, learned := companion.Spirit(pet)
 	if learned && skill.ID == state.trained.resolveBook && rt.petExpansionAllowed(owner, pet) && pet.Summoned && pet.CurrentHP > 0 &&
-		enterworld.CharacterAlive(owner) && !rt.inTown(key.division, owner) && now < state.trained.resolveUntil {
+		enterworld.CharacterAlive(owner) && !rt.inTownAt(key.division, owner, now) && now < state.trained.resolveUntil {
 		return nil
 	}
 	return rt.expirePetSpirit(key, state, now)

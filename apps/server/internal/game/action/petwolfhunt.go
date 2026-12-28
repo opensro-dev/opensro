@@ -74,7 +74,7 @@ func (rt *Runtime) beginWolfHunt(step *petCombatStep, target petCombatTarget, sp
 	hunt := &step.state.wolf.hunt
 	if hunt.reuseAt > step.nowMs || step.pet.Training.Queued != 0 ||
 		target.monster == nil || target.monster.Ref.Structure ||
-		!rt.petExpansionAllowed(step.snapshot, step.pet) || rt.inTown(step.key.division, step.snapshot) ||
+		!rt.petExpansionAllowed(step.snapshot, step.pet) || rt.inTownAt(step.key.division, step.snapshot, step.nowMs) ||
 		townRegion(from.RegionID) || townRegion(target.at.RegionID) || !samePlaneAdjacent(from, target.at) {
 		return nil
 	}
