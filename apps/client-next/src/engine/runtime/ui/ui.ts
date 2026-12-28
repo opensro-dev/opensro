@@ -843,7 +843,7 @@ import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapImagePaths } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
-import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
+import { ACADEMY_SCROLL_TRAVEL_PX } from "@/engine/foundation/ui/academy-layout";
 import { createGuideResources } from "./guide/resources";
 import { createQuestInfo } from "./hud/quest-info";
 import { drawQuestInfoWindow } from "./hud/quest-info-window";
@@ -17111,17 +17111,12 @@ Only the original modal policy retires controls outside the question.
 				if ( panel === "Academy Matching" && guideData ) {
 					drawAcademyMatchingWindow(
 						drawFrame,
-						{
-							beginWindow,
-							endWindow,
-							windowOrigin,
-							closeButton,
-							frameCaption: ( caption, r ) => frameDraw.frameCaption( drawFrame, caption, r )
-						},
+						winDraw,
 						{
 							academy,
 							guideData,
 							level,
+							// The later client titles the window with its own key.
 							title: skin.v1696() ?
 								skin.text( ACADEMY_V1696_TITLE, "Guardian Matching" ) :
 								guideData.strings.UIIT_PAG_TC_MACHING ?? "Academy Matching",
