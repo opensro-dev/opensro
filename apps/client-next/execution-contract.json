@@ -2,6 +2,31 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/consent-box.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "messageChrome", "button"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/consent.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["measure", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/consent-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/consent-hud.ts",
+			"functions": ["createConsentHud", "drag", "sync", "position"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/consent-box.ts",
+			"functions": ["drawConsent"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/amount-box.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads", "run"]
@@ -3144,7 +3169,6 @@
 				"callback:textLines:2",
 				"callback:textBoxLines:2",
 				"callback:textBoxLines:2",
-				"callback:messageBoxLines:1",
 				"measure"
 			]
 		},
