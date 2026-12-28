@@ -3,11 +3,11 @@
 
 pet-name.ts - naming a pet: the request, its refusals and the new name
 
-A pet (COS band 3 or 4) without a name shows the COS info window's Name
-button (CIFCOSInfo_OnNameButton 6A5990, gate +0x38C). The name is checked
-by the client (CIFCos_OnNameDialogResult 6A59E0: 2..12 characters and
-CStringCheck_IsAllowedName 790900), confirmed once ("can not change any
-more") and sent (CIFCOSInfo_OnNameBoxResult_Send7571 6A5570):
+A pet (COS band 3 or 4) without a name can press the COS info window's Name
+button (CIFCOSInfo_OnNameButton 6A5990); for any other it is grey (6A5260).
+The name is checked by the client (CIFCos_OnNameDialogResult 6A59E0: 2..12
+characters and CStringCheck_IsAllowedName 790900), confirmed once ("can not
+change any more") and sent (CIFCOSInfo_OnNameBoxResult_Send7571 6A5570):
 
 	C->S 0x7571  u32 cos gid, u16 length, ASCII name
 	S->C 0xB571  u8 2, u16 code (a refusal only; success sends no 0xB571)
@@ -20,8 +20,10 @@ caller's summoned pet) and 5 (a bad length, or a pet already named).
 
 ===========================================================================
 */
+import type { CosRecord } from "@/engine/contracts/gameplay";
 import type { WireFrame } from "@/engine/contracts/network";
 import { checkedNameError, type NameRules } from "@/engine/foundation/ui/character-create";
+import { COS_CLASS_ATTACK, COS_CLASS_PICKUP, cosClass } from "@/engine/foundation/ui/cos-command";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 export const PET_NAME_REQUEST = 0x7571;
@@ -37,6 +39,18 @@ export const PET_NAME_MAX = 12;
 const REFUSAL_NAME_RULES = 0x440e;
 const REFUSAL_NAME_TAKEN = 0x440f;
 const REFUSAL_NOT_SUMMONED = 3;
+
+/*
+================
+petMayBeNamed
+
+82D310: an attack or pickup pet, once.
+================
+*/
+export function petMayBeNamed( record: Pick<CosRecord, "band" | "name"> ): boolean {
+	const cls = cosClass( record.band );
+	return !record.name && (cls === COS_CLASS_ATTACK || cls === COS_CLASS_PICKUP);
+}
 
 /*
 ================

@@ -82,7 +82,7 @@ type PetWindowPaint = PetInfoPaint & PetBagPaint & SkillPaint & GearPaint & Setu
 	): void;
 };
 
-type InfoValues = Pick<PetInfoView, "references" | "entity" | "now" | "nextLevel" | "attack">;
+type InfoValues = Pick<PetInfoView, "references" | "entities" | "now" | "nextLevel" | "attack">;
 type BagValues = Pick<PetBagView, "bagPage" | "picked" | "blocked" | "selling">;
 
 /*
