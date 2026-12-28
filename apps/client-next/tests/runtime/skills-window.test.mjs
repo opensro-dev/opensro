@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { coverQuestion, enableMovableWindows } from "../helpers/covered-question.mjs";
 
 const SETTLE_STEPS = 6;
 const STEP_MS = 100;
@@ -55,7 +56,8 @@ A character with two masteries at rank three of every group.
 ================
 */
 function board( t, potions = 1 ) {
-	const f = uiFixture(), game = f.state.gameplay;
+	const sent = [], f = uiFixture( c => c.kind === "gameplay" && sent.push( c.command.kind ) );
+	const game = f.state.gameplay;
 	t.after( () => f.dispose() );
 	const { skills } = readPublishedAssetJsonSync( "/assets/data/skillUi.json" );
 	const learned = skills.filter( s => s.level === LEARNED_RANK && [ SWORD, SPEAR ].includes( s.mastery ) );
@@ -81,7 +83,7 @@ function board( t, potions = 1 ) {
 		f.ui.event( input );
 		step();
 	};
-	return { game, learned, step, click, starting, event };
+	return { f, sent, game, learned, step, click, starting, event };
 }
 
 test("the Skills page offers the next rank and never a restoration", t => {
@@ -165,4 +167,18 @@ test("the skill board scrolls by wheel and thumb without requiring the Skills po
 	assert.equal( thumb()[1], last, "ordinary Skills still drags" );
 	event( { ...wheel, x: sx, y: sy + arrow, delta: -1 } );
 	assert.ok( thumb()[1] < last );
+});
+
+test("a covered restoration cannot take a rank or spend a potion", t => {
+	const { f, sent, game, step, click, starting, event } = board( t );
+	enableMovableWindows( f );
+	game.progression = { ...game.progression, gold: "987654321" };
+	game.restorationRevision = 1;
+	step();
+	click( starting( "withdrawal-choice:skill-withdraw:" )[0].id );
+	click( "withdrawal-decrease" );
+	coverQuestion( f, step, "withdrawal-confirm" );
+	assert.deepEqual( sent, [ "social-consent" ] );
+	event( { kind: "key", code: "Enter" } );
+	assert.deepEqual( sent, [ "social-consent", "skill-withdraw" ] );
 });
