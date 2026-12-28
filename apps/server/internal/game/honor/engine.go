@@ -348,16 +348,16 @@ func (e *Engine) award(a Award) (AwardResult, error) {
 	}
 	nowMs := now.UnixMilli()
 	a.Unranked = a.Unranked || UnrankedSource(a.Source)
-	earnable, err := e.earnableLocked(a, nowMs)
+	room, err := e.earnableLocked(a, nowMs)
 	if err != nil {
 		return AwardResult{}, err
 	}
-	if earnable <= 0 {
-
+	if room.points <= 0 {
+		e.tellLocked(a.CharacterID, room.notice())
 		return AwardResult{Capped: true}, nil
 	}
-	capped := earnable < a.Points
-	a.Points = earnable
+	capped := room.points < a.Points
+	a.Points = room.points
 	weekMs := e.config.WeekStart(now)
 	var result AwardResult
 	_, committed := e.deps.Store.UpdateHonor(e.deps.Division, a.CharacterID, awardDoorLabel,
@@ -390,14 +390,31 @@ func (e *Engine) award(a Award) (AwardResult, error) {
 	}
 	e.seen[key] = nowMs
 	e.dropRankingCache()
-	if c := e.deps.Character(a.CharacterID); c != nil && e.deps.Notify != nil {
-		message := fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance)
-		if label := participation(a.Source); label != "" {
-			message = fmt.Sprintf("You earned %d %s. %s | Balance %d", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
-		}
+	message := fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance)
+	if label := participation(a.Source); label != "" {
+		message = fmt.Sprintf("You earned %d %s. %s | Balance %d", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
+	}
+	if capped {
+		message += cappedSuffix
+	}
+	e.tellLocked(a.CharacterID, message)
+	return result, nil
+}
+
+/*
+================
+tellLocked
+
+One line about an award to its own character, when it is in the world.
+================
+*/
+func (e *Engine) tellLocked(charID int64, message string) {
+	if e.deps.Notify == nil {
+		return
+	}
+	if c := e.deps.Character(charID); c != nil {
 		e.deps.Notify(c, message)
 	}
-	return result, nil
 }
 
 // The notices an award and a purchase leave (port-only: the native

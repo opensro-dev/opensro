@@ -22,7 +22,7 @@ func (e *Engine) DeliveryRoom(c *domain.Character) (uint64, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	room, err := e.earnableLocked(Award{CharacterID: c.ID, Source: SourceDelivery, Points: math.MaxInt64}, e.deps.Now().UnixMilli())
-	return uint64(room), err
+	return uint64(room.points), err
 }
 
 /*
