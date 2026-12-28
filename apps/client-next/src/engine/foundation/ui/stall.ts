@@ -25,6 +25,37 @@ export const STALL_CELL_PITCH_Y = 41;
 export const STALL_CHAT_TEXT = "stall-chat-text";
 // A chat line holds at most 100 UTF-16 units (ChatMessageMaxWideChars).
 export const STALL_CHAT_LIMIT = 100;
+// The controls of the box that asks something about a stall.
+export const STALL_PROMPT = {
+	text: "stall-prompt-text",
+	quantity: "stall-prompt-quantity",
+	price: "stall-prompt-price",
+	ok: "stall-prompt-ok",
+	cancel: "stall-prompt-cancel"
+} as const;
+
+/*
+================
+StallPrompt
+
+What the open box asks. modify is a price change of an offer on the table.
+================
+*/
+export type StallPrompt =
+	| { readonly kind: "title"; readonly text: string; }
+	| { readonly kind: "greeting"; readonly text: string; }
+	| {
+		readonly kind: "price";
+		readonly slot: number;
+		readonly bagSlot: number;
+		readonly carried: number;
+		readonly quantity: string;
+		readonly price: string;
+		readonly modify: boolean;
+	}
+	| { readonly kind: "buy"; readonly slot: number; }
+	| { readonly kind: "network-buy"; readonly row: number; }
+	| { readonly kind: "register"; };
 
 /*
 ================

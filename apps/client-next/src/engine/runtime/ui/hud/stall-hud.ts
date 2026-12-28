@@ -6,7 +6,8 @@ stall-hud.ts - the stall windows' prompts and their drafts
 CIFStall raises one message box at a time (CIFStall_ShowConfirmBox
 5A1DF0): the title entry (mode 1, 280x144), the greeting entry (mode 2,
 420x144) and the price entry for an offer (CIFStall_OpenTextInput 5A1A40,
-308x148, quantity and price). Network purchase and registration use the
+308x148, quantity and price). A visitor's purchase shows the same box with both
+read-only (599C90). Network purchase and registration use the
 text-sized MsgBoxSimple (6888C0). This module owns the open prompt
 and its typed text; the UI draws from it and sends the command it yields.
 
@@ -17,10 +18,9 @@ and an open stall closes for modification without asking.
 
 ===========================================================================
 */
-import { INSERT_MESSAGE_GEOMETRY } from "@/engine/foundation/ui/insert-message-box";
 import type { StallCommand, StallState } from "@/engine/foundation/gameplay/stall";
 import type { ChatLine } from "@/engine/contracts/gameplay";
-import { STALL_CHAT_LIMIT, type StallChatEntry } from "@/engine/foundation/ui/stall";
+import { STALL_CHAT_LIMIT, type StallChatEntry, type StallPrompt } from "@/engine/foundation/ui/stall";
 import {
 	STALL_COMBO_DEGREE,
 	STALL_COMBO_LARGE,
@@ -36,12 +36,6 @@ export const STALL_TEXT_LIMIT = 64;
 const STALL_HISTORY_LIMIT = 50;
 const STALL_CHANNEL = 9;
 
-// 5A1DF0 / 5A1A40: authored edit sizes. Questions use textMessageBoxLayout.
-export const STALL_PROMPT_SIZE = {
-	title: INSERT_MESSAGE_GEOMETRY[0].size,
-	greeting: INSERT_MESSAGE_GEOMETRY[1].size,
-	price: [ 308, 148 ]
-} as const;
 // 5A1A40: the quantity edit takes five digits.
 const QUANTITY_DIGITS = 5;
 // 5A1D85 -> 5203B0: the native price editor's upper bound (ten digits).
@@ -72,22 +66,6 @@ raised cap. Both the prompt draft and the published edit control use it.
 export function stallPriceDigits( limit: number ): number {
 	return String( limit ).length;
 }
-
-export type StallPrompt =
-	| { readonly kind: "title"; readonly text: string; }
-	| { readonly kind: "greeting"; readonly text: string; }
-	| {
-		readonly kind: "price";
-		readonly slot: number;
-		readonly bagSlot: number;
-		readonly carried: number;
-		readonly quantity: string;
-		readonly price: string;
-		readonly modify: boolean;
-	}
-	| { readonly kind: "buy"; readonly slot: number; }
-	| { readonly kind: "network-buy"; readonly row: number; }
-	| { readonly kind: "register"; };
 
 export type StallPromptField = "text" | "quantity" | "price";
 
@@ -132,6 +110,22 @@ const EMPTY_NETWORK: StallNetworkDraft = {
 
 /*
 ================
+titleCommand
+
+A title names a new stall or renames an open one. An empty one, or a
+refusal, leaves the naming or changes nothing.
+================
+*/
+function titleCommand( title: string, stall: StallState, defaultGreeting: string ): StallCommand | null {
+	const naming = stall.phase === "naming";
+	if ( !title ) return naming ? { kind: "stall-name-cancel" } : null;
+	if ( !naming ) return { kind: "stall-title", text: title };
+	// 5A2890: the greeting last typed, else the formatted default.
+	return { kind: "stall-create", title, greeting: stall.savedGreeting || defaultGreeting };
+}
+
+/*
+================
 stallPromptCommand
 
 The command a prompt's answer sends, or null when the answer sends
@@ -146,15 +140,8 @@ export function stallPromptCommand(
 	defaultGreeting: string
 ): StallCommand | null {
 	switch ( prompt.kind ) {
-		case "title": {
-			const title = prompt.text.trim();
-			if ( stall.phase === "naming" ) {
-				if ( !accept || !title ) return { kind: "stall-name-cancel" };
-				// 5A2890: the greeting last typed, else the formatted default.
-				return { kind: "stall-create", title, greeting: stall.savedGreeting || defaultGreeting };
-			}
-			return accept && title ? { kind: "stall-title", text: title } : null;
-		}
+		case "title":
+			return titleCommand( accept ? prompt.text.trim() : "", stall, defaultGreeting );
 		case "greeting": {
 			const text = prompt.text.trim();
 			return accept && text ? { kind: "stall-greeting", text } : null;
