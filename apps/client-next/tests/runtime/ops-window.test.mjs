@@ -4,8 +4,8 @@
 ops-window.test.mjs - the shared window around a list of draw operations
 
 The steps around the content: one admission, the remembered place, the chrome
-only where a title asks for it, the close button at the corner, the shapes
-last. Then the Collection Book, which places a second window beside itself.
+only where a title asks for it, the shapes, and the close button at the
+corner last. Then the Collection Book, which places a second window beside itself.
 
 ===========================================================================
 */
@@ -59,8 +59,8 @@ test("a titled window opens centred in the HUD's chrome", () => {
 		[ "begin" ],
 		[ "origin", { name: "Board", initial: [ 300, 200, 400, 300 ] } ],
 		[ "box", { title: "The board", x: 300, y: 200, width: 400, height: 300 } ],
-		[ "close", 674, 210, "board-close" ],
 		[ "ops", ops ],
+		[ "close", 674, 210, "board-close" ],
 		[ "end", MARK ]
 	] );
 });
@@ -79,6 +79,18 @@ test("a window with its own frame follows the player's drag and draws no chrome"
 	assert.deepEqual( seen, [ [ 40, 50 ] ] );
 	assert.ok( !calls.some( call => call[0] === "box" ) );
 	assert.deepEqual( calls.find( call => call[0] === "close" ), [ "close", 414, 60, "board-close" ] );
+});
+
+test("a window with a place of its own opens there", () => {
+	const { calls, draw } = recorder();
+	drawOpsWindow( FRAME, draw, {
+		name: "Board",
+		place: [ 20, 30 ],
+		size: [ 400, 300 ],
+		closeId: "board-close",
+		view: () => []
+	} );
+	assert.deepEqual( calls[1], [ "origin", { name: "Board", initial: [ 20, 30, 400, 300 ] } ] );
 });
 
 test("a Collection Book without its layouts still opens and closes", () => {

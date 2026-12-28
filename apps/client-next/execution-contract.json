@@ -161,6 +161,26 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
+			"provider": "src/engine/runtime/ui/hud/pvp-windows.ts",
+			"functions": ["view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-window.ts",
+			"functions": ["view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/battle-arena-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow", "view"]
 		},
@@ -907,7 +927,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/item-slot.ts",
-			"functions": ["nativeItem", "itemCount"]
+			"functions": ["nativeItem", "itemCount", "itemEffects"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",

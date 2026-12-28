@@ -296,6 +296,7 @@
   "internals": {
     "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-overlay.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/pvp-windows.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/simulation/worker/network/links.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/net-journal.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/ping-probe.ts": "src/engine/runtime/simulation/worker/network/network.ts",
@@ -713,6 +714,7 @@
     "src/engine/runtime/ui/hud/party-recall-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-recall-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/battle-arena-view.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/battle-arena-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/achievement-page-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/layout-painter.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-hud.ts": "src/engine/runtime/ui/ui.ts",
@@ -736,6 +738,7 @@
     "src/engine/runtime/ui/hud/quest-info-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-take-all-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/shop-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-plan.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-face.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-window.ts": "src/engine/runtime/ui/ui.ts",
