@@ -5274,6 +5274,11 @@
 			"functions": ["active", "partyOffered", "confirmEnroll", "party", "user"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/title-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/fortress-map-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["extentHeight", "run", "quads"]
