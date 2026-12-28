@@ -298,12 +298,8 @@ import type { AutoPotionPaint } from "./hud/auto-potion-rows";
 import { drawAutoPotionWindow } from "./hud/auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createV1696Windows } from "./hud/v1696-windows";
-import {
-	drawV1696Guild,
-	V1696_GRANT_VISIBLE_ROWS,
-	V1696_GUILD_SCROLL_TRACK,
-	V1696_GUILD_VISIBLE_ROWS
-} from "./hud/v1696-guild-window";
+import { V1696_GRANT_VISIBLE_ROWS, V1696_GUILD_SCROLL_TRACK, V1696_GUILD_VISIBLE_ROWS } from "./hud/v1696-guild-window";
+import { drawV1696GuildPanel } from "./hud/v1696-guild-panel";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { drawCompactCommunityPage } from "./hud/community-compact-page";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
@@ -14798,7 +14794,7 @@ Only the original modal policy retires controls outside the question.
 				if ( fellowLoadoutHud.modal( game ) ) {
 					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
-				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
+				if ( panel === "Blocking" && hudData && !laterGuildPanel( "Blocking" ) ) {
 					drawBlockListWindow( drawFrame, winDraw, { hud: blockList, refusal: game?.chat?.blockError } );
 				}
 				if ( panel === "Blocking" && hudData ) {
@@ -16782,7 +16778,7 @@ Only the original modal policy retires controls outside the question.
 				}
 				/*
 				================
-				drawV1696GuildPanel
+				laterGuildPanel
 
 				Port-only, not native (v1.696 interface, #5118): the guild and
 				community pages under the later skin, over the v1.150 state and
@@ -16791,76 +16787,54 @@ Only the original modal policy retires controls outside the question.
 				later mailbox list over the v1.150 letter wire.
 				================
 				*/
-				function drawV1696GuildPanel( name: "Guild" | "Blocking" ): boolean {
-					const tab = name === "Blocking" ? V1696_BLOCK_TAB : guildTab;
+				function laterGuildPanel( name: "Guild" | "Blocking" ): boolean {
 					if ( !v1696Windows.enabled() || !hudData ) return false;
-					const letterRows = letterHud.v1696Rows( game, tab );
-					const social = game?.social, admission = beginWindow();
-					guildWarHud.reconcile( social );
-					const result = drawV1696Guild( drawFrame, {
-						windows: v1696Windows,
-						tab,
-						social,
-						socialMember,
-						guildMemberOffset,
-						guildSort,
-						guildDescending,
-						guildNameMode,
-						countries: hudData.countries,
-						grantOpen: grantPowerHud.isOpen(),
-						grantRows: grantPowerHud.visible( V1696_GRANT_VISIBLE_ROWS, V1696_GRANT_VISIBLE_ROWS ),
-						grantFirst: grantPowerHud.span().first,
-						grantTotal: grantPowerHud.span().total,
-						grantRights: GRANT_RIGHTS,
-						grantEditable: guildSelf( social )?.grade === 0,
-						grantCanPrevious: grantPowerHud.canScroll( -1 ),
-						grantCanNext: grantPowerHud.canScroll( 1 ),
-						noticeOpen: guildNoticeHud.isOpen(),
-						gpHistory: social?.gpHistory,
-						gpHistoryOffset,
-						unionRows: unionHud.order( social?.alliances ?? [] ),
-						warRows: guildWarHud.order( social?.wars ?? [] ),
-						warMembers: guildWarHud.members( social?.guild?.members ?? [] ),
-						warState: guildWarHud.state(),
-						friends: game?.friends,
-						friendOffset,
-						friendSelected,
-						blockTab: blockList.state().tab,
-						blockOffset: blockList.state().offset,
-						blockSelected: blockList.state().selected,
-						blockedWhisper: game?.chat?.blocked ?? [],
-						blockedAll: blockList.state().own,
-						blockPending: !!game?.chat?.blockPending,
-						blockError: game?.chat?.blockError ?? null,
-						letterRows,
-						letterSelected: letterHud.selected(),
-						letterOffset: letterHud.offset(),
-						letterLimit: LETTER_MAILBOX_LIMIT,
-						copy: v1696Copy
-					} );
-					if ( !result.drawn || !result.rect ) {
-						// Nothing drew: drop the admitted common paths before v1.150 admits its own.
-						drawFrame.paths.length = admission[3];
-						return false;
-					}
+					const tab = name === "Blocking" ? V1696_BLOCK_TAB : guildTab;
+					const result = drawV1696GuildPanel(
+						drawFrame,
+						winDraw,
+						{
+							letterPaint: { partyEdit },
+							friendDialogBox,
+							syncControls: () => {
+								controls = drawFrame.controls;
+							},
+							guildIntroduceWindow
+						},
+						{
+							name,
+							tab,
+							noteTab: tab === V1696_NOTE_TAB,
+							hudData,
+							game,
+							windows: v1696Windows,
+							copy: v1696Copy,
+							socialMember,
+							guildMemberOffset,
+							guildSort,
+							guildDescending,
+							guildNameMode,
+							gpHistoryOffset,
+							friendSelected,
+							friendOffset,
+							friendDialog: !!friendDialog,
+							grantRights: GRANT_RIGHTS,
+							grantCapacity: V1696_GRANT_VISIBLE_ROWS,
+							letterLimit: LETTER_MAILBOX_LIMIT,
+							guildWarHud,
+							grantPowerHud,
+							guildNoticeHud,
+							unionHud,
+							blockList,
+							letterHud
+						}
+					);
+					if ( !result.drawn ) return false;
 					guildMemberOffset = result.guildMemberOffset;
 					gpHistoryOffset = result.gpHistoryOffset;
 					gpHistoryRange = result.gpHistoryRange;
 					friendOffset = result.friendOffset;
 					friendSelected = result.friendSelected;
-					blockList.sync( result );
-					if ( tab === V1696_NOTE_TAB ) letterHud.syncOffset( result.letterOffset );
-					const r = result.rect;
-					closeButton( r[0] + r[2] - 19, r[1] + 2, panelCloseId( name ) );
-					// The read and write windows stay v1.150's popups over the later list.
-					if ( tab === V1696_NOTE_TAB ) letterHud.childWindow( drawFrame, { partyEdit }, hudData );
-					endWindow( admission );
-					if ( name === "Guild" && friendDialog ) friendDialogBox();
-					if ( tab === V1696_NOTE_TAB && letterHud.deleting() ) {
-						letterHud.dialogBox( drawFrame );
-						controls = drawFrame.controls;
-					}
-					if ( name === "Guild" ) guildIntroduceWindow();
 					return true;
 				}
 				/*
@@ -17001,7 +16975,7 @@ Only the original modal policy retires controls outside the question.
 							letterHud.dialogBox( drawFrame );
 							controls = drawFrame.controls;
 						}
-					} else if ( !drawV1696GuildPanel( "Guild" ) ) {
+					} else if ( !laterGuildPanel( "Guild" ) ) {
 						const admission = beginWindow(),
 							root = hudData.root.GDR_COMMUNITY!,
 							[px, py] = windowOrigin( "Guild", [
