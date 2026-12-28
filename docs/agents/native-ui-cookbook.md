@@ -14,6 +14,8 @@ change on it ([native evidence](native-evidence.md)).
    window's layout file. A hand-typed rect or colour needs a reason.
 2. **Draw through the shared helpers** in `runtime/ui/frame/frame.ts` and `foundation/ui/` (paths below are under
    `apps/client-next/src/engine/`). A window that needs a new control adds a helper, not a private copy.
+   A window in its own module takes `( frame, draw, … )` and names the helpers it needs from `frame-contract.ts`.
+   `frame/step-draw.ts` only serves the windows still inside `ui.ts`; a moved window does not use it.
 3. **Fixed art keeps its natural size.** Of the 375 in-game buttons whose art size is known, 361 do. Rings, tiles, bars
    and tracks are the kinds made to be resized.
 4. **A port-only window starts from the closest original window,** or from the later client's (v1.696) one through
