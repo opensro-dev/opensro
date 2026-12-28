@@ -43,6 +43,7 @@ const PANEL_GAP = 3;
 const CHAT_INPUT = "chat-text";
 const CHAT_FIRST_TAB = "chat-tab:0";
 const SYSTEM_MESSAGES = "status-panel";
+const PARTY_TARGET = "party-target:";
 const SECOND_BAR = "ext2-drag";
 // At very short desktop heights only the strip between the player orb
 // and the target frame is clear above the later skin's second bar.
@@ -199,7 +200,8 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 	function place(
 		frame: UiAuthoredFrame,
 		view: HudView,
-		extent: readonly [number, number]
+		extent: readonly [number, number],
+		second: UiRect | undefined
 	): readonly [number, number] {
 		const [width, height] = extent,
 			right = Math.max( 0, frame.w - width ),
@@ -219,13 +221,10 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 		const tabs = frame.controls.find( c => c.id === CHAT_FIRST_TAB )?.rect;
 		const chatTop = tabs?.[1] ?? chat?.[1] ?? frame.h;
 		const top = status && width > status[0] ? Math.min( chatTop, status[1] ) : chatTop;
-		const y = Math.min( above, top - height - PANEL_GAP );
+		const dock = Math.max( 0, Math.min( above, top - height - PANEL_GAP ) );
 		// In short windows the later interface can put its second row here too.
-		const second = frame.controls.find( c => c.id === SECOND_BAR )?.rect;
-		if ( second && second[0] < width && second[1] < y + height && second[1] + second[3] > y ) {
-			return [ 0, Math.max( 0, second[1] - height - PANEL_GAP ) ];
-		}
-		return [ 0, Math.max( 0, y ) ];
+		const y = aboveSecondBar( dock, width, height, second );
+		return [ 0, view.game?.social?.leader ? clearPartyRows( frame, y, width, height ) : y ];
 	}
 	/*
 	================
@@ -239,19 +238,16 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 		const layout = view.hudData.extended[Number( bar.vertical ) * LAYOUTS_PER_ORIENTATION + Number( bar.double )]!;
 		const header = Object.values( layout ).find( node => node.id === HEADER_ID )!;
 		const extent = extentOf( layout );
-		origin = place( frame, view, extent );
+		const second = deps.skin.v1696() ? frame.controls.find( c => c.id === SECOND_BAR )?.rect : undefined;
+		origin = place( frame, view, extent, second );
 		const live = rows(), [x, y] = origin;
 		// The cells read browser-only shortcuts from here; the extended bar has drawn its own.
 		view.localQuickslots = live;
 		const firstQuad = frame.quads.length, firstControl = frame.controls.length, firstBlock = frame.blocks.length;
 		paint.bar( frame, view, { bar, layout, header, x, y } );
 		if ( options.open ) drawSpent( frame, layout, live );
-		if ( !options.position && !bar.vertical && x === 0 && y < GAUGE_FOOT ) {
-			const room = frame.w / 2 - TARGET_HALF_WIDTH - ORB_RIGHT;
-			const player = frame.controls.find( c => c.id === SELF_TARGET )?.rect;
-			const top = player ? player[1] + player[3] : VITALS_BOTTOM;
-			const available = Math.max( MIN_BAR_HEIGHT, y + extent[1] - top );
-			const band: UiRect = [ ORB_RIGHT, top, room, available ];
+		const band = x === 0 && !bar.vertical && !options.position ? dockBand( frame, y, extent, second ) : null;
+		if ( band ) {
 			fitUiGroup( frame.quads, frame.controls, firstQuad, firstControl, band, frame.full, {
 				blocks: frame.blocks,
 				firstBlock,
@@ -265,8 +261,8 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 				bar,
 				draft,
 				header,
-				x,
-				y,
+				x: origin[0],
+				y: origin[1],
 				title: deps.hudCopy( "UIIT_PORT_CLICK_BAR_TITLE" )
 			} );
 		}
@@ -349,6 +345,71 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 			change( {} );
 		}
 	};
+}
+
+/*
+================
+aboveSecondBar
+
+The later skin can put its second bar above chat or above the party.
+================
+*/
+function aboveSecondBar( y: number, width: number, height: number, second: UiRect | undefined ) {
+	if ( second && second[0] < width && second[1] < y + height && second[1] + second[3] > y ) {
+		return Math.max( 0, second[1] - height - PANEL_GAP );
+	}
+	return y;
+}
+
+/*
+================
+dockBand
+
+When the party pushes the dock into the second bar, fit between them if
+there is space. Otherwise use the strip under the player vitals.
+================
+*/
+function dockBand(
+	frame: UiAuthoredFrame,
+	y: number,
+	[width, height]: readonly [number, number],
+	second: UiRect | undefined
+): UiRect | null {
+	const above = aboveSecondBar( y, width, height, second );
+	if ( above >= GAUGE_FOOT ) {
+		if ( above === y && width <= frame.w ) return null;
+		return [ 0, above, frame.w, height ];
+	}
+	const player = frame.controls.find( c => c.id === SELF_TARGET )?.rect;
+	const top = player ? player[1] + player[3] : VITALS_BOTTOM;
+	const room = frame.w / 2 - TARGET_HALF_WIDTH - ORB_RIGHT;
+	const available = above + height - top;
+	if ( second && above < y ) {
+		const below = second[1] + second[3] + PANEL_GAP;
+		const space = y + height - below;
+		if ( space > 0 && space > available ) return [ 0, below, frame.w, space ];
+		if ( available > 0 ) return [ ORB_RIGHT, top, room, available ];
+	}
+	return [ ORB_RIGHT, top, room, Math.max( MIN_BAR_HEIGHT, available ) ];
+}
+
+/*
+================
+clearPartyRows
+
+Use the party's final hit rectangles after wrapping and scaling. Only move
+the default dock when it would cover a member.
+================
+*/
+function clearPartyRows( frame: UiAuthoredFrame, y: number, width: number, height: number ) {
+	let top = frame.h, bottom = 0;
+	for ( const { id, rect } of frame.controls ) {
+		if ( !id.startsWith( PARTY_TARGET ) || rect[0] >= width ) continue;
+		top = Math.min( top, rect[1] );
+		bottom = Math.max( bottom, rect[1] + rect[3] );
+	}
+	if ( y >= bottom || y + height <= top ) return y;
+	return Math.max( 0, Math.floor( top - height - PANEL_GAP ) );
 }
 
 /*
