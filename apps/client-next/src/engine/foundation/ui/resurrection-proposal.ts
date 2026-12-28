@@ -1,13 +1,12 @@
 /*
 ===========================================================================
 
-resurrection-proposal.ts - the resurrection question box: lines and position
+resurrection-proposal.ts - the resurrection question box: lines and geometry
 
 0x3393 type 4 opens confirm box kind 4 (7644E0 case 3 -> 5C82D0 -> 52F460
 case 3); type 8, a revival with an rmut skill, opens the REBIRTH_MUTATION
 message box (7644E0 case 7). The question has its own social slot and its
-own box, so it also owns its dragged position, separate from the
-invitation box beside which it can be open.
+own box, so it can be open beside an invitation (consent.ts).
 
 ===========================================================================
 */
@@ -106,57 +105,5 @@ export function resurrectionBoxLayout(
 		] ),
 		accept: [ x + CONFIRM_ACCEPT_X, y + CONFIRM_BUTTON_Y, CONFIRM_BUTTON_WIDTH, CONFIRM_BUTTON_HEIGHT ],
 		refuse: [ x + CONFIRM_REFUSE_X, y + CONFIRM_BUTTON_Y, CONFIRM_BUTTON_WIDTH, CONFIRM_BUTTON_HEIGHT ]
-	};
-}
-
-/*
-================
-createResurrectionPrompt
-
-The dragged position of the open question. A question from another caster
-(or the next one after it closes) opens centred again; 0 means none is open.
-================
-*/
-export function createResurrectionPrompt() {
-	let caster = 0;
-	let position: readonly [number, number] | null = null;
-	return {
-		/*
-================
-sync
-================
-		*/
-		sync( gid: number ) {
-			if ( gid !== caster ) {
-				caster = gid;
-				position = null;
-			}
-		},
-		/*
-================
-position
-================
-		*/
-		position(): readonly [number, number] | null {
-			return position;
-		},
-		/*
-================
-opens
-
-Whether gid's question is new: another caster, or the first since none.
-================
-		*/
-		opens( gid: number ): boolean {
-			return gid !== 0 && gid !== caster;
-		},
-		/*
-================
-place
-================
-		*/
-		place( frame: readonly [number, number] ) {
-			position = frame;
-		}
 	};
 }
