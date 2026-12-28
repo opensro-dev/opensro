@@ -136,7 +136,6 @@ import {
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
 import { createPortCopy } from "@/engine/foundation/ui/port-copy";
-import { CHAT_PANEL_CHANNELS, chatPanelLabels } from "@/engine/foundation/ui/chat-panel-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
@@ -429,7 +428,6 @@ import { drawStorageWindow } from "./hud/storage-window";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
-import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
 import { createNameChangeHud } from "./hud/name-change-hud";
 import { createReverseReturnHud } from "./hud/reverse-return-hud";
 import { drawCargoReceipt, drawGoodsReceipt } from "./hud/trade-receipt-card";
@@ -722,7 +720,7 @@ import { petScrollRows } from "@/engine/foundation/ui/item-tooltip-pet";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
 import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
-import { tooltipColor, tooltipFormat, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
+import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
@@ -915,6 +913,7 @@ import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
+import { drawChatPanelWindow } from "./hud/chat-panel-window";
 import { createChatTranslateHud } from "./hud/chat-translate-hud";
 import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
@@ -16413,114 +16412,22 @@ Only the original modal policy retires controls outside the question.
 					else gachaWindow();
 				}
 				if ( panel === "Chat" ) {
-					const admission = beginWindow();
-					const px = Math.max( 12, (w - 380) / 2 ), py = Math.max( 150, (h - 440) / 2 );
-					windowBox( panel, px, py, 380, 420, frameDraw.portWindowTile() );
-					closeButton( px + 354, py + 10, panelCloseId( "Chat" ) );
-					if ( panel === "Chat" ) {
-						const labels = chatPanelLabels( hudCopy );
-						CHAT_PANEL_CHANNELS.forEach( ( [id, name], i ) =>
-							button(
-								"chat-channel:" + id,
-								hudCopy( name ),
-								px + 20 + i * 68,
-								py + 42,
-								64,
-								false,
-								chatChannel === id
-							)
-						);
-						const history = game?.chat?.lines.filter( line =>
-							line.channel === chatChannel ||
-							(chatChannel === 1 && (line.channel === 3 || line.channel === 6))
-						) ?? [];
-						const page = chatHud.state().chatPage;
-						chatHud.state().chatPage = Math.min( page, Math.max( 0, Math.ceil( history.length / 7 ) - 1 ) );
-						const end = history.length - chatHud.state().chatPage * 7,
-							visible = history.slice( Math.max( 0, end - 7 ), end );
-						visible.forEach( ( line, i ) => {
-							const sender = line.name || next.entities.find( e => e.gid === line.gid )?.name ||
-								hudCopy( "UIIT_PORT_CHAT_PANEL_UNKNOWN_SPEAKER" );
-							const speaker = line.outgoing && line.channel === 2 ?
-								tooltipFormat( hudCopy( "UIIT_PORT_CHAT_PANEL_TO" ), sender ) + ": " :
-								sender + ": ";
-							label(
-								speaker + chatLinkSpans( line.text, line.links, chatLinksOn() ).text,
-								px + 22,
-								py + 78 + i * 22,
-								white,
-								[ px + 20, py + 76, 340, 205 ]
-							);
-						} );
-						if ( history.length > 7 ) {
-							button( "chat-older", labels.older, px + 22, py + 244, 160, end <= 7 );
-							button( "chat-newer", labels.newer, px + 195, py + 244, 160, page === 0 );
+					chatHud.state().chatPage = drawChatPanelWindow(
+						drawFrame,
+						winDraw,
+						{
+							game,
+							channel: chatChannel,
+							page: chatHud.state().chatPage,
+							text: chatText,
+							target: chatTarget,
+							selection,
+							composing,
+							focus,
+							chatLinks: chatLinksOn(),
+							entityName: gid => next.entities.find( e => e.gid === gid )?.name
 						}
-						/*
-						================
-						editBox
-						================
-						*/
-						function editBox( id: string, name: string, value: string, yy: number, maxLength: number ) {
-							const r: UiRect = [ px + 22, yy, 336, 26 ];
-							// The value is drawn 6 px into the box (the text quad below).
-							controls.push( {
-								id,
-								label: name,
-								kind: "text",
-								value,
-								rect: r,
-								maxLength,
-								textInsets: [ 6, 0, 0, 0 ]
-							} );
-							rect( r, [ .02, .03, .02, 1 ] );
-							quads.push(
-								...text.quads(
-									value || name,
-									[ r[0] + 6, r[1] + 2, r[2] - 6, 22 ],
-									r,
-									value ? white : gold,
-									{ vAlign: 0, overflow: "clip" }
-								)
-							);
-							if ( focus === id ) {
-								const prefix = text.run( value.slice( 0, selection[0] ) ),
-									selected = text.run( value.slice( selection[0], selection[1] ) );
-								if ( selection[1]! > selection[0]! ) {
-									rect(
-										[ r[0] + 6 + prefix.width, r[1] + 2, selected.width, 20 ],
-										[ .3, .5, .8, .35 ],
-										"",
-										[ 0, 0, 1, 1 ],
-										r
-									);
-								}
-								rect( [ r[0] + 6 + prefix.width, r[1] + 3, 1, 19 ], gold, "", [ 0, 0, 1, 1 ], r );
-								if ( composing ) {
-									rect(
-										[ r[0] + 6, r[1] + 23, text.run( value ).width, 1 ],
-										gold,
-										"",
-										[ 0, 0, 1, 1 ],
-										r
-									);
-								}
-							}
-						}
-						if ( chatChannel === 2 ) {
-							editBox( "chat-target", labels.recipient, chatTarget, py + 280, 127 );
-						}
-						editBox( "chat-text", labels.message, chatText, py + 310, 140 );
-						button(
-							"chat-send",
-							labels.send,
-							px + 250,
-							py + 345,
-							108,
-							!chatText.trim() || !!game?.chat?.pending || (chatChannel === 2 && !chatTarget.trim())
-						);
-					}
-					endWindow( admission );
+					);
 				}
 			}
 			if ( worldVisible ) {
