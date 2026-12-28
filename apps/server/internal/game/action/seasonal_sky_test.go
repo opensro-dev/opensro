@@ -248,3 +248,47 @@ func TestTownSnowfallNeverLighterThanTownSnow(t *testing.T) {
 		t.Fatalf("a light snowfall in the field % X, want its own % X", got, snowfallAmount(start))
 	}
 }
+
+/*
+================
+TestGMWeatherIsMarkedWhileItsSpellRuns
+
+The winter event's snow is the client's own, so only the mark right before
+the weather lets a GM's sky be drawn over it: on every delivery and in a
+scene while the spell runs, on none once it is over.
+================
+*/
+func TestGMWeatherIsMarkedWhileItsSpellRuns(t *testing.T) {
+	mark := EventGroupStatePayload(GMWeatherEventGroup, true)
+	rt, characters := newWeatherTestRuntime(t, true, [2]uint16{weatherJangan, weatherSnowy})
+	rt.GMWeather = true
+	rt.Now = func() time.Time { return time.UnixMilli(0) }
+	rt.advanceResidentRegions(1)
+	if frames := rt.SceneWeatherFrames(testDivision, characters[0]); len(frames) != 1 {
+		t.Fatalf("the climate's own weather came as %+v, want one frame", frames)
+	}
+	if _, ok := rt.SetWeatherGM(testDivision, characters[0].Name, 1, 180, 1); !ok {
+		t.Fatal("SetWeatherGM refused")
+	}
+	out := rt.advanceWeather(3000)
+	if len(out) != 1 || len(out[0].Frames) != 2 || out[0].Frames[0].Opcode != eventGroupStateOpcode ||
+		!bytes.Equal(out[0].Frames[0].Payload, mark) || out[0].Frames[1].Opcode != weatherOpcode {
+		t.Fatalf("the spell went out as %+v, want the mark, then the weather", out)
+	}
+	scene := rt.SceneWeatherFrames(testDivision, characters[0])
+	if len(scene) != 2 || !bytes.Equal(scene[0].Payload, mark) || scene[1].Opcode != weatherOpcode {
+		t.Fatalf("a scene under the spell came as %+v, want the mark, then the weather", scene)
+	}
+	for now := int64(6000); now < 3_600_000; now += 3000 {
+		for _, batch := range rt.advanceWeather(now) {
+			if batch.OnlyCharacterID != characters[0].ID {
+				continue
+			}
+			if len(batch.Frames) != 1 {
+				t.Fatalf("after the spell the weather came as %+v, want it unmarked", batch)
+			}
+			return
+		}
+	}
+	t.Fatal("the spell's end sent nothing")
+}
