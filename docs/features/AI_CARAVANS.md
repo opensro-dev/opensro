@@ -63,7 +63,7 @@ Adventurer Flora: region **25000**, approximately **X=1681/1691, Y=11, Z=261**. 
 landmark. GM testing can use `/warp 25000 1675 11 260` while dismounted. Other agents travel or stage
 at Donwhang and Hotan. Only the default outdoor world receives them. Use `!caravans` for status:
 one line per agent with its road, cargo stars, duty and HP, short enough for one notice, never a player's name
-(`!caravans road` lists only the traders on the road);
+(`!caravans road` lists only the traders on a run and outside every town);
 with SRO_BETA_PLAYER_MAP on, only unsuited GMs see AI hunters and thieves. AI traders never appear on that overlay. A job suit removes the wearer from the public roster and clears their overlay. Native party signs stay available. Use full agent names, e.g. `!hire [AI]Hunter_Kwan`.
 
 ## Verification checkpoint (2026-11-17)

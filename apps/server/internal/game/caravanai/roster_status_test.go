@@ -125,24 +125,27 @@ func requireDutiesFit(t *testing.T, unit *AgentUnit) {
 ================
 TestCaravanRoadListShowsOnlyTradersUnderWay
 
-Traders in town, dead traders and other roles are left out; with nobody
-under way the answer says so.
+Traders in town, also those setting off or arriving, dead traders and other
+roles are left out; with nobody under way the answer says so.
 ================
 */
 func TestCaravanRoadListShowsOnlyTradersUnderWay(t *testing.T) {
-	trader := AgentUnit{Name: "[AI]Trader_Jin", Role: RoleTrader, HP: 10, MaxHP: 10, OriginTown: "jangan", DestTown: "hotan"}
+	trader := AgentUnit{Name: "[AI]Trader_Jin", Role: RoleTrader, HP: 10, MaxHP: 10, OriginTown: "jangan", DestTown: "hotan", RegionID: RegionKarakoramPass}
 	inTown, recruiting, dead, hunter := trader, trader, trader, trader
+	settingOff, arriving := trader, trader
+	settingOff.State, settingOff.RegionID = StateTraveling, TownWaypoint(TownJangan).RegionID
+	arriving.State, arriving.RegionID = StateTraveling, TownWaypoint(TownHotan).RegionID
 	inTown.State, recruiting.State = StateIdleInTown, StateRecruiting
 	dead.State, dead.HP, dead.RespawnPending = StateTraveling, 0, true
 	hunter.Role, hunter.State = RoleHunter, StateTraveling
-	waiting := []*AgentUnit{&inTown, &recruiting, &dead, &hunter}
+	waiting := []*AgentUnit{&inTown, &recruiting, &dead, &hunter, &settingOff, &arriving}
 	if got := rosterAnswer(waiting, true); got != noTraderOnWay {
 		t.Errorf("with nobody under way: %q", got)
 	}
 	if got := strings.Count(rosterAnswer(waiting, false), "\n") + 1; got != len(waiting) {
 		t.Errorf("the whole list has %d lines, want %d", got, len(waiting))
 	}
-	for _, state := range []AgentState{StateTraveling, StateInCombat, StateParleying, StateDelivering} {
+	for _, state := range []AgentState{StateTraveling, StateInCombat, StateParleying} {
 		onRoad := trader
 		onRoad.State = state
 		if got := rosterAnswer(append(waiting, &onRoad), true); got != formatAgentRosterStatus(&onRoad) {
@@ -156,20 +159,27 @@ func TestCaravanRoadListShowsOnlyTradersUnderWay(t *testing.T) {
 ================
 TestCaravanRoadCommand
 
-The typed command answers with the short list, in any case.
+The typed command, in any case. It starts the waiting runs itself, so the
+first answer finds every trader in town; a trader outside is then listed.
 ================
 */
 func TestCaravanRoadCommand(t *testing.T) {
 	rt := NewRuntime(Config{Enabled: true, BrainMode: BrainHardcoded}, nil, nil, WorldHooks{})
 	t.Cleanup(func() { _ = rt.Close() })
-	reply, handled := rt.HandlePlayerCommand(rosterTestDivision, rosterTestPlayer, domain.JobNone, "!caravans ROAD", rosterTestNowMs)
-	if !handled || reply == "" {
-		t.Fatalf("got handled=%v reply=%q", handled, reply)
+	ask := func(nowMs int64) string {
+		reply, _ := rt.HandlePlayerCommand(rosterTestDivision, rosterTestPlayer, domain.JobNone, "!caravans ROAD", nowMs)
+		return reply
 	}
-	for _, line := range strings.Split(reply, "\n") {
-		if line != noTraderOnWay && !strings.HasPrefix(line, "[AI]Trader_") {
-			t.Errorf("%q is not a trader on the road", line)
+	if got := ask(rosterTestNowMs); got != noTraderOnWay {
+		t.Errorf("with every trader still in town: %q", got)
+	}
+	for _, unit := range rt.agents[rosterTestDivision] {
+		if unit.Name == "[AI]Trader_Jin" {
+			unit.State, unit.RegionID = StateTraveling, RegionKarakoramPass
 		}
+	}
+	if got := ask(2 * rosterTestNowMs); !strings.HasPrefix(got, "[AI]Trader_Jin ") || strings.Contains(got, "\n") {
+		t.Errorf("with one trader outside: %q", got)
 	}
 }
 

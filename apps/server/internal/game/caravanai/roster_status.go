@@ -57,13 +57,13 @@ func rosterAnswer(roster []*AgentUnit, roadOnly bool) string {
 ================
 traderOnRoad
 
-A living trader that has left its town: traveling, fighting, talking to a
-robber or handing its cargo over.
+A living trader on a run and outside every town. A run starts and ends at
+the trade shop, so its state alone would also list traders still in town.
 ================
 */
 func traderOnRoad(u *AgentUnit) bool {
 	return u.Role == RoleTrader && !u.RespawnPending && u.HP > 0 &&
-		u.State != StateIdleInTown && u.State != StateRecruiting
+		u.State != StateIdleInTown && u.State != StateRecruiting && !isTownRegion(u.RegionID)
 }
 
 /*
