@@ -221,6 +221,8 @@ export interface DeviceOwner extends Disposable {
 	 * resource released in between outlives the command buffers that name it. */
 	beginFrame(): void;
 	endFrame(): void;
+	/** As many frames as may wait for the GPU are waiting (frame-queue.ts). */
+	frameQueueFull(): boolean;
 	particleQuery(
 		points: Float32Array,
 		matrix: Float32Array,

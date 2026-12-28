@@ -93,6 +93,7 @@ export async function captureEnvironment( { bundle, camera, features = false } )
 		hideWeather: false,
 		msaa: false,
 		sceneFxaa: false,
+		lowerInputDelay: false,
 		smoothCamera: false,
 		enchantSparks: false,
 		vHidesCompanions: false

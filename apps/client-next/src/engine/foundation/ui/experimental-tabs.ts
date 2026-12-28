@@ -82,6 +82,15 @@ export const EXPERIMENTAL_TABS = [
 						description: "Light scene edge smoothing; text stays sharp."
 					},
 					{
+						// Port-only: the browser's frame queue, which the
+						// original does not have. Firefox is never held.
+						key: "lowerInputDelay",
+						id: "experimental-lower-input-delay",
+						label: "Lower input delay",
+						description: "Busy graphics card: fewer waiting frames. Not Firefox.",
+						origin: "port-fix"
+					},
+					{
 						key: "anisotropicFiltering",
 						id: "experimental-anisotropic-filtering",
 						label: "Anisotropic filtering",

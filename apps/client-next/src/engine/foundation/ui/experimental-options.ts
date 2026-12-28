@@ -151,6 +151,11 @@ export interface ExperimentalOptions {
 	// scene renders into its own full-size colour and resolves into the
 	// frame through the FXAA pass. Off by default; off is the native frame.
 	readonly sceneFxaa: boolean;
+	// Port-only, not native: "Lower input delay". While the GPU is behind, a
+	// display refresh stays undrawn instead of adding another frame to the
+	// browser's queue (device/frame-queue.ts). Off by default; off counts no
+	// frames and draws every refresh as before.
+	readonly lowerInputDelay: boolean;
 	// Gameplay: a skill press's run-up walks before the server's answer.
 	readonly predictedRunUp: boolean;
 	// Camera: ease the follow target's height and the collision release

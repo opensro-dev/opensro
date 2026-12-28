@@ -504,6 +504,8 @@ export interface Renderer extends Disposable {
 		probe?: RenderFrameProbe,
 		crowdFrame?: "refresh" | "reuse" | "stage" | "plan"
 	): void | Promise<void>;
+	/** The GPU still owes as many frames as may wait for it: draw no new one yet (device/frame-queue.ts). */
+	frameQueueFull(): boolean;
 	phase(): RuntimePhase;
 	error(): string | null;
 	/** The failure's stack when a frame threw it, else null (renderer_failed carries it, #4504). */

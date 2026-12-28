@@ -17,6 +17,26 @@
 			"functions": ["measure"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/pet-gear-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-setup-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-skill-page.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-skill-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/mall-silk-page.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
@@ -942,7 +962,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/item-slot.ts",
-			"functions": ["nativeItem", "itemCount"]
+			"functions": ["nativeItem", "itemCount", "itemEffects", "equipmentOverlay"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
@@ -1919,7 +1939,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/frame-work.ts",
-			"functions": ["begin", "cpuMs", "display", "level", "recordCpu", "resume", "suspend"]
+			"functions": ["begin", "cpuMs", "display", "hold", "level", "recordCpu", "resume", "suspend"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -1969,7 +1989,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/renderer/renderer.ts",
-			"functions": ["audioListener", "error", "frame", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
+			"functions": ["audioListener", "error", "frame", "frameQueueFull", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",

@@ -62,7 +62,8 @@ test( "presentation finish preserves flat colours and gates FXAA off hard edges"
 					sunShadow: false,
 					perPixelLighting: false,
 					msaa: false,
-					sceneFxaa: false
+					sceneFxaa: false,
+					lowerInputDelay: false
 				} );
 				try {
 					const deadline = performance.now() + 15000;

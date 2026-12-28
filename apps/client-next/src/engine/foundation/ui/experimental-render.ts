@@ -34,6 +34,7 @@ export function videoPreferences( record: Record<string, unknown> = {} ): Experi
 		hideWeather: enabled( "hideWeather" ),
 		msaa: enabled( "msaa" ),
 		sceneFxaa: enabled( "sceneFxaa" ),
+		lowerInputDelay: enabled( "lowerInputDelay" ),
 		smoothCamera: record.smoothCamera !== false,
 		enchantSparks: record.enchantSparks !== false,
 		vHidesCompanions: enabled( "vHidesCompanions" )

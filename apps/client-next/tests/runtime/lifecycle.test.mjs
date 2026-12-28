@@ -468,7 +468,8 @@ test("device loss rebuilds only renderer resources and bounds repeated recovery"
 								},
 								copyExternalImageToTexture() {
 									uploads++;
-								}
+								},
+								onSubmittedWorkDone: async () => undefined
 							}
 						};
 						devices.push( { device, lose } );

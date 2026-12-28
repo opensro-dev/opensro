@@ -71,6 +71,27 @@ export interface ItemCellPaint {
 
 /*
 ================
+ItemMarkPaint
+
+What an item's icon carries besides its count: the overlay of a piece that
+can not be worn, and its effects (item-slot.ts).
+================
+*/
+export interface ItemMarkPaint {
+	equipmentOverlay(
+		frame: UiAuthoredFrame,
+		slots: HudItemSlotContext,
+		spec: { item: InventoryItem | undefined; r: UiRect; }
+	): void;
+	itemEffects(
+		frame: UiAuthoredFrame,
+		slots: HudItemSlotContext,
+		spec: { id: string; owned: InventoryItem; r: UiRect; }
+	): void;
+}
+
+/*
+================
 HudCompactLayout
 ================
 */

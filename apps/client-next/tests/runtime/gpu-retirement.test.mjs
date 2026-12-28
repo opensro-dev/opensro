@@ -657,7 +657,8 @@ test("the experimental presentation pass publishes the offscreen frame and retir
 			sunShadow: false,
 			perPixelLighting: false,
 			msaa: false,
-			sceneFxaa: false
+			sceneFxaa: false,
+			lowerInputDelay: false
 		} );
 		// The presentation pass is encoded inside the frame's own command
 		// buffer after the unchanged HUD composition, so the frame is one submit; the
