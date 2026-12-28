@@ -4,7 +4,7 @@
 party-summon-hud.ts - the party summon window's visibility
 
 The roster itself lives in the social state (0xB4C6 kind 1); this
-owner holds only whether the window is up and where it was dragged.
+owner holds only whether the window is up.
 The leader asks for the roster from the party window; the window opens
 when the answer lands. It closes when the party goes away (nothing is
 left to summon into) or the leader closes it; a refreshed roster while
@@ -22,7 +22,6 @@ createPartySummonHud
 export function createPartySummonHud() {
 	let shown = false;
 	let awaiting = false;
-	let position: readonly [number, number] | null = null;
 	return {
 		/*
 ================
@@ -69,22 +68,6 @@ close
 		close() {
 			shown = false;
 			awaiting = false;
-		},
-		/*
-================
-position
-================
-		*/
-		position(): readonly [number, number] | null {
-			return position;
-		},
-		/*
-================
-place
-================
-		*/
-		place( frame: readonly [number, number] ) {
-			position = frame;
 		}
 	};
 }

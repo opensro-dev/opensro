@@ -18,7 +18,7 @@ const { socialPacket, socialRequest, emptySocial, withoutSummonPrompt } = await 
 	"../../src/engine/foundation/gameplay/social.ts"
 );
 const { partySummonRefusalKey } = await import( "../../src/engine/foundation/gameplay/party-summon.ts" );
-const { partySummonWindowLayout, partySummonQuestion } = await import(
+const { PARTY_SUMMON_WIDTH, partySummonQuestion, partySummonWindowHeight, partySummonWindowLayout } = await import(
 	"../../src/engine/foundation/ui/party-summon.ts"
 );
 
@@ -183,12 +183,16 @@ test("a corrupt summon frame is refused without publishing", () => {
 	assert.throws( () => socialPacket( leading(), frame( [ 7 ] ) ), /party summon answer/ );
 });
 
-test("the window layout frames its rows and buttons", () => {
-	const layout = partySummonWindowLayout( 1024, 768, 3, null );
-	assert.equal( layout.rows.length, 3 );
-	assert.equal( layout.headers.length, 4 );
-	// Centred, and the buttons sit inside the frame.
-	assert.equal( layout.frame[0], Math.round( (1024 - layout.frame[2]) / 2 ) );
-	assert.ok( layout.summon[1] + layout.summon[3] <= layout.frame[1] + layout.frame[3] );
-	assert.ok( layout.close[0] + layout.close[2] <= layout.frame[0] + layout.frame[2] );
+test("the window stands where it is placed, and its parts inside it", () => {
+	const place = /** @type {const} */ ([ 40, 30, PARTY_SUMMON_WIDTH, partySummonWindowHeight( 3 ) ]);
+	const { frame, background, title, headers, columns, rows, summon, close } = partySummonWindowLayout( place, 3 );
+	assert.deepEqual( frame, [ 40, 30, 320, 210 ] );
+	assert.deepEqual( title, [ 50, 41, 299, 12 ], "the message box's title line" );
+	assert.deepEqual( headers.map( r => r[1] - 30 ), [ 44, 58, 72, 86 ] );
+	assert.deepEqual( columns, [ [ 52, 130, 196, 14 ], [ 248, 130, 100, 14 ] ] );
+	assert.deepEqual( rows.map( r => r.name ), [ 144, 160, 176 ].map( y => [ 52, y, 196, 16 ] ) );
+	assert.deepEqual( rows.map( r => r.state ), [ 144, 160, 176 ].map( y => [ 248, y, 100, 16 ] ) );
+	assert.deepEqual( [ summon, close ], [ [ 52, 204, 96, 24 ], [ 272, 204, 76, 24 ] ] );
+	assert.deepEqual( background, [ 56, 70, 288, 154 ] );
+	assert.equal( partySummonWindowHeight( 4 ) - partySummonWindowHeight( 3 ), 16, "a row more" );
 });

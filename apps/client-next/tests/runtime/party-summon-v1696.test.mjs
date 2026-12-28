@@ -54,14 +54,10 @@ shownSummon
 ================
 */
 function shownSummon( fixture, enabled ) {
+	const isBody = control => control.id === "party-summon-window-body" && (!enabled || control.rect[2] === 496);
 	let shown = null;
-	for ( let time = 400; time < 9000; time += 100 ) {
+	for ( let time = 400; time < 9000 && !shown?.controls.some( isBody ); time += 100 ) {
 		shown = fixture.ui.step( fixture.state, time ) ?? shown;
-		if (
-			shown?.controls.some( control =>
-				control.id === "party-summon-window-body" && (!enabled || control.rect[2] === 496)
-			)
-		) return shown;
 	}
 	return shown;
 }
@@ -76,19 +72,33 @@ function assertSummon( fixture, enabled, shown ) {
 	const button = shown.controls.find( control => control.id === "party-summon" );
 	assert.ok( body && button );
 	const relative = [ button.rect[0] - body.rect[0], button.rect[1] - body.rect[1], ...button.rect.slice( 2 ) ];
-	const retail = partySummonWindowLayout( fixture.state.width, fixture.state.height, 2, null );
-	const expected = [
-		retail.summon[0] - retail.frame[0],
-		retail.summon[1] - retail.frame[1],
-		...retail.summon.slice( 2 )
-	];
-	assert.deepEqual( relative, enabled ? BUTTON_OFFSET : expected );
+	const { width, height } = fixture.state, [x, y, w, h] = body.rect;
+	assert.deepEqual( [ x, y ], [ Math.floor( (width - w) / 2 ), Math.floor( (height - h) / 2 ) ], "centred" );
+	const { summon } = partySummonWindowLayout( [ 0, 0, w, h ], 2 );
+	assert.deepEqual( relative, enabled ? BUTTON_OFFSET : summon );
 	assert.equal( fixture.requested.includes( LAYOUT ), enabled );
+	assert.equal( fixture.ui.blocks( x + 2, y + h / 2 ), true, "a click on the window stays in it" );
 	if ( !enabled ) return;
-	assert.ok( shown.controls.some( control => control.id === "party-summon-close" ) );
-	assert.ok( shown.controls.some( control => control.id === "party-summon-window-drag" && control.draggable ) );
+	const close = shown.controls.find( control => control.id === "party-summon-close" );
+	assert.deepEqual( close?.rect.slice( 0, 2 ), [ x + w - 19, y + 2 ] );
 	assert.ok( fixture.hasText( "One" ), "first member is drawn" );
 	assert.ok( fixture.hasText( "Two" ), "second member is drawn" );
+}
+
+/*
+================
+assertStaysOnScreen
+
+Dragged as far as it goes, the window stops at the screen's corner.
+================
+*/
+function assertStaysOnScreen( fixture, shown ) {
+	const title = shown.controls.find( control => control.id.startsWith( "window-drag:Party summon" ) );
+	assert.ok( title?.draggable );
+	fixture.ui.event( { kind: "drag", id: title.id, dx: 9000, dy: 9000 } );
+	const { controls } = fixture.ui.step( fixture.state, 9100 );
+	const [x, y, w, h] = controls.find( control => control.id === "party-summon-window-body" ).rect;
+	assert.deepEqual( [ x + w, y + h ], [ fixture.state.width, fixture.state.height ] );
 }
 
 test("summon layout is demanded only for an open window and keeps its command", () => {
@@ -98,6 +108,7 @@ test("summon layout is demanded only for an open window and keeps its command", 
 			const shown = shownSummon( fixture, enabled );
 			assert.ok( shown );
 			assertSummon( fixture, enabled, shown );
+			assertStaysOnScreen( fixture, shown );
 			fixture.ui.event( { kind: "activate", id: "party-summon" } );
 			assert.deepEqual( sent.at( -1 ), { kind: "gameplay", command: { kind: "party-summon" } } );
 		} finally {
