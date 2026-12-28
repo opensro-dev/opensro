@@ -105,6 +105,7 @@
 		"guild-names-native.test.mjs",
 		"guild-presentation.test.mjs",
 		"guild-rank.test.mjs",
+		"guild-window-input.test.mjs",
 		"guild-window-native.test.mjs",
 		"hawk.test.mjs",
 		"helper-effects.test.mjs",

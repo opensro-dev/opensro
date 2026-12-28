@@ -17,6 +17,7 @@ import { guildSelf } from "@/engine/foundation/gameplay/social-roster";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { HudData, UiAuthoredFrame, WindowPaint } from "../frame/frame-contract";
 import type { createBlockListHud } from "./block-list-hud";
+import type { GuildListState } from "@/engine/foundation/gameplay/guild-members";
 import type { createLetterHud } from "./letter-hud";
 import type { LetterHudPaint } from "./letter-windows";
 import { drawV1696Guild } from "./v1696-guild-window";
@@ -95,10 +96,7 @@ export interface V1696GuildPanelView {
 	readonly windows: V1696Windows;
 	readonly copy: ( key: string ) => string;
 	readonly socialMember: number;
-	readonly guildMemberOffset: number;
-	readonly guildSort: number;
-	readonly guildDescending: boolean;
-	readonly guildNameMode: number;
+	readonly guildList: GuildListState;
 	readonly gpHistoryOffset: number;
 	readonly friendSelected: number;
 	readonly friendOffset: number;
@@ -164,10 +162,7 @@ export function drawV1696GuildPanel(
 		tab: view.tab,
 		social,
 		socialMember: view.socialMember,
-		guildMemberOffset: view.guildMemberOffset,
-		guildSort: view.guildSort,
-		guildDescending: view.guildDescending,
-		guildNameMode: view.guildNameMode,
+		guildList: view.guildList,
 		countries: view.hudData.countries,
 		grantOpen: view.grantPowerHud.isOpen(),
 		grantRows: view.grantPowerHud.visible( view.grantCapacity, view.grantCapacity ),

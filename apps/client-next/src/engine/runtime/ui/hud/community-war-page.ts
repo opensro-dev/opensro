@@ -14,6 +14,7 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { GuildMember, GuildWar } from "@/engine/foundation/gameplay/social";
 import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { authoredClientRect, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import { warRowsExtent } from "@/engine/foundation/ui/guild-war-list";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
@@ -21,6 +22,9 @@ type Color = readonly [number, number, number, number];
 type RankedMember = GuildMember & { readonly rank: number; };
 
 const ROOT = "Media/";
+// The community window's tabs these two pages stand on.
+const RELATIONS_TAB = 1;
+const WAR_TAB = 2;
 
 /*
 ================
@@ -88,7 +92,8 @@ export function drawWarPage( frame: UiAuthoredFrame, draw: WarPagePaint, view: W
 			[ 12, 30, 60, 61, 62, 90, 91, 92, 93, 100, 101, 102, 108 ] :
 			[ 12, 13, 14, 15, 16, 22, 33, 34, 51, 52 ]
 	} );
-	const count = scores ? 6 : 9, first = Math.min( state.offset, Math.max( 0, rows.length - count ) );
+	const { visible: count, travel } = warRowsExtent( "enemies", scores ? WAR_TAB : RELATIONS_TAB ),
+		first = Math.min( state.offset, Math.max( 0, rows.length - count ) );
 	for ( let i = 0; i < count; i++ ) {
 		const row = rows[first + i],
 			r: UiRect = scores ?
@@ -130,7 +135,7 @@ export function drawWarPage( frame: UiAuthoredFrame, draw: WarPagePaint, view: W
 	}
 	const scroll = chatScrollbar(
 		"war-scroll",
-		scores ? [ gx + 155, gy + 48, 16, 93 ] : [ gx + 413, gy + 51, 16, 159 ],
+		scores ? [ gx + 155, gy + 48, 16, travel ] : [ gx + 413, gy + 51, 16, travel ],
 		rows.length,
 		count,
 		Math.max( 0, rows.length - count - first ),
@@ -209,8 +214,8 @@ export function drawWarPage( frame: UiAuthoredFrame, draw: WarPagePaint, view: W
 				].map( n => String( n ).padStart( 2, "0" ) ).join( " : " )
 		);
 	} else put( 108, copy( at( 108 ).text ) );
-	const members = view.members;
-	members.slice( state.contributionOffset, state.contributionOffset + 3 ).forEach( ( row, i ) => {
+	const members = view.members, ranking = warRowsExtent( "members", WAR_TAB );
+	members.slice( state.contributionOffset, state.contributionOffset + ranking.visible ).forEach( ( row, i ) => {
 		const y = gy + 211 + i * 23;
 		for (
 			const [value, x, width] of [ [ row.name, gx + 17, 162 ], [ String( row.rank ), gx + 187, 52 ], [
@@ -222,10 +227,10 @@ export function drawWarPage( frame: UiAuthoredFrame, draw: WarPagePaint, view: W
 	} );
 	const memberScroll = chatScrollbar(
 		"war-members",
-		[ gx + 414, gy + 220, 16, 24 ],
+		[ gx + 414, gy + 220, 16, ranking.travel ],
 		members.length,
-		3,
-		Math.max( 0, members.length - 3 - state.contributionOffset ),
+		ranking.visible,
+		Math.max( 0, members.length - ranking.visible - state.contributionOffset ),
 		frame.resources.size,
 		frame.full,
 		frame.hover,

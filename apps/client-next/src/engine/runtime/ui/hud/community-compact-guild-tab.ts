@@ -17,8 +17,20 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
+import {
+	GUILD_NAME_SWITCH,
+	GUILD_SORT_DONATED,
+	GUILD_SORT_GRADE,
+	GUILD_SORT_LEVEL,
+	GUILD_SORT_NAME,
+	guildAuthorityKey,
+	guildCommandAllowed,
+	guildMemberCaption,
+	guildNameColumnKey,
+	sortedGuildMembers
+} from "@/engine/foundation/gameplay/guild-members";
 import { guildMemberTextColor, guildRankSymbol } from "@/engine/foundation/gameplay/social-roster";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { FittedLabelPaint, UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudDrawPrimitives } from "./hud-draw";
 
 type Color = UiQuad["color"];
@@ -33,12 +45,7 @@ const LEVEL_ID = 33;
 const LEADER_ID = 34;
 const COUNT_ID = 35;
 const GP_ID = 36;
-const HEADER_IDS = [ 121, 122, 123, 124 ] as const;
-const NAME_SWITCH_ID = 126;
-const SORT_LEVEL = 122;
-const SORT_GRADE = 123;
-const SORT_DONATED = 124;
-const NAME_MODE_CAPTIONS = [ "UIIT_STT_GUILDSMAN", "UIIT_STT_TITLE", "UIIT_STT_GUILD_POSITION" ] as const;
+const HEADER_IDS = [ GUILD_SORT_NAME, GUILD_SORT_LEVEL, GUILD_SORT_GRADE, GUILD_SORT_DONATED ] as const;
 // ifguildgrantpower.txt and its slot: OK, Cancel, a right's title and box.
 const GRANT_OK_ID = 4;
 const GRANT_CANCEL_ID = 5;
@@ -51,6 +58,11 @@ const PAGER_WIDTH = 40;
 const PRESENCE_ID = 9;
 const RACE_ID = 10;
 const ICON_SIZE = 14;
+const NAME_ID = 11;
+const NAME_INSET = 31;
+const CELL_INSET = 3;
+// Two lines sit this much lower than one, clear of the row above.
+const TITLE_DROP = 2;
 const EUROPE = 1;
 const LIST_ROWS = 6;
 const LIST_HEAD = 26;
@@ -58,19 +70,6 @@ const LIST_FOOT = 24;
 const LIST_BUTTON = 28;
 const COMMAND_PITCH = 26;
 const MASTER = 0;
-const TITLE_LEVEL = 4;
-const RIGHT_INVITE = 1;
-const RIGHT_KICK = 2;
-const RIGHT_NOTICE = 16;
-// The fortress position a member's role bit carries.
-const POSITIONS: Readonly<Record<number, string>> = {
-	1: "COMMANDER",
-	2: "SUBCOMMANDER",
-	4: "BATTLEMANAGER",
-	8: "PRODUCTMANAGER",
-	16: "TRAINERMANAGER",
-	32: "ENGINEER"
-};
 const INVITE_ID = 101;
 const AUTHORITY_ID = 102;
 const KICK_ID = 103;
@@ -78,6 +77,12 @@ const TITLE_ID = 105;
 const ROLE_ID = 106;
 const DONATE_ID = 45;
 const NOTICE_ID = 62;
+// The full window draws these two as small pictures. A picture stretched over
+// a button here cannot be read, so they take a caption like the others.
+const CAPTIONED: Readonly<Record<number, string>> = {
+	[DONATE_ID]: "UIIT_STT_GUILD_POINT",
+	[NOTICE_ID]: "UIIT_MSG_NOTIFY"
+};
 const COMMANDS = [
 	[ INVITE_ID, "guild-invite" ],
 	[ AUTHORITY_ID, "guild-dialog:authority" ],
@@ -102,7 +107,7 @@ export interface CompactGuildPaint {
 	memberRow( id: string, label: string, r: UiRect, selected: boolean ): void;
 	at( layout: AuthoredLayout, id: number ): AuthoredControl;
 	readonly frame: UiAuthoredFrame;
-	readonly draw: Pick<HudDrawPrimitives, "button" | "image" | "authoredImage">;
+	readonly draw: Pick<HudDrawPrimitives, "button" | "image" | "authoredImage"> & FittedLabelPaint;
 }
 
 /*
@@ -188,8 +193,6 @@ export interface CompactGuildView {
 	readonly grantRows: ( capacity: number ) => readonly CompactGuildGrantRow[];
 	// Asked after grantRows, which sets how many rows a page holds.
 	readonly grantCanScroll: ( delta: number ) => boolean;
-	readonly authorityButton: number;
-	readonly authorityLabel: ( master: boolean ) => string;
 	readonly copy: ( key: string ) => string;
 }
 
@@ -350,18 +353,6 @@ function drawGrantPanel( tab: GuildTab, page: AuthoredLayout, slot: AuthoredLayo
 
 /*
 ================
-memberOrder
-================
-*/
-function memberOrder( sort: number, a: CompactGuildMember, b: CompactGuildMember ) {
-	if ( sort === SORT_LEVEL ) return a.level - b.level;
-	if ( sort === SORT_GRADE ) return a.grade - b.grade;
-	if ( sort === SORT_DONATED ) return a.donated - b.donated;
-	return a.name.localeCompare( b.name );
-}
-
-/*
-================
 memberList
 ================
 */
@@ -377,21 +368,6 @@ function memberList( { view, listTop }: GuildTab ): MemberList {
 		actionColumns,
 		actionTop
 	};
-}
-
-/*
-================
-memberName
-
-The list's first column: the name, the granted title or the fortress
-position, by the name switch.
-================
-*/
-function memberName( view: CompactGuildView, row: CompactGuildMember ) {
-	if ( view.nameMode === 0 ) return row.name;
-	if ( view.nameMode === 1 ) return row.grant;
-	const position = POSITIONS[row.role];
-	return position ? view.copy( "UIIT_STT_FORT_GUILD_" + position ) : "";
 }
 
 /*
@@ -415,6 +391,25 @@ function drawMemberIcons( { paint, view }: GuildTab, row: CompactGuildMember, y:
 
 /*
 ================
+drawFirstCell
+
+The member's name, cut to the column, or the title or position fitted into
+it on two lines if need be.
+================
+*/
+function drawFirstCell( { paint, view }: GuildTab, row: CompactGuildMember, room: UiRect ) {
+	const value = guildMemberCaption( row, view.nameMode, view.copy );
+	const color = guildMemberTextColor( row.grade, row.offline );
+	const node = { ...paint.at( view.memberSlot!, NAME_ID ), hAlign: 0, color };
+	const lowered: UiRect = [ room[0], room[1] + TITLE_DROP, room[2], room[3] ];
+	if ( value !== row.name && paint.draw.fittedLabel( paint.frame, { node, room: lowered, values: [ value ] } ) ) {
+		return;
+	}
+	paint.put( value, room, color );
+}
+
+/*
+================
 drawMember
 
 Column 3 is the grade column: the rank of the grade byte, never the grant
@@ -426,15 +421,15 @@ function drawMember( tab: GuildTab, { widths, lefts }: MemberList, row: CompactG
 	const { paint, view } = tab, { left, inner, rowHeight } = view;
 	const rank = guildRankSymbol( row.grade ), color = guildMemberTextColor( row.grade, row.offline );
 	const cells = [
-		memberName( view, row ),
 		String( row.level ),
 		rank ? view.copy( rank ) : "",
 		String( row.donated )
 	];
 	paint.memberRow( "social-member:" + row.id, row.name, [ left, y, inner, rowHeight ], row.id === view.socialMember );
-	for ( const [column, value] of cells.entries() ) {
-		const inset = column === 0 ? 31 : 3;
-		paint.put( value, [ left + lefts[column]! + inset, y, widths[column]! - inset - 3, rowHeight ], color );
+	drawFirstCell( tab, row, [ left + NAME_INSET, y, widths[0]! - NAME_INSET - CELL_INSET, rowHeight ] );
+	for ( const [i, value] of cells.entries() ) {
+		const column = i + 1, width = widths[column]! - 2 * CELL_INSET;
+		paint.put( value, [ left + lefts[column]! + CELL_INSET, y, width, rowHeight ], color );
 	}
 	drawMemberIcons( tab, row, y );
 }
@@ -450,8 +445,8 @@ it in hit order so a touch selects the painted row.
 */
 function drawMembers( tab: GuildTab, list: MemberList ) {
 	const { paint, view, guild, listTop } = tab, { left, inner, rowHeight } = view, rowsY = listTop + LIST_HEAD;
-	const direction = view.descending ? -1 : 1, last = Math.max( 0, Math.ceil( guild.members.length / list.rows ) - 1 );
-	const sorted = [ ...guild.members ].sort( ( a, b ) => memberOrder( view.sort, a, b ) * direction );
+	const last = Math.max( 0, Math.ceil( guild.members.length / list.rows ) - 1 );
+	const sorted = sortedGuildMembers( guild.members, view.sort, view.descending );
 	const socialPage = Math.min( view.socialPage, last ), first = socialPage * list.rows;
 	for ( const [i, id] of HEADER_IDS.entries() ) {
 		const r: UiRect = [ left + list.lefts[i]!, listTop, list.widths[i]! - 2, BUTTON_HEIGHT ];
@@ -478,7 +473,7 @@ The pager, with the name switch and what it shows between its buttons.
 */
 function drawListFoot( { paint, view, guild }: GuildTab, { rows, actionTop }: MemberList, socialPage: number ) {
 	const { left, inner } = view, y = actionTop - LIST_FOOT, atEnd = (socialPage + 1) * rows >= guild.members.length;
-	const shown = view.copy( NAME_MODE_CAPTIONS[view.nameMode]! ), side = BUTTON_HEIGHT;
+	const shown = view.copy( guildNameColumnKey( view.nameMode ) ), side = BUTTON_HEIGHT;
 	paint.draw.button( paint.frame, {
 		id: "social-prev",
 		value: "<",
@@ -488,9 +483,9 @@ function drawListFoot( { paint, view, guild }: GuildTab, { rows, actionTop }: Me
 		disabled: socialPage === 0
 	} );
 	paint.command(
-		paint.at( view.page, NAME_SWITCH_ID ),
+		paint.at( view.page, GUILD_NAME_SWITCH ),
 		[ left + 32, y, side, side ],
-		"guild-sort:" + NAME_SWITCH_ID
+		"guild-sort:" + GUILD_NAME_SWITCH
 	);
 	paint.put( shown, [ left + 60, y, inner - 92, side ] );
 	paint.draw.button( paint.frame, {
@@ -505,27 +500,13 @@ function drawListFoot( { paint, view, guild }: GuildTab, { rows, actionTop }: Me
 
 /*
 ================
-commandAllowed
-
-Anyone may open the authority panel to read it; roles and titles are the
-master's, and titles need guild level 4.
+commandNode
 ================
 */
-function commandAllowed( { view: { self }, guild }: GuildTab, id: number ) {
-	const permissions = self?.permissions ?? 0;
-	switch ( id ) {
-		case DONATE_ID:
-			return !!self;
-		case INVITE_ID:
-			return !!(permissions & RIGHT_INVITE);
-		case KICK_ID:
-			return !!(permissions & RIGHT_KICK);
-		case NOTICE_ID:
-			return !!(permissions & RIGHT_NOTICE);
-		case AUTHORITY_ID:
-			return true;
-	}
-	return self?.grade === MASTER && (id !== TITLE_ID || guild.level >= TITLE_LEVEL);
+function commandNode( { paint, view }: GuildTab, id: number ): AuthoredControl {
+	const node = paint.at( view.page, id ), caption = CAPTIONED[id];
+	if ( caption ) return { ...node, texture: paint.at( view.page, INVITE_ID ).texture, text: caption };
+	return id === AUTHORITY_ID ? { ...node, text: guildAuthorityKey( view.self ) } : node;
 }
 
 /*
@@ -535,12 +516,10 @@ drawCommands
 */
 function drawCommands( tab: GuildTab, { actionColumns, actionTop }: MemberList ) {
 	const { paint, view } = tab, width = view.inner / actionColumns;
-	const authority = view.authorityLabel( view.self?.grade === MASTER );
 	for ( const [i, [id, action]] of COMMANDS.entries() ) {
-		const node = paint.at( view.page, id ), y = actionTop + Math.floor( i / actionColumns ) * COMMAND_PITCH;
+		const y = actionTop + Math.floor( i / actionColumns ) * COMMAND_PITCH;
 		const r: UiRect = [ view.left + (i % actionColumns) * width, y, width - 2, BUTTON_HEIGHT ];
-		const shown = id === view.authorityButton ? { ...node, text: authority } : node;
-		paint.command( shown, r, action, !commandAllowed( tab, id ) );
+		paint.command( commandNode( tab, id ), r, action, !guildCommandAllowed( action, view.self, tab.guild.level ) );
 	}
 }
 

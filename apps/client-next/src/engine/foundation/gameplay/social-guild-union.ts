@@ -17,23 +17,12 @@ on the arms are the handlers the printers follow. The member delta
 import { guildGrantResultNotice } from "./guild-names";
 import { MASTER_RELEASE_VOTE } from "./guild-manager";
 import { guildWarProposalReply } from "./guild-war";
+import { guildPositionKey } from "./guild-members";
 import { readGuildMemberDelta } from "./guild-member-delta";
 import { withVoteBallot, withVoteCandidates } from "./guild-vote";
 import { resolveNativeNotice, type NativeNoticeContext } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import { assertUniqueRosterRows, type Guild, type GuildMember, type GuildWar, type SocialState } from "./social-roster";
-
-// The fortress position title a 0xB65F role bit carries, by bit.
-// overhead-layout.ts keeps its own inline copy of this map for
-// member titles; the values agree, and a rename moves both by hand.
-const POSITION_TITLES: Readonly<Record<number, string>> = {
-	1: "UIIT_STT_FORT_GUILD_COMMANDER",
-	2: "UIIT_STT_FORT_GUILD_SUBCOMMANDER",
-	4: "UIIT_STT_FORT_GUILD_BATTLEMANAGER",
-	8: "UIIT_STT_FORT_GUILD_PRODUCTMANAGER",
-	16: "UIIT_STT_FORT_GUILD_TRAINERMANAGER",
-	32: "UIIT_STT_FORT_GUILD_ENGINEER"
-} as const;
 
 /*
 ================
@@ -852,7 +841,7 @@ export function socialGuildUnionPacket( lane: SocialGuildLane ): SocialState | n
 					}
 				};
 			}
-			const title = POSITION_TITLES[role];
+			const title = guildPositionKey( role );
 			if ( target && role === 0 ) {
 				next = {
 					...next,
