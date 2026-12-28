@@ -67,6 +67,7 @@ const STALL_PROMPT_TEXT = "stall-prompt-text";
 const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
+const LETTER_LISTS = [ "letter-list", "letter-picker-list" ] as const;
 // Titles the shared window placement moves beside the "window-drag:" ones.
 const PLACED_TITLES: readonly string[] = [ NPC_TALK_TITLE_ID, REBIRTH_TITLE_ID, DISCONNECT_TITLE_ID ];
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
@@ -704,7 +705,14 @@ import {
 	isMainPopupPage,
 	type MainPopupPage
 } from "@/engine/foundation/ui/main-popup";
-import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel } from "@/engine/foundation/ui/panels";
+import {
+	closedPanel,
+	isUiPanel,
+	panelBodyId,
+	panelCloseId,
+	releasesNpcWindow,
+	type UiPanel
+} from "@/engine/foundation/ui/panels";
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
@@ -1808,6 +1816,17 @@ export function createUi( ports: UiPorts ) {
 		if ( blocks.some( r => containsPoint( r, x, y ) && !chatHud.stripBlock( r ) ) ) return true;
 		const top = topmostControlAt( controls, x, y );
 		return !!top && !chatHud.stripControl( top );
+	}
+	/*
+	================
+	wheelOver
+
+	Whether the pointer is on that control and no other window lies over it.
+	================
+	*/
+	function wheelOver( id: string, x: number, y: number ): boolean {
+		const own = controls.find( c => c.id === id ), top = topmostControlAt( controls, x, y );
+		return !!own && !!top && containsPoint( own.rect, x, y ) && gameWindows.sameWindow( id, top.id );
 	}
 	/*
 	================
@@ -8885,7 +8904,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				event.kind === "scroll" && panel === "Guild" && guildTab !== GUILD_FRIENDS_TAB &&
-				guildTab !== GUILD_LETTERS_TAB && wheelClaimedByWindow( event.x, event.y )
+				guildTab !== GUILD_LETTERS_TAB && wheelOver( panelBodyId( "Guild" ), event.x, event.y )
 			) {
 				scrollGuildPage( Math.sign( event.delta ), event.y );
 				dirty = true;
@@ -9046,11 +9065,13 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "scroll" && panel === "Guild" && guildTab === GUILD_LETTERS_TAB ) {
-				if ( letterHud.scrollAt( controls, event.x, event.y, event.delta ) ) {
-					dirty = true;
-					return;
-				}
+			if (
+				event.kind === "scroll" && panel === "Guild" && guildTab === GUILD_LETTERS_TAB &&
+				LETTER_LISTS.some( id => wheelOver( id, event.x, event.y ) ) &&
+				letterHud.scrollAt( controls, event.x, event.y, event.delta )
+			) {
+				dirty = true;
+				return;
 			}
 			if ( event.kind === "drag" && event.id === "guild-member-thumb" && panel === "Guild" ) {
 				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
@@ -9074,13 +9095,13 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "scroll" && panel === "Guild" && guildTab === GUILD_FRIENDS_TAB ) {
-				const area = controls.find( c => c.id === "friend-list" );
-				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
-					friendOffset = Math.max( 0, friendOffset + Math.sign( event.delta ) );
-					dirty = true;
-					return;
-				}
+			if (
+				event.kind === "scroll" && panel === "Guild" && guildTab === GUILD_FRIENDS_TAB &&
+				wheelOver( "friend-list", event.x, event.y )
+			) {
+				friendOffset = Math.max( 0, friendOffset + Math.sign( event.delta ) );
+				dirty = true;
+				return;
 			}
 			if ( event.kind === "drag" && event.id === "blocking-thumb" && panel === "Blocking" ) {
 				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.

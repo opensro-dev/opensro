@@ -166,6 +166,7 @@ handler lives in its own module (`party-form-hud.ts`). `modalKeeps` keeps the re
 2. Take its frame, body tile, inner panels, button family, font and caption colour.
 3. Put the state in `hud/<name>-hud.ts` and the drawing in `hud/<name>-window.ts`. `ui.ts` only calls them.
 4. Place the window with `windowOrigin`, so that it can be dragged and remembers its place.
+   When the mouse wheel works anywhere on the window, lay `panelBody` (`foundation/ui/panels.ts`) under its controls and test the pointer against it: it is fitted and moved with them.
 5. Give every word a text key. Use the original's key where one says the same. Otherwise add a `UIIT_PORT_*` key with
    its English in one table, as `foundation/ui/server-mission.ts` does.
 6. Compare it with the original window in the gallery at the same UI scale, and put both pictures in the PR.

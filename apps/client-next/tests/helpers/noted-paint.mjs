@@ -14,6 +14,9 @@ pages such a window reads.
 const SCREEN = /** @type {const} */ ([ 0, 0, 1600, 900 ]);
 // Where a painted window stands.
 export const PLACED = [ 300, 200, 371, 440 ];
+// What the two painters a window reads from return: its first quad, control,
+// block and path, and its place.
+const RETURNED = { beginWindow: [ 0, 0, 0, 0 ], windowOrigin: PLACED };
 // Every letter of the noted text is this wide.
 export const LETTER_WIDTH = 6;
 
@@ -54,7 +57,7 @@ export function painted( draw ) {
 	const painter = /** @type {any} */ (new Proxy( {}, {
 		get: ( _, name ) => ( frame, ...rest ) => {
 			(calls[String( name )] ??= []).push( name === "messageChrome" ? rest : rest.at( -1 ) );
-			return name === "windowOrigin" ? PLACED : undefined;
+			return RETURNED[String( name )];
 		}
 	} ));
 	const frame = /** @type {any} */ ({

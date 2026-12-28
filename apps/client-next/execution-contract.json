@@ -5914,7 +5914,8 @@
 				"movable",
 				"prepend",
 				"promptInput",
-				"publish"
+				"publish",
+				"sameWindow"
 			]
 		},
 		{

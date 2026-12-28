@@ -26,7 +26,7 @@ import {
 } from "@/engine/foundation/ui/alliance-guild";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
-import { panelCloseId } from "@/engine/foundation/ui/panels";
+import { panelBody, panelCloseId } from "@/engine/foundation/ui/panels";
 import type { FittedLabelPaint, HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawCompactFriends } from "./community-compact-friends";
 import { drawCompactGuildTab, type CompactGuildGrantRow } from "./community-compact-guild-tab";
@@ -465,6 +465,7 @@ export function drawCompactCommunityPage(
 		frame.controls.push( { id, label, rect: r, kind: "button", selected } );
 	};
 	draw.image( frame, { r: [ x + 6, y + 28, width - 12, height - 34 ], path: at( page, 1 ).texture } );
+	frame.controls.push( panelBody( "Guild", [ x, y, width, height ] ) );
 	draw.nativeFrame( frame, {
 		node: { ...root, rect: [ 0, 0, width, height ] },
 		px: x,

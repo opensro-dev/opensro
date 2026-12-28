@@ -30,6 +30,7 @@ const INVITE = 1, EXPEL = 2, NOTICE = 16;
 const PAGE = [ PLACED[0] + 13, PLACED[1] + 61 ];
 const LIST = [ 17, 163, 330, 144 ];
 const INFO_TAB = 0, LETTERS_TAB = 5;
+const BODY = "Guild-body";
 const COMMANDS = /** @type {const} */ ([
 	"guild-invite",
 	"guild-dialog:authority",
@@ -249,6 +250,8 @@ test("the window has six tabs, the open one lit, and a ring drawn as a frame", (
 	assert.deepEqual( window.calls.windowOrigin[0], { name: "Guild", initial: [ 561.5, 253.5, 477, 393 ] } );
 	assert.equal( window.calls.nativeFrame[0].closeId, "close-window:Guild" );
 	assert.equal( window.calls.endWindow.length, 1 );
+	const [body] = window.frame.controls;
+	assert.deepEqual( [ body?.id, body?.kind, body?.rect ], [ BODY, "region", [ PLACED[0], PLACED[1], 477, 393 ] ] );
 });
 
 test("the guild page shows the guild and six members from the offset on", () => {
@@ -317,7 +320,7 @@ test("the commands follow the player's rights", () => {
 test("without a guild the page keeps its heads and has nothing to press", () => {
 	const window = drawn( INFO_TAB, { guild: false } );
 	assert.ok( labeled( window, "guild-sort:121" ) );
-	assert.deepEqual( window.frame.controls, [] );
+	assert.deepEqual( window.frame.controls.map( c => c.id ), [ BODY ] );
 	assert.deepEqual( COMMANDS.filter( id => labeled( window, id ) ), [] );
 	assert.equal( window.texts[38], "UIIT_STT_NO_GUILD" );
 	const empty = (window.calls.image ?? []).map( i => i.r[1] - PAGE[1] );

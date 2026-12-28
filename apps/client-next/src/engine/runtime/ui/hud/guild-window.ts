@@ -16,7 +16,7 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { WAR_UNLIMITED, warScoreLimits } from "@/engine/foundation/gameplay/guild-war";
 import { guildSelf, type SocialState } from "@/engine/foundation/gameplay/social-roster";
 import type { AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
-import { panelCloseId } from "@/engine/foundation/ui/panels";
+import { panelBody, panelCloseId } from "@/engine/foundation/ui/panels";
 import type { AuthoredControlPaint, HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import type { CompactPagePaint, CompactWarView } from "./community-compact-page";
 import { drawFriendPage, type FriendPagePaint, type FriendPageView } from "./community-friend-page";
@@ -331,6 +331,7 @@ export function drawGuildWindow(
 		caption: copy( root.text ),
 		closeId: panelCloseId( WINDOW_NAME )
 	} );
+	frame.controls.splice( mark[1], 0, panelBody( WINDOW_NAME, [ x, y, root.rect[2], root.rect[3] ] ) );
 	drawTabs( frame, draw, view, x, y );
 	// The ring around the pages is a frame, whatever its layout row says.
 	const ring = { ...hudData.windows.ifcommunity!.GDR_COMMUNITY_GUILD!, type: "CIFFrame" };

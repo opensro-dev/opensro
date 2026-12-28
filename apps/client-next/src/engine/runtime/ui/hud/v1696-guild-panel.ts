@@ -14,7 +14,7 @@ letter wire.
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { GuildMember, GuildWar, SocialState } from "@/engine/foundation/gameplay/social";
 import { guildSelf } from "@/engine/foundation/gameplay/social-roster";
-import { panelCloseId } from "@/engine/foundation/ui/panels";
+import { panelBody, panelCloseId } from "@/engine/foundation/ui/panels";
 import type { HudData, UiAuthoredFrame, WindowPaint } from "../frame/frame-contract";
 import type { createBlockListHud } from "./block-list-hud";
 import type { GuildListState } from "@/engine/foundation/gameplay/guild-members";
@@ -203,6 +203,7 @@ export function drawV1696GuildPanel(
 	blockList.sync( result );
 	if ( view.noteTab ) letterHud.syncOffset( result.letterOffset );
 	const r = result.rect;
+	frame.controls.splice( admission[1], 0, panelBody( view.name, r ) );
 	draw.closeButton( frame, r[0] + r[2] - 19, r[1] + 2, panelCloseId( view.name ) );
 	// The read and write windows stay v1.150's popups over the later list.
 	if ( view.noteTab ) letterHud.childWindow( frame, steps.letterPaint, view.hudData );
