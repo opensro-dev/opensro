@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/mall-silk-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/runtime.ts",
 			"provider": "src/engine/runtime/platform/quickbar-platform.ts",
 			"functions": [ "loadClickBar", "saveClickBar", "loadQuickbarKeys", "saveQuickbarKeys", "claimQuickbarKeys" ]
