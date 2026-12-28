@@ -294,6 +294,14 @@ import { drawCompactCommunityPage } from "./hud/community-compact-page";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
 import { drawGuildDialog, type GuildDialogPaint } from "./hud/guild-dialog";
+import {
+	drawProductionQuestion,
+	drawTaxQuestion,
+	FORTRESS_PRODUCTION_COUNT,
+	FORTRESS_TAX_AMOUNT,
+	type FortressDialogPaint,
+	type ProductionQuestionView
+} from "./hud/fortress-dialog";
 import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
 import { drawFriendPage, FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
 import {
@@ -592,9 +600,9 @@ import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
 import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
 import { fortressOrderQuestion } from "@/engine/foundation/ui/fortress-order-question";
+import { fortressStaffFee, fortressStaffQuestion } from "@/engine/foundation/ui/fortress-staff";
 import {
-	fortressWarFormat,
-	fortressWarQuestionKey,
+	fortressWarQuestionText,
 	fortressWarRequest,
 	fortressWarSlots
 } from "@/engine/foundation/ui/fortress-war-apply";
@@ -1093,18 +1101,9 @@ const FORTRESS_INTRO_TEXT = "fortress-intro-text";
 const FORTRESS_MAP_PANEL = "Fortress map";
 // 64F3B0: each type popup row past the second adds 0x1E pixels.
 const FORTRESS_TYPE_ROW = 0x1e;
-const FORTRESS_TAX_AMOUNT = "fortress-tax-amount";
 // CIFFortressMakeItemWnd, the smith's and trainer's production window
-// (fortress-production-hud.ts), and its count box's edit (MsgBoxMakeItem 116).
+// (fortress-production-hud.ts).
 const FORTRESS_PRODUCTION_PANEL = "Fortress production";
-const FORTRESS_PRODUCTION_COUNT = "fortress-production-count";
-// 52C870 mode 0xA: the count edit takes two characters.
-const FORTRESS_PRODUCTION_COUNT_LENGTH = 2;
-// 52A960: the make-item box is CIFMessageBox's Create client (16,40,284,122)
-// inside its frame.
-const FORTRESS_PRODUCTION_BOX: readonly [number, number] = [ 316, 178 ];
-// 52A7E0 caps the levy edit at 64 characters.
-const FORTRESS_TAX_AMOUNT_LENGTH = 64;
 // CIFJobRank and CIFJobContributionRank share one panel (job-hud.ts).
 const JOB_RANK_PANEL = "Job ranking";
 // The guild window's command button 102 and the notice the window's ban
@@ -1123,11 +1122,6 @@ it (…_CONFIRM); the layout's UIIT_CTL_AUTHORITY_GRANT never shows.
 function authorityLabel( master: boolean ): string {
 	return master ? "UIIT_CTL_GUILD_UNION_CHAT_GRANT" : "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
 }
-// CIFNpcTalk_AppendFortressServiceRows (5D7AD0) and the employ question
-// (5D3880) quote one fee for every fortress staff member: 0x7530 gold and
-// 0xBB8 guild points.
-const FORTRESS_STAFF_FEE_GOLD = 30000;
-const FORTRESS_STAFF_FEE_GP = 3000;
 // The hired-staff bits of the fortress staff flags the holder state
 // carries (the values the employ question hires by): battle aide,
 // smith, trainer. A staff row shows only while its bit stands (#5316).
@@ -1312,6 +1306,7 @@ type WindowPaints =
 	& MagicCubePaint
 	& MessageBoxPaint
 	& ShopDialogPaint
+	& FortressDialogPaint
 	& GuildDialogPaint
 	& GuildWarPaint
 	& WindowOpsPaint;
@@ -14721,10 +14716,7 @@ Only the original modal policy retires controls outside the question.
 								id: "npc-fortress-hire:" + flag,
 								// 5D7AD0 fills the fee line with swprintf before it joins the row.
 								label: copy( "SN_FORTRESS_MANAGER_EMPLOY_" + name ) + " " +
-									fortressWarFormat( copy( "SN_FORTRESS_MANAGER_EMPLOY_FEE" ), [
-										FORTRESS_STAFF_FEE_GOLD,
-										FORTRESS_STAFF_FEE_GP
-									] ),
+									fortressStaffFee( copy ),
 								disabled: !fortressStaffView().commander ||
 									!!(fortressStaffView().flags & Number( flag ))
 							}) ) :
@@ -17453,181 +17445,71 @@ Only the original modal policy retires controls outside the question.
 			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) jobHud.reset();
 			// A closed or answered talk forgets the arena manager's page.
 			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) battleArena.closeTalkPage();
-			const productionAsk = fortressProductionHud.question(), productionBox = hud.data()?.windows.ifmessagebox;
-			if ( worldVisible && productionAsk && productionBox ) {
-				// 656CA0 / 65C6D0 open CIFMessageBox kind 0xC (MsgBoxMakeItem) or 0xD
-				// (MsgBoxMakeItemCancel); 52C870 modes 0xA and 0xB fill them.
-				const making = productionAsk.kind === "make", base = making ? 110 : 120;
-				const layout = messageBox( w, h, FORTRESS_PRODUCTION_BOX[0], FORTRESS_PRODUCTION_BOX[1] ),
-					[fx, fy] = layout.frame;
-				const section = Object.fromEntries(
-					Object.entries( productionBox ).filter( ( [, row] ) => row.id >= base && row.id <= base + 6 )
-				);
-				const at = ( id: number ) => Object.values( section ).find( row => row.id === id );
+			const messagePage = hud.data()?.windows.ifmessagebox;
+			const askedFortress = ( id: number | undefined ) => {
+				const row = view?.gameplay?.fortress?.fortresses.find( r => r.id === id );
+				return { name: hudCopy( row?.nameStrId ?? "" ), fee: row?.requestFee ?? 0 };
+			};
+			const fortressEdit: ProductionQuestionView["edit"] = ( { node, ox, oy, id, value, maxLength } ) =>
+				partyEdit( node, ox, oy, id, value, maxLength );
+			const productionAsk = fortressProductionHud.question();
+			if ( worldVisible && productionAsk && messagePage ) {
+				const making = productionAsk.kind === "make";
 				const item = making ?
 					productionAsk.item :
 					fortressProductionItems().find( row => row.refObjId === productionAsk.order.refObjId );
-				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				nativePage( section, fx, fy, [ base, base + 1, base + 4, base + 6 ] );
-				const main = at( base + 4 );
-				if ( main ) {
-					authoredText(
-						main,
-						fx,
-						fy,
-						hudCopy(
-							making ? "UIIT_MSG_FORT_SMITH_PRODUCT_WINDOW" : "UIIT_MSG_FORT_SMITH_PRODUCT_CANCEL_WINDOW"
-						).replace( "%s", item?.name ?? "" )
-					);
-				}
-				const edit = at( base + 6 );
-				if ( edit && productionAsk.kind === "make" ) {
-					partyEdit(
-						edit,
-						fx,
-						fy,
-						FORTRESS_PRODUCTION_COUNT,
-						productionAsk.count,
-						FORTRESS_PRODUCTION_COUNT_LENGTH
-					);
-				} else if ( edit && productionAsk.kind === "cancel" ) {
-					// 52DC80 disables the edit and prints the order's count in it.
-					authoredText( edit, fx, fy, String( productionAsk.order.count ) );
-				}
-				for (
-					const [id, control] of [
-						[ base + 1, "fortress-production-yes" ],
-						[ base, "fortress-production-no" ]
-					] as const
-				) {
-					const node = at( id );
-					if ( node ) {
-						authoredLabeledButton(
-							{ ...node, rect: [ node.rect[0], node.rect[1], 76, 24 ] },
-							fx,
-							fy,
-							control,
-							hudCopy( node.text ),
-							control === "fortress-production-yes" && productionAsk.kind === "make" &&
-								!Number( productionAsk.count )
-						);
-					}
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
-			}
-			const taxAsk = fortressTaxHud.question(), taxBox = hud.data()?.windows.ifmessagebox;
-			if ( worldVisible && taxAsk && taxBox ) {
-				// 665BA0 opens CIFMessageBox kind 0xA (MsgBoxTaxModify, 292x178) or
-				// 0xB (MsgBoxTaxLevy, 286x151); 52C870 modes 8 and 9 fill it.
-				const modify = taxAsk.kind === "rate", prefix = modify ? "GDR_MB_TAX_MODIFY_" : "GDR_MB_TAX_LEVY_";
-				const layout = messageBox( w, h, modify ? 292 : 286, modify ? 178 : 151 ), [fx, fy] = layout.frame;
-				const section = Object.fromEntries(
-					Object.entries( taxBox ).filter( ( [name] ) => name.startsWith( prefix ) )
+				overWorld( () =>
+					drawProductionQuestion( drawFrame, winDraw, {
+						page: messagePage,
+						making,
+						item: item?.name ?? "",
+						count: making ? productionAsk.count : String( productionAsk.order.count ),
+						edit: fortressEdit
+					} )
 				);
-				const at = ( id: number ) => Object.values( section ).find( row => row.id === id );
-				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				nativePage( section, fx, fy, modify ? [ 100, 101 ] : [ 94, 95, 96 ] );
-				if ( taxAsk.kind === "rate" ) {
-					const context = fortressTaxHud.context();
-					const row = view?.gameplay?.fortress?.fortresses.find( r => r.id === context?.fortress );
-					for (
-						const [id, key, value] of [
-							[
-								104,
-								"UIIT_MSG_FORT_MANAGER_TAXCHANGE_WINDOW1",
-								row?.nameStrId ? hudCopy( row.nameStrId ) : ""
-							],
-							[ 105, "UIIT_MSG_FORT_MANAGER_TAXCHANGE_WINDOW2", String( taxAsk.from ) ],
-							[ 106, "UIIT_MSG_FORT_MANAGER_TAXCHANGE_WINDOW3", String( taxAsk.to ) ]
-						] as const
-					) {
-						const line = at( id );
-						if ( line ) {
-							authoredText(
-								line,
-								fx,
-								fy,
-								noticeText( hudCopy, { key, value: 0, arguments: [ value ] } )
-							);
-						}
-					}
-				} else {
-					const edit = at( 94 );
-					if ( edit ) {
-						partyEdit( edit, fx, fy, FORTRESS_TAX_AMOUNT, taxAsk.amount, FORTRESS_TAX_AMOUNT_LENGTH );
-					}
-				}
-				for (
-					const [id, control] of modify ?
-						[ [ 101, "fortress-tax-yes" ], [ 100, "fortress-tax-no" ] ] as const :
-						[ [ 96, "fortress-tax-yes" ], [ 95, "fortress-tax-no" ] ] as const
-				) {
-					const node = at( id );
-					if ( node ) {
-						authoredLabeledButton(
-							{ ...node, rect: [ node.rect[0], node.rect[1], 76, 24 ] },
-							fx,
-							fy,
-							control,
-							hudCopy( node.text ),
-							control === "fortress-tax-yes" && taxAsk.kind === "collect" && !taxAsk.amount
-						);
-					}
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+			}
+			const taxAsk = fortressTaxHud.question();
+			if ( worldVisible && taxAsk && messagePage ) {
+				overWorld( () =>
+					drawTaxQuestion( drawFrame, winDraw, {
+						page: messagePage,
+						fortress: askedFortress( fortressTaxHud.context()?.fortress ).name,
+						ask: taxAsk,
+						edit: fortressEdit
+					} )
+				);
 			}
 			// Port-only (#5341): the introduction edit prompt, the guild-create
 			// input box (52E4F0 kind 4, mode 2) over the introduction window.
-			const introDraft = fortressIntroHud.draft(), introInsertPage = hud.data()?.stallTextPage;
-			if ( worldVisible && introDraft !== null && introInsertPage ) {
-				const promptMark = prompt();
-				insertMessage( {
-					mode: 2,
-					prompt: hudCopy( "UIIT_PORT_FORTRESS_INTRO_PROMPT" ),
-					id: FORTRESS_INTRO_TEXT,
-					value: introDraft,
-					limit: FORTRESS_INTRO_MAX_BYTES,
-					buttons: [ "fortress-intro-yes", "fortress-intro-no" ]
-				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
-			}
-			const fortressAsk = fortressWarHud.question(), staffAsk = fortressStaffHud.question();
-			if ( worldVisible && (fortressAsk || staffAsk) ) {
-				// CIFFortressWarApplyWndSlot_OpenConfirmMsgBox (664210) and
-				// CIFNpcTalk_ShowJobGuildMsgBox (5D3880) show these as plain text in
-				// CGInterface_ShowSimpleMessageBox, so 52BCF0 grows the box to its
-				// widest line ("[%s] Do you want to cancel the application for
-				// occupation?" is about 390 px); 6649C0 takes the answer.
-				const row = view?.gameplay?.fortress?.fortresses.find( r => r.id === fortressAsk?.fortress ),
-					name = row?.nameStrId ? hudCopy( row.nameStrId ) : "";
-				const message = fortressWarFormat(
-					hudCopy(
-						staffAsk ?
-							"UIIT_MSG_FORT_MANAGER_EMPLOY_WINDOW" :
-							fortressWarQuestionKey( fortressAsk!.question )
-					),
-					staffAsk ?
-						[
-							hudCopy(
-								"SN_FORTRESS_MANAGER_NPC_NAME_" +
-									(staffAsk.flag === 1 ?
-										"BATTLEAID" :
-										staffAsk.flag === 2 ?
-										"SMITH" :
-										"TRAINER")
-							),
-							FORTRESS_STAFF_FEE_GOLD,
-							FORTRESS_STAFF_FEE_GP
-						] :
-						[ name, row?.requestFee ?? 0 ]
+			const introDraft = fortressIntroHud.draft();
+			if ( worldVisible && introDraft !== null && hud.data()?.stallTextPage ) {
+				overWorld( () =>
+					insertMessage( {
+						mode: 2,
+						prompt: hudCopy( "UIIT_PORT_FORTRESS_INTRO_PROMPT" ),
+						id: FORTRESS_INTRO_TEXT,
+						value: introDraft,
+						limit: FORTRESS_INTRO_MAX_BYTES,
+						buttons: [ "fortress-intro-yes", "fortress-intro-no" ]
+					} )
 				);
+			}
+			const staffAsk = fortressStaffHud.question(), warAsk = staffAsk ? null : fortressWarHud.question();
+			if ( worldVisible && staffAsk ) {
 				askBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					lines: message.split( "\n" ),
-					yes: staffAsk ? "fortress-staff-yes" : "fortress-war-yes",
-					no: staffAsk ? "fortress-staff-no" : "fortress-war-no"
+					lines: fortressStaffQuestion( hudCopy, staffAsk.flag ).split( "\n" ),
+					yes: "fortress-staff-yes",
+					no: "fortress-staff-no"
+				} );
+			}
+			if ( worldVisible && warAsk ) {
+				askBox( {
+					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					lines: fortressWarQuestionText( hudCopy, warAsk.question, askedFortress( warAsk.fortress ) )
+						.split( "\n" ),
+					yes: "fortress-war-yes",
+					no: "fortress-war-no"
 				} );
 			}
 			const jobAsk = jobHud.confirm(), aliasWindow = jobHud.alias(), aliasData = hud.data();
