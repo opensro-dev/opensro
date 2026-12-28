@@ -156,6 +156,7 @@
 		"party-summon-v1696.test.mjs",
 		"penguin-blizzard.test.mjs",
 		"penguin-effects.test.mjs",
+		"pet-beside-shop.test.mjs",
 		"pet-info-layout.test.mjs",
 		"pet-mini-info.test.mjs",
 		"pet-mini-portrait.test.mjs",
