@@ -579,7 +579,13 @@ import { drawPartyMatchingWindow } from "./hud/party-matching-window";
 import { createAcademyFormHud } from "./hud/academy-form-hud";
 import { drawAcademyForm } from "./hud/academy-form-window";
 import { drawInsertMessage, type InsertMessageView } from "./hud/insert-message-window";
-import { drawFriendRequest, drawInvitation, invitationOpens, type InvitationPaint } from "./hud/invitation-box";
+import {
+	drawFriendAccepted,
+	drawFriendRequest,
+	drawInvitation,
+	invitationOpens,
+	type InvitationPaint
+} from "./hud/invitation-box";
 import { drawQuestionBox, type QuestionBoxView } from "./hud/question-box";
 import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
@@ -12925,12 +12931,14 @@ Only the original modal policy retires controls outside the question.
 			================
 			overWorld
 
-			Draws a box over the world, in front of what is drawn.
+			Draws a box over the world, in front of what is drawn. A screen
+			smaller than the box shrinks it, answers and all.
 			================
 			*/
 			function overWorld( paint: () => void ) {
-				const mark = prompt();
+				const mark = prompt(), firstQuad = quads.length, firstControl = drawFrame.controls.length;
 				paint();
+				fitUiGroup( quads, drawFrame.controls, firstQuad, firstControl, full, full, { leaveWhenFits: true } );
 				drawFrame.gameWindows?.capture( drawFrame, mark );
 			}
 			/*
@@ -17103,20 +17111,12 @@ Only the original modal policy retires controls outside the question.
 			}
 			const friendConclusion = game?.friends?.conclusion;
 			if ( friendConclusion && worldVisible && !game?.social?.invitation ) {
-				// 760FB0 case 2 opens confirm box 0x22 (52F460): "[friend] and
-				// [local]'s" over the acceptance line, with one Confirm.
-				askBox( {
-					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					lines: [
-						hudCopy( "UIIT_MSG_YOUNME" )
-							.replace( "%s", friendConclusion )
-							.replace( "%s", game?.social?.localName ?? "" ),
-						hudCopy( "UIIT_MSG_FRIEND_CONCLUSION" )
-					],
-					yes: "friend-conclusion-confirm",
-					no: "",
-					single: "confirm"
-				} );
+				overWorld( () =>
+					drawFriendAccepted( drawFrame, winDraw, {
+						friend: friendConclusion,
+						local: game?.social?.localName ?? ""
+					} )
+				);
 			}
 			const joining = joinProgress( game, next.simulationTimeMs ?? now );
 			if ( worldVisible && joining && hud.data() && !game?.partyMatching?.request ) {
@@ -17247,8 +17247,7 @@ Only the original modal policy retires controls outside the question.
 			);
 			if ( confirmSocial === "party-appoint" && !socialAsk ) confirmSocial = "";
 			if ( worldVisible && socialAsk ) {
-				const promptMark = prompt();
-				frameDraw.simpleMessageBox( drawFrame, {
+				askBox( {
 					title: hudCopy( socialAsk.title ),
 					lines: socialAsk.lines.map( line => {
 						let index = 0;
@@ -17257,7 +17256,6 @@ Only the original modal policy retires controls outside the question.
 					yes: "social-confirm-yes",
 					no: "social-confirm-no"
 				} );
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && crestDeleteAsk ) {
 				// 52F460 types 0x16/0x19 (#2282): the confirm box title and

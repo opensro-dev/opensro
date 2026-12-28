@@ -35,6 +35,17 @@ const UNION_BOX_HEIGHT = 144;
 const UNION_LINE_SHIFT = 0x4c;
 const UNION_BUTTON_SHIFT = 0x51;
 
+// 52F460 kinds 0x22 and 0x23 (5327BD, 532998): the two friend boxes resize to
+// 360x151, with their lines and buttons at these places.
+const FRIEND_BOX_WIDTH = 0x168;
+const FRIEND_BOX_HEIGHT = 0x97;
+const FRIEND_NAMES = [ 0x08, 0x31, 0x157, 12 ] as const;
+const FRIEND_MESSAGE = [ 0x19, 0x4e, 0x134, 12 ] as const;
+const FRIEND_BUTTON_Y = 0x72;
+const FRIEND_ACCEPT_X = 0x62;
+const FRIEND_REFUSE_X = 0xba;
+const FRIEND_SINGLE_X = 0x8d;
+
 /*
 ================
 partyProposalAssets
@@ -275,6 +286,29 @@ export function unionProposalLayout(
 		options: [],
 		accept: at( 72 + UNION_BUTTON_SHIFT, 99, 76, 24 ),
 		refuse: at( 152 + UNION_BUTTON_SHIFT, 99, 76, 24 )
+	};
+}
+
+/*
+================
+friendBoxLayout
+
+The friend request (kind 0x23) and the note that one was accepted (0x22):
+the line with the names, the message under it, and the two answers or the
+single one.
+================
+*/
+export function friendBoxLayout( width: number, height: number ) {
+	const box = messageBox( width, height, FRIEND_BOX_WIDTH, FRIEND_BOX_HEIGHT ), [x, y] = box.frame;
+	const at = ( [dx, dy, w, h]: UiRect ): UiRect => [ x + dx, y + dy, w, h ];
+	const button = ( dx: number ) => at( [ dx, FRIEND_BUTTON_Y, 76, 24 ] );
+	return {
+		...box,
+		names: at( FRIEND_NAMES ),
+		message: at( FRIEND_MESSAGE ),
+		accept: button( FRIEND_ACCEPT_X ),
+		refuse: button( FRIEND_REFUSE_X ),
+		single: button( FRIEND_SINGLE_X )
 	};
 }
 
