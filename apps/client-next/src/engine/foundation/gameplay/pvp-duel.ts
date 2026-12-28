@@ -12,7 +12,7 @@ share its steps here.
 
 ===========================================================================
 */
-import type { PvpDuelLobby } from "@/engine/contracts/pvp-duel";
+import type { PvpDuelFeed, PvpDuelLobby, PvpDuelMatch } from "@/engine/contracts/pvp-duel";
 
 // The panels' names (ui.ts's panel and windowOrigin keys).
 export const PVP_QUEUE_PANEL = "PvP Queue";
@@ -84,4 +84,18 @@ export function pvpCountPulseAlpha( now: number ): number {
 	const phase = pvpCountPulseStep( now ) / PVP_COUNT_PULSE_STEPS;
 	const wave = 0.5 + 0.5 * Math.sin( 2 * Math.PI * phase );
 	return PVP_COUNT_PULSE_LOW + (1 - PVP_COUNT_PULSE_LOW) * wave;
+}
+
+/*
+================
+pvpDuelLiveMatch
+
+The feed's match while it stands: an over match past its end is gone
+(the server sent everyone home).
+================
+*/
+export function pvpDuelLiveMatch( feed: PvpDuelFeed | null | undefined, now: number ): PvpDuelMatch | null {
+	const match = feed?.match ?? null;
+	if ( !match || (match.phase === "over" && match.phaseEndsAtMs <= now) ) return null;
+	return match;
 }

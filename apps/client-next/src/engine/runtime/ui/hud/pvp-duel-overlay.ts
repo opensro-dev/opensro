@@ -20,7 +20,7 @@ import type { PvpDuelFeed, PvpDuelMatch, PvpDuelResult } from "@/engine/contract
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } from "@/engine/foundation/ui/overhead-layout";
-import { PVP_PILL_LEAVE_ID, PVP_UNWATCH_ID } from "@/engine/foundation/gameplay/pvp-duel";
+import { PVP_PILL_LEAVE_ID, PVP_UNWATCH_ID, pvpDuelLiveMatch } from "@/engine/foundation/gameplay/pvp-duel";
 import {
 	ART,
 	BUTTON_HEIGHT,
@@ -31,7 +31,6 @@ import {
 	LINE,
 	MODE_NAMES,
 	opsBuilder,
-	pvpDuelLiveMatch,
 	RED,
 	WHITE,
 	type Color
