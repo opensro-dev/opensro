@@ -28,10 +28,9 @@ import {
 	type FellowLoadout,
 	isFellowBagItem
 } from "@/engine/foundation/gameplay/fellow-loadout";
-import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { messageBox } from "@/engine/foundation/ui/message-box";
 import { reverseReturnButton, reverseReturnLayout } from "@/engine/foundation/ui/party-proposal";
-import type { UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
+import type { MessageBoxPaint, UiAuthoredFrame } from "../frame/frame-contract";
 import {
 	FELLOW_ACTION,
 	FELLOW_EVOLUTION_PREFIX,
@@ -96,29 +95,6 @@ const EMPTY_MARK = "-";
 
 /*
 ================
-FellowPaint
-
-The frame's primitives, handed in by ui.ts (its frame.ts module).
-================
-*/
-export type FellowMark = readonly [number, number, number, number];
-export interface FellowPaint {
-	beginWindow( frame: UiFrame ): FellowMark;
-	endWindow( frame: UiFrame, mark: FellowMark, owner?: string ): void;
-	authoredLabeledButton(
-		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
-	): void;
-	// frame/message-chrome.ts: the box is a message-box.ts layout.
-	messageChrome(
-		frame: UiFrame,
-		box: { readonly frame: UiRect; readonly background: UiRect; readonly title: UiRect; },
-		caption: string
-	): void;
-}
-
-/*
-================
 at
 
 A rect given from the window's corner, placed on the screen.
@@ -135,7 +111,7 @@ button
 */
 function button(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	spec: { id: string; caption: string; r: UiRect; disabled?: boolean; }
 ) {
 	paint.authoredLabeledButton( frame, {
@@ -197,7 +173,7 @@ drawSlots
 */
 function drawSlots(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { x: number; y: number; loadout: FellowLoadout; state: FellowWindowState; }
 ) {
 	const { x, y, loadout, state } = view;
@@ -222,7 +198,7 @@ slot takes a book only while it is open and empty.
 */
 function drawBag(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: {
 		x: number;
 		y: number;
@@ -273,7 +249,7 @@ EXP's withdrawal.
 */
 function drawActions(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { x: number; y: number; loadout: FellowLoadout; state: FellowWindowState; game: GameplayState; }
 ) {
 	const { x, y, loadout, state, game } = view;
@@ -312,7 +288,7 @@ drawWindow
 */
 function drawWindow(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { loadout: FellowLoadout; state: FellowWindowState; game: GameplayState; hud: FellowLoadoutHud; }
 ) {
 	const { loadout, state, game } = view;
@@ -349,7 +325,7 @@ The chooser: the reverse return box's geometry with a row per
 destination the potion names, the price as its question, and Cancel.
 ================
 */
-function drawEvolution( frame: UiAuthoredFrame, paint: FellowPaint, pick: FellowEvolutionPick ) {
+function drawEvolution( frame: UiAuthoredFrame, paint: MessageBoxPaint, pick: FellowEvolutionPick ) {
 	const choices = fellowEvolutionChoices( pick.potionCode );
 	const box = reverseReturnLayout( frame.w, frame.h, choices.length );
 	const price = frame.copy( EVOLUTION_PRICE_TEXT ).replace( "%d", FELLOW_EVOLUTION_GOLD.toLocaleString( "en-US" ) );
@@ -377,7 +353,7 @@ list, which the caller keeps as its own.
 */
 export function drawFellowLoadout(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { hud: FellowLoadoutHud; game: GameplayState | null | undefined; }
 ): UiControl[] {
 	const { hud, game } = view;
@@ -403,7 +379,7 @@ top-right corner.
 */
 export function drawFellowOpenButton(
 	frame: UiAuthoredFrame,
-	paint: FellowPaint,
+	paint: MessageBoxPaint,
 	view: { game: GameplayState | null | undefined; record: CosRecord | undefined; right: number; top: number; }
 ) {
 	const loadout = view.game?.fellowLoadout, record = view.record;
