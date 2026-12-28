@@ -135,7 +135,6 @@ import {
 	flagWarTimerReading,
 	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
-import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
 import { createPortCopy } from "@/engine/foundation/ui/port-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
@@ -340,6 +339,15 @@ import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
 import { createFellowLoadoutHud } from "./hud/fellow-loadout-hud";
 import { drawFellowLoadout } from "./hud/fellow-loadout-window";
+import { drawChoiceBox } from "./hud/choice-box";
+import { delayRows, drawDelayBars, GATHERING_CANCEL, RETURN_CANCEL } from "./hud/delay-bars";
+import {
+	WEAPON_SWITCH_BOX,
+	WEAPON_SWITCH_CANCEL,
+	WEAPON_SWITCH_KIND_PREFIX,
+	WEAPON_SWITCH_RACE_PREFIX,
+	weaponSwitchBox
+} from "./hud/weapon-switch-box";
 import type { CosRecord } from "@/engine/contracts/gameplay";
 import { drawPetWindow, PET_TAB_BAG, PET_TAB_INFO, petTabsOffered } from "./hud/pet-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
@@ -735,12 +743,12 @@ import {
 	warningMatches,
 	type MerchantWarning
 } from "@/engine/foundation/ui/disposal";
-import { itemTooltip, weaponTypeSymbol } from "@/engine/foundation/ui/item-tooltip";
+import { itemTooltip } from "@/engine/foundation/ui/item-tooltip";
 import { fortressItemViewer } from "@/engine/foundation/ui/item-tooltip-fortress";
 import { wearerSex } from "@/engine/foundation/ui/item-equipment-overlay";
 import { itemTooltipSet, tooltipSetViewer } from "@/engine/foundation/ui/item-tooltip-set";
 import { holeClockSecond, HOLE_CLOCK_STILL } from "@/engine/foundation/ui/item-tooltip-hole";
-import { isWeaponSwitchScroll, weaponRaceName } from "@/engine/foundation/gameplay/weapon-switch";
+import { isWeaponSwitchScroll } from "@/engine/foundation/gameplay/weapon-switch";
 import { raceSwitchKindOf } from "@/engine/foundation/gameplay/race-switch";
 import { commerceTooltip, mallTitle, mallTooltipRows } from "@/engine/foundation/ui/commerce-tooltip";
 import { petScrollRows } from "@/engine/foundation/ui/item-tooltip-pet";
@@ -963,7 +971,6 @@ import {
 	partyProposalAssets,
 	guildProposalLayout,
 	guildQuestionLayout,
-	reverseReturnLayout,
 	proposalLayout,
 	MESSAGE_FRAME,
 	MESSAGE_TILE
@@ -1066,16 +1073,6 @@ const SKIN_PANEL = "Skin change";
 // CIFWholeChat, the Global Chatting item's window, and its line's edit box.
 const GLOBAL_CHAT_PANEL = "Global chat";
 const GLOBAL_CHAT_TEXT = "wholechat-text";
-// The weapon switch box (port-only, weapon-switch.ts): its race and kind
-// rows' control prefixes, the kind step's Back, and its English lines.
-const WEAPON_SWITCH_RACE_PREFIX = "weapon-switch-race:";
-const WEAPON_SWITCH_KIND_PREFIX = "weapon-switch:";
-// The race switch confirmation's question (port-only, race-switch.ts).
-const RACE_SWITCH_QUESTION = "Switch this item to the other race?";
-const WEAPON_SWITCH_BACK = "Back";
-const WEAPON_SWITCH_TITLE = "Weapon Switch";
-const WEAPON_SWITCH_RACE_QUESTION = "Choose the race of the new weapon.";
-const WEAPON_SWITCH_QUESTION = "Choose the new kind of weapon.";
 // The name-change scroll's entry window (#1689, port-only): the
 // CIFWholeChat frame under its own title and edit box.
 const RENAME_PANEL = "Name change";
@@ -4925,11 +4922,11 @@ export function createUi( ports: UiPorts ) {
 			return;
 		}
 
-		if ( id === "return-cancel" ) {
+		if ( id === RETURN_CANCEL ) {
 			sendGameplay( { kind: "return-cancel" } );
 			return;
 		}
-		if ( id === "gathering-cancel" ) {
+		if ( id === GATHERING_CANCEL ) {
 			sendGameplay( { kind: "gathering-cancel" } );
 			return;
 		}
@@ -8464,11 +8461,11 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( (cosHud.targetUseBox() === "weapon-switch") && accepts( "weapon-switch-" ) ) {
+			if ( cosHud.targetUseBox() === WEAPON_SWITCH_BOX && accepts( WEAPON_SWITCH_BOX ) ) {
 				// Port-only: the weapon switch box asks the race, then the
 				// kind; its refuse button is Cancel on the race step and Back
 				// on the kind step. Escape ends the use; Enter picks nothing.
-				if ( event.kind === "activate" && event.id === "weapon-switch-cancel" ) {
+				if ( event.kind === "activate" && event.id === WEAPON_SWITCH_CANCEL ) {
 					if ( !cosHud.backWeaponRace() ) cosHud.takeTargetUse();
 					dirty = true;
 					return;
@@ -17310,48 +17307,11 @@ Only the original modal policy retires controls outside the question.
 					no: "structure-remove-cancel"
 				} );
 			}
-			const switchRaces = cosHud.weaponSwitchRaces(), switchKinds = cosHud.weaponSwitchKinds();
-			const switchRows = switchRaces.length > 0 ? switchRaces : switchKinds;
-			if ( worldVisible && switchRows.length > 0 ) {
-				// Port-only: the weapon switch box, the reverse return box's
-				// geometry with a row per offered race (first step) or kind
-				// (second step), and Cancel or Back under them.
-				const raceStep = switchRaces.length > 0;
-				const box = reverseReturnLayout( w, h, switchRows.length );
-				const promptMark = prompt();
-				frameDraw.messageChrome( drawFrame, box, WEAPON_SWITCH_TITLE );
-				quads.push(
-					...text.quads(
-						raceStep ? WEAPON_SWITCH_RACE_QUESTION : WEAPON_SWITCH_QUESTION,
-						box.question,
-						full,
-						white,
-						{ hAlign: 1, vAlign: 0 }
-					)
-				);
-				switchRows.forEach( ( value, index ) => {
-					const row = box.points[index]!;
-					if ( raceStep ) {
-						button( WEAPON_SWITCH_RACE_PREFIX + value, weaponRaceName( value ), row[0], row[1], row[2] );
-						return;
-					}
-					const symbol = weaponTypeSymbol( value );
-					button(
-						WEAPON_SWITCH_KIND_PREFIX + value,
-						symbol ? hudCopy( symbol ) : String( value ),
-						row[0],
-						row[1],
-						row[2]
-					);
-				} );
-				button(
-					"weapon-switch-cancel",
-					raceStep ? hudCopy( "UIIT_CTL_CANCEL" ) : WEAPON_SWITCH_BACK,
-					box.refuse[0],
-					box.refuse[1],
-					box.refuse[2]
-				);
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+			const weaponSwitch = worldVisible ?
+				weaponSwitchBox( cosHud.weaponSwitchRaces(), cosHud.weaponSwitchKinds(), hudCopy ) :
+				null;
+			if ( weaponSwitch ) {
+				overWorld( () => drawChoiceBox( drawFrame, winDraw, weaponSwitch ) );
 			} else if ( worldVisible && (cosHud.cleanConfirm() !== null || cosHud.targetUse() !== null) ) {
 				// 6A2350 case 5 raises the type 0xD box with the two
 				// UIIT_MSG_COS_CLEAN_CONFIRM lines before a transport is destroyed.
@@ -17361,7 +17321,7 @@ Only the original modal policy retires controls outside the question.
 				const targeted = cosHud.targetUse() !== null,
 					id = targeted ? cosHud.targetUseBox() : "cos-clean",
 					use = id === "race-switch" ?
-						RACE_SWITCH_QUESTION :
+						hudCopy( "UIIT_PORT_RACE_SWITCH" ) :
 						hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE" ),
 					clean = hudCopy( "UIIT_MSG_COS_CLEAN_CONFIRM1" ) + "<br>" +
 						hudCopy( "UIIT_MSG_COS_CLEAN_CONFIRM2" );
@@ -17468,16 +17428,18 @@ Only the original modal policy retires controls outside the question.
 					storageTakeAllHud.modalPrompt( view?.gameplay ) :
 				null;
 			if ( cosSellPrompt ) {
-				const promptMark = prompt();
-				const { frame: asked } = frameDraw.simpleMessageBox( drawFrame, {
-					...cosSellPrompt,
-					title: cosSellPrompt.titleKey ? hudCopy( cosSellPrompt.titleKey ) : (cosSellPrompt.title ?? ""),
-					lines: cosSellPrompt.lineKeys ? cosSellPrompt.lineKeys.map( hudCopy ) : (cosSellPrompt.lines ?? [])
+				overWorld( () => {
+					const { frame: asked } = frameDraw.simpleMessageBox( drawFrame, {
+						...cosSellPrompt,
+						title: cosSellPrompt.titleKey ? hudCopy( cosSellPrompt.titleKey ) : (cosSellPrompt.title ?? ""),
+						lines: cosSellPrompt.lineKeys ?
+							cosSellPrompt.lineKeys.map( hudCopy ) :
+							(cosSellPrompt.lines ?? [])
+					} );
+					if ( experimental.state().saved.tradeTaxCard ) {
+						drawCargoReceipt( drawFrame, game, petBagHud.askedCargo(), asked );
+					}
 				} );
-				if ( experimental.state().saved.tradeTaxCard ) {
-					drawCargoReceipt( drawFrame, game, petBagHud.askedCargo(), asked );
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && shopWarning ) {
 				askBox(
@@ -17498,51 +17460,10 @@ Only the original modal policy retires controls outside the question.
 					yesDisabled: !!game?.inventoryPending
 				} );
 			}
-			const gathering = game?.questGathering;
-			const delayRows = [
-				...(game?.returnScroll ?
-					[ {
-						cast: game.returnScroll,
-						name: game.returnScroll.name,
-						id: "return-cancel",
-						collection: false
-					} ] :
-					[]),
-				...(gathering &&
-						(gathering.durationMs === 0 || quickslotTime < gathering.startedAtMs + gathering.durationMs) ?
-					[ {
-						cast: gathering,
-						name: guideResources.data()?.questPresentation.records[gathering.refId]?.title ?? "",
-						id: "gathering-cancel",
-						collection: true
-					} ] :
-					[])
-			];
-			for ( const [row, delay] of (worldVisible ? delayRows : []).entries() ) {
-				const bar = returnScrollBar(
-					delay.cast,
-					w,
-					h,
-					{
-						now: quickslotTime,
-						row,
-						collection: delay.collection,
-						pressed: pressed === delay.id,
-						focused: hover === delay.id
-					}
-				);
-				blocks.push( bar.frame );
-				controls.push( {
-					id: delay.id,
-					label: hudCopy( "UIIT_CTL_CANCEL" ),
-					kind: "button",
-					rect: bar.cancel
-				} );
-				for ( const q of bar.quads ) {
-					paths.push( q.texture );
-					if ( resources.has( q.texture ) ) quads.push( q );
-				}
-				quads.push( ...text.quads( delay.name, bar.name, full, white, { hAlign: 1, vAlign: 0 } ) );
+			if ( worldVisible ) {
+				const questTitle = ( refId: number ) =>
+					guideResources.data()?.questPresentation.records[refId]?.title ?? "";
+				drawDelayBars( drawFrame, delayRows( game, quickslotTime, questTitle ), quickslotTime );
 			}
 			if (
 				worldVisible && (splitStack || exchangeCount) &&

@@ -38,6 +38,7 @@ import { STYRIA_COPY } from "@/engine/foundation/ui/styria-copy";
 import { TRADE_RECEIPT_COPY } from "@/engine/foundation/ui/trade-receipt";
 import { UNIQUE_HISTORY_COPY } from "@/engine/foundation/ui/unique-history-copy";
 import { UNIQUE_STATUS_COPY } from "@/engine/foundation/ui/unique-status-copy";
+import { WEAPON_SWITCH_COPY } from "@/engine/foundation/ui/weapon-switch-copy";
 
 // The caravan hire rows and answers (port-only) carry their own text
 // after this prefix.
@@ -155,7 +156,8 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		STYRIA_COPY,
 		TRADE_RECEIPT_COPY,
 		UNIQUE_HISTORY_COPY,
-		UNIQUE_STATUS_COPY
+		UNIQUE_STATUS_COPY,
+		WEAPON_SWITCH_COPY
 	];
 }
 
