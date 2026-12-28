@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/guild-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/shop-dialog.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads", "run"]
