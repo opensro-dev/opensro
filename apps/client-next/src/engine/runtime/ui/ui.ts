@@ -86,19 +86,11 @@ import {
 	avatarSocket,
 	BALLOON_SLOT,
 	BALLOON_SOCKET,
-	BALLOON_SOCKET_RECT,
 	isAvatarItem,
-	isBalloonItem,
 	isDormantSpirit,
 	SPIRIT_SLOT,
 	SPIRIT_SOCKET
 } from "@/engine/foundation/gameplay/avatar-socket";
-import {
-	SPIRIT_SKILL_SLOT_X,
-	SPIRIT_SKILL_SLOT_Y,
-	SPIRIT_SKILL_STRIP_RECT,
-	SPIRIT_SOCKET_RECT
-} from "@/engine/foundation/gameplay/spirit-skills";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
 import { FRIEND_NAME_LIMIT, friendAddPrefill } from "@/engine/foundation/gameplay/friends";
 import { LETTER_MAILBOX_LIMIT } from "@/engine/foundation/gameplay/letters";
@@ -224,7 +216,6 @@ import {
 	mallPriceAmount,
 	mallPriceUnitKey
 } from "@/engine/foundation/ui/mall-honor";
-import { inventoryItemCooldownQuads } from "@/engine/foundation/ui/quickslot-cooldown";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
@@ -360,7 +351,7 @@ import { ARENA_ITEM_PREFIX, createArenaChestHud } from "./hud/arena-chest-hud";
 import { type ArenaChestPaint, drawArenaChest } from "./hud/arena-chest-window";
 import { drawMagicCube, type MagicCubePaint } from "./hud/magic-cube-window";
 import { createSocketSkillHud } from "./hud/socket-skill-hud";
-import { drawLentSkill, drawLentSkillPlate, type LentSkillView } from "./hud/lent-skill-slot";
+import { type LentSkillView } from "./hud/lent-skill-slot";
 import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
 import {
 	isMagicCube,
@@ -456,8 +447,8 @@ import { drawAcademyPage } from "./hud/academy-window";
 import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
-import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { drawInventoryWindow } from "./hud/inventory-window";
+import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
 import { createNameChangeHud } from "./hud/name-change-hud";
@@ -692,13 +683,7 @@ import {
 import { isSkinChangeScroll } from "@/engine/foundation/gameplay/skin-change";
 import { repairAllCost } from "@/engine/foundation/gameplay/repair";
 import { createSlotEffectClock } from "./hud/slot-effects";
-import {
-	avatarAttachmentBlocked,
-	equipmentSlotMirror,
-	itemIsMallItem,
-	itemIsRare,
-	itemSlotBlockedOverlay
-} from "@/engine/foundation/ui/item-slot-effects";
+import { itemIsMallItem, itemIsRare } from "@/engine/foundation/ui/item-slot-effects";
 import {
 	COS_CLASS_ATTACK,
 	COS_CLASS_GUILD,
@@ -877,7 +862,6 @@ import {
 } from "@/engine/foundation/ui/loading-presentation";
 import { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
 import type { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
-import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import type { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapImagePaths } from "@/engine/foundation/ui/world-map";
@@ -1009,12 +993,7 @@ import { createLetterHud, LETTER_BODY_EDIT } from "./hud/letter-hud";
 import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
 import { markupLines } from "@/engine/foundation/ui/text-message-box";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
-import {
-	bagTabRow,
-	INVENTORY_BAG_TABS,
-	inventoryLattice,
-	inventorySlots
-} from "@/engine/foundation/ui/inventory-layout";
+import { inventorySlots } from "@/engine/foundation/ui/inventory-layout";
 import { fillMarkup, groupedNumber, guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
 import {
 	ACADEMY_JOIN_BOX_KEYS,
@@ -13816,44 +13795,37 @@ Only the original modal policy retires controls outside the question.
 					INVENTORY_POPUP_PANELS.includes( panel ) &&
 					!(panel === "Shop" && game?.shop?.cosGid) && hudData
 				) {
-					const result = drawInventoryWindow(
-						drawFrame,
-						{
-							beginWindow,
-							endWindow,
-							popupGeometry,
-							mainPopup,
-							nativeTab,
-							image,
-							rect,
-							equipmentOverlay,
-							itemEffects,
-							itemCount,
-							authoredButton,
-							authoredImage,
-							authoredText
+					const lentSkills: LentSkillView = {
+						cooldowns: game?.skillCooldowns,
+						nowMs: quickslotTime,
+						inspect: experimental.state().saved.touchInspect,
+						skill: id => training.skill( id ),
+						used: id => (hudData.tooltipSkills.get( id )?.basicActivity ?? 0) !== 0,
+						name: skill => localization.text( skill.nameSymbol, skill.name ),
+						iconPath
+					};
+					inventoryPage = drawInventoryWindow( drawFrame, winDraw, {
+						hud: hudData,
+						game,
+						// Beside a service window the inventory is a companion with its own close
+						// identity. It retains only its own admission: replaying the standalone
+						// window would publish its own panel close beside the service window's.
+						owner: panel === "Inventory" ? "primary" : "companion:Inventory",
+						page: inventoryPage,
+						selected: inventorySlot,
+						avatarView,
+						dollYaw,
+						clock: quickslotTime,
+						repairing: repairHud.armed(),
+						itemSlots,
+						lentSkills,
+						popup() {
+							const popup = popupGeometry( "Inventory" );
+							mainPopup( "Inventory", popup );
+							return popup;
 						},
-						{
-							game,
-							hudData,
-							panel,
-							page: inventoryPage,
-							selectedSlot: inventorySlot,
-							dollYaw,
-							avatarView,
-							quickslotTime,
-							touchInspect: experimental.state().saved.touchInspect,
-							repairArmed: repairHud.armed(),
-							cosCursorEmpty: cosHud.itemTargetCursor() === null,
-							iconPath,
-							trainingSkill: id => training.skill( id ),
-							localize: ( symbol, fallback ) => localization.text( symbol, fallback ),
-							copy: hudCopy,
-							drawSocketSkills: ( frame, inventory, lentSkills ) =>
-								socketSkillHud.draw( frame, inventory, lentSkills )
-						}
-					);
-					inventoryPage = result.page;
+						over: () => socketSkillHud.draw( drawFrame, game?.inventory ?? [], lentSkills )
+					} );
 				}
 				if ( panel === "Actions" && hudData ) {
 					const admission = beginWindow(), popup = popupGeometry( "Actions" );

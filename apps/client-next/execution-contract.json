@@ -2,11 +2,6 @@
 	"version": 1,
 	"capabilities": [
 		{
-			"consumer": "src/engine/runtime/ui/hud/inventory-window.ts",
-			"provider": "src/engine/runtime/ui/resources/resources.ts",
-			"functions": ["has", "size"]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["windowOrigin", "button", "messageChrome"]
@@ -818,6 +813,11 @@
 			"consumer": "src/engine/runtime/ui/hud/actions-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["nativePage", "image", "hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/inventory-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/storage-window.ts",
