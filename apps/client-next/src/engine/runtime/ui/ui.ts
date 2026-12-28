@@ -510,6 +510,7 @@ import { createFortressBlessingHud } from "./hud/fortress-blessing-hud";
 import { fortressBlessingLabel } from "@/engine/foundation/ui/fortress-copy";
 import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
+import { drawTitleWindow } from "./hud/title-window";
 import { createFortressMapHud } from "./hud/fortress-map-hud";
 import { drawFortressMap, type FortressMapPaint } from "./hud/fortress-map-window";
 import {
@@ -598,11 +599,9 @@ import { drawJoinProgress } from "./hud/join-progress-window";
 import { createPartyFormHud } from "./hud/party-form-hud";
 import { drawPartyForm } from "./hud/party-form-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
-import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
-import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./hud/unique-history-view";
+import { type BoardPaint, drawDynamicRanking, drawUniqueHistory, drawUniqueStatus } from "./hud/board-windows";
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
-import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
 import { createPvpDuelHud } from "./hud/pvp-duel-hud";
 import { EVENT_CALL_ID, eventCallCommand } from "@/engine/foundation/gameplay/event-calls";
 import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
@@ -617,13 +616,7 @@ import {
 	pvpQueueView
 } from "./hud/pvp-duel-view";
 import { createTitleWindowHud } from "./hud/title-window-hud";
-import {
-	ACHIEVEMENT_PAGE,
-	titleWindowPictures,
-	titleWindowSize,
-	titleWindowView,
-	titleWindowWarmArt
-} from "./hud/title-window-view";
+import { ACHIEVEMENT_PAGE, titleWindowWarmArt } from "./hud/title-window-view";
 import { createServerEventHud, serverEventLayout } from "./hud/server-event-hud";
 import { createServerMissionHud } from "./hud/server-mission-hud";
 import { drawRightColumnGauges } from "./hud/right-column-gauges";
@@ -782,7 +775,6 @@ import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
-import { type BoardOp, windowOpPictures } from "@/engine/foundation/ui/window-ops";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -1424,6 +1416,7 @@ type WindowPaints =
 	& AutoPotionPaint
 	& FortressProductionPaint
 	& FortressMapPaint
+	& BoardPaint
 	& AlchemyPaint
 	& QuestDetailsPaint
 	& SkillsPaint
@@ -2670,7 +2663,9 @@ export function createUi( ports: UiPorts ) {
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec ),
 		nativeItem: ( frame, slots, spec ) => frameDraw.nativeItem( frame, slots, spec ),
 		itemCount: ( frame, slots, spec ) => frameDraw.itemCount( frame, slots, spec ),
-		paintWindowOps: ( frame, ops ) => frameDraw.paintWindowOps( frame, ops )
+		paintWindowOps: ( frame, ops ) => frameDraw.paintWindowOps( frame, ops ),
+		paintWindowOp: ( frame, op ) => frameDraw.paintWindowOp( frame, op ),
+		paintScrollbarOp: ( frame, op ) => frameDraw.paintScrollbarOp( frame, op )
 	};
 	const targetWindowHud = createTargetWindowHud( {
 		draw: hudDraw,
@@ -12948,39 +12943,6 @@ Only the original modal policy retires controls outside the question.
 				windowBox,
 				windowOrigin
 			} = createStepDraw( drawFrame, frameDraw, itemSlots );
-			/*
-			================
-			paintBoardOps
-
-			A board window in the HUD's own chrome. Returns its scrollbar
-			thumb's travel, when it drew one.
-			================
-			*/
-			function paintBoardOps( panel: UiPanel, ops: readonly BoardOp[] ): number | undefined {
-				let travel: number | undefined;
-				paths.push( ...windowOpPictures( ops ) );
-				for ( const op of ops ) {
-					const [x, y, width] = op.rect;
-					if ( op.kind === "box" ) {
-						frameDraw.windowBox( drawFrame, {
-							title: op.title,
-							x,
-							y,
-							width,
-							height: op.rect[3],
-							tile: frameDraw.portWindowTile()
-						} );
-						closeButton( x + width - 26, y + 10, panelCloseId( panel ) );
-					} else if ( op.kind === "action" ) {
-						button( op.id, op.label, x, y, width, op.disabled, op.selected );
-					} else if ( op.kind === "scrollbar" ) {
-						travel = frameDraw.paintScrollbarOp( drawFrame, op );
-					} else {
-						frameDraw.paintWindowOp( drawFrame, op );
-					}
-				}
-				return travel;
-			}
 
 			if ( gmObserved < 0 ) gmObserved = Math.max( 0, ...(game?.gmReplies ?? []).map( reply => reply.sequence ) );
 			for ( const reply of game?.gmReplies ?? [] ) {
@@ -14795,133 +14757,33 @@ Only the original modal policy retires controls outside the question.
 					const selfName = game.social?.localName ?? next.session?.character ?? "";
 					drawUniqueRank( drawFrame, winDraw, uniqueRank, selfName );
 				}
-				const uniqueStatusState = uniqueStatusHud.state();
+				const worldTimeMs = next.simulationTimeMs ?? 0;
 				if ( panel === "Unique Status" && game ) {
-					// Port-only, not native (#3531): the window is drawn from the
-					// operations unique-status-view.ts shapes.
-					const feed = next.gameplay?.uniqueStatus ?? null;
-					const admission = beginWindow();
-					const statusView = uniqueStatusView( {
-						origin: windowOrigin( "UniqueStatus", [
-							(w - UNIQUE_STATUS_WIDTH) / 2,
-							Math.max( 0, (h - UNIQUE_STATUS_HEIGHT) / 3 ),
-							UNIQUE_STATUS_WIDTH,
-							UNIQUE_STATUS_HEIGHT
-						] ),
-						feed,
-						tab: uniqueStatusState.tab,
-						firstRow: uniqueStatusState.firstRow,
-						draft: uniqueStatusHud.draft(),
-						dirty: uniqueStatusHud.dirty(),
-						hover,
-						serverNowMs: uniqueStatusHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
-					}, hudCopy );
-					uniqueStatusHud.noteDrawn( statusView.list, paintBoardOps( "Unique Status", statusView.ops ) );
-					endWindow( admission, "unique-status" );
+					drawUniqueStatus( drawFrame, winDraw, uniqueStatusHud, game.uniqueStatus ?? null, worldTimeMs );
 				}
-				const uniqueHistoryState = uniqueHistoryHud.state();
 				if ( panel === "Unique History" && game ) {
-					// Port-only, not native (#4961): the window is drawn
-					// from the operations unique-history-view.ts shapes. The ask went out when the panel
-					// opened (setPanel); until the answer comes the
-					// window only waits.
-					const feed = next.gameplay?.uniqueHistory ?? null;
-					const admission = beginWindow();
-					const historyView = uniqueHistoryView( {
-						origin: windowOrigin( "UniqueHistory", [
-							(w - UNIQUE_HISTORY_WIDTH) / 2,
-							Math.max( 0, (h - UNIQUE_HISTORY_HEIGHT) / 3 ),
-							UNIQUE_HISTORY_WIDTH,
-							UNIQUE_HISTORY_HEIGHT
-						] ),
-						feed,
-						firstRow: uniqueHistoryState.firstRow,
-						serverNowMs: uniqueHistoryHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
-					}, hudCopy );
-					uniqueHistoryHud.noteDrawn( historyView.list, paintBoardOps( "Unique History", historyView.ops ) );
-					endWindow( admission, "unique-history" );
+					drawUniqueHistory( drawFrame, winDraw, uniqueHistoryHud, game.uniqueHistory ?? null, worldTimeMs );
 				}
 				// Port-only, custom (SRO_SERVER_MISSIONS): the gauge's globe opens it.
 				if ( panel === "Server Mission" && game ) serverMissionHud.drawPanel( drawFrame, Date.now() );
-				const dynamicRankingState = dynamicRankingHud.state();
 				if ( panel === "Dynamic Ranking" && game ) {
-					// Port-only, not native (#4960): the window is drawn
-					// from the operations dynamic-ranking-view.ts shapes. The ask went out when the panel opened
-					// (setPanel); while the window stays open it re-asks
-					// on the hud's cadence, so the board stays live.
-					const feed = next.gameplay?.dynamicRanking ?? null;
+					// While the window stays open it re-asks on the hud's
+					// cadence, so the board stays live.
 					if ( dynamicRankingHud.askDue( performance.now() ) ) {
-						sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingState.board } );
+						sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingHud.state().board } );
 						dynamicRankingHud.noteAsked( performance.now() );
 					}
-					const admission = beginWindow();
-					const rankingView = dynamicRankingView( {
-						origin: windowOrigin( "DynamicRanking", [
-							(w - DYNAMIC_RANKING_WIDTH) / 2,
-							Math.max( 0, (h - DYNAMIC_RANKING_HEIGHT) / 3 ),
-							DYNAMIC_RANKING_WIDTH,
-							DYNAMIC_RANKING_HEIGHT
-						] ),
-						board: dynamicRankingState.board,
-						feed,
-						firstRow: dynamicRankingState.firstRow
-					}, hudCopy );
-					dynamicRankingHud.noteDrawn(
-						rankingView.list,
-						paintBoardOps( "Dynamic Ranking", rankingView.ops )
-					);
-					endWindow( admission, "dynamic-ranking" );
+					drawDynamicRanking( drawFrame, winDraw, dynamicRankingHud, game.dynamicRanking ?? null );
 				}
-				const titleWindowState = titleWindowHud.state();
 				if ( panel === "Title" && game ) {
-					// The Title window (#3502) in the later client's own layout,
-					// title_main.2dt (#5856, hud/title-window-view.ts), inside the
-					// HUD's window chrome; this loop only paints its shapes. The ask
-					// went out when the panel opened (setPanel); the wearer's own
-					// echo keeps the feed's worn id current.
-					const admission = beginWindow();
 					const titleImages = v1696Resources.images();
 					if ( titleImages ) resLayoutResources.request( "res-ui-v1696", "title_main", titleImages );
-					const titleLayout = titleImages ? resLayoutResources.take( "res-ui-v1696", "title_main" ) : null;
-					const [tw, th] = titleWindowSize( titleLayout );
-					const [tx, ty] = windowOrigin( "TitleWindow", [
-						(w - tw) / 2,
-						Math.max( 0, (h - th) / 3 ),
-						tw,
-						th
-					] );
-					windowBox( hudCopy( "UIIT_STT_TITLE_TITLE" ) || "Title", tx, ty, tw, th );
-					closeButton( tx + tw - 26, ty + 10, panelCloseId( "Title" ) );
-					const titleState = titleWindowHud.state();
-					const titleView = titleWindowView( {
-						origin: [ tx, ty ],
-						page: titleState.page,
-						achievement: {
-							...titleState.achievement,
-							feed: next.gameplay?.achievementWindow ?? null
-						},
-						feed: next.gameplay?.titleWindow ?? null,
-						selectedId: titleState.selectedId,
-						category: titleState.category,
-						firstRow: titleState.firstRow,
-						layout: titleLayout,
-						copy: hudCopy,
-						measure: ( value, font ) => text.run( value, 0, font ).width
+					drawTitleWindow( drawFrame, winDraw, {
+						hud: titleWindowHud,
+						layout: titleImages ? resLayoutResources.take( "res-ui-v1696", "title_main" ) : null,
+						titles: game.titleWindow ?? null,
+						achievements: game.achievementWindow ?? null
 					} );
-					titleWindowHud.noteDrawn( titleView.list, titleView.ids );
-					paths.push( ...titleWindowPictures( titleView.ops ) );
-					for ( const op of titleView.ops ) {
-						if ( op.kind !== "scrollbar" ) {
-							frameDraw.paintWindowOp( drawFrame, op );
-							continue;
-						}
-						titleWindowHud.noteDrawn(
-							titleView.list,
-							titleView.ids,
-							frameDraw.paintScrollbarOp( drawFrame, op )
-						);
-					}
-					endWindow( admission, "title-window" );
 				}
 				controls = drawReverseReturnWindows( drawFrame, winDraw, {
 					hud: reverseScrollHud,
