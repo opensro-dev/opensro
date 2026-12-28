@@ -16,7 +16,8 @@ as ordinary weather (0x3BDE) through weather.go:
   - SRO_CITY_SNOW (default off; owner 2026-11-28, on for our shard): the
     towns (the regions that forbid player combat) snow all the time.
 
-A GM's /WEATHER on a climate wins over both while its spell runs, so a
+A GM's /WEATHER on a climate wins over both, and over the winter event's
+own snow (weatherFrames), while its spell runs, so a
 GM can still show rain or a clear sky anywhere. In a town a snowfall
 never falls lighter than the town snow, so a snowfall is never a lull. The skies hold no state
 but the snowfall a tick last delivered (weather.go): a snowfall's
@@ -100,6 +101,18 @@ func (rt *Runtime) snowfallKey(now time.Time) int64 {
 
 /*
 ================
+gmSky
+
+Whether a GM's spell (spells is World.GMSpells) holds the region's sky.
+================
+*/
+func gmSky(region uint16, spells uint32) bool {
+	index, ok := climate.RegionClimate(region)
+	return ok && spells&(1<<index) != 0
+}
+
+/*
+================
 Runtime.skyWeather
 
 The weather a player in region sees: a GM's spell on its climate first
@@ -112,7 +125,7 @@ seasonal sky), which weather.go treats as natively.
 */
 func (rt *Runtime) skyWeather(world *climate.World, region uint16, snowfall int64, spells uint32) (climate.Weather, bool) {
 	index, hasClimate := climate.RegionClimate(region)
-	if hasClimate && spells&(1<<index) != 0 {
+	if gmSky(region, spells) {
 		return world.Current(index), true
 	}
 	town := rt.CitySnow && townRegion(region)
