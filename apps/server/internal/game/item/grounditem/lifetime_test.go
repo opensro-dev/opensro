@@ -2,6 +2,7 @@ package grounditem
 
 import (
 	"math/rand"
+	"slices"
 	"testing"
 	"time"
 )
@@ -195,11 +196,11 @@ func TestRegistryHasExpiredOwner(t *testing.T) {
 ================
 TestRegistryHasExpiredOwnerTracksTheEarliestStamp
 
-The cached earliest owned stamp follows the mutations that move it:
-a later add leaves the peek quiet, an earlier add lowers it in place,
-and removing the earliest owned drop refreshes from the next one, so
-the answer flips at that drop's own boundary - never early, never
-late. With the stamp warm, the idle peek allocates nothing.
+The front of the owned lists follows the mutations that move it: a
+later add leaves the peek quiet, an earlier add goes in front of it, and
+removing the earliest owned drop uncovers the next one, so the answer
+flips at that drop's own boundary - never early, never late. The idle
+peek allocates nothing.
 ================
 */
 func TestRegistryHasExpiredOwnerTracksTheEarliestStamp(t *testing.T) {
@@ -212,7 +213,7 @@ func TestRegistryHasExpiredOwnerTracksTheEarliestStamp(t *testing.T) {
 	}
 	earliest := registry.Add("2", Item{RefObjID: 1, OwnerJID: 9, DroppedAt: now.Add(-OwnerLifetime)})
 	if !registry.HasExpiredOwner(now, OwnerLifetime) {
-		t.Fatal("an earlier owned add did not lower the cached stamp")
+		t.Fatal("an earlier owned add did not go to the front")
 	}
 	if _, ok := registry.Remove("2", earliest.Gid); !ok {
 		t.Fatal("the earliest owned drop was not stored")
@@ -305,65 +306,119 @@ func TestRegistryHasExpiredOwnerReplacedOnlyOwnedDrop(t *testing.T) {
 
 /*
 ================
-TestRegistryHasExpiredOwnerMatchesAWalk
+dueByWalk
 
-Seeded adds, removals, releases, clears and restores under a moving clock:
-the peek answers what a walk over every stored drop would, and a removal
-whose lower bound is still young leaves the cache stale instead of paying
-the walk.
+What the owned lists replace: every drop that lies in the division, asked
+whether its reservation is over.
 ================
 */
-func TestRegistryHasExpiredOwnerMatchesAWalk(t *testing.T) {
-	const steps = 4000
+func dueByWalk(registry *Registry, division string, now time.Time) []uint32 {
+	var due []uint32
+	for _, item := range registry.All(division) {
+		if item.OwnerJID != 0 && !item.DroppedAt.IsZero() && now.Sub(ownerReleaseBase(item, OwnerLifetime)) >= OwnerLifetime {
+			due = append(due, item.Gid)
+		}
+	}
+	return due
+}
+
+/*
+================
+TestRegistryOwnerReleaseMatchesAWalk
+
+Seeded adds, removals, releases, clears and restores in two divisions under a
+moving clock: the peek and the release answer what a walk over every stored
+drop would. Ids are handed out from the start again now and then, so a new
+drop gets the id of one that left before its reservation was over.
+================
+*/
+func TestRegistryOwnerReleaseMatchesAWalk(t *testing.T) {
+	const steps = 8000
 	rng := rand.New(rand.NewSource(4587))
 	registry := NewRegistry()
 	now := time.Unix(50_000, 0)
 	saved := registry.Snapshot()
-	walk := func() bool {
-		for _, division := range registry.DivisionIDs() {
-			for _, item := range registry.All(division) {
-				if item.OwnerJID != 0 && now.Sub(ownerReleaseBase(item, OwnerLifetime)) >= OwnerLifetime {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	var gids []uint32
-	expired, spared := 0, 0
+	divisions := [2]string{"1", "2"}
+	gids := map[string][]uint32{}
+	expired, released, reused := 0, 0, 0
 	for step := range steps {
 		now = now.Add(time.Duration(rng.Intn(900)) * time.Millisecond)
+		division := divisions[rng.Intn(len(divisions))]
 		switch action := rng.Intn(100); {
 		case action < 55:
 			item := Item{RefObjID: 1, OwnerJID: uint32(rng.Intn(3)), DroppedAt: now.Add(-time.Duration(rng.Intn(20)) * time.Second)}
 			if item.OwnerJID != 0 && rng.Intn(4) == 0 {
 				item.OwnerUntil = now.Add(time.Duration(rng.Intn(60)) * time.Second)
 			}
-			gids = append(gids, registry.Add("1", item).Gid)
-		case action < 90 && len(gids) > 0:
-			at := rng.Intn(len(gids))
-			registry.Remove("1", gids[at])
-			gids = append(gids[:at], gids[at+1:]...)
-		case action < 96:
-			registry.ReleaseExpiredOwners("1", now, OwnerLifetime)
+			gid := registry.Add(division, item).Gid
+			if slices.ContainsFunc(registry.owned[division], func(drop ownedDrop) bool {
+				return drop.gid == gid && !drop.base.Equal(ownerReleaseBase(item, OwnerLifetime))
+			}) {
+				reused++
+			}
+			gids[division] = append(gids[division], gid)
+		case action < 88 && len(gids[division]) > 0:
+			at := rng.Intn(len(gids[division]))
+			registry.Remove(division, gids[division][at])
+			gids[division] = slices.Delete(gids[division], at, at+1)
+		case action < 95:
+			want := dueByWalk(registry, division, now)
+			var got []uint32
+			for _, item := range registry.ReleaseExpiredOwners(division, now, OwnerLifetime) {
+				got = append(got, item.Gid)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("step %d: released %v, a walk says %v", step, got, want)
+			}
+			released += len(got)
+		case action == 96:
+			registry.counter = 0
 		case action == 97:
 			saved = registry.Snapshot()
 		case action == 98:
 			registry.Restore(saved)
 		case action == 99:
-			registry.Clear("1")
+			registry.Clear(division)
 		}
-		got := registry.HasExpiredOwner(now, OwnerLifetime)
-		if want := walk(); got != want {
+		want := len(dueByWalk(registry, divisions[0], now))+len(dueByWalk(registry, divisions[1], now)) != 0
+		if got := registry.HasExpiredOwner(now, OwnerLifetime); got != want {
 			t.Fatalf("step %d: peek says %v, a walk says %v", step, got, want)
 		}
-		if got {
+		if want {
 			expired++
-		} else if registry.ownerStampStale {
-			spared++
 		}
 	}
-	if expired == 0 || spared == 0 {
-		t.Fatalf("expired peeks %d, walks spared %d: the run must see both", expired, spared)
+	if expired == 0 || released == 0 || reused == 0 {
+		t.Fatalf("expired peeks %d, released drops %d, ids used again %d: the run must see all three", expired, released, reused)
+	}
+}
+
+/*
+================
+BenchmarkOwnerRelease
+
+One tick of a busy division: 5,000 drops lie on the ground, and three new
+ones arrive while three older ones turn public.
+================
+*/
+func BenchmarkOwnerRelease(b *testing.B) {
+	const lying, perTick = 5000, 3
+	registry := NewRegistry()
+	now := time.Unix(50_000, 0)
+	for range lying {
+		registry.Add("1", Item{RefObjID: 1, DroppedAt: now})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		now = now.Add(100 * time.Millisecond)
+		for range perTick {
+			registry.Add("1", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: now})
+		}
+		if !registry.HasExpiredOwner(now, OwnerLifetime) {
+			continue
+		}
+		for _, item := range registry.ReleaseExpiredOwners("1", now, OwnerLifetime) {
+			registry.Remove("1", item.Gid)
+		}
 	}
 }

@@ -229,14 +229,25 @@ type Registry struct {
 	// revision of the last Restore: no log reaches behind it.
 	divLogs     map[string]*divisionLog
 	divLogFloor uint64
-	// ownerStamp is the earliest DroppedAt among owned (reserved)
-	// drops, held so the tick's owner-expiry peek answers in O(1)
-	// instead of walking the plane (#2033). Adds can only lower it;
-	// ownerStampStale says a removal, release, population retirement
-	// or clear may have raised it, so it is a lower bound until a peek
-	// that finds the bound expired pays one refresh walk.
-	ownerStamp      time.Time
-	ownerStampStale bool
+	// owned lists each division's reserved drops, the first to turn
+	// public in front, so the tick looks at the drops that are due and
+	// never walks the plane (#2033, #4587). A reservation does not change
+	// while its drop lies there. A drop that leaves early keeps its entry
+	// until the entry is due (dueOwnerLocked).
+	owned map[string][]ownedDrop
+}
+
+/*
+================
+ownedDrop
+
+One reservation: the instant its lifetime counts from (ownerReleaseBase)
+and the drop it holds.
+================
+*/
+type ownedDrop struct {
+	base time.Time
+	gid  uint32
 }
 
 // Revision reports the mutation counter. Two equal reads with no
@@ -337,7 +348,7 @@ func (r *Registry) Add(divisionID string, item Item) Item {
 	item.Summon = domain.CloneCOS(item.Summon)
 	item.LinkedStorage = domain.CloneCOSContainer(item.LinkedStorage)
 	r.division(divisionID)[item.Gid] = item
-	r.noteOwnerStampLocked(item)
+	r.noteOwnedLocked(divisionID, item)
 	r.stampLocked(divisionID, item.Gid)
 	item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 	item.Summon = domain.CloneCOS(item.Summon)
@@ -426,9 +437,6 @@ func (r *Registry) Remove(divisionID string, gid uint32) (Item, bool) {
 	delete(items, gid)
 	r.bumpLocked(divisionID)
 	r.stampLocked(divisionID, gid)
-	if item.OwnerJID != 0 {
-		r.ownerStampStale = true
-	}
 	return item, true
 }
 
@@ -505,9 +513,6 @@ func (r *Registry) ExpireItemsBy(divisionID string, now time.Time, lifetimeOf Li
 		r.bumpLocked(divisionID)
 		for _, item := range expired {
 			r.stampLocked(divisionID, item.Gid)
-			if item.OwnerJID != 0 {
-				r.ownerStampStale = true
-			}
 		}
 	}
 	sort.Slice(expired, func(a, b int) bool { return expired[a].Gid < expired[b].Gid })
@@ -553,50 +558,75 @@ func (r *Registry) HasExpiredBy(divisionID string, now time.Time, lifetimeOf Lif
 HasExpiredOwner
 
 The owner-expiry peek behind ReleaseExpiredOwners, across every
-division: some reserved drop sits at or past its owner lifetime.
-Answers from the cached earliest owned DroppedAt under the registry
-lock (#2033): adds lower it in O(1), and the only writes that can
-raise it - removals, owner releases, population retirements, clears
-and restores - mark it stale. A stale stamp is still a lower bound, so
-while that bound is young nothing can have expired and the peek pays no
-walk; only a bound past the lifetime is refreshed, and every peek stays
-exact. On a busy shard a pickup marked it stale nearly every tick, and
-every tick then walked the whole plane (#4587). A restore can lower the
-earliest stamp, so it refreshes the cache itself (persist.go). The release pass still re-checks every
-row under the maintenance barrier.
+division: some reserved drop sits at or past its owner lifetime. It
+reads the front of each division's owned list, so an idle tick pays
+nothing for the drops that lie there (#2033).
 ================
 */
 func (r *Registry) HasExpiredOwner(now time.Time, lifetime time.Duration) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	expired := func() bool { return !r.ownerStamp.IsZero() && now.Sub(r.ownerStamp) >= lifetime }
-	if !expired() {
-		return false
+	for divisionID := range r.owned {
+		if _, due := r.dueOwnerLocked(divisionID, now, lifetime); due {
+			return true
+		}
 	}
-	if r.ownerStampStale {
-		r.refreshOwnerStampLocked()
-	}
-	return expired()
+	return false
 }
 
 /*
 ================
-noteOwnerStampLocked
+noteOwnedLocked
 
-Lower the cached earliest owned stamp for one stored row. An add can
-only move the earliest boundary earlier, never later, so this is the
-one owner write that needs no refresh walk. Caller holds r.mu.
+Lists one stored row's reservation by its end. Drops arrive nearly in that
+order, so the entry lands at or near the back. Caller holds r.mu.
 ================
 */
-func (r *Registry) noteOwnerStampLocked(item Item) {
-	if item.OwnerJID == 0 || item.DroppedAt.IsZero() {
+func (r *Registry) noteOwnedLocked(divisionID string, item Item) {
+	drop, owned := reservationOf(item)
+	if !owned {
 		return
 	}
-	base := ownerReleaseBase(item, OwnerLifetime)
-	if r.ownerStamp.IsZero() || base.Before(r.ownerStamp) {
-		r.ownerStamp = base
+	if r.owned == nil {
+		r.owned = make(map[string][]ownedDrop)
 	}
+	queue := r.owned[divisionID]
+	at := sort.Search(len(queue), func(i int) bool { return queue[i].base.After(drop.base) })
+	r.owned[divisionID] = slices.Insert(queue, at, drop)
+}
+
+/*
+================
+relistOwnedLocked
+
+Lists every reservation of a plane that was replaced wholesale. Caller
+holds r.mu.
+================
+*/
+func (r *Registry) relistOwnedLocked() {
+	r.owned = make(map[string][]ownedDrop, len(r.byDivision))
+	for divisionID, items := range r.byDivision {
+		var queue []ownedDrop
+		for _, item := range items {
+			if drop, owned := reservationOf(item); owned {
+				queue = append(queue, drop)
+			}
+		}
+		slices.SortFunc(queue, func(a, b ownedDrop) int { return a.base.Compare(b.base) })
+		r.owned[divisionID] = queue
+	}
+}
+
+/*
+================
+reservationOf
+
+A public drop has none, and one without a drop time never ends.
+================
+*/
+func reservationOf(item Item) (ownedDrop, bool) {
+	return ownedDrop{base: ownerReleaseBase(item, OwnerLifetime), gid: item.Gid}, item.OwnerJID != 0 && !item.DroppedAt.IsZero()
 }
 
 /*
@@ -617,21 +647,26 @@ func ownerReleaseBase(item Item, lifetime time.Duration) time.Time {
 
 /*
 ================
-refreshOwnerStampLocked
+dueOwnerLocked
 
-Recompute the earliest owned stamp with one walk of the plane. Runs
-only when the cache is stale and its lower bound has reached the
-lifetime, or after a restore, so idle ticks never pay it. Caller holds r.mu.
+The division's next reservation at or past its lifetime. An entry whose drop
+left before its time (a pickup, an expiry, a retired population) is thrown
+out here, once it is due. The id of such a drop may lie on the ground again:
+the base tells the two apart. Caller holds r.mu.
 ================
 */
-func (r *Registry) refreshOwnerStampLocked() {
-	r.ownerStamp = time.Time{}
-	for _, items := range r.byDivision {
-		for _, item := range items {
-			r.noteOwnerStampLocked(item)
+func (r *Registry) dueOwnerLocked(divisionID string, now time.Time, lifetime time.Duration) (uint32, bool) {
+	queue := r.owned[divisionID]
+	for len(queue) > 0 && now.Sub(queue[0].base) >= lifetime {
+		// No row reads as a public drop.
+		lies, owned := reservationOf(r.byDivision[divisionID][queue[0].gid])
+		if owned && lies.base.Equal(queue[0].base) {
+			return lies.gid, true
 		}
+		queue = queue[1:]
+		r.owned[divisionID] = queue
 	}
-	r.ownerStampStale = false
+	return 0, false
 }
 
 // ReleaseExpiredOwners makes reserved drops public at the native 30-second
@@ -649,10 +684,9 @@ func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifeti
 
 	items := r.byDivision[divisionID]
 	var released []Item
-	for gid, item := range items {
-		if item.OwnerJID == 0 || item.DroppedAt.IsZero() || now.Sub(ownerReleaseBase(item, lifetime)) < lifetime {
-			continue
-		}
+	for gid, due := r.dueOwnerLocked(divisionID, now, lifetime); due; gid, due = r.dueOwnerLocked(divisionID, now, lifetime) {
+		r.owned[divisionID] = r.owned[divisionID][1:]
+		item := items[gid]
 		item.OwnerJID, item.OwnerUntil, item.OwnerExclusive, item.Reserved = 0, time.Time{}, false, nil
 		items[gid] = item
 		item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
@@ -662,7 +696,6 @@ func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifeti
 	}
 	if len(released) > 0 {
 		r.bumpLocked(divisionID)
-		r.ownerStampStale = true
 		for _, item := range released {
 			r.stampLocked(divisionID, item.Gid)
 		}
@@ -786,12 +819,10 @@ func (r *Registry) Clear(divisionID string) {
 		// Every gid of the vanished division is a delete.
 		for gid := range items {
 			r.stampLocked(divisionID, gid)
-			if items[gid].OwnerJID != 0 {
-				r.ownerStampStale = true
-			}
 		}
 	}
 	delete(r.byDivision, divisionID)
+	delete(r.owned, divisionID)
 }
 
 // PendingKey is the key a pending pickup approach is tracked under. The
