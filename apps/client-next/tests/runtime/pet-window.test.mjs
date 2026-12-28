@@ -14,6 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../helpers/native-source-loader.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { layout, node, painted, PLACED } from "../helpers/noted-paint.mjs";
 const { drawPetWindow, petTabsOffered, PET_TAB_BAG, PET_TAB_INFO } = await import(
 	"../../src/engine/runtime/ui/hud/pet-window.ts"
 );
@@ -22,54 +23,8 @@ const { drawPetBagPage } = await import( "../../src/engine/runtime/ui/hud/pet-ba
 
 const RIDING = 1, TRANSPORT = 2, ATTACK = 3, PICKUP = 4;
 const AT = { ox: 100, oy: 50 };
-const SCREEN = /** @type {const} */ ([ 0, 0, 1600, 900 ]);
-const PLACED = [ 300, 200, 371, 440 ];
 const ITEM_SLOTS = /** @type {any} */ ({});
 const LOW = 0x99 / 255;
-
-const node = ( id, more = {} ) => ({
-	id,
-	name: "N" + id,
-	text: "T" + id,
-	rect: [ id, 0, 100, 10 ],
-	texture: "",
-	client: [ 0, 0, 0, 0 ],
-	...more
-});
-const layout = ( ...nodes ) => /** @type {any} */ (Object.fromEntries( nodes.map( n => [ n.name, n ] ) ));
-
-/*
-================
-painted
-
-Runs draw with a painter that notes every call by name.
-================
-*/
-function painted( draw ) {
-	/** @type {Record<string, any[]>} */ const calls = {};
-	const painter = /** @type {any} */ (new Proxy( {}, {
-		get: ( _, name ) => ( frame, ...rest ) => {
-			(calls[String( name )] ??= []).push( rest.at( -1 ) );
-			return name === "windowOrigin" ? PLACED : undefined;
-		}
-	} ));
-	const frame = /** @type {any} */ ({
-		w: SCREEN[2],
-		h: SCREEN[3],
-		full: SCREEN,
-		quads: [],
-		controls: [],
-		blocks: [],
-		paths: [],
-		hover: null,
-		pressed: null,
-		copy: key => key,
-		resources: { has: () => true }
-	});
-	const result = draw( frame, painter );
-	const texts = Object.fromEntries( (calls.authoredText ?? []).map( t => [ t.node.id, t.value ] ) );
-	return { result, calls, frame, texts, control: id => frame.controls.find( c => c.id === id ) };
-}
 
 /*
 ================
