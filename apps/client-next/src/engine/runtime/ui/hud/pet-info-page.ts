@@ -20,8 +20,6 @@ import {
 	authoredRect
 } from "@/engine/foundation/ui/authored-layout";
 import {
-	COS_CLASS_ATTACK,
-	COS_CLASS_PICKUP,
 	cosAbilities,
 	type CosAttackBlock,
 	cosAttackText,
@@ -34,6 +32,7 @@ import {
 	cosSatietyText,
 	cosStatusRatios
 } from "@/engine/foundation/ui/cos-command";
+import { petMayBeNamed } from "@/engine/foundation/gameplay/pet-name";
 import { petAbilities, petReference } from "@/engine/foundation/ui/pet-training";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import type { AuthoredWindowPaint, UiAuthoredFrame } from "../frame/frame-contract";
@@ -80,8 +79,8 @@ export interface PetInfoPaint
 PetInfoView
 
 One frame of the page at the window's page origin ox, oy. training is this
-pet's own state when the server published one, entity the pet in the world,
-now the simulation's time, nextLevel the experience its level needs and
+pet's own state when the server published one, entities the world the pet stands
+in, now the simulation's time, nextLevel the experience its level needs and
 attack a skill's attack block.
 ================
 */
@@ -93,7 +92,7 @@ export interface PetInfoView {
 	readonly record: CosRecord | undefined;
 	readonly training: PetTraining | undefined;
 	readonly references: ReadonlyMap<number, CosReference>;
-	readonly entity: EntityState | undefined;
+	readonly entities: readonly EntityState[];
 	readonly now: number;
 	readonly nextLevel: string | undefined;
 	readonly attack: ( skill: number ) => CosAttackBlock | undefined;
@@ -113,6 +112,7 @@ interface PetInfoPass {
 	readonly view: PetInfoView;
 	readonly record: CosRecord;
 	readonly reference: CosReference | undefined;
+	readonly entity: EntityState | undefined;
 	readonly node: ( id: number ) => AuthoredControl | undefined;
 }
 
@@ -157,8 +157,8 @@ A shield lies on the gauge behind the health.
 ================
 */
 function drawHealth( pass: PetInfoPass ): InfoText[] {
-	const { frame, view, record, reference } = pass, gauge = pass.node( HP_GAUGE );
-	const shown = shieldGauge( view.entity, cosStatusRatios( record, reference ).hp ?? 1, view.now );
+	const { frame, view, record, reference, entity } = pass, gauge = pass.node( HP_GAUGE );
+	const shown = shieldGauge( entity, cosStatusRatios( record, reference ).hp ?? 1, view.now );
 	drawGauge( pass, HP_GAUGE, "cos-info-hp", shown.health );
 	if ( gauge && shown.shield > 0 ) {
 		const [x, y, width, height] = authoredRect( gauge, view.ox, view.oy );
@@ -252,20 +252,20 @@ function drawGrowth( pass: PetInfoPass ): InfoText[] {
 ================
 drawNameButton
 
-6A5260 offers the button to an attack or pickup pet (82D310) without a name;
-6A5990 takes its click.
+6A5260 greys the button, then offers it to a pet that may be named; 6A5990
+takes its click.
 ================
 */
 function drawNameButton( { frame, draw, view, record, node }: PetInfoPass ) {
-	const button = node( NAME_BUTTON ), cls = cosClass( record.band );
-	if ( !button || record.name || (cls !== COS_CLASS_ATTACK && cls !== COS_CLASS_PICKUP) ) return;
+	const button = node( NAME_BUTTON );
+	if ( !button ) return;
 	draw.authoredLabeledButton( frame, {
 		node: button,
 		ox: view.ox,
 		oy: view.oy,
 		id: "cos-name",
 		caption: frame.copy( button.text ),
-		disabled: view.busy
+		disabled: view.busy || !petMayBeNamed( record )
 	} );
 }
 
@@ -275,16 +275,18 @@ drawPetInfoPage
 ================
 */
 export function drawPetInfoPage( frame: UiAuthoredFrame, draw: PetInfoPaint, view: PetInfoView ) {
-	const { page, ox, oy, record, training, entity, now } = view, nodes = Object.values( page );
+	const { page, ox, oy, record, training, now } = view, nodes = Object.values( page );
 	const sections = cosInfoSections( cosClass( record?.band ?? 0 ) ?? -1 );
 	draw.nativePage( frame, { layout: page, px: ox, py: oy, exclude: hiddenControls( record?.band ?? 0 ) } );
 	if ( !record ) return;
 	const native = view.references.get( record.refObjId );
+	const entity = view.entities.find( e => e.gid === record.gid );
 	const pass: PetInfoPass = {
 		frame,
 		draw,
 		view,
 		record,
+		entity,
 		reference: petReference( native, training, entity?.petResolve, now, record.level ),
 		node: id => nodes.find( n => n.id === id )
 	};
