@@ -2,6 +2,26 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "windowOrigin", "image", "messageChrome"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-hud.ts",
+			"functions": ["createRebirthHud", "step", "request", "retire", "choose", "visible", "standsWhereItFell"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"functions": ["drawRebirthBox"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/consent-box.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy", "messageChrome", "button"]
