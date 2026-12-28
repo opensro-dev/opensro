@@ -47,6 +47,7 @@ function render( companion = false, transportEnabled = false, transportPercent =
 				return [];
 			},
 			run: () => ({ width: 0 }),
+			box: () => [],
 			extentHeight: () => 12,
 			boardHeight: () => 16,
 			lineInk: () => ({ top: 0, height: 12 }),

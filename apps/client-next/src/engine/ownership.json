@@ -694,6 +694,8 @@
     "src/engine/runtime/ui/hud/academy-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/academy-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/skills-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/composite-item-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/withdrawal-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/skill-slot.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/withdrawal.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-list.ts": "src/engine/runtime/ui/ui.ts",
@@ -733,6 +735,7 @@
     "src/engine/runtime/ui/hud/storage-take-all-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/storage-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-plan.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/training-face.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/right-column-gauges.ts": "src/engine/runtime/ui/ui.ts"
   },

@@ -240,6 +240,8 @@ drawFrame is one.
 export interface UiAuthoredFrame extends UiFrame {
 	readonly text: UiFrame["text"] & {
 		run( value: string, fontStyle?: number, fontIndex?: number ): { width: number; };
+		// Text wrapped to rect's width.
+		box( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style?: GlyphStyle ): UiQuad[];
 		extentHeight( index?: number, style?: number ): number;
 		boardHeight(): number;
 		lineInk( index?: number, style?: number ): { top: number; height: number; };

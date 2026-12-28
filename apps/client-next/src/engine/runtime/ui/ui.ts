@@ -148,18 +148,12 @@ import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
 import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud, type MapWindowPaint } from "./hud/world-map";
 import { createTrainingHud } from "./hud/training-hud";
-import { drawTrainingWindow, trainingOrigin, trainingTitle, trainingButtons } from "./hud/training-window";
+import { drawTrainingWindow, type TrainingPaint } from "./hud/training-window";
+import { masteryFace, skillFace } from "./hud/training-face";
 import { masteryBudget } from "./hud/training-plan";
 import { createSkillTrainingCache } from "./hud/skill-training";
-import {
-	createWithdrawalDialog,
-	WITHDRAWAL_CONFIRM_SIZE,
-	WITHDRAWAL_CONFIRM_BUTTON_Y,
-	WITHDRAWAL_CONFIRM_FILL_HEIGHT,
-	RESUSCITATION_CONFIRM_SIZE,
-	RESUSCITATION_CONFIRM_BUTTON_Y,
-	RESUSCITATION_CONFIRM_FILL_HEIGHT
-} from "./hud/withdrawal";
+import { createWithdrawalDialog } from "./hud/withdrawal";
+import { drawWithdrawalConfirm, type WithdrawalConfirmPaint } from "./hud/withdrawal-window";
 import { isRestorationPotion } from "@/engine/foundation/gameplay/withdrawal";
 import { MALL_NOTIFY_HEIGHT, MALL_NOTIFY_WIDTH, mallNotifyOrigin } from "@/engine/foundation/ui/mall-notify";
 import { jobContributionSelf, jobRankPage, jobRankPages } from "@/engine/foundation/gameplay/job-rank";
@@ -584,7 +578,8 @@ import {
 } from "@/engine/foundation/gameplay/stall";
 import { textAllowed } from "@/engine/foundation/ui/character-create";
 import { createGrantPowerHud, GRANT_RIGHTS, GRANT_VISIBLE_ROWS } from "./hud/grant-power-hud";
-import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } from "./hud/composite-item-hud";
+import { createCompositeItemHud } from "./hud/composite-item-hud";
+import { drawCompositeItem } from "./hud/composite-item-window";
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { drawUniqueRank } from "./hud/unique-rank-window";
 import { drawWholeChatWindow } from "./hud/whole-chat-window";
@@ -746,7 +741,7 @@ import { createSkillGauge, createGaugePresentation } from "./hud/progression-bar
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { createRegionBanner } from "./hud/region-banner";
 import { buffTooltip } from "@/engine/foundation/ui/buff-tooltip";
-import { masteryPractice, PRACTICE_MASTERY, PRACTICE_SKILL } from "@/engine/foundation/ui/practice-box";
+import { PRACTICE_MASTERY, PRACTICE_SKILL } from "@/engine/foundation/ui/practice-box";
 import { masteryTooltip } from "@/engine/foundation/ui/mastery-tooltip";
 import { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
 import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
@@ -1425,6 +1420,8 @@ type WindowPaints =
 	& AlchemyPaint
 	& QuestDetailsPaint
 	& SkillsPaint
+	& WithdrawalConfirmPaint
+	& TrainingPaint
 	& OptionPaint
 	& MapWindowPaint
 	& ItemCellPaint
@@ -14438,137 +14435,15 @@ Only the original modal policy retires controls outside the question.
 				}
 				const offer = planner.read();
 				if ( offer && panel === "Skills" && hudData ) {
-					const practice = offer.request,
-						target = offer.quote.steps[offer.target - 1],
-						picker = offer.quote.steps.length > 1 || !!offer.error;
-					const mastery = practice.mode === PRACTICE_MASTERY,
-						row = mastery ? undefined : training.skill( practice.id ),
-						page = hudData.windows.ifskillpracticebox!,
-						prefix = ROOT + "interface/messagebox/msgbox2_window_";
-					const admission = beginWindow();
-					const [px, py] = trainingOrigin(
-						frameDraw,
-						drawFrame,
-						flexible,
-						mainPopupFrame( w, h, popupPosition )
-					);
-					blocks.push( [ px, py, 320, 334 ] );
-					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
-					quads.push(
-						...frameRing(
-							[ px, py, 320, 334 ],
-							frameParts().map( framePart( prefix ) ),
-							PARTS.map( p => resources.size( nativeImage( prefix + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					// CIFSkillPracticeBox_SetMode (5DDF00) toggles the six controls
-					// CIFSkillPracticeBox_OnCreate (5DE4E0) stores: ids 11-13 and 15 (slot
-					// frame, slot, skill name, level number) for the skill face, ids 16-17
-					// (mastery band and name) for the mastery face. The "Lv" caption (14)
-					// is never stored, so it stays in both faces. 5DE5F8 initializes
-					// control 8's opaque fill; authored Color is only editor data.
-					const hidden = mastery ?
-						[
-							page.GDR_SKLPB_SLOTDECO,
-							page.GDR_SKLPB_SLOT,
-							page.GDR_SKLPB_SKILLNAME,
-							page.GDR_SKLPB_SKILLLEV
-						] :
-						[ page.GDR_SKLPB_MASTERYNAME, page.GDR_SKLPB_MNDECO ];
-					for ( const node of authoredPaintOrder( page ) ) {
-						if ( hidden.includes( node ) || node.type === "CIFButton" ) continue;
-						if ( node === page.GDR_SKLPB_FILL_COLOR ) {
-							rect( authoredRect( node, px, py ), [ 15 / 255, 15 / 255, 15 / 255, 1 ] );
-						} else authoredChrome( node, px, py );
-					}
-					trainingTitle(
-						drawFrame,
-						px,
-						py,
-						hudCopy(
-							mastery ?
-								"UIIT_STT_CIRCULATION_PRACTICE_MASTERY_WND" :
-								"UIIT_STT_CIRCULATION_PRACTICE_SKILL_WND"
-						)
-					);
-					const record = mastery ? hudData.tooltipMasteries.get( practice.id ) : undefined;
-					if ( !picker ) {
-						const presentation = row ? hudData.skillUi.skills.find( s => s.id === row.id ) : undefined;
-						const description = record ?
-							hudCopy( record.description ) :
-							localization.text( presentation?.study, "" );
-						const node = page.GDR_SKLPB_DESCRIPTION!, dr = authoredRect( node, px, py );
-						// 5DE657 reserves 20 pixels of CIFEdit width.
-						quads.push(
-							...text.box( description, [ dr[0], dr[1], dr[2] - 20, dr[3] ], dr, node.color, {
-								fontIndex: node.fontIndex,
-								hAlign: node.hAlign
-							} )
-						);
-					}
-					if ( row ) {
-						if ( !picker ) {
-							authoredText(
-								page.GDR_SKLPB_NEXTSTATEMSG!,
-								px,
-								py,
-								hudCopy( row.level === 1 ? "UIIT_STT_SKILL_LEARN" : "UIIT_STT_SKILL_REINFORCEMENT_MSG" )
-									.replace( "%s", localization.text( row.nameSymbol, row.name ) ).replace(
-										"%d",
-										String( target?.level ?? row.level )
-									)
-							);
-						}
-						authoredText(
-							page.GDR_SKLPB_SKILLNAME!,
-							px,
-							py,
-							localization.text( row.nameSymbol, row.name )
-						);
-						authoredText( page.GDR_SKLPB_SKILLLEV!, px, py, String( target?.level ?? row.level ) );
-						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( target?.total ?? row.spCost ) );
-						const icon = iconPath( row.icon );
-						if ( icon ) {
-							paths.push( icon );
-							if ( resources.has( icon ) ) {
-								rect( authoredRect( page.GDR_SKLPB_SLOT!, px, py ), white, icon );
-							}
-						}
-					}
-					// 5DE040 mastery face: name, description, the next-level message and
-					// the current level's SP cost.
-					const level = game?.progression?.masteries.find( m => m.id === record?.id )?.level;
-					const next = level === undefined ? null : masteryPractice( level, hudData.masteryCosts );
-					if ( record && next ) {
-						const name = hudCopy( record.name );
-						authoredText( page.GDR_SKLPB_MASTERYNAME!, px, py, name );
-						if ( !picker ) {
-							authoredText(
-								page.GDR_SKLPB_NEXTSTATEMSG!,
-								px,
-								py,
-								hudCopy( "UIIT_STT_SKILL_LEARN" ).replace( "%s", name ).replace(
-									"%d",
-									String( target?.level ?? next.nextLevel )
-								)
-							);
-						}
-						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( target?.total ?? next.cost ) );
-					}
-					if ( picker ) {
-						drawTrainingWindow(
-							frameDraw,
-							drawFrame,
-							offer,
-							px,
-							py,
-							game?.progression?.skillPoints ?? 0,
-							page
-						);
-					}
-					trainingButtons( frameDraw, drawFrame, offer, px, py, page, hudCopy );
-					endWindow( admission, "skill-confirm" );
+					drawTrainingWindow( drawFrame, winDraw, {
+						page: hudData.windows.ifskillpracticebox!,
+						run: offer,
+						face: offer.request.mode === PRACTICE_MASTERY ?
+							masteryFace( offer.request.id, game, hudData, hudCopy ) :
+							skillFace( training.skill( offer.request.id ), hudData, localization.text, iconPath ),
+						skillPoints: game?.progression?.skillPoints ?? 0,
+						board: mainPopupFrame( w, h, popupPosition )
+					} );
 				}
 				const { question: questQuestion, refId: questAsked } = questDetailsHud.state();
 				if ( questQuestion ) {
@@ -14590,57 +14465,11 @@ Only the original modal policy retires controls outside the question.
 					compositeRoot = hudData?.root.GDR_COMPOSITE_ITEM,
 					compositeNodes = hudData?.windows.ifcompositeitemwnd;
 				if ( compositePackage !== null && game && compositeRoot && compositeNodes ) {
-					// CIFCompositeItemWnd (6AF780): centred (69F0F0), one sys_button
-					// per limited item and a cancel button, grown to their count.
-					const rows = (game.countJobs ?? []).filter( r => r.packageRefObjId === compositePackage ),
-						box = compositeItemLayout( rows.length ),
-						width = compositeRoot.rect[2],
-						px = Math.max( 0, Math.floor( (w - width) / 2 ) ),
-						py = Math.max( 0, Math.floor( (h - box.height) / 2 ) ),
-						tile = compositeNodes.GDR_COMPOSITE_BGTILE!,
-						frame = compositeNodes.GDR_COMPOSITE_FRAME!,
-						admission = beginWindow();
-					windowBox( hudCopy( compositeRoot.text ), px, py, width, box.height );
-					closeButton( px + width - 26, py + 10, "composite-item-close" );
-					authoredChrome(
-						{ ...tile, rect: [ tile.rect[0], tile.rect[1], tile.rect[2], box.tileHeight ] },
-						px,
-						py
-					);
-					authoredChrome(
-						{ ...frame, rect: [ frame.rect[0], frame.rect[1], frame.rect[2], box.frameHeight ] },
-						px,
-						py
-					);
-					const buttonNode = ( r: UiRect ): AuthoredControl => ({
-						...frame,
-						type: "CIFButton",
-						texture: nativeImage( ROOT + "interface/system/sys_button.ddj" ),
-						rect: r,
-						client: [ 0, 0, 0, 0 ],
-						text: "",
-						color: white,
-						hAlign: 1,
-						vAlign: 1
-					});
-					rows.forEach( ( row, i ) => {
-						authoredLabeledButton(
-							buttonNode( box.buttons[i]! ),
-							px,
-							py,
-							"composite-item:" + row.itemRefObjId,
-							compositeItemCaption( row.itemName ?? "", row.uses ),
-							row.uses === 0
-						);
+					drawCompositeItem( drawFrame, winDraw, {
+						window: compositeRoot,
+						page: compositeNodes,
+						rows: (game.countJobs ?? []).filter( r => r.packageRefObjId === compositePackage )
 					} );
-					authoredLabeledButton(
-						buttonNode( box.buttons[rows.length]! ),
-						px,
-						py,
-						"composite-item-cancel",
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "composite-item" );
 				}
 				if ( marketHud.isOpen() && game ) {
 					drawMarketWindow( drawFrame, winDraw, {
@@ -22854,130 +22683,22 @@ Only the original modal policy retires controls outside the question.
 				drawCaravanHire( drawFrame, winDraw, { hire: game.caravanHire, hud: caravanHireHud } );
 			}
 			if ( worldVisible && game && withdrawal.confirming() && hud.data() ) {
-				const state = withdrawal.read( game, hud.data()?.masteryCosts ?? {}, hud.data()?.withdrawalGoldPrices );
-				const page = hud.data()!.windows.ifskillremovalbox!, row = state.choice;
-				const [width, height] = state.resuscitation ? RESUSCITATION_CONFIRM_SIZE : WITHDRAWAL_CONFIRM_SIZE;
-				const fillHeight = state.resuscitation ?
-					RESUSCITATION_CONFIRM_FILL_HEIGHT :
-					WITHDRAWAL_CONFIRM_FILL_HEIGHT;
-				const buttonY = state.resuscitation ? RESUSCITATION_CONFIRM_BUTTON_Y : WITHDRAWAL_CONFIRM_BUTTON_Y;
-				const px = Math.floor( (w - width) / 2 ), py = Math.floor( (h - height) / 2 );
-				const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-				if ( !flexible ) controls = drawFrame.controls = [];
-				const admission = beginWindow();
-				if ( !flexible ) blocks.push( full );
-				quads.push( {
-					rect: [ px + 8, py + 8, width - 16, height - 16 ],
-					clip: full,
-					uv: [ 0, 0, 1, 1 ],
-					texture: "",
-					color: [ 0.04, 0.035, 0.025, 0.96 ]
+				const data = hud.data()!, quote = withdrawal.read( game, data.masteryCosts, data.withdrawalGoldPrices );
+				const picked = quote.choice;
+				const mastery = picked?.kind === "mastery-withdraw" ?
+					data.skillUi.masteries.find( m => m.id === picked.id ) :
+					undefined;
+				const skill = picked && !mastery ? skillMetadataById( game, picked.id ) : undefined;
+				controls = drawWithdrawalConfirm( drawFrame, winDraw, {
+					page: data.windows.ifskillremovalbox!,
+					quote,
+					name: mastery ?
+						hudCopy( mastery.name ) :
+						localization.text( picked?.nameSymbol, picked?.name ?? "" ),
+					icon: iconPath( mastery?.icon ?? skill?.icon ),
+					potionIcon: iconPath( quote.potion?.icon ),
+					gold: game.progression?.gold ?? "0"
 				} );
-				paths.push( ...PARTS.map( part => nativeImage( prefix + part + ".ddj" ) ) );
-				quads.push(
-					...frameRing(
-						[ px, py, width, height ],
-						frameParts().map( framePart( prefix ) ),
-						PARTS.map( part => resources.size( nativeImage( prefix + part + ".ddj" ) ) ),
-						full
-					)
-				);
-				for ( const node of authoredPaintOrder( page ) ) {
-					// Mode 3 hides native controls 12/13 and 32..35: gold has no role.
-					if (
-						node.type === "CIFButton" ||
-						!state.resuscitation && (node.id === 12 || node.id === 13 || node.id >= 32 && node.id <= 35)
-					) continue;
-					if ( node.id === 5 ) {
-						authoredChrome(
-							{
-								...node,
-								rect: [ node.rect[0], node.rect[1], node.rect[2], fillHeight ]
-							},
-							px,
-							py
-						);
-					} else authoredChrome( node, px, py );
-					if ( node.text ) authoredText( node, px, py, hudCopy( node.text ) );
-				}
-				if ( row ) {
-					const mastery = row.kind === "mastery-withdraw" ?
-						hud.data()!.skillUi.masteries.find( m => m.id === row.id ) :
-						undefined;
-					const skill = skillMetadataById( game, row.id );
-					const caption = row.kind === "mastery-withdraw" ?
-						"UIIT_STT_CIRCULATION_WITHDRAW_MASTERY_WND" :
-						"UIIT_STT_CIRCULATION_WITHDRAW_SKILL_WND";
-					quads.push(
-						...text.quads(
-							hudCopy( caption ),
-							messageBox( w, h, width, height, [ px, py ] ).title,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					authoredText(
-						page.GDR_SKLRB_SKILLNAME!,
-						px,
-						py,
-						mastery ? hudCopy( mastery.name ) : localization.text( row.nameSymbol, row.name )
-					);
-					authoredText( page.GDR_SKLRB_CURRENTLEVEL!, px, py, `Lv ${row.level}` );
-					authoredText( page.GDR_SKLRB_TARGETLEVEL!, px, py, `Lv ${row.rank}` );
-					authoredText( page.GDR_SKLRB_WITHDRAWED_LEVEL!, px, py, String( state.amount ) );
-					authoredText( page.GDR_SKLRB_TOTALPOINT!, px, py, String( row.refund ) );
-					if ( state.resuscitation ) {
-						authoredText(
-							page.GDR_SKLRB_CURRENTMONEY!,
-							px,
-							py,
-							BigInt( game.progression?.gold ?? "0" ).toLocaleString( "en-US" )
-						);
-						authoredText( page.GDR_SKLRB_NEEDMONEY!, px, py, state.gold.toLocaleString( "en-US" ) );
-					}
-					authoredText(
-						page.GDR_SKLRB_WITHDRAW_POTION!,
-						px,
-						py,
-						`${state.potion?.name ?? ""} ${state.quantity} ${hudCopy( "UIIT_STT_UNIT" )}`
-					);
-					const icon = iconPath( mastery?.icon ?? skill?.icon ), potionIcon = iconPath( state.potion?.icon );
-					if ( icon ) image( authoredRect( page.GDR_SKLRB_SKILLICON!, px, py ), icon );
-					if ( potionIcon ) image( authoredRect( page.GDR_SKLRB_WITHDRAWICON!, px, py ), potionIcon );
-				}
-				authoredButton(
-					page.GDR_SKLRB_BTN_DOWNGRADE!,
-					px,
-					py,
-					"withdrawal-decrease",
-					hudCopy( "UIIT_STT_CIRCULATION_WITHDRAW_LEV" ),
-					state.amount >= state.maximum
-				);
-				authoredButton(
-					page.GDR_SKLRB_BTN_RECOVER!,
-					px,
-					py,
-					"withdrawal-recover",
-					hudCopy( "UIIT_STT_CIRCULATION_CANCEL_WITHDRAW" ),
-					state.amount === 0
-				);
-				for (
-					const [node, id] of [ [ page.GDR_SKLRB_BTN_OK!, "withdrawal-confirm" ], [
-						page.GDR_SKLRB_BTN_CANCEL!,
-						"withdrawal-cancel"
-					] ] as const
-				) {
-					authoredLabeledButton(
-						{ ...node, rect: [ node.rect[0], buttonY, node.rect[2], node.rect[3] ] },
-						px,
-						py,
-						id,
-						hudCopy( node.text ),
-						id === "withdrawal-confirm" && !state.command
-					);
-				}
-				endWindow( admission, "withdrawal-confirm" );
 			}
 			// A fitted touch window can cover the entire screen. Use its final close
 			// control as the limit so fragments of notices never flank the window.

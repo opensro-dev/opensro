@@ -109,6 +109,26 @@ test("the restoration window offers learned ranks back, over an open Skills page
 	assert.ok( starting( "skill-learn:" ).length, "the Skills page is back" );
 });
 
+test("the confirmation takes ranks one by one and leaves nothing behind it clickable", t => {
+	const { game, step, click, starting } = board( t, 2 );
+	game.progression = { ...game.progression, gold: "987654321" };
+	game.restorationRevision = 1;
+	step();
+	const off = id => starting( id )[0]?.disabled;
+	click( starting( "withdrawal-choice:skill-withdraw:" )[0].id );
+	assert.equal( starting( "withdrawal-choice:" ).length, 0, "the page behind the box" );
+	assert.equal( off( "withdrawal-confirm" ), true, "no rank picked yet" );
+	assert.equal( off( "withdrawal-recover" ), true );
+	click( "withdrawal-decrease" );
+	assert.equal( off( "withdrawal-confirm" ), false );
+	assert.equal( off( "withdrawal-recover" ), false );
+	click( "withdrawal-decrease" );
+	assert.equal( off( "withdrawal-decrease" ), true, "two potions, two ranks" );
+	click( "withdrawal-cancel" );
+	assert.equal( starting( "withdrawal-confirm" ).length, 0 );
+	assert.ok( starting( "withdrawal-choice:" ).length );
+});
+
 test("a restoration without a potion shows its choices switched off", t => {
 	const { game, step, starting } = board( t, 0 );
 	game.restorationRevision = 1;
