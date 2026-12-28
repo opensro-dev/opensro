@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/amount-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/invitation-box.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads", "run"]
