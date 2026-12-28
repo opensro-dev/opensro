@@ -49,21 +49,28 @@ func commitSkipFixture(t *testing.T) (*Store, *enterworld.Character) {
 /*
 ================
 TestCommitSkipsUnchangedCharacterRows
+
+The commit of a door over two characters writes the row of the one that
+changed and skips the other's.
 ================
 */
 func TestCommitSkipsUnchangedCharacterRows(t *testing.T) {
 	t.Parallel()
 
 	s, c := commitSkipFixture(t)
+	other := &enterworld.Character{Name: "Neighbour", Gold: int64Ptr(100)}
+	if err := s.CreateCharacter(testDivision, "skip-account", other); err != nil {
+		t.Fatal(err)
+	}
 
 	before := s.LockTiming()
-	s.MutateCharacter(c, "noop touch", func() {})
+	s.MutateCharacters([]*domain.Character{c, other}, "other's gold", func() { other.Gold = int64Ptr(101) })
 	after := s.LockTiming()
 	if got := after.CharacterRowsSkipped - before.CharacterRowsSkipped; got != 1 {
-		t.Fatalf("unchanged commit skipped %d rows, want 1 (written %d)", got, after.CharacterRowsWritten-before.CharacterRowsWritten)
+		t.Fatalf("the commit skipped %d rows, want the unchanged one", got)
 	}
-	if got := after.CharacterRowsWritten - before.CharacterRowsWritten; got != 0 {
-		t.Fatalf("unchanged commit wrote %d rows, want 0", got)
+	if got := after.CharacterRowsWritten - before.CharacterRowsWritten; got != 1 {
+		t.Fatalf("the commit wrote %d rows, want the changed one", got)
 	}
 
 	before = after

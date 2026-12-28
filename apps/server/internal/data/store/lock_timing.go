@@ -329,6 +329,7 @@ type commitTiming struct {
 	// rewrites whole (trade rewards, job rankings, version stamps).
 	metaWritten atomic.Int64
 	metaSkipped atomic.Int64
+	quietDoors  atomic.Int64
 	// lastSlowLogUnixNs rate-limits the slow-commit line
 	// (recordSlowCommit).
 	lastSlowLogUnixNs atomic.Int64
@@ -430,6 +431,9 @@ type LockTiming struct {
 	// planes (persistence.go).
 	MetaRowsWritten int64 `json:"meta_rows_written"`
 	MetaRowsSkipped int64 `json:"meta_rows_skipped"`
+	// QuietDoors: the doors that changed nothing stored and so ran no
+	// commit (quiet_door.go).
+	QuietDoors int64 `json:"quiet_doors"`
 	// WALBytes / WALBytesMax: the WAL file's size now and its peak
 	// since Open, from the background checkpointer (wal_checkpoint.go);
 	// zero until its first cycle runs.
@@ -491,6 +495,7 @@ func (s *Store) LockTiming() LockTiming {
 		CharacterRowsSkipped: s.commits.charactersSkipped.Load(),
 		MetaRowsWritten:      s.commits.metaWritten.Load(),
 		MetaRowsSkipped:      s.commits.metaSkipped.Load(),
+		QuietDoors:           s.commits.quietDoors.Load(),
 	}
 	for i, name := range commitPhaseNames {
 		out.CommitMs[name] = s.commits.phases[i].Snapshot()

@@ -50,11 +50,11 @@ func TestCommitSkipsUnchangedMetaPlanes(t *testing.T) {
 	}
 	s.MutateCharacter(c, "settle", func() {})
 
-	// A commit that changes nothing writes no meta row at all: both
+	// A commit that changes no plane writes no meta row at all: both
 	// planes skip untouched (never marshaled) and both stamps skip
 	// against their retained digests.
 	before := s.LockTiming()
-	s.MutateCharacter(c, "noop touch", func() {})
+	s.UpdateCharacter(c, "gold change", setGold(c, 101))
 	after := s.LockTiming()
 	if got := after.MetaRowsWritten - before.MetaRowsWritten; got != 0 {
 		t.Fatalf("unchanged commit wrote %d meta rows, want 0", got)
