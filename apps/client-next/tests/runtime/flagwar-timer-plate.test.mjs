@@ -18,6 +18,8 @@ status row the port lowered onto its native spot.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { layout, node, painted } from "../helpers/noted-paint.mjs";
+const { drawTimerPlate } = await import( "../../src/engine/runtime/ui/hud/timer-plate.ts" );
 const { flagWarTimerReading, flagWarTimerDigitTexture, timerPlateOrigin, TIMER_PLATE_TOP } = await import(
 	"../../src/engine/foundation/ui/flagwar-timer-plate.ts"
 );
@@ -122,4 +124,24 @@ test("the plate stands clear under the companion status row", () => {
 			assert.ok( !overlaps( plate, icon ) && !overlaps( plate, ring ), `class ${cls} icon ${i}` );
 		}
 	}
+});
+
+test("the clock draws the colon and its four digits on the plate", () => {
+	const names = [ "MIN_0", "MIN_1", "CENTER", "SEC_0", "SEC_1" ].map( part => `GDR_TIMER_${part}_STA` );
+	const statics = layout( ...names.map( ( name, i ) => node( i, { name } ) ) );
+	const window = /** @type {any} */ (node( 9, { rect: [ 0, 0, PLATE_WIDTH, PLATE_HEIGHT ] } ));
+	const { calls, frame } = painted( ( frame, draw ) =>
+		drawTimerPlate( frame, draw, { window, statics, remainingMs: (12 * 60 + 34) * 1000 } )
+	);
+	const [ox, oy] = timerPlateOrigin( frame.w, PLATE_WIDTH );
+	const drawn = Object.fromEntries( calls.authoredImage.map( image => [ image.node.name, image.path ] ) );
+	assert.ok( calls.authoredImage.every( image => image.ox === ox && image.oy === oy ) );
+	assert.equal( calls.authoredImage.length, names.length );
+	assert.deepEqual( names.map( name => drawn[name] ), [
+		flagWarTimerDigitTexture( 1 ),
+		flagWarTimerDigitTexture( 2 ),
+		undefined,
+		flagWarTimerDigitTexture( 3 ),
+		flagWarTimerDigitTexture( 4 )
+	] );
 });

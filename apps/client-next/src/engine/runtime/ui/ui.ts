@@ -130,11 +130,6 @@ import {
 import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
-import {
-	flagWarTimerDigitTexture,
-	flagWarTimerReading,
-	timerPlateOrigin
-} from "@/engine/foundation/ui/flagwar-timer-plate";
 import { createPortCopy } from "@/engine/foundation/ui/port-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
@@ -904,6 +899,7 @@ import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
 import * as frameDraw from "./frame/frame";
 import { createStepDraw } from "./frame/step-draw";
+import { drawTimerPlate } from "./hud/timer-plate";
 import { drawOpsWindow } from "./frame/ops-window";
 import {
 	ACTIVATION_CLEAN,
@@ -13078,52 +13074,12 @@ Only the original modal policy retires controls outside the question.
 				// wall-clock end read onto the simulation clock.
 				const duelEndsAt = pvpDuelClockEnd( game?.pvpDuel, quickslotTime, Date.now() );
 				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || duelEndsAt;
-				if ( hudData && timerEndsAt ) {
-					const plate = hudData.windows.iftimerwnd;
-					if ( plate ) {
-						// CIFTimerWnd (ginterface GDR_TIMER_WND, iftimerwnd statics):
-						// the timer's digits. The native red tint under a minute
-						// is mode-2 only (0x5184DD); neither the flag war nor the
-						// arena (VSRO 89FEA4 arms it without the mode setter)
-						// sets it, so the digits stay plain at every remainder.
-						// The viewport layout moves the plate beside the minimap
-						// (6A0BC0); the statics keep their offsets inside it.
-						const origin = timerPlateOrigin( w, authoredRect( hudData.root.GDR_TIMER_WND!, 0, 0 )[2] ),
-							reading = flagWarTimerReading( timerEndsAt - quickslotTime );
-						authoredImage(
-							plate.GDR_TIMER_MIN_0_STA!,
-							origin[0],
-							origin[1],
-							flagWarTimerDigitTexture( reading.minTens ),
-							1,
-							white
-						);
-						authoredImage(
-							plate.GDR_TIMER_MIN_1_STA!,
-							origin[0],
-							origin[1],
-							flagWarTimerDigitTexture( reading.minOnes ),
-							1,
-							white
-						);
-						authoredImage( plate.GDR_TIMER_CENTER_STA!, origin[0], origin[1], undefined, 1, white );
-						authoredImage(
-							plate.GDR_TIMER_SEC_0_STA!,
-							origin[0],
-							origin[1],
-							flagWarTimerDigitTexture( reading.secTens ),
-							1,
-							white
-						);
-						authoredImage(
-							plate.GDR_TIMER_SEC_1_STA!,
-							origin[0],
-							origin[1],
-							flagWarTimerDigitTexture( reading.secOnes ),
-							1,
-							white
-						);
-					}
+				if ( hudData?.windows.iftimerwnd && timerEndsAt ) {
+					drawTimerPlate( drawFrame, winDraw, {
+						window: hudData.root.GDR_TIMER_WND!,
+						statics: hudData.windows.iftimerwnd,
+						remainingMs: timerEndsAt - quickslotTime
+					} );
 				}
 				hudView.partyBuffStates = partyBuffStates;
 				hudView.targetBottom = targetBottom;
