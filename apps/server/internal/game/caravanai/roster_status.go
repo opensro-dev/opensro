@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-roster_status.go - one agent's line in the !caravans answer (port-only)
+roster_status.go - the !caravans answer, one line per agent (port-only)
 
 Every line is one server notice, and a notice ends at
 chat.MaxChatNoticeUnits. The line opens with what a player asks for, the
@@ -26,6 +26,45 @@ const (
 	statusEscorting   = "escorting"
 	statusOtherPlayer = "a player"
 )
+
+// "!caravans road" lists the traders on the road, or says there are none.
+const (
+	roadOnlyWord  = "road"
+	noTraderOnWay = "No AI trader is on the road right now. !caravans lists everyone."
+)
+
+/*
+================
+rosterAnswer
+
+The agents' lines, or only those of the traders on the road.
+================
+*/
+func rosterAnswer(roster []*AgentUnit, roadOnly bool) string {
+	var lines []string
+	for _, u := range roster {
+		if !roadOnly || traderOnRoad(u) {
+			lines = append(lines, formatAgentRosterStatus(u))
+		}
+	}
+	if len(lines) == 0 && roadOnly {
+		return noTraderOnWay
+	}
+	return strings.Join(lines, "\n")
+}
+
+/*
+================
+traderOnRoad
+
+A living trader that has left its town: traveling, fighting, talking to a
+robber or handing its cargo over.
+================
+*/
+func traderOnRoad(u *AgentUnit) bool {
+	return u.Role == RoleTrader && !u.RespawnPending && u.HP > 0 &&
+		u.State != StateIdleInTown && u.State != StateRecruiting
+}
 
 /*
 ================
