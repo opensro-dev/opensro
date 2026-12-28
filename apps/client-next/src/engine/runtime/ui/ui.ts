@@ -136,7 +136,6 @@ import {
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
 import { createPortCopy } from "@/engine/foundation/ui/port-copy";
-import { CHAT_PANEL_CHANNELS, chatPanelLabels } from "@/engine/foundation/ui/chat-panel-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
@@ -428,7 +427,6 @@ import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
-import { chatLinkSpans } from "@/engine/foundation/gameplay/chat-item-links";
 import { createNameChangeHud } from "./hud/name-change-hud";
 import { createReverseReturnHud } from "./hud/reverse-return-hud";
 import { drawCargoReceipt, drawGoodsReceipt } from "./hud/trade-receipt-card";
@@ -721,7 +719,7 @@ import { petScrollRows } from "@/engine/foundation/ui/item-tooltip-pet";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
 import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
-import { tooltipColor, tooltipFormat, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
+import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
@@ -16413,9 +16411,9 @@ Only the original modal policy retires controls outside the question.
 					else gachaWindow();
 				}
 				if ( panel === "Chat" ) {
-					const result = drawChatPanelWindow(
+					chatHud.state().chatPage = drawChatPanelWindow(
 						drawFrame,
-						{ beginWindow, endWindow, windowBox, closeButton, button, label, rect },
+						winDraw,
 						{
 							game,
 							channel: chatChannel,
@@ -16426,12 +16424,9 @@ Only the original modal policy retires controls outside the question.
 							composing,
 							focus,
 							chatLinks: chatLinksOn(),
-							windowTile: frameDraw.portWindowTile(),
-							entityName: gid => next.entities.find( e => e.gid === gid )?.name,
-							copy: hudCopy
+							entityName: gid => next.entities.find( e => e.gid === gid )?.name
 						}
 					);
-					chatHud.state().chatPage = result.page;
 				}
 			}
 			if ( worldVisible ) {
