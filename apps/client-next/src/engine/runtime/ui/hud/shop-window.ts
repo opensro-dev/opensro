@@ -18,61 +18,82 @@ import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/aut
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { merchantPage } from "@/engine/foundation/ui/merchant";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
-import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudItemSlotContext } from "./hud-view";
 
-type TabStyle = { family: string; disabled?: boolean; busy?: boolean; client?: UiRect; };
 type SlotItem = { readonly icon?: string; readonly name?: string; readonly quantity?: number; } | undefined;
 
+interface LabelFit {
+	node: AuthoredControl;
+	room: UiRect;
+	fontIndex: number;
+	lines: readonly string[];
+}
+
 const STORE_WIDTH = 388;
+const BAG_WIDTH = 254;
 const STORE_OFFSET_X = 16;
 const STORE_OFFSET_Y = 478;
+// The buyback strip's art (com_redeem_window) starts this far left of its
+// first slot; a fitted "Repurchase" ends this far before the art.
+// GDR_STORE_CHARGY_STATIC (60) right-aligns "Repurchase" (68 pixels) in a
+// 43-pixel box at x = 7, so it ran past the window's left edge. Port-only,
+// not native (Experimental "Fit window labels"): it is laid in the room
+// between the item frame's left edge and the buyback strip's art, centred
+// on the strip; no face fits the word there, so it reads "Buy" over "back".
 const BUYBACK_STRIP_INSET = 4;
 const BUYBACK_LABEL_GAP = 2;
 const BUYBACK_SHORT_LABEL = "Buy back";
+const SHOP_TABS = 4;
+const OFFER_SLOTS = 30;
+const BUYBACK_SLOTS = 5;
+// 764FFC..76502A -> 5B4750: only a store whose NPC offers repair
+// (talkFlags & 8) shows GDR_STORE_BTN_REPAIR (11) and GDR_STORE_BTN_REPAIRALL (12).
 const REPAIR_FLAG = 8;
+
+type TabStyle = { family: string; disabled?: boolean; busy?: boolean; client?: UiRect; };
 
 /*
 ================
 ShopWindowPaint
 
-The step's bound drawing helpers, lent by ui.ts.
+The frame's authored controls and item slots, the shared item effects and
+the two callbacks that stay local to ui.ts.
 ================
 */
-export interface ShopWindowPaint {
-	beginWindow(): readonly [number, number, number, number];
-	endWindow( admission: readonly [number, number, number, number], owner?: string ): void;
-	windowOrigin( name: string, initial: readonly [number, number, number, number] ): UiRect;
-	nativeFrame(
-		node: AuthoredControl,
-		px: number,
-		py: number,
-		caption: string,
-		closeId: CloseControlId
+export interface ShopWindowPaint extends
+	Pick<
+		AuthoredControlPaint,
+		| "beginWindow"
+		| "endWindow"
+		| "windowOrigin"
+		| "nativeFrame"
+		| "nativePage"
+		| "nativeSpin"
+		| "authoredLabeledButton"
+	> {
+	nativeItem(
+		frame: UiAuthoredFrame,
+		slots: HudItemSlotContext,
+		spec: { id: string; item: SlotItem; r: UiRect; disabled?: boolean; selected?: boolean; }
 	): void;
-	nativePage( layout: AuthoredLayout, px: number, py: number, exclude?: readonly number[] ): void;
-	nativeTab( id: string, caption: string, r: UiRect, selected: boolean, style: TabStyle ): void;
-	nativeItem( id: string, item: SlotItem, r: UiRect, disabled?: boolean, selected?: boolean ): void;
-	nativeSpin(
-		node: AuthoredControl,
-		px: number,
-		py: number,
-		previous: string,
-		next: string,
-		page: number,
-		pages: number
+	itemEffects(
+		frame: UiAuthoredFrame,
+		slots: HudItemSlotContext,
+		spec: { id: string; owned: InventoryItem; r: UiRect; }
 	): void;
-	authoredLabeledButton(
-		node: AuthoredControl,
-		px: number,
-		py: number,
-		id: string,
-		caption: string,
-		disabled?: boolean
+	nativeTab(
+		frame: UiAuthoredFrame,
+		spec: { id: string; caption: string; r: UiRect; selected: boolean; style: TabStyle; }
 	): void;
-	itemEffects( id: string, item: InventoryItem, r: UiRect ): void;
-	fitLabel( node: AuthoredControl, room: UiRect, values: readonly string[] ): boolean;
-	drawFittedLabel(): void;
-	drawPickPet( closeX: number, closeY: number ): void;
+	fitLabel(
+		frame: UiAuthoredFrame,
+		node: AuthoredControl,
+		room: UiRect,
+		values: readonly string[]
+	): LabelFit | undefined;
+	drawFittedLabel( frame: UiAuthoredFrame, fit: LabelFit ): void;
+	drawPickPet( frame: UiAuthoredFrame, closeX: number, closeY: number ): void;
 }
 
 /*
@@ -80,13 +101,15 @@ export interface ShopWindowPaint {
 ShopWindowView
 
 One frame of the shop: its layouts, the live shop state, the tab and page
-the caller keeps, the target guard and the text lookups.
+the caller keeps, the target guard, the items slots context and the text
+lookups.
 ================
 */
 export interface ShopWindowView {
 	readonly root: AuthoredControl;
 	readonly page: AuthoredLayout;
 	readonly game: GameplayState | null | undefined;
+	readonly itemSlots: HudItemSlotContext;
 	readonly tab: number;
 	readonly pageIndex: number;
 	readonly branchTabs: readonly number[] | undefined;
@@ -120,34 +143,47 @@ export function drawShopWindow(
 	view: ShopWindowView
 ): ShopWindowResult {
 	const { root, page, game, copy } = view;
-	const admission = draw.beginWindow(),
+	const admission = draw.beginWindow( frame ),
 		shop = game?.shop,
-		[px, py] = draw.windowOrigin( "Shop", [
-			Math.max( 0, frame.w - STORE_WIDTH - 254 - STORE_OFFSET_X ),
-			Math.max( 0, frame.h - STORE_OFFSET_Y ),
-			root.rect[2],
-			root.rect[3]
-		] );
+		[px, py] = draw.windowOrigin( frame, {
+			name: "Shop",
+			initial: [
+				Math.max( 0, frame.w - STORE_WIDTH - BAG_WIDTH - STORE_OFFSET_X ),
+				Math.max( 0, frame.h - STORE_OFFSET_Y ),
+				root.rect[2],
+				root.rect[3]
+			]
+		} );
 	const valid = !!shop && shop.npc === game?.target && !shop.error,
 		busy = !!game?.inventoryPending;
-	draw.nativeFrame( root, px, py, shop?.name ?? "", panelCloseId( "Shop" ) );
-	// GDR_STORE_CHARGY_STATIC (60) right-aligns "Repurchase" (68 pixels) in a
-	// 43-pixel box at x = 7, so it ran past the window's left edge. Port-only,
-	// not native (Experimental "Fit window labels"): it is laid in the room
-	// between the item frame's left edge and the buyback strip's art, centred
-	// on the strip; no face fits the word there, so it reads "Buy" over "back".
-	// The lines go after the page: its opaque background tile would cover them.
+	draw.nativeFrame( frame, {
+		node: root,
+		px,
+		py,
+		caption: shop?.name ?? "",
+		closeId: panelCloseId( "Shop" )
+	} );
 	const repurchase = page.GDR_STORE_CHARGY_STATIC!,
 		strip = page.GDR_STORE_ICON_SLOT_01!,
 		repurchaseLeft = px + page.GDR_STORE_FRAME!.rect[0],
-		repurchaseFit = draw.fitLabel( repurchase, [
-			repurchaseLeft,
-			py + strip.rect[1],
-			px + strip.rect[0] - BUYBACK_STRIP_INSET - BUYBACK_LABEL_GAP - repurchaseLeft,
-			strip.rect[3]
-		], [ copy( repurchase.text ), BUYBACK_SHORT_LABEL ] );
-	draw.nativePage( page, px, py, repurchaseFit ? [ repurchase.id ] : [] );
-	if ( repurchaseFit ) draw.drawFittedLabel();
+		repurchaseFit = draw.fitLabel(
+			frame,
+			repurchase,
+			[
+				repurchaseLeft,
+				py + strip.rect[1],
+				px + strip.rect[0] - BUYBACK_STRIP_INSET - BUYBACK_LABEL_GAP - repurchaseLeft,
+				strip.rect[3]
+			],
+			[ copy( repurchase.text ), BUYBACK_SHORT_LABEL ]
+		);
+	draw.nativePage( frame, {
+		layout: page,
+		px,
+		py,
+		exclude: repurchaseFit ? [ repurchase.id ] : []
+	} );
+	if ( repurchaseFit ) draw.drawFittedLabel( frame, repurchaseFit );
 	if ( view.compact ) {
 		frame.controls.push( {
 			id: "shop-scroll-area",
@@ -158,56 +194,76 @@ export function drawShopWindow(
 	}
 	const projection = merchantPage( shop, view.tab, view.pageIndex, view.branchTabs );
 	const { tabs, pages } = projection;
-	for ( let i = 0; i < Math.min( 4, tabs.length ); i++ ) {
+	for ( let i = 0; i < Math.min( SHOP_TABS, tabs.length ); i++ ) {
 		const def = shop?.tabs?.find( t => t.index === tabs[i] );
-		draw.nativeTab(
-			"shop-tab:" + tabs[i],
-			view.localize( def?.labelSymbol, copy( def?.labelSymbol ?? "" ) ),
-			[ px + 16 + i * 56, py + 38, 56, 24 ],
-			tabs[i] === projection.tab,
+		draw.nativeTab( frame, {
+			id: "shop-tab:" + tabs[i],
+			caption: view.localize( def?.labelSymbol, copy( def?.labelSymbol ?? "" ) ),
+			r: [ px + 16 + i * 56, py + 38, 56, 24 ],
+			selected: tabs[i] === projection.tab,
 			// 5B22B3: shop content insets are 4, 4, 7, 4. A pending buy or
 			// sell only locks the tabs until the answer: busy, not greyed.
-			{ family: "com_short_tab", busy, client: [ 4, 4, 7, 4 ] }
-		);
+			style: { family: "com_short_tab", busy, client: [ 4, 4, 7, 4 ] }
+		} );
 	}
-	for ( let i = 0; i < 30; i++ ) {
+	for ( let i = 0; i < OFFER_SLOTS; i++ ) {
 		const e = projection.slots[i], node = page["GDR_STORE_SLOT_" + (100 + i)]!;
-		draw.nativeItem(
-			e ? "shop-offer:" + e.index : "shop-empty:" + i,
-			e?.item,
-			authoredRect( node, px, py ),
-			!valid || busy || !e
-		);
+		draw.nativeItem( frame, view.itemSlots, {
+			id: e ? "shop-offer:" + e.index : "shop-empty:" + i,
+			item: e?.item,
+			r: authoredRect( node, px, py ),
+			disabled: !valid || busy || !e
+		} );
 		const offered = e?.item.items?.find( item => item.refObjId === e.item.refObjId );
-		if ( e && offered ) draw.itemEffects( "shop-offer:" + e.index, offered, authoredRect( node, px, py ) );
+		if ( e && offered ) {
+			draw.itemEffects( frame, view.itemSlots, {
+				id: "shop-offer:" + e.index,
+				owned: offered,
+				r: authoredRect( node, px, py )
+			} );
+		}
 	}
-	for ( let i = 0; i < 5; i++ ) {
+	for ( let i = 0; i < BUYBACK_SLOTS; i++ ) {
 		const entry = restoreSlotEntry( shop?.buyback ?? [], i ),
 			index = shop?.buyback?.indexOf( entry! ) ?? -1,
 			node = page["GDR_STORE_ICON_SLOT_0" + (i + 1)]!;
-		draw.nativeItem(
-			entry ? "shop-buyback:" + index : "shop-buyback-empty:" + i,
-			entry,
-			authoredRect( node, px, py ),
-			!valid || busy || !entry
-		);
-		if ( entry?.item ) draw.itemEffects( "shop-buyback:" + index, entry.item, authoredRect( node, px, py ) );
-	}
-	draw.nativeSpin( page.GDR_STORE_SPIN_PAGE!, px, py, "shop-prev", "shop-next", view.pageIndex, pages );
-	if ( (game?.targetCapabilities ?? 0) & REPAIR_FLAG ) {
-		for ( const node of [ page.GDR_STORE_BTN_REPAIR!, page.GDR_STORE_BTN_REPAIRALL! ] ) {
-			draw.authoredLabeledButton(
-				node,
-				px,
-				py,
-				// The control name, not its numeric resource id, names the button.
-				"shop-repair:" + node.name,
-				copy( node.text ),
-				!valid || busy
-			);
+		draw.nativeItem( frame, view.itemSlots, {
+			id: entry ? "shop-buyback:" + index : "shop-buyback-empty:" + i,
+			item: entry,
+			r: authoredRect( node, px, py ),
+			disabled: !valid || busy || !entry
+		} );
+		if ( entry?.item ) {
+			draw.itemEffects( frame, view.itemSlots, {
+				id: "shop-buyback:" + index,
+				owned: entry.item,
+				r: authoredRect( node, px, py )
+			} );
 		}
 	}
-	if ( view.hasPickPet ) draw.drawPickPet( px + root.rect[2] - 26, py + 10 );
-	draw.endWindow( admission, "service:Shop" );
+	draw.nativeSpin( frame, {
+		node: page.GDR_STORE_SPIN_PAGE!,
+		px,
+		py,
+		previous: "shop-prev",
+		next: "shop-next",
+		page: projection.page,
+		pages
+	} );
+	if ( (game?.targetCapabilities ?? 0) & REPAIR_FLAG ) {
+		for ( const node of [ page.GDR_STORE_BTN_REPAIR!, page.GDR_STORE_BTN_REPAIRALL! ] ) {
+			draw.authoredLabeledButton( frame, {
+				node,
+				ox: px,
+				oy: py,
+				// The control name, not its numeric resource id, names the button.
+				id: "shop-repair:" + node.name,
+				caption: copy( node.text ),
+				disabled: !valid || busy
+			} );
+		}
+	}
+	if ( view.hasPickPet ) draw.drawPickPet( frame, px + root.rect[2] - 26, py + 10 );
+	draw.endWindow( frame, admission, "service:Shop" );
 	return { tab: projection.tab, page: projection.page };
 }

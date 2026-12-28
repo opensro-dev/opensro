@@ -130,7 +130,6 @@ import {
 import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
-import { restoreSlotEntry } from "@/engine/foundation/gameplay/commerce";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
 import {
 	flagWarTimerDigitTexture,
@@ -1288,12 +1287,6 @@ const MAIN_POPUP_PANELS: readonly string[] = [
 const ITEM_CARRY_PANELS: readonly string[] = [ ...INVENTORY_POPUP_PANELS, "Magic Pang" ];
 // CIFStall_OnCreate (5A2D60): the "Sell goods" tab's rect in the window.
 const STALL_TAB_X = 0x1c, STALL_TAB_Y = 0x56, STALL_TAB_W = 0x50, STALL_TAB_H = 0x18;
-// The buyback strip's art (com_redeem_window) starts this far left of its
-// first slot; a fitted "Repurchase" ends this far before the art.
-const BUYBACK_STRIP_INSET = 4, BUYBACK_LABEL_GAP = 2;
-// Port-only, not native (label fitting): the merchant's buyback
-// label where no face fits "Repurchase" beside the strip (#3728).
-const BUYBACK_SHORT_LABEL = "Buy back";
 // A fitted Item Mall bag count starts this far right of its bag icon and
 // ends inside mall_bar02's bevel, this many pixels from its right edge.
 const MALL_SPACES_GAP = 2, MALL_BAR_BEVEL = 3;
@@ -14887,30 +14880,25 @@ Only the original modal policy retires controls outside the question.
 				}
 				if ( panel === "Shop" && hudData ) {
 					const shopPickPet = experimental.state().saved.petBagActions ? activePickPet( game ) : null;
-					let repurchaseFit: ReturnType<typeof frameDraw.labelFit> = undefined;
 					const result = drawShopWindow(
 						drawFrame,
 						{
-							beginWindow,
-							endWindow,
-							windowOrigin,
-							nativeFrame,
-							nativePage,
-							nativeTab,
-							nativeItem,
-							nativeSpin,
-							authoredLabeledButton,
-							itemEffects,
-							fitLabel: ( node, room, values ) => {
-								repurchaseFit = frameDraw.labelFit( drawFrame, { node, room, values } );
-								return !!repurchaseFit;
-							},
-							drawFittedLabel: () => {
-								if ( repurchaseFit ) frameDraw.drawLabelFit( drawFrame, repurchaseFit );
-							},
-							drawPickPet: ( closeX, closeY ) => {
+							beginWindow: winDraw.beginWindow,
+							endWindow: winDraw.endWindow,
+							windowOrigin: winDraw.windowOrigin,
+							nativeFrame: winDraw.nativeFrame,
+							nativePage: winDraw.nativePage,
+							nativeTab: winDraw.nativeTab,
+							nativeItem: ( frame, slots, spec ) => frameDraw.nativeItem( frame, slots, spec ),
+							nativeSpin: winDraw.nativeSpin,
+							authoredLabeledButton: winDraw.authoredLabeledButton,
+							itemEffects: ( frame, slots, spec ) => frameDraw.itemEffects( frame, slots, spec ),
+							fitLabel: ( frame, node, room, values ) =>
+								frameDraw.labelFit( frame, { node, room, values } ),
+							drawFittedLabel: ( frame, fit ) => frameDraw.drawLabelFit( frame, fit ),
+							drawPickPet: ( frame, closeX, closeY ) => {
 								if ( !shopPickPet ) return;
-								drawPetTitleButtons( drawFrame, {
+								drawPetTitleButtons( frame, {
 									closeX,
 									closeY,
 									record: shopPickPet,
@@ -14925,6 +14913,7 @@ Only the original modal policy retires controls outside the question.
 							root: hudData.root.GDR_STORE!,
 							page: hudData.windows.ifstore!,
 							game,
+							itemSlots,
 							tab: shopTab,
 							pageIndex: shopPage,
 							branchTabs: target?.merchantBranches?.find( b => b.tabs.includes( shopTab ) )?.tabs,
