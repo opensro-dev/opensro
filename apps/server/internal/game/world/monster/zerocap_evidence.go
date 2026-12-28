@@ -7,10 +7,13 @@ Generated evidence (scripts/build/import_isror_zero_caps.py) keyed like the
 population evidence: codename, region and float32 anchor. restoreZeroCapNests
 (catalog.go) reads it.
 
-Every row must come from ISRO-R's archived Tab_RefNest_Back. Its active
-Tab_RefNest holds the operator's tuning (cap 5 and radii 20 / 40 where the
-archive and the v1.188 data agree on the native values, #4149), so a row
-naming it stops the load.
+A row comes from one of two tables. The second VSRO shard's nest table
+gives the cap of a monster on whose every live nest it agrees with the
+v1.188 evidence (the Bandit Stronghold's bandits and archers). ISRO-R's
+archived Tab_RefNest_Back gives the rest; its caps belong to a later, denser
+balance. ISRO-R's active Tab_RefNest holds the operator's tuning (cap 5 and
+radii 20 / 40 where the archive and the v1.188 data agree on the native
+radii, #4149), so a row naming it stops the load.
 
 ===========================================================================
 */
@@ -25,8 +28,13 @@ import (
 //go:embed data/isror_zero_cap_caps.tsv
 var zeroCapCapsTSV string
 
-// zeroCapNativeTable is the only ISRO-R table a zero-cap row may come from.
-const zeroCapNativeTable = "Tab_RefNest_Back"
+const (
+	// zeroCapNativeTable is the only ISRO-R table a zero-cap row may come from.
+	zeroCapNativeTable = "Tab_RefNest_Back"
+	// zeroCapVSROTable is the second VSRO shard's nest table, as the importer
+	// names it (VSRO_SOURCE).
+	zeroCapVSROTable = "VSRO:Tab_RefNest"
+)
 
 /*
 ==================
@@ -45,8 +53,8 @@ func loadZeroCapCaps(text string) map[populationEvidenceKey]int {
 			panic(fmt.Sprintf("zero-cap evidence line %d: expected seven columns", lineNumber+1))
 		}
 		key := evidenceKey(c[0], uint16(mustEvidenceUint(c[1], 16, lineNumber)), mustEvidenceFloat(c[2], lineNumber), mustEvidenceFloat(c[3], lineNumber), mustEvidenceFloat(c[4], lineNumber))
-		if c[6] != zeroCapNativeTable {
-			panic(fmt.Sprintf("zero-cap evidence line %d: cap from %s, not the native %s", lineNumber+1, c[6], zeroCapNativeTable))
+		if c[6] != zeroCapNativeTable && c[6] != zeroCapVSROTable {
+			panic(fmt.Sprintf("zero-cap evidence line %d: cap from %s, not %s or %s", lineNumber+1, c[6], zeroCapNativeTable, zeroCapVSROTable))
 		}
 		cap := mustEvidenceInt(c[5], lineNumber)
 		if cap <= 0 {
