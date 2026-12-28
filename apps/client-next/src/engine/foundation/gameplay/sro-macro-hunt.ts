@@ -62,6 +62,8 @@ export const HUNT_BYTE_SPIRIT = 11;
 // float at +0x184: 300 / 500 / 700 / 1000. Same world units as pose x/z
 // (REGION_SIZE 1920 ≈ 192 m → 10 units per metre).
 export const HUNT_RANGE_IN_PLACE = 0;
+// The life byte of a dead monster (appearanceState[0]).
+const LIFE_DEAD = 2;
 export const HUNT_RANGE_30M = 300;
 export const HUNT_RANGE_50M = 500;
 export const HUNT_RANGE_70M = 700;
@@ -522,6 +524,19 @@ The hunt area is anchored in world coordinates, not in the current sector.
 export function huntContains( center: RegionXZ, position: RegionXZ, radius: number ): boolean {
 	return radius >= 0 && sameCoordinateSpace( center.regionId, position.regionId ) &&
 		planarDistanceSquared( center, position ) <= radius * radius;
+}
+
+/*
+================
+huntKeepsClicked
+
+Whether In place leaves the current target to the player. It fights only
+what attacks, so a living monster it is not fighting was clicked by the
+player, and dropping it made every click on a calm monster vanish at once.
+================
+*/
+export function huntKeepsClicked( target: EntityState | undefined, engagedGid: number | undefined ): boolean {
+	return target?.kind === "monster" && target.appearanceState?.[0] !== LIFE_DEAD && target.gid !== engagedGid;
 }
 
 /*
