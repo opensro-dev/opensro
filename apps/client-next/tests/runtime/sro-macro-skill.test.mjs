@@ -1248,6 +1248,18 @@ test("a refused queued attack advances to the next entry without waiting for an 
 	g.dispose();
 });
 
+test("a lone attack the server keeps refusing is pressed at the loop's pace, not the answers'", () => {
+	const { sent, g, local } = orderedWorld( [ FIRST ] );
+	// The server answers every press within 40 ms: refused, for two seconds.
+	for ( let now = 100; now < 2100; now += 40 ) {
+		g.step( now, local );
+		g.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 4 ) }, now + 20 );
+	}
+	const presses = pressedSkills( sent ).length;
+	assert.ok( presses >= 3 && presses <= 6, `${presses} presses in two seconds` );
+	g.dispose();
+});
+
 test("attacks press in list order, one queued behind a running skill cast at a time", () => {
 	const { sent, g, local } = orderedWorld();
 	g.step( 0, local );
