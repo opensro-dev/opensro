@@ -7,7 +7,8 @@ Port-only, custom (#6167). A daily quest the questdata table keeps ships
 a reward block with no pick (selectionCount 0, no choices) carrying its
 EXP, SP and Activity Honor; a daily the table does not keep ships none.
 A selection quest ships its choices, each with the country that may pick it
-when the quest checks the country.
+when the quest checks the country, and every quest the server asks a pick
+of is one of them.
 
 ===========================================================================
 */
@@ -19,7 +20,8 @@ import {
 	dailyHunts,
 	dailyRewardBlocks,
 	questMarkerCategories,
-	selectionRewardBlock
+	selectionRewardBlock,
+	selectionRewardRows
 } from "../../build/data/buildQuestDataAsset.mjs";
 
 const MOCK = {
@@ -151,4 +153,53 @@ test("a selection quest's choices carry the country the quest checks", () => {
 		);
 	assert.deepEqual( countries( true ), [ 0, 1, undefined ] );
 	assert.deepEqual( countries( false ), [ undefined, undefined, undefined ] );
+});
+
+const SERVER_QUESTS = new URL( "../../../apps/server/internal/game/quest/", import.meta.url );
+// The Collection Book quests (forgotten_world_collection_quests.go): their
+// choices are authored in Go, one weapon of the quest's degree each.
+const COLLECTION_QUESTS = {
+	QNO_FW_RB1_001: "_08_C_RARE",
+	QNO_FW_BA1_001: "_09_C_RARE",
+	QNO_FW_GS1_001: "_10_B_RARE",
+	QNO_FW_RS1_001: "_11_SET_A_RARE"
+};
+
+/*
+================
+the server's generated quest tables ask for no pick the client cannot offer
+================
+*/
+test("every generated quest with a reward pick ships the choices the server accepts", () => {
+	const rows = selectionRewardRows();
+	const specs = [ "compiled_quests.json", "forgotten_world_quests.json" ].flatMap( file => {
+		const table = JSON.parse( readFileSync( new URL( ".generated/" + file, SERVER_QUESTS ), "utf8" ) );
+		return (Array.isArray( table ) ? table : table.quests).filter( spec => spec.RewardSelectionCount > 0 );
+	} );
+	assert.ok( specs.length >= 6 );
+	for ( const spec of specs ) {
+		const row = rows.get( spec.Codename );
+		assert.equal( row?.selectionCount, spec.RewardSelectionCount, spec.Codename );
+		assert.deepEqual(
+			row.items.map( item => item.item ),
+			spec.RewardChoices.map( choice => choice.Items[0].ItemCodename ),
+			spec.Codename
+		);
+	}
+});
+
+/*
+================
+the Collection Book quests offer their fourteen weapons
+================
+*/
+test("each Collection Book quest ships one pick of fourteen weapons of its degree", () => {
+	const rows = selectionRewardRows();
+	for ( const [codename, degree] of Object.entries( COLLECTION_QUESTS ) ) {
+		const row = rows.get( codename );
+		assert.equal( row?.selectionCount, 1, codename );
+		assert.equal( row.checkCountry, true, codename );
+		assert.equal( row.items.length, 14, codename );
+		assert.ok( row.items.every( item => item.item.endsWith( degree ) && item.count === 1 ), codename );
+	}
 });

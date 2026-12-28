@@ -317,7 +317,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
 		{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 			Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
-			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier pays its listed items once per month per account.",
+			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier can pay its listed items once per month per account.",
 			Why:    "Owner ask (#3255), so regular play has a monthly goal of its own."},
 		{Flag: action.EnvAttendanceAuto, On: action.AttendanceFromEnv() && action.AttendanceAutoFromEnv(),
 			Native: "There is no attendance calendar.",
@@ -427,7 +427,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 		{Flag: action.EnvFlagWarAI, On: flagWar.AI, Native: "Only registered players take part.", Now: "After players split evenly, AI fills both teams to eight. Invite AI teammates to your party.", Why: "Smaller groups can play a full match."},
 		{Flag: action.EnvFlagWarKillTrophies, On: flagWar.KillTrophies, Native: "The carrier's killer earns a trophy within nine levels.", Now: "Killing any opposing human within nine levels earns a trophy. Bot kills never pay.", Why: "Reward combat while preventing trophy farming from bots."},
 		{Flag: action.EnvFlagWarTrophyExchange, On: flagWar.TrophyExchange, Native: "So-Ok does not exchange CTF trophies for Jewel Box gifts.", Now: "Exchange each CTF trophy with So-Ok for a random Jewel Box gift. Only contributors receive the winning team trophy.", Why: "Give trophies a use throughout the year."},
-		{Flag: action.EnvFlagWarResultCards, On: flagWar.ResultCards && action.GachaEarnSourcesFromEnv(), Native: "A flag capture pays one earned card when event cards are enabled.", Now: "Contributors earn up to three cards for winning and one otherwise, capped at three a day.", Why: "Reward participation without paying idle players."},
+		{Flag: action.EnvFlagWarResultCards, On: flagWar.ResultCards && action.GachaEarnSourcesFromEnv(), Native: "A flag capture can pay one earned card when event cards are enabled.", Now: "Contributors can earn up to three cards for winning and up to one otherwise, capped at three a day.", Why: "Reward participation without paying idle players."},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
 			Now:    flagWarReadinessNow(flagWar.MinPlayers, eventCalls),
@@ -500,11 +500,11 @@ flagWarCardRule
 ================
 */
 func flagWarCardRule(s action.FlagWarSettings) string {
-	ctf := "A Capture the Flag capture pays one card."
+	ctf := "A Capture the Flag capture can pay one card."
 	if s.ResultCards {
-		ctf = "Capture the Flag contributors earn three cards on a win or one on a draw or loss."
+		ctf = "Capture the Flag contributors can earn up to three cards on a win or one on a draw or loss."
 	}
-	return "A Styria Clash win pays one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
+	return "A Styria Clash win can pay one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
 }
 
 /*

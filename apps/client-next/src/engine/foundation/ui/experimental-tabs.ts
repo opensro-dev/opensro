@@ -686,7 +686,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "petBagActions",
 						id: "experimental-pet-bag-actions",
 						label: "Pickup pet transfer & auto-sell",
-						description: "Transfer All, Auto-Sell, and pet bag beside shops.",
+						description: "Transfer All and Auto-Sell buttons for the pickup pet.",
 						origin: "custom"
 					},
 					{

@@ -99,6 +99,8 @@ test("a reward is taken only onto a bag slot of a chest that can be claimed", ()
 	hud.drop( "arena-chest-item:4", "storage:20", game, send );
 	hud.drop( "arena-chest-item:4", "", game, send );
 	hud.drop( "arena-chest-item:999", "slot:20", game, send );
+	hud.drop( "arena-chest-item:4", "slot:invalid", game, send );
+	hud.drop( "arena-chest-item:4", "slot:20.5", game, send );
 	hud.drop( "arena-chest-item:4", "slot:20", { ...game, inventoryPending: true }, send );
 	hud.drop( "arena-chest-item:4", "slot:20", { ...game, arenaChest: chest( { phase: "checkpoint" } ) }, send );
 	hud.drop( "arena-chest-item:4", "slot:20", undefined, send );

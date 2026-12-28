@@ -152,10 +152,18 @@ Maps a composed pick list (item RefObjIDs) to choice indices for this
 character. The count must be the row's SelectionCnt, every pick an
 offered choice's item, and no item twice - the client composes exactly
 that, so anything else is refused with the native reason the answer
-carries (rewardRefusalCount / rewardRefusalUnknown).
+carries (rewardRefusalCount / rewardRefusalUnknown). A request without a
+pick takes the offered items when there are no more of them than the row
+asks for: Baekryoung 17 has one ring for each country, nothing to choose.
 ================
 */
 func resolveRewardPicks(def *Definition, country int, picked []uint32) ([]int, uint8, bool) {
+	if len(picked) == 0 {
+		offered := offeredChoiceIndices(def, country)
+		if len(offered) == def.RewardSelectionCount {
+			return offered, 0, true
+		}
+	}
 	if len(picked) != def.RewardSelectionCount {
 		return nil, rewardRefusalCount, false
 	}

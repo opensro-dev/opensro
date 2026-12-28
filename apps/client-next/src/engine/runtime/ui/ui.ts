@@ -334,7 +334,7 @@ import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
 import { SOCKET_TAB_ID } from "./hud/alchemy-parts";
 import { type AlchemyPaint, drawAlchemyWindow } from "./hud/alchemy-window";
-import { createArenaChestHud } from "./hud/arena-chest-hud";
+import { ARENA_ITEM_PREFIX, createArenaChestHud } from "./hud/arena-chest-hud";
 import { type ArenaChestPaint, drawArenaChest } from "./hud/arena-chest-window";
 import { drawMagicCube, type MagicCubePaint } from "./hud/magic-cube-window";
 import { createSocketSkillHud } from "./hud/socket-skill-hud";
@@ -365,7 +365,13 @@ import {
 } from "./hud/experimental-hud";
 import { drawExperimentalWindow, type ExperimentalPaint } from "./hud/experimental-window";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
-import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
+import {
+	activePickPet,
+	cosBagActionCommand,
+	cosSlotDropCommand,
+	createPetBagHud,
+	drawPetTitleButtons
+} from "./hud/pet-bag-hud";
 import { drawContainerSort, INVENTORY_SORT_ID, createStorageTakeAllHud } from "./hud/storage-take-all-hud";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
@@ -3250,12 +3256,13 @@ export function createUi( ports: UiPorts ) {
 		if ( next === "COS inventory" && !view?.gameplay?.cosRecords?.some( r => !r.dead && r.hp > 0 ) ) {
 			return false;
 		}
+		if ( next === "COS inventory" && panel === "Shop" && !view?.gameplay?.shop?.cosGid ) {
+			return toggleCosBesideShop();
+		}
 		closeGuide();
 		shopOpenRequest = null;
-		if ( next === "Shop" && panel === "COS inventory" && experimental.state().saved.petBagActions ) {
-			const pick = activePickPet( view?.gameplay );
-			if ( pick ) petBagHud.openBesideShop( cosGid === pick.gid ? cosGid : pick.gid, true );
-		} else if ( next !== "Shop" ) {
+		if ( next === "Shop" && panel === "COS inventory" ) petBagHud.openBesideShop( cosGid );
+		else if ( next !== "Shop" ) {
 			petBagHud.closeBesideShop();
 			repairHud.reset();
 		}
@@ -3346,14 +3353,7 @@ export function createUi( ports: UiPorts ) {
 			optionScroll = [ 0, 0 ];
 			beginnerDraft = !!((view?.entities.find( e => e.gid === view?.gameplay?.localGid )?.visualFlags ?? 0) & 1);
 		}
-		if ( next === "COS inventory" ) {
-			petTrainingAskedRef = 0;
-			petStateAsked = { ref: 0, asks: 0, atMs: 0 };
-			cosSlot = -1;
-			cosPage = 0;
-			cosPlayerPage = 0;
-			bindCosDraft( view?.gameplay?.cosRecords?.find( r => r.gid === cosGid ) );
-		}
+		if ( next === "COS inventory" ) beginCosWindow();
 		if ( next === "Auto Potion" ) autoPotion.begin();
 		if ( next === "Alchemy" ) {
 			alchemySlots = [];
@@ -4482,11 +4482,51 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function bindCosWindow() {
 		const gid = cosHud.selected(), record = view?.gameplay?.cosRecords?.find( r => r.gid === gid );
-		if ( panel !== "COS inventory" || !record || gid === cosGid ) return;
+		if ( !cosWindowOpen() || !record || gid === cosGid ) return;
 		cosGid = gid;
+		if ( panel === "Shop" ) petBagHud.openBesideShop( gid );
 		cosSlot = -1;
 		cosPage = 0;
 		bindCosDraft( record );
+	}
+	/*
+	================
+	cosWindowOpen
+
+	The pet window is the panel itself, or stands beside an open shop.
+	================
+	*/
+	function cosWindowOpen() {
+		return panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop();
+	}
+	/*
+	================
+	beginCosWindow
+	================
+	*/
+	function beginCosWindow() {
+		petTrainingAskedRef = 0;
+		petStateAsked = { ref: 0, asks: 0, atMs: 0 };
+		cosSlot = -1;
+		cosPage = 0;
+		cosPlayerPage = 0;
+		bindCosDraft( view?.gameplay?.cosRecords?.find( r => r.gid === cosGid ) );
+	}
+	/*
+	================
+	toggleCosBesideShop
+
+	69D920 shows the pet window as one of its own: it neither closes the
+	shop nor is closed by it.
+	================
+	*/
+	function toggleCosBesideShop() {
+		const record = petBagHud.toggleBesideShop( view?.gameplay, cosGid );
+		if ( !record ) return false;
+		cosGid = record.gid;
+		beginCosWindow();
+		cosTab = cosHasInventory( record ) ? 1 : 0;
+		return dirty = true;
 	}
 	/*
 	================
@@ -4535,16 +4575,6 @@ export function createUi( ports: UiPorts ) {
 		switch ( command ) {
 			case COS_COMMAND_INFO:
 				if ( cls === COS_CLASS_GUILD ) return;
-				if (
-					panel === "Shop" && !view?.gameplay?.shop?.cosGid && record.band === 4 &&
-					experimental.state().saved.petBagActions
-				) {
-					if ( petBagHud.toggleBesideShop( record.gid, true ) ) {
-						cosGid = record.gid;
-						cosTab = 1;
-					}
-					return;
-				}
 				if ( panel === "COS inventory" ) {
 					setPanel( "" );
 					return;
@@ -6810,17 +6840,8 @@ export function createUi( ports: UiPorts ) {
 		else if ( id.startsWith( "select-window:" ) ) setPanel( panelNamed( id.slice( 14 ) ), "select" );
 		else if ( id.startsWith( "open-window:" ) ) setPanel( panelNamed( id.slice( 12 ) ) );
 		else if ( id.startsWith( "toggle-window:" ) ) togglePanel( panelNamed( id.slice( 14 ) ) );
-		else if ( id === "cos-bag" ) {
-			const pick = panel === "Shop" && !view.gameplay?.shop?.cosGid && experimental.state().saved.petBagActions ?
-				activePickPet( view.gameplay ) :
-				null;
-			if ( pick ) {
-				if ( petBagHud.toggleBesideShop( pick.gid, true ) ) {
-					cosGid = pick.gid;
-					cosTab = 1;
-				}
-			} else setPanel( "COS inventory" );
-		} else if (
+		else if ( id === "cos-bag" ) setPanel( "COS inventory" );
+		else if (
 			(id === "pet-mini-open" || id.startsWith( "cos-status:" )) &&
 			experimental.state().saved.petClickOpensWindow
 		) {
@@ -6831,19 +6852,11 @@ export function createUi( ports: UiPorts ) {
 			if ( record && !record.dead && record.hp > 0 && cosClass( record.band ) !== COS_CLASS_GUILD ) {
 				cosHud.select( record.gid );
 				sendGameplay( { kind: "cos-select", gid: record.gid } );
-				if (
-					panel === "Shop" && !view.gameplay?.shop?.cosGid && record.band === 4 &&
-					experimental.state().saved.petBagActions
-				) {
-					if ( petBagHud.toggleBesideShop( record.gid, true ) ) {
-						cosGid = record.gid;
-						cosTab = 1;
-					}
-				} else if ( panel === "COS inventory" && cosGid === record.gid ) {
+				if ( panel === "COS inventory" && cosGid === record.gid ) {
 					setPanel( "" );
 				} else {
 					cosGid = record.gid;
-					if ( panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop() ) {
+					if ( panel === "COS inventory" ) {
 						cosSlot = -1;
 						cosPage = 0;
 						cosTab = cosHasInventory( record ) ? 1 : 0;
@@ -10025,7 +10038,7 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 					return;
 				}
-				if ( event.id.startsWith( "arena-chest-item:" ) ) {
+				if ( event.id.startsWith( ARENA_ITEM_PREFIX ) ) {
 					const target = topmostControlAt( controls, event.x, event.y );
 					const over = target && !target.disabled ? target.id : "";
 					arenaChestHud.drop( event.id, over, view?.gameplay, sendGameplay );
@@ -10136,24 +10149,9 @@ export function createUi( ports: UiPorts ) {
 						record = view.gameplay.cosRecords?.find( r => r.gid === cosGid ),
 						item = record?.inventory?.find( r => r.slot === source );
 					if ( record && item && target && !target.disabled ) {
-						if ( panel === "Shop" && target.id.startsWith( "shop-" ) ) openShopSale( item );
-						else if ( target.id.startsWith( "slot:" ) ) {
-							sendGameplay( {
-								kind: "cos-transfer",
-								gid: cosGid,
-								toCos: false,
-								source,
-								destination: Number( target.id.slice( 5 ) )
-							} );
-						} else if ( target.id.startsWith( "cos-slot:" ) && target.id !== event.id ) {
-							sendGameplay( {
-								kind: "cos-inventory-move",
-								gid: cosGid,
-								source,
-								destination: Number( target.id.slice( 9 ) ),
-								quantity: item.quantity
-							} );
-						}
+						const command = cosSlotDropCommand( cosGid, item, target.id );
+						if ( view.gameplay.shop?.cosGid && target.id.startsWith( "shop-" ) ) openShopSale( item );
+						else if ( command ) sendGameplay( command );
 					}
 					dirty = true;
 					return;
@@ -10315,8 +10313,7 @@ export function createUi( ports: UiPorts ) {
 					}
 					if (
 						item && target && !target.disabled &&
-						(panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop()) &&
-						target.id.startsWith( "cos-slot:" )
+						cosWindowOpen() && target.id.startsWith( "cos-slot:" )
 					) {
 						sendGameplay( {
 							kind: "cos-transfer",
@@ -10608,7 +10605,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				event.kind === "drag" && (ITEM_SLOT_PREFIXES.some( prefix => event.id.startsWith( prefix ) ) &&
-						(ITEM_CARRY_PANELS.includes( panel ) || event.id.startsWith( "arena-chest-item:" ) ||
+						(ITEM_CARRY_PANELS.includes( panel ) || event.id.startsWith( ARENA_ITEM_PREFIX ) ||
 							event.id.startsWith( "magic-cube-slot:" ) && magicCubeHud.cubeSlot() !== null) ||
 					// A store offer lifts by drag only: a click still opens the purchase box.
 					panel === "Shop" && event.id.startsWith( "shop-offer:" ))
@@ -11043,7 +11040,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if ( event.alt && (event.id.startsWith( "slot:" ) || event.id.startsWith( "cos-slot:" )) ) {
-					if ( panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop() ) {
+					if ( cosWindowOpen() ) {
 						if ( event.id.startsWith( "slot:" ) ) {
 							inventorySlot = Number( event.id.slice( 5 ) );
 							cosSlot = -1;
@@ -15339,7 +15336,7 @@ Only the original modal policy retires controls outside the question.
 					} );
 				}
 				const besideShop = panel === "Shop" ?
-					petBagHud.activeBesideShopGid( game, experimental.state().saved.petBagActions ) :
+					petBagHud.activeBesideShopGid( game ) :
 					0;
 				if (
 					(panel === "COS inventory" || panel === "Shop" && game?.shop?.cosGid || besideShop > 0) && hudData
@@ -15374,7 +15371,8 @@ Only the original modal policy retires controls outside the question.
 					// 7785D9..77864C: 0xB05B selector 2 re-binds CIFCOSSetup (6A95E0) when
 					// the bound companion's commandMode changes while its window is open.
 					if (
-						panel !== "Shop" && (cosBoundGid !== (record?.gid ?? 0) || cosBoundMode !== record?.commandMode)
+						(panel !== "Shop" || besideShop > 0) &&
+						(cosBoundGid !== (record?.gid ?? 0) || cosBoundMode !== record?.commandMode)
 					) {
 						bindCosDraft( record );
 					}
@@ -15994,7 +15992,7 @@ Only the original modal policy retires controls outside the question.
 							);
 						}
 					}
-					if ( panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop() ) {
+					if ( cosWindowOpen() ) {
 						drawFellowOpenButton( drawFrame, frameDraw, {
 							game,
 							record,
@@ -22992,7 +22990,7 @@ Only the original modal policy retires controls outside the question.
 			if (
 				worldVisible && carriedItem &&
 				(ITEM_CARRY_PANELS.includes( panel ) || carriedItem.source.startsWith( "magic-cube-slot:" ) ||
-					carriedItem.source.startsWith( "arena-chest-item:" ))
+					carriedItem.source.startsWith( ARENA_ITEM_PREFIX ))
 			) {
 				const item = carriedRow( carriedItem, game, cosGid, magicCubeHud.cubeSlot() ),
 					path = iconPath( item?.icon );

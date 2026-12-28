@@ -153,6 +153,7 @@ export function createArenaChestHud() {
 			if ( chest?.phase !== "claimable" || game?.inventoryPending || !targetID.startsWith( SLOT_PREFIX ) ) return;
 			const source = Number( itemID.slice( ARENA_ITEM_PREFIX.length ) );
 			const destination = Number( targetID.slice( SLOT_PREFIX.length ) );
+			if ( !Number.isInteger( destination ) ) return;
 			if ( destination < (game?.equipmentSlotCount ?? DEFAULT_BAG_START) ) return;
 			if ( !chest.items.some( item => item.slot === source ) ) return;
 			send( { kind: "arena-decision", operation: TAKE_ONE, id: chest.id, source, destination } );
