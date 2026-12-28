@@ -295,6 +295,7 @@ import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import { drawCompactCommunityPage } from "./hud/community-compact-page";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
+import { drawGuildDialog, type GuildDialogPaint } from "./hud/guild-dialog";
 import { drawGuildGrantPanel } from "./hud/guild-grant-panel";
 import { drawFriendPage, FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
 import {
@@ -501,7 +502,6 @@ import {
 	fortressForgeItems,
 	fortressHireRows,
 	fortressProductionAction,
-	fortressGrantChoices,
 	fortressGrantRole,
 	fortressProductionFactor,
 	fortressProductionMayOperate
@@ -1378,6 +1378,7 @@ type WindowPaints =
 	& MagicCubePaint
 	& MessageBoxPaint
 	& ShopDialogPaint
+	& GuildDialogPaint
 	& WindowOpsPaint;
 
 /*
@@ -17389,224 +17390,23 @@ Only the original modal policy retires controls outside the question.
 				} );
 			}
 			if (
-				worldVisible && guildDialog && hud.data() && game &&
+				dialogWindows && guildDialog && game &&
 				(guildDialog === "academy-notice" ? game.academy?.member : game.social?.guild)
 			) {
-				const admission = beginWindow(),
-					donate = guildDialog === "donate",
-					academyNotice = guildDialog === "academy-notice",
-					notice = guildDialog === "notice" || academyNotice,
-					layoutName = notice ?
-						"ifguildnotifywrite" :
-						donate ?
-						"ifguildpointup" :
-						guildDialog === "role" ?
-						"ifguildpositiongrant" :
-						null;
-				const width = notice ? 440 : donate ? 360 : guildDialog === "role" ? 286 : 308,
-					height = notice ? 310 : donate ? 240 : guildDialog === "role" ? 310 : 148,
-					mx = Math.max( 0, (w - width) / 2 ),
-					my = Math.max( 0, (h - height) / 2 );
-				prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile(
-						[ mx + 16, my + 40, width - 32, height - 56 ],
-						MESSAGE_TILE_URL,
-						resources.size( MESSAGE_TILE_URL ),
-						full
-					),
-					...frameRing(
-						[ mx, my, width, height ],
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				if ( layoutName ) {
-					const page = hud.data()!.windows[layoutName]!;
-					nativePage(
-						academyNotice ?
-							Object.fromEntries(
-								Object.entries( page ).map( (
-									[key, node]
-								) => [ key, node.id === 53 ? { ...node, text: "UIIT_CTL_TC_COMMON" } : node ] )
-							) :
-							page,
-						mx,
-						my,
-						notice ? [ 2 ] : donate ? [ 610, 612, 613, 614, 615 ] : []
-					);
-					if ( notice ) {
-						const reminder = Object.values( page ).find( node => node.id === 2 )!;
-						authoredText(
-							reminder,
-							mx,
-							my,
-							noticeText( hudCopy, {
-								key: reminder.text,
-								value: 0,
-								arguments: [ String( socialContents.length ), "1023" ]
-							} ),
-							true
-						);
-					}
-					const grantGuild = game?.social?.guild,
-						grantChoices = fortressGrantChoices(
-							grantGuild?.members.map( member => member.role ?? 0 ) ?? [],
-							!!grantGuild && !!game?.fortress?.wars.some( row => row.name === grantGuild.name )
-						);
-					if ( guildDialog === "role" ) {
-						const roles = [
-							"SUBCOMMANDER",
-							"BATTLEMANAGER",
-							"PRODUCTMANAGER",
-							"TRAINERMANAGER",
-							"ENGINEER",
-							"POSITION_NOT"
-						];
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_STT_GUILD_POSITION" ),
-								[ mx + 10, my + 12, width - 20, 14 ],
-								full,
-								white,
-								{ hAlign: 1 }
-							)
-						);
-						roles.forEach( ( role, index ) => {
-							const label = Object.values( page ).find( node => node.id === 712 + index )!,
-								title = hudCopy( "UIIT_STT_FORT_GUILD_" + role ),
-								choice = grantChoices[index];
-							// Client 5F5524 reddens a title whose radio it disables.
-							authoredText(
-								choice?.enabled === false ? { ...label, color: tooltipColor( 0xffff4a4a ) } : label,
-								mx,
-								my,
-								choice ? title + " (" + choice.remaining + ")" : title,
-								true
-							);
-						} );
-					}
-					if ( donate ) {
-						for ( const id of [ 610, 612, 613, 614, 615 ] ) {
-							const node = Object.values( page ).find( node => node.id === id )!;
-							authoredText(
-								node,
-								mx,
-								my,
-								id === 610 ?
-									noticeText( hudCopy, {
-										key: node.text,
-										value: 0,
-										arguments: [ String( Number( socialAmount ) || 0 ) ]
-									} ) :
-									hudCopy( node.text ),
-								true
-							);
-						}
-					}
-					for ( const node of Object.values( page ) ) {
-						if ( node.type === "CIFEdit" ) {
-							partyEdit(
-								node,
-								mx,
-								my,
-								notice ? (node.id === 10 ? "social-subject" : "social-contents") : "social-amount",
-								notice ? (node.id === 10 ? socialSubject : socialContents) : socialAmount,
-								notice ? (node.id === 10 ? 127 : 1023) : 10
-							);
-						}
-						if ( node.type === "CIFButton" ) {
-							const cancel = node.name.includes( "CANCEL" ),
-								id = cancel ?
-									"guild-dialog-close" :
-									notice ?
-									(academyNotice ? "academy-notice-submit" : "guild-notice") :
-									donate ?
-									"guild-donate" :
-									"guild-role";
-							authoredLabeledButton(
-								node,
-								mx,
-								my,
-								id,
-								hudCopy( node.text ),
-								// No SP comparison: native 5F4B00/5F49F0 have none, and an
-								// OK greyed by it gave no reason (#4413); the server's
-								// 0xB40F refusal names the SP shortage.
-								!cancel && (donate ?
-									!/^\d+$/.test( socialAmount ) || Number( socialAmount ) < 1 :
-									notice ?
-									false :
-									!socialMember)
-							);
-						}
-						if ( donate && node.id === 611 ) authoredText( node, mx, my, game.social!.guild!.name );
-						if ( donate && node.id === 608 ) {
-							authoredText( node, mx, my, String( game.progression?.skillPoints ?? 0 ) );
-						}
-						if ( node.type === "CIFCheckBox" ) {
-							const index = Object.values( page ).filter( n => n.type === "CIFCheckBox" ).sort( (
-									a,
-									b
-								) => a.id - b.id
-								).indexOf( node ),
-								chosen = Number( socialAmount ) === fortressGrantRole( index );
-							authoredImage( node, mx, my, node.texture.replace( "_off", chosen ? "_on" : "_off" ) );
-							controls.push( {
-								id: "guild-role-choice:" + index,
-								helpText: hudCopy(
-									[
-										"UIIT_MSG_TP_FORT_GUILD_SUBCOMMANDER",
-										"UIIT_MSG_TP_FORT_GUILD_BATTLEMANAGER",
-										"UIIT_MSG_TP_FORT_GUILD_PRODUCTMANAGER",
-										"UIIT_MSG_TP_FORT_GUILD_TRAINERMANAGER",
-										"UIIT_MSG_TP_FORT_GUILD_ENGINEER"
-									][index] ?? ""
-								),
-								label: node.name,
-								rect: authoredRect( node, mx, my ),
-								kind: "button",
-								selected: chosen,
-								disabled: grantChoices[index]?.enabled === false
-							} );
-						}
-					}
-				} else {
-					const r: UiRect = [ mx + 28, my + 65, 252, 20 ];
-					// Inference: the native name-grant input uses shared message chrome;
-					// retain its title and an opaque edit field rather than an invisible hit box.
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_CTL_GUILD_NAME_GRANT" ),
-							[ mx + 10, my + 12, width - 20, 14 ],
-							full,
-							white,
-							{ hAlign: 1 }
-						)
-					);
-					image( r, nativeImage( ROOT + "interface/messagebox/msgbox_blackbox.ddj" ) );
-					controls.push( {
-						id: "social-name",
-						label: hudCopy( "UIIT_CTL_GUILD_NAME_GRANT" ),
-						rect: r,
-						kind: "text",
-						value: socialName,
-						maxLength: 12
+				controls = frameDraw.modalWindow( drawFrame, panel, () => {
+					drawGuildDialog( drawFrame, winDraw, {
+						kind: guildDialog,
+						windows: dialogWindows,
+						game,
+						member: socialMember,
+						name: socialName,
+						subject: socialSubject,
+						contents: socialContents,
+						amount: socialAmount,
+						edit: ( { node, ox, oy, id, value, maxLength } ) =>
+							partyEdit( node, ox, oy, id, value, maxLength )
 					} );
-					quads.push( ...text.quads( socialName, r, r, white, { overflow: "clip" } ) );
-					button(
-						"guild-title",
-						hudCopy( "UIIT_CTL_CONFIRM" ),
-						mx + 75,
-						my + 108,
-						76,
-						!socialName || !socialMember
-					);
-					button( "guild-dialog-close", hudCopy( "UIIT_CTL_CANCEL" ), mx + 155, my + 108, 76 );
-				}
-				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:" + panel );
+				} );
 			}
 			guildWarHud.reconcile( game?.social );
 			const warDialog = guildWarHud.state(), warInvite = game?.social?.invitation?.war;
