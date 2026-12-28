@@ -2,6 +2,41 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["windowOrigin", "button", "messageChrome"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["callback:disconnectLines:1", "callback:loadFailureLayout:3"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/resource-error.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["callback:loadFailureLayout:3"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/notice-box-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/notice-box-hud.ts",
+			"functions": ["createNoticeBoxHud", "read", "answer", "visible", "box"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/connection-boxes.ts",
+			"functions": ["drawDisconnectBox", "drawLoadFailure"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/rebirth-box.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy", "windowOrigin", "image", "messageChrome"]
@@ -84,17 +119,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads", "run"]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/notice-dialog.ts",
-			"provider": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
-			"functions": ["callback:noticeDialog:3"]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/text-lines.ts",
-			"provider": "src/engine/runtime/ui/hud/guild-war-dialog.ts",
-			"functions": ["callback:noticeDialog:3"]
+			"functions": ["quads"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/guild-dialog.ts",
@@ -1736,20 +1761,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"copy"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/text-lines.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:noticeDialog:3"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/notice-dialog.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:noticeDialog:3"
 			]
 		},
 		{
@@ -3531,13 +3542,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"hudCopy"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/ui/resource-error.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"callback:resourceErrorLines:2"
 			]
 		},
 		{

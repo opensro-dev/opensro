@@ -31,7 +31,6 @@ import {
 	WAR_SCROLL_PARTS,
 	warList
 } from "@/engine/foundation/ui/guild-war-list";
-import { noticeDialog } from "@/engine/foundation/ui/notice-dialog";
 import { noticeText } from "@/engine/foundation/ui/notice-text";
 import { MESSAGE_FRAME } from "@/engine/foundation/ui/party-proposal";
 import type {
@@ -72,7 +71,6 @@ const LIST_DROP = 20;
 const SCROLL_WIDTH = 16;
 const BLACK = [ 0, 0, 0, 1 ] as const;
 // 52A0F0 sets the notice's line spacing.
-const RESULT_LINE_HEIGHT = 23;
 
 type WarResult = NonNullable<SocialState["warResult"]>;
 
@@ -383,24 +381,18 @@ export function surrenderQuestion( copy: UiAuthoredFrame["copy"], enemy: string 
 
 /*
 ================
-drawGuildWarResult
+warResultBox
+
+The war's result, in the simple message box.
 ================
 */
-export function drawGuildWarResult( frame: UiAuthoredFrame, draw: GuildWarPaint, result: WarResult ) {
-	const { copy, text, full, white } = frame, more = result.additionalKey;
-	const value = noticeText( copy, { key: result.key, value: 0, arguments: result.names } );
-	const words = more ? value + "\n" + copy( more ) : value;
-	const box = noticeDialog( frame.w, frame.h, words, part => text.run( part ).width ), [x, y, width] = box.body;
-	draw.messageChrome( frame, box, copy( "UIIT_STT_EVENTGUIDE" ) );
-	for ( const [i, line] of box.lines.entries() ) {
-		const row: UiRect = [ x, y + i * RESULT_LINE_HEIGHT, width, RESULT_LINE_HEIGHT ];
-		frame.quads.push( ...text.quads( line, row, full, white, { hAlign: 1 } ) );
-	}
-	draw.button( frame, {
-		id: "war-result-close",
-		value: copy( "UIIT_CTL_CONFIRM" ),
-		x: box.confirm[0],
-		y: box.confirm[1],
-		width: box.confirm[2]
-	} );
+export function warResultBox( copy: UiAuthoredFrame["copy"], result: WarResult ) {
+	const said = noticeText( copy, { key: result.key, value: 0, arguments: result.names } );
+	return {
+		title: copy( "UIIT_STT_EVENTGUIDE" ),
+		lines: result.additionalKey ? [ said, copy( result.additionalKey ) ] : [ said ],
+		yes: "war-result-close",
+		no: "",
+		single: "confirm"
+	} as const;
 }

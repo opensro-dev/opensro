@@ -68,7 +68,7 @@ const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
 // Titles the shared window placement moves beside the "window-drag:" ones.
-const PLACED_TITLES: readonly string[] = [ "npc-drag", REBIRTH_TITLE_ID ];
+const PLACED_TITLES: readonly string[] = [ "npc-drag", REBIRTH_TITLE_ID, DISCONNECT_TITLE_ID ];
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
@@ -535,7 +535,7 @@ import {
 } from "@/engine/foundation/gameplay/fortress-production";
 import { ALCHEMY_DESTROYED, alchemyEffectCell, alchemyResultLines } from "@/engine/foundation/ui/alchemy-result";
 import { createUnionHud } from "./hud/union-hud";
-import { drawGuildWarDialog, drawGuildWarResult, type GuildWarPaint, surrenderQuestion } from "./hud/guild-war-dialog";
+import { drawGuildWarDialog, type GuildWarPaint, surrenderQuestion, warResultBox } from "./hud/guild-war-dialog";
 import { createGuildWarHud } from "./hud/guild-war-hud";
 import { guildWarRequest, warScoreLimits, WAR_UNLIMITED } from "@/engine/foundation/gameplay/guild-war";
 import { guildMemberTextColor, guildRankSymbol, guildSelf } from "@/engine/foundation/gameplay/social-roster";
@@ -987,14 +987,13 @@ import { loadCameraDataKeyframes } from "@/engine/foundation/ui/camera-waypoints
 import { debugCommand } from "@/engine/foundation/ui/debug-commands";
 import { debugClockNoteSeed, debugClockSeed } from "@/engine/foundation/gameplay/debug-clock";
 import { messageBox } from "@/engine/foundation/ui/message-box";
-import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
-import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
 import { warList } from "@/engine/foundation/ui/guild-war-list";
-import { noticeDialog, noticeDialogLines } from "@/engine/foundation/ui/notice-dialog";
 import { fortressReviveLines } from "@/engine/foundation/ui/fortress-revive";
 import { createPartySummonHud } from "./hud/party-summon-hud";
 import { type ConsentPaint, drawConsent } from "./hud/consent-box";
 import { createRebirthHud, standsWhereItFell } from "./hud/rebirth-hud";
+import { type ConnectionPaint, DISCONNECT_TITLE_ID, drawDisconnectBox, drawLoadFailure } from "./hud/connection-boxes";
+import { createNoticeBoxHud, NOTICE_TITLE_ID } from "./hud/notice-box-hud";
 import { drawRebirthBox, REBIRTH_TITLE_ID, type RebirthPaint } from "./hud/rebirth-box";
 import { createConsentHud } from "./hud/consent-hud";
 import { createPartyRecallHud } from "./hud/party-recall-hud";
@@ -1330,6 +1329,7 @@ type WindowPaints =
 	& ConsentPaint
 	& PartySummonPaint
 	& RebirthPaint
+	& ConnectionPaint
 	& WindowOpsPaint;
 
 /*
@@ -1954,18 +1954,8 @@ export function createUi( ports: UiPorts ) {
 		composing = false;
 	}
 	let inviteIdentity = "",
-		invitePosition: readonly [number, number] | null = null,
-		disconnectPosition: readonly [number, number] | null = null;
-	let noticeDialogSequence = 0,
-		activeNoticeDialog: {
-			readonly title: string;
-			readonly lines: readonly string[];
-			readonly answers?: import("@/engine/foundation/gameplay/system-notices").NoticeDialogAnswers;
-			readonly arguments?: readonly string[];
-			readonly localizedArguments?: readonly (string | null)[];
-		} | undefined,
-		noticeDialogPosition: readonly [number, number] | null = null,
-		noticeDialogFrame: UiRect | null = null;
+		invitePosition: readonly [number, number] | null = null;
+	const noticeBox = createNoticeBoxHud();
 	let dollYaw = .100000001, avatarView = false;
 	let tooltipMemo: {
 		item: import("@/engine/contracts/gameplay").InventoryItem | undefined;
@@ -7721,7 +7711,7 @@ export function createUi( ports: UiPorts ) {
 				const gid = event.gid, entity = view?.entities.find( row => row.gid === gid && row.kind === "player" );
 				if (
 					(!skin.v1696() && !experimental.state().saved.playerMenuOnClick) || hudView.compact ||
-					activeNoticeDialog || view?.session?.phase !== "world" ||
+					noticeBox.visible() || view?.session?.phase !== "world" ||
 					!view.gameplay ||
 					!entity || entity.gid === view.gameplay.localGid
 				) return;
@@ -7732,25 +7722,12 @@ export function createUi( ports: UiPorts ) {
 			}
 			// Both physical Enter keys are native VK_RETURN, including modal handlers.
 			if ( event.kind === "key" && event.code === "NumpadEnter" ) event = { ...event, code: "Enter" };
-			if ( activeNoticeDialog && view?.session?.phase === "world" ) {
-				// An answered dialog (port-only) sends its button's chat command.
-				const answers = activeNoticeDialog.answers;
-				const answer = event.kind !== "activate" ?
-					undefined :
-					event.id === "notice-dialog-confirm" ?
-					answers?.confirmChat ?? "" :
-					event.id === "notice-dialog-cancel" && answers?.cancelLabel ?
-					answers.cancelChat ?? "" :
-					undefined;
-				if ( answer !== undefined ) {
-					if ( answer ) sendGameplay( { kind: "chat", channel: 1, text: answer } );
-					activeNoticeDialog = undefined;
-					noticeDialogPosition = null;
-					dirty = true;
-					return;
-				}
-				if ( event.kind === "drag" && event.id === "notice-dialog-drag" && noticeDialogFrame ) {
-					noticeDialogPosition = [ noticeDialogFrame[0] + event.dx, noticeDialogFrame[1] + event.dy ];
+			if ( noticeBox.visible() && view?.session?.phase === "world" ) {
+				const answer = event.kind === "activate" ? noticeBox.answer( event.id ) : null;
+				if ( answer ) sendGameplay( { kind: "chat", channel: 1, text: answer } );
+				const dragged = event.kind === "drag" && event.id === NOTICE_TITLE_ID &&
+					windowPlacement.drag( event.id, event.dx, event.dy );
+				if ( answer !== null || dragged ) {
 					dirty = true;
 					return;
 				}
@@ -10472,16 +10449,6 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "drag" && event.id === "disconnect-drag" && view ) {
-				const layout = disconnectDialog( view.width, view.height, disconnectPosition ),
-					next = disconnectDialog( view.width, view.height, [
-						layout.frame[0] + event.dx,
-						layout.frame[1] + event.dy
-					] );
-				disconnectPosition = [ next.frame[0], next.frame[1] ];
-				dirty = true;
-				return;
-			}
 			if (
 				event.kind === "drag" && event.id === "main-popup-drag" && MAIN_POPUP_PANELS.includes( panel ) &&
 				view
@@ -12019,28 +11986,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			const phase = next.session?.phase ?? "signed-out";
 			if ( next.gameplay?.npcConversation?.phase !== "menu" ) gachaHud.clearNoVoucher();
-			if ( phase === "world" ) {
-				for ( const notice of next.gameplay?.notices ?? [] ) {
-					if ( notice.sequence !== undefined && notice.sequence > noticeDialogSequence ) {
-						noticeDialogSequence = notice.sequence;
-						if ( notice.dialog ) {
-							dirty = true;
-							activeNoticeDialog = {
-								...notice.dialog,
-								arguments: notice.arguments,
-								localizedArguments: notice.localizedArguments
-							};
-							noticeDialogPosition = null;
-							focus = null;
-							composing = false;
-						}
-					}
-				}
-			} else {
-				activeNoticeDialog = undefined;
-				noticeDialogPosition = null;
-				noticeDialogFrame = null;
-				if ( !next.gameplay?.localGid ) noticeDialogSequence = 0;
+			if ( noticeBox.read( next ) ) {
+				windowPlacement.forget( NOTICE_TITLE_ID );
+				focus = null;
+				composing = false;
+				dirty = true;
 			}
 			if (
 				recallConfirm !== null &&
@@ -12119,7 +12069,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			}
 			if ( partyRecallHud.tick( uiNow ) ) dirty = true;
-			if ( phase !== "disconnected" ) disconnectPosition = null;
+			if ( phase !== "disconnected" ) windowPlacement.forget( DISCONNECT_TITLE_ID );
 			const gachaVisible = phase === "world" && !!next.gameplay?.gacha?.visible;
 			if ( gachaVisible && !gachaWasVisible ) {
 				gachaHud.reset();
@@ -12773,13 +12723,12 @@ Only the original modal policy retires controls outside the question.
 			}
 			/*
 			================
-			fittedBox
+			fitBox
 
-			Draws a box in front of what is drawn. A screen smaller than the box
-			shrinks it, buttons and all.
+			Draws a box. A screen smaller than the box shrinks it, buttons and all.
 			================
 			*/
-			function fittedBox( mark: ReturnType<typeof markWindow>, paint: () => void, owner?: string ) {
+			function fitBox( paint: () => void ) {
 				const [firstQuad, firstControl, firstBlock] = markWindow( drawFrame );
 				paint();
 				fitUiGroup( quads, drawFrame.controls, firstQuad, firstControl, full, full, {
@@ -12787,7 +12736,29 @@ Only the original modal policy retires controls outside the question.
 					firstBlock,
 					leaveWhenFits: true
 				} );
+			}
+			/*
+			================
+			fittedBox
+
+			Draws a box in front of what is drawn.
+			================
+			*/
+			function fittedBox( mark: ReturnType<typeof markWindow>, paint: () => void, owner?: string ) {
+				fitBox( paint );
 				drawFrame.gameWindows?.capture( drawFrame, mark, owner );
+			}
+			/*
+			================
+			boxAlone
+
+			Draws a box that takes the screen: nothing else can be used.
+			================
+			*/
+			function boxAlone( paint: () => void ) {
+				controls = drawFrame.controls = [];
+				blocks = drawFrame.blocks = [ full ];
+				fitBox( paint );
 			}
 			/*
 			================
@@ -17099,7 +17070,7 @@ Only the original modal policy retires controls outside the question.
 				);
 			}
 			const warResult = warDialog.result;
-			if ( worldVisible && warResult ) overWorld( () => drawGuildWarResult( drawFrame, winDraw, warResult ) );
+			if ( worldVisible && warResult ) askBox( warResultBox( hudCopy, warResult ) );
 			const unionAsk = unionHud.question();
 			if ( worldVisible && unionAsk ) {
 				// 5F7670 asks through a 6888C0 simple message box (both calls,
@@ -18127,154 +18098,29 @@ Only the original modal policy retires controls outside the question.
 			const assetFailure = next.worldError ?? fatalAssetFailure ?? (worldVisible ? null : resources.error());
 			let nativeLoadError = false;
 			if ( assetFailure && phase !== "disconnected" ) {
-				const dw = Math.min( 600, w - 20 ),
-					details = resourceErrorLines( assetFailure, dw - 48, value => text.run( value ).width ),
-					layout = messageBox( w, h, dw, 122 + details.length * 14 ),
-					[ex, ey] = layout.frame,
-					art = partyProposalAssets();
+				const art = partyProposalAssets(), glyphs = text.path();
 				paths.push( ...art );
-				nativeLoadError = art.every( path => resources.has( path ) ) && !!text.path() &&
-					resources.has( text.path()! ) && !text.error();
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
-				if ( nativeLoadError ) {
-					frameDraw.messageChrome(
-						drawFrame,
-						layout,
-						next.worldRetrying ? "Connection interrupted" : "Unable to finish loading"
-					);
-					quads.push(
-						...text.quads(
-							next.worldRetrying ? "Connection lost. Retrying automatically..." : next.worldError ?
-								"World resources could not be loaded." :
-								fatalAssetFailure ?
-								"Unable to load resources. Reload to try again." :
-								"Interface resources unavailable. Retrying...",
-							[ ex + 16, ey + 48, dw - 32, 18 ],
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					for ( const [i, line] of details.entries() ) {
-						quads.push(
-							...text.quads( line, [ ex + 24, ey + 74 + i * 14, dw - 48, 14 ], full, white, {
-								vAlign: 0
-							} )
-						);
-					}
-					if ( next.worldError ) {
-						button(
-							"world-load-retry",
-							"Retry",
-							ex + (dw - 76) / 2,
-							ey + layout.frame[3] - 38,
-							76,
-							false,
-							false,
-							6
-						);
-					}
-				}
-			}
-			if ( worldVisible && activeNoticeDialog ) {
-				const layout = noticeDialog(
-					w,
-					h,
-					noticeDialogLines( hudCopy, activeNoticeDialog ),
-					value => text.run( value ).width,
-					noticeDialogPosition,
-					!!activeNoticeDialog.answers?.cancelLabel
-				);
-				noticeDialogFrame = layout.frame;
-				const promptMark = prompt();
-				paths.push( ...partyProposalAssets() );
-				controls.push( {
-					id: "notice-dialog-drag",
-					label: hudCopy( activeNoticeDialog.title ),
-					kind: "region",
-					draggable: true,
-					rect: layout.drag
+				nativeLoadError = art.every( path => resources.has( path ) ) && !!glyphs && resources.has( glyphs ) &&
+					!text.error();
+				boxAlone( () => {
+					if ( !nativeLoadError ) return;
+					drawLoadFailure( drawFrame, winDraw, {
+						cause: next.worldError ? "world" : fatalAssetFailure ? "client" : "interface",
+						retrying: !!next.worldRetrying,
+						detail: assetFailure
+					} );
 				} );
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( activeNoticeDialog.title ) );
-				for ( const [i, line] of layout.lines.entries() ) {
-					quads.push(
-						...text.quads(
-							line,
-							[ layout.body[0], layout.body[1] + i * 23, layout.body[2], 23 ],
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-				}
-				button(
-					"notice-dialog-confirm",
-					hudCopy( activeNoticeDialog.answers?.confirmLabel ?? "UIIT_CTL_CONFIRM" ),
-					layout.confirm[0],
-					layout.confirm[1],
-					layout.confirm[2],
-					false,
-					false,
-					6
-				);
-				const cancelLabel = activeNoticeDialog.answers?.cancelLabel;
-				if ( cancelLabel ) {
-					button(
-						"notice-dialog-cancel",
-						hudCopy( cancelLabel ),
-						layout.cancel[0],
-						layout.cancel[1],
-						layout.cancel[2],
-						false,
-						false,
-						6
-					);
-				}
-				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
+			const notice = worldVisible && noticeBox.box( hudCopy );
+			if ( notice ) askBox( notice );
 			if ( phase === "disconnected" ) {
-				/*
-				================
-				copy
-				================
-				*/
-				const layout = disconnectDialog( w, h, disconnectPosition ),
-					copy = ( key: string, fallback: string ) => hudCopy( key ) || title.catalog( key ) || fallback;
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
-				if ( focus !== "disconnect-confirm" ) {
-					focus = drawFrame.focus = null;
-					composing = false;
-				}
-				controls.push( {
-					id: "disconnect-drag",
-					label: copy( "UIIT_STT_CONFIRM_BOX", "Confirmation window" ),
-					kind: "region",
-					draggable: true,
-					rect: layout.drag
-				} );
-				frameDraw.messageChrome( drawFrame, layout, copy( "UIIT_STT_CONFIRM_BOX", "Confirmation window" ) );
-				quads.push(
-					...text.box(
-						(next.session?.disconnectMessage ||
-							copy( "UIIT_MSG_MSGBOX_NETOFF", "Disconnected from the server." )) +
-							(next.session?.incidentID ? `\nRef: ${next.session.incidentID}` : ""),
-						[ layout.message[0] + 8, layout.message[1] - 14, layout.message[2] - 16, 54 ],
-						full,
-						white,
-						{ hAlign: 1, vAlign: 0 }
-					)
-				);
-				button(
-					"disconnect-confirm",
-					copy( "UIIT_CTL_CONFIRM", "Confirm" ),
-					layout.confirm[0],
-					layout.confirm[1],
-					76,
-					false,
-					false,
-					6
+				keepFocus( id => id === "disconnect-confirm" );
+				boxAlone( () =>
+					drawDisconnectBox( drawFrame, winDraw, {
+						message: next.session?.disconnectMessage,
+						incident: next.session?.incidentID,
+						word: key => hudCopy( key ) || title.catalog( key ) || ""
+					} )
 				);
 			}
 			if ( worldVisible && game && itemMall.isOpen() && hud.data() ) {
