@@ -117,7 +117,7 @@ function infoPage( record, view = {} ) {
 			record,
 			training: undefined,
 			references: new Map( [ [ 70, REFERENCE ] ] ),
-			entity: undefined,
+			entities: [],
 			now: 1000,
 			nextLevel: "200",
 			attack: () => /** @type {any} */ ({ flags: 0xffff, minimum: 10, maximum: 20 }),
@@ -166,7 +166,7 @@ function petWindow( record, view = {} ) {
 			record,
 			training: undefined,
 			tab: PET_TAB_BAG,
-			info: { references: new Map(), entity: undefined, now: 0, nextLevel: undefined, attack: () => undefined },
+			info: { references: new Map(), entities: [], now: 0, nextLevel: undefined, attack: () => undefined },
 			bag: { bagPage: 0, picked: -1, blocked: "blocked.ddj", selling: false },
 			draft: 0,
 			levelButton: /** @type {any} */ (node( 2 )),
@@ -258,27 +258,26 @@ test("each class shows its own blocks", () => {
 	assert.deepEqual( [ RIDING, PICKUP, ATTACK ].map( band => has( band, 100 ) ), [ false, false, true ] );
 });
 
-test("a nameless attack or pickup pet offers its name button", () => {
-	const offered = ( band, name ) => infoPage( pet( band, { name } ) ).calls.authoredLabeledButton?.[0].id;
-	assert.deepEqual( [ RIDING, TRANSPORT, ATTACK, PICKUP ].map( band => offered( band, "" ) ), [
-		undefined,
-		undefined,
-		"cos-name",
-		"cos-name"
-	] );
-	assert.equal( offered( ATTACK, "Rex" ), undefined );
+test("only a nameless attack or pickup pet can be named; the others' button is grey", () => {
+	const grey = ( band, name, view = {} ) =>
+		defined( infoPage( pet( band, { name } ), view ).calls.authoredLabeledButton )[0].disabled;
+	const classes = [ RIDING, TRANSPORT, ATTACK, PICKUP ];
+	assert.deepEqual( classes.map( band => grey( band, "" ) ), [ true, true, false, false ] );
+	assert.deepEqual( classes.map( band => grey( band, "Rex" ) ), [ true, true, true, true ] );
+	assert.equal( grey( ATTACK, "", { busy: true } ), true );
 	assert.equal( infoPage( pet( ATTACK, { name: "" } ) ).texts[27], "UIIT_STT_COSNEWUI_TITLE" );
 });
 
 test("a shield lies on the health gauge behind the health", () => {
-	const entity = /** @type {any} */ ({ gid: 7, shield: { amount: 25, maxHp: 100, untilMs: 2000 } });
-	const { calls, frame, texts } = infoPage( pet( ATTACK ), { entity } );
+	const shield = { amount: 25, maxHp: 100, untilMs: 2000 };
+	const entities = /** @type {any} */ ([ { gid: 8 }, { gid: 7, shield } ]);
+	const { calls, frame, texts } = infoPage( pet( ATTACK ), { entities } );
 	const health = defined( calls.gauge?.find( g => g.slot === "cos-info-hp" ) );
 	assert.equal( health.fraction, 0.5 );
 	const [x, , width] = frame.quads[0].rect;
 	assert.deepEqual( [ x, width ], [ 100 + 35 + 50, 25 ] );
 	assert.match( texts[41], / \(\+25\)$/ );
-	assert.equal( infoPage( pet( ATTACK ), { entity, now: 2000 } ).frame.quads.length, 0 );
+	assert.equal( infoPage( pet( ATTACK ), { entities, now: 2000 } ).frame.quads.length, 0 );
 });
 
 test("the rent is the summoner's that names the pet, else the one in its slot", () => {
