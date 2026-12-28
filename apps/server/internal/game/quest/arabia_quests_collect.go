@@ -34,13 +34,8 @@ same band as the hunt counts beside them (390 to 650).
 QNO_AR_012, QNO_AR_014, QNO_AR_017 and QNO_AR_018 waited with the
 talk/hunt gaps of arabia_quests.go for their stub talk lines (_01,
 _05 and _06) to be recovered under the same owner call (2026-11-26,
-#4134). QNO_AR_066 and QNO_AR_068 stay out: their target
-kinds (MOB_AR_TELBASTA2_ARMOR, MOB_AR_MAD_GENERAL_CLON) are placed by
-no nest and shipped in no character row. So does QNO_AR_091: its NPC,
-NPC_AR_SPECIAL_SOLDIER_11 (v1.696 characterdata 40523), has no npcpos
-placement in the later client, so no one could hand it in. The NPC
-names follow the character table (arabia_quests.go: the later contents
-table misspells the farmers and Yamain).
+#4134). NPC and monster names follow the character table where the
+quest tables misspell or misnumber them (arabia_quests.go lists each).
 
 KindByte is 1, as the whole Arabia table: these quests complete at
 their NPC, not through the reward window.
@@ -75,12 +70,14 @@ func arabiaCollect(code string, completions uint32, npc string, reward arabiaRew
 ================
 arabiaEssence
 
-One of Karem's unlimited collects in the Baghdad dungeon.
+One of Karem's unlimited collects in the Baghdad dungeon, offered while
+the dungeon is open.
 ================
 */
 func arabiaEssence(code string, reward arabiaReward, item string, count uint32, monsters ...string) QuestSpec {
 	spec := arabiaCollect(code, 0, "NPC_AR_KAREM", reward, item, count, monsters...)
 	spec.Repeatable = true
+	spec.InBaghdadDungeon = true
 	return spec
 }
 
@@ -111,8 +108,8 @@ func arabiaDeliver(code string, start, end string, reward arabiaReward, item str
 ================
 arabiaCollectSpecs
 
-The 41 quests, in codename order: 26 collects (the last seven of
-them Karem's unlimited essence collects) and 15 deliveries.
+The 44 quests, in codename order: 29 collects (nine of them Karem's
+unlimited essence collects) and 15 deliveries.
 ================
 */
 func arabiaCollectSpecs() []QuestSpec {
@@ -153,10 +150,13 @@ func arabiaCollectSpecs() []QuestSpec {
 		arabiaEssence("QNO_AR_063", arabiaReward{18915, 171846862, 4006}, "ITEM_QNO_AR_063_01", 390, "MOB_AR_BLACKROBBERARCHER_ARMOR"),
 		arabiaEssence("QNO_AR_064", arabiaReward{3395, 33123483, 872}, "ITEM_QNO_AR_064_01", 70, "MOB_AR_BAST_2_ARMOR"),
 		arabiaEssence("QNO_AR_065", arabiaReward{3395, 33123483, 872}, "ITEM_QNO_AR_065_01", 70, "MOB_AR_SNAKEDEMON_WARAN"),
+		arabiaEssence("QNO_AR_066", arabiaReward{4850, 45533747, 1245}, "ITEM_QNO_AR_066_01", 100, "MOB_AR_TELBASTA_2_ARMOR"),
 		arabiaEssence("QNO_AR_067", arabiaReward{4850, 45533747, 1245}, "ITEM_QNO_AR_067_01", 100, "MOB_AR_BLACKROBBER_ARMOR"),
+		arabiaEssence("QNO_AR_068", arabiaReward{4850, 45533747, 1245}, "ITEM_QNO_AR_068_01", 100, "MOB_ARABIA_MAD_GENERAL_CLONE"),
 		arabiaEssence("QNO_AR_069", arabiaReward{24250, 45533747, 1245}, "ITEM_QNO_AR_069_01", 1, "MOB_ARABIA_MAD_GENERAL"),
-		arabiaCollect("QNO_AR_095", 5, "NPC_AR_SPECIAL_SOLDIER_13", arabiaReward{147750, 159063428, 5160}, "ITEM_QNO_AR_095", 300, "MOB_AR_KARMUS_STRANGE"),
+		arabiaCollect("QNO_AR_091", 5, "NPC_AR_SPECIAL_SOLDIER_12", arabiaReward{146700, 231196843, 6942}, "ITEM_QNO_AR_091", 300, "MOB_AR_WHITESPIDER_MADNESS_CLONE1"),
+		arabiaCollect("QNO_AR_095", 5, "NPC_AR_SPECIAL_SOLDIER_14", arabiaReward{147750, 159063428, 5160}, "ITEM_QNO_AR_095", 300, "MOB_AR_KARMUS_STRANGE"),
 		arabiaCollect("QNO_AR_100", 5, "NPC_AR_SPECIAL_INVESTIGATION_2", arabiaReward{150000, 184806947, 6998}, "ITEM_QNO_AR_100", 300, "MOB_AR_CRAB"),
-		arabiaDeliver("QNO_AR_101", "NPC_AR_SPECIAL_INVESTIGATION_2", "NPC_AR_SPECIAL_SOLDIER_15", arabiaReward{49600, 61557546, 2158}, "ITEM_QNO_AR_101", "QNO_AR_100"),
+		arabiaDeliver("QNO_AR_101", "NPC_AR_SPECIAL_INVESTIGATION_2", "NPC_AR_SPECIAL_SOLDIER_16", arabiaReward{49600, 61557546, 2158}, "ITEM_QNO_AR_101", "QNO_AR_100"),
 	}
 }

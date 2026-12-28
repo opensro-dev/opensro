@@ -19,17 +19,18 @@ import (
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/testsupport/clientdata"
 )
 
-// arabiaWanted is the authored set, in table order: 15 talks, 22 hunts.
+// arabiaWanted is the authored set, in table order: 15 talks, 23 hunts.
 var arabiaWanted = []string{
 	"QNO_AR_001", "QNO_AR_002", "QNO_AR_003", "QNO_AR_004", "QNO_AR_005",
 	"QNO_AR_008", "QNO_AR_009", "QNO_AR_010", "QNO_AR_019", "QNO_AR_020",
 	"QNO_AR_021", "QNO_AR_026", "QNO_AR_027", "QNO_AR_028", "QNO_AR_029",
 	"QNO_AR_030", "QNO_AR_031", "QNO_AR_040",
 	"QNO_AR_041", "QNO_AR_042", "QNO_AR_043", "QNO_AR_045", "QNO_AR_047",
-	"QNO_AR_049", "QNO_AR_052", "QNO_AR_053", "QNO_AR_054", "QNO_AR_060",
+	"QNO_AR_049", "QNO_AR_052", "QNO_AR_053", "QNO_AR_054", "QNO_AR_059", "QNO_AR_060",
 	"QNO_AR_092", "QNO_AR_093", "QNO_AR_094", "QNO_AR_096", "QNO_AR_097",
 	"QNO_AR_098", "QNO_AR_099", "QNO_AR_102", "QNO_AR_103",
 }
@@ -126,13 +127,59 @@ func TestArabiaTableIsTheEvidenceSet(t *testing.T) {
 	if known["QNO_AR_097"].MaxCompletions != 5 || known["QNO_AR_102"].MaxCompletions != 5 || known["QNO_AR_103"].MaxCompletions != 5 {
 		t.Error("the 5-times hunts lost their limit")
 	}
-	// Held back, by the file's own evidence rule (kinds no source
-	// carries or places): none of these may appear.
-	for _, held := range []string{"QNO_AR_059", "QNO_AR_063", "QNO_AR_066", "QNO_AR_068"} {
-		if _, ok := known[held]; ok {
-			t.Errorf("%s is authored ahead of its evidence", held)
+	kalia := known["QNO_AR_059"]
+	if kalia.Objective != ObjectiveKill || kalia.KillCount != 1 || kalia.KillMonsterCodenames[0] != "MOB_ARABIA_THIEF_BOSS" ||
+		kalia.RequiresMonster != "MOB_ARABIA_THIEF_BOSS" || kalia.StartNpcCodename != "NPC_AR_SPECIAL_SOLDIER_10" ||
+		kalia.MaxCompletions != 1 || kalia.RewardExp != 234173558 || kalia.RewardGold != 242500 || kalia.RewardSkillExp != 6404 {
+		t.Errorf("QNO_AR_059 %+v", kalia)
+	}
+}
+
+/*
+================
+TestArabiaCoastQuestsStandAtTheNpcTheirTextNames
+
+The later contents table numbers these soldiers one too low; the quest
+texts (SN_NN_* the giver, SN_CON_* the NPC to talk to) name the right
+ones: Mallarun 12, Nadamun 13, Tanahatun 14, Dilun 15, Pulassun 16.
+================
+*/
+func TestArabiaCoastQuestsStandAtTheNpcTheirTextNames(t *testing.T) {
+	const mallarun, nadamun, tanahatun = "NPC_AR_SPECIAL_SOLDIER_12", "NPC_AR_SPECIAL_SOLDIER_13", "NPC_AR_SPECIAL_SOLDIER_14"
+	const dilun, pulassun, mahlipatun = "NPC_AR_SPECIAL_SOLDIER_15", "NPC_AR_SPECIAL_SOLDIER_16", "NPC_AR_SPECIAL_INVESTIGATION_2"
+	want := map[string][2]string{
+		"QNO_AR_091": {mallarun, mallarun}, "QNO_AR_092": {nadamun, nadamun}, "QNO_AR_093": {nadamun, tanahatun},
+		"QNO_AR_094": {tanahatun, tanahatun}, "QNO_AR_095": {tanahatun, tanahatun}, "QNO_AR_096": {tanahatun, dilun},
+		"QNO_AR_097": {dilun, dilun}, "QNO_AR_098": {dilun, mahlipatun}, "QNO_AR_099": {mahlipatun, mahlipatun},
+		"QNO_AR_100": {mahlipatun, mahlipatun}, "QNO_AR_101": {mahlipatun, pulassun},
+		"QNO_AR_102": {pulassun, pulassun}, "QNO_AR_103": {pulassun, pulassun},
+	}
+	seen := 0
+	for _, spec := range arabiaQuestSpecs {
+		npcs, listed := want[spec.Codename]
+		if !listed {
+			continue
+		}
+		seen++
+		if got := [2]string{spec.StartNpcCodename, spec.EndNpcCodename}; got != npcs {
+			t.Errorf("%s stands at %v, want %v", spec.Codename, got, npcs)
 		}
 	}
+	if seen != len(want) {
+		t.Fatalf("%d of the %d coast quests are authored", seen, len(want))
+	}
+}
+
+// kaliaItems is the fixture item source of a build that ships Kalia.
+type kaliaItems struct{ fakeItems }
+
+/*
+================
+CharacterRefObjIDByCodename
+================
+*/
+func (kaliaItems) CharacterRefObjIDByCodename(codename string) (uint32, bool) {
+	return 200415, codename == "MOB_ARABIA_THIEF_BOSS"
 }
 
 /*
@@ -175,7 +222,8 @@ func TestArabiaSpecsLoadOnlyWithTheirRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	defs, err := LoadDefinitions(catalog, fakeItems{})
+	t.Setenv(monster.EnvBaghdadDungeon, "on")
+	defs, err := LoadDefinitions(catalog, kaliaItems{})
 	if err != nil {
 		t.Fatalf("LoadDefinitions: %v", err)
 	}
@@ -187,6 +235,26 @@ func TestArabiaSpecsLoadOnlyWithTheirRows(t *testing.T) {
 		if def.ContentsSymbol != "SN_CON_"+code+"_1" {
 			t.Errorf("%s contents symbol %s", code, def.ContentsSymbol)
 		}
+	}
+	// A build with the quest rows but not Kalia offers all but her hunt.
+	defs, err = LoadDefinitions(catalog, fakeItems{})
+	if err != nil {
+		t.Fatalf("LoadDefinitions without Kalia: %v", err)
+	}
+	if _, ok := defs.ByCodename("QNO_AR_059"); ok {
+		t.Fatal("a build without Kalia offers her hunt")
+	}
+	if _, ok := defs.ByCodename("QNO_AR_060"); !ok {
+		t.Fatal("QNO_AR_060 left with Kalia's hunt")
+	}
+	// Nor does a build that ships her while her dungeon is closed.
+	t.Setenv(monster.EnvBaghdadDungeon, "off")
+	defs, err = LoadDefinitions(catalog, kaliaItems{})
+	if err != nil {
+		t.Fatalf("LoadDefinitions with the dungeon closed: %v", err)
+	}
+	if _, ok := defs.ByCodename("QNO_AR_059"); ok {
+		t.Fatal("Kalia's hunt is offered while her dungeon is closed")
 	}
 	// The same specs over a catalog without the Arabia rows: admission
 	// skips them (a build without the layer stays native, never a
