@@ -78,7 +78,8 @@ test("the count box shows the stack, how many it holds and the count typed", () 
 		value: "12",
 		rect: [ 230, 107, 28, 14 ],
 		maxLength: 5,
-		textAlign: "center"
+		textAlign: "center",
+		textInsets: [ 0, 0, 0, 0 ]
 	} );
 });
 
@@ -102,6 +103,7 @@ test("the gold box shows the coins and the sum, ending before its field's side",
 	] );
 	assert.deepEqual( lines.at( -1 )?.clip, [ 128, 71, 107, 14 ] );
 	assert.deepEqual( [ field.rect, field.maxLength, field.textAlign ], [ [ 128, 71, 107, 14 ], 20, "right" ] );
+	assert.deepEqual( field.textInsets, [ 0, 0, 2, 0 ], "the browser's caret stops where the drawn sum does" );
 });
 
 test("the gold box is named by what the gold is for", () => {

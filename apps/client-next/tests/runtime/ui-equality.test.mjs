@@ -85,6 +85,7 @@ function everyControlField( id, helpSource ) {
 		whisperTarget: "Friend",
 		textAlign: "left",
 		textInsets: [ 1, 2, 3, 4 ],
+		textScale: .5,
 		rightActivate: true,
 		helpSource,
 		helpText: "Help",

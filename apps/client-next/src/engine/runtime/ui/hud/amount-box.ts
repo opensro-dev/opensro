@@ -211,7 +211,8 @@ function drawField( frame: UiAuthoredFrame, draw: AmountPaint, field: AmountFiel
 		value: view.amount,
 		rect: r,
 		maxLength,
-		textAlign: align === CENTRE ? "center" : "right"
+		textAlign: align === CENTRE ? "center" : "right",
+		textInsets: [ 0, 0, r[2] - area[2], 0 ]
 	} );
 	frame.quads.push(
 		...frame.text.quads( view.amount, area, r, frame.white, { ...align, overflow: "clip" } )
