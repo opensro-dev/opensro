@@ -7950,9 +7950,10 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
+			const inFront = ( prefix: string ) => gameWindows.inFront( controls, prefix );
 			if (
-				shopWarning &&
-				(shopWarning.purchase || accepts( "shop-warning-" ) || shopWarning.retire && event.kind === "key")
+				shopWarning && (accepts( "shop-warning-" ) ||
+					(shopWarning.purchase || shopWarning.retire && event.kind === "key") && inFront( "shop-warning-" ))
 			) {
 				const pending = shopWarning, action = warningInput( pending, event, composing );
 				if ( action === "pass" ) return;
@@ -8973,7 +8974,6 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			const inFront = ( prefix: string ) => gameWindows.inFront( controls, prefix );
 			if (
 				accepts( "party-form-", "party-answer:" ) &&
 				partyForm.modalInput( event, composing, inFront )
@@ -9522,33 +9522,30 @@ export function createUi( ports: UiPorts ) {
 				activate( "arena-close" );
 				return;
 			}
-			if (
-				event.kind === "key" && withdrawal.active() &&
-				(withdrawal.confirming() && accepts( "" ) && accepts( "" ) || event.code === "Escape")
-			) {
-				if ( event.code === "Escape" ) {
-					if ( withdrawal.confirming() ) withdrawal.select( "" );
-					else activate( "withdrawal-close" );
-					dirty = true;
-				} else if ( event.code === "Enter" ) {
-					activate( "withdrawal-confirm" );
-				}
+			const answerCode = event.kind === "key" ? event.code : null;
+			const answerKey = answerCode === "Escape" || answerCode === "Enter";
+			const modalKey = answerKey || (!flexible && answerCode !== null);
+			if ( modalKey && withdrawal.active() && (withdrawal.confirming() || answerCode === "Escape") ) {
+				const button = withdrawal.confirming() ? "withdrawal-confirm" : "withdrawal-close";
+				if ( flexible && !inFront( button ) ) return;
+				if ( answerCode === "Escape" && withdrawal.confirming() ) withdrawal.select( "" );
+				else if ( answerKey ) activate( button );
+				dirty = true;
 				return;
 			}
-			if (
-				event.kind === "key" && accepts( "" ) && planner.read() && focus !== "chat-text" &&
-				(event.code === "Escape" || event.code === "Enter")
-			) {
-				if ( event.code === "Escape" ) planner.close();
+			if ( answerKey && planner.read() && focus !== "chat-text" ) {
+				if ( flexible && !inFront( "skill-confirm-" ) ) return;
+				if ( answerCode === "Escape" ) planner.close();
 				else if ( planner.read()?.target === 1 ) activate( "skill-confirm-ok" );
 				else return;
 				dirty = true;
 				return;
 			}
 			const questQuestion = questDetailsHud.state().question;
-			if ( event.kind === "key" && accepts( "" ) && questQuestion ) {
-				if ( event.code === "Escape" ) questDetailsHud.withdraw();
-				else if ( event.code === "Enter" ) activate( `quest-${questQuestion}-yes` );
+			if ( modalKey && questQuestion ) {
+				if ( flexible && !inFront( `quest-${questQuestion}-yes` ) ) return;
+				if ( answerCode === "Escape" ) questDetailsHud.withdraw();
+				else if ( answerKey ) activate( `quest-${questQuestion}-yes` );
 				dirty = true;
 				return;
 			}
@@ -11221,6 +11218,8 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			} else if ( event.kind === "key" ) {
 				if ( event.code === "Escape" ) {
+					// A covered shop warning yielded Escape. Do not close the merchant behind it.
+					if ( flexible && shopWarning ) return;
 					if ( goldDialog ) {
 						goldDialog = false;
 						focus = null;

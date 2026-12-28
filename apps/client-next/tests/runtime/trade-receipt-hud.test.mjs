@@ -12,6 +12,7 @@ its window waits for.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { coverQuestion, enableMovableWindows } from "../helpers/covered-question.mjs";
 const { TRADE_RECEIPT_COPY } = await import( "../../src/engine/foundation/ui/trade-receipt.ts" );
 
 // The touch layout reads the pointer when the UI is created.
@@ -285,4 +286,22 @@ test("no card without a tax, or with the row off", () => {
 	assert.ok( !off.control( "cos-allsell-yes" )?.disabled );
 	assert.ok( !off.f.hasText( SALE ) );
 	off.f.dispose();
+});
+
+test("a costly order yields the invitation buttons without closing the shop", t => {
+	const shop = trader();
+	t.after( () => shop.f.dispose() );
+	enableMovableWindows( shop.f );
+	const game = shop.f.state.gameplay;
+	game.progression.gold = "2000000000";
+	Object.assign( game.shop.offers[0], { price: "100000000", resale: "100" } );
+	shop.step();
+	shop.act( "shop-offer:0" );
+	shop.act( "specialty-deal-ok" );
+	coverQuestion( shop.f, shop.step, "shop-warning-confirm" );
+	assert.deepEqual( shop.sent.map( c => c.command.kind ), [ "social-consent" ] );
+	shop.f.ui.event( { kind: "key", code: "Escape" } );
+	shop.step();
+	assert.ok( !shop.control( "shop-warning-confirm" ) );
+	assert.ok( shop.control( "shop-offer:0" ) );
 });
