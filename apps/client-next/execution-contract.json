@@ -1809,6 +1809,51 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/mall-phone-window.ts",
+			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
+			"functions": [
+				"read",
+				"setPageSize",
+				"wearEnabled"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-phone-dialog.ts",
+			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
+			"functions": [
+				"outcome"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-phone-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads",
+				"run"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-phone-pen.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"box"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-phone-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-phone-dialog.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/stall-boxes.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
