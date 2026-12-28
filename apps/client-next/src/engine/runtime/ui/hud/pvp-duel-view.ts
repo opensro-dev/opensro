@@ -49,7 +49,8 @@ import {
 	PVP_LEAVE_ID,
 	PVP_LIVE_NEXT_ID,
 	PVP_LIVE_PREVIOUS_ID,
-	PVP_LIVE_ROW_ID
+	PVP_LIVE_ROW_ID,
+	pvpDuelLiveMatch
 } from "@/engine/foundation/gameplay/pvp-duel";
 
 export type Color = readonly [number, number, number, number];
@@ -137,20 +138,6 @@ export function clock( ms: number ): string {
 	const seconds = Math.max( 0, Math.ceil( ms / MS_PER_SECOND ) );
 	const rest = seconds % SECONDS_PER_MINUTE;
 	return Math.floor( seconds / SECONDS_PER_MINUTE ) + ":" + (rest < 10 ? "0" : "") + rest;
-}
-
-/*
-================
-pvpDuelLiveMatch
-
-The feed's match while it stands: an over match past its end is gone
-(the server sent everyone home).
-================
-*/
-export function pvpDuelLiveMatch( feed: PvpDuelFeed | null | undefined, now: number ): PvpDuelMatch | null {
-	const match = feed?.match ?? null;
-	if ( !match || (match.phase === "over" && match.phaseEndsAtMs <= now) ) return null;
-	return match;
 }
 
 /*

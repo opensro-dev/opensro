@@ -357,7 +357,6 @@ const TAB_FIT_MARGIN = 2;
 // The lattice cell of CIFLattice art (36 x 36 inventory squares).
 const LATTICE_CELL = 36;
 // The Yes/No pair's buttons are this wide (52E720).
-const MESSAGE_BUTTON_WIDTH = 76;
 // 52A0F0: the body text's two alignments, both centre.
 const BODY_STYLE = { hAlign: 1, vAlign: 1 } as const;
 
@@ -754,12 +753,46 @@ export interface MessageBox {
 	readonly yes: string;
 	readonly no: string;
 	readonly yesDisabled?: boolean;
-	readonly single?: "confirm" | "cancel";
+	readonly single?: "confirm" | "cancel" | undefined;
 	// Per drawn line; white where absent. 52E720's SetTextAndResize takes
 	// each appended line's own colour (5D3EB0's gold name line).
 	readonly colors?: readonly UiQuad["color"][];
-	// A dragged box's frame origin; centred where absent.
-	readonly position?: readonly [number, number] | null;
+	// The title's control id: the player can drag the box by it.
+	readonly dragId?: string;
+	// Port-only: the buttons' own words, a pair on wider buttons.
+	readonly words?: readonly [string, string] | undefined;
+}
+
+/*
+================
+messageBoxPlace
+
+The box in the middle, or where the player dragged it.
+================
+*/
+function messageBoxPlace( frame: UiAuthoredFrame, { title, dragId }: MessageBox, widths: readonly number[] ) {
+	const middle = textMessageBoxLayout( frame.w, frame.h, widths );
+	if ( !dragId ) return middle;
+	const [x, y] = windowOrigin( frame, { id: dragId, name: title, initial: middle.frame } );
+	return textMessageBoxLayout( frame.w, frame.h, widths, [ x, y ] );
+}
+
+/*
+================
+messageBoxButtons
+
+Each button's control id, words and place.
+================
+*/
+function messageBoxButtons(
+	{ copy }: UiAuthoredFrame,
+	{ yes, no, single, words }: MessageBox,
+	layout: ReturnType<typeof textMessageBoxLayout>
+): readonly (readonly [string, string, UiRect])[] {
+	if ( single === "cancel" ) return [ [ no, copy( "UIIT_CTL_CANCEL" ), layout.single ] ];
+	if ( single ) return [ [ yes, words?.[0] ?? copy( "UIIT_CTL_CONFIRM" ), layout.single ] ];
+	if ( words ) return [ [ yes, words[0], layout.phrases[0] ], [ no, words[1], layout.phrases[1] ] ];
+	return [ [ yes, copy( "UIIT_CTL_YES" ), layout.accept ], [ no, copy( "UIIT_CTL_NO" ), layout.refuse ] ];
 }
 
 /*
@@ -778,49 +811,13 @@ caller owns the blocks and controls around it.
 export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
 	const { quads, text, full, white } = frame;
 	const lines = messageBoxLines( box.lines, value => text.run( value ).width );
-	const layout = textMessageBoxLayout(
-		frame.w,
-		frame.h,
-		lines.map( line => text.run( line ).width ),
-		box.position ?? null
-	);
+	const layout = messageBoxPlace( frame, box, lines.map( line => text.run( line ).width ) );
 	messageChrome( frame, layout, box.title );
 	for ( const [i, line] of lines.entries() ) {
 		quads.push( ...text.quads( line, layout.lines[i]!, full, box.colors?.[i] ?? white, BODY_STYLE ) );
 	}
-	if ( box.single === "confirm" ) {
-		button( frame, {
-			id: box.yes,
-			value: frame.copy( "UIIT_CTL_CONFIRM" ),
-			x: layout.single[0],
-			y: layout.single[1],
-			width: MESSAGE_BUTTON_WIDTH,
-			disabled: !!box.yesDisabled
-		} );
-	} else if ( box.single === "cancel" ) {
-		button( frame, {
-			id: box.no,
-			value: frame.copy( "UIIT_CTL_CANCEL" ),
-			x: layout.single[0],
-			y: layout.single[1],
-			width: MESSAGE_BUTTON_WIDTH
-		} );
-	} else {
-		button( frame, {
-			id: box.yes,
-			value: frame.copy( "UIIT_CTL_YES" ),
-			x: layout.accept[0],
-			y: layout.accept[1],
-			width: MESSAGE_BUTTON_WIDTH,
-			disabled: !!box.yesDisabled
-		} );
-		button( frame, {
-			id: box.no,
-			value: frame.copy( "UIIT_CTL_NO" ),
-			x: layout.refuse[0],
-			y: layout.refuse[1],
-			width: MESSAGE_BUTTON_WIDTH
-		} );
+	for ( const [id, value, [x, y, width]] of messageBoxButtons( frame, box, layout ) ) {
+		button( frame, { id, value, x, y, width, disabled: id === box.yes && !!box.yesDisabled } );
 	}
 	return layout;
 }

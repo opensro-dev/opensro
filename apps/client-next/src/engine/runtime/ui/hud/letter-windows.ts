@@ -104,7 +104,6 @@ export interface LetterMessageBox {
 	readonly yesDisabled?: boolean;
 	readonly single?: "confirm" | "cancel";
 	readonly colors?: readonly UiQuad["color"][];
-	readonly position?: readonly [number, number] | null;
 }
 
 /*

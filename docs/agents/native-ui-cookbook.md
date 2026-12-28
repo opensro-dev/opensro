@@ -142,7 +142,7 @@ issue is in the audit table.
 | Slot of a skill an item lends (Spirit strip, socket column) | `ifequipskillslotwnd` | `drawLentSkillPlate`, then `drawLentSkill` from `runtime/ui/hud/lent-skill-slot.ts` |
 | Gauge | `ifplayerinfo` | `authoredGauge` in `runtime/ui/hud/hud-draw.ts`: it cuts the picture, never squeezes it |
 | Tooltip | - | Build `TooltipRow` lines (`foundation/ui/tooltip-rows.ts`) |
-| Question or notice | `ifmessagebox` | `simpleMessageBox`; over the world, `askBox` in `ui.ts` |
+| Question or notice | `ifmessagebox` | `simpleMessageBox`; over the world, `askBox` in `ui.ts`. `dragId` lets the player drag it by its title |
 | Box in front of its own window | `ifmessagebox` | `modalWindow` from `runtime/ui/frame/admission.ts`: name the box and paint it; it keeps clicks from what is behind |
 | Message box with its own rows | `ifmessagebox` | `messageChrome`: images, tile, frame ring and caption from a box layout; then draw the rows |
 | Yes and No question | `MsgBoxINIF` | `drawQuestionBox` from `runtime/ui/hud/question-box.ts` (`questionBox` in `ui.ts`): name the caption, the question (`lines`, `wrapped` text, or a `heading` for the wide box with a plate) and the two answers |
