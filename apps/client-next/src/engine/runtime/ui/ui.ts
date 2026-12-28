@@ -169,6 +169,7 @@ import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundati
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
+import { drawShopDialog, drawTransportSale, shopDialogBox, type ShopDialogPaint } from "./hud/shop-dialog";
 import { drawShopWindow } from "./hud/shop-window";
 import { drawMallSilkPage } from "./hud/mall-silk-page";
 import {
@@ -236,12 +237,8 @@ import {
 	MERCHANT_NOTICE_CATEGORY,
 	merchantCommand,
 	merchantQuote,
-	merchantPriceRows,
-	merchantPriceLabel,
-	MERCHANT_PRICE_ROW_STEP,
 	merchantSaleQuantity,
 	merchantPage,
-	merchantDialogPage,
 	type MerchantSelection
 } from "@/engine/foundation/ui/merchant";
 import { constantNativeNotice } from "@/engine/foundation/gameplay/native-notice";
@@ -1374,6 +1371,7 @@ type WindowPaints =
 	& ArenaChestPaint
 	& MagicCubePaint
 	& MessageBoxPaint
+	& ShopDialogPaint
 	& WindowOpsPaint;
 
 /*
@@ -9074,8 +9072,7 @@ export function createUi( ports: UiPorts ) {
 					caretDue = 0;
 				}
 				if ( event.kind === "drag" && event.id === "shop-dialog-drag" && view ) {
-					const confirm = shopChoice?.kind !== "buy",
-						box = messageBox( view.width, view.height, 327, confirm ? 175 : 177, shopPosition );
+					const box = shopDialogBox( view, shopChoice?.kind === "buy", shopPosition );
 					shopPosition = [ box.frame[0] + event.dx, box.frame[1] + event.dy ];
 					dirty = true;
 					return;
@@ -17401,277 +17398,38 @@ Only the original modal policy retires controls outside the question.
 					} );
 				} );
 			}
-			if ( worldVisible && shopDialog && panel === "Shop" && game?.shop && hud.data() ) {
-				const admission = beginWindow(),
-					confirm = shopChoice?.kind !== "buy",
-					shop = game.shop,
-					quote = merchantQuote(
-						shopChoice,
+			const dialogWindows = worldVisible && hud.data()?.windows;
+			if ( dialogWindows && shopDialog && panel === "Shop" && game?.shop ) {
+				const { shop } = game;
+				controls = frameDraw.modalWindow( drawFrame, panel, () => {
+					drawShopDialog( drawFrame, winDraw, {
+						windows: dialogWindows,
+						// Port-only, not native (v1.696 interface, #5118): use the later price row.
+						priceRow: () =>
+							v1696Resources.window( "ifitemmallconfirmslot" ) ?? dialogWindows.ifitemmallconfirmslot!,
+						game,
 						shop,
-						merchantRows( game ),
-						shopQuantity,
-						game.progression?.gold
-					),
-					item = quote?.item,
-					// A package priced in several currencies (gold and honor)
-					// stacks one 22px row per price; the box grows to fit them. Under
-					// Activity Honor only; off is the native single gold row.
-					priceRows = confirm ? [] : merchantPriceRows(
-						item,
-						quote?.quantity ?? 0,
-						quote?.total ?? null,
-						game.activityHonor === true
-					),
-					extraRows = Math.max( 0, priceRows.length - 1 ) * MERCHANT_PRICE_ROW_STEP,
-					layout = messageBox( w, h, 327, confirm ? 175 : 177 + extraRows, shopPosition ),
-					[mx, my] = layout.frame;
-				const page = confirm ?
-						merchantDialogPage( hud.data()!.windows.ifmessagebox!, true ) :
-						hud.data()!.windows.ifitemmallconfirmbuy!,
-					locked = !!game.inventoryPending,
-					quantityMode = quote?.quantityMode ?? "readonly";
-				prompt();
-				paths.push( ...partyProposalAssets() );
-				quads.push(
-					...normalTile(
-						confirm ? layout.background : [ mx + 16, my + 40, 295, 128 + extraRows ],
-						MESSAGE_TILE_URL,
-						resources.size( MESSAGE_TILE_URL ),
-						full
-					),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					)
-				);
-				controls.push( {
-					id: "shop-dialog-drag",
-					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					rect: layout.drag,
-					kind: "region",
-					draggable: true
+						choice: shopChoice,
+						count: shopQuantity,
+						cursor: { focused: focus === "shop-quantity", selection, caretVisible },
+						position: shopPosition,
+						iconPath
+					} );
 				} );
-				quads.push(
-					...text.quads(
-						hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-						confirm ? layout.title : authoredRect( page.GDR_ITEMMALL_CONFIRM_BUY_TITLE!, mx, my ),
-						full,
-						white,
-						{ hAlign: 1, vAlign: 0 }
-					)
-				);
-				// Active NPC package purchases: 59A100 -> 6C0540 -> 6BF320.
-				// Gold adds a 22px currency row; sale/buyback retain MsgBoxStoreConfirm.
-				nativePage(
-					page,
-					mx,
-					my,
-					confirm ? [ 78, 79, 80, 81, 82, 83, 84, 85, 86, 87 ] : [ 4, 5, 11, 21, 40, 42, 50, 51, 61, 62 ]
-				);
-				const name = page[confirm ? "GDR_MBS_CONFIRM_EDIT_ITEM_NAME" : "GDR_ITEMMALL_CONFIRM_EDIT_ITEM_NAME"]!,
-					amount = page[confirm ? "GDR_MBS_CONFIRM_EDIT_COUNT" : "GDR_ITEMMALL_CONFIRM_EDIT_COUNT"]!,
-					iconNode = page[confirm ? "GDR_MBS_CONFIRM_BUY_ITEM_ICON" : "GDR_ITEMMALL_CONFIRM_BUY_ITEM_ICON"]!;
-				authoredText( name, mx, my, item?.name ?? "" );
-				if ( confirm ) {
-					authoredText(
-						page.GDR_MBS_CONFIRM_EDIT_PRICE!,
-						mx,
-						my,
-						quote?.total == null ? "" : moneyPresentation( quote.total.toString() ).text
-					);
-					for (
-						const key of [
-							"GDR_MBS_CONFIRM_STA_PRICE",
-							"GDR_MBS_CONFIRM_STA_GOLD",
-							"GDR_MBS_CONFIRM_STA_COUNT"
-						]
-					) {
-						const node = page[key]!;
-						authoredText( node, mx, my, hudCopy( node.text ) );
-					}
-				} else {
-					// Port-only, not native (v1.696 interface, #5118): use the later price row.
-					const row = v1696Resources.window( "ifitemmallconfirmslot" ) ??
-						hud.data()!.windows.ifitemmallconfirmslot!;
-					// 6BD2FD supplies L"%d" to the currency-row editor. Inventory's grouped,
-					// threshold-colored money control is a different native presentation.
-					// One row per price (merchantPriceRows): "Price" heads the first.
-					const rows = priceRows.length ? priceRows : [ { currency: 0, amount: null } ];
-					for ( const [index, price] of rows.entries() ) {
-						const ry = my + 100 + index * MERCHANT_PRICE_ROW_STEP;
-						nativePage( row, mx, ry, [ 3, 4, 5, 10 ] );
-						authoredText( row.GDR_ITEMMALL_CONFIRM_EDIT!, mx, ry, price.amount?.toString() ?? "" );
-						if ( index === 0 ) {
-							authoredText(
-								row.GDR_ITEMMALL_CONFIRM_STA_1!,
-								mx,
-								ry,
-								hudCopy( "UIIT_CTL_WARENETWORK_RESULT_PRICE" )
-							);
-						}
-						authoredText(
-							row.GDR_ITEMMALL_CONFIRM_STA_2!,
-							mx,
-							ry,
-							merchantPriceLabel( price.currency, hudCopy( "UIIT_STT_GOLD" ) )
-						);
-					}
-					authoredText( page.GDR_ITEMMALL_CONFIRM_STA_COUNT!, mx, my, hudCopy( "UIIT_STT_AMOUNT" ) );
-				}
-				const icon = iconPath( item?.icon );
-				if ( icon ) authoredImage( { ...iconNode, texture: icon }, mx, my );
-				if ( quantityMode !== "hidden" ) {
-					const r = authoredClientRect( amount, mx, my ),
-						quantity = shopChoice?.kind === "buyback" ? String( quote?.quantity ?? "" ) : shopQuantity;
-					const editing = quantityMode === "editable" && !locked && focus === "shop-quantity";
-					const textWidth = text.run( quantity ).width,
-						left = r[0] +
-							(amount.hAlign === 2 ?
-								r[2] - textWidth :
-								amount.hAlign === 1 ?
-								Math.trunc( (r[2] - textWidth) / 2 ) :
-								0),
-						start = Math.min( ...selection, quantity.length ),
-						end = Math.min( Math.max( ...selection ), quantity.length ),
-						before = text.run( quantity.slice( 0, start ) ).width,
-						through = text.run( quantity.slice( 0, end ) ).width;
-					if ( editing && end > start ) {
-						rect(
-							[ left + before, r[1], through - before, r[3] ],
-							[ 59 / 255, 69 / 255, 122 / 255, 1 ],
-							"",
-							[ 0, 0, 1, 1 ],
-							r
-						);
-					}
-					quads.push(
-						...text.quads( quantity, r, r, amount.color, {
-							fontIndex: amount.fontIndex,
-							hAlign: amount.hAlign,
-							vAlign: amount.vAlign,
-							overflow: "clip"
-						} )
-					);
-					if ( editing && caretVisible ) {
-						rect( [ Math.min( r[0] + r[2] - 2, left + through ), r[1], 2, r[3] ], amount.color, "", [
-							0,
-							0,
-							1,
-							1
-						], r );
-					}
-					if ( quantityMode === "editable" ) {
-						controls.push( {
-							id: "shop-quantity",
-							label: hudCopy( "UIIT_STT_AMOUNT" ),
-							rect: authoredRect( amount, mx, my ),
-							kind: "text",
-							value: shopQuantity,
-							maxLength: 5,
-							disabled: locked,
-							textAlign: authoredEditAlign( amount.hAlign ),
-							textInsets: amount.client
-						} );
-					}
-				}
-				if ( quantityMode === "editable" ) {
-					for (
-						const [suffix, id, delta] of [ [ "UP", "shop-quantity-up", 1 ], [
-							"DOWN",
-							"shop-quantity-down",
-							-1
-						] ] as const
-					) {
-						const node =
-							page[(confirm ? "GDR_MBS_CONFIRM_SPINBTN_" : "GDR_ITEMMALL_CONFIRM_SPINBTN_") + suffix]!;
-						authoredButton(
-							node,
-							mx,
-							my,
-							id,
-							"",
-							locked || !quote || Number( shopQuantity ) + delta < 1 ||
-								Number( shopQuantity ) + delta > quote.maximum
-						);
-					}
-				}
-				const ok = confirm ?
-						page.GDR_MBS_CONFIRM_BTN_SELL! :
-						{ ...page.GDR_ITEMMALL_CONFIRM_BTN_BUY!, rect: [ 82, 137 + extraRows, 0, 0 ] as UiRect },
-					cancel = confirm ?
-						page.GDR_MBS_CONFIRM_BTN_CANCEL! :
-						{ ...page.GDR_ITEMMALL_CONFIRM_BTN_CANCEL!, rect: [ 170, 137 + extraRows, 0, 0 ] as UiRect },
-					caption = quote?.disposal ? "Destroy" : hudCopy(
-						shopChoice?.kind === "sell" ?
-							"UIIT_STT_SELL" :
-							shopChoice?.kind === "buyback" ?
-							"UIIT_STT_RE_BUY_OBJECT" :
-							"UIIT_STT_BUY"
-					);
-				authoredLabeledButton(
-					ok,
-					mx,
-					my,
-					"shop-trade",
-					caption,
-					locked || !quote?.valid || game.target !== shop.npc
-				);
-				authoredLabeledButton( cancel, mx, my, "shop-cancel", hudCopy( "UIIT_CTL_CANCEL" ), locked );
-				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:" + panel );
 			}
-			const saleAsk = worldVisible && hud.data() ? cosHud.saleAsk() : null;
-			if ( saleAsk && game ) {
-				// CIFCOSStatus_OpenUseItemQuantityDialog (6A9F50): store mode 9,
-				// quantity mode 2 (a fixed count), centred on the screen, with the
-				// row's name, its price dword and its icon.
-				const admission = beginWindow(),
-					layout = messageBox( w, h, 327, 175, null ),
-					[mx, my] = layout.frame,
-					page = merchantDialogPage( hud.data()!.windows.ifmessagebox!, true ),
-					reference = hud.data()!.cosReferences.get( saleAsk.refObjId ),
-					name = view?.entities.find( e => e.gid === saleAsk.gid )?.name ??
-						game.cosRecords?.find( r => r.gid === saleAsk.gid )?.name ?? "";
-				prompt();
-				frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-				nativePage( page, mx, my, [ 78, 79, 80, 81, 82, 83, 84, 85, 86, 87 ] );
-				authoredText( page.GDR_MBS_CONFIRM_EDIT_ITEM_NAME!, mx, my, name );
-				authoredText(
-					page.GDR_MBS_CONFIRM_EDIT_PRICE!,
-					mx,
-					my,
-					moneyPresentation( String( saleAsk.price ) ).text
-				);
-				authoredText( page.GDR_MBS_CONFIRM_EDIT_COUNT!, mx, my, "1" );
-				for (
-					const key of [
-						"GDR_MBS_CONFIRM_STA_PRICE",
-						"GDR_MBS_CONFIRM_STA_GOLD",
-						"GDR_MBS_CONFIRM_STA_COUNT"
-					]
-				) {
-					const node = page[key]!;
-					authoredText( node, mx, my, hudCopy( node.text ) );
-				}
-				const icon = iconPath( reference?.icon );
-				if ( icon ) authoredImage( { ...page.GDR_MBS_CONFIRM_BUY_ITEM_ICON!, texture: icon }, mx, my );
-				authoredLabeledButton(
-					page.GDR_MBS_CONFIRM_BTN_SELL!,
-					mx,
-					my,
-					"cos-sale-trade",
-					hudCopy( "UIIT_STT_SELL" ),
-					!!game.inventoryPending
-				);
-				authoredLabeledButton(
-					page.GDR_MBS_CONFIRM_BTN_CANCEL!,
-					mx,
-					my,
-					"cos-sale-cancel",
-					hudCopy( "UIIT_CTL_CANCEL" )
-				);
-				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:cos-sale" );
+			const saleAsk = cosHud.saleAsk();
+			if ( dialogWindows && saleAsk && game ) {
+				const sold = view?.entities.find( e => e.gid === saleAsk.gid )?.name ??
+					game.cosRecords?.find( r => r.gid === saleAsk.gid )?.name ?? "";
+				controls = frameDraw.modalWindow( drawFrame, "cos-sale", () => {
+					drawTransportSale( drawFrame, winDraw, {
+						windows: dialogWindows,
+						name: sold,
+						price: saleAsk.price,
+						icon: iconPath( hud.data()?.cosReferences.get( saleAsk.refObjId )?.icon ),
+						locked: !!game.inventoryPending
+					} );
+				} );
 			}
 			if (
 				worldVisible && guildDialog && hud.data() && game &&
