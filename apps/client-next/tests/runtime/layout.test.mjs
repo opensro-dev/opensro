@@ -331,6 +331,25 @@ test("the compact HUD is the touch layout: a fine pointer keeps the desktop HUD 
 	);
 });
 
+test("a fitted text control carries the size of its letters and its insets", () => {
+	const screen = /** @type {UiRect} */ ([ 0, 0, 100, 100 ]), rect = /** @type {UiRect} */ ([ 20, 40, 60, 20 ]);
+	/** @type {UiControl[]} */
+	const controls = [
+		{ id: "sum", kind: "text", label: "", rect, textInsets: [ 2, 4, 6, 8 ] },
+		{ id: "secret", kind: "password", label: "", rect },
+		{ id: "ok", kind: "button", label: "", rect }
+	];
+	fitUiGroup( [ quad( [ 0, 0, 200, 200 ], screen ) ], controls, 0, 0, screen, screen );
+	assert.deepEqual( controls.map( c => [ c.textScale, c.textInsets ] ), [
+		[ .5, [ 1, 2, 3, 4 ] ],
+		[ .5, undefined ],
+		[ undefined, undefined ]
+	] );
+	// A window can be fitted inside a fitted group.
+	fitUiGroup( [ quad( [ 0, 0, 200, 200 ], screen ) ], controls, 0, 0, screen, screen );
+	assert.deepEqual( [ controls[0].textScale, controls[0].textInsets ], [ .25, [ .5, 1, 1.5, 2 ] ] );
+});
+
 test("fitUiGroup leaves an already-fitting group exactly where the caller placed it", () => {
 	const screen = /** @type {UiRect} */ ([ 0, 0, 1024, 600 ]);
 	const local = /** @type {UiRect} */ ([ 100, 120, 200, 150 ]);

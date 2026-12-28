@@ -649,6 +649,7 @@
     "src/engine/runtime/ui/hud/join-progress-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/insert-message-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/invitation-box.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/amount-box.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/question-box.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/headed-question.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/window-placement.ts": "src/engine/runtime/ui/ui.ts",
