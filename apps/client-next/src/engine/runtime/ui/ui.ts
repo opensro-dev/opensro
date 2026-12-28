@@ -264,7 +264,7 @@ import {
 	noticeTiming,
 	notificationBannerPaths
 } from "./hud/unique-banner";
-import { BANNER_GAP, drawNoticeBanners } from "./hud/notice-banners";
+import { drawTransientBanners } from "./hud/notice-banners";
 import { createQuestBanner, questBannerPaths } from "./hud/quest-banner";
 import { createQuestTimers } from "./hud/quest-timers";
 import { createQuestList } from "./hud/quest-list";
@@ -12949,25 +12949,18 @@ Only the original modal policy retires controls outside the question.
 					else hudMessages.append( value );
 				}
 			}
-			/*
-			================
-			drawTransientBanners
-
-			The notice lines, below top or a duel's overlay when either is given.
-			A touch screen keeps them above the chat and the window at panelTop.
-			================
-			*/
-			function drawTransientBanners( top?: number, panelTop = h ) {
-				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
-				return drawNoticeBanners(
+			const transientBannerLines = ( top?: number, panelTop = h ) =>
+				drawTransientBanners(
 					drawFrame,
 					{ warning: uniqueBanner, notice: notificationBanner, quest: questBanner },
 					{
-						top: occupied ? Math.max( top ?? 0, occupied + BANNER_GAP ) : top,
-						limit: compact ? Math.min( panelTop, compact.top - room.chatStrip ) : Infinity
+						top,
+						panelTop,
+						overlayBottom: pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() ),
+						compactTop: compact?.top,
+						chatStrip: room.chatStrip
 					}
 				);
-			}
 			/*
 			================
 			partyEdit
@@ -13480,7 +13473,7 @@ Only the original modal policy retires controls outside the question.
 				hudView.underbarScale = underbarScale;
 				hudView.underbarHeight = underbarHeight;
 				hudView.regionReady = regionReady;
-				hudView.transientBanners = drawTransientBanners;
+				hudView.transientBanners = transientBannerLines;
 				hudView.target = target;
 				chatHud.draw( drawFrame, hudView );
 				probe?.uiMark?.( "hud-chat" );
@@ -13493,7 +13486,7 @@ Only the original modal policy retires controls outside the question.
 					// Banners own a separate strip below player, pet, target buffs and telemetry.
 					compactTelemetryTop = Math.max( targetBottom, compactTelemetryTop );
 					if ( !panel && !itemMall.isOpen() ) {
-						targetBottom = drawTransientBanners(
+						targetBottom = transientBannerLines(
 							compactTelemetryTop + (hudToolsHidden ? 0 : HUD_TOOLS_HEIGHT + 12)
 						);
 					}
@@ -23219,7 +23212,7 @@ Only the original modal policy retires controls outside the question.
 			if ( compact && panel && worldVisible && !itemMall.isOpen() && hud.data() ) {
 				const closeId = panelCloseId( panel );
 				const close = controls.find( c => c.id === closeId );
-				if ( close ) drawTransientBanners( compactTelemetryTop, close.rect[1] );
+				if ( close ) transientBannerLines( compactTelemetryTop, close.rect[1] );
 			}
 			if ( flexible && worldVisible && !assetFailure && !windowWarm.active() ) gameWindows.publish( drawFrame );
 			if (
