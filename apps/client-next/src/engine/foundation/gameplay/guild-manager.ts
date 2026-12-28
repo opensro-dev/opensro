@@ -23,6 +23,10 @@ export const GUILD_CAPABILITY = 0x4000;
 export const MASTER_RELEASE_VOTE = 0;
 // The last level the window offers (5EF9A0 clamps the next level at 5).
 export const GUILD_MAX_LEVEL = 5;
+// The rows the vote and the transfer list show and the length their thumb
+// travels.
+export const GUILD_LIST_ROWS = 7;
+export const GUILD_LIST_TRAVEL = 116;
 
 /*
 ================

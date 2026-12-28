@@ -7,6 +7,16 @@
 			"functions": ["has", "size"]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-manager-dialog.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guild-manager-dialog.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads", "run"]
+		},
+		{
 			"consumer": "src/engine/foundation/ui/fortress-staff.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["copy", "hudCopy"]
