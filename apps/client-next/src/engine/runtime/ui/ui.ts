@@ -130,7 +130,6 @@ import {
 import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
-import { restoreSlotEntry } from "@/engine/foundation/gameplay/commerce";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
 import {
 	flagWarTimerDigitTexture,
@@ -173,6 +172,7 @@ import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundati
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
+import { drawShopWindow } from "./hud/shop-window";
 import { drawMallSilkPage } from "./hud/mall-silk-page";
 import {
 	mallControl,
@@ -1278,12 +1278,6 @@ const MAIN_POPUP_PANELS: readonly string[] = [
 const ITEM_CARRY_PANELS: readonly string[] = [ ...INVENTORY_POPUP_PANELS, "Magic Pang" ];
 // CIFStall_OnCreate (5A2D60): the "Sell goods" tab's rect in the window.
 const STALL_TAB_X = 0x1c, STALL_TAB_Y = 0x56, STALL_TAB_W = 0x50, STALL_TAB_H = 0x18;
-// The buyback strip's art (com_redeem_window) starts this far left of its
-// first slot; a fitted "Repurchase" ends this far before the art.
-const BUYBACK_STRIP_INSET = 4, BUYBACK_LABEL_GAP = 2;
-// Port-only, not native (label fitting): the merchant's buyback
-// label where no face fits "Repurchase" beside the strip (#3728).
-const BUYBACK_SHORT_LABEL = "Buy back";
 // A fitted Item Mall bag count starts this far right of its bag icon and
 // ends inside mall_bar02's bevel, this many pixels from its right edge.
 const MALL_SPACES_GAP = 2, MALL_BAR_BEVEL = 3;
@@ -14863,130 +14857,52 @@ Only the original modal policy retires controls outside the question.
 					drawFrame.gameWindows?.capture( drawFrame, mark, "npc" );
 				}
 				if ( panel === "Shop" && hudData ) {
-					const admission = beginWindow(),
-						root = hudData.root.GDR_STORE!,
-						page = hudData.windows.ifstore!,
-						[px, py] = windowOrigin( "Shop", [
-							Math.max( 0, w - 388 - 254 - 16 ),
-							Math.max( 0, h - 478 ),
-							root.rect[2],
-							root.rect[3]
-						] );
-					const shop = game?.shop,
-						valid = !!shop && shop.npc === game?.target && !shop.error,
-						busy = !!game?.inventoryPending;
-					nativeFrame( root, px, py, shop?.name ?? "", panelCloseId( "Shop" ) );
-					// GDR_STORE_CHARGY_STATIC (60) right-aligns "Repurchase" (68
-					// pixels) in a 43-pixel box at x = 7, so it ran past the window's
-					// left edge. Port-only, not native (Experimental "Fit window
-					// labels"): it is laid in the room between the item frame's left
-					// edge and the buyback strip's art, centred on the strip; no
-					// face fits the word there, so it reads "Buy" over "back".
-					// The lines go after the page: its opaque background tile
-					// would cover them.
-					const repurchase = page.GDR_STORE_CHARGY_STATIC!,
-						strip = page.GDR_STORE_ICON_SLOT_01!,
-						repurchaseLeft = px + page.GDR_STORE_FRAME!.rect[0],
-						repurchaseFit = frameDraw.labelFit( drawFrame, {
-							node: repurchase,
-							room: [
-								repurchaseLeft,
-								py + strip.rect[1],
-								px + strip.rect[0] - BUYBACK_STRIP_INSET - BUYBACK_LABEL_GAP - repurchaseLeft,
-								strip.rect[3]
-							],
-							values: [ hudCopy( repurchase.text ), BUYBACK_SHORT_LABEL ]
-						} );
-					nativePage( page, px, py, repurchaseFit ? [ repurchase.id ] : [] );
-					if ( repurchaseFit ) frameDraw.drawLabelFit( drawFrame, repurchaseFit );
-					if ( compact ) {
-						controls.push( {
-							id: "shop-scroll-area",
-							kind: "region",
-							label: "Shop items",
-							rect: [ px + 18, py + 60, 227, 219 ]
-						} );
-					}
-					const projection = merchantPage(
-							shop,
-							shopTab,
-							shopPage,
-							target?.merchantBranches?.find( b => b.tabs.includes( shopTab ) )?.tabs
-						),
-						{ tabs, pages } = projection;
-					shopTab = projection.tab;
-					shopPage = projection.page;
-					for ( let i = 0; i < Math.min( 4, tabs.length ); i++ ) {
-						nativeTab(
-							"shop-tab:" + tabs[i],
-							localization.text(
-								shop?.tabs?.find( t => t.index === tabs[i] )?.labelSymbol,
-								hudCopy( shop?.tabs?.find( t => t.index === tabs[i] )?.labelSymbol ?? "" )
-							),
-							[ px + 16 + i * 56, py + 38, 56, 24 ],
-							tabs[i] === shopTab,
-							// 5B22B3: shop content insets are 4, 4, 7, 4. A pending buy or
-							// sell only locks the tabs until the answer: busy, not greyed.
-							{ family: "com_short_tab", busy, client: [ 4, 4, 7, 4 ] }
-						);
-					}
-					for ( let i = 0; i < 30; i++ ) {
-						const e = projection.slots[i], node = page["GDR_STORE_SLOT_" + (100 + i)]!;
-						nativeItem(
-							e ? "shop-offer:" + e.index : "shop-empty:" + i,
-							e?.item,
-							authoredRect( node, px, py ),
-							!valid || busy || !e
-						);
-						const offered = e?.item.items?.find( item => item.refObjId === e.item.refObjId );
-						if ( e && offered ) {
-							itemEffects( "shop-offer:" + e.index, offered, authoredRect( node, px, py ) );
-						}
-					}
-					for ( let i = 0; i < 5; i++ ) {
-						const entry = restoreSlotEntry( shop?.buyback ?? [], i ),
-							index = shop?.buyback?.indexOf( entry! ) ?? -1,
-							node = page["GDR_STORE_ICON_SLOT_0" + (i + 1)]!;
-						nativeItem(
-							entry ? "shop-buyback:" + index : "shop-buyback-empty:" + i,
-							entry,
-							authoredRect( node, px, py ),
-							!valid || busy || !entry
-						);
-						if ( entry?.item ) {
-							itemEffects( "shop-buyback:" + index, entry.item, authoredRect( node, px, py ) );
-						}
-					}
-					nativeSpin( page.GDR_STORE_SPIN_PAGE!, px, py, "shop-prev", "shop-next", shopPage, pages );
-					// 764FFC..76502A -> 5B4750: only a store whose NPC offers repair
-					// (talkFlags & 8) shows GDR_STORE_BTN_REPAIR (11) and GDR_STORE_BTN_REPAIRALL (12).
-					if ( (game?.targetCapabilities ?? 0) & 8 ) {
-						// Repair remains a typed gameplay operation; never route its button to buy/sell.
-						for ( const node of [ page.GDR_STORE_BTN_REPAIR!, page.GDR_STORE_BTN_REPAIRALL! ] ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								// The control name, not its numeric resource id, names the button.
-								"shop-repair:" + node.name,
-								hudCopy( node.text ),
-								!valid || busy
-							);
-						}
-					}
 					const shopPickPet = experimental.state().saved.petBagActions ? activePickPet( game ) : null;
-					if ( shopPickPet ) {
-						drawPetTitleButtons( drawFrame, {
-							closeX: px + root.rect[2] - 26,
-							closeY: py + 10,
-							record: shopPickPet,
+					const result = drawShopWindow(
+						drawFrame,
+						{
+							beginWindow: winDraw.beginWindow,
+							endWindow: winDraw.endWindow,
+							windowOrigin: winDraw.windowOrigin,
+							nativeFrame: winDraw.nativeFrame,
+							nativePage: winDraw.nativePage,
+							nativeTab: winDraw.nativeTab,
+							nativeItem: ( frame, slots, spec ) => frameDraw.nativeItem( frame, slots, spec ),
+							nativeSpin: winDraw.nativeSpin,
+							authoredLabeledButton: winDraw.authoredLabeledButton,
+							itemEffects: ( frame, slots, spec ) => frameDraw.itemEffects( frame, slots, spec ),
+							fitLabel: ( frame, node, room, values ) =>
+								frameDraw.labelFit( frame, { node, room, values } ),
+							drawFittedLabel: ( frame, fit ) => frameDraw.drawLabelFit( frame, fit ),
+							drawPickPet: ( frame, closeX, closeY ) => {
+								if ( !shopPickPet ) return;
+								drawPetTitleButtons( frame, {
+									closeX,
+									closeY,
+									record: shopPickPet,
+									game,
+									hover,
+									pressed,
+									shopOnly: true
+								} );
+							}
+						},
+						{
+							root: hudData.root.GDR_STORE!,
+							page: hudData.windows.ifstore!,
 							game,
-							hover,
-							pressed,
-							shopOnly: true
-						} );
-					}
-					endWindow( admission, "service:Shop" );
+							itemSlots,
+							tab: shopTab,
+							pageIndex: shopPage,
+							branchTabs: target?.merchantBranches?.find( b => b.tabs.includes( shopTab ) )?.tabs,
+							compact: !!compact,
+							hasPickPet: !!shopPickPet,
+							copy: hudCopy,
+							localize: ( symbol, fallback ) => localization.text( symbol, fallback )
+						}
+					);
+					shopTab = result.tab;
+					shopPage = result.page;
 				}
 				if ( panel === "Alchemy" && hudData ) {
 					drawAlchemyWindow( drawFrame, winDraw, {

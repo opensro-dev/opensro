@@ -5325,7 +5325,22 @@ test("GPU merchant menu branches retain all tabs, sparse pages and native purcha
 		click( "shop-tab:4" );
 		click( "shop-tab:5" );
 		assert.ok( !defined( semantics ).controls.some( c => c.id === "shop-offer:5" ) );
-		click( "shop-next" );
+		f.ui.event( { kind: "activate", id: "shop-next" } );
+		f.ui.event( { kind: "activate", id: "shop-next" } );
+		semantics = f.ui.step( f.state, now++ ) ?? semantics;
+		const pageGlyphs = defined( f.scenes.at( -1 ) ).quads.filter( q => q.texture === fontAtlas.image );
+		const three = fontAtlas.fonts["0"].glyphs["3".codePointAt( 0 )],
+			threeUv = [
+				three.x / fontAtlas.atlasWidth,
+				three.y / fontAtlas.atlasHeight,
+				three.width /
+				fontAtlas.atlasWidth,
+				three.height / fontAtlas.atlasHeight
+			];
+		assert.ok(
+			!pageGlyphs.some( q => JSON.stringify( q.uv ) === JSON.stringify( threeUv ) ),
+			"two rapid page clicks never draw a page number past the clamp"
+		);
 		click( "shop-offer:5" );
 		click( "shop-trade" );
 		assert.deepEqual( sent.at( -1 ), { kind: "shop-buy", tab: 5, slot: 31, quantity: 1 } );

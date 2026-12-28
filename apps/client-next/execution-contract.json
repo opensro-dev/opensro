@@ -927,7 +927,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/item-slot.ts",
-			"functions": ["nativeItem", "itemCount"]
+			"functions": ["nativeItem", "itemCount", "itemEffects"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
