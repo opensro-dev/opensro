@@ -1200,16 +1200,6 @@
 			"functions": ["measure"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/renewal-mall-view.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["textWidth"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/hud/renewal-mall-title.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["textWidth"]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/pvp-duel-overlay.ts",
 			"functions": ["pvpDuelOverlayBottom"]
@@ -1847,10 +1837,68 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/mall-phone-dialog.ts",
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/mall-renewal-window.ts",
+			"functions": [
+				"callback:textLines:2"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-dialogs.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"child"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-dialogs.ts",
+			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
+			"functions": [
+				"outcome"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-renewal-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"quads",
+				"extentHeight"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-renewal-window.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
 				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-renewal-window.ts",
+			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
+			"functions": [
+				"canWear"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-view.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/renewal-mall-title.ts",
+			"provider": "src/engine/runtime/ui/hud/mall-renewal-window.ts",
+			"functions": [
+				"textWidth"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/renewal-mall-view.ts",
+			"provider": "src/engine/runtime/ui/hud/mall-renewal-window.ts",
+			"functions": [
+				"textWidth"
 			]
 		},
 		{
@@ -3306,7 +3354,6 @@
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
-				"callback:textLines:2",
 				"measure"
 			]
 		},
@@ -5981,7 +6028,6 @@
 			"functions": [
 				"begin",
 				"capture",
-				"child",
 				"covered",
 				"createGameWindows",
 				"inFront",
