@@ -7,6 +7,26 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-war-hud.ts",
+			"functions": ["reconcile", "order", "members", "state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/grant-power-hud.ts",
+			"functions": ["isOpen", "visible", "span", "canScroll"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/guild-notice-hud.ts",
+			"functions": ["isOpen"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-guild-panel.ts",
+			"provider": "src/engine/runtime/ui/hud/union-hud.ts",
+			"functions": ["order"]
+		},
+		{
 			"consumer": "src/engine/runtime/runtime.ts",
 			"provider": "src/engine/runtime/platform/quickbar-platform.ts",
 			"functions": [ "loadClickBar", "saveClickBar", "loadQuickbarKeys", "saveQuickbarKeys", "claimQuickbarKeys" ]
