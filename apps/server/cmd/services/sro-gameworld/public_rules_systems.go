@@ -317,7 +317,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
 		{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 			Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
-			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier pays its listed items once per month per account.",
+			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier can pay its listed items once per month per account.",
 			Why:    "Owner ask (#3255), so regular play has a monthly goal of its own."},
 		{Flag: action.EnvAttendanceAuto, On: action.AttendanceFromEnv() && action.AttendanceAutoFromEnv(),
 			Native: "There is no attendance calendar.",
@@ -500,11 +500,11 @@ flagWarCardRule
 ================
 */
 func flagWarCardRule(s action.FlagWarSettings) string {
-	ctf := "A Capture the Flag capture pays one card."
+	ctf := "A Capture the Flag capture can pay one card."
 	if s.ResultCards {
-		ctf = "Capture the Flag contributors earn three cards on a win or one on a draw or loss."
+		ctf = "Capture the Flag contributors can earn up to three cards on a win or one on a draw or loss."
 	}
-	return "A Styria Clash win pays one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
+	return "A Styria Clash win can pay one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
 }
 
 /*

@@ -33,7 +33,7 @@ const styriaBoxRefillSeconds = 60
 
 // styriaEarnedRewardsText is the wave 1 rewards' part of the row
 // (SRO_GACHA_EARN_SOURCES, action/earn_daily_caps.go).
-const styriaEarnedRewardsText = " A win also pays a character-bound Gacha Card. A player who fell after fighting (a hit on an enemy, or a heal or buff on an ally who was fighting) gets the match's items too, without the EXP. A character's wins pay their items three times an honor day (from 04:00 UTC); later wins pay the EXP only."
+const styriaEarnedRewardsText = " A win can also pay a character-bound Gacha Card. A player who fell after fighting (a hit on an enemy, or a heal or buff on an ally who was fighting) gets the match's items too, without the EXP. A character's wins pay their items three times an honor day (from 04:00 UTC); later wins pay the EXP only."
 
 /*
 ================
