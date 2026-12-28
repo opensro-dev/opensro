@@ -485,6 +485,7 @@
     "src/engine/runtime/renderer/device/geometry-instance-tables.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-streams.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-lifetime.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/frame-queue.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/geometry-uploads.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/gpu-allocation-meter.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/buffer-slabs.ts": "src/engine/runtime/renderer/device/device.ts",

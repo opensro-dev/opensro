@@ -44,7 +44,8 @@ const VIDEO = Object.freeze( {
 	sunShadow: false,
 	perPixelLighting: false,
 	msaa: false,
-	sceneFxaa: false
+	sceneFxaa: false,
+	lowerInputDelay: false
 } );
 
 /*
