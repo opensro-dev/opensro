@@ -169,7 +169,13 @@ import { ACADEMY_DETAIL_MAX_LENGTH, ACADEMY_OPEN_LEVEL } from "@/engine/foundati
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
-import { drawShopDialog, drawTransportSale, shopDialogBox, type ShopDialogPaint } from "./hud/shop-dialog";
+import {
+	draggedShopDialog,
+	drawShopDialog,
+	drawTransportSale,
+	type ShopDialogPaint,
+	shopQuote
+} from "./hud/shop-dialog";
 import { drawShopWindow } from "./hud/shop-window";
 import { drawMallSilkPage } from "./hud/mall-silk-page";
 import {
@@ -236,7 +242,6 @@ import {
 	merchantDropRefusal,
 	MERCHANT_NOTICE_CATEGORY,
 	merchantCommand,
-	merchantQuote,
 	merchantSaleQuantity,
 	merchantPage,
 	type MerchantSelection
@@ -4364,6 +4369,23 @@ export function createUi( ports: UiPorts ) {
 	}
 	/*
 	================
+	shopQuestion
+
+	The shop box's question for a count; undefined while no shop is open.
+	================
+	*/
+	function shopQuestion( count = shopQuantity ) {
+		const game = view?.gameplay;
+		return game?.shop && {
+			game,
+			shop: game.shop,
+			choice: shopChoice,
+			count,
+			position: shopPosition
+		};
+	}
+	/*
+	================
 	beginShopDialog
 	================
 	*/
@@ -4373,10 +4395,9 @@ export function createUi( ports: UiPorts ) {
 		shopDialog = !!choice;
 		shopPosition = null;
 		composing = false;
-		const game = view?.gameplay,
-			quote = merchantQuote( choice, game?.shop, merchantRows( game ), quantity, game?.progression?.gold );
-		if ( quote?.quantityMode === "editable" ) focusAndSelect( "shop-quantity", 0, quantity.length );
-		else {
+		if ( shopQuote( shopQuestion() )?.quantityMode === "editable" ) {
+			focusAndSelect( "shop-quantity", 0, quantity.length );
+		} else {
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
 		}
@@ -7382,13 +7403,7 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "shop-cancel" ) closeShopDialog();
 		else if ( id === "shop-quantity-up" || id === "shop-quantity-down" ) {
-			const q = merchantQuote(
-				shopChoice,
-				view.gameplay?.shop,
-				merchantRows( view.gameplay ),
-				shopQuantity,
-				view.gameplay?.progression?.gold
-			);
+			const q = shopQuote( shopQuestion() );
 			if ( q ) {
 				shopQuantity = String(
 					Math.max( 1, Math.min( q.maximum, Number( shopQuantity ) + (id === "shop-quantity-up" ? 1 : -1) ) )
@@ -9060,21 +9075,15 @@ export function createUi( ports: UiPorts ) {
 			if ( (shopDialog && panel === "Shop") && accepts( "shop-" ) ) {
 				if (
 					event.kind === "edit" && event.id === "shop-quantity" &&
-					merchantQuote(
-							shopChoice,
-							view?.gameplay?.shop,
-							merchantRows( view?.gameplay ),
-							shopQuantity,
-							view?.gameplay?.progression?.gold
-						)?.quantityMode !== "editable"
+					shopQuote( shopQuestion() )?.quantityMode !== "editable"
 				) return;
 				if ( (event.kind === "edit" || event.kind === "focus") && event.id === "shop-quantity" ) {
 					caretVisible = true;
 					caretDue = 0;
 				}
-				if ( event.kind === "drag" && event.id === "shop-dialog-drag" && view ) {
-					const box = shopDialogBox( view, shopChoice?.kind === "buy", shopPosition );
-					shopPosition = [ box.frame[0] + event.dx, box.frame[1] + event.dy ];
+				const asked = shopQuestion();
+				if ( event.kind === "drag" && event.id === "shop-dialog-drag" && view && asked ) {
+					shopPosition = draggedShopDialog( view, asked, event.dx, event.dy );
 					dirty = true;
 					return;
 				}
@@ -11225,14 +11234,7 @@ export function createUi( ports: UiPorts ) {
 					// The slider's position is the ratio plus 20 (664C00).
 					fortressTaxHud.slide( Number( event.value ) + FORTRESS_TAX_MIN );
 				} else if ( event.id === "shop-quantity" ) {
-					const game = view?.gameplay;
-					const quote = merchantQuote(
-						shopChoice,
-						game?.shop,
-						merchantRows( game ),
-						event.value,
-						game?.progression?.gold
-					);
+					const quote = shopQuote( shopQuestion( event.value ) );
 					// 6C0540 installs the offer limit; 521A85..521AD1 replaces an
 					// oversized numeric draft with that limit before notifying the
 					// dialog. Keep the displayed amount and the submitted quote equal.
@@ -17358,20 +17360,16 @@ Only the original modal policy retires controls outside the question.
 				} );
 			}
 			const dialogWindows = worldVisible && hud.data()?.windows;
-			if ( dialogWindows && shopDialog && panel === "Shop" && game?.shop ) {
-				const { shop } = game;
+			const shopAsked = shopQuestion();
+			if ( dialogWindows && shopDialog && panel === "Shop" && shopAsked ) {
 				controls = frameDraw.modalWindow( drawFrame, panel, () => {
 					drawShopDialog( drawFrame, winDraw, {
 						windows: dialogWindows,
 						// Port-only, not native (v1.696 interface, #5118): use the later price row.
 						priceRow: () =>
 							v1696Resources.window( "ifitemmallconfirmslot" ) ?? dialogWindows.ifitemmallconfirmslot!,
-						game,
-						shop,
-						choice: shopChoice,
-						count: shopQuantity,
+						...shopAsked,
 						cursor: { focused: focus === "shop-quantity", selection, caretVisible },
-						position: shopPosition,
 						iconPath
 					} );
 				} );
