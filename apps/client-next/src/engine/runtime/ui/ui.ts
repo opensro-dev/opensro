@@ -276,6 +276,7 @@ import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/st
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
+import { drawReverseReturnWindows } from "./hud/reverse-return-windows";
 import { drawUnionPage } from "./hud/community-union-page";
 import { drawWarPage } from "./hud/community-war-page";
 import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
@@ -505,17 +506,14 @@ import { createFortressBlessingHud } from "./hud/fortress-blessing-hud";
 import { fortressBlessingLabel } from "@/engine/foundation/ui/fortress-copy";
 import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
-import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
-import { fortressAideHolder, fortressMarkerAt, fortressZoneTooltip } from "@/engine/foundation/ui/world-map-fortress";
+import { createFortressMapHud } from "./hud/fortress-map-hud";
+import { drawFortressMap, type FortressMapPaint } from "./hud/fortress-map-window";
 import {
 	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,
 	FORTRESS_STRUCTURE_REPAIR,
 	FORTRESS_STRUCTURE_UPGRADE,
 	fortressMapButtons,
-	fortressMapPageFor,
-	fortressMapStatus,
-	fortressMarker,
 	fortressNeedsTowerType,
 	fortressTowerTypes
 } from "@/engine/foundation/gameplay/fortress-map";
@@ -646,11 +644,7 @@ import { createGuildManagerHud, GUILD_FIELD_MAX_LENGTH } from "./hud/guild-manag
 import { createGuildNoticeHud } from "./hud/guild-notice-hud";
 import { createMagicOptionHud, MAGIC_OPTION_LIST_ROWS } from "./hud/magic-option-hud";
 import { drawMagicOptionWindow } from "./hud/magic-option-window";
-import {
-	premiumCommand,
-	REVERSE_RETURN_LAST_DEATH,
-	REVERSE_RETURN_LAST_RECALL
-} from "@/engine/foundation/gameplay/count-job";
+import { premiumCommand } from "@/engine/foundation/gameplay/count-job";
 import { partyChatCommand, partyChatOrder } from "@/engine/foundation/gameplay/party-chat-command";
 import { tradeChatCommand, tradeChatOrder } from "@/engine/foundation/gameplay/trade-chat-command";
 import { cosChatCommand, cosChatStance, type CosChatCommand } from "@/engine/foundation/gameplay/cos-chat-command";
@@ -897,7 +891,7 @@ import type { systemMessageLayout } from "@/engine/foundation/ui/system-message-
 import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import type { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
-import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
+import { worldMapImagePaths } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
@@ -976,7 +970,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { AuthoredFormPaint, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
+import type { AuthoredFormPaint, MessageBoxPaint, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -999,7 +993,6 @@ import {
 	GUILD_MESSAGE_SECOND_TOP,
 	reverseReturnLayout,
 	proposalLayout,
-	reverseReturnButton,
 	MESSAGE_FRAME,
 	MESSAGE_TILE,
 	PARTY_OPTION
@@ -1215,13 +1208,6 @@ const FORTRESS_DUNGEON_PANEL = "Cave of Discipline";
 const FORTRESS_INTRO_PANEL = "Fortress Introduction";
 const FORTRESS_INTRO_TEXT = "fortress-intro-text";
 const FORTRESS_MAP_PANEL = "Fortress map";
-// 65E660: the fortress map's page view, inset (3, 2) in its frame control.
-const FORTRESS_MAP_VIEW = [ 3, 2, 0x260, 0x182 ] as const;
-// GDR_FORTRESS_MAP_SPECIAL_STA_STR (0x3C), the structure's feature text.
-const FORTRESS_MAP_FEATURE_ID = 0x3c;
-// 65DC6A: the feature text's extra pixels between lines (CGFontTexture +0x30,
-// which 7824F0 adds to the font height at every wrapped or "\n" line).
-const FORTRESS_MAP_FEATURE_LINE_GAP = 8;
 // 64F3B0: each type popup row past the second adds 0x1E pixels.
 const FORTRESS_TYPE_ROW = 0x1e;
 const FORTRESS_TAX_AMOUNT = "fortress-tax-amount";
@@ -1433,12 +1419,14 @@ type WindowPaints =
 	& PartyPaint
 	& AutoPotionPaint
 	& FortressProductionPaint
+	& FortressMapPaint
 	& AlchemyPaint
 	& QuestDetailsPaint
 	& SkillsPaint
 	& OptionPaint
 	& MapWindowPaint
 	& ItemCellPaint
+	& MessageBoxPaint
 	& WindowOpsPaint;
 
 /*
@@ -2672,6 +2660,7 @@ export function createUi( ports: UiPorts ) {
 		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
 		authoredButton: ( frame, spec ) => frameDraw.authoredButton( frame, spec ),
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
+		messageChrome: ( frame, box, caption ) => frameDraw.messageChrome( frame, box, caption ),
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
 		nativeSpin: ( frame, spec ) => frameDraw.nativeSpin( frame, spec ),
 		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec ),
@@ -14930,229 +14919,16 @@ Only the original modal policy retires controls outside the question.
 					}
 					endWindow( admission, "title-window" );
 				}
-				// The bag scroll's box (561D50 opens type 0x21 at 562251) and
-				// 6AD990's type 0x24 box are one box: 52F460 runs 53259C for both,
-				// the reverse return's two points and Cancel.
-				const reverseBox = game?.reverseReturnChoice ?
-					{ prefix: "premium-reverse:", cancel: "premium-reverse-cancel" } :
-					reverseScrollHud.active() ?
-					{ prefix: "reverse-scroll:", cancel: "reverse-scroll-cancel" } :
-					null;
-				if ( reverseBox ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					// Port-only: the scroll's box grows a map row when it is offered.
-					const mapRow = reverseScrollHud.active() && reverseMapOffered();
-					// Later-native (#3903): the scroll's box grows the user row,
-					// and the party row only while another member exists
-					// (#4391: the v1.696 party window's show is state-gated,
-					// sub_E11F40, so an empty member window is never offered;
-					// the premium box keeps its two).
-					const userRow = reverseScrollHud.active(),
-						partyRow = userRow && reverseScrollHud.partyOffered( game );
-					const laterRows = (userRow ? 1 : 0) + (partyRow ? 1 : 0);
-					const admission = beginWindow(),
-						box = reverseReturnLayout( w, h, 2 + (mapRow ? 1 : 0) + laterRows );
-					if ( !flexible ) blocks.push( full );
-					// 53259C titles the box UIIT_STT_CONFIRM_BOX; 532611 puts the
-					// question in id 1.
-					frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_REVERSE_PORTAL" ),
-							box.question,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					let pointRow = 0;
-					authoredLabeledButton(
-						reverseReturnButton( box.points[pointRow++]! ),
-						0,
-						0,
-						reverseBox.prefix + REVERSE_RETURN_LAST_RECALL,
-						hudCopy( "UIIT_MSG_ITEM_USE_REVERSE_PORTAL_RETRUN_TO_LAST_RETURN" )
-					);
-					authoredLabeledButton(
-						reverseReturnButton( box.points[pointRow++]! ),
-						0,
-						0,
-						reverseBox.prefix + REVERSE_RETURN_LAST_DEATH,
-						hudCopy( "UIIT_MSG_ITEM_USE_REVERSE_PORTAL_RETRUN_TO_LAST_DEATH" )
-					);
-					if ( mapRow ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[pointRow++]! ),
-							0,
-							0,
-							"reverse-scroll-map",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_TO_APPOINT_CHANGE" )
-						);
-					}
-					if ( partyRow ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[pointRow++]! ),
-							0,
-							0,
-							"reverse-scroll-party",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_PARTY_MOVE" )
-						);
-					}
-					if ( userRow ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[pointRow++]! ),
-							0,
-							0,
-							"reverse-scroll-user",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT" )
-						);
-					}
-					// 5327AE captions id 201 UIO_COMMON_CTL_CANCEL; the port's text
-					// tables carry its English twin, UIIT_CTL_CANCEL ("Cancel").
-					authoredLabeledButton(
-						reverseReturnButton( box.refuse ),
-						0,
-						0,
-						reverseBox.cancel,
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "premium-reverse-return" );
-				}
-				// Later-native (#3903): the party window the box's party row
-				// opens (v1.696 CNIFReversePortalParty, 0x2ca): one button
-				// per member but the player; the member is the answer.
-				if ( reverseScrollHud.party() ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					const members = (game?.social?.members ?? []).filter( member => member.id !== game?.localGid );
-					// Port-only, not native (v1.696 interface, #5118): the
-					// later party move window, ui_return.2dt (loaded by
-					// 0x809760, string ref 0x809787), centred and modal as
-					// the v1.150 posture is.
-					const later = interfaceSkin.v1696() ? v1696Resources.resUiWindow( "ui_return" ) : null;
-					if ( later ) {
-						const admission = beginWindow(), [, , width, height] = later.root.rect;
-						const x = Math.max( 0, Math.floor( (w - width) / 2 ) ),
-							y = Math.max( 0, Math.floor( (h - height) / 2 ) );
-						if ( !flexible ) blocks.push( full );
-						reversePartyV1696.view( later ).draw( drawFrame, {
-							x,
-							y,
-							copy: ( key: string ) => interfaceSkin.text( key, hudCopy( key ) ),
-							rows: members.map( member => ({
-								gid: member.id,
-								name: member.name,
-								// The zone name the party matching window derives:
-								// the regioncode's zone text by sector key.
-								region: hudData?.zones[(hudData?.regionCodes[String( member.region )] ?? "") + "_01"] ??
-									"",
-								leader: member.id === game?.social?.leader
-							}) )
-						} );
-						endWindow( admission, "reverse-party" );
-					} else {
-						const admission = beginWindow(),
-							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
-						if ( !flexible ) blocks.push( full );
-						frameDraw.messageChrome(
-							drawFrame,
-							box,
-							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" )
-						);
-						members.forEach( ( member, index ) => {
-							authoredLabeledButton(
-								reverseReturnButton( box.points[index]! ),
-								0,
-								0,
-								"reverse-party:" + member.id,
-								member.name
-							);
-						} );
-						authoredLabeledButton(
-							reverseReturnButton( box.refuse ),
-							0,
-							0,
-							"reverse-window-close",
-							hudCopy( "UIIT_CTL_CANCEL" )
-						);
-						endWindow( admission, "reverse-party" );
-					}
-				}
-				// Later-native (#3903): the user settings window the box's
-				// user row opens (v1.696 CNIFReversePortalUserSave, 0x2cb).
-				// The later client splits enroll and move into their own
-				// windows; this one panel carries both buttons, the
-				// overwrite question and the no-location line.
-				if ( reverseScrollHud.user() ) {
-					if ( !flexible ) controls = drawFrame.controls = [];
-					const saved = game?.reverseUserPoint;
-					const admission = beginWindow(), box = reverseReturnLayout( w, h, 2 );
-					if ( !flexible ) blocks.push( full );
-					frameDraw.messageChrome(
-						drawFrame,
-						box,
-						hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" )
-					);
-					if ( reverseScrollHud.confirmEnroll() ) {
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_RE_CHECK" ),
-								box.question,
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-					} else {
-						const intro = hudCopy(
-							"UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_INTRODUCTION"
-						).split( "\n" );
-						intro.forEach( ( line, index ) => {
-							quads.push(
-								...text.quads(
-									line,
-									[ box.question[0], box.question[1] - 6 + index * 16, box.question[2], 16 ],
-									full,
-									white,
-									{ hAlign: 1, vAlign: 0 }
-								)
-							);
-						} );
-					}
-					authoredLabeledButton(
-						reverseReturnButton( box.points[0]! ),
-						0,
-						0,
-						"reverse-user-enroll",
-						hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT_BUTTON" )
-					);
-					if ( saved ) {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[1]! ),
-							0,
-							0,
-							"reverse-user-move",
-							hudCopy( "UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_MOVE" )
-						);
-					} else {
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_INTRODUCTION_1" ),
-								box.points[1]!,
-								full,
-								white,
-								{ hAlign: 1, vAlign: 0 }
-							)
-						);
-					}
-					authoredLabeledButton(
-						reverseReturnButton( box.refuse ),
-						0,
-						0,
-						"reverse-window-close",
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "reverse-user" );
-				}
+				controls = drawReverseReturnWindows( drawFrame, winDraw, {
+					hud: reverseScrollHud,
+					game,
+					mapOffered: reverseMapOffered(),
+					later: reverseScrollHud.party() && interfaceSkin.v1696() ?
+						v1696Resources.resUiWindow( "ui_return" ) :
+						null,
+					laterParty: reversePartyV1696,
+					laterCopy: key => interfaceSkin.text( key, hudCopy( key ) )
+				} );
 				if ( fellowLoadoutHud.modal( game ) ) {
 					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
@@ -15660,193 +15436,15 @@ Only the original modal policy retires controls outside the question.
 						commander: fortressStaffView().commander
 					} );
 				}
-				if (
-					panel === FORTRESS_MAP_PANEL && fortressMapHud.npc() !== null && hudData?.windows.iffortressmap &&
-					hudData.root.GDR_FORTRESS_MAP
-				) {
-					// CIFFortressMap: OnCreate 65E330 lays it out, 65D970 fills the panel.
-					const admission = beginWindow(), root = hudData.root.GDR_FORTRESS_MAP;
-					const layout = hudData.windows.iffortressmap, catalog = hudData.fortressMap;
-					const node = ( id: number ) => Object.values( layout ).find( row => row.id === id );
-					const [px, py] = windowOrigin( FORTRESS_MAP_PANEL, [
-						Math.max( 0, (w - root.rect[2]) / 2 ),
-						Math.max( 0, (h - root.rect[3]) / 2 ),
-						root.rect[2],
-						root.rect[3]
-					] );
-					nativeFrame( root, px, py, hudCopy( root.text ), "fortress-map-close" );
-					const records = view?.gameplay?.fortress?.zones ?? [];
-					const frameNode = node( 100 ), pose = view?.gameplay?.pose;
-					const page = catalog ? fortressMapPageFor( catalog, records ) : undefined;
-					if ( frameNode && catalog && page && pose ) {
-						// CIFFortressMapFrame is a CIFWorldMap on the fortress page.
-						const r = authoredRect( frameNode, px, py );
-						const clip: UiRect = [
-							r[0] + FORTRESS_MAP_VIEW[0],
-							r[1] + FORTRESS_MAP_VIEW[1],
-							FORTRESS_MAP_VIEW[2],
-							FORTRESS_MAP_VIEW[3]
-						];
-						// The page and its markers stream in like item icons (content, not
-						// chrome): a missing one never withholds the window.
-						const drawnMap = paths.length;
-						const mapLayout = fortressMapLayout( page ), center = fortressMapHud.anchor( pose );
-						const frame = worldMapFrame( page.id, clip, fortressMapHud.pan(), center, mapLayout );
-						fortressMapHud.clampPan( [ frame.px - frame.cx, frame.py - frame.cy ] );
-						for (
-							const quad of worldMapQuads( pose, page.id, clip, fortressMapHud.pan(), center, mapLayout )
-						) {
-							if ( quad.texture ) paths.push( quad.texture );
-							quads.push( quad );
-						}
-						controls.push( {
-							id: "fortress-map-pan",
-							label: hudCopy( root.text ),
-							kind: "region",
-							draggable: true,
-							rect: clip
-						} );
-						// 57BE10 then 57C6D0: the markers, then the selected one again.
-						const selected = fortressMapHud.zone();
-						// CIFWorldMap_OnMouseMessage (client 57FDDB): a hovered marker's tooltip,
-						// with both flags under the battle aide's guild match (client 65ED4F).
-						const holder = fortressAideHolder(
-							catalog,
-							view?.gameplay?.fortress,
-							page.id,
-							view?.gameplay?.social?.guild?.name ?? ""
-						);
-						const viewer = {
-							holder,
-							upgrade: holder,
-							guild: view?.gameplay?.social?.guild?.name ?? "",
-							feature: ( skill: number ) => {
-								const row = hudData.tooltipSkills.get( skill );
-								return row && { name: row.nameSymbol, text: row.tooltipDescriptionSymbol };
-							}
-						};
-						let highlight: { image: string; rect: UiRect; } | null = null;
-						for ( const zone of catalog.zones ) {
-							if ( zone.world !== page.world ) continue;
-							const marker = fortressMarker( catalog, zone, records.find( row => row.zone === zone.id ) );
-							if ( !marker ) continue;
-							const [mx, my] = fortressMarkerAt( zone, frame ), half = marker.size / 2;
-							const box: UiRect = [
-								Math.trunc( mx - half ),
-								Math.trunc( my - half ),
-								marker.size,
-								marker.size
-							];
-							image( box, marker.image, white, [ 0, 0, 1, 1 ], clip );
-							if ( zone.id === selected ) highlight = { image: marker.image, rect: box };
-							const x0 = Math.max( box[0], clip[0] ), y0 = Math.max( box[1], clip[1] );
-							const x1 = Math.min( box[0] + box[2], clip[0] + clip[2] ),
-								y1 = Math.min( box[1] + box[3], clip[1] + clip[3] );
-							if ( x1 > x0 && y1 > y0 ) {
-								const record = records.find( row => row.zone === zone.id );
-								const lines = fortressZoneTooltip( catalog, zone, record, viewer, hudCopy );
-								controls.push( {
-									id: "fortress-map-zone:" + zone.id,
-									label: zone.codeName,
-									kind: "button",
-									rect: [ x0, y0, x1 - x0, y1 - y0 ],
-									...lines && { helpText: lines.join( "\n" ) }
-								} );
-							}
-						}
-						if ( highlight ) image( highlight.rect, highlight.image, white, [ 0, 0, 1, 1 ], clip );
-						for ( const content of paths.slice( drawnMap ) ) contentImages.add( content );
-						paths.push( ...PARTS.map( part => nativeImageFile( frameNode.texture + part ) ) );
-						quads.push(
-							...frameRing(
-								r,
-								frameParts().map( part => nativeImageFile( frameNode.texture + part ) ),
-								PARTS.map( part => resources.size( nativeImageFile( frameNode.texture + part ) ) ),
-								full
-							)
-						);
-					}
-					// The panel's values, buttons and feature row are drawn below.
-					nativePage( layout, px, py, [ 50, 52, 54, 56, 58, 59, 60, 61, 62, 63, 100 ] );
-					const selection = fortressMapSelection();
-					const status = selection ? fortressMapStatus( selection.catalog, selection.record ) : null;
-					const skill = status?.feature ? hudData.tooltipSkills.get( status.feature ) : undefined;
-					const feature = skill ? hudCopy( skill.nameSymbol ) : "";
-					for (
-						const [id, value] of [
-							[
-								50,
-								status ?
-									hudCopy( status.name ) +
-									(status.topRank ? hudCopy( "UIIT_STT_FORT_BATTLEAIDE_UPGRADE_MAX" ) : "") :
-									""
-							],
-							[ 52, status?.state ? hudCopy( status.state ) : "" ],
-							[ 54, status ? fortressWarFormat( hudCopy( "UIIT_STT_RANK" ), [ status.rank ] ) : "" ],
-							[ 56, status ? String( status.defence ) : "" ],
-							[ 58, status ? status.hp + "/" + status.maxHp : "" ]
-						] as const
-					) {
-						const line = node( id );
-						if ( line ) authoredText( line, px, py, value );
-					}
-					// 65DC50 wraps the feature static at its own bounds width
-					// (CGFontTexture_SetWrapWidth), its lines down from its top,
-					// each a font height plus the line gap 65DC6A sets.
-					const featureNode = node( FORTRESS_MAP_FEATURE_ID );
-					if ( featureNode && feature ) {
-						const box = authoredClientRect( featureNode, px, py ),
-							pitch = text.extentHeight( featureNode.fontIndex ?? 0 ) + FORTRESS_MAP_FEATURE_LINE_GAP;
-						textLines( feature, box[2], value => text.run( value, 0, featureNode.fontIndex ).width )
-							.forEach(
-								( line, index ) =>
-									quads.push(
-										...text.quads(
-											line,
-											[ box[0], box[1] + index * pitch, box[2], pitch ],
-											full,
-											featureNode.color,
-											{
-												fontIndex: featureNode.fontIndex,
-												hAlign: featureNode.hAlign,
-												vAlign: 0
-											}
-										)
-									)
-							);
-					}
-					// 65D970 hides the feature row when the structure has none.
-					const caption = node( 59 );
-					if ( caption && (!status || feature) ) authoredText( caption, px, py, hudCopy( caption.text ) );
-					const buttons = selection ?
-						fortressMapButtons(
-							selection.catalog,
-							selection.zone,
-							selection.record,
-							fortressStaffView().member?.role ?? 0
-						) :
-						{ construct: false, repair: false, upgrade: false };
-					const asking = fortressMapHud.question() !== null || fortressMapHud.popup() !== null;
-					for (
-						const [id, control, enabled] of [
-							[ 61, "fortress-map-construct", buttons.construct ],
-							[ 62, "fortress-map-repair", buttons.repair ],
-							[ 63, "fortress-map-upgrade", buttons.upgrade ]
-						] as const
-					) {
-						const button = node( id );
-						if ( button ) {
-							authoredLabeledButton(
-								button,
-								px,
-								py,
-								control,
-								hudCopy( button.text ),
-								!enabled || asking
-							);
-						}
-					}
-					endWindow( admission, "service:" + FORTRESS_MAP_PANEL );
+				const fortressPage = hudData?.windows.iffortressmap;
+				if ( panel === FORTRESS_MAP_PANEL && fortressMapHud.npc() !== null && fortressPage ) {
+					drawFortressMap( drawFrame, winDraw, {
+						panel,
+						hud: fortressMapHud,
+						game: view?.gameplay,
+						selection: fortressMapSelection(),
+						role: fortressStaffView().member?.role ?? 0
+					}, fortressPage );
 				}
 				const fortressWar = panel === FORTRESS_WAR_PANEL ? fortressWarView() : null;
 				if ( fortressWar ) {
