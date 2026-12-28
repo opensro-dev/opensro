@@ -89,3 +89,30 @@ func TestEveryQuestNpcIsAPublishedCharacter(t *testing.T) {
 		t.Errorf("%s (named by %v) is no published character", code, missing[code])
 	}
 }
+
+/*
+================
+TestEveryArabiaTargetIsAPublishedCharacter
+
+A hunt or collect naming a misspelt monster can never be finished, and
+nothing refuses it at boot. Only a kind the spec itself requires
+(RequiresMonster) may be missing from the release.
+================
+*/
+func TestEveryArabiaTargetIsAPublishedCharacter(t *testing.T) {
+	known := publishedCharacters(t)
+	for _, spec := range arabiaQuestSpecs {
+		targets := append([]string(nil), spec.KillMonsterCodenames...)
+		for _, mission := range spec.Objectives {
+			targets = append(targets, mission.KillMonsterCodenames...)
+		}
+		if spec.MonsterDrop != nil {
+			targets = append(targets, spec.MonsterDrop.MonsterCodenames...)
+		}
+		for _, code := range targets {
+			if !known[code] && code != spec.RequiresMonster {
+				t.Errorf("%s hunts %s, no published character", spec.Codename, code)
+			}
+		}
+	}
+}
