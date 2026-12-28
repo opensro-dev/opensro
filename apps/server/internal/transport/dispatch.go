@@ -45,7 +45,7 @@ func (h *Hub) dispatch(s *Session, f Frame) {
 	// costs one token, so a flooding client is shed HERE — before the
 	// evicted check's per-frame log line and before any handler burns CPU.
 	// The frame is dropped, never the session.
-	if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+	if !s.admitFrame(f) {
 		return
 	}
 

@@ -31,6 +31,9 @@ import (
 
 const cosPickupApproachTimeoutMs = 9000
 
+// cosRefusalBagFull is the refusal cause of a pickup into a full pet bag.
+const cosRefusalBagFull = "grant-fault/inventoryFull"
+
 /*
 ================
 cosGroundAttempt
@@ -598,12 +601,17 @@ Whether a refusal cause is ordinary play rather than a fault. A drop
 another client took first (not-found) and one still reserved for its
 owner (reserved) are the steady state of any busy spot (#2298: 1,318
 of 1,335 refusals in the live read), and so are trade goods the
-client's pet proposes (trade-goods, #6276); the rest name a broken
-grant or container.
+client's pet proposes (trade-goods, #6276) and a drop that finds the
+pet's bag full (cosRefusalBagFull: the client then leaves items alone
+until the bag changes); the rest name a broken grant or container.
 ================
 */
 func cosRefusalExpected(cause string) bool {
-	return cause == "not-found" || cause == "reserved" || cause == "trade-goods"
+	switch cause {
+	case "not-found", "reserved", "trade-goods", cosRefusalBagFull:
+		return true
+	}
+	return false
 }
 
 /*

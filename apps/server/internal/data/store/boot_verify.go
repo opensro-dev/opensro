@@ -159,7 +159,10 @@ func (s *Store) startBootVerifier() {
 		// The whole-file probe holds one read snapshot for its length:
 		// the writer is never blocked, and the WAL cannot start over
 		// until it ends, which the checkpointer's ceiling absorbs.
-		if err := quickCheck(ctx, db); err != nil {
+		checking := checkpoints.noteOwnRead("the boot check")
+		err = quickCheck(ctx, db)
+		checking()
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
@@ -171,7 +174,10 @@ func (s *Store) startBootVerifier() {
 		checked := time.Since(started)
 		checkpoints.betweenBootReads(ctx)
 		copyStarted := time.Now()
-		if err := refreshSpare(ctx, db, bakPath); err != nil {
+		copying := checkpoints.noteOwnRead("the boot's spare copy")
+		err = refreshSpare(ctx, db, bakPath)
+		copying()
+		if err != nil {
 			if ctx.Err() == nil {
 				log.Warnf("store: refreshing %s failed: %v", DBBakFileName, err)
 			}
