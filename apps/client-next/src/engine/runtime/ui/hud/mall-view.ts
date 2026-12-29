@@ -5,25 +5,23 @@ mall-view.ts - what the Item Mall's windows read
 
 The phone window, the later client's window and the dialogs show the same
 mall. Here stand the shape of what its owner (item-mall.ts) says it shows,
-what the windows ask of that owner, and the message box they share.
+what the windows ask of that owner, and the edge of the message box they
+share.
 
 ===========================================================================
 */
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { MallOffer, MallState, MallTab } from "@/engine/contracts/item-mall";
 import type { UiRect } from "@/engine/contracts/ui";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import type { MallCategoryList } from "@/engine/foundation/ui/item-mall-layout";
-import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import { MESSAGE_FRAME, MESSAGE_TILE } from "@/engine/foundation/ui/party-proposal";
+import { MESSAGE_FRAME } from "@/engine/foundation/ui/party-proposal";
 import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudItemSlotContext } from "./hud-view";
 import type { createMallDoll } from "./mall-doll";
 
-const TILE = nativeImage( MESSAGE_TILE );
 // The message box's edge, a picture for each part.
-export const MESSAGE_RING = frameParts().map( part => nativeImage( MESSAGE_FRAME + part + ".ddj" ) );
+export const MESSAGE_RING = nativeFrameParts( MESSAGE_FRAME );
 
 /*
 ================
@@ -90,15 +88,6 @@ export interface MallView {
 	readonly doll: ReturnType<typeof createMallDoll>;
 	readonly itemSlots: HudItemSlotContext;
 	readonly modal: boolean;
-}
-
-/*
-================
-drawMessageTile
-================
-*/
-export function drawMessageTile( { quads, resources, full }: UiAuthoredFrame, r: UiRect ) {
-	quads.push( ...normalTile( r, TILE, resources.size( TILE ), full ) );
 }
 
 /*

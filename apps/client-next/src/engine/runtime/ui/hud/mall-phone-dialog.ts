@@ -15,7 +15,8 @@ import { mallTitle } from "@/engine/foundation/ui/commerce-tooltip";
 import { mallCurrencyRows, mallPurchaseOutcomeText, mallQuestionLayout } from "@/engine/foundation/ui/item-mall-layout";
 import { partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
 import { GAP, halves, MARGIN, type PhoneMallPage, type PhoneMallPen, TOUCH } from "./mall-phone-pen";
-import { drawMessageRing, drawMessageTile, type MallShown } from "./mall-view";
+import { drawMessageRing, type MallShown } from "./mall-view";
+import { drawMessageTile } from "./item-box";
 
 // The box: below the balances, its first line this far in.
 const BOX_TOP = 80, TITLE_Y = 88, LINE_HEIGHT = 32;

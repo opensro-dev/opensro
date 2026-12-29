@@ -1902,6 +1902,20 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/mall-classic-shop.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/mall-classic-shop.ts",
+			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
+			"functions": [
+				"wearEnabled"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/stall-boxes.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
