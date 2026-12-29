@@ -158,6 +158,7 @@
 		"party-join-progress.test.mjs",
 		"party-matching-ui.test.mjs",
 		"party-message-text.test.mjs",
+		"party-settings-launcher.test.mjs",
 		"party-summon-v1696.test.mjs",
 		"penguin-blizzard.test.mjs",
 		"penguin-effects.test.mjs",

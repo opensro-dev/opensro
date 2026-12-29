@@ -20,6 +20,9 @@ import { drawPartyPage, drawPartyPortrait, type PartyPaint } from "./party-windo
 import type { createPartySettingsHud } from "./party-settings-hud";
 import type { PartyWindowInput } from "./party-window-v1696";
 
+// The Party window's own Set button: its id shares the box's prefix, but the box covers it.
+const SETTINGS_LAUNCHER = "party-settings";
+
 type PartyWindowOwner = {
 	draw( frame: UiAuthoredFrame, input: PartyWindowInput ): UiRect;
 };
@@ -131,7 +134,7 @@ export function drawPartyWindowStep( view: PartyWindowStepView ) {
 	view.endWindow( admission );
 	if ( draft !== null && !view.flexible ) {
 		// In place: ui.ts holds the same array.
-		const kept = frame.controls.filter( c => c.id.startsWith( "party-setting" ) );
+		const kept = frame.controls.filter( c => c.id.startsWith( "party-setting" ) && c.id !== SETTINGS_LAUNCHER );
 		frame.controls.splice( 0, frame.controls.length, ...kept );
 		frame.blocks.push( frame.full );
 	}
