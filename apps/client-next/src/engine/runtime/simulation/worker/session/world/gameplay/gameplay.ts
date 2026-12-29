@@ -6425,6 +6425,7 @@ Packet handling must not depend on which HUD panel is currently open.
 			const answer = coatingAnswer ? null : skillPressAnswer( frame, localGid );
 			if ( answer ) skillPress.answered( now );
 			// A local cast opened or a press was refused: no run-up waits.
+			if ( (answer || coatingAnswer) && frame.opcode === SKILL_CAST_RESULT_OPCODE ) skillPress.started();
 			if ( answer && frame.opcode === SKILL_CAST_RESULT_OPCODE && skillPress.approachEnded() ) dirty = true;
 			if ( frame.opcode === ACTION_STATE_OPCODE && frame.payload.length >= 2 ) {
 				if ( skillPress.commandCount( frame.payload[0]!, frame.payload[1]!, now ) ) dirty = true;
@@ -6668,6 +6669,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( actionSession.receive( frame ) ) {
+					if ( actionSession.released() ) clearCastLockedMacroSwaps();
 					if ( macroDotFlight ) observeMacroDotFlight( frame );
 					pickup.receive( frame );
 					// B2CD releases the action queue, not a movement prediction. The
@@ -8081,6 +8083,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					target = targeting.receive( frame.opcode, frame.payload ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
 				if ( fight && frame.opcode === MACRO_EFFECT_ATTACH_OPCODE ) observeMacroCoatingEffect();
+				if ( fight && macroSwapRetries.size && closesOwnCast( frame ) ) clearCastLockedMacroSwaps();
 				const sources = combat.takeLocalDamageSources();
 				if ( sources.length && live && sroMacroEnabled ) {
 					const settings = sroMacro.view();
@@ -8099,6 +8102,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					macroSwapPending = undefined;
 					// 0x34: equipment is locked by an in-flight server action.
 					if ( frame.payload[0] === 2 && frame.payload[1] === 0x34 ) {
+						stopAttackForSwap();
 						const retries = macroSwapRetries.get( entry ) ?? 0;
 						if ( retries < 3 ) {
 							macroSwapRetries.set( entry, retries + 1 );
@@ -9566,6 +9570,51 @@ as fast as the answers came back.
 	}
 	/*
 ================
+stopAttackForSwap
+
+A repeating basic attack keeps opening swings, and each one locks the hands,
+so a due weapon swap stops it. Only that attack: a pickup, a pressed skill
+that has not started and a command queued behind the front one were asked
+for, and a cancel would drop them for good. The swap waits for those.
+================
+	*/
+	function stopAttackForSwap() {
+		if ( actionSession.released() || pickup.pending() || skillPress.queued() || skillPress.starting() ) return;
+		// Without clearQueue a second held command keeps the cancel back.
+		cancelActionForMovement();
+	}
+	/*
+================
+clearCastLockedMacroSwaps
+
+A 0x34 refusal is a temporary server cast lock, not a permanent loadout
+failure. Once the action session releases or the player's own cast closes,
+any swap parked after exhausting its 0x34 retries may try again.
+================
+	*/
+	function clearCastLockedMacroSwaps() {
+		if ( !macroSwapRetries.size ) return;
+		for ( const entry of macroSwapRetries.keys() ) macroSwapWaits.delete( entry );
+		macroSwapRetries.clear();
+	}
+	/*
+================
+closesOwnCast
+
+The server broadcasts every nearby caster's close. Only the player's own cast
+holds the hands, so in a crowd the others must not renew the retries. A
+closed cast stays in the combat state until its next step.
+================
+	*/
+	function closesOwnCast( frame: WireFrame ): boolean {
+		const p = frame.payload;
+		if ( frame.opcode !== MACRO_CAST_PHASE_OPCODE || p[0] !== MACRO_CAST_CLOSE ) return false;
+		if ( p.length !== MACRO_CAST_CLOSE_BYTES ) return false;
+		const token = viewOf( p ).getUint32( MACRO_CAST_CLOSE_TOKEN_OFFSET, true );
+		return combat.state().casts.some( cast => cast.token === token && cast.caster === localGid );
+	}
+	/*
+================
 checkMacroSkill
 
 Port-only, not native (#3907): one tick of the SRO Macro's auto-skill
@@ -9626,7 +9675,10 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 				const worn = inventory.state().inventory;
 				const restore = macroSkillLoadout( settings, "attack", worn )?.[0];
 				if ( restore ) {
-					if ( ownCasts.length > 0 || !actionSession.released() ) return true;
+					if ( ownCasts.length > 0 || !actionSession.released() ) {
+						stopAttackForSwap();
+						return true;
+					}
 					const weapon = worn.find( row => row.slot === WEAPON_SOCKET )?.refObjId;
 					const shield = worn.find( row => row.slot === SHIELD_SOCKET )?.refObjId;
 					const ref = worn.find( row => row.slot === restore.source )?.refObjId;
@@ -9880,8 +9932,12 @@ the next entry may be tried immediately.
 						after.code !== NO_AMMUNITION || swap.destination !== WEAPON_SOCKET :
 						macroSkillSwapHelps( after.code ))
 				) continue;
-				// The server locks weapon and shield moves during an open skill cast.
-				if ( configuredSwap && casting ) {
+				// The server locks weapon and shield moves during an open skill cast,
+				// and a repeating basic attack on a single target keeps opening swings
+				// until cancelled. Cancel the action session first so new swings stop,
+				// then wait for both the session and any open cast to clear.
+				if ( configuredSwap && (casting || !actionSession.released()) ) {
+					stopAttackForSwap();
 					macroSkillLoop = retry;
 					return true;
 				}

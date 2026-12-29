@@ -123,6 +123,41 @@ test("a press the server queues is published until its count drains", () => {
 	assert.equal( q.state().skillQueue, undefined );
 });
 
+test("a press at a target is starting until its own cast opens", () => {
+	const q = createSkillPressQueue(), TARGET = 9;
+	assert.equal( q.starting(), false );
+	q.sent( 0, 5, TARGET );
+	assert.equal( q.starting(), true, "no prediction is needed" );
+	q.started();
+	assert.equal( q.starting(), false );
+	// Queued behind the front command, whose own cast opens first.
+	q.sent( 100, 6, TARGET );
+	q.commandCount( 1, 2, 110 );
+	q.started();
+	assert.equal( q.starting(), true, "the front one's cast is not its own" );
+	// That cast may also open before the server's count arrives.
+	q.sent( 200, 7, TARGET );
+	q.started();
+	q.commandCount( 1, 2, 210 );
+	q.commandCount( 2, 1, 400 );
+	assert.equal( q.starting(), true, "at the front, its own cast is awaited" );
+	q.started();
+	assert.equal( q.starting(), false );
+});
+
+test("another command, a vanished target or a reset ends a starting press", () => {
+	const TARGET = 9;
+	for ( const end of [ "commandSent", "targetGone", "clear" ] ) {
+		const q = createSkillPressQueue();
+		q.sent( 0, 5, TARGET );
+		q[end]( TARGET );
+		assert.equal( q.starting(), false, end );
+	}
+	const untargeted = createSkillPressQueue();
+	untargeted.sent( 0, 5 );
+	assert.equal( untargeted.starting(), false );
+});
+
 test("a client-held press outranks the server's and keeps its start across re-presses", () => {
 	const q = createSkillPressQueue();
 	q.sent( 0, 5 );
