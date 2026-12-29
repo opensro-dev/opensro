@@ -15,7 +15,7 @@ change on it ([native evidence](native-evidence.md)).
 2. **Draw through the shared helpers** in `runtime/ui/frame/frame.ts` and `foundation/ui/` (paths below are under
    `apps/client-next/src/engine/`). A window that needs a new control adds a helper, not a private copy.
    A window in its own module takes `( frame, draw, … )` and names the helpers it needs from `frame-contract.ts`.
-   `frame/step-draw.ts` only serves the windows still inside `ui.ts`; a moved window does not use it.
+   `ui.ts` draws through the same painters (`winDraw`); it has no drawing helpers of its own.
 3. **Fixed art keeps its natural size.** Of the 375 in-game buttons whose art size is known, 361 do. Rings, tiles, bars
    and tracks are the kinds made to be resized.
 4. **A port-only window starts from the closest original window,** or from the later client's (v1.696) one through
@@ -134,6 +134,7 @@ issue is in the audit table.
 | One-line input | `ifmessagebox` | `textEdit` (`frame/text-edit.ts`): value, selection, caret and the `text` control. A `password` control still goes over the drawn field |
 | Multiline input | `ifguildwarrequest` | `textBoard` (`frame/text-edit.ts`): the same, wrapped and scrolled by lines |
 | Rich text | `ifgameguide` | `frame.text.guide`; `authoredText` handles markup by itself |
+| Tooltip or helper bubble | Item tooltips | `tooltipBubble` (`foundation/ui/helper-bubble.ts`) places it, `drawBubble` (`hud/bubble.ts`) draws it |
 | Mark, line or plate over a character's head | Names, guild lines, speech | `overheadPlate`, `overheadWords`, `overheadIcon` and `overheadBox` (`hud/overhead-parts.ts`): quads anchored to the character |
 | Tabs, button and progress bar on a later client's page | `nifenchantwnd_re` | `drawTabs` (tabs that do not fit share the row by the length of their names), `drawButton` and `drawGauge` from `runtime/ui/hud/alchemy-parts.ts`. A new page of the Alchemy window gets its owner in `hud/alchemy-pages.ts`; see `hud/awaken-page.ts` |
 | Drop-down | `ifguildwarrequest` | `comboBox`; the open list is `drawComboPopupList` in `hud/combo-popup-list.ts` |
