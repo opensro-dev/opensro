@@ -118,9 +118,7 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 			if s.counter >= domain.MaxMonsterGIDCounter {
 				break
 			}
-			// The banded spawn-radius draw (summonRingPoint), unless
-			// the summoner is a Pharaoh god naming this child's place.
-			spawn, valid := s.resolveSpawnGround(summonSpawnPoint(parentCodename, skill, entryIndex, ref, pose, radius, s.randomWord), pose.Y)
+			spawn, valid := s.summonLanding(skill, entryIndex, ref, summonOrigin{codename: parentCodename, pose: pose, radius: radius})
 			if !valid {
 				continue
 			}
@@ -187,20 +185,48 @@ func (s *MonsterState) summonChildRef(parent monster.Instance, child uint32) mon
 
 /*
 ================
-summonSpawnPoint
+summonOrigin
 
-One summoned child's landing point: a Pharaoh god's children stand on
-the god's named places (monster.TempleSummonPlace) and consume no ring
-draw; every other summoner's child takes the banded ring draw. The
-caller still owns the ground resolve, so a refused point skips the
-child as before.
+The summoner a child lands around: its base codename, where it stands and
+the ring's radius.
 ================
 */
-func summonSpawnPoint(parentCodename string, skill monster.SummonSkill, entryIndex int, ref monster.MonsterRef, pose monster.Pose, radius float64, draw func() uint32) monster.SpawnPoint {
-	if place, named := monster.TempleSummonPlace(parentCodename, skill.SkillCodename, entryIndex, ref.BaseCodename()); named {
-		return normalizeGeneratedMonsterSpawn(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID, X: pose.X + place.X, Y: pose.Y + place.Y, Z: pose.Z + place.Z})
+type summonOrigin struct {
+	codename string
+	pose     monster.Pose
+	radius   float64
+}
+
+/*
+================
+MonsterState.summonLanding
+
+One summoned child's grounded landing point: a Pharaoh god's children stand
+on the god's named places (monster.TempleSummonPlace) and consume no ring
+draw; every other summoner's child takes the banded ring draw. False where
+the ground refuses the point, which skips the child.
+
+Port-only, not native: a point inside a tree or rock is drawn again, and the
+child lands at its summoner's feet when no draw finds free ground. In there it
+could not walk out, and no player could hit it.
+================
+*/
+func (s *MonsterState) summonLanding(skill monster.SummonSkill, entryIndex int, ref monster.MonsterRef, from summonOrigin) (monster.SpawnPoint, bool) {
+	pose := from.pose
+	if place, named := monster.TempleSummonPlace(from.codename, skill.SkillCodename, entryIndex, ref.BaseCodename()); named {
+		return s.resolveSpawnGround(normalizeGeneratedMonsterSpawn(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID,
+			X: pose.X + place.X, Y: pose.Y + place.Y, Z: pose.Z + place.Z}), pose.Y)
 	}
-	return summonRingPoint(ref.RefObjID, pose, radius, draw)
+	for attempt := range questSpawnAttempts {
+		landed, valid := s.resolveSpawnGround(summonRingPoint(ref.RefObjID, pose, from.radius, s.randomWord), pose.Y)
+		if !valid && attempt == 0 {
+			return landed, false
+		}
+		if valid && !s.insideClosedObject(landed) {
+			return landed, true
+		}
+	}
+	return s.resolveSpawnGround(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, pose.Y)
 }
 
 /*

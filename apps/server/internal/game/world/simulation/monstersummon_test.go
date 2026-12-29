@@ -394,3 +394,37 @@ func TestSummonInheritsTwoRememberedOpponents(t *testing.T) {
 	s.CommitMover("summon", parent.Gid, current)
 	check([]playerPose{first, second}, 0)
 }
+
+/*
+================
+TestSummonedMonstersLandOutsideTrees
+
+A player report: Lord Tahomet's champion Wing Tribe stood inside a tree,
+where nobody could hit it. A child's point inside a closed object is drawn
+again; with no free point around, it stands at its summoner's feet.
+================
+*/
+func TestSummonedMonstersLandOutsideTrees(t *testing.T) {
+	for name, blocked := range map[string]func(at Spawn) bool{
+		"a tree beside the summoner": func(at Spawn) bool { return at.X > 1910 },
+		"trees all around":           func(at Spawn) bool { return at.X != 1910 },
+	} {
+		s, parent, wave, ranges, now := summonFixture(t)
+		// Every other draw turns the angle from east to west.
+		draws := 0
+		s.SetRandomSource(func() float64 {
+			draws++
+			return float64(draws%2) / 2
+		})
+		s.SetSpawnClosedObjectCheck(blocked)
+		created, ok := s.CommitSummon("summon", parent, wave, *now, *now, ranges)
+		if !ok || len(created) != 2 {
+			t.Fatalf("%s: %d monsters came, want 2", name, len(created))
+		}
+		for _, child := range created {
+			if blocked(spawnPointFrame(child.Spawn)) {
+				t.Errorf("%s: a monster landed inside at x %.1f", name, child.Spawn.X)
+			}
+		}
+	}
+}
