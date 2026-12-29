@@ -103,13 +103,19 @@ func TestQuestMonsterLandsOnANamedCavePoint(t *testing.T) {
 ================
 TestQuestSpawnRedrawsAPointInsideAClosedObject
 
-A random landing point inside a tree or rock is drawn again. One the quest
-named is not: it draws nothing.
+A random landing point inside a tree or rock is drawn again. With none free
+the monster stands on the centre, or where it was last drawn when the centre
+is inside too: a used scroll still gets its monster. A redraw without ground
+counts as refused. A point the quest named draws nothing.
 ================
 */
 func TestQuestSpawnRedrawsAPointInsideAClosedObject(t *testing.T) {
 	const code = "MOB_QT_CH_CHARGHOST_01"
-	land := func(radius float64) (float64, int) {
+	east := func(x float64) bool { return x > 1000 }
+	offCentre := func(x float64) bool { return x != 1000 }
+	everywhere := func(float64) bool { return true }
+	nowhere := func(float64) bool { return false }
+	land := func(radius float64, inside, groundless func(x float64) bool) (float64, int) {
 		state := NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{
 			1: {RefObjID: 1, Codename: code, TidWord: 0xc6, MaxHP: 100, WalkSpeed: 8, RunSpeed: 20},
 		}, nil))
@@ -124,8 +130,9 @@ func TestQuestSpawnRedrawsAPointInsideAClosedObject(t *testing.T) {
 		checks := 0
 		state.SetSpawnClosedObjectCheck(func(at Spawn) bool {
 			checks++
-			return at.X > 1000
+			return inside(at.X)
 		})
+		state.SetSpawnGroundResolver(func(_ uint16, x, y, _ float64) (float64, bool) { return y, !groundless(x) })
 		state.StartDivision("quest")
 		lease, _ := state.PopulationLease("quest", instance.Pack(1, 1))
 		if !state.SpawnQuestMonster(QuestMonsterSpawn{Division: "quest", Population: lease, Codename: code,
@@ -134,11 +141,23 @@ func TestQuestSpawnRedrawsAPointInsideAClosedObject(t *testing.T) {
 		}
 		return state.MaterializedInstances("quest")[0].Spawn.X, checks
 	}
-	if x, checks := land(90); x >= 1000 || checks != 2 {
-		t.Fatalf("the monster landed at x %.1f after %d checks, want west of the centre after 2", x, checks)
-	}
-	if x, checks := land(0); x != 1000 || checks != 0 {
-		t.Fatalf("the monster landed at x %.1f after %d checks, want the named point with none", x, checks)
+	for _, c := range []struct {
+		name               string
+		radius             float64
+		inside, groundless func(x float64) bool
+		x                  float64
+		checks             int
+	}{
+		{"a tree in the east", 90, east, nowhere, 910, 2},
+		{"only the centre is free", 90, offCentre, nowhere, 1000, questSpawnAttempts + 1},
+		{"nothing is free", 90, everywhere, nowhere, 910, questSpawnAttempts + 1},
+		// One draw in three is east, where the check is asked.
+		{"no ground in the west", 90, east, func(x float64) bool { return x < 1000 }, 1000, questSpawnAttempts/3 + 1},
+		{"a named point", 0, everywhere, nowhere, 1000, 0},
+	} {
+		if x, checks := land(c.radius, c.inside, c.groundless); math.Abs(x-c.x) > 0.01 || checks != c.checks {
+			t.Errorf("%s: landed at x %.1f after %d checks, want %.1f after %d", c.name, x, checks, c.x, c.checks)
+		}
 	}
 }
 

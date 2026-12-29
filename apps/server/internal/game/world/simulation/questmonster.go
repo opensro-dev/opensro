@@ -155,7 +155,7 @@ type QuestMonsterSpawn struct {
 }
 
 // questSpawnAttempts bounds the redraws of a refused landing point (questLandingRefused). The
-// last draw stands, except that KeepFloor then lands on the centre.
+// spawn's own centre follows (questFallback).
 const questSpawnAttempts = 24
 
 // eventAggressiveSight is the sight an event monster forced aggressive
@@ -256,17 +256,24 @@ func (s *MonsterState) questLandingRefused(request QuestMonsterSpawn, point mons
 
 /*
 ================
-questCentre
+questFallback
 
-The spawn's own centre, on its ground.
+Where a spawn lands when every draw was refused: its own centre. With no
+free ground there either the last draw stands, so a used scroll or a quest
+still gets its monster; KeepFloor never leaves its floor for that.
 ================
 */
-func (s *MonsterState) questCentre(center Spawn, ref monster.MonsterRef) monster.SpawnPoint {
-	point := monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: center.RegionID, X: center.X, Y: center.Y, Z: center.Z}
-	if grounded, ok := s.resolveSpawnGround(point, center.Y); ok {
+func (s *MonsterState) questFallback(request QuestMonsterSpawn, last monster.SpawnPoint) monster.SpawnPoint {
+	center := request.Position
+	point := monster.SpawnPoint{RefObjID: last.RefObjID, RegionID: center.RegionID, X: center.X, Y: center.Y, Z: center.Z}
+	grounded, ok := s.resolveSpawnGround(point, center.Y)
+	if ok && (request.KeepFloor || !s.insideClosedObject(grounded)) {
 		return grounded
 	}
-	return point
+	if request.KeepFloor {
+		return point
+	}
+	return last
 }
 
 /*
@@ -296,6 +303,8 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 		angle  float64
 		facing uint16
 		spawn  monster.SpawnPoint
+		// refused is the last grounded draw that was refused.
+		refused monster.SpawnPoint
 	)
 	for attempt := 1; ; attempt++ {
 		if request.LoadMonsterPlacement {
@@ -341,20 +350,21 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 				grounded, valid = s.resolveSpawnGround(spawn, center.Y)
 			}
 		}
-		if !valid {
+		if !valid && attempt == 1 {
 			return 0, false
 		}
-		spawn = grounded
-		if !s.questLandingRefused(request, spawn) {
+		// A redraw without ground is one more refused point: the first draw had ground.
+		if valid {
+			spawn = grounded
+			if !s.questLandingRefused(request, spawn) {
+				break
+			}
+			refused = grounded
+		}
+		if attempt == questSpawnAttempts {
+			spawn = s.questFallback(request, refused)
 			break
 		}
-		if attempt < questSpawnAttempts {
-			continue
-		}
-		if request.KeepFloor {
-			spawn = s.questCentre(center, ref)
-		}
-		break
 	}
 	heading := uint16(angle)
 	if request.LoadMonsterPlacement {

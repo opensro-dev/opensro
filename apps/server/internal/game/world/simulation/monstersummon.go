@@ -207,8 +207,8 @@ draw; every other summoner's child takes the banded ring draw. False where
 the ground refuses the point, which skips the child.
 
 Port-only, not native: a point inside a tree or rock is drawn again, and the
-child lands at its summoner's feet when every draw is. In there it could not
-walk out, and no player could hit it.
+child lands at its summoner's feet when no draw finds free ground. In there it
+could not walk out, and no player could hit it.
 ================
 */
 func (s *MonsterState) summonLanding(skill monster.SummonSkill, entryIndex int, ref monster.MonsterRef, from summonOrigin) (monster.SpawnPoint, bool) {
@@ -217,10 +217,13 @@ func (s *MonsterState) summonLanding(skill monster.SummonSkill, entryIndex int, 
 		return s.resolveSpawnGround(normalizeGeneratedMonsterSpawn(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID,
 			X: pose.X + place.X, Y: pose.Y + place.Y, Z: pose.Z + place.Z}), pose.Y)
 	}
-	for range questSpawnAttempts {
+	for attempt := range questSpawnAttempts {
 		landed, valid := s.resolveSpawnGround(summonRingPoint(ref.RefObjID, pose, from.radius, s.randomWord), pose.Y)
-		if !valid || !s.insideClosedObject(landed) {
-			return landed, valid
+		if !valid && attempt == 0 {
+			return landed, false
+		}
+		if valid && !s.insideClosedObject(landed) {
+			return landed, true
 		}
 	}
 	return s.resolveSpawnGround(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, pose.Y)
