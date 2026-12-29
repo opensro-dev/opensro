@@ -712,7 +712,8 @@ export function createDevice(
 				retirement.close();
 			}
 			if ( queueLimited && device && phase === "running" ) {
-				frameQueue.submitted( device.queue.onSubmittedWorkDone() );
+				const { queue } = device;
+				frameQueue.submitted( () => queue.onSubmittedWorkDone() );
 			}
 		},
 		frameQueueFull: () => queueLimited && frameQueue.full(),
