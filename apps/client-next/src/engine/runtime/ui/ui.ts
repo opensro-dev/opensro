@@ -525,7 +525,7 @@ import { drawFortressTax, FORTRESS_TAX_RATE } from "./hud/fortress-tax-window";
 import { drawFortressWar } from "./hud/fortress-war-window";
 import { drawSpecialtyDeal } from "./hud/specialty-deal-window";
 import { createPartyMatchingHud } from "./hud/party-matching-hud";
-import { drawPartyMatchingWindow } from "./hud/party-matching-window";
+import { drawPartyMatchingPanel } from "./hud/party-matching-panel";
 import { createAcademyFormHud } from "./hud/academy-form-hud";
 import { drawAcademyForm } from "./hud/academy-form-window";
 import { drawAcademyJudge } from "./hud/academy-judge-window";
@@ -13754,31 +13754,25 @@ Only the original modal policy retires controls outside the question.
 					}
 				}
 				if ( panel === "Party Matching" && hudData ) {
-					// Port-only (v1.696 interface, SRO_V1696_SOCIAL): a right-click
-					// opens the listing's member card while both are on.
 					const cardOn = interfaceSkin.v1696() && game?.v1696Social === true,
-						cardImages = v1696Resources.images();
-					if ( cardOn && cardImages ) {
-						resLayoutResources.request( "res-ui-v1696", "party_tooltip_ptinfo", cardImages );
-					}
-					const memberCard = ( anchor: UiRect ) => {
-						const layout = resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ),
-							members = game?.partyMatching?.card?.members;
-						if ( !layout || !members ) return;
-						partyMatchCard.draw( drawFrame, {
-							layout,
-							members,
-							anchor,
-							levelPrefix: v1696Copy( "UIIT_STT_LEVEL_LV" ) || "Lv",
-							masteryIcon: id => iconPath( hudData.skillUi.masteries.find( m => m.id === id )?.icon )
-						} );
-					};
-					drawPartyMatchingWindow( drawFrame, winDraw, {
+						images = v1696Resources.images();
+					drawPartyMatchingPanel( drawFrame, {
 						game,
 						character: next.session?.character ?? "",
 						hud: partyMatching,
 						names: v1696Copy,
-						memberCard: cardOn ? memberCard : null,
+						paint: winDraw,
+						card: cardOn ?
+							{
+								request: () =>
+									images &&
+									resLayoutResources.request( "res-ui-v1696", "party_tooltip_ptinfo", images ),
+								take: () => resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ),
+								draw: partyMatchCard.draw,
+								masteryIcon: id => iconPath( hudData.skillUi.masteries.find( m => m.id === id )?.icon ),
+								levelPrefix: v1696Copy( "UIIT_STT_LEVEL_LV" ) || "Lv"
+							} :
+							null,
 						edit: ( { node, ox, oy, id, value, maxLength } ) =>
 							partyEdit( node, ox, oy, id, value, maxLength )
 					} );
