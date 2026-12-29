@@ -23,6 +23,9 @@ const FIREFOX = "Mozilla/5.0 (Macintosh; rv:162.0) Gecko/20100101 Firefox/162.0"
 const VIEWPORT = { width: 100, height: 100 };
 // Longer than any browser takes to report a frame the GPU is not behind on.
 const LATE_MS = 25;
+// Longer than a frame may be held for a GPU that reports nothing.
+const SILENT_MS = 120_000;
+const FRAMES_WHILE_SILENT = 10;
 // A frame, one undrawn refresh, and the next frame, in RAF time.
 const REFRESHES_MS = [ 1000, 1015, 1030 ];
 // frame-work.ts: a tenth of the frame's period is optional work, 1.7 ms at
@@ -145,6 +148,23 @@ test("three frames a fast display just sent are no backlog", async t => {
 	assert.equal( renderer.frameQueueFull(), false );
 	clock.now += LATE_MS;
 	assert.equal( renderer.frameQueueFull(), true );
+});
+
+test("a GPU that stops reporting holds the picture only for a while, and holds again once it reports", async t => {
+	const { renderer, frames, clock } = await startRenderer( t, CHROME );
+	drawThree( renderer, clock );
+	assert.equal( renderer.frameQueueFull(), true );
+	clock.now += SILENT_MS;
+	for ( let i = 0; i < FRAMES_WHILE_SILENT; i++ ) {
+		assert.equal( renderer.frameQueueFull(), false, "the picture goes on" );
+		renderer.frame( VIEWPORT );
+		clock.now += LATE_MS;
+	}
+	assert.equal( frames.length, 3, "no further completion is waited for" );
+	for ( const frame of frames.slice( 0, 3 ) ) frame.resolve();
+	await settle();
+	drawThree( renderer, clock );
+	assert.equal( renderer.frameQueueFull(), true, "the limit is back" );
 });
 
 test("a fresh profile counts no frames and never holds one back", async t => {
