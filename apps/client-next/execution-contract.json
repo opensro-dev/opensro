@@ -361,6 +361,11 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
+			"provider": "src/engine/runtime/ui/hud/attendance-step.ts",
+			"functions": ["view"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/ops-window.ts",
 			"provider": "src/engine/runtime/ui/hud/pvp-windows.ts",
 			"functions": ["view"]
 		},

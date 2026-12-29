@@ -346,8 +346,6 @@ import type { AttendanceReward } from "@/engine/contracts/attendance";
 import { attendanceTooltip, dayChecked } from "@/engine/foundation/gameplay/attendance";
 import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_NOTICE_PREFIX, attendanceNotice } from "@/engine/foundation/ui/attendance-notice";
-import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendanceView } from "./hud/attendance-view";
-import { drawV1696AttendancePanel } from "./hud/attendance-window";
 import { drawTempleReputationPanel } from "./hud/temple-reputation-window";
 import { createJobHonorHud } from "./hud/job-honor-hud";
 import { drawJobHonor, JOB_HONOR_ROWS } from "./hud/job-honor-view";
@@ -392,6 +390,7 @@ import { drawStorageWindow } from "./hud/storage-window";
 import { drawInventoryWindow } from "./hud/inventory-window";
 import { drawBlockingDialog } from "./hud/blocking-dialog";
 import { drawBattleArenaStep } from "./hud/battle-arena-step";
+import { drawAttendanceStep } from "./hud/attendance-step";
 import { drawItemMallStep } from "./hud/item-mall-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
@@ -13069,35 +13068,21 @@ Only the original modal policy retires controls outside the question.
 					} );
 				}
 				if ( panel === "Attendance Calendar" && hudData ) {
-					if (
-						!(v1696Windows.enabled() &&
-							drawV1696AttendancePanel(
-								drawFrame,
-								winDraw,
-								{
-									windows: v1696Windows,
-									copy: v1696Copy,
-									state: attendance.state( Date.now() ),
-									itemName: attendanceItemName
-								}
-							))
-					) {
-						// Port-only, not native (#3255).
-						const tile = hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture;
-						drawOpsWindow( drawFrame, winDraw, {
-							name: "Attendance Calendar",
-							title: "Attendance Calendar",
-							size: [ ATTENDANCE_WIDTH, ATTENDANCE_HEIGHT ],
-							closeId: panelCloseId( "Attendance Calendar" ),
-							view: origin =>
-								attendanceView( {
-									origin,
-									tile,
-									state: attendance.state( Date.now() ),
-									itemName: attendanceItemName
-								} )
-						} );
-					}
+					drawAttendanceStep(
+						drawFrame,
+						{
+							admission: winDraw,
+							drawOpsWindow: operation => drawOpsWindow( drawFrame, winDraw, operation )
+						},
+						{
+							later: v1696Windows.enabled(),
+							windows: v1696Windows,
+							copy: v1696Copy,
+							tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
+							state: attendance.state( Date.now() ),
+							itemName: attendanceItemName
+						}
+					);
 				}
 				if ( panel === "Styria Clash" && hudData ) {
 					// Port-only, not native (#3648 slice 5), in the msgbox2 frame of
