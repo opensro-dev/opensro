@@ -51,6 +51,8 @@ const REPLACE_REFUSED = 0x300c;
 // state bytes (statuseffect replacement.go Conflicts).
 const BUFF_CATEGORY = 3;
 const NO_STATE = 0, IGNORED_STATE_A = 0x1d, IGNORED_STATE_B = 0x23;
+// The three state bytes of a packed state word.
+const STATE_SHIFTS = [ 0, 8, 16 ] as const;
 const INT32_MIN = -0x80000000, INT32_LIMIT = 0x80000000;
 
 /*
@@ -254,21 +256,24 @@ export function parsePressReplace( value: unknown ): PressReplace {
 	};
 }
 
-// A descriptor's two packed state words, three state bytes in each.
+// A descriptor's two packed state words.
 type OverlapWords = { readonly states?: number; readonly ovl2?: number; };
-const STATE_SHIFTS = [ 0, 8, 16 ] as const;
 
 /*
 ================
-overlapStates
+conflictsWith
 
-The state bytes of a descriptor that can conflict.
+Whether row holds state, one of the states that can conflict.
 ================
 */
-function overlapStates( row: OverlapWords ): number[] {
-	return [ row.states ?? 0, row.ovl2 ?? 0 ]
-		.flatMap( word => STATE_SHIFTS.map( shift => (word >>> shift) & 0xff ) )
-		.filter( state => state !== NO_STATE && state !== IGNORED_STATE_A && state !== IGNORED_STATE_B );
+function conflictsWith( row: OverlapWords, state: number ): boolean {
+	if ( state === NO_STATE || state === IGNORED_STATE_A || state === IGNORED_STATE_B ) return false;
+	for ( const shift of STATE_SHIFTS ) {
+		if ( ((row.states ?? 0) >>> shift & 0xff) === state || ((row.ovl2 ?? 0) >>> shift & 0xff) === state ) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /*
@@ -280,8 +285,11 @@ second while the first is active, unless an earlier rule replaces it.
 ================
 */
 export function sharesOverlapState( press: OverlapWords, old: OverlapWords ): boolean {
-	const active = overlapStates( old );
-	return overlapStates( press ).some( state => active.includes( state ) );
+	const states = press.states ?? 0, ovl2 = press.ovl2 ?? 0;
+	for ( const shift of STATE_SHIFTS ) {
+		if ( conflictsWith( old, states >>> shift & 0xff ) || conflictsWith( old, ovl2 >>> shift & 0xff ) ) return true;
+	}
+	return false;
 }
 
 /*
