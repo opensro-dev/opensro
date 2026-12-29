@@ -55,10 +55,6 @@ const ACTION_STALL_NETWORK = 1013;
 const STALL_NETWORK_BINDING = 25;
 // 5A2890: a title CStringCheck_IsTextAllowed refuses raises 0x0A/0x38.
 const STALL_TITLE_REFUSED = "UIIT_MSG_FLEAMARKET_ERR_NOT_ALLOWED_FMARKETNAME";
-// The one "Close" caption the shipped textuisystem holds (the letter
-// window's). The table has no generic UIIT_CTL_CLOSE row, so every
-// port-drawn Close button reads this key (#5281).
-const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
 const LETTER_LISTS = [ "letter-list", "letter-picker-list" ] as const;
@@ -470,7 +466,6 @@ import {
 	FORTRESS_ROLE_COMMANDER,
 	type FortressStaff,
 	fortressForgeItems,
-	fortressHireRows,
 	fortressProductionAction,
 	fortressGrantRole,
 	fortressProductionFactor,
@@ -2090,7 +2085,6 @@ export function createUi( ports: UiPorts ) {
 		readonly kind: CrestRegisterKind;
 	} | null = null;
 	let goldAmount = "",
-		confirmDrop = "",
 		goldDialog: false | "drop" | "deposit" | "withdraw" | "exchange" = false;
 	let groundDrop: { slot: number; refObjId: number; } | null = null;
 	let splitStack: { slot: number; refObjId: number; quantity: number; } | null = null, splitAmount = "1";
@@ -2942,7 +2936,6 @@ export function createUi( ports: UiPorts ) {
 		planner.close();
 		// 69CDF0 owns QuestInfo independently. 589660 hides main-popup pages,
 		// including Quests, without closing that details window or its prompt.
-		confirmDrop = "";
 		confirmSocial = "";
 		unionHud.reset();
 		guildWarHud.reset();
@@ -6504,7 +6497,6 @@ export function createUi( ports: UiPorts ) {
 			closedPanel( id ) !== undefined || id === "companion-close" || id === "potion-cancel" ||
 			id === COLLECTION_BOOK_CLOSE_ID
 		) {
-			confirmDrop = "";
 			questDetailsHud.withdraw();
 			closePanelByPlayer();
 			inventorySlot = -1;
@@ -6861,7 +6853,6 @@ export function createUi( ports: UiPorts ) {
 			// so several items can be repaired in a row (gameplay owns the verdict).
 			sendGameplay( { kind: "shop-repair", mode: 1, slot: Number( id.slice( 5 ) ) } );
 		} else if ( id.startsWith( "slot:" ) ) {
-			confirmDrop = "";
 			const slot = Number( id.slice( 5 ) );
 			if ( inventorySlot < 0 ) inventorySlot = slot;
 			else if ( inventorySlot !== slot && !view.gameplay?.inventoryPending ) {
@@ -10175,7 +10166,6 @@ export function createUi( ports: UiPorts ) {
 				if ( slot === undefined ) return;
 				// Pointer carry replaces click selection; cancel/drop must not leave a second source armed.
 				inventorySlot = -1;
-				confirmDrop = "";
 				const prior = carriedItem?.source === event.id ?
 					carriedItem :
 					{ source: event.id, slot, avatar, x: node.rect[0] + 16, y: node.rect[1] + 16 };
@@ -10781,7 +10771,6 @@ export function createUi( ports: UiPorts ) {
 							NATIVE_TRADE_GOLD_MAX :
 							carried;
 					goldAmount = raw ? String( BigInt( raw ) > limit ? limit : BigInt( raw ) ) : "";
-					confirmDrop = "";
 				} else if ( event.id === "social-name" ) socialName = event.value;
 				else if ( event.id === "social-subject" ) socialSubject = event.value;
 				else if ( event.id === "social-contents" ) socialContents = event.value;
@@ -10845,7 +10834,6 @@ export function createUi( ports: UiPorts ) {
 						dirty = true;
 						return;
 					}
-					confirmDrop = "";
 					closeServer();
 					questDetailsHud.withdraw();
 					if ( panel ) closePanelByPlayer();
@@ -12153,7 +12141,6 @@ export function createUi( ports: UiPorts ) {
 					gameGuide.reset();
 					admittedWindows.clear();
 					goldAmount = "";
-					confirmDrop = "";
 					inventorySlot = -1;
 					selectedAction = 4000;
 					partyForm.close();
@@ -12586,7 +12573,6 @@ Only the original modal policy retires controls outside the question.
 				hudView.inventorySortButton = inventorySortButton;
 				mainPopupHud.draw( drawFrame, hudView, page, popup );
 			}
-			const x = Math.max( 0, Math.round( (w - 380) / 2 ) ), y = Math.max( 0, Math.round( (h - 520) / 2 ) );
 			const operationStatus = next.frontend?.creation?.status ?? next.frontend?.status;
 			diagnosticError = next.worldError ?? next.resourceError ?? next.session?.error ?? game?.error ??
 				game?.chat?.error ?? next.frontend?.error ?? guideResources.error() ?? resLayoutResources.error() ??
