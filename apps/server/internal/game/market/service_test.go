@@ -287,7 +287,8 @@ A Chinese sword, a sealed European sword and a herb either race uses:
 the race filter keeps the race's items and the shared herb; the rarity
 filter splits sealed from normal and one seal tier from another; the
 armour filter keeps one body armour type (a Moon-sealed CH protector);
-the weapon filter keeps one weapon type (a CH sword, not an EU one).
+the weapon filter keeps one weapon type (a CH sword, not an EU one). Sealed
+pet gear is found by its seal and under Pets, not Consumables.
 ================
 */
 func TestSearchFiltersRaceAndRarity(t *testing.T) {
@@ -305,7 +306,7 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 	}
 	store := &fakeServiceStore{}
 	for i, codename := range []string{"ITEM_CH_SWORD_01_A", "ITEM_EU_SWORD_01_A_RARE", "ITEM_ETC_HP_POTION_01",
-		"ITEM_CH_M_LIGHT_01_BA_B_RARE"} {
+		"ITEM_CH_M_LIGHT_01_BA_B_RARE", "ITEM_COS_PET_CHARM_10_SUN"} {
 		store.open = append(store.open, domain.MarketListing{ID: int64(i + 1), Item: domain.InventoryRow{Codename: codename},
 			Currency: domain.MarketGold, Price: 10, ListedMs: int64(i)})
 	}
@@ -321,6 +322,9 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 		case "ITEM_CH_M_LIGHT_01_BA_B_RARE":
 			return ItemInfo{Name: "Protector (Seal of Moon)", TypeIDs: [4]int64{3, 1, 2, 1}, Degree: 1,
 				Race: publicstats.MarketRaceChinese, Sealed: true, Seal: publicstats.MarketRarityMoon}, true
+		case "ITEM_COS_PET_CHARM_10_SUN":
+			return ItemInfo{Name: "Charm (Seal of Sun)", TypeIDs: [4]int64{3, 3, 1, 1}, Degree: 10,
+				Sealed: true, Seal: publicstats.MarketRaritySun, PetGear: true}, true
 		}
 		return item(codename)
 	}
@@ -340,13 +344,15 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 		q    publicstats.MarketSearch
 		want []int64
 	}{
-		{publicstats.MarketSearch{Race: publicstats.MarketRaceChinese}, []int64{4, 3, 1}},
-		{publicstats.MarketSearch{Race: publicstats.MarketRaceEuropean}, []int64{3, 2}},
-		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySealed}, []int64{4, 2}},
+		{publicstats.MarketSearch{Race: publicstats.MarketRaceChinese}, []int64{5, 4, 3, 1}},
+		{publicstats.MarketSearch{Race: publicstats.MarketRaceEuropean}, []int64{5, 3, 2}},
+		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySealed}, []int64{5, 4, 2}},
 		{publicstats.MarketSearch{Rarity: publicstats.MarketRarityNormal}, []int64{3, 1}},
 		{publicstats.MarketSearch{Rarity: publicstats.MarketRarityStar}, []int64{2}},
 		{publicstats.MarketSearch{Rarity: publicstats.MarketRarityMoon}, []int64{4}},
-		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySun}, []int64{}},
+		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySun}, []int64{5}},
+		{publicstats.MarketSearch{Category: petCategory, Rarity: publicstats.MarketRaritySun}, []int64{5}},
+		{publicstats.MarketSearch{Category: "consumable"}, []int64{3}},
 		{publicstats.MarketSearch{Armor: publicstats.MarketArmorProtector}, []int64{4}},
 		{publicstats.MarketSearch{Armor: publicstats.MarketArmorRobe}, []int64{}},
 		{publicstats.MarketSearch{Weapon: "sword"}, []int64{1}},

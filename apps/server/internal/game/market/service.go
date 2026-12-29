@@ -86,10 +86,13 @@ type ItemInfo struct {
 	Degree  int
 	// Race is publicstats.MarketRaceChinese or MarketRaceEuropean, "" for
 	// an item either race uses; Sealed is a sealed (rare) item and Seal
-	// its tier (MarketRarityStar, Moon or Sun) when it is equipment.
+	// its tier (MarketRarityStar, Moon or Sun) when it is equipment or
+	// pet gear.
 	Race   string
 	Sealed bool
 	Seal   string
+	// PetGear is a piece an attack pet wears, a consumable by its TypeIDs.
+	PetGear bool
 }
 
 /*
@@ -847,6 +850,9 @@ func (s *Service) itemView(row domain.InventoryRow) publicstats.MarketItem {
 		view.Sealed = info.Sealed
 		view.Seal = info.Seal
 		view.Category = Category(info.TypeIDs)
+		if info.PetGear {
+			view.Category = petCategory
+		}
 		view.Armor = ArmorType(info.TypeIDs)
 		view.Weapon = WeaponType(info.TypeIDs)
 	}
