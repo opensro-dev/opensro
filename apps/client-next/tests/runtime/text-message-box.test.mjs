@@ -16,7 +16,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { painted } from "../helpers/noted-paint.mjs";
 
-const { markupLines, messageBoxLines, textMessageBoxLayout } = await import(
+const { markupBody, markupLines, messageBoxLines, textMessageBoxLayout } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/text-message-box.ts" ).href
 );
 const { simpleMessageBox } = await import( "../../src/engine/runtime/ui/frame/frame.ts" );
@@ -62,6 +62,15 @@ test("an SML2 body is split at its breaks, an empty line for each doubled break,
 	const layout = textMessageBoxLayout( 1920, 1080, lines.map( measure ) );
 	assert.equal( layout.lines.length, 7 );
 	assert.ok( layout.frame[2] <= 600 + 60, `the box grew to ${layout.frame[2]}` );
+});
+
+test("a body line keeps the colour its first words ask for, and leaves it to the box otherwise", () => {
+	const body = markupBody( '<sml2>Change it.<br><font color="255,255,0,255">[50]gold will be spent.</sml2>' );
+	assert.deepEqual( body, [
+		{ value: "Change it.", color: null },
+		{ value: "[50]gold will be spent.", color: [ 1, 0, 1, 1 ] }
+	] );
+	assert.deepEqual( markupBody( "plain" ), [ { value: "plain", color: null } ] );
 });
 
 test("plain text is one line, and unreadable markup falls back to the raw text", () => {
