@@ -59,10 +59,12 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	mockGlobal( t, "GPUBufferUsage", { UNIFORM: 64, COPY_DST: 8, STORAGE: 128 } );
 	mockGlobal( t, "GPUTextureUsage", { TEXTURE_BINDING: 4, COPY_DST: 2, RENDER_ATTACHMENT: 16 } );
 	const devices = [];
+	let refuseSurface = false;
 	const context = {
 		configure() {},
 		unconfigure() {},
 		getCurrentTexture() {
+			if ( refuseSurface ) throw new Error( "Out of memory" );
 			return {
 				createView() {
 					return {};
@@ -211,5 +213,22 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	const [refused] = renderer.takeDegradations();
 	assert.match( refused.message, /drew=false .*Not enough memory left/ );
 	assert.equal( renderer.phase(), "running", renderer.error() ?? undefined );
+	// The next device runs, but its first frame never gets a surface to draw on.
+	devices[2].lose( { reason: "unknown", message: "fixture loss" } );
+	await settle();
+	refuseSurface = true;
+	const framesUntil = async count => {
+		for ( let i = 0; i < 6 && devices.length < count; i++ ) {
+			renderer.frame( { width: 100, height: 100 } );
+			await settle();
+			nowMs += 30000;
+		}
+		assert.equal( devices.length, count );
+	};
+	await framesUntil( 4 );
+	assert.match( renderer.takeDegradations()[0].message, /drew=true .*fixture loss/ );
+	await framesUntil( 5 );
+	assert.match( renderer.takeDegradations()[0].message, /drew=false .*Out of memory/ );
+	refuseSurface = false;
 	renderer.dispose();
 });

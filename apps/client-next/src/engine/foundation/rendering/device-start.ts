@@ -77,6 +77,46 @@ const STALLED_WAITING_ON = {
 
 /*
 ================
+PictureOptions
+
+The options that change which passes and targets a frame draws with, on
+or off. An effect that draws wrongly on one graphics chip often does so
+only with one of them. lowerInputDelay holds frames back for the GPU.
+================
+*/
+export interface PictureOptions {
+	readonly bloom: boolean;
+	readonly floatBloom: boolean;
+	readonly hdrToneMap: boolean;
+	readonly msaa: boolean;
+	readonly sceneFxaa: boolean;
+	readonly sunShadow: boolean;
+	readonly ambientOcclusion: boolean;
+	readonly lowerInputDelay: boolean;
+}
+
+/*
+================
+pictureOptions
+
+The named options only: a setting added later never joins a report unseen.
+================
+*/
+export function pictureOptions( bloom: boolean, video: Omit<PictureOptions, "bloom"> ): PictureOptions {
+	return {
+		bloom,
+		floatBloom: video.floatBloom,
+		hdrToneMap: video.hdrToneMap,
+		msaa: video.msaa,
+		sceneFxaa: video.sceneFxaa,
+		sunShadow: video.sunShadow,
+		ambientOcclusion: video.ambientOcclusion,
+		lowerInputDelay: video.lowerInputDelay
+	};
+}
+
+/*
+================
 RendererStartState
 
 The renderer's own state as a bug report carries it: the current device
@@ -89,12 +129,13 @@ answered (starting, old) from one that keeps being refused (failed, or
 many young devices) and from a loss mid-session (more than one device).
 ================
 */
-export interface RendererStartState {
+export interface RendererStartState extends Partial<PictureOptions> {
 	readonly devicePhase: typeof DEVICE_PHASES[number];
 	readonly startStage: DeviceStartStage;
 	readonly devicesStarted: number;
 	readonly deviceAgeMs: number;
-	// Last encoded scene on this device. The HUD canvas can be much larger.
+	// Last encoded scene on this device, with its picture options. The HUD
+	// canvas can be much larger.
 	readonly sceneWidth?: number;
 	readonly sceneHeight?: number;
 	readonly sceneScalePercent?: number;
@@ -111,6 +152,8 @@ export interface ReplacedDevice {
 	readonly error: string | null;
 	readonly stage: DeviceStartStage;
 	readonly facts: Pick<GpuFacts, "vendor" | "architecture"> | null;
+	// Whether a frame with the scene was recorded and submitted on it.
+	readonly drew: boolean;
 }
 
 /*
@@ -121,11 +164,11 @@ The short facts come first: the Agent keeps a bounded message, and a
 driver's error text can be long.
 ================
 */
-function replacementReport( lost: ReplacedDevice, ageMs: number, drew: boolean ): Degradation {
+function replacementReport( lost: ReplacedDevice, ageMs: number ): Degradation {
 	const adapter = `${lost.facts?.vendor || UNKNOWN_FIELD}/${lost.facts?.architecture || UNKNOWN_FIELD}`;
 	return {
 		code: DEVICE_REPLACED_CODE,
-		message: `adapter=${adapter} drew=${drew} ageMs=${ageMs} stage=${lost.stage} error=${
+		message: `adapter=${adapter} drew=${lost.drew} ageMs=${ageMs} stage=${lost.stage} error=${
 			lost.error ?? UNKNOWN_FIELD
 		}`
 	};
@@ -142,7 +185,7 @@ running frame, and asks it on frames where the device is still starting.
 ================
 */
 export function createStartWatch( createdAtMs: number ) {
-	let startedAtMs = createdAtMs, devicesStarted = 1, stalledInARow = 0, drew = false;
+	let startedAtMs = createdAtMs, devicesStarted = 1, stalledInARow = 0;
 	// The first replacement nobody has taken yet.
 	let report: Degradation | null = null;
 	return {
@@ -154,8 +197,7 @@ export function createStartWatch( createdAtMs: number ) {
 		================
 		*/
 		replaced( nowMs: number, lost: ReplacedDevice ) {
-			report ??= replacementReport( lost, Math.round( nowMs - startedAtMs ), drew );
-			drew = false;
+			report ??= replacementReport( lost, Math.round( nowMs - startedAtMs ) );
 			startedAtMs = nowMs;
 			devicesStarted += 1;
 		},
@@ -168,7 +210,6 @@ export function createStartWatch( createdAtMs: number ) {
 		*/
 		running() {
 			stalledInARow = 0;
-			drew = true;
 		},
 		/*
 		================
