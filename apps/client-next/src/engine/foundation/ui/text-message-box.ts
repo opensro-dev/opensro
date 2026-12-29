@@ -89,7 +89,7 @@ export function markupBody( source: string ): readonly MarkupLine[] {
 		if ( token.kind === "break" ) lines.push( { value: "", color: null } );
 		if ( token.kind !== "text" ) continue;
 		const line = lines.at( -1 )!;
-		if ( !line.value ) line.color = token.color;
+		if ( !line.value.trim() ) line.color = token.color;
 		line.value += token.value;
 	}
 	return lines;

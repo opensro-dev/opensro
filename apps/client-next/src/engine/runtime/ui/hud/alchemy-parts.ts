@@ -5,7 +5,8 @@ alchemy-parts.ts - the drawn parts the Alchemy window's own pages share
 
 Port-only, not native to v1.150: the later client's tile and frame, its
 button, a question with two answers, and the row of tabs. The dismantle alert
-(#3915) and the Socket page (#3911) ask with the same question.
+(#3915) and the Socket page (#3911) ask with the same question; the Socket and
+the Upgrade page (#4574) share the bar.
 
 ===========================================================================
 */
@@ -35,7 +36,7 @@ const YES_RECT: UiRect = [ 32, 76, 112, 24 ];
 const NO_RECT: UiRect = [ 156, 76, 112, 24 ];
 
 // The tabs' row, from the window's corner. Tabs that do not fit at the
-// authored step share the row's width.
+// authored step share the row's width by their names (tabSpans).
 const TAB_LEFT = 18;
 const TAB_TOP = 49;
 const TAB_STEP = 86;
@@ -47,8 +48,14 @@ const TAB_TEXT_INSET = 4;
 const NARROW_TEXT_INSET = 1;
 const LAMP_WIDTH = 20;
 const LAMP = INTERFACE + "alchemy/alcm_lamp_";
-const SOCKET = "socket";
-export const SOCKET_TAB_ID = "alchemy-tab:" + SOCKET;
+
+// The bar of a request the server takes its time over, from the page's corner.
+const GAUGE_FRAME = nativeImage( INTERFACE + "party/pt_progress_window.ddj" );
+const GAUGE_FILL = nativeImage( INTERFACE + "party/pt_progress.ddj" );
+const GAUGE_RECT: UiRect = [ 22, 148, 332, 24 ];
+const GAUGE_FILL_RECT: UiRect = [ 28, 154, 320, 12 ];
+// The server's wait (action/alchemybatch.go, compoundClock).
+const GAUGE_MS = 4000;
 
 /*
 ================
@@ -118,6 +125,30 @@ export function drawButton(
 
 /*
 ================
+drawGauge
+
+Empty while nothing runs (no startedAtMs).
+================
+*/
+export function drawGauge(
+	frame: UiAuthoredFrame,
+	spec: {
+		readonly px: number;
+		readonly py: number;
+		readonly nowMs: number;
+		readonly startedAtMs: number | undefined;
+	}
+) {
+	const { px, py, nowMs, startedAtMs } = spec;
+	drawImage( frame, placed( GAUGE_RECT, px, py ), GAUGE_FRAME );
+	if ( startedAtMs === undefined ) return;
+	const done = Math.min( 1, Math.max( 0, (nowMs - startedAtMs) / GAUGE_MS ) );
+	const fill = placed( GAUGE_FILL_RECT, px, py );
+	drawImage( frame, [ fill[0], fill[1], fill[2] * done, fill[3] ], GAUGE_FILL, [ 0, 0, done, 1 ] );
+}
+
+/*
+================
 drawQuestion
 ================
 */
@@ -142,9 +173,34 @@ export function drawQuestion(
 
 /*
 ================
+tabSpans
+
+Each tab's left edge in the row and its width. Names of one row that are too
+long together are all cut by the same share.
+================
+*/
+function tabSpans( frame: UiAuthoredFrame, tabs: readonly { readonly label: string; readonly lamp?: string; }[] ) {
+	if ( tabs.length * TAB_STEP <= TAB_ROW_WIDTH ) {
+		return tabs.map( ( _, at ) => ({ left: at * TAB_STEP, width: TAB_SIZE[0] }) );
+	}
+	const needs = tabs.map( ( { label, lamp } ) =>
+		frame.text.run( label ).width + (lamp ? LAMP_WIDTH : NARROW_TEXT_INSET) + NARROW_TEXT_INSET
+	);
+	const room = TAB_ROW_WIDTH - tabs.length * TAB_GAP, needed = needs.reduce( ( sum, need ) => sum + need, 0 );
+	const spare = Math.max( 0, room - needed ) / tabs.length, share = Math.min( 1, room / needed );
+	let left = 0;
+	return needs.map( need => {
+		const span = { left, width: need * share + spare };
+		left += span.width + TAB_GAP;
+		return span;
+	} );
+}
+
+/*
+================
 drawTab
 
-Tab at of count in the row. Lamp is the art stem of the classic pages' lamp.
+Span is the tab's place in the row. Lamp is the art stem of the classic pages' lamp.
 ================
 */
 function drawTab(
@@ -152,8 +208,7 @@ function drawTab(
 	spec: {
 		readonly px: number;
 		readonly py: number;
-		readonly at: number;
-		readonly count: number;
+		readonly span: { readonly left: number; readonly width: number; };
 		readonly id: string;
 		readonly label: string;
 		readonly selected: boolean;
@@ -161,12 +216,11 @@ function drawTab(
 		readonly lamp?: string;
 	}
 ) {
-	const { id, label, selected, disabled, lamp } = spec, face = selected ? "_on" : "_off";
-	const step = Math.min( TAB_STEP, TAB_ROW_WIDTH / spec.count ), width = Math.min( TAB_SIZE[0], step - TAB_GAP );
-	const r: UiRect = [ spec.px + TAB_LEFT + spec.at * step, spec.py + TAB_TOP, width, TAB_SIZE[1] ];
+	const { id, label, selected, disabled, lamp, span: { left: at, width } } = spec, face = selected ? "_on" : "_off";
+	const r: UiRect = [ spec.px + TAB_LEFT + at, spec.py + TAB_TOP, width, TAB_SIZE[1] ];
 	drawImage( frame, r, nativeImageState( TAB, face ) );
 	if ( lamp ) drawImage( frame, [ r[0], r[1], LAMP_WIDTH, r[3] ], nativeImageState( lamp, face ) );
-	const inset = width < TAB_SIZE[0] ? NARROW_TEXT_INSET : TAB_TEXT_INSET;
+	const inset = width !== TAB_SIZE[0] ? NARROW_TEXT_INSET : TAB_TEXT_INSET;
 	const left = lamp ? LAMP_WIDTH : inset, right = lamp ? 0 : inset;
 	const text: UiRect = [ r[0] + left, r[1] + TAB_TEXT_TOP, width - left - right, r[3] - TAB_TEXT_TOP ];
 	frame.quads.push( ...frame.text.quads( label, text, frame.full, WHITE ) );
@@ -175,14 +229,28 @@ function drawTab(
 
 /*
 ================
+WindowTab
+
+Label is a text key; lamp the art stem of a classic page's lamp.
+================
+*/
+export interface WindowTab {
+	readonly key: string;
+	readonly id: string;
+	readonly label: string;
+	readonly lamp?: string;
+}
+
+/*
+================
 windowTabs
 
 The later client's box names four pages; the classic window has two, with a
-lamp each. The Socket page follows either set.
+lamp each. The later pages (alchemy-pages.ts) follow either set.
 ================
 */
-function windowTabs( box: boolean, sockets: boolean ) {
-	const tabs: { key: string; id: string; label: string; lamp?: string; }[] = box ?
+function windowTabs( box: boolean, pages: readonly WindowTab[] ): readonly WindowTab[] {
+	const tabs: WindowTab[] = box ?
 		ALCHEMY_BOX_TABS.map( ( { tab, label } ) => ({ key: tab, id: "alchemy-tab:" + tab, label }) ) :
 		[
 			{
@@ -198,8 +266,7 @@ function windowTabs( box: boolean, sockets: boolean ) {
 				lamp: LAMP + "reinforcement.ddj"
 			}
 		];
-	if ( sockets ) tabs.push( { key: SOCKET, id: SOCKET_TAB_ID, label: "UIIT_CTL_SOCKET_TAP_TITLE" } );
-	return tabs;
+	return [ ...tabs, ...pages ];
 }
 
 /*
@@ -213,24 +280,16 @@ export function drawTabs(
 		readonly px: number;
 		readonly py: number;
 		readonly box: boolean;
-		readonly sockets: boolean;
+		readonly pages: readonly WindowTab[];
 		readonly current: string;
 		readonly disabled: boolean;
 		readonly copy: ( key: string ) => string;
 	}
 ) {
-	const { px, py, current, disabled } = spec, tabs = windowTabs( spec.box, spec.sockets );
+	const { px, py, current, disabled } = spec;
+	const tabs = windowTabs( spec.box, spec.pages ).map( tab => ({ ...tab, label: spec.copy( tab.label ) }) );
+	const spans = tabSpans( frame, tabs );
 	tabs.forEach( ( { key, id, label, lamp }, at ) =>
-		drawTab( frame, {
-			px,
-			py,
-			at,
-			count: tabs.length,
-			id,
-			label: spec.copy( label ),
-			selected: key === current,
-			disabled,
-			lamp
-		} )
+		drawTab( frame, { px, py, span: spans[at]!, id, label, selected: key === current, disabled, lamp } )
 	);
 }

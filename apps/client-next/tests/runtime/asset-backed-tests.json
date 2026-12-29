@@ -15,6 +15,7 @@
 		"attendance-notice.test.mjs",
 		"authored-animation-bindings.test.mjs",
 		"avatar-visual-overrides.test.mjs",
+		"awaken-page.test.mjs",
 		"bear-roar.test.mjs",
 		"berserk-flare-tint.test.mjs",
 		"beta-ui-regressions.test.mjs",

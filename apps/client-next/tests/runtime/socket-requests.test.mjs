@@ -166,7 +166,6 @@ test("a stale socket question never acts on a replacement in the same slot", asy
 	const stone = defined( rows.find( item => item.slot === STONE_SLOT ) );
 	const idle = { pending: null };
 	const ui = createSocketPage();
-	ui.choose( true );
 	ui.give( target, rows, idle );
 	ui.press( "alchemy-socket:0", rows, idle );
 	ui.press( "alchemy-socket-remove", rows, idle );

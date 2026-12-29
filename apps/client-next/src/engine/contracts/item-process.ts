@@ -23,6 +23,7 @@ export type ItemProcessCommand =
 		readonly quantity?: number;
 	}
 	| ({ readonly kind: "alchemy-socket"; } & SocketAlchemyRequest)
+	| ({ readonly kind: "alchemy-awaken"; } & AwakenRequest)
 	| { readonly kind: "gacha-open"; readonly gid: number; }
 	| { readonly kind: "gacha-exchange"; readonly gid: number; }
 	| { readonly kind: "gacha-close"; }
@@ -73,6 +74,30 @@ SocketAlchemyState
 export interface SocketAlchemyState {
 	readonly pending: (SocketAlchemyRequest & { readonly startedAtMs: number; }) | null;
 	readonly outcome?: SocketAlchemyOutcome;
+}
+
+/*
+================
+AwakenRequest
+
+Port-only (#4574): one upgrade, by the bag slots of the equipment and the
+stone. The revisions stay between the UI and the inventory worker.
+================
+*/
+export interface AwakenRequest {
+	readonly target: number;
+	readonly stone: number;
+	readonly targetRevision?: number;
+	readonly stoneRevision?: number;
+}
+
+/*
+================
+AwakenState
+================
+*/
+export interface AwakenState {
+	readonly pending: { readonly target: number; readonly stone: number; readonly startedAtMs: number; } | null;
 }
 
 /*

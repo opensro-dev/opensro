@@ -73,6 +73,15 @@ test("a body line keeps the colour its first words ask for, and leaves it to the
 	assert.deepEqual( markupBody( "plain" ), [ { value: "plain", color: null } ] );
 });
 
+test("spaces before a colour do not give the line theirs", () => {
+	const body =
+		'<sml2><font color="255,250,250,180">Plain.<br> <font color="255,255,0,0">Warning!</font></font></sml2>';
+	const plain = markupBody( '<sml2><font color="255,250,250,180">Plain.</font></sml2>' )[0].color;
+	const red = markupBody( '<sml2><font color="255,255,0,0">Warning!</font></sml2>' )[0].color;
+	assert.notDeepEqual( red, plain );
+	assert.deepEqual( markupBody( body ).map( line => line.color ), [ plain, red ] );
+});
+
 test("plain text is one line, and unreadable markup falls back to the raw text", () => {
 	assert.deepEqual( markupLines( "Leave the party?" ), [ "Leave the party?" ] );
 	const broken = "<sml2><left>unbalanced</right></sml2>";

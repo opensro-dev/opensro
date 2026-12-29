@@ -128,6 +128,8 @@ export const PARTY_APPOINT_REQUEST_OPCODE = 0x706e;
 export const TC_GRADUATE_REQUEST_OPCODE = 0x710a;
 export const COMPOUND_REQUEST_OPCODE = 0x716f;
 export const SOCKET_ALCHEMY_REQUEST_OPCODE = 0x716a;
+// Port-only, later-native (v1.696): Awaken Stone upgrades (#4574).
+export const AWAKEN_REQUEST_OPCODE = 0x7568;
 export const REBIRTH_POINT_APPOINT_REQUEST_OPCODE = 0x720d;
 export const TC_NOTICE_EDIT_REQUEST_OPCODE = 0x7220;
 export const TARGET_INTERACT_OPCODE = 0x72cd;
@@ -179,6 +181,7 @@ export const MENTOR_MODIFY_ACK_OPCODE = 0xb13e;
 export const MASTERY_LEVEL_UP_RESPONSE_OPCODE = 0xb165;
 export const COMPOUND_RESULT_OPCODE = 0xb16f;
 export const SOCKET_ALCHEMY_RESULT_OPCODE = 0xb16a;
+export const AWAKEN_RESULT_OPCODE = 0xb568;
 export const STALL_EDIT_RESULT_OPCODE = 0xb1a8;
 export const EXCHANGE_RESULT_OPCODE = 0xb1be;
 export const INTERACTION_RESPONSE_OPCODE = 0xb1e1;

@@ -134,6 +134,7 @@ issue is in the audit table.
 | One-line input | `ifmessagebox` | `textEdit` (`frame/text-edit.ts`): value, selection, caret and the `text` control. A `password` control still goes over the drawn field |
 | Multiline input | `ifguildwarrequest` | `textBoard` (`frame/text-edit.ts`): the same, wrapped and scrolled by lines |
 | Rich text | `ifgameguide` | `frame.text.guide`; `authoredText` handles markup by itself |
+| Tabs, button and progress bar on a later client's page | `nifenchantwnd_re` | `drawTabs` (tabs that do not fit share the row by the length of their names), `drawButton` and `drawGauge` from `runtime/ui/hud/alchemy-parts.ts`. A new page of the Alchemy window gets its owner in `hud/alchemy-pages.ts`; see `hud/awaken-page.ts` |
 | Drop-down | `ifguildwarrequest` | `comboBox`; the open list is `drawComboPopupList` in `hud/combo-popup-list.ts` |
 | Page arrows | `ifcosinventory` | `nativeSpin`; up and down arrows are `verticalSpinChrome` |
 | Slider | `ifchatoptionboard` | A control of kind `range` over the drawn track |

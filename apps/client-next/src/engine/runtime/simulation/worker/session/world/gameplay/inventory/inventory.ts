@@ -78,6 +78,7 @@ import {
 } from "@/engine/foundation/gameplay/storage-room";
 import { createAlchemy, stoneDesignatedAttribute } from "./alchemy/alchemy";
 import { createSocketAlchemy } from "./alchemy/sockets";
+import { createAwakening } from "./alchemy/awaken";
 import { REPAIR_ONE_SLOT, REPAIR_RESPONSE_OPCODE, repairRequest } from "@/engine/foundation/gameplay/repair";
 import { createGacha } from "./gacha/gacha";
 import { gachaPrizes } from "@/engine/foundation/gameplay/gacha-catalog";
@@ -102,6 +103,7 @@ import { decodeInventoryItem, etcCarriesPlusByte } from "@/engine/foundation/gam
 import { socketSkillLent } from "@/engine/foundation/gameplay/lent-skills";
 import { presentedSocket, type SocketStone } from "@/engine/foundation/gameplay/socket-stones";
 import { decodeSocketAlchemyAnswer } from "@/engine/foundation/gameplay/socket-alchemy";
+import { decodeAwakenAnswer } from "@/engine/foundation/gameplay/awaken-stones";
 import {
 	applyExchangeSwap,
 	emptyExchange,
@@ -135,6 +137,7 @@ import {
 	ITEM_USE_REQUEST_OPCODE,
 	ITEM_USE_RESPONSE_OPCODE,
 	NPC_ACTION_REQUEST_OPCODE,
+	AWAKEN_RESULT_OPCODE,
 	SOCKET_ALCHEMY_RESULT_OPCODE
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
@@ -174,6 +177,7 @@ export function createInventory(
 ) {
 	const alchemy = createAlchemy(),
 		socketAlchemy = createSocketAlchemy(),
+		awakening = createAwakening(),
 		gacha = createGacha(),
 		mall = createMall(),
 		magicOption = createMagicOptionGrant();
@@ -428,7 +432,7 @@ present
 			undefined;
 		const result = {
 			...item,
-			...(socketStones.size ? { socketRevision: ++socketRevision } : {}),
+			...(socketStones.size || awakening.enabled() ? { socketRevision: ++socketRevision } : {}),
 			name: names.get( item.refObjId ) ?? item.name,
 			codename: codenames.get( item.refObjId ) ?? item.codename,
 			icon: icons.get( item.refObjId ) ?? item.icon,
@@ -819,7 +823,7 @@ for the Magic Pang window's own slot (CIFItemSlot_DispatchActivation
 	*/
 	function busy() {
 		return pending !== null || mall.pending() || timedOut || alchemy.state().pending ||
-			socketAlchemy.pending() || magicOption.state().phase === "waiting";
+			socketAlchemy.pending() || awakening.pending() || magicOption.state().phase === "waiting";
 	}
 	/*
 ================
@@ -847,6 +851,31 @@ that has the stone: the new one after an insertion, the old after a removal.
 			...(stone?.name ? { stone: { name: stone.name, level: stone.level } } : {})
 		} );
 		if ( alchemy.state().visible ) play( "SND_ELIXIR_SUCCESS" );
+	}
+	/*
+================
+awakenAnswer
+
+Port-only (#4574): an Awaken Stone's answer. The stones left, then the new
+item in the old one's slot; a failure leaves the equipment alone.
+================
+	*/
+	function awakenAnswer( p: Uint8Array ) {
+		const answer = decodeAwakenAnswer( p );
+		awakening.settle();
+		if ( answer.kind !== "done" ) return;
+		const made = answer.made ? body( p, answer.offset ) : null;
+		const stacks = answer.stacks.map( ( { slot, left } ) => ({ slot, left, item: slots.get( slot ) }) );
+		if ( !slots.has( answer.target ) || stacks.some( row => !row.item ) || answer.made && !made ) {
+			throw Error( "Awaken result references an absent item" );
+		}
+		for ( const { slot, left, item } of stacks ) {
+			if ( left ) slots.set( slot, { ...item!, quantity: left } );
+			else slots.delete( slot );
+		}
+		if ( made ) slots.set( answer.target, { ...made, slot: answer.target } );
+		published = null;
+		if ( alchemy.state().visible ) play( made ? "SND_ELIXIR_SUCCESS" : "SND_ELIXIR_FAILURE" );
 	}
 	/*
 ================
@@ -905,6 +934,17 @@ presented again with them.
 		*/
 		setSocketStones( value: ReadonlyMap<number, SocketStone> ) {
 			socketStones = value;
+			presentations = new WeakMap();
+		},
+		/*
+================
+setAwakenStones
+
+Port-only (#4574): the shard's SRO_AWAKEN_STONES switch.
+================
+		*/
+		setAwakenStones( value: boolean ) {
+			awakening.setEnabled( value );
 			presentations = new WeakMap();
 		},
 		/*
@@ -1301,6 +1341,7 @@ bootstrap
 			gachaRows = null;
 			alchemy.reset();
 			socketAlchemy.reset();
+			awakening.settle();
 			alchemy.quickFuse( (value as { quickFuse?: unknown; } | null)?.quickFuse === true );
 			companionRentals.reset();
 			gacha.reset();
@@ -1662,7 +1703,7 @@ exchangeCommand
 				return null;
 			}
 			if ( command.kind === "alchemy-close" || command.kind === "alchemy-cancel" ) {
-				const frame = alchemy.cancel() ?? socketAlchemy.cancel();
+				const frame = alchemy.cancel() ?? socketAlchemy.cancel() ?? awakening.cancel();
 				if ( frame ) send( frame );
 				if ( command.kind === "alchemy-close" ) alchemy.close();
 				return frame;
@@ -1690,6 +1731,14 @@ exchangeCommand
 				if ( !heldSocketRevision( command.target, command.targetRevision ) ) return null;
 				if ( !heldSocketRevision( command.stone, command.stoneRevision ) ) return null;
 				const frame = socketAlchemy.start( command, slots, now );
+				send( frame );
+				return frame;
+			}
+			if ( command.kind === "alchemy-awaken" ) {
+				if ( !alchemy.state().visible ) throw Error( "Awaken upgrade unavailable" );
+				if ( !heldSocketRevision( command.target, command.targetRevision ) ) return null;
+				if ( !heldSocketRevision( command.stone, command.stoneRevision ) ) return null;
+				const frame = awakening.start( command, slots, now );
 				send( frame );
 				return frame;
 			}
@@ -2707,6 +2756,10 @@ receive
 				published = null;
 				return true;
 			}
+			if ( op === AWAKEN_RESULT_OPCODE ) {
+				awakenAnswer( p );
+				return true;
+			}
 			if ( op === SOCKET_ALCHEMY_RESULT_OPCODE ) {
 				socketAnswer( p );
 				return true;
@@ -3376,7 +3429,7 @@ step
 			const active = itemCooldowns.filter( row => now < row.startedAtMs + row.durationMs ),
 				expired = active.length !== itemCooldowns.length;
 			if ( expired ) itemCooldowns = active;
-			if ( socketAlchemy.step( now ) ) return true;
+			if ( socketAlchemy.step( now ) || awakening.step( now ) ) return true;
 			const unlocked = alchemy.step( now ), prepared = alchemy.prepare( now );
 			if ( prepared ) {
 				send( prepared );
@@ -3444,6 +3497,7 @@ state
 				avatarInventory: [ ...avatars.values() ].map( present ),
 				alchemy: alchemy.state(),
 				...(socketStones.size ? { socketAlchemy: socketAlchemy.state() } : {}),
+				...(awakening.enabled() ? { awakenStones: awakening.state() } : {}),
 				gacha: gachaView(),
 				exchange: exchange.open || exchange.requesting ?
 					{
@@ -3488,6 +3542,7 @@ clear
 			magicRefs = itemMagicReferences( undefined );
 			alchemy.reset();
 			socketAlchemy.reset();
+			awakening.settle();
 			gacha.reset();
 			exchange = emptyExchange();
 			stall = { ...emptyStall( stall.namingSequence ), logSequence: stall.logSequence };

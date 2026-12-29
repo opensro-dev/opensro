@@ -6,7 +6,7 @@ alchemy-window.ts - draws the Alchemy window
 CIFAlchemyBox (ginterface GDR_ALCHEMYBOX, resinfo ifnewalchemybox.txt)
 over one of its two pages: material processing (ifalchemyprocess.txt) or
 reinforcement (ifnewalchemyreinforce.txt). The later client's four tabs
-(v1.696, #3915) use the same pages; its Socket page is socket-page.ts. ui.ts
+(v1.696, #3915) use the same pages; its other pages are alchemy-pages.ts. ui.ts
 owns the bound slots and the count, and takes the clicks.
 
 ===========================================================================
@@ -26,9 +26,9 @@ import { type AuthoredControl, type AuthoredLayout, authoredRect } from "@/engin
 import type { createIconPaths } from "@/engine/foundation/ui/icon";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
-import { drawQuestion, drawTabs } from "./alchemy-parts";
+import type { createAlchemyPages } from "./alchemy-pages";
+import { drawQuestion, drawTabs, type WindowTab } from "./alchemy-parts";
 import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
-import type { createSocketPage } from "./socket-page";
 
 const PANEL = "Alchemy";
 // Not "alchemy-", which a dropped bag item reads as an Alchemy slot (#6206).
@@ -55,6 +55,11 @@ const DISMANTLE_TOP = 118;
 const COUNT_LENGTH = 10;
 // A main item and a material: the least a start needs.
 const LEAST_SLOTS = 2;
+// The help line over each of the later pages.
+const OWN_HELP = {
+	socket: "UIIT_STT_SOCKET_SELECT_LEVEL",
+	upgrade: "UIIT_STT_UPGRADE_AWAKEN_UPGRADE_DESC"
+} as const;
 const PROCESSING_MODES: readonly AlchemyMode[] = [ "compound", "advanced", "dissolve" ];
 
 /*
@@ -88,7 +93,7 @@ export interface AlchemyView {
 	readonly clock: number;
 	readonly now: number;
 	readonly confirmDismantle: boolean;
-	readonly socketPage: ReturnType<typeof createSocketPage>;
+	readonly pages: ReturnType<typeof createAlchemyPages>;
 	readonly iconPath: ReturnType<typeof createIconPaths>;
 	readonly itemSlots: HudItemSlotContext;
 	readonly quantityEdit: ( node: AuthoredControl, ox: number, oy: number, maxLength: number ) => void;
@@ -100,6 +105,7 @@ AlchemyPage
 
 What the view comes to: the window's corner, the page's layout and corner,
 and the later client's tab when the shard runs its box (null otherwise).
+Own is the later page open instead (alchemy-pages.ts), null for the authored.
 ================
 */
 interface AlchemyPage {
@@ -110,7 +116,7 @@ interface AlchemyPage {
 	readonly processing: boolean;
 	readonly busy: boolean;
 	readonly later: typeof ALCHEMY_BOX_TABS[number] | null;
-	readonly onSockets: boolean;
+	readonly own: keyof typeof OWN_HELP | null;
 }
 
 /*
@@ -157,8 +163,8 @@ function boxOrigin( frame: UiAuthoredFrame, draw: AlchemyPaint, box: AuthoredLay
 helpKey
 ================
 */
-function helpKey( { onSockets, later, processing }: AlchemyPage ): string {
-	if ( onSockets ) return "UIIT_STT_SOCKET_SELECT_LEVEL";
+function helpKey( { own, later, processing }: AlchemyPage ): string {
+	if ( own ) return OWN_HELP[own];
 	if ( later ) return later.help;
 	return processing ? "UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT" : "UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR_TEXT";
 }
@@ -168,8 +174,8 @@ function helpKey( { onSockets, later, processing }: AlchemyPage ): string {
 currentTab
 ================
 */
-function currentTab( { onSockets, later, processing }: AlchemyPage ): string {
-	if ( onSockets ) return "socket";
+function currentTab( { own, later, processing }: AlchemyPage ): string {
+	if ( own ) return own;
 	if ( later ) return later.tab;
 	return processing ? "compound" : "reinforce";
 }
@@ -184,7 +190,7 @@ The box's title, close button, page plate, help line and tabs.
 function drawBox(
 	frame: UiAuthoredFrame,
 	draw: AlchemyPaint,
-	{ box, page, sockets }: { box: AuthoredLayout; page: AlchemyPage; sockets: boolean; }
+	{ box, page, tabs }: { box: AuthoredLayout; page: AlchemyPage; tabs: readonly WindowTab[]; }
 ) {
 	const { px, py, busy } = page;
 	const plate = box[page.processing ? "GDR_ALCHEMYBOX_ELEMENT_MANUFACTURING" : "GDR_ALCHEMYBOX_REINFORCE_EQUIPMENT"]!;
@@ -209,7 +215,7 @@ function drawBox(
 		py,
 		box: !!page.later,
 		current: currentTab( page ),
-		sockets,
+		pages: tabs,
 		disabled: busy,
 		copy: frame.copy
 	} );
@@ -319,7 +325,7 @@ with the notice and its two answers over the page.
 */
 function drawLaterBox( frame: UiAuthoredFrame, view: AlchemyView, page: AlchemyPage ) {
 	const { px, py } = page;
-	if ( !page.onSockets ) {
+	if ( !page.own ) {
 		const tip = frame.copy( alchemyBoxTip( view.tab, view.slots, view.game?.inventory ?? [] ) );
 		const at: UiRect = [ px + TIP[0], py + TIP[1], TIP[2], TIP[3] ];
 		frame.quads.push( ...frame.text.quads( tip, at, frame.full, frame.white ) );
@@ -342,7 +348,7 @@ drawAlchemyWindow
 */
 export function drawAlchemyWindow( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyView ) {
 	const windows = frame.hud!.windows, box = windows.ifnewalchemybox!, game = view.game;
-	const sockets = game?.socketAlchemy, onSockets = view.socketPage.shown( sockets );
+	const own = view.pages.shown( game );
 	const processing = PROCESSING_MODES.includes( view.mode );
 	const authored = windows[processing ? "ifalchemyprocess" : "ifnewalchemyreinforce"]!;
 	const later = game?.alchemyBox === true ? ALCHEMY_BOX_TABS.find( row => row.tab === view.tab )! : null;
@@ -353,27 +359,24 @@ export function drawAlchemyWindow( frame: UiAuthoredFrame, draw: AlchemyPaint, v
 		px,
 		py,
 		top,
-		// The Socket page has no authored page of this client's.
-		layout: onSockets ? {} : authored,
+		// The later pages have no authored page of this client's.
+		layout: own ? {} : authored,
 		processing,
 		busy: !!game?.inventoryPending,
 		later,
-		onSockets
+		own
 	};
-	drawBox( frame, draw, { box, page, sockets: !!sockets } );
-	if ( onSockets ) {
-		view.socketPage.draw( frame, {
-			px,
-			py: top,
-			nowMs: view.now,
-			inventory: game?.inventory ?? [],
-			state: sockets,
-			copy: frame.copy,
-			paint: draw,
-			itemSlots: view.itemSlots,
-			iconPath: view.iconPath
-		} );
-	}
+	drawBox( frame, draw, { box, page, tabs: view.pages.tabs( game ) } );
+	view.pages.draw( frame, {
+		px,
+		py: top,
+		nowMs: view.now,
+		inventory: game?.inventory ?? [],
+		copy: frame.copy,
+		paint: draw,
+		itemSlots: view.itemSlots,
+		iconPath: view.iconPath
+	}, game );
 	draw.nativePage( frame, { layout: page.layout, px, py: top } );
 	drawEffect( frame, draw, view, page );
 	drawSlots( frame, draw, view, page );
