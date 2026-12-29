@@ -127,6 +127,9 @@ export const ITEM_REQUIREMENT_SLOTS = [
 	[ "reqLevelType4", "requiredLevel4" ]
 ] as const;
 
+// The requirement type of the Energy of Life scrolls: a Blue Berserk level, not a character's.
+export const BLUE_BERSERK_REQUIREMENT = 769;
+
 /*
 ================
 ItemWireField

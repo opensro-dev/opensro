@@ -18,6 +18,7 @@ player click would (item use, rebirth, berserk, select, pickup).
 */
 
 import type { InventoryItem, Pose } from "@/engine/contracts/gameplay";
+import { BLUE_BERSERK_REQUIREMENT, ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
 import type { EntityState } from "@/engine/contracts/world";
 import {
 	displaceRegionXZ,
@@ -140,15 +141,8 @@ const ENERGY_SCROLL_CODENAMES = [
 	"ITEM_ETC_SECOND_HWAN_SCROLL_03",
 	"ITEM_ETC_SECOND_HWAN_SCROLL_04"
 ] as const;
-// Itemdata requirement types: the character's level and its Blue Berserk level.
+// The itemdata requirement type of the character's level.
 const CHARACTER_LEVEL_REQUIREMENT = 1;
-const BLUE_BERSERK_REQUIREMENT = 769;
-const LEVEL_REQUIREMENT_FIELDS = [
-	[ "reqLevelType1", "requiredLevel" ],
-	[ "reqLevelType2", "requiredLevel2" ],
-	[ "reqLevelType3", "requiredLevel3" ],
-	[ "reqLevelType4", "requiredLevel4" ]
-] as const;
 const MUNITION_RETURN_BELOW = 10;
 const BOW_KIND = 6, CROSSBOW_KIND = 12;
 const MUNITION_SOCKET = 7;
@@ -334,7 +328,7 @@ server reads them (hwanItemRequirement).
 ================
 */
 function meetsLevelRequirement( fields: Readonly<Record<string, number>>, type: number, level: number ): boolean {
-	const needs = LEVEL_REQUIREMENT_FIELDS.filter( ( [kind] ) => fields[kind] === type );
+	const needs = ITEM_REQUIREMENT_SLOTS.filter( ( [kind] ) => fields[kind] === type );
 	return needs.length === 0 || needs.some( ( [, need] ) => level >= (fields[need] ?? 0) );
 }
 
