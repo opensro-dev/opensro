@@ -372,7 +372,16 @@ const TECHNICAL_FIELDS = new Set( [
 	"deviceAgeMs",
 	"sceneWidth",
 	"sceneHeight",
-	"sceneScalePercent"
+	"sceneScalePercent",
+	// The picture options that scene was drawn with, on or off (device-start.ts).
+	"bloom",
+	"floatBloom",
+	"hdrToneMap",
+	"msaa",
+	"sceneFxaa",
+	"sunShadow",
+	"ambientOcclusion",
+	"lowerInputDelay"
 ] );
 const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	kind: [

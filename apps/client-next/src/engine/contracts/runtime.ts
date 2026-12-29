@@ -460,8 +460,9 @@ export interface Renderer extends Disposable {
 	/** The actor snapshots the last setCharacterActors retained (read-only). */
 	characterActors(): readonly import("./character").CharacterActor[];
 	/**
-	 * The character snapshot owners' non-fatal fault reports since the last
-	 * take (held clocks). The session owner drains them every frame.
+	 * The renderer's non-fatal fault reports since the last take: a replaced
+	 * device and the character snapshots' held clocks. The session owner
+	 * drains them every frame.
 	 */
 	takeDegradations?(): import("./network").Degradation[];
 

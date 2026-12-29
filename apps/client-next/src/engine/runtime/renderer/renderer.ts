@@ -32,7 +32,7 @@ import { createWorldRenderer } from "./world/world";
 import { copyGeometry } from "@/engine/foundation/rendering/geometry";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { createDeviceRecovery, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
-import { createStartWatch, startStallError } from "@/engine/foundation/rendering/device-start";
+import { createStartWatch, pictureOptions, startStallError } from "@/engine/foundation/rendering/device-start";
 import { createDevice } from "./device/device";
 import { createSurface } from "./surface/surface";
 import { createFrame } from "./frame/frame";
@@ -374,6 +374,8 @@ export function createRenderer(
 	const releaseStacks = diagnostics.drawReleaseStacks === true;
 	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, false, false, releaseStacks );
 	let lastSceneWidth = 0, lastSceneHeight = 0, lastSceneScale = 0;
+	// The options that scene was drawn with (experimental is replaced, never changed).
+	let lastVideo = experimental, lastBloom = false;
 	const deviceRecovery = createDeviceRecovery();
 	// The clock of this renderer's device starts: a start that outlives
 	// its leg's bound is replaced like a loss (#5174, device-start.ts).
@@ -485,6 +487,12 @@ export function createRenderer(
 	================
 	*/
 	const restartDevice = () => {
+		const lost = {
+			error: device.error(),
+			stage: device.startStage(),
+			facts: device.adapterFacts(),
+			drew: lastSceneScale > 0
+		};
 		lastSceneWidth = lastSceneHeight = lastSceneScale = 0;
 		partitioned = undefined;
 		worldDraws.length = characterDraws.length = deferredCharacterDraws.length = 0;
@@ -522,7 +530,7 @@ export function createRenderer(
 			fallbackAdapter,
 			releaseStacks
 		);
-		startWatch.replaced( performance.now() );
+		startWatch.replaced( performance.now(), lost );
 		followFeatures( device );
 		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
 		device.experimentalVideo( experimental );
@@ -841,12 +849,14 @@ export function createRenderer(
 		================
 		takeDegradations
 
-		Every character snapshot owner's held-clock reports since the last
-		take: the world's rows and each portrait preview's.
+		A replaced device, and every character snapshot owner's held-clock
+		reports since the last take: the world's rows and each portrait
+		preview's.
 		================
 		*/
 		takeDegradations() {
 			return [
+				...startWatch.takeDegradations(),
 				...characters.takeDegradations(),
 				...portrait.takeDegradations(),
 				...partyPortraits.flatMap( child => child.takeDegradations() ),
@@ -957,7 +967,8 @@ export function createRenderer(
 				{
 					sceneWidth: lastSceneWidth,
 					sceneHeight: lastSceneHeight,
-					sceneScalePercent: lastSceneScale
+					sceneScalePercent: lastSceneScale,
+					...pictureOptions( lastBloom, lastVideo )
 				} :
 				{})
 		}),
@@ -1057,6 +1068,8 @@ export function createRenderer(
 					scene.environment.set( viewerLight.direction, ENVIRONMENT_SUN_DIRECTION );
 				}
 				const shadowOn = experimental.sunShadow && !preview;
+				// Smooth bloom temporarily supplies the base pass. Leave the saved Video bank untouched.
+				const bloomOn = !preview && (experimental.floatBloom || video.records[video.active][11] === 1);
 				characters.dungeonLights( preview ? undefined : world.dungeonLights() );
 				device.worldView( scene.matrix, scene.environment, shadowOn, viewerLight !== null );
 				presentationCamera = {
@@ -1339,11 +1352,10 @@ export function createRenderer(
 					partyDraws,
 					frameId,
 					deferredPass,
-					// Smooth bloom temporarily supplies the base pass. Leave the saved Video bank untouched.
 					device.bloom(
 						sceneWidth,
 						sceneHeight,
-						!preview && (experimental.floatBloom || video.records[video.active][11] === 1)
+						bloomOn
 					),
 					device.geometry()!.waterReflection(
 						{
@@ -1415,10 +1427,12 @@ export function createRenderer(
 						} :
 						undefined
 				);
-				// Keep only the encoded dimensions. Settings can change before a report is taken.
+				// Keep only what was encoded. Settings can change before a report is taken.
 				lastSceneWidth = sceneWidth;
 				lastSceneHeight = sceneHeight;
 				lastSceneScale = renderScale;
+				lastVideo = experimental;
+				lastBloom = bloomOn;
 				// Phase 7: a camera move alone should write anchor rows and the
 				// view, not label records (world-labels.ts).
 				probe?.detailEnd?.( "encode-frame" );

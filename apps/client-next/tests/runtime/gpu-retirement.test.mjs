@@ -627,15 +627,17 @@ test("reports use the last encoded 3D size even when the HUD or settings differ"
 	try {
 		await new Promise( resolve => setImmediate( resolve ) );
 		assert.equal( renderer.startState().sceneWidth, undefined );
-		renderer.experimentalVideo( { ...videoPreferences(), renderScale: HALF_SCALE } );
+		renderer.experimentalVideo( { ...videoPreferences(), renderScale: HALF_SCALE, sunShadow: true } );
 		renderer.frame( PHONE_VIEWPORT );
-		renderer.experimentalVideo( { ...videoPreferences(), phoneRenderCap: false } );
+		renderer.experimentalVideo( { ...videoPreferences(), phoneRenderCap: false, sunShadow: false } );
 		const last = renderer.startState();
 		assert.equal( last.sceneWidth, PHONE_VIEWPORT.width / 2 );
 		assert.equal( last.sceneHeight, PHONE_VIEWPORT.height / 2 );
 		assert.equal( last.sceneScalePercent, HALF_SCALE );
+		assert.equal( last.sunShadow, true, "the options that frame was drawn with" );
 		renderer.frame( PHONE_VIEWPORT );
 		assert.equal( renderer.startState().sceneWidth, PHONE_VIEWPORT.width );
+		assert.equal( renderer.startState().sunShadow, false );
 	} finally {
 		renderer.dispose();
 	}

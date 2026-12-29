@@ -30,7 +30,19 @@ const {
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
 const KEY = "sro:page-lifetime:1";
-const SCALED_SCENE = { sceneWidth: 720, sceneHeight: 728, sceneScalePercent: 50 };
+const SCALED_SCENE = {
+	sceneWidth: 720,
+	sceneHeight: 728,
+	sceneScalePercent: 50,
+	bloom: true,
+	floatBloom: false,
+	hdrToneMap: true,
+	msaa: false,
+	sceneFxaa: false,
+	sunShadow: true,
+	ambientOcclusion: false,
+	lowerInputDelay: false
+};
 // The renderer's state as a report taken in the #5174 black world would
 // have carried it: a device request unanswered for half a minute.
 const RENDERER_STARTING = { devicePhase: "starting", startStage: "device", devicesStarted: 2, deviceAgeMs: 31000 };

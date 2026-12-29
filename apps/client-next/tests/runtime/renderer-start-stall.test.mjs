@@ -184,7 +184,11 @@ test("the start clock counts from the newest device", () => {
 	const watch = createStartWatch( 1000 );
 	assert.equal( watch.stalled( "device", 1000 + REQUEST_STALL_MS - 1 ), false );
 	assert.equal( watch.stalled( "device", 1000 + REQUEST_STALL_MS ), true );
-	watch.replaced( 50000 );
+	watch.replaced( 50000, { error: null, stage: "adapter", facts: null, drew: false } );
+	assert.deepEqual( watch.takeDegradations(), [ {
+		code: "gpu-device-replaced",
+		message: "adapter=-/- drew=false ageMs=49000 stage=adapter error=-"
+	} ], "a start nothing answered names the leg it stood in" );
 	assert.equal(
 		watch.stalled( "adapter", 50000 + REQUEST_STALL_MS - 1 ),
 		false,
