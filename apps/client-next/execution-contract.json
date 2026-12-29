@@ -2,6 +2,16 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/party-window-step.ts",
+			"provider": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"functions": ["draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-window-step.ts",
+			"provider": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
+			"functions": ["sync", "partyAppointUnderBar"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/connection-boxes.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["windowOrigin", "button", "messageChrome"]
@@ -5505,12 +5515,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/party-window-v1696.ts",
-			"functions": [ "createPartyWindowV1696", "draw" ]
+			"functions": [ "createPartyWindowV1696" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
-			"functions": [ "createPartyAppointHud", "partyAppointUnderBar", "selected", "sync", "activate" ]
+			"functions": [ "createPartyAppointHud", "selected", "activate" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-appoint-hud.ts",

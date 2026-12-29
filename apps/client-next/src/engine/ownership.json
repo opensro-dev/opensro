@@ -674,6 +674,7 @@
     "src/engine/runtime/ui/hud/experimental-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-matching-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-matching-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/party-window-step.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-matching-panel.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/ui-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/minimap-motion.ts": "src/engine/runtime/ui/ui.ts",
