@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/item-mall-step.ts",
+			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
+			"functions": ["setRenewal", "setNames", "setPageSize", "read", "problem"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/party-window-step.ts",
 			"provider": "src/engine/runtime/ui/hud/party-window-v1696.ts",
 			"functions": ["draw"]
