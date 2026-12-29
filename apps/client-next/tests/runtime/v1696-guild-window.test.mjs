@@ -245,6 +245,37 @@ test("on: the friend, block and note pages share the shell", t => {
 	);
 });
 
+test("on: a shorter friend list resets the scroll and the selection for good", t => {
+	const { f, step, shell } = open( t, true );
+	const friends = Array.from( { length: 30 }, ( _, i ) => ({
+		jid: 100 + i,
+		name: "Friend" + (100 + i),
+		modelRefId: 1907,
+		online: true
+	}) );
+	const show = rows => {
+		f.state.gameplay.friends = { rows, pending: false };
+		step();
+		step();
+	};
+	const firstRow = out => out.controls.find( c => c.id.startsWith( "friend-row:" ) )?.id;
+	show( friends );
+	step( shell );
+	f.ui.event( { kind: "activate", id: "guild-tab:3" } );
+	step( o => firstRow( o ) === "friend-row:100" && shell( o ) );
+	f.ui.event( { kind: "activate", id: "friend-down" } );
+	assert.equal( firstRow( step( o => firstRow( o ) !== "friend-row:100" ) ), "friend-row:101", "scrolled by one" );
+	f.ui.event( { kind: "activate", id: "friend-row:101" } );
+	assert.equal( control( step(), "friend-row:101" ).selected, true, "selected" );
+	show( friends.slice( 0, 1 ) );
+	show( friends );
+	const out = step();
+	assert.ok( shell( out ), "still the later page" );
+	assert.equal( firstRow( out ), "friend-row:100", "the list starts at its top" );
+	f.ui.event( { kind: "activate", id: "friend-remove" } );
+	assert.ok( !step().controls.some( c => c.id === "friend-ok" ), "no friend is selected to remove" );
+});
+
 test("on: the shell requests every page layout before a tab switch", t => {
 	const { f, step, shell } = open( t, true );
 	step( shell );
