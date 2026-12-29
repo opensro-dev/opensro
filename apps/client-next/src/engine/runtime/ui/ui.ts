@@ -224,11 +224,10 @@ import { createV1696Windows } from "./hud/v1696-windows";
 import { V1696_GRANT_VISIBLE_ROWS, V1696_GUILD_SCROLL_TRACK, V1696_GUILD_VISIBLE_ROWS } from "./hud/v1696-guild-window";
 import { drawV1696GuildPanel } from "./hud/v1696-guild-panel";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
-import { drawCompactCommunityPage, type CompactWarView } from "./hud/community-compact-page";
+import type { CompactWarView } from "./hud/community-compact-page";
 import { GUILD_MEMBER_SCROLL_TRACK, GUILD_MEMBER_VISIBLE_ROWS, type GuildInfoPaint } from "./hud/guild-info-page";
 import { createGuildListHud } from "./hud/guild-list-hud";
 import {
-	drawGuildWindow,
 	GUILD_FRIENDS_TAB,
 	GUILD_LETTERS_TAB,
 	GUILD_POINTS_TAB,
@@ -390,6 +389,7 @@ import { drawStorageWindow } from "./hud/storage-window";
 import { drawInventoryWindow } from "./hud/inventory-window";
 import { drawBlockingDialog } from "./hud/blocking-dialog";
 import { drawBattleArenaStep } from "./hud/battle-arena-step";
+import { drawGuildWindowStep } from "./hud/guild-window-step";
 import { drawAttendanceStep } from "./hud/attendance-step";
 import { drawMacroStep } from "./hud/macro-step";
 import { drawItemMallStep } from "./hud/item-mall-step";
@@ -550,11 +550,9 @@ import { createServerEventHud, serverEventLayout } from "./hud/server-event-hud"
 import { createServerMissionHud } from "./hud/server-mission-hud";
 import { drawRightColumnGauges } from "./hud/right-column-gauges";
 import { serverMissionCopy } from "@/engine/foundation/ui/server-mission";
-import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
+import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID } from "./hud/sro-macro-hud";
 import { beginRecovery, editMacro, inventoryRecovery } from "./hud/macro-editor";
-import { drawUnifiedPotion } from "./hud/unified-potion-window";
-import { drawSroMacro, type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
-import { drawV1696Macro } from "./hud/v1696-macro-window";
+import { type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
@@ -745,7 +743,6 @@ import {
 	gameOption,
 	type GameOptions
 } from "@/engine/foundation/gameplay/game-options";
-import { autoPotionEntry } from "@/engine/foundation/gameplay/auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
 import { PET_NAME_MAX, petMayBeNamed, petNameError } from "@/engine/foundation/gameplay/pet-name";
@@ -13543,6 +13540,7 @@ Only the original modal policy retires controls outside the question.
 						frame: drawFrame,
 						paint: winDraw,
 						game,
+						live: game.sroMacro,
 						hudData: hud.data(),
 						hud: macroHud,
 						huntPreferences: experimental.state().saved,
@@ -14269,82 +14267,39 @@ Only the original modal policy retires controls outside the question.
 				}
 				if ( (panel === "Guild" || panel === "Guild tools") && hudData ) {
 					compactGuildShown = !!compact && (w < 477 || h < 393);
-					if ( compactGuildShown ) {
-						const admission = winDraw.beginWindow( drawFrame );
-						const result = drawCompactCommunityPage(
-							drawFrame,
-							winDraw,
-							{
-								width: w,
-								height: h,
-								guildTab,
-								hudData,
-								social: game?.social,
-								friends: game?.friends?.rows ?? [],
-								socialMember,
-								socialPage,
-								friendSelected,
-								friendOffset,
-								sort: guildListHud.state().sort,
-								descending: guildListHud.state().descending,
-								nameMode: guildListHud.state().nameMode,
-								noticeOpen: guildNoticeHud.isOpen(),
-								noticePanel: guildNoticePanel,
-								grantOpen: grantPowerHud.isOpen(),
-								grantRows: capacity => grantPowerHud.visible( capacity ),
-								grantCanScroll: delta => grantPowerHud.canScroll( delta ),
-								grantRights: GRANT_RIGHTS,
-								unionOrder: rows => unionHud.order( rows ),
-								war: guildWarView,
-								letterHud,
-								letterPaint: { partyEdit },
-								copy: hudCopy
-							}
-						);
-						socialPage = result.socialPage;
-						friendSelected = result.friendSelected;
-						friendOffset = result.friendOffset;
-						winDraw.endWindow( drawFrame, admission, "compact-guild" );
-						if ( friendDialog ) friendDialogBox();
-						if ( letterHud.deleting() ) {
-							letterHud.dialogBox( drawFrame );
+					const result = drawGuildWindowStep( drawFrame, winDraw, {
+						compact: compactGuildShown,
+						width: w,
+						height: h,
+						guildTab,
+						hudData,
+						game,
+						list: guildListHud.state(),
+						socialMember,
+						socialPage,
+						friendSelected,
+						friendOffset,
+						noticeOpen: guildNoticeHud.isOpen(),
+						noticePanel: guildNoticePanel,
+						grantOpen: grantPowerHud.isOpen(),
+						grantRows: capacity => grantPowerHud.visible( capacity ),
+						grantCanScroll: delta => grantPowerHud.canScroll( delta ),
+						grantRowCount: GRANT_VISIBLE_ROWS,
+						grantRights: GRANT_RIGHTS,
+						unionOrder: rows => unionHud.order( rows ),
+						war: guildWarView,
+						letterHud,
+						letterPaint: { partyEdit },
+						copy: hudCopy,
+						friendDialog: !!friendDialog,
+						friendDialogBox,
+						syncControls: () => {
 							controls = drawFrame.controls;
-						}
-					} else if ( !laterGuildPanel( "Guild" ) ) {
-						const result = drawGuildWindow( drawFrame, winDraw, {
-							tab: guildTab,
-							hudData,
-							social: game?.social,
-							socialMember,
-							friends: {
-								rows: game?.friends?.rows ?? [],
-								selected: friendSelected,
-								offset: friendOffset
-							},
-							info: {
-								list: guildListHud.state(),
-								noticeOpen: guildNoticeHud.isOpen(),
-								noticePanel: guildNoticePanel,
-								grantOpen: grantPowerHud.isOpen(),
-								grantRows: () => grantPowerHud.visible(),
-								grantRowCount: GRANT_VISIBLE_ROWS,
-								grantRights: GRANT_RIGHTS
-							},
-							unionOrder: rows => unionHud.order( rows ),
-							war: guildWarView,
-							letters: letterHud,
-							letterPaint: { partyEdit },
-							copy: hudCopy
-						} );
-						guildListHud.settle( result.memberOffset );
-						friendSelected = result.friendSelected;
-						friendOffset = result.friendOffset;
-						if ( friendDialog ) friendDialogBox();
-						if ( letterHud.deleting() ) {
-							letterHud.dialogBox( drawFrame );
-							controls = drawFrame.controls;
-						}
-					}
+						},
+						settleList: offset => guildListHud.settle( offset ),
+						laterPanel: () => laterGuildPanel( "Guild" )
+					} );
+					if ( result ) ({ socialPage, friendSelected, friendOffset } = result);
 				}
 				if ( panel === "Magic Pang" ) {
 					// The v1.696 machine opens on its select window (0xA73200) and

@@ -3,8 +3,9 @@
 
 macro-step.ts - the macro and auto-potion window step
 
-The macro editor step: shared macro view, the unified auto-potion window,
-the later-skin macro window and the classic macro fallback.
+Builds the view all three windows share, then draws one of them: the
+unified auto-potion window, the later skin's macro window, or the classic
+macro window while that skin is off or still loading.
 
 ===========================================================================
 */
@@ -19,6 +20,7 @@ import { drawV1696Macro } from "./v1696-macro-window";
 type MacroView = Parameters<typeof drawSroMacro>[2];
 type MacroPaint = Parameters<typeof drawSroMacro>[1];
 type V1696MacroView = Parameters<typeof drawV1696Macro>[2];
+
 /*
 ================
 MacroStepView
@@ -30,6 +32,7 @@ export interface MacroStepView {
 	readonly frame: UiAuthoredFrame;
 	readonly paint: MacroPaint;
 	readonly game: GameplayState;
+	readonly live: MacroView["live"];
 	readonly hudData: HudData | null | undefined;
 	readonly hud: MacroView["hud"];
 	readonly huntPreferences: MacroView["huntPreferences"];
@@ -38,7 +41,9 @@ export interface MacroStepView {
 	readonly copy: ( key: string ) => string;
 	readonly windows: V1696MacroView["windows"];
 	readonly v1696Copy: V1696MacroView["copy"];
+	// A drag that began on the classic window.
 	readonly carriedFallback: boolean;
+	// Set when the auto-potion window is the open one.
 	readonly recovery: { readonly enabled: boolean; readonly transport: Parameters<typeof autoPotionEntry>[0]; } | null;
 }
 
@@ -52,7 +57,7 @@ export function drawMacroStep( view: MacroStepView ) {
 	const inventory = game.inventory ?? [];
 	const macroView: MacroView = {
 		hud: view.hud,
-		live: game.sroMacro!,
+		live: view.live,
 		huntPreferences: view.huntPreferences,
 		skillEditor: view.skillEditor,
 		acquired: macroAcquiredSkills(
