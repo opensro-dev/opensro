@@ -394,6 +394,9 @@ export interface ExperimentalOptions {
 	// The later client only tints the ground on the M map. Off unless
 	// turned on; off, the minimap is unchanged.
 	readonly guideWaypoint: boolean;
+	// Port-only, not native: the minimap also shows the speed the character
+	// or its mount moves at. Off unless turned on; off, the minimap is native.
+	readonly movementSpeed: boolean;
 	// Port-only, not native: the world map (M, never the minimap) offers a
 	// "Unique spawns" box at its foot, off until ticked; with both on it
 	// draws one unique sign on every nest a unique may spawn from, all
@@ -641,6 +644,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		touchInspect: record.touchInspect !== false,
 		questTrackerMarkers: enabled( "questTrackerMarkers" ),
 		guideWaypoint: enabled( "guideWaypoint" ),
+		movementSpeed: enabled( "movementSpeed" ),
 		uniqueSpawnPoints: record.uniqueSpawnPoints !== false,
 		sunDropMarker: enabled( "sunDropMarker" ),
 		quickMagicPang: record.quickMagicPang !== false,

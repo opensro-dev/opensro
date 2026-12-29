@@ -5,15 +5,17 @@ hud-readouts.ts - the underbar and minimap text readouts
 
 Pure formatting for the HUD's numeric readouts: the experience percent and
 the skill point count on the underbar (CIFUnderBar_OnUpdate 571F60), and
-the minimap's coordinates and arrow rotation.
+the minimap's coordinates, movement speed and arrow rotation.
 
 ===========================================================================
 */
+import { movementGait } from "@/engine/foundation/gameplay/native-movement";
 import { headingRadians } from "@/engine/foundation/math/angles";
 import { featuresAt } from "@/engine/foundation/world/plane";
 import { sectorX, sectorY } from "@/engine/foundation/world/world-space";
 
 import type { Pose } from "@/engine/contracts/gameplay";
+import type { EntityState } from "@/engine/contracts/world";
 
 // Port-only shortened skill point units (skillPointReadouts).
 const SKILL_POINT_THOUSAND = 1e3;
@@ -78,6 +80,22 @@ export function minimapCoordinates( pose: Pick<Pose, "regionId" | "x" | "z"> ): 
 	const x = (sectors ? (sectorX( pose.regionId ) * 3 - 0x195) << 6 : 0) - Math.trunc( pose.x / -10 ),
 		y = (sectors ? (sectorY( pose.regionId ) * 3 - 0x114) << 6 : 0) - Math.trunc( pose.z / -10 );
 	return [ "X:" + String( x ).padStart( 3, " " ), "Y:" + String( y ).padStart( 3, " " ) ];
+}
+
+/*
+================
+movementSpeedReadout
+
+Port-only, not native: the speed channel (0x376F) the character moves at,
+walk or run, and the mount's while it rides. Empty while the actor or its
+speed is not known.
+================
+*/
+export function movementSpeedReadout( entities: readonly EntityState[], localGid: number | undefined ): string {
+	const local = entities.find( entity => entity.gid === localGid );
+	const mover = local?.mountedOn ? entities.find( entity => entity.gid === local.mountedOn ) : local;
+	const speed = movementGait( mover?.movementMode ) === "walk" ? mover?.walkSpeed : mover?.runSpeed;
+	return speed === undefined ? "" : "Speed " + Math.round( speed );
 }
 
 /*

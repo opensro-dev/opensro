@@ -883,6 +883,16 @@ test("the guide waypoint default is off and stays out of the worker's slices (#3
 	);
 });
 
+test("the movement speed default is off and stays out of the worker's slices", () => {
+	for ( const value of [ undefined, null, {}, { movementSpeed: 1 }, { movementSpeed: "true" } ] ) {
+		const options = experimentalOptions( value );
+		assert.equal( options.movementSpeed, false );
+		assert.equal( "movementSpeed" in experimentalGameplay( options ), false );
+		assert.equal( "movementSpeed" in experimentalVideo( options ), false );
+	}
+	assert.equal( experimentalOptions( { movementSpeed: true } ).movementSpeed, true );
+});
+
 test("unique spawn points default on, only an explicit false turns them off, and stay out of the worker", () => {
 	for ( const value of [ undefined, null, {}, { uniqueSpawnPoints: 0 }, { uniqueSpawnPoints: "false" } ] ) {
 		const options = experimentalOptions( value );

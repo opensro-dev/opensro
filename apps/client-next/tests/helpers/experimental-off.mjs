@@ -151,6 +151,8 @@ export const OFF = Object.freeze( {
 	// Off by default (#3394): the guide shows its ground on the M map only,
 	// as the later client does (sub_e75d50).
 	guideWaypoint: false,
+	// Off by default: the minimap shows no movement speed.
+	movementSpeed: false,
 	// On by default (owner 2026-11-07): the world map's unique nest signs.
 	uniqueSpawnPoints: true,
 	// Off by default (#1640): only the native plate and no ground ring.
