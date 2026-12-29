@@ -16,14 +16,14 @@ engine's next step has removed it yet.
 The handler writes the board only through EventRun.Do, so an instance
 enters it once its running state is kept and leaves it once its end or
 cancellation is kept: no bonus before the state is saved, none after a
-failed save. The board lives in memory only. A restart starts it empty,
-which is the engine's F4 policy (a running event is cancelled at the
-boot), so no bonus survives a restart.
+failed save. The board lives in memory only: a restart starts it empty,
+and the boot step puts the instances still running back (Handler.Resume).
 
 The statistics window opens when an instance enters an empty board and
 closes when the last instance leaves it; overlapping instances share one
 window, so an attempt is counted once. Closing it writes one log line
-(Summary). The counts never touch a roll.
+(Summary). The counts never touch a roll and are lost at a restart: the
+window's line then covers only the attempts made after it.
 
 ===========================================================================
 */

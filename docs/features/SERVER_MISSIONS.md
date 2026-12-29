@@ -141,7 +141,8 @@ engine's lifecycle, the sync, the notices and the client do not change.
    `EndsAtMs`, its own panel lines (`Details`) and a buff-board slot
    (`Buff`, Event buffs below). It must not change the state it reads.
    Optionally implement `EventLifecycleNotices` to word its own start
-   and end lines (Notices, below).
+   and end lines (Notices, below), and `EventResumer` when a running
+   instance can go on after a restart (Persistence and restarts, below).
 3. Register it in `serverMissionHandlers`. Events are drawn from the
    pool at random; never tie an event to a mission.
 
@@ -1102,7 +1103,10 @@ its end or cancellation is saved (`EventRun.Do`); an instance past its
 end grants nothing from that instant, even before the engine's next
 step. Nothing is written per character, so every character in the
 division has it, through death, teleport, instances and reconnection.
-A restart cancels the running instance (F4) and starts the board empty.
+A restart starts the board empty, and the boot step puts the instances
+still running back (`EventResumer`): the blessing goes on to the end it
+already had, the downtime is not given back, and a reminder that passed
+meanwhile is skipped.
 
 **Overlap**: the highest bonus in force wins, never a sum (A +3 from
 14:00 to 15:00 and B +5 from 14:15 to 14:45 give +3, +5, +3, then
@@ -1180,7 +1184,8 @@ event instance, the instance counters and the contribution outbox.
   after a restart. A contribution for another instance (an expired or
   replaced mission) never reaches the current one.
 - **Restart with the switch on.** Nothing is reset. The boot step:
-  - cancels a running event for good (F4);
+  - cancels a running event for good (F4), unless its kind lost nothing
+    with the process and goes on (`EventResumer`: Blacksmith's Blessing);
   - cancels an event whose start passed during the downtime;
   - skips reminders that went stale (F8);
   - fails an expired mission silently and starts a fresh one, until the

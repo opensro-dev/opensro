@@ -15,7 +15,9 @@ opens (owner decisions of 2026-12-11):
     all along resets nothing.
   - F4: an event that was running is cancelled for good: its monsters
     did not survive the restart and its remaining waves never run. It
-    stays consumed and the mission's cooldown keeps its deadline.
+    stays consumed and the mission's cooldown keeps its deadline. A kind
+    that lost nothing with the process (EventResumer) goes on instead,
+    to the end it already had.
   - An event whose start passed while the server was down is cancelled
     the same way (spec §1).
   - F8: a reminder whose time passed is skipped, never sent late.
@@ -53,13 +55,48 @@ func (s *step) recover() {
 		event := &s.state.Events[i]
 		switch event.Status {
 		case domain.ServerEventRunning:
-			s.cancel(event, CancelRestart, nil)
+			s.recoverRunning(event)
 		case domain.ServerEventScheduled:
 			s.recoverScheduled(event)
 		}
 	}
 	s.failUnavailable()
 	s.settleMission()
+}
+
+/*
+================
+step.recoverRunning
+================
+*/
+func (s *step) recoverRunning(event *domain.ServerEvent) {
+	if !s.resume(event) {
+		s.cancel(event, CancelRestart, nil)
+	}
+}
+
+/*
+================
+step.resume
+
+False when the instance's kind cannot go on (EventResumer).
+================
+*/
+func (s *step) resume(event *domain.ServerEvent) bool {
+	handler, ok := s.e.deps.Handlers.Events[event.Kind].(EventResumer)
+	if !ok {
+		return false
+	}
+	def, err := eventDefOf(*event)
+	if err != nil {
+		return false
+	}
+	run := s.runOf(event, def)
+	if !handler.Resume(run) {
+		return false
+	}
+	event.Handler = run.State
+	return true
 }
 
 /*

@@ -89,6 +89,21 @@ type EventHandler interface {
 
 /*
 ================
+EventResumer
+
+An event kind whose running instance can go on after a restart
+(optional): nothing it needs was lost with the process. Resume rebuilds
+from run.State what lived in memory. False, before any effect, when the
+instance has nothing left to run: the boot cancels it, as it does every
+instance of a kind without Resume.
+================
+*/
+type EventResumer interface {
+	Resume(run *EventRun) bool
+}
+
+/*
+================
 EventDisplayer
 
 An event kind that shows a running instance's progress on the client's

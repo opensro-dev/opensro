@@ -28,8 +28,8 @@ overlap reads true:
   - "has ended." only when no instance remains in force.
 
 A cancellation is silent, as for every kind (the engine's policy); its
-instance leaves the board and the others go on. At a restart the engine
-cancels running events (F4) and the in-memory board starts empty.
+instance leaves the board and the others go on. A restart does not end
+it: the kept window and bonus are all it needs (Resume).
 
 With expBonusPercent (owner 2026-12-21), the blessing also raises the
 EXP and SP of every monster kill in its division by that percent of the
@@ -151,10 +151,49 @@ func (h Handler) Start(run *servermission.EventRun) error {
 		return err
 	}
 	h.announceStart(run, st)
+	h.enter(run, st)
+	return nil
+}
+
+/*
+================
+Handler.Resume
+
+After a restart the blessing goes on to the end it already had, silently:
+the time the server was down is not given back. A reminder whose time
+passed meanwhile is skipped, as the engine does for its own (F8).
+================
+*/
+func (h Handler) Resume(run *servermission.EventRun) bool {
+	var st state
+	if h.Board == nil || json.Unmarshal(run.State, &st) != nil || run.NowMs >= st.EndsAtMs {
+		return false
+	}
+	set, err := settingsOf(run.Def)
+	if err != nil {
+		return false
+	}
+	st.RemindersDone = max(st.RemindersDone, set.dueReminder(st.EndsAtMs, run.NowMs)+1)
+	data, err := json.Marshal(st)
+	if err != nil {
+		return false
+	}
+	run.State = data
+	h.enter(run, st)
+	return true
+}
+
+/*
+================
+Handler.enter
+
+The instance enters the board once its running state is kept.
+================
+*/
+func (h Handler) enter(run *servermission.EventRun, st state) {
 	board, division := h.Board, run.Division
 	entry := Entry{Instance: run.Instance, StartedAtMs: st.StartedAtMs, EndsAtMs: st.EndsAtMs, Bonus: st.Bonus, ExpBonus: st.ExpBonus}
 	run.Do(func() { board.Add(division, entry) })
-	return nil
 }
 
 /*
@@ -227,13 +266,8 @@ only when this instance ends the effective window.
 ================
 */
 func (h Handler) remind(run *servermission.EventRun, st *state, set settings) error {
-	due := -1
-	for i := st.RemindersDone; i < len(set.reminders); i++ {
-		if run.NowMs >= st.EndsAtMs-int64(set.reminders[i])*msPerMinute {
-			due = i
-		}
-	}
-	if due < 0 {
+	due := set.dueReminder(st.EndsAtMs, run.NowMs)
+	if due < st.RemindersDone {
 		return nil
 	}
 	st.RemindersDone = due + 1
