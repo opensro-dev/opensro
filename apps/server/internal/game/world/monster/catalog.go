@@ -347,8 +347,8 @@ func LoadTemplate(textdataDir string) Template {
 ==================
 restoreZeroCapNests
 
-Gives a standalone nest capped at zero its native cap from ISRO-R's
-archived Tab_RefNest_Back.
+Gives a standalone nest capped at zero its native cap from the shipped
+builds that keep it live.
 
 The v1.188 evidence is one operator's shard backup. Beside the monsters it
 disables everywhere (laterDisabledCodenames), it zeroes single nests of
@@ -357,11 +357,12 @@ building's bandits and archers (regions 0x5BA0, 0x5CA0), the Stone Cave's
 Nachal and Work Earth Ghost (0x8001), three KT Ong. The v1.150 client still
 places every one of them, and the native ordinary hive spawns
 nothing while the live count is not below its authored maximum.
-A second shipped server build's archived nest table keeps the
-same nests, by region and anchor, with native caps (isror_zero_cap_caps.tsv,
-scripts/build/import_isror_zero_caps.py); the dungeon layer matches by its
-own region id. A hive member (an overwrite cap above zero) is left
-alone: the overwrite hive caps it with the hive's own limit.
+A second VSRO shard and ISRO-R's archived Tab_RefNest_Back keep the
+same nests, by region and anchor, with native caps (isror_zero_cap_caps.tsv;
+scripts/build/import_isror_zero_caps.py says which one a monster takes); the
+dungeon layer matches by its own region id. A hive member (an overwrite cap
+above zero) is left alone: the overwrite hive caps it with the hive's own
+limit.
 ==================
 */
 func restoreZeroCapNests(refs map[uint32]MonsterRef, nests []NestRow, caps map[populationEvidenceKey]int) {
