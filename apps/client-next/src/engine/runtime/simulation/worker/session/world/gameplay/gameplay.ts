@@ -8082,9 +8082,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					target = targeting.receive( frame.opcode, frame.payload ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
 				if ( fight && frame.opcode === MACRO_EFFECT_ATTACH_OPCODE ) observeMacroCoatingEffect();
-				if ( fight && frame.opcode === MACRO_CAST_PHASE_OPCODE && frame.payload[0] === MACRO_CAST_CLOSE ) {
-					clearCastLockedMacroSwaps();
-				}
+				if ( fight && macroSwapRetries.size && closesOwnCast( frame ) ) clearCastLockedMacroSwaps();
 				const sources = combat.takeLocalDamageSources();
 				if ( sources.length && live && sroMacroEnabled ) {
 					const settings = sroMacro.view();
@@ -9574,14 +9572,30 @@ as fast as the answers came back.
 clearCastLockedMacroSwaps
 
 A 0x34 refusal is a temporary server cast lock, not a permanent loadout
-failure. Once the action session releases or a cast closes, any swap
-parked after exhausting its 0x34 retries may try again.
+failure. Once the action session releases or the player's own cast closes,
+any swap parked after exhausting its 0x34 retries may try again.
 ================
 	*/
 	function clearCastLockedMacroSwaps() {
 		if ( !macroSwapRetries.size ) return;
 		for ( const entry of macroSwapRetries.keys() ) macroSwapWaits.delete( entry );
 		macroSwapRetries.clear();
+	}
+	/*
+================
+closesOwnCast
+
+The server broadcasts every nearby caster's close. Only the player's own cast
+holds the hands, so in a crowd the others must not renew the retries. A
+closed cast stays in the combat state until its next step.
+================
+	*/
+	function closesOwnCast( frame: WireFrame ): boolean {
+		const p = frame.payload;
+		if ( frame.opcode !== MACRO_CAST_PHASE_OPCODE || p[0] !== MACRO_CAST_CLOSE ) return false;
+		if ( p.length !== MACRO_CAST_CLOSE_BYTES ) return false;
+		const token = viewOf( p ).getUint32( MACRO_CAST_CLOSE_TOKEN_OFFSET, true );
+		return combat.state().casts.some( cast => cast.token === token && cast.caster === localGid );
 	}
 	/*
 ================

@@ -42,6 +42,7 @@ const WARLOCK_DOTS = {
 };
 const WARLOCK_FAMILIES = [ "burn", "poison", "bleeding", "disease" ];
 const SECOND_MONSTER_GID = 3;
+const OTHER_PLAYER_GID = 4;
 const DOT_DURATION_MS = 12000;
 // TID4 3 sword-class; bare hand counts as TID4 1, so a skill that wants 3
 // refuses until this bag weapon is equipped.
@@ -1145,14 +1146,19 @@ test("buff weapon swap recovers after exhausting temporary 0x34 cast-lock retrie
 	g.step( 8000, local );
 	assert.equal( moves().length, 4, "stay parked until a server cast/session ends" );
 	assert.deepEqual( pressedSkills( sent ), [ slash ], "attack still runs while swap is parked" );
+	// Another player's cast closing nearby says nothing about this player's hands.
+	g.receive( castOpen( slash, 98, OTHER_PLAYER_GID ), 8050 );
+	g.receive( castClose( 98 ), 8400 );
+	g.step( 20000, local );
+	assert.equal( moves().length, 4, "another player's cast does not renew the retries" );
 	// Server opens and closes that cast and releases the session: the buff swap must recover.
-	g.receive( castOpen( slash, 99 ), 8050 );
-	g.receive( castClose( 99 ), 8400 );
-	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 8400 );
-	g.step( 8500, local );
+	g.receive( castOpen( slash, 99 ), 20050 );
+	g.receive( castClose( 99 ), 20400 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 20400 );
+	g.step( 20500, local );
 	assert.equal( moves().length, 5, "buff weapon swap recovers after cast close and session release" );
-	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 8510 );
-	g.step( 8520, local );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 20510 );
+	g.step( 20520, local );
 	assert.equal( pressedSkills( sent ).at( -1 ), recovery, "buff casts once the swap lands" );
 	g.dispose();
 });
@@ -1277,13 +1283,14 @@ The server's 0xB245 cast-open frame: accepted, skill, caster, token, target.
 /**
  * @param {number} skill
  * @param {number} token
+ * @param {number} [caster]
  */
-function castOpen( skill, token ) {
+function castOpen( skill, token, caster = LOCAL_GID ) {
 	const payload = new Uint8Array( 19 );
 	const v = new DataView( payload.buffer );
 	payload[0] = 1;
 	v.setUint32( 2, skill, true );
-	v.setUint32( 6, LOCAL_GID, true );
+	v.setUint32( 6, caster, true );
 	v.setUint32( 10, token, true );
 	v.setUint32( 14, MONSTER_GID, true );
 	return { opcode: 0xb245, payload };
