@@ -22,8 +22,10 @@ import { fortressHireRows } from "@/engine/foundation/gameplay/fortress-producti
 import { guildManagerRows, guildSoldierPrompt, guildSoldierRows } from "@/engine/foundation/gameplay/guild-manager";
 import { jobGuildsOffered, jobMenuRows, noJob } from "@/engine/foundation/gameplay/job-guild";
 import type { NpcConversation } from "@/engine/foundation/gameplay/npc-dialogue";
+import { craftTeacher } from "@/engine/foundation/gameplay/craft-recipes";
 import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
+import { CRAFT_LESSON_OPEN } from "@/engine/foundation/ui/craft-list";
 import { fortressBlessingLabel } from "@/engine/foundation/ui/fortress-copy";
 import { fortressStaffFee } from "@/engine/foundation/ui/fortress-staff";
 import { GACHA_FUNCTION, GACHA_OPERATOR_FUNCTION } from "@/engine/foundation/ui/gacha-window";
@@ -308,6 +310,11 @@ function addedRows( view: NpcTalkView, can: ( bits: number ) => boolean ): Parti
 	const { game, target, copy } = view, arena = arenaRow( game ), hire = game.caravanHireNpc;
 	return {
 		...(hire && hire.gid === view.conversation.gid ? { caravanHireRow: hire.label } : {}),
+		// Port-only, later-native (#4575): the later client's row at an NPC that
+		// teaches recipes.
+		craftRow: craftTeacher( game.craftRecipes ?? [], target?.codename ) ?
+			{ id: CRAFT_LESSON_OPEN, label: copy( "UIIT_CTL_MK_RC_LEARN" ) } :
+			null,
 		// Port-only (#3529): the storage keeper also opens the market while the
 		// shard runs it (server SRO_CONSIGNMENT).
 		canMarket: can( STORAGE ) && game.consignment === true,

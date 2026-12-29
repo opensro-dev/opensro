@@ -19,16 +19,19 @@ catalogue merges come first, and every later layer merges after them.
 """
 from content import alchemy_box_items_import
 from content import arabia_import
+from content import awaken_stones_import
 from content import battle_arena_import
 from content import battle_arena_items_import
 from content import colosseum_import
 from content import constantinople_import
+from content import craft_recipes_import
 from content import daily_manager_import
 from content import export_world_import
 from content import gears_stone_import
 from content import god_import
 from content import hunting2_import
 from content import jupiter_import
+from content import later_gear_import
 from content import later_mall_items
 from content import magic_cube_import
 from content import magic_pop_import
@@ -103,6 +106,15 @@ LATER_LAYERS = (
 	# The socket stones and their two tools (#3911), on the switch the
 	# server's socket rules read; their skills are a later slice.
 	("socketStones", socket_stone_items_import.add_socket_stone_items),
+	# The recipes that craft the lower socket stones (#4575): SRO_CRAFTING,
+	# after the stones they make.
+	("craftRecipes", craft_recipes_import.add_craft_recipes),
+	# The 12th degree gear Awaken Stones make (#4574):
+	# SRO_MAX_ITEM_DEGREE=12, off by default.
+	("laterGear", later_gear_import.add_later_gear),
+	# The Awaken Stones and the gear upgrades they make (#4574):
+	# SRO_AWAKEN_STONES, after the later gear both pieces come from.
+	("awakenStones", awaken_stones_import.add_awaken_stones),
 	# The Alchemy box's Advanced Destroyer Rondo and captions (#3915):
 	# SRO_ALCHEMY_BOX stages the one v1.696 rondo row beside the socket
 	# stones' item layers.

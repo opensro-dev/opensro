@@ -398,6 +398,7 @@ export function titleWindowPictures( ops: readonly TitleWindowOp[] ): string[] {
 		} else if ( op.kind === "button" && op.texture ) {
 			const plain = op.selected ? plainFace( op.texture ) : op.texture;
 			out.add( plain );
+			if ( op.flat ) continue;
 			out.add( imageFace( plain, HELD_FACE ) );
 			out.add( imageFace( plain, PRESS_FACE ) );
 		}

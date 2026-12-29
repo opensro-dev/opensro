@@ -105,3 +105,4 @@ one rule of what may be cast without learning it is `foundation/gameplay/lent-sk
 The two Alexandria accessory shops sell seven kinds at their lowest grade E for the v1.188 prices, 50,000 gold (gold, HP, MP,
 mental) or 100,000 gold (hit rate, rapidity, healing), and the Magic Stone of Sockets for 100,000. That needs
 `SRO_ALEXANDRIA` in the build. No shop sells the other stones or the Destruction Rondo.
+[Crafting](CRAFTING.md) makes the four lower grades of six other kinds.

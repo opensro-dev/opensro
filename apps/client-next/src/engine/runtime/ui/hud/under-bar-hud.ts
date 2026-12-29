@@ -83,6 +83,7 @@ export interface UnderBarHudDeps {
 	route( id: string ): void;
 	runAction( id: number ): void;
 	collectionBook(): boolean;
+	crafting(): boolean;
 }
 
 /*

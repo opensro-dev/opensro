@@ -390,11 +390,6 @@
 			"functions": ["drawQuestion", "drawTabs"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
-			"provider": "src/engine/runtime/ui/hud/socket-page.ts",
-			"functions": ["shown", "draw"]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/block-list-window.ts",
 			"provider": "src/engine/runtime/ui/hud/block-list-hud.ts",
 			"functions": ["state", "names", "pending", "page"]
@@ -1924,6 +1919,203 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/stall-boxes.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/craft-staging.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/craft-windows.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/awaken-page.ts",
+			"functions": [
+				"measure"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/awaken-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/speech-boards.ts",
+			"functions": [
+				"measure"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"functions": [
+				"blinded",
+				"overheadPlate",
+				"overheadWords",
+				"seenThrough",
+				"overheadBox",
+				"overheadIcon",
+				"pictureReady"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"boardHeight"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": [
+				"petGearPlate"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-view.ts",
+			"functions": [
+				"battleArenaGauge"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/overheads.ts",
+			"functions": [
+				"boardAt"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"functions": [
+				"blinded",
+				"overheadPlate",
+				"overheadWords",
+				"overheadIcon"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/overheads.ts",
+			"functions": [
+				"boardAt"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"boardHeight"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"authoredImage"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overheads.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"functions": [
+				"drawOverheadLines"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overheads.ts",
+			"provider": "src/engine/runtime/ui/hud/nameplates.ts",
+			"functions": [
+				"drawNameplates"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/speech-boards.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"boardHeight"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/speech-boards.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"functions": [
+				"overheadPlate",
+				"overheadWords"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/gm-console-view.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/bubble.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/bubble.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/entry-notice.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
 				"quads"
@@ -10833,174 +11025,6 @@
 			"function": "drawGuildIntroduce",
 			"kind": "callback",
 			"reason": "ui.ts lends the editor the frame owner's text board through GuildIntroducePaint; the flow cannot follow a value lent across the owner boundary."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.windowOrigin",
-			"function": "windowOrigin",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds windowOrigin to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.rect",
-			"function": "rect",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds rect to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.image",
-			"function": "image",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds image to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.paintWindowOps",
-			"function": "paintWindowOps",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds paintWindowOps to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.label",
-			"function": "label",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds label to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.beginWindow",
-			"function": "beginWindow",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds beginWindow to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.endWindow",
-			"function": "endWindow",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds endWindow to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.windowBox",
-			"function": "windowBox",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds windowBox to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.button",
-			"function": "button",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds button to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.closeButton",
-			"function": "closeButton",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds closeButton to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.authoredImage",
-			"function": "authoredImage",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredImage to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.authoredText",
-			"function": "authoredText",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredText to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.comboBox",
-			"function": "comboBox",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds comboBox to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.authoredButton",
-			"function": "authoredButton",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredButton to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.authoredLabeledButton",
-			"function": "authoredLabeledButton",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredLabeledButton to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.authoredChrome",
-			"function": "authoredChrome",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds authoredChrome to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.nativePage",
-			"function": "nativePage",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativePage to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.nativeFrame",
-			"function": "nativeFrame",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeFrame to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.nativeTab",
-			"function": "nativeTab",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeTab to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.equipmentOverlay",
-			"function": "equipmentOverlay",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds equipmentOverlay to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.itemEffects",
-			"function": "itemEffects",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds itemEffects to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.nativeItem",
-			"function": "nativeItem",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeItem to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.itemCount",
-			"function": "itemCount",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds itemCount to the step's frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/frame/step-draw.ts",
-			"expression": "draw.nativeSpin",
-			"function": "nativeSpin",
-			"kind": "callback",
-			"reason": "ui.ts lends the frame owner's draw functions through StepPaint; step-draw.ts binds nativeSpin to the step's frame."
 		},
 		{
 			"file": "src/engine/runtime/ui/frame/frame.ts",

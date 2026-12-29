@@ -5,6 +5,7 @@ ui-panel-scenarios.mjs - open panels with the same game state in both HUD sweeps
 
 ===========================================================================
 */
+import { CRAFT_OPENERS } from "../../tools/ui-gallery/craft-recipes.mjs";
 const { emptyStall, stallRequest } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const { fortressPacket } = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { fortressProductionQuery } = await import( "../../src/engine/foundation/gameplay/fortress-production.ts" );
@@ -46,6 +47,7 @@ after the event that opens the window; the sweep then settles the HUD.
 */
 /** @type {Record<string, (f: Fixture, step: () => void) => void>} */
 const OPENERS = {
+	...CRAFT_OPENERS,
 	"PvP Queue"( f ) {
 		// Port-only, custom: the shard names SRO_PVP_QUEUE at world entry.
 		f.state.gameplay.pvpQueue = true;

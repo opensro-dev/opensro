@@ -83,6 +83,8 @@ export const QUEST_MARKER_OPCODE = 0x3498;
 export const STALL_RENAMED_OPCODE = 0x34b7;
 export const COS_INFO_UPDATE_OPCODE = 0x3508;
 export const JOB_DRESS_CANCEL_OPCODE = 0x3514;
+// Port-only, later-native (v1.696, #4575): the recipes a character learned.
+export const CRAFT_LEARNED_OPCODE = 0x3535;
 export const PICKUP_ANIM_OPCODE = 0x35c7;
 export const PARTY_INFO_OPCODE = 0x35d6;
 export const PEER_GUILD_APPEARANCE_OPCODE = 0x365f;
@@ -126,6 +128,8 @@ export const PARTY_APPOINT_REQUEST_OPCODE = 0x706e;
 export const TC_GRADUATE_REQUEST_OPCODE = 0x710a;
 export const COMPOUND_REQUEST_OPCODE = 0x716f;
 export const SOCKET_ALCHEMY_REQUEST_OPCODE = 0x716a;
+// Port-only, later-native (v1.696): Awaken Stone upgrades (#4574).
+export const AWAKEN_REQUEST_OPCODE = 0x7568;
 export const REBIRTH_POINT_APPOINT_REQUEST_OPCODE = 0x720d;
 export const TC_NOTICE_EDIT_REQUEST_OPCODE = 0x7220;
 export const TARGET_INTERACT_OPCODE = 0x72cd;
@@ -141,6 +145,9 @@ export const GUILD_WAR_SURRENDER_OPCODE = 0x7465;
 export const PORTAL_REQUEST_OPCODE = 0x7495;
 export const COS_RIDE_REQUEST_OPCODE = 0x74b5;
 export const TC_KICK_REQUEST_OPCODE = 0x74d4;
+// Port-only, later-native (v1.696, #4575): learn a recipe, and craft with one.
+export const CRAFT_LESSON_REQUEST_OPCODE = 0x7534;
+export const CRAFT_REQUEST_OPCODE = 0x7538;
 export const QUICK_SLOT_BINDING_OPCODE = 0x7541;
 export const COS_CANCEL_REQUEST_OPCODE = 0x756c;
 // The stable keeper buys the active transport back (6FF980 / 7782E0).
@@ -174,6 +181,7 @@ export const MENTOR_MODIFY_ACK_OPCODE = 0xb13e;
 export const MASTERY_LEVEL_UP_RESPONSE_OPCODE = 0xb165;
 export const COMPOUND_RESULT_OPCODE = 0xb16f;
 export const SOCKET_ALCHEMY_RESULT_OPCODE = 0xb16a;
+export const AWAKEN_RESULT_OPCODE = 0xb568;
 export const STALL_EDIT_RESULT_OPCODE = 0xb1a8;
 export const EXCHANGE_RESULT_OPCODE = 0xb1be;
 export const INTERACTION_RESPONSE_OPCODE = 0xb1e1;
@@ -205,7 +213,9 @@ export const STALL_CLOSE_RESULT_OPCODE = 0xb42c;
 export const OBJECT_SELECT_RESULT_OPCODE = 0xb45a;
 export const PORTAL_RESULT_OPCODE = 0xb495;
 export const COS_RIDE_STATE_OPCODE = 0xb4b5;
+export const CRAFT_LESSON_RESULT_OPCODE = 0xb534;
 export const PARTY_DELETE_ACK_OPCODE = 0xb535;
+export const CRAFT_RESULT_OPCODE = 0xb538;
 export const DISSOLVE_RESULT_OPCODE = 0xb549;
 export const ALLOC_INT_RESPONSE_OPCODE = 0xb552;
 export const MENTOR_REGISTER_ACK_OPCODE = 0xb55d;

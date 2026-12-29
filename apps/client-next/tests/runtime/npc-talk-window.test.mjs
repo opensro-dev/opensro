@@ -102,6 +102,16 @@ test("the market row needs the storage keeper and a shard that runs the market",
 	assert.equal( menu( TALK, { consignment: true } ).canMarket, false );
 });
 
+test("an NPC teaches recipes only when one names it", () => {
+	const craftRecipes = [ { lessons: { NPC_CH_ACCESSORY: 0 } } ];
+	const row = codename =>
+		menu( SHOP, { craftRecipes }, { target: { gid: NPC, kind: "npc", name: "Smith", refObjId: 1, codename } } )
+			.craftRow;
+	assert.deepEqual( row( "NPC_CH_ACCESSORY" ), { id: "craft-lesson-open", label: "UIIT_CTL_MK_RC_LEARN" } );
+	assert.equal( row( "NPC_CH_SMITH" ), null );
+	assert.equal( menu( SHOP ).craftRow, null );
+});
+
 test("a caravan is hired only from the NPC it was offered by", () => {
 	const offer = gid => menu( TALK, { caravanHireNpc: { gid, label: "Hire" } } ).caravanHireRow;
 	assert.equal( offer( NPC ), "Hire" );

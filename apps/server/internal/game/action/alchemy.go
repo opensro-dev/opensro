@@ -69,6 +69,24 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 			return err
 		}
 	}
+	crafting, err := alchemy.CraftingFromEnv()
+	if err != nil {
+		return err
+	}
+	if crafting {
+		if c.Crafting, err = c.LoadCraftRules(dir); err != nil {
+			return err
+		}
+	}
+	awaken, err := alchemy.AwakenStonesFromEnv()
+	if err != nil {
+		return err
+	}
+	if awaken {
+		if c.Awaken, err = c.LoadAwakenRules(dir); err != nil {
+			return err
+		}
+	}
 	rt.Alchemy = c
 	return nil
 }
@@ -116,6 +134,8 @@ Registers the alchemy request handlers on the transport hub.
 */
 func (rt *Runtime) registerAlchemy(hub *transport.Hub) {
 	rt.registerSockets(hub)
+	rt.registerCrafting(hub)
+	rt.registerAwakening(hub)
 	for _, opcode := range []uint16{alchemy.OpCompound, alchemy.OpDissolve} {
 		hub.Handle(opcode, func(session *transport.Session, opcode uint16, payload []byte) {
 			character, division, bound := enterworld.SessionCharacter(rt.deps, session)

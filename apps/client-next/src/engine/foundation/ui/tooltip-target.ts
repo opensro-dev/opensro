@@ -14,6 +14,7 @@ hovers resolve through the same owners (BUG-084).
 import { avatarSocket } from "@/engine/foundation/gameplay/avatar-socket";
 import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { ActionSlot } from "./action-layout";
+import { CRAFT_SLOT } from "./craft-list";
 import { quickSlotItemSlot } from "../gameplay/quickslots";
 import { ACTION_FORTRESS_RETURN } from "../gameplay/fortress-return";
 
@@ -50,8 +51,8 @@ export function tooltipItems(
 		item = game.avatarInventory?.find( row => avatarSocket( row.typeFlags ) === Number( id.slice( 7 ) ) );
 	} else if ( id.startsWith( "cos-player:" ) ) {
 		item = game.inventory.find( row => row.slot === Number( id.slice( 11 ) ) );
-	} else if ( id.startsWith( "alchemy-slot:" ) ) {
-		item = game.inventory.find( row => row.slot === Number( id.slice( 13 ) ) );
+	} else if ( id.startsWith( "alchemy-slot:" ) || id.startsWith( CRAFT_SLOT ) ) {
+		item = game.inventory.find( row => row.slot === Number( id.slice( id.indexOf( ":" ) + 1 ) ) );
 	} else if ( id.startsWith( "storage-slot:" ) ) {
 		// CIFStorageRoom binds each room item to its slot (5B10A0, 5B17F0
 		// CIFSlot_SetBoundItem) as the bag does, so it shows the same help.

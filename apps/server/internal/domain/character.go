@@ -467,6 +467,10 @@ type Character struct {
 	// (port-only, custom, schema 106); character_dailyearned.go owns it. Nil
 	// until the first; behind a pointer so the record shell grows one word.
 	DailyEarned *DailyEarned `json:"dailyEarned,omitempty"`
+	// LearnedRecipes are the crafting recipes an NPC taught (port-only,
+	// later-native v1.696, schema 107); character_recipes.go owns them. Nil
+	// until the first; behind a pointer so the record shell grows one word.
+	LearnedRecipes *LearnedRecipes `json:"learnedRecipes,omitempty"`
 
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its

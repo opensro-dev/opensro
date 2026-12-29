@@ -106,6 +106,12 @@ type Catalog struct {
 	// Sockets are the socket rules (socketrules.go, #3911); nil is native:
 	// no item takes a socket.
 	Sockets *SocketRules
+	// Crafting are the recipes (craftrules.go, #4575); nil is native: nothing
+	// is learned or crafted.
+	Crafting *CraftRules
+	// Awaken are the gear upgrades (awakenrules.go, #4574); nil is native:
+	// an Awaken Stone does nothing.
+	Awaken *AwakenRules
 }
 
 /*

@@ -80,6 +80,7 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"repair-hammer":    {loss: "repair"},
 	"alchemy":          {loss: "alchemy"},
 	"alchemy-process":  {loss: "alchemy"},
+	"craft-lesson":     {loss: "alchemy"},
 	"skill-learn":      {loss: "skill_learn"},
 	"mastery-levelup":  {loss: "skill_learn"},
 	"skill-withdrawal": {loss: "skill_untrain"},
