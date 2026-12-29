@@ -38,7 +38,6 @@ export interface BattleArenaStepView {
 	readonly frame: UiAuthoredFrame;
 	readonly hud: { state(): Parameters<typeof battleArenaWindow>[1]["state"]; };
 	readonly guild: Parameters<typeof battleArenaWindow>[1]["guild"];
-	readonly panel: string;
 	readonly copy: ( key: string ) => string;
 }
 
@@ -64,6 +63,7 @@ export function drawBattleArenaStep(
 	);
 	const question = battleArenaConfirmLine( { state, copy: view.copy } );
 	if ( !question ) return undefined;
+	// In front of the window: the rule select's confirm is a confirm box over it.
 	return paint.modalWindow( () => {
 		paint.simpleMessageBox( {
 			title: view.copy( "UIIT_STT_CONFIRM_BOX" ),

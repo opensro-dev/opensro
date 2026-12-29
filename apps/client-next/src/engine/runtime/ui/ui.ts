@@ -359,11 +359,9 @@ import type { JobHonorPeriod, JobHonorTab } from "@/engine/foundation/ui/job-hon
 import { honorRows } from "@/engine/foundation/ui/job-honor";
 import { createStyriaHud } from "./hud/styria-hud";
 import { createBattleArenaHud } from "./hud/battle-arena-hud";
-import { battleArenaWindow } from "./hud/battle-arena-window";
 import { createCollectionBookHud } from "./hud/collection-book-hud";
 import { COLLECTION_BOOK_CLOSE_ID, drawCollectionBook } from "./hud/collection-book-view";
 import {
-	battleArenaConfirmLine,
 	battleArenaHudOps,
 	battleArenaGuildMembers,
 	battleArenaRosterLastTop,
@@ -13207,7 +13205,6 @@ Only the original modal policy retires controls outside the question.
 							frame: drawFrame,
 							hud: battleArena,
 							guild: next.gameplay?.social?.guild,
-							panel,
 							copy: hudCopy
 						}
 					);
