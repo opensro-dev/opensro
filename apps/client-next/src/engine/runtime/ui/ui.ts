@@ -13414,9 +13414,8 @@ Only the original modal policy retires controls outside the question.
 						partyAppoint: partyAppointHud,
 						appointUnderBar: partyAppointUnderBar,
 						flexible,
-						requestLayout: () => {
-							if ( partyImages ) resLayoutResources.request( "res-ui-v1696", "union", partyImages );
-						},
+						requestLayout: () =>
+							partyImages && resLayoutResources.request( "res-ui-v1696", "union", partyImages ),
 						takeLayout: () => resLayoutResources.take( "res-ui-v1696", "union" ),
 						popup: () => popupGeometry( "Party" ),
 						mainPopup: popup => mainPopup( "Party", popup as ReturnType<typeof popupGeometry> ),
