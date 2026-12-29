@@ -51,6 +51,8 @@ const REPLACE_REFUSED = 0x300c;
 // state bytes (statuseffect replacement.go Conflicts).
 const BUFF_CATEGORY = 3;
 const NO_STATE = 0, IGNORED_STATE_A = 0x1d, IGNORED_STATE_B = 0x23;
+// The three state bytes of a packed state word.
+const STATE_SHIFTS = [ 0, 8, 16 ] as const;
 const INT32_MIN = -0x80000000, INT32_LIMIT = 0x80000000;
 
 /*
@@ -254,6 +256,42 @@ export function parsePressReplace( value: unknown ): PressReplace {
 	};
 }
 
+// A descriptor's two packed state words.
+type OverlapWords = { readonly states?: number; readonly ovl2?: number; };
+
+/*
+================
+conflictsWith
+
+Whether row holds state, one of the states that can conflict.
+================
+*/
+function conflictsWith( row: OverlapWords, state: number ): boolean {
+	if ( state === NO_STATE || state === IGNORED_STATE_A || state === IGNORED_STATE_B ) return false;
+	for ( const shift of STATE_SHIFTS ) {
+		if ( ((row.states ?? 0) >>> shift & 0xff) === state || ((row.ovl2 ?? 0) >>> shift & 0xff) === state ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+================
+sharesOverlapState
+
+Whether two descriptors hold a common state: the server then refuses the
+second while the first is active, unless an earlier rule replaces it.
+================
+*/
+export function sharesOverlapState( press: OverlapWords, old: OverlapWords ): boolean {
+	const states = press.states ?? 0, ovl2 = press.ovl2 ?? 0;
+	for ( const shift of STATE_SHIFTS ) {
+		if ( conflictsWith( old, states >>> shift & 0xff ) || conflictsWith( old, ovl2 >>> shift & 0xff ) ) return true;
+	}
+	return false;
+}
+
 /*
 ================
 decideReplacement
@@ -284,20 +322,7 @@ export function decideReplacement(
 		decided = press.rank < old.rank ? { kind: "refuse", code: REPLACE_REFUSED } : { kind: "admit" };
 	}
 	if ( decided ) return decided;
-	const active = new Set<number>();
-	for ( const old of effects ) {
-		for ( const word of [ old!.states, old!.ovl2 ] ) {
-			for ( let shift = 0; shift < 24; shift += 8 ) active.add( (word >>> shift) & 0xff );
-		}
-	}
-	for ( const word of [ press.ovl2, press.states ] ) {
-		for ( let shift = 0; shift < 24; shift += 8 ) {
-			const state = (word >>> shift) & 0xff;
-			if ( state !== NO_STATE && state !== IGNORED_STATE_A && state !== IGNORED_STATE_B && active.has( state ) ) {
-				return { kind: "refuse", code: REPLACE_REFUSED };
-			}
-		}
-	}
+	if ( effects.some( old => sharesOverlapState( press, old! ) ) ) return { kind: "refuse", code: REPLACE_REFUSED };
 	return { kind: "admit" };
 }
 

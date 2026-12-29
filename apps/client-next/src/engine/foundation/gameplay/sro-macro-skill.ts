@@ -31,7 +31,7 @@ command.
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { equipmentSocket } from "./item-activation";
-import { reqiRefusal, WRONG_WEAPON, type EquippedItem, type PressAdmit } from "./press-admission";
+import { reqiRefusal, sharesOverlapState, WRONG_WEAPON, type EquippedItem, type PressAdmit } from "./press-admission";
 import { SKILL_TARGET_DEAD_BODY, SKILL_TARGET_MONSTER, type SkillMetadata } from "./skill-catalog";
 import {
 	MACRO_GEAR_SLOT_MAX,
@@ -478,7 +478,10 @@ export interface MacroBuffSkill {
 	readonly replace?: {
 		readonly category: number;
 		readonly group: number;
+		readonly states?: number;
+		readonly ovl2?: number;
 		readonly cbuf?: boolean;
+		readonly undecided?: boolean;
 	};
 }
 
@@ -520,12 +523,15 @@ macroBuffAlreadyOn
 
 The buff step's "already applied" gate (00686bc0 → 00abd630): skip when
 the caster already holds this buff. Exact skill id matches the native
-list walk; the port also treats the same skilldata group or the same
-SkillUiReplace group as present, so a live shield (or any self-buff)
-whose attached effect id is a sibling rank is not re-cast every pass.
-An authored duration that has reached 0 no longer counts — players see
-that as finished (Grass Walk), and waiting only on 0xb6a0 left the macro
-idle for the whole gap between the UI timer and the teardown.
+list walk; the port also treats the same skilldata group, the same
+SkillUiReplace group, or a shared overlap state (such as Healing Cycle
+and Healing Orbit on state 36) as present, so mutually exclusive buffs are
+not pressed back-to-back. A shared state decides nothing for an undecided
+row (a dttp scan replaces its sibling, a party dance reads the recipient):
+the server answers those. An authored duration that has reached 0 no longer
+counts — players see that as finished (Grass Walk), and waiting only on
+0xb6a0 left the macro idle for the whole gap between the UI timer and the
+teardown.
 ================
 */
 export function macroBuffAlreadyOn(
@@ -548,6 +554,8 @@ export function macroBuffAlreadyOn(
 	if ( !replace || replace.cbuf ) return false;
 	return live.some( effect => {
 		const old = catalog.find( entry => entry.id === effect.skill )?.replace;
-		return !!old && !old.cbuf && old.category === replace.category && old.group === replace.group;
+		if ( !old || old.cbuf ) return false;
+		if ( old.category === replace.category && old.group === replace.group ) return true;
+		return !replace.undecided && !old.undecided && sharesOverlapState( replace, old );
 	} );
 }
