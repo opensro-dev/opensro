@@ -1916,6 +1916,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/academy-judge-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/stall-boxes.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
