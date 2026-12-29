@@ -1518,6 +1518,20 @@ test("macroBuffAlreadyOn treats shared overlap states as already on (Healing Cyc
 	);
 });
 
+test("macroBuffAlreadyOn leaves an undecided sibling on a shared state to the server", () => {
+	// Two scans of one dttp kind share state 47, and the server lets the caster renew one with the other.
+	const row = ( id, group, undecided ) => ({
+		id,
+		group,
+		replace: { category: 3, group, states: 47, ovl2: 0, cbuf: false, undecided }
+	});
+	const scan = row( 1, 847, true ), betterScan = row( 2, 972, true ), decided = row( 3, 973, false );
+	const catalog = [ scan, betterScan, decided ];
+	assert.equal( loop.macroBuffAlreadyOn( betterScan, [ { skill: scan.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( decided, [ { skill: scan.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( betterScan, [ { skill: betterScan.id } ], catalog ), true );
+});
+
 test("SRO Macro does not trigger Healing Cycle and Healing Orbit back-to-back", () => {
 	const hrd = 10236;
 	const cycle = 10173;

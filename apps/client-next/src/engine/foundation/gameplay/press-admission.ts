@@ -254,6 +254,36 @@ export function parsePressReplace( value: unknown ): PressReplace {
 	};
 }
 
+// A descriptor's two packed state words, three state bytes in each.
+type OverlapWords = { readonly states?: number; readonly ovl2?: number; };
+const STATE_SHIFTS = [ 0, 8, 16 ] as const;
+
+/*
+================
+overlapStates
+
+The state bytes of a descriptor that can conflict.
+================
+*/
+function overlapStates( row: OverlapWords ): number[] {
+	return [ row.states ?? 0, row.ovl2 ?? 0 ]
+		.flatMap( word => STATE_SHIFTS.map( shift => (word >>> shift) & 0xff ) )
+		.filter( state => state !== NO_STATE && state !== IGNORED_STATE_A && state !== IGNORED_STATE_B );
+}
+
+/*
+================
+sharesOverlapState
+
+Whether two descriptors hold a common state: the server then refuses the
+second while the first is active, unless an earlier rule replaces it.
+================
+*/
+export function sharesOverlapState( press: OverlapWords, old: OverlapWords ): boolean {
+	const active = overlapStates( old );
+	return overlapStates( press ).some( state => active.includes( state ) );
+}
+
 /*
 ================
 decideReplacement
@@ -284,20 +314,7 @@ export function decideReplacement(
 		decided = press.rank < old.rank ? { kind: "refuse", code: REPLACE_REFUSED } : { kind: "admit" };
 	}
 	if ( decided ) return decided;
-	const active = new Set<number>();
-	for ( const old of effects ) {
-		for ( const word of [ old!.states, old!.ovl2 ] ) {
-			for ( let shift = 0; shift < 24; shift += 8 ) active.add( (word >>> shift) & 0xff );
-		}
-	}
-	for ( const word of [ press.ovl2, press.states ] ) {
-		for ( let shift = 0; shift < 24; shift += 8 ) {
-			const state = (word >>> shift) & 0xff;
-			if ( state !== NO_STATE && state !== IGNORED_STATE_A && state !== IGNORED_STATE_B && active.has( state ) ) {
-				return { kind: "refuse", code: REPLACE_REFUSED };
-			}
-		}
-	}
+	if ( effects.some( old => sharesOverlapState( press, old! ) ) ) return { kind: "refuse", code: REPLACE_REFUSED };
 	return { kind: "admit" };
 }
 
