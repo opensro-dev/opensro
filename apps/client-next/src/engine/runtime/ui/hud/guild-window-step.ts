@@ -3,9 +3,9 @@
 
 guild-window-step.ts - the Guild panel's window step
 
-The compact community page and the desktop guild window: the compact page
-when the viewport is narrow, otherwise the authored guild window, followed
-by the friend and letter dialogs.
+The compact community page when the viewport is narrow, otherwise the later
+skin's guild panel (v1.696 interface, #5118) or the v1.150 guild window. The
+friend and letter dialogs follow; the later panel draws its own.
 
 ===========================================================================
 */
@@ -18,6 +18,21 @@ type CompactView = Parameters<typeof drawCompactCommunityPage>[2];
 type GuildView = Parameters<typeof drawGuildWindow>[2];
 type CompactPaint = Parameters<typeof drawCompactCommunityPage>[1];
 type GuildPaint = Parameters<typeof drawGuildWindow>[1];
+type WindowMark = ReturnType<GuildPaint["beginWindow"]>;
+
+// The compact page's controls belong to this owner.
+const COMPACT_OWNER = "compact-guild";
+
+/*
+================
+GuildWindowStepPaint
+
+What both windows draw with, and a window end that names an owner.
+================
+*/
+export type GuildWindowStepPaint = CompactPaint & GuildPaint & {
+	endWindow( frame: UiAuthoredFrame, mark: WindowMark, owner?: string ): void;
+};
 
 /*
 ================
@@ -57,6 +72,7 @@ export interface GuildWindowStepView {
 	friendDialogBox(): void;
 	syncControls(): void;
 	settleList( offset: number ): void;
+	// Draws the later skin's panel and keeps its own state. False: nothing drew.
 	laterPanel(): boolean;
 }
 
@@ -64,7 +80,8 @@ export interface GuildWindowStepView {
 ================
 GuildWindowStepResult
 
-The state updated by the step; the caller writes it back.
+The page, friend choice and friend scroll, clamped to their rows, for the
+caller to keep.
 ================
 */
 export interface GuildWindowStepResult {
@@ -75,103 +92,100 @@ export interface GuildWindowStepResult {
 
 /*
 ================
+drawCompactWindow
+================
+*/
+function drawCompactWindow(
+	frame: UiAuthoredFrame,
+	paint: GuildWindowStepPaint,
+	view: GuildWindowStepView
+): GuildWindowStepResult {
+	const { list, game } = view, admission = paint.beginWindow( frame );
+	const result = drawCompactCommunityPage( frame, paint, {
+		width: view.width,
+		height: view.height,
+		guildTab: view.guildTab,
+		hudData: view.hudData,
+		socialMember: view.socialMember,
+		socialPage: view.socialPage,
+		friendSelected: view.friendSelected,
+		friendOffset: view.friendOffset,
+		noticeOpen: view.noticeOpen,
+		noticePanel: view.noticePanel,
+		grantOpen: view.grantOpen,
+		grantRows: view.grantRows,
+		grantCanScroll: view.grantCanScroll,
+		grantRights: view.grantRights,
+		unionOrder: view.unionOrder,
+		war: view.war,
+		letterHud: view.letterHud,
+		letterPaint: view.letterPaint,
+		copy: view.copy,
+		social: game?.social,
+		friends: game?.friends?.rows ?? [],
+		sort: list.sort,
+		descending: list.descending,
+		nameMode: list.nameMode
+	} );
+	paint.endWindow( frame, admission, COMPACT_OWNER );
+	return result;
+}
+
+/*
+================
+drawDesktopWindow
+================
+*/
+function drawDesktopWindow(
+	frame: UiAuthoredFrame,
+	paint: GuildWindowStepPaint,
+	view: GuildWindowStepView
+): GuildWindowStepResult {
+	const { game, grantRowCount } = view;
+	const { memberOffset, friendSelected, friendOffset } = drawGuildWindow( frame, paint, {
+		tab: view.guildTab,
+		hudData: view.hudData,
+		social: game?.social,
+		socialMember: view.socialMember,
+		friends: { rows: game?.friends?.rows ?? [], selected: view.friendSelected, offset: view.friendOffset },
+		info: {
+			list: view.list,
+			noticeOpen: view.noticeOpen,
+			noticePanel: view.noticePanel,
+			grantOpen: view.grantOpen,
+			grantRows: () => view.grantRows( grantRowCount ),
+			grantRowCount,
+			grantRights: view.grantRights
+		},
+		unionOrder: view.unionOrder,
+		war: view.war,
+		letters: view.letterHud,
+		letterPaint: view.letterPaint,
+		copy: view.copy
+	} );
+	view.settleList( memberOffset );
+	return { socialPage: view.socialPage, friendSelected, friendOffset };
+}
+
+/*
+================
 drawGuildWindowStep
 
-Draws the compact community page or the desktop guild window, then the
-friend and letter dialogs. Returns the kept page, selection and offset.
+Undefined when the later panel drew: it already kept its own clamped friend
+choice and scroll, and this step's values are the ones from before.
 ================
 */
 export function drawGuildWindowStep(
 	frame: UiAuthoredFrame,
-	paint: CompactPaint & GuildPaint,
+	paint: GuildWindowStepPaint,
 	view: GuildWindowStepView
-): GuildWindowStepResult {
-	const social = view.game?.social, friends = view.game?.friends?.rows ?? [];
-	if ( view.compact ) {
-		const admission = paint.beginWindow( frame );
-		const result = drawCompactCommunityPage( frame, paint, {
-			width: view.width,
-			height: view.height,
-			guildTab: view.guildTab,
-			hudData: view.hudData,
-			social,
-			friends,
-			socialMember: view.socialMember,
-			socialPage: view.socialPage,
-			friendSelected: view.friendSelected,
-			friendOffset: view.friendOffset,
-			sort: view.list.sort,
-			descending: view.list.descending,
-			nameMode: view.list.nameMode,
-			noticeOpen: view.noticeOpen,
-			noticePanel: view.noticePanel,
-			grantOpen: view.grantOpen,
-			grantRows: view.grantRows,
-			grantCanScroll: view.grantCanScroll,
-			grantRights: view.grantRights,
-			unionOrder: view.unionOrder,
-			war: view.war,
-			letterHud: view.letterHud,
-			letterPaint: view.letterPaint,
-			copy: view.copy
-		} );
-		(paint.endWindow as (
-			frame: UiAuthoredFrame,
-			mark: readonly [number, number, number, number],
-			owner?: string
-		) => void)( frame, admission, "compact-guild" );
-		if ( view.friendDialog ) view.friendDialogBox();
-		if ( view.letterHud.deleting() ) {
-			view.letterHud.dialogBox( frame );
-			view.syncControls();
-		}
-		return {
-			socialPage: result.socialPage,
-			friendSelected: result.friendSelected,
-			friendOffset: result.friendOffset
-		};
+): GuildWindowStepResult | undefined {
+	if ( !view.compact && view.laterPanel() ) return undefined;
+	const result = view.compact ? drawCompactWindow( frame, paint, view ) : drawDesktopWindow( frame, paint, view );
+	if ( view.friendDialog ) view.friendDialogBox();
+	if ( view.letterHud.deleting() ) {
+		view.letterHud.dialogBox( frame );
+		view.syncControls();
 	}
-	if ( !view.laterPanel() ) {
-		const result = drawGuildWindow( frame, paint as GuildPaint, {
-			tab: view.guildTab,
-			hudData: view.hudData,
-			social,
-			socialMember: view.socialMember,
-			friends: {
-				rows: friends,
-				selected: view.friendSelected,
-				offset: view.friendOffset
-			},
-			info: {
-				list: view.list,
-				noticeOpen: view.noticeOpen,
-				noticePanel: view.noticePanel,
-				grantOpen: view.grantOpen,
-				grantRows: () => view.grantRows( view.grantRowCount ),
-				grantRowCount: view.grantRowCount,
-				grantRights: view.grantRights
-			},
-			unionOrder: view.unionOrder,
-			war: view.war,
-			letters: view.letterHud,
-			letterPaint: view.letterPaint,
-			copy: view.copy
-		} );
-		view.settleList( result.memberOffset );
-		if ( view.friendDialog ) view.friendDialogBox();
-		if ( view.letterHud.deleting() ) {
-			view.letterHud.dialogBox( frame );
-			view.syncControls();
-		}
-		return {
-			socialPage: view.socialPage,
-			friendSelected: result.friendSelected,
-			friendOffset: result.friendOffset
-		};
-	}
-	return {
-		socialPage: view.socialPage,
-		friendSelected: view.friendSelected,
-		friendOffset: view.friendOffset
-	};
+	return result;
 }
