@@ -9,26 +9,28 @@ passes its control/block callbacks.
 
 ===========================================================================
 */
-import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import { mallMenuArtwork, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
 import { RENEWAL_GOODS_PER_PAGE } from "@/engine/foundation/ui/renewal-mall";
-import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
-import { drawClassicMall } from "./mall-classic-window";
-import { drawMallDialogs } from "./mall-dialogs";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import { type ClassicMallPaint, type ClassicMallView, drawClassicMall } from "./mall-classic-window";
+import { drawMallDialogs, type MallDialogView } from "./mall-dialogs";
+import type { PhoneMallPaint } from "./mall-phone-pen";
 import { drawPhoneMall } from "./mall-phone-window";
-import { drawRenewalMall } from "./mall-renewal-window";
-import type { MallOwner } from "./mall-view";
+import { drawRenewalMall, type RenewalMallWindowView } from "./mall-renewal-window";
+import type { MallOwner, MallView } from "./mall-view";
 
-type PhoneView = Parameters<typeof drawPhoneMall>[2];
-type ClassicView = Parameters<typeof drawClassicMall>[2];
-type RenewalView = Parameters<typeof drawRenewalMall>[2];
-type DialogView = Parameters<typeof drawMallDialogs>[2];
+/*
+================
+MallStepOwner
 
-interface MallOwnerFull extends MallOwner {
+What the step asks of the mall owner (item-mall.ts) beyond its windows.
+================
+*/
+interface MallStepOwner extends MallOwner {
 	setRenewal( on: boolean ): void;
-	setNames( names: HudData["strings"] ): void;
-	read( state?: GameplayState["itemMall"] ): any;
+	setNames( names: MallView["data"]["strings"] ): void;
+	read( state?: MallView["game"]["itemMall"] ): ClassicMallView["state"] & RenewalMallWindowView["state"];
 	problem(): string;
 }
 
@@ -40,20 +42,16 @@ One frame of the mall panel: the mall owner, the opened window data and
 the state the coordinator keeps around it.
 ================
 */
-export interface ItemMallStepView {
+export interface ItemMallStepView extends Omit<MallView, "mall" | "modal"> {
 	readonly frame: UiAuthoredFrame;
-	readonly paint: Parameters<typeof drawClassicMall>[1];
-	readonly game: PhoneView["game"];
-	readonly data: PhoneView["data"];
+	readonly paint: ClassicMallPaint & PhoneMallPaint;
 	readonly compact: boolean;
 	readonly flexible: boolean;
-	readonly mall: MallOwnerFull;
-	readonly doll: PhoneView["doll"];
-	readonly itemSlots: PhoneView["itemSlots"];
-	readonly character: string;
+	readonly mall: MallStepOwner;
+	readonly character: string | undefined;
 	readonly caretWidth: number;
 	readonly goodsTitle: boolean;
-	readonly later: DialogView["later"];
+	readonly later: MallDialogView["later"];
 	resetControls(): void;
 	syncControls(): void;
 	resetBlocks(): void;
@@ -68,16 +66,22 @@ drawItemMallStep
 */
 export function drawItemMallStep( view: ItemMallStepView ) {
 	const { frame, paint, game, data, mall } = view;
+	// The later client's renewal window is the desktop Item Mall whenever the later import published it
+	// (renewal-mall-view.ts): this server's default, not Experimental. Without the import the classic window
+	// stays, and the phone keeps its own layout. The later rail is the mall's standing rail (#3916).
 	const renewal = !view.compact ? data.renewalMall : null;
 	mall.setRenewal( renewal !== null );
 	mall.setNames( data.strings );
 	let state = mall.read( game.itemMall );
+	// Underlying windows retain state while the mall is open; the client's CGWndBase input dispatch
+	// (client 9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still forwards world pointer events outside
+	// CIFItemMall's bounds.
 	if ( !view.flexible ) view.resetControls();
 	const mallAdmission = paint.beginWindow( frame );
 	frame.paths.push( ...mallMenuArtwork() );
 	if ( view.compact ) {
 		if ( !view.flexible ) view.resetBlocks();
-		drawPhoneMall( frame, paint as unknown as Parameters<typeof drawPhoneMall>[1], {
+		drawPhoneMall( frame, paint, {
 			data,
 			game,
 			mall,
@@ -86,12 +90,13 @@ export function drawItemMallStep( view: ItemMallStepView ) {
 			modal: !view.flexible,
 			mark: mallAdmission
 		} );
+		// A mall whose pictures still load starts its controls anew.
 		view.syncControls();
 	} else {
 		mall.setPageSize( renewal ? RENEWAL_GOODS_PER_PAGE : MALL_ROWS_PER_PAGE );
 		state = mall.read( game.itemMall );
 		if ( renewal ) {
-			drawRenewalMall( frame, paint as unknown as Parameters<typeof drawRenewalMall>[1], {
+			drawRenewalMall( frame, paint, {
 				data,
 				game,
 				mall,
@@ -100,7 +105,7 @@ export function drawItemMallStep( view: ItemMallStepView ) {
 				modal: !view.flexible,
 				renewal,
 				state,
-				character: view.character,
+				character: view.character ?? "",
 				caretWidth: view.caretWidth,
 				goodsTitle: view.goodsTitle
 			} );
@@ -112,11 +117,11 @@ export function drawItemMallStep( view: ItemMallStepView ) {
 				doll: view.doll,
 				itemSlots: view.itemSlots,
 				modal: !view.flexible,
-				state: state as never,
+				state,
 				character: view.character
 			} );
 		}
-		drawMallDialogs( frame, paint as unknown as Parameters<typeof drawMallDialogs>[1], {
+		drawMallDialogs( frame, paint, {
 			data,
 			game,
 			mall,
@@ -126,6 +131,7 @@ export function drawItemMallStep( view: ItemMallStepView ) {
 			state,
 			later: view.later
 		} );
+		// A question over a mall that holds the screen takes its controls.
 		view.syncControls();
 		paint.endWindow( frame, mallAdmission, "item-mall" );
 	}

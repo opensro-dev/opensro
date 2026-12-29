@@ -158,13 +158,8 @@ import {
 	shopQuote
 } from "./hud/shop-dialog";
 import { drawShopWindow } from "./hud/shop-window";
-import { drawPhoneMall } from "./hud/mall-phone-window";
-import { drawRenewalMall } from "./hud/mall-renewal-window";
-import { type ClassicMallPaint, drawClassicMall } from "./hud/mall-classic-window";
-import { drawMallDialogs } from "./hud/mall-dialogs";
+import type { ClassicMallPaint } from "./hud/mall-classic-window";
 import type { PhoneMallPaint } from "./hud/mall-phone-pen";
-import { mallMenuArtwork, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
-import { RENEWAL_GOODS_PER_PAGE } from "@/engine/foundation/ui/renewal-mall";
 import { createMallDoll } from "./hud/mall-doll";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
@@ -15373,7 +15368,7 @@ Only the original modal policy retires controls outside the question.
 					mall: itemMall,
 					doll: mallDoll,
 					itemSlots,
-					character: next.session?.character ?? "",
+					character: next.session?.character,
 					caretWidth: caretVisible ? frameDraw.EDIT_CARET_WIDTH : 0,
 					goodsTitle: experimental.state().saved.mallGoodsTitle,
 					later: name => v1696Resources.window( name ),
