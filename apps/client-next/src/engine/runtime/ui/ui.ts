@@ -2026,7 +2026,6 @@ export function createUi( ports: UiPorts ) {
 	/*
 	================
 	exchangeOpenNotes
-
 	Port-only, not native (v1.696 interface, #5118): the later window's
 	opening lines (0xa49310): START with the partner's name, then COMPARE in
 	red when the partner is neither a friend nor in the own guild or union
@@ -13755,7 +13754,7 @@ Only the original modal policy retires controls outside the question.
 				}
 				if ( panel === "Party Matching" && hudData ) {
 					const cardOn = interfaceSkin.v1696() && game?.v1696Social === true,
-						cardImages = v1696Resources.images();
+						images = v1696Resources.images();
 					drawPartyMatchingPanel(
 						drawFrame,
 						{
@@ -13766,12 +13765,12 @@ Only the original modal policy retires controls outside the question.
 							paint: winDraw,
 							card: cardOn ?
 								{
-									hasImages: !!cardImages,
+									hasImages: !!images,
 									request: () =>
 										resLayoutResources.request(
 											"res-ui-v1696",
 											"party_tooltip_ptinfo",
-											cardImages!
+											images!
 										),
 									take: () => resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ),
 									draw: partyMatchCard.draw,
