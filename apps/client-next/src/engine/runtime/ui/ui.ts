@@ -839,6 +839,7 @@ import { createPartyWindowV1696 } from "./hud/party-window-v1696";
 import { createPartySettingsHud } from "./hud/party-settings-hud";
 import { drawPartySettingsBox } from "./hud/party-settings-window";
 import { drawPartyPage, drawPartyPortrait, type PartyPaint } from "./hud/party-window";
+import { drawPartyWindowStep } from "./hud/party-window-step";
 import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint-hud";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
@@ -13397,81 +13398,31 @@ Only the original modal policy retires controls outside the question.
 					winDraw.endWindow( drawFrame, admission );
 				}
 				if ( panel === "Party" && hudData ) {
-					// Port-only, not native (v1.696 interface, #5118): load the party layout only while open.
-					// With the index's shared stems (#5148): a layout requested before them
-					// resolves shared art to the v1.696 root, which does not publish it.
 					const partyImages = v1696Resources.images();
-					if ( !compact && interfaceSkin.v1696() && partyImages ) {
-						resLayoutResources.request( "res-ui-v1696", "union", partyImages );
-					}
-					const laterParty = !compact && interfaceSkin.v1696() ?
-						resLayoutResources.take( "res-ui-v1696", "union" ) :
-						null;
-					const admission = winDraw.beginWindow( drawFrame ),
-						popup = popupGeometry( "Party" ),
-						social = game?.social;
-					const face = hudData.popupArt.portrait,
-						localLevel = game?.progression?.level ?? character?.level,
-						displayOptions = effectivePartyOptions( social, partySettings.chosen() ),
-						partyAppointMember = partyAppointHud.sync(
-							game?.v1696Social ? social : undefined,
-							laterParty ? undefined : game?.target ?? 0
-						);
-					const partyFrame = laterParty ?
-						partyWindowV1696.draw( drawFrame, {
-							layout: laterParty,
-							social,
-							local,
-							localName: next.session?.character ?? social?.localName ?? "",
-							localLevel,
-							localCountry: game?.guide?.country,
-							options: displayOptions,
-							ownListing: !!game?.partyMatching?.own,
-							appointments: game?.v1696Social === true,
-							memberPortrait: ( id, rect ) =>
-								drawPartyPortrait( drawFrame, {
-									gid: id === 0 || id === social?.self ? game?.localGid : partyPortraitGid( id ),
-									rect,
-									face
-								} ),
-							hudCopy
-						} ) :
-						popup.frame;
-					if ( !laterParty ) {
-						mainPopup( "Party", popup );
-						drawPartyPage( drawFrame, winDraw, {
-							page: hudData.windows.ifparty!,
-							slot: hudData.windows.ifpartyslot!,
-							pane: popup.pane,
-							social,
-							local,
-							level: localLevel,
-							options: displayOptions,
-							ownListing: !!game?.partyMatching?.own,
-							face,
-							localGid: game?.localGid
-						} );
-					}
-					const draft = partySettings.draft();
-					if ( draft !== null ) {
-						drawPartySettingsBox( drawFrame, winDraw, { layout: hudData.windows.ifsetpartymode!, draft } );
-					}
-					winDraw.endWindow( drawFrame, admission );
-					if ( draft !== null ) {
-						if ( !flexible ) {
-							controls = drawFrame.controls = controls.filter( c => c.id.startsWith( "party-setting" ) );
-						}
-						if ( !flexible ) blocks.push( full );
-					}
-					if ( draft === null ) {
-						partyAppointUnderBar(
-							drawFrame,
-							winDraw,
-							social,
-							!laterParty && game?.v1696Social ? partyAppointMember : undefined,
-							partyFrame
-						);
-					}
+					drawPartyWindowStep( {
+						draw: winDraw,
+						frame: drawFrame,
+						hudData,
+						game,
+						compact: !!compact,
+						v1696: interfaceSkin.v1696(),
+						characterLevel: character?.level,
+						sessionCharacter: next.session?.character,
+						local,
+						partyWindow: partyWindowV1696,
+						partySettings,
+						partyAppoint: partyAppointHud,
+						appointUnderBar: partyAppointUnderBar,
+						flexible,
+						requestLayout: () => {
+							if ( partyImages ) resLayoutResources.request( "res-ui-v1696", "union", partyImages );
+						},
+						takeLayout: () => resLayoutResources.take( "res-ui-v1696", "union" ),
+						popup: () => popupGeometry( "Party" ),
+						mainPopup: popup => mainPopup( "Party", popup as ReturnType<typeof popupGeometry> ),
+						endWindow: mark => winDraw.endWindow( drawFrame, mark ),
+						copy: hudCopy
+					} );
 				}
 				if (
 					INVENTORY_POPUP_PANELS.includes( panel ) &&
