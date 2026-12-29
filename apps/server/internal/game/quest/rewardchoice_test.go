@@ -153,8 +153,10 @@ window once the goal is met, and never completes the quest there.
 ================
 */
 func TestSelectionQuestsAreFinishedThroughTheirNpc(t *testing.T) {
+	// First: it skips the test where the client data is absent.
+	defs, _ := loadShippedDefinitions(t)
 	rt := testRuntime(t)
-	rt.Defs, _ = loadShippedDefinitions(t)
+	rt.Defs = defs
 	selections := 0
 	for _, def := range rt.Defs.All() {
 		if len(def.RewardChoices) == 0 {
