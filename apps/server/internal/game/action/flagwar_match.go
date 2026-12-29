@@ -171,16 +171,17 @@ measure.
 ================
 */
 type flagWarParticipant struct {
-	registrant FlagWarRegistrant
-	bot        *flagWarBot
-	team       int
-	camp       simulation.Spawn
-	level      int64
-	entered    bool
-	lastSpawn  simulation.Spawn
-	hasPose    bool
-	reviveAt   int64
-	reviveLife uint64
+	killTrophyPaid bool // Survives rebirth for the rest of the match.
+	registrant     FlagWarRegistrant
+	bot            *flagWarBot
+	team           int
+	camp           simulation.Spawn
+	level          int64
+	entered        bool
+	lastSpawn      simulation.Spawn
+	hasPose        bool
+	reviveAt       int64
+	reviveLife     uint64
 }
 
 /*
@@ -252,10 +253,8 @@ type flagWarMatch struct {
 	// decided on the death lane, which already holds the division
 	// lock the mint lane takes, so the mint itself is queued here
 	// and drained by the match tick outside every lane.
-	pendingMints []string
-	// Earned Gacha Cards owed at match end (gacha_earned.go), drained
-	// with the mints.
-	pendingCards []flagWarCardAward
+	pendingMints     []string
+	pendingKillMints []string // Account-capped, separate from winner and native carrier trophies.
 
 	poles    [3]bool // flying per pole index
 	channels [3]*flagWarChannel
@@ -573,15 +572,15 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 		// holding the division lock and waiting on the match can
 		// never meet this tick waiting back.
 		match.mu.Lock()
-		mints, cards := match.pendingMints, match.pendingCards
-		match.pendingMints, match.pendingCards = nil, nil
+		kills, mints := match.pendingKillMints, match.pendingMints
+		match.pendingKillMints, match.pendingMints = nil, nil
 		closeNow := match.closeMs != 0 && nowMs >= match.closeMs
 		match.mu.Unlock()
-		for _, name := range mints {
-			rt.flagWarGrantTrophy(match.division, name)
+		for _, name := range kills {
+			rt.flagWarGrantTrophy(match.division, name, flagWarKillLimit())
 		}
-		for _, award := range cards {
-			rt.grantFlagWarCards(match.division, award)
+		for _, name := range mints {
+			rt.flagWarGrantTrophy(match.division, name, rt.FlagWar.winLimit())
 		}
 		rt.payFlagWarHonor(match)
 		if closeNow {

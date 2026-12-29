@@ -185,10 +185,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 				return false
 			}
 		}
-		switch ex.token {
-		case flagWarTrophyCodename:
-			rt.issueGachaCards(character, character.MissionInventory, rows, "ctf-trophy")
-		case progression.SoOkChristmasBoxCodename:
+		if ex.token == progression.SoOkChristmasBoxCodename {
 			rt.issueGachaCards(character, character.MissionInventory, rows, jewelBoxCardSource)
 		}
 		cardsDone = rt.countExchangeCards(ex, character, rows)
@@ -458,21 +455,6 @@ func (ex *seasonalExchange) cardsBanner(cardsOnly bool, kept uint32, now int) st
 
 /*
 ================
-exchangeCardKey
-
-The day's count of one exchange's cards: the account's, or a character's
-own when it has no account id.
-================
-*/
-func exchangeCardKey(character *enterworld.Character) earnCapKey {
-	if character.AccountID == "" {
-		return earnCapKey{source: earnCapJewelBoxCards, name: character.Name}
-	}
-	return earnCapKey{source: earnCapJewelBoxCards, name: character.AccountID}
-}
-
-/*
-================
 Runtime.exchangeCardRoom
 
 How many cards the exchange may still give the character's account today.
@@ -483,7 +465,7 @@ func (rt *Runtime) exchangeCardRoom(ex *seasonalExchange, character *enterworld.
 	if ex.cardLimit == 0 || !rt.GachaEarnSources {
 		return math.MaxInt
 	}
-	return rt.earnCaps.room(exchangeCardKey(character), ex.cardLimit)
+	return rt.earnCaps.room(accountEarnKey(character, earnCapJewelBoxCards), ex.cardLimit)
 }
 
 /*
@@ -498,7 +480,7 @@ func (rt *Runtime) countExchangeCards(ex *seasonalExchange, character *enterworl
 	if ex.cardLimit == 0 || !rt.GachaEarnSources {
 		return false
 	}
-	key := exchangeCardKey(character)
+	key := accountEarnKey(character, earnCapJewelBoxCards)
 	rt.earnCaps.add(key, cardsIn(rows)-cardsIn(character.MissionInventory))
 	return rt.earnCaps.room(key, ex.cardLimit) == 0
 }

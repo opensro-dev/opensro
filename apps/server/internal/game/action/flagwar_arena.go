@@ -753,7 +753,16 @@ func (rt *Runtime) recordFlagWarDeath(division string, victim, killer *enterworl
 	if diff < 0 {
 		diff = -diff
 	}
-	if diff <= flagWarKeyLevelWindow {
+	if diff > flagWarKeyLevelWindow {
+		return
+	}
+	if rt.FlagWar.KillTrophies {
+		if dead.killTrophyPaid || rt.earnCaps.room(accountEarnKey(killer, earnCapFlagWarKills), flagWarKillDailyLimit) == 0 {
+			return
+		}
+		dead.killTrophyPaid = true
+		match.pendingKillMints = append(match.pendingKillMints, hunter.registrant.Name)
+	} else {
 		match.pendingMints = append(match.pendingMints, hunter.registrant.Name)
 	}
 }

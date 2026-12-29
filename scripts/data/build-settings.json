@@ -3,7 +3,6 @@
 	"version": 1,
 	"why": "Every SRO_* variable product code reads, in one of two blocks. rows: the build-only settings, outside the shard registry (apps/server shardsettings.go), whose value decides what the build writes. A value keys the steps that read it by its trimmed value, else its default; a source keys them by whether it is named, and its content by the variant stamp's sources part. Read through scripts/core/build_env.py and scripts/lib/buildSettings.mjs only. run: the variables that steer how the build runs (where, how fast, which cache, the lock hand-off, probes and gates); they key nothing and are read where they are used, never through the settings reader. readers: the files that read the environment by a computed name, each saying which names. check:build-settings refuses a read whose name is in neither block, and a computed read outside readers.",
 	"rows": {
-		"SRO_FLAGWAR_EXTENDED_MAP": { "kind": "value", "default": "off", "why": "use the later CTF arena layout, meshes, navigation, labels and minimap together (shared/flagWarLayout.mjs)" },
 		"SRO_PETS": { "kind": "value", "default": "on", "why": "the pet import (content/pet_import.py); the server has no row" },
 		"SRO_MALL_AVATARS_LIST_ALL": { "kind": "value", "default": "on", "why": "the mall lists every imported avatar, not only the curated set (avatars/mall_avatar_import.py)" },
 		"SRO_HD_TEXTURES": { "kind": "value", "default": "off", "why": "the opt-in HD texture variants and packs (textures/buildHdTexturePacks.mjs)" },

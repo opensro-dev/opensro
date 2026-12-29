@@ -227,7 +227,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Hunters can sell spare rewards while cards, vouchers and free supplies stay protected."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
-			Now:    flagWarCardRule(flagWar),
+			Now:    "A Styria Clash win can pay one Gacha Card, up to three a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the draw is earned by play, and binding keeps alt accounts and gold farms from feeding it."},
 		{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
 			Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
@@ -425,9 +425,8 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    "Exactly two registrations from separate accounts can start 1v1 practice. Both players must be ready. Only contributors who finish can earn practice Honor.",
 			Why:    "Play even in a quiet hour. No trophies or Gacha Cards in practice."},
 		{Flag: action.EnvFlagWarAI, On: flagWar.AI, Native: "Only registered players take part.", Now: "After players split evenly, AI fills both teams to eight. Invite AI teammates to your party.", Why: "Smaller groups can play a full match."},
-		{Flag: action.EnvFlagWarKillTrophies, On: flagWar.KillTrophies, Native: "The carrier's killer earns a trophy within nine levels.", Now: "Killing any opposing human within nine levels earns a trophy. Bot kills never pay.", Why: "Reward combat while preventing trophy farming from bots."},
-		{Flag: action.EnvFlagWarTrophyExchange, On: flagWar.TrophyExchange, Native: "So-Ok does not exchange CTF trophies for Jewel Box gifts.", Now: "Exchange each CTF trophy with So-Ok for a random Jewel Box gift. Only contributors receive the winning team trophy.", Why: "Give trophies a use throughout the year."},
-		{Flag: action.EnvFlagWarResultCards, On: flagWar.ResultCards && action.GachaEarnSourcesFromEnv(), Native: "A flag capture can pay one earned card when event cards are enabled.", Now: "Contributors can earn up to three cards for winning and up to one otherwise, capped at three a day.", Why: "Reward participation without paying idle players."},
+		{Flag: action.EnvFlagWarKillTrophies, On: flagWar.KillTrophies, Native: "The carrier's killer earns a trophy within nine levels.", Now: "Each opposing human pays one kill trophy per match to the first opponent within nine levels who kills them. Up to eight per account per day, resetting at 04:00 UTC. Bot kills never pay.", Why: "Reward combat while preventing trophy farming from bots."},
+		{Flag: action.EnvFlagWarTrophyExchange, On: flagWar.TrophyExchange, Native: "So-Ok does not exchange CTF trophies.", Now: "Exchange each CTF trophy with So-Ok for a random buff scroll or, rarely, a Rudolph Summon Scroll. Only contributors receive the winning team trophy, up to eight per account per day, resetting at 04:00 UTC.", Why: "Give trophies a use throughout the year."},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
 			Now:    flagWarReadinessNow(flagWar.MinPlayers, eventCalls),
@@ -492,19 +491,6 @@ func flagWarScheduleWhy(flagWar action.FlagWarSettings) string {
 		return "The owner's daily slot, so the one match a day is a meeting point."
 	}
 	return "Wave 1 \"Earn, Don't Buy\": a match pays honor, and a second window half a day away gives players on the other side of the world one too."
-}
-
-/*
-================
-flagWarCardRule
-================
-*/
-func flagWarCardRule(s action.FlagWarSettings) string {
-	ctf := "A Capture the Flag capture can pay one card."
-	if s.ResultCards {
-		ctf = "Capture the Flag contributors can earn up to three cards on a win or one on a draw or loss."
-	}
-	return "A Styria Clash win can pay one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
 }
 
 /*

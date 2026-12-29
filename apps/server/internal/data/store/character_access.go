@@ -645,3 +645,26 @@ func (door storeLetterDoor) UpdateMailbox(
 // digits, and underscore. The underscore is load-bearing - the native
 // abusefilter.txt allows 0x5F, so a stricter [A-Za-z0-9]+ shape would refuse
 // names the retail client accepts.
+
+/*
+================
+Store.DailyEarnedByAccount
+
+Aggregate persisted character grants across divisions at startup.
+================
+*/
+func (s *Store) DailyEarnedByAccount(source string, dayMs int64) map[string]int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	counts := map[string]int{}
+	for _, roster := range s.characters {
+		for _, c := range roster {
+			if c != nil && c.AccountID != "" {
+				if n := c.DailyCount(source, dayMs); n > 0 {
+					counts[c.AccountID] += n
+				}
+			}
+		}
+	}
+	return counts
+}

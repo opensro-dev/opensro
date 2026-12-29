@@ -54,13 +54,8 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 		if p == nil || !p.entered || p.bot != nil || (rt.FlagWar.TrophyExchange && !match.honor.contributed[id]) {
 			continue
 		}
-		count := 1
 		if p.team == match.winner {
 			match.pendingMints = append(match.pendingMints, p.registrant.Name)
-			count = 3
-		}
-		if rt.GachaEarnSources && rt.FlagWar.ResultCards && match.honor.contributed[id] {
-			match.pendingCards = append(match.pendingCards, flagWarCardAward{name: p.registrant.Name, count: count})
 		}
 	}
 	return out
@@ -77,7 +72,7 @@ the grant lane takes the division lock itself, which is exactly why the
 death hook queues its mint instead of granting inline.
 ================
 */
-func (rt *Runtime) flagWarGrantTrophy(division, name string) {
+func (rt *Runtime) flagWarGrantTrophy(division, name string, limit earnLimit) {
 	trophy := []inventory.ItemAmount{{Codename: flagWarTrophyCodename, Count: 1}}
-	rt.grantOrHoldReward(division, name, matchReward{grants: trophy, source: "flagwar", label: "Capture the Flag trophy"})
+	rt.grantOrHoldReward(division, name, matchReward{limit: limit, grants: trophy, source: "flagwar", label: "Capture the Flag trophy"})
 }

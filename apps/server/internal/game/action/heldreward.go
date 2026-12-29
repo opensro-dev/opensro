@@ -41,6 +41,7 @@ const (
 	heldRewardFullText    = "Your bag has no room for your %s reward. Free some slots and it will arrive."
 	heldRewardBusyText    = "Your %s reward will arrive once your stall or trade is closed and your bag has room."
 	heldRewardTooManyText = "Too many rewards already wait for room in your bag: this %s reward is lost."
+	heldRewardDayDoneText = "You already earned today's limit of the %s reward. It resets at 04:00 UTC."
 	heldRewardUnsavedText = "Your %s reward could not be saved and is lost. Please report it."
 )
 
@@ -80,9 +81,13 @@ func (rt *Runtime) grantOrHoldReward(division, name string, reward matchReward) 
 		entry.Warn("match reward: the character is gone")
 		return
 	}
-	payments, count := rt.withinDay(c, reward.limit)
+	payments, count, finish := rt.withinDay(c, reward.limit)
+	if finish != nil {
+		defer finish()
+	}
 	if payments == 0 {
 		entry.Infof("match reward: withheld, the day's %d are paid", reward.limit.perDay)
+		rt.tellMatchReward(division, c.Name, heldRewardDayDoneText, reward.label)
 		return
 	}
 	grants := slices.Repeat(reward.grants, payments)
@@ -96,10 +101,22 @@ func (rt *Runtime) grantOrHoldReward(division, name string, reward matchReward) 
 		return
 	}
 	text := rt.holdReward(c, heldRewardOf(grants, reward.source), count, err, entry)
-	if rt.PushCharacterFrames != nil {
-		notice := chat.EncodeChatNotice(fmt.Sprintf(text, reward.label))
-		rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: notice}})
+	rt.tellMatchReward(division, c.Name, text, reward.label)
+}
+
+/*
+================
+tellMatchReward
+
+One of the texts above as a private chat notice.
+================
+*/
+func (rt *Runtime) tellMatchReward(division, name, text, label string) {
+	if rt.PushCharacterFrames == nil {
+		return
 	}
+	notice := chat.EncodeChatNotice(fmt.Sprintf(text, label))
+	rt.PushCharacterFrames(division, name, []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: notice}})
 }
 
 /*

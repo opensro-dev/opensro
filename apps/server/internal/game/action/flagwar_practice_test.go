@@ -85,8 +85,8 @@ func TestFlagWarPracticeCapture(t *testing.T) {
 	rig.selectObject(t, b, flagWarObjectGID(flagWarSlotPole0+2))
 	rt.flagWarTickMatch(m, m.startMs+2*practiceChannelTime.Milliseconds())
 	rt.flagWarTickMatch(m, m.endsMs)
-	if m.winner != 1 || len(m.pendingMints) != 0 || len(m.pendingCards) != 0 {
-		t.Fatalf("practice winner %d mints %v cards %v", m.winner, m.pendingMints, m.pendingCards)
+	if m.winner != 1 || len(m.pendingMints) != 0 {
+		t.Fatalf("practice winner %d mints %v", m.winner, m.pendingMints)
 	}
 	if len(m.pendingHonor) != 1 || m.pendingHonor[0].characterID != b.ID || len(m.pendingHonor[0].keys) != 1 || m.pendingHonor[0].keys[0] != HonorKeyCTFPractice {
 		t.Fatalf("practice dues %+v", m.pendingHonor)

@@ -70,7 +70,6 @@ const EnvFlagWarMinPlayers = "SRO_FLAGWAR_MIN_PLAYERS"
 const EnvFlagWarAI = "SRO_FLAGWAR_AI"
 const EnvFlagWarKillTrophies = "SRO_FLAGWAR_KILL_TROPHIES"
 const EnvFlagWarTrophyExchange = "SRO_FLAGWAR_TROPHY_EXCHANGE"
-const EnvFlagWarResultCards = "SRO_FLAGWAR_RESULT_CARDS"
 
 // Port-only, custom. Exact pairs can practice below the normal minimum.
 const EnvFlagWarPractice = "SRO_BETA_CTF_PRACTICE"
@@ -115,10 +114,10 @@ zero value is the native default (20:00 UTC, four humans).
 ================
 */
 type FlagWarSettings struct {
-	AI, KillTrophies, TrophyExchange, ResultCards bool
-	Practice                                      bool
-	StartMinutes                                  []int
-	MinPlayers                                    int
+	AI, KillTrophies, TrophyExchange bool
+	Practice                         bool
+	StartMinutes                     []int
+	MinPlayers                       int
 	// Hourly is set when the starts are every hour ("hourly"), so the
 	// calendar lists one all-day row instead of 24 matches a day.
 	Hourly bool
@@ -148,7 +147,6 @@ func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 	settings.AI = transportSwitch(EnvFlagWarAI)
 	settings.KillTrophies = transportSwitch(EnvFlagWarKillTrophies)
 	settings.TrophyExchange = transportSwitch(EnvFlagWarTrophyExchange)
-	settings.ResultCards = transportSwitch(EnvFlagWarResultCards)
 	settings.Practice = transportSwitch(EnvFlagWarPractice)
 	value := strings.TrimSpace(os.Getenv(EnvFlagWarStartUTC))
 	if strings.EqualFold(value, flagWarHourly) {

@@ -458,7 +458,7 @@ func TestFlagWarOrdinaryKillsGrantTrophies(t *testing.T) {
 	rt.FlagWarActors = flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
 	m := rig.startMatch(t, alice, bravo)
 	rt.recordFlagWarDeath(testDivision, bravo, alice, m.startMs+1)
-	if len(m.pendingMints) != 0 {
+	if len(m.pendingMints)+len(m.pendingKillMints) != 0 {
 		t.Fatal("ordinary kills paid by default")
 	}
 	rt.FlagWar.KillTrophies = true
@@ -482,7 +482,103 @@ func TestFlagWarOrdinaryKillsGrantTrophies(t *testing.T) {
 	rt.recordFlagWarDeath(testDivision, enemy, nil, now+3)
 	m.practice = true
 	rt.recordFlagWarDeath(testDivision, bravo, alice, now+3)
-	if len(m.pendingMints) != 0 {
+	if len(m.pendingMints)+len(m.pendingKillMints) != 0 {
 		t.Fatalf("unexpected trophies %v", m.pendingMints)
+	}
+}
+
+/*
+================
+TestFlagWarKillTrophyOncePerVictim
+================
+*/
+func TestFlagWarKillTrophyOncePerVictim(t *testing.T) {
+	a, b, c, d := flagWarPlayer(11, "Alice", 30), flagWarPlayer(12, "Bravo", 30), flagWarPlayer(13, "Charly", 30), flagWarPlayer(14, "Delta", 30)
+	rig := newFlagWarMatchRuntime(t, a, b, c, d)
+	rt := rig.rt
+	rt.FlagWar.KillTrophies = true
+	m := rig.startMatch(t, a, b, c, d)
+	rt.recordFlagWarDeath(testDivision, b, a, m.startMs+1)
+	rt.recordFlagWarDeath(testDivision, b, a, m.startMs+2)
+	rt.recordFlagWarDeath(testDivision, b, c, m.startMs+3)
+	rt.recordFlagWarDeath(testDivision, d, c, m.startMs+4)
+	rt.advanceFlagWarMatches(m.startMs + 5)
+	if flagWarTrophies(a) != 1 || flagWarTrophies(c) != 1 {
+		t.Fatalf("paid %d and %d, want one each", flagWarTrophies(a), flagWarTrophies(c))
+	}
+}
+
+/*
+================
+TestFlagWarKillTrophyAccountLimit
+================
+*/
+func TestFlagWarKillTrophyAccountLimit(t *testing.T) {
+	a, b := flagWarPlayer(11, "Alice", 30), flagWarPlayer(12, "Bravo", 30)
+	a.AccountID, b.AccountID = "same", "same"
+	rt := newFlagWarMatchRuntime(t, a, b).rt
+	now := time.Date(2026, 1, 1, 3, 59, 0, 0, time.UTC)
+	rt.earnCaps.now = func() int64 { return now.UnixMilli() }
+	rt.SeedFlagWarTrophies(func(source string, day int64) map[string]int {
+		if day != now.Add(-23*time.Hour-59*time.Minute).UnixMilli() {
+			t.Fatal("wrong history")
+		}
+		return map[string]map[string]int{"flagwar-kills": {"same": 7}}[source]
+	})
+	// An in-flight payment holds the last place across divisions.
+	_, _, cancel := rt.withinDay(a, flagWarKillLimit())
+	if n, _, _ := rt.withinDay(b, flagWarKillLimit()); n != 0 {
+		t.Fatal("double reservation")
+	}
+	cancel()
+	rt.flagWarGrantTrophy(testDivision, a.Name, flagWarKillLimit())
+	rt.flagWarGrantTrophy(testDivision, b.Name, flagWarKillLimit())
+	if flagWarTrophies(a) != 1 || flagWarTrophies(b) != 0 || a.DailyCount(earnCapFlagWarKills, rt.earnCaps.dayStart()) != 1 {
+		t.Fatal("kill cap not shared or recorded")
+	}
+	rt.flagWarGrantTrophy(testDivision, b.Name, earnLimit{})
+	if flagWarTrophies(b) != 1 {
+		t.Fatal("winner trophy blocked")
+	}
+	now = now.Add(time.Minute)
+	rt.flagWarGrantTrophy(testDivision, b.Name, flagWarKillLimit())
+	if flagWarTrophies(b) != 2 {
+		t.Fatal("04:00 UTC did not reset the cap")
+	}
+}
+
+/*
+================
+TestFlagWarWinnerTrophyAccountLimit
+
+Two characters of one account share the day's winner trophies, a restart
+opens no new allowance, and the last one says why nothing came. Without
+the exchange the native trophy has no limit.
+================
+*/
+func TestFlagWarWinnerTrophyAccountLimit(t *testing.T) {
+	a, b := flagWarPlayer(11, "Alice", 30), flagWarPlayer(12, "Bravo", 30)
+	a.AccountID, b.AccountID = "same", "same"
+	rig := newFlagWarMatchRuntime(t, a, b)
+	rt := rig.rt
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	rt.earnCaps.now = func() int64 { return now.UnixMilli() }
+	rt.SeedFlagWarTrophies(func(source string, _ int64) map[string]int {
+		return map[string]map[string]int{"flagwar-wins": {"same": 7}}[source]
+	})
+	exchange := FlagWarSettings{TrophyExchange: true}
+	rt.flagWarGrantTrophy(testDivision, a.Name, exchange.winLimit())
+	told := len(rig.pushed[b.Name])
+	rt.flagWarGrantTrophy(testDivision, b.Name, exchange.winLimit())
+	if flagWarTrophies(a) != 1 || flagWarTrophies(b) != 0 {
+		t.Fatalf("paid %d and %d, want the eighth only", flagWarTrophies(a), flagWarTrophies(b))
+	}
+	if len(rig.pushed[b.Name]) != told+1 {
+		t.Fatal("the refused winner heard nothing")
+	}
+	rt.flagWarGrantTrophy(testDivision, a.Name, flagWarKillLimit())
+	rt.flagWarGrantTrophy(testDivision, b.Name, FlagWarSettings{}.winLimit())
+	if flagWarTrophies(a) != 2 || flagWarTrophies(b) != 1 {
+		t.Fatal("the winner limit blocked a kill trophy or the native trophy")
 	}
 }

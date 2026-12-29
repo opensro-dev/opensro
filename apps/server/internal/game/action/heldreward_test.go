@@ -338,7 +338,7 @@ free, and is told so.
 func TestTrophyWaitsForBagRoom(t *testing.T) {
 	rt, c, notices := heldTestRig(t)
 	rt.deps.ItemReferences().(staticItemSource)[flagWarTrophyCodename] = flagWarMatchTestItems()[flagWarTrophyCodename]
-	rt.flagWarGrantTrophy(testDivision, c.Name)
+	rt.flagWarGrantTrophy(testDivision, c.Name, earnLimit{})
 	if flagWarTrophies(c) != 0 || heldTestWaiting(c) != 1 || len(*notices) != 1 {
 		t.Fatalf("full bag: %d trophies, %d waiting, notices %q", flagWarTrophies(c), heldTestWaiting(c), *notices)
 	}

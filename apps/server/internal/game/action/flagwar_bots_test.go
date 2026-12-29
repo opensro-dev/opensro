@@ -178,13 +178,13 @@ TestFlagWarOptIns
 */
 func TestFlagWarOptIns(t *testing.T) {
 	for _, value := range []string{"off", "on"} {
-		for _, key := range []string{EnvFlagWarAI, EnvFlagWarKillTrophies, EnvFlagWarResultCards, EnvFlagWarTrophyExchange} {
+		for _, key := range []string{EnvFlagWarAI, EnvFlagWarKillTrophies, EnvFlagWarTrophyExchange} {
 			t.Setenv(key, value)
 		}
 		t.Setenv(EnvFlagWarMinPlayers, "")
 		settings, err := FlagWarSettingsFromEnv()
 		on := value == "on"
-		if err != nil || settings.MinPlayers != 4 || settings.AI != on || settings.KillTrophies != on || settings.ResultCards != on || settings.TrophyExchange != on {
+		if err != nil || settings.MinPlayers != 4 || settings.AI != on || settings.KillTrophies != on || settings.TrophyExchange != on {
 			t.Fatal(value, settings, err)
 		}
 		t.Setenv(EnvFlagWarMinPlayers, "1")
