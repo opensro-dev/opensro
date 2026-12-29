@@ -2026,6 +2026,7 @@ export function createUi( ports: UiPorts ) {
 	/*
 	================
 	exchangeOpenNotes
+
 	Port-only, not native (v1.696 interface, #5118): the later window's
 	opening lines (0xa49310): START with the partner's name, then COMPARE in
 	red when the partner is neither a friend nor in the own guild or union
@@ -13755,35 +13756,28 @@ Only the original modal policy retires controls outside the question.
 				if ( panel === "Party Matching" && hudData ) {
 					const cardOn = interfaceSkin.v1696() && game?.v1696Social === true,
 						images = v1696Resources.images();
-					drawPartyMatchingPanel(
-						drawFrame,
-						{
-							game,
-							character: next.session?.character ?? "",
-							hud: partyMatching,
-							names: v1696Copy,
-							paint: winDraw,
-							card: cardOn ?
-								{
-									hasImages: !!images,
-									request: () =>
-										resLayoutResources.request(
-											"res-ui-v1696",
-											"party_tooltip_ptinfo",
-											images!
-										),
-									take: () => resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ),
-									draw: partyMatchCard.draw,
-									masteryIcon: id =>
-										iconPath( hudData.skillUi.masteries.find( m => m.id === id )?.icon ),
-									levelPrefix: v1696Copy( "UIIT_STT_LEVEL_LV" ) || "Lv"
-								} :
-								null,
-							edit: ( { node, ox, oy, id, value, maxLength } ) =>
-								partyEdit( node, ox, oy, id, value, maxLength )
-						}
-					);
+					drawPartyMatchingPanel( drawFrame, {
+						game,
+						character: next.session?.character ?? "",
+						hud: partyMatching,
+						names: v1696Copy,
+						paint: winDraw,
+						card: cardOn ?
+							{
+								request: () =>
+									images &&
+									resLayoutResources.request( "res-ui-v1696", "party_tooltip_ptinfo", images ),
+								take: () => resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ),
+								draw: partyMatchCard.draw,
+								masteryIcon: id => iconPath( hudData.skillUi.masteries.find( m => m.id === id )?.icon ),
+								levelPrefix: v1696Copy( "UIIT_STT_LEVEL_LV" ) || "Lv"
+							} :
+							null,
+						edit: ( { node, ox, oy, id, value, maxLength } ) =>
+							partyEdit( node, ox, oy, id, value, maxLength )
+					} );
 				}
+
 				if (
 					game?.npcConversation && game.npcConversation.phase !== "closed" && hudData &&
 					guideResources.data() && !npcPanel.hidden() &&

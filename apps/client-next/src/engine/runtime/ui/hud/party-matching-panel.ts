@@ -24,12 +24,12 @@ type PartyMatchingCardDraw = ReturnType<typeof createPartyMatchCardV1696>["draw"
 ================
 PartyMatchingCardView
 
-The optional right-click member card: where ui.ts requests, takes and draws
-the later layout.
+Port-only (v1.696 interface, SRO_V1696_SOCIAL): a right-click opens the
+listing's member card while both are on. request asks for its layout once
+the interface's images are there.
 ================
 */
 export interface PartyMatchingCardView {
-	readonly hasImages: boolean;
 	request(): void;
 	take(): ResLayout | null | undefined;
 	readonly draw: PartyMatchingCardDraw;
@@ -60,8 +60,8 @@ drawPartyMatchingPanel
 ================
 */
 export function drawPartyMatchingPanel( frame: UiAuthoredFrame, view: PartyMatchingPanelView ) {
-	if ( view.card?.hasImages ) view.card.request();
-	const card = view.card;
+	const { card } = view;
+	card?.request();
 	const memberCard = card ?
 		( anchor: UiRect ) => {
 			const layout = card.take(), members = view.game?.partyMatching?.card?.members;
