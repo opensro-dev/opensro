@@ -52,6 +52,9 @@ DEGREES = (10, 11)
 # build stages. Empty stages every degree of DEGREES; "10" leaves degree 11
 # out, so no degree-11 piece exists to drop, sell or reward.
 MAX_DEGREE_ENV = "SRO_MAX_ITEM_DEGREE"
+# "12" adds the gear Awaken Stones make (later_gear_import.py, from the v1.696
+# client); this module's own source has none.
+UPGRADE_DEGREE = 12
 # An equipment codename's degree: ITEM_<race>_<kind>_<two digits>_...
 EQUIPMENT_DEGREE = re.compile(r"ITEM_(?:CH|EU)_[A-Z0-9]+_(\d{2})_")
 CLASSES_PER_DEGREE = 3
@@ -132,18 +135,29 @@ def equipment_degree(row, roc=False):
 
 
 # ================
-# staged_degrees
+# highest_degree
 #
-# The degrees of DEGREES this build stages, below SRO_MAX_ITEM_DEGREE. A
-# value outside DEGREES refuses rather than staging nothing by surprise.
+# SRO_MAX_ITEM_DEGREE, by default the last of DEGREES. Any other value
+# refuses rather than staging nothing by surprise.
 # ================
-def staged_degrees(env=None):
+def highest_degree(env=None):
 	value = build_env.setting(MAX_DEGREE_ENV, env)
 	if not value:
-		return DEGREES
-	if not value.isdigit() or int(value) not in DEGREES:
-		raise ValueError(f"{MAX_DEGREE_ENV} names one of {DEGREES}, not {value!r}")
-	return tuple(degree for degree in DEGREES if degree <= int(value))
+		return max(DEGREES)
+	allowed = (*DEGREES, UPGRADE_DEGREE)
+	if not value.isdigit() or int(value) not in allowed:
+		raise ValueError(f"{MAX_DEGREE_ENV} names one of {allowed}, not {value!r}")
+	return int(value)
+
+
+# ================
+# staged_degrees
+#
+# The degrees of DEGREES this build stages, below SRO_MAX_ITEM_DEGREE.
+# ================
+def staged_degrees(env=None):
+	highest = highest_degree(env)
+	return tuple(degree for degree in DEGREES if degree <= highest)
 
 
 # ================
@@ -204,6 +218,21 @@ def convert_equipment(row, identity, later, roc=False):
 		converted[column:column + PARAM_STRIDE] = ["-1", UNUSED]
 	converted[IDENTITY], converted[PLACEHOLDER_NAME] = str(identity), UNUSED
 	return converted, trimmed
+
+
+# ================
+# without_links
+#
+# A later equipment row without the items its parameters link to: gear of
+# the next degree and strengthening items, which its client's later tables
+# use and no build of this port has.
+# ================
+def without_links(row):
+	unlinked = list(row)
+	for column in range(PARAM_FIRST, PARAM_LAST, PARAM_STRIDE):
+		if unlinked[column + 1].startswith("ITEM_"):
+			unlinked[column:column + PARAM_STRIDE] = ["-1", UNUSED]
+	return unlinked
 
 
 # ================

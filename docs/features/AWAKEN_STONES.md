@@ -6,9 +6,17 @@ the next degree. v1.150 has nothing of the kind, so off is native.
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
 | `SRO_AWAKEN_STONES` | Build and server | off | The build stages the stones, the upgrade and chance tables and their texts. The server upgrades, and the Alchemy window has an Upgrade page. |
+| `SRO_MAX_ITEM_DEGREE=12` | Build | empty (11th) | With `SRO_CAP110_ITEMS` on, the build also stages the 12th degree gear the upgrades make. |
 
-The build refuses when it holds no gear to upgrade to. The lowest upgrade goes from the 11th to the 12th degree, and
-`SRO_MAX_ITEM_DEGREE` stops at the 11th today, so the switch cannot be used before a build stages the 12th (#4574).
+The build refuses the stones when it holds no gear to upgrade to. The lowest upgrade goes from the 11th to the 12th degree,
+so the stones need the second setting too.
+
+## The 12th degree gear
+
+`scripts/content/later_gear_import.py` stages the 282 pieces an 11th degree piece can become, from the v1.696 client: the
+A, B and C piece of every weapon, shield, garment and accessory of both races, with their models. They need level 101. No
+shop, monster or reward gives one, so an upgrade is the only way to them. The later client's elixirs and stones of the 12th
+degree are not in the build.
 
 ## An upgrade
 
@@ -42,4 +50,4 @@ long as stones are left. `runtime/ui/hud/alchemy-pages.ts` owns the pages this w
 - **Where the stones come from.** The later client's Item Mall sold the four special 11th degree stones for 999 Silk each.
   For the ordinary ones its tables hold only rows that are switched off, and a client does not list what monsters drop.
   A source has to be decided before the switch is used (#4574).
-- **12th degree gear** in the build (#4574).
+- **A run in a game.** No shard has run the stones yet, and the gear needs a level cap of 101 or more to be worn (#4574).
