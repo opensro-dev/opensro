@@ -73,6 +73,11 @@ var Settings = []Setting{
 	// switch (scripts/content/craft_recipes_import.py), so it needs
 	// SRO_SOCKET_ALCHEMY. v1.150 has no crafting: off is native.
 	{Env: "SRO_CRAFTING", NomadVar: "crafting", Default: "off", Catalogue: true, Origin: LaterNativeOrigin("v1.696")},
+	// Later-native (v1.696, #4574): Awaken Stones upgrade gear of the 11th
+	// degree and up. The build stages the stones and the upgrade table under
+	// the same switch (scripts/content/awaken_stones_import.py) and refuses
+	// without gear of the degree above. v1.150 has neither: off is native.
+	{Env: "SRO_AWAKEN_STONES", NomadVar: "awaken_stones", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, always
 	// staged; the roster stands them at boot. v1.150 has none: off is native.
 	{Env: "SRO_DAILY_QUEST_MANAGERS", NomadVar: "daily_quest_managers", Default: "off", Origin: LaterNativeOrigin("v1.696")},

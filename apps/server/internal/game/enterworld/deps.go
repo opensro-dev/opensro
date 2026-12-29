@@ -174,6 +174,9 @@ type Deps struct {
 	// CraftRecipes publishes the recipes SRO_CRAFTING loaded (port-only,
 	// later-native v1.696, #4575); empty is native.
 	CraftRecipes []CraftRecipePublication
+	// AwakenStones publishes SRO_AWAKEN_STONES (port-only, later-native
+	// v1.696, #4574): the Alchemy window offers its Upgrade page.
+	AwakenStones bool
 	// QuickFuse publishes the port-only SRO_QUICK_FUSE rule
 	// (action/quickfuse.go); false is native.
 	QuickFuse bool

@@ -574,6 +574,7 @@ func newGameplayPlane(
 	deps.ExtraMagicOptionIDs = items.AlchemyMagicOptionIDs
 	deps.SocketStones = items.PublishedSocketStones()
 	deps.CraftRecipes = items.PublishedCraftRecipes()
+	deps.AwakenStones = items.AwakenStonesOn()
 	deps.AvatarMagicOptions = items.AvatarMagicOptions
 	items.Ground.Restore(authorityStore.GroundSnapshotForRestore())
 	authorityStore.AttachGround(items.Ground)

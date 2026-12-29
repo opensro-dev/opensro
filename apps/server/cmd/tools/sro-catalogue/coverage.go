@@ -160,6 +160,7 @@ var catalogueExempt = map[string]string{
 	"SRO_FELLOW_EVOLUTION":                     "a growth pet's evolution at a stable keeper at runtime; the catalogue publishes the potions the data build staged either way",
 	"SRO_ALCHEMY_BOX":                          "the tabbed Alchemy box's window rule and degree-12 dismantle tier at runtime; the catalogue publishes the staged Advanced Destroyer Rondo either way",
 	"SRO_SOCKET_ALCHEMY":                       "making, filling and clearing item sockets at runtime; the catalogue publishes the staged stones and tools either way",
+	"SRO_AWAKEN_STONES":                        "upgrading gear with Awaken Stones at runtime; the catalogue publishes the staged stones either way",
 	"SRO_DAILY_QUEST_MANAGERS":                 "town NPCs that only talk, stood at boot; the catalogue publishes no NPC talk",
 	"SRO_DAILY_QUESTS":                         "daily quests the managers offer, opened at boot; the catalogue publishes no quest talk",
 	"SRO_FORT_CONSTANTINOPLE":                  "the Constantinople fortress's registration and structures at runtime; the catalogue publishes no fortress state",

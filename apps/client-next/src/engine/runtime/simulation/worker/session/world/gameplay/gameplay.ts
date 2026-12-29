@@ -182,6 +182,7 @@ import {
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
 import { publishedCraftRecipes } from "@/engine/foundation/gameplay/craft-recipes";
 import { socketAlchemyNotice } from "@/engine/foundation/gameplay/socket-alchemy";
+import { awakenNotice } from "@/engine/foundation/gameplay/awaken-stones";
 import {
 	emptyPartyMatching,
 	partyMatchAckNotice,
@@ -3414,6 +3415,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			inventory.setSocketStones(
 				publishedSocketStones( (value as { socketStones?: unknown; } | null)?.socketStones )
 			);
+			inventory.setAwakenStones( (value as { awakenStones?: unknown; } | null)?.awakenStones === true );
 			crafting.setRecipes( publishedCraftRecipes( (value as { craftRecipes?: unknown; } | null)?.craftRecipes ) );
 			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
 			wideTradeGold = (value as { wideTradeGold?: unknown; } | null)?.wideTradeGold === true;
@@ -8433,6 +8435,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest, battleArena.enabled() ) ??
 					alchemyNotice( frame.opcode, frame.payload ) ??
 					socketAlchemyNotice( frame.opcode, frame.payload ) ??
+					awakenNotice( frame.opcode, frame.payload ) ??
 					skillNotice(
 						frame.opcode,
 						frame.payload,

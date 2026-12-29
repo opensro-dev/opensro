@@ -34,6 +34,9 @@ type compoundJob struct {
 	socket *alchemy.SocketRequest
 	// craft is set for a crafting batch instead of steps (crafting.go, #4575).
 	craft *craftJob
+	// awaken is set for an Awaken Stone's upgrade instead of steps
+	// (awaken.go, #4574).
+	awaken *alchemy.AwakenRequest
 }
 
 /*
@@ -164,6 +167,9 @@ func (rt *Runtime) advanceCompoundJob(key compoundKey, nowMs int64) []wire.Frame
 	if job.craft != nil {
 		return rt.advanceCraft(key, job, nowMs)
 	}
+	if job.awaken != nil {
+		return rt.advanceAwakening(key, job, nowMs)
+	}
 	var due bool
 	job, due = compoundClock(job, nowMs)
 	if due {
@@ -199,6 +205,8 @@ func (j compoundJob) stoppedFrame() wire.Frame {
 		return alchemy.SocketStoppedFrame()
 	case j.craft != nil:
 		return alchemy.CraftStoppedFrame()
+	case j.awaken != nil:
+		return alchemy.AwakenStoppedFrame()
 	}
 	return wire.Frame{Opcode: 0x3359, Payload: []byte{2, 6}}
 }

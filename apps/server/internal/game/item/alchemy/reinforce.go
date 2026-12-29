@@ -170,8 +170,20 @@ catalogue names the families from the same list.
 ================
 */
 func elixirClasses(recipe Reference) []uint16 {
+	return packedClasses(recipe.Params[0], recipe.Params[4])
+}
+
+/*
+================
+packedClasses
+
+The item classes (TID3) a material's parameters name, one in each byte that
+is not zero.
+================
+*/
+func packedClasses(params ...uint32) []uint16 {
 	var classes []uint16
-	for _, p := range []uint32{recipe.Params[0], recipe.Params[4]} {
+	for _, p := range params {
 		for shift := uint(0); shift < 32; shift += 8 {
 			if class := uint16(p >> shift & 255); class != 0 {
 				classes = append(classes, class)

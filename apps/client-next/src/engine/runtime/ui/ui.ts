@@ -310,8 +310,7 @@ import { drawNpcTalkWindow, NPC_TALK_TITLE_ID } from "./hud/npc-talk-window";
 import { drawPetWindow, PET_TAB_BAG, PET_TAB_INFO, petTabsOffered } from "./hud/pet-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
-import { createSocketPage } from "./hud/socket-page";
-import { SOCKET_TAB_ID } from "./hud/alchemy-parts";
+import { createAlchemyPages } from "./hud/alchemy-pages";
 import { type AlchemyPaint, drawAlchemyWindow } from "./hud/alchemy-window";
 import { ARENA_ITEM_PREFIX, createArenaChestHud } from "./hud/arena-chest-hud";
 import { type ArenaChestPaint, drawArenaChest } from "./hud/arena-chest-window";
@@ -1478,8 +1477,8 @@ export function createUi( ports: UiPorts ) {
 	const cosHud = createCosHud();
 	const mallUse = createMallUseHud();
 	const magicCubeHud = createMagicCubeHud();
-	// Port-only (#3911): the Alchemy window's Socket page.
-	const socketPage = createSocketPage();
+	// Port-only: the Alchemy window's Socket and Upgrade pages (#3911, #4574).
+	const alchemyPages = createAlchemyPages();
 	const socketSkillHud = createSocketSkillHud();
 	const autoPotionInput = createAutoPotionInput();
 	const repairHud = createRepairHud();
@@ -3031,7 +3030,7 @@ export function createUi( ports: UiPorts ) {
 		if ( next === "Auto Potion" ) autoPotion.begin();
 		if ( next === "Alchemy" ) {
 			alchemySlots = [];
-			socketPage.reset();
+			alchemyPages.choose( null );
 			processPage = 0;
 			sendGameplay( { kind: "alchemy-open" } );
 		}
@@ -5481,17 +5480,17 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "gacha-open" && view.gameplay?.target ) {
 			sendGameplay( { kind: "gacha-open", gid: view.gameplay.target } );
 		} else if ( id.startsWith( "alchemy-mode:" ) ) {
-			socketPage.choose( false );
+			alchemyPages.choose( null );
 			alchemyMode = id.slice( 13 ) as typeof alchemyMode;
 			alchemySlots = [];
 			alchemyQuantity = "1";
-		} else if ( id === SOCKET_TAB_ID ) {
-			socketPage.choose( true );
+		} else if ( alchemyPages.isTab( id ) ) {
+			alchemyPages.choose( id );
 			alchemyConfirmDismantle = false;
-		} else if ( id.startsWith( "alchemy-socket" ) && view.gameplay?.socketAlchemy ) {
-			windowPressed( socketPage.press( id, view.gameplay.inventory, view.gameplay.socketAlchemy ) );
+		} else if ( alchemyPages.owns( id ) ) {
+			windowPressed( alchemyPages.press( id, view.gameplay ) );
 		} else if ( id.startsWith( "alchemy-tab:" ) ) {
-			socketPage.choose( false );
+			alchemyPages.choose( null );
 			// The box's tabs (v1.696, #3915): the tab owns the operation,
 			// so a switch clears the slots and any dismantle confirmation.
 			alchemyTab = id.slice( 12 ) as AlchemyBoxTab;
@@ -5501,9 +5500,8 @@ export function createUi( ports: UiPorts ) {
 			alchemyConfirmDismantle = false;
 		} else if ( id.startsWith( "alchemy-slot:" ) ) {
 			const item = view.gameplay?.inventory.find( r => r.slot === Number( id.slice( 13 ) ) );
-			const sockets = view.gameplay?.socketAlchemy;
-			if ( item && socketPage.shown( sockets ) ) {
-				windowPressed( socketPage.give( item, view.gameplay!.inventory, sockets ) );
+			if ( item && alchemyPages.shown( view.gameplay ) ) {
+				windowPressed( alchemyPages.give( item, view.gameplay! ) );
 			} else if ( item && !view.gameplay?.inventoryPending ) {
 				const target = alchemySlots.length ?
 					view.gameplay?.inventory.find( r => r.slot === alchemySlots[0] ) :
@@ -11258,10 +11256,10 @@ export function createUi( ports: UiPorts ) {
 			}
 			craftHud.reconcile( next.gameplay?.inventory ?? [] );
 			if (
-				next.gameplay?.alchemy?.preparing !== undefined || next.gameplay?.socketAlchemy?.pending ||
+				next.gameplay?.alchemy?.preparing !== undefined || alchemyPages.waiting( next.gameplay ) ||
 				next.gameplay?.craft?.batch
 			) dirty = true;
-			const socketLine = socketPage.finishedLine( next.gameplay?.socketAlchemy, hudCopy );
+			const socketLine = alchemyPages.finishedLine( next.gameplay, hudCopy );
 			if ( socketLine ) hudMessages.append( socketLine );
 			const managerMenu = next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu" &&
 					next.gameplay.target === next.gameplay.npcConversation.gid ?
@@ -13925,7 +13923,7 @@ Only the original modal policy retires controls outside the question.
 						clock: alchemyClock,
 						now: view?.simulationTimeMs ?? alchemyClock,
 						confirmDismantle: alchemyConfirmDismantle,
-						socketPage,
+						pages: alchemyPages,
 						iconPath,
 						itemSlots,
 						quantityEdit: ( node, ox, oy, maxLength ) =>

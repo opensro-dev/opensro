@@ -109,6 +109,9 @@ type Catalog struct {
 	// Crafting are the recipes (craftrules.go, #4575); nil is native: nothing
 	// is learned or crafted.
 	Crafting *CraftRules
+	// Awaken are the gear upgrades (awakenrules.go, #4574); nil is native:
+	// an Awaken Stone does nothing.
+	Awaken *AwakenRules
 }
 
 /*
