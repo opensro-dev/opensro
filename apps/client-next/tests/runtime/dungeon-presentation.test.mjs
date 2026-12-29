@@ -296,8 +296,8 @@ async function loadDungeonFixture() {
 
 const dungeonFixture = await loadDungeonFixture();
 
-// Portal seams crossed per region; the eight counts sum to the 2798 the
-// single combined test asserted before the split.
+// Portal seams crossed per region; with the native arena's 8 the counts sum
+// to the 2798 the single combined test asserted before the split.
 const dungeonRegionPortals = {
 	32769: 300,
 	32770: 0,
@@ -305,9 +305,12 @@ const dungeonRegionPortals = {
 	32772: 1128,
 	32773: 1098,
 	32774: 0,
-	32775: 0,
-	32777: 8
+	32775: 0
 };
+// The Capture the Flag arena's seams by its number of rooms: the native map,
+// and the later one with two camps (SRO_FLAGWAR_EXTENDED_MAP).
+const ARENA_REGION = 32777;
+const arenaPortals = { 5: 8, 13: 24 };
 
 test("Donwhang's torches, doors and boulders decode as drawable, block-culled groups", () => {
 	const bundle = dungeonFixture.bundles.get( 32769 );
@@ -457,7 +460,10 @@ for ( const regionId of [ 32769, 32770, 32771, 32772, 32773, 32774, 32775, 32777
 					);
 				}
 			}
-			assert.equal( portals, dungeonRegionPortals[regionId] );
+			const expected = regionId === ARENA_REGION ?
+				arenaPortals[bundle.dungeonBlocks.length] :
+				dungeonRegionPortals[regionId];
+			assert.equal( portals, expected );
 		}
 	);
 }
