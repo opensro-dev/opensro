@@ -12,12 +12,15 @@ appends the seal after the requirement rows; the under-heading place
 import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
 import { spiritGaugePercent } from "@/engine/foundation/gameplay/spirit-skills";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
-import { ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
+import { BLUE_BERSERK_REQUIREMENT, ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
 import type { Progression } from "../gameplay/progression";
 import { itemRarityIsSealed, sealTextSymbol } from "../gameplay/item-seal";
 
 // The seal line of a sealed item without a class (port-only, below).
 const SEALED_WITHOUT_TIER = "Sealed";
+// The requirement line of an Energy of Life scroll (port-only): the shipped
+// texts name no such row, and without it the scroll looks usable.
+const BLUE_BERSERK_LEVEL = "Blue Berserk Level";
 import { isPetGearRef } from "../gameplay/inventory-item";
 import { petGear as petGearDefinition } from "./pet-gear";
 import { itemTooltipMagic } from "./item-tooltip-magic";
@@ -91,6 +94,8 @@ export function itemTooltip(
 		readonly attackPets?: boolean;
 		// The hovered item is in the viewer's own equipment.
 		readonly worn?: boolean;
+		// The character's Blue Berserk level (hwan-level.ts); absent at 0.
+		readonly hwanLevel?: number;
 		// What the fortress items' use restriction rows are coloured against.
 		readonly fortress?: FortressItemViewer;
 	}
@@ -307,7 +312,9 @@ export function itemTooltip(
 	for ( const [typeKey, levelKey] of ITEM_REQUIREMENT_SLOTS ) {
 		const type = f[typeKey], level = f[levelKey] ?? 0;
 		if ( type === 1 ) requirement( `${text( "PARAM_REQ_LV" )} ${level}`, (progression.level ?? 0) >= level );
-		else if ( type && masterySymbols[type] ) {
+		else if ( type === BLUE_BERSERK_REQUIREMENT ) {
+			requirement( `${BLUE_BERSERK_LEVEL} ${level}`, (viewer?.hwanLevel ?? 0) >= level );
+		} else if ( type && masterySymbols[type] ) {
 			requirement(
 				`${text( "PARAM_MASTERY" )}: ${text( masterySymbols[type]! )} ${
 					text( "PARAM_MASTERY_LEVEL" )

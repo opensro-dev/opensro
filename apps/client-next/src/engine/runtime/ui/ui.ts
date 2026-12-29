@@ -1845,6 +1845,7 @@ export function createUi( ports: UiPorts ) {
 		sealUnderHeading: boolean;
 		expansion: boolean;
 		shipwreckFrom90: boolean;
+		hwanLevel: number | undefined;
 		attackPets: boolean;
 		setGroups: unknown;
 		setEquipment: unknown;
@@ -15808,14 +15809,11 @@ Only the original modal policy retires controls outside the question.
 							),
 							setGroups = sets?.groups,
 							setEquipment = sets?.equipment,
-							// The Hole block's reuse line: the session's cooldown
-							// rows on the quickslot's simulation clock.
+							// The Hole block's reuse line, on the quickslot's simulation clock.
 							cooldowns = { rows: game.itemCooldowns ?? [], nowMs: quickslotTime },
-							// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level
-							// 90 to the 91-100 Shipwreck Holes; the band prints it.
+							// Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck band prints 90.
 							shipwreckFrom90 = game.shipwreckFrom90 === true,
-							// Its live whole second rides the memo key below, so a
-							// running clock ticks under a held hover.
+							// In the memo key below, so a running clock ticks under a held hover.
 							cooldownSecond = item ? holeClockSecond( item, cooldowns ) : HOLE_CLOCK_STILL,
 							// The fortress items' use restriction rows colour by these.
 							fortress = fortressItemViewer( game.fortress, game.social ),
@@ -15829,6 +15827,7 @@ Only the original modal policy retires controls outside the question.
 								sets,
 								cooldowns,
 								shipwreckFrom90,
+								hwanLevel: game.hwanLevel,
 								fortress,
 								attackPets,
 								worn: id.startsWith( "slot:" ) && !!item && item.slot < EQUIPMENT_SLOT_COUNT
@@ -15838,7 +15837,7 @@ Only the original modal policy retires controls outside the question.
 							tooltipMemo.progression === game.progression && tooltipMemo.learned === game.skills &&
 							tooltipMemo.catalog === hudData.tooltipSkills && tooltipMemo.country === country &&
 							tooltipMemo.sex === sex && tooltipMemo.sealUnderHeading === sealUnderHeading &&
-							tooltipMemo.expansion === expansion &&
+							tooltipMemo.expansion === expansion && tooltipMemo.hwanLevel === game.hwanLevel &&
 							tooltipMemo.shipwreckFrom90 === shipwreckFrom90 && tooltipMemo.attackPets === attackPets &&
 							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
 							tooltipMemo.cooldownRows === game.itemCooldowns &&
@@ -15879,6 +15878,7 @@ Only the original modal policy retires controls outside the question.
 								sealUnderHeading,
 								expansion,
 								shipwreckFrom90,
+								hwanLevel: game.hwanLevel,
 								attackPets,
 								setGroups,
 								setEquipment,

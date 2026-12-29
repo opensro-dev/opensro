@@ -17,6 +17,8 @@ const GEAR_FLAGS = 0x6c | 13 << 7 | 16 << 11;
 const JEWEL_FLAGS = 0x6c | 10 << 7 | 1 << 11;
 const GEAR_TEXT = "SN_ITEM_MALL_NASRUN_EXTENSION_TT_DESC";
 const JEWEL_TEXT = "SN_ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE_TT_DESC";
+const SCROLL_FLAGS = 0x6c | 13 << 7 | 14 << 11;
+const SCROLL_TEXT = "SN_ITEM_ETC_SECOND_HWAN_SCROLL_02_TT_DESC";
 const TITLE = "Hovered item";
 
 /*
@@ -27,7 +29,7 @@ The UI with the pointer on an item of this kind, its tooltip drawn. A long
 line wraps, so a test asks for its first words.
 ================
 */
-function hovered( t, typeFlags, descriptionSymbol ) {
+function hovered( t, typeFlags, descriptionSymbol, fields = {} ) {
 	const f = uiFixture();
 	t.after( () => f.dispose() );
 	let now = 0;
@@ -43,7 +45,7 @@ function hovered( t, typeFlags, descriptionSymbol ) {
 		icon: "item/etc/hp_potion_01.ddj",
 		typeFlags,
 		magic: [],
-		tooltip: { fields: { maxStack: 50 }, descriptionSymbol }
+		tooltip: { fields: { maxStack: 50, ...fields }, descriptionSymbol }
 	};
 	f.state.gameplay = {
 		...f.state.gameplay,
@@ -78,4 +80,9 @@ test("the Extension Gear says how long it lasts here", t => {
 test("Sabakun's Jewel shows where it is used", t => {
 	const shown = hovered( t, JEWEL_FLAGS, JEWEL_TEXT );
 	assert.ok( shown( "Use it in" ) );
+});
+
+test("an Energy of Life scroll says which Blue Berserk level it needs", t => {
+	const shown = hovered( t, SCROLL_FLAGS, SCROLL_TEXT, { reqLevelType2: 769, requiredLevel2: 2 } );
+	assert.ok( shown( "Blue Berserk Level 2" ) );
 });
