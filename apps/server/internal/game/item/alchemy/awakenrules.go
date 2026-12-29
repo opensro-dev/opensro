@@ -42,6 +42,8 @@ const (
 	awakenGearPlus      = 4
 	awakenGearMostPlus  = 255
 	awakenServiceColumn = 0
+	// The original upgrades no gear below this degree.
+	awakenLowestDegree = 11
 
 	// refitemupgradenreinforceratio has no service column: grade, its name,
 	// stone kind, its name, percent.
@@ -132,13 +134,42 @@ func (c *Catalog) LoadAwakenRules(dir string) (*AwakenRules, error) {
 	if len(rules.Gear) == 0 {
 		return nil, fmt.Errorf("alchemy: %s is on but %s names no gear", EnvAwakenStones, awakenGearTable)
 	}
-	for _, gear := range rules.Gear {
-		grade := c.Items[gear.Result].grade()
-		if _, known := rules.chances[awakenOdds{grade, 1}]; !known {
-			return nil, fmt.Errorf("alchemy: %s: no chance for %s", awakenChanceTable, gear.Result)
+	return rules, c.checkAwakenOdds(rules)
+}
+
+/*
+================
+Catalog.checkAwakenOdds
+
+Every stone of this build that fits a piece of gear needs a chance for what
+the piece becomes, or the attempt would start and could not end. Degrees and
+gear types repeat, so each stone is held against the kinds of gear there are.
+================
+*/
+func (c *Catalog) checkAwakenOdds(rules *AwakenRules) error {
+	type gearKind struct {
+		flags         uint16
+		degree, grade int
+	}
+	kinds := map[gearKind]Reference{}
+	for _, ref := range c.Items {
+		if gear, upgrades := rules.Gear[ref.ID]; upgrades {
+			kinds[gearKind{ref.Flags, ref.Degree(), c.Items[gear.Result].grade()}] = ref
 		}
 	}
-	return rules, nil
+	for _, stone := range c.Items {
+		kind := awakenStoneKinds[stone.Flags&^cashFlag]
+		if kind == 0 {
+			continue
+		}
+		for key, gear := range kinds {
+			_, known := rules.chances[awakenOdds{key.grade, kind}]
+			if !known && awakenStoneFits(stone, gear) {
+				return fmt.Errorf("alchemy: %s: no chance for %s on %s", awakenChanceTable, stone.Name, gear.Name)
+			}
+		}
+	}
+	return nil
 }
 
 /*
@@ -160,7 +191,11 @@ func loadAwakenChances(path string) (map[awakenOdds]int, error) {
 		if percent > ReinforceMaxChance {
 			return nil, fmt.Errorf("alchemy: %s: %d percent", awakenChanceTable, percent)
 		}
-		chances[awakenOdds{grade, kind}] = percent
+		odds := awakenOdds{grade, kind}
+		if _, repeated := chances[odds]; repeated {
+			return nil, fmt.Errorf("alchemy: %s: grade %d, stone kind %d twice", awakenChanceTable, grade, kind)
+		}
+		chances[odds] = percent
 	}
 	return chances, nil
 }
@@ -188,6 +223,9 @@ func (c *Catalog) loadAwakenGear(path string) (map[uint32]AwakenGear, error) {
 		if err := awakenPair(from, to); err != nil {
 			return nil, fmt.Errorf("alchemy: %s: item %d to %d: %w", awakenGearTable, cells[0], cells[1], err)
 		}
+		if _, repeated := gear[from.ID]; repeated {
+			return nil, fmt.Errorf("alchemy: %s: %s twice", awakenGearTable, from.Name)
+		}
 		if plus > awakenGearMostPlus {
 			return nil, fmt.Errorf("alchemy: %s: %s asks for +%d", awakenGearTable, from.Name, plus)
 		}
@@ -200,7 +238,7 @@ func (c *Catalog) loadAwakenGear(path string) (map[uint32]AwakenGear, error) {
 ================
 awakenPair
 
-An upgrade is one degree up and keeps the kind of gear.
+An upgrade starts at the 11th degree, goes one up and keeps the kind of gear.
 ================
 */
 func awakenPair(from, to Reference) error {
@@ -209,6 +247,8 @@ func awakenPair(from, to Reference) error {
 		return fmt.Errorf("no such item")
 	case EquipmentCategory(from.Flags) == "" || from.Flags != to.Flags:
 		return fmt.Errorf("%s and %s are different gear", from.Name, to.Name)
+	case from.Degree() < awakenLowestDegree:
+		return fmt.Errorf("%s is below the %dth degree", from.Name, awakenLowestDegree)
 	case to.Degree() != from.Degree()+1:
 		return fmt.Errorf("%s is not one degree above %s", to.Name, from.Name)
 	}

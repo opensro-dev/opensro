@@ -150,6 +150,9 @@ test("the page takes equipment first, then a stone, and lets go of what left", (
 	assert.equal( heldAwakenStaging( both, [ sword, fewer ] ).stone, fewer );
 	assert.deepEqual( heldAwakenStaging( both, [ sword ] ), first );
 	assert.deepEqual( heldAwakenStaging( both, [ { ...sword, refObjId: NEXT_SWORD }, stone ] ), EMPTY_AWAKEN_STAGING );
+	const twin = { ...sword, plus: 12, socketRevision: defined( sword.socketRevision ) + 100 };
+	assert.deepEqual( heldAwakenStaging( both, [ twin, stone ] ), EMPTY_AWAKEN_STAGING );
+	assert.equal( heldAwakenStaging( both, [ { ...sword }, stone ] ).stone, stone, "a fresh copy of the row stays" );
 });
 
 test("the game session reads the shard's switch and prints the result once", () => {

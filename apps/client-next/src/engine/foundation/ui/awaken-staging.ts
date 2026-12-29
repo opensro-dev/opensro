@@ -12,7 +12,7 @@ request, with the later client's own lines.
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { AwakenRequest } from "@/engine/contracts/item-process";
-import { isAlchemyEquipment } from "./alchemy-selection";
+import { isAlchemyEquipment, sameRow } from "./alchemy-selection";
 
 const FIRST_BAG_SLOT = 13;
 const TYPE_MASK = 0xfffe;
@@ -89,14 +89,15 @@ export function stageAwakenItem( staging: AwakenStaging, item: InventoryItem ): 
 heldAwakenStaging
 
 The staging after the bag changed: an item that is no longer the same row is
-taken off, and its stone with it. A stack of stones may shrink and stay.
+taken off, and its stone with it: another piece of the same gear is not the
+one the player chose. A stack of stones may shrink and stay.
 ================
 */
 export function heldAwakenStaging( staging: AwakenStaging, inventory: readonly InventoryItem[] ): AwakenStaging {
 	const { target, stone } = staging;
 	if ( !target ) return staging;
 	const held = inventory.find( item => item.slot === target.slot );
-	if ( held?.refObjId !== target.refObjId ) return EMPTY_AWAKEN_STAGING;
+	if ( !held || !sameRow( target, held ) ) return EMPTY_AWAKEN_STAGING;
 	const stones = stone && inventory.find( item => item.slot === stone.slot );
 	const next = stones?.refObjId === stone?.refObjId ? stones ?? null : null;
 	return held === target && next === stone ? staging : { target: held, stone: next };

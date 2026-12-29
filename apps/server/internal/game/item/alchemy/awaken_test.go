@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,6 +32,7 @@ const (
 	awakenTestSpecial
 	awakenTestLaterStone
 	awakenTestHelmStone
+	awakenTestLowSword
 )
 
 const (
@@ -99,6 +101,7 @@ func awakenItems() *Catalog {
 	add(awakenTestNextSword, "SWORD_12_A", sword, 34)
 	add(awakenTestSealed, "SEALED_11", sword, 31)
 	add(awakenTestSealedResult, "SWORD_12_C", sword, 36)
+	add(awakenTestLowSword, "SWORD_10", sword, 28)
 	add(awakenTestHelm, "HELM_11", helm, 31)
 	add(awakenTestStone, "STONE", wire.PackTypeFlags(3, 3, 11, 14), 1, 11, 1, awakenTestWeapons)
 	add(awakenTestSpecial, "SPECIAL", wire.PackTypeFlags(3, 3, 11, 15), 1, 11, 1, awakenTestWeapons)
@@ -250,13 +253,23 @@ that do nothing.
 */
 func TestAwakenTablesRefused(t *testing.T) {
 	cases := map[string]func(map[string][]string){
-		"no gear":               func(m map[string][]string) { m[awakenGearTable] = nil },
-		"no chances":            func(m map[string][]string) { delete(m, awakenChanceTable) },
-		"an item of no build":   func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t99\t0"} },
-		"another kind of gear":  func(m map[string][]string) { m[awakenGearTable] = []string{"1\t5\t7\t2\t0"} },
-		"the same degree":       func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t3\t0"} },
-		"a short row":           func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t2"} },
-		"a plus over a byte":    func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t2\t256"} },
+		"no gear":              func(m map[string][]string) { m[awakenGearTable] = nil },
+		"no chances":           func(m map[string][]string) { delete(m, awakenChanceTable) },
+		"an item of no build":  func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t99\t0"} },
+		"another kind of gear": func(m map[string][]string) { m[awakenGearTable] = []string{"1\t5\t7\t2\t0"} },
+		"the same degree":      func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t3\t0"} },
+		"a short row":          func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t2"} },
+		"a plus over a byte":   func(m map[string][]string) { m[awakenGearTable] = []string{"1\t1\t7\t2\t256"} },
+		"gear listed twice": func(m map[string][]string) {
+			m[awakenGearTable] = []string{"1\t1\t7\t2\t0", "1\t1\t7\t4\t0"}
+		},
+		"gear below the lowest": func(m map[string][]string) { m[awakenGearTable] = []string{"1\t10\t7\t1\t0"} },
+		"a chance given twice": func(m map[string][]string) {
+			m[awakenChanceTable] = append(m[awakenChanceTable], "1\tmagic\t2\tspecial\t0")
+		},
+		"no chance for a stone it holds": func(m map[string][]string) {
+			m[awakenChanceTable] = slices.Delete(m[awakenChanceTable], 1, 2)
+		},
 		"a chance over all":     func(m map[string][]string) { m[awakenChanceTable][0] = "1\tmagic\t1\tordinary\t101" },
 		"a chance that is text": func(m map[string][]string) { m[awakenChanceTable][0] = "1\tmagic\t1\tordinary\tmany" },
 	}
@@ -268,6 +281,22 @@ func TestAwakenTablesRefused(t *testing.T) {
 				t.Fatalf("loaded %+v", rules)
 			}
 		})
+	}
+}
+
+/*
+================
+TestAwakenOddsOfAbsentStones
+
+A chance is needed only for the stones the build holds.
+================
+*/
+func TestAwakenOddsOfAbsentStones(t *testing.T) {
+	tables, c := awakenTables(), awakenItems()
+	delete(c.Items, "SPECIAL")
+	tables[awakenChanceTable] = []string{"1\tmagic\t1\tordinary\t30", "3\tlegend\t1\tordinary\t30"}
+	if _, err := c.LoadAwakenRules(writeAwakenTables(t, tables)); err != nil {
+		t.Fatal(err)
 	}
 }
 
