@@ -15,13 +15,13 @@ chooser) draw the chrome here, so they share one look and one draw order.
 
 import type { UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { MESSAGE_FRAME, MESSAGE_TILE, partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
 import type { UiFrame } from "./frame-contract";
 
 const TILE = nativeImage( MESSAGE_TILE );
-const RING = frameParts().map( part => nativeImage( MESSAGE_FRAME + part + ".ddj" ) );
+const RING = nativeFrameParts( MESSAGE_FRAME );
 const CAPTION_STYLE = { hAlign: 1, vAlign: 0 } as const;
 
 /*

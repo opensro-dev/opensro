@@ -383,6 +383,20 @@ export function createV1696Resources(
 			resLayouts.request( "res-ui-v1696", name, roots );
 			return resLayouts.take( "res-ui-v1696", name );
 		},
+		/*
+================
+		laterLayout
+
+		A .2dt window the default interface opens too: the Title window and the
+		craft windows, while step() holds the art borrowed for them.
+================
+		*/
+		laterLayout( name: string ): ResLayout | null {
+			const roots = images();
+			if ( !roots ) return null;
+			resLayouts.request( "res-ui-v1696", name, roots );
+			return resLayouts.take( "res-ui-v1696", name );
+		},
 		images,
 		/*
 ================

@@ -20,7 +20,8 @@ import (
 flagWarEndMatch
 
 The clock ends. The side whose team pole flies wins (both or neither
-flying is a draw - PORT CHOICE where the native is silent): winners
+flying is a draw - PORT CHOICE where the native is silent, and so is a
+match every player left, flagwar_deserted.go): winners
 take the win notice and one trophy each (contributors only when the
 exchange is enabled), everyone's timer stops, and
 the world closes a minute later onto the return anchors.
@@ -30,7 +31,7 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 	match.closeMs = nowMs + flagWarCloseAfterEndMs
 	side0, side1 := match.poles[1], match.poles[2]
 	match.winner = -1
-	if side0 != side1 {
+	if side0 != side1 && !match.deserted {
 		if side0 {
 			match.winner = 0
 		} else {

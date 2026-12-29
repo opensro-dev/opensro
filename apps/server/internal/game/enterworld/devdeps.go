@@ -395,7 +395,7 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		// Port-only, not native: the build-locked STR and INT copies of the
 		// field uniques (SRO_STR_INT_UNIQUES). Before the summon references,
 		// so a copy keeps its base's unique summon behaviour.
-		template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesEnabled())
+		template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesFromEnv())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}

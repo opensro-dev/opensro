@@ -280,6 +280,10 @@ type flagWarMatch struct {
 	lastSyncMs int64
 	announced  bool // the mission-start + create rows went out
 	winner     int  // -1 undecided/draw, else the winning side
+	// emptySinceMs is when the last player left an AI match, 0 while one
+	// plays; deserted ended it without a winner (flagwar_deserted.go).
+	emptySinceMs int64
+	deserted     bool
 
 	// The match's honor contributors and the awards its end owes
 	// (match_honor.go), paid by the drain beside the mints.
@@ -652,7 +656,8 @@ func (rt *Runtime) flagWarTickMatch(match *flagWarMatch, nowMs int64) []simulati
 		out = append(out, match.allFrames(wire.OpFlagWarEvent,
 			wire.EncodeFlagWarElapsed(uint32(nowMs-match.startMs)))...)
 	}
-	if nowMs >= match.endsMs {
+	match.deserted = rt.flagWarDesertedLocked(match, nowMs)
+	if match.deserted || nowMs >= match.endsMs {
 		out = append(out, rt.flagWarEndMatch(match, nowMs)...)
 	}
 	match.mu.Unlock()

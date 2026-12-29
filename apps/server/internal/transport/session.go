@@ -836,7 +836,7 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 					s.hub.closeSession(s, errors.New("transport: PING payload exceeds limit"))
 					return
 				}
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				s.notePingRead()
@@ -847,7 +847,7 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 					s.hub.closeSession(s, errors.New("transport: PONG payload exceeds limit"))
 					return
 				}
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				// lastRecv already refreshed; nothing else to do.
@@ -857,14 +857,14 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 					s.hub.closeSession(s, errors.New("transport: malformed stream ACK"))
 					return
 				}
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				s.mu.Lock()
 				s.ackLocked(pos)
 				s.mu.Unlock()
 			case OpTransportReport:
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				// Telemetry only (#1449): a report this build cannot

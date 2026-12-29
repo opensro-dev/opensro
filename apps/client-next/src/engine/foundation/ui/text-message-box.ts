@@ -9,7 +9,7 @@ This module only places rects; the caller owns text and input.
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { guideTokens, hasSml2Markup } from "./guide-content";
 import { messageBox } from "./message-box";
 import { textLines } from "./text-lines";
@@ -50,32 +50,60 @@ export function messageBoxLines( lines: readonly string[], measure: ( value: str
 
 /*
 ================
-markupLines
+MarkupLine
+
+One authored line of a body. color is what its first words ask for, null when
+they leave it to the box.
+================
+*/
+interface MarkupLine {
+	value: string;
+	color: UiQuad["color"] | null;
+}
+
+/*
+================
+markupBody
 
 The authored lines of one message box body. 52DB20 appends SML2 text
 (Text_HasSml2Markup, 843100) through the text board, which applies its
 scopes and starts a new line at each <br>, so a body such as
 UIIT_MSG_MSGBOX_ASK_REBIRTH_MUTATION never shows its tags (opensro#3002).
 The lines are the text between breaks, an empty line for each doubled
-<br>; the caller draws them and owns their alignment and colour. Plain
-text is one line, and markup the text board cannot read falls back to the
-raw text as the other SML2 boxes do.
+<br>; the caller draws them and owns their alignment. Plain text is one
+line, and markup the text board cannot read falls back to the raw text as
+the other SML2 boxes do.
 ================
 */
-export function markupLines( source: string ): string[] {
-	if ( !hasSml2Markup( source ) ) return [ source ];
+export function markupBody( source: string ): readonly MarkupLine[] {
+	const plain = [ { value: source, color: null } ];
+	if ( !hasSml2Markup( source ) ) return plain;
 	let tokens;
 	try {
 		tokens = guideTokens( source );
 	} catch {
-		return [ source ];
+		return plain;
 	}
-	const lines = [ "" ];
+	const lines: MarkupLine[] = [ { value: "", color: null } ];
 	for ( const token of tokens ) {
-		if ( token.kind === "break" ) lines.push( "" );
-		else if ( token.kind === "text" ) lines[lines.length - 1] += token.value;
+		if ( token.kind === "break" ) lines.push( { value: "", color: null } );
+		if ( token.kind !== "text" ) continue;
+		const line = lines.at( -1 )!;
+		if ( !line.value.trim() ) line.color = token.color;
+		line.value += token.value;
 	}
 	return lines;
+}
+
+/*
+================
+markupLines
+
+The body's words alone, for a box that owns their colour.
+================
+*/
+export function markupLines( source: string ): string[] {
+	return markupBody( source ).map( line => line.value );
 }
 
 /*

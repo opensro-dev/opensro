@@ -11,6 +11,7 @@ budget's provenance: the measured shape of legitimate inbound traffic.
 package transport
 
 import (
+	"encoding/hex"
 	"fmt"
 	"sync"
 	"time"
@@ -61,6 +62,11 @@ import (
 // clampLogInterval throttles the per-session clamp warning so the clamp
 // log cannot itself become the flood the limiter exists to stop.
 const clampLogInterval = 5 * time.Second
+
+// clampLogHeadBytes is how much of the dropped payload the clamp warning
+// shows: the leading bytes name what a shared opcode asks for (0x72CD is an
+// attack, a pickup, a skill or a cancel), and hold no target or text.
+const clampLogHeadBytes = 2
 
 /*
 ================
@@ -165,10 +171,11 @@ package-level tests and partially constructed sessions; production config
 always installs a limiter.
 ================
 */
-func (s *Session) admitFrame(opcode uint16, encodedBytes int) bool {
+func (s *Session) admitFrame(f Frame) bool {
 	if s.limiter == nil {
 		return true
 	}
+	encodedBytes := f.EncodedLen()
 	cost := float64((encodedBytes + 1023) / 1024)
 	ok, dropped, warn := s.limiter.admitCost(cost)
 	if ok {
@@ -178,7 +185,8 @@ func (s *Session) admitFrame(opcode uint16, encodedBytes int) bool {
 	if warn {
 		log.WithFields(log.Fields{
 			"session": s.ID,
-			"opcode":  fmt.Sprintf("0x%04X", opcode),
+			"opcode":  fmt.Sprintf("0x%04X", f.Opcode),
+			"head":    hex.EncodeToString(f.Payload[:min(len(f.Payload), clampLogHeadBytes)]),
 			"dropped": dropped,
 			"bytes":   encodedBytes,
 			"cost":    cost,

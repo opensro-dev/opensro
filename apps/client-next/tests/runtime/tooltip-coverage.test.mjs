@@ -120,6 +120,7 @@ test("every admitted item-container route resolves its instance, including dupli
 			[ "avatar:1", avatar ],
 			[ "cos-player:13", bag ],
 			[ "alchemy-slot:13", bag ],
+			[ "craft-slot:13", bag ],
 			[ "cos-slot:13", pet ],
 			[ "shop-offer:0", offer ],
 			[ "shop-buyback:0", sold ],

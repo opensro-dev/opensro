@@ -512,6 +512,14 @@ func TestHwanTrialRegionsAreTheTwoIsolatedArenas(t *testing.T) {
 	if len(got) != 2 || got[0] != 22966 || got[1] != 22454 {
 		t.Fatalf("trial regions %v, want [22966 22454]", got)
 	}
+	// One stand on each arena's floor names its walled object (water.OpenRooms).
+	stood := map[uint16]bool{}
+	for _, stand := range HwanTrialStands() {
+		stood[stand.RegionID] = true
+	}
+	if len(stood) != 2 || !stood[22966] || !stood[22454] {
+		t.Fatalf("trial stands cover %v, want both trial regions", stood)
+	}
 }
 
 /*

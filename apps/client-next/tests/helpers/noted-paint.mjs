@@ -19,6 +19,8 @@ export const PLACED = [ 300, 200, 371, 440 ];
 const RETURNED = { beginWindow: [ 0, 0, 0, 0 ], windowOrigin: PLACED };
 // Every letter of the noted text is this wide.
 export const LETTER_WIDTH = 6;
+// And every line this high.
+export const LINE_HEIGHT = 12;
 
 /*
 ================
@@ -64,6 +66,7 @@ export function painted( draw ) {
 		w: SCREEN[2],
 		h: SCREEN[3],
 		full: SCREEN,
+		white: [ 1, 1, 1, 1 ],
 		quads: [],
 		controls: [],
 		blocks: [],
@@ -74,6 +77,7 @@ export function painted( draw ) {
 		resources: { has: () => true, size: () => [ 16, 16 ] },
 		text: {
 			run: part => ({ width: part.length * LETTER_WIDTH }),
+			boardHeight: () => LINE_HEIGHT,
 			quads: ( value, rect ) => [ { value, rect } ]
 		}
 	});

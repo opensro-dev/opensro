@@ -14,7 +14,7 @@ never become a request.
 import type { InventoryItem, ItemSocket } from "@/engine/contracts/gameplay";
 import type { SocketAlchemyOutcome, SocketAlchemyRequest } from "@/engine/contracts/item-process";
 import { MAX_ITEM_SOCKETS } from "@/engine/foundation/gameplay/inventory-item";
-import { isAlchemyEquipment } from "./alchemy-selection";
+import { isAlchemyEquipment, sameRow } from "./alchemy-selection";
 
 const FIRST_BAG_SLOT = 13;
 // TID 3/3/11/8, without the cash bit.
@@ -163,18 +163,6 @@ export function heldSocketStaging( staging: SocketStaging, inventory: readonly I
 	if ( ask.action === "remove" ) return staging;
 	const stone = inventory.find( item => item.slot === ask.stone.slot );
 	return stone && sameRow( ask.stone, stone ) ? staging : { ...staging, ask: null };
-}
-
-/*
-================
-sameRow
-
-Worker snapshots clone objects. Compare the row revision and its item
-reference instead of relying on JavaScript object identity.
-================
-*/
-function sameRow( before: InventoryItem, after: InventoryItem ): boolean {
-	return before.refObjId === after.refObjId && before.socketRevision === after.socketRevision;
 }
 
 /*

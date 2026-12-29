@@ -55,7 +55,8 @@ test("repeated pickup intent is coalesced before reply and during approach", () 
 	assert.throws( () => game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2 ) }, 7 ) );
 	assert.equal( game.command( request, 8, item, local ), null, "malformed release cannot change intent" );
 	assert.equal( game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 9 ), true );
-	assert.ok( game.command( request, 10, item, local ), "partial stack or refused pickup can retry" );
+	assert.equal( game.command( request, 10, item, local ), null, "a held key does not retry at the answer's pace" );
+	assert.ok( game.command( request, 210, item, local ), "partial stack or refused pickup can retry" );
 	assert.equal( sent.length, 2 );
 	game.dispose();
 });
@@ -78,4 +79,20 @@ test("move, despawn, replacement and scene lifecycle retire pickup intent", () =
 		assert.equal( sent.length, count + 1, reason );
 		game.dispose();
 	}
+});
+
+test("a repeated attack is sent once per pause, and at once after a walk or on another target", () => {
+	const { game, local, sent } = pickupFixture();
+	const wolf = { ...local, gid: 8, kind: /** @type {const} */ ("monster"), name: "wolf" };
+	const bear = { ...wolf, gid: 9, name: "bear" };
+	const attacks = () => sent.filter( frame => frame.opcode === 0x72cd ).length;
+	const attack = ( target, now ) => game.command( { kind: "attack", gid: target.gid }, now, target, local );
+	for ( let now = 0; now < 1000; now += 20 ) attack( wolf, now );
+	assert.equal( attacks(), 5, "fifty presses in one second" );
+	attack( bear, 1000 );
+	assert.equal( attacks(), 6, "another target" );
+	game.command( { kind: "move", destination: { ...local, x: 130, angle: 0 } }, 1010, undefined, local );
+	attack( bear, 1020 );
+	assert.equal( attacks(), 7, "stop and go" );
+	game.dispose();
 });

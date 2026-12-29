@@ -6,7 +6,16 @@ export interface EventEnvironment {
 	readonly server: WeatherOptions;
 	readonly debug: WeatherOptions | null;
 	readonly effective: WeatherOptions;
+	// Port-only: a GM's /WEATHER set the server slot, and the next 0x3BDE
+	// carries one (GM_WEATHER_EVENT_GROUP).
+	readonly gmSky: boolean;
+	readonly gmMarked: boolean;
 }
+// GM_WEATHER_EVENT_GROUP is port-only, not native: turned on right before a
+// 0x3BDE, it says a GM's /WEATHER set that weather (action/event_groups.go
+// GMWeatherEventGroup). Such a weather is drawn over the event's snow until
+// a 0x3BDE comes without the mark. It is no event, so it joins no group list.
+const GM_WEATHER_EVENT_GROUP = 2007;
 // 77B220 entry, 761430 (3347), 7775A0 (3BDE). 7E2980/7E29E0
 // look up the stack-supplied group key; they do not access the map head.
 // The event weather is a derivation, not a stored write: group 1's bit 0
@@ -14,9 +23,10 @@ export interface EventEnvironment {
 function derivedEffective(
 	groups: Readonly<Record<number, number>>,
 	server: WeatherOptions,
-	debug: WeatherOptions | null
+	debug: WeatherOptions | null,
+	gmSky = false
 ): WeatherOptions {
-	return debug ?? (((groups[1] ?? 0) & 1) !== 0 ? { mode: 3, amount: 20 } : server);
+	return debug ?? (!gmSky && ((groups[1] ?? 0) & 1) !== 0 ? { mode: 3, amount: 20 } : server);
 }
 export function entryEnvironment( value: unknown ): { state: EventEnvironment; notices: readonly string[]; } {
 	const ids = (value as { character?: { enterEventGroupIds?: unknown; }; })?.character?.enterEventGroupIds ?? [];
@@ -30,7 +40,8 @@ export function entryEnvironment( value: unknown ): { state: EventEnvironment; n
 		if ( id === 1 ) notices.push( "UIIT_MSG_EVENT_START" );
 	}
 	const server: WeatherOptions = { mode: 1, amount: 0 };
-	return { state: { groups, server, debug: null, effective: derivedEffective( groups, server, null ) }, notices };
+	const effective = derivedEffective( groups, server, null );
+	return { state: { groups, server, debug: null, effective, gmSky: false, gmMarked: false }, notices };
 }
 export function environmentPacket(
 	state: EventEnvironment,
@@ -40,18 +51,20 @@ export function environmentPacket(
 	// 7775A0 opens with the console's hold byte: while a console rain or snow
 	// stands, the packet is discarded whole and neither slot moves.
 	if ( opcode === WEATHER_OPCODE ) {
-		if ( state.debug ) return { state };
-		const server = decodeWeather( p );
-		return { state: { ...state, server, effective: derivedEffective( state.groups, server, null ) } };
+		if ( state.debug ) return { state: state.gmMarked ? { ...state, gmMarked: false } : state };
+		const server = decodeWeather( p ), gmSky = state.gmMarked;
+		const effective = derivedEffective( state.groups, server, null, gmSky );
+		return { state: { ...state, server, effective, gmSky, gmMarked: false } };
 	}
 	if ( opcode !== EVENT_GROUP_STATE_OPCODE ) return null;
 	if ( p.length !== 5 ) throw Error( "Invalid event state packet" );
 	const id = viewOf( p ).getUint32( 0, true ), active = p[4]!;
+	if ( id === GM_WEATHER_EVENT_GROUP ) return { state: { ...state, gmMarked: active === 1 } };
 	const next = { ...state, groups: { ...state.groups, [id]: active } };
 	// Only exact 0/1 changes weather immediately. Subsequent 3BDE checks bit 0.
 	if ( id !== 1 || (active !== 0 && active !== 1) ) return { state: next };
 	return {
-		state: { ...next, effective: derivedEffective( next.groups, next.server, next.debug ) },
+		state: { ...next, effective: derivedEffective( next.groups, next.server, next.debug, next.gmSky ) },
 		notice: active === 1 ? "UIIT_MSG_EVENT_START" : "UIIT_MSG_EVENT_END"
 	};
 }
@@ -71,7 +84,8 @@ the reset never outlives the server's word.
 */
 export function transferEnvironment( state: EventEnvironment ): EventEnvironment {
 	const server: WeatherOptions = { mode: 1, amount: 0 };
-	return { groups: state.groups, server, debug: null, effective: derivedEffective( state.groups, server, null ) };
+	const effective = derivedEffective( state.groups, server, null );
+	return { groups: state.groups, server, debug: null, effective, gmSky: false, gmMarked: false };
 }
 
 // The debug console's weather rows (690C40 ids 99/105-107). Rain and snow
@@ -84,7 +98,12 @@ export function debugWeather( state: EventEnvironment, mode: 1 | 2 | 3 | undefin
 	const value = Math.min( 255, Math.max( 0, Math.trunc( amount ) ) );
 	if ( mode === 1 ) {
 		const server: WeatherOptions = { mode: 1, amount: value };
-		return { ...state, server, debug: null, effective: derivedEffective( state.groups, server, null ) };
+		return {
+			...state,
+			server,
+			debug: null,
+			effective: derivedEffective( state.groups, server, null, state.gmSky )
+		};
 	}
 	if ( mode !== undefined ) {
 		const debug: WeatherOptions = { mode, amount: value };
@@ -95,7 +114,7 @@ export function debugWeather( state: EventEnvironment, mode: 1 | 2 | 3 | undefin
 		return { ...state, debug, effective: debug };
 	}
 	const server: WeatherOptions = { mode: state.server.mode, amount: value };
-	return { ...state, server, effective: derivedEffective( state.groups, server, null ) };
+	return { ...state, server, effective: derivedEffective( state.groups, server, null, state.gmSky ) };
 }
 
 /*
@@ -115,7 +134,8 @@ server slot keeps its last word; the next 0x3BDE refreshes it.
 */
 export function releaseDebugWeather( state: EventEnvironment ): EventEnvironment {
 	if ( !state.debug ) return state;
-	return { ...state, debug: null, effective: derivedEffective( state.groups, state.server, null ) };
+	const effective = derivedEffective( state.groups, state.server, null, state.gmSky );
+	return { ...state, debug: null, effective };
 }
 
 // CHRISTMAS_EVENT_GROUP is the native Christmas event's group (the

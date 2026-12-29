@@ -162,3 +162,32 @@ func TestRecruitmentReceipts(t *testing.T) {
 	}
 	rt.endInvitation(key)
 }
+
+/*
+================
+TestFlagWarRecruitmentLine
+
+A lone player starts an AI match, so its line never counts towards a
+quorum or calls for one more. Without AI the count stays.
+================
+*/
+func TestFlagWarRecruitmentLine(t *testing.T) {
+	for _, row := range []struct {
+		ai      bool
+		minimum int
+		count   int
+		want    string
+		missing int
+	}{
+		{true, 1, 0, "Capture the Flag · 0 joined · AI fills both teams", 0},
+		{true, 1, 3, "Capture the Flag · 3 joined · AI fills both teams", 0},
+		{true, 4, 3, "Capture the Flag · 3/4 ready · AI fills open slots", 1},
+		{true, 4, 4, "Capture the Flag · 4 joined · AI fills both teams", 0},
+		{false, 4, 3, "Capture the Flag · 3/4 ready", 1},
+	} {
+		text, missing := FlagWarSettings{AI: row.ai, MinPlayers: row.minimum}.recruitment(row.count)
+		if text != row.want || missing != row.missing {
+			t.Errorf("%+v: %q, %d missing", row, text, missing)
+		}
+	}
+}

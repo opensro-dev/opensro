@@ -313,6 +313,42 @@ func TestWALStarvedLineNamesItsTrigger(t *testing.T) {
 
 /*
 ================
+TestWALWaitsForTheStoresOwnRead
+
+While the store reads its own file (the boot check, a copy) the growing
+log is information that names the read. Past walOwnReadBytes, and once the
+read is over, it is a warning again.
+================
+*/
+func TestWALWaitsForTheStoresOwnRead(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	c := &walCheckpointer{}
+	c.busyStreak.Store(walBusyStreakToLog)
+	line := func(size int64) string {
+		buf.Reset()
+		c.lastStarvationLogMs.Store(0)
+		c.logStarved(size)
+		return buf.String()
+	}
+	bigWAL := int64(walStarvationBytes) + 1
+	done := c.noteOwnRead("the boot check")
+	if own := line(bigWAL); !strings.Contains(own, "level=info") || !strings.Contains(own, "the boot check") {
+		t.Fatalf("line during the store's own read = %q", own)
+	}
+	if huge := line(walOwnReadBytes); !strings.Contains(huge, "level=warning") {
+		t.Fatalf("line past the own-read ceiling = %q, want a warning", huge)
+	}
+	done()
+	if after := line(bigWAL); !strings.Contains(after, "level=warning") {
+		t.Fatalf("line after the read ended = %q, want a warning", after)
+	}
+}
+
+/*
+================
 TestSlowCommitNamesItsDoor
 
 A commit over the threshold names its door once; a fast commit and

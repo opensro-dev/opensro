@@ -58,9 +58,10 @@ def long_text_row(symbol):
 # later_media
 #
 # The archive: the item rows, a skill per code, and a text of several
-# lines for each but the symbols in unnamed.
+# lines for each but the symbols in unnamed. extra_tables are (name, rows)
+# of further textdata tables.
 # ================
-def later_media(rows, skills, unnamed=(), captions=()):
+def later_media(rows, skills, unnamed=(), captions=(), extra_tables=()):
 	symbols = [row[items.NAME_KEY] for row in rows] + ["SN_" + code for code in skills]
 	return archive_bytes({
 		**later_fixtures.sharded("characterdata.txt", {"characterdata_6000.txt": []}),
@@ -73,6 +74,7 @@ def later_media(rows, skills, unnamed=(), captions=()):
 			["1", str(4300 + at), symbol, "", "0", "0", "0", "0", "0", "English " + symbol]
 			for at, symbol in enumerate(captions)]}),
 		"skilleffect.txt": SECTIONS,
+		**{name: utf16(table) for name, table in extra_tables},
 	})
 
 
@@ -109,9 +111,9 @@ def variant_tree(base):
 # run_import
 #
 # One import pass with its switch set to flag, reading media for the
-# later client's archive.
+# later client's archive. copy_assets stands in for the resource copy.
 # ================
-def run_import(add, switch, flag, media, roots):
+def run_import(add, switch, flag, media, roots, copy_assets=lambda *args, **kwargs: []):
 	later, native, output = roots
 	index = {shared.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(media)}
 
@@ -121,7 +123,7 @@ def run_import(add, switch, flag, media, roots):
 	with mock.patch.dict(os.environ, {switch: flag}), \
 			mock.patch.object(avatars, "open_archives", open_archives), \
 			mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
-			mock.patch.object(shared, "copy_asset_closure", lambda *args, **kwargs: []):
+			mock.patch.object(shared, "copy_asset_closure", copy_assets):
 		return add(native, output, later)
 
 

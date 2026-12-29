@@ -161,7 +161,10 @@ function terrainGroup() {
 	};
 }
 
-test("the terrain choice keys on cell and view (native A2D1B0 parity)", () => {
+test("the terrain choice keys on cell and view (native A2D1B0 parity)", t => {
+	// Keep the upload slice from ending before the terrain is admitted
+	// under load: these counts are about culling, not admission.
+	t.mock.method( performance, "now", () => 0 );
 	const world = createWorldRenderer();
 	const owner = geometryOwner(), geometry = owner.commands;
 	const textures = { upload: () => ({}), release() {} };
@@ -222,7 +225,10 @@ test("the terrain choice keys on cell and view (native A2D1B0 parity)", () => {
 	world.dispose();
 });
 
-test("a moving camera re-uploads terrain indices only when the culled set changes", () => {
+test("a moving camera re-uploads terrain indices only when the culled set changes", t => {
+	// Keep the upload slice from ending before the terrain is admitted
+	// under load: these counts are about culling, not admission.
+	t.mock.method( performance, "now", () => 0 );
 	const world = createWorldRenderer();
 	const writes = [];
 	const owner = geometryOwner( writes ), geometry = owner.commands;

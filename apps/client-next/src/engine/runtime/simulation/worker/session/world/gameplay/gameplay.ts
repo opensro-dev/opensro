@@ -100,6 +100,7 @@ import {
 } from "@/engine/foundation/gameplay/job-guild";
 import { recallAppointmentRequest, recallAppointmentNotice } from "@/engine/foundation/gameplay/recall-appointment";
 import { createPickup } from "./pickup";
+import { createRepeatPress } from "./repeat-press";
 import { createActionSession } from "./action-session";
 import { createCosPickup } from "./cos-pickup";
 import { createInventorySortRun } from "./inventory-sort-run";
@@ -179,7 +180,9 @@ import {
 	isCollectionBookTalisman
 } from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
+import { publishedCraftRecipes } from "@/engine/foundation/gameplay/craft-recipes";
 import { socketAlchemyNotice } from "@/engine/foundation/gameplay/socket-alchemy";
+import { awakenNotice } from "@/engine/foundation/gameplay/awaken-stones";
 import {
 	emptyPartyMatching,
 	partyMatchAckNotice,
@@ -500,6 +503,7 @@ import {
 import {
 	emptyMacroSkillLoop,
 	MACRO_SKILL_QUEUE_HOLD_MS,
+	MACRO_SKILL_REARM_MS,
 	MACRO_SKILL_SWAP_MS,
 	macroBuffAlreadyOn,
 	macroBuffLostOnRestore,
@@ -590,6 +594,7 @@ import {
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
 import { createPvpDuel, readyDuelRequest } from "./pvp-duel/pvp-duel";
+import { createCrafting } from "./crafting/crafting";
 import { eventJoinRequest } from "@/engine/foundation/gameplay/event-calls";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
@@ -1071,6 +1076,7 @@ export function createGameplay(
 	// client applied, for a bug report (speed-journal.ts).
 	const speedJournal = createSpeedJournal(), cosJournal = cosJournalRows.createCosJournal();
 	const pickup = createPickup();
+	const repeatPress = createRepeatPress();
 	const actionSession = createActionSession();
 	const cosPickup = createCosPickup();
 	// Port-only, not native (SRO_INVENTORY_SORT): the container sort a
@@ -1117,6 +1123,7 @@ export function createGameplay(
 		uniqueHistory = createUniqueHistory(),
 		templeReputation = createTempleReputation(),
 		dynamicRanking = createDynamicRanking(),
+		crafting = createCrafting(),
 		pvpDuel = createPvpDuel(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
 		achievementWindow = createAchievementWindow(),
@@ -1257,6 +1264,7 @@ when the cast finally started.
 	): WireFrame {
 		const oneWay = skillPress.oneWayMs();
 		sendFrame( frame );
+		repeatPress.clear();
 		skillPress.sent( now, skillId, target || undefined );
 		if ( prediction === "cast" ) {
 			combat.pressed( skillId, now + oneWay, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS, now );
@@ -2020,6 +2028,7 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	function cancelActionForMovement( clearQueue = false ) {
 		// A ground click also drops a skill press held for its cooldown, and
 		// the run-up to a pressed skill's target.
+		repeatPress.clear();
 		if ( skillPress.cancel() ) dirty = true;
 		if ( skillPress.approachEnded() ) dirty = true;
 		const cancel = actionSession.cancelForMovement( clearQueue );
@@ -2287,6 +2296,8 @@ pending copy, and the next settings replay repairs what it commits.
 	let macroDotFlight: { skill: number; gid: number; token?: number; armed?: boolean; } | undefined;
 	// GameWorld has one back slot. A newer object action would replace it.
 	let macroQueuedAttack: { skill: number; gid: number; atMs: number; armed: boolean; } | undefined;
+	// The Auto-Skills attacks the server refused since the last cast opened.
+	const macroRefusedAttacks = new Set<number>();
 	// Inventory owns the outstanding move. Attribute its response to the
 	// macro entry that sent it (0 is the return to the attack loadout).
 	let macroSwapPending: number | undefined;
@@ -3000,6 +3011,7 @@ clears it when another character enters.
 		macroDotFlight = undefined;
 		macroSwapWaits.clear();
 		macroQueuedAttack = undefined;
+		macroRefusedAttacks.clear();
 		macroSwapPending = undefined;
 		macroSwapRetries.clear();
 		macroHuntStartedAtMs = 0;
@@ -3026,6 +3038,7 @@ clears it when another character enters.
 		uniqueHistory.clear();
 		templeReputation.clear();
 		dynamicRanking.clear();
+		crafting.clear();
 		pvpDuel.clear();
 		titleWindow.clear();
 		achievementWindow.clear();
@@ -3093,6 +3106,7 @@ clears it when another character enters.
 		if ( keepChat ) chat.suspend();
 		else chat.clear();
 		pickup.clear();
+		repeatPress.clear();
 		cosPickup.clear();
 		quests.clear();
 		npcConversation.clear();
@@ -3359,6 +3373,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			// A new login builds a new CGInterface, whose +0x640 starts at zero.
 			if ( !continued ) rebirthMode = 0;
 			pickup.clear();
+			repeatPress.clear();
 			cosPickup.clear();
 			approach = interactionApproachTransition( approach, { kind: "cancel" } );
 			returnScroll = undefined;
@@ -3400,6 +3415,8 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			inventory.setSocketStones(
 				publishedSocketStones( (value as { socketStones?: unknown; } | null)?.socketStones )
 			);
+			inventory.setAwakenStones( (value as { awakenStones?: unknown; } | null)?.awakenStones === true );
+			crafting.setRecipes( publishedCraftRecipes( (value as { craftRecipes?: unknown; } | null)?.craftRecipes ) );
 			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
 			wideTradeGold = (value as { wideTradeGold?: unknown; } | null)?.wideTradeGold === true;
 			publishedStorageGoldDepositLimit = acceptedStorageGoldDepositLimit(
@@ -3793,6 +3810,7 @@ Entity removal retires targeting and combat references in the same frame.
 				if ( macroDotFlight?.gid === event.gid && !macroDotFlight.token ) macroDotFlight = undefined;
 				combat.remove( event.gid, soundClock );
 				pickup.remove( event.gid );
+				repeatPress.remove( event.gid );
 				targeting.remove( event.gid );
 				if ( skillPress.queued()?.command.gid === event.gid && skillPress.cancel() ) dirty = true;
 				if ( skillPress.targetGone( event.gid ) ) dirty = true;
@@ -4066,6 +4084,13 @@ state here before a command can claim a native wire conversation.
 				// Not entered yet sends nothing.
 				if ( !localGid ) return null;
 				return sendFrame( { opcode: OP_TEMPLE_REPUTATION_REQUEST, payload: encodeTempleReputationAsk() } );
+			}
+			if ( command.kind === "craft-learn" || command.kind === "craft-start" || command.kind === "craft-stop" ) {
+				// Port-only (#4575): crafting.ts judges and encodes it.
+				const frame = localGid ? crafting.request( command, now ) : null;
+				if ( !frame ) return null;
+				dirty = true;
+				return sendFrame( frame );
 			}
 			if ( command.kind === "dynamic-ranking" ) {
 				// Port-only (#4960): 0x7FDC, the ranking window's ask
@@ -6204,8 +6229,10 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "pickup" ) {
 				if ( entity.kind !== "ground-item" ) throw new Error( "Target is not a ground item" );
+				if ( repeatPress.held( "pickup", entity.gid, now ) ) return null;
 				const frame = pickup.request( entity.gid );
 				if ( !frame ) return null;
+				repeatPress.sent( "pickup", entity.gid, now );
 				predictPickupRunUp( entity, local, now );
 				return sendFrame( frame );
 			}
@@ -6270,6 +6297,8 @@ state here before a command can claim a native wire conversation.
 			// A targeted command settles the server's walk where it finds it: stop the
 			// local walk at the same point (movement.holdForCast).
 			if ( command.kind === "attack" ) {
+				if ( repeatPress.held( "attack", entity.gid, now ) ) return null;
+				repeatPress.sent( "attack", entity.gid, now );
 				const frame = combat.attack( entity.gid );
 				// The chase the server is about to walk is predicted from the
 				// click (chaseAttack); where it cannot be, the click settles
@@ -6492,6 +6521,14 @@ Packet handling must not depend on which HUD panel is currently open.
 				// Port-only (#5994): the Temple area Point answer
 				// (temple-reputation.ts), under SRO_PHARAOH_TEMPLE.
 				if ( templeReputation.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#4575): crafting's answers (crafting.ts), under
+				// SRO_CRAFTING.
+				if ( crafting.receive( frame, now ) ) {
+					const line = crafting.takeNotice();
+					if ( line ) notices = [ ...notices.slice( -99 ), { ...line, sequence: ++noticeSequence } ];
 					dirty = true;
 					return true;
 				}
@@ -8398,6 +8435,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest, battleArena.enabled() ) ??
 					alchemyNotice( frame.opcode, frame.payload ) ??
 					socketAlchemyNotice( frame.opcode, frame.payload ) ??
+					awakenNotice( frame.opcode, frame.payload ) ??
 					skillNotice(
 						frame.opcode,
 						frame.payload,
@@ -8565,6 +8603,7 @@ before take assembles the presentation snapshot.
 				social = { ...warNext, notice: undefined };
 				dirty = true;
 			}
+			if ( crafting.step( now ) ) dirty = true;
 			flushBindingRepairs();
 			const fortressNext = advanceFortressCountdowns( fortress, now );
 			if ( fortressNext !== fortress ) {
@@ -9074,6 +9113,7 @@ The published plane when something changed since the last take, else null.
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				uniqueHistory: uniqueHistory.current(),
 				...(templeReputation.current() ? { templeReputation: templeReputation.current()! } : {}),
+				...crafting.view(),
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				dynamicRanking: dynamicRanking.current(),
@@ -9116,6 +9156,7 @@ World transfer retires spatial work while retaining character/session data.
 			deferredSends = [];
 			actionSession.clear();
 			pickup.clear();
+			repeatPress.clear();
 			cosPickup.clear();
 			groundSkillMoveSuppressUntil = 0;
 			downUntil = 0;
@@ -9490,20 +9531,38 @@ for readiness. A refusal skips the sent entry without an action re-arm.
 		const p = frame.payload;
 		if ( frame.opcode === SKILL_CAST_RESULT_OPCODE ) {
 			if ( p[0] === MACRO_CAST_REFUSED ) {
-				macroQueuedAttack = undefined;
-				macroSkillLoop = { ...macroSkillLoop, readyAt: now };
+				macroAttackRefused( queued.skill, now );
 				return;
 			}
 			const cast = ownCastTarget( p, localGid );
-			if ( cast?.skill === queued.skill && cast.target === queued.gid ) macroQueuedAttack = undefined;
+			if ( cast?.skill === queued.skill && cast.target === queued.gid ) {
+				macroQueuedAttack = undefined;
+				macroRefusedAttacks.clear();
+			}
 			return;
 		}
 		if ( frame.opcode !== ACTION_STATE_OPCODE ) return;
 		if ( p[0] === ACTION_STATE_ARM ) queued.armed = true;
 		if ( p[1] === 0 && (p[0] === ACTION_STATE_NOTICE || queued.armed && p[0] === ACTION_STATE_RELEASE) ) {
-			macroQueuedAttack = undefined;
-			macroSkillLoop = { ...macroSkillLoop, readyAt: now };
+			macroAttackRefused( queued.skill, now );
 		}
+	}
+	/*
+================
+macroAttackRefused
+
+The next entry goes out at once. An attack refused for the second time with
+no cast in between means the whole list came round: the loop then re-arms as
+after a cast. Without that a list the server keeps refusing was pressed again
+as fast as the answers came back.
+================
+	*/
+	function macroAttackRefused( skill: number, now: number ) {
+		const again = macroRefusedAttacks.has( skill );
+		if ( again ) macroRefusedAttacks.clear();
+		macroRefusedAttacks.add( skill );
+		macroQueuedAttack = undefined;
+		macroSkillLoop = { ...macroSkillLoop, readyAt: again ? now + MACRO_SKILL_REARM_MS : now };
 	}
 	/*
 ================
@@ -9528,6 +9587,7 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 			macroSwapPending = undefined;
 			macroSwapRetries.clear();
 			macroQueuedAttack = undefined;
+			macroRefusedAttacks.clear();
 			return false;
 		}
 		// Keep the cursor on this skill until the equipment transaction resolves.
@@ -10271,6 +10331,7 @@ the held-skill and skill lanes; a return stays latched until the center.
 		macroHuntStopCombat( now, local );
 		moveReservation.clear();
 		pickup.clear();
+		repeatPress.clear();
 		if ( !actionSession.released() ) return true;
 		const aim = movement.state().movementAim;
 		if (

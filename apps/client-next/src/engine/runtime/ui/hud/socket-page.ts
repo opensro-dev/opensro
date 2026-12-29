@@ -17,7 +17,7 @@ client has no file for uses the nearest it has.
 ===========================================================================
 */
 import type { InventoryItem, ItemSocket } from "@/engine/contracts/gameplay";
-import type { ItemProcessCommand, SocketAlchemyState } from "@/engine/contracts/item-process";
+import type { SocketAlchemyState } from "@/engine/contracts/item-process";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { MAX_ITEM_SOCKETS } from "@/engine/foundation/gameplay/inventory-item";
@@ -33,14 +33,12 @@ import {
 	stageSocketItem
 } from "@/engine/foundation/ui/socket-staging";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
-import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
-import { drawButton, drawImage, drawPanel, drawQuestion, drawWords, placed } from "./alchemy-parts";
+import type { AlchemyPageInput, AlchemyPagePress } from "./alchemy-pages";
+import { drawButton, drawGauge, drawImage, drawPanel, drawQuestion, drawWords, placed } from "./alchemy-parts";
 
 const INTERFACE = "Media/interface/";
 const ITEM_FRAME = nativeImage( INTERFACE + "messagebox/msgbox_itemwindow.ddj" );
 const CLOSED_FRAME = nativeImage( INTERFACE + "alchemy/alcm_slot_closed.ddj" );
-const GAUGE_FRAME = nativeImage( INTERFACE + "party/pt_progress_window.ddj" );
-const GAUGE_FILL = nativeImage( INTERFACE + "party/pt_progress.ddj" );
 
 // Every rect is from the page's top left corner.
 const PAGE_RECT: UiRect = [ 17, 2, 342, 210 ];
@@ -54,8 +52,6 @@ const ICON_INSET = 8;
 const ICON_SIZE = 32;
 const LEVEL_RECT: UiRect = [ 0, 50, 48, 14 ];
 const PLACE_TEXT_RECT: UiRect = [ 24, 128, 328, 16 ];
-const GAUGE_RECT: UiRect = [ 22, 148, 332, 24 ];
-const GAUGE_FILL_RECT: UiRect = [ 28, 154, 320, 12 ];
 const MAKE_RECT: UiRect = [ 63, 180, 112, 24 ];
 const REMOVE_RECT: UiRect = [ 195, 180, 112, 24 ];
 const QUESTION_AT = [ 38, 40 ] as const;
@@ -66,9 +62,6 @@ const STONE_TEXT: UiQuad["color"] = [ .54, .89, .8, 1 ];
 const SELECTED: UiQuad["color"] = [ .95, .8, .35, .35 ];
 const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
 const CENTER = { hAlign: 1, vAlign: 0 } as const;
-
-// The server's wait before a stone is in (action/alchemybatch.go, compoundClock).
-const INSERT_MS = 4000;
 
 const ITEM_ID = "alchemy-slot:";
 const NO_ITEM_ID = "alchemy-empty:socket";
@@ -83,42 +76,10 @@ const NOT_MADE_TEXT = "UIIT_STT_SOCKET_BUTTON_SOCKET_MAKE";
 
 /*
 ================
-SocketPageInput
-
-Paint draws the item slot from the shared slot state; nowMs is the
-simulation clock the request was stamped with.
-================
-*/
-export interface SocketPageInput {
-	readonly px: number;
-	readonly py: number;
-	readonly nowMs: number;
-	readonly inventory: readonly InventoryItem[];
-	readonly state: SocketAlchemyState;
-	readonly copy: ( key: string ) => string;
-	readonly paint: Pick<ItemCellPaint, "nativeItem">;
-	readonly itemSlots: HudItemSlotContext;
-	readonly iconPath: ( icon: string | undefined ) => string | null;
-}
-
-/*
-================
-SocketPagePress
-
-What a press did: a command to send, a line to print, or neither.
-================
-*/
-export interface SocketPagePress {
-	readonly command?: ItemProcessCommand;
-	readonly refusal?: string;
-}
-
-/*
-================
 socketLabel
 ================
 */
-function socketLabel( socket: ItemSocket | undefined, copy: SocketPageInput["copy"] ): string {
+function socketLabel( socket: ItemSocket | undefined, copy: AlchemyPageInput["copy"] ): string {
 	if ( !socket ) return copy( NOT_MADE_TEXT );
 	if ( socket.stone === 0 ) return copy( "UIIT_STT_SOCKET_EMPTY_SLOT" );
 	return `${socket.name ?? `#${socket.stone}`} Lv.${socket.level}`;
@@ -134,8 +95,13 @@ words have a line of their own, as a stone's name is wider than its place.
 */
 function drawPlace(
 	frame: UiAuthoredFrame,
-	input: SocketPageInput,
-	spec: { readonly index: number; readonly item: InventoryItem | undefined; readonly selected: boolean; }
+	input: AlchemyPageInput,
+	spec: {
+		readonly index: number;
+		readonly item: InventoryItem | undefined;
+		readonly selected: boolean;
+		readonly waiting: boolean;
+	}
 ) {
 	const { index, item, selected } = spec, socket = socketAt( item, index );
 	const x = input.px + SOCKET_X[index]!, y = input.py + SOCKET_Y;
@@ -158,23 +124,9 @@ function drawPlace(
 		label,
 		rect,
 		kind: "button",
-		disabled: !item || input.state.pending !== null,
+		disabled: !item || spec.waiting,
 		selected
 	} );
-}
-
-/*
-================
-drawGauge
-================
-*/
-function drawGauge( frame: UiAuthoredFrame, input: SocketPageInput ) {
-	const { pending } = input.state;
-	drawImage( frame, placed( GAUGE_RECT, input.px, input.py ), GAUGE_FRAME );
-	if ( pending?.action !== "insert" ) return;
-	const done = Math.min( 1, Math.max( 0, (input.nowMs - pending.startedAtMs) / INSERT_MS ) );
-	const fill = placed( GAUGE_FILL_RECT, input.px, input.py );
-	drawImage( frame, [ fill[0], fill[1], fill[2] * done, fill[3] ], GAUGE_FILL, [ 0, 0, done, 1 ] );
 }
 
 /*
@@ -182,7 +134,7 @@ function drawGauge( frame: UiAuthoredFrame, input: SocketPageInput ) {
 questionText
 ================
 */
-function questionText( staging: SocketStaging, input: SocketPageInput, target: InventoryItem | undefined ): string {
+function questionText( staging: SocketStaging, input: AlchemyPageInput, target: InventoryItem | undefined ): string {
 	const { ask } = staging;
 	const name = ask?.action === "insert" ?
 		ask.stone.name :
@@ -200,11 +152,9 @@ A stone being put in can be stopped; the other two requests answer at once.
 */
 function drawButtons(
 	frame: UiAuthoredFrame,
-	input: SocketPageInput,
-	target: InventoryItem | undefined,
-	asking: boolean
+	input: AlchemyPageInput,
+	{ stopping, idle }: { readonly stopping: boolean; readonly idle: boolean; }
 ) {
-	const stopping = input.state.pending?.action === "insert", idle = !!target && !input.state.pending && !asking;
 	drawButton( frame, {
 		id: MAKE_ID,
 		label: input.copy( "UIIT_CTL_SOCKET_BUTTON_MAKE" ),
@@ -225,14 +175,14 @@ createSocketPage
 ================
 */
 export function createSocketPage() {
-	let staging: SocketStaging = EMPTY_SOCKET_STAGING, chosen = false, outcomeSeen = 0;
+	let staging: SocketStaging = EMPTY_SOCKET_STAGING, outcomeSeen = 0;
 
 	/*
 	================
 	take
 	================
 	*/
-	function take( step: SocketStagingStep ): SocketPagePress {
+	function take( step: SocketStagingStep ): AlchemyPagePress {
 		staging = step.staging;
 		return step.refusal ? { refusal: step.refusal } : {};
 	}
@@ -242,7 +192,7 @@ export function createSocketPage() {
 	answer
 	================
 	*/
-	function answer(): SocketPagePress {
+	function answer(): AlchemyPagePress {
 		const request = answeredSocketRequest( staging );
 		staging = { ...staging, ask: null };
 		return request ? { command: { kind: "alchemy-socket", ...request } } : {};
@@ -265,27 +215,7 @@ export function createSocketPage() {
 		*/
 		reset() {
 			staging = EMPTY_SOCKET_STAGING;
-			chosen = false;
 		},
-		/*
-		================
-		choose
-
-		The window's tab: the Socket page or one of the others.
-		================
-		*/
-		choose( on: boolean ) {
-			staging = EMPTY_SOCKET_STAGING;
-			chosen = on;
-		},
-		/*
-		================
-		shown
-
-		Never on a shard without the page.
-		================
-		*/
-		shown: ( state: SocketAlchemyState | undefined ): state is SocketAlchemyState => chosen && state !== undefined,
 		/*
 		================
 		finishedLine
@@ -306,7 +236,7 @@ export function createSocketPage() {
 		A bag item dropped or clicked onto the window.
 		================
 		*/
-		give( item: InventoryItem, inventory: readonly InventoryItem[], state: SocketAlchemyState ): SocketPagePress {
+		give( item: InventoryItem, inventory: readonly InventoryItem[], state: SocketAlchemyState ): AlchemyPagePress {
 			return state.pending ? {} : take( stageSocketItem( staging, item, targetIn( inventory ) ) );
 		},
 		/*
@@ -316,7 +246,7 @@ export function createSocketPage() {
 		One of the page's own controls; null when id is none of them.
 		================
 		*/
-		press( id: string, inventory: readonly InventoryItem[], state: SocketAlchemyState ): SocketPagePress | null {
+		press( id: string, inventory: readonly InventoryItem[], state: SocketAlchemyState ): AlchemyPagePress | null {
 			if ( !id.startsWith( "alchemy-socket" ) ) return null;
 			if ( state.pending || staging.target === null ) return {};
 			if ( id === YES_ID ) {
@@ -339,9 +269,10 @@ export function createSocketPage() {
 		draw
 		================
 		*/
-		draw( frame: UiAuthoredFrame, input: SocketPageInput ) {
+		draw( frame: UiAuthoredFrame, input: AlchemyPageInput, { pending }: SocketAlchemyState ) {
 			staging = heldSocketStaging( staging, input.inventory );
 			const target = targetIn( input.inventory ), asking = staging.ask !== null;
+			const stopping = pending?.action === "insert";
 			const slot = placed( ITEM_RECT, input.px, input.py );
 			drawPanel( frame, placed( PAGE_RECT, input.px, input.py ) );
 			drawImage( frame, slot, ITEM_FRAME );
@@ -349,15 +280,23 @@ export function createSocketPage() {
 				id: target ? ITEM_ID + target.slot : NO_ITEM_ID,
 				item: target,
 				r: [ slot[0] + ICON_INSET, slot[1] + ICON_INSET, ICON_SIZE, ICON_SIZE ],
-				disabled: input.state.pending !== null
+				disabled: pending !== null
 			} );
 			const words = placed( target ? TITLE_RECT : HELP_RECT, input.px, input.py );
 			drawWords( frame, target ? target.name ?? "" : input.copy( HELP_TEXT ), words );
 			for ( let index = 0; index < MAX_ITEM_SOCKETS; index++ ) {
-				drawPlace( frame, input, { index, item: target, selected: !!target && staging.index === index } );
+				drawPlace( frame, input, {
+					index,
+					item: target,
+					selected: !!target && staging.index === index,
+					waiting: pending !== null
+				} );
 			}
-			drawGauge( frame, input );
-			drawButtons( frame, input, target, asking );
+			drawGauge( frame, {
+				...input,
+				startedAtMs: stopping ? pending?.startedAtMs : undefined
+			} );
+			drawButtons( frame, input, { stopping, idle: !!target && !pending && !asking } );
 			if ( !asking ) return;
 			drawQuestion( frame, {
 				x: input.px + QUESTION_AT[0],

@@ -25,6 +25,11 @@ A browser refresh does not restore obsolete calls as dead links.
 | Battle Arena | when a Random, Party or Job window opens, and 5 and 1 minute before it closes | "Battle Arena (Random, Score) is open! Click here to join!" |
 | Styria Clash | daily schedule: when applications open; queue schedule: when the 60 s gathering countdown starts | "Styria Clash applications are open for 10 minutes! Click here to join!" |
 
+While sign-up is open, one line per event shows the live count and the time left.
+Capture the Flag with AI teammates (`SRO_FLAGWAR_AI`) and a minimum of one player
+reads "Capture the Flag · 3 joined · AI fills both teams": there is no quorum to
+wait for, so it never asks for one more.
+
 A player's registration also posts a call to the whole shard:
 - "Name registered for Capture the Flag! Click here to join!"
 - "Name registered for Battle Arena (Random, Score)! Click here to join!"
@@ -55,6 +60,10 @@ The link runs the same checks the NPC runs, from anywhere in the world:
   - A second click gets the native already-applied answer.
 - **Styria Clash:** job suit, no party, the event open.
   - A second click answers "you have already applied".
+
+The Capture the Flag notices follow the switch: with it on they name what still
+stops an entry (a mount, a dungeon), off they say to be in town. The build picks
+the wording from the deployed shard's `SRO_EVENT_CALLS`.
 
 A player in the field joins from where they stand. Each event's entry already
 records the return point at the player's position, so the match sends them back

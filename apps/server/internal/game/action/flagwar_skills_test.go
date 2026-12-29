@@ -7,6 +7,7 @@ package action
 
 import (
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,20 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/gamedatatest"
+)
+
+const (
+	// The +5 weapon a level 100 bot carries: the tenth degree where the
+	// data ships it, the ninth on the original's level 90 data.
+	flagWarTopWeaponDegree    = "10"
+	flagWarNativeWeaponDegree = "09"
+	// Vibration's music power at level 100: 88 with the original's ranks,
+	// 100 where the data ships the ranks of the raised cap.
+	flagWarTopMusicPower    = 100
+	flagWarNativeMusicPower = 88
+	// Vibration's ranks, and the original's highest mastery level.
+	flagWarVibrationRank = "SKILL_EU_BARD_MUSICP_ATTPOINT_A_%02d"
+	flagWarNativeMastery = 90
 )
 
 /*
@@ -44,7 +59,12 @@ func TestFlagWarRoleLoadouts(t *testing.T) {
 				t.Errorf("%s +%d", row.Codename, row.Plus)
 			}
 		}
-		if len(c.MissionInventory) < 11 || !strings.HasSuffix(c.MissionInventory[6].Codename, "_"+r.weapon+"_10_C") {
+		weapon := "ITEM_" + r.model[5:7] + "_" + r.weapon + "_"
+		degree := flagWarNativeWeaponDegree
+		if _, shipped := deps.Items.ItemRefByCodename(weapon + flagWarTopWeaponDegree + "_C"); shipped {
+			degree = flagWarTopWeaponDegree
+		}
+		if len(c.MissionInventory) < 11 || c.MissionInventory[6].Codename != weapon+degree+"_C" {
 			t.Errorf("%s items %d", r.model, len(c.MissionInventory))
 		}
 	}
@@ -471,6 +491,25 @@ func TestFlagWarWizardUsesCheaperAttackAfterRecovery(t *testing.T) {
 
 /*
 ================
+flagWarVibrationRaised
+
+Whether the data ships Vibration ranks above the original's mastery cap.
+================
+*/
+func flagWarVibrationRaised(skills *enterworld.TextdataSkills) bool {
+	for rank := 1; ; rank++ {
+		row, ok := skills.SkillByCodename(fmt.Sprintf(flagWarVibrationRank, rank))
+		if !ok {
+			return false
+		}
+		if row.Masteries[0].Level > flagWarNativeMastery {
+			return true
+		}
+	}
+}
+
+/*
+================
 TestFlagWarBardMusicPower
 ================
 */
@@ -478,7 +517,12 @@ func TestFlagWarBardMusicPower(t *testing.T) {
 	rt, _, _, _ := newPvpPair(t)
 	deps := rt.deps.(*enterworld.Deps)
 	deps.Items = shippedItems(t)
-	deps.Skills = shippedSkills(t)
+	skills := shippedSkills(t)
+	deps.Skills = skills
+	want := uint32(flagWarNativeMusicPower)
+	if flagWarVibrationRaised(skills) {
+		want = flagWarTopMusicPower
+	}
 	train := func(role int, level int64) (*flagWarBot, combat.Stats) {
 		c := flagWarPlayer(int64(100+role), flagWarRoles[role].model, level)
 		c.MissionInventory = nil
@@ -496,8 +540,8 @@ func TestFlagWarBardMusicPower(t *testing.T) {
 	if got := lower.SkillParameters[enterworld.ParameterMusicPower]; got != 48 {
 		t.Fatalf("level 50 music power = %d, want 48", got)
 	}
-	if got := stats.SkillParameters[enterworld.ParameterMusicPower]; got != 88 {
-		t.Fatalf("level 100 music power = %d, want 88", got)
+	if got := stats.SkillParameters[enterworld.ParameterMusicPower]; got != want {
+		t.Fatalf("level 100 music power = %d, want %d", got, want)
 	}
 	// Isolate Vibration while keeping the harp, target and damage roll fixed.
 	without := stats

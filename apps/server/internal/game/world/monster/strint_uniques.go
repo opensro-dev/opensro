@@ -16,6 +16,11 @@ of the clone, not a second table: the unique reward prepass and the four
 SRO_UNIQUE_* switches read the reference's grade, level and country, so a
 variant pays exactly what its base pays.
 
+The setting picks where the copies appear. "events" loads them as
+references only: the field keeps its native uniques, and a game master or an
+event spawns the normal, the STR or the INT build by its reference. "on"
+also gives them the field, as follows.
+
 The three builds live at the same time on the species' own spawn points,
 each in a hive of its own. A species keeps every anchor, its hive limit
 and its respawn timer, so all three can be up at once - three unique
@@ -44,6 +49,17 @@ import (
 // EnvStrIntUniques is the owner switch for the build-locked unique copies.
 const EnvStrIntUniques = "SRO_STR_INT_UNIQUES"
 
+// Where the build-locked copies appear. The zero value is the native
+// population: no copy exists.
+const (
+	StrIntOff StrIntUniques = iota
+	// StrIntEvents: the copies are references an event or a game master
+	// spawns; no spawn point holds one.
+	StrIntEvents
+	// StrIntField: the copies also respawn on their species' points.
+	StrIntField
+)
+
 // strIntRefBase is the first synthetic reference id. It sits above the
 // training-dummy band (5000100+level, levels 1..140) and below nothing the
 // shipped or optional populations allocate, so a collision can only mean a
@@ -61,6 +77,15 @@ const (
 	UniqueBuildSTR
 	UniqueBuildINT
 )
+
+/*
+================
+StrIntUniques
+
+Where the build-locked copies of the field uniques appear.
+================
+*/
+type StrIntUniques uint8
 
 /*
 ================
@@ -119,38 +144,41 @@ var strIntVariants = []strIntVariant{
 
 /*
 ================
-StrIntUniquesEnabled
+StrIntUniquesFromEnv
 
-Explicit "on", "1" or "true" admits the variants; anything else leaves the
-native population exactly as the data shipped it.
+"events" loads the copies for events only; "on", "1" or "true" also gives
+them the field. Anything else leaves the native population exactly as the
+data shipped it.
 ================
 */
-func StrIntUniquesEnabled() bool {
+func StrIntUniquesFromEnv() StrIntUniques {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvStrIntUniques))) {
+	case "events":
+		return StrIntEvents
 	case "1", "on", "true":
-		return true
+		return StrIntField
 	}
-	return false
+	return StrIntOff
 }
 
 /*
 ================
 AppendStrIntUniques
 
-Adds the build-locked copies and joins them to the base's spawn points. Off
-is a no-op. On fails before startup when a base unique or one of its nests
+Adds the build-locked copies and, for the field, joins them to the base's
+spawn points. Off is a no-op. Otherwise it fails before startup when a base unique or one of its nests
 is missing: a partial roster would publish notices for a unique nobody can
 find, which is worse than refusing to boot.
 
-Every build keeps the whole anchor list in a hive of its own, so all three
+In the field every build keeps the whole anchor list in a hive of its own, so all three
 can be up at the same time. The shared points are marked (NestRow.
 UniqueShare) and the population lets only one live unique hold a point at a
 time: a spawn takes a point no other copy stands on, which keeps the copies
 off each other's ground without taking any anchor away from the base.
 ================
 */
-func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
-	if !enabled {
+func AppendStrIntUniques(template Template, where StrIntUniques) (Template, error) {
+	if where == StrIntOff {
 		return template, nil
 	}
 	refs := maps.Clone(template.Refs)
@@ -181,6 +209,25 @@ func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
 		ids[codename] = variantIDs
 	}
 
+	nests := template.Nests
+	if where == StrIntField {
+		nests = strIntFieldNests(template, ids)
+	}
+	result := TemplateFromParts(refs, nests).withTempleEntry(template)
+	result.EvidenceMatches = template.EvidenceMatches
+	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
+	return result, nil
+}
+
+/*
+================
+strIntFieldNests
+
+The template's nests with the copies on their species' own spawn points; ids
+holds each species' copies in strIntVariants order.
+================
+*/
+func strIntFieldNests(template Template, ids map[string][strIntBuilds - 1]uint32) []NestRow {
 	nests := make([]NestRow, 0, len(template.Nests))
 	for _, nest := range template.Nests {
 		slot, shared := strIntSlotOf(template.Refs, nest.RefObjID)
@@ -201,11 +248,7 @@ func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
 			nests = append(nests, clone)
 		}
 	}
-
-	result := TemplateFromParts(refs, nests).withTempleEntry(template)
-	result.EvidenceMatches = template.EvidenceMatches
-	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
-	return result, nil
+	return nests
 }
 
 /*

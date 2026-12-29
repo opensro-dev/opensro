@@ -183,6 +183,24 @@ test("OK raises the confirm with the checked name; only Yes sends mode 1 and clo
 	}
 });
 
+// 646470 opens it through 6888C0 and 52DB20, as 5D3880 does the job questions.
+test("the confirm is the simple message box: its pair stands under the middle of the screen", () => {
+	const { f, step } = aliasWindow( "Hawk" );
+	try {
+		step();
+		f.ui.event( { kind: "edit", id: "job-alias-text", value: "Falcon", start: 6, end: 6, composing: false } );
+		answerChecked( f, "Falcon", 1 );
+		step();
+		f.ui.event( { kind: "activate", id: "job-alias-ok" } );
+		const controls = step(), middle = f.state.width / 2;
+		assert.equal( controls.get( "job-alias-yes" )?.rect[0], middle - 81 );
+		assert.equal( controls.get( "job-alias-no" )?.rect[0], middle + 5 );
+		assert.ok( f.hasText( "2,000,000" ), "the cost is asked about" );
+	} finally {
+		f.dispose();
+	}
+});
+
 test("an answer for another name never checks a window opened after it", () => {
 	const { f, step } = aliasWindow();
 	try {

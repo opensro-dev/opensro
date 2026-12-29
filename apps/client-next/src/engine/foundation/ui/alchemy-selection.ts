@@ -50,6 +50,18 @@ const AVATAR_FAMILY = 0x680;
 
 /*
 ================
+sameRow
+
+Worker snapshots clone objects. Compare the row revision and its item
+reference instead of relying on JavaScript object identity.
+================
+*/
+export function sameRow( before: InventoryItem, after: InventoryItem ): boolean {
+	return before.refObjId === after.refObjId && before.socketRevision === after.socketRevision;
+}
+
+/*
+================
 isAlchemyEquipment
 
 SRO_Client.exe 0x0062B6D0 (CIFAlchemyReinforce_BindItemSlot), 0x00621100

@@ -68,6 +68,16 @@ var Settings = []Setting{
 	// makes, fills and clears sockets on weapons and chest pieces. v1.150
 	// has no sockets, so off is native.
 	{Env: "SRO_SOCKET_ALCHEMY", NomadVar: "socket_alchemy", Default: "off", Origin: LaterNativeOrigin("v1.188")},
+	// Later-native (v1.696, #4575): the Craft window. The build stages the
+	// recipes of the lower socket stones and their material under the same
+	// switch (scripts/content/craft_recipes_import.py), so it needs
+	// SRO_SOCKET_ALCHEMY. v1.150 has no crafting: off is native.
+	{Env: "SRO_CRAFTING", NomadVar: "crafting", Default: "off", Catalogue: true, Origin: LaterNativeOrigin("v1.696")},
+	// Later-native (v1.696, #4574): Awaken Stones upgrade gear of the 11th
+	// degree and up. The build stages the stones and the upgrade table under
+	// the same switch (scripts/content/awaken_stones_import.py) and refuses
+	// without gear of the degree above. v1.150 has neither: off is native.
+	{Env: "SRO_AWAKEN_STONES", NomadVar: "awaken_stones", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, always
 	// staged; the roster stands them at boot. v1.150 has none: off is native.
 	{Env: "SRO_DAILY_QUEST_MANAGERS", NomadVar: "daily_quest_managers", Default: "off", Origin: LaterNativeOrigin("v1.696")},
@@ -130,7 +140,8 @@ var Settings = []Setting{
 	// degree that exists. Empty is every degree SRO_CAP110_ITEMS stages;
 	// "10" stages no degree-11 piece (cap110_items.py staged_degrees), so
 	// nothing can drop, sell or reward one: SelectEquipment walks down to
-	// degree 10 where degree 11 has no bucket. Build time only.
+	// degree 10 where degree 11 has no bucket. "12" adds the gear that
+	// SRO_AWAKEN_STONES makes of degree 11 (#4574). Build time only.
 	{Env: "SRO_MAX_ITEM_DEGREE", NomadVar: "max_item_degree", Default: ""},
 	// Port-only, not native: the rest of the honor line the v1.150 client
 	// authored and never shipped (#3548): degree 10-11 honor weapons, the
@@ -985,10 +996,11 @@ var Settings = []Setting{
 	// both rules above (progression/uniquerules.go).
 	{Env: "SRO_UNIQUE_LOOT_DEGREE", NomadVar: "unique_loot_degree", Default: "", Catalogue: true},
 	{Env: "SRO_UNIQUE_SEAL_CHANCES", NomadVar: "unique_seal_chances", Default: "", Catalogue: true},
-	// Port-only, not native (owner 2026-11-24): the field uniques also spawn
-	// as build-locked STR and INT copies, each admitting only a character
-	// whose permanent allocation matches. Off is the native population; on
-	// adds the copies, which share the species' spawn points and never stand
+	// Port-only, not native: build-locked STR and INT copies of the field
+	// uniques, each admitting only a character whose permanent allocation
+	// matches. Off is the native population; "events" loads the copies for
+	// events to spawn and leaves the field alone; "on" also puts them in the
+	// field, where they share the species' spawn points and never stand
 	// on one already held (monster/strint_uniques.go).
 	{Env: "SRO_STR_INT_UNIQUES", NomadVar: "str_int_uniques", Default: "off", Catalogue: true},
 	// Owner, 2026-10-18: respawning unique nests draw over 45-90 minutes

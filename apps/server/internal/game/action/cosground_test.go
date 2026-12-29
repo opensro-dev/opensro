@@ -177,14 +177,13 @@ func TestCOSGroundManualPickupFullPetBagAnswersNativeDisable(t *testing.T) {
 
 /*
 ================
-TestCOSGroundFullPetBagFaultLogsItsCause
+TestCOSGroundFullPetBagIsCountedNotWarned
 
-#2298: the grant fault behind the full pet container keeps its
-warning, and the warning names the fault (grant-fault/inventoryFull),
-so the one refusal that should not happen in play says why it did.
+A full pet bag is ordinary play: the refusal is counted under its own
+cause (grant-fault/inventoryFull, #2298) and nothing is warned.
 ================
 */
-func TestCOSGroundFullPetBagFaultLogsItsCause(t *testing.T) {
+func TestCOSGroundFullPetBagIsCountedNotWarned(t *testing.T) {
 	hook := testhook.NewGlobal()
 	defer hook.Reset()
 	c := testCharacter()
@@ -215,8 +214,11 @@ func TestCOSGroundFullPetBagFaultLogsItsCause(t *testing.T) {
 			causes = append(causes, entry.Data["cause"].(string))
 		}
 	}
-	if len(causes) != 1 || causes[0] != "grant-fault/inventoryFull" {
-		t.Fatalf("warned refusal causes = %v, want [grant-fault/inventoryFull]", causes)
+	if len(causes) != 0 {
+		t.Fatalf("warned refusal causes = %v, want none", causes)
+	}
+	if _, counted := rt.cosRefusalTotals.Load(cosRefusalBagFull); !counted {
+		t.Fatal("the full pet bag was not counted")
 	}
 }
 

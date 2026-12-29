@@ -24,7 +24,7 @@ func (rt *Runtime) HandleAlchemyProcess(division string, character *enterworld.C
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	if r.Cancel {
-		if job, _ := rt.compoundJob(compoundKey{division, character.Name}); job.socket == nil {
+		if job, _ := rt.compoundJob(compoundKey{division, character.Name}); job.socket == nil && job.craft == nil {
 			rt.clearCompoundJob(compoundKey{division, character.Name})
 		}
 		return []wire.Frame{{Opcode: alchemy.OpCompoundResult, Payload: []byte{1, 1}}}

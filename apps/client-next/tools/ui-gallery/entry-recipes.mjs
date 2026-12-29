@@ -8,6 +8,7 @@ recipes open must draw a window. No rendering, permission logic or service
 transport lives here. Async steps allow real assets to settle.
 ===========================================================================
 */
+import { CRAFT_OPENERS } from "./craft-recipes.mjs";
 const { emptyStall, stallRequest } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const { fortressPacket } = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { fortressProductionQuery } = await import( "../../src/engine/foundation/gameplay/fortress-production.ts" );
@@ -51,6 +52,7 @@ after the event that opens the window; the sweep then settles the HUD.
 */
 /** @type {Record<string, (f: Fixture, step: () => void | Promise<void>) => void | Promise<void>>} */
 export const OPENERS = {
+	...CRAFT_OPENERS,
 	"Magic option"( f ) {
 		// avatar-magic-option.test.mjs: the real owner admits only its B338 lock.
 		// This seeds a completed lock; it does not claim a visible NPC entry flow.

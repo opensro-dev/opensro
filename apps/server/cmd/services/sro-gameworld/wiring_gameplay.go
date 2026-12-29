@@ -471,6 +471,13 @@ func newGameplayPlane(
 	// SRO_NASRUN_UNIQUE_DROPS (port-only, not native, #3456 3b): the Devil's Spirit
 	// token goods on the honor stores (commerce/nasrungoods.go).
 	extraGoods = append(extraGoods, commerce.NasrunGoodsFromEnv()...)
+	// SRO_CRAFTING (port-only, later-native v1.696, #4575): the stone every
+	// recipe needs, at the shops that teach them (commerce/craftgoods.go).
+	craftGoods, err := commerce.CraftGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	extraGoods = append(extraGoods, craftGoods...)
 	// SRO_HONOR_EARN_GOODS (port-only, custom, wave 1 slice 3): the Item
 	// Mall's power goods, bound, on the same tabs (commerce/honorgoods.go).
 	earnGoods, err := commerce.HonorEarnGoodsFromEnv()
@@ -567,6 +574,8 @@ func newGameplayPlane(
 	deps.StaticRefItemCodenames = items.StaticRefItemCodenames
 	deps.ExtraMagicOptionIDs = items.AlchemyMagicOptionIDs
 	deps.SocketStones = items.PublishedSocketStones()
+	deps.CraftRecipes = items.PublishedCraftRecipes()
+	deps.AwakenStones = items.AwakenStonesOn()
 	deps.AvatarMagicOptions = items.AvatarMagicOptions
 	items.Ground.Restore(authorityStore.GroundSnapshotForRestore())
 	authorityStore.AttachGround(items.Ground)

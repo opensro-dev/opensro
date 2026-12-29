@@ -152,6 +152,23 @@ func HwanTrialRegions() []uint16 {
 	return regions
 }
 
+/*
+================
+HwanTrialStands
+
+Where a player lands in each trial arena: a point on every arena's floor.
+================
+*/
+func HwanTrialStands() []simulation.Spawn {
+	var stands []simulation.Spawn
+	for _, arena := range hwanArenas {
+		if arena.kind == hwanTrial {
+			stands = append(stands, arena.entry)
+		}
+	}
+	return stands
+}
+
 func sp(region uint16, x, y, z float64) simulation.Spawn {
 	return simulation.Spawn{RegionID: region, X: x, Y: y, Z: z}
 }
