@@ -391,6 +391,7 @@ import { drawBlockingDialog } from "./hud/blocking-dialog";
 import { drawBattleArenaStep } from "./hud/battle-arena-step";
 import { drawGuildWindowStep } from "./hud/guild-window-step";
 import { drawAttendanceStep } from "./hud/attendance-step";
+import { drawMacroStep } from "./hud/macro-step";
 import { drawItemMallStep } from "./hud/item-mall-step";
 import { drawOptionStep } from "./hud/option-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
@@ -550,11 +551,9 @@ import { createServerEventHud, serverEventLayout } from "./hud/server-event-hud"
 import { createServerMissionHud } from "./hud/server-mission-hud";
 import { drawRightColumnGauges } from "./hud/right-column-gauges";
 import { serverMissionCopy } from "@/engine/foundation/ui/server-mission";
-import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
+import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID } from "./hud/sro-macro-hud";
 import { beginRecovery, editMacro, inventoryRecovery } from "./hud/macro-editor";
-import { drawUnifiedPotion } from "./hud/unified-potion-window";
-import { drawSroMacro, type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
-import { drawV1696Macro } from "./hud/v1696-macro-window";
+import { type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
@@ -745,7 +744,6 @@ import {
 	gameOption,
 	type GameOptions
 } from "@/engine/foundation/gameplay/game-options";
-import { autoPotionEntry } from "@/engine/foundation/gameplay/auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
 import { PET_NAME_MAX, petMayBeNamed, petNameError } from "@/engine/foundation/gameplay/pet-name";
@@ -13527,44 +13525,27 @@ Only the original modal policy retires controls outside the question.
 				}
 				const macroHud = sroMacroHud.state();
 				if ( macroHud.window !== "none" && game?.sroMacro ) {
-					const macroView = {
-						hud: macroHud,
+					drawMacroStep( {
+						frame: drawFrame,
+						paint: winDraw,
+						game,
 						live: game.sroMacro,
+						hudData: hud.data(),
+						hud: macroHud,
 						huntPreferences: experimental.state().saved,
 						skillEditor: experimental.state().saved.macroSkillEditor,
-						acquired: macroAcquiredSkills(
-							game.skills ?? [],
-							game.skillIndex,
-							hud.data()?.skillUi.skills
-						).map( skill => ({
-							...skill,
-							// skillUi / NameSymbol → "Castle shield"; Codename is a fallback.
-							name: hudCopy( skill.nameSymbol ?? skill.name ) || skill.name
-						}) ),
-						skillIndex: game.skillIndex,
-						potionStock: macroPotionStock( game.inventory ?? [], iconPath ),
-						inventory: game.inventory ?? [],
-						iconPath
-					};
-					if ( sroMacroHud === recoveryHud ) {
-						const transport = autoPotionEntry( companionPotions.state().draft.transport );
-						drawUnifiedPotion( drawFrame, winDraw, hudCopy, {
-							...macroView,
-							enabled: recoveryEnabled,
-							transportEnabled: transport.enabled,
-							transportPercent: transport.percent
-						} );
-					} else if (
-						// Keep the fallback grid stationary during a drag while the later skin loads.
-						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||
-						!drawV1696Macro( drawFrame, winDraw, {
-							...macroView,
-							windows: v1696Windows,
-							copy: v1696Copy
-						} )
-					) {
-						drawSroMacro( drawFrame, winDraw, macroView, hudCopy );
-					}
+						iconPath,
+						copy: hudCopy,
+						windows: v1696Windows,
+						v1696Copy,
+						carriedFallback: !!carriedMacroSlot?.fallback,
+						recovery: sroMacroHud === recoveryHud ?
+							{
+								enabled: recoveryEnabled,
+								transport: companionPotions.state().draft.transport
+							} :
+							null
+					} );
 				}
 				const uniqueRank = uniqueRankHud.state();
 				if ( uniqueRank && game ) {
