@@ -109,6 +109,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	game.items.QuestGatheringPickupRefused = quests.GatheringPickupRefused
 	game.items.UpdateQuestTeleport = quests.TeleportUpdater()
 	game.items.NoteQuestKillSite = quests.NoteKillSite
+	game.items.PetKillCounts = quest.PetKillCounts
 	quests.SpawnExitGate = func(world instance.ID, fell simulation.Spawn) bool {
 		_, ok := game.items.SpawnQuestExitGate(world, fell)
 		return ok

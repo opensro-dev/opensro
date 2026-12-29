@@ -8,7 +8,8 @@ Port-only, not native; the rules are the port's reading of the 1.188-era game da
 	Soul-ringing Bell   used within 100 of the cemetery southeast of Jangan it
 	                    summons the Old Tombstone Ghost 90 to 100 from the
 	                    player; the bell is spent only after a spawn. A player who
-	                    already holds the Soul Shell cannot use it
+	                    already holds the Soul Shell cannot use it. A pet's
+	                    killing blow on the ghost counts as its owner's
 	Mountain Essence    used on the selected Yeoha (or Decayed Yeoha) within
 	                    300: one Branch of Life; any other target is refused
 	Radiant Crystal     used within 300 of Cleopatra's Gate: a ten second dig,
@@ -50,7 +51,7 @@ const (
 	mapOriginX         = 135
 	mapOriginZ         = 92
 	mapUnitsPerMetre   = 10
-	bellKillHint       = "Land the final hit to get the Soul Shell in your bag. Pet kills don't count. Keep one slot free."
+	bellKillHint       = "The final hit, yours or your pet's, puts the Soul Shell in your bag. Keep one slot free."
 	bellBagFull        = "No room for the Soul Shell. Free a bag slot and ask the priest for a new bell."
 	bellSpawnFailure   = "No ghost appeared. Your bell is safe. Move a few steps inside the marker and retry."
 	hwanBellRadius     = 100
@@ -164,6 +165,19 @@ func (rt *Runtime) useHwanBell(c *enterworld.Character, at simulation.Spawn) ([]
 		return []wire.Frame{wire.GuideNotificationFrame(bellSpawnFailure)}, false
 	}
 	return []wire.Frame{wire.GuideNotificationFrame(bellKillHint)}, true
+}
+
+/*
+================
+PetKillCounts
+
+Port-only, not native: whether a pet's killing blow on the monster credits its
+owner's quests. The Old Tombstone Ghost comes once a bell, so a pet that ended
+it cost its owner the step.
+================
+*/
+func PetKillCounts(codename string) bool {
+	return codename == hwanGhost
 }
 
 /*

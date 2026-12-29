@@ -123,11 +123,14 @@ func TestEuropeanSoulRingingBell(t *testing.T) {
 	if frames, used = rt.BeginItemUse(c, hwanPurifiedBell, edge, 0); !used {
 		t.Fatal("valid EU quest refused inside the boundary")
 	}
-	if !strings.Contains(bellKillHint, "Pet kills") || !strings.Contains(bellKillHint, "in your bag") {
+	if !strings.Contains(bellKillHint, "your pet") || !strings.Contains(bellKillHint, "in your bag") {
 		t.Fatal("the bell must explain pet last hits and the direct grant")
 	}
 	if len(frames) != 1 || !bytes.Equal(frames[0].Payload, wire.GuideNotificationFrame(bellKillHint).Payload) {
 		t.Fatal("successful bell use must explain the kill")
+	}
+	if !PetKillCounts(hwanGhost) || PetKillCounts(hwanYeoha[0]) {
+		t.Fatal("a pet must be able to end the ghost for its owner, and no other quest monster")
 	}
 	if frames := rt.NoteKillChains(c, hwanGhost); len(frames) == 0 || hwanItemCount(c, hwanShell) != 1 || hwanItemCount(c, hwanPurifiedBell) != 0 {
 		t.Fatal("EU personal kill must exchange any replacement bell for the shell")

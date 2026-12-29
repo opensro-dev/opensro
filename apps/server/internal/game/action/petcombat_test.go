@@ -140,6 +140,32 @@ func TestAttackPetKillsOrderedMonsterForItsOwner(t *testing.T) {
 
 /*
 ================
+TestPetKillCreditsTheQuestsOfANamedMonster
+
+A pet's killing blow credits its owner's quests on the monsters PetKillCounts
+names, once.
+================
+*/
+func TestPetKillCreditsTheQuestsOfANamedMonster(t *testing.T) {
+	rt, clock, c, m := newPetCombatRuntime(t, 100, attackPetBand)
+	rt.PetKillCounts = func(codename string) bool { return codename == m.Ref.Codename }
+	var quested []string
+	rt.UpdateQuestKill = func(owner *enterworld.Character, codename string, _ uint8) ([]wire.Frame, bool) {
+		quested = append(quested, owner.Name+" "+codename)
+		return nil, true
+	}
+	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, m.Gid))
+	tickPetCombat(t, rt, clock, 100, func() bool {
+		live, ok := rt.Monsters.Get(testDivision, m.Gid)
+		return !ok || live.CurrentHP == 0
+	})
+	if want := c.Name + " " + m.Ref.Codename; len(quested) != 1 || quested[0] != want {
+		t.Fatalf("the pet's kill credited %q, want %q once", quested, want)
+	}
+}
+
+/*
+================
 TestAttackPetResumesItsFightAfterAStunExpires
 
 The pet's strikes stop while the stun holds, but the fight is only

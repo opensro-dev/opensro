@@ -70,7 +70,8 @@ type rewardRoster struct {
 	actors     map[uint32]rewardActor
 	characters []*enterworld.Character
 	// companionKill: the fatal hit came from a pet or COS, which the
-	// original's quest kill event never credits (creditQuestKillInsideDoor).
+	// original's quest kill event never credits (creditQuestKillInsideDoor);
+	// PetKillCounts names the port's exceptions.
 	companionKill bool
 	// arenaKiller, when arenaKillerSet, replaces the settlement's actor
 	// as the Battle Arena's killer (battleArenaMonsterKill): a status
@@ -699,7 +700,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	if w, ok := roster.actors[winner]; ok && arena == nil {
 		rt.recordUniqueDefeat(division, w.character, impact, now, countSeals)
 	}
-	if !roster.companionKill && actor != nil && arena == nil {
+	if actor != nil && arena == nil && rt.questKillCounts(roster, impact.Instance.Ref.Codename) {
 		frames, drops, share := rt.creditQuestKillInsideDoor(division, actor, impact.Instance, pose, now)
 		out.actorFrames = append(out.actorFrames, frames...)
 		out.drops = append(out.drops, drops...)
