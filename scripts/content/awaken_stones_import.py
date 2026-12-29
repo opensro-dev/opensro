@@ -133,8 +133,8 @@ def standing_upgrades(variant, gear):
 		rows.append(staged)
 		degrees.add((int(source[items.CLASS]) - 1) // items.CLASSES_PER_DEGREE + 1)
 	if not rows:
-		raise ValueError(f"{FLAG} has no gear to upgrade to: this build stops at the "
-			f"{max(items.staged_degrees())}th degree ({items.MAX_DEGREE_ENV})")
+		raise ValueError(f"{FLAG} has no gear to upgrade to: it needs {shared.FLAG} and "
+			f"{items.MAX_DEGREE_ENV}={items.UPGRADE_DEGREE}")
 	return rows, sorted(degrees)
 
 

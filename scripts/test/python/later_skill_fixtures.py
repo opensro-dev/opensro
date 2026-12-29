@@ -111,9 +111,9 @@ def variant_tree(base):
 # run_import
 #
 # One import pass with its switch set to flag, reading media for the
-# later client's archive.
+# later client's archive. copy_assets stands in for the resource copy.
 # ================
-def run_import(add, switch, flag, media, roots):
+def run_import(add, switch, flag, media, roots, copy_assets=lambda *args, **kwargs: []):
 	later, native, output = roots
 	index = {shared.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(media)}
 
@@ -123,7 +123,7 @@ def run_import(add, switch, flag, media, roots):
 	with mock.patch.dict(os.environ, {switch: flag}), \
 			mock.patch.object(avatars, "open_archives", open_archives), \
 			mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
-			mock.patch.object(shared, "copy_asset_closure", lambda *args, **kwargs: []):
+			mock.patch.object(shared, "copy_asset_closure", copy_assets):
 		return add(native, output, later)
 
 

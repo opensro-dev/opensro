@@ -140,7 +140,8 @@ var Settings = []Setting{
 	// degree that exists. Empty is every degree SRO_CAP110_ITEMS stages;
 	// "10" stages no degree-11 piece (cap110_items.py staged_degrees), so
 	// nothing can drop, sell or reward one: SelectEquipment walks down to
-	// degree 10 where degree 11 has no bucket. Build time only.
+	// degree 10 where degree 11 has no bucket. "12" adds the gear that
+	// SRO_AWAKEN_STONES makes of degree 11 (#4574). Build time only.
 	{Env: "SRO_MAX_ITEM_DEGREE", NomadVar: "max_item_degree", Default: ""},
 	// Port-only, not native: the rest of the honor line the v1.150 client
 	// authored and never shipped (#3548): degree 10-11 honor weapons, the
