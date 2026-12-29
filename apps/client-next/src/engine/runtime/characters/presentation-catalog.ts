@@ -731,7 +731,7 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 						]
 					) {
 						if (
-							!entry || typeof entry.bone !== "string" || !entry.bone ||
+							!entry || typeof entry.bone !== "string" ||
 							!Array.isArray( entry.clips ) || !entry.clips.includes( "stand" ) ||
 							entry.clips.some( clip => typeof clip !== "string" )
 						) throw Error( "Invalid auxiliary avatar" );

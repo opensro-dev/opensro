@@ -52,6 +52,7 @@ export type SetEntry = {
 	moonlit?: SetEntry;
 };
 
+// bone: the wearer's socket, or "" for the body's root.
 // particleModifiers: the resource's ambient sets, on its own animated bones.
 export type AuxiliaryEntry = SetEntry & {
 	bone: string;

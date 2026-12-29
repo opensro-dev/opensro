@@ -21,19 +21,27 @@ export const HARP_TYPE = 14;
 export const AMBIENT_MODIFIER_KIND = 2;
 // The animation-keyed set: stateId is the animation state that fires it.
 export const ANIMATION_MODIFIER_KIND = 1;
+// Where the archive keeps the characters' own skeletons.
+const BODY_SKELETON = /^prim[\\/]skel[\\/]char[\\/]/i;
 
 /*
 ================
 isAnimatedHandle
 
-A worn resource with its own skeleton, socket AND animation is drawn as
-its own animated handle (buildEquipmentVisuals animatedEquipmentEntry,
+A worn resource with its own skeleton AND animation is drawn as its own
+animated handle (buildEquipmentVisuals animatedEquipmentEntry,
 itemAttachments buildAuxiliarySet). Only such a handle has animation
 states of its own, so only it can fire kind-1 particle sets.
+
+It need not name a socket: without one it stands at the body's root, as the
+Demon Shaitan accessory's wings do. A resource without a socket on a
+character's skeleton is a body model (the Berserk suits), which its wearer's
+own motion moves.
 ================
 */
 export function isAnimatedHandle( bsr ) {
-	return !!(bsr.skeletonPath && bsr.skeletonAttachBone && bsr.animationPaths.length);
+	if ( !bsr.skeletonPath || !bsr.animationPaths.length ) return false;
+	return !!bsr.skeletonAttachBone || !BODY_SKELETON.test( bsr.skeletonPath );
 }
 
 /*

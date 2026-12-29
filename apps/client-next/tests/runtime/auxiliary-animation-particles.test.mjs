@@ -164,6 +164,21 @@ test("a wing without kind-1 sets publishes no animation holder", () => {
 	assert.equal( wingActor.modelAnimation, undefined );
 });
 
+test("a worn part that names no socket is presented at the wearer's root and keeps its motion", () => {
+	const f = fixture( () => true, [] );
+	f.bindings.committedAuxiliary.set( f.entity.gid, [ { ...f.wing, entry: { ...f.wing.entry, bone: "" } } ] );
+	const { wingActor } = f.step( 1 );
+	assert.deepEqual( wingActor.attachment, {
+		gid: f.entity.gid,
+		bone: "",
+		root: true,
+		offset: [ 0, 0, 0 ],
+		basis: "compound"
+	} );
+	assert.equal( wingActor.clip, "stand" );
+	assert.equal( f.step( 2 ).wingActor.gid, wingActor.gid, "one handle, kept across the frames" );
+});
+
 test("both animated halves of a worn balloon are presented, each attached to the moving wearer", () => {
 	const f = fixture( () => true, [] );
 	const right = { ...f.wing.entry, bone: "Bip01 Spine" };
