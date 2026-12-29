@@ -25,7 +25,7 @@ var categories = []publicstats.MarketCategory{
 	{Slug: "armor", Name: "Armor"},
 	{Slug: "accessory", Name: "Accessories"},
 	{Slug: "avatar", Name: "Avatars"},
-	{Slug: "pet", Name: "Pets"},
+	{Slug: petCategory, Name: "Pets"},
 	{Slug: "consumable", Name: "Consumables"},
 	{Slug: "other", Name: "Other"},
 }
@@ -60,7 +60,11 @@ const (
 	typeMagicCube3 = 3
 )
 
-const weaponCategory = "weapon"
+// The categories that code outside the tables names.
+const (
+	weaponCategory = "weapon"
+	petCategory    = "pet"
+)
 
 // equipmentClass is one equipment TypeID3 row: its category and, for body
 // armour, its armour type.
@@ -146,7 +150,7 @@ func Category(types [4]int64) string {
 			if types[2] == typeMagicCube3 {
 				return "other"
 			}
-			return "pet"
+			return petCategory
 		case typeConsumable:
 			return "consumable"
 		}
