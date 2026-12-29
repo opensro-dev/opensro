@@ -61,7 +61,6 @@
   "titleCredit": false
  },
  "controls": [
-  "{\"disabled\":false,\"id\":\"party-settings\",\"kind\":\"button\",\"label\":\"Set\",\"rect\":[1368,799,76,24]}",
   "{\"id\":\"party-setting:1:0\",\"kind\":\"button\",\"label\":\"Exp Auto Share\",\"rect\":[674,426,120,16],\"selected\":false}",
   "{\"id\":\"party-setting:1:1\",\"kind\":\"button\",\"label\":\"Exp Not Shared\",\"rect\":[674,448,120,16],\"selected\":true}",
   "{\"id\":\"party-setting:2:0\",\"kind\":\"button\",\"label\":\"Item Auto Share\",\"rect\":[805,426,120,16],\"selected\":false}",

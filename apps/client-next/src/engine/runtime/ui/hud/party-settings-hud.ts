@@ -60,7 +60,8 @@ export function createPartySettingsHud() {
 		================
 		*/
 		press( id: string ): boolean {
-			if ( id === "party-settings" ) draft = chosen;
+			// Set stays in reach of a movable box: a second press keeps the picks.
+			if ( id === "party-settings" ) draft ??= chosen;
 			else if ( id === "party-settings-cancel" ) draft = null;
 			else if ( id === "party-settings-ok" ) {
 				chosen = draft ?? chosen;
