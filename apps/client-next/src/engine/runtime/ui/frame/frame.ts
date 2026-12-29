@@ -289,6 +289,8 @@ export function closeButton( frame: UiFrame, x: number, y: number, id: CloseCont
 	const CLOSE = frame.chrome.close, CLOSE_PRESS = frame.chrome.closePress, CLOSE_FOCUS = frame.chrome.closeFocus;
 	const r: UiRect = [ x, y, 16, 16 ];
 	blocks.push( r );
+	// The one "Close" caption the shipped textuisystem holds is the letter window's;
+	// it has no generic UIIT_CTL_CLOSE row (#5281).
 	controls.push( { id, label: frame.copy( "UIIT_CTL_LETTER_WINDOWSCLOSE" ), rect: r, kind: "button" } );
 	if ( resources.has( CLOSE ) && resources.has( CLOSE_PRESS ) && resources.has( CLOSE_FOCUS ) ) {
 		rect( frame, {
