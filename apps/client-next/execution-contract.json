@@ -3,6 +3,16 @@
 	"capabilities": [
 		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-step.ts",
+			"functions": ["callback:modalWindow:0"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/battle-arena-step.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-hud.ts",
+			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/admission.ts",
 			"provider": "src/engine/runtime/ui/hud/blocking-dialog.ts",
 			"functions": ["callback:modalWindow:0"]
 		},
