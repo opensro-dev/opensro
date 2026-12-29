@@ -4,7 +4,7 @@
 experimental-tabs.ts - the Experimental window's tabs and rows (port-only)
 
 Port-only, custom (no version of the game has this window). The catalogue the Experimental window lists:
-six tabs by subject, each a scrolling list of titled sections of
+tabs by subject, each a scrolling list (experimental-list.ts) of titled sections of
 preference rows (experimental-hud.ts owns the window's draft state and
 behaviour over them; ui.ts draws them). The rows' shape is
 experimental-row.ts: a row names its preference key, its control id, its
@@ -26,10 +26,7 @@ export {
 ================
 EXPERIMENTAL_TABS
 
-Port-only, not native. Six tabs by subject - Graphics, Interface, Game,
-Map, Notices, Pets - each one scrolling list of titled sections
-(foundation/ui/experimental-list.ts), so a tab holds any number of rows
-and every title reads in full. Opening the window returns to Graphics.
+Port-only, not native. Opening the window returns to the first tab.
 ================
 */
 
@@ -606,6 +603,14 @@ export const EXPERIMENTAL_TABS = [
 						label: "Hunting-ground waypoint",
 						description: "Select a monster to mark its area on the minimap.",
 						help: "A guide monster pick marks its ground on the minimap."
+					},
+					{
+						key: "movementSpeed",
+						id: "experimental-movement-speed",
+						label: "Movement speed",
+						description: "Your speed on the minimap. A normal run is 50.",
+						help: "Shows how fast you or your mount moves right now, with scrolls, skills and slows.",
+						origin: "custom"
 					}
 				]
 			},

@@ -276,7 +276,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 107: the pet's skills in Auto-Skills joined Macro.
 	// 109: Trade tax card joined Interface > Items and mall.
 	// 110: Lower input delay joined Graphics > Image.
-	assert.equal( keys.length, 110 );
+	// 111: Movement speed joined Map > Map and minimap.
+	assert.equal( keys.length, 111 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

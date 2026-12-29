@@ -69,6 +69,37 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 	}
 }
 
+for ( const on of [ false, true ] ) {
+	test(`the movement speed shows over the dial only when asked for, later skin ${on}`, () => {
+		const f = uiFixture();
+		const plates = () =>
+			(f.scenes.at( -1 )?.quads ?? []).filter( q =>
+				!q.texture && q.rect[0] === 1024 - 129 + 36 && q.rect[2] === 60 && q.rect[3] === 13
+			);
+		try {
+			f.state.width = 1024;
+			f.state.height = 768;
+			f.state.entities = [ { .../** @type {any} */ (f.state.entities[0]), walkSpeed: 16, runSpeed: 50 } ];
+			const show = /** @param {boolean} movementSpeed @param {number} at */ ( movementSpeed, at ) => {
+				f.ui.event(
+					/** @type {any} */ ({
+						kind: "experimental-preferences",
+						value: { v1696Interface: on, movementSpeed }
+					})
+				);
+				for ( let i = 0; i < 60; i++ ) f.ui.step( f.state, at + i * 50 );
+			};
+			show( false, 1000 );
+			assert.equal( plates().length, 0 );
+			show( true, 5000 );
+			assert.equal( plates().length, 1 );
+			assert.equal( plates()[0]?.rect[1], on ? 135 : 137 );
+		} finally {
+			f.dispose();
+		}
+	});
+}
+
 test("minimap falls back while the later layout is unavailable", () => {
 	const f = uiFixture( undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
 		"/assets/data/res-ui-v1696/minimap.json": { absent: true }

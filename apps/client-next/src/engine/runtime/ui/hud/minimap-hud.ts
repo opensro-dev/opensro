@@ -39,7 +39,12 @@ import {
 	type MinimapMarker
 } from "@/engine/foundation/ui/minimap-markers";
 import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
-import { minimapAreaName, minimapCoordinates, minimapRotation } from "@/engine/foundation/ui/hud-readouts";
+import {
+	minimapAreaName,
+	minimapCoordinates,
+	minimapRotation,
+	movementSpeedReadout
+} from "@/engine/foundation/ui/hud-readouts";
 import { minimapZoomTarget, advanceMinimapZoom } from "@/engine/foundation/ui/minimap-zoom";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
@@ -62,6 +67,12 @@ const PLAYER_MARKER_OFFSET = 8;
 const PLAYER_MARKER_SIZE = 16;
 // Index of the blocks length in a [quads, controls, blocks] draw mark.
 const MARK_BLOCKS = 2;
+
+// The movement speed's plate, from the dial's corner: over the S mark, in the
+// widest free row of the ring. The text sits centred on it.
+const SPEED_PLATE: UiRect = [ 22, 80, 60, 13 ];
+const SPEED_PLATE_COLOR = [ 0, 0, 0, 0.5 ] as const;
+const ALIGN_CENTER = 1;
 
 // Initial and reset minimap zoom.
 const INITIAL_MINIMAP_ZOOM = 160;
@@ -95,7 +106,9 @@ export interface MinimapHudDeps {
 		art(): ReturnType<typeof minimapArt> | undefined;
 		positions(): ReturnType<typeof minimapNpcPositions> | undefined;
 	};
-	experimental: { state(): { saved: { questTrackerMarkers: boolean; guideWaypoint: boolean; }; }; };
+	experimental: {
+		state(): { saved: { questTrackerMarkers: boolean; guideWaypoint: boolean; movementSpeed: boolean; }; };
+	};
 	mapHud: { guideWaypoint(): Pose | null; };
 	ROOT: string;
 }
@@ -345,6 +358,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_AREANAME!, mx, my, areaName );
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_POS_X!, mx, my, xText );
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_POS_Y!, mx, my, yText );
+		if ( experimental.state().saved.movementSpeed ) drawSpeed( drawFrame, view, mx, my, nodes );
 		const floor = minimapResources.dungeons()?.get( pose.regionId )?.find( f =>
 				f.floorIndex === game?.navigationFloor
 			),
@@ -359,6 +373,35 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 				hudData.zones[floor.floorLabel] ?? hudData.strings[floor.floorLabel] ?? ""
 			);
 		}
+	}
+
+	/*
+	================
+	drawSpeed
+
+	Port-only, not native: the movement speed in the coordinates' own type, on
+	a dark plate so it reads over any map tile.
+	================
+	*/
+	function drawSpeed( drawFrame: UiAuthoredFrame, view: HudView, mx: number, my: number, nodes: AuthoredLayout ) {
+		const value = movementSpeedReadout( view.next!.entities, view.game?.localGid );
+		if ( !value ) return;
+		const dial = nodes.GDR_MINIMAP_ALPHA!.rect;
+		const plate: UiRect = [
+			dial[0] + SPEED_PLATE[0],
+			dial[1] + SPEED_PLATE[1],
+			SPEED_PLATE[RECT_WIDTH],
+			SPEED_PLATE[RECT_HEIGHT]
+		];
+		const node = {
+			...nodes.GDR_MINIMAP_TEXT_POS_X!,
+			rect: plate,
+			hAlign: ALIGN_CENTER,
+			vAlign: ALIGN_CENTER,
+			room: undefined
+		};
+		rect( drawFrame, authoredRect( node, mx, my ), SPEED_PLATE_COLOR );
+		authoredText( drawFrame, node, mx, my, value );
 	}
 
 	/*

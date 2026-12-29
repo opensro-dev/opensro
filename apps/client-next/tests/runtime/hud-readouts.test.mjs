@@ -19,9 +19,14 @@ async function load( file ) {
 	return import( sourceFileUrl( path.join( root, "src/engine", file + ".ts" ) ).href );
 }
 const { bootstrapProgression, progressionPacket } = await load( "foundation/gameplay/progression" );
-const { experienceReadout, minimapAreaName, minimapCoordinates, minimapRotation, skillPointReadouts } = await load(
-	"foundation/ui/hud-readouts"
-);
+const {
+	experienceReadout,
+	minimapAreaName,
+	minimapCoordinates,
+	minimapRotation,
+	movementSpeedReadout,
+	skillPointReadouts
+} = await load( "foundation/ui/hud-readouts" );
 const { movementHeading } = await load( "foundation/gameplay/native-movement" );
 const { feedbackLevels } = await load( "foundation/gameplay/feedback-levels" );
 const { worldMapQuads, worldMapPageAt, worldMapPages, decodeWorldMapLayout, nativeLayout, worldMapImagePaths } =
@@ -52,6 +57,17 @@ test("bootstrap retains exact XP and zero counters; base-stat admission is atomi
 	}
 	assert.equal( state.stats, undefined );
 	assert.equal( next.stats.maxHp, 123456 );
+});
+test("the movement speed is the gait's, and the mount's while riding", () => {
+	const walk = 2, run = 3;
+	const local = { gid: 1, walkSpeed: 16, runSpeed: 99.6, movementMode: run };
+	const horse = { gid: 7, walkSpeed: 45, runSpeed: 95 };
+	assert.equal( movementSpeedReadout( [ horse, local ], 1 ), "Speed 100" );
+	assert.equal( movementSpeedReadout( [ horse, { ...local, movementMode: walk } ], 1 ), "Speed 16" );
+	assert.equal( movementSpeedReadout( [ horse, { ...local, mountedOn: 7 } ], 1 ), "Speed 95" );
+	assert.equal( movementSpeedReadout( [ { ...local, runSpeed: 0 } ], 1 ), "Speed 0", "held in place" );
+	assert.equal( movementSpeedReadout( [ { ...local, mountedOn: 7 } ], 1 ), "", "the mount has not arrived" );
+	assert.equal( movementSpeedReadout( [ horse ], undefined ), "" );
 });
 test("native XP formatting caps incomplete bars and coordinates truncate negative offsets", () => {
 	const levels = feedbackLevels();
