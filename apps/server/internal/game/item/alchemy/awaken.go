@@ -163,7 +163,7 @@ third type numbers it is for, one in each byte of the next two.
 ================
 */
 func awakenStoneFits(stone, gear Reference) bool {
-	if int(stone.Params[0]) != gear.Degree() {
+	if int64(stone.Params[0]) != int64(gear.Degree()) {
 		return false
 	}
 	return slices.Contains(packedClasses(stone.Params[2], stone.Params[3]), gear.Flags>>7&15)
