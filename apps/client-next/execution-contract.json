@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/frame/admission.ts",
+			"provider": "src/engine/runtime/ui/hud/blocking-dialog.ts",
+			"functions": ["callback:modalWindow:0"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/party-window-step.ts",
 			"provider": "src/engine/runtime/ui/hud/party-window-v1696.ts",
 			"functions": ["draw"]

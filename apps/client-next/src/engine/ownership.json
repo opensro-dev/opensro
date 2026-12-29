@@ -641,6 +641,7 @@
     "src/engine/runtime/ui/hud/party-window-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/v1696-party-match-card.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/block-list-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/blocking-dialog.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/block-list-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/guide/resources.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/game-guide-hud.ts": "src/engine/runtime/ui/ui.ts",
