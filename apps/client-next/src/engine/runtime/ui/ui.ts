@@ -397,6 +397,7 @@ import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
 import { drawInventoryWindow } from "./hud/inventory-window";
 import { drawBlockingDialog } from "./hud/blocking-dialog";
+import { drawBattleArenaStep } from "./hud/battle-arena-step";
 import { drawItemMallStep } from "./hud/item-mall-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
@@ -13196,29 +13197,21 @@ Only the original modal policy retires controls outside the question.
 					);
 				}
 				if ( panel === "Battle Arena" && hudData ) {
-					// In front of the window: the rule select's
-					// confirm is a confirm box over it (5840A8).
-					const state = battleArena.state();
-					drawOpsWindow(
-						drawFrame,
-						winDraw,
-						battleArenaWindow( drawFrame, {
-							state,
+					const result = drawBattleArenaStep(
+						{
+							drawOpsWindow: operation => drawOpsWindow( drawFrame, winDraw, operation ),
+							modalWindow: body => frameDraw.modalWindow( drawFrame, panel, body ),
+							simpleMessageBox: box => frameDraw.simpleMessageBox( drawFrame, box )
+						},
+						{
+							frame: drawFrame,
+							hud: battleArena,
 							guild: next.gameplay?.social?.guild,
+							panel,
 							copy: hudCopy
-						} )
+						}
 					);
-					const question = battleArenaConfirmLine( { state, copy: hudCopy } );
-					if ( question ) {
-						controls = frameDraw.modalWindow( drawFrame, panel, () => {
-							frameDraw.simpleMessageBox( drawFrame, {
-								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-								lines: [ question ],
-								yes: "battle-arena-confirm-yes",
-								no: "battle-arena-confirm-no"
-							} );
-						} );
-					}
+					if ( result ) controls = result;
 				}
 				// Port-only (#3910): the score window, and the rank window
 				// unless the rule is Flag, while an arena match stands.

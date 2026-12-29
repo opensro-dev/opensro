@@ -766,6 +766,7 @@
     "src/engine/runtime/ui/hud/entry-notice.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/speech-boards.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/battle-arena-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/battle-arena-step.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/achievement-page-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/layout-painter.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-hud.ts": "src/engine/runtime/ui/ui.ts",
