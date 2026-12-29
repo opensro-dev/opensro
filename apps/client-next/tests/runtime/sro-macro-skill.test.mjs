@@ -1240,8 +1240,9 @@ test("a due buff swap waits for a pickup asked for by hand", () => {
 	g.dispose();
 });
 
-test("a due buff swap waits for a pressed skill still running to its target", () => {
+test("a due buff swap waits for a pressed skill that has not started", () => {
 	const { sent, g, local, monster, slash, moves } = warriorWorld();
+	// The row names no targets, so the client predicts no run-up for it.
 	assert.ok( g.command( { kind: "skill", skillId: slash, gid: monster.gid }, 0, { ...monster, x: 200 }, local ) );
 	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 10 );
 	g.step( 100, local );

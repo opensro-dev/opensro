@@ -6425,6 +6425,7 @@ Packet handling must not depend on which HUD panel is currently open.
 			const answer = coatingAnswer ? null : skillPressAnswer( frame, localGid );
 			if ( answer ) skillPress.answered( now );
 			// A local cast opened or a press was refused: no run-up waits.
+			if ( (answer || coatingAnswer) && frame.opcode === SKILL_CAST_RESULT_OPCODE ) skillPress.started();
 			if ( answer && frame.opcode === SKILL_CAST_RESULT_OPCODE && skillPress.approachEnded() ) dirty = true;
 			if ( frame.opcode === ACTION_STATE_OPCODE && frame.payload.length >= 2 ) {
 				if ( skillPress.commandCount( frame.payload[0]!, frame.payload[1]!, now ) ) dirty = true;
@@ -9572,13 +9573,13 @@ as fast as the answers came back.
 stopAttackForSwap
 
 A repeating basic attack keeps opening swings, and each one locks the hands,
-so a due weapon swap stops it. Only that attack: a pickup, a skill still
-running to its target and a command queued behind the front one were asked
+so a due weapon swap stops it. Only that attack: a pickup, a pressed skill
+that has not started and a command queued behind the front one were asked
 for, and a cancel would drop them for good. The swap waits for those.
 ================
 	*/
 	function stopAttackForSwap() {
-		if ( actionSession.released() || pickup.pending() || skillPress.state().skillQueue ) return;
+		if ( actionSession.released() || pickup.pending() || skillPress.queued() || skillPress.starting() ) return;
 		// Without clearQueue a second held command keeps the cancel back.
 		cancelActionForMovement();
 	}
