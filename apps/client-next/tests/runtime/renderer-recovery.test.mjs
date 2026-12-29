@@ -74,6 +74,7 @@ test("a replacement device refused for memory is retried, not the end of the ses
 		gpu: {
 			requestAdapter: async () => ({
 				features: new Set(),
+				info: { vendor: "qualcomm", architecture: "adreno-7xx" },
 				requestDevice: async () => {
 					let lose;
 					const index = devices.length;
@@ -180,6 +181,8 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	await settle();
 	renderer.frame( { width: 100, height: 100 } );
 	assert.equal( renderer.phase(), "running", renderer.error() ?? undefined );
+	assert.deepEqual( renderer.takeDegradations(), [], "a healthy start reports nothing" );
+	nowMs += 5000;
 	// Lose the device; the replacement's build is refused for memory.
 	devices[0].lose( { reason: "unknown", message: "fixture loss" } );
 	await settle();
@@ -189,6 +192,13 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	await settle();
 	await settle();
 	assert.equal( devices.length, 2, "the replacement device was attempted" );
+	// The picture was black while the game ran on: the loss is reported once.
+	assert.deepEqual( renderer.takeDegradations(), [ {
+		code: "gpu-device-replaced",
+		message: "adapter=qualcomm/adreno-7xx drew=true ageMs=5000 stage=pipelines " +
+			"error=Device lost (unknown): fixture loss"
+	} ] );
+	assert.deepEqual( renderer.takeDegradations(), [], "handed out once" );
 	assert.equal( renderer.phase(), "starting", "the refusal is retried, not terminal" );
 	// The next device builds clean and the session runs on: one frame
 	// stamps the refusal, the clock crosses the wait, the next replaces.
@@ -198,6 +208,8 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	await settle();
 	renderer.frame( { width: 100, height: 100 } );
 	assert.equal( devices.length, 3 );
+	const [refused] = renderer.takeDegradations();
+	assert.match( refused.message, /drew=false .*Not enough memory left/ );
 	assert.equal( renderer.phase(), "running", renderer.error() ?? undefined );
 	renderer.dispose();
 });

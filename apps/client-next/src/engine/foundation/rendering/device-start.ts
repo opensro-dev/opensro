@@ -19,8 +19,22 @@ the leg a start has reached, bounds each leg, words the failure of a
 start that outlived its bound, and shapes the state a bug report carries
 from now on.
 
+A device that is lost and replaced blacks the picture out while the game
+and its sound run on, and only a recovery that gave up was ever filed. A
+player who reloads first files a bug report from a fresh page, which knows
+nothing of the loss (thread 1587452571029868675). The start watch therefore
+keeps each replacement as a non-fatal report for the Agent.
+
 ===========================================================================
 */
+import type { Degradation } from "@/engine/contracts/network";
+import type { GpuFacts } from "@/engine/foundation/rendering/gpu-facts";
+
+// The report a replaced device files. The session sends one per code, so a
+// device lost again and again is one report, never a flood.
+const DEVICE_REPLACED_CODE = "gpu-device-replaced";
+// The placeholder for what the browser or the failed start did not say.
+const UNKNOWN_FIELD = "-";
 
 // The legs of a device start, in the order a start takes them; the first
 // is where a start stands while nothing has answered yet.
@@ -88,6 +102,37 @@ export interface RendererStartState {
 
 /*
 ================
+ReplacedDevice
+
+What the renderer knows about the device it is about to replace.
+================
+*/
+export interface ReplacedDevice {
+	readonly error: string | null;
+	readonly stage: DeviceStartStage;
+	readonly facts: Pick<GpuFacts, "vendor" | "architecture"> | null;
+}
+
+/*
+================
+replacementReport
+
+The short facts come first: the Agent keeps a bounded message, and a
+driver's error text can be long.
+================
+*/
+function replacementReport( lost: ReplacedDevice, ageMs: number, drew: boolean ): Degradation {
+	const adapter = `${lost.facts?.vendor || UNKNOWN_FIELD}/${lost.facts?.architecture || UNKNOWN_FIELD}`;
+	return {
+		code: DEVICE_REPLACED_CODE,
+		message: `adapter=${adapter} drew=${drew} ageMs=${ageMs} stage=${lost.stage} error=${
+			lost.error ?? UNKNOWN_FIELD
+		}`
+	};
+}
+
+/*
+================
 createStartWatch
 
 The clock of the renderer's device starts: when the current device owner
@@ -97,7 +142,9 @@ running frame, and asks it on frames where the device is still starting.
 ================
 */
 export function createStartWatch( createdAtMs: number ) {
-	let startedAtMs = createdAtMs, devicesStarted = 1, stalledInARow = 0;
+	let startedAtMs = createdAtMs, devicesStarted = 1, stalledInARow = 0, drew = false;
+	// The first replacement nobody has taken yet.
+	let report: Degradation | null = null;
 	return {
 		/*
 		================
@@ -106,7 +153,9 @@ export function createStartWatch( createdAtMs: number ) {
 		A fresh device owner took over, for a loss or a stall.
 		================
 		*/
-		replaced( nowMs: number ) {
+		replaced( nowMs: number, lost: ReplacedDevice ) {
+			report ??= replacementReport( lost, Math.round( nowMs - startedAtMs ), drew );
+			drew = false;
 			startedAtMs = nowMs;
 			devicesStarted += 1;
 		},
@@ -119,6 +168,19 @@ export function createStartWatch( createdAtMs: number ) {
 		*/
 		running() {
 			stalledInARow = 0;
+			drew = true;
+		},
+		/*
+		================
+		takeDegradations
+
+		The replacement report still waiting, handed out once.
+		================
+		*/
+		takeDegradations(): Degradation[] {
+			const taken = report ? [ report ] : [];
+			report = null;
+			return taken;
 		},
 		/*
 		================

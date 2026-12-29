@@ -409,8 +409,8 @@ export function createFrontend(
 					message: degradation.message
 				} );
 			}
-			// Held character clocks reach the Agent the same way: the renderer
-			// owns the snapshot rows that hold them, this owner owns the sender.
+			// Held character clocks and a replaced GPU device reach the Agent the
+			// same way: the renderer owns them, this owner owns the sender.
 			for ( const degradation of renderer.takeDegradations?.() ?? [] ) {
 				send( {
 					kind: "client-report",

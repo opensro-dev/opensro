@@ -78,6 +78,7 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 			// start (device-start.ts), so the recovery waits these tests
 			// step the clock through never read as a stalled start.
 			startStage: () => "pipelines",
+			adapterFacts: () => null,
 			recoverable: () => true,
 			error: () => null,
 			textureOptions() {},

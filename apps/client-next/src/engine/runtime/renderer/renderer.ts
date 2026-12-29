@@ -508,6 +508,7 @@ export function createRenderer(
 		meshDraw = null;
 		characters.invalidate();
 		world.invalidate();
+		const lost = { error: device.error(), stage: device.startStage(), facts: device.adapterFacts() };
 		device.dispose();
 		// Read which attempt this is before began() counts it: the
 		// software attempt asks the browser for its fallback adapter.
@@ -522,7 +523,7 @@ export function createRenderer(
 			fallbackAdapter,
 			releaseStacks
 		);
-		startWatch.replaced( performance.now() );
+		startWatch.replaced( performance.now(), lost );
 		followFeatures( device );
 		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
 		device.experimentalVideo( experimental );
@@ -841,12 +842,14 @@ export function createRenderer(
 		================
 		takeDegradations
 
-		Every character snapshot owner's held-clock reports since the last
-		take: the world's rows and each portrait preview's.
+		A replaced device, and every character snapshot owner's held-clock
+		reports since the last take: the world's rows and each portrait
+		preview's.
 		================
 		*/
 		takeDegradations() {
 			return [
+				...startWatch.takeDegradations(),
 				...characters.takeDegradations(),
 				...portrait.takeDegradations(),
 				...partyPortraits.flatMap( child => child.takeDegradations() ),
