@@ -13260,19 +13260,14 @@ Only the original modal policy retires controls outside the question.
 					v1696Resources.resUiWindow( "optionwnd" ) :
 					null;
 				if ( optionLater ) {
-					optionTab = drawOptionStep( {
-						frame: drawFrame,
-						paint: winDraw,
-						window: optionWindowV1696,
-						width: w,
-						height: h,
+					optionTab = drawOptionStep( drawFrame, winDraw, optionWindowV1696, {
 						layout: optionLater,
 						tab: optionTab,
-						videoDraft,
+						video: videoDraft,
 						videoCombo,
 						videoScroll,
 						videoRows: optionVideoRows(),
-						resolutions: optionResolutions(),
+						resolutionEntries: optionResolutions(),
 						resolutionIndex: displaySizeIndex( videoDraft.displaySize ),
 						brightnessEntries: brightnessStepKeys(),
 						frameIndex: frameLimits().indexOf( videoDraft.frameLimit ?? DEFAULT_FRAME_LIMIT ),
@@ -13289,7 +13284,7 @@ Only the original modal policy retires controls outside the question.
 						],
 						audioMax: AUDIO_SLIDER_MAX,
 						sight: sightDraft,
-						gameDraft: optionDraft,
+						game: optionDraft,
 						gameRows: gameOptionRows(),
 						beginner: beginnerDraft,
 						beginnerDisabled,

@@ -1,10 +1,10 @@
 /*
 ===========================================================================
 
-option-step.ts - the later-skin Options window step
+option-step.ts - the later skin's Options window step
 
-The later-skin Options window: its frame, origin, close button and the
-view handed to the option window module.
+Places the window, hands its state to the window module and adds the close
+button. The option state stays in ui.ts.
 
 ===========================================================================
 */
@@ -13,102 +13,61 @@ import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
 import type { OptionWindowInput } from "./option-window-v1696";
 
+const PANEL = "Option";
+// optionwnd's root, and the close button from its top right corner.
+const WINDOW_WIDTH = 700, WINDOW_HEIGHT = 500, CLOSE_RIGHT = 26, CLOSE_TOP = 10;
+// v1.150's camera tab. This window has none, so it opens on the first.
+const CAMERA_TAB = 2, FIRST_TAB = 0;
+
+type WindowMark = readonly [number, number, number, number];
+
 export interface OptionStepPaint {
-	beginWindow( frame: UiAuthoredFrame ): readonly [number, number, number, number];
-	windowOrigin(
-		frame: UiAuthoredFrame,
-		spec: { name: string; initial: readonly [number, number, number, number]; id: string; }
-	): UiRect;
+	beginWindow( frame: UiAuthoredFrame ): WindowMark;
+	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; id: string; } ): UiRect;
 	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
-	endWindow( frame: UiAuthoredFrame, mark: readonly [number, number, number, number] ): void;
+	endWindow( frame: UiAuthoredFrame, mark: WindowMark ): void;
+}
+
+export interface OptionStepWindow {
+	draw( frame: UiAuthoredFrame, input: OptionWindowInput ): void;
 }
 
 /*
 ================
 OptionStepView
 
-One frame of the later-skin Options window step.
+What the window shows; the step adds where it stands.
 ================
 */
-export interface OptionStepView {
-	readonly frame: UiAuthoredFrame;
-	readonly paint: OptionStepPaint;
-	readonly window: { draw( frame: UiAuthoredFrame, input: OptionWindowInput ): void; };
-	readonly width: number;
-	readonly height: number;
-	readonly layout: OptionWindowInput["layout"];
-	readonly tab: number;
-	readonly videoDraft: OptionWindowInput["video"];
-	readonly videoCombo: OptionWindowInput["videoCombo"];
-	readonly videoScroll: OptionWindowInput["videoScroll"];
-	readonly videoRows: OptionWindowInput["videoRows"];
-	readonly resolutions: OptionWindowInput["resolutionEntries"];
-	readonly resolutionIndex: number;
-	readonly brightnessEntries: OptionWindowInput["brightnessEntries"];
-	readonly frameIndex: number;
-	readonly input: OptionWindowInput["input"];
-	readonly bindingLabels: OptionWindowInput["bindingLabels"];
-	readonly bindingNames: OptionWindowInput["bindingNames"];
-	readonly bindingSelected: number;
-	readonly bindingScroll: number;
-	readonly audio: OptionWindowInput["audio"];
-	readonly audioPositions: OptionWindowInput["audioPositions"];
-	readonly audioMax: number;
-	readonly sight: OptionWindowInput["sight"];
-	readonly gameDraft: OptionWindowInput["game"];
-	readonly gameRows: OptionWindowInput["gameRows"];
-	readonly beginner: OptionWindowInput["beginner"];
-	readonly beginnerDisabled: boolean;
-	readonly copy: ( key: string ) => string;
-}
+export type OptionStepView = Omit<OptionWindowInput, "x" | "y">;
 
 /*
 ================
 drawOptionStep
+
+Returns the tab that was drawn, for the caller to keep.
 ================
 */
-export function drawOptionStep( view: OptionStepView ) {
-	const tab = view.tab === 2 ? 0 : view.tab;
-	const admission = view.paint.beginWindow( view.frame );
-	const [px, py] = view.paint.windowOrigin( view.frame, {
-		name: "Option",
+export function drawOptionStep(
+	frame: UiAuthoredFrame,
+	paint: OptionStepPaint,
+	window: OptionStepWindow,
+	view: OptionStepView
+): number {
+	const tab = view.tab === CAMERA_TAB ? FIRST_TAB : view.tab;
+	const admission = paint.beginWindow( frame );
+	const [x, y] = paint.windowOrigin( frame, {
+		name: PANEL,
 		initial: [
-			Math.max( 0, Math.floor( (view.width - 700) / 2 ) ),
-			Math.max( 0, Math.floor( (view.height - 500) / 2 ) ),
-			700,
-			500
+			Math.max( 0, Math.floor( (frame.w - WINDOW_WIDTH) / 2 ) ),
+			Math.max( 0, Math.floor( (frame.h - WINDOW_HEIGHT) / 2 ) ),
+			WINDOW_WIDTH,
+			WINDOW_HEIGHT
 		],
 		id: "window-drag:Option"
 	} );
-	view.window.draw( view.frame, {
-		layout: view.layout,
-		x: px,
-		y: py,
-		tab,
-		video: view.videoDraft,
-		videoCombo: view.videoCombo,
-		videoScroll: view.videoScroll,
-		videoRows: view.videoRows,
-		resolutionEntries: view.resolutions,
-		resolutionIndex: view.resolutionIndex,
-		brightnessEntries: view.brightnessEntries,
-		frameIndex: view.frameIndex,
-		input: view.input,
-		bindingLabels: view.bindingLabels,
-		bindingNames: view.bindingNames,
-		bindingSelected: view.bindingSelected,
-		bindingScroll: view.bindingScroll,
-		audio: view.audio,
-		audioPositions: view.audioPositions,
-		audioMax: view.audioMax,
-		sight: view.sight,
-		game: view.gameDraft,
-		gameRows: view.gameRows,
-		beginner: view.beginner,
-		beginnerDisabled: view.beginnerDisabled,
-		copy: view.copy
-	} );
-	view.paint.closeButton( view.frame, px + 700 - 26, py + 10, panelCloseId( "Option" ) );
-	view.paint.endWindow( view.frame, admission );
+	window.draw( frame, { ...view, x, y, tab } );
+	paint.closeButton( frame, x + WINDOW_WIDTH - CLOSE_RIGHT, y + CLOSE_TOP, panelCloseId( PANEL ) );
+	paint.endWindow( frame, admission );
 	return tab;
 }
