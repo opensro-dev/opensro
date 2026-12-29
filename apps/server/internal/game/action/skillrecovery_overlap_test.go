@@ -306,7 +306,6 @@ func TestShippedHealOverTimeOverlapMutuallyExclusive(t *testing.T) {
 		{"cleric", "SKILL_EU_CLERIC_HEALA_CYCLE_A_01", "SKILL_EU_CLERIC_HEALA_CYCLE_B_01", healOverTimeStateCleric, false},
 		{"bard", "SKILL_EU_BARD_RECOVERA_MPHEAL_A_01", "SKILL_EU_BARD_RECOVERA_MPHEAL_B_01", healOverTimeStateBard, true},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			cycle := shippedOffense(t, tc.cycleCode)
 			orbit := shippedOffense(t, tc.orbitCode)
