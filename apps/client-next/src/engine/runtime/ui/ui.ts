@@ -391,6 +391,7 @@ import { drawInventoryWindow } from "./hud/inventory-window";
 import { drawBlockingDialog } from "./hud/blocking-dialog";
 import { drawBattleArenaStep } from "./hud/battle-arena-step";
 import { drawAttendanceStep } from "./hud/attendance-step";
+import { drawMacroStep } from "./hud/macro-step";
 import { drawItemMallStep } from "./hud/item-mall-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
@@ -13538,44 +13539,26 @@ Only the original modal policy retires controls outside the question.
 				}
 				const macroHud = sroMacroHud.state();
 				if ( macroHud.window !== "none" && game?.sroMacro ) {
-					const macroView = {
+					drawMacroStep( {
+						frame: drawFrame,
+						paint: winDraw,
+						game,
+						hudData: hud.data(),
 						hud: macroHud,
-						live: game.sroMacro,
 						huntPreferences: experimental.state().saved,
 						skillEditor: experimental.state().saved.macroSkillEditor,
-						acquired: macroAcquiredSkills(
-							game.skills ?? [],
-							game.skillIndex,
-							hud.data()?.skillUi.skills
-						).map( skill => ({
-							...skill,
-							// skillUi / NameSymbol → "Castle shield"; Codename is a fallback.
-							name: hudCopy( skill.nameSymbol ?? skill.name ) || skill.name
-						}) ),
-						skillIndex: game.skillIndex,
-						potionStock: macroPotionStock( game.inventory ?? [], iconPath ),
-						inventory: game.inventory ?? [],
-						iconPath
-					};
-					if ( sroMacroHud === recoveryHud ) {
-						const transport = autoPotionEntry( companionPotions.state().draft.transport );
-						drawUnifiedPotion( drawFrame, winDraw, hudCopy, {
-							...macroView,
-							enabled: recoveryEnabled,
-							transportEnabled: transport.enabled,
-							transportPercent: transport.percent
-						} );
-					} else if (
-						// Keep the fallback grid stationary during a drag while the later skin loads.
-						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||
-						!drawV1696Macro( drawFrame, winDraw, {
-							...macroView,
-							windows: v1696Windows,
-							copy: v1696Copy
-						} )
-					) {
-						drawSroMacro( drawFrame, winDraw, macroView, hudCopy );
-					}
+						iconPath,
+						copy: hudCopy,
+						windows: v1696Windows,
+						v1696Copy,
+						carriedFallback: !!carriedMacroSlot?.fallback,
+						recovery: sroMacroHud === recoveryHud ?
+							{
+								enabled: recoveryEnabled,
+								transport: companionPotions.state().draft.transport
+							} :
+							null
+					} );
 				}
 				const uniqueRank = uniqueRankHud.state();
 				if ( uniqueRank && game ) {
