@@ -18,6 +18,7 @@ import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudItemSlotContext } from "./hud-view";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
 // The window's size and its inner margin.
@@ -53,7 +54,7 @@ MarketPaint
 
 The frame's primitives, handed in by ui.ts, their owner: the window,
 the native buttons and close box, a plain rect, and an item slot with its
-tooltip control (bound to ui.ts's slot context).
+tooltip control.
 ================
 */
 export type Mark = readonly [number, number, number, number];
@@ -91,6 +92,11 @@ export interface MarketPaint {
 		frame: UiAuthoredFrame,
 		spec: { r: UiRect; id: string; label: string; value: string; }
 	): void;
+	nativeItem(
+		frame: UiAuthoredFrame,
+		slots: HudItemSlotContext,
+		spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; selected?: boolean; }
+	): void;
 }
 
 /*
@@ -98,8 +104,8 @@ export interface MarketPaint {
 MarketWindowView
 
 What one frame of the window reads: the HUD's drafts, the worker's
-market and bag, the character, the clock and the caret. item draws a bag
-item in a slot, with the overlays ui.ts keeps.
+market and bag, the character, the clock, the caret and what an item slot
+needs to draw a bag item.
 ================
 */
 export interface MarketWindowView {
@@ -111,9 +117,7 @@ export interface MarketWindowView {
 	readonly now: number;
 	readonly focus: string | null;
 	readonly caretVisible: boolean;
-	readonly item: (
-		spec: { id: string; item: InventoryItem | undefined; r: UiRect; selected?: boolean; }
-	) => void;
+	readonly itemSlots: HudItemSlotContext;
 }
 
 // ============================================================================
@@ -193,7 +197,7 @@ export function penOf(
 		*/
 		item( id: string, item: InventoryItem | undefined, r: UiRect, selected = false ) {
 			frameDraw.rect( frame, { r, color: [ 0, 0, 0, .55 ] } );
-			view.item( { id, item, r, selected } );
+			frameDraw.nativeItem( frame, view.itemSlots, { id, item, r, disabled: false, selected } );
 		},
 		/*
 		================

@@ -4,25 +4,17 @@
 step-draw.ts - the frame's draw steps, bound to one step's frame
 
 ui.ts still draws some windows itself, with positional calls. This binds
-the frame owner's functions to the step's frame and item slots once, so
+the frame owner's functions to the step's frame once, so
 those calls stay short and ui.ts keeps no wrapper of its own. A window in
 its own module draws through its paint interface instead.
 
 ===========================================================================
 */
-import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import type { WindowOp } from "@/engine/foundation/ui/window-ops";
-import type {
-	AuthoredFormPaint,
-	CloseControlId,
-	UiAuthoredFrame,
-	UiWindowMark,
-	WindowOpsPaint
-} from "./frame-contract";
+import type { AuthoredFormPaint, UiAuthoredFrame, UiWindowMark, WindowOpsPaint } from "./frame-contract";
 import type { HudDrawPrimitives } from "../hud/hud-draw";
-import type { HudItemSlotContext } from "../hud/hud-view";
 
 type Color = UiQuad["color"];
 
@@ -45,45 +37,17 @@ export interface StepPaint extends HudDrawPrimitives {
 		}
 	): UiRect;
 	endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string, source: UiRect | undefined ): void;
-	windowBox: WindowOpsPaint["windowBox"];
 	paintWindowOps: WindowOpsPaint["paintWindowOps"];
-	comboBox: AuthoredFormPaint["comboBox"];
 	nativePage: AuthoredFormPaint["nativePage"];
-	nativeSpin: AuthoredFormPaint["nativeSpin"];
 	label( frame: UiAuthoredFrame, spec: { value: string; x: number; y: number; color: Color; clip: UiRect; } ): void;
-	nativeTab(
-		frame: UiAuthoredFrame,
-		spec: { id: string; caption: string; r: UiRect; selected: boolean; style: TabStyle; }
-	): void;
-	equipmentOverlay(
-		frame: UiAuthoredFrame,
-		slots: HudItemSlotContext,
-		spec: { item: InventoryItem | undefined; r: UiRect; }
-	): void;
-	nativeItem(
-		frame: UiAuthoredFrame,
-		slots: HudItemSlotContext,
-		spec: { id: string; item: SlotItem; r: UiRect; disabled: boolean; selected: boolean; }
-	): void;
 }
-
-// A tab's art family, its state, and how far its caption stays off its sides.
-interface TabStyle {
-	readonly family: string;
-	readonly disabled?: boolean;
-	readonly busy?: boolean;
-	readonly client?: UiRect;
-}
-
-// What an item slot shows of its item, or nothing in an empty slot.
-type SlotItem = { readonly icon?: string; readonly name?: string; readonly quantity?: number; } | undefined;
 
 /*
 ================
 createStepDraw
 ================
 */
-export function createStepDraw( frame: UiAuthoredFrame, draw: StepPaint, items: HudItemSlotContext ) {
+export function createStepDraw( frame: UiAuthoredFrame, draw: StepPaint ) {
 	/*
 	================
 	windowOrigin
@@ -176,15 +140,6 @@ export function createStepDraw( frame: UiAuthoredFrame, draw: StepPaint, items: 
 
 	/*
 	================
-	windowBox
-	================
-	*/
-	function windowBox( title: string, x: number, y: number, width: number, height: number, tile?: string ) {
-		return draw.windowBox( frame, { title, x, y, width, height, tile } );
-	}
-
-	/*
-	================
 	button
 	================
 	*/
@@ -199,72 +154,6 @@ export function createStepDraw( frame: UiAuthoredFrame, draw: StepPaint, items: 
 		clientTop?: number
 	) {
 		return draw.button( frame, { id, value, x, y, width, disabled, selected, clientTop } );
-	}
-
-	/*
-	================
-	closeButton
-	================
-	*/
-	function closeButton( x: number, y: number, id: CloseControlId ) {
-		return draw.closeButton( frame, x, y, id );
-	}
-
-	/*
-	================
-	authoredImage
-	================
-	*/
-	function authoredImage(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		path = node.texture,
-		fraction = 1,
-		tint: Color = frame.white
-	) {
-		return draw.authoredImage( frame, { node, ox, oy, path, fraction, tint } );
-	}
-
-	/*
-	================
-	authoredText
-	================
-	*/
-	function authoredText(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		value: string,
-		clipToControl: boolean | "clip" = false,
-		fontStyle = 0
-	) {
-		return draw.authoredText( frame, { node, ox, oy, value, clipToControl, fontStyle } );
-	}
-
-	/*
-	================
-	comboBox
-	================
-	*/
-	function comboBox( r: UiRect, id: string, label: string, value: string, disabled = false ) {
-		return draw.comboBox( frame, { r, id, label, value, disabled } );
-	}
-
-	/*
-	================
-	authoredButton
-	================
-	*/
-	function authoredButton(
-		node: AuthoredControl,
-		ox: number,
-		oy: number,
-		id: string,
-		label: string,
-		disabled = false
-	) {
-		return draw.authoredButton( frame, { node, ox, oy, id, label, disabled } );
 	}
 
 	/*
@@ -285,15 +174,6 @@ export function createStepDraw( frame: UiAuthoredFrame, draw: StepPaint, items: 
 
 	/*
 	================
-	authoredChrome
-	================
-	*/
-	function authoredChrome( node: AuthoredControl, ox: number, oy: number ) {
-		return draw.authoredChrome( frame, { node, ox, oy } );
-	}
-
-	/*
-	================
 	nativePage
 	================
 	*/
@@ -301,127 +181,16 @@ export function createStepDraw( frame: UiAuthoredFrame, draw: StepPaint, items: 
 		return draw.nativePage( frame, { layout, px, py, exclude } );
 	}
 
-	/*
-	================
-	nativeFrame
-	================
-	*/
-	function nativeFrame(
-		node: AuthoredControl,
-		px: number,
-		py: number,
-		caption: string,
-		closeId: CloseControlId
-	) {
-		draw.nativeFrame( frame, { node, px, py, caption, closeId } );
-	}
-
-	/*
-	================
-	nativeTab
-	================
-	*/
-	function nativeTab(
-		id: string,
-		caption: string,
-		r: UiRect,
-		selected: boolean,
-		style: TabStyle
-	) {
-		draw.nativeTab( frame, { id, caption, r, selected, style } );
-	}
-
-	/*
-	================
-	equipmentOverlay
-	================
-	*/
-	function equipmentOverlay(
-		item: InventoryItem | undefined,
-		r: UiRect
-	) {
-		draw.equipmentOverlay( frame, items, { item, r } );
-	}
-
-	/*
-	================
-	itemEffects
-	================
-	*/
-	function itemEffects( id: string, owned: InventoryItem, r: UiRect ) {
-		draw.itemEffects( frame, items, { id, owned, r } );
-	}
-
-	/*
-	================
-	nativeItem
-	================
-	*/
-	function nativeItem(
-		id: string,
-		item: SlotItem,
-		r: UiRect,
-		disabled = false,
-		selected = false
-	) {
-		draw.nativeItem( frame, items, { id, item, r, disabled, selected } );
-	}
-
-	/*
-	================
-	itemCount
-	================
-	*/
-	function itemCount(
-		item:
-			| { readonly quantity?: number; readonly typeFlags?: number; readonly refObjId?: number; }
-			| undefined,
-		r: UiRect
-	) {
-		draw.itemCount( frame, items, { item, r } );
-	}
-
-	/*
-	================
-	nativeSpin
-	================
-	*/
-	function nativeSpin(
-		node: AuthoredControl,
-		px: number,
-		py: number,
-		previous: string,
-		next: string,
-		page: number,
-		pages: number
-	) {
-		draw.nativeSpin( frame, { node, px, py, previous, next, page, pages } );
-	}
-
 	return {
-		authoredButton,
-		authoredChrome,
-		authoredImage,
 		authoredLabeledButton,
-		authoredText,
 		beginWindow,
 		button,
-		closeButton,
-		comboBox,
 		endWindow,
-		equipmentOverlay,
 		image,
-		itemCount,
-		itemEffects,
 		label,
-		nativeFrame,
-		nativeItem,
 		nativePage,
-		nativeSpin,
-		nativeTab,
 		paintWindowOps,
 		rect,
-		windowBox,
 		windowOrigin
 	};
 }

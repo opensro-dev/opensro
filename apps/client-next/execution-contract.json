@@ -1954,6 +1954,145 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/speech-boards.ts",
+			"functions": [
+				"measure"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"functions": [
+				"blinded",
+				"overheadPlate",
+				"overheadWords",
+				"seenThrough",
+				"overheadBox",
+				"overheadIcon",
+				"pictureReady"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"boardHeight"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": [
+				"petGearPlate"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/battle-arena-view.ts",
+			"functions": [
+				"battleArenaGauge"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/hud/overheads.ts",
+			"functions": [
+				"boardAt"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/nameplates.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"functions": [
+				"blinded",
+				"overheadPlate",
+				"overheadWords",
+				"overheadIcon"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/overheads.ts",
+			"functions": [
+				"boardAt"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"boardHeight"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"authoredImage"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overheads.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-lines.ts",
+			"functions": [
+				"drawOverheadLines"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/overheads.ts",
+			"provider": "src/engine/runtime/ui/hud/nameplates.ts",
+			"functions": [
+				"drawNameplates"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/speech-boards.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"boardHeight"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/speech-boards.ts",
+			"provider": "src/engine/runtime/ui/hud/overhead-parts.ts",
+			"functions": [
+				"overheadPlate",
+				"overheadWords"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/npc-talk-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads", "run"]

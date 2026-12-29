@@ -134,6 +134,7 @@ issue is in the audit table.
 | One-line input | `ifmessagebox` | `textEdit` (`frame/text-edit.ts`): value, selection, caret and the `text` control. A `password` control still goes over the drawn field |
 | Multiline input | `ifguildwarrequest` | `textBoard` (`frame/text-edit.ts`): the same, wrapped and scrolled by lines |
 | Rich text | `ifgameguide` | `frame.text.guide`; `authoredText` handles markup by itself |
+| Mark, line or plate over a character's head | Names, guild lines, speech | `overheadPlate`, `overheadWords`, `overheadIcon` and `overheadBox` (`hud/overhead-parts.ts`): quads anchored to the character |
 | Tabs, button and progress bar on a later client's page | `nifenchantwnd_re` | `drawTabs` (tabs that do not fit share the row by the length of their names), `drawButton` and `drawGauge` from `runtime/ui/hud/alchemy-parts.ts`. A new page of the Alchemy window gets its owner in `hud/alchemy-pages.ts`; see `hud/awaken-page.ts` |
 | Drop-down | `ifguildwarrequest` | `comboBox`; the open list is `drawComboPopupList` in `hud/combo-popup-list.ts` |
 | Page arrows | `ifcosinventory` | `nativeSpin`; up and down arrows are `verticalSpinChrome` |
@@ -204,7 +205,7 @@ would not show here. A PR that fixes a row deletes it.
 | Block list, row bars | `ui.ts`, `frame.ts` `authoredChrome` | A `CIFWnd` with bar art is skipped, so the window copies the drawing | #6684 |
 | Attendance, Battle Arena, Job Honor, Styria and the v1.696 windows | `hud/*-view.ts`, `hud/v1696-*.ts` | Each defines its own `button` | #6685 |
 
-Overhead speech uses `createSpeech` and the default bitmap face (slot 0) in `ui.ts`. The unused
+Overhead speech uses `createSpeech`, and `hud/speech-boards.ts` draws it in the default bitmap face (slot 0). The unused
 `ifchatbubblewindow` controls have empty text and specify font 7, which the atlas lacks. If a new
 window ever binds text to them, check the original face before wiring it up.
 
