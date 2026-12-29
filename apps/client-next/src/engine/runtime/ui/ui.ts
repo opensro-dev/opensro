@@ -392,6 +392,7 @@ import { drawStorageWindow } from "./hud/storage-window";
 import { drawInventoryWindow } from "./hud/inventory-window";
 import { drawBlockingDialog } from "./hud/blocking-dialog";
 import { drawBattleArenaStep } from "./hud/battle-arena-step";
+import { drawGuildWindowStep } from "./hud/guild-window-step";
 import { drawItemMallStep } from "./hud/item-mall-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
@@ -14301,82 +14302,41 @@ Only the original modal policy retires controls outside the question.
 				}
 				if ( (panel === "Guild" || panel === "Guild tools") && hudData ) {
 					compactGuildShown = !!compact && (w < 477 || h < 393);
-					if ( compactGuildShown ) {
-						const admission = winDraw.beginWindow( drawFrame );
-						const result = drawCompactCommunityPage(
-							drawFrame,
-							winDraw,
-							{
-								width: w,
-								height: h,
-								guildTab,
-								hudData,
-								social: game?.social,
-								friends: game?.friends?.rows ?? [],
-								socialMember,
-								socialPage,
-								friendSelected,
-								friendOffset,
-								sort: guildListHud.state().sort,
-								descending: guildListHud.state().descending,
-								nameMode: guildListHud.state().nameMode,
-								noticeOpen: guildNoticeHud.isOpen(),
-								noticePanel: guildNoticePanel,
-								grantOpen: grantPowerHud.isOpen(),
-								grantRows: capacity => grantPowerHud.visible( capacity ),
-								grantCanScroll: delta => grantPowerHud.canScroll( delta ),
-								grantRights: GRANT_RIGHTS,
-								unionOrder: rows => unionHud.order( rows ),
-								war: guildWarView,
-								letterHud,
-								letterPaint: { partyEdit },
-								copy: hudCopy
-							}
-						);
-						socialPage = result.socialPage;
-						friendSelected = result.friendSelected;
-						friendOffset = result.friendOffset;
-						winDraw.endWindow( drawFrame, admission, "compact-guild" );
-						if ( friendDialog ) friendDialogBox();
-						if ( letterHud.deleting() ) {
-							letterHud.dialogBox( drawFrame );
+					const result = drawGuildWindowStep( drawFrame, winDraw, {
+						compact: compactGuildShown,
+						width: w,
+						height: h,
+						guildTab,
+						hudData,
+						game,
+						list: guildListHud.state(),
+						socialMember,
+						socialPage,
+						friendSelected,
+						friendOffset,
+						noticeOpen: guildNoticeHud.isOpen(),
+						noticePanel: guildNoticePanel,
+						grantOpen: grantPowerHud.isOpen(),
+						grantRows: capacity => grantPowerHud.visible( capacity ),
+						grantCanScroll: delta => grantPowerHud.canScroll( delta ),
+						grantRowCount: GRANT_VISIBLE_ROWS,
+						grantRights: GRANT_RIGHTS,
+						unionOrder: rows => unionHud.order( rows ),
+						war: guildWarView,
+						letterHud,
+						letterPaint: { partyEdit },
+						copy: hudCopy,
+						friendDialog: !!friendDialog,
+						friendDialogBox,
+						syncControls: () => {
 							controls = drawFrame.controls;
-						}
-					} else if ( !laterGuildPanel( "Guild" ) ) {
-						const result = drawGuildWindow( drawFrame, winDraw, {
-							tab: guildTab,
-							hudData,
-							social: game?.social,
-							socialMember,
-							friends: {
-								rows: game?.friends?.rows ?? [],
-								selected: friendSelected,
-								offset: friendOffset
-							},
-							info: {
-								list: guildListHud.state(),
-								noticeOpen: guildNoticeHud.isOpen(),
-								noticePanel: guildNoticePanel,
-								grantOpen: grantPowerHud.isOpen(),
-								grantRows: () => grantPowerHud.visible(),
-								grantRowCount: GRANT_VISIBLE_ROWS,
-								grantRights: GRANT_RIGHTS
-							},
-							unionOrder: rows => unionHud.order( rows ),
-							war: guildWarView,
-							letters: letterHud,
-							letterPaint: { partyEdit },
-							copy: hudCopy
-						} );
-						guildListHud.settle( result.memberOffset );
-						friendSelected = result.friendSelected;
-						friendOffset = result.friendOffset;
-						if ( friendDialog ) friendDialogBox();
-						if ( letterHud.deleting() ) {
-							letterHud.dialogBox( drawFrame );
-							controls = drawFrame.controls;
-						}
-					}
+						},
+						settleList: offset => guildListHud.settle( offset ),
+						laterPanel: () => laterGuildPanel( "Guild" )
+					} );
+					socialPage = result.socialPage;
+					friendSelected = result.friendSelected;
+					friendOffset = result.friendOffset;
 				}
 				if ( panel === "Magic Pang" ) {
 					// The v1.696 machine opens on its select window (0xA73200) and

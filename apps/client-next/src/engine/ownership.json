@@ -691,6 +691,7 @@
     "src/engine/runtime/ui/hud/community-compact-guild-tab.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guild-info-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guild-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/guild-window-step.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/timer-plate.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/community-compact-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/item-mall-step.ts": "src/engine/runtime/ui/ui.ts",
