@@ -543,6 +543,7 @@
     "src/engine/runtime/ui/hud/v1696-auto-potion-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/v1696-attendance-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/attendance-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/attendance-step.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/temple-reputation-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/v1696-guild-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/v1696-guild-panel.ts": "src/engine/runtime/ui/ui.ts",
