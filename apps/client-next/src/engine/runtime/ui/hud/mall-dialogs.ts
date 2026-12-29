@@ -28,7 +28,9 @@ import {
 import { partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
 import { tooltipColor } from "@/engine/foundation/ui/tooltip-rows";
 import type { AuthoredFormPaint, UiAuthoredFrame } from "../frame/frame-contract";
-import { drawMessageRing, drawMessageTile, type MallShown, type MallView, MESSAGE_RING } from "./mall-view";
+import { createMallPen, type MallPen } from "./mall-pen";
+import { drawMessageTile } from "./item-box";
+import { drawMessageRing, type MallShown, type MallView, MESSAGE_RING } from "./mall-view";
 
 // The purchase box, ifitemmallconfirmbuy: its controls, those the page's own
 // pass leaves out, and where the port puts the outcome and the two answers.
@@ -98,27 +100,6 @@ export interface MallDialogView extends MallView {
 
 /*
 ================
-Pen
-
-One box and what draws in it: every control goes to the box's corner.
-================
-*/
-interface Pen {
-	readonly frame: UiAuthoredFrame;
-	readonly x: number;
-	readonly y: number;
-	readonly busy: boolean;
-	copy( key: string ): string;
-	text( node: AuthoredControl, value: string, dy?: number ): void;
-	image( node: AuthoredControl, texture?: string ): void;
-	chrome( node: AuthoredControl ): void;
-	page( layout: AuthoredLayout, exclude: readonly number[], dy?: number ): void;
-	button( node: AuthoredControl, id: string, caption: string, disabled?: boolean, dy?: number ): void;
-	step( node: AuthoredControl, id: string, disabled: boolean ): void;
-}
-
-/*
-================
 openBox
 
 A box of this size in the middle of the screen. Over a mall that holds the
@@ -131,26 +112,12 @@ function openBox(
 	{ modal, game }: MallDialogView,
 	key: string,
 	[width, height]: readonly [number, number]
-): Pen {
+): MallPen {
 	const x = Math.floor( (frame.w - width) / 2 ), y = Math.floor( (frame.h - height) / 2 );
 	if ( modal ) frame.controls = [];
 	else frame.gameWindows?.child( frame, key );
 	frame.blocks.push( [ x, y, width, height ] );
-	return {
-		frame,
-		x,
-		y,
-		busy: !!game.inventoryPending,
-		copy: key => frame.copy( key ),
-		text: ( node, value, dy = 0 ) => draw.authoredText( frame, { node, ox: x, oy: y + dy, value } ),
-		image: ( node, texture = node.texture ) =>
-			draw.authoredImage( frame, { node: { ...node, texture }, ox: x, oy: y } ),
-		chrome: node => draw.authoredChrome( frame, { node, ox: x, oy: y } ),
-		page: ( layout, exclude, dy = 0 ) => draw.nativePage( frame, { layout, px: x, py: y + dy, exclude } ),
-		button: ( node, id, caption, disabled = false, dy = 0 ) =>
-			draw.authoredLabeledButton( frame, { node, ox: x, oy: y + dy, id, caption, disabled } ),
-		step: ( node, id, disabled ) => draw.authoredButton( frame, { node, ox: x, oy: y, id, label: "", disabled } )
-	};
+	return createMallPen( frame, draw, x, y, !!game.inventoryPending );
 }
 
 /*
@@ -161,7 +128,7 @@ A number to type, drawn by its control's authored alignment.
 ================
 */
 function drawNumber(
-	pen: Pen,
+	pen: MallPen,
 	node: AuthoredControl,
 	{ id, label, value, maxLength }: { id: string; label: string; value: number; maxLength: number; }
 ) {
@@ -184,7 +151,7 @@ drawBuyPage
 The purchase box's own art. The fill belongs behind the authored controls.
 ================
 */
-function drawBuyPage( pen: Pen, page: AuthoredLayout, growth: number ) {
+function drawBuyPage( pen: MallPen, page: AuthoredLayout, growth: number ) {
 	const ground = mallControl( page, BUY_GROUND_ID ), [x, y, width, height] = ground.rect;
 	pen.chrome( { ...ground, rect: [ x, y, width, height + growth ] } );
 	for ( const node of authoredPaintOrder( page ) ) {
@@ -201,7 +168,7 @@ drawPrices
 A row for each currency the item takes; the points' row asks how many.
 ================
 */
-function drawPrices( pen: Pen, row: AuthoredLayout, prices: ReturnType<typeof mallCurrencyRows>["rows"] ) {
+function drawPrices( pen: MallPen, row: AuthoredLayout, prices: ReturnType<typeof mallCurrencyRows>["rows"] ) {
 	for ( const { y, amount, label } of prices ) {
 		pen.page( row, PRICE_DRAWN_HERE, y );
 		pen.text( mallControl( row, PRICE_AMOUNT_ID ), String( amount ), y );
@@ -272,7 +239,7 @@ drawGoods
 The one item to put into the basket or take out of it.
 ================
 */
-function drawGoods( pen: Pen, store: AuthoredLayout, offer: MallOffer, icon: string | null ) {
+function drawGoods( pen: MallPen, store: AuthoredLayout, offer: MallOffer, icon: string | null ) {
 	const name = mallControl( store, GOODS_NAME_ID );
 	pen.image( mallControl( store, GOODS_FRAME_ID ) );
 	pen.image( name );
@@ -288,7 +255,7 @@ A row for each worn piece.
 ================
 */
 function drawWorn(
-	pen: Pen,
+	pen: MallPen,
 	template: AuthoredControl,
 	offers: readonly MallOffer[],
 	{ rowStart, rowPitch }: ReturnType<typeof mallQuestionLayout>
@@ -312,7 +279,7 @@ drawPointRow
 The points the purchase spends, with the button that asks how many.
 ================
 */
-function drawPointRow( pen: Pen, store: AuthoredLayout, points: number, y: number ) {
+function drawPointRow( pen: MallPen, store: AuthoredLayout, points: number, y: number ) {
 	const at = ( id: number ) => {
 		const node = mallControl( store, id ), [x, , width, height] = node.rect;
 		return { ...node, rect: [ x, y, width, height ] as UiRect };
@@ -331,7 +298,7 @@ What the basket or the worn goods cost together.
 ================
 */
 function drawTotal(
-	pen: Pen,
+	pen: MallPen,
 	store: AuthoredLayout,
 	kind: "worn" | "basket",
 	total: number,
