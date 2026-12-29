@@ -132,10 +132,6 @@ type QuestMonsterSpawn struct {
 	HasRarity            bool
 	Aggressive           bool
 	TacticsGrade         uint8
-	// AvoidClosedObjects redraws the landing point (up to questSpawnAttempts times) while it is
-	// inside a closed object, so the monster can be hit (port-only, not native: the retail
-	// scripts take their first draw). Ignored until SetSpawnClosedObjectCheck is wired.
-	AvoidClosedObjects bool
 	// KeepFloor redraws a landing point that cannot be walked to from Position, lands on
 	// Position when every draw fails, and holds the monster on that floor afterwards
 	// (monster.Instance.KeepsFloor; port-only, not native).
@@ -158,8 +154,8 @@ type QuestMonsterSpawn struct {
 	SiegeGuildName string
 }
 
-// questSpawnAttempts bounds the redraws of an AvoidClosedObjects or KeepFloor spawn. The last
-// draw stands, except that KeepFloor then lands on the centre.
+// questSpawnAttempts bounds the redraws of a refused landing point (questLandingRefused). The
+// last draw stands, except that KeepFloor then lands on the centre.
 const questSpawnAttempts = 24
 
 // eventAggressiveSight is the sight an event monster forced aggressive
@@ -242,11 +238,13 @@ func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 questLandingRefused
 
 Whether a drawn landing point must be drawn again: it is inside a closed
-object, or it is not on the floor the centre stands on.
+object, where nothing can hit the monster and it cannot walk out (port-only,
+not native: the retail scripts take their first draw), or it is not on the
+floor the centre stands on.
 ================
 */
 func (s *MonsterState) questLandingRefused(request QuestMonsterSpawn, point monster.SpawnPoint) bool {
-	if request.AvoidClosedObjects && s.closedObject != nil && s.closedObject(spawnPointFrame(point)) {
+	if !request.atNamedPoint() && s.insideClosedObject(point) {
 		return true
 	}
 	if !request.KeepFloor || s.collide == nil {
