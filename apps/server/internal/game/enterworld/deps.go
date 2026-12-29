@@ -171,6 +171,9 @@ type Deps struct {
 	// SocketStones publishes the stones SRO_SOCKET_ALCHEMY loaded
 	// (port-only, #3911); empty is native.
 	SocketStones []SocketStonePublication
+	// CraftRecipes publishes the recipes SRO_CRAFTING loaded (port-only,
+	// later-native v1.696, #4575); empty is native.
+	CraftRecipes []CraftRecipePublication
 	// QuickFuse publishes the port-only SRO_QUICK_FUSE rule
 	// (action/quickfuse.go); false is native.
 	QuickFuse bool

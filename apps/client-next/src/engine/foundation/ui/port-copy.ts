@@ -18,6 +18,7 @@ import { ARENA_CHEST_COPY } from "@/engine/foundation/ui/arena-chest-copy";
 import { CARAVAN_HIRE_COPY } from "@/engine/foundation/ui/caravan-hire-copy";
 import { CHAT_PANEL_COPY } from "@/engine/foundation/ui/chat-panel-copy";
 import { CLICK_BAR_COPY } from "@/engine/foundation/ui/click-bar-copy";
+import { CRAFT_COPY } from "@/engine/foundation/ui/craft-copy";
 import { DYNAMIC_RANKING_COPY } from "@/engine/foundation/ui/dynamic-ranking-copy";
 import { FORTRESS_COPY } from "@/engine/foundation/ui/fortress-copy";
 import { GUILD_COPY } from "@/engine/foundation/ui/guild-copy";
@@ -138,6 +139,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		CARAVAN_HIRE_COPY,
 		CHAT_PANEL_COPY,
 		CLICK_BAR_COPY,
+		CRAFT_COPY,
 		DYNAMIC_RANKING_COPY,
 		FORTRESS_COPY,
 		GUILD_COPY,

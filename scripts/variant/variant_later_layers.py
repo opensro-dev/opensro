@@ -23,6 +23,7 @@ from content import battle_arena_import
 from content import battle_arena_items_import
 from content import colosseum_import
 from content import constantinople_import
+from content import craft_recipes_import
 from content import daily_manager_import
 from content import export_world_import
 from content import gears_stone_import
@@ -103,6 +104,9 @@ LATER_LAYERS = (
 	# The socket stones and their two tools (#3911), on the switch the
 	# server's socket rules read; their skills are a later slice.
 	("socketStones", socket_stone_items_import.add_socket_stone_items),
+	# The recipes that craft the lower socket stones (#4575): SRO_CRAFTING,
+	# after the stones they make.
+	("craftRecipes", craft_recipes_import.add_craft_recipes),
 	# The Alchemy box's Advanced Destroyer Rondo and captions (#3915):
 	# SRO_ALCHEMY_BOX stages the one v1.696 rondo row beside the socket
 	# stones' item layers.

@@ -514,6 +514,7 @@ export type GameplayCommand =
 	// 0x746F at the open shop's smith: mode 1 repairs one slot, 2 everything.
 	| { readonly kind: "shop-repair"; readonly mode: 1 | 2; readonly slot: number; }
 	| import("./item-process").ItemProcessCommand
+	| import("./crafting").CraftCommand
 	| { readonly kind: "mall-open"; }
 	| {
 		readonly kind: "mall-buy";
@@ -1420,6 +1421,10 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#3911): the Alchemy window's Socket page; absent on a shard
 	// without the server's SRO_SOCKET_ALCHEMY.
 	readonly socketAlchemy?: import("./item-process").SocketAlchemyState;
+	// Port-only (#4575): the shard's recipes and the player's own; absent on a
+	// shard without the server's SRO_CRAFTING.
+	readonly craftRecipes?: readonly import("./crafting").CraftRecipe[];
+	readonly craft?: import("./crafting").CraftState;
 	readonly gacha?: import("./item-process").GachaState;
 	readonly exchange?: import("./item-process").ExchangeState;
 	readonly stall?: import("@/engine/foundation/gameplay/stall").StallState;

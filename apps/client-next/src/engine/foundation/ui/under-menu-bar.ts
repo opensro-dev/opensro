@@ -36,7 +36,7 @@ export const MENU_ROWS = [
 	{ id: 108, textKey: "UIIT_STT_TOGGLE_COMMUNITY", icon: "ub_new_icon_commu", target: "toggle-window:Guild" },
 	{ id: 111, textKey: "UIIT_STT_TOGGLE_QUEST", icon: "ub_new_icon_quest", target: "toggle-window:Quests" },
 	{ id: 114, textKey: "UIIT_STT_TOGGLE_ENCHANT", icon: "ub_new_icon_alchemy", target: "toggle-window:Alchemy" },
-	{ id: 115, textKey: "UIIT_STT_MK", icon: "ub_new_icon_making", target: null },
+	{ id: 115, textKey: "UIIT_STT_MK", icon: "ub_new_icon_making", target: "toggle-window:Craft recipes" },
 	{
 		id: 104,
 		textKey: "UIIT_PAG_COLLECTION_WINDOW",

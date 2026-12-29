@@ -19,6 +19,7 @@ This module only decides the entries; platform/feature-menu.ts draws them.
 */
 import { PVP_KINGS_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
 import type { UiFeatureMenuEntry } from "@/engine/contracts/ui";
+import { CRAFT_RECIPES_PANEL } from "@/engine/foundation/ui/craft-list";
 
 // The click each entry sends (ui.ts window routes and the market's toggle).
 const ATTENDANCE_PANEL = "Attendance Calendar";
@@ -35,6 +36,8 @@ const JOB_HONOR_PANEL = "Job Honor Rank";
 // Port-only, not native (#5994): the v1.696 Temple area Point window.
 const TEMPLE_REPUTATION_PANEL = "Temple area Point";
 const UNIQUE_HISTORY_PANEL = "Unique History";
+// Port-only, later-native (#4575): the recipes the character learned.
+const CRAFTING_LABEL = "Craft";
 const DYNAMIC_RANKING_PANEL = "Dynamic Ranking";
 
 // The Achievements entry opens the Title window on its Achievement page
@@ -73,6 +76,8 @@ export interface FeatureMenuState {
 	readonly jobHonor: boolean;
 	// Port-only (#5994): the Temple area Point window, off unless turned on.
 	readonly templeReputation?: boolean;
+	// The shard crafts (SRO_CRAFTING); its later bar has an entry of its own.
+	readonly crafting?: boolean;
 	readonly news: boolean;
 	readonly collectionBook: boolean;
 	readonly laterBar: boolean;
@@ -137,6 +142,7 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 		);
 	}
 	if ( !state.laterBar ) {
+		if ( state.crafting ) entries.push( toggleEntry( state, CRAFT_RECIPES_PANEL, "crafting", CRAFTING_LABEL ) );
 		if ( state.collectionBook ) entries.push( toggleEntry( state, COLLECTION_BOOK_PANEL, "collection" ) );
 		entries.push( toggleEntry( state, TITLE_PANEL, "title" ) );
 	}

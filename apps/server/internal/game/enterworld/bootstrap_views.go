@@ -81,6 +81,7 @@ type bootstrapSuccessView struct {
 	LevelCap                int64                    `json:"levelCap,omitempty"`
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
 	SocketStones            []SocketStonePublication `json:"socketStones,omitempty"`
+	CraftRecipes            []CraftRecipePublication `json:"craftRecipes,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
@@ -199,6 +200,7 @@ type bootstrapBlobSuccessView struct {
 	LevelCap                int64                    `json:"levelCap,omitempty"`
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
 	SocketStones            []SocketStonePublication `json:"socketStones,omitempty"`
+	CraftRecipes            []CraftRecipePublication `json:"craftRecipes,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
@@ -274,6 +276,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	LevelCap                int64                    `json:"levelCap,omitempty"`
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
 	SocketStones            []SocketStonePublication `json:"socketStones,omitempty"`
+	CraftRecipes            []CraftRecipePublication `json:"craftRecipes,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
@@ -377,6 +380,7 @@ func (r *BootstrapResult) blobView() any {
 		LevelCap:                  r.LevelCap,
 		EquipmentSets:             r.EquipmentSets,
 		SocketStones:              r.SocketStones,
+		CraftRecipes:              r.CraftRecipes,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
 		FastDenReturn:             r.FastDenReturn,
@@ -469,6 +473,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		LevelCap:                  r.LevelCap,
 		EquipmentSets:             r.EquipmentSets,
 		SocketStones:              r.SocketStones,
+		CraftRecipes:              r.CraftRecipes,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
 		FastDenReturn:             r.FastDenReturn,
@@ -595,6 +600,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		LevelCap:                  r.LevelCap,
 		EquipmentSets:             r.EquipmentSets,
 		SocketStones:              r.SocketStones,
+		CraftRecipes:              r.CraftRecipes,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
 		FastDenReturn:             r.FastDenReturn,

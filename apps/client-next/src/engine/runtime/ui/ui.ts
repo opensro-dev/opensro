@@ -310,7 +310,7 @@ import { drawNpcTalkWindow, NPC_TALK_TITLE_ID } from "./hud/npc-talk-window";
 import { drawPetWindow, PET_TAB_BAG, PET_TAB_INFO, petTabsOffered } from "./hud/pet-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
-import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
+import { createSocketPage } from "./hud/socket-page";
 import { SOCKET_TAB_ID } from "./hud/alchemy-parts";
 import { type AlchemyPaint, drawAlchemyWindow } from "./hud/alchemy-window";
 import { ARENA_ITEM_PREFIX, createArenaChestHud } from "./hud/arena-chest-hud";
@@ -459,6 +459,10 @@ import { createFortressBlessingHud } from "./hud/fortress-blessing-hud";
 import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { drawTitleWindow } from "./hud/title-window";
+import { drawCraftWindows } from "./hud/craft-windows";
+import { createCraftHud } from "./hud/craft-hud";
+import { benchDrop, benchPick } from "@/engine/foundation/ui/bench-slots";
+import { CRAFT_COUNT, CRAFT_ID, isCraftPanel } from "@/engine/foundation/ui/craft-list";
 import { createFortressMapHud } from "./hud/fortress-map-hud";
 import { drawFortressMap, drawTowerTypes, type FortressMapPaint } from "./hud/fortress-map-window";
 import {
@@ -1005,6 +1009,7 @@ const INVENTORY_POPUP_PANELS: readonly string[] = [
 	"Inventory",
 	"Shop",
 	"Alchemy",
+	"Craft",
 	GRANT_PANEL,
 	"COS inventory",
 	"Storage"
@@ -1520,10 +1525,10 @@ export function createUi( ports: UiPorts ) {
 	}
 	/*
 	================
-	socketPressed
+	windowPressed
 	================
 	*/
-	function socketPressed( press: SocketPagePress | null ) {
+	function windowPressed( press: { refusal?: string; command?: Parameters<typeof sendGameplay>[0]; } | null ) {
 		if ( press?.refusal ) hudMessages.append( hudCopy( press.refusal ) );
 		if ( press?.command ) sendGameplay( press.command );
 	}
@@ -1553,6 +1558,7 @@ export function createUi( ports: UiPorts ) {
 	const pvpDuelHud = createPvpDuelHud( { experimental, overlayBottom: pvpDuelOverlayBottom } );
 	// The later client's Title window (#3502): its pick and scroll.
 	const titleWindowHud = createTitleWindowHud();
+	const craftHud = createCraftHud();
 	// The v1.696 client's Server Mission gauge (CNIFServerEvent, 0x34F2): native, no row.
 	const serverEventHud = createServerEventHud();
 	// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission gauge (server-mission-hud.ts).
@@ -1665,10 +1671,7 @@ export function createUi( ports: UiPorts ) {
 	let titleWarmAdded = false;
 	function declareTitleWarmArt() {
 		if ( titleWarmAdded ) return;
-		const images = v1696Resources.images();
-		if ( !images ) return;
-		resLayoutResources.request( "res-ui-v1696", "title_main", images );
-		const layout = resLayoutResources.take( "res-ui-v1696", "title_main" );
+		const layout = v1696Resources.laterLayout( "title_main" );
 		if ( !layout ) return;
 		windowWarm.add( titleWindowWarmArt( layout ) );
 		titleWarmAdded = true;
@@ -1811,7 +1814,8 @@ export function createUi( ports: UiPorts ) {
 		v1696: v1696Resources,
 		route: id => activate( id ),
 		runAction: id => executeAction( id ),
-		collectionBook: () => collectionBook.on() && !!resLayoutResources.collection()
+		collectionBook: () => collectionBook.on() && !!resLayoutResources.collection(),
+		crafting: () => !!view?.gameplay?.craft
 	} );
 	const buffBoardHud = createBuffBoardHud( { resources, hudCopy, draw: hudDraw } );
 	const durabilityWarningHud = createDurabilityWarningHud( { resources, hudCopy, draw: hudDraw } );
@@ -3003,6 +3007,8 @@ export function createUi( ports: UiPorts ) {
 		panel = next;
 		windowPlacement.retire( "window-drag:" + previousPanel );
 		if ( isMainPopupPage( next ) ) mainPopupHud.remember( next );
+		const craftStop = craftHud.panelChanged( previousPanel, next, view?.gameplay );
+		if ( craftStop ) sendGameplay( craftStop );
 		// Enter hooks are shared by sidebar, menu, keyboard and contextual links.
 		if ( next === "Experimental" ) experimental.open();
 		else if ( previousPanel === "Experimental" ) experimental.closePetGearFilter();
@@ -3029,9 +3035,7 @@ export function createUi( ports: UiPorts ) {
 			processPage = 0;
 			sendGameplay( { kind: "alchemy-open" } );
 		}
-		if ( next === "Party Matching" ) {
-			partyMatching.open();
-		}
+		if ( next === "Party Matching" ) partyMatching.open();
 		if ( next === "Academy Matching" ) {
 			academySelection = 0;
 			academyForm.close();
@@ -3039,11 +3043,8 @@ export function createUi( ports: UiPorts ) {
 				sendGameplay( { kind: "academy-page", page: 1 } );
 			}
 		}
-		if ( next === "Unique History" ) {
-			// Port-only (#4961): opening the window asks the shard for
-			// its latest kills (0x7FDA); the answer draws when it comes.
-			sendGameplay( { kind: "unique-history" } );
-		}
+		// Port-only (#4961): opening asks the shard for its latest kills (0x7FDA).
+		if ( next === "Unique History" ) sendGameplay( { kind: "unique-history" } );
 		if ( next === "Dynamic Ranking" ) {
 			// Port-only (#4960): opening the window asks the shard for
 			// the board on show (0x7FDC); the draw re-asks on a cadence
@@ -5488,7 +5489,7 @@ export function createUi( ports: UiPorts ) {
 			socketPage.choose( true );
 			alchemyConfirmDismantle = false;
 		} else if ( id.startsWith( "alchemy-socket" ) && view.gameplay?.socketAlchemy ) {
-			socketPressed( socketPage.press( id, view.gameplay.inventory, view.gameplay.socketAlchemy ) );
+			windowPressed( socketPage.press( id, view.gameplay.inventory, view.gameplay.socketAlchemy ) );
 		} else if ( id.startsWith( "alchemy-tab:" ) ) {
 			socketPage.choose( false );
 			// The box's tabs (v1.696, #3915): the tab owns the operation,
@@ -5502,7 +5503,7 @@ export function createUi( ports: UiPorts ) {
 			const item = view.gameplay?.inventory.find( r => r.slot === Number( id.slice( 13 ) ) );
 			const sockets = view.gameplay?.socketAlchemy;
 			if ( item && socketPage.shown( sockets ) ) {
-				socketPressed( socketPage.give( item, view.gameplay!.inventory, sockets ) );
+				windowPressed( socketPage.give( item, view.gameplay!.inventory, sockets ) );
 			} else if ( item && !view.gameplay?.inventoryPending ) {
 				const target = alchemySlots.length ?
 					view.gameplay?.inventory.find( r => r.slot === alchemySlots[0] ) :
@@ -6322,6 +6323,17 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( PVP_DUEL_ID_PREFIX ) || id.startsWith( EVENT_CALL_ID ) ) {
 			const command = eventCallCommand( id ) ?? pvpDuelHud.click( id, Date.now() );
 			if ( command ) sendGameplay( command );
+			dirty = true;
+		} else if ( id.startsWith( CRAFT_ID ) ) {
+			const npc = view.entities.find( e => e.gid === view!.gameplay?.target ),
+				press = craftHud.press( id, view.gameplay, npc?.codename ? { ...npc, codename: npc.codename } : null );
+			windowPressed( press );
+			if ( press?.open ) {
+				// A window of its own, as the market: it ends the NPC's talk.
+				if ( view.gameplay?.npcConversation ) sendGameplay( { kind: "npc-close" } );
+				npcPanel.hide();
+				setPanel( press.open );
+			}
 			dirty = true;
 		} else if ( id.startsWith( "title-window-" ) ) {
 			// The Title window (#3502): its row picks and list steps; a
@@ -9062,43 +9074,15 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
-			if (
-				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
-				panel === "Unique Status"
-			) {
-				// Port-only (#3531): the list's wheel and thumb live in the hud.
-				if ( uniqueStatusHud.pointer( event ) ) {
-					dirty = true;
-					return;
-				}
-			}
-			if (
-				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
-				(panel === "Unique History" || panel === "Server Mission")
-			) {
-				// Port-only (#4961, Server Missions): the lists' wheel and thumb live in their huds.
-				if ( (panel === "Unique History" ? uniqueHistoryHud : serverMissionHud).pointer( event ) ) {
-					dirty = true;
-					return;
-				}
-			}
-			if (
-				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
-				panel === "Dynamic Ranking"
-			) {
-				// Port-only (#4960): the list's wheel and thumb live in the hud.
-				if ( dynamicRankingHud.pointer( event ) ) {
-					dirty = true;
-					return;
-				}
-			}
-			if (
-				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
-				panel === "Title"
-			) {
-				// The Title window (#3502): the list's wheel and thumb
-				// live in the hud.
-				if ( titleWindowHud.pointer( event ) ) {
+			if ( event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ) {
+				// These windows' lists keep their wheel and thumb in their own huds.
+				const taken = panel === "Unique Status" && uniqueStatusHud.pointer( event ) ||
+					panel === "Unique History" && uniqueHistoryHud.pointer( event ) ||
+					panel === "Server Mission" && serverMissionHud.pointer( event ) ||
+					panel === "Dynamic Ranking" && dynamicRankingHud.pointer( event ) ||
+					panel === "Title" && titleWindowHud.pointer( event ) ||
+					isCraftPanel( panel ) && craftHud.pointer( event, view?.gameplay );
+				if ( taken ) {
 					dirty = true;
 					return;
 				}
@@ -9880,10 +9864,9 @@ export function createUi( ports: UiPorts ) {
 						activateMarket( "market-sell-slot:" + item.slot );
 						return;
 					}
-					if (
-						item && target && !target.disabled && panel === "Alchemy" && target.id.startsWith( "alchemy-" )
-					) {
-						activate( "alchemy-slot:" + item.slot );
+					const bench = item && target && !target.disabled && benchDrop( panel, target.id, item.slot );
+					if ( bench ) {
+						activate( bench );
 						return;
 					}
 					// Port-only: a bag item dropped on a wolf gear slot is worn; the
@@ -10084,8 +10067,9 @@ export function createUi( ports: UiPorts ) {
 					}
 					return;
 				}
-				if ( panel === "Alchemy" && event.id.startsWith( "slot:" ) ) {
-					activate( "alchemy-slot:" + event.id.slice( 5 ) );
+				const bench = benchPick( panel, event.id );
+				if ( bench ) {
+					activate( bench );
 					dirty = true;
 					return;
 				}
@@ -10533,10 +10517,11 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 					return;
 				}
-				// Ctrl+click puts a bag item into the open alchemy window as
+				// Ctrl+click puts a bag item into the open alchemy or craft window as
 				// double-click does: port-only, not native (owner decision 2026-10-10).
-				if ( event.ctrl && panel === "Alchemy" && event.id.startsWith( "slot:" ) ) {
-					activate( "alchemy-slot:" + event.id.slice( 5 ) );
+				const bench = event.ctrl && benchPick( panel, event.id );
+				if ( bench ) {
+					activate( bench );
 					carriedItem = null;
 					inventorySlot = -1;
 					dirty = true;
@@ -10784,6 +10769,7 @@ export function createUi( ports: UiPorts ) {
 					letterHud.editDraft( event.id, event.value );
 				} else if ( event.id === "academy-name" ) academyName = event.value;
 				else if ( event.id === "alchemy-quantity" ) alchemyQuantity = event.value;
+				else if ( event.id === CRAFT_COUNT ) craftHud.edit( event.value );
 				else if ( event.id === FORTRESS_TAX_RATE && panel === FORTRESS_TAX_PANEL ) {
 					// The slider's position is the ratio plus 20 (664C00).
 					fortressTaxHud.slide( Number( event.value ) + FORTRESS_TAX_MIN );
@@ -11270,9 +11256,11 @@ export function createUi( ports: UiPorts ) {
 				if ( !alchemyEffectCell( now - alchemyEffect.startedAt ) ) alchemyEffect = null;
 				dirty = true;
 			}
-			if ( next.gameplay?.alchemy?.preparing !== undefined || next.gameplay?.socketAlchemy?.pending ) {
-				dirty = true;
-			}
+			craftHud.reconcile( next.gameplay?.inventory ?? [] );
+			if (
+				next.gameplay?.alchemy?.preparing !== undefined || next.gameplay?.socketAlchemy?.pending ||
+				next.gameplay?.craft?.batch
+			) dirty = true;
 			const socketLine = socketPage.finishedLine( next.gameplay?.socketAlchemy, hudCopy );
 			if ( socketLine ) hudMessages.append( socketLine );
 			const managerMenu = next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu" &&
@@ -11463,9 +11451,9 @@ export function createUi( ports: UiPorts ) {
 			// `skin` inside the step's frame scope.
 			const interfaceSkin = skin;
 			const v1696Ui = interfaceSkin.v1696();
-			// The Title window draws the later client's own layout on either
-			// interface (#5856): its panel borrows the later art's index.
-			if ( v1696Resources.step( v1696Ui, panel === "Title" ) ) dirty = true;
+			// The Title and craft windows draw the later client's own layouts on
+			// either interface (#5856): they borrow the later art's index.
+			if ( v1696Resources.step( v1696Ui, panel === "Title" || isCraftPanel( panel ) ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -12166,6 +12154,7 @@ export function createUi( ports: UiPorts ) {
 					dynamicRankingHud.reset();
 					pvpDuelHud.reset();
 					titleWindowHud.reset();
+					craftHud.reset();
 					eventCalendar.reset();
 					changelogHud.reset();
 					whatsNewHud.stop();
@@ -13745,15 +13734,23 @@ Only the original modal policy retires controls outside the question.
 					drawDynamicRanking( drawFrame, winDraw, dynamicRankingHud, game.dynamicRanking ?? null );
 				}
 				if ( panel === "Title" && game ) {
-					const titleImages = v1696Resources.images();
-					if ( titleImages ) resLayoutResources.request( "res-ui-v1696", "title_main", titleImages );
 					drawTitleWindow( drawFrame, winDraw, {
 						hud: titleWindowHud,
-						layout: titleImages ? resLayoutResources.take( "res-ui-v1696", "title_main" ) : null,
+						layout: v1696Resources.laterLayout( "title_main" ),
 						titles: game.titleWindow ?? null,
 						achievements: game.achievementWindow ?? null
 					} );
 				}
+				drawCraftWindows( drawFrame, winDraw, {
+					panel,
+					hud: craftHud,
+					game,
+					nowMs: view?.simulationTimeMs ?? 0,
+					layout: v1696Resources.laterLayout,
+					itemSlots,
+					iconPath,
+					edit: partyEdit
+				} );
 				controls = drawReverseReturnWindows( drawFrame, winDraw, {
 					hud: reverseScrollHud,
 					game,
@@ -15450,6 +15447,8 @@ Only the original modal policy retires controls outside the question.
 			if ( transfer ) {
 				askBox( transfer );
 			}
+			const craftQuestion = worldVisible && craftHud.question( game, hudCopy );
+			if ( craftQuestion ) askBox( craftQuestion );
 			if ( worldVisible && collectionBook.state().ask ) {
 				// The v1.188 Collection Book (#4898, port choice 2): the native
 				// confirm box's title and its one-line question before the
@@ -16818,6 +16817,7 @@ Only the original modal policy retires controls outside the question.
 					pvpKings: experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true,
 					jobHonor: experimental.state().saved.jobHonor,
 					templeReputation: experimental.state().saved.templeReputation,
+					crafting: !!next.gameplay?.craft,
 					// #4962: the player's row and the shard's SRO_MAIN_MENU.
 					news,
 					changelogDue: whatsNewHud.hasUnread( changelogHud.latestRelease() ),

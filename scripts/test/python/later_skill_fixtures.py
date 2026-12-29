@@ -58,9 +58,10 @@ def long_text_row(symbol):
 # later_media
 #
 # The archive: the item rows, a skill per code, and a text of several
-# lines for each but the symbols in unnamed.
+# lines for each but the symbols in unnamed. extra_tables are (name, rows)
+# of further textdata tables.
 # ================
-def later_media(rows, skills, unnamed=(), captions=()):
+def later_media(rows, skills, unnamed=(), captions=(), extra_tables=()):
 	symbols = [row[items.NAME_KEY] for row in rows] + ["SN_" + code for code in skills]
 	return archive_bytes({
 		**later_fixtures.sharded("characterdata.txt", {"characterdata_6000.txt": []}),
@@ -73,6 +74,7 @@ def later_media(rows, skills, unnamed=(), captions=()):
 			["1", str(4300 + at), symbol, "", "0", "0", "0", "0", "0", "English " + symbol]
 			for at, symbol in enumerate(captions)]}),
 		"skilleffect.txt": SECTIONS,
+		**{name: utf16(table) for name, table in extra_tables},
 	})
 
 

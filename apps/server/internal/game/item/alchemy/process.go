@@ -292,13 +292,34 @@ func allocateProducts(items []inventory.Item, consume map[uint8]uint32, products
 	return inv.Items(), nil
 }
 
-// Material deltas/removals precede grants. New rows use the native inventory
-// grant packet; 3645 cannot create a row at a previously absent slot.
+/*
+================
+ProcessFrames
+================
+*/
 func ProcessFrames(op uint16, before []inventory.Item, out ProcessOutcome) []wire.Frame {
+	frames := BagFrames(before, out.Items)
+	p := []byte{1}
+	if op == OpCompoundResult {
+		p = wire.NewWriter(6).U8(1).U8(2).U32(out.Completed).Payload()
+	}
+	return append(frames, wire.Frame{Opcode: op, Payload: p})
+}
+
+/*
+================
+BagFrames
+
+The packets that take a client's bag from before to after. Material
+deltas/removals precede grants. New rows use the native inventory grant
+packet; 3645 cannot create a row at a previously absent slot.
+================
+*/
+func BagFrames(before, after []inventory.Item) []wire.Frame {
 	frames := []wire.Frame{}
 	next := map[uint8]inventory.Item{}
 	old := map[uint8]inventory.Item{}
-	for _, i := range out.Items {
+	for _, i := range after {
 		next[i.Slot] = i
 	}
 	for _, i := range before {
@@ -314,7 +335,7 @@ func ProcessFrames(op uint16, before []inventory.Item, out ProcessOutcome) []wir
 			frames = append(frames, wire.Frame{Opcode: 0x3645, Payload: wire.NewWriter(4).U8(i.Slot).U8(8).U16(quantity).Payload()})
 		}
 	}
-	ordered := append([]inventory.Item(nil), out.Items...)
+	ordered := append([]inventory.Item(nil), after...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Slot < ordered[j].Slot })
 	for _, i := range ordered {
 		p, ok := old[i.Slot]
@@ -322,9 +343,5 @@ func ProcessFrames(op uint16, before []inventory.Item, out ProcessOutcome) []wir
 			frames = append(frames, wire.Frame{Opcode: 0xb06d, Payload: wire.EncodePickupItemResult(i.Slot, i.Body())})
 		}
 	}
-	p := []byte{1}
-	if op == OpCompoundResult {
-		p = wire.NewWriter(6).U8(1).U8(2).U32(out.Completed).Payload()
-	}
-	return append(frames, wire.Frame{Opcode: op, Payload: p})
+	return frames
 }

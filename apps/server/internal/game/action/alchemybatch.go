@@ -32,6 +32,8 @@ type compoundJob struct {
 	// socket is set for a socket stone's insertion instead of steps
 	// (sockets.go, #3911).
 	socket *alchemy.SocketRequest
+	// craft is set for a crafting batch instead of steps (crafting.go, #4575).
+	craft *craftJob
 }
 
 /*
@@ -154,13 +156,13 @@ func (rt *Runtime) advanceCompoundJob(key compoundKey, nowMs int64) []wire.Frame
 	}
 	if alive, deletePending, _ := rt.characterLifeState(key.division, character); deletePending || !alive {
 		rt.clearCompoundJob(key)
-		if job.socket != nil {
-			return []wire.Frame{alchemy.SocketStoppedFrame()}
-		}
-		return []wire.Frame{{Opcode: 0x3359, Payload: []byte{2, 6}}}
+		return []wire.Frame{job.stoppedFrame()}
 	}
 	if job.socket != nil {
 		return rt.advanceSocketInsert(key, job, nowMs)
+	}
+	if job.craft != nil {
+		return rt.advanceCraft(key, job, nowMs)
 	}
 	var due bool
 	job, due = compoundClock(job, nowMs)
@@ -182,6 +184,23 @@ func (rt *Runtime) advanceCompoundJob(key compoundKey, nowMs int64) []wire.Frame
 		rt.storeCompoundJob(key, job)
 	}
 	return frames
+}
+
+/*
+================
+compoundJob.stoppedFrame
+
+The answer when the character can no longer finish the job.
+================
+*/
+func (j compoundJob) stoppedFrame() wire.Frame {
+	switch {
+	case j.socket != nil:
+		return alchemy.SocketStoppedFrame()
+	case j.craft != nil:
+		return alchemy.CraftStoppedFrame()
+	}
+	return wire.Frame{Opcode: 0x3359, Payload: []byte{2, 6}}
 }
 
 /*
