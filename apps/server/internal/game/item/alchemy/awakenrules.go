@@ -184,11 +184,14 @@ func (c *Catalog) loadAwakenGear(path string) (map[uint32]AwakenGear, error) {
 		if err != nil {
 			return nil, fmt.Errorf("alchemy: %s: %w", awakenGearTable, err)
 		}
-		from, to := byID[cells[0]], byID[cells[1]]
-		if err := awakenPair(from, to); err != nil || cells[2] > awakenGearMostPlus {
-			return nil, fmt.Errorf("alchemy: %s: item %d to %d at +%d: %w", awakenGearTable, cells[0], cells[1], cells[2], err)
+		from, to, plus := byID[cells[0]], byID[cells[1]], cells[2]
+		if err := awakenPair(from, to); err != nil {
+			return nil, fmt.Errorf("alchemy: %s: item %d to %d: %w", awakenGearTable, cells[0], cells[1], err)
 		}
-		gear[from.ID] = AwakenGear{Result: to.Name, MinPlus: uint8(cells[2])}
+		if plus > awakenGearMostPlus {
+			return nil, fmt.Errorf("alchemy: %s: %s asks for +%d", awakenGearTable, from.Name, plus)
+		}
+		gear[from.ID] = AwakenGear{Result: to.Name, MinPlus: uint8(plus)}
 	}
 	return gear, nil
 }
