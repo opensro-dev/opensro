@@ -17,7 +17,7 @@ import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import type { HudData, UiAuthoredFrame, WindowButtonPaint } from "../frame/frame-contract";
 import { drawPartySettingsBox } from "./party-settings-window";
 import { drawPartyPage, drawPartyPortrait, type PartyPaint } from "./party-window";
-import { createPartySettingsHud } from "./party-settings-hud";
+import type { createPartySettingsHud } from "./party-settings-hud";
 import type { PartyWindowInput } from "./party-window-v1696";
 
 type PartyWindowOwner = {
@@ -74,6 +74,9 @@ drawPartyWindowStep
 */
 export function drawPartyWindowStep( view: PartyWindowStepView ) {
 	const { frame, draw, hudData, game } = view;
+	// Port-only, not native (v1.696 interface, #5118): load the party layout only while open.
+	// With the index's shared stems (#5148): a layout requested before them
+	// resolves shared art to the v1.696 root, which does not publish it.
 	if ( !view.compact && view.v1696 ) view.requestLayout();
 	const laterParty = !view.compact && view.v1696 ? view.takeLayout() : null;
 	const admission = draw.beginWindow( frame );
@@ -126,12 +129,11 @@ export function drawPartyWindowStep( view: PartyWindowStepView ) {
 		drawPartySettingsBox( frame, draw, { layout: hudData.windows.ifsetpartymode!, draft } );
 	}
 	view.endWindow( admission );
-	if ( draft !== null ) {
-		if ( !view.flexible ) {
-			const kept = frame.controls.filter( c => c.id.startsWith( "party-setting" ) );
-			frame.controls.splice( 0, frame.controls.length, ...kept );
-			frame.blocks.push( frame.full );
-		}
+	if ( draft !== null && !view.flexible ) {
+		// In place: ui.ts holds the same array.
+		const kept = frame.controls.filter( c => c.id.startsWith( "party-setting" ) );
+		frame.controls.splice( 0, frame.controls.length, ...kept );
+		frame.blocks.push( frame.full );
 	}
 	if ( draft === null ) {
 		view.appointUnderBar(

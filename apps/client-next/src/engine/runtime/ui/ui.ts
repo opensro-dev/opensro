@@ -692,7 +692,7 @@ import { type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
-import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
+import { partyMembers, partyLocalPose } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
 	boardSuppression,
@@ -837,8 +837,7 @@ import { createTargetWindowHud } from "./hud/target-window-hud";
 import { createTargetMenuHud } from "./hud/target-menu-hud";
 import { createPartyWindowV1696 } from "./hud/party-window-v1696";
 import { createPartySettingsHud } from "./hud/party-settings-hud";
-import { drawPartySettingsBox } from "./hud/party-settings-window";
-import { drawPartyPage, drawPartyPortrait, type PartyPaint } from "./hud/party-window";
+import type { PartyPaint } from "./hud/party-window";
 import { drawPartyWindowStep } from "./hud/party-window-step";
 import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint-hud";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
