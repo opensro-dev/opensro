@@ -650,6 +650,8 @@
     "src/engine/runtime/ui/hud/party-form-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/academy-form-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/academy-form-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/academy-judge-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/job-alias-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/join-progress-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/join-progress-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/insert-message-window.ts": "src/engine/runtime/ui/ui.ts",

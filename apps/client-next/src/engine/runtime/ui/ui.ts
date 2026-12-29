@@ -14,9 +14,6 @@ Visibility gates new requests, never collection of outstanding work.
 // CGInterface_ExecuteActionCommand 695420 case 1006: trade with the
 // selected player.
 const ACTION_EXCHANGE = 1006;
-// CIFJobAlias_OpenSubmitConfirm (646470): changing an alias costs the
-// character's level (player +0x820) times this much gold.
-const JOB_ALIAS_MODIFY_GOLD_PER_LEVEL = 50000;
 // The native trade table holds a u32 of gold (0x706D move 0x0D).
 const NATIVE_TRADE_GOLD_MAX = 0xffffffffn;
 // The native ceiling on the gold one item move carries (0x5f5e100): a
@@ -534,6 +531,8 @@ import { createPartyMatchingHud } from "./hud/party-matching-hud";
 import { drawPartyMatchingWindow } from "./hud/party-matching-window";
 import { createAcademyFormHud } from "./hud/academy-form-hud";
 import { drawAcademyForm } from "./hud/academy-form-window";
+import { drawAcademyJudge } from "./hud/academy-judge-window";
+import { drawJobAlias, jobAliasQuestion } from "./hud/job-alias-window";
 import { drawInsertMessage, type InsertMessageView } from "./hud/insert-message-window";
 import {
 	drawFriendAccepted,
@@ -602,7 +601,6 @@ import {
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "@/engine/foundation/gameplay/guild-introduce";
 import {
 	ACADEMY_HONOR_PANEL,
-	ACADEMY_JUDGE_OPTIONS,
 	academyHonorHeadText,
 	academyHonorPage,
 	academyHonorPages,
@@ -614,7 +612,6 @@ import { drawAcademyHonorWindow } from "./hud/academy-honor-window";
 import {
 	JOB_ALIAS_CHECK,
 	JOB_ALIAS_CREATE,
-	JOB_ALIAS_MAX_LENGTH,
 	jobAliasCheck,
 	JOB_OUTCOME_COLLECT,
 	JOB_OUTCOME_QUERY,
@@ -701,7 +698,6 @@ import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
-import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -888,13 +884,8 @@ import { createUiAssets } from "./resources/resources";
 import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { createHudResources } from "./hud/resources";
 import { createWindowWarm, skillWindowIcons, windowWarmArt } from "./warm/window-warm";
-import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
-import {
-	partyProposalAssets,
-	guildProposalLayout,
-	guildQuestionLayout,
-	proposalLayout
-} from "@/engine/foundation/ui/party-proposal";
+import { authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
+import { partyProposalAssets, guildProposalLayout, proposalLayout } from "@/engine/foundation/ui/party-proposal";
 import { loadCameraDataKeyframes } from "@/engine/foundation/ui/camera-waypoints";
 import { debugCommand } from "@/engine/foundation/ui/debug-commands";
 import { debugClockNoteSeed, debugClockSeed } from "@/engine/foundation/gameplay/debug-clock";
@@ -916,10 +907,10 @@ import {
 } from "./hud/party-recall-view";
 import { drawPartyRecallWindow } from "./hud/party-recall-window";
 import { createLetterHud, LETTER_BODY_EDIT } from "./hud/letter-hud";
-import { markupLines } from "@/engine/foundation/ui/text-message-box";
+import { markupBody } from "@/engine/foundation/ui/text-message-box";
 import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import { inventorySlots } from "@/engine/foundation/ui/inventory-layout";
-import { fillMarkup, groupedNumber, guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
+import { fillMarkup, guideTokens } from "@/engine/foundation/ui/guide-content";
 import {
 	ACADEMY_JOIN_BOX_KEYS,
 	ACADEMY_JOIN_NO,
@@ -998,19 +989,12 @@ const FORTRESS_MAP_PANEL = "Fortress map";
 const FORTRESS_PRODUCTION_PANEL = "Fortress production";
 // CIFJobRank and CIFJobContributionRank share one panel (job-hud.ts).
 const JOB_RANK_PANEL = "Job ranking";
-const JOB_ALIAS_PANEL = "Job alias";
-// CIFJobAlias_OpenForMode (645E90): modify grows the window to 297 x 180
-// and its background tile (id 5) to 265 x 124 for the AliasModify cost row
-// (ids 40-43); create keeps the authored 297 x 165 and 265 x 109.
-const JOB_ALIAS_MODIFY_HEIGHT = 180;
-const JOB_ALIAS_MODIFY_BG_HEIGHT = 124;
-const JOB_ALIAS_BG = 5;
-const JOB_ALIAS_EDIT = 13;
-const JOB_ALIAS_CHECK_BUTTON = 20;
-const JOB_ALIAS_OK_BUTTON = 30;
-const JOB_ALIAS_CANCEL_BUTTON = 31;
-const JOB_ALIAS_COST = 43;
-const JOB_ALIAS_MODIFY_ROW = [ 40, 41, 42, JOB_ALIAS_COST ];
+// The job menu's questions, by what they ask (job-hud.ts).
+const JOB_QUESTIONS = {
+	join: "UIIT_STT_JOBGUILD_JOIN_WINDOW",
+	withdraw: "UIIT_STT_JOBGUILD_WITHD_WINDOW",
+	"academy-open": "UIIT_MSG_TC_TRAININGCAMP_OPEN"
+} as const;
 // The smith's avatar magic option window (CIFGrantMagicAttributeWnd).
 const GRANT_PANEL = "Magic option";
 // The panels that show the bag in the main popup beside their own window, and
@@ -15574,147 +15558,20 @@ Only the original modal policy retires controls outside the question.
 					no: "fortress-war-no"
 				} );
 			}
-			const jobAsk = jobHud.confirm(), aliasWindow = jobHud.alias(), aliasData = hud.data();
-			if ( worldVisible && aliasWindow && aliasData?.windows.ifjobalias && aliasData.root.GDR_JOB_ALIAS ) {
-				// CIFJobAlias (ginterface GDR_JOB_ALIAS, resinfo ifjobalias.txt) as
-				// CIFJobAlias_OpenForMode (645E90) dresses it: the create or modify
-				// title and size, the AliasModify cost row (level x 50,000 gold) only
-				// to modify, Check until the name is checked and OK only after
-				// (646110 / 646340).
-				const admission = beginWindow(),
-					root = aliasData.root.GDR_JOB_ALIAS,
-					height = aliasWindow.modify ? JOB_ALIAS_MODIFY_HEIGHT : root.rect[3],
-					page: AuthoredLayout = Object.fromEntries(
-						Object.entries( aliasData.windows.ifjobalias ).filter( ( [, node] ) =>
-							aliasWindow.modify || !JOB_ALIAS_MODIFY_ROW.includes( node.id )
-						).map( ( [key, node] ) => [
-							key,
-							{
-								...node,
-								// 645E90 creates the AliasModify section after the window's
-								// own, so its frame, tile and label paint over the grown
-								// background tile; the hud copy carries no section order.
-								creationSection: JOB_ALIAS_MODIFY_ROW.includes( node.id ) ? 1 : 0,
-								...(node.id === JOB_ALIAS_BG && aliasWindow.modify ?
-									{
-										rect: [
-											node.rect[0],
-											node.rect[1],
-											node.rect[2],
-											JOB_ALIAS_MODIFY_BG_HEIGHT
-										] as UiRect
-									} :
-									{})
-							}
-						] )
-					),
-					nodes = Object.values( page ),
-					byId = ( id: number ) => nodes.find( n => n.id === id ),
-					[px, py] = windowOrigin( JOB_ALIAS_PANEL, [
-						Math.max( 0, (w - root.rect[2]) / 2 ),
-						Math.max( 0, (h - height) / 2 ),
-						root.rect[2],
-						height
-					] );
-				nativeFrame(
-					{ ...root, rect: [ root.rect[0], root.rect[1], root.rect[2], height ] as UiRect },
-					px,
-					py,
-					hudCopy( aliasWindow.modify ? "UIIT_PAG_ALIAS_MODIFY" : "UIIT_PAG_ALIAS_CREATE" ),
-					"job-alias-close"
-				);
-				nativePage( page, px, py, [
-					JOB_ALIAS_EDIT,
-					JOB_ALIAS_CHECK_BUTTON,
-					JOB_ALIAS_OK_BUTTON,
-					JOB_ALIAS_CANCEL_BUTTON,
-					JOB_ALIAS_COST
-				] );
-				const edit = byId( JOB_ALIAS_EDIT ), cost = byId( JOB_ALIAS_COST );
-				if ( edit ) partyEdit( edit, px, py, "job-alias-text", aliasWindow.text, JOB_ALIAS_MAX_LENGTH );
-				if ( cost ) {
-					authoredText(
-						cost,
-						px,
-						py,
-						groupedNumber( (view?.gameplay?.progression?.level ?? 0) * JOB_ALIAS_MODIFY_GOLD_PER_LEVEL )
-					);
-				}
-				for (
-					const [id, control, disabled] of [
-						[ JOB_ALIAS_CHECK_BUTTON, "job-alias-check", !!aliasWindow.checked ],
-						[ JOB_ALIAS_OK_BUTTON, "job-alias-ok", !aliasWindow.checked ],
-						[ JOB_ALIAS_CANCEL_BUTTON, "job-alias-cancel", false ]
-					] as const
-				) {
-					const node = byId( id );
-					if ( !node ) continue;
-					authoredLabeledButton( node, px, py, control, hudCopy( node.text ), disabled );
-				}
-				// Inferred: the talk holds input while the window is open (see the
-				// event handler), so the world behind it takes no click.
-				if ( !flexible ) blocks.push( full );
-				endWindow( admission, "service:" + JOB_ALIAS_PANEL );
+			const jobAsk = jobHud.confirm(), aliasWindow = jobHud.alias(), judgeSatisfaction = academyHud.judge();
+			const aliasLevel = view?.gameplay?.progression?.level ?? 0;
+			if ( worldVisible && aliasWindow ) {
+				drawJobAlias( drawFrame, winDraw, {
+					alias: aliasWindow,
+					level: aliasLevel,
+					modal: !flexible,
+					edit: ( { node, ox, oy, id, value, maxLength } ) => partyEdit( node, ox, oy, id, value, maxLength )
+				} );
 			}
-			const judgeSatisfaction = academyHud.judge();
-			if (
-				worldVisible && judgeSatisfaction !== null && aliasData?.windows.ifapprenticeshipjudge &&
-				aliasData.root.GDR_APPRENTICESHIP_JUDGE
-			) {
-				// CIFApprenticeShipJudge (6E97A0): five horizontal radio buttons at
-				// 70 px spacing (param1 "5,70", wire 4..0), Confirm (30) and Cancel (31).
-				const admission = beginWindow(),
-					root = aliasData.root.GDR_APPRENTICESHIP_JUDGE,
-					page = aliasData.windows.ifapprenticeshipjudge,
-					nodes = Object.values( page ),
-					byId = ( id: number ) => nodes.find( n => n.id === id ),
-					jx = Math.max( 0, (w - root.rect[2]) / 2 ),
-					jy = Math.max( 0, (h - root.rect[3]) / 2 );
+			if ( worldVisible && judgeSatisfaction !== null && hud.data()?.windows.ifapprenticeshipjudge ) {
+				const admission = beginWindow();
 				prompt();
-				nativeFrame( root, jx, jy, hudCopy( root.text ), "academy-judge-close" );
-				nativePage( page, jx, jy, [ 20, 30, 31 ] );
-				const radio = byId( 20 );
-				if ( radio ) {
-					for ( const option of ACADEMY_JUDGE_OPTIONS ) {
-						const r: UiRect = [
-								jx + radio.rect[0] + option.index * 70,
-								jy + radio.rect[1],
-								16,
-								16
-							],
-							selected = judgeSatisfaction === option.satisfaction,
-							path = tickBoxArt( "radio", selected ),
-							label = hudCopy( option.labelKey );
-						image( r, path );
-						quads.push( ...text.quads( label, [ r[0] + 20, r[1] + 2, 50, 12 ], full, white ) );
-						controls.push( {
-							id: "academy-judge-select:" + option.satisfaction,
-							label,
-							rect: [ r[0], r[1], 68, 16 ],
-							kind: "button",
-							selected
-						} );
-					}
-				}
-				const confirmBtn = byId( 30 ), cancelBtn = byId( 31 );
-				if ( confirmBtn ) {
-					authoredLabeledButton(
-						confirmBtn,
-						jx,
-						jy,
-						"academy-judge-confirm",
-						hudCopy( confirmBtn.text )
-					);
-				}
-				if ( cancelBtn ) {
-					authoredLabeledButton(
-						cancelBtn,
-						jx,
-						jy,
-						"academy-judge-cancel",
-						hudCopy( cancelBtn.text )
-					);
-				}
+				drawAcademyJudge( drawFrame, winDraw, judgeSatisfaction );
 				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:academy-judge" );
 			}
 			const academyAsk = academyHud.currentConfirm(),
@@ -15737,91 +15594,30 @@ Only the original modal policy retires controls outside the question.
 			}
 			if ( worldVisible && (jobAsk || aliasWindow?.confirming || academyAsk) ) {
 				// 5D26F0's question boxes (types 4, 5 and 6), the alias window's
-				// confirm (646470) and the academy camp confirms (5C51A0 / 5C7550).
-				// CIFSimpleMessageBox_SetTextAndResize (52DB20): SML2 text renders as
-				// markup (centred lines, breaks), never as raw tags.
-				const message = jobWarLeaveQuestion( jobAsk?.kind, game ) ?? hudCopy(
-						academyAsk ?
-							academyAsk.key :
-							jobAsk ?
-							(jobAsk.kind === "join" ?
-								"UIIT_STT_JOBGUILD_JOIN_WINDOW" :
-								jobAsk.kind === "withdraw" ?
-								"UIIT_STT_JOBGUILD_WITHD_WINDOW" :
-								"UIIT_MSG_TC_TRAININGCAMP_OPEN") :
-							aliasWindow?.modify ?
-							"UIIT_STT_ALIAS_MODIFY_WINDOW" :
-							"UIIT_STT_ALIAS_CREATE_WINDOW"
-					),
-					args = academyAsk ?
-						academyAsk.args :
-						jobAsk || !aliasWindow ?
-						[] :
-						aliasWindow.modify ?
-						[
-							view?.gameplay?.job?.alias ?? "",
-							aliasWindow.checked,
-							groupedNumber( (view?.gameplay?.progression?.level ?? 0) * JOB_ALIAS_MODIFY_GOLD_PER_LEVEL )
-						] :
-						[ view?.session?.character ?? "", aliasWindow.checked ];
-				const filled = fillMarkup( message, args );
-				const [yes, no] = academyAsk ?
-					[ "academy-confirm-yes", "academy-confirm-no" ] :
-					jobAsk ?
-					[ "job-confirm-yes", "job-confirm-no" ] :
-					[ "job-alias-yes", "job-alias-no" ];
-				if ( academyAsk || jobAsk ) {
-					// 5D26F0 types 4-6 and the camp confirms are CIFSimpleMessageBox
-					// type 1: 52DB20 sizes the box to its widest line (600 px wrap), each
-					// <br> starting a line, with Yes and No centred under them (#3550).
-					askBox( {
-						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-						lines: markupLines( filled ),
-						yes,
-						no
-					} );
-				} else {
-					// Markup the guide layout cannot read falls back to plain text.
-					let markup: ReturnType<typeof guideTokens> | null = null;
-					if ( hasSml2Markup( filled ) ) {
-						try {
-							markup = guideTokens( filled );
-						} catch {
-							markup = null;
-						}
-					}
-					const layout = guildQuestionLayout(
-						w,
-						h,
-						markup ?
-							text.guide( markup, [ 0, 0, 300, 1000 ], [ 0, 0, 300, 1000 ], white, resources.size )
-								.height :
-							12,
-						false
-					);
-					const promptMark = prompt();
-					frameDraw.messageChrome( drawFrame, layout, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
-					if ( markup ) {
-						const out = text.guide( markup, layout.name, full, white, resources.size );
-						quads.push( ...out.quads );
-						paths.push( ...out.paths );
-					} else quads.push( ...text.quads( filled, layout.name, full, white, { hAlign: 1, vAlign: 0 } ) );
-					frameDraw.button( drawFrame, {
-						id: yes,
-						value: hudCopy( "UIIT_CTL_YES" ),
-						x: layout.accept[0],
-						y: layout.accept[1],
-						width: layout.accept[2]
-					} );
-					frameDraw.button( drawFrame, {
-						id: no,
-						value: hudCopy( "UIIT_CTL_NO" ),
-						x: layout.refuse[0],
-						y: layout.refuse[1],
-						width: layout.refuse[2]
-					} );
-					drawFrame.gameWindows?.capture( drawFrame, promptMark );
-				}
+				// (646470) and the academy camp confirms (5C53C0 / 5C7550) are
+				// CIFSimpleMessageBox type 1: 52DB20 sizes the box to its widest line
+				// (600 px wrap), each <br> starting a line, with Yes and No centred
+				// under them (#3550). SML2 text renders as markup, never as raw tags.
+				const asker = academyAsk ? "academy-confirm" : jobAsk ? "job-confirm" : "job-alias";
+				const body = markupBody(
+					academyAsk ?
+						fillMarkup( hudCopy( academyAsk.key ), academyAsk.args ) :
+						jobAsk ?
+						jobWarLeaveQuestion( jobAsk.kind, game ) ?? hudCopy( JOB_QUESTIONS[jobAsk.kind] ) :
+						jobAliasQuestion( hudCopy, {
+							alias: aliasWindow!,
+							level: aliasLevel,
+							current: view?.gameplay?.job?.alias ?? "",
+							character: view?.session?.character ?? ""
+						} )
+				);
+				askBox( {
+					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					lines: body.map( line => line.value ),
+					colors: body.map( line => line.color ),
+					yes: asker + "-yes",
+					no: asker + "-no"
+				} );
 			}
 			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) guildManagerHud.reset();
 			else if ( game.social?.compensation !== undefined && !guildManagerHud.question() ) {

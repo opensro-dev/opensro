@@ -756,7 +756,7 @@ export interface MessageBox {
 	readonly single?: "confirm" | "cancel" | undefined;
 	// Per drawn line; white where absent. 52E720's SetTextAndResize takes
 	// each appended line's own colour (5D3EB0's gold name line).
-	readonly colors?: readonly UiQuad["color"][];
+	readonly colors?: readonly (UiQuad["color"] | null)[];
 	// The title's control id: the player can drag the box by it.
 	readonly dragId?: string;
 	// Port-only: the buttons' own words, a pair on wider buttons.
