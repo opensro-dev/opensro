@@ -8101,7 +8101,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					macroSwapPending = undefined;
 					// 0x34: equipment is locked by an in-flight server action.
 					if ( frame.payload[0] === 2 && frame.payload[1] === 0x34 ) {
-						if ( !actionSession.released() ) cancelActionForMovement( true );
+						stopAttackForSwap();
 						const retries = macroSwapRetries.get( entry ) ?? 0;
 						if ( retries < 3 ) {
 							macroSwapRetries.set( entry, retries + 1 );
@@ -9569,6 +9569,21 @@ as fast as the answers came back.
 	}
 	/*
 ================
+stopAttackForSwap
+
+A repeating basic attack keeps opening swings, and each one locks the hands,
+so a due weapon swap stops it. Only that attack: a pickup, a skill still
+running to its target and a command queued behind the front one were asked
+for, and a cancel would drop them for good. The swap waits for those.
+================
+	*/
+	function stopAttackForSwap() {
+		if ( actionSession.released() || pickup.pending() || skillPress.state().skillQueue ) return;
+		// Without clearQueue a second held command keeps the cancel back.
+		cancelActionForMovement();
+	}
+	/*
+================
 clearCastLockedMacroSwaps
 
 A 0x34 refusal is a temporary server cast lock, not a permanent loadout
@@ -9660,7 +9675,7 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 				const restore = macroSkillLoadout( settings, "attack", worn )?.[0];
 				if ( restore ) {
 					if ( ownCasts.length > 0 || !actionSession.released() ) {
-						if ( !actionSession.released() ) cancelActionForMovement( true );
+						stopAttackForSwap();
 						return true;
 					}
 					const weapon = worn.find( row => row.slot === WEAPON_SOCKET )?.refObjId;
@@ -9921,7 +9936,7 @@ the next entry may be tried immediately.
 				// until cancelled. Cancel the action session first so new swings stop,
 				// then wait for both the session and any open cast to clear.
 				if ( configuredSwap && (casting || !actionSession.released()) ) {
-					if ( !actionSession.released() ) cancelActionForMovement( true );
+					stopAttackForSwap();
 					macroSkillLoop = retry;
 					return true;
 				}

@@ -1196,6 +1196,75 @@ test("attack weapon restoration cancels an active action session instead of stal
 	g.dispose();
 });
 
+/*
+================
+warriorWorld
+
+A two-handed sword attacks, a rod in the bag holds the due buff.
+================
+*/
+function warriorWorld() {
+	const tsword = 10980, rod = 11053, recovery = 10236, slash = 8801;
+	const world = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ recovery, slash ],
+		buffs: [ { slot: 0, skill: recovery } ],
+		attacks: [ { slot: 0, skill: slash } ],
+		refs: [
+			skillRef( recovery, { actionMs: 100, cooldownMs: 60000, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( slash, { targetRequired: true, actionMs: 500, admit: { weaponKinds: [ 8, 255 ] } } )
+		],
+		items: [ { refObjId: tsword, typeFlags: 0x32c | 8 << 11 }, { refObjId: rod, typeFlags: 0x32c | 15 << 11 } ],
+		equipped: [ { slot: 6, refObjId: tsword, body: weaponBody( tsword ) }, {
+			slot: 13,
+			refObjId: rod,
+			body: weaponBody( rod )
+		} ]
+	} );
+	world.g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ tsword, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	return { ...world, slash, moves: () => world.sent.filter( x => x.opcode === ITEM_MOVE_OPCODE ).length };
+}
+
+test("a due buff swap waits for a pickup asked for by hand", () => {
+	const { sent, g, local, monster, moves } = warriorWorld();
+	const item = { ...monster, gid: 7, kind: /** @type {const} */ ("ground-item"), name: "gold" };
+	assert.ok( g.command( { kind: "pickup", gid: item.gid }, 0, item, local ) );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 10 );
+	g.step( 100, local );
+	assert.deepEqual( [ actionCancels( sent ).length, moves() ], [ 0, 0 ], "the pickup is not cancelled" );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 200 );
+	g.step( 220, local );
+	assert.deepEqual( [ actionCancels( sent ).length, moves() ], [ 0, 1 ], "the swap follows its end" );
+	g.dispose();
+});
+
+test("a due buff swap waits for a pressed skill still running to its target", () => {
+	const { sent, g, local, monster, slash, moves } = warriorWorld();
+	assert.ok( g.command( { kind: "skill", skillId: slash, gid: monster.gid }, 0, { ...monster, x: 200 }, local ) );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 10 );
+	g.step( 100, local );
+	assert.deepEqual( [ actionCancels( sent ).length, moves() ], [ 0, 0 ], "the run-up is not cancelled" );
+	// The skill lands and hands over to the basic attack, which may be stopped.
+	g.receive( castOpen( slash, 93 ), 200 );
+	g.receive( castClose( 93 ), 700 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 1 ) }, 700 );
+	g.step( 720, local );
+	assert.equal( actionCancels( sent ).length, 1, "the basic attack that follows is stopped" );
+	g.dispose();
+});
+
+test("a refused swap leaves a command queued behind the front one alone", () => {
+	const { sent, g, local, moves } = warriorWorld();
+	g.step( 0, local );
+	assert.equal( moves(), 1 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 10 );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 0x34 ) }, 20 );
+	assert.equal( actionCancels( sent ).length, 0, "a cancel would drop the queued command" );
+	g.dispose();
+});
+
 test("Fire Shield can borrow the attack shield while the buff bow is worn", () => {
 	const blade = 150, bow = 151, shield = 152, fire = 153;
 	const { sent, g, local } = macroWorld( {
