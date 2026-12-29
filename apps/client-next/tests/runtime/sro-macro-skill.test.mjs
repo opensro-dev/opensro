@@ -1461,6 +1461,146 @@ test("macroBuffAlreadyOn matches exact id, skill group, and replace group", () =
 	);
 });
 
+test("macroBuffAlreadyOn treats shared overlap states as already on (Healing Cycle / Healing Orbit)", () => {
+	const healCycle = {
+		id: 10173,
+		group: 649,
+		replace: { category: 3, group: 649, states: 36, ovl2: 0, cbuf: false }
+	};
+	const healOrbit = {
+		id: 10189,
+		group: 650,
+		replace: { category: 3, group: 650, states: 36, ovl2: 0, cbuf: false }
+	};
+	const manaCycle = {
+		id: 25015,
+		group: 851,
+		replace: { category: 3, group: 851, states: 37, ovl2: 0, cbuf: false }
+	};
+	const ovl2Sibling = {
+		id: 25034,
+		group: 852,
+		replace: { category: 3, group: 852, states: 0, ovl2: 37 << 8, cbuf: false }
+	};
+	const ignoredState = {
+		id: 30001,
+		group: 901,
+		replace: { category: 3, group: 901, states: 0x1d | (0x23 << 8), ovl2: 0, cbuf: false }
+	};
+	const otherIgnored = {
+		id: 30002,
+		group: 902,
+		replace: { category: 3, group: 902, states: 0x1d | (0x23 << 8), ovl2: 0, cbuf: false }
+	};
+	const cbufSkill = {
+		id: 30003,
+		group: 903,
+		replace: { category: 3, group: 903, states: 36, ovl2: 0, cbuf: true }
+	};
+	const catalog = [ healCycle, healOrbit, manaCycle, ovl2Sibling, ignoredState, otherIgnored, cbufSkill ];
+
+	assert.equal( loop.macroBuffAlreadyOn( healOrbit, [ { skill: healCycle.id } ], catalog ), true );
+	assert.equal( loop.macroBuffAlreadyOn( healCycle, [ { skill: healOrbit.id } ], catalog ), true );
+	assert.equal( loop.macroBuffAlreadyOn( manaCycle, [ { skill: healCycle.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( ovl2Sibling, [ { skill: manaCycle.id } ], catalog ), true );
+	assert.equal( loop.macroBuffAlreadyOn( otherIgnored, [ { skill: ignoredState.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( healOrbit, [ { skill: cbufSkill.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( cbufSkill, [ { skill: healCycle.id } ], catalog ), false );
+	assert.equal(
+		loop.macroBuffAlreadyOn(
+			healOrbit,
+			[ { skill: healCycle.id, remainingMs: 16000, receivedAtMs: 0 } ],
+			catalog,
+			16000
+		),
+		false,
+		"exhausted UI timer allows casting the sibling"
+	);
+});
+
+test("SRO Macro does not trigger Healing Cycle and Healing Orbit back-to-back", () => {
+	const hrd = 10236;
+	const cycle = 10173;
+	const orbit = 10189;
+	const makeRefs = () => [
+		skillRef( hrd, {
+			actionMs: 100,
+			group: 655,
+			admit: {
+				weaponKinds: [ 255, 255 ],
+				replace: { category: 3, group: 655, rank: 1, states: 0x5900003c, ovl2: 0, cbuf: false, undecided: true }
+			}
+		} ),
+		skillRef( cycle, {
+			actionMs: 100,
+			group: 649,
+			targetRequired: true,
+			targetSelf: true,
+			targets: 1 | 16 | 32,
+			effectDurationMs: 16000,
+			admit: {
+				weaponKinds: [ 255, 255 ],
+				replace: { category: 3, group: 649, rank: 1, states: 36, ovl2: 0, cbuf: false, undecided: false }
+			}
+		} ),
+		skillRef( orbit, {
+			actionMs: 100,
+			group: 650,
+			effectDurationMs: 16000,
+			admit: {
+				weaponKinds: [ 255, 255 ],
+				replace: { category: 3, group: 650, rank: 1, states: 36, ovl2: 0, cbuf: false, undecided: false }
+			}
+		} )
+	];
+
+	for ( const [first, second] of [ [ cycle, orbit ], [ orbit, cycle ] ] ) {
+		const { sent, g, local } = macroWorld( {
+			row: true,
+			skillOn: 1,
+			selectMonster: true,
+			known: [ hrd, cycle, orbit, ATTACK ],
+			buffs: [ { slot: 0, skill: hrd }, { slot: 1, skill: first }, { slot: 2, skill: second } ],
+			refs: makeRefs()
+		} );
+		// Holy Recovery Division is already active (undecided: true).
+		g.receive(
+			{ opcode: 0xb419, payload: Uint8Array.from( [ ...u32le( LOCAL_GID ), ...u32le( hrd ), ...u32le( 501 ) ] ) },
+			0
+		);
+		sent.length = 0;
+
+		g.step( 100, local );
+		assert.deepEqual( pressedSkills( sent ), [ first ], "casts the first heal-over-time buff" );
+		g.receive(
+			{
+				opcode: 0xb419,
+				payload: Uint8Array.from( [ ...u32le( LOCAL_GID ), ...u32le( first ), ...u32le( 502 ) ] )
+			},
+			150
+		);
+		sent.length = 0;
+
+		for ( let t = 700; t <= 4000; t += 100 ) g.step( t, local );
+		const skillsAfter = pressedSkills( sent );
+		assert.equal( skillsAfter.includes( second ), false, "must not cast sibling heal-over-time buff" );
+		assert.equal( skillsAfter.includes( first ), false, "must not recast active heal-over-time buff" );
+		assert.ok( skillsAfter.includes( ATTACK ), "proceeds directly to attack" );
+
+		// Close the attack cast and retire the active heal-over-time instance.
+		g.receive( castOpen( ATTACK, 503 ), 4050 );
+		g.receive( castClose( 503 ), 4090 );
+		g.receive( { opcode: 0xb6a0, payload: Uint8Array.from( [ 1, ...u32le( 502 ) ] ) }, 4100 );
+		sent.length = 0;
+		for ( let t = 4200; t <= 6000; t += 100 ) g.step( t, local );
+		assert.ok(
+			pressedSkills( sent ).includes( first ),
+			`recasts ${first} once retired (got ${JSON.stringify( pressedSkills( sent ) )})`
+		);
+		g.dispose();
+	}
+});
+
 test("an already-applied buff is not re-pressed after a monster is selected", () => {
 	const { sent, g, local, monster } = macroWorld( { row: true, skillOn: 1, selectMonster: true } );
 	g.receive(

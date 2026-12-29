@@ -61,6 +61,9 @@ export const MACRO_SKILL_QUEUE_HOLD_MS = 8000;
 const WEAPON_SOCKET = 6;
 const SHIELD_SOCKET = 7;
 const GEAR_KINDS = [ "weapon", "shield" ] as const;
+// statuseffect.CastingConflictSnapshot.Conflicts skips these state bytes.
+const IGNORED_OVERLAP_STATE_A = 0x1d;
+const IGNORED_OVERLAP_STATE_B = 0x23;
 
 type GearItem = {
 	readonly slot: number;
@@ -478,6 +481,8 @@ export interface MacroBuffSkill {
 	readonly replace?: {
 		readonly category: number;
 		readonly group: number;
+		readonly states?: number;
+		readonly ovl2?: number;
 		readonly cbuf?: boolean;
 	};
 }
@@ -516,16 +521,48 @@ function macroBuffEffectLive( effect: MacroBuffEffect, nowMs: number ): boolean 
 
 /*
 ================
+appendOverlapStates
+
+Collect non-ignored overlap state bytes from one 24-bit packed state word
+(statuseffect.CastingConflictSnapshot.Conflicts skips 0, 0x1d and 0x23).
+================
+*/
+function appendOverlapStates( out: number[], word: number ) {
+	for ( let shift = 0; shift < 24; shift += 8 ) {
+		const state = (word >>> shift) & 0xff;
+		if ( state !== 0 && state !== IGNORED_OVERLAP_STATE_A && state !== IGNORED_OVERLAP_STATE_B ) {
+			out.push( state );
+		}
+	}
+}
+
+/*
+================
+macroOverlapStates
+
+All non-ignored overlap state bytes on a SkillUiReplace descriptor.
+================
+*/
+function macroOverlapStates( replace: NonNullable<MacroBuffSkill["replace"]> ): number[] {
+	const states: number[] = [];
+	appendOverlapStates( states, replace.states ?? 0 );
+	appendOverlapStates( states, replace.ovl2 ?? 0 );
+	return states;
+}
+
+/*
+================
 macroBuffAlreadyOn
 
 The buff step's "already applied" gate (00686bc0 → 00abd630): skip when
 the caster already holds this buff. Exact skill id matches the native
-list walk; the port also treats the same skilldata group or the same
-SkillUiReplace group as present, so a live shield (or any self-buff)
-whose attached effect id is a sibling rank is not re-cast every pass.
-An authored duration that has reached 0 no longer counts — players see
-that as finished (Grass Walk), and waiting only on 0xb6a0 left the macro
-idle for the whole gap between the UI timer and the teardown.
+list walk; the port also treats the same skilldata group, the same
+SkillUiReplace group, or a conflicting overlap state (such as Healing Cycle
+and Healing Orbit on state 36) as present, so mutually exclusive buffs are
+not pressed back-to-back. An authored duration that has reached 0 no longer
+counts — players see that as finished (Grass Walk), and waiting only on
+0xb6a0 left the macro idle for the whole gap between the UI timer and the
+teardown.
 ================
 */
 export function macroBuffAlreadyOn(
@@ -546,8 +583,13 @@ export function macroBuffAlreadyOn(
 	}
 	const replace = skill.replace;
 	if ( !replace || replace.cbuf ) return false;
+	const incomingStates = macroOverlapStates( replace );
 	return live.some( effect => {
 		const old = catalog.find( entry => entry.id === effect.skill )?.replace;
-		return !!old && !old.cbuf && old.category === replace.category && old.group === replace.group;
+		if ( !old || old.cbuf ) return false;
+		if ( old.category === replace.category && old.group === replace.group ) return true;
+		if ( !incomingStates.length ) return false;
+		const activeStates = macroOverlapStates( old );
+		return incomingStates.some( state => activeStates.includes( state ) );
 	} );
 }

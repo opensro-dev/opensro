@@ -176,6 +176,16 @@ func (rt *Runtime) acceptSupportSkillPhase(
 		return offensiveRefusal(code), skillCastRefused
 	}
 
+	if release == nil && overTime {
+		checkTarget := character
+		if targeted {
+			checkTarget = recipient
+		}
+		if !rt.auraReplacementAllowed(division, checkTarget, skill, character.ID == checkTarget.ID) {
+			return offensiveRefusal(0x300c), skillCastRefused
+		}
+	}
+
 	if release == nil && skill.ActionCastingTimeMs > 0 {
 		var refusal uint16
 		if !doors.update(character, "prepare-self-recovery", func() bool {
