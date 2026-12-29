@@ -10,18 +10,15 @@ target and a number field. It lays nothing out itself.
 
 ===========================================================================
 */
-import type { GameplayState } from "@/engine/contracts/gameplay";
-import type { MallOffer, MallState, MallTab } from "@/engine/contracts/item-mall";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import {
 	COMPACT_MALL_GAP,
 	COMPACT_MALL_MARGIN,
-	COMPACT_MALL_PAGER_SIZE,
-	type MallCategoryList
+	COMPACT_MALL_PAGER_SIZE
 } from "@/engine/foundation/ui/item-mall-layout";
-import type { AuthoredFormPaint, HudData, UiAuthoredFrame, UiWindowMark } from "../frame/frame-contract";
-import type { HudItemSlotContext, ItemCellPaint, ItemMarkPaint } from "./hud-view";
-import type { createMallDoll } from "./mall-doll";
+import type { AuthoredFormPaint, UiAuthoredFrame, UiWindowMark } from "../frame/frame-contract";
+import type { ItemCellPaint, ItemMarkPaint } from "./hud-view";
+import type { MallShown, MallView } from "./mall-view";
 
 export const MARGIN = COMPACT_MALL_MARGIN;
 export const GAP = COMPACT_MALL_GAP;
@@ -51,70 +48,13 @@ export type PhoneMallPaint = AuthoredFormPaint & ItemMarkPaint & Pick<ItemCellPa
 
 /*
 ================
-PhoneMallState
-
-What the mall's owner (item-mall.ts) says it shows: the page browsed, or the
-question open over it.
-================
-*/
-export interface PhoneMallState {
-	readonly compactView: "shop" | "bag" | "preview";
-	readonly compactBagPage: number;
-	readonly categories: MallCategoryList;
-	readonly categoriesLater: boolean;
-	readonly category: number;
-	readonly tabs: readonly MallTab[];
-	readonly tab: number;
-	readonly search: string;
-	readonly offers: readonly MallOffer[];
-	readonly count: number;
-	readonly page: number;
-	readonly pageSize: number;
-	readonly worn: readonly unknown[];
-	readonly previewGid: number | undefined;
-	readonly selected: MallOffer | null;
-	readonly quantity: number;
-	readonly question: {
-		readonly kind: "reserve" | "remove" | "worn" | "basket";
-		readonly offers: readonly MallOffer[];
-	} | null;
-	readonly pointDialog: boolean;
-	readonly pointDraft: number;
-	readonly pointLimit: number;
-	readonly points: number;
-	readonly batchPending: boolean;
-}
-
-/*
-================
-PhoneMallOwner
-
-What the window asks of the mall's owner.
-================
-*/
-export interface PhoneMallOwner {
-	read( state?: MallState ): PhoneMallState;
-	setPageSize( count: number ): void;
-	outcome( state: MallState ): string;
-	wearEnabled( offer: MallOffer, state: MallState ): boolean;
-}
-
-/*
-================
 PhoneMallView
 
-One frame of the mall. mark is where its window began in the frame's lists;
-modal when it holds the screen alone, so its controls are the only ones.
+One frame of the mall. mark is where its window began in the frame's lists.
 ================
 */
-export interface PhoneMallView {
-	readonly data: HudData;
-	readonly game: GameplayState;
-	readonly mall: PhoneMallOwner;
-	readonly doll: ReturnType<typeof createMallDoll>;
-	readonly itemSlots: HudItemSlotContext;
+export interface PhoneMallView extends MallView {
 	readonly mark: UiWindowMark;
-	readonly modal: boolean;
 }
 
 /*
@@ -126,7 +66,7 @@ is on its way.
 ================
 */
 export interface PhoneMallPage extends Omit<PhoneMallView, "mark" | "modal"> {
-	readonly state: PhoneMallState;
+	readonly state: MallShown;
 	readonly busy: boolean;
 }
 

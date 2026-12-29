@@ -40,7 +40,7 @@ board); the rest are the mall's own, because the shared painter does not
 draw them: an image that names its uv, the catalogue icon, the mannequin,
 the edit field, the wallet's hover help and the mall's own button.
 
-The mall's list is painted by ui.ts's loop, which checks every kind it
+The mall's list is painted by mall-renewal-window.ts, which checks every kind it
 names.
 ================
 */

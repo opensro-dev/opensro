@@ -168,6 +168,8 @@ import {
 import { drawShopWindow } from "./hud/shop-window";
 import { drawMallSilkPage } from "./hud/mall-silk-page";
 import { drawPhoneMall } from "./hud/mall-phone-window";
+import { drawRenewalMall, type RenewalMallPaint } from "./hud/mall-renewal-window";
+import { drawMallDialogs } from "./hud/mall-dialogs";
 import type { PhoneMallPaint } from "./hud/mall-phone-pen";
 import {
 	mallControl,
@@ -179,23 +181,11 @@ import {
 	mallTabControl,
 	mallCategoryIcon,
 	mallPageLayout,
-	mallCurrencyRows,
-	mallPurchaseOutcomeText,
-	mallQuestionLayout,
-	mallSilkPagePlace,
-	MALL_ROWS_PER_PAGE,
-	MALL_SILK_BACKDROP
+	MALL_ROWS_PER_PAGE
 } from "@/engine/foundation/ui/item-mall-layout";
-import {
-	RENEWAL_GOODS_PER_PAGE,
-	RENEWAL_MALL_WIDTH,
-	renewalMallOrigin,
-	renewalNameLayout
-} from "@/engine/foundation/ui/renewal-mall";
-import { renewalMallPictures, renewalMallView } from "./hud/renewal-mall-view";
+import { RENEWAL_GOODS_PER_PAGE } from "@/engine/foundation/ui/renewal-mall";
 import { createMallDoll } from "./hud/mall-doll";
 import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
-import { renewalMallHeight } from "@/engine/foundation/ui/renewal-mall-wallet";
 import { mallPriceAmount, mallPriceUnitKey } from "@/engine/foundation/ui/mall-honor";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
@@ -866,12 +856,7 @@ import {
 } from "@/engine/foundation/gameplay/quickslots";
 import { EQUIPMENT_SLOT_COUNT, itemActivation } from "@/engine/foundation/gameplay/item-activation";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
-import {
-	imageFace,
-	nativeImage,
-	nativeImageFile,
-	nativeImageState
-} from "@/engine/foundation/assets/native-image-path";
+import { imageFace, nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { createLocalization } from "./localization/localization";
 import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
@@ -916,14 +901,12 @@ import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
 import type { AuthoredFormPaint, MessageBoxPaint, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
-import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
-import { normalTile } from "@/engine/foundation/ui/normal-tile";
+import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { createHudResources } from "./hud/resources";
 import { createWindowWarm, skillWindowIcons, windowWarmArt } from "./warm/window-warm";
 import {
 	authoredRect,
 	authoredClientRect,
-	authoredEditAlign,
 	authoredPaintOrder,
 	type AuthoredControl,
 	type AuthoredLayout
@@ -932,9 +915,7 @@ import {
 	partyProposalAssets,
 	guildProposalLayout,
 	guildQuestionLayout,
-	proposalLayout,
-	MESSAGE_FRAME,
-	MESSAGE_TILE
+	proposalLayout
 } from "@/engine/foundation/ui/party-proposal";
 import { loadCameraDataKeyframes } from "@/engine/foundation/ui/camera-waypoints";
 import { debugCommand } from "@/engine/foundation/ui/debug-commands";
@@ -1002,25 +983,14 @@ const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
 const BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
 const MALL_NOTICE_FRAME = nativeImage( ROOT + "interface/mall/mall_communicate.ddj" );
-// A disabled renewal mall button's picture: the later art has no disable
-// face for every button, so the base face is drawn dimmed.
-const RENEWAL_DISABLED = [ 0.5, 0.5, 0.5, 1 ] as const;
 // The classic My information rows as [caption, black box, unit] control ids
 // (ifitemmallmyinfo); earned silk rides the Point row's place. Captions and
 // hover help are foundation/ui/mall-wallet.ts's.
 const MALL_SILK_ROW = [ 20, 6, 13 ] as const;
 const MALL_BONUS_SILK_ROW = [ 21, 16, 15 ] as const;
 const MALL_EARNED_SILK_ROW = [ 22, 17, 19 ] as const;
-// How far below its box a card name's second line may draw: the font's
-// descenders (g, p, y) under a 13-pixel pitch. The price row starts 7
-// pixels below the box.
-const RENEWAL_NAME_DESCENT = 4;
 const PARTS = frameParts();
-// The message boxes' background tile URL (party-proposal owns the file).
-const MESSAGE_TILE_URL = nativeImage( MESSAGE_TILE );
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
-// The frame ring's part files, spelled by the native-image owner.
-const framePart = ( prefix: string ) => ( p: string ) => nativeImage( prefix + p + ".ddj" );
 // The bug reporter (issue #90): its chat command and its Option window row.
 const BUG_COMMAND = /^\/bug(?:\s+|$)/i;
 const BUG_REPORTS_DISABLED = "Bug reports are disabled on this server.";
@@ -1210,6 +1180,7 @@ The frame primitives lent to the windows that draw from their own modules.
 */
 type WindowPaints =
 	& PhoneMallPaint
+	& RenewalMallPaint
 	& MacroPaint
 	& StandingsPaint
 	& AuthoredFormPaint
@@ -16342,8 +16313,8 @@ Only the original modal policy retires controls outside the question.
 						mall: itemMall,
 						doll: mallDoll,
 						itemSlots,
-						mark: mallAdmission,
-						modal: !flexible
+						modal: !flexible,
+						mark: mallAdmission
 					} );
 					// A mall whose pictures still load starts its controls anew.
 					controls = drawFrame.controls;
@@ -16351,150 +16322,19 @@ Only the original modal policy retires controls outside the question.
 					itemMall.setPageSize( renewalMall ? RENEWAL_GOODS_PER_PAGE : MALL_ROWS_PER_PAGE );
 					state = itemMall.read( game.itemMall );
 					if ( renewalMall ) {
-						const height = renewalMallHeight( game.itemMall );
-						const origin = renewalMallOrigin( w, h, height );
-						const windowRect: UiRect = [ origin[0], origin[1], RENEWAL_MALL_WIDTH, height ];
-						blocks.push( windowRect );
-						const ops = renewalMallView( {
-							data: renewalMall,
-							browse: state,
-							balance: game.itemMall,
-							character: { name: next.session?.character ?? "", level: game.progression?.level },
-							origin,
-							strings: data.strings,
-							busy: !!game.inventoryPending,
-							wearable: state.offers.map( offer =>
-								!!game.itemMall && itemMall.canWear( offer, game.itemMall )
-							),
-							searchFocused: focus === "item-mall-search",
-							textWidth: ( value, bold ) => text.run( value, bold ? 2 : 0 ).width,
+						drawRenewalMall( drawFrame, winDraw, {
+							data,
+							game,
+							mall: itemMall,
+							doll: mallDoll,
+							itemSlots,
+							modal: !flexible,
+							renewal: renewalMall,
+							state,
+							character: next.session?.character ?? "",
+							caretWidth: caretVisible ? frameDraw.EDIT_CARET_WIDTH : 0,
 							goodsTitle: experimental.state().saved.mallGoodsTitle
 						} );
-						paths.push( ...renewalMallPictures( ops, PARTS ) );
-						for ( const op of ops ) {
-							if ( op.kind === "frame" ) {
-								const sizes = PARTS.map( part =>
-									resources.size( nativeImageFile( op.prefix + part ) )
-								);
-								quads.push(
-									...frameRing(
-										op.rect,
-										frameParts().map( p => nativeImageFile( op.prefix + p ) ),
-										sizes,
-										full
-									)
-								);
-							} else if ( op.kind === "image" ) {
-								image( op.rect, op.path, white, op.uv );
-							} else if ( op.kind === "tile" ) {
-								quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-							} else if ( op.kind === "icon" ) {
-								const icon = iconPath( op.icon );
-								if ( icon ) image( op.rect, icon );
-							} else if ( op.kind === "text" && op.wrap ) {
-								// A card's name: broken by the drawn runs' own widths into
-								// the box's two lines (renewalNameLayout), the second cut
-								// with "..." when more remain. Never wider than the box; the
-								// clip lets the second line's descenders finish below it.
-								const name = renewalNameLayout(
-									textLines( op.value, op.rect[2], value => text.run( value ).width ),
-									op.rect[3]
-								);
-								const nameClip: UiRect = [
-									op.rect[0],
-									op.rect[1],
-									op.rect[2],
-									op.rect[3] + RENEWAL_NAME_DESCENT
-								];
-								name.lines.forEach( ( line, index ) => {
-									const lineRect: UiRect = [
-										op.rect[0],
-										op.rect[1] + index * name.pitch,
-										op.rect[2],
-										name.pitch
-									];
-									quads.push( ...text.quads( line, lineRect, nameClip, op.color, {
-										fontIndex: 0,
-										hAlign: op.hAlign,
-										vAlign: 0,
-										overflow: "ellipsis"
-									} ) );
-								} );
-							} else if ( op.kind === "text" ) {
-								// A caption: one line, centred as asked, cut with "...".
-								quads.push( ...text.quads( op.value, op.rect, op.rect, op.color, {
-									fontIndex: 0,
-									fontStyle: op.bold ? 2 : 0,
-									hAlign: op.hAlign,
-									vAlign: op.vAlign,
-									overflow: "ellipsis"
-								} ) );
-							} else if ( op.kind === "button" ) {
-								if ( op.texture ) image( op.rect, op.texture, op.disabled ? RENEWAL_DISABLED : white );
-								controls.push( {
-									id: op.id,
-									label: op.label,
-									rect: op.rect,
-									kind: "button",
-									disabled: op.disabled
-								} );
-							} else if ( op.kind === "help" ) {
-								// A wallet row's hover help (foundation/ui/mall-wallet.ts).
-								controls.push( {
-									id: op.id,
-									kind: "region",
-									label: op.text,
-									helpText: op.text,
-									rect: op.rect
-								} );
-							} else if ( op.kind === "edit" ) {
-								controls.push( {
-									id: op.id,
-									label: op.label,
-									rect: op.rect,
-									kind: "text",
-									value: op.value,
-									maxLength: op.maxLength,
-									// The value is drawn at the op's textRect, inside
-									// its hit rect: the editor's text starts there.
-									textInsets: [
-										op.textRect[0] - op.rect[0],
-										op.textRect[1] - op.rect[1],
-										0,
-										0
-									]
-								} );
-								// The focused field's blinking caret, after its text and
-								// centred on its line, as every single-line edit draws it.
-								if ( focus === op.id && caretVisible ) {
-									const box = op.textRect, lineHeight = text.extentHeight( 0 );
-									const caretX = Math.min(
-										box[0] + box[2] - frameDraw.EDIT_CARET_WIDTH,
-										box[0] + text.run( op.value ).width
-									);
-									const caretY = box[1] + Math.floor( (box[3] - lineHeight) / 2 );
-									rect(
-										[ caretX, caretY, frameDraw.EDIT_CARET_WIDTH, lineHeight ],
-										white,
-										"",
-										[ 0, 0, 1, 1 ],
-										box
-									);
-								}
-							} else if ( op.kind === "doll" && game.localGid ) {
-								quads.push( mallDoll.quad( op.rect, state.previewGid ?? game.localGid, full ) );
-								controls.push( mallDoll.control( op.rect ) );
-							}
-						}
-						closeButton( origin[0] + RENEWAL_MALL_WIDTH - 26, origin[1] + 10, "item-mall-close" );
-						if ( state.silk.open ) {
-							const place = mallSilkPagePlace( data.windows.ifitemmallshop!, origin, height );
-							if ( place.block ) {
-								blocks.push( place.block );
-								rect( place.block, MALL_SILK_BACKDROP );
-							}
-							mallSilkPage( place.sx, place.sy );
-						}
 					} else {
 						nativeFrame( frame, ox, oy, hudCopy( frame.text ), "item-mall-close" );
 						nativePage( root, ox, oy );
@@ -16961,323 +16801,18 @@ Only the original modal policy retires controls outside the question.
 							}
 						}
 					}
-					if ( state.selected && game.itemMall ) {
-						const page = data.windows.ifitemmallconfirmbuy!;
-						// Port-only, not native (v1.696 interface, #5118): use the later price row.
-						const row = v1696Resources.window( "ifitemmallconfirmslot" ) ??
-							data.windows.ifitemmallconfirmslot!;
-						const currencyLayout = mallCurrencyRows( state.selected, state.quantity, state.points );
-						const currencies = currencyLayout.rows;
-						const dialogWidth = 327, height = currencyLayout.height;
-						const mx = Math.floor( (w - dialogWidth) / 2 ), my = Math.floor( (h - height) / 2 );
-						if ( !flexible ) controls = drawFrame.controls = [];
-						else drawFrame.gameWindows?.child( drawFrame, "mall-buy" );
-						blocks.push( [ mx, my, dialogWidth, height ] );
-						const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-						paths.push( ...PARTS.map( part => nativeImage( prefix + part + ".ddj" ) ) );
-						quads.push(
-							...frameRing(
-								[ mx, my, dialogWidth, height ],
-								frameParts().map( framePart( prefix ) ),
-								PARTS.map( part => resources.size( nativeImage( prefix + part + ".ddj" ) ) ),
-								full
-							)
-						);
-						const background = mallControl( page, 4 );
-						authoredChrome(
-							{
-								...background,
-								rect: [
-									background.rect[0],
-									background.rect[1],
-									background.rect[2],
-									background.rect[3] + currencyLayout.growth
-								]
-							},
-							mx,
-							my
-						);
-						// The fill belongs behind the authored controls.
-						for ( const node of authoredPaintOrder( page ) ) {
-							if ( [ 4, 11, 40, 42, 50, 51, 61, 62 ].includes( node.id ) ) continue;
-							authoredChrome( node, mx, my );
-							if ( node.text ) authoredText( node, mx, my, hudCopy( node.text ) );
-						}
-						authoredText(
-							mallControl( page, 40 ),
-							mx,
-							my,
-							mallTitle( hudCopy( state.selected.name ), state.selected )
-						);
-						authoredText( mallControl( page, 42 ), mx, my, String( state.quantity ) );
-						const icon = iconPath( state.selected.icon );
-						if ( icon ) authoredImage( { ...mallControl( page, 11 ), texture: icon }, mx, my );
-						for ( let index = 0; index < currencies.length; index++ ) {
-							const currency = currencies[index]!, cy = my + currency.y;
-							nativePage( row, mx, cy, [ 3, 4, 5, 10 ] );
-							authoredText( mallControl( row, 3 ), mx, cy, String( currency.amount ) );
-							authoredText( mallControl( row, 4 ), mx, cy, hudCopy( currency.label ) );
-						}
-						// Port-only (#4133): the confirm states the outcome
-						// before the player buys; no native string names it.
-						// It takes the notice row the layout grew for it
-						// (#4424), under the currency rows.
-						authoredText(
-							{ ...mallControl( page, 40 ), rect: [ 20, currencyLayout.noticeY, dialogWidth - 40, 14 ] },
-							mx,
-							my,
-							itemMall.outcome( game.itemMall )
-						);
-						controls.push( {
-							id: "item-mall-quantity",
-							label: hudCopy( "UIIT_STT_AMOUNT" ),
-							rect: authoredRect( mallControl( page, 42 ), mx, my ),
-							kind: "text",
-							value: String( state.quantity ),
-							maxLength: 5,
-							disabled: game.inventoryPending,
-							// GDR_ITEMMALL_CONFIRM_EDIT_COUNT draws by its authored
-							// alignment (right, authoredText above).
-							textAlign: authoredEditAlign( mallControl( page, 42 ).hAlign )
-						} );
-						if ( state.selected.allowsPoints ) {
-							authoredLabeledButton(
-								mallControl( row, 10 ),
-								mx,
-								my + currencies.find( row => row.points )!.y,
-								"item-mall-points",
-								hudCopy( "UIIT_STT_SILKMALL_USE_POINT" ),
-								game.inventoryPending
-							);
-						}
-
-						for (
-							const [id, name, delta] of [ [ 50, "item-mall-quantity-up", 1 ], [
-								51,
-								"item-mall-quantity-down",
-								-1
-							] ] as const
-						) {
-							authoredButton(
-								mallControl( page, id ),
-								mx,
-								my,
-								name,
-								"",
-								game.inventoryPending || state.quantity + delta < 1 ||
-									state.quantity + delta > state.selected.purchaseLimit
-							);
-						}
-						authoredLabeledButton(
-							{ ...mallControl( page, 61 ), rect: [ 82, height - 40, 0, 0 ] },
-							mx,
-							my,
-							"item-mall-purchase",
-							hudCopy( "UIIT_STT_BUY" ),
-							game.inventoryPending || game.itemMall.pending
-						);
-						authoredLabeledButton(
-							{ ...mallControl( page, 62 ), rect: [ 170, height - 40, 0, 0 ] },
-							mx,
-							my,
-							"item-mall-cancel",
-							hudCopy( "UIIT_CTL_CANCEL" ),
-							game.inventoryPending
-						);
-					}
-					if ( state.question && game.itemMall ) {
-						const question = state.question;
-						const layout = mallQuestionLayout( question.kind, question.offers.length );
-						const mx = Math.floor( (w - layout.width) / 2 ), my = Math.floor( (h - layout.height) / 2 );
-						const page = data.windows.ifmessagebox!;
-						const store = Object.fromEntries(
-							Object.entries( page ).filter( ( [, node] ) => node.creationSection === 1 )
-						);
-						const template = mallControl( data.windows.ifitemmallconfirmbuy!, 5 );
-						if ( !flexible ) controls = drawFrame.controls = [];
-						else drawFrame.gameWindows?.child( drawFrame, "mall-question" );
-						blocks.push( [ mx, my, layout.width, layout.height ] );
-						paths.push( ...partyProposalAssets() );
-						quads.push(
-							...normalTile(
-								[ mx + 16, my + 40, layout.width - 32, layout.height - 56 ],
-								MESSAGE_TILE_URL,
-								resources.size( MESSAGE_TILE_URL ),
-								full
-							),
-							...frameRing(
-								[ mx, my, layout.width, layout.height ],
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( part => resources.size( nativeImage( MESSAGE_FRAME + part + ".ddj" ) ) ),
-								full
-							)
-						);
-						authoredText(
-							{ ...template, rect: [ 16, 12, layout.width - 32, 14 ] },
-							mx,
-							my,
-							hudCopy( layout.caption )
-						);
-						authoredChrome(
-							{ ...template, type: "CIFPML", rect: [ ...layout.messageRect ], text: layout.message },
-							mx,
-							my
-						);
-						if ( question.kind === "reserve" || question.kind === "remove" ) {
-							const offer = question.offers[0]!;
-							authoredImage( mallControl( store, 10 ), mx, my );
-							authoredImage( mallControl( store, 1 ), mx, my );
-							authoredText( mallControl( store, 1 ), mx, my, mallTitle( hudCopy( offer.name ), offer ) );
-							const icon = iconPath( offer.icon );
-							if ( icon ) authoredImage( { ...mallControl( store, 12 ), texture: icon }, mx, my );
-						} else {
-							const total = question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 ) -
-								state.points;
-							if ( question.kind === "worn" ) {
-								for ( let index = 0; index < question.offers.length; index++ ) {
-									const offer = question.offers[index]!,
-										y = layout.rowStart + layout.rowPitch * index;
-									authoredText(
-										{ ...template, rect: [ 70, y, 100, 16 ], hAlign: 2 },
-										mx,
-										my,
-										mallTitle( hudCopy( offer.name ), offer )
-									);
-									authoredText(
-										{ ...template, rect: [ 165, y, 40, 16 ], hAlign: 2 },
-										mx,
-										my,
-										`${offer.silk} ${hudCopy( "UIIT_STT_ROLL_OF_CLOTH" )}`
-									);
-								}
-							}
-							authoredText(
-								{
-									...mallControl( store, 8 ),
-									rect: [ question.kind === "basket" ? 91 : 121, layout.totalY, 50, 14 ],
-									hAlign: 2
-								},
-								mx,
-								my,
-								hudCopy( layout.totalCaption! )
-							);
-							authoredText(
-								{
-									...mallControl( store, 2 ),
-									color: tooltipColor( 0xffffcc26 ),
-									rect: [
-										question.kind === "basket" ? 143 : 166,
-										layout.totalY,
-										question.kind === "basket" ? 40 : 28,
-										14
-									],
-									hAlign: 2
-								},
-								mx,
-								my,
-								String( total )
-							);
-							authoredText(
-								{
-									...mallControl( store, 7 ),
-									rect: [ question.kind === "basket" ? 183 : 188, layout.totalY, 26, 14 ]
-								},
-								mx,
-								my,
-								hudCopy( "UIIT_STT_SILKMALL_SILK" )
-							);
-							if ( state.pointLimit > 0 ) {
-								for ( const id of [ 50, 51 ] ) {
-									const node = mallControl( store, id );
-									authoredText(
-										{ ...node, rect: [ node.rect[0], layout.pointY, node.rect[2], node.rect[3] ] },
-										mx,
-										my,
-										id === 51 ? String( state.points ) : hudCopy( node.text )
-									);
-								}
-								const button = mallControl( store, 52 );
-								authoredLabeledButton(
-									{
-										...button,
-										rect: [ button.rect[0], layout.pointY, button.rect[2], button.rect[3] ]
-									},
-									mx,
-									my,
-									"item-mall-points",
-									hudCopy( button.text ),
-									!!game.inventoryPending
-								);
-							}
-						}
-						if ( question.kind === "basket" || question.kind === "worn" ) {
-							// Port-only (#4133): as the single purchase above,
-							// on the notice row the layout grew for it (#4424).
-							authoredText(
-								{ ...template, rect: [ 16, layout.noticeY, layout.width - 32, 14 ] },
-								mx,
-								my,
-								mallPurchaseOutcomeText( game.itemMall, question.offers, 1, state.points, true )
-							);
-						}
-						authoredLabeledButton(
-							{ ...mallControl( store, 215 ), rect: [ layout.buttonX, layout.buttonY, 76, 22 ] },
-							mx,
-							my,
-							"item-mall-question-confirm",
-							hudCopy( layout.confirm ),
-							!!game.inventoryPending || game.itemMall.pending || state.batchPending
-						);
-						authoredLabeledButton(
-							{ ...mallControl( store, 216 ), rect: [ layout.buttonX + 80, layout.buttonY, 76, 22 ] },
-							mx,
-							my,
-							"item-mall-question-cancel",
-							hudCopy( "UIIT_CTL_CANCEL" )
-						);
-					}
-					if ( state.pointDialog && game.itemMall ) {
-						const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-						// Port-only, not native (v1.696 interface, #5118): use the later point dialog.
-						const pointPage = v1696Resources.window( "ifitemmallusepoint" ) ??
-							data.windows.ifitemmallusepoint!;
-						const pointWidth = 233, pointHeight = 177;
-						const px = Math.floor( (w - pointWidth) / 2 ), py = Math.floor( (h - pointHeight) / 2 );
-						if ( !flexible ) controls = drawFrame.controls = [];
-						else drawFrame.gameWindows?.child( drawFrame, "mall-points" );
-						blocks.push( [ px, py, pointWidth, pointHeight ] );
-						quads.push(
-							...frameRing(
-								[ px, py, pointWidth, pointHeight ],
-								frameParts().map( framePart( prefix ) ),
-								PARTS.map( part => resources.size( nativeImage( prefix + part + ".ddj" ) ) ),
-								full
-							)
-						);
-						nativePage( pointPage, px, py, [ 40, 41 ] );
-						authoredText( mallControl( pointPage, 40 ), px, py, String( game.itemMall.points ) );
-						authoredText( mallControl( pointPage, 41 ), px, py, String( state.pointDraft ) );
-						controls.push( {
-							id: "item-mall-point-value",
-							label: hudCopy( "UIIT_STT_SILKMALL_P_POINT" ),
-							rect: authoredRect( mallControl( pointPage, 41 ), px, py ),
-							kind: "text",
-							value: String( state.pointDraft ),
-							maxLength: 10,
-							disabled: game.inventoryPending,
-							// GDR_ITEMMALL_USE_POINT_EDIT_USE_POINT draws by its
-							// authored alignment (right, authoredText above).
-							textAlign: authoredEditAlign( mallControl( pointPage, 41 ).hAlign )
-						} );
-						authoredLabeledButton(
-							mallControl( pointPage, 50 ),
-							px,
-							py,
-							"item-mall-points-apply",
-							hudCopy( mallControl( pointPage, 50 ).text ),
-							game.inventoryPending
-						);
-					}
+					drawMallDialogs( drawFrame, winDraw, {
+						data,
+						game,
+						mall: itemMall,
+						doll: mallDoll,
+						itemSlots,
+						modal: !flexible,
+						state,
+						later: name => v1696Resources.window( name )
+					} );
+					// A question over a mall that holds the screen takes its controls.
+					controls = drawFrame.controls;
 					endWindow( mallAdmission, "item-mall" );
 				}
 				if ( itemMall.problem() ) {
