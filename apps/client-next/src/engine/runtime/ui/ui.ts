@@ -20,8 +20,6 @@ const NATIVE_TRADE_GOLD_MAX = 0xffffffffn;
 // ground drop past it lands at the ceiling whatever the draft says, and
 // no raised-cap setting widens a drop the way it widens a deposit.
 const NATIVE_GOLD_DROP_MAX = 100000000n;
-// The speech board's wrap width over a speaker.
-const SPEECH_BOARD_WIDTH = 200;
 // Port-only, not native (v1.696 interface, #5118): the community window's
 // block tab draws inside the guild shell; the note tab draws the v1.696
 // mailbox list over the v1.150 letter wire (its item mail, group letters and
@@ -69,9 +67,6 @@ const PLACED_TITLES: readonly string[] = [ NPC_TALK_TITLE_ID, REBIRTH_TITLE_ID, 
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
-// The overhead job mark sits 4 px past the name board, which reaches 1.5 px
-// past the text (the beginner mark mirrors it at -21.5 = -20 - 1.5).
-const JOB_MARK_GAP = 5.5;
 import { pageStorage, stampedClientRevision } from "./ui-page";
 import {
 	AVATAR_STORAGE_SLOTS,
@@ -122,8 +117,6 @@ import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
 import { createPortCopy } from "@/engine/foundation/ui/port-copy";
-import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
-import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
 import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
@@ -374,7 +367,6 @@ import { createCollectionBookHud } from "./hud/collection-book-hud";
 import { COLLECTION_BOOK_CLOSE_ID, drawCollectionBook } from "./hud/collection-book-view";
 import {
 	battleArenaConfirmLine,
-	battleArenaGauge,
 	battleArenaHudOps,
 	battleArenaGuildMembers,
 	battleArenaRosterLastTop,
@@ -663,7 +655,6 @@ import {
 	releasesNpcWindow,
 	type UiPanel
 } from "@/engine/foundation/ui/panels";
-import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { createSkillGauge, createGaugePresentation } from "./hud/progression-bars";
 import { createRegionBanner } from "./hud/region-banner";
@@ -694,13 +685,11 @@ import { raceSwitchKindOf } from "@/engine/foundation/gameplay/race-switch";
 import { commerceTooltip, mallTitle, mallTooltipRows } from "@/engine/foundation/ui/commerce-tooltip";
 import { petScrollRows } from "@/engine/foundation/ui/item-tooltip-pet";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
-import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
 import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
-import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -751,29 +740,7 @@ import {
 	stepAudioLevel
 } from "@/engine/foundation/audio/volume-control";
 import { LIST_SCROLL_ARROW } from "@/engine/foundation/ui/list-scrollbar";
-import {
-	companionOwnerNameplate,
-	TITLE_NAME_COLOR,
-	nameLineSpans,
-	duelNameSpans,
-	nameMarkQuad,
-	nameLineTitleFormat,
-	characterOverheads,
-	boardDisplayName,
-	titledNameRow,
-	TITLE_NAME_GAP
-} from "@/engine/foundation/ui/overhead-layout";
-import {
-	beginnerMarkShown,
-	boardText,
-	jobMark,
-	blindableCharacter,
-	blindableCompanion,
-	hiddenSilkCos,
-	nameInRange,
-	riderBoardPosition,
-	overheadBoardVisible
-} from "@/engine/foundation/ui/name-visibility";
+import { characterOverheads } from "@/engine/foundation/ui/overhead-layout";
 import { mallNoticeClosed, rememberMallNoticeClosed } from "@/engine/foundation/ui/mall-notice-memory";
 import {
 	gameOptionRows,
@@ -787,10 +754,11 @@ import {
 } from "@/engine/foundation/gameplay/game-options";
 import { autoPotionEntry } from "@/engine/foundation/gameplay/auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
-import { textLines } from "@/engine/foundation/ui/text-lines";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
 import { PET_NAME_MAX, petMayBeNamed, petNameError } from "@/engine/foundation/gameplay/pet-name";
 import { createSpeech } from "./hud/speech";
+import { drawSpeechBoards } from "./hud/speech-boards";
+import { drawOverheads } from "./hud/overheads";
 import { createDebugConsole } from "./hud/debug-console";
 import { createMessageScroll } from "./hud/scroll";
 import { createHudMessages } from "./hud/messages";
@@ -805,7 +773,6 @@ import {
 import { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
 import type { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
 import type { chatLayout } from "@/engine/foundation/ui/chat-layout";
-import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapImagePaths } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
@@ -12371,31 +12338,17 @@ Only the original modal policy retires controls outside the question.
 				}
 			}
 			const {
-				authoredButton,
-				authoredChrome,
-				authoredImage,
 				authoredLabeledButton,
-				authoredText,
 				beginWindow,
 				button,
-				closeButton,
-				comboBox,
 				endWindow,
-				equipmentOverlay,
 				image,
-				itemCount,
-				itemEffects,
 				label,
-				nativeFrame,
-				nativeItem,
 				nativePage,
-				nativeSpin,
-				nativeTab,
 				paintWindowOps,
 				rect,
-				windowBox,
 				windowOrigin
-			} = createStepDraw( drawFrame, frameDraw, itemSlots );
+			} = createStepDraw( drawFrame, frameDraw );
 
 			if ( gmObserved < 0 ) gmObserved = Math.max( 0, ...(game?.gmReplies ?? []).map( reply => reply.sequence ) );
 			for ( const reply of game?.gmReplies ?? [] ) {
@@ -13390,7 +13343,7 @@ Only the original modal policy retires controls outside the question.
 						copy: ( key: string ) =>
 							key.startsWith( "UI" ) ? interfaceSkin.text( key, hudCopy( key ) ) : key
 					} );
-					closeButton( px + 700 - 26, py + 10, panelCloseId( "Option" ) );
+					winDraw.closeButton( drawFrame, px + 700 - 26, py + 10, panelCloseId( "Option" ) );
 					endWindow( admission );
 				}
 				if ( panel === "Option" && hudData && !optionLater ) {
@@ -13655,7 +13608,7 @@ Only the original modal policy retires controls outside the question.
 				}
 				if ( marketHud.isOpen() && game ) {
 					drawMarketWindow( drawFrame, winDraw, {
-						item: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
+						itemSlots,
 						hud: marketHud.state(),
 						market: game.market,
 						bag: game.inventory,
@@ -14536,538 +14489,34 @@ Only the original modal policy retires controls outside the question.
 				probe?.uiMark?.( "hud-panels" );
 				const worldLabelStart = quads.length;
 				paths.push( ...combatGlyphPaths );
-				const path = nativeImage( ROOT + "icon/etc/icon_rudiment.ddj" );
-				const local = next.entities.find( e => e.gid === game?.localGid );
-				const overheads = characterOverheads(
-					next.entities,
+				const local = next.entities.find( e => e.gid === game?.localGid ), { saved } = experimental.state();
+				const showIds = debugConsole.state.debugShowIds;
+				const overheads = characterOverheads( next.entities, local, game, options, hudCopy, showIds );
+				const running = drawOverheads( drawFrame, winDraw, {
+					entities: next.entities,
 					local,
 					game,
 					options,
-					hudCopy,
-					debugConsole.state.debugShowIds
-				);
-				// Characters whose guild line, fortress mark or quick status bars show;
-				// overheadBoardVisible shows their names with them.
-				const overlaid = new Set<number>();
-				// Mounts carrying a rider: their ride link hides their name board.
-				const ridden = new Set<number>();
-				for ( const entity of next.entities ) if ( entity.mountedOn ) ridden.add( entity.mountedOn );
-				const rides = new Map( next.entities.filter( e => ridden.has( e.gid ) ).map( e => [ e.gid, e ] ) );
-				const boardAt = ( entity: EntityState ) =>
-					riderBoardPosition( entity, entity.mountedOn ? rides.get( entity.mountedOn ) : undefined );
-				if ( game && hud.data() ) {
-					for ( const entity of next.entities ) {
-						if (
-							entity.debugHidden ||
-							hiddenSilkCos( entity, options.hideSilkCos ) ||
-							next.blindHeld && (blindableCharacter( entity, game?.localGid ) ||
-									experimental.state().saved.vHidesCompanions &&
-										blindableCompanion( entity, game?.localGid ))
-						) continue;
-						const overlay = overheads.get( entity.gid );
-						if (
-							!overlay ||
-							entity.gid !== next.hoveredEntity && !nameInRange( boardAt( entity ), local, game.pose )
-						) continue;
-						if (
-							overlay.duelMark || overlay.fortressMark || overlay.caravanMark || overlay.guildText ||
-							overlay.tierText ||
-							overlay.status || overlay.stallText
-						) {
-							overlaid.add( entity.gid );
-						}
-						if ( overlay.stallText ) {
-							const value = overlay.stallText,
-								width = text.run( value ).width,
-								height = text.boardHeight(),
-								left = -(width >> 1),
-								top = overlay.stallY - (height >> 1);
-							quads.push( {
-								characterAnchor: entity.gid,
-								rect: [ left - 1, top - 1, width + 2, height + 2 ],
-								clip: full,
-								uv: [ 0, 0, 1, 1 ],
-								texture: "",
-								color: [ 0, 0, 0, 96 / 255 ]
-							} );
-							quads.push(
-								...text.quads( value, [ left, top, width, height ], full, [
-									0xfe / 255,
-									0xb5 / 255,
-									1,
-									1
-								], {
-									vAlign: 0
-								} ).map( q => ({ ...q, characterAnchor: entity.gid }) )
-							);
-						}
-						if ( overlay.fortressMark ) {
-							const mark = overlay.fortressMark;
-							paths.push( mark.path );
-							if ( resources.has( mark.path ) ) {
-								quads.push( {
-									characterAnchor: entity.gid,
-									rect: [ -(mark.size ?? 32) / 2, mark.y, mark.size ?? 32, mark.size ?? 32 ],
-									clip: full,
-									uv: [ 0, 0, 1, 1 ],
-									texture: mark.path,
-									color: white,
-									alphaCutoff: 128 / 255
-								} );
-							}
-						}
-						if ( overlay.caravanMark ) {
-							// Port-only (#2958): the 5-star caravan's stars over
-							// its transport, the bag window's art and tint.
-							const mark = overlay.caravanMark;
-							paths.push( mark.path );
-							if ( resources.has( mark.path ) ) {
-								for ( let i = 0; i < 5; i++ ) {
-									quads.push( {
-										characterAnchor: entity.gid,
-										rect: [ -34 + i * 14, mark.y, 12, 12 ],
-										clip: full,
-										uv: [ 0, 0, 1, 1 ],
-										texture: mark.path,
-										color: mark.tint,
-										alphaCutoff: 128 / 255
-									} );
-								}
-							}
-						}
-						if ( overlay.guildText ) {
-							const value = overlay.guildText,
-								width = text.run( value ).width,
-								height = text.boardHeight(),
-								left = -(width >> 1),
-								top = overlay.guildY - (height >> 1);
-							quads.push( {
-								characterAnchor: entity.gid,
-								rect: [ left - 1, top - 1, width + 2, height + 2 ],
-								clip: full,
-								uv: [ 0, 0, 1, 1 ],
-								texture: "",
-								color: [ 0, 0, 0, 64 / 255 ]
-							} );
-							quads.push(
-								...text.quads( value, [ left, top, width, height ], full, overlay.guildColor, {
-									vAlign: 0
-								} ).map( q => ({ ...q, characterAnchor: entity.gid }) )
-							);
-							// 86B350: the fortress emblem follows the rendered guild label by five pixels.
-							if ( overlay.fortressCrest ) {
-								const path = overlay.fortressCrest;
-								paths.push( path );
-								if ( resources.has( path ) ) {
-									quads.push( {
-										characterAnchor: entity.gid,
-										rect: [ left + width + 5, top, 16, 16 ],
-										clip: full,
-										uv: [ 0, 0, 1, 1 ],
-										texture: path,
-										color: white,
-										alphaCutoff: 128 / 255
-									} );
-								}
-							}
-							if ( next.session?.crestPrefix !== undefined && next.session.marksBase ) {
-								for ( const crest of entityCrestFiles( entity, game, next.session.crestPrefix ) ) {
-									const path = guildCrestUrl( next.session.marksBase, crest.file );
-									paths.push( path );
-									if ( resources.has( path ) ) {
-										quads.push( {
-											characterAnchor: entity.gid,
-											rect: [ left + crest.left, top, 16, 16 ],
-											clip: full,
-											uv: [ 0, 0, 1, 1 ],
-											texture: path,
-											color: white,
-											alphaCutoff: 128 / 255
-										} );
-									}
-								}
-							}
-						}
-						const status = overlay.status;
-						if ( !status ) continue;
-						const half = status.mp === undefined,
-							layout = hud.data()!.windows[half ? "ifquickstatehalfwnd" : "ifquickstatewnd"]!,
-							prefix = half ? "GDR_QUICK_STATE_HARF_WND_" : "GDR_QUICK_STATE_WND_",
-							offset = quads.length;
-						authoredImage( layout[prefix + "BACKGROUND"]!, -37, overlay.statusY );
-						for ( const [kind, fraction] of [ [ "HP", status.hp ], [ "MP", status.mp ] ] as const ) {
-							if ( fraction !== undefined ) {
-								authoredImage(
-									layout[prefix + kind]!,
-									-37,
-									overlay.statusY,
-									nativeImage( ROOT + "interface/ifcommon/quick_" + kind.toLowerCase() + ".ddj" ),
-									fraction
-								);
-							}
-						}
-						for ( let i = offset; i < quads.length; i++ ) {
-							quads[i] = { ...quads[i]!, characterAnchor: entity.gid };
-						}
-					}
-				}
-
-				for ( const entity of next.entities ) {
-					if ( entity.groundItem ) {
-						if (
-							!groundItemNameVisible(
-								entity,
-								game?.pose ?? local,
-								entity.gid === next.hoveredEntity,
-								!!next.dropNamesHeld
-							)
-						) continue;
-						const name = groundItemName( entity, hudCopy( "UIIT_STT_GOLD" ) ),
-							width = text.run( name ).width,
-							height = text.boardHeight();
-						// 86E8FD -> 7827A0 sets backing ARGB 40000000 after construction.
-						// 7832C0 draws a one-pixel margin; 86E8EB sets tint 1.
-						// Port-only (#1640): an admitted Seal of Sun drop's plate
-						// is gold (the Sun notice colour), over the native tint.
-						const petGearPlate = experimental.petGearPlate(
-							entity.refObjId,
-							entity.groundItem.tint,
-							!!game?.attackPetExpansion
-						);
-						const color: UiQuad["color"] = entity.groundItem.sunMarker ?
-							sunDropChatColor() :
-							petGearPlate ?? (entity.groundItem.tint === 1 ? [ 114 / 255, 191 / 255, 1, 1 ] : white);
-						if ( name && height ) {
-							quads.push( {
-								characterAnchor: entity.gid,
-								occlusion: "none" as const,
-								rect: [ -(width >> 1) - 1, -(height >> 1) - 1, width + 2, height + 2 ],
-								clip: full,
-								uv: [ 0, 0, 1, 1 ],
-								texture: "",
-								color: [ 0, 0, 0, 64 / 255 ]
-							} );
-						}
-						quads.push(
-							...text.quads( name, [ -(width >> 1), -(height >> 1), width, height ], full, color, {
-								vAlign: 0
-							} ).map( q => ({ ...q, characterAnchor: entity.gid, occlusion: "none" as const }) )
-						);
-						continue;
-					}
-					if (
-						![ "local-player", "player", "monster", "npc", "cos" ].includes( entity.kind ) ||
-						next.blindHeld && (blindableCharacter( entity, game?.localGid ) ||
-								experimental.state().saved.vHidesCompanions &&
-									blindableCompanion( entity, game?.localGid ))
-					) continue;
-					// 86AB90: the dress bar under the head, 4.8 px a second, shrinking
-					// 0.48 px every 100 ms, in ARGB FFFFEE1F, whether or not the name shows.
-					// Port-only (#3910): an arena flag take arms the same gauge.
-					const progress = battleArenaGauge(
-							entity.actionProgress,
-							game?.battleArena,
-							entity.gid === game?.localGid
-						),
-						clock = next.simulationTimeMs ?? now;
-					if ( progress && clock - progress.startedAtMs < progress.seconds * 1000 ) {
-						const tenths = Math.floor( Math.max( 0, clock - progress.startedAtMs ) / 100 );
-						quads.push( {
-							characterAnchor: entity.gid,
-							occlusion: "none" as const,
-							rect: [ -24, 10, progress.seconds * 4.8 - tenths * 0.48, 2 ],
-							clip: full,
-							uv: [ 0, 0, 1, 1 ],
-							texture: "",
-							color: [ 1, 0xee / 255, 0x1f / 255, 1 ]
-						} );
-						dirty = true;
-					}
-					const hovered = entity.gid === next.hoveredEntity, selected = entity.gid === game?.target;
-					// One decision for the name and every overhead icon: an icon never
-					// shows without its name (name-visibility.ts header). 85F5DC
-					// skips the name board and the icon pass while the /id byte
-					// (0xCCB5D8) is clear; the dress bar above is CICUser_Draw's
-					// (86AB90) and stays.
-					const named = debugConsole.state.debugShowIds && !entity.debugHidden &&
-						!hiddenSilkCos( entity, options.hideSilkCos ) &&
-						overheadBoardVisible(
-							boardAt( entity ),
-							local,
-							hovered,
-							options,
-							game?.pose,
-							overlaid.has( entity.gid ),
-							ridden.has( entity.gid )
-						);
-					// Port-only, custom: a name emblem replaces the full name only once drawn.
-					const emblemPath = monsterEmblemPath( entity ),
-						shownName = monsterShownName( entity, !!emblemPath && resources.has( emblemPath ) ),
-						markWidth = named ? text.run( shownName ?? "", selected ? 2 : 0 ).width : 0;
-					const partyMark = named ? monsterNameplateMark( entity, [ markWidth, text.boardHeight() ] ) : null;
-					if ( partyMark ) {
-						paths.push( partyMark.path );
-						if ( resources.has( partyMark.path ) ) {
-							quads.push( {
-								characterAnchor: entity.gid,
-								rect: partyMark.rect,
-								clip: full,
-								uv: [ 0, 0, 1, 1 ],
-								texture: partyMark.path,
-								color: white,
-								alphaCutoff: 128 / 255
-							} );
-						}
-					}
-					// Port-only (#3530): the tier's coloured title rides the
-					// same board, ahead of the name; one combined lead keeps
-					// the whole line centred. A title on the name line itself
-					// (worn, or a rostered player's Contributor title) prints
-					// through the name's format below, never as a segment here.
-					const tierTitle = overheads.get( entity.gid )?.tierText ?? "",
-						tierTitleWidth = tierTitle ? text.run( tierTitle, 2 ).width : 0;
-					// The Hwan title (native in the later client, #3919) rides
-					// the same board closest to the name, after the tier title.
-					// Every title's width is in the one lead, so the centred
-					// board stands behind the whole line and no two titles
-					// ever share a slot.
-					const hwanTitle = overheads.get( entity.gid )?.hwanText ?? "",
-						hwanTitleWidth = hwanTitle ? text.run( hwanTitle, 2 ).width : 0,
-						titleWidths = [ tierTitleWidth, hwanTitleWidth ].filter( w => w > 0 ),
-						leadWidth = titleWidths.reduce( ( sum, w ) => sum + w, 0 ) +
-							TITLE_NAME_GAP * Math.max( 0, titleWidths.length - 1 );
-					const duelMark = named ? overheads.get( entity.gid )?.duelMark : null;
-					const emblemWidth = duelMark ? duelMark.size + TITLE_NAME_GAP : 0;
-					if ( !named ) continue;
-					const lineFormat = nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options );
-					const plainName = boardText(
-						entity,
-						entity.boardName ?? shownName ??
-							(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
-					);
-					const name = boardDisplayName( entity, plainName, lineFormat, game?.staffRoster ),
-						width = text.run( name, selected ? 2 : 0 ).width + emblemWidth,
-						height = text.boardHeight();
-					if ( beginnerMarkShown( entity, options ) ) {
-						paths.push( path );
-						if ( resources.has( path ) && height ) {
-							quads.push(
-								nameMarkQuad(
-									entity.gid,
-									path,
-									full,
-									titledNameRow( leadWidth, width ).left - 21.5,
-									16,
-									-(height >> 1) - 1.5
-								)
-							);
-						}
-					}
-					const row = titledNameRow( name ? leadWidth : 0, width ),
-						left = row.nameLeft,
-						top = -(height >> 1);
-					// Port-only, not native (owner 2026-11-28): a staff member's
-					// board wears the animated layers (staff-nameplate.ts).
-					const staffFx = !!name && !!height && experimental.state().saved.staffNameplateFx &&
-						isStaffNameplate(
-							{
-								kind: entity.kind,
-								name: entity.name ||
-									(entity.gid === game?.localGid ? next.session?.character : undefined),
-								boardName: entity.boardName
-							},
-							game?.staffRoster
-						);
-					const board: UiQuad["rect"] = [ row.left - 1, top - 1, row.total + 2, height + 2 ];
-					if ( staffFx ) quads.push( staffNameplateAura( board, full, entity.gid ) );
-					if ( name && height ) {
-						quads.push( {
-							characterAnchor: entity.gid,
-							rect: board,
-							clip: full,
-							uv: [ 0, 0, 1, 1 ],
-							texture: "",
-							color: [ 0, 0, 0, 64 / 255 ]
-						} );
-					}
-					// 86B350 draws the job mark 4 px right of the name board, level
-					// with the beginner mark on its left.
-					const job = jobMark( entity, options );
-					if ( job && height ) {
-						const jobPath = nativeImage( ROOT + "interface/ifcommon/" + job + ".ddj" );
-						paths.push( jobPath );
-						if ( resources.has( jobPath ) ) {
-							quads.push( {
-								characterAnchor: entity.gid,
-								alphaCutoff: 128 / 255,
-								rect: [ left + width + JOB_MARK_GAP, top - 1.5, 16, 16 ],
-								clip: full,
-								uv: [ 0, 0, 1, 1 ],
-								texture: jobPath,
-								color: white
-							} );
-						}
-					}
-					// The board's segment titles stand left of the name in
-					// board order: tier, then the Hwan title closest to the
-					// name (its lead is in the row, like the rest).
-					const tierLeft = row.left,
-						hwanLeft = tierLeft + (tierTitle ? tierTitleWidth + TITLE_NAME_GAP : 0);
-					// Port-only (#3530): the tier title, bold in its tier's colour.
-					if ( tierTitle && name && height ) {
-						quads.push(
-							...text.quads(
-								tierTitle,
-								[ tierLeft, top, tierTitleWidth, height ],
-								full,
-								overheads.get( entity.gid )?.tierColor ?? [ 1, 1, 1, 1 ],
-								{
-									vAlign: 0,
-									fontStyle: 2
-								}
-							).map( q => ({ ...q, characterAnchor: entity.gid }) )
-						);
-					}
-					// The Hwan title (native in the later client, #3919):
-					// bold, in its gold, just before the name, for every
-					// player the server's level roster named.
-					if ( hwanTitle && name && height ) {
-						quads.push(
-							...text.quads(
-								hwanTitle,
-								[ hwanLeft, top, hwanTitleWidth, height ],
-								full,
-								overheads.get( entity.gid )?.hwanColor ?? [ 1, 1, 1, 1 ],
-								{
-									vAlign: 0,
-									fontStyle: 2
-								}
-							).map( q => ({ ...q, characterAnchor: entity.gid }) )
-						);
-					}
-					// CICUser 858810 gives the actual [GM] name prefix priority over player
-					// relation colors. This is presentation, never a privilege check.
-					const nameColor: UiQuad["color"] = nameColorRgba( entity.nameColor ?? 0xffffffff );
-					// Port-only (#3358): every title keeps its yellow on the
-					// name line (overhead-layout.ts nameLineSpans).
-					let spanLeft = left;
-					const spans = duelMark ?
-						duelNameSpans( name, lineFormat ) :
-						nameLineSpans( name, lineFormat );
-					for ( const span of spans ) {
-						if ( duelMark && "emblem" in span && span.emblem ) {
-							paths.push( duelMark.path );
-							if ( resources.has( duelMark.path ) ) {
-								quads.push( nameMarkQuad( entity.gid, duelMark.path, full, spanLeft, duelMark.size ) );
-							}
-							spanLeft += emblemWidth;
-						}
-						const spanWidth = text.run( span.text, selected ? 2 : 0 ).width;
-						const spanColor = span.title ? TITLE_NAME_COLOR : nameColor;
-						quads.push(
-							...text.quads( span.text, [ spanLeft, top, spanWidth, height ], full, spanColor, {
-								vAlign: 0,
-								fontStyle: selected ? 2 : 0
-							} ).map( q => ({ ...q, characterAnchor: entity.gid }) )
-						);
-						spanLeft += spanWidth;
-					}
-					if ( staffFx ) quads.push( ...staffNameplateSparks( board, full, entity.gid ) );
-					// Only a companion's owner plate reads its owner; a scan of
-					// every row per player board was the HUD's largest cost.
-					const ownerEntity = entity.kind === "cos" ?
-						next.entities.find( owner => owner.gid === entity.ownerGid ) :
-						undefined;
-					// 854BB8: with no guild record the soldier's row keeps the
-					// owner's name colour, so the label colour is passed only
-					// when the owner actually has a guild (another player by
-					// its guild name, the local player through social.guild);
-					// overheadLayout's row colour alone is unconditional and
-					// would hand a guildless owner the default blue.
-					const ownerGuildName = ownerEntity?.gid === game?.localGid ?
-						game?.social?.guild?.name :
-						ownerEntity?.guildName;
-					const ownerPlate = entity.kind === "cos" ?
-						companionOwnerNameplate(
-							entity,
-							ownerEntity,
-							options,
-							ownerGuildName && ownerEntity ? overheads.get( ownerEntity.gid )?.guildColor : undefined
-						) :
-						null;
-					if ( ownerPlate && height ) {
-						const ownerWidth = text.run( ownerPlate.text ).width,
-							ownerLeft = -(ownerWidth >> 1),
-							ownerTop = ownerPlate.y - (height >> 1);
-						quads.push( {
-							characterAnchor: entity.gid,
-							rect: [ ownerLeft - 1, ownerTop - 1, ownerWidth + 2, height + 2 ],
-							clip: full,
-							uv: [ 0, 0, 1, 1 ],
-							texture: "",
-							color: [ 0, 0, 0, 64 / 255 ]
-						} );
-						quads.push(
-							...text.quads(
-								ownerPlate.text,
-								[ ownerLeft, ownerTop, ownerWidth, height ],
-								full,
-								ownerPlate.color,
-								{ vAlign: 0 }
-							).map( q => ({ ...q, characterAnchor: entity.gid }) )
-						);
-					}
-					if ( hovered && width ) {
-						quads.push( {
-							characterAnchor: entity.gid,
-							rect: [ left, top + height - 1, width, 1 ],
-							clip: full,
-							uv: [ 0, 0, 1, 1 ],
-							texture: "",
-							color: nameColor
-						} );
-					}
-				}
+					overheads,
+					hoveredGid: next.hoveredEntity,
+					characterName: next.session?.character,
+					crestPrefix: next.session?.crestPrefix,
+					marksBase: next.session?.marksBase,
+					statusPages: hud.data()?.windows,
+					now: next.simulationTimeMs ?? now,
+					showIds,
+					blind: !!next.blindHeld,
+					blindCompanions: saved.vHidesCompanions,
+					dropNames: !!next.dropNamesHeld,
+					staffFx: saved.staffNameplateFx,
+					petGearPlate: experimental.petGearPlate
+				} );
+				if ( running ) dirty = true;
 				probe?.uiMark?.( "hud-nameplates" );
 				const speakers = next.entities.filter( e => e.kind === "local-player" || e.kind === "player" );
 				bugReport?.chat( game?.chat?.lines ?? [] );
-				for ( const [gid, row] of speech.step( game?.chat?.lines ?? [], speakers, now, chatLinksOn() ) ) {
-					// Port-only, not native (owner 2026-11-21: the default, no row): the
-					// board breaks between words. Retail breaks at
-					// whichever glyph passes the width (CGFontTexture_UpdateExtent
-					// 7824F0), splitting words ("human r" / "eview").
-					const measure = ( value: string ) => text.run( value ).width,
-						lines = textLines( row.text, SPEECH_BOARD_WIDTH, measure ),
-						lineHeight = text.boardHeight(),
-						height = lines.length * lineHeight,
-						width = Math.max( 0, ...lines.map( value => text.run( value ).width ) ),
-						left = -(width >> 1),
-						top = (overheads.get( gid )?.speechY ?? 0) - height - 10;
-					const color: UiQuad["color"] = row.channel === 3 ?
-						[ 1, 174 / 255, 195 / 255, 1 ] :
-						row.channel === 6 ?
-						[ 1, 1, 0, 1 ] :
-						row.channel === 13 ?
-						[ 219 / 255, 173 / 255, 248 / 255, 1 ] :
-						white;
-					if ( text.height() ) {
-						quads.push( {
-							characterAnchor: gid,
-							rect: [ left - 1, top - 1, width + 2, height + 2 ],
-							clip: full,
-							uv: [ 0, 0, 1, 1 ],
-							texture: "",
-							color: [ 0, 0, 0, 64 / 255 ]
-						} );
-					}
-					lines.forEach( ( value, i ) =>
-						quads.push(
-							...text.quads( value, [ left, top + i * lineHeight, width, lineHeight ], full, color, {
-								vAlign: 0
-							} ).map( q => ({ ...q, characterAnchor: gid }) )
-						)
-					);
-				}
+				const spoken = speech.step( game?.chat?.lines ?? [], speakers, now, chatLinksOn() );
+				drawSpeechBoards( drawFrame, spoken, overheads );
 				// Damage text follows the nametags and speech: world UI does not
 				// depth-write, so later quads cover earlier ones. The renderer draws
 				// it each frame (UiScene.damageText); this only demands its glyphs.
