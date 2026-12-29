@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/frame/admission.ts",
+			"provider": "src/engine/runtime/ui/hud/blocking-dialog.ts",
+			"functions": ["callback:modalWindow:0"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/item-mall-step.ts",
 			"provider": "src/engine/runtime/ui/hud/item-mall.ts",
 			"functions": ["setRenewal", "setNames", "setPageSize", "read", "problem"]

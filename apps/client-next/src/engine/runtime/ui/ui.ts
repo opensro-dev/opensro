@@ -396,6 +396,7 @@ import { drawCharacterPage } from "./hud/character-window";
 import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
 import { drawInventoryWindow } from "./hud/inventory-window";
+import { drawBlockingDialog } from "./hud/blocking-dialog";
 import { drawItemMallStep } from "./hud/item-mall-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
@@ -13673,30 +13674,23 @@ Only the original modal policy retires controls outside the question.
 					drawBlockListWindow( drawFrame, winDraw, { hud: blockList, refusal: game?.chat?.blockError } );
 				}
 				if ( panel === "Blocking" && hudData ) {
-					const { question: blockDialog, input: blockInput, asked: blockAsked } = blockList.state();
-					if ( blockDialog === "remove" ) {
-						// 61B6C0 / 61E340 ask through a 6888C0 simple message box, type 1:
-						// white text and Yes/No, unlike the entry window below.
-						controls = frameDraw.modalWindow( drawFrame, panel, () => {
-							frameDraw.simpleMessageBox( drawFrame, {
-								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-								lines: [ hudCopy( "UIIT_STT_BLOCKMAN_DELETE_WND" ).replace( "%s", () => blockAsked ) ],
-								yes: "blocking-ok",
-								no: "blocking-cancel"
-							} );
-						} );
-					} else if ( blockDialog ) {
-						controls = frameDraw.modalWindow( drawFrame, panel, () => {
-							insertMessage( {
-								mode: 7,
-								prompt: hudCopy( "UIIT_STT_BLOCKMAN_ENTRY_WND" ),
-								id: BLOCK_NAME_ID,
-								value: blockInput,
-								limit: BLOCK_NAME_LENGTH,
-								buttons: [ "blocking-ok", "blocking-cancel" ]
-							} );
-						} );
-					}
+					const blockState = blockList.state(),
+						result = drawBlockingDialog(
+							{
+								modalWindow: body => frameDraw.modalWindow( drawFrame, panel, body ),
+								simpleMessageBox: box => frameDraw.simpleMessageBox( drawFrame, box ),
+								insertMessage: box => insertMessage( box )
+							},
+							{
+								question: blockState.question,
+								input: blockState.input,
+								asked: blockState.asked,
+								nameId: BLOCK_NAME_ID,
+								nameLength: BLOCK_NAME_LENGTH,
+								copy: hudCopy
+							}
+						);
+					if ( result ) controls = result;
 				}
 				if ( panel === "Party Matching" && hudData ) {
 					const cardOn = interfaceSkin.v1696() && game?.v1696Social === true,
