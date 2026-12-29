@@ -10,6 +10,10 @@ package companion
 
 import "strings"
 
+// SealTierSun is SealTier's answer for a Seal of Sun pet piece. Equipment
+// counts its seals from zero instead (enterworld.SealSun is 2).
+const SealTierSun = 3
+
 /*
 ================
 SealTier
@@ -17,7 +21,7 @@ SealTier
 */
 func SealTier(id uint32) int {
 	tier := int(id%100) / 10
-	if id < 30100 || id > 30399 || tier > 3 {
+	if id < 30100 || id > 30399 || tier > SealTierSun {
 		return 0
 	}
 	return tier

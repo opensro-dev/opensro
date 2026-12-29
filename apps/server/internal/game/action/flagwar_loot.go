@@ -4,9 +4,9 @@
 flagwar_loot.go - what Capture the Flag may give
 
 Port-only, not native. A match runs every hour, with AI teammates when few
-sign up, so its rewards stay modest and none leads to a Seal of Sun: no Gacha
-Card, no box or scroll that summons monsters, and no Seal of Sun from a kill
-inside the arena. The trophies buy buff scrolls and a mount from So-Ok; the
+sign up, so its rewards stay modest and it gives no Seal of Sun: no Gacha Card
+of its own, no box or scroll that summons monsters, and no Seal of Sun, worn by
+a player or a pet, from a kill inside the arena. The trophies buy buff scrolls and a mount from So-Ok; the
 exchange itself is the shared one (seasonal_exchange.go).
 
 ===========================================================================
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
@@ -99,7 +100,8 @@ func (rt *Runtime) ExchangeFlagWarTrophies(c *enterworld.Character, npcCodename 
 ================
 Runtime.withoutArenaSuns
 
-A kill's drops less every Seal of Sun when its winner stands in a match.
+A kill's drops less every Seal of Sun when its winner stands in a match. A
+pet piece takes its parent's seal but is no equipment, so it is asked apart.
 ================
 */
 func (rt *Runtime) withoutArenaSuns(winner *enterworld.Character, drops []grounditem.Item) []grounditem.Item {
@@ -108,6 +110,6 @@ func (rt *Runtime) withoutArenaSuns(winner *enterworld.Character, drops []ground
 	}
 	return slices.DeleteFunc(drops, func(drop grounditem.Item) bool {
 		tier, sealed := rt.sealTierOf(drop)
-		return sealed && tier == enterworld.SealSun
+		return sealed && tier == enterworld.SealSun || companion.SealTier(drop.RefObjID) == companion.SealTierSun
 	})
 }

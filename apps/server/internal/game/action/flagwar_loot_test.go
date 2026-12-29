@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
@@ -25,6 +26,9 @@ import (
 
 // arenaLootSeeds is how many kills the Seal of Sun test rolls on each side.
 const arenaLootSeeds = 400
+
+// petSunSuffix ends the code name of every Seal of Sun pet piece.
+const petSunSuffix = "_SUN"
 
 /*
 ================
@@ -140,33 +144,64 @@ func TestFlagWarTrophyGiftsLeadToNoSeal(t *testing.T) {
 ================
 TestNoSealOfSunFallsInTheArena
 
-The same rolls on the same unique leave a Seal of Sun in the field and none
-inside a match, where the Stars stay.
+The same rolls on the same unique leave Seals of Sun in the field, on gear and
+on the pet pieces that follow it, and none inside a match, where the Stars stay.
 ================
 */
 func TestNoSealOfSunFallsInTheArena(t *testing.T) {
 	rt, c, mob := newEnragedSealRuntime(t)
-	kills := func() (suns, stars int) {
+	rt.AttackPetExpansion, rt.PetGearDropFactor = true, 1
+	petSuns := addPetSuns(t, rt.deps.ItemReferences().(staticItemSource))
+	kills := func() (suns, pets, stars int) {
 		for seed := range uint64(arenaLootSeeds) {
 			source := rand.New(rand.NewPCG(seed, seed+1))
 			rt.DropRoll = func() (uint32, error) { return uint32(source.IntN(dropRollDomain)), nil }
 			drops, _ := rt.planMonsterKillLoot(c, mob, poseOfSpawn(mob), rt.Now().UnixMilli())
 			suns += countSeals(rt, drops, enterworld.SealSun)
 			stars += countSeals(rt, drops, enterworld.SealStar)
+			for _, drop := range drops {
+				if petSuns[drop.RefObjID] {
+					pets++
+				}
+			}
 		}
-		return suns, stars
+		return suns, pets, stars
 	}
-	if suns, _ := kills(); suns == 0 {
-		t.Fatal("no Seal of Sun in the field: the test proves nothing")
+	if suns, pets, _ := kills(); suns == 0 || pets == 0 {
+		t.Fatalf("the field left %d Suns and %d pet Suns: the test proves nothing", suns, pets)
 	}
 	arena := uint32(instance.Pack(flagWarWorldDefinition, 1))
 	c.World.PackedInstance = &arena
 	if instance.ID(domain.CharacterWorldInstance(c)).Definition() != flagWarWorldDefinition {
 		t.Fatal("the character does not stand in the arena")
 	}
-	if suns, stars := kills(); suns != 0 || stars == 0 {
-		t.Fatalf("the arena left %d Suns and %d Stars, want no Sun", suns, stars)
+	if suns, pets, stars := kills(); suns != 0 || pets != 0 || stars == 0 {
+		t.Fatalf("the arena left %d Suns, %d pet Suns and %d Stars, want no Sun", suns, pets, stars)
 	}
+}
+
+/*
+================
+addPetSuns
+
+Every Seal of Sun pet piece of the design as an item reference, by its code
+name's ending, and the set of their IDs.
+================
+*/
+func addPetSuns(t *testing.T, refs staticItemSource) map[uint32]bool {
+	t.Helper()
+	ids := map[uint32]bool{}
+	for _, degree := range companion.D.Gear {
+		for _, piece := range degree.Items {
+			code := piece.Codename + petSunSuffix
+			if _, _, ok := companion.GearByCodename(code); !ok {
+				continue
+			}
+			addBonusPetCollar(t, refs, code)
+			ids[refs[code].RefObjID] = true
+		}
+	}
+	return ids
 }
 
 /*

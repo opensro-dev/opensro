@@ -5,8 +5,7 @@ gacha_earned.go - Gacha Cards earned by play
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 6). With
 SRO_GACHA_EARN_SOURCES on, a Styria Clash win pays one card. Capture the
-Flag pays none, by no setting: nothing it gives may lead to a Seal of Sun
-(flagwar_loot.go). The attendance's accumulated-days cards arrive bound to the
+Flag pays none directly, whatever the settings (flagwar_loot.go). The attendance's accumulated-days cards arrive bound to the
 claiming character, and Santa So-Ok's Jewel Box gift pool (the
 so_ok_2006 and full Christmas modes, sook_christmas.go) gains a card at
 weight 10 beside its nine rows (owner, 2026-12-10). Every card is bound to the character who earned it
