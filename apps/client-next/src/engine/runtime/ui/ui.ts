@@ -158,13 +158,8 @@ import {
 	shopQuote
 } from "./hud/shop-dialog";
 import { drawShopWindow } from "./hud/shop-window";
-import { drawPhoneMall } from "./hud/mall-phone-window";
-import { drawRenewalMall } from "./hud/mall-renewal-window";
-import { type ClassicMallPaint, drawClassicMall } from "./hud/mall-classic-window";
-import { drawMallDialogs } from "./hud/mall-dialogs";
+import type { ClassicMallPaint } from "./hud/mall-classic-window";
 import type { PhoneMallPaint } from "./hud/mall-phone-pen";
-import { mallMenuArtwork, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
-import { RENEWAL_GOODS_PER_PAGE } from "@/engine/foundation/ui/renewal-mall";
 import { createMallDoll } from "./hud/mall-doll";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
@@ -402,6 +397,7 @@ import { drawActionsPage } from "./hud/actions-window";
 import { drawStorageWindow } from "./hud/storage-window";
 import { drawInventoryWindow } from "./hud/inventory-window";
 import { drawBlockingDialog } from "./hud/blocking-dialog";
+import { drawItemMallStep } from "./hud/item-mall-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
@@ -15356,87 +15352,32 @@ Only the original modal policy retires controls outside the question.
 			const notice = worldVisible && noticeBox.box( hudCopy );
 			if ( notice ) askBox( notice );
 			if ( worldVisible && game && itemMall.isOpen() && hud.data() ) {
-				const data = hud.data()!;
-				// The later rail is the mall's standing rail (#3916): the
-				// browse state names it directly, no option feeds it.
-				// The later client's renewal window is the desktop Item Mall
-				// whenever the later import published it (renewal-mall-view.ts;
-				// owner 2026-11-20, agreed with rptlee: default, not
-				// Experimental). A build without the import keeps the classic
-				// window, and the phone reflow keeps its own layout.
-				const renewalMall = !compact ? data.renewalMall : null;
-				itemMall.setRenewal( renewalMall !== null );
-				itemMall.setNames( data.strings );
-				let state = itemMall.read( game.itemMall );
-				// Underlying windows retain state while the mall is open; CGWndBase
-				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
-				// forwards world pointer events outside CIFItemMall's bounds.
-				if ( !flexible ) controls = drawFrame.controls = [];
-				const mallAdmission = winDraw.beginWindow( drawFrame );
-				paths.push( ...mallMenuArtwork() );
-				if ( compact ) {
-					if ( !flexible ) blocks = drawFrame.blocks = [ full ];
-					drawPhoneMall( drawFrame, winDraw, {
-						data,
-						game,
-						mall: itemMall,
-						doll: mallDoll,
-						itemSlots,
-						modal: !flexible,
-						mark: mallAdmission
-					} );
-					// A mall whose pictures still load starts its controls anew.
-					controls = drawFrame.controls;
-				} else {
-					itemMall.setPageSize( renewalMall ? RENEWAL_GOODS_PER_PAGE : MALL_ROWS_PER_PAGE );
-					state = itemMall.read( game.itemMall );
-					if ( renewalMall ) {
-						drawRenewalMall( drawFrame, winDraw, {
-							data,
-							game,
-							mall: itemMall,
-							doll: mallDoll,
-							itemSlots,
-							modal: !flexible,
-							renewal: renewalMall,
-							state,
-							character: next.session?.character ?? "",
-							caretWidth: caretVisible ? frameDraw.EDIT_CARET_WIDTH : 0,
-							goodsTitle: experimental.state().saved.mallGoodsTitle
-						} );
-					} else {
-						drawClassicMall( drawFrame, winDraw, {
-							data,
-							game,
-							mall: itemMall,
-							doll: mallDoll,
-							itemSlots,
-							modal: !flexible,
-							state,
-							character: next.session?.character
-						} );
-					}
-					drawMallDialogs( drawFrame, winDraw, {
-						data,
-						game,
-						mall: itemMall,
-						doll: mallDoll,
-						itemSlots,
-						modal: !flexible,
-						state,
-						later: name => v1696Resources.window( name )
-					} );
-					// A question over a mall that holds the screen takes its controls.
-					controls = drawFrame.controls;
-					winDraw.endWindow( drawFrame, mallAdmission, "item-mall" );
-				}
-				if ( itemMall.problem() ) {
-					const modal = winDraw.beginWindow( drawFrame );
-					controls = drawFrame.controls = [];
-					blocks.push( full );
-					frameDraw.simpleMessageBox( drawFrame, itemMall.errorBox() );
-					winDraw.endWindow( drawFrame, [ modal[0], 0, modal[2], modal[3] ], "modal:mall-error" );
-				}
+				drawItemMallStep( {
+					frame: drawFrame,
+					paint: winDraw,
+					game,
+					data: hud.data()!,
+					compact: !!compact,
+					flexible,
+					mall: itemMall,
+					doll: mallDoll,
+					itemSlots,
+					character: next.session?.character,
+					caretWidth: caretVisible ? frameDraw.EDIT_CARET_WIDTH : 0,
+					goodsTitle: experimental.state().saved.mallGoodsTitle,
+					later: name => v1696Resources.window( name ),
+					resetControls: () => {
+						controls = drawFrame.controls = [];
+					},
+					syncControls: () => {
+						controls = drawFrame.controls;
+					},
+					resetBlocks: () => {
+						blocks = drawFrame.blocks = [ full ];
+					},
+					addBlock: rect => blocks.push( rect ),
+					showErrorBox: () => frameDraw.simpleMessageBox( drawFrame, itemMall.errorBox() )
+				} );
 			}
 			if ( worldVisible && game && magicCubeHud.cubeSlot() !== null ) {
 				drawMagicCube( drawFrame, winDraw, {

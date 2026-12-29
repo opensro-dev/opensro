@@ -331,10 +331,10 @@ func (s *MonsterState) SetSpawnGroundResolver(resolver MonsterSpawnGroundResolve
 ==================
 SetSpawnClosedObjectCheck
 
-SetSpawnClosedObjectCheck installs the test a quest spawn that asks to avoid
-closed objects (QuestMonsterSpawn.AvoidClosedObjects) uses: true when a pose is
-inside a tree, rock or pillar nothing can walk out of or hit into. Wiring calls
-this before listeners start; without it the request is ignored.
+SetSpawnClosedObjectCheck installs the test every randomly placed quest,
+event, scroll and summoned monster uses: true when a pose is inside a tree, rock
+or pillar nothing can walk out of or hit into. Wiring calls this before
+listeners start; without it the first draw stands.
 ==================
 */
 func (s *MonsterState) SetSpawnClosedObjectCheck(check func(Spawn) bool) {
@@ -839,6 +839,17 @@ func (s *MonsterState) Get(divisionID string, gid uint32) (monster.Instance, boo
 	instance := state.instances.slotValue(gid, &slot)
 	clearExpiredSummonAction(&instance, s.nowMillis())
 	return instance, true
+}
+
+/*
+================
+insideClosedObject
+
+Whether a landing point is inside a tree, rock or pillar.
+================
+*/
+func (s *MonsterState) insideClosedObject(point monster.SpawnPoint) bool {
+	return s.closedObject != nil && s.closedObject(spawnPointFrame(point))
 }
 
 /*
