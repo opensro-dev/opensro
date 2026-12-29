@@ -5836,7 +5836,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/option-window-v1696.ts",
-			"functions": ["createOptionWindowV1696", "draw", "activate", "videoScrollMaxV1696", "inputScrollMaxV1696"]
+			"functions": ["createOptionWindowV1696", "activate", "videoScrollMaxV1696", "inputScrollMaxV1696"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/option-window-v1696.ts",

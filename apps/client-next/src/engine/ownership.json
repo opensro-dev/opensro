@@ -711,6 +711,7 @@
     "src/engine/runtime/ui/hud/mall-phone-dialog.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/mall-phone-pen.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/option-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/option-step.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-banner.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-banner.ts": "src/engine/runtime/ui/ui.ts",

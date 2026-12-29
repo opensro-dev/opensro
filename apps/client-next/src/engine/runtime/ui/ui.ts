@@ -393,6 +393,7 @@ import { drawGuildWindowStep } from "./hud/guild-window-step";
 import { drawAttendanceStep } from "./hud/attendance-step";
 import { drawMacroStep } from "./hud/macro-step";
 import { drawItemMallStep } from "./hud/item-mall-step";
+import { drawOptionStep } from "./hud/option-step";
 import { drawAcademyMatchingWindow } from "./hud/academy-matching-window";
 import { createGlobalChatHud } from "./hud/global-chat-hud";
 import { chatLinkFromActivate, createChatLinkHud } from "./hud/chat-link-hud";
@@ -13259,22 +13260,8 @@ Only the original modal policy retires controls outside the question.
 					v1696Resources.resUiWindow( "optionwnd" ) :
 					null;
 				if ( optionLater ) {
-					if ( optionTab === 2 ) optionTab = 0;
-					const admission = winDraw.beginWindow( drawFrame );
-					const [px, py] = winDraw.windowOrigin( drawFrame, {
-						name: "Option",
-						initial: [
-							Math.max( 0, Math.floor( (w - 700) / 2 ) ),
-							Math.max( 0, Math.floor( (h - 500) / 2 ) ),
-							700,
-							500
-						],
-						id: "window-drag:Option"
-					} );
-					optionWindowV1696.draw( drawFrame, {
+					optionTab = drawOptionStep( drawFrame, winDraw, optionWindowV1696, {
 						layout: optionLater,
-						x: px,
-						y: py,
 						tab: optionTab,
 						video: videoDraft,
 						videoCombo,
@@ -13301,11 +13288,8 @@ Only the original modal policy retires controls outside the question.
 						gameRows: gameOptionRows(),
 						beginner: beginnerDraft,
 						beginnerDisabled,
-						copy: ( key: string ) =>
-							key.startsWith( "UI" ) ? interfaceSkin.text( key, hudCopy( key ) ) : key
+						copy: key => key.startsWith( "UI" ) ? interfaceSkin.text( key, hudCopy( key ) ) : key
 					} );
-					winDraw.closeButton( drawFrame, px + 700 - 26, py + 10, panelCloseId( "Option" ) );
-					winDraw.endWindow( drawFrame, admission );
 				}
 				if ( panel === "Option" && hudData && !optionLater ) {
 					drawOptionWindow( drawFrame, winDraw, {
