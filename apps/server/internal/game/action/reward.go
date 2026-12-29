@@ -415,6 +415,18 @@ type questKillShareJob struct {
 }
 
 /*
+================
+questKillCounts
+
+Whether the fatal blow credits its player's quests: always when it was their
+own, and a pet's only on the monsters PetKillCounts names.
+================
+*/
+func (rt *Runtime) questKillCounts(roster rewardRoster, codename string) bool {
+	return !roster.companionKill || (rt.PetKillCounts != nil && rt.PetKillCounts(codename))
+}
+
+/*
 ==================
 creditQuestKillInsideDoor
 

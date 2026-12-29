@@ -1228,6 +1228,10 @@ type Runtime struct {
 	// instance raises its exit gate beside its boss (questgate.go). Nil
 	// reports nothing.
 	NoteQuestKillSite func(character *enterworld.Character, monsterCodename string, fell simulation.Spawn)
+	// PetKillCounts reports whether a pet's killing blow on the monster
+	// credits its owner's quests. Port-only: the original never does, and
+	// nil answers as it does.
+	PetKillCounts func(monsterCodename string) bool
 
 	// InsideClosedObject reports a pose inside an object no walk can enter
 	// (movement.WaterValidator.InsideClosedObject); nil disables the
