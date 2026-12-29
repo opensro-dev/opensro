@@ -806,7 +806,6 @@ var Settings = []Setting{
 	{Env: "SRO_FLAGWAR_AI", NomadVar: "flagwar_ai", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_FLAGWAR_KILL_TROPHIES", NomadVar: "flagwar_kill_trophies", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_FLAGWAR_TROPHY_EXCHANGE", NomadVar: "flagwar_trophy_exchange", Default: "off", Origin: OriginCustom},
-	{Env: "SRO_FLAGWAR_RESULT_CARDS", NomadVar: "flagwar_result_cards", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_BETA_GROWTH", NomadVar: "beta_growth", Default: "off", Catalogue: true, Validation: ValueSwitch},
 	// Owner, 2026-11-07 (#2769): port-only, not native - a character's
 	// inventory base is 2.5 pages from creation instead of the native one

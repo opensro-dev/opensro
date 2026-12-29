@@ -273,7 +273,7 @@ func newGameplayPlane(
 	items.FellowEvolution = action.FellowEvolutionFromEnv()
 	items.FellowLoadout = action.FellowLoadoutFromEnv()
 	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
-	// Gacha Cards for Styria wins and CTF match results (action/gacha_earned.go).
+	// Gacha Cards for Styria wins (action/gacha_earned.go).
 	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()
 	items.SeedFlagWarTrophies(authorityStore.DailyEarnedByAccount)
 	if err := items.SeedJewelBoxCards(authorityStore.GachaIssuedByAccount); err != nil {

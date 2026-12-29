@@ -130,13 +130,13 @@ export function npcDialogueCaption( symbol: string, copy: ( symbol: string ) => 
 		case "SN_TALK_CTF_TROPHY_EXCHANGE":
 			return "Exchange all CTF Trophies";
 		case "SN_TALK_CTF_TROPHY_PROMPT":
-			return "Each CTF Trophy earns one random Jewel Box reward.";
+			return "Each CTF Trophy earns one random buff scroll or, rarely, a Rudolph mount.";
 		case "SN_TALK_CTF_TROPHY_GRANTED":
 			return "Your CTF rewards are in your inventory.";
 		case "SN_TALK_CTF_TROPHY_FULL":
 			return "Make space in your inventory to exchange CTF Trophies.";
 		case "SN_TALK_CTF_TROPHY_EMPTY":
-			return "Bring me a CTF Trophy to receive a Jewel Box reward.";
+			return "Bring me a CTF Trophy to receive a gift.";
 		case JEWEL_BOX_CHOICE:
 			return "Exchange Jewel Boxes";
 		case HALLOWEEN_CHOICE:

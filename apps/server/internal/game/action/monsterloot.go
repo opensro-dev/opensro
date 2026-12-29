@@ -842,7 +842,7 @@ func (rt *Runtime) planKillLoot(
 	// Port-only, custom (SRO_EARN_DROP_ROWS, wave 1): the stone and rune
 	// rows, after admission and the drop cap (earn_drops.go).
 	admitted = rt.applyEarnDrops(admitted, uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}, snapshot)
-	return admitted, pity
+	return rt.withoutArenaSuns(snapshot, admitted), pity
 }
 
 // dropRollDomain is DropRoll's range: 0..32767, as combat.Roll32767.

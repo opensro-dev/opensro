@@ -4,8 +4,9 @@
 gacha_earned.go - Gacha Cards earned by play
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 6). With
-SRO_GACHA_EARN_SOURCES on, a Styria Clash win pays one card. CTF pays for captures or, optionally,
-for match results with contribution, up to three cards per day. The attendance's accumulated-days cards arrive bound to the
+SRO_GACHA_EARN_SOURCES on, a Styria Clash win pays one card. Capture the
+Flag pays none, by no setting: nothing it gives may lead to a Seal of Sun
+(flagwar_loot.go). The attendance's accumulated-days cards arrive bound to the
 claiming character, and Santa So-Ok's Jewel Box gift pool (the
 so_ok_2006 and full Christmas modes, sook_christmas.go) gains a card at
 weight 10 beside its nine rows (owner, 2026-12-10). Every card is bound to the character who earned it
@@ -64,22 +65,6 @@ func (rt *Runtime) earnedGachaCards() []inventory.ItemAmount {
 		return nil
 	}
 	return []inventory.ItemAmount{{Codename: gacha.CardCodename, Count: earnedGachaCardCount, CharacterBound: true}}
-}
-
-type flagWarCardAward struct {
-	name  string
-	count int
-}
-
-// Grant the entire result in one inventory update, with a record per ticket.
-func (rt *Runtime) grantFlagWarCards(division string, award flagWarCardAward) {
-	if !rt.GachaEarnSources {
-		return
-	}
-	rt.grantOrHoldReward(division, award.name, matchReward{
-		grants: rt.earnedGachaCards(), source: "flagwar", label: "Capture the Flag",
-		limit: earnLimit{source: earnCapFlagWarCards, want: award.count, perDay: flagWarCardsDailyLimit},
-	})
 }
 
 /*

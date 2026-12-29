@@ -34,7 +34,6 @@ func TestFlagWarReleaseProfile(t *testing.T) {
 	for _, key := range []string{
 		action.EnvFlagWarStartUTC, action.EnvFlagWarMinPlayers, action.EnvFlagWarAI,
 		action.EnvFlagWarPractice, action.EnvFlagWarKillTrophies, action.EnvFlagWarTrophyExchange,
-		action.EnvFlagWarResultCards, action.EnvGachaEarnSources,
 	} {
 		t.Setenv(key, profile[key])
 	}
@@ -45,7 +44,7 @@ func TestFlagWarReleaseProfile(t *testing.T) {
 	if !settings.Hourly || settings.MinPlayers != 1 || !settings.AI || settings.Practice {
 		t.Fatalf("expected hourly team matches from one human signup: %+v", settings)
 	}
-	if !settings.KillTrophies || !settings.TrophyExchange || !settings.ResultCards || !action.GachaEarnSourcesFromEnv() {
+	if !settings.KillTrophies || !settings.TrophyExchange {
 		t.Fatalf("incomplete CTF rewards: %+v", settings)
 	}
 }

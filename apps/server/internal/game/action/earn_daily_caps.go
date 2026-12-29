@@ -8,17 +8,16 @@ has its daily caps (honor/earncaps.go); the items the matches pay had
 none, so a main paired with an alt that always loses took a bound
 Gacha Card and two rune seals every few minutes. Each capped grant now
 counts per character and source on the honor day (04:00 to 04:00 UTC,
-honor.EarnDayWindow): a Styria win's items pay three times a day, and a
-Capture the Flag capture's card three times a day. Santa So-Ok's Jewel
+honor.EarnDayWindow): a Styria win's items pay three times a day. Santa So-Ok's Jewel
 Boxes pay an account three cards a day, whatever number of boxes and
 characters it brings (owner 2026-12-24: boxes made 63 % of all cards).
-All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards. The
+Both caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards. The
 scroll of a Styria draw or loss is capped three times a day in every
 setting (owner 2026-12-25).
 
 A restart opens no new allowance: the match caps are counted on the
 character's record (domain/character_dailyearned.go), and the account's
-Jewel Box and trophy exchange cards, held in memory, are seeded at boot from the card history
+Jewel Box cards, held in memory, are seeded at boot from the card history
 (SeedJewelBoxCards). Kill and winner trophies use the account total of the
 daily counts on its characters, independently of the card switch.
 
@@ -43,17 +42,14 @@ const (
 	flagWarKillDailyLimit   = 8 // One full opposing team per account.
 	earnCapFlagWarWins      = "flagwar-wins"
 	flagWarWinDailyLimit    = 8 // As many as kills: hourly matches against AI would pay 24.
-	earnCapFlagWarCards     = "flagwar-cards"
 	earnCapJewelBoxCards    = "jewel-box-cards"
 
 	// jewelBoxCardSource names the boxes' cards in the card history.
 	jewelBoxCardSource = "jewel-box"
-	trophyCardSource   = "ctf-trophy"
 
 	styriaWinItemsDailyLimit = 3
 	// StyriaOtherItemsDailyLimit is the drawn and lost matches' (the rules row names it).
 	StyriaOtherItemsDailyLimit = 3
-	flagWarCardsDailyLimit     = 3
 	// jewelBoxCardsDailyLimit is an account's, on every division.
 	jewelBoxCardsDailyLimit = 3
 )
@@ -237,7 +233,7 @@ func (caps *earnDailyCaps) dayStart() int64 {
 ================
 Runtime.SeedJewelBoxCards
 
-Reads what Jewel Boxes and CTF trophies already gave each account this honor day.
+Reads what the Jewel Boxes already gave each account this honor day.
 Called once at boot, before any player can exchange; issued is the
 store's card history (store.GachaIssuedByAccount).
 ================
@@ -247,15 +243,9 @@ func (rt *Runtime) SeedJewelBoxCards(issued func(source string, sinceMs int64) (
 		return nil
 	}
 	dayMs := rt.earnCaps.dayStart()
-	accounts := map[string]int{}
-	for _, source := range []string{jewelBoxCardSource, trophyCardSource} {
-		counts, err := issued(source, dayMs)
-		if err != nil {
-			return fmt.Errorf("seed the %s card limit: %w", source, err)
-		}
-		for id, n := range counts {
-			accounts[id] += n
-		}
+	accounts, err := issued(jewelBoxCardSource, dayMs)
+	if err != nil {
+		return fmt.Errorf("seed the Jewel Box card limit: %w", err)
 	}
 	rt.earnCaps.seed(dayMs, earnCapJewelBoxCards, accounts)
 	return nil

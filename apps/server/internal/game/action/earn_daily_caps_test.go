@@ -54,7 +54,7 @@ func TestDailyLimitCountsPerSourceAndDay(t *testing.T) {
 	}
 	pay(earnCapStyriaWinItems, 1, 1)
 	pay(earnCapStyriaWinItems, 5, 3)
-	pay(earnCapFlagWarCards, 1, 4)
+	pay(earnCapStyriaOtherItems, 1, 4)
 	restart()
 	pay(earnCapStyriaWinItems, 1, 4)
 	nowMs = nextDay

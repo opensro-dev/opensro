@@ -255,9 +255,6 @@ type flagWarMatch struct {
 	// and drained by the match tick outside every lane.
 	pendingMints     []string
 	pendingKillMints []string // Account-capped, separate from winner and native carrier trophies.
-	// Earned Gacha Cards owed at match end (gacha_earned.go), drained
-	// with the mints.
-	pendingCards []flagWarCardAward
 
 	poles    [3]bool // flying per pole index
 	channels [3]*flagWarChannel
@@ -575,10 +572,8 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 		// holding the division lock and waiting on the match can
 		// never meet this tick waiting back.
 		match.mu.Lock()
-		kills := match.pendingKillMints
-		match.pendingKillMints = nil
-		mints, cards := match.pendingMints, match.pendingCards
-		match.pendingMints, match.pendingCards = nil, nil
+		kills, mints := match.pendingKillMints, match.pendingMints
+		match.pendingKillMints, match.pendingMints = nil, nil
 		closeNow := match.closeMs != 0 && nowMs >= match.closeMs
 		match.mu.Unlock()
 		for _, name := range kills {
@@ -586,9 +581,6 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 		}
 		for _, name := range mints {
 			rt.flagWarGrantTrophy(match.division, name, rt.FlagWar.winLimit())
-		}
-		for _, award := range cards {
-			rt.grantFlagWarCards(match.division, award)
 		}
 		rt.payFlagWarHonor(match)
 		if closeNow {

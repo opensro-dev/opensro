@@ -319,7 +319,6 @@ var catalogueExempt = map[string]string{
 	"SRO_FLAGWAR_AI":                           "Capture the Flag rules are published by GameWorld, outside the catalogue event list",
 	"SRO_FLAGWAR_KILL_TROPHIES":                "Capture the Flag rules are published by GameWorld, outside the catalogue event list",
 	"SRO_FLAGWAR_TROPHY_EXCHANGE":              "Capture the Flag rules are published by GameWorld, outside the catalogue event list",
-	"SRO_FLAGWAR_RESULT_CARDS":                 "Capture the Flag rules are published by GameWorld, outside the catalogue event list",
 	"SRO_MALL_EXTRA_GOODS":                     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_CATEGORIES":                      "the Item Mall's categories and listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_ALCHEMY_STONE_CHECK_FIRST":            "when a misplaced stone is refused at runtime; alchemy.json publishes the rates, not the outcome rule",

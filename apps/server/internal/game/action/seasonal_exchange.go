@@ -185,10 +185,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 				return false
 			}
 		}
-		switch ex.token {
-		case flagWarTrophyCodename:
-			rt.issueGachaCards(character, character.MissionInventory, rows, trophyCardSource)
-		case progression.SoOkChristmasBoxCodename:
+		if ex.token == progression.SoOkChristmasBoxCodename {
 			rt.issueGachaCards(character, character.MissionInventory, rows, jewelBoxCardSource)
 		}
 		cardsDone = rt.countExchangeCards(ex, character, rows)
