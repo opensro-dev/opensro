@@ -28,6 +28,12 @@ const FIRST_OTHER_ITEM = 111;
 const SECOND_QUEST = 160;
 const SECOND_ITEM = 10744;
 const SECOND_CHINESE_ITEM = 76;
+const SECOND_TITLE = "SN_QNO_EU_CONS_11";
+// An NPC conversation's row of a quest, and the reply under its last line.
+const NPC_ROW = "npc-choice:5";
+const NPC_REWARD_REPLY = "SN_TALK_COMMON_REWARD";
+const STORY_REPLY = "SN_TALK_COMMON_NEXT";
+const NPC_GID = 7;
 // A European weapon of the first quest.
 const EUROPEAN_ITEM = 10779;
 const UNDER_WAY = 1;
@@ -214,6 +220,71 @@ test("a long description with no item list still scrolls and claims immediately"
 	assert.notDeepEqual( hud.bodyLines(), first, "scrolling needs no item list" );
 	hud.press( "quest-reward" );
 	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: FIRST_QUEST } ] );
+});
+
+/*
+================
+talkAtNpc
+
+The rewardWindow HUD in a conversation at an NPC. row shows one dialogue row
+and presses it.
+================
+*/
+function talkAtNpc( t, u10 = READY_TO_CLAIM ) {
+	const hud = rewardWindow( t, {}, u10 ), { f } = hud;
+	f.state.entities.push( {
+		gid: NPC_GID,
+		kind: "npc",
+		regionId: 1,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		name: "Tina",
+		mountedOn: 0
+	} );
+	return {
+		...hud,
+		row( symbol ) {
+			f.state.gameplay = {
+				...f.state.gameplay,
+				target: NPC_GID,
+				targetCapabilities: 2,
+				npcConversation: {
+					phase: "ready",
+					gid: NPC_GID,
+					dialogueRevision: 1,
+					dialogue: { kind: 4, prompt: "Thanks", options: [ { choice: 5, symbol } ] }
+				}
+			};
+			hud.settle();
+			hud.press( NPC_ROW );
+		}
+	};
+}
+
+test("the NPC's reward reply opens the reward window of the quest that was asked about", t => {
+	const hud = talkAtNpc( t );
+	hud.row( SECOND_TITLE );
+	hud.row( STORY_REPLY );
+	assert.ok( !hud.has( "quest-reward" ), "the quest's row and its story open nothing" );
+	hud.row( NPC_REWARD_REPLY );
+	hud.press( "quest-choice:" + SECOND_ITEM );
+	hud.press( "quest-reward" );
+	hud.press( "quest-reward-yes" );
+	assert.deepEqual( hud.answers(), [ { kind: "quest-reward", refId: SECOND_QUEST, picks: [ SECOND_ITEM ] } ] );
+	assert.deepEqual(
+		hud.sent.map( row => row.command ).filter( command => command?.kind === "npc-choice" ),
+		Array( 3 ).fill( { kind: "npc-choice", choice: 5 } )
+	);
+});
+
+test("the NPC's reward reply opens nothing for a quest the character no longer has", t => {
+	const hud = talkAtNpc( t );
+	hud.row( SECOND_TITLE );
+	hud.drop( SECOND_QUEST );
+	hud.row( NPC_REWARD_REPLY );
+	assert.ok( !hud.has( "quest-reward" ) && !hud.has( "quest-abandon" ) );
 });
 
 test("a reward picked for one quest is not carried into the next", t => {

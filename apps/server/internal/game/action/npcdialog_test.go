@@ -74,6 +74,48 @@ func TestSideTalkRecordsItsLineThroughFinish(t *testing.T) {
 	}
 }
 
+/*
+================
+TestRewardRowLeadsToTheRewardWindow
+
+A selection quest's row speaks its line, after its story pages when it has
+any, with the reply that opens the reward window. It asks no question and
+pays nothing, and the reply itself ends the talk.
+================
+*/
+func TestRewardRowLeadsToTheRewardWindow(t *testing.T) {
+	for _, pages := range [][]NpcDialogPage{nil, {{PromptSymbol: "STORY", ReplySymbol: "NEXT"}}} {
+		c := testCharacter()
+		rt := selectTestRuntime(c)
+		rt.NpcSpawn = enterworld.NpcSpawnConfig{Enabled: true, AtPlayer: true}
+		npc := rt.NpcRoster[0]
+		rt.Selected.Set(testDivision, c.Name, npc.ObjectID)
+		rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+			Stage: npcDialogOptions, Options: []NpcQuestOption{{Codename: "QUEST", PromptSymbol: "THANKS", Pages: pages, Reward: true}}})
+		rt.NpcQuests.Finish = func(*enterworld.Character, string, string) ([]wire.Frame, error) {
+			t.Fatal("the NPC paid a selection quest")
+			return nil, nil
+		}
+		frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{npcDialogFirstRow})
+		for range pages {
+			frames, refusal = rt.HandleNpcDialogResponse(testDivision, c, []byte{npcDialogFirstRow})
+		}
+		want := wire.EncodeNpcDialogOptions("THANKS", []string{"SN_TALK_COMMON_REWARD"})
+		if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(want) {
+			t.Fatalf("%d pages: %v %q", len(pages), frames, refusal)
+		}
+		if _, open := rt.NpcDialogs.Get(testDivision, c.Name); open {
+			t.Fatal("the reward line kept the conversation open")
+		}
+		if _, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{npcDialogFirstRow}); refusal != "" {
+			t.Fatalf("the reward reply was refused: %q", refusal)
+		}
+		if _, selected := rt.Selected.Get(testDivision, c.Name); selected {
+			t.Fatal("the reward reply did not end the talk")
+		}
+	}
+}
+
 func TestQuestAcceptanceAndDenialUseAuthoredResponses(t *testing.T) {
 	for _, choice := range []byte{2, 3} {
 		c := testCharacter()

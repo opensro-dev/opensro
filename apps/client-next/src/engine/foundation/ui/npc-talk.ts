@@ -15,6 +15,7 @@ import { chatScrollbar } from "./chat-scrollbar";
 import { gearExchangeCopy } from "./gear-exchange-copy";
 import type { NpcConversation } from "@/engine/foundation/gameplay/npc-dialogue";
 import type { AuthoredLayout } from "./authored-layout";
+import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { MerchantBranch } from "@/engine/foundation/gameplay/merchant-branches";
 
@@ -29,6 +30,8 @@ runtime UI and the gameplay guard both test it.
 ================
 */
 export const EVENT_EXCHANGE_FUNCTION = 0x40000;
+// The control of a dialogue row, before its choice byte.
+const CHOICE_ID = "npc-choice:";
 const SNOWFLAKE_CHOICE = "SN_TALK_QEV_SERVER_EVENT_QUEST_B";
 const JEWEL_BOX_CHOICE = "SN_TALK_QEV_CH_EVENT_KISAENG_061220_B";
 const HALLOWEEN_CHOICE = "SN_TALK_QEV_CH_EVENT_KISAENG_071030_B";
@@ -107,6 +110,32 @@ export function npcChoiceColor(
 		if ( delta < 0 ) return [ 1, 74 / 255, 74 / 255, 1 ];
 	}
 	return [ 239 / 255, 218 / 255, 164 / 255, 1 ];
+}
+
+/*
+================
+npcTalkCommand
+
+What a pressed control of the talk window asks the conversation's owner.
+================
+*/
+export function npcTalkCommand( id: string ): GameplayCommand {
+	if ( id.startsWith( CHOICE_ID ) ) return { kind: "npc-choice", choice: Number( id.slice( CHOICE_ID.length ) ) };
+	if ( id === "npc-talk" || id === "npc-withdraw" || id === "npc-event-exchange" ) return { kind: id };
+	return { kind: "npc-close" };
+}
+
+/*
+================
+npcChosenRow
+
+The text key of the dialogue row a pressed control stands for; "" for none.
+================
+*/
+export function npcChosenRow( conversation: NpcConversation | undefined, id: string ): string {
+	if ( conversation?.phase !== "ready" || !id.startsWith( CHOICE_ID ) ) return "";
+	const choice = Number( id.slice( CHOICE_ID.length ) );
+	return conversation.dialogue.options.find( row => row.choice === choice )?.symbol ?? "";
 }
 
 /*
@@ -339,7 +368,7 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 	}
 	const pulleyRow = !dialogue && input.gatePulley ? gatePulleyRow( input.gatePulley, copy ) : null;
 	const options: { id: string; label: string; disabled?: boolean; color?: UiQuad["color"]; }[] = dialogue ?
-		dialogue.options.map( r => ({ id: "npc-choice:" + r.choice, label: npcDialogueCaption( r.symbol, copy ) }) ) :
+		dialogue.options.map( r => ({ id: CHOICE_ID + r.choice, label: npcDialogueCaption( r.symbol, copy ) }) ) :
 		[
 			...(input.battleArenaPageRows ?? input.guildSoldierRows ?? input.fortressStaffRows ??
 				input.fortressBlessingRows ?? portalRows ??

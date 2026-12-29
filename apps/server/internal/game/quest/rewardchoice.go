@@ -13,8 +13,12 @@ with a reason byte). v1.150 has no selection window - its 0x7515 opens
 the guild storage - so the port keeps the v1.150 reward request (0x729A)
 and composes the same pick body behind it (wire.go).
 
-A selection quest claims in the window, never at the NPC: the completing
-NPC offers no completion row for it (runtime.go), and the quest record
+A selection quest claims in the window, never at the NPC. The completing
+NPC still speaks its line: the reference server's talk for a finished
+quest sends the line together with the order to open the reward window,
+which v1.150 has no packet for. The NPC's row (NpcOption.Reward) answers
+with the line and the original's own "Receive reward." reply instead, and
+the client opens the quest's window on that reply. The quest record
 carries the reward-window kind byte (Definition.windowKindByte).
 
 ===========================================================================

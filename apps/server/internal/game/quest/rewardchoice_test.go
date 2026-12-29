@@ -8,6 +8,7 @@ rewardchoice_test.go - selection picks by item id in the reward window
 package quest
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -139,5 +140,53 @@ func TestSelectionRewardsOfferTheCharactersCountry(t *testing.T) {
 	}
 	if _, err := (&Runtime{}).completeRewardPicks(european, def, []int{chinese}); err == nil || !strings.Contains(err.Error(), "reward choices") {
 		t.Fatalf("a European completed with a Chinese weapon: %v", err)
+	}
+}
+
+/*
+================
+TestSelectionQuestsAreFinishedThroughTheirNpc
+
+Every loaded selection quest names its last NPC and a line for the finished
+talk. At that NPC the quest's row speaks the line and leads to the reward
+window once the goal is met, and never completes the quest there.
+================
+*/
+func TestSelectionQuestsAreFinishedThroughTheirNpc(t *testing.T) {
+	// First: it skips the test where the client data is absent.
+	defs, _ := loadShippedDefinitions(t)
+	rt := testRuntime(t)
+	rt.Defs = defs
+	selections := 0
+	for _, def := range rt.Defs.All() {
+		if len(def.RewardChoices) == 0 {
+			continue
+		}
+		selections++
+		if def.EndNpcCodename == "" || def.CompletePromptSymbol == "" {
+			t.Errorf("%s ends at %q with the line %q", def.Codename, def.EndNpcCodename, def.CompletePromptSymbol)
+		}
+	}
+	if selections == 0 {
+		t.Fatal("no selection quest loaded")
+	}
+	def, ok := rt.Defs.ByCodename("QNO_EU_CONS_11")
+	if !ok {
+		t.Fatal("the Perfume Delivery quest is not loaded")
+	}
+	c := questCharacter()
+	c.ModelCodename = "CHAR_EU_MAN_WARRIOR"
+	c.ActiveQuests = append(c.ActiveQuests, BuildActiveQuestRecord(def, 0))
+	perfume := enterworld.InventoryRow{Slot: 13, RefObjID: def.deliveryRefs[0], Codename: "ITEM_QNO_EU_CONS_11_01", StackCount: 1}
+	for _, bag := range [][]enterworld.InventoryRow{{perfume}, nil} {
+		c.MissionInventory = bag
+		row, _ := npcRow(rt, c, def.Codename, def.EndNpcCodename)
+		want := NpcOption{Codename: def.Codename, TitleSymbol: def.TitleSymbol, PromptSymbol: def.CompletePromptSymbol, Reward: true}
+		if bag == nil {
+			want = NpcOption{Codename: def.Codename, TitleSymbol: def.TitleSymbol, PromptSymbol: def.NotAchievedSymbol, Informational: true}
+		}
+		if !reflect.DeepEqual(row, want) {
+			t.Errorf("with %d perfume: row %+v, want %+v", len(bag), row, want)
+		}
 	}
 }

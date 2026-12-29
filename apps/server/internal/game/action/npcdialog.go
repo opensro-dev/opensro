@@ -52,6 +52,8 @@ type NpcQuestOption struct {
 	SideTalk             bool
 	Complete             bool
 	Immediate            bool
+	// Reward rows end the talk with the client's step to the reward window.
+	Reward bool
 	// AcceptRowSymbol replaces an offer's yes/no with this one row, which
 	// accepts (QNO_WC_POTION_4's _01 [NEXT]).
 	AcceptRowSymbol string
@@ -641,10 +643,14 @@ func (rt *Runtime) HandleNpcDialogResponse(divisionID string, character *enterwo
 openNpcDialogConfirm
 
 Prepares the pending quest row and asks its acceptance or completion
-question. The caller has already left the options or pages stage.
+question; a reward row has none and ends the talk. The caller has already left the options or pages stage.
 ================
 */
 func (rt *Runtime) openNpcDialogConfirm(divisionID string, character *enterworld.Character, conversation npcDialogSession) ([]wire.Frame, string) {
+	if conversation.Pending.Reward {
+		rt.NpcDialogs.Clear(divisionID, character.Name)
+		return []wire.Frame{{Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogReward(conversation.Pending.PromptSymbol)}}, ""
+	}
 	conversation.Stage = npcDialogConfirm
 	if rt.NpcQuests.Prepare != nil {
 		prepared, err := rt.NpcQuests.Prepare(character, conversation.Pending.Codename, conversation.NpcCode)
