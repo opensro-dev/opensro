@@ -405,7 +405,8 @@ export function createCraftHud() {
 
 		The recipes window starts at the top of what is learned. Leaving the
 		craft window ends its batch and empties its slots, and leaving an NPC's
-		window forgets the NPC.
+		window forgets the NPC. The worker knows whether a batch runs: one
+		started a moment ago is not in the game's state yet.
 		================
 		*/
 		panelChanged(
@@ -416,7 +417,7 @@ export function createCraftHud() {
 			if ( to !== CRAFT_LESSON_PANEL ) showList( null );
 			if ( from !== CRAFT_PANEL ) return null;
 			placed = NOTHING_PLACED;
-			return game?.craft?.batch ? { kind: "craft-stop" } : null;
+			return game?.craft ? { kind: "craft-stop" } : null;
 		},
 		/*
 		================

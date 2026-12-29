@@ -205,7 +205,12 @@ test("a running batch only stops, and leaving the window stops it", () => {
 	assert.equal( gauge.rect[2], 165, "half of the authored 330" );
 	assert.deepEqual( hud.panelChanged( "Craft", "", busy ), { kind: "craft-stop" } );
 	assert.deepEqual( hud.state( busy ).placed, [] );
-	assert.equal( hud.panelChanged( "Craft", "", game ), null );
+	assert.deepEqual(
+		hud.panelChanged( "Craft", "", game ),
+		{ kind: "craft-stop" },
+		"one just started is not shown yet"
+	);
+	assert.equal( hud.panelChanged( "Craft recipes", "", busy ), null );
 });
 
 test("the craft window draws its materials, count and close button", () => {

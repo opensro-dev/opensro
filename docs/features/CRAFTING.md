@@ -20,7 +20,7 @@ v1.150 crafts nothing, so off is native.
   stones for 10,000 gold.
 - Each piece takes its materials and rolls its own chance after one second. A failed piece uses its materials up.
 - One request makes up to 250 pieces. Stopping keeps the finished ones and takes nothing for the piece in hand.
-- Dying, leaving, a full bag or a missing material ends the batch.
+- Dying, leaving, a full bag or a missing material ends the batch. So does putting another material in a chosen slot.
 
 ## The windows
 

@@ -24,6 +24,7 @@ const (
 	craftTestElement uint32 = 700
 	craftTestStone   uint32 = 701
 	craftTestResult  uint32 = 702
+	craftTestOther   uint32 = 703
 
 	craftTestDegree      = 3
 	craftTestElementSlot = 21
@@ -49,7 +50,7 @@ func craftRuntime() (*Runtime, *enterworld.Character) {
 	rt.AlchemyRoll = func() (uint32, error) { return 0, nil }
 	rt.Alchemy = &alchemy.Catalog{Items: map[string]alchemy.Reference{}}
 	flags := wire.PackTypeFlags(3, 3, 11, 5)
-	for name, id := range map[string]uint32{"ELEMENT": craftTestElement, "STONE": craftTestStone, "RESULT": craftTestResult} {
+	for name, id := range map[string]uint32{"ELEMENT": craftTestElement, "OTHER": craftTestOther, "STONE": craftTestStone, "RESULT": craftTestResult} {
 		rt.Alchemy.Items[name] = alchemy.Reference{ID: id, Name: name, Stack: 50}
 	}
 	element := rt.Alchemy.Items["ELEMENT"]
@@ -61,7 +62,7 @@ func craftRuntime() (*Runtime, *enterworld.Character) {
 	rt.Alchemy.Crafting = &alchemy.CraftRules{
 		Recipes: map[uint32]alchemy.CraftRecipe{craftTestRecipe: {ID: craftTestRecipe, Code: "MK_TEST", Level: 1, Seconds: craftTestSeconds,
 			Materials: []alchemy.CraftGroup{
-				{One: true, Items: []alchemy.CraftAmount{amount(craftTestElement, "ELEMENT", 5)}},
+				{One: true, Items: []alchemy.CraftAmount{amount(craftTestElement, "ELEMENT", 5), amount(craftTestOther, "OTHER", 10)}},
 				{Items: []alchemy.CraftAmount{amount(craftTestStone, "STONE", 2)}},
 			},
 			Results: []alchemy.CraftResult{{CraftAmount: amount(craftTestResult, "RESULT", 1), Chance: 32768}},
@@ -265,6 +266,12 @@ func TestCraftBatchEnds(t *testing.T) {
 			c.MissionInventory = slices.DeleteFunc(c.MissionInventory, func(row enterworld.InventoryRow) bool { return row.RefObjID == craftTestStone })
 			return rt.advanceCompoundJob(compoundKey{testDivision, c.Name}, rt.Now().UnixMilli()+2*craftTestSeconds*craftMsPerSecond)
 		}, refusedWith(alchemy.CraftErrCondition)},
+		// The recipe takes the other element too, but the player did not choose it.
+		"another material in its slot": {func(rt *Runtime, c *enterworld.Character) []wire.Frame {
+			at := slices.IndexFunc(c.MissionInventory, func(row enterworld.InventoryRow) bool { return row.RefObjID == craftTestElement })
+			c.MissionInventory[at].RefObjID, c.MissionInventory[at].Codename = craftTestOther, "OTHER"
+			return rt.advanceCompoundJob(compoundKey{testDivision, c.Name}, rt.Now().UnixMilli()+2*craftTestSeconds*craftMsPerSecond)
+		}, refusedWith(alchemy.CraftErrCondition)},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -279,7 +286,7 @@ func TestCraftBatchEnds(t *testing.T) {
 			if more := craftTicks(rt, c, craftTestSeconds*craftTestPieces); more != nil {
 				t.Fatalf("the batch went on: %x", more)
 			}
-			if craftStack(c, craftTestResult) != 1 || craftStack(c, craftTestElement) != 5*(craftTestPieces-1) {
+			if craftStack(c, craftTestResult) != 1 || craftStack(c, craftTestElement)+craftStack(c, craftTestOther) != 5*(craftTestPieces-1) {
 				t.Fatalf("bag after the end: %+v", c.MissionInventory)
 			}
 		})

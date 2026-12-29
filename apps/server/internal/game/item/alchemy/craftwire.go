@@ -166,7 +166,7 @@ func DecodeCraft(p []byte) (CraftRequest, error) {
 	}
 	request.Slots = bytes.Clone(r.take(slots))
 	request.Count = uint8(r.number(1))
-	if !r.done() || request.Count == 0 {
+	if !r.done() || request.Count == 0 || request.Count > CraftMostPieces {
 		return CraftRequest{}, fmt.Errorf("alchemy: invalid craft request")
 	}
 	return request, nil

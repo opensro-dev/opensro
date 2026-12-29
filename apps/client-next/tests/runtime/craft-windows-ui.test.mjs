@@ -109,3 +109,16 @@ test("closing the craft window ends the running batch", t => {
 	assert.equal( press( "close-window:Craft" ).includes( "craft-stop" ), false );
 	assert.deepEqual( commands( sent, "craft" ), [ { kind: "craft-stop" } ] );
 });
+
+test("a batch ended at once, before the worker reported it, is stopped too", t => {
+	const { sent, press, f, settle } = crafterFixture( t );
+	press( "toggle-window:Craft recipes" );
+	press( "craft-row:1" );
+	press( "craft-use" );
+	press( "slot:13", { ctrl: true } );
+	press( "slot:14", { ctrl: true } );
+	f.ui.event( { kind: "activate", id: "craft-make" } );
+	f.ui.event( { kind: "activate", id: "close-window:Craft" } );
+	settle();
+	assert.deepEqual( commands( sent, "craft" ).map( command => command.kind ), [ "craft-start", "craft-stop" ] );
+});

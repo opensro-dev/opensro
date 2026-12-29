@@ -36,7 +36,7 @@ func TestPublishedCraftRecipes(t *testing.T) {
 	}
 	want := enterworld.CraftRecipePublication{ID: craftTestRecipe, Code: "MK_TEST", Level: 1, Seconds: craftTestSeconds,
 		Materials: []enterworld.CraftGroupPublication{
-			{One: true, Items: []enterworld.CraftItemPublication{{RefObjID: craftTestElement, Amount: 5, Degree: craftTestDegree}}},
+			{One: true, Items: []enterworld.CraftItemPublication{{RefObjID: craftTestElement, Amount: 5, Degree: craftTestDegree}, {RefObjID: craftTestOther, Amount: 10}}},
 			{Items: []enterworld.CraftItemPublication{{RefObjID: craftTestStone, Amount: 2}}},
 		},
 		Results: []enterworld.CraftItemPublication{{RefObjID: craftTestResult, Amount: 1, Chance: 1}},

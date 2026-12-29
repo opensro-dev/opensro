@@ -12,6 +12,9 @@ materials is inferred from those:
     no group asks for refuses the craft;
   - a slot's stack must hold the whole amount: the client counts the pieces
     a slot allows from that stack alone;
+  - no two slots hold the same item, as in the client's window;
+  - a batch keeps to the materials it started with: another item put in one of
+    its slots ends it;
   - every piece is spent and rolled on its own, so a stopped batch keeps the
     pieces it finished.
 
@@ -44,6 +47,9 @@ const bagFull = Refusal(8)
 // CraftSlots is how many materials the Craft window takes.
 const CraftSlots = 6
 
+// CraftMostPieces is a batch's limit, the client window's own (craftPieces).
+const CraftMostPieces = 250
+
 /*
 ================
 CraftRefusal
@@ -57,6 +63,18 @@ CraftRefusal.Error
 ================
 */
 func (e CraftRefusal) Error() string { return fmt.Sprintf("craft refusal 0x%04x", uint16(e)) }
+
+/*
+================
+CraftStack
+
+A material as the batch began with it: its bag slot and what lay there.
+================
+*/
+type CraftStack struct {
+	Slot     uint8
+	RefObjID uint32
+}
 
 /*
 ================
@@ -97,11 +115,11 @@ func (r *CraftRules) Lesson(npc string, id uint32, level int64, gold uint64, lea
 ================
 Catalog.CraftPiece
 
-One piece from the materials in slots. items is left as it was.
+One piece from the materials PinMaterials chose. items is left as it was.
 ================
 */
-func (c *Catalog) CraftPiece(items []inventory.Item, recipe CraftRecipe, slots []uint8, bagEnd uint8, roll Roll) (CraftOutcome, error) {
-	consume, err := recipe.spend(items, slots)
+func (c *Catalog) CraftPiece(items []inventory.Item, recipe CraftRecipe, stacks []CraftStack, bagEnd uint8, roll Roll) (CraftOutcome, error) {
+	consume, err := recipe.spend(items, stacks)
 	if err != nil {
 		return CraftOutcome{}, err
 	}
@@ -121,31 +139,43 @@ func (c *Catalog) CraftPiece(items []inventory.Item, recipe CraftRecipe, slots [
 
 /*
 ================
-CraftRecipe.CheckMaterials
+CraftRecipe.PinMaterials
 
-Whether slots hold what one piece needs.
+What lies in slots, when it is what one piece needs.
 ================
 */
-func (r CraftRecipe) CheckMaterials(items []inventory.Item, slots []uint8) error {
-	_, err := r.spend(items, slots)
-	return err
+func (r CraftRecipe) PinMaterials(items []inventory.Item, slots []uint8) ([]CraftStack, error) {
+	stacks := make([]CraftStack, 0, len(slots))
+	for _, slot := range slots {
+		at, found := slotIndex(items, slot)
+		if !found {
+			return nil, CraftErrCondition
+		}
+		stacks = append(stacks, CraftStack{Slot: slot, RefObjID: items[at].RefObjID})
+	}
+	if _, err := r.spend(items, stacks); err != nil {
+		return nil, err
+	}
+	return stacks, nil
 }
 
 /*
 ================
 CraftRecipe.spend
 
-What each slot gives for one piece.
+What each slot gives for one piece. One slot an item, so take's count is of
+different items.
 ================
 */
-func (r CraftRecipe) spend(items []inventory.Item, slots []uint8) (map[uint8]uint32, error) {
-	held := map[uint8]inventory.Item{}
-	for _, slot := range slots {
-		at, found := slotIndex(items, slot)
-		if _, twice := held[slot]; twice || !found || slot < inventory.EquipmentSlotEnd {
+func (r CraftRecipe) spend(items []inventory.Item, stacks []CraftStack) (map[uint8]uint32, error) {
+	held := map[uint32]inventory.Item{}
+	for _, stack := range stacks {
+		at, found := slotIndex(items, stack.Slot)
+		_, twice := held[stack.RefObjID]
+		if twice || !found || stack.Slot < inventory.EquipmentSlotEnd || items[at].RefObjID != stack.RefObjID {
 			return nil, CraftErrCondition
 		}
-		held[slot] = items[at]
+		held[stack.RefObjID] = items[at]
 	}
 	consume := map[uint8]uint32{}
 	for _, group := range r.Materials {
@@ -153,8 +183,8 @@ func (r CraftRecipe) spend(items []inventory.Item, slots []uint8) (map[uint8]uin
 			return nil, CraftErrCondition
 		}
 	}
-	for slot, item := range held {
-		if amount := consume[slot]; amount == 0 || amount > uint32(item.Quantity) {
+	for _, item := range held {
+		if amount := consume[item.Slot]; amount == 0 || amount > uint32(item.Quantity) {
 			return nil, CraftErrCondition
 		}
 	}
@@ -169,17 +199,17 @@ Books the group's amounts on the slots that hold its items; false when they
 are not exactly the items it needs.
 ================
 */
-func (g CraftGroup) take(held map[uint8]inventory.Item, consume map[uint8]uint32) bool {
+func (g CraftGroup) take(held map[uint32]inventory.Item, consume map[uint8]uint32) bool {
 	needed, met := len(g.Items), 0
 	if g.One {
 		needed = 1
 	}
-	for slot, item := range held {
-		at := slices.IndexFunc(g.Items, func(want CraftAmount) bool { return want.RefObjID == item.RefObjID })
-		if at < 0 {
+	for _, want := range g.Items {
+		item, found := held[want.RefObjID]
+		if !found {
 			continue
 		}
-		consume[slot] += g.Items[at].Amount
+		consume[item.Slot] += want.Amount
 		met++
 	}
 	return met == needed

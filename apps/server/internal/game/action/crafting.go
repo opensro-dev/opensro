@@ -45,7 +45,7 @@ included; dueMs is when that one is finished.
 */
 type craftJob struct {
 	recipe alchemy.CraftRecipe
-	slots  []uint8
+	stacks []alchemy.CraftStack
 	left   uint8
 	dueMs  int64
 }
@@ -200,10 +200,11 @@ func (rt *Runtime) startCraft(key compoundKey, character *enterworld.Character, 
 	if snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || rt.bagHeldByTrade(key.division, key.name) {
 		return craftFailure(alchemy.OpCraftResult, alchemy.CraftErrCondition)
 	}
-	if err := recipe.CheckMaterials(invItemsFromBag(snapshot), request.Slots); err != nil {
+	stacks, err := recipe.PinMaterials(invItemsFromBag(snapshot), request.Slots)
+	if err != nil {
 		return craftFailure(alchemy.OpCraftResult, err)
 	}
-	craft := craftJob{recipe: recipe, slots: request.Slots, left: request.Count}
+	craft := craftJob{recipe: recipe, stacks: stacks, left: request.Count}
 	craft.dueMs = rt.Now().UnixMilli() + craft.pieceMs()
 	rt.storeCompoundJob(key, compoundJob{character: character, craft: &craft})
 	return nil
@@ -261,7 +262,7 @@ func (rt *Runtime) commitCraftPiece(character *enterworld.Character, craft craft
 		}
 		before := invItemsFromBag(character)
 		var out alchemy.CraftOutcome
-		if out, err = rt.Alchemy.CraftPiece(before, craft.recipe, craft.slots, inventory.BagEnd(character), rt.AlchemyRoll); err != nil {
+		if out, err = rt.Alchemy.CraftPiece(before, craft.recipe, craft.stacks, inventory.BagEnd(character), rt.AlchemyRoll); err != nil {
 			return false
 		}
 		// The client may never have been told of a result.

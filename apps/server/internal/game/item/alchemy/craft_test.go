@@ -233,6 +233,21 @@ func TestCraftLesson(t *testing.T) {
 
 /*
 ================
+craftPiece
+
+One piece from what lies in slots now.
+================
+*/
+func craftPiece(c *Catalog, bag []inventory.Item, recipe CraftRecipe, slots []uint8, end uint8, roll Roll) (CraftOutcome, error) {
+	stacks, err := recipe.PinMaterials(bag, slots)
+	if err != nil {
+		return CraftOutcome{}, err
+	}
+	return c.CraftPiece(bag, recipe, stacks, end, roll)
+}
+
+/*
+================
 TestCraftPieceSpendsOneOfAGroup
 
 Each piece takes one element's amount and the magic stones; a lucky roll
@@ -243,7 +258,7 @@ func TestCraftPieceSpendsOneOfAGroup(t *testing.T) {
 	c, rules := craftRules(t)
 	bag := craftBag([2]uint32{craftEarthBig, 25}, [2]uint32{craftMagicStone, 7})
 	for roll, stones := range map[uint32]uint32{8191: 2, 8192: 1} {
-		out, err := c.CraftPiece(bag, rules.Recipes[craftRecipeID], []uint8{14, 13}, craftBagEnd, always(roll))
+		out, err := craftPiece(c, bag, rules.Recipes[craftRecipeID], []uint8{14, 13}, craftBagEnd, always(roll))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +283,7 @@ told to empty the slot before it is filled again.
 func TestCraftPieceReusesAFreedSlot(t *testing.T) {
 	c, rules := craftRules(t)
 	bag := craftBag([2]uint32{craftFire, 5}, [2]uint32{craftMagicStone, 4})
-	out, err := c.CraftPiece(bag, rules.Recipes[craftRecipeID], []uint8{13, 14}, 15, always(32767))
+	out, err := craftPiece(c, bag, rules.Recipes[craftRecipeID], []uint8{13, 14}, 15, always(32767))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,9 +324,53 @@ func TestCraftPieceRefusals(t *testing.T) {
 		{"a full bag", craftBag(element, stones), []uint8{13, 14}, 15, CraftErrRoom},
 	}
 	for _, test := range cases {
-		if out, err := c.CraftPiece(test.bag, rules.Recipes[craftRecipeID], test.slots, test.end, always(0)); !errors.Is(err, test.want) {
+		if out, err := craftPiece(c, test.bag, rules.Recipes[craftRecipeID], test.slots, test.end, always(0)); !errors.Is(err, test.want) {
 			t.Errorf("%s: %+v, %v", test.name, out, err)
 		}
+	}
+}
+
+/*
+================
+TestCraftPieceKeepsToItsMaterials
+
+The slot holds another element the recipe takes, but not the one the batch
+began with.
+================
+*/
+func TestCraftPieceKeepsToItsMaterials(t *testing.T) {
+	c, rules := craftRules(t)
+	recipe, stones := rules.Recipes[craftRecipeID], [2]uint32{craftMagicStone, 7}
+	stacks, err := recipe.PinMaterials(craftBag([2]uint32{craftEarth, 10}, stones), []uint8{13, 14})
+	if err != nil {
+		t.Fatal(err)
+	}
+	swapped := craftBag([2]uint32{craftFire, 10}, stones)
+	if _, err := recipe.PinMaterials(swapped, []uint8{13, 14}); err != nil {
+		t.Fatalf("the other element makes a piece of its own: %v", err)
+	}
+	if out, err := c.CraftPiece(swapped, recipe, stacks, craftBagEnd, always(0)); !errors.Is(err, CraftErrCondition) {
+		t.Fatalf("the swapped material made %+v, %v", out, err)
+	}
+}
+
+/*
+================
+TestCraftGroupNeedsEveryItem
+
+No shipped recipe has such a group of more than one item yet.
+================
+*/
+func TestCraftGroupNeedsEveryItem(t *testing.T) {
+	both := CraftRecipe{Materials: []CraftGroup{{Items: []CraftAmount{{RefObjID: craftEarth, Amount: 1}, {RefObjID: craftFire, Amount: 2}}}}}
+	bag := craftBag([2]uint32{craftEarth, 5}, [2]uint32{craftEarth, 5}, [2]uint32{craftFire, 5})
+	for _, slots := range [][]uint8{{13}, {13, 14}, {13, 14, 15}} {
+		if stacks, err := both.PinMaterials(bag, slots); !errors.Is(err, CraftErrCondition) {
+			t.Errorf("slots %v: %v, %v", slots, stacks, err)
+		}
+	}
+	if _, err := both.PinMaterials(bag, []uint8{14, 15}); err != nil {
+		t.Errorf("both items: %v", err)
 	}
 }
 
@@ -330,6 +389,9 @@ func TestCraftRequests(t *testing.T) {
 	if err != nil || craft.Recipe != craftRecipeID || !slices.Equal(craft.Slots, []uint8{13, 14}) || craft.Count != 3 || craft.Stop {
 		t.Fatalf("craft = %+v, %v", craft, err)
 	}
+	if most, err := DecodeCraft(unhex(t, "01"+code+"010dfa")); err != nil || most.Count != CraftMostPieces {
+		t.Fatalf("the longest batch = %+v, %v", most, err)
+	}
 	if stop, err := DecodeCraft([]byte{2}); err != nil || !stop.Stop {
 		t.Fatalf("stop = %+v, %v", stop, err)
 	}
@@ -341,6 +403,8 @@ func TestCraftRequests(t *testing.T) {
 		"seven materials": "01" + code + "070d0e0f1011121301",
 		"no count":        "01" + code + "010d",
 		"zero pieces":     "01" + code + "010d00",
+		"251 pieces":      "01" + code + "010dfb",
+		"255 pieces":      "01" + code + "010dff",
 		"trailing byte":   "01" + code + "010d0100",
 		"endless name":    "0115000000ffff4d4b010d01",
 	} {
@@ -364,7 +428,7 @@ func TestCraftAnswers(t *testing.T) {
 	c, rules := craftRules(t)
 	bag := craftBag([2]uint32{craftEarth, 6}, [2]uint32{craftMagicStone, 3}, [2]uint32{craftSocketStone, 300})
 	c.Items["SOCKET_STONE"] = Reference{ID: craftSocketStone, Name: "SOCKET_STONE", Flags: wire.PackTypeFlags(3, 3, 11, 5), Stack: 500}
-	out, err := c.CraftPiece(bag, rules.Recipes[craftRecipeID], []uint8{13, 14}, craftBagEnd, always(0))
+	out, err := craftPiece(c, bag, rules.Recipes[craftRecipeID], []uint8{13, 14}, craftBagEnd, always(0))
 	if err != nil {
 		t.Fatal(err)
 	}
