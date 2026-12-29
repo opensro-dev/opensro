@@ -43,6 +43,7 @@
 | [Pet drop configuration](pet-expansion/PET-LOOT-DB-CONFIG.md) | Native equipment tables and the DB drop factor |
 | [Pet assets](pet-expansion/assets/README.md) | Icons, their build and provenance |
 | [Experimental graphics](features/EXPERIMENTAL_GRAPHICS.md) | Port-only render stages |
+| [Crafting](features/CRAFTING.md) | Recipes an NPC teaches, and the socket stones they make |
 | [Socket alchemy](features/SOCKET_ALCHEMY.md) | Sockets on weapons and chest pieces, and the stones that fill them |
 | [Small features](features/SMALL_FEATURES.md) | Grab pets, pet nameplates, GM training dummy, beta mastery, item links in chat |
 

@@ -37,6 +37,10 @@ export function uiPanels() {
 		"Battle Arena",
 		"Blocking",
 		"COS inventory",
+		// Port-only, later-native (v1.696, SRO_CRAFTING): craft-list.ts.
+		"Craft",
+		"Craft lesson",
+		"Craft recipes",
 		"Cave of Discipline",
 		"Changelog",
 		"Character",

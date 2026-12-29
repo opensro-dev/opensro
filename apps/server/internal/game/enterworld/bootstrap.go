@@ -389,6 +389,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		LevelCap:                deps.LevelCap,
 		EquipmentSets:           deps.PublishedSets(),
 		SocketStones:            deps.SocketStones,
+		CraftRecipes:            deps.CraftRecipes,
 		StorageAutoStack:        deps.StorageAutoStack,
 		ChatItemLinks:           deps.ChatItemLinks,
 		FastDenReturn:           deps.FastDenReturn,

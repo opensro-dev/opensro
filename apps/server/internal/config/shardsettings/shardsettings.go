@@ -68,6 +68,11 @@ var Settings = []Setting{
 	// makes, fills and clears sockets on weapons and chest pieces. v1.150
 	// has no sockets, so off is native.
 	{Env: "SRO_SOCKET_ALCHEMY", NomadVar: "socket_alchemy", Default: "off", Origin: LaterNativeOrigin("v1.188")},
+	// Later-native (v1.696, #4575): the Craft window. The build stages the
+	// recipes of the lower socket stones and their material under the same
+	// switch (scripts/content/craft_recipes_import.py), so it needs
+	// SRO_SOCKET_ALCHEMY. v1.150 has no crafting: off is native.
+	{Env: "SRO_CRAFTING", NomadVar: "crafting", Default: "off", Catalogue: true, Origin: LaterNativeOrigin("v1.696")},
 	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, always
 	// staged; the roster stands them at boot. v1.150 has none: off is native.
 	{Env: "SRO_DAILY_QUEST_MANAGERS", NomadVar: "daily_quest_managers", Default: "off", Origin: LaterNativeOrigin("v1.696")},

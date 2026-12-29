@@ -55,6 +55,6 @@ test("quickslot pages and menu routes", () => {
 		126
 	] );
 	assert.equal( MENU_ROWS.find( row => row.id === 83 )?.target, "toggle-window:Party" );
-	assert.equal( MENU_ROWS.find( row => row.id === 115 )?.target, null );
+	assert.equal( MENU_ROWS.find( row => row.id === 115 )?.target, "toggle-window:Craft recipes" );
 	assert.equal( MENU_ROWS.find( row => row.id === 127 )?.target, "open-window:Title" );
 });

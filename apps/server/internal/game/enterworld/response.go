@@ -387,6 +387,9 @@ type BootstrapResult struct {
 	// SocketStones are the stones an item's sockets can name (port-only,
 	// not native; empty unless SRO_SOCKET_ALCHEMY is on).
 	SocketStones []SocketStonePublication
+	// CraftRecipes are the recipes the Craft windows list (port-only,
+	// not native; empty unless SRO_CRAFTING is on).
+	CraftRecipes []CraftRecipePublication
 	// StorageAutoStack tells the client's storage quick move to prefer a
 	// matching stack (port-only, not native; false is native).
 	StorageAutoStack bool

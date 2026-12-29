@@ -190,6 +190,12 @@ test("every port-only window lists in order, each opening its own window", () =>
 	assert.deepEqual( later?.map( entry => entry.id ), [ "toggle-window:Job Honor Rank" ] );
 });
 
+test("a shard that crafts lists its recipes, which the v1.696 bar has a row for", () => {
+	const ids = more => featureMenuEntries( { ...NOTHING, crafting: true, ...more } )?.map( entry => entry.id );
+	assert.deepEqual( ids( {} ), [ "toggle-window:Craft recipes", "toggle-window:Title" ] );
+	assert.equal( ids( { laterBar: true } ), undefined );
+});
+
 test("the shard's SRO_MAIN_MENU set also lists the Event Calendar once", () => {
 	const ids = featureMenuEntries( { ...NOTHING, news: true, eventCalendar: true } )?.map( entry => entry.id ) ?? [];
 	assert.equal( ids.filter( id => id === "toggle-window:Event Calendar" ).length, 1 );

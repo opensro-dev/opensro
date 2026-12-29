@@ -36,6 +36,7 @@ const MENU_TEXT = 200; // nifundermenubar_title.2dt
 const STALL_ROW = 117; // 0xe38d9d
 const STALL_ACTION = 1009; // actionwnddata
 const COLLECTION_ROW = 104; // nifundermenubar_title.2dt
+const CRAFT_ROW = 115; // nifundermenubar_title.2dt
 const FIRST_EXP = 20; // 0xe3626b
 const EXP_COUNT = 10; // 0xe3626b
 const SP_GAUGE = 5; // 0xe363f1
@@ -196,6 +197,18 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 	}
 	/*
 	================
+	rowOpens
+
+	Two rows open windows only some shards have.
+	================
+	*/
+	function rowOpens( row: typeof MENU_ROWS[number] ): boolean {
+		if ( row.id === COLLECTION_ROW ) return deps.collectionBook();
+		if ( row.id === CRAFT_ROW ) return deps.crafting();
+		return !!row.target;
+	}
+	/*
+	================
 	paintMenuRow
 	================
 	*/
@@ -208,7 +221,7 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 	) {
 		const node = child( layout, parent, row.id );
 		if ( !node ) return;
-		const disabled = !row.target || row.id === COLLECTION_ROW && !deps.collectionBook();
+		const disabled = !rowOpens( row );
 		const icon = child( layout, node, MENU_ICON ), text = child( layout, node, MENU_TEXT );
 		const label = menuLabel( row, text?.text || row.textKey );
 		paintButton( frame, node, controlRect( layout, node, origin ), "ub-menu:" + row.id, label, disabled );
@@ -348,7 +361,8 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 			view.hotbarPage,
 			menuOpen,
 			deps.skin.revision(),
-			deps.collectionBook()
+			deps.collectionBook(),
+			deps.crafting()
 		], () => paintBar( frame, view, current, origin ) );
 	}
 	/*
@@ -364,7 +378,7 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 		}
 		if ( id.startsWith( "ub-menu:" ) ) {
 			const row = MENU_ROWS.find( entry => entry.id === Number( id.slice( 8 ) ) );
-			if ( !row?.target || row.id === COLLECTION_ROW && !deps.collectionBook() ) return ACTIVATION_CLEAN;
+			if ( !row || !rowOpens( row ) ) return ACTIVATION_CLEAN;
 			menuOpen = false;
 			if ( row.id === STALL_ROW ) deps.runAction( STALL_ACTION );
 			else deps.route( row.target );

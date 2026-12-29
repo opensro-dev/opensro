@@ -1930,6 +1930,20 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/craft-staging.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/craft-windows.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/npc-talk-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads", "run"]

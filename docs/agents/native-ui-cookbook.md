@@ -124,6 +124,7 @@ issue is in the audit table.
 | Window frame from a layout node | `ifexchange` | `nativeFrame`: ring, title and close button |
 | Port-only window frame | `if_npctalk` | `windowBox` with a `tile`, then `closeButton` at right - 26, top + 10 |
 | Port-only window of draw operations | `hud/styria-view.ts` | `drawOpsWindow`: place, chrome when it has a title, close button and the view's `WindowOp` list |
+| Window on a later client's `.2dt` layout | `title_main`, `making_item` | `createLayoutPainter` (`hud/layout-painter.ts`) lists its shapes and `v1696Resources.laterLayout` gives the layout on either interface; see `hud/craft-windows.ts` |
 | Body tile, panel, ring, bar | `ifautopotion`, `ifparty` | `authoredChrome` draws `CIFFrame`, `CIFSubFrame`, `CIFStretchWnd`, `CIFBarWnd`, `CIFNormalTile` and `CIFLattice` |
 | Button with a caption | `ifmessagebox` | `authoredLabeledButton`; `authoredButton` without a caption |
 | Button in a port-only window | `ifmessagebox` | `button`, always with a `width` that a button family has |

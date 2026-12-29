@@ -180,6 +180,7 @@ import {
 	isCollectionBookTalisman
 } from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
+import { publishedCraftRecipes } from "@/engine/foundation/gameplay/craft-recipes";
 import { socketAlchemyNotice } from "@/engine/foundation/gameplay/socket-alchemy";
 import {
 	emptyPartyMatching,
@@ -592,6 +593,7 @@ import {
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
 import { createPvpDuel, readyDuelRequest } from "./pvp-duel/pvp-duel";
+import { createCrafting } from "./crafting/crafting";
 import { eventJoinRequest } from "@/engine/foundation/gameplay/event-calls";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
@@ -1120,6 +1122,7 @@ export function createGameplay(
 		uniqueHistory = createUniqueHistory(),
 		templeReputation = createTempleReputation(),
 		dynamicRanking = createDynamicRanking(),
+		crafting = createCrafting(),
 		pvpDuel = createPvpDuel(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
 		achievementWindow = createAchievementWindow(),
@@ -3034,6 +3037,7 @@ clears it when another character enters.
 		uniqueHistory.clear();
 		templeReputation.clear();
 		dynamicRanking.clear();
+		crafting.clear();
 		pvpDuel.clear();
 		titleWindow.clear();
 		achievementWindow.clear();
@@ -3410,6 +3414,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			inventory.setSocketStones(
 				publishedSocketStones( (value as { socketStones?: unknown; } | null)?.socketStones )
 			);
+			crafting.setRecipes( publishedCraftRecipes( (value as { craftRecipes?: unknown; } | null)?.craftRecipes ) );
 			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
 			wideTradeGold = (value as { wideTradeGold?: unknown; } | null)?.wideTradeGold === true;
 			publishedStorageGoldDepositLimit = acceptedStorageGoldDepositLimit(
@@ -4077,6 +4082,13 @@ state here before a command can claim a native wire conversation.
 				// Not entered yet sends nothing.
 				if ( !localGid ) return null;
 				return sendFrame( { opcode: OP_TEMPLE_REPUTATION_REQUEST, payload: encodeTempleReputationAsk() } );
+			}
+			if ( command.kind === "craft-learn" || command.kind === "craft-start" || command.kind === "craft-stop" ) {
+				// Port-only (#4575): crafting.ts judges and encodes it.
+				const frame = localGid ? crafting.request( command, now ) : null;
+				if ( !frame ) return null;
+				dirty = true;
+				return sendFrame( frame );
 			}
 			if ( command.kind === "dynamic-ranking" ) {
 				// Port-only (#4960): 0x7FDC, the ranking window's ask
@@ -6510,6 +6522,14 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				// Port-only (#4575): crafting's answers (crafting.ts), under
+				// SRO_CRAFTING.
+				if ( crafting.receive( frame, now ) ) {
+					const line = crafting.takeNotice();
+					if ( line ) notices = [ ...notices.slice( -99 ), { ...line, sequence: ++noticeSequence } ];
+					dirty = true;
+					return true;
+				}
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				if ( dynamicRanking.receive( frame ) ) {
@@ -8580,6 +8600,7 @@ before take assembles the presentation snapshot.
 				social = { ...warNext, notice: undefined };
 				dirty = true;
 			}
+			if ( crafting.step( now ) ) dirty = true;
 			flushBindingRepairs();
 			const fortressNext = advanceFortressCountdowns( fortress, now );
 			if ( fortressNext !== fortress ) {
@@ -9089,6 +9110,7 @@ The published plane when something changed since the last take, else null.
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				uniqueHistory: uniqueHistory.current(),
 				...(templeReputation.current() ? { templeReputation: templeReputation.current()! } : {}),
+				...crafting.view(),
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				dynamicRanking: dynamicRanking.current(),

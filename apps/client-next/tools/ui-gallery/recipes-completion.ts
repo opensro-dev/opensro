@@ -223,6 +223,20 @@ export const completionRecipes: readonly ExtendedRecipe[] = [
 		}
 	},
 	{
+		id: "inspect:craft",
+		title: "Craft - a recipe with its materials",
+		family: "Panels",
+		source: "runtime/ui/hud/craft-windows.ts; port-only (#4575)",
+		controls: [ "craft-slot:13", "craft-make" ],
+		async open( context ) {
+			await OPENERS["Craft recipes"]!( context, context.step );
+			await context.step();
+			await press( context, "craft-row:1" );
+			await press( context, "craft-use" );
+			await press( context, "slot:13", "double-activate" );
+		}
+	},
+	{
 		id: "inspect:stall-network",
 		title: "Stall network - populated search result",
 		family: "Stall",

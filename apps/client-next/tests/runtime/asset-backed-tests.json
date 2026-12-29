@@ -49,6 +49,7 @@
 		"confirm-box-text.test.mjs",
 		"contributor-titles.test.mjs",
 		"cos-sale-ui.test.mjs",
+		"craft-windows-ui.test.mjs",
 		"crest-register-box.test.mjs",
 		"crests-war-buffs.test.mjs",
 		"damage-visuals.test.mjs",
