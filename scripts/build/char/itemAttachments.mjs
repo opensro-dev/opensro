@@ -338,7 +338,10 @@ buildAuxiliarySet
 
 One resource drawn as its own animated handle: its private skeleton and
 BANs stay its own, attached under its .bsr skeleton socket. Rebinding these
-bones into the body would lose their motion. The entry carries the
+bones into the body would lose their motion. A resource that names no socket
+publishes an empty bone, the body's root: ABC680 links no parent then, and
+its caller (client ABC831) keeps the branch at the compound's top level
+beside the body. The entry carries the
 resource's ambient particle set, which rides the animated bones, and its
 animation-keyed (kind 1) sets with the state bindings that select them:
 the handle is its own resource, so its sets fire on its own states (the
@@ -349,7 +352,6 @@ export async function buildAuxiliarySet( bsrPath, glb, part ) {
 	const buffer = await loadDataAsset( bsrPath ),
 		bsr = parseCharacterBsr( buffer, bsrPath ),
 		link = parseAttachPartLink( buffer );
-	if ( !bsr.skeletonAttachBone ) throw Error( `Missing auxiliary socket ${bsrPath}` );
 	// standSharesWalk: a one-motion part (one BAN for every state) still
 	// needs its stand clip, which the runtime starts it on.
 	const avatar = await assembleAvatar( bsrPath, { slotForMesh: () => `part:${part}`, standSharesWalk: true } );
@@ -367,7 +369,7 @@ export async function buildAuxiliarySet( bsrPath, glb, part ) {
 		parts: [ part ],
 		covers: { [part]: link?.c === 1 ? link.pairs.map( p => p.key ) : [] },
 		sources: { [part]: { bsr: bsrPath } },
-		bone: bsr.skeletonAttachBone,
+		bone: bsr.skeletonAttachBone ?? "",
 		clips,
 		environmentModifiers: bsr.environmentModifiers,
 		...(particles.length ? { particleModifiers: particles } : {}),

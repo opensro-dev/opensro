@@ -16,6 +16,7 @@ import { defined } from "../helpers/defined.mjs";
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { createCharacterPose } = await import( "../../src/engine/foundation/animation/animation-pose.ts" );
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
+const { compoundPart } = await import( "../../src/engine/foundation/rendering/compound-part.ts" );
 
 /*
 ================
@@ -115,6 +116,24 @@ test("renderer compound attachments inherit wearer placement and scale once", ()
 	const missing = { ...child, attachment: { ...defined( child.attachment ), bone: "absent" } };
 	near( renderer.matrix( [ body, missing ], 2 ), renderer.matrix( [ body ], 1 ) );
 	assert.equal( renderer.matrix( [ child ], 2 ), null );
+});
+
+test("a compound part without a socket stands at its wearer's root, on foot and mounted", () => {
+	const renderer = createCharacters();
+	renderer.model( "body", model(), [] );
+	const body = actor( 1, { scale: 2 } );
+	const wings = actor( 2, compoundPart( body, 1, "" ) );
+	near( renderer.matrix( [ body, wings ], 2 ), renderer.matrix( [ body ], 1 ) );
+	// A root part never follows a bone, not even one its wearer's motion turns.
+	const turn = { ...body, clip: "turn" };
+	near( renderer.matrix( [ turn, wings ], 2 ), renderer.matrix( [ turn ], 1 ) );
+	const mount = actor( 3, { scale: 3 } );
+	const rider = { ...body, mountedOn: 3 };
+	near( renderer.matrix( [ mount, rider, wings ], 2 ), renderer.matrix( [ mount, rider ], 1 ) );
+	// It asks for the root outright: a named socket keeps the bone path, whose
+	// missing-bone fallback would first try the mount's bones.
+	assert.equal( compoundPart( body, 1, "" ).attachment?.root, true );
+	assert.equal( compoundPart( body, 1, "head" ).attachment?.root, undefined );
 });
 
 test("compound attachment fallback resolves the mount marker with the same bind cancellation", () => {

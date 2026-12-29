@@ -176,9 +176,10 @@ animatedEquipmentEntry
 
 A worn resource with its own skeleton AND animation is drawn as its own
 animated handle, like an avatar's auxiliary resource. In v1.150 that is the
-18 EU shoulder garments, whose crystals spin through clothes_sa.ban, and
-the two Santa hat avatars. Baking it
-onto the wearer would freeze it. Returns null for every other resource.
+18 EU shoulder garments, whose crystals spin through clothes_sa.ban, the
+two Santa hat avatars, and the Demon Shaitan accessory of the later mall
+avatars. Baking it onto the wearer would freeze it. Returns null for every
+other resource.
 Weapons never take this path: their private markers are skill launch
 points (equipmentParticles.mjs refuses an animated weapon branch).
 
