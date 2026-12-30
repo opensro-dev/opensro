@@ -52,7 +52,7 @@ function assertRect( rect, context ) {
 	assert.ok( rect[2] >= 0 && rect[3] >= 0, `${context}: nonnegative ${rect}` );
 }
 
-for ( const phase of [ "login", "dock", "create", "customize", "delete-character", "restore-character" ] ) {
+for ( const phase of [ "intro", "login", "dock", "create", "customize", "delete-character", "restore-character" ] ) {
 	for ( const race of /** @type {const} */ ([ 0, 1 ]) ) {
 		test(`${phase} race ${race}: tiny viewport keeps geometry valid and recovers desktop layout`, t => {
 			const owner = titleFixture();
@@ -66,7 +66,7 @@ for ( const phase of [ "login", "dock", "create", "customize", "delete-character
 				generation: 1,
 				elapsed: 10,
 				alpha: 1,
-				logoAlpha: 0,
+				logoAlpha: phase === "intro" ? .5 : 0,
 				error: null,
 				race,
 				dialog: modal ?

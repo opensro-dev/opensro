@@ -76,7 +76,8 @@ native title.
 function drawNotice( frame: TitleFrame ) {
 	const notice = frame.view.input.notice;
 	if ( !frame.data || !notice ) return;
-	text( frame, notice, [ NOTICE_LEFT, frame.top + NOTICE_TOP, frame.w - 2 * NOTICE_LEFT, NOTICE_HEIGHT ], {
+	const width = Math.max( 0, frame.w - 2 * NOTICE_LEFT );
+	text( frame, notice, [ NOTICE_LEFT, frame.top + NOTICE_TOP, width, NOTICE_HEIGHT ], {
 		hAlign: CENTRED,
 		color: NOTICE_COLOR
 	} );
@@ -101,13 +102,14 @@ function drawIntroFade( frame: TitleFrame ) {
 ================
 drawBigLogo
 
-The big logo, centred on its authored centre and shrunk to fit.
+The big logo, centred on its authored centre and shrunk to fit: to nothing
+in a window narrower than the margin (a minimised one can be one pixel).
 ================
 */
 function drawBigLogo( frame: TitleFrame ) {
 	const logo = frame.nodes?.GDR_STA_BIGLOGO?.rect, alpha = frame.state.logoAlpha;
 	if ( !logo || alpha <= 0 ) return;
-	const { w, scale } = frame, s = Math.min( scale, (w - LOGO_MARGIN) / logo.width );
+	const { w, scale } = frame, s = Math.min( scale, Math.max( 0, w - LOGO_MARGIN ) / logo.width );
 	picture( frame, "GDR_STA_BIGLOGO", [
 		(logo.x + logo.width / 2) * w / TITLE_ART_WIDTH - logo.width * s / 2,
 		(logo.y + logo.height / 2) * scale - logo.height * s / 2,
