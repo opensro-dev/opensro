@@ -1,10 +1,12 @@
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import { ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
+import { jobGearAllowed } from "../gameplay/job-gear";
 import type { Progression } from "../gameplay/progression";
 
 export interface EquipmentIdentity {
 	readonly country?: number;
 	readonly sex?: number;
+	readonly job?: { readonly type: number; readonly grade: number; };
 }
 function equipment( flags: number ) {
 	return (flags & 0x7e) === 0x2c;
@@ -41,7 +43,7 @@ export function itemEquipmentOverlay(
 	};
 	const denied = (f.reqStr ?? 0) > (progression.stats?.strength ?? 0) ||
 		(f.reqInt ?? 0) > (progression.stats?.intellect ?? 0) ||
-		!quadPass( false ) || !quadPass( true ) ||
+		!quadPass( false ) || !quadPass( true ) || !jobGearAllowed( item, identity.job ) ||
 		(identity.sex !== undefined && f.reqGender !== undefined && f.reqGender !== 2 &&
 			identity.sex !== f.reqGender) ||
 		(body( item.typeFlags ) &&

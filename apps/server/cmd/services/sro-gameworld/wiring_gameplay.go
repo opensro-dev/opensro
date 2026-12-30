@@ -357,6 +357,7 @@ func newGameplayPlane(
 	deps.AdmitCharacterSession = items.AdmitCharacterSession
 	deps.SpiritSkills = items.SpiritSkillsAt
 	deps.SpiritSocket = items.NasrunSocket
+	deps.JobGear = items.JobGear
 	deps.RetireCharacterSession = items.ForgetCharacterSession
 	deps.EntryPopulationLease = items.EntryPopulationLease
 	deps.EntrySkills = items.EntrySkills

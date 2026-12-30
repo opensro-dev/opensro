@@ -43,6 +43,7 @@ const EQUIPMENT_WARNING = "icon_item_warning";
 export const ITEM_SLOT_PREFIXES = [
 	"slot:",
 	"avatar:",
+	"job-gear:",
 	"storage-slot:",
 	"cos-slot:",
 	"magic-cube-slot:",
@@ -93,7 +94,8 @@ export function equipmentOverlay(
 	if ( !item || !gameplay ) return;
 	const overlay = itemEquipmentOverlay( item, gameplay.progression ?? { masteries: [] }, {
 		country: gameplay.guide?.country,
-		sex: slots.sex
+		sex: slots.sex,
+		job: gameplay.job
 	}, gameplay.inventory );
 	if ( overlay ) {
 		const warning = overlay === EQUIPMENT_WARNING;

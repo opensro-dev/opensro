@@ -64,16 +64,6 @@ const PLACED_TITLES: readonly string[] = [ NPC_TALK_TITLE_ID, REBIRTH_TITLE_ID, 
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
 import { pageStorage, stampedClientRevision } from "./ui-page";
-import {
-	AVATAR_STORAGE_SLOTS,
-	avatarSocket,
-	BALLOON_SLOT,
-	BALLOON_SOCKET,
-	isAvatarItem,
-	isDormantSpirit,
-	SPIRIT_SLOT,
-	SPIRIT_SOCKET
-} from "@/engine/foundation/gameplay/avatar-socket";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
 import { FRIEND_NAME_LIMIT, friendAddPrefill } from "@/engine/foundation/gameplay/friends";
 import { LETTER_MAILBOX_LIMIT } from "@/engine/foundation/gameplay/letters";
@@ -878,6 +868,16 @@ import {
 	academyJoinBoxLines
 } from "@/engine/foundation/gameplay/academy-join";
 import { carriedRow, createPrizePrompt } from "./hud/storage-carry";
+import {
+	createWornGear,
+	isWearable,
+	isWornControl,
+	takeOff,
+	takesWorn,
+	wear,
+	type WornAction,
+	wornItem
+} from "./hud/worn-gear";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
 import type {
@@ -1822,7 +1822,8 @@ export function createUi( ports: UiPorts ) {
 	let inviteIdentity = "",
 		invitePosition: readonly [number, number] | null = null;
 	const noticeBox = createNoticeBoxHud();
-	let dollYaw = .100000001, avatarView = false;
+	const wornGear = createWornGear();
+	let dollYaw = .100000001;
 	let tooltipMemo: {
 		item: import("@/engine/contracts/gameplay").InventoryItem | undefined;
 		skill: number;
@@ -1835,6 +1836,7 @@ export function createUi( ports: UiPorts ) {
 		expansion: boolean;
 		shipwreckFrom90: boolean;
 		hwanLevel: number | undefined;
+		job: NonNullable<UiView["gameplay"]>["job"];
 		attackPets: boolean;
 		setGroups: unknown;
 		setEquipment: unknown;
@@ -1845,10 +1847,10 @@ export function createUi( ports: UiPorts ) {
 		rows: readonly TooltipRow[];
 		side: readonly TooltipRow[];
 	} | null = null;
-	// The item riding the cursor, by the slot control it left (slot:, avatar:,
+	// The item riding the cursor, by the slot control it left (slot:, avatar:, job-gear:,
 	// storage-slot:, cos-slot:). A drag or a click-carry (the bridge's carry)
 	// both move it; the release or the next press places it.
-	let carriedItem: { source: string; slot: number; x: number; y: number; avatar?: boolean; } | null = null;
+	let carriedItem: { source: string; slot: number; x: number; y: number; worn?: boolean; } | null = null;
 	// The structure target window's delete question (517750 -> 517CA0).
 	let structureRemoval: { gid: number; action: number; fortress: number; name: string; kind: number; } | null = null;
 	/*
@@ -1914,6 +1916,7 @@ export function createUi( ports: UiPorts ) {
 		mapLayout: unknown;
 		inventory: unknown;
 		avatarInventory: unknown;
+		jobGear: unknown;
 		storageItems: unknown;
 		cosRecords: unknown;
 	} | null = null;
@@ -1953,6 +1956,7 @@ export function createUi( ports: UiPorts ) {
 			stamp.mapLayout === (chosen?.layout ?? null) &&
 			stamp.inventory === game?.inventory &&
 			stamp.avatarInventory === game?.avatarInventory &&
+			stamp.jobGear === game?.jobGear &&
 			stamp.storageItems === game?.storage?.items &&
 			stamp.cosRecords === game?.cosRecords
 		) return demandCache;
@@ -1976,6 +1980,7 @@ export function createUi( ports: UiPorts ) {
 			const items of [
 				game?.inventory,
 				game?.avatarInventory,
+				game?.jobGear,
 				game?.storage?.items,
 				...(game?.cosRecords ?? []).map( record => record.inventory )
 			]
@@ -1997,6 +2002,7 @@ export function createUi( ports: UiPorts ) {
 			mapLayout: chosen?.layout ?? null,
 			inventory: game?.inventory,
 			avatarInventory: game?.avatarInventory,
+			jobGear: game?.jobGear,
 			storageItems: game?.storage?.items,
 			cosRecords: game?.cosRecords
 		};
@@ -3183,65 +3189,19 @@ export function createUi( ports: UiPorts ) {
 	}
 	/*
 	================
-	moveAvatar
+	carryOutWorn
 
-	An equip onto a class that is already worn is refused with the native
-	notice, never swapped and never silent: CIFEquipment_
-	DispatchItemDropAction @594980 checks the class slot control's occupied
-	byte and posts UIIT_MSG_STRGERR_EQUIPITEM as a system message. An
-	attachment (class 3) with no dress (class 2) worn is refused the same
-	way one branch down (594BC7, UIIT_STT_AVATAR_MAIL_ONLY_WEAR).
+	What putting on or taking off an avatar piece or job gear comes to
+	(worn-gear.ts).
 	================
 	*/
-	function moveAvatar( equip: boolean, source: number, destination?: number ) {
-		const game = view?.gameplay;
-		if ( !game || game.inventoryPending ) return;
-		const bag = game.inventory,
-			avatars = game.avatarInventory ?? [],
-			item = (equip ? bag : avatars).find( i => i.slot === source );
-		if ( !item || !isAvatarItem( item.typeFlags, item.codename ) ) return;
-		// Port-only (SRO_NASRUN, #4364): a Spirit arrives dormant and the
-		// server wears only an awake one, so an equip gesture on a dormant
-		// Spirit sends the use that wakes it (the v1.188 server's 3/1/14/1
-		// use path); the next gesture wears it. Inference: the later
-		// clients wake it the same way, by using it from the bag.
-		if ( equip && isDormantSpirit( item.typeFlags, item.durability ) ) {
-			useInventorySlot( item.slot );
-			return;
+	function carryOutWorn( action: WornAction | null ) {
+		if ( action?.kind === "refuse" ) hudMessages.append( hudCopy( action.text ), 0xffff7070 );
+		else if ( action?.kind === "use" ) useInventorySlot( action.slot );
+		else if ( action ) {
+			sendGameplay( action.command );
+			inventorySlot = -1;
 		}
-		const socket = avatarSocket( item.typeFlags );
-		if ( equip ) {
-			if ( avatars.some( i => avatarSocket( i.typeFlags ) === socket ) ) {
-				hudMessages.append( hudCopy( "UIIT_MSG_STRGERR_EQUIPITEM" ), 0xffff7070 );
-				return;
-			}
-			// 594BC7: an attachment (class 3) with no dress (class 2) worn
-			// refuses with this line (ChatSystemMessage type 5, as the
-			// class refusal above); no move is sent.
-			if ( socket === 3 && !avatars.some( i => avatarSocket( i.typeFlags ) === 2 ) ) {
-				hudMessages.append( hudCopy( "UIIT_STT_AVATAR_MAIL_ONLY_WEAR" ), 0xffff7070 );
-				return;
-			}
-			// The Spirit has storage slot 4 to itself, the balloon slot 5
-			// (avatar-socket.ts, port-only).
-			destination = socket === BALLOON_SOCKET ?
-				BALLOON_SLOT :
-				socket === SPIRIT_SOCKET ?
-				SPIRIT_SLOT :
-				Array.from( { length: AVATAR_STORAGE_SLOTS }, ( _, i ) => i ).find( i =>
-					!avatars.some( a => a.slot === i )
-				);
-		} else {destination ??= Array.from( { length: Math.max( 0, (game.inventorySlotCount ?? 13) - 13 ) }, ( _, i ) =>
-				i + 13 ).find( i =>
-					!bag.some( a =>
-						a.slot === i
-					)
-				);}
-		if (
-			destination === undefined || !equip && (destination < 13 || destination >= (game.inventorySlotCount ?? 13))
-		) return;
-		sendGameplay( { kind: "avatar-move", equip, source, destination } );
-		inventorySlot = -1;
 	}
 	/*
 	================
@@ -6341,7 +6301,7 @@ export function createUi( ports: UiPorts ) {
 			// Carried bag item on a potion row or Weapon / Shield slot: only
 			// the admitted class binds. Other classes are refused — end the
 			// carry (a kept refuse ghost stuck over the macro window).
-			const carried = carriedItem && !carriedItem.avatar ?
+			const carried = carriedItem && !carriedItem.worn ?
 				game?.inventory?.find( item => item.slot === carriedItem!.slot ) :
 				undefined;
 			if ( carried && sroMacroHud.isPotionItemSlot( id ) ) {
@@ -7256,10 +7216,10 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "inventory-prev" ) inventoryPage = Math.max( 0, inventoryPage - 1 );
 		else if ( id.startsWith( "inventory-page:" ) ) inventoryPage = Number( id.slice( 15 ) );
 		else if ( id === "equipment-view" ) {
-			avatarView = !avatarView;
+			wornGear.turn( view.gameplay );
 			inventorySlot = -1;
 			carriedItem = null;
-		} else if ( id.startsWith( "avatar:" ) ) { if ( inventorySlot >= 13 ) moveAvatar( true, inventorySlot ); }
+		} else if ( isWornControl( id ) ) carryOutWorn( wear( inventorySlot, view.gameplay, id ) );
 		else if ( id === "doll-left" ) dollYaw -= .1;
 		else if ( id === "doll-right" ) dollYaw += .1;
 		else if ( id === "doll-reset" ) dollYaw = .100000001;
@@ -8451,9 +8411,7 @@ export function createUi( ports: UiPorts ) {
 					// down, as a serviced target use does; any other armed
 					// click on an avatar keeps the fall-through below.
 					const source = cosHud.itemTargetSource(),
-						worn = view?.gameplay?.avatarInventory?.find( row =>
-							avatarSocket( row.typeFlags ) === Number( event.id.slice( 7 ) )
-						);
+						worn = wornItem( event.id, view?.gameplay );
 					if ( source && worn && spiritExtensionWornNotice( source.typeFlags, worn.typeFlags ) !== null ) {
 						hudMessages.append(
 							hudCopy( "UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE" ),
@@ -9568,7 +9526,7 @@ export function createUi( ports: UiPorts ) {
 			if ( event.kind === "drag-end" ) {
 				if (
 					carriedItem?.source === event.id && !event.id.startsWith( "slot:" ) &&
-					!event.id.startsWith( "avatar:" )
+					!isWornControl( event.id )
 				) {
 					carriedItem = null;
 					dirty = true;
@@ -9750,19 +9708,19 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				if (
 					carried &&
-					(carried.avatar ? event.id.startsWith( "avatar:" ) : event.id === "slot:" + carried.slot) &&
+					(carried.worn ? isWornControl( event.id ) : event.id === "slot:" + carried.slot) &&
 					INVENTORY_POPUP_PANELS.includes( panel ) &&
 					view?.session?.phase === "world" && !view.gameplay?.inventoryPending && controls.some( c =>
 						c.id === event.id && c.draggable && !c.disabled
 					)
 				) {
 					const target = topmostControlAt( controls, event.x, event.y );
-					const item = (carried.avatar ? view?.gameplay?.avatarInventory : view?.gameplay?.inventory)?.find(
-						i => i.slot === carried.slot
-					);
-					if ( carried.avatar ) {
+					const item = carried.worn ?
+						wornItem( carried.source, view.gameplay ) :
+						view.gameplay?.inventory.find( i => i.slot === carried.slot );
+					if ( carried.worn ) {
 						if ( target?.id.startsWith( "slot:" ) ) {
-							moveAvatar( false, carried.slot, Number( target.id.slice( 5 ) ) );
+							carryOutWorn( takeOff( carried.source, view.gameplay, Number( target.id.slice( 5 ) ) ) );
 						}
 						// Port-only: the worn Spirit on the alchemy window says
 						// to take it off (wornAlchemyNotice).
@@ -9902,7 +9860,7 @@ export function createUi( ports: UiPorts ) {
 						openShopSale( item );
 						return;
 					}
-					if ( target?.id.startsWith( "avatar:" ) ) {
+					if ( target && takesWorn( target.id, item ) ) {
 						// The extension gear dropped on the avatar window
 						// while a Spirit is worn is refused with its line;
 						// the drop equips nothing and sends nothing.
@@ -9917,7 +9875,7 @@ export function createUi( ports: UiPorts ) {
 							);
 							return;
 						}
-						moveAvatar( true, carried.slot );
+						carryOutWorn( wear( carried.slot, view.gameplay, target.id ) );
 						return;
 					}
 					const game = view.gameplay!, equipmentEnd = game.equipmentSlotCount ?? 13;
@@ -10149,24 +10107,22 @@ export function createUi( ports: UiPorts ) {
 			) {
 				const node = controls.find( c => c.id === event.id && !c.disabled && c.draggable );
 				if ( !node ) return;
-				const avatar = event.id.startsWith( "avatar:" ),
+				const worn = isWornControl( event.id ),
 					slot = event.id === "gacha-card" ?
 						gachaHud.frame( gachaInput() ).cardSlot :
 						event.id.startsWith( "stall-slot:" ) ?
 						// The offer's icon is its bag item's: carriedRow reads the bag slot.
 						view?.gameplay?.stall?.offers.find( row => row.slot === Number( event.id.slice( 11 ) ) )
 							?.bagSlot :
-						avatar ?
-						view?.gameplay?.avatarInventory?.find( i =>
-							avatarSocket( i.typeFlags ) === Number( event.id.slice( 7 ) )
-						)?.slot :
+						worn ?
+						wornItem( event.id, view?.gameplay )?.slot :
 						Number( event.id.slice( event.id.indexOf( ":" ) + 1 ) );
 				if ( slot === undefined ) return;
 				// Pointer carry replaces click selection; cancel/drop must not leave a second source armed.
 				inventorySlot = -1;
 				const prior = carriedItem?.source === event.id ?
 					carriedItem :
-					{ source: event.id, slot, avatar, x: node.rect[0] + 16, y: node.rect[1] + 16 };
+					{ source: event.id, slot, worn, x: node.rect[0] + 16, y: node.rect[1] + 16 };
 				carriedItem = { ...prior, x: prior.x + event.dx, y: prior.y + event.dy };
 				dirty = true;
 				return;
@@ -10624,15 +10580,12 @@ export function createUi( ports: UiPorts ) {
 						dirty = true;
 						return;
 					}
-					if ( item && isAvatarItem( item.typeFlags, item.codename ) ) moveAvatar( true, item.slot );
+					if ( item && isWearable( item, view.gameplay ) ) carryOutWorn( wear( item.slot, view.gameplay ) );
 					else if ( item && (socketSkillHud.press( item ) || useInventorySlot( item.slot )) ) dirty = true;
 					return;
 				}
-				if ( event.id.startsWith( "avatar:" ) ) {
-					const item = view.gameplay.avatarInventory?.find( row =>
-						avatarSocket( row.typeFlags ) === Number( event.id.slice( 7 ) )
-					);
-					if ( item ) moveAvatar( false, item.slot );
+				if ( isWornControl( event.id ) ) {
+					carryOutWorn( takeOff( event.id, view.gameplay ) );
 					return;
 				}
 				const cancel = buffBoard(
@@ -10652,11 +10605,8 @@ export function createUi( ports: UiPorts ) {
 				} else sendGameplay( { kind: "effect-cancel", skillId: cancel.skillId, token: cancel.token } );
 			} else if ( event.kind === "double-activate" ) {
 				if ( event.shift ) return;
-				if ( event.id.startsWith( "avatar:" ) ) {
-					const item = view?.gameplay?.avatarInventory?.find( i =>
-						avatarSocket( i.typeFlags ) === Number( event.id.slice( 7 ) )
-					);
-					if ( item ) moveAvatar( false, item.slot );
+				if ( isWornControl( event.id ) ) {
+					carryOutWorn( takeOff( event.id, view?.gameplay ) );
 					return;
 				}
 				if ( event.id.startsWith( "action:" ) ) {
@@ -10664,11 +10614,9 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if ( event.id.startsWith( "slot:" ) && view?.gameplay ) {
-					const avatar = view.gameplay.inventory.find( i =>
-						i.slot === Number( event.id.slice( 5 ) ) && isAvatarItem( i.typeFlags, i.codename )
-					);
-					if ( avatar ) {
-						moveAvatar( true, avatar.slot );
+					const { gameplay: game } = view, slot = Number( event.id.slice( 5 ) );
+					if ( game.inventory.some( i => i.slot === slot && isWearable( i, game ) ) ) {
+						carryOutWorn( wear( slot, game ) );
 						return;
 					}
 					if ( useInventorySlot( Number( event.id.slice( 5 ) ) ) ) dirty = true;
@@ -13381,7 +13329,7 @@ Only the original modal policy retires controls outside the question.
 						owner: panel === "Inventory" ? "primary" : "companion:Inventory",
 						page: inventoryPage,
 						selected: inventorySlot,
-						avatarView,
+						worn: wornGear.page( game ),
 						dollYaw,
 						clock: quickslotTime,
 						repairing: repairHud.armed(),
@@ -15407,7 +15355,7 @@ Only the original modal policy retires controls outside the question.
 				const control = whatsNewHud.active()?.controlId === hover ?
 						undefined :
 						controls.find( c => c.id === hover ),
-					key = control && hudTooltipKey( control.id, avatarView, blockList.state().tab ),
+					key = control && hudTooltipKey( control.id, wornGear.next( game ), blockList.state().tab ),
 					value = control?.helpText ??
 						(control &&
 								(control.id.startsWith( "buff:" ) || control.id.startsWith( "abnormal:" ) ||
@@ -15586,6 +15534,7 @@ Only the original modal policy retires controls outside the question.
 								cooldowns,
 								shipwreckFrom90,
 								hwanLevel: game.hwanLevel,
+								job: game.job,
 								fortress,
 								attackPets,
 								skills: hudData.tooltipSkills,
@@ -15599,6 +15548,7 @@ Only the original modal policy retires controls outside the question.
 							tooltipMemo.catalog === hudData.tooltipSkills && tooltipMemo.country === country &&
 							tooltipMemo.sex === sex && tooltipMemo.sealUnderHeading === sealUnderHeading &&
 							tooltipMemo.expansion === expansion && tooltipMemo.hwanLevel === game.hwanLevel &&
+							tooltipMemo.job === game.job &&
 							tooltipMemo.shipwreckFrom90 === shipwreckFrom90 && tooltipMemo.attackPets === attackPets &&
 							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
 							tooltipMemo.cooldownRows === game.itemCooldowns &&
@@ -15635,6 +15585,7 @@ Only the original modal policy retires controls outside the question.
 								expansion,
 								shipwreckFrom90,
 								hwanLevel: game.hwanLevel,
+								job: game.job,
 								attackPets,
 								setGroups,
 								setEquipment,

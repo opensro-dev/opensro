@@ -70,7 +70,7 @@ type bootstrapSuccessView struct {
 	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
 	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
 	AvatarItems             []EquipItemRow           `json:"avatarItems"`
-	JobGear                 []EquipItemRow           `json:"jobGear,omitempty"`
+	JobGear                 []EquipItemRow           `json:"jobGear,omitzero"`
 	EquipItems              []EquipItemRow           `json:"equipItems"`
 	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
 	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
@@ -192,7 +192,7 @@ type bootstrapBlobSuccessView struct {
 	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
 	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
 	AvatarItems             []EquipItemRow           `json:"avatarItems"`
-	JobGear                 []EquipItemRow           `json:"jobGear,omitempty"`
+	JobGear                 []EquipItemRow           `json:"jobGear,omitzero"`
 	EquipItems              []EquipItemRow           `json:"equipItems"`
 	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
 	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
@@ -270,7 +270,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
 	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
 	AvatarItems             []EquipItemRow           `json:"avatarItems"`
-	JobGear                 []EquipItemRow           `json:"jobGear,omitempty"`
+	JobGear                 []EquipItemRow           `json:"jobGear,omitzero"`
 	EquipItems              []EquipItemRow           `json:"equipItems"`
 	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
 	ChatPermissions         ChatPermissions          `json:"chatPermissions"`

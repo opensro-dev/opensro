@@ -37,6 +37,7 @@ sort ends in at most (bag items + partial stacks) moves.
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import { sameStackIdentity, stackable } from "./container-transfer";
 import { sealTier } from "./item-seal";
+import { standInType } from "./job-gear";
 
 /*
 ================
@@ -160,7 +161,8 @@ typeIds
 The four type ids of an item's type word.
 ================
 */
-function typeIds( typeFlags: number ) {
+function typeIds( word: number ) {
+	const typeFlags = standInType( word );
 	return {
 		tid1: typeFlags >>> 2 & 7,
 		tid2: typeFlags >>> 5 & 3,

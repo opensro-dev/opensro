@@ -311,6 +311,8 @@ export type GameplayCommand =
 	}
 	| { readonly kind: "minimap-floors"; readonly poses: readonly Pose[]; }
 	| { readonly kind: "avatar-move"; readonly equip: boolean; readonly source: number; readonly destination: number; }
+	// Port-only (SRO_JOB_EQUIPMENT, #4575): job gear put on from the bag or taken off into it.
+	| { readonly kind: "job-gear-move"; readonly on: boolean; readonly source: number; readonly destination: number; }
 	// Port-only (#3906): Magic Cube deposit / withdraw (0x706D 0x27 / 0x28).
 	| {
 		readonly kind: "magic-cube-push";
@@ -1565,6 +1567,9 @@ export interface GameplayState extends MoverPublication {
 	readonly target: number;
 	readonly targetPending: number;
 	readonly avatarInventory?: readonly InventoryItem[];
+	// Port-only (SRO_JOB_EQUIPMENT, #4575): the worn job gear by its slots;
+	// absent on a server without it, and then the window has no page for it.
+	readonly jobGear?: readonly InventoryItem[];
 	readonly inventory: readonly InventoryItem[];
 	readonly inventoryPending: boolean;
 	// What the Item Mall waits for: inventoryPending without an item use.

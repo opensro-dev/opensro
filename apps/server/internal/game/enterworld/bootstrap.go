@@ -378,7 +378,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		SiegeStructUpgrades:     deps.SiegeStructUpgrades,
 		GameWorldData:           DefaultGameWorldDataRows(),
 		AvatarItems:             avatarItems,
-		JobGear:                 encodeEquipItems(InventoryWireItems(character.WornJobGear())),
+		JobGear:                 jobGearRows(deps, character),
 		EquipItems:              equipItems,
 		LocalPlayerEntry:        &entry,
 		ChatPermissions:         ChatPermissions{},

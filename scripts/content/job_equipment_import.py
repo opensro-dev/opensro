@@ -71,6 +71,7 @@ DISMANTLE_RECIPES = tuple(f"MK_RC_TRADE_MATERIAL_{kind}_BROKEN" for kind in KIND
 # dismantling recipe calls the pieces it takes.
 CAPTIONS = (
 	"UIIT_STT_MK_RC_MATERIAL",
+	"UIIT_STT_CONFLICT_JOB_SLOT_VIEW",
 	*(f"UIIT_STT_TRADE_{job}_{kind}" for job in ("HUNTER", "THIEF") for kind in KINDS),
 	*(f"UIIT_STT_MK_MATERIAL_TRADE_{kind}" for kind in KINDS),
 )

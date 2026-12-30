@@ -52,6 +52,7 @@ import { createArenaChest, ARENA_CHEST_OPCODE } from "@/engine/foundation/gamepl
 import { createMarket, MARKET_NOTICE_ARGB, marketEventText } from "@/engine/foundation/gameplay/market";
 import type { MarketRequest } from "@/engine/contracts/market";
 import { createCompanionRentals } from "./companion-rentals";
+import { createJobGearBag, isJobGearAnswer, type JobGearMove } from "./job-gear-bag";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import type { MallSilkList } from "@/engine/contracts/item-mall";
 import {
@@ -190,6 +191,7 @@ export function createInventory(
 	const companionRentals = createCompanionRentals();
 	let mallDelivery: { prepared: ReturnType<typeof decodeShopItems>; slots: number[]; } | null = null;
 	let avatars = new Map<number, InventoryItem>();
+	const jobGear = createJobGearBag();
 	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin store's
 	// shop fields (arenaOffers, removed) are read only while the arena is on.
 	let arenaStore = false;
@@ -602,6 +604,16 @@ slot
 			throw new Error( "Invalid inventory slot" );
 		}
 		return n;
+	}
+	/*
+================
+bagPlaces
+
+The slots of the bag past the worn equipment.
+================
+	*/
+	function bagPlaces() {
+		return { first: equipmentSlotCount ?? 13, end: inventorySlotCount ?? 0 };
 	}
 	/*
 ================
@@ -1400,6 +1412,7 @@ bootstrap
 					typeFlags: number;
 				}[];
 				avatarItems?: { slot: number; refObjId: number; body: number[]; }[];
+				jobGear?: { slot: number; refObjId: number; body: number[]; }[];
 				equipItems?: {
 					slot: number;
 					refObjId: number;
@@ -1570,6 +1583,7 @@ bootstrap
 				}
 				nextAvatars.set( n, { ...item, slot: n } );
 			}
+			jobGear.bootstrap( b.jobGear?.map( row => decodeEquip( row ) ).filter( item => item !== null ) );
 			avatars = nextAvatars;
 			slots = next;
 			published = null;
@@ -2241,6 +2255,28 @@ avatarMove
 				};
 			send( frame );
 			pending = { opcode: ITEM_MOVE_RESPONSE_OPCODE, source, destination, movementType, deadline: now + 10000 };
+			error = null;
+			return frame;
+		},
+		/*
+================
+jobGearMove
+
+Port-only (SRO_JOB_EQUIPMENT, #4575): a piece of job gear put on or taken off.
+================
+		*/
+		jobGearMove( move: JobGearMove, now: number ) {
+			if ( busy() ) throw Error( "Inventory is busy" );
+			const payload = jobGear.request( move, slots, bagPlaces() );
+			const frame = { opcode: ITEM_MOVE_REQUEST_OPCODE, payload };
+			send( frame );
+			pending = {
+				opcode: ITEM_MOVE_RESPONSE_OPCODE,
+				source: move.source,
+				destination: move.destination,
+				movementType: payload[0]!,
+				deadline: now + 10000
+			};
 			error = null;
 			return frame;
 		},
@@ -3130,6 +3166,15 @@ receive
 				for ( const cue of cues ) playItem( cue );
 				return true;
 			}
+			if ( op === ITEM_MOVE_RESPONSE_OPCODE && isJobGearAnswer( p ) ) {
+				const { bag: nextBag, item } = jobGear.answer( p, pending, slots, bagPlaces() );
+				slots = nextBag;
+				published = null;
+				pending = null;
+				error = null;
+				playItem( { handle: "SND_EQUIP", typeFlags: item.typeFlags } );
+				return true;
+			}
 			// Port-only (#3906): Magic Cube deposit / withdraw. Layouts are
 			// pinned on the v1.696 body readers; apply locally so the bag
 			// never hits the unappliable-resync path for 0x27 / 0x28.
@@ -3518,6 +3563,7 @@ state
 				market: marketState(),
 				itemCooldowns,
 				avatarInventory: [ ...avatars.values() ].map( present ),
+				...(jobGear.rows() ? { jobGear: jobGear.rows()!.map( present ) } : {}),
 				alchemy: alchemy.state(),
 				...(socketStones.size ? { socketAlchemy: socketAlchemy.state() } : {}),
 				...(awakening.enabled() ? { awakenStones: awakening.state() } : {}),
@@ -3589,6 +3635,7 @@ clear
 			published = null;
 			slots.clear();
 			avatars.clear();
+			jobGear.reset();
 			refs.clear();
 			useCooldowns.clear();
 			pending = null;

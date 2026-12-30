@@ -12,6 +12,7 @@ hovers resolve through the same owners (BUG-084).
 ===========================================================================
 */
 import { avatarSocket } from "@/engine/foundation/gameplay/avatar-socket";
+import { JOB_GEAR_CONTROL } from "@/engine/foundation/gameplay/job-gear";
 import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { ActionSlot } from "./action-layout";
 import { CRAFT_SLOT } from "./craft-list";
@@ -49,6 +50,8 @@ export function tooltipItems(
 		item = game.inventory.find( row => row.slot === Number( id.slice( "item-mall-slot:".length ) ) );
 	} else if ( id.startsWith( "avatar:" ) ) {
 		item = game.avatarInventory?.find( row => avatarSocket( row.typeFlags ) === Number( id.slice( 7 ) ) );
+	} else if ( id.startsWith( JOB_GEAR_CONTROL ) ) {
+		item = game.jobGear?.find( row => row.slot === Number( id.slice( JOB_GEAR_CONTROL.length ) ) );
 	} else if ( id.startsWith( "cos-player:" ) ) {
 		item = game.inventory.find( row => row.slot === Number( id.slice( 11 ) ) );
 	} else if ( id.startsWith( "alchemy-slot:" ) || id.startsWith( CRAFT_SLOT ) ) {

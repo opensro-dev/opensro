@@ -265,7 +265,12 @@ type Deps struct {
 	// even when no Spirit lends any, so the client lays out the fifth
 	// avatar socket (#5933). False leaves the field absent, the native
 	// four-socket entry.
-	SpiritSocket                 bool
+	SpiritSocket bool
+	// JobGear tells the bootstrap the shard runs job equipment
+	// (SRO_JOB_EQUIPMENT, #4575): the worn job gear is then named even when
+	// there is none, so the client shows its page. With it off only a
+	// character who still wears a piece gets the field, to take it off.
+	JobGear                      bool
 	RetireCharacterSession       func(divisionID, characterName string, session uint64)
 	EntryActionSpeed             func(divisionID, characterName string) float32
 	EntryCompanionActionSpeed    func(division string, character *Character, pet *CharacterCOS) float32
