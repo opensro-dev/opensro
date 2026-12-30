@@ -56,12 +56,13 @@ Media 289 MB, Particles 68 MB, Music 36 MB. "The game is 1.3 GB" usually
 means Data.pk2 alone.
 
 A full build of a plain v1.150 client, without the optional later content, at
-asset schema 6. The live site's release also packs later content, so its
+asset schema 6; the outdoor-world row and the totals are the schema 7 build of
+2026-12-30. The live site's release also packs later content, so its
 totals differ.
 
 | Group | Load | Raw in packs | On the wire | Packs |
 | --- | --- | --- | --- | --- |
-| outdoor-world | manual (streamed by region) | 658 MiB | 390 MiB | 83 |
+| outdoor-world | manual (streamed by region) | 548 MiB | 281 MiB | 69 |
 | game-models | lazy | 616 MiB | 331 MiB | 13 |
 | mission-npc-vat | lazy | 288 MiB | 149 MiB | 44 |
 | equipment-models | lazy | 260 MiB | 151 MiB | 6 |
@@ -77,7 +78,7 @@ totals differ.
 | ui-icons | startup | 9 MiB | 4 MiB | 2 |
 | title-crowd-vat | lazy | 4 MiB | 2 MiB | 1 |
 | hwan-models, developer-labs | lazy, manual | under 1 MiB | under 1 MiB | 2 |
-| **Total** | | **2.52 GiB** | **1.48 GiB** | **173** |
+| **Total** | | **2.41 GiB** | **1.38 GiB** | **159** |
 
 "On the wire" is the packs' size: members are compressed inside them. A player
 never downloads all of it at once: the client requests files on demand, and the
@@ -105,9 +106,9 @@ What the sizes come from:
   pages, masks, the cursor) are PNG. The 2026-10-08 build, which still shipped
   PNG, came to 2.84 GiB raw and 2.04 GiB on the wire.
 - **Outdoor region records are JSON**, gzip-compressed inside the packs
-  (about 18% of the JSON). The original binary map files are smaller: a
-  region's terrain is about 74 KiB gzipped, against 37 KiB for its gzipped
-  `.m` file.
+  (about 12% of the JSON). An average region is 57 KiB gzipped, of which the
+  navmesh with its height grid is about two thirds (2,123 regions of the
+  v1.150 client, 2026-12-30).
   Until 2026-11 every region also carried its terrain twice: the top-level
   `terrain.blocks` and `terrainTextures.blocks`, and again in a one-entry
   `sectors` list. A bundle that covers only its own sector now leaves the
@@ -116,6 +117,12 @@ What the sizes come from:
   421,141 bytes gzipped). Every reader (client, server water surface,
   region index) takes the top-level rows when the list is absent, so the
   data needs no client release.
+  Until asset schema 7 a region also carried its ground heights twice, in the
+  terrain blocks and in the navmesh's height grid (#6782). The blocks now leave
+  them out where the grid holds the same values (`terrainHeights.mjs`), and
+  the client fills them in when it parses the region (`terrain-heights.ts`).
+  Where the two differ, the region keeps both; in the v1.150 client that is one
+  region of 2123 (0x6292).
 - **Leftovers of older builds are kept out** by the publication ledger; see
   below.
 - **The host serves packs uncompressed, and must.** A ranged read cannot use
