@@ -649,7 +649,7 @@ func (rt *Runtime) tradeSaleReceipt(c *enterworld.Character, job uint8, profit i
 	if points <= 0 {
 		return receipt
 	}
-	kept := rt.awardJobHonor(c.AccountID, c.ID, job, points, at)
+	kept := rt.JobHonor.AwardJobHonor(c.AccountID, c.ID, int(job), points, at)
 	run.scored += kept
 	receipt.rank = kept
 	return receipt
@@ -754,7 +754,7 @@ the trader anything itself. An arrival on the hour's hot route pays
 the escrow at hotRouteHonorPercent, still under the run cap.
 ================
 */
-func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at time.Time) {
+func (rt *Runtime) payHonorEscorts(division string, trader *enterworld.Character, hot bool, at time.Time) {
 	if rt == nil || rt.JobHonor == nil || trader == nil {
 		return
 	}
@@ -776,7 +776,8 @@ func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at ti
 			points = min(points*hotRouteHonorPercent/100, honorRunPointCap)
 		}
 		if points > 0 && due.account != "" {
-			rt.awardJobHonor(due.account, key.hunter, domain.JobHunter, points, at)
+			kept := rt.JobHonor.AwardJobHonor(due.account, key.hunter, int(domain.JobHunter), points, at)
+			rt.oweJobStones(jobStoneDue{division: division, account: due.account, character: key.hunter, job: domain.JobHunter, points: kept})
 			if rt.ObserveHonor != nil && due.contested < contestedDamage {
 				rt.ObserveHonor("hunter", "below-damage", 1)
 			}
@@ -886,5 +887,5 @@ func (rt *Runtime) scoreHonorKill(killer, victim *enterworld.Character, stake bo
 	if decay >= honorKillsScored {
 		return 0
 	}
-	return rt.awardJobHonor(killer.AccountID, killer.ID, killerJob, honorKillPoints>>decay, at)
+	return rt.JobHonor.AwardJobHonor(killer.AccountID, killer.ID, int(killerJob), honorKillPoints>>decay, at)
 }

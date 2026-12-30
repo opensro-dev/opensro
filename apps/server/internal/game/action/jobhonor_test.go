@@ -343,7 +343,7 @@ func TestAHuntersEscortDamagePaysOnlyOnArrival(t *testing.T) {
 	const now = int64(1_000_000)
 	// Damage with no attacked caravan behind it scores nothing.
 	rt.noteHonorEscortDamage(hunter, thief, 10_000, now)
-	rt.payHonorEscorts(trader, false, at)
+	rt.payHonorEscorts(testDivision, trader, false, at)
 	if got := ledger.Used("hunter-account"); got != 0 {
 		t.Fatalf("unmarked damage paid %d", got)
 	}
@@ -353,12 +353,12 @@ func TestAHuntersEscortDamagePaysOnlyOnArrival(t *testing.T) {
 	if got := ledger.Used("hunter-account"); got != 0 {
 		t.Fatalf("escort damage scored %d before the caravan arrived", got)
 	}
-	rt.payHonorEscorts(trader, false, at)
+	rt.payHonorEscorts(testDivision, trader, false, at)
 	if got := ledger.Used("hunter-account"); got != 3 {
 		t.Fatalf("arrival paid %d, want 3", got)
 	}
 	// The escrow is spent: a second arrival pays nothing more.
-	rt.payHonorEscorts(trader, false, at)
+	rt.payHonorEscorts(testDivision, trader, false, at)
 	if got := ledger.Used("hunter-account"); got != 3 {
 		t.Fatalf("a second arrival paid again: %d", got)
 	}
@@ -382,14 +382,14 @@ func TestEscortDamageIsCappedAndExpires(t *testing.T) {
 	const now = int64(1_000_000)
 	rt.noteHonorCaravanAttack(thief, trader, now)
 	rt.noteHonorEscortDamage(hunter, thief, int64(honorRunPointCap+50)*honorHunterDamagePerPoint, now)
-	rt.payHonorEscorts(trader, false, at)
+	rt.payHonorEscorts(testDivision, trader, false, at)
 	if got := ledger.Used("hunter-account"); got != honorRunPointCap {
 		t.Fatalf("a fought-off robbery paid %d, want the run cap", got)
 	}
 	// A second attack, answered after the window closed.
 	rt.noteHonorCaravanAttack(thief, trader, now)
 	rt.noteHonorEscortDamage(hunter, thief, 10*honorHunterDamagePerPoint, now+caravanRobWindowMs+1)
-	rt.payHonorEscorts(trader, false, at)
+	rt.payHonorEscorts(testDivision, trader, false, at)
 	if got := ledger.Used("hunter-account"); got != honorRunPointCap {
 		t.Fatalf("late damage paid: %d", got)
 	}

@@ -109,7 +109,11 @@ func (rt *Runtime) ScoreHiredThiefSale(division, thiefName, hirerName, shopCoden
 	} else {
 		hirer = nil
 	}
-	return rt.scoreHiredHaul(thief, hirer, profit, rt.Now())
+	kept := rt.scoreHiredHaul(thief, hirer, profit, rt.Now())
+	if kept > 0 {
+		rt.oweJobStones(jobStonesOf(division, hirer, domain.JobThief, kept))
+	}
+	return kept
 }
 
 /*
@@ -141,7 +145,7 @@ func (rt *Runtime) scoreHiredHaul(thief, hirer *enterworld.Character, profit int
 	if decay >= honorStealsScored {
 		return 0
 	}
-	return rt.awardJobHonor(hirer.AccountID, hirer.ID, domain.JobThief, points>>decay, at)
+	return rt.JobHonor.AwardJobHonor(hirer.AccountID, hirer.ID, int(domain.JobThief), points>>decay, at)
 }
 
 /*

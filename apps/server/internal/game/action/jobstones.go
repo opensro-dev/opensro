@@ -19,9 +19,9 @@ package action
 import (
 	"math/rand/v2"
 	"sync"
-	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/jobgear"
 )
@@ -37,13 +37,26 @@ const jobStoneLabel = "job honor"
 ================
 jobStoneDue
 
-Points a character kept and has not been paid for.
+Points a character kept and has not been paid for. A character's id is its
+own only within the division.
 ================
 */
 type jobStoneDue struct {
-	character int64
-	job       uint8
-	points    int
+	division, account string
+	character         int64
+	job               uint8
+	points            int
+}
+
+/*
+================
+jobStonesOf
+
+What c is owed for points kept in a job.
+================
+*/
+func jobStonesOf(division string, c *enterworld.Character, job uint8, points int) jobStoneDue {
+	return jobStoneDue{division: division, account: c.AccountID, character: c.ID, job: job, points: points}
 }
 
 /*
@@ -96,21 +109,19 @@ func (s *jobStones) count(points int) int {
 
 /*
 ================
-Runtime.awardJobHonor
+Runtime.oweJobStones
 
-Scores job honor and returns the points kept. What a hunter or thief keeps is
-owed in Shining Stones too.
+Notes the stones a hunter or thief earned with the points kept, for the tick
+to pay. A trader has no gear to make of them.
 ================
 */
-func (rt *Runtime) awardJobHonor(account string, characterID int64, job uint8, points int, at time.Time) int {
-	kept := rt.JobHonor.AwardJobHonor(account, characterID, int(job), points, at)
-	if !rt.JobGear || kept <= 0 || job != domain.JobHunter && job != domain.JobThief {
-		return kept
+func (rt *Runtime) oweJobStones(due jobStoneDue) {
+	if !rt.JobGear || due.points <= 0 || due.job != domain.JobHunter && due.job != domain.JobThief {
+		return
 	}
 	rt.jobStones.mu.Lock()
 	defer rt.jobStones.mu.Unlock()
-	rt.jobStones.due = append(rt.jobStones.due, jobStoneDue{character: characterID, job: job, points: kept})
-	return kept
+	rt.jobStones.due = append(rt.jobStones.due, due)
 }
 
 /*
@@ -132,18 +143,18 @@ func (rt *Runtime) advanceJobStones() {
 ================
 Runtime.payJobStones
 
-Pays count stones of the best grade the character's job level can wear. A bag
-without room keeps them (heldreward.go). An AI job player has no use for them.
+Pays count stones of the best grade the character's job level can wear, also
+to one who has just left the world. A bag without room keeps them
+(heldreward.go). An AI job player has no use for them.
 ================
 */
 func (rt *Runtime) payJobStones(due jobStoneDue, count int) {
-	for _, division := range rt.admittedDivisionIDs() {
-		c := rt.findCharacterByID(division, due.character)
-		if c == nil || c.RuntimeOnly || c.Job.Type != due.job {
-			continue
-		}
-		stone := inventory.ItemAmount{Codename: jobgear.Stone(int64(c.Job.Grade)), Count: uint32(count)}
-		rt.grantOrHoldReward(division, c.Name, matchReward{grants: []inventory.ItemAmount{stone}, source: "job-honor", label: jobStoneLabel})
+	unlock := rt.lockDivision(due.division)
+	defer unlock()
+	c := rt.findCharacterByID(due.division, due.character)
+	if c == nil || c.RuntimeOnly || c.AccountID != due.account || c.Job.Type != due.job {
 		return
 	}
+	stone := inventory.ItemAmount{Codename: jobgear.Stone(int64(c.Job.Grade)), Count: uint32(count)}
+	rt.grantOrHoldLocked(due.division, c, matchReward{grants: []inventory.ItemAmount{stone}, source: "job-honor", label: jobStoneLabel})
 }

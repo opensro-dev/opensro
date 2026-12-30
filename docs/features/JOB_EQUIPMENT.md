@@ -50,8 +50,8 @@ job a suit and nothing else, so off is native.
 
 - A hunter or thief gets one Shining Stone for every 100 points of job honor they keep ([JOB_HONOR.md](JOB_HONOR.md)).
   What is left below 100 is the chance of one more, so a kill worth 20 points gives a stone one time in five.
-- Job honor's own limits are the stones' too: at most 250 points a run and 1,000 a day for one account, which is about
-  ten stones a day. A weapon takes ten and the whole basic set 52.
+- Job honor's own limits are the stones' too: at most 250 points a run and 1,000 a day for one account, which is ten
+  stones a day on average. A weapon takes ten and the whole basic set 52.
 - The stones are of the best grade the character's job level can wear: the lowest at levels 1 and 2, then the second at
   3, the third at 5, the fourth at 6 and the best at 7.
 - They arrive in the bag at once. A full bag keeps them until there is room.

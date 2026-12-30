@@ -119,9 +119,9 @@ func TestCaravanHonorRequiresRealDamageAndSale(t *testing.T) {
 	rt.contestCaravan(thief, trader, contestedDamage)
 	rt.noteHonorEscortDamage(hunter, thief, contestedDamage, now.UnixMilli())
 	rt.scoreTradeSale(trader, domain.JobTrader, 600000, false, now)
-	rt.payHonorEscorts(trader, false, now)
+	rt.payHonorEscorts(testDivision, trader, false, now)
 	rt.scoreTradeSale(trader, domain.JobTrader, 600000, false, now)
-	rt.payHonorEscorts(trader, false, now)
+	rt.payHonorEscorts(testDivision, trader, false, now)
 	if len(awards.awards) != 2 {
 		t.Fatal(awards.awards)
 	}
