@@ -16,6 +16,8 @@ import (
 	"testing"
 )
 
+const rootReadSamples = 100
+
 /*
 ================
 sequenceSource
@@ -75,7 +77,12 @@ func TestOffensiveSequenceRejectsIncompleteGraphs(t *testing.T) {
 			case "sub-root":
 				root.ChainSub = true
 			}
-			rows, ok := OffensiveSequence(sequenceSource{6: root, 7: tail}, 6)
+			source := sequenceSource{6: root, 7: tail}
+			rows, ok := OffensiveSequence(source, root.ID)
+			first, admitted := OffensiveRoot(source, root.ID)
+			if admitted != ok || admitted && first.ID != root.ID {
+				t.Fatalf("root admission %v, sequence admission %v, first ID %d", admitted, ok, first.ID)
+			}
 			if ok != (mode == "valid" || mode == "repeated-hp-ratio" || mode == "paid-tail" || mode == "hp-ratio-tail" || mode == "foreign-hp-ratio") {
 				t.Fatalf("%s accepted=%v rows=%v", mode, ok, rows)
 			}
@@ -110,5 +117,30 @@ func TestShippedHPRatioChainsAreOffensive(t *testing.T) {
 				t.Fatalf("%s: root %+v tail %+v", code, root.Consumption, tail)
 			}
 		}
+	}
+}
+
+/*
+================
+TestOffensiveRootReadsOnlyOneStage
+
+A compiled root costs only the detached stage, even for a linked skill.
+================
+*/
+func TestOffensiveRootReadsOnlyOneStage(t *testing.T) {
+	source := sharedShippedSkills(t)
+	root, ok := source.SkillByCodename("SKILL_EU_WARRIOR_TWOHANDA_CRY_B_01")
+	plan := source.ExecutionPlan(root.ID)
+	if !ok || plan.Kind() != SkillExecutionOffense || plan.Len() != 2 {
+		t.Fatal("missing two-stage attack")
+	}
+	var got SkillRow
+	cost := testing.AllocsPerRun(rootReadSamples, func() { got = plan.Stage(0) })
+	reads := testing.AllocsPerRun(rootReadSamples, func() { got, ok = OffensiveRoot(source, root.ID) })
+	if !ok || got.ID != root.ID || got.ChainNext != plan.Stage(1).ID {
+		t.Fatal("root lost its link to the second stage")
+	}
+	if reads > cost {
+		t.Fatalf("root allocated %g times, one detached stage costs %g", reads, cost)
 	}
 }

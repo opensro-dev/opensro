@@ -13,29 +13,66 @@ package enterworld
 
 const maximumSkillStages = 32
 
+type skillPlanner interface {
+	ExecutionPlan(uint32) SkillExecutionPlan
+}
+
+/*
+================
+offensivePlan
+
+Only a complete offensive graph has an executable first stage.
+================
+*/
+func offensivePlan(source skillPlanner, rootID uint32) (SkillExecutionPlan, bool) {
+	plan := source.ExecutionPlan(rootID)
+	return plan, plan.Kind() == SkillExecutionOffense && plan.Len() > 0
+}
+
+/*
+================
+OffensiveRoot
+
+Read just the first stage of a validated graph. An uncompiled source must
+still validate every link before the root may spend resources.
+================
+*/
+func OffensiveRoot(source SkillDataSource, rootID uint32) (SkillRow, bool) {
+	if compiled, ok := source.(skillPlanner); ok {
+		plan, admitted := offensivePlan(compiled, rootID)
+		if !admitted {
+			return SkillRow{}, false
+		}
+		return plan.Stage(0), true
+	}
+	rows, ok := validateOffensiveSequence(source, rootID)
+	if !ok {
+		return SkillRow{}, false
+	}
+	return rows[0], true
+}
+
 /*
 ================
 OffensiveSequence
 
-Use the immutable catalog plan when available; synthetic sources pass through
-the same graph validator instead of bypassing its completeness checks.
+Detach all stages for callers that need to walk the chain.
 ================
 */
 func OffensiveSequence(source SkillDataSource, rootID uint32) ([]SkillRow, bool) {
-	if compiled, ok := source.(interface {
-		ExecutionPlan(uint32) SkillExecutionPlan
-	}); ok {
-		plan := compiled.ExecutionPlan(rootID)
-		if plan.Kind() != SkillExecutionOffense {
-			return nil, false
-		}
-		rows := make([]SkillRow, plan.Len())
-		for i := range rows {
-			rows[i] = plan.Stage(i)
-		}
-		return rows, true
+	compiled, ok := source.(skillPlanner)
+	if !ok {
+		return validateOffensiveSequence(source, rootID)
 	}
-	return validateOffensiveSequence(source, rootID)
+	plan, admitted := offensivePlan(compiled, rootID)
+	if !admitted {
+		return nil, false
+	}
+	rows := make([]SkillRow, plan.Len())
+	for i := range rows {
+		rows[i] = plan.Stage(i)
+	}
+	return rows, true
 }
 
 /*
