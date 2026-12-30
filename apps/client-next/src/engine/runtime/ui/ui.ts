@@ -15591,8 +15591,11 @@ Only the original modal policy retires controls outside the question.
 								hwanLevel: game.hwanLevel,
 								fortress,
 								attackPets,
+								skills: hudData.tooltipSkills,
 								worn: id.startsWith( "slot:" ) && !!item && item.slot < EQUIPMENT_SLOT_COUNT
-							};
+							},
+							itemRows = ( row: NonNullable<typeof item> ) =>
+								itemTooltip( row, game.progression ?? { masteries: [] }, lookup, itemViewer );
 						if (
 							tooltipMemo && tooltipMemo.item === item && tooltipMemo.skill === skill &&
 							tooltipMemo.progression === game.progression && tooltipMemo.learned === game.skills &&
@@ -15609,12 +15612,7 @@ Only the original modal policy retires controls outside the question.
 							sideTooltip = tooltipMemo.side;
 						} else {
 							tooltip = item ?
-								itemTooltip(
-									item,
-									game.progression ?? { masteries: [] },
-									lookup,
-									itemViewer
-								) :
+								itemRows( item ) :
 								skillTooltip(
 									{
 										id: skill,
@@ -15653,14 +15651,7 @@ Only the original modal policy retires controls outside the question.
 						}
 						if ( items.length > 1 ) {
 							sideTooltip = [];
-							tooltip = items.flatMap( item =>
-								itemTooltip(
-									item,
-									game.progression ?? { masteries: [] },
-									lookup,
-									itemViewer
-								)
-							);
+							tooltip = items.flatMap( itemRows );
 						}
 						// Price belongs to the current offer, outside the item-property memo.
 						// A package gets one total even when several item details precede it.
