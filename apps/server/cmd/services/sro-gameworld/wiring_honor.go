@@ -37,6 +37,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -129,11 +130,13 @@ func (game *gameplayPlane) installHonorSource() {
 		if game.quests != nil {
 			game.quests.HonorAwards = game.honorEngine
 		}
-		// /honor: the player's own balance on demand (chat/honor.go).
+		// /honor: the player's own standing on demand (chat/honor.go).
 		if game.chat != nil {
 			engine := game.honorEngine
-			game.chat.HonorBalance = func(c *enterworld.Character) (int64, int64) {
-				return int64(engine.Balance(c)), engine.Weekly(c)
+			game.chat.HonorStanding = func(c *enterworld.Character) chat.HonorStanding {
+				today, known := engine.Today(c)
+				return chat.HonorStanding{Permanent: int64(engine.Balance(c)), Weekly: engine.Weekly(c),
+					Today: today.Earned, DayLimit: today.Limit, ResetIn: today.ResetIn, TodayKnown: known}
 			}
 		}
 	}

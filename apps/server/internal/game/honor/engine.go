@@ -394,10 +394,7 @@ func (e *Engine) award(a Award) (AwardResult, error) {
 	if label := participation(a.Source); label != "" {
 		message = fmt.Sprintf("You earned %d %s. %s | Balance %d", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
 	}
-	if capped {
-		message += cappedSuffix
-	}
-	e.tellLocked(a.CharacterID, message)
+	e.tellLocked(a.CharacterID, message+room.earnedSuffix(result.Granted, capped))
 	return result, nil
 }
 
@@ -518,6 +515,36 @@ func (e *Engine) Weekly(c *domain.Character) int64 {
 		return 0
 	}
 	return weeklyIn(e.deps.Store.HonorBalanceOf(e.deps.Division, c.ID), e.config.WeekStart(e.deps.Now()))
+}
+
+// Today is a character's honor day: what counts toward the overall daily
+// limit so far, the limit (0 without one) and the time until the next day.
+type Today struct {
+	Earned  int64
+	Limit   int64
+	ResetIn time.Duration
+}
+
+/*
+================
+Today
+
+The honor day of c, as the overall limit counts it. False when the ledger
+cannot be read.
+================
+*/
+func (e *Engine) Today(c *domain.Character) (Today, bool) {
+	if c == nil {
+		return Today{}, false
+	}
+	nowMs := e.deps.Now().UnixMilli()
+	fromMs, toMs := EarnDayWindow(nowMs)
+	earned, err := e.deps.Store.HonorEarnedBySource(e.deps.Division, c.ID, fromMs, toMs)
+	if err != nil {
+		return Today{}, false
+	}
+	limit, _ := e.config.CapFor(CapTotal)
+	return Today{Earned: totalEarned(earned), Limit: limit, ResetIn: time.Duration(toMs-nowMs) * time.Millisecond}, true
 }
 
 //============================================================================

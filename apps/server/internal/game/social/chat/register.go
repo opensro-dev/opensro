@@ -131,9 +131,9 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 		// Port-only, not native (SRO_ACTIVITY_HONOR): a /honor line answers the
 		// speaker's honor balance and is consumed the same way. With the
 		// Activity Honor off nothing is wired and the line is ordinary chat.
-		if rt.HonorBalance != nil {
+		if rt.HonorStanding != nil {
 			if request, err := DecodeChatRequestWithLinks(payload); err == nil {
-				if answer, handled := HonorCommand(character, request.Message, rt.HonorBalance); handled {
+				if answer, handled := HonorCommand(character, request.Message, rt.HonorStanding); handled {
 					// The player's own information: a status line in the
 					// message log, never chat or the shard notice banner.
 					_ = s.Send(OpChatAck, EncodeChatAckSuccess(request.ChatType, request.Second))
