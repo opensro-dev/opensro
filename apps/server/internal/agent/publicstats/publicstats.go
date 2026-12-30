@@ -99,6 +99,10 @@ type Sources struct {
 	// Characters returns detached copies of every live (not deleted)
 	// character of the shard's division.
 	Characters func() []*domain.Character
+	// CharactersByID returns detached copies of the named characters
+	// alone, for an answer that needs a few. Unwired, those answers read
+	// the whole roster.
+	CharactersByID func(ids []int64) []*domain.Character
 	// Kills returns the division's recorded unique kills with a sequence
 	// above afterSeq, oldest first; fewer than KillPage means caught up.
 	Kills func(afterSeq int64) ([]domain.UniqueKill, error)

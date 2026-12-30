@@ -15,6 +15,13 @@ import (
 	"testing"
 )
 
+// The frame's opcode, and what a character, its items and the objects around
+// it may add to an entry.
+const (
+	frameOpcodeBytes  = 2
+	entryReserveBytes = 2 << 20
+)
+
 func TestPublishedReferencesLeaveTheLoginEnvelope(t *testing.T) {
 	tier.Long(t, "every published reference fits the login envelope")
 	clientdata.RequireGameData(t)
@@ -35,8 +42,11 @@ func TestPublishedReferencesLeaveTheLoginEnvelope(t *testing.T) {
 	if !outcome.OK {
 		t.Fatalf("admission failed: %+v", outcome.Result)
 	}
-	if len(outcome.ResultPayload)+2 > transport.MaxFrameBytes {
-		t.Fatal("complete admission frame exceeds transport limit")
+	// The skill catalogue travels as the public resource (15 MB in a release
+	// with the later ranks), so an entry keeps its room for a full bag and
+	// the objects around it.
+	if size := len(outcome.ResultPayload) + frameOpcodeBytes; size+entryReserveBytes > transport.MaxFrameBytes {
+		t.Fatalf("admission frame of %d bytes leaves less than %d of the transport limit", size, entryReserveBytes)
 	}
 	decoded, err := transport.DecodeEnterWorldResult(outcome.ResultPayload)
 	if err != nil {

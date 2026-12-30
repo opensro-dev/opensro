@@ -160,17 +160,18 @@ func forgottenWorldFixture(t *testing.T, withRows bool) (*Catalog, []QuestSpec) 
 	if !withRows {
 		return catalog, specs
 	}
-	var questRows, contentsRows []string
+	var questRows, contentsRows, textRows []string
 	for i, spec := range specs {
 		questRows = append(questRows, fmt.Sprintf("1\t%d\t%s\t%d\tname\tSN_%s\tSN_PAY_%s\txxx\tSN_PAYCON_%s\tSN_NN_%s\tSN_NC_%s",
 			forgottenWorldFixtureID+i, spec.Codename, spec.MinLevel, spec.Codename, spec.Codename, spec.Codename,
 			spec.Codename, spec.Codename))
 		contentsRows = append(contentsRows, forgottenWorldContentsRow(spec))
+		textRows = append(textRows, "1\tSN_CON_"+spec.Codename+"_1")
 	}
-	for name, rows := range map[string][]string{"questdata.txt": questRows, "questcontentsdata.txt": contentsRows} {
+	for name, rows := range map[string][]string{"questdata.txt": questRows, "questcontentsdata.txt": contentsRows, "textquest.txt": textRows} {
 		path := filepath.Join(catalog.dir, name)
 		prior, err := os.ReadFile(path)
-		if err != nil {
+		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, append(prior, []byte("\n"+strings.Join(rows, "\n"))...), 0o644); err != nil {
@@ -271,6 +272,48 @@ func TestForgottenWorldQuestsLoadOnlyWithTheirRows(t *testing.T) {
 	for _, spec := range specs {
 		if _, ok := bareDefs.ByCodename(spec.Codename); ok {
 			t.Fatalf("%s loaded without its questdata row", spec.Codename)
+		}
+	}
+}
+
+/*
+================
+TestSwappedToguisCarryTheirScriptsCaption
+
+The scripts of Down with the Toguis (2) and (3) name each other's line: (2)
+hunts the 160 Sorcerers of _019_1 and (3) the 120 Warriors of _018_1. A hunt
+saved under the contents row's caption keeps its kills, and the journal of
+the next login shows the right line.
+================
+*/
+func TestSwappedToguisCarryTheirScriptsCaption(t *testing.T) {
+	clientdata.RequireGameData(t)
+	catalog, _ := forgottenWorldFixture(t, true)
+	defs, err := LoadDefinitions(catalog, newForgottenWorldItems())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const savedKills = 40
+	for code, caption := range map[string]string{
+		"QNO_FW_RB1_018": "SN_CON_QNO_FW_RB1_019_1",
+		"QNO_FW_RB1_019": "SN_CON_QNO_FW_RB1_018_1",
+	} {
+		def, _ := defs.ByCodename(code)
+		saved := BuildActiveQuestRecord(def, savedKills)
+		if got := saved.Contents[0].Description; got != caption {
+			t.Errorf("%s shows %s, want %s", code, got, caption)
+		}
+		saved.Contents[0].Description = "SN_CON_" + code + "_1"
+		c := &enterworld.Character{ActiveQuests: []enterworld.ActiveQuestRecord{saved}}
+		next, changed := refreshMissions(c, def, saved, def.KillMonsterCodenames[0], 0)
+		if !changed || recordProgress(next) != savedKills+1 || next.Contents[0].Description != caption {
+			t.Errorf("%s after one more kill: %+v", code, next.Contents)
+		}
+		if err := (&Runtime{Defs: defs}).NormalizeEntryRecords(c); err != nil {
+			t.Fatal(err)
+		}
+		if node := c.ActiveQuests[0].Contents[0]; node.Description != caption || node.ObjectiveValues[0] != savedKills {
+			t.Errorf("%s at login: %+v", code, node)
 		}
 	}
 }

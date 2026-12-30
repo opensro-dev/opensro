@@ -137,3 +137,14 @@ func TestNewRuntimeRefusesSkillPointRewardWithoutGranter(t *testing.T) {
 		t.Fatalf("an SP-paying definition with no granter must refuse naming it, got %v", err)
 	}
 }
+
+/*
+================
+paySkillPoints
+
+The granter of a runtime over all shipped definitions, for tests that look
+at markers or dialog: some of those quests pay skill points, and a runtime
+without a granter refuses to start. It accepts and changes nothing.
+================
+*/
+func paySkillPoints(*enterworld.Character, int64) ([]wire.Frame, bool) { return nil, true }

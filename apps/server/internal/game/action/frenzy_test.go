@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -62,8 +63,8 @@ func TestFrenzyAttributeCatalog(t *testing.T) {
 			t.Errorf("%s lacks complete timed producer", row.Codename)
 		}
 	}
-	if count != 26 {
-		t.Fatalf("catalog has %d attribute ranks, want 26", count)
+	if want := gamedatatest.Shipped(t, 26, map[string]int{gamedatatest.ImportCap110Skills: 4}); count != want {
+		t.Fatalf("catalog has %d attribute ranks, want %d", count, want)
 	}
 }
 
@@ -171,8 +172,10 @@ func TestFrenzyTauntAndChargeCatalog(t *testing.T) {
 			}
 		}
 	}
-	if taunts != 20 || charges != 16 {
-		t.Fatalf("catalog taunts=%d charges=%d", taunts, charges)
+	wantTaunts := gamedatatest.Shipped(t, 20, map[string]int{gamedatatest.ImportCap110Skills: 3})
+	wantCharges := gamedatatest.Shipped(t, 16, map[string]int{gamedatatest.ImportCap110Skills: 2})
+	if taunts != wantTaunts || charges != wantCharges {
+		t.Fatalf("catalog taunts=%d charges=%d, want %d and %d", taunts, charges, wantTaunts, wantCharges)
 	}
 }
 

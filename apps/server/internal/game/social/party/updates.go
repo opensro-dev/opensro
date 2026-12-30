@@ -104,7 +104,7 @@ func (r *Runtime) MemberUpdates(sessions []simulation.SessionView, nowMs int64) 
 			var frames []simulation.Frame
 			for _, member := range party.Members {
 				session, present := online[member.MemberID]
-				character := findCharacterByName(r.deps, division, member.Name)
+				character := findMemberByName(r.deps, division, member.Name)
 				if character == nil || (!present && !character.RuntimeOnly) {
 					continue
 				}

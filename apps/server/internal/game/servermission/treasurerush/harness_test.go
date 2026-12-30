@@ -112,9 +112,11 @@ many points a field yields in all (absent: no bound).
 ================
 */
 type memoryWorld struct {
-	mu          sync.Mutex
-	chests      []monster.TreasureChestSpec
-	capacity    map[string]int
+	mu       sync.Mutex
+	chests   []monster.TreasureChestSpec
+	capacity map[string]int
+	// groundRoom is the same bound for one hunting ground of a field.
+	groundRoom  map[string]int
 	refuseSpawn bool
 	dieOnRemove map[string]bool
 	requests    []SpawnRequest
@@ -203,6 +205,17 @@ func (w *memoryWorld) CheckItem(codename string, quantity int) error {
 
 /*
 ================
+roomKey
+
+One hunting ground of a field, for memoryWorld.groundRoom.
+================
+*/
+func roomKey(field string, ground Ground) string {
+	return fmt.Sprintf("%s/%s/%d", field, ground.Codename, ground.Tile)
+}
+
+/*
+================
 memoryWorld.Search
 
 A point a hundred metres east of the last, while the field has room.
@@ -217,6 +230,12 @@ func (w *memoryWorld) Search(_ string, request SearchRequest) (Placement, bool) 
 			return Placement{}, false
 		}
 		w.capacity[request.Field] = room - 1
+	}
+	if room, bounded := w.groundRoom[roomKey(request.Field, request.Ground)]; bounded {
+		if room == 0 {
+			return Placement{}, false
+		}
+		w.groundRoom[roomKey(request.Field, request.Ground)] = room - 1
 	}
 	w.found++
 	return Placement{RegionID: 0x60a8, X: float64(1000 * w.found), Y: 20, Z: 100}, true

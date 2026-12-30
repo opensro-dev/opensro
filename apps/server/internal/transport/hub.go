@@ -816,9 +816,11 @@ func (h *Hub) admitAccountSession(account string, s *Session) {
 	}
 	h.mu.Unlock()
 	for _, victim := range evict {
+		// Signing in again while an older tab is open is ordinary play: the
+		// new session takes the seat. The metric counts them.
 		h.metrics.accountSessionEvictions.Add(1)
 		log.WithFields(log.Fields{"account": account, "old": victim.ID, "new": s.ID, "limit": h.cfg.MaxSessionsPerAccount}).
-			Warn("transport: account session limit reached, evicting its oldest session")
+			Info("transport: account session limit reached, evicting its oldest session")
 		victim.CloseWhenDrained(ByeReasonReplaced)
 	}
 }

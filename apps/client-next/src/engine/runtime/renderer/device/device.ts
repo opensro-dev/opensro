@@ -37,7 +37,12 @@ import { createPipelines, sceneStageKey, type SceneSurface } from "./pipelines";
 import { createImages } from "./images";
 import { createGeometryResources } from "./geometry";
 import { ENVIRONMENT_STAGES_OFFSET, ENVIRONMENT_UNIFORM_BYTES, frameStages, packStages } from "./environment-block";
-import { isOutOfMemoryRefusal, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
+import {
+	isOutOfMemoryRefusal,
+	newDeviceCures,
+	NO_WEBGPU_ADAPTER,
+	WEBGPU_UNAVAILABLE
+} from "@/engine/foundation/rendering/device-recovery";
 import { DEVICE_START_STAGES, type DeviceStartStage } from "@/engine/foundation/rendering/device-start";
 import type { DeviceOwner, FrameCommands, SurfaceCommands } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { createRetirement } from "./retirement";
@@ -324,7 +329,7 @@ export function createDevice(
 	// Failures past that point are the device's own and stay permanent.
 	let retryable = true;
 	if ( !navigator.gpu ) {
-		fail( "WebGPU is unavailable. Try a current browser with WebGPU support." );
+		fail( WEBGPU_UNAVAILABLE );
 	} else {
 		// Hardware first. A null result on first launch can still have a
 		// software adapter. A replacement keeps its existing retry policy.
@@ -342,7 +347,7 @@ export function createDevice(
 			}
 			if ( !adapter ) {
 				retryable = recovering;
-				throw new Error( "No WebGPU adapter. Check browser graphics acceleration and restart the browser." );
+				throw new Error( NO_WEBGPU_ADAPTER );
 			}
 			facts = gpuFacts( adapter );
 			startStage = "device";

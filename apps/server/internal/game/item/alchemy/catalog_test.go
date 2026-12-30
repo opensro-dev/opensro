@@ -15,6 +15,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 	"opensro.online/server/internal/testsupport/tier"
@@ -93,4 +94,29 @@ func TestPublishedCatalog(t *testing.T) {
 		}
 	}
 	t.Logf("dissolved %d published category/grade representatives with both entropy boundaries", len(seen))
+}
+
+/*
+================
+TestLoadCatalogFollowsTheForgottenWorldSwitch
+
+A release holds the Forgotten World's entry items whether or not the shard
+opens it. Closed, the item catalogue hides their rows and alchemy must skip
+them too, instead of refusing every recipe for a missing reference.
+================
+*/
+func TestLoadCatalogFollowsTheForgottenWorldSwitch(t *testing.T) {
+	clientdata.RequireGameDataImport(t, "temple-entry")
+	const hole = "ITEM_ETC_TELEPORT_HOLE_TOGUI_35_50_LEVEL_1"
+	dir := gamedatatest.TextdataDir(t)
+	for word, served := range map[string]bool{"off": false, "on": true} {
+		t.Setenv(monster.EnvForgottenWorldEntry, word)
+		c, err := LoadCatalog(dir, enterworld.NewTextdataItems(dir))
+		if err != nil {
+			t.Fatalf("entry %s: %v", word, err)
+		}
+		if _, ok := c.Items[hole]; ok != served {
+			t.Errorf("entry %s: the hole's row served %t", word, ok)
+		}
+	}
 }

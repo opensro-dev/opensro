@@ -4549,3 +4549,63 @@ test("a lost fresh ticket backs off, redacts the browser error and opens one tra
 	assert.equal( sockets.length, 1 );
 	assert.equal( attempts, 2 );
 });
+
+/*
+================
+expiredTicket
+
+A session whose first transport the server refuses at HELLO: an expired
+admission ticket (BYE 8, ByeReasonUnauthorized), before any WELCOME.
+================
+*/
+async function expiredTicket( t ) {
+	const sockets = socketHarness( t ), mints = [];
+	const world = createWorldSession(
+		async kind => {
+			mints.push( kind );
+			return "ticket";
+		},
+		undefined,
+		ignoreIncident
+	);
+	t.after( () => world.dispose() );
+	world.enter( "fixture", "shard", "http://localhost:9000" );
+	await settle();
+	world.step( 1 );
+	sockets[0].onopen();
+	sockets[0].receive( 5, Uint8Array.of( 8 ) );
+	world.step( 2 );
+	return { world, sockets, mints };
+}
+
+test("a fresh entry whose ticket expired before the server read it mints another and enters", async t => {
+	const { world, sockets, mints } = await expiredTicket( t );
+	assert.equal( world.status().phase, "reconnecting" );
+	world.step( 252 );
+	await settle();
+	world.step( 253 );
+	assert.equal( sockets.length, 2, "a second transport opened" );
+	sockets[1].onopen();
+	sockets[1].receive( 2, welcome() );
+	world.step( 254 );
+	await settle();
+	world.step( 255 );
+	assert.deepEqual( mints, [ "transport", "transport", "enterworld" ] );
+});
+
+test("an account put out after the WELCOME is not entered again", async t => {
+	const { world, sockets, mints } = await expiredTicket( t );
+	world.step( 252 );
+	await settle();
+	world.step( 253 );
+	sockets[1].onopen();
+	sockets[1].receive( 2, welcome() );
+	world.step( 254 );
+	sockets[1].receive( 5, Uint8Array.of( 8 ) );
+	world.step( 255 );
+	assert.equal( world.status().phase, "disconnected" );
+	world.step( 60000 );
+	await settle();
+	assert.equal( sockets.length, 2 );
+	assert.equal( mints.filter( kind => kind === "transport" ).length, 2 );
+});

@@ -32,6 +32,11 @@ const textquestEnglishColumn = 8
 // ("2nd", "Rahid5") is not one.
 var objectiveTextNumber = regexp.MustCompile(`\b(\d{1,5})\b`)
 
+// groupCaptions are the lines whose number names a group, not a count: General
+// Order 4's four guardians are one fight, and its native class counts only the
+// last of them (generalorder.go).
+var groupCaptions = map[string]bool{"SN_CON_QNO_TQ_GENERALORDER_4_01": true}
+
 /*
 ================
 objectiveCount
@@ -99,6 +104,9 @@ func TestObjectiveCountsMatchTheirShippedText(t *testing.T) {
 	}
 	checked := 0
 	for _, c := range counts {
+		if groupCaptions[c.symbol] {
+			continue
+		}
 		var printed []uint32
 		for _, match := range objectiveTextNumber.FindAllStringSubmatch(english[c.symbol], -1) {
 			n, _ := strconv.ParseUint(match[1], 10, 32)

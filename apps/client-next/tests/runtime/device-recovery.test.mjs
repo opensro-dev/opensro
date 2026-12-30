@@ -25,7 +25,14 @@ load
 async function load( file ) {
 	return import( sourceFileUrl( path.join( root, file ) ).href );
 }
-const { createDeviceRecovery, isDeviceCreationRefusal, newDeviceCures } = await load(
+const {
+	createDeviceRecovery,
+	isDeviceCreationRefusal,
+	isWebGpuMissing,
+	newDeviceCures,
+	NO_WEBGPU_ADAPTER,
+	WEBGPU_UNAVAILABLE
+} = await load(
 	"src/engine/foundation/rendering/device-recovery.ts"
 );
 test("device recovery paces eight attempts and renews after a stable minute", () => {
@@ -113,4 +120,12 @@ test("a readback rejected by a lost device is cured by a new device, like a memo
 	assert.equal( newDeviceCures( '[Texture "shadow"] is destroyed.' ), false );
 	// Firefox's words for a pipeline its failing GPU process could not build.
 	assert.equal( newDeviceCures( "GPUPipelineError: Unable to derive an implicit layout" ), true );
+});
+
+test("only a browser that offers no WebGPU counts as missing it", () => {
+	assert.equal( isWebGpuMissing( WEBGPU_UNAVAILABLE ), true );
+	assert.equal( isWebGpuMissing( new Error( NO_WEBGPU_ADAPTER ) ), true );
+	assert.equal( isWebGpuMissing( "D3D12 device removed (DXGI_ERROR_DEVICE_HUNG)" ), false );
+	assert.equal( isWebGpuMissing( "OperationError: requestDevice failed" ), false );
+	assert.equal( isWebGpuMissing( undefined ), false );
 });

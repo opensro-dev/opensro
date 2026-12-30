@@ -157,6 +157,9 @@ Authored mechanics keyed by codename. Definition resolves media-owned fields.
 ================
 */
 type QuestSpec struct {
+	// MissionSymbol is the single mission's caption where the quest's script
+	// names another line than its questcontentsdata row; empty takes the row's.
+	MissionSymbol string
 	// TimeLimitSeconds is the quest's time limit in the questdata's own
 	// unit, seconds (#5740): the timed class's limit goes into the
 	// record's counter unchanged, so QNO_WC_SMITH_1 and
@@ -595,7 +598,8 @@ type Definition struct {
 	// RefID/Level resolve from the shipped questdata row (grade A).
 	RefID uint32
 	Level uint8
-	// ContentsSymbol is the first shipped SN_CON_* symbol (grade A) -
+	// ContentsSymbol is the first shipped SN_CON_* symbol (grade A), or the
+	// script's own line (QuestSpec.MissionSymbol) -
 	// the wire SQuestContents description the client resolves through
 	// its textquest slice and %d-formats with the objective values.
 	ContentsSymbol string
@@ -732,11 +736,18 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		if len(contents.ContentsSymbols) == 0 {
 			return nil, fmt.Errorf("quest definitions: codename %s ships no SN_CON_* contents symbol - the wire contents node would be invented", spec.Codename)
 		}
+		caption := contents.ContentsSymbols[0]
+		if spec.MissionSymbol != "" {
+			if !catalog.ContentsTextShipped(spec.MissionSymbol) {
+				return nil, fmt.Errorf("quest %s mission caption %s has no shipped text", spec.Codename, spec.MissionSymbol)
+			}
+			caption = spec.MissionSymbol
+		}
 		def := &Definition{
 			QuestSpec:      spec,
 			RefID:          row.ID,
 			Level:          row.Level,
-			ContentsSymbol: contents.ContentsSymbols[0],
+			ContentsSymbol: caption,
 			GiveupWarnByte: contents.GiveupWarnByte,
 			CountryByte:    contents.CountryByte,
 			NextQuests:     contents.NextQuests,

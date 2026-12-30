@@ -26,7 +26,8 @@ asset incidents through the same owner.
 
 ===========================================================================
 */
-import type { SessionCommand } from "@/engine/contracts/session";
+import { type SessionCommand, WEBGPU_MISSING_CODE } from "@/engine/contracts/session";
+import { isWebGpuMissing } from "@/engine/foundation/rendering/device-recovery";
 
 // One asset_offline per outage window; the window's other fetch failures
 // are the same outage, never asset failures (#2559).
@@ -44,6 +45,7 @@ const ASSETS_SOURCE = "Assets";
 const UNKNOWN_FIELD = "-";
 // The incident a runtime that ended on a thrown error files (crash).
 const RUNTIME_FAILED_CODE = "runtime_failed";
+const RENDERER_FAILED_CODE = "renderer_failed";
 
 type ClientReport = Extract<SessionCommand, { kind: "client-report"; }>;
 
@@ -276,12 +278,13 @@ export function createIncidents( ports: IncidentPorts ) {
 	renderer
 
 	#2337: the on-screen renderer error is cut off, so the full error text
-	and the adapter facts are filed as an incident.
+	and the adapter facts are filed as an incident. A computer without WebGPU
+	files under its own code: nothing in the client can cure it.
 	================
 	*/
 	function renderer() {
 		const facts = ports.renderer, stack = facts.errorStack();
-		asset( "renderer_failed", {
+		asset( isWebGpuMissing( facts.error() ) ? WEBGPU_MISSING_CODE : RENDERER_FAILED_CODE, {
 			error: `${facts.error() ?? "renderer failed"} | adapter: ${adapterDescription( facts.adapterFacts() )}`,
 			transient: false,
 			attempts: 0,

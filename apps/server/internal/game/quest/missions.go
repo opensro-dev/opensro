@@ -235,6 +235,8 @@ The client publishes mission-data +8 plus one as the wire tag
 Captions are not identities: compiled EU_GENERAL_2 uses the same caption
 for two independent missions. Old port records used tag 1 for every node;
 migrate those only when the caption identifies exactly one persisted node.
+A record's only node is its mission under any caption: the caption is table
+text, and a corrected table must not cost a player the saved count.
 ================
 */
 func missionNodeIndex(nodes []enterworld.ActiveQuestContentsNode, tag uint8, description string) int {
@@ -251,6 +253,9 @@ func missionNodeIndex(nodes []enterworld.ActiveQuestContentsNode, tag uint8, des
 			}
 			found = i
 		}
+	}
+	if found == -1 && len(nodes) == 1 && nodes[0].Tag == tag {
+		return 0
 	}
 	return found
 }
@@ -299,6 +304,8 @@ func (rt *Runtime) NormalizeEntryRecords(c *enterworld.Character) error {
 			if err := normalizeMissionNodes(c, def, i); err != nil {
 				return err
 			}
+		} else {
+			c.ActiveQuests[i].Contents = recaptionedMission(def, c.ActiveQuests[i].Contents)
 		}
 		// Native gather and change-item counts are never stored: the server's
 		// gather and change-item missions count the held items each time they
@@ -313,6 +320,24 @@ func (rt *Runtime) NormalizeEntryRecords(c *enterworld.Character) error {
 		}
 	}
 	return nil
+}
+
+/*
+================
+recaptionedMission
+
+A record saved before its quest's caption was corrected shows the current
+one. The saved nodes may be shared with the live character, so a changed one
+is a copy.
+================
+*/
+func recaptionedMission(def *Definition, nodes []enterworld.ActiveQuestContentsNode) []enterworld.ActiveQuestContentsNode {
+	if len(nodes) != 1 || nodes[0].Description == def.ContentsSymbol {
+		return nodes
+	}
+	nodes = slices.Clone(nodes)
+	nodes[0].Description = def.ContentsSymbol
+	return nodes
 }
 
 /*

@@ -37,6 +37,7 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/townarea"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
@@ -246,6 +247,8 @@ rules: one refused item refuses the whole mission file at boot.
 ================
 */
 func TestTreasureRushFilesNameShippedData(t *testing.T) {
+	// The rewards name the later pets a release ships.
+	clientdata.RequireGameDataImport(t, "pets")
 	t.Setenv(progression.EnvElixirDropsOff, "on")
 	t.Setenv(progression.EnvBetaShopOnlyDegree9, "on")
 	textdata := gamedatatest.TextdataDir(t)

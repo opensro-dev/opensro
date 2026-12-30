@@ -25,6 +25,10 @@ const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30
 // scalar, and a RegExp carries lastIndex.
 const DEVICE_LOST_SOURCE =
 	"device (was|is|has been) lost|\\[device[^\\]]*\\] is lost|valid external instance reference no longer exists";
+// What the device owner says when the browser offers no WebGPU
+// (isWebGpuMissing).
+export const WEBGPU_UNAVAILABLE = "WebGPU is unavailable. Try a current browser with WebGPU support.";
+export const NO_WEBGPU_ADAPTER = "No WebGPU adapter. Check browser graphics acceleration and restart the browser.";
 // Firefox's wording for a pipeline it could not build a layout for
 // (isPipelineLayoutRefusal).
 const LAYOUT_REFUSAL_SOURCE = "unable to derive an implicit layout";
@@ -101,6 +105,19 @@ would repeat.
 */
 export function newDeviceCures( error: unknown ): boolean {
 	return isOutOfMemoryRefusal( error ) || isDeviceLostRejection( error ) || isPipelineLayoutRefusal( error );
+}
+
+/*
+================
+isWebGpuMissing
+
+Whether an error says this browser offers no WebGPU at all: no interface,
+or no adapter, hardware or software.
+================
+*/
+export function isWebGpuMissing( error: unknown ): boolean {
+	const text = String( error );
+	return text.includes( WEBGPU_UNAVAILABLE ) || text.includes( NO_WEBGPU_ADAPTER );
 }
 
 /*

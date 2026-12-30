@@ -543,6 +543,32 @@ func (r *Registry) Snapshot(divisionID, characterName string) []Effect {
 
 /*
 ================
+InstanceRunning
+
+Whether one application of a skill is still on the owner and not asked to
+stop, read in place. An aura asks this for every member each tick, right
+after that tick's writes made the owner's view stale, so asking Snapshot
+copied all the member's rows for one answer (2.1% of all the live
+GameWorld allocated, 2026-12-30).
+================
+*/
+func (r *Registry) InstanceRunning(divisionID, characterName string, skillID, token uint32) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rows := r.byOwner[r.foldedKeyLocked(divisionID, characterName)]
+	for i := range rows {
+		if rows[i].SkillID == skillID && rows[i].InstanceToken == token {
+			return !rows[i].StopRequested
+		}
+	}
+	return false
+}
+
+/*
+================
 Forget
 
 Session close: the owner's rows go with it. A linked half its owner

@@ -2280,7 +2280,8 @@
 			"MOB_GOD_TOGUI_TOGUIMAGIC_C1",
 			"MOB_GOD_TOGUI_TOGUIMAGIC_C2"
 		],
-		"KillCount": 160
+		"KillCount": 160,
+		"MissionSymbol": "SN_CON_QNO_FW_RB1_019_1"
 	},
 	{
 		"Codename": "QNO_FW_RB1_019",
@@ -2308,7 +2309,8 @@
 			"MOB_GOD_TOGUI_TOGUISTRONG_C1",
 			"MOB_GOD_TOGUI_TOGUISTRONG_C2"
 		],
-		"KillCount": 120
+		"KillCount": 120,
+		"MissionSymbol": "SN_CON_QNO_FW_RB1_018_1"
 	},
 	{
 		"Codename": "QNO_FW_RB1_020",

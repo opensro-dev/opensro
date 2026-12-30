@@ -394,6 +394,8 @@ export function createCharacterPoses(
 	evaluator and its samples instead of recreating them; an incompatible
 	predecessor parks for its own topology's next actor, and a parked
 	evaluator of model's topology is checked out before creating one.
+	A body a hidden tab retired decodes fresh under its old id, its clips in
+	another order: admission by index would skip some.
 	================
 	*/
 	function ownedPose( actor: CharacterActor, model: CharacterModel ): { state: OwnedPose; catalogChanged: boolean; } {
@@ -403,7 +405,7 @@ export function createCharacterPoses(
 			state.source = model;
 			poseReuses++;
 		}
-		if ( !state || state.model !== actor.model ) {
+		if ( !state || state.model !== actor.model || !reusablePose( state, model ) ) {
 			if ( state ) parkPose( state );
 			state = checkoutParked( model );
 			if ( state ) {

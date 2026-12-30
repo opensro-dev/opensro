@@ -376,12 +376,7 @@ instanceLive
 ================
 */
 func (rt *Runtime) instanceLive(division, name string, skillID, token uint32) bool {
-	for _, effect := range rt.effects.Snapshot(division, name) {
-		if effect.SkillID == skillID && effect.InstanceToken == token {
-			return !effect.StopRequested
-		}
-	}
-	return false
+	return rt.effects.InstanceRunning(division, name, skillID, token)
 }
 
 /*

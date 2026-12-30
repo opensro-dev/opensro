@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
@@ -212,6 +213,8 @@ free; a rock elsewhere is still a closed object.
 ================
 */
 func TestOpenRoomsOpensTheTrialArenasOnly(t *testing.T) {
+	// The arenas' regions come with the Blue Berserk quests.
+	clientdata.RequireGameDataImport(t, "cap110-quest-monsters")
 	v := NewAuthorityValidator(gamedatatest.Paths(t).WorldAuthorityDir)
 	stands := []simulation.Spawn{
 		{RegionID: 22966, X: 1043, Y: 52, Z: 1087},

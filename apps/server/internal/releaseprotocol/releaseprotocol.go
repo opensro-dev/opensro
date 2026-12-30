@@ -25,6 +25,7 @@ This package imports only the standard library, so every owner can use it.
 package releaseprotocol
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -425,6 +426,9 @@ const refusalLogInterval = time.Minute
 // header is client text, so anything past the bound is counted as other.
 const maxRefusalKinds = 8
 
+// undeclared counts the callers that sent no protocol header.
+const undeclared = "none"
+
 /*
 ================
 refusalLog
@@ -454,7 +458,7 @@ func (l *refusalLog) note(declared string, now time.Time) {
 	// breaks that could forge log text) is counted as other.
 	switch {
 	case declared == "":
-		declared = "none"
+		declared = undeclared
 	case len(declared) > 8 || strings.Trim(declared, "0123456789") != "":
 		declared = "other"
 	}
@@ -475,7 +479,13 @@ func (l *refusalLog) note(declared string, now time.Time) {
 	for value, count := range l.counts {
 		attrs = append(attrs, "declared_"+value, count)
 	}
-	slog.Warn("releaseprotocol: refused outdated clients with 426", attrs...)
+	level, message := slog.LevelWarn, "releaseprotocol: refused outdated clients with 426"
+	if len(l.counts) == 1 && l.counts[undeclared] > 0 {
+		// Every game client declares its protocol. A caller that declares
+		// none is a script reading the served protocol off the refusal.
+		level, message = slog.LevelInfo, "releaseprotocol: answered undeclared callers with 426"
+	}
+	slog.Log(context.Background(), level, message, attrs...)
 	l.counts, l.since = map[string]int{}, now
 }
 

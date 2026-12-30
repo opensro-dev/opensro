@@ -147,13 +147,17 @@ func TestSlowStoreWriterWithoutCommit(t *testing.T) {
 	}
 	start := now
 	s.mu.Lock()
+	s.mu.name("seasonal-exchange")
 	now = now.Add(lockTimingSlowCommit)
 	s.mu.Unlock()
+	if s.mu.operation != "" {
+		t.Fatal("the next writer would inherit the name")
+	}
 	s.mu.Lock()
 	now = now.Add(slowStoreThreshold + time.Millisecond)
 	s.mu.Unlock()
 	h := s.LockTiming().LongestSlowWrite
-	if h == nil || h.Door != "TestSlowStoreWriterWithoutCommit" || !h.StartedAt.Equal(start) || h.HoldMs != float64(lockTimingSlowCommit.Milliseconds()) {
+	if h == nil || h.Operation != "seasonal-exchange" || h.Door != "TestSlowStoreWriterWithoutCommit" || !h.StartedAt.Equal(start) || h.HoldMs != float64(lockTimingSlowCommit.Milliseconds()) {
 		t.Fatalf("slow writer = %+v, want the first slow hold", h)
 	}
 }

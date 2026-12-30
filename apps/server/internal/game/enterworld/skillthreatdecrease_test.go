@@ -11,6 +11,8 @@ package enterworld
 import (
 	"fmt"
 	"testing"
+
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -39,7 +41,7 @@ func TestShippedMirageTiersAreCasterThreatDecreases(t *testing.T) {
 			}
 		}
 	}
-	if tiers != 8 {
-		t.Fatalf("%d Mirage and Phantasma tiers, want 8", tiers)
+	if want := gamedatatest.Shipped(t, 8, map[string]int{gamedatatest.ImportCap110Skills: 2}); tiers != want {
+		t.Fatalf("%d Mirage and Phantasma tiers, want %d", tiers, want)
 	}
 }

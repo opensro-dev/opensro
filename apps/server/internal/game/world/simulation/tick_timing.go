@@ -49,7 +49,10 @@ type TickTiming struct {
 	peakHook, peakStep                   SlowHookTiming
 	stepOwner                            string
 	BeforeHooks, Divisions, Hooks, Total time.Duration
-	SlowHooks                            []SlowHookTiming
+	// Sessions is the part of BeforeHooks that copied the sessions. It
+	// waits at the store's read door, so a held store shows up here.
+	Sessions  time.Duration
+	SlowHooks []SlowHookTiming
 	// Divisions whose own work ran >= SlowHookThreshold; scheduled ticks run
 	// divisions in parallel shards, so the phase alone cannot name them.
 	SlowDivisions []SlowHookTiming
@@ -215,6 +218,7 @@ type tickClock struct {
 	divisionsMu   sync.Mutex
 	slowDivisions []SlowHookTiming
 	commit        TickCommitStats
+	sessions      time.Duration
 }
 
 /*
@@ -227,6 +231,7 @@ func (c *tickClock) begin(now time.Time) {
 	c.peakHook, c.peakStep = SlowHookTiming{}, SlowHookTiming{}
 	c.stepOwner = ""
 	c.inDivisions, c.inHooks = false, false
+	c.sessions = 0
 	c.commit = TickCommitStats{}
 	c.slow = c.slow[:0]
 	c.divisionsMu.Lock()
@@ -318,6 +323,7 @@ func (c *tickClock) timing(end time.Time) TickTiming {
 	timing := TickTiming{
 		peakHook: c.peakHook, peakStep: c.peakStep, stepOwner: c.stepOwner,
 		BeforeHooks: divisionsStart.Sub(c.start),
+		Sessions:    c.sessions,
 		Divisions:   hooksStart.Sub(divisionsStart),
 		Hooks:       end.Sub(hooksStart),
 		Total:       end.Sub(c.start),

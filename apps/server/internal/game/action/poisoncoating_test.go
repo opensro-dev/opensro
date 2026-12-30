@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -48,8 +49,8 @@ func TestPoisonCoatingCatalog(t *testing.T) {
 			}
 		}
 	}
-	if coatings != 8 || passives != 5 {
-		t.Fatalf("catalog coatings=%d duration passives=%d", coatings, passives)
+	if want := gamedatatest.Shipped(t, 8, map[string]int{gamedatatest.ImportCap110Skills: 1}); coatings != want || passives != 5 {
+		t.Fatalf("catalog coatings=%d duration passives=%d, want %d and 5", coatings, passives, want)
 	}
 }
 

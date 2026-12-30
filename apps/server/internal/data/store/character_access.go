@@ -9,6 +9,7 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
@@ -144,6 +145,27 @@ func (s *Store) ReadCharacters(divisionID string, fn func(characters []*domain.C
 	out := make([]*domain.Character, len(live))
 	copy(out, live)
 	fn(out)
+}
+
+/*
+================
+ReadCharacterGroups
+
+ReadCharacters for a walk that does work on every record: fn gets the
+division's records in groups of size, each under its own hold of the
+read lock. One hold over the whole roster keeps every writer waiting,
+and behind a waiting writer every other reader, the tick included.
+
+Records may change between two groups, so fn's results fit together only
+as closely as the walk is short. fn follows ReadCharacters' rules.
+================
+*/
+func (s *Store) ReadCharacterGroups(divisionID string, size int, fn func(group []*domain.Character)) {
+	var roster []*domain.Character
+	s.ReadCharacters(divisionID, func(characters []*domain.Character) { roster = characters })
+	for group := range slices.Chunk(roster, size) {
+		s.ReadState(func() { fn(group) })
+	}
 }
 
 // CharactersForDivision returns the division's live records (same
@@ -351,6 +373,7 @@ mutateCharacterLocked
 ================
 */
 func (s *Store) mutateCharacterLocked(c *domain.Character, label string, fn func(), deferred bool) {
+	s.mu.name(label)
 	s.beginDoorLocked(c)
 	if fn != nil {
 		fn()
@@ -384,6 +407,7 @@ updateCharacterLocked
 ================
 */
 func (s *Store) updateCharacterLocked(c *domain.Character, label string, update func() bool, deferred bool) bool {
+	s.mu.name(label)
 	if c == nil || update == nil {
 		return false
 	}
@@ -438,6 +462,7 @@ mutateCharactersLocked
 ================
 */
 func (s *Store) mutateCharactersLocked(cs []*domain.Character, label string, fn func(), deferred bool) {
+	s.mu.name(label)
 	s.beginDoorLocked(cs...)
 	if fn != nil {
 		fn()
@@ -465,6 +490,7 @@ updateCharactersLocked
 ================
 */
 func (s *Store) updateCharactersLocked(cs []*domain.Character, label string, update func() bool, deferred bool) bool {
+	s.mu.name(label)
 	if len(cs) == 0 || update == nil {
 		return false
 	}

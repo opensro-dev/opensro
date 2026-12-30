@@ -173,6 +173,11 @@ test("asset failures file once per episode, beside the once-per-code client repo
 		assert.equal( typeof report.body.phase, "string", "the incident carries the session phase" );
 		assert.ok( report.body.phase.length > 0 );
 	}
+	// A browser without WebGPU is the player's computer, not our software.
+	session.command( { ...asset, code: "webgpu_missing" } );
+	session.step();
+	await settle();
+	assert.equal( defined( reports.find( r => r.body.code === "webgpu_missing" ) ).body.category, "expected" );
 	// A runtime fault still reports once per code beside them.
 	const fault = {
 		kind: "client-report",

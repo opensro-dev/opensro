@@ -81,7 +81,7 @@ func (rt *Runtime) queueObjectAction(division string, c *enterworld.Character, p
 	if !casting && wire.ClassifyTargetActionLane(payload) != wire.TargetActionSkill {
 		return OpResult{}, false
 	}
-	snapshot := rt.characterSnapshot(division, c)
+	snapshot := rt.characterSnapshotCast(division, c)
 	readyAtMs := rt.graceReadyAtMs(snapshot, payload)
 	if !casting && readyAtMs == 0 {
 		return OpResult{}, false

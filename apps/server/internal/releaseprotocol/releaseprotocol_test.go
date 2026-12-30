@@ -8,10 +8,13 @@ releaseprotocol_test.go - one protocol, refused otherwise
 package releaseprotocol
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -514,5 +517,32 @@ func TestALaterOldestRefusesTheOlderTabs(t *testing.T) {
 	}
 	if code := through(Oldest-5, Oldest-1); code != http.StatusUpgradeRequired {
 		t.Fatalf("an oldest below Oldest admitted retired protocol %d (%d)", Oldest-1, code)
+	}
+}
+
+/*
+================
+TestUndeclaredCallersAreNoWarning
+
+A window that held only callers without the header is a script reading the
+served protocol; one outdated client in it makes the summary a warning.
+================
+*/
+func TestUndeclaredCallersAreNoWarning(t *testing.T) {
+	start := time.Unix(1000, 0)
+	for _, row := range []struct {
+		declared string
+		want     string
+	}{{"", "level=INFO"}, {"19", "level=WARN"}} {
+		var out bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+		var l refusalLog
+		l.note("", start)
+		l.note(row.declared, start.Add(refusalLogInterval))
+		slog.SetDefault(previous)
+		if !strings.Contains(out.String(), row.want) {
+			t.Fatalf("declared %q logged %q, want %s", row.declared, out.String(), row.want)
+		}
 	}
 }

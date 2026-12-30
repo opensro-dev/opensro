@@ -222,40 +222,108 @@ Runtime.planExchangeGifts
 
 Rolls up to wanted gifts and plans them as one change, run inside the
 caller's door. The first gift keeps the sibling's test against the bag as
-it stands; each later one is planned with its tokens removed. It returns
-the answer line, the planned rows and frames of the last gift that fit,
-and how many fit. cards is how many Gacha Cards the gifts may still give:
-the last of them ends the click, and with none the card leaves the roll.
+it stands; the change itself removes the tokens. It returns the answer
+line, the planned rows and frames, and how many gifts they hold. cards is
+how many Gacha Cards the gifts may still give (rollExchangeGifts).
+
+The whole click is planned at once. Planning after every gift copied the
+bag once per gift while the store's write lock was held: a click of 679
+Jewel Boxes stopped the live world for 1,052 ms (2026-12-30).
 ================
 */
 func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32, cards int) (string, []enterworld.InventoryRow, []wire.Frame, uint32, error) {
-	var rows []enterworld.InventoryRow
-	var frames []wire.Frame
-	var grant []inventory.Item
-	female := enterworld.ResolveCharacterGenderIndex(character) == enterworld.GenderFemale
-	gifts := uint32(0)
-	for gifts < wanted {
-		gift, rollErr := rt.rollExchangeGift(giftsWithinCards(ex.gifts(), cards))
-		if rollErr != nil {
-			return "", nil, nil, 0, rollErr
+	rolled, err := rt.rollExchangeGifts(ex, character, wanted, cards)
+	if err != nil {
+		return "", nil, nil, 0, err
+	}
+	if len(rolled) == 0 {
+		return ex.talk.bagFull, nil, nil, 0, nil
+	}
+	gifts := rt.fittingGifts(ex, character, rolled)
+	if gifts == 0 {
+		return ex.talk.bagFull, nil, nil, 0, nil
+	}
+	rows, frames, err := rt.planQuestInventoryItems(character, ex.spend(gifts), exchangeGrant(rolled[:gifts]))
+	if err != nil {
+		// The bag has the room (fittingGifts), so this is a fault to log and not a full bag.
+		return "", nil, nil, 0, err
+	}
+	return ex.talk.granted, rows, frames, uint32(gifts), nil
+}
+
+/*
+================
+seasonalExchange.spend
+
+The tokens a number of gifts costs, as the bag plan takes them.
+================
+*/
+func (ex *seasonalExchange) spend(gifts int) []inventory.ItemAmount {
+	if gifts == 0 {
+		return nil
+	}
+	return []inventory.ItemAmount{{Codename: ex.token, Count: uint32(gifts) * ex.perGift}}
+}
+
+/*
+================
+Runtime.fittingGifts
+
+How many of the rolled gifts fit, stopping at the first that does not,
+as handing them over one by one does. The first has to fit beside the
+tokens.
+
+Between two emptied token stacks the free room only shrinks, so with the
+tokens of the gifts so far gone the reach is found by halving. Then the
+next gift is asked with its own tokens gone too, as they may empty a
+stack. With room for everything the first question answers it all.
+================
+*/
+func (rt *Runtime) fittingGifts(ex *seasonalExchange, character *enterworld.Character, rolled []inventory.Item) int {
+	fits := func(spent, count int) bool {
+		return rt.questItemsFit(character, ex.spend(spent), exchangeGrant(rolled[:count]))
+	}
+	gifts := 0
+	for gifts < len(rolled) {
+		reach := largestFit(gifts, len(rolled), func(count int) bool { return fits(gifts, count) })
+		if reach == 0 {
+			return 0
 		}
-		item, itemErr := rt.exchangeGiftItem(gift, female)
-		if itemErr != nil {
-			return "", nil, nil, 0, itemErr
+		if reach > gifts {
+			gifts = reach
+			continue
 		}
-		next := addExchangeGrant(grant, item)
-		if gifts == 0 {
-			if _, _, planErr := rt.planQuestInventoryItems(character, nil, next); planErr != nil {
-				break
-			}
+		if !fits(gifts+1, gifts+1) {
+			return gifts
 		}
-		consume := []inventory.ItemAmount{{Codename: ex.token, Count: (gifts + 1) * ex.perGift}}
-		planned, plannedFrames, planErr := rt.planQuestInventoryItems(character, consume, next)
-		if planErr != nil {
-			break
-		}
-		rows, frames, grant = planned, plannedFrames, next
 		gifts++
+	}
+	return gifts
+}
+
+/*
+================
+Runtime.rollExchangeGifts
+
+The gifts of one click in roll order, before the bag is asked. The last
+card the account may still have today ends the click, and with none left
+the card is not in the roll at all.
+================
+*/
+func (rt *Runtime) rollExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32, cards int) ([]inventory.Item, error) {
+	pool := giftsWithinCards(ex.gifts(), cards)
+	female := enterworld.ResolveCharacterGenderIndex(character) == enterworld.GenderFemale
+	rolled := make([]inventory.Item, 0, wanted)
+	for range wanted {
+		gift, err := rt.rollExchangeGift(pool)
+		if err != nil {
+			return nil, err
+		}
+		item, err := rt.exchangeGiftItem(gift, female)
+		if err != nil {
+			return nil, err
+		}
+		rolled = append(rolled, item)
 		if gift.Codename != gacha.CardCodename {
 			continue
 		}
@@ -263,10 +331,30 @@ func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld
 			break
 		}
 	}
-	if gifts == 0 {
-		return ex.talk.bagFull, nil, nil, 0, nil
+	return rolled, nil
+}
+
+/*
+================
+largestFit
+
+The largest count from known to all that fits, where known already does
+and a count that does not fit is never followed by one that does.
+================
+*/
+func largestFit(known, all int, fits func(count int) bool) int {
+	if fits(all) {
+		return all
 	}
-	return ex.talk.granted, rows, frames, gifts, nil
+	for all-known > 1 {
+		middle := known + (all-known)/2
+		if fits(middle) {
+			known = middle
+			continue
+		}
+		all = middle
+	}
+	return known
 }
 
 /*
@@ -303,24 +391,30 @@ func (rt *Runtime) exchangeGiftItem(gift progression.HalloweenGift, female bool)
 
 /*
 ================
-addExchangeGrant
+exchangeGrant
 
-One more gift on a copy of the grant list, the same plain codename merged
-so the plan fills one stack rather than opening a row per gift. A gift
-with magic options is its own row.
+The rolled gifts as one grant list, the same plain codename merged so the
+plan fills one stack rather than opening a row per gift. A gift with magic
+options is its own row, and so is what a full item count cannot hold.
 ================
 */
-func addExchangeGrant(grant []inventory.Item, item inventory.Item) []inventory.Item {
-	next := append([]inventory.Item(nil), grant...)
-	if len(item.MagicOptions) == 0 {
-		for i := range next {
-			if next[i].Codename == item.Codename && len(next[i].MagicOptions) == 0 {
-				next[i].Quantity += item.Quantity
-				return next
-			}
+func exchangeGrant(rolled []inventory.Item) []inventory.Item {
+	grant := make([]inventory.Item, 0, len(rolled))
+	merged := make(map[string]int, len(rolled))
+	for _, item := range rolled {
+		if len(item.MagicOptions) != 0 {
+			grant = append(grant, item)
+			continue
 		}
+		at, known := merged[item.Codename]
+		if known && uint32(grant[at].Quantity)+uint32(item.Quantity) <= math.MaxUint16 {
+			grant[at].Quantity += item.Quantity
+			continue
+		}
+		merged[item.Codename] = len(grant)
+		grant = append(grant, item)
 	}
-	return append(next, item)
+	return grant
 }
 
 /*

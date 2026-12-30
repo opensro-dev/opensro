@@ -15,6 +15,7 @@ restores the text lines it replaced.
 ==========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import json
 import os
 import pk2_fixture
 import tempfile
@@ -29,6 +30,7 @@ from test_nasrun_import import archive_bytes, utf16
 
 CODES = tuple(quest.code for quest in quest_tables.QUESTS)
 GENERAL = "QNO_TQ_GENERALORDER_4"
+COMPLETIONS = json.loads(quest_tables.COMPLETIONS.read_text(encoding="utf-8"))
 HEAD_TITLE = "SRO_GGW_MENU_TQ_GENERAL_MSG"
 HEAD_ENGLISH = "The General's Order"
 
@@ -169,6 +171,26 @@ class TombQuestTablesTest(unittest.TestCase):
 		variant["questdata.txt"].append(quest("QNO_CH_SMITH_2", 291))
 		with self.assertRaises(ValueError):
 			quest_tables.quest_rows(later, variant, CODES)
+
+	# ================
+	# test_a_completed_line_stays_native
+	#
+	# The later client's third General's Order hunts 100 Tomb Snake Masters
+	# where v1.150 and the server ask for 200 Sarin Yeom: a blank row the
+	# completion catalog translates keeps its line, and one whose Korean the
+	# catalog does not know takes the later row.
+	# ================
+	def test_a_completed_line_stays_native(self):
+		key = "SN_CON_QNO_TQ_GENERALORDER_3_02"
+		later = [[text_row(key, "Hunt 100 Tomb Snake Master's (%d)")]]
+		native = text_row(key, "")
+		native[quest_tables.TEXT_KOREAN_COLUMN] = COMPLETIONS[key]["source"]
+		raw = table("\t".join(native), "")
+		self.assertEqual(quest_tables.merge_text(raw, later, (key,)), (raw, [], {}))
+		changed = table("\t".join(text_row(key, "")), "")
+		merged, appended, replaced = quest_tables.merge_text(changed, later, (key,))
+		self.assertEqual((appended, list(replaced)), ([], [key]))
+		self.assertIn("Tomb Snake Master", merged.decode("utf-16"))
 
 	# ================
 	# test_text_symbols

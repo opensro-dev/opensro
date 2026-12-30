@@ -206,6 +206,26 @@ func RequireGameDataImport(t testing.TB, name string) {
 
 /*
 ==================
+GameDataImports
+
+The content imports the tree was built with, empty for a native one. A tree
+whose manifest predates the record stops the test as in
+RequireNativeGameData.
+==================
+*/
+func GameDataImports(t testing.TB) []string {
+	t.Helper()
+	RequireGameData(t)
+	imports, err := checkedImports()
+	if err == nil && len(imports) > 0 {
+		return slices.Clone(imports)
+	}
+	RequireNativeGameData(t)
+	return nil
+}
+
+/*
+==================
 requireImport
 
 The shared body: want "" asks for a native tree.

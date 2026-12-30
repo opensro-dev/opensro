@@ -32,6 +32,10 @@ const RESUME_GRACE_MS = 30000;
 // errors are the world session's timeout, and a failed mint.
 export const WORLD_TIMEOUT_ERROR = "World connection timed out";
 const MINT_NETWORK_CODE = "MINT_NETWORK";
+// The server refused the HELLO's ticket (ByeReasonUnauthorized). A ticket
+// lives a minute; a hidden tab's throttled timers, or a WebTransport attempt
+// that hangs before its fallback, can outlast it.
+const TICKET_REFUSED = "server_bye_8";
 const ADMISSION_FAILED_ERROR = "Admission request failed";
 const ENTRY_RETRY_ERRORS = [
 	TRANSPORT_CLOSED_ERROR,
@@ -74,6 +78,8 @@ export interface RetryState {
 	// A resume token from the last WELCOME is held.
 	readonly resumable: boolean;
 	readonly entryAttempt: boolean;
+	// The server's WELCOME arrived on this transport.
+	readonly welcomed: boolean;
 	readonly attempt: number;
 	readonly now: number;
 	readonly reconnectSince: number;
@@ -152,7 +158,7 @@ stalled; the resume replaces stale prediction with server state.
 */
 export function shouldRetry( state: RetryState ): boolean {
 	if ( state.definitive ) return false;
-	if ( !resumeRetries( state ) && !entryRetries( state ) ) return false;
+	if ( !resumeRetries( state ) && !entryRetries( state ) && !ticketRetries( state ) ) return false;
 	return state.attempt === 0 || state.now - state.reconnectSince < RESUME_GRACE_MS;
 }
 
@@ -173,6 +179,21 @@ entryRetries
 */
 function entryRetries( state: RetryState ): boolean {
 	return state.entryAttempt && !state.hasWorld && ENTRY_RETRY_ERRORS.includes( state.error );
+}
+
+/*
+================
+ticketRetries
+
+A ticket refused before the WELCOME had expired on the way: every attempt
+mints a new one, and the mint itself refuses an account that may not enter
+(Authentication required, no retry). After the WELCOME the same goodbye
+means the account was put out, and ends the session.
+================
+*/
+function ticketRetries( state: RetryState ): boolean {
+	if ( state.welcomed || state.closeCode !== TICKET_REFUSED ) return false;
+	return state.hasWorld ? state.resumable : state.entryAttempt;
 }
 
 /*

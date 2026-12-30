@@ -324,7 +324,7 @@ func (rt *Runtime) advanceMonsterAbnormals(nowMs int64) []simulation.DivisionFra
 	// is a division snapshot (membership, poses, parties), and building
 	// it per monster was the abnormal pass's largest allocation (#2029).
 	rosters := make(map[string]*rewardRoster)
-	for _, candidate := range rt.Monsters.AbnormalCandidates() {
+	for _, candidate := range rt.Monsters.AbnormalCandidates(nowMs) {
 		out = append(out, rt.advanceMonsterAbnormalInPass(candidate.DivisionID, candidate.Gid, nowMs, rosters)...)
 	}
 	return out

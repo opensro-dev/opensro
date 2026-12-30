@@ -182,14 +182,19 @@ type MonsterAbnormalCandidate struct {
 	Gid        uint32
 }
 
-// AbnormalCandidates lists monsters whose blocks need the retail server's
-// abnormal tick this tick.
 /*
 ================
 AbnormalCandidates
+
+The monsters whose blocks the retail server's abnormal tick changes at
+now. Between two pulses a living monster's block has nothing due (the
+player pass asks the same, abnormal.Block.UpdateDue), and planning those
+ticks anyway copied the block of every afflicted monster each tick: 5.6%
+of all the live GameWorld allocated (2026-12-30). A block without a mask
+is listed, so that the update can take it away.
 ================
 */
-func (s *MonsterState) AbnormalCandidates() []MonsterAbnormalCandidate {
+func (s *MonsterState) AbnormalCandidates(now int64) []MonsterAbnormalCandidate {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []MonsterAbnormalCandidate
@@ -199,6 +204,9 @@ func (s *MonsterState) AbnormalCandidates() []MonsterAbnormalCandidate {
 			instance, ok := state.instances.lookup(gid)
 			if !ok || instance.Abnormal == nil {
 				delete(state.abnormalActive, gid)
+				continue
+			}
+			if instance.CurrentHP > 0 && instance.Abnormal.Mask != 0 && !instance.Abnormal.UpdateDue(now) {
 				continue
 			}
 			out = append(out, MonsterAbnormalCandidate{division, gid})

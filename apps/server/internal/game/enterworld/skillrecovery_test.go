@@ -11,6 +11,8 @@ package enterworld
 import (
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -169,8 +171,10 @@ func TestPartyRecoveryRowsAreAdmittedByCompleteProgram(t *testing.T) {
 		}
 	}
 	// 8 + 4 + 8 + 1 + 4 heal tiers, 5 + 1 resurrection tiers.
-	if heals != 25 || resus != 6 {
-		t.Fatalf("party heals %d, party resurrections %d", heals, resus)
+	wantHeals := gamedatatest.Shipped(t, 25, map[string]int{gamedatatest.ImportCap110Skills: 5})
+	wantResus := gamedatatest.Shipped(t, 6, map[string]int{gamedatatest.ImportCap110Skills: 1})
+	if heals != wantHeals || resus != wantResus {
+		t.Fatalf("party heals %d, party resurrections %d, want %d and %d", heals, resus, wantHeals, wantResus)
 	}
 
 	group, _ := source.SkillByCodename("SKILL_EU_CLERIC_HEALA_GROUP_A_01")
@@ -297,8 +301,8 @@ func TestHealOverTimeRowsAreAdmittedByCompleteProgram(t *testing.T) {
 		}
 	}
 	// 14 + 1 Bard tiers, 11 + 2 Cleric tiers.
-	if count != 28 {
-		t.Fatalf("heals over time %d", count)
+	if want := gamedatatest.Shipped(t, 28, map[string]int{gamedatatest.ImportCap110Skills: 6}); count != want {
+		t.Fatalf("heals over time %d, want %d", count, want)
 	}
 
 	cycle, _ := source.SkillByCodename("SKILL_EU_BARD_RECOVERA_MPHEAL_A_01")

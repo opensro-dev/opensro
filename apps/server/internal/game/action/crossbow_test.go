@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 const (
@@ -92,8 +93,8 @@ func TestCrossbowAuthoredFamily(t *testing.T) {
 			t.Errorf("%s: %s", row.Codename, row.OffenseRefusal)
 		}
 	}
-	if roots != 72 {
-		t.Fatalf("catalog has %d roots, want 72", roots)
+	if want := gamedatatest.Shipped(t, 72, map[string]int{gamedatatest.ImportCap110Skills: 10}); roots != want {
+		t.Fatalf("catalog has %d roots, want %d", roots, want)
 	}
 	for _, variant := range []string{"POWER_A", "POWER_B", "FAST_A", "FAST_B", "RANGE_A", "RANGE_B", "KNOCK_A", "KNOCK_B"} {
 		t.Run(variant, func(t *testing.T) {

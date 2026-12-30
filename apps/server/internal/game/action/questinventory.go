@@ -12,6 +12,7 @@ against a detached bag copy before any character row or wire frame commits.
 package action
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
@@ -254,31 +255,20 @@ func (rt *Runtime) planInventoryItemsGrant(
 	grant []inventory.Item,
 	silent map[uint8]bool,
 ) ([]enterworld.InventoryRow, []wire.Frame, error) {
-	for _, item := range grant {
-		if item.Quantity == 0 || rt.deps.ItemReferences() == nil {
-			return nil, nil, fmt.Errorf("invalid quest grant %s", item.Codename)
+	if err := rt.placeGrantedItems(inv, grant); err != nil {
+		var fault *inventory.Fault
+		if errors.As(err, &fault) && fault.Code == wire.ErrCodeStorageFull {
+			// B-11: log the bag state behind a full-bag grant
+			// refusal so a repeat separates "genuinely full"
+			// from a client that lost earlier grant answers.
+			// Info, not a warning (#2441): the player's own
+			// full bag is a normal outcome, not a fault.
+			log.WithField("character", c.Name).
+				WithField("occupied", inv.Len()).
+				WithField("capacity", inventory.BagEnd(c)).
+				Info("quest inventory: grant refused, bag full")
 		}
-		if wire.IsGoldHeap(item.TypeFlags) {
-			return nil, nil, fmt.Errorf("ground-only item %s cannot enter an inventory", item.Codename)
-		}
-		for item.Quantity > 0 {
-			result, fault := inv.GrantStack(item, rt.maxStackFor(item.TypeFlags, item.Codename))
-			if fault != nil {
-				if fault.Code == wire.ErrCodeStorageFull {
-					// B-11: log the bag state behind a full-bag grant
-					// refusal so a repeat separates "genuinely full"
-					// from a client that lost earlier grant answers.
-					// Info, not a warning (#2441): the player's own
-					// full bag is a normal outcome, not a fault.
-					log.WithField("character", c.Name).
-						WithField("occupied", inv.Len()).
-						WithField("capacity", inventory.BagEnd(c)).
-						Info("quest inventory: grant refused, bag full")
-				}
-				return nil, nil, fmt.Errorf("quest reward inventory: %w", fault)
-			}
-			item.Quantity = result.GroundRemainder
-		}
+		return nil, nil, err
 	}
 	after := inv.Items()
 	frames := []wire.Frame{rt.commerceReferences(after, before)}
@@ -303,6 +293,46 @@ func (rt *Runtime) planInventoryItemsGrant(
 		}
 	}
 	return alchemyRows(c.MissionInventory, before, after), frames, nil
+}
+
+/*
+================
+placeGrantedItems
+
+Puts prepared items into a detached bag, stack by stack. An error leaves
+inv part filled: its caller drops it.
+================
+*/
+func (rt *Runtime) placeGrantedItems(inv *inventory.Inventory, grant []inventory.Item) error {
+	for _, item := range grant {
+		if item.Quantity == 0 || rt.deps.ItemReferences() == nil {
+			return fmt.Errorf("invalid quest grant %s", item.Codename)
+		}
+		if wire.IsGoldHeap(item.TypeFlags) {
+			return fmt.Errorf("ground-only item %s cannot enter an inventory", item.Codename)
+		}
+		for item.Quantity > 0 {
+			result, fault := inv.GrantStack(item, rt.maxStackFor(item.TypeFlags, item.Codename))
+			if fault != nil {
+				return fmt.Errorf("quest reward inventory: %w", fault)
+			}
+			item.Quantity = result.GroundRemainder
+		}
+	}
+	return nil
+}
+
+/*
+================
+questItemsFit
+
+Whether planQuestInventoryItems would find the tokens and the room, asked
+without building the rows and frames of an answer nobody keeps.
+================
+*/
+func (rt *Runtime) questItemsFit(c *enterworld.Character, consume []inventory.ItemAmount, grant []inventory.Item) bool {
+	_, inv, err := planQuestConsumption(c, consume)
+	return err == nil && rt.placeGrantedItems(inv, grant) == nil
 }
 
 /*
