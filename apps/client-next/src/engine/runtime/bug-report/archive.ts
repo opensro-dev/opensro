@@ -107,6 +107,7 @@ const SHARED_GAMEPLAY_FIELDS = [
 	"cosHeld",
 	"avatarInventory",
 	"jobGear",
+	"jobGearOff",
 	"equipmentSlotCount",
 	"inventorySlotCount",
 	"itemCooldowns",

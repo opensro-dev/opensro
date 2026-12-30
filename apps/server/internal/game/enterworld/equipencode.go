@@ -49,7 +49,8 @@ jobGearRows
 
 The worn job gear as the entry names it (port-only, SRO_JOB_EQUIPMENT,
 #4575): empty but present while the switch is on, absent while it is off and
-nothing is worn. The client shows its job page by the field's presence.
+nothing is worn. The client shows its job page by the field's presence;
+jobGearOff beside it says that a piece only comes off.
 ================
 */
 func jobGearRows(deps *Deps, character *Character) []EquipItemRow {

@@ -379,6 +379,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		GameWorldData:           DefaultGameWorldDataRows(),
 		AvatarItems:             avatarItems,
 		JobGear:                 jobGearRows(deps, character),
+		JobGearOff:              !deps.JobGear && len(character.WornJobGear()) > 0,
 		EquipItems:              equipItems,
 		LocalPlayerEntry:        &entry,
 		ChatPermissions:         ChatPermissions{},

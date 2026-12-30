@@ -79,10 +79,12 @@ export function wornItem( id: string, game: Game ): InventoryItem | undefined {
 isWearable
 
 Whether an item goes to the avatar or the job page instead of the equipment.
+Job gear does without the server's gear too: wear refuses it then, and it is
+never used.
 ================
 */
-export function isWearable( item: InventoryItem, game: Game ): boolean {
-	return isAvatarItem( item.typeFlags, item.codename ) || !!game?.jobGear && jobGearPiece( item.typeFlags ) !== null;
+export function isWearable( item: InventoryItem ): boolean {
+	return isAvatarItem( item.typeFlags, item.codename ) || jobGearPiece( item.typeFlags ) !== null;
 }
 
 /*
@@ -153,13 +155,14 @@ job gear changes places with the one it replaces.
 */
 export function wear( slot: number, game: Game, on?: string ): WornAction | null {
 	const item = slot >= FIRST_BAG_SLOT ? game?.inventory.find( row => row.slot === slot ) : undefined;
-	if ( !game || !item || game.inventoryPending || !isWearable( item, game ) ) return null;
+	if ( !game || !item || game.inventoryPending || !isWearable( item ) ) return null;
 	if ( isAvatarItem( item.typeFlags, item.codename ) ) {
 		return on?.startsWith( AVATAR_CONTROL ) === false ? null : wearAvatar( item, game );
 	}
 	if ( on?.startsWith( AVATAR_CONTROL ) ) return null;
+	if ( !game.jobGear || game.jobGearOff ) return { kind: "refuse", text: "UIIT_PORT_JOB_GEAR_OFF" };
 	const asked = on?.startsWith( JOB_GEAR_CONTROL ) ? Number( on.slice( JOB_GEAR_CONTROL.length ) ) : undefined;
-	const destination = jobGearSlot( item.typeFlags, game.jobGear ?? [], asked );
+	const destination = jobGearSlot( item.typeFlags, game.jobGear, asked );
 	if ( destination === null ) return null;
 	return { kind: "send", command: { kind: "job-gear-move", on: true, source: slot, destination } };
 }

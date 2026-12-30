@@ -1570,6 +1570,8 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (SRO_JOB_EQUIPMENT, #4575): the worn job gear by its slots;
 	// absent on a server without it, and then the window has no page for it.
 	readonly jobGear?: readonly InventoryItem[];
+	// The server's switch is off: what is worn only comes off.
+	readonly jobGearOff?: boolean;
 	readonly inventory: readonly InventoryItem[];
 	readonly inventoryPending: boolean;
 	// What the Item Mall waits for: inventoryPending without an item use.
