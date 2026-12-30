@@ -127,7 +127,7 @@ func (rt *Runtime) dropRefused(ref *enterworld.ItemRef, chosen loot.DropItem) bo
 	// Port-only, not native, beta balance (owner 2026-10-13): every monster
 	// drop path ends here, so with elixir drops off an elixir pick drops
 	// nothing; the blacksmith sells them (progression/elixirdrops.go).
-	if rt.ElixirDrops.Excludes(ref.TypeIDs) {
+	if rt.ElixirDrops.Excludes(ref.Codename, ref.TypeIDs) {
 		return true
 	}
 	// Port-only, not native, beta balance (owner 2026-10-14): alchemy

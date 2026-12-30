@@ -668,7 +668,8 @@ references `monster/treasure_chest.go`, their settlement
 `SRO_SERVER_MISSIONS` (no Styria Clash, Christmas or other switch).
 
 - **Waves.** `waves` waves `waveIntervalMinutes` apart, the first at
-  once, in an event of `durationMinutes`. Each wave places
+  once, in an event of `durationMinutes` (five waves, ten minutes apart,
+  in the shipped files' hour). Each wave places
   `chests.<rarity>.perWave` Bronze, Silver and Golden chests (14 / 5 / 1
   nominally) at random points of one region, drawn from `regions`
   without repeat until every region has had a wave (never the same
@@ -816,11 +817,11 @@ references `monster/treasure_chest.go`, their settlement
 Reward tables live in each chest's `loot` block of the operator file.
 The development file's tables hold Vigor recovery grains, Instant and
 Reverse Return Scrolls, party Monster Summon Scrolls and, from Silver up,
-Pandora's Boxes; the Golden chest adds the Devil's Spirit magicstone at
-a low weight. Silver and Golden also hold the two premium pools and the
-Gacha Card (owner, 2026-12-22), one of each at weights 5 / 5 / 2
-against about 300 for the other rewards,
-Golden giving two of the model drawn:
+Pandora's Boxes. Silver and Golden hold Sabakun's jewel (weights 30 and
+60) and Golden the Devil's Spirit magicstone (60). Silver and Golden
+also hold the two premium pools and the Gacha Card (owner, 2026-12-22),
+one of each at weights 5 / 5 / 2 against 330 and 375 for the other
+rewards, Golden giving two of the model drawn:
 
 - `premiumMounts`: Draco, Ostrich, Beetle, Fierce Tiger, Wild Boar,
   Unicorn (item mall rides; Rudolph and Pegasus stay Christmas rewards,
@@ -828,18 +829,20 @@ Golden giving two of the model drawn:
 - `premiumTransports`: Behemoth, Buffalo, Dark Lizard, Five Horned
   Rhinoceros, White Elephant, Indian ox.
 
-On the shipped Silver chest (two draws, total weight 312) each pool comes
-out in 3.6 % of chests and the card in 1.4 %; on the Golden chest (three
-draws, weight 291) 6.3 % and 2.5 %. Over the five waves (75 Silver, 25
-Golden) that is about 5.8 mounts, 5.8 transports and 2.4 cards per rush
-if every chest is broken. For instance:
+On the shipped Silver chest (two draws, total weight 342) the jewel
+comes out in 18 % of chests, each pool in 3.3 % and the card in 1.3 %;
+on the Golden chest (three draws, weight 387) the jewel and the
+magicstone in 45 % each, a pool in 4.5 % and the card in 1.8 %. Over the
+five waves (75 Silver, 25 Golden) that is about 25 jewels, 11
+magicstones, 4.7 mounts, 4.7 transports and 1.9 cards per rush if every
+chest is broken. For instance:
 
 ```json
 "golden": {
 	"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
 	"loot": [
 		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 75 },
-		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 24 },
+		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 60 },
 		{ "pool": "premiumMounts", "quantity": 2, "weight": 5 }
 	]
 }
