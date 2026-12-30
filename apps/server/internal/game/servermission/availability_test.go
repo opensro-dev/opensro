@@ -6,7 +6,9 @@ availability_test.go - mission kinds switched off on the shard
 MissionAvailability: an unavailable kind's missions are left out of the
 draw, refused by /mission start, and an active one is failed quietly at
 the boot that finds its kind switched off (the F5 path). With nothing
-available the engine waits without saving or announcing.
+available the engine waits without saving or announcing. An unavailable
+event kind (EventAvailability) is never drawn and does not outlive a
+restart.
 
 ===========================================================================
 */
@@ -259,5 +261,124 @@ func TestRestartUnavailableReachedTargetSucceeds(t *testing.T) {
 	}
 	if len(state.Events) != 1 {
 		t.Fatalf("events = %+v, want the one the success unlocked", state.Events)
+	}
+}
+
+// kindGatedEvent is a test event kind that can be switched off.
+const kindGatedEvent = "test-gated-event"
+
+// gatedEventConfig holds the test event (e1) and a gated one (e2).
+const gatedEventConfig = `{
+	"missions": [{"id": "m1", "kind": "test-counter", "name": "Counter", "target": 3}],
+	"events": [
+		{"id": "e1", "kind": "test-timer", "name": "Timer", "params": {"durationSeconds": 60}},
+		{"id": "e2", "kind": "test-gated-event", "name": "Gated", "params": {"durationSeconds": 3600}}
+	]
+}`
+
+// gatedEventOnlyConfig holds the gated event alone.
+const gatedEventOnlyConfig = `{
+	"missions": [{"id": "m1", "kind": "test-counter", "name": "Counter", "target": 3}],
+	"events": [{"id": "e2", "kind": "test-gated-event", "name": "Gated", "params": {"durationSeconds": 3600}}]
+}`
+
+/*
+================
+gatedTimer
+
+The test timer with a switch; it would go on after a restart.
+================
+*/
+type gatedTimer struct {
+	testTimer
+	on *bool
+}
+
+func (g gatedTimer) Available() bool { return *g.on }
+
+func (g gatedTimer) Resume(*EventRun) bool { return true }
+
+/*
+================
+gatedEventHarness
+================
+*/
+func gatedEventHarness(t *testing.T, config string, on *bool) *harness {
+	t.Helper()
+	h := &harness{t: t, store: newMemoryStore(), config: config}
+	h.adjust = func(handlers Handlers) {
+		handlers.Events[kindGatedEvent] = gatedTimer{on: on}
+	}
+	h.open()
+	return h
+}
+
+/*
+================
+TestUnavailableEventNotDrawn
+
+The mission begins while the kind is on. Switched off across a restart,
+its event is not drawn from the snapshot that still lists it, over more
+cycles than the round holds; on, both events come up.
+================
+*/
+func TestUnavailableEventNotDrawn(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		before := true
+		h := gatedEventHarness(t, gatedEventConfig, &before)
+		h.tick(t0)
+		before = on
+		h.open()
+		seen := map[string]bool{}
+		now := t0
+		for cycle := 0; cycle < 4; cycle++ {
+			h.tick(now + 1000)
+			if reply, ok := h.gm(now+2000, "complete"); !ok {
+				t.Fatalf("complete: %s", reply)
+			}
+			events := h.state().Events
+			seen[events[len(events)-1].Definition] = true
+			h.gm(now+3000, "skipcooldown")
+			now += 10_000
+		}
+		if !seen["e1"] || seen["e2"] != on {
+			t.Fatalf("on=%v: drawn %v", on, seen)
+		}
+	}
+}
+
+/*
+================
+TestRestartCancelsUnavailableEvent
+
+A scheduled and a running event of a kind switched off across the
+restart are both cancelled; left on, both are kept.
+================
+*/
+func TestRestartCancelsUnavailableEvent(t *testing.T) {
+	const second = int64(1000)
+	for _, running := range []bool{false, true} {
+		for _, stays := range []bool{false, true} {
+			on := true
+			h := gatedEventHarness(t, gatedEventOnlyConfig, &on)
+			h.tick(t0)
+			h.gm(t0+second, "complete")
+			now := t0 + 2*second
+			if running {
+				now = h.state().Events[0].StartAtMs
+			}
+			h.tick(now)
+			before := h.state().Events[0].Status
+			if (before == domain.ServerEventRunning) != running {
+				t.Fatalf("running=%v: before the restart %s", running, before)
+			}
+			on = stays
+			h.open()
+			h.tick(now + second)
+			after := h.state().Events[0].Status
+			if stays && after != before || !stays && after != domain.ServerEventCancelled {
+				t.Fatalf("running=%v stays=%v: %s -> %s", running, stays, before, after)
+			}
+		}
 	}
 }

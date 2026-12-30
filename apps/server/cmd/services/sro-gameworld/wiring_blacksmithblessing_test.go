@@ -118,3 +118,20 @@ func TestServerMissionsBlessingLocalTestFile(t *testing.T) {
 		t.Fatalf("local overlap Blessing = %+v", strong)
 	}
 }
+
+/*
+================
+TestBlessingFollowsItsSwitch
+
+Off unless the shard turns it on.
+================
+*/
+func TestBlessingFollowsItsSwitch(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "off": false, "on": true} {
+		t.Setenv(blacksmithblessing.EnvBlessing, value)
+		handler, ok := serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()).Events[blacksmithblessing.Kind].(servermission.EventAvailability)
+		if !ok || handler.Available() != want {
+			t.Fatalf("%q: available = %v (%v), want %v", value, !want, ok, want)
+		}
+	}
+}

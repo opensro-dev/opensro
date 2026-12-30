@@ -84,6 +84,12 @@ server runs. An unavailable kind's missions:
   day reset, or the engine waits. Events already unlocked keep their
   own restart rules.
 
+An event kind may implement the same method (`EventAvailability`). An
+unavailable kind's events are left out of the draw, also when the
+mission began before the switch changed, and one that was scheduled or
+running is cancelled at the boot. A file needs another available event,
+or a success unlocks nothing and logs why.
+
 The engine knows no gameplay: the kind says whether it can run.
 
 ## Adding a mission or event kind
@@ -1049,6 +1055,9 @@ inside the trade's own door (owner decisions, 2026-12-13).
 
 ## Blacksmith's Blessing (`blacksmith-blessing`)
 
+`SRO_BLACKSMITH_BLESSING`, off by default and off in the live profile: only
+with it on is the event drawn (Availability, above).
+
 A reward event (owner decisions 2026-12-14): while an instance runs,
 every equipment reinforcement in its division gets
 `bonusPercentagePoints` added to its success chance, and (owner
@@ -1139,7 +1148,7 @@ level=info msg="servermission: Blacksmith's Blessing window ended (reinforcement
 
 (`byPlus`: attempts/successes/failures/destroyed/Immortal/Proof Stone.)
 
-**Local test**: `config/servermissions/servermissions.blessing-local-test.json`
+**Local test** (with `SRO_BLACKSMITH_BLESSING=on`): `config/servermissions/servermissions.blessing-local-test.json`
 (a one-target `test-counter` mission, one-minute preparation and
 cooldown, a 3 minute +3 Blessing with reminders at 2 and 1 minute, and a
 disabled 1 minute +5 one with no preparation: enable it, `/mission

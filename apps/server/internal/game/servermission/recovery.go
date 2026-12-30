@@ -18,6 +18,8 @@ opens (owner decisions of 2026-12-11):
     stays consumed and the mission's cooldown keeps its deadline. A kind
     that lost nothing with the process (EventResumer) goes on instead,
     to the end it already had.
+  - An event whose kind is switched off (EventAvailability) is cancelled,
+    running or scheduled.
   - An event whose start passed while the server was down is cancelled
     the same way (spec §1).
   - F8: a reminder whose time passed is skipped, never sent late.
@@ -53,6 +55,10 @@ func (s *step) recover() {
 	s.applyOutbox()
 	for i := range s.state.Events {
 		event := &s.state.Events[i]
+		if !event.Terminal() && !s.e.deps.Handlers.eventAvailable(event.Kind) {
+			s.cancel(event, CancelRestart, nil)
+			continue
+		}
 		switch event.Status {
 		case domain.ServerEventRunning:
 			s.recoverRunning(event)
