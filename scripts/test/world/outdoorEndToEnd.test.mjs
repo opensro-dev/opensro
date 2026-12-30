@@ -740,7 +740,9 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	}
 	const entries = [ ...chosen, objectBearing ];
 	const sectorCount = entries.length;
-	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-e2e-" ) );
+	// Not a run scratch name ("sro-<words>-"): the builder drops the reads
+	// below such a folder from its records, so its own check fails (#7161).
+	const root = await mkdtemp( path.join( os.tmpdir(), "outdoor-e2e-" ) );
 	const report = [];
 	t.after( () => removeFixture( root ) );
 	const fixture = await buildFixture( root, entries );
