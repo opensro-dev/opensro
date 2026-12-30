@@ -6,7 +6,7 @@ minimap-hud.ts - draw the minimap and its markers
 ===========================================================================
 */
 import { createMinimapMotion } from "./minimap-motion";
-import type { UiRect, UiQuad } from "@/engine/contracts/ui";
+import type { UiControl, UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { imageFace, imageUrlStem, isNativeImageUrl, nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -65,6 +65,8 @@ const COMPACT_MAP_GAP = 4;
 const PLAYER_MARKER_OFFSET = 8;
 // Character marker size.
 const PLAYER_MARKER_SIZE = 16;
+// How wide the zoom out button is for a finger, as the touch layout's tools.
+const COMPACT_TOUCH_SIZE = 40;
 // Index of the blocks length in a [quads, controls, blocks] draw mark.
 const MARK_BLOCKS = 2;
 
@@ -90,6 +92,31 @@ const LATER_MARKERS = [
 	"unique"
 ] as const;
 const MINIMAP_MARKER_STEM = "interface/minimap/mm_sign_";
+
+/*
+================
+widenTouch
+
+Port-only, the touch layout: the dial's buttons are 14 to 24 pixels on a
+phone, too small for a finger. The whole dial above the zoom buttons opens
+the world map, and the strip with the zoom buttons is shared between them.
+Only the pointer area grows; the buttons draw where they were.
+================
+*/
+function widenTouch( controls: UiControl[], first: number, corner: UiRect, zoomIn: UiRect, zoomOut: UiRect ): void {
+	const [left, top, width] = corner, strip = zoomIn[1];
+	const height = zoomOut[1] + zoomOut[RECT_HEIGHT] - strip;
+	const split = (zoomIn[0] + zoomOut[0] + zoomOut[RECT_WIDTH]) / HALF_DIVISOR;
+	const areas: Record<string, UiRect> = {
+		"toggle-window:Map": [ left, top, width, strip - top ],
+		"minimap-in": [ split, strip, left + width - split, height ],
+		"minimap-out": [ split - COMPACT_TOUCH_SIZE, strip, COMPACT_TOUCH_SIZE, height ]
+	};
+	for ( let i = first; i < controls.length; i++ ) {
+		const hitRect = areas[controls[i]!.id];
+		if ( hitRect ) controls[i] = { ...controls[i]!, hitRect };
+	}
+}
 
 /*
 ================
@@ -487,6 +514,9 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		authoredButton( drawFrame, nodes.GDR_MINIMAP_ZOOMOUT!, mx, my, "minimap-out", "Zoom out" );
 		authoredButton( drawFrame, nodes.GDR_MINIMAP_BTN_TOG_MAP!, mx, my, "toggle-window:Map", "Map" );
 		if ( compact ) {
+			const zoomIn = authoredRect( nodes.GDR_MINIMAP_ZOOMIN!, mx, my );
+			const zoomOut = authoredRect( nodes.GDR_MINIMAP_ZOOMOUT!, mx, my );
+			widenTouch( controls, mapMark[1], hudCorner, zoomIn, zoomOut );
 			fitUiGroup(
 				quads,
 				controls,
