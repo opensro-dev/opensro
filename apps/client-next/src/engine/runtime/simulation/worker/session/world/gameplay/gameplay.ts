@@ -424,6 +424,7 @@ import { createSkillPressQueue, decidePress } from "@/engine/foundation/gameplay
 import { combatAdmissionRadius, combatStopPoint, refBodyRadius } from "@/engine/foundation/gameplay/combat-spacing";
 import {
 	BODY_BERSERK,
+	decideReplacement,
 	equippedWeaponKind,
 	NO_AMMUNITION,
 	pressAdmission
@@ -1286,8 +1287,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 	function pressAdmitted(
 		metadata: SkillMetadata | undefined,
 		local: EntityState | undefined,
-		mpInFlight = 0,
-		instant = false
+		press: "ordinary" | "instant" | { readonly queuedMp: number; } = "ordinary"
 	): boolean {
 		if ( !metadata || !local ) return false;
 		// TargetActionSkill refuses every mounted press and consumes a seated
@@ -1297,7 +1297,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 		const admission = pressAdmission( {
 			// Instant coatings take the server's separate activity lane; the
 			// server, not the ordinary press predictor, owns their replacement.
-			admit: instant && metadata.admit ? { ...metadata.admit, replace: undefined } : metadata.admit,
+			admit: press === "instant" && metadata.admit ? { ...metadata.admit, replace: undefined } : metadata.admit,
 			needsFooting: metadata.needsFooting,
 			mpCost: skillMpCost( metadata, potionFacts.maxMp )
 		}, {
@@ -1306,7 +1306,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			maxHp: potionFacts.maxHp,
 			// MP the server has spent but no vital has shown yet counts as
 			// spent (#4745): the queued cast starts after the blocking one.
-			mp: potionFacts.mp - mpInFlight,
+			mp: potionFacts.mp - (typeof press === "object" ? press.queuedMp : 0),
 			maxMp: potionFacts.maxMp,
 			body: local.appearanceState?.[2] ?? 0,
 			mounted: !!local.mountedOn,
@@ -1317,7 +1317,9 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			effects: combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map( effect =>
 				catalog.find( row => row.id === effect.skill )?.admit?.replace
 			),
-			casting: combat.state().casts.some( cast => cast.caster === localGid && cast.cancelledAtMs === undefined )
+			// Only a confirmed queue has checked the closing casts below.
+			casting: typeof press !== "object" &&
+				combat.state().casts.some( cast => cast.caster === localGid && cast.cancelledAtMs === undefined )
 		} );
 		return admission.kind === "admit";
 	}
@@ -1602,7 +1604,10 @@ the queued cast's own check runs against what remains.
 			local.movementMode === MOVEMENT_SEATED || local.appearanceState?.[0] === 2
 		) return;
 		const rate = local.animationRate && local.animationRate < 1 ? local.animationRate : 1;
-		let blockingEnd = -Infinity, hasBlocking = false, unseenMp = 0;
+		const metadata = catalog.find( row => row.id === queued.skill );
+		if ( !metadata?.actionMs || metadata.groundTarget ) return;
+		const replace = metadata.admit?.replace;
+		let hasBlocking = false, unseenMp = 0;
 		for ( const c of combat.state().casts ) {
 			if ( c.caster !== localGid || c.cancelledAtMs !== undefined ) continue;
 			const row = catalog.find( entry => entry.id === c.skill );
@@ -1612,17 +1617,18 @@ the queued cast's own check runs against what remains.
 			) return;
 			const effectiveActionMs = row.actionMs / rate;
 			if ( c.receivedAtMs + effectiveActionMs <= queued.sinceMs ) continue;
-			const serverEnd = c.receivedAtMs - oneWay + effectiveActionMs;
-			if ( serverEnd > blockingEnd ) blockingEnd = serverEnd;
+			if ( now < c.receivedAtMs - oneWay + effectiveActionMs ) return;
+			// A closing cast can still add an effect before the queued press.
+			// Check it independently of effects already present. Unknown or
+			// conflicting states still wait for the server (#4745).
+			if ( replace && decideReplacement( replace, [ row.admit?.replace ] ).kind !== "admit" ) return;
 			hasBlocking = true;
 			// The blocking cast's MP left the server's pool at its start; a
 			// vital carrying MP since then already shows the spend (#4745).
 			if ( c.receivedAtMs > mpObservedAtMs ) unseenMp += skillMpCost( row, potionFacts.maxMp );
 		}
-		if ( !hasBlocking || now < blockingEnd ) return;
-		const metadata = catalog.find( row => row.id === queued.skill );
-		if ( !metadata?.actionMs || metadata.groundTarget ) return;
-		if ( !pressAdmitted( metadata, local, unseenMp ) ) return;
+		if ( !hasBlocking ) return;
+		if ( !pressAdmitted( metadata, local, { queuedMp: unseenMp } ) ) return;
 		if ( skillCooldown( combat.state().skillCooldowns, metadata, now ) ) return;
 		if ( metadata.targetRequired && queued.target === undefined ) return;
 		const target = queued.target !== undefined ? readEntity( queued.target ) : undefined;
@@ -9469,7 +9475,7 @@ Try each usable coating once per initiation and never swap the attacking gear.
 			if ( !row || !isMacroWeaponCoating( row ) || !castableSkill( skill ) || row.haltsWalk !== false ) continue;
 			if ( stationary && macroHuntChainingImbue( row ) ) continue;
 			if ( skillCooldown( state.skillCooldowns, row, now ) ) continue;
-			if ( !pressAdmitted( row, local, 0, true ) ) continue;
+			if ( !pressAdmitted( row, local, "instant" ) ) continue;
 			// This instant activity does not own movement or the ordinary
 			// skill-press acknowledgement. Retry if transport cannot send it.
 			try {

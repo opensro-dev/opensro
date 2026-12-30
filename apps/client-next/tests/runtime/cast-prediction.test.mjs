@@ -618,6 +618,46 @@ function createQueuedChainGame( {
 	return { game, actor, mob, entities, sent, spellA, spellB };
 }
 
+// The local GameWorld catalogue's Guard of Ice (93) and Fire Protection
+// (133). Both publish replacement descriptors even with no effect active.
+test("queued self buffs check the closing buff's states instead of waiting for its animation (#4745)", () => {
+	const ice = { category: 3, group: 240, rank: 1, states: 2 };
+	const fire = { category: 3, group: 280, rank: 1, states: 3 };
+	for (
+		const [label, replace, enabled, expected] of /** @type {const} */ ([
+			[ "independent buffs", ice, true, true ],
+			[ "option off", ice, false, false ],
+			[ "shared state", { ...ice, states: fire.states }, true, false ],
+			[ "unknown outcome", { ...ice, undecided: true }, true, false ],
+			[ "missing descriptor", undefined, true, false ]
+		])
+	) {
+		const spellA = queuedChainSkillRef( 93, {
+			targetRequired: false,
+			actionMs: 3000,
+			admit: { weaponKinds: [ 255, 255 ], replace }
+		} );
+		const spellB = queuedChainSkillRef( 133, {
+			targetRequired: false,
+			actionMs: 3000,
+			admit: { weaponKinds: [ 255, 255 ], replace: fire }
+		} );
+		const { game, actor } = createQueuedChainGame( { spellA, spellB, predictedQueuedCast: enabled } );
+		game.command( { kind: "skill", skillId: spellA.id }, 0, undefined, actor );
+		game.receive( { opcode: 0xb245, payload: buildCastOpenPayload( spellA.id, actor.gid, 101, 0 ) }, 200 );
+		game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 200 );
+		game.command( { kind: "skill", skillId: spellB.id }, 800, undefined, actor );
+		game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1000 );
+		game.step( 3099, actor );
+		assert.equal( game.take()?.castPrediction, undefined, label );
+		game.step( 3100, actor );
+		assert.equal( game.take()?.castPrediction?.skill, expected ? spellB.id : undefined, label );
+		game.receive( { opcode: 0xb245, payload: buildCastOpenPayload( spellB.id, actor.gid, 102, 0 ) }, 3200 );
+		assert.equal( game.take()?.predictionOutcomes?.queuedAdopted, Number( expected ), label );
+		game.dispose();
+	}
+});
+
 test("queued press predicts Spell B one one-way latency early at 200 ms RTT and B245 adopts it", () => {
 	const { game, actor, mob, spellA, spellB } = createQueuedChainGame();
 	// Cast Spell A at t=0; 200 ms later (oneWay = 100 ms), B245 + B2CD [1, 1] arrive.
