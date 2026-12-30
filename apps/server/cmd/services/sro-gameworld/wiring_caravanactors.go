@@ -196,6 +196,9 @@ func caravanJob(role caravanai.AgentRole) uint8 {
 /*
 ================
 caravanPlayer
+
+Where a player stands and how it fares, for the agents that follow or hunt
+it. Nothing here reads a plain bag row, so the copy leaves them out.
 ================
 */
 func (game *gameplayPlane) caravanPlayer(division, name string) (caravanai.PlayerPosition, bool) {
@@ -208,7 +211,7 @@ func (game *gameplayPlane) caravanPlayer(division, name string) (caravanai.Playe
 		return caravanai.PlayerPosition{}, false
 	}
 	var snapshot *enterworld.Character
-	game.deps.Read(division, func() { snapshot = c.Snapshot() })
+	game.deps.Read(division, func() { snapshot = c.SnapshotCast() })
 	if domain.CharacterWorldInstance(snapshot) != domain.DefaultWorldInstance {
 		return caravanai.PlayerPosition{}, false
 	}

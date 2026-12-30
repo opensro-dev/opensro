@@ -9,8 +9,6 @@ register.go - the party lane: rosters, invitations, member vitals
 package party
 
 import (
-	"strings"
-
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -297,80 +295,6 @@ func (r *Runtime) sessionIdentity(s *transport.Session, opcode uint16) (*enterwo
 
 /*
 ==================
-findCharacterByGid
-
-findCharacterByGid resolves an invite target's world gid back onto the
-division character record: the 0x70D5/0x751A char-refs are the SAME
-100000+ID band enterworld.ObjectIDForCharacter latches at enter-world
-(there is no second id space to translate through).
-==================
-*/
-func findCharacterByGid(deps Dependencies, divisionID string, gid uint32) *enterworld.Character {
-	for _, candidate := range deps.CharactersForDivision(divisionID) {
-		if candidate != nil && enterworld.ObjectIDForCharacter(candidate) == gid {
-			return characterSnapshot(deps, divisionID, candidate)
-		}
-	}
-	if gid > domain.PlayerGIDBase {
-		if lookup, ok := deps.(domain.CharacterLookup); ok {
-			if candidate := lookup.CharacterByID(divisionID, int64(gid-domain.PlayerGIDBase)); candidate != nil && enterworld.ObjectIDForCharacter(candidate) == gid {
-				return characterSnapshot(deps, divisionID, candidate)
-			}
-		}
-	}
-	return nil
-}
-
-/*
-==================
-findCharacterByName
-
-findCharacterByName resolves a division character record by name,
-case-insensitively (registry member names come from the store, but
-the fold stays defensive like the community lane's). The name index folds
-the same way and answers first: the member update pass asks for every
-member of every party each second, and walked every stored character for
-each (#4587).
-==================
-*/
-func findCharacterByName(deps Dependencies, divisionID, name string) *enterworld.Character {
-	if lookup, ok := deps.(domain.CharacterLookup); ok {
-		return characterSnapshot(deps, divisionID, lookup.CharacterByName(divisionID, name))
-	}
-	for _, candidate := range deps.CharactersForDivision(divisionID) {
-		if candidate != nil && strings.EqualFold(candidate.Name, name) {
-			return characterSnapshot(deps, divisionID, candidate)
-		}
-	}
-	return nil
-}
-
-/*
-==================
-characterSnapshot
-
-characterSnapshot copies mutable character state while the authority read
-door is held. Party state is session-scoped, but its roster projections and
-eligibility decisions still must not retain live store records.
-==================
-*/
-func characterSnapshot(
-	deps Dependencies,
-	divisionID string,
-	character *enterworld.Character,
-) *enterworld.Character {
-	if deps == nil || character == nil {
-		return nil
-	}
-	var snapshot *enterworld.Character
-	deps.Read(divisionID, func() {
-		snapshot = character.Snapshot()
-	})
-	return snapshot
-}
-
-/*
-==================
 memberRowFor
 
 memberRowFor composes one masked wire row from the live character
@@ -436,7 +360,7 @@ whose record vanished mid-flight degrades to the bare id+name row.
 func (r *Runtime) rosterRows(divisionID string, snapshot Snapshot) []MemberRow {
 	rows := make([]MemberRow, 0, len(snapshot.Members))
 	for _, member := range snapshot.Members {
-		character := findCharacterByName(r.deps, divisionID, member.Name)
+		character := findMemberByName(r.deps, divisionID, member.Name)
 		if character == nil {
 			rows = append(rows, MemberRow{MemberID: member.MemberID, Name: member.Name, Level: 1})
 			continue
