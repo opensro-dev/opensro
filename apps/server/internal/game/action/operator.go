@@ -85,6 +85,9 @@ func (rt *Runtime) OperatorCharacter(division, name string) (map[string]any, err
 	if c.AvatarInventory != nil {
 		facts["avatar"] = c.AvatarInventory.Rows
 	}
+	if gear := c.WornJobGear(); len(gear) != 0 {
+		facts["jobGear"] = gear
+	}
 	if models, ok := rt.deps.(interface {
 		CharacterModelRef(*domain.Character) uint32
 	}); ok {

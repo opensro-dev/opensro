@@ -68,6 +68,7 @@ func AppendUniqueRows(dst []InventoryRow, c *Character) []InventoryRow {
 	if c.AvatarInventory != nil {
 		dst = appendUniqueOf(dst, c.AvatarInventory.Rows)
 	}
+	dst = appendUniqueOf(dst, c.WornJobGear())
 	c.VisitCompanions(func(pet *CharacterCOS) bool {
 		if pet.Container != nil {
 			dst = appendUniqueOf(dst, pet.Container.Rows)

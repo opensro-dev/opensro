@@ -471,6 +471,10 @@ type Character struct {
 	// later-native v1.696, schema 107); character_recipes.go owns them. Nil
 	// until the first; behind a pointer so the record shell grows one word.
 	LearnedRecipes *LearnedRecipes `json:"learnedRecipes,omitempty"`
+	// JobGear are the worn pieces of the hunters' and thieves' gear
+	// (port-only, later-native v1.696, schema 108); character_jobgear.go owns
+	// them. Behind a pointer so the record shell grows one word.
+	JobGear *JobGear `json:"jobGear,omitempty"`
 
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its

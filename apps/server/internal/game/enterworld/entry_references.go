@@ -93,11 +93,9 @@ func sceneRefItemSnapshot(deps *Deps, divisionID string, character *Character, g
 			// and an unseeded refObjId desyncs the stream (client 78C830
 			// L182-183) - the row's family word must be the real itemdata
 			// avatar-band word ((typeFlags & 0x780) == 0x680).
-			for _, row := range character.AvatarInventory.Rows {
-				flags := row.TypeFlags
-				collector.add(row.Codename, &flags)
-			}
+			collector.addRows(character.AvatarInventory.Rows)
 		}
+		collector.addRows(character.WornJobGear())
 	}
 	if deps.SceneItemReferences && deps.BrowserReferences != nil {
 		for _, name := range ground {
@@ -192,6 +190,19 @@ newRefItemCollector
 */
 func newRefItemCollector(deps *Deps) *refItemCollector {
 	return &refItemCollector{deps: deps, rows: []RefItemRow{}, known: map[uint32]bool{}}
+}
+
+/*
+================
+refItemCollector.addRows
+
+The itemdata rows of worn pieces, each with its persisted type word.
+================
+*/
+func (c *refItemCollector) addRows(rows []InventoryRow) {
+	for i := range rows {
+		c.add(rows[i].Codename, &rows[i].TypeFlags)
+	}
 }
 
 /*

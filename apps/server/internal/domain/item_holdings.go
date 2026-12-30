@@ -7,7 +7,7 @@ Port-only, not native: the item ledger (store/item_ledger.go) keeps no
 call in gameplay code. It reads a character's holdings at each door and
 records the difference, as the gold ledger reads the balance. A holding
 is a count per item codename across every container the character owns:
-the bag and equipment rows, the avatar rows, and every companion's
+the bag and equipment rows, the avatar rows, the worn job gear, and every companion's
 container (pet bag, transport cargo).
 
 Items carry no stable serial (InventoryRow.RecordID is optional), so the
@@ -81,6 +81,7 @@ func AppendItemRowCounts(dst []ItemCount, c *Character) []ItemCount {
 	if c.AvatarInventory != nil {
 		dst = appendItemRows(dst, c.AvatarInventory.Rows)
 	}
+	dst = appendItemRows(dst, c.WornJobGear())
 	c.VisitCompanions(func(pet *CharacterCOS) bool {
 		if pet.Container != nil {
 			dst = appendItemRows(dst, pet.Container.Rows)

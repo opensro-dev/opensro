@@ -23,6 +23,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/jobgear"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/transport"
 )
@@ -266,6 +267,9 @@ func (rt *Runtime) commitCraftPiece(character *enterworld.Character, craft craft
 		if out, err = rt.Alchemy.CraftPiece(before, craft.recipe, craft.stacks, inventory.BagEnd(character), rt.AlchemyRoll); err != nil {
 			return false
 		}
+		if err = rt.rollCraftedGear(out); err != nil {
+			return false
+		}
 		// The client may never have been told of a result.
 		frames = append(rt.itemReferenceFrames(changedItems(out.Items, before)), alchemy.CraftPieceFrames(before, out)...)
 		character.MissionInventory = alchemyRows(character.MissionInventory, before, out.Items)
@@ -279,6 +283,31 @@ func (rt *Runtime) commitCraftPiece(character *enterworld.Character, craft craft
 		return craftFailure(alchemy.OpCraftResult, err), false
 	}
 	return frames, true
+}
+
+/*
+================
+Runtime.rollCraftedGear
+
+A new piece of job gear gets white stats as a dropped weapon or armour does.
+INFERENCE: the later client shows a range for them; its server is not
+available.
+================
+*/
+func (rt *Runtime) rollCraftedGear(out alchemy.CraftOutcome) error {
+	for i := range out.Items {
+		item := &out.Items[i]
+		if _, gear := jobgear.Of(item.TypeFlags); !gear || !slices.Contains(out.Made, item.Slot) {
+			continue
+		}
+		ref, _ := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
+		variance, _, ok := rt.rollDroppedEquipmentVariance(ref)
+		if !ok {
+			return errors.New("no white stats for " + item.Codename)
+		}
+		item.VarianceBits = variance
+	}
+	return nil
 }
 
 /*

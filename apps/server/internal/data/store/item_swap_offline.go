@@ -406,6 +406,9 @@ func (s *Store) swapItemsOfflineLocked(division string, scope swapScope, swap It
 				return nil, err
 			}
 		}
+		if err := swapRows(name, "job gear", next.WornJobGear(), swap, &out); err != nil {
+			return nil, err
+		}
 		// Dormant records sit in their summoner rows, which swapRows walks
 		// above (and in storage below). An active record seated in its row
 		// is that row's record: it follows the row's swap and is not
@@ -537,6 +540,7 @@ func (s *Store) swapItemsOfflineLocked(division string, scope swapScope, swap It
 	for c, next := range characters {
 		c.MissionInventory = next.MissionInventory
 		c.AvatarInventory = next.AvatarInventory
+		c.JobGear = next.JobGear
 		c.ActiveCOS = next.ActiveCOS
 		c.Mercenaries = next.Mercenaries
 	}

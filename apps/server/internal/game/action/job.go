@@ -216,7 +216,7 @@ func (rt *Runtime) HandleJobWithdraw(division string, c *enterworld.Character, p
 	result := jobRefusal(opJobWithdrawResponse, jobErrWearing)
 	now := rt.Now().UnixMilli()
 	rt.deps.Update(c, "job-withdraw", func() bool {
-		if c.DeletePending || rt.jobDressed(c) || rt.jobDressPending(division, c.Name) {
+		if c.DeletePending || rt.jobDressed(c) || rt.jobDressPending(division, c.Name) || len(c.WornJobGear()) != 0 {
 			return false
 		}
 		rejoin := int64(0)

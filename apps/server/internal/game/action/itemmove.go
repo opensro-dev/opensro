@@ -84,6 +84,9 @@ func (rt *Runtime) HandleItemMove(
 	case wire.MoveTypeAvatarToPlayer, wire.MoveTypePlayerToAvatar:
 		return rt.applyAvatarTransfer(divisionID, character, request)
 
+	case wire.MoveTypePlayerToJobGear, wire.MoveTypeJobGearToPlayer:
+		return rt.applyJobGearTransfer(divisionID, character, request)
+
 	case wire.MoveTypeCosPickup, wire.MoveTypeCosDrop:
 		result := rt.applyCosGround(divisionID, character, request)
 		rt.registerCaravanForMove(divisionID, character, request.MovementType)

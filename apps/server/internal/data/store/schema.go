@@ -348,7 +348,9 @@ func isVersionMismatch(err error) bool {
 // Version 107 adds the optional top-level learnedRecipes (domain.Character
 // LearnedRecipes, later-native, SRO_CRAFTING, #4575). Additive for the same
 // reasons.
-const CurrentVersion = 107
+// Version 108 adds the optional top-level jobGear (domain.Character JobGear,
+// later-native, SRO_JOB_EQUIPMENT, #4575). Additive for the same reasons.
+const CurrentVersion = 108
 
 /*
 ================
@@ -467,7 +469,8 @@ var storeSteps = map[int]storeStep{
 	104: {false, "optional skill of a filled item socket (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-101 read window", 20, 20},
 	105: {true, "optional top-level heldRewards (match rewards that wait for bag room, port-only)", 20, 20},
 	106: {true, "optional top-level dailyEarned (the day's match reward counts, port-only)", 20, 20},
-	107: {true, "optional top-level learnedRecipes (crafting recipes an NPC taught, later-native, SRO_CRAFTING, #4575)", 5, 20},
+	107: {true, "optional top-level learnedRecipes (crafting recipes an NPC taught, later-native, SRO_CRAFTING, #4575)", 20, 20},
+	108: {true, "optional top-level jobGear (the job gear a character wears, later-native, SRO_JOB_EQUIPMENT, #4575)", 5, 20},
 }
 
 /*

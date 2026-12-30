@@ -32,6 +32,7 @@ import (
 	"opensro.online/server/internal/game/gmcommand"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/honorfeed"
+	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/macro"
@@ -292,6 +293,7 @@ func newGameplayPlane(
 		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
 	}
 	items.NasrunSocket = nasrun.Enabled(os.Getenv(nasrun.Env))
+	items.JobGear = alchemy.BoxEnabled(os.Getenv(alchemy.EnvJobEquipment))
 	items.NasrunUniqueRewards = nasrun.UniqueDropsEnabled(os.Getenv)
 	items.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
 	items.TombBoxes = tombbox.Enabled(os.Getenv(tombbox.Env))

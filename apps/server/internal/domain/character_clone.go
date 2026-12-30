@@ -226,9 +226,11 @@ type cloneRows int
 const (
 	// rowsAll detaches every mission and avatar row.
 	rowsAll cloneRows = iota
-	// rowsEquipment keeps the equipment rows and no avatar inventory.
+	// rowsEquipment keeps the equipment rows and no avatar inventory or
+	// worn job gear.
 	rowsEquipment
-	// rowsCombat keeps the equipment rows and the whole avatar inventory.
+	// rowsCombat keeps the equipment rows, the whole avatar inventory and
+	// the worn job gear.
 	rowsCombat
 	// rowsCast keeps the combat rows and every companion-carrying bag row.
 	rowsCast
@@ -341,8 +343,9 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.LearnedRecipes = stagedChild(source.LearnedRecipes, previousChild.LearnedRecipes, cloneLearnedRecipes)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
-		clone.AvatarInventory = nil
+		clone.AvatarInventory, clone.JobGear = nil, nil
 	} else {
+		clone.JobGear = stagedJobGear(source, &previousChild)
 		clone.AvatarInventory = stagedAvatarInventory(source.AvatarInventory, previousChild.AvatarInventory)
 	}
 	clone.Masteries = stagedChild(source.Masteries, previousChild.Masteries, cloneSlice)

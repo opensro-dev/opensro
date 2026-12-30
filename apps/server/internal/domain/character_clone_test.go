@@ -623,6 +623,7 @@ func clonePopulatedCharacter() *Character {
 		HeldRewards:             &HeldRewards{{Source: "styria", Items: []HeldRewardItem{{Codename: "ITEM_MALL_GACHA_CARD", Count: 1}}}},
 		DailyEarned:             &DailyEarned{DayMs: 1, Counts: map[string]int{"styria-win-items": 1}},
 		LearnedRecipes:          &LearnedRecipes{1},
+		JobGear:                 &JobGear{row()},
 		TimedSkillJobs:          []TimedSkillJob{{SkillID: 1}},
 		Masteries:               []CharacterMastery{{ID: 1}},
 		Skills:                  []uint32{1},

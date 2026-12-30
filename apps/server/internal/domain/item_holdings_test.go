@@ -38,6 +38,7 @@ func holdingsFixture() *Character {
 			{Slot: 15, Codename: "ITEM_COS_P_RABBIT_SCROLL", Summon: pet},
 		},
 		AvatarInventory: &AvatarInventory{Rows: []InventoryRow{{Slot: 0, Codename: "ITEM_AVATAR_HAT", StackCount: 1}}},
+		JobGear:         &JobGear{{Slot: 6, Codename: "ITEM_TRADE_HUNTER_WEAPON_A_PA", StackCount: 1}},
 		ActiveCOS:       pet,
 	}
 }
@@ -58,6 +59,7 @@ func TestItemHoldingsCountsEveryContainerOnce(t *testing.T) {
 		// is still one container.
 		{Item: "ITEM_COS_P_RABBIT_SCROLL", Count: 1},
 		{Item: "ITEM_ETC_HP_POTION_01", Count: 77},
+		{Item: "ITEM_TRADE_HUNTER_WEAPON_A_PA", Count: 1},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("holdings %+v, want %+v", got, want)
