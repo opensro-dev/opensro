@@ -13,6 +13,7 @@ package simulation
 
 import (
 	"opensro.online/server/internal/game/world/monster"
+	"slices"
 	"testing"
 	"time"
 )
@@ -160,5 +161,93 @@ func TestObservatoryRetainsRespawnedUniquesBeyondTheCensusCap(t *testing.T) {
 		if want := min(limit, 2); alive != want {
 			t.Fatalf("limit %d kept %d living uniques, want %d", limit, alive, want)
 		}
+	}
+}
+
+/*
+================
+observatoryCrowd
+
+A started division "a" with count living monsters, one from each of as many
+nests, and the gids of them.
+================
+*/
+func observatoryCrowd(t testing.TB, count int) (*MonsterState, []uint32) {
+	t.Helper()
+	ref := monster.MonsterRef{TidWord: 0x00C6, RefObjID: 1, Name: "Crowd", MaxHP: 100}
+	nest := monster.NestRow{SpawnPoint: monster.SpawnPoint{RefObjID: 1, RegionID: 257, X: 12, Z: 34}, MaxCount: 1, PolicyPinned: true}
+	s := NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1: ref}, slices.Repeat([]monster.NestRow{nest}, count)))
+	s.SetTimeSource(func() time.Time { return time.Unix(100, 0) })
+	s.StartDivision("a")
+	s.AdvancePopulation(s.CurrentTimeMillis())
+	_, gids := s.observatoryCounts("a")
+	if len(gids) != count {
+		t.Fatalf("the division holds %d monsters, want %d", len(gids), count)
+	}
+	return s, gids
+}
+
+/*
+================
+TestObservatoryLetsTheTickInBetweenGroups
+
+The capture reads the clock once per hold of the population lock, so the
+clock readings count the holds: one for each group, never one for the whole
+population (#4587: that hold kept every tick step waiting for 0.1 s).
+================
+*/
+func TestObservatoryLetsTheTickInBetweenGroups(t *testing.T) {
+	const groups = 3
+	const count = observatoryHoldMonsters*(groups-1) + 1
+	s, _ := observatoryCrowd(t, count)
+	holds := 0
+	s.SetTimeSource(func() time.Time {
+		holds++
+		return time.Unix(100, 0)
+	})
+	snap := s.Observatory("a", []uint16{257})
+	if holds != groups {
+		t.Fatalf("%d monsters were copied in %d holds, want %d", count, holds, groups)
+	}
+	if snap.Resident != count || len(snap.Monsters) != count || snap.Truncated || !snap.FocusComplete {
+		t.Fatalf("resident=%d rows=%d truncated=%v focus=%v, want all %d", snap.Resident, len(snap.Monsters), snap.Truncated, snap.FocusComplete, count)
+	}
+	for i := 1; i < len(snap.Monsters); i++ {
+		if snap.Monsters[i-1].GID >= snap.Monsters[i].GID {
+			t.Fatalf("row %d repeats or precedes the gid before it", i)
+		}
+	}
+}
+
+/*
+================
+TestObservatoryLeavesOutAMonsterGoneBetweenGroups
+================
+*/
+func TestObservatoryLeavesOutAMonsterGoneBetweenGroups(t *testing.T) {
+	s, gids := observatoryCrowd(t, 2)
+	const gone = 0xFFFFFF
+	rows := s.observatoryRows("a", []uint32{gids[0], gone, gids[1]}, nil)
+	if len(rows) != 2 || rows[0].GID != gids[0] || rows[1].GID != gids[1] {
+		t.Fatalf("rows = %+v, want the two monsters that stayed", rows)
+	}
+	if rows := s.observatoryRows("unknown", gids, nil); len(rows) != 0 {
+		t.Fatalf("an unknown division listed %d monsters", len(rows))
+	}
+}
+
+/*
+================
+TestSplitByFocusKeepsEveryRow
+================
+*/
+func TestSplitByFocusKeepsEveryRow(t *testing.T) {
+	rows := []ObservatoryMonster{{GID: 1, Region: 5}, {GID: 2, Region: 7}, {GID: 3, Region: 5}, {GID: 4, Region: 7}}
+	inside, outside := splitByFocus(rows, map[uint16]bool{7: true})
+	if len(inside) != 2 || inside[0].GID != 2 || inside[1].GID != 4 {
+		t.Fatalf("inside = %+v", inside)
+	}
+	if len(outside) != 2 || outside[0].GID+outside[1].GID != 4 {
+		t.Fatalf("outside = %+v", outside)
 	}
 }
