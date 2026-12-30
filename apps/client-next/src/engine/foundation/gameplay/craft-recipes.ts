@@ -17,6 +17,8 @@ const MAX_GROUPS = 3;
 // A group that takes one of many alike lists their ids alone.
 const MAX_ALIKE = 1024;
 const MAX_TAB = 255;
+// The socket stones' page, which a server from before the pages means.
+const FIRST_TAB = 1;
 const MAX_ID = 0xffffffff;
 const MAX_AMOUNT = 0xffff;
 const MAX_TEXT = 256;
@@ -132,7 +134,7 @@ function publishedRecipe( value: unknown ): CraftRecipe {
 		id: whole( id, 1, MAX_ID ),
 		code: text( code ),
 		name: text( name ),
-		tab: whole( tab, 1, MAX_TAB ),
+		tab: whole( tab === undefined ? FIRST_TAB : tab, FIRST_TAB, MAX_TAB ),
 		level: whole( level, 0, MAX_AMOUNT ),
 		seconds: whole( seconds, 0, MAX_SECONDS ),
 		materials: list( materials, MAX_GROUPS ).map( publishedMaterials ),

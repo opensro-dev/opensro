@@ -154,6 +154,15 @@ test("several pages of recipes start folded, each under its own title", () => {
 	assert.equal( listed().length, 3 );
 });
 
+test("a recipe from a server before the pages stands on the first one", () => {
+	const older = { ...craftRecipe( 1 ) };
+	delete older.tab;
+	assert.equal( publishedCraftRecipes( [ older ] )[0].tab, 1 );
+	for ( const tab of [ null, 0, 256, "1" ] ) {
+		assert.throws( () => publishedCraftRecipes( [ { ...older, tab } ] ), /Invalid craft recipe/ );
+	}
+});
+
 test("a dismantling recipe takes one of many pieces under one caption", () => {
 	const [recipe] = publishedCraftRecipes( [ {
 		...craftRecipe( 1 ),
