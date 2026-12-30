@@ -84,6 +84,13 @@ func (rt *Runtime) useQuestTrap(c *enterworld.Character, use skillItemUse, skill
 		return false
 	}
 	trap := skill.CastGate.QuestTrap
+	if code := rt.contextSkillAdmission(use.division, c, skill, use.nowMs, nil, nil, admitExecution, admitContext{
+		Indirect: true, FortressRole: use.fortressRole, RoleRead: true,
+	}); code != 0 {
+		*result = OpResult{Frames: append(offensiveRefusal(code).Frames, itemUseFailure(itemUseSkillRefused).Frames...),
+			DiagnosticRefusal: "quest-trap: placement prerequisite refused"}
+		return false
+	}
 	if code := rt.qestRefusal(use.division, c, trap.Radius, use.nowMs); code != 0 {
 		// 0x3037: another trap too close; 0x3038: a monster too close. The client words both
 		// (UIIT_MSG_QUEST_ERR_CANNOT_MAKE_TRAP[_EXIST_MONSTER]); the item-use failure frees its wait.

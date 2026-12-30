@@ -69,6 +69,13 @@ func (rt *Runtime) useSkillItem(character *enterworld.Character, use skillItemUs
 			return false
 		}
 	}
+	if code := rt.contextSkillAdmission(use.division, character, skill, use.nowMs, nil, nil, admitExecution, admitContext{
+		Indirect: true, FortressRole: use.fortressRole, RoleRead: true,
+	}); code != 0 {
+		failure := itemUseFailure(itemUseSkillRefused)
+		*result = OpResult{Frames: append(offensiveRefusal(code).Frames, failure.Frames...)}
+		return false
+	}
 	// The indirect skill start runs the native admission with mask 0xFFFF, so its buff replacement
 	// check holds for an item's skill as for a cast one: a damage
 	// scroll is refused 0x300C while an attack-up buff holds one of its

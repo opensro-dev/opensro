@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -60,7 +61,8 @@ func statItemFixture(t *testing.T, effect enterworld.SkillTimedEffect) (*Runtime
 	rt, clock := newTestRuntime(c, items)
 	effect.Pinned, effect.Persistent, effect.ItemProgram = true, true, true
 	rt.deps.(*enterworld.Deps).Skills = namedItemSkills{staticSkillSource{
-		100: {ID: 100, Codename: ref.AssociatedSkillCodename, Group: 100, Level: 1, EffectDurationMs: 10000, TimedEffect: effect},
+		100: {ID: 100, Codename: ref.AssociatedSkillCodename, Group: 100, Level: 1, EffectDurationMs: 10000,
+			RequiredWeaponKinds: [2]uint8{0xff, 0xff}, TimedEffect: effect},
 	}}
 	flags := ref.TypeFlags()
 	return rt, clock, c, []byte{21, byte(flags), byte(flags >> 8)}
@@ -150,6 +152,21 @@ func TestSkillItemKeepsItsCooltime(t *testing.T) {
 	clock.Advance(time.Second)
 	if used := rt.HandleItemUse(testDivision, c, request); used.Frames[0].Payload[0] != 1 {
 		t.Fatalf("use after the wait refused: %+v", used)
+	}
+}
+
+/*
+================
+TestSkillItemSkipsDisabledCasterGate
+
+An item's skill is indirect, so a stunned caster can still use it.
+================
+*/
+func TestSkillItemSkipsDisabledCasterGate(t *testing.T) {
+	rt, clock, c, request := statItemFixture(t, enterworld.SkillTimedEffect{HP: enterworld.SkillFlatRate{Present: true, Flat: 500}})
+	seedPlayerStatus(rt, c, abnormal.Stun, 100000, clock.NowMs(), 0)
+	if used := rt.HandleItemUse(testDivision, c, request); used.Frames[0].Payload[0] != 1 {
+		t.Fatalf("skill item refused a stunned caster: %+v", used)
 	}
 }
 
