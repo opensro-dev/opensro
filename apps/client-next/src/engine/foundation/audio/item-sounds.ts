@@ -6,7 +6,6 @@ warning
 
 ===========================================================================
 */
-import { standInType } from "../gameplay/job-gear";
 
 /*
 ================
@@ -17,7 +16,7 @@ not the weapon labels used by character animation sound selection.
 ================
 */
 export function itemSoundCategory( typeFlags: number ): string {
-	const tid = standInType( typeFlags ) & 0xffff, kind = tid & 0x7e, family = (tid >>> 7) & 15, band = tid >>> 11;
+	const tid = typeFlags & 0xffff, kind = tid & 0x7e, family = (tid >>> 7) & 15, band = tid >>> 11;
 	if ( kind === 0x2c ) {
 		if ( family === 4 && (band === 1 || band === 2) ) return "SHIELD";
 		if ( [ 1, 2, 3, 9, 10, 11 ].includes( family ) ) {

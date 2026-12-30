@@ -31,6 +31,7 @@ import type { Pose, WorldClockSeed } from "@/engine/contracts/gameplay";
 import { createUiSoundCatalog, type UiSoundHandle } from "@/engine/foundation/ui/sound-catalog";
 import { createItemSoundCatalog, createItemDropSoundCatalog } from "@/engine/foundation/audio/item-sound-catalog";
 import { itemSoundCategory } from "@/engine/foundation/audio/item-sounds";
+import { standInType } from "@/engine/foundation/gameplay/job-gear";
 import { createMusic } from "./music/music";
 import { regionMusicMode } from "@/engine/foundation/gameplay/event-environment";
 import type { AssetOwner } from "@/engine/contracts/assets";
@@ -455,8 +456,9 @@ nativeItem
 			![ "SND_EQUIP", "SND_DROPITEM" ].includes( cue.handle ) || !Number.isInteger( cue.typeFlags ) ||
 			cue.typeFlags < 0 || cue.typeFlags > 0xffff
 		) throw Error( "Invalid ITEM sound request" );
-		const rows =
-			(cue.handle === "SND_EQUIP" ? itemSoundCatalog : itemDropSoundCatalog)[itemSoundCategory( cue.typeFlags )];
+		const rows = (cue.handle === "SND_EQUIP" ? itemSoundCatalog : itemDropSoundCatalog)[
+			itemSoundCategory( standInType( cue.typeFlags ) )
+		];
 		if ( !rows?.length ) return; // Native exact key miss is silent, including avatar TIDs.
 		const row = rows[random.range( 0, rows.length )]!, id = "item:" + ++uiSequence;
 		// 8F9710 -> 8F9280(null position): master effects volume only.
