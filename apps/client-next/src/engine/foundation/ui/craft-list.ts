@@ -3,9 +3,9 @@
 
 craft-list.ts - the names and lists of the three craft windows (#4575)
 
-Port-only, later-native (v1.696), behind the server's SRO_CRAFTING. The
-recipes window lists what the character learned, an NPC's lesson window what
-that NPC teaches; both fold under one title. The state
+Port-only, later-native (v1.696), behind the server's SRO_CRAFTING and
+SRO_JOB_EQUIPMENT. The recipes window lists what the character knows, an NPC's
+lesson window what that NPC teaches; both fold each page under its title. The state
 (runtime/ui/hud/craft-hud.ts) and the drawers share the control ids here.
 
 ===========================================================================
@@ -19,7 +19,7 @@ export const CRAFT_LESSON_PANEL = "Craft lesson";
 // Every control of the three windows, so one click handler takes them all.
 export const CRAFT_ID = "craft-";
 export const CRAFT_LESSON_OPEN = "craft-lesson-open";
-export const CRAFT_FOLD = "craft-fold";
+export const CRAFT_FOLD = "craft-fold:";
 export const CRAFT_ROW = "craft-row:";
 export const CRAFT_SCROLL = "craft-scroll";
 export const CRAFT_USE = "craft-use";
@@ -48,22 +48,70 @@ export function isCraftPanel( panel: string ): boolean {
 	return panel === CRAFT_RECIPES_PANEL || panel === CRAFT_LESSON_PANEL || panel === CRAFT_PANEL;
 }
 
+// The titles of the later client's pages of recipes, by page. The socket
+// stones' is the first; there is no page 0.
+const SOCKET_STONES = 1;
+const PAGE_TITLES = [
+	"",
+	"UIIT_STT_ALCHEMY",
+	"UIIT_STT_MK_RC_MATERIAL",
+	"UIIT_STT_TRADE_HUNTER_WEAPON",
+	"UIIT_STT_TRADE_HUNTER_ARMOR",
+	"UIIT_STT_TRADE_HUNTER_ACCESSARY",
+	"UIIT_STT_TRADE_THIEF_WEAPON",
+	"UIIT_STT_TRADE_THIEF_ARMOR",
+	"UIIT_STT_TRADE_THIEF_ACCESSARY"
+] as const;
+
 /*
 ================
-CraftListRow
+CraftPage
 
-A recipe's row, or null for the title every recipe folds under.
+The title a page's recipes fold under, as a text key.
 ================
 */
-export type CraftListRow = CraftRecipe | null;
+export interface CraftPage {
+	readonly page: number;
+	readonly title: string;
+	readonly folded: boolean;
+}
+
+export type CraftListRow = CraftRecipe | CraftPage;
+
+/*
+================
+isCraftPage
+================
+*/
+export function isCraftPage( row: CraftListRow ): row is CraftPage {
+	return "page" in row;
+}
+
+/*
+================
+craftPage
+================
+*/
+function craftPage( page: number, folded: boolean ): CraftPage {
+	return { page, title: PAGE_TITLES[page] ?? PAGE_TITLES[SOCKET_STONES], folded };
+}
 
 /*
 ================
 craftListRows
+
+Each page's title and, unless it is folded, its recipes. A single page starts
+open and several start folded; turned holds the ones the player changed. An
+empty list keeps the first page's title.
 ================
 */
-export function craftListRows( recipes: readonly CraftRecipe[], folded: boolean ): readonly CraftListRow[] {
-	return folded || !recipes.length ? [ null ] : [ null, ...recipes ];
+export function craftListRows( recipes: readonly CraftRecipe[], turned: ReadonlySet<number> ): readonly CraftListRow[] {
+	if ( !recipes.length ) return [ craftPage( SOCKET_STONES, turned.has( SOCKET_STONES ) ) ];
+	const pages = [ ...new Set( recipes.map( recipe => recipe.tab ) ) ];
+	return pages.flatMap( page => {
+		const title = craftPage( page, turned.has( page ) !== pages.length > 1 );
+		return title.folded ? [ title ] : [ title, ...recipes.filter( recipe => recipe.tab === page ) ];
+	} );
 }
 
 /*

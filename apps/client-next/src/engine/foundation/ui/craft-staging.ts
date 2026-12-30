@@ -154,6 +154,26 @@ function elementLines(
 
 /*
 ================
+groupLines
+
+One line for a group of many alike, which counts them all; elements by
+degree; else one for each item.
+================
+*/
+function groupLines(
+	{ one, caption, items }: CraftMaterials,
+	have: ( item: CraftItem ) => number,
+	copy: ( key: string ) => string
+) {
+	if ( caption ) {
+		return [ { name: copy( caption ), need: 1, count: items.reduce( ( sum, item ) => sum + have( item ), 0 ) } ];
+	}
+	if ( one && items[0]?.degree ) return elementLines( items, have, copy );
+	return items.map( item => ({ name: item.name, need: item.amount, count: have( item ) }) );
+}
+
+/*
+================
 craftMaterialLines
 ================
 */
@@ -167,11 +187,7 @@ export function craftMaterialLines(
 			( sum, row ) => sum + (row.slot >= FIRST_BAG_SLOT && row.refObjId === item.refObjId ? row.quantity : 0),
 			0
 		);
-	const rows = recipe.materials.flatMap( group =>
-		group.one && group.items[0]?.degree ?
-			elementLines( group.items, have, copy ) :
-			group.items.map( item => ({ name: item.name, need: item.amount, count: have( item ) }) )
-	);
+	const rows = recipe.materials.flatMap( group => groupLines( group, have, copy ) );
 	return rows.map( ( { name, need, count } ) => ({
 		text: tooltipFormat( ITEM_LINE, name, count, need ),
 		enough: count >= need

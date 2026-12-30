@@ -3,9 +3,12 @@
 
 craftrules.go - which recipes can be crafted and who teaches them
 
-Port-only, later-native (v1.696, #4575), on with SRO_CRAFTING. The build
-stages the later client's four recipe tables with the socket stone recipes
-an NPC teaches (scripts/content/craft_recipes_import.py):
+Port-only, later-native (v1.696, #4575). Two settings each bring recipes of
+their own: SRO_CRAFTING the socket stones', which NPCs teach, and
+SRO_JOB_EQUIPMENT the hunters' and thieves' gear's. No NPC of the later
+client teaches those, so here everyone knows them (port choice). The build
+stages the later client's four tables with the recipes of the settings that
+are on (scripts/content/craft_recipes_import.py):
 
   - refalchemy_mk_recipedata: a recipe, its level, its seconds per piece, up
     to three material groups and its result group;
@@ -17,17 +20,22 @@ an NPC teaches (scripts/content/craft_recipes_import.py):
 package alchemy
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"opensro.online/server/internal/game/enterworld"
 )
 
-// EnvCrafting names the setting, "on" or "off"; the variant build reads it too.
-const EnvCrafting = "SRO_CRAFTING"
+// The settings, each "on" or "off"; the variant build reads them too.
+const (
+	EnvCrafting     = "SRO_CRAFTING"
+	EnvJobEquipment = "SRO_JOB_EQUIPMENT"
+)
 
 const (
 	craftRecipeFile   = "refalchemy_mk_recipedata.txt"
@@ -41,6 +49,9 @@ const (
 	recipeIDColumn      = 1
 	recipeCodeColumn    = 2
 	recipeNameColumn    = 4
+	recipeMakesColumn   = 5
+	recipeIconColumn    = 6
+	recipeTabColumn     = 7
 	recipeOrderColumn   = 8
 	recipeLevelColumn   = 9
 	recipeSecondsColumn = 12
@@ -67,9 +78,17 @@ const (
 	// setter 0xee2ee0 reads the two values as two kinds of list).
 	groupNeedsAll = 1
 	groupNeedsOne = 2
-	// Each result row rolls on its own. The later client's two other modes
-	// belong to recipes this build does not stage.
+	// Each result row rolls on its own, or one of them comes, their chances
+	// adding up to 1. The later client's third mode belongs to recipes this
+	// build does not stage.
 	resultRowsRollAlone = 1
+	resultIsOneRow      = 2
+	resultChanceSlack   = 0.001
+
+	// The later client's pages of recipes: the first holds the socket stones',
+	// the others the job equipment's.
+	socketStonePage = 1
+	lastJobPage     = 8
 
 	// The domain of one alchemy roll.
 	craftChanceWhole = 32768
@@ -94,10 +113,12 @@ type CraftAmount struct {
 ================
 CraftGroup
 
-One takes any one of Items; otherwise all of them are needed.
+Code is the group's own name. One takes any one of Items; otherwise all of
+them are needed.
 ================
 */
 type CraftGroup struct {
+	Code  string
 	One   bool
 	Items []CraftAmount
 }
@@ -126,12 +147,20 @@ func (r CraftResult) Odds() float64 { return float64(r.Chance) / craftChanceWhol
 /*
 ================
 CraftRecipe
+
+Tab is the later client's page of recipes, 1 the socket stones'. OneResult
+makes exactly one of Results; Makes and Icon are what the later client shows
+for it.
 ================
 */
 type CraftRecipe struct {
 	ID        uint32
 	Code      string
 	Name      string
+	Tab       int64
+	OneResult bool
+	Makes     string
+	Icon      string
 	Order     int64
 	Level     int64
 	Seconds   uint8
@@ -144,24 +173,58 @@ type CraftRecipe struct {
 CraftRules
 
 Lessons is the gold each NPC asks for a recipe, by the NPC's codename and the
-recipe's id.
+recipe's id. Untaught are the recipes no NPC teaches, which everyone knows.
 ================
 */
 type CraftRules struct {
-	Recipes map[uint32]CraftRecipe
-	Lessons map[string]map[uint32]uint64
+	Recipes  map[uint32]CraftRecipe
+	Lessons  map[string]map[uint32]uint64
+	Untaught []uint32
 }
 
 /*
 ================
-CraftingFromEnv
+CraftSources
+
+Whose recipes the shard runs.
 ================
 */
-func CraftingFromEnv() (bool, error) {
-	value := os.Getenv(EnvCrafting)
+type CraftSources struct {
+	SocketStones bool
+	JobEquipment bool
+}
+
+/*
+================
+CraftSourcesFromEnv
+================
+*/
+func CraftSourcesFromEnv() (CraftSources, error) {
+	stones, err := craftSwitch(EnvCrafting)
+	if err != nil {
+		return CraftSources{}, err
+	}
+	jobs, err := craftSwitch(EnvJobEquipment)
+	return CraftSources{SocketStones: stones, JobEquipment: jobs}, err
+}
+
+/*
+================
+CraftSources.Any
+================
+*/
+func (s CraftSources) Any() bool { return s.SocketStones || s.JobEquipment }
+
+/*
+================
+craftSwitch
+================
+*/
+func craftSwitch(name string) (bool, error) {
+	value := os.Getenv(name)
 	on, err := ParseAlchemyBox(value)
 	if err != nil {
-		return false, fmt.Errorf("%s: %q is not on or off", EnvCrafting, value)
+		return false, fmt.Errorf("%s: %q is not on or off", name, value)
 	}
 	return on, nil
 }
@@ -170,11 +233,11 @@ func CraftingFromEnv() (bool, error) {
 ================
 Catalog.LoadCraftRules
 
-Refuses tables without a recipe and a recipe the shard could not serve: the
-setting is on, so a build that staged neither would teach dead recipes.
+Refuses a recipe the shard could not serve, and a setting that is on without
+a recipe in the build. A build may hold recipes of a setting that is off here.
 ================
 */
-func (c *Catalog) LoadCraftRules(dir string) (*CraftRules, error) {
+func (c *Catalog) LoadCraftRules(dir string, sources CraftSources) (*CraftRules, error) {
 	rules := &CraftRules{Recipes: map[uint32]CraftRecipe{}, Lessons: map[string]map[uint32]uint64{}}
 	materials := craftGroups(filepath.Join(dir, craftMaterialFile))
 	results := craftGroups(filepath.Join(dir, craftResultFile))
@@ -187,16 +250,58 @@ func (c *Catalog) LoadCraftRules(dir string) (*CraftRules, error) {
 		if err != nil {
 			return nil, err
 		}
-		recipe.Name = names[row[recipeNameColumn]]
-		if recipe.Name == "" {
-			return nil, fmt.Errorf("alchemy: recipe %s: no name for %s", recipe.Code, row[recipeNameColumn])
+		recipe.Name, recipe.Makes = names[row[recipeNameColumn]], names[row[recipeMakesColumn]]
+		if recipe.Name == "" || recipe.OneResult && recipe.Makes == "" {
+			return nil, fmt.Errorf("alchemy: recipe %s: no name for %s or %s", recipe.Code, row[recipeNameColumn], row[recipeMakesColumn])
 		}
 		rules.Recipes[recipe.ID] = recipe
 	}
-	if len(rules.Recipes) == 0 {
-		return nil, fmt.Errorf("alchemy: %s is on but the build has no recipe", EnvCrafting)
+	if err := rules.loadLessons(filepath.Join(dir, craftTeacherFile)); err != nil {
+		return nil, err
 	}
-	return rules, rules.loadLessons(filepath.Join(dir, craftTeacherFile))
+	return rules, rules.keep(sources)
+}
+
+/*
+================
+CraftRules.keep
+
+Drops the recipes of a setting that is off. The page says whose a recipe is.
+An NPC teaches every socket stone recipe and none of the job equipment's, and
+tables that say otherwise refuse: a recipe that lost its lesson must not
+become one everyone knows.
+================
+*/
+func (r *CraftRules) keep(sources CraftSources) error {
+	taught := map[uint32]bool{}
+	for _, prices := range r.Lessons {
+		for id := range prices {
+			taught[id] = true
+		}
+	}
+	for id, recipe := range r.Recipes {
+		stone := recipe.Tab == socketStonePage
+		if stone != taught[id] {
+			return fmt.Errorf("alchemy: recipe %s of page %d: taught by an NPC is %t", recipe.Code, recipe.Tab, taught[id])
+		}
+		switch {
+		case stone && !sources.SocketStones, !stone && !sources.JobEquipment:
+			delete(r.Recipes, id)
+		case !stone:
+			r.Untaught = append(r.Untaught, id)
+		}
+	}
+	slices.Sort(r.Untaught)
+	if sources.SocketStones && len(taught) == 0 {
+		return fmt.Errorf("alchemy: %s is on but the build has no recipe of it", EnvCrafting)
+	}
+	if sources.JobEquipment && len(r.Untaught) == 0 {
+		return fmt.Errorf("alchemy: %s is on but the build has no recipe of it", EnvJobEquipment)
+	}
+	if !sources.SocketStones {
+		r.Lessons = map[string]map[uint32]uint64{}
+	}
+	return nil
 }
 
 /*
@@ -219,9 +324,6 @@ func (r *CraftRules) loadLessons(path string) error {
 			r.Lessons[npc] = map[uint32]uint64{}
 		}
 		r.Lessons[npc][uint32(id)] = price
-	}
-	if len(r.Lessons) == 0 {
-		return fmt.Errorf("alchemy: %s is on but no NPC teaches a recipe", EnvCrafting)
 	}
 	return nil
 }
@@ -264,15 +366,17 @@ Catalog.craftRecipe
 ================
 */
 func (c *Catalog) craftRecipe(row []string, materials, results map[string][][]string) (CraftRecipe, error) {
-	recipe := CraftRecipe{Code: row[recipeCodeColumn]}
+	recipe := CraftRecipe{Code: row[recipeCodeColumn], Icon: row[recipeIconColumn]}
 	id, idErr := strconv.ParseUint(row[recipeIDColumn], 10, 32)
 	order, orderErr := strconv.ParseInt(row[recipeOrderColumn], 10, 32)
+	tab, tabErr := strconv.ParseInt(row[recipeTabColumn], 10, 8)
 	level, levelErr := strconv.ParseInt(row[recipeLevelColumn], 10, 16)
 	seconds, secondsErr := strconv.ParseUint(row[recipeSecondsColumn], 10, 8)
-	if idErr != nil || orderErr != nil || levelErr != nil || secondsErr != nil || id == 0 || seconds == 0 {
+	if errors.Join(idErr, orderErr, tabErr, levelErr, secondsErr) != nil || id == 0 || seconds == 0 ||
+		tab < socketStonePage || tab > lastJobPage {
 		return recipe, fmt.Errorf("alchemy: recipe %s: invalid row", recipe.Code)
 	}
-	recipe.ID, recipe.Order, recipe.Level, recipe.Seconds = uint32(id), order, level, uint8(seconds)
+	recipe.ID, recipe.Tab, recipe.Order, recipe.Level, recipe.Seconds = uint32(id), tab, order, level, uint8(seconds)
 	for _, column := range recipeGroupColumns {
 		if row[column] == emptyCell {
 			continue
@@ -281,9 +385,11 @@ func (c *Catalog) craftRecipe(row []string, materials, results map[string][][]st
 		if err != nil {
 			return recipe, fmt.Errorf("alchemy: recipe %s: %s: %w", recipe.Code, row[column], err)
 		}
+		group.Code = row[column]
 		recipe.Materials = append(recipe.Materials, group)
 	}
 	var err error
+	recipe.OneResult = row[recipeModeColumn] == strconv.Itoa(resultIsOneRow)
 	recipe.Results, err = c.craftResults(row[recipeModeColumn], results[row[recipeResultColumn]])
 	if err == nil && len(recipe.Materials) == 0 {
 		err = fmt.Errorf("no material")
@@ -321,10 +427,12 @@ Catalog.craftResults
 ================
 */
 func (c *Catalog) craftResults(mode string, rows [][]string) ([]CraftResult, error) {
-	if kind, err := strconv.Atoi(mode); err != nil || kind != resultRowsRollAlone || len(rows) == 0 {
+	kind, err := strconv.Atoi(mode)
+	if err != nil || kind != resultRowsRollAlone && kind != resultIsOneRow || len(rows) == 0 {
 		return nil, fmt.Errorf("result mode %q with %d results", mode, len(rows))
 	}
-	results := make([]CraftResult, 0, len(rows))
+	results, sum := make([]CraftResult, 0, len(rows)), 0.0
+	taken := uint32(0)
 	for _, row := range rows {
 		item, err := c.craftAmount(row)
 		if err != nil {
@@ -337,7 +445,17 @@ func (c *Catalog) craftResults(mode string, rows [][]string) ([]CraftResult, err
 		if err != nil || !(chance > 0 && chance <= 1) {
 			return nil, fmt.Errorf("result %s has chance %q", item.Codename, row[groupChanceColumn])
 		}
-		results = append(results, CraftResult{CraftAmount: item, Chance: uint32(math.Round(chance * craftChanceWhole))})
+		sum += chance
+		share := uint32(math.Round(chance * craftChanceWhole))
+		if kind == resultIsOneRow {
+			// Rounded as running totals: the shares then fill the whole exactly.
+			share = uint32(math.Round(sum*craftChanceWhole)) - taken
+			taken += share
+		}
+		results = append(results, CraftResult{CraftAmount: item, Chance: share})
+	}
+	if kind == resultIsOneRow && math.Abs(sum-1) > resultChanceSlack {
+		return nil, fmt.Errorf("the chances of one of %d results add up to %g", len(rows), sum)
 	}
 	return results, nil
 }

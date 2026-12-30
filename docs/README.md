@@ -44,6 +44,7 @@
 | [Pet assets](pet-expansion/assets/README.md) | Icons, their build and provenance |
 | [Experimental graphics](features/EXPERIMENTAL_GRAPHICS.md) | Port-only render stages |
 | [Crafting](features/CRAFTING.md) | Recipes an NPC teaches, and the socket stones they make |
+| [Job equipment](features/JOB_EQUIPMENT.md) | Hunters' and thieves' gear, made from Shining Stones |
 | [Awaken Stones](features/AWAKEN_STONES.md) | Turning gear into the next degree with an Awaken Stone |
 | [Socket alchemy](features/SOCKET_ALCHEMY.md) | Sockets on weapons and chest pieces, and the stones that fill them |
 | [Small features](features/SMALL_FEATURES.md) | Grab pets, pet nameplates, GM training dummy, beta mastery, item links in chat |

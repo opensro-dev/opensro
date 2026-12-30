@@ -193,8 +193,9 @@ A start that would fail is refused now rather than after the wait.
 */
 func (rt *Runtime) startCraft(key compoundKey, character *enterworld.Character, request alchemy.CraftRequest) []wire.Frame {
 	snapshot := character.Snapshot()
-	recipe, known := rt.craftRules().Recipes[request.Recipe]
-	if !known || !slices.Contains(snapshot.Recipes(), request.Recipe) {
+	rules := rt.craftRules()
+	recipe, known := rules.Recipes[request.Recipe]
+	if !known || !slices.Contains(rules.Known(snapshot.Recipes()), request.Recipe) {
 		return craftFailure(alchemy.OpCraftResult, alchemy.CraftErrNoRecipe)
 	}
 	if snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || rt.bagHeldByTrade(key.division, key.name) {

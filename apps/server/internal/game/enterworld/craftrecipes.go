@@ -33,25 +33,31 @@ type CraftItemPublication struct {
 ================
 CraftGroupPublication
 
-One takes any one of Items; otherwise all of them are needed.
+One takes any one of Items; otherwise all of them are needed. A group too
+long to list names its kind in Caption, a text key, and its items in AnyOf: a
+piece takes one of them.
 ================
 */
 type CraftGroupPublication struct {
-	One   bool                   `json:"one,omitempty"`
-	Items []CraftItemPublication `json:"items"`
+	One     bool                   `json:"one,omitempty"`
+	Items   []CraftItemPublication `json:"items,omitempty"`
+	Caption string                 `json:"caption,omitempty"`
+	AnyOf   []uint32               `json:"anyOf,omitempty"`
 }
 
 /*
 ================
 CraftRecipePublication
 
-Lessons is the gold each NPC asks for the recipe, by the NPC's codename.
+Tab is the later client's page of recipes. Lessons is the gold each NPC asks
+for the recipe, by the NPC's codename.
 ================
 */
 type CraftRecipePublication struct {
 	ID        uint32                  `json:"id"`
 	Code      string                  `json:"code"`
 	Name      string                  `json:"name"`
+	Tab       int64                   `json:"tab"`
 	Order     int64                   `json:"order"`
 	Level     int64                   `json:"level"`
 	Seconds   uint8                   `json:"seconds"`

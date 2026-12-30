@@ -34,9 +34,9 @@ IDENTITY = {TAUGHT: "21", UNTAUGHT: "1", OTHER_TAB: "170"}
 # ================
 # recipe_row
 # ================
-def recipe_row(code, tab):
+def recipe_row(code, tab, identity):
 	row = [items.UNUSED] * RECIPE_COLUMNS
-	row[0], row[1], row[craft.RECIPE_CODE], row[craft.RECIPE_NAME] = "1", IDENTITY[code], code, "SN_" + code
+	row[0], row[1], row[craft.RECIPE_CODE], row[craft.RECIPE_NAME] = "1", identity, code, "SN_" + code
 	row[craft.RECIPE_TAB] = tab
 	row[craft.MATERIAL_GROUPS[0]], row[craft.MATERIAL_GROUPS[1]] = f"M_{code}_01", f"M_{code}_02"
 	row[craft.RESULT_GROUP] = f"R_{code}"
@@ -53,7 +53,7 @@ def recipe_tables(material_groups=True):
 	groups = [["1", f"M_{code}_01", ELEMENT, "5"] for code, _ in codes]
 	groups += [["1", f"M_{code}_02", craft.COIN_MATERIAL, "2"] for code, _ in codes if material_groups]
 	return (
-		(craft.RECIPES, [recipe_row(code, tab) for code, tab in codes]),
+		(craft.RECIPES, [recipe_row(code, tab, IDENTITY[code]) for code, tab in codes]),
 		(craft.MATERIALS, groups),
 		(craft.RESULTS, [["1", f"R_{code}", STONE, "1", "1.0"] for code, _ in codes]),
 		(craft.TEACHERS, [[npc, IDENTITY[code], code, "1", "21", "0", "SN_" + code, "UIIT_STT_ALCHEMY"]
@@ -74,7 +74,7 @@ class CraftRecipesImportTest(unittest.TestCase):
 	def fixture(self, base, stones=True, material_groups=True):
 		later, native, output, text_root = fixtures.variant_tree(base)
 		material = later_row(craft.MATERIAL, 33973, craft.MATERIAL_TYPE, "mk_material.ddj")
-		self.media = fixtures.later_media([material], [TAUGHT[3:]], captions=craft.CAPTIONS,
+		self.media = fixtures.later_media([material], [TAUGHT], captions=craft.CAPTIONS,
 			extra_tables=recipe_tables(material_groups))
 		held = [ELEMENT] + [STONE] * stones
 		rows = [later_row(code, 5100 + at, craft.MATERIAL_TYPE, "held.ddj") for at, code in enumerate(held)]
@@ -101,7 +101,7 @@ class CraftRecipesImportTest(unittest.TestCase):
 			roots = self.fixture(Path(root))
 			summary = self.run_import(roots)
 			self.assertEqual(summary["recipes"], 1)
-			self.assertEqual(self.rows(roots, craft.RECIPES), [recipe_row(TAUGHT, "1")])
+			self.assertEqual(self.rows(roots, craft.RECIPES), [recipe_row(TAUGHT, "1", IDENTITY[TAUGHT])])
 			self.assertEqual(self.rows(roots, craft.RESULTS), [["1", f"R_{TAUGHT}", STONE, "1", "1.0"]])
 			self.assertEqual([row[0] for row in self.rows(roots, craft.TEACHERS)], ["NPC_CH_ACCESSORY", "NPC_EU_ACCESSORY"])
 
@@ -124,7 +124,7 @@ class CraftRecipesImportTest(unittest.TestCase):
 			roots = self.fixture(Path(root))
 			self.run_import(roots)
 			names = {row[1] for row in self.rows(roots, later_items_import.NAME_TABLE)}
-			self.assertLessEqual({"SN_" + craft.MATERIAL}, names)
+			self.assertLessEqual({"SN_" + craft.MATERIAL, "SN_" + TAUGHT}, names)
 			words = {row[1] for row in self.rows(roots, later_items_import.UI_TABLE)}
 			self.assertLessEqual(set(craft.CAPTIONS), words)
 
