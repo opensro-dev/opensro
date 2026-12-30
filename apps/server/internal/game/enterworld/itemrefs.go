@@ -223,6 +223,23 @@ func (t *TextdataItems) Len() int {
 	return len(t.byCodename)
 }
 
+// templeHolePrefix names the Forgotten World's entry items.
+const templeHolePrefix = "ITEM_ETC_TELEPORT_HOLE_"
+
+/*
+================
+ItemRowServed
+
+Whether an itemdata row is content this shard serves: the Forgotten World's
+entry items leave the catalogue with their switch. Everything that walks the
+item table beside the catalogue asks here, or it takes a row the shard hides
+for a broken reference.
+================
+*/
+func ItemRowServed(codename string) bool {
+	return monster.ForgottenWorldEntryEnabled() || !strings.HasPrefix(codename, templeHolePrefix)
+}
+
 /*
 ================
 parse
@@ -264,7 +281,7 @@ func (t *TextdataItems) parse() {
 		}
 		for _, fields := range readTextdataFile(filepath.Join(t.dir, entry.Name())) {
 			ref := buildItemRef(fields, names)
-			if ref != nil && (monster.ForgottenWorldEntryEnabled() || !strings.HasPrefix(ref.Codename, "ITEM_ETC_TELEPORT_HOLE_")) {
+			if ref != nil && ItemRowServed(ref.Codename) {
 				t.byCodename[ref.Codename] = ref
 				rows++
 			}

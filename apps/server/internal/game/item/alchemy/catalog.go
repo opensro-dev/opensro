@@ -128,7 +128,7 @@ func LoadCatalog(dir string, source enterworld.ItemRefSource) (*Catalog, error) 
 	}
 	for _, path := range files {
 		for _, a := range enterworld.ReadTextdataFile(path) {
-			if len(a) < 128 || a[0] != "1" {
+			if len(a) < 128 || a[0] != "1" || !enterworld.ItemRowServed(a[2]) {
 				continue
 			}
 			ref, ok := source.ItemRefByCodename(a[2])
