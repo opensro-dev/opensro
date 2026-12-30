@@ -53,6 +53,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // Ledger sources the engine writes itself.
@@ -392,9 +393,9 @@ func (e *Engine) award(a Award) (AwardResult, error) {
 	e.dropRankingCache()
 	message := fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance)
 	if label := participation(a.Source); label != "" {
-		message = fmt.Sprintf("You earned %d %s. %s | Balance %d", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
+		message = fmt.Sprintf("You earned %d %s. %s | Balance %d.", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
 	}
-	e.tellLocked(a.CharacterID, message+room.earnedSuffix(result.Granted, capped))
+	e.tellLocked(a.CharacterID, wire.FittingNotice(message+room.earnedSuffix(result.Granted, capped), message))
 	return result, nil
 }
 
@@ -518,10 +519,12 @@ func (e *Engine) Weekly(c *domain.Character) int64 {
 }
 
 // Today is a character's honor day: what counts toward the overall daily
-// limit so far, the limit (0 without one) and the time until the next day.
+// limit so far, the limit (one of 0 pays nothing) while Limited, and the
+// time until the next day.
 type Today struct {
 	Earned  int64
 	Limit   int64
+	Limited bool
 	ResetIn time.Duration
 }
 
@@ -543,8 +546,8 @@ func (e *Engine) Today(c *domain.Character) (Today, bool) {
 	if err != nil {
 		return Today{}, false
 	}
-	limit, _ := e.config.CapFor(CapTotal)
-	return Today{Earned: totalEarned(earned), Limit: limit, ResetIn: time.Duration(toMs-nowMs) * time.Millisecond}, true
+	limit, limited := e.config.CapFor(CapTotal)
+	return Today{Earned: totalEarned(earned), Limit: limit, Limited: limited, ResetIn: time.Duration(toMs-nowMs) * time.Millisecond}, true
 }
 
 //============================================================================

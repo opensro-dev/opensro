@@ -12,6 +12,7 @@ package chat_test
 
 import (
 	"bytes"
+	"math"
 	"testing"
 	"time"
 
@@ -64,17 +65,26 @@ fits a status line.
 ================
 */
 func TestHonorCommandAnswersToday(t *testing.T) {
-	const statusLine = 100
+	const (
+		statusLine = 100
+		billion    = 1_000_000_000
+	)
 	for _, row := range []struct {
 		standing chat.HonorStanding
 		want     string
 	}{
-		{chat.HonorStanding{Permanent: 607, Weekly: 44, Today: 25, DayLimit: 40, ResetIn: 6*time.Hour + 44*time.Minute + time.Second, TodayKnown: true},
+		{chat.HonorStanding{Permanent: 607, Weekly: 44, Today: 25, DayLimit: 40, Limited: true, ResetIn: 6*time.Hour + 44*time.Minute + time.Second, TodayKnown: true},
 			"Activity Honor: 607 (this week: 44). Today: 25 of 40, resets in 6 h 45 min."},
 		{chat.HonorStanding{Permanent: 607, Weekly: 44, Today: 25, ResetIn: time.Millisecond, TodayKnown: true},
 			"Activity Honor: 607 (this week: 44). Today: 25, resets in 0 h 1 min."},
-		{chat.HonorStanding{Permanent: 1234567, Weekly: 12345, Today: 1000, DayLimit: 1000, ResetIn: 24 * time.Hour, TodayKnown: true},
+		{chat.HonorStanding{Permanent: 1234567, Weekly: 12345, Today: 1000, DayLimit: 1000, Limited: true, ResetIn: 24 * time.Hour, TodayKnown: true},
 			"Activity Honor: 1234567 (this week: 12345). Today: 1000 of 1000, resets in 24 h 0 min."},
+		{chat.HonorStanding{Permanent: 607, Limited: true, ResetIn: time.Hour, TodayKnown: true},
+			"Activity Honor: 607 (this week: 0). Today: 0 of 0, resets in 1 h 0 min."},
+		{chat.HonorStanding{Permanent: billion, Weekly: billion, Today: billion, DayLimit: billion, Limited: true, ResetIn: 24*time.Hour - time.Minute, TodayKnown: true},
+			"Activity Honor: 1000000000. Today: 1000000000 of 1000000000, resets in 23 h 59 min."},
+		{chat.HonorStanding{Permanent: math.MaxInt64, Weekly: 1, Today: math.MaxInt64, DayLimit: math.MaxInt64, Limited: true, ResetIn: time.Hour, TodayKnown: true},
+			"Activity Honor: 9223372036854775807 (this week: 1)."},
 	} {
 		answer, _ := chat.HonorCommand(&enterworld.Character{}, "/honor", func(*enterworld.Character) chat.HonorStanding { return row.standing })
 		if answer != row.want || len(answer) > statusLine {

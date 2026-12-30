@@ -159,6 +159,24 @@ func TestReachedCapTellsThePlayer(t *testing.T) {
 
 /*
 ================
+TestWideAwardLineLeavesTodayOut
+
+Numbers too wide for one status line cost the line its day, never its end.
+================
+*/
+func TestWideAwardLineLeavesTodayOut(t *testing.T) {
+	const million10 = 10_000_000
+	h := newHarness(t, wednesday, capConfig(map[string]int64{CapTotal: million10}))
+	h.character(capTestChar, "acct")
+	h.earn(SourceStyria, "m1", million10)
+	want := "You earned 10000000 Activity Honor Points. This week: 10000000, balance: 10000000."
+	if len(h.notes) != 1 || h.notes[0] != want {
+		t.Fatalf("lines = %q, want %q", h.notes, want)
+	}
+}
+
+/*
+================
 TestTodayCountsWhatTheLimitCounts
 
 The day a player reads is the one the limit cuts by: without achievements
@@ -174,12 +192,22 @@ func TestTodayCountsWhatTheLimitCounts(t *testing.T) {
 	h.earn(SourceGM, "staff", 50)
 	_, next := EarnDayWindow(wednesday.UnixMilli())
 	resetIn := time.UnixMilli(next).Sub(wednesday)
-	if got, ok := h.engine.Today(c); !ok || got != (Today{Earned: 30, Limit: capTestTotal, ResetIn: resetIn}) {
+	if got, ok := h.engine.Today(c); !ok || got != (Today{Earned: 30, Limit: capTestTotal, Limited: true, ResetIn: resetIn}) {
 		t.Fatalf("today = %+v (%v)", got, ok)
 	}
 	h.now = time.UnixMilli(next)
 	if got, _ := h.engine.Today(c); got.Earned != 0 || got.ResetIn != 24*time.Hour {
 		t.Fatalf("the next day starts at %+v", got)
+	}
+	for _, limited := range []bool{true, false} {
+		caps := map[string]int64{}
+		if limited {
+			caps[CapTotal] = 0
+		}
+		other := newHarness(t, wednesday, capConfig(caps))
+		if got, ok := other.engine.Today(other.character(capTestChar, "acct")); !ok || got.Limited != limited || got.Limit != 0 {
+			t.Fatalf("limited %v reads %+v (%v)", limited, got, ok)
+		}
 	}
 	if _, ok := h.engine.Today(nil); ok {
 		t.Fatal("nobody has an honor day")

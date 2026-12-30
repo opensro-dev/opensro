@@ -110,6 +110,18 @@ func StatusNotificationFrame(message string) Frame {
 	return notificationFrameOn(StatusNoticeChannel, clampNoticeText(message))
 }
 
+// FittingNotice is the first of texts, longest first, that a notification
+// shows whole: a line whose numbers grew too wide says less instead of
+// losing its end. The last one stands when none fits.
+func FittingNotice(texts ...string) string {
+	for _, text := range texts {
+		if clampNoticeText(text) == text {
+			return text
+		}
+	}
+	return texts[len(texts)-1]
+}
+
 // clampNoticeText cuts message to noticeTextUnits, never inside a
 // surrogate pair.
 func clampNoticeText(message string) string {

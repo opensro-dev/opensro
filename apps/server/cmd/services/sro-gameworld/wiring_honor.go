@@ -136,7 +136,7 @@ func (game *gameplayPlane) installHonorSource() {
 			game.chat.HonorStanding = func(c *enterworld.Character) chat.HonorStanding {
 				today, known := engine.Today(c)
 				return chat.HonorStanding{Permanent: int64(engine.Balance(c)), Weekly: engine.Weekly(c),
-					Today: today.Earned, DayLimit: today.Limit, ResetIn: today.ResetIn, TodayKnown: known}
+					Today: today.Earned, DayLimit: today.Limit, Limited: today.Limited, ResetIn: today.ResetIn, TodayKnown: known}
 			}
 		}
 	}
