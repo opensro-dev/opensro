@@ -9,10 +9,11 @@ manifest bytes are its wire bytes. The ceiling is 80% of the original PK2
 payload.
 
 No one device needs every pack: a texture may be published in several
-formats, and a device is served one of them. deviceReach counts what each
-kind of device can ask for, by the client's own choice (texture-variants.ts).
-It says how much a device can download, not how much it did: the client reads
-files on demand (observe_served_transfer.mjs measures that).
+formats, and a device is served one of them. deviceReach adds up the files
+each kind of device selects, by the client's own choice (texture-variants.ts).
+It is no limit on the transfer: a small pack is read whole, a read can be
+repeated, and the client reads files on demand
+(observe_served_transfer.mjs measures that).
 
 ===========================================================================
 */
@@ -89,7 +90,7 @@ function storedBytes( asset ) {
 ================
 deviceReach
 
-The stored bytes of the files each kind of device can ask for. A device with a
+The stored bytes of the files each kind of device selects. A device with a
 variant set reads the variant of every texture that has one and the original
 of the rest (servedEntry in packs/reader/reads.ts). Counted by file, so a pack
 that mixes formats is split correctly; pack headers are not counted.

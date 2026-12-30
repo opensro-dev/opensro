@@ -6,8 +6,8 @@ check_served_size.mjs - the published packs stay under 80% of the original
 Measures the packs exactly as the host serves them (servedSize.mjs): each
 manifest pack must exist on disk at its recorded size, and the total must
 stay under the ceiling. Prints the published size, the startup groups' share,
-the most each kind of device can download, and every group, largest first, so
-a size regression names its owner. Only the published size is held to the
+the bytes of the files each kind of device selects, and every group, largest
+first, so a size regression names its owner. Only the published size is held to the
 ceiling; the rest is for whoever decides about it (#6782).
 
 --manifest=FILE judges a saved manifest instead, such as a release's
@@ -33,7 +33,7 @@ console.log(
 	`Published packs: ${formatBytes( size.total )} (${percentOfOriginal( size.total )} of the original PK2s)`
 );
 console.log( `Groups labelled startup: ${formatBytes( size.startup )}` );
-console.log( "The most a device can download:" );
+console.log( "Files a kind of device selects, one format of each texture:" );
 for ( const device of deviceReach( manifest ) ) {
 	console.log(
 		`  ${device.name.padEnd( 20 )} ${(device.variant ?? "original").padEnd( 8 )} ${

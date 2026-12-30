@@ -20,6 +20,7 @@ browser download as such a device does.
 import { parseArgs } from "node:util";
 
 import { observedTransfer } from "../build/shared/observedTransfer.mjs";
+import { downloadsQuiet, pendingPaths, watchDownloads } from "../lib/downloadWatch.mjs";
 import { launchProbeBrowser } from "../lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../lib/probeEndpoints.mjs";
 
@@ -32,11 +33,12 @@ const DEVICES = {
 };
 // The software adapter samples every format, so one machine measures them all.
 const SOFTWARE_WEBGPU = [ "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader" ];
+const ASSET_PREFIX = "/assets/";
 const MANIFEST_PATH = "/assets/packs/manifest.json";
 // The intro's skip area, and the window it leads to (data-ui-id).
 const INTRO = '[data-ui-id="frontend:reveal"]';
 const LOGIN = '[data-ui-id="login"]';
-// The login page is done when nothing was downloaded for this long.
+// The login page is done when no download was under way for this long.
 const QUIET_MS = 8000;
 const LIMIT_MS = 180000;
 const POLL_MS = 500;
@@ -75,31 +77,13 @@ The downloads from an empty cache to a quiet login window, by pack group.
 */
 async function measure( page, url, sampled ) {
 	await page.addInitScript( hideTextureFeatures, sampled );
-	const downloads = watchDownloads( page.context() );
+	const downloads = watchDownloads( page.context(), ASSET_PREFIX );
 	await page.goto( url.href );
 	await page.locator( INTRO ).click( { timeout: LIMIT_MS } );
 	await page.locator( LOGIN ).waitFor( { timeout: LIMIT_MS } );
 	await untilQuiet( page, downloads );
 	const manifest = await (await fetch( new URL( MANIFEST_PATH, url ) )).json();
-	return observedTransfer( manifest, downloads.responses );
-}
-
-/*
-================
-watchDownloads
-
-Collects every finished asset request, and when the last one came.
-================
-*/
-function watchDownloads( context ) {
-	const downloads = { responses: [], last: Date.now() };
-	context.on( "requestfinished", async request => {
-		const pathname = new URL( request.url() ).pathname;
-		if ( !pathname.startsWith( "/assets/" ) ) return;
-		downloads.last = Date.now();
-		downloads.responses.push( { pathname, bytes: (await request.sizes()).responseBodySize } );
-	} );
-	return downloads;
+	return { ...observedTransfer( manifest, downloads.finished ), failed: downloads.failed };
 }
 
 /*
@@ -109,8 +93,10 @@ untilQuiet
 */
 async function untilQuiet( page, downloads ) {
 	const deadline = Date.now() + LIMIT_MS;
-	while ( Date.now() - downloads.last < QUIET_MS ) {
-		if ( Date.now() > deadline ) throw Error( `Still downloading after ${LIMIT_MS / 1000} s` );
+	while ( !downloadsQuiet( downloads, QUIET_MS ) ) {
+		if ( Date.now() > deadline ) {
+			throw Error( `Still downloading after ${LIMIT_MS / 1000} s: ${pendingPaths( downloads ).join( ", " )}` );
+		}
 		await page.waitForTimeout( POLL_MS );
 	}
 }
@@ -139,6 +125,8 @@ function hideTextureFeatures( sampled ) {
 /*
 ================
 print
+
+A download that failed is named: its bytes are missing from the total.
 ================
 */
 function print( seen ) {
@@ -146,6 +134,8 @@ function print( seen ) {
 	for ( const group of seen.groups ) {
 		console.log( `  ${group.name.padEnd( 22 )} ${formatBytes( group.bytes ).padStart( 10 )}` );
 	}
+	if ( seen.failed.length ) console.log( `Not counted, ${seen.failed.length} failed:` );
+	for ( const { pathname, reason } of seen.failed ) console.log( `  ${pathname}: ${reason}` );
 }
 
 /*

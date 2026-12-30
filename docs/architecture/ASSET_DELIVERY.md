@@ -89,7 +89,7 @@ Three different sizes answer "how big is the game" (#6782):
 | Size | Command | Live release of 2026-12-29 |
 | --- | --- | --- |
 | Published: every pack the host stores. This is what the 80% ceiling (1798 MiB) judges | `pnpm assets check served` | 3745 MiB |
-| Reach: the most one device can download, with one format of each texture | the same command | 3071 MiB on a computer (BC), 3285 MiB on a phone (ASTC) |
+| Selected: every file one kind of device can use, with one format of each texture. The transfer can be larger, since small packs are read whole | the same command | 3071 MiB on a computer (BC), 3285 MiB on a phone (ASTC) |
 | Observed: what a browser downloads up to the login window, with an empty cache | `pnpm assets observe served -- --url=<client>/play --device=bc` (or `astc`, `none`) | about 84 MiB on a computer, 95 MiB on a phone |
 
 `pnpm assets check served -- --manifest=FILE` reads a saved manifest, such as a
