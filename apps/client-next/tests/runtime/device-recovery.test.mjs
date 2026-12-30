@@ -82,6 +82,31 @@ test("device recovery paces eight attempts and renews after a stable minute", ()
 	assert.equal( spent.fallback(), false, "hardware attempts come first again" );
 });
 
+test("a browser that keeps offering no adapter gets the software attempt after eight seconds", () => {
+	const missing = String( new Error( NO_WEBGPU_ADAPTER ) ), lost = "Device lost (unknown): DXGI_ERROR_DEVICE_HUNG";
+	/** Runs the budget on one clock: each attempt fails at once with its answer. */
+	const walk = () => {
+		const recovery = createDeviceRecovery();
+		let now = 0, error = lost, tries = 0;
+		for ( ;; ) {
+			while ( !recovery.due( now, error ) ) now += 100;
+			if ( recovery.fallback() ) return { tries, now };
+			recovery.began();
+			error = missing;
+			tries++;
+		}
+	};
+	assert.deepEqual( walk(), { tries: 4, now: 8000 } );
+
+	// Any other answer starts the count again: the chip is there.
+	const recovery = createDeviceRecovery();
+	for ( const error of [ lost, missing, missing, missing, lost, missing ] ) {
+		recovery.due( 0, error );
+		recovery.began();
+	}
+	assert.equal( recovery.fallback(), false );
+});
+
 test("the device-creation refusals are the ones only a browser restart cures", () => {
 	assert.equal(
 		isDeviceCreationRefusal(

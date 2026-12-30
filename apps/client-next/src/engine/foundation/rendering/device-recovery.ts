@@ -19,6 +19,13 @@ time drives it, with no timer of its own.
 // whole budget is under two minutes: a reset outlives the first attempts, and
 // a machine that never recovers still reaches the visible failure.
 const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30000 ] as const;
+// How many requests in a row the browser may answer with no hardware adapter
+// before the software attempt. Right after a reset that answer can pass, so
+// the first rungs (8 s) are kept; a browser that has turned the chip off after
+// a crash keeps saying it, and a freshly loaded page takes the software
+// adapter at once (device.ts). Walking the whole ladder kept the world black
+// for 108 s, longer than a player waits before reloading (2026-12-30).
+const NO_ADAPTER_ANSWERS = 4;
 // The device-loss wordings (isDeviceLostRejection): the plain sentence,
 // Dawn's bracketed object label, and the instance gone with its GPU
 // process. A pattern source, not a RegExp: shared module state must be a
@@ -143,7 +150,11 @@ createDeviceRecovery
 ================
 */
 export function createDeviceRecovery() {
-	let attempts = 0, fallbackUsed = false, failedAt: number | null = null, runningSince: number | null = null;
+	let attempts = 0,
+		missingInARow = 0,
+		fallbackUsed = false,
+		failedAt: number | null = null,
+		runningSince: number | null = null;
 	return {
 		/*
 		================
@@ -167,15 +178,21 @@ export function createDeviceRecovery() {
 		================
 		due
 
-		Called on frames where the device has failed recoverably.
+		Called on frames where the device has failed recoverably, with its
+		error. A browser that keeps answering that it has no adapter ends
+		the hardware ladder early.
 		================
 		*/
-		due( nowMs: number ) {
+		due( nowMs: number, error: string | null = null ) {
 			runningSince = null;
+			if ( failedAt === null ) {
+				failedAt = nowMs;
+				missingInARow = isWebGpuMissing( error ) ? missingInARow + 1 : 0;
+				if ( missingInARow >= NO_ADAPTER_ANSWERS ) attempts = DEVICE_RECOVERY_DELAYS_MS.length;
+			}
 			// The software attempt touches no hardware device, so it is
 			// due the moment the ladder is spent.
 			if ( attempts >= DEVICE_RECOVERY_DELAYS_MS.length ) return !fallbackUsed;
-			failedAt ??= nowMs;
 			return nowMs - failedAt >= DEVICE_RECOVERY_DELAYS_MS[attempts]!;
 		},
 		/*

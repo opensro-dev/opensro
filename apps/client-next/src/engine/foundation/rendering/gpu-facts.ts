@@ -143,6 +143,8 @@ export interface GpuFacts {
 	};
 	readonly vendor?: string;
 	readonly architecture?: string;
+	// The browser's software renderer stands in for the graphics chip.
+	readonly software?: boolean;
 	readonly degradedPipelines?: readonly string[];
 	readonly particleGraphs?: ParticleGraphFacts;
 }

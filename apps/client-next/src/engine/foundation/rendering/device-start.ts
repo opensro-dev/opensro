@@ -151,7 +151,7 @@ What the renderer knows about the device it is about to replace.
 export interface ReplacedDevice {
 	readonly error: string | null;
 	readonly stage: DeviceStartStage;
-	readonly facts: Pick<GpuFacts, "vendor" | "architecture"> | null;
+	readonly facts: Pick<GpuFacts, "vendor" | "architecture" | "software"> | null;
 	// Whether a frame with the scene was recorded and submitted on it.
 	readonly drew: boolean;
 }
@@ -168,9 +168,9 @@ function replacementReport( lost: ReplacedDevice, ageMs: number ): Degradation {
 	const adapter = `${lost.facts?.vendor || UNKNOWN_FIELD}/${lost.facts?.architecture || UNKNOWN_FIELD}`;
 	return {
 		code: DEVICE_REPLACED_CODE,
-		message: `adapter=${adapter} drew=${lost.drew} ageMs=${ageMs} stage=${lost.stage} error=${
-			lost.error ?? UNKNOWN_FIELD
-		}`
+		message: `adapter=${adapter} software=${
+			lost.facts?.software === true
+		} drew=${lost.drew} ageMs=${ageMs} stage=${lost.stage} error=${lost.error ?? UNKNOWN_FIELD}`
 	};
 }
 

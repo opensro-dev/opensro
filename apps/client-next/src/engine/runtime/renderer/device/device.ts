@@ -90,13 +90,19 @@ gpuFacts
 The facts of one adapter for bug reports (foundation/rendering/gpu-facts.ts).
 Vendor and architecture are kept only when they are short lowercase tokens.
 Diagnostics never fail a device: an adapter missing a field reports 0 or
-nothing for it.
+nothing for it. A software adapter is one the browser calls so, or one
+given to a request for it: a browser may name neither vendor nor
+architecture for either kind (2026-12-30, 13 reports "adapter=-/-").
 ================
 */
-function gpuFacts( adapter: GPUAdapter, device?: GPUDevice | null ): GpuFacts {
-	const info = (adapter as GPUAdapter & { info?: { vendor?: string; architecture?: string; }; }).info ??
+function gpuFacts( adapter: GPUAdapter, softwareAsked: boolean, device?: GPUDevice | null ): GpuFacts {
+	const info = (adapter as GPUAdapter & {
+		info?: { vendor?: string; architecture?: string; isFallbackAdapter?: boolean; };
+	}).info ??
 		(device as (GPUDevice & { adapterInfo?: { vendor?: string; architecture?: string; }; }) | null | undefined)
 			?.adapterInfo;
+	const software = softwareAsked ||
+		(info as { isFallbackAdapter?: boolean; } | undefined)?.isFallbackAdapter === true;
 	const token = ( value: string | undefined ) => value && isGpuToken( value ) ? value : undefined;
 	const vendor = token( info?.vendor ), architecture = token( info?.architecture );
 	const limits = adapter.limits as Partial<GPUSupportedLimits> | undefined;
@@ -108,7 +114,8 @@ function gpuFacts( adapter: GPUAdapter, device?: GPUDevice | null ): GpuFacts {
 			maxTextureDimension2D: limits?.maxTextureDimension2D ?? 0
 		},
 		...(vendor ? { vendor } : {}),
-		...(architecture ? { architecture } : {})
+		...(architecture ? { architecture } : {}),
+		...(software ? { software } : {})
 	};
 }
 
@@ -336,9 +343,11 @@ export function createDevice(
 		const adapterRequest: GPURequestAdapterOptions | undefined = fallbackAdapter ?
 			{ forceFallbackAdapter: true } :
 			undefined;
+		let softwareAsked = fallbackAdapter;
 		const requested = navigator.gpu.requestAdapter( adapterRequest );
 		const available = recovering || fallbackAdapter ? requested : requested.then( adapter => {
 			if ( adapter || generation !== epoch ) return adapter;
+			softwareAsked = true;
 			return navigator.gpu.requestAdapter( { forceFallbackAdapter: true } );
 		} );
 		available.then( adapter => {
@@ -349,7 +358,7 @@ export function createDevice(
 				retryable = recovering;
 				throw new Error( NO_WEBGPU_ADAPTER );
 			}
-			facts = gpuFacts( adapter );
+			facts = gpuFacts( adapter, softwareAsked );
 			startStage = "device";
 			return adapter.requestDevice( { requiredFeatures: deviceRequiredFeatures( adapter, timingEnabled ) } );
 		} ).then( created => {

@@ -59,7 +59,7 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	mockGlobal( t, "GPUBufferUsage", { UNIFORM: 64, COPY_DST: 8, STORAGE: 128 } );
 	mockGlobal( t, "GPUTextureUsage", { TEXTURE_BINDING: 4, COPY_DST: 2, RENDER_ATTACHMENT: 16 } );
 	const devices = [];
-	let refuseSurface = false;
+	let refuseSurface = false, chipOff = false;
 	const context = {
 		configure() {},
 		unconfigure() {},
@@ -74,105 +74,106 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	};
 	mockGlobal( t, "navigator", {
 		gpu: {
-			requestAdapter: async () => ({
-				features: new Set(),
-				info: { vendor: "qualcomm", architecture: "adreno-7xx" },
-				requestDevice: async () => {
-					let lose;
-					const index = devices.length;
-					const device = {
-						limits: GPU_LIMITS,
-						lost: new Promise( resolve => lose = resolve ),
-						addEventListener() {},
-						destroyed: false,
-						destroy() {
-							this.destroyed = true;
-						},
-						pushErrorScope() {},
-						popErrorScope: async () => null,
-						createShaderModule() {
-							return { getCompilationInfo: async () => ({ messages: [] }) };
-						},
-						createBindGroupLayout() {
-							return {};
-						},
-						createPipelineLayout() {
-							return {};
-						},
-						createComputePipelineAsync: async () => ({}),
-						createRenderPipeline() {
-							return {
-								getBindGroupLayout() {
-									return {};
+			requestAdapter: async request =>
+				chipOff && !request?.forceFallbackAdapter ? null : ({
+					features: new Set(),
+					info: { vendor: "qualcomm", architecture: "adreno-7xx" },
+					requestDevice: async () => {
+						let lose;
+						const index = devices.length;
+						const device = {
+							limits: GPU_LIMITS,
+							lost: new Promise( resolve => lose = resolve ),
+							addEventListener() {},
+							destroyed: false,
+							destroy() {
+								this.destroyed = true;
+							},
+							pushErrorScope() {},
+							popErrorScope: async () => null,
+							createShaderModule() {
+								return { getCompilationInfo: async () => ({ messages: [] }) };
+							},
+							createBindGroupLayout() {
+								return {};
+							},
+							createPipelineLayout() {
+								return {};
+							},
+							createComputePipelineAsync: async () => ({}),
+							createRenderPipeline() {
+								return {
+									getBindGroupLayout() {
+										return {};
+									}
+								};
+							},
+							async createRenderPipelineAsync() {
+								if ( index === 1 ) {
+									throw new DOMException( "Not enough memory left.", "OperationError" );
 								}
-							};
-						},
-						async createRenderPipelineAsync() {
-							if ( index === 1 ) {
-								throw new DOMException( "Not enough memory left.", "OperationError" );
+								return {
+									getBindGroupLayout() {
+										return {};
+									}
+								};
+							},
+							createSampler() {
+								return {};
+							},
+							createBuffer() {
+								return { destroy() {} };
+							},
+							createTexture() {
+								return {
+									createView() {
+										return {};
+									},
+									destroy() {}
+								};
+							},
+							createBindGroup() {
+								return {};
+							},
+							createRenderBundleEncoder() {
+								return {
+									setPipeline() {},
+									setBindGroup() {},
+									draw() {},
+									finish() {
+										return {};
+									}
+								};
+							},
+							createCommandEncoder() {
+								return {
+									beginRenderPass() {
+										return {
+											end() {},
+											setBlendConstant() {},
+											executeBundles() {},
+											setPipeline() {},
+											setBindGroup() {},
+											draw() {}
+										};
+									},
+									finish() {
+										return {};
+									}
+								};
+							},
+							queue: {
+								writeBuffer() {},
+								writeTexture() {},
+								submit() {},
+								copyExternalImageToTexture() {},
+								onSubmittedWorkDone: async () => undefined
 							}
-							return {
-								getBindGroupLayout() {
-									return {};
-								}
-							};
-						},
-						createSampler() {
-							return {};
-						},
-						createBuffer() {
-							return { destroy() {} };
-						},
-						createTexture() {
-							return {
-								createView() {
-									return {};
-								},
-								destroy() {}
-							};
-						},
-						createBindGroup() {
-							return {};
-						},
-						createRenderBundleEncoder() {
-							return {
-								setPipeline() {},
-								setBindGroup() {},
-								draw() {},
-								finish() {
-									return {};
-								}
-							};
-						},
-						createCommandEncoder() {
-							return {
-								beginRenderPass() {
-									return {
-										end() {},
-										setBlendConstant() {},
-										executeBundles() {},
-										setPipeline() {},
-										setBindGroup() {},
-										draw() {}
-									};
-								},
-								finish() {
-									return {};
-								}
-							};
-						},
-						queue: {
-							writeBuffer() {},
-							writeTexture() {},
-							submit() {},
-							copyExternalImageToTexture() {},
-							onSubmittedWorkDone: async () => undefined
-						}
-					};
-					devices.push( { device, lose } );
-					return device;
-				}
-			}),
+						};
+						devices.push( { device, lose } );
+						return device;
+					}
+				}),
 			getPreferredCanvasFormat: () => "bgra8unorm"
 		}
 	} );
@@ -197,7 +198,7 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	// The picture was black while the game ran on: the loss is reported once.
 	assert.deepEqual( renderer.takeDegradations(), [ {
 		code: "gpu-device-replaced",
-		message: "adapter=qualcomm/adreno-7xx drew=true ageMs=5000 stage=pipelines " +
+		message: "adapter=qualcomm/adreno-7xx software=false drew=true ageMs=5000 stage=pipelines " +
 			"error=Device lost (unknown): fixture loss"
 	} ] );
 	assert.deepEqual( renderer.takeDegradations(), [], "handed out once" );
@@ -230,5 +231,24 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	await framesUntil( 5 );
 	assert.match( renderer.takeDegradations()[0].message, /drew=false .*Out of memory/ );
 	refuseSurface = false;
+	// The browser turns the chip off: eight seconds of asking, then its software adapter.
+	await settle();
+	renderer.frame( { width: 100, height: 100 } );
+	assert.equal( renderer.phase(), "running", renderer.error() ?? undefined );
+	nowMs += 1000;
+	renderer.frame( { width: 100, height: 100 } );
+	nowMs += 60000;
+	renderer.frame( { width: 100, height: 100 } );
+	chipOff = true;
+	devices[4].lose( { reason: "unknown", message: "fixture loss" } );
+	await settle();
+	const lostAtMs = nowMs;
+	while ( devices.length < 6 && nowMs < lostAtMs + 60000 ) {
+		renderer.frame( { width: 100, height: 100 } );
+		await settle();
+		nowMs += 100;
+	}
+	assert.equal( devices.length, 6 );
+	assert.ok( nowMs - lostAtMs < 10000, `the picture came back after ${nowMs - lostAtMs} ms` );
 	renderer.dispose();
 });
