@@ -7,8 +7,7 @@ job a suit and nothing else, so off is native.
 | --- | --- | --- | --- |
 | `SRO_JOB_EQUIPMENT` | Build and server | off | The build stages the gear, its materials and its recipes. The server serves the recipes, sells the Stone of Dismantling and lets a hunter or thief wear the gear. Needs no other switch. |
 
-**Not finished:** the client has no window to wear a piece in yet, and nothing gives Shining Stones yet. Both follow
-under #4575. Keep the switch off until then.
+**Not finished:** nothing gives Shining Stones yet. That follows under #4575. Keep the switch off until then.
 
 ## The gear
 
@@ -30,10 +29,21 @@ under #4575. Keep the switch off until then.
   changes neither the attack range nor which skills work.
 - It does not wear out, others cannot see it, and nobody can leave a job while wearing its gear.
 
+## The page in the inventory
+
+- The button under the character goes round three pages: equipment, avatar and job equipment. The entry names the worn
+  pieces while the server has the switch on, or while the character still wears one; without that the button has the
+  original's two pages.
+- The eleven places stand where the equipment's own do, as in the later client. The special dress keeps its place on
+  every page, because the job suit in it is what makes the gear count.
+- A piece goes on by a double click, a right click, or a drop on a place or on the character. The same gestures take it
+  off. Its tooltip asks for the Hunter or Thief Grade as this game counts it, and a piece of the other job or a higher
+  grade is marked like any gear the character cannot wear.
+
 ## Turning it off again
 
 - With the server's switch off every piece stays where it is. A worn one gives nothing and can be taken off, but not
-  put on.
+  put on: the client says so and sends nothing. The page closes with the last piece.
 - Once players own any of these items, keep building the game data with `SRO_JOB_EQUIPMENT=on`: a client cannot read an
   item it has no data for, so its owner could not enter the game. The server refuses to start on a build without them
   while any is stored, and says so.

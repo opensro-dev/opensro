@@ -10,6 +10,7 @@ and the durability maximum a repair restores (itemMaxDurability).
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { ItemWireField } from "@/engine/contracts/item-wire-fields";
+import { standInType } from "../gameplay/job-gear";
 import type { TooltipRow } from "./tooltip-rows";
 // 78C5B0 -> 78BD00 -> 555720. Variance is packed per equipment family,
 // not one common sequence of stats. The callee consumes only the low byte
@@ -65,7 +66,7 @@ export function itemTooltipStats( item: InventoryItem, text: ( symbol: string ) 
 		if ( n === undefined ) throw Error( "Missing item tooltip stat " + key );
 		return n;
 	};
-	const rows: TooltipRow[] = [], tid3 = (item.typeFlags >>> 7) & 15, bits = BigInt( item.variance );
+	const rows: TooltipRow[] = [], tid3 = (standInType( item.typeFlags ) >>> 7) & 15, bits = BigInt( item.variance );
 	const v = ( index: number ) => Number( bits >> BigInt( index * 5 ) & 31n ), plus = item.plus;
 	const percent = ( value: number, lo: number, hi: number ) =>
 		hi === lo ? 100 : Math.trunc( (value - lo) / (hi - lo) * 100 );

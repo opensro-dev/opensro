@@ -6,6 +6,7 @@ storage-carry.ts - carried item lookup and private withdrawal confirmation
 ===========================================================================
 */
 import type { UiView } from "@/engine/contracts/ui";
+import { JOB_GEAR_CONTROL } from "@/engine/foundation/gameplay/job-gear";
 import { STORAGE_MOVE_WITHDRAW, type StorageMove } from "@/engine/foundation/gameplay/storage-room";
 
 const ACCEPT = "prize-claim-yes", DECLINE = "prize-claim-no";
@@ -24,12 +25,13 @@ The item row a carry shows, read from the container its source names.
 ================
 */
 export function carriedRow(
-	carried: { source: string; slot: number; avatar?: boolean; },
+	carried: { source: string; slot: number; worn?: boolean; },
 	game: UiView["gameplay"] | undefined,
 	cosGid: number,
 	cubeSlot: number | null
 ) {
 	if ( carried.source.startsWith( "shop-offer:" ) ) return game?.shop?.offers[carried.slot];
+	if ( carried.source.startsWith( JOB_GEAR_CONTROL ) ) return game?.jobGear?.find( row => row.slot === carried.slot );
 	if ( carried.source.startsWith( "arena-chest-item:" ) ) {
 		return game?.arenaChest?.items.find( row => row.slot === carried.slot );
 	}
@@ -43,7 +45,7 @@ export function carriedRow(
 		const cube = cubeSlot === null ? undefined : game?.inventory.find( row => row.slot === cubeSlot );
 		return cube?.linkedStorage?.rows.find( row => row.slot === carried.slot );
 	}
-	return (carried.avatar ? game?.avatarInventory : game?.inventory)?.find( row => row.slot === carried.slot );
+	return (carried.worn ? game?.avatarInventory : game?.inventory)?.find( row => row.slot === carried.slot );
 }
 
 /*

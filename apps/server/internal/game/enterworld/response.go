@@ -369,6 +369,7 @@ type BootstrapResult struct {
 	// JobGear are the worn pieces of the hunters' and thieves' gear
 	// (SRO_JOB_EQUIPMENT, #4575).
 	JobGear          []EquipItemRow
+	JobGearOff       bool
 	EquipItems       []EquipItemRow
 	LocalPlayerEntry *LocalPlayerEntry
 	ChatPermissions  ChatPermissions

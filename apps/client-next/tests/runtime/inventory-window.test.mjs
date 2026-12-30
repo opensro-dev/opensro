@@ -74,7 +74,7 @@ function shown( game = {}, more = {} ) {
 			owner: "primary",
 			page: 0,
 			selected: -1,
-			avatarView: false,
+			worn: "equipment",
 			dollYaw: 0,
 			clock: 0,
 			repairing: false,
@@ -202,7 +202,7 @@ test("the equipment stands on its plates, the hands on wider ones", () => {
 });
 
 test("the avatar view keeps the special dress and swaps the rest", () => {
-	const ui = shown( {}, { avatarView: true } );
+	const ui = shown( {}, { worn: "avatar" } );
 	assert.deepEqual( ids( ui, "slot:" ).slice( 32 ), [ "slot:8" ] );
 	assert.deepEqual( ids( ui, "avatar:" ), [ 1, 2, 3, 4 ].map( type => "avatar:" + type ) );
 	const plates = ui.art.filter( path => path?.includes( "equip_slot_" ) ).map( path =>
@@ -223,7 +223,7 @@ test("the avatar view keeps the special dress and swaps the rest", () => {
 
 test("a one-piece dress blocks the empty attachment, not a worn one", () => {
 	const blocked = pieces => {
-		const ui = shown( { avatarInventory: pieces }, { avatarView: true } );
+		const ui = shown( { avatarInventory: pieces }, { worn: "avatar" } );
 		return [ ui.on( "avatar:3" ).disabled, ui.on( "avatar:2" ).disabled, ui.art.includes( INT_EFFECT ) ];
 	};
 	assert.deepEqual( blocked( [ dress( true ) ] ), [ true, false, true ] );
@@ -232,7 +232,7 @@ test("a one-piece dress blocks the empty attachment, not a worn one", () => {
 });
 
 test("a worn piece stands in its own socket", () => {
-	const hat = avatarPiece( 1, { name: "Hat" } ), ui = shown( { avatarInventory: [ hat ] }, { avatarView: true } );
+	const hat = avatarPiece( 1, { name: "Hat" } ), ui = shown( { avatarInventory: [ hat ] }, { worn: "avatar" } );
 	const { rect, label, draggable } = ui.on( "avatar:1" );
 	assert.deepEqual( [ label, draggable ], [ "Hat", true ] );
 	assert.deepEqual( ui.calls.itemEffects, [ { id: "avatar:1", owned: hat, r: rect } ] );
@@ -241,16 +241,16 @@ test("a worn piece stands in its own socket", () => {
 
 test("the server's switch adds the Spirit's socket, its lent skills their strip", () => {
 	const plates = ui => ui.art.filter( path => path?.includes( "pt_block02" ) ).length;
-	const empty = shown( { spiritSocket: true }, { avatarView: true } );
+	const empty = shown( { spiritSocket: true }, { worn: "avatar" } );
 	assert.deepEqual( empty.on( "avatar:5" ).rect, [ DOLL[0] + 5, DOLL[1] + 172, 32, 32 ] );
 	assert.equal( plates( empty ), 1 );
-	const lent = shown( { spiritSocket: true, spiritSkills: [ 3, 39 ] }, { avatarView: true } );
+	const lent = shown( { spiritSocket: true, spiritSkills: [ 3, 39 ] }, { worn: "avatar" } );
 	assert.equal( plates( lent ), 2 );
 	assert.deepEqual( [ 3, 39 ].map( id => lent.on( "skill:" + id ).rect.slice( 0, 2 ) ), [
 		[ DOLL[0] + 11, DOLL[1] + 244 ],
 		[ DOLL[0] + 52, DOLL[1] + 244 ]
 	] );
-	assert.equal( plates( shown( {}, { avatarView: true } ) ), 0 );
+	assert.equal( plates( shown( {}, { worn: "avatar" } ) ), 0 );
 	assert.deepEqual( ids( shown( { spiritSocket: true } ), "avatar:" ), [] );
 });
 
@@ -258,9 +258,25 @@ test("a balloon has a socket while it is worn or carried", () => {
 	const carried = { inventory: [ { slot: 13, ...BALLOON } ] },
 		worn = { avatarInventory: [ { slot: 5, ...BALLOON } ] };
 	for ( const game of [ carried, worn ] ) {
-		const { rect } = shown( game, { avatarView: true } ).on( "avatar:6" );
+		const { rect } = shown( game, { worn: "avatar" } ).on( "avatar:6" );
 		assert.deepEqual( rect, [ DOLL[0] + 41, DOLL[1] + 172, 32, 32 ] );
 	}
+});
+
+test("the job page has the equipment's places, and the button goes round three pages", () => {
+	const hat = { slot: 0, typeFlags: 0x42c | 1 << TID4, icon: "h", name: "Hat" };
+	const ui = shown( { jobGear: [ hat ] }, { worn: "job" } );
+	assert.deepEqual( ids( ui, "job-gear:" ), range( 0, 10 ).map( slot => "job-gear:" + slot ) );
+	assert.deepEqual( [ ui.on( "job-gear:0" ).label, ui.on( "job-gear:0" ).draggable ], [ "Hat", true ] );
+	assert.deepEqual( [ ui.on( "job-gear:6" ).label, ui.on( "job-gear:6" ).draggable ], [
+		"Job equipment slot 6",
+		false
+	] );
+	assert.deepEqual( ids( ui, "avatar:" ), [] );
+	const button = view => view.calls.authoredButton.find( ( { id } ) => id === "equipment-view" );
+	const opens = [ "equipment", "avatar", "job" ].map( worn => button( shown( { jobGear: [] }, { worn } ) ) );
+	assert.deepEqual( opens.map( ( { label } ) => label ), [ "Avatar", "Job equipment", "Equipment" ] );
+	assert.match( opens[1].node.texture, /v1696\/interface\/equipment\/equip_slot_job_button\.texture$/ );
 });
 
 test("the doll takes drops, and turns with its character", () => {

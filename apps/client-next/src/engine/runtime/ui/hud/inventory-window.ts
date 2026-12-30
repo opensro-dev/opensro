@@ -6,14 +6,15 @@ inventory-window.ts - draws the inventory and equipment window
 CIFInventory and CIFEquipment (resinfo ifinventory.txt, ifequipment.txt) in
 the main popup: one page of the bag with its tabs, the doll with the worn
 equipment or the avatar pieces around it, and the gold line. The port adds
-the Spirit's and the balloon's avatar sockets. Which page, slot and view are
-shown stays in ui.ts, which also takes the clicks.
+the Spirit's and the balloon's avatar sockets, and a third page for the job
+gear. worn-gear.ts keeps which page is open; the bag's page, the slot and the
+clicks are ui.ts's.
 
 ===========================================================================
 */
 import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import {
 	avatarSocket,
 	BALLOON_SOCKET,
@@ -23,6 +24,7 @@ import {
 	LAST_AVATAR_SOCKET,
 	SPIRIT_SOCKET
 } from "@/engine/foundation/gameplay/avatar-socket";
+import { JOB_GEAR_CONTROL } from "@/engine/foundation/gameplay/job-gear";
 import {
 	SPIRIT_SKILL_SLOT_X,
 	SPIRIT_SKILL_SLOT_Y,
@@ -30,7 +32,13 @@ import {
 	SPIRIT_SOCKET_RECT
 } from "@/engine/foundation/gameplay/spirit-skills";
 import { type AuthoredLayout, authoredRect } from "@/engine/foundation/ui/authored-layout";
-import { bagTabRow, INVENTORY_BAG_TABS, inventorySlots } from "@/engine/foundation/ui/inventory-layout";
+import {
+	bagTabRow,
+	INVENTORY_BAG_TABS,
+	inventorySlots,
+	nextWornPage,
+	type WornPage
+} from "@/engine/foundation/ui/inventory-layout";
 import {
 	avatarAttachmentBlocked,
 	equipmentSlotMirror,
@@ -38,6 +46,7 @@ import {
 } from "@/engine/foundation/ui/item-slot-effects";
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { inventoryItemCooldownQuads } from "@/engine/foundation/ui/quickslot-cooldown";
+import { RES_LAYOUT_V1696_IMAGE_ROOT } from "@/engine/foundation/ui/res-layout";
 import type { AuthoredControlPaint, HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawImage, placed } from "./alchemy-parts";
 import type { HudItemSlotContext, ItemCellPaint, ItemMarkPaint } from "./hud-view";
@@ -57,6 +66,14 @@ const SPECIAL_DRESS_ID = 108;
 const AVATAR_SLOT_ID = 112;
 const VIEW_AVATAR_ID = 13;
 const VIEW_EQUIPMENT_ID = 14;
+// The button that opens each page: v1.150's two, and the later client's art on
+// the place they share.
+const PAGE_BUTTONS = {
+	equipment: { id: VIEW_EQUIPMENT_ID, label: "Equipment" },
+	avatar: { id: VIEW_AVATAR_ID, label: "Avatar" },
+	job: { id: VIEW_AVATAR_ID, label: "Job equipment" }
+} as const;
+const JOB_BUTTON_ART = RES_LAYOUT_V1696_IMAGE_ROOT + "interface/equipment/equip_slot_job_button";
 const TURN_BUTTONS = [
 	[ 10, "doll-left", "Rotate left" ],
 	[ 11, "doll-right", "Rotate right" ],
@@ -73,6 +90,10 @@ const AVATAR_PLATE = "Media/interface/equipment/equip_slot_";
 // By socket. The Spirit's and the balloon's are port-only and share the
 // generic plate; the v1.150 art has none of theirs.
 const AVATAR_PLATES = [ "", "helm", "cloth", "pandernt", "plag", "extraneous", "extraneous" ] as const;
+// The later client's job page (ifequipment.txt GDR_EQUIPMENT_SLOT_161 on) puts
+// its eleven slots where the equipment's own stand: hat, chest, shoulders,
+// gloves, trousers, shoes, weapon, earring, necklace and two rings.
+const JOB_GEAR_PLACES = [ 0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12 ] as const;
 const DRESS_SOCKET = 2;
 const ATTACHMENT_SOCKET = 3;
 
@@ -98,7 +119,7 @@ interface InventoryView {
 	readonly owner: string;
 	readonly page: number;
 	readonly selected: number;
-	readonly avatarView: boolean;
+	readonly worn: WornPage;
 	readonly dollYaw: number;
 	readonly clock: number;
 	readonly repairing: boolean;
@@ -292,14 +313,15 @@ function drawDoll( frame: UiAuthoredFrame, draw: InventoryPaint, { hud, game, do
 drawEquipment
 
 592C50: the avatar view keeps the special dress's socket and replaces the
-other twelve.
+other twelve. The job page does too: the gear counts only in the job suit,
+which that socket holds.
 ================
 */
 function drawEquipment( frame: UiAuthoredFrame, draw: InventoryPaint, view: InventoryView, [x, y]: At ) {
-	const { hud, avatarView } = view;
+	const { hud } = view, all = view.worn === "equipment";
 	for ( const node of Object.values( hud.windows.ifequipment! ) ) {
 		const slot = node.id - FIRST_SLOT_ID, rect = authoredRect( node, x, y );
-		if ( slot < 0 || slot >= EQUIPMENT_SLOTS || avatarView && node.id !== SPECIAL_DRESS_ID ) continue;
+		if ( slot < 0 || slot >= EQUIPMENT_SLOTS || !all && node.id !== SPECIAL_DRESS_ID ) continue;
 		const hand = slot === WEAPON_SLOT || slot === SHIELD_SLOT;
 		drawPlate( frame, rect, hand ? HAND_PLATE_MARGIN : PLATE_MARGIN, hud.popupArt.sockets[slot]! );
 		drawSlot( frame, draw, view, { slot, rect } );
@@ -394,17 +416,59 @@ function drawAvatar( frame: UiAuthoredFrame, draw: InventoryPaint, view: Invento
 
 /*
 ================
-drawDollButtons
+drawJobGear
+
+Port-only, later-native (v1.696, SRO_JOB_EQUIPMENT, #4575): the job gear in
+place of the equipment.
+================
+*/
+function drawJobGear( frame: UiAuthoredFrame, draw: InventoryPaint, view: InventoryView, [x, y]: At ) {
+	const { hud, game } = view, layout = hud.windows.ifequipment!;
+	JOB_GEAR_PLACES.forEach( ( place, slot ) => {
+		const rect = authoredRect( byId( layout, FIRST_SLOT_ID + place ), x, y ), id = JOB_GEAR_CONTROL + slot;
+		const item = game?.jobGear?.find( row => row.slot === slot );
+		drawPlate(
+			frame,
+			rect,
+			place === WEAPON_SLOT ? HAND_PLATE_MARGIN : PLATE_MARGIN,
+			hud.popupArt.sockets[place]!
+		);
+		if ( item ) drawIcon( frame, draw, view, { id, item, r: rect } );
+		frame.controls.push( {
+			id,
+			label: item?.name ?? "Job equipment slot " + slot,
+			rect,
+			kind: "button",
+			disabled: false,
+			...handling( view, item )
+		} );
+	} );
+}
+
+/*
+================
+drawPageButton
 
 592C50 swaps buttons 13 and 14 in place.
 ================
 */
+function drawPageButton( frame: UiAuthoredFrame, draw: InventoryPaint, view: InventoryView, [ox, oy]: At ) {
+	const opens = nextWornPage( view.worn, !!view.game?.jobGear ), { id: button, label } = PAGE_BUTTONS[opens];
+	const node = byId( view.hud.windows.ifequipment!, button ), id = "equipment-view";
+	if ( opens !== "job" ) return draw.authoredButton( frame, { node, ox, oy, id, label } );
+	const face = frame.hover !== id ? "" : frame.pressed === id ? "_press" : "_focus";
+	const texture = nativeImageFile( JOB_BUTTON_ART + face );
+	draw.authoredButton( frame, { node: { ...node, texture }, ox, oy, id, label } );
+}
+
+/*
+================
+drawDollButtons
+================
+*/
 function drawDollButtons( frame: UiAuthoredFrame, draw: InventoryPaint, view: InventoryView, [ox, oy]: At ) {
 	const layout = view.hud.windows.ifequipment!;
-	const [id, label] = view.avatarView ?
-		[ VIEW_EQUIPMENT_ID, "Equipment" ] as const :
-		[ VIEW_AVATAR_ID, "Avatar" ] as const;
-	draw.authoredButton( frame, { node: byId( layout, id ), ox, oy, id: "equipment-view", label } );
+	drawPageButton( frame, draw, view, [ ox, oy ] );
 	for ( const [node, action, turn] of TURN_BUTTONS ) {
 		draw.authoredButton( frame, { node: byId( layout, node ), ox, oy, id: action, label: turn } );
 	}
@@ -442,7 +506,8 @@ export function drawInventoryWindow( frame: UiAuthoredFrame, draw: InventoryPain
 	const page = drawBag( frame, draw, view, bag );
 	drawDoll( frame, draw, view, doll );
 	drawEquipment( frame, draw, view, doll );
-	if ( view.avatarView ) drawAvatar( frame, draw, view, doll );
+	if ( view.worn === "avatar" ) drawAvatar( frame, draw, view, doll );
+	if ( view.worn === "job" ) drawJobGear( frame, draw, view, doll );
 	drawDollButtons( frame, draw, view, doll );
 	drawGold( frame, draw, view, bag );
 	view.over();

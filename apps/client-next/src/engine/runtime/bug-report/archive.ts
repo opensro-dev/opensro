@@ -106,6 +106,8 @@ const SHARED_GAMEPLAY_FIELDS = [
 	"cosJournal",
 	"cosHeld",
 	"avatarInventory",
+	"jobGear",
+	"jobGearOff",
 	"equipmentSlotCount",
 	"inventorySlotCount",
 	"itemCooldowns",
@@ -697,7 +699,7 @@ function iconlessRows( rows: unknown ): unknown {
 markIconless
 
 The gameplay snapshot with iconlessRows applied to the bag, the avatar
-sockets and the open storage.
+sockets, the job gear and the open storage.
 ================
 */
 function markIconless( value: unknown ): unknown {
@@ -710,6 +712,7 @@ function markIconless( value: unknown ): unknown {
 		...gameplay,
 		inventory: iconlessRows( gameplay.inventory ),
 		avatarInventory: iconlessRows( gameplay.avatarInventory ),
+		...(gameplay.jobGear ? { jobGear: iconlessRows( gameplay.jobGear ) } : {}),
 		...(storage ? { storage: { capacity: storage.capacity, items: iconlessRows( storage.items ) } } : {})
 	};
 }

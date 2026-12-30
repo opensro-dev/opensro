@@ -39,6 +39,29 @@ export const BAG_PANE_WIDTH = 176;
 
 /*
 ================
+WornPage
+
+What stands around the doll: the equipment, the avatar pieces, or the job gear
+(port-only, SRO_JOB_EQUIPMENT, #4575).
+================
+*/
+export type WornPage = "equipment" | "avatar" | "job";
+
+/*
+================
+nextWornPage
+
+The page the one button under the doll opens. The later client's goes round
+its pages the same way; without job gear it is v1.150's switch between two.
+================
+*/
+export function nextWornPage( page: WornPage, jobGear: boolean ): WornPage {
+	if ( page === "equipment" ) return "avatar";
+	return page === "avatar" && jobGear ? "job" : "equipment";
+}
+
+/*
+================
 BagTabOrigin
 
 Where a window's first page tab sits, relative to its bag pane.

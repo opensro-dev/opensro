@@ -17,6 +17,7 @@ import {
 	REINFORCE_TARGET_CANT_BE_REINFORCED,
 	reinforcePageNotice
 } from "@/engine/foundation/gameplay/alchemy-notices";
+import { jobGearPiece } from "@/engine/foundation/gameplay/job-gear";
 import { isMagicCube } from "@/engine/foundation/gameplay/magic-cube";
 import { repairOptionsAllow } from "@/engine/foundation/gameplay/repair";
 import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
@@ -71,13 +72,14 @@ equipment requires TypeID1=3, TypeID2=1 (0x004FB2D0 CItemData_IsEquipment at
 0x00621195..0x006211B2 / 0x0062135C..0x00621371: (flags & 0x7e) === 0x2c)
 and excludes job suits (0x00550410: TypeID3=7, (flags & 0x780) === 0x380),
 avatar items (0x00550940: TypeID3=13, (flags & 0x780) === 0x680) and fortress
-hammers (0x005504C0: TypeID3=6, TypeID4=16, FORTRESS_HAMMER_FLAGS).
+hammers (0x005504C0: TypeID3=6, TypeID4=16, FORTRESS_HAMMER_FLAGS). The job
+gear (port-only, #4575) is out as the job suits are; the server refuses it.
 ================
 */
 export function isAlchemyEquipment( typeFlags: number ): boolean {
 	const flags = typeFlags & 0xfffe;
 	return (flags & 0x7e) === 0x2c && (flags & 0x780) !== 0x380 && (flags & 0x780) !== 0x680 &&
-		flags !== FORTRESS_HAMMER_FLAGS;
+		flags !== FORTRESS_HAMMER_FLAGS && !jobGearPiece( flags );
 }
 
 /*

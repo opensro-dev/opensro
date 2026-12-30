@@ -13,6 +13,7 @@ import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
 import { spiritGaugePercent } from "@/engine/foundation/gameplay/spirit-skills";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import { BLUE_BERSERK_REQUIREMENT, ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
+import { jobGearAllowed, jobGearLevel, jobGearLevelText, jobGearPiece, standInType } from "../gameplay/job-gear";
 import type { Progression } from "../gameplay/progression";
 import { itemRarityIsSealed, sealTextSymbol } from "../gameplay/item-seal";
 
@@ -98,6 +99,8 @@ export function itemTooltip(
 		readonly worn?: boolean;
 		// The character's Blue Berserk level (hwan-level.ts); absent at 0.
 		readonly hwanLevel?: number;
+		// The character's job, for the job gear's requirement row.
+		readonly job?: { readonly type: number; readonly grade: number; };
 		// What the fortress items' use restriction rows are coloured against.
 		readonly fortress?: FortressItemViewer;
 		// The skill catalogue, for an item whose description leaves its effect's numbers out.
@@ -106,8 +109,10 @@ export function itemTooltip(
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
 	const f = item.tooltip?.fields,
-		t = (item.typeFlags >>> 7) & 15,
-		k = (item.typeFlags >>> 11) & 31,
+		jobGear = jobGearPiece( item.typeFlags ),
+		type = standInType( item.typeFlags ),
+		t = (type >>> 7) & 15,
+		k = (type >>> 11) & 31,
 		equipment = (item.typeFlags & 0x7e) === 0x2c;
 	const repaired = item.magicReferences?.some( r => r.optionName === "MATTR_REPAIR" ),
 		rare = itemRarityIsSealed( f?.rarity, viewer?.expansion );
@@ -249,7 +254,7 @@ export function itemTooltip(
 			11: "EU_HEAVY_ARMOR"
 		};
 		if ( armor[t] ) {
-			add( `${text( "UIIT_STT_ARMOR_TYPE" )}: ${text( "UIO_NEWCHAR_STT_" + armor[t] )}` );
+			if ( !jobGear ) add( `${text( "UIIT_STT_ARMOR_TYPE" )}: ${text( "UIO_NEWCHAR_STT_" + armor[t] )}` );
 			const position = [ "HEAD", "SHOULDER", "BREAST", "LEG", "HAND", "FOOT" ][k - 1];
 			if ( position ) {
 				add( `${text( "UIIT_STT_ARMOR_POSITION" )}: ${text( "UIIT_STT_ARMOR_POSITION_" + position )}` );
@@ -275,7 +280,7 @@ export function itemTooltip(
 					}`
 				);
 			}
-		} else if ( t !== 7 && f.itemClass ) {
+		} else if ( t !== 7 && f.itemClass && !jobGear ) {
 			add( tooltipFormat( text( "UIIT_TOOLTIP_EQUIPMENT_CLASS" ), Math.floor( (f.itemClass - 1) / 3 ) + 1 ) );
 		}
 		// 5570E0 is shared by all six native equipment formatters, not only avatars.
@@ -331,6 +336,12 @@ export function itemTooltip(
 				(progression.masteries.find( m => m.id === type )?.level ?? 0) >= level
 			);
 		}
+	}
+	if ( jobGear ) {
+		requirement(
+			`${text( jobGearLevelText( jobGear ) )} ${jobGearLevel( item )}`,
+			jobGearAllowed( item, viewer?.job )
+		);
 	}
 	if ( f.reqStr ) requirement( `${text( "PARAM_STR" )} ${f.reqStr}`, (progression.stats?.strength ?? 0) >= f.reqStr );
 	// 569791 reads the STR field for the INT row's printed value.

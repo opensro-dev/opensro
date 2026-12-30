@@ -216,6 +216,7 @@
 		"skills-window.test.mjs",
 		"skin-change-window.test.mjs",
 		"socket-page.test.mjs",
+		"job-gear-ui.test.mjs",
 		"socket-skills-ui.test.mjs",
 		"sound-presentation.test.mjs",
 		"sox-presentation.test.mjs",

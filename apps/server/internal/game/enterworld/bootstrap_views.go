@@ -70,7 +70,8 @@ type bootstrapSuccessView struct {
 	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
 	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
 	AvatarItems             []EquipItemRow           `json:"avatarItems"`
-	JobGear                 []EquipItemRow           `json:"jobGear,omitempty"`
+	JobGear                 []EquipItemRow           `json:"jobGear,omitzero"`
+	JobGearOff              bool                     `json:"jobGearOff,omitempty"`
 	EquipItems              []EquipItemRow           `json:"equipItems"`
 	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
 	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
@@ -192,7 +193,8 @@ type bootstrapBlobSuccessView struct {
 	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
 	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
 	AvatarItems             []EquipItemRow           `json:"avatarItems"`
-	JobGear                 []EquipItemRow           `json:"jobGear,omitempty"`
+	JobGear                 []EquipItemRow           `json:"jobGear,omitzero"`
+	JobGearOff              bool                     `json:"jobGearOff,omitempty"`
 	EquipItems              []EquipItemRow           `json:"equipItems"`
 	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
 	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
@@ -270,7 +272,8 @@ type bootstrapReferenceBlobSuccessView struct {
 	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
 	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
 	AvatarItems             []EquipItemRow           `json:"avatarItems"`
-	JobGear                 []EquipItemRow           `json:"jobGear,omitempty"`
+	JobGear                 []EquipItemRow           `json:"jobGear,omitzero"`
+	JobGearOff              bool                     `json:"jobGearOff,omitempty"`
 	EquipItems              []EquipItemRow           `json:"equipItems"`
 	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
 	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
@@ -377,6 +380,7 @@ func (r *BootstrapResult) blobView() any {
 		GameWorldData:             r.GameWorldData,
 		AvatarItems:               r.AvatarItems,
 		JobGear:                   r.JobGear,
+		JobGearOff:                r.JobGearOff,
 		EquipItems:                r.EquipItems,
 		LocalPlayerEntry:          r.LocalPlayerEntry,
 		ChatPermissions:           r.ChatPermissions,
@@ -472,6 +476,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		GameWorldData:             r.GameWorldData,
 		AvatarItems:               r.AvatarItems,
 		JobGear:                   r.JobGear,
+		JobGearOff:                r.JobGearOff,
 		EquipItems:                r.EquipItems,
 		LocalPlayerEntry:          r.LocalPlayerEntry,
 		ChatPermissions:           r.ChatPermissions,
@@ -600,6 +605,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		GameWorldData:             r.GameWorldData,
 		AvatarItems:               r.AvatarItems,
 		JobGear:                   r.JobGear,
+		JobGearOff:                r.JobGearOff,
 		EquipItems:                r.EquipItems,
 		LocalPlayerEntry:          r.LocalPlayerEntry,
 		ChatPermissions:           r.ChatPermissions,

@@ -73,6 +73,8 @@ const PORT_NOTICE_COPY = {
 	// The alchemy window's refusal of a worn spirit item.
 	UIIT_PORT_NASRUN_TAKE_OFF_FOR_ALCHEMY:
 		"Take the Devil's Spirit off to strengthen it: the alchemy window takes items from your bag. Its awakening time keeps running.",
+	// Port-only (SRO_JOB_EQUIPMENT, #4575): the switch is off (worn-gear.ts).
+	UIIT_PORT_JOB_GEAR_OFF: "Job equipment can't be worn on this server right now.",
 	// Port-only, custom (#6167): the reward window's Activity Honor row.
 	UIIT_PORT_QUESTREWARD_HONOR: "Activity Honor",
 	// Port-only, custom (SRO_SERVER_MISSIONS F37; unique-notices.ts

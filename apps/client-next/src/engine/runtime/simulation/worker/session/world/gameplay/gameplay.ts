@@ -849,6 +849,7 @@ const SUMMON_FLOWER_DOUBLE_CLICK_MS = 500;
 const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
 	"inventory-move",
 	"avatar-move",
+	"job-gear-move",
 	"magic-cube-push",
 	"magic-cube-pop",
 	"item-use",
@@ -5825,6 +5826,7 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "avatar-move" ) {
 				return inventory.avatarMove( command.equip, command.source, command.destination, now );
 			}
+			if ( command.kind === "job-gear-move" ) return inventory.jobGearMove( command, now );
 			if ( command.kind === "magic-cube-push" ) {
 				return inventory.magicCubePush( command.source, command.cubeSlot, command.quantity, now );
 			}
