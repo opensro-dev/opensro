@@ -71,7 +71,9 @@ export function childHearing() {
 		collect() {
 			closeHearingSink( sink );
 			const reads = sinkReads( sink );
-			rmSync( folder, { recursive: true, force: true } );
+			// Untracked, as sinkReads is: Node 22 lists a folder through the hooked
+			// fs functions to remove it, which counts as reading it.
+			untracked( () => rmSync( folder, { recursive: true, force: true } ) );
 			for ( const read of reads ) hearSetting( read );
 		}
 	};
