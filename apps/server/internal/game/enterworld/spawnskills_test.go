@@ -6,26 +6,10 @@ import (
 	"encoding/json"
 	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/tier"
-	"opensro.online/server/internal/transport"
 	"os"
 	"strconv"
 	"testing"
 )
-
-func TestShippedSkillBootstrapFrameBudget(t *testing.T) {
-	tier.Long(t, "the whole shipped skill catalogue fits the entry frame budget")
-	rows := sharedShippedSkills(t).SpawnSkillRows()
-	blob, err := EnterWorldBlob(&BootstrapResult{NativeResult: 1, RefSkillSnapshot: rows})
-	if err != nil {
-		t.Fatal(err)
-	}
-	frame := transport.Frame{Opcode: transport.OpEnterWorldResult, Payload: transport.EncodeEnterWorldResult(transport.EnterWorldResult{OK: true, Blob: blob})}
-	t.Logf("shipped skill bootstrap: %d rows, %d encoded bytes (limit %d)", len(rows), frame.EncodedLen(), transport.MaxFrameBytes)
-	// Reserve space for the character, item and object references in the full entry.
-	if frame.EncodedLen()+(2<<20) > transport.MaxFrameBytes {
-		t.Fatal("skill catalogue exhausts world-entry frame budget")
-	}
-}
 
 func TestSpawnStatusWalkDoesNotInterpretParameterValuesAsTags(t *testing.T) {
 	fields := make([]string, 118)

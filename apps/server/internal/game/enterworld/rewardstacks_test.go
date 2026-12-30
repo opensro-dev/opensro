@@ -25,7 +25,7 @@ cap (a balloon), an unnamed row and an unknown codename stay as they are.
 ================
 */
 func TestRewardStacksRaiseOnlyStackableRowsBelowTheCap(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireGameDataImport(t, "winter-event")
 	raisedRows := []string{
 		"ITEM_ETC_E051123_HIT_SCROLL",
 		"ITEM_ETC_E051123_SPEED_UP_SCROLL",

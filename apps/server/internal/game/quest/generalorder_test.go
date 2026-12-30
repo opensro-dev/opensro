@@ -94,6 +94,8 @@ func generalOrderStagedDir(t *testing.T) string {
 	}
 	appendRows("questdata.txt", generalOrderQuestRows)
 	appendRows("questcontentsdata.txt", generalOrderContentsRows)
+	// The captions a quest ships as text only (Catalog.ContentsTextShipped).
+	appendRows("textquest.txt", nil)
 	return dir
 }
 

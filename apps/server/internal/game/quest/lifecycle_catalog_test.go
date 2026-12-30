@@ -669,7 +669,7 @@ func TestUnimplementedCatalogQuestsArePreservedThroughLogin(t *testing.T) {
 	if !bytes.Equal(before, after) || seedCalls != 0 {
 		t.Fatal("login rewrote/reseeded unsupported quests")
 	}
-	rt, err := NewRuntime(&enterworld.Deps{Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter}, defs, testRuntime(t).ApplyExperience, nil)
+	rt, err := NewRuntime(&enterworld.Deps{Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter}, defs, testRuntime(t).ApplyExperience, paySkillPoints)
 	if err != nil {
 		t.Fatal(err)
 	}

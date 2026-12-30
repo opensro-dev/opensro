@@ -44,8 +44,9 @@ func TestGhostWalkShippedRanksAndAuthority(t *testing.T) {
 			ids = append(ids, projection.ID)
 		}
 	}
-	if len(ids) != 20 {
-		t.Fatalf("ground-target coverage=%d, want 12 Phantom + 4 Shadow + 4 Wizard Teleport", len(ids))
+	// 12 Phantom, 4 Shadow and 4 Wizard Teleport ranks.
+	if want := gamedatatest.Shipped(t, 20, map[string]int{gamedatatest.ImportCap110Skills: 2}); len(ids) != want {
+		t.Fatalf("ground-target coverage=%d, want %d", len(ids), want)
 	}
 	for _, id := range ids {
 		skill, ok := source.SkillByID(id)

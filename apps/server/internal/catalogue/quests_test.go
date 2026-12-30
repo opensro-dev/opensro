@@ -48,6 +48,11 @@ func TestQuestRewardsPublishWhatTheBetaPays(t *testing.T) {
 			targetLevel = int(def.Level)
 		}
 	}
+	// A road quest pays its table's own amounts: no band and no rate.
+	road := map[string]bool{}
+	for _, def := range defs.All() {
+		road[def.Codename] = def.Road
+	}
 	if targetLevel == 0 {
 		t.Fatal("no quest with an EXP reward in the shipped definitions")
 	}
@@ -82,6 +87,12 @@ func TestQuestRewardsPublishWhatTheBetaPays(t *testing.T) {
 		}
 		if q.Rewards.PaidExp != 0 {
 			t.Errorf("%s (level %d) published paidExp %d outside the level-%d band", q.Codename, q.Level, q.Rewards.PaidExp, targetLevel)
+		}
+		if road[q.Codename] {
+			if q.Rewards.PaidSkillExp != 0 {
+				t.Errorf("%s published paidSkillExp %d for a road quest", q.Codename, q.Rewards.PaidSkillExp)
+			}
+			continue
 		}
 		if q.Rewards.SkillExp > 0 {
 			if want := q.Rewards.SkillExp * 100; q.Rewards.PaidSkillExp != want {
