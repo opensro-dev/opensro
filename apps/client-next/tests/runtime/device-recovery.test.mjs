@@ -98,6 +98,20 @@ test("a browser that keeps offering no adapter gets the software attempt after e
 	};
 	assert.deepEqual( walk(), { tries: 4, now: 8000 } );
 
+	// Both adapters refused until the chip is back after 20 s: the early
+	// attempt costs no hardware attempt, so the next ones come as before.
+	const refused = createDeviceRecovery(), hardwareAt = [], softwareAt = [];
+	for ( let now = 0, error = lost; refused.pending(); now += 100 ) {
+		if ( !refused.due( now, error ) ) continue;
+		(refused.fallback() ? softwareAt : hardwareAt).push( now );
+		refused.began();
+		error = missing;
+		now -= 100;
+	}
+	assert.deepEqual( hardwareAt, [ 0, 1000, 3000, 8000, 18000, 48000, 78000, 108000 ] );
+	assert.ok( hardwareAt.find( at => at > 20000 ) === 48000, "a chip back after 20 s is taken" );
+	assert.deepEqual( softwareAt, [ 8000, 108000 ] );
+
 	// Any other answer starts the count again: the chip is there.
 	const recovery = createDeviceRecovery();
 	for ( const error of [ lost, missing, missing, missing, lost, missing ] ) {
