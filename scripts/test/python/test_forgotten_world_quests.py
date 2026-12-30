@@ -120,6 +120,15 @@ class ProjectionTest(unittest.TestCase):
 		self.assertEqual((spec["Objective"], spec["CompletePromptSymbol"]), (compiler.OBJECTIVE_TALK, "SN_TALK_T_05"))
 
 	# ================
+	# test_a_mission_naming_another_line_says_so
+	# ================
+	def test_a_mission_naming_another_line_says_so(self):
+		own, other = kill(0, ["MOB_A"], 8), kill(0, ["MOB_A"], 8)
+		own[4], other[4] = "SN_CON_QNO_FW_T_7_1", "SN_CON_QNO_FW_T_8_1"
+		self.assertNotIn("MissionSymbol", self.project("QNO_FW_T_7", [own]))
+		self.assertEqual(self.project("QNO_FW_T_7", [other])["MissionSymbol"], "SN_CON_QNO_FW_T_8_1")
+
+	# ================
 	# test_two_kills_are_parallel_missions
 	# ================
 	def test_two_kills_are_parallel_missions(self):
