@@ -4663,7 +4663,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		if ( id === "item-mall-silk-inquire" && view?.gameplay ) {
 			const state = itemMall.read( view.gameplay.itemMall );
-			if ( !view.gameplay.inventoryPending ) {
+			if ( !view.gameplay.mallBusy ) {
 				sendGameplay( { kind: "mall-silk-inquire", period: state.silk.period, list: state.silk.list } );
 			}
 			dirty = true;
@@ -4713,7 +4713,7 @@ export function createUi( ports: UiPorts ) {
 		if ( id.startsWith( "item-mall-buy:" ) && view?.gameplay?.itemMall ) {
 			const state = itemMall.read( view.gameplay.itemMall );
 			const offer = state.offers[Number( id.slice( "item-mall-buy:".length ) )];
-			if ( offer && !view.gameplay.inventoryPending ) itemMall.choose( offer );
+			if ( offer && !view.gameplay.mallBusy ) itemMall.choose( offer );
 			dirty = true;
 			return;
 		}
@@ -4733,7 +4733,7 @@ export function createUi( ports: UiPorts ) {
 		if ( id.startsWith( "item-mall-reserve:" ) && view?.gameplay?.itemMall ) {
 			const state = itemMall.read( view.gameplay.itemMall );
 			const offer = state.offers[Number( id.slice( "item-mall-reserve:".length ) )];
-			if ( offer && !view.gameplay.inventoryPending ) itemMall.askReserve( offer );
+			if ( offer && !view.gameplay.mallBusy ) itemMall.askReserve( offer );
 			dirty = true;
 			return;
 		}
@@ -4753,7 +4753,7 @@ export function createUi( ports: UiPorts ) {
 			return;
 		}
 		if ( id === "item-mall-question-confirm" && view?.gameplay?.itemMall ) {
-			if ( !view.gameplay.inventoryPending ) itemMall.confirmQuestion( view.gameplay.itemMall );
+			if ( !view.gameplay.mallBusy ) itemMall.confirmQuestion( view.gameplay.itemMall );
 			dirty = true;
 			return;
 		}
