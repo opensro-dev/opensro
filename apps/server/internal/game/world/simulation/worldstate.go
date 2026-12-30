@@ -174,6 +174,7 @@ func (w *WorldState) StandUp(nowMs int64) bool {
 const (
 	MotionNone       uint8 = 0
 	MotionSitting    uint8 = 4
+	MotionRestricted uint8 = 0x0f // no player writer yet; the native gates name it
 	MotionWall       uint8 = 0x11
 	MotionPostureNow uint8 = 0x12
 )

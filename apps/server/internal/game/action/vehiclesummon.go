@@ -25,13 +25,11 @@ import (
 
 // The riding and transport summoner's leading refusals, the ones the
 // mercenary scroll shares: the quest operation mask's summon bit
-// (0x5F), a job suit still on its dress bar (0x9D) and the restricted
-// motion 0x0F beside the standing wall (busy, 5).
+// (0x5F) and a job suit still on its dress bar (0x9D).
 const (
-	cosSummonQuestMask        = mercenaryQuestOperationMask
-	cosSummonQuestRestricted  = mercenaryQuestRestricted
-	cosSummonDressPending     = mercenaryDressPending
-	cosSummonRestrictedMotion = mercenaryMotionRestricted
+	cosSummonQuestMask       = mercenaryQuestOperationMask
+	cosSummonQuestRestricted = mercenaryQuestRestricted
+	cosSummonDressPending    = mercenaryDressPending
 )
 
 // cosSummonLogoutCountdown is the low byte of 0x186B: the expendable
@@ -120,7 +118,7 @@ func (rt *Runtime) vehicleSummonAdmission(division string, c *enterworld.Charact
 	if simulation.PlaneKindOf(live.RegionID) == simulation.PlaneCave {
 		return nil, wire.ErrCodeSummonInDungeon, false
 	}
-	if motion == simulation.MotionWall || motion == cosSummonRestrictedMotion ||
+	if motion == simulation.MotionWall || motion == simulation.MotionRestricted ||
 		rt.PlayerAttackLocked(division, c.Name) || rt.objectActionCommitted(division, c.Name) {
 		return nil, cosSummonBusy, false
 	}
