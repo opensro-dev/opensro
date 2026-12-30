@@ -51,6 +51,8 @@ import (
 const (
 	// Kind is the event kind's name.
 	Kind = "blacksmith-blessing"
+	// EnvBlessing lets the shard draw the event ("on", "1", "true").
+	EnvBlessing = "SRO_BLACKSMITH_BLESSING"
 	// BuffIcon is the buff's icon: the v1.696 HUD's event buff for a
 	// raised reinforcement success (text UIIT_STT_EVENT_PROBABILITY_UP,
 	// "Reinforcement success / %d%% increased"), published by the
@@ -90,12 +92,21 @@ var (
 Handler
 
 Board is the shard's bonus board (one per process, keyed by division);
-Validate runs without it.
+Validate runs without it. Off keeps the event out of the draw
+(EnvBlessing).
 ================
 */
 type Handler struct {
 	Board *Board
+	Off   bool
 }
+
+/*
+================
+Handler.Available
+================
+*/
+func (h Handler) Available() bool { return !h.Off }
 
 /*
 ================

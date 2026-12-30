@@ -53,6 +53,7 @@ var unlistedSettings = map[string]string{
 	simulation.EnvJanganCaveRespawn:       "spawn timing is not published",
 	simulation.EnvUniqueHoldsNest:         "unique monster spawn timing is not published",
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
+	"SRO_BLACKSMITH_BLESSING":             "one event of the Server Mission Engine's draw; it joins that engine's rule",
 	"SRO_ENRAGED_MAP_ZONES":               "a search hint on the Server Mission Engine's Enraged hunt; it joins that engine's rule",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",
 	podiumFlag:                            "cosmetic places described on the leaderboards and in the Unique guide",

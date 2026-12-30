@@ -638,6 +638,9 @@ var Settings = []Setting{
 	// 2026-12-22: the Enraged uniques' search areas; off sends no zone at all.
 	{Env: "SRO_SERVER_MISSIONS", NomadVar: "server_missions", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ENRAGED_MAP_ZONES", NomadVar: "enraged_map_zones", Default: "off", Origin: OriginCustom},
+	// The Blacksmith's Blessing may be one of those events; off, it is
+	// never drawn.
+	{Env: "SRO_BLACKSMITH_BLESSING", NomadVar: "blacksmith_blessing", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-11: the ranked duel queue - 1v1 and 2v2 Elo duels on
 	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
 	// custom; off is native: no queue, no duel icon, no board.

@@ -169,7 +169,8 @@ serverMissionHandlers
 
 The kinds an operator file may name: alchemy-success,
 pvp-match-completed (available only with SRO_PVP_QUEUE on),
-trade-delivery, the Blacksmith's Blessing event on blessing's board,
+trade-delivery, the Blacksmith's Blessing event on blessing's board
+(drawn only with SRO_BLACKSMITH_BLESSING on),
 the Enraged Unique Hunt and Treasure Rush events (each when the shard
 has a world for it) and the test kinds (test-counter, test-timer; the
 development file uses them).
@@ -180,7 +181,8 @@ func serverMissionHandlers(worlds serverMissionWorlds, blessing *blacksmithbless
 	handlers.Missions[alchemychallenge.Kind] = alchemychallenge.Mission{}
 	handlers.Missions[pvpchampionship.Kind] = pvpchampionship.Mission{Queue: action.PvpDuelFromEnv()}
 	handlers.Missions[tradefestival.Kind] = tradefestival.Mission{}
-	handlers.Events[blacksmithblessing.Kind] = blacksmithblessing.Handler{Board: blessing}
+	handlers.Events[blacksmithblessing.Kind] = blacksmithblessing.Handler{Board: blessing,
+		Off: !servermission.Enabled(os.Getenv(blacksmithblessing.EnvBlessing))}
 	if worlds.enraged != nil {
 		handlers.Events[enragedhunt.Kind] = enragedhunt.Handler{World: worlds.enraged, Random: rand.IntN,
 			MapZones: servermission.Enabled(os.Getenv(enragedhunt.EnvMapZones))}

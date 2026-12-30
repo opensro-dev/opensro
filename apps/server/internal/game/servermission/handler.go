@@ -89,6 +89,32 @@ type EventHandler interface {
 
 /*
 ================
+EventAvailability
+
+Optional on an EventHandler, MissionAvailability's twin: a kind switched
+off on this shard answers false. Its events are left out of the draw,
+also of a mission that began before the switch, and one that was
+scheduled or running is cancelled at the boot (recovery.go).
+================
+*/
+type EventAvailability interface {
+	Available() bool
+}
+
+/*
+================
+Handlers.eventAvailable
+
+False only for a registered kind that says it is unavailable.
+================
+*/
+func (h Handlers) eventAvailable(kind string) bool {
+	availability, ok := h.Events[kind].(EventAvailability)
+	return !ok || availability.Available()
+}
+
+/*
+================
 EventResumer
 
 An event kind whose running instance can go on after a restart

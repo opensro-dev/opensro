@@ -189,10 +189,10 @@ func (s *step) succeed() {
 	m.Status = domain.ServerMissionSucceeded
 	m.EndedAtMs = s.now
 	m.CooldownUntilMs = s.now + int64(config.CooldownMinutes)*msPerMinute
-	id := s.draw(&s.state.EventPool, config.enabledEventIDs())
+	id := s.draw(&s.state.EventPool, s.availableEventIDs(config))
 	event, ok := config.event(id)
 	if !ok {
-		s.e.fault(fmt.Errorf("mission %d: the snapshot has no enabled event", m.Instance))
+		s.e.fault(fmt.Errorf("mission %d: the snapshot has no available event", m.Instance))
 		return
 	}
 	consume(&s.state.EventPool, id)
@@ -488,6 +488,23 @@ func (s *step) availableMissionIDs(config *Config) []string {
 	var ids []string
 	for _, id := range config.enabledMissionIDs() {
 		if def, _ := config.mission(id); s.e.deps.Handlers.missionAvailable(def.Kind) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+/*
+================
+step.availableEventIDs
+
+The enabled events whose kind is available (EventAvailability).
+================
+*/
+func (s *step) availableEventIDs(config *Config) []string {
+	var ids []string
+	for _, id := range config.enabledEventIDs() {
+		if def, _ := config.event(id); s.e.deps.Handlers.eventAvailable(def.Kind) {
 			ids = append(ids, id)
 		}
 	}
