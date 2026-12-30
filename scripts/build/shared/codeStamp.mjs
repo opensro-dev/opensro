@@ -42,10 +42,11 @@ const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.{1,2}\
 const PYTHON_LITERAL = /["'`]([\w./-]*\w\.py)["'`]/g;
 // A Python file's string literal naming a Node script it runs.
 const SCRIPT_LITERAL = /["'`]([\w./-]*\w\.mjs)["'`]/g;
-// A Python file's string literal naming a JSON file beside it or in
-// scripts/data (sro_paths VSRO_ARCHIVE_PINS): the pins and tables a module
-// reads are part of what it does.
-const DATA_LITERAL = /["']([\w.-]+\.json)["']/g;
+// A Python file's string literal naming a JSON file beside it, in
+// scripts/data (sro_paths VSRO_ARCHIVE_PINS) or by its path under scripts/
+// (tomb_quest_tables COMPLETIONS): the pins and tables a module reads are
+// part of what it does.
+const DATA_LITERAL = /["']([\w./-]+\.json)["']/g;
 // A Python whole-line comment, removed before those scans.
 const PYTHON_COMMENT = /^\s*#.*$/gm;
 // Where the repository's Python and tool scripts live; a literal resolves
@@ -260,10 +261,12 @@ async function walkClosure(
 				}
 			}
 			for ( const match of code.matchAll( DATA_LITERAL ) ) {
-				// Only beside the module or in scripts/data: any other JSON a
-				// module names is build input or output, which the caller
-				// fingerprints itself.
-				for ( const folder of [ directory, path.join( repositoryRoot, SCRIPTS_DATA ) ] ) {
+				// Only beside the module, in scripts/data or by its path under
+				// scripts/: any other JSON a module names is build input or
+				// output, which the caller fingerprints itself.
+				const folders = [ directory, path.join( repositoryRoot, SCRIPTS_DATA ) ];
+				if ( match[1].includes( "/" ) ) folders.push( path.join( repositoryRoot, PYTHON_ROOT ) );
+				for ( const folder of folders ) {
 					const data = path.join( folder, match[1] );
 					if ( existsSync( data ) && !stopped.has( data ) ) seen.set( data, true );
 				}

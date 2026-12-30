@@ -28,7 +28,11 @@ it owns, this tool imports, from the later (VSRO) client:
 	  plus the conversation openers of the givers named below.
 
 The v1.150 text holds many of these keys with a blank English column
-(the content never shipped); a blank row is replaced by the later
+(the content never shipped). Where the English completion catalog
+translates that row's own Korean line, the row stays blank and the
+bundle and the client fill it from the catalog: the later client reworked
+these quests, so its English names other counts, runs and rewards than the
+v1.150 line and the server. Any other blank row is replaced by the later
 client's whole row, a row that has English keeps it, absent keys are
 appended: native text never changes.
 
@@ -49,6 +53,7 @@ specs) and worldmapguidedata.txt (not read by the port).
 import argparse
 from dataclasses import dataclass
 import json
+from pathlib import Path
 import re
 
 from content import alexandria_npcs as characters
@@ -61,6 +66,11 @@ from core import build_env, game_tree
 from core.atomic_write import write_atomically
 from core.shard_switch import QINSHI_TOMB_FLAG
 
+# The authored English of v1.150's untranslated quest lines
+# (scripts/build/shared/englishCompletions.mjs owns the format).
+# One literal under scripts/: codeStamp.mjs keys the variant on the file so.
+COMPLETIONS = Path(__file__).resolve().parents[1] / "build/shared/englishCompletions/textquest.json"
+TEXT_KOREAN_COLUMN = 2
 MARKER = ".opensro-tomb-quest-tables.json"
 FORMAT = "opensro-tomb-quest-tables-v1"
 # A tomb instance-quest codename: the General's Order chain and the
@@ -238,18 +248,38 @@ def text_symbols(later_texts, codes, givers):
 
 
 # ================
+# completed_symbols
+#
+# The keys whose own Korean line in raw the English completion catalog
+# translates. A changed source line is no completion of this row.
+# ================
+def completed_symbols(raw):
+	catalog = json.loads(COMPLETIONS.read_text(encoding="utf-8"))
+	found = set()
+	for row in tables.table_rows(raw):
+		if len(row) <= TEXT_KOREAN_COLUMN:
+			continue
+		entry = catalog.get(row[characters.TEXT_KEY_COLUMN])
+		if entry and entry["source"].strip() == row[TEXT_KOREAN_COLUMN].strip():
+			found.add(row[characters.TEXT_KEY_COLUMN])
+	return found
+
+
+# ================
 # merge_text
 #
 # The quest strings merged into the variant's textquest.txt: a symbol the
 # table lacks is appended, a symbol whose English column is blank is replaced
-# in place, a symbol with English keeps its line (the merge the Blue Berserk
-# tables share). Returns the new bytes, the appended keys and {key: original
-# line} of the replaced ones, so the off path can restore the table exactly.
+# in place unless the completion catalog translates it, a symbol with English
+# keeps its line (the merge the Blue Berserk tables share). Returns the new
+# bytes, the appended keys and {key: original line} of the replaced ones, so
+# the off path can restore the table exactly.
 # ================
 def merge_text(raw, later_texts, symbols):
 	by_key = {row[characters.TEXT_KEY_COLUMN]: row for rows in later_texts for row in rows
 		if len(row) > characters.TEXT_ENGLISH_COLUMN + 1}
-	return blue.fill_text(raw, by_key, symbols)
+	completed = completed_symbols(raw)
+	return blue.fill_text(raw, by_key, tuple(symbol for symbol in symbols if symbol not in completed))
 
 
 # ================
