@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/rewarddraw"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
@@ -138,6 +139,8 @@ quantity lands within the stacks one pick may drop.
 ================
 */
 func TestEnragedRewardFilesNameShippedData(t *testing.T) {
+	// The rewards name the later pets a release ships.
+	clientdata.RequireGameDataImport(t, "pets")
 	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
 	for _, name := range []string{servermission.DefaultFile, serverMissionDevFile, serverMissionEnragedLocalTestFile} {
 		var config struct {

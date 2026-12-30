@@ -278,7 +278,7 @@ func TestForgottenWorldQuestsLoadOnlyWithTheirRows(t *testing.T) {
 
 /*
 ================
-TestSwappedTogusCarryTheirScriptsCaption
+TestSwappedToguisCarryTheirScriptsCaption
 
 The scripts of Down with the Toguis (2) and (3) name each other's line: (2)
 hunts the 160 Sorcerers of _019_1 and (3) the 120 Warriors of _018_1. A hunt
@@ -286,7 +286,7 @@ saved under the contents row's caption keeps its kills, and the journal of
 the next login shows the right line.
 ================
 */
-func TestSwappedTogusCarryTheirScriptsCaption(t *testing.T) {
+func TestSwappedToguisCarryTheirScriptsCaption(t *testing.T) {
 	clientdata.RequireGameData(t)
 	catalog, _ := forgottenWorldFixture(t, true)
 	defs, err := LoadDefinitions(catalog, newForgottenWorldItems())

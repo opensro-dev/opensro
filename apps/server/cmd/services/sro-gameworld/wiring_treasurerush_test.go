@@ -36,6 +36,7 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/townarea"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
@@ -245,6 +246,8 @@ item data, within its stack.
 ================
 */
 func TestTreasureRushFilesNameShippedData(t *testing.T) {
+	// The rewards name the later pets a release ships.
+	clientdata.RequireGameDataImport(t, "pets")
 	textdata := gamedatatest.TextdataDir(t)
 	fields, err := townarea.LoadFields(textdata)
 	if err != nil {
