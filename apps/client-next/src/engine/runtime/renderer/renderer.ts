@@ -1011,7 +1011,9 @@ export function createRenderer(
 			let open: ReturnType<typeof createDevice> | null = null;
 			try {
 				const nowMs = performance.now();
-				if ( device.phase() === "failed" && device.recoverable() && deviceRecovery.due( nowMs ) ) {
+				if (
+					device.phase() === "failed" && device.recoverable() && deviceRecovery.due( nowMs, device.error() )
+				) {
 					restartDevice();
 				}
 				// A start that never finishes is a loss that never reports:

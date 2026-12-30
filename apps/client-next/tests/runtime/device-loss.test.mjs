@@ -234,6 +234,7 @@ test("a last-resort start asks for the software adapter and runs on it", async (
 	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
 	assert.equal( device.phase(), "running", device.error() ?? undefined );
 	assert.deepEqual( gpu.adapterCalls, [ { forceFallbackAdapter: true } ] );
+	assert.equal( device.adapterFacts()?.software, true, "a report can tell it from the graphics chip" );
 	device.dispose();
 
 	// Without the flag the same refusal is a plain adapter request.
@@ -270,7 +271,18 @@ test("first start can use a software adapter when the default request returns nu
 	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
 	assert.equal( device.phase(), "running" );
 	assert.deepEqual( gpu.adapterCalls, [ undefined, { forceFallbackAdapter: true } ] );
+	assert.equal( device.adapterFacts()?.software, true );
 	device.dispose();
+});
+
+test("an adapter the browser calls a software one is reported so, a graphics chip is not", async () => {
+	for ( const isFallbackAdapter of [ true, false ] ) {
+		installGpu( { info: { vendor: "", architecture: "", isFallbackAdapter } } );
+		const device = createDevice();
+		for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+		assert.equal( device.adapterFacts()?.software, isFallbackAdapter || undefined );
+		device.dispose();
+	}
 });
 
 test("no adapter means no WebGPU on a first start, and a reset under way on a replacement", async () => {

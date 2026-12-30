@@ -190,6 +190,7 @@ const TECHNICAL_FIELDS = new Set( [
 	"maxTextureDimension2D",
 	"vendor",
 	"architecture",
+	"software",
 	"degradedPipelines",
 	"particleGraphs",
 	"graphsReady",

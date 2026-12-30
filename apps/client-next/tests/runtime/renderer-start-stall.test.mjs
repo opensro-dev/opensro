@@ -187,7 +187,7 @@ test("the start clock counts from the newest device", () => {
 	watch.replaced( 50000, { error: null, stage: "adapter", facts: null, drew: false } );
 	assert.deepEqual( watch.takeDegradations(), [ {
 		code: "gpu-device-replaced",
-		message: "adapter=-/- drew=false ageMs=49000 stage=adapter error=-"
+		message: "adapter=-/- software=false drew=false ageMs=49000 stage=adapter error=-"
 	} ], "a start nothing answered names the leg it stood in" );
 	assert.equal(
 		watch.stalled( "adapter", 50000 + REQUEST_STALL_MS - 1 ),

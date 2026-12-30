@@ -19,6 +19,16 @@ time drives it, with no timer of its own.
 // whole budget is under two minutes: a reset outlives the first attempts, and
 // a machine that never recovers still reaches the visible failure.
 const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30000 ] as const;
+// How many requests in a row the browser may answer with no hardware adapter
+// before one early software attempt. Right after a reset that answer can
+// pass, so the first rungs (8 s) come first; a browser that has turned the
+// chip off after a crash keeps saying it, and a freshly loaded page takes the
+// software adapter at once (device.ts). Before, the world stayed black for the
+// whole ladder, 108 s. The early attempt is an extra one: it can be refused
+// too (2026-12-30), and the ladder then goes on from the rung it stood on. A
+// session that got the software adapter keeps it until the next loss or a
+// reload.
+const NO_ADAPTER_ANSWERS = 4;
 // The device-loss wordings (isDeviceLostRejection): the plain sentence,
 // Dawn's bracketed object label, and the instance gone with its GPU
 // process. A pattern source, not a RegExp: shared module state must be a
@@ -143,7 +153,14 @@ createDeviceRecovery
 ================
 */
 export function createDeviceRecovery() {
-	let attempts = 0, fallbackUsed = false, failedAt: number | null = null, runningSince: number | null = null;
+	let attempts = 0,
+		missingInARow = 0,
+		earlyFallbackUsed = false,
+		fallbackUsed = false,
+		failedAt: number | null = null,
+		runningSince: number | null = null;
+	const ladderSpent = () => attempts >= DEVICE_RECOVERY_DELAYS_MS.length;
+	const earlyFallback = () => !ladderSpent() && !earlyFallbackUsed && missingInARow >= NO_ADAPTER_ANSWERS;
 	return {
 		/*
 		================
@@ -153,29 +170,33 @@ export function createDeviceRecovery() {
 		the hardware ladder first, then the one software attempt.
 		================
 		*/
-		pending: () => attempts < DEVICE_RECOVERY_DELAYS_MS.length || !fallbackUsed,
+		pending: () => !ladderSpent() || !fallbackUsed,
 		/*
 		================
 		fallback
 
-		The next attempt is the software-adapter one: the hardware
-		ladder is spent and it has not run yet (#4882).
+		The next attempt is a software-adapter one: the early one, or
+		the last one once the hardware ladder is spent (#4882).
 		================
 		*/
-		fallback: () => attempts >= DEVICE_RECOVERY_DELAYS_MS.length && !fallbackUsed,
+		fallback: () => earlyFallback() || ladderSpent() && !fallbackUsed,
 		/*
 		================
 		due
 
-		Called on frames where the device has failed recoverably.
+		Called on frames where the device has failed recoverably, with its
+		error. The software attempts touch no hardware device, so they
+		are due at once.
 		================
 		*/
-		due( nowMs: number ) {
+		due( nowMs: number, error: string | null = null ) {
 			runningSince = null;
-			// The software attempt touches no hardware device, so it is
-			// due the moment the ladder is spent.
-			if ( attempts >= DEVICE_RECOVERY_DELAYS_MS.length ) return !fallbackUsed;
-			failedAt ??= nowMs;
+			if ( failedAt === null ) {
+				failedAt = nowMs;
+				missingInARow = isWebGpuMissing( error ) ? missingInARow + 1 : 0;
+			}
+			if ( ladderSpent() ) return !fallbackUsed;
+			if ( earlyFallback() ) return true;
 			return nowMs - failedAt >= DEVICE_RECOVERY_DELAYS_MS[attempts]!;
 		},
 		/*
@@ -184,7 +205,8 @@ export function createDeviceRecovery() {
 		================
 		*/
 		began() {
-			if ( attempts < DEVICE_RECOVERY_DELAYS_MS.length ) attempts++;
+			if ( earlyFallback() ) earlyFallbackUsed = true;
+			else if ( !ladderSpent() ) attempts++;
 			else fallbackUsed = true;
 			failedAt = null;
 		},
@@ -198,7 +220,8 @@ export function createDeviceRecovery() {
 		running( nowMs: number ) {
 			runningSince ??= nowMs;
 			if ( attempts > 0 && nowMs - runningSince >= DEVICE_STABLE_MS ) {
-				attempts = 0;
+				attempts = missingInARow = 0;
+				earlyFallbackUsed = false;
 				fallbackUsed = false;
 			}
 		}
