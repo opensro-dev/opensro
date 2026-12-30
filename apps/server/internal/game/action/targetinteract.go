@@ -436,7 +436,7 @@ func SkillPressHandled(source enterworld.SkillDataSource, skill enterworld.Skill
 	if routeSkillCommand(skill) != skillRouteOffensive {
 		return true
 	}
-	_, immediate := enterworld.OffensiveSequence(source, skill.ID)
+	_, immediate := enterworld.OffensiveRoot(source, skill.ID)
 	return offensiveShapeAdmitted(skill, immediate)
 }
 
@@ -445,7 +445,7 @@ func SkillPressHandled(source enterworld.SkillDataSource, skill enterworld.Skill
 offensiveShapeAdmitted
 
 resolveOffensiveSkill's shape gate: an immediate sequence (immediate:
-OffensiveSequence admitted the row), a periodic attack or a taunt, of a
+OffensiveRoot admitted the row), a periodic attack or a taunt, of a
 skill with a group.
 ================
 */
