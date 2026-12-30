@@ -29,7 +29,9 @@ import (
 	agentapi "opensro.online/server/internal/agent/api"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/moderation"
 	"opensro.online/server/internal/game/social/chatreport"
 	"opensro.online/server/internal/transport"
@@ -88,6 +90,50 @@ func openRestrictionBooks(hub *transport.Hub, shard string) (mutes, tradeBlocks 
 		return nil, nil, err
 	}
 	return mutes, tradeBlocks, nil
+}
+
+/*
+================
+gameplayPlane.wireMutes
+
+Seats the open mute book: a player in the world reads a new mute at once.
+================
+*/
+func (game *gameplayPlane) wireMutes(book *moderation.Book) {
+	game.mutes = book
+	book.Announce = func(mute moderation.Mute) {
+		game.items.PushCharacterFrames(mute.Division, mute.Character, []wire.Frame{game.muteNotice(mute)})
+	}
+}
+
+/*
+================
+gameplayPlane.muteWorldBound
+
+Tells a muted player at login how long the mute still runs, in their own
+message log. It goes out once the scene is ready: a line sent while the
+scene loads is lost.
+================
+*/
+func (game *gameplayPlane) muteWorldBound(send func(uint16, []byte) error, divisionID string, character *enterworld.Character) {
+	if game.mutes == nil {
+		return
+	}
+	mute, muted := game.mutes.Active(divisionID, character.Name)
+	if !muted {
+		return
+	}
+	notice := game.muteNotice(mute)
+	_ = send(notice.Opcode, notice.Payload)
+}
+
+/*
+================
+gameplayPlane.muteNotice
+================
+*/
+func (game *gameplayPlane) muteNotice(mute moderation.Mute) wire.Frame {
+	return wire.StatusNotificationFrame(mute.Notice(game.items.Now()))
 }
 
 /*

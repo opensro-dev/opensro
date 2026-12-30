@@ -540,7 +540,7 @@ func newGameWorldApplication(
 	if err != nil {
 		return nil, err
 	}
-	gameplay.mutes = application.mutes
+	gameplay.wireMutes(application.mutes)
 	if gameplay.gmModeration != nil {
 		gameplay.gmModeration.Mutes = application.mutes
 		gameplay.gmModeration.TradeBlocks = application.tradeBlocks

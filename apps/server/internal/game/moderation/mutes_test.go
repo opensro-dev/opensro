@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/transport"
 )
 
@@ -274,5 +275,83 @@ func TestACorruptBookRefusesToStart(t *testing.T) {
 	os.WriteFile(path, []byte("{not json"), 0o600)
 	if _, err := OpenBook(path, newFakeHub(), time.Now, writeFile); err == nil {
 		t.Fatal("a corrupt book opened")
+	}
+}
+
+/*
+================
+TestNoticeTellsTheTimeLeft
+
+The time is rounded up and never reads zero while the mute runs. The staff's
+reason stays out, and the longest line fits the message log.
+================
+*/
+func TestNoticeTellsTheTimeLeft(t *testing.T) {
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	for _, row := range []struct {
+		left time.Duration
+		want string
+	}{
+		{49 * time.Hour, "You are muted for another 49 h 0 min (conduct rule C2)."},
+		{time.Hour + time.Second, "You are muted for another 1 h 1 min (conduct rule C2)."},
+		{time.Hour, "You are muted for another 1 h 0 min (conduct rule C2)."},
+		{59*time.Minute + time.Second, "You are muted for another 1 h 0 min (conduct rule C2)."},
+		{59 * time.Minute, "You are muted for another 59 min (conduct rule C2)."},
+		{time.Second, "You are muted for another 1 min (conduct rule C2)."},
+		{-time.Second, "You are muted for another 1 min (conduct rule C2)."},
+	} {
+		mute := sample("Loud")
+		mute.UntilMs = now.Add(row.left).UnixMilli()
+		if got := mute.Notice(now); got != row.want {
+			t.Errorf("%s left: %q, want %q", row.left, got, row.want)
+		}
+	}
+	longest := Mute{Clause: strings.Repeat("W", maxClauseBytes), UntilMs: now.Add(MaxMuteDuration - time.Minute).UnixMilli()}
+	if line := longest.Notice(now); wire.FittingNotice(line, "") != line {
+		t.Fatalf("the message log cuts %q", line)
+	}
+}
+
+/*
+================
+TestAnnounceHearsOnlyAppliedMutes
+
+Announce may read the book, and hears nothing of a refused or unsaved mute.
+================
+*/
+func TestAnnounceHearsOnlyAppliedMutes(t *testing.T) {
+	c := &clock{at: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
+	diskFull := false
+	write := func(path string, payload []byte) error {
+		if diskFull {
+			return errors.New("disk full")
+		}
+		return writeFile(path, payload)
+	}
+	book, err := OpenBook(filepath.Join(t.TempDir(), MuteFileName), newFakeHub(), c.now, write)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var heard []Mute
+	book.Announce = func(mute Mute) {
+		if active, ok := book.Active(mute.Division, mute.Character); !ok || active != mute {
+			t.Errorf("announced %+v, the book holds %+v", mute, active)
+		}
+		heard = append(heard, mute)
+	}
+	if _, err := book.Mute(sample("Loud"), time.Second); err == nil {
+		t.Fatal("a one-second mute was accepted")
+	}
+	diskFull = true
+	if _, err := book.Mute(sample("Loud"), time.Hour); err == nil {
+		t.Fatal("an unsaved mute was accepted")
+	}
+	if len(heard) != 0 {
+		t.Fatalf("announced mutes that do not run: %+v", heard)
+	}
+	diskFull = false
+	mute, err := book.Mute(sample("Loud"), time.Hour)
+	if err != nil || len(heard) != 1 || heard[0] != mute {
+		t.Fatalf("heard %+v, want %+v (%v)", heard, mute, err)
 	}
 }

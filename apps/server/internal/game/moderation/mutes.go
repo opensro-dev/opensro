@@ -20,6 +20,11 @@ The hub (transport) owns the live records; this package owns which
 sanctions exist and when they end. Nothing else installs restrictions
 from a book.
 
+Port-only, not native: a muted player also reads how long the mute still
+runs (Notice), at every login and when the mute starts. The native notice
+comes only on an attempt to chat, with an end time in the server's clock.
+A shadow mute is not in a book, so nothing ever tells its player.
+
 ===========================================================================
 */
 package moderation
@@ -53,6 +58,12 @@ const (
 	maxReasonRunes   = 500
 	maxOperatorBytes = 80
 	muteFileVersion  = 1
+)
+
+const (
+	muteNoticeHours   = "You are muted for another %d h %d min (conduct rule %s)."
+	muteNoticeMinutes = "You are muted for another %d min (conduct rule %s)."
+	minutesPerHour    = 60
 )
 
 // ErrNoMute is returned when an unmute names a character with no mute.
@@ -111,6 +122,9 @@ type Book struct {
 	// sanction - validation, persistence, expiry - is the same.
 	kind  uint8
 	mutes map[string]Mute
+	// Announce hears of every sanction once it is saved and installed, from
+	// whichever lane staff used. Nil tells nobody. Set before admission.
+	Announce func(Mute)
 }
 
 func key(division, character string) string {
@@ -182,7 +196,8 @@ Mute
 
 Validates, saves, then installs: a mute the disk does not hold is never
 announced as applied. A second mute on the same character replaces the
-first (staff extend or shorten by muting again).
+first (staff extend or shorten by muting again). Announce runs outside the
+book's lock, so it may read the book.
 ================
 */
 func (book *Book) Mute(mute Mute, duration time.Duration) (Mute, error) {
@@ -200,6 +215,21 @@ func (book *Book) Mute(mute Mute, duration time.Duration) (Mute, error) {
 	case mute.Operator == "" || len(mute.Operator) > maxOperatorBytes:
 		return Mute{}, errors.New("moderation: operator required")
 	}
+	mute, err := book.install(mute, duration)
+	if err == nil && book.Announce != nil {
+		book.Announce(mute)
+	}
+	return mute, err
+}
+
+/*
+================
+install
+
+Starts a valid sanction now: the file first, then the hub.
+================
+*/
+func (book *Book) install(mute Mute, duration time.Duration) (Mute, error) {
 	book.mu.Lock()
 	defer book.mu.Unlock()
 	now := book.now()
@@ -240,6 +270,24 @@ func (book *Book) Unmute(division, character string) (Mute, error) {
 	}
 	book.hub.ClearCharacterRestriction(mute.Division, mute.Character, book.kind)
 	return mute, nil
+}
+
+/*
+================
+Notice
+
+What the muted player reads: the time left, never an end time, which would
+need their time zone. Rounded up, so it never reads 0 min while the mute
+runs. The rule is named; the staff's reason is not, it may name others.
+================
+*/
+func (mute Mute) Notice(now time.Time) string {
+	left := time.UnixMilli(mute.UntilMs).Sub(now)
+	minutes := max(int64((left+time.Minute-1)/time.Minute), 1)
+	if minutes < minutesPerHour {
+		return fmt.Sprintf(muteNoticeMinutes, minutes, mute.Clause)
+	}
+	return fmt.Sprintf(muteNoticeHours, minutes/minutesPerHour, minutes%minutesPerHour, mute.Clause)
 }
 
 /*

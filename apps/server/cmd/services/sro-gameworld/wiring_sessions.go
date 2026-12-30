@@ -145,6 +145,7 @@ func (game *gameplayPlane) worldBound(
 	game.items.DropTempleRecall(divisionID, character.Name)
 	game.mentorInvites.WorldBound(session, divisionID, character)
 	game.attendanceWorldBound(session.Send, divisionID, character)
+	game.muteWorldBound(session.Send, divisionID, character)
 	var cooldown []wire.Frame
 	authorityStore.ReadState(func() {
 		cooldown = action.FortressReturnCooldownFrames(character, game.items.Now().UnixMilli())
