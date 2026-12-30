@@ -231,7 +231,21 @@ func (s *step) gmComplete() (string, error) {
 	if m.Status != domain.ServerMissionSucceeded {
 		return "", fmt.Errorf("mission %d could not complete (see the log)", m.Instance)
 	}
-	return fmt.Sprintf("mission %d completed; event instance %d scheduled", m.Instance, m.Event), nil
+	return fmt.Sprintf("mission %d completed; %s", m.Instance, unlockedText(m.Event)), nil
+}
+
+/*
+================
+unlockedText
+
+What a success unlocked: nothing (0) when no event was available.
+================
+*/
+func unlockedText(event int64) string {
+	if event == 0 {
+		return "no event is available, so none was scheduled"
+	}
+	return fmt.Sprintf("event instance %d scheduled", event)
 }
 
 /*
@@ -266,7 +280,7 @@ func (s *step) gmProgress(word string) (string, error) {
 	m.Progress = min(m.Progress+value, m.Target)
 	s.settleMission()
 	if m.Status == domain.ServerMissionSucceeded {
-		return fmt.Sprintf("mission %d reached %d/%d and completed; event instance %d scheduled", m.Instance, m.Progress, m.Target, m.Event), nil
+		return fmt.Sprintf("mission %d reached %d/%d and completed; %s", m.Instance, m.Progress, m.Target, unlockedText(m.Event)), nil
 	}
 	return fmt.Sprintf("mission %d: %d/%d", m.Instance, m.Progress, m.Target), nil
 }

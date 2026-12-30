@@ -382,3 +382,29 @@ func TestRestartCancelsUnavailableEvent(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestNoAvailableEventIsSaid
+
+The only event's kind is switched off across a restart. A success keeps
+its cooldown, schedules nothing, and both GM replies say so.
+================
+*/
+func TestNoAvailableEventIsSaid(t *testing.T) {
+	for _, line := range []string{"complete", "progress 3"} {
+		on := true
+		h := gatedEventHarness(t, gatedEventOnlyConfig, &on)
+		h.tick(t0)
+		on = false
+		h.open()
+		h.tick(t0 + 1000)
+		reply, ok := h.gm(t0+2000, line)
+		if !ok || !strings.Contains(reply, "completed; no event is available") {
+			t.Fatalf("%s = %q (%v)", line, reply, ok)
+		}
+		if m := h.mission(); m.Status != domain.ServerMissionSucceeded || m.Event != 0 || m.CooldownUntilMs <= t0+2000 || len(h.state().Events) != 0 {
+			t.Fatalf("%s: mission %+v, events %+v", line, m, h.state().Events)
+		}
+	}
+}
