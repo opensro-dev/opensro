@@ -26,6 +26,7 @@ from content import colosseum_import
 from content import constantinople_import
 from content import craft_recipes_import
 from content import daily_manager_import
+from content import event_speed_scroll_import
 from content import export_world_import
 from content import gears_stone_import
 from content import god_import
@@ -186,6 +187,9 @@ LATER_LAYERS = (
 	# SRO_CHRISTMAS_EVENT decides at boot what spawns, in their
 	# own identity band, no placement.
 	("winterEvent", winter_event_import.add_winter_monsters),
+	# The event Moving Speed Scroll (port-only): one shipped skill row and
+	# its description change in place, so the gift adds to the free scroll.
+	("eventSpeedScroll", event_speed_scroll_import.add_event_speed_scroll),
 	# The Rigid L2 summon scrolls (#3785): later-native content with
 	# no switch of their own - on whenever the later client root is
 	# there, like the sources every layer above reads; band 320000,
