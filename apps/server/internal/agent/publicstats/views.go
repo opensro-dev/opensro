@@ -11,7 +11,9 @@ Each builder reads the injected sources once and applies the privacy rule
 package publicstats
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,14 +64,52 @@ func (s *Service) copyRoster() roster {
 	if s.src.Characters == nil {
 		return out
 	}
-	for _, c := range s.src.Characters() {
+	out.add(s.src.Characters())
+	return out
+}
+
+/*
+================
+roster.add
+
+Takes the characters in, without those waiting for their deletion.
+================
+*/
+func (r *roster) add(characters []*domain.Character) {
+	for _, c := range characters {
 		if c == nil || c.DeletePending {
 			continue
 		}
-		out.byID[c.ID] = c
-		out.byName[strings.ToLower(c.Name)] = c
-		out.all = append(out.all, c)
+		r.byID[c.ID] = c
+		r.byName[strings.ToLower(c.Name)] = c
+		r.all = append(r.all, c)
 	}
+}
+
+/*
+================
+killers
+
+The roster an answer about these kills needs: their killers alone. The
+unique board renews every few seconds while it is open, and copied every
+character of the shard for the few names it shows.
+================
+*/
+func (s *Service) killers(kills []domain.UniqueKill) roster {
+	if s.src.CharactersByID == nil {
+		return s.loadRoster()
+	}
+	seen := map[int64]bool{}
+	ids := make([]int64, 0, len(kills))
+	for _, kill := range kills {
+		if seen[kill.KillerCharID] {
+			continue
+		}
+		seen[kill.KillerCharID] = true
+		ids = append(ids, kill.KillerCharID)
+	}
+	out := roster{byID: map[int64]*domain.Character{}, byName: map[string]*domain.Character{}}
+	out.add(s.src.CharactersByID(ids))
 	return out
 }
 
@@ -115,8 +155,9 @@ allKills
 
 The kills at or after sinceMs from the shared kill list: every kill ever
 recorded, oldest first, caught up at most once per snapshotMaxAge by
-reading only the sequences after the last one held. Called only while
-cached holds s.mu.
+reading only the sequences after the last one held. The result is read
+only: asked for all of them it is the shared list itself. Called only
+while cached holds s.mu.
 ================
 */
 func (s *Service) allKills(sinceMs int64) ([]domain.UniqueKill, error) {
@@ -129,6 +170,9 @@ func (s *Service) allKills(sinceMs int64) ([]domain.UniqueKill, error) {
 			return nil, err
 		}
 		s.snap.killsUntil = now.Add(snapshotMaxAge)
+	}
+	if sinceMs <= 0 {
+		return slices.Clip(s.snap.kills), nil
 	}
 	var out []domain.UniqueKill
 	for _, kill := range s.snap.kills {
@@ -176,11 +220,11 @@ func (s *Service) uniques(*http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := s.loadRoster()
 	last := map[uint32]domain.UniqueKill{}
 	for _, kill := range kills {
 		last[kill.RefObjID] = kill
 	}
+	r := s.killers(slices.Collect(maps.Values(last)))
 	out := UniquesResponse{ServerTime: s.now().UTC().Format("2006-01-02T15:04:05Z07:00"), Uniques: []Unique{}}
 	if s.src.Uniques == nil {
 		return out, nil
@@ -236,10 +280,10 @@ func (s *Service) kills(req *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, names := s.loadRoster(), s.uniqueCodenames()
+	newest := kills[max(0, len(kills)-limit):]
+	r, names := s.killers(newest), s.uniqueCodenames()
 	out := KillsResponse{Kills: []Kill{}}
-	for i := len(kills) - 1; i >= 0 && len(out.Kills) < limit; i-- {
-		kill := kills[i]
+	for _, kill := range slices.Backward(newest) {
 		name, guild := s.killerOf(r, kill)
 		out.Kills = append(out.Kills, Kill{At: rfc3339(kill.AtMs), RefObjID: kill.RefObjID,
 			Name: s.uniqueName(kill.RefObjID, names[kill.RefObjID]), Killer: name, Guild: guild})
