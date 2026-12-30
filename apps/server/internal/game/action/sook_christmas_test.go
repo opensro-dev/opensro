@@ -38,7 +38,7 @@ on (or off) in mode so_ok_2006 over the Halloween tests' 1970 window,
 which covers the fixture clock.
 ================
 */
-func sookChristmasRuntime(t *testing.T, c *enterworld.Character, on bool) *Runtime {
+func sookChristmasRuntime(t testing.TB, c *enterworld.Character, on bool) *Runtime {
 	t.Helper()
 	rt, _ := newTestRuntime(c, sookChristmasItems())
 	openSookChristmas(t, rt, on)
@@ -69,7 +69,7 @@ openSookChristmas
 The event switches of sookChristmasRuntime, on a runtime of any store.
 ================
 */
-func openSookChristmas(t *testing.T, rt *Runtime, on bool) {
+func openSookChristmas(t testing.TB, rt *Runtime, on bool) {
 	t.Helper()
 	setting := "off"
 	if on {
