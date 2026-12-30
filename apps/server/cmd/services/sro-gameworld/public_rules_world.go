@@ -235,7 +235,7 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 			Why:    "The later client's crafting (v1.696), admitted behind this switch; it needs socket alchemy."},
 		{Flag: alchemy.EnvJobEquipment, On: alchemy.BoxEnabled(os.Getenv(alchemy.EnvJobEquipment)),
 			Native: "Hunters and thieves wear a job suit and nothing else of their own.",
-			Now:    "Everyone can craft gear for hunters and thieves from Shining Stones in the Craft window: ten pieces in five grades. A Stone of Dismantling from the jewelers turns a piece back into some Shining Stones.",
+			Now:    "Hunters and thieves have gear of their own, which counts while they wear the job suit. Every 100 points of Job Honor they keep pay one Shining Stone, when the shard runs Job Honor. The Craft window makes ten pieces in five grades from the stones. A Stone of Dismantling from the jewelers turns a piece back into some Shining Stones.",
 			Why:    "The later client's job equipment (v1.696), admitted behind this switch."},
 		{Flag: alchemy.EnvAwakenStones, On: alchemy.BoxEnabled(os.Getenv(alchemy.EnvAwakenStones)),
 			Native: "Equipment keeps its degree.",

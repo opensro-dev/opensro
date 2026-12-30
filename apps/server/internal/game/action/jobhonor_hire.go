@@ -141,7 +141,7 @@ func (rt *Runtime) scoreHiredHaul(thief, hirer *enterworld.Character, profit int
 	if decay >= honorStealsScored {
 		return 0
 	}
-	return rt.JobHonor.AwardJobHonor(hirer.AccountID, hirer.ID, int(domain.JobThief), points>>decay, at)
+	return rt.awardJobHonor(hirer.AccountID, hirer.ID, domain.JobThief, points>>decay, at)
 }
 
 /*

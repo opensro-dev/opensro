@@ -271,6 +271,8 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		frames("advanceStyriaClash", rt.advanceStyriaClash)
 		// Port-only: match rewards that wait for bag room (heldreward.go),
 		// after the matches that add them.
+		// Port-only (#4575): Shining Stones for the tick's job honor.
+		step("advanceJobStones", rt.advanceJobStones)
 		step("advanceHeldRewards", func() { rt.advanceHeldRewards(nowMs) })
 		// Port-only (#3910): the Battle Arena windows' notices; a nil
 		// step while SRO_BATTLE_ARENA is off.
