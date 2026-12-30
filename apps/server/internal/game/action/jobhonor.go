@@ -672,17 +672,31 @@ func honorAppliedDamage(struck playerStruck) int64 {
 
 /*
 ================
+honorOneAccount
+
+Whether both characters are one account's. An account never scores off
+itself; an actor of the server's own has no account and is nobody's.
+================
+*/
+func honorOneAccount(a, b *enterworld.Character) bool {
+	return a.AccountID != "" && a.AccountID == b.AccountID
+}
+
+/*
+================
 noteHonorCaravanAttack
 
 A dressed thief's landed hit on a caravan - its trader, or its trade
 transport - marks the thief for the escort escrow: hunters damaging
 the marked thief are held against that caravan's arrival. Any caravan
 marks (the five-star bounty keeps its own, narrower mark). Called
-once the hit is in, so refused or whiffed casts never mark.
+once the hit is in, so refused or whiffed casts never mark. An attack
+on a caravan of the thief's own account is no robbery and marks nothing.
 ================
 */
 func (rt *Runtime) noteHonorCaravanAttack(attacker, owner *enterworld.Character, now int64) {
-	if rt == nil || rt.JobHonor == nil || attacker == nil || owner == nil || attacker.ID == owner.ID {
+	if rt == nil || rt.JobHonor == nil || attacker == nil || owner == nil || attacker.ID == owner.ID ||
+		honorOneAccount(attacker, owner) {
 		return
 	}
 	if enterworld.DressedJob(attacker) != domain.JobThief ||
@@ -704,11 +718,13 @@ noteHonorEscortDamage
 A dressed hunter's landed damage on a thief marked for attacking a
 caravan accrues against that caravan's arrival. Standing near a
 caravan scores nothing: only damage on the marked thief counts, and
-only inside the rob window.
+only inside the rob window. A thief of the hunter's own account never
+counts.
 ================
 */
 func (rt *Runtime) noteHonorEscortDamage(attacker, victim *enterworld.Character, damage int64, now int64) {
-	if rt == nil || rt.JobHonor == nil || attacker == nil || victim == nil || damage <= 0 {
+	if rt == nil || rt.JobHonor == nil || attacker == nil || victim == nil || damage <= 0 ||
+		honorOneAccount(attacker, victim) {
 		return
 	}
 	if enterworld.DressedJob(attacker) != domain.JobHunter ||
@@ -751,7 +767,8 @@ damage held against it pays out, a point per
 honorHunterDamagePerPoint applied damage, at most a run's cap per
 hunter. Paid once: the escrow clears whether or not the sale scored
 the trader anything itself. An arrival on the hour's hot route pays
-the escrow at hotRouteHonorPercent, still under the run cap.
+the escrow at hotRouteHonorPercent, still under the run cap. Guarding a
+caravan of the hunter's own account pays nothing.
 ================
 */
 func (rt *Runtime) payHonorEscorts(division string, trader *enterworld.Character, hot bool, at time.Time) {
@@ -775,13 +792,13 @@ func (rt *Runtime) payHonorEscorts(division string, trader *enterworld.Character
 		if hot {
 			points = min(points*hotRouteHonorPercent/100, honorRunPointCap)
 		}
-		if points > 0 && due.account != "" {
+		if points > 0 && due.account != "" && due.account != trader.AccountID {
 			kept := rt.JobHonor.AwardJobHonor(due.account, key.hunter, int(domain.JobHunter), points, at)
 			rt.oweJobStones(jobStoneDue{division: division, account: due.account, character: key.hunter, job: domain.JobHunter, points: kept})
 			if rt.ObserveHonor != nil && due.contested < contestedDamage {
 				rt.ObserveHonor("hunter", "below-damage", 1)
 			}
-			if due.contested >= contestedDamage && due.account != trader.AccountID && due.opponent != trader.AccountID {
+			if due.contested >= contestedDamage && due.opponent != trader.AccountID {
 				bonuses = append(bonuses, participationBonus{key.hunter, due.account, due.opponent, 2})
 			}
 		}

@@ -24,7 +24,7 @@ system is the Academy's (the native check on #3530).
 | A hunter's damage on a marked thief | applied damage / 1,000, paid when the attacked caravan's trader sells | `game/action/jobhonor.go` |
 | A job kill with goods or points at stake | 20, then 10 against the same victim account that day, then 0 | the same |
 
-- A dressed thief's landed hit on a dressed trader (or its trade transport) marks the thief for 120 seconds; a dressed hunter's applied damage on the marked thief accrues against that caravan and pays out, at most 250 per hunter, when the trader next sells trade goods. Standing near a caravan scores nothing, and damage outside the window scores nothing. The escrow is memory-only: a restart forgets unpaid damage.
+- A dressed thief's landed hit on a dressed trader (or its trade transport) marks the thief for 120 seconds; a dressed hunter's applied damage on the marked thief accrues against that caravan and pays out, at most 250 per hunter, when the trader next sells trade goods. Standing near a caravan scores nothing, and damage outside the window scores nothing. The trader, the thief and the hunter must be three different accounts; an AI trader or thief has none and counts as a stranger. The escrow is memory-only: a restart forgets unpaid damage.
 - A job kill stakes when the victim carried trade goods (on its transport or in its bag) or kept honor points today. An account never scores off itself, and both killer and victim must be dressed. The rates are the same recorded inference: a kill is worth a fifth of a run's cap, a fought-off robbery like a small run.
 
 ## What scores (slice 3): the hourly hot route
