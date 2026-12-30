@@ -155,8 +155,7 @@ test("several pages of recipes start folded, each under its own title", () => {
 });
 
 test("a recipe from a server before the pages stands on the first one", () => {
-	const older = { ...craftRecipe( 1 ) };
-	delete older.tab;
+	const { tab: _tab, ...older } = craftRecipe( 1 );
 	assert.equal( publishedCraftRecipes( [ older ] )[0].tab, 1 );
 	for ( const tab of [ null, 0, 256, "1" ] ) {
 		assert.throws( () => publishedCraftRecipes( [ { ...older, tab } ] ), /Invalid craft recipe/ );

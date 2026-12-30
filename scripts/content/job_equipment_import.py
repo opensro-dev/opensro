@@ -7,14 +7,18 @@ Port-only, not native. Off unless SRO_JOB_EQUIPMENT is "1", "on" or
 "true", the switch the server reads too.
 
 The later client gives hunters and thieves ten more pieces to wear in a bag
-of their own: a weapon, six pieces of armour and four of jewellery, in five
-grades. They have an icon and no model on the body. A piece is crafted from
+of their own: a weapon, six pieces of armour, an earring, a necklace and two
+rings, in five grades. They have an icon and no model on the body. A piece is crafted from
 Shining Stones, and a Stone of Dismantling turns one back into some.
 
 This pass stages those items. craft_recipes_import stages the recipes,
 which job_recipes picks here: a piece of each grade, and the three that
 dismantle one. The other dismantling recipes give stones for a token of
 shops this game does not have, or are the same recipe at a higher job rank.
+
+The gear's item class, 3/4, does not fit the type word this game packs, which
+keeps two bits for the second number. It is staged as 3/1/8, a type neither
+client uses (staged_type), so it is read and saved as the equipment it is.
 
 One port choice changes the recipes. The later client's also ask for a plain
 piece that its target trading paid. This game has no target trading, so a
@@ -46,6 +50,12 @@ ITEM_SHARD = "itemdata_440000.txt"
 GEAR = re.compile(r"ITEM_TRADE_(?:HUNTER|THIEF)_[A-Z]+_[A-E]_(?:PA|MA|DA)(?:_MAGIC|_RARE)?")
 PLAIN_PIECE = re.compile(r"ITEM_TRADE_(?:HUNTER|THIEF)_[A-Z]+_[A-E]")
 GEAR_CLASS = ["3", "4"]
+# Its third number is 1 to 3 for a hunter's armour, weapon and jewellery, 4 to
+# 6 for a thief's; the fourth is the place. What each family's places start
+# after in the staged type's fourth number, and a job's share of it.
+STAGED_CLASS = ("3", "1", "8")
+FAMILY_PLACES = (0, 6, 7)
+JOB_PLACES = 10
 MATERIAL_TYPE = ["3", "3", "11", "12"]
 GRADES = "ABCDE"
 SHINING_STONES = tuple(f"ITEM_TRADE_MATERIAL_LIGHTSTONE_{grade}" for grade in GRADES)
@@ -65,6 +75,19 @@ CAPTIONS = (
 	*(f"UIIT_STT_MK_MATERIAL_TRADE_{kind}" for kind in KINDS),
 )
 
+
+# ================
+# staged_type
+#
+# The type the build gives a row of the later client's.
+# ================
+def staged_type(kind):
+	if kind[:len(GEAR_CLASS)] != GEAR_CLASS:
+		return kind
+	job, family = divmod(int(kind[2]) - 1, len(FAMILY_PLACES))
+	return [*STAGED_CLASS, str(job * JOB_PLACES + FAMILY_PLACES[family] + int(kind[3]))]
+
+
 SPEC = later_items_import.ItemsImport(
 	label=LABEL,
 	flag=FLAG,
@@ -73,6 +96,7 @@ SPEC = later_items_import.ItemsImport(
 	rows=(),
 	summary_format="opensro-job-equipment-v1",
 	limits=("no plain pieces, runes or exchange tickets",),
+	retype=staged_type,
 )
 
 

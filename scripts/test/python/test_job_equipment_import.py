@@ -6,8 +6,8 @@ test_job_equipment_import.py - the job equipment's contract (#4575).
 Behind SRO_JOB_EQUIPMENT the two imports stage the hunters' and thieves'
 gear with its materials, and the recipes that make and dismantle it: without
 SRO_CRAFTING or the socket stones, without the plain piece nobody can get,
-and without the plain pieces themselves. A gear codename of another item type
-refuses. A switch off reaps exactly what it added.
+and without the plain pieces themselves. The gear gets the type this game can
+pack. A gear codename of another item type refuses. A switch off reaps exactly what it added.
 
 ===========================================================================
 """
@@ -119,6 +119,21 @@ class JobEquipmentImportTest(unittest.TestCase):
 			self.assertLessEqual({"SN_" + code for code in staged | {MAKE, DISMANTLE}} | {MAKES + MAKE}, names)
 			words = {row[1] for row in self.rows(roots, later_items_import.UI_TABLE)}
 			self.assertLessEqual({*craft.CAPTIONS, *jobs.CAPTIONS}, words)
+
+	# ================
+	# test_the_gear_gets_a_type_that_packs
+	# ================
+	def test_the_gear_gets_a_type_that_packs(self):
+		with tempfile.TemporaryDirectory() as root:
+			roots = self.fixture(Path(root))
+			self.run_import(roots)
+			kinds = {row[items.CODENAME]: row[items.TYPE_FIRST:items.TYPE_FOURTH + 1] for row in self.rows(roots, jobs.ITEM_SHARD)}
+			self.assertEqual(kinds[WEAPON], ["3", "1", "8", "7"])
+			self.assertEqual(kinds[RING], ["3", "1", "8", "20"])
+			self.assertEqual(kinds[STONE], jobs.MATERIAL_TYPE)
+		places = [jobs.staged_type(["3", "4", str(family), str(place)])[3]
+			for family, count in enumerate((6, 1, 3) * 2, 1) for place in range(1, count + 1)]
+		self.assertEqual(places, [str(place) for place in range(1, 21)])
 
 	# ================
 	# test_a_piece_costs_its_stones_alone

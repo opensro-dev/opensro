@@ -273,8 +273,15 @@ TestOneResultRecipesRefuseBadTables
 */
 func TestOneResultRecipesRefuseBadTables(t *testing.T) {
 	for name, change := range map[string]func(map[string][]string){
-		"chances short of 1": func(tables map[string][]string) { tables[craftResultFile] = tables[craftResultFile][:4] },
-		"no word for it":     func(tables map[string][]string) { tables[craftNameFile] = tables[craftNameFile][:2] },
+		"no such page": func(tables map[string][]string) {
+			tables[craftRecipeFile][1] = strings.Replace(tables[craftRecipeFile][1], "job.ddj\t3", "job.ddj\t9", 1)
+		},
+		"a lesson for it": func(tables map[string][]string) {
+			tables[craftTeacherFile] = append(tables[craftTeacherFile], craftTeacher+"\t33\tMK_RC_JOB\t1\t1\t0\tSN\tUI")
+		},
+		"a socket stone recipe without its lesson": func(tables map[string][]string) { delete(tables, craftTeacherFile) },
+		"chances short of 1":                       func(tables map[string][]string) { tables[craftResultFile] = tables[craftResultFile][:4] },
+		"no word for it":                           func(tables map[string][]string) { tables[craftNameFile] = tables[craftNameFile][:2] },
 	} {
 		tables := jobCraftTables()
 		change(tables)
@@ -304,6 +311,38 @@ func TestCraftPieceMakesOneOfItsResults(t *testing.T) {
 		if got, want := bagCounts(out.Items), (map[uint8][2]uint32{13: {craftMagicStone, 2}, 14: {made, 1}}); !maps.Equal(got, want) {
 			t.Errorf("roll %d: bag %v, want %v", roll, got, want)
 		}
+	}
+}
+
+/*
+================
+TestOneResultSharesFillTheWhole
+
+The nine kinds of a piece at the later client's chances. Rounded one by one
+they come to 32769, one more than a roll can reach.
+================
+*/
+func TestOneResultSharesFillTheWhole(t *testing.T) {
+	chances := []string{"0.27000001", "0.27000001", "5.9999999E-2", "0.13500001", "0.13500001", "2.9999999E-2",
+		"4.5000002E-2", "4.5000002E-2", "9.9999998E-3"}
+	want := []uint32{8847, 8848, 1966, 4423, 4424, 983, 1475, 1474, 328}
+	rows := make([][]string, 0, len(chances))
+	for _, chance := range chances {
+		rows = append(rows, []string{"1", "R3", "POTION", "1", chance})
+	}
+	results, err := craftCatalog().craftResults("2", rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := uint32(0)
+	for i, result := range results {
+		if result.Chance != want[i] {
+			t.Errorf("share %d is %d, want %d", i, result.Chance, want[i])
+		}
+		whole += result.Chance
+	}
+	if whole != craftChanceWhole {
+		t.Fatalf("the shares come to %d, want %d", whole, craftChanceWhole)
 	}
 }
 

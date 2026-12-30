@@ -12,9 +12,12 @@ switch off until then.
 
 ## The gear
 
-- Hunters and thieves each have ten pieces: a weapon, six pieces of armour and four of jewellery. Traders have none.
+- Hunters and thieves each have ten kinds of piece: a weapon, six of armour, an earring, a necklace and a ring. Two
+  rings are worn, so a full set is eleven pieces. Traders have none.
 - Five grades ask for a job level. The later client's levels go to 120 and this game's to 7.
 - A piece strengthens physical, magical or both kinds of fighting, in three qualities. That makes 900 items.
+- The later client gives them an item class of their own, 3/4. This game's packed type word has no room for it, so the
+  build stages them as 3/1/8, a type neither client uses: 1-10 for hunters and 11-20 for thieves.
 - The later client calls them manuals, handles, beads and books. They have an icon and no model on the body.
 
 ## Making a piece

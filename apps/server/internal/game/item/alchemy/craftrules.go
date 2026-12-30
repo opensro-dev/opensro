@@ -85,6 +85,11 @@ const (
 	resultIsOneRow      = 2
 	resultChanceSlack   = 0.001
 
+	// The later client's pages of recipes: the first holds the socket stones',
+	// the others the job equipment's.
+	socketStonePage = 1
+	lastJobPage     = 8
+
 	// The domain of one alchemy roll.
 	craftChanceWhole = 32768
 )
@@ -261,8 +266,10 @@ func (c *Catalog) LoadCraftRules(dir string, sources CraftSources) (*CraftRules,
 ================
 CraftRules.keep
 
-Drops the recipes of a setting that is off: an NPC teaches every socket stone
-recipe and none of the job equipment's.
+Drops the recipes of a setting that is off. The page says whose a recipe is.
+An NPC teaches every socket stone recipe and none of the job equipment's, and
+tables that say otherwise refuse: a recipe that lost its lesson must not
+become one everyone knows.
 ================
 */
 func (r *CraftRules) keep(sources CraftSources) error {
@@ -272,17 +279,21 @@ func (r *CraftRules) keep(sources CraftSources) error {
 			taught[id] = true
 		}
 	}
-	for id := range r.Recipes {
-		if !taught[id] && sources.JobEquipment {
-			r.Untaught = append(r.Untaught, id)
+	for id, recipe := range r.Recipes {
+		stone := recipe.Tab == socketStonePage
+		if stone != taught[id] {
+			return fmt.Errorf("alchemy: recipe %s of page %d: taught by an NPC is %t", recipe.Code, recipe.Tab, taught[id])
 		}
-		if on := taught[id] && sources.SocketStones || !taught[id] && sources.JobEquipment; !on {
+		switch {
+		case stone && !sources.SocketStones, !stone && !sources.JobEquipment:
 			delete(r.Recipes, id)
+		case !stone:
+			r.Untaught = append(r.Untaught, id)
 		}
 	}
 	slices.Sort(r.Untaught)
 	if sources.SocketStones && len(taught) == 0 {
-		return fmt.Errorf("alchemy: %s is on but no NPC teaches a recipe", EnvCrafting)
+		return fmt.Errorf("alchemy: %s is on but the build has no recipe of it", EnvCrafting)
 	}
 	if sources.JobEquipment && len(r.Untaught) == 0 {
 		return fmt.Errorf("alchemy: %s is on but the build has no recipe of it", EnvJobEquipment)
@@ -361,7 +372,8 @@ func (c *Catalog) craftRecipe(row []string, materials, results map[string][][]st
 	tab, tabErr := strconv.ParseInt(row[recipeTabColumn], 10, 8)
 	level, levelErr := strconv.ParseInt(row[recipeLevelColumn], 10, 16)
 	seconds, secondsErr := strconv.ParseUint(row[recipeSecondsColumn], 10, 8)
-	if errors.Join(idErr, orderErr, tabErr, levelErr, secondsErr) != nil || id == 0 || seconds == 0 {
+	if errors.Join(idErr, orderErr, tabErr, levelErr, secondsErr) != nil || id == 0 || seconds == 0 ||
+		tab < socketStonePage || tab > lastJobPage {
 		return recipe, fmt.Errorf("alchemy: recipe %s: invalid row", recipe.Code)
 	}
 	recipe.ID, recipe.Tab, recipe.Order, recipe.Level, recipe.Seconds = uint32(id), tab, order, level, uint8(seconds)
@@ -420,6 +432,7 @@ func (c *Catalog) craftResults(mode string, rows [][]string) ([]CraftResult, err
 		return nil, fmt.Errorf("result mode %q with %d results", mode, len(rows))
 	}
 	results, sum := make([]CraftResult, 0, len(rows)), 0.0
+	taken := uint32(0)
 	for _, row := range rows {
 		item, err := c.craftAmount(row)
 		if err != nil {
@@ -433,7 +446,13 @@ func (c *Catalog) craftResults(mode string, rows [][]string) ([]CraftResult, err
 			return nil, fmt.Errorf("result %s has chance %q", item.Codename, row[groupChanceColumn])
 		}
 		sum += chance
-		results = append(results, CraftResult{CraftAmount: item, Chance: uint32(math.Round(chance * craftChanceWhole))})
+		share := uint32(math.Round(chance * craftChanceWhole))
+		if kind == resultIsOneRow {
+			// Rounded as running totals: the shares then fill the whole exactly.
+			share = uint32(math.Round(sum*craftChanceWhole)) - taken
+			taken += share
+		}
+		results = append(results, CraftResult{CraftAmount: item, Chance: share})
 	}
 	if kind == resultIsOneRow && math.Abs(sum-1) > resultChanceSlack {
 		return nil, fmt.Errorf("the chances of one of %d results add up to %g", len(rows), sum)
