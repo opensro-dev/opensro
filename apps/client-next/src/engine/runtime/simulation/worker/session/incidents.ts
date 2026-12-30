@@ -15,7 +15,7 @@ send settles.
 
 ===========================================================================
 */
-import type { SessionCommand } from "@/engine/contracts/session";
+import { type SessionCommand, WEBGPU_MISSING_CODE } from "@/engine/contracts/session";
 import { type ClientIncident, INCIDENT_MESSAGE_LENGTH, UNCAUGHT_ERROR_CODE } from "@/engine/contracts/network";
 import { buildTag } from "@/engine/foundation/release/build-tag";
 
@@ -37,6 +37,18 @@ const INCIDENT_STACK_CHARS = 8192;
 const INCIDENT_BUILD = buildTag( import.meta.url );
 // The client report whose incident joins the transport's session lines.
 const WORLD_ENTRY_REJECTED_CODE = "world_entry_rejected";
+
+/*
+================
+clientCategory
+
+What a main-thread report counts as.
+================
+*/
+function clientCategory( command: ClientReport ): "degraded" | "expected" | "software" {
+	if ( command.incidentKind === "degraded" ) return "degraded";
+	return command.code === WEBGPU_MISSING_CODE ? "expected" : "software";
+}
 
 /*
 ================
@@ -177,7 +189,7 @@ export function createIncidents( http: IncidentHttp, host: IncidentHost ): Incid
 		}
 		report( {
 			id: crypto.randomUUID().replaceAll( "-", "" ),
-			category: command.incidentKind === "degraded" ? "degraded" : "software",
+			category: clientCategory( command ),
 			code: command.code,
 			kind: command.incidentKind,
 			message: command.message.slice( 0, INCIDENT_MESSAGE_LENGTH ),

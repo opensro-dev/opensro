@@ -8,6 +8,10 @@ Server rows, character roster records (worn and avatar items as native
 
 ===========================================================================
 */
+// The report of a computer whose browser offers no WebGPU: expected, not a
+// software failure (incidents.ts clientCategory).
+export const WEBGPU_MISSING_CODE = "webgpu_missing";
+
 export interface CharacterDraft {
 	readonly characterName: string;
 	readonly modelCodename: string;
