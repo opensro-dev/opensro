@@ -366,12 +366,15 @@ type BootstrapResult struct {
 	SiegeStructUpgrades  []SiegeStructUpgradeRow
 	GameWorldData        []GameWorldDataRow
 	AvatarItems          []EquipItemRow
-	EquipItems           []EquipItemRow
-	LocalPlayerEntry     *LocalPlayerEntry
-	ChatPermissions      ChatPermissions
-	ChatMessages         []string
-	SystemMessages       interface{}
-	Packets              []Packet
+	// JobGear are the worn pieces of the hunters' and thieves' gear
+	// (SRO_JOB_EQUIPMENT, #4575).
+	JobGear          []EquipItemRow
+	EquipItems       []EquipItemRow
+	LocalPlayerEntry *LocalPlayerEntry
+	ChatPermissions  ChatPermissions
+	ChatMessages     []string
+	SystemMessages   interface{}
+	Packets          []Packet
 	// UnlimitedItems are the RefObjIDs the beta starter kit never spends, so
 	// the client can show them as unlimited rather than a stack of one.
 	UnlimitedItems       []uint32

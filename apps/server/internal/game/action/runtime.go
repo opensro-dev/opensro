@@ -1067,6 +1067,9 @@ type Runtime struct {
 	// NasrunSocket opens the Devil's Spirit's fifth avatar socket
 	// (SRO_NASRUN; game/nasrun; port-only, not native). False is native.
 	NasrunSocket bool
+	// JobGear lets hunters and thieves wear their gear (SRO_JOB_EQUIPMENT,
+	// jobgeartransfer.go; port-only, later-native). False is native.
+	JobGear bool
 	// NasrunUniqueRewards enables the unique-kill rewards: the Activity
 	// Honor source (SRO_ACTIVITY_HONOR too since the #5860 fold), the
 	// lucky drops and mall withholding (SRO_NASRUN &&

@@ -193,6 +193,7 @@ type statsEntry struct {
 	masteries []domain.CharacterMastery
 	equipment []statsEquipRow
 	avatar    []statsAvatarRow
+	jobGear   []statsEquipRow
 	spirit    statsSpirit
 	modifiers []paramkeeper.Write
 	hasBlock  bool
@@ -292,6 +293,7 @@ func (entry *statsEntry) matches(
 		slices.Equal(entry.masteries, character.Masteries) &&
 		statsEquipmentEqual(entry.equipment, character.MissionInventory) &&
 		statsAvatarEqual(entry.avatar, character.AvatarInventory) &&
+		statsEquipmentEqual(entry.jobGear, character.WornJobGear()) &&
 		entry.spirit == statsSpiritKey(character.AvatarInventory) &&
 		slices.Equal(entry.modifiers, modifiers) &&
 		entry.hasBlock == (block != nil) &&
@@ -326,6 +328,7 @@ func (cache *statsCache) insert(
 		masteries: slices.Clone(character.Masteries),
 		equipment: statsEquipmentKey(character.MissionInventory),
 		avatar:    statsAvatarKey(character.AvatarInventory),
+		jobGear:   statsEquipmentKey(character.WornJobGear()),
 		spirit:    statsSpiritKey(character.AvatarInventory),
 		modifiers: slices.Clone(modifiers),
 		hasBlock:  block != nil,
@@ -395,10 +398,13 @@ func (cache *statsCache) removeEntry(entry *statsEntry) {
 statsEquipmentKey
 
 The equipment band of these rows as a memo key: slot order, minus the
-stack count.
+stack count. The worn job gear has slots of the same range and shares it.
 ================
 */
 func statsEquipmentKey(rows []domain.InventoryRow) []statsEquipRow {
+	if len(rows) == 0 {
+		return nil
+	}
 	key := make([]statsEquipRow, 0, inventory.EquipmentSlotEnd)
 	for _, row := range rows {
 		if row.Slot < 0 || row.Slot >= int64(inventory.EquipmentSlotEnd) {

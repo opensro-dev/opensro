@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/jobgear"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/monster"
@@ -207,13 +208,15 @@ func (rt *Runtime) rollDroppedEquipmentPlus() (uint8, bool) {
 /*
 ================
 equipmentVarianceFieldCount
+
+Job gear rolls as the equipment whose stats it has.
 ================
 */
 func equipmentVarianceFieldCount(ref *enterworld.ItemRef) int {
 	if ref == nil {
 		return 0
 	}
-	switch ref.TypeIDs[2] {
+	switch jobgear.StatFlags(ref.TypeFlags()) >> 7 & 15 {
 	case 6: // weapons
 		return 7
 	case 5, 12: // CH/EU accessories

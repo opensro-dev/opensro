@@ -49,8 +49,8 @@ var characterSectionFields = [][]string{
 	{"CollectionBook"},
 	// companions: summoned and captured creatures and their skills.
 	{"ActiveCOS", "Mercenaries", "PetSkillWindows", "ParamJobs", "CompositeJobs"},
-	// inventory: bags, avatar bag and stall dressing.
-	{"MissionInventory", "CubeStorages", "AvatarInventory", "InventorySize", "InventoryExpansion", "InventoryAdditionUsed", "BuybackNext", "StallDecoration"},
+	// inventory: bags, avatar bag, worn job gear and stall dressing.
+	{"MissionInventory", "CubeStorages", "AvatarInventory", "JobGear", "InventorySize", "InventoryExpansion", "InventoryAdditionUsed", "BuybackNext", "StallDecoration"},
 	// skills: masteries, learned skills and quick slots.
 	{"Masteries", "Skills", "QuickSlots", "SkillExp"},
 	// quests: mission state and quest bookkeeping.

@@ -394,6 +394,11 @@ func playerStatsWithModifiers(
 		return Stats{}, Loadout{}, err
 	}
 	writes = append(writes, avatarWrites...)
+	gearWrites, err := jobGearWrites(character, items)
+	if err != nil {
+		return Stats{}, Loadout{}, err
+	}
+	writes = append(writes, gearWrites...)
 	// The worn title's magic option rides as its own keeper source
 	// (titleoptions.go); untitled it writes nothing.
 	writes = append(writes, titleOptionWrites(character, catalogs.MagicOptions)...)

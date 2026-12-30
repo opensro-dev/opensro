@@ -451,6 +451,13 @@ const MoveTypePushIntoMagicCube uint8 = 0x27
 const MoveTypePopFromMagicCube uint8 = 0x28
 const MoveTypeConsumeMagicCube uint8 = 0x29
 
+// The worn job gear (SRO_JOB_EQUIPMENT, #4575): v1.696's movement bytes for
+// putting a piece on and taking it off, with an avatar move's body.
+const (
+	MoveTypePlayerToJobGear uint8 = 0x2F
+	MoveTypeJobGearToPlayer uint8 = 0x30
+)
+
 /*
 ================
 ItemMoveRequest
@@ -504,7 +511,7 @@ func (q ItemMoveRequest) Encode() ([]byte, error) {
 	w := NewWriter(16).U8(q.MovementType)
 
 	switch q.MovementType {
-	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar:
+	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar, MoveTypePlayerToJobGear, MoveTypeJobGearToPlayer:
 		w.U8(q.SourceSlot).U8(q.DestSlot)
 	case MoveTypeCosPickup, MoveTypeCosDrop:
 		if q.CosGID == 0 {
@@ -600,7 +607,7 @@ func DecodeItemMoveRequest(payload []byte) (ItemMoveRequest, error) {
 	out.MovementType = movementType
 
 	switch movementType {
-	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar:
+	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar, MoveTypePlayerToJobGear, MoveTypeJobGearToPlayer:
 		if out.SourceSlot, err = r.U8(); err != nil {
 			return out, err
 		}
