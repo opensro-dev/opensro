@@ -60,6 +60,7 @@
 							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",        "quantity": 2, "weight": 60 },
 							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 2, "weight": 45 },
 							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",    "quantity": 2, "weight": 45 },
+							{ "codename": "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",  "quantity": 1, "weight": 30 },
 							{ "pool": "premiumMounts",                              "quantity": 1, "weight": 5 },
 							{ "pool": "premiumTransports",                          "quantity": 1, "weight": 5 },
 							{ "codename": "ITEM_MALL_GACHA_CARD",                   "quantity": 1, "weight": 2 }
@@ -73,7 +74,8 @@
 							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",          "quantity": 3, "weight": 45 },
 							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A",   "quantity": 3, "weight": 45 },
 							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",      "quantity": 3, "weight": 45 },
-							{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 24 },
+							{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 60 },
+							{ "codename": "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",    "quantity": 1, "weight": 60 },
 							{ "pool": "premiumMounts",                                "quantity": 2, "weight": 5 },
 							{ "pool": "premiumTransports",                            "quantity": 2, "weight": 5 },
 							{ "codename": "ITEM_MALL_GACHA_CARD",                     "quantity": 2, "weight": 2 }
