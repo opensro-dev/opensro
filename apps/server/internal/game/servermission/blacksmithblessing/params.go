@@ -87,6 +87,24 @@ type settings struct {
 
 /*
 ================
+settings.dueReminder
+
+The latest lead whose time has come at nowMs for a run ending at endsAtMs,
+as an index into reminders; -1 when none has.
+================
+*/
+func (s settings) dueReminder(endsAtMs, nowMs int64) int {
+	due := -1
+	for i, lead := range s.reminders {
+		if nowMs >= endsAtMs-int64(lead)*msPerMinute {
+			due = i
+		}
+	}
+	return due
+}
+
+/*
+================
 settingsOf
 
 Decodes and checks a definition's params: the duration in 1..a day,

@@ -260,22 +260,103 @@ func TestBlessingCancelStrongestKeepsTheOthers(t *testing.T) {
 
 /*
 ================
-TestBlessingRestartCancelsTheRunningInstance
+TestBlessingGoesOnAfterARestart
 
-F4: a restart cancels the running Blessing; the new process's board is
-empty, so no bonus or buff survives it.
+A restart keeps the running Blessing, silently: the same bonuses, buff
+and end, then its reminder and its end line.
 ================
 */
-func TestBlessingRestartCancelsTheRunningInstance(t *testing.T) {
+func TestBlessingGoesOnAfterARestart(t *testing.T) {
+	h := newHarness(t, blessingDef{minutes: 60, bonus: 3, exp: 50, reminders: []int{10, 1}})
+	e := h.start(divisionA, t0)
+	ends := e.StartedAtMs + minutes(60)
+	h.clearNotices()
+	h.restart()
+	back := e.StartedAtMs + minutes(20)
+	h.tick(divisionA, back)
+	if got := h.event(divisionA, e.Instance); got.Status != domain.ServerEventRunning {
+		t.Fatalf("after a restart the Blessing is %s", got.Status)
+	}
+	if h.board.ReinforceBonus(divisionA, back) != 3 || h.board.KillExpBonus(divisionA, back) != 50 {
+		t.Fatal("a bonus did not survive the restart")
+	}
+	if buffs := h.buffs(divisionA, back); len(buffs) != 1 || buffs[e.Instance].UntilMs != ends {
+		t.Fatalf("buffs = %+v, want one until %d", buffs, ends)
+	}
+	h.tick(divisionA, ends-minutes(10))
+	h.tick(divisionA, ends)
+	if got := h.texts(divisionA); !slices.Equal(got, []string{textEnds10, textEnded}) {
+		t.Fatalf("lines after the restart = %q", got)
+	}
+	if h.board.ReinforceBonus(divisionA, ends) != 0 {
+		t.Fatal("the Blessing outlived its end")
+	}
+}
+
+/*
+================
+TestBlessingRestartSkipsAMissedReminder
+
+F8: the 10-minute reminder passed while the server was down is not sent
+late; the next one is.
+================
+*/
+func TestBlessingRestartSkipsAMissedReminder(t *testing.T) {
 	h := newHarness(t, blessingDef{minutes: 60, bonus: 3, reminders: []int{10, 1}})
 	e := h.start(divisionA, t0)
+	ends := e.StartedAtMs + minutes(60)
+	h.clearNotices()
 	h.restart()
-	h.tick(divisionA, e.StartedAtMs+minutes(1))
-	if h.event(divisionA, e.Instance).Status != domain.ServerEventCancelled {
-		t.Fatalf("after a restart the Blessing is %s", h.event(divisionA, e.Instance).Status)
+	h.tick(divisionA, ends-minutes(5))
+	h.tick(divisionA, ends-minutes(4))
+	h.tick(divisionA, ends-minutes(1))
+	if got := h.texts(divisionA); !slices.Equal(got, []string{textEnds1}) {
+		t.Fatalf("lines after the restart = %q", got)
 	}
-	if h.board.ReinforceBonus(divisionA, e.StartedAtMs+minutes(1)) != 0 || len(h.buffs(divisionA, e.StartedAtMs+minutes(1))) != 0 {
-		t.Fatal("a bonus or a buff survived the restart")
+}
+
+/*
+================
+TestBlessingOverDuringTheDowntime
+
+A Blessing whose end passed while the server was down is cancelled at the
+boot, without a line or a bonus.
+================
+*/
+func TestBlessingOverDuringTheDowntime(t *testing.T) {
+	h := newHarness(t, blessingDef{minutes: 60, bonus: 3, reminders: []int{10, 1}})
+	e := h.start(divisionA, t0)
+	h.clearNotices()
+	h.restart()
+	back := e.StartedAtMs + minutes(60)
+	h.tick(divisionA, back)
+	h.tick(divisionA, back+stepMs)
+	if got := h.event(divisionA, e.Instance); got.Status != domain.ServerEventCancelled || got.CancelReason != servermission.CancelRestart {
+		t.Fatalf("after its end the Blessing is %s (%s)", got.Status, got.CancelReason)
+	}
+	if got := h.texts(divisionA); len(got) != 0 || h.board.ReinforceBonus(divisionA, back) != 0 {
+		t.Fatalf("a Blessing over during the downtime spoke or paid: %q", got)
+	}
+}
+
+/*
+================
+TestBlessingRestartKeepsTheOverlap
+
+Two running instances both come back, and the highest bonus still wins.
+================
+*/
+func TestBlessingRestartKeepsTheOverlap(t *testing.T) {
+	h := newHarness(t, blessingDef{minutes: 60, bonus: 3}, blessingDef{minutes: 30, bonus: 5})
+	a := h.start(divisionA, t0)
+	b := h.start(divisionA, a.StartedAtMs+minutes(15))
+	h.restart()
+	h.tick(divisionA, b.StartedAtMs+minutes(5))
+	if got := h.board.ReinforceBonus(divisionA, b.StartedAtMs+minutes(5)); got != 5 {
+		t.Fatalf("while both run the bonus is %d, want 5", got)
+	}
+	if got := h.board.ReinforceBonus(divisionA, b.StartedAtMs+minutes(31)); got != 3 {
+		t.Fatalf("after the stronger one the bonus is %d, want 3", got)
 	}
 }
 
