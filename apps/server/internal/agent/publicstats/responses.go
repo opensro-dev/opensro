@@ -210,11 +210,24 @@ type OwnCharacter struct {
 	PlusFailNotice *bool `json:"plusFailNotice,omitempty"`
 }
 
+// DeletingCharacter is one of an account's characters waiting for its
+// deletion. It still holds a character slot, so the account page names it.
+type DeletingCharacter struct {
+	Name  string `json:"name"`
+	Level int64  `json:"level"`
+	Race  string `json:"race"`
+	// RemovedAt is the RFC 3339 instant the wait ends; left out when the
+	// record's reservation time cannot be read.
+	RemovedAt string `json:"removedAt,omitempty"`
+}
+
 // OwnCharactersResponse is the website's authenticated
 // GET /v1/accounts/{id}/characters (privacy.go): every live character of
-// the account, hidden ones included, so /account can show each switch.
+// the account, hidden ones included, so /account can show each switch, and
+// apart from them those waiting for their deletion.
 type OwnCharactersResponse struct {
-	Characters []OwnCharacter `json:"characters"`
+	Characters []OwnCharacter      `json:"characters"`
+	Deleting   []DeletingCharacter `json:"deleting,omitempty"`
 }
 
 // ContributorTitleResponse is the website's authenticated

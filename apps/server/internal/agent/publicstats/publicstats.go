@@ -96,13 +96,16 @@ returns a private copy; none may block on the simulation tick.
 */
 type Sources struct {
 	MonthlyKills func(start, end int64) ([]domain.UniqueKill, error)
-	// Characters returns detached copies of every live (not deleted)
-	// character of the shard's division.
+	// Characters returns detached copies of every character of the shard's
+	// division, those waiting for their deletion included.
 	Characters func() []*domain.Character
 	// CharactersByID returns detached copies of the named characters
 	// alone, for an answer that needs a few. Unwired, those answers read
 	// the whole roster.
 	CharactersByID func(ids []int64) []*domain.Character
+	// DeletionWindow is how long a character waits for its deletion
+	// (store.DeletionWindow). Unwired, no instant is sent.
+	DeletionWindow func() time.Duration
 	// Kills returns the division's recorded unique kills with a sequence
 	// above afterSeq, oldest first; fewer than KillPage means caught up.
 	Kills func(afterSeq int64) ([]domain.UniqueKill, error)

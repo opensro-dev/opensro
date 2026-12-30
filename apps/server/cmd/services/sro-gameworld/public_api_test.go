@@ -182,6 +182,29 @@ func TestPublicScheduleShowsMaintenanceWhileTheGateExists(t *testing.T) {
 
 /*
 ================
+TestAccountListReadsTheStoresDeletionWindow
+
+The account page's end of a deletion comes from the window the store itself
+waits, here the one-day one.
+================
+*/
+func TestAccountListReadsTheStoresDeletionWindow(t *testing.T) {
+	authority, err := store.Open(t.TempDir(), store.Options{DeleteReservationWindow: store.QuickDeleteReservationWindow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authority.Close)
+	sources := publicSources(&gameplayPlane{deps: &enterworld.Deps{}}, nil, authority, "test", nil, nil)
+	if sources.DeletionWindow == nil {
+		t.Fatal("the account list's deletion window is not wired")
+	}
+	if got := sources.DeletionWindow(); got != store.QuickDeleteReservationWindow {
+		t.Fatalf("deletion window %v, want %v", got, store.QuickDeleteReservationWindow)
+	}
+}
+
+/*
+================
 TestUniqueNamesAreTheRetailNames
 
 The site printed MOB_OA_URUCHI because the API's name source was never

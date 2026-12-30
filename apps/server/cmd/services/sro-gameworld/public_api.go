@@ -394,6 +394,7 @@ func publicSources(gameplay *gameplayPlane, hub *transport.Hub, authority *store
 	sources := publicstats.Sources{
 		Characters:     func() []*domain.Character { return publicRoster(authority, shard) },
 		CharactersByID: func(ids []int64) []*domain.Character { return publicCharacters(authority, shard, ids) },
+		DeletionWindow: authority.DeletionWindow,
 		Kills:          func(afterSeq int64) ([]domain.UniqueKill, error) { return authority.UniqueKillsAfter(shard, afterSeq) },
 		KillPage:       store.UniqueKillPage,
 		Uniques: func() []simulation.UniqueState {
