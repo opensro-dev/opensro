@@ -229,7 +229,7 @@ function drawSilkPage(
 		sx,
 		sy,
 		history: game.itemMallSilkHistory,
-		inventoryPending: !!game.inventoryPending
+		mallBusy: !!game.mallBusy
 	} );
 }
 
@@ -249,7 +249,7 @@ export function drawRenewalMall( frame: UiAuthoredFrame, draw: RenewalMallPaint,
 		character: { name: view.character, level: game.progression?.level },
 		origin,
 		strings: data.strings,
-		busy: !!game.inventoryPending,
+		busy: !!game.mallBusy,
 		wearable: state.offers.map( offer => !!sale && mall.canWear( offer, sale ) ),
 		searchFocused: frame.focus === "item-mall-search",
 		textWidth: ( value, bold ) => text.run( value, bold ? BOLD : 0 ).width,

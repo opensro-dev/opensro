@@ -219,14 +219,14 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 		// editing keys without any sign (#4153).
 		await page.keyboard.type( "AB" );
 		await page.evaluate( () => {
-			mallSearchFixture.state.gameplay.inventoryPending = true;
+			mallSearchFixture.state.gameplay.mallBusy = true;
 			mallSearchFixture.draw();
 		} );
 		await page.keyboard.press( "Backspace" );
 		await page.evaluate( () => mallSearchFixture.draw() );
 		assert.equal( await search.inputValue(), "A", "Backspace deletes while inventory work is pending" );
 		await page.evaluate( () => {
-			mallSearchFixture.state.gameplay.inventoryPending = false;
+			mallSearchFixture.state.gameplay.mallBusy = false;
 			mallSearchFixture.draw();
 		} );
 		assert.deepEqual( errors, [], "no page errors" );

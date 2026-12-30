@@ -698,7 +698,7 @@ export type GameplayCommand =
 		readonly regionId: number;
 		readonly bundle: unknown;
 	}
-	| { readonly kind: "auto-potion-input"; readonly blocked: boolean; readonly itemMallOpen?: boolean; }
+	| { readonly kind: "auto-potion-input"; readonly blocked: boolean; }
 	| { readonly kind: "cos-select"; readonly gid: number; }
 	| { readonly kind: "npc-talk"; }
 	| { readonly kind: "arena-dismiss"; }
@@ -1567,6 +1567,8 @@ export interface GameplayState extends MoverPublication {
 	readonly avatarInventory?: readonly InventoryItem[];
 	readonly inventory: readonly InventoryItem[];
 	readonly inventoryPending: boolean;
+	// What the Item Mall waits for: inventoryPending without an item use.
+	readonly mallBusy: boolean;
 	// Port-only, not native: the container a sort is rearranging
 	// (inventory-sort-run.ts), absent when none is.
 	readonly inventorySorting?: InventorySortContainer;

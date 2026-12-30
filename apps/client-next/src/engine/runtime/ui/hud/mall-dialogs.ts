@@ -117,7 +117,7 @@ function openBox(
 	if ( modal ) frame.controls = [];
 	else frame.gameWindows?.child( frame, key );
 	frame.blocks.push( [ x, y, width, height ] );
-	return createMallPen( frame, draw, x, y, !!game.inventoryPending );
+	return createMallPen( frame, draw, x, y, !!game.mallBusy );
 }
 
 /*

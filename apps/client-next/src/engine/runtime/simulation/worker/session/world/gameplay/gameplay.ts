@@ -1030,7 +1030,7 @@ export function createGameplay(
 	// The 0x3FCD roster as sent and the 0x3FD3 names with the glow off;
 	// staffRoster is the two merged (staff-roster.ts withNameplates).
 	let staffRosterSent: readonly StaffRosterEntry[] = [], staffNameplatesOff: readonly string[] = [];
-	let autoPotionInputBlocked = false, autoPotionItemMallOpen = false;
+	let autoPotionInputBlocked = false;
 	let autoPotion = autoPotionBootstrap( {} );
 	let potionFacts: AutoPotionFacts = { alive: false, hp: 0, mp: 0, maxHp: 0, maxMp: 0, abnormal: 0 };
 	// When a vital last carried the server's MP figure to this client: a
@@ -2452,6 +2452,10 @@ interaction and Item Mall (561DF0/561E26 only cancels +0x7D4 delay actions
 consumable bands 1 and 2, and kind-0 return delays never raise +0x36C
 (75632B -> 6B14E0); in v1.696 (6910D0 -> 6931B0 -> 692E00 -> 803DC0), the
 macro executor likewise tests no cast state (#5176).
+
+Port-only, not native: an open Item Mall does not stop automatic use. The
+original's refusal left a player who read the mall in the field without
+potions. A purchase does not wait for the use either (inventory mallBusy).
 ================
 	*/
 	function useAutomaticItem(
@@ -2468,7 +2472,7 @@ macro executor likewise tests no cast state (#5176).
 		const conversation = npcConversation.state();
 		const shopActive = conversation.phase !== "closed" &&
 			conversation.gid === targeting.state().target && inventory.state().shop?.npc === conversation.gid;
-		if ( stallVisible || autoPotionItemMallOpen || shopActive || storage.state() ) {
+		if ( stallVisible || shopActive || storage.state() ) {
 			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, ITEM_INTERACTION_REFUSAL );
 			if ( notice && !quiet ) api.notice( notice );
 			return false;
@@ -3064,7 +3068,6 @@ clears it when another character enters.
 		potionFacts = { alive: false, hp: 0, mp: 0, maxHp: 0, maxMp: 0, abnormal: 0 };
 		potionTimers.fill( emptyAutoPotionTimer() );
 		autoPotionInputBlocked = false;
-		autoPotionItemMallOpen = false;
 		selectionDecal = null;
 		uniqueRefs = uniqueReferences( {} );
 		gmItems.clear();
@@ -3449,7 +3452,6 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			gmCatalogPending = gmCatalog !== null;
 			potionTimers.fill( emptyAutoPotionTimer() );
 			autoPotionInputBlocked = false;
-			autoPotionItemMallOpen = false;
 			const pc =
 				(value as { character?: { hp?: number; mp?: number; maxHp?: number; maxMp?: number; }; }).character;
 			entryVitals = { hp: pc?.hp, mp: pc?.mp, maxHp: pc?.maxHp, maxMp: pc?.maxMp };
@@ -5970,7 +5972,6 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "auto-potion-input" ) {
 				autoPotionInputBlocked = command.blocked;
-				autoPotionItemMallOpen = command.itemMallOpen ?? false;
 				return null;
 			}
 			if ( command.kind === "cos-select" ) {
@@ -9197,7 +9198,6 @@ World transfer retires spatial work while retaining character/session data.
 			warnings = [ false, false ];
 			potionTimers.fill( emptyAutoPotionTimer() );
 			autoPotionInputBlocked = false;
-			autoPotionItemMallOpen = false;
 			potionFacts = { ...potionFacts, alive: false };
 			selectionDecal = null;
 			social = withoutResurrection( { ...social, invitation: null } );

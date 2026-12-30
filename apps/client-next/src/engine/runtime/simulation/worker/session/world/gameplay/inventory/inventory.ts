@@ -822,8 +822,31 @@ for the Magic Pang window's own slot (CIFItemSlot_DispatchActivation
 ================
 	*/
 	function busy() {
-		return pending !== null || mall.pending() || timedOut || alchemy.state().pending ||
+		return pending !== null || othersPending();
+	}
+	/*
+================
+othersPending
+
+The requests that hold the bag beside its own pending one.
+================
+	*/
+	function othersPending() {
+		return mall.pending() || timedOut || alchemy.state().pending ||
 			socketAlchemy.pending() || awakening.pending() || magicOption.state().phase === "waiting";
+	}
+	/*
+================
+mallBusy
+
+Port-only: what the Item Mall waits for. An item use is no reason: potions
+keep going out by themselves while the mall is open, and a Buy click must
+not be lost or its button flicker for one. The server answers in order, a
+use on its own opcode, so neither answer can settle the other request.
+================
+	*/
+	function mallBusy() {
+		return pending !== null && pending.opcode !== ITEM_USE_RESPONSE_OPCODE || othersPending();
 	}
 	/*
 ================
@@ -1043,7 +1066,7 @@ openMall
 ================
 		*/
 		openMall( now: number ) {
-			if ( busy() ) throw Error( "Inventory command unavailable" );
+			if ( mallBusy() ) throw Error( "Inventory command unavailable" );
 			const frame = mall.open( now );
 			send( frame );
 			return frame;
@@ -1054,7 +1077,7 @@ purchaseMall
 ================
 		*/
 		purchaseMall( request: MallPurchase, now: number ) {
-			if ( busy() ) throw Error( "Inventory command unavailable" );
+			if ( mallBusy() ) throw Error( "Inventory command unavailable" );
 			const frame = mall.purchase( request, now );
 			send( frame );
 			return frame;
@@ -1065,7 +1088,7 @@ inquireMallSilkHistory
 ================
 		*/
 		inquireMallSilkHistory( period: number, list: MallSilkList, now: number ) {
-			if ( busy() ) throw Error( "Inventory command unavailable" );
+			if ( mallBusy() ) throw Error( "Inventory command unavailable" );
 			const frame = mall.inquireSilkHistory( period, list, now );
 			send( frame );
 			return frame;
@@ -3524,6 +3547,7 @@ state
 				inventory: bag(),
 				itemFlashes,
 				inventoryPending: busy(),
+				mallBusy: mallBusy(),
 				error
 			};
 		},
