@@ -66,10 +66,28 @@ func (rt *Runtime) skillCastPostureBlocked(
 	character *enterworld.Character,
 	nowMs int64,
 ) bool {
+	return rt.skillCastPostureBlockedFor(divisionID, character, nowMs, false)
+}
+
+// skillCastPostureBlockedFor keeps the posture gates for an indirect item
+// skill while skipping the caster-state gates its native context omits.
+func (rt *Runtime) skillCastPostureBlockedFor(
+	divisionID string,
+	character *enterworld.Character,
+	nowMs int64,
+	indirect bool,
+) bool {
 	if character == nil || rt.Worlds == nil {
 		return true
 	}
-	return rt.playerCastBlocked(divisionID, character.Name) || rt.castStanceBlocked(divisionID, character, nowMs)
+	if !indirect && rt.playerCastBlocked(divisionID, character.Name) {
+		return true
+	}
+	if indirect {
+		world := rt.liveWorld(simulation.WorldKey(divisionID, character.Name), character, nowMs)
+		return world.Sitting || nowMs < world.PostureTransitionUntilMs || rt.PlayerKnockedDown(divisionID, character.Name, nowMs)
+	}
+	return rt.castStanceBlocked(divisionID, character, nowMs)
 }
 
 /*
@@ -213,7 +231,8 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	if !enterworld.CharacterAlive(snapshot) {
 		return OpResult{}, skillCastRefused
 	}
-	if rt.skillCastPostureBlocked(divisionID, snapshot, nowMs) {
+	itemSkill := rootID == 0 && rt.itemSkillCast(divisionID, snapshot.Name, cast.ActionId)
+	if rt.skillCastPostureBlockedFor(divisionID, snapshot, nowMs, itemSkill) {
 		return OpResult{}, skillCastRefused
 	}
 	if release == nil && rt.actionAdmissionBlocked(divisionID, snapshot.Name, rootID != 0) {
@@ -226,7 +245,6 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	// operator row ships as a field, which never reaches the executor.
 	transformStrike := rootID == 0 && cast.ActionId != 0 && cast.ActionId == rt.transformAttackSkill(snapshot)
 	// An item's cast (the fortress shock bomb) releases its unlearned skill.
-	itemSkill := rootID == 0 && rt.itemSkillCast(divisionID, snapshot.Name, cast.ActionId)
 	if skillSource == nil {
 		return OpResult{}, skillCastRefused
 	}
@@ -283,7 +301,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	if !ok {
 		// Not a monster of this world: a player, or nothing (pvpstrike.go).
 		return rt.acceptPlayerTargetStage(offensiveStage{division: divisionID, character: character, snapshot: snapshot,
-			cast: cast, skill: skill, basic: basic, advanced: advanced, rootID: rootID, release: release,
+			cast: cast, skill: skill, basic: basic, advanced: advanced, indirect: itemSkill, rootID: rootID, release: release,
 			attacker: attacker, loadout: loadout, consumeAmmo: consumeAmmo, actionReach: actionReach,
 			lifecycleMs: actionLifecycleMs, now: nowMs, doors: doors})
 	}
@@ -346,8 +364,14 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	if release == nil && rootID == 0 && downedTargetRefused(skill, struck.motion) {
 		return OpResult{}, skillCastDeferred
 	}
-	if code := rt.skillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask); code != 0 {
-		return offensiveRefusal(code), rt.comboDecision(struck, rootID, release)
+	var admissionCode uint16
+	if itemSkill {
+		admissionCode = rt.contextSkillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask, admitContext{Indirect: true})
+	} else {
+		admissionCode = rt.skillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask)
+	}
+	if admissionCode != 0 {
+		return offensiveRefusal(admissionCode), rt.comboDecision(struck, rootID, release)
 	}
 	if advanced {
 		if _, refusal := rt.stagePhaseCost(divisionID, snapshot, skill, nowMs, release, rootID); refusal != 0 {

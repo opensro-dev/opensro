@@ -225,7 +225,7 @@ func (rt *Runtime) beginShockBombCast(division string, c, snapshot *enterworld.C
 	if !ok {
 		return OpResult{}, false
 	}
-	if rt.skillAdmission(division, snapshot, skill, use.nowMs, nil, nil, admitCommand) != 0 {
+	if rt.contextSkillAdmission(division, snapshot, skill, use.nowMs, nil, nil, admitCommand, admitContext{Indirect: true}) != 0 {
 		return OpResult{}, false
 	}
 	cast := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: use.target}

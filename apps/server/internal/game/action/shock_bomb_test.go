@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/union"
@@ -271,6 +272,29 @@ func TestShockBombLearnedOnlyThroughTheItem(t *testing.T) {
 		SkillID: skill.ID, SingleCast: true})
 	if rt.itemSkillCast(testDivision, c.Name, skill.ID) {
 		t.Fatal("a command intent passed as the item's")
+	}
+}
+
+/*
+================
+TestShockBombItemPathSkipsDisabledCasterGate
+
+An item's skill starts indirect, so the caster-state gate that refuses an
+ordinary skill of a stunned player does not run for the bomb handler.
+================
+*/
+func TestShockBombItemPathSkipsDisabledCasterGate(t *testing.T) {
+	rt, c, enemy, clock := shockBombFixture(t)
+	target := enterworld.ObjectIDForCharacter(enemy)
+	now := clock.NowMs()
+	seedPlayerStatus(rt, c, abnormal.Stun, 100000, now, target)
+	skill := shippedOffense(t, "SKILL_FORT_SHOCK_BOMB")
+	if got := rt.skillAdmission(testDivision, c, skill, now, nil, nil, admitCommand); got != 0x3009 {
+		t.Fatalf("direct admission of the stunned caster: %#x, want 0x3009", got)
+	}
+	out := throwBomb(rt, c, target)
+	if !repairItemAccepted(out) {
+		t.Fatalf("bomb refused for stunned caster: %x: %+v (%s)", itemUseFailureCode(out), out.Frames, out.DiagnosticRefusal)
 	}
 }
 

@@ -440,7 +440,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	// central cast gate in acceptSkillCastAt protects direct skill requests,
 	// but reaching it only after approach would let a seated double-click move
 	// the character before the eventual cast refusal.
-	if rt.skillCastPostureBlocked(intent.DivisionID, snapshot, nowMs) {
+	if rt.skillCastPostureBlockedFor(intent.DivisionID, snapshot, nowMs, intent.ItemSkill) {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
 		return OpResult{}
 	}

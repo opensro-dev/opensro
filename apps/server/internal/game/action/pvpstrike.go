@@ -46,6 +46,7 @@ type offensiveStage struct {
 	cast                wire.SkillAction
 	skill               enterworld.SkillRow
 	basic, advanced     bool
+	indirect            bool
 	rootID              uint32
 	release             *pendingProjectileCast
 	attacker            combat.Stats
@@ -340,8 +341,14 @@ func (rt *Runtime) acceptPlayerTargetStage(st offensiveStage) (OpResult, skillCa
 	if st.release == nil && st.rootID == 0 && downedTargetRefused(skill, struck.motion) {
 		return OpResult{}, skillCastDeferred
 	}
-	if code := rt.skillAdmission(division, snapshot, skill, now, struck, st.release, mask); code != 0 {
-		return offensiveRefusal(code), rt.comboDecision(struck, st.rootID, st.release)
+	var admissionCode uint16
+	if st.indirect {
+		admissionCode = rt.contextSkillAdmission(division, snapshot, skill, now, struck, st.release, mask, admitContext{Indirect: true})
+	} else {
+		admissionCode = rt.skillAdmission(division, snapshot, skill, now, struck, st.release, mask)
+	}
+	if admissionCode != 0 {
+		return offensiveRefusal(admissionCode), rt.comboDecision(struck, st.rootID, st.release)
 	}
 	if code := rt.hostilePlayerRefusal(division, snapshot, target.snapshot, skill, now); code != 0 {
 		return offensiveRefusal(code), skillCastRefused

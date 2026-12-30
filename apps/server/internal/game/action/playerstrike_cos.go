@@ -113,8 +113,14 @@ func (rt *Runtime) acceptCOSTargetStage(st offensiveStage, target combatTarget) 
 	if st.rootID != 0 {
 		mask &^= admitCooldown
 	}
-	if code := rt.skillAdmission(division, snapshot, skill, now, &admitTarget{at: target.at}, st.release, mask); code != 0 {
-		return offensiveRefusal(code), skillCastRefused
+	var admissionCode uint16
+	if st.indirect {
+		admissionCode = rt.contextSkillAdmission(division, snapshot, skill, now, &admitTarget{at: target.at}, st.release, mask, admitContext{Indirect: true})
+	} else {
+		admissionCode = rt.skillAdmission(division, snapshot, skill, now, &admitTarget{at: target.at}, st.release, mask)
+	}
+	if admissionCode != 0 {
+		return offensiveRefusal(admissionCode), skillCastRefused
 	}
 	if code := rt.cosTargetRefusal(division, snapshot, target, now); code != 0 {
 		return offensiveRefusal(code), skillCastRefused
