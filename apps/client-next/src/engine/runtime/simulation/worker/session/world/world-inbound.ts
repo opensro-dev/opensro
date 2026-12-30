@@ -243,6 +243,7 @@ export function createWorldInbound( parts: InboundParts ) {
 			return false;
 		}
 		state.resumedTransport = resumed && state.hasWorld;
+		state.welcomedTransport = true;
 		state.resume = frame.payload.slice( WELCOME_TOKEN_OFFSET );
 		transition( state, "entering-world" );
 		parts.request( "enterworld" );

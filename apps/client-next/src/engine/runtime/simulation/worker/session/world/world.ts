@@ -233,6 +233,7 @@ export function createWorldSession(
 		cancel();
 		state.boundThisTransport = false;
 		state.resumedTransport = false;
+		state.welcomedTransport = false;
 		state.failure = null;
 		state.failureDefinitive = false;
 		state.disconnectMessage = "";
@@ -398,6 +399,7 @@ export function createWorldSession(
 			hasWorld: state.hasWorld,
 			resumable: state.resume !== undefined,
 			entryAttempt: state.entryAttempt,
+			welcomed: state.welcomedTransport,
 			attempt: state.attempt,
 			now: state.now,
 			reconnectSince: state.reconnectSince
