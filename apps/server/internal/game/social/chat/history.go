@@ -125,11 +125,10 @@ type Runtime struct {
 	// AdvertiseDuel sends a GM invitation to the speaker's division.
 	AdvertiseDuel func(division string) bool
 	JobWarCommand func(division, name string, id int64, operation string) string
-	// HonorBalance reads the speaker's Activity Honor balances for the
-	// /honor command (honor.go, port-only, not native, SRO_ACTIVITY_HONOR):
-	// the permanent currency and this week's score. Nil leaves "/honor"
-	// ordinary text.
-	HonorBalance func(character *enterworld.Character) (permanent, weekly int64)
+	// HonorStanding reads the speaker's Activity Honor for the /honor
+	// command (honor.go, port-only, not native, SRO_ACTIVITY_HONOR). Nil
+	// leaves "/honor" ordinary text.
+	HonorStanding func(character *enterworld.Character) HonorStanding
 	// EventBotWhisper is the EventBot host's intake (social/eventbot,
 	// port-only, not native, #3533): the host is asked about every
 	// whisper and claims the ones addressed to it (handled), answering

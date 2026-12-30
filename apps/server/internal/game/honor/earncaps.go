@@ -135,10 +135,14 @@ func (c Config) CapFor(source string) (int64, bool) {
 
 // dayRoom is how many of an award's points today still has room for, and
 // the cap that cut it: its daily limit, and whether it is the overall one.
+// today and dayLimit are the overall cap's count and size, both 0 for an
+// award that does not fill it.
 type dayRoom struct {
-	points  int64
-	limit   int64
-	overall bool
+	points   int64
+	limit    int64
+	overall  bool
+	today    int64
+	dayLimit int64
 }
 
 // The lines a daily cap leaves, in place of the earned line and after it.
@@ -147,7 +151,27 @@ const (
 	cappedNotice         = "No Activity Honor: today's limit of %d is reached. It resets at %02d:00 UTC."
 	cappedActivityNotice = "No Activity Honor: this activity's daily limit of %d is reached. It resets at %02d:00 UTC."
 	cappedSuffix         = " Daily limit reached."
+	todaySuffix          = " Today: %d of %d."
 )
+
+/*
+================
+earnedSuffix
+
+What the earned line says about today after granted more points: that the
+limit cut the award, or how far the day is. Nothing without an overall
+limit.
+================
+*/
+func (r dayRoom) earnedSuffix(granted int64, capped bool) string {
+	switch {
+	case capped:
+		return cappedSuffix
+	case r.dayLimit > 0:
+		return fmt.Sprintf(todaySuffix, r.today+granted, r.dayLimit)
+	}
+	return ""
+}
 
 /*
 ================
@@ -174,7 +198,7 @@ a tie: with it reached, no other activity pays either.
 func (r *dayRoom) cut(limit, earned int64, overall bool) {
 	left := max(limit-earned, 0)
 	if left < r.points || overall && left == r.points && r.limit != 0 {
-		*r = dayRoom{points: left, limit: limit, overall: overall}
+		r.points, r.limit, r.overall = left, limit, overall
 	}
 }
 
@@ -205,7 +229,8 @@ func (e *Engine) earnableLocked(a Award, nowMs int64) (dayRoom, error) {
 		room.cut(sourceCap, earned[a.Source], false)
 	}
 	if hasTotalCap {
-		room.cut(totalCap, totalEarned(earned), true)
+		room.today, room.dayLimit = totalEarned(earned), totalCap
+		room.cut(totalCap, room.today, true)
 	}
 	return room, nil
 }

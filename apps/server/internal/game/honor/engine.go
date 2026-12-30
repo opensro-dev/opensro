@@ -53,6 +53,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // Ledger sources the engine writes itself.
@@ -392,12 +393,9 @@ func (e *Engine) award(a Award) (AwardResult, error) {
 	e.dropRankingCache()
 	message := fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance)
 	if label := participation(a.Source); label != "" {
-		message = fmt.Sprintf("You earned %d %s. %s | Balance %d", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
+		message = fmt.Sprintf("You earned %d %s. %s | Balance %d.", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
 	}
-	if capped {
-		message += cappedSuffix
-	}
-	e.tellLocked(a.CharacterID, message)
+	e.tellLocked(a.CharacterID, wire.FittingNotice(message+room.earnedSuffix(result.Granted, capped), message))
 	return result, nil
 }
 
@@ -518,6 +516,38 @@ func (e *Engine) Weekly(c *domain.Character) int64 {
 		return 0
 	}
 	return weeklyIn(e.deps.Store.HonorBalanceOf(e.deps.Division, c.ID), e.config.WeekStart(e.deps.Now()))
+}
+
+// Today is a character's honor day: what counts toward the overall daily
+// limit so far, the limit (one of 0 pays nothing) while Limited, and the
+// time until the next day.
+type Today struct {
+	Earned  int64
+	Limit   int64
+	Limited bool
+	ResetIn time.Duration
+}
+
+/*
+================
+Today
+
+The honor day of c, as the overall limit counts it. False when the ledger
+cannot be read.
+================
+*/
+func (e *Engine) Today(c *domain.Character) (Today, bool) {
+	if c == nil {
+		return Today{}, false
+	}
+	nowMs := e.deps.Now().UnixMilli()
+	fromMs, toMs := EarnDayWindow(nowMs)
+	earned, err := e.deps.Store.HonorEarnedBySource(e.deps.Division, c.ID, fromMs, toMs)
+	if err != nil {
+		return Today{}, false
+	}
+	limit, limited := e.config.CapFor(CapTotal)
+	return Today{Earned: totalEarned(earned), Limit: limit, Limited: limited, ResetIn: time.Duration(toMs-nowMs) * time.Millisecond}, true
 }
 
 //============================================================================
