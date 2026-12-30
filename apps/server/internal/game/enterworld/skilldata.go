@@ -850,16 +850,7 @@ func (t *TextdataSkills) parse(shards []string) {
 						// when no `cm` block exists.
 						ImpactCount: 1,
 					}
-					if impactCount, problem := encodedMultiImpactCount(fields); problem == "" {
-						row.Attack.ImpactCount = impactCount
-					} else if encodedTailContainsTag(fields, skillMultiImpactTag) {
-						// A malformed cm block reaches the retail positive-count
-						// assertion. Keep the row in the learn/catalog plane, but do
-						// not publish it to combat as a silently altered one-hit action.
-						row.Attack.Present = false
-						row.Attack.ImpactCount = 0
-						log.Warnf("bootstrap: skilldata row %d (%s) has a malformed cm impact block (%s); combat disabled for this row", row.ID, row.Codename, problem)
-					}
+					admitImpactCount(fields, &row)
 					if row.Attack.Present {
 						row.CombatPinned = true
 					}
