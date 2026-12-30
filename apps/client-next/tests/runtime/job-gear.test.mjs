@@ -57,7 +57,7 @@ bag
 An inventory of the worker with these entry rows, and what it sends.
 ================
 */
-function bag( equipItems, jobGear ) {
+function bag( equipItems, jobGear, more = {} ) {
 	const sent = [], owner = createInventory( frame => sent.push( [ frame.opcode, ...frame.payload ] ) );
 	owner.bootstrap( {
 		inventorySlotCount: 45,
@@ -69,7 +69,8 @@ function bag( equipItems, jobGear ) {
 		],
 		equipItems,
 		avatarItems: [],
-		...(jobGear ? { jobGear } : {})
+		...(jobGear ? { jobGear } : {}),
+		...more
 	} );
 	const slots = () => ({
 		bag: owner.state().inventory.map( i => [ i.slot, i.refObjId ] ),
@@ -147,6 +148,22 @@ test("the entry decides whether there is a job bag at all", () => {
 	assert.throws( () => bag( [], [ row( 9, RING_REF ), row( 9, RING_REF ) ] ), /Duplicate/ );
 });
 
+test("with the switch off a piece only comes off, and the last one closes the bag", () => {
+	const rows = [ row( 9, RING_REF ), row( 10, RING_REF ) ];
+	const { owner, sent, slots } = bag( [ row( 20, HAT_REF ) ], rows, { jobGearOff: true } );
+	assert.equal( owner.state().jobGearOff, true );
+	assert.throws( () => owner.jobGearMove( { on: true, source: 20, destination: 0 }, 0 ), /Invalid job gear/ );
+	assert.deepEqual( sent, [] );
+	const takeOne = ( source, destination ) => {
+		owner.jobGearMove( { on: false, source, destination }, 0 );
+		owner.receive( MOVE_ANSWER, Uint8Array.of( 1, OFF, source, destination, 1, 0, 0 ) );
+		return slots().worn;
+	};
+	assert.deepEqual( takeOne( 9, 21 ), [ [ 10, RING_REF ] ] );
+	assert.equal( takeOne( 10, 22 ), undefined );
+	assert.equal( owner.state().jobGearOff, undefined );
+});
+
 test("the page button goes round, and the job page closes with the gear", () => {
 	const pages = createWornGear(), on = /** @type {any} */ ({ jobGear: [] });
 	const turned = game => {
@@ -178,12 +195,10 @@ test("a gesture on a piece asks for the move it means", () => {
 	assert.equal( wear( 21, game, "job-gear:1" ), null );
 	assert.equal( wear( 13, game, "job-gear:6" ), null );
 	assert.equal( wear( 20, { ...game, inventoryPending: true } ), null );
-	assert.equal( wear( 20, { ...game, jobGear: undefined } ), null );
-	assert.deepEqual( [ isWearable( hat, game ), isWearable( hat, NO_GEAR ), isWearable( dress, NO_GEAR ) ], [
-		true,
-		false,
-		true
-	] );
+	const refused = { kind: "refuse", text: "UIIT_PORT_JOB_GEAR_OFF" };
+	assert.deepEqual( wear( 20, { ...game, jobGear: undefined } ), refused );
+	assert.deepEqual( wear( 20, { ...game, jobGearOff: true } ), refused );
+	assert.deepEqual( [ hat, dress, item( 13, 0x132c ) ].map( isWearable ), [ true, true, false ] );
 	assert.deepEqual( [ takesWorn( "equipment-drop-zone", hat ), takesWorn( "equipment-drop-zone", dress ) ], [
 		true,
 		false

@@ -20,7 +20,7 @@ TestEncodedEntryNamesTheJobGearSwitch
 
 The client shows its job page while the entry has the field: with the switch
 on even for a character who wears nothing, with it off only while a piece is
-left to take off. Every encoded view says the same.
+left to take off, and then it says so. Every encoded view says the same.
 ================
 */
 func TestEncodedEntryNamesTheJobGearSwitch(t *testing.T) {
@@ -51,6 +51,9 @@ func TestEncodedEntryNamesTheJobGearSwitch(t *testing.T) {
 			}
 			if ok != tc.field || len(rows) != tc.rows {
 				t.Fatalf("%s, %s: named %v with %s", tc.name, view, ok, raw)
+			}
+			if _, off := fields["jobGearOff"]; off != (tc.field && !tc.on) {
+				t.Fatalf("%s, %s: jobGearOff named %v", tc.name, view, off)
 			}
 		}
 	}

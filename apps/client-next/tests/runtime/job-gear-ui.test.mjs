@@ -17,22 +17,25 @@ import { uiFixture } from "../helpers/ui-fixture.mjs";
 
 const HAT = 0x42c | 1 << 11, RING = 0x42c | 10 << 11;
 const HAT_SLOT = 20, FREE_SLOT = 13;
+const SENT = [ "job-gear-move", "item-use", "inventory-move" ];
 
 /*
 ================
 page
 
 The inventory open on its job page, with a hat in the bag and a ring worn.
+sent holds the moves and uses it asks for.
 drop( from, to ) drags one control's item onto another.
 ================
 */
 function page(
 	t,
-	jobGear = /** @type {object[] | null} */ ([ { slot: 9, refObjId: 2, typeFlags: RING, quantity: 1, name: "Ring" } ])
+	jobGear = /** @type {object[] | null} */ ([ { slot: 9, refObjId: 2, typeFlags: RING, quantity: 1, name: "Ring" } ]),
+	jobGearOff = false
 ) {
 	const sent = [],
 		f = uiFixture( ( { command } ) => {
-			if ( command.kind === "job-gear-move" ) sent.push( command );
+			if ( SENT.includes( command.kind ) ) sent.push( command );
 		} );
 	t.after( () => f.dispose() );
 	f.state.gameplay = {
@@ -41,7 +44,7 @@ function page(
 		equipmentSlotCount: 13,
 		inventory: /** @type {any[]} */ ([ { slot: HAT_SLOT, refObjId: 1, typeFlags: HAT, quantity: 1, name: "Hat" } ]),
 		avatarInventory: [],
-		...(jobGear ? { jobGear: /** @type {any[]} */ (jobGear) } : {})
+		...(jobGear ? { jobGear: /** @type {any[]} */ (jobGear), jobGearOff } : {})
 	};
 	let now = 0, controls = /** @type {readonly any[]} */ ([]);
 	const step = () => controls = f.ui.step( f.state, now += 100 )?.controls ?? controls;
@@ -88,4 +91,21 @@ test("without job gear on the server the button only switches the avatar page", 
 	const { controls } = page( t, null );
 	assert.equal( controls().some( c => c.id.startsWith( "job-gear:" ) ), false );
 	assert.ok( controls().some( c => c.id === "slot:6" ), "two presses are back at the equipment" );
+});
+
+test("with the switch off a piece is neither worn nor used, but moves in the bag and comes off", t => {
+	const ring = [ { slot: 9, refObjId: 2, typeFlags: RING, quantity: 1, name: "Ring" } ];
+	const bag = "slot:" + HAT_SLOT;
+	for ( const worn of [ null, ring ] ) {
+		const ui = page( t, worn, true );
+		assert.deepEqual( ui.gesture( { kind: "right-activate", id: bag } ), [] );
+		assert.deepEqual( ui.gesture( { kind: "double-activate", id: bag } ), [] );
+		ui.gesture( { kind: "activate", id: bag } );
+		assert.deepEqual( ui.gesture( { kind: "activate", id: "use" } ), [], "nor by the way a quickslot takes" );
+		assert.deepEqual( ui.drop( bag, worn ? "job-gear:0" : "slot:0" ), [] );
+		assert.deepEqual( ui.drop( bag, "slot:25" ).map( c => [ c.kind, c.source, c.destination ] ), [
+			[ "inventory-move", HAT_SLOT, 25 ]
+		] );
+		if ( worn ) assert.deepEqual( ui.gesture( { kind: "right-activate", id: "job-gear:9" } ), off( FREE_SLOT ) );
+	}
 });

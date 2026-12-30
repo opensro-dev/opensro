@@ -99,7 +99,7 @@ createJobGearBag
 ================
 */
 export function createJobGearBag() {
-	let worn: Rows | null = null;
+	let worn: Rows | null = null, off = false;
 
 	/*
 	================
@@ -115,7 +115,7 @@ export function createJobGearBag() {
 		const item = from.get( source ), replaced = to.get( destination );
 		const bagSlot = on ? source : destination, wornSlot = on ? destination : source;
 		if (
-			!worn || !item || !jobGearFits( item.typeFlags, wornSlot ) || !on && replaced ||
+			!worn || !item || on && off || !jobGearFits( item.typeFlags, wornSlot ) || !on && replaced ||
 			bagSlot < at.first || bagSlot >= at.end
 		) return null;
 		from.delete( source );
@@ -129,16 +129,18 @@ export function createJobGearBag() {
 		================
 		bootstrap
 
-		rows is absent on a server without the gear.
+		rows is absent on a server without the gear. With only the switch off
+		(removalOnly) it holds what is left to take off.
 		================
 		*/
-		bootstrap( rows: readonly InventoryItem[] | undefined ) {
+		bootstrap( rows: readonly InventoryItem[] | undefined, removalOnly = false ) {
 			const next: Rows = new Map( (rows ?? []).map( row => [ row.slot, row ] ) );
 			if ( rows && next.size !== rows.length ) throw Error( "Duplicate job gear slot" );
 			if ( rows?.some( row => row.slot >= JOB_GEAR_SLOTS || !jobGearFits( row.typeFlags, row.slot ) ) ) {
 				throw Error( "Invalid job gear item" );
 			}
 			worn = rows ? next : null;
+			off = removalOnly;
 		},
 		/*
 		================
@@ -173,9 +175,18 @@ export function createJobGearBag() {
 		/*
 		================
 		rows
+
+		Absent too once the last piece is off with the switch off.
 		================
 		*/
-		rows: (): readonly InventoryItem[] | undefined => worn ? [ ...worn.values() ] : undefined,
+		rows: (): readonly InventoryItem[] | undefined =>
+			worn && (!off || worn.size) ? [ ...worn.values() ] : undefined,
+		/*
+		================
+		removalOnly
+		================
+		*/
+		removalOnly: () => off,
 		/*
 		================
 		reset
@@ -183,6 +194,7 @@ export function createJobGearBag() {
 		*/
 		reset() {
 			worn = null;
+			off = false;
 		}
 	};
 }

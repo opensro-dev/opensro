@@ -1413,6 +1413,7 @@ bootstrap
 				}[];
 				avatarItems?: { slot: number; refObjId: number; body: number[]; }[];
 				jobGear?: { slot: number; refObjId: number; body: number[]; }[];
+				jobGearOff?: boolean;
 				equipItems?: {
 					slot: number;
 					refObjId: number;
@@ -1583,7 +1584,10 @@ bootstrap
 				}
 				nextAvatars.set( n, { ...item, slot: n } );
 			}
-			jobGear.bootstrap( b.jobGear?.map( row => decodeEquip( row ) ).filter( item => item !== null ) );
+			jobGear.bootstrap(
+				b.jobGear?.map( row => decodeEquip( row ) ).filter( item => item !== null ),
+				b.jobGearOff === true
+			);
 			avatars = nextAvatars;
 			slots = next;
 			published = null;
@@ -3563,7 +3567,9 @@ state
 				market: marketState(),
 				itemCooldowns,
 				avatarInventory: [ ...avatars.values() ].map( present ),
-				...(jobGear.rows() ? { jobGear: jobGear.rows()!.map( present ) } : {}),
+				...(jobGear.rows() ?
+					{ jobGear: jobGear.rows()!.map( present ), jobGearOff: jobGear.removalOnly() } :
+					{}),
 				alchemy: alchemy.state(),
 				...(socketStones.size ? { socketAlchemy: socketAlchemy.state() } : {}),
 				...(awakening.enabled() ? { awakenStones: awakening.state() } : {}),

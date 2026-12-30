@@ -786,6 +786,7 @@ import {
 	PET_SKILL_SHORTCUT_BASE
 } from "@/engine/foundation/gameplay/quickslots";
 import { EQUIPMENT_SLOT_COUNT, itemActivation } from "@/engine/foundation/gameplay/item-activation";
+import { jobGearPiece } from "@/engine/foundation/gameplay/job-gear";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
 import { imageFace, nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { createLocalization } from "./localization/localization";
@@ -3243,6 +3244,8 @@ export function createUi( ports: UiPorts ) {
 			// quickslot is stopped here.
 			if ( collectionBook.state().ask && command.collectionBook === undefined ) return;
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
+			// Job gear is worn, never used, from a quickslot as well.
+			if ( item && jobGearPiece( item.typeFlags ) ) return carryOutWorn( wear( item.slot, view?.gameplay ) );
 			const refuseFellow = ( key: string ) => hudMessages.append( hudCopy( key ), 0xffff7070 );
 			if ( fellowLoadoutHud.holdEvolution( command, view?.gameplay, refuseFellow ) ) {
 				dirty = true;
@@ -10580,7 +10583,7 @@ export function createUi( ports: UiPorts ) {
 						dirty = true;
 						return;
 					}
-					if ( item && isWearable( item, view.gameplay ) ) carryOutWorn( wear( item.slot, view.gameplay ) );
+					if ( item && isWearable( item ) ) carryOutWorn( wear( item.slot, view.gameplay ) );
 					else if ( item && (socketSkillHud.press( item ) || useInventorySlot( item.slot )) ) dirty = true;
 					return;
 				}
@@ -10605,21 +10608,16 @@ export function createUi( ports: UiPorts ) {
 				} else sendGameplay( { kind: "effect-cancel", skillId: cancel.skillId, token: cancel.token } );
 			} else if ( event.kind === "double-activate" ) {
 				if ( event.shift ) return;
-				if ( isWornControl( event.id ) ) {
-					carryOutWorn( takeOff( event.id, view?.gameplay ) );
-					return;
-				}
+				if ( isWornControl( event.id ) ) return carryOutWorn( takeOff( event.id, view?.gameplay ) );
 				if ( event.id.startsWith( "action:" ) ) {
 					executeAction( Number( event.id.slice( 7 ) ) );
 					return;
 				}
 				if ( event.id.startsWith( "slot:" ) && view?.gameplay ) {
 					const { gameplay: game } = view, slot = Number( event.id.slice( 5 ) );
-					if ( game.inventory.some( i => i.slot === slot && isWearable( i, game ) ) ) {
+					if ( game.inventory.some( i => i.slot === slot && isWearable( i ) ) ) {
 						carryOutWorn( wear( slot, game ) );
-						return;
-					}
-					if ( useInventorySlot( Number( event.id.slice( 5 ) ) ) ) dirty = true;
+					} else if ( useInventorySlot( slot ) ) dirty = true;
 					return;
 				}
 				if ( !composing && serverList && event.id.startsWith( "server:" ) ) {

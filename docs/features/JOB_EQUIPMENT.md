@@ -41,7 +41,7 @@ job a suit and nothing else, so off is native.
 ## Turning it off again
 
 - With the server's switch off every piece stays where it is. A worn one gives nothing and can be taken off, but not
-  put on.
+  put on: the client says so and sends nothing. The page closes with the last piece.
 - Once players own any of these items, keep building the game data with `SRO_JOB_EQUIPMENT=on`: a client cannot read an
   item it has no data for, so its owner could not enter the game. The server refuses to start on a build without them
   while any is stored, and says so.
