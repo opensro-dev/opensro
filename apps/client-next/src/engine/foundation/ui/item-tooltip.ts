@@ -31,10 +31,12 @@ import { itemTooltipPet } from "./item-tooltip-pet";
 import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
 import { itemTooltipFortress, type FortressItemViewer } from "./item-tooltip-fortress";
 import { itemTooltipSockets } from "./item-tooltip-sockets";
+import { itemTooltipEffect } from "./item-tooltip-effect";
 import { itemTooltipSpirit } from "./item-tooltip-spirit";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
+import type { TooltipSkillCatalog } from "./skill-tooltip-data";
 import { tooltipFormat, type TooltipRow } from "./tooltip-rows";
 /*
 ================
@@ -98,6 +100,8 @@ export function itemTooltip(
 		readonly hwanLevel?: number;
 		// What the fortress items' use restriction rows are coloured against.
 		readonly fortress?: FortressItemViewer;
+		// The skill catalogue, for an item whose description leaves its effect's numbers out.
+		readonly skills?: TooltipSkillCatalog;
 	}
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
@@ -217,6 +221,11 @@ export function itemTooltip(
 	const spirit = itemTooltipSpirit( item );
 	if ( spirit.length ) {
 		for ( const key of spirit ) rows.push( { value: text( key ), color: 0xffffffff } );
+		space();
+	}
+	const effect = itemTooltipEffect( item, viewer?.skills, text );
+	if ( effect.length ) {
+		for ( const value of effect ) rows.push( { value, color: 0xffffffff } );
 		space();
 	}
 	const pet = viewer?.attackPets ? itemTooltipPet( item ) : [];
