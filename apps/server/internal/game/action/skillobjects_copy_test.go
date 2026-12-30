@@ -36,9 +36,9 @@ func plantedTrapRuntime(t *testing.T, durationMs, scanMs uint32) (*Runtime, *fak
 	rt, clock, c, request := statItemFixture(t, enterworld.SkillTimedEffect{})
 	skills := rt.deps.(*enterworld.Deps).Skills.(namedItemSkills)
 	skill := skills.staticSkillSource[100]
-	skill.CastGate.QuestTrap = enterworld.SkillQuestTrap{
+	skill.CastGate = questTrapGate(enterworld.SkillQuestTrap{
 		Present: true, DurationMs: durationMs, ScanMs: scanMs, Radius: 20, Targets: [3]uint32{14769},
-	}
+	})
 	skills.staticSkillSource[100] = skill
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{
 		14769: {RefObjID: 14769, Codename: "MOB_AM_ROGUE", MaxHP: 100, TidWord: 0xc6},

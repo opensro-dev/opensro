@@ -22,6 +22,18 @@ import (
 
 /*
 ================
+questTrapGate
+
+The cast gate a loaded quest trap row carries: its qest and efr words fill the
+placement check beside the trap (enterworld holds that they agree).
+================
+*/
+func questTrapGate(trap enterworld.SkillQuestTrap) enterworld.SkillCastGate {
+	return enterworld.SkillCastGate{QuestTrap: trap, Qest: true, Efr3Present: true, Efr3Radius: trap.Radius}
+}
+
+/*
+================
 TestQuestTrapConsumesOnlyAfterAdmissionAndCapturesOnce
 
 A refused placement cannot debit the stack. An admitted object captures its
@@ -34,9 +46,9 @@ func TestQuestTrapConsumesOnlyAfterAdmissionAndCapturesOnce(t *testing.T) {
 	rt, clock, c, request := statItemFixture(t, enterworld.SkillTimedEffect{})
 	skills := rt.deps.(*enterworld.Deps).Skills.(namedItemSkills)
 	skill := skills.staticSkillSource[100]
-	skill.CastGate.QuestTrap = enterworld.SkillQuestTrap{
+	skill.CastGate = questTrapGate(enterworld.SkillQuestTrap{
 		Present: true, DurationMs: 300000, ScanMs: 300, Radius: 20, Targets: [3]uint32{targetID},
-	}
+	})
 	skills.staticSkillSource[100] = skill
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{
 		targetID: {RefObjID: targetID, Codename: targetCode, MaxHP: 100, TidWord: 0xc6},
