@@ -73,6 +73,7 @@ type flightTick struct {
 	seq                int64
 	total              time.Duration
 	before             time.Duration
+	sessions           time.Duration
 	divisions          time.Duration
 	hooks              time.Duration
 	commit             time.Duration
@@ -185,6 +186,7 @@ func (r *tickFlightRecorder) record(timing TickTiming, players int, gcPause time
 	slot.seq = r.seq
 	slot.total = timing.Total
 	slot.before = timing.BeforeHooks
+	slot.sessions = timing.Sessions
 	slot.divisions = timing.Divisions
 	slot.hooks = timing.Hooks
 	slot.commit = timing.Commit.Elapsed
@@ -279,9 +281,9 @@ func (r *tickFlightRecorder) writeSummary(b *strings.Builder, includeWorst bool)
 }
 
 func (slot *flightTick) writeTo(b *strings.Builder) {
-	fmt.Fprintf(b, " [#%d total=%v players=%d gc=%v before=%v divisions=%v hooks=%v commit=%v",
+	fmt.Fprintf(b, " [#%d total=%v players=%d gc=%v before=%v sessions=%v divisions=%v hooks=%v commit=%v",
 		slot.seq, slot.total.Round(time.Microsecond), slot.players,
-		slot.gcPause.Round(time.Microsecond), slot.before.Round(time.Microsecond),
+		slot.gcPause.Round(time.Microsecond), slot.before.Round(time.Microsecond), slot.sessions.Round(time.Microsecond),
 		slot.divisions.Round(time.Microsecond), slot.hooks.Round(time.Microsecond),
 		slot.commit.Round(time.Microsecond))
 	if slot.peakHook.Name != "" && slot.peakHook.Elapsed < SlowHookThreshold {

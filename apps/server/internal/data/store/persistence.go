@@ -40,6 +40,7 @@ commitLocked for a caller that acts on the outcome.
 ================
 */
 func (s *Store) commitCheckedLocked(label string) error {
+	s.mu.name(label)
 	// Every door noted its rows when it finished (finishDoorLocked); a
 	// door still open here is a writer that never finished one.
 	s.closeUnclosedDoorLocked()

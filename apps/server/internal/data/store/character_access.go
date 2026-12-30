@@ -373,6 +373,7 @@ mutateCharacterLocked
 ================
 */
 func (s *Store) mutateCharacterLocked(c *domain.Character, label string, fn func(), deferred bool) {
+	s.mu.name(label)
 	s.beginDoorLocked(c)
 	if fn != nil {
 		fn()
@@ -406,6 +407,7 @@ updateCharacterLocked
 ================
 */
 func (s *Store) updateCharacterLocked(c *domain.Character, label string, update func() bool, deferred bool) bool {
+	s.mu.name(label)
 	if c == nil || update == nil {
 		return false
 	}
@@ -460,6 +462,7 @@ mutateCharactersLocked
 ================
 */
 func (s *Store) mutateCharactersLocked(cs []*domain.Character, label string, fn func(), deferred bool) {
+	s.mu.name(label)
 	s.beginDoorLocked(cs...)
 	if fn != nil {
 		fn()
@@ -487,6 +490,7 @@ updateCharactersLocked
 ================
 */
 func (s *Store) updateCharactersLocked(cs []*domain.Character, label string, update func() bool, deferred bool) bool {
+	s.mu.name(label)
 	if len(cs) == 0 || update == nil {
 		return false
 	}

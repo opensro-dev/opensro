@@ -79,7 +79,11 @@ type timedRWMutex struct {
 	// writerHeld and writerPC say who holds the write door:
 	// writerPC is a return address inside the door method that
 	// took the lock, resolved only for a re-entry check or after a slow hold.
-	writerHeld     atomic.Bool
+	writerHeld atomic.Bool
+	// operation is what the holding writer says it does (name); like
+	// heldSince it belongs to the writer.
+	operation      string
+	lastSlowLog    atomic.Int64
 	writerPC       atomic.Uintptr
 	readersWaiting atomic.Int64
 	readWait       latency.Live
@@ -132,7 +136,8 @@ timedRWMutex.Unlock
 ================
 */
 func (m *timedRWMutex) Unlock() {
-	started := m.heldSince
+	started, operation := m.heldSince, m.operation
+	m.operation = ""
 	held := m.now().Sub(started)
 	var pc uintptr
 	if held > slowStoreThreshold {
@@ -143,8 +148,21 @@ func (m *timedRWMutex) Unlock() {
 	m.mu.Unlock()
 	m.writeHold.Add(held)
 	if pc != 0 {
-		m.recordSlowWriter(pc, started, held)
+		m.recordSlowWriter(pc, operation, started, held)
 	}
+}
+
+/*
+================
+timedRWMutex.name
+
+Says what the holding writer does, by its door label. A door's function
+name alone is shared by every character update: it could not tell a
+seasonal exchange that held the store for a second from a sold potion.
+================
+*/
+func (m *timedRWMutex) name(operation string) {
+	m.operation = operation
 }
 
 /*
@@ -152,10 +170,12 @@ func (m *timedRWMutex) Unlock() {
 SlowWriteHold
 
 The longest write over the slow threshold, including non-commit work.
-Only the function name is exposed, never arguments or player names.
+Only the function name and the door label are exposed, never arguments or
+player names.
 ================
 */
 type SlowWriteHold struct {
+	Operation string    `json:"operation,omitempty"`
 	Door      string    `json:"door"`
 	StartedAt time.Time `json:"started_at"`
 	HoldMs    float64   `json:"hold_ms"`
@@ -166,17 +186,24 @@ type SlowWriteHold struct {
 timedRWMutex.recordSlowWriter
 
 Resolve the existing acquisition frame after unlock. Consecutive writers
-may finish reporting out of order, so only replace a shorter hold.
+may finish reporting out of order, so only replace a shorter hold. The log
+names each slow hold, at most one per slowCommitLogInterval: a hold makes
+the tick late, and the metric keeps no more than the longest.
 ================
 */
-func (m *timedRWMutex) recordSlowWriter(pc uintptr, started time.Time, held time.Duration) {
+func (m *timedRWMutex) recordSlowWriter(pc uintptr, operation string, started time.Time, held time.Duration) {
 	millis := float64(held) / float64(time.Millisecond)
+	frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
+	door := shortDoorName(frame.Function)
+	last, now := m.lastSlowLog.Load(), m.now().UnixNano()
+	if now-last >= int64(slowCommitLogInterval) && m.lastSlowLog.CompareAndSwap(last, now) {
+		log.Warnf("store: slow write %q: %s held the store %.1f ms", operation, door, millis)
+	}
 	prev := m.longestHold.Load()
 	if prev != nil && prev.HoldMs >= millis {
 		return
 	}
-	frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
-	sample := &SlowWriteHold{Door: shortDoorName(frame.Function), StartedAt: started.UTC(), HoldMs: millis}
+	sample := &SlowWriteHold{Operation: operation, Door: door, StartedAt: started.UTC(), HoldMs: millis}
 	for prev == nil || prev.HoldMs < millis {
 		if m.longestHold.CompareAndSwap(prev, sample) {
 			return
