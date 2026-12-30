@@ -12,6 +12,10 @@ var ErrWriteDenied = errors.New("durability: item record mutation disabled")
 // (tid & 0x780) == 0x380.
 const jobEquipFamily = 7
 
+// jobGearFamily is TID3 8, the later client's hunter and thief gear as the
+// build stages it (port-only, SRO_JOB_EQUIPMENT, #4575). It has no durability.
+const jobGearFamily = 8
+
 func equipment(tid uint16) bool {
 	return tid&2 == 0 && tid&0x1c == 0xc && tid&0x60 == 0x20
 }
@@ -28,9 +32,11 @@ func Broken(tid uint16, requested bool) bool {
 // from its stored durability: the server's equip-item load
 // clears it for a job item before any durability test, and runs the
 // durability-write rule (Broken) on every other. Job suits and capes ship with no
-// durability, so stored 0 is their normal state, not a broken one.
+// durability, so stored 0 is their normal state, not a broken one. So does
+// the job gear.
 func Worn(tid uint16, zero bool) bool {
-	if equipment(tid) && (tid>>7)&15 == jobEquipFamily {
+	family := (tid >> 7) & 15
+	if equipment(tid) && (family == jobEquipFamily || family == jobGearFamily) {
 		return false
 	}
 	return Broken(tid, zero)

@@ -74,6 +74,7 @@ LATER_TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdat
 # (type prefixes); ui_symbols are textuisystem captions carried over.
 # worn rows are equipment: they bring their worn models along and lose
 # their links to later items. gate decides instead of an on/off flag.
+# retype gives a row's four type numbers another set in the tree.
 # ================
 @dataclass(frozen=True)
 class ItemsImport:
@@ -89,6 +90,7 @@ class ItemsImport:
 	ui_symbols: tuple = ()
 	worn: bool = False
 	gate: Callable | None = None
+	retype: Callable | None = None
 
 
 # ================
@@ -238,6 +240,9 @@ def staged_item(spec, row, identity):
 	converted = items.without_links(row) if spec.worn else list(row)
 	converted[items.IDENTITY] = str(identity)
 	converted[items.PLACEHOLDER_NAME] = items.UNUSED
+	if spec.retype:
+		kind = slice(items.TYPE_FIRST, items.TYPE_FOURTH + 1)
+		converted[kind] = spec.retype(converted[kind])
 	return converted
 
 

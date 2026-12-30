@@ -63,6 +63,19 @@ export async function collectPackageItemIconDdjReferences() {
 
 /*
 ================
+collectCraftRecipeIconDdjReferences
+
+What the Craft window shows for a recipe that makes one of several items
+(#4575): a picture of the recipe's own that no itemdata row shares. A build
+without recipes has no such table.
+================
+*/
+export async function collectCraftRecipeIconDdjReferences() {
+	return collectFirstDdjIcons( /^refalchemy_mk_recipedata\.txt$/i );
+}
+
+/*
+================
 collectFirstDdjIcons
 
 The first .ddj column of every row of the textdata shards a pattern

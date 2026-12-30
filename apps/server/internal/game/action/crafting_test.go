@@ -216,6 +216,24 @@ func TestCraftLessonRefusals(t *testing.T) {
 
 /*
 ================
+TestCraftRecipeEveryoneKnows
+
+Nobody learned it, and it starts.
+================
+*/
+func TestCraftRecipeEveryoneKnows(t *testing.T) {
+	rt, c := craftRuntime()
+	rt.Alchemy.Crafting.Untaught = []uint32{craftTestRecipe}
+	if frames := rt.HandleCraft(testDivision, c, craftStart(1)); frames != nil {
+		t.Fatalf("the start answered %+v", frames)
+	}
+	if answers := craftTicks(rt, c, craftTestSeconds); len(answers) != 1 || craftStack(c, craftTestResult) != 1 {
+		t.Fatalf("answers %x, %d pieces", answers, craftStack(c, craftTestResult))
+	}
+}
+
+/*
+================
 TestCraftBatchMakesEveryPiece
 
 Each piece takes the recipe's seconds and spends its own materials.

@@ -73,6 +73,11 @@ var Settings = []Setting{
 	// switch (scripts/content/craft_recipes_import.py), so it needs
 	// SRO_SOCKET_ALCHEMY. v1.150 has no crafting: off is native.
 	{Env: "SRO_CRAFTING", NomadVar: "crafting", Default: "off", Catalogue: true, Origin: LaterNativeOrigin("v1.696")},
+	// Later-native (v1.696, #4575): the hunters' and thieves' own gear. The
+	// build stages the gear, the Shining Stones it is made of and its recipes
+	// under the same switch (scripts/content/job_equipment_import.py). It
+	// needs no other switch. v1.150 has no such gear: off is native.
+	{Env: "SRO_JOB_EQUIPMENT", NomadVar: "job_equipment", Default: "off", Catalogue: true, Origin: LaterNativeOrigin("v1.696")},
 	// Later-native (v1.696, #4574): Awaken Stones upgrade gear of the 11th
 	// degree and up. The build stages the stones and the upgrade table under
 	// the same switch (scripts/content/awaken_stones_import.py) and refuses

@@ -1,31 +1,36 @@
 """
 ===========================================================================
 
-craft_recipes_import.py - the socket stone recipes of the Craft window (v1.696, #4575).
+craft_recipes_import.py - the recipes of the Craft window (v1.696, #4575).
 
-Port-only, not native. Off unless SRO_CRAFTING is "1", "on" or "true",
-the switch the server's crafting rules read too. It needs the socket
-stones the recipes make (SRO_SOCKET_ALCHEMY) and refuses without them.
+Port-only, not native. Two switches, which the server's crafting rules read
+too, each bring recipes of their own; with both off nothing is staged:
+
+  - SRO_CRAFTING: the socket stone recipes an NPC teaches, grades A to D of
+    six kinds. They need the stones they make (SRO_SOCKET_ALCHEMY). The
+    four gold stone recipes no NPC teaches would be dead rows.
+  - SRO_JOB_EQUIPMENT: the hunters' and thieves' gear
+    (job_equipment_import). No NPC teaches these.
 
 The later client ships its crafting rules as data: refalchemy_mk_recipedata
 names each recipe with its material groups and its result group,
-refalchemy_mk_recipeshopdata the NPCs that teach it and their price. Here
-only the socket stone recipes an NPC teaches are staged: grades A to D of
-six kinds. The job equipment recipes wait for the equipment itself, and
-the four gold stone recipes no NPC teaches would be dead rows.
+refalchemy_mk_recipeshopdata the NPCs that teach it and their price.
 
-Rows are staged as authored but for one material. Grades A to C ask for
-ITEM_ETC_MK_LEVEL_MATERIAL_01, which the later client sold for coins this
-game does not have; they take the ordinary Artisan's Magic Stone of grade
-D instead (port choice), so one new item serves every recipe.
+Rows are staged as authored but for two materials. The socket stones of
+grades A to C ask for ITEM_ETC_MK_LEVEL_MATERIAL_01, which the later client
+sold for coins this game does not have; they take the ordinary Artisan's
+Magic Stone of grade D instead (port choice), so one new item serves every
+recipe. A piece of job equipment costs Shining Stones alone.
 
 ===========================================================================
 """
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 
 from avatars import mall_avatar_import as avatars
 from cap110 import cap110_items as items
+from content import job_equipment_import
 from content import later_items_import
 from content import later_tables
 from content import later_world_import
@@ -46,11 +51,13 @@ RESULTS = "refalchemy_mk_resultgroup.txt"
 TEACHERS = "refalchemy_mk_recipeshopdata.txt"
 TABLES = (RECIPES, MATERIALS, RESULTS, TEACHERS)
 
-# refalchemy_mk_recipedata: the codename, the name's text key, the tab and
-# the group columns.
-RECIPE_CODE, RECIPE_NAME, RECIPE_TAB = 2, 4, 7
+# refalchemy_mk_recipedata: the codename, the name's text key, the text key
+# of what it makes, the tab, the group columns and how the result group's
+# rows are drawn: "2" gives exactly one of them.
+RECIPE_CODE, RECIPE_NAME, RECIPE_MAKES, RECIPE_TAB = 2, 4, 5, 7
 MATERIAL_GROUPS = (15, 17, 19)
-RESULT_GROUP = 21
+RESULT_GROUP, RESULT_MODE = 21, 22
+ONE_RESULT = "2"
 SOCKET_STONE_TAB = "1"
 # The group tables: the group and the item of each row.
 GROUP, GROUP_ITEM = 1, 2
@@ -60,6 +67,8 @@ TEACHER_RECIPE = 2
 MATERIAL = "ITEM_ETC_MK_MATERIAL_01"
 COIN_MATERIAL = "ITEM_ETC_MK_LEVEL_MATERIAL_01"
 MATERIAL_TYPE = ["3", "3", "11", "12"]
+# How many missing items a refusal names.
+MISSING_NAMED = 5
 
 # The later client's words on the Craft and Learn Recipe windows.
 CAPTIONS = (
@@ -96,12 +105,22 @@ CAPTIONS = (
 	"UIIT_MSG_ULTRA_SMITH_PRODUCT_FAIL",
 )
 
+
+
+# ================
+# enabled
+# ================
+def enabled(env=None):
+	return build_env.switch(FLAG, env) or build_env.switch(job_equipment_import.FLAG, env)
+
+
 SPEC = later_items_import.ItemsImport(
 	label=LABEL,
 	flag=FLAG,
+	gate=enabled,
 	marker=MARKER,
 	item_shard=ITEM_SHARD,
-	rows=((MATERIAL, MATERIAL_TYPE),),
+	rows=(),
 	ui_symbols=CAPTIONS,
 	summary_format="opensro-craft-recipes-v1",
 	limits=(),
@@ -109,22 +128,39 @@ SPEC = later_items_import.ItemsImport(
 
 
 # ================
+# socket_recipes
+#
+# The socket stone recipes an NPC teaches.
+# ================
+def socket_recipes(read):
+	taught = {row[TEACHER_RECIPE] for row in read(TEACHERS)}
+	return [row for row in read(RECIPES) if row[RECIPE_TAB] == SOCKET_STONE_TAB and row[RECIPE_CODE] in taught]
+
+
+# ================
 # select_recipes
 #
-# The staged rows of each table: the socket stone recipes an NPC teaches
-# and the groups they name. read answers a later table's rows in service.
+# The staged rows of each table: the recipes of the switches that are on and
+# the groups they name. read answers a later table's rows in service.
 # ================
 def select_recipes(read):
-	taught = {row[TEACHER_RECIPE] for row in read(TEACHERS)}
-	recipes = [row for row in read(RECIPES) if row[RECIPE_TAB] == SOCKET_STONE_TAB and row[RECIPE_CODE] in taught]
-	if not recipes:
-		raise ValueError(f"the later client teaches no {LABEL} of the socket stones")
+	sources = (
+		(FLAG, socket_recipes),
+		(job_equipment_import.FLAG, lambda later: job_equipment_import.job_recipes(later(RECIPES), RECIPE_CODE)),
+	)
+	recipes = []
+	for flag, pick in sources:
+		picked = pick(read) if build_env.switch(flag) else []
+		if build_env.switch(flag) and not picked:
+			raise ValueError(f"the later client has no {LABEL} for {flag}")
+		recipes += picked
 	codes = {row[RECIPE_CODE] for row in recipes}
 	materials = {row[column] for row in recipes for column in MATERIAL_GROUPS} - {items.UNUSED}
 	results = {row[RESULT_GROUP] for row in recipes}
 	return {
 		RECIPES: recipes,
-		MATERIALS: [plain_material(row) for row in group_rows(read(MATERIALS), materials)],
+		MATERIALS: [plain_material(row) for row in group_rows(
+			job_equipment_import.without_plain_pieces(read(MATERIALS), GROUP_ITEM), materials)],
 		RESULTS: group_rows(read(RESULTS), results),
 		TEACHERS: [row for row in read(TEACHERS) if row[TEACHER_RECIPE] in codes],
 	}
@@ -176,20 +212,42 @@ def refuse_unstaged_items(variant, selected):
 	named = {row[GROUP_ITEM] for table in (MATERIALS, RESULTS) for row in selected[table]}
 	missing = sorted(named - staged)
 	if missing:
-		raise ValueError(f"{FLAG} needs SRO_SOCKET_ALCHEMY: the build has no {', '.join(missing)}")
+		raise ValueError(f"{FLAG} needs SRO_SOCKET_ALCHEMY: the build has no {', '.join(missing[:MISSING_NAMED])}")
+
+
+# ================
+# shown_names
+#
+# The columns of a recipe's own name and, when it makes one of several, of
+# what the window shows for them.
+# ================
+def shown_names(row):
+	return (RECIPE_NAME, RECIPE_MAKES) if row[RESULT_MODE] == ONE_RESULT else (RECIPE_NAME,)
+
+
+# ================
+# switched_spec
+#
+# SPEC with the items and words of the switches that are on.
+# ================
+def switched_spec():
+	rows = ((MATERIAL, MATERIAL_TYPE),) if build_env.switch(FLAG) else ()
+	words = job_equipment_import.CAPTIONS if build_env.switch(job_equipment_import.FLAG) else ()
+	return replace(SPEC, rows=rows, ui_symbols=CAPTIONS + tuple(word for word in words if word not in CAPTIONS))
 
 
 # ================
 # add_craft_recipes
 #
-# The pass the variant builder runs after the socket stones: stage the
-# material, the recipes' names, the window's words and the four tables, or
-# (switch off) reap a previous import. Port-only, not native.
+# The pass the variant builder runs after the socket stones and the job
+# equipment: stage the socket recipes' material, the recipes' names, the
+# window's words and the four tables, or (both switches off) reap a previous
+# import. Port-only, not native.
 # ================
 def add_craft_recipes(native, output, v1696_root=None):
-	selected = read_recipes(v1696_root) if later_items_import.flag_enabled(SPEC) else {}
-	names = [row[RECIPE_NAME] for row in selected.get(RECIPES, ())]
-	summary = later_items_import.add_items(SPEC, native, output, v1696_root, extra_texts=names)
+	selected = read_recipes(v1696_root) if enabled() else {}
+	names = [row[column] for row in selected.get(RECIPES, ()) for column in shown_names(row)]
+	summary = later_items_import.add_items(switched_spec(), native, output, v1696_root, extra_texts=names)
 	with game_tree.variant_tree(Path(native).resolve(), Path(output).resolve()) as variant:
 		for name in TABLES:
 			variant_tables.remove_file(variant, name)

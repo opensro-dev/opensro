@@ -41,6 +41,7 @@ export function craftRecipe( id, more = {} ) {
 		id,
 		code: "MK_RC_" + id,
 		name: "Stone " + id,
+		tab: 1,
 		level: 20,
 		seconds: 1,
 		materials: [

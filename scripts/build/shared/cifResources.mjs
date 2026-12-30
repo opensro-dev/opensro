@@ -40,6 +40,7 @@ import { buildSurvivalBuffIcons } from "./survivalBuffIcons.mjs";
 import {
 	collectActionWndDataIconDdjReferences,
 	collectCosCharacterIconDdjReferences,
+	collectCraftRecipeIconDdjReferences,
 	collectFortressMapImageDdjReferences,
 	collectItemDataIconDdjReferences,
 	collectPackageItemIconDdjReferences,
@@ -121,6 +122,7 @@ export async function buildCifResources() {
 		const collect of [
 			collectItemDataIconDdjReferences,
 			collectPackageItemIconDdjReferences,
+			collectCraftRecipeIconDdjReferences,
 			collectActionWndDataIconDdjReferences,
 			collectSkillDataIconDdjReferences,
 			collectCosCharacterIconDdjReferences,

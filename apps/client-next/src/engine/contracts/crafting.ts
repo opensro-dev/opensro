@@ -3,9 +3,10 @@
 
 crafting.ts - crafting's commands and published state
 
-Port-only, later-native (v1.696, #4575), behind the server's SRO_CRAFTING. The
-shard lists its recipes when the player enters; the player learns one from an
-NPC and then crafts with materials from the bag, several pieces in a row.
+Port-only, later-native (v1.696, #4575), behind the server's SRO_CRAFTING and
+SRO_JOB_EQUIPMENT. The shard lists its recipes when the player enters; the
+player learns one from an NPC, or knows it from the start, and then crafts
+with materials from the bag, several pieces in a row.
 
 ===========================================================================
 */
@@ -31,11 +32,13 @@ export interface CraftItem {
 ================
 CraftMaterials
 
-One takes exactly one of the items; otherwise the piece needs all of them.
+One takes exactly one of the items; otherwise the piece needs all of them. A
+group with a caption, a text key, takes one of many alike: any job weapon.
 ================
 */
 export interface CraftMaterials {
 	readonly one: boolean;
+	readonly caption?: string;
 	readonly items: readonly CraftItem[];
 }
 
@@ -43,7 +46,8 @@ export interface CraftMaterials {
 ================
 CraftRecipe
 
-Name is the recipe's own, in English. Lessons is the gold each NPC asks for the
+Name is the recipe's own, in English. Tab is the later client's page it
+stands on. Lessons is the gold each NPC asks for the
 recipe, by the NPC's codename.
 ================
 */
@@ -51,6 +55,7 @@ export interface CraftRecipe {
 	readonly id: number;
 	readonly code: string;
 	readonly name: string;
+	readonly tab: number;
 	readonly level: number;
 	readonly seconds: number;
 	readonly materials: readonly CraftMaterials[];

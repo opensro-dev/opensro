@@ -99,7 +99,9 @@ export function createCraftHud() {
 	let chosen: number | null = null, placed = NOTHING_PLACED, count = "1";
 	let teacher: CraftTeacher | null = null, hideKnown = false, asking = false;
 	// The list on show; the recipes and lesson windows never stand together.
-	let picked: number | null = null, folded = false, firstRow = 0, drawn: DrawnList | null = null;
+	let picked: number | null = null, firstRow = 0, drawn: DrawnList | null = null;
+	// The pages the player folded or opened (craftListRows).
+	let turned: ReadonlySet<number> = new Set();
 
 	/*
 	================
@@ -137,7 +139,7 @@ export function createCraftHud() {
 	================
 	*/
 	function scrollTo( row: number, game: GameplayState | null | undefined ) {
-		const last = Math.max( 0, craftListRows( listed( game ), folded ).length - (drawn?.page ?? 0) );
+		const last = Math.max( 0, craftListRows( listed( game ), turned ).length - (drawn?.page ?? 0) );
 		firstRow = Math.min( last, Math.max( 0, row ) );
 	}
 
@@ -151,7 +153,8 @@ export function createCraftHud() {
 	function showList( npc: CraftTeacher | null ) {
 		teacher = npc;
 		picked = drawn = null;
-		folded = asking = hideKnown = false;
+		turned = new Set();
+		asking = hideKnown = false;
 		firstRow = 0;
 	}
 
@@ -282,6 +285,17 @@ export function createCraftHud() {
 
 	/*
 	================
+	fold
+	================
+	*/
+	function fold( page: number ) {
+		const next = new Set( turned );
+		if ( !next.delete( page ) ) next.add( page );
+		turned = next;
+	}
+
+	/*
+	================
 	pressList
 
 	The controls of the list on show.
@@ -294,7 +308,7 @@ export function createCraftHud() {
 		if ( id === CRAFT_LEARN ) return askLesson( game );
 		if ( id === CRAFT_LEARN_NO ) asking = false;
 		else if ( id.startsWith( CRAFT_ROW ) ) picked = Number( id.slice( CRAFT_ROW.length ) );
-		else if ( id === CRAFT_FOLD ) folded = !folded;
+		else if ( id.startsWith( CRAFT_FOLD ) ) fold( Number( id.slice( CRAFT_FOLD.length ) ) );
 		else if ( id === CRAFT_HIDE_KNOWN ) hideKnown = !hideKnown;
 		else if ( id === up || id === down ) firstRow = Math.round( firstRow ) + (id === up ? -1 : 1);
 		else return null;
@@ -308,7 +322,7 @@ export function createCraftHud() {
 	================
 	*/
 	function thumbDragged( dy: number, game: GameplayState | null | undefined ) {
-		const range = craftListRows( listed( game ), folded ).length - (drawn?.page ?? 0);
+		const range = craftListRows( listed( game ), turned ).length - (drawn?.page ?? 0);
 		firstRow = dragRow( firstRow, dy, Math.max( 0, range ), drawn?.travel ?? 0 );
 	}
 
@@ -325,8 +339,7 @@ export function createCraftHud() {
 				count,
 				teacher,
 				hideKnown,
-				rows: craftListRows( listed( game ), folded ),
-				folded,
+				rows: craftListRows( listed( game ), turned ),
 				picked,
 				firstRow: Math.round( firstRow )
 			};
