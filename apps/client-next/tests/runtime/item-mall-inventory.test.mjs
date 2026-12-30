@@ -116,11 +116,12 @@ function vitals( hp ) {
 ================
 potionFixture
 
-A hurt character with automatic potions on and the mall catalogue open.
+A character with automatic potions on and the mall catalogue open.
 ================
 */
 function potionFixture() {
 	const sent = [], g = createGameplay( frame => sent.push( frame ) );
+	/** @type {any} */
 	const local = {
 		gid: 1,
 		countryByte9c: 0,
@@ -147,35 +148,40 @@ function potionFixture() {
 	} );
 	g.worldReady();
 	g.seed( local );
-	g.command( { kind: "mall-open" }, 0 );
+	g.command( { kind: "mall-open" }, 0, undefined );
 	g.receive( { opcode: 15, payload: json( catalog() ) }, 0 );
-	return { g, local, sent };
+	const take = () => {
+		const view = g.take();
+		assert.ok( view, "the gameplay published a view" );
+		return view;
+	};
+	return { g, take, sent };
 }
 
 test("automatic potions keep going out while the Item Mall is open, and a purchase does not wait for one", () => {
-	const { g, local, sent } = potionFixture();
+	const { g, take, sent } = potionFixture();
 	g.receive( vitals( 40 ), 1 );
 	const potion = sent.at( -1 );
 	assert.equal( potion.opcode, 0x75bd, "the potion goes out with the mall open" );
 	assert.deepEqual( [ ...potion.payload ], [ 13, 0xec, 0 ] );
-	const waiting = g.take();
+	const waiting = take();
 	assert.equal( waiting.inventoryPending, true );
 	assert.equal( waiting.mallBusy, false, "the mall's buttons stay live" );
 	const request = { group: 852, shop: 2, tab: 3, slot: 4, packageId: 100, quantity: 2, points: 5 };
-	g.command( { kind: "mall-buy", request }, 2 );
+	g.command( { kind: "mall-buy", request }, 2, undefined );
 	assert.equal( sent.at( -1 ).payload[0], 24, "the purchase went out behind the use" );
-	assert.equal( g.take().mallBusy, true, "one purchase at a time" );
-	assert.throws( () => g.command( { kind: "mall-buy", request }, 3 ), /unavailable/i );
+	assert.equal( take().mallBusy, true, "one purchase at a time" );
+	assert.throws( () => g.command( { kind: "mall-buy", request }, 3, undefined ), /unavailable/i );
 	const used = [ 13, 9, 0, 0xec, 0 ];
 	g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, ...used ) }, 4 );
-	assert.equal( g.take().inventory[0].quantity, 9 );
+	assert.equal( take().inventory[0].quantity, 9 );
 	const bought = delivery();
 	bought.items = [ { slot: 13, refObjId: 1, typeFlags: 0xec, name: "Potion", body: [ 1, 0, 0, 0, 11, 0 ] } ];
 	g.receive( { opcode: 15, payload: json( bought ) }, 5 );
 	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 24, 84, 3, 2, 3, 4, 1, 13, 2, 0 ) }, 5 );
-	const settled = g.take();
+	const settled = take();
 	assert.equal( settled.inventory[0].quantity, 11 );
-	assert.equal( settled.itemMall.silk, 45 );
+	assert.equal( settled.itemMall?.silk, 45 );
 	assert.equal( settled.inventoryPending, false );
 	assert.equal( settled.mallBusy, false );
 	g.dispose();

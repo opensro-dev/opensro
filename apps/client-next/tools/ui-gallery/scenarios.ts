@@ -376,6 +376,7 @@ export function seedJourney( id: string ): FixtureState {
 			inventorySlotCount: 45,
 			equipmentSlotCount: 13,
 			inventoryPending: false,
+			mallBusy: false,
 			inventory: stallOffers().map( offer => offer.item ),
 			vitals: [],
 			casts: [],

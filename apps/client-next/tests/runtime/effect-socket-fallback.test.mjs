@@ -276,6 +276,7 @@ for ( const targetBone of [ null, "missing-target-marker" ] ) {
 			targetPending: 0,
 			inventory: [],
 			inventoryPending: false,
+			mallBusy: false,
 			vitals: [],
 			casts: [ cast ],
 			error: null

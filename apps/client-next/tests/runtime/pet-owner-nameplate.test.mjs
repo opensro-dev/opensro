@@ -66,6 +66,7 @@ function petFixture( band ) {
 			acknowledgedMove: 0,
 			targetPending: 0,
 			inventoryPending: false,
+			mallBusy: false,
 			casts: [],
 			error: null,
 			social: party
