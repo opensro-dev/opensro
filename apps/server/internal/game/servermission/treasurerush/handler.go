@@ -473,7 +473,7 @@ func (h Handler) step(run *servermission.EventRun, params Params, state *eventSt
 Handler.search
 
 One bounded search when its attempt is due. A miss waits the retry
-interval; a miss whose next attempt would pass the retry window fails
+interval and moves on to the wave's next ground; a miss whose next attempt would pass the retry window fails
 the chest for good.
 ================
 */
@@ -490,6 +490,12 @@ func (h Handler) search(run *servermission.EventRun, params Params, state *event
 	at, found := h.World.Search(run.Division, SearchRequest{Field: region.Field, Ground: ground, Attempts: params.Spawn.MaxAttempts,
 		SpacingUnits: float64(params.Spawn.MinSpacingMetres * worldUnitsPerMetre), Avoid: state.points()})
 	if !found {
+		// Some grounds are too small for their share: 31 of the shipped 260
+		// hold fewer than ten chests at the shipped spacing, one of them
+		// only a single one. The next attempt tries the wave's next ground.
+		if grounds := len(state.Waves[c.Wave].Grounds); grounds > 0 {
+			c.Ground = (c.Ground + 1) % grounds
+		}
 		h.retryOrFail(run, params, c)
 		return
 	}

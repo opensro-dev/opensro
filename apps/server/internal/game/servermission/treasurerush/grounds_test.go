@@ -435,3 +435,47 @@ func sentGroundZone(zones []servermission.MapZone, ground Ground) (servermission
 	}
 	return servermission.MapZone{}, false
 }
+
+/*
+================
+TestRushMovesAChestOffAFullGround
+
+A ground with room for two chests of its ten: the other eight go to the
+wave's other grounds instead of failing, and the wave stands whole.
+================
+*/
+func TestRushMovesAChestOffAFullGround(t *testing.T) {
+	const roomInSmallGround = 2
+	h := newHarnessOf(t, 1, groundRushParams())
+	instance := h.startRush(divisionA, t0)
+	small := map[string]bool{}
+	h.world.groundRoom = map[string]int{}
+	for _, region := range testRegions[:len(testRegions)/2] {
+		small[region.Name] = true
+		for _, ground := range h.world.Grounds(region.Field) {
+			h.world.groundRoom[roomKey(region.Field, ground)] = roomInSmallGround
+		}
+	}
+	h.run(divisionA, t0+tickMs, t0+12*tickMs)
+	state := h.state(divisionA, instance)
+	standing := map[int]int{}
+	for _, c := range waveChests(state, 0) {
+		if c.Status != stateStanding {
+			t.Fatalf("chest %d is %s after %d attempts", c.Slot, c.Status, c.Attempts)
+		}
+		standing[c.Ground]++
+	}
+	full := 0
+	for index, ground := range state.Waves[0].Grounds {
+		if !small[testRegions[ground.Region].Name] {
+			continue
+		}
+		full++
+		if standing[index] > roomInSmallGround {
+			t.Fatalf("ground %d holds %d chests, over its room", index, standing[index])
+		}
+	}
+	if full == 0 {
+		t.Fatal("the wave drew no small ground: the test proves nothing")
+	}
+}
