@@ -253,6 +253,27 @@ func TestShockBombCastsOnEnemy(t *testing.T) {
 
 /*
 ================
+TestShockBombRefusesStunnedUser
+
+The bomb starts as an ordinary targeted skill, not as an item's indirect one,
+so a stunned user throws nothing and keeps the bomb.
+================
+*/
+func TestShockBombRefusesStunnedUser(t *testing.T) {
+	rt, c, enemy, clock := shockBombFixture(t)
+	target := enterworld.ObjectIDForCharacter(enemy)
+	seedPlayerStatus(rt, c, abnormal.Stun, 100000, clock.NowMs(), target)
+	before := len(c.MissionInventory)
+	if out := throwBomb(rt, c, target); repairItemAccepted(out) {
+		t.Fatalf("a stunned user threw the bomb: %+v", out.Frames)
+	}
+	if len(c.MissionInventory) != before {
+		t.Fatal("a refused bomb was spent")
+	}
+}
+
+/*
+================
 TestShockBombLearnedOnlyThroughTheItem
 
 The bomb's skill is never learned: the skill command refuses it, and
@@ -272,29 +293,6 @@ func TestShockBombLearnedOnlyThroughTheItem(t *testing.T) {
 		SkillID: skill.ID, SingleCast: true})
 	if rt.itemSkillCast(testDivision, c.Name, skill.ID) {
 		t.Fatal("a command intent passed as the item's")
-	}
-}
-
-/*
-================
-TestShockBombItemPathSkipsDisabledCasterGate
-
-An item's skill starts indirect, so the caster-state gate that refuses an
-ordinary skill of a stunned player does not run for the bomb handler.
-================
-*/
-func TestShockBombItemPathSkipsDisabledCasterGate(t *testing.T) {
-	rt, c, enemy, clock := shockBombFixture(t)
-	target := enterworld.ObjectIDForCharacter(enemy)
-	now := clock.NowMs()
-	seedPlayerStatus(rt, c, abnormal.Stun, 100000, now, target)
-	skill := shippedOffense(t, "SKILL_FORT_SHOCK_BOMB")
-	if got := rt.skillAdmission(testDivision, c, skill, now, nil, nil, admitCommand); got != 0x3009 {
-		t.Fatalf("direct admission of the stunned caster: %#x, want 0x3009", got)
-	}
-	out := throwBomb(rt, c, target)
-	if !repairItemAccepted(out) {
-		t.Fatalf("bomb refused for stunned caster: %x: %+v (%s)", itemUseFailureCode(out), out.Frames, out.DiagnosticRefusal)
 	}
 }
 

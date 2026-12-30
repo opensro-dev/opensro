@@ -123,7 +123,7 @@ func (rt *Runtime) useStructureRepair(c *enterworld.Character, use skillItemUse,
 	}
 	// Inside the item-use door: the role read before it (admitContext.FortressRole).
 	at := &admitTarget{at: rt.monsterSpawn(use.division, target.Gid, use.nowMs)}
-	if code := rt.contextSkillAdmission(use.division, c, skill, use.nowMs, at, nil, 0x1f, admitContext{Indirect: true, FortressRole: use.fortressRole, RoleRead: true}); code != 0 {
+	if code := rt.contextSkillAdmission(use.division, c, skill, use.nowMs, at, nil, 0x1f, admitContext{FortressRole: use.fortressRole, RoleRead: true}); code != 0 {
 		return rt.consumeRefusedRepair(c, use, code, result)
 	}
 	cost, code16 := rt.offensivePhaseCost(use.division, c, skill, use.nowMs, nil)

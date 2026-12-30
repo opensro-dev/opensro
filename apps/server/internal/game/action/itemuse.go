@@ -671,7 +671,7 @@ func (rt *Runtime) handleItemUse(
 				return false
 			}
 			return rt.useSkillItem(character, skillItemUse{
-				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs,
+				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs, fortressRole: fortressRole,
 			}, &result)
 		}
 
