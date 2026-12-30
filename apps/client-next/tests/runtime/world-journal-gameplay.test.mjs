@@ -52,6 +52,7 @@ function snapshot( /** @type {Partial<import("../../src/engine/contracts/gamepla
 		targetPending: 0,
 		inventory: [],
 		inventoryPending: false,
+		mallBusy: false,
 		vitals: [],
 		casts: [],
 		error: null,

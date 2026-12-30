@@ -802,6 +802,39 @@ test("flexible child: mall purchase and point dialogs move independently", t => 
 	assert.deepEqual( find( "item-mall-close" ).rect, root );
 });
 
+test("no mall click is lost while an item use is on its way", t => {
+	/** @type {any[]} */
+	const commands = [];
+	const f = classicUiFixture( command => {
+		if ( command.kind === "gameplay" ) commands.push( command.command );
+	} );
+	t.after( () => f.dispose() );
+	// An automatic potion was sent and is not answered yet.
+	Object.assign( f.state.gameplay, { itemMall: catalogue(), inventoryPending: true, mallBusy: false } );
+	let now = 0;
+	const click = id => {
+		f.ui.event( { kind: "activate", id } );
+		f.ui.step( f.state, now += 100 );
+		return new Set( (f.presented()?.controls ?? []).map( control => control.id ) );
+	};
+	const sent = kind => commands.filter( command => command.kind === kind ).length;
+	f.ui.step( f.state, now );
+	click( "item-mall" );
+	assert.equal( sent( "mall-open" ), 1 );
+	click( "item-mall-category:0" );
+	assert.ok( click( "item-mall-reserve:0" ).has( "item-mall-question-confirm" ), "Basket asks" );
+	assert.ok(
+		!click( "item-mall-question-confirm" ).has( "item-mall-question-confirm" ),
+		"the question takes its answer"
+	);
+	assert.ok( click( "item-mall-buy:0" ).has( "item-mall-purchase" ), "Buy opens the purchase" );
+	click( "item-mall-purchase" );
+	assert.equal( sent( "mall-buy" ), 1 );
+	click( "item-mall-silk-open" );
+	click( "item-mall-silk-inquire" );
+	assert.equal( sent( "mall-silk-inquire" ), 1 );
+});
+
 test("a timed offer without the starter exception still requires Earned Silk", () => {
 	const mall = createItemMall(), base = catalogue();
 	const offer = { ...base.offers[0], earnedDays: 28, silk: 100, allowsPoints: false, purchaseLimit: 1, giftSilk: 0 };

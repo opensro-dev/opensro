@@ -70,6 +70,7 @@ test("6E6AA0 bar uses the snapshot clock and the tooltip reads the record", () =
 		targetPending: 0,
 		inventory: [],
 		inventoryPending: false,
+		mallBusy: false,
 		casts: [],
 		error: null,
 		localGid: 7,

@@ -57,7 +57,7 @@ export interface MallSilkPageView {
 	readonly list: MallSilkList;
 	readonly comboOpen: boolean;
 	readonly history: MallSilkHistoryState | undefined;
-	readonly inventoryPending: boolean;
+	readonly mallBusy: boolean;
 }
 
 /*
@@ -166,7 +166,7 @@ export function drawMallSilkPage( frame: UiAuthoredFrame, draw: AuthoredFormPain
 		oy,
 		id: "item-mall-silk-inquire",
 		caption: copy( "UIIT_CTL_SILK_INQUIRY" ),
-		disabled: !!shown?.pending || view.inventoryPending
+		disabled: !!shown?.pending || view.mallBusy
 	} );
 	const r = authoredRect( mallControl( shop, PERIOD_ID ), ox, oy );
 	draw.comboBox( frame, {

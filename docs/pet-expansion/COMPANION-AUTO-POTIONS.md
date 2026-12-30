@@ -49,8 +49,8 @@ to another inventory item.
 
 The extra recovery channels share one request gate and a 1.2-second retry guard.
 They wait for world/frontend admission and respect item cooldowns, pending
-inventory transactions, item dragging, NPC/shop/storage/stall interactions and
-the Item Mall. Cures take priority over companion HP recovery. A healthy
+inventory transactions, item dragging and NPC/shop/storage/stall interactions.
+An open Item Mall does not stop them (port-only). Cures take priority over companion HP recovery. A healthy
 companion with no negative status does not consume items. The server retains
 its normal validation and consumption rules.
 

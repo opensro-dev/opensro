@@ -248,7 +248,7 @@ export function drawClassicShop(
 ) {
 	const { data, game, state } = view, shop = data.windows.ifitemmallshop!, front = state.category === -1;
 	const pen = createMallPen( frame, draw, x, y ), basket = state.categories[state.category]?.key === "basket";
-	const busy = state.batchPending || !!game.inventoryPending;
+	const busy = state.batchPending || !!game.mallBusy;
 	for ( const node of authoredPaintOrder( shop ) ) {
 		const { creationSection } = node;
 		if ( creationSection === PAGE_SECTION || front && creationSection === FRONT_SECTION ) pen.chrome( node );

@@ -4624,7 +4624,7 @@ export function createUi( ports: UiPorts ) {
 			return;
 		}
 		if ( id === "item-mall" ) {
-			if ( view?.gameplay && !view.gameplay.inventoryPending ) sendGameplay( { kind: "mall-open" } );
+			if ( view?.gameplay && !view.gameplay.mallBusy ) sendGameplay( { kind: "mall-open" } );
 			itemMall.open();
 			dirty = true;
 			return;
@@ -4663,7 +4663,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		if ( id === "item-mall-silk-inquire" && view?.gameplay ) {
 			const state = itemMall.read( view.gameplay.itemMall );
-			if ( !view.gameplay.inventoryPending ) {
+			if ( !view.gameplay.mallBusy ) {
 				sendGameplay( { kind: "mall-silk-inquire", period: state.silk.period, list: state.silk.list } );
 			}
 			dirty = true;
@@ -4713,7 +4713,7 @@ export function createUi( ports: UiPorts ) {
 		if ( id.startsWith( "item-mall-buy:" ) && view?.gameplay?.itemMall ) {
 			const state = itemMall.read( view.gameplay.itemMall );
 			const offer = state.offers[Number( id.slice( "item-mall-buy:".length ) )];
-			if ( offer && !view.gameplay.inventoryPending ) itemMall.choose( offer );
+			if ( offer && !view.gameplay.mallBusy ) itemMall.choose( offer );
 			dirty = true;
 			return;
 		}
@@ -4733,7 +4733,7 @@ export function createUi( ports: UiPorts ) {
 		if ( id.startsWith( "item-mall-reserve:" ) && view?.gameplay?.itemMall ) {
 			const state = itemMall.read( view.gameplay.itemMall );
 			const offer = state.offers[Number( id.slice( "item-mall-reserve:".length ) )];
-			if ( offer && !view.gameplay.inventoryPending ) itemMall.askReserve( offer );
+			if ( offer && !view.gameplay.mallBusy ) itemMall.askReserve( offer );
 			dirty = true;
 			return;
 		}
@@ -4753,7 +4753,7 @@ export function createUi( ports: UiPorts ) {
 			return;
 		}
 		if ( id === "item-mall-question-confirm" && view?.gameplay?.itemMall ) {
-			if ( !view.gameplay.inventoryPending ) itemMall.confirmQuestion( view.gameplay.itemMall );
+			if ( !view.gameplay.mallBusy ) itemMall.confirmQuestion( view.gameplay.itemMall );
 			dirty = true;
 			return;
 		}
@@ -4789,7 +4789,7 @@ export function createUi( ports: UiPorts ) {
 		if ( id === "item-mall-purchase" && view?.gameplay?.itemMall ) {
 			const request = itemMall.purchase( view.gameplay.itemMall, true );
 			if ( itemMall.problem() ) hudMessages.append( itemMall.problem().split( "\n" )[0]!, 0xffff7070 );
-			if ( request && !view.gameplay.inventoryPending ) sendGameplay( { kind: "mall-buy", request } );
+			if ( request && !view.gameplay.mallBusy ) sendGameplay( { kind: "mall-buy", request } );
 			dirty = true;
 			return;
 		}
@@ -11285,7 +11285,7 @@ export function createUi( ports: UiPorts ) {
 					next,
 					hud.data()?.cosReferences,
 					companionPotions.state(),
-					itemMall.isOpen() || carrying,
+					carrying,
 					recovery
 				);
 				if ( use ) {
@@ -11893,13 +11893,10 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( phase !== "world" ) autoPotionInput.reset();
 			else {
-				// 572770 reads the selected/dragged control; 561D50 checks the
-				// Item Mall child (69B2E0), not arbitrary nonmodal windows.
-				const blocked = !!(carriedItem || carriedShortcut || carriedMacroSlot),
-					itemMallOpen = itemMall.isOpen();
-				if ( autoPotionInput.sync( blocked, itemMallOpen ) ) {
-					sendGameplay( { kind: "auto-potion-input", blocked, itemMallOpen } );
-				}
+				// 572770 reads the selected/dragged control. The Item Mall child
+				// 561D50 checks (69B2E0) does not stop potions here (port-only).
+				const blocked = !!(carriedItem || carriedShortcut || carriedMacroSlot);
+				if ( autoPotionInput.sync( blocked ) ) sendGameplay( { kind: "auto-potion-input", blocked } );
 			}
 			const compositePackage = compositeItemHud.packageId();
 			if (
@@ -12225,7 +12222,7 @@ export function createUi( ports: UiPorts ) {
 				target = next.entities.find( e => e.gid === game?.target );
 			const training = skillTraining.read( game?.skillCatalog, game?.skills );
 			itemMall.observe( game?.itemMall );
-			if ( game?.itemMall && !game.inventoryPending ) {
+			if ( game?.itemMall && !game.mallBusy ) {
 				const request = itemMall.takeNextPurchase( game.itemMall );
 				if ( request ) sendGameplay( { kind: "mall-buy", request } );
 			}

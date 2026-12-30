@@ -67,6 +67,7 @@ function game() {
 		target: 0,
 		targetPending: 0,
 		inventoryPending: false,
+		mallBusy: false,
 		vitals: [],
 		casts: [],
 		error: null,

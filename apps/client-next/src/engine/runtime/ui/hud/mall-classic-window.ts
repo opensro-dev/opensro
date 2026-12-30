@@ -342,10 +342,10 @@ drawClassicMall
 export function drawClassicMall( frame: UiAuthoredFrame, draw: ClassicMallPaint, view: ClassicMallView ) {
 	const { data, game, state } = view, root = data.windows.ifitemmall!, node = data.root.GDR_ITEM_MALL!;
 	const x = Math.floor( (frame.w - node.rect[2]) / 2 ), y = Math.floor( (frame.h - node.rect[3]) / 2 );
-	const pen = createMallPen( frame, draw, x, y ), inventoryPending = !!game.inventoryPending;
+	const pen = createMallPen( frame, draw, x, y ), mallBusy = !!game.mallBusy;
 	draw.nativeFrame( frame, { node, px: x, py: y, caption: pen.copy( node.text ), closeId: "item-mall-close" } );
 	pen.page( root );
-	drawButtons( pen, root, state.worn.length === 0 || state.batchPending || inventoryPending );
+	drawButtons( pen, root, state.worn.length === 0 || state.batchPending || mallBusy );
 	drawMenu( pen, root, view );
 	const ground = authoredRect( mallControl( root, DOLL_ID ), x, y );
 	drawInfo( createMallPen( frame, draw, ...place( pen, root, INFO_PLACE_ID ) ), ground, view );
@@ -356,5 +356,5 @@ export function drawClassicMall( frame: UiAuthoredFrame, draw: ClassicMallPaint,
 		return;
 	}
 	const shop = data.windows.ifitemmallshop!, history = game.itemMallSilkHistory;
-	drawMallSilkPage( frame, draw, { ...state.silk, shop, sx, sy, history, inventoryPending } );
+	drawMallSilkPage( frame, draw, { ...state.silk, shop, sx, sy, history, mallBusy } );
 }

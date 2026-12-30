@@ -100,6 +100,93 @@ test("mall commits currency and items only after matching native receipt", () =>
 	assert.equal( owner.state().inventoryPending, false );
 });
 
+/*
+================
+vitals
+================
+*/
+function vitals( hp ) {
+	const payload = new Uint8Array( 11 ), view = new DataView( payload.buffer );
+	view.setUint32( 0, 1, true );
+	payload[6] = 1;
+	view.setUint32( 7, hp, true );
+	return { opcode: 0x33a6, payload };
+}
+/*
+================
+potionFixture
+
+A character with automatic potions on and the mall catalogue open.
+================
+*/
+function potionFixture() {
+	const sent = [], g = createGameplay( frame => sent.push( frame ) );
+	/** @type {any} */
+	const local = {
+		gid: 1,
+		countryByte9c: 0,
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		appearanceState: [ 1, 0, 0 ]
+	};
+	g.bootstrap( {
+		inventorySlotCount: 109,
+		equipmentSlotCount: 13,
+		character: {
+			hp: 40,
+			mp: 100,
+			maxHp: 100,
+			maxMp: 100,
+			autoPotion: { hp: 0xb211, mp: 0x3212, cure: 0x13, timing: 0x8a },
+			quickSlots: [ { slot: 1, kind: 0x46, payload: 0 } ]
+		},
+		refItemSnapshot: [ { refObjId: 1, typeFlags: 0xec, nativeFields: { useCooldownDuration528: 1500 } } ],
+		equipItems: [ { slot: 13, refObjId: 1, body: [ 1, 0, 0, 0, 10, 0 ] } ]
+	} );
+	g.worldReady();
+	g.seed( local );
+	g.command( { kind: "mall-open" }, 0, undefined );
+	g.receive( { opcode: 15, payload: json( catalog() ) }, 0 );
+	const take = () => {
+		const view = g.take();
+		assert.ok( view, "the gameplay published a view" );
+		return view;
+	};
+	return { g, take, sent };
+}
+
+test("automatic potions keep going out while the Item Mall is open, and a purchase does not wait for one", () => {
+	const { g, take, sent } = potionFixture();
+	g.receive( vitals( 40 ), 1 );
+	const potion = sent.at( -1 );
+	assert.equal( potion.opcode, 0x75bd, "the potion goes out with the mall open" );
+	assert.deepEqual( [ ...potion.payload ], [ 13, 0xec, 0 ] );
+	const waiting = take();
+	assert.equal( waiting.inventoryPending, true );
+	assert.equal( waiting.mallBusy, false, "the mall's buttons stay live" );
+	const request = { group: 852, shop: 2, tab: 3, slot: 4, packageId: 100, quantity: 2, points: 5 };
+	g.command( { kind: "mall-buy", request }, 2, undefined );
+	assert.equal( sent.at( -1 ).payload[0], 24, "the purchase went out behind the use" );
+	assert.equal( take().mallBusy, true, "one purchase at a time" );
+	assert.throws( () => g.command( { kind: "mall-buy", request }, 3, undefined ), /unavailable/i );
+	const used = [ 13, 9, 0, 0xec, 0 ];
+	g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, ...used ) }, 4 );
+	assert.equal( take().inventory[0].quantity, 9 );
+	const bought = delivery();
+	bought.items = [ { slot: 13, refObjId: 1, typeFlags: 0xec, name: "Potion", body: [ 1, 0, 0, 0, 11, 0 ] } ];
+	g.receive( { opcode: 15, payload: json( bought ) }, 5 );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 24, 84, 3, 2, 3, 4, 1, 13, 2, 0 ) }, 5 );
+	const settled = take();
+	assert.equal( settled.inventory[0].quantity, 11 );
+	assert.equal( settled.itemMall?.silk, 45 );
+	assert.equal( settled.inventoryPending, false );
+	assert.equal( settled.mallBusy, false );
+	g.dispose();
+});
+
 test("mall rejects malformed delivery and sets unsolicited delivery aside without publishing staged changes", () => {
 	for (
 		const kind of [

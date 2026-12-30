@@ -417,7 +417,7 @@ export function drawPhoneMall( frame: UiAuthoredFrame, draw: PhoneMallPaint, vie
 	} );
 	mall.setPageSize( place.pageSize );
 	const state = mall.read( game.itemMall );
-	const busy = !!game.inventoryPending || state.batchPending;
+	const busy = !!game.mallBusy || state.batchPending;
 	const page: PhoneMallPage = { data, game, mall, doll, itemSlots, state, busy };
 	drawFrame( pen, page );
 	if ( !drawPhoneMallDialog( pen, page ) ) {

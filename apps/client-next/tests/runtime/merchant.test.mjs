@@ -404,6 +404,7 @@ test("bulk gold warning covers exact thresholds, Ctrl-click, stale bills and mul
 		acknowledgedMove: 0,
 		targetPending: 0,
 		inventoryPending: false,
+		mallBusy: false,
 		inventory,
 		vitals: [],
 		casts: [],
