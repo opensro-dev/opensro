@@ -279,7 +279,7 @@ export function createIncidents( ports: IncidentPorts ) {
 
 	#2337: the on-screen renderer error is cut off, so the full error text
 	and the adapter facts are filed as an incident. A computer without WebGPU
-files under its own code: nothing in the client can cure it.
+	files under its own code: nothing in the client can cure it.
 	================
 	*/
 	function renderer() {

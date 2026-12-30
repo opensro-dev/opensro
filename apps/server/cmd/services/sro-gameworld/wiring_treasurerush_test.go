@@ -26,6 +26,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/blacksmithblessing"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
@@ -157,11 +158,10 @@ func checkTreasureMapZone(t *testing.T, params treasurerush.Params) {
 ================
 TestServerMissionsDevelopmentTreasureRush
 
-The nominal rush (owner, 2026-12-13): 30 minutes, five waves five
-minutes apart of 5 HP chests drawing 1, 2 and 3 items, at 1, 1.2 and
-1.5 times their model, a 60 second reservation, over the five field
-regions; each wave 20 Bronze, 15 Silver and 5 Golden over 4 hunting
-grounds (owner, 2026-12-22).
+The nominal rush: an hour, five waves ten minutes apart of 5 HP chests
+drawing 1, 2 and 3 items, at 1, 1.2 and 1.5 times their model, a 60
+second reservation, over the five field regions; each wave 20 Bronze, 15
+Silver and 5 Golden over 4 hunting grounds (owner, 2026-12-22).
 ================
 */
 func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
@@ -173,7 +173,7 @@ func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
 	}
 	params := treasureParamsOf(t, parsed.Events)
 	checkTreasureMapZone(t, params)
-	if params.DurationMinutes != 30 || params.Waves != 5 || params.WaveIntervalMinutes != 5 || params.ReservationSeconds != 60 ||
+	if params.DurationMinutes != 60 || params.Waves != 5 || params.WaveIntervalMinutes != 10 || params.ReservationSeconds != 60 ||
 		!slices.Equal(regionNames(params), treasureRushRegions) || params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
 		t.Fatalf("development rush = %+v", params)
 	}
@@ -242,12 +242,15 @@ func TestServerMissionsTreasureLocalTestFile(t *testing.T) {
 TestTreasureRushFilesNameShippedData
 
 Every field the files name is in regioninfo.txt, and every item in the
-item data, within its stack.
+item data, within its stack and allowed to drop under the live profile's
+rules: one refused item refuses the whole mission file at boot.
 ================
 */
 func TestTreasureRushFilesNameShippedData(t *testing.T) {
 	// The rewards name the later pets a release ships.
 	clientdata.RequireGameDataImport(t, "pets")
+	t.Setenv(progression.EnvElixirDropsOff, "on")
+	t.Setenv(progression.EnvBetaShopOnlyDegree9, "on")
 	textdata := gamedatatest.TextdataDir(t)
 	fields, err := townarea.LoadFields(textdata)
 	if err != nil {
@@ -294,8 +297,24 @@ func checkShippedLoot(t *testing.T, name string, items enterworld.ItemRefSource,
 			if !ok || entry.Quantity > max(int(ref.NativeFields.Get("maxStack")), 1)*action.TreasurePilesMax {
 				t.Fatalf("%s: %s x%d is not a shipped item within %d stacks", name, model, entry.Quantity, action.TreasurePilesMax)
 			}
+			if liveRulesRefuse(ref) {
+				t.Fatalf("%s: the live drop rules refuse %s", name, model)
+			}
 		}
 	}
+}
+
+/*
+================
+liveRulesRefuse
+
+The type rules the live profile turns on (action.dropRefused).
+================
+*/
+func liveRulesRefuse(ref *enterworld.ItemRef) bool {
+	class := int(ref.NativeFields.Get("itemClass"))
+	return progression.ElixirDropsFromEnv().Excludes(ref.Codename, ref.TypeIDs) ||
+		progression.BetaShopOnlyDegree9FromEnv().Excludes(ref.TypeIDs, class)
 }
 
 /*
