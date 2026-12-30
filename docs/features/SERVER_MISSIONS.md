@@ -670,8 +670,8 @@ references `monster/treasure_chest.go`, their settlement
 - **Waves.** `waves` waves `waveIntervalMinutes` apart, the first at
   once, in an event of `durationMinutes` (five waves, ten minutes apart,
   in the shipped files' hour). Each wave places
-  `chests.<rarity>.perWave` Bronze, Silver and Golden chests (14 / 5 / 1
-  nominally) at random points of one region, drawn from `regions`
+  `chests.<rarity>.perWave` Bronze, Silver and Golden chests (20 / 15 / 5
+  in the shipped files) at random points of one region, drawn from `regions`
   without repeat until every region has had a wave (never the same
   region twice in a row). A region is a `#FIELD` section of
   `regioninfo.txt` (`townarea/fields.go`), named by its Korean section
@@ -830,10 +830,10 @@ rewards, Golden giving two of the model drawn:
   Rhinoceros, White Elephant, Indian ox.
 
 On the shipped Silver chest (two draws, total weight 342) the jewel
-comes out in 18 % of chests, each pool in 3.3 % and the card in 1.3 %;
+comes out in 18.6 % of chests, each pool in 3.2 % and the card in 1.3 %;
 on the Golden chest (three draws, weight 387) the jewel and the
-magicstone in 45 % each, a pool in 4.5 % and the card in 1.8 %. Over the
-five waves (75 Silver, 25 Golden) that is about 25 jewels, 11
+magicstone in 45.5 % each, a pool in 4.5 % and the card in 1.8 %. Over
+the five waves (75 Silver, 25 Golden) that is about 25.3 jewels, 11.4
 magicstones, 4.7 mounts, 4.7 transports and 1.9 cards per rush if every
 chest is broken. For instance:
 
