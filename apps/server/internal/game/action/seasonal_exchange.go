@@ -245,7 +245,8 @@ func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld
 	}
 	rows, frames, err := rt.planQuestInventoryItems(character, ex.spend(gifts), exchangeGrant(rolled[:gifts]))
 	if err != nil {
-		return ex.talk.bagFull, nil, nil, 0, nil
+		// The bag has the room (fittingGifts), so this is a fault to log and not a full bag.
+		return "", nil, nil, 0, err
 	}
 	return ex.talk.granted, rows, frames, uint32(gifts), nil
 }
