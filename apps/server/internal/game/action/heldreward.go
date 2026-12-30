@@ -75,12 +75,23 @@ hold of the division lock.
 func (rt *Runtime) grantOrHoldReward(division, name string, reward matchReward) {
 	unlock := rt.lockDivision(division)
 	defer unlock()
-	entry := log.WithField("character", name).WithField("source", reward.source)
 	c := rt.findCharacter(division, name)
 	if c == nil {
-		entry.Warn("match reward: the character is gone")
+		log.WithField("character", name).WithField("source", reward.source).Warn("match reward: the character is gone")
 		return
 	}
+	rt.grantOrHoldLocked(division, c, reward)
+}
+
+/*
+================
+grantOrHoldLocked
+
+grantOrHoldReward for a character already found under the division lock.
+================
+*/
+func (rt *Runtime) grantOrHoldLocked(division string, c *enterworld.Character, reward matchReward) {
+	entry := log.WithField("character", c.Name).WithField("source", reward.source)
 	payments, count, finish := rt.withinDay(c, reward.limit)
 	if finish != nil {
 		defer finish()

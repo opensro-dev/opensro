@@ -754,7 +754,7 @@ the trader anything itself. An arrival on the hour's hot route pays
 the escrow at hotRouteHonorPercent, still under the run cap.
 ================
 */
-func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at time.Time) {
+func (rt *Runtime) payHonorEscorts(division string, trader *enterworld.Character, hot bool, at time.Time) {
 	if rt == nil || rt.JobHonor == nil || trader == nil {
 		return
 	}
@@ -776,7 +776,8 @@ func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at ti
 			points = min(points*hotRouteHonorPercent/100, honorRunPointCap)
 		}
 		if points > 0 && due.account != "" {
-			rt.JobHonor.AwardJobHonor(due.account, key.hunter, int(domain.JobHunter), points, at)
+			kept := rt.JobHonor.AwardJobHonor(due.account, key.hunter, int(domain.JobHunter), points, at)
+			rt.oweJobStones(jobStoneDue{division: division, account: due.account, character: key.hunter, job: domain.JobHunter, points: kept})
 			if rt.ObserveHonor != nil && due.contested < contestedDamage {
 				rt.ObserveHonor("hunter", "below-damage", 1)
 			}

@@ -5,9 +5,7 @@ job a suit and nothing else, so off is native.
 
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
-| `SRO_JOB_EQUIPMENT` | Build and server | off | The build stages the gear, its materials and its recipes. The server serves the recipes, sells the Stone of Dismantling and lets a hunter or thief wear the gear. Needs no other switch. |
-
-**Not finished:** nothing gives Shining Stones yet. That follows under #4575. Keep the switch off until then.
+| `SRO_JOB_EQUIPMENT` | Build and server | off | The build stages the gear, its materials and its recipes. The server serves the recipes, sells the Stone of Dismantling and lets a hunter or thief wear the gear, and pays Shining Stones for their job honor while `SRO_JOB_HONOR` is on too. |
 
 ## The gear
 
@@ -48,6 +46,17 @@ job a suit and nothing else, so off is native.
   item it has no data for, so its owner could not enter the game. The server refuses to start on a build without them
   while any is stored, and says so.
 
+## Shining Stones
+
+- A hunter or thief gets one Shining Stone for every 100 points of job honor they keep ([JOB_HONOR.md](JOB_HONOR.md)).
+  What is left below 100 is the chance of one more, so a kill worth 20 points gives a stone one time in five.
+- Job honor's own limits are the stones' too: at most 250 points a run and 1,000 a day for one account, which is ten
+  stones a day on average. A weapon takes ten and the whole basic set 52.
+- The stones are of the best grade the character's job level can wear: the lowest at levels 1 and 2, then the second at
+  3, the third at 5, the fourth at 6 and the best at 7.
+- They arrive in the bag at once. A full bag keeps them until there is room.
+- Traders get none, because they have no gear. A server without `SRO_JOB_HONOR` pays none.
+
 ## Making a piece
 
 - The Craft window ([CRAFTING.md](CRAFTING.md)) lists 100 recipes, one for each piece of each grade, on six pages.
@@ -70,6 +79,7 @@ job a suit and nothing else, so off is native.
 - A later job level of 20, 50, 80, 100 and 120 asks for 2, 3, 5, 6 and 7 here.
 - The later client's recipes also ask for a plain piece that its target trading paid. This game has no target trading,
   so a piece costs Shining Stones alone.
+- Paying the stones for job honor, and how many, is this port's choice: the later client's came from its target trading.
 - No NPC of the later client teaches these recipes. Everyone knows them.
 - The later client's Item Mall had the Stone of Dismantling. Here it costs gold.
 - Recipes for a token's stones and the same recipes at a higher job rank are left out.

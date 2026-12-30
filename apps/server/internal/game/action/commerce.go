@@ -592,6 +592,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	}
 	if s.honorProfit > 0 {
 		receipt := rt.tradeSaleReceipt(snapshot, s.honorJob, s.honorProfit, s.honorHot, s.honorOwner, rt.Now())
+		rt.oweJobStones(jobStonesOf(division, snapshot, s.honorJob, receipt.rank))
 		if rt.JobHonor != nil && len(s.payouts) > 0 {
 			result.Frames = append(result.Frames, wire.StatusNotificationFrame(receipt.notice(s.payouts[0].Gold, s.sellerEXP)))
 		}
@@ -599,7 +600,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	if s.tradeArrival {
 		// Port-only, not native (#3530): the caravan arrived; its
 		// escorts' held damage pays out.
-		rt.payHonorEscorts(snapshot, s.honorHot, rt.Now())
+		rt.payHonorEscorts(division, snapshot, s.honorHot, rt.Now())
 	}
 	if s.jobWarSold.runID != "" {
 		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, s.jobWarSold)...)

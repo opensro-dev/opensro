@@ -40,13 +40,18 @@ const (
 	hunterLevelType = 4
 	laterLevels     = 120
 	levels          = 7
+
+	stoneName = "ITEM_TRADE_MATERIAL_LIGHTSTONE_"
 )
+
+// gradeLevels are the later client's job levels of the five grades, A to E.
+var gradeLevels = [...]int64{20, 50, 80, 100, 120}
 
 // names begin the codenames of the gear, the Shining Stones it is made of and
 // the Stone of Dismantling: every item the build's import adds.
 var names = [...]string{
 	"ITEM_TRADE_HUNTER_", "ITEM_TRADE_THIEF_",
-	"ITEM_TRADE_MATERIAL_LIGHTSTONE_", "ITEM_ETC_TRADE_MATERIAL_DESTROYSTONE",
+	stoneName, "ITEM_ETC_TRADE_MATERIAL_DESTROYSTONE",
 }
 
 // placeSlots is each place's slot of the worn bag, in the order of the
@@ -154,8 +159,33 @@ func RequiredLevel(ref *enterworld.ItemRef) int64 {
 	need := int64(0)
 	for i, kind := range ref.ReqQuadTypes {
 		if kind == thiefLevelType || kind == hunterLevelType {
-			need = max(need, (ref.ReqQuadValues[i]*levels+laterLevels-1)/laterLevels)
+			need = max(need, ownLevel(ref.ReqQuadValues[i]))
 		}
 	}
 	return need
+}
+
+/*
+================
+ownLevel
+================
+*/
+func ownLevel(later int64) int64 {
+	return (later*levels + laterLevels - 1) / laterLevels
+}
+
+/*
+================
+Stone
+
+The Shining Stone of the best grade a job level can wear. The first level,
+which can wear none yet, gets the lowest.
+================
+*/
+func Stone(jobLevel int64) string {
+	grade := 0
+	for grade+1 < len(gradeLevels) && ownLevel(gradeLevels[grade+1]) <= jobLevel {
+		grade++
+	}
+	return stoneName + string(rune('A'+grade))
 }

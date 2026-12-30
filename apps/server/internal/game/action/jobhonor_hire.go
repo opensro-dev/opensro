@@ -109,7 +109,11 @@ func (rt *Runtime) ScoreHiredThiefSale(division, thiefName, hirerName, shopCoden
 	} else {
 		hirer = nil
 	}
-	return rt.scoreHiredHaul(thief, hirer, profit, rt.Now())
+	kept := rt.scoreHiredHaul(thief, hirer, profit, rt.Now())
+	if kept > 0 {
+		rt.oweJobStones(jobStonesOf(division, hirer, domain.JobThief, kept))
+	}
+	return kept
 }
 
 /*

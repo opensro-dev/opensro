@@ -1070,6 +1070,8 @@ type Runtime struct {
 	// JobGear lets hunters and thieves wear their gear and counts its
 	// stats (SRO_JOB_EQUIPMENT, jobgeartransfer.go, combat/jobgear.go; port-only, later-native). False is native.
 	JobGear bool
+	// jobStones are the Shining Stones their job honor owes them (jobstones.go).
+	jobStones jobStones
 	// NasrunUniqueRewards enables the unique-kill rewards: the Activity
 	// Honor source (SRO_ACTIVITY_HONOR too since the #5860 fold), the
 	// lucky drops and mall withholding (SRO_NASRUN &&

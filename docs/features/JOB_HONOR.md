@@ -39,6 +39,11 @@ system is the Academy's (the native check on #3530).
 - The buff is the dressed job's honor: the tier a character holds for the job it is wearing. Another job's suit - or no suit - carries no job buff (inference: tiers are ranked per job, so the grant belongs to that job's suit).
 - One reconcile owns the buff set for both honors: the camp's native rank and the job tier's rank fold together, strongest wins, so a camp master keeps the stronger of the two and neither lane strips the other's grant. A convergence pass (first sight of a session, a dress change, the 05:00 change, and a 15-second sweep) keeps every entered character's buffs on its current want.
 
+## Shining Stones
+
+- With `SRO_JOB_EQUIPMENT` on, a hunter or thief gets a Shining Stone for every 100 points kept
+  ([JOB_EQUIPMENT.md](JOB_EQUIPMENT.md)).
+
 ## The coloured title
 
 - A tier holder wears its tier's word as a coloured title on the name board, in front of the name: Silver in pale silver, Gold in gold, King in amber - the word the Job Honor window's `tierName` speaks, coloured by its metal.

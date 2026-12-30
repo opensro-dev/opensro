@@ -103,3 +103,16 @@ func TestNamed(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestStoneIsTheBestGradeALevelWears
+================
+*/
+func TestStoneIsTheBestGradeALevelWears(t *testing.T) {
+	for level, grade := range map[int64]string{0: "A", 1: "A", 2: "A", 3: "B", 4: "B", 5: "C", 6: "D", 7: "E", 8: "E"} {
+		if got := Stone(level); got != "ITEM_TRADE_MATERIAL_LIGHTSTONE_"+grade || !Named(got) {
+			t.Fatalf("level %d: %s, want grade %s", level, got, grade)
+		}
+	}
+}

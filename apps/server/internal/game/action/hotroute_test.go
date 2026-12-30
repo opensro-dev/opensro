@@ -129,11 +129,11 @@ func TestAHotArrivalPaysEscortsOnePointFive(t *testing.T) {
 	const now = int64(1_000_000)
 	rt.noteHonorCaravanAttack(thief, trader, now)
 	rt.noteHonorEscortDamage(hunter, thief, 100*honorHunterDamagePerPoint, now)
-	rt.payHonorEscorts(trader, true, at)
+	rt.payHonorEscorts(testDivision, trader, true, at)
 	if got := ledger.Used("hunter-account"); got != 150 {
 		t.Fatalf("hot arrival paid the escort %d, want 150", got)
 	}
-	rt.payHonorEscorts(trader, true, at)
+	rt.payHonorEscorts(testDivision, trader, true, at)
 	if got := ledger.Used("hunter-account"); got != 150 {
 		t.Fatalf("a second hot arrival paid again: %d", got)
 	}
