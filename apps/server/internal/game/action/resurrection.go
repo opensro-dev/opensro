@@ -53,6 +53,10 @@ const (
 	// resurrectionAnswerWindowMs is the transaction's 30 s timeout;
 	// the native transaction manager expires a proposal after it, not at it.
 	resurrectionAnswerWindowMs = 30 * 1000
+
+	// revivalSkillReplacementRefusal is the cast error of a buff that a
+	// stronger one in place holds off.
+	revivalSkillReplacementRefusal uint16 = 0x300c
 )
 
 /*
@@ -69,7 +73,7 @@ type resurrectionOffer struct {
 	hp, mp       int64
 	rmut         uint32
 	expiresMs    int64
-	fortressRole uint8
+	fortressRole uint8 // the answering player's, read before the character door (admitContext)
 }
 
 /*
@@ -429,6 +433,7 @@ type revivedWhereDead struct {
 	at                                          simulation.Spawn
 	vitals                                      []byte
 	progression, recovery, effects, untouchable []wire.Frame
+	refused                                     []wire.Frame // the rmut skill's refusal, the player's alone
 }
 
 /*
@@ -438,9 +443,8 @@ reviveWhereDead
 Revives a dead player where the corpse lies with 1 HP (the town teleport's in-place arm: every
 revival also clears the recorded EXP loss), then adds the offer's EXP
 (vfunc +0x170, a refund of the loss, outside the port's growth rates), HP
-and MP (applySkillRecovery is ApplyReducedRecovery) and rmut skill. Native
-starts rmut as an indirect cast; this
-port installs its effect directly. Callers hold the division lock, run
+and MP (applySkillRecovery is ApplyReducedRecovery) and rmut skill. startRevivalSkill
+starts it as an indirect cast. Callers hold the division lock, run
 inside the character's Update and have checked the player is dead:
 the transaction for a resurrection skill, the scroll's return condition for a resurrection scroll.
 ==================
@@ -488,20 +492,36 @@ func (rt *Runtime) reviveWhereDead(division string, character *enterworld.Charac
 		}
 	}
 	if hasRmut {
-		if code := rt.contextSkillAdmission(division, character, rmut, nowMs, nil, nil, admitExecution, admitContext{
-			Indirect: true, FortressRole: offer.fortressRole, RoleRead: true,
-		}); code != 0 {
-			log.Warnf("action: resurrection of %s refused rmut skill %d: %#x", character.Name, offer.rmut, code)
-		} else {
-			token := atomic.AddUint32(&rt.castTokenCounter, 1)
-			installed, ok := rt.commitCharacterEffect(division, character, rmut, token, statuseffect.StateActive, false, EffectPresentation{Phase: 2}, nowMs)
-			if !ok {
-				log.Warnf("action: resurrection of %s could not install rmut skill %d", character.Name, offer.rmut)
-			}
-			done.effects = installed
-		}
+		done.effects, done.refused = rt.startRevivalSkill(division, character, rmut, offer.fortressRole, nowMs)
 	}
 	return done
+}
+
+/*
+================
+startRevivalSkill
+
+Starts a revival's rmut skill on the revived player as the reference server
+does: an indirect cast, whose full check includes the replacement of the
+buffs that outlived the death. Returns the installed effect's public frames,
+or the refusal, which is the player's alone.
+================
+*/
+func (rt *Runtime) startRevivalSkill(division string, character *enterworld.Character, skill enterworld.SkillRow, fortressRole uint8, nowMs int64) (public, refused []wire.Frame) {
+	code := rt.contextSkillAdmission(division, character, skill, nowMs, nil, nil, admitExecution,
+		admitContext{Indirect: true, FortressRole: fortressRole, RoleRead: true})
+	if code == 0 && !rt.requestSelfEffectReplacement(division, character, skill) {
+		code = revivalSkillReplacementRefusal
+	}
+	if code != 0 {
+		return nil, offensiveRefusal(code).ActorPrivate
+	}
+	token := atomic.AddUint32(&rt.castTokenCounter, 1)
+	public, ok := rt.commitCharacterEffect(division, character, skill, token, statuseffect.StateActive, false, EffectPresentation{Phase: 2}, nowMs)
+	if !ok {
+		log.Warnf("action: resurrection of %s could not install rmut skill %d", character.Name, skill.ID)
+	}
+	return public, nil
 }
 
 /*
@@ -522,6 +542,7 @@ func (rt *Runtime) revivalFrames(division string, character *enterworld.Characte
 	actor = append(actor, done.progression...)
 	actor = append(actor, done.recovery...)
 	actor = append(actor, done.effects...)
+	actor = append(actor, done.refused...)
 	peers = append([]wire.Frame{correction, life}, done.untouchable...)
 	peers = append(peers, done.effects...)
 	return actor, peers
