@@ -366,6 +366,44 @@ func TestAHuntersEscortDamagePaysOnlyOnArrival(t *testing.T) {
 
 /*
 ================
+TestAnEscortPaysOnlyBetweenThreeAccounts
+
+An account never scores off itself: a caravan, its robber and its guard pay
+only when no two of them are one account's. An actor of the server's own has
+no account and is nobody's.
+================
+*/
+func TestAnEscortPaysOnlyBetweenThreeAccounts(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	const now, guard = int64(1_000_000), "hunter-account"
+	for _, tc := range []struct {
+		name, trader, thief string
+		want                int
+	}{
+		{"three accounts", "trader-account", "thief-account", 3},
+		{"the hunter's own thief", "trader-account", guard, 0},
+		{"the hunter's own caravan", guard, "thief-account", 0},
+		{"a robber and a caravan of one account", "trader-account", "trader-account", 0},
+		{"all one account", guard, guard, 0},
+		{"the server's own trader and thief", "", "", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := honorRuntime(t, at)
+			trader := honorDressed(1, tc.trader, domain.JobTrader)
+			thief := honorDressed(2, tc.thief, domain.JobThief)
+			hunter := honorDressed(3, guard, domain.JobHunter)
+			rt.noteHonorCaravanAttack(thief, trader, now)
+			rt.noteHonorEscortDamage(hunter, thief, 3*honorHunterDamagePerPoint, now)
+			rt.payHonorEscorts(testDivision, trader, false, at)
+			if got := rt.JobHonor.(*jobhonor.Service).Used(guard); got != tc.want {
+				t.Fatalf("the escort paid %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+/*
+================
 TestEscortDamageIsCappedAndExpires
 
 One caravan pays a hunter at most a run's cap, and damage on a thief
