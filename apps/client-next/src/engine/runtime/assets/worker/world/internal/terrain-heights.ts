@@ -18,7 +18,8 @@ import type { Block, Bundle } from "./resource-contract";
 // its 6x6 blocks, which share their edge vertices.
 const BLOCK_TILES = 16;
 const BLOCK_VERTICES = BLOCK_TILES + 1;
-const GRID_VERTICES = 6 * BLOCK_TILES + 1;
+const REGION_BLOCKS = 6;
+const GRID_VERTICES = REGION_BLOCKS * BLOCK_TILES + 1;
 const FLOAT_BYTES = 4;
 
 /*

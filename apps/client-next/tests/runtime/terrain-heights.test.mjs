@@ -23,7 +23,8 @@ const { createWorldResources } = await import(
 // A region is 6x6 blocks of 16x16 tiles; neighbouring blocks share an edge.
 const TILES = 16;
 const VERTICES = TILES + 1;
-const GRID = 6 * TILES + 1;
+const BLOCKS = 6;
+const GRID = BLOCKS * TILES + 1;
 const INDEX = "/index.json";
 const SHARED = "/shared.json";
 const CATALOG = "/assets/world/world-region-catalog.json";
