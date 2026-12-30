@@ -12,7 +12,7 @@ validates the record; a target outside it is left alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { CHECKOUT_PREFIX, decodeTarget, encodeTarget } from "../../tools/lib/test-cache-ids.mjs";
+import { CHECKOUT_PREFIX, cacheRoots, decodeTarget, encodeTarget } from "../../tools/lib/test-cache-ids.mjs";
 
 const HUB = path.resolve( "/sro/rebuild" );
 const WORKTREE = path.resolve( "/sro/worktrees/fix-1" );
@@ -66,4 +66,20 @@ test("a file root is named by its prefix alone", () => {
 
 test("an id whose tree this run does not set resolves to null", () => {
 	assert.equal( decodeTarget( [ [ CHECKOUT_PREFIX, WORKTREE ] ], "@v1696/Media/a.ddj" ), null );
+});
+
+test("the build state beside the built tree is named with it, wherever the tree sits", () => {
+	const rootsFor = ( tree ) =>
+		cacheRoots( WORKTREE, { ...process.env, SRO_GENERATED_ROOT: path.join( tree, ".generated" ) } );
+	const cache = [ ".state", "cache", "native-character-textures" ];
+	const staging = path.resolve( "/staging/r195/variant" );
+	const id = encodeTarget( rootsFor( HUB ), path.join( HUB, ...cache ) );
+	assert.equal( id, "@build-state/cache/native-character-textures" );
+	assert.equal( decodeTarget( rootsFor( staging ), id ), path.join( staging, ...cache ) );
+});
+
+test("a checkout's own .state is not the build state of a tree elsewhere", () => {
+	const roots = cacheRoots( WORKTREE, { ...process.env, SRO_GENERATED_ROOT: path.join( HUB, ".generated" ) } );
+	const own = path.join( WORKTREE, ".state", "locks" );
+	assert.equal( encodeTarget( roots, own ), CHECKOUT_PREFIX + ".state/locks" );
 });
