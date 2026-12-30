@@ -64,11 +64,12 @@ the EXP, HP and MP a revival adds, and the rmut skill it starts.
 ==================
 */
 type resurrectionOffer struct {
-	casterGID uint32
-	exp       int64
-	hp, mp    int64
-	rmut      uint32
-	expiresMs int64
+	casterGID    uint32
+	exp          int64
+	hp, mp       int64
+	rmut         uint32
+	expiresMs    int64
+	fortressRole uint8
 }
 
 /*
@@ -401,6 +402,9 @@ func (rt *Runtime) acceptResurrection(division, name string, offer resurrectionO
 	if character == nil {
 		return nil, nil
 	}
+	if offer.rmut != 0 {
+		offer.fortressRole = rt.guildFortressRole(division, character)
+	}
 	var revived revivedWhereDead
 	if !rt.deps.Update(character, "resurrection-accept", func() bool {
 		if character.DeletePending || enterworld.CharacterAlive(character) {
@@ -484,12 +488,18 @@ func (rt *Runtime) reviveWhereDead(division string, character *enterworld.Charac
 		}
 	}
 	if hasRmut {
-		token := atomic.AddUint32(&rt.castTokenCounter, 1)
-		installed, ok := rt.commitCharacterEffect(division, character, rmut, token, statuseffect.StateActive, false, EffectPresentation{Phase: 2}, nowMs)
-		if !ok {
-			log.Warnf("action: resurrection of %s could not install rmut skill %d", character.Name, offer.rmut)
+		if code := rt.contextSkillAdmission(division, character, rmut, nowMs, nil, nil, admitExecution, admitContext{
+			Indirect: true, FortressRole: offer.fortressRole, RoleRead: true,
+		}); code != 0 {
+			log.Warnf("action: resurrection of %s refused rmut skill %d: %#x", character.Name, offer.rmut, code)
+		} else {
+			token := atomic.AddUint32(&rt.castTokenCounter, 1)
+			installed, ok := rt.commitCharacterEffect(division, character, rmut, token, statuseffect.StateActive, false, EffectPresentation{Phase: 2}, nowMs)
+			if !ok {
+				log.Warnf("action: resurrection of %s could not install rmut skill %d", character.Name, offer.rmut)
+			}
+			done.effects = installed
 		}
-		done.effects = installed
 	}
 	return done
 }
