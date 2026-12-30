@@ -198,4 +198,4 @@ read what the product reads.
 | `scripts/build/effects/`, `data/`, `server/` | Effect programs, gameplay data tables, server projection |
 | `scripts/build/shared/` | Cross-domain I/O, hashing, atomic publication, compression |
 | `scripts/build/reference/` | Native reference data the builders consume |
-| `scripts/checks/` | Delivery, integrity, served-size and precompressed-sidecar checks |
+| `scripts/checks/` | Delivery, integrity, served-size and precompressed-sidecar checks; the observed download before login |
