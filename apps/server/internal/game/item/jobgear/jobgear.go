@@ -14,6 +14,8 @@ worn pieces in a bag of their own (domain/character_jobgear.go).
 package jobgear
 
 import (
+	"strings"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -39,6 +41,13 @@ const (
 	laterLevels     = 120
 	levels          = 7
 )
+
+// names begin the codenames of the gear, the Shining Stones it is made of and
+// the Stone of Dismantling: every item the build's import adds.
+var names = [...]string{
+	"ITEM_TRADE_HUNTER_", "ITEM_TRADE_THIEF_",
+	"ITEM_TRADE_MATERIAL_LIGHTSTONE_", "ITEM_ETC_TRADE_MATERIAL_DESTROYSTONE",
+}
 
 // placeSlots is each place's slot of the worn bag, in the order of the
 // ordinary equipment: head, chest, shoulders, hands, legs, feet, weapon,
@@ -81,6 +90,23 @@ func Of(typeFlags uint16) (Piece, bool) {
 		return Piece{Job: domain.JobThief, place: uint8(number - places)}, true
 	}
 	return Piece{Job: domain.JobHunter, place: uint8(number)}, true
+}
+
+/*
+================
+Named
+
+Whether codename is an item of the job equipment. It answers for an item this
+build has no row for, whose type is not known.
+================
+*/
+func Named(codename string) bool {
+	for _, name := range names {
+		if strings.HasPrefix(codename, name) {
+			return true
+		}
+	}
+	return false
 }
 
 /*

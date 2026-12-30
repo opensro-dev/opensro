@@ -29,7 +29,14 @@ under #4575. Keep the switch off until then.
 - Its attack, defence and absorption add to the ordinary equipment's. The job weapon is never the weapon in hand: it
   changes neither the attack range nor which skills work.
 - It does not wear out, others cannot see it, and nobody can leave a job while wearing its gear.
-- Turning the switch off keeps every piece: it can still be taken off, but not put on.
+
+## Turning it off again
+
+- With the server's switch off every piece stays where it is. A worn one gives nothing and can be taken off, but not
+  put on.
+- Once players own any of these items, keep building the game data with `SRO_JOB_EQUIPMENT=on`: a client cannot read an
+  item it has no data for, so its owner could not enter the game. The server refuses to start on a build without them
+  while any is stored, and says so.
 
 ## Making a piece
 

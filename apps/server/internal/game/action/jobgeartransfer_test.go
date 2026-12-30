@@ -102,7 +102,13 @@ func TestJobGearGoesOnAndOff(t *testing.T) {
 	}
 	// Off goes to the first free place, whatever place was asked, on a
 	// server that turned the gear off too.
+	if !rt.statCatalogs().JobGear {
+		t.Error("worn gear is not counted")
+	}
 	rt.JobGear = false
+	if rt.statCatalogs().JobGear {
+		t.Error("worn gear is counted with the switch off")
+	}
 	move(wire.MoveTypeJobGearToPlayer, gearRingSlot, gearRingAt, 1, 0x30, gearRingSlot, 13, 1, 0, 0)
 	row, ok := inventoryRowAt(c, 13)
 	if !ok || row.Codename != "SECOND_RING" || row.VarianceBits != "7" {

@@ -84,3 +84,22 @@ func TestRequiredLevel(t *testing.T) {
 		t.Errorf("a character level asks for job level %d", got)
 	}
 }
+
+/*
+================
+TestNamed
+
+The import's items by name, and the job suits and goods that are not its own.
+================
+*/
+func TestNamed(t *testing.T) {
+	for codename, want := range map[string]bool{
+		"ITEM_TRADE_HUNTER_HELM_A_PA": true, "ITEM_TRADE_THIEF_RING_E_DA_RARE": true,
+		"ITEM_TRADE_MATERIAL_LIGHTSTONE_A": true, "ITEM_ETC_TRADE_MATERIAL_DESTROYSTONE": true,
+		"ITEM_CH_M_TRADE_HUNTER_01": false, "ITEM_ETC_TRADE_CH_01": false, "": false,
+	} {
+		if got := Named(codename); got != want {
+			t.Errorf("%q: %v", codename, got)
+		}
+	}
+}

@@ -71,6 +71,7 @@ type statsCore struct {
 	strength     int64
 	intellect    int64
 	bodyStatus   uint8
+	jobGear      bool
 }
 
 /*
@@ -111,6 +112,7 @@ func statsMemoCore(character *domain.Character, catalogs Catalogs) (statsCore, b
 	core.strength = *character.Strength
 	core.intellect = *character.Intellect
 	core.bodyStatus = character.NativeBodyStatus
+	core.jobGear = catalogs.JobGear
 	return core, true
 }
 

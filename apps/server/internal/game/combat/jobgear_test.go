@@ -44,7 +44,7 @@ func jobGearFixture() (*domain.Character, Catalogs) {
 		row(6, "WEAPON", [4]int64{3, 1, 8, 7}, &enterworld.ItemCombatRef{ActionRange: 90, PhysicalAttack: attack(20, 30), MagicalAttack: attack(40, 50)}),
 		row(7, "EARRING", [4]int64{3, 1, 8, 8}, &enterworld.ItemCombatRef{ParryRate: fixed(3), MagicalParry: fixed(4)}),
 	})
-	return c, Catalogs{Items: refs, MagicOptions: optionRows()}
+	return c, Catalogs{Items: refs, MagicOptions: optionRows(), JobGear: true}
 }
 
 /*
@@ -107,4 +107,41 @@ func TestBrokenJobGearRowRefuses(t *testing.T) {
 	if _, _, err := PlayerStats(c, catalogs); err == nil {
 		t.Fatal("a row of another item was read")
 	}
+}
+
+/*
+================
+TestJobGearGivesNothingWhileTheSwitchIsOff
+
+A piece still worn when the switch goes off gives nothing, also to a reader
+whose last answer was remembered with it on. Its item may be gone by then.
+================
+*/
+func TestJobGearGivesNothingWhileTheSwitchIsOff(t *testing.T) {
+	c, on := jobGearFixture()
+	on.Skills = passiveSkills{}
+	off := on
+	off.JobGear = false
+	read := func(when string, catalogs Catalogs) Stats {
+		t.Helper()
+		got, _, err := PlayerStats(c, catalogs)
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		return got
+	}
+	worn := read("switch on", on)
+	still := read("switch off", off)
+	gear := c.JobGear
+	c.JobGear = nil
+	bare := read("without gear", off)
+	c.JobGear = gear
+	if still.PhysicalAttackMax != bare.PhysicalAttackMax || still.PhysicalDefense != bare.PhysicalDefense {
+		t.Error("gear counts with the switch off")
+	}
+	if again := read("switch on again", on); again.PhysicalAttackMax != worn.PhysicalAttackMax || worn.PhysicalAttackMax == bare.PhysicalAttackMax {
+		t.Error("the switch reads the other answer")
+	}
+	(*c.JobGear)[0].Codename = "GONE"
+	read("without its item", off)
 }

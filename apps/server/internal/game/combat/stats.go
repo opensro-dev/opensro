@@ -153,6 +153,9 @@ type Catalogs struct {
 	// is nil while SRO_CAP110_SET_BONUSES is off, and a nil source
 	// skips every set path so the off snapshot stays byte-identical.
 	Sets enterworld.SetCatalogueSource
+	// JobGear counts the worn job gear (jobgear.go). It is false while
+	// SRO_JOB_EQUIPMENT is off: a piece still worn then gives nothing.
+	JobGear bool
 }
 
 // AttackRangeParameter is the attack-range keeper (the parameter the server's
@@ -394,7 +397,7 @@ func playerStatsWithModifiers(
 		return Stats{}, Loadout{}, err
 	}
 	writes = append(writes, avatarWrites...)
-	gearWrites, err := jobGearWrites(character, items)
+	gearWrites, err := jobGearWrites(character, catalogs)
 	if err != nil {
 		return Stats{}, Loadout{}, err
 	}

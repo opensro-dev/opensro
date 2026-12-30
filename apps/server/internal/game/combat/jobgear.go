@@ -5,7 +5,7 @@ jobgear.go - the worn job gear's stats in the keeper
 
 Port-only, later-native (v1.696), behind SRO_JOB_EQUIPMENT (#4575). A piece
 has the stats of an ordinary weapon, armour or jewel (jobgear.StatFlags) and
-adds them to the equipment's. It is never the weapon in hand: it gives no
+adds them to the equipment's while the switch is on. It is never the weapon in hand: it gives no
 reach and no weapon kind.
 
 INFERENCE: the later server is not available. Its gear exists for the caravan
@@ -37,9 +37,9 @@ A row that does not match its reference is a broken record and refuses the
 projection, as an equipped row does.
 ================
 */
-func jobGearWrites(character *domain.Character, items enterworld.ItemRefSource) ([]paramkeeper.Write, error) {
+func jobGearWrites(character *domain.Character, catalogs Catalogs) ([]paramkeeper.Write, error) {
 	rows := character.WornJobGear()
-	if len(rows) == 0 {
+	if len(rows) == 0 || !catalogs.JobGear {
 		return nil, nil
 	}
 	job := enterworld.DressedJob(character)
@@ -49,7 +49,7 @@ func jobGearWrites(character *domain.Character, items enterworld.ItemRefSource) 
 		if piece, ok := jobgear.Of(row.TypeFlags); !ok || piece.Job != job {
 			continue
 		}
-		ref, ok := items.ItemRefByCodename(row.Codename)
+		ref, ok := catalogs.Items.ItemRefByCodename(row.Codename)
 		if !ok || ref == nil || ref.RefObjID != row.RefObjID || ref.TypeFlags() != row.TypeFlags {
 			return nil, fmt.Errorf("combat: worn job gear %q has no matching reference row", row.Codename)
 		}
