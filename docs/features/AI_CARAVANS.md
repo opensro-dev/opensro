@@ -36,7 +36,8 @@ AI characters enter the population and monster target census without becoming so
 Routes load specialty shops, town gates, and ferry links from shipped data. Walking legs use the
 authoritative navigation geometry and bounded road searches for detours. Ferries require source
 proximity, admission, and the native fare. Escorts board their trader's link and resume formation
-on the far bank. Route variants include the Dead Ravine, Central-Tarim, Highland Oasis, and Tiger Mountain.
+on the far bank. Route variants include the Dead Ravine, Central-Tarim, Highland Oasis, and Tiger Mountain;
+surveyed bends lead to each of those stops, because a trader skips an optional stop it cannot get closer to.
 
 Escort commands require the correct worn job suit, a living nearby player and an available recruiter
 in town. `!hire <hunter>` charges the agent's hire fee once (`SRO_CARAVAN_HIRE_FEE`, a whole 1..100,000,000 gold, default 1,500,000 by owner decision on 2026-11-26; an invalid value keeps the default and the GameWorld log says so). `!accept <trader>` requires a Hunter to remain within

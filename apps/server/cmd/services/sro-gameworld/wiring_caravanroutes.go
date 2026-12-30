@@ -13,6 +13,8 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
+
 	"opensro.online/server/internal/game/caravanai"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
@@ -264,95 +266,41 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 	}
 	// Additional named trade routes so caravans spread across Dead Ravine,
 	// Central-Tarim, Highland Oasis, and Tiger Mountain instead of all taking
-	// one highway line.
-	buildRoute := func(from, to caravanai.TownID, midBeforeFerry []caravanai.Waypoint, ferryFrom, ferryTo string, midAfterFerry []caravanai.Waypoint) ([]caravanai.Waypoint, bool) {
-		npc, target, arrival, ok := game.items.ServerActorFerryRoute(ferryFrom, ferryTo)
+	// one highway line (wiring_caravanstops.go).
+	addRoute := func(from, to caravanai.TownID, beforeFerry []caravanai.Waypoint, ferry [2]string, afterFerry []caravanai.Waypoint) {
+		npc, target, arrival, ok := game.items.ServerActorFerryRoute(ferry[0], ferry[1])
 		if !ok {
-			return nil, false
+			return
 		}
-		points := []caravanai.Waypoint{cfg.Terminals[from]}
-		points = append(points, gates[[2]caravanai.TownID{from, to}]...)
-		if road := janganApproach[ferryFrom]; len(road) > 0 && len(midBeforeFerry) == 1 {
-			// Visit the optional Tiger Mountain stop from the closest
-			// road bend, then rejoin the same approach even if skipped.
-			stop := midBeforeFerry[0]
-			nearest := 0
-			for i := range road {
-				if caravanai.WaypointDistance(road[i], stop) < caravanai.WaypointDistance(road[nearest], stop) {
-					nearest = i
-				}
-			}
-			points = append(points, road[:nearest+1]...)
-			points = append(points, stop)
-			points = append(points, road[nearest:]...)
-		} else {
-			points = append(points, midBeforeFerry...)
-		}
-		points = append(points,
-			caravanai.Waypoint{Name: npc.Name, RegionID: npc.Spawn.RegionID, X: float32(npc.Spawn.X), Y: float32(npc.Spawn.Y), Z: float32(npc.Spawn.Z), Chokepoint: true},
-			caravanai.Waypoint{Name: ferryTo, FerrySourceRef: npc.RefObjID, FerryTargetID: target, RegionID: arrival.RegionID, X: float32(arrival.X), Y: float32(arrival.Y), Z: float32(arrival.Z)})
-		points = append(points, midAfterFerry...)
-		entry := gates[[2]caravanai.TownID{to, from}]
-		for i := len(entry) - 1; i >= 0; i-- {
-			points = append(points, entry[i])
-		}
-		points = append(points, cfg.Terminals[to])
-		return points, true
+		key := [2]caravanai.TownID{from, to}
+		cfg.Routes[key] = append(cfg.Routes[key], slices.Concat(
+			[]caravanai.Waypoint{cfg.Terminals[from]}, gates[key], beforeFerry,
+			[]caravanai.Waypoint{
+				{Name: npc.Name, RegionID: npc.Spawn.RegionID, X: float32(npc.Spawn.X), Y: float32(npc.Spawn.Y), Z: float32(npc.Spawn.Z), Chokepoint: true},
+				{Name: ferry[1], FerrySourceRef: npc.RefObjID, FerryTargetID: target, RegionID: arrival.RegionID, X: float32(arrival.X), Y: float32(arrival.Y), Z: float32(arrival.Z)},
+			},
+			afterFerry, reversedRoad(gates[[2]caravanai.TownID{to, from}]), []caravanai.Waypoint{cfg.Terminals[to]}))
 	}
-	deadRavineNorth := game.caravanWalkableWaypoint("Dead Ravine North", 24466)
-	deadRavineMid := game.caravanWalkableWaypoint("Dead Ravine", 24209)
-	deadRavineSouth := game.caravanWalkableWaypoint("Dead Ravine South", 23952)
-	highlandOasis := game.caravanWalkableWaypoint("Highland Oasis", 24470)
-	centralTarim := game.caravanWalkableWaypoint("Central-Tarim", 24211)
-	northTigerMt := game.caravanWalkableWaypoint("North-Tiger Mt.", 24480)
-
-	// Donwhang <-> Hotan: Dead Ravine pass (both ferries) + Central-Tarim.
-	if deadRavineMid.RegionID != 0 && deadRavineSouth.RegionID != 0 {
-		ravineDWToHT := []caravanai.Waypoint{}
-		if highlandOasis.RegionID != 0 {
-			ravineDWToHT = append(ravineDWToHT, highlandOasis)
-		}
-		if deadRavineNorth.RegionID != 0 {
-			ravineDWToHT = append(ravineDWToHT, deadRavineNorth)
-		}
-		ravineDWToHT = append(ravineDWToHT, deadRavineMid, deadRavineSouth)
-		ravineHTToDW := make([]caravanai.Waypoint, len(ravineDWToHT))
-		for i := range ravineDWToHT {
-			ravineHTToDW[len(ravineDWToHT)-1-i] = ravineDWToHT[i]
-		}
-		for _, ferries := range [][2]string{{"GATE_NPC_WC_FERRY3", "GATE_NPC_KT_FERRY2"}, {"GATE_NPC_WC_FERRY4", "GATE_NPC_KT_FERRY3"}} {
-			if r, ok := buildRoute(caravanai.TownDonwhang, caravanai.TownHotan, ravineDWToHT, ferries[0], ferries[1], nil); ok {
-				cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownHotan}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownHotan}], r)
-			}
-			if r, ok := buildRoute(caravanai.TownHotan, caravanai.TownDonwhang, nil, ferries[1], ferries[0], ravineHTToDW); ok {
-				cfg.Routes[[2]caravanai.TownID{caravanai.TownHotan, caravanai.TownDonwhang}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownHotan, caravanai.TownDonwhang}], r)
-			}
-		}
+	// Each road leads from its town to a ferry on the near bank; the way
+	// back takes the same ferry pair and walks the road reversed.
+	type stopRoad struct {
+		home, away caravanai.TownID
+		near, far  string
+		road       []caravanai.Waypoint
 	}
-	if centralTarim.RegionID != 0 {
-		if r, ok := buildRoute(caravanai.TownDonwhang, caravanai.TownHotan, []caravanai.Waypoint{centralTarim}, "GATE_NPC_WC_FERRY4", "GATE_NPC_KT_FERRY3", nil); ok {
-			cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownHotan}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownHotan}], r)
-		}
-		if r, ok := buildRoute(caravanai.TownHotan, caravanai.TownDonwhang, nil, "GATE_NPC_KT_FERRY3", "GATE_NPC_WC_FERRY4", []caravanai.Waypoint{centralTarim}); ok {
-			cfg.Routes[[2]caravanai.TownID{caravanai.TownHotan, caravanai.TownDonwhang}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownHotan, caravanai.TownDonwhang}], r)
-		}
-	}
-	// Jangan <-> Donwhang: North-Tiger Mt. + Tiger Mountain Trade Post (Bandit Stronghold).
-	if northTigerMt.RegionID != 0 {
-		if r, ok := buildRoute(caravanai.TownJangan, caravanai.TownDonwhang, []caravanai.Waypoint{northTigerMt}, "GATE_NPC_CH_FERRY2", "GATE_NPC_WC_FERRY2", nil); ok {
-			cfg.Routes[[2]caravanai.TownID{caravanai.TownJangan, caravanai.TownDonwhang}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownJangan, caravanai.TownDonwhang}], r)
-		}
-		if r, ok := buildRoute(caravanai.TownDonwhang, caravanai.TownJangan, nil, "GATE_NPC_WC_FERRY2", "GATE_NPC_CH_FERRY2", []caravanai.Waypoint{northTigerMt}); ok {
-			cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownJangan}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownJangan}], r)
-		}
+	stopRoads := []stopRoad{
+		{caravanai.TownDonwhang, caravanai.TownHotan, "GATE_NPC_WC_FERRY3", "GATE_NPC_KT_FERRY2", ravineRoad(desertRoad, bendsRavineSouthToFerry3)},
+		{caravanai.TownDonwhang, caravanai.TownHotan, "GATE_NPC_WC_FERRY4", "GATE_NPC_KT_FERRY3", ravineRoad(desertRoad, bendsRavineSouthToFerry4)},
+		{caravanai.TownDonwhang, caravanai.TownHotan, "GATE_NPC_WC_FERRY4", "GATE_NPC_KT_FERRY3", tarimRoad(desertRoad)},
+		{caravanai.TownJangan, caravanai.TownDonwhang, "GATE_NPC_CH_FERRY2", "GATE_NPC_WC_FERRY2", tigerRoad(janganApproach["GATE_NPC_CH_FERRY2"])},
 	}
 	if tigerPost.RegionID != 0 {
-		if r, ok := buildRoute(caravanai.TownJangan, caravanai.TownDonwhang, []caravanai.Waypoint{tigerPost}, "GATE_NPC_CH_FERRY2", "GATE_NPC_WC_FERRY2", nil); ok {
-			cfg.Routes[[2]caravanai.TownID{caravanai.TownJangan, caravanai.TownDonwhang}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownJangan, caravanai.TownDonwhang}], r)
-		}
-		if r, ok := buildRoute(caravanai.TownDonwhang, caravanai.TownJangan, nil, "GATE_NPC_WC_FERRY2", "GATE_NPC_CH_FERRY2", []caravanai.Waypoint{tigerPost}); ok {
-			cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownJangan}] = append(cfg.Routes[[2]caravanai.TownID{caravanai.TownDonwhang, caravanai.TownJangan}], r)
-		}
+		stopRoads = append(stopRoads, stopRoad{caravanai.TownJangan, caravanai.TownDonwhang, "GATE_NPC_CH_FERRY2", "GATE_NPC_WC_FERRY2",
+			tradePostRoad(janganApproach["GATE_NPC_CH_FERRY2"], game.caravanWalkableNear(tigerPost))})
+	}
+	for _, stop := range stopRoads {
+		addRoute(stop.home, stop.away, stop.road, [2]string{stop.near, stop.far}, nil)
+		addRoute(stop.away, stop.home, nil, [2]string{stop.far, stop.near}, reversedRoad(stop.road))
 	}
 	for _, routes := range []map[[2]caravanai.TownID][]caravanai.Waypoint{cfg.Highway, cfg.Detours} {
 		for _, pair := range [][2]caravanai.TownID{{caravanai.TownJangan, caravanai.TownHotan}, {caravanai.TownHotan, caravanai.TownJangan}} {
@@ -376,23 +324,6 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 		}
 	}
 	return nil
-}
-
-func (game *gameplayPlane) caravanWalkableWaypoint(name string, regionID uint16) caravanai.Waypoint {
-	if game.water == nil || game.movement == nil {
-		return caravanai.Waypoint{Name: name, RegionID: regionID, X: 960, Z: 960, Scenic: true}
-	}
-	plane := movement.NewPlanes(game.movement, game.water).For(regionID)
-	for _, coord := range [][2]float64{{960, 960}, {640, 960}, {1280, 960}, {960, 640}, {960, 1280}, {480, 480}, {1440, 1440}, {480, 1440}, {1440, 480}} {
-		from := monster.Pose{RegionID: regionID, X: coord[0], Z: coord[1]}
-		to := monster.Pose{RegionID: regionID, X: coord[0] + 4, Z: coord[1] + 4}
-		path := plane.PlanPath(from, simulation.NavOwner{}, to)
-		if path != nil && path.Result()&(monster.NavResultBlocked|monster.NavResultClipped) == 0 {
-			rest := path.Rest()
-			return caravanai.Waypoint{Name: name, RegionID: rest.RegionID, X: float32(rest.X), Y: float32(rest.Y), Z: float32(rest.Z), Scenic: true}
-		}
-	}
-	return caravanai.Waypoint{}
 }
 
 func (game *gameplayPlane) caravanWalkableNear(origin caravanai.Waypoint) caravanai.Waypoint {
