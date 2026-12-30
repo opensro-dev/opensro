@@ -132,6 +132,12 @@ func (s *MonsterState) applyAbnormalLocked(input monsterAbnormalInput, hit abnor
 	if instance.CurrentHP == 0 || !hit.Magical && !hit.Attack && len(records) == 0 {
 		return MonsterAbnormalEffects{}
 	}
+	// With no existing block and no incoming status, BreakOnHit has
+	// nothing to clear. Keep the active index in sync without a scratch block.
+	if instance.Abnormal == nil && len(records) == 0 {
+		state.trackAbnormal(instance.Gid, nil)
+		return MonsterAbnormalEffects{}
+	}
 	o := newMonsterAbnormalOwner(input)
 	before := o.block.Mask
 	if o.block.BreakOnHit(o, hit) {

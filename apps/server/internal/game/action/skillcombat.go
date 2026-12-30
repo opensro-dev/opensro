@@ -470,7 +470,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		roster = rt.killRoster(divisionID, character, killDoor{held: roster.characters, targets: []uint32{target.Gid}}, nowMs)
 	}
 	var settlement monsterSettlement
-	committed := make([]simulation.MonsterDamageResult, 0, len(formulas))
+	var committed []simulation.MonsterDamageResult
 	var ammo ammunitionResult
 	var killProgressionFrames []wire.Frame
 	var battleFrames []wire.Frame

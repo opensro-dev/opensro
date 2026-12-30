@@ -364,3 +364,52 @@ func TestAbnormalTickLeftOutChangesNothing(t *testing.T) {
 		t.Fatal("no tick was left out")
 	}
 }
+
+/*
+================
+TestCleanHitSkipsAbnormalStorage
+
+An attack without a status on either side has nothing to break or install.
+================
+*/
+func TestCleanHitSkipsAbnormalStorage(t *testing.T) {
+	s := damageTestState()
+	m := firstDamageTestMonster(t, s, "abnormal")
+	state := &divisionMonsterState{abnormalActive: map[uint32]struct{}{m.Gid: {}}}
+	input := monsterAbnormalInput{instance: &m, state: state}
+	hit := abnormal.HitContext{Attack: true, Magical: true}
+	var effects MonsterAbnormalEffects
+	allocs := testing.AllocsPerRun(candidateCalls, func() {
+		effects = s.applyAbnormalLocked(input, hit, nil)
+	})
+	if m.Abnormal != nil || len(state.abnormalActive) != 0 || !reflect.DeepEqual(effects, MonsterAbnormalEffects{}) {
+		t.Fatal("clean hit retained status state or produced effects")
+	}
+	if allocs != 0 {
+		t.Fatalf("clean hit allocated %g times for empty status work", allocs)
+	}
+}
+
+/*
+================
+TestHitWithoutNewRecordsStillBreaksStatuses
+
+Existing effects can end even when an attack adds no status.
+================
+*/
+func TestHitWithoutNewRecordsStillBreaksStatuses(t *testing.T) {
+	s := damageTestState()
+	s.SetAbnormalContext(testAbnormalContext{})
+	m := firstDamageTestMonster(t, s, "abnormal")
+	installed := applyRecords(t, s, "abnormal", m.Gid, 9, 0,
+		abnormal.Record{Status: abnormal.Root, Grade: 1, DurationMs: 9000, SourceGID: 9},
+		abnormal.Record{Status: abnormal.Sleep, Grade: 1, DurationMs: 9000, SourceGID: 9})
+	if installed.Instance.AbnormalMask() != abnormal.Root.Bit()|abnormal.Sleep.Bit() {
+		t.Fatal("fixture did not install root and sleep")
+	}
+	hit := MonsterDamagePlan{GID: m.Gid, Damage: 1, StatusHit: abnormal.HitContext{Attack: true, Magical: true}}
+	result := s.ApplyDamageSequence("abnormal", m.Gid, installed.CurrentHP, []MonsterDamagePlan{hit})
+	if len(result) != 1 || !result[0].Abnormal.MaskChanged || result[0].Instance.Abnormal != nil {
+		t.Fatal("magic attack should clear root and sleep and publish the mask change")
+	}
+}
