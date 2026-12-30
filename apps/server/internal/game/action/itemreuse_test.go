@@ -163,7 +163,7 @@ func TestQuestTrapWaitsOutItsReuseDelay(t *testing.T) {
 	c.MissionInventory = append(c.MissionInventory, next)
 	skills := rt.deps.(*enterworld.Deps).Skills.(namedItemSkills)
 	skill := skills.staticSkillSource[100]
-	skill.CastGate.QuestTrap = enterworld.SkillQuestTrap{Present: true, DurationMs: 300000, ScanMs: 300, Radius: 20}
+	skill.CastGate = questTrapGate(enterworld.SkillQuestTrap{Present: true, DurationMs: 300000, ScanMs: 300, Radius: 20})
 	skills.staticSkillSource[100] = skill
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
 	rt.Monsters.SetTimeSource(clock.Now)

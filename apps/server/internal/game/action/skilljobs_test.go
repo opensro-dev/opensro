@@ -405,7 +405,9 @@ func TestSkillConsumableAdmissionIsDescriptorDrivenAndAtomic(t *testing.T) {
 		ref := &enterworld.ItemRef{RefObjID: 90001, Codename: "SYN_ARBITRARY_CONSUMABLE", TypeIDs: [4]int64{3, 3, 13, 2}, AssociatedSkillCodename: "SYN_EFFECT", Country: 3, NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1})}
 		c.MissionInventory = []enterworld.InventoryRow{{Slot: 21, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: 2}}
 		rt, clock := newTestRuntime(c, staticItemSource{ref.Codename: ref})
-		rt.deps.(*enterworld.Deps).Skills = namedMovementSkills{staticSkillSource{100: {ID: 100, Group: 7, EffectDurationMs: 10000, MovementModifier: enterworld.SkillMovementModifier{Present: true, Supported: supported, Persistent: true, Percent: 50}}}, "SYN_EFFECT"}
+		rt.deps.(*enterworld.Deps).Skills = namedMovementSkills{staticSkillSource{100: {ID: 100, Group: 7, EffectDurationMs: 10000,
+			RequiredWeaponKinds: [2]uint8{0xff, 0xff},
+			MovementModifier:    enterworld.SkillMovementModifier{Present: true, Supported: supported, Persistent: true, Percent: 50}}}, "SYN_EFFECT"}
 		flags := ref.TypeFlags()
 		result := rt.HandleItemUse(testDivision, c, []byte{21, byte(flags), byte(flags >> 8)})
 		if !supported {

@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/union"
@@ -247,6 +248,27 @@ func TestShockBombCastsOnEnemy(t *testing.T) {
 				t.Fatalf("second bomb inside its reuse delay: %x", itemUseFailureCode(again))
 			}
 		})
+	}
+}
+
+/*
+================
+TestShockBombRefusesStunnedUser
+
+The bomb starts as an ordinary targeted skill, not as an item's indirect one,
+so a stunned user throws nothing and keeps the bomb.
+================
+*/
+func TestShockBombRefusesStunnedUser(t *testing.T) {
+	rt, c, enemy, clock := shockBombFixture(t)
+	target := enterworld.ObjectIDForCharacter(enemy)
+	seedPlayerStatus(rt, c, abnormal.Stun, 100000, clock.NowMs(), target)
+	before := len(c.MissionInventory)
+	if out := throwBomb(rt, c, target); repairItemAccepted(out) {
+		t.Fatalf("a stunned user threw the bomb: %+v", out.Frames)
+	}
+	if len(c.MissionInventory) != before {
+		t.Fatal("a refused bomb was spent")
 	}
 }
 
