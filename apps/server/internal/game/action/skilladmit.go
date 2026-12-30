@@ -6,14 +6,10 @@ skilladmit.go - may this caster use this skill right now?
 The reference server's skill prerequisite and cost check. Every skill kind goes through
 here, each native call site with its own phase mask.
 
-Named in the binary but not ported yet:
-
-	command +0xC == 0x20  indirect skill; skips the caster gates
-	ao / pw               motions 0x12, 8, 0xF (the caster)    0x3009
-	char +0xC0C           the active pw shield instance       0x3009
-	                      (set by the skill engage): tele, tel2, tel3 refused;
-	                      pw shields are not ported
-	manager +0x1DC        only ever stored as 0
+Native context kind 0x20 (an indirect skill) skips the caster gates; callers that model
+BeginIndirectSkill pass admitContext.Indirect. The character standing-wall slot +0xC0C
+(skill manager +0x1DC) refuses tele, tel2 and tel3 while it is live and is modelled by
+wallStanding.
 
 Masks 0x02 and 0x20 are applied by the action owners, not here.
 
@@ -275,6 +271,10 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	if teleports && rt.casterRooted(division, c) {
 		return 0x3009
 	}
+	// A live standing wall (+0xC0C) refuses tele, tel2 and tel3.
+	if (skill.CastGate.Tele || skill.CastGate.Tel2 || skill.CastGate.Tel3) && rt.wallStanding(division, c.Name) {
+		return 0x3009
+	}
 
 	if mask&admitCooldown != 0 && prepared == nil && skillCoolingDown(c, skill, now) {
 		return 0x3005
@@ -285,11 +285,14 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	}
 
 	// Natively ao or pw refuse while seated (motion 4), behind a wall (motion 0x11,
-	// set by the skill engage) or riding (state+0xE 1). Motions 0x12, 8 and 0xF are
-	// not modelled for players.
+	// set by the skill engage), in a posture change (motion 0x12), knocked down
+	// (motion 8), in the 0xF motion or riding (state+0xE 1).
 	needsFooting := skill.CastGate.Ao || skill.CastGate.Pw
 	riding := c.MountedCOS() != nil
-	if needsFooting && (riding || rt.casterSitting(division, c) || rt.wallStanding(division, c.Name)) {
+	motion := rt.playerMotionState(division, c, now)
+	if needsFooting && (riding || rt.PlayerKnockedDown(division, c.Name, now) ||
+		motion == simulation.MotionSitting || motion == simulation.MotionPostureNow ||
+		motion == motionFootingRestricted || motion == simulation.MotionWall) {
 		return 0x3009
 	}
 
@@ -490,6 +493,9 @@ func (rt *Runtime) casterSitting(division string, c *enterworld.Character) bool 
 	})
 	return world.Sitting
 }
+
+// motionFootingRestricted is the native 0xF motion the ao/pw gate refuses.
+const motionFootingRestricted uint8 = 0x0f
 
 /*
 ================

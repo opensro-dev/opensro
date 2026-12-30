@@ -405,3 +405,36 @@ func TestStandingWallHoldsItsCasterAgainstAPush(t *testing.T) {
 	rt.wallMu.Unlock()
 	push("no wall", false, true)
 }
+
+/*
+==================
+TestWallRefusesTeleports
+
+The standing wall (char+0xC0C) refuses tele, tel2 and tel3 with 0x3009; a
+skill without a teleport gate is not refused by this check.
+==================
+*/
+func TestWallRefusesTeleports(t *testing.T) {
+	rt, clock, c, _ := wallFixture(t, crystalWallA1, 5)
+	now := clock.NowMs()
+	if rt.casterRooted(testDivision, c) {
+		t.Fatal("wall fixture unexpectedly has the rooted abnormal")
+	}
+	for i, tc := range []struct {
+		name string
+		gate enterworld.SkillCastGate
+	}{
+		{"tele", enterworld.SkillCastGate{Tele: true}},
+		{"tel2", enterworld.SkillCastGate{Tel2: true}},
+		{"tel3", enterworld.SkillCastGate{Tel3: true}},
+	} {
+		skill := enterworld.SkillRow{ID: uint32(7100 + i), RequiredWeaponKinds: [2]uint8{0xff, 0xff}, CastGate: tc.gate}
+		if got := rt.skillAdmission(testDivision, c, skill, now, nil, nil, admitExecution); got != 0x3009 {
+			t.Fatalf("%s while wall stands: %#x, want 0x3009", tc.name, got)
+		}
+	}
+	plain := enterworld.SkillRow{ID: 7110, RequiredWeaponKinds: [2]uint8{0xff, 0xff}}
+	if got := rt.skillAdmission(testDivision, c, plain, now, nil, nil, admitExecution); got != 0 {
+		t.Fatalf("plain skill while wall stands: %#x", got)
+	}
+}
