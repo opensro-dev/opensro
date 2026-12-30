@@ -8,11 +8,17 @@ Saved ordinary items keep their IDs and rolls; seals use separate references.
 */
 package companion
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // SealTierSun is SealTier's answer for a Seal of Sun pet piece. Equipment
 // counts its seals from zero instead (enterworld.SealSun is 2).
 const SealTierSun = 3
+
+// sealedDegrees holds what sealedDegree worked out, by the sealed item id.
+var sealedDegrees sync.Map
 
 /*
 ================
@@ -31,13 +37,32 @@ func SealTier(id uint32) int {
 ================
 sealedDegree
 
-Clone only the selected piece so a lookup cannot mutate the shared design.
+The degree as a sealed piece of it shows it. Each sealed piece is worked
+out once and then shared, read only, like an unsealed degree: every pet
+asks for its worn gear each tick.
 ================
 */
 func sealedDegree(d GearDegree, slot, tier int) GearDegree {
 	if tier == 0 {
 		return d
 	}
+	id := d.Items[slot].ID + uint32(tier*10)
+	if known, ok := sealedDegrees.Load(id); ok {
+		return known.(GearDegree)
+	}
+	sealed := sealDegree(d, slot, tier)
+	sealedDegrees.Store(id, sealed)
+	return sealed
+}
+
+/*
+================
+sealDegree
+
+Clone only the selected piece so a lookup cannot mutate the shared design.
+================
+*/
+func sealDegree(d GearDegree, slot, tier int) GearDegree {
 	d.Items = append([]GearItem(nil), d.Items...)
 	item := &d.Items[slot]
 	item.ID += uint32(tier * 10)
