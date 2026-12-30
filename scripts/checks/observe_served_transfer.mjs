@@ -60,27 +60,58 @@ observe
 async function observe( url, sampled ) {
 	const { browser, page } = await launchProbeBrowser( { extraBrowserArgs: SOFTWARE_WEBGPU } );
 	try {
-		await page.addInitScript( hideTextureFeatures, sampled );
-		const responses = [];
-		let last = Date.now();
-		page.context().on( "requestfinished", async request => {
-			const pathname = new URL( request.url() ).pathname;
-			if ( !pathname.startsWith( "/assets/" ) ) return;
-			last = Date.now();
-			responses.push( { pathname, bytes: (await request.sizes()).responseBodySize } );
-		} );
-		await page.goto( url.href );
-		await page.locator( INTRO ).click( { timeout: LIMIT_MS } );
-		await page.locator( LOGIN ).waitFor( { timeout: LIMIT_MS } );
-		const deadline = Date.now() + LIMIT_MS;
-		while ( Date.now() - last < QUIET_MS ) {
-			if ( Date.now() > deadline ) throw Error( `Still downloading after ${LIMIT_MS / 1000} s` );
-			await page.waitForTimeout( POLL_MS );
-		}
-		const manifest = await (await fetch( new URL( MANIFEST_PATH, url ) )).json();
-		print( observedTransfer( manifest, responses ) );
+		print( await measure( page, url, sampled ) );
 	} finally {
 		await browser.close();
+	}
+}
+
+/*
+================
+measure
+
+The downloads from an empty cache to a quiet login window, by pack group.
+================
+*/
+async function measure( page, url, sampled ) {
+	await page.addInitScript( hideTextureFeatures, sampled );
+	const downloads = watchDownloads( page.context() );
+	await page.goto( url.href );
+	await page.locator( INTRO ).click( { timeout: LIMIT_MS } );
+	await page.locator( LOGIN ).waitFor( { timeout: LIMIT_MS } );
+	await untilQuiet( page, downloads );
+	const manifest = await (await fetch( new URL( MANIFEST_PATH, url ) )).json();
+	return observedTransfer( manifest, downloads.responses );
+}
+
+/*
+================
+watchDownloads
+
+Collects every finished asset request, and when the last one came.
+================
+*/
+function watchDownloads( context ) {
+	const downloads = { responses: [], last: Date.now() };
+	context.on( "requestfinished", async request => {
+		const pathname = new URL( request.url() ).pathname;
+		if ( !pathname.startsWith( "/assets/" ) ) return;
+		downloads.last = Date.now();
+		downloads.responses.push( { pathname, bytes: (await request.sizes()).responseBodySize } );
+	} );
+	return downloads;
+}
+
+/*
+================
+untilQuiet
+================
+*/
+async function untilQuiet( page, downloads ) {
+	const deadline = Date.now() + LIMIT_MS;
+	while ( Date.now() - downloads.last < QUIET_MS ) {
+		if ( Date.now() > deadline ) throw Error( `Still downloading after ${LIMIT_MS / 1000} s` );
+		await page.waitForTimeout( POLL_MS );
 	}
 }
 
