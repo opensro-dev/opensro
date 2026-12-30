@@ -91,7 +91,7 @@ Bundle
 ================
 */
 export interface Bundle {
-	navmesh?: { regions: { dx: number; dz: number; tileTextureIds?: string; }[]; };
+	navmesh?: { regions: { dx: number; dz: number; tileTextureIds?: string; heightMap?: string; }[]; };
 	dungeonBlocks?: {
 		index: number;
 		visibleBlocks: number[];
