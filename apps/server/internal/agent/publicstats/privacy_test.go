@@ -12,8 +12,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testWriteToken is long enough for MinWriteTokenBytes.
@@ -175,6 +177,51 @@ func authorizedGet(s *Service, path, token string) (int, []byte) {
 	}
 	s.Handler().ServeHTTP(rec, request)
 	return rec.Code, rec.Body.Bytes()
+}
+
+/*
+================
+TestOwnCharactersNameTheOnesBeingDeleted
+
+A character waiting for its deletion holds a slot, so its own account sees
+it with the instant the wait ends, apart from the live ones. No other
+account and no public read does. A reservation time that cannot be read
+leaves the instant out.
+================
+*/
+func TestOwnCharactersNameTheOnesBeingDeleted(t *testing.T) {
+	f := newFixture()
+	s := privacyService(f, testWriteToken)
+	s.src.DeletionWindow = func() time.Duration { return 24 * time.Hour }
+	kekw, lune, shy := f.chars[0], f.chars[1], f.chars[2]
+	lune.AccountID, shy.AccountID = kekw.AccountID, kekw.AccountID
+	lune.DeletePending, lune.DeleteReservedAt = true, "2026-12-29T17:37:17+01:00"
+	shy.DeletePending, shy.DeleteReservedAt = true, "soon"
+	read := func(account string) (out OwnCharactersResponse) {
+		t.Helper()
+		_, body := authorizedGet(s, "/v1/accounts/"+account+"/characters", testWriteToken)
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	own := read(kekw.AccountID)
+	if len(own.Characters) != 1 || own.Characters[0].Name != kekw.Name {
+		t.Fatalf("live characters %+v, want Kekw alone", own.Characters)
+	}
+	want := []DeletingCharacter{
+		{Name: "Lune", Level: 40, Race: "european", RemovedAt: "2026-12-30T16:37:17Z"},
+		{Name: "Shy", Level: 60, Race: "chinese"},
+	}
+	if !slices.Equal(own.Deleting, want) {
+		t.Fatalf("deleting %+v, want %+v", own.Deleting, want)
+	}
+	if other := read("beta"); len(other.Deleting) != 0 {
+		t.Fatalf("another account sees %+v", other.Deleting)
+	}
+	if code := get(t, s, "/public/v1/characters/Lune", nil); code != http.StatusNotFound {
+		t.Fatalf("public profile of a character being deleted = %d, want 404", code)
+	}
 }
 
 /*

@@ -27,13 +27,16 @@ import (
 ================
 roster
 
-The shard's characters indexed by id and by lower-case name.
+The shard's characters indexed by id and by lower-case name. Those waiting
+for their deletion are in none of the three: only their own account sees
+them (ownCharacters).
 ================
 */
 type roster struct {
-	byID   map[int64]*domain.Character
-	byName map[string]*domain.Character
-	all    []*domain.Character
+	byID     map[int64]*domain.Character
+	byName   map[string]*domain.Character
+	all      []*domain.Character
+	deleting []*domain.Character
 }
 
 /*
@@ -72,12 +75,16 @@ func (s *Service) copyRoster() roster {
 ================
 roster.add
 
-Takes the characters in, without those waiting for their deletion.
+Takes the characters in, those waiting for their deletion apart.
 ================
 */
 func (r *roster) add(characters []*domain.Character) {
 	for _, c := range characters {
-		if c == nil || c.DeletePending {
+		if c == nil {
+			continue
+		}
+		if c.DeletePending {
+			r.deleting = append(r.deleting, c)
 			continue
 		}
 		r.byID[c.ID] = c
