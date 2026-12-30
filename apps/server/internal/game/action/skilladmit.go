@@ -289,10 +289,7 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	// (motion 8), in the 0xF motion or riding (state+0xE 1).
 	needsFooting := skill.CastGate.Ao || skill.CastGate.Pw
 	riding := c.MountedCOS() != nil
-	motion := rt.playerMotionState(division, c, now)
-	if needsFooting && (riding || rt.PlayerKnockedDown(division, c.Name, now) ||
-		motion == simulation.MotionSitting || motion == simulation.MotionPostureNow ||
-		motion == motionFootingRestricted || motion == simulation.MotionWall) {
+	if needsFooting && (riding || rt.casterOffFooting(division, c, now)) {
 		return 0x3009
 	}
 
@@ -494,8 +491,25 @@ func (rt *Runtime) casterSitting(division string, c *enterworld.Character) bool 
 	return world.Sitting
 }
 
-// motionFootingRestricted is the native 0xF motion the ao/pw gate refuses.
-const motionFootingRestricted uint8 = 0x0f
+/*
+================
+casterOffFooting
+
+The caster motions the native ao and pw gate refuses. The port keeps the
+knockdown (motion 8) and the standing wall (0x11) with their own owners, so
+another motion on the world plane cannot hide them here.
+================
+*/
+func (rt *Runtime) casterOffFooting(division string, c *enterworld.Character, now int64) bool {
+	if rt.PlayerKnockedDown(division, c.Name, now) || rt.wallStanding(division, c.Name) {
+		return true
+	}
+	switch rt.playerMotionState(division, c, now) {
+	case simulation.MotionSitting, simulation.MotionPostureNow, simulation.MotionRestricted:
+		return true
+	}
+	return false
+}
 
 /*
 ================

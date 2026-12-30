@@ -438,3 +438,26 @@ func TestWallRefusesTeleports(t *testing.T) {
 		t.Fatalf("plain skill while wall stands: %#x", got)
 	}
 }
+
+/*
+==================
+TestWallRefusesASecondWallUnderAnotherMotion
+
+The thaw after a freeze holds its own motion for a moment. It must not hide
+the standing wall from the footing gate, or a second wall would take the slot.
+==================
+*/
+func TestWallRefusesASecondWallUnderAnotherMotion(t *testing.T) {
+	rt, clock, c, _ := wallFixture(t, crystalWallA1, 5)
+	now := clock.NowMs()
+	const thawMotion uint8 = 0xa
+	rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name),
+		func() simulation.WorldState { return simulation.SeedWorldState(c) },
+		func(world *simulation.WorldState) {
+			world.AbnormalMotion = monster.MotionHold{State: thawMotion, UntilMs: now + 1500}
+		})
+	wall := enterworld.SkillRow{ID: 7120, RequiredWeaponKinds: [2]uint8{0xff, 0xff}, CastGate: enterworld.SkillCastGate{Pw: true}}
+	if got := rt.skillAdmission(testDivision, c, wall, now, nil, nil, admitExecution); got != 0x3009 {
+		t.Fatalf("second wall during the thaw: %#x, want 0x3009", got)
+	}
+}

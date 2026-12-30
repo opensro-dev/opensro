@@ -16,11 +16,12 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// Reference server: ao/pw refuse motion 0x12, 8 and 0xF as well as sitting,
-// riding and the standing wall.
 /*
 ================
 TestSkillAdmissionFootingMotions
+
+ao and pw are refused while the caster sits, changes posture, lies knocked
+down or holds motion 0xF, and pass on foot.
 ================
 */
 func TestSkillAdmissionFootingMotions(t *testing.T) {
@@ -46,7 +47,7 @@ func TestSkillAdmissionFootingMotions(t *testing.T) {
 			rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name),
 				func() simulation.WorldState { return simulation.SeedWorldState(c) },
 				func(world *simulation.WorldState) {
-					world.AbnormalMotion = monster.MotionHold{State: 0x0f, UntilMs: now + 1000}
+					world.AbnormalMotion = monster.MotionHold{State: simulation.MotionRestricted, UntilMs: now + 1000}
 				})
 		}},
 	} {
