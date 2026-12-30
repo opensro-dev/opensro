@@ -60,8 +60,9 @@ import (
 // above shows nothing legitimate needs one.
 
 // clampLogInterval throttles the per-session clamp warning so the clamp
-// log cannot itself become the flood the limiter exists to stop.
-const clampLogInterval = 5 * time.Second
+// log cannot itself become the flood the limiter exists to stop. The line
+// sums the frames dropped since the last one, so a minute loses no count.
+const clampLogInterval = time.Minute
 
 // clampLogHeadBytes is how much of the dropped payload the clamp warning
 // shows: the leading bytes name what a shared opcode asks for (0x72CD is an
