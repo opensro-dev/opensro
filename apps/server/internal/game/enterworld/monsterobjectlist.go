@@ -257,6 +257,7 @@ func monsterRefObjRow(ref monster.MonsterRef, registry *simulation.MonsterState)
 	if enraged := registry.EnragedScaling(); ref.EnragedOf != 0 && enraged != nil {
 		row.ModelRefObjID, row.ModelScale = ref.EnragedOf, float32(enraged.ModelScaleOf(ref.VariantOf))
 		row.GroundRing = enragedGroundRing(enraged.Ring, ref)
+		row.Aura = enragedAura(enraged.Aura, ref)
 		if base, known := registry.Reference(ref.EnragedOf); known {
 			row.NameEmblem = enragedNameEmblem(enraged.Emblem, ref, base)
 		}
@@ -289,6 +290,22 @@ func treasureGroundRing(ring monster.TreasureRing, ref monster.MonsterRef) *RefG
 	}
 	size := min(max(ref.BodyRadius*enragedRingBodies, selectionRingSize), maxGroundRingSize)
 	return &RefGroundRing{Slot: ring.Slot, Tint: ring.Tint, Size: size}
+}
+
+/*
+================
+enragedAura
+
+An Enraged variant's permanent aura (port-only, custom), nil when the boot
+shows none: its build's effect resource and tint.
+================
+*/
+func enragedAura(aura monster.EnragedAura, ref monster.MonsterRef) *RefAura {
+	if !aura.Shown {
+		return nil
+	}
+	effect, tint := aura.Of(ref.UniqueBuild)
+	return &RefAura{Effect: effect, Tint: tint}
 }
 
 /*

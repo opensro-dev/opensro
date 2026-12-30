@@ -72,3 +72,28 @@ func TestEnragedNameEmblem(t *testing.T) {
 		t.Fatalf("hidden emblem = %+v, want none", got)
 	}
 }
+
+/*
+================
+TestEnragedAura
+
+Port-only, custom: an Enraged row names its build's permanent aura effect
+and tint, and a hidden aura publishes none.
+================
+*/
+func TestEnragedAura(t *testing.T) {
+	aura := monster.EnragedAura{Shown: true, Effect: "monster/skill_nachal_attack1_motion_wait.efp",
+		STR: [3]float64{1, 0.42, 0.34}, INT: [3]float64{0.45, 0.7, 1}}
+	str := monster.MonsterRef{UniqueBuild: monster.UniqueBuildSTR}
+	got := enragedAura(aura, str)
+	if got == nil || got.Effect != aura.Effect || got.Tint != aura.STR {
+		t.Fatalf("STR aura = %+v", got)
+	}
+	intl := monster.MonsterRef{UniqueBuild: monster.UniqueBuildINT}
+	if got = enragedAura(aura, intl); got == nil || got.Tint != aura.INT {
+		t.Fatalf("INT aura = %+v", got)
+	}
+	if got = enragedAura(monster.EnragedAura{}, str); got != nil {
+		t.Fatalf("hidden aura = %+v, want none", got)
+	}
+}

@@ -103,6 +103,19 @@ export interface EntityNameEmblem {
 
 /*
 ================
+EntityAura
+
+Port-only, custom: a permanent effect the entity wears, looping on its
+root (aura-entities.ts), multiplied by tint (each channel in [0, 1]).
+================
+*/
+export interface EntityAura {
+	readonly effect: string;
+	readonly tint: readonly [number, number, number];
+}
+
+/*
+================
 EntityState
 
 Optional family records carry native spawn data without borrowing another
@@ -175,6 +188,8 @@ export interface EntityState {
 	readonly groundRing?: EntityGroundRing;
 	// Port-only, custom: the reference's name emblem (monster-nameplate.ts).
 	readonly nameEmblem?: EntityNameEmblem;
+	// Port-only, custom: the reference's permanent aura (entity-aura.ts).
+	readonly aura?: EntityAura;
 	// Port-only, custom (SRO_SERVER_MISSIONS, Treasure Rush): the reference's
 	// entities are never drawn on the minimap or the world map, so a
 	// treasure chest is found by looking, not by its dot.

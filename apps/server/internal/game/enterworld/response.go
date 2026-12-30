@@ -93,6 +93,9 @@ type RefObjRow struct {
 	// overhead name and target grade (client monster-nameplate.ts,
 	// target-status.ts). Nil on every native row.
 	NameEmblem *RefNameEmblem `json:"nameEmblem,omitempty"`
+	// Aura is port-only, custom: the permanent effect the reference's entities
+	// wear, with its RGB tint (client entity-aura.ts). Nil on every native row.
+	Aura *RefAura `json:"aura,omitempty"`
 	// MinimapHidden is port-only, custom (SRO_SERVER_MISSIONS, Treasure
 	// Rush): the reference's entities get no minimap or world-map dot
 	// (client minimap-markers.ts). False on every native row.
@@ -117,6 +120,20 @@ type RefNameEmblem struct {
 	Name       string     `json:"name"`
 	Label      string     `json:"label"`
 	LabelColor [3]float64 `json:"labelColor"`
+}
+
+/*
+================
+RefAura
+
+A reference row's permanent aura, port-only, custom: Effect is a client
+effect resource (for example monster/skill_nachal_attack1_motion_wait.efp)
+and Tint is the RGB factor in [0, 1] the client applies to its particles.
+================
+*/
+type RefAura struct {
+	Effect string     `json:"effect"`
+	Tint   [3]float64 `json:"tint"`
 }
 
 /*

@@ -47,3 +47,32 @@ func TestRefObjRowGroundRingWire(t *testing.T) {
 		t.Fatalf("native row = %s, want no ring key", raw)
 	}
 }
+
+/*
+================
+TestRefObjRowAuraWire
+
+A row with an aura writes the client's shape; a row without one writes
+no aura key at all.
+================
+*/
+func TestRefObjRowAuraWire(t *testing.T) {
+	row := RefObjRow{RefObjID: 5002000, Kind: "monster", Aura: &RefAura{
+		Effect: "monster/skill_nachal_attack1_motion_wait.efp", Tint: [3]float64{1, 0.42, 0.34},
+	}}
+	raw, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"aura":{"effect":"monster/skill_nachal_attack1_motion_wait.efp","tint":[1,0.42,0.34]}`
+	if !strings.Contains(string(raw), want) {
+		t.Fatalf("aura row = %s, want it to hold %s", raw, want)
+	}
+	row.Aura = nil
+	if raw, err = json.Marshal(row); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"aura"`) {
+		t.Fatalf("native row = %s, want no aura key", raw)
+	}
+}

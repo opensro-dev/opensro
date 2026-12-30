@@ -90,6 +90,7 @@ type Params struct {
 	Auras          AuraParams            `json:"auras"`
 	Ring           *RingParams           `json:"ring"`
 	Emblem         *EmblemParams         `json:"emblem"`
+	Aura           *AuraEffectParams     `json:"aura"`
 	MapZone        *MapZoneParams        `json:"mapZone"`
 	DebuffArea     *DebuffAreaParams     `json:"debuffArea,omitempty"`
 	// Rewards ranks each unique's best entries (rewards.go); nil keeps
@@ -133,6 +134,21 @@ type EmblemParams struct {
 	StrColor   [3]float64 `json:"strColor"`
 	IntTexture string     `json:"intTexture"`
 	IntColor   [3]float64 `json:"intColor"`
+}
+
+/*
+================
+AuraEffectParams
+
+Port-only, custom (owner): the permanent tinted effect each build wears,
+red for STR and blue for INT. Effect is a client effect resource path.
+Absent: no aura. Published on the references at boot.
+================
+*/
+type AuraEffectParams struct {
+	Effect  string     `json:"effect"`
+	StrTint [3]float64 `json:"strTint"`
+	IntTint [3]float64 `json:"intTint"`
 }
 
 /*
@@ -487,6 +503,9 @@ func (p Params) bootScaling() (*monster.EnragedScaling, error) {
 		out.Emblem = monster.EnragedEmblem{Shown: true, STRTexture: p.Emblem.StrTexture,
 			INTTexture: p.Emblem.IntTexture, STR: p.Emblem.StrColor, INT: p.Emblem.IntColor}
 	}
+	if p.Aura != nil {
+		out.Aura = monster.EnragedAura{Shown: true, Effect: p.Aura.Effect, STR: p.Aura.StrTint, INT: p.Aura.IntTint}
+	}
 	if p.DebuffArea != nil {
 		area, err := p.DebuffArea.monsterArea()
 		if err != nil {
@@ -626,7 +645,7 @@ func sameScaling(a, b *monster.EnragedScaling) bool {
 	}
 	if a.HP != b.HP || a.PhysicalAttack != b.PhysicalAttack || a.MagicalAttack != b.MagicalAttack ||
 		a.Defense != b.Defense || a.ModelScale != b.ModelScale || !maps.Equal(a.ModelScales, b.ModelScales) ||
-		a.Ring != b.Ring || a.Emblem != b.Emblem ||
+		a.Ring != b.Ring || a.Emblem != b.Emblem || a.Aura != b.Aura ||
 		!reflect.DeepEqual(a.DebuffArea, b.DebuffArea) || len(a.References) != len(b.References) {
 		return false
 	}

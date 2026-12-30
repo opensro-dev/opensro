@@ -85,6 +85,11 @@
 					"strTexture": "Media/icon/item/etc/mall_vip_scroll_str.ddj", "strColor": [ 1, 0.42, 0.34 ],
 					"intTexture": "Media/icon/item/etc/mall_vip_scroll_int.ddj", "intColor": [ 0.45, 0.7, 1 ]
 				},
+				"aura": {
+					"effect": "monster/skill_nachal_attack1_motion_wait.efp",
+					"strTint": [ 1, 0.42, 0.34 ],
+					"intTint": [ 0.45, 0.7, 1 ]
+				},
 				"rewards": {
 					"eligibility": { "partyTenureSeconds": 60, "rangeMetres": 100, "deadGraceSeconds": 120 },
 					"reservationSeconds": 120,

@@ -82,9 +82,64 @@ type EnragedScaling struct {
 	// Emblem is the mark beside each build's overhead name (port-only,
 	// custom), published on its reference row (RefObjRow.NameEmblem).
 	Emblem EnragedEmblem
+	// Aura is the permanent effect each build wears (port-only, custom),
+	// published on its reference row (RefObjRow.Aura).
+	Aura EnragedAura
 	// DebuffArea is the area each variant casts in combat (port-only,
 	// custom, enraged_debuff.go); nil casts none.
 	DebuffArea *EnragedDebuffArea
+}
+
+/*
+================
+EnragedAura
+
+Port-only, custom (owner): the permanent, colour-coded effect each build
+wears (monster/skill_nachal_attack1_motion_wait.efp, skill 3047 stage 0):
+red for STR, blue for INT. Shown false: no aura. Presentation only.
+================
+*/
+type EnragedAura struct {
+	Shown  bool
+	Effect string
+	STR    [3]float64
+	INT    [3]float64
+}
+
+/*
+================
+EnragedAura.Of
+
+The effect and tint of build's aura.
+================
+*/
+func (aura EnragedAura) Of(build UniqueBuild) (string, [3]float64) {
+	if build == UniqueBuildINT {
+		return aura.Effect, aura.INT
+	}
+	return aura.Effect, aura.STR
+}
+
+/*
+================
+EnragedAura.Validate
+
+A shown aura names a client effect resource and RGB factors in [0, 1].
+================
+*/
+func (aura EnragedAura) Validate() error {
+	if !aura.Shown {
+		return nil
+	}
+	if strings.TrimSpace(aura.Effect) == "" {
+		return fmt.Errorf("enraged aura: effect is empty")
+	}
+	for _, tint := range [][3]float64{aura.STR, aura.INT} {
+		if slices.ContainsFunc(tint[:], func(channel float64) bool { return !(channel >= 0 && channel <= 1) }) {
+			return fmt.Errorf("enraged aura: tint %v is outside [0, 1]", tint)
+		}
+	}
+	return nil
 }
 
 /*
@@ -272,6 +327,9 @@ func (scaling EnragedScaling) Validate() error {
 		}
 	}
 	if err := scaling.Ring.Validate(); err != nil {
+		return err
+	}
+	if err := scaling.Aura.Validate(); err != nil {
 		return err
 	}
 	if scaling.DebuffArea != nil {
