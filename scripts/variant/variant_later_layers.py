@@ -31,6 +31,7 @@ from content import export_world_import
 from content import gears_stone_import
 from content import god_import
 from content import hunting2_import
+from content import job_equipment_import
 from content import jupiter_import
 from content import later_gear_import
 from content import later_mall_items
@@ -107,8 +108,11 @@ LATER_LAYERS = (
 	# The socket stones and their two tools (#3911), on the switch the
 	# server's socket rules read; their skills are a later slice.
 	("socketStones", socket_stone_items_import.add_socket_stone_items),
-	# The recipes that craft the lower socket stones (#4575): SRO_CRAFTING,
-	# after the stones they make.
+	# The hunters' and thieves' own gear and the Shining Stones it is made
+	# of (#4575): SRO_JOB_EQUIPMENT, off by default.
+	("jobEquipment", job_equipment_import.add_job_equipment),
+	# The recipes that craft the lower socket stones (SRO_CRAFTING) and the
+	# job equipment (SRO_JOB_EQUIPMENT), after the items they make (#4575).
 	("craftRecipes", craft_recipes_import.add_craft_recipes),
 	# The 12th degree gear Awaken Stones make (#4574):
 	# SRO_MAX_ITEM_DEGREE=12, off by default.

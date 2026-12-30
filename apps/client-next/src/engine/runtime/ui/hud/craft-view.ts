@@ -30,7 +30,9 @@ import {
 	CRAFT_SCROLL,
 	CRAFT_STOP,
 	CRAFT_USE,
-	type CraftListRow
+	type CraftListRow,
+	type CraftPage,
+	isCraftPage
 } from "@/engine/foundation/ui/craft-list";
 import { CRAFT_SLOTS, craftMaterialLines, type CraftPlacement } from "@/engine/foundation/ui/craft-staging";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
@@ -93,7 +95,6 @@ character's.
 */
 export interface CraftListView {
 	readonly rows: readonly CraftListRow[];
-	readonly folded: boolean;
 	readonly picked: number | null;
 	readonly firstRow: number;
 	readonly lesson: {
@@ -136,15 +137,15 @@ function below( [x, y]: UiRect, rect: UiRect ): UiRect {
 folderRow
 ================
 */
-function folderRow( at: LayoutPainter, row: UiRect, view: CraftListView ) {
-	const title = view.copy( "UIIT_STT_ALCHEMY" );
+function folderRow( at: LayoutPainter, row: UiRect, page: CraftPage, view: CraftListView ) {
+	const title = view.copy( page.title );
 	bar( at, "folderbar", [ row[0], row[1], row[2], FOLDER_HEIGHT ] );
 	at.ops.push( {
 		kind: "button",
-		id: CRAFT_FOLD,
+		id: CRAFT_FOLD + page.page,
 		label: title,
 		rect: below( row, FOLD_BUTTON ),
-		texture: at.art( ART + (view.folded ? "plus" : "minus") + "_button.ddj" ),
+		texture: at.art( ART + (page.folded ? "plus" : "minus") + "_button.ddj" ),
 		color: WHITE,
 		selected: false
 	} );
@@ -226,8 +227,8 @@ export function craftListView( at: LayoutPainter, view: CraftListView ) {
 	const page = Math.floor( (area[1] + area[3] - top) / ROW_PITCH );
 	for ( const [index, row] of rows.slice( firstRow, firstRow + page ).entries() ) {
 		const place: UiRect = [ left, top + index * ROW_PITCH, width, ROW_PITCH ];
-		if ( row ) recipeRow( at, place, row, view );
-		else folderRow( at, place, view );
+		if ( isCraftPage( row ) ) folderRow( at, place, row, view );
+		else recipeRow( at, place, row, view );
 	}
 	const panel = lesson ? CRAFT_LESSON_PANEL : CRAFT_RECIPES_PANEL;
 	if ( lesson ) at.button( LEFT_BUTTON, CRAFT_LEARN, copy( "UIIT_CTL_MK_RC_LEARN" ), true );

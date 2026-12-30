@@ -3,9 +3,9 @@
 
 craft-recipes.ts - the recipes a shard publishes at world entry (#4575)
 
-Port-only, later-native (v1.696), behind the server's SRO_CRAFTING. The later
-client reads its recipes from its own tables; this one takes the list the
-shard runs. It is absent on a shard without the setting.
+Port-only, later-native (v1.696), behind the server's SRO_CRAFTING and
+SRO_JOB_EQUIPMENT. The later client reads its recipes from its own tables;
+this one takes the list the shard runs. It is absent on a shard without either.
 
 ===========================================================================
 */
@@ -14,6 +14,9 @@ import type { CraftItem, CraftMaterials, CraftRecipe } from "@/engine/contracts/
 const MAX_RECIPES = 512;
 const MAX_ITEMS = 64;
 const MAX_GROUPS = 3;
+// A group that takes one of many alike lists their ids alone.
+const MAX_ALIKE = 1024;
+const MAX_TAB = 255;
 const MAX_ID = 0xffffffff;
 const MAX_AMOUNT = 0xffff;
 const MAX_TEXT = 256;
@@ -85,11 +88,24 @@ function publishedItem( value: unknown ): CraftItem {
 
 /*
 ================
+alike
+
+A group of many items under one caption, of which a piece takes one.
+================
+*/
+function alike( caption: string, ids: unknown ): CraftMaterials {
+	const items = list( ids, MAX_ALIKE ).map( id => ({ refObjId: whole( id, 1, MAX_ID ), name: caption, amount: 1 }) );
+	return { one: true, caption, items };
+}
+
+/*
+================
 publishedMaterials
 ================
 */
 function publishedMaterials( value: unknown ): CraftMaterials {
-	const { one, items } = row( value );
+	const { one, items, caption, anyOf } = row( value );
+	if ( anyOf !== undefined ) return alike( text( caption ), anyOf );
 	return { one: one === true, items: list( items, MAX_ITEMS ).map( publishedItem ) };
 }
 
@@ -111,11 +127,12 @@ publishedRecipe
 ================
 */
 function publishedRecipe( value: unknown ): CraftRecipe {
-	const { id, code, name, level, seconds, materials, results, lessons } = row( value );
+	const { id, code, name, tab, level, seconds, materials, results, lessons } = row( value );
 	return {
 		id: whole( id, 1, MAX_ID ),
 		code: text( code ),
 		name: text( name ),
+		tab: whole( tab, 1, MAX_TAB ),
 		level: whole( level, 0, MAX_AMOUNT ),
 		seconds: whole( seconds, 0, MAX_SECONDS ),
 		materials: list( materials, MAX_GROUPS ).map( publishedMaterials ),

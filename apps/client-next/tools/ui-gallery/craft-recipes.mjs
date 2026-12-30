@@ -33,6 +33,7 @@ function crafter( f ) {
 			id: 1,
 			code: "MK_RC_1",
 			name,
+			tab: 1,
 			level: 20,
 			seconds: 1,
 			materials: [ { one: false, items: [ MATERIAL ] } ],

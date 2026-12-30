@@ -69,12 +69,12 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 			return err
 		}
 	}
-	crafting, err := alchemy.CraftingFromEnv()
+	recipes, err := alchemy.CraftSourcesFromEnv()
 	if err != nil {
 		return err
 	}
-	if crafting {
-		if c.Crafting, err = c.LoadCraftRules(dir); err != nil {
+	if recipes.Any() {
+		if c.Crafting, err = c.LoadCraftRules(dir, recipes); err != nil {
 			return err
 		}
 	}

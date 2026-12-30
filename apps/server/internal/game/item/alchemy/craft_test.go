@@ -30,6 +30,7 @@ const (
 	craftPotion
 
 	craftRecipeID    uint32 = 21
+	craftJobRecipeID uint32 = 33
 	craftTeacher            = "NPC_CH_ACCESSORY"
 	craftBagEnd      uint8  = 45
 	craftRecipeLevel        = 20
@@ -63,6 +64,28 @@ func craftTables() map[string][]string {
 		craftNameFile:    {"1\tSN_MK_RC_STONE_A\tx\tx\tx\tx\tx\tx\tStone Recipe"},
 		craftTeacherFile: {craftTeacher + "\t21\tMK_RC_STONE_A\t1\t21\t80000\tSN\tUI"},
 	}
+}
+
+/*
+================
+jobCraftTables
+
+craftTables and a recipe no NPC teaches: 10 magic stones make a potion, a fire
+or an earth element.
+================
+*/
+func jobCraftTables() map[string][]string {
+	tables := craftTables()
+	recipe := strings.Split(tables[craftRecipeFile][0], "\t")
+	for column, cell := range map[int]string{1: "33", 2: "MK_RC_JOB", 4: "SN_MK_RC_JOB", 5: "SN_JOB_PIECE", 6: "job.ddj", 7: "3",
+		9: "1", 15: "M3", 16: "1", 17: emptyCell, 21: "R3", 22: "2"} {
+		recipe[column] = cell
+	}
+	tables[craftRecipeFile] = append(tables[craftRecipeFile], strings.Join(recipe, "\t"))
+	tables[craftMaterialFile] = append(tables[craftMaterialFile], "1\tM3\tMAGIC_STONE\t10")
+	tables[craftResultFile] = append(tables[craftResultFile], "1\tR3\tPOTION\t1\t0.5", "1\tR3\tFIRE_1\t1\t0.25", "1\tR3\tEARTH_1\t1\t0.25")
+	tables[craftNameFile] = append(tables[craftNameFile], "1\tSN_MK_RC_JOB\tx\tx\tx\tx\tx\tx\tJob Recipe", "1\tSN_JOB_PIECE\tx\tx\tx\tx\tx\tx\tJob Piece")
+	return tables
 }
 
 /*
@@ -102,7 +125,7 @@ craftRules
 func craftRules(t *testing.T) (*Catalog, *CraftRules) {
 	t.Helper()
 	c := craftCatalog()
-	rules, err := c.LoadCraftRules(craftDirectory(t, craftTables()))
+	rules, err := c.LoadCraftRules(craftDirectory(t, craftTables()), CraftSources{SocketStones: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +210,7 @@ func TestCraftRulesRefuseDeadTables(t *testing.T) {
 		"unstaged item":     func(tables map[string][]string) { tables[craftResultFile][0] = "1\tR1\tMISSING\t1\t1.0" },
 		"impossible chance": func(tables map[string][]string) { tables[craftResultFile][0] = "1\tR1\tSOCKET_STONE\t1\t1.5" },
 		"another result mode": func(tables map[string][]string) {
-			tables[craftRecipeFile][0] = strings.Replace(tables[craftRecipeFile][0], "R1\t1", "R1\t2", 1)
+			tables[craftRecipeFile][0] = strings.Replace(tables[craftRecipeFile][0], "R1\t1", "R1\t3", 1)
 		},
 		"another group kind": func(tables map[string][]string) {
 			tables[craftRecipeFile][0] = strings.Replace(tables[craftRecipeFile][0], "M1\t2", "M1\t3", 1)
@@ -196,8 +219,90 @@ func TestCraftRulesRefuseDeadTables(t *testing.T) {
 	for name, change := range cases {
 		tables := craftTables()
 		change(tables)
-		if _, err := craftCatalog().LoadCraftRules(craftDirectory(t, tables)); err == nil {
+		if _, err := craftCatalog().LoadCraftRules(craftDirectory(t, tables), CraftSources{SocketStones: true}); err == nil {
 			t.Errorf("%s: loaded", name)
+		}
+	}
+}
+
+/*
+================
+TestCraftRulesKeepTheRecipesOfTheirSettings
+
+A build may hold both settings' recipes; the shard runs its own. Everyone
+knows the ones no NPC teaches.
+================
+*/
+func TestCraftRulesKeepTheRecipesOfTheirSettings(t *testing.T) {
+	dir := craftDirectory(t, jobCraftTables())
+	cases := []struct {
+		sources CraftSources
+		known   []uint32
+		lessons int
+	}{
+		{CraftSources{SocketStones: true}, []uint32{craftRecipeID}, 1},
+		{CraftSources{JobEquipment: true}, []uint32{craftRecipeID, craftJobRecipeID}, 0},
+		{CraftSources{SocketStones: true, JobEquipment: true}, []uint32{craftRecipeID, craftJobRecipeID}, 1},
+	}
+	for _, test := range cases {
+		rules, err := craftCatalog().LoadCraftRules(dir, test.sources)
+		if err != nil {
+			t.Fatalf("%+v: %v", test.sources, err)
+		}
+		_, stone := rules.Recipes[craftRecipeID]
+		job, piece := rules.Recipes[craftJobRecipeID]
+		if stone != test.sources.SocketStones || piece != test.sources.JobEquipment || len(rules.Lessons) != test.lessons {
+			t.Errorf("%+v: recipes %+v, lessons %v", test.sources, rules.Recipes, rules.Lessons)
+		}
+		if piece && (!job.OneResult || job.Tab != 3 || job.Makes != "Job Piece" || job.Icon != "job.ddj") {
+			t.Errorf("job recipe %+v", job)
+		}
+		if known := rules.Known([]uint32{craftRecipeID}); !slices.Equal(known, test.known) {
+			t.Errorf("%+v: known %v", test.sources, known)
+		}
+	}
+	if _, err := craftCatalog().LoadCraftRules(craftDirectory(t, craftTables()), CraftSources{JobEquipment: true}); err == nil {
+		t.Error("loaded job equipment without a recipe of it")
+	}
+}
+
+/*
+================
+TestOneResultRecipesRefuseBadTables
+================
+*/
+func TestOneResultRecipesRefuseBadTables(t *testing.T) {
+	for name, change := range map[string]func(map[string][]string){
+		"chances short of 1": func(tables map[string][]string) { tables[craftResultFile] = tables[craftResultFile][:4] },
+		"no word for it":     func(tables map[string][]string) { tables[craftNameFile] = tables[craftNameFile][:2] },
+	} {
+		tables := jobCraftTables()
+		change(tables)
+		if _, err := craftCatalog().LoadCraftRules(craftDirectory(t, tables), CraftSources{JobEquipment: true}); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
+	}
+}
+
+/*
+================
+TestCraftPieceMakesOneOfItsResults
+================
+*/
+func TestCraftPieceMakesOneOfItsResults(t *testing.T) {
+	c := craftCatalog()
+	rules, err := c.LoadCraftRules(craftDirectory(t, jobCraftTables()), CraftSources{JobEquipment: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bag := craftBag([2]uint32{craftMagicStone, 12})
+	for roll, made := range map[uint32]uint32{0: craftPotion, 16383: craftPotion, 16384: craftFire, 24575: craftFire, 24576: craftEarth, 32767: craftEarth} {
+		out, err := craftPiece(c, bag, rules.Recipes[craftJobRecipeID], []uint8{13}, craftBagEnd, always(roll))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := bagCounts(out.Items), (map[uint8][2]uint32{13: {craftMagicStone, 2}, 14: {made, 1}}); !maps.Equal(got, want) {
+			t.Errorf("roll %d: bag %v, want %v", roll, got, want)
 		}
 	}
 }

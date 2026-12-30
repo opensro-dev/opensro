@@ -471,8 +471,9 @@ func newGameplayPlane(
 	// SRO_NASRUN_UNIQUE_DROPS (port-only, not native, #3456 3b): the Devil's Spirit
 	// token goods on the honor stores (commerce/nasrungoods.go).
 	extraGoods = append(extraGoods, commerce.NasrunGoodsFromEnv()...)
-	// SRO_CRAFTING (port-only, later-native v1.696, #4575): the stone every
-	// recipe needs, at the shops that teach them (commerce/craftgoods.go).
+	// SRO_CRAFTING and SRO_JOB_EQUIPMENT (port-only, later-native v1.696,
+	// #4575): the stone every socket recipe needs, at the shops that teach
+	// them, and the one that dismantles job gear (commerce/craftgoods.go).
 	craftGoods, err := commerce.CraftGoodsFromEnv()
 	if err != nil {
 		return nil, err

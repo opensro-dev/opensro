@@ -3,8 +3,8 @@
 
 craft.go - learning a recipe and crafting one piece
 
-Port-only, later-native (v1.696, #4575), behind SRO_CRAFTING. The later
-client shows the rules it knows: the materials it lets into its slots, the
+Port-only, later-native (v1.696, #4575), behind SRO_CRAFTING and
+SRO_JOB_EQUIPMENT. The later client shows the rules it knows: the materials it lets into its slots, the
 count it derives from them and a text per refusal. How its server spends the
 materials is inferred from those:
 
@@ -109,6 +109,17 @@ func (r *CraftRules) Lesson(npc string, id uint32, level int64, gold uint64, lea
 		return 0, CraftErrGold
 	}
 	return price, nil
+}
+
+/*
+================
+CraftRules.Known
+
+The recipes a player can craft: what they learned and what everyone knows.
+================
+*/
+func (r *CraftRules) Known(learned []uint32) []uint32 {
+	return append(slices.Clone(learned), r.Untaught...)
 }
 
 /*
@@ -219,10 +230,14 @@ func (g CraftGroup) take(held map[uint32]inventory.Item, consume map[uint8]uint3
 ================
 Catalog.craftProducts
 
-Each result row rolls on its own: a sure stone and, more rarely, a second.
+Each result row rolls on its own, a sure stone and, more rarely, a second, or
+one row comes (oneProduct).
 ================
 */
 func (c *Catalog) craftProducts(recipe CraftRecipe, roll Roll) ([]Product, error) {
+	if recipe.OneResult {
+		return c.oneProduct(recipe.Results, roll)
+	}
 	products := make([]Product, 0, len(recipe.Results))
 	for _, result := range recipe.Results {
 		pick, err := draw(roll, craftChanceWhole)
@@ -234,6 +249,31 @@ func (c *Catalog) craftProducts(recipe CraftRecipe, roll Roll) ([]Product, error
 		}
 	}
 	return products, nil
+}
+
+/*
+================
+Catalog.oneProduct
+
+One row, drawn by its share of the whole.
+================
+*/
+func (c *Catalog) oneProduct(results []CraftResult, roll Roll) ([]Product, error) {
+	whole := uint32(0)
+	for _, result := range results {
+		whole += result.Chance
+	}
+	pick, err := draw(roll, whole)
+	if err != nil {
+		return nil, err
+	}
+	for _, result := range results {
+		if pick < result.Chance {
+			return []Product{{Reference: c.Items[result.Codename], Quantity: result.Amount}}, nil
+		}
+		pick -= result.Chance
+	}
+	return nil, fmt.Errorf("alchemy: no result of %d for a draw below %d", len(results), whole)
 }
 
 /*

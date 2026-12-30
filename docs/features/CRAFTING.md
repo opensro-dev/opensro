@@ -27,7 +27,7 @@ v1.150 crafts nothing, so off is native.
 `runtime/ui/hud/craft-windows.ts` draws the later client's three layouts on either interface.
 
 - **An NPC's lessons** (`making_npc_ui4_treeview`): "Learn Recipe" in its talk menu. The price is asked first.
-- **Recipes** (`making_recipe_treeview`): what the character learned. The Features menu opens it, and the Craft row of
+- **Recipes** (`making_recipe_treeview`): what the character knows, a title for each page. The Features menu opens it, and the Craft row of
   the v1.696 menu.
 - **Craft** (`making_item`): with the bag beside it. A material goes in by a drop, a double click or Ctrl+click, and a
   click takes it out. Closing the window stops the batch.
@@ -40,4 +40,4 @@ v1.150 crafts nothing, so off is native.
   together, though a piece takes only one kind.
 - Closing the Craft window stops the batch.
 
-Job equipment, which the later client crafts in the same window, is not part of this (#4575).
+Hunters' and thieves' gear is crafted in the same window, on its own switch: [JOB_EQUIPMENT.md](JOB_EQUIPMENT.md).

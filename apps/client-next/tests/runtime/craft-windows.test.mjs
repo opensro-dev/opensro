@@ -21,6 +21,7 @@ const { drawCraftWindows } = await import( "../../src/engine/runtime/ui/hud/craf
 const { craftMaterialLines, craftPieces, placeCraftItem } = await import(
 	"../../src/engine/foundation/ui/craft-staging.ts"
 );
+const { publishedCraftRecipes } = await import( "../../src/engine/foundation/gameplay/craft-recipes.ts" );
 const { benchDrop, benchPick } = await import( "../../src/engine/foundation/ui/bench-slots.ts" );
 
 const TEACHER = { gid: 77, name: "Yangyun", codename: NPC };
@@ -127,11 +128,49 @@ test("the recipes window folds, scrolls and says when nothing is learned", () =>
 	for ( let i = 0; i < 40; i++ ) wheel( 1 );
 	assert.equal( hud.state( game ).firstRow, total - page, "the last page is the end" );
 	assert.equal( hud.pointer( /** @type {any} */ ({ kind: "scroll", x: 0, y: 0, delta: 1 }), game ), false );
-	hud.press( "craft-fold", game, null );
+	hud.press( "craft-fold:1", game, null );
 	assert.equal( drawn( "Craft recipes", hud, game ).scrollbars.length, 0 );
 
 	const none = craftGame( { craft: { learned: [], batch: null } } );
 	assert.deepEqual( createCraftHud().press( "craft-use", none, null ), { refusal: "UIIT_MSG_MK_ERR_NOTEXITS_RC" } );
+});
+
+test("several pages of recipes start folded, each under its own title", () => {
+	const recipes = [
+		craftRecipe( 1 ),
+		craftRecipe( 2, { tab: 3 } ),
+		craftRecipe( 3, { tab: 8 } ),
+		craftRecipe( 4, { tab: 3 } )
+	];
+	const game = craftGame( { craftRecipes: recipes, craft: { learned: [ 1, 2, 3, 4 ], batch: null } } );
+	const hud = createCraftHud();
+	const listed = () =>
+		drawn( "Craft recipes", hud, game ).controls.map( op => op.id ).filter( id => /^craft-(fold|row):/.test( id ) );
+	assert.deepEqual( listed(), [ "craft-fold:1", "craft-fold:3", "craft-fold:8" ] );
+	hud.press( "craft-fold:3", game, null );
+	assert.deepEqual( listed(), [ "craft-fold:1", "craft-fold:3", "craft-row:2", "craft-row:4", "craft-fold:8" ] );
+	assert.ok( drawn( "Craft recipes", hud, game ).texts.includes( "UIIT_STT_TRADE_HUNTER_WEAPON" ) );
+	hud.press( "craft-fold:3", game, null );
+	assert.equal( listed().length, 3 );
+});
+
+test("a dismantling recipe takes one of many pieces under one caption", () => {
+	const [recipe] = publishedCraftRecipes( [ {
+		...craftRecipe( 1 ),
+		materials: [ { one: true, caption: "ANY_WEAPON", anyOf: [ 71, 72, 73 ] }, {
+			items: [ { refObjId: STONE, name: "Magic Stone", amount: 1 } ]
+		} ]
+	} ] );
+	const inventory = [ bagRow( 13, 72, 1 ), bagRow( 14, STONE, 7 ), bagRow( 15, 73, 1 ) ];
+	assert.deepEqual( craftMaterialLines( recipe, inventory, key => key ).map( line => line.text ), [
+		"ANY_WEAPON ( 2 / 1 )",
+		"Magic Stone ( 7 / 1 )"
+	] );
+	const placed = placeCraftItem( recipe, [ { slot: 14, refObjId: STONE } ], inventory[0] ).placed;
+	assert.equal( craftPieces( recipe, placed, inventory ), 1 );
+	assert.equal( placeCraftItem( recipe, placed, inventory[2] ).refusal, "UIIT_MSG_MK_ERR_CANT_ON_SLOT" );
+	const nameless = [ { ...craftRecipe( 1 ), materials: [ { one: true, anyOf: [ 71 ] } ] } ];
+	assert.throws( () => publishedCraftRecipes( nameless ), /Invalid craft recipe/ );
 });
 
 test("the craft window takes one element and every other material once", () => {
