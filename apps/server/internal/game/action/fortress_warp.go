@@ -24,6 +24,7 @@ const (
 	mapTop       = 11
 	mapRight     = 12
 	mapBottom    = 13
+	mapOffsets   = 14
 	mapWorld     = 18
 )
 
@@ -38,7 +39,9 @@ type siegeMap struct {
 readSiegeMaps
 
 Map pages may cover the same region as their parent. Only the dedicated
-outdoor fortress pages select a different population.
+outdoor fortress pages select a different population. An edge that lies
+some pixels into a sector (columns 14-17, in the edges' order) covers that
+sector too: the Hotan stone stands in such a row.
 ================
 */
 func readSiegeMaps(dir string) []siegeMap {
@@ -57,16 +60,42 @@ func readSiegeMaps(dir string) []siegeMap {
 		if !ok {
 			continue
 		}
-		l, e1 := strconv.Atoi(row[mapLeft])
-		t, e2 := strconv.Atoi(row[mapTop])
-		r, e3 := strconv.Atoi(row[mapRight])
-		b, e4 := strconv.Atoi(row[mapBottom])
-		if e1 != nil || e2 != nil || e3 != nil || e4 != nil || l >= r || b >= t {
-			continue
+		if edges, ok := siegeMapEdges(row); ok {
+			edges.world, edges.fortress = w.ID, w.Strings[0]
+			maps = append(maps, edges)
 		}
-		maps = append(maps, siegeMap{l, t, r, b, w.ID, w.Strings[0]})
 	}
 	return maps
+}
+
+/*
+================
+siegeMapEdges
+
+The sectors a page's row covers, wholly or in part. right and top name
+the first sector behind the page.
+================
+*/
+func siegeMapEdges(row []string) (siegeMap, bool) {
+	var edges siegeMap
+	for _, edge := range []struct {
+		sector *int
+		column int
+		// outward is the offset's sign for an edge that reaches into the
+		// next sector.
+		outward int
+	}{{&edges.left, mapLeft, -1}, {&edges.top, mapTop, 1}, {&edges.right, mapRight, 1}, {&edges.bottom, mapBottom, -1}} {
+		sector, sectorErr := strconv.Atoi(row[edge.column])
+		offset, offsetErr := strconv.Atoi(row[edge.column-mapLeft+mapOffsets])
+		if sectorErr != nil || offsetErr != nil {
+			return siegeMap{}, false
+		}
+		*edge.sector = sector
+		if offset*edge.outward > 0 {
+			*edge.sector += edge.outward
+		}
+	}
+	return edges, edges.left < edges.right && edges.bottom < edges.top
 }
 
 /*

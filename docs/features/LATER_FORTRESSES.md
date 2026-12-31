@@ -78,7 +78,9 @@ now uses too. Each import stages:
 - the fortress's gates with their buildings and links: the field gates that lead in, the fortress gates
   behind them, and the charge, glory and revival gates. The names ship with v1.150. A field gate stands on
   v1.150's own land, which v1.188 reshaped near Hotan, so the import moves it by the difference of the two
-  grounds; as authored, one gate would hang 32 units in the air;
+  grounds; as authored, one gate would hang 32 units in the air. The building at a field gate is a map
+  placement of the later client (`fort_gate.bsr`, Jangan's own), which v1.150's map lacks: the import adds
+  it to the region's `.o2` and navmesh, moved by the same rule (`later_field_gates.py`);
 - the upgrade levels of its gates and stone (levels 2 to 4) with their `siegestructupgradedata` rows;
 - the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.

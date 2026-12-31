@@ -206,7 +206,8 @@ class InterruptedRunTest(unittest.TestCase):
 		spec = dataclasses.replace(hotan.SPEC, staff_codes=("NPC_KT_FORTRESS_OFFICIAL",))
 		own, staff = ["1", "100", "1.0", "2.0", "3.0"], ["22456", "24199", "154.38", "151.53", "811.03998"]
 		source = {"later": {"NPC_KT_FORTRESS_OFFICIAL": ["1", "9001"]}, "laterNpcpos": [["9001"] + staff[1:]],
-			"zones": [], "needed": [], "fortressRow": ["1", "3"], "regions": set(), "gates": {}, "pageRows": []}
+			"zones": [], "needed": [], "fortressRow": ["1", "3"], "regions": set(), "gates": {}, "fieldGateRegions": [],
+			"pageRows": []}
 		row = ["1", "22456", "NPC_KT_FORTRESS_OFFICIAL"]
 		native = {text("npcpos.txt"): monsters.encode_rows([own])}
 		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant, \

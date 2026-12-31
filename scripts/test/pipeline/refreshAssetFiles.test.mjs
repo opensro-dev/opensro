@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { newFileGroup, publicFiles } from "../../build/assetCommands.mjs";
+import { ownerGroups } from "../../build/shared/ownedPackRefresh.mjs";
 
 /*
 ================
@@ -68,4 +69,14 @@ test("a new image takes its image group, a new model its dedicated group or game
 	assert.equal( newFileGroup( "/assets/npc/cos/P_Fox.glb", dedicated ), "mission-cos-models" );
 	assert.equal( newFileGroup( "/assets/npc/cos/p_fox.vat.bin" ), "game-models" );
 	assert.equal( newFileGroup( "/assets/data/new.json" ), undefined );
+});
+
+test("a JSON the packs hold compressed is found by its source's name", () => {
+	const owners = ownerGroups( [
+		{ path: "/assets/data/teleportData.json.gz", group: "game-data" },
+		{ path: "/assets/images/a.png", group: "game-images" }
+	] );
+	assert.equal( owners.get( "/assets/data/teleportdata.json" ), "game-data" );
+	assert.equal( owners.get( "/assets/data/teleportdata.json.gz" ), "game-data" );
+	assert.equal( owners.get( "/assets/images/a.png" ), "game-images" );
 });
