@@ -141,6 +141,16 @@ test("the document's current entry carries the recent download attempts (#4580)"
 	assert.equal( doc.samples[0].requests, undefined );
 });
 
+test("a download attempt's start is told on the document's own clock", () => {
+	const { host, history } = harness();
+	const attempt = { path: "/assets/packs/a.bin", firstByteMs: 40, durationMs: 900, bytes: 12, outcome: "ok" };
+	// The worker stamps epoch milliseconds: 7 s into this page's own clock.
+	const requests = [ { ...attempt, startedAtMs: performance.timeOrigin + 7000 }, attempt ];
+	host.snapshot = { phase: "running", error: null, available: 8, jobs: [], store: null, requests };
+	const doc = history.document( 5000, 9000 );
+	assert.deepEqual( doc.current.requests, [ { t: 2, ...attempt }, attempt ] );
+});
+
 test("each sample carries the persistent store's counters", () => {
 	const { host, history } = harness();
 	const store = {
