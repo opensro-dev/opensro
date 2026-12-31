@@ -44,9 +44,12 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { gunzipSync } from "node:zlib";
 import { GZIP_SUFFIX } from "../../build/shared/compressionUtils.mjs";
 import { publishedFile } from "../../build/world/io.mjs";
+import { NAVMESH_HEIGHT_AXIS_VERTICES } from "../../build/world/navmesh/parseNavmesh.mjs";
 import { writeStateFile } from "../../build/shared/stateFile.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
 
+// A region's 97x97 height grid of 32-bit floats.
+const HEIGHT_GRID_BYTES = NAVMESH_HEIGHT_AXIS_VERTICES * NAVMESH_HEIGHT_AXIS_VERTICES * Float32Array.BYTES_PER_ELEMENT;
 const CACHE_FORMAT = "sro-outdoor-payload-verdicts";
 // Beside the generated tree whose payloads it vouches for (generatedRoot.mjs).
 const CACHE_PATH = buildStatePath( "outdoorPayloadVerdicts.json" );
@@ -443,6 +446,12 @@ function validateRegionBundle( data, task, bundle, lookups ) {
 	assert.equal( bundle.terrainTextures.sectors, undefined );
 	assert.equal( bundle.terrainTextures.blocks.length, bundle.terrainTextures.blockCount );
 	assert.equal( bundle.navmesh.regions.length, 1 );
+	// The heights travel once: in the navmesh grid, or in every block where
+	// the two differ (terrainHeights.mjs).
+	const grid = bundle.navmesh.regions[0].heightMap;
+	const owned = bundle.terrain.blocks.filter( ( block ) => block.heights ).length;
+	assert.ok( owned === 0 || owned === bundle.terrain.blocks.length, `${task.id} mixes its height sources` );
+	assert.equal( Buffer.from( grid, "base64" ).length, HEIGHT_GRID_BYTES );
 	assert.equal( bundle.navmesh.regions[0].regionId & 0xffff, expectedRegionId );
 	assert.equal( bundle.objects.sectors.length, 1 );
 	assert.equal(

@@ -139,6 +139,7 @@ export default {
 		"scripts/test/assets/textCompletions.test.mjs",
 		"scripts/test/assets/memberCompression.test.mjs",
 		"scripts/test/assets/servedSize.test.mjs",
+		"scripts/test/world/terrainHeights.test.mjs",
 		"scripts/test/assets/downloadWatch.test.mjs",
 		"scripts/test/assets/minimapTextureParity.test.mjs",
 		"scripts/test/assets/nativeImagePixels.test.mjs",

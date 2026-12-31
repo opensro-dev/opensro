@@ -37,8 +37,10 @@ History:
      every "<Archive>_extracted/<path>.png" from a client archive is now
      "<path>.texture"; images the build draws (portraits, stitched pages,
      masks, crests, pet icons, the cursor) stay PNG (#5301, #5302)
+  7  an outdoor region's terrain blocks leave out their heights where the
+     region's navmesh height grid holds the same values (#6782)
 
 ===========================================================================
 */
 
-export const ASSET_SCHEMA = 6;
+export const ASSET_SCHEMA = 7;
