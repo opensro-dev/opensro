@@ -63,6 +63,9 @@ export interface MacroVigor {
 
 // 00692ba0 / 006918a0 seed every row's re-arm with 0x1f4.
 export const MACRO_POTION_REARM_MS = 500;
+// Port-only: in the battle state the server refuses nearly every summon
+// (0x78), so the pet summon row asks this seldom until the fight is over.
+const MACRO_SUMMON_BATTLE_REARM_MS = 5000;
 
 // Port-only Vigor row: the six Vigor items the published catalogue carries
 // (grains and every potion size). They share type 0x18ec with unrelated
@@ -474,8 +477,8 @@ export function macroPotionWants(
 		if ( !pet.present || pet.dead || pet.hp <= 0 || !(pet.maxHp > 0) ) return false;
 		if ( row === MACRO_ROW_PET_CURE ) return (pet.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 		if ( row === MACRO_ROW_PET_HP ) {
-			if ( (pet.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
-			return pet.hp < pet.maxHp && pet.maxHp * (threshold * PERCENT_SCALE) >= pet.hp;
+			return (pet.abnormal & HP_BLOCKING_ABNORMAL) === 0 &&
+				pet.hp < pet.maxHp && pet.maxHp * (threshold * PERCENT_SCALE) >= pet.hp;
 		}
 		// 00691e20: satiety[+0x34] <= floor(max * pct * 0.01) via 00fc5590.
 		return pet.satiety <= PET_SATIETY_MAX * (threshold * PERCENT_SCALE);
@@ -565,12 +568,35 @@ export function rearmMacroPotion( queue: MacroPotionQueue, now: number ): MacroP
 /*
 ================
 macroPotionFired
+
+A growth pet may be summoned in battle on some worlds, which the client
+cannot tell, so a fight slows the summon row down and never stops it.
 ================
 */
-export function macroPotionFired( queue: MacroPotionQueue, row: MacroPotionRow, now: number ): MacroPotionQueue {
+export function macroPotionFired(
+	queue: MacroPotionQueue,
+	row: MacroPotionRow,
+	now: number,
+	inBattle = false
+): MacroPotionQueue {
+	const rearm = inBattle && row === MACRO_ROW_PET_SUMMON ? MACRO_SUMMON_BATTLE_REARM_MS : MACRO_POTION_REARM_MS;
 	return {
 		ready: queue.ready.filter( r => r !== row ),
-		waiting: [ ...queue.waiting, { row, readyAt: now + MACRO_POTION_REARM_MS } ]
+		waiting: [ ...queue.waiting, { row, readyAt: now + rearm } ]
+	};
+}
+
+/*
+================
+macroPotionBattleOver
+
+The summon row's long wait ends with the fight.
+================
+*/
+export function macroPotionBattleOver( queue: MacroPotionQueue, now: number ): MacroPotionQueue {
+	return {
+		ready: queue.ready,
+		waiting: queue.waiting.map( entry => entry.row === MACRO_ROW_PET_SUMMON ? { ...entry, readyAt: now } : entry )
 	};
 }
 
