@@ -22,7 +22,9 @@ const DEADLINE_MS = 2000;
 // The inventory scan's keys() is background bookkeeping with its own deadline.
 const SCAN_MS = 30000;
 const NATIVE_LIMIT = 8;
-const QUEUE_LIMIT = 64;
+const QUEUE_LIMIT = 1024;
+// The files Jangan's walkable ground reads together (3x3 sectors around 0x61A8).
+const CITY_GROUND_FILES = 134;
 
 /*
 ================
@@ -252,6 +254,33 @@ test("a shared slow open and healthy burst produce every cache hit", async t => 
 	assert.equal( peak, NATIVE_LIMIT );
 	assert.equal( store.stats().hits, reads.length );
 	assert.equal( store.stats().errors, 0 );
+});
+
+for ( const opened of [ false, true ] ) {
+	test(`a city's ground is read from the store in one burst, ${opened ? "store open" : "store closed"}`, async t => {
+		const { rows } = backend( t );
+		const store = createPersistentAssets();
+		if ( opened ) await store.read( ORIGIN, "earlier", BYTES.length );
+		const missed = store.stats().misses;
+		const reads = Array.from( { length: CITY_GROUND_FILES }, ( _, i ) => {
+			rows.set( key( String( i ) ), BYTES );
+			return store.read( ORIGIN, String( i ), BYTES.length );
+		} );
+		const turnedAway = (await Promise.all( reads )).filter( bytes => bytes === null );
+		assert.equal( turnedAway.length, 0, "stored files were answered as absent" );
+		assert.equal( store.stats().hits, CITY_GROUND_FILES );
+		assert.equal( store.stats().misses, missed );
+		assert.equal( store.stats().errors, 0 );
+	});
+}
+
+test("a city's ground downloaded in one burst is stored whole", async t => {
+	const { rows } = backend( t );
+	const store = createPersistentAssets( () => CITY_GROUND_FILES * BYTES.length );
+	for ( let i = 0; i < CITY_GROUND_FILES; i++ ) void store.enqueue( ORIGIN, String( i ), BYTES );
+	await store.flush();
+	assert.equal( store.stats().skipped, 0 );
+	assert.equal( rows.size, CITY_GROUND_FILES );
 });
 
 test("FIFO admission removes cancelled waiters before starting their backend work", async t => {

@@ -657,7 +657,7 @@ test("bounded publication drops optional writes under pressure and refreshes LRU
 	assert.equal( await owner.read( "http://localhost", "b", 3 ), null );
 	assert.ok( await owner.read( "http://localhost", "a", 3 ) );
 	assert.equal( estimates, 1 );
-	for ( let i = 0; i < 70; i++ ) owner.enqueue( "http://localhost", "queued-" + i, Uint8Array.of( 1 ) );
+	for ( let i = 0; i < 1030; i++ ) owner.enqueue( "http://localhost", "queued-" + i, Uint8Array.of( 1 ) );
 	assert.ok( owner.stats().skipped >= 6 );
 	await owner.flush();
 	assert.equal( owner.stats().queuedBytes, 0 );
