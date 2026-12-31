@@ -76,6 +76,10 @@ const UPGRADE_COLUMN_CODENAME = 1;
 const UPGRADE_COLUMN_FIRST_TARGET = 3;
 const UPGRADE_NONE = "xxx";
 
+// The turn a zone name carries when the wall meshes name it themselves
+// ("STRUCTURE_POS_JA_DEFENSIVE_01_R0").
+const ZONE_TURN_SUFFIX = /_R\d*$/;
+
 /*
 ================
 integer
@@ -120,6 +124,25 @@ export function fortressMapPages( rows ) {
 
 /*
 ================
+placementsByZone
+
+The placements by zone codename, upper case. A name with a turn suffix
+stands under the name without it too, unless a row carries that name
+already. The GameWorld reads the names the same way
+(simulation/named_event_zone.go).
+================
+*/
+function placementsByZone( placements ) {
+	const byName = new Map( placements.map( row => [ row.name.toUpperCase(), row ] ) );
+	for ( const [name, row] of [ ...byName ] ) {
+		const zone = name.replace( ZONE_TURN_SUFFIX, "" );
+		if ( !byName.has( zone ) ) byName.set( zone, row );
+	}
+	return byName;
+}
+
+/*
+================
 fortressMapZones
 
 The structure zones of every page's world that the client world places:
@@ -128,7 +151,7 @@ default structure and the placement's region and position.
 ================
 */
 export function fortressMapZones( rows, placements, worlds ) {
-	const byName = new Map( placements.map( row => [ row.name.toUpperCase(), row ] ) );
+	const byName = placementsByZone( placements );
 	const zones = [];
 	for ( const cols of rows ) {
 		if ( cols[0]?.trim() !== "1" || cols.length <= ZONE_COLUMN_WORLD ) continue;

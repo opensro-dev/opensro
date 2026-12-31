@@ -83,6 +83,27 @@ test("zones are the page worlds' rows the client world places, by id", () => {
 	] );
 });
 
+test("a zone the wall meshes name themselves is placed under its own name", () => {
+	const zone = (
+		id,
+		code
+	) => [ "1", String( id ), code, "DEFENSIVE_POSITION", "1", "0", "0", "0", "0", "DEFAULT", "INS_FORT_JA" ];
+	const zones = fortressMapZones(
+		[ zone( 91, "POS_01" ), zone( 92, "POS_02" ) ],
+		[
+			{ name: "POS_01_R0", regionId: 0x4547, x: 380, y: 102, z: 93 },
+			{ name: "POS_02_R90", regionId: 0x4547, x: 1, y: 0, z: 0 },
+			{ name: "POS_02", regionId: 0x4547, x: 2, y: 0, z: 0 }
+		],
+		new Set( [ "INS_FORT_JA" ] )
+	);
+	assert.deepEqual( zones.map( row => [ row.id, row.codeName, row.x ] ), [ [ 91, "POS_01", 380 ], [
+		92,
+		"POS_02",
+		2
+	] ] );
+});
+
 test("structures carry their fields and upgrade targets until the first xxx", () => {
 	const structures = fortressStructures(
 		[
