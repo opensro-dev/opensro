@@ -222,7 +222,8 @@ export function createEntities(
 	const motion = createEntityMotion( surface, clip );
 	const itemRefs = new Map<number, number>(), itemNames = new Map<number, string>();
 	// Item codenames by ref: the Sun drop marker's admission derives the
-	// seal from the name (ground-item's sunSealDrop), as /LOADMONSTER does.
+	// seal from the name (ground-item's sunSealDrop), as /LOADMONSTER does,
+	// and the junk row tells its drops by it (junkDrop).
 	const itemCodenames = new Map<number, string>();
 	// /LOADMONSTER resolves a typed codename here, as the native client reads
 	// its own character data (GlobalDataManager_GetItemRecordByCodeName).
@@ -1068,6 +1069,7 @@ export function createEntities(
 			for ( const row of rows ) {
 				itemRefs.set( row.refObjId, row.typeFlags );
 				itemNames.set( row.refObjId, row.name );
+				if ( row.codename ) itemCodenames.set( row.refObjId, row.codename );
 			}
 		},
 		/*
@@ -1082,6 +1084,7 @@ export function createEntities(
 			refs.clear();
 			itemRefs.clear();
 			itemNames.clear();
+			itemCodenames.clear();
 			local = null;
 			localSkills = [];
 			localAvatars = [];
@@ -1106,6 +1109,7 @@ export function createEntities(
 			refs.clear();
 			itemRefs.clear();
 			itemNames.clear();
+			itemCodenames.clear();
 			local = null;
 			localSkills = [];
 			localAvatars = [];
@@ -1150,6 +1154,7 @@ export function createEntities(
 				refs.clear();
 				itemRefs.clear();
 				itemNames.clear();
+				itemCodenames.clear();
 				monsterCodenames.clear();
 				monsterCodenameByRef.clear();
 				for ( const row of b.refObjSnapshot ) {

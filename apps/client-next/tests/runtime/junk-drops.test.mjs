@@ -27,7 +27,7 @@ const { createEntities } = await import(
 );
 
 const REGION = 0x6b4f;
-const POTION_REF = 5, ELIXIR_REF = 6;
+const POTION_REF = 5, ELIXIR_REF = 6, LATER_REF = 7;
 const POTION_TYPE = 0x8ec, ELIXIR_TYPE = 0x0d6c;
 const SINGLE_SPAWN = 0x30d7, LOCAL_GID = 0x32a6, ACTION_REQUEST = 0x72cd;
 
@@ -143,6 +143,25 @@ test("the flip reaches the screen as one state event per junk drop", () => {
 		event.kind === "state" ? [ [ event.entity.gid, event.entity.groundItem?.hidden ] ] : []
 	);
 	assert.deepEqual( flips, [ [ 1, true ] ] );
+	entities.dispose();
+});
+
+test("a drop named by a later reference is junk too, and a new catalogue forgets the name", () => {
+	const entities = createEntities();
+	const ref = { refObjId: LATER_REF, typeFlags: POTION_TYPE, name: "Potion" };
+	const drop = () => {
+		entities.receive( { opcode: SINGLE_SPAWN, payload: dropRow( LATER_REF, 1 ) }, 100 );
+		return defined( defined( entities.groundItems()[0] ).groundItem ).hidden === true;
+	};
+	entities.bootstrap( worldBootstrap() );
+	entities.hideJunkDrops( true );
+	entities.references( [ { ...ref, codename: "ITEM_ETC_HP_POTION_04" } ] );
+	assert.equal( drop(), true );
+	entities.bootstrap( { ...worldBootstrap(), refObjSnapshot: null } );
+	assert.equal( drop(), true, "a held catalogue keeps it" );
+	entities.bootstrap( worldBootstrap() );
+	entities.references( [ ref ] );
+	assert.equal( drop(), false, "the new catalogue never named it" );
 	entities.dispose();
 });
 
