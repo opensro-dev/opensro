@@ -19,6 +19,9 @@ reads them (gpuFacts in renderer/device/device.ts); this is only their shape.
 // report's archive builds its allowlist pattern from the same source.
 export const GPU_TOKEN_PATTERN = "^[a-z0-9][a-z0-9-]{0,31}$";
 
+// How a lost device's error names a graphics chip that stopped answering.
+const DEVICE_HUNG = "DXGI_ERROR_DEVICE_HUNG";
+
 /*
 ================
 reportedGpuFeatures
@@ -91,6 +94,23 @@ indirect draws at all; its culls choose on the CPU instead.
 */
 export function adapterHangsOnIndirectDraws( facts: GpuFacts ): boolean {
 	return facts.vendor === "intel" && facts.architecture === "gen-12lp";
+}
+
+/*
+================
+avoidsIndirectDraws
+
+Whether the device after a lost one draws without indirect draws: the lost
+one did (drewDirectly), its adapter is known to hang on them, or its chip
+hung. The adapter's name alone is not enough. Of one laptop's 41 hangs on
+2026-12-29 and 30 (qualcomm, adreno-7xx), 36 came from devices whose
+adapter gave no name, some within two minutes of a named one; a gate by
+name would let such a replacement draw indirectly again.
+================
+*/
+export function avoidsIndirectDraws( drewDirectly: boolean, facts: GpuFacts | null, error: string | null ): boolean {
+	return drewDirectly || (facts !== null && adapterHangsOnIndirectDraws( facts )) ||
+		(error?.includes( DEVICE_HUNG ) ?? false);
 }
 
 /*
