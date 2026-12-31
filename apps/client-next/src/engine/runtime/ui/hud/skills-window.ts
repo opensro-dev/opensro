@@ -41,6 +41,8 @@ const TAKE_SKILL_ART = nativeImage( RECYCLE_ART + "rec_set_button.ddj" );
 // 58DEE0 resizes control 5 (the outer skill frame), not control 10 (the board).
 const SKILL_FRAME = 5;
 const RESTORATION_FRAME_HEIGHT = 305;
+// Between the potion's icon and the right edge its count keeps.
+const POTION_NAME = [ 51, 315, 94, 13 ] as const;
 const BOARD_LEFT = 6;
 const BOARD_TOP = 29;
 const TAB = [ 4, -23, 60, 24 ] as const;
@@ -517,14 +519,17 @@ function drawBoard( page: Page, { mastery, scroll }: SkillsPick, ox: number, oy:
 ================
 drawPotion
 
-The potion a restoration spends, and how many are left.
+The potion a restoration spends, and how many are left. Port-only: the name's
+box is widened to its icon and the name wraps there; on one line "Skill
+Restoration Potion" ran over the icon.
 ================
 */
 function drawPotion( { frame, draw, view }: Page, page: AuthoredLayout, quote: Quote, ox: number, oy: number ) {
 	const { potion, quantity } = quote, icon = view.iconPath( potion?.icon ), at = { ox, oy };
 	if ( icon ) draw.image( frame, { r: authoredRect( page.GDR_SKILL_ICON_QSP_ALL_POTION!, ox, oy ), path: icon } );
 	const count = `${quantity} ${frame.copy( "UIIT_STT_UNIT" )}`;
-	draw.authoredText( frame, { ...at, node: page.GDR_SKILL_TEXT_QSP_ITEM_NAME!, value: potion?.name ?? "" } );
+	const authored = page.GDR_SKILL_TEXT_QSP_ITEM_NAME!, node = { ...authored, rect: POTION_NAME };
+	draw.authoredText( frame, { ...at, node, value: potion?.name ?? "", label: true } );
 	draw.authoredText( frame, { ...at, node: page.GDR_SKILL_TEXT_QSP_ITEM_NUM!, value: count } );
 }
 

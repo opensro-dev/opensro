@@ -153,14 +153,18 @@ export function fitLines(
 
 // Shipped words that no face fits in their place, in fewer words.
 const SHORT_CAPTIONS: Readonly<Record<string, string>> = {
+	"Amount Posessed": "Your gold",
 	"Block Registration": "Block",
 	"Check Completion": "Confirm",
 	"Compensation": "Reward",
 	"Extend storage": "Extend",
 	"Graduates": "Alumni",
 	"Position allocating": "Positions",
+	"Recommend": "Vote",
+	"Required Amount": "Cost",
 	"Silk Charge History": "Silk history",
-	"Type the name of the guild on which you want to proclaim war.": "Name the guild you want to declare war on."
+	"Type the name of the guild on which you want to proclaim war.": "Name the guild you want to declare war on.",
+	"Vote Results": "Votes"
 };
 
 /*

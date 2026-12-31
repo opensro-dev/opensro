@@ -33,7 +33,7 @@ const PLATE_RIM = 2;
 const TAB_RUN_OVERHANG = 2;
 // A tab's art bends in at its upper corners, so a caption keeps this far
 // inside each side of the plate.
-const TAB_FIT_MARGIN = 5;
+const TAB_FIT_MARGIN = 6;
 
 /*
 ================
