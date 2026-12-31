@@ -207,7 +207,7 @@ export function createCharacterSelection( limit: number, effects?: () => readonl
 			let count = 0, changed = false;
 			for ( let i = 0; i < entities.length; i++ ) {
 				const entity = entities[i]!;
-				if ( admit && !admit( entity ) ) continue;
+				if ( entity.groundItem?.hidden || (admit && !admit( entity )) ) continue;
 				let priority = entity.gid === localGid ? 0 : entity.gid === mountedOn ? 1 : 2;
 				if ( charactersFirst && priority === 2 ) {
 					priority = entity.groundItem && entity.refObjId !== 9272 ? 4 : 3;

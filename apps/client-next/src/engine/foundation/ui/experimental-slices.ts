@@ -106,6 +106,8 @@ export interface ExperimentalGameplay {
 	// Port-only (#4740): predict a server-queued cast; off (or unset) is native.
 	readonly predictedQueuedCast?: boolean;
 	readonly sunDropMarker?: boolean;
+	// Port-only, custom: junk drops stay unseen; off (or unset) is native.
+	readonly hideJunkDrops?: boolean;
 	readonly christmasCarols?: boolean;
 	// Port-only, custom: the 0.8 s Magic Pang roll; off (or unset) is native.
 	readonly quickMagicPang?: boolean;
@@ -163,6 +165,7 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		smallestAmmoStack: options.smallestAmmoStack,
 		predictedQueuedCast: options.predictedQueuedCast,
 		sunDropMarker: options.sunDropMarker,
+		hideJunkDrops: options.hideJunkDrops,
 		christmasCarols: options.christmasCarols,
 		quickMagicPang: options.quickMagicPang,
 		sroMacro: options.sroMacro,

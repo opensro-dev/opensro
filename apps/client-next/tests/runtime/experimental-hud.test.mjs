@@ -277,7 +277,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 109: Trade tax card joined Interface > Items and mall.
 	// 110: Lower input delay joined Graphics > Image.
 	// 111: Movement speed joined Map > Map and minimap.
-	assert.equal( keys.length, 111 );
+	// 112: Hide junk drops joined Map > Ground.
+	assert.equal( keys.length, 112 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

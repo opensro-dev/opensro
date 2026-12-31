@@ -213,13 +213,15 @@ export function isDropInAppear( appear: number | undefined ): boolean {
 }
 
 // 86E0D0: the pickup shortcut scans unclaimed items within a strict 50-unit 3D range.
+// Port-only: one the junk row hides is not on this player's ground.
 export function nearestGroundItem(
 	entities: readonly EntityState[],
 	origin: import("@/engine/contracts/gameplay").Pose
 ): number {
 	let best = 50, gid = 0;
 	for ( const entity of entities ) {
-		if ( !entity.groundItem || entity.groundItem.claimantGid || !entity.gid ) continue;
+		const item = entity.groundItem;
+		if ( !item || item.claimantGid || item.hidden || !entity.gid ) continue;
 		const distance = groundItemDistance( entity, origin );
 		if ( distance < best ) {
 			best = distance;
@@ -254,4 +256,20 @@ ground spawn carries no fields, so the name is the derivation here.
 export function sunSealDrop( codename: string ): boolean {
 	const match = /_(\d+)_(?:[A-Z]+_)?([ABC])_RARE$/.exec( codename );
 	return match !== null && Number( match[1] ) >= 9 && match[2] === "C";
+}
+
+/*
+================
+junkDrop
+
+Port-only, custom: whether an item codename is an ordinary potion or pill,
+an arrow or bolt, an alchemy material or the plain return scroll. Gold, gear,
+elixirs, stones, tablets and everything not named here is not junk. By name,
+because the type words of these classes also hold quest items and paid
+potion bags.
+================
+*/
+export function junkDrop( codename: string ): boolean {
+	return /^ITEM_ETC_(?:(?:HP|MP|ALL)_POTION|CURE_(?:ALL|RANDOM))_\d+$/.test( codename ) ||
+		/^ITEM_ETC_(?:AMMO_(?:ARROW|BOLT)_01|ARCHEMY_MATERIAL_\w+|SCROLL_RETURN_01)$/.test( codename );
 }

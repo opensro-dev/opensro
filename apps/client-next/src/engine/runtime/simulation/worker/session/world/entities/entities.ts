@@ -35,7 +35,7 @@ import { referenceGroundRing } from "@/engine/foundation/gameplay/entity-ground-
 import { referenceNameEmblem } from "@/engine/foundation/gameplay/entity-name-emblem";
 import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spawn";
 import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
-import { decodeGroundItem, isDropInAppear, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
+import { decodeGroundItem, isDropInAppear, junkDrop, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
 import { fortressStructureState } from "@/engine/foundation/gameplay/fortress";
 import { eventZoneState, gateZoneChange } from "@/engine/foundation/gameplay/god-trigger-notices";
 import {
@@ -222,7 +222,8 @@ export function createEntities(
 	const motion = createEntityMotion( surface, clip );
 	const itemRefs = new Map<number, number>(), itemNames = new Map<number, string>();
 	// Item codenames by ref: the Sun drop marker's admission derives the
-	// seal from the name (ground-item's sunSealDrop), as /LOADMONSTER does.
+	// seal from the name (ground-item's sunSealDrop), as /LOADMONSTER does,
+	// and the junk row tells its drops by it (junkDrop).
 	const itemCodenames = new Map<number, string>();
 	// /LOADMONSTER resolves a typed codename here, as the native client reads
 	// its own character data (GlobalDataManager_GetItemRecordByCodeName).
@@ -237,7 +238,7 @@ export function createEntities(
 	let lastTargetedCosRef = 0;
 	// Port-only (#1640): the Experimental Sun drop marker's admission state:
 	// the row's byte and the local player's gid (its drops are the marked).
-	let sunMarkerOn = false, ownGid = 0;
+	let sunMarkerOn = false, junkHidden = false, ownGid = 0;
 	const entities = new Map<number, EntityState>(),
 		refs = new Map<number, {
 			teleport?: EntityState["teleport"];
@@ -624,33 +625,36 @@ export function createEntities(
 	}
 	/*
 	================
-	withSunMarker
+	withDropStamps
 
-	Port-only (#1640): stamp the drops the Experimental marker admits -
-	the local player's own degree-9+ Seal of Sun, while the row is on.
-	Recomputed at every apply, so an ownership expiry (0x31e2) unmarks.
+	Port-only: stamp what the Experimental rows say about a drop. The marker
+	(#1640) admits the local player's own degree-9+ Seal of Sun, the junk row
+	hides the plain ones whoever they belong to. Recomputed at every apply,
+	so an ownership expiry (0x31e2) unmarks.
 	================
 	*/
-	function withSunMarker( entity: EntityState ): EntityState {
-		if ( !entity.groundItem ) return entity;
-		const marked = sunMarkerOn && ownGid !== 0 && entity.groundItem.ownerJid === ownGid &&
-			sunSealDrop( itemCodenames.get( entity.refObjId ) ?? "" );
+	function withDropStamps( entity: EntityState ): EntityState {
+		const drop = entity.groundItem;
+		if ( !drop ) return entity;
+		const codename = itemCodenames.get( entity.refObjId ) ?? "";
+		const marked = sunMarkerOn && ownGid !== 0 && drop.ownerJid === ownGid && sunSealDrop( codename );
 		const sunMarker = marked ? true : undefined;
-		return sunMarker === entity.groundItem.sunMarker ?
+		const hidden = junkHidden && junkDrop( codename ) ? true : undefined;
+		return sunMarker === drop.sunMarker && hidden === drop.hidden ?
 			entity :
-			Object.freeze( { ...entity, groundItem: { ...entity.groundItem, sunMarker } } );
+			Object.freeze( { ...entity, groundItem: { ...drop, sunMarker, hidden } } );
 	}
 	/*
 	================
-	restampSunMarkers
+	restampDrops
 
-	The row flipped or the local player arrived: re-admit every drop on
-	the ground through apply, which recomputes the stamp.
+	A row flipped or the local player arrived: re-admit every drop on
+	the ground through apply, which recomputes the stamps.
 	================
 	*/
-	function restampSunMarkers() {
+	function restampDrops() {
 		for ( const entity of entities.values() ) {
-			if ( entity.groundItem && withSunMarker( entity ) !== entity ) {
+			if ( entity.groundItem && withDropStamps( entity ) !== entity ) {
 				apply( { kind: "state", entity } );
 			}
 		}
@@ -726,10 +730,10 @@ export function createEntities(
 			if ( c && refresh ) event = { ...event, entity: { ...e, nameColor: refreshNameColor( e, c ) } };
 			// groundedSpawn stamps only the kinds it grounds; stamp the rest
 			// here so every dungeon spawn carries its room.
-			event = { ...event, entity: withSunMarker( withBlock( event.entity ) ) };
+			event = { ...event, entity: withDropStamps( withBlock( event.entity ) ) };
 			if ( event.entity.kind === "local-player" && ownGid !== event.entity.gid ) {
 				ownGid = event.entity.gid;
-				restampSunMarkers();
+				restampDrops();
 			}
 			// CIGIDObject_RegisterGid (852CA0) only debug-asserts a gid it
 			// already holds, then g_sHashGID keeps the newer object: a second
@@ -743,7 +747,7 @@ export function createEntities(
 			entities.set( event.entity.gid, event.entity );
 			motion.spawn( event.entity, receivedAt );
 		} else if ( event.kind === "state" ) {
-			event = { ...event, entity: withSunMarker( withBlock( event.entity ) ) };
+			event = { ...event, entity: withDropStamps( withBlock( event.entity ) ) };
 			primeWalkingCost(
 				entities.get( event.entity.gid )?.movementPath?.walkingPath,
 				event.entity.movementPath?.walkingPath,
@@ -1065,6 +1069,7 @@ export function createEntities(
 			for ( const row of rows ) {
 				itemRefs.set( row.refObjId, row.typeFlags );
 				itemNames.set( row.refObjId, row.name );
+				if ( row.codename ) itemCodenames.set( row.refObjId, row.codename );
 			}
 		},
 		/*
@@ -1079,6 +1084,7 @@ export function createEntities(
 			refs.clear();
 			itemRefs.clear();
 			itemNames.clear();
+			itemCodenames.clear();
 			local = null;
 			localSkills = [];
 			localAvatars = [];
@@ -1103,6 +1109,7 @@ export function createEntities(
 			refs.clear();
 			itemRefs.clear();
 			itemNames.clear();
+			itemCodenames.clear();
 			local = null;
 			localSkills = [];
 			localAvatars = [];
@@ -1147,6 +1154,7 @@ export function createEntities(
 				refs.clear();
 				itemRefs.clear();
 				itemNames.clear();
+				itemCodenames.clear();
 				monsterCodenames.clear();
 				monsterCodenameByRef.clear();
 				for ( const row of b.refObjSnapshot ) {
@@ -2495,7 +2503,13 @@ export function createEntities(
 		sunDropMarker( enabled: boolean ) {
 			if ( sunMarkerOn === enabled ) return;
 			sunMarkerOn = enabled;
-			restampSunMarkers();
+			restampDrops();
+		},
+		// Port-only, custom: the Experimental junk row, applied the same way.
+		hideJunkDrops( enabled: boolean ) {
+			if ( junkHidden === enabled ) return;
+			junkHidden = enabled;
+			restampDrops();
 		},
 		count: () => entities.size
 	};

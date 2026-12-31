@@ -8,7 +8,7 @@ export function groundItemNameVisible(
 	hovered: boolean,
 	held: boolean
 ): boolean {
-	if ( !entity.groundItem || entity.groundItem.claimantGid ) return false;
+	if ( !entity.groundItem || entity.groundItem.claimantGid || entity.groundItem.hidden ) return false;
 	if ( hovered ) return true;
 	if ( !held || !origin ) return false;
 	return groundItemDistance( entity, origin ) < 300;

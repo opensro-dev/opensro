@@ -157,6 +157,8 @@ export const OFF = Object.freeze( {
 	uniqueSpawnPoints: true,
 	// Off by default (#1640): only the native plate and no ground ring.
 	sunDropMarker: false,
+	// Off by default: every drop on the ground is shown.
+	hideJunkDrops: false,
 	// On by default (owner 2026-12-25): the native roll spins 4 s.
 	quickMagicPang: true,
 	tradeTaxCard: true,

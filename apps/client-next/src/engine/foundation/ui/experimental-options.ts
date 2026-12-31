@@ -410,6 +410,10 @@ export interface ExperimentalOptions {
 	// the top seal reads differently the moment it lands. Other players'
 	// drops are never marked. Off unless turned on.
 	readonly sunDropMarker: boolean;
+	// Port-only, custom: potions, pills, arrows, bolts, alchemy materials and
+	// plain return scrolls on the ground are not shown to this player
+	// (ground-item's junkDrop). Off unless turned on; off is native.
+	readonly hideJunkDrops: boolean;
 	// Port-only, custom: the Magic Pang reels spin 0.8 s, as long as alchemy
 	// prepares, instead of the native 4 s (642170, timer 2). On unless
 	// turned off (the owner's choice, 2026-12-25); off is native.
@@ -647,6 +651,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		movementSpeed: enabled( "movementSpeed" ),
 		uniqueSpawnPoints: record.uniqueSpawnPoints !== false,
 		sunDropMarker: enabled( "sunDropMarker" ),
+		hideJunkDrops: enabled( "hideJunkDrops" ),
 		quickMagicPang: record.quickMagicPang !== false,
 		tradeTaxCard: record.tradeTaxCard !== false,
 		christmasCarols: record.christmasCarols !== false,
