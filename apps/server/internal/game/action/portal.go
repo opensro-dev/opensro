@@ -575,7 +575,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 			w.Sitting = false
 			w.PostureTransitionUntilMs = 0
 		})
-		writeBackWorld(c, state)
+		writeBackTeleport(c, state)
 		if travel.buyBoat {
 			c.World.BoatOwned = true
 		}

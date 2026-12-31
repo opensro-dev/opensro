@@ -713,7 +713,11 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 			w.SpawnSet = true
 			w.MovementSourceSeeded = true
 		})
-		writeBackWorld(c, state)
+		if inPlaceReload {
+			writeBackWorld(c, state)
+		} else {
+			writeBackTeleport(c, state)
+		}
 		rt.notePlacement(c, "return-scroll")
 		c.World.MoveSegment = nil
 		previousCombatPets = rt.setCombatPetWorld(c, arrival.world)

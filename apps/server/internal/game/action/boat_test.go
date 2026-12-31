@@ -176,3 +176,39 @@ func TestHarbourmasterAndOccupiedExpiry(t *testing.T) {
 		t.Fatal("wrong fare")
 	}
 }
+
+func TestBoatVoyageEndsOnTownArrival(t *testing.T) {
+	setVoyage := func(c *enterworld.Character, captain uint32) {
+		c.World.BoatOwned = true
+		c.World.BoatDock = worldSpawnFromMission(simulation.ChinaStartProfile())
+		c.World.BoatCaptain = captain
+		c.World.BoatVoyage = 1234
+		c.World.RebirthPoint = worldSpawnFromMission(simulation.EuropeStartProfile())
+	}
+	check := func(t *testing.T, c *enterworld.Character) {
+		t.Helper()
+		w := c.World
+		if w.BoatDock != nil || w.BoatMooring != nil || w.BoatCaptain != 0 || w.BoatVoyage != 0 || !w.BoatOwned {
+			t.Fatal("town arrival must clear the voyage and retain ownership")
+		}
+	}
+	t.Run("passenger return scroll", func(t *testing.T) {
+		rt, c, clock, _ := returnFixture(t, 5000)
+		setVoyage(c, 42)
+		useReturn(rt, c)
+		if c.World.BoatCaptain != 42 || c.NativeTeleportMode == 0 {
+			t.Fatal("casting must keep the passenger aboard until arrival")
+		}
+		clock.Advance(5 * time.Second)
+		rt.TickHook()(clock.NowMs())
+		rt.processReturnArrivals()
+		check(t, c)
+	})
+	t.Run("captain town rebirth", func(t *testing.T) {
+		c := rebirthTestCharacter(20, 0)
+		setVoyage(c, 0)
+		rt, _ := newTestRuntime(c, testItems())
+		rt.HandleLocalRebirth(testDivision, c, []byte{1})
+		check(t, c)
+	})
+}

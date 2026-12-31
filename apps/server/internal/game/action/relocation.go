@@ -24,6 +24,17 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// A teleport replaces the voyage along with the position. Gate travel can
+// then install a new voyage. Keep ownership and the pre-commit world intact
+// for rollback. In-place reloads and revives still use writeBackWorld.
+func writeBackTeleport(c *enterworld.Character, state simulation.WorldState) {
+	writeBackWorld(c, state)
+	c.World.BoatDock = nil
+	c.World.BoatMooring = nil
+	c.World.BoatCaptain = 0
+	c.World.BoatVoyage = 0
+}
+
 /*
 ================
 relocateCharacter
@@ -64,7 +75,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 			w.SpawnSet = true
 			w.MovementSourceSeeded = true
 		})
-		writeBackWorld(c, state)
+		writeBackTeleport(c, state)
 		rt.notePlacement(c, "relocation")
 		c.World.MoveSegment = nil
 		previousCombatPets = rt.setCombatPetWorld(c, arrival.world)
