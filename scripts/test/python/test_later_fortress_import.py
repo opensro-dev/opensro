@@ -564,6 +564,24 @@ class GatesTest(unittest.TestCase):
 			for name, rows in self.native.items():
 				self.assertEqual(self.rows(variant, name), rows, name)
 
+	def test_a_removal_that_stops_partway_is_finished_by_the_next(self):
+		native = {text(name): monsters.encode_rows(rows) for name, rows in self.native.items()}
+		for writes in range(3):
+			with self.subTest(writes=writes), tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant:
+				staged = self.stage(variant)
+				write, left = variant.write, iter(range(writes))
+
+				def stopping(path, data):
+					if next(left, None) is None:
+						raise KeyboardInterrupt
+					write(path, data)
+
+				with mock.patch.object(variant, "write", stopping), self.assertRaises(KeyboardInterrupt):
+					gates.remove_gates(variant, staged["gates"])
+				gates.remove_gates(variant, staged["gates"])
+				for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt"):
+					self.assertEqual(self.rows(variant, name), self.native[name], name)
+
 	def test_the_ground_is_read_between_a_tiles_corners(self):
 		slope = [column * 10.0 for _row in range(97) for column in range(97)]
 		navmesh = (later_sectors.NVM_SIGNATURE + b"\0\0" + later_sectors.NVM_GROUND.pack(*slope)

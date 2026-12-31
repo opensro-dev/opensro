@@ -71,12 +71,14 @@ def gate_tables(variant, owned):
 # remove_gates
 #
 # The off path of the gates. Their names stay: v1.150 ships them.
+# teleportdata goes last: the buildings and links are found through its
+# rows, so a run that stops partway leaves the next one all it needs.
 # ================
 def remove_gates(variant, owned):
 	if not owned:
 		return
 	kept = gate_tables(variant, owned)
-	for name in variant_gates.GATE_TABLES:
+	for name in reversed(variant_gates.GATE_TABLES):
 		game_path = variant_tables.text_path(name)
 		if kept[name] != variant.read(game_path):
 			variant.write(game_path, kept[name])
