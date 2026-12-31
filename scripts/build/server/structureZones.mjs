@@ -94,38 +94,59 @@ export async function portOnlyObjectStringFiles( navmeshFolder ) {
 
 /*
 ================
-buildStructureZoneProjection
+readObjectPlacements
 
-Writes world-authority/structure-zones.json into the bundle. The
-port-only placement files (portOnlyObjectStringFiles; one path or a
-list) join when they exist: their zone names are the later fortresses',
+Every zone placement of the game tree: the native file's, then the
+port-only files' (portOnlyObjectStringFiles; one path or a list), which
+join when they exist. Their zone names are the later fortresses',
 disjoint from the native file's and from each other's by construction.
 A name two files place at the same spot is kept once; a name they place
 differently is a build error rather than a silent pick. Without them the
-projection is exactly the native one.
+result is exactly the native file's. The server's zones and the battle
+aide's map (buildFortressMapAsset.mjs) both read it, so a structure
+stands where the map marks it.
 ================
 */
-export async function buildStructureZoneProjection( bundleRoot, objectStringFile, portOnlyStringFiles ) {
+export function readObjectPlacements( objectStringFile, portOnlyStringFiles ) {
 	const tree = buildGameTree();
 	const zones = parseObjectStringIfo( tree.read( objectStringFile ).toString( "latin1" ) );
 	const placed = new Map( zones.map( zone => [ zone.name, zone ] ) );
-	for ( const file of [].concat( portOnlyStringFiles ?? [] ) ) {
-		if ( !tree.exists( file ) ) continue;
-		const extra = tree.read( file ).toString( "latin1" );
-		for ( const zone of parseObjectStringIfo( extra ) ) {
-			const existing = placed.get( zone.name );
-			if ( existing ) {
-				if ( JSON.stringify( existing ) !== JSON.stringify( zone ) ) {
-					throw new Error(
-						`objectstring port-only file ${path.basename( file )} re-places ${zone.name} elsewhere`
-					);
-				}
-				continue;
-			}
-			placed.set( zone.name, zone );
-			zones.push( zone );
+	const extras = [].concat( portOnlyStringFiles ?? [] ).filter( file => tree.exists( file ) );
+	for ( const file of extras ) {
+		for ( const zone of parseObjectStringIfo( tree.read( file ).toString( "latin1" ) ) ) {
+			joinPlacement( zones, placed, zone, file );
 		}
 	}
+	return zones;
+}
+
+/*
+================
+joinPlacement
+================
+*/
+function joinPlacement( zones, placed, zone, file ) {
+	const existing = placed.get( zone.name );
+	if ( !existing ) {
+		placed.set( zone.name, zone );
+		zones.push( zone );
+		return;
+	}
+	if ( JSON.stringify( existing ) !== JSON.stringify( zone ) ) {
+		throw new Error( `objectstring port-only file ${path.basename( file )} re-places ${zone.name} elsewhere` );
+	}
+}
+
+/*
+================
+buildStructureZoneProjection
+
+Writes world-authority/structure-zones.json into the bundle: the
+placements of readObjectPlacements.
+================
+*/
+export async function buildStructureZoneProjection( bundleRoot, objectStringFile, portOnlyStringFiles ) {
+	const zones = readObjectPlacements( objectStringFile, portOnlyStringFiles );
 	const target = path.join( bundleRoot, "world-authority", "structure-zones.json" );
 	await mkdir( path.dirname( target ), { recursive: true } );
 	await writeFile( target, `${JSON.stringify( { format: FORMAT, version: VERSION, zones }, null, 2 )}\n` );

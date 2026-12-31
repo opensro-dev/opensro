@@ -444,6 +444,29 @@ def gate_text_rows(native_text, source_text, data_rows, buildings):
 
 
 # ================
+# without_gates
+#
+# The teleport tables with the gates in gate_codes taken out, their
+# buildings by codename and every link touching one of those gates: an
+# importer's earlier pass, or its whole off path. Tables without them
+# come back as they are.
+# ================
+def without_gates(current, gate_codes, building_codes):
+	data = stage1.table_rows(current[TELEPORT_DATA])
+	gone = {row[TELEPORT_ID_COLUMN] for row in data if len(row) > TELEPORT_CODE_COLUMN and row[TELEPORT_CODE_COLUMN] in gate_codes}
+	if not gone:
+		return current
+	kept = dict(current)
+	kept[TELEPORT_DATA] = variant_tables.encode_rows([row for row in data
+		if len(row) <= TELEPORT_CODE_COLUMN or row[TELEPORT_CODE_COLUMN] not in gate_codes])
+	kept[TELEPORT_BUILDING] = variant_tables.encode_rows([row for row in stage1.table_rows(current[TELEPORT_BUILDING])
+		if len(row) <= OBJECT_CODE_COLUMN or row[OBJECT_CODE_COLUMN] not in building_codes])
+	kept[TELEPORT_LINK] = variant_tables.encode_rows([row for row in stage1.table_rows(current[TELEPORT_LINK])
+		if len(row) <= LINK_TO_COLUMN or not {row[LINK_FROM_COLUMN], row[LINK_TO_COLUMN]} & gone])
+	return kept
+
+
+# ================
 # merge_gate_tables
 # ================
 def merge_gate_tables(

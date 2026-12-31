@@ -12,7 +12,10 @@ no zones. This stages the sectors, the FORTRESS_HOTAN row (id 3), its 52
 zones and their placements, the fort stone and big gate the shipped
 tables lack, and the v1.188 standings of the fortress staff v1.150 ships
 but never places: the official in Hotan town, and the manager, battle
-aide, smith and trainer at the fortress.
+aide, smith and trainer at the fortress. With them come the three
+pulleys that open its gates, its ten gates (three in the field by Hotan,
+four into the fortress, and the charge, glory and revival gates), the
+crest banners on its walls and its world-map page 1003.
 
 The source is the one pinned VSRO client (SRO_VSRO_ROOT, its Map,
 Media, Data and Particles archives verified against
@@ -77,8 +80,13 @@ SPEC = fortress.FortressSpec(
 	default_root=lambda: vsro_root(),
 	object_texts=fortress.vsro_object_texts,
 	model_fallbacks=MODEL_FALLBACKS,
+	map_page=1003,
+	gate_codes=("GATE_KT_FORT_GATE1", "GATE_KT_FORT_GATE2", "GATE_KT_FORT_GATE3",
+		"GATE_HT_FORT_GATE1", "GATE_HT_FORT_GATE2", "GATE_HT_FORT_GATE3", "GATE_HT_FORT_GATE4",
+		"GATE_HT_CHARGE_GATE", "GATE_HT_GLORY_GATE", "GATE_HT_REVIVAL_GATE"),
 	staff_codes=("NPC_KT_FORTRESS_OFFICIAL", "NPC_KT_FORTRESS_MANAGER", "NPC_KT_FORTRESS_BATTLEAIDE",
-		"NPC_KT_FORTRESS_SMITH", "NPC_KT_FORTRESS_TRAINER"),
+		"NPC_KT_FORTRESS_SMITH", "NPC_KT_FORTRESS_TRAINER",
+		"STRUCTURE_GATE_PULLEY_HT_01", "STRUCTURE_GATE_PULLEY_HT_02", "STRUCTURE_GATE_PULLEY_HT_03"),
 )
 
 

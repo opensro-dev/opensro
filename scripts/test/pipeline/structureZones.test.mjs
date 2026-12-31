@@ -13,7 +13,8 @@ import assert from "node:assert/strict";
 import {
 	buildStructureZoneProjection,
 	parseObjectStringIfo,
-	portOnlyObjectStringFiles
+	portOnlyObjectStringFiles,
+	readObjectPlacements
 } from "../../build/server/structureZones.mjs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -84,6 +85,11 @@ test("the port-only placement file joins, absent leaves native alone, conflicts 
 			"STRUCTURE_POS_JA_GATE_01",
 			"STRUCTURE_POS_CT_FORT_STONE_01"
 		] );
+		// The battle aide's map reads the same placements.
+		assert.deepEqual(
+			await withGameRoot( dir, async () => readObjectPlacements( nativeGame, portOnlyGame ) ),
+			written.zones
+		);
 
 		// An identical re-placement stands; a moved one refuses.
 		await writeFile( portOnlyFile, `JMXVOBJI1000\n1\n${jaRow}\n`, "latin1" );

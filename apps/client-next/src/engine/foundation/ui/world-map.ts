@@ -267,6 +267,11 @@ row in the v1.188 client, which the build imports (#3586): the two
 fort_small_worldmap icons (91009-91010) open it, and the caption case
 for page 1002 is already in the client (cmp esi, 0x3ea at 0x576acc,
 the SN_FORTRESS_BIJEOKDAN push at 0x576ad4).
+
+Row 1003 is the Hotan fortress (world INS_FORT_HT), again the v1.188
+table's row, which the build imports while SRO_FORT_HOTAN is on: the
+three fort_worldmap icons (91011-91013) open it. v1.150 has no caption
+case for it; the caption is the string its row names.
 ================
 */
 const WORLD_MAP_FORTRESS_PAGES = [
@@ -289,6 +294,16 @@ const WORLD_MAP_FORTRESS_PAGES = [
 		texture: [ 1024, 1024 ],
 		picture: [ 964, 1024 ],
 		bounds: [ 77, 71, 81, 67, 48, 0, 48, -48 ]
+	},
+	{
+		id: 1003,
+		name: "FORTRESS_HOTAN",
+		caption: "SN_FORTRESS_HOTAN",
+		image: "fort_hotan",
+		size: [ 727, 1024 ],
+		texture: [ 1024, 1024 ],
+		picture: [ 727, 1024 ],
+		bounds: [ 68, 64, 73, 57, 0, 192, 96, 48 ]
 	}
 ] as const;
 
@@ -446,8 +461,8 @@ export function worldMapPageAt( p: Pose, layout: WorldMapLayout = nativeLayout()
 	// fortress pages from 0x3E9 (1001) up, by region box only, with no
 	// in-region bound. v1.150 stops before 0x3EA, its only fortress page;
 	// the VSRO 1.188 client's copy (68FFA0) runs to 0x3E9 plus the
-	// fortress count, so it follows onto the Bandit page 1002 the build
-	// imports (#3586), first match in id order.
+	// fortress count, so it follows onto the Bandit page 1002 and the
+	// Hotan page 1003 the build imports, first match in id order.
 	for ( let i = 0; i < WORLD_MAP_FORTRESS_PAGES.length; i++ ) {
 		const page = WORLD_MAP_FORTRESS_PAGES[i]!;
 		const box = page.bounds;

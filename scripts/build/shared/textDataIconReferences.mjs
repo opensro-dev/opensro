@@ -198,7 +198,7 @@ under icon\ at refresh time, and the barricade zones' gate.ddj.
 ================
 */
 export async function collectFortressMapImageDdjReferences() {
-	const sources = readFortressMapSources();
+	const sources = await readFortressMapSources();
 	return fortressMapImageReferences( fortressStructures( sources.characterRows, sources.upgradeRows ) );
 }
 
