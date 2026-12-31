@@ -259,3 +259,30 @@ character looks in Berserk: a panda, a penguin and a white tiger
 - The suits come from the v1.696 client and are published only by a build that
   imports the Magic POP (`SRO_MAGIC_POP_V1696`). A client without them, and an
   older open tab, shows the plain Berserk.
+
+## Firework shows
+
+Port-only, custom. A player types `/fireworks` and a five-minute show of fifty
+kinds of fireworks burns around the place they stand. Everybody within about
+280 metres gets the show's own night sky, and the day comes back when it ends.
+`SRO_FIREWORKS` (shard setting, default `off`) holds the last day, in UTC, on
+which players may start one, as `2027-01-03`. A value that is no date stops the
+game server at startup. Off, the line is ordinary chat.
+
+- One place carries one show: nobody starts another within 300 metres until the
+  running one is over and the place has rested a minute. If a crowd types the
+  command together, the first line starts the show and the others are told
+  that one is already running.
+- At most six shows burn in the world at once, and one account starts one in
+  thirty minutes. A game master is free of the last day and of that wait only.
+- No show starts for a dead character, in a dungeon, an instance or an arena, or
+  on fortress ground at war.
+- The line reaches nobody else's chat, and its answer goes to its writer alone.
+- The server sends the port-only `0x3FE6` frame (`game/fireworks/frame.go`)
+  with the show's seed, place and age. Every client builds the same show from
+  the seed, so a player who arrives late joins it where it is. Each player's
+  copy is turned to the way they looked when it began, so the year stands
+  before everybody.
+- The picture is made on the GPU and the sounds are synthesized in a worker, so
+  the show needs no new asset. Options > Experimental > Firework shows turns
+  it off for one player.

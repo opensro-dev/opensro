@@ -2515,7 +2515,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/renderer/renderer.ts",
-			"functions": ["audioListener", "error", "frame", "frameQueueFull", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
+			"functions": ["audioListener", "error", "frame", "frameQueueFull", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats", "setFireworks"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -7641,6 +7641,31 @@
 				"v1696Copy"
 			],
 			"reason": "The temple window's text helper reads captions through the later text lookup ui.ts lends it."
+		},
+		{
+			"consumer": "src/engine/foundation/fireworks/shells.ts",
+			"provider": "src/engine/runtime/renderer/fireworks-stage.ts",
+			"functions": ["visible"]
+		},
+		{
+			"consumer": "src/engine/runtime/audio/fireworks/fireworks.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": ["speak"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/device/device.ts",
+			"provider": "src/engine/runtime/renderer/fireworks-stage.ts",
+			"functions": ["stars"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/frame/frame.ts",
+			"provider": "src/engine/runtime/renderer/device/fireworks.ts",
+			"functions": ["encode"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/audio/fireworks/fireworks.ts",
+			"functions": ["set"]
 		}
 	],
 	"boundaries": [
@@ -12151,6 +12176,41 @@
 			"function": "drawLegacy",
 			"kind": "callback",
 			"reason": "The UI lends the close button primitive to the v1.150 temple fallback."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "random",
+			"function": "callback:list:1",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "random",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "pattern",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
+		},
+		{
+			"file": "src/engine/runtime/audio/fireworks/worker/entry.ts",
+			"expression": "port.postMessage",
+			"function": "sendToHost",
+			"kind": "worker-port",
+			"reason": "Typed DedicatedWorker port projection; the made firework sounds cross the worker boundary."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "random",
+			"function": "broken",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
 		}
 	],
 	"sequences": [

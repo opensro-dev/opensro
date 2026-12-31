@@ -29,6 +29,7 @@ import { createGpuWork } from "@/engine/foundation/rendering/gpu-work";
 import { createGpuAllocations } from "@/engine/foundation/rendering/gpu-allocations";
 import { instrumentGpuAllocations } from "./gpu-allocation-meter";
 import { describeQueueWrites } from "./gpu-write-errors";
+import { createFireworks } from "./fireworks";
 import { createThunder } from "./thunder";
 import { createFlares } from "./flares";
 import { createUiResources } from "./ui";
@@ -54,7 +55,7 @@ const DEFAULT_TEXTURE_DETAIL = 2;
 // stages vec4s and the sun shadow cascade matrix.
 const FULLSCREEN_VERTEX_COUNT = 6;
 const OPTIONAL_PIPELINE_ERROR =
-	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|particle-graph(?:-ribbon)?|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain|weather-thunder)\]/;
+	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|particle-graph(?:-ribbon)?|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain|weather-thunder|fireworks-[a-z]+)\]/;
 // The same refusal in Firefox's words: an invalid pipeline object whose
 // bind-group layout was asked for names itself by its label alone.
 const OPTIONAL_PIPELINE_LABEL = /RenderPipeline with '(weather-thunder)' label is invalid/;
@@ -278,6 +279,8 @@ export function createDevice(
 		images: ReturnType<typeof createImages> | null = null;
 	let ui: ReturnType<typeof createUiResources> | null = null;
 	let thunder: ReturnType<typeof createThunder> | null = null;
+	let fireworks: ReturnType<typeof createFireworks> | null = null;
+	let fireworksDevice: GPUDevice | null = null;
 	let flares: ReturnType<typeof createFlares> | null = null;
 	let bloom: ReturnType<typeof createBloom> | null = null;
 	let hdr: ReturnType<typeof createHdr> | null = null;
@@ -646,6 +649,7 @@ export function createDevice(
 			);
 
 			thunder = createThunder( created, navigator.gpu.getPreferredCanvasFormat() );
+			fireworksDevice = created;
 
 			flares = createFlares( created, navigator.gpu.getPreferredCanvasFormat(), images.texture );
 
@@ -968,6 +972,23 @@ export function createDevice(
 		},
 		/*
 		================
+		fireworks
+
+		Port-only, custom (SRO_FIREWORKS): the show's passes, made with the
+		first show; between shows only the star table stays.
+		================
+		*/
+		fireworks( frame, stars ) {
+			if ( !frame ) {
+				fireworks?.release();
+				return undefined;
+			}
+			if ( phase !== "running" || !fireworksDevice ) throw Error( "Stale fireworks capability" );
+			fireworks ??= createFireworks( fireworksDevice, stars(), retirement.retire );
+			return fireworks.prepare( frame, sceneFormat() );
+		},
+		/*
+		================
 		flares
 
 		Prepare flare draws against the supplied depth target.
@@ -1143,6 +1164,9 @@ export function createDevice(
 			ui = null;
 			thunder?.dispose();
 			thunder = null;
+			fireworks?.dispose();
+			fireworks = null;
+			fireworksDevice = null;
 			flares?.dispose();
 			flares = null;
 			bloom?.dispose();

@@ -551,6 +551,8 @@ func newGameWorldApplication(
 	// The Server Mission state sync joins every login (port-only,
 	// SRO_SERVER_MISSIONS; nothing while off).
 	gameplay.wireServerMissionEntry()
+	// The firework shows (port-only, SRO_FIREWORKS; nothing while off).
+	gameplay.wireFireworks()
 	gameplay.wireRebuildEntry(authority.rebuilds)
 	gameplay.staff = &authority.staff
 	if err := installPlayerOperations(authority.agentAPI, gameplay, ts.Hub, authority.store, ownedShard.ID); err != nil {

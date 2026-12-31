@@ -658,6 +658,9 @@ var Settings = []Setting{
 	// Owner, 2026-12-25: the Magic POP's Berserk look scrolls can be used
 	// (action/berserklook.go). Port-only, custom; off, they stay unusable.
 	{Env: "SRO_BERSERK_LOOKS", NomadVar: "berserk_looks", Default: "off", Origin: OriginCustom},
+	// Port-only, custom: the last day (as 2027-01-03, UTC) players may start a
+	// firework show with /fireworks (game/fireworks). Off is native.
+	{Env: "SRO_FIREWORKS", NomadVar: "fireworks", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-17: Capture the Flag, the Battle Arena and Styria
 	// Clash post chat calls at their countdowns and on each registration,
 	// whose link joins from anywhere (action/eventcall.go). Port-only,
