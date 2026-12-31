@@ -381,7 +381,10 @@ export function navContactDetail(
 		) {
 			best = at;
 			edge = i;
-			owner = approach * side > 0 ? src : e[i + 3]!;
+			// 428794..4288B4 keeps a terrain walker below a blocked bridge
+			// outline on the ground, even on the triangle side in X/Z.
+			const groundWall = !ownership && p.terrainCells && outline && (flags & WALL_ENTRY) && a[1] < bb[1]!;
+			owner = approach * side > 0 && !groundWall ? src : e[i + 3]!;
 			// Stopped in a corner, the walker stays in the cell it comes from.
 			stays = span?.cell ?? owner;
 		}

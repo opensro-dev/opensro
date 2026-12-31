@@ -632,7 +632,11 @@ func objectEdgeGroupChordContactDetail(
 		bestT = t
 		found = true
 		if response != nil {
-			sourceSide := fromSrcSide && !inNudgeMargin
+			// A terrain walker under a bridge can start on the triangle side
+			// in X/Z without owning it. A blocked outside entry keeps the
+			// current cell (client 428794..4288B4, server ResolveMove).
+			groundWall := outline && flags&1 != 0 && !owned && !deckWall && opts.terrainEntry != nil && y0 < mesh.minY
+			sourceSide := fromSrcSide && !inNudgeMargin && !groundWall
 			*response = contact(sourceSide, ox, oz, reflection)
 			response.outline = outline
 			response.edgeFlags = flags

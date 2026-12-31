@@ -101,6 +101,18 @@ test("outside contact uses decoded endpoint directions without acquiring a cell"
 	assert.equal( response.cell, NO_CELL );
 	assert.equal( response.status, 1 );
 	assert.deepEqual( response.point, [ oracle.rows[2].result[0], 7, oracle.rows[2].result[1] ] );
+
+	// Walking underneath a bridge starts on the triangle side in X/Z.
+	// A two-sided railing blocks without lifting the walker onto its cell.
+	const bridge = {
+		x: 0, y: 0, z: 0, yaw: 0,
+		terrainCells: [ [ -100, -100, 100, 100 ] ],
+		mesh: { ...mesh, edges: Uint32Array.of( 0, 1, 0, NO_CELL, 3, 0 ) }
+	};
+	const under = navContactDetail( bridge, [ 10, -63, 50 ], [ -10, -63, 50 ] );
+	assert.equal( under.cell, NO_CELL );
+	assert.equal( under.status, 1 );
+	assert.equal( under.point[1], -63 );
 });
 
 /*
