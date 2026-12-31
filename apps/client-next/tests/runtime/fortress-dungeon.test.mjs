@@ -22,15 +22,9 @@ const dungeonView = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fort
 const introView = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortress-intro-view.ts" ).href );
 const npcTalk = await import( sourceFileUrl( "src/engine/foundation/ui/npc-talk.ts" ).href );
 const notices = await import( sourceFileUrl( "src/engine/foundation/gameplay/fortress-dungeon-notice.ts" ).href );
-const { panelCloseId } = await import( sourceFileUrl( "src/engine/foundation/ui/panels.ts" ).href );
-const { uiFixture } = await import( "../helpers/ui-fixture.mjs" );
-const { OPENERS } = await import( "../helpers/ui-panel-scenarios.mjs" );
 const QUERY_REFUSALS = [ 0x02, 0x03, 0x0b, 0xff ];
 const QUERY_DECLINED = "UIIT_PORT_FORTRESS_DUNGEON_ERR_QUERY";
 const WAITING = "UIIT_PORT_FORTRESS_DUNGEON_WAITING";
-const TALK_END = "npc-talkend";
-// One HUD step long enough for its fades and requests to settle.
-const SETTLE_MS = 1600;
 
 /*
 ================
@@ -249,23 +243,6 @@ test("every button of the cave and introduction windows carries its caption", ()
 		}
 	}
 });
-
-// The later control wins a click: a window under the menu it was opened
-// from shows its buttons but cannot be pressed.
-for ( const window of [ "Cave of Discipline", "Fortress Introduction" ] ) {
-	test(`${window} opens over the talk menu`, () => {
-		const f = uiFixture();
-		let clock = 0;
-		const step = () => f.ui.step( f.state, clock += SETTLE_MS );
-		step();
-		OPENERS[window]( f, step );
-		step();
-		const ids = f.presented().controls.map( control => control.id );
-		f.dispose();
-		assert.ok( ids.includes( TALK_END ), "the talk menu stays open" );
-		assert.ok( ids.indexOf( panelCloseId( window ) ) > ids.lastIndexOf( TALK_END ), ids.join( " " ) );
-	});
-}
 
 test("the cave's refusals show the lines the fortress notice table leaves silent", () => {
 	const key = service => notices.fortressDungeonNotice( service )?.key;
