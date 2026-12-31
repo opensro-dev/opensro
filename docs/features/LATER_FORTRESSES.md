@@ -85,10 +85,14 @@ now uses too. Each import stages:
   with its foot and runs out over 110 units, in the drawn and the walked ground alike
   (`later_gate_ground.py`); the later client reshaped the hills around as well, which stays out;
 - the upgrade levels of its gates and stone (levels 2 to 4) with their `siegestructupgradedata` rows;
+- the look of its structures when damaged and destroyed, with the sounds and fires (`atstructeffect.txt`,
+  `later_fortress_ruins.py`): v1.150 lists Jangan's and the Bandits' structures only, and a structure without a
+  block keeps its whole model at 0 hit points;
 - the store of the fortress's combat assistant (`later_fortress_shop.py`): v1.150 ships a store for every
   fortress and all the guard scrolls, but opened and stocked Jangan's alone. The rows that open the store are
   Jangan's with the fortress's letters and ids, the goods are v1.188's (Persian guards for Hotan, Chinese for
-  the Bandits, whose opening rows v1.188 forgot and v1.696 has);
+  the Bandits, whose opening rows v1.188 forgot and v1.696 has). A fortress with a clerk of its own gets the
+  clerk's store too, with the goods Jangan's clerk sells in v1.150;
 - the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.
 
