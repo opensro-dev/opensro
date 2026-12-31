@@ -411,6 +411,7 @@ import { partyLootNotice } from "@/engine/foundation/gameplay/party-loot";
 import { COS_DISTANCE_ERROR, cosDistanceNotice } from "@/engine/foundation/gameplay/cos-distance-notice";
 import { pickupNotice } from "@/engine/foundation/gameplay/pickup-notice";
 import {
+	effectReplacement,
 	skillAdmitsPredictedTarget,
 	skillCatalog,
 	skillMpCost,
@@ -1316,7 +1317,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			fortressRole: guildSelf( social )?.role,
 			// 59D870 reads the effects on the caster and its running cast.
 			effects: combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map( effect =>
-				catalog.find( row => row.id === effect.skill )?.admit?.replace
+				effectReplacement( catalog.find( row => row.id === effect.skill ) )
 			),
 			// Only a confirmed queue has checked the closing casts below.
 			casting: typeof press !== "object" &&
