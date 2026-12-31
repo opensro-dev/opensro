@@ -963,9 +963,13 @@ test("quest objectives repaint native progress, per-node status and color after 
 	================
 	*/
 	function glyphRun( value, color ) {
+		// The original quest page fits the status using the available atlas faces.
+		const face = Object.keys( fontAtlas.fonts ).find( font => f.hasText( value, font ) );
+		assert.ok( face, "Missing rendered text: " + value );
+		const atlas = fontAtlas.fonts[face].glyphs;
 		const glyphs = f.scenes.at( -1 ).quads.filter( q => q.texture === fontAtlas.image );
 		const expected = Array.from( value, c => {
-			const g = fontAtlas.fonts["0"].glyphs[c.codePointAt( 0 )] ?? fontAtlas.fonts["0"].glyphs["63"];
+			const g = atlas[c.codePointAt( 0 )] ?? atlas["63"];
 			return [
 				g.x / fontAtlas.atlasWidth,
 				g.y / fontAtlas.atlasHeight,

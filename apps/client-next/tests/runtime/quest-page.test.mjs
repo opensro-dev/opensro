@@ -33,6 +33,7 @@ const OBJECTIVE_ART = QUEST_ART + "qst_detailwindo.texture";
 const EMPTY_ART = QUEST_ART + "qst_blankwindo.texture";
 const RED_TYPE = 2;
 const LEVELS_UNDER = 10;
+const OPEN_STATUS = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries.UIIT_STT_QUEST_ING;
 // The published quests: a row opens with the quest's id and level.
 const PUBLISHED = readPublishedAssetJsonSync( "/assets/data/questData.json" ).rows.map( row => {
 	const [refId, level] = row.split( "\t" ).map( Number );
@@ -135,7 +136,11 @@ test("an objective's status ends before the scroll bar", t => {
 	const bar = defined( hud.control( "quest-scroll-up" ) ).rect;
 	const top = title[1] + title[3], bottom = top + OBJECTIVES * ROW_PITCH;
 	const status = hud.glyphs().filter( ( { rect: [x, y] } ) => x > title[0] + title[2] && y > top && y < bottom );
-	assert.ok( hud.f.hasText( "In Progress" ) || hud.f.hasText( "Progress" ), "the open status is drawn" );
+	// A fitted status can change face and wrap, dropping the space between lines.
+	const shown = Object.keys( fontAtlas.fonts ).some( face =>
+		hud.f.hasText( OPEN_STATUS, face ) || hud.f.hasText( OPEN_STATUS.replaceAll( " ", "" ), face )
+	);
+	assert.ok( shown, "the open status is drawn" );
 	assert.ok( status.length > 0 );
 	for ( const { rect } of status ) assert.ok( rect[0] + rect[2] <= bar[0], `a letter ends at ${rect[0] + rect[2]}` );
 });
