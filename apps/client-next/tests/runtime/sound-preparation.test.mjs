@@ -389,6 +389,27 @@ for ( const size of [ 6, 7 ] ) {
 	});
 }
 
+test("the interface's sounds load before a neighbour's and outlast them", async t => {
+	const state = residencyFixture( t );
+	const crowd = [ ...entities, neighbour ];
+	state.audio.prepareUi( true );
+	// Half a MiB each: the own four and the interface's leave 1 MiB of the cache.
+	for ( let frame = 0; frame < 300 && !state.audio.ready(); frame++ ) {
+		await settleAudioFrame( state, frame / 60, 1 << 19, crowd );
+	}
+	assert.equal( state.audio.ready(), true );
+	const entry = state.audio.snapshot().buffers.map( buffer => buffer.path ).sort();
+	assert.ok( !entry.includes( PEER_VOICE ), "entry waits for the interface, not for the crowd" );
+	for ( let frame = 0; frame < 10; frame++ ) await settleAudioFrame( state, 6 + frame / 60, 1 << 19, crowd );
+	const held = () => state.audio.snapshot().buffers.map( buffer => buffer.path ).sort();
+	assert.ok( held().includes( PEER_VOICE ) );
+	assert.equal( state.calls.at( -1 ), PEER_VOICE, "the crowd's sound is asked for last" );
+	const cue = "/assets/audio/cue.wav";
+	state.audio.enqueue( { id: "cue", path: cue, gain: 1, x: 0, y: 0, z: 0, expires: 10 } );
+	for ( let frame = 0; frame < 5; frame++ ) await settleAudioFrame( state, 7 + frame / 60, 1 << 20, crowd );
+	assert.deepEqual( held(), [ ...entry, cue ].sort() );
+});
+
 test("a neighbour's sound that cannot be downloaded is no session failure", async t => {
 	const state = residencyFixture( t );
 	const crowd = [ ...entities, neighbour ];

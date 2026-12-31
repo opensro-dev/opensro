@@ -409,6 +409,17 @@ stepAmbient
 			].map( row => row.path )
 		)
 	];
+	/*
+================
+entrySounds
+
+What world entry may wait for, in loading order: the player's own sounds,
+then the interface's. The cache drops everyone else's before these.
+================
+	*/
+	function entrySounds(): readonly string[] {
+		return [ ...preparation.required(), ...uiPaths ];
+	}
 	const retryAt = new Map<string, number>();
 	let uiSequence = 0, clock = 0, uiActive = false;
 	// 8FAA30 passes null position. A88C2A skips A89190's per-sound
@@ -732,9 +743,9 @@ step
 									return;
 								}
 								const demanded = [ ...pending.values() ].some( event => event.path === path );
-								const own = new Set( preparation.required() );
+								const own = new Set( entrySounds() );
 								if ( !cache.admit( path, buffer, { own, yields: !demanded && !own.has( path ) } ) ) {
-									// Decode succeeded, but live voices, or the player's own sounds
+									// Decode succeeded, but live voices, or the entry sounds
 									// before a warmup, own the available capacity. Remember
 									// preparation and retry demand after those voices can end.
 									preparedPaths.add( path );
@@ -843,11 +854,11 @@ step
 				source.start();
 			}
 			if ( !job && decoding.size < MAX_DECODES && assets.available() > 0 ) {
-				const candidates = preparation.paths().filter( path => !preparedPaths.has( path ) );
-				const path = [
-					...candidates,
-					...(uiActive ? uiPaths.filter( path => !preparedPaths.has( path ) ) : [])
-				].find( path => !cache.has( path ) && !decoding.has( path ) && (retryAt.get( path ) ?? 0) <= clock );
+				const candidates = [ ...(uiActive ? entrySounds() : []), ...preparation.paths() ];
+				const path = candidates.find( path =>
+					!preparedPaths.has( path ) && !cache.has( path ) && !decoding.has( path ) &&
+					(retryAt.get( path ) ?? 0) <= clock
+				);
 				if ( path ) job = { id: assets.request( new URL( path, origin ).href, SOUND_INPUT_BYTES ), path };
 			}
 		},
