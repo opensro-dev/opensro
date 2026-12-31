@@ -386,10 +386,12 @@ func uniqueSunChance(codename string) (uint32, bool) {
 	if chance, ok := uniqueSunChances[codename]; ok {
 		return chance, true
 	}
-	if base, ok := monster.StrIntBaseCodename(codename); ok {
-		return uniqueSunChances[base], true
+	base, copied := monster.StrIntBaseCodename(codename)
+	if !copied {
+		return 0, false
 	}
-	return 0, false
+	chance, ok := uniqueSunChances[base]
+	return chance, ok
 }
 
 /*
