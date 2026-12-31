@@ -25,11 +25,13 @@ places it. The defensive positions and headquarters sites stand from the
 start as their level-0 bases (the _00 records, no hit points): the v1.188
 shard registers each with HP 0 and its spawn pass tests no hit points. An
 upgrade or a camp manual replaces the base (action/fortress_upgrade.go,
-action/siege_manual.go). A zone objectstring does not place spawns
-nothing, as natively (INFERENCE: the server holds no "_R0" string, so it
-places a zone by its exact objectstring name), and Jangan's DEFENSIVE_01..06 are placed only as retired *_R0 rows (object
-id 0xffffffff, a name no zone carries) and DEFENSIVE_17 not at all, so the
-v1.188 spawn pass drops those rows on its position check. A nest whose
+action/siege_manual.go). Jangan's six wall sites, DEFENSIVE_01..06, are
+named by the wall meshes' own event cells: objectstring lists them as *_R0
+rows without an object id. The v1.188 server registers the name without its
+suffix and takes the site's place from the cells' centre, which is
+where the row stands, so the sites hold their bases like the others. A zone
+objectstring does not place at all (DEFENSIVE_17) spawns nothing: the spawn
+pass drops it on its position check. A nest whose
 default is a camp rather than a base (no shipped data) still starts
 vacant. Each structure is one ordinary
 population nest of its fortress world: one instance, no respawn, never
@@ -160,6 +162,29 @@ func switchedOffFortressWorlds() map[string]bool {
 
 /*
 ================
+placedStructureZones
+
+The placed zones by codename. A "_R<degrees>" row is a zone the mesh cells
+name themselves, so it stands under the name without the suffix, unless a
+row carries that name already.
+================
+*/
+func placedStructureZones(zones []structureZone) map[string]structureZone {
+	placed := make(map[string]structureZone, len(zones))
+	for _, zone := range zones {
+		placed[zone.Name] = zone
+	}
+	for _, zone := range zones {
+		name, named := simulation.NamedEventZone(strings.ToLower(zone.Name))
+		if _, taken := placed[name]; named && !taken {
+			placed[name] = zone
+		}
+	}
+	return placed
+}
+
+/*
+================
 appendFortressStructures
 
 Adds each fortress world's starting structures to the population template.
@@ -182,10 +207,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 	if err := json.Unmarshal(data, &file); err != nil || file.Format != "sro-server-structure-zones" {
 		return monster.Template{}, fmt.Errorf("fortress structures: %s is not a structure-zone projection", zonesPath)
 	}
-	placed := make(map[string]structureZone, len(file.Zones))
-	for _, zone := range file.Zones {
-		placed[zone.Name] = zone
-	}
+	placed := placedStructureZones(file.Zones)
 	refs := make(map[string]monster.MonsterRef)
 	for _, ref := range template.Refs {
 		if ref.Structure {
