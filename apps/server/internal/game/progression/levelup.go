@@ -368,30 +368,6 @@ func (rt *Runtime) SkillPointsUpdater() func(*enterworld.Character, int64) ([]wi
 }
 
 /*
-================
-GrowthGain
-
-What one committed grant moved: the levels it brought, the EXP the level walk
-applied (negative for a loss), the skill EXP, and the whole skill points that
-reached the balance.
-================
-*/
-type GrowthGain struct {
-	Levels, Exp, SkillExp, SkillPoints int64
-}
-
-/*
-================
-reportGrowth
-================
-*/
-func (rt *Runtime) reportGrowth(character *enterworld.Character, gain GrowthGain, balance int64) {
-	if rt.GrowthCommitted != nil {
-		rt.GrowthCommitted(character, gain, balance)
-	}
-}
-
-/*
 ==================
 OrdinaryDeathPenalty
 
