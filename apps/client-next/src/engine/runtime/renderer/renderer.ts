@@ -491,7 +491,8 @@ export function createRenderer(
 			error: device.error(),
 			stage: device.startStage(),
 			facts: device.adapterFacts(),
-			drew: lastSceneScale > 0
+			drew: lastSceneScale > 0,
+			bindGroups: device.gpuAllocations().bindGroups
 		};
 		lastSceneWidth = lastSceneHeight = lastSceneScale = 0;
 		partitioned = undefined;

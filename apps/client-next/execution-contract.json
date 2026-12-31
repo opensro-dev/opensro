@@ -10180,9 +10180,9 @@
 		{
 			"file": "src/engine/runtime/renderer/device/gpu-allocation-meter.ts",
 			"expression": "finalizer?.register",
-			"function": "countedRelease",
+			"function": "registerRelease",
 			"kind": "callback",
-			"reason": "The injected finalization registry (the platform's, or a test's fake): each counted resource registers the release it owes in case nothing destroys it (#4545)."
+			"reason": "The injected finalization registry (the platform's, or a test's fake): each counted resource registers the release it owes in case nothing destroys it, a bind group its only one (#4545)."
 		},
 		{
 			"file": "src/engine/runtime/renderer/device/gpu-allocation-meter.ts",

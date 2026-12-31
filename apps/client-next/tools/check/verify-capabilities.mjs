@@ -124,7 +124,7 @@ const msaa = runtime + "renderer/device/msaa.ts";
 const animation = runtime + "renderer/device/animation.ts";
 const particleQuery = runtime + "renderer/device/particle-query.ts";
 // The allocation meter (device/gpu-allocation-meter.ts): wraps the device's
-// two creation methods to count what every owner allocates (#4545).
+// creation methods to count what every owner allocates (#4545).
 const allocationMeter = runtime + "renderer/device/gpu-allocation-meter.ts";
 // The write describer (device/gpu-write-errors.ts): wraps the queue's
 // writeBuffer so a refused write names its buffer and bytes.
@@ -454,7 +454,7 @@ for ( const name of [ "mapAsync", "getMappedRange" ] ) rules[name].push( socketP
 rules.createSampler.push( geometry );
 // The allocation meter creates nothing itself: it wraps the device's
 // creation methods so every owner's allocation joins the GPU totals.
-for ( const name of [ "createBuffer", "createTexture" ] ) rules[name].push( allocationMeter );
+for ( const name of [ "createBuffer", "createTexture", "createBindGroup" ] ) rules[name].push( allocationMeter );
 // The write describer writes nothing itself: it wraps the queue's writes.
 rules.writeBuffer.push( writeErrors );
 for ( const name of [ "createBuffer", "writeBuffer", "createCommandEncoder", "finish", "submit" ] ) {

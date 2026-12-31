@@ -154,6 +154,10 @@ export interface ReplacedDevice {
 	readonly facts: Pick<GpuFacts, "vendor" | "architecture" | "software"> | null;
 	// Whether a frame with the scene was recorded and submitted on it.
 	readonly drew: boolean;
+	// The bind groups it still held. A few thousand is a full scene; far
+	// more means this page used up the driver's descriptors, and a normal
+	// count that something outside it did.
+	readonly bindGroups?: number | undefined;
 }
 
 /*
@@ -170,7 +174,9 @@ function replacementReport( lost: ReplacedDevice, ageMs: number ): Degradation {
 		code: DEVICE_REPLACED_CODE,
 		message: `adapter=${adapter} software=${
 			lost.facts?.software === true
-		} drew=${lost.drew} ageMs=${ageMs} stage=${lost.stage} error=${lost.error ?? UNKNOWN_FIELD}`
+		} drew=${lost.drew} ageMs=${ageMs} stage=${lost.stage} bindGroups=${lost.bindGroups ?? UNKNOWN_FIELD} error=${
+			lost.error ?? UNKNOWN_FIELD
+		}`
 	};
 }
 
