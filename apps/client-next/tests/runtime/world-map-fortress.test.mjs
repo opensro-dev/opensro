@@ -25,7 +25,11 @@ const { decodeMapIcons, worldMapImagePaths, worldMapPageAt, worldMapPages } = aw
 );
 
 const COPY = { UIIT_PAG_WORLDMAP: "Entire map", UIIT_PAG_LOCALMAP: "Regional map", UIIT_STT_JANGAN: "Jangan" };
-const STRINGS = { SN_FORTRESS_JANGAN: "Jangan Fortress", SN_FORTRESS_BIJEOKDAN: "Bandit Fortress", SN_FORTRESS_HOTAN: "Hotan Fortress" };
+const STRINGS = {
+	SN_FORTRESS_JANGAN: "Jangan Fortress",
+	SN_FORTRESS_BIJEOKDAN: "Bandit Fortress",
+	SN_FORTRESS_HOTAN: "Hotan Fortress"
+};
 // localinfo 91009, one of the two fort_small_worldmap icons the v1.188
 // table opens page 1002 with (the row the Bandit import publishes, #3586).
 const BANDIT_ICON = [
