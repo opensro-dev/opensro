@@ -11,11 +11,18 @@ still working on the first press, so the same press again within
 REPEAT_PRESS_MS changes nothing and is not sent. A walk or a skill in
 between makes the next press a new one.
 
+In a pile of loot every press of the pickup key names another item, so two
+pickups keep PICKUP_GAP_MS apart whatever they name. A dropped pickup is
+never answered, and the key stayed stuck on that item until it was gone.
+
 ===========================================================================
 */
 
 // The shortest time between two sends of the same press.
 export const REPEAT_PRESS_MS = 200;
+
+// The shortest time between two pickups: 20 a second at most, under the 25.
+const PICKUP_GAP_MS = 50;
 
 type PressAction = "attack" | "pickup";
 
@@ -31,11 +38,14 @@ export function createRepeatPress() {
 ================
 held
 
-Whether this press repeats the last one too soon to be sent.
+Whether this press comes too soon after the last one to be sent.
 ================
 		*/
 		held( action: PressAction, gid: number, now: number ): boolean {
-			return last?.action === action && last.gid === gid && now - last.atMs < REPEAT_PRESS_MS;
+			if ( last?.action !== action ) return false;
+			const elapsed = now - last.atMs;
+			if ( last.gid === gid ) return elapsed < REPEAT_PRESS_MS;
+			return action === "pickup" && elapsed < PICKUP_GAP_MS;
 		},
 		/*
 ================

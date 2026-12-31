@@ -16,6 +16,15 @@ const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
 
+// A script or a fast key repeat presses the shortcut about 33 times a second.
+const HELD_PRESS_MS = 30;
+const HELD_PRESSES = 100;
+// The server's per-session budget (ratelimit.go), and the loot a key must still take.
+const SERVER_REQUESTS_PER_SECOND = 25;
+const LOOT_PER_SECOND = 15;
+// Two clicks of a fast hand.
+const CLICK_MS = 80;
+
 /*
 ================
 pickupFixture
@@ -61,6 +70,20 @@ test("repeated pickup intent is coalesced before reply and during approach", () 
 	game.dispose();
 });
 
+test("a held key in a pile of loot stays inside the server's request budget", () => {
+	const { game, local, item, sent } = pickupFixture();
+	for ( let press = 0; press < HELD_PRESSES; press++ ) {
+		const now = press * HELD_PRESS_MS;
+		const next = { ...item, gid: item.gid + press };
+		const frame = game.command( { kind: "pickup", gid: next.gid }, now, next, local );
+		if ( frame ) game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, now );
+	}
+	const seconds = HELD_PRESSES * HELD_PRESS_MS / 1000;
+	assert.ok( sent.length / seconds < SERVER_REQUESTS_PER_SECOND, `${sent.length / seconds} requests a second` );
+	assert.ok( sent.length / seconds >= LOOT_PER_SECOND, "a pile is still taken fast" );
+	game.dispose();
+});
+
 test("move, despawn, replacement and scene lifecycle retire pickup intent", () => {
 	for ( const reason of [ "move", "despawn", "replacement", "travel", "bootstrap" ] ) {
 		const { game, local, item, sent } = pickupFixture();
@@ -70,12 +93,14 @@ test("move, despawn, replacement and scene lifecycle retire pickup intent", () =
 			game.command( { kind: "move", destination: { ...local, x: 120, angle: 0 } }, 1, undefined, local );
 		}
 		if ( reason === "despawn" ) game.entityLifecycle( { kind: "despawn", gid: item.gid } );
-		if ( reason === "replacement" ) game.command( { kind: "pickup", gid: 8 }, 1, { ...item, gid: 8 }, local );
+		if ( reason === "replacement" ) {
+			game.command( { kind: "pickup", gid: 8 }, CLICK_MS, { ...item, gid: 8 }, local );
+		}
 		if ( reason === "travel" ) game.resetWorld();
 		if ( reason === "bootstrap" ) game.bootstrap( {} );
 		if ( reason === "travel" || reason === "bootstrap" ) game.seed( local );
 		const count = sent.length;
-		assert.ok( game.command( request, 2, item, local ), reason );
+		assert.ok( game.command( request, 2 * CLICK_MS, item, local ), reason );
 		assert.equal( sent.length, count + 1, reason );
 		game.dispose();
 	}
