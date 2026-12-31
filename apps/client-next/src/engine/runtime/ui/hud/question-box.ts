@@ -90,8 +90,9 @@ frame), all are wrapped between words and the box grows by the rows they add.
 */
 function drawLines( frame: UiAuthoredFrame, view: QuestionBoxView, lines: readonly [string, string?] ) {
 	const { text, full, white } = frame, [first, second] = lines, measure = ( line: string ) => text.run( line ).width;
-	const rows = lines.flatMap( line => line ? textLines( line, LINE_WIDTH, measure ) : [] );
-	if ( rows.length > lines.length ) return drawRows( frame, view, rows );
+	const asked = lines.filter( line => !!line ) as string[];
+	const rows = asked.flatMap( line => textLines( line, LINE_WIDTH, measure ) );
+	if ( rows.length > asked.length ) return drawRows( frame, view, rows );
 	const box = guildProposalLayout( frame.w, frame.h );
 	view.chrome( box, view.caption );
 	frame.quads.push( ...text.quads( first, box.name, full, white, LINE_STYLE ) );

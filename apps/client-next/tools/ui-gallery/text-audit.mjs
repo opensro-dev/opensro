@@ -5,9 +5,10 @@ text-audit.mjs - opens every gallery entry and lists its misplaced text
 
   node tools/ui-gallery/text-audit.mjs [filter] [picture folder]
 
-Needs the gallery's server (README.md). filter is a regular expression over
-entry ids. Every entry opens in one small headless browser; text-faults.ts
-decides what is misplaced. A picture folder also keeps one picture an entry.
+Needs the gallery's server (README.md). filter names entries by a
+part of their id, several apart by commas ("fortress,guild"). Every entry
+opens in one small headless browser; text-faults.ts decides what is misplaced.
+A picture folder also keeps one picture an entry.
 
 ===========================================================================
 */
@@ -66,13 +67,14 @@ async function auditEntry( page, id, folder ) {
 	}
 }
 
-const [filter = "", folder] = process.argv.slice( 2 );
+const [filter = "", folder] = process.argv.slice( 2 ), parts = filter.split( "," );
 if ( folder ) await mkdir( folder, { recursive: true } );
 const { browser, page } = await launchProbeBrowser( { viewport: VIEWPORT } );
 try {
 	await openEntry( page, HUD_ENTRY );
 	const ids = await page.evaluate( () => window.__uiGallery.ids );
-	for ( const id of ids.filter( name => new RegExp( filter ).test( name ) ) ) await auditEntry( page, id, folder );
+	const wanted = ids.filter( id => parts.some( part => id.includes( part ) ) );
+	for ( const id of wanted ) await auditEntry( page, id, folder );
 } finally {
 	await browser.close();
 }

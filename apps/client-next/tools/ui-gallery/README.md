@@ -31,7 +31,8 @@ With the server running, from `apps/client-next`:
 node tools/ui-gallery/text-audit.mjs [filter] [picture folder]
 ```
 
-It opens every entry whose id matches the filter and lists each text that
+It opens every entry whose id contains the filter, or one of several parts
+divided by commas (`fortress,guild`), and lists each text that
 reaches its button's or window's edge, or runs into another text. A picture
 folder keeps a screenshot of each entry. Text of a window that lies behind
 another can be listed too, so look at the picture before changing anything.

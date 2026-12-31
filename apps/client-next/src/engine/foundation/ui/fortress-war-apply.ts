@@ -20,10 +20,10 @@ export const FORTRESS_WAR_APPLY_ROWS = 8;
 // 662BF0: each slot is 397 x 33.
 export const FORTRESS_WAR_APPLY_SLOT_WIDTH = 397;
 export const FORTRESS_WAR_APPLY_SLOT_HEIGHT = 33;
-// 660C70's FILETIME offsets: the war lasts two hours; applications run
-// from three days before the war for two days.
 // "18:00": an hour and a minute take two digits each.
 const CLOCK_DIGITS = 2;
+// 660C70's FILETIME offsets: the war lasts two hours; applications run
+// from three days before the war for two days.
 const WAR_HOURS = 2;
 const APPLY_OPENS_DAYS = 3;
 const APPLY_DAYS = 2;
