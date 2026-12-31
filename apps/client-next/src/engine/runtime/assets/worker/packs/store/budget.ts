@@ -46,16 +46,23 @@ export function budgetFromQuota( quota: number | undefined ) {
 refreshBudget
 
 The budget from a fresh quota estimate, when the last is old enough. A
-browser that cannot estimate keeps the budget it had.
+failed estimate keeps the budget it had. Before any has succeeded that is
+only the least budget: the next write asks again, and until one answers
+nothing stored is evicted for it (publication.ts makeRoom). It used to stand
+for a minute, and one write of it threw a downloaded game away down to
+512 MiB. A browser without estimates has the least budget for good.
 ================
 */
 export async function refreshBudget( state: StoreState ) {
 	if ( performance.now() - state.estimatedAt < ESTIMATE_INTERVAL_MS ) return;
 	state.estimatedAt = performance.now();
 	try {
-		const estimate = await admit( state.admission, () => navigator.storage.estimate() );
-		state.budget = state.budgetOf( estimate.quota );
-	} catch {}
+		const estimate = await admit( state.admission, async () => navigator.storage?.estimate?.() );
+		state.budget = state.budgetOf( estimate?.quota );
+		state.budgetRead = true;
+	} catch {
+		if ( !state.budgetRead ) state.estimatedAt = -Infinity;
+	}
 }
 
 /*
@@ -65,12 +72,13 @@ hasSpareRoom
 Whether length more bytes fit without evicting anything this release
 serves: within the budget, or in the place of an entry no admitted
 manifest names (an older release's, first in the LRU order). A store not
-yet listed has room as far as anyone knows; its first write lists it.
+yet listed, or whose budget is not read yet, has room as far as anyone
+knows; its next write finds out.
 ================
 */
 export function hasSpareRoom( state: StoreState, length: number ) {
 	const inventory = state.inventory;
-	if ( !inventory.entries || inventory.total + length <= state.budget ) return true;
+	if ( !inventory.entries || !state.budgetRead || inventory.total + length <= state.budget ) return true;
 	const next = leastRecent( inventory );
 	return next !== undefined && !inventory.sizes.has( next[0] );
 }

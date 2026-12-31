@@ -18,8 +18,8 @@ store. Later opens and plays read local bytes, as retail does.
 
 It never competes with the game: it lives in the asset worker, uses none of
 the main thread's request slots, waits whenever a foreground load is active,
-fetches one file at a time, and reports no loading activity. Files already
-installed by an earlier session are skipped without being read.
+and reports no loading activity. Files already installed by an earlier
+session are skipped without being read.
 
 Port-only, not native (#3926): the list's last tier ("rest") is every other
 delivered file - the whole game. The essentials above install either way,
@@ -30,6 +30,11 @@ when the reason clears. Turning the row off stops the rest where it stands;
 turning it back on resumes from the next file, and files an earlier session
 installed are skipped by the store, never fetched again. A store at its own
 limit (packs/store/budget.ts) ends the pass for this visit.
+
+The essentials are fetched one at a time. The rest is walked in several
+places of the list at once (REST_WALKS): its files come in some 3,200 ranged
+reads, and one after another each of them waits out the whole way to the
+server, which for a far player is most of the hours the download took.
 
 ===========================================================================
 */
@@ -62,6 +67,12 @@ const MIN_FREE_QUOTA_BYTES = 256 << 20;
 // The quota estimate is refreshed this many rest files apart; the connection
 // state is cheap and is read before every rest file.
 const STORAGE_CHECK_EVERY_FILES = 256;
+// Runs of rest files walked at once. The pack reader has four ranged reads in
+// flight (packs/blocks.ts READS_IN_FLIGHT); the game keeps the fourth.
+const REST_WALKS = 3;
+// How many consecutive files one walk takes. A pack block holds about 17 of
+// them, so a shorter run would have two walks wait for the same block.
+const REST_RUN_FILES = 64;
 // Status is published on every phase or pause change and this many settled
 // files apart: the Experimental row stays current without a message per file
 // (the loader's throttled progress beat is the same trade).
@@ -107,6 +118,15 @@ export interface BackgroundInstallerOptions {
 	readonly pauseRecheckMs?: number;
 	readonly onStatus?: ( status: BackgroundInstallStatus ) => void;
 }
+
+/*
+================
+RestRun
+
+Consecutive files of the rest: the next one to install and the end.
+================
+*/
+type RestRun = { next: number; readonly end: number; };
 
 /*
 ================
@@ -227,7 +247,9 @@ export function createBackgroundInstaller(
 	let wholeGame = false, essentialsDone = false, restRunning = false;
 	let phase: BackgroundInstallPhase = "waiting";
 	let pauseReason: BackgroundInstallPauseReason | null = null;
-	let essentialPaths: string[] = [], restPaths: string[] = [], restIndex = 0;
+	let essentialPaths: string[] = [], restPaths: string[] = [];
+	// The first file no walk has taken, and the runs a stop left unfinished.
+	let restIndex = 0, unfinished: RestRun[] = [];
 	let storage: BackgroundInstallStorage | null = null, lastReported = -1;
 	let listUrl: URL | null = null;
 
@@ -365,13 +387,80 @@ next toggle-on resumes from the file it stopped at.
 
 	/*
 ================
+restRemains
+================
+	*/
+	function restRemains() {
+		return unfinished.length > 0 || restIndex < restPaths.length;
+	}
+
+	/*
+================
+takeRun
+
+The next run to walk: one a stop left unfinished first, from the file it
+stopped at, so no file is counted twice.
+================
+	*/
+	function takeRun( end: number ): RestRun | undefined {
+		const left = unfinished.shift();
+		if ( left ) return left;
+		if ( restIndex >= end ) return undefined;
+		const run = { next: restIndex, end: Math.min( restIndex + REST_RUN_FILES, end ) };
+		restIndex = run.end;
+		return run;
+	}
+
+	/*
+================
+walkRun
+
+One run's files in order; what a stop leaves is put back. False when the
+store is full or the worker gone.
+================
+	*/
+	async function walkRun( run: RestRun ): Promise<boolean> {
+		let room = true;
+		while ( run.next < run.end && wholeGame && room ) {
+			room = await installOne( restPaths[run.next]!, true );
+			if ( room ) run.next++;
+		}
+		if ( run.next < run.end ) unfinished.push( run );
+		return room;
+	}
+
+	/*
+================
+walkRest
+
+REST_WALKS walks over the next STORAGE_CHECK_EVERY_FILES files. A walk that
+finds no room, or a connection that gives a reason to wait, ends the others
+at their next run. False when there was no room.
+================
+	*/
+	async function walkRest(): Promise<boolean> {
+		const end = Math.min( restIndex + STORAGE_CHECK_EVERY_FILES, restPaths.length );
+		let room = true;
+		const walk = async () => {
+			while ( room && wholeGame && !await pauseReasonNow( false ) ) {
+				const run = takeRun( end );
+				if ( !run ) return;
+				if ( !await walkRun( run ) ) room = false;
+			}
+		};
+		await Promise.all( Array.from( { length: REST_WALKS }, walk ) );
+		return room;
+	}
+
+	/*
+================
 runRest
 
-The whole-game tier, in list order, behind the pause gate. restIndex is the
-resume point: a pass stopped by the row turning off, or by disposal's next
-session, continues where it stopped, and the store skips what it holds. A
-full store ends the pass where it stands: going on would trade one part of
-the game for another. The row says so; turning it on again tries once more.
+The whole-game tier, in list order, behind the pause gate. A pass stopped
+by the row turning off, or by disposal's next session, continues where it
+stopped, and the store skips what it holds. A full store ends the pass
+where it stands: going on would trade one part of the game for another. The
+row says so; turning it on again tries once more.
 ================
 	*/
 	async function runRest() {
@@ -380,25 +469,17 @@ the game for another. The row says so; turning it on again tries once more.
 		done = false;
 		try {
 			setPhase( "rest" );
-			let sinceStorageCheck = STORAGE_CHECK_EVERY_FILES;
-			while ( restIndex < restPaths.length && wholeGame && !lifetime.signal.aborted ) {
-				const reason = await pauseReasonNow( sinceStorageCheck >= STORAGE_CHECK_EVERY_FILES );
-				if ( reason ) {
-					await waitWhilePaused( reason );
-					sinceStorageCheck = STORAGE_CHECK_EVERY_FILES;
-					continue;
-				}
-				sinceStorageCheck++;
-				const path = restPaths[restIndex];
-				if ( path === undefined || !await installOne( path, true ) ) break;
-				restIndex++;
+			while ( restRemains() && wholeGame && !lifetime.signal.aborted ) {
+				const reason = await pauseReasonNow( true );
+				if ( reason ) await waitWhilePaused( reason );
+				else if ( !await walkRest() ) break;
 			}
 			if ( lifetime.signal.aborted ) return;
-			if ( wholeGame && restIndex < restPaths.length ) {
+			if ( wholeGame && restRemains() ) {
 				setPhase( "paused", "quota" );
 				return;
 			}
-			if ( restIndex >= restPaths.length && environment ) {
+			if ( !restRemains() && environment ) {
 				storage = await environment.storage() ?? storage;
 			}
 			done = true;
@@ -456,12 +537,12 @@ setWholeGame
 
 The Experimental row's state (#3926). Turning it on after the essentials
 starts the rest from its resume point; turning it off stops the rest after
-the file in flight. Before start() it is only remembered.
+the files in flight. Before start() it is only remembered.
 ================
 		*/
 		setWholeGame( enabled: boolean ) {
 			wholeGame = enabled;
-			if ( !enabled || !essentialsDone || restRunning || restIndex >= restPaths.length ) {
+			if ( !enabled || !essentialsDone || restRunning || !restRemains() ) {
 				report( true );
 				return;
 			}

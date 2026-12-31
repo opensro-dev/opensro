@@ -48,6 +48,9 @@ export type StoreState = {
 	budgetOf: ( quota: number | undefined ) => number;
 	budget: number;
 	estimatedAt: number;
+	// Whether budget comes from the browser yet; until then it is the least
+	// budget, and nothing is evicted to fit it (store/budget.ts).
+	budgetRead: boolean;
 	admission: Admission;
 	inventory: Inventory;
 	// The shards while open (store/open.ts), and the callers waiting on it.
@@ -80,6 +83,7 @@ export function createStoreState( budgetOf: ( quota: number | undefined ) => num
 		budgetOf,
 		budget: MIN_BUDGET_BYTES,
 		estimatedAt: -Infinity,
+		budgetRead: false,
 		admission: createAdmission(),
 		inventory: createInventory(),
 		opened: null,
