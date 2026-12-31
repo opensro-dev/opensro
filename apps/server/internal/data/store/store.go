@@ -665,7 +665,7 @@ func (s *Store) loadDBLadder(mainExists bool) error {
 // tables only (boot_verify.go), so no step here scales with the
 // database's history.
 func (s *Store) openAndLoadDB(path string) (*sql.DB, *loadedDB, error) {
-	db, err := connectDB(path)
+	db, err := connectWriterDB(path)
 	if err != nil {
 		return nil, nil, err
 	}

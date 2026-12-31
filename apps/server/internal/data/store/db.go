@@ -211,6 +211,9 @@ const (
 // The release receiver runs it.
 const CurrentLayoutVersion = 20
 
+// writerLockOption makes a handle's transactions begin with the write lock.
+const writerLockOption = "?_txlock=immediate"
+
 /*
 ==================
 connectDB
@@ -221,7 +224,30 @@ adopting or configuring it.
 ==================
 */
 func connectDB(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path)
+	return connect(path)
+}
+
+/*
+==================
+connectWriterDB
+
+connectDB for the store's own handle, whose transactions are saves. Each
+takes the write lock when it begins. A save that read a row first held a
+reader's lock, and SQLite refuses to raise that beside another writer (the
+WAL reset, a backup) at once, without the busy wait: the save was lost.
+==================
+*/
+func connectWriterDB(path string) (*sql.DB, error) {
+	return connect(path + writerLockOption)
+}
+
+/*
+==================
+connect
+==================
+*/
+func connect(source string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", source)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +296,7 @@ openDB
 ================
 */
 func openDB(path string) (*sql.DB, error) {
-	db, err := connectDB(path)
+	db, err := connectWriterDB(path)
 	if err != nil {
 		return nil, err
 	}
