@@ -235,29 +235,6 @@ def taken_building_ids(variant, building_ids):
 
 
 # ================
-# without_previous_gates
-#
-# The teleport tables with an earlier Roc pass's rows taken out: its
-# gates by code, their buildings by codename and every link touching
-# one of those gates. A full build starts from the native tables (the
-# module header); this keeps a pass over a tree an earlier one wrote
-# (the standalone main, a rebuild of the stage) identical to a fresh one.
-# ================
-def without_previous_gates(current, building_codes):
-	data = tables.table_rows(current["teleportdata.txt"])
-	gone = {row[1] for row in data if len(row) > 2 and row[2] in GATE_CODES}
-	if not gone:
-		return current
-	kept = dict(current)
-	kept["teleportdata.txt"] = cap110.encode_rows([row for row in data if len(row) <= 2 or row[2] not in GATE_CODES])
-	kept["teleportbuilding.txt"] = cap110.encode_rows([row for row in tables.table_rows(current["teleportbuilding.txt"])
-		if len(row) <= 2 or row[2] not in building_codes])
-	kept["teleportlink.txt"] = cap110.encode_rows([row for row in tables.table_rows(current["teleportlink.txt"])
-		if len(row) <= 2 or not {row[1], row[2]} & gone])
-	return kept
-
-
-# ================
 # add_gates
 #
 # The four Roc gates, their two buildings and the links among them,
@@ -274,7 +251,10 @@ def add_gates(read, variant):
 		if len(row) > 2 and row[1] in building_ids}
 	current = {name: variant.read(variant_tables.text_path(name)) for name in TELEPORT_TABLES}
 	current["text"] = variant.read(variant_tables.text_path(NAME_TABLE))
-	current = without_previous_gates(current, building_codes)
+	# A full build starts from the native tables (the module header); this
+	# keeps a pass over a tree an earlier one wrote (the standalone main, a
+	# rebuild of the stage) identical to a fresh one.
+	current = variant_gates.without_gates(current, GATE_CODES, building_codes)
 	for name in TELEPORT_TABLES:
 		variant.write(variant_tables.text_path(name), current[name])
 	taken = taken_building_ids(variant, building_ids)

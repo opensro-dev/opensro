@@ -43,12 +43,12 @@ const TOWN_POSE = { regionId: 105 * 256 + 79, x: 1000, y: 0, z: 1000, angle: 0 }
 test("the page list shares the shipped page objects between calls", () => {
 	const first = worldMapPages(), second = worldMapPages();
 	assert.notEqual( first, second );
-	assert.deepEqual( first.map( page => page.id ), [ 1, 2, 3, 4, 5, 1001, 1002 ] );
+	assert.deepEqual( first.map( page => page.id ), [ 1, 2, 3, 4, 5, 1001, 1002, 1003 ] );
 	for ( let i = 0; i < first.length; i++ ) assert.equal( first[i], second[i] );
 	// A layout's extra pages slot between the same shared towns and
 	// fortresses, not copies of them.
 	const withExtra = worldMapPages( EXTRA_LAYOUT );
-	assert.deepEqual( withExtra.map( page => page.id ), [ 1, 2, 3, 4, 5, 12, 1001, 1002 ] );
+	assert.deepEqual( withExtra.map( page => page.id ), [ 1, 2, 3, 4, 5, 12, 1001, 1002, 1003 ] );
 	assert.equal( withExtra[0], first[0] );
 	assert.equal( withExtra[7], first[6] );
 });

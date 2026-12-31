@@ -43,6 +43,17 @@ What a source authors, and what the engine does with it:
 	          characters but places only Jangan's. Hotan's official
 	          stands in Hotan town, outside the fortress regions. The
 	          marker names the rows it appended, as Arabia's standings.
+	pulleys   the wheels that open the fortress's gates: npcpos standings
+	          like the staff's, named in the same spec list. Without them
+	          the holder cannot open its own gates.
+	gates     the teleports into and inside the siege world: the field
+	          gates outside the fortress, the fortress gates behind them,
+	          and the charge, glory and revival gates, with their
+	          buildings and links. Without them nobody enters the
+	          fortress, and a holder revives nowhere (later_fortress_gates.py).
+	flags     the source's force_addobject.txt crest banners on the
+	          fortress's and its town's walls, which show the holder's
+	          crest.
 	skills    the structures' default skills, by codename: a later id
 	          is another skill in v1.150 (v1.188's fort stone aura
 	          30252 is v1.150's SKILL_MALL_PET_SKILL_COLD_136; the
@@ -68,6 +79,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from content import later_fortress_gates
 from content import later_sectors
 from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as monsters
@@ -104,6 +116,10 @@ FORTRESS_ID_COLUMN = 1
 # skilldata's codename column.
 SKILL_CODE_COLUMN = 3
 LOCALINFO_TABLE = "worldmap_localinfo.txt"
+# The crest banners the client adds to the world, and their fortress
+# codename column.
+FLAG_TABLE = "force_addobject.txt"
+FLAG_FORTRESS_COLUMN = 10
 # The source's object placements (navmesh/objectstring.ifo in Data.pk2),
 # their file signature and text encoding.
 OBJECTSTRING = "navmesh/objectstring.ifo"
@@ -148,6 +164,9 @@ class FortressSpec:
 	# spec publishes one (the Bandit fortress's 1002); None publishes
 	# no page rows.
 	map_page: int | None = None
+	# The teleportdata codes of the fortress's gates, field side first;
+	# every one must stand in the source.
+	gate_codes: tuple = ()
 
 
 # ================
@@ -380,6 +399,9 @@ def remove_owned(spec, variant, prior):
 	if prior.get("forgeFortress"):
 		forge_fortress = str(prior["forgeFortress"])
 		sky.keep_rows(variant, FORGE_TABLE, lambda row: len(row) <= 1 or row[1] != forge_fortress)
+	sky.keep_rows(variant, FLAG_TABLE,
+		lambda row: len(row) <= FLAG_FORTRESS_COLUMN or not prior.get("flags") or row[FLAG_FORTRESS_COLUMN] != spec.fortress_code)
+	later_fortress_gates.remove_gates(variant, prior.get("gates", {}))
 	page_ids = {str(page) for page in prior.get("mapPageIds", [])}
 	sky.keep_rows(variant, MAPINFO_TABLE, lambda row: not row or row[0] not in page_ids)
 	pin_ids = {str(pin) for pin in prior.get("localInfoIds", [])}
@@ -471,7 +493,7 @@ def fortress_source(spec, read):
 	page_rows, pin_rows = map_page_rows(spec, read)
 	return {"later": later, "regions": regions, "zones": zones, "zoneNames": {row[2].strip() for row in zones},
 		"laterNpcpos": later_npcpos, "needed": needed, "fortressRow": fortress_row,
-		"pageRows": page_rows, "pinRows": pin_rows}
+		"pageRows": page_rows, "pinRows": pin_rows, "gates": later_fortress_gates.gate_source(spec, read)}
 
 
 # ================
@@ -482,7 +504,7 @@ def fortress_source(spec, read):
 # interrupted build) still leaves the off path everything it needs,
 # including the native sectors a later fortress replaces.
 # ================
-def write_provisional(spec, variant, prior, source, sectors):
+def write_provisional(spec, variant, prior, source, sectors, standings):
 	planned = {f"{later_sectors.MAP_ARCHIVE}/{y}/{x}{extension}" for x, y in sectors for extension in tables.MAP_EXTENSIONS}
 	provisional = {
 		"enabled": True,
@@ -494,7 +516,9 @@ def write_provisional(spec, variant, prior, source, sectors):
 		"forgeFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
 		"regions": sorted(source["regions"]),
 		"nameSymbols": prior.get("nameSymbols", []),
-		"npcStandings": prior.get("npcStandings", []),
+		"npcStandings": standings,
+		"flags": True,
+		"gates": source["gates"],
 		"files": sorted(set(prior.get("files", [])) | planned),
 	}
 	provisional.update(page_ids(source))
@@ -715,26 +739,63 @@ def append_new_rows(variant, name, rows):
 
 
 # ================
-# stage_staff
+# staff_owned
 #
-# The staff's standings, by the shipped ids. A standing the world
-# already has stays the world's; one the prior marker named stays owned
-# through a rebuild. Returns the owned rows.
+# The staff's standings this import owns, by the shipped ids. A standing
+# the world already has stays the world's; one the prior marker named
+# stays owned through a rebuild. Asked before the first write, so the
+# provisional marker names them and a run that stops part way leaves
+# nobody standing on the off path.
 # ================
-def stage_staff(spec, variant, source, shipped_chars, prior):
+def staff_owned(spec, variant, source, prior):
 	if not spec.staff_codes:
 		return []
+	shipped_chars = monsters.tree_characters(variant, spec.character_shard)
 	native_id_by_code = {row[2]: row[1] for row in shipped_chars if len(row) > 2}
 	later_id_by_code = {code: row[1] for code, row in source["later"].items()}
 	wanted = staff_standings(spec, source["laterNpcpos"], later_id_by_code, native_id_by_code)
+	standing = standings_of(variant.read(variant_tables.text_path(sky.STANDING_TABLE)))
+	prior_standings = {tuple(row) for row in prior.get("npcStandings", [])}
+	return [row for row in wanted if tuple(row) not in standing or tuple(row) in prior_standings]
+
+
+# ================
+# standings_of
+# ================
+def standings_of(raw):
+	return {tuple(row[:5]) for row in tables.table_rows(raw) if len(row) >= 5}
+
+
+# ================
+# stage_staff
+#
+# The owned standings the table does not hold yet, appended.
+# ================
+def stage_staff(variant, owned):
 	game_path = variant_tables.text_path(sky.STANDING_TABLE)
 	raw = variant.read(game_path)
-	standing = {tuple(row[:5]) for row in tables.table_rows(raw) if len(row) >= 5}
-	prior_standings = {tuple(row) for row in prior.get("npcStandings", [])}
-	appended = [row for row in wanted if tuple(row) not in standing]
+	standing = standings_of(raw)
+	appended = [row for row in owned if tuple(row) not in standing]
 	if appended:
 		variant.write(game_path, characters.append_rows(raw, appended))
-	return [row for row in wanted if tuple(row) not in standing or tuple(row) in prior_standings]
+
+
+# ================
+# stage_flags
+#
+# The fortress's crest banners, appended once. Returns their number.
+# ================
+def stage_flags(spec, variant, read):
+	if not read.has(FLAG_TABLE):
+		return 0
+	rows = [row for row in tables.table_rows(read(FLAG_TABLE))
+		if len(row) > FLAG_FORTRESS_COLUMN and row[0] == "1" and row[FLAG_FORTRESS_COLUMN] == spec.fortress_code]
+	game_path = variant_tables.text_path(FLAG_TABLE)
+	raw = variant.read(game_path)
+	standing = {row[FLAG_FORTRESS_COLUMN] for row in tables.table_rows(raw) if len(row) > FLAG_FORTRESS_COLUMN}
+	if spec.fortress_code not in standing:
+		variant.write(game_path, characters.append_rows(raw, rows))
+	return len(rows)
 
 
 # ================
@@ -794,7 +855,8 @@ def stage_fortress(spec, variant, run):
 	archive_hashes = {"Media": tables.sha256_of(media_archive.data)}
 	read = later_tables.Archive.media(media_archive.data, media_archive.index)
 	source = fortress_source(spec, read)
-	write_provisional(spec, variant, run.prior, source, later_sectors.region_sectors(source["regions"]))
+	owned_standings = staff_owned(spec, variant, source, run.prior)
+	write_provisional(spec, variant, run.prior, source, later_sectors.region_sectors(source["regions"]), owned_standings)
 	refs, shipped_chars = stage_characters(spec, variant, source, run.prior, read)
 	stage_zone_rows(spec, variant, source)
 	summon_fortress = stage_summons(spec, variant, read, source, shipped_chars)
@@ -802,7 +864,9 @@ def stage_fortress(spec, variant, run):
 	if source["pageRows"]:
 		append_new_rows(variant, MAPINFO_TABLE, source["pageRows"])
 		append_new_rows(variant, LOCALINFO_TABLE, source["pinRows"])
-	owned_standings = stage_staff(spec, variant, source, shipped_chars, run.prior)
+	stage_staff(variant, owned_standings)
+	gate_links = later_fortress_gates.stage_gates(spec, variant, read, source["gates"])
+	flags = stage_flags(spec, variant, read)
 	sky.merge_regions(variant, tables.table_rows(read(sky.REGION_TABLE)), source["regions"])
 	sky.merge_zone_names(variant, read, source["regions"], ())
 	# The fortress's and the new structures' name texts join the name
@@ -838,6 +902,9 @@ def stage_fortress(spec, variant, run):
 		"summonFortress": summon_fortress,
 		"forgeFortress": forge_fortress,
 		"forgeSkipped": forge_skipped,
+		"gates": source["gates"],
+		"gateLinks": gate_links,
+		"flags": flags,
 		"regions": sorted(source["regions"]),
 		"sectors": [[x, y] for x, y in terrain["sectors"]],
 		"tileRemap": {str(k): v for k, v in sorted(terrain["tileRemap"].items())},

@@ -15,8 +15,10 @@ the fortress: siegefortress.txt holds Jangan alone, the 43 INS_FORT_BJ
 event zones are absent, and the sectors are the ground before the
 fortress was built. This stages the v1.188 sectors over them, the
 FORTRESS_BIJEOKDAN row (id 6), its zones and their placements, the fort
-stone and small gate the shipped tables lack, and the fortress's
-world-map page (1002) with its icons and art. Its registration desk is
+stone and small gate the shipped tables lack, the two pulleys that open
+its gates, its eight gates (two in the field, three into the fortress,
+and the charge, glory and revival gates), the crest banners on its walls,
+and the fortress's world-map page (1002) with its icons and art. Its registration desk is
 Jangan's: the row names NPC_CH_FORTRESS_OFFICIAL, who already stands
 in Jangan.
 
@@ -95,7 +97,11 @@ SPEC = fortress.FortressSpec(
 	model_fallbacks=MODEL_FALLBACKS,
 	# The fortress's own staff (the second Chinese set); the official
 	# is Jangan's, shared as in the v1.188 tables, which stand only one.
-	staff_codes=("NPC_CH_FORTRESS_MANAGER2", "NPC_CH_FORTRESS_BATTLEAIDE2", "NPC_CH_FORTRESS_SMITH2"),
+	staff_codes=("NPC_CH_FORTRESS_MANAGER2", "NPC_CH_FORTRESS_BATTLEAIDE2", "NPC_CH_FORTRESS_SMITH2",
+		"STRUCTURE_GATE_PULLEY_BJ_01", "STRUCTURE_GATE_PULLEY_BJ_02"),
+	gate_codes=("GATE_BD_FORT_GATE1", "GATE_BD_FORT_GATE2",
+		"GATE_BJ_FORT_GATE1", "GATE_BJ_FORT_GATE2", "GATE_BJ_FORT_GATE3",
+		"GATE_BJ_CHARGE_GATE", "GATE_BJ_GLORY_GATE", "GATE_BJ_REVIVAL_GATE"),
 )
 
 

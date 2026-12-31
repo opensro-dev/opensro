@@ -73,16 +73,21 @@ now uses too. Each import stages:
 - the model closure of the placed objects and the new structures;
 - the event-zone rows and the siegefortress row;
 - the structure characters the shipped tables lack, in the import's own character shard;
-- the fortress staff's v1.188 `npcpos` standings, by the shipped character ids;
+- the fortress staff's v1.188 `npcpos` standings, by the shipped character ids, and with them the pulleys
+  that open the fortress's gates;
+- the fortress's gates with their buildings and links: the field gates that lead in, the fortress gates
+  behind them, and the charge, glory and revival gates. The names ship with v1.150;
+- the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.
 
-The Bandit import also publishes the fortress's world-map page: the v1.188 `worldmap_mapinfo.txt` row for
+Both imports also publish the fortress's world-map page. Bandit's is the v1.188 `worldmap_mapinfo.txt` row for
 page 1002, the `worldmap_localinfo.txt` icon rows that name it (the two `fort_small_worldmap` icons at
 91009-91010 and the page's eleven markers, rows 95016-95026: the staff trio and the revival, charge,
 pulley, fort and glory gate icons - thirteen rows name the page in all, and the engine imports each
 one), and the Media art the native tree lacks (`map_fort_bijuckdan.ddj`,
 `fort_small_worldmap.ddj`, the fortress crest). The M map opens the page from those icons, as it opens
-Jangan's page 1001, and the battle aide's fortress map reads the same page row.
+Jangan's page 1001, and the battle aide's fortress map reads the same page row. Hotan's is page 1003 with
+its seventeen icon rows (91011-91013 and 95027-95040) and `map_fort_hotan.ddj`.
 
 The server bundle's structure-zones projection merges every `objectstring.*portonly.ifo` beside the native
 `objectstring.ifo`. A zone two files place differently stops the build.
@@ -102,8 +107,10 @@ while it stands built and passes once it is destroyed or before it is built. Lea
 | Regions | 16 (`RN_FORT_BIJEOKDAN`, sectors x 77-80, z 67-70; they already exist natively and are replaced) | 40 (`RN_FORT_HOTAN`) |
 | Zones | 43 | 52 |
 | Characters | `STRUCTURE_FORT_STONE_BJ_01`, `STRUCTURE_SMALL_GATE_BJ_01` in `characterdata_290000.txt` | `STRUCTURE_BIG_GATE_HT_01`, `STRUCTURE_FORT_STONE_HT_01` in `characterdata_300000.txt` |
+| Gates | 8: two in the field, three into the fortress, charge, glory, revival | 10: three in the field, four into the fortress, charge, glory, revival |
+| Pulleys and banners | 2 and 8 | 3 and 12 |
 | Staff | `NPC_CH_FORTRESS_MANAGER2`, `_BATTLEAIDE2`, `_SMITH2` | `NPC_KT_FORTRESS_OFFICIAL` (in Hotan town), `_MANAGER`, `_BATTLEAIDE`, `_SMITH`, `_TRAINER` |
-| Registration | siegefortress id 6, fee 500,000, tax targets 96; world-map page 1002 | siegefortress id 3, fee 1,000,000, tax targets 63 |
+| Registration | siegefortress id 6, fee 500,000, tax targets 96; world-map page 1002 | siegefortress id 3, fee 1,000,000, tax targets 63; world-map page 1003 |
 
 The Hotan off path is exact. It removes every row the marker (`.opensro-hotan-fortress.json`) names, and
 puts back the native bytes of every file it replaced. A marker is written before the first change, so a

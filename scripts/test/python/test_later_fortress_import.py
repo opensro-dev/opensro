@@ -22,6 +22,7 @@ from content import later_tables
 import dataclasses
 import later_fixtures
 import re
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,7 @@ from test_skytemple_import import region_navmesh
 from content import bandit_fortress_import as bandit
 from content import constantinople_import as constantinople
 from content import hotan_fortress_import as hotan
+from content import later_fortress_gates as gates
 from content import later_fortress_import as fortress
 from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as monsters
@@ -78,7 +80,18 @@ class SpecsTest(unittest.TestCase):
 		self.assertIn("NPC_EU_FORTRESS_OFFICIAL", constantinople.SPEC.staff_codes)
 		codes = [code for spec in SPECS for code in spec.staff_codes]
 		self.assertEqual(len(codes), len(set(codes)))
-		self.assertTrue(all("FORTRESS_" in code for code in codes))
+		self.assertTrue(all("FORTRESS_" in code or "GATE_PULLEY_" in code for code in codes))
+
+	def test_the_later_fortresses_open_their_own_gates(self):
+		# Gates the holder cannot open and a siege world nobody enters
+		# are no fortress: each stages its pulleys and all its teleports.
+		for spec, pulleys, count in ((bandit.SPEC, 2, 8), (hotan.SPEC, 3, 10)):
+			self.assertEqual(sum("GATE_PULLEY_" in code for code in spec.staff_codes), pulleys)
+			self.assertEqual(len(set(spec.gate_codes)), count)
+			for kind in ("CHARGE", "GLORY", "REVIVAL"):
+				self.assertEqual(sum(kind in code for code in spec.gate_codes), 1, kind)
+		codes = [code for spec in SPECS for code in spec.gate_codes]
+		self.assertEqual(len(codes), len(set(codes)))
 
 	def test_model_fallbacks_name_backslash_paths(self):
 		for spec in (bandit.SPEC, hotan.SPEC):
@@ -174,6 +187,38 @@ class EngineTest(unittest.TestCase):
 			# The index line goes with the shard: a listed but missing shard stops every read.
 			self.assertEqual(tables.table_rows(variant.read(text("characterdata.txt"))), [["characterdata_5000.txt"]])
 			self.assertFalse(variant.exists(placement))
+
+
+class InterruptedRunTest(unittest.TestCase):
+	"""
+	================
+	InterruptedRunTest
+
+	A run that stops after its staff stood used to leave them behind:
+	its marker did not name them, and the next run took them for the
+	world's own.
+	================
+	"""
+
+	def test_a_run_that_stops_part_way_owns_its_staff(self):
+		spec = dataclasses.replace(hotan.SPEC, staff_codes=("NPC_KT_FORTRESS_OFFICIAL",))
+		own, staff = ["1", "100", "1.0", "2.0", "3.0"], ["22456", "24199", "154.38", "151.53", "811.03998"]
+		source = {"later": {"NPC_KT_FORTRESS_OFFICIAL": ["1", "9001"]}, "laterNpcpos": [["9001"] + staff[1:]],
+			"zones": [], "fortressRow": ["1", "3"], "regions": set(), "gates": {}, "pageRows": []}
+		row = ["1", "22456", "NPC_KT_FORTRESS_OFFICIAL"]
+		native = {text("npcpos.txt"): monsters.encode_rows([own])}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant, \
+				mock.patch.object(fortress.monsters, "tree_characters", return_value=[row]):
+			standings = fortress.staff_owned(spec, variant, source, {})
+			fortress.write_provisional(spec, variant, {}, source, [], standings)
+			fortress.stage_staff(variant, standings)
+			marker = json.loads((variant.root / spec.marker).read_text(encoding="utf-8"))
+			self.assertEqual(fortress.staff_owned(spec, variant, source, marker), [staff])
+			fortress.stage_staff(variant, standings)
+			self.assertEqual(tables.table_rows(variant.read(text("npcpos.txt"))), [own, staff])
+			variant.write(text("characterdata.txt"), monsters.encode_rows([["characterdata_5000.txt"]]))
+			fortress.remove_owned(spec, variant, marker)
+			self.assertEqual(tables.table_rows(variant.read(text("npcpos.txt"))), [own])
 
 
 class NativeIdsTest(unittest.TestCase):
@@ -348,7 +393,8 @@ class MapPageTest(unittest.TestCase):
 		self.assertEqual(pins[0][1], "2")
 
 	def test_a_spec_without_a_page_publishes_nothing(self):
-		self.assertEqual(fortress.map_page_rows(hotan.SPEC, self.read([], [])), ([], []))
+		spec = dataclasses.replace(hotan.SPEC, map_page=None)
+		self.assertEqual(fortress.map_page_rows(spec, self.read([], [])), ([], []))
 
 	def test_a_page_the_source_lacks_is_refused(self):
 		with self.assertRaisesRegex(ValueError, "worldmap_mapinfo"):
@@ -374,6 +420,101 @@ class MapPageTest(unittest.TestCase):
 			fortress.remove_owned(hotan.SPEC, variant, prior)
 			self.assertEqual([row[0] for row in tables.table_rows(variant.read(text("worldmap_mapinfo.txt")))], ["1001"])
 			self.assertEqual([row[0] for row in tables.table_rows(variant.read(text("worldmap_localinfo.txt")))], ["91006"])
+
+
+def gate_row(identity, code, building, world="1"):
+	return ["1", identity, code, building, "SN_" + code, "1", "0", "0", "0", "100", "0", "0", world]
+
+
+def building_row(identity, code):
+	row = ["0"] * 58
+	row[0], row[1], row[2], row[5] = "1", identity, code, "SN_" + code
+	return row
+
+
+def link_row(near, far):
+	return ["1", near, far] + ["0", "1", "0"] + ["0"] * 15
+
+
+def banner_row(fortress_code):
+	return ["1", "res\\flag.bsr", "70", "59", "1", "2", "3", "0", "0", "0", fortress_code, "// wall"]
+
+
+class GatesTest(unittest.TestCase):
+	"""
+	================
+	GatesTest
+
+	The teleports and crest banners a later fortress brings: they join
+	the variant's own rows, twice is once, and the off path takes out
+	exactly them.
+	================
+	"""
+
+	SPEC = dataclasses.replace(hotan.SPEC, gate_codes=("GATE_FIELD", "GATE_INNER"))
+
+	def setUp(self):
+		texts = [["1", "SN_" + code] + [""] * 9 for code in ("GATE_FIELD", "GATE_INNER", "STORE_FIELD", "STORE_INNER")]
+		self.native = {
+			"teleportdata.txt": [gate_row("5", "GATE_TOWN", "2096"), gate_row("353", "GATE_OTHER", "0")],
+			"teleportbuilding.txt": [building_row("2096", "STORE_TOWN")],
+			"teleportlink.txt": [link_row("5", "353")],
+			"textdataname.txt": texts,
+			"force_addobject.txt": [banner_row("FORTRESS_JANGAN")],
+		}
+		# The town gate has another id in the later client.
+		self.source = later_tables.Archive.of({name: monsters.encode_rows(rows) for name, rows in {
+			"teleportdata.txt": [gate_row("7", "GATE_TOWN", "2096"), gate_row("150", "GATE_FIELD", "24286"),
+				gate_row("153", "GATE_INNER", "24289", "4"), gate_row("9", "GATE_UNRELATED", "0")],
+			"teleportbuilding.txt": [building_row("24286", "STORE_FIELD"), building_row("24289", "STORE_INNER")],
+			"teleportlink.txt": [link_row("150", "153"), link_row("153", "150"), link_row("153", "7"), link_row("7", "9")],
+			"textdata_object.txt": [],
+			"force_addobject.txt": [banner_row("FORTRESS_JANGAN"), banner_row("FORTRESS_HOTAN"), banner_row("FORTRESS_HOTAN")],
+		}.items()})
+
+	def rows(self, variant, name):
+		return tables.table_rows(variant.read(text(name)))
+
+	def stage(self, variant):
+		owned = gates.gate_source(self.SPEC, self.source)
+		return {"gates": owned, "links": gates.stage_gates(self.SPEC, variant, self.source, owned),
+			"flags": fortress.stage_flags(self.SPEC, variant, self.source)}
+
+	def test_gates_and_banners_join_once_and_leave_whole(self):
+		native = {text(name): monsters.encode_rows(rows) for name, rows in self.native.items()}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant:
+			staged = self.stage(variant)
+			self.assertEqual(self.stage(variant), staged)
+			self.assertEqual(staged["gates"]["buildings"], ["STORE_FIELD", "STORE_INNER"])
+			self.assertEqual((staged["links"], staged["flags"]), (3, 2))
+			placed = {row[2]: row for row in self.rows(variant, "teleportdata.txt")}
+			self.assertEqual(sorted(placed), ["GATE_FIELD", "GATE_INNER", "GATE_OTHER", "GATE_TOWN"])
+			self.assertEqual(placed["GATE_INNER"][12], "4")
+			buildings = {row[1]: row[2] for row in self.rows(variant, "teleportbuilding.txt")}
+			self.assertEqual(buildings[placed["GATE_FIELD"][3]], "STORE_FIELD")
+			links = {tuple(row[1:3]) for row in self.rows(variant, "teleportlink.txt")}
+			field, inner = placed["GATE_FIELD"][1], placed["GATE_INNER"][1]
+			self.assertEqual(links, {("5", "353"), (field, inner), (inner, field), (inner, "5")})
+			self.assertEqual([row[10] for row in self.rows(variant, "force_addobject.txt")],
+				["FORTRESS_JANGAN", "FORTRESS_HOTAN", "FORTRESS_HOTAN"])
+
+			fortress.remove_owned(self.SPEC, variant, staged)
+			for name, rows in self.native.items():
+				self.assertEqual(self.rows(variant, name), rows, name)
+
+	def test_a_gate_the_source_lacks_is_refused(self):
+		spec = dataclasses.replace(self.SPEC, gate_codes=("GATE_FIELD", "GATE_GONE"))
+		with self.assertRaisesRegex(ValueError, "GATE_GONE"):
+			gates.gate_source(spec, self.source)
+
+	def test_a_gate_name_v150_lacks_is_refused(self):
+		self.native["textdataname.txt"] = []
+		native = {text(name): monsters.encode_rows(rows) for name, rows in self.native.items()}
+		named = [["1", "SN_GATE_FIELD", "kr", "", "", "", "", "", "Gate", ""]]
+		read = lambda name: monsters.encode_rows(named) if name == "textdata_object.txt" else self.source(name)
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant:
+			with self.assertRaisesRegex(ValueError, "gate names"):
+				gates.stage_gates(self.SPEC, variant, read, gates.gate_source(self.SPEC, self.source))
 
 
 class ShippedClosureTest(unittest.TestCase):
