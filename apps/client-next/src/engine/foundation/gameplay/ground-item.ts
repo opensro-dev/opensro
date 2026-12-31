@@ -213,13 +213,15 @@ export function isDropInAppear( appear: number | undefined ): boolean {
 }
 
 // 86E0D0: the pickup shortcut scans unclaimed items within a strict 50-unit 3D range.
+// Port-only: one the junk row hides is not on this player's ground.
 export function nearestGroundItem(
 	entities: readonly EntityState[],
 	origin: import("@/engine/contracts/gameplay").Pose
 ): number {
 	let best = 50, gid = 0;
 	for ( const entity of entities ) {
-		if ( !entity.groundItem || entity.groundItem.claimantGid || !entity.gid ) continue;
+		const item = entity.groundItem;
+		if ( !item || item.claimantGid || item.hidden || !entity.gid ) continue;
 		const distance = groundItemDistance( entity, origin );
 		if ( distance < best ) {
 			best = distance;

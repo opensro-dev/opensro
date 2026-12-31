@@ -14,13 +14,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 
-const { junkDrop } = await import( "../../src/engine/foundation/gameplay/ground-item.ts" );
+const { junkDrop, nearestGroundItem } = await import( "../../src/engine/foundation/gameplay/ground-item.ts" );
 const { nearestPickable } = await import( "../../src/engine/foundation/gameplay/pickup-nearest.ts" );
 const { groundItemNameVisible } = await import( "../../src/engine/foundation/ui/ground-item-label.ts" );
 const { createCharacterSelection } = await import( "../../src/engine/foundation/animation/character-selection.ts" );
 const { experimentalOptions, experimentalGameplay } = await import(
 	"../../src/engine/foundation/ui/experimental-options.ts"
 );
+const { createWorldCore } = await import( "../../src/engine/runtime/simulation/worker/session/world/core.ts" );
 const { createEntities } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"
 );
@@ -28,7 +29,7 @@ const { createEntities } = await import(
 const REGION = 0x6b4f;
 const POTION_REF = 5, ELIXIR_REF = 6;
 const POTION_TYPE = 0x8ec, ELIXIR_TYPE = 0x0d6c;
-const SINGLE_SPAWN = 0x30d7;
+const SINGLE_SPAWN = 0x30d7, LOCAL_GID = 0x32a6, ACTION_REQUEST = 0x72cd;
 
 /*
 ================
@@ -50,14 +51,13 @@ function dropRow( /** @type {number} */ refObjId, /** @type {number} */ gid ) {
 
 /*
 ================
-droppedWorld
+worldBootstrap
 
-A world with an elixir already lying at gid 2 and a potion at gid 1.
+A world that knows one potion and one elixir.
 ================
 */
-function droppedWorld() {
-	const entities = createEntities();
-	entities.bootstrap( {
+function worldBootstrap() {
+	return {
 		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
@@ -71,7 +71,19 @@ function droppedWorld() {
 			}
 		],
 		localPlayerEntry: { modelRef: 1933, startProfile: { regionId: REGION, x: 1, y: 2, z: 3, angle: 0 } }
-	} );
+	};
+}
+
+/*
+================
+droppedWorld
+
+A world with an elixir already lying at gid 2 and a potion at gid 1.
+================
+*/
+function droppedWorld() {
+	const entities = createEntities();
+	entities.bootstrap( worldBootstrap() );
 	entities.receive( { opcode: SINGLE_SPAWN, payload: dropRow( POTION_REF, 1 ) }, 100 );
 	entities.receive( { opcode: SINGLE_SPAWN, payload: dropRow( ELIXIR_REF, 2 ) }, 100 );
 	return entities;
@@ -146,6 +158,10 @@ test("a hidden drop has no name, no body and is not picked up", () => {
 	const local = { gid: 9, ...at };
 	assert.equal( nearestPickable( drops, local, new Set() ), elixir );
 	assert.equal( nearestPickable( [ potion ], local, new Set() ), undefined );
+	assert.equal( nearestGroundItem( drops, at ), elixir.gid );
+	assert.equal( nearestGroundItem( [ potion ], at ), 0 );
+	entities.hideJunkDrops( false );
+	assert.equal( nearestGroundItem( entities.groundItems(), at ), potion.gid, "off takes the first of two as near" );
 	entities.dispose();
 });
 
@@ -153,4 +169,23 @@ test("the row is off unless turned on, and reaches the simulation", () => {
 	assert.equal( experimentalOptions().hideJunkDrops, false );
 	assert.equal( experimentalOptions( { hideJunkDrops: 1 } ).hideJunkDrops, false );
 	assert.equal( experimentalGameplay( experimentalOptions( { hideJunkDrops: true } ) ).hideJunkDrops, true );
+});
+
+test("a pickup of a drop the row has just hidden is dropped, and off sends it", () => {
+	/** @type {{ opcode: number }[]} */
+	const sent = [];
+	const core = createWorldCore( frame => sent.push( frame ) );
+	const pickups = () => sent.filter( frame => frame.opcode === ACTION_REQUEST ).length;
+	/** @param {boolean} on */
+	const junkRow = on => core.experimental( experimentalGameplay( experimentalOptions( { hideJunkDrops: on } ) ) );
+	core.bootstrap( worldBootstrap() );
+	core.receive( { opcode: LOCAL_GID, payload: Buffer.from( [ 7, 0, 0, 0, 0, 0, 0, 0 ] ) }, 0 );
+	core.receive( { opcode: SINGLE_SPAWN, payload: dropRow( POTION_REF, 1 ) }, 0 );
+	junkRow( true );
+	core.command( { kind: "pickup", gid: 1 }, 1 );
+	assert.equal( pickups(), 0 );
+	junkRow( false );
+	core.command( { kind: "pickup", gid: 1 }, 2 );
+	assert.equal( pickups(), 1 );
+	core.dispose();
 });

@@ -6238,6 +6238,8 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "pickup" ) {
 				if ( entity.kind !== "ground-item" ) throw new Error( "Target is not a ground item" );
+				// Port-only: the junk row hid the drop after the press chose it.
+				if ( entity.groundItem?.hidden ) return null;
 				if ( repeatPress.held( "pickup", entity.gid, now ) ) return null;
 				const frame = pickup.request( entity.gid );
 				if ( !frame ) return null;
