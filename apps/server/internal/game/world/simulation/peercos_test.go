@@ -182,3 +182,38 @@ func TestFreshCOSFirstSightCarriesTheSummonSubState(t *testing.T) {
 		t.Fatalf("later scope entry sub-state = %d", row[len(row)-1])
 	}
 }
+
+/*
+================
+TestTransportPvpStateReachesItsViewersOnce
+
+A viewer that already holds a transport hears its owner's PvP state when it
+changes, once, without the transport leaving the screen; a later viewer
+receives it in the spawn row.
+================
+*/
+func TestTransportPvpStateReachesItsViewersOnce(t *testing.T) {
+	owner := peerSession("owner", "A", 1, "Owner")
+	pet := PeerCOS{Row: wire.CosSpawnBand2{Band: 2, RefObjID: 9, Gid: 100, OwnerGid: PlayerObjectID(1)},
+		World: owner.World, Session: 1, Generation: 1}
+	owner.COS = &pet
+	source := &fakeSource{sessions: []SessionSnapshot{owner, peerSession("viewer", "A", 2, "Viewer")}}
+	push := &fakePusher{}
+	ticker := newTestTicker(source, push)
+	ticker.RunTick(1000)
+	for i, state := range []uint8{1, 1, 0} {
+		want := []int{1, 0, 1}[i]
+		push.toSession = nil
+		changed := pet
+		changed.Row.PvpState = state
+		source.sessions[0].COS = &changed
+		ticker.RunTick(int64(1100 + 100*i))
+		frames := peerFramesTo(push, "viewer", wire.OpObjectStateRefresh)
+		if len(frames) != want || len(peerFramesTo(push, "viewer", wire.OpSingleObjectSpawn)) != 0 || len(peerFramesTo(push, "viewer", wire.OpObjectDespawn)) != 0 {
+			t.Fatalf("step %d: %d state frames, want %d and no respawn", i, len(frames), want)
+		}
+		if want == 1 && (frames[0][4] != wire.StateChannelPvp || frames[0][5] != state) {
+			t.Fatalf("step %d: state frame %v, want PvP state %d", i, frames[0], state)
+		}
+	}
+}

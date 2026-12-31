@@ -18,6 +18,7 @@ package progression
 
 import (
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 )
@@ -25,7 +26,7 @@ import (
 // transportBagBand is the characterdata TID band of the transport
 // vehicles: the band-2 family whose 0x3158 record carries a cargo bag
 // (the riding and pet bands author none this rule sizes).
-const transportBagBand = 2
+const transportBagBand = domain.TransportBand
 
 /*
 ================

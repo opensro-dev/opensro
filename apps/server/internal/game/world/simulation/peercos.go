@@ -51,6 +51,7 @@ type shownCOS struct {
 	revision   uint64
 	session    uint64
 	generation uint64
+	pvpState   uint8
 }
 
 type cosViewerKey struct {
@@ -84,6 +85,7 @@ type cosActorKey struct {
 	mounted      bool
 	ownerGid     uint32
 	ownerHidden  bool
+	pvpState     uint8
 	block        worldgeom.InterestBlock
 }
 
@@ -210,6 +212,20 @@ func (p PeerCOS) frames(nowMs int64, spawn bool) []Frame {
 
 /*
 ================
+pvpStateFrame
+
+The owner's PvP state for a viewer that already holds the pet. The original
+server repeats it on the pet as it changes, since the client judges a
+transport by the transport's own state (client 858FC0).
+================
+*/
+func (p PeerCOS) pvpStateFrame() Frame {
+	state := wire.ObjectStateRefresh{Gid: p.Row.Gid, StateType: wire.StateChannelPvp, Value: p.Row.PvpState}
+	return Frame{Opcode: wire.OpObjectStateRefresh, Payload: state.Encode()}
+}
+
+/*
+================
 divisionTickState.addCOSWatcher
 ================
 */
@@ -282,6 +298,7 @@ func (t *Ticker) runPeerCOSVisibility(state *divisionTickState, nowMs int64, ses
 				revision:     pet.Revision,
 				mounted:      pet.Mounted,
 				ownerGid:     pet.Row.OwnerGid,
+				pvpState:     pet.Row.PvpState,
 				ownerHidden:  ownerHidden,
 				block:        block,
 			})
@@ -397,6 +414,11 @@ func (t *Ticker) runPeerCOSVisibility(state *divisionTickState, nowMs int64, ses
 				state.addCOSWatcher(gid, viewer.SessionID)
 			}
 			sameLife := exists && old.ref == p.Row.RefObjID && old.session == p.Session && old.generation == p.Generation
+			if sameLife && old.pvpState != p.Row.PvpState {
+				t.Push.PushToSession(viewer.SessionID, []Frame{p.pvpStateFrame()})
+				old.pvpState = p.Row.PvpState
+				shown[gid] = old
+			}
 			if sameLife && old.revision == p.Revision && old.mounted == p.Mounted {
 				continue
 			}
@@ -404,7 +426,7 @@ func (t *Ticker) runPeerCOSVisibility(state *divisionTickState, nowMs int64, ses
 				t.Push.PushToSession(viewer.SessionID, []Frame{{ScopeGID: gid, Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode()}})
 			}
 			t.Push.PushToSession(viewer.SessionID, p.frames(nowMs, !sameLife))
-			shown[gid] = shownCOS{mounted: p.Mounted, ref: p.Row.RefObjID, revision: p.Revision, session: p.Session, generation: p.Generation}
+			shown[gid] = shownCOS{mounted: p.Mounted, ref: p.Row.RefObjID, revision: p.Revision, session: p.Session, generation: p.Generation, pvpState: p.Row.PvpState}
 			state.addCOSWatcher(gid, viewer.SessionID)
 		}
 		for gid := range shown {
