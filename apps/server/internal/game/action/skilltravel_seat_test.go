@@ -82,7 +82,7 @@ func TestTeleportSeatKeepsTheCellNearestItsHeight(t *testing.T) {
 		}
 		to := from
 		to.Y = c.requestedY
-		plan, ok := rt.planSkillSeat("c", from, rest, to, true)
+		plan, ok := rt.planSkillSeat("c", from, rest, to, landClicked)
 		if !ok || plan.owner.Kind != c.wantKind || plan.to.Y != c.wantY {
 			t.Fatalf("%s: seat ok=%v owner %v y %v, want owner %v y %v", c.name, ok, plan.owner.Kind, plan.to.Y, c.wantKind, c.wantY)
 		}

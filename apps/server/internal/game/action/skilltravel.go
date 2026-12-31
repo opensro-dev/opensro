@@ -38,6 +38,25 @@ const terrainExitMinimum = 29.0
 // landingExitDirections is the number of exit legs, evenly spaced.
 const landingExitDirections = 8
 
+// clickReached is how close to the click the walk must end for the
+// clicked height to describe the landing.
+const clickReached = 1.0
+
+/*
+================
+skillLanding
+
+How a movement skill picks the surface it lands on.
+================
+*/
+type skillLanding uint8
+
+const (
+	landWalked  skillLanding = iota // the cell the walk rests on
+	landClicked                     // the cell nearest the clicked height
+	landCut                         // the cell nearest the height the walk reached
+)
+
 /*
 ================
 skillTravelPlan
@@ -60,7 +79,7 @@ all authority unchanged; clipping retains the surface actually reached.
 ================
 */
 func (rt *Runtime) planSkillTravel(name string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (skillTravelPlan, bool) {
-	return rt.planSkillMove(name, from, owner, to, false)
+	return rt.planSkillMove(name, from, owner, to, landWalked)
 }
 
 /*
@@ -75,10 +94,34 @@ the same rule movement.ts applies to a kind-2 displacement. Never by the
 walk's resting surface. Seating with that surface as the hint kept a
 terrain owner and dropped a Wizard who teleported across a deck onto the
 ground under it (region 0x6687, y -30 -> -111, #3927).
+
+A click past the skill's range is cut on the straight line to it, and the
+height there is nobody's click. An arched bridge rises above that line, so
+the ground under it was the nearer layer (region 0x61A5: line 82, deck 98,
+ground 73). The v1.188 server reads the height after its move query, on
+the surface the move reached, and so does landCut.
 ================
 */
-func (rt *Runtime) planSkillTeleport(name string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (skillTravelPlan, bool) {
-	return rt.planSkillMove(name, from, owner, to, true)
+func (rt *Runtime) planSkillTeleport(name string, from simulation.Spawn, owner simulation.NavOwner, to, clicked simulation.Spawn) (skillTravelPlan, bool) {
+	landing := landCut
+	if groundDistance(to, clicked) <= clickReached {
+		landing = landClicked
+	}
+	return rt.planSkillMove(name, from, owner, to, landing)
+}
+
+/*
+================
+groundDistance
+
+The X/Z distance between two places, across region borders.
+================
+*/
+func groundDistance(a, b simulation.Spawn) float64 {
+	return math.Hypot(worldgeom.Delta(
+		worldgeom.RegionXZ{RegionID: a.RegionID, X: a.X, Z: a.Z},
+		worldgeom.RegionXZ{RegionID: b.RegionID, X: b.X, Z: b.Z},
+	))
 }
 
 /*
@@ -97,11 +140,11 @@ along the chord to the furthest seat that does, and a cast with no such
 seat is refused (the caster keeps its place and its resources).
 ================
 */
-func (rt *Runtime) planSkillMove(name string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn, teleport bool) (skillTravelPlan, bool) {
+func (rt *Runtime) planSkillMove(name string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn, landing skillLanding) (skillTravelPlan, bool) {
 	if rt.ConstrainMovement == nil && rt.ConstrainWalk == nil {
 		return skillTravelPlan{}, false
 	}
-	plan, ok := rt.planSkillSeat(name, from, owner, to, teleport)
+	plan, ok := rt.planSkillSeat(name, from, owner, to, landing)
 	if !ok {
 		return skillTravelPlan{}, false
 	}
@@ -110,11 +153,14 @@ func (rt *Runtime) planSkillMove(name string, from simulation.Spawn, owner simul
 	}
 	a := worldgeom.RegionXZ{RegionID: from.RegionID, X: from.X, Z: from.Z}
 	b := worldgeom.RegionXZ{RegionID: plan.to.RegionID, X: plan.to.X, Z: plan.to.Z}
+	if landing == landClicked {
+		landing = landCut
+	}
 	for step := 1; step < landingExitSteps; step++ {
 		fraction := 1 - float64(step)/landingExitSteps
 		p := worldgeom.Interpolate(a, b, fraction)
 		back := simulation.Spawn{RegionID: p.RegionID, X: p.X, Y: from.Y + (to.Y-from.Y)*fraction, Z: p.Z, Angle: to.Angle}
-		if candidate, ok := rt.planSkillSeat(name, from, owner, back, teleport); ok && rt.landingHasExit(name, candidate) {
+		if candidate, ok := rt.planSkillSeat(name, from, owner, back, landing); ok && rt.landingHasExit(name, candidate) {
 			return candidate, true
 		}
 	}
@@ -161,18 +207,23 @@ func (rt *Runtime) landingHasExit(name string, plan skillTravelPlan) bool {
 planSkillSeat
 
 One destination: the walk refuses or clips it, then the landing is seated.
+A walk stopped short of the click lands on the surface it reached.
 ================
 */
-func (rt *Runtime) planSkillSeat(name string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn, teleport bool) (skillTravelPlan, bool) {
-	requestedY := to.Y
+func (rt *Runtime) planSkillSeat(name string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn, landing skillLanding) (skillTravelPlan, bool) {
+	requested := to
 	to, walk, err := rt.constrainWalk(name, from, owner, to)
 	if err != nil {
 		return skillTravelPlan{}, false
 	}
+	height := to.Y
+	if landing == landClicked && groundDistance(to, requested) <= clickReached {
+		height = requested.Y
+	}
 	to.X, to.Z = math.Trunc(to.X), math.Trunc(to.Z)
 	owner = walk.Rest
-	if rt.ResolveNavOwner != nil && teleport {
-		owner, to.Y = rt.seatTeleport(to, walk.Rest, requestedY)
+	if rt.ResolveNavOwner != nil && landing != landWalked {
+		owner, to.Y = rt.seatTeleport(to, walk.Rest, height)
 	} else if rt.ResolveNavOwner != nil {
 		if resolved, y, ok := rt.ResolveNavOwner(to, walk.Rest); ok {
 			owner, to.Y = resolved, y
@@ -190,7 +241,7 @@ func (rt *Runtime) planSkillSeat(name string, from simulation.Spawn, owner simul
 seatTeleport
 
 A teleport's landing cell: of the cells at the point, the one nearest the
-requested height (FindNavCell, terrain wins ties). The point is seated
+given height (FindNavCell, terrain wins ties). The point is seated
 afresh, with no owner hint (#3927), and the cell the walk itself rests on
 is weighed beside it. The quantized point can sit just off the edge of
 the deck the walk ended on, where the fresh query no longer finds that
@@ -200,19 +251,19 @@ terrain at y 338 inside a closed pocket under the arena (#6107). The
 walk's resting cell is a cell at the point too, so it stays a candidate.
 ================
 */
-func (rt *Runtime) seatTeleport(to simulation.Spawn, rest simulation.NavOwner, requestedY float64) (simulation.NavOwner, float64) {
+func (rt *Runtime) seatTeleport(to simulation.Spawn, rest simulation.NavOwner, height float64) (simulation.NavOwner, float64) {
 	owner, y := rest, to.Y
 	best := math.Inf(1)
 	at := to
-	at.Y = requestedY
+	at.Y = height
 	if fresh, freshY, ok := rt.ResolveNavOwner(at, simulation.NavOwner{}); ok {
-		owner, y, best = fresh, freshY, math.Abs(freshY-requestedY)
+		owner, y, best = fresh, freshY, math.Abs(freshY-height)
 	}
-	// A fresh cell at the requested height itself: none can be nearer.
+	// A fresh cell at that height itself: none can be nearer.
 	if best == 0 || !rest.Resolved() {
 		return owner, y
 	}
-	if held, heldY, ok := rt.ResolveNavOwner(to, rest); ok && math.Abs(heldY-requestedY) < best {
+	if held, heldY, ok := rt.ResolveNavOwner(to, rest); ok && math.Abs(heldY-height) < best {
 		owner, y = held, heldY
 	}
 	return owner, y

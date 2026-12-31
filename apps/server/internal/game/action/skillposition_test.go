@@ -274,7 +274,7 @@ func TestTeleportSeatsTheNearestLayer(t *testing.T) {
 		to := simulation.Spawn{RegionID: 26247, X: 341, Y: deckY, Z: 398}
 		plan, ok := skillTravelPlan{}, false
 		if teleport {
-			plan, ok = rt.planSkillTeleport("c", from, deck, to)
+			plan, ok = rt.planSkillTeleport("c", from, deck, to, to)
 		} else {
 			plan, ok = rt.planSkillTravel("c", from, deck, to)
 		}
