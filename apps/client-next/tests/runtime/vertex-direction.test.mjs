@@ -105,7 +105,10 @@ test("outside contact uses decoded endpoint directions without acquiring a cell"
 	// Walking underneath a bridge starts on the triangle side in X/Z.
 	// A two-sided railing blocks without lifting the walker onto its cell.
 	const bridge = {
-		x: 0, y: 0, z: 0, yaw: 0,
+		x: 0,
+		y: 0,
+		z: 0,
+		yaw: 0,
 		terrainCells: [ [ -100, -100, 100, 100 ] ],
 		mesh: { ...mesh, edges: Uint32Array.of( 0, 1, 0, NO_CELL, 3, 0 ) }
 	};
