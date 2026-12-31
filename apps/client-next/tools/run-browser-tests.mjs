@@ -12,7 +12,9 @@ its ".test.mjs"; a named test may need any of the three.
 
 The server is this folder's Vite on a free port, so a run never reads
 another checkout's pages (a dev server on the usual port may serve any of
-them). The files run one after another: each opens its own Chrome.
+them). The files run one after another: each opens its own Chrome. The page
+is loaded once before the first file, so no test's own time limit pays for
+the first Chrome start and Vite's first pass over the whole client.
 
 ===========================================================================
 */
@@ -20,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { launchProbeBrowser } from "../../../scripts/lib/probeBrowser.mjs";
 import { runTestFiles } from "./lib/run-test-files.mjs";
 
 const CLIENT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
@@ -62,8 +65,26 @@ async function startServer() {
 	return server;
 }
 
+/*
+================
+loadOnce
+
+Opens the client in a browser and closes it again: Vite keeps what it built
+for the first page. On 12-31 that first page took a hosted runner over 30 s.
+================
+*/
+async function loadOnce() {
+	const { browser, page } = await launchProbeBrowser();
+	try {
+		await page.goto( process.env.SRO_PROBE_CLIENT_NEXT_BASE_URL, { timeout: FILE_TIMEOUT_MS } );
+	} finally {
+		await browser.close();
+	}
+}
+
 const files = testFiles( process.argv.slice( 2 ) ), server = await startServer();
 try {
+	await loadOnce();
 	const failed = await runTestFiles( files, FILE_TIMEOUT_MS );
 	for ( const { name, reason } of failed ) console.error( `FAILED ${name}: ${reason}` );
 	console.log( `browser tests: ${files.length - failed.length} of ${files.length} files passed` );
