@@ -9,7 +9,7 @@ id lookup UI code uses.
 
 ===========================================================================
 */
-import { parsePressAdmit, percentOf, type PressAdmit } from "./press-admission";
+import { parsePressAdmit, parsePressReplace, percentOf, type PressAdmit, type PressReplace } from "./press-admission";
 import type { Progression } from "./progression";
 
 // The refusal 5DE690 answers with a Confirm box rather than silence (practice-box.ts).
@@ -95,6 +95,9 @@ export interface SkillMetadata {
 	// The row's 58D8F0 inputs (press-admission.ts): the local press is
 	// predicted only when the server will admit it.
 	readonly admit?: PressAdmit;
+	// The replacement descriptor of a timed row no player presses (Premium,
+	// scrolls, event buffs); a player row's is in admit (effectReplacement).
+	readonly replace?: PressReplace;
 	readonly cooldownGroup?: number;
 	readonly masteries: readonly Requirement[];
 	readonly prerequisites: readonly Requirement[];
@@ -150,6 +153,17 @@ resourceCostAt). A caster whose rate lowers the cost may pay less.
 */
 export function skillMpCost( skill: SkillMetadata, maxMp: number ): number {
 	return ((skill.mp ?? 0) + percentOf( maxMp, skill.mpPercent ?? 0 )) | 0;
+}
+/*
+================
+effectReplacement
+
+The replacement descriptor of an effect's row, whoever casts it: undefined
+when the server publishes none, which leaves the press undecided.
+================
+*/
+export function effectReplacement( row: SkillMetadata | undefined ): PressReplace | undefined {
+	return row?.admit?.replace ?? row?.replace;
 }
 export function skillCatalog( value: unknown ): readonly SkillMetadata[] {
 	const source = (value as {
@@ -265,6 +279,7 @@ export function skillCatalog( value: unknown ): readonly SkillMetadata[] {
 			...(ui.holdsCaster === true ? { holdsCaster: true } : {}),
 			...(ui.chain === true ? { chain: true } : {}),
 			...(ui.admit === undefined ? {} : { admit: parsePressAdmit( ui.admit ) }),
+			...(ui.replace === undefined ? {} : { replace: parsePressReplace( ui.replace ) }),
 			cooldownGroup: uint( ui.cooldownGroup ?? 0, 255 ),
 			masteries: requirements( ui.masteries, 2 ),
 			prerequisites: requirements( ui.prerequisites, 3 )

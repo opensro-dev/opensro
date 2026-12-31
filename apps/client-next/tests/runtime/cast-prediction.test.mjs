@@ -27,6 +27,8 @@ const { createCombat } = await import(
 const { createCharacterPresentation } = await import( "../../src/engine/runtime/characters/characters.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 
+// B419: u32 gid, u32 skill, u32 token.
+const ATTACH_BYTES = 12;
 const FIXTURE = new URL(
 	"../../../server/internal/game/item/wire/testdata/skill_action_result_fixture.json",
 	import.meta.url
@@ -252,11 +254,39 @@ const local = {
 
 /*
 ================
+buffRow
+
+A timed row no player presses: no admission, its descriptor in replace.
+================
+*/
+function buffRow( { id, replace } ) {
+	return {
+		id,
+		group: id,
+		level: 1,
+		status: false,
+		effectRider: false,
+		ui: {
+			name: "SKILL_MALL_TEST",
+			trainable: false,
+			spCost: 0,
+			targetRequired: false,
+			cooldownMs: 0,
+			...(replace ? { replace } : {}),
+			masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
+			prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ]
+		}
+	};
+}
+
+/*
+================
 pressAt
 
 Presses skill 30 (range 60, an action of 1 s) at a monster dx away and
 returns the published prediction. before runs ahead of the press, after
-right behind it; ui.monster overrides the monster's fields.
+right behind it; ui.monster overrides the monster's fields, ui.effectRow adds
+the row of a buff no player casts.
 ================
 */
 function pressAt( dx, ui = {}, before = game => {}, after = game => {} ) {
@@ -285,7 +315,7 @@ function pressAt( dx, ui = {}, before = game => {}, after = game => {} ) {
 				prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
 				...ui
 			}
-		} ]
+		}, ...(ui.effectRow ? [ buffRow( ui.effectRow ) ] : []) ]
 	} );
 	game.seed( local );
 	before( game );
@@ -449,6 +479,46 @@ test("a press for a weapon the caster lacks predicts neither its cast nor its co
 		);
 		assert.equal( state?.castPrediction?.skill === 30, admitted, `cast prediction for ${weaponKinds}` );
 		assert.equal( standIn, admitted, `cooldown stand-in for ${weaponKinds}` );
+	}
+});
+
+/*
+================
+attachedEffect
+
+B419: an effect of skill stands on the caster.
+================
+*/
+function attachedEffect( skill ) {
+	const payload = Buffer.alloc( ATTACH_BYTES );
+	payload.writeUInt32LE( LOCAL_GID, 0 );
+	payload.writeUInt32LE( skill, 4 );
+	payload.writeUInt32LE( 1, 8 );
+	return { opcode: 0xb419, payload };
+}
+
+test("a press beside Premium starts at once: a buff no player casts publishes its descriptor too", () => {
+	// Premium+ (31120): category 3, group 874, cbuf, no state. The server
+	// skips it for every press; without a descriptor the client could not
+	// tell and never predicted for a caster who had it.
+	const press = { category: 0, group: 251, rank: 1, states: 0x37000000 };
+	const premium = { category: 3, group: 874, rank: 1, cbuf: true };
+	for (
+		const [label, replace, expected] of /** @type {const} */ ([
+			[ "published", premium, true ],
+			[ "holds a state the press installs", { ...premium, cbuf: false, states: 13 }, false ],
+			[ "undecided", { ...premium, undecided: true }, false ],
+			[ "not published", undefined, false ]
+		])
+	) {
+		const states = label.startsWith( "holds" ) ? 13 : press.states;
+		const prediction = pressAt( 50, {
+			admit: { weaponKinds: [ 255, 255 ], replace: { ...press, states } },
+			effectRow: { id: 31120, replace }
+		}, game => {
+			game.receive( attachedEffect( 31120 ), 900 );
+		} );
+		assert.equal( prediction?.skill === 30, expected, label );
 	}
 });
 
