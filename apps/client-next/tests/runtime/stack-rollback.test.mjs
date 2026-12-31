@@ -87,7 +87,12 @@ const CONFIGURABLE_FAMILIES = [
 	0x156c,
 	0xdec,
 	0x15ec,
-	0x3dec
+	0x3dec,
+	// The winter rewards (rewardstacks.go): scroll, firework, summon boxes.
+	0xeec,
+	0xb6c,
+	0xfec,
+	0x17ec
 ];
 
 test("all configurable families transfer retained stacks", () => {
@@ -159,4 +164,36 @@ test("native stone singles retain count-only cross-container behavior", () => {
 			to: [ { ...retained, slot: 0 } ]
 		} );
 	}
+});
+
+test("retained winter reward and ride summon stacks split at their native cap (#6251)", () => {
+	for ( const [flags, cap] of [ [ 0xeec, 10 ], [ 0xb6c, 10 ], [ 0xfec, 10 ], [ 0x17ec, 10 ], [ 0x11ec, 1 ] ] ) {
+		const result = planContainerMove(
+			[ item( 13, 50, flags ) ],
+			{ source: 13, destination: 14, quantity: 3 },
+			new Map( [ [ 1, cap ] ] ),
+			"bag"
+		);
+		assert.deepEqual(
+			result.map( row => [ row.slot, row.quantity ] ),
+			[ [ 13, 47 ], [ 14, 3 ] ],
+			flags.toString( 16 )
+		);
+	}
+});
+
+test("Jewel Boxes merge at 250 and survive a rollback without admitting other event stacks", () => {
+	const boxes = { ...item( 13, 249, 0x04ec ), refObjId: 3862 };
+	const move = { source: 13, destination: 14, quantity: 249 };
+	const merged = planContainerMove(
+		[ boxes, { ...boxes, slot: 14, quantity: 4 } ],
+		move,
+		new Map( [ [ 3862, 250 ] ] ),
+		"bag"
+	);
+	assert.deepEqual( merged.map( row => row.quantity ), [ 3, 250 ] );
+	const caps = new Map( [ [ 3862, 10 ], [ 1, 10 ] ] );
+	const result = planWholeTransfer( [ boxes ], [ { ...boxes, slot: 0, quantity: 1 } ], 13, 0, caps );
+	assert.deepEqual( [ result.from[0].quantity, result.to[0].quantity ], [ 240, 10 ] );
+	assert.throws( () => planWholeTransfer( [ item( 13, 249, 0x04ec ) ], [ item( 0, 1, 0x04ec ) ], 13, 0, caps ) );
 });

@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-strint_uniques.go - STR and INT counterparts of the field uniques
+strint_uniques.go - STR and INT counterparts of the uniques
 
 Port-only, not native. SRO_STR_INT_UNIQUES is off by default. Private
 shards split a field unique into build-locked copies so a physical party
@@ -15,6 +15,12 @@ distinct RefObjID, codename and name. Loot parity is therefore a property
 of the clone, not a second table: the unique reward prepass and the four
 SRO_UNIQUE_* switches read the reference's grade, level and country, so a
 variant pays exactly what its base pays.
+
+The setting picks where the copies appear. "events" loads them as
+references only: the field keeps its native uniques, and a game master or an
+event spawns the normal, the STR or the INT build by its reference. "on"
+also gives the field uniques' copies the field, as follows. The bosses of
+strIntEventBases have copies for events only, whatever the setting.
 
 The three builds live at the same time on the species' own spawn points,
 each in a hive of its own. A species keeps every anchor, its hive limit
@@ -38,11 +44,23 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 )
 
 // EnvStrIntUniques is the owner switch for the build-locked unique copies.
 const EnvStrIntUniques = "SRO_STR_INT_UNIQUES"
+
+// Where the build-locked copies appear. The zero value is the native
+// population: no copy exists.
+const (
+	StrIntOff StrIntUniques = iota
+	// StrIntEvents: the copies are references an event or a game master
+	// spawns; no spawn point holds one.
+	StrIntEvents
+	// StrIntField: the copies also respawn on their species' points.
+	StrIntField
+)
 
 // strIntRefBase is the first synthetic reference id. It sits above the
 // training-dummy band (5000100+level, levels 1..140) and below nothing the
@@ -64,12 +82,38 @@ const (
 
 /*
 ================
+StrIntUniques
+
+Where the build-locked copies of the field uniques appear.
+================
+*/
+type StrIntUniques uint8
+
+/*
+================
 UniqueBuild
 
 The permanent allocation a build-locked unique variant admits.
 ================
 */
 type UniqueBuild uint8
+
+/*
+================
+UniqueBuild.Label
+
+"STR", "INT", or "" for the native rule.
+================
+*/
+func (build UniqueBuild) Label() string {
+	switch build {
+	case UniqueBuildSTR:
+		return "STR"
+	case UniqueBuildINT:
+		return "INT"
+	}
+	return ""
+}
 
 // strIntUniqueBases are the uniques that gain STR and INT copies, in the
 // order their variants take reference ids. Every entry is a field unique
@@ -84,6 +128,41 @@ var strIntUniqueBases = []string{
 	"MOB_KK_ISYUTARU",
 	"MOB_TK_BONELORD",
 	"MOB_RM_TAHOMET",
+}
+
+// strIntEventBases are the bosses whose copies only an event or a game
+// master spawns: their own places run on schedules and chains a copy has no
+// part in. They take the reference ids after the field uniques', in this
+// order: append only, the client's model table names the same ids
+// (strIntUniqueModels, presentation-catalog.ts).
+var strIntEventBases = []string{
+	// The temple bosses, each in its lowest form.
+	"MOB_GOD_TOGUI_TOGUIELDER_A1",
+	"MOB_GOD_FLAME_COWKING_A1",
+	"MOB_GOD_GHOST_UNDINE_A1",
+	// The Qin-Shi Tomb.
+	"MOB_TQ_SOUTHGUARDIAN",
+	"MOB_TQ_NORTHGUARDIAN",
+	"MOB_TQ_WESTGUARDIAN",
+	"MOB_TQ_EASTGUARDIAN",
+	"MOB_TQ_FLAMEMASTER",
+	"MOB_TQ_WHITESNAKE",
+	// The Egyptian bosses.
+	"MOB_SD_SELKIS",
+	"MOB_SD_NEITH",
+	"MOB_SD_ANUBIS",
+	"MOB_SD_ISIS",
+	"MOB_SD_SETH",
+	// The Jupiter Temple and Kidemonas.
+	"MOB_JUPITER_YUNO",
+	"MOB_ARABIA_KIDEMONAS",
+	"MOB_JUPITER_BABILION",
+	"MOB_JUPITER_JUPITER",
+	"MOB_JUPITER_BAAL",
+	// Arabia.
+	"MOB_ARABIA_KARKADANN",
+	"MOB_ARABIA_MUSTAFA",
+	"MOB_ARABIA_MAD_GENERAL",
 }
 
 // strIntVariant is one copy of a base unique: its codename and name suffix,
@@ -102,38 +181,43 @@ var strIntVariants = []strIntVariant{
 
 /*
 ================
-StrIntUniquesEnabled
+StrIntUniquesFromEnv
 
-Explicit "on", "1" or "true" admits the variants; anything else leaves the
-native population exactly as the data shipped it.
+"events" loads the copies for events only; "on", "1" or "true" also gives
+them the field. Anything else leaves the native population exactly as the
+data shipped it.
 ================
 */
-func StrIntUniquesEnabled() bool {
+func StrIntUniquesFromEnv() StrIntUniques {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvStrIntUniques))) {
+	case "events":
+		return StrIntEvents
 	case "1", "on", "true":
-		return true
+		return StrIntField
 	}
-	return false
+	return StrIntOff
 }
 
 /*
 ================
 AppendStrIntUniques
 
-Adds the build-locked copies and joins them to the base's spawn points. Off
-is a no-op. On fails before startup when a base unique or one of its nests
+Adds the build-locked copies and, for the field, joins them to the base's
+spawn points. Off is a no-op. Otherwise it fails before startup when a base unique or one of its nests
 is missing: a partial roster would publish notices for a unique nobody can
-find, which is worse than refusing to boot.
+find, which is worse than refusing to boot. An event boss belongs to an
+area with a switch of its own: one that is not installed gets no copies,
+and its reference ids stay reserved so the next boss keeps its own.
 
-Every build keeps the whole anchor list in a hive of its own, so all three
+In the field every build keeps the whole anchor list in a hive of its own, so all three
 can be up at the same time. The shared points are marked (NestRow.
 UniqueShare) and the population lets only one live unique hold a point at a
 time: a spawn takes a point no other copy stands on, which keeps the copies
 off each other's ground without taking any anchor away from the base.
 ================
 */
-func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
-	if !enabled {
+func AppendStrIntUniques(template Template, where StrIntUniques) (Template, error) {
+	if where == StrIntOff {
 		return template, nil
 	}
 	refs := maps.Clone(template.Refs)
@@ -141,8 +225,7 @@ func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
 		refs = make(map[uint32]MonsterRef, len(template.Refs))
 	}
 	ids := make(map[string][strIntBuilds - 1]uint32, len(strIntUniqueBases))
-	next := strIntRefBase
-	for _, codename := range strIntUniqueBases {
+	for index, codename := range strIntUniqueBases {
 		baseID, ok := refIDByCodename(template.Refs, codename)
 		if !ok {
 			return Template{}, fmt.Errorf("%s: unique %s is not in the installed template", EnvStrIntUniques, codename)
@@ -150,20 +233,62 @@ func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
 		if len(nestsOfRef(template.Nests, baseID)) == 0 {
 			return Template{}, fmt.Errorf("%s: unique %s has no nest to copy", EnvStrIntUniques, codename)
 		}
-		base := template.Refs[baseID]
-		var variantIDs [strIntBuilds - 1]uint32
-		for index, variant := range strIntVariants {
-			id := next
-			next++
-			if existing, exists := refs[id]; exists {
-				return Template{}, fmt.Errorf("%s: reference %d is already %s", EnvStrIntUniques, id, existing.Codename)
-			}
-			refs[id] = strIntRef(base, id, variant)
-			variantIDs[index] = id
+		variantIDs, err := addStrIntCopies(refs, template.Refs[baseID], index)
+		if err != nil {
+			return Template{}, err
 		}
 		ids[codename] = variantIDs
 	}
+	for index, codename := range strIntEventBases {
+		baseID, ok := refIDByCodename(template.Refs, codename)
+		if !ok {
+			continue
+		}
+		if _, err := addStrIntCopies(refs, template.Refs[baseID], len(strIntUniqueBases)+index); err != nil {
+			return Template{}, err
+		}
+	}
 
+	nests := template.Nests
+	if where == StrIntField {
+		nests = strIntFieldNests(template, ids)
+	}
+	result := TemplateFromParts(refs, nests).withTempleEntry(template)
+	result.EvidenceMatches = template.EvidenceMatches
+	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
+	return result, nil
+}
+
+/*
+================
+addStrIntCopies
+
+Adds base's STR and INT copy to refs under the ids of its place in the
+roster, the field uniques first, and returns them in strIntVariants order.
+================
+*/
+func addStrIntCopies(refs map[uint32]MonsterRef, base MonsterRef, place int) ([strIntBuilds - 1]uint32, error) {
+	var ids [strIntBuilds - 1]uint32
+	for index, variant := range strIntVariants {
+		id := strIntRefBase + uint32(place*len(strIntVariants)+index)
+		if existing, exists := refs[id]; exists {
+			return ids, fmt.Errorf("%s: reference %d is already %s", EnvStrIntUniques, id, existing.Codename)
+		}
+		refs[id] = strIntRef(base, id, variant)
+		ids[index] = id
+	}
+	return ids, nil
+}
+
+/*
+================
+strIntFieldNests
+
+The template's nests with the copies on their species' own spawn points; ids
+holds each species' copies in strIntVariants order.
+================
+*/
+func strIntFieldNests(template Template, ids map[string][strIntBuilds - 1]uint32) []NestRow {
 	nests := make([]NestRow, 0, len(template.Nests))
 	for _, nest := range template.Nests {
 		slot, shared := strIntSlotOf(template.Refs, nest.RefObjID)
@@ -184,11 +309,7 @@ func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
 			nests = append(nests, clone)
 		}
 	}
-
-	result := TemplateFromParts(refs, nests).withTempleEntry(template)
-	result.EvidenceMatches = template.EvidenceMatches
-	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
-	return result, nil
+	return nests
 }
 
 /*
@@ -223,20 +344,15 @@ StrIntBaseCodename
 The base unique a build-locked copy was cloned from, and whether the codename
 is one of the roster's copies at all. The suffix knowledge stays here so a
 reward rule keyed by the shipped species reaches a copy by its own name: a
-suffix from strIntVariants over a shipped base in strIntUniqueBases. An
+suffix from strIntVariants over a shipped base in either roster. An
 _L2/_L3 row, a _CLON row and every other codename resolve to nothing.
 ================
 */
 func StrIntBaseCodename(codename string) (string, bool) {
 	for _, variant := range strIntVariants {
 		base, found := strings.CutSuffix(codename, variant.suffix)
-		if !found {
-			continue
-		}
-		for _, known := range strIntUniqueBases {
-			if base == known {
-				return base, true
-			}
+		if found && (slices.Contains(strIntUniqueBases, base) || slices.Contains(strIntEventBases, base)) {
+			return base, true
 		}
 	}
 	return "", false

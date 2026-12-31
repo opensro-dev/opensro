@@ -129,3 +129,28 @@ test("a teleport from the deck to the ground under it leaves the deck", () => {
 	const landed = teleport( m, { x: 30, y: 0 } );
 	assert.ok( landed.x === 30 && landed.y === 0, `landed on the ground (${JSON.stringify( landed )})` );
 });
+
+test("a full precision receipt on a raised platform supersedes predicted terrain under it", () => {
+	const m = standing( false );
+	const below = teleport( m, { x: 30, y: 0 } );
+	const from = { ...below, y: DECK_Y };
+	const to = { ...below, x: 60 };
+	m.request( to, STEP_MS * 2 );
+	m.step( STEP_MS * 3 );
+	m.receive(
+		new TextEncoder().encode( JSON.stringify( {
+			v: 1,
+			id: 1,
+			gid: GID,
+			accepted: true,
+			serverTimeMs: 100,
+			world: { spawn: to, moveSegment: { from, startedAtMs: 100, arrivesAtMs: 700 } }
+		} ) ),
+		STEP_MS * 4,
+		GID
+	);
+	assert.equal( m.state().pendingMoves, 0 );
+	assert.equal( defined( m.state().pose ).y, DECK_Y );
+	m.step( STEP_MS * 6 );
+	assert.equal( defined( m.state().pose ).y, DECK_Y );
+});

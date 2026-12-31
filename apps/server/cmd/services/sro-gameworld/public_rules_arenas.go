@@ -41,16 +41,19 @@ battleArenaRule
 func battleArenaRule() publicstats.Rule {
 	smallWin := battlearena.Coins(battlearena.ModeRandom, battlearena.ResultWin)
 	smallOther := battlearena.Coins(battlearena.ModeRandom, battlearena.ResultLose)
+	largeWin := battlearena.Coins(battlearena.ModeGuild, battlearena.ResultWin)
+	largeOther := battlearena.Coins(battlearena.ModeGuild, battlearena.ResultLose)
 	now := fmt.Sprintf("Player-versus-player matches you sign up for. "+
 		"Talk to the Battle Arena Manager in a main town while a sign-up window is open (%d minutes, several times a day; the times are on the schedule). "+
 		"Sign up alone (random) or with a party of at least %d, at level %d or higher. "+
 		"When sign-up closes, the players are split into two teams of up to 8, 16 or 32 and moved into an arena. "+
 		"Score matches: every kill, of a player or of the arena's monsters, scores a point for the killer's team. "+
 		"Flag matches: take the flags from the white poles and plant them on your team's poles; a flying flag counts far more than kills. "+
-		"A win pays %d arena coins, any other result %d; the Battle Arena Exchanger in Hotan trades the coins for degree 9 rings, earrings and necklaces. "+
+		"Random and Party matches pay %d Arena Coins for a win and %d otherwise. Guild and Job matches pay %d for a win and %d otherwise. "+
+		"Spend Arena Coins plus gold at the Arena Item Manager near Storage-Keeper Auisan in Hotan for rings, earrings and necklaces. "+
 		"Dying in the arena costs no EXP: you come back at your team's gate after %d seconds.",
 		int(battlearena.ParticipationWindow/time.Minute), battlearena.MinPartyMembers, battlearena.MinLevel,
-		smallWin, smallOther, battlearena.ReviveAfterMs/int64(time.Second/time.Millisecond))
+		smallWin, smallOther, largeWin, largeOther, battlearena.ReviveAfterMs/int64(time.Second/time.Millisecond))
 	return publicstats.Rule{Flag: battlearena.Env, On: battlearena.Enabled(),
 		Native: "There is no Battle Arena.",
 		Now:    now,

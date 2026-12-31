@@ -80,11 +80,27 @@ type Stats struct {
 	// (+0x208) when it is absent.
 	DamageReturn      enterworld.SkillDamageReturn
 	DamageReturnSkill uint32
+	// BlockReturn is the strongest worn socket stone's bldr and
+	// BlockReturnSkill its row (#3911).
+	BlockReturn      enterworld.SkillDamageReturn
+	BlockReturnSkill uint32
+	// StruckStatusSkill is the highest worn stone whose status blocks are
+	// rolled on whoever hurts this player (#3911); 0 when none.
+	StruckStatusSkill uint32
 	// graph is the player's evaluated keeper; nil for monster snapshots. It is
 	// built once per snapshot and never mutated afterwards.
 	graph    *paramkeeper.Graph
 	Level    uint8
 	MaxLevel uint8
+	// LentGoldPercent is the socket stones' gold bonus, never paid for a
+	// unique (lentGoldDrop). It fits the padding, as the next does.
+	LentGoldPercent uint16
+	// MagicalAttackScale is an Enraged variant's magical attack factor
+	// (monster.MonsterRef.MagicalAttackScale, port-only); zero lets
+	// LevelClampAttackScale scale the magical lane too. It sits in the
+	// padding after MaxLevel: the struct keeps its size, and the tick's
+	// allocation budget with it.
+	MagicalAttackScale float32
 	// MaxHP is the snapshot's maximum hit points (keeper parameter 3
 	// for a player, the reference row's ceiling for a creature): the
 	// hit outcome's ratio arm measures its damage on it. A snapshot
@@ -137,6 +153,9 @@ type Catalogs struct {
 	// is nil while SRO_CAP110_SET_BONUSES is off, and a nil source
 	// skips every set path so the off snapshot stays byte-identical.
 	Sets enterworld.SetCatalogueSource
+	// JobGear counts the worn job gear (jobgear.go). It is false while
+	// SRO_JOB_EQUIPMENT is off: a piece still worn then gives nothing.
+	JobGear bool
 }
 
 // AttackRangeParameter is the attack-range keeper (the parameter the server's
@@ -260,7 +279,8 @@ func playerStatsWithModifiers(
 	}
 	var passiveWeaponKind uint8
 	var seenSlots [inventory.EquipmentSlotEnd]bool
-	for _, row := range character.MissionInventory {
+	for i := range character.MissionInventory {
+		row := &character.MissionInventory[i]
 		if row.Slot < 0 || row.Slot >= int64(inventory.EquipmentSlotEnd) {
 			continue
 		}
@@ -298,7 +318,7 @@ func playerStatsWithModifiers(
 		if ref.TypeIDs[0] == 3 && ref.TypeIDs[1] == 3 && ref.TypeIDs[2] == 4 {
 			continue
 		}
-		if durability.Broken(ref.TypeFlags(), row.Durability == 0) {
+		if durability.Worn(ref.TypeFlags(), row.Durability == 0) {
 			continue
 		}
 		// reqi reads slot 6 through the inventory slot lookup and the player's +5D0 item.
@@ -377,6 +397,11 @@ func playerStatsWithModifiers(
 		return Stats{}, Loadout{}, err
 	}
 	writes = append(writes, avatarWrites...)
+	gearWrites, err := jobGearWrites(character, catalogs)
+	if err != nil {
+		return Stats{}, Loadout{}, err
+	}
+	writes = append(writes, gearWrites...)
 	// The worn title's magic option rides as its own keeper source
 	// (titleoptions.go); untitled it writes nothing.
 	writes = append(writes, titleOptionWrites(character, catalogs.MagicOptions)...)
@@ -397,8 +422,11 @@ func playerStatsWithModifiers(
 	if err != nil {
 		return Stats{}, Loadout{}, err
 	}
+	out.LentGoldPercent = projection.goldDrop
 	out.StatusResistance = projection.resistance
 	out.DamageReturn, out.DamageReturnSkill = projection.damageReturn, projection.damageReturnSkill
+	out.BlockReturn, out.BlockReturnSkill = projection.blockReturn, projection.blockReturnSkill
+	out.StruckStatusSkill = projection.struckStatusSkill
 	// Option 390's percent half lands in the same buckets the learned
 	// real projection filed, after both rank branches converge.
 	applySetStatusResistance(&out.StatusResistance, setEffects)
@@ -566,6 +594,8 @@ func MonsterStats(ref monster.MonsterRef) (Stats, error) {
 		CriticalRate:    ref.CriticalRate,
 		// Port-only, not native: zero unless SRO_MOB_LEVEL_CLAMP rewrote the row.
 		LevelClampAttackScale: ref.LevelClampAttackScale,
+		// Port-only: zero unless the row is an Enraged variant.
+		MagicalAttackScale: ref.MagicalAttackScale,
 	}, nil
 }
 

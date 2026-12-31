@@ -58,7 +58,9 @@ const (
 SkillRecovery
 
 SelfFlatPinned admits a self heal whose whole program is one flat heal
-block (SkillHeal): no percent words, no weapon term, nothing after it.
+block (SkillHeal): no percent words, no weapon term, nothing after it. The
+healing socket stone (stoneSelfHeal, #3911) joins it: its percent is of the
+caster's own maximum.
 
 PartyHealPinned admits an untargeted instant heal whose program is exactly
 efr[1,1,radius,cap,0,4|5] heal[...] with optional mwhh / mwmh weapon terms
@@ -99,6 +101,10 @@ action owner (checked on maximum HP, charged on current HP); a percent HP cost s
 */
 func parseSkillRecovery(fields []string, row *SkillRow) {
 	if parseHealOverTime(fields, row) {
+		return
+	}
+	if stoneSelfHeal(fields, row) {
+		row.Recovery = SkillRecovery{SelfFlatPinned: true}
 		return
 	}
 	if len(fields) != 118 || fields[0] != "1" || fields[8] != "2" || row.ChainNext != 0 ||

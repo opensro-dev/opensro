@@ -194,3 +194,33 @@ func TestSummonScrollsAreAdmittedByCodename(t *testing.T) {
 		t.Fatal("the party scroll counts as a mall scroll")
 	}
 }
+
+/*
+================
+TestSummonScrollLandsOnACaveFloor
+
+A cave floor has no form of the outdoor ring sample, so a strong summon
+used in a dungeon lands on the user's own point, as the anti-bot stone
+does, instead of spending the scroll for nothing (BR-261217-2101).
+================
+*/
+func TestSummonScrollLandsOnACaveFloor(t *testing.T) {
+	t.Setenv(commerce.EnvMallCategories, "on")
+	rt, c, scrolls := summonScrollFixture(t, scrollTestDungeon)
+	var result OpResult
+	if !rt.useSummonScroll(summonScrollUse(c, scrolls[SummonScrollTwoItem]), &result) {
+		t.Fatalf("refused in a cave: %q %+v", result.DiagnosticRefusal, result.Frames)
+	}
+	actors := detachedActors(rt)
+	if len(actors) != 2 {
+		t.Fatalf("landed %d monsters in a cave, want 2", len(actors))
+	}
+	for _, actor := range actors {
+		if actor.Spawn.RegionID != scrollTestDungeon {
+			t.Fatalf("landed in region %#x, want the cave %#x", actor.Spawn.RegionID, scrollTestDungeon)
+		}
+	}
+	if summonScrollRowLeft(c, SummonScrollTwoItem) != 1 {
+		t.Fatal("the cave summon was not spent once")
+	}
+}

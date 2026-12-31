@@ -171,6 +171,46 @@ export function equipmentGlowModelIds( equipment, catalog ) {
 
 /*
 ================
+sameBodies
+
+Two equipment records draw every body from the same GLB.
+================
+*/
+function sameBodies( a, b ) {
+	const bodies = Object.keys( a.bodies );
+	if ( bodies.length !== Object.keys( b.bodies ).length ) return false;
+	return bodies.every( body => (a.bodies[body]?.glb ?? null) === (b.bodies[body]?.glb ?? null) );
+}
+
+/*
+================
+markEventGlowSources
+
+Port-only, not native: an item that wears its linked item's model
+(itemdata column 4, OrgObjCodeName128, as eventSealRows joins the Seal
+shine) and has no glow rows of its own names that item (glowFrom) when the
+item has rows and every body draws from the same GLB, so the rows embedded
+there for it serve the copy too. On the shipped data these are exactly the
+ITEM_EVENT_ weapons and shields. Native keys glows by the worn item's own
+code, which itemoption never lists for them (91C970), so the client applies
+glowFrom only under "Enhanced item glow". Returns how many were marked.
+================
+*/
+export function markEventGlowSources( equipment, catalog, records ) {
+	const byCode = new Map( [ ...records.values() ].map( r => [ r.code, r.id ] ) );
+	let marked = 0;
+	for ( const [id, row] of Object.entries( equipment ) ) {
+		const source = byCode.get( records.get( Number( id ) )?.linkedCode );
+		if ( catalog.has( Number( id ) ) || source === undefined || !catalog.has( source ) ) continue;
+		if ( !equipment[source] || !sameBodies( row, equipment[source] ) ) continue;
+		row.glowFrom = source;
+		marked++;
+	}
+	return marked;
+}
+
+/*
+================
 equipmentGlowGlb
 
 Append glow metadata and aligned texture bytes while retaining existing model chunks.

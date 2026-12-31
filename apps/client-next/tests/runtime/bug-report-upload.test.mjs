@@ -186,6 +186,14 @@ test("a click keeps its control kind and slot, and a refusal its reason, but nev
 });
 
 test("a report names the adapter's compression features and limits, never free text", async () => {
+	const GRAPHS = {
+		graphsReady: false,
+		graphsBuildMs: 16675,
+		graphsEarly: 3,
+		graphsAlive: 40,
+		graphsHeld: 2,
+		graphsTicks: 520
+	};
 	const input = fixture();
 	input["environment.json"] = JSON.stringify( {
 		gpu: {
@@ -193,7 +201,9 @@ test("a report names the adapter's compression features and limits, never free t
 			limits: { maxBufferSize: 268435456, maxStorageBufferBindingSize: 134217728, maxTextureDimension2D: 8192 },
 			vendor: "apple",
 			architecture: "PRIVATE Architecture",
-			degradedPipelines: [ "particle-presentation", "PRIVATE_PIPELINE" ]
+			software: true,
+			degradedPipelines: [ "particle-presentation", "PRIVATE_PIPELINE" ],
+			particleGraphs: { ...GRAPHS, note: "PRIVATE" }
 		}
 	} );
 	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
@@ -202,8 +212,26 @@ test("a report names the adapter's compression features and limits, never free t
 		features: [ "texture-compression-etc2", "texture-compression-astc" ],
 		limits: { maxBufferSize: 268435456, maxStorageBufferBindingSize: 134217728, maxTextureDimension2D: 8192 },
 		vendor: "apple",
-		degradedPipelines: [ "particle-presentation" ]
+		software: true,
+		degradedPipelines: [ "particle-presentation" ],
+		particleGraphs: GRAPHS
 	} );
+});
+
+test("shared state keeps only numeric cast prediction counters, including queued outcomes (#4745)", async () => {
+	const input = fixture();
+	const totals = { adopted: 8, missed: 3 };
+	const split = { ...totals, queuedAdopted: 2, queuedMissed: 1, queuedLeadMs: 181.5, queuedOneWayMs: 200 };
+	for ( const expected of [ totals, split ] ) {
+		const predictionOutcomes = { queuedLeadMs: "PRIVATE", ...expected, target: 42, name: "PRIVATE" };
+		input["state.json"] = JSON.stringify( {
+			gameplay: { predictionOutcomes, casts: [ { caster: 3, missed: 5 } ] }
+		} );
+		const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+		const { gameplay } = documents["state.json"];
+		assert.deepEqual( gameplay.predictionOutcomes, expected );
+		assert.deepEqual( gameplay.casts, [ { caster: 3 } ] );
+	}
 });
 
 test("a report marks bag and storage rows drawn with no icon, never their names or paths", async () => {
@@ -248,19 +276,46 @@ test("a report keeps the inventory journal's slot rows", async () => {
 	assert.deepEqual( documents["state.json"].gameplay.inventoryJournal, journal );
 });
 
-test("a report keeps the speed, effect, mount and buff journals (#3508)", async () => {
+test("a report keeps the speed, effect, mount, buff and companion journals (#3508)", async () => {
 	const input = fixture();
 	const journals = {
 		speedJournal: [ 1000, 7, 55, 55, 40, 100 ],
 		effectJournal: [ 900, 0xb419, 7, 3, 100 ],
 		mountJournal: [ 0, 0, 800, 55 ],
-		buffJournal: [ 7, 3, 100, 1, 900, 50 ]
+		buffJournal: [ 7, 3, 100, 1, 900, 50 ],
+		// The owned-companion records (cos-journal.ts): kept, dropped,
+		// removed, cleared, and those held at capture.
+		cosJournal: [ 10, 4, 0, 0, 0, 20, 1, 2, 9, 2, 30, 2, 3, 77, 0 ],
+		cosHeld: [ 2, 9, 2 ]
 	};
 	input["state.json"] = JSON.stringify( { gameplay: { inventory: [], ...journals } } );
 	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
 	for ( const [field, journal] of Object.entries( journals ) ) {
 		assert.deepEqual( documents["state.json"].gameplay[field], journal, field );
 	}
+});
+
+test("the shared timeline correlates visual clocks with graph work and leaves out actor names", async () => {
+	const input = fixture();
+	const sample = {
+		kind: "sample",
+		t: 1,
+		attachedPrograms: 1,
+		visualRows: [ -57, 11, 42, 1234, 86, 1, 1, 0 ],
+		graphsAlive: 9,
+		graphsHeld: 2,
+		graphsTicks: 99
+	};
+	input["timeline.json"] = JSON.stringify( { events: [ { ...sample, name: "PRIVATE", model: "PRIVATE" } ] } );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	assert.deepEqual( documents["timeline.json"].events, [ sample ] );
+});
+
+test("a report keeps the nearby movers' numbers and nothing else of them", async () => {
+	const input = fixture();
+	input["state.json"] = JSON.stringify( { movers: [ 7, 1907, "a name", 16 ], gameplay: { inventory: [] } } );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	assert.deepEqual( documents["state.json"].gameplay.movers, [ 7, 1907, 16 ] );
 });
 
 test("a browser without raw DEFLATE still sends a bounded stored ZIP", async t => {

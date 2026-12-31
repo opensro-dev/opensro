@@ -86,6 +86,22 @@ test("retail timer decay, replacement, expiration and skipped polls consume the 
 	assert.deepEqual( camera.step( 750, [] ), [ 0, 0 ] );
 	assert.equal( rng.takeTrace().length, 0 );
 });
+test("a same-frame seconds conversion can round up to the next whole millisecond", () => {
+	const rng = createPresentationRandom( 11, 1, 100 ), camera = createCameraScripts( rng );
+	const host = 2000.9999999999998;
+	const stamp = Math.trunc( host / 1000 * 1000 );
+	assert.equal( stamp, 2001 );
+	assert.ok( stamp > host );
+	// The camera pump runs first. The hit and its consumer share one host reading.
+	camera.step( host, [] );
+	const hit = /** @type {const} */ ({ atMs: stamp, amplitude: 50, durationMs: 500, periodMs: 20 });
+	assert.deepEqual( camera.step( host, [ hit ] ), [ 0, 0 ] );
+	camera.step( 2020, [] );
+	assert.equal( rng.takeTrace().length, 0 );
+	camera.step( 2021, [] );
+	assert.equal( rng.takeTrace().length, 2, "the initial tick did not wrap and expire the shake" );
+	assert.throws( () => camera.step( 2021.99, [ { ...hit, atMs: 2022 } ] ), /Invalid camera script event/ );
+});
 test("a rewound maintenance frame no longer kills the session; the clock ratchet survives reset", () => {
 	const rng = createPresentationRandom( 11, 1, 100 ), camera = createCameraScripts( rng );
 	camera.step( 1000, [] );

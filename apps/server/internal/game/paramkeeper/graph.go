@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync/atomic"
 )
 
 const maxGraphNodeID = 512
@@ -55,7 +56,8 @@ The immutable shape shared by clones: definitions and identities by node
 index, a fixed index from parameter ID to node, the reserved identities in
 sorted order for collision checks, and every dependent edge in one slice
 grouped by source (depStarts holds each source's range). Link copies the
-topology before writing when clones share it, so no graph is frozen.
+topology before writing when clones share it, so no graph is frozen. shared
+is atomic because sessions clone one template at the same time.
 ================
 */
 type graphTopology struct {
@@ -67,7 +69,7 @@ type graphTopology struct {
 	dependents  []dependentEdge
 	depStarts   []int32
 	linked      []bool
-	shared      bool
+	shared      atomic.Bool
 }
 
 /*
@@ -394,12 +396,13 @@ Graph.Clone
 
 Clone returns an independent value copy sharing the immutable node and link
 topology. The bucket state is compacted into fresh slices; a later Link on
-either graph copies the shared topology before writing it.
+either graph copies the shared topology before writing it. Safe to call
+from several goroutines while none writes the graph.
 ================
 */
 func (g *Graph) Clone() *Graph {
 	cloned := g.cloneState(0)
-	g.topology.shared = true
+	g.topology.shared.Store(true)
 	return cloned
 }
 
@@ -679,17 +682,17 @@ its own copy so the other graphs keep the topology they cloned with.
 ================
 */
 func (g *Graph) ensureTopologyWritable() {
-	if !g.topology.shared {
+	if !g.topology.shared.Load() {
 		return
 	}
-	topo := *g.topology
-	topo.ids = append([]uint16(nil), g.topology.ids...)
-	topo.definitions = append([]Definition(nil), g.topology.definitions...)
-	topo.keys = append([]uint32(nil), g.topology.keys...)
-	topo.reserved = append([]uint32(nil), g.topology.reserved...)
-	topo.dependents = append([]dependentEdge(nil), g.topology.dependents...)
-	topo.depStarts = append([]int32(nil), g.topology.depStarts...)
-	topo.linked = append([]bool(nil), g.topology.linked...)
-	topo.shared = false
-	g.topology = &topo
+	g.topology = &graphTopology{
+		indexByID:   g.topology.indexByID,
+		ids:         slices.Clone(g.topology.ids),
+		definitions: slices.Clone(g.topology.definitions),
+		keys:        slices.Clone(g.topology.keys),
+		reserved:    slices.Clone(g.topology.reserved),
+		dependents:  slices.Clone(g.topology.dependents),
+		depStarts:   slices.Clone(g.topology.depStarts),
+		linked:      slices.Clone(g.topology.linked),
+	}
 }

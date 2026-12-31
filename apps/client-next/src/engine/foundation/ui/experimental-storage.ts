@@ -11,8 +11,6 @@ the platform starts (the asset worker's texture variant) reads them here.
 
 ===========================================================================
 */
-import { type ExperimentalOptions, experimentalOptions } from "./experimental-options";
-
 // Where the preferences are kept (the platform saves them). The key's
 // version bumped with the WebTransport default flip (#1451 step 3): a
 // record saved under the previous key carries the old explicit default
@@ -75,7 +73,7 @@ const WEB_TRANSPORT_ROWS = [
 
 /*
 ================
-migratedExperimentalOptions
+migratedExperimentalRecord
 
 A record saved under an older key, read with the flipped rows' stored
 values dropped (see the keys above), or undefined when that key holds
@@ -83,32 +81,31 @@ nothing. A stored value that is not a JSON object loads as itself, so
 every row falls back to its rule for an invalid record.
 ================
 */
-function migratedExperimentalOptions(
+function migratedExperimentalRecord(
 	storage: Pick<Storage, "getItem"> | undefined,
 	key: string,
 	flippedRows: readonly string[]
-): { readonly options: ExperimentalOptions; readonly raw: unknown; } | undefined {
+): unknown {
 	const stored = storage?.getItem( key ) ?? null;
 	if ( stored === null ) {
 		return undefined;
 	}
 	const parsed: unknown = JSON.parse( stored );
 	if ( typeof parsed !== "object" || parsed === null || Array.isArray( parsed ) ) {
-		return { options: experimentalOptions( parsed ), raw: parsed };
+		return parsed;
 	}
 	const raw: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
 	for ( const row of flippedRows ) {
 		delete raw[row];
 	}
-	return { options: experimentalOptions( raw ), raw };
+	return raw;
 }
 
 /*
 ================
-storedExperimentalOptions
+storedExperimentalRecord
 
-The saved preferences from storage, or the defaults when there are none or
-they cannot be read. A record found only under an older key migrates
+The saved record or null when there is none. A record found only under an older key migrates
 without the flipped rows' values (see the keys above); the platform's next
 save writes the current key and retires the old ones. The platform owns
 saving them; an owner that must act before the platform starts (the asset
@@ -116,30 +113,27 @@ worker's texture variant) reads them here. Throws only for a stored value
 that is not JSON, which the platform reports.
 ================
 */
-export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | undefined ): {
-	readonly options: ExperimentalOptions;
-	readonly raw: unknown;
-} {
+export function storedExperimentalRecord( storage: Pick<Storage, "getItem"> | undefined ): unknown {
 	const stored = storage?.getItem( EXPERIMENTAL_STORAGE_KEY ) ?? null;
 	if ( stored !== null ) {
 		const raw: unknown = JSON.parse( stored );
-		return { options: experimentalOptions( raw ), raw };
+		return raw;
 	}
-	const fourth = migratedExperimentalOptions( storage, FOURTH_EXPERIMENTAL_STORAGE_KEY, FEATURES_MENU_ROWS );
+	const fourth = migratedExperimentalRecord( storage, FOURTH_EXPERIMENTAL_STORAGE_KEY, FEATURES_MENU_ROWS );
 	if ( fourth !== undefined ) {
 		return fourth;
 	}
-	const previous = migratedExperimentalOptions( storage, PREVIOUS_EXPERIMENTAL_STORAGE_KEY, ATTENDANCE_ROWS );
+	const previous = migratedExperimentalRecord( storage, PREVIOUS_EXPERIMENTAL_STORAGE_KEY, ATTENDANCE_ROWS );
 	if ( previous !== undefined ) {
 		return previous;
 	}
-	const second = migratedExperimentalOptions( storage, SECOND_EXPERIMENTAL_STORAGE_KEY, SRO_MACRO_ROWS );
+	const second = migratedExperimentalRecord( storage, SECOND_EXPERIMENTAL_STORAGE_KEY, SRO_MACRO_ROWS );
 	if ( second !== undefined ) {
 		return second;
 	}
-	const first = migratedExperimentalOptions( storage, FIRST_EXPERIMENTAL_STORAGE_KEY, WEB_TRANSPORT_ROWS );
+	const first = migratedExperimentalRecord( storage, FIRST_EXPERIMENTAL_STORAGE_KEY, WEB_TRANSPORT_ROWS );
 	if ( first !== undefined ) {
 		return first;
 	}
-	return { options: experimentalOptions(), raw: null };
+	return null;
 }

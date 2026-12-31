@@ -11,21 +11,24 @@ transport failure; any received byte restarts that window.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-const { createLoader, transientAssetFault } = await import( "../../src/engine/runtime/assets/worker/loader.ts" );
+const { createLoader } = await import( "../../src/engine/runtime/assets/worker/loader.ts" );
+const { transientAssetFault } = await import( "../../src/engine/runtime/assets/worker/download.ts" );
 const { NO_PROGRESS_MS, settle, settleUntil, fixture, packedAsset, stallingBody } = await import(
 	"../helpers/asset-download.mjs"
 );
 
-for ( const status of [ null, 408, 429, 500, 502, 503, 504 ] ) {
+for ( const status of [ null, "interrupted", 408, 429, 500, 502, 503, 504 ] ) {
 	test(`asset transport recovers after ${status ?? "network rejection"}`, async t => {
 		let attempts = 0;
 		const { messages } = fixture( t, async () => {
 			if ( ++attempts === 1 ) {
 				if ( status === null ) throw new TypeError( "Load failed" );
+				if ( typeof status === "string" ) throw new DOMException( "The operation was aborted.", "AbortError" );
 				return new Response( "unavailable", { status } );
 			}
 			return new Response( Uint8Array.of( 1, 2, 3 ) );
@@ -216,12 +219,7 @@ for ( const dispose of [ false, true ] ) {
 			return asset.serve( url, options );
 		} );
 		const loader = createLoader( message => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-					.includes(
-						message.kind
-					)
-			) {
+			if ( !isAssetTelemetry( message.kind ) ) {
 				messages.push( message );
 			}
 			if ( message.kind === "bytes" || message.kind === "error" ) deliver();
@@ -272,10 +270,7 @@ test("invalid range is a transient transport failure even when response cleanup 
 		return new Response( failedBody(), { status: 206, headers: { "Content-Range": "bytes 0-9/10" } } );
 	} );
 	const loader = createLoader( message => {
-		if (
-			![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-				.includes( message.kind )
-		) {
+		if ( !isAssetTelemetry( message.kind ) ) {
 			messages.push( message );
 		}
 	} );
@@ -341,6 +336,31 @@ test("a request with no headers for the no-progress window is retried, then answ
 	assert.equal( messages[0].kind, "error" );
 	assert.match( messages[0].error, /No download progress for 15000 ms/ );
 	assert.equal( messages[0].transient, true );
+});
+
+test("a fetch ignoring abort cannot hold a worker slot or publish late headers", async t => {
+	let attempts = 0;
+	/** @type {(response: Response) => void} */
+	let finish = () => {
+		throw new Error( "Missing fetch resolver" );
+	};
+	const held = new Promise( resolve => {
+		finish = resolve;
+	} );
+	const { messages } = fixture( t, async () => ++attempts === 1 ? held : new Response( Uint8Array.of( 4, 5, 6 ) ) );
+	await settle();
+	t.mock.timers.tick( NO_PROGRESS_MS );
+	await settle();
+	t.mock.timers.tick( 250 );
+	await settle();
+	assert.equal( attempts, 2 );
+	assert.equal( messages.length, 1 );
+	assert.deepEqual( [ ...new Uint8Array( messages[0].buffer ) ], [ 4, 5, 6 ] );
+	const stale = new Response( Uint8Array.of( 9 ) );
+	finish( stale );
+	await settle();
+	assert.equal( stale.bodyUsed, true );
+	assert.equal( messages.length, 1 );
 });
 
 test("a body that stalls mid-read is abandoned and retried without publishing partial bytes", async t => {
@@ -564,12 +584,7 @@ test(
 			return Promise.resolve( asset.serve( url, options ) );
 		} );
 		const loader = createLoader( message => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-					.includes(
-						message.kind
-					)
-			) {
+			if ( !isAssetTelemetry( message.kind ) ) {
 				messages.push( message );
 			}
 			if ( message.kind === "bytes" || message.kind === "error" ) deliver();
@@ -722,10 +737,7 @@ test("a middlebox answering a ranged read with 200 is a transient transport fail
 		return new Response( "the whole object; the Range header was ignored", { status: 200 } );
 	} );
 	const loader = createLoader( message => {
-		if (
-			![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-				.includes( message.kind )
-		) {
+		if ( !isAssetTelemetry( message.kind ) ) {
 			messages.push( message );
 		}
 	} );
@@ -766,10 +778,7 @@ test("a pack block shorter than its claimed range is a transient transport failu
 		} );
 	} );
 	const loader = createLoader( message => {
-		if (
-			![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-				.includes( message.kind )
-		) {
+		if ( !isAssetTelemetry( message.kind ) ) {
 			messages.push( message );
 		}
 		if ( message.kind === "bytes" || message.kind === "error" ) deliver();
@@ -794,10 +803,7 @@ test("a decoder failure on unverified bytes is a transient transport failure", a
 	} );
 	t.mock.method( globalThis, "fetch", async () => new Response( Uint8Array.of( 1, 2, 3 ) ) );
 	const loader = createLoader( message => {
-		if (
-			![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-				.includes( message.kind )
-		) {
+		if ( !isAssetTelemetry( message.kind ) ) {
 			messages.push( message );
 		}
 		if ( message.kind === "bytes" || message.kind === "error" ) deliver();
@@ -863,10 +869,7 @@ test("a decoder failure on verified bytes stays permanent", async t => {
 		async url => url.endsWith( "/manifest.json" ) ? Response.json( asset.manifest ) : new Response( asset.pack )
 	);
 	const loader = createLoader( message => {
-		if (
-			![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
-				.includes( message.kind )
-		) {
+		if ( !isAssetTelemetry( message.kind ) ) {
 			messages.push( message );
 		}
 		if ( message.kind === "bytes" || message.kind === "error" ) deliver();

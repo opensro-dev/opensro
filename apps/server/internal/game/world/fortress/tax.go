@@ -57,6 +57,9 @@ func (a *Authority) CollectTax(divisionID string, fortressID uint32, actorID int
 		record.TaxGold -= collected
 		// The transaction wrote the whole record, the treasury included.
 		record.savedTax = record.TaxGold
+		if collected > 0 {
+			a.reportLocked(divisionID, record, Event{Kind: EventCollected, Former: record.Holder(), Character: actorID, Amount: collected, Saved: true})
+		}
 	}
 	return collected, code, err
 }

@@ -253,7 +253,7 @@ func EncodePartyListingB588(curPage, pageCount uint8, rows []PartyEntry) []byte 
 	for _, row := range rows {
 		writer.U32(row.EntryID)
 		writer.U32(row.PartyNumber)
-		writeSizedString(writer, row.MasterName)
+		writeSizedString(writer, row.listedName())
 		writer.U8(row.RaceByte)
 		writer.U8(row.MemberCount)
 		// The pinned wire order puts flag0b (type bits) BEFORE flag0a

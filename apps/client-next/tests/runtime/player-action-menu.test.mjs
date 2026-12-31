@@ -18,6 +18,7 @@ import { test } from "node:test";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
 const {
+	playerActionDistance,
 	playerActionEntries,
 	playerActionMenuRect,
 	createPlayerActionPress,
@@ -32,6 +33,12 @@ test("only another living player is ever offered a menu", () => {
 	assert.deepEqual( playerActionEntries( { ...NEAR, isSelf: true } ), [] );
 	assert.deepEqual( playerActionEntries( { ...NEAR, alive: false } ), [] );
 	assert.deepEqual( playerActionEntries( NEAR ), [ "whisper", "exchange", "party", "friend", "trace" ] );
+});
+
+test("the distance to a player is measured across a region border", () => {
+	const local = { regionId: 0x5a5f, x: 1900, y: 40, z: 5 };
+	assert.equal( playerActionDistance( local, { regionId: 0x5a60, x: 10, y: 0, z: 5 } ), 50 );
+	assert.equal( playerActionDistance( local, { regionId: 0x5a5f, x: 1870, y: 0, z: 5 } ), 50 );
 });
 
 test("exchange and party invite follow the server's own ranges", () => {

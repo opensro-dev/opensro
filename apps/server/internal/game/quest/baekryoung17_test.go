@@ -4,7 +4,7 @@
 baekryoung17_test.go - the Blood of the White Snake's three stages
 
 Exercise QNO_TQ_BAEKRYOUNG_17 against a catalog the test stages
-itself (baekryoungStagedDir): Moonshadow's passage row gates on the
+itself (baekryoungChainStagedDir): Moonshadow's passage row gates on the
 shared party and its master, the three stage worlds spawn their
 bosses on the native beats, each fall carries the party on with the
 empty bottle handed out, the White Snake's fall fills it, and the
@@ -58,7 +58,7 @@ stubbed and a roster of characters in one division.
 */
 func newBaekryoung17World(t *testing.T) *baekryoung17World {
 	t.Helper()
-	staged := baekryoungStagedDir(t)
+	staged := baekryoungChainStagedDir(t)
 	items := baekryoungTestItems{enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))}
 	defs, err := LoadDefinitions(NewCatalog(staged), items)
 	if err != nil {
@@ -278,13 +278,10 @@ func TestBaekryoung17ThreeStages(t *testing.T) {
 			t.Fatal("Moonshadow offers a completion row for a selection quest")
 		}
 	}
-	// The Chinese leader's pick is the Chinese ring; the European
-	// ring is refused him.
-	chinese, european := -1, -1
+	// The Chinese leader gets the Chinese ring; the European ring is
+	// refused him.
+	european := -1
 	for i, choice := range w.def.RewardChoices {
-		if choice.Items[0].ItemCodename == baekryoungItemChineseRing {
-			chinese = i
-		}
 		if choice.Items[0].ItemCodename == baekryoungItemEuropeanRing {
 			european = i
 		}
@@ -292,8 +289,10 @@ func TestBaekryoung17ThreeStages(t *testing.T) {
 	if _, err := w.rt.completeRewardPicks(leader, w.def, []int{european}); err == nil {
 		t.Fatal("the European ring was paid to a Chinese character")
 	}
-	if _, err := w.rt.completeRewardPicks(leader, w.def, []int{chinese}); err != nil {
-		t.Fatal(err)
+	// With one ring for each country there is nothing to choose, so the
+	// window claims without a pick.
+	if claim, err := w.rt.HandleRewardSelect(leader, u32le(w.def.RefID)); err != nil || len(claim.Frames) == 1 {
+		t.Fatalf("the claim without a pick: %+v, %v", claim, err)
 	}
 	if len(leader.CompletedQuestIds) != 2 || leader.CompletedQuestIds[1] != 311 ||
 		*leader.Experience != baekryoung17RewardExp {
@@ -304,5 +303,119 @@ func TestBaekryoung17ThreeStages(t *testing.T) {
 	}
 	if captureItemCount(leader, baekryoungItemWhiteSnakeBlood) != 1 {
 		t.Fatal("the report did not keep the blood for step 18")
+	}
+}
+
+/*
+================
+TestBaekryoung17PassageClosesSource
+
+A successful invitation leaves the old room open for consent. Close it
+when the last member leaves or the inclusive answer window has passed.
+================
+*/
+func TestBaekryoung17PassageClosesSource(t *testing.T) {
+	for _, mode := range []string{"accepted", "expired", "no prompts"} {
+		t.Run(mode, func(t *testing.T) {
+			leader := questCharacter()
+			leader.Name = "Leader"
+			const division = baekryoungTestDivision
+			now := int64(1000)
+			source := instance.Lease{ID: instance.Pack(25, 1), Generation: 3}
+			dest := instance.Lease{ID: instance.Pack(26, 1), Generation: 4}
+			rt := &Runtime{Defs: &Definitions{}, deps: &enterworld.Deps{Characters: enterworld.StaticCharacterSource{division: {leader}}}}
+			rt.NowMs = func() int64 { return now }
+			rt.baekryoung17.rememberLease(source, leader.Name)
+			event := InstanceEvent{Division: division, World: source.ID, Definition: 25, Name: leader.Name}
+			rt.baekryoung17Enter(event)
+			event.Name = "Member"
+			rt.baekryoung17Enter(event)
+			layer := rt.baekryoung17LayerFor(event)
+			layer.completed = true
+			deadline := now + 30_000
+			rt.InstanceInvite = func(c *enterworld.Character, call InstanceInviteCall) InstanceInviteOutcome {
+				if c != leader || call.FromStage != source || call.Definition != 26 {
+					t.Fatalf("wrong passage: %+v", call)
+				}
+				out := InstanceInviteOutcome{Opened: true, LeaderIn: true, Lease: dest}
+				if mode != "no prompts" {
+					out.Prompted = []string{"Member"}
+					out.AnswerByMs = deadline
+				}
+				return out
+			}
+			var closed []instance.Lease
+			rt.InstanceClose = func(l instance.Lease) { closed = append(closed, l) }
+			rt.InstanceReturn = func(*enterworld.Character) bool { t.Fatal("returned an advanced player by name"); return false }
+			rt.baekryoung17Update(event)
+			event.Name = leader.Name
+			rt.baekryoung17Leave(event)
+			if mode != "no prompts" {
+				now = deadline
+				rt.baekryoung17Update(event)
+				if len(closed) != 0 {
+					t.Fatal("source closed while consent was still valid")
+				}
+				if mode == "accepted" {
+					event.Name = "Member"
+					rt.baekryoung17Leave(event)
+				} else {
+					now++
+					rt.baekryoung17Update(event)
+				}
+			}
+			rt.baekryoung17Update(event) // queued before the last leave was delivered
+			if rt.baekryoung17.layers[source.ID] != nil {
+				t.Fatal("late update restarted a closed encounter")
+			}
+			if len(closed) != 1 || closed[0] != source || !rt.baekryoung17.leaderHasLayer(leader.Name) {
+				t.Fatalf("closed %v, want only the source with the next stage still registered", closed)
+			}
+		})
+	}
+}
+
+/*
+================
+TestBaekryoung17DeadLeaderWaitsForParty
+
+A leader who died to a boss's last blow stands dead and alone in the
+next room until a member accepts. The room waits for them; once the
+boss is out, a party that is still all dead is a wipe.
+================
+*/
+func TestBaekryoung17DeadLeaderWaitsForParty(t *testing.T) {
+	for _, joined := range []bool{true, false} {
+		dead, full := int64(0), int64(100)
+		leader, member := questCharacter(), questCharacter()
+		leader.Name, leader.CurrentHP = "Leader", &dead
+		member.Name, member.CurrentHP = "Member", &full
+		now := int64(1000)
+		room := instance.Lease{ID: instance.Pack(26, 1), Generation: 4}
+		rt := &Runtime{Defs: &Definitions{}, deps: &enterworld.Deps{Characters: enterworld.StaticCharacterSource{
+			baekryoungTestDivision: {leader, member}}}}
+		rt.NowMs = func() int64 { return now }
+		rt.baekryoung17.rememberLease(room, leader.Name)
+		event := InstanceEvent{Division: baekryoungTestDivision, World: room.ID, Definition: 26, Name: leader.Name}
+		rt.baekryoung17Enter(event)
+		layer := rt.baekryoung17LayerFor(event)
+		rt.baekryoung17Update(event)
+		if layer.phase != baekryoung17PhaseAwaitSpawn {
+			t.Fatalf("a dead leader ended the room before the party could answer: phase %d", layer.phase)
+		}
+		now += baekryoung17SpawnDelayMs
+		if joined {
+			event.Name = member.Name
+			rt.baekryoung17Enter(event)
+		}
+		rt.baekryoung17Update(event)
+		rt.baekryoung17Update(event)
+		want := baekryoung17PhaseFarewell
+		if joined {
+			want = baekryoung17PhaseSpeech
+		}
+		if layer.phase != want {
+			t.Fatalf("member joined %v: phase %d, want %d", joined, layer.phase, want)
+		}
 	}
 }

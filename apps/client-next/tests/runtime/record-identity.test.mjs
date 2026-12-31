@@ -157,3 +157,14 @@ test("a motion input is the same while only the pose sample moves; a path or mod
 	);
 	world.dispose();
 });
+
+test("only an owned worker copy can be adopted in place", () => {
+	const first = walker( 1 ), copy = walker( 2 ), equipment = copy.equipment;
+	assert.notEqual( keepUnchanged( first, copy ), copy );
+	assert.equal( copy.equipment, equipment );
+	const kept = keepUnchanged( first, copy, true );
+	assert.equal( kept, copy );
+	assert.equal( kept.equipment, first.equipment );
+	assert.notEqual( kept.movementPath, first.movementPath );
+	assert.notEqual( keepUnchanged( first, Object.freeze( copy ), true ), copy );
+});

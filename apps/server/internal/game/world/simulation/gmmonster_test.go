@@ -245,3 +245,25 @@ func TestArenaNonImmediateSpawnKeepsNativeProximityAggro(t *testing.T) {
 		t.Fatal("native proximity aggression overwritten")
 	}
 }
+
+/*
+================
+TestSurvivalLevelOnlyChangesTheArenaActor
+================
+*/
+func TestSurvivalLevelOnlyChangesTheArenaActor(t *testing.T) {
+	s, lease := gmMonsterState(t, 0)
+	ref := s.template.Refs[1]
+	ref.Level = 100
+	s.template.Refs[1] = ref
+	for _, arena := range []bool{true, false} {
+		ids := s.SpawnGMMonstersTracked(GMMonsterSpawn{Division: "gm", Population: lease, RefObjID: 1, Count: 1, Position: Spawn{RegionID: 23644, X: 100, Z: 100}, NowMs: 1000, Arena: arena, ArenaLevel: 104})
+		if len(ids) != 1 {
+			t.Fatal("spawn failed")
+		}
+		a, _ := s.Get("gm", ids[0])
+		if arena && (a.Ref.Level != 104 || a.Ref.MaxHP <= 100 || a.Ref.LevelClampAttackScale <= 1) || !arena && (a.Ref.Level != 100 || a.Ref.MaxHP != 100) {
+			t.Fatalf("arena=%v level=%d hp=%d", arena, a.Ref.Level, a.Ref.MaxHP)
+		}
+	}
+}

@@ -15,12 +15,14 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	agentapi "opensro.online/server/internal/agent/api"
 	"opensro.online/server/internal/agent/publicstats"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/social/eventbot"
 	"opensro.online/server/internal/game/world/battlearena"
@@ -242,13 +244,23 @@ func TestPublicScheduleKindsAllPublish(t *testing.T) {
 	src := scheduleSources{halloween: halloweenOn(t, scheduleTestDay, scheduleTestDay.AddDate(0, 0, 7)),
 		christmas: christmasOn(t, scheduleTestDay, scheduleTestDay.AddDate(0, 0, 7)),
 		styriaOn:  true, eventBot: eventBotFixture(t), arena: battlearena.DefaultSlots, arenaOn: true}
+	src.caravan = &jobWar{setup: jobWarSetup{loc: time.FixedZone("test", 2*60*60)}}
+	src.caravan.lib.cfg.Schedule = []jobwar.Slot{{At: 4 * time.Hour, Route: "road"}}
+	if rows := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindCaravan); len(rows) != 0 {
+		t.Fatalf("published an unavailable route: %v", rows)
+	}
+	src.caravan.lib.routes = map[string][]jobwar.Waypoint{"road": {{}, {}}}
+	rows := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindCaravan)
+	if len(rows) != 1 || !rows[0].Start.Equal(now.Add(time.Hour)) || !rows[0].End.IsZero() {
+		t.Fatalf("next departure in scheduler time: %v", rows)
+	}
 	seen := map[string]bool{}
 	for _, event := range publicSchedule(src, now) {
 		seen[event.Kind] = true
 	}
 	for _, kind := range []string{publicstats.ScheduleKindMaintenance, publicstats.ScheduleKindFlagWarSignup, publicstats.ScheduleKindFlagWar, publicstats.ScheduleKindHalloween, publicstats.ScheduleKindEventBot,
 		publicstats.ScheduleKindChristmas, publicstats.ScheduleKindStyriaClashSignup, publicstats.ScheduleKindStyriaClash,
-		publicstats.ScheduleKindBattleArenaSignup} {
+		publicstats.ScheduleKindBattleArenaSignup, publicstats.ScheduleKindCaravan} {
 		if !seen[kind] {
 			t.Errorf("kind %q is never published", kind)
 		}
@@ -389,5 +401,19 @@ func TestPublicScheduleListsTheArenaWindowsOfTheNextDay(t *testing.T) {
 	src.arenaOn = false
 	if off := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindBattleArenaSignup); len(off) != 0 {
 		t.Fatalf("switched off: %d windows", len(off))
+	}
+}
+
+func TestFlagWarPublicRulesFollowFieldRegistration(t *testing.T) {
+	settings := action.DefaultFlagWarSettings()
+	for _, calls := range []bool{false, true} {
+		schedule := flagWarScheduleNow(settings, calls)
+		readiness := flagWarReadinessNow(settings.MinPlayers, calls)
+		if strings.Contains(schedule, "All or Event chat") != calls || strings.Contains(readiness, "in the field") != calls {
+			t.Fatalf("calls=%v: %s %s", calls, schedule, readiness)
+		}
+		if !strings.Contains(schedule, "Event So-Ok") || !strings.Contains(readiness, "Dismount") {
+			t.Fatalf("missing signup or readiness conditions: %s %s", schedule, readiness)
+		}
 	}
 }

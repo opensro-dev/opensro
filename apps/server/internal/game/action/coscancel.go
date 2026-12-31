@@ -104,7 +104,7 @@ func (rt *Runtime) HandleCosCancel(division string, c *enterworld.Character, pay
 		return cosCancelResult(3)
 	}
 	now := rt.Now().UnixMilli()
-	if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && rt.attackPetSummonBlocked(division, snapshot, now) {
+	if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && !rt.growthPetEventSummon(snapshot) && rt.attackPetSummonBlocked(division, snapshot, now) {
 		return cosCancelResult(cosSummonInBattle)
 	}
 	owner := rt.liveSpawn(simulation.WorldKey(division, c.Name), snapshot, now)
@@ -158,9 +158,19 @@ owner's item state.
 ================
 */
 func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Character, now int64, lostTo string) (public, private []wire.Frame) {
-	ride := c.ActiveCOS
+	ride := c.MountedCOS()
 	if ride == nil || !ride.Summoned || !ride.Mounted {
 		return nil, nil
+	}
+	if c.RuntimeOnly {
+		if ref, found := rt.cosReference(ride, c); found && ref.TidWord>>11 == cosBandTransport {
+			gid := ride.GID
+			rt.unmountCompanion(division, c, ride, now)
+			public = append(public, wire.Frame{Opcode: wire.OpCosRideState,
+				Payload: wire.EncodeCosRideState(enterworld.ObjectIDForCharacter(c), false, gid)})
+			public = append(public, rt.refreshMovementEffects(division, c, now)...)
+			return public, nil
+		}
 	}
 	// Port-only, not native: a loaded transport's goods stay in the world.
 	public = rt.dropRiddenCargoInDoor(division, c, now, lostTo)
@@ -174,7 +184,9 @@ func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Cha
 	public = append(public, rt.retireCosRuntime(division, c, gid)...)
 	public = append(public, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode()})
 	private = append([]wire.Frame{cosRemovalNotice(gid)}, companionItemStateFrames(c, ride)...)
-	c.ActiveCOS = nil
+	if c.ActiveCOS == ride {
+		c.ActiveCOS = nil
+	}
 	return public, private
 }
 

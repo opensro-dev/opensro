@@ -8,18 +8,37 @@ current one at once and restarts its timer (CIFNoticeWindow_LayoutAndShow
 6B3180 arms 7000 ms; 6B30F0 fades over the final 2000 ms). The port-only
 Experimental "Short notices" row shortens the notice banner to 5000 ms with
 a 1000 ms fade. Port-only: a seal drop never cuts off a louder seal drop
-still on screen, so a Star cannot erase a Sun. A reinforcement success
+still on screen, so a Star cannot erase a Sun, and neither a drop nor a
+lower or failed reinforcement cuts off a "LEGENDARY!" one. A reinforcement success
 wears the later client's centre plate (#3260) while its art is published.
+
+Port-only, custom (SRO_SERVER_MISSIONS, Enraged Unique Hunt; owner
+2026-12-12): the event's uniques appear in one tick, so their appearance
+lines (UIIT_PORT_ENRAGED_UNIQUE_APPEAR) wait their turn instead of
+replacing each other: first in, first shown, each for its whole native
+time and fade. Only an Enraged line waits, and only behind another one;
+every other line still replaces the current one at once. The chat and
+the message log are not this banner's and stay immediate.
+
+Port-only, custom (SRO_SERVER_MISSIONS; owner 2026-12-14): the Server
+Mission lines one engine step sends (a reward event's start and its
+bonus line) reach the client together, so the later would erase the
+earlier before it was read. A mission line that comes within one step
+of the mission line on screen waits its turn the same way; a later
+mission line still replaces the current one.
 
 ===========================================================================
 */
 import {
 	SEAL_NOTICE_COLOR_MOON,
 	type SystemNotice,
+	legendaryPlus,
+	outshoneByPlus,
 	reinforceSuccessNotice,
 	sealDropTierFromText
 } from "@/engine/foundation/gameplay/system-notices";
 import { noticeText } from "@/engine/foundation/ui/notice-text";
+import { ENRAGED_APPEAR_KEY } from "@/engine/foundation/gameplay/unique-notices";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { BannerPlateStyle } from "@/engine/foundation/ui/unique-banner";
 import type { UiTuning } from "@/engine/foundation/ui/ui-tuning";
@@ -86,11 +105,15 @@ function argbTextRgb( argb: number ): readonly [number, number, number] {
 
 // The native notice's and warning's plates and caption (uniqueBannerQuads).
 const NOTICE_PLATE = [ 128, 45, 67 ] as const;
-const WARNING_PLATE = [ 0, 52, 92 ] as const;
+export const WARNING_PLATE = [ 0, 52, 92 ] as const;
 // The centre plate's own violet (0x540066), read off the v1.696 art's
 // bytes the way the two plates above match their families' art.
 const CENTRE_PLATE = [ 84, 0, 102 ] as const;
-const NOTICE_TEXT_RGB = [ 1, 1, 1 ] as const;
+export const NOTICE_TEXT_RGB = [ 1, 1, 1 ] as const;
+// Port-only, custom (SRO_SERVER_MISSIONS): a Server Mission notice wears
+// the blue warning sibling's plate and art, white caption, on the notice
+// row (owner: "la notice bleue au milieu de l'écran").
+const MISSION_PLATE = WARNING_PLATE;
 // Star is a plain native notice that leaves sooner. Moon takes the blue
 // warning sibling, which its pale colour sits on. Sun stays on the red
 // notice, larger and more solid, with a warm white: yellow fights the red.
@@ -182,7 +205,7 @@ crimson, hugging the caption, the shipped alpha.
 ================
 */
 export function noticeBannerRow(
-	banner: Pick<ReturnType<typeof createNoticeBanner>, "sealTier" | "centreSuccess">,
+	banner: Pick<ReturnType<typeof createNoticeBanner>, "sealTier" | "centreSuccess" | "missionNotice">,
 	centreArt = true
 ): {
 	readonly color: readonly [number, number, number];
@@ -197,6 +220,15 @@ export function noticeBannerRow(
 			textRgb: NOTICE_TEXT_RGB,
 			frame: {},
 			paths: centreBannerPaths,
+			y: NOTICE_ROW_Y
+		};
+	}
+	if ( banner.missionNotice() ) {
+		return {
+			color: MISSION_PLATE,
+			textRgb: NOTICE_TEXT_RGB,
+			frame: {},
+			paths: uniqueBannerPaths,
 			y: NOTICE_ROW_Y
 		};
 	}
@@ -216,6 +248,10 @@ export function noticeBannerRow(
 
 // The banner's alpha steps (the native quad alpha byte).
 const ALPHA_STEPS = 255;
+// The Server Mission engine's step (servermission stepIntervalMs): the
+// mission lines that arrive within it of the one on screen are one
+// step's lines and wait their turn.
+const MISSION_STEP_MS = 1000;
 
 /*
 ================
@@ -239,6 +275,53 @@ createNoticeBanner
 */
 export function createNoticeBanner( kind: "banner" | "notificationBanner" = "banner" ) {
 	let sequence = 0, current: SystemNotice | null = null, started: number | null = null, alpha = 0;
+	// The Enraged appearance and same-step mission lines waiting behind
+	// the current one.
+	const waiting: SystemNotice[] = [];
+
+	/*
+	================
+	enragedOnScreen
+
+	Whether an Enraged appearance line holds the banner: shown and not
+	yet faded out, or adopted and not yet started.
+	================
+	*/
+	function enragedOnScreen(): boolean {
+		return current?.key === ENRAGED_APPEAR_KEY && (alpha > 0 || started === null);
+	}
+
+	/*
+	================
+	waitsTurn
+
+	Whether notice queues behind the current line instead of replacing
+	it: an Enraged line behind another, or a mission line behind the
+	same step's mission line (adopted and not started, or started less
+	than a step ago). Anything already waiting keeps its place.
+	================
+	*/
+	function waitsTurn( notice: SystemNotice, now: number ): boolean {
+		if ( notice.key === ENRAGED_APPEAR_KEY ) return waiting.length > 0 || enragedOnScreen();
+		if ( !notice.missionNotice ) return false;
+		if ( waiting.length > 0 ) return true;
+		return Boolean( current?.missionNotice ) && (started === null || now - started < MISSION_STEP_MS);
+	}
+
+	/*
+	================
+	alphaAt
+
+	The current line's opacity at now, in ALPHA_STEPS steps.
+	================
+	*/
+	function alphaAt( now: number, timing: NoticeTiming ): number {
+		if ( !current || started === null ) return 0;
+		const shown = shownTiming( current, timing );
+		const steps = (shown.showMs - (now - started)) * ALPHA_STEPS / shown.fadeMs;
+		return Math.floor( Math.max( 0, Math.min( ALPHA_STEPS, steps ) ) ) / ALPHA_STEPS;
+	}
+
 	return {
 		/*
 		================
@@ -247,6 +330,7 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 		*/
 		reset() {
 			sequence = 0;
+			waiting.length = 0;
 			current = null;
 			started = null;
 			alpha = 0;
@@ -274,9 +358,17 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 				if ( copy && !ready ) continue;
 				sequence = notice.sequence;
 				if ( copy && !noticeText( copy, notice, "banner" ) ) continue;
+				if ( waitsTurn( notice, now ) ) {
+					waiting.push( notice );
+					continue;
+				}
 				// A line adopted in this batch has not started yet, and still counts.
-				const louder = current && (alpha > 0 || started === null) ? noticeSealTier( current ) : undefined,
-					incoming = noticeSealTier( notice );
+				// Ask the clock, not the last drawn alpha: a tab in the background
+				// draws nothing while the line runs out.
+				const shown = current && (started === null || alphaAt( now, timing ) > 0) ? current : null;
+				const legendary = shown ? legendaryPlus( shown ) : undefined;
+				if ( legendary !== undefined && outshoneByPlus( notice, legendary ) ) continue;
+				const louder = shown ? noticeSealTier( shown ) : undefined, incoming = noticeSealTier( notice );
 				if ( louder !== undefined && incoming !== undefined && incoming < louder ) continue;
 				current = notice;
 				started = null;
@@ -286,15 +378,15 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 				started = now;
 				changed = true;
 			}
-			const shown = shownTiming( current, timing );
-			const next = current && started !== null ?
-				Math.floor(
-					Math.max(
-						0,
-						Math.min( ALPHA_STEPS, (shown.showMs - (now - started)) * ALPHA_STEPS / shown.fadeMs )
-					)
-				) / ALPHA_STEPS :
-				0;
+			let next = alphaAt( now, timing );
+			// The current line has faded out: the next waiting line takes the
+			// banner for its own whole time.
+			if ( next === 0 && started !== null && ready && waiting.length > 0 ) {
+				current = waiting.shift()!;
+				started = now;
+				changed = true;
+				next = alphaAt( now, timing );
+			}
 			if ( next !== alpha ) {
 				alpha = next;
 				changed = true;
@@ -332,6 +424,15 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 		================
 		*/
 		sunDrop: () => Boolean( current?.sunDrop ),
+		/*
+		================
+		missionNotice
+
+		Whether the current line is a Server Mission notice (port-only,
+		custom), which wears the blue plate (noticeBannerRow).
+		================
+		*/
+		missionNotice: () => Boolean( current?.missionNotice ),
 		/*
 		================
 		sealTier

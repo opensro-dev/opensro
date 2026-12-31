@@ -24,6 +24,7 @@ import (
 
 	"opensro.online/server/internal/cluster/shard"
 	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/attendancefeed"
 	"opensro.online/server/internal/game/companion"
@@ -31,6 +32,7 @@ import (
 	"opensro.online/server/internal/game/gmcommand"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/honorfeed"
+	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/macro"
@@ -56,14 +58,18 @@ import (
 	"opensro.online/server/internal/game/tombbox"
 	"opensro.online/server/internal/game/uniquestatus"
 	"opensro.online/server/internal/game/world/battlearena"
+	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
+	"opensro.online/server/internal/game/world/temple"
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/platform/attendance"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/transport"
 )
 
@@ -76,20 +82,31 @@ ports. Runtimes retain only the capabilities declared by their packages.
 ================
 */
 type gameplayPlane struct {
-	divisionID string
-	hub        *transport.Hub
-	deps       *enterworld.Deps
-	items      *action.Runtime
+	confirmTraining func(string, *enterworld.Character) string
+	trainingLocked  func(string, *enterworld.Character) bool
+	// recordGrowth sums what each character earns (wiring_character_history.go).
+	recordGrowth func(*enterworld.Character, progression.GrowthGain, int64)
+	divisionID   string
+	hub          *transport.Hub
+	deps         *enterworld.Deps
+	items        *action.Runtime
 	// textdataDir is the shipped tables root the boot validations read
 	// (the quest journal's characterdata catalogue, wiring_quest_markers.go).
 	textdataDir string
 	// jobHonor is the job honor ledger the public board reads; nil off.
 	jobHonor *jobhonor.Service
+	// pvpRating is the ranked duel's ledger the public board reads; nil
+	// off (wiring_pvpduel.go).
+	pvpRating *pvprating.Service
 	// honor is the honor source this boot runs (wiring_honor.go): the
 	// native camp source, or Activity Honor's when honorEngine is
 	// set (SRO_ACTIVITY_HONOR, port-only).
 	honor       honor.Source
 	honorEngine *honor.Engine
+	// serverMissions is the division's Server Mission Engine
+	// (wiring_servermission.go; port-only, SRO_SERVER_MISSIONS; nil while
+	// off).
+	serverMissions *serverMissions
 	// honorNextTickMs, honorNextErrorLogMs and honorReconciledGeneration pace
 	// the activity schedule's frame and its one reconcile per evaluation
 	// (activityHonorTick; only used while honorEngine is set).
@@ -146,6 +163,7 @@ type gameplayPlane struct {
 	chatFeed     *chatfeed.Feed
 	parties      *party.Runtime
 	friends      *community.FriendRequests
+	mailroom     *community.Mailroom
 	guildInvites *guild.InviteRuntime
 	unions       *guild.UnionRuntime
 	guildWars    *guild.WarRuntime
@@ -201,6 +219,12 @@ func newGameplayPlane(
 		deps.NpcSpawns.Roster = tavernRoster(deps.NpcSpawns.Roster)
 	}
 	items := action.NewRuntime(deps, deps.MonsterState)
+	items.ComboResume = action.ComboResumeFromEnv()
+	items.CrownUniqueGain = action.CrownUniqueGainFromEnv()
+	items.BerserkLooks = action.BerserkLooksFromEnv()
+	items.NoteGachaInDoor = authorityStore.NoteGachaInDoor
+	items.NoteAlchemyInDoor = authorityStore.NoteAlchemyInDoor
+	items.ReserveGachaDropInDoor = authorityStore.ReserveGachaDropInDoor
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))
 	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash
 	// arena engine (#3648); its schedule is wired in wiring_register.
@@ -212,8 +236,29 @@ func newGameplayPlane(
 	items.ConfigureRoc(monster.RocEnabled())
 	// SRO_PHARAOH_TEMPLE (port-only, not native): the sanctums' scheduled gates.
 	items.ConfigureTempleSanctums(pharaohtemple.Enabled())
+	// SRO_PHARAOH_TEMPLE (port-only, not native): the temple area-point
+	// standings behind the v1.696 AP window (#5994).
+	items.ConfigureTempleReputation(pharaohtemple.Enabled(),
+		func(division string) pharaohtemple.Standing {
+			kept := authorityStore.TempleReputation(division)
+			return pharaohtemple.Standing{
+				AnubisTraderHunter: kept.AnubisTraderHunter, AnubisRobber: kept.AnubisRobber,
+				HaroerisTraderHunter: kept.HaroerisTraderHunter, HaroerisRobber: kept.HaroerisRobber,
+				AnubisPeriodStartMs: kept.AnubisPeriodStartMs, HaroerisPeriodStartMs: kept.HaroerisPeriodStartMs,
+				AnubisPeriodState: kept.AnubisPeriodState, HaroerisPeriodState: kept.HaroerisPeriodState,
+			}
+		},
+		func(division string, standing pharaohtemple.Standing) error {
+			return authorityStore.SaveTempleReputation(division, domain.TempleReputation{
+				AnubisTraderHunter: standing.AnubisTraderHunter, AnubisRobber: standing.AnubisRobber,
+				HaroerisTraderHunter: standing.HaroerisTraderHunter, HaroerisRobber: standing.HaroerisRobber,
+				AnubisPeriodStartMs: standing.AnubisPeriodStartMs, HaroerisPeriodStartMs: standing.HaroerisPeriodStartMs,
+				AnubisPeriodState: standing.AnubisPeriodState, HaroerisPeriodState: standing.HaroerisPeriodState,
+			})
+		})
 	// The Sarin gate's schedule rides the shipped tomb (#4135).
 	items.ConfigureTombGate(monster.QinShiTombFromEnv())
+	deps.ShardHelp = shardHelpTopics()
 	// SRO_AUTO_MACRO (port-only, not native): the SRO Macro settings lane.
 	items.ConfigureMacro(macro.Enabled(os.Getenv))
 	if err := loadPetGearPolicy(items, authorityStore); err != nil {
@@ -227,14 +272,21 @@ func newGameplayPlane(
 	}
 	items.PetPolicies = companion.PoliciesFromEnv()
 	items.AttackPetExpansion = companion.AttackPetExpansionEnabled()
+	items.JobPetExpansion = companion.JobPetExpansionEnabled()
 	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
 	// the shared ride transition; unset is the v1.150 baseline.
 	items.FellowRiding = action.FellowRidingFromEnv()
+	items.FellowEvolution = action.FellowEvolutionFromEnv()
+	items.FellowLoadout = action.FellowLoadoutFromEnv()
 	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
-	// Gacha Cards for a Styria win and a flag capture (action/gacha_earned.go).
+	// Gacha Cards for Styria wins (action/gacha_earned.go).
 	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()
+	items.SeedFlagWarTrophies(authorityStore.DailyEarnedByAccount)
+	if err := items.SeedJewelBoxCards(authorityStore.GachaIssuedByAccount); err != nil {
+		return nil, err
+	}
 	// SRO_EARN_DROP_ROWS (port-only, custom, wave 1 slice 7): the stone
-	// and rune drop rows (action/earn_drops.go).
+	// and damage scroll drop rows (action/earn_drops.go).
 	items.EarnDropRows = action.EarnDropRowsFromEnv()
 	// SRO_BALLOON_BUFF_OFF (port-only, custom, wave 1 slice 12): the mall
 	// balloons are cosmetic (action/ballooneffect.go).
@@ -246,6 +298,7 @@ func newGameplayPlane(
 		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
 	}
 	items.NasrunSocket = nasrun.Enabled(os.Getenv(nasrun.Env))
+	items.JobGear = alchemy.BoxEnabled(os.Getenv(alchemy.EnvJobEquipment))
 	items.NasrunUniqueRewards = nasrun.UniqueDropsEnabled(os.Getenv)
 	items.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
 	items.TombBoxes = tombbox.Enabled(os.Getenv(tombbox.Env))
@@ -280,6 +333,12 @@ func newGameplayPlane(
 		items.FortressWarHonor = true
 		log.Infof("fortress war rewards ON (%s): the holder is paid from the configured table at each war end", action.EnvFortressWarReward)
 	}
+	// Later-native (v1.188, #4979): the siege quests' rewards. Off counts
+	// nothing.
+	if fortress.QuestsEnabled() {
+		items.FortressQuests = true
+		log.Infof("siege quests ON (%s): deeds in a fortress war pay skill experience and siege scrolls", fortress.EnvFortressQuests)
+	}
 	// Port-only, not native: the reverse return scroll's map destinations.
 	if err := configureReverseReturnMap(items, devPaths.TextdataDir); err != nil {
 		return nil, err
@@ -303,6 +362,7 @@ func newGameplayPlane(
 	deps.AdmitCharacterSession = items.AdmitCharacterSession
 	deps.SpiritSkills = items.SpiritSkillsAt
 	deps.SpiritSocket = items.NasrunSocket
+	deps.JobGear = items.JobGear
 	deps.RetireCharacterSession = items.ForgetCharacterSession
 	deps.EntryPopulationLease = items.EntryPopulationLease
 	deps.EntrySkills = items.EntrySkills
@@ -419,6 +479,14 @@ func newGameplayPlane(
 	// SRO_NASRUN_UNIQUE_DROPS (port-only, not native, #3456 3b): the Devil's Spirit
 	// token goods on the honor stores (commerce/nasrungoods.go).
 	extraGoods = append(extraGoods, commerce.NasrunGoodsFromEnv()...)
+	// SRO_CRAFTING and SRO_JOB_EQUIPMENT (port-only, later-native v1.696,
+	// #4575): the stone every socket recipe needs, at the shops that teach
+	// them, and the one that dismantles job gear (commerce/craftgoods.go).
+	craftGoods, err := commerce.CraftGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	extraGoods = append(extraGoods, craftGoods...)
 	// SRO_HONOR_EARN_GOODS (port-only, custom, wave 1 slice 3): the Item
 	// Mall's power goods, bound, on the same tabs (commerce/honorgoods.go).
 	earnGoods, err := commerce.HonorEarnGoodsFromEnv()
@@ -426,6 +494,18 @@ func newGameplayPlane(
 		return nil, err
 	}
 	extraGoods = append(extraGoods, earnGoods...)
+	// The same goods' Honor Shop prices: the mall lists the ones a switch
+	// took off it again at these prices, and the Honor Shop drops them
+	// (owner 2026-12-11, commerce/mallhonor.go); the rate moves what the
+	// mall still sells for silk but the wardrobe to honor and gold
+	// (owner 2026-12-12, commerce/mallhonorrule.go). Nil while off.
+	if len(earnGoods) > 0 {
+		items.MallHonorPrices = commerce.MallHonorPrices(earnGoods)
+		if items.MallSilkRate, err = commerce.MallSilkRateFromEnv(); err != nil {
+			return nil, err
+		}
+		items.MallSilkRate.CosmeticBalloons = items.BalloonBuffOff
+	}
 	// SRO_BATTLE_ARENA (port-only, not native, #3910): the arena coin
 	// store on its own two tabs (commerce/arenastore.go).
 	arenaGoods, err := commerce.ArenaStoreGoodsFromEnv()
@@ -442,12 +522,17 @@ func newGameplayPlane(
 		return nil, err
 	}
 	items.AlexandriaHideD11Goods = hideD11
+	// SRO_HONOR_EARN_GOODS (wave 1): the honor shops' sealed weapons leave
+	// with the earned goods' arrival (commerce/honorsox.go).
+	items.HonorSoxWithheld = len(earnGoods) > 0
 	if hideD11 {
 		log.Infof("shops: Alexandria's degree-11 goods are hidden (%s, port-only, not native)", commerce.EnvAlexandriaHideD11Goods)
 	}
 	// SRO_TRADE_TIERS (port-only, not native) prices the shops' trade goods
 	// as ConfigureCommerce loads them, so it is set first.
 	items.TradeTiers = action.TradeTiersFromEnv()
+	items.TradeTaxProfitOnly = action.TradeTaxProfitOnlyFromEnv()
+	items.TradeDelivery = action.TradeDeliveryFromEnv()
 	if err := items.ConfigureCommerce(devPaths.TextdataDir, extraGoods); err != nil {
 		return nil, fmt.Errorf("commerce catalogue: %w", err)
 	}
@@ -497,9 +582,15 @@ func newGameplayPlane(
 	deps.ExtraRefItemCodenames = items.GroundRefItemCodenames
 	deps.StaticRefItemCodenames = items.StaticRefItemCodenames
 	deps.ExtraMagicOptionIDs = items.AlchemyMagicOptionIDs
+	deps.SocketStones = items.PublishedSocketStones()
+	deps.CraftRecipes = items.PublishedCraftRecipes()
+	deps.AwakenStones = items.AwakenStonesOn()
 	deps.AvatarMagicOptions = items.AvatarMagicOptions
 	items.Ground.Restore(authorityStore.GroundSnapshotForRestore())
 	authorityStore.AttachGround(items.Ground)
+	if action.StarterPremiumFromEnv() {
+		authorityStore.SetCreationGift(items.GrantStarterPremium)
+	}
 
 	logAuthorityReady(authorityStore, deps)
 	appendGroundObjectRows(deps, items)
@@ -517,14 +608,23 @@ func newGameplayPlane(
 	if battlearena.Enabled() {
 		water.ExemptStrandedRescue(battlearena.GateRegions())
 	}
+	// The Shipwreck is one deck over the sea bed, and arrivals belong on it.
+	water.ExemptStrandedRescue(temple.ShipwreckRegions())
 	// The client follows the server switch alone (the world-entry blob).
 	deps.BattleArena = battlearena.Enabled()
 	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob
 	// names the Main Menu entries only while the shard runs them.
 	deps.MainMenu = enterworld.MainMenuFromEnv()
+	// SRO_PVP_QUEUE likewise (port-only, custom): the blob names the ranked
+	// duel queue only while the shard runs it.
+	deps.PvpQueue = action.PvpDuelFromEnv()
 	// SRO_GRANT_NAME likewise (port-only, not native, #4959): the blob
 	// names the Grant Name entry only while the shard runs it.
 	deps.GrantName = enterworld.GrantNameFromEnv()
+	// SRO_ATTACK_PET_EXPANSION likewise (port-only, not native): the blob
+	// publishes whether the shard runs the attack-pet expansion so the
+	// client can gate pet-gear pickup filtering on the server option.
+	deps.AttackPetExpansion = companion.AttackPetExpansionEnabled()
 	water.SetCaveSeamStep(movement.CaveSeamStepFromEnv())
 	water.SetCaveModernChase(movement.CaveModernChaseFromEnv())
 	water.SetCaveObstacleEscape(movement.CaveObstacleEscapeFromEnv())
@@ -535,6 +635,9 @@ func newGameplayPlane(
 	dungeonGrids := water.DungeonMessageGrids()
 	worldgeom.InstallDungeonMessageGrids(dungeonGrids)
 	log.Infof("world: dungeon message grids installed for %d dungeon region(s)", len(dungeonGrids))
+	if siegedungeon.Enabled() && !worldgeom.DungeonServed(siegedungeon.Region) {
+		log.Warnf("world: %s is on, but the data tree has no map for region 0x%04X; the Cave of Discipline stays shut", siegedungeon.Env, siegedungeon.Region)
+	}
 	navigationStarted := time.Now()
 	navigationRegions, err := water.PreloadOutdoorNavigation()
 	if err != nil {
@@ -583,6 +686,7 @@ func newGameplayPlane(
 	items.SpawnRegionAvailable = water.SpawnRegionAvailable
 	items.ConstrainCompanionSpawn = water.ConstrainCompanionSpawn
 	items.InsideClosedObject = water.InsideClosedObject
+	items.TransportStand = water.TransportStand
 	items.CompanionSurfaceHeight = water.WalkableSpawnHeightAt
 	items.ConstrainWalk = movementRuntime.ConstrainMovementFrom
 	planes := movement.NewPlanes(movementRuntime, water)
@@ -672,10 +776,24 @@ func newGameplayPlane(
 		s, ok := presence.SessionByName(division, name)
 		return ok && s.WorldReady()
 	}
+	// The names a presence walk visits (action.presentCandidates): every
+	// world-ready session bound in the division, instead of every stored
+	// character (#4587). The walk still checks RewardActorPresent itself.
+	items.PresentNames = func(division string) []string {
+		var names []string
+		for _, s := range ts.Hub.Sessions() {
+			bound, name, ok := s.CharacterBinding()
+			if ok && bound == division && s.WorldReady() {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	items.PartyMemberSet = parties.Registry().MemberSetFor
 	items.RewardParties = func(division string) []action.RewardParty {
 		var out []action.RewardParty
 		for _, p := range parties.Registry().RewardSnapshots(division) {
-			row := action.RewardParty{Order: p.ObjectOrder, Options: p.OptionBits, LeaderID: p.LeaderID}
+			row := action.RewardParty{Order: p.ObjectOrder, Options: p.OptionBits, LeaderID: p.LeaderID, Key: p.Key, JoinedAtMs: p.JoinedAtMs}
 			for _, m := range p.Members {
 				row.Members = append(row.Members, m.MemberID)
 			}
@@ -684,6 +802,11 @@ func newGameplayPlane(
 		return out
 	}
 	items.CanPickupOwnedDrop = parties.Registry().CanPickupOwnedDrop
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Enraged ledger counts
+	// each hit for the party it was struck in (simulation/enraged_ledger.go).
+	if deps.MonsterState != nil {
+		deps.MonsterState.SetEnragedEntryResolver(parties.Registry().KeyOf)
+	}
 	guildInvites := guild.NewInviteRuntime(deps, presence)
 	guildInvites.Unions = unions
 	guildInvites.Wars = items.Fortresses
@@ -692,6 +815,7 @@ func newGameplayPlane(
 	mentorInvites.StorageKeeperInReach = items.StorageKeeperInReach
 	deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
 		mentorInvites.NotifyMemberLevel(ownedShard.ID, character)
+		guild.MemberLevelChanged(deps, presence, ownedShard.ID, character)
 	}
 	connectInvitationLanes(parties, guildInvites, unions, mentorInvites, items)
 	connectWarInvitations(warInvitationLanes{parties: parties, guilds: guildInvites, unions: unions, mentors: mentorInvites, items: items, wars: guildWars})
@@ -707,9 +831,14 @@ func newGameplayPlane(
 	matches.PartyListingOwnerFor = parties.MatchListingOwner
 	matches.PartyJoinPrecheck = parties.MatchJoinPrecheck
 	matches.CommitPartyJoin = parties.AdmitMatchJoin
+	items.PartyListingHeld = matches.HoldsPartyListing
 	matches.PartyMemberInfoFor = parties.MaskedMemberInfoFor
 	// Port-only, not native (SRO_V1696_SOCIAL): the listing member card.
 	matches.V1696Social = livepresence.V1696SocialFromEnv()
+	parties.V1696Social = matches.V1696Social
+	if parties.V1696Social {
+		parties.WithdrawListing = matches.WithdrawPartyListing
+	}
 	matches.PartyMembersFor = parties.MatchListingMembers
 	matches.MentorJoinPrecheck = mentorInvites.MatchJoinPrecheck
 	matches.CommitMentorJoin = mentorInvites.CommitMatchJoin
@@ -781,5 +910,12 @@ func newGameplayPlane(
 	if game.honorEngine, err = openHonorEngine(game, authorityStore); err != nil {
 		return nil, err
 	}
+	if err := recoverGachaSeals(game, authorityStore); err != nil {
+		return nil, fmt.Errorf("recover Magic POP seals: %w", err)
+	}
+	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
+	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items, newServerMissionWorlds(
+		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir),
+		newTreasureWorld(game.deps.MonsterState, game.items, game.water, game.textdataDir)))
 	return game, nil
 }

@@ -30,9 +30,9 @@ job playerRelationEquipment resolves.
 func dressJobSuit(t *testing.T, rt *Runtime, c *enterworld.Character, job uint8) {
 	t.Helper()
 	suits := map[uint8]*enterworld.ItemRef{
-		domain.JobTrader: {RefObjID: 9201, Codename: "TEST_TRADER_SUIT", TypeIDs: [4]int64{3, 1, 7, 1}},
-		domain.JobThief:  {RefObjID: 9202, Codename: "TEST_THIEF_SUIT", TypeIDs: [4]int64{3, 1, 7, 2}},
-		domain.JobHunter: {RefObjID: 9203, Codename: "TEST_HUNTER_SUIT", TypeIDs: [4]int64{3, 1, 7, 3}},
+		domain.JobTrader: {RefObjID: 9201, Codename: "TEST_TRADER_SUIT", TypeIDs: [4]int64{3, 1, 7, 1}, Combat: &enterworld.ItemCombatRef{}},
+		domain.JobThief:  {RefObjID: 9202, Codename: "TEST_THIEF_SUIT", TypeIDs: [4]int64{3, 1, 7, 2}, Combat: &enterworld.ItemCombatRef{}},
+		domain.JobHunter: {RefObjID: 9203, Codename: "TEST_HUNTER_SUIT", TypeIDs: [4]int64{3, 1, 7, 3}, Combat: &enterworld.ItemCombatRef{}},
 	}
 	suit := suits[job]
 	// The pet fixtures wrap the item source to add character references.
@@ -45,7 +45,7 @@ func dressJobSuit(t *testing.T, rt *Runtime, c *enterworld.Character, job uint8)
 		t.Fatalf("unknown item source %T", items)
 	}
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: int64(enterworld.JobSuitSlot),
-		RefObjID: suit.RefObjID, Codename: suit.Codename, TypeFlags: suit.TypeFlags(), StackCount: 1})
+		RefObjID: suit.RefObjID, Codename: suit.Codename, TypeFlags: suit.TypeFlags(), StackCount: 1, VarianceBits: "0"})
 }
 
 /*

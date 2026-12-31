@@ -434,7 +434,10 @@ export function createActorAdvance( owner: ActorOwner ) {
 				if ( auxiliaryCommit !== undefined ) committedAuxiliary.set( entity.gid, auxiliaryCommit );
 				const appearance = effects.appearance( entity.gid ),
 					baseScale = entity.kind === "monster" ?
-						monsterScale( entity.rarity ?? 0, entity.tidWord ?? 0, resource.scalePercent ) :
+						// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged
+						// unique stands modelScale times its base's size.
+						monsterScale( entity.rarity ?? 0, entity.tidWord ?? 0, resource.scalePercent ) *
+						(entity.modelScale ?? 1) :
 						entity.kind === "cos" ?
 						cosScale( resource.scalePercent ) * jobWarScale( entity ) :
 						1;
@@ -445,11 +448,14 @@ export function createActorAdvance( owner: ActorOwner ) {
 				next.set(
 					entity.gid,
 					Object.freeze( {
-						shadowSize: !entity.groundItem ? published.shadowSizes.get( entity.refObjId ) : undefined,
+						shadowSize: !entity.groundItem ?
+							published.shadowSizes.get( entity.modelRefObjId ?? entity.refObjId ) :
+							undefined,
 						modelAnimation: clock.modelAnimation,
 						animationLod: carriedLod( last?.animationLod, {
 							fraction: entityLod.fraction( entity.gid ),
 							crowded: entityLod.crowded(),
+							local: localMover( entity.gid ),
 							// Dispatch and gameplay run above even when a distant skeleton
 							// reuses its last sample. Protect combat and the whole ride.
 							optional: !localMover( entity.gid ) && !entity.mountedOn && !cast && !dead &&

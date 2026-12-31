@@ -8,6 +8,8 @@ match_honor_test.go - the Styria Clash and Battle Arena match honor
 package action
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,6 +78,10 @@ func TestStyriaHonorPaysContributorsByResult(t *testing.T) {
 	rt.advanceStyriaMatches(clock.NowMs())
 	rt.advanceStyriaMatches(clock.NowMs())
 
+	// A process-local match number restarts at one on every release.
+	if len(awards.awards) == 0 || awards.awards[0].Ref != fmt.Sprintf(styriaHonorRef, testDivision, match.startMs) {
+		t.Fatal("Styria receipt must identify the match across server restarts")
+	}
 	want := map[int64]int64{hunter.ID: 6, thief.ID: 3, healer.ID: 3, lateHealer.ID: 0}
 	for id, points := range want {
 		got, count := honorPaid(awards, id, honor.SourceStyria)
@@ -87,23 +93,29 @@ func TestStyriaHonorPaysContributorsByResult(t *testing.T) {
 
 /*
 ================
-TestMatchHonorNeedsTheEngine
+TestMatchTallyWithoutTheHonorEngine
 
-Without the honor engine (SRO_ACTIVITY_HONOR off) nothing is tallied,
-and hits between characters outside a match count for nothing.
+Without the honor engine (SRO_ACTIVITY_HONOR off) a Styria Clash still
+knows who fought, because its scrolls ask; the clock then pays no honor.
+Hits before the match count for nothing.
 ================
 */
-func TestMatchHonorNeedsTheEngine(t *testing.T) {
+func TestMatchTallyWithoutTheHonorEngine(t *testing.T) {
 	hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
 	thief := styriaTestCharacter(2, "Thief", domain.JobThief)
 	rt, clock := newStyriaRuntime(t, hunter, thief)
 	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
 
 	match := styriaStartApplied(t, rt, clock, hunter, thief)
-	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
 	if len(match.honor.contributed) != 0 {
-		t.Fatalf("the tally ran without the engine: %v", match.honor.contributed)
+		t.Fatalf("a hit before the match counted: %v", match.honor.contributed)
 	}
+	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
+	if !match.honor.contributed[hunter.ID] || match.honor.contributed[thief.ID] {
+		t.Fatalf("the tally names the wrong fighters: %v", match.honor.contributed)
+	}
+	clock.now = time.UnixMilli(match.endsMs)
+	rt.advanceStyriaMatches(clock.NowMs())
 }
 
 /*
@@ -175,7 +187,7 @@ func TestFlagWarHonorPaysCapturesAndFightsOutsideBase(t *testing.T) {
 	match := rig.startMatch(t, players...)
 	rig.clock.now = time.UnixMilli(match.startMs)
 
-	rig.movePlayer(alpha, flagWarPoleSpawns[1])
+	rig.movePlayer(alpha, flagWarPoleSpawns[0])
 	rig.movePlayer(charly, flagWarTeamSpawns[0])
 	rig.rt.advanceFlagWarMatches(match.startMs + 1)
 	rig.rt.noteMatchHit(testDivision, alpha, delta, match.startMs+1)
@@ -198,6 +210,35 @@ func TestFlagWarHonorPaysCapturesAndFightsOutsideBase(t *testing.T) {
 		got, count := honorPaid(awards, id, honor.SourceCTF)
 		if got != points || count > 1 {
 			t.Fatalf("player %d earned %d in %d awards, want %d once", id, got, count, points)
+		}
+	}
+}
+
+/*
+================
+TestFlagWarHonorHighBracketPaysTheHighKey
+
+Owner 2026-12-16: a Capture the Flag match in a bracket that opens at
+level 80 or above pays ctf-high beside ctf; a lower bracket pays ctf
+alone.
+================
+*/
+func TestFlagWarHonorHighBracketPaysTheHighKey(t *testing.T) {
+	for bracket, want := range map[int][]string{
+		0:                           {honor.SourceCTF},
+		flagWarHonorHighBracket - 1: {honor.SourceCTF},
+		flagWarHonorHighBracket:     {honor.SourceCTF, HonorKeyCTFHigh},
+		6:                           {honor.SourceCTF, HonorKeyCTFHigh},
+	} {
+		match := &flagWarMatch{
+			order:        []int64{1, 2},
+			participants: map[int64]*flagWarParticipant{1: {}, 2: {}},
+			honor:        matchContribution{contributed: map[int64]bool{1: true}},
+			bracket:      bracket,
+		}
+		dues := match.flagWarHonorDuesLocked()
+		if len(dues) != 1 || dues[0].characterID != 1 || strings.Join(dues[0].keys, ",") != strings.Join(want, ",") {
+			t.Fatalf("bracket %d: dues %+v, want one due for 1 with %v", bracket, dues, want)
 		}
 	}
 }

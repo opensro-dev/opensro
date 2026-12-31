@@ -27,6 +27,7 @@ package simulation
 import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -34,6 +35,12 @@ import (
 const (
 	uniqueNoticeAppear = 5
 	uniqueNoticeDeath  = 6
+)
+
+// The Enraged appearance tail's build byte (port-only, custom: F37).
+const (
+	enragedNoticeSTR = 1
+	enragedNoticeINT = 2
 )
 
 /*
@@ -54,14 +61,43 @@ func uniqueNotice(kind uint8, ref uint32, killer string) Frame {
 
 /*
 ================
-RecordUniqueKiller
+enragedAppearNotice
 
-Attaches the committed combat kill owner once. Visibility changes and
-subsequent hits on zero HP cannot create another announcement. It reports
-the unique's reference id when this call announced the kill.
+Port-only, custom (SRO_SERVER_MISSIONS, F37): an Enraged unique's
+appearance is the native kind-5 notice with a tail the native one never
+carries - the build byte and the native name of the region
+(textzonename) - so the client reads "[STR] Enraged Tiger Girl has
+appeared in Taklamakan Desert!" in the native banner. No coordinate
+rides it. An ordinary unique's notice stays the native five bytes.
 ================
 */
-func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, name string) (uint32, bool) {
+func enragedAppearNotice(ref uint32, build monster.UniqueBuild, zone string) Frame {
+	buildByte := uint8(enragedNoticeINT)
+	if build == monster.UniqueBuildSTR {
+		buildByte = enragedNoticeSTR
+	}
+	w := wire.NewWriter(32).U8(uniqueNoticeAppear).U32(ref).U8(buildByte)
+	w.U16(uint16(len([]byte(zone)))).Bytes([]byte(zone))
+	return Frame{Opcode: 0x3058, Payload: w.Payload()}
+}
+
+// UniqueKillerNames keeps the private reward key separate from the
+// label that was safe to show when the unique died.
+type UniqueKillerNames struct {
+	Owner   string
+	Display string
+}
+
+/*
+================
+RecordUniqueKiller
+
+Stores the private owner once. Only the display name reaches the notice.
+Repeated hits and visibility changes cannot announce the same death twice.
+Returns the unique's reference id on the first announcement.
+================
+*/
+func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, owner, display string) (uint32, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
@@ -76,14 +112,17 @@ func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, name stri
 		state.uniqueDeaths = map[uint32]bool{}
 	}
 	state.uniqueDeaths[gid] = true
-	if name == "" {
-		name = "???"
+	if owner == "" {
+		owner = "???"
+	}
+	if display == "" {
+		display = "???"
 	}
 	if state.uniqueKillers == nil {
-		state.uniqueKillers = map[uint32]string{}
+		state.uniqueKillers = map[uint32]UniqueKillerNames{}
 	}
-	state.uniqueKillers[gid] = name
-	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, name))
+	state.uniqueKillers[gid] = UniqueKillerNames{Owner: owner, Display: display}
+	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, display))
 	return instance.Ref.RefObjID, true
 }
 
@@ -113,15 +152,15 @@ Unique, #3537). False while the unique stands, fell unnamed, or
 its population is gone.
 ================
 */
-func (s *MonsterState) UniqueKiller(division string, gid uint32) (string, bool) {
+func (s *MonsterState) UniqueKiller(division string, gid uint32) (UniqueKillerNames, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, ok := s.divs[division]
 	if !ok || state == nil {
-		return "", false
+		return UniqueKillerNames{}, false
 	}
-	name, ok := state.uniqueKillers[gid]
-	return name, ok && name != ""
+	names, ok := state.uniqueKillers[gid]
+	return names, ok && names.Owner != ""
 }
 
 /*

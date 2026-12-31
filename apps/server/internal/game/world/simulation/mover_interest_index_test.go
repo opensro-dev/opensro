@@ -12,6 +12,7 @@ including segment interiors, displaced pending actors and original frames.
 package simulation
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -383,5 +384,47 @@ func assertMoverInterestMatchesLivePose(t *testing.T, storage *moverStorage, vie
 	slices.Sort(want)
 	if got := filteredMoverInterest(storage, viewer, now); !reflect.DeepEqual(got, want) {
 		t.Fatalf("at %d viewer %+v indexed %v, actual live-pose scan %v", now, viewer, got, want)
+	}
+}
+
+/*
+================
+BenchmarkMoverStorageWalkCommit
+
+A walking monster's commit: each one starts a new 10 m segment, the
+cost every movement commit pays to keep both grids filed.
+================
+*/
+func BenchmarkMoverStorageWalkCommit(b *testing.B) {
+	row := monster.MoverState{Pose: monster.Pose{RegionID: 0x62a8, X: 960, Z: 960}}
+	s := newMoverStorage(map[uint32]monster.MoverState{1: row})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		angle := float64(i) * 0.25
+		row.From = row.Pose
+		row.To = row.Pose
+		row.To.X = 960 + 400*math.Cos(angle)
+		row.To.Z = 960 + 400*math.Sin(angle)
+		row.Pose = row.To
+		row.DepartMs, row.ArriveMs = int64(i), int64(i)+1000
+		s.set(1, row)
+	}
+}
+
+// BenchmarkPopulationIndexRebuild exercises a login after a long empty shard.
+func BenchmarkPopulationIndexRebuild(b *testing.B) {
+	const population = 22000
+	storage := newMoverStorage(nil)
+	for i := range population {
+		pose := monster.Pose{RegionID: uint16(0x5050 + (i % 48) + ((i/48)%48)*256), X: 10, Z: 10}
+		storage.set(uint32(i+1), monster.PendingMover{Pose: pose}.Expand())
+	}
+	storage.reconcileBlocks(0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		storage.blocks.built = false
+		storage.reconcileBlocks(int64(i))
 	}
 }

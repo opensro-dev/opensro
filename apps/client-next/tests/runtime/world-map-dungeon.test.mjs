@@ -76,14 +76,17 @@ function present( poses ) {
 			quads,
 			controls: [],
 			hudCopy: ( /** @type {string} */ k ) => k,
-			beginWindow: () => [ 0, 0, 0, 0 ],
-			endWindow: () => {},
-			windowBox: ( /** @type {string} */ caption ) => {
-				seen.caption = caption;
-			},
-			authoredButton: () => {},
-			closeButton: () => {},
-			image: () => {}
+			frame: {},
+			draw: {
+				beginWindow: () => [ 0, 0, 0, 0 ],
+				endWindow: () => {},
+				windowBox: ( /** @type {any} */ _frame, /** @type {any} */ { title } ) => {
+					seen.caption = title;
+				},
+				authoredButton: () => {},
+				closeButton: () => {},
+				image: () => {}
+			}
 		};
 		hud.present( input );
 	}
@@ -179,21 +182,22 @@ const TOMB_CATALOG = {
 
 /*
 ================
-caveTextures
+cavePage
 
-The quad textures of one open M map, the player standing on Tomb B1
+The painted quads and controls of one open M map, the player standing on Tomb B1
 with the given beta roster (beta-map.ts) and party members. floor picks
 another floor's page ("map-floor:<region>:<index>"); the B1 page shows
 without it. floors are the worker's resolved floor indices by pose key,
-which the party pass needs to place a member on the player's floor.
+which the party pass needs to place a member on the player's floor. hover is
+the control under the pointer; a label paints as one "glyph:<text>" quad.
 ================
 */
 /**
  * @param {readonly object[]} betaPlayers
- * @param {{ members?: readonly object[], floors?: Record<string, number>, floor?: string }} [options]
- * @returns {string[]}
+ * @param {{ members?: readonly object[], floors?: Record<string, number>, floor?: string, hover?: string }} [options]
+ * @returns {{ quads: any[], controls: any[] }}
  */
-function caveTextures( betaPlayers, options = {} ) {
+function cavePage( betaPlayers, options = {} ) {
 	const hud = createWorldMapHud( {
 		assets: { available: () => 0, request: () => 0, take: () => null, cancel: () => {} },
 		base: "http://fixture.invalid",
@@ -217,7 +221,7 @@ function caveTextures( betaPlayers, options = {} ) {
 		w: 1200,
 		h: 900,
 		full: [ 0, 0, 1200, 900 ],
-		hover: null,
+		hover: options.hover ?? null,
 		hudData: { map: {} },
 		trackedQuest: 0,
 		minimapResources: { positions: () => undefined },
@@ -228,32 +232,55 @@ function caveTextures( betaPlayers, options = {} ) {
 			path: () => null,
 			run: ( /** @type {string} */ value ) => ({ width: value.length * 6 }),
 			extentHeight: () => 12,
-			quads: () => []
+			quads: (
+				/** @type {string} */ value,
+				/** @type {number[]} */ rect
+			) => [ { texture: "glyph:" + value, rect } ]
 		},
 		resources: { has: () => true, size: () => undefined },
 		paths: [],
 		quads,
 		controls: [],
 		hudCopy: ( /** @type {string} */ k ) => k,
-		beginWindow: () => [ 0, 0, 0, 0 ],
-		endWindow: () => {},
-		windowBox: () => {},
-		authoredButton: () => {},
-		closeButton: () => {},
-		image: () => {}
+		frame: {},
+		draw: {
+			beginWindow: () => [ 0, 0, 0, 0 ],
+			endWindow: () => {},
+			windowBox: () => {},
+			authoredButton: () => {},
+			closeButton: () => {},
+			image: () => {}
+		}
 	};
 	try {
 		// A floor is picked on a shown map, as a click on its row is.
 		if ( options.floor ) {
 			hud.present( input );
 			quads.length = 0;
+			input.controls = [];
 			hud.activate( options.floor, CAVE_POSE );
 		}
 		hud.present( input );
-		return quads.map( q => q.texture );
+		return { quads, controls: input.controls };
 	} finally {
 		hud.dispose();
 	}
+}
+
+/*
+================
+caveTextures
+
+cavePage's quads by texture alone.
+================
+*/
+/**
+ * @param {readonly object[]} betaPlayers
+ * @param {Parameters<typeof cavePage>[1]} [options]
+ * @returns {string[]}
+ */
+function caveTextures( betaPlayers, options ) {
+	return cavePage( betaPlayers, options ).quads.map( q => q.texture );
 }
 
 test("the Tomb page shows the beta roster's other players on its floor", () => {
@@ -293,4 +320,40 @@ test("a party member on the dungeon page wears one sign: the party's on their fl
 	assert.ok( below.some( t => t.endsWith( "map_world_jinf02.png" ) ), "the B2 page is shown" );
 	assert.equal( count( below, "mm_sign_otherplayer.texture" ), 1, "the beta sign" );
 	assert.equal( count( below, "wmap_sign_party.texture" ), 0, "no party sign off the player's floor" );
+});
+
+test("a player's sign on the dungeon page names them under the pointer, as on the world page", () => {
+	const at = { x: CAVE_POSE.x + 40, z: CAVE_POSE.z };
+	const players = [
+		{ gid: 2, regionId: 0x8007, ...at, name: "Peer" },
+		{ gid: 3, regionId: 0x8007, x: CAVE_POSE.x - 200, z: CAVE_POSE.z, name: "Other" },
+		{ gid: 4, regionId: 0x8006, ...at, name: "Below" }
+	];
+	const areas = ( /** @type {any[]} */ controls ) => controls.filter( c => c.id.startsWith( "map-roster:" ) );
+	const names = ( /** @type {any[]} */ quads ) =>
+		quads.filter( q => [ "glyph:Peer", "glyph:Other", "glyph:Below" ].includes( q.texture ) );
+	const idle = cavePage( players );
+	// B2's player is on neither this page nor its hover areas.
+	assert.deepEqual( areas( idle.controls ).map( c => c.id ), [ "map-roster:beta:Peer", "map-roster:beta:Other" ] );
+	assert.deepEqual( names( idle.quads ), [], "no name without a hover" );
+	const sign = idle.quads.find( q => q.texture.endsWith( "mm_sign_otherplayer.texture" ) ).rect;
+	const area = areas( idle.controls )[0];
+	assert.deepEqual( area.rect, [ sign[0] + 2, sign[1] + 2, 12, 12 ] );
+	assert.equal( area.draggable, true, "a drag that starts on the sign still pans the page" );
+	const shown = names( cavePage( players, { hover: "map-roster:beta:Peer" } ).quads );
+	assert.deepEqual( shown.map( q => q.texture ), [ "glyph:Peer" ], "only the hovered player is named" );
+	// Centred on the sign, its foot on the sign's top edge.
+	const width = "Peer".length * 6;
+	assert.deepEqual( shown[0].rect, [ Math.trunc( sign[0] + 8 - width / 2 ), Math.trunc( sign[1] - 12 ), width, 12 ] );
+});
+
+test("a party member's sign on the dungeon page names them too", () => {
+	const at = { x: CAVE_POSE.x + 40, z: CAVE_POSE.z };
+	const options = {
+		members: [ { id: 2, name: "Partner", war: 0x10001, region: 0x8007, ...at, y: 0 } ],
+		floors: { [minimapPoseKey( { regionId: 0x8007, ...at, y: 0 } )]: 0 }
+	};
+	const glyphs = ( /** @type {any[]} */ quads ) => quads.filter( q => q.texture === "glyph:Partner" ).length;
+	assert.equal( glyphs( cavePage( [], options ).quads ), 0 );
+	assert.equal( glyphs( cavePage( [], { ...options, hover: "map-roster:party:Partner" } ).quads ), 1 );
 });

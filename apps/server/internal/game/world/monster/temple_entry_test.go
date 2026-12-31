@@ -105,7 +105,7 @@ func TestTemplateRebuildsKeepTempleEntry(t *testing.T) {
 	uniques := strIntTestTemplate()
 	uniques.TempleTriggers = triggers
 	uniques.PillarControls, uniques.TempleSummonControls = template.PillarControls, template.TempleSummonControls
-	split, err := AppendStrIntUniques(uniques, true)
+	split, err := AppendStrIntUniques(uniques, StrIntField)
 	if err != nil {
 		t.Fatalf("build-locked uniques: %v", err)
 	}

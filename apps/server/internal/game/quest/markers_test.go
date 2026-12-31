@@ -17,7 +17,7 @@ import (
 func TestMarkerStatesFollowAuthoritativeQuestLifecycle(t *testing.T) {
 	clientdata.RequireGameData(t)
 	defs, items := loadShippedDefinitions(t)
-	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
+	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, paySkillPoints)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestJournalTargetsFollowTheQuestNpc(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
+	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, paySkillPoints)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestUnfinishedQuestConversationIsInformational(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
+	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, paySkillPoints)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestUnfinishedQuestConversationIsInformational(t *testing.T) {
 
 func TestMarkerGoingStateHonorsEquippedStagePrerequisite(t *testing.T) {
 	clientdata.RequireGameData(t)
-	rt, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
+	rt, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, paySkillPoints)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,6 +235,9 @@ func TestMarkerGoingStateHonorsEquippedStagePrerequisite(t *testing.T) {
 
 func TestEveryQuestMarkerNpcHasAuthoredPlacement(t *testing.T) {
 	tier.Long(t, "every quest-marker NPC has an authored placement in the shipped roster")
+	// The daily quests' givers stand only while their switch is on; the
+	// quests load from the same data either way.
+	t.Setenv(simulation.EnvDailyQuestManagers, "on")
 	dir := gamedatatest.TextdataDir(t)
 	defs, err := LoadDefinitions(NewCatalog(dir), enterworld.NewTextdataItems(dir))
 	if err != nil {
@@ -322,7 +325,7 @@ func TestTurnInSurvivesALevelLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
+	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, paySkillPoints)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,4 +344,19 @@ func TestTurnInSurvivesALevelLoss(t *testing.T) {
 		}
 	}
 	t.Fatal("the turn-in the report marker advertises is missing")
+}
+
+// BenchmarkMarkerStates measures the level filter across a mixed quest book.
+func BenchmarkMarkerStates(b *testing.B) {
+	defs := &Definitions{}
+	for i := range 900 {
+		defs.ordered = append(defs.ordered, &Definition{RefID: uint32(i + 1), StartNpcCodename: "NPC", CountryByte: 3, MinLevel: uint8(1 + i%90)})
+	}
+	rt := &Runtime{Defs: defs}
+	level := int64(90)
+	c := &enterworld.Character{Level: &level}
+	b.ReportAllocs()
+	for b.Loop() {
+		rt.MarkerStates(c)
+	}
 }

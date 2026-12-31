@@ -153,8 +153,8 @@ func TestShippedParameterIndexRows(t *testing.T) {
 			t.Errorf("%s er %v parry %v pinned %v", row.Codename, row.BuffModifiers.Er, row.TimedEffect.Parry, row.TimedEffect.Pinned)
 		}
 	}
-	if concentration != 21 {
-		t.Fatalf("%d SKILL_CH_LIGHTNING_JIPJUNG_ rows, want 21", concentration)
+	if want := gamedatatest.Shipped(t, 21, map[string]int{gamedatatest.ImportCap110Skills: 3}); concentration != want {
+		t.Fatalf("%d SKILL_CH_LIGHTNING_JIPJUNG_ rows, want %d", concentration, want)
 	}
 
 	// #508: Flying Heaven Art's spda pins its timed self-effect behind
@@ -171,8 +171,8 @@ func TestShippedParameterIndexRows(t *testing.T) {
 			t.Errorf("%s pinned %v spda %+v reqi %+v", row.Codename, row.TimedEffect.Pinned, spda, row.Reqi)
 		}
 	}
-	if art != 22 {
-		t.Fatalf("%d SKILL_CH_SWORD_SHIELDPD_ rows, want 22", art)
+	if want := gamedatatest.Shipped(t, 22, map[string]int{gamedatatest.ImportCap110Skills: 3}); art != want {
+		t.Fatalf("%d SKILL_CH_SWORD_SHIELDPD_ rows, want %d", art, want)
 	}
 
 }
@@ -204,7 +204,7 @@ func TestShippedCutBladeChainsAdmit(t *testing.T) {
 			roots++
 		}
 	}
-	if roots != 15 || stages != 15 {
-		t.Fatalf("%d roots and %d stages, want 15 and 15", roots, stages)
+	if want := gamedatatest.Shipped(t, 15, map[string]int{gamedatatest.ImportCap110Skills: 3}); roots != want || stages != want {
+		t.Fatalf("%d roots and %d stages, want %d of each", roots, stages, want)
 	}
 }

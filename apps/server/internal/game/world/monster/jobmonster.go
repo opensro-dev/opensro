@@ -43,8 +43,7 @@ these; their look is the job appearance's, not a BSR's.
 ================
 */
 func (r MonsterRef) TradeAppearance() bool {
-	word := NativeTypeWord(r) & typeWordFlagMask
-	return word == thiefMonsterTypeWord || word == hunterMonsterTypeWord
+	return r.JobMonster()
 }
 
 /*
@@ -57,7 +56,22 @@ jobmonsteraggression.go).
 ================
 */
 func (i Instance) JobMonster() bool {
-	return i.ThiefMonster() || i.HunterMonster()
+	return i.Ref.JobMonster()
+}
+
+/*
+================
+MonsterRef.JobMonster
+
+The type-word half of Instance.JobMonster: the thief or hunter word
+(TID4 2 or 3), without the instance. A caller that holds the interned
+reference and not the instance - the caravan threat walk's type filter
+before hotFill - asks the reference (#4587).
+================
+*/
+func (r MonsterRef) JobMonster() bool {
+	word := NativeTypeWord(r) & typeWordFlagMask
+	return word == thiefMonsterTypeWord || word == hunterMonsterTypeWord
 }
 
 /*

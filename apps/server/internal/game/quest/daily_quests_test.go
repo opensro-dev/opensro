@@ -39,11 +39,10 @@ TestDailyQuestTableProjectsMock
 ================
 */
 func TestDailyQuestTableProjectsMock(t *testing.T) {
-	specs := dailyQuestSpecs()
-	if len(specs) != 1 {
-		t.Fatalf("daily specs = %d, want the one mock row", len(specs))
+	s, ok := dailySpecNamed(dailyMockCode)
+	if !ok {
+		t.Fatal("the mock row is not projected")
 	}
-	s := specs[0]
 	if s.Codename != dailyMockCode || s.Objective != ObjectiveKill || len(s.KillMonsterCodenames) != 1 ||
 		s.KillMonsterCodenames[0] != dailyMockMob || s.KillCount != dailyMockKills {
 		t.Fatalf("objective = %s %d %v x%d", s.Codename, s.Objective, s.KillMonsterCodenames, s.KillCount)
@@ -63,6 +62,22 @@ func TestDailyQuestTableProjectsMock(t *testing.T) {
 	if s.AcceptanceUnavailable != dailyClosedReason {
 		t.Fatalf("shipped mock is open: %q", s.AcceptanceUnavailable)
 	}
+}
+
+/*
+================
+dailySpecNamed
+
+The table's projected spec of codename.
+================
+*/
+func dailySpecNamed(codename string) (QuestSpec, bool) {
+	for _, spec := range dailyQuestSpecs() {
+		if spec.Codename == codename {
+			return spec, true
+		}
+	}
+	return QuestSpec{}, false
 }
 
 /*
@@ -164,16 +179,18 @@ func TestDailyQuestsFromEnv(t *testing.T) {
 ================
 writeDailyCatalog
 
-The small fixture catalog plus the mock's questdata and contents rows,
-as the build stages them (daily_quest_tables.py).
+The small fixture catalog plus every table row's questdata and contents
+rows, as the build stages them (daily_quest_tables.py).
 ================
 */
 func writeDailyCatalog(t *testing.T) *Catalog {
 	t.Helper()
 	catalog := writeTestCatalog(t, true)
-	rows := map[string]string{
-		"questdata.txt":         fmt.Sprintf("1\t%d\t%s\t1\t%s\tSN_%s\tSN_PAY_%s\txxx\tSN_PAYCON_%s\tSN_NN_%s\tSN_NC_%s", dailyMockID, dailyMockCode, dailyMockCode, dailyMockCode, dailyMockCode, dailyMockCode, dailyMockCode, dailyMockCode),
-		"questcontentsdata.txt": dailyMockCode + "\t" + dailyMockCode + "\t3\txxx\t1\tSN_CON_" + dailyMockCode + "_1\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	rows := map[string]string{}
+	for _, daily := range dailyQuestRows {
+		code := daily.Codename
+		rows["questdata.txt"] += fmt.Sprintf("\n1\t%d\t%s\t%d\t%s\tSN_%s\tSN_PAY_%s\txxx\tSN_PAYCON_%s\tSN_NN_%s\tSN_NC_%s", daily.ID, code, daily.MinLevel, code, code, code, code, code, code)
+		rows["questcontentsdata.txt"] += "\n" + code + "\t" + code + "\t3\txxx\t1\tSN_CON_" + code + "_1\txxx\txxx\txxx\txxx\txxx\txxx\txxx"
 	}
 	for name, row := range rows {
 		path := filepath.Join(catalog.dir, name)
@@ -181,7 +198,7 @@ func writeDailyCatalog(t *testing.T) *Catalog {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, append(prior, []byte("\n"+row)...), 0o644); err != nil {
+		if err := os.WriteFile(path, append(prior, []byte(row)...), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

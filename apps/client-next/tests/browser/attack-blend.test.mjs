@@ -24,10 +24,15 @@ test( "production attack rig blends across natural completion, with abrupt idle 
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 				{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 				{ advanceAction, actionLayers } = await import( "/src/engine/foundation/animation/action-schedule.ts" );
+			const { createPresentationRandom } = await import( "/src/engine/runtime/random/random.ts" );
 			const assets = createAssets(),
 				canvas = document.createElement( "canvas" ),
-				renderer = createRenderer( canvas ),
+				renderer = createRenderer( canvas, createPresentationRandom( 1 ) ),
 				copy = document.createElement( "canvas" );
+			assets.textureFeatures( await renderer.textureFeatures() );
+			// The first sample must come from a renderer that already draws.
+			const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+			await effectsReady( renderer );
 			copy.width = copy.height = 256;
 			const ctx = copy.getContext( "2d" );
 			const path = "/assets/char/china/chinaman_adventurer.glb",
@@ -88,7 +93,8 @@ test( "production attack rig blends across natural completion, with abrupt idle 
 						layers: [ ...layers, { clip: "stand", time: 0, loop: true, weight: 1, lane: "timed" } ]
 					} ] );
 					for ( let i = 0; i < 6; i++ ) {
-						renderer.frame( { width: 256, height: 256 }, 0 );
+						// A layer carries its own clock, read at the frame's time.
+						renderer.frame( { width: 256, height: 256 }, at );
 						if ( renderer.error() ) throw Error( renderer.error() );
 						await new Promise( requestAnimationFrame );
 					}

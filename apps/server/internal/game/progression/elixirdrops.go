@@ -16,6 +16,8 @@ An elixir is the alchemy family of type IDs 3/3/10/1. v1.150's itemdata
 holds exactly eight items of it: ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_
 {WEAPON,SHIELD,ARMOR,ACCESSARY}_{A,B}. The rule stops all eight dropping. The
 shop leaves out the A grade, whose icon the client does not ship.
+Sabakun's jewel, a later client's item, carries the same type IDs and is no
+elixir: the rule leaves it alone.
 
 ===========================================================================
 */
@@ -42,6 +44,9 @@ var elixirCodenames = []string{
 	"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ARMOR_B",
 	"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ACCESSARY_B",
 }
+
+// jewelCodename is the one item of an elixir's type IDs that is none.
+const jewelCodename = "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE"
 
 /*
 ================
@@ -78,11 +83,11 @@ func (e ElixirDrops) Off() bool { return e.off }
 ================
 ElixirDrops.Excludes
 
-Whether an item of these type IDs may no longer drop.
+Whether an item of this codename and type IDs may no longer drop.
 ================
 */
-func (e ElixirDrops) Excludes(typeIDs [4]int64) bool {
-	return e.off && typeIDs[0] == 3 && typeIDs[1] == elixirTypeIDs[0] &&
+func (e ElixirDrops) Excludes(codename string, typeIDs [4]int64) bool {
+	return e.off && codename != jewelCodename && typeIDs[0] == 3 && typeIDs[1] == elixirTypeIDs[0] &&
 		typeIDs[2] == elixirTypeIDs[1] && typeIDs[3] == elixirTypeIDs[2]
 }
 

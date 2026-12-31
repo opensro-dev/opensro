@@ -31,6 +31,7 @@ type Wallet interface {
 	Balance(c *domain.Character) uint64
 	SpendInDoor(c *domain.Character, cost uint64, source, ref string) bool
 	SpentToday(c *domain.Character, source string) (uint64, error)
+	AccountSpentToday(c *domain.Character, source string) (uint64, error)
 }
 
 /*

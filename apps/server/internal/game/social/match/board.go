@@ -25,6 +25,9 @@ const PageRows = 12
 // client's own ack writer (PartyMatchManager_SetOwnRecord) uses the
 // same no-active-party fallback). The stored count is only the
 // registration's; every page re-reads it live (handlePartyPage).
+// MasterName is the owner's character name, the key joins and counts
+// resolve; ListedName is the name the row shows (the job alias while
+// suited, as the reference server lists it), MasterName when empty.
 /*
 ================
 PartyEntry
@@ -34,6 +37,7 @@ type PartyEntry struct {
 	EntryID     uint32
 	PartyNumber uint32
 	MasterName  string
+	ListedName  string
 	RaceByte    uint8
 	MemberCount uint8
 	TypeBits    uint8
@@ -41,6 +45,18 @@ type PartyEntry struct {
 	MinLevel    uint8
 	MaxLevel    uint8
 	Title       string
+}
+
+/*
+================
+PartyEntry.listedName
+================
+*/
+func (e PartyEntry) listedName() string {
+	if e.ListedName != "" {
+		return e.ListedName
+	}
+	return e.MasterName
 }
 
 // MentorEntry is one mentor-match registration - the 0xB701
@@ -151,6 +167,26 @@ func (b *Board) HasRegistration(ownerKey string) bool {
 	return false
 }
 
+/*
+================
+HasPartyRegistration
+
+Whether the owner holds a live party-board listing. The mentor board is
+left out: the reference server marks only a party listing on the player
+(the party-match form's reply stores its entry id, player +0x1CD0).
+================
+*/
+func (b *Board) HasPartyRegistration(ownerKey string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, existing := range b.party {
+		if existing.ownerKey == ownerKey {
+			return true
+		}
+	}
+	return false
+}
+
 // RegisterParty inserts a party-match registration for ownerKey,
 // assigning the entry id. It refuses (ok=false) when the owner already
 // holds one - the client modifies through 0x73DC instead. The handlers
@@ -201,15 +237,22 @@ DeleteParty
 ================
 */
 func (b *Board) DeleteParty(ownerKey string, entryID uint32) bool {
+	_, removed := b.removeParty(ownerKey, &entryID)
+	return removed
+}
+
+// removeParty accepts a nil entry only for a server-driven withdrawal.
+func (b *Board) removeParty(ownerKey string, entryID *uint32) (uint32, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for i, existing := range b.party {
-		if existing.ownerKey == ownerKey && existing.entry.EntryID == entryID {
-			b.party = append(b.party[:i], b.party[i+1:]...)
-			return true
+		if existing.ownerKey != ownerKey || entryID != nil && existing.entry.EntryID != *entryID {
+			continue
 		}
+		b.party = append(b.party[:i], b.party[i+1:]...)
+		return existing.entry.EntryID, true
 	}
-	return false
+	return 0, false
 }
 
 // PartyEntryByID resolves one party listing by entry id within the

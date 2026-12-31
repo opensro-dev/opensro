@@ -40,6 +40,11 @@ One owner per device generation. A culled draw holds:
   slot (written by the owner of the layer as members join);
 - a range table (RANGE_WORDS a range), replaced when the candidates change.
 
+Layers sharing a source slab and an output slab share a dispatch. Their
+ranges name absolute source indices within that slab. Each layer still
+counts into its own slot, whose firstIndex names its output slice. Only
+membership or range changes repack a table. A turn writes just the view.
+
 The pass runs only when the view or a table changed since the last one:
 a still camera dispatches nothing and the arguments keep their counts.
 
@@ -60,6 +65,9 @@ const MIN_SLOTS = 64;
 const RANGE_BYTES = RANGE_WORDS * 4;
 export const RANGE_SLOT_WORD = 6;
 const MIN_RANGES = 16;
+// Below the portable dispatch limit (65535). Every page's byte offset
+// stays aligned for storage bindings, even in a shared slab.
+const PAGE_RANGES = 32768;
 // Twelve planes (the view's six, the mirror's six) and a flags vec4.
 const VIEW_FLOATS = 13 * 4;
 const PLANES = 6;
@@ -118,8 +126,8 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
 ================
 Culled
 
-One culled draw: its slot, its source and range slices, and the bind
-group naming them (null until the next pass builds it).
+One draw with its own indirect slot and candidate ranges. The CPU
+fallback reads local offsets. A GPU batch reads slab-relative offsets.
 ================
 */
 type Culled = {
@@ -127,14 +135,21 @@ type Culled = {
 	slot: number;
 	capacity: number;
 	source: BufferSlice | null;
-	// The CPU copies the no-indirect path (createIndexCull) tests and
-	// packs from: the source indices and the range table as given.
 	sourceCpu: Uint32Array | null;
 	tableCpu: Uint32Array | null;
-	ranges: BufferSlice | null;
-	rangeCapacity: number;
 	rangeCount: number;
-	binding: GPUBindGroup | null;
+	batch: CullBatch | null;
+};
+
+type CullBatch = {
+	source: GPUBuffer;
+	output: GPUBuffer;
+	members: Set<Culled>;
+	dirty: boolean;
+	packed: Uint32Array;
+	ranges: BufferSlice | null;
+	count: number;
+	bindings: GPUBindGroup[];
 };
 
 /*
@@ -178,6 +193,7 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 	let cpuMain: Float64Array | null = null, cpuMirror: Float64Array | null = null;
 	let packScratch = new Uint32Array( 0 );
 	const culled = new Map<DeviceDraw, Culled>(), freeSlots: number[] = [];
+	const batches = new Set<CullBatch>();
 	const storage = createBufferSlabs( device, "index-cull", GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, retire );
 	let slotCapacity = 0, slotTop = 0, args: GPUBuffer | null = null, argWords = new Uint32Array( 0 );
 	let viewBuffer: GPUBuffer | null = null, resetBinding: GPUBindGroup | null = null;
@@ -241,8 +257,8 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 		resetBinding = null;
 		for ( const entry of culled.values() ) {
 			DeviceDraw.drawIndirect( entry.draw, buffer, entry.slot * ARG_BYTES );
-			entry.binding = null;
 		}
+		for ( const batch of batches ) batch.bindings.length = 0;
 		due = true;
 	}
 
@@ -303,6 +319,97 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 		}
 	}
 
+	/*
+	================
+	batchFor
+
+	Only draws that can bind the same two buffers can run together.
+	================
+	*/
+	function batchFor( source: GPUBuffer, output: GPUBuffer ): CullBatch {
+		for ( const batch of batches ) if ( batch.source === source && batch.output === output ) return batch;
+		const batch: CullBatch = {
+			source,
+			output,
+			members: new Set(),
+			dirty: false,
+			packed: new Uint32Array( 0 ),
+			ranges: null,
+			count: 0,
+			bindings: []
+		};
+		batches.add( batch );
+		return batch;
+	}
+
+	/*
+	================
+	packRanges
+
+	Copy the candidates only when the resident set changes. The producer
+	may reuse its scratch table as soon as ranges returns.
+	================
+	*/
+	function packRanges( batch: CullBatch ) {
+		let count = 0;
+		for ( const member of batch.members ) count += member.rangeCount;
+		if ( count * RANGE_WORDS > batch.packed.length ) {
+			const capacity = Math.max( MIN_RANGES, 2 ** Math.ceil( Math.log2( count ) ) );
+			if ( batch.ranges ) retire( batch.ranges );
+			batch.ranges = storage.allocate( capacity * RANGE_BYTES );
+			batch.packed = new Uint32Array( capacity * RANGE_WORDS );
+			batch.bindings.length = 0;
+		}
+		if ( count ) {
+			let cursor = 0;
+			for ( const member of batch.members ) {
+				if ( !member.rangeCount ) continue;
+				batch.packed.set( member.tableCpu!, cursor );
+				cursor += member.rangeCount * RANGE_WORDS;
+			}
+			const range = batch.ranges!.binding;
+			device.queue.writeBuffer( range.buffer, range.offset, batch.packed.buffer, 0, count * RANGE_BYTES );
+		}
+		batch.count = count;
+		batch.dirty = false;
+	}
+
+	/*
+	================
+	dispatchBatch
+
+	Each workgroup reads one range. Both the source and output are bound
+	as whole slabs. Range.start and Args.firstIndex select the slices.
+	================
+	*/
+	function dispatchBatch( pass: GPUComputePassEncoder, batch: CullBatch ) {
+		if ( batch.dirty ) packRanges( batch );
+		for ( let start = 0, page = 0; start < batch.count; start += PAGE_RANGES, page++ ) {
+			const range = batch.ranges!.binding, offset = start * RANGE_BYTES;
+			const binding = batch.bindings[page] ??= device.createBindGroup( {
+				label: "index-cull",
+				layout: cullPipeline!.getBindGroupLayout( 0 ),
+				entries: [
+					{ binding: 0, resource: { buffer: viewBuffer! } },
+					{ binding: 1, resource: { buffer: args! } },
+					{
+						binding: 2,
+						resource: {
+							buffer: range.buffer,
+							offset: range.offset + offset,
+							size: Math.min( PAGE_RANGES * RANGE_BYTES, range.size - offset )
+						}
+					},
+					{ binding: 3, resource: { buffer: batch.source } },
+					{ binding: 4, resource: { buffer: batch.output } }
+				]
+			} );
+			pass.setBindGroup( 0, binding );
+			pass.dispatchWorkgroups( Math.min( PAGE_RANGES, batch.count - start ) );
+			dispatches++;
+		}
+	}
+
 	return {
 		ready,
 		/*
@@ -329,11 +436,13 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 				source: indirectDraws ? storage.allocate( capacity * 4 ) : null,
 				sourceCpu: indirectDraws ? null : new Uint32Array( capacity ),
 				tableCpu: null,
-				ranges: null,
-				rangeCapacity: 0,
 				rangeCount: 0,
-				binding: null
+				batch: null
 			};
+			if ( entry.source ) {
+				entry.batch = batchFor( entry.source.binding.buffer, draw.indices );
+				entry.batch.members.add( entry );
+			}
 			culled.set( draw, entry );
 			if ( indirectDraws ) {
 				writeSlot( entry );
@@ -408,25 +517,13 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 				due = true;
 				return;
 			}
-			if ( count > entry.rangeCapacity ) {
-				let capacity = Math.max( MIN_RANGES, entry.rangeCapacity );
-				while ( capacity < count ) capacity *= 2;
-				if ( entry.ranges ) retire( entry.ranges );
-				entry.ranges = storage.allocate( capacity * RANGE_BYTES );
-				entry.rangeCapacity = capacity;
-				entry.binding = null;
-			}
 			entry.rangeCount = count;
-			if ( count ) {
-				const binding = entry.ranges!.binding;
-				device.queue.writeBuffer(
-					binding.buffer,
-					binding.offset,
-					table.buffer as ArrayBuffer,
-					table.byteOffset,
-					count * RANGE_BYTES
-				);
-			}
+			const words = count * RANGE_WORDS;
+			if ( entry.tableCpu?.length !== words ) entry.tableCpu = new Uint32Array( words );
+			entry.tableCpu.set( table.subarray( 0, words ) );
+			const start = entry.source!.binding.offset / Uint32Array.BYTES_PER_ELEMENT;
+			for ( let at = 4; at < words; at += RANGE_WORDS ) entry.tableCpu[at]! += start;
+			entry.batch!.dirty = true;
 			due = true;
 		},
 		/*
@@ -461,7 +558,7 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 		encode
 
 		The cull pass, when it is due: one reset over every slot, then one
-		dispatch a culled draw with candidates. Once per frame at most: a
+		dispatch per page of compatible layers. Once per frame at most: a
 		second call in the same frame finds nothing due.
 		================
 		*/
@@ -497,23 +594,7 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 			pass.setBindGroup( 0, resetBinding );
 			pass.dispatchWorkgroups( Math.ceil( slotTop / WORKGROUP ) );
 			pass.setPipeline( cullPipeline );
-			for ( const entry of culled.values() ) {
-				if ( !entry.rangeCount ) continue;
-				entry.binding ??= device.createBindGroup( {
-					label: "index-cull",
-					layout: cullPipeline.getBindGroupLayout( 0 ),
-					entries: [
-						{ binding: 0, resource: { buffer: viewBuffer } },
-						{ binding: 1, resource: { buffer: args! } },
-						{ binding: 2, resource: entry.ranges!.binding },
-						{ binding: 3, resource: entry.source!.binding },
-						{ binding: 4, resource: { buffer: entry.draw.indices } }
-					]
-				} );
-				pass.setBindGroup( 0, entry.binding );
-				pass.dispatchWorkgroups( entry.rangeCount );
-				dispatches++;
-			}
+			for ( const batch of batches ) dispatchBatch( pass, batch );
 			pass.end();
 			due = false;
 		},
@@ -530,7 +611,17 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 			culled.delete( draw );
 			if ( !indirectDraws ) DeviceDraw.unwatch( draw );
 			if ( entry.source ) retire( entry.source );
-			if ( entry.ranges ) retire( entry.ranges );
+			if ( entry.batch ) {
+				const batch = entry.batch;
+				batch.members.delete( entry );
+				if ( !batch.members.size ) {
+					if ( batch.ranges ) retire( batch.ranges );
+					batches.delete( batch );
+				} else {
+					batch.dirty = true;
+					due = true;
+				}
+			}
 			freeSlots.push( entry.slot );
 		},
 		stats: () => ({ draws: culled.size, slots: slotCapacity, dispatches, failure }),
@@ -542,6 +633,7 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 		dispose() {
 			disposed = true;
 			culled.clear();
+			batches.clear();
 			storage.dispose();
 			args?.destroy();
 			viewBuffer?.destroy();

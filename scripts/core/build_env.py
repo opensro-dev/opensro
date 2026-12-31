@@ -69,7 +69,9 @@ V1696_INPUT_ROOT = MAIN_CHECKOUT_ROOT.parent / "inputs" / "sro_1696"
 # The deployed profile and the registry holding every shard setting's Default.
 SHARD_PROFILE = Path("config") / "shard-settings.json"
 SHARD_REGISTRY = Path("internal") / "config" / "shardsettings" / "shardsettings.go"
-REGISTRY_ROW = re.compile(r'\{\s*Env:\s*"(SRO_\w+)"[^}]*?Default:\s*"([^"]*)"')
+REGISTRY_ROW = re.compile(r'\{\s*Env:\s*"(SRO_\w+)"(?=[^}]*?Default:\s*"([^"]*)")([^}]*)\}')
+REQUIRES = re.compile(r'\bRequires:\s*"(SRO_\w+)"')
+MIN_LEVEL = re.compile(r'\bMinLevel:\s*(\d+)')
 # The build-only rows: {"rows": {NAME: {"kind", "default", "why"}}}.
 BUILD_ROWS = REPO_ROOT / "scripts" / "data" / "build-settings.json"
 
@@ -176,7 +178,46 @@ def file_stamp(path):
 
 def registry_rows(server_root):
 	text = quiet(Path(server_root) / SHARD_REGISTRY)
-	return {name: {"kind": VALUE_KIND, "default": default} for name, default in REGISTRY_ROW.findall(text)}
+	return {name: registry_row(default, fields) for name, default, fields in REGISTRY_ROW.findall(text)}
+
+
+# ================
+# registry_row
+#
+# Only content rows carry pairing or reachability information.
+# ================
+def registry_row(default, fields):
+	row = {"kind": VALUE_KIND, "default": default}
+	if dependency := REQUIRES.search(fields):
+		row["requires"] = dependency.group(1)
+	if level := MIN_LEVEL.search(fields):
+		row["minLevel"] = int(level.group(1))
+	return row
+
+
+# ================
+# content_rules
+#
+# Include the rules in the existing JSON settings document. A level
+# threshold is advisory only, never a reason to discard a world.
+# ================
+def content_rules(shard):
+	return {
+		name: {key: row[key] for key in ("requires", "minLevel") if key in row}
+		for name, row in shard.items() if "requires" in row or "minLevel" in row
+	}
+
+
+# ================
+# require_content
+#
+# Call only for a selected import. Go through switch so the incremental
+# build hears the dependency even when the answer comes from a default.
+# ================
+def require_content(name, env=None):
+	required = settings(env)["content"].get(name, {}).get("requires")
+	if required and not switch(required, env):
+		raise ValueError(f"{name} requires {required}")
 
 
 def build_rows():
@@ -217,7 +258,7 @@ def resolve(env=None, server_root=None):
 	files = {"registry": str(server / SHARD_REGISTRY), "profile": str(server / SHARD_PROFILE), "table": str(BUILD_ROWS)}
 	return {
 		"format": SETTINGS_FORMAT, "version": SETTINGS_VERSION, "values": values, "deployed": deployed, "kinds": kinds,
-		"answers": answers, "digest": answers_digest(answers), "files": files,
+		"answers": answers, "digest": answers_digest(answers), "files": files, "content": content_rules(shard),
 	}
 
 

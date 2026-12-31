@@ -18,9 +18,10 @@ go).
 
 ===========================================================================
 */
+import { sharedCloth } from "./cloth-lod";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
-import { CHARACTER_RENDER_BYTES } from "@/engine/foundation/animation/character-budget";
+import { CHARACTER_RENDER_BYTES, crowdRenderBudget } from "@/engine/foundation/animation/character-budget";
 import type { CharacterBatches } from "./character-batches";
 import type { CharacterEmitters, EmitterHistory } from "./character-emitters";
 import type { CharacterModels } from "./character-models";
@@ -35,6 +36,9 @@ import type { RenderHooks } from "./render-hooks";
 // at most BATCH_IDLE_PREPARES prepares; heldCapacity, idleBatch.
 const BATCH_HELD_BANDS = 2;
 export const BATCH_IDLE_SECONDS = 2, BATCH_IDLE_PREPARES = 1024;
+// Cover repeated casts and camera sweeps while
+// the same prepare count and render byte limits still permit retention.
+export const CROWD_IDLE_SECONDS = 10;
 // Glow and animated materials take the row path only at or below this
 // crowd fraction.
 const GLOW_CROWD_FRACTION = .5;
@@ -144,7 +148,8 @@ went back starts over).
 function idleEligible( frame: PrepareFrame, batch: CharacterBatch ) {
 	if ( !samePreview( frame, batch ) ) return false;
 	if ( !Number.isFinite( batch.idleSince ) || frame.seconds < batch.idleSince ) return true;
-	return frame.seconds - batch.idleSince <= BATCH_IDLE_SECONDS && batch.idlePrepares < BATCH_IDLE_PREPARES;
+	const seconds = frame.crowd ? CROWD_IDLE_SECONDS : BATCH_IDLE_SECONDS;
+	return frame.seconds - batch.idleSince <= seconds && batch.idlePrepares < BATCH_IDLE_PREPARES;
 }
 
 /*
@@ -252,6 +257,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		// modifierTerm's crowded): the key reads the fraction only
 		// through it, so the stamp does too.
 		crowd: boolean;
+		skin: boolean;
 		revision: number;
 		clocked: boolean;
 		key: string;
@@ -262,6 +268,10 @@ export function createBatchPlan( ports: PlanPorts ) {
 	}>();
 	// deferredActors: visible actors the render budget kept from drawing;
 	// deferredBodies: those of them without emission.
+	const crowdLimit = crowdRenderBudget(
+		(globalThis.navigator as { deviceMemory?: number; } | undefined)?.deviceMemory
+	);
+	let renderLimit = CHARACTER_RENDER_BYTES;
 	let renderBytes = 0, deferredActors = 0, deferredBodies = 0, visibleActors = 0;
 	// The parked pose evaluators' charge inside this frame's renderBytes
 	// (plan seeds it, admit may drop it: chargeFits).
@@ -322,7 +332,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 	function variantOf( frame: PrepareFrame, actor: CharacterActor, plan: Plan ): string {
 		const opacity = frame.opacity( actor ), fading = opacity < 1;
 		const glowOn = (actor.animationLod?.fraction ?? 0) <= GLOW_CROWD_FRACTION && opacity === 1;
-		return (plan.cloth ? "\0cloth:" + actor.gid : "") +
+		return (sharedCloth( plan, actor ) ? "\0cloth:skin" : plan.cloth ? "\0cloth:" + actor.gid : "") +
 			(actor.deferredParticle ? "\0deferred" : "") +
 			(fading ? "\0fade" : "") +
 			(actor.materialTint ? "\0tint" : "") +
@@ -352,7 +362,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			cachedKey.tint === !!actor.materialTint &&
 			cachedKey.light === !!actor.pointLight &&
 			cachedKey.opacity === opacity &&
-			cachedKey.crowd === crowd &&
+			cachedKey.crowd === crowd && cachedKey.skin === sharedCloth( plan, actor ) &&
 			cachedKey.revision === (actor.modelAnimation?.revision ?? 0) &&
 			cachedKey.clocked === clocked
 		) return cachedKey.key;
@@ -382,6 +392,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			cachedKey.light = !!actor.pointLight;
 			cachedKey.opacity = opacity;
 			cachedKey.crowd = crowd;
+			cachedKey.skin = sharedCloth( plan, actor );
 			cachedKey.revision = actor.modelAnimation?.revision ?? 0;
 			cachedKey.clocked = clocked;
 			cachedKey.key = key;
@@ -396,6 +407,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 				light: !!actor.pointLight,
 				opacity,
 				crowd,
+				skin: sharedCloth( plan, actor ),
 				revision: actor.modelAnimation?.revision ?? 0,
 				clocked,
 				key,
@@ -562,12 +574,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	*/
 	function chargeFits( bytes: number ): boolean {
-		if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+		if ( renderBytes + bytes <= renderLimit ) return true;
 		if ( parkedCharge !== 0 ) {
 			poses.dropParked();
 			renderBytes -= parkedCharge;
 			parkedCharge = 0;
-			if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+			if ( renderBytes + bytes <= renderLimit ) return true;
 		}
 		return releaseDeparted( bytes );
 	}
@@ -583,12 +595,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 	*/
 	function releaseDeparted( bytes: number ): boolean {
 		for ( const gid of departures.keys() ) {
-			if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+			if ( renderBytes + bytes <= renderLimit ) return true;
 			const held = emitters.history( gid )?.bytes ?? 0;
 			dropHistory( gid );
 			renderBytes -= held;
 		}
-		return renderBytes + bytes <= CHARACTER_RENDER_BYTES;
+		return renderBytes + bytes <= renderLimit;
 	}
 
 	/*
@@ -767,7 +779,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			const plan = models.get( rows[0]!.model )!.plan, hold = heldCapacity( frame, key, plan, rows.length );
 			if ( !hold ) continue;
 			const bytes = plan.batchBytes( hold ) - plan.batchBytes( rows.length );
-			if ( renderBytes + bytes > CHARACTER_RENDER_BYTES ) continue;
+			if ( renderBytes + bytes > renderLimit ) continue;
 			renderBytes += bytes;
 			let entry = holds.get( key );
 			if ( !entry ) holds.set( key, entry = { gen: planStamp.gen, capacity: 0 } );
@@ -794,7 +806,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			const plan = models.get( batch.model )?.plan;
 			if ( !plan ) continue;
 			const bytes = batch.bytes + meshCharges.charge( plan.meshes, false );
-			if ( renderBytes + bytes > CHARACTER_RENDER_BYTES ) continue;
+			if ( renderBytes + bytes > renderLimit ) continue;
 			meshCharges.charge( plan.meshes, true );
 			renderBytes += bytes;
 			idles.set( key, planStamp.gen );
@@ -815,6 +827,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 	function idleBatch( frame: PrepareFrame, id: string, batch: CharacterBatch ): boolean {
 		if ( idles.get( id ) !== planStamp.gen ) return false;
 		if ( !Number.isFinite( batch.idleSince ) || frame.seconds < batch.idleSince ) {
+			if ( frame.crowd ) batch.streams?.park( frame.geometry );
 			batch.idleSince = frame.seconds;
 			batch.idlePrepares = 0;
 			batch.preview = frame.preview;
@@ -872,6 +885,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		*/
 		plan( frame: PrepareFrame, bodies: readonly CharacterActor[] ) {
 			const plan = framePlan;
+			renderLimit = frame.crowd && !frame.preview ? crowdLimit : CHARACTER_RENDER_BYTES;
 			planStamp.gen++;
 			clearPlan( plan );
 			meshCharges.nextFrame();
@@ -947,7 +961,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		retireUnplanned(
 			frame: PrepareFrame,
 			grouped: ReadonlyMap<string, CharacterActor[]>,
-			needed: FrameGidsView
+			needed?: FrameGidsView
 		) {
 			const probe = hooks.probe();
 			// Backward: dropBatch takes its batch out of the list it
@@ -958,9 +972,10 @@ export function createBatchPlan( ports: PlanPorts ) {
 				const rows = grouped.get( id );
 				if ( rows ? keptBatch( frame, id, batch, rows ) : idleBatch( frame, id, batch ) ) continue;
 				batches.dropBatch( frame.geometry, id, batch );
+				models.batchDropped( batch.model );
 				probe?.characterCount( "batch-releases" );
 			}
-			poses.retireUnneeded( needed );
+			if ( needed ) poses.retireUnneeded( needed );
 		},
 		/*
 		================

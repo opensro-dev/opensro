@@ -11,6 +11,7 @@ package simulation
 import (
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
+	"slices"
 	"testing"
 )
 
@@ -112,5 +113,32 @@ func BenchmarkMonsterVisibilityKnown1000(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// TestBootstrapInterestMatchesScope compares the cold snapshot to the
+// authoritative reconciled scope, including a mover crossing regions.
+func TestBootstrapInterestMatchesScope(t *testing.T) {
+	s, d := queueBenchmarkState(4)
+	defer s.Close()
+	const home = 0x6060
+	viewer := worldgeom.RegionXZ{RegionID: home, X: 10, Z: 10}
+	near := monster.Pose{RegionID: home, X: 10, Z: 10}
+	far := monster.Pose{RegionID: home + 4, X: 10, Z: 10}
+	d.movers.set(1, monster.PendingMover{Pose: near}.Expand())
+	d.movers.set(2, monster.PendingMover{Pose: far}.Expand())
+	d.movers.set(3, monster.MoverState{Pose: near, From: near, To: far, ArriveMs: 10000})
+	d.movers.set(4, monster.MoverState{Pose: far, From: far, To: near, ArriveMs: 10000})
+	d.movers.set(50, monster.PendingMover{Pose: near}.Expand())
+	for _, now := range []int64{0, 5000, 10000, 1} {
+		d.movers.blocks.built = false
+		got := bootstrapInterestGIDs(d, viewer, now)
+		if d.movers.blocks.built {
+			t.Fatal("bootstrap built the global block index")
+		}
+		want := populationInterestGIDs(d, viewer, now)
+		if !slices.Equal(got, want) || !slices.Contains(got, uint32(1)) || slices.Contains(got, uint32(50)) {
+			t.Fatalf("at %d bootstrap %v, scope %v", now, got, want)
+		}
 	}
 }

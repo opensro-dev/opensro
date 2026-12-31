@@ -54,6 +54,7 @@ var economyDoorReasons = map[string]economyDoorReason{
 	// A hired Trader's goods sale or returned cost, or a refused hire's fee.
 	"caravan-hire-payout": {gain: "caravan_hire_payout"},
 	"shop-transaction":    {gain: "npc_sale", loss: "shop_buy"},
+	"mall":                {loss: "shop_buy"},
 	// A new character's starting gold, at creation or (for a record made
 	// before the creation seed existed) at its first world entry.
 	"create-character": {gain: "starting_gold"},
@@ -80,6 +81,7 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"repair-hammer":    {loss: "repair"},
 	"alchemy":          {loss: "alchemy"},
 	"alchemy-process":  {loss: "alchemy"},
+	"craft-lesson":     {loss: "alchemy"},
 	"skill-learn":      {loss: "skill_learn"},
 	"mastery-levelup":  {loss: "skill_learn"},
 	"skill-withdrawal": {loss: "skill_untrain"},
@@ -103,12 +105,21 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"fortress-structure-repair": {loss: "fortress_fee"},
 	// A structure's level-up price (fortress_upgrade.go).
 	"fortress-structure-upgrade": {loss: "fortress_fee"},
-	"guild-level-up":             {loss: "guild_fee"},
-	"training-camp-open":         {loss: "academy_fee"},
-	"guild-war-begin":            {loss: "guild_war_stake"},
-	"guild-war-compensation":     {gain: "guild_war_compensation"},
-	"mercenary-attribute":        {loss: "guild_fee"},
-	"operator-grant-items":       {gain: "gm_grant", loss: "gm_grant"},
+	// The Cave of Discipline's entry (store/fortress_payment.go), and its
+	// refund when the entrant could not be moved inside.
+	"siege-dungeon-entry":        {loss: "fortress_fee"},
+	"siege-dungeon-entry-refund": {gain: "fortress_fee_refund"},
+	// A fortress blessing, and its refund when the buff did not land.
+	"fortress-blessing":        {loss: "fortress_fee"},
+	"fortress-blessing-refund": {gain: "fortress_fee_refund"},
+	"guild-level-up":           {loss: "guild_fee"},
+	"training-camp-open":       {loss: "academy_fee"},
+	"guild-war-begin":          {loss: "guild_war_stake"},
+	"guild-war-compensation":   {gain: "guild_war_compensation"},
+	"mercenary-attribute":      {loss: "guild_fee"},
+	"operator-grant-items":     {gain: "gm_grant", loss: "gm_grant"},
+	// The operator's restore of a lost unique row (action/operator_restore.go).
+	"operator-restore-item": {gain: "gm_grant"},
 	// The operator's gold correction (#3309): one signed adjustment
 	// through the character's own door. Its kind follows the sign
 	// (EconomyReasonKindAt): a credit mints, a debit burns.
@@ -132,6 +143,9 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"sook-chest-take-item":  {gain: "arena_reward"},
 	// Trade goods found loose in a bag at load are taken back and their
 	// item price refunded (traderepair.go).
+	"job-war-pay":            {gain: "job_war_prize"},
+	"tomb-box-open":          {gain: "tomb_treasure"},
+	"gear-exchange":          {loss: "gear_exchange_fee"},
 	"bag-trade-goods-repair": {gain: "trade_goods_refund"},
 }
 
@@ -347,10 +361,14 @@ var economyReasonKinds = map[string]string{
 	"event_reward":           EconomyKindMint,
 	"trade_payout":           EconomyKindMint,
 	"trade_sale_credit":      EconomyKindMint,
+	"trade_delivery_bonus":   EconomyKindMint,
 	"trade_party_share":      EconomyKindMint,
 	"thief_den_sale":         EconomyKindMint,
 	"teleport_refund":        EconomyKindMint,
+	"fortress_fee_refund":    EconomyKindMint,
 	"arena_reward":           EconomyKindMint,
+	"job_war_prize":          EconomyKindMint,
+	"tomb_treasure":          EconomyKindMint,
 	"trade_goods_refund":     EconomyKindMint,
 	"starting_gold":          EconomyKindMint,
 	"gm_grant":               EconomyKindMint,
@@ -371,6 +389,7 @@ var economyReasonKinds = map[string]string{
 	"academy_fee":          EconomyKindBurn,
 	"guild_war_stake":      EconomyKindBurn,
 	"teleport_fee":         EconomyKindBurn,
+	"gear_exchange_fee":    EconomyKindBurn,
 	"exchange":             EconomyKindTransfer,
 	"stall_sale":           EconomyKindTransfer,
 	"market_sale":          EconomyKindTransfer,

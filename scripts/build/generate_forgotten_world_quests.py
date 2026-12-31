@@ -92,6 +92,9 @@ MENU_FIELDS = {
 # owns.
 MENU_IGNORED = {"BASIC_MENUSTRING_GREETING"}
 
+# The line a quest's questcontentsdata row names for its single mission.
+CONTENTS_SYMBOL = "SN_CON_{}_1"
+
 # Calls whose content the projection reads, and calls that carry nothing
 # a spec needs (the id, the NPC lists the menus and missions repeat).
 CALLS_READ = {"LuaSetStartCodition", "LuaSetStartMethod", "LuaInsertMissionOrCompleteNpc", "LuaSetAchievementLimit",
@@ -236,12 +239,16 @@ def mission(call, end):
 # ================
 # objective
 #
-# One mission's fields join the spec; several kill missions are parallel.
+# One mission's fields join the spec; several kill missions are parallel. The
+# loader takes the caption from the quest's contents row, so a mission that
+# names another line (018 and 019 of the RB1 chain name each other's) says so.
 # ================
-def objective(missions):
+def objective(code, missions):
 	if len(missions) == 1:
 		row = dict(missions[0])
-		del row["ContentsSymbol"]
+		symbol = row.pop("ContentsSymbol")
+		if symbol != CONTENTS_SYMBOL.format(code):
+			row["MissionSymbol"] = symbol
 		return row
 	if any(row["Objective"] != OBJECTIVE_KILL for row in missions):
 		raise Unsupported("several missions that are not all kills")
@@ -288,7 +295,7 @@ def project(code, calls, reward):
 		spec["DailyReset"] = True
 	spec.update(rewards(code, {"reward": None}, {code: reward}))
 	# A talk or delivery mission's own line is what the end NPC says.
-	spec.update(objective(missions))
+	spec.update(objective(code, missions))
 	return spec
 
 

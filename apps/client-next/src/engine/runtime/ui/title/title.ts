@@ -25,6 +25,7 @@ import { demandScreenArt, type TitleScreen } from "./draw/demand";
 import { drawDock } from "./draw/dock";
 import { keepRosterNames } from "./draw/dock-names";
 import { fill, newFrame, type TitleFades, type TitleFrame } from "./draw/frame";
+import { drawLoginBackdrop } from "./draw/login-backdrop";
 import { drawRaceTable } from "./draw/race";
 import { advanceServerList } from "./draw/servers";
 import { drawTitleScreen } from "./draw/title-screen";
@@ -66,9 +67,10 @@ createTitleUi
 export function createTitleUi(
 	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">,
 	base: string,
-	later: () => boolean = () => false
+	later: () => boolean = () => false,
+	font?: { readonly value: TitleData["font"] | null; }
 ) {
-	const resources = createTitleResources( assets, base );
+	const resources = createTitleResources( assets, base, font );
 	const fades: TitleFades = { list: 0, lastTime: null, names: new Map(), race: new Array( RACE_COUNT ).fill( 0 ) };
 	// The last frame rendered: its phase, generation and whether its screen
 	// had what it draws from.
@@ -185,6 +187,7 @@ function renderTitle( owner: TitleOwner, state: FrontendSnapshot, view: TitleVie
 	} );
 	advanceServerList( frame );
 	demandScreenArt( frame, screen );
+	if ( screen === "title" && state.skippedIntro ) drawLoginBackdrop( frame );
 	drawBars( frame );
 	const error = resources.error();
 	if ( screen === "creation" ) return drawCreationScreen( frame, error );

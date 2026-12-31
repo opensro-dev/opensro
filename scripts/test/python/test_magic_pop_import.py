@@ -6,7 +6,8 @@ On by default (SRO_MAGIC_POP_V1696 unset), the import writes the v1.696
 pool's set 1 and 2 rows with each reward rewritten to this tree's id by
 codename, the machine map and the category tree verbatim, and stages the
 event gear the tree lacks in its own shard with the socket parameter
-reset, and the lose set's expendables with their parameters verbatim.
+reset and the stats of this tree's normal item of the same name (#6657),
+and the lose set's expendables with their parameters verbatim.
 Degree 11 rows and the WITHHELD prizes leave the pool and are not
 imported; a prize with no import lane, or an unknown reward id, refuses.
 Off (or no v1.696 client) reaps every output and leaves the tree as the
@@ -24,6 +25,7 @@ from unittest import mock
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from core import pin_file
+from content import berserk_look_import as looks
 from content import magic_pop_import as pop
 from avatars import mall_avatar_import as avatars
 from core import sro_pk2
@@ -43,6 +45,17 @@ LATER_SP_SCROLL = 33239
 LATER_FLOWER = 41182
 LATER_PET2 = 41130
 LATER_POTION = 70001
+# The shard level caps the degree-10 gate reads (variant_gates.gate_level_cap).
+CAP_90 = {"SRO_LEVEL_CAP": "90"}
+CAP_100 = {"SRO_LEVEL_CAP": "100"}
+# The same shard with the degree-10 equipment import on.
+CAP_100_ITEMS = {**CAP_100, shared.FLAG: "on"}
+# The fixture's normal items: their ids start here, and every stat cell
+# holds this where the later client's row holds LATER_STAT (#6657).
+FIRST_TWIN = 5000
+NORMAL_STAT = "1680.0"
+LATER_STAT = "1815.0"
+NORMAL_TABLE = "itemdata_5000.txt"
 
 
 # ================
@@ -59,12 +72,32 @@ def gear_row(code, identity, item_class, sockets="3"):
 	row[items.RACE] = "0"
 	row[items.CLASS] = str(item_class)
 	row[items.MODEL] = "item\\china\\weapon\\sword_01.bsr"
+	row[pop.STAT_FIRST:items.PARAM_FIRST] = [LATER_STAT] * (items.PARAM_FIRST - pop.STAT_FIRST)
 	row[items.DROP_MODEL] = "item\\etc\\drop_ch_equip_rare.bsr"
 	row[items.ICON] = "item\\china\\weapon\\sword_01.ddj"
 	for column in range(items.PARAM_FIRST, items.PARAM_END, items.PARAM_STRIDE):
 		row[column], row[column + 1] = "-1", items.UNUSED
 	row[pop.SOCKET_PARAM], row[pop.SOCKET_PARAM + 1] = sockets, pop.SOCKET_LABEL
 	return row
+
+
+# ================
+# normal_twins
+#
+# This tree's normal item of each event gear row in rows up to max_degree,
+# with its own stats.
+# ================
+def normal_twins(rows, max_degree):
+	twins = []
+	for row in rows:
+		if not row[items.CODENAME].startswith(pop.EVENT_PREFIX) or not 1 <= pop.gear_degree(row) <= max_degree:
+			continue
+		twin = list(row)
+		twin[items.IDENTITY] = str(FIRST_TWIN + len(twins))
+		twin[items.CODENAME] = pop.normal_code(row[items.CODENAME])
+		twin[pop.STAT_FIRST:items.PARAM_FIRST] = [NORMAL_STAT] * (items.PARAM_FIRST - pop.STAT_FIRST)
+		twins.append(twin)
+	return twins
 
 
 # ================
@@ -144,6 +177,11 @@ def effect_rows():
 		anims.append(["1", str(2768 + identity - 37192), f"SKILL_{identity}", f"SKILL_SUMMON_FLOWER_{identity - 37192:02d}", "0", "FALSE"])
 	anims.append(["1", "2775", "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD", "0", "0"])
 	stages.append(stage_row(6157, "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD"))
+	# The panda Berserk's auras; the third belongs to a mode not imported.
+	for number in (1, 2, 3):
+		base = f"HWANLOOKS_PANDA_{number:02d}"
+		anims.append(["1", str(2800 + number), base, base, "0", "FALSE"])
+		stages.append(stage_row(6200 + number, base, base))
 	return anims, stages
 
 
@@ -210,9 +248,10 @@ class MagicPopImportTest(unittest.TestCase):
 	#
 	# A scratch world: a fake v1.696 Media.pk2 with the pool, its items and
 	# tables, and an output tree holding the native rows, the machine NPC
-	# and the text tables. pool_rows and later_items override the defaults.
+	# and the text tables. pool_rows and later_items override the defaults;
+	# the tree holds the normal gear of the prizes up to twin_degree.
 	# ================
-	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME, extra_names=()):
+	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME, extra_names=(), twin_degree=9):
 		later, native, output = base / "later", base / "native", base / "output"
 		later.mkdir()
 		tables = {}
@@ -291,6 +330,7 @@ class MagicPopImportTest(unittest.TestCase):
 		native_items = [plain_row("ITEM_CH_TBLADE_07_A_RARE", NATIVE_GEAR, ("3", "1", "6", "4")),
 			plain_row("ITEM_ETC_E060517_MON_GENERATION_BOX", NATIVE_BOX, ("3", "3", "15", "1")),
 			plain_row("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", NATIVE_STONE, ("3", "3", "11", "7"))]
+		native_items += normal_twins(later_items, twin_degree)
 		machine_row = ["1", str(pop.MACHINE_ID), machine]
 		tables.update({
 			"itemdata.txt": utf16([["itemdata_5000.txt"]]),
@@ -320,10 +360,11 @@ class MagicPopImportTest(unittest.TestCase):
 		data = self.media
 		index = {shared.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)}
 		self.closure_rows = []
+		data_index = {**index, **{name: name for name in getattr(self, "data_files", {})}}
 
 		def open_archives(stack, root, source):
 			self.assertIs(source, avatars.V1696_SOURCE)
-			return {"Media": (data, index), "Data": (data, index), "Particles": (data, index)}, \
+			return {"Media": (data, index), "Data": (data, data_index), "Particles": (data, index)}, \
 				{"Media": "fixture", "Data": "fixture", "Particles": "fixture"}
 
 		self.closure_worn = {}
@@ -379,8 +420,8 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertTrue(summary["enabled"])
 			rows = self.pool(text_root)
 			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
-			# Sets 3/4, disabled rows, degree 11 and withheld prizes leave.
-			self.assertEqual(sorted(by_entry), ["1", "2", "5", "6", "7", "8"])
+			# Sets 3/4, disabled rows, degree 11, withheld and retired prizes leave.
+			self.assertEqual(sorted(by_entry), ["1", "2", "5", "7", "8"])
 			self.assertEqual({row[pop.POOL_SET] for row in rows}, {"1", "2"})
 			# Native items take the tree's id, never the later one.
 			self.assertEqual(by_entry["5"][pop.POOL_REWARD], str(NATIVE_GEAR))
@@ -391,23 +432,62 @@ class MagicPopImportTest(unittest.TestCase):
 			# Every other column is the later row's.
 			self.assertEqual(by_entry["2"][pop.POOL_MIN_LEVEL], "81")
 			self.assertEqual(by_entry["1"][8], "[BIIV]<M:str,1,3><M:int,1,3><O:3>")
-			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 3})
-			# The lose set keeps every native prize (owner, 2026-11-28).
-			self.assertEqual(by_entry["6"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_SKILLPOINT_SCROLL"]))
+			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 2})
+			# The lose set keeps its native prizes (owner, 2026-11-28) but
+			# the skill point scroll, which no server gives an effect
+			# (owner, 2026-12-14): its row leaves, its item stays.
+			self.assertNotIn("6", by_entry)
+			self.assertIn("ITEM_EVENT_SKILLPOINT_SCROLL", summary["items"])
 			self.assertEqual(by_entry["7"][pop.POOL_REWARD], str(summary["items"]["ITEM_ETC_SUMMON_FLOWER_01"]))
 			self.assertEqual(summary["pool"]["dropped"], {
 				"dropped: PET2 fellow pet scroll": 1, "dropped: degree 11": 1,
+				"retired: native item without an effect": 1,
 			})
 
 	# ================
 	# test_tier_odds_and_degree_ten_gear
 	#
 	# The owner's balance (2026-11-30): a degree's Star chance is the
-	# authored one, Moon pays 2/3 and Sun 1/3 of it; degree-10 gear
-	# leaves the pool, and so does the Luck stone (a shop good), while
-	# the degree-10 argument never touches expendables as such.
+	# authored one, Moon pays 2/3 and Sun 1/3 of it; on a cap-90 shard
+	# degree-10 gear leaves the pool, and so does the Luck stone (a shop
+	# good), while the degree-10 argument never touches expendables as
+	# such.
 	# ================
 	def test_tier_odds_degree_ten_and_shop_stones(self):
+		later, native, output, text_root, summary = self.degree_ten_run(CAP_90)
+		rows = self.pool(text_root)
+		by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
+		self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
+		self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
+		self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
+		self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
+		self.assertEqual(summary["pool"]["dropped"], {
+			"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
+		})
+		self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
+
+	# ================
+	# test_degree_ten_gear_opens_with_the_cap
+	#
+	# From cap 91 up (the cap-100 shard) degree-10 gear is a prize: it
+	# stays in the pool and its item is staged like any other gear.
+	# ================
+	def test_degree_ten_gear_opens_with_the_cap(self):
+		later, native, output, text_root, summary = self.degree_ten_run(CAP_100)
+		by_entry = {row[pop.POOL_ENTRY]: row for row in self.pool(text_root)}
+		self.assertEqual(sorted(by_entry), ["1", "2", "3", "4", "6"])
+		self.assertEqual(summary["pool"]["dropped"], {"dropped: shop stone": 1})
+		self.assertIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
+		self.assertEqual(by_entry["4"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_BOW_10_A_RARE"]))
+
+	# ================
+	# degree_ten_run
+	#
+	# The tier-odds fixture imported under a level cap: three degree-1
+	# tiers, a degree-10 bow (cap column 91), a Luck stone and a flower.
+	# The temporary directory lives until the test ends.
+	# ================
+	def degree_ten_run(self, env, twin_degree=9):
 		later_items = [
 			gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", 41001, 1),
 			gear_row("ITEM_EVENT_CH_BLADE_01_B_RARE", 41002, 2),
@@ -422,21 +502,85 @@ class MagicPopImportTest(unittest.TestCase):
 			pool_row(1, 41005, 5000, 5), pool_row(2, LATER_FLOWER, 1300, 6),
 		]
 		extra_names = [text_row("SN_ITEM_CH_BLADE_01_B_RARE", "Blade one"),
-			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one")]
-		with tempfile.TemporaryDirectory() as root:
-			later, native, output, text_root = self.fixture(Path(root), pool_rows, later_items,
-				extra_names=extra_names)
-			summary = self.run_import(later, native, output, {})
-			rows = self.pool(text_root)
-			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
-			self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
-			self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
-			self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
-			self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
-			self.assertEqual(summary["pool"]["dropped"], {
-				"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
-			})
-			self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
+			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one"),
+			text_row("SN_ITEM_CH_BOW_10_A_RARE", "Bow ten")]
+		root = tempfile.TemporaryDirectory()
+		self.addCleanup(root.cleanup)
+		later, native, output, text_root = self.fixture(Path(root.name), pool_rows, later_items,
+			extra_names=extra_names, twin_degree=twin_degree)
+		return later, native, output, text_root, self.run_import(later, native, output, env)
+
+	# ================
+	# gear_stats
+	#
+	# The distinct stat cells of each staged prize, by codename.
+	# ================
+	def gear_stats(self, text_root):
+		rows = [line.split("\t") for line in
+			text_root.table(pop.ITEM_SHARD).decode("utf-16").splitlines() if line.strip()]
+		return {row[items.CODENAME]: set(row[pop.STAT_FIRST:items.PARAM_FIRST]) for row in rows if pop.gear_degree(row)}
+
+	# ================
+	# test_prizes_take_the_normal_items_stats
+	#
+	# A prize is the normal item of its name (#6657): v1.696 rebalanced
+	# its weapons and accessories, this tree's normal gear keeps its own
+	# stats. Degree 10 takes them from the equipment import's rows.
+	# ================
+	def test_prizes_take_the_normal_items_stats(self):
+		_, _, _, text_root, summary = self.degree_ten_run(CAP_100_ITEMS, twin_degree=10)
+		stats = self.gear_stats(text_root)
+		self.assertEqual(sorted(stats), ["ITEM_EVENT_CH_BLADE_01_B_RARE", "ITEM_EVENT_CH_BOW_10_A_RARE",
+			"ITEM_EVENT_CH_SPEAR_01_C_RARE", "ITEM_EVENT_CH_SWORD_01_A_RARE"])
+		self.assertEqual(set.union(*stats.values()), {NORMAL_STAT})
+		self.assertEqual(summary["laterStats"], [])
+
+	# ================
+	# test_prizes_follow_the_normal_items
+	#
+	# A later build over a tree whose normal gear moved restages the
+	# prizes with the new stats under the ids players already hold.
+	# ================
+	def test_prizes_follow_the_normal_items(self):
+		later, native, output, text_root, summary = self.degree_ten_run(CAP_100_ITEMS, twin_degree=10)
+		moved = text_root.table(NORMAL_TABLE).decode("utf-16").replace(NORMAL_STAT, "1700.0")
+		with game_tree.variant_tree(native, output) as variant:
+			variant.write(pk2_fixture.text_path(NORMAL_TABLE), moved.encode("utf-16"))
+		again = self.run_import(later, native, output, CAP_100_ITEMS)
+		self.assertEqual(set.union(*self.gear_stats(text_root).values()), {"1700.0"})
+		self.assertEqual(again["items"], summary["items"])
+
+	# ================
+	# test_degree_ten_without_normal_gear
+	#
+	# The equipment import is its own switch. With it off the tree has no
+	# normal degree-10 item to match: the prize keeps the later stats and
+	# the summary names it. With it on, a missing item is a broken build.
+	# ================
+	def test_degree_ten_without_normal_gear(self):
+		_, _, _, text_root, summary = self.degree_ten_run(CAP_100)
+		stats = self.gear_stats(text_root)
+		self.assertEqual(stats["ITEM_EVENT_CH_BOW_10_A_RARE"], {LATER_STAT})
+		self.assertEqual(stats["ITEM_EVENT_CH_SPEAR_01_C_RARE"], {NORMAL_STAT})
+		self.assertEqual(summary["laterStats"], ["ITEM_EVENT_CH_BOW_10_A_RARE"])
+		with self.assertRaisesRegex(ValueError, "ITEM_EVENT_CH_BOW_10_A_RARE has no normal item"):
+			self.degree_ten_run(CAP_100_ITEMS)
+
+	# ================
+	# test_prize_without_its_normal_item_refuses
+	#
+	# Every tree holds the normal gear up to degree 9, and a row of
+	# another kind under the normal name is no twin.
+	# ================
+	def test_prize_without_its_normal_item_refuses(self):
+		with self.assertRaisesRegex(ValueError, "ITEM_EVENT_CH_BLADE_01_B_RARE has no normal item"):
+			self.degree_ten_run(CAP_90, twin_degree=0)
+		row = gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", LATER_EVENT_SWORD, 1)
+		for column in (items.TYPE_FOURTH, items.RACE, items.CLASS):
+			twin = normal_twins([row], 9)[0]
+			twin[column] = "9"
+			with self.assertRaisesRegex(ValueError, "is not the kind of ITEM_CH_SWORD_01_A_RARE"):
+				pop.take_normal_stats(row, {twin[items.CODENAME]: twin}, False)
 
 	# ================
 	# test_imports_missing_gear_and_lose_expendables
@@ -524,6 +668,49 @@ class MagicPopImportTest(unittest.TestCase):
 			again = self.run_import(later, native, output, {})
 			self.assertEqual(again["characters"], summary["characters"])
 			self.assertEqual(again["skills"], summary["skills"])
+
+	# ================
+	# test_berserk_look_suits
+	#
+	# A look scroll brings the suits' own files, whole, and the auras of its
+	# first two Berserks; the off path takes both out again. Without the
+	# scroll no suit is laid.
+	# ================
+	def test_berserk_look_suits(self):
+		code, reward = "ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA", 60000
+		files = {"res/item/hwanlooks/ch_m_panda.bsr": b"body", "prim/mtrl/item/hwanlooks/panda.ddj": b"skin",
+			"prim/ani/char/china/man/stand.ban": b"clip"}
+		suit = {name for name in files if "hwanlooks" in name}
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root),
+				later_items=[plain_row(code, reward, ("3", "3", "13", "13")), gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", LATER_EVENT_SWORD, 1)],
+				pool_rows=[pool_row(1, LATER_EVENT_SWORD, 3000, 1), pool_row(2, reward, 100, 2)],
+				extra_names=[text_row("SN_" + code, "Berserk panda")])
+			with mock.patch.object(looks.sro_pk2, "payload", self.payload_of(files)):
+				self.data_files = files
+				summary = self.run_import(later, native, output, {})
+			self.assertEqual({row["path"] for row in summary["assets"] if "hwanlooks" in row["path"]}, suit)
+			for name in files:
+				self.assertEqual(text_root.has_file(f"Data/{name}"), name in suit, name)
+			effects = text_root.table("skilleffect.txt").decode("utf-16")
+			self.assertIn("HWANLOOKS_PANDA_01", effects)
+			self.assertIn("HWANLOOKS_PANDA_02", effects)
+			self.assertNotIn("HWANLOOKS_PANDA_03", effects)
+			pop.add_magic_pop(native, output, None, env={pop.FLAG: "off"})
+			self.assertFalse(any(text_root.has_file(f"Data/{name}") for name in files))
+			self.assertNotIn("HWANLOOKS", text_root.table("skilleffect.txt").decode("utf-16"))
+		self.assertEqual(looks.copy_look_suits(["ITEM_ETC_SUMMON_FLOWER_01"], None, None), [])
+		with self.assertRaisesRegex(ValueError, "no Berserk look suits"):
+			looks.copy_look_suits([code], None, {"Data": (b"", {})})
+
+	# ================
+	# payload_of
+	#
+	# The archive reader over files beside the fixture archive's own.
+	# ================
+	def payload_of(self, files):
+		real = sro_pk2.payload
+		return lambda data, entry: files[entry] if isinstance(entry, str) else real(data, entry)
 
 	# ================
 	# test_off_reaps_the_flower_closure

@@ -17,6 +17,10 @@ import (
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/progression"
+	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -31,7 +35,8 @@ setting cannot slip past the page (issue #938 found ten that had).
 */
 func TestEveryShardSettingIsARuleOrUnlisted(t *testing.T) {
 	rules := map[string]bool{}
-	for _, rule := range publicRules(nil).Rules {
+	source := publicstats.Sources{Rules: publicRules(nil, nil), MissionRule: (*serverMissions)(nil).publicRule}
+	for _, rule := range append(source.Rules.Rules, source.MissionRule()) {
 		if rules[rule.Flag] {
 			t.Fatalf("%s is listed twice", rule.Flag)
 		}
@@ -64,7 +69,7 @@ caller's environment.
 */
 func fwCooldownRule(t *testing.T) publicstats.Rule {
 	t.Helper()
-	for _, rule := range publicRules(nil).Rules {
+	for _, rule := range publicRules(nil, nil).Rules {
 		if rule.Flag == temple.EnvCooldownMinutes {
 			return rule
 		}
@@ -102,7 +107,7 @@ The rules page must not describe an off numeric cap as a change to zero.
 func TestPublicRulesShowNativeBehaviorWhenBetaCapsAreOff(t *testing.T) {
 	rulesByFlag := func() map[string]publicstats.Rule {
 		rules := make(map[string]publicstats.Rule)
-		for _, rule := range publicRules(nil).Rules {
+		for _, rule := range publicRules(nil, nil).Rules {
 			rules[rule.Flag] = rule
 		}
 		return rules
@@ -158,7 +163,7 @@ func TestPublicRulesReportTheGachaTheRuntimeServes(t *testing.T) {
 	fallback := action.NewRuntime(nil, nil)
 	fallback.GachaPoolV2 = true
 	rules := map[string]publicstats.Rule{}
-	for _, rule := range publicRules(fallback).Rules {
+	for _, rule := range publicRules(fallback, nil).Rules {
 		rules[rule.Flag] = rule
 	}
 	if rules[action.EnvMagicPopV1696].On {
@@ -171,7 +176,7 @@ func TestPublicRulesReportTheGachaTheRuntimeServes(t *testing.T) {
 	v1696 := action.NewRuntime(nil, nil)
 	v1696.GachaCatalog = &gacha.Catalog{V1696: true}
 	rules = map[string]publicstats.Rule{}
-	for _, rule := range publicRules(v1696).Rules {
+	for _, rule := range publicRules(v1696, nil).Rules {
 		rules[rule.Flag] = rule
 	}
 	if !rules[action.EnvMagicPopV1696].On {
@@ -179,5 +184,39 @@ func TestPublicRulesReportTheGachaTheRuntimeServes(t *testing.T) {
 	}
 	if rules[action.EnvGachaPoolV2].On {
 		t.Error("the page shows pool v2 beside the v1.696 machine")
+	}
+}
+
+/*
+================
+TestPublicRulesRequireTheCaveMap
+
+An enabled shard still needs a registered world, a layer manager and
+a loaded dungeon before the page may send players to the fortress.
+================
+*/
+func TestPublicRulesRequireTheCaveMap(t *testing.T) {
+	t.Setenv(siegedungeon.Env, "on")
+	if err := instance.RegisterPortOnly(instance.SiegeDungeonDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	items := &action.Runtime{Monsters: &simulation.MonsterState{}}
+	t.Cleanup(worldgeom.InstallDungeonMessageGrids(nil))
+	if rule := siegeDungeonRule(items); rule.On || rule.Now != rule.Native {
+		t.Fatal("cave advertised without a map")
+	}
+	t.Cleanup(worldgeom.InstallDungeonMessageGrids(map[uint16]worldgeom.DungeonMessageGrid{
+		siegedungeon.Region: {},
+	}))
+	if siegeDungeonRule(nil).On || siegeDungeonRule(&action.Runtime{}).On {
+		t.Fatal("cave advertised without a running world")
+	}
+	rule := siegeDungeonRule(items)
+	if !rule.On || rule.Flag != siegedungeon.Env || !strings.Contains(rule.Now, "600,000 gold") || !strings.Contains(rule.Now, "3,000 guild points") {
+		t.Fatalf("wrong cave rule: %+v", rule)
+	}
+	t.Setenv(siegedungeon.Env, "off")
+	if rule := siegeDungeonRule(items); rule.On || rule.Now != rule.Native {
+		t.Fatal("cave advertised with the switch off")
 	}
 }

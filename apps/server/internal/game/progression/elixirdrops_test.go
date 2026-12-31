@@ -18,6 +18,7 @@ TestElixirDropsSwitch
 ================
 */
 func TestElixirDropsSwitch(t *testing.T) {
+	const codename = "ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_WEAPON_B"
 	elixir := [4]int64{3, 3, 10, 1}
 	powder := [4]int64{3, 3, 10, 2}
 	for _, tc := range []struct {
@@ -26,11 +27,14 @@ func TestElixirDropsSwitch(t *testing.T) {
 	}{{"", false}, {"off", false}, {"0", false}, {"on", true}, {"TRUE", true}, {"1", true}} {
 		t.Setenv(EnvElixirDropsOff, tc.env)
 		drops := ElixirDropsFromEnv()
-		if drops.Off() != tc.want || drops.Excludes(elixir) != tc.want {
-			t.Fatalf("%q: off %v excludes %v, want %v", tc.env, drops.Off(), drops.Excludes(elixir), tc.want)
+		if drops.Off() != tc.want || drops.Excludes(codename, elixir) != tc.want {
+			t.Fatalf("%q: off %v excludes %v, want %v", tc.env, drops.Off(), drops.Excludes(codename, elixir), tc.want)
 		}
-		if drops.Excludes(powder) {
+		if drops.Excludes("ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_01", powder) {
 			t.Fatalf("%q: a lucky powder is not an elixir", tc.env)
+		}
+		if drops.Excludes(jewelCodename, elixir) {
+			t.Fatalf("%q: Sabakun's jewel only shares an elixir's type IDs", tc.env)
 		}
 	}
 }

@@ -85,6 +85,11 @@ func (rt *Runtime) deathKind(division string, victim *enterworld.Character, kill
 	if killer.player != nil && rt.styriaHostile(division, victim, killer.player) {
 		return pk.DeathSpecialWorld
 	}
+	// Port-only, custom: a ranked duel's death is a team death too
+	// (pvpduel_relation.go).
+	if rt.pvpDuelFighting(victim) {
+		return pk.DeathTeam
+	}
 	// A begun Battle Arena match's kill by an opponent or a monster is a
 	// team death, no penalty (battlearena_attack.go).
 	if rt.battleArenaTeamKill(division, victim, killer) {

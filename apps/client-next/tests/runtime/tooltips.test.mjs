@@ -397,9 +397,9 @@ test("consumable tooltip keeps flat and ratio recovery separate; equipment enhan
 	assert.equal( itemTooltip( armor, { masteries: [] }, s => s )[0].value, "EU armor (+3)" );
 });
 
-// Read-only retail capture: English cells for these developer-spawnable items
-// are empty. A Korean fallback is not retail English and renders as ???? in
-// the Latin atlas. An empty heading must not suppress the valid amount rows.
+// Retail leaves these English cells empty. Later imports can supply a
+// translation, which must survive publication ahead of any completion.
+// An empty heading must still show amounts without a foreign fallback.
 test("retail empty item text preserves quantity without invented names or foreign fallback", async () => {
 	const { itemTooltip } = await load( "src/engine/foundation/ui/item-tooltip.ts" );
 	const raw = Object.fromEntries(
@@ -408,7 +408,9 @@ test("retail empty item text preserves quantity without invented names or foreig
 		)
 	);
 	for ( const symbol of Object.keys( ITEM_TEXT_COMPLETIONS ) ) {
-		assert.ok( raw[symbol] === undefined || /^(?:-|0)?$/.test( raw[symbol] ), symbol );
+		const missing = raw[symbol] === undefined || /^(?:-|0)?$/.test( raw[symbol] );
+		if ( !EXPANDED_BUILD ) assert.ok( missing, symbol );
+		if ( !missing ) assert.equal( text( symbol ), raw[symbol], symbol );
 	}
 	const retailText = s => Object.hasOwn( raw, s ) ? raw[s] : text( s );
 	const rows = itemTooltip(

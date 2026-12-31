@@ -156,7 +156,7 @@ func startChatServer(t *testing.T, dir, divisionID string) chatServer {
 		if old, replaced := srv.Hub.BindExclusive(key, s); replaced {
 			old.ClearGameplayContext()
 		}
-		chatRuntime.WorldBound(s, divisionID)
+		chatRuntime.WorldBound(s, divisionID, character.Name)
 	}
 
 	enterworld.Register(srv.Hub, deps)

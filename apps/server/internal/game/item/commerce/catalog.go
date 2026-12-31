@@ -170,6 +170,7 @@ Catalog
 ================
 */
 type Catalog struct {
+	stonePrices     map[string]uint64
 	TradeQuotations map[[2]uint32]TradeQuotation
 	TradeQuests     map[string]uint32
 	Tabs            map[int32][]Offer
@@ -182,6 +183,9 @@ type Catalog struct {
 	// (the v1.188 server's package price check, "(%s) register gold
 	// price."), so a data defect is reported instead of a silent gap.
 	Unpriced []string
+	// emptied names the tabs a withholding pass left with no goods
+	// (withhold.go): the shop stops showing them (Emptied).
+	emptied map[int32]bool
 }
 
 /*

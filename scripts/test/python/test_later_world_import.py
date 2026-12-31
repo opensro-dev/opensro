@@ -503,14 +503,12 @@ class MissingExportTest(unittest.TestCase):
 		message = str(refusal.exception)
 		self.assertIn(f"{flag} is on, but {env} is not set", message)
 		self.assertIn("not in the repository or a public clone", message)
-		self.assertIn(f"turn {flag} off in apps/server/config/shard-settings.json", message)
+		self.assertIn(f"turn {flag} off in the build's environment", message)
 
 	def test_a_nest_driven_world_refuses_before_its_pins(self):
 		spec = jupiter.SPEC
 		env = {key: value for key, value in os.environ.items() if key != spec.source_env}
 		env[spec.flag] = "1"
-		if spec.requires:
-			env[spec.requires] = "1"
 		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), \
 				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:

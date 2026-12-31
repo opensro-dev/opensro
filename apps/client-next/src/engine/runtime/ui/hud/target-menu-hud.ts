@@ -31,6 +31,7 @@ import {
 	type ResLayoutSet
 } from "@/engine/foundation/ui/res-layout";
 import {
+	playerActionDistance,
 	playerActionEntries,
 	playerActionMenuRect,
 	PLAYER_ACTION_MENU_HEADER_HEIGHT,
@@ -316,9 +317,7 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 			isPlayer: entity.kind === "player",
 			isSelf: entity.gid === view.game.localGid,
 			alive: entity.appearanceState?.[0] !== 2,
-			distance: pose ?
-				Math.hypot( entity.x - pose.x, entity.y - pose.y, entity.z - pose.z ) :
-				Number.POSITIVE_INFINITY,
+			distance: pose ? playerActionDistance( pose, entity ) : Number.POSITIVE_INFINITY,
 			inMyParty: (view.game.social?.members ?? []).some( member => member.id === entity.gid ),
 			isFriend: (view.game.friends?.rows ?? []).some( row => row.name === entity.name )
 		} );

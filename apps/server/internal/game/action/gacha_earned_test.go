@@ -1,13 +1,8 @@
 /*
 ===========================================================================
 
-gacha_earned_test.go - the bound Gacha Cards a Styria win and a flag
-capture pay
-
-Port-only, custom (wave 1 slice 6, gacha_earned.go). With the switch on,
-the Styria winner and the flag's scorer each receive one card bound to
-them, and the loser none; a unique kill's contributors roll one at 5%
-beside the lucky drops. Off, nobody receives one.
+gacha_earned_test.go - bound Gacha Cards from Styria wins and CTF results.
+Unique kills use shared ground cards independently of this grant.
 
 ===========================================================================
 */
@@ -112,49 +107,43 @@ func TestStyriaWinPaysABoundCard(t *testing.T) {
 
 /*
 ================
-TestFlagCapturePaysABoundCard
+TestFlagWarPaysNoCard
+
+With earned cards on, neither a capture nor any result of a match pays one.
 ================
 */
-func TestFlagCapturePaysABoundCard(t *testing.T) {
-	for _, on := range []bool{true, false} {
-		players := []*enterworld.Character{
-			flagWarPlayer(11, "Alpha", 30), flagWarPlayer(12, "Bravo", 40),
-			flagWarPlayer(13, "Charly", 50), flagWarPlayer(14, "Delta", 60),
-		}
-		rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), players...)
-		rig.rt.GachaEarnSources = on
-		match := rig.startMatch(t, players...)
-		rig.clock.now = time.UnixMilli(match.startMs)
-		bravo := players[1]
-		rig.rt.advanceFlagWarMatches(match.startMs + 1)
-		rig.movePlayer(bravo, flagWarPoleSpawns[0])
-		rig.selectObject(t, bravo, flagWarObjectGID(flagWarSlotPole0))
-		rig.rt.advanceFlagWarMatches(match.startMs + 6000)
-		rig.movePlayer(bravo, flagWarPoleSpawns[2])
-		rig.selectObject(t, bravo, flagWarObjectGID(flagWarSlotPole0+2))
-		rig.rt.advanceFlagWarMatches(match.startMs + 12000)
-		if !match.poles[2] {
-			t.Fatal("Bravo never scored")
-		}
-
-		got, bound := earnedCards(bravo)
-		if on && (got != 1 || !bound) || !on && got != 0 {
-			t.Fatalf("switch %t: the scorer holds %d cards (bound %t)", on, got, bound)
+func TestFlagWarPaysNoCard(t *testing.T) {
+	players := []*enterworld.Character{
+		flagWarPlayer(11, "Alpha", 30), flagWarPlayer(12, "Bravo", 40),
+		flagWarPlayer(13, "Charly", 50), flagWarPlayer(14, "Delta", 60),
+	}
+	rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), players...)
+	rt := rig.rt
+	rt.GachaEarnSources = true
+	match := rig.startMatch(t, players...)
+	for _, p := range players {
+		match.carrierID = p.ID
+		rt.flagWarCompleteChannel(match, 1, &flagWarChannel{characterID: p.ID, name: p.Name}, match.startMs)
+		rt.advanceFlagWarMatches(match.startMs + 1)
+	}
+	rt.advanceFlagWarMatches(match.endsMs)
+	rt.advanceFlagWarMatches(match.endsMs + 1)
+	if match.winner < 0 {
+		t.Fatal("the match has no winner")
+	}
+	for _, p := range players {
+		if got, _ := earnedCards(p); got != 0 {
+			t.Errorf("%s holds %d cards, want none", p.Name, got)
 		}
 	}
 }
 
 /*
 ================
-TestUniqueLuckyDropRollsABoundCard
-
-A zero roll wins every lucky drop, the card included, for both
-contributors; a roll past 5% (the jewel-only roll) wins no card; with
-the switch off a zero roll still wins the Spirit and the jewel, and no
-card.
+TestUniqueLuckyDropsNeverDuplicateGroundCards
 ================
 */
-func TestUniqueLuckyDropRollsABoundCard(t *testing.T) {
+func TestUniqueLuckyDropsNeverDuplicateGroundCards(t *testing.T) {
 	prizes := map[string]*enterworld.ItemRef{gacha.CardCodename: {RefObjID: earnedCardRefObjID,
 		Codename: gacha.CardCodename, TypeIDs: [4]int64{3, 3, 14, 1}}}
 	for codename, ref := range dropPrizeRefs {
@@ -165,7 +154,7 @@ func TestUniqueLuckyDropRollsABoundCard(t *testing.T) {
 		on    bool
 		roll  uint32
 		cards int64
-	}{{"won", true, dropRollWinsAll, 1}, {"missed", true, dropRollJewel, 0}, {"off", false, dropRollWinsAll, 0}} {
+	}{{"won", true, dropRollWinsAll, 0}, {"missed", true, dropRollJewel, 0}, {"off", false, dropRollWinsAll, 0}} {
 		actor, partner, _ := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true,
 			roll: tc.roll, prizes: prizes, gachaCards: tc.on})
 		for _, c := range []*enterworld.Character{actor, partner} {

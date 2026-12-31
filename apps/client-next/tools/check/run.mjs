@@ -52,7 +52,7 @@ const GATE_WEIGHTS_MB = {
 const DEFAULT_GATE_WEIGHT_MB = 512;
 // The test runner's timing lines: its run summary, its slowest files and
 // its per-file budget failures (printTimingLines, #2929).
-const TIMING_PREFIXES = [ "tests:", "tests slowest:", "tests budget:" ];
+const TIMING_PREFIXES = [ "tests:", "tests slowest:", "tests budget:", "tests rerun because:" ];
 
 /*
 ================
@@ -134,7 +134,8 @@ async function main() {
 	// typecheck and typecheck:gallery run tsc directly: seed their
 	// buildinfos before the gates start and publish after, as the
 	// `typecheck` script and verify-test-types.mjs do for themselves.
-	seedWarmCaches();
+	const useTypeCache = gates.some( ( [name] ) => name === "typecheck" || name === "typecheck:gallery" );
+	if ( useTypeCache ) seedWarmCaches();
 	const results = await scheduleWeighted(
 		gates.map( ( [name, args] ) => ({
 			weightMB: GATE_WEIGHTS_MB[name] ?? DEFAULT_GATE_WEIGHT_MB,
@@ -142,7 +143,7 @@ async function main() {
 		}) ),
 		{ budgetMB, maxConcurrent: jobs }
 	);
-	publishWarmCaches();
+	if ( useTypeCache ) publishWarmCaches();
 	for ( const result of results ) {
 		printTimingLines( result );
 	}

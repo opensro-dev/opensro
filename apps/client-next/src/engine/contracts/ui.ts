@@ -16,6 +16,21 @@ import type { GameplayState } from "./gameplay";
 import type { EntityState } from "./world";
 /*
 ================
+UiFrameProbe
+
+Optional observer supplied by the frame owner. The UI never consults a
+global profiler. Nested paint stages are sampled only on request.
+================
+*/
+export interface UiFrameProbe {
+	uiMark?( stage?: string ): void;
+	uiChanges?( dirty: boolean, last: UiView | undefined | null, next: UiView ): void;
+	detailBegin( stage: string ): void;
+	detailEnd( stage: string ): void;
+}
+
+/*
+================
 UiRect
 ================
 */
@@ -100,6 +115,9 @@ export interface UiQuad {
 		// Port-only: frame the actor from its bind bounds (viewer-camera.ts)
 		// instead of the inventory's fixed camera (the pet window's wolf).
 		readonly fit?: boolean;
+		// Port-only: how much closer than the fixed camera the doll is seen
+		// (the Item Mall mannequin's wheel, mall-doll.ts). Absent, 1.
+		readonly zoom?: number;
 	};
 	readonly worldAnchor?: Omit<import("./gameplay").Pose, "angle">;
 	readonly portraitGid?: number;
@@ -217,10 +235,15 @@ export interface UiControl {
 	readonly whisperTarget?: string;
 	readonly textAlign?: "left" | "center" | "right";
 	readonly textInsets?: UiRect;
+	// How much smaller than its font a fitted text control is drawn
+	// (fitUiGroup); the browser's editor takes the same size. 1 when absent.
+	readonly textScale?: number;
 	readonly rightActivate?: boolean;
 	readonly helpSource?: UiHelpSource;
 	readonly helpText?: string;
 	readonly captureKeys?: boolean;
+	// A passive region can raise its window without starting a drag.
+	readonly pressable?: boolean;
 	readonly draggable?: boolean;
 	// A click lifts the control's item onto the cursor and the next press
 	// places it, as the retail inventory does; a drag still works too.
@@ -262,7 +285,10 @@ export type UiFeatureMenuIcon =
 	| "unique"
 	| "history"
 	| "ranking"
+	| "pvp"
 	| "honor"
+	| "temple"
+	| "crafting"
 	| "achievements"
 	| "changelog"
 	| "collection"
@@ -309,6 +335,7 @@ export interface UiSemantics {
 	readonly hudCorner?: UiRect;
 	/** Top of the port-only tool row, clear of native player, target and companion chrome. */
 	readonly hudToolsTop?: number;
+	readonly hudToolsHidden?: boolean;
 	readonly focusRequest?: {
 		readonly id: string | null;
 		readonly revision: number;
@@ -413,6 +440,28 @@ export interface UiView {
 
 /*
 ================
+QuickbarStorage
+
+Loads throw on an unreadable record; the owner starts clean then.
+================
+*/
+export interface QuickbarStorage {
+	loadClickBar(): unknown;
+	saveClickBar(
+		options: import("@/engine/foundation/ui/click-bar").ClickBarOptions,
+		scope: string,
+		rows: readonly import("@/engine/foundation/ui/click-bar").ClickBarRow[]
+	): void;
+	loadQuickbarKeys(): unknown;
+	saveQuickbarKeys( record: unknown ): void;
+	claimQuickbarKeys(
+		keys: import("@/engine/foundation/ui/quickbar-keys").QuickbarKeys | null,
+		capture: boolean
+	): void;
+}
+
+/*
+================
 UiExtensions
 
 Browser-only integrations are grouped separately from native preferences.
@@ -443,12 +492,20 @@ export interface UiExtensions {
 	pickCrestImage?: () => Promise<Uint8Array | null>;
 	playSoundByName?: ( name: string ) => void;
 	saveExperimental?: ( value: ExperimentalOptions ) => void;
+	// Port-only, custom: the Click bar and the player's own skill bar keys,
+	// as the browser keeps them (runtime/platform/quickbar-platform.ts).
+	quickbar?: QuickbarStorage;
 	saveWindowPositions?: ( value: WindowPositions ) => void;
 	// Port-only (#3531): the Unique Status window's per-character notify
 	// book as loaded by the page, and the sink its Save button writes
 	// through. Both absent leaves the window its in-memory defaults.
 	uniqueNotifyBook?: () => Readonly<Record<string, UniqueNotifySettings>>;
 	saveUniqueNotify?: ( character: string, value: UniqueNotifySettings ) => void;
+	// Port-only, custom (SRO_SERVER_MISSIONS, owner F49): the characters
+	// that hid the Server Mission gauge, and the sink a hide or a restore
+	// writes through, kept like the notify book. Absent: shown, unsaved.
+	serverMissionGaugeBook?: () => Readonly<Record<string, true>>;
+	saveServerMissionGauge?: ( character: string, hidden: boolean ) => void;
 	// Where the Item Mall notice's closes are remembered (mall-notice-memory.ts)
 	// and the release they belong to. The page leaves both out: localStorage
 	// and the build's stamped revision are used.

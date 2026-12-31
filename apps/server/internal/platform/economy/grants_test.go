@@ -60,7 +60,7 @@ func TestGrantsRouteAnswersPerAccountFromTheSnapshot(t *testing.T) {
 	if code, body := get(t, handler, Path+"grants", true); code != http.StatusServiceUnavailable || errorCode(body) != "no_snapshot" {
 		t.Fatalf("before a snapshot: %d %v", code, body)
 	}
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 

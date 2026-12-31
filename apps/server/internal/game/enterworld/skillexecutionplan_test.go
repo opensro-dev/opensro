@@ -22,9 +22,6 @@ func TestExecutionPlansMatchCompleteProductionAdmission(t *testing.T) {
 		if (plan.Kind() == SkillExecutionOffense) != ok {
 			t.Fatalf("admission drift for %d", id)
 		}
-		if ok && !reflect.DeepEqual(sequence, plan.stages) {
-			t.Fatalf("stage descriptors changed for %d", id)
-		}
 		if row.ChainSub && plan.Kind() != SkillExecutionUnsupported {
 			t.Fatalf("child %d admitted as root", id)
 		}
@@ -36,7 +33,10 @@ func TestExecutionPlansMatchCompleteProductionAdmission(t *testing.T) {
 			}
 		}
 		if ok {
-			copied, _ := OffensiveSequence(source, id)
+			copied, admitted := OffensiveSequence(source, id)
+			if !admitted || !reflect.DeepEqual(sequence, copied) {
+				t.Fatalf("stage descriptors changed for %d", id)
+			}
 			copied[0].ID = 0
 			if source.ExecutionPlan(id).Stage(0).ID != id {
 				t.Fatal("legacy sequence returned writable storage")

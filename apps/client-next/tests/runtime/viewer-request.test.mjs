@@ -91,6 +91,18 @@ test("a look may wear the Devil's Spirit in avatar slot 4", () => {
 	assert.deepEqual( /** @type {any} */ (parseViewerRequest( "?look=" + lookParam( look ) )).look, look );
 });
 
+test("a look may wear the mall balloon in avatar slot 5", () => {
+	// The balloon owns the avatar storage's sixth slot (#4668); a look that
+	// names it drew "The 3D view could not load here." on the leaderboard
+	// (opensro.online, 2026-12-13).
+	const look = {
+		bodyRefObjId: 1921,
+		worn: [ { slot: 6, refItemId: 41947, plus: 9 } ],
+		avatar: [ { slot: 0, refItemId: 71578 }, { slot: 5, refItemId: 24393 } ]
+	};
+	assert.deepEqual( /** @type {any} */ (parseViewerRequest( "?look=" + lookParam( look ) )).look, look );
+});
+
 test("anything malformed is a bad request, never a guess", () => {
 	for (
 		const search of [
@@ -108,7 +120,7 @@ test("anything malformed is a bad request, never a guess", () => {
 			"?look=" + Buffer.from( "{not json" ).toString( "base64url" ),
 			"?look=" + lookParam( { worn: [] } ),
 			"?look=" + lookParam( { bodyRefObjId: 1907, worn: [ { slot: 13, refItemId: 1 } ] } ),
-			"?look=" + lookParam( { bodyRefObjId: 1907, avatar: [ { slot: 5, refItemId: 1 } ] } ),
+			"?look=" + lookParam( { bodyRefObjId: 1907, avatar: [ { slot: 6, refItemId: 1 } ] } ),
 			"?look=" +
 			lookParam( {
 				bodyRefObjId: 1907,

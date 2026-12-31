@@ -61,8 +61,8 @@ TestRandomFieldsSixteensOnTheSmallWorld
 ================
 */
 func TestRandomFieldsSixteensOnTheSmallWorld(t *testing.T) {
-	plans := FieldBucket(ModeRandom, RuleScore, entries(ModeRandom, 35, 70), noResolve, heads)
-	// 35 at level 70: two full sixteens; the three left fall short of eight.
+	plans := FieldBucket(ModeRandom, RuleScore, entries(ModeRandom, 33, 70), noResolve, heads)
+	// 33 at level 70: two full sixteens and one odd fighter.
 	if len(plans) != 2 {
 		t.Fatalf("plans = %d, want 2", len(plans))
 	}
@@ -434,5 +434,41 @@ func TestJobSeatsNoFighterWithoutABand(t *testing.T) {
 	random.Mode = ModeRandom
 	if CancelCode(random) != RefuseGameCancelled {
 		t.Fatal("only the job matcher answers a bandless fighter 5")
+	}
+}
+
+func TestBattleArenaUsesEvenTail(t *testing.T) {
+	for n := randomMatchFighters + 2; n <= 3*randomMatchFighters; n++ {
+		rows := entries(ModeRandom, n, 70)
+		plans := FieldBucket(ModeRandom, RuleScore, rows, noResolve, heads)
+		if got := len(Unmatched(rows, plans)); got != n%2 {
+			t.Fatalf("%d: left out %d", n, got)
+		}
+		for _, plan := range plans {
+			if len(plan.Sides[0]) != len(plan.Sides[1]) || len(plan.Sides[0]) < randomMinimumFighters/2 {
+				t.Fatal(plan)
+			}
+		}
+	}
+}
+
+/*
+================
+TestJobRecruitmentCountsSides
+
+Four high-level Hunters and three Thieves need another Thief, even with a fifth Hunter.
+================
+*/
+func TestJobRecruitmentCountsSides(t *testing.T) {
+	escort := Entry{Level: 90, Mode: ModeJob}
+	thief := Entry{Level: 90, Mode: ModeJob, JobThief: true}
+	invalid := Entry{Level: 1, Mode: ModeJob, JobThief: true}
+	rows := []Entry{escort, escort, escort, escort, escort, thief, thief, thief, invalid}
+	got := jobRecruitment(rows)
+	if got.Goal != 8 || got.Hunters != 5 || got.Thieves != 3 || got.Missing != 1 {
+		t.Fatal(got)
+	}
+	if jobRecruitment(append(rows, thief)).Missing != 0 {
+		t.Fatal("did not fill")
 	}
 }

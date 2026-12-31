@@ -25,7 +25,7 @@ SRO_FLAGWAR_START_UTC moves the start (default 20:00); a comma list
 of times runs a match at each (port-only, custom: wave 1 "Earn, Don't
 Buy" asks for 08:00,20:00, so both halves of the world get one; the
 owner moved it to every hour on 2026-12-11, SRO_FLAGWAR_START_UTC=hourly), and
-SRO_FLAGWAR_MIN_PLAYERS the house minimum (default 4); a start with
+SRO_FLAGWAR_MIN_PLAYERS the human minimum (default 4); a start with
 fewer registrants cancels with the native game-cancel notice, whose
 text is exactly that the required number was not met. With enough
 registrants the match owner takes the queue in sign-up order through
@@ -61,22 +61,34 @@ const EnvFlagWarStartUTC = "SRO_FLAGWAR_START_UTC"
 // flagWarHourly is the SRO_FLAGWAR_START_UTC value that starts a match on
 // every UTC hour, its sign-up at ten to.
 const flagWarHourly = "hourly"
+const flagWarEdgeMs = int64(time.Minute / time.Millisecond)
 
 // EnvFlagWarMinPlayers sets the smallest house that starts a match.
 const EnvFlagWarMinPlayers = "SRO_FLAGWAR_MIN_PLAYERS"
 
+// Optional CTF rules are independent and disabled by default.
+const EnvFlagWarAI = "SRO_FLAGWAR_AI"
+const EnvFlagWarKillTrophies = "SRO_FLAGWAR_KILL_TROPHIES"
+const EnvFlagWarTrophyExchange = "SRO_FLAGWAR_TROPHY_EXCHANGE"
+
+// Port-only, custom. Exact pairs can practice below the normal minimum.
+const EnvFlagWarPractice = "SRO_BETA_CTF_PRACTICE"
+
 const (
 	// flagWarDefaultStartMinute is 20:00 UTC in minutes of day.
 	flagWarDefaultStartMinute = 20 * 60
-	// flagWarDefaultMinPlayers is the owner's default house minimum.
+	// flagWarDefaultMinPlayers is the default number of human signups.
 	flagWarDefaultMinPlayers = 4
-	// flagWarMinPlayersFloor: a team split needs at least two.
-	flagWarMinPlayersFloor = 2
+	// flagWarMinPlayersFloor: a single human can start with AI teammates.
+	flagWarMinPlayersFloor = 1
 	// flagWarMinPlayersCeiling is world 29's catalog PlayerLimit (16):
 	// a larger minimum could never start a match.
 	flagWarMinPlayersCeiling = 16
 	// flagWarSignupMinutes is the native sign-up window before a start.
 	flagWarSignupMinutes = 10
+	// flagWarSecondCallMinutes is the middle standby notice (native
+	// FlagWarStandby5), five minutes before the start.
+	flagWarSecondCallMinutes = 5
 	// flagWarStartGapMinutes is the least time between two daily starts:
 	// one start's sign-up opens only after the match before it ended, so
 	// one queue and one running match are all the event ever holds.
@@ -98,12 +110,14 @@ FlagWarSettings
 
 The Capture the Flag schedule: the daily starts as UTC minutes of day,
 in order, and the smallest registered house that starts a match. The
-zero value is the native default (20:00 UTC, 4 players).
+zero value is the native default (20:00 UTC, four humans).
 ================
 */
 type FlagWarSettings struct {
-	StartMinutes []int
-	MinPlayers   int
+	AI, KillTrophies, TrophyExchange bool
+	Practice                         bool
+	StartMinutes                     []int
+	MinPlayers                       int
 	// Hourly is set when the starts are every hour ("hourly"), so the
 	// calendar lists one all-day row instead of 24 matches a day.
 	Hourly bool
@@ -130,6 +144,10 @@ of silently moving a daily event.
 */
 func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 	settings := DefaultFlagWarSettings()
+	settings.AI = transportSwitch(EnvFlagWarAI)
+	settings.KillTrophies = transportSwitch(EnvFlagWarKillTrophies)
+	settings.TrophyExchange = transportSwitch(EnvFlagWarTrophyExchange)
+	settings.Practice = transportSwitch(EnvFlagWarPractice)
 	value := strings.TrimSpace(os.Getenv(EnvFlagWarStartUTC))
 	if strings.EqualFold(value, flagWarHourly) {
 		settings.StartMinutes, settings.Hourly = flagWarHourlyStarts(), true
@@ -147,6 +165,9 @@ func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 		if err != nil || minimum < flagWarMinPlayersFloor || minimum > flagWarMinPlayersCeiling {
 			return FlagWarSettings{}, fmt.Errorf("%s must be a player count between %d and %d, got %q",
 				EnvFlagWarMinPlayers, flagWarMinPlayersFloor, flagWarMinPlayersCeiling, value)
+		}
+		if minimum == 1 && !settings.AI {
+			return FlagWarSettings{}, fmt.Errorf("%s=1 requires %s", EnvFlagWarMinPlayers, EnvFlagWarAI)
 		}
 		settings.MinPlayers = minimum
 	}
@@ -227,8 +248,8 @@ default rather than a midnight four-o-clock accident.
 ================
 */
 func (s FlagWarSettings) normalized() FlagWarSettings {
-	if len(s.StartMinutes) == 0 && s.MinPlayers == 0 {
-		return DefaultFlagWarSettings()
+	if s.MinPlayers == 0 {
+		s.MinPlayers = flagWarDefaultMinPlayers
 	}
 	if len(s.StartMinutes) == 0 {
 		s.StartMinutes = []int{flagWarDefaultStartMinute}
@@ -248,7 +269,10 @@ func (s FlagWarSettings) EachStart() []FlagWarSettings {
 	s = s.normalized()
 	out := make([]FlagWarSettings, 0, len(s.StartMinutes))
 	for _, minute := range s.StartMinutes {
-		out = append(out, FlagWarSettings{StartMinutes: []int{minute}, MinPlayers: s.MinPlayers})
+		one := s
+		one.StartMinutes = []int{minute}
+		one.Hourly = false
+		out = append(out, one)
 	}
 	return out
 }
@@ -370,6 +394,7 @@ teleports and notices, Gid names the player entity.
 ================
 */
 type FlagWarRegistrant struct {
+	account     string
 	Division    string
 	CharacterID int64
 	Name        string
@@ -422,34 +447,32 @@ func (rt *Runtime) flagWarSettings() FlagWarSettings {
 ================
 flagWarCanEnter
 
-The native entry admission (the reference server's flag-war entry
-check; research/docs/reverse-engineering/server/FlagWarServer.md
-checkpoint 1 and the #2426 server trace), which the gameserver runs
-at registration (its try-enter path) and again in the batch
-admission before a registrant is teleported into the arena. Of its
-queries, the ones a bound character record can answer:
-the life state is alive (native life byte == 1), the ride state byte
-is 0 (not mounted on a COS), the player is not in a free battle, and
-the player stands in the open world, not an instanced one (the port's
-region test). The object-exists and IsPlayer queries are true by
-construction for a bound character. The action-state byte (native
-refuses {7, 4, 6, 2}), the job-state == 4 query and the operation
-mask 0x40000 have no counterpart readable on the port's character
-record - that state lives in session lanes this admission cannot
-see - so they are recorded here, not guessed.
+The common entry checks used by both arenas. Flag War additionally
+checks town, trade, job suit and operation mask in flagWarReady.
 ================
 */
 func (rt *Runtime) flagWarCanEnter(character *enterworld.Character) bool {
+	return flagWarFieldReady(character) && !rt.inFreeBattle(character)
+}
+
+/*
+================
+flagWarFieldReady
+
+The entry admission without its free-battle test: alive, in the open
+world, not riding. A ranked duel's spectator may wear a free-battle
+cape (pvpduel_queue.go pvpDuelOccupied); every other caller goes through
+flagWarCanEnter.
+================
+*/
+func flagWarFieldReady(character *enterworld.Character) bool {
 	if character == nil || !enterworld.CharacterAlive(character) {
 		return false
 	}
 	if domain.CharacterWorldInstance(character) != domain.DefaultWorldInstance {
 		return false
 	}
-	if character.ActiveCOS != nil && character.ActiveCOS.Mounted {
-		return false
-	}
-	return !rt.inFreeBattle(character)
+	return character.MountedCOS() == nil
 }
 
 /*
@@ -472,6 +495,31 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	if len(payload) != 0 {
 		return OpResult{DiagnosticRefusal: "flag war register body must be empty"}
 	}
+	return rt.flagWarRegister(divisionID, character, false)
+}
+
+/*
+================
+flagWarJoin
+
+An event call's link (eventcall.go): the register's join path only. A
+character already queued hears so and stays queued, where the toggle
+would cancel them.
+================
+*/
+func (rt *Runtime) flagWarJoin(divisionID string, character *enterworld.Character) OpResult {
+	return rt.flagWarRegister(divisionID, character, true)
+}
+
+/*
+================
+flagWarRegister
+
+The register's body (HandleFlagWarRegister). joinOnly keeps a queued
+character queued. A new registration posts its event call line.
+================
+*/
+func (rt *Runtime) flagWarRegister(divisionID string, character *enterworld.Character, joinOnly bool) OpResult {
 	answer := func(subtype uint8) OpResult {
 		return OpResult{Frames: []wire.Frame{{
 			Opcode:  wire.OpFlagWarEvent,
@@ -492,17 +540,22 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 		if character.Level != nil {
 			level = *character.Level
 		}
-		admitted = rt.flagWarCanEnter(character)
+		admitted = rt.flagWarReady(divisionID, character)
 	})
 	if deletePending {
 		return OpResult{DiagnosticRefusal: "deletePending"}
 	}
-	// The native register body checks the queue first: a queued
-	// character cancels with no level or admission gate in the way,
-	// so a registrant who dies or mounts after joining can still
-	// leave the queue (match start re-checks admission anyway).
-	if rt.flagWarRegistered(divisionID, character.Name) {
-		rt.flagWarToggle(divisionID, character)
+	// The scheduler drains under this same lock. A late cancellation must
+	// never toggle a drained registration back into the next window.
+	event := &rt.flagWar
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	key := flagWarKey(divisionID, character.Name)
+	if queued, ok := event.registrants[key]; ok && queued.CharacterID == character.ID {
+		if joinOnly {
+			return OpResult{Frames: []wire.Frame{wire.NotificationFrame(flagWarCallName + ": you are already registered.")}}
+		}
+		rt.flagWarToggleLocked(divisionID, character)
 		return answer(wire.FlagWarJoinResult)
 	}
 	if !rt.flagWarSettings().signupOpen(rt.Now()) {
@@ -514,33 +567,31 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	if !admitted {
 		return answer(wire.FlagWarEnteredError)
 	}
-	rt.flagWarToggle(divisionID, character)
+	if rt.flagWarToggleLocked(divisionID, character) {
+		rt.callRegistration(divisionID, character.AccountID, character.Name, wire.EventCallFlagWar, 0, flagWarCallName)
+	}
 	return answer(wire.FlagWarJoinResult)
 }
 
 /*
 ================
-flagWarToggle
-
-Joins the queue, or leaves it when already queued. Returns the new
-registration state.
+flagWarToggleLocked
 ================
 */
-func (rt *Runtime) flagWarToggle(divisionID string, character *enterworld.Character) bool {
+func (rt *Runtime) flagWarToggleLocked(divisionID string, character *enterworld.Character) bool {
 	event := &rt.flagWar
-	event.mu.Lock()
-	defer event.mu.Unlock()
 	if event.registrants == nil {
 		event.registrants = make(map[string]FlagWarRegistrant)
 	}
 	key := flagWarKey(divisionID, character.Name)
-	if _, queued := event.registrants[key]; queued {
+	if current, queued := event.registrants[key]; queued && current.CharacterID == character.ID {
 		delete(event.registrants, key)
 		return false
 	}
 	event.seq++
 	event.registrants[key] = FlagWarRegistrant{
 		Division:    divisionID,
+		account:     character.AccountID,
 		CharacterID: character.ID,
 		Name:        character.Name,
 		Gid:         enterworld.ObjectIDForCharacter(character),
@@ -554,12 +605,12 @@ func (rt *Runtime) flagWarToggle(divisionID string, character *enterworld.Charac
 flagWarRegistered
 ================
 */
-func (rt *Runtime) flagWarRegistered(divisionID, characterName string) bool {
+func (rt *Runtime) flagWarRegistered(divisionID string, character *enterworld.Character) bool {
 	event := &rt.flagWar
 	event.mu.Lock()
 	defer event.mu.Unlock()
-	_, queued := event.registrants[flagWarKey(divisionID, characterName)]
-	return queued
+	row, queued := event.registrants[flagWarKey(divisionID, character.Name)]
+	return queued && row.CharacterID == character.ID
 }
 
 /*
@@ -578,7 +629,7 @@ func (rt *Runtime) flagWarSelectByte(divisionID string, character *enterworld.Ch
 	if !rt.flagWarSettings().signupOpen(rt.Now()) {
 		return 0
 	}
-	if rt.flagWarRegistered(divisionID, character.Name) {
+	if rt.flagWarRegistered(divisionID, character) {
 		return 2
 	}
 	return 1
@@ -595,8 +646,6 @@ so a stalled tick announces late rather than never.
 ================
 */
 func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
-	settings := rt.flagWarSettings()
-
 	event := &rt.flagWar
 	event.mu.Lock()
 	if !event.ticked {
@@ -607,6 +656,12 @@ func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 	event.lastTickMs = nowMs
 	event.mu.Unlock()
 
+	// All edges land on UTC minute boundaries. A stalled tick still
+	// replays every crossed edge, including the previous day's start.
+	if previous/flagWarEdgeMs == nowMs/flagWarEdgeMs {
+		return nil
+	}
+	settings := rt.flagWarSettings()
 	// Both near starts: a start just after midnight UTC has its notices
 	// on the day before (nearStarts).
 	var out []simulation.DivisionFrames
@@ -616,11 +671,15 @@ func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 			fire func() []simulation.DivisionFrames
 		}{
 			{start.Add(-flagWarSignupMinutes * time.Minute),
-				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby10) }},
-			{start.Add(-5 * time.Minute),
-				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby5) }},
+				func() []simulation.DivisionFrames {
+					return rt.flagWarStandby(wire.FlagWarStandby10, flagWarSignupMinutes)
+				}},
+			{start.Add(-flagWarSecondCallMinutes * time.Minute),
+				func() []simulation.DivisionFrames {
+					return rt.flagWarStandby(wire.FlagWarStandby5, flagWarSecondCallMinutes)
+				}},
 			{start.Add(-time.Minute),
-				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby1) }},
+				func() []simulation.DivisionFrames { return rt.flagWarStandby(wire.FlagWarStandby1, 1) }},
 			{start, func() []simulation.DivisionFrames { return rt.flagWarStart(settings, start) }},
 		}
 		for _, edge := range edges {
@@ -630,6 +689,18 @@ func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 		}
 	}
 	return out
+}
+
+/*
+================
+flagWarStandby
+
+A standby notice minutes before the start, and its event call.
+================
+*/
+func (rt *Runtime) flagWarStandby(eventType uint8, minutes int) []simulation.DivisionFrames {
+	rt.callFlagWar(minutes)
+	return rt.flagWarBroadcast(eventType)
 }
 
 /*
@@ -673,26 +744,27 @@ func (rt *Runtime) flagWarStart(settings FlagWarSettings, start time.Time) []sim
 		registrants = append(registrants, registrant)
 	}
 	event.registrants = make(map[string]FlagWarRegistrant)
-	matched := rt.FlagWarMatchStart != nil && len(registrants) >= settings.MinPlayers
+	matched := rt.FlagWarMatchStart != nil && (len(registrants) >= settings.MinPlayers || settings.hasPracticePair(registrants))
 	if !matched {
 		event.cancelledStartMs = start.UnixMilli()
 	}
 	event.mu.Unlock()
 	sort.Slice(registrants, func(i, j int) bool { return registrants[i].Seq < registrants[j].Seq })
 
-	if matched {
-		return rt.FlagWarMatchStart(registrants)
+	if !matched {
+		if len(registrants) >= settings.MinPlayers {
+			return flagWarUnavailable(registrants, settings.MinPlayers)
+		}
+		logFlagWarStart("insufficient_signups", len(registrants), 0, settings.MinPlayers)
+		return flagWarCancelFrames(registrants)
 	}
-	out := make([]simulation.DivisionFrames, 0, len(registrants))
-	for _, registrant := range registrants {
-		out = append(out, simulation.DivisionFrames{
-			DivisionID:      registrant.Division,
-			OnlyCharacterID: registrant.CharacterID,
-			Frames: []simulation.Frame{{
-				Opcode:  wire.OpFlagWarEvent,
-				Payload: wire.EncodeFlagWarEventSubtype(wire.FlagWarGameCancel),
-			}},
-		})
+	out := rt.FlagWarMatchStart(registrants)
+	// Every unseated registrant receives one result. If no one entered in
+	// any division, the public schedule must not show a live match.
+	if len(out) == len(registrants) {
+		event.mu.Lock()
+		event.cancelledStartMs = start.UnixMilli()
+		event.mu.Unlock()
 	}
 	return out
 }

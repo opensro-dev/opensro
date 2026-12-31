@@ -154,6 +154,7 @@ func (s *MonsterState) prepareDormancy(now int64, division string, sessions []Se
 			}
 			for _, cell := range state.wakeCells(session.World.LiveSpawnAt(now), cellBuffer[:0]) {
 				state.keepAwakeUntil[cell] = now + regionSleepGraceMs
+				state.wakeBootCell(cell)
 				for gid := range state.dormantCells[cell] {
 					state.forgetDormant(gid)
 					state.instances.wake(gid)
@@ -180,6 +181,7 @@ func (s *MonsterState) prepareDormancy(now int64, division string, sessions []Se
 				}
 			}
 		}
+		state.drainBootAI()
 		// Bound serialization/disk work under the authority lock. Actor state
 		// remains hot until its complete record has been written successfully.
 		deadline := time.Now().Add(2 * time.Millisecond)
@@ -339,6 +341,10 @@ war's behemoth, released and unstuck nest monsters) have owners that
 read them live. The chain reads its spawns only by gid, at their
 death (TombChain.onInstanceDefeated), which a sleeper cannot reach.
 
+A summoned monster is awake while its summoner lives, since it follows
+and is removed with it. Once the summoner is dead nothing reads it: the
+minions a killed unique leaves behind sleep like any other monster.
+
 The nest's Respawn flag keeps no one awake: it is read only by the
 nest's own bookkeeping after a death (nestRuntime.respawn), and a
 living monster of a one-shot nest has nothing a sleep could skip.
@@ -350,9 +356,9 @@ func (s *MonsterState) actorDormancy(state *divisionMonsterState, gid uint32, ac
 	switch {
 	case actor.IsUnique():
 		return dormancyUnique
-	case actor.SummonerGID != 0:
+	case actor.SummonerGID != 0 && !state.actorGone(actor.SummonerGID):
 		return dormancySummoned
-	case actor.NestDetached && !s.tombChainOwns(state, gid):
+	case actor.NestDetached && actor.SummonerGID == 0 && !s.tombChainOwns(state, gid):
 		return dormancyDetached
 	case actor.Nest.NativeTacticsFlags&dormancyTacticsRedirect != 0:
 		return dormancyTactics
@@ -386,4 +392,30 @@ func (s *MonsterState) tombChainOwns(state *divisionMonsterState, gid uint32) bo
 	}
 	_, owned := pop.liveGids[gid]
 	return owned
+}
+
+/*
+================
+divisionMonsterState.actorGone
+
+Whether gid has left the population or stands in it only as a corpse.
+================
+*/
+func (state *divisionMonsterState) actorGone(gid uint32) bool {
+	hp, present := state.instances.currentHP(gid)
+	return !present || hp == 0
+}
+
+/*
+================
+MonsterState.summonerGone
+
+actorGone for the summoner of gid, in the population gid stands in.
+================
+*/
+func (s *MonsterState) summonerGone(division string, gid, summoner uint32) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForObject(division, gid)
+	return state != nil && state.actorGone(summoner)
 }

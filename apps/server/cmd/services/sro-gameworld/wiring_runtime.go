@@ -27,6 +27,12 @@ import (
 	"opensro.online/server/internal/transport/worldsession"
 )
 
+// onlineCreditPassMs is how often the time-online pass looks at the
+// sessions. A credit is due once a minute (domain onlineCreditIntervalMs);
+// looking every tick took the store's write door for each player to do
+// nothing, 1.7 ms of a 128 ms tick (#4587).
+const onlineCreditPassMs = 1000
+
 /*
 ================================================================================
 Long-lived runtime services
@@ -83,6 +89,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		game.items.PublicationHold = game.hub.RecordPublicationHold
 		game.deps.PublicationHold = game.hub.RecordPublicationHold
 	}
+	var nextOnlineCreditMs int64
 	// Every hook carries the name slow-hook reports print (#2294): the
 	// closures below would otherwise report as newMissionTicker.funcN.
 	hooks := []simulation.NamedTickHook{
@@ -91,7 +98,10 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		// Direction walks continue leg by leg on the mission clock.
 		{Name: "movement-direction", Hook: game.movement.DirectionTickHook()},
 		{Name: "skill-objects", Hook: func(nowMs int64) []simulation.DivisionFrames {
-			return game.items.AdvanceSkillObjects(nowMs, sessionViews(ticker.Source))
+			viewStep := game.items.Steps.Begin("skillObjectSessions")
+			sessions := sessionViews(ticker.Source)
+			viewStep.End()
+			return game.items.AdvanceSkillObjects(nowMs, sessions)
 		}},
 		// Drops enter and leave each scene with its range (#617).
 		{Name: "ground-scope", Hook: func(nowMs int64) []simulation.DivisionFrames {
@@ -111,6 +121,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		}},
 		{Name: "parties", Hook: func(nowMs int64) []simulation.DivisionFrames {
 			game.parties.ExpireInvitations(nowMs)
+			game.matches.ExpireJoinRequests(nowMs)
 			return game.parties.MemberUpdates(sessionViews(ticker.Source), nowMs)
 		}},
 		// The fortress war's schedule edges run on the mission clock.
@@ -131,6 +142,10 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		// Port-only (#2675): the periodic time-online credit; the
 		// session-close credit in sessionClosed covers the tail.
 		{Name: "online-credit", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			if nowMs < nextOnlineCreditMs {
+				return nil
+			}
+			nextOnlineCreditMs = nowMs + onlineCreditPassMs
 			game.creditOnlineSessions(sessionViews(ticker.Source), nowMs)
 			return nil
 		}},
@@ -139,6 +154,17 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	// colour and title); the runtime paces the push, and a native shard sends nothing.
 	hooks = append(hooks, simulation.NamedTickHook{Name: "hwan-levels", Hook: func(nowMs int64) []simulation.DivisionFrames {
 		frames := game.items.HwanRosterFrames(game.divisionID, sessionViews(ticker.Source), nowMs)
+		if len(frames) != 0 {
+			ticker.Push.PushToDivision(game.divisionID, frames, "")
+		}
+		return nil
+	}})
+	// Port-only (berserklook.go): and whose Berserk wears a panda, a penguin or
+	// a white tiger. Off sends nothing.
+	hooks = append(hooks, simulation.NamedTickHook{Name: "berserk-looks", Hook: func(nowMs int64) []simulation.DivisionFrames {
+		frames := game.items.BerserkLookRosterFrames(game.divisionID, func() []simulation.SessionView {
+			return sessionViews(ticker.Source)
+		}, nowMs)
 		if len(frames) != 0 {
 			ticker.Push.PushToDivision(game.divisionID, frames, "")
 		}
@@ -192,6 +218,12 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.contributorRosterTick(ticker, nowMs)
 		}})
 	}
+	if leaderboardTitlesEnabled() {
+		hooks = append(hooks, game.awardsHook(func() *simulation.Ticker { return ticker }))
+	}
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission Engine's
+	// step (wiring_servermission.go); none while off.
+	hooks = append(hooks, serverMissionHooks(game.serverMissions)...)
 	// Port-only (SRO_ACTIVITY_HONOR): Activity Honor schedule and its
 	// one buff reconcile per evaluation (wiring_honor.go).
 	if game.honorEngine != nil {
@@ -247,6 +279,9 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.caravanAgentsTick(ticker, nowMs)
 		}})
 	}
+	if game.items.FlagWarActors != nil {
+		hooks = append(hooks, simulation.NamedTickHook{Name: "flagwar-ai", Hook: func(now int64) []simulation.DivisionFrames { game.publishFlagWarActors(ticker, now); return nil }})
+	}
 	ticker = worldsession.NewTicker(game.hub, game.items.NpcRoster, hooks...)
 	// Port-only (killstats.go): online time accrues to the entered
 	// characters only - the session views at each accrual instant,
@@ -270,10 +305,11 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	ticker.BeforeHooks = []simulation.NamedTickHook{{Name: "monster-actions", Hook: game.items.MonsterActionTickHook()}}
 	// A peer's spawn row is preceded by the item references it names (#340).
 	ticker.ItemReferences = peerReferences.Frames
+	game.deps.SceneItemReferences = peerReferences != nil
 	// Port-only, custom (SRO_REPLAY_SNAPSHOT): the developer replay
 	// recorder's Record press (wiring_replay.go).
 	if worldsession.ReplaySnapshotFromEnv() {
-		worldsession.EnableReplaySnapshots(game.hub, ticker, replaySnapshotEntry(game.deps, game.items))
+		worldsession.EnableReplaySnapshots(game.hub, ticker, game.replaySnapshotEntry())
 	}
 	// A GM-invisible character spawns for its current party only (#4122):
 	// the division's parties as member-gid groups for the peer leg.
@@ -299,12 +335,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		}
 	}
 	log.Infof("simulation: a tick stuck %v dumps to %s and exits for restart (%s, 0 = never)", ticker.StallExit, ticker.StallDumpDir, simulation.EnvTickStallExit)
-	ticker.PlayerMap = simulation.BetaPlayerMapEnabled() && (game.caravanAgents == nil || !game.caravanAgents.Enabled())
-	if ticker.PlayerMap {
-		log.Infof("simulation: beta world map roster ON (%s)", simulation.EnvBetaPlayerMap)
-	} else if simulation.BetaPlayerMapEnabled() && game.caravanAgents != nil && game.caravanAgents.Enabled() {
-		log.Infof("simulation: beta world map roster ON via AI caravan tick (%s)", simulation.EnvBetaPlayerMap)
-	}
+	game.wirePlayerMap(ticker, simulation.BetaPlayerMapEnabled())
 	if game.deps.MonsterState != nil {
 		navigation := &simulation.NavigationMetrics{}
 		game.hub.SetNavigationMetrics(navigation.Snapshot)
@@ -387,6 +418,9 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// The stone curse: a petrified player is refused by the native
 			// mob target checks (they read char+0xC44).
 			PlayerStoneCursed: game.items.PlayerStoneCursed,
+			// Port-only, custom: a ranked duel's fighter is hidden from
+			// every monster (SRO_PVP_QUEUE).
+			PlayerSealed: game.items.PlayerSealedFromMonsters,
 			// Fortress guards and tablet monsters judge players by their
 			// owner guild (target selector 5).
 			SiegeObjectHostile: game.items.SiegeObjectHostile,
@@ -395,9 +429,13 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// The server's target picker: a candidate player's companions are weighed with it.
 			Companions: game.items.CompanionTargets,
 		}
-		if game.caravanAgents != nil {
-			ticker.Monsters.ServerCombatants = game.caravanCombatants
-			ticker.RuntimeObject = game.caravanObject
+		if game.caravanAgents != nil || game.items.FlagWarActors != nil {
+			ticker.Monsters.ServerCombatants = func() []simulation.SessionSnapshot {
+				return append(game.caravanCombatants(), game.items.FlagWarCombatants(game.divisionID)...)
+			}
+			ticker.RuntimeObject = func(gid uint32) bool {
+				return game.caravanObject(gid) || game.items.FlagWarObject(game.divisionID, gid)
+			}
 		}
 		// Port-only, not native: the monster leg's worker pool
 		// (#2205). Unset keeps the serial leg; the pool only changes
@@ -550,4 +588,27 @@ func enterWorldVerifierForShard(
 		}).Warn("auth: EnterWorld token refused")
 		return false, auth.DenyCodeUnauthorized
 	}
+}
+
+/*
+================
+wirePlayerMap
+
+The beta world map roster (SRO_BETA_PLAYER_MAP): unsuited players see each other.
+Only unsuited GMs also see AI hunters and thieves. From #4524 the caravans turned this leg off and sent the roster
+to GM sessions alone, so no player saw anyone on the map.
+================
+*/
+func (game *gameplayPlane) wirePlayerMap(ticker *simulation.Ticker, enabled bool) {
+	ticker.PlayerMap = enabled
+	if !enabled {
+		return
+	}
+	log.Infof("simulation: beta world map roster ON (%s)", simulation.EnvBetaPlayerMap)
+	if game.caravanAgents == nil || !game.caravanAgents.Enabled() {
+		return
+	}
+	ticker.PlayerMapGM = game.characterIsGM
+	ticker.PlayerMapAgents = game.caravanMapAgents
+	log.Infof("simulation: unsuited GM maps also show AI hunters and thieves (%s)", simulation.EnvBetaPlayerMap)
 }

@@ -11,6 +11,7 @@ idle limit is dropped when the cache is saved (#5029).
 */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { mkdtemp, mkdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -110,4 +111,16 @@ test("an entry idle past the limit is dropped on save, a used one is kept", asyn
 	const third = await openFileHashCache( tree.cachePath, { roots, now: later } );
 	assert.equal( third.peekFileHash( tree.file, await stat( tree.file ) ), shaA );
 	assert.equal( third.peekFileHash( other, await stat( other ) ), undefined );
+});
+
+test("an import or explicit cache path never probes the shared digest cache", async t => {
+	const { cachePath } = await tempTree( t );
+	const probes = t.mock.method( fs, "existsSync" );
+	const { openFileHashCache: open } = await import( "../../build/shared/fileHashCache.mjs?probe" );
+	await open( cachePath );
+	const sharedProbes = () =>
+		probes.mock.calls.filter( call => path.basename( String( call.arguments[0] ) ) === "file-hash-cache.json" );
+	assert.equal( sharedProbes().length, 0 );
+	await open();
+	assert.ok( sharedProbes().length > 0 );
 });

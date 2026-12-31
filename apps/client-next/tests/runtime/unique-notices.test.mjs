@@ -27,6 +27,8 @@ const { createGameplay } = await import(
 );
 const { noticeText, createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
 const { createUniqueBanner } = await import( "../../src/engine/runtime/ui/hud/unique-banner.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 // The rank-3 MOB_ rows of the native characterdata (v1.150 server data):
 // an expanded build must keep every one of them.
 const NATIVE_UNIQUE_CODES = [
@@ -178,6 +180,46 @@ test("kind 10 alone is the specialty sell-end that closes the shop", () => {
 	assert.equal( isSpecialtySellEnd( 0x3059, Uint8Array.of( 10 ) ), false );
 	assert.equal( isSpecialtySellEnd( 0x3058, new Uint8Array( 0 ) ), false );
 });
+/*
+================
+enragedPacket
+
+Port-only, custom (SRO_SERVER_MISSIONS, F37): the native kind 5 with the
+Enraged tail, [u8 build][u16 len][zone utf8].
+================
+*/
+function enragedPacket( id, build, zone ) {
+	const text = new TextEncoder().encode( zone );
+	return Uint8Array.from( [ 5, id, 0, 0, 0, build, text.length, 0, ...text ] );
+}
+
+test("an Enraged appearance is one line with its name (build included) and its zone, never a coordinate", () => {
+	const enraged = uniqueReferences( {
+		refObjSnapshot: [ {
+			refObjId: 7,
+			kind: "monster",
+			nameStrId: "SN_MOB_CH_TIGERWOMAN_ENRAGED_STR",
+			name: "[STR] Enraged Tiger Girl"
+		} ]
+	} );
+	const str = defined( uniqueNotice( 0x3058, enragedPacket( 7, 1, "Taklamakan Desert" ), enraged ) );
+	assert.equal( str.banner, true );
+	assert.equal( str.key, "UIIT_PORT_ENRAGED_UNIQUE_APPEAR" );
+	assert.equal( noticeText( portCopy, str ), "[STR] Enraged Tiger Girl has appeared in Taklamakan Desert!" );
+	const int = defined( uniqueNotice( 0x3058, enragedPacket( 7, 2, "Hotan" ), enraged ) );
+	assert.equal( noticeText( portCopy, int ), "[STR] Enraged Tiger Girl has appeared in Hotan!" );
+	// The native five-byte kind 5 keeps its own wording.
+	assert.equal( defined( uniqueNotice( 0x3058, packet( 5, 1 ), refs ) ).key, "UIIT_MSG_APPEAR_TIGER_GIRL" );
+	assert.equal( uniqueNotice( 0x3058, enragedPacket( 99, 1, "Hotan" ), enraged ), null );
+	const full = enragedPacket( 7, 1, "Hotan" );
+	for ( let n = 6; n < full.length; n++ ) {
+		assert.throws( () => uniqueNotice( 0x3058, full.subarray( 0, n ), enraged ) );
+	}
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( [ ...full, 0 ] ), enraged ) );
+	assert.throws( () => uniqueNotice( 0x3058, enragedPacket( 7, 3, "Hotan" ), enraged ) );
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( [ 5, 7, 0, 0, 0, 1, 1, 0, 0xff ] ), enraged ) );
+});
+
 test("other 0x3058 kinds show their category 0x11 notice, kind 10 included", () => {
 	// 7508C0: kind 1 is the thief's stolen-goods rule (#721).
 	assert.equal(
@@ -283,4 +325,70 @@ test("kinds 0x10 and 0x11 announce the Sarin gate as the later client shows them
 		assert.equal( notice.banner, true );
 		assert.ok( copy[key], `${key} has v1.150 text` );
 	}
+});
+test("kind 0x18 keeps the temple gate countdown in the port's schedule pair order", () => {
+	const pairs = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ];
+	assert.equal(
+		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" ),
+		"[%s] entering has only %d minutes left."
+	);
+	for ( const [pair, minutes] of [ [ 0, 30 ], [ 1, 10 ], [ 2, 5 ] ] ) {
+		const notice = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x18, pair, minutes ), refs ) );
+		assert.equal( notice.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" );
+		assert.equal( notice.banner, true );
+		assert.equal(
+			noticeText( portCopy, notice ),
+			`[${pairs[pair]}] entering has only ${minutes} minutes left.`
+		);
+	}
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x18, 3, 30 ), refs ), null );
+	for ( const bad of [ [ 0x18 ], [ 0x18, 0 ], [ 0x18, 0, 30, 0 ] ] ) {
+		assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( bad ), refs ), /Invalid temple countdown/ );
+	}
+});
+test("kind 0x17 announces the union entrance state in the native pair order", () => {
+	assert.equal(
+		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" ),
+		"%s can enter %s."
+	);
+	assert.equal(
+		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" ),
+		"The guilds are tied, so no one can enter %s."
+	);
+	const stamps = [ 12, 5, 20, 30, 12, 6, 4, 0 ];
+	const limited = defined(
+		uniqueNotice( 0x3058, Uint8Array.from( [ 0x17, 0, 1, ...stamps ] ), refs )
+	);
+	assert.equal( limited.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" );
+	assert.equal( limited.banner, true );
+	assert.equal( noticeText( portCopy, limited ), "Hunter Guild can enter Anubis & Isis." );
+	// Pair 1 in state 0 is the tie: no one enters, as the window's Not
+	// Possible says.
+	const special = defined(
+		uniqueNotice( 0x3058, Uint8Array.from( [ 0x17, 1, 0, ...stamps ] ), refs )
+	);
+	assert.equal( special.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" );
+	assert.equal( noticeText( portCopy, special ), "The guilds are tied, so no one can enter Haroeris & Seth." );
+	// Selkis & Neith carries no stamps and always shows Show all.
+	const selkis = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x17, 2, 3 ), refs ) );
+	assert.equal( selkis.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" );
+	assert.equal( noticeText( portCopy, selkis ), "Show all can enter Selkis & Neith." );
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x17, 3, 3 ), refs ), null );
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x17, 0, 4, ...stamps ), refs ), null );
+	for (
+		const bad of [
+			[ 0x17 ],
+			[ 0x17, 0 ],
+			[ 0x17, 0, 1, ...stamps.slice( 0, 7 ) ],
+			[ 0x17, 0, 1, ...stamps, 0 ],
+			[ 0x17, 2, 3, 0 ]
+		]
+	) {
+		assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( bad ), refs ), /Invalid temple union notice/ );
+	}
+});
+test("kind 0x19 closes the temple union state without a notice", () => {
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x19, 0, 0 ), refs ), null );
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x19, 1, 0 ), refs ), null );
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.of( 0x19, 0 ), refs ), /Invalid temple close notice/ );
 });

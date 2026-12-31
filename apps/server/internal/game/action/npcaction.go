@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/wardrobe"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/transport"
@@ -189,7 +190,7 @@ func (rt *Runtime) HandleNpcAction(divisionID string, character *enterworld.Char
 			// answer (code 3) retires the request.
 			return npcFunctionRefusal(selectObjectNotFound), fmt.Sprintf("NPC %s has no npcchat base-speech symbol", npc.Codename)
 		}
-		if rt.NpcQuests.Options != nil || rt.sookArena != nil || rt.styria != nil || rt.TombBoxes {
+		if rt.NpcQuests.Options != nil || rt.sookArena != nil || rt.styria != nil || rt.TombBoxes || rt.GearExchange {
 			var options []NpcQuestOption
 			if rt.NpcQuests.Options != nil {
 				options = rt.NpcQuests.Options(divisionID, character, npc.Codename)
@@ -200,6 +201,8 @@ func (rt *Runtime) HandleNpcAction(divisionID string, character *enterworld.Char
 			options = append(options, rt.styriaTalkOptions(divisionID, character, npc.Codename)...)
 			// Port-only switch (#4810): a Ch'in Tomb box's open row.
 			options = append(options, rt.tombBoxTalkOptions(npc.Codename)...)
+			// Port-only, custom: the protector trader's exchange row.
+			options = append(options, rt.gearExchangeTalkOptions(npc.Codename)...)
 			if len(options) != 0 {
 				symbols := make([]string, 0, len(options))
 				for _, option := range options {
@@ -269,6 +272,9 @@ func (rt *Runtime) HandleNpcAction(divisionID string, character *enterworld.Char
 		rt.openAccountStorageSession(divisionID, character, gid)
 		return []wire.Frame{{Opcode: wire.OpNpcInteractionAck, Payload: wire.EncodeNpcInteractionAck(mask)}}, ""
 	case simulation.NpcTalkFlagMagicOption:
+		if wardrobe.Cosmetic() {
+			return npcFunctionRefusal(wire.ErrCodeInvalidRequest), "cosmetic wardrobe"
+		}
 		// B338 lock 0x80000000 opens the avatar grant window beside the
 		// inventory; 0x361A (avatarbless.go) checks this function state.
 		if rt.Alchemy == nil {

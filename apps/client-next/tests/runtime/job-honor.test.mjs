@@ -12,6 +12,7 @@ the empty states are pinned here without the renderer.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { jobHonorTestCopy as copy } from "../helpers/job-honor-copy.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,7 +24,8 @@ const { createJobHonor, OP_JOB_HONOR_SNAPSHOT } = await load(
 	"runtime/simulation/worker/session/world/gameplay/job-honor/job-honor.ts"
 );
 const { honorRows, honorToday, honorCountdownText } = await load( "foundation/ui/job-honor.ts" );
-const { jobHonorView, jobHonorPictures } = await load( "runtime/ui/hud/job-honor-view.ts" );
+const { windowOpPictures } = await load( "foundation/ui/window-ops.ts" );
+const { jobHonorView } = await load( "runtime/ui/hud/job-honor-view.ts" );
 
 /** @typedef {{ job: number, alias: string, points: number, tier: number, tonight: number }} HonorRowFixture */
 /** @typedef {{ job: number, place: number, tier: number, tonight: number, capLeft: number, today: number[], month: number[] }} HonorOwnFixture */
@@ -100,7 +102,7 @@ function feed( overrides = {} ) {
 }
 
 function view( state ) {
-	return jobHonorView( { origin: [ 100, 50 ], tile: "tile.png", state } );
+	return jobHonorView( { origin: [ 100, 50 ], tile: "tile.png", state, copy } );
 }
 
 function texts( ops ) {
@@ -154,7 +156,7 @@ test("the My honor words: today, the countdown", () => {
 test("the view draws My honor, the tabs and a page of rows", () => {
 	const ops = view( { feed: feed(), tab: "all", period: "current", page: 0, serverNowMs: 1000 } );
 	const lines = texts( ops );
-	assert.ok( lines.includes( "My honor" ) );
+	assert.ok( lines.includes( "My Job Honor" ) );
 	assert.ok( lines.includes( "Today 45 points - daily cap left 750" ) );
 	assert.ok( lines.includes( "This month: Trader 90 · Thief 10 · Hunter 5" ) );
 	assert.ok( lines.includes( "Place #2 (Trader)" ) );
@@ -168,7 +170,7 @@ test("the view draws My honor, the tabs and a page of rows", () => {
 		"job-honor-period:previous"
 	] );
 	assert.ok( lines.includes( "Beta" ) && lines.includes( "400" ) && lines.includes( "Gold -> King" ) );
-	assert.ok( jobHonorPictures( ops ).includes( "tile.png" ) );
+	assert.ok( windowOpPictures( ops ).includes( "tile.png" ) );
 });
 
 test("the view speaks the empty states", () => {
@@ -198,6 +200,19 @@ test("the view speaks the empty states", () => {
 		serverNowMs: 1000
 	} );
 	assert.ok( texts( empty ).includes( "No rankings yet." ) );
+});
+
+test("the view asks for text keys and never spells its captions", () => {
+	const ops = jobHonorView( {
+		origin: [ 100, 50 ],
+		tile: "tile.png",
+		state: { feed: feed(), tab: "all", period: "current", page: 0, serverNowMs: 1000 },
+		copy: key => key
+	} );
+	const values = ops.map( op => op.kind === "button" ? op.label : op.kind === "text" ? op.value : "" );
+	assert.ok( values.includes( "UIIT_PORT_JOB_HONOR_MY_HONOR" ) );
+	assert.ok( values.includes( "UIIT_CTL_CHAT_ALL" ) );
+	assert.ok( values.includes( "UIIT_PORT_JOB_HONOR_COL_POINTS" ) );
 });
 
 test("the table pages after twelve rows", () => {

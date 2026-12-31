@@ -226,3 +226,56 @@ func TestBootstrapNamesTheSpiritSocketSwitch(t *testing.T) {
 		t.Fatalf("switch on lent: %+v", result.SpiritSkills)
 	}
 }
+
+/*
+================
+encodedEntryFields
+
+Each encoded view of an entry (the full envelope, the plain blob and the
+reference blob) as its top-level JSON fields.
+================
+*/
+func encodedEntryFields(t *testing.T, result *BootstrapResult) map[string]map[string]json.RawMessage {
+	t.Helper()
+	views := map[string]any{"full": result, "blob": result.blobView(), "reference": result.referenceBlobView()}
+	out := map[string]map[string]json.RawMessage{}
+	for name, view := range views {
+		raw, err := json.Marshal(view)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		fields := map[string]json.RawMessage{}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		out[name] = fields
+	}
+	return out
+}
+
+/*
+================
+TestEncodedEntryNamesTheSpiritSocketSwitch
+
+The switch reaches the browser only as the encoded field: with it on and
+nothing lent, every view carries "spiritSkills": [], which omitempty on
+a plain slice dropped (#6207); off, the key stays absent.
+================
+*/
+func TestEncodedEntryNamesTheSpiritSocketSwitch(t *testing.T) {
+	character := chinaSpearman()
+	deps := testDeps(character)
+	off := Build(deps, BootstrapRequest{CharacterName: character.Name})
+	for name, fields := range encodedEntryFields(t, off) {
+		if _, ok := fields["spiritSkills"]; ok {
+			t.Fatalf("%s: switch off named the field", name)
+		}
+	}
+	deps.SpiritSocket = true
+	on := Build(deps, BootstrapRequest{CharacterName: character.Name})
+	for name, fields := range encodedEntryFields(t, on) {
+		if got := string(fields["spiritSkills"]); got != "[]" {
+			t.Fatalf("%s: switch on lent nothing encoded %q, want []", name, got)
+		}
+	}
+}

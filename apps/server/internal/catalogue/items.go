@@ -18,8 +18,10 @@ import (
 	"sort"
 	"strings"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // itemTypeEquipment and itemTypeExpendable are type id 2 of an item (type id 1 = 3).
@@ -109,8 +111,9 @@ type ItemsFile struct {
 	Items []Item `json:"items"`
 	// RareShine is the sheet the game animates over a sealed item's icon
 	// (slotshine.go).
-	MallWithheld []MallWithheld `json:"mallWithheld,omitempty" doc:"Port-only: the goods the shard keeps out of the Item Mall, per switch that is on."`
-	RareShine    *SlotShine     `json:"rareShine,omitempty" doc:"The animated shine the game draws over every sealed (SoX) item's icon: a sprite sheet under icons/ and its grid. Absent when the client tree does not publish the sheet."`
+	MallWithheld []MallWithheld  `json:"mallWithheld,omitempty" doc:"Port-only: the goods the shard keeps out of the Item Mall, per switch that is on."`
+	MallHonor    []MallHonorGood `json:"mallHonor,omitempty" doc:"Port-only: Item Mall offers with ownership rules including limited earned Silk, gold and Activity Honor prices."`
+	RareShine    *SlotShine      `json:"rareShine,omitempty" doc:"The animated shine the game draws over every sealed (SoX) item's icon: a sprite sheet under icons/ and its grid. Absent when the client tree does not publish the sheet."`
 }
 
 /*
@@ -156,6 +159,9 @@ func BuildItems(source ItemSource) []Item {
 			Degree: itemDegree(ref), Rarity: itemRarity(ref), Level: itemLevel(ref), Race: itemRace(ref.Country), Gender: itemGender(ref.RequiredSex),
 			Icon: webIcon(ref.Icon), Tooltip: []TooltipRow{}, Sell: nativeInt(ref, "sellPrice"), MaxStack: nativeInt(ref, "maxStack")}
 		item.PetGear = petGearDropFor(ref, petGearFactor)
+		if wire.IsPetGearRef(ref.RefObjID) {
+			item.Type = "etc/pet-gear"
+		}
 		item.Standing = applyGaps("item", ref.RefObjID, itemStanding(ref, source.Usable))
 		items = append(items, item)
 	}
@@ -220,10 +226,7 @@ func itemTypePath(t [4]int64) string {
 		}
 		return "accessory"
 	case 6:
-		weapons := map[int64]string{2: "sword", 3: "blade", 4: "spear", 5: "glaive", 6: "bow", 7: "one-handed-sword",
-			8: "two-handed-sword", 9: "dual-axe", 10: "dark-staff", 11: "two-handed-staff", 12: "crossbow",
-			13: "dagger", 14: "harp", 15: "light-staff", 16: "siege"}
-		if kind, ok := weapons[t[3]]; ok {
+		if kind, ok := domain.WeaponKinds[t[3]]; ok {
 			return "weapon/" + kind
 		}
 		return "weapon"

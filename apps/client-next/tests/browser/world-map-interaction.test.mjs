@@ -18,6 +18,8 @@ test( "world map follows retail AUTO/MANUAL click, centre and drag rules", { tim
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 				{ createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 			const assets = createAssets();
+			// This semantic probe has no GPU. Resolve the texture negotiation with baseline formats.
+			assets.textureFeatures( [] );
 			let scene, semantics, clicks = 0;
 			const ui = createUi( {
 				assets,
@@ -42,6 +44,7 @@ test( "world map follows retail AUTO/MANUAL click, centre and drag rules", { tim
 					characters: [ { name: "Explorer", level: 1, maxHp: 200, maxMp: 200 } ]
 				},
 				gameplay: {
+					levelCap: 100,
 					localGid: 1,
 					pose: field,
 					inventory: [],

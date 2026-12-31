@@ -18,6 +18,7 @@ the write lock is held fails the test instead of hanging it.
 package action
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -119,7 +120,7 @@ CharacterByName
 func (d *storeDoor) CharacterByName(division, name string) *enterworld.Character {
 	defer d.read("CharacterByName")()
 	for _, c := range d.inner[division] {
-		if c != nil && c.Name == name {
+		if c != nil && strings.EqualFold(c.Name, name) {
 			return c
 		}
 	}

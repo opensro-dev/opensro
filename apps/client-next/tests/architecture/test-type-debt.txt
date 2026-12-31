@@ -47,7 +47,6 @@ tests/browser/external-item-effects.test.mjs
 tests/browser/flares.test.mjs
 tests/browser/follow-camera.test.mjs
 tests/browser/font-guide-regression.test.mjs
-tests/browser/fortress-appearance.test.mjs
 tests/browser/foundation.test.mjs
 tests/browser/game-options.test.mjs
 tests/browser/geometry.test.mjs
@@ -120,7 +119,6 @@ tests/browser/skill-combat-live.test.mjs
 tests/browser/skill-progression-live.test.mjs
 tests/browser/skills.test.mjs
 tests/browser/stairs-live.test.mjs
-tests/browser/stretch-raster.mjs
 tests/browser/target-status.test.mjs
 tests/browser/terrain-fog.test.mjs
 tests/browser/terrain-ranges.test.mjs

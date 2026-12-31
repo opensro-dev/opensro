@@ -310,7 +310,30 @@ var benchmarkCombatCandidateCenters = [4]Spawn{
 	{RegionID: 0x64AC, X: 500, Y: 20, Z: 500},
 }
 
-func combatCandidateBenchmarkState(seed int64, count int) (*MonsterState, instance.Lease) {
+// denseCombatCandidateCenters sit inside the four by four sectors a
+// dense fixture (side 4) fills, about 256 monsters a sector.
+var denseCombatCandidateCenters = [4]Spawn{
+	{RegionID: 0x59A1, X: 960, Y: 20, Z: 960},
+	{RegionID: 0x5AA2, X: 100, Y: 20, Z: 1850},
+	{RegionID: 0x58A0, X: 1880, Y: 20, Z: 40},
+	{RegionID: 0x5BA3, X: 500, Y: 20, Z: 500},
+}
+
+// combatCandidateSparseSide spreads a fixture over 20 by 20 sectors.
+const combatCandidateSparseSide = 20
+
+// combatCandidateDenseSide packs a fixture into 4 by 4 sectors.
+const combatCandidateDenseSide = 4
+
+/*
+================
+combatCandidateBenchmarkState
+
+count monsters over side by side outdoor sectors, a quarter of them
+walking a segment and every 25th in a dungeon.
+================
+*/
+func combatCandidateBenchmarkState(seed int64, count, side int) (*MonsterState, instance.Lease) {
 	r := rand.New(rand.NewSource(seed))
 	s := NewMonsterState(monster.Template{})
 	lease := instance.Lease{ID: instance.Pack(1, 1), Generation: 1}
@@ -327,8 +350,8 @@ func combatCandidateBenchmarkState(seed int64, count int) (*MonsterState, instan
 		if i%25 == 0 {
 			region = 0x8001 + uint16(r.Intn(2))
 		} else {
-			sx := 0xA0 + (i % 20)
-			sz := 0x58 + ((i / 20) % 20)
+			sx := 0xA0 + (i % side)
+			sz := 0x58 + ((i / side) % side)
 			region = uint16((sz << 8) | sx)
 		}
 		pose := monster.Pose{
@@ -462,15 +485,30 @@ TestCombatCandidatesInPopulationMatchesReferenceScan
 ================
 */
 func TestCombatCandidatesInPopulationMatchesReferenceScan(t *testing.T) {
+	for _, side := range []int{combatCandidateSparseSide, combatCandidateDenseSide} {
+		s, lease := combatCandidateBenchmarkState(77, 1024, side)
+		matchCombatCandidateReference(t, s, lease, side)
+	}
+}
+
+/*
+================
+matchCombatCandidateReference
+
+400 random queries over the fixture's sectors, each answered the same as
+the full scan, nearest or not.
+================
+*/
+func matchCombatCandidateReference(t *testing.T, s *MonsterState, lease instance.Lease, side int) {
+	t.Helper()
 	r := rand.New(rand.NewSource(99))
-	s, lease := combatCandidateBenchmarkState(77, 1024)
 	for i := 0; i < 400; i++ {
 		var region uint16
 		if i%10 == 0 {
 			region = 0x8001 + uint16(r.Intn(2))
 		} else {
-			sx := 0xA0 + r.Intn(20)
-			sz := 0x58 + r.Intn(20)
+			sx := 0xA0 + r.Intn(side)
+			sz := 0x58 + r.Intn(side)
 			region = uint16((sz << 8) | sx)
 		}
 		center := Spawn{
@@ -490,11 +528,11 @@ func TestCombatCandidatesInPopulationMatchesReferenceScan(t *testing.T) {
 			got := s.CombatCandidatesInPopulation("bench", lease, center, reach, nowMs, nearest)
 			want := s.referenceCombatCandidatesInPopulation("bench", lease, center, reach, nowMs, nearest)
 			if len(got) != len(want) {
-				t.Fatalf("iter %d nearest=%v center=%+v reach=%v: got %d want %d", i, nearest, center, reach, len(got), len(want))
+				t.Fatalf("side %d iter %d nearest=%v center=%+v reach=%v: got %d want %d", side, i, nearest, center, reach, len(got), len(want))
 			}
 			for j := range got {
 				if got[j].Gid != want[j].Gid {
-					t.Fatalf("iter %d nearest=%v idx %d: got gid %d want %d", i, nearest, j, got[j].Gid, want[j].Gid)
+					t.Fatalf("side %d iter %d nearest=%v idx %d: got gid %d want %d", side, i, nearest, j, got[j].Gid, want[j].Gid)
 				}
 			}
 		}
@@ -507,7 +545,7 @@ BenchmarkCombatCandidatesInPopulation
 ================
 */
 func BenchmarkCombatCandidatesInPopulation(b *testing.B) {
-	s, lease := combatCandidateBenchmarkState(42, 4096)
+	s, lease := combatCandidateBenchmarkState(42, 4096, combatCandidateSparseSide)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		c := benchmarkCombatCandidateCenters[i&3]
@@ -524,11 +562,31 @@ BenchmarkReferenceCombatCandidatesInPopulation
 ================
 */
 func BenchmarkReferenceCombatCandidatesInPopulation(b *testing.B) {
-	s, lease := combatCandidateBenchmarkState(42, 4096)
+	s, lease := combatCandidateBenchmarkState(42, 4096, combatCandidateSparseSide)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		c := benchmarkCombatCandidateCenters[i&3]
 		got := s.referenceCombatCandidatesInPopulation("bench", lease, c, 120, 2500, i&1 == 1)
+		if len(got) == 0 {
+			b.Fatal("unreachable")
+		}
+	}
+}
+
+/*
+================
+BenchmarkCombatCandidatesInDensePopulation
+
+The live shard's case: an area skill in a crowded field, 256 monsters a
+sector, a 12 m reach.
+================
+*/
+func BenchmarkCombatCandidatesInDensePopulation(b *testing.B) {
+	s, lease := combatCandidateBenchmarkState(42, 4096, combatCandidateDenseSide)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		c := denseCombatCandidateCenters[i&3]
+		got := s.CombatCandidatesInPopulation("bench", lease, c, 120, 2500, i&1 == 1)
 		if len(got) == 0 {
 			b.Fatal("unreachable")
 		}

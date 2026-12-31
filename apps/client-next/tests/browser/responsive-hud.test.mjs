@@ -17,13 +17,29 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ARTIFACT_DIRECTORY = "temp/artifacts/responsive-hud";
 const ADMISSION_TIMEOUT_MS = 30000;
 const FRAME_WAIT_MS = 50;
 const DESKTOP = { width: 1512, height: 982 };
+// The original's smallest screen mode.
+const DESKTOP_MIN = { width: 800, height: 600 };
 const PARTY_BAND_WIDTH = 480;
 const RECT_EPSILON = 0.1;
+// The lowest party row a pointer can still pick out.
+const PARTY_ROW_MIN = 14;
+const PARTY_LEFT_MAX = 20;
+// The extended bar's ten slots, and the chat tabs: small targets that must
+// not end up under each other.
+const FIRST_EXTENDED_SLOT = 41;
+const EXTENDED_SLOT_IDS = Array.from( { length: 10 }, ( _, index ) => `hotbar:${FIRST_EXTENDED_SLOT + index}` );
+// All, Party, Guild, Union and Event.
+const CHAT_TAB_IDS = Array.from( { length: 5 }, ( _, index ) => `chat-tab:${index}` );
+// A window narrower than the chat has the system messages over its tabs.
+const CHAT_WIDTH = 400;
+// The Item Mall's news box, which stands over the HUD until it is closed.
+const NEWS_CLOSE = '[data-ui-id="mall-notice-close"]';
 const HOTBAR_IDS = Array.from( { length: 11 }, ( _, index ) => `hotbar:${index}` );
 // The fine-pointer windows: every one is below the original's smallest mode,
 // so each exercises the scaled underbar, the native chat and the
@@ -32,7 +48,11 @@ const FINE_VIEWPORTS = [
 	{ width: 1024, height: 600 },
 	{ width: 1000, height: 550 },
 	{ width: 854, height: 393 },
+	{ width: 667, height: 390 },
 	{ width: 667, height: 375 },
+	{ width: 640, height: 360 },
+	{ width: 640, height: 390 },
+	{ width: 640, height: 400 },
 	{ width: 640, height: 480 },
 	{ width: 393, height: 854 }
 ];
@@ -88,13 +108,37 @@ band, which is what stops the roster from marching across the screen.
 function partyRows( report, viewport ) {
 	const rows = report.controls.filter( row => row.id.startsWith( "party-target:" ) );
 	assert.ok( rows.length >= 7, `expected the party roster, saw ${rows.length} rows` );
+	assert.ok( rows[0].rect[0] <= PARTY_LEFT_MAX, "the board starts at the left edge" );
 	for ( const row of rows ) {
 		assert.ok(
 			row.rect[0] + row.rect[2] <= Math.min( viewport.width, PARTY_BAND_WIDTH ) + RECT_EPSILON,
 			`${row.id}: stays in the left band`
 		);
+		assert.ok( row.rect[3] >= PARTY_ROW_MIN, `${row.id}: ${row.rect[3]} pixels high` );
 	}
 	return rows;
+}
+
+/*
+================
+reachable
+
+The browser gives the centre of every control named in expected to that
+control, not to something standing over it.
+================
+*/
+async function reachable( page, report, name, expected ) {
+	const targets = expected.map( id => report.controls.find( row => row.id === id ) );
+	assert.deepEqual( targets.map( row => row?.id ), expected, `${name}: controls admitted` );
+	const hits = await page.evaluate(
+		rows =>
+			rows.map( ( { rect: [x, y, width, height] } ) =>
+				document.elementFromPoint( x + width / 2, y + height / 2 )
+					?.closest( "[data-ui-id]" )?.getAttribute( "data-ui-id" )
+			),
+		targets
+	);
+	assert.deepEqual( hits, expected, `${name}: each target takes its own click` );
 }
 
 /*
@@ -106,7 +150,7 @@ leader, seven members with live entities, and the local player.
 ================
 */
 async function openFixture( page ) {
-	return await page.evaluateHandle( async () => {
+	return await page.evaluateHandle( async levelCap => {
 		const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 		const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 		const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -118,19 +162,20 @@ async function openFixture( page ) {
 		style.textContent = "body{overflow:hidden}canvas{display:block;width:100vw;height:100vh}";
 		document.head.append( style );
 		const renderer = createRenderer( canvas ), assets = createAssets();
+		assets.textureFeatures( await renderer.textureFeatures() );
 		let scene, semantics;
 		const commands = [];
-		const ui = createUi(
+		const ui = createUi( {
 			assets,
-			command => commands.push( command ),
-			value => {
+			commands: command => commands.push( command ),
+			publish: value => {
 				scene = value;
 				renderer.setUi( value );
 			},
-			( id, image ) => renderer.setUiTexture( id, image ),
-			location.origin,
-			"https://fixture.invalid"
-		);
+			texture: ( id, image ) => renderer.setUiTexture( id, image ),
+			base: location.origin,
+			apiBase: "https://fixture.invalid"
+		} );
 		const platform = createPlatform(
 			canvas,
 			document.createElement( "output" ),
@@ -176,6 +221,7 @@ async function openFixture( page ) {
 			frontend: { phase: "world" },
 			session: { phase: "world", revision: 1, character: self.name },
 			gameplay: {
+				levelCap,
 				social: { ...emptySocial( self.name ), self: 7, leader: 11, members },
 				localGid: 7,
 				notices: [],
@@ -239,7 +285,7 @@ async function openFixture( page ) {
 				renderer.dispose();
 			}
 		};
-	} );
+	}, configuredLevelCap() );
 }
 
 for ( const touch of [ false, true ] ) {
@@ -255,6 +301,7 @@ for ( const touch of [ false, true ] ) {
 				const context = await launched.browser.newContext( {
 					viewport: DESKTOP,
 					hasTouch: touch,
+					isMobile: touch,
 					deviceScaleFactor: 1
 				} );
 				const page = await context.newPage();
@@ -265,13 +312,17 @@ for ( const touch of [ false, true ] ) {
 				const partyRow = "party-target:100";
 				try {
 					await admit( page, fixture, [ ...HOTBAR_IDS, "hud-menu", "chat-text", partyRow ] );
+					if ( !touch ) await page.locator( NEWS_CLOSE ).click( { timeout: ADMISSION_TIMEOUT_MS } );
 					for ( const viewport of FINE_VIEWPORTS ) {
 						await page.setViewportSize( viewport );
 						await page.evaluate( async () => {
 							await new Promise( requestAnimationFrame );
 							await new Promise( requestAnimationFrame );
 						} );
-						const required = touch ?
+						// A touch screen of the desktop's smallest size keeps the desktop HUD.
+						const compact = touch &&
+							(viewport.width < DESKTOP_MIN.width || viewport.height < DESKTOP_MIN.height);
+						const required = compact ?
 							[ "hud-menu", partyRow, ...HOTBAR_IDS ] :
 							[ "hud-menu", "chat-text", partyRow, ...HOTBAR_IDS ];
 						const report = await admit( page, fixture, required );
@@ -279,28 +330,33 @@ for ( const touch of [ false, true ] ) {
 						assert.deepEqual( errors, [], `${name}: page errors` );
 						assert.deepEqual( report.logical, [ viewport.width, viewport.height ], name );
 						contained( report.controls, viewport );
-						partyRows( report, viewport );
+						const party = partyRows( report, viewport );
+						await reachable( page, report, name, party.map( row => row.id ) );
 						// The native chat line never leaves the screen on a fine
 						// pointer; the touch layout keeps its chat behind the
 						// "chat" overlay, so no chat input is admitted there.
 						const chat = report.controls.find( row => row.id === "chat-text" );
-						if ( touch ) {
+						if ( compact ) {
 							assert.equal( chat, undefined, `${name}: touch chat stays behind its overlay` );
 						} else {
 							assert.ok( chat, `${name}: chat line admitted` );
 							assert.ok( chat.rect[1] + chat.rect[3] <= viewport.height, `${name}: chat inside` );
+							if ( viewport.width > CHAT_WIDTH ) {
+								await reachable( page, report, name, [ ...CHAT_TAB_IDS, ...EXTENDED_SLOT_IDS ] );
+							}
 						}
 						// The compact tool row belongs to touch alone; a fine pointer
 						// keeps the native underbar scaled to the window.
 						assert.equal(
 							report.controls.some( row => row.id === "compact-chat" ),
-							touch,
+							compact,
 							`${name}: compact tool row is the touch layout`
 						);
-						assert.equal(
+						// Both layouts keep the window buttons: the underbar's own, or the
+						// touch tool row's.
+						assert.ok(
 							report.controls.some( row => row.id === "toggle-window:Guild" ),
-							!touch || viewport.width >= 800,
-							`${name}: native underbar buttons stay reachable`
+							`${name}: the window buttons stay reachable`
 						);
 						await page.screenshot( { path: `${artifactDirectory}/${name}.png` } );
 					}

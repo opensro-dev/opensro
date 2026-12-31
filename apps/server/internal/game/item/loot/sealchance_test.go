@@ -170,7 +170,7 @@ func TestReboundChestPieceAccruesAsItsOwnClass(t *testing.T) {
 	if !rebound {
 		t.Fatal("the Moon bucket holds no rebound Star piece; the catalog lost its rebindings")
 	}
-	classes, total := rareClassAttemptChances(85, 0, false, 1, false)
+	classes, total := rareClassAttemptChances(85, 0, RareRules{SunMultiplier: 1})
 	if total <= 0 {
 		t.Fatal("no rare success at level 85")
 	}

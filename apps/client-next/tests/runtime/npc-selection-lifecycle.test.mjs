@@ -16,13 +16,15 @@ import { defined } from "../helpers/defined.mjs";
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
-const { talkPaneOpens } = await import(
+const { createTargeting, talkPaneOpens } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/targeting/targeting.ts"
 );
 
 const SELECT = 0x745a;
 const SELECT_RESULT = 0xb45a;
+const RELEASE = 0x74b3;
 const RELEASE_RESULT = 0xb4b3;
+const SERVICE_RESULT = 0xb338;
 const RESTORATION_OPEN = 0x3230;
 const DIALOGUE = 0x3773;
 const NPC_GID = 7;
@@ -41,7 +43,7 @@ fixture
  * @param {string} [codename] the clicked entity's codename, when the
  * fixture resolves the clicked entity (the attendants)
  */
-function fixture( kind = "npc", fortress = false, codename = undefined ) {
+function fixture( kind = "npc", fortress = false, codename = undefined, level = 1 ) {
 	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
 	const sent = [];
 	const transport = { fail: false };
@@ -67,7 +69,7 @@ function fixture( kind = "npc", fortress = false, codename = undefined ) {
 	const game = codename === undefined ?
 		createGameplay( sendFrame ) :
 		createGameplay( sendFrame, () => {}, () => {}, gid => gid === NPC_GID ? entity : undefined );
-	game.bootstrap( { simulationProtocolVersion: 1 } );
+	game.bootstrap( { simulationProtocolVersion: 1, character: { level } } );
 	game.seed( { ...entity, gid: 1, kind: "player" } );
 	/*
 	================
@@ -441,6 +443,188 @@ test("an open NPC function blocks world-click movement until the window closes",
 	}
 });
 
+// Each window that holds the player, as its own menu row opens it.
+const SERVICES = [
+	{ name: "shop", open: "shop-open", close: "npc-close", word: 3, lock: [ 1, 0, 0, 0 ] },
+	{ name: "grant", open: "magic-option-open", close: "magic-option-close", word: 0x80000000, lock: [ 0, 0, 0, 128 ] }
+];
+const SELECT_REFUSED = { opcode: SELECT_RESULT, payload: Uint8Array.of( 2, 4 ) };
+const RELEASED = { opcode: RELEASE_RESULT, payload: Uint8Array.of( 1 ) };
+const RELEASE_REFUSED = { opcode: RELEASE_RESULT, payload: Uint8Array.of( 2, 1 ) };
+
+/*
+================
+serviceFixture
+
+NPC 7 selected and its window open; once acknowledged, the window's lock
+keeps the NPC selected.
+================
+*/
+function serviceFixture( service, acknowledged = true ) {
+	const f = fixture();
+	f.select();
+	f.grant( NPC_GID, service.word );
+	f.game.command( { kind: service.open, gid: NPC_GID }, 2, f.entity );
+	if ( acknowledged ) f.game.receive( { opcode: SERVICE_RESULT, payload: Uint8Array.of( 1, ...service.lock ) }, 3 );
+	const opened = f.sent.length;
+	return {
+		...f,
+		choose: ( gid, kind = "npc" ) => f.game.command( { kind: "select", gid }, 4, { ...f.entity, gid, kind } ),
+		dismiss: () => f.game.command( { kind: "release-target" }, 4, undefined ),
+		close: () => f.game.command( { kind: service.close }, 5, undefined ),
+		releases: () =>
+			f.sent.slice( opened ).filter( frame => frame.opcode === RELEASE ).map( frame => frame.payload[0] )
+	};
+}
+
+test("a window closed after its NPC's target went away still releases the NPC", () => {
+	// BR-261223-1713-6D27: the X forgot the NPC, so the shop's own close sent
+	// nothing and the server refused every walk from then on. The target can
+	// still go before the acknowledgement locks it.
+	const away = {
+		"the target window's X": f => f.dismiss(),
+		"a self selection": f => f.choose( 1, "local-player" ),
+		"a player selection": f => f.choose( 8, "player" ),
+		"two player selections": f => {
+			f.choose( 8, "player" );
+			f.choose( 9, "player" );
+		},
+		"a despawn": f => f.game.entityLifecycle( { kind: "despawn", gid: NPC_GID } ),
+		"an NPC selection in flight": f => f.choose( 8 ),
+		"an NPC selection after the X": f => {
+			f.dismiss();
+			f.choose( 8 );
+		}
+	};
+	for ( const service of SERVICES ) {
+		for ( const [name, leave] of Object.entries( away ) ) {
+			const f = serviceFixture( service, false );
+			try {
+				leave( f );
+				assert.deepEqual( f.releases(), [], `${service.name}, ${name}: the open window stays usable` );
+				f.close();
+				assert.deepEqual( f.releases(), [ NPC_GID ], `${service.name}, ${name}` );
+			} finally {
+				f.game.dispose();
+			}
+		}
+	}
+});
+
+test("an open NPC window keeps its NPC when something else is clicked", () => {
+	// The pet's portrait took the target from an open shop, which then showed
+	// every tab and sold nothing.
+	const clicks = {
+		"the pet's portrait": f => f.choose( 9, "cos" ),
+		"the own portrait": f => f.choose( 1, "local-player" ),
+		"another NPC": f => f.choose( 8 ),
+		"the target window's X": f => f.dismiss()
+	};
+	for ( const service of SERVICES ) {
+		for ( const [name, click] of Object.entries( clicks ) ) {
+			const f = serviceFixture( service );
+			try {
+				const before = f.sent.length;
+				click( f );
+				assert.equal( f.snapshot().target, NPC_GID, `${service.name}, ${name}` );
+				assert.equal( f.sent.length, before, `${service.name}, ${name}: the server keeps its selection` );
+				f.close();
+				f.game.receive( RELEASED, 6 );
+				f.choose( 9, "cos" );
+				assert.equal( f.snapshot().target, 9, `${service.name}, ${name}: a closed window lets go` );
+			} finally {
+				f.game.dispose();
+			}
+		}
+	}
+});
+
+test("a select refused before the window closes leaves the NPC to release", () => {
+	for ( const service of SERVICES ) {
+		const f = serviceFixture( service, false );
+		try {
+			f.choose( 8 );
+			f.game.receive( SELECT_REFUSED, 5 );
+			f.close();
+			assert.deepEqual( f.releases(), [ NPC_GID ], service.name );
+			f.game.receive( RELEASED, 6 );
+			assert.equal( f.choose( 9 )?.opcode, SELECT, `${service.name}: the next select goes out` );
+		} finally {
+			f.game.dispose();
+		}
+	}
+});
+
+test("a newer selection survives the closed window's release and its refusal", () => {
+	for ( const service of SERVICES ) {
+		for ( const grantedFirst of [ true, false ] ) {
+			const f = serviceFixture( service, false );
+			try {
+				f.choose( 8 );
+				if ( !grantedFirst ) f.close();
+				f.grant( 8 );
+				if ( !grantedFirst ) f.game.receive( RELEASE_REFUSED, 6 );
+				const view = f.snapshot();
+				assert.deepEqual( [ view.target, view.npcConversation.phase ], [ 8, "menu" ], service.name );
+				// The new NPC's own close is an ordinary release with its own answer.
+				f.game.command( { kind: "npc-close" }, 7, undefined );
+				assert.equal( f.releases().at( -1 ), 8 );
+				assert.throws( () => f.choose( 9 ), /pending/ );
+				f.game.receive( RELEASED, 8 );
+				assert.equal( f.choose( 9 )?.opcode, SELECT );
+			} finally {
+				f.game.dispose();
+			}
+		}
+	}
+});
+
+test("the grant window leaves its open talk menu to end the interaction", () => {
+	const f = serviceFixture( SERVICES[1] );
+	try {
+		f.close();
+		assert.deepEqual( f.releases(), [] );
+		f.game.command( { kind: "npc-close" }, 6, undefined );
+		assert.deepEqual( f.releases(), [ NPC_GID ] );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("an open warehouse is released by its own close even after a new selection", () => {
+	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
+	const sent = [];
+	const targeting = createTargeting( frame => sent.push( frame ) );
+	const grant = Uint8Array.of( 1, 8, 0, 0, 0, 0, 3, 0, 0, 0, 0 );
+	for ( const outlives of [ true, false ] ) {
+		const released = outlives ? NPC_GID : undefined;
+		targeting.clear();
+		targeting.serviceRequested( NPC_GID, outlives );
+		targeting.select( 8, 0, "npc" );
+		targeting.receive( SELECT_RESULT, grant );
+		assert.equal( targeting.releaseService( 1 )?.payload[0], released );
+		assert.equal( targeting.state().target, 8, "the new selection stays" );
+		if ( released ) targeting.receive( RELEASE_RESULT, Uint8Array.of( 2, 1 ) );
+		assert.equal( targeting.state().target, 8 );
+	}
+});
+
+test("a reset forgets the window's owner and its unanswered releases", () => {
+	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
+	const sent = [];
+	const targeting = createTargeting( frame => sent.push( frame ) );
+	targeting.serviceRequested( NPC_GID );
+	assert.equal( targeting.releaseService( 0 )?.payload[0], NPC_GID );
+	targeting.clear();
+	targeting.select( 8, 1, "player" );
+	targeting.release( 2 );
+	targeting.receive( RELEASE_RESULT, Uint8Array.of( 1 ) );
+	assert.doesNotThrow( () => targeting.select( 9, 3, "player" ), "the answer settles the ordinary release" );
+	targeting.serviceRequested( NPC_GID );
+	targeting.clear();
+	assert.equal( targeting.releaseService( 4 ), null );
+});
+
 test("an open alchemy window blocks world-click movement until it closes", () => {
 	// 67D090 refuses the click while the alchemy box exists (67D0A3), not
 	// only under the NPC interaction lock.
@@ -606,6 +790,77 @@ test("failed target switch preserves the existing menu and a successful switch r
 		const conversation = f.snapshot().npcConversation;
 		assert.equal( conversation.phase, "menu" );
 		assert.equal( conversation.gid, 8 );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("So-Ok switches Join to Cancel and back on the same grant, once per acknowledgement", () => {
+	const f = fixture( "npc", false, undefined, 90 );
+	try {
+		f.select();
+		const grant = Buffer.alloc( 11 );
+		grant[0] = 1;
+		grant.writeUInt32LE( NPC_GID, 1 );
+		grant.writeUInt32LE( 3, 6 );
+		grant[10] = 1;
+		f.game.receive( { opcode: SELECT_RESULT, payload: grant }, 1 );
+		const click = ( mode = 1 ) => f.game.command( { kind: "flagwar-register", mode }, 2, undefined );
+		const requests = () => f.sent.filter( row => row.opcode === 0x7753 ).length;
+		const reply = code => f.game.receive( { opcode: 0x30a9, payload: Uint8Array.of( 255, code ) }, 3 );
+		assert.equal( f.snapshot().targetFlagWarMode, 1 );
+		click();
+		click();
+		assert.equal( requests(), 1 );
+		reply( 0 );
+		const joined = f.snapshot();
+		assert.equal( joined.targetFlagWarMode, 2 );
+		assert.equal( joined.notices?.at( -1 )?.key, "UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES" );
+		click();
+		assert.equal( requests(), 1, "a queued Join click cannot withdraw after the acknowledgement" );
+		click( 2 );
+		reply( 0 );
+		assert.equal( requests(), 2 );
+		const cancelled = f.snapshot();
+		assert.equal( cancelled.targetFlagWarMode, 1 );
+		assert.equal( cancelled.notices?.at( -1 )?.key, "UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL" );
+		reply( 6 );
+		click();
+		assert.equal( requests(), 2 );
+		assert.equal( f.snapshot().targetFlagWarMode, undefined );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("CTF tracks the carrier without an overhead icon and clears it on drop, score or timer stop", async () => {
+	const { overheadLayout } = await import( "../../src/engine/foundation/ui/overhead-layout.ts" );
+	const { defaultGameOptions } = await import( "../../src/engine/foundation/gameplay/game-options.ts" );
+	const options = defaultGameOptions();
+	const f = fixture( "npc", false, undefined, 90 );
+	try {
+		let state = f.snapshot();
+		const receive = ( ...bytes ) => {
+			f.game.receive( { opcode: 0x30a9, payload: Uint8Array.of( ...bytes ) }, 3 );
+			state = f.snapshot();
+		};
+		const local = { ...f.entity, gid: 1, name: "One", kind: "local-player" };
+		const other = { gid: 2, name: "Two", kind: "player" };
+		const board = e => overheadLayout( e, local, state, options, () => "" );
+		receive( 8, 0, 0 );
+		for ( const end of [ [ 10, 0, 0, 0, 0 ], [ 255, 15 ], [ 255, 16, 0, 1, 0, 65 ], [ 9 ] ] ) {
+			receive( 10, 1, 0, 0, 0 );
+			assert.equal( defined( state.flagWar ).carrierGid, 1 );
+			assert.equal( board( local ).fortressMark, null );
+			assert.equal( board( other ).fortressMark, null );
+			receive( 10, 2, 0, 0, 0 );
+			assert.equal( board( local ).fortressMark, null );
+			assert.equal( defined( state.flagWar ).carrierGid, 2 );
+			assert.equal( board( other ).fortressMark, null );
+			receive( ...end );
+			assert.equal( defined( state.flagWar ).carrierGid, 0 );
+			assert.equal( board( other ).fortressMark, null );
+		}
 	} finally {
 		f.game.dispose();
 	}

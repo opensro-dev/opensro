@@ -16,14 +16,18 @@ PaymentHonor on the second tab of every town's honor shop
 (STORE_*_HONOR_TAB2) — the tab whose authored stock is a single package
 (inferred placement; recorded on #3456).
 
-The owner's prices (2026-11-16, #3456, unchanged by the fold): the
-Spirit 60 honor, Sabakun's jewel 20, and the extension gear at the
-awakening upkeep, "10 honor or 5,000,000 gold for 7 days": the gear is
-listed twice, once in each. Only goods whose use is built are listed:
+The Spirit keeps the original 60 Honor guarantee. The common jewel
+costs 5. Seven days of extension gear costs 2 Honor or 5,000,000 gold
+as two offers. Only goods whose use is built are listed:
 the jewel since Nasrun alchemy (step 3c, item/alchemy/nasrun.go), the
 gear since its use (slice 4, action/spiritextend.go), so the shop never
 sells an item that does nothing. The A grade Spirits are the plain,
 yellow and blue rows; the _UNIQUE pair is the S grade and is not sold.
+
+Wave 1 (spec "Character binding": every Honor Shop item is bound): the
+Spirits and the jewel bought here are CharacterBound, so an alt cannot
+buy them and trade them to a main; the copies uniques drop keep their
+native tradability. The gear needs no mark: its row is not tradable.
 
 The goods list while the Nasrun switches are on AND Activity Honor runs
 (SRO_ACTIVITY_HONOR): an honor price nothing could pay would be a dead
@@ -40,13 +44,13 @@ import (
 	"opensro.online/server/internal/game/nasrun"
 )
 
-// The owner's prices in Activity Honor: a Spirit and Sabakun's jewel.
+// A guaranteed Spirit costs six unique caps. A common jewel costs half a cap.
 const (
 	nasrunSpiritHonorPrice = 60
-	nasrunJewelHonorPrice  = 20
+	nasrunJewelHonorPrice  = 5
 
 	// The awakening upkeep for seven days, the extension gear's price.
-	nasrunGearHonorPrice = 10
+	nasrunGearHonorPrice = 2
 	nasrunGearGoldPrice  = 5_000_000
 )
 
@@ -88,9 +92,11 @@ func NasrunGoods() []ExtraGood {
 	var goods []ExtraGood
 	for _, tab := range nasrunShopTabs {
 		for _, spirit := range nasrunSpirits {
-			goods = append(goods, ExtraGood{Tab: tab, Codename: spirit, Price: nasrunSpiritHonorPrice, Currency: PaymentHonor})
+			goods = append(goods, ExtraGood{Tab: tab, Codename: spirit, Price: nasrunSpiritHonorPrice, Currency: PaymentHonor,
+				CharacterBound: true})
 		}
-		goods = append(goods, ExtraGood{Tab: tab, Codename: nasrunJewel, Price: nasrunJewelHonorPrice, Currency: PaymentHonor},
+		goods = append(goods, ExtraGood{Tab: tab, Codename: nasrunJewel, Price: nasrunJewelHonorPrice, Currency: PaymentHonor,
+			CharacterBound: true},
 			ExtraGood{Tab: tab, Codename: nasrunGear, Price: nasrunGearHonorPrice, Currency: PaymentHonor},
 			ExtraGood{Tab: tab, Codename: nasrunGear, Price: nasrunGearGoldPrice, Currency: PaymentGold})
 	}

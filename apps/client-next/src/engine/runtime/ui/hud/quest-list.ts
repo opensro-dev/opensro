@@ -11,7 +11,11 @@ and draws the layout instances). Clicks arrive as the control ids the
 draw emitted; actions the UI must service are reported back
 synchronously: a locate names the quest whose objective the world map
 should centre on, a content view asks for the quest-detail window,
-and the tracker-full refusal surfaces the helper copy.
+and the tracker-full refusal surfaces the helper copy. With the Experimental
+row questTrackerFrame on, the tracker wears a header that folds and moves
+it, and the list window carries a switch that shows it, off at first
+(quest-tracker-frame.ts, port-only); with the row off the tracker is the
+native one, always shown.
 
 Quest data comes from the session's QuestRecord list and the quest
 presentation catalogue (records + text), never from outside the asset
@@ -25,18 +29,22 @@ import type { QuestRecord } from "@/engine/contracts/gameplay";
 import type { QuestListRow, QuestTrackerEntry } from "@/engine/foundation/ui/quest-list";
 import {
 	QUEST_TRACKED_MAX,
+	QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT,
 	questContentFace,
 	questContentFaceTexture,
 	questListRows,
 	questListTitle,
 	questAutoTracked,
 	questToggleTracked,
-	questTrackerEntries
+	questTrackerEntries,
+	questTrackerSize
 } from "@/engine/foundation/ui/quest-list";
 import type { QuestPresentation } from "@/engine/foundation/ui/quest-presentation";
 import { createResLayoutWindow, type ResLayoutWindow } from "./../res-layout/res-layout";
+import type { UiEvent } from "@/engine/contracts/ui";
+import { createQuestTrackerFrame, QUEST_TRACKER_HEADER_HEIGHT } from "./quest-tracker-frame";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
-import type { UiFrame } from "./../frame/frame-contract";
+import type { TickBox, UiFrame } from "./../frame/frame-contract";
 
 // The layout's own counts: ten CNIFQuestSlot rows, three
 // CNIFMiniQuestSlot rows. The importer publishes their slots in
@@ -64,6 +72,11 @@ export const QUEST_TRACKER_TITLE_ID = 57;
 // Free-standing objective lines drawn under a tracker slot's title.
 export const QUEST_TRACKER_LINE_X = 10;
 export const QUEST_TRACKER_LINE_Y = 44;
+// A tracker slot's authored height (questminilist.2dt CNIFMiniQuestSlot),
+// the title row its objective lines extend.
+export const QUEST_TRACKER_TITLE_HEIGHT = 30;
+// The objective lines' text width inside the slot.
+const QUEST_TRACKER_LINE_WIDTH = 304;
 
 /*
 ================
@@ -96,12 +109,44 @@ export type QuestListAction = { kind: "locate"; refId: number; } | { kind: "cont
 
 /*
 ================
+QuestListPaint
+
+The frame's shared tick box, for the tracker switch the owner draws
+itself (frame/tick-box.ts).
+================
+*/
+export interface QuestListPaint {
+	tickBox( frame: UiFrame, line: TickBox ): void;
+}
+
+/*
+================
+QuestListOptions
+
+The Experimental rows this owner reads: questTrackerFrame puts the
+port-only header on the tracker.
+================
+*/
+export interface QuestListOptions {
+	state(): { readonly saved: { readonly questTrackerFrame: boolean; }; };
+}
+
+// Without options the tracker is the native one.
+const NATIVE_OPTIONS: QuestListOptions = { state: () => ({ saved: { questTrackerFrame: false } }) };
+
+/*
+================
 createQuestList
 ================
 */
-export function createQuestList( questList: ResLayout, questMiniList: ResLayout ) {
+export function createQuestList( questList: ResLayout, questMiniList: ResLayout, options = NATIVE_OPTIONS ) {
 	const listWindow: ResLayoutWindow = createResLayoutWindow( questList ),
-		trackerWindow: ResLayoutWindow = createResLayoutWindow( questMiniList );
+		trackerWindow: ResLayoutWindow = createResLayoutWindow( questMiniList ),
+		trackerFrame = createQuestTrackerFrame();
+	const headed = () => options.state().saved.questTrackerFrame;
+	// The native tracker always stands; the headed one only while the
+	// list window's switch is on.
+	const trackerOn = () => !headed() || trackerFrame.shown();
 	let quests: readonly QuestRecord[] = [],
 		tracked: readonly number[] = [],
 		seen: readonly number[] = [],
@@ -114,6 +159,23 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 	// The last quest the player located (world-map marking); 0 clears.
 	let located = 0;
 	let levelFace = new Map<number, "blue" | "normal" | "red">();
+	/*
+================
+	drawHeader
+
+	The tracker's header at its corner (quest-tracker-frame.ts), with the
+	row on: the player's spot once they moved it. Returns the slots'
+	corner under it, or null while folded.
+================
+	*/
+	const drawHeader = ( frame: UiFrame, at: readonly [number, number], copy: ( key: string ) => string ) => {
+		if ( !headed() ) return at;
+		const corner = trackerFrame.origin( at, frame );
+		const caption = `${copy( QUEST_LIST_CAPTION ).trim()} (${tracked.length})`;
+		trackerFrame.draw( frame, trackerWindow.layout.images, corner, caption );
+		if ( trackerFrame.folded() ) return null;
+		return [ corner[0], corner[1] + QUEST_TRACKER_HEADER_HEIGHT ] as const;
+	};
 	/*
 ================
 	queueAction
@@ -217,16 +279,6 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 		},
 		/*
 ================
-		toggleFolded
-
-		Folds or unfolds one tracked quest in the tracker.
-		*/
-		toggleFolded( refId: number ) {
-			if ( folded.has( refId ) ) folded.delete( refId );
-			else folded.add( refId );
-		},
-		/*
-================
 		scrollBy
 
 		Scrolls the list by a row delta (wheel ticks arrive positive
@@ -306,12 +358,49 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 		},
 		/*
 ================
+		trackerHeight
+
+		The tracker's height this frame: its slots at the native title
+		height and their objective lines (questTrackerSize) under the
+		header, if any; 0 while no quest is tracked. ui.ts places the
+		tracker by it.
+================
+		*/
+		trackerHeight( copy: ( key: string ) => string ): number {
+			if ( tracked.length === 0 || !trackerOn() ) return 0;
+			const body = questTrackerSize( this.trackerEntries( copy ), QUEST_TRACKER_TITLE_HEIGHT )[1];
+			return headed() ? trackerFrame.height( body ) : body;
+		},
+		/*
+================
+		columnHeight
+
+		The tracker's height in the right column, which hangs the
+		extended bar's default spot under it: 0 once the player moved it.
+================
+		*/
+		columnHeight( copy: ( key: string ) => string ): number {
+			return headed() && trackerFrame.moved() ? 0 : this.trackerHeight( copy );
+		},
+		/*
+================
+		trackerEvent
+
+		A drag on the tracker's header.
+================
+		*/
+		trackerEvent( event: UiEvent ): boolean {
+			return headed() && trackerOn() && trackerFrame.event( event );
+		},
+		/*
+================
 		handleControl
 
 		Acts on one drawn control id; returns whether the owner
 		consumed it so the caller can leave the rest unrouted.
 		*/
 		handleControl( id: string ): boolean {
+			if ( trackerFrame.handleControl( id ) ) return true;
 			if ( id.startsWith( "quest-list-track:" ) ) {
 				const refId = Number( id.slice( "quest-list-track:".length ) ),
 					result = questToggleTracked( tracked, refId );
@@ -348,7 +437,8 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 			ox: number,
 			oy: number,
 			copy: ( key: string ) => string,
-			timers: QuestListInput["timers"]
+			timers: QuestListInput["timers"],
+			paint: QuestListPaint
 		) {
 			const window = listWindow, rows = questRows();
 			const slotKeys = questListSlotKeys( window );
@@ -407,6 +497,8 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 			// the window shows the same words from the text table.
 			window.setText( window.layout.root.key, copy( QUEST_LIST_CAPTION ) );
 			window.draw( frame, ox, oy );
+			const size = window.layout.root.rect;
+			if ( headed() ) trackerFrame.drawSwitch( frame, [ ox, oy, size[2], size[3] ], paint.tickBox );
 		},
 		/*
 ================
@@ -421,6 +513,10 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 			oy: number,
 			copy: ( key: string ) => string
 		) {
+			if ( !trackerOn() ) return;
+			const body = drawHeader( frame, [ ox, oy ], copy );
+			if ( !body ) return;
+			[ox, oy] = body;
 			const entries = this.trackerEntries( copy );
 			const window = trackerWindow;
 			const slots = trackerSlotKeys( window );
@@ -439,6 +535,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 				window.setId( msgKey( slotKey, QUEST_TRACKER_FOLD_ID ), "quest-tracker-fold:" + entry.refId );
 				void QUEST_TRACKER_SLOTS;
 			} );
+			placeTrackerSlots( window, entries );
 			window.draw( frame, ox, oy );
 			// Objective lines under each slot's title, drawn free-
 			// standing (the later client composes them from text
@@ -446,9 +543,14 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 			// authored inset so the lines keep the slot's margin.
 			let y = oy;
 			for ( const entry of entries ) {
-				y += 30;
+				y += QUEST_TRACKER_TITLE_HEIGHT;
 				for ( const line of entry.lines ) {
-					const rect = [ ox + QUEST_TRACKER_LINE_X, y, 304, 16 ] as const;
+					const rect = [
+						ox + QUEST_TRACKER_LINE_X,
+						y,
+						QUEST_TRACKER_LINE_WIDTH,
+						QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT
+					] as const;
 					frame.quads.push(
 						...frame.text.quads(
 							line.text,
@@ -460,7 +562,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 							}
 						)
 					);
-					y += 16;
+					y += QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT;
 				}
 			}
 		},
@@ -512,6 +614,48 @@ order.
 */
 export function trackerSlotKeys( window: ResLayoutWindow ): readonly string[] {
 	return window.layout.order.filter( key => window.layout.controls[key]?.className === "CNIFMiniQuestSlot" );
+}
+
+/*
+================
+placeTrackerSlots
+
+Grows each shown tracker slot over its quest's objective lines and
+stacks the slots one under the other. The original client draws one
+background band (qst_list_background) behind a tracked quest's title and
+its lines, and starts the next quest under the last line (the owner's
+capture of the original, 2026-12-10); the layout authors every slot 30
+tall at a fixed y, out of y order, so the authored rects alone left the
+band on the title and the next title on the lines.
+================
+*/
+export function placeTrackerSlots( window: ResLayoutWindow, entries: readonly QuestTrackerEntry[] ) {
+	const rootY = window.layout.root.rect[1];
+	let top = 0;
+	trackerSlotKeys( window ).forEach( ( slotKey, index ) => {
+		const entry = entries[index];
+		if ( !entry ) return;
+		const height = QUEST_TRACKER_TITLE_HEIGHT + entry.lines.length * QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT;
+		const rect = window.layout.controls[slotKey]!.rect;
+		shiftTrackerSlot( window, slotKey, rootY + top - rect[1] );
+		window.setRect( slotKey, [ rect[0], rect[1], rect[2], height ] );
+		top += height;
+	} );
+}
+
+/*
+================
+shiftTrackerSlot
+
+Moves a slot and every control under it by dy: a shift is per
+control, so the slot's fold button and title follow only when named.
+================
+*/
+function shiftTrackerSlot( window: ResLayoutWindow, slotKey: string, dy: number ) {
+	const prefix = slotKey + "/";
+	for ( const key of window.layout.order ) {
+		if ( key === slotKey || key.startsWith( prefix ) ) window.setShift( key, 0, dy );
+	}
 }
 
 // QUEST_TRACKED_MAX is re-exported for callers that bind the rule.

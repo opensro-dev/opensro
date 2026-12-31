@@ -55,6 +55,10 @@ type learnedProjection struct {
 	resistance        [17]abnormal.Resistance
 	damageReturn      enterworld.SkillDamageReturn
 	damageReturnSkill uint32
+	blockReturn       enterworld.SkillDamageReturn
+	blockReturnSkill  uint32
+	struckStatusSkill uint32
+	goldDrop          uint16
 	err               error
 }
 
@@ -63,12 +67,12 @@ type learnedProjection struct {
 learnedProjections
 
 The projection of c's learned passives, status resistances and damage
-return. A character with no learned skills projects nothing; a missing
+return. A character with no learned or lent skill projects nothing; a missing
 skill source refuses, as learnedPassives always has.
 ================
 */
 func learnedProjections(c *domain.Character, skills enterworld.SkillDataSource, items enterworld.ItemRefSource, weaponKind uint8) learnedProjection {
-	if len(c.Skills) == 0 {
+	if len(domain.SkillsWithSockets(c)) == 0 {
 		return learnedProjection{}
 	}
 	if skills == nil {
@@ -92,6 +96,10 @@ func computeLearnedProjection(c *domain.Character, skills enterworld.SkillDataSo
 	if err == nil {
 		result.resistance = learnedStatusResistanceFrom(c, rows, items)
 		result.damageReturn, result.damageReturnSkill = learnedDamageReturnFrom(c, rows, items)
+		result.blockReturn, result.blockReturnSkill = lentBlockReturn(c, skills)
+		_, result.struckStatusSkill = enterworld.HighestLentSkill(c, skills,
+			func(p enterworld.SkillPassiveParameters) uint32 { return p.StruckStatus.Level })
+		result.goldDrop = lentGoldDrop(c, skills)
 	}
 	return result
 }
@@ -176,7 +184,7 @@ func (cache *projectionCache) lookup(c *domain.Character, skillsSource, itemsSou
 	defer cache.mu.Unlock()
 	entry, ok := cache.entries[c.ID]
 	if !ok || entry.skillsSource != skillsSource || entry.itemsSource != itemsSource ||
-		entry.weaponKind != weaponKind || !slices.Equal(entry.skills, c.Skills) ||
+		entry.weaponKind != weaponKind || !slices.Equal(entry.skills, domain.SkillsWithSockets(c)) ||
 		!projectionEquipmentEqual(entry.equipment, c.MissionInventory) {
 		return learnedProjection{}, false
 	}
@@ -194,7 +202,8 @@ func (cache *projectionCache) insert(c *domain.Character, skillsSource, itemsSou
 	// projection, so a narrow equipment-only copy of the same
 	// character keys exactly like the full copy.
 	equipment := make([]projectionEquipRow, 0, inventory.EquipmentSlotEnd)
-	for _, row := range c.MissionInventory {
+	for i := range c.MissionInventory {
+		row := &c.MissionInventory[i]
 		if row.Slot < 0 || row.Slot >= int64(inventory.EquipmentSlotEnd) {
 			continue
 		}
@@ -203,13 +212,13 @@ func (cache *projectionCache) insert(c *domain.Character, skillsSource, itemsSou
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if entry, ok := cache.entries[c.ID]; ok {
-		entry.skills = slices.Clone(c.Skills)
+		entry.skills = slices.Clone(domain.SkillsWithSockets(c))
 		entry.skillsSource, entry.itemsSource = skillsSource, itemsSource
 		entry.equipment, entry.weaponKind, entry.result = equipment, weaponKind, result
 		cache.order.MoveToFront(entry.at)
 		return
 	}
-	entry := &projectionEntry{id: c.ID, skills: slices.Clone(c.Skills), skillsSource: skillsSource,
+	entry := &projectionEntry{id: c.ID, skills: slices.Clone(domain.SkillsWithSockets(c)), skillsSource: skillsSource,
 		itemsSource: itemsSource, equipment: equipment, weaponKind: weaponKind, result: result}
 	entry.at = cache.order.PushFront(entry)
 	cache.entries[c.ID] = entry

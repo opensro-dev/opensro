@@ -14,40 +14,10 @@ family's msgbox2 frame and com_mid_button02 buttons, as Styria does
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 type Color = readonly [number, number, number, number];
-
-/*
-================
-FortressDungeonOp
-
-One draw operation, in screen pixels. Same shapes as the Battle Arena
-windows' (hud/battle-arena-view.ts), whose painter ui.ts shares.
-================
-*/
-export type FortressDungeonOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
 
 /*
 ================
@@ -103,6 +73,9 @@ export interface FortressDungeonViewInput {
 	// (commander, deputy, war administrator); the server refuses
 	// anyone else, so their button never arms.
 	readonly canCreate: boolean;
+	// The key of a refused query's line (#6794): the body shows it in place
+	// of the waiting line while the window has no standing yet.
+	readonly refusal?: string | null;
 	readonly copy: ( key: string ) => string;
 }
 
@@ -116,9 +89,9 @@ Create and Enter buttons. A button that cannot fire draws dim and
 registers no control.
 ================
 */
-export function fortressDungeonView( input: FortressDungeonViewInput ): FortressDungeonOp[] {
+export function fortressDungeonView( input: FortressDungeonViewInput ): WindowOp[] {
 	const [ox, oy] = input.origin, copy = input.copy, context = input.context;
-	const ops: FortressDungeonOp[] = [
+	const ops: WindowOp[] = [
 		{ kind: "tile", path: TILE_B, rect: [ ox, oy, FORTRESS_DUNGEON_WIDTH, FORTRESS_DUNGEON_HEIGHT ] },
 		{ kind: "frame", prefix: MESSAGE_FRAME, rect: [ ox, oy, FORTRESS_DUNGEON_WIDTH, FORTRESS_DUNGEON_HEIGHT ] },
 		{
@@ -169,12 +142,16 @@ dungeonLines
 
 The body's words: the standing first, then the day's creations and,
 while the cave stands, who is inside and what entering costs this
-caller. Without the query's answer the body is one waiting line.
+caller. Without the query's answer the body is the refusal the manager
+answered with, else one waiting line.
 ================
 */
 function dungeonLines( input: FortressDungeonViewInput ): { value: string; color: Color; }[] {
 	const copy = input.copy, context = input.context;
-	if ( !context ) return [ { value: copy( "UIIT_PORT_FORTRESS_DUNGEON_WAITING" ), color: DIM } ];
+	if ( !context ) {
+		const key = input.refusal ?? "UIIT_PORT_FORTRESS_DUNGEON_WAITING";
+		return [ { value: copy( key ), color: DIM } ];
+	}
 	const lines = [
 		{
 			value: copy( context.open ? "UIIT_PORT_FORTRESS_DUNGEON_OPEN" : "UIIT_PORT_FORTRESS_DUNGEON_CLOSED" ),
@@ -210,7 +187,7 @@ function dungeonButton( button: {
 	readonly label: string;
 	readonly rect: UiRect;
 	readonly armed: boolean;
-} ): FortressDungeonOp[] {
+} ): WindowOp[] {
 	if ( button.armed ) {
 		return [ {
 			kind: "button",

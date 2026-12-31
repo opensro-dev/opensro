@@ -4,16 +4,15 @@
 goldsinks.go - the power items that leave the Item Mall, sold for gold
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 4). The Item Mall's
-reinforcement stones, sealed runes and instant potions leave it, and
-NPC shops sell them for gold instead. Every price is a fixed number of
+reinforcement stones and instant potions leave it, and NPC shops sell
+them for gold instead. Every price is a fixed number of
 hours of median level 80-90 income, so the prices follow the economy
 when the drop settings change: SRO_SHOP_GOLD_SINKS is "off" (the
 native stock, the default) or that hour's gold, and each good's price
 is its hours times it.
 
-  - The Immortal (Athanasia) and Astral magic stones of degrees 1-8 and
-    the two sealed runes join Jangan's alchemy stones: the regrouped
-    stone tab while the alchemy shop is in force, else the smith's tab
+  - The Immortal (Athanasia) and Astral magic stones of degrees 1-8 join
+    Jangan's alchemy stones: the regrouped stone tab while the alchemy shop is in force, else the smith's tab
     where the degree 9 stones sell (alchemyshop.go). Astral costs twice
     Immortal, the ratio of the degree 9 stones sold today (50M and 25M);
     the degree 9-10 stones keep those prices.
@@ -27,8 +26,12 @@ is its hours times it.
     back. A build without one (the instant scroll is later data) lists
     the others.
 
-The runes and the instant potions exist only in the later item data
-the variant world imports: a v1.150 world with the switch on stops at
+The sealed runes leave the mall too, but no shop sells them (owner
+2026-12-25): they are exchanged for runes that work on job equipment,
+which the port does not have, so a buyer paid for nothing.
+
+The instant potions exist only in the later item data the variant world
+imports: a v1.150 world with the switch on stops at
 boot naming the first missing item, as any unknown extra good does.
 
 ===========================================================================
@@ -68,8 +71,8 @@ type goldSinkGood struct {
 }
 
 // goldSinkStones are the Immortal and Astral stones of degrees 1-8 (the
-// spec's hours: 0.05 to 0.5 for Immortal, twice that for Astral) and the
-// sealed runes at 0.1 hours, in the stone tab's order.
+// spec's hours: 0.05 to 0.5 for Immortal, twice that for Astral), in the
+// stone tab's order.
 var goldSinkStones = []goldSinkGood{
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01", 50},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_02", 80},
@@ -87,8 +90,6 @@ var goldSinkStones = []goldSinkGood{
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_06", 600},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_07", 800},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_08", 1000},
-	{"ITEM_MALL_TRADE_MAGICRUNE_SEAL", 100},
-	{"ITEM_MALL_TRADE_STRENTHRUNE_SEAL", 100},
 }
 
 // goldSinkPotions are the instant potions: +1000 at 0.05 hours, +2000 at
@@ -167,8 +168,8 @@ func goldSinkDearest() uint64 {
 ================
 allGoldSinks
 
-Every good the hour prices: the stones and runes, the instant potions,
-the Lucky Powders.
+Every good the hour prices: the stones, the instant potions, the
+resurrection scrolls, the Lucky Powders.
 ================
 */
 func allGoldSinks() []goldSinkGood {
@@ -192,7 +193,7 @@ func goldSinkPrice(hour, milliHours uint64) uint64 {
 ================
 goldSinkGoods
 
-The goods at an hour's gold: the stones and runes on stoneTab, then the
+The goods at an hour's gold: the stones on stoneTab, then the
 instant potions at every herbalist. Nil while the switch is off.
 ================
 */

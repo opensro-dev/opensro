@@ -168,7 +168,7 @@ TestTownXLPotionsShelveOnEveryNonHotanTab
 
 With the switch on, every herbalist tab that natively lacks X-Large
 stocks the pair; Hotan's tab keeps its native pair alone (no duplicate
-extra-goods slots past its authored twelve).
+extra-goods slots, regardless of other cures on the same tab).
 ================
 */
 func TestTownXLPotionsShelveOnEveryNonHotanTab(t *testing.T) {
@@ -185,40 +185,39 @@ func TestTownXLPotionsShelveOnEveryNonHotanTab(t *testing.T) {
 	if err := d.rt.ConfigureCommerce(gamedatatest.TextdataDir(t), xlGoods); err != nil {
 		t.Fatal(err)
 	}
-	var withSmallAndXL, withMediumNoXL, withNativeXLOnly int
-	for _, offers := range d.rt.Commerce.Tabs {
-		codes := map[string]bool{}
-		for _, offer := range offers {
+	// A later town can have the same inventory as Hotan. Address the
+	// five shops by their authored tab names and check each XL slot once.
+	for _, tab := range []string{"STORE_CH_POTION_TAB1", "STORE_EU_POTION_TAB1", "STORE_WC_POTION_TAB1", "STORE_CA_POTION_TAB1", "STORE_KT_POTION_TAB1"} {
+		counts := map[string]int{}
+		for _, offer := range d.rt.Commerce.TabOffers(tab) {
 			if offer.Ref != nil {
-				codes[offer.Ref.Codename] = true
+				counts[offer.Ref.Codename]++
 			}
 		}
-		has01 := codes["ITEM_ETC_HP_POTION_01"]
-		has02 := codes["ITEM_ETC_HP_POTION_02"]
-		has03 := codes["ITEM_ETC_HP_POTION_03"]
-		has05 := codes["ITEM_ETC_HP_POTION_05"]
-		hasMP05 := codes["ITEM_ETC_MP_POTION_05"]
-		switch {
-		case has01 && has05 && hasMP05:
-			withSmallAndXL++
-		case has02 && has03 && has05 && hasMP05 && !has01:
-			// Donwhang / Samarkand: medium pair plus XL.
-			withMediumNoXL++
-		case has03 && has05 && hasMP05 && !has01 && !has02:
-			// Hotan: native large ladder including XL, no 01/02.
-			withNativeXLOnly++
-			if len(offers) != 12 {
-				t.Fatalf("Hotan potion tab = %d offers; want the authored twelve (no duplicate XL)", len(offers))
+		for _, code := range []string{"ITEM_ETC_HP_POTION_05", "ITEM_ETC_MP_POTION_05"} {
+			if counts[code] != 1 {
+				t.Errorf("%s lists %s %d times, want one", tab, code, counts[code])
 			}
 		}
-	}
-	if withSmallAndXL != 2 {
-		t.Fatalf("starting-town tabs with XL = %d; want Jangan and Constantinople", withSmallAndXL)
-	}
-	if withMediumNoXL != 2 {
-		t.Fatalf("mid-town tabs with XL = %d; want Donwhang and Samarkand", withMediumNoXL)
-	}
-	if withNativeXLOnly != 1 {
-		t.Fatalf("Hotan-shaped tabs = %d; want one", withNativeXLOnly)
+		small, medium := counts["ITEM_ETC_HP_POTION_01"] > 0, counts["ITEM_ETC_HP_POTION_02"] > 0
+		switch tab {
+		case "STORE_CH_POTION_TAB1", "STORE_EU_POTION_TAB1":
+			if !small {
+				t.Errorf("%s lost small HP", tab)
+			}
+		case "STORE_WC_POTION_TAB1", "STORE_CA_POTION_TAB1":
+			if small || !medium || counts["ITEM_ETC_HP_POTION_03"] != 1 {
+				t.Errorf("%s has the wrong starting tiers", tab)
+			}
+		case "STORE_KT_POTION_TAB1":
+			if small || medium {
+				t.Error("unexpected small or medium HP at Hotan")
+			}
+			for _, code := range []string{"ITEM_ETC_HP_POTION_03", "ITEM_ETC_HP_POTION_04", "ITEM_ETC_MP_POTION_03", "ITEM_ETC_MP_POTION_04"} {
+				if counts[code] != 1 {
+					t.Errorf("Hotan lists %s %d times", code, counts[code])
+				}
+			}
+		}
 	}
 }

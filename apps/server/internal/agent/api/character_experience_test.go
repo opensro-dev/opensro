@@ -8,9 +8,10 @@ import (
 func TestRosterUsesProjectedExperienceRatherThanPersistedPercentage(t *testing.T) {
 	stale, current := 99.0, 8.51063829787234
 	c := &domain.Character{ExperiencePercent: &stale}
-	api := &API{characterPresentation: func(c *domain.Character) CharacterPresentation {
+	api, _ := newTestAPI(t)
+	api.characterPresentation = func(c *domain.Character) CharacterPresentation {
 		return CharacterPresentation{ExperiencePercent: &current}
-	}}
+	}
 	if got := api.createdCharacterJSON(c)["experiencePercent"]; got != current {
 		t.Fatalf("roster XP = %v, want %v", got, current)
 	}

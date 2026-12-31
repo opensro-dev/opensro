@@ -46,8 +46,14 @@ u32, book u8, stacks u8, speed percent x10 u16. The live publish
 ================
 */
 func tailwindFrame(gid uint32, row tailwindCharge) wire.Frame {
+	// Older tabs require zero speed at zero stacks. The normal movement
+	// update carries the base speed and the book identifies the active buff.
+	speed := row.speedPercent()
+	if row.stacks == 0 {
+		speed = 0
+	}
 	return wire.Frame{Opcode: tailwindOpcode, Payload: wire.NewWriter(8).U32(gid).U8(row.book).U8(row.stacks).
-		U16(uint16(row.percent * float64(row.stacks) * 10)).Payload()}
+		U16(uint16(speed * 10)).Payload()}
 }
 
 /*

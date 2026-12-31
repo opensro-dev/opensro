@@ -33,6 +33,16 @@ REGISTRY = '''var Registry = []Setting{
 }
 '''
 # Rows of the shipped build-settings.json the cases lean on.
+FIELD = "SRO_CAP110_MONSTERS"
+CITY = "SRO_ALEXANDRIA"
+TEMPLE = "SRO_CAP110_TEMPLE"
+ARABIA = "SRO_ARABIA"
+ARABIA_START = 121
+CONTENT_DEPENDENCIES = {
+	FIELD: CITY, TEMPLE: FIELD, "SRO_PHARAOH_TOMB": FIELD, "SRO_CAP110_QINSHI": FIELD,
+	"SRO_ALEXANDRIA_EXTRA_NESTS": FIELD, "SRO_FORGOTTEN_WORLD_ENTRY": TEMPLE,
+	"SRO_JUPITER_TEMPLE": "SRO_JUPITER",
+}
 BUILD_SWITCH_ON = "SRO_PETS"
 BUILD_SWITCH_OFF = "SRO_HD_TEXTURES"
 SOURCE = "SRO_V1696_ROOT"
@@ -54,6 +64,32 @@ def server(base, profile):
 	(base / build_env.SHARD_REGISTRY).parent.mkdir(parents=True)
 	(base / build_env.SHARD_REGISTRY).write_text(REGISTRY, encoding="utf-8")
 	return base
+
+
+class ContentRules(unittest.TestCase):
+	# ================
+	# Check the build JSON against the pairings enforced before #5013.
+	# ================
+	def test_export_and_refusals(self):
+		rules = json.loads(json.dumps(build_env.resolve({})))["content"]
+		self.assertEqual(rules[ARABIA], {"minLevel": ARABIA_START})
+		build_env.require_content(ARABIA, {})
+		for child, parent in CONTENT_DEPENDENCIES.items():
+			self.assertEqual(rules[child], {"requires": parent})
+			self.assertRaisesRegex(ValueError, child + " requires " + parent,
+				build_env.require_content, child, {parent: "off"})
+			build_env.require_content(child, {parent: " On "})
+
+	# ================
+	# A cached import still needs to hear the switch it was built against.
+	# ================
+	def test_record_parent_read(self):
+		build_env.start_hearing()
+		try:
+			build_env.require_content(TEMPLE, {FIELD: "true"})
+		finally:
+			reads = build_env.stop_hearing()
+		self.assertIn(f"{build_env.SETTING_READ} {FIELD}", reads)
 
 
 class Words(unittest.TestCase):

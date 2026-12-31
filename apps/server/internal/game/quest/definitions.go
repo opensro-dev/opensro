@@ -59,6 +59,21 @@ const (
 	// Appended, never inserted: these values are persisted in quest records
 	// and authored in JSON specs.
 	ObjectiveCollectionTheme
+	// ObjectiveJobWar is done when the character took part in a Job War
+	// run on the daily's day (jobwar_objective.go). Port-only, custom: only
+	// the daily-quest table authors it.
+	ObjectiveJobWar
+	// ObjectivePvpMatch counts the PvP Queue matches the character fought
+	// to their verdict after the acceptance, up to KillCount
+	// (pvp_objective.go). Port-only, custom: only the daily-quest table
+	// authors it.
+	ObjectivePvpMatch
+	// ObjectivePlayerKill counts a player's kills of character players that
+	// match PlayerKill's job, level and region rule, up to KillCount
+	// (player_kill_objective.go). Port-only, later-native (#5994): only the
+	// Anubis "Bloody Fatal Combat" temple quests author it, under
+	// SRO_PHARAOH_TEMPLE.
+	ObjectivePlayerKill
 )
 
 /*
@@ -142,6 +157,9 @@ Authored mechanics keyed by codename. Definition resolves media-owned fields.
 ================
 */
 type QuestSpec struct {
+	// MissionSymbol is the single mission's caption where the quest's script
+	// names another line than its questcontentsdata row; empty takes the row's.
+	MissionSymbol string
 	// TimeLimitSeconds is the quest's time limit in the questdata's own
 	// unit, seconds (#5740): the timed class's limit goes into the
 	// record's counter unchanged, so QNO_WC_SMITH_1 and
@@ -166,6 +184,8 @@ type QuestSpec struct {
 	// MaxCompletions is per real calendar day, reset at the first offer
 	// on a new day (daily.go). Without it the limit is for good.
 	DailyReset bool
+	// Road identifies a finite, fixed-price Hotan contract.
+	Road bool
 	// MinLevel is the lowest level that may take the quest (condition
 	// table 0xC2 +0x4 under flag 1, the server's quest prerequisite check).
 	// Zero means the questdata level, which otherwise only picks the marker.
@@ -266,6 +286,16 @@ type QuestSpec struct {
 	KillMonsterCodenames []string
 	KillRanks            []uint8
 	KillCount            uint32
+	// RequiresMonster names a kind only some builds import. The quest joins
+	// the definitions only where that kind's row is shipped. Empty: no such
+	// condition.
+	RequiresMonster string
+	// InBaghdadDungeon marks a quest whose monsters stand only in the
+	// Baghdad dungeon and its lair: it is offered while that is open.
+	InBaghdadDungeon bool
+	// PlayerKill is the ObjectivePlayerKill target rule: the victim's worn
+	// job suit, minimum level and region set. Nil on every other objective.
+	PlayerKill *PlayerKillRule
 	// RewardExp/RewardGold follow the v1.150 advertised reward strings.
 	// Unlabeled SQL word order is not evidence of EXP vs gold semantics.
 	RewardExp      int64
@@ -276,6 +306,14 @@ type QuestSpec struct {
 	// RewardSkillExp: skill EXP feeds progression's conversion quotient,
 	// this names the points themselves.
 	RewardSkillPoints int64
+	// RewardJobExp is the ceiling of the job experience paid into the
+	// character's current job: RewardJobExpPercent of the current grade's
+	// requirement (ApplyJobExperience, progression.QuestJobExp). A
+	// character holding no hunter or thief job is answered with
+	// JobRequiredSymbol and keeps the quest. Port-only, custom: only the
+	// daily-quest table sets them.
+	RewardJobExp        int64
+	RewardJobExpPercent int64
 	// RewardHonor is the Activity Honor the turn-in pays through the honor
 	// engine (honor_reward.go), keyed by quest and real day so a repeated
 	// delivery pays once. RewardHonorUnranked keeps it out of the weekly
@@ -284,6 +322,16 @@ type QuestSpec struct {
 	RewardHonor         int64
 	RewardHonorUnranked bool
 	RewardHonorUncapped bool
+	// RewardAP is the Egypt temple area points one completion pays
+	// (_RefQuestReward.AP, a signed dword; zero pays none). RewardAPType
+	// names the association, TEMPLE_ANUBIS or TEMPLE_HAROERIS, as the
+	// reward row's APType; the native reward loader admits no other name.
+	// The points go to the completing character's union (job 1/3
+	// Trader/Hunter, 2 Robber; any other job pays no union), as the v1.188
+	// reward step sends 0x74DB (reputation.go). Port-only, not native: the
+	// v1.150 reward table has no AP rows; it ships under SRO_PHARAOH_TEMPLE.
+	RewardAP     int32
+	RewardAPType string
 	// RewardHwanLevel is the Blue Berserk level the completion raises the
 	// character to (_RefQuestReward.Hwan; the Lua LuaSetHwanLevel call). Zero
 	// grants none. The character's level is the highest of its completed
@@ -313,6 +361,9 @@ type QuestSpec struct {
 	// answered with TurnInGoldShortSymbol and keeps the quest.
 	TurnInGold            int64
 	TurnInGoldShortSymbol string
+	// JobRequiredSymbol answers a RewardJobExp turn-in by a character
+	// holding no hunter or thief job.
+	JobRequiredSymbol string
 	// NPC/session fields are codename/symbol keyed because their numeric IDs
 	// are version-local. They are curated only where shipped dialogue text
 	// and the v1.188 mechanism establish a complete interaction segment.
@@ -547,7 +598,8 @@ type Definition struct {
 	// RefID/Level resolve from the shipped questdata row (grade A).
 	RefID uint32
 	Level uint8
-	// ContentsSymbol is the first shipped SN_CON_* symbol (grade A) -
+	// ContentsSymbol is the first shipped SN_CON_* symbol (grade A), or the
+	// script's own line (QuestSpec.MissionSymbol) -
 	// the wire SQuestContents description the client resolves through
 	// its textquest slice and %d-formats with the objective values.
 	ContentsSymbol string
@@ -658,7 +710,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 	if err != nil {
 		return nil, err
 	}
-	for _, spec := range specs {
+	for _, spec := range openQuestSpecs(specs, items) {
 		if spec.DayOrNight > 2 || spec.PeriodStartLimit > 0 && spec.DayOrNight == 0 || spec.DayOrNight > 0 && len(spec.Stages) > 0 {
 			return nil, fmt.Errorf("quest %s has unsupported calendar conditions", spec.Codename)
 		}
@@ -670,7 +722,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		// A new enum value needs an objective owner and lifecycle acceptance;
 		// it must never inherit the no-counter talk fallback by accident.
-		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme {
+		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme && spec.Objective != ObjectiveJobWar && spec.Objective != ObjectivePvpMatch && spec.Objective != ObjectivePlayerKill {
 			return nil, fmt.Errorf("quest %s unsupported objective kind %d", spec.Codename, spec.Objective)
 		}
 		row, ok := catalog.QuestByCodename(spec.Codename)
@@ -684,11 +736,18 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		if len(contents.ContentsSymbols) == 0 {
 			return nil, fmt.Errorf("quest definitions: codename %s ships no SN_CON_* contents symbol - the wire contents node would be invented", spec.Codename)
 		}
+		caption := contents.ContentsSymbols[0]
+		if spec.MissionSymbol != "" {
+			if !catalog.ContentsTextShipped(spec.MissionSymbol) {
+				return nil, fmt.Errorf("quest %s mission caption %s has no shipped text", spec.Codename, spec.MissionSymbol)
+			}
+			caption = spec.MissionSymbol
+		}
 		def := &Definition{
 			QuestSpec:      spec,
 			RefID:          row.ID,
 			Level:          row.Level,
-			ContentsSymbol: contents.ContentsSymbols[0],
+			ContentsSymbol: caption,
 			GiveupWarnByte: contents.GiveupWarnByte,
 			CountryByte:    contents.CountryByte,
 			NextQuests:     contents.NextQuests,
@@ -698,6 +757,9 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 			return nil, fmt.Errorf("quest %s negative reward", spec.Codename)
 		}
 		if err := validateHonorReward(spec); err != nil {
+			return nil, err
+		}
+		if err := validateTempleAPReward(spec); err != nil {
 			return nil, err
 		}
 		if spec.RewardHwanLevel > domain.HwanLevelMax {
@@ -762,6 +824,9 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		if spec.Objective == ObjectiveKill && (spec.KillCount == 0 || len(spec.KillMonsterCodenames) == 0) {
 			return nil, fmt.Errorf("quest definitions: %s has no kill target/count", spec.Codename)
+		}
+		if err := validatePlayerKillRule(spec); err != nil {
+			return nil, err
 		}
 		if err := validateMonsterDrop(spec); err != nil {
 			return nil, err

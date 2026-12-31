@@ -59,6 +59,8 @@ type Runtime struct {
 	RewardRoom func(*enterworld.Character, []inventory.ItemAmount, []inventory.ItemAmount) bool
 	deps       Dependencies
 	Defs       *Definitions
+	// ApplyRoadExperience grants a fixed contract inside the same transaction.
+	ApplyRoadExperience func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool)
 	// ApplyExperience is the progression updater used inside the
 	// quest-reward authority transaction. It opens no door itself, allowing
 	// quest completion, gold, and experience to commit atomically.
@@ -67,9 +69,22 @@ type Runtime struct {
 	// definition's direct skill-point reward inside the same
 	// transaction (the Forgotten World RS quests).
 	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
+	// ApplyJobExperience is the progression updater that pays a
+	// definition's job EXP (percent of the grade's requirement, at most
+	// ceiling: RewardJobExpPercent, RewardJobExp) into the current job
+	// inside the same transaction; it opens no door. Nil refuses such a
+	// turn-in rather than drop the reward. Port-only, custom.
+	ApplyJobExperience func(character *enterworld.Character, percent, ceiling int64) ([]wire.Frame, bool)
 	// HonorAwards pays a quest's Activity Honor (honor_reward.go); nil is
 	// Activity Honor off. Port-only, custom (#6167).
 	HonorAwards HonorAwarder
+	// AwardTempleAP pays a quest reward's temple area points
+	// (temple_ap_reward.go): job is the dressed job byte read under the
+	// character door, apType the reward row's association string and
+	// points its AP dword. The composition root binds the division and
+	// the action lane owns the book; nil is SRO_PHARAOH_TEMPLE off or a
+	// detached test, and the native reward stands without points.
+	AwardTempleAP func(job uint8, apType string, points int32) error
 	// instanceHandlers is the instanced-world handler registry
 	// (instance_handlers.go), keyed by instance definition.
 	instanceHandlers instanceHandlerTable
@@ -259,7 +274,7 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		Description: def.ContentsSymbol,
 	}
 	switch def.Objective {
-	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme:
+	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme, ObjectiveJobWar, ObjectivePvpMatch, ObjectivePlayerKill:
 		// A kill counter and a Collection Book theme's registered count
 		// stop at the objective; a collect count is the raw balance
 		// (heldCollectCount).
@@ -369,12 +384,16 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 		return deliveryMet(c, def)
 	case ObjectiveCollect:
 		return heldCollectCount(c, def) >= def.CollectCount
-	case ObjectiveKill:
+	case ObjectiveKill, ObjectivePvpMatch, ObjectivePlayerKill:
 		return recordProgress(record) >= def.KillCount
 	case ObjectiveCollectionTheme:
 		// The native talisman mission's check: registered count ==
 		// CompleteNum (CMissionTalismanCollection::Check).
 		return collectionThemeAccomplished(c, def)
+	case ObjectiveJobWar:
+		// The progress the acceptance and JobWarUpdater set: a daily once
+		// done stays done until it is turned in.
+		return recordProgress(record) >= jobWarObjectiveCount
 	default:
 		return false
 	}
@@ -575,6 +594,10 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 			// so a theme finished before the acceptance stands complete at
 			// once (the theme-reward quest finding, claim 3.4).
 			progress = collectionThemeRegistered(character, def)
+		case ObjectiveJobWar:
+			// A run taken part in before the acceptance counts: the
+			// daily is the participation, not what follows the talk.
+			progress = rt.jobWarProgress(character)
 		}
 		record = BuildActiveQuestRecord(def, progress)
 		if def.Codename == easteu21QuestCodename {
@@ -641,6 +664,9 @@ type NpcOption struct {
 	// AdvanceNpcQuest (the server Rahid 4 dialogue talk's pending bit).
 	SideTalk bool
 	Complete bool
+	// Reward rows speak PromptSymbol and lead to the quest's reward window,
+	// where a selection quest is claimed.
+	Reward bool
 	// AcceptRowSymbol, on an offer, is its one reply row, which accepts
 	// (QuestSpec.OfferAcceptRowSymbol).
 	AcceptRowSymbol string
@@ -660,6 +686,9 @@ completion row whatever the room.
 ================
 */
 func (rt *Runtime) completionOption(character *enterworld.Character, done NpcOption, def *Definition, record enterworld.ActiveQuestRecord) NpcOption {
+	if !holdsRewardJob(character, def) {
+		return NpcOption{Codename: done.Codename, TitleSymbol: done.TitleSymbol, PromptSymbol: def.JobRequiredSymbol, Informational: true}
+	}
 	full := rewardFullDefinition(def)
 	if full.InventoryFullSymbol == "" || rt.rewardFitsAfterHandIn(character, def, record) {
 		return done
@@ -758,14 +787,12 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 			}
 		}
 		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) && rt.baekryoung4EscortReady(character, def) && rt.baekryoung14TalkReady(character, def) && rt.baekryoung15TalkReady(character, def) && rt.baekryoung16TalkReady(character, def) {
-			if len(def.RewardChoices) > 0 {
-				// A selection quest claims in the reward window, never
-				// at the NPC (the later client's CIFQuestReward).
-				continue
-			}
+			// A selection quest claims in the reward window, never at the
+			// NPC (the later client's CIFQuestReward): its row leads there.
+			choice := len(def.RewardChoices) > 0
 			done := NpcOption{
 				Codename: def.Codename, TitleSymbol: def.TitleSymbol,
-				PromptSymbol: def.CompletePromptSymbol, Pages: def.TalkPages, Complete: true,
+				PromptSymbol: def.CompletePromptSymbol, Pages: def.TalkPages, Complete: !choice, Reward: choice,
 			}
 			completes = append(completes, rt.completionOption(character, done, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)]))
 			continue
@@ -810,6 +837,11 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				Pages: def.OfferPages, Branches: offerBranchRows(def), AcceptRowSymbol: row,
 			})
 		}
+		// Supplies belong to the giver. The Niya hunter and the turn-in NPC differ.
+		if supply, available := rt.captureSupplyOption(character, def, npcCodename); available {
+			completes = append(completes, supply)
+			continue
+		}
 		if active && questNpcMatches(def, def.EndNpcCodename, npcCodename) && def.NotAchievedSymbol != "" {
 			if travel, offered := rt.rahid6TravelOption(character, def, npcCodename); offered {
 				completes = append(completes, travel)
@@ -851,10 +883,6 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				completes = append(completes, entry)
 				continue
 			}
-			if supply, available := rt.captureSupplyOption(character, def, npcCodename); available {
-				completes = append(completes, supply)
-				continue
-			}
 			prompt := notAchievedSymbol(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])
 			completes = append(completes, NpcOption{Codename: def.Codename, TitleSymbol: def.TitleSymbol, PromptSymbol: prompt, Informational: true})
 		}
@@ -868,11 +896,6 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 		if travel, offered := rt.baekryoung15TravelOption(character, def, npcCodename); offered {
 			completes = append(completes, travel)
 			continue
-		}
-		if !active {
-			if supply, available := rt.captureSupplyOption(character, def, npcCodename); available {
-				completes = append(completes, supply)
-			}
 		}
 	}
 	return append(completes, offers...)
@@ -1103,12 +1126,15 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 		return OpResult{}, err
 	}
 	var honorDay uint32
+	var templeJob uint8
+	var templeAwarded bool
 	var refusal error
 	var goldFrame *wire.Frame
 	var capacityFrame *wire.Frame
 	var hwanFrames []wire.Frame
 	var experienceFrames []wire.Frame
 	var skillPointFrames []wire.Frame
+	var jobExpFrames []wire.Frame
 	var inventoryFrames []wire.Frame
 	var objectiveFrames []wire.Frame
 	var advanced *enterworld.ActiveQuestRecord
@@ -1162,6 +1188,13 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			}
 			return false
 		}
+		if !force && !holdsRewardJob(character, def) {
+			refusal = &dialogueRefusal{
+				fmt.Errorf("quest reward: %s pays job EXP and the character holds no hunter or thief job", def.Codename),
+				def.JobRequiredSymbol,
+			}
+			return false
+		}
 		if (len(root.Stages) == 0 || int(def.stageIndex)+1 == len(root.Stages)) && !questCompleted(character, refID) && len(character.CompletedQuestIds) >= maxQuestWireRecords {
 			refusal = fmt.Errorf("quest reward: completed quest wire capacity reached")
 			return false
@@ -1185,7 +1218,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 		}
 		if def.RewardExp > 0 || def.RewardSkillExp > 0 {
 			var applied bool
-			experienceFrames, applied = rt.ApplyExperience(character, def.RewardExp, def.RewardSkillExp, 0)
+			experienceFrames, applied = rt.payQuestExperience(character, def)
 			// At the level cap the grant clamps to nothing. An ordinary
 			// turn-in refuses rather than lose the reward; /COMPQ is a GM
 			// test tool and completes for the gold and items it can pay.
@@ -1212,6 +1245,14 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			if !applied {
 				skillPointFrames = nil
 			}
+		}
+		// The last step that may refuse: nothing after it can, so its
+		// own refusal only has the job record to put back.
+		var jobExpRefused error
+		jobExpFrames, jobExpRefused = rt.payJobExperience(character, def, force)
+		if jobExpRefused != nil {
+			refusal = jobExpRefused
+			return false
 		}
 		if inventoryRows != nil {
 			character.MissionInventory = inventoryRows
@@ -1254,6 +1295,12 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			}
 		}
 		objectiveFrames, _ = rt.applyInventoryChange(character)
+		// The dressed job is read under the character door; the AP save
+		// runs after the commit, like the Activity Honor.
+		if def.RewardAP > 0 {
+			templeJob = enterworld.DressedJob(character)
+			templeAwarded = true
+		}
 		if rewardGold > 0 || turnInGold > 0 {
 			// The fee leaves after the reward is paid (as the server's
 			// EXINVENTORY_3 talk does), checked above.
@@ -1289,6 +1336,9 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	if advanced == nil {
 		rt.payQuestHonor(character, def, honorDay)
 	}
+	if templeAwarded {
+		rt.payTempleAP(character, def, templeJob)
+	}
 
 	frames := []wire.Frame{
 		{Opcode: OpQuestUpdate, Payload: EncodeQuestUpdateComplete(refID)},
@@ -1311,6 +1361,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	frames = append(frames, objectiveFrames...)
 	frames = append(frames, experienceFrames...)
 	frames = append(frames, skillPointFrames...)
+	frames = append(frames, jobExpFrames...)
 	frames = append(frames, hwanFrames...)
 	// The server's POTION_3 end talk sends its notice before it completes
 	// and pays the quest.

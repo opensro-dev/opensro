@@ -74,6 +74,12 @@ const ChristmasDecorationEventGroup uint32 = 7
 // world layer ever answers to it.
 const ChristmasTownCarolsEventGroup uint32 = 2006
 
+// GMWeatherEventGroup is port-only, not native: turned on right before a
+// 0x3BDE, it says a GM's /WEATHER set that weather, which the browser
+// client then draws over the event snow of group 1 (event-environment.ts).
+// No event runs it, and no entry lists it.
+const GMWeatherEventGroup uint32 = 2007
+
 // eventGroupStateOpcode is the event-group change (client 761430):
 // u32 group id, u8 state (1 on, 0 off).
 const eventGroupStateOpcode uint16 = 0x3347

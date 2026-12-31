@@ -137,6 +137,40 @@ func TestAlchemyNoAssimilationJobVariable(t *testing.T) {
 
 /*
 ================
+TestAlchemyStoneCheckFirstJobVariable
+
+Unset deploys the native order (off); "on" passes through.
+================
+*/
+func TestAlchemyStoneCheckFirstJobVariable(t *testing.T) {
+	for env, want := range map[string]string{"": "off", "off": "off", "on": "on"} {
+		t.Setenv("SRO_ALCHEMY_STONE_CHECK_FIRST", env)
+		variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
+		if jobSetting(variables, "alchemy_stone_check_first") != want {
+			t.Fatalf("env %q: alchemy_stone_check_first %v, want %s", env, jobSetting(variables, "alchemy_stone_check_first"), want)
+		}
+	}
+}
+
+/*
+================
+TestReverseReturnLimitsJobVariable
+
+Unset deploys the native rule (off); "on" passes through.
+================
+*/
+func TestReverseReturnLimitsJobVariable(t *testing.T) {
+	for env, want := range map[string]string{"": "off", "off": "off", "on": "on"} {
+		t.Setenv("SRO_REVERSE_RETURN_LIMITS", env)
+		variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
+		if got := jobSetting(variables, "reverse_return_limits"); got != want {
+			t.Fatalf("env %q: reverse_return_limits %v, want %s", env, got, want)
+		}
+	}
+}
+
+/*
+================
 TestCaravanBanditCapJobVariable
 
 caravan_bandit_cap defaults to 8 (owner, 2026-10-14; 16 before); "off"
@@ -240,6 +274,24 @@ func TestJobGoodsTeleportJobVariable(t *testing.T) {
 		variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
 		if jobSetting(variables, "job_goods_teleport") != want {
 			t.Fatalf("env %q: job_goods_teleport %v, want %s", env, jobSetting(variables, "job_goods_teleport"), want)
+		}
+	}
+}
+
+/*
+================
+TestReversePartyJobVariable
+
+The map switch must never grant party movement on its own.
+================
+*/
+func TestReversePartyJobVariable(t *testing.T) {
+	t.Setenv("SRO_REVERSE_RETURN_MAP", "on")
+	for env, want := range map[string]string{"": "off", "on": "on", "off": "off"} {
+		t.Setenv("SRO_REVERSE_RETURN_PARTY", env)
+		variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
+		if got := jobSetting(variables, "reverse_return_party"); got != want {
+			t.Fatalf("env %q: reverse_return_party %v, want %s", env, got, want)
 		}
 	}
 }

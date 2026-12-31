@@ -31,8 +31,10 @@ type InventoryRow struct {
 	// sale-admission identity.
 	TradeOwner string        `json:"tradeOwner,omitempty"`
 	Summon     *CharacterCOS `json:"summon,omitempty"`
-	// Portable persistence for an already supplied native +20/+24 identity.
-	// This is not a serial allocator or a native SQL column declaration.
+	// Portable persistence for an already supplied native +20/+24 identity,
+	// or the Server Mission item identity (F10, store/itemrecords.go). It is
+	// written as a JSON string: identities pass 2^53, which no JavaScript
+	// number or float64 holds exactly.
 	RecordID     uint64 `json:"recordId,omitempty,string"`
 	Slot         int64  `json:"slot"`
 	RefObjID     uint32 `json:"refObjId"`
@@ -58,6 +60,8 @@ type InventoryRow struct {
 	// bump). Persisted as JSON numbers: real option magnitudes are u32, so
 	// every encoded value stays far below the 2^53 float boundary.
 	MagicOptions []uint64 `json:"magicOptions,omitempty"`
+	// Sockets are the item's made sockets and their stones (item_sockets.go).
+	Sockets ItemSockets `json:"sockets,omitzero"`
 	// Data is the item record's data word (+0x38), whose meaning the
 	// item's type gives: a monster capsule's is the monster the mask turns
 	// its user into; a Devil's Spirit's (3/1/14, port-only behind
@@ -90,10 +94,18 @@ type InventoryRow struct {
 	// holds it (port-only, custom; the wave 1 Earn, Don't Buy rework):
 	// an Honor Shop item, an activity reward, a prize drawn with a bound
 	// card. It refuses every door an item can leave its character by -
-	// trade, stall, market, pet load, guild and account storage, NPC
+	// trade, stall, market, pet load, guild storage, paid NPC
 	// sale, alchemy dissolve and every ground drop, a death drop
-	// included. Absent on every native row and every row saved before.
+	// included. Personal storage retains the character lock unless the
+	// checkout granted account access.
 	CharacterBound bool `json:"characterBound,omitempty"`
+	// RewardSale is one gold-market transfer on a verified reward grant.
+	// Older rows have no transferable provenance. Sale consumes it atomically.
+	RewardSale bool `json:"rewardSale,omitempty"`
+	// Port-only, custom. A paid supply checkout or settled market purchase can relax this mark
+	// within the buyer's account. A warehouse lock never travels in the bag.
+	AccountSupply  bool   `json:"accountSupply,omitempty"`
+	WarehouseOwner string `json:"warehouseOwner,omitempty"`
 	// RentExpiresUnix is a rental's deletion time in unix seconds
 	// (native _RentItemInfo: a rented item's PeriodEndTime, filled from
 	// its scrap's refrentitem term at delivery, #4240). The world-entry
@@ -297,6 +309,7 @@ type Character struct {
 	// votes measure a master's and a voter's absence from it).
 	LastSeenUnixMs  int64             `json:"lastSeenUnixMs,omitempty"`
 	Aggressions     map[uint32]uint32 `json:"-"`
+	WatchingDuel    uint32            `json:"-"`
 	EventMembership *EventMembership  `json:"-"`
 	BerserkUntilMs  int64             `json:"-"`
 	// BattleUntilMs ends the battle state (the player object's state+0xD,
@@ -443,6 +456,31 @@ type Character struct {
 	// 70); character_achievement.go owns the achievement state. Behind
 	// a pointer so the record shell grows one word.
 	Achievements *AchievementState `json:"achievements,omitempty"`
+	// So-ok counts only gifts actually delivered in this winter window.
+	WinterHonorStart int64  `json:"winterHonorStart,omitempty"`
+	WinterHonorGifts uint64 `json:"winterHonorGifts,omitempty"`
+	// TradeDelivery is the trade run the Trade Festival mission follows
+	// (port-only, custom, SRO_SERVER_MISSIONS, schema 98);
+	// character_tradedelivery.go owns it. Nil until a goods load with the
+	// switch on; behind a pointer so the record shell grows one word.
+	TradeDelivery *TradeDeliveryRun `json:"tradeDelivery,omitempty"`
+	// HeldRewards are the match rewards that wait for bag room (port-only,
+	// custom, schema 105); character_heldreward.go owns them. Nil when none
+	// waits; behind a pointer so the record shell grows one word.
+	HeldRewards *HeldRewards `json:"heldRewards,omitempty"`
+	// DailyEarned counts the match rewards of the running honor day
+	// (port-only, custom, schema 106); character_dailyearned.go owns it. Nil
+	// until the first; behind a pointer so the record shell grows one word.
+	DailyEarned *DailyEarned `json:"dailyEarned,omitempty"`
+	// LearnedRecipes are the crafting recipes an NPC taught (port-only,
+	// later-native v1.696, schema 107); character_recipes.go owns them. Nil
+	// until the first; behind a pointer so the record shell grows one word.
+	LearnedRecipes *LearnedRecipes `json:"learnedRecipes,omitempty"`
+	// JobGear are the worn pieces of the hunters' and thieves' gear
+	// (port-only, later-native v1.696, schema 108); character_jobgear.go owns
+	// them. Behind a pointer so the record shell grows one word.
+	JobGear *JobGear `json:"jobGear,omitempty"`
+
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its
 	// kills read as "(hidden)" there and its profile answers 404.
@@ -936,6 +974,10 @@ Owned companion state; its inventory commits with the owning character.
 ================
 */
 type CharacterCOS struct {
+	// A replaced connection keeps the same actor. Hand the separated
+	// cart's field position to its next session without altering saves.
+	TransportStand *WorldSpawn    `json:"-"`
+	Fellow         *FellowLoadout `json:"fellow,omitzero"`
 	// Port-only Stormbrood actor: 1 egg, 2 unhealable clone.
 	BroodStage   uint8  `json:"-"`
 	BroodSource  uint32 `json:"-"`

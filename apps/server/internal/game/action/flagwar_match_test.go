@@ -89,7 +89,7 @@ The match rig over a chosen item and character reference source: the
 shipped-data test passes the real textdata so arena objects resolve.
 ================
 */
-func newFlagWarMatchRuntimeWithItems(t *testing.T, items enterworld.ItemRefSource, characters ...*enterworld.Character) *flagWarMatchRuntime {
+func newFlagWarMatchRuntimeWithItems(t testing.TB, items enterworld.ItemRefSource, characters ...*enterworld.Character) *flagWarMatchRuntime {
 	t.Helper()
 	deps := &enterworld.Deps{
 		Characters: enterworld.StaticCharacterSource{testDivision: characters},
@@ -117,7 +117,7 @@ flagWarStartMatch
 Registers the players in slice order and fires the start hook.
 ================
 */
-func (rig *flagWarMatchRuntime) startMatch(t *testing.T, players ...*enterworld.Character) *flagWarMatch {
+func (rig *flagWarMatchRuntime) startMatch(t testing.TB, players ...*enterworld.Character) *flagWarMatch {
 	t.Helper()
 	registrants := make([]FlagWarRegistrant, 0, len(players))
 	for index, c := range players {
@@ -194,6 +194,7 @@ func TestFlagWarMatchShortHouseCancels(t *testing.T) {
 	b := flagWarPlayer(12, "Bravo", 20)
 	c := flagWarPlayer(13, "Charly", 20)
 	rig := newFlagWarMatchRuntime(t, a, b, c)
+	rig.rt.FlagWar.MinPlayers = 4
 
 	registrants := []FlagWarRegistrant{
 		{Division: testDivision, CharacterID: a.ID, Name: a.Name, Gid: enterworld.ObjectIDForCharacter(a), Seq: 1},
@@ -233,6 +234,7 @@ func TestFlagWarMatchStartAdmitsOnlyTheEligible(t *testing.T) {
 	mounted.ActiveCOS = &enterworld.CharacterCOS{Summoned: true, Mounted: true}
 	delta := flagWarPlayer(14, "Delta", 20)
 	rig := newFlagWarMatchRuntime(t, alpha, dead, mounted, delta)
+	rig.rt.FlagWar = FlagWarSettings{StartMinutes: []int{20 * 60}, MinPlayers: 2}
 
 	players := []*enterworld.Character{alpha, dead, mounted, delta}
 	registrants := make([]FlagWarRegistrant, 0, len(players))
@@ -245,7 +247,10 @@ func TestFlagWarMatchStartAdmitsOnlyTheEligible(t *testing.T) {
 			Seq:         int64(index + 1),
 		})
 	}
-	rig.rt.startFlagWarMatch(registrants)
+	refusals := rig.rt.startFlagWarMatch(registrants)
+	if len(refusals) != 2 || refusals[0].OnlyCharacterID != dead.ID || refusals[1].OnlyCharacterID != mounted.ID {
+		t.Fatalf("entry refusals: %+v", refusals)
+	}
 
 	match := rig.rt.flagWarMatchFor(testDivision)
 	if match == nil {
@@ -286,22 +291,14 @@ TestFlagWarMatchTurnsAwayTheTailPastTheCap
 ================
 */
 func TestFlagWarMatchTurnsAwayTheTailPastTheCap(t *testing.T) {
-	players := []*enterworld.Character{
-		flagWarPlayer(11, "Alpha", 20), flagWarPlayer(12, "Bravo", 20),
-		flagWarPlayer(13, "Charly", 20), flagWarPlayer(14, "Delta", 20),
-	}
-	rig := newFlagWarMatchRuntime(t, players...)
+	players := make([]*enterworld.Character, 0, 17)
 	registrants := make([]FlagWarRegistrant, 0, 17)
 	for index := 0; index < 17; index++ {
-		id := int64(100 + index)
-		name := "Ghost"
-		if index < len(players) {
-			id, name = players[index].ID, players[index].Name
-		}
-		registrants = append(registrants, FlagWarRegistrant{
-			Division: testDivision, CharacterID: id, Name: name, Seq: int64(index + 1),
-		})
+		c := flagWarPlayer(int64(100+index), "Fighter"+string(rune('A'+index)), 20)
+		players = append(players, c)
+		registrants = append(registrants, FlagWarRegistrant{Division: testDivision, CharacterID: c.ID, Name: c.Name, Gid: enterworld.ObjectIDForCharacter(c), Seq: int64(index + 1)})
 	}
+	rig := newFlagWarMatchRuntime(t, players...)
 	out := rig.rt.startFlagWarMatch(registrants)
 	sawTurned := false
 	for _, batch := range out {
@@ -314,8 +311,8 @@ func TestFlagWarMatchTurnsAwayTheTailPastTheCap(t *testing.T) {
 		t.Fatalf("the 17th registrant was not turned away: %+v", out)
 	}
 	match := rig.rt.flagWarLive.byDivision[testDivision]
-	if match == nil || len(match.order) != 4 {
-		t.Fatalf("match seats %+v, want the four real players", match)
+	if match == nil || len(match.order) != flagWarPlayerCap {
+		t.Fatalf("match seats %+v, want the first sixteen players", match)
 	}
 }
 
@@ -389,12 +386,15 @@ func TestFlagWarMatchStartsFromTheScheduler(t *testing.T) {
 				announced[batch.OnlyCharacterID] = uint16(frame.Payload[1]) | uint16(frame.Payload[2])<<8
 			}
 			if frame.Opcode == wire.OpObjectListChunk {
+				t.Fatal("client discards an unbracketed list chunk")
+			}
+			if frame.Opcode == wire.OpSingleObjectSpawn {
 				rows++
 			}
 		}
 	}
-	if len(announced) != 4 || rows != 20 {
-		t.Fatalf("announce: teams %v rows %d, want 4 teams and 5 objects x 4 players", announced, rows)
+	if len(announced) != 4 || rows != 28 {
+		t.Fatalf("announce: teams %v rows %d, want 4 teams and 5 arena objects and 2 fallback keys x 4 players", announced, rows)
 	}
 	for index, c := range players {
 		if announced[c.ID] != uint16(wantTeams[index]) {
@@ -420,6 +420,11 @@ func TestFlagWarPoleCycleStealScoreAndWin(t *testing.T) {
 	rig := newFlagWarMatchRuntime(t, players...)
 	match := rig.startMatch(t, players...)
 	rig.clock.now = time.UnixMilli(match.startMs)
+	for i, player := range players {
+		if got := player.EventTeam(); got != uint8(i%2) {
+			t.Fatalf("%s entered with team %d, want %d", player.Name, got, i%2)
+		}
+	}
 	bravo, delta := players[1], players[3] // team 1
 	rig.rt.advanceFlagWarMatches(match.startMs + 1)
 
@@ -486,6 +491,9 @@ func TestFlagWarPoleCycleStealScoreAndWin(t *testing.T) {
 		t.Fatal("the match survived its close")
 	}
 	for _, c := range players {
+		if got := c.EventTeam(); got != 0xff {
+			t.Fatalf("%s kept team %d after the close", c.Name, got)
+		}
 		if got := domain.CharacterWorldInstance(c); got != domain.DefaultWorldInstance {
 			t.Fatalf("%s world %d after the close, want the default world", c.Name, got)
 		}
@@ -647,6 +655,9 @@ func TestFlagWarHostilityAndDeathKind(t *testing.T) {
 	if !rt.flagWarHostile(testDivision, players[0], players[1]) {
 		t.Fatal("opposing participants are not hostile")
 	}
+	if code := rt.playerAttackRefusal(testDivision, players[0], players[2], rig.clock.now.UnixMilli(), 0); code != 0x3006 {
+		t.Fatalf("forced attack on a teammate answered %#x", code)
+	}
 	if rt.flagWarHostile(testDivision, players[0], players[2]) {
 		t.Fatal("teammates are hostile")
 	}
@@ -676,10 +687,13 @@ func TestFlagWarKeyNpcRisesAndBanks(t *testing.T) {
 	}
 	rig := newFlagWarMatchRuntime(t, players...)
 	match := rig.startMatch(t, players...)
-	rig.rt.advanceFlagWarMatches(match.startMs + 1)
-
-	// Side 0's key carrier is gone from the monster state.
+	// One carrier disappeared, the other failed to spawn.
 	match.keyMonsterGid[0] = 424242
+	rig.rt.advanceFlagWarMatches(match.startMs + 1)
+	fallback := match.objects[flagWarObjectGID(flagWarSlotKey0+1)]
+	if fallback == nil || !fallback.live || fallback.spawn != flagWarMonsterAnchors[1] {
+		t.Fatal("no reachable key on the empty side")
+	}
 	rig.rt.advanceFlagWarMatches(match.startMs + 2000)
 	key := match.objects[flagWarObjectGID(flagWarSlotKey0)]
 	if key == nil || !key.live {
@@ -688,7 +702,7 @@ func TestFlagWarKeyNpcRisesAndBanks(t *testing.T) {
 	rig.movePlayer(players[0], key.spawn)
 	rig.pushed = map[string][]wire.Frame{}
 	rig.selectObject(t, players[0], key.gid)
-	if !match.keyTaken[0] || key.live {
+	if !match.keyTaken[0].Load() || key.live {
 		t.Fatal("the key click did not bank side 0's key")
 	}
 	noted := false
@@ -723,5 +737,66 @@ func TestFlagWarBracketFor(t *testing.T) {
 		if got := flagWarBracketFor(tc.levels); got != tc.want {
 			t.Fatalf("%s: bracket %d, want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+/*
+================
+TestFlagWarCloseRechecksBeforeTransferring
+
+Four registrations, one player mounts. No partial arena, silent
+refusal or false live listing. Each registrant gets one result.
+================
+*/
+func TestFlagWarCloseRechecksBeforeTransferring(t *testing.T) {
+	players := []*enterworld.Character{flagWarPlayer(11, "Alpha", 20), flagWarPlayer(12, "Bravo", 20), flagWarPlayer(13, "Charly", 20), flagWarPlayer(14, "Delta", 20)}
+	rig := newFlagWarMatchRuntime(t, players...)
+	rig.rt.FlagWar.MinPlayers = 4
+	for _, c := range players {
+		rig.rt.flagWarToggle(testDivision, c)
+	}
+	players[2].ActiveCOS = &enterworld.CharacterCOS{Summoned: true, Mounted: true}
+	start := flagWarStart()
+	out := rig.rt.flagWarStart(rig.rt.flagWarSettings(), start)
+	if len(out) != 4 || !rig.rt.FlagWarCancelled(start) || rig.rt.flagWarMatchFor(testDivision) != nil || len(rig.pushed) != 0 {
+		t.Fatalf("partial start: %+v", out)
+	}
+	seen := map[int64]bool{}
+	for _, batch := range out {
+		want := wire.FlagWarGameCancel
+		if batch.OnlyCharacterID == players[2].ID {
+			want = wire.FlagWarEnteredError
+		}
+		if seen[batch.OnlyCharacterID] || batch.OnlyCharacterID == 0 || len(batch.Frames) != 1 || string(batch.Frames[0].Payload) != string(wire.EncodeFlagWarEventSubtype(want)) {
+			t.Fatalf("bad cancellation result: %+v", batch)
+		}
+		seen[batch.OnlyCharacterID] = true
+	}
+}
+
+/*
+================
+TestFlagWarReplacementSeatAndDisconnect
+
+An offline record must not count. A stale name must not transfer its
+replacement. Successful players still alternate sides in queue order.
+================
+*/
+func TestFlagWarReplacementSeatAndDisconnect(t *testing.T) {
+	players := []*enterworld.Character{flagWarPlayer(11, "Alpha", 20), flagWarPlayer(12, "Bravo", 20), flagWarPlayer(13, "Charly", 20), flagWarPlayer(14, "Delta", 20), flagWarPlayer(15, "Echo", 20), flagWarPlayer(16, "Foxtrot", 20)}
+	rig := newFlagWarMatchRuntime(t, players...)
+	var rows []FlagWarRegistrant
+	for _, c := range players {
+		rows = append(rows, FlagWarRegistrant{Division: testDivision, Name: c.Name, CharacterID: c.ID})
+	}
+	rig.rt.ForgetCharacterSession(testDivision, players[1].Name, 2)
+	rows[3].CharacterID = 99
+	refused := rig.rt.startFlagWarMatch(rows)
+	match := rig.rt.flagWarMatchFor(testDivision)
+	if len(refused) != 2 || match == nil || len(match.order) != 4 || match.participants[12] != nil || match.participants[14] != nil || match.participants[99] != nil {
+		t.Fatal("an offline or substituted character took a seat")
+	}
+	if match.participants[11].team == match.participants[13].team {
+		t.Fatal("skipped seat unbalanced the teams")
 	}
 }

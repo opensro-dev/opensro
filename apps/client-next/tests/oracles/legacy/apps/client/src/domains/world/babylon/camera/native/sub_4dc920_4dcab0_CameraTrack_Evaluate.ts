@@ -43,8 +43,8 @@ export function sub_4dc920_4dcab0_EvaluateTitleCameraTracks(
 	keys: SroCameraKeyframe[],
 	timeSeconds: number
 ): EvaluatedNativeCameraKey {
-	const	first = keys[0];
-	const	last = keys.at( -1 ) ?? first;
+	const first = keys[0];
+	const last = keys.at( -1 ) ?? first;
 
 	if ( !first ) {
 		throw new Error( "Native title camera track needs at least one key" );
@@ -58,21 +58,21 @@ export function sub_4dc920_4dcab0_EvaluateTitleCameraTracks(
 		return cameraKeyToNativeEvaluation( last, last.timeSeconds );
 	}
 
-	const	segment = findNativeCameraSegment( keys, timeSeconds );
+	const segment = findNativeCameraSegment( keys, timeSeconds );
 	if ( !segment ) {
 		return cameraKeyToNativeEvaluation( last, last.timeSeconds );
 	}
 
-	const	{ amount, segmentIndex } = segment;
-	const	previousIndex = segmentIndex === 0 ? segmentIndex : segmentIndex - 1;
-	const	currentIndex = segmentIndex;
-	const	nextIndex = segmentIndex + 1;
-	const	nextNextIndex = segmentIndex === keys.length - 2 ? segmentIndex + 1 : segmentIndex + 2;
+	const { amount, segmentIndex } = segment;
+	const previousIndex = segmentIndex === 0 ? segmentIndex : segmentIndex - 1;
+	const currentIndex = segmentIndex;
+	const nextIndex = segmentIndex + 1;
+	const nextNextIndex = segmentIndex === keys.length - 2 ? segmentIndex + 1 : segmentIndex + 2;
 
-	const	previous = keys[previousIndex];
-	const	current = keys[currentIndex];
-	const	next = keys[nextIndex];
-	const	nextNext = keys[nextNextIndex];
+	const previous = keys[previousIndex];
+	const current = keys[currentIndex];
+	const next = keys[nextIndex];
+	const nextNext = keys[nextNextIndex];
 
 	return {
 		timeSeconds,
@@ -87,9 +87,27 @@ export function sub_4dc920_4dcab0_EvaluateTitleCameraTracks(
 			nextNext.position
 		),
 		rotation: {
-			x: evaluateNativeAngleScalar( amount, previous.rotation.x, current.rotation.x, next.rotation.x, nextNext.rotation.x ),
-			y: evaluateNativeAngleScalar( amount, previous.rotation.y, current.rotation.y, next.rotation.y, nextNext.rotation.y ),
-			z: evaluateNativeAngleScalar( amount, previous.rotation.z, current.rotation.z, next.rotation.z, nextNext.rotation.z )
+			x: evaluateNativeAngleScalar(
+				amount,
+				previous.rotation.x,
+				current.rotation.x,
+				next.rotation.x,
+				nextNext.rotation.x
+			),
+			y: evaluateNativeAngleScalar(
+				amount,
+				previous.rotation.y,
+				current.rotation.y,
+				next.rotation.y,
+				nextNext.rotation.y
+			),
+			z: evaluateNativeAngleScalar(
+				amount,
+				previous.rotation.z,
+				current.rotation.z,
+				next.rotation.z,
+				nextNext.rotation.z
+			)
 		},
 		cameraScalar: sub_4bf3c0_CameraTrack_CatmullRomScalar(
 			amount,
@@ -110,9 +128,9 @@ findNativeCameraSegment
 function findNativeCameraSegment(
 	keys: SroCameraKeyframe[],
 	timeSeconds: number
-): { amount: number; segmentIndex: number } | null {
+): { amount: number; segmentIndex: number; } | null {
 	for ( let keyIndex = 0; keyIndex < keys.length; keyIndex += 1 ) {
-		const	key = keys[keyIndex];
+		const key = keys[keyIndex];
 
 		if ( key.timeSeconds < timeSeconds ) {
 			continue;
@@ -122,9 +140,9 @@ function findNativeCameraSegment(
 			return { amount: 0, segmentIndex: 0 };
 		}
 
-		const	previous = keys[keyIndex - 1];
-		const	duration = key.timeSeconds - previous.timeSeconds;
-		const	amount = duration <= 0.00009999999747378752 ? 0 : ( timeSeconds - previous.timeSeconds ) / duration;
+		const previous = keys[keyIndex - 1];
+		const duration = key.timeSeconds - previous.timeSeconds;
+		const amount = duration <= 0.00009999999747378752 ? 0 : (timeSeconds - previous.timeSeconds) / duration;
 
 		return {
 			amount,
@@ -147,7 +165,7 @@ function evaluateNativeAngleScalar(
 	next: number,
 	nextNext: number
 ): number {
-	const	unwrapped = sub_4bcb00_CameraTrack_UnwrapAngles( previous, current, next, nextNext );
+	const unwrapped = sub_4bcb00_CameraTrack_UnwrapAngles( previous, current, next, nextNext );
 	return sub_4bf3c0_CameraTrack_CatmullRomScalar( amount, unwrapped[0], unwrapped[1], unwrapped[2], unwrapped[3] );
 }
 

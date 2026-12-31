@@ -128,7 +128,8 @@ test("return deadline multiplies the stored hour count by 0x36ee80", () => {
 test("hunt item kinds match the type words used for scrolls and hammers", () => {
 	assert.equal( huntItemKind( 0x09ec ), "return" );
 	assert.equal( huntItemKind( 0x36ec ), "resurrect" );
-	assert.equal( huntItemKind( 0x40ec ), "energy" );
+	// 3/3/1/8 is the Energy of Life buff item and two quest items, never a bag scroll (6e2f80).
+	assert.equal( huntItemKind( 0x40ec ), undefined );
 	assert.equal( huntItemKind( 0x3eec ), "repair-hammer" );
 	assert.equal( huntItemKind( 0x0dec ), undefined );
 });
@@ -300,6 +301,13 @@ test("macroUsageTimeEnded follows param/count remaining clocks", () => {
 		false,
 		"survival arena param jobs do not end VIP time"
 	);
+	const look = { itemRefObjId: 636619, remainingSec: 0, receivedAtMs: now };
+	assert.equal( macroUsageTimeEnded( [ { ...look, reference: { durationSec: 3600 } } ], [], now ), true );
+	assert.equal(
+		macroUsageTimeEnded( [ { ...look, reference: { durationSec: 3600, cosmetic: true } } ], [], now ),
+		false,
+		"a Berserk look running out does not end VIP time"
+	);
 	assert.equal(
 		macroUsageTimeEnded(
 			[],
@@ -453,7 +461,7 @@ test("hunt group values are not choice indices for range and return", async () =
 	assert.ok( range );
 	assert.ok( ret );
 	assert.deepEqual( range.choices.map( c => c.value ), [ 0, 1, 2, 3, 4 ] );
-	assert.equal( range.choices[0]?.label, "In place" );
+	assert.equal( range.choices[0]?.label, "UIIT_PORT_MACRO_HUNT_RANGE_IN_PLACE" );
 	assert.deepEqual( ret.choices.map( c => c.value ), [ 0, 1, 3, 5, 10 ] );
 });
 

@@ -139,6 +139,7 @@ export interface AppearanceStamp {
 	readonly enchantSparks: boolean;
 	readonly jobSuitHidesArmor: boolean;
 	readonly moonlitThiefSuit: boolean;
+	readonly berserkLook: number;
 }
 
 /*

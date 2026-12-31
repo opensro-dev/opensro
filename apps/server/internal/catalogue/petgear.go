@@ -8,7 +8,9 @@ table of its own. While the expansion runs, a monster's equipment drop
 derives one same-degree pet piece at the petGearDropFactor setting
 (action.preparePetGearDrop): the piece is drawn evenly from the parent
 degree's table, and a sealed parent yields the sealed variant of the
-piece its tier names. This file publishes that rule once in
+piece its tier names. Unique bonus seals use that chance in descending
+order until one piece drops, so only attempted rolls use this rate.
+This file publishes that rule once in
 droptables.json and names it on every pet gear item's own row, at the
 factor the shard runs by default.
 
@@ -34,7 +36,7 @@ normal piece.
 type PetGearDrop struct {
 	Degree int     `json:"degree"`
 	Seal   string  `json:"seal,omitempty" enum:"rarity"`
-	Chance float64 `json:"chance" doc:"Share of equipment drops of this gear's degree with the same seal state that also yield this piece: the petGearDropFactor setting (database default 0.10) spread evenly over the degree's pieces."`
+	Chance float64 `json:"chance" doc:"Chance per eligible roll on matching equipment. Unique bonus seals roll highest tier first until one succeeds. The rate is the petGearDropFactor setting (database default 0.10) spread evenly over the degree's pieces."`
 }
 
 /*

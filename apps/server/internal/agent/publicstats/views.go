@@ -11,10 +11,13 @@ Each builder reads the injected sources once and applies the privacy rule
 package publicstats
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"opensro.online/server/internal/domain"
@@ -24,13 +27,16 @@ import (
 ================
 roster
 
-The shard's characters indexed by id and by lower-case name.
+The shard's characters indexed by id and by lower-case name. Those waiting
+for their deletion are in none of the three: only their own account sees
+them (ownCharacters).
 ================
 */
 type roster struct {
-	byID   map[int64]*domain.Character
-	byName map[string]*domain.Character
-	all    []*domain.Character
+	byID     map[int64]*domain.Character
+	byName   map[string]*domain.Character
+	all      []*domain.Character
+	deleting []*domain.Character
 }
 
 /*
@@ -61,14 +67,56 @@ func (s *Service) copyRoster() roster {
 	if s.src.Characters == nil {
 		return out
 	}
-	for _, c := range s.src.Characters() {
-		if c == nil || c.DeletePending {
+	out.add(s.src.Characters())
+	return out
+}
+
+/*
+================
+roster.add
+
+Takes the characters in, those waiting for their deletion apart.
+================
+*/
+func (r *roster) add(characters []*domain.Character) {
+	for _, c := range characters {
+		if c == nil {
 			continue
 		}
-		out.byID[c.ID] = c
-		out.byName[strings.ToLower(c.Name)] = c
-		out.all = append(out.all, c)
+		if c.DeletePending {
+			r.deleting = append(r.deleting, c)
+			continue
+		}
+		r.byID[c.ID] = c
+		r.byName[strings.ToLower(c.Name)] = c
+		r.all = append(r.all, c)
 	}
+}
+
+/*
+================
+killers
+
+The roster an answer about these kills needs: their killers alone. The
+unique board renews every few seconds while it is open, and copied every
+character of the shard for the few names it shows.
+================
+*/
+func (s *Service) killers(kills []domain.UniqueKill) roster {
+	if s.src.CharactersByID == nil {
+		return s.loadRoster()
+	}
+	seen := map[int64]bool{}
+	ids := make([]int64, 0, len(kills))
+	for _, kill := range kills {
+		if seen[kill.KillerCharID] {
+			continue
+		}
+		seen[kill.KillerCharID] = true
+		ids = append(ids, kill.KillerCharID)
+	}
+	out := roster{byID: map[int64]*domain.Character{}, byName: map[string]*domain.Character{}}
+	out.add(s.src.CharactersByID(ids))
 	return out
 }
 
@@ -77,10 +125,13 @@ func (s *Service) copyRoster() roster {
 killerOf
 
 The public name and guild of a kill's killer: "(hidden)" (no guild) when
-the character is hidden now or no longer exists.
+the kill was masked at settlement, the owner hides now or no longer exists.
 ================
 */
 func (s *Service) killerOf(r roster, kill domain.UniqueKill) (name, guild string) {
+	if kill.KillerName == domain.HiddenUniqueKiller {
+		return HiddenName, ""
+	}
 	c := r.byID[kill.KillerCharID]
 	if c == nil || c.PublicHidden {
 		return HiddenName, ""
@@ -111,8 +162,9 @@ allKills
 
 The kills at or after sinceMs from the shared kill list: every kill ever
 recorded, oldest first, caught up at most once per snapshotMaxAge by
-reading only the sequences after the last one held. Called only while
-cached holds s.mu.
+reading only the sequences after the last one held. The result is read
+only: asked for all of them it is the shared list itself. Called only
+while cached holds s.mu.
 ================
 */
 func (s *Service) allKills(sinceMs int64) ([]domain.UniqueKill, error) {
@@ -125,6 +177,9 @@ func (s *Service) allKills(sinceMs int64) ([]domain.UniqueKill, error) {
 			return nil, err
 		}
 		s.snap.killsUntil = now.Add(snapshotMaxAge)
+	}
+	if sinceMs <= 0 {
+		return slices.Clip(s.snap.kills), nil
 	}
 	var out []domain.UniqueKill
 	for _, kill := range s.snap.kills {
@@ -172,11 +227,11 @@ func (s *Service) uniques(*http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := s.loadRoster()
 	last := map[uint32]domain.UniqueKill{}
 	for _, kill := range kills {
 		last[kill.RefObjID] = kill
 	}
+	r := s.killers(slices.Collect(maps.Values(last)))
 	out := UniquesResponse{ServerTime: s.now().UTC().Format("2006-01-02T15:04:05Z07:00"), Uniques: []Unique{}}
 	if s.src.Uniques == nil {
 		return out, nil
@@ -232,10 +287,10 @@ func (s *Service) kills(req *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, names := s.loadRoster(), s.uniqueCodenames()
+	newest := kills[max(0, len(kills)-limit):]
+	r, names := s.killers(newest), s.uniqueCodenames()
 	out := KillsResponse{Kills: []Kill{}}
-	for i := len(kills) - 1; i >= 0 && len(out.Kills) < limit; i-- {
-		kill := kills[i]
+	for _, kill := range slices.Backward(newest) {
 		name, guild := s.killerOf(r, kill)
 		out.Kills = append(out.Kills, Kill{At: rfc3339(kill.AtMs), RefObjID: kill.RefObjID,
 			Name: s.uniqueName(kill.RefObjID, names[kill.RefObjID]), Killer: name, Guild: guild})
@@ -259,6 +314,8 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 	var sinceMs int64
 	switch period {
 	case "all":
+	case monthPeriod, previousMonthPeriod:
+		return s.monthlyBoard(period, leaderboardSize)
 	case "week":
 		sinceMs = s.now().UnixMilli() - weekMs
 	default:
@@ -268,6 +325,28 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.rankUniqueKills(period, kills, leaderboardSize), nil
+}
+
+// --- Use UTC calendar months, including year rollover and leap days. ---
+func (s *Service) monthlyBoard(period string, limit int) (LeaderboardResponse, error) {
+	if s.src.MonthlyKills == nil {
+		return LeaderboardResponse{}, errNotFound
+	}
+	now := s.now().UTC()
+	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if period == previousMonthPeriod {
+		start = start.AddDate(0, -1, 0)
+	}
+	kills, err := s.src.MonthlyKills(start.UnixMilli(), start.AddDate(0, 1, 0).UnixMilli())
+	if err != nil {
+		return LeaderboardResponse{}, err
+	}
+	return s.rankUniqueKills(period, kills, limit), nil
+}
+
+// --- Share roster privacy, scoring and ordering with the title grants. ---
+func (s *Service) rankUniqueKills(period string, kills []domain.UniqueKill, limit int) LeaderboardResponse {
 	r := s.loadRoster()
 	type tally struct {
 		c        *domain.Character
@@ -300,7 +379,7 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 	})
 	out := LeaderboardResponse{Period: period, Rows: []LeaderboardRow{}}
 	for i, t := range ranked {
-		if i == leaderboardSize {
+		if limit > 0 && i == limit {
 			break
 		}
 		race, _ := raceGender(t.c.ModelCodename)
@@ -311,7 +390,7 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 		out.Rows = append(out.Rows, LeaderboardRow{Rank: i + 1, Name: t.c.Name, Guild: guild, Level: level(t.c),
 			Race: race, Kills: t.kills, ByUnique: t.byUnique})
 	}
-	return out, nil
+	return out
 }
 
 /*
@@ -497,11 +576,15 @@ const equipmentSlots = 13
 ================
 rules
 
-P9: the Original vs OpenSRO list, fixed at boot.
+P9: the boot rules plus the reloadable Server Missions setting.
 ================
 */
 func (s *Service) rules(*http.Request) (any, error) {
 	out := s.src.Rules
+	if s.src.MissionRule != nil {
+		// Cap the slice so concurrent readers never write to shared storage.
+		out.Rules = append(out.Rules[:len(out.Rules):len(out.Rules)], s.src.MissionRule())
+	}
 	if out.Rules == nil {
 		out.Rules = []Rule{}
 	}

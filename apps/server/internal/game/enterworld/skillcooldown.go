@@ -11,7 +11,11 @@ a nonzero shared group exclusively owns reuse, otherwise the skill group.
 */
 package enterworld
 
-import "sort"
+import (
+	"sort"
+
+	"opensro.online/server/internal/domain"
+)
 
 /*
 ================
@@ -46,8 +50,9 @@ func entrySkillCooldowns(deps *Deps, character *Character, lent []uint32) []Entr
 ================
 RemainingSkillCooldowns - shared entry and checkpoint reuse projection.
 
-The running timers of the learned skills and of lent, the skills a worn
-Spirit lends, which keep theirs in the same per-group maps.
+The running timers of the learned skills, of those worn socket stones lend,
+and of lent, the skills a worn Spirit lends, which all keep theirs in the
+same per-group maps.
 ================
 */
 func RemainingSkillCooldowns(skills SkillDataSource, character *Character, now int64, lent ...uint32) []EntrySkillCooldown {
@@ -56,17 +61,14 @@ func RemainingSkillCooldowns(skills SkillDataSource, character *Character, now i
 		return rows
 	}
 	seen := map[uint32]bool{}
-	ids := append(append([]uint32{}, character.Skills...), lent...)
+	ids := append(append([]uint32{}, domain.SkillsWithSockets(character)...), lent...)
 	for _, id := range ids {
 		skill, found := skills.SkillByID(id)
 		if !found || !skillHasUI(skill) || skill.CoolTimeMs == 0 || seen[id] {
 			continue
 		}
 		seen[id] = true
-		until := character.OffensiveSkillCooldowns[skill.Group]
-		if skill.CoolTimeGroup != 0 {
-			until = character.SharedSkillCooldowns[skill.CoolTimeGroup]
-		}
+		until := character.ReuseDeadline(skill.Group, skill.CoolTimeGroup)
 		if until <= now {
 			continue
 		}
@@ -110,9 +112,7 @@ func entryItemCooldowns(deps *Deps, character *Character) []EntryItemCooldown {
 	now := deps.clock().UnixMilli()
 	rows := []EntryItemCooldown{}
 	for group, until := range character.ItemGroupCooldowns {
-		// Group 0 is timed per reference (ItemRefCooldowns); a key 0 left
-		// from before that split no longer holds any item.
-		if remaining, ok := entryRemainingMs(until, now); ok && group != 0 {
+		if remaining, ok := entryRemainingMs(until, now); ok && entrySendsItemGroup(deps, group) {
 			rows = append(rows, EntryItemCooldown{Group: group, RemainingMs: remaining})
 		}
 	}
@@ -128,6 +128,27 @@ func entryItemCooldowns(deps *Deps, character *Character) []EntryItemCooldown {
 		return rows[i].RefObjID < rows[j].RefObjID
 	})
 	return rows
+}
+
+/*
+================
+entrySendsItemGroup
+
+Whether an item group's clock goes to the client. Group 0 is timed per
+reference (ItemRefCooldowns); a key 0 left from before that split no longer
+holds any item. The pet death lock and the reverse return's map wait stay on
+the server. The reverse return's own wait goes out only while the server
+enforces it: switched off, a clock saved before must not darken the icon.
+================
+*/
+func entrySendsItemGroup(deps *Deps, group uint32) bool {
+	switch group {
+	case 0, domain.CombatPetDeathCooldownGroup, domain.ReverseMapCooldownGroup:
+		return false
+	case domain.ReverseReturnCooldownGroup:
+		return deps.ReverseReturnLimits
+	}
+	return true
 }
 
 /*

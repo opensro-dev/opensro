@@ -192,6 +192,10 @@ type arenaBot struct {
 	itemMove []byte
 	ready    chan struct{}
 	resetGen int
+	// readyDelay holds the scene-ready answer to teleport readyDelayGen
+	// this long (duel arriveDelayMs, delayNextReentry); zero answers at once.
+	readyDelay    time.Duration
+	readyDelayGen int
 	// joins counts the members who came into the bot's party or guild.
 	joins int
 	// stuckNoted is when noteStuck last wrote.
@@ -510,7 +514,7 @@ func (b *arenaBot) applyFrame(frame transport.Frame) {
 			reentry := b.resetGen > 0
 			b.mu.Unlock()
 			if reentry {
-				_ = b.conn.writeFrame(transport.Frame{Opcode: opGameReady})
+				b.answerReentry()
 			}
 			select {
 			case b.ready <- struct{}{}:

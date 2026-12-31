@@ -130,15 +130,7 @@ func TestBoomingChordStrikesMonstersAroundTheCaster(t *testing.T) {
 	if beforeMP-afterMP != prepared || rt.castTokenCounter != 1 {
 		t.Fatalf("MP %d -> %d (prepared %d), tokens %d", beforeMP, afterMP, prepared, rt.castTokenCounter)
 	}
-	closed := false
-	for _, batch := range rt.drainSkillFinalizes(rt.Now().UnixMilli() + int64(skill.ActionDurationMs)) {
-		for _, f := range batch.Frames {
-			closed = closed || f.Opcode == wire.OpSkillEffectControl && len(f.Payload) == skillCastFinalizeLen && f.Payload[0] == 2
-		}
-	}
-	if !closed {
-		t.Fatal("Booming Chord never closed its cast bracket")
-	}
+	requireNaturalEnd(t, rt, rt.Now().UnixMilli()+int64(skill.ActionDurationMs))
 }
 
 /*
@@ -198,7 +190,7 @@ TestAreaBurstBuildsTheRewardRosterOnlyForAKill
 #2030 strike gate, burst site: a burst whose monster victims all
 survive their plans doors the caster, the player victims and the COS
 owners and builds no reward roster; a victim whose plan can kill
-keeps the roster-wide door.
+builds it.
 
 The witness is the roster build's own product: the character list
 the burst hands its door. Two bystanders stand in the division
@@ -258,6 +250,8 @@ func TestAreaBurstBuildsTheRewardRosterOnlyForAKill(t *testing.T) {
 	rt2, c2, skill2, slain := boomingFixtureHP(t, 1, []float64{3}, true)
 	nameA2, nameB2 := addBystanders(rt2, c2)
 	doored2 := doorNames(rt2)
+	presence := 0
+	rt2.RewardActorPresent = func(string, string) bool { presence++; return true }
 	out2 := rt2.HandleTargetInteract(testDivision, c2, wire.SkillAction{ActionId: skill2.ID}.Encode())
 	if open, ok := findFrame(out2.Frames, wire.OpSkillCastResult); !ok || open.Payload[0] != 1 {
 		t.Fatalf("killing burst refused: %+v", out2)
@@ -265,12 +259,13 @@ func TestAreaBurstBuildsTheRewardRosterOnlyForAKill(t *testing.T) {
 	if after, found := rt2.Monsters.Get(testDivision, slain[0].Gid); found && after.CurrentHP != 0 {
 		t.Fatal("the killing burst left its victim alive")
 	}
-	held := map[string]bool{}
-	for _, name := range *doored2 {
-		held[name] = true
+	if presence == 0 {
+		t.Fatal("a killing burst never built the reward roster")
 	}
-	if !held[nameA2] || !held[nameB2] {
-		t.Fatalf("a killing burst never built the reward roster (door held %v)", *doored2)
+	for _, name := range *doored2 {
+		if name == nameA2 || name == nameB2 {
+			t.Fatalf("a killing burst's door held a bystander: %v", *doored2)
+		}
 	}
 	if got := rt2.surpriseFatalCount.Load(); got != 0 {
 		t.Fatalf("a killing burst counted %d surprise fatals", got)

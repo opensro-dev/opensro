@@ -144,6 +144,24 @@ func struckTicks(struck playerStruck) []uint32 {
 
 /*
 ================
+framesObservedBy
+
+Names gid as the audience of every frame that names none yet: the
+sessions gid is shown to and its own, wherever the attacker stands.
+================
+*/
+func framesObservedBy(gid uint32, owner string, frames []wire.Frame) []wire.Frame {
+	for i := range frames {
+		if frames[i].ObserverGID == 0 {
+			frames[i].ObserverGID = gid
+			frames[i].ObserverOwner = owner
+		}
+	}
+	return frames
+}
+
+/*
+================
 strikeLinkedShares
 
 After the victim's door: each moved share lands on its taker as the
@@ -190,13 +208,18 @@ func (rt *Runtime) strikeLinkedShares(division string, source uint32, killer dea
 		// in public (the zero baseline, then the dead state) ride this
 		// same broadcast after it, so observers commit the number and
 		// the death together.
+		var share []wire.Frame
 		if ticks := struckTicks(struck); len(ticks) != 0 {
-			result.Broadcast = append(result.Broadcast,
+			share = append(share,
 				wire.SkillDamageTickFrame(source, struck.fatal, move.gid, ticks),
 				wire.Frame{Opcode: simulation.OpVitalsUpdate,
 					Payload: simulation.VitalsRefreshWithSourcePayload(move.gid, simulation.VitalsSourceCombatDamage, rt.publishedVitals(division, taker))})
 		}
-		result.Broadcast = append(result.Broadcast, public...)
+		share = append(share, public...)
+		// The taker can stand where the attacker is not shown (a link
+		// reaches farther than the interest area), so its share follows
+		// the taker and never the attacker's viewers.
+		result.Broadcast = append(result.Broadcast, framesObservedBy(move.gid, taker.Name, share)...)
 		if len(private) != 0 {
 			result.Recipients = append(result.Recipients, RecipientFrames{CharacterID: taker.ID, Frames: private})
 		}

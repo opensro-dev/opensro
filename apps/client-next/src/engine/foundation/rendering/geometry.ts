@@ -57,6 +57,7 @@ export function copyMaterial( material: WorldMaterial ): WorldMaterial {
 		material.textureStage !== undefined && !validTextureStage( material.textureStage ) ||
 		material.order !== undefined && !Number.isFinite( material.order ) ||
 		material.fogDisabled !== undefined && typeof material.fogDisabled !== "boolean" ||
+		material.softBillboard !== undefined && typeof material.softBillboard !== "boolean" ||
 		material.textureAlpha !== undefined && typeof material.textureAlpha !== "boolean" ||
 		material.instanceFade !== undefined && typeof material.instanceFade !== "boolean" ||
 		material.objectFade !== undefined && typeof material.objectFade !== "boolean" ||

@@ -18,6 +18,24 @@ no way back, by design (key.go).
 */
 package connjournal
 
+import (
+	"database/sql"
+	"encoding/json"
+)
+
+// rowColumns are the columns scanRows reads, in its order.
+const rowColumns = `SELECT id, session, account, character, shard, transport,
+ started, seen, ended, estimated, ip_key, net_key, user_agent, build, screen,
+ frames_in, first_handled_ms, opcodes
+ FROM connections `
+
+const (
+	rowsSinceSQL = rowColumns + `WHERE started >= ? ORDER BY started, id`
+	// A row is written only while it is open, so these two sets are all a
+	// reader that has the rest can have missed.
+	rowsChangedSQL = rowColumns + `WHERE id > ? OR id IN (SELECT value FROM json_each(?)) ORDER BY started, id`
+)
+
 /*
 ================
 Row
@@ -30,6 +48,7 @@ it closed without one.
 ================
 */
 type Row struct {
+	ID        int64
 	Session   string
 	Account   string
 	Character string
@@ -60,10 +79,35 @@ func (j *Journal) Rows(sinceMs int64) ([]Row, error) {
 	if j == nil {
 		return nil, nil
 	}
-	rows, err := j.db.Query(`SELECT session, account, character, shard, transport,
- started, seen, ended, estimated, ip_key, net_key, user_agent, build, screen,
- frames_in, first_handled_ms, opcodes
- FROM connections WHERE started >= ? ORDER BY started, id`, sinceMs)
+	return scanRows(j.db.Query(rowsSinceSQL, sinceMs))
+}
+
+/*
+================
+RowsChanged
+
+What a reader that holds every row up to the id last is missing: the rows
+written since, and the rows it knew as open, closed by now or not. A nil
+journal has no rows, as in Rows.
+================
+*/
+func (j *Journal) RowsChanged(last int64, open []int64) ([]Row, error) {
+	if j == nil {
+		return nil, nil
+	}
+	ids, err := json.Marshal(open)
+	if err != nil {
+		return nil, err
+	}
+	return scanRows(j.db.Query(rowsChangedSQL, last, string(ids)))
+}
+
+/*
+================
+scanRows
+================
+*/
+func scanRows(rows *sql.Rows, err error) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +117,7 @@ func (j *Journal) Rows(sinceMs int64) ([]Row, error) {
 		var row Row
 		var estimated, framesIn, firstHandledMs int64
 		var opcodes string
-		if err := rows.Scan(&row.Session, &row.Account, &row.Character, &row.Shard, &row.Transport,
+		if err := rows.Scan(&row.ID, &row.Session, &row.Account, &row.Character, &row.Shard, &row.Transport,
 			&row.Started, &row.Seen, &row.Ended, &estimated, &row.IPKey, &row.NetKey,
 			&row.UserAgent, &row.Build, &row.Screen, &framesIn, &firstHandledMs, &opcodes); err != nil {
 			return nil, err

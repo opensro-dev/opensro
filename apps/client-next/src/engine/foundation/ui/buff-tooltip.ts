@@ -174,8 +174,8 @@ export function buffTooltip(
 	for ( const value of skillParameterFormatters( text ).direct( row ) ) rows.push( { value, color: TOOLTIP_WHITE } );
 	const remaining = source.viewer ? null : effectRemainingMs( effect, timeMs );
 	if ( remaining !== null ) appendRemainingTime( rows, remaining, text );
-	// 6DE6F0 appends the subject name for a named detection entry.
-	if ( source.viewer && effect.subject?.name ) {
+	// Both the local board and the viewer name the recipient of an outgoing link.
+	if ( effect.subject?.name ) {
 		rows.push( { value: text( "UIIT_STT_TARGETTING" ) + " : " + effect.subject.name, color: TOOLTIP_WHITE } );
 	}
 	return rows;

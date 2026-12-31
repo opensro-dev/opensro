@@ -174,6 +174,8 @@ type Authority struct {
 	// store keeps the occupation and request rows (persist.go); nil keeps
 	// them in memory only.
 	store domain.FortressStore
+	// observer hears the fortress facts (events.go); nil hears none.
+	observer func(Event)
 }
 
 type division struct {
@@ -462,6 +464,9 @@ func (a *Authority) SetPeriod(divisionID string, period Period, on bool) bool {
 	*flag = on
 	if period == PeriodWar {
 		a.war.Store(divisionID, on)
+		if on {
+			a.reportWarStartLocked(divisionID, state)
+		}
 	}
 	return true
 }

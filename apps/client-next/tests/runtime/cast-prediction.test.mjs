@@ -9,6 +9,12 @@ animation starts at the press and never restarts when the server answers
 */
 import "../helpers/native-source-loader.mjs";
 import { goldDropModels } from "../helpers/gold-drop-models.mjs";
+import {
+	queuedChainSkillRef,
+	buildCastOpenPayload,
+	buildCastClosePayload,
+	createQueuedChainGame
+} from "../helpers/queued-cast.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,6 +27,8 @@ const { createCombat } = await import(
 const { createCharacterPresentation } = await import( "../../src/engine/runtime/characters/characters.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 
+// B419: u32 gid, u32 skill, u32 token.
+const ATTACH_BYTES = 12;
 const FIXTURE = new URL(
 	"../../../server/internal/game/item/wire/testdata/skill_action_result_fixture.json",
 	import.meta.url
@@ -33,11 +41,11 @@ test("a prediction is adopted only by the same caster's cast of the same skill",
 	const p = createCastPrediction();
 	const cast = p.predict( 7, 30, 9, 1000, 1500 );
 	assert.ok( cast.token < -1, "prediction tokens never meet server tokens or the -1 sentinel" );
-	assert.equal( p.adopt( 8, 30 ), undefined );
-	assert.equal( p.adopt( 7, 31 ), undefined );
-	assert.equal( p.adopt( 7, 30 ), cast.token );
+	assert.equal( p.adopt( 8, 30, 1250 ), undefined );
+	assert.equal( p.adopt( 7, 31, 1250 ), undefined );
+	assert.equal( p.adopt( 7, 30, 1250 ), cast.token );
 	assert.equal( p.state(), undefined );
-	assert.equal( p.adopt( 7, 30 ), undefined, "a prediction is adopted once" );
+	assert.equal( p.adopt( 7, 30, 1250 ), undefined, "a prediction is adopted once" );
 });
 
 test("a refusal or a missing answer blends the prediction out, then drops it", () => {
@@ -45,7 +53,7 @@ test("a refusal or a missing answer blends the prediction out, then drops it", (
 	p.predict( 7, 30, 9, 1000, 1500 );
 	assert.equal( p.cancel( 1200 ), true );
 	assert.equal( p.state()?.cancelledAtMs, 1200 );
-	assert.equal( p.adopt( 7, 30 ), undefined, "a cancelled prediction is not adopted" );
+	assert.equal( p.adopt( 7, 30, 1250 ), undefined, "a cancelled prediction is not adopted" );
 	assert.equal( p.step( 1699 ), false );
 	assert.equal( p.step( 1700 ), true );
 	assert.equal( p.state(), undefined );
@@ -227,9 +235,6 @@ test("a refused prediction blends out and leaves no action", () => {
 // ============================================================================
 // gameplay.ts: when a press predicts
 
-const { experimentalGameplay, experimentalOptions } = await import(
-	"../../src/engine/foundation/ui/experimental-options.ts"
-);
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
@@ -249,11 +254,39 @@ const local = {
 
 /*
 ================
+buffRow
+
+A timed row no player presses: no admission, its descriptor in replace.
+================
+*/
+function buffRow( { id, replace } ) {
+	return {
+		id,
+		group: id,
+		level: 1,
+		status: false,
+		effectRider: false,
+		ui: {
+			name: "SKILL_MALL_TEST",
+			trainable: false,
+			spCost: 0,
+			targetRequired: false,
+			cooldownMs: 0,
+			...(replace ? { replace } : {}),
+			masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
+			prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ]
+		}
+	};
+}
+
+/*
+================
 pressAt
 
 Presses skill 30 (range 60, an action of 1 s) at a monster dx away and
 returns the published prediction. before runs ahead of the press, after
-right behind it; ui.monster overrides the monster's fields.
+right behind it; ui.monster overrides the monster's fields, ui.effectRow adds
+the row of a buff no player casts.
 ================
 */
 function pressAt( dx, ui = {}, before = game => {}, after = game => {} ) {
@@ -282,7 +315,7 @@ function pressAt( dx, ui = {}, before = game => {}, after = game => {} ) {
 				prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
 				...ui
 			}
-		} ]
+		}, ...(ui.effectRow ? [ buffRow( ui.effectRow ) ] : []) ]
 	} );
 	game.seed( local );
 	before( game );
@@ -449,6 +482,46 @@ test("a press for a weapon the caster lacks predicts neither its cast nor its co
 	}
 });
 
+/*
+================
+attachedEffect
+
+B419: an effect of skill stands on the caster.
+================
+*/
+function attachedEffect( skill ) {
+	const payload = Buffer.alloc( ATTACH_BYTES );
+	payload.writeUInt32LE( LOCAL_GID, 0 );
+	payload.writeUInt32LE( skill, 4 );
+	payload.writeUInt32LE( 1, 8 );
+	return { opcode: 0xb419, payload };
+}
+
+test("a press beside Premium starts at once: a buff no player casts publishes its descriptor too", () => {
+	// Premium+ (31120): category 3, group 874, cbuf, no state. The server
+	// skips it for every press; without a descriptor the client could not
+	// tell and never predicted for a caster who had it.
+	const press = { category: 0, group: 251, rank: 1, states: 0x37000000 };
+	const premium = { category: 3, group: 874, rank: 1, cbuf: true };
+	for (
+		const [label, replace, expected] of /** @type {const} */ ([
+			[ "published", premium, true ],
+			[ "holds a state the press installs", { ...premium, cbuf: false, states: 13 }, false ],
+			[ "undecided", { ...premium, undecided: true }, false ],
+			[ "not published", undefined, false ]
+		])
+	) {
+		const states = label.startsWith( "holds" ) ? 13 : press.states;
+		const prediction = pressAt( 50, {
+			admit: { weaponKinds: [ 255, 255 ], replace: { ...press, states } },
+			effectRow: { id: 31120, replace }
+		}, game => {
+			game.receive( attachedEffect( 31120 ), 900 );
+		} );
+		assert.equal( prediction?.skill === 30, expected, label );
+	}
+});
+
 test("a row without admission inputs is sent but never predicted", () => {
 	/** @type {ReturnType<ReturnType<typeof createGameplay>["take"]>[]} */
 	const taken = [];
@@ -475,148 +548,45 @@ test("held release events fire at the answer, in order, never back-dated", () =>
 	assert.equal( held[0]?.at, 2.1, "the held events were mutated" );
 });
 
-/**
- * @param {number} id
- * @param {{
- *   group?: number,
- *   targetRequired?: boolean,
- *   targetSelf?: boolean,
- *   groundTarget?: boolean,
- *   targets?: number,
- *   admit?: object,
- *   cooldownMs?: number,
- *   actionMs?: number,
- *   mp?: number,
- *   range?: number,
- *   holdsCaster?: boolean,
- *   chain?: boolean
- * }} [over]
- */
-function queuedChainSkillRef( id, over = {} ) {
-	return {
-		id,
-		group: over.group ?? id,
-		level: 1,
-		status: false,
-		effectRider: false,
-		ui: {
-			name: `CHAIN_${id}`,
-			trainable: true,
-			spCost: 1,
-			targetRequired: over.targetRequired ?? true,
-			targetSelf: over.targetSelf === true,
-			groundTarget: over.groundTarget === true,
-			targets: over.targets ?? (1 | 4),
-			admit: over.admit ?? { weaponKinds: [ 255, 255 ] },
-			cooldownMs: over.cooldownMs ?? 0,
-			actionMs: over.actionMs,
-			...(over.mp ? { mp: over.mp } : {}),
-			range: over.range ?? 200,
-			...(over.holdsCaster ? { holdsCaster: true } : {}),
-			...(over.chain ? { chain: true } : {}),
-			masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
-			prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ]
-		}
-	};
-}
-
-/**
- * @param {number} skillId
- * @param {number} casterGid
- * @param {number} token
- * @param {number} targetGid
- */
-function buildCastOpenPayload( skillId, casterGid, token, targetGid ) {
-	const buf = Buffer.alloc( 19 );
-	buf[0] = 1;
-	buf[1] = 0;
-	buf.writeUInt32LE( skillId, 2 );
-	buf.writeUInt32LE( casterGid, 6 );
-	buf.writeUInt32LE( token, 10 );
-	buf.writeUInt32LE( targetGid, 14 );
-	buf[18] = 0;
-	return new Uint8Array( buf );
-}
-
-/** @param {number} token */
-function buildCastClosePayload( token ) {
-	const buf = Buffer.alloc( 6 );
-	buf[0] = 2;
-	buf.writeUInt32LE( token, 2 );
-	return new Uint8Array( buf );
-}
-
-/**
- * @param {{
- *   spellA?: ReturnType<typeof queuedChainSkillRef>,
- *   spellB?: ReturnType<typeof queuedChainSkillRef>,
- *   extraSkills?: ReturnType<typeof queuedChainSkillRef>[],
- *   actorOverrides?: Partial<import("../../src/engine/contracts/world").EntityState>,
- *   mobOverrides?: Partial<import("../../src/engine/contracts/world").EntityState>,
- *   predictedQueuedCast?: boolean
- * }} [opts]
- */
-function createQueuedChainGame( {
-	spellA = queuedChainSkillRef( 9101, { actionMs: 3000 } ),
-	spellB = queuedChainSkillRef( 9102, { actionMs: 1000 } ),
-	extraSkills = /** @type {ReturnType<typeof queuedChainSkillRef>[]} */ ([]),
-	actorOverrides = {},
-	mobOverrides = {},
-	// The Experimental "Start queued skills early" row (#4740): on for the
-	// prediction cases, off for the native default.
-	predictedQueuedCast = true
-} = {} ) {
-	/** @type {import("../../src/engine/contracts/world").EntityState} */
-	const actor = {
-		gid: 7001,
-		refObjId: 1907,
-		name: "Wizard",
-		kind: "player",
-		regionId: 0x62a8,
-		x: 100,
-		y: 20,
-		z: 100,
-		heading: 0,
-		appearanceState: [ 1, 0, 0 ],
-		...actorOverrides
-	};
-	/** @type {import("../../src/engine/contracts/world").EntityState} */
-	const mob = {
-		gid: 8001,
-		refObjId: 2001,
-		name: "Mob",
-		kind: "monster",
-		regionId: 0x62a8,
-		x: 150,
-		y: 20,
-		z: 100,
-		heading: 0,
-		appearanceState: [ 1, 0, 0 ],
-		...mobOverrides
-	};
-	/** @type {Map<number, import("../../src/engine/contracts/world").EntityState>} */
-	const entities = new Map( [ [ actor.gid, actor ], [ mob.gid, mob ] ] );
-	const skills = [ spellA, spellB, ...extraSkills ];
-	/** @type {unknown[]} */
-	const sent = [];
-	const game = createGameplay( frame => sent.push( frame ), () => {}, () => {}, gid => entities.get( gid ) );
-	game.bootstrap( {
-		simulationProtocolVersion: 1,
-		character: {
-			skills: skills.map( s => s.id ),
-			hp: 1000,
-			maxHp: 1000,
-			mp: 1000,
-			maxMp: 1000
-		},
-		refSkillSnapshot: skills
-	} );
-	game.experimental( experimentalGameplay( experimentalOptions( { predictedQueuedCast } ) ) );
-	game.worldReady();
-	game.seed( actor );
-	game.step( 0, actor );
-	return { game, actor, mob, entities, sent, spellA, spellB };
-}
+// The local GameWorld catalogue's Guard of Ice (93) and Fire Protection
+// (133). Both publish replacement descriptors even with no effect active.
+test("queued self buffs check the closing buff's states instead of waiting for its animation (#4745)", () => {
+	const ice = { category: 3, group: 240, rank: 1, states: 2 };
+	const fire = { category: 3, group: 280, rank: 1, states: 3 };
+	for (
+		const [label, replace, enabled, expected] of /** @type {const} */ ([
+			[ "independent buffs", ice, true, true ],
+			[ "option off", ice, false, false ],
+			[ "shared state", { ...ice, states: fire.states }, true, false ],
+			[ "unknown outcome", { ...ice, undecided: true }, true, false ],
+			[ "missing descriptor", undefined, true, false ]
+		])
+	) {
+		const spellA = queuedChainSkillRef( 93, {
+			targetRequired: false,
+			actionMs: 3000,
+			admit: { weaponKinds: [ 255, 255 ], replace }
+		} );
+		const spellB = queuedChainSkillRef( 133, {
+			targetRequired: false,
+			actionMs: 3000,
+			admit: { weaponKinds: [ 255, 255 ], replace: fire }
+		} );
+		const { game, actor } = createQueuedChainGame( { spellA, spellB, predictedQueuedCast: enabled } );
+		game.command( { kind: "skill", skillId: spellA.id }, 0, undefined, actor );
+		game.receive( { opcode: 0xb245, payload: buildCastOpenPayload( spellA.id, actor.gid, 101, 0 ) }, 200 );
+		game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 200 );
+		game.command( { kind: "skill", skillId: spellB.id }, 800, undefined, actor );
+		game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1000 );
+		game.step( 3099, actor );
+		assert.equal( game.take()?.castPrediction, undefined, label );
+		game.step( 3100, actor );
+		assert.equal( game.take()?.castPrediction?.skill, expected ? spellB.id : undefined, label );
+		game.receive( { opcode: 0xb245, payload: buildCastOpenPayload( spellB.id, actor.gid, 102, 0 ) }, 3200 );
+		assert.equal( game.take()?.predictionOutcomes?.queuedAdopted, Number( expected ), label );
+		game.dispose();
+	}
+});
 
 test("queued press predicts Spell B one one-way latency early at 200 ms RTT and B245 adopts it", () => {
 	const { game, actor, mob, spellA, spellB } = createQueuedChainGame();
@@ -829,6 +799,27 @@ test("queued prediction charges the blocking cast's MP cost the client has not s
 	admitted.game.dispose();
 });
 
+test("queued replacements and timeouts count once and never mutate published tallies (#4745)", () => {
+	const p = createCastPrediction();
+	p.predict( 7, 30, 9, 1000, 1500, 150 );
+	p.predict( 7, 31, 9, 1010, 1510, 140 );
+	const first = p.outcomes();
+	assert.equal( first.queuedMissed, 1 );
+	p.step( 1510 );
+	p.cancel( 1511 );
+	p.predict( 7, 32, 9, 1600, 2100 );
+	p.adopt( 7, 32, 1800 );
+	assert.equal( first.queuedMissed, 1 );
+	assert.deepEqual( p.outcomes(), {
+		adopted: 1,
+		missed: 2,
+		queuedAdopted: 0,
+		queuedMissed: 2,
+		queuedLeadMs: 0,
+		queuedOneWayMs: 0
+	} );
+});
+
 test("report diagnostics count adopted and never-adopted predictions (#4745)", () => {
 	const adopted = createQueuedChainGame();
 	adopted.game.command(
@@ -857,7 +848,14 @@ test("report diagnostics count adopted and never-adopted predictions (#4745)", (
 	);
 	// Both predictions count: Spell A's press prediction (adopted at its
 	// B245) and Spell B's queued prediction (adopted at the server close).
-	assert.deepEqual( adopted.game.take()?.predictionOutcomes, { adopted: 2, missed: 0 } );
+	assert.deepEqual( adopted.game.take()?.predictionOutcomes, {
+		adopted: 2,
+		missed: 0,
+		queuedAdopted: 1,
+		queuedMissed: 0,
+		queuedLeadMs: 100,
+		queuedOneWayMs: 100
+	} );
 	adopted.game.dispose();
 
 	// A prediction the server refuses was never adopted: it counts missed.
@@ -884,7 +882,14 @@ test("report diagnostics count adopted and never-adopted predictions (#4745)", (
 	assert.ok( refused.game.take()?.castPrediction, "prediction opens before the refusal" );
 	refused.game.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 0x05 ) }, 3150 );
 	// Spell A's press prediction was adopted; Spell B's never was.
-	assert.deepEqual( refused.game.take()?.predictionOutcomes, { adopted: 1, missed: 1 } );
+	assert.deepEqual( refused.game.take()?.predictionOutcomes, {
+		adopted: 1,
+		missed: 1,
+		queuedAdopted: 0,
+		queuedMissed: 1,
+		queuedLeadMs: 0,
+		queuedOneWayMs: 0
+	} );
 	refused.game.dispose();
 });
 

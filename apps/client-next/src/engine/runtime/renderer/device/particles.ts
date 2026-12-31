@@ -246,7 +246,15 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		.catch( error => {
 			if ( !disposed ) failure = String( error );
 		} );
-	const ready = Promise.all( [ built, graphs.ready ] ).then( () => undefined );
+	// The graph passes (particle-graphs.ts) build on their own, and the
+	// renderer does not wait for them: their EFP interpreter is the
+	// device's slowest compile (3.2 s of a 3.8 s start, measured on a
+	// desktop, 2026-12-11), and nothing needs it to start. Until both
+	// passes are built, graphs() answers undefined and no graph steps;
+	// a model's emitters adopt the graphs the frame they arrive
+	// (character-emitters.ts particleHistory restarts a history built
+	// without them).
+	const ready = built;
 
 	/*
 	================
@@ -407,7 +415,23 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	}
 
 	return {
+		/*
+		================
+		retain
+
+		A visible graph-only draw with the same graph instances and opacity
+		continues to read its original state pages. Rejoin after absence.
+		A missing, fallback or dirty stream must take the full present path.
+		================
+		*/
+		retain( draw: GeometryDraw ) {
+			const stream = streams.get( draw );
+			if ( !stream?.retained || stream.frameDirty || stream.empty || disposed ) return false;
+			batches.hold( stream );
+			return true;
+		},
 		connect: ( next: ParticleSources ) => batches.connect( next ),
+		repeat: () => batches.repeat(),
 		ready,
 		/*
 		================
@@ -418,6 +442,9 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		================
 		*/
 		graphs: () => pipeline && graphs.available() ? graphs : undefined,
+		graphFacts: graphs.facts,
+		graphsFailed: graphs.failed,
+		noteEarlyGraph: graphs.noteEarly,
 		/*
 		================
 		available

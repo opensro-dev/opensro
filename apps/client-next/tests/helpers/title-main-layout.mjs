@@ -29,7 +29,7 @@ One published control record; children are linked after the list is
 built.
 ================
 */
-function layoutControl( key, parent, type, rect, fields = {} ) {
+export function layoutControl( key, parent, type, rect, fields = {} ) {
 	return {
 		key,
 		id: Number( key.split( "/" ).pop() ),
@@ -47,6 +47,24 @@ function layoutControl( key, parent, type, rect, fields = {} ) {
 		rootWord: 0,
 		...fields
 	};
+}
+
+/*
+================
+linkedLayout
+
+The decoded layout of a list of controls.
+================
+*/
+export function linkedLayout( name, root, controls ) {
+	for ( const control of controls ) {
+		const parent = /** @type {any} */ (controls.find( row => row.key === control.parent ));
+		parent?.children.push( control.key );
+	}
+	return decodeResLayout(
+		{ format: "res-ui-layout", version: 2, name, root, controls, reparented: [] },
+		resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT, [ "interface/ifcommon/com_button" ] )
+	);
 }
 
 /*
@@ -107,16 +125,7 @@ export function titleLayout() {
 		);
 	}
 	controls.push( ...achievementControls() );
-	for ( const control of controls ) {
-		if ( control.parent !== null ) {
-			const parent = /** @type {any} */ (controls.find( parent => parent.key === control.parent ));
-			parent.children.push( control.key );
-		}
-	}
-	return decodeResLayout(
-		{ format: "res-ui-layout", version: 2, name: "title_main", root: "750", controls, reparented: [] },
-		resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT, [ "interface/ifcommon/com_button" ] )
-	);
+	return linkedLayout( "title_main", "750", controls );
 }
 
 /*

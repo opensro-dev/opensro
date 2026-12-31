@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/jobgear"
 )
 
 func deriveItemStats(
@@ -13,7 +14,7 @@ func deriveItemStats(
 	plus uint8,
 ) (Stats, bool, error) {
 	var out Stats
-	tid := ref.TypeFlags()
+	tid := jobgear.StatFlags(ref.TypeFlags())
 	source := ref.Combat
 	if source == nil {
 		return out, false, fmt.Errorf(

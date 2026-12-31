@@ -4,26 +4,25 @@ Port-only, not native. The default stays v1.150, and the switch below is off by 
 later client's job arena ground (the `RN_ARENA_JOB_WAR` regions) on top of the native tables. Native rows, IDs and
 names never change.
 
-This is the first slice of #3272: the map alone. The match rules are the Battle Arena engine, epic #3648, behind
-the same switch; its first server slice (registration, the Hunter and Thief sides, the match instance and its
-lifecycle) has landed - see "The engine" below. Treasure, scoring and rewards, and the client screens, are the
-epic's later slices.
+The port includes the two job teams, ship deck, treasure and blessings, score,
+rewards and client registration and result windows.
 
 ## Switches
 
 | Switch | Where | Effect |
 | --- | --- | --- |
 | `SRO_STYRIA_CLASH` | Build and server | The arena's four regions: terrain, navmesh, minimap tiles and region codes; on the server, the arena world, its manager and the match engine |
+| `SRO_STYRIA_CLASH_SCHEDULE` | Server | `queue` gathers balanced teams on demand. The default `daily` uses the start time below. |
 | `SRO_STYRIA_CLASH_START_UTC` | Server | The daily match start (HH:MM UTC, default 20:00) |
 | `SRO_STYRIA_CLASH_MIN_PER_SIDE` | Server | The smallest side that starts a match (default 1) |
 
 The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`).
 
-## The engine (first slice of #3648)
+## The engine
 
 With the switch on, the server registers world 107 (`INS_ARENA_JOB_WAR`) and the arena manager
 (`NPC_BATTLE_ARENA_MANAGER`, service 0x21) stands in the six towns the later client's npcpos authors. Talking to
-the manager offers one row - Apply, or Cancel application while an application is live. Applications open in a
+the manager offers one row - Apply, or Cancel application while an application is live. Daily applications open in a
 ten-minute participation window before the daily start (the two-window shape of the later server's
 `SCHEDULE_DEF_BATTLE_ARENA_JOB_PARTICIPATION` / `SCHEDULE_DEF_BATTLE_ARENA_JOB`; the clock itself is the port's
 daily UTC start). The manager's own conditions apply: a job suit worn (a thief suit fights for the Thieves, a
@@ -33,11 +32,22 @@ their authored gates (`GATE_HUNTER_SPAWN` in region 32242, `GATE_THIEF_SPAWN` in
 clock; everyone returns to where they entered from, and death or leaving ends a seat at once. With the switch
 off, none of this exists and the roster is the shipped one.
 
-Two port choices are recorded in the code where the sources are silent: the match length (ten minutes) and the
-balanced fielding above. Treasure boxes, scoring, the five arena buffs, rewards (job EXP 20/3/6, the level-banded
-reward, rune seals, blue/black stones 5/1/2 - all already extracted from the later client's
-`gameworldconfigdata`), the exchanger and the achievement, and the registration/score screens, are the epic's
-remaining slices.
+The v1.696 teleport table stores region, X, height and Z in that order. Both gates
+use height -1832. Hunter X/Z is 1243/7, Thief X/Z is 507/1902. Using the
+height as Z folds the latter into an unpublished sector and breaks re-entry.
+The four treasure stands use the same deck. Their placement is a port choice.
+Each side travels 530 or 1060 units from its gate to its first two stands.
+Range checks cross sector seams. Select a box within 15 units for a point and
+the next of five blessings. It refills after a minute. Opponent kills also
+score one point. Allies can support one another. The ten-minute clock decides
+the result and a tie draws. Remaining players return after the result minute.
+A final logout withdraws the application or seat. A fresh login returns a saved
+fighter to their entry anchor, even when the arena slot is still occupied.
+
+The result pays job and level-banded skill experience, stones and winner rune
+seals. Earned rewards use combat contribution, including qualifying support.
+A fallen contributor remains eligible for items under the earned rules.
+Honor receipts use the division and match start time across restarts.
 
 ## What is imported
 
@@ -66,6 +76,6 @@ These are inferences and port choices, not native evidence:
   a characterdata row it holds; the server resolves both by codename and refuses to boot when one is missing.
 - **No zone name.** The client authors no `textzonename` row for the four regions (by id or by code); its
   "Styria Clash" label lives in `refregion` and the arena UI text (`UIIT_STT_ARENA_JOB_WAR`), which the arena
-  screens of #3648 carry. No player can reach the ground before then: no gate links to it.
+  screens display. Only a match transfer grants entry.
 - **Off.** A build with the switch off reaps exactly what the import's marker (`.opensro-styria.json`) records and
   reads no archive.

@@ -48,7 +48,7 @@ func (rt *Runtime) settleCompanionDeath(o *cosAbnormalOwner) {
 	ref := o.ref
 	if ref == nil {
 		found := false
-		if ref, found = rt.cosReference(o.pet); !found {
+		if ref, found = rt.cosReference(o.pet, o.c); !found {
 			return
 		}
 	}
@@ -57,8 +57,14 @@ func (rt *Runtime) settleCompanionDeath(o *cosAbnormalOwner) {
 		if o.c.ActiveCOS != o.pet {
 			return
 		}
-		if band == cosBandTransport && o.pet.Container != nil {
-			rt.dropTransportCargo(o)
+		if band == cosBandTransport {
+			// Port-only explanation of a committed loss. No reward, rule or
+			// protocol change. Like other status notices it needs no switch.
+			notice := "Your trade transport died."
+			if o.pet.Container != nil && rt.dropTransportCargo(o) {
+				notice += " Cargo dropped where it fell."
+			}
+			o.private = append(o.private, wire.StatusNotificationFrame(notice))
 		}
 		o.c.ActiveCOS = nil
 	case domain.MercenaryBand:
@@ -92,17 +98,19 @@ dealer, a suited job opponent and a team-mate's kill all run the
 credit, so their transports drop.
 ================
 */
-func (rt *Runtime) dropTransportCargo(o *cosAbnormalOwner) {
+func (rt *Runtime) dropTransportCargo(o *cosAbnormalOwner) bool {
 	_, ownerCape := rt.playerRelationEquipment(o.c)
 	if o.winnerCape != 0 && ownerCape != 0 &&
 		(o.winnerCape != ownerCape || o.winnerCape == freeBattleAllOpponents) {
 		log.WithFields(log.Fields{
 			"cause": "death", "owner": o.c.Name, "winner": o.winnerName,
 		}).Info("trade: transport cargo kept with the record (fatal dealer on an opposing free-battle team)")
-		return
+		return false
 	}
 	loss := cargoLoss{cause: "death", winnerName: o.winnerName, lostTo: o.winnerAccount}
-	o.public = append(o.public, rt.scatterTransportCargo(o.division, o.c, o.pet, o.now, loss)...)
+	drops := rt.scatterTransportCargo(o.division, o.c, o.pet, o.now, loss)
+	o.public = append(o.public, drops...)
+	return len(drops) != 0
 }
 
 /*
@@ -138,6 +146,12 @@ drops' public frames.
 */
 func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Character, pet *enterworld.CharacterCOS, nowMs int64, loss cargoLoss) []wire.Frame {
 	at := rt.companionLiveSpawn(division, c, pet, nowMs)
+	if stand, safe := rt.transportStand(at); safe {
+		at = stand
+	} else {
+		log.WithFields(log.Fields{"cause": loss.cause, "region": at.RegionID, "x": at.X, "z": at.Z}).
+			Warn("trade: no nearby safe cargo stand on forced loss")
+	}
 	now := time.UnixMilli(nowMs)
 	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): marked goods
 	// keep their marker on the ground; unsold, they earn nothing.
@@ -146,6 +160,7 @@ func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Characte
 	for _, item := range rows {
 		planned := rt.scatterMonsterDrop(PlanItemDrop(item, item.Quantity, at, "", now), at, cosCargoRarity)
 		planned.LostTo = loss.lostTo
+		planned.ShedBy = c.Name
 		if added := rt.addCharacterGround(division, c, planned); added.Gid != 0 {
 			dropped = append(dropped, added)
 		}
@@ -160,14 +175,8 @@ func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Characte
 	log.WithFields(log.Fields{
 		"cause": loss.cause, "killer": killerKind, "winner": loss.winnerName,
 		"owner": c.Name, "rows": len(rows), "bags": len(dropped),
+		"region": at.RegionID, "x": at.X, "height": at.Y, "z": at.Z,
 	}).Info("trade: transport cargo scattered")
 	pet.Container.Rows = nil
-	if len(dropped) == 0 {
-		return nil
-	}
-	cargo := rt.groundReferences(dropped)
-	for _, item := range dropped {
-		cargo = append(cargo, wire.DropBroadcastFrames(item.SpawnRow(true))...)
-	}
-	return cargo
+	return rt.cargoDropFrames(dropped)
 }

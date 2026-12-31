@@ -82,6 +82,7 @@ func wolfBloodBonus(step petCombatStep, actor int, target uint32, mods companion
 	}
 	if skill, level, ok := companion.Passive(step.pet, "Bloodscent", mods); ok && skill.ID == stack.book {
 		damage = float64(stack.count) * skill.ValueAt(level)
+		damage *= companion.D.Rules.BloodscentDamagePercent / 100
 		if skill.Option == 3 {
 			crit = float64(stack.count) * 0.5
 		}

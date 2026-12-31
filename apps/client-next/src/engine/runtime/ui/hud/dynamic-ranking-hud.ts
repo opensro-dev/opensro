@@ -18,9 +18,14 @@ loop.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
+import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { DynamicRankingBoard } from "@/engine/contracts/dynamic-ranking";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+
+// The list's scroll bar: its arrows and its thumb.
+const SCROLL = verticalScrollIds( "dynamic-ranking-scroll" );
 
 // The open window's re-ask cadence: a live board, not the snapshot
 // from the moment it opened (the playbook's 30-second refresh rule).
@@ -64,7 +69,7 @@ Moves the first visible row by whole rows, clamped to the list.
 ================
 	*/
 	function scroll( delta: number, total: number, page: number ) {
-		firstRow = Math.min( Math.max( 0, total - page ), Math.max( 0, firstRow + delta ) );
+		firstRow = Math.min( Math.max( 0, total - page ), Math.max( 0, Math.round( firstRow ) + delta ) );
 	}
 	/*
 ================
@@ -76,7 +81,7 @@ The scrollbar thumb dragged by dy pixels over its travel.
 	function dragThumb( dy: number, total: number, page: number ) {
 		if ( thumbTravel <= 0 ) return;
 		const range = Math.max( 0, total - page );
-		firstRow = Math.min( range, Math.max( 0, Math.round( firstRow + dy * range / thumbTravel ) ) );
+		firstRow = dragRow( firstRow, dy, range, thumbTravel );
 	}
 	return {
 		/*
@@ -88,7 +93,7 @@ What the window draws: the board on show and the first visible row.
 opening.)
 ================
 		*/
-		state: () => ({ board, firstRow }),
+		state: () => ({ board, firstRow: Math.round( firstRow ) }),
 		/*
 ================
 click
@@ -104,8 +109,8 @@ id is this window's.
 				firstRow = 0;
 				return true;
 			}
-			if ( id === "dynamic-ranking-scroll-up" || id === "dynamic-ranking-scroll-down" ) {
-				scroll( id === "dynamic-ranking-scroll-up" ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
+			if ( id === SCROLL.up || id === SCROLL.down ) {
+				scroll( id === SCROLL.up ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
 				return true;
 			}
 			return false;
@@ -127,7 +132,7 @@ geometry the last frame drew. True when the event was the list's
 				scroll( Math.sign( event.delta ?? 0 ), drawnList.total, drawnList.page );
 				return true;
 			}
-			if ( event.id === "dynamic-ranking-scroll-thumb" && drawnList ) {
+			if ( event.id === SCROLL.thumb && drawnList ) {
 				if ( event.kind === "drag" ) dragThumb( event.dy ?? 0, drawnList.total, drawnList.page );
 				return true;
 			}

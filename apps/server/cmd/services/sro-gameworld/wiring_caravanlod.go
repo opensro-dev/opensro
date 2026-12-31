@@ -110,6 +110,20 @@ func (game *gameplayPlane) caravanQuiet(nowMs int64) bool {
 
 /*
 ================
+appendCaravanMarker
+
+Keep moving, idle and hired traders off the GM overlay alike.
+================
+*/
+func appendCaravanMarker(rows []wire.BetaMapPlayer, index int, unit *caravanai.AgentUnit) []wire.BetaMapPlayer {
+	if unit.Role == caravanai.RoleTrader {
+		return rows
+	}
+	return append(rows, caravanMapRow(index, unit))
+}
+
+/*
+================
 caravanMapRow
 
 An agent's row on the GM world map.

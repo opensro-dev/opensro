@@ -176,7 +176,16 @@ Caller holds no door: the guard below takes it.
 ================
 */
 func (rt *Runtime) judgePetCounter(key petOwnerKey, state *petSession) (wire.Frame, bool) {
+	if state == nil || state.character == nil {
+		return wire.Frame{}, false
+	}
 	guard := rt.deps.AcquireRead(key.division)
+	pet := state.character.CompanionByGID(key.gid)
+	ref, valid := rt.cosReferenceVerdict(pet)
+	if !valid || ref.TidWord>>11 != attackPetBand {
+		guard.Release()
+		return wire.Frame{}, false
+	}
 	counts, ok := petSkillCounterCounts(state, key.gid)
 	guard.Release()
 	if !ok {

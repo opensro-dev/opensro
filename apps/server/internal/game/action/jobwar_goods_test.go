@@ -120,7 +120,7 @@ func (f *fakeJobWarHooks) Pending(c *enterworld.Character) []jobwar.Payout {
 	for _, p := range f.pending {
 		marked := false
 		for _, paid := range f.paid {
-			marked = marked || paid.key == jobWarPayoutKey(p)
+			marked = marked || paid.key == jobwar.PayoutKey(p)
 		}
 		if !marked && p.Account == c.AccountID {
 			out = append(out, p)
@@ -138,7 +138,7 @@ func (f *fakeJobWarHooks) Paid(p jobwar.Payout, goldCredited int64, _ time.Time)
 	if f.paidErr != nil {
 		return f.paidErr
 	}
-	f.paid = append(f.paid, fakeJobWarPaid{key: jobWarPayoutKey(p), gold: goldCredited})
+	f.paid = append(f.paid, fakeJobWarPaid{key: jobwar.PayoutKey(p), gold: goldCredited})
 	return nil
 }
 
@@ -218,10 +218,10 @@ func TestJobWarGoodsDropMarked(t *testing.T) {
 	}
 	refs[goods.Codename] = goods
 	at := simulation.Spawn{RegionID: mob.Spawn.RegionID, X: mob.Spawn.X, Y: mob.Spawn.Y, Z: mob.Spawn.Z}
-	if frames := rt.JobWarDropGoods(testDivision, mob.Gid, at, "SWORD_NOT_GOODS", 5, jobWarTestRun, clock.NowMs()); frames != nil {
+	if frames := rt.JobWarDropGoods(testDivision, mob.Gid, at, []string{"SWORD_NOT_GOODS"}, 5, jobWarTestRun, clock.NowMs()); frames != nil {
 		t.Fatal("a non-goods item dropped", frames)
 	}
-	if frames := rt.JobWarDropGoods(testDivision, mob.Gid, at, goods.Codename, 5, jobWarTestRun, clock.NowMs()); len(frames) == 0 {
+	if frames := rt.JobWarDropGoods(testDivision, mob.Gid, at, []string{goods.Codename}, 5, jobWarTestRun, clock.NowMs()); len(frames) == 0 {
 		t.Fatal("no drop frames")
 	}
 	heaps := rt.Ground.AllInPopulation(testDivision, grounditem.Population{})

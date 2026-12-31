@@ -14,6 +14,11 @@ crashes (BUG-064, #499, #627, the shop beside its transport) came from two.
 
 ===========================================================================
 */
+import type { UiControl, UiRect } from "@/engine/contracts/ui";
+
+// The windows an NPC's interaction draws (the shop and the warehouse). The
+// server holds the player at the keeper while either is open.
+const NPC_WINDOWS = [ "Shop", "Storage" ] as const;
 
 /*
 ================
@@ -32,12 +37,19 @@ export function uiPanels() {
 		"Battle Arena",
 		"Blocking",
 		"COS inventory",
+		// Port-only, later-native (v1.696, SRO_CRAFTING): craft-list.ts.
+		"Craft",
+		"Craft lesson",
+		"Craft recipes",
 		"Cave of Discipline",
 		"Changelog",
 		"Character",
 		"Chat",
 		"Collection Book",
 		"Dynamic Ranking",
+		// Port-only, custom (SRO_PVP_QUEUE): the duel queue and its board.
+		"PvP Queue",
+		"PvP Kings",
 		"Event Calendar",
 		"Experimental",
 		"Fortress war application",
@@ -59,6 +71,8 @@ export function uiPanels() {
 		"Party",
 		"Party Matching",
 		"Quests",
+		// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission panel.
+		"Server Mission",
 		"Shop",
 		"Skills",
 		"Skin change",
@@ -66,6 +80,7 @@ export function uiPanels() {
 		"Storage",
 		"Styria Clash",
 		"System",
+		"Temple area Point",
 		"Title",
 		"Unique History",
 		"Unique Status"
@@ -102,6 +117,27 @@ export function panelCloseId( panel: UiPanel ): PanelCloseId {
 
 /*
 ================
+panelBody
+
+A region as large as the panel's window, drawn under its other controls. It
+is fitted and moved with them, so it says where the window is on the screen.
+================
+*/
+export function panelBody( panel: UiPanel, rect: UiRect ): UiControl {
+	return { id: panelBodyId( panel ), label: "", kind: "region", rect };
+}
+
+/*
+================
+panelBodyId
+================
+*/
+export function panelBodyId( panel: UiPanel ): string {
+	return panel + "-body";
+}
+
+/*
+================
 closedPanel
 
 The panel a close control id names, or undefined for any other control.
@@ -111,4 +147,23 @@ export function closedPanel( id: string ): UiPanel | undefined {
 	if ( !id.startsWith( CLOSE_WINDOW_PREFIX ) ) return undefined;
 	const name = id.slice( CLOSE_WINDOW_PREFIX.length );
 	return isUiPanel( name ) ? name : undefined;
+}
+
+/*
+================
+releasesNpcWindow
+
+Whether a switch from one panel to another, non-empty one must end the NPC
+interaction (npc-close). One panel draws at a time, so any other window
+hides the shop or the warehouse, and hiding either ends the interaction as
+its close does (closePanelByPlayer). Without the release the server
+kept the player held and refused every walk (interactionLocked,
+BR-261213-2209-A796: the PvP Queue icon over an open warehouse). Closing to
+no panel already sends it (the player's close); one NPC window replacing
+the other is the server's own switch.
+================
+*/
+export function releasesNpcWindow( from: string, next: string ): boolean {
+	const windows: readonly string[] = NPC_WINDOWS;
+	return windows.includes( from ) && next !== "" && !windows.includes( next );
 }

@@ -10,7 +10,8 @@ the summoner item's subtype, the way the writer laid the record out.
 
 ===========================================================================
 */
-import type { InventoryItem } from "@/engine/contracts/gameplay";
+import type { InventoryItem, ItemSocket } from "@/engine/contracts/gameplay";
+import { crc32 } from "../archive/zip.ts";
 // Value imports here stay relative: the asset pipeline and script tests load
 // this file in Node, which does not resolve the "@/" alias (so no viewOf).
 
@@ -46,6 +47,29 @@ export function etcCarriesPlusByte( typeFlags: number ): boolean {
 // A rented row's equipment body ends with its deletion deadline (u64 unix ms,
 // the port's wire leg for native _RentItemInfo, #4240); rentRefs names the
 // rental kinds, learned with the reference rows, so only such a row reads it.
+// Port-only, custom. Mirrors item/wire/binding.go on item bodies only.
+const BOUND_FLAG = 0x80000000,
+	ACCOUNT_FLAG = 0x40000000,
+	FOREIGN_FLAG = 0x20000000,
+	RESALE_FLAG = 0x10000000,
+	SOCKET_FLAG = 0x08000000,
+	REFERENCE_MASK = 0x07ffffff;
+
+// Port-only (#3911): the server's domain.MaxItemSockets.
+export const MAX_ITEM_SOCKETS = 3;
+
+/*
+================
+bodyReference
+
+The item id an item body's first word names, without the ownership and
+socket marks the port keeps in its high bits.
+================
+*/
+export function bodyReference( word: number ): number {
+	return word & REFERENCE_MASK;
+}
+
 /*
 ================
 decodeInventoryItem
@@ -75,7 +99,16 @@ take
 		u16 = () => v.getUint16( take( 2 ), true ),
 		u32 = () => v.getUint32( take( 4 ), true ),
 		u64 = () => v.getBigUint64( take( 8 ), true ).toString();
-	const refObjId = u32();
+	const marked = u32(), refObjId = bodyReference( marked );
+	const binding = (marked & BOUND_FLAG) ?
+		(marked & FOREIGN_FLAG) ?
+			"foreign" :
+			(marked & ACCOUNT_FLAG) ?
+			"account" :
+			(marked & RESALE_FLAG) ?
+			"resale" :
+			"character" :
+		undefined;
 	if ( refObjId === 0 ) return { item: null, next: o };
 	const typeFlags = refs.get( refObjId );
 	if ( typeFlags === undefined ) throw new Error( "Unknown inventory reference" );
@@ -88,7 +121,7 @@ take
 		summon: InventoryItem["summon"],
 		transformRefObjId: number | undefined,
 		rentExpiresUnixMs: number | undefined;
-	const magic: string[] = [];
+	const magic: string[] = [], sockets: ItemSocket[] = [];
 	/*
 ================
 options
@@ -99,7 +132,27 @@ options
 		if ( count > 12 ) throw new Error( "Invalid inventory magic count" );
 		for ( let i = 0; i < count; i++ ) magic.push( u64() );
 	}
+	/*
+================
+readSockets
+
+Port-only (#3911): the made sockets, last in an equipment body whose
+reference carries SOCKET_FLAG. Mirrors the server's item/wire/itemsockets.go.
+================
+	*/
+	function readSockets() {
+		const count = u8();
+		if ( count === 0 || count > MAX_ITEM_SOCKETS ) throw new Error( "Invalid item socket count" );
+		for ( let i = 0; i < count; i++ ) {
+			const index = u8(), stone = u32(), level = u8();
+			if ( index >= MAX_ITEM_SOCKETS || sockets.some( socket => socket.index === index ) ) {
+				throw new Error( "Invalid item socket" );
+			}
+			sockets.push( { index, stone, level } );
+		}
+	}
 	const band = typeFlags & 0x60, group = typeFlags & 0x780, sub = typeFlags & 0xf800;
+	if ( (marked & SOCKET_FLAG) && band !== 0x20 ) throw new Error( "Sockets on an item without them" );
 	if ( band === 0x20 ) {
 		plus = u8();
 		variance = u64();
@@ -111,6 +164,7 @@ options
 			const deadline = Number( v.getBigUint64( take( 8 ), true ) );
 			if ( deadline > 0 ) rentExpiresUnixMs = deadline;
 		}
+		if ( marked & SOCKET_FLAG ) readSockets();
 	} else if ( band === 0x60 ) {
 		if ( group === 0x280 ) quantity = u32();
 		else {
@@ -172,6 +226,10 @@ options
 	return {
 		item: {
 			slot: 0,
+			...(binding ? { binding } : {}),
+			...(binding === "foreign" && (marked & ACCOUNT_FLAG) && (marked & RESALE_FLAG) ?
+				{ prizeClaim: Math.max( 1, crc32( p.subarray( offset, o ) ) ) } :
+				{}),
 			refObjId,
 			typeFlags,
 			quantity,
@@ -179,6 +237,7 @@ options
 			durability,
 			variance,
 			magic,
+			...(sockets.length ? { sockets } : {}),
 			...(summon ? { summon } : {}),
 			...(transformRefObjId === undefined ? {} : { transformRefObjId }),
 			...(rentExpiresUnixMs === undefined ? {} : { rentExpiresUnixMs }),

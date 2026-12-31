@@ -114,7 +114,6 @@ func TestQueuedPressStartsOnItsTickInstant(t *testing.T) {
 
 	lifecycle, _ := queued.ActionLifecycleMs()
 	horizon := startMs + 2*int64(lifecycle) + testTickSlackMs
-	var queuedToken uint32
 	var openTick, closeTick int64
 	for tick := startMs + 100; tick <= horizon && closeTick == 0; tick += 100 {
 		if tick == startMs+testQueuedPressAtMs {
@@ -125,10 +124,11 @@ func TestQueuedPressStartsOnItsTickInstant(t *testing.T) {
 		}
 		clock.now = time.UnixMilli(tick + lateTickLagMs)
 		routed := rt.TickHook()(tick)
-		if token, ok := castOpenTokenInBursts(routed, queued.ID); ok && openTick == 0 {
-			queuedToken, openTick = token, tick
+		if _, ok := castOpenTokenInBursts(routed, queued.ID); ok && openTick == 0 {
+			openTick = tick
 		}
-		if openTick != 0 && hasSkillEffectModeForToken(routed, 0x02, queuedToken) {
+		// The natural end publishes nothing (normalEnd): the bracket retires.
+		if openTick != 0 && tick > openTick && !rt.hasOpenSkillCast(testDivision, c.Name) {
 			closeTick = tick
 		}
 	}

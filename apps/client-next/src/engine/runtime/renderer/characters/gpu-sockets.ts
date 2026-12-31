@@ -78,8 +78,13 @@ const COLUMN = 4;
 // A readback key: gid x GPU_ANIMATION_NODES + node (a GPU rig has at most
 // GPU_ANIMATION_NODES nodes).
 const KEY_NODES = GPU_ANIMATION_NODES;
-// Tickets whose job keys are kept until their bones land.
-const KEY_RING = 8;
+// Tickets whose job keys are kept until their bones land: the frames a
+// readback may take to map. A readback older than the ring is dropped, and
+// at 8 a fast frame rate (a still character, 300+ fps, a ~30 ms map) made
+// every readback that late: none landed again, and attached actors kept
+// their last landed pose while the GPU-drawn mesh moved on (#6282). 128
+// frames is 256 ms at 500 fps; one entry holds 20 bytes a job.
+const KEY_RING = 128;
 // Frames a bone stays read back after its last read.
 const WANTED_FRAMES = 30;
 // A job that reads no bone, or a dropped one.
@@ -154,7 +159,7 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	let frame = 0, replays = 0;
 	// Each job's validity at queue time, and the holders' palette streams.
 	let valid = new Uint8Array( 0 );
-	const residency = new Map<number, PaletteStreams>();
+	const residency = new Map<number, PaletteStreams | null>();
 	const wanted = new Map<number, Wanted>();
 	const ring: TicketKeys[] = Array.from( { length: KEY_RING }, () => ({
 		ticket: 0,
@@ -354,15 +359,25 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	================
 	collectResidency
 
-	Each drawn actor's palette streams, from this frame's groups.
+	Only a bone job needs a holder's palette. Index the requested
+	holders, then stop as soon as every one has its first stream.
 	================
 	*/
 	function collectResidency( groups: Iterable<GroupFrame> ) {
 		residency.clear();
+		for ( let i = 0; i < jobs.count; i++ ) {
+			if ( jobs.nodes[i] !== NO_NODE ) residency.set( holderGids[i]!, null );
+		}
+		let needed = residency.size;
+		if ( !needed ) return;
 		for ( const group of groups ) {
 			const streams = group.batch.streams;
 			if ( !streams ) continue;
-			for ( const row of group.rows ) if ( !residency.has( row.gid ) ) residency.set( row.gid, streams );
+			for ( const row of group.rows ) {
+				if ( residency.get( row.gid ) !== null ) continue;
+				residency.set( row.gid, streams );
+				if ( --needed === 0 ) return;
+			}
 		}
 	}
 
@@ -386,15 +401,20 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	================
 	targetRow
 
-	Job's row in each of group's skinned draws: a ribbon, particle, cloth
-	or emission draw places its row another way.
+	Job's row in each of group's mesh draws: a ribbon, particle or emission
+	draw places its row another way. A cloth draw is a mesh draw: its
+	vertices live in the body's skeleton space and its row carries the
+	world, as native draws every submesh of an object under the one world
+	it sets, the dynamic cloth batch (A5CF10) included
+	(CObjRendererVS_RenderObjectBatch A5EE80). Left out, a rider's avatar
+	dress kept the CPU row and was drawn at the mount's feet (#6104).
 	================
 	*/
 	function targetRow( group: GroupFrame, job: number, row: number ) {
 		for ( let p = 0; p < group.batch.draws.length; p++ ) {
 			const draw = group.batch.draws[p], primitive = group.model.primitives[p];
 			if ( !draw || !primitive || group.batch.particles[p] ) continue;
-			if ( !primitive.emission && !primitive.ribbon && !primitive.cloth ) writer.target( job, draw, row );
+			if ( !primitive.emission && !primitive.ribbon ) writer.target( job, draw, row );
 		}
 	}
 

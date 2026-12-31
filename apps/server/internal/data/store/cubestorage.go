@@ -26,6 +26,9 @@ GuildRecord.Storage gains no nested key.
 ================
 */
 type accountStorageRecord struct {
+	// These account receipts are top-level only, never nested in guilds.
+	WarehouseDiscountUsed bool             `json:"warehouseDiscountUsed,omitempty"`
+	MallRenewals          map[string]int64 `json:"mallRenewals,omitempty"`
 	domain.AccountStorage
 	CubeStorages []domain.SlotCubeStorage `json:"cubeStorages,omitempty"`
 }
@@ -187,8 +190,10 @@ packAccountStorage
 */
 func packAccountStorage(storage domain.AccountStorage) accountStorageRecord {
 	return accountStorageRecord{
-		AccountStorage: storage,
-		CubeStorages:   packSlotCubeStorages(storage.Rows),
+		AccountStorage:        storage,
+		WarehouseDiscountUsed: storage.WarehouseDiscountUsed,
+		MallRenewals:          storage.MallRenewals,
+		CubeStorages:          packSlotCubeStorages(storage.Rows),
 	}
 }
 
@@ -199,6 +204,8 @@ unpackAccountStorage
 */
 func unpackAccountStorage(record accountStorageRecord) domain.AccountStorage {
 	storage := record.AccountStorage
+	storage.WarehouseDiscountUsed = record.WarehouseDiscountUsed
+	storage.MallRenewals = record.MallRenewals
 	unpackSlotCubeStorages(storage.Rows, record.CubeStorages)
 	return storage
 }

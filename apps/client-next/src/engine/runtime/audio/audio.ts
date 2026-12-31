@@ -31,14 +31,19 @@ import type { Pose, WorldClockSeed } from "@/engine/contracts/gameplay";
 import { createUiSoundCatalog, type UiSoundHandle } from "@/engine/foundation/ui/sound-catalog";
 import { createItemSoundCatalog, createItemDropSoundCatalog } from "@/engine/foundation/audio/item-sound-catalog";
 import { itemSoundCategory } from "@/engine/foundation/audio/item-sounds";
+import { standInType } from "@/engine/foundation/gameplay/job-gear";
 import { createMusic } from "./music/music";
 import { regionMusicMode } from "@/engine/foundation/gameplay/event-environment";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SoundEvent } from "@/engine/contracts/audio";
 import { hypot3 } from "@/engine/foundation/math/hypot";
 import { audioSpace } from "@/engine/foundation/audio/space";
+import { distanceAmplitude, SILENT_DISTANCE } from "@/engine/foundation/audio/attenuation";
 const MAX_DECODES = 2, SOUND_INPUT_BYTES = 4 << 20, SOUND_RESIDENT_BYTES = 32 << 20;
 const RESIDENCY_RETRY_SECONDS = 2;
+const MAX_VOICES = 32;
+// CGEffSoundBody_LoadSoundByName (8F0470) makes three buffers for each file.
+const MAX_VOICES_PER_FILE = 3;
 // The listener's values in Web Audio space: position, forward, up.
 const LISTENER_VALUES = 9, LISTENER_FORWARD = 3, LISTENER_UP = 6, VECTOR = 3;
 // What each context's listener last received (placeListener). Every
@@ -145,6 +150,21 @@ function changedValues( placed: Float64Array, offset: number, values: readonly n
 
 /*
 ================
+VoiceGain
+
+What a live voice's volume is made of. The distance is where it started
+from the listener, 0 for a sound with no place in the world.
+================
+*/
+interface VoiceGain {
+	readonly gain: GainNode;
+	readonly level: number;
+	readonly ambient: boolean;
+	readonly distance: number;
+}
+
+/*
+================
 createAudio
 ================
 */
@@ -159,18 +179,28 @@ export function createAudio( assets: AssetOwner, origin: string, random: Present
 	const preparation = createSoundPreparation( assets, origin );
 	let admittedGid = 0, admittedSounds = false;
 	let preferences = initialAudioOptions();
-	const voiceGains = new Map<AudioBufferSourceNode, { gain: GainNode; level: number; ambient: boolean; }>();
+	const voiceGains = new Map<AudioBufferSourceNode, VoiceGain>();
 	/*
 ================
 mixGain
 ================
 	*/
-	function mixGain( level: number, ambient: boolean ) {
-		return level *
-			audioAmplitude(
-				ambient ? preferences.environment : preferences.effects,
-				ambient ? preferences.muteEnvironment : preferences.muteEffects
-			);
+	function mixGain( { level, ambient, distance }: Omit<VoiceGain, "gain"> ) {
+		if ( ambient ) return level * audioAmplitude( preferences.environment, preferences.muteEnvironment );
+		return level * audioAmplitude( preferences.effects, preferences.muteEffects ) *
+			distanceAmplitude( distance, preferences.effects );
+	}
+	/*
+================
+playing
+
+How many live voices sound one decoded file.
+================
+	*/
+	function playing( buffer: AudioBuffer ): number {
+		let count = 0;
+		for ( const voice of voices ) if ( voice.buffer === buffer ) count++;
+		return count;
 	}
 	let context: AudioContext | null = null,
 		disposed = false,
@@ -426,8 +456,9 @@ nativeItem
 			![ "SND_EQUIP", "SND_DROPITEM" ].includes( cue.handle ) || !Number.isInteger( cue.typeFlags ) ||
 			cue.typeFlags < 0 || cue.typeFlags > 0xffff
 		) throw Error( "Invalid ITEM sound request" );
-		const rows =
-			(cue.handle === "SND_EQUIP" ? itemSoundCatalog : itemDropSoundCatalog)[itemSoundCategory( cue.typeFlags )];
+		const rows = (cue.handle === "SND_EQUIP" ? itemSoundCatalog : itemDropSoundCatalog)[
+			itemSoundCategory( standInType( cue.typeFlags ) )
+		];
 		if ( !rows?.length ) return; // Native exact key miss is silent, including avatar TIDs.
 		const row = rows[random.range( 0, rows.length )]!, id = "item:" + ++uiSequence;
 		// 8F9710 -> 8F9280(null position): master effects volume only.
@@ -459,7 +490,7 @@ Gain changes preserve live source identity, authored weighting and timers.
 		music.volume(
 			audioAmplitude( preferences.bgm, preferences.muteBgm )
 		);
-		for ( const voice of voiceGains.values() ) voice.gain.gain.value = mixGain( voice.level, voice.ambient );
+		for ( const voice of voiceGains.values() ) voice.gain.gain.value = mixGain( voice );
 	}
 	return {
 		/*
@@ -757,10 +788,10 @@ step
 			}
 			for ( const [id, event] of pending ) {
 				// A89190 rejects inaudible positional voices before allocating playback.
-				if (
-					event.spatial !== false &&
-					hypot3( event.x - listener[0], event.y - listener[1], event.z - listener[2] ) >= 300
-				) {
+				const distance = event.spatial === false ?
+					0 :
+					hypot3( event.x - listener[0], event.y - listener[1], event.z - listener[2] );
+				if ( distance >= SILENT_DISTANCE ) {
 					pending.delete( id );
 					continue;
 				}
@@ -780,7 +811,9 @@ step
 				if ( context.state !== "running" ) continue;
 				buffers.delete( event.path );
 				buffers.set( event.path, buffer );
-				if ( voices.size >= 32 ) {
+				// A87FE0 finds no free buffer once a file's three are playing, and
+				// A88AB0 then plays one that already sounds: nothing new is heard.
+				if ( voices.size >= MAX_VOICES || playing( buffer ) >= MAX_VOICES_PER_FILE ) {
 					if ( !event.loop ) pending.delete( id );
 					continue;
 				}
@@ -793,14 +826,15 @@ step
 				if ( source.loop ) source.loopEnd = audioLoopEnd( buffer.length, buffer.sampleRate );
 				if ( event.loop || id.startsWith( "ambient:" ) ) loops.set( id, source );
 				const level = Math.max( 0, Math.min( 1, event.gain ) ), ambient = id.startsWith( "ambient:" );
-				gain.gain.value = mixGain( level, ambient );
-				voiceGains.set( source, { gain, level, ambient } );
+				const voice = { gain, level, ambient, distance };
+				gain.gain.value = mixGain( voice );
+				voiceGains.set( source, voice );
 				if ( panner ) {
 					panner.panningModel = "equalpower";
+					// The panner only places the sound: mixGain holds its volume,
+					// fixed at the start as A89190 fixes it.
 					panner.distanceModel = "linear";
-					panner.refDistance = 100;
-					panner.maxDistance = 300;
-					panner.rolloffFactor = 1;
+					panner.rolloffFactor = 0;
 					const [x, y, z] = audioSpace( [ event.x, event.y, event.z ] );
 					panner.positionX.value = x;
 					panner.positionY.value = y;

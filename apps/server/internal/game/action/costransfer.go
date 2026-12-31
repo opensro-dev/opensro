@@ -185,7 +185,7 @@ func (rt *Runtime) cosBagEntryRefusal(item inventory.Item) (uint8, bool) {
 	// cannot-move-to-summon-item banner. The pickup share policy
 	// keeps its own alchemy exemption (isPersonalQuestPickupItem);
 	// this guard does not borrow it.
-	if isQuestItemTypeID(item.TypeFlags) {
+	if isQuestItemTypeID(item.TypeFlags, item.RefObjID) {
 		return wire.ErrCodeCannotEnterCosBag, true
 	}
 	// The native validator also refuses every row whose reference
@@ -230,7 +230,7 @@ func playerBagEntryRefusal(item inventory.Item) (uint8, bool) {
 	// the companion itself, whose dismissal returns every row.
 	// The answer is the 0x43 invalid-target byte the storage
 	// doors use for the same refusal family.
-	if isQuestItemTypeID(item.TypeFlags) {
+	if isQuestItemTypeID(item.TypeFlags, item.RefObjID) {
 		return errCodeInvalidStorageTarget, true
 	}
 	// Trade goods never enter the personal bag (#3144): they live

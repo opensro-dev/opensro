@@ -125,6 +125,35 @@ func TestImpactPlanningRefusesACopyOfTheOtherBuild(t *testing.T) {
 
 /*
 ================
+TestEnragedVariantLocksItsBuildWithTheSwitchOff
+
+An Enraged variant (SRO_SERVER_MISSIONS) carries its build like a
+SRO_STR_INT_UNIQUES copy, and the same admission refuses the other
+build whatever that switch says (F12): the lock reads the reference,
+never the switch.
+================
+*/
+func TestEnragedVariantLocksItsBuildWithTheSwitchOff(t *testing.T) {
+	t.Setenv("SRO_STR_INT_UNIQUES", "0")
+	rt, _, c, target := newCombatTestRuntimeMonsterTuned(t, 500, 20, 0, func(ref *monster.MonsterRef) {
+		ref.MonsterType = 3
+		ref.UniqueBuild = monster.UniqueBuildINT
+		ref.EnragedOf = 1954
+	})
+	now := rt.Now().UnixMilli()
+	formulas := []combat.Result{{Damage: 10}}
+	c.Strength, c.Intellect = testInt64(300), testInt64(100)
+	if plans, planned := rt.planMonsterImpacts(testDivision, c, enterworld.SkillRow{}, target, formulas, now); planned || len(plans) != 0 {
+		t.Fatalf("a physical caster planned %d impacts on the INT Enraged variant", len(plans))
+	}
+	c.Strength, c.Intellect = testInt64(100), testInt64(300)
+	if plans, planned := rt.planMonsterImpacts(testDivision, c, enterworld.SkillRow{}, target, formulas, now); !planned || len(plans) == 0 {
+		t.Fatal("a magical caster was refused by the INT Enraged variant")
+	}
+}
+
+/*
+================
 TestStrIntCopiesPayTheirBaseCounts
 
 The unique prepass reads the base's codename, so a copy keeps the

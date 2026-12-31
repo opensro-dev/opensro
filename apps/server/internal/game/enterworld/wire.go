@@ -9,6 +9,7 @@ package enterworld
 
 import (
 	"encoding/json"
+	"math"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
@@ -202,6 +203,7 @@ func BuildItemBody(row WireItem) []byte {
 		quantity = 0xffff
 	}
 	return wire.ItemBody{
+		CharacterBound: row.CharacterBound, RewardSale: row.RewardSale && row.Summon == nil, AccountSupply: row.AccountSupply,
 		TradeOwner:   row.TradeOwner,
 		RefObjID:     refObjID,
 		TypeFlags:    row.TypeFlags,
@@ -210,6 +212,7 @@ func BuildItemBody(row WireItem) []byte {
 		Durability:   uint32(durability),
 		Quantity:     uint16(quantity),
 		MagicOptions: magicOptions,
+		Sockets:      row.Sockets,
 		Data:         row.Data, Summon: domain.CloneCOS(row.Summon),
 		// A rental's deadline rides its login row as it rides every
 		// live one (inventory.Item.Body): dropped here, a rented avatar
@@ -318,7 +321,8 @@ func BuildLocalPlayerEntryPayload(character *Character, entry *LocalPlayerEntry,
 	// the derived maxima serve as the emission clamp/fallback here.
 	currentHp := CurrentHP(character)
 	currentMp := CurrentMP(character)
-	skillPoints := coerceInt(charSkillPoints(character), 0, 0x7fffffff, 0)
+	// Skill and mastery refunds may exceed the ordinary earning cap.
+	skillPoints := coerceInt(charSkillPoints(character), 0, math.MaxUint32, 0)
 	statPoints := coerceInt(charStatPoints(character), 0, 0xffff, 0)
 	gold := coerceInt(charGold(character), 0, 0x7fffffff, 0)
 	experience := coerceInt(charExperience(character), 0, 0x7fffffff, 0)

@@ -1,6 +1,8 @@
 package grounditem
 
 import (
+	"math/rand"
+	"slices"
 	"testing"
 	"time"
 )
@@ -157,35 +159,35 @@ func TestRegistryHasExpiredOwner(t *testing.T) {
 	registry := NewRegistry()
 	now := time.Unix(10_000, 0)
 
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("an empty registry reported an expired owner")
 	}
 	registry.Add("1", Item{RefObjID: 4, OwnerJID: 7})
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("a reserved entry without a timestamp reported expired")
 	}
 	registry.Add("1", Item{RefObjID: 5, DroppedAt: now.Add(-OwnerLifetime)})
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("a public entry at its lifetime reported an expired owner")
 	}
 	registry.Add("2", Item{RefObjID: 3, OwnerJID: 7, DroppedAt: now.Add(-OwnerLifetime + time.Second)})
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("a reserved entry one second short of its lifetime reported expired")
 	}
 	reserved := registry.Add("2", Item{RefObjID: 1, OwnerJID: 9, DroppedAt: now.Add(-OwnerLifetime)})
-	if !registry.HasExpiredOwner(now, OwnerLifetime) {
+	if !registry.HasExpiredOwner(now) {
 		t.Fatal("a reserved entry exactly at its lifetime did not report expired")
 	}
 	// The peek is read-only: the release pass still takes the row, and
 	// clears only its reservation.
-	released := registry.ReleaseExpiredOwners("2", now, OwnerLifetime)
+	released := registry.ReleaseExpiredOwners("2", now)
 	if len(released) != 1 || released[0].Gid != reserved.Gid {
 		t.Fatalf("release after the peek freed %v, want only the elapsed reservation", released)
 	}
 	if got, ok := registry.Get("2", reserved.Gid); !ok || got.OwnerJID != 0 {
 		t.Fatalf("released row = %+v (present %v), want it public and present", got, ok)
 	}
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("the peek still reports an expired owner after the release")
 	}
 }
@@ -194,11 +196,11 @@ func TestRegistryHasExpiredOwner(t *testing.T) {
 ================
 TestRegistryHasExpiredOwnerTracksTheEarliestStamp
 
-The cached earliest owned stamp follows the mutations that move it:
-a later add leaves the peek quiet, an earlier add lowers it in place,
-and removing the earliest owned drop refreshes from the next one, so
-the answer flips at that drop's own boundary - never early, never
-late. With the stamp warm, the idle peek allocates nothing.
+The front of the owned lists follows the mutations that move it: a
+later add leaves the peek quiet, an earlier add goes in front of it, and
+removing the earliest owned drop uncovers the next one, so the answer
+flips at that drop's own boundary - never early, never late. The idle
+peek allocates nothing.
 ================
 */
 func TestRegistryHasExpiredOwnerTracksTheEarliestStamp(t *testing.T) {
@@ -206,24 +208,24 @@ func TestRegistryHasExpiredOwnerTracksTheEarliestStamp(t *testing.T) {
 	now := time.Unix(20_000, 0)
 
 	registry.Add("1", Item{RefObjID: 2, OwnerJID: 7, DroppedAt: now.Add(-10 * time.Second)})
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("a reserved entry ten seconds old reported expired")
 	}
 	earliest := registry.Add("2", Item{RefObjID: 1, OwnerJID: 9, DroppedAt: now.Add(-OwnerLifetime)})
-	if !registry.HasExpiredOwner(now, OwnerLifetime) {
-		t.Fatal("an earlier owned add did not lower the cached stamp")
+	if !registry.HasExpiredOwner(now) {
+		t.Fatal("an earlier owned add did not go to the front")
 	}
 	if _, ok := registry.Remove("2", earliest.Gid); !ok {
 		t.Fatal("the earliest owned drop was not stored")
 	}
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("the peek kept the removed drop's stamp")
 	}
-	if !registry.HasExpiredOwner(now.Add(OwnerLifetime-10*time.Second), OwnerLifetime) {
+	if !registry.HasExpiredOwner(now.Add(OwnerLifetime - 10*time.Second)) {
 		t.Fatal("the remaining reserved entry did not report at its own boundary")
 	}
 	if allocs := testing.AllocsPerRun(10, func() {
-		registry.HasExpiredOwner(now, OwnerLifetime)
+		registry.HasExpiredOwner(now)
 	}); allocs != 0 {
 		t.Fatalf("idle owner peek allocated %v times per run, want 0", allocs)
 	}
@@ -244,48 +246,48 @@ func TestRegistryHasExpiredOwnerReplacedOnlyOwnedDrop(t *testing.T) {
 
 	registry := NewRegistry()
 	only := registry.Add("1", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: now.Add(-OwnerLifetime)})
-	if !registry.HasExpiredOwner(now, OwnerLifetime) {
+	if !registry.HasExpiredOwner(now) {
 		t.Fatal("the only owned drop did not report expired")
 	}
 	if _, ok := registry.Remove("1", only.Gid); !ok {
 		t.Fatal("the only owned drop was not stored")
 	}
-	if registry.HasExpiredOwner(now.Add(time.Hour), OwnerLifetime) {
+	if registry.HasExpiredOwner(now.Add(time.Hour)) {
 		t.Fatal("the removed drop's stamp survived it")
 	}
 	registry.Add("1", Item{RefObjID: 1, OwnerJID: 8, DroppedAt: now})
-	if registry.HasExpiredOwner(now, OwnerLifetime) {
+	if registry.HasExpiredOwner(now) {
 		t.Fatal("a fresh replacement reported at the removed drop's boundary")
 	}
-	if !registry.HasExpiredOwner(now.Add(OwnerLifetime), OwnerLifetime) {
+	if !registry.HasExpiredOwner(now.Add(OwnerLifetime)) {
 		t.Fatal("the replacement did not report at its own boundary")
 	}
 
 	aged := NewRegistry()
 	aged.Add("1", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: now.Add(-FixtureLifetime)})
-	if !aged.HasExpiredOwner(now, OwnerLifetime) {
+	if !aged.HasExpiredOwner(now) {
 		t.Fatal("an aged owned drop did not report expired")
 	}
 	aged.ExpireItems("1", now, FixtureLifetime)
-	if aged.HasExpiredOwner(now, OwnerLifetime) {
+	if aged.HasExpiredOwner(now) {
 		t.Fatal("an expired owned drop's stamp survived the sweep")
 	}
 
 	population := Population{World: 0x00020001, Generation: 1}
 	instanced := NewRegistry()
 	instanced.Add("1", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: now.Add(-OwnerLifetime), Population: population})
-	if !instanced.HasExpiredOwner(now, OwnerLifetime) {
+	if !instanced.HasExpiredOwner(now) {
 		t.Fatal("a population owned drop did not report expired")
 	}
 	instanced.RemovePopulation("1", population)
-	if instanced.HasExpiredOwner(now, OwnerLifetime) {
+	if instanced.HasExpiredOwner(now) {
 		t.Fatal("a retired population's stamp survived it")
 	}
 
 	cleared := NewRegistry()
 	cleared.Add("9", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: now.Add(-OwnerLifetime)})
 	cleared.Clear("9")
-	if cleared.HasExpiredOwner(now, OwnerLifetime) {
+	if cleared.HasExpiredOwner(now) {
 		t.Fatal("a cleared division's stamp survived it")
 	}
 
@@ -293,11 +295,139 @@ func TestRegistryHasExpiredOwnerReplacedOnlyOwnedDrop(t *testing.T) {
 	source := NewRegistry()
 	source.Add("1", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: now.Add(-OwnerLifetime)})
 	restored.Restore(source.Snapshot())
-	if !restored.HasExpiredOwner(now, OwnerLifetime) {
+	if !restored.HasExpiredOwner(now) {
 		t.Fatal("a restored owned drop did not report expired")
 	}
 	restored.Restore(NewRegistry().Snapshot())
-	if restored.HasExpiredOwner(now, OwnerLifetime) {
+	if restored.HasExpiredOwner(now) {
 		t.Fatal("an empty restore kept the old plane's stamp")
+	}
+}
+
+/*
+================
+dueByWalk
+
+What the owned lists replace: every drop that lies in the division, asked
+whether its reservation is over.
+================
+*/
+func dueByWalk(registry *Registry, division string, now time.Time) []uint32 {
+	var due []uint32
+	for _, item := range registry.All(division) {
+		end := item.DroppedAt.Add(OwnerLifetime)
+		if !item.OwnerUntil.IsZero() {
+			end = item.OwnerUntil
+		}
+		if item.OwnerJID != 0 && !item.DroppedAt.IsZero() && !now.Before(end) {
+			due = append(due, item.Gid)
+		}
+	}
+	return due
+}
+
+/*
+================
+TestRegistryOwnerReleaseMatchesAWalk
+
+Seeded adds, removals, releases, clears and restores in two divisions under a
+moving clock: the peek and the release answer what a walk over every stored
+drop would. One drop in twenty has no drop time, so its reservation never
+ends. Ids are handed out from the start again now and then, so a new drop
+gets the id of one that left before its reservation was over.
+================
+*/
+func TestRegistryOwnerReleaseMatchesAWalk(t *testing.T) {
+	const steps = 8000
+	rng := rand.New(rand.NewSource(4587))
+	registry := NewRegistry()
+	now := time.Unix(50_000, 0)
+	saved := registry.Snapshot()
+	divisions := [2]string{"1", "2"}
+	gids := map[string][]uint32{}
+	expired, released, reused := 0, 0, 0
+	for step := range steps {
+		now = now.Add(time.Duration(rng.Intn(900)) * time.Millisecond)
+		division := divisions[rng.Intn(len(divisions))]
+		switch action := rng.Intn(100); {
+		case action < 55:
+			item := Item{RefObjID: 1, OwnerJID: uint32(rng.Intn(3)), DroppedAt: now.Add(-time.Duration(rng.Intn(20)) * time.Second)}
+			if item.OwnerJID != 0 && rng.Intn(4) == 0 {
+				item.OwnerUntil = now.Add(time.Duration(rng.Intn(60)) * time.Second)
+			}
+			if rng.Intn(20) == 0 {
+				item.DroppedAt = time.Time{}
+			}
+			gid := registry.Add(division, item).Gid
+			listed, _ := reservationOf(item)
+			if slices.ContainsFunc(registry.owned[division], func(drop ownedDrop) bool {
+				return drop.gid == gid && !drop.end.Equal(listed.end)
+			}) {
+				reused++
+			}
+			gids[division] = append(gids[division], gid)
+		case action < 88 && len(gids[division]) > 0:
+			at := rng.Intn(len(gids[division]))
+			registry.Remove(division, gids[division][at])
+			gids[division] = slices.Delete(gids[division], at, at+1)
+		case action < 95:
+			want := dueByWalk(registry, division, now)
+			var got []uint32
+			for _, item := range registry.ReleaseExpiredOwners(division, now) {
+				got = append(got, item.Gid)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("step %d: released %v, a walk says %v", step, got, want)
+			}
+			released += len(got)
+		case action == 96:
+			registry.counter = 0
+		case action == 97:
+			saved = registry.Snapshot()
+		case action == 98:
+			registry.Restore(saved)
+		case action == 99:
+			registry.Clear(division)
+		}
+		want := len(dueByWalk(registry, divisions[0], now))+len(dueByWalk(registry, divisions[1], now)) != 0
+		if got := registry.HasExpiredOwner(now); got != want {
+			t.Fatalf("step %d: peek says %v, a walk says %v", step, got, want)
+		}
+		if want {
+			expired++
+		}
+	}
+	if expired == 0 || released == 0 || reused == 0 {
+		t.Fatalf("expired peeks %d, released drops %d, ids used again %d: the run must see all three", expired, released, reused)
+	}
+}
+
+/*
+================
+BenchmarkOwnerRelease
+
+One tick of a busy division: 5,000 drops lie on the ground, and three new
+ones arrive while three older ones turn public.
+================
+*/
+func BenchmarkOwnerRelease(b *testing.B) {
+	const lying, perTick = 5000, 3
+	registry := NewRegistry()
+	now := time.Unix(50_000, 0)
+	for range lying {
+		registry.Add("1", Item{RefObjID: 1, DroppedAt: now})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		now = now.Add(100 * time.Millisecond)
+		for range perTick {
+			registry.Add("1", Item{RefObjID: 1, OwnerJID: 7, DroppedAt: now})
+		}
+		if !registry.HasExpiredOwner(now) {
+			continue
+		}
+		for _, item := range registry.ReleaseExpiredOwners("1", now) {
+			registry.Remove("1", item.Gid)
+		}
 	}
 }

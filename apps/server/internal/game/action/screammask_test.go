@@ -61,10 +61,10 @@ func TestScreamMaskStunsAnAttackerInsideItsRange(t *testing.T) {
 	// From exactly the range: strictly inside is required.
 	edge := pose
 	edge.X += float64(l.ScreamRange)
-	if out := rt.screamMaskMonster(testDivision, c, target, edge, clock.NowMs()); len(out.Broadcast) != 0 || stunned() {
+	if out := rt.screamMaskMonster(testDivision, c, 0, target, edge, clock.NowMs()); len(out.Broadcast) != 0 || stunned() {
 		t.Fatal("an attacker at the range was stunned")
 	}
-	out := rt.screamMaskMonster(testDivision, c, target, pose, clock.NowMs())
+	out := rt.screamMaskMonster(testDivision, c, 0, target, pose, clock.NowMs())
 	if len(out.Broadcast) == 0 || !stunned() {
 		t.Fatalf("the attacker was not stunned: %+v", out)
 	}
@@ -101,7 +101,7 @@ func TestScreamMaskStunsAPlayerAttacker(t *testing.T) {
 	if code := rt.effects.ApplyLink(l); code != 0 {
 		t.Fatal(code)
 	}
-	rt.screamMaskPlayer(testDivision, c, attacker, clock.NowMs(), rt.handlerDoors())
+	rt.screamMaskPlayer(testDivision, c, 0, attacker, clock.NowMs(), rt.handlerDoors())
 	block := rt.playerAbnormal(testDivision, attacker.Name)
 	if block == nil || !block.Slots[abnormal.Stun].Active {
 		t.Fatal("the attacking player was not stunned")

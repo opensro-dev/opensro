@@ -249,6 +249,40 @@ func (b *Block) Update(o Owner, now int64) Result {
 	return Result{Changed: true, Mask: mask}
 }
 
+// UpdateDue lets a live owner skip the transaction on quiet ticks.
+// A refresh, mask repair, expiry or callback that could mutate this
+// block always needs Update. Dead owners still clear it immediately.
+func (b *Block) UpdateDue(now int64) bool {
+	if b == nil || b.Mask == 0 {
+		return false
+	}
+	var active uint32
+	for i := range b.Slots {
+		s := &b.Slots[i]
+		if !s.Active {
+			continue
+		}
+		bit := Status(i).Bit()
+		if b.Mask&bit == 0 || s.Refreshed || elapsed(now, s.StartedAt) > s.DurationMs || b.callbackDue(s, now) {
+			return true
+		}
+		active |= bit
+	}
+	return active != b.Mask
+}
+
+func (b *Block) callbackDue(s *Slot, now int64) bool {
+	switch s.Status {
+	case Burn, Poison, Bleeding, Panic, Combustion:
+		return s.pulseDue(now)
+	case Petrify:
+		return s.stoneDue(now)
+	case Slow:
+		return b.SpeedOwner == 1 && b.Mask&Frostbite.Bit() == 0
+	}
+	return false
+}
+
 // SkillLevelCure is RefSkill+0x40C (curt): one mask and one shared level.
 /*
 ================

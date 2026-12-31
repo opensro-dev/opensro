@@ -42,19 +42,23 @@ ItemBody
 ================
 */
 type ItemBody struct {
-	TradeOwner   string
-	Summon       *domain.CharacterCOS
-	RefObjID     uint32
-	TypeFlags    uint16
-	Plus         uint8
-	VarianceBits uint64
-	Durability   uint32
-	Quantity     uint16
+	CharacterBound, AccountSupply, ForeignOwner, RewardSale bool
+	TradeOwner                                              string
+	Summon                                                  *domain.CharacterCOS
+	RefObjID                                                uint32
+	TypeFlags                                               uint16
+	Plus                                                    uint8
+	VarianceBits                                            uint64
+	Durability                                              uint32
+	Quantity                                                uint16
 	// MagicOptions are the encoded magic-option u64 params (reinforce-leg
 	// shape: low u16 = magicoption.txt param id, high u32 = magnitude).
 	// The count byte is derived from the length.
 	MagicOptions []uint64
-	Data         uint32 // item record data word (+0x38): capsule monster, Spirit clock
+	// Sockets ride an equipment body after the rent leg, only when one is
+	// made; the reference's socket flag announces them (itemsockets.go).
+	Sockets domain.ItemSockets
+	Data    uint32 // item record data word (+0x38): capsule monster, Spirit clock
 	// RentExpiresUnixMs is a rented item's deletion deadline in unix
 	// milliseconds (native _RentItemInfo PeriodEndTime; the later
 	// client's tooltip reads the same value as its rent remainder,
@@ -103,6 +107,9 @@ func (b ItemBody) EncodedSize() int {
 	if b.carriesRentLeg() {
 		size += 8
 	}
+	if b.carriesSockets() {
+		size += 1 + socketEntrySize*b.Sockets.Made()
+	}
 	return size
 }
 
@@ -117,7 +124,7 @@ func (b ItemBody) Encode() []byte {
 	if len(options) > MaxMagicOptionsPerItem {
 		options = options[:MaxMagicOptionsPerItem]
 	}
-	w := NewWriter(b.EncodedSize()).U32(b.RefObjID)
+	w := NewWriter(b.EncodedSize()).U32(b.inventoryReference())
 	if IsMonsterCapsule(b.TypeFlags) || IsMagicCube(b.TypeFlags) {
 		// Capsule: Data is the captured monster. Magic Cube: Data is
 		// StoredItemCount (issue #3906).
@@ -168,6 +175,9 @@ func (b ItemBody) Encode() []byte {
 	if b.carriesRentLeg() {
 		// A permanent row of a rental kind writes 0 (rentrefs.go).
 		w.U64(uint64(max(b.RentExpiresUnixMs, 0)))
+	}
+	if b.carriesSockets() {
+		writeSockets(w, b.Sockets)
 	}
 	return w.Payload()
 }
@@ -225,6 +235,12 @@ func readItemBody(r *Reader, typeFlags uint16, rented func(refObjID uint32) bool
 	if err != nil {
 		return out, err
 	}
+	out.CharacterBound = refObjID&boundReference != 0
+	out.AccountSupply = refObjID&accountReference != 0
+	out.ForeignOwner = refObjID&foreignReference != 0
+	out.RewardSale = refObjID&resaleReference != 0
+	socketed := refObjID&socketReference != 0
+	refObjID &^= boundReference | accountReference | foreignReference | resaleReference | socketReference
 	out.RefObjID = refObjID
 	if IsMonsterCapsule(typeFlags) {
 		out.Quantity = 1
@@ -341,7 +357,10 @@ func readItemBody(r *Reader, typeFlags uint16, rented func(refObjID uint32) bool
 		}
 		out.RentExpiresUnixMs = int64(deadline)
 	}
-	return out, nil
+	if socketed {
+		out.Sockets, err = readSockets(r)
+	}
+	return out, err
 }
 
 // SubMove is one follow-up row of a type-0x00 move.
@@ -432,15 +451,26 @@ const MoveTypePushIntoMagicCube uint8 = 0x27
 const MoveTypePopFromMagicCube uint8 = 0x28
 const MoveTypeConsumeMagicCube uint8 = 0x29
 
+// The worn job gear (SRO_JOB_EQUIPMENT, #4575): v1.696's movement bytes for
+// putting a piece on and taking it off, with an avatar move's body.
+const (
+	MoveTypePlayerToJobGear uint8 = 0x2F
+	MoveTypeJobGearToPlayer uint8 = 0x30
+)
+
 /*
 ================
 ItemMoveRequest
 ================
 */
 type ItemMoveRequest struct {
-	NpcGID    uint32
-	CosGID    uint32
-	GroundGID uint32
+	// Port-only, custom. An explicit Magic POP claim names the displayed
+	// warehouse body. Ordinary withdrawals never carry this suffix.
+	PrizeClaim uint32
+	Disposal   uint64
+	NpcGID     uint32
+	CosGID     uint32
+	GroundGID  uint32
 	// RefObjID is the elixir reference on MoveTypePopFromMagicCube (the
 	// u32 at client struct+0x38). Other movement types leave it zero.
 	RefObjID     uint32
@@ -481,7 +511,7 @@ func (q ItemMoveRequest) Encode() ([]byte, error) {
 	w := NewWriter(16).U8(q.MovementType)
 
 	switch q.MovementType {
-	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar:
+	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar, MoveTypePlayerToJobGear, MoveTypeJobGearToPlayer:
 		w.U8(q.SourceSlot).U8(q.DestSlot)
 	case MoveTypeCosPickup, MoveTypeCosDrop:
 		if q.CosGID == 0 {
@@ -537,6 +567,9 @@ func (q ItemMoveRequest) Encode() ([]byte, error) {
 	case MoveTypeStorageDeposit, MoveTypeStorageWithdraw, MoveTypeGuildStorageDeposit, MoveTypeGuildStorageWithdraw:
 		// Cases 2 and 3 (and 0x1E / 0x1F): [src][dst][u32 npc], no count.
 		w.U8(q.SourceSlot).U8(q.DestSlot).U32(q.NpcGID)
+		if q.MovementType == MoveTypeStorageWithdraw && q.PrizeClaim != 0 {
+			w.U32(q.PrizeClaim)
+		}
 	case MoveTypePushIntoMagicCube:
 		// v1.696 client 0x7f7be0: bag elixir slot, cube bag slot, quantity.
 		w.U8(q.SourceSlot).U8(q.DestSlot).U16(q.Quantity)
@@ -574,7 +607,7 @@ func DecodeItemMoveRequest(payload []byte) (ItemMoveRequest, error) {
 	out.MovementType = movementType
 
 	switch movementType {
-	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar:
+	case MoveTypeAvatarToPlayer, MoveTypePlayerToAvatar, MoveTypePlayerToJobGear, MoveTypeJobGearToPlayer:
 		if out.SourceSlot, err = r.U8(); err != nil {
 			return out, err
 		}
@@ -699,6 +732,11 @@ func DecodeItemMoveRequest(payload []byte) (ItemMoveRequest, error) {
 		if out.NpcGID, err = r.U32(); err != nil {
 			return out, err
 		}
+		if movementType == MoveTypeStorageWithdraw && r.Remaining() != 0 {
+			if out.PrizeClaim, err = r.U32(); err != nil || out.PrizeClaim == 0 {
+				return out, fmt.Errorf("invalid Magic POP claim")
+			}
+		}
 	case MoveTypePushIntoMagicCube:
 		if out.SourceSlot, err = r.U8(); err != nil {
 			return out, err
@@ -777,95 +815,6 @@ func (r ItemMoveResult) IsGoldPickup() bool {
 	return r.Result == ResultSuccess &&
 		r.MovementType == MoveTypePickup &&
 		r.PickupSlot == PickupGoldSlot
-}
-
-// EncodeItemMoveError returns a failed 0xB06D payload: [0x02][errorCode].
-/*
-================
-EncodeItemMoveError
-================
-*/
-func EncodeItemMoveError(errorCode uint8) []byte {
-	return NewWriter(2).U8(ResultError).U8(errorCode).Payload()
-}
-
-// EncodeInventoryMoveResult returns a successful type-0x00 payload:
-// [0x01][0x00][src][dst][qty u16][subMoveCount].
-/*
-================
-EncodeInventoryMoveResult
-================
-*/
-func EncodeInventoryMoveResult(sourceSlot, destSlot uint8, quantity uint16, subMoves []SubMove) []byte {
-	w := NewWriter(7 + len(subMoves)*SubMoveSize).
-		U8(ResultSuccess).
-		U8(MoveTypeInventory).
-		U8(sourceSlot).
-		U8(destSlot).
-		U16(quantity).
-		U8(uint8(len(subMoves)))
-	for _, subMove := range subMoves {
-		subMove.encodeInto(w)
-	}
-	return w.Payload()
-}
-
-// EncodeGroundDropResult returns a successful type-0x07 payload:
-// [0x01][0x07][src].
-/*
-================
-EncodeGroundDropResult
-================
-*/
-func EncodeGroundDropResult(sourceSlot uint8) []byte {
-	return NewWriter(3).U8(ResultSuccess).U8(MoveTypeGroundDrop).U8(sourceSlot).Payload()
-}
-
-// EncodeGoldDropResult returns a successful type-0x0A payload:
-// [0x01][0x0A][amount u32]. The amount is clamped to the native ceiling.
-/*
-================
-EncodeGoldDropResult
-================
-*/
-func EncodeGoldDropResult(amount uint32) []byte {
-	return NewWriter(6).
-		U8(ResultSuccess).
-		U8(MoveTypeGoldDrop).
-		U32(ClampGold(uint64(amount))).
-		Payload()
-}
-
-// EncodePickupItemResult returns a successful type-0x06 item grant:
-// [0x01][0x06][slot][CSOItem body].
-/*
-================
-EncodePickupItemResult
-================
-*/
-func EncodePickupItemResult(slot uint8, item ItemBody) []byte {
-	return NewWriter(3 + item.EncodedSize()).
-		U8(ResultSuccess).
-		U8(MoveTypePickup).
-		U8(slot).
-		Bytes(item.Encode()).
-		Payload()
-}
-
-// EncodePickupGoldResult returns a successful type-0x06 gold grant:
-// [0x01][0x06][0xFE][amount u32].
-/*
-================
-EncodePickupGoldResult
-================
-*/
-func EncodePickupGoldResult(amount uint32) []byte {
-	return NewWriter(7).
-		U8(ResultSuccess).
-		U8(MoveTypePickup).
-		U8(PickupGoldSlot).
-		U32(amount).
-		Payload()
 }
 
 // DecodeItemMoveResult parses a 0xB06D payload. pickupTypeFlags is the

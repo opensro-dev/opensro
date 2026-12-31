@@ -216,17 +216,18 @@ func Load(textdataDir string) ([]Point, error) {
 	if err != nil {
 		return nil, err
 	}
-	return selectPoints(raw.Rows, zoneNames(textdataDir), hidden, monster.QinShiTombFromEnv())
+	return selectPoints(raw.Rows, ZoneNames(textdataDir), hidden, monster.QinShiTombFromEnv())
 }
 
 /*
 ================
-zoneNames
+ZoneNames
 
-Region id -> English zone name, from the loaded textzonename.
+Region id -> English zone name, from the loaded textzonename. Also the
+Enraged Unique Hunt's region names (F17).
 ================
 */
-func zoneNames(textdataDir string) map[uint16]string {
+func ZoneNames(textdataDir string) map[uint16]string {
 	names := map[uint16]string{}
 	for _, row := range enterworld.ReadTextdataFile(filepath.Join(textdataDir, "textzonename.txt")) {
 		if len(row) < zoneNameColumns || row[0] != "1" {

@@ -125,13 +125,34 @@ test("an atlas without the overlay offers neither control and fetches nothing fo
 	}
 });
 
+/*
+================
+checkHuntingMark
+
+The decorative corner used to hide the check mark in both sizes.
+================
+*/
+function checkHuntingMark( f, state ) {
+	const quads = defined( f.scenes.at( -1 ) ).quads;
+	const corner = quads.findIndex( q => q.texture?.includes( "wmap_wnd_corner_02" ) );
+	const mark = quads.findIndex( q => q.texture?.includes( "com_checkbutton_" + state ) );
+	assert.ok( corner >= 0 && mark > corner, `checkbox ${state} (${mark}) above corner (${corner})` );
+}
+
 test("enabled shards expose both map sizes and Experimental but fetch only after opt-in", () => {
 	const f = fixture( true, false );
 	try {
-		assert.equal( defined( control( f.activate( "open-window:Map" ), "map-hunting-toggle" ) ).selected, false );
-		assert.equal( defined( control( f.activate( "map-size" ), "map-hunting-toggle" ) ).selected, false );
+		const large = defined( control( f.activate( "open-window:Map" ), "map-hunting-toggle" ) );
+		assert.equal( large.selected, false );
+		assert.equal( large.helpText, undefined );
+		checkHuntingMark( f, "off" );
+		const small = defined( control( f.activate( "map-size" ), "map-hunting-toggle" ) );
+		assert.equal( small.selected, false );
+		assert.equal( small.helpText, "Show hunting areas" );
+		assert.ok( small.rect[2] < large.rect[2] );
 		assert.equal( f.requested.includes( GUIDE_PATH ), false );
 		assert.equal( defined( control( f.activate( "map-hunting-toggle" ), "map-hunting-toggle" ) ).selected, true );
+		checkHuntingMark( f, "on" );
 		assert.equal( f.saved.at( -1 ).monsterGuide, true );
 		assert.equal( f.requested.includes( GUIDE_PATH ), true );
 		assert.equal( control( f.offer( false ), "map-hunting-toggle" ), undefined );

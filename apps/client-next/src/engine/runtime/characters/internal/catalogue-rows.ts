@@ -188,6 +188,8 @@ export interface DropModel {
 	glb: string;
 	clips: readonly string[];
 	clipLoop: boolean;
+	/** The clip a used item plays (the spin firework's flight); absent, its idle clip. */
+	usedClip?: { readonly clip: string; readonly loop: boolean; };
 	particleModifiers?: unknown;
 	ambientParticles?: readonly ModelParticle[];
 }

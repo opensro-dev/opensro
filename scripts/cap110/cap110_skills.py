@@ -23,6 +23,11 @@ GROUP = 2
 CODENAME = 3
 LEVEL = 7
 CHAIN_NEXT = 9
+FIRST_PARAMETER = 69
+REVIVAL_TARGET = FIRST_PARAMETER + 1
+CAPTURE_ITEM = FIRST_PARAMETER + 2
+CAPTURE_TAG = str(int.from_bytes(b"mcap", "big"))
+REVIVAL_TAG = str(int.from_bytes(b"rmut", "big"))
 MASTERY = 34
 MASTERY_LEVEL = 36
 PREREQ_IDS = (40, 41, 42)
@@ -101,32 +106,73 @@ def apply_references(row, identity, group, chain_next, prereq_ids):
 
 
 # ================
+# resolve_reference
+#
+# Later numeric ids can already belong to unrelated native rows.
+# ================
+def resolve_reference(kind, code, identity, later_by_id, published):
+	target = later_by_id.get(identity)
+	if target is None:
+		raise ValueError(f"unresolved {kind} target id at {code}")
+	if target[CODENAME] not in published:
+		raise ValueError(f"{kind} target is outside the import: {code} -> {target[CODENAME]}")
+	return published[target[CODENAME]]
+
+
+# ================
+# capture_items
+#
+# Shared Mask ranks name the same Essence by different item IDs. Match
+# their skill codenames, never an item number from a different client.
+# ================
+def capture_items(native, later):
+	items = {}
+	for row in later:
+		if row[SERVICE] != "1" or row[FIRST_PARAMETER] != CAPTURE_TAG:
+			continue
+		base = native.get(row[CODENAME])
+		if not base or base[SERVICE] != "1" or base[FIRST_PARAMETER] != CAPTURE_TAG:
+			continue
+		source, target = int(row[CAPTURE_ITEM]), int(base[CAPTURE_ITEM])
+		if not 0 < source <= MAX_ID or not 0 < target <= MAX_ID or items.setdefault(source, target) != target:
+			raise ValueError(f"invalid or ambiguous capture item at {row[CODENAME]}")
+	return items
+
+
+# ================
 # merge_skills
 #
 # native_rows and later_rows are raw skilldata shard rows. Every native row is
 # kept; only later player ranks above the native cap are added, with fresh
 # collision-free ids and group ids and their references remapped by codename.
 # previous_ids/previous_groups, read from a prior marker, keep published
-# identities stable across rebuilds. pinned is the released skill pin
+# identities stable across rebuilds; reserved_ids are the ids the tree's other
+# skill shards hold, which no rank takes. pinned is the released skill pin
 # (published_ids.published): a rank this merge adds keeps its released id,
 # and every other released skill id stays reserved (#3815), as
-# cap110_items.merge_equipment does for items.
+# cap110_items.merge_equipment does for items. mastery_cap is the highest
+# rank admitted: the shard's max level, so a cap below 110 publishes no rank
+# a character could never learn.
 # ================
-def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, previous_groups=None, pinned=None):
-	index_skills(native_rows)
+def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, previous_groups=None, pinned=None,
+		mastery_cap=IMPORT_MASTERY_CAP):
+	native_by_code, _ = index_skills(native_rows)
 	index_skills(later_rows)
 	group_map = build_group_map(native_rows, later_rows)
 	previous_ids, previous_groups = previous_ids or {}, previous_groups or {}
 
-	native_codes = {row[CODENAME] for row in native_rows}
+	native_codes = native_by_code.keys()
 	selected = [
 		row for row in later_rows
 		if row[SERVICE] == "1" and player_skill(row[CODENAME])
-		and row[CODENAME] not in native_codes and NATIVE_MASTERY_CAP < int(row[MASTERY_LEVEL]) <= IMPORT_MASTERY_CAP
+		and row[CODENAME] not in native_codes and NATIVE_MASTERY_CAP < int(row[MASTERY_LEVEL]) <= mastery_cap
 	]
 	selected.sort(key=lambda row: int(row[IDENTITY]))
 
 	occupied = {int(row[IDENTITY]) for row in native_rows + later_rows} | set(reserved_ids)
+	# A remembered id another shard's row now holds is given up, not refused
+	# (published_ids.allocate_unheld); the pin below lays a released id back.
+	previous_ids = {code: entry for code, entry in previous_ids.items() if int(entry["target"]) not in occupied}
 	if pinned:
 		adding = {row[CODENAME]: row for row in selected}
 		targets = {code: int(entry["target"]) for code, entry in previous_ids.items()}
@@ -178,23 +224,15 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 			raise ValueError(f"imported group ID collides: {later_group}")
 
 	native_id_by_code = {row[CODENAME]: int(row[IDENTITY]) for row in native_rows}
+	published = native_id_by_code | assigned
 	later_by_id = {int(row[IDENTITY]): row for row in later_rows}
+	capsules = capture_items(native_by_code, later_rows)
 	added = []
 	for row in selected:
-		code, source = row[CODENAME], int(row[IDENTITY])
+		code = row[CODENAME]
 		chain = int(row[CHAIN_NEXT])
-		if chain == source:
-			chain = assigned[code]
-		elif chain != 0:
-			target = later_by_id.get(chain)
-			if target is None:
-				raise ValueError(f"unresolved chain target id at {code}")
-			if target[CODENAME] in assigned:
-				chain = assigned[target[CODENAME]]
-			elif target[CODENAME] in native_id_by_code:
-				chain = native_id_by_code[target[CODENAME]]
-			else:
-				raise ValueError(f"chain target is outside the import: {code} -> {target[CODENAME]}")
+		if chain:
+			chain = resolve_reference("chain", code, chain, later_by_id, published)
 		prereqs = []
 		for column in PREREQ_IDS:
 			value = row[column].strip()
@@ -207,7 +245,17 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 			else:
 				raise ValueError(f"unresolved prerequisite group at {code}: {value}")
 		group = int(group_map[row[GROUP].strip()]) if row[GROUP].strip() in group_map else new_groups[row[GROUP].strip()]
-		added.append(apply_references(row, assigned[code], group, chain, prereqs))
+		converted = apply_references(row, assigned[code], group, chain, prereqs)
+		# The Cleric resurrection program starts with rmut and its companion id.
+		if row[FIRST_PARAMETER] == REVIVAL_TAG:
+			buff = resolve_reference("revival", code, int(row[REVIVAL_TARGET]), later_by_id, published)
+			converted[REVIVAL_TARGET] = str(buff)
+		if row[FIRST_PARAMETER] == CAPTURE_TAG:
+			item = capsules.get(int(row[CAPTURE_ITEM]))
+			if item is None:
+				raise ValueError(f"unresolved capture item at {code}")
+			converted[CAPTURE_ITEM] = str(item)
+		added.append(converted)
 
 	referenced = {int(row[CHAIN_NEXT]) for row in added if int(row[CHAIN_NEXT]) not in (0, int(row[IDENTITY]))}
 	learnable = [row for row in added if int(row[IDENTITY]) not in referenced]

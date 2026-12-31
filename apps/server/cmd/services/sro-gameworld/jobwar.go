@@ -72,6 +72,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"opensro.online/server/config/jobwar"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/jobwar"
@@ -243,12 +244,14 @@ owned by the tick; the ones below are guarded by mu.
 ================
 */
 type jobWar struct {
-	setup    jobWarSetup
-	store    jobWarStore
-	actor    jobWarActor
-	world    jobWarWorld
-	commands chan jobWarCommand
-	wake     chan struct{}
+	debug     *jobWarDebug // tick-owned, never persisted
+	debugGame *gameplayPlane
+	setup     jobWarSetup
+	store     jobWarStore
+	actor     jobWarActor
+	world     jobWarWorld
+	commands  chan jobWarCommand
+	wake      chan struct{}
 	// live is the live run's ledger, read by the simulation's AccountOf
 	// under its own lock (no controller lock taken there).
 	live atomic.Pointer[jobwar.Ledger]
@@ -261,6 +264,8 @@ type jobWar struct {
 	lastRunID    string
 	stepAtMs     int64
 	sampleAtMs   int64
+	nextAmbushMs int64
+	raid         simulation.CaravanRaid
 	mapAtMs      int64
 	mapShown     bool
 	graceUntilMs int64
@@ -461,7 +466,15 @@ refused route is rejected alone and logged with its leg.
 ================
 */
 func loadJobWarLibrary(path string, goods jobwar.GoodsCatalogue, walkable jobwar.LegCheck) (jobWarLibrary, error) {
-	raw, err := os.ReadFile(path)
+	read := os.ReadFile
+	raw, err := read(path)
+	// Only a missing implicit default uses the bundle. A bad override, a
+	// malformed config or a missing external route must still fail loudly.
+	if path == jobWarDefaultFile && errors.Is(err, os.ErrNotExist) && strings.TrimSpace(os.Getenv(EnvJobWarFile)) == "" {
+		path = "jobwar.json"
+		read = func(name string) ([]byte, error) { return jobwarconfig.Files.ReadFile(filepath.ToSlash(name)) }
+		raw, err = read(path)
+	}
 	if err != nil {
 		return jobWarLibrary{}, err
 	}
@@ -476,7 +489,7 @@ func loadJobWarLibrary(path string, goods jobwar.GoodsCatalogue, walkable jobwar
 		if !filepath.IsAbs(file) {
 			file = filepath.Join(filepath.Dir(path), file)
 		}
-		data, err := os.ReadFile(file)
+		data, err := read(file)
 		if err != nil {
 			return jobWarLibrary{}, fmt.Errorf("route %q: %w", name, err)
 		}
@@ -927,13 +940,19 @@ func (war *jobWar) deliver(charID int64, frames []wire.Frame) {
 	if len(frames) == 0 {
 		return
 	}
-	out := make([]simulation.Frame, 0, len(frames))
-	for _, frame := range frames {
-		out = append(out, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-	}
+	out := jobWarFrames(frames)
 	war.mu.Lock()
 	defer war.mu.Unlock()
 	war.outbox = append(war.outbox, simulation.DivisionFrames{DivisionID: war.setup.division, OnlyCharacterID: charID, Frames: out})
+}
+
+// Keep the scene's item reference keys on both rewards and public drops.
+func jobWarFrames(frames []wire.Frame) []simulation.Frame {
+	out := make([]simulation.Frame, 0, len(frames))
+	for _, frame := range frames {
+		out = append(out, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope, OnceKey: frame.OnceKey})
+	}
+	return out
 }
 
 /*

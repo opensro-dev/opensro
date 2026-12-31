@@ -146,3 +146,64 @@ test("only the same character on the same shard keeps the chat across an entry",
 		"a first entry clears"
 	);
 });
+
+/*
+================
+announcement
+
+Version three repeats a timestamped channel-seven body in the same envelope.
+================
+*/
+function announcement( text ) {
+	const body = Buffer.from( text, "utf16le" );
+	const head = Buffer.alloc( 15 );
+	head.set( [ 3, 1 ] );
+	head.writeBigUInt64LE( BigInt( NOON_UTC ), 2 );
+	head.writeUInt16LE( body.length + 3, 10 );
+	head[12] = 7;
+	head.writeUInt16LE( text.length, 13 );
+	return { opcode: CHAT_HISTORY_CONTROL, payload: Buffer.concat( [ head, body ] ) };
+}
+
+test("a new login receives dated notices in order without playing a banner", () => {
+	const f = fixture();
+	try {
+		f.enter( "Local" );
+		f.game.receive(
+			historyFrame( [ { channel: GLOBAL, name: "Peer", text: "after", sentAt: NOON_UTC + 100 } ] ),
+			1
+		);
+		f.game.receive( announcement( "Skills refunded" ), 1 );
+		const result = f.game.take();
+		assert.deepEqual( result?.chat?.lines.map( l => [ l.channel, l.text, l.history ] ), [ [
+			7,
+			"Skills refunded",
+			true
+		], [ 6, "after", true ] ] );
+		assert.equal( result?.chat?.lines[0].sentAt, NOON_UTC );
+		assert.ok( !result?.notices?.some( n => n.text === "Skills refunded" ) );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("a page refresh retains a live notice exactly once after server replay", async () => {
+	const { storedChatLines } = await import( "../../src/engine/foundation/gameplay/chat-history.ts" );
+	mock.method( Date, "now", () => NOON_UTC + 200 );
+	const first = fixture(), second = fixture();
+	try {
+		first.enter( "Local" );
+		const row = announcement( "Welcome" );
+		first.game.receive( { opcode: 0x3667, payload: row.payload.subarray( 12 ) }, 1 );
+		const kept = storedChatLines( first.game.take()?.chat?.lines ?? [] );
+		assert.equal( kept.length, 1 );
+		second.game.chatHistory( "Local", kept );
+		second.enter( "Local" );
+		second.game.receive( row, 1 );
+		assert.deepEqual( second.texts(), [ "Welcome" ] );
+	} finally {
+		first.game.dispose();
+		second.game.dispose();
+		mock.restoreAll();
+	}
+});

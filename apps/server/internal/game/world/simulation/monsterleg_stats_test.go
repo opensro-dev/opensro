@@ -153,14 +153,16 @@ record's, formatted as given.
 */
 func TestLegSlowLineNamesQueueAndLane(t *testing.T) {
 	hook := logtest.NewGlobal()
-	st := &legStats{queue: 3 * time.Millisecond, lane: 2 * time.Millisecond}
+	st := &legStats{queue: 3 * time.Millisecond, lane: 2 * time.Millisecond,
+		playersWall: 5 * time.Millisecond, maxSerialStep: 8 * time.Millisecond, maxSerialGID: 37}
 	st.logSlow("sleep")
 	for _, entry := range hook.AllEntries() {
 		if entry.Message == "" {
 			continue
 		}
 		msg := entry.Message
-		if strings.Contains(msg, "queue=3ms") && strings.Contains(msg, "lane=2ms") {
+		if strings.Contains(msg, "queue=3ms") && strings.Contains(msg, "lane=2ms") &&
+			strings.Contains(msg, "playerswall=5ms") && strings.Contains(msg, "maxserial=8ms gid=37") {
 			return
 		}
 	}
@@ -221,5 +223,34 @@ func TestMonsterLegWokenAndResumedCounts(t *testing.T) {
 	}
 	if len(ops.resumePending) != 0 {
 		t.Fatalf("resume pending not drained: %v", ops.resumePending)
+	}
+}
+
+/*
+================
+TestIndexLegSessionsPreservesInterleavedDivisions
+================
+*/
+func TestIndexLegSessionsPreservesInterleavedDivisions(t *testing.T) {
+	sessions := []SessionSnapshot{
+		{SessionID: "a", DivisionID: "west"}, {SessionID: "b", DivisionID: "west"},
+		{SessionID: "c", DivisionID: "east"}, {SessionID: "d", DivisionID: "west"},
+	}
+	groups := map[string][]SessionSnapshot{}
+	indices := map[string]int{}
+	indexLegSessions(sessions, groups, indices)
+	if len(groups["west"]) != 3 || len(groups["east"]) != 1 || sessions[2].SessionID != "c" || indices["d"] != 2 {
+		t.Fatal("interleaved divisions overlapped or reordered")
+	}
+	for i, id := range []string{"a", "b", "c", "d"} {
+		if groups[sessions[i].DivisionID][indices[id]].SessionID != id {
+			t.Fatalf("wrong viewer for %s", id)
+		}
+	}
+	clear(groups)
+	clear(indices)
+	indexLegSessions(sessions[:2], groups, indices)
+	if &groups["west"][0] != &sessions[0] || cap(groups["west"]) != 2 {
+		t.Fatal("single division should borrow only its own slice")
 	}
 }

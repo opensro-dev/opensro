@@ -176,7 +176,7 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		out.attacker = enterworld.ObjectIDForCharacter(s.killer.player)
 	}
 	hit := abnormal.HitContext{Attack: s.skill.ReplacementPinned && s.skill.Replacement.MatchesExecutionSelector}
-	_, _, initialHP, remainingMP := rt.playerKeeperVitals(s.division, c)
+	maximumHP, _, initialHP, remainingMP := rt.playerKeeperVitals(s.division, c)
 	remaining := initialHP
 	run := rt.sookRun(s.division, c)
 	redirect := rt.effects.DamageToMPPercent(s.division, c.Name)
@@ -215,7 +215,7 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		if formula.Slain {
 			debit = remaining // the ck kill marks the target dead
 		}
-		if rt.sookPowerActive(s.division, c, sookInvincible, s.now) {
+		if rt.preventsLethalDamage(s.division, c, s.now) {
 			debit = min(debit, max(int64(0), remaining-1))
 			formula.Damage, formula.Slain = uint32(debit), false
 		}
@@ -245,6 +245,10 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 			break
 		}
 	}
+	if rt.KillStats && remaining < initialHP {
+		rt.killStats.noteHunter(s, maximumHP, initialHP-remaining, out.fatal)
+	}
+	rt.noteSiegeDamage(s.division, c, s.killer.player, impactDamage(out.impacts))
 	c.CurrentHP = &remaining
 	out.hp = uint32(remaining)
 	out.hpChanged = remaining != initialHP
@@ -383,9 +387,13 @@ func (rt *Runtime) playerStruckFrames(division string, victim *enterworld.Charac
 		// death-sourced 0x33A6 advances the wire baseline to zero without
 		// applying it twice, and 0x3122 owns the life-state transition.
 		baseline := life.publishDeathBaseline()
-		public = append(public, wire.Frame{Opcode: baseline.opcode, Payload: baseline.payload})
 		dead := life.publishDead()
-		public = append(public, wire.Frame{Opcode: dead.opcode, Payload: dead.payload})
+		// The death follows the victim: a bystander can hold it without
+		// holding its killer, and would keep a living player on screen.
+		public = append(public, framesObservedBy(gid, victim.Name, []wire.Frame{
+			{Opcode: baseline.opcode, Payload: baseline.payload},
+			{Opcode: dead.opcode, Payload: dead.payload},
+		})...)
 	}
 	// Entering battle (from the normal hit) follows the hit.
 	if struck.struck && !struck.fatal {
@@ -423,4 +431,9 @@ func (rt *Runtime) planStrikeDisplacement(s *playerStrike, actor criticalActor, 
 		}
 	}
 	return nil
+}
+
+// Direct and periodic damage share the same one-HP floor.
+func (rt *Runtime) preventsLethalDamage(division string, c *enterworld.Character, now int64) bool {
+	return (rt.NonlethalActors && c.RuntimeOnly) || rt.sookPowerActive(division, c, sookInvincible, now)
 }

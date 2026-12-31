@@ -134,6 +134,7 @@ func TestDormancyNeverSuspendsUniqueOrActiveEncounter(t *testing.T) {
 				actor.CurrentHP = 50
 			case "summoned":
 				actor.SummonerGID = 44
+				d.instances.set(44, monster.Instance{Gid: 44, Ref: monster.MonsterRef{MaxHP: 100}, CurrentHP: 100})
 			case "controlled":
 				if err := mover.BindController(monster.ControlOwned, 44); err != nil {
 					t.Fatal(err)

@@ -13,17 +13,15 @@ package action
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
-	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/transport"
 )
 
@@ -116,6 +114,15 @@ type mallProjection struct {
 	Offers         []commerce.MallPackage `json:"offers"`
 	Items          []shopInventoryRow     `json:"items,omitempty"`
 	Error          string                 `json:"error,omitempty"`
+	// Honor is the buyer's Activity Honor while the mall sells goods
+	// for it, and HonorOffers those goods (itemmall_honor.go); no
+	// fields otherwise. Port-only. The goods ride their own list so a
+	// tab predating them, whose decoder refuses an offer with no silk
+	// currency, reads the silk mall it knows and never buys one.
+	Honor         *uint64                `json:"honor,omitempty"`
+	DailyProgress []int64                `json:"dailyProgress,omitempty"`
+	AccessOffers  []commerce.MallPackage `json:"accessOffers,omitempty"`
+	HonorOffers   []commerce.MallPackage `json:"honorOffers,omitempty"`
 }
 
 /*
@@ -135,93 +142,10 @@ func (rt *Runtime) ConfigureMall(dir string, authority domain.MallAuthority, ext
 	if err := catalog.Hydrate(rt.deps.ItemReferences()); err != nil {
 		return err
 	}
-	rt.withholdUniqueOnlyGoods(catalog)
-	rt.withholdP2WScrolls(catalog)
-	rt.withholdPowerItems(catalog)
+	moved := ShapeMall(catalog, rt.deps.ItemReferences(), rt.mallRules())
+	rt.withdrawMallHonorGoods(moved)
 	rt.mallCatalog, rt.mallAuthority = catalog, authority
 	return nil
-}
-
-/*
-================
-withholdUniqueOnlyGoods
-
-Port-only, not native (owner 2026-11-25): goods a unique kill guarantees
-or rolls come from uniques only, so the mall stops selling every package
-that holds one. While SRO_UNIQUE_POP_TICKET adds a Magic Pop card to each
-unique kill the card leaves the mall; while the Devil's Spirit lucky drops
-run (NasrunUniqueRewards, nasrun_drops.go) their two prizes leave it: every
-Spirit, both sexes and colours, and Sabakun's Jewel. The token shop keeps
-selling Spirits: its tokens are unique rewards too. Both off, the mall is
-the one the built tree carries. The wiring sets
-UniqueRules before the mall loads (wiring_gameplay.go).
-================
-*/
-func (rt *Runtime) withholdUniqueOnlyGoods(catalog *commerce.MallCatalog) {
-	refs := rt.deps.ItemReferences()
-	if refs == nil {
-		return
-	}
-	var card uint32
-	if rt.UniqueRules.PopTicket {
-		if ref, ok := refs.ItemRefByCodename(gacha.CardCodename); ok && ref != nil {
-			card = ref.RefObjID
-		}
-	}
-	spirits := rt.NasrunUniqueRewards
-	if card == 0 && !spirits {
-		return
-	}
-	removed := catalog.WithholdPackagesHolding(func(refObjID uint32) bool {
-		if card != 0 && refObjID == card {
-			return true
-		}
-		if !spirits {
-			return false
-		}
-		ref, ok := refs.ItemRefByID(refObjID)
-		return ok && ref != nil && (nasrun.IsSpirit(ref.TypeFlags()) || ref.Codename == nasrunDropJewel)
-	})
-	if removed > 0 {
-		log.Infof("mall: %d unique-only offer(s) withheld (Magic Pop card %t, Devil's Spirit %t; port-only)",
-			removed, card != 0, spirits)
-	}
-}
-
-/*
-================
-withholdP2WScrolls
-
-Port-only, not native (owner 2026-11-28): with MallP2WScrollsOff the mall
-stops selling every package holding a damage or resurrection scroll
-(commerce.P2WScrollItems). Owned scrolls keep their use.
-================
-*/
-func (rt *Runtime) withholdP2WScrolls(catalog *commerce.MallCatalog) {
-	refs := rt.deps.ItemReferences()
-	if !rt.MallP2WScrollsOff || refs == nil {
-		return
-	}
-	removed := catalog.WithholdItemsNamed(refs, commerce.P2WScrollItems)
-	log.Infof("mall: %d pay-to-win scroll offer(s) withheld (%s, port-only)", removed, commerce.EnvMallP2WScrollsOff)
-}
-
-/*
-================
-withholdPowerItems
-
-Port-only, custom (wave 1 slice 1): with MallPowerItemsOff the mall
-stops selling every package holding one of the audit's power or growth
-goods (commerce.MallPowerItems). Owned items keep their use.
-================
-*/
-func (rt *Runtime) withholdPowerItems(catalog *commerce.MallCatalog) {
-	refs := rt.deps.ItemReferences()
-	if !rt.MallPowerItemsOff || refs == nil {
-		return
-	}
-	removed := catalog.WithholdItemsNamed(refs, commerce.MallPowerItems)
-	log.Infof("mall: %d power and growth offer(s) withheld (%s, port-only)", removed, commerce.EnvMallPowerItemsOff)
 }
 
 /*
@@ -239,8 +163,15 @@ func (rt *Runtime) registerMall(hub *transport.Hub) {
 mallFrame
 ================
 */
-func (rt *Runtime) mallFrame(balance domain.MallBalance, items []shopInventoryRow) (wire.Frame, error) {
-	payload, err := json.Marshal(mallProjection{Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable, Tabs: rt.mallCatalog.Tabs, Offers: rt.mallCatalog.Offers, Items: items})
+func (rt *Runtime) mallFrame(division string, c *domain.Character, balance domain.MallBalance, honor *uint64, items []shopInventoryRow) (wire.Frame, error) {
+	offers, honorOffers, access := splitHonorOffers(rt.buyerMall(division, c).Offers)
+	var daily []int64
+	if source, ok := rt.HonorAwards.(interface {
+		DailyProgress(*domain.Character) []int64
+	}); ok && honor != nil {
+		daily = source.DailyProgress(c)
+	}
+	payload, err := json.Marshal(mallProjection{DailyProgress: daily, Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable, Tabs: rt.mallCatalog.Tabs, Offers: offers, Items: items, Honor: honor, AccessOffers: access, HonorOffers: honorOffers})
 	return wire.Frame{Opcode: opMallCatalog, Payload: payload}, err
 }
 
@@ -266,7 +197,7 @@ func (rt *Runtime) HandleMallCatalog(division string, character *enterworld.Char
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	frame, err := rt.mallFrame(balance, nil)
+	frame, err := rt.mallFrame(division, character, balance, rt.mallHonorBalance(snapshot), nil)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
@@ -355,16 +286,21 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	if snapshot == nil || snapshot.DeletePending {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	quote, err := rt.mallCatalog.Quote(request)
+	quote, err := rt.buyerMall(division, character).Quote(request)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
 	// A storage addition the buyer could not use is refused before any
 	// silk moves (#5291, expansion.go).
 	for _, content := range quote.Offer.Contents {
-		if rt.storageAdditionUnusable(snapshot, content.Ref, int64(quote.Quantity)) {
+		if rt.storageAdditionUnusable(character, content.Ref, int64(quote.Quantity)) {
 			return failureResult(wire.ErrCodeStorageAdditionLimit)
 		}
+	}
+	// Port-only, custom: an Honor Shop good back in the mall is paid in
+	// Activity Honor and gold, never silk (itemmall_honor.go).
+	if quote.Offer.HonorPrice > 0 || quote.Offer.GoldPrice > 0 {
+		return rt.purchaseMallForHonor(division, character, snapshot, request, quote)
 	}
 	rt.Pending.Clear(grounditem.PendingKey(division, character.Name))
 	var delivery []shopInventoryRow
@@ -379,11 +315,16 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		// else lands sealed. Every door reads the outcome from the
 		// item, through the one predicate (Runtime.Tradeable) or the
 		// seal.
-		bound := !earnedOnly || !rt.MallEarnedTradable
+		limited := quote.Offer.EarnedDays > 0 || quote.Offer.StyleBound
+		// An account-bound offer binds whatever paid (mallsilkpets.go). It
+		// takes the account mark, not the GM seal, so its owner can store
+		// it or give it to a merchant for nothing (disposalAllowed).
+		account := quote.Offer.AccountBound
+		sealed := !limited && !account && (!earnedOnly || !rt.MallEarnedTradable)
 		bagEnd := inventory.BagEnd(character)
 		before := invItemsFromRowsWithin(rows, int64(bagEnd))
 		inv := inventory.New(before, bagEnd)
-		destinations, err := commerce.GrantPackage(inv, quote.Offer.Contents, quote.Quantity, uint16(bagEnd-inventory.EquipmentSlotEnd), commerce.GrantMarks{Bound: bound, EarnedBought: earnedOnly, NowUnix: rt.Now().Unix()})
+		destinations, err := commerce.GrantPackage(inv, quote.Offer.Contents, quote.Quantity, uint16(bagEnd-inventory.EquipmentSlotEnd), commerce.GrantMarks{CharacterBound: limited || account, AccountSupply: account, Bound: sealed, EarnedBought: earnedOnly && !limited && !account, NowUnix: rt.Now().Unix()})
 		if err != nil {
 			return nil, err
 		}
@@ -401,9 +342,14 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		return rowsFromInvItems(after), nil
 	})
 	if err != nil {
-		return commerceFailure(err)
+		result := commerceFailure(err)
+		var wait domain.MallWait
+		if errors.As(err, &wait) {
+			result.Frames = append(result.Frames, wire.StatusNotificationFrame(wait.Error()))
+		}
+		return result
 	}
-	frame, err := rt.mallFrame(balance, delivery)
+	frame, err := rt.mallFrame(division, character, balance, rt.mallHonorBalance(snapshot), delivery)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}

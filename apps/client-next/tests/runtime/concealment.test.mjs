@@ -22,6 +22,15 @@ const { applyCharacterVisibility } = await import(
 );
 const { createRepublisher } = await import( sourceFileUrl( "src/engine/foundation/animation/actor-clock.ts" ).href );
 
+const { ritualSoulSurfaces } = await import( sourceFileUrl( "src/engine/foundation/rendering/ritual-soul.ts" ).href );
+const SOUL = "/assets/npc/mob/common/questghost_01.glb";
+const RITUAL_EXCHANGES = [
+	[ "ITEM_QNO_CH_HWAN_1_5_01", "ITEM_QNO_CH_HWAN_1_5_02" ],
+	[ "ITEM_QNO_EU_HWAN_1_5_01", "ITEM_QNO_CH_HWAN_1_5_02" ],
+	[ "ITEM_QNO_CH_HWAN_2_5_01", "ITEM_QNO_CH_HWAN_2_5_02" ],
+	[ "ITEM_QNO_EU_HWAN_2_5_01", "ITEM_QNO_CH_HWAN_2_5_02" ]
+];
+
 // Shipped levels: rogue stealth hide 1/3, wizard invisibility hide 2/3,
 // rogue detect dtt 5/3 range 100, wizard detect dttp 6/3 range 100.
 const rows = new Map( [
@@ -145,4 +154,51 @@ test("866B90 and 85CBD0 keep the local player at seenAlpha (0x50/255) in body 6 
 	const steady = runVisibility( 7, [ on( HIDDEN, 8703 ) ], 0 );
 	const transitioning = runVisibility( 7, [ on( HIDDEN, 8703 ) ], -0.95, steady.output );
 	assert.notEqual( transitioning.opacity, seenAlpha() );
+});
+
+test("Ritual sight follows the bag across frames for both races and chains", () => {
+	const ghost = { gid: HIDDEN, model: SOUL, opacity: /** @type {number|undefined} */ (undefined) };
+	const next = new Map( [ [ HIDDEN, ghost ] ] );
+	const republish = createRepublisher();
+	const clocks = new Map();
+	for ( const [sight, fragment] of RITUAL_EXCHANGES ) {
+		for (
+			const [codename, quantity, expected] of [
+				[ "ITEM_ETC_HP_POTION_01", 1, 0 ],
+				[ sight, 1, undefined ],
+				[ fragment, 1, undefined ],
+				[ fragment, 0, 0 ]
+			]
+		) {
+			applyCharacterVisibility( {
+				entities: [ ghost ],
+				next,
+				clocks,
+				republish,
+				local: undefined,
+				gameplay: { inventory: [ { codename, quantity } ] },
+				seconds: 1,
+				cameraPitch: 0,
+				concealmentSkills: () => skill,
+				entityLod: { distance: () => 0 }
+			}, { cameraTarget: null, cameraFade: null } );
+			assert.equal( next.get( HIDDEN )?.opacity, expected );
+		}
+	}
+});
+
+test("Only the ritual model drops the inverse-alpha override and its pulse", () => {
+	const surface = { blend: false };
+	const masked = {
+		geometry: { material: { blendPair: { source: 13, destination: 6 } } },
+		modifierSource: { material: surface }
+	};
+	const ordinary = { geometry: { material: surface } };
+	const primitives = [ masked, ordinary ];
+	const visible = ritualSoulSurfaces( SOUL, primitives );
+	assert.equal( visible[0].geometry.material, surface );
+	assert.equal( visible[0].modifierSource, undefined );
+	assert.equal( visible[1], ordinary );
+	assert.equal( ritualSoulSurfaces( "another ghost", primitives ), primitives );
+	assert.equal( masked.geometry.material.blendPair.source, 13 );
 });

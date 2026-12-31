@@ -117,6 +117,8 @@ type Lane struct {
 	// lastTickMs is the siege tick's clock, which the list's countdowns
 	// are read against (the server's fortress tick refreshes the seconds each tick).
 	lastTickMs int64
+	// observer hears every edge the schedules reach (firing.go).
+	observer func(Firing)
 }
 
 /*
@@ -180,7 +182,9 @@ func (l *Lane) Tick(nowMs int64) []simulation.DivisionFrames {
 			continue
 		}
 		l.active[edge.name] = running
-		if l.skipped(edge, running) {
+		skipped := l.skipped(edge, running)
+		l.report(edge.name, running, skipped)
+		if skipped {
 			continue
 		}
 		if edge.period != 0 && l.config.Fortresses.SetPeriod(l.config.Division, edge.period, running) &&

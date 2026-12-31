@@ -19,12 +19,29 @@ time drives it, with no timer of its own.
 // whole budget is under two minutes: a reset outlives the first attempts, and
 // a machine that never recovers still reaches the visible failure.
 const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30000 ] as const;
+// How many requests in a row the browser may answer with no hardware adapter
+// before one early software attempt. Right after a reset that answer can
+// pass, so the first rungs (8 s) come first; a browser that has turned the
+// chip off after a crash keeps saying it, and a freshly loaded page takes the
+// software adapter at once (device.ts). Before, the world stayed black for the
+// whole ladder, 108 s. The early attempt is an extra one: it can be refused
+// too (2026-12-30), and the ladder then goes on from the rung it stood on. A
+// session that got the software adapter keeps it until the next loss or a
+// reload.
+const NO_ADAPTER_ANSWERS = 4;
 // The device-loss wordings (isDeviceLostRejection): the plain sentence,
 // Dawn's bracketed object label, and the instance gone with its GPU
 // process. A pattern source, not a RegExp: shared module state must be a
 // scalar, and a RegExp carries lastIndex.
 const DEVICE_LOST_SOURCE =
 	"device (was|is|has been) lost|\\[device[^\\]]*\\] is lost|valid external instance reference no longer exists";
+// What the device owner says when the browser offers no WebGPU
+// (isWebGpuMissing).
+export const WEBGPU_UNAVAILABLE = "WebGPU is unavailable. Try a current browser with WebGPU support.";
+export const NO_WEBGPU_ADAPTER = "No WebGPU adapter. Check browser graphics acceleration and restart the browser.";
+// Firefox's wording for a pipeline it could not build a layout for
+// (isPipelineLayoutRefusal).
+const LAYOUT_REFUSAL_SOURCE = "unable to derive an implicit layout";
 // A device that stays up this long has recovered: a loss hours later in the
 // same session starts a fresh budget instead of spending the old one.
 const DEVICE_STABLE_MS = 60000;
@@ -72,14 +89,45 @@ export function isDeviceLostRejection( error: unknown ): boolean {
 
 /*
 ================
+isPipelineLayoutRefusal
+
+Whether an error is Firefox failing to derive a pipeline's bind group
+layout ("GPUPipelineError: Unable to derive an implicit layout"). The same
+page builds the same pipelines moments earlier and later: its GPU process
+was out of descriptors or going away, and the error does not say so. Both
+players it hit (12-22 and 12-25) were back after a reload, so a new device
+is tried first; a pipeline that truly cannot be built still ends the
+renderer once the recovery budget is spent.
+================
+*/
+export function isPipelineLayoutRefusal( error: unknown ): boolean {
+	return new RegExp( LAYOUT_REFUSAL_SOURCE, "i" ).test( String( error ) );
+}
+
+/*
+================
 newDeviceCures
 
-Whether a failure is one a new device can cure: an allocation refusal or
-a loss of the device itself. Every other failure would repeat.
+Whether a failure is one a new device can cure: an allocation refusal, a
+loss of the device itself or Firefox's layout refusal. Every other failure
+would repeat.
 ================
 */
 export function newDeviceCures( error: unknown ): boolean {
-	return isOutOfMemoryRefusal( error ) || isDeviceLostRejection( error );
+	return isOutOfMemoryRefusal( error ) || isDeviceLostRejection( error ) || isPipelineLayoutRefusal( error );
+}
+
+/*
+================
+isWebGpuMissing
+
+Whether an error says this browser offers no WebGPU at all: no interface,
+or no adapter, hardware or software.
+================
+*/
+export function isWebGpuMissing( error: unknown ): boolean {
+	const text = String( error );
+	return text.includes( WEBGPU_UNAVAILABLE ) || text.includes( NO_WEBGPU_ADAPTER );
 }
 
 /*
@@ -105,7 +153,14 @@ createDeviceRecovery
 ================
 */
 export function createDeviceRecovery() {
-	let attempts = 0, fallbackUsed = false, failedAt: number | null = null, runningSince: number | null = null;
+	let attempts = 0,
+		missingInARow = 0,
+		earlyFallbackUsed = false,
+		fallbackUsed = false,
+		failedAt: number | null = null,
+		runningSince: number | null = null;
+	const ladderSpent = () => attempts >= DEVICE_RECOVERY_DELAYS_MS.length;
+	const earlyFallback = () => !ladderSpent() && !earlyFallbackUsed && missingInARow >= NO_ADAPTER_ANSWERS;
 	return {
 		/*
 		================
@@ -115,29 +170,33 @@ export function createDeviceRecovery() {
 		the hardware ladder first, then the one software attempt.
 		================
 		*/
-		pending: () => attempts < DEVICE_RECOVERY_DELAYS_MS.length || !fallbackUsed,
+		pending: () => !ladderSpent() || !fallbackUsed,
 		/*
 		================
 		fallback
 
-		The next attempt is the software-adapter one: the hardware
-		ladder is spent and it has not run yet (#4882).
+		The next attempt is a software-adapter one: the early one, or
+		the last one once the hardware ladder is spent (#4882).
 		================
 		*/
-		fallback: () => attempts >= DEVICE_RECOVERY_DELAYS_MS.length && !fallbackUsed,
+		fallback: () => earlyFallback() || ladderSpent() && !fallbackUsed,
 		/*
 		================
 		due
 
-		Called on frames where the device has failed recoverably.
+		Called on frames where the device has failed recoverably, with its
+		error. The software attempts touch no hardware device, so they
+		are due at once.
 		================
 		*/
-		due( nowMs: number ) {
+		due( nowMs: number, error: string | null = null ) {
 			runningSince = null;
-			// The software attempt touches no hardware device, so it is
-			// due the moment the ladder is spent.
-			if ( attempts >= DEVICE_RECOVERY_DELAYS_MS.length ) return !fallbackUsed;
-			failedAt ??= nowMs;
+			if ( failedAt === null ) {
+				failedAt = nowMs;
+				missingInARow = isWebGpuMissing( error ) ? missingInARow + 1 : 0;
+			}
+			if ( ladderSpent() ) return !fallbackUsed;
+			if ( earlyFallback() ) return true;
 			return nowMs - failedAt >= DEVICE_RECOVERY_DELAYS_MS[attempts]!;
 		},
 		/*
@@ -146,7 +205,8 @@ export function createDeviceRecovery() {
 		================
 		*/
 		began() {
-			if ( attempts < DEVICE_RECOVERY_DELAYS_MS.length ) attempts++;
+			if ( earlyFallback() ) earlyFallbackUsed = true;
+			else if ( !ladderSpent() ) attempts++;
 			else fallbackUsed = true;
 			failedAt = null;
 		},
@@ -160,7 +220,8 @@ export function createDeviceRecovery() {
 		running( nowMs: number ) {
 			runningSince ??= nowMs;
 			if ( attempts > 0 && nowMs - runningSince >= DEVICE_STABLE_MS ) {
-				attempts = 0;
+				attempts = missingInARow = 0;
+				earlyFallbackUsed = false;
 				fallbackUsed = false;
 			}
 		}

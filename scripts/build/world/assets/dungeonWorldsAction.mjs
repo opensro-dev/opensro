@@ -34,6 +34,8 @@ import { publishBytesAtomically } from "../../shared/atomicPublish.mjs";
 import { objectTextureSource } from "../objects/buildTitleSectorObjectResources.mjs";
 import { modelReadRoots, publicRoot } from "../paths.mjs";
 import { publishBlockTextureFile } from "./blockTextures.mjs";
+import { sha256Hex } from "../../shared/hash.mjs";
+import { flagWarLayout } from "../../shared/flagWarLayout.mjs";
 import { buildDungeonResourceManifest, DUNGEON_RESOURCE_PUBLIC_PATH } from "./buildDungeonResources.mjs";
 import { buildDungeonWorlds } from "./buildDungeonWorlds.mjs";
 import { copyReferencedWaterImages, resolveWaterTextures } from "./copyWaterImages.mjs";
@@ -94,6 +96,7 @@ records the bundles name, for publishDungeonWorlds.
 ================
 */
 export function dungeonWorldsAction( sectors, root = publicRoot ) {
+	const layout = sectors.includes( 0x8009 ) ? flagWarLayout() : null;
 	const manifestPath = path.join( root, relativePublic( DUNGEON_RESOURCE_PUBLIC_PATH ) );
 	return {
 		name: "family:dungeon-worlds",
@@ -103,7 +106,7 @@ export function dungeonWorldsAction( sectors, root = publicRoot ) {
 			...sectors.map( sector => relativePublic( dungeonRegionPublicPath( sector ) ) + GZIP_SUFFIX )
 		],
 		code: [ MODULE_FILE ],
-		params: { sectors },
+		params: { sectors, flagWar: layout ? [ ...layout.values() ].map( bytes => sha256Hex( bytes ) ) : null },
 		// The outputs are only ever replaced whole: the JSON minify pass
 		// publishes the manifest through a temp file and a rename
 		// (publishBytesAtomically) and skips the region .json.gz files, so
@@ -112,7 +115,7 @@ export function dungeonWorldsAction( sectors, root = publicRoot ) {
 		link: true,
 		discoverRoots: DUNGEON_READ_ROOTS,
 		run: async () => {
-			await buildDungeonResourceManifest( { targetPath: manifestPath } );
+			await buildDungeonResourceManifest( { targetPath: manifestPath, flagWarLayout: layout } );
 			const manifest = JSON.parse( await readFile( manifestPath, "utf8" ) );
 			const built = await buildDungeonWorlds( manifest, { publishFiles: false } );
 			const admitted = [ ...built.bundles.keys() ].sort( ( a, b ) => a - b );

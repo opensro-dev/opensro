@@ -47,10 +47,10 @@ setPetSpirit
 Called inside the owning character's transaction; immutable reference stays intact.
 ================
 */
-func (rt *Runtime) setPetSpirit(pet *domain.CharacterCOS, stacks uint8) {
-	before, ok := rt.cosReference(pet)
+func (rt *Runtime) setPetSpirit(pet *domain.CharacterCOS, stacks uint8, owner *enterworld.Character) {
+	before, ok := rt.cosReference(pet, owner)
 	pet.ResolveStacks = stacks
-	after, found := rt.cosReference(pet)
+	after, found := rt.cosReference(pet, owner)
 	if !ok || !found || pet.CurrentHP == 0 {
 		return
 	}
@@ -80,7 +80,7 @@ One stack per landed monster impact, including shielded hits; blocks do not coun
 ================
 */
 func (rt *Runtime) gainPetSpirit(division string, owner *enterworld.Character, pet *domain.CharacterCOS, now int64) []wire.Frame {
-	if !rt.petExpansionAllowed(owner, pet) || rt.inTown(division, owner) || pet.CurrentHP == 0 {
+	if !rt.petExpansionAllowed(owner, pet) || rt.inTownAt(division, owner, now) || pet.CurrentHP == 0 {
 		return nil
 	}
 	skill, _, ok := companion.Spirit(pet)
@@ -92,11 +92,11 @@ func (rt *Runtime) gainPetSpirit(division string, owner *enterworld.Character, p
 		return nil
 	}
 	if state.trained.resolveBook != skill.ID && pet.ResolveStacks > 0 {
-		rt.setPetSpirit(pet, 0)
+		rt.setPetSpirit(pet, 0, owner)
 	}
 	state.trained.resolveBook = skill.ID
 	state.trained.resolveUntil = now + petSpiritLifetime
-	rt.setPetSpirit(pet, min(companion.ResolveLimit, pet.ResolveStacks+1))
+	rt.setPetSpirit(pet, min(companion.ResolveLimit, pet.ResolveStacks+1), owner)
 	return []wire.Frame{petSpiritFrame(pet, state.trained.resolveUntil, now)}
 }
 
@@ -112,7 +112,7 @@ func (rt *Runtime) spendPetSpirit(owner *enterworld.Character, pet *domain.Chara
 	if !rt.petExpansionAllowed(owner, pet) || !ok || skill.Option != 3 || pet.ResolveStacks != companion.ResolveLimit {
 		return false
 	}
-	rt.setPetSpirit(pet, 0)
+	rt.setPetSpirit(pet, 0, owner)
 	return true
 }
 
@@ -127,8 +127,8 @@ weighs the same facts the copy path weighs: the stack count and the
 Unbroken Spirit book on the pet row (companion.Spirit reads Training
 values only), petExpansionAllowed on the live owner and pet, the
 summoned and life flags, the owner's own life, the session's expiry
-instant, and the town verdict from the owner world the judged pet
-tick reads (WorldStore.SnapshotExisting). No stacks and a standing
+instant, and the town verdict from the owner pose the judged pet
+tick reads (WorldStore.LivePoseAt). No stacks and a standing
 verdict both answer expires=false: nothing to do. Judged is false
 when the facts cannot decide - the forced-copy seam, or the owner
 has no world entry yet, so the copy path seeds and judges it exactly
@@ -156,11 +156,11 @@ func (rt *Runtime) petSpiritExpires(key petOwnerKey, state *petSession, now int6
 	if !standing {
 		return true, true
 	}
-	ownerWorld, ok := rt.Worlds.SnapshotExisting(simulation.WorldKey(key.division, owner.Name))
+	at, ok := rt.Worlds.LivePoseAt(simulation.WorldKey(key.division, owner.Name), now)
 	if !ok {
 		return false, false
 	}
-	return townRegion(ownerWorld.LiveSpawnAt(now).RegionID), true
+	return townRegion(at.RegionID), true
 }
 
 /*
@@ -181,7 +181,7 @@ func (rt *Runtime) expirePetSpirit(key petOwnerKey, state *petSession, now int64
 		if live == nil {
 			return false
 		}
-		rt.setPetSpirit(live, 0)
+		rt.setPetSpirit(live, 0, state.character)
 		copy := *live
 		updated = &copy
 		return true
@@ -190,7 +190,7 @@ func (rt *Runtime) expirePetSpirit(key petOwnerKey, state *petSession, now int64
 	}
 	state.public = append(state.public, petSpiritFrame(updated, now, now), wire.Frame{Opcode: simulation.OpVitalsUpdate,
 		Payload: simulation.HPRefreshPayload(updated.GID, 0, updated.CurrentHP)})
-	return simFrames(append([]wire.Frame{petSpiritFrame(updated, now, now), {Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(updated.GID, 0, updated.CurrentHP)}}, rt.petTrainingStateFrames(updated, now)...))
+	return simFrames(append([]wire.Frame{petSpiritFrame(updated, now, now), {Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(updated.GID, 0, updated.CurrentHP)}}, rt.petTrainingStateFrames(updated, now, state.character)...))
 }
 
 /*
@@ -238,7 +238,7 @@ func (rt *Runtime) advancePetSpiritSession(key petOwnerKey, state *petSession, n
 	}
 	skill, _, learned := companion.Spirit(pet)
 	if learned && skill.ID == state.trained.resolveBook && rt.petExpansionAllowed(owner, pet) && pet.Summoned && pet.CurrentHP > 0 &&
-		enterworld.CharacterAlive(owner) && !rt.inTown(key.division, owner) && now < state.trained.resolveUntil {
+		enterworld.CharacterAlive(owner) && !rt.inTownAt(key.division, owner, now) && now < state.trained.resolveUntil {
 		return nil
 	}
 	return rt.expirePetSpirit(key, state, now)

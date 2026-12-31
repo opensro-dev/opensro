@@ -46,6 +46,12 @@ rules behind an `SRO_<FEATURE>` environment flag whose off value is native
 ("port-only, later-native (v1.696)" or "port-only, custom"; #5934). Test
 both settings. [CONTRIBUTING.md](.github/CONTRIBUTING.md) has the contributor version.
 
+For the Changelog's **Show me** action, use the existing Experimental
+row label in the release note. If that wording would be unclear, map the
+PR number to the row in `FEATURE_GUIDES` in
+`apps/client-next/src/engine/foundation/ui/whats-new-guide.ts`. Check the
+option is available on the current shard before offering a guide.
+
 ## Reading the original binaries (revtool, no Binary Ninja needed)
 
 Whenever a change, review or bug verdict depends on what the original client
@@ -206,6 +212,12 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
   cut a cohesive owner apart, and do not squeeze a file under the limit. When
   no boundary exists, add `path # reason` to `scripts/checks/size-baseline.txt`,
   the single size ledger for every language (`check:source-size` owns it).
+- `ui.ts` (`apps/client-next/src/engine/runtime/ui/ui.ts`) may never grow,
+  only shrink: `scripts/checks/size-ceiling.txt` holds its line ceiling and
+  `check:source-size` refuses one line over it. New UI code goes to a named
+  owner module beside it (as `hud/caravan-hire-hud.ts` and
+  `hud/caravan-hire-window.ts`); a change that removes lines lowers the
+  ceiling with `pnpm task check:source-size -- --update`.
 - Generated output belongs in `.generated/` or `.state/`, not in the source
   tree.
 - One owner says where `.generated/` is: `scripts/lib/generatedRoot.mjs`

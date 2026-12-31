@@ -50,6 +50,35 @@ test("pack bytes that fail SHA-256 are a transient failure, not corrupt content"
 	packs.dispose();
 });
 
+test("a packed world header takes one verified range even for concurrent readers", async () => {
+	const { packHeader } = await load( "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts" );
+	const f = fixture();
+	const size = 12 + new DataView( f.bytes.buffer ).getUint32( 8, true );
+	const entries = f.manifest.assets.map( e => ({ ...e, span: e.length }) ).reverse();
+	const descriptor = { ...f.pack, entries };
+	const requests = [];
+	const state = {
+		headers: new Map(),
+		lifetime: new AbortController(),
+		packMagic: "SROPACK2",
+		download: async ( url, limit, signal, range ) => {
+			requests.push( range );
+			return f.bytes.slice( range.start, range.end + 1 );
+		},
+		parser: {
+			header: ( bytes, pack, partial ) => {
+				assert.equal( partial, true );
+				assert.deepEqual( bytes, f.bytes.slice( 0, size ) );
+				return size;
+			}
+		}
+	};
+	const first = packHeader( state, "http://localhost", descriptor );
+	assert.equal( packHeader( state, "http://localhost", descriptor ), first );
+	assert.equal( await first, size );
+	assert.deepEqual( requests, [ { start: 0, end: size - 1, total: f.bytes.length } ] );
+});
+
 test("a garbled partial pack header is a transient failure, not corrupt content", async () => {
 	// The prefix read passes, then the header read itself arrives garbled:
 	// both are unverified ranged bytes, so the header parse refuses the

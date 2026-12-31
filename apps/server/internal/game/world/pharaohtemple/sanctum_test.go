@@ -129,3 +129,64 @@ func TestSanctumWindows(t *testing.T) {
 		t.Errorf("notices %v before an open at %v", offsets, OpenAfter)
 	}
 }
+
+/*
+================
+TestKeeperSanctum
+
+Each keeper codename names its own sanctum's region and no other,
+and an unknown name or the wrong region does not match.
+================
+*/
+func TestKeeperSanctum(t *testing.T) {
+	for _, sanctum := range Sanctums() {
+		got, ok := KeeperSanctum(sanctum.Keeper, sanctum.Region)
+		if !ok || got != sanctum {
+			t.Errorf("%s (%#x): got %+v, ok %v", sanctum.Keeper, sanctum.Region, got, ok)
+		}
+		if _, ok := KeeperSanctum(sanctum.Keeper, sanctum.Region^1); ok {
+			t.Errorf("%s matched region %#x", sanctum.Keeper, sanctum.Region^1)
+		}
+	}
+	if _, ok := KeeperSanctum("MOB_UNKNOWN", TempleRegionID); ok {
+		t.Error("an unknown keeper matched")
+	}
+}
+
+/*
+================
+TestPairIndex
+
+The countdown pair byte keeps the port's schedule order (Selkis,
+Anubis, Haroeris), while the native shrine notices use the client's
+order (Anubis, Haroeris, Selkis).
+================
+*/
+func TestPairIndex(t *testing.T) {
+	for define, want := range map[int]byte{
+		ScheduleSelkisNeith:  0,
+		ScheduleAnubisIsis:   1,
+		ScheduleHaroerisSeth: 2,
+	} {
+		got, ok := PairIndex(define)
+		if !ok || got != want {
+			t.Errorf("countdown define %d: pair %d ok %v, want %d", define, got, ok, want)
+		}
+	}
+	for define, want := range map[int]byte{
+		ScheduleAnubisIsis:   0,
+		ScheduleHaroerisSeth: 1,
+		ScheduleSelkisNeith:  2,
+	} {
+		got, ok := UnionPairIndex(define)
+		if !ok || got != want {
+			t.Errorf("union define %d: pair %d ok %v, want %d", define, got, ok, want)
+		}
+	}
+	if _, ok := PairIndex(99); ok {
+		t.Error("an unknown define has a countdown pair")
+	}
+	if _, ok := UnionPairIndex(99); ok {
+		t.Error("an unknown define has a union pair")
+	}
+}

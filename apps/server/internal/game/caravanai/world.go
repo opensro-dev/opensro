@@ -39,6 +39,8 @@ Call world owners after releasing the AI lock: combat callbacks reenter AI.
 */
 type agentEffects struct {
 	drop, heal int
+	// dropTo is the thief a parley's dropped goods were offered to.
+	dropTo string
 	// potion is the item the agent drinks after the lock (WorldHooks.UseItem).
 	potion string
 	// pickup is the ground item the agent picks up after the lock.
@@ -52,7 +54,7 @@ func stepDistanceFor(unit *AgentUnit) float32 {
 	if unit == nil || unit.RunSpeed <= 0 {
 		return 5
 	}
-	return max(unit.RunSpeed/10, 5)
+	return unit.RunSpeed / StepsPerSecond
 }
 
 /*
@@ -125,8 +127,8 @@ func (r *Runtime) route(unit *AgentUnit) []Waypoint {
 				}
 			}
 		}
-		if unit.RunKind == RunSolo {
-			// Solo Traders pick either crossing at random and bend off the road.
+		if unit.RunKind == RunLight {
+			// Light caravans pick either crossing at random and bend off the road.
 			detour = rand.IntN(2) == 0
 		}
 		if detour {
@@ -140,7 +142,7 @@ func (r *Runtime) route(unit *AgentUnit) []Waypoint {
 			points[i] = terminal
 		}
 	}
-	if unit.RunKind == RunSolo {
+	if unit.RunKind == RunLight {
 		points = scenicRoute(points)
 	}
 	return points
@@ -176,6 +178,22 @@ WaypointDistance
 */
 func WaypointDistance(a, b Waypoint) float64 {
 	return worldgeom.Distance(worldgeom.RegionXZ{RegionID: a.RegionID, X: float64(a.X), Z: float64(a.Z)}, worldgeom.RegionXZ{RegionID: b.RegionID, X: float64(b.X), Z: float64(b.Z)})
+}
+
+/*
+================
+WalkSpeed
+
+The stroll simulation and every observer use this same speed, including
+a join during an active potion.
+================
+*/
+func (unit *AgentUnit) WalkSpeed() float32 {
+	factor := unit.walkFactor
+	if factor <= 0 {
+		factor = 1
+	}
+	return WalkStepPerTick * StepsPerSecond * factor
 }
 
 // SetRunSpeed sets the speed the agent runs at and its walk factor (a live
@@ -272,6 +290,7 @@ func (r *Runtime) ObserveVitals(division, name string, hp, mp int64, transportLo
 	if transportLost && hp > 0 && unit.Role == RoleTrader {
 		stolenGold := int64(unit.CargoStacks) * unit.StackValueGold
 		regionID := unit.RegionID
+		noteShedLocked(unit, nowMs)
 		unit.CargoStacks = 0
 		r.contracts.Cancel(unit.Division, unit.Name)
 		r.completeRespawnLocked(unit, nowMs)
@@ -298,10 +317,12 @@ Authoritative server-actor vitals and cargo state sampled once per tick.
 ================
 */
 type ActorObservation struct {
+	PlayerNearby    bool
 	HP, MP          int64
 	COSHP, COSMaxHP int64
 	TransportLost   bool
 	HasCargo        bool
+	ReturnPending   bool
 }
 
 /*
@@ -321,6 +342,19 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 	}
 	if unit.Role == RoleThief {
 		unit.carriesGoods = obs.HasCargo
+		unit.thiefReturning = obs.ReturnPending
+	}
+	if unit.Role == RoleTrader && obs.PlayerNearby {
+		// Never recover a stuck trader by placing it at a distant waypoint
+		// in front of a player. Scenic bends can still be skipped on foot.
+		if unit.WaypointIndex >= len(unit.Route) || !unit.Route[unit.WaypointIndex].Scenic {
+			unit.progressAtMs = 0
+		}
+		// A paused route must not spend seconds of banked travel in one
+		// update. Large steps cause a despawn and lose the player's target.
+		if nowMs-unit.lastMoveAtMs > 500 {
+			unit.lastMoveAtMs = 0
+		}
 	}
 	if unit.Role == RoleTrader && unit.DeadUntilMs > 0 && unit.CargoStacks > 0 && !obs.HasCargo {
 		unit.CargoStacks = 0
@@ -330,6 +364,7 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 		r.mu.Unlock()
 		return mustRejoin
 	}
+	unit.transportOut = obs.COSMaxHP > 0
 	if obs.COSMaxHP <= 0 {
 		unit.transportHPPercent = FullHPPercent
 	} else {
@@ -351,6 +386,7 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 	if obs.TransportLost && obs.HP > 0 && unit.Role == RoleTrader {
 		stolenGold := int64(unit.CargoStacks) * unit.StackValueGold
 		regionID := unit.RegionID
+		noteShedLocked(unit, nowMs)
 		unit.CargoStacks = 0
 		r.contracts.Cancel(unit.Division, unit.Name)
 		r.completeRespawnLocked(unit, nowMs)
@@ -466,51 +502,6 @@ func (r *Runtime) ApproachWorldThreatAt(division, name string, target Waypoint, 
 	}
 	snapshot := *unit
 	return &snapshot, false
-}
-
-/*
-================
-waitForEscortLocked
-
-On the road the trader waits for cover when all nearby escorts are lagging.
-At the ferry it waits for the escorts to come within boarding range.
-================
-*/
-func (r *Runtime) waitForEscortLocked(trader *AgentUnit) bool {
-	if trader.Role != RoleTrader {
-		return false
-	}
-	boarding := trader.WaypointIndex < len(trader.Route) && trader.Route[trader.WaypointIndex].FerryTargetID != 0
-	lagging := false
-	for _, guard := range r.agents[trader.Division] {
-		if guard == trader || guard.Role == RoleThief || guard.RespawnPending || guard.HP <= 0 {
-			continue
-		}
-		if !strings.EqualFold(guard.EscortingTrader, trader.Name) {
-			second := r.findAgentLocked(trader.Division, guard.EscortingTrader)
-			if !boarding || guard.RunKind != RunGrand || second == nil || r.ferryGuideLocked(second) != trader {
-				continue
-			}
-		}
-		if guard.State == StateIdleInTown || isTownRegion(guard.RegionID) {
-			continue
-		}
-		dist := WaypointDistance(position(trader), position(guard))
-		if dist > EscortTeleportDistance {
-			continue
-		}
-		if boarding {
-			if dist > escortFerryWaitDistance {
-				return true
-			}
-			continue
-		}
-		if dist <= EscortFollowDistance {
-			return false
-		}
-		lagging = true
-	}
-	return lagging
 }
 
 /*
@@ -677,7 +668,7 @@ func (r *Runtime) escortMustRejoinLocked(unit *AgentUnit) bool {
 	if leader != nil {
 		guide := r.ferryGuideLocked(leader)
 		if guide.WaypointIndex < len(guide.Route) && guide.Route[guide.WaypointIndex].FerryTargetID != 0 {
-			return WaypointDistance(position(unit), position(guide)) > escortFerryWaitDistance
+			return WaypointDistance(position(unit), position(guide)) > escortFerryRejoinDistance
 		}
 	}
 	dist := WaypointDistance(position(unit), at)

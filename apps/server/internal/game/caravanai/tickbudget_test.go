@@ -26,11 +26,11 @@ const (
 	caravanTickWarmupSteps  = 20
 	caravanTickMeasureSteps = 200
 
-	// Pinned budgets on the 40-agent 0-player step (measured ~100.8 KB / 227
-	// allocs + ~14% headroom; before #4876 the step cloned 1,600 AgentUnit
-	// structs/tick = ~900+ KB/tick).
-	caravanTickBudgetBytes  = 115_000
-	caravanTickBudgetAllocs = 260
+	// Pinned budgets on the 48-agent 0-player step (28 Hunters + 10 Traders +
+	// 10 Thieves, ~121.5 KB / 276 allocs + ~14% headroom; before #4876 the step
+	// cloned N^2 AgentUnit structs/tick = ~1 MB+/tick).
+	caravanTickBudgetBytes  = 140_000
+	caravanTickBudgetAllocs = 315
 	caravanTickBudgetWall   = 20 * time.Millisecond
 )
 

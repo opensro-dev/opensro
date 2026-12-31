@@ -76,21 +76,19 @@ const (
 // NPC_BATTLE_ARENA_BOX, NPC class TID 1/2/2, model
 // mob\arenajob\job_arena_box.bsr; staged by the variant build and
 // resolved by codename like the manager). The client's own npcpos places
-// none - the server spawns them - so the spots are the port's:
-// four stands on the axis between the two entry gates, the west
-// pair in the Thief gate's region, the east pair in the Hunter
-// gate's, authored heights 0 like every arena object here
-// (PORT CHOICE, #3648 slice 3: no source carries the native
-// spots, and the count is the smallest field that makes the
-// centre contested from both gates).
+// none - the server spawns them - so the spots are the port's.
 const BoxCodename = "NPC_BATTLE_ARENA_BOX"
 
-// BoxSpots are the four treasure boxes' stands (region, x, z).
+// Four stands, two per side along the ship deck. Each side walks
+// the same 530 / 1060 units from its gate. Y is the height hint
+// from teleportdata, Z is local to the sector (0 <= Z < 1920).
+const deckHeight = -1832
+
 var BoxSpots = []OfficerPlacement{
-	{RegionID: 31985, X: 650, Z: -1832},
-	{RegionID: 31985, X: 800, Z: -1832},
-	{RegionID: 32242, X: 950, Z: -1832},
-	{RegionID: 32242, X: 1100, Z: -1832},
+	{RegionID: 31985, X: 1037, Y: deckHeight, Z: 1902},
+	{RegionID: 31985, X: 1567, Y: deckHeight, Z: 1902},
+	{RegionID: 32242, X: 183, Y: deckHeight, Z: 7},
+	{RegionID: 32242, X: 713, Y: deckHeight, Z: 7},
 }
 
 // The talk-row symbols. UIIT_STT_ARENA_JOB_WAR is the later client's
@@ -111,15 +109,16 @@ One side's entry gate: where a transferred participant lands. The
 rows are the client's teleportdata gates for world 107 (its
 gameworldconfigdata names them for the arena group:
 REF_TELEPORT_BATTLE_ARENA_A_GATE = GATE_HUNTER_SPAWN,
-REF_TELEPORT_BATTLE_ARENA_B_GATE = GATE_THIEF_SPAWN). X and Z are
-the authored landing; the height resolves on entry like every
-outdoor landing.
+REF_TELEPORT_BATTLE_ARENA_B_GATE = GATE_THIEF_SPAWN).
+Read region, X, Y, Z in order. The negative Y belongs to the
+ship deck. Using it as Z sends the Thief south to unpublished 31729.
 ================
 */
 type Gate struct {
 	CodeName string
 	RegionID uint16
 	X        float64
+	Y        float64
 	Z        float64
 }
 
@@ -127,8 +126,8 @@ type Gate struct {
 // the Hunter gate stands in region 32242 (sector 242, 125), the
 // Thief gate in 31985 (sector 241, 124).
 var (
-	HunterGate = Gate{CodeName: "GATE_HUNTER_SPAWN", RegionID: 32242, X: 1243, Z: -1832}
-	ThiefGate  = Gate{CodeName: "GATE_THIEF_SPAWN", RegionID: 31985, X: 507, Z: -1832}
+	HunterGate = Gate{CodeName: "GATE_HUNTER_SPAWN", RegionID: 32242, X: 1243, Y: deckHeight, Z: 7}
+	ThiefGate  = Gate{CodeName: "GATE_THIEF_SPAWN", RegionID: 31985, X: 507, Y: deckHeight, Z: 1902}
 )
 
 /*
@@ -164,6 +163,11 @@ var ManagerPlacements = []OfficerPlacement{
 // server_dep/silkroad/textdata/gameworldconfigdata.txt): job EXP by
 // outcome (FLOAT32 20/3/6 - win/lose/draw), one level-banded amount,
 // sealed rune seals for a win only, blue and black stones 5/1/2.
+//
+// PORT-ONLY, CUSTOM (owner 2026-12-25): resurrection scrolls stand in for
+// the rune seals and the stones. The seals are exchanged for runes that
+// work on job equipment and the stones make Shining Stones; the port has
+// neither.
 //
 // PORT INFERENCE (no reference-server rule exists - it fields no
 // JOB_WAR world): the banded amount is SKILL EXP, paid to every
@@ -209,22 +213,16 @@ func RewardSkillExp(level int) int64 {
 	return rewardSkillExpBands[band]
 }
 
-// The reward item counts by outcome (win/lose/draw) and the items'
-// codenames in the later client's itemdata (blue stone 35025, black
-// stone 35026, the sealed runes 35135/35141 - the MALL_ rows, whose
-// names the config's MAGICRUNE_SEAL/STRENTHRUNE_SEAL keys mirror;
-// the PRE_MALL_ and EVENT_ rows are other channels). No coin row
-// exists in the group, so the coin is named here only to say so.
+// The reward items. No coin row exists in the group, so the coin is named
+// here only to say so. The scroll is the v1.150 item 3783: two cost at
+// the herbalist what the two seals cost in Jangan (goldsinks.go), and
+// they add no strength to the next match. A draw or a loss pays half a
+// win, to who fought (action/styria_reward.go).
 const (
-	BlueStoneCodename        = "ITEM_TRADE_BLUESTONE"
-	BlackStoneCodename       = "ITEM_TRADE_BLACKSTONE"
-	MagicRuneSealCodename    = "ITEM_MALL_TRADE_MAGICRUNE_SEAL"
-	StrengthRuneSealCodename = "ITEM_MALL_TRADE_STRENTHRUNE_SEAL"
-	ArenaCoinCodename        = "ITEM_ETC_ARENA_COIN" // unpaid: no config row
-	RewardStonesWin          = 5
-	RewardStonesLose         = 1
-	RewardStonesDraw         = 2
-	RewardRuneSealsWin       = 1
+	ResurrectionScrollCodename     = "ITEM_MALL_RESURRECTION_100P_SCROLL"
+	ArenaCoinCodename              = "ITEM_ETC_ARENA_COIN" // unpaid: no config row
+	RewardResurrectionScrollsWin   = 2
+	RewardResurrectionScrollsOther = 1
 )
 
 /*

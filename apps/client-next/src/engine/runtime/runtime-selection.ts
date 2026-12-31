@@ -41,6 +41,7 @@ companionsBlind whether V hides companions too.
 export type SelectionPorts = {
 	gameplay(): GameplayState | null | undefined;
 	read( gid: number ): EntityState | undefined;
+	displayed( gid: number ): Omit<Pose, "angle"> | undefined;
 	roomHides( room: number, block: GameplayState["navigationBlock"] ): boolean;
 	blindHeld(): boolean;
 	companionsBlind(): boolean;
@@ -82,12 +83,15 @@ export function createSelection( ports: SelectionPorts ) {
 			if ( decal.kind === "ground" ) return { pose: decal.pose, slot: GROUND_SLOT };
 			const followed = ports.read( decal.gid );
 			if ( !followed || hidden( followed, game ) ) return null;
+			// Use the submitted actor, including cast holds and delayed recoil.
+			// A ground item or a body still loading may have no actor yet.
+			const body = ports.displayed( followed.mountedOn ?? followed.gid ) ?? followed;
 			return {
 				pose: {
-					regionId: followed.regionId,
-					x: followed.x,
-					y: followed.y,
-					z: followed.z,
+					regionId: body.regionId,
+					x: body.x,
+					y: body.y,
+					z: body.z,
 					angle: followed.heading
 				},
 				slot: decal.slot

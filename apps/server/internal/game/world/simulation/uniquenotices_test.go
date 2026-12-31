@@ -50,7 +50,7 @@ func TestUniqueNoticesFollowLifecycleNotVisibility(t *testing.T) {
 			if len(s.DrainUniqueNotices("a")) != 0 {
 				t.Fatal("visibility replay")
 			}
-			s.RecordUniqueKiller("a", first.Gid, "alive")
+			s.RecordUniqueKiller("a", first.Gid, "alive", "alive")
 			if len(s.DrainUniqueNotices("a")) != 0 {
 				t.Fatal("living kill announced")
 			}
@@ -58,8 +58,8 @@ func TestUniqueNoticesFollowLifecycleNotVisibility(t *testing.T) {
 			if !ok || !hit.Fatal {
 				t.Fatal("fixture failed to kill unique")
 			}
-			s.RecordUniqueKiller("a", first.Gid, "asd2")
-			s.RecordUniqueKiller("a", first.Gid, "other")
+			s.RecordUniqueKiller("a", first.Gid, "asd2", "asd2")
+			s.RecordUniqueKiller("a", first.Gid, "other", "other")
 			s.Defeat("a", first.Gid, now)
 			s.Defeat("a", first.Gid, now)
 			death := s.DrainUniqueNotices("a")

@@ -24,6 +24,8 @@ client:
 ===========================================================================
 */
 
+import { BULK_REQUEST_GAP_MS } from "@/engine/foundation/gameplay/bulk-request-pace";
+
 // The ifcosinventory TradeInfo controls the window draws with state.
 export const COS_TRADE_TOTAL = 23;
 // The "TRADE LEVEL" caption the stars sit beside; the port-only
@@ -47,11 +49,12 @@ const STAR_TINT_5 = 0xfffa4848;
 ================
 CargoRow
 
-A transport bag row: its slot, count and the item's buy price.
+A transport bag row: its slot, item, count and the item's buy price.
 ================
 */
 export interface CargoRow {
 	readonly slot: number;
+	readonly refObjId?: number;
 	readonly quantity: number;
 	readonly price: number;
 	// The item's published max stack: one more stack of this row's
@@ -68,6 +71,7 @@ What a transport bag row carries that the section reads.
 */
 export interface CargoItem {
 	readonly slot: number;
+	readonly refObjId?: number;
 	readonly quantity: number;
 	readonly tooltip?: { readonly fields: Readonly<Record<string, number>>; };
 }
@@ -83,6 +87,7 @@ reference's price field).
 export function cosCargoRows( items: readonly CargoItem[] ): CargoRow[] {
 	return items.map( item => ({
 		slot: item.slot,
+		refObjId: item.refObjId,
 		quantity: item.quantity,
 		price: item.tooltip?.fields.price ?? 0,
 		maxStack: item.tooltip?.fields.maxStack ?? 0
@@ -246,7 +251,8 @@ sellAllStep
 One look at the run. A sale is acknowledged when the request settled and
 its slot no longer holds what was sent; then the scan moves on from that
 slot. A refused sale gets no acknowledgement natively, so the run waits
-out the 5000 ms timer and ends.
+out the 5000 ms timer and ends. Sales keep the bulk pace (port-only): the
+server drops what comes faster.
 ================
 */
 export function sellAllStep(
@@ -256,11 +262,14 @@ export function sellAllStep(
 	now: number
 ): SellAllStep {
 	if ( !run ) {
+		// The question's own price request may still be out: a sale sent under
+		// it would be refused.
+		if ( pending ) return { kind: "wait" };
 		const first = nextSellAllSlot( rows, 0 );
 		return first ? { kind: "send", row: first } : { kind: "done" };
 	}
 	if ( now - run.sentAt >= SELL_ALL_TIMEOUT_MS ) return { kind: "done" };
-	if ( pending ) return { kind: "wait" };
+	if ( pending || now - run.sentAt < BULK_REQUEST_GAP_MS ) return { kind: "wait" };
 	const left = rows.find( row => row.slot === run.slot )?.quantity ?? 0;
 	if ( left === run.quantity ) return { kind: "wait" };
 	const next = nextSellAllSlot( rows, run.slot );

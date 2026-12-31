@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/progression"
 )
 
 func TestHwanAlexandriaTableIsTheWholeChain(t *testing.T) {
@@ -98,15 +99,32 @@ func TestHwanOstraconDropsAreHundredPercentFromTheTombOfTheirLevel(t *testing.T)
 }
 
 // shippedHwanRuntime loads the shipped catalog; it skips without the cap-110 quest tables.
+/*
+================
+shippedHwanRuntime
+
+The level 95 and 100 chains ship independently of Alexandria.
+================
+*/
 func shippedHwanRuntime(t *testing.T) (*Runtime, *Definitions) {
 	t.Helper()
+	return shippedQuestChain(t, "QNO_CH_HWAN_1_1")
+}
+
+/*
+================
+shippedQuestChain
+================
+*/
+func shippedQuestChain(t *testing.T, required string) (*Runtime, *Definitions) {
+	t.Helper()
 	defs, items := loadShippedDefinitions(t)
-	if _, ok := defs.ByCodename("QNO_SD_HW_018"); !ok {
-		t.Skip("the built data has no cap-110 quest tables (SRO_CAP110_QUESTS)")
+	if _, ok := defs.ByCodename(required); !ok {
+		t.Skipf("the built data does not ship %s", required)
 	}
 	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) {
 		return nil, true
-	}, nil)
+	}, progression.NewRuntime(&enterworld.Deps{}).SkillPointsUpdater())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +137,7 @@ func hwanCharacter(model string, level int64) *enterworld.Character {
 }
 
 func TestInscriptionDeliveryRaisesTheBlueBerserkLevel(t *testing.T) {
-	rt, defs := shippedHwanRuntime(t)
+	rt, defs := shippedQuestChain(t, "QNO_SD_HW_018")
 	announced := 0
 	rt.HwanLevelFrames = func(*enterworld.Character) []wire.Frame {
 		announced++
@@ -152,7 +170,7 @@ func TestInscriptionDeliveryRaisesTheBlueBerserkLevel(t *testing.T) {
 }
 
 func TestOstraconQuestNeedsItsPredecessorAndTheDropKnobOnlyScalesTheStack(t *testing.T) {
-	rt, defs := shippedHwanRuntime(t)
+	rt, defs := shippedQuestChain(t, "QNO_SD_HW_018")
 	first, _ := defs.ByCodename("QNO_SD_HW_001")
 	c := hwanCharacter("CHAR_EU_MAN_NOBLE", 105)
 	if _, err := rt.StartQuest(c, "QNO_SD_HW_002"); err == nil {
@@ -189,7 +207,7 @@ func TestOstraconQuestNeedsItsPredecessorAndTheDropKnobOnlyScalesTheStack(t *tes
 }
 
 func TestGMLevelOverridesTheQuestsLevelUntilRestart(t *testing.T) {
-	rt, defs := shippedHwanRuntime(t)
+	rt, defs := shippedQuestChain(t, "QNO_SD_HW_018")
 	last, _ := defs.ByCodename("QNO_CH_HWAN_2_6")
 	c := hwanCharacter("CHAR_CH_MAN_ADVENTURER", 100)
 	c.CompletedQuestIds = []uint32{last.RefID}

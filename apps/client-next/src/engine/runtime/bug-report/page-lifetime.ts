@@ -3,26 +3,14 @@
 
 page-lifetime.ts - the previous page's death certificate (#4545)
 
-A page the OS kills (an iPhone jetsam, a crashed tab) runs no pagehide
-and files no report: the tab simply comes back and everything the page
-knew is gone (BR-261126-1443-4077: two players, a reload every three
-or four minutes, no evidence). This module is the evidence. While the
-page is in the world it keeps a sessionStorage marker - when the page
-entered the world, when it last beat, how many entities it presented,
-its session phase and its standing GPU allocation totals - refreshed
-on a 30 s heartbeat. A clean end
-removes the marker (bug-report's dispose, reached from the platform's
-one pagehide listener). A marker still there at the next boot means
-the previous page died without one, and takePreviousPage turns it into
-the previousPage environment field: how long that page lived, how
-stale its last heartbeat is, and the world it died in.
+An interrupted tab cannot file a report (#4545). From its first UI frame
+the reporter keeps a small sessionStorage marker with the last phase, GPU
+totals and entity count. Mark more often during initial loading because a
+failed startup may last only seconds. No extra timer. A rapid iOS restart can report a bounded summary through the incident queue.
 
-The heartbeat rides the reporter's own frame (watchPageLifetime in
-bug-report.ts calls beatPageLifetime): timers belong to the clock
-owners in this client, so the module owns no timer. A beat lands on
-the first frame at or after its 30 s boundary; a backgrounded tab
-beats late or not at all, so secondsSinceLastBeat is read as "at most
-this fresh", never as a precise death time.
+A clean pagehide clears the marker. A surviving marker indicates an
+unclean exit, not the reason for it. Backgrounded frames can beat late.
+Only the next page's report includes the previous sample.
 
 sessionStorage, not localStorage: the marker belongs to the tab, so a
 fresh tab never inherits a stranger's death, while the tab's own
@@ -41,6 +29,46 @@ const PAGE_LIFETIME_KEY = "sro:page-lifetime:1";
 
 // How often the living page rewrites the marker.
 export const PAGE_LIFETIME_BEAT_MS = 30_000;
+// Bound extra writes even when a player leaves the login screen open.
+export const STARTUP_BEAT_MS = 2_000;
+const STARTUP_WINDOW_MS = 60_000;
+// Capture short iOS sessions without keeping the startup write rate during play.
+const EARLY_WORLD_BEAT_MS = 10_000;
+const EARLY_WORLD_WINDOW_MS = 120_000;
+// In steady play this covers a five-minute hunt and two minutes idle.
+const HISTORY_LIMIT = 16;
+const MAX_SAMPLE_GAP_S = 2 * PAGE_LIFETIME_BEAT_MS / 1000;
+const RAPID_RESTART_SECONDS = 120;
+const MIB = 1_048_576;
+const MAX_COUNTER = 1_000_000;
+const IOS_BROWSER = /iPhone|iPad|iPod/i;
+const KNOWN_PHASES = [
+	"startup",
+	"signed-out",
+	"authenticating",
+	"listing-servers",
+	"loading-roster",
+	"failed",
+	"disconnected",
+	"character-select",
+	"connecting",
+	"loading",
+	"world",
+	"reconnecting",
+	"entering-world"
+];
+
+interface AllocationSample {
+	readonly world?: boolean;
+	readonly hidden?: boolean;
+	readonly particleBytes?: number;
+	readonly actorBytes?: number;
+	readonly macroHunt?: boolean;
+	readonly elapsedS: number;
+	readonly entities: number;
+	readonly bufferBytes: number;
+	readonly textureBytes: number;
+}
 
 /*
 ================
@@ -51,6 +79,8 @@ its session phase, as bug-report's state read names them.
 ================
 */
 export interface PageLifetimeSample {
+	readonly hidden?: boolean;
+	readonly macroHunt?: boolean;
 	readonly entities: number;
 	readonly phase: string;
 	/** The page's standing GPU allocation totals at this beat, or null. */
@@ -74,32 +104,37 @@ export interface PreviousPage {
 	/** The dead page's standing GPU allocation totals at its last beat. */
 	readonly lastGpu: GpuAllocationTotals | null;
 	readonly secondsSinceLastBeat: number;
+	readonly gpuHistory?: readonly AllocationSample[];
 }
 
 /*
 ================
 PageLifetimeHooks
 
-The marker's storage and clock, injectable so tests drive the module
-with fakes. Production passes nothing: sessionStorage and Date.now.
+The marker's storage, clock and browser identity can be supplied for tests.
 The storage is the DOM Storage the page already owns; every call on
 it may throw (private mode), and every call site here wraps it.
 ================
 */
 export interface PageLifetimeHooks {
+	readonly agent?: string;
 	readonly storage?: Storage | null;
 	readonly now?: () => number;
 }
 
 // The one marker's living state: the sampler each beat reads, the
-// storage and clock the start was given, the world-entry stamp every
-// beat keeps and the last beat's stamp the 30 s boundary measures from.
+// storage and clock the start was given, the start stamp every
+// beat keeps and the last beat's stamp the next interval measures from.
 interface PageLifetimeState {
 	sample: (() => PageLifetimeSample) | null;
 	storage: Storage | null;
 	now: () => number;
 	startedAtMs: number;
 	lastBeatMs: number;
+	inWorld: boolean;
+	ios: boolean;
+	firstWorldMs: number | null;
+	history: AllocationSample[];
 }
 
 const pageLifetime: PageLifetimeState = {
@@ -107,7 +142,11 @@ const pageLifetime: PageLifetimeState = {
 	storage: null,
 	now: () => Date.now(),
 	startedAtMs: 0,
-	lastBeatMs: 0
+	lastBeatMs: 0,
+	inWorld: false,
+	ios: false,
+	firstWorldMs: null,
+	history: []
 };
 
 /*
@@ -130,7 +169,7 @@ function sessionStorageOrNull(): Storage | null {
 ================
 writePageLifetimeMarker
 
-One beat's write: the original world-entry stamp, this beat's time
+One beat's write: the original start stamp, this beat's time
 and the sampler's current read. A storage that refuses (full,
 blocked) loses the beat, never the page.
 ================
@@ -138,9 +177,26 @@ blocked) loses the beat, never the page.
 function writePageLifetimeMarker( nowMs: number ): void {
 	const sample = pageLifetime.sample, storage = pageLifetime.storage;
 	if ( !sample || !storage ) return;
-	const current = sample();
 	pageLifetime.lastBeatMs = nowMs;
 	try {
+		const current = sample();
+		pageLifetime.inWorld = current.phase === "world";
+		if ( pageLifetime.inWorld ) pageLifetime.firstWorldMs ??= nowMs;
+		const history = pageLifetime.history;
+		if ( current.gpu ) {
+			history.push( {
+				elapsedS: Math.max( 0, Math.round( (nowMs - pageLifetime.startedAtMs) / 1000 ) ),
+				entities: current.entities,
+				bufferBytes: current.gpu.bufferBytes,
+				textureBytes: current.gpu.textureBytes,
+				particleBytes: current.gpu.particleBytes,
+				actorBytes: current.gpu.actorBytes,
+				world: pageLifetime.inWorld,
+				hidden: current.hidden,
+				macroHunt: current.macroHunt
+			} );
+			if ( history.length > HISTORY_LIMIT ) history.shift();
+		}
 		storage.setItem(
 			PAGE_LIFETIME_KEY,
 			JSON.stringify( {
@@ -148,7 +204,8 @@ function writePageLifetimeMarker( nowMs: number ): void {
 				lastBeatMs: nowMs,
 				entities: Number.isFinite( current.entities ) ? current.entities : 0,
 				phase: typeof current.phase === "string" ? current.phase : "unknown",
-				gpu: current.gpu ?? null
+				gpu: current.gpu ?? null,
+				...(history.length ? { history } : {})
 			} )
 		);
 	} catch {
@@ -160,19 +217,36 @@ function writePageLifetimeMarker( nowMs: number ): void {
 ================
 startPageLifetime
 
-World entry: stamp the marker; the reporter's frame beats it from
-there (beatPageLifetime). A page that enters the world again (a relog
-within the page) starts a fresh segment: the boot read already took
-the old marker's measure, and the page that matters for the next
-death certificate is the current one.
+The first UI frame starts a new sample history. Relogging within a tab
+keeps its history until a clean pagehide clears the marker.
 ================
 */
 export function startPageLifetime( sample: () => PageLifetimeSample, hooks: PageLifetimeHooks = {} ): void {
 	pageLifetime.sample = sample;
 	pageLifetime.storage = hooks.storage !== undefined ? hooks.storage : sessionStorageOrNull();
 	pageLifetime.now = hooks.now ?? (() => Date.now());
+	pageLifetime.inWorld = false;
+	pageLifetime.ios = IOS_BROWSER.test( hooks.agent ?? (typeof navigator === "undefined" ? "" : navigator.userAgent) );
+	pageLifetime.firstWorldMs = null;
+	pageLifetime.history.length = 0;
 	pageLifetime.startedAtMs = pageLifetime.now();
 	writePageLifetimeMarker( pageLifetime.startedAtMs );
+}
+
+/*
+================
+markerInterval
+
+Start the short sampling window once, at the first world sample in this tab.
+================
+*/
+function markerInterval( now: number ): number {
+	const { inWorld, startedAtMs, firstWorldMs, ios } = pageLifetime;
+	if ( !inWorld && now - startedAtMs < STARTUP_WINDOW_MS ) return STARTUP_BEAT_MS;
+	if ( ios && inWorld && firstWorldMs !== null && now - firstWorldMs <= EARLY_WORLD_WINDOW_MS ) {
+		return EARLY_WORLD_BEAT_MS;
+	}
+	return PAGE_LIFETIME_BEAT_MS;
 }
 
 /*
@@ -180,7 +254,7 @@ export function startPageLifetime( sample: () => PageLifetimeSample, hooks: Page
 beatPageLifetime
 
 The heartbeat, offered every frame by the reporter: it writes only
-when the 30 s boundary has passed since the last beat, so the frame
+when the sampling interval has passed since the last beat, so the frame
 rate never reaches storage. nowMs is the caller's wall clock; a test
 passes its own.
 ================
@@ -188,7 +262,7 @@ passes its own.
 export function beatPageLifetime( nowMs?: number ): void {
 	if ( !pageLifetime.sample ) return;
 	const now = nowMs ?? pageLifetime.now();
-	if ( now - pageLifetime.lastBeatMs < PAGE_LIFETIME_BEAT_MS ) return;
+	if ( now - pageLifetime.lastBeatMs < markerInterval( now ) ) return;
 	writePageLifetimeMarker( now );
 }
 
@@ -203,6 +277,7 @@ reports no death.
 */
 export function endPageLifetime(): void {
 	pageLifetime.sample = null;
+	pageLifetime.history.length = 0;
 	const storage = pageLifetime.storage ?? sessionStorageOrNull();
 	pageLifetime.storage = null;
 	if ( !storage ) return;
@@ -227,6 +302,7 @@ interface PageLifetimeMarker {
 	entities?: unknown;
 	phase?: unknown;
 	gpu?: unknown;
+	history?: unknown;
 }
 
 /*
@@ -266,7 +342,9 @@ export function takePreviousPage( nowMs: number, hooks: PageLifetimeHooks = {} )
 		typeof startedAtMs !== "number" || !Number.isFinite( startedAtMs ) ||
 		typeof lastBeatMs !== "number" || !Number.isFinite( lastBeatMs )
 	) return null;
+	const gpuHistory = allocationHistory( marker.history );
 	return {
+		...(gpuHistory.length ? { gpuHistory } : {}),
 		died: true,
 		uptimeS: Math.max( 0, Math.round( (lastBeatMs - startedAtMs) / 1000 ) ),
 		lastEntities: typeof marker?.entities === "number" && Number.isFinite( marker.entities ) ? marker.entities : 0,
@@ -286,7 +364,7 @@ numbers or the whole read is none - a half-total would mislead the
 very question (did the dead page hold too much?) the field answers.
 ================
 */
-function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
+export function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
 	if ( typeof value !== "object" || value === null ) return null;
 	const totals = value as Partial<GpuAllocationTotals>;
 	for ( const field of [ "buffers", "bufferBytes", "textures", "textureBytes" ] as const ) {
@@ -297,6 +375,137 @@ function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
 		buffers: totals.buffers!,
 		bufferBytes: totals.bufferBytes!,
 		textures: totals.textures!,
-		textureBytes: totals.textureBytes!
+		textureBytes: totals.textureBytes!,
+		...bufferClasses( totals.particleBytes, totals.actorBytes, totals.bufferBytes! )
 	};
+}
+
+/*
+================
+bufferClasses
+
+Keep the optional buffer breakdown only if both parts fit the total.
+================
+*/
+function bufferClasses( particleBytes: unknown, actorBytes: unknown, total: number ) {
+	if ( typeof particleBytes !== "number" || typeof actorBytes !== "number" ) return {};
+	if ( !Number.isSafeInteger( particleBytes ) || !Number.isSafeInteger( actorBytes ) ) return {};
+	if ( particleBytes < 0 || actorBytes < 0 || particleBytes + actorBytes > total ) return {};
+	return { particleBytes, actorBytes };
+}
+
+/*
+================
+allocationHistory
+
+Storage is untrusted. Read only bounded numeric counters and the optional hunt flag.
+================
+*/
+export function allocationHistory( value: unknown ): AllocationSample[] {
+	if ( !Array.isArray( value ) ) return [];
+	const result: AllocationSample[] = [];
+	for ( const row of value.slice( -HISTORY_LIMIT ) ) {
+		if ( !row || typeof row !== "object" ) continue;
+		const { elapsedS, entities, bufferBytes, textureBytes } = row;
+		if ( ![ elapsedS, entities, bufferBytes, textureBytes ].every( n => Number.isSafeInteger( n ) && n >= 0 ) ) {
+			continue;
+		}
+		const { particleBytes, actorBytes, macroHunt } = row;
+		result.push( {
+			elapsedS,
+			entities,
+			bufferBytes,
+			textureBytes,
+			...bufferClasses( particleBytes, actorBytes, bufferBytes ),
+			...(typeof row.world === "boolean" ? { world: row.world } : {}),
+			...(typeof row.hidden === "boolean" ? { hidden: row.hidden } : {}),
+			...(typeof macroHunt === "boolean" ? { macroHunt } : {})
+		} );
+	}
+	return result;
+}
+
+/*
+================
+mobileRestartSummary
+
+An interrupted page is evidence of a restart, not a diagnosis of memory pressure.
+Never pass storage text, a player name, URL or the user agent into the message.
+================
+*/
+export function mobileRestartSummary( page: PreviousPage | null, agent: string ): string | undefined {
+	if ( !page || !IOS_BROWSER.test( agent ) || page.secondsSinceLastBeat > RAPID_RESTART_SECONDS ) return;
+	const phase = KNOWN_PHASES.includes( page.lastPhase ) ? page.lastPhase : "unknown";
+	const gpu = page.lastGpu;
+	const last = gpu ? boundedCounter( (gpu.bufferBytes + gpu.textureBytes) / MIB ) : "unknown";
+	const samples = page.gpuHistory ?? [];
+	let peak = 0;
+	for ( const row of samples ) peak = Math.max( peak, row.bufferBytes + row.textureBytes );
+	const high = samples.length ? boundedCounter( peak / MIB ) : last;
+	return "iOS unclean restart phase=" + phase + " ageSec=" + boundedCounter( page.uptimeS ) + " gapSec=" +
+		boundedCounter( page.secondsSinceLastBeat ) +
+		" entities=" + boundedCounter( page.lastEntities ) + " gpuMiB=" + last + " recentPeakMiB=" + high +
+		allocationSummary( page, samples );
+}
+
+/*
+================
+allocationSummary
+
+Use only the last beat. An earlier GPU reading cannot describe a later exit.
+================
+*/
+function allocationSummary( page: PreviousPage, samples: readonly AllocationSample[] ): string {
+	const gpu = page.lastGpu;
+	const last = samples.at( -1 );
+	if (
+		!gpu || !last || last.elapsedS !== page.uptimeS || last.textureBytes !== gpu.textureBytes ||
+		last.bufferBytes !== gpu.bufferBytes || last.world !== (page.lastPhase === "world")
+	) return "";
+	const first = segmentStart( samples, last );
+	const hunt = last.macroHunt === undefined ? "unknown" : last.macroHunt ? "on" : "off";
+	const visible = last.hidden === undefined ? "unknown" : last.hidden ? "no" : "yes";
+	const classes = last.actorBytes === undefined || last.particleBytes === undefined ?
+		"" :
+		" actorsMiB=" + boundedCounter( last.actorBytes / MIB ) + " particlesMiB=" +
+		boundedCounter( last.particleBytes / MIB );
+	return " texturesMiB=" + boundedCounter( last.textureBytes / MIB ) + " buffersMiB=" +
+		boundedCounter( last.bufferBytes / MIB ) +
+		classes + " hunt=" + hunt + " visible=" + visible + " spanSec=" +
+		boundedCounter( last.elapsedS - first.elapsedS ) +
+		" startMiB=" + boundedCounter( (first.bufferBytes + first.textureBytes) / MIB ) +
+		" startBuffersMiB=" + boundedCounter( first.bufferBytes / MIB ) +
+		" startTexturesMiB=" + boundedCounter( first.textureBytes / MIB );
+}
+
+/*
+================
+segmentStart
+
+Compare consecutive beats with the same hunt and visibility state, excluding load.
+================
+*/
+function segmentStart( samples: readonly AllocationSample[], last: AllocationSample ): AllocationSample {
+	let first = last;
+	if ( !last.world ) return first;
+	for ( let index = samples.length - 2; index >= 0; index-- ) {
+		const sample = samples[index];
+		if ( !sample ) break;
+		const gap = first.elapsedS - sample.elapsedS;
+		if (
+			!sample.world || sample.hidden !== last.hidden || sample.macroHunt !== last.macroHunt ||
+			gap <= 0 || gap > MAX_SAMPLE_GAP_S
+		) break;
+		first = sample;
+	}
+	return first;
+}
+
+/*
+================
+boundedCounter
+================
+*/
+function boundedCounter( value: number ) {
+	return Number.isFinite( value ) ? Math.min( MAX_COUNTER, Math.max( 0, Math.round( value ) ) ) : 0;
 }

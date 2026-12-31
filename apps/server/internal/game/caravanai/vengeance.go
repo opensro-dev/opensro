@@ -3,9 +3,10 @@
 
 vengeance.go - a killed Thief or Hunter comes back with friends (port-only)
 
-A Thief killed near a Trader respawns in the Thief Den, calls up to three
-idle Thieves there and leads them back after that Trader. A Hunter killed
-by a Thief respawns in town, calls up to three idle Hunters of that town
+A Thief killed near a Trader respawns in the Thief Den, calls up to
+VengeanceGang idle Thieves there and leads them back after that Trader.
+A Hunter killed by a Thief respawns in town, calls up to VengeanceGang
+idle Hunters of that town
 and leads them back after that Thief. The gang rides to the quarry while
 it can be found outside a town, else to where its friend fell; once they
 are within sight the brain's usual combat takes over (Thieves attack
@@ -25,8 +26,11 @@ import (
 const (
 	RunVengeance RunKind = "vengeance"
 
-	VengeanceMs    int64   = 15 * 60_000
-	VengeanceGang          = 3
+	VengeanceMs int64 = 15 * 60_000
+	// VengeanceGang is how many friends a fallen agent brings back: one,
+	// so a revenge is a pair, not a pack of four level-cap agents.
+	// INFERENCE (the owner asked to balance the packs, 2026-12-11).
+	VengeanceGang          = 1
 	vengeanceReach float64 = 300 * UnitsPerMeter
 	// vengeanceArrive is how near the gang must come to the quarry (or the
 	// spot it was last seen) before the fight takes over.
@@ -179,10 +183,11 @@ func (r *Runtime) stepVengeanceLocked(unit *AgentUnit, nowMs int64) {
 	}
 	unit.vengeanceAt = target
 	// Thief Den is a closed enclave with no road to the highway: a Thief gang
-	// leaving the Den teleports onto the nearest outdoor highway waypoint first.
+	// leaving the Den spawns from the outer gate road of the nearest town and
+	// rides down the highway rather than teleporting onto mid-road players.
 	if unit.Role == RoleThief {
 		if place, ok := r.placeAtLocked(position(unit)); ok && place == TownThiefDen {
-			exit := r.nearestHighwayEntryLocked(target)
+			exit := r.nearestTownOutskirtsLocked(target)
 			unit.place(exit, nowMs)
 			for _, g := range r.agents[unit.Division] {
 				if g.RunKind == RunVengeance && strings.EqualFold(g.EscortingTrader, unit.Name) {
@@ -225,23 +230,92 @@ func (r *Runtime) endVengeanceLocked(leader *AgentUnit, nowMs int64, line string
 	}
 }
 
-func (r *Runtime) nearestHighwayEntryLocked(target Waypoint) Waypoint {
+/*
+================
+isThiefCityWaypoint
+
+Reports whether a route waypoint lies inside a non-Den city safe zone or town
+gate threshold where patrolling AI Thieves do not enter.
+================
+*/
+func isThiefCityWaypoint(wp Waypoint) bool {
+	if wp.SafeZone {
+		return true
+	}
+	if wp.Town != "" && wp.Town != TownThiefDen {
+		return true
+	}
+	return wp.RegionID != TownWaypoint(TownThiefDen).RegionID && isTownRegion(wp.RegionID)
+}
+
+/*
+================
+thiefRouteBounds
+
+Finds the first and last outdoor non-safe-zone waypoints on a highway route so
+AI Thieves spawn at town outskirts and turn back before city gates.
+================
+*/
+func thiefRouteBounds(route []Waypoint) (start, end int, ok bool) {
+	start, end = -1, -1
+	for i, wp := range route {
+		if isThiefCityWaypoint(wp) || wp.RegionID == 0 {
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+		end = i
+	}
+	if start < 0 || end < start {
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+/*
+================
+nearestTownOutskirtsLocked
+
+Returns the outer gate road waypoint of the town nearest to target (Jangan,
+Donwhang, or Hotan outskirts, outside safe zones), never a mid-highway point,
+so Thieves leaving the Den spawn from a town's outskirts and ride the road.
+================
+*/
+func (r *Runtime) nearestTownOutskirtsLocked(target Waypoint) Waypoint {
 	best := waypointJanganWestGate
 	bestDist := WaypointDistance(best, target)
 	consider := func(wp Waypoint) {
-		if wp.RegionID == 0 || wp.FerryTargetID != 0 || isTownRegion(wp.RegionID) {
+		if wp.RegionID == 0 || wp.FerryTargetID != 0 || isThiefCityWaypoint(wp) {
 			return
 		}
 		if d := WaypointDistance(wp, target); d < bestDist {
 			best, bestDist = wp, d
 		}
 	}
-	for _, wp := range []Waypoint{waypointJanganWestGate, waypointDonwhangEastRoad, waypointDonwhangWestGate, waypointKarakoramPass, waypointTaklamakanOasis} {
+	legs := [][2]TownID{
+		{TownJangan, TownDonwhang},
+		{TownDonwhang, TownJangan},
+		{TownDonwhang, TownHotan},
+		{TownHotan, TownDonwhang},
+	}
+	if len(r.cfg.Highway) > 0 {
+		for _, leg := range legs {
+			if route := r.cfg.Highway[leg]; len(route) > 0 {
+				if start, _, ok := thiefRouteBounds(route); ok {
+					consider(route[start])
+				}
+			}
+		}
+		return best
+	}
+	for _, wp := range []Waypoint{waypointJanganWestGate, waypointDonwhangEastRoad, waypointDonwhangWestGate} {
 		consider(wp)
 	}
-	for _, route := range r.cfg.Highway {
-		for _, wp := range route {
-			consider(wp)
+	for _, leg := range legs {
+		route := SelectRoute(leg[0], leg[1], 3, PersonalityGreedy, nil)
+		if start, _, ok := thiefRouteBounds(route); ok {
+			consider(route[start])
 		}
 	}
 	return best

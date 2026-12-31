@@ -24,7 +24,7 @@ func TestTavernLateArrivalSeesSeatedPeers(t *testing.T) {
 			t.Fatalf("missing seated posture for diner %d", i)
 		}
 	}
-	if len(peerSpawnFrames(peer, Spawn{}, 0)) != 1 {
-		t.Fatal("table posture outside tavern")
+	if len(peerSpawnFrames(peer, Spawn{}, 0)) != 2 {
+		t.Fatal("upstream seated posture missing outside tavern")
 	}
 }

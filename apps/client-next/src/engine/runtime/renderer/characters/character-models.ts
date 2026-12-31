@@ -94,10 +94,17 @@ export function createCharacterModels( ports: ModelPorts ) {
 	// Residency depends on model membership, not interpolated poses or
 	// clocks.
 	let residencyDirty = true, materialsClocked = false, disposed = false;
+	// A temporary hold lasts only through the normal residency sweep.
+	// Admission pressure (relieveResidency) can evict every idle model.
+	const idleSources: string[] = [];
+	let sweepIdle = false;
 	let retained: Set<string> | null = null;
 	// Assembly requests precede actor publication. Protect every requested
 	// assembly, including cache hits, until that publication takes ownership.
 	const requestedAssemblies = new Set<string>();
+	// Sources admitted since the frame last settled them (settleAdmitted):
+	// a relief must not sweep what a caller already counts as loaded.
+	const admittedUnnamed = new Set<string>();
 	// Residency holds by model id: the retained set, the requested
 	// assemblies and the actors' models each hold what they name, and a
 	// held model holds its dependency closure (holdModel). A model whose
@@ -377,14 +384,29 @@ export function createCharacterModels( ports: ModelPorts ) {
 	retires: startup admissions must not sweep what nobody has named.
 	================
 	*/
-	function forgetUnkept( geometry: GeometryCommands | null ) {
+	function forgetUnkept( geometry: GeometryCommands | null, assembliesOnly = false ) {
 		if ( !retained ) return;
 		for ( const [id, resource] of models ) {
-			if ( kept.has( id ) ) continue;
+			if ( kept.has( id ) || (assembliesOnly && resource.owned) ) continue;
 			if ( geometry ) batches.releaseModel( geometry, id );
 			else batches.retireModel( id );
 			forgetModel( id, resource );
 		}
+	}
+
+	/*
+	================
+	settleAdmitted
+
+	Only the next source publication can release these holds. In a split
+	crowd frame the GPU still draws the previous actors after prepareEvents
+	has admitted a new hit effect but before completeStaged assembles it.
+	A draw or a budget sweep cannot decide whether that source is unused.
+	================
+	*/
+	function settleAdmitted() {
+		for ( const id of admittedUnnamed ) dropModel( id );
+		admittedUnnamed.clear();
 	}
 
 	/*
@@ -396,13 +418,13 @@ export function createCharacterModels( ports: ModelPorts ) {
 	step's retain may not list yet: they are held for the sweep only.
 	================
 	*/
-	function relieveResidency( pending: readonly string[] = [] ) {
+	function relieveResidency( pending: readonly string[] = [], assembliesOnly = false ) {
 		syncActorHolds( publication.actors() );
 		for ( let idIndex4 = 0, idList4 = pending; idIndex4 < idList4.length; idIndex4++ ) {
 			const id = idList4[idIndex4]!;
 			holdModel( id );
 		}
-		forgetUnkept( null );
+		forgetUnkept( null, assembliesOnly );
 		for ( let idIndex5 = 0, idList5 = pending; idIndex5 < idList5.length; idIndex5++ ) {
 			const id = idList5[idIndex5]!;
 			dropModel( id );
@@ -457,13 +479,22 @@ export function createCharacterModels( ports: ModelPorts ) {
 	*/
 	function admitAssembly( base: string, parts: readonly CharacterAttachment[] ): ModelResource {
 		if ( models.size - ownedModels >= CHARACTER_ASSEMBLIES ) {
-			relieveResidency( [ base, ...parts.map( part => part.model ) ] );
+			// Source models do not consume assembly slots. Retiring one
+			// here can discard another actor's freshly decoded body or
+			// equipment before this frame publishes its retention set.
+			relieveResidency( [ base, ...parts.map( part => part.model ) ], true );
 		}
 		if ( models.size - ownedModels >= CHARACTER_ASSEMBLIES ) {
 			throw new Error( "Character assembly residency exceeds budget" );
 		}
 		const body = models.get( base );
-		if ( !body ) throw new Error( "Assembly body is not admitted" );
+		if ( !body ) {
+			throw new Error(
+				`Assembly body is not admitted: ${base.slice( 0, 180 )} (retained=${
+					retained?.has( base ) ?? false
+				}, sources=${ownedModels})`
+			);
+		}
 		return body;
 	}
 
@@ -488,6 +519,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 		residentBytes += bytes;
 		ownedModels++;
 		residencyDirty = true;
+		if ( !retained?.has( id ) ) {
+			holdModel( id );
+			admittedUnnamed.add( id );
+		}
 	}
 
 	return {
@@ -514,6 +549,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 		has: ( id: string ) => models.has( id ),
 		values: () => models.values(),
 		dirty: () => residencyDirty,
+		sweepIdle: () => sweepIdle,
+		batchDropped( id: string ) {
+			if ( !kept.has( id ) ) sweepIdle = true;
+		},
 		passes: () => residencyPasses,
 		materialsClocked: () => materialsClocked,
 		markDirty() {
@@ -598,15 +637,43 @@ export function createCharacterModels( ports: ModelPorts ) {
 		uses, and notes whether any framed actor has material clocks.
 		================
 		*/
-		retireResidency( geometry: GeometryCommands, images: ImageCommands, frameActors: readonly CharacterActor[] ) {
+		retireResidency(
+			geometry: GeometryCommands,
+			images: ImageCommands,
+			frameActors: readonly CharacterActor[],
+			holdDraws = false,
+			keepIdle = false
+		) {
 			residencyPasses++;
-			batches.releaseRetired( geometry );
+			if ( !holdDraws ) batches.releaseRetired( geometry );
 			syncActorHolds( frameActors );
-			forgetUnkept( geometry );
-			releaseUnusedTextures( images );
+			// The batch plan already budgets and expires unused draws.
+			// A source disappearing for a camera turn must not defeat that
+			// cache. Include its dependency closure until the batch expires.
+			sweepIdle = false;
+			if ( keepIdle && retained?.size ) {
+				const list = batches.list();
+				for ( let i = 0; i < list.length; i++ ) {
+					const id = list[i]!.model;
+					if ( kept.has( id ) ) continue;
+					holdModel( id );
+					idleSources.push( id );
+				}
+			}
+			try {
+				forgetUnkept( holdDraws ? null : geometry );
+			} finally {
+				for ( let i = 0; i < idleSources.length; i++ ) dropModel( idleSources[i]! );
+				idleSources.length = 0;
+			}
+			if ( !holdDraws ) releaseUnusedTextures( images );
 			materialsClocked = frameActors.some( actor => models.get( actor.model )?.plan.materialClocked );
 			if ( !materialsClocked ) materialClocks.reset();
 			residencyDirty = false;
+		},
+		finishRetirement( geometry: GeometryCommands, images: ImageCommands ) {
+			batches.releaseRetired( geometry );
+			releaseUnusedTextures( images );
 		},
 		/*
 		================
@@ -621,13 +688,16 @@ export function createCharacterModels( ports: ModelPorts ) {
 		*/
 		retain( ids: readonly string[] ) {
 			const next = new Set( ids );
-			if ( retained && retained.size === next.size && ids.every( id => retained!.has( id ) ) ) return;
-			if ( retained ) {
+			const unchanged = retained && retained.size === next.size && ids.every( id => retained!.has( id ) );
+			if ( retained && !unchanged ) {
 				for ( const id of retained ) if ( !next.has( id ) ) dropModel( id );
 			}
-			for ( const id of next ) if ( !retained?.has( id ) ) holdModel( id );
-			retained = next;
-			residencyDirty = true;
+			if ( !unchanged ) {
+				for ( const id of next ) if ( !retained?.has( id ) ) holdModel( id );
+				retained = next;
+			}
+			if ( admittedUnnamed.size || !unchanged ) residencyDirty = true;
+			settleAdmitted();
 		},
 		/*
 		================
@@ -772,6 +842,7 @@ export function createCharacterModels( ports: ModelPorts ) {
 			retained?.clear();
 			retained = null;
 			requestedAssemblies.clear();
+			admittedUnnamed.clear();
 		}
 	};
 }

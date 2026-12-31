@@ -16,7 +16,6 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
-	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
@@ -370,25 +369,9 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		// tomb overlay's MOB_TQ_* rows while the tomb is on (the build
 		// places them there, hunting2_import.standing_characters), so the
 		// refs must stand when their nests resolve (sro-catalogue's order).
-		if monster.QinShiTombFromEnv() {
-			// Port-only, not native: Qin-Shi Emperor Tomb Floor 1-4
-			// monster refs and spawn nests (monster/qinshi_tomb.go).
-			template, err = template.WithQinShiTomb(textdataDir)
-			if err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-			// Port-only, not native: copies of tomb nests in the
-			// floors' walkable gaps (monster/jangan_cave_nests.go).
-			template, err = template.WithJanganCaveExtraNests(monster.JanganCaveExtraNestsEnabled())
-			if err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		} else if sookarena.Enabled(os.Getenv(sookarena.Env)) {
-			// Port-only: arena encounters need cave actors, not cave nests or doors.
-			template, err = template.WithQinShiArenaRefs(textdataDir)
-			if err != nil {
-				return nil, fmt.Errorf("arena cave references: %w", err)
-			}
+		template, err = withTombPopulation(template, skills, textdataDir)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
 		// Port-only (#3270): the second hunting grounds' population
 		// joins the default world while its switch is on.
@@ -412,10 +395,21 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		// Port-only, not native: the build-locked STR and INT copies of the
 		// field uniques (SRO_STR_INT_UNIQUES). Before the summon references,
 		// so a copy keeps its base's unique summon behaviour.
-		template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesEnabled())
+		template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesFromEnv())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
+		// Port-only, custom (SRO_SERVER_MISSIONS): the Enraged variants of
+		// the announced uniques, scaled to the cap (monster/enraged.go).
+		// Also before the summon references, so a variant summons as its
+		// base does.
+		template, err = appendEnragedUniques(template, skills, monsterSpawns.LevelCap)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		// Port-only, custom (SRO_SERVER_MISSIONS): the Treasure Rush's
+		// chest references (monster/treasure_chest.go).
+		template = appendTreasureChests(template)
 		if rate, _ := monster.PharaohGearRateFromEnv(); rate > 1 && monster.PharaohTombEnabled() {
 			log.Infof("bootstrap: Pharaoh Tomb elites and uniques roll equipment x%d (%s, port-only)", rate, monster.EnvPharaohGearRate)
 		}

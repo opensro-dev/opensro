@@ -254,11 +254,18 @@ export const surfaceRecipes: readonly ExtendedRecipe[] = [
 			};
 			Object.assign( context.state.gameplay, {
 				skills: [ 3 ],
-				skillCatalog: [ base, { ...base, id: 291, level: 2, spCost: 5 } ],
+				guide: { seenMask: 0, event: 0, country: 0 },
+				skillCatalog: [
+					base,
+					...Array.from(
+						{ length: 8 },
+						( _, i ) => ({ ...base, id: 291 + i, level: 2 + i, spCost: 5 + i * 2 })
+					)
+				],
 				progression: {
 					...context.state.gameplay.progression,
-					level: 40,
-					skillPoints: 200,
+					level: 90,
+					skillPoints: 100000,
 					masteries: [ { id: 257, level: 7 } ]
 				}
 			} );

@@ -64,6 +64,8 @@ func (rt *Runtime) monsterToPlayerCombatSpacing(
 	spacing.ActorBodyRadius = simulation.BodyRadius(attacker.BodyRadius())
 	spacing.TargetBodyRadius = simulation.BodyRadius(playerRadius)
 	spacing.ActionReach = reach
+	// The monster AI's range test is 3D (#6327, simulation.CombatSpacing).
+	spacing.Spatial = true
 
 	return spacing, spacing.Valid()
 }

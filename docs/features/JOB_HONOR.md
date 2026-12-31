@@ -12,7 +12,7 @@ system is the Academy's (the native check on #3530).
 | A thief's sale at the thieves' merchant | its profit / 5,000 | the same |
 
 - A run scores at most 250 points. A run is the sales between two loads of goods: a trader's purchase or a thief's pickup opens a new one. A trader's own pickup never does, so dropping and picking up goods can't reset the cap.
-- A thief's steal needs a real loss: the thief's own account must have killed the trader, or the trader's transport, whose death scattered the goods. Goods dropped any other way (a monster's kill, a logout, another player's kill) score nothing and spend none of the victim's decay, and one such pickup spoils the whole unsold haul it joins. So a player's trader alt can't hand goods to the player's thief for free: the trader must die to the thief. Kill marks are kept in memory, so goods restored after a restart score nothing.
+- A theft counts when the thief's account defeats the trader or its transport, or an AI trader releases cargo in a parley with that thief. An autonomous AI trader is verified against the caravan roster. A hired trader's goods belong to whoever paid for them when they fell. Goods dropped any other way (a monster's kill, a logout, another player's kill) score nothing and spend none of the victim's decay, and one such pickup spoils the whole unsold haul it joins. Goods paid for by the same account never qualify. Kill marks are kept in memory, so goods restored after a restart score nothing.
 - A thief's steal decays per victim account (resolved from the goods' owner alias, so one account's several trader characters are one victim): that account's goods score in full the first time in an honor day, at half the second, and not at all after. The count is per thief account, so a second thief on the same account shares it. A thieves' merchant pays the goods' whole value, so without the decay a player's own trader alt could feed that player's thief. Several stacks of one load are one steal. Goods of the thief's own account are no steal and score nothing (one account can run a trader and a thief at once). A thief's sale with no haul behind it scores nothing.
 - An account scores at most 1000 points per honor day, shared by all its characters (`platform/jobhonor`).
 - The rates are an inference recorded in `jobhonor.go`: one good level-cap run reaches the run cap, and five runs reach the day's cap.
@@ -24,7 +24,7 @@ system is the Academy's (the native check on #3530).
 | A hunter's damage on a marked thief | applied damage / 1,000, paid when the attacked caravan's trader sells | `game/action/jobhonor.go` |
 | A job kill with goods or points at stake | 20, then 10 against the same victim account that day, then 0 | the same |
 
-- A dressed thief's landed hit on a dressed trader (or its trade transport) marks the thief for 120 seconds; a dressed hunter's applied damage on the marked thief accrues against that caravan and pays out, at most 250 per hunter, when the trader next sells trade goods. Standing near a caravan scores nothing, and damage outside the window scores nothing. The escrow is memory-only: a restart forgets unpaid damage.
+- A dressed thief's landed hit on a dressed trader (or its trade transport) marks the thief for 120 seconds; a dressed hunter's applied damage on the marked thief accrues against that caravan and pays out, at most 250 per hunter, when the trader next sells trade goods. Standing near a caravan scores nothing, and damage outside the window scores nothing. The trader, the thief and the hunter must be three different accounts; an AI trader or thief has none and counts as a stranger. The escrow is memory-only: a restart forgets unpaid damage.
 - A job kill stakes when the victim carried trade goods (on its transport or in its bag) or kept honor points today. An account never scores off itself, and both killer and victim must be dressed. The rates are the same recorded inference: a kill is worth a fifth of a run's cap, a fought-off robbery like a small run.
 
 ## What scores (slice 3): the hourly hot route
@@ -38,6 +38,11 @@ system is the Academy's (the native check on #3530).
 - A tier grants, for the day, the native Academy honor buff of that tier: Silver the copper+silver set, Gold adds the gold buff, King the full crown set (the 20160..20163 skills the Training Camp honor already uses). No gold, no items.
 - The buff is the dressed job's honor: the tier a character holds for the job it is wearing. Another job's suit - or no suit - carries no job buff (inference: tiers are ranked per job, so the grant belongs to that job's suit).
 - One reconcile owns the buff set for both honors: the camp's native rank and the job tier's rank fold together, strongest wins, so a camp master keeps the stronger of the two and neither lane strips the other's grant. A convergence pass (first sight of a session, a dress change, the 05:00 change, and a 15-second sweep) keeps every entered character's buffs on its current want.
+
+## Shining Stones
+
+- With `SRO_JOB_EQUIPMENT` on, a hunter or thief gets a Shining Stone for every 100 points kept
+  ([JOB_EQUIPMENT.md](JOB_EQUIPMENT.md)).
 
 ## The coloured title
 

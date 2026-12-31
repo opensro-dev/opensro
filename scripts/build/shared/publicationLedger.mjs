@@ -345,6 +345,43 @@ export { detachedString, namedPublicPaths };
 
 /*
 ================
+committedDigests
+
+Replay and final publication compare with the same prior owner record.
+================
+*/
+function committedDigests( previous ) {
+	return new Map(
+		Object.entries( previous?.digests ?? {} ).map( ( [file, digest] ) => [ file.toLowerCase(), digest ] )
+	);
+}
+
+/*
+================
+uncommittedOutput
+
+A completed lane can have recorded new bytes just before a later lane
+failed. Such outputs cannot be kept as the previous publication. Rerun
+their producer now, before packing. This only rules out replay: commit
+still checks the actual bytes of every kept file after an interruption.
+================
+*/
+export async function uncommittedOutput( outputs ) {
+	const run = current;
+	if ( !run?.interrupted || run.vouched || !outputs?.length ) return undefined;
+	const file = path.join( ledgerRoot(), `${run.owner}${RECORD_SUFFIX}` );
+	run.previousDigests ??= readOwner( file ).then( committedDigests );
+	const previous = await run.previousDigests;
+	// With no baseline the ledger alone decides the first publication.
+	if ( !previous.size ) return undefined;
+	for ( const [name, digest] of outputs ) {
+		if ( previous.get( name.toLowerCase() )?.[0] !== digest ) return name;
+	}
+	return undefined;
+}
+
+/*
+================
 commitPublication
 
 Writes the open owner's record and closes it. A complete run replaces the
@@ -371,9 +408,7 @@ export async function commitPublication() {
 	current = null;
 	const target = path.join( ledgerRoot(), `${owner}${RECORD_SUFFIX}` );
 	const previous = await readOwner( target );
-	const recorded = new Map(
-		Object.entries( previous?.digests ?? {} ).map( ( [file, digest] ) => [ file.toLowerCase(), digest ] )
-	);
+	const recorded = committedDigests( previous );
 	const merged = new Set( files.values() );
 	for ( const file of complete ? [] : previous?.files ?? [] ) merged.add( file );
 	const written = {};

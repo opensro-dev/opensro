@@ -32,7 +32,9 @@ import { untracked } from "../graph/reads.mjs";
 import { gameRoot } from "../world/paths.mjs";
 import { CACHE_MAX_IDLE_DAYS } from "./cacheRetention.mjs";
 
-const defaultCachePath = buildStatePath( "file-hash-cache.json" );
+// Resolving a state path probes the disk for a legacy layout. Doing that
+// on import made unrelated client tests depend on this mutable cache.
+const HASH_CACHE_NAME = "file-hash-cache.json";
 
 const CACHE_FORMAT = "sro-file-hash-cache";
 // 2: root-relative keys and each entry's last-used day.
@@ -60,7 +62,10 @@ roots names the trees keyed relatively (KEY_ROOTS by default) and now the
 current time, both for tests.
 ================
 */
-export async function openFileHashCache( cachePath = defaultCachePath, { roots = KEY_ROOTS, now = Date.now() } = {} ) {
+export async function openFileHashCache(
+	cachePath = buildStatePath( HASH_CACHE_NAME ),
+	{ roots = KEY_ROOTS, now = Date.now() } = {}
+) {
 	const today = Math.floor( now / DAY_MS );
 	const keyOf = absolutePath => cacheKey( absolutePath, roots );
 	let entries = Object.create( null );

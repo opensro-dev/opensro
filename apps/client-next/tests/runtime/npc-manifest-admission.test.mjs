@@ -89,7 +89,7 @@ test("a reference whose BSR has no resource rejects the manifest", () => {
 	assert.equal( published.catalog.get( 3 ), undefined );
 });
 
-test("the STR and INT copies of a field unique wear their base's model", () => {
+test("the STR and INT copies of a unique wear their base's model", () => {
 	// SRO_STR_INT_UNIQUES: the copies are synthetic references with no row of
 	// their own; the catalog aliases them to the base (server ids 5001000+).
 	const { published, rejected } = catalogFixture();
@@ -106,12 +106,35 @@ test("the STR and INT copies of a field unique wear their base's model", () => {
 				kind: "monster",
 				bsr: TIGER_BSR,
 				scalePercent: 100
+			},
+			MOB_SD_SETH: {
+				codename: "MOB_SD_SETH",
+				refObjId: 50850,
+				kind: "monster",
+				bsr: TIGER_BSR,
+				scalePercent: 100
+			},
+			MOB_ARABIA_MAD_GENERAL: {
+				codename: "MOB_ARABIA_MAD_GENERAL",
+				refObjId: 51435,
+				kind: "monster",
+				bsr: TIGER_BSR,
+				scalePercent: 100
 			}
 		}
 	} );
 	assert.deepEqual( rejected, [] );
-	const base = defined( published.catalog.get( 1954 ) );
-	for ( const copy of [ 5001000, 5001001 ] ) {
+	// The server's test holds the same ids for Seth and the last boss
+	// (strint_uniques_test.go).
+	for (
+		const [copy, baseId] of [
+			[ 5001000, 1954 ],
+			[ 5001001, 1954 ],
+			[ 5001040, 50850 ],
+			[ 5001057, 51435 ]
+		]
+	) {
+		const base = defined( published.catalog.get( baseId ) );
 		const row = defined( published.catalog.get( copy ) );
 		assert.equal( row.refObjId, copy );
 		assert.equal( row.glb, base.glb );
@@ -121,4 +144,53 @@ test("the STR and INT copies of a field unique wear their base's model", () => {
 	const { published: withoutBase } = catalogFixture();
 	admit( withoutBase, { format: "sro-mission-npc-models", version: 9, resources: {}, models: {} } );
 	assert.equal( withoutBase.catalog.get( 5001000 ), undefined );
+});
+
+/*
+================
+transportManifest
+
+A one-row manifest: a transport under its own id and .bsr.
+================
+*/
+function transportManifest( codename, refObjId, glb ) {
+	const bsr = `res/cos/${codename.toLowerCase()}.bsr`;
+	return {
+		format: "sro-mission-npc-models",
+		version: 9,
+		resources: { [bsr]: { glb, clips: [ "stand", "walk", "run" ] } },
+		models: { [codename]: { codename, refObjId, kind: "cos", bsr, scalePercent: 100 } }
+	};
+}
+
+test("a mount whose model no client ships wears the model of its kind", () => {
+	// [codename, base id, the ids that borrow it]: characterdata enables the
+	// borrowers and the mall sells them, but Data.pk2 holds no .bsr for them.
+	/** @type {[string, number, number[]][]} */
+	const lent = [
+		[ "COS_T_DONKEY", 2183, [ 2190 ] ],
+		[ "COS_T_CAMEL1", 2187, [ 2194 ] ],
+		[ "COS_T_CAMEL2", 2188, [ 2195 ] ],
+		[ "COS_T_CAMEL3", 2189, [ 2196 ] ],
+		[ "COS_T_DHORSE1", 3912, [ 3913, 3914 ] ],
+		[ "COS_T_COW1", 3915, [ 3916, 3917 ] ],
+		[ "COS_C_DHORSE1", 3918, [ 3919, 3920 ] ]
+	];
+	for ( const [codename, base, borrowers] of lent ) {
+		const { published, rejected } = catalogFixture();
+		admit( published, transportManifest( codename, base, `/assets/npc/cos/${codename.toLowerCase()}.glb` ) );
+		assert.deepEqual( rejected, [] );
+		const row = defined( published.catalog.get( base ) );
+		assert.deepEqual( [ ...published.catalog.keys() ], [ base, ...borrowers ] );
+		for ( const id of borrowers ) assert.deepEqual( published.catalog.get( id ), { ...row, refObjId: id } );
+	}
+});
+
+test("a mount the build does publish keeps its own model", () => {
+	const { published, rejected } = catalogFixture();
+	admit( published, transportManifest( "COS_T_COW1", 3915, "/assets/npc/cos/t_cow1.glb" ) );
+	admit( published, transportManifest( "COS_T_COW2", 3916, "/assets/npc/cos/t_cow2.glb" ) );
+	assert.deepEqual( rejected, [] );
+	assert.equal( published.catalog.get( 3916 )?.glb, "/assets/npc/cos/t_cow2.glb" );
+	assert.equal( published.catalog.get( 3917 )?.glb, "/assets/npc/cos/t_cow1.glb" );
 });

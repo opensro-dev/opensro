@@ -21,11 +21,9 @@ official included) are never filtered.
 package action
 
 import (
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/fortress"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -68,7 +66,7 @@ func (rt *Runtime) fortressServiceRecord(division string, c *enterworld.Characte
 	if fortressID != 0 {
 		return rt.Fortresses.Get(division, fortressID)
 	}
-	world, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	world, ok := enterworld.WorldDefinition(c)
 	if !ok {
 		return fortress.Record{}, false
 	}

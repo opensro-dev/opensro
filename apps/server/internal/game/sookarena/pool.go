@@ -14,6 +14,14 @@ import (
 	"strings"
 )
 
+// The Roc fight's regular monsters whose codenames carry no ROC token. Each
+// has about four times the HP of a field monster of its level.
+var rocEscorts = map[string]bool{
+	"MOB_RM_GUARDROCKY":        true, // Rocky Javanis, level 95
+	"MOB_RM_GUARDROCKY_LEADER": true, // Rocky Malik, level 99
+	"MOB_RM_WINGTRIBEDUKE":     true, // Wing Tribe Duke, level 100
+}
+
 /*
 ================
 Pool
@@ -23,12 +31,37 @@ type Pool struct{ Normal, Unique []monster.MonsterRef }
 
 /*
 ================
+Experience - same rule for player EXP, skill EXP and attack pets.
+================
+*/
+func Experience(target monster.Instance, value int64) int64 {
+	if !target.Arena || value <= 0 {
+		return value
+	}
+	if target.ArenaBoss() {
+		// Kill contribution already uses reduced HP. Divide first so even
+		// the largest grant cannot overflow before applying the wave rate.
+		const divisor = monster.ArenaBossDivisor
+		return value/divisor*experienceFactor + value%divisor*experienceFactor/divisor
+	}
+	return Fivefold(value)
+}
+
+/*
+================
 BuildPool
 ================
 */
 func BuildPool(refs []monster.MonsterRef) Pool {
 	var p Pool
 	for _, ref := range refs {
+		// Exclude Roc and the curse encounters before selecting either waves or bosses.
+		// Match ROC as a whole token so ordinary Rockies remain available.
+		if ref.Codename == "MOB_AUTOMOB" || strings.HasSuffix(ref.Codename, "_ROC") || strings.Contains(ref.Codename, "_ROC_") ||
+			rocEscorts[ref.Codename] ||
+			strings.Contains(ref.Codename, "_CURSE") || strings.Contains(ref.Codename, "_CURSING_") {
+			continue
+		}
 		// Port-only: ordinary tomb species only, never traps, egos or chain bosses.
 		if strings.HasPrefix(ref.Codename, "MOB_TQ_") {
 			family := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(ref.Codename, "MOB_TQ_"), "_CLON2"), "_CLON")
@@ -119,6 +152,18 @@ func (p Pool) StageNormals(level, stage int) []monster.MonsterRef {
 			refs = append(refs, ref)
 		}
 	}
+	// Port-only: the native tomb ends at 100. Fill the missing upper
+	// levels with copies of its last eligible species, never field edits.
+	if level >= 97 && level <= 100 && high >= 100 {
+		last := p.Normals(high)
+		if len(last) > 0 && last[0].Level >= 99 {
+			for next := max(low, int(last[0].Level)+1); next <= high; next++ {
+				ref := last[(next-low)%len(last)]
+				ref.Level = uint8(next)
+				refs = append(refs, ref)
+			}
+		}
+	}
 	return refs
 }
 
@@ -132,13 +177,21 @@ func StageBounds(level, stage int) (int, int) {
 	return max(1, level+[]int{-8, -6, -3, -1, 1}[i]), max(1, level+[]int{-5, -3, 0, 2, 4}[i])
 }
 
+// FirstScaledLevel is the first entrant level that can raise a stage boss.
+const FirstScaledLevel = 91
+
 /*
 ================
-StageBoss - never substitute an under-level unique for an unavailable band.
+StageBoss - prefer an authored unique within the band.
 ================
 */
 func (p Pool) StageBoss(level, stage int) (monster.MonsterRef, bool) {
 	low, high := StageBounds(level, stage)
 	boss, ok := p.Boss(high)
+	// The native roster ends at the level-90 unique. Its arena copy
+	// follows the stage ceiling when no later unique is installed.
+	if level >= FirstScaledLevel && level <= 100 && ok && boss.Level >= 90 && int(boss.Level) < low {
+		boss.Level = uint8(high)
+	}
 	return boss, ok && int(boss.Level) >= low
 }

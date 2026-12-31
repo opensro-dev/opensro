@@ -34,7 +34,7 @@ groundReferences
 
 Reference deltas precede every newly introduced ground type. Gold heaps and
 the published static set are never repeated; re-entry separately seeds the
-actual Ground contents through GroundRefItemCodenames.
+visible drops from the same slice that supplies its object rows.
 ================
 */
 func (rt *Runtime) groundReferences(drops []grounditem.Item) []wire.Frame {

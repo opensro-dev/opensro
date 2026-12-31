@@ -95,7 +95,11 @@ func arenaKindsFixture(t *testing.T) simulation.ArenaKinds {
 	t.Setenv(styria.Env, "off")
 	var characters, texts []string
 	id := arenaKindFixtureFirstID
-	for codename, name := range arenaKindFixtureNames() {
+	names := arenaKindFixtureNames()
+	for _, code := range simulation.FlagWarKindCodenames() {
+		names[code] = "CTF object"
+	}
+	for codename, name := range names {
 		character, text := arenaKindFixtureRow(id, codename, name)
 		characters, texts = append(characters, character), append(texts, text)
 		id++

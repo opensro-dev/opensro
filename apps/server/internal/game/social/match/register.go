@@ -175,6 +175,33 @@ func ownerKey(divisionID, characterName string) string {
 	return divisionID + ":" + strings.ToLower(characterName)
 }
 
+/*
+================
+HoldsPartyListing
+
+Whether the character has posted a party-matching listing. The job lane
+asks it: natively a listing refuses a job suit like a party does.
+================
+*/
+func (r *Runtime) HoldsPartyListing(divisionID, characterName string) bool {
+	return r.board.HasPartyRegistration(ownerKey(divisionID, characterName))
+}
+
+// WithdrawPartyListing closes only the old leader's party listing. Pending
+// requests recheck their listing and leadership before accepting a join.
+func (r *Runtime) WithdrawPartyListing(division, name string) {
+	id, removed := r.board.removeParty(ownerKey(division, name), nil)
+	if !removed {
+		return
+	}
+	if pending, ok := r.joins.withdrawParty(division, name, id); ok {
+		r.ackDisplaced(pending)
+	}
+	if peer, online := r.sessionByName(division, name); online {
+		_ = peer.Send(OpPartyDeleteAck, EncodeDeleteAck(id))
+	}
+}
+
 // sessionIdentity resolves the bound character or reports the silent
 // discard (unbound sessions never reach board state).
 /*
@@ -229,6 +256,7 @@ func (r *Runtime) partyEntryFromRequest(divisionID string, character *enterworld
 	return PartyEntry{
 		PartyNumber: request.PartyNumber,
 		MasterName:  character.Name,
+		ListedName:  enterworld.PartyMemberName(character),
 		RaceByte:    uint8(enterworld.NativeCountryByte9C(character)),
 		MemberCount: r.partyMemberCount(divisionID, character.Name),
 		TypeBits:    request.TypeBits,

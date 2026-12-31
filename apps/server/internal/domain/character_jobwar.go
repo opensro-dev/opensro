@@ -161,6 +161,28 @@ func (c *Character) TakeKeptJob(job uint8) (KeptJob, bool) {
 
 /*
 ================
+Character.JobAlias
+
+The alias the character wore in one job: the held job's own, else the
+alias kept with that job when the character changed league; "" when the
+character never held the job or it kept no alias. A board row of one
+job must name it, never the alias of the job held now.
+================
+*/
+func (c *Character) JobAlias(job uint8) string {
+	if c.Job.Type == job {
+		return c.Job.Alias
+	}
+	for _, kept := range c.KeptJobs() {
+		if kept.Type == job {
+			return kept.Alias
+		}
+	}
+	return ""
+}
+
+/*
+================
 cloneKeptJobs
 
 A deep copy: neither the pointer nor the records' backing array is

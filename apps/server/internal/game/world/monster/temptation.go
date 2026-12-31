@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-temptation.go - active Confusion participation in monster combat
+temptation.go - active Confusion and the taunt flower in monster combat
 
 Cast admission owns the base-grade restriction. The native Confusion
 callback starts the AI event on any live monster carrying Confusion.
@@ -29,6 +29,10 @@ const (
 	// 3 unique, 4 giant, 5 titan, 6 elite); the high nibble is the party
 	// monster flag, which Temptation admits.
 	rarityGradeMask = 0x0f
+
+	// SummonFlowerTauntKind is the Magic POP Evil Scented Flower's
+	// structure kind (port-only, later-native: v1.696 characterdata).
+	SummonFlowerTauntKind = "STRUCTURE_SUMMON_FLOWER_01"
 )
 
 /*
@@ -41,4 +45,18 @@ does not repeat target admission or restrict the RefObj's TypeID4.
 */
 func (i Instance) Tempted() bool {
 	return i.CurrentHP != 0 && i.Abnormal != nil && i.Abnormal.Slots[abnormal.Confusion].Active
+}
+
+/*
+================
+TauntScenery
+
+The Magic POP taunt flower standing: scenery to players (no victim scan,
+no direct attack), but a target the monsters it taunts may chase and
+strike, and so the one inert spawn that takes damage. Port-only,
+later-native (v1.696): v1.150 has neither the item nor the kind.
+================
+*/
+func (i Instance) TauntScenery() bool {
+	return i.InertScenery && i.CurrentHP != 0 && i.Ref.Codename == SummonFlowerTauntKind
 }

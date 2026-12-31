@@ -53,7 +53,10 @@ async function flush( t ) {
 	await settle();
 }
 
-test("a delivered read records its path, first byte, duration and bytes", async t => {
+test("a delivered read records its path, start, first byte, duration and bytes", async t => {
+	// The start is epoch milliseconds (viewer-timeline.ts places it on the
+	// page's clock); a rounded start may fall half a millisecond early.
+	const before = performance.timeOrigin + performance.now() - 1;
 	const { messages, timings } = fixture( t, async () => new Response( PAYLOAD ), PAYLOAD.length );
 	await settle();
 	assert.equal( messages.length, 1 );
@@ -64,6 +67,8 @@ test("a delivered read records its path, first byte, duration and bytes", async 
 	assert.equal( record.path, "/asset" );
 	assert.equal( record.outcome, "ok" );
 	assert.equal( record.bytes, PAYLOAD.length );
+	const after = performance.timeOrigin + performance.now() + 1;
+	assert.ok( record.startedAtMs >= before && record.startedAtMs <= after, `start ${record.startedAtMs}` );
 	assert.ok( record.firstByteMs >= 0, `first byte ${record.firstByteMs}` );
 	assert.ok( record.durationMs >= record.firstByteMs, `duration ${record.durationMs}` );
 	assert.equal( record.status, undefined );

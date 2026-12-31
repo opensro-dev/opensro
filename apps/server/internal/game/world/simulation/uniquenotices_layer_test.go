@@ -72,7 +72,7 @@ func noticeTestKill(t *testing.T, s *MonsterState, gid uint32, killer string) {
 	if hit, ok := s.ApplyDamage("a", gid, 100); !ok || !hit.Fatal {
 		t.Fatal("the unique did not fall")
 	}
-	s.RecordUniqueKiller("a", gid, killer)
+	s.RecordUniqueKiller("a", gid, killer, killer)
 }
 
 /*

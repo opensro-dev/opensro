@@ -174,8 +174,11 @@ it).
 ================
 */
 func (rt *Runtime) captureSupplyOption(c *enterworld.Character, def *Definition, npc string) (NpcOption, bool) {
+	if npc != def.StartNpcCodename {
+		return NpcOption{}, false
+	}
 	supply, found := captureSupplyForQuest(def.Codename)
-	if !found || npc != def.StartNpcCodename {
+	if !found {
 		return NpcOption{}, false
 	}
 	if captureItemCount(c, supply.item) > 0 {

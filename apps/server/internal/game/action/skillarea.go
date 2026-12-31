@@ -256,8 +256,8 @@ The characters an area strike's door must hold when no monster
 victim's plan can kill: the caster, every player victim, and every
 struck COS's owner, once each. Player victims and COS owners are
 mutated by any hit, lethal or not (commitAreaInDoor), so they belong
-to the door on both plans; the reward roster's only reader in the
-door is the fatal settlement, which a non-lethal plan never reaches.
+to the door on both plans. When a plan can kill, areaKillRoster adds
+the characters the kill can pay (kill_door.go).
 ==================
 */
 func areaDoorCharacters(caster *enterworld.Character, plan *areaStrikePlan) []*enterworld.Character {
@@ -282,8 +282,8 @@ func areaDoorCharacters(caster *enterworld.Character, plan *areaStrikePlan) []*e
 ==================
 commitAreaInDoor
 
-Inside the strike's door (caster, victims and COS owners, or the whole
-roster when a plan can kill): the monster sequences, each player victim,
+Inside the strike's door (caster, victims and COS owners, and whoever a
+lethal plan can pay): the monster sequences, each player victim,
 then the monsters' fatal settlements. False when nothing landed.
 ==================
 */
@@ -317,7 +317,8 @@ func (rt *Runtime) commitAreaInDoor(division string, caster *enterworld.Characte
 			continue
 		}
 		landed = true
-		strike := rt.publishCOSHit(hit)
+		// publishArea notifies caravan AI after this update succeeds.
+		strike := rt.cosHitFrames(hit)
 		out.cosPublic = append(out.cosPublic, strike.public...)
 		if len(strike.private) > 0 {
 			out.cosRecipients = append(out.cosRecipients, RecipientFrames{CharacterID: hit.owner.ID, Frames: strike.private})
@@ -483,10 +484,11 @@ func (rt *Runtime) publishArea(division string, caster *enterworld.Character, sk
 	var deaths []wire.Frame
 	for _, victim := range plan.victims {
 		if victim.cos >= 0 {
-			hit := plan.cosHits[victim.cos]
+			hit := &plan.cosHits[victim.cos]
 			if len(hit.strike.impacts) == 0 {
 				continue
 			}
+			rt.notifyTransportHit(hit)
 			out.targets = append(out.targets, wire.SkillAreaTarget{GID: victim.target.gid, Impacts: padAreaImpacts(hit.strike.impacts, impactCount)})
 			continue
 		}
@@ -505,7 +507,8 @@ func (rt *Runtime) publishArea(division string, caster *enterworld.Character, sk
 			returned := rt.returnDamageToPlayer(division, victim.target.player, caster, skill.ID, hit.defender, hit.strike.formulas[:len(hit.struck.impacts)], now, doors)
 			out.returned = mergeOpResults(out.returned, returned)
 			out.returned = mergeOpResults(out.returned, rt.strikeLinkedShares(division, source, hit.strike.killer, skill, hit.struck.linkMoves, now, doors))
-			out.returned = mergeOpResults(out.returned, rt.screamMaskPlayer(division, victim.target.player, caster, now, doors))
+			stone := struckStatusSkill(hit.defender, hit.struck.impacts)
+			out.returned = mergeOpResults(out.returned, rt.screamMaskPlayer(division, victim.target.player, stone, caster, now, doors))
 			continue
 		}
 		if victim.sequence >= len(commit.committed) {
@@ -623,7 +626,7 @@ func (rt *Runtime) areaVictims(division string, c *enterworld.Character, skill e
 		q.reach = float64(area.Radius) + radius
 	}
 	for _, candidate := range rt.areaCandidates(q) {
-		if candidate.target.gid == primary.gid {
+		if candidate.target.gid == primary.gid || !rt.areaVisible(q.center, candidate.target.at) {
 			continue
 		}
 		out = append(out, candidate.target)
@@ -697,19 +700,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 	var commit areaCommit
 	var battleFrames []wire.Frame
 	var refusal uint16
-	// The reward roster serves the fatal settlements alone, and an
-	// area whose monster victims all survive their plans reaches
-	// none (#2030): door the caster, the player victims and the COS
-	// owners - each mutated by any hit, as areaDoorCharacters keeps
-	// - and build no roster. A monster victim whose plan can kill
-	// keeps the roster-wide door exactly as before.
-	roster := rewardRoster{division: division, characters: areaDoorCharacters(character, &plan)}
-	for _, sequence := range plan.sequences {
-		if areaSequenceCanKill(sequence) {
-			roster = rt.monsterRewardRoster(division, character, nowMs)
-			break
-		}
-	}
+	roster := rt.areaKillRoster(division, character, &plan, nowMs)
 	var ammo ammunitionResult
 	var stolen wire.Frame
 	if !doors.updateMany(roster.characters, "player-area-attack", func() bool {

@@ -53,3 +53,30 @@ func TestRuntimeActorsAreTransientAndUseTheSharedDoor(t *testing.T) {
 		t.Fatalf("transient actor persisted or real update lost: %+v", got)
 	}
 }
+
+func TestFlagWarActorsShareAndReleaseCaravanRegistry(t *testing.T) {
+	s := openTest(t, t.TempDir(), newTestClock())
+	defer s.Close()
+	source := storeCharacterSource{s: s}
+	trader := &domain.Character{RuntimeOnly: true, ID: 90000, Name: "Trader"}
+	if err := source.RegisterRuntimeCharacters(testDivision, []*domain.Character{trader}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		bot := &domain.Character{RuntimeOnly: true, ID: 91001, Name: "CTF_Blue01"}
+		roster := []*domain.Character{bot}
+		if err := source.RegisterFlagWarActors(testDivision, roster); err != nil {
+			t.Fatal(err)
+		}
+		if source.CharacterByID(testDivision, bot.ID) != bot {
+			t.Fatal("bot unavailable")
+		}
+		if err := source.RegisterFlagWarActors(testDivision, roster); err == nil {
+			t.Fatal("duplicate roster admitted")
+		}
+		source.UnregisterFlagWarActors(testDivision, roster)
+		if source.CharacterByID(testDivision, bot.ID) != nil || source.CharacterByID(testDivision, trader.ID) != trader {
+			t.Fatal("wrong roster retired")
+		}
+	}
+}

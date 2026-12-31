@@ -3,8 +3,8 @@
 
 resetscrolls.go - the reset scrolls: identity, switches and listing
 
-Port-only, not native (owner, 2026-11-21). Two Item Mall scrolls at 690
-silk each, each behind its own switch (default off):
+Port-only, not native. Two Item Mall scrolls (prices in ResetScrolls),
+each behind its own switch (default off):
 
   - the all-levels stat recall (ITEM_MALL_STATS_POINT_RECALL_ALL): the
     native stat recall family (progression/statrecall.go) at any level;
@@ -66,13 +66,19 @@ type ResetScroll struct {
 // resetScrollMallTab is the mall's scroll tab, beside the tier recalls.
 const resetScrollMallTab = "MALL_CONSUME_SCROLL"
 
-// ResetScrolls is every scroll the feature sells (owner's prices,
-// 2026-11-21).
+// The scrolls' Silk prices. A skill reset costs half a stat reset (this
+// server's rule, 2026-12-30), so trying another build stays affordable.
+const (
+	statResetSilk  = 690
+	skillResetSilk = statResetSilk / 2
+)
+
+// ResetScrolls is every scroll the feature sells.
 var ResetScrolls = []ResetScroll{
 	{Kind: StatReset, Env: EnvStatResetScroll, Codename: StatResetScrollItem,
-		MallPackage: "PACKAGE_ITEM_MALL_STATS_POINT_RECALL_ALL", Silk: 690},
+		MallPackage: "PACKAGE_ITEM_MALL_STATS_POINT_RECALL_ALL", Silk: statResetSilk},
 	{Kind: SkillReset, Env: EnvSkillResetScroll, Codename: "ITEM_MALL_SKILL_POINT_RECALL_A",
-		MallPackage: "PACKAGE_ITEM_MALL_SKILL_POINT_RECALL_A", Silk: 690},
+		MallPackage: "PACKAGE_ITEM_MALL_SKILL_POINT_RECALL_A", Silk: skillResetSilk},
 }
 
 /*

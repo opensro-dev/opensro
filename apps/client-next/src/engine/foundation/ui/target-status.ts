@@ -7,14 +7,29 @@ Native selection keeps its original branches and immutable authored nodes.
 The owner-approved compact projection reflows those nodes without changing
 health, difficulty, race, job or grade meaning, or scaling text fonts.
 
+Port-only, custom: a monster whose name emblem draws (monster-nameplate.ts
+monsterDrawnEmblem; the Enraged uniques; the caller says whether its image
+is loaded) shows the emblem's name, and the emblem with its label in the
+label's colour right after the grade title.
+
 ===========================================================================
 */
 import type { EntityState } from "@/engine/contracts/world";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { monsterDrawnEmblem, monsterShownName } from "./monster-nameplate";
 
 const root = "Media/interface/";
+// Port-only, custom: the name emblem's nodes in the special-mob window's
+// grade row: the icon (GDR_TWSM_ICON's 16 pixels, at its 54) EMBLEM_GAP
+// after the grade title, its label LABEL_GAP after the icon on the
+// title's baseline row.
+export const EMBLEM_NODE = "PORT_TWSM_NAME_EMBLEM";
+export const EMBLEM_LABEL_NODE = "PORT_TWSM_NAME_LABEL";
+const EMBLEM_GAP = 6;
+const LABEL_GAP = 3;
+const EMBLEM_SIZE = 16;
 /*
 ================
 monsterGrade
@@ -76,6 +91,20 @@ const TID_1_2_5 = 0x2c4;
 const FORTRESS_TARGET_WIDTH = 236;
 const FORTRESS_TARGET_GAUGE_WIDTH = 195;
 const FORTRESS_TARGET_NAME_WIDTH = 177;
+// A target frame 236 wide carries a 208x4 HP gauge at the authored 14,37
+// and a 177-wide name; the 196-wide frames keep the authored 168 gauge.
+// The v1.150 NPC window takes the wide frame (below). On the v1.696 skin
+// every frame is wide: the special-monster window's create resizes its
+// gauge (v1.696 client 0xbfafc0, key 1 to 0xd0 x 4), and the common-enemy
+// window's full form does at each target (0xbf8a30: frame 0xec x 0x33,
+// gauge 0xd0 x 4, name 0xb1). The authored files still say 168, so a
+// full bar filled only 168 of the 208 track (#6124).
+const WIDE_TARGET_WIDTH = 236;
+const WIDE_TARGET_GAUGE_WIDTH = 208;
+const WIDE_TARGET_NAME_WIDTH = 177;
+const NARROW_TARGET_WIDTH = 196;
+const NARROW_TARGET_GAUGE_WIDTH = 168;
+const NARROW_TARGET_NAME_WIDTH = 137;
 
 /*
 ================
@@ -123,6 +152,28 @@ function npcTargetFrame( frame: AuthoredControl, laterSkin: boolean ): AuthoredC
 
 /*
 ================
+targetGaugeWidth
+
+The HP gauge's width in a frame of this width (WIDE_TARGET_WIDTH).
+================
+*/
+function targetGaugeWidth( frameWidth: number ) {
+	return frameWidth === WIDE_TARGET_WIDTH ? WIDE_TARGET_GAUGE_WIDTH : NARROW_TARGET_GAUGE_WIDTH;
+}
+/*
+================
+targetNameWidth
+
+The common-enemy name's width in a frame of this width; any other frame
+keeps the authored width.
+================
+*/
+function targetNameWidth( frameWidth: number, authored: number ) {
+	if ( frameWidth === NARROW_TARGET_WIDTH ) return NARROW_TARGET_NAME_WIDTH;
+	return frameWidth === WIDE_TARGET_WIDTH ? WIDE_TARGET_NAME_WIDTH : authored;
+}
+/*
+================
 targetStatus
 ================
 */
@@ -134,7 +185,8 @@ export function targetStatus(
 	copy: ( key: string ) => string,
 	measure: ( value: string ) => number,
 	previousGradeIcon: string,
-	laterSkin = false
+	laterSkin = false,
+	emblemLoaded = false
 ) {
 	const images: { node: AuthoredControl; fraction?: number; }[] = [],
 		texts: { node: AuthoredControl; value: string; }[] = [];
@@ -170,12 +222,13 @@ export function targetStatus(
 		const gems = [ "weak2", "weak1", "normal", "strong1", "strong2" ],
 			colors = [ 0x87d2ff, 0xa5e0ce, 0xffffff, 0xffb387, 0xff8787 ],
 			color = colors[difficulty]!;
+		const emblem = monsterDrawnEmblem( entity, emblemLoaded );
 		images.push( { node: texture( p.GDR_TWSM_GEM!, "targetwindow/tw_gem_" + gems[difficulty] ) } );
 		put(
 			change( p.GDR_TWSM_TEXT_ID!, {
 				color: [ (color >>> 16) / 255, ((color >>> 8) & 255) / 255, (color & 255) / 255, 1 ]
 			} ),
-			entity.name
+			monsterShownName( entity, emblemLoaded ) ?? ""
 		);
 		put( p.GDR_TWSM_LEVEL!, "Lv " + (entity.level ?? 0) );
 		if ( grade ) gradeIcon = nativeImage( root + "targetwindow/tw_icon_" + grade[0] + ".ddj" );
@@ -189,9 +242,34 @@ export function targetStatus(
 		}
 		if ( gradeIcon ) images.push( { node: change( icon, { texture: gradeIcon, uv: [ 0, 0, 1, 1 ] } ) } );
 		put( titleNode, title );
-		const max = monsterMaximumHp( entity );
+		if ( emblem ) {
+			const x = titleNode.rect[0] + measure( title ) + EMBLEM_GAP,
+				labelX = x + EMBLEM_SIZE + LABEL_GAP;
+			images.push( {
+				node: change( icon, {
+					name: EMBLEM_NODE,
+					rect: [ x, icon.rect[1], EMBLEM_SIZE, EMBLEM_SIZE ],
+					texture: emblem.path,
+					uv: [ 0, 0, 1, 1 ]
+				} )
+			} );
+			put(
+				change( titleNode, {
+					name: EMBLEM_LABEL_NODE,
+					rect: [ labelX, titleNode.rect[1], Math.max( 0, width - labelX ), titleNode.rect[3] ],
+					color: [ emblem.labelColor[0], emblem.labelColor[1], emblem.labelColor[2], 1 ]
+				} ),
+				emblem.label
+			);
+		}
+		const max = monsterMaximumHp( entity ), gauge = p.GDR_TWSM_GAUGE_HPGAUGE!;
 		if ( hp !== undefined && max ) {
-			images.push( { node: p.GDR_TWSM_GAUGE_HPGAUGE!, fraction: Math.max( 0, Math.min( 1, hp / max ) ) } );
+			images.push( {
+				node: change( gauge, {
+					rect: [ gauge.rect[0], gauge.rect[1], targetGaugeWidth( width ), gauge.rect[3] ]
+				} ),
+				fraction: Math.max( 0, Math.min( 1, hp / max ) )
+			} );
 		}
 	} else if ( entity.kind === "player" ) {
 		const job = entity.jobType ?? 4,
@@ -246,11 +324,11 @@ export function targetStatus(
 		const p = layouts.iftw_commonenemy!,
 			flags = entity.tidWord ?? 0,
 			compact = entity.kind === "cos" && (flags & 0x7fe) === 0x1c6 && [ 3, 4, 5 ].includes( flags >>> 11 );
-		let nameWidth = width === 196 ? 137 : p.GDR_TWCE_TEXT_ID!.rect[2], gaugeWidth = 168;
+		let nameWidth = targetNameWidth( width, p.GDR_TWCE_TEXT_ID!.rect[2] ), gaugeWidth = targetGaugeWidth( width );
 		if ( entity.kind === "npc" ) {
-			width = 236;
-			nameWidth = 177;
-			gaugeWidth = 208;
+			width = WIDE_TARGET_WIDTH;
+			nameWidth = WIDE_TARGET_NAME_WIDTH;
+			gaugeWidth = WIDE_TARGET_GAUGE_WIDTH;
 			frame = npcTargetFrame( frame, laterSkin );
 		} else if ( compact ) {
 			frame = compactCosFrame( frame, roots, laterSkin );
@@ -302,6 +380,9 @@ the consumer uses ellipsis and exposes helpText on the target hit region.
 Below 120 pixels metadata takes two rows, preserving every native field and icon.
 Below 80 pixels there is no usable name/close row: return null rather than
 overflow the caller's reserved width or silently scale the whole panel.
+Port-only, custom: a name emblem stands at the grade row's right end, its
+label after it; below 120 pixels the emblem ends the title row and its
+label is left to the help text.
 ================
 */
 export function compactTargetStatus(
@@ -315,6 +396,7 @@ export function compactTargetStatus(
 	const job = output.texts.some( row => row.node.name === "GDR_TWJP_JOB_ALIAS" );
 	const narrow = width < COMPACT_METADATA_WIDTH;
 	const gauge = output.images.some( image => image.fraction !== undefined );
+	const emblem = output.images.some( image => image.node.name === EMBLEM_NODE );
 	const height = monster ?
 		(narrow ? COMPACT_NARROW_MONSTER_HEIGHT : COMPACT_TARGET_HEIGHT) :
 		job ?
@@ -336,20 +418,26 @@ export function compactTargetStatus(
 		let rect: UiRect;
 		if ( index === 0 ) rect = [ 0, 0, width, height ];
 		else if ( image.fraction !== undefined ) rect = [ 8, 27, width - 16, 4 ];
-		else if ( image.node.name === "GDR_TWSM_ICON" || image.node.name === "GDR_TWJP_JOB_ICON" ) {
+		else if ( image.node.name === EMBLEM_NODE ) {
+			rect = narrow ?
+				[ width - 20, 49, 16, 16 ] :
+				[ width - 58, 33, 16, 16 ];
+		} else if ( image.node.name === "GDR_TWSM_ICON" || image.node.name === "GDR_TWJP_JOB_ICON" ) {
 			rect = monster ? [ 50, 35, 12, 12 ] : [ 8, narrow ? 29 : 35, 12, 12 ];
 		} else rect = [ 4, 6, 16, 16 ];
 		return { ...image, node: place( image.node, rect ) };
 	} );
-	const texts = output.texts.map( ( row, index ) => {
+	const texts = output.texts.filter( row => !narrow || row.node.name !== EMBLEM_LABEL_NODE ).map( ( row, index ) => {
 		let rect: UiRect;
+		const reserve = emblem ? (narrow ? 24 : 60) : 0;
 		if ( index === 0 ) rect = [ 24, 7, width - 48, 14 ];
+		else if ( row.node.name === EMBLEM_LABEL_NODE ) rect = [ width - 40, 35, 36, 12 ];
 		else if ( monster ) {
 			rect = row.node.name === "GDR_TWSM_LEVEL" ?
 				[ 8, 35, 40, 12 ] :
 				narrow ?
-				[ 8, 51, width - 16, 12 ] :
-				[ 65, 35, width - 70, 12 ];
+				[ 8, 51, width - 16 - reserve, 12 ] :
+				[ 65, 35, width - 70 - reserve, 12 ];
 		} else if ( narrow ) {
 			rect = row.node.name === "GDR_TWJP_JOB_GRADENAME" ?
 				[ 24, 29, width - 28, 12 ] :

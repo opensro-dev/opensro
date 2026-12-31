@@ -9,13 +9,14 @@ item identity so a different item in the same bag position cannot activate.
 ===========================================================================
 */
 import type { GameplayState } from "@/engine/contracts/gameplay";
+import { EQUIPMENT_SLOT_COUNT } from "@/engine/foundation/gameplay/item-activation";
+import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
 import { quickSlot, type QuickSlot } from "@/engine/foundation/gameplay/quickslots";
 import { SERVER_QUICK_SLOT_COUNT, V1696_QUICK_SLOT_COUNT } from "./under-menu-bar";
 
 const INVENTORY_BAG_KIND = 0x46; // 0x57295c
 const INVENTORY_EQUIPMENT_KIND = 0x47; // 0x57295c
 const SKILL_KIND = 0x49; // 0x57295c
-const EQUIPMENT_SLOT_COUNT = 13; // 0x59bf50
 const MAX_REF_OBJ_ID = 0xffffffff; // item reference wire width
 
 /*
@@ -126,11 +127,7 @@ export function localBinding(
 	// Port-only, not native (v1.696 interface, #5118): validate local bindings against current character state.
 	const row = record.rows.find( entry => entry.slot === slot );
 	if ( !row || row.kind === 0 ) return null;
-	if (
-		row.kind === SKILL_KIND && !game.skills?.includes( row.payload ) && !game.spiritSkills?.includes( row.payload )
-	) {
-		return null;
-	}
+	if ( row.kind === SKILL_KIND && !castableSkill( game, row.payload ) ) return null;
 	if ( row.kind === INVENTORY_BAG_KIND || row.kind === INVENTORY_EQUIPMENT_KIND ) {
 		const itemSlot = row.payload + (row.kind === INVENTORY_BAG_KIND ? EQUIPMENT_SLOT_COUNT : 0);
 		if ( !game.inventory.some( item => item.slot === itemSlot && item.refObjId === row.refObjId ) ) return null;

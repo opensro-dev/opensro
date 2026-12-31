@@ -67,7 +67,7 @@ test(
 						if ( renderer.phase() !== "running" ) {
 							throw Error( renderer.error() );
 						}
-						const label = quads.find( q => q.texture.endsWith( "/nowloading.png" ) ),
+						const label = quads.find( q => q.texture.endsWith( "/nowloading.texture" ) ),
 							source = textures.get( label.texture );
 						const bitmap = await createImageBitmap( canvas ), copy = document.createElement( "canvas" );
 						copy.width = width;

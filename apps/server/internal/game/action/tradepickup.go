@@ -106,10 +106,14 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 		return pickupRefusal(code)
 	}
 	cart := c.ActiveCOS
-	ref, valid := rt.cosReference(cart)
+	ref, valid := rt.cosReferenceVerdict(cart)
 	if cart == nil || !cart.Summoned || cart.CurrentHP == 0 || !valid || !isVehicleCOS(ref.TidWord) {
 		return pickupRefusal(tradePickupErrNoCart)
 	}
+	// Trade Festival (tradedelivery_observer.go): whether a thief's haul
+	// is a real theft, read before the update door.
+	toldThief := rt.tradeDeliveryThief(c, item.TradeOwner, item.ShedBy)
+	theft := toldThief && rt.tradeDeliveryTheft(division, c, item.TradeOwner, item.LostTo)
 	world := rt.Worlds.Snapshot(g.worldKey, func() simulation.WorldState { return simulation.SeedWorldState(g.snapshot) })
 	anim := wire.PickupAnim{Gid: enterworld.ObjectIDForCharacter(c), Heading: wire.HeadingByteFromAngle(world.Spawn.Angle)}
 	result := pickupRefusal(wire.ErrCodeInvalidRequest)
@@ -123,6 +127,7 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 		if count == 0 {
 			count = 1
 		}
+		fresh := toldThief && !cargoHoldsTradeGoods(inv)
 		grant, fault := inv.GrantStack(inventory.Item{TradeOwner: item.TradeOwner, RecordID: item.RecordID,
 			RefObjID: item.RefObjID, Codename: item.Codename, TypeFlags: item.TypeFlags, Quantity: count,
 			Plus: item.Plus, VarianceBits: item.VarianceBits, Durability: item.Durability,
@@ -142,6 +147,9 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 			return false
 		}
 		bag.Rows = rowsFromInvItems(inv.Items())
+		if toldThief {
+			rt.TradeDeliveryObserver.StolenInDoor(division, c, fresh, theft, rt.Now().UnixMilli())
+		}
 		body := wire.ItemBody{TradeOwner: granted.TradeOwner, TypeFlags: granted.TypeFlags, RefObjID: granted.RefObjID,
 			Quantity: granted.Quantity, Plus: granted.Plus, VarianceBits: granted.VarianceBits,
 			Durability: granted.Durability, MagicOptions: granted.MagicOptions, Data: granted.Data}
@@ -170,7 +178,7 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 		// Port-only (D7, jobwar_goods.go): marked event goods open no run
 		// and never spoil one.
 		if enterworld.DressedJob(c) == domain.JobThief && !jobWarMarked(item.TradeOwner) {
-			rt.openStealRun(c, rt.goodsVictim(division, item.TradeOwner), item.LostTo, rt.Now())
+			rt.openCargoRun(c, rt.goodsVictim(division, item.TradeOwner, item.DroppedAt), item.LostTo, item.ShedBy, item.TradeOwner, rt.Now())
 		}
 	}
 	return result

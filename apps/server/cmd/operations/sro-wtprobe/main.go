@@ -68,7 +68,7 @@ const (
 	certHashBodyCap  = 4096
 	// healthCheckTicket is the credential -health presents: none, on
 	// purpose. The endpoint under check must refuse it (probeHealth).
-	healthCheckTicket = "sro-wtprobe-health-check"
+	healthCheckTicket = transport.HealthCheckTicket
 )
 
 //============================================================================

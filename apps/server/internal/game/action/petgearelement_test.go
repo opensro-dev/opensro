@@ -25,7 +25,10 @@ func TestPetGearPoisonTicksAndRefresh(t *testing.T) {
 	if !ok {
 		t.Fatal("no companion")
 	}
-	step.trained = &petTrainedStrike{mods: companion.Modifiers{PoisonAdd: 12}}
+	collar := &c.ActiveCOS.Training.Gear[0]
+	collar.RefObjID = companion.D.Gear[8].Items[0].ID
+	collar.Options[0] = companion.EncodeAffix(24, 80)
+	step.trained = &petTrainedStrike{mods: companion.ModifiersFor(c.ActiveCOS)}
 	rt.petGearElements(step, mob.Gid)
 	key := petOwnerKey{division: testDivision, name: strings.ToLower(c.Name), gid: c.ActiveCOS.GID}
 	start := step.nowMs
@@ -129,5 +132,27 @@ func TestPetBonusHitFramesLeaveInTheTickThatStruck(t *testing.T) {
 	}
 	if held != after.CurrentHP {
 		t.Fatal("the holder did not receive the HP the bonus hit left", held, after.CurrentHP)
+	}
+}
+
+/*
+================
+TestPetGearLightningUsesEffectiveDamage
+================
+*/
+func TestPetGearLightningUsesEffectiveDamage(t *testing.T) {
+	rt, clock, c, mob := wolfFieldFixture(t, 1)
+	collar := &c.ActiveCOS.Training.Gear[0]
+	collar.RefObjID = companion.D.Gear[8].Items[0].ID
+	collar.Options[0] = companion.EncodeAffix(214, 1000)
+	step, ok := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
+	if !ok {
+		t.Fatal("no companion")
+	}
+	step.trained = &petTrainedStrike{mods: companion.ModifiersFor(c.ActiveCOS)}
+	rt.petGearElements(step, mob.Gid)
+	after, _ := rt.Monsters.Get(testDivision, mob.Gid)
+	if lost := mob.CurrentHP - after.CurrentHP; lost != 150 {
+		t.Fatalf("1000 lightning dealt %d, want 150", lost)
 	}
 }

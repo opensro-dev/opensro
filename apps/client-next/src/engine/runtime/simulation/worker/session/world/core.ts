@@ -113,9 +113,6 @@ export function createWorldCore( send: ( frame: WireFrame ) => void ) {
 	// Skipped steps since the world owner last took them (Degradation).
 	let degradations: Degradation[] = [];
 	let nameTimer: number | undefined, nameClock = 0;
-	// Port-only, not native: the Experimental portal-arrival cue's switch
-	// (experimental-options.ts); off is the native silent arrival.
-	let warpArrivalSound = false;
 	/*
 ================
 nameContext
@@ -662,7 +659,7 @@ the entry continues it like the one after a world transfer.
 		experimental( value: import("@/engine/foundation/ui/experimental-options").ExperimentalGameplay ) {
 			gameplay.experimental( value );
 			entities.sunDropMarker( value.sunDropMarker === true );
-			warpArrivalSound = value.warpArrivalSound === true;
+			entities.hideJunkDrops( value.hideJunkDrops === true );
 		},
 		/*
 ================
@@ -778,8 +775,8 @@ UI and quickslot commands. A skill aims at the newest selection intent
 				command = { ...command, gid: invitee.gid };
 			}
 			const target = "gid" in command && command.gid ? entities.read( command.gid ) : undefined;
-			gameplay.command( command, now, target, entities.read( gameplay.localIdentity() ) );
-			if ( invitee ) gameplay.notice( partyProposalPendingNotice( invitee.name ) );
+			const sent = gameplay.command( command, now, target, entities.read( gameplay.localIdentity() ) );
+			if ( invitee && sent ) gameplay.notice( partyProposalPendingNotice( invitee.name ) );
 			if ( command.kind === "navigation" ) entities.groundSpawns();
 			if ( itemType !== undefined && isReturnScroll( itemType ) ) loadingMode = 2;
 		},
@@ -831,22 +828,14 @@ travelReady
 Retail 0x72902a restores destination mode after the loading UI retires.
 ================
 		*/
-		travelReady() {
+		travelReady( now: number ) {
+			// Stamp the sound when loading ends. A quiet load can outlast the
+			// sound deadline measured from the last world packet.
+			const mode = pendingTravel?.mode ?? loadingMode;
 			awaitingTravelBootstrap = false;
 			pendingTravel = null;
 			loadingMode = 2;
-			// Port-only, not native: SND_WARP is the table's portal-out row
-			// (포탈 나올 때 - the sound of coming out of the portal), but no
-			// traced native caller reaches it: the gate at 0x68eafd in
-			// 0x68e530 never takes the traced path to the row, so the native
-			// arrival is silent. The Experimental warp-arrival row opts
-			// into the cue here; off (the default) keeps that silence. The
-			// cue rides the same ui-sound channel the packet handlers use;
-			// the bootstrap's own packets refresh nameClock right before
-			// this fires, so the cue reads fresh.
-			if ( warpArrivalSound ) {
-				entities.publish( { kind: "ui-sound", handle: "SND_WARP", at: nameClock } );
-			}
+			if ( mode === 0 || mode === 2 ) entities.publish( { kind: "ui-sound", handle: "SND_WARP", at: now } );
 			gameplay.enterMusic();
 			gameplay.worldReady();
 		},

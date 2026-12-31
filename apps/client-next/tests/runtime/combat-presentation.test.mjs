@@ -144,6 +144,54 @@ test("damage world anchors are copied, region-correct, survive target removal an
 		/anchor/
 	);
 });
+test("retained hit glyphs match the CPU layout and independent clocks through stacking and resize", async () => {
+	const { ANCHOR_DAMAGE, createWorldLabelProjection, createLabelPoints } = await import(
+		"../../src/engine/foundation/ui/world-labels.ts"
+	);
+	const labels = createWorldLabelProjection(), points = createLabelPoints();
+	const matrix = Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
+	const world = { origin: 257, matrix };
+	/** @type {import("../../src/engine/contracts/damage-text.ts").DamageText} */
+	const first = {
+		anchor: { regionId: 257, x: 0, y: 0, z: 0 },
+		started: 0,
+		targetGid: 42,
+		kind: 1,
+		damage: 123,
+		color: [ 1, .2, .5 ]
+	};
+	const rows = appendDamageText( [ first ], { ...first, kind: 2, started: .4 }, .4 );
+	const scene = { revision: 1, width: 1600, height: 900, quads: [] };
+	const check = ( now, source = scene ) => {
+		const actual = labels.project( source, points, world, rows, now );
+		const expected = damageTextQuads( rows, now, source.width, source.height );
+		const { table } = labels.anchors();
+		assert.equal( actual.quads.length, expected.length );
+		for ( const [i, quad] of actual.quads.entries() ) {
+			const at = defined( quad.anchorSlot ) * 4;
+			assert.deepEqual( Array.from( table.slice( at, at + 3 ) ), [ 0, 0, 0 ] );
+			const motion = (table[at + 3] - ANCHOR_DAMAGE) * 4;
+			assert.equal( quad.texture, expected[i].texture );
+			assert.equal( quad.occlusion, "none" );
+			assert.ok( Math.abs( quad.rect[1] - table[motion] - expected[i].rect[1] ) < 1e-4 );
+			assert.deepEqual( [ quad.rect[0], ...quad.rect.slice( 2 ) ], [
+				expected[i].rect[0],
+				...expected[i].rect.slice( 2 )
+			] );
+			assert.deepEqual( quad.color.slice( 0, 3 ), expected[i].color.slice( 0, 3 ) );
+			assert.equal( table[motion + 1], Math.fround( expected[i].color[3] ) );
+		}
+		return actual;
+	};
+	const initial = check( .5 );
+	matrix[12] = .25;
+	assert.equal( check( .75 ), initial, "a moving view and changing alpha reuse the same quad records" );
+	check( .8, { ...scene, width: 1280, height: 720 } );
+	check( 1 );
+	check( 1.5 );
+	assert.equal( labels.project( scene, points, undefined, rows, .7 ).quads.length, 0 );
+});
+
 test("frame damage text follows the scene's labels and windows, and leaves with the world", () => {
 	const row = damageText( { kind: "monster", regionId: 257, x: 0, y: -20, z: 0 }, {
 		damage: 7,
@@ -314,6 +362,8 @@ test("authored impact events produce damage text and sparse head reactions while
 		// No view: every character stays awake (presentation-view.ts).
 		presentationView: () => null,
 		presentationCamera: () => null,
+		// No listener: a hit's sound plays unplaced (a spectator's hit sounds).
+		audioListener: () => null,
 		setCharacterModel() {},
 		setCharacterAssembly() {},
 		retainCharacterModels() {},
@@ -416,6 +466,18 @@ test("authored impact events produce damage text and sparse head reactions while
 		true,
 		"local attacker keeps feedback beyond the near-player gate"
 	);
+	// Port-only, custom: a duel spectator's eye stands near the far fight,
+	// so its hits number from there (characters.ts setObserver).
+	const far = presenter.damageText().filter( row => row.anchor.x === 211 ).length;
+	presenter.setObserver( { regionId: 257, x: 200, y: 0, z: 0 } );
+	game.casts = [ { ...game.casts[0], token: 6, caster: 2, receivedAtMs: 6500 } ];
+	presenter.step( entities, game, 6.5, 6500 );
+	presenter.step( entities, game, 6.81, 6810 );
+	assert.ok(
+		presenter.damageText().filter( row => row.anchor.x === 211 ).length > far,
+		"a spectator sees the numbers of the fight they watch"
+	);
+	presenter.setObserver( null );
 	game.casts = [];
 	game.environmentalDamage = [ { sequence: 1, gid: 1, damage: 17, atMs: 10000 } ];
 	presenter.step( entities, game, 10, 10000 );

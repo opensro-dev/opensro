@@ -25,12 +25,14 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
-	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
 const cosPickupApproachTimeoutMs = 9000
+
+// cosRefusalBagFull is the refusal cause of a pickup into a full pet bag.
+const cosRefusalBagFull = "grant-fault/inventoryFull"
 
 /*
 ================
@@ -94,7 +96,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 	}
 	at := session.mover.AnyFollower().Position(now.UnixMilli())
 	var sharedOwner uint32
-	if item, ok := rt.characterGround(division, c, q.GroundGID); ok && item.OwnerJID != 0 && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, c.Name, item.OwnerJID) {
+	if item, ok := rt.characterGround(division, c, q.GroundGID); ok && item.OwnerJID != 0 && rt.ownedDropShared(division, c, item) {
 		sharedOwner = item.OwnerJID
 	}
 	// The reference server's COS pickup refuses 0x189C at the grant while
@@ -159,6 +161,17 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 			refusalCause = "forge-bound"
 			return false
 		}
+		// A trade good enters only a trade transport's cargo (#6276):
+		// the v1.150 client refuses one into any other COS bag (the
+		// client port's cosSpecialtyMoveRefused) and the player's own
+		// pickup sends goods to the transport alone, by the job rules
+		// (tradepickup.go). 0xB1 retires the client's auto-pickup
+		// target, so the pet stops proposing the drop.
+		if isPickupTradeGoods(item.TypeFlags) {
+			rt.logCosRefusal(c, q, wire.ErrCodeCannotEnterCosBag, "trade-goods")
+			result = failureResult(wire.ErrCodeCannotEnterCosBag)
+			return false
+		}
 		item.Summon.RefreshRentalTimes(now.Unix())
 		from := grounditem.Point{RegionID: at.RegionID, X: float32(at.X), Z: float32(at.Z)}
 		distance := grounditem.Distance2D(from, item.Position)
@@ -201,7 +214,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 			if count == 0 {
 				count = 1
 			}
-			grant, fault := inv.GrantStack(inventory.Item{TradeOwner: item.TradeOwner, RecordID: item.RecordID, RefObjID: item.RefObjID, Codename: item.Codename, TypeFlags: item.TypeFlags, Quantity: count, Plus: item.Plus, VarianceBits: item.VarianceBits, Durability: item.Durability, MagicOptions: item.MagicOptions, Data: item.Data, Summon: domain.CloneCOS(item.Summon), LinkedStorage: domain.CloneCOSContainer(item.LinkedStorage), ForgeBound: item.ForgeBound, EarnedBought: item.EarnedBought}, rt.maxStackFor(item.TypeFlags, item.Codename))
+			grant, fault := inv.GrantStack(rt.pickupItem(item, count), rt.maxStackFor(item.TypeFlags, item.Codename))
 			if fault != nil {
 				code := fault.Code
 				if code == wire.ErrCodeStorageFull {
@@ -233,7 +246,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 				refusalCause = "grant-build"
 				return false
 			}
-			body := wire.ItemBody{TradeOwner: granted.TradeOwner, TypeFlags: granted.TypeFlags, RefObjID: granted.RefObjID, Quantity: granted.Quantity, Plus: granted.Plus, VarianceBits: granted.VarianceBits, Durability: granted.Durability, MagicOptions: granted.MagicOptions, Data: granted.Data, Summon: domain.CloneCOS(granted.Summon)}
+			body := granted.Body()
 			plain := wire.EncodePickupItemResult(grant.DestSlot, body)
 			receipt = wire.NewWriter(len(plain) + 4).U8(1).U8(wire.MoveTypeCosPickup).U32(q.CosGID).Bytes(plain[2:]).Payload()
 			remainder = grant.GroundRemainder
@@ -243,6 +256,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 				return false
 			}
 			bag.Rows = candidate.Container.Rows
+			rt.issueGroundGacha(c, item)
 			picked = item
 		}
 		public := wire.PickupBroadcastFrames(anim, item.Gid, remainder)
@@ -307,8 +321,9 @@ func (rt *Runtime) sharePetPickup(division string, c *enterworld.Character, q wi
 	if q.MovementType != wire.MoveTypeCosPickup {
 		return OpResult{}, false
 	}
+	// Trade goods never share; the pet path below refuses them (#6276).
 	item, found := rt.characterGround(division, c, q.GroundGID)
-	if !found || item.TradeOwner != "" {
+	if !found || item.TradeOwner != "" || isPickupTradeGoods(item.TypeFlags) {
 		return OpResult{}, false
 	}
 	// Port-only (forge.go, issue #1980): a bound forged drop never takes
@@ -337,7 +352,7 @@ func (rt *Runtime) sharePetPickup(division string, c *enterworld.Character, q wi
 	if !item.IsGold() {
 		recipient = rt.partyPickupRecipient(division, c, item, now.UnixMilli())
 	}
-	split := item.IsGold() && rt.partyGoldShares(division, recipient, item.GoldAmount, now.UnixMilli()) != nil
+	split := item.IsGold() && rt.pickupGoldShares(division, recipient, item, now.UnixMilli()) != nil
 	if recipient == c && !split && !isPersonalQuestPickupItem(item) {
 		return OpResult{}, false
 	}
@@ -426,7 +441,7 @@ func (rt *Runtime) findPickupPetGID(c *enterworld.Character) uint32 {
 		if pet == nil || !pet.Summoned || pet.Mounted || pet.CurrentHP == 0 || pet.GID == 0 {
 			continue
 		}
-		ref, valid := rt.cosReference(pet)
+		ref, valid := rt.cosReferenceVerdict(pet)
 		if !valid || ref.TidWord>>11 != 4 {
 			continue
 		}
@@ -485,14 +500,7 @@ func (rt *Runtime) grantPeerCosPickup(division string, picker, recipient *enterw
 		if count == 0 {
 			count = 1
 		}
-		grant, fault := inv.GrantStack(inventory.Item{
-			TradeOwner: current.TradeOwner, RecordID: current.RecordID, RefObjID: current.RefObjID,
-			Codename: current.Codename, TypeFlags: current.TypeFlags, Quantity: count, Plus: current.Plus,
-			VarianceBits: current.VarianceBits, Durability: current.Durability, MagicOptions: current.MagicOptions,
-			Data: current.Data, Summon: domain.CloneCOS(current.Summon),
-			LinkedStorage: domain.CloneCOSContainer(current.LinkedStorage),
-			ForgeBound:    current.ForgeBound, EarnedBought: current.EarnedBought,
-		}, rt.maxStackFor(current.TypeFlags, current.Codename))
+		grant, fault := inv.GrantStack(rt.pickupItem(current, count), rt.maxStackFor(current.TypeFlags, current.Codename))
 		if fault != nil {
 			peerBagFull = fault.Code == wire.ErrCodeStorageFull
 			return false
@@ -511,12 +519,7 @@ func (rt *Runtime) grantPeerCosPickup(division string, picker, recipient *enterw
 		if !ok {
 			return false
 		}
-		body := wire.ItemBody{
-			TradeOwner: granted.TradeOwner, TypeFlags: granted.TypeFlags, RefObjID: granted.RefObjID,
-			Quantity: granted.Quantity, Plus: granted.Plus, VarianceBits: granted.VarianceBits,
-			Durability: granted.Durability, MagicOptions: granted.MagicOptions,
-			Data: granted.Data, Summon: domain.CloneCOS(granted.Summon),
-		}
+		body := granted.Body()
 		plain := wire.EncodePickupItemResult(grant.DestSlot, body)
 		receipt := wire.NewWriter(len(plain) + 4).U8(1).U8(wire.MoveTypeCosPickup).U32(peerPetGID).Bytes(plain[2:]).Payload()
 		remainder := grant.GroundRemainder
@@ -526,6 +529,7 @@ func (rt *Runtime) grantPeerCosPickup(division string, picker, recipient *enterw
 			return false
 		}
 		bag.Rows = candidate.Container.Rows
+		rt.issueGroundGacha(recipient, current)
 		picked = current
 		public := wire.PickupBroadcastFrames(anim, current.Gid, remainder)
 		result = OpResult{
@@ -596,12 +600,18 @@ cosRefusalExpected
 Whether a refusal cause is ordinary play rather than a fault. A drop
 another client took first (not-found) and one still reserved for its
 owner (reserved) are the steady state of any busy spot (#2298: 1,318
-of 1,335 refusals in the live read); the rest name a broken grant or
-container.
+of 1,335 refusals in the live read), and so are trade goods the
+client's pet proposes (trade-goods, #6276) and a drop that finds the
+pet's bag full (cosRefusalBagFull: the client then leaves items alone
+until the bag changes); the rest name a broken grant or container.
 ================
 */
 func cosRefusalExpected(cause string) bool {
-	return cause == "not-found" || cause == "reserved"
+	switch cause {
+	case "not-found", "reserved", "trade-goods", cosRefusalBagFull:
+		return true
+	}
+	return false
 }
 
 /*
@@ -683,7 +693,7 @@ v1.188 server ASM (post-cut/2298-cos-asm.md).
 */
 func (rt *Runtime) cosPickupTargetRetired(division string, owner *enterworld.Character, pose simulation.Spawn, item grounditem.Item) bool {
 	if item.OwnerJID != 0 && item.OwnerJID != enterworld.ObjectIDForCharacter(owner) &&
-		(rt.CanPickupOwnedDrop == nil || !rt.CanPickupOwnedDrop(division, owner.Name, item.OwnerJID)) {
+		!rt.ownedDropShared(division, owner, item) {
 		return true
 	}
 	from := grounditem.Point{RegionID: pose.RegionID, X: float32(pose.X), Z: float32(pose.Z)}

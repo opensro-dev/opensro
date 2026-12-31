@@ -17,6 +17,7 @@ import {
 	type ExtendedQuickslotOptions
 } from "@/engine/foundation/ui/extended-quickslot";
 import { chatBlocks } from "@/engine/foundation/gameplay/chat-blocks";
+import { createQuickbarPlatform } from "./quickbar-platform";
 import { v1696QuickslotBook, v1696QuickslotRecord } from "@/engine/foundation/ui/v1696-quickslots";
 import {
 	chatHistoryBook,
@@ -58,6 +59,7 @@ import {
 	uniqueNotifySavedBook,
 	type UniqueNotifySettings
 } from "@/engine/foundation/gameplay/unique-status";
+import { serverMissionGaugeBook, serverMissionGaugeSavedBook } from "@/engine/foundation/ui/server-mission";
 import { windowPositions, type WindowPositions } from "@/engine/foundation/ui/window-positions";
 import { createUiBridge } from "./ui/ui";
 import { createTelemetry } from "./telemetry";
@@ -135,7 +137,9 @@ export function createPlatform(
 	onWorldClick: ( x: number, y: number, click?: WorldClickInput ) => void = () => {},
 	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {},
 	placementArmed: () => boolean = () => false,
-	onWorldPlayerMenu: ( x: number, y: number, uiX: number, uiY: number ) => void = () => {}
+	onWorldPlayerMenu: ( x: number, y: number, uiX: number, uiY: number ) => void = () => {},
+	onPageHidden: ( hidden: boolean ) => void = () => {},
+	onSkipIntro: () => void = () => {}
 ): Platform {
 	const lifetime = new AbortController();
 	let lastUi: UiSemantics | null = null;
@@ -182,10 +186,17 @@ export function createPlatform(
 	}
 	onUi( { kind: "chat-blocks", value: localBlocks } );
 	const experimentalKey = EXPERIMENTAL_STORAGE_KEY;
+	// Local snapshot-enabled launchers expose Record on first visit. A
+	// pre-existing default false is not an explicit local opt-out.
+	const localReplay = import.meta.env.DEV && import.meta.env.VITE_LOCAL_REPLAY === "on";
+	const localRecorderKey = experimentalKey + ":local-recorder";
 	let experimental = experimentalOptions();
 	try {
 		const { options, raw: value } = storedExperimentalOptions( localStorage );
 		experimental = options;
+		if ( localReplay && localStorage.getItem( localRecorderKey ) !== "off" ) {
+			experimental = { ...experimental, replayRecorder: true };
+		}
 		// Preserve a prior explicit console opt-in until the unified preference is saved.
 		if (
 			(value === null ||
@@ -232,6 +243,32 @@ export function createPlatform(
 	addEventListener( "storage", ( event: StorageEvent ) => {
 		if ( event.key !== null && event.key !== uniqueNotifyKey ) return;
 		uniqueNotify = storedUniqueNotifyBook();
+	}, { signal: lifetime.signal } );
+	// Port-only, custom (SRO_SERVER_MISSIONS, owner F49): the characters
+	// that hid the Server Mission gauge, kept as the notify book is (one
+	// record per site, so per shard; a save re-reads before it writes).
+	const serverMissionGaugeKey = "sro:v1150:server-mission-gauge:1";
+	let serverMissionGauge: Readonly<Record<string, true>> = {};
+	/*
+	================
+	storedServerMissionGaugeBook
+
+	The book the store holds now; a corrupt record reads as the book we
+	already hold, so a bad write never shrinks it here.
+	================
+	*/
+	function storedServerMissionGaugeBook(): Readonly<Record<string, true>> {
+		try {
+			const stored = localStorage.getItem( serverMissionGaugeKey );
+			return stored === null ? {} : serverMissionGaugeBook( JSON.parse( stored ) );
+		} catch {
+			return serverMissionGauge;
+		}
+	}
+	serverMissionGauge = storedServerMissionGaugeBook();
+	addEventListener( "storage", ( event: StorageEvent ) => {
+		if ( event.key !== null && event.key !== serverMissionGaugeKey ) return;
+		serverMissionGauge = storedServerMissionGaugeBook();
 	}, { signal: lifetime.signal } );
 	// Port-only (chat-history.ts; default by owner decision 2026-11-26):
 	// the chat lines the browser keeps per character across a reload,
@@ -374,8 +411,8 @@ export function createPlatform(
 	================
 	*/
 	function uiPixelScale(): number {
-		if ( video.displaySize ) return 1;
 		const physical = readViewport();
+		if ( video.displaySize ) return 1;
 		return uiPixelScaleFor( physical.width, physical.height, surfacePixelRatio );
 	}
 	/*
@@ -519,10 +556,28 @@ export function createPlatform(
 	updateButton?.addEventListener( "click", () => location.reload(), {
 		signal: lifetime.signal
 	} );
+	onPageHidden( document.hidden );
 	document.addEventListener( "visibilitychange", () => {
+		onPageHidden( document.hidden );
 		if ( document.visibilityState === "visible" ) visibleAgain = true;
 	}, { signal: lifetime.signal } );
 	const loading = document.getElementById( "startup-loading" );
+	// A tap can precede the application bundle. The HTML control remembers
+	// that choice until the frontend owns its first frame.
+	const skip = loading?.querySelector<HTMLInputElement>( "#skip-intro" );
+	/*
+	================
+	skipIntro
+	================
+	*/
+	function skipIntro() {
+		if ( !skip?.checked ) return;
+		skip.disabled = true;
+		onSkipIntro();
+	}
+	if ( skip && experimental.skipTitleScene ) skip.checked = true;
+	skip?.addEventListener( "change", skipIntro, { signal: lifetime.signal } );
+	skipIntro();
 	const loadingLabel = loading?.querySelector( ".sro-boot-loading__label" );
 	const loadingDetail = loading?.querySelector( ".sro-boot-loading__detail" );
 	// The detail line's view of the downloads: the latest progress and when the
@@ -595,6 +650,7 @@ export function createPlatform(
 		experimental = experimentalOptions( value );
 		try {
 			localStorage.setItem( experimentalKey, JSON.stringify( experimental ) );
+			if ( localReplay ) localStorage.setItem( localRecorderKey, experimental.replayRecorder ? "on" : "off" );
 			localStorage.removeItem( FOURTH_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( PREVIOUS_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( SECOND_EXPERIMENTAL_STORAGE_KEY );
@@ -633,9 +689,10 @@ export function createPlatform(
 		displayScale
 	);
 	window.addEventListener( "pointermove", event => {
+		if ( event.target !== canvas ) return onWorldHover( null );
 		const r = canvas.getBoundingClientRect();
 		onWorldHover(
-			event.target === canvas && r.width > 0 && r.height > 0 ?
+			r.width > 0 && r.height > 0 ?
 				[ (event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height ] :
 				null
 		);
@@ -746,6 +803,9 @@ export function createPlatform(
 			if ( event.type === "pointerup" ) uiPointer = false;
 			return;
 		}
+		// Unpressed moves belong to hover. A press establishes the camera's
+		// drag origin and an up must still reach it to end the gesture.
+		if ( event.type === "pointermove" && !event.buttons ) return;
 		const [x, y] = uiPoint( event );
 		onInput( {
 			kind: "pointer",
@@ -938,6 +998,9 @@ export function createPlatform(
 	}
 	return {
 		displayScale,
+		quickbar: createQuickbarPlatform( lifetime.signal, message => {
+			status.value = message;
+		} ),
 		saveExperimentalOptions,
 		/*
 		================
@@ -967,6 +1030,23 @@ export function createPlatform(
 				localStorage.setItem( uniqueNotifyKey, JSON.stringify( uniqueNotify ) );
 			} catch ( error ) {
 				status.value = "Unique notify list could not be saved: " + String( error );
+			}
+		},
+		serverMissionGaugeBook: () => serverMissionGauge,
+		/*
+		================
+		saveServerMissionGauge
+
+		One character's hide or restore joins the book and persists.
+		================
+		*/
+		saveServerMissionGauge( character: string, hidden: boolean ) {
+			if ( !character ) return;
+			serverMissionGauge = serverMissionGaugeSavedBook( storedServerMissionGaugeBook(), character, hidden );
+			try {
+				localStorage.setItem( serverMissionGaugeKey, JSON.stringify( serverMissionGauge ) );
+			} catch ( error ) {
+				status.value = "Server Mission gauge choice could not be saved: " + String( error );
 			}
 		},
 		/*
@@ -1211,6 +1291,8 @@ export function createPlatform(
 			featuresMenu.present( state.featureMenu );
 			attendanceNoticeBox.present( state.attendanceNotice );
 			if ( fpsChip ) {
+				const visibility = state.hudToolsHidden ? "hidden" : "";
+				if ( fpsChip.style.visibility !== visibility ) fpsChip.style.visibility = visibility;
 				const scale = displayScale(),
 					right = state.hudCorner ? Math.max( 4, canvasSize().width - state.hudCorner[0] * scale + 6 ) : 8,
 					top = state.hudCorner ?
@@ -1231,6 +1313,7 @@ export function createPlatform(
 					error = String( !!state.loadingError ),
 					hidden = String( !(state.loading || state.loadingVisible) );
 				const native = String( !state.loading && !!state.loadingVisible );
+				if ( skip?.isConnected && (native === "true" || active === "false") ) skip.parentElement?.remove();
 				if ( loading.dataset.native !== native ) loading.dataset.native = native;
 				if ( loading.dataset.active !== active ) loading.dataset.active = active;
 				if ( loading.dataset.error !== error ) loading.dataset.error = error;
@@ -1260,7 +1343,10 @@ export function createPlatform(
 		*/
 		presentLoading( state ) {
 			const progress = state.progress, now = performance.now();
-			if ( progress && progress.filesActive > 0 && !(assetProgress && assetProgress.filesActive > 0) ) {
+			if (
+				progress && progress.filesActive > 0 &&
+				(!assetProgress?.filesActive || progress.filesReady !== assetProgress.filesReady)
+			) {
 				bytesGrewAt = now;
 			}
 			if ( progress && (progress.bytesRead ?? progress.bytesReceived) !== bytesSeen ) {

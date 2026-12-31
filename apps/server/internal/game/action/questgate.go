@@ -49,6 +49,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -66,18 +67,14 @@ const (
 	// questGateRecallPoint is row kind 0: the last recall point.
 	questGateRecallPoint uint8 = 0
 
-	// The reference quest handlers place the gate 20 to 100 from the
-	// fallen boss on each horizontal axis, facing a random direction.
-	questGateOffsetMin  = 20.0
-	questGateOffsetSpan = 80.0
-
 	// errCodeGateMoveFailed is the low byte the reference case 3 answers
 	// when the resolved point cannot be entered (its move failure).
 	errCodeGateMoveFailed uint8 = 0x03
 	// errCodeGateNoRight is the low byte of the gate access rule's refusal
 	// (0x1C2F): the native gate click runs its rule before anything else
 	// and answers a character other than the gate's owner with it
-	// (Forgotten World gate access finding, claim 3).
+	// (Forgotten World gate access finding, claim 3). A sanctum's enter
+	// gate answers the other union with it.
 	errCodeGateNoRight uint8 = 0x2f
 )
 
@@ -156,6 +153,9 @@ type questGate struct {
 	// label names a persistent-world gate's move in the store and the
 	// log (travelFixedGate).
 	label string
+	// union is the temple entrance state whose guild alone may use the gate
+	// (pharaohtemple.Entrance*, temple_sanctum.go); zero asks nothing.
+	union uint8
 	// Port choice: entry gate lives until this layer closes.
 	// Native: only ownerID sees or enters it (gate access finding); the port
 	// sends the gate to its owner where v1.188 broadcasts and the client
@@ -187,7 +187,8 @@ type questGateBook struct {
 SpawnQuestExitGate
 
 Raises the exit gate in a world beside the point a boss fell: 20 to 100
-along each horizontal axis, a random heading, the height of the fall.
+along each horizontal axis where the fall can be walked from (gateSpot), a
+random heading.
 False when the data lacks the gate or the gid band is full.
 ================
 */
@@ -225,19 +226,16 @@ func (rt *Runtime) spawnOffsetGate(gate questGate) (uint32, bool) {
 		return 0, false
 	}
 	book := &rt.questGates
-	book.mu.Lock()
-	defer book.mu.Unlock()
 	roll := book.roll
 	if roll == nil {
 		roll = rand.Float64
 	}
-	if len(book.byGID) >= questGateGIDSpan {
-		return 0, false
-	}
-	gate.spawn.X += roll()*questGateOffsetSpan + questGateOffsetMin
-	gate.spawn.Z += roll()*questGateOffsetSpan + questGateOffsetMin
+	// The walk test asks the world, so it runs before the book is locked.
+	gate.spawn = rt.gateSpot(gate.owner, gate.spawn, roll)
 	gate.spawn.Angle = uint16(roll() * 65536)
 	gate.rows = []uint8{questGateRecallPoint}
+	book.mu.Lock()
+	defer book.mu.Unlock()
 	return book.add(gate)
 }
 
@@ -458,7 +456,8 @@ handleQuestGate
 shared prologue (a teleport already under way 0x1C14, the hit range, the
 teleport service), then case 3 (the quest operation bit 0x1C17, a
 summoned transport 0x1C10, the gate's own requirement - the quest gates
-carry none - the choice in range, else 2), then the move to the resolved
+carry none, a sanctum's enter gate the union that won its opening, 0x1C2F
+- the choice in range, else 2), then the move to the resolved
 point, leaving the instance like the layer's own return does.
 
 A gate that names an owner runs its access rule before the port's own
@@ -501,6 +500,9 @@ func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid
 	}
 	if rt.hasSummonedTransportCOS(c) {
 		return portalFailure(errCodeGuideTransport)
+	}
+	if gate.union != 0 && !pharaohtemple.EntranceAdmits(gate.union, c.Job.Type) {
+		return portalFailure(errCodeGateNoRight)
 	}
 	if int(choice) >= len(gate.rows) {
 		return portalFailure(2)

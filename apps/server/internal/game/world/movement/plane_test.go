@@ -231,8 +231,17 @@ func TestGlobalRouteDelegatesByPlane(t *testing.T) {
 	planes := NewPlanes(rt, v)
 	from := monster.Pose{RegionID: planeOutdoorRegion, X: 623, Y: 3.04, Z: 1271}
 	goal := monster.Pose{RegionID: planeOutdoorRegion, X: 680, Y: 3.04, Z: 1271}
+	// The homing search runs in slices, bounded in probes and in wall clock:
+	// settle each route before comparing the two answers.
 	route := planes.For(planeOutdoorRegion).GlobalRoute(from, simulation.NavOwner{}, goal)
-	if want := v.PlanMonsterGlobalRoute(from, goal); !reflect.DeepEqual(route, want) {
+	for route != nil && route.Status() == monster.NavigationSearchPending {
+		route = planes.For(planeOutdoorRegion).GlobalRoute(from, simulation.NavOwner{}, goal)
+	}
+	want := v.PlanMonsterGlobalRoute(from, goal)
+	for want != nil && want.Status() == monster.NavigationSearchPending {
+		want = v.PlanMonsterGlobalRoute(from, goal)
+	}
+	if !reflect.DeepEqual(route, want) {
 		t.Fatalf("outdoor GlobalRoute differs from the wrapped search: %+v vs %+v", route, want)
 	}
 	if route == nil {

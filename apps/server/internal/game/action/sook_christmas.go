@@ -14,6 +14,10 @@ lines answer (textevent QEV_CH_EVENT_KISAENG_061220_A..E); the exchange
 itself is the shared one (seasonal_exchange.go), so its refusals answer
 first and remove nothing, and removal and grant commit as one step.
 
+The Gacha Card among the gifts stops after three a day per account
+(earn_daily_caps.go); from then on the boxes roll the other gifts at
+their own weights.
+
 The box is Halloween's token too. Its entry cleanup (halloween.go
 RemoveExpiredEventItems) keeps the boxes while either event runs and
 takes them once both are over.
@@ -50,6 +54,11 @@ const (
 	// The top banners, as Halloween's. Port-only, not native.
 	sookChristmasGiftsDoneBanner = "Exchanged your Jewel Boxes: %d gift(s) received."
 	sookChristmasGiftsLeftBanner = "%d gift(s) received. Your bag is full, %d Jewel Box(es) left."
+	sookChristmasCardsDoneBanner = "Your account has its %d Gacha Cards for today. Boxes give other gifts until 04:00 UTC."
+	sookChristmasCardsKeptBanner = "Card limit (%d) reached until 04:00 UTC. %d Jewel Box(es) kept. Exchange again for other gifts."
+	sookChristmasCardsOnlyBanner = "Your account has its %d Gacha Cards for today. Keep your boxes until 04:00 UTC."
+	sookChristmasSplitBanner     = "Gacha Cards since 04:00 UTC: %d before, %d now (limit %d). Boxes still give other gifts."
+	sookChristmasSplitKeptBanner = "Gacha Cards since 04:00 UTC: %d before, %d now (limit %d). %d box(es) kept: click for other gifts."
 )
 
 // sookChristmasChanceScale is the drop roll's domain (0..32767, as every
@@ -70,7 +79,11 @@ func (rt *Runtime) sookChristmasExchange() *seasonalExchange {
 			prompt: sookChristmasTalkPrompt, option: sookChristmasTalkOption, granted: sookChristmasTalkGranted,
 			bagFull: sookChristmasTalkBagFull, noToken: sookChristmasTalkNoBox,
 		},
-		banners: exchangeBanners{giftDone: sookChristmasGiftsDoneBanner, giftLeft: sookChristmasGiftsLeftBanner},
+		banners: exchangeBanners{giftDone: sookChristmasGiftsDoneBanner, giftLeft: sookChristmasGiftsLeftBanner,
+			cardsDone: sookChristmasCardsDoneBanner, cardsKept: sookChristmasCardsKeptBanner,
+			cardsOnly: sookChristmasCardsOnlyBanner, cardsSplit: sookChristmasSplitBanner,
+			cardsSplitKept: sookChristmasSplitKeptBanner},
+		cardLimit: jewelBoxCardsDailyLimit,
 	}
 }
 
@@ -91,8 +104,9 @@ func (rt *Runtime) SoOkChristmasTalkOptions(npcCodename string, character *enter
 Runtime.ExchangeSoOkChristmasBoxes
 
 Every box in the bag buys a rolled gift at once, as the other seasonal
-exchanges do (the owner's whole-bag click); the gifts that do not fit
-leave their boxes in the bag.
+exchanges do (the owner's whole-bag click). The gifts that do not fit
+leave their boxes in the bag, and so does the account's last Gacha Card
+of the day: a second click spends those on the other gifts.
 ================
 */
 func (rt *Runtime) ExchangeSoOkChristmasBoxes(character *enterworld.Character, npcCodename string) ([]wire.Frame, error) {

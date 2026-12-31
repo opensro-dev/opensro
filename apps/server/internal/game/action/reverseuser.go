@@ -4,7 +4,8 @@
 reverseuser.go - the reverse return scroll's two later destinations: move
 to a party member, and the user-registered location
 
-Later-native (v1.696 client, #3903). The v1.696 client (sro_client.exe,
+Later-native (v1.696 client, #3903). SRO_REVERSE_RETURN_PARTY controls
+only the party destination. The v1.696 client (sro_client.exe,
 SHA-256 8af7afc2a7c8c940133d0755b75a4b511cf95978536f97c57c2c348fdb95277a)
 adds two rows to the reverse return scroll's choice box beside the last
 recall and last death points (textuisystem ids 4200..4221): move to a
@@ -38,8 +39,12 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+// EnvReverseReturnParty gates only the later-native v1.696 party move.
+const EnvReverseReturnParty = "SRO_REVERSE_RETURN_PARTY"
 
 const (
 	// OpReverseUserPoint is the port-only S->C saved location (above):
@@ -61,6 +66,15 @@ const (
 
 /*
 ================
+ReverseReturnPartyFromEnv
+================
+*/
+func ReverseReturnPartyFromEnv() bool {
+	return reverseOptionFromEnv(EnvReverseReturnParty)
+}
+
+/*
+================
 ReverseUserPointFrame
 
 The owner's saved location as one port-only frame (OpReverseUserPoint).
@@ -72,7 +86,7 @@ func ReverseUserPointFrame(c *enterworld.Character) wire.Frame {
 	if c != nil {
 		point = c.ReverseUserPoint
 	}
-	if point == nil || point.RegionID == nil || *point.RegionID == 0 {
+	if pointMissing(point) {
 		return wire.Frame{Opcode: OpReverseUserPoint, Payload: writer.U8(0).Payload()}
 	}
 	writer.U8(1).U16(uint16(*point.RegionID))
@@ -98,10 +112,52 @@ arrive at entry.
 ================
 */
 func (rt *Runtime) reverseUserPointEntryFrames(c *enterworld.Character) []enterworld.Packet {
-	if c == nil || c.ReverseUserPoint == nil {
+	if c == nil || pointMissing(c.ReverseUserPoint) {
 		return nil
 	}
 	return []enterworld.Packet{enterworld.NewPacket(OpReverseUserPoint, ReverseUserPointFrame(c).Payload)}
+}
+
+/*
+================
+recordedPoint
+
+The point a recall or death records (the native recall and death position
+saves): the position and the PC's world, or nothing when that world is not
+a type-0 world (the RefGameWorld byte +0x20 test), in which case the
+previous point stands. A temple sanctum is such a world natively
+(temple_sanctum_place.go).
+================
+*/
+func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.WorldPoint, bool) {
+	definition, ok := enterworld.PermanentWorld(c)
+	if !ok {
+		return nil, false
+	}
+	if _, inside := pharaohtemple.SanctumAt(spawn.RegionID); inside {
+		return nil, false
+	}
+	point := &domain.WorldPoint{WorldSpawn: *worldSpawnFromMission(spawn)}
+	if uint32(instance.Pack(definition.ID, 1)) != domain.DefaultWorldInstance {
+		point.World = uint16(definition.ID)
+	}
+	return point, true
+}
+
+/*
+================
+pointMissing
+
+Whether a saved point names no place to return to: none was saved, or an
+older build saved it inside a temple sanctum, where none is recorded.
+================
+*/
+func pointMissing(point *domain.WorldPoint) bool {
+	if point == nil || point.RegionID == nil || *point.RegionID == 0 {
+		return true
+	}
+	_, inside := pharaohtemple.SanctumAt(uint16(*point.RegionID))
+	return inside
 }
 
 /*
@@ -114,7 +170,7 @@ entered on layer 1. Absent means the field.
 ================
 */
 func recordedTravelPoint(point *domain.WorldPoint, refusal uint8) (travelPoint, uint8) {
-	if point == nil || point.RegionID == nil || *point.RegionID == 0 {
+	if pointMissing(point) {
 		return travelPoint{}, refusal
 	}
 	world := instance.ID(domain.DefaultWorldInstance)
@@ -201,13 +257,18 @@ The standing point of the party member a party move (choice 4) names,
 or the native refusal on its port byte: the member is not in the
 player's party or not online (id 4204, "left the party"), or stands in
 a world no scroll may enter - an instanced world, not the type-0 field,
-or a fortress world (id 4205, "a location you cannot move to"). The
+a temple sanctum, or a fortress world (id 4205, "a location you cannot move to"). The
 fortress refusal is an inference like enrollReverseUserPoint's: v1.188
 has no party mode to read, and a move onto a member inside a fortress
 is the same game-breaking entry.
 ================
 */
 func (rt *Runtime) reversePartyDestination(division string, c *enterworld.Character, member uint32) (travelPoint, uint8) {
+	// A stale client may still offer the row. Refuse before looking up
+	// any party or location, spending a scroll or starting the cast.
+	if !rt.ReverseReturnParty {
+		return travelPoint{}, errCodeReversePartyUnreachable
+	}
 	self := enterworld.ObjectIDForCharacter(c)
 	party := rt.rewardPartyOf(division, self)
 	if party == nil || member == self {
@@ -226,7 +287,7 @@ func (rt *Runtime) reversePartyDestination(division string, c *enterworld.Charac
 	if other == nil {
 		return travelPoint{}, errCodeReversePartyLeft
 	}
-	if here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(other)).Definition()); !ok || here.NativeType != 0 || here.Siege() {
+	if here, ok := enterworld.PermanentWorld(other); !ok || here.Siege() || rt.inSanctum(division, other) {
 		return travelPoint{}, errCodeReversePartyUnreachable
 	}
 	return rt.standingPoint(division, other), 0

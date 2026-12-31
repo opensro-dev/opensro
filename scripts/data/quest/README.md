@@ -32,7 +32,10 @@ the Go exporter or a research checkout.
   objective line (`SN_CON_*`) with the count it asks for, and each quest's
   advertised reward paragraph (`SN_PAYCON_*`).
 - `sql-rewards-source.json`: the newer server's `refqusetreward` and
-  `refquestrewarditems` rows for the same quests.
+  `refquestrewarditems` rows for the same quests (a row's `ap` and `apType`
+  carry `_RefQuestReward.AP` and column 15 APType; `apType` is empty for the
+  `xxx` sentinel and names `TEMPLE_ANUBIS`/`TEMPLE_HAROERIS` on the 30 temple
+  reward rows).
 
 The HLIL and methods dumps the class snapshot is imported from are kept
 outside the product, in `research/investigations/quest/compiled-dumps/`,
@@ -131,6 +134,10 @@ plus each quest's reward rows, read from the v1.188 `SR_GameRefData` by the
 same reader as `sql-rewards-source.json`. The rows are the v1.188 shard's, not
 ISRO-R's: the two shards' Forgotten World reward weapons differ. Every input
 is pinned by its sha256.
+
+The client build reads the same rows (`buildQuestDataAsset.mjs`): a quest whose
+player picks the reward ships its choices from here or from
+`sql-rewards-source.json`, and the server refuses a claim without a pick.
 
 `generate_forgotten_world_quests.py` compiles the snapshot into
 `apps/server/internal/game/quest/.generated/forgotten_world_quests.json`.

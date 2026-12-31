@@ -119,11 +119,18 @@ test("the Escape menu is the native four rows plus Experimental", () => {
 	);
 	layout.GDR_SYSTEM_FRAME = { id: 0, text: "GDR_SYSTEM_FRAME", size: [ 214, 212 ], rect: [ 0, 0, 214, 212 ] };
 	layout.GDR_SYSTEM_BGTILE = { id: 0, text: "GDR_SYSTEM_BGTILE", size: [ 214, 146 ], rect: [ 0, 0, 214, 146 ] };
-	const menu = systemMenu( layout, 0, 0 );
+	const menu = systemMenu( layout );
 	// Customer support (12) never stands.
-	assert.deepEqual( menu.buttons.map( button => button.id ), [ 10, 15, 11, 13, 14 ] );
-	assert.deepEqual( menu.buttons.map( button => button.rect[1] ), [ 58, 92, 126, 160, 194 ] );
-	assert.equal( menu.frame[3], SYSTEM_MENU_HEIGHT );
+	assert.deepEqual( menu.buttons.map( button => button.row ), [
+		"option",
+		"experimental",
+		"guide",
+		"restart",
+		"exit"
+	] );
+	assert.deepEqual( menu.buttons.map( button => button.node.id ), [ 10, 10, 11, 13, 14 ] );
+	assert.deepEqual( menu.buttons.map( button => button.node.rect[1] ), [ 58, 92, 126, 160, 194 ] );
+	assert.equal( menu.frame.rect[3], SYSTEM_MENU_HEIGHT );
 });
 
 test("the production Escape menu carries no port-only row", t => {
@@ -158,6 +165,7 @@ test("every port-only window lists in order, each opening its own window", () =>
 		uniqueStatus: true,
 		uniqueHistory: true,
 		dynamicRanking: true,
+		pvpKings: true,
 		jobHonor: true,
 		news: true,
 		collectionBook: true
@@ -169,6 +177,7 @@ test("every port-only window lists in order, each opening its own window", () =>
 		"toggle-window:Unique Status",
 		"toggle-window:Unique History",
 		"toggle-window:Dynamic Ranking",
+		"toggle-window:PvP Kings",
 		"toggle-window:Job Honor Rank",
 		"achievements-open",
 		"toggle-window:Changelog",
@@ -179,6 +188,12 @@ test("every port-only window lists in order, each opening its own window", () =>
 	assert.ok( all?.slice( 1 ).every( entry => !entry.due ) );
 	const later = featureMenuEntries( { ...NOTHING, collectionBook: true, laterBar: true, jobHonor: true } );
 	assert.deepEqual( later?.map( entry => entry.id ), [ "toggle-window:Job Honor Rank" ] );
+});
+
+test("a shard that crafts lists its recipes, which the v1.696 bar has a row for", () => {
+	const ids = more => featureMenuEntries( { ...NOTHING, crafting: true, ...more } )?.map( entry => entry.id );
+	assert.deepEqual( ids( {} ), [ "toggle-window:Craft recipes", "toggle-window:Title" ] );
+	assert.equal( ids( { laterBar: true } ), undefined );
 });
 
 test("the shard's SRO_MAIN_MENU set also lists the Event Calendar once", () => {

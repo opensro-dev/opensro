@@ -77,6 +77,18 @@ test("a riding mount spawns without an owner GID and is still cleaned", () => {
 	);
 });
 
+test("only an owned transport can be cleaned outside view after town revival", () => {
+	const { gameplay, sent } = owned( 2, 0x11c6 );
+	gameplay.command( { kind: "cos-clean", gid: 2 }, 1, undefined, LOCAL );
+	assert.throws( () => gameplay.command( { kind: "cos-clean", gid: 3 }, 2, undefined, LOCAL ), /clean/ );
+	assert.deepEqual( sent, [ { opcode: 0x7618, payload: Uint8Array.of( 2, 0, 0, 0 ) } ] );
+	for ( const [band, tid] of [ [ 1, 0x09c6 ], [ 4, 0x21c6 ], [ 6, 0x31c6 ] ] ) {
+		const other = owned( band, tid );
+		assert.throws( () => other.gameplay.command( { kind: "cos-clean", gid: 2 }, 1, undefined, LOCAL ), /clean/ );
+		assert.equal( other.sent.length, 0 );
+	}
+});
+
 test("pets cannot be cleaned", () => {
 	const { gameplay, sent, cos } = owned( 4, 0x21c6 );
 	assert.throws( () => gameplay.command( { kind: "cos-clean", gid: 2 }, 1, cos, LOCAL ), /clean/ );
@@ -130,4 +142,27 @@ test("guild soldiers can be dismissed after their representative disappears", ()
 	assert.deepEqual( sent, [ { opcode: 0x7458, payload: new Uint8Array( 0 ) } ] );
 	assert.throws( () => gameplay.command( { kind: "cos-clean", gid: 99 }, 2, undefined, LOCAL ), /owned COS/ );
 	assert.equal( sent.length, 1 );
+});
+
+test("the Attack action orders the ridden vehicle, never the rider", () => {
+	for ( const [band, tid] of [ [ 1, 0x09c6 ], [ 2, 0x11c6 ] ] ) {
+		const { gameplay, sent } = owned( band, tid );
+		const rider = { ...LOCAL, mountedOn: 2 };
+		const monster = { ...LOCAL, gid: 40, kind: "monster" };
+		gameplay.command( { kind: "attack", gid: 40 }, 1, monster, rider );
+		assert.deepEqual(
+			sent,
+			[ { opcode: 0x769e, payload: Uint8Array.of( 2, 0, 0, 0, 2, 40, 0, 0, 0 ) } ],
+			`band ${band}`
+		);
+		gameplay.command( { kind: "attack", gid: 41 }, 2, { ...monster, gid: 41, kind: "cos" }, rider );
+		assert.deepEqual( sent[1], { opcode: 0x769e, payload: Uint8Array.of( 2, 0, 0, 0, 2, 41, 0, 0, 0 ) } );
+	}
+});
+
+test("the Attack action on foot stays the character's own", () => {
+	const { gameplay, sent } = owned( 2, 0x11c6 );
+	gameplay.command( { kind: "attack", gid: 40 }, 1, { ...LOCAL, gid: 40, kind: "monster" }, LOCAL );
+	assert.equal( sent.length, 1 );
+	assert.equal( sent[0].opcode, 0x72cd );
 });

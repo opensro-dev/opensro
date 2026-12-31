@@ -2,6 +2,7 @@
 export const PET_DESIGN = {
 	"rules": {
 		"skillMaxLevel": 10,
+		"gearOnHitDamagePercent": 15,
 		"rank2Level": 5,
 		"rank3Level": 10,
 		"petLevelsPerSkillLevel": 4,
@@ -28,7 +29,13 @@ export const PET_DESIGN = {
 			"collar": 2,
 			"harness": 3,
 			"charm": 1
-		}
+		},
+		"tailwindBasePercent": 15,
+		"howlAttackCap": 300,
+		"howlCastCap": 10,
+		"resonanceCap": 10,
+		"bloodscentDamagePercent": 25,
+		"activeDamagePercent": 70
 	},
 	"pets": [
 		{
@@ -174,7 +181,7 @@ export const PET_DESIGN = {
 			"maxLevel": 10,
 			"unlockLevel": 20,
 			"rank2": "Doubles bleed damage per pulse. This is not two independently stacking bleeds.",
-			"rank3": "Bleeding targets below 30% HP are killed outright (not bosses).",
+			"rank3": "Bleeding targets below 10% HP are killed outright (not bosses).",
 			"animation": "attack1",
 			"status": "Implemented",
 			"icon": "skill\\china\\fire_gigongta_b.ddj"
@@ -240,12 +247,12 @@ export const PET_DESIGN = {
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 5,
-			"valuePerLevel": 0.7,
+			"value": 2.5,
+			"valuePerLevel": 0.3,
 			"valueUnit": "% HP",
 			"maxLevel": 10,
 			"unlockLevel": 1,
-			"rank2": "+5% threshold against bleeding targets.",
+			"rank2": "+1% threshold against bleeding targets.",
 			"rank3": "Planned, not active: An execution heals the wolf 10% and takes 3 s off the Burst row.",
 			"animation": "attack1",
 			"status": "Implemented",
@@ -1396,7 +1403,7 @@ export const PET_DESIGN = {
 			"theme": "Tailwind",
 			"option": 1,
 			"name": "Tailwind",
-			"effect": "Gain one travel stack every 5 seconds without dealing or taking damage, up to 10. Each stack grants +{v}% movement speed. Damage removes all stacks.",
+			"effect": "Movement speed +15% while active. Gain +{v}% every 3 seconds without monster damage, up to 10 stacks. Monster damage clears only the stacks.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
@@ -1421,7 +1428,7 @@ export const PET_DESIGN = {
 			"theme": "Tailwind",
 			"option": 2,
 			"name": "Tailwind",
-			"effect": "Gain one travel stack every 5 seconds without dealing or taking damage, up to 10. Each stack grants +{v}% movement speed. Damage removes all stacks.",
+			"effect": "Movement speed +15% while active. Gain +{v}% every 3 seconds without monster damage, up to 10 stacks. Monster damage clears only the stacks.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
@@ -1446,7 +1453,7 @@ export const PET_DESIGN = {
 			"theme": "Tailwind",
 			"option": 3,
 			"name": "Tailwind",
-			"effect": "Gain one travel stack every 5 seconds without dealing or taking damage, up to 10. Each stack grants +{v}% movement speed. Damage removes all stacks.",
+			"effect": "Movement speed +15% while active. Gain +{v}% every 3 seconds without monster damage, up to 10 stacks. Monster damage clears only the stacks.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
@@ -1626,7 +1633,7 @@ export const PET_DESIGN = {
 			"maxLevel": 10,
 			"unlockLevel": 20,
 			"rank2": "Doubles bleed damage per pulse. This is not two independently stacking bleeds.",
-			"rank3": "Bleeding targets below 30% HP are killed outright (not bosses).",
+			"rank3": "Bleeding targets below 10% HP are killed outright (not bosses).",
 			"animation": "attack1",
 			"status": "Implemented",
 			"icon": "skill\\china\\fire_gigongta_b.ddj"
@@ -1692,12 +1699,12 @@ export const PET_DESIGN = {
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 5,
-			"valuePerLevel": 0.7,
+			"value": 2.5,
+			"valuePerLevel": 0.3,
 			"valueUnit": "% HP",
 			"maxLevel": 10,
 			"unlockLevel": 1,
-			"rank2": "+5% threshold against bleeding targets.",
+			"rank2": "+1% threshold against bleeding targets.",
 			"rank3": "Planned, not active: An execution heals the wolf 10% and takes 3 s off the Burst row.",
 			"animation": "attack1",
 			"status": "Implemented",
@@ -1924,7 +1931,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 2,
 						"parryRatio": 0,
-						"maxHPPercent": 33.333333333333336
+						"maxHPPercent": 4
 					}
 				},
 				{
@@ -1939,7 +1946,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 3,
 						"hitRatio": 0,
 						"parryRatio": 2,
-						"maxHPPercent": 33.333333333333336
+						"maxHPPercent": 4
 					}
 				},
 				{
@@ -1954,7 +1961,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 1,
 						"hitRatio": 1,
 						"parryRatio": 1,
-						"maxHPPercent": 33.333333333333336
+						"maxHPPercent": 4
 					}
 				}
 			],
@@ -2001,7 +2008,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 4,
 						"parryRatio": 0,
-						"maxHPPercent": 66.66666666666667
+						"maxHPPercent": 8
 					}
 				},
 				{
@@ -2016,7 +2023,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 10,
 						"hitRatio": 0,
 						"parryRatio": 4,
-						"maxHPPercent": 66.66666666666667
+						"maxHPPercent": 8
 					}
 				},
 				{
@@ -2031,7 +2038,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 5,
 						"hitRatio": 2,
 						"parryRatio": 2,
-						"maxHPPercent": 66.66666666666667
+						"maxHPPercent": 8
 					}
 				}
 			],
@@ -2078,7 +2085,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 6,
 						"parryRatio": 0,
-						"maxHPPercent": 100.0
+						"maxHPPercent": 12
 					}
 				},
 				{
@@ -2093,7 +2100,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 18,
 						"hitRatio": 0,
 						"parryRatio": 6,
-						"maxHPPercent": 100.0
+						"maxHPPercent": 12
 					}
 				},
 				{
@@ -2108,7 +2115,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 9,
 						"hitRatio": 3,
 						"parryRatio": 3,
-						"maxHPPercent": 100.0
+						"maxHPPercent": 12
 					}
 				}
 			],
@@ -2155,7 +2162,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 8,
 						"parryRatio": 0,
-						"maxHPPercent": 133.33333333333334
+						"maxHPPercent": 16
 					}
 				},
 				{
@@ -2170,7 +2177,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 26,
 						"hitRatio": 0,
 						"parryRatio": 8,
-						"maxHPPercent": 133.33333333333334
+						"maxHPPercent": 16
 					}
 				},
 				{
@@ -2185,7 +2192,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 13,
 						"hitRatio": 4,
 						"parryRatio": 4,
-						"maxHPPercent": 133.33333333333334
+						"maxHPPercent": 16
 					}
 				}
 			],
@@ -2232,7 +2239,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 10,
 						"parryRatio": 0,
-						"maxHPPercent": 166.66666666666666
+						"maxHPPercent": 20
 					}
 				},
 				{
@@ -2247,7 +2254,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 34,
 						"hitRatio": 0,
 						"parryRatio": 10,
-						"maxHPPercent": 166.66666666666666
+						"maxHPPercent": 20
 					}
 				},
 				{
@@ -2262,7 +2269,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 17,
 						"hitRatio": 5,
 						"parryRatio": 5,
-						"maxHPPercent": 166.66666666666666
+						"maxHPPercent": 20
 					}
 				}
 			],
@@ -2309,7 +2316,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 12,
 						"parryRatio": 0,
-						"maxHPPercent": 200.0
+						"maxHPPercent": 24
 					}
 				},
 				{
@@ -2324,7 +2331,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 44,
 						"hitRatio": 0,
 						"parryRatio": 12,
-						"maxHPPercent": 200.0
+						"maxHPPercent": 24
 					}
 				},
 				{
@@ -2339,7 +2346,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 22,
 						"hitRatio": 6,
 						"parryRatio": 6,
-						"maxHPPercent": 200.0
+						"maxHPPercent": 24
 					}
 				}
 			],
@@ -2386,7 +2393,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 14,
 						"parryRatio": 0,
-						"maxHPPercent": 233.33333333333334
+						"maxHPPercent": 28
 					}
 				},
 				{
@@ -2401,7 +2408,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 54,
 						"hitRatio": 0,
 						"parryRatio": 14,
-						"maxHPPercent": 233.33333333333334
+						"maxHPPercent": 28
 					}
 				},
 				{
@@ -2416,7 +2423,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 27,
 						"hitRatio": 7,
 						"parryRatio": 7,
-						"maxHPPercent": 233.33333333333334
+						"maxHPPercent": 28
 					}
 				}
 			],
@@ -2463,7 +2470,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 16,
 						"parryRatio": 0,
-						"maxHPPercent": 266.6666666666667
+						"maxHPPercent": 32
 					}
 				},
 				{
@@ -2478,7 +2485,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 66,
 						"hitRatio": 0,
 						"parryRatio": 16,
-						"maxHPPercent": 266.6666666666667
+						"maxHPPercent": 32
 					}
 				},
 				{
@@ -2493,7 +2500,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 33,
 						"hitRatio": 8,
 						"parryRatio": 8,
-						"maxHPPercent": 266.6666666666667
+						"maxHPPercent": 32
 					}
 				}
 			],
@@ -2540,7 +2547,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 18,
 						"parryRatio": 0,
-						"maxHPPercent": 300.0
+						"maxHPPercent": 35
 					}
 				},
 				{
@@ -2555,7 +2562,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 78,
 						"hitRatio": 0,
 						"parryRatio": 18,
-						"maxHPPercent": 300.0
+						"maxHPPercent": 35
 					}
 				},
 				{
@@ -2570,7 +2577,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 39,
 						"hitRatio": 9,
 						"parryRatio": 9,
-						"maxHPPercent": 300.0
+						"maxHPPercent": 35
 					}
 				}
 			],
@@ -2617,7 +2624,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 20,
 						"parryRatio": 0,
-						"maxHPPercent": 333.333333333333
+						"maxHPPercent": 45
 					}
 				},
 				{
@@ -2632,7 +2639,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 90,
 						"hitRatio": 0,
 						"parryRatio": 20,
-						"maxHPPercent": 333.333333333333
+						"maxHPPercent": 45
 					}
 				},
 				{
@@ -2647,7 +2654,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 45,
 						"hitRatio": 10,
 						"parryRatio": 10,
-						"maxHPPercent": 333.333333333333
+						"maxHPPercent": 45
 					}
 				}
 			],
@@ -6006,8 +6013,8 @@ export const PET_DESIGN = {
 			"cooldown": 25,
 			"cooldownUnit": "s",
 			"cooldownPerLevel": 0,
-			"value": 10,
-			"valuePerLevel": 10,
+			"value": 6,
+			"valuePerLevel": 6,
 			"valueUnit": "% attack speed",
 			"maxLevel": 10,
 			"unlockLevel": 10,
@@ -6027,13 +6034,13 @@ export const PET_DESIGN = {
 			"theme": "Control",
 			"option": 2,
 			"name": "Hunting Howl II",
-			"effect": "Basic attack rate +{v}% for 8 s. Wolf and owner. Affected players also cast skills faster, up to +20%.",
+			"effect": "Basic attack rate +{v}% for 8 s. Wolf and owner. Affected players also cast skills faster, up to +10%.",
 			"trigger": "Timer",
 			"cooldown": 25,
 			"cooldownUnit": "s",
 			"cooldownPerLevel": 0,
-			"value": 120,
-			"valuePerLevel": 20,
+			"value": 72,
+			"valuePerLevel": 12,
 			"valueUnit": "% attack speed",
 			"maxLevel": 10,
 			"unlockLevel": 40,
@@ -6053,13 +6060,13 @@ export const PET_DESIGN = {
 			"theme": "Control",
 			"option": 3,
 			"name": "Hunting Howl III",
-			"effect": "Basic attack rate +{v}% for 8 s. Wolf, owner and party within 20 m. Affected players also cast skills faster, up to +20%.",
+			"effect": "Basic attack rate +{v}% for 8 s. Wolf, owner and party within 20 m. Affected players also cast skills faster, up to +10%.",
 			"trigger": "Timer",
 			"cooldown": 25,
 			"cooldownUnit": "s",
 			"cooldownPerLevel": 0,
-			"value": 500,
-			"valuePerLevel": 20,
+			"value": 300,
+			"valuePerLevel": 12,
 			"valueUnit": "% attack speed",
 			"maxLevel": 1,
 			"unlockLevel": 90,
@@ -6162,12 +6169,12 @@ export const PET_DESIGN = {
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 5.0,
-			"valuePerLevel": 0.7,
+			"value": 2.5,
+			"valuePerLevel": 0.3,
 			"valueUnit": "% HP",
 			"maxLevel": 10,
 			"unlockLevel": 10,
-			"rank2": "Bleeding targets: execution threshold +5 percentage points.",
+			"rank2": "Bleeding targets: execution threshold +1 percentage point.",
 			"rank3": "Inherited direct execution; no animations added.",
 			"animation": "attack1",
 			"status": "Implemented",
@@ -6183,17 +6190,17 @@ export const PET_DESIGN = {
 			"theme": "Killer instinct",
 			"option": 2,
 			"name": "Execute II",
-			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within20m.",
+			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within 20 m.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 12.0,
-			"valuePerLevel": 0.7,
+			"value": 6,
+			"valuePerLevel": 0.3,
 			"valueUnit": "% HP",
 			"maxLevel": 10,
 			"unlockLevel": 40,
-			"rank2": "Bleeding targets: execution threshold +5 percentage points.",
+			"rank2": "Bleeding targets: execution threshold +1 percentage point.",
 			"rank3": "Inherited direct execution; no animations added.",
 			"animation": "attack1",
 			"status": "Implemented",
@@ -6209,12 +6216,12 @@ export const PET_DESIGN = {
 			"theme": "Killer instinct",
 			"option": 3,
 			"name": "Execute III",
-			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within20m. Every seventh wolf or owner attack also executes eligible enemies within10m of that attacker; independent counters.",
+			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within 20 m. Every seventh wolf or owner attack also executes eligible enemies within 10 m of that attacker; independent counters.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 20,
+			"value": 10,
 			"valuePerLevel": 0,
 			"valueUnit": "% HP",
 			"maxLevel": 1,
@@ -7015,13 +7022,13 @@ export const PET_DESIGN = {
 			"theme": "Spell power",
 			"option": 1,
 			"name": "Arcane Resonance I",
-			"effect": "Penguin spells build up to 5 stacks of magical attack +{v}% each for 8 seconds.",
+			"effect": "Penguin spells build up to 5 stacks of magical attack +{v}% each (maximum +10%) for 8 seconds.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 2,
-			"valuePerLevel": 0.3333333333333333,
+			"value": 0.6,
+			"valuePerLevel": 0.1,
 			"valueUnit": "% magic attack per stack",
 			"maxLevel": 10,
 			"unlockLevel": 10,
@@ -7041,13 +7048,13 @@ export const PET_DESIGN = {
 			"theme": "Spell power",
 			"option": 2,
 			"name": "Arcane Resonance II",
-			"effect": "Penguin spells build up to 5 stacks of magical attack +{v}% each for 8 seconds. Owner magic hits build an independent stack pool.",
+			"effect": "Penguin spells build up to 5 stacks of magical attack +{v}% each (maximum +10%) for 8 seconds. Owner magic hits build an independent stack pool.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 3,
-			"valuePerLevel": 0.3333333333333333,
+			"value": 1,
+			"valuePerLevel": 0.1,
 			"valueUnit": "% magic attack per stack",
 			"maxLevel": 10,
 			"unlockLevel": 40,
@@ -7067,13 +7074,13 @@ export const PET_DESIGN = {
 			"theme": "Spell power",
 			"option": 3,
 			"name": "Arcane Resonance III",
-			"effect": "Penguin spells build up to 5 stacks of magical attack +{v}% each for 8 seconds. Owner magic hits build an independent stack pool. At 5 penguin stacks, the next active repeats once and consumes them. Echoes cannot trigger echoes or build charges.",
+			"effect": "Penguin spells build up to 5 stacks of magical attack +{v}% each (maximum +10%) for 8 seconds. Owner magic hits build an independent stack pool. At 5 penguin stacks, the next active repeats once and consumes them. Echoes cannot trigger echoes or build charges.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 7,
-			"valuePerLevel": 0.3333333333333333,
+			"value": 2,
+			"valuePerLevel": 0.1,
 			"valueUnit": "% magic attack per stack",
 			"maxLevel": 1,
 			"unlockLevel": 90,
@@ -7405,7 +7412,7 @@ export const PET_DESIGN = {
 			"theme": "Tailwind",
 			"option": 1,
 			"name": "Tailwind I",
-			"effect": "Gain one travel stack every 5 seconds, up to 10. Each stack grants +{v}% movement speed. Only taking damage removes stacks.",
+			"effect": "Movement speed +15% while active. Gain +{v}% every 3 seconds without monster damage, up to 10 stacks. Monster damage clears only the stacks.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
@@ -7431,7 +7438,7 @@ export const PET_DESIGN = {
 			"theme": "Tailwind",
 			"option": 2,
 			"name": "Tailwind II",
-			"effect": "Gain one travel stack every 5 seconds, up to 10. Each stack grants +{v}% movement speed. Only taking damage removes stacks.",
+			"effect": "Movement speed +15% while active. Gain +{v}% every 3 seconds without monster damage, up to 10 stacks. Monster damage clears only the stacks.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
@@ -7457,7 +7464,7 @@ export const PET_DESIGN = {
 			"theme": "Tailwind",
 			"option": 3,
 			"name": "Tailwind III",
-			"effect": "Gain one travel stack every 5 seconds, up to 10. Each stack grants +{v}% movement speed. Only taking damage removes stacks.",
+			"effect": "Movement speed +15% while active. Gain +{v}% every 3 seconds without monster damage, up to 10 stacks. Monster damage clears only the stacks.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
@@ -7566,8 +7573,8 @@ export const PET_DESIGN = {
 			"cooldown": 25,
 			"cooldownUnit": "s",
 			"cooldownPerLevel": 0,
-			"value": 10,
-			"valuePerLevel": 10,
+			"value": 6,
+			"valuePerLevel": 6,
 			"valueUnit": "% attack speed",
 			"maxLevel": 10,
 			"unlockLevel": 10,
@@ -7587,13 +7594,13 @@ export const PET_DESIGN = {
 			"theme": "Control",
 			"option": 2,
 			"name": "Hunting Howl II",
-			"effect": "Basic attack rate +{v}% for 8 s. Wolf and owner. Affected players also cast skills faster, up to +20%.",
+			"effect": "Basic attack rate +{v}% for 8 s. Wolf and owner. Affected players also cast skills faster, up to +10%.",
 			"trigger": "Timer",
 			"cooldown": 25,
 			"cooldownUnit": "s",
 			"cooldownPerLevel": 0,
-			"value": 120,
-			"valuePerLevel": 20,
+			"value": 72,
+			"valuePerLevel": 12,
 			"valueUnit": "% attack speed",
 			"maxLevel": 10,
 			"unlockLevel": 40,
@@ -7613,13 +7620,13 @@ export const PET_DESIGN = {
 			"theme": "Control",
 			"option": 3,
 			"name": "Hunting Howl III",
-			"effect": "Basic attack rate +{v}% for 8 s. Wolf, owner and party within 20 m. Affected players also cast skills faster, up to +20%.",
+			"effect": "Basic attack rate +{v}% for 8 s. Wolf, owner and party within 20 m. Affected players also cast skills faster, up to +10%.",
 			"trigger": "Timer",
 			"cooldown": 25,
 			"cooldownUnit": "s",
 			"cooldownPerLevel": 0,
-			"value": 500,
-			"valuePerLevel": 20,
+			"value": 300,
+			"valuePerLevel": 12,
 			"valueUnit": "% attack speed",
 			"maxLevel": 1,
 			"unlockLevel": 90,
@@ -7722,12 +7729,12 @@ export const PET_DESIGN = {
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 5.0,
-			"valuePerLevel": 0.7,
+			"value": 2.5,
+			"valuePerLevel": 0.3,
 			"valueUnit": "% HP",
 			"maxLevel": 10,
 			"unlockLevel": 10,
-			"rank2": "Bleeding targets: execution threshold +5 percentage points.",
+			"rank2": "Bleeding targets: execution threshold +1 percentage point.",
 			"rank3": "Inherited direct execution; no animations added.",
 			"animation": "attack1",
 			"status": "Implemented",
@@ -7743,17 +7750,17 @@ export const PET_DESIGN = {
 			"theme": "Killer instinct",
 			"option": 2,
 			"name": "Execute II",
-			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within20m.",
+			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within 20 m.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 12.0,
-			"valuePerLevel": 0.7,
+			"value": 6,
+			"valuePerLevel": 0.3,
 			"valueUnit": "% HP",
 			"maxLevel": 10,
 			"unlockLevel": 40,
-			"rank2": "Bleeding targets: execution threshold +5 percentage points.",
+			"rank2": "Bleeding targets: execution threshold +1 percentage point.",
 			"rank3": "Inherited direct execution; no animations added.",
 			"animation": "attack1",
 			"status": "Implemented",
@@ -7769,12 +7776,12 @@ export const PET_DESIGN = {
 			"theme": "Killer instinct",
 			"option": 3,
 			"name": "Execute III",
-			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within20m. Every seventh wolf or owner attack also executes eligible enemies within10m of that attacker; independent counters.",
+			"effect": "Damaging hits execute non-unique monsters below {v}% maximum HP. The owner also executes while the wolf is alive within 20 m. Every seventh wolf or owner attack also executes eligible enemies within 10 m of that attacker; independent counters.",
 			"trigger": "Passive",
 			"cooldown": null,
 			"cooldownUnit": "",
 			"cooldownPerLevel": null,
-			"value": 20,
+			"value": 10,
 			"valuePerLevel": 0,
 			"valueUnit": "% HP",
 			"maxLevel": 1,

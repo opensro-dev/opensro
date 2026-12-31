@@ -43,6 +43,7 @@ import (
 	"opensro.online/server/internal/game/social/chatfeed"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/platform/sealboard"
 	"opensro.online/server/internal/transport"
 )
@@ -57,7 +58,7 @@ const (
 // keep it out of the native name charset ([A-Za-z0-9_], store
 // nativeCharacterNameShapePattern), so no real character can share it
 // (owner, 2026-12-10: "(hidden)" over "a hunter").
-const HiddenName = "(hidden)"
+const HiddenName = domain.HiddenUniqueKiller
 
 // Cache periods (Cache-Control max-age) per endpoint family.
 const (
@@ -94,9 +95,17 @@ returns a private copy; none may block on the simulation tick.
 ================
 */
 type Sources struct {
-	// Characters returns detached copies of every live (not deleted)
-	// character of the shard's division.
+	MonthlyKills func(start, end int64) ([]domain.UniqueKill, error)
+	// Characters returns detached copies of every character of the shard's
+	// division, those waiting for their deletion included.
 	Characters func() []*domain.Character
+	// CharactersByID returns detached copies of the named characters
+	// alone, for an answer that needs a few. Unwired, those answers read
+	// the whole roster.
+	CharactersByID func(ids []int64) []*domain.Character
+	// DeletionWindow is how long a character waits for its deletion
+	// (store.DeletionWindow). Unwired, no instant is sent.
+	DeletionWindow func() time.Duration
 	// Kills returns the division's recorded unique kills with a sequence
 	// above afterSeq, oldest first; fewer than KillPage means caught up.
 	Kills func(afterSeq int64) ([]domain.UniqueKill, error)
@@ -126,6 +135,8 @@ type Sources struct {
 	Online func(characterID int64) bool
 	// Rules is the P9 list, built once at boot from the live flags.
 	Rules RulesResponse
+	// MissionRule follows the file accepted by the reloadable mission engine.
+	MissionRule func() Rule
 	// Shard labels world-firsts ("beta" on the beta server).
 	Shard string
 	// Now is the clock; nil reads the wall clock.
@@ -174,6 +185,7 @@ type Sources struct {
 	// ExpRequired is the level table's EXP to pass level (rankings).
 	ExpRequired func(level int64) (int64, bool)
 	// Schedule lists the events this server runs at now (P8).
+	Activity func() map[string]int
 	Schedule func(now time.Time) []ScheduledEvent
 	// Fortresses lists every fortress the shard serves with its owner
 	// and tax (P11, fortresses.go); nil serves an empty list.
@@ -196,6 +208,10 @@ type Sources struct {
 	// snapshot. Nil leaves the board unserved (404): SRO_JOB_HONOR off.
 	JobHonorCurrent  func() ([]jobhonor.Standing, error)
 	JobHonorPrevious func() ([]jobhonor.Standing, time.Time, error)
+	// PvpBoard reads the ranked duel's Elo ledger (platform/pvprating):
+	// one mode's rated characters, best first. Nil leaves the PvP Kings
+	// board unserved (404): SRO_PVP_QUEUE off.
+	PvpBoard func(mode int) []pvprating.Rating
 	// CensusPeople returns the player census's two public counts
 	// (people online now, unique people over 7 days); ok is false
 	// while the census cannot answer. Nil while the connection
@@ -311,6 +327,10 @@ func (s *Service) Handler() http.Handler {
 	// The job honor board likewise exists only while its ledger is wired.
 	if s.src.JobHonorCurrent != nil {
 		mux.HandleFunc("GET /public/v1/leaderboards/job-honor", s.cached(boardsMaxAge, s.jobHonorBoard))
+	}
+	// And the PvP Kings board while the duel's ledger is wired.
+	if s.src.PvpBoard != nil {
+		mux.HandleFunc("GET /public/v1/leaderboards/pvp", s.cached(boardsMaxAge, s.pvpBoard))
 	}
 	mux.HandleFunc("GET /public/v1/firsts", s.cached(boardsMaxAge, s.firsts))
 	mux.HandleFunc("GET /public/v1/characters", s.cached(charactersMaxAge, s.search))

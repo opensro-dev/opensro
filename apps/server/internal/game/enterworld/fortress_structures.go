@@ -25,11 +25,13 @@ places it. The defensive positions and headquarters sites stand from the
 start as their level-0 bases (the _00 records, no hit points): the v1.188
 shard registers each with HP 0 and its spawn pass tests no hit points. An
 upgrade or a camp manual replaces the base (action/fortress_upgrade.go,
-action/siege_manual.go). A zone objectstring does not place spawns
-nothing, as natively (INFERENCE: the server holds no "_R0" string, so it
-places a zone by its exact objectstring name), and Jangan's DEFENSIVE_01..06 are placed only as retired *_R0 rows (object
-id 0xffffffff, a name no zone carries) and DEFENSIVE_17 not at all, so the
-v1.188 spawn pass drops those rows on its position check. A nest whose
+action/siege_manual.go). Jangan's six wall sites, DEFENSIVE_01..06, are
+named by the wall meshes' own event cells: objectstring lists them as *_R0
+rows without an object id. The v1.188 server registers the name without its
+suffix and takes the site's place from the cells' centre, which is
+where the row stands, so the sites hold their bases like the others. A zone
+objectstring does not place at all (DEFENSIVE_17) spawns nothing: the spawn
+pass drops it on its position check. A nest whose
 default is a camp rather than a base (no shipped data) still starts
 vacant. Each structure is one ordinary
 population nest of its fortress world: one instance, no respawn, never
@@ -50,6 +52,7 @@ import (
 
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -73,6 +76,15 @@ const (
 	// bearing is the yaw less a quarter turn, as the server's own facing
 	// codec writes it (simulation.HeadingFromMovement).
 	structureYawToHeading = -math.Pi / 2
+	// dungeonObjectStringYawLag is what a dungeon region's objectstring yaw
+	// lacks to match the map editor's yaw (#6108). Every Flame Mountain gate
+	// (region 0x8012, 20 of 20) names its doorway cells with the editor's
+	// yaw ("pos_structure_god_big_gate_flame_1_r90"; plus its room block's
+	// yaw) and its objectstring row is a quarter turn less; the room's
+	// static flame_lroom_door doors agree with the editor. Field rows
+	// (Jangan's gates, the Wreck gates' "_r30" = 30) carry the editor's yaw
+	// as is. INFERENCE: the native server's dungeon yaw step was not traced.
+	dungeonObjectStringYawLag = math.Pi / 2
 	// headingWordsPerTurn is the full circle of Tab_RefNest.wInitialDir
 	// (monster.InitialDirRadians divides by it).
 	headingWordsPerTurn = 65535
@@ -94,6 +106,21 @@ type structureZone struct {
 	// Yaw is the objectstring yaw in radians, the native server's spawn
 	// angle for the structure.
 	Yaw float64 `json:"yaw"`
+}
+
+/*
+================
+zoneEditorYaw
+
+The yaw the map editor placed the zone's structure at: the objectstring
+yaw, plus the quarter turn a dungeon region's row lacks.
+================
+*/
+func zoneEditorYaw(zone structureZone) float64 {
+	if simulation.PlaneKindOf(zone.RegionID) == simulation.PlaneCave {
+		return zone.Yaw + dungeonObjectStringYawLag
+	}
+	return zone.Yaw
 }
 
 /*
@@ -135,6 +162,29 @@ func switchedOffFortressWorlds() map[string]bool {
 
 /*
 ================
+placedStructureZones
+
+The placed zones by codename. A "_R<degrees>" row is a zone the mesh cells
+name themselves, so it stands under the name without the suffix, unless a
+row carries that name already.
+================
+*/
+func placedStructureZones(zones []structureZone) map[string]structureZone {
+	placed := make(map[string]structureZone, len(zones))
+	for _, zone := range zones {
+		placed[zone.Name] = zone
+	}
+	for _, zone := range zones {
+		name, named := simulation.NamedEventZone(strings.ToLower(zone.Name))
+		if _, taken := placed[name]; named && !taken {
+			placed[name] = zone
+		}
+	}
+	return placed
+}
+
+/*
+================
 appendFortressStructures
 
 Adds each fortress world's starting structures to the population template.
@@ -157,10 +207,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 	if err := json.Unmarshal(data, &file); err != nil || file.Format != "sro-server-structure-zones" {
 		return monster.Template{}, fmt.Errorf("fortress structures: %s is not a structure-zone projection", zonesPath)
 	}
-	placed := make(map[string]structureZone, len(file.Zones))
-	for _, zone := range file.Zones {
-		placed[zone.Name] = zone
-	}
+	placed := placedStructureZones(file.Zones)
 	refs := make(map[string]monster.MonsterRef)
 	for _, ref := range template.Refs {
 		if ref.Structure {
@@ -215,7 +262,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 			return monster.NestRow{
 				WorldCode:     worldCode,
 				SpawnPoint:    monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: zone.RegionID, X: zone.X, Y: zone.Y, Z: zone.Z},
-				InitialDir:    structureInitialDir(zone.Yaw),
+				InitialDir:    structureInitialDir(zoneEditorYaw(zone)),
 				PolicyPinned:  true,
 				MaxCount:      1,
 				EventStructID: uint32(id),

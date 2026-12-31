@@ -71,15 +71,17 @@ export type UiEventPorts = {
 	rendererExperimental( value: ExperimentalVideo ): void;
 	hdTextures( enabled: boolean ): void;
 	zoomRail( capped: boolean ): void;
-	dungeonFootsteps( enabled: boolean ): void;
 	wholeGameInstall( enabled: boolean ): void;
 	replayRecorder( enabled: boolean ): void;
 	otherPlayerEffects( value: ExperimentalOptions["otherPlayerEffects"] ): void;
+	enragedAura( enabled: boolean ): void;
 	audioOptions( value: AudioOptions ): void;
 	gameOptions( value: GameOptions ): void;
 	session( command: SessionCommand ): void;
 	retryWorld(): void;
 	flowerArmed(): boolean;
+	// A spectator's flight key, kept from the interface's shortcuts.
+	spectatorFlies( code: string ): boolean;
 	uiClick(): void;
 	reveal(): void;
 	create(): void;
@@ -126,12 +128,11 @@ export function createUiEvents( ports: UiEventPorts ) {
 		ports.rendererExperimental( experimentalVideo( value ) );
 		ports.hdTextures( value.hdTextures );
 		ports.zoomRail( !value.unlimitedZoom );
-		// Port-only, not native (#5802): off keeps DIRT on dungeon floors.
-		ports.dungeonFootsteps( value.dungeonFootsteps );
 		ports.wholeGameInstall( value.wholeGameInstall );
 		// Port-only, custom (#6049): the developer replay recorder.
 		ports.replayRecorder( value.replayRecorder );
 		ports.otherPlayerEffects( value.otherPlayerEffects );
+		ports.enragedAura( value.enragedBerserkAura );
 		ports.session( { kind: "experimental-gameplay", value: experimentalGameplay( value ) } );
 	}
 
@@ -288,6 +289,7 @@ export function createUiEvents( ports: UiEventPorts ) {
 			preferences( event );
 			if ( event.kind === "activate" && activate( event.id ) ) return;
 			if ( event.kind === "key" && event.code === "Escape" && escape() ) return;
+			if ( event.kind === "key" && ports.spectatorFlies( event.code ) ) return;
 			if ( event.kind === "hover" && event.id?.startsWith( CREATE_PREFIX ) ) {
 				ports.creationAction( "create:explain", event.id.split( ":" )[1] );
 			}

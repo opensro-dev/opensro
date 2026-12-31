@@ -13,6 +13,7 @@ import type { TooltipRow } from "./tooltip-rows";
 import { textLines } from "./text-lines";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import type { WornPage } from "./inventory-layout";
 
 // The border's outset around the text, and the gap the bubble keeps from
 // the viewport's sides when it must be pushed back inside.
@@ -23,6 +24,13 @@ const BUBBLE_SINGLE_PITCH = 14;
 // The side box starts this far below the main box's top, as in the later client;
 // with the border drawn inside tooltipBubble (BUBBLE_BORDER) its text sits 12 pixels down.
 const SIDE_BUBBLE_DROP = 4;
+// The page button's help names the page it opens; the job page's words are the
+// later client's (v1.696).
+const WORN_PAGE_HELP = {
+	equipment: "UIIT_STT_AVATAR_VIEW_EQUIPSLOT",
+	avatar: "UIIT_STT_AVATAR_VIEW_AVATARSLOT",
+	job: "UIIT_STT_CONFLICT_JOB_SLOT_VIEW"
+} as const;
 const BUBBLE_ROOT = "Media/interface/ifcommon/";
 
 /*
@@ -32,10 +40,8 @@ hudTooltipKey
 CIFWnd+0x210 bindings installed by 6AC4D0, 573530, 54A5A0 and 6B4800.
 ================
 */
-export function hudTooltipKey( id: string, avatarView = false, blockTab = 0 ): string | undefined {
-	if ( id === "equipment-view" ) {
-		return avatarView ? "UIIT_STT_AVATAR_VIEW_EQUIPSLOT" : "UIIT_STT_AVATAR_VIEW_AVATARSLOT";
-	}
+export function hudTooltipKey( id: string, opens: WornPage = "avatar", blockTab = 0 ): string | undefined {
+	if ( id === "equipment-view" ) return WORN_PAGE_HELP[opens];
 	if ( id === "blocking-help" ) {
 		return blockTab === 0 ? "UIIT_STT_CHATING_SHUT_SAVE_SERVER_HELP" : "UIIT_STT_CHATING_SHUT_SAVE_PC_HELP";
 	}

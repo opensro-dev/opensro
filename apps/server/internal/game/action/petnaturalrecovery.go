@@ -134,7 +134,7 @@ func (rt *Runtime) advancePetNaturalRecoverySession(key petOwnerKey, petState *p
 		if block != nil && block.Mask&abnormal.Zombie.Bit() != 0 {
 			return false
 		}
-		ref, valid := rt.cosReference(pet)
+		ref, valid := rt.cosReference(pet, c)
 		if !valid {
 			ref = nil
 		}

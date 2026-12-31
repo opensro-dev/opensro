@@ -24,6 +24,7 @@ import { createParticleQuery } from "./particle-query";
 import { createGpuAnimationResources } from "./animation";
 import { createParticlePresentation } from "./particles";
 import { createGpuTiming } from "./timing";
+import { createFrameQueue } from "./frame-queue";
 import { createGpuWork } from "@/engine/foundation/rendering/gpu-work";
 import { createGpuAllocations } from "@/engine/foundation/rendering/gpu-allocations";
 import { instrumentGpuAllocations } from "./gpu-allocation-meter";
@@ -36,7 +37,12 @@ import { createPipelines, sceneStageKey, type SceneSurface } from "./pipelines";
 import { createImages } from "./images";
 import { createGeometryResources } from "./geometry";
 import { ENVIRONMENT_STAGES_OFFSET, ENVIRONMENT_UNIFORM_BYTES, frameStages, packStages } from "./environment-block";
-import { isOutOfMemoryRefusal, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
+import {
+	isOutOfMemoryRefusal,
+	newDeviceCures,
+	NO_WEBGPU_ADAPTER,
+	WEBGPU_UNAVAILABLE
+} from "@/engine/foundation/rendering/device-recovery";
 import { DEVICE_START_STAGES, type DeviceStartStage } from "@/engine/foundation/rendering/device-start";
 import type { DeviceOwner, FrameCommands, SurfaceCommands } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { createRetirement } from "./retirement";
@@ -48,7 +54,7 @@ const DEFAULT_TEXTURE_DETAIL = 2;
 // stages vec4s and the sun shadow cascade matrix.
 const FULLSCREEN_VERTEX_COUNT = 6;
 const OPTIONAL_PIPELINE_ERROR =
-	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain|weather-thunder)\]/;
+	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|particle-graph(?:-ribbon)?|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain|weather-thunder)\]/;
 // The same refusal in Firefox's words: an invalid pipeline object whose
 // bind-group layout was asked for names itself by its label alone.
 const OPTIONAL_PIPELINE_LABEL = /RenderPipeline with '(weather-thunder)' label is invalid/;
@@ -60,12 +66,13 @@ optionalPipelineLabel
 The degraded owner's name when an uncaptured error names a pipeline the
 device can run without (the OPTIONAL_* patterns above), in either
 browser's phrasing; null when the error is the device's own. The flare
-family reports as its one visibility owner.
+family reports as its one visibility owner, the graph passes as one.
 ================
 */
 function optionalPipelineLabel( message: string ): string | null {
 	const label = OPTIONAL_PIPELINE_ERROR.exec( message )?.[2] ?? OPTIONAL_PIPELINE_LABEL.exec( message )?.[1];
 	if ( !label ) return null;
+	if ( label.startsWith( "particle-graph" ) ) return "particle-graph";
 	return label.startsWith( "flare-" ) ? "flare-visibility" : label;
 }
 // The compression formats a device may serve (texture-variants.ts): BC is
@@ -83,13 +90,19 @@ gpuFacts
 The facts of one adapter for bug reports (foundation/rendering/gpu-facts.ts).
 Vendor and architecture are kept only when they are short lowercase tokens.
 Diagnostics never fail a device: an adapter missing a field reports 0 or
-nothing for it.
+nothing for it. A software adapter is one the browser calls so, or one
+given to a request for it: a browser may name neither vendor nor
+architecture for either kind (2026-12-30, 13 reports "adapter=-/-").
 ================
 */
-function gpuFacts( adapter: GPUAdapter, device?: GPUDevice | null ): GpuFacts {
-	const info = (adapter as GPUAdapter & { info?: { vendor?: string; architecture?: string; }; }).info ??
+function gpuFacts( adapter: GPUAdapter, softwareAsked: boolean, device?: GPUDevice | null ): GpuFacts {
+	const info = (adapter as GPUAdapter & {
+		info?: { vendor?: string; architecture?: string; isFallbackAdapter?: boolean; };
+	}).info ??
 		(device as (GPUDevice & { adapterInfo?: { vendor?: string; architecture?: string; }; }) | null | undefined)
 			?.adapterInfo;
+	const software = softwareAsked ||
+		(info as { isFallbackAdapter?: boolean; } | undefined)?.isFallbackAdapter === true;
 	const token = ( value: string | undefined ) => value && isGpuToken( value ) ? value : undefined;
 	const vendor = token( info?.vendor ), architecture = token( info?.architecture );
 	const limits = adapter.limits as Partial<GPUSupportedLimits> | undefined;
@@ -101,7 +114,8 @@ function gpuFacts( adapter: GPUAdapter, device?: GPUDevice | null ): GpuFacts {
 			maxTextureDimension2D: limits?.maxTextureDimension2D ?? 0
 		},
 		...(vendor ? { vendor } : {}),
-		...(architecture ? { architecture } : {})
+		...(architecture ? { architecture } : {}),
+		...(software ? { software } : {})
 	};
 }
 
@@ -206,8 +220,8 @@ createDevice
 
 Initialize one device generation and grant checked capabilities after its pipelines are ready.
 `recovering` marks a replacement for a lost device: the adapter can be
-missing for a moment during a GPU reset, where on a first start it means
-this machine has no WebGPU. `fallbackAdapter` asks for the browser's
+missing for a moment during a GPU reset, where on a first start we try
+the browser's software adapter once before reporting WebGPU unavailable. `fallbackAdapter` asks for the browser's
 software adapter instead of a hardware one: the last resort when device
 creation itself keeps refusing (#4882). `releaseStacks` has each released
 draw record its stack for the stale-draw report (RuntimeDiagnostics
@@ -275,6 +289,8 @@ export function createDevice(
 	// Every owner below hands its released buffers and textures to this queue;
 	// beginFrame/endFrame bracket the span in which a frame may still name them.
 	const retirement = createRetirement();
+	const frameQueue = createFrameQueue();
+	let queueLimited = false;
 	let epoch = 1, recoverable = false;
 	let commands: FrameCommands | null = null, surface: SurfaceCommands | null = null;
 	const generation = epoch;
@@ -320,22 +336,29 @@ export function createDevice(
 	// Failures past that point are the device's own and stay permanent.
 	let retryable = true;
 	if ( !navigator.gpu ) {
-		fail( "WebGPU is unavailable" );
+		fail( WEBGPU_UNAVAILABLE );
 	} else {
-		// The software adapter only when this start is the last resort:
-		// a plain request must keep meeting the hardware adapter.
+		// Hardware first. A null result on first launch can still have a
+		// software adapter. A replacement keeps its existing retry policy.
 		const adapterRequest: GPURequestAdapterOptions | undefined = fallbackAdapter ?
 			{ forceFallbackAdapter: true } :
 			undefined;
-		navigator.gpu.requestAdapter( adapterRequest ).then( adapter => {
+		let softwareAsked = fallbackAdapter;
+		const requested = navigator.gpu.requestAdapter( adapterRequest );
+		const available = recovering || fallbackAdapter ? requested : requested.then( adapter => {
+			if ( adapter || generation !== epoch ) return adapter;
+			softwareAsked = true;
+			return navigator.gpu.requestAdapter( { forceFallbackAdapter: true } );
+		} );
+		available.then( adapter => {
 			if ( generation !== epoch ) {
 				return null;
 			}
 			if ( !adapter ) {
 				retryable = recovering;
-				throw new Error( "No WebGPU adapter" );
+				throw new Error( NO_WEBGPU_ADAPTER );
 			}
-			facts = gpuFacts( adapter );
+			facts = gpuFacts( adapter, softwareAsked );
 			startStage = "device";
 			return adapter.requestDevice( { requiredFeatures: deviceRequiredFeatures( adapter, timingEnabled ) } );
 		} ).then( created => {
@@ -702,7 +725,12 @@ export function createDevice(
 			} finally {
 				retirement.close();
 			}
+			if ( queueLimited && device && phase === "running" ) {
+				const { queue } = device;
+				frameQueue.submitted( () => queue.onSubmittedWorkDone() );
+			}
 		},
+		frameQueueFull: () => queueLimited && frameQueue.full(),
 		/*
 		================
 		bloom
@@ -841,6 +869,7 @@ export function createDevice(
 		================
 		*/
 		experimentalVideo( value ) {
+			queueLimited = value.lowerInputDelay;
 			finishEnabled = value.postProcessing;
 			bloomFloat = value.floatBloom;
 			packStages( stages, value );
@@ -1055,9 +1084,14 @@ export function createDevice(
 					(name === "skeletal-animation" && animation?.stats().failure !== null &&
 						animation?.stats().failure !== undefined) ||
 					(name === "particle-presentation" && particles?.failed() === true) ||
+					(name === "particle-graph" && particles?.graphsFailed() === true) ||
 					(name === "flare-visibility" && flares?.failed() === true)
 			);
-			return degraded.length ? { ...facts, degradedPipelines: degraded } : facts;
+			return {
+				...facts,
+				...(degraded.length ? { degradedPipelines: degraded } : {}),
+				...(particles ? { particleGraphs: particles.graphFacts() } : {})
+			};
 		},
 		/*
 		================

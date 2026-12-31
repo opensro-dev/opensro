@@ -11,7 +11,7 @@ receipt matches. A timed-out purchase requires resynchronization, never retry.
 import type { MallSilkHistoryState, MallSilkList, MallState } from "@/engine/contracts/item-mall";
 import { INVENTORY_TRANSACTION_TIMEOUT } from "@/engine/contracts/network";
 import { MALL_CATALOG_CONTROL, MALL_SILK_HISTORY_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
-import { mallProjection } from "@/engine/foundation/gameplay/item-mall-catalog";
+import { mallEarnedOnly, mallProjection } from "@/engine/foundation/gameplay/item-mall-catalog";
 import { mallPurchasePayload, type MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
@@ -20,6 +20,29 @@ const REQUEST_TIMEOUT_MS = 10000;
 
 // A wallet field is the server's uint32 (domain.MallBalance).
 const MAX_BALANCE = 0xffffffff;
+
+// Port-only, custom: an honor purchase over its good's daily cap (server
+// wire.ErrCodeHonorDailyLimit). The status line naming the cap prints in
+// the message log, which a full-screen mall covers, so the dialog says it.
+const REFUSAL_HONOR_DAILY_LIMIT = 0xfd;
+
+// The native inventory refusal byte, in a pending mall transaction.
+function mallRefusal( code: number ): string {
+	switch ( code ) {
+		case 0xd4:
+			return "Not enough Activity Honor.";
+		case 0x0f:
+			return "Not enough gold.";
+		case 0x07:
+			return "Make room in your inventory.";
+		case 0xfe:
+			return "Storage expansion limit reached.";
+		case REFUSAL_HONOR_DAILY_LIMIT:
+			return "Daily limit reached for this item. The honor day starts at 04:00 UTC.";
+		default:
+			return "Purchase refused. Check the offer and its limits.";
+	}
+}
 
 /*
 ================
@@ -157,6 +180,7 @@ export function createMall() {
 			if (
 				!offer || next.quantity > offer.purchaseLimit || next.points > state.points ||
 				next.points > offer.silk * next.quantity || next.points !== 0 && !offer.allowsPoints ||
+				mallEarnedOnly( offer ) && offer.silk * next.quantity > state.earnedSilk ||
 				offer.silk * next.quantity - next.points > state.silk + state.earnedSilk ||
 				offer.giftSilk * next.quantity > state.giftSilk
 			) throw Error( "Mall purchase exceeds current authority" );
@@ -183,7 +207,9 @@ export function createMall() {
 			// The same holds behind a staged purchase delivery, whose
 			// receipt is still owed.
 			if ( !request || staged ) return undefined;
-			if ( expired ) throw Error( "Unexpected mall projection" );
+			// Timeout has already requested a bootstrap. A late reply cannot
+			// settle the old request or turn recovery into a fatal packet.
+			if ( expired ) return undefined;
 			const decoded = mallProjection( payload );
 			if ( decoded.error !== undefined ) {
 				// The entering refusal retires a catalogue request with
@@ -242,7 +268,7 @@ export function createMall() {
 				state = {
 					...state,
 					pending: false,
-					error: `Mall purchase rejected: ${payload[1]}`,
+					error: mallRefusal( payload[1]! ),
 					revision: ++revision
 				};
 			}
@@ -354,6 +380,14 @@ export function createMall() {
   */
 		pending() {
 			return request !== null;
+		},
+		/*
+		================
+		recovering
+		================
+		*/
+		recovering() {
+			return expired;
 		},
 		/*
   ================

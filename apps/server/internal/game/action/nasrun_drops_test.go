@@ -130,21 +130,17 @@ func bandNotices(frames []wire.Frame) int {
 
 /*
 ================
-TestNasrunLuckyDropsTellTheOutOfBand
-
-#4828: a contributor past the level band rolls nothing, even on a
-zero roll, and is told why once; an in-band contributor is told
-nothing extra and wins as before.
+TestNasrunLuckyDropsAtAnyLevel
 ================
 */
-func TestNasrunLuckyDropsTellTheOutOfBand(t *testing.T) {
+func TestNasrunLuckyDropsAtAnyLevel(t *testing.T) {
 	high := int64(200)
 	actor, partner, result := tokenKillRoll(t, true, dropRollWinsAll, dropPrizeRefs, func(_ int64, _, partner *enterworld.Character) { partner.Level = &high })
-	if bagCount(partner, nasrunDropSpiritMale) != 0 || bagCount(partner, nasrunDropJewel) != 0 {
-		t.Fatalf("a contributor past the band won: %+v", partner.MissionInventory)
+	if bagCount(partner, nasrunDropSpiritMale) != 1 || bagCount(partner, nasrunDropJewel) != 1 {
+		t.Fatalf("high-level contributor missed: %+v", partner.MissionInventory)
 	}
-	if got := bandNotices(partnerFrames(result, partner.ID)); got != 1 {
-		t.Fatalf("%d band notices for the partner past the band, want 1", got)
+	if got := bandNotices(partnerFrames(result, partner.ID)); got != 0 {
+		t.Fatalf("%d level notices for partner, want 0", got)
 	}
 	if got := bandNotices(result.Frames); got != 0 {
 		t.Fatalf("%d band notices for the in-band actor, want 0", got)

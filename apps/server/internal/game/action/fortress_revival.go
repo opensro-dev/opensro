@@ -67,7 +67,7 @@ func (rt *Runtime) fortressRevival(division string, c *enterworld.Character) (tr
 	if rt.Fortresses == nil || rt.portals == nil || !rt.Fortresses.WarActive(division) {
 		return travelPoint{}, false
 	}
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	definition, ok := enterworld.WorldDefinition(c)
 	if !ok || !definition.Siege() {
 		return travelPoint{}, false
 	}
@@ -217,6 +217,9 @@ func (rt *Runtime) recoverSiegeWorldLogin(division string, c *enterworld.Charact
 	}
 	point, ok := rt.fortressRevival(division, c)
 	if !ok {
+		point, ok = rt.recoverFieldWarp(c)
+	}
+	if !ok {
 		return
 	}
 	if admitted {
@@ -227,7 +230,7 @@ func (rt *Runtime) recoverSiegeWorldLogin(division string, c *enterworld.Charact
 		state := simulation.SeedWorldState(c)
 		state.Spawn, state.SpawnSet, state.MoveSegment = point.spawn, true, nil
 		writeBackWorld(c, state)
-		setCharacterWorld(c, point.world)
+		rt.setCombatPetWorld(c, point.world)
 		return true
 	})
 	rt.Worlds.Forget(simulation.WorldKey(division, c.Name))
@@ -247,6 +250,7 @@ everything where it stood.
 func (rt *Runtime) siegeLoginMoveLive(division string, c *enterworld.Character, point travelPoint) {
 	key := simulation.WorldKey(division, c.Name)
 	from := instance.ID(domain.CharacterWorldInstance(c))
+	var previousCombatPets []combatPetModeVitals
 	var previous simulation.WorldState
 	if !rt.deps.Update(c, "siege-world-login", func() bool {
 		state := rt.Worlds.Update(key, func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
@@ -254,7 +258,7 @@ func (rt *Runtime) siegeLoginMoveLive(division string, c *enterworld.Character, 
 			w.Spawn, w.SpawnSet, w.MoveSegment = point.spawn, true, nil
 		})
 		writeBackWorld(c, state)
-		setCharacterWorld(c, point.world)
+		previousCombatPets = rt.setCombatPetWorld(c, point.world)
 		return true
 	}) {
 		return
@@ -264,6 +268,7 @@ func (rt *Runtime) siegeLoginMoveLive(division string, c *enterworld.Character, 
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			writeBackWorld(c, previous)
 			setCharacterWorld(c, from)
+			restoreCombatPetModeVitals(previousCombatPets)
 			return true
 		})
 		return

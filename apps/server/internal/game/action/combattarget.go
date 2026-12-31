@@ -103,7 +103,10 @@ func (rt *Runtime) resolveMonsterOrPlayerTarget(division string, attacker *enter
 			return combatTarget{}, true, false
 		}
 		pose := mover.LivePoseAt(now, nil)
-		return combatTarget{gid: gid, monster: &instance,
+		// Taking the lookup result's address would heap-allocate a full
+		// monster even on every miss for a player or companion target.
+		snapshot := instance
+		return combatTarget{gid: gid, monster: &snapshot,
 			at: simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}}, true, true
 	}
 	player := rt.findCharacterByGid(division, gid)
@@ -178,20 +181,28 @@ func (rt *Runtime) combatTargetExistsFor(division string, attackerID int64, atta
 		})
 	}
 	owner := rt.characterByCosGID(division, gid)
-	var pet *enterworld.CharacterCOS
-	if !rt.characterAdmitted(division, owner, func(live *enterworld.Character) bool {
-		if live.ID == attackerID || live.DeletePending ||
-			domain.CharacterWorldInstance(live) != attackerWorld {
+	return rt.characterAdmitted(division, owner, func(live *enterworld.Character) bool {
+		if live.ID == attackerID || live.DeletePending || domain.CharacterWorldInstance(live) != attackerWorld {
 			return false
 		}
-		pet = live.CompanionByGID(gid)
-		return pet != nil && pet.Summoned && pet.CurrentHP != 0 &&
-			(pet.NativeBodyStatus < mercenaryBodyHiddenFirst || pet.NativeBodyStatus > mercenaryBodyHiddenLast)
-	}) {
+		return rt.targetableCOS(live.CompanionByGID(gid))
+	})
+}
+
+/*
+================
+targetableCOS
+
+Reject pickup pets before copying the owner's bag and world. Only the
+immutable reference is needed. The caller holds the owner's read lock.
+================
+*/
+func (rt *Runtime) targetableCOS(pet *enterworld.CharacterCOS) bool {
+	if pet == nil || !pet.Summoned || pet.CurrentHP == 0 ||
+		pet.NativeBodyStatus >= mercenaryBodyHiddenFirst && pet.NativeBodyStatus <= mercenaryBodyHiddenLast {
 		return false
 	}
-	ref, found := rt.cosReference(pet)
-	return found && ref.TidWord>>11 != domain.PickupPetBand
+	return rt.fightingCompanion(pet)
 }
 
 /*
@@ -221,9 +232,7 @@ func (rt *Runtime) resolveCOSTarget(division string, attacker *enterworld.Charac
 			domain.CharacterWorldInstance(live) != domain.CharacterWorldInstance(attacker) {
 			return false
 		}
-		pet := live.CompanionByGID(gid)
-		return pet != nil && pet.Summoned && pet.CurrentHP != 0 &&
-			(pet.NativeBodyStatus < mercenaryBodyHiddenFirst || pet.NativeBodyStatus > mercenaryBodyHiddenLast)
+		return rt.targetableCOS(live.CompanionByGID(gid))
 	})
 	if snapshot == nil {
 		return combatTarget{}, false
@@ -235,7 +244,7 @@ func (rt *Runtime) resolveCOSTarget(division string, attacker *enterworld.Charac
 	if pet == nil {
 		return combatTarget{}, false
 	}
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReference(pet, snapshot)
 	if !found || ref.TidWord>>11 == domain.PickupPetBand {
 		return combatTarget{}, false
 	}
@@ -265,6 +274,7 @@ not here (#2033).
 func (rt *Runtime) resolveCOSTargetJudged(division string, attacker *enterworld.Character, gid uint32, now int64) (combatTarget, bool) {
 	owner := rt.characterByCosGID(division, gid)
 	var pet enterworld.CharacterCOS
+	var ref *enterworld.CharacterRef
 	if !rt.characterAdmitted(division, owner, func(live *enterworld.Character) bool {
 		if live.ID == attacker.ID || live.DeletePending ||
 			domain.CharacterWorldInstance(live) != domain.CharacterWorldInstance(attacker) {
@@ -276,12 +286,10 @@ func (rt *Runtime) resolveCOSTargetJudged(division string, attacker *enterworld.
 			return false
 		}
 		pet = *found
-		return true
+		var valid bool
+		ref, valid = rt.cosReference(&pet, live)
+		return valid && ref.TidWord>>11 != domain.PickupPetBand
 	}) {
-		return combatTarget{}, false
-	}
-	ref, found := rt.cosReference(&pet)
-	if !found || ref.TidWord>>11 == domain.PickupPetBand {
 		return combatTarget{}, false
 	}
 	at := rt.companionLiveSpawn(division, owner, &pet, now)

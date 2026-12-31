@@ -26,6 +26,8 @@ const PORTRAIT_DISTANCE = 6.5;
 const PREVIEW_NEAR = 0.01;
 const PREVIEW_FAR = 500000;
 const DOLL_ASPECT = 176 / 318;
+// The fixed doll camera's vertical field of view.
+const DOLL_FOV = Math.PI / 6;
 const EMPTY_DRAWS: readonly GeometryDraw[] = Object.freeze( [] );
 // Worn glows whose start the doll remembers. A glow missing for a frame (the
 // world's particle budget, a program still loading) keeps its start; past this
@@ -36,8 +38,13 @@ const MAX_GLOW_BIRTHS = 64;
 // time, and a skill's light is a decoration of the world entity that never
 // reaches a portrait (portrait-source.ts). Compared, they redrew the HUD
 // portrait on a third of a fighter's frames (teamfight census 2026-12-08).
+// boneRotation is the world entity's spine aim (effects.ts): the native
+// portrait and doll are their own CCObjCharacter built from the appearance
+// (5B9DF0, 8EADC0), which no aim reaches, so a shooting fighter's preview
+// kept a twisted torso (#6113).
 const OVERRIDDEN_ROOT = new Set( [
 	"animationLod",
+	"boneRotation",
 	"modelAnimation",
 	"pose",
 	"mountedOn",
@@ -196,6 +203,9 @@ export function createPortrait(
 				readonly seconds?: number;
 				readonly aspect?: number;
 				readonly camera?: import("@/engine/contracts/scene").WorldCamera;
+				// How much closer than the fixed doll camera (its field of view
+				// narrowed by this factor); absent, 1.
+				readonly zoom?: number;
 			} = {}
 		) {
 			const dollYaw = frame.yaw, seconds = frame.seconds ?? 0;
@@ -303,6 +313,7 @@ export function createPortrait(
 				time: dollYaw === undefined ? 0 : drawn,
 				clock: undefined,
 				pointLight: undefined,
+				boneRotation: undefined,
 				loop: true,
 				scale: 1
 			};
@@ -328,7 +339,7 @@ export function createPortrait(
 						frame.camera ?? {
 							eye: [ 0, 9, -40 ],
 							target: [ 0, 9, 0 ],
-							fov: Math.PI / 6,
+							fov: DOLL_FOV / (frame.zoom ?? 1),
 							near: PREVIEW_NEAR,
 							far: PREVIEW_FAR
 						},

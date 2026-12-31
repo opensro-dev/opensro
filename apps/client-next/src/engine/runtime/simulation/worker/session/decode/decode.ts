@@ -163,7 +163,8 @@ export function createSessionDecoder() {
 				"statPoints",
 				"regionId",
 				"currentHp",
-				"currentMp"
+				"currentMp",
+				"deletionWindowHours"
 			]
 		) {
 			if ( v[key] !== undefined ) numeric[key] = number( v[key] );

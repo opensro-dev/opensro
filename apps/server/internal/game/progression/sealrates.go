@@ -43,8 +43,15 @@ const (
 	sealClassesPerDegree = enterworld.SealTiers
 )
 
-// maxSealDegree is the highest degree a v1.150 rare item has.
-const maxSealDegree = 9
+// maxSealDegree is the highest degree a cap-100 rare item has: v1.150
+// stops at degree 9 and the cap-110 catalog adds degree 10 at level 90
+// (loot/highlevelseals.go). A level-110 cap's degree 11 extends this.
+const maxSealDegree = 10
+
+// firstTopSealDegree is the first degree on the top row (Star x3, Moon
+// x2, Sun as it is): degree 9, and degree 10 with it (owner 2026-12-17:
+// degree 10 keeps degree 9's rules).
+const firstTopSealDegree = 9
 
 /*
 ================
@@ -64,7 +71,7 @@ type SealRates struct {
 BetaSealRatesFromEnv
 
 The owner's beta rates: degrees 1-8 triple every seal; degree 9 triples
-Star, doubles Moon and leaves Sun as it is.
+Star, doubles Moon and leaves Sun as it is, and so does degree 10.
 ================
 */
 func BetaSealRatesFromEnv() SealRates {
@@ -74,10 +81,12 @@ func BetaSealRatesFromEnv() SealRates {
 		return SealRates{}
 	}
 	rates := SealRates{enabled: true}
-	for degree := 1; degree < maxSealDegree; degree++ {
+	for degree := 1; degree < firstTopSealDegree; degree++ {
 		rates.table[degree-1] = [sealClassesPerDegree]int{SealStar: 3, SealMoon: 3, SealSun: 3}
 	}
-	rates.table[maxSealDegree-1] = [sealClassesPerDegree]int{SealStar: 3, SealMoon: 2, SealSun: 1}
+	for degree := firstTopSealDegree; degree <= maxSealDegree; degree++ {
+		rates.table[degree-1] = [sealClassesPerDegree]int{SealStar: 3, SealMoon: 2, SealSun: 1}
+	}
 	return rates
 }
 
@@ -93,7 +102,7 @@ func (s SealRates) Enabled() bool { return s.enabled }
 SealRates.Multiplier
 
 The multiplier of a rare item of this ItemClass; 1 when off or for a class
-outside the nine degrees.
+outside the table's degrees.
 ================
 */
 func (s SealRates) Multiplier(itemClass int) int {

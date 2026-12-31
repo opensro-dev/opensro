@@ -180,11 +180,54 @@ func TestReverseUserMoveWithoutAPointRefuses(t *testing.T) {
 
 /*
 ================
+TestReversePartyDisabled
+
+An old tab and a scripted client get the same refusal for every gid.
+No target lookup, cast or inventory change, even with map travel on.
+================
+*/
+func TestReversePartyDisabled(t *testing.T) {
+	rt, c, clock := reverseReturnFixture(t)
+	rt.ConfigureReverseReturnMap(true, nil)
+	mate := reverseUserMate(t, rt, c, rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs()))
+	rt.RewardParties = func(string) []RewardParty {
+		t.Fatal("disabled choice looked up the party")
+		return nil
+	}
+	for _, gid := range []uint32{enterworld.ObjectIDForCharacter(mate), 0} {
+		out := useReverseScroll(rt, c, reversePartyTail(gid)...)
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, wire.EncodeItemUseError(errCodeReversePartyUnreachable)) {
+			t.Fatalf("disabled party destination answered %+v", out.Frames)
+		}
+		if reverseScrollStack(c) != 2 || c.NativeTeleportMode != 0 {
+			t.Fatal("disabled party destination spent the scroll or started a cast")
+		}
+	}
+}
+
+/*
+================
+TestReversePartyFlagIndependentOfMap
+================
+*/
+func TestReversePartyFlagIndependentOfMap(t *testing.T) {
+	t.Setenv(EnvReverseReturnMap, "on")
+	for value, want := range map[string]bool{"": false, "off": false, "invalid": false, " ON ": true, "1": true, "true": true} {
+		t.Setenv(EnvReverseReturnParty, value)
+		if ReverseReturnPartyFromEnv() != want || !ReverseReturnMapFromEnv() {
+			t.Fatalf("party setting %q changed the wrong destinations", value)
+		}
+	}
+}
+
+/*
+================
 TestReversePartyMoveTravelsToTheMember
 ================
 */
 func TestReversePartyMoveTravelsToTheMember(t *testing.T) {
 	rt, c, clock := reverseReturnFixture(t)
+	rt.ReverseReturnParty = true
 	here := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
 	there := here
 	there.X, there.Z = here.X+120, here.Z+80
@@ -209,6 +252,7 @@ TestReversePartyMoveRefusesOneWhoLeft
 */
 func TestReversePartyMoveRefusesOneWhoLeft(t *testing.T) {
 	rt, c, clock := reverseReturnFixture(t)
+	rt.ReverseReturnParty = true
 	here := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
 	mate := reverseUserMate(t, rt, c, here)
 	// The member leaves: the party roster no longer lists them.
@@ -236,6 +280,7 @@ TestReversePartyMoveRefusesAMemberInAnInstance
 */
 func TestReversePartyMoveRefusesAMemberInAnInstance(t *testing.T) {
 	rt, c, clock := reverseReturnFixture(t)
+	rt.ReverseReturnParty = true
 	here := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
 	mate := reverseUserMate(t, rt, c, here)
 	packed := uint32(instance.Pack(10, 1))
@@ -321,6 +366,7 @@ TestReversePartyMoveRefusesAMemberInAFortress
 func TestReversePartyMoveRefusesAMemberInAFortress(t *testing.T) {
 	for _, id := range fortressWorldIDs(t) {
 		rt, c, clock := reverseReturnFixture(t)
+		rt.ReverseReturnParty = true
 		here := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
 		mate := reverseUserMate(t, rt, c, here)
 		packed := uint32(instance.Pack(id, 1))

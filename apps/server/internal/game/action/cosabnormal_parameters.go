@@ -34,7 +34,7 @@ func (rt *Runtime) cosCharacterRef(character *enterworld.Character) (*enterworld
 	if character == nil || character.ActiveCOS == nil {
 		return nil, false
 	}
-	return rt.cosReference(character.ActiveCOS)
+	return rt.cosReference(character.ActiveCOS, character)
 }
 
 /*
@@ -67,16 +67,39 @@ cosReference
 Resolve the selected canonical companion without assuming it is the rider.
 ================
 */
-func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS) (*enterworld.CharacterRef, bool) {
+func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS, owner *enterworld.Character) (*enterworld.CharacterRef, bool) {
+	ref, _, valid := rt.cosReferenceWithGear(pet, owner)
+	return ref, valid
+}
+
+/*
+================
+cosReferenceWithGear
+
+Keep the admitted gear percentage separate from other max HP modifiers.
+================
+*/
+func (rt *Runtime) cosReferenceWithGear(pet *enterworld.CharacterCOS, owner *enterworld.Character) (*enterworld.CharacterRef, float64, bool) {
 	ref, valid := rt.cosReferenceVerdict(pet)
 	if !valid {
-		return ref, false
+		return ref, 0, false
 	}
-	if rt.AttackPetExpansion && pet.BroodStage == 0 && companion.PetKind(pet.Codename) != "" {
+	combatPet := ref.TidWord>>11 == attackPetBand
+	expanded := combatPet && rt.petExpansionOwnerAllowed(owner)
+	if combatPet && rt.AttackPetExpansion && !expanded {
+		if source, ok := rt.deps.ItemReferences().(interface {
+			NativeAttackPetReference(string) (*enterworld.CharacterRef, bool)
+		}); ok {
+			if native, found := source.NativeAttackPetReference(pet.Codename); found && native.RefObjID == pet.RefObjID {
+				ref = native
+			}
+		}
+	}
+	var bonus float64
+	if expanded && pet.BroodStage == 0 {
 		copy := *ref
-		bonus := min(2250.0, max(0.0, companion.ModifiersFor(pet).GearStats.MaxHPPercent))
-		// Rounded, not truncated: D10 gear authors 1000/3 % per piece, so
-		// a full set sums to 999.999...% and truncation lost one HP.
+		bonus = min(300.0, max(0.0, companion.ModifiersFor(pet).GearStats.MaxHPPercent))
+		// A seal can produce fractional percentages. Round once after all gear is summed.
 		copy.MaxHP = uint32(math.Round(float64(ref.MaxHP) * (1 + bonus/100)))
 		copy.Parameters.MaxHP = copy.MaxHP
 		ref = &copy
@@ -86,12 +109,12 @@ func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS) (*enterworld.Chara
 		copy.MaxHP = pet.BroodMaxHP
 		ref = &copy
 	}
-	if rt.AttackPetExpansion && pet.ResolveStacks > 0 {
+	if expanded && pet.ResolveStacks > 0 {
 		copy := *ref
 		copy.MaxHP = uint32(float64(ref.MaxHP) * (1 + companion.SpiritHPPercent(pet)/100))
 		ref = &copy
 	}
-	return ref, true
+	return rt.fellowGearStats(ref, pet, owner), bonus, true
 }
 
 /*
@@ -172,6 +195,21 @@ func (rt *Runtime) cosPacedRun(ref *enterworld.CharacterRef, run float32) float3
 
 /*
 ================
+cosEffectiveLevel
+
+Port inference: use the vehicle row for mounts restored without a level.
+Leveling pets keep their earned level and their projected combat parameters.
+================
+*/
+func cosEffectiveLevel(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS) uint8 {
+	if pet.Level == 0 && (ref.TidWord>>11 == cosBandRiding || ref.TidWord>>11 == cosBandTransport) {
+		return ref.Level
+	}
+	return pet.Level
+}
+
+/*
+================
 cosCombatStats
 
 Use the common non-player combat projection, including all defense/evasion
@@ -184,7 +222,10 @@ friendly words raise and absorb (applyCosBuffWords).
 */
 func cosCombatStats(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS, block *abnormal.Block, words []monster.SelfEffect) (combat.Stats, error) {
 	base := ref.Parameters
-	base.RefObjID, base.Codename, base.Level = ref.RefObjID, ref.Codename, pet.Level
+	base.RefObjID, base.Codename, base.Level = ref.RefObjID, ref.Codename, cosEffectiveLevel(ref, pet)
+	if band := ref.TidWord >> 11; band == cosBandRiding || band == cosBandTransport {
+		base.MaxHP = ref.MaxHP
+	}
 	stats, err := combat.MonsterInstanceStats(monster.Instance{Ref: base, Abnormal: block})
 	if err == nil && ref.TidWord>>11 == 5 {
 		stats.EvasionRate = float64(cosParameter(ref, pet, block, 9))

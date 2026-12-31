@@ -210,9 +210,16 @@ func TestFortressTaxCollectionSignedAmounts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFortressTaxFixture(t, tc.treasury, tc.gold)
+			var events []fortress.Event
+			f.a.Observe(func(event fortress.Event) { events = append(events, event) })
 			collected, code, err := f.a.CollectTax(testDivision, 1, f.master.ID, tc.requested)
 			if err != nil || code != tc.code || collected != tc.take {
 				t.Fatalf("collection=%d code=%d err=%v, want %d/%d/nil", collected, code, err, tc.take, tc.code)
+			}
+			// Only gold that moved leaves an event (#5792).
+			if moved := tc.take > 0; moved != (len(events) == 1) || moved && (events[0].Kind != fortress.EventCollected ||
+				events[0].Amount != tc.take || events[0].Treasury != tc.treasury-tc.take || events[0].Character != f.master.ID) {
+				t.Fatalf("collection events %+v", events)
 			}
 			f.balances(t, f.master.ID, tc.gold+tc.take, tc.treasury-tc.take)
 			f.reopen(t)

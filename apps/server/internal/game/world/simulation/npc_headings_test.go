@@ -171,7 +171,7 @@ func TestArabiaPublishedNPCHeadingCoverage(t *testing.T) {
 	for key := range arabiaNPCHeadings {
 		regions[key.Region] = true
 	}
-	matched := 0
+	matched := make(map[npcHeadingKey]bool)
 	for _, npc := range roster {
 		s := npc.Spawn
 		if !regions[s.RegionID] && !strings.HasPrefix(npc.Codename, "NPC_AR_") {
@@ -184,12 +184,16 @@ func TestArabiaPublishedNPCHeadingCoverage(t *testing.T) {
 		if s.Angle != heading {
 			t.Fatalf("%s lost heading", npc.Codename)
 		}
-		matched++
+		matched[npcHeadingKey{npc.Codename, s.RegionID, npcHeadingTenth(s.X), npcHeadingTenth(s.Y), npcHeadingTenth(s.Z)}] = true
 	}
-	if matched < 200 {
-		t.Fatalf("Arabia heading coverage engaged on %d placements, want the town's roster", matched)
+	// Require every recovered and inferred placement by identity. A
+	// duplicate placement cannot make up for a missing shop.
+	for key := range arabiaNPCHeadings {
+		if !matched[key] {
+			t.Fatalf("missing published Arabia placement %+v", key)
+		}
 	}
-	t.Logf("resolved headings for %d published Arabia placements", matched)
+	t.Logf("resolved headings for %d published Arabia placements", len(matched))
 }
 
 /*

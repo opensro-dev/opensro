@@ -59,7 +59,9 @@ The lines worth writing down, oldest first: the ones some tab still keeps.
 ================
 */
 export function storedChatLines( lines: readonly ChatLine[] ): readonly StoredChatLine[] {
-	return chatLogKept( lines ).map( line => ({
+	// Live calls have no persistent registration window. Restoring just the
+	// text would leave a dead "Click here" after a refresh.
+	return chatLogKept( lines.filter( line => !line.eventCall ) ).map( line => ({
 		channel: line.channel,
 		name: line.name,
 		...(line.gid !== undefined ? { gid: line.gid } : {}),

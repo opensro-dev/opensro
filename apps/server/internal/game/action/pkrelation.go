@@ -20,7 +20,6 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/pk"
-	"opensro.online/server/internal/game/world/instance"
 )
 
 /*
@@ -170,7 +169,7 @@ func (rt *Runtime) worldPlayerEnemyRules(division string, owner, target *enterwo
 	if owner == nil || target == nil || owner.ID == target.ID {
 		return playerEnemyRules{}
 	}
-	world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(owner)).Definition())
+	world, found := enterworld.WorldDefinition(owner)
 	if !found || !world.Siege() {
 		return rt.normalPlayerEnemyRules(division, owner, target)
 	}

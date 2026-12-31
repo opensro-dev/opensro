@@ -477,6 +477,41 @@ func clampReference(ref MonsterRef, attack float64, target uint8, growth [clampS
 	for stat := range factor {
 		factor[stat] = LevelClampFactor(growth[stat], above, clampStatBonus[stat])
 	}
+	return scaleLevelStats(ref, target, factor, attack > 0)
+}
+
+/*
+================
+RaiseArenaLevel
+
+Port-only survival instances. Scale combat ratings with the level ratio,
+attack and health with its square. Keep the original XP and loot identity.
+================
+*/
+func RaiseArenaLevel(ref MonsterRef, target uint8) MonsterRef {
+	if ref.Level == 0 || target <= ref.Level {
+		return ref
+	}
+	ratio := float64(target) / float64(ref.Level)
+	var factor [clampStatCount]float64
+	for i := range factor {
+		factor[i] = ratio
+	}
+	factor[clampHP] = ratio * ratio
+	factor[clampAttack] = ratio * ratio
+	if ref.LevelClampAttackScale > 0 {
+		factor[clampAttack] *= float64(ref.LevelClampAttackScale)
+	}
+	factor[clampExp] = 1
+	return scaleLevelStats(ref, target, factor, true)
+}
+
+/*
+================
+scaleLevelStats
+================
+*/
+func scaleLevelStats(ref MonsterRef, target uint8, factor [clampStatCount]float64, scaleAttack bool) MonsterRef {
 	ref.Level = target
 	ref.MaxHP = uint32(min(clampScaled(float64(ref.MaxHP), factor[clampHP]), math.MaxUint32))
 	ref.PhysicalDefense = clampScaled(ref.PhysicalDefense, factor[clampPhysicalDefense])
@@ -486,7 +521,7 @@ func clampReference(ref MonsterRef, attack float64, target uint8, growth [clampS
 	ref.EvasionRate = clampScaled(ref.EvasionRate, factor[clampEvasion])
 	ref.HitRate = clampScaled(ref.HitRate, factor[clampHit])
 	ref.ExpToGive = uint32(min(clampScaled(float64(ref.ExpToGive), factor[clampExp]), math.MaxUint32))
-	if attack > 0 {
+	if scaleAttack {
 		ref.LevelClampAttackScale = float32(factor[clampAttack])
 	}
 	return ref

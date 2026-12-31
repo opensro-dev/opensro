@@ -116,8 +116,8 @@ constantsDigestOf
 The session-constants digest the answer travels under (#4421).
 ================
 */
-export function constantsDigestOf( wrapper: EnterWorldWrapper ): string | undefined {
-	const digest = (wrapper.bootstrap as { sessionConstants?: unknown; } | undefined)?.sessionConstants;
+export function constantsDigestOf( bootstrap: unknown ): string | undefined {
+	const digest = (bootstrap as { sessionConstants?: unknown; } | undefined)?.sessionConstants;
 	return typeof digest === "string" ? digest : undefined;
 }
 

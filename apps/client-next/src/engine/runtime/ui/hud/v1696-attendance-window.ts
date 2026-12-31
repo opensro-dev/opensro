@@ -26,7 +26,7 @@ import { iconPath } from "@/engine/foundation/ui/icon";
 import type { AttendanceFeed, AttendanceTier } from "@/engine/contracts/attendance";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { UiFrame } from "../frame/frame-contract";
-import type { ResLayoutWindow } from "../res-layout/res-layout";
+import { authoredLabel, button, caption, controlRect, interaction, type V1696View } from "./v1696-controls";
 import type { V1696Windows } from "./v1696-windows";
 
 // nifattendanceevent.2dt: the close 8, the calendar / reward tabs 4 / 5
@@ -61,7 +61,6 @@ const REWARD_DAYS_WORD = " days";
 const RECEIVED_WORD = "Received";
 // Today reads as the v1.150 highlight: a gold tint over the slot's art.
 const TODAY_TINT: readonly [number, number, number, number] = [ 1, .85, .5, 1 ];
-const DIM_TINT: readonly [number, number, number, number] = [ .5, .5, .5, 1 ];
 const MONTH_NAMES = [
 	"jan",
 	"feb",
@@ -108,69 +107,8 @@ export interface V1696AttendanceInput {
 AttendanceView
 ================
 */
-interface AttendanceView {
-	readonly frame: UiFrame;
+interface AttendanceView extends V1696View {
 	readonly input: V1696AttendanceInput;
-	readonly window: ResLayoutWindow;
-	readonly rect: UiRect;
-}
-
-/*
-================
-placedRect
-================
-*/
-function placedRect( view: AttendanceView, key: string ): UiRect {
-	const r = view.window.control( key )!.rect, root = view.window.layout.root.rect;
-	return [ view.rect[0] + r[0] - root[0], view.rect[1] + r[1] - root[1], r[2], r[3] ];
-}
-
-/*
-================
-interaction
-
-The control is registered here, not through the layout's id, so its
-disabled and selected semantics survive the layout's hit box.
-================
-*/
-function interaction(
-	view: AttendanceView,
-	key: string,
-	id: string,
-	label: string,
-	options: { readonly disabled?: boolean; readonly selected?: boolean; } = {}
-) {
-	view.frame.controls.push( {
-		id,
-		label,
-		rect: placedRect( view, key ),
-		kind: "button",
-		disabled: options.disabled,
-		selected: options.selected
-	} );
-	view.window.setStates( key, {
-		focus: !options.disabled && view.frame.hover === id,
-		press: !options.disabled && view.frame.pressed === id && view.frame.hover === id
-	} );
-	view.window.setTint( key, options.disabled ? DIM_TINT : null );
-}
-
-/*
-================
-caption
-
-The layout renderer draws control art; the owner draws the words.
-================
-*/
-function caption( view: AttendanceView, key: string, label: string ) {
-	const r = placedRect( view, key );
-	view.frame.quads.push(
-		...view.frame.text.quads( label, r, view.frame.full, view.frame.white, {
-			hAlign: 1,
-			vAlign: 1,
-			overflow: "clip"
-		} )
-	);
 }
 
 /*
@@ -188,7 +126,7 @@ export function drawV1696Attendance( frame: UiFrame, input: V1696AttendanceInput
 	const window = input.windows.window( "nifattendanceevent" );
 	if ( !window ) return false;
 	const rect = input.windows.place( frame, "v1696-attendance", window.layout );
-	const view: AttendanceView = { frame, input, window, rect };
+	const view: AttendanceView = { frame, input, window, origin: [ rect[0], rect[1] ] };
 	configureWindow( view );
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
 	windowContent( view );
@@ -326,9 +264,9 @@ only the day cells, the check-in button and the reward rows draw here.
 ================
 */
 function windowContent( view: AttendanceView ) {
-	const win = view.window, state = view.input.state;
-	caption( view, ATTENDANCE_TABS[0], view.input.copy( win.control( ATTENDANCE_TABS[0] )!.textKey ) );
-	caption( view, ATTENDANCE_TABS[1], view.input.copy( win.control( ATTENDANCE_TABS[1] )!.textKey ) );
+	const state = view.input.state;
+	caption( view, ATTENDANCE_TABS[0] );
+	caption( view, ATTENDANCE_TABS[1] );
 	if ( state.tab === "calendar" ) {
 		calendarContent( view );
 		return;
@@ -368,7 +306,7 @@ The day cells' click controls and the check-in button.
 ================
 */
 function calendarContent( view: AttendanceView ) {
-	const win = view.window, state = view.input.state, feed = state.feed!;
+	const state = view.input.state, feed = state.feed!;
 	const firstWeekday = new Date( Date.UTC( Math.floor( feed.monthKey / 100 ), feed.monthKey % 100 - 1, 1 ) )
 		.getUTCDay();
 	for ( let i = 0; i < DAY_CELLS; i++ ) {
@@ -379,10 +317,7 @@ function calendarContent( view: AttendanceView ) {
 			selected: state.selectedDay === cellDay
 		} );
 	}
-	const checkIn = win.control( CHECK_IN )!;
-	const label = view.input.copy( checkIn.textKey );
-	interaction( view, CHECK_IN, "attendance-check-in", label, { disabled: dayChecked( feed.checked, feed.today ) } );
-	caption( view, CHECK_IN, label );
+	button( view, CHECK_IN, "attendance-check-in", dayChecked( feed.checked, feed.today ) );
 }
 
 /*
@@ -399,7 +334,7 @@ function rewardSlotIcon( view: AttendanceView, row: string, tier: AttendanceTier
 	view.frame.paths.push( icon );
 	if ( !view.frame.resources.has( icon ) ) return;
 	view.frame.quads.push( {
-		rect: placedRect( view, row + "/" + REWARD_SLOT ),
+		rect: controlRect( view, row + "/" + REWARD_SLOT ),
 		texture: icon,
 		uv: [ 0, 0, 1, 1 ],
 		color: view.frame.white,
@@ -430,23 +365,26 @@ function rewardRowContent(
 	earned: boolean
 ) {
 	const win = view.window;
-	const get = placedRect( view, row + "/" + REWARD_GET );
-	const label = received ? RECEIVED_WORD : view.input.copy( win.control( row + "/" + REWARD_GET )!.textKey );
-	interaction( view, row + "/" + REWARD_GET, "attendance-claim:" + column + ":" + index, label, {
-		disabled: received || !earned
-	} );
-	caption( view, row + "/" + REWARD_GET, label );
+	const get = controlRect( view, row + "/" + REWARD_GET );
+	const label = received ? RECEIVED_WORD : authoredLabel( view, row + "/" + REWARD_GET );
+	button(
+		view,
+		row + "/" + REWARD_GET,
+		"attendance-claim:" + column + ":" + index,
+		received || !earned,
+		label
+	);
 	rewardSlotIcon( view, row, tier );
 	const first = tier.rewards[0];
 	if ( first && win.control( row + "/" + REWARD_SLOT ) ) {
 		view.frame.controls.push( {
 			id: attendanceRewardId( column, index, 0 ),
 			label: view.input.itemName ? view.input.itemName( first ) : first.codename,
-			rect: placedRect( view, row + "/" + REWARD_SLOT ),
+			rect: controlRect( view, row + "/" + REWARD_SLOT ),
 			kind: "region"
 		} );
 	}
-	const days = placedRect( view, row + "/" + REWARD_DAYS );
+	const days = controlRect( view, row + "/" + REWARD_DAYS );
 	const tierLabel = attendanceTierLabel( tier, view.input.itemName );
 	const line: UiRect = [ days[0], days[1] + days[3] + 1, get[0] - 4 - days[0], 12 ];
 	view.frame.controls.push( {

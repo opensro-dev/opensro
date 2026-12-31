@@ -11,6 +11,7 @@ never derives it; a row the replay cannot decide says so.
 package enterworld
 
 import (
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/item/statuseffect"
@@ -70,5 +71,44 @@ func TestConcentrationTiersPublishTheirDescriptors(t *testing.T) {
 	}
 	if second.Group == third.Group || second.States != 13 || third.States != 13 || second.Undecided || third.Undecided {
 		t.Fatalf("Concentration 2nd %+v, 3rd %+v", *second, *third)
+	}
+}
+
+/*
+================
+TestTimedRowsNoPlayerPressesPublishTheirDescriptor
+
+Premium+, the scrolls and the event buffs stand on the caster beside the
+player's own buffs. A row without a descriptor leaves every press of its
+bearer undecided, so each timed row publishes one, and Premium+ publishes
+the cbuf flag that exempts it.
+================
+*/
+func TestTimedRowsNoPlayerPressesPublishTheirDescriptor(t *testing.T) {
+	clientdata.RequireGameData(t)
+	const premiumPlus = 31120
+	skills := NewTextdataSkills(gamedatatest.TextdataDir(t))
+	timed := 0
+	for _, row := range skills.SpawnSkillRows() {
+		if row.UI == nil {
+			continue
+		}
+		if row.UI.Admit != nil && row.UI.Replace != nil {
+			t.Fatalf("%s publishes its descriptor twice", row.UI.Name)
+		}
+		// Pet and monster programs (P2SKILL_, MSKILL_) can lack the columns.
+		if row.EffectDurationMs == 0 || row.UI.Admit != nil || !strings.HasPrefix(row.UI.Name, "SKILL_") {
+			continue
+		}
+		timed++
+		if row.UI.Replace == nil {
+			t.Errorf("%s stands on its bearer without a descriptor", row.UI.Name)
+		}
+		if row.ID == premiumPlus && !row.UI.Replace.Cbuf {
+			t.Errorf("Premium+ publishes %+v", *row.UI.Replace)
+		}
+	}
+	if timed == 0 {
+		t.Fatal("the shipped data has no timed row without a player press")
 	}
 }

@@ -179,7 +179,7 @@ createParticleBatches
 */
 export function createParticleBatches( ports: BatchPorts ) {
 	const device = ports.device, batch: Stream[] = [];
-	let sources: ParticleSources | undefined, dispatches = 0, slots = 0;
+	let sources: ParticleSources | undefined, dispatches = 0, slots = 0, repeated = false;
 	const gpuTarget: MatrixTarget = { encoder: undefined!, buffer: undefined!, offset: 0 };
 	const staged: BatchFrame = {
 		encoder: undefined!,
@@ -548,6 +548,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 		members.delete( stream );
 		for ( const held of batches ) {
 			held.streams.splice( held.streams.indexOf( stream ), 1 );
+			held.at.delete( stream );
 			held.groups -= groupsOf( stream );
 			held.floats -= stream.frame.length;
 			held.layoutDirty = true;
@@ -564,7 +565,9 @@ export function createParticleBatches( ports: BatchPorts ) {
 	*/
 	function samePages( stream: Stream, batches: RetainedBatch[] ): boolean {
 		const pages = stream.statePages;
-		return pages.length === batches.length && batches.every( ( held, i ) => held.page === pages[i] );
+		if ( pages.length !== batches.length ) return false;
+		for ( let i = 0; i < batches.length; i++ ) if ( batches[i]!.page !== pages[i] ) return false;
+		return true;
 	}
 
 	/*
@@ -639,7 +642,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 		held.slots = 0;
 		let at = held.groups * GROUP_WORDS;
 		held.store.ensure( at + held.floats );
-		held.at.clear();
+		// leave() removes departed streams. Overwrite the retained offsets in place.
 		const words = held.store.words();
 		let group = 0;
 		for ( const stream of held.streams ) {
@@ -717,6 +720,10 @@ export function createParticleBatches( ports: BatchPorts ) {
 	================
 	*/
 	function dispatchRetained( held: RetainedBatch, encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined ) {
+		// A repeated world draws the last computed output. Leave an untouched
+		// batch resident without uploading, dispatching or evicting it. Releases
+		// still call leave directly, and an empty batch must still retire.
+		if ( repeated && !held.shown && held.streams.length ) return;
 		if ( held.shown < held.streams.length ) evict( held );
 		if ( !held.streams.length ) return dropRetained( held );
 		if ( held.packs !== ports.materials.packs() ) held.layoutDirty = true;
@@ -796,7 +803,11 @@ export function createParticleBatches( ports: BatchPorts ) {
 		A new frame: no member has presented yet.
 		================
 		*/
+		repeat() {
+			repeated = true;
+		},
 		beginFrame() {
+			repeated = false;
 			frame++;
 			for ( const held of allRetained() ) held.shown = 0;
 		},

@@ -48,6 +48,10 @@ type Outcome struct {
 	// that wants to name the attempted plus (+From+1) reads it here.
 	// Reinforce sets it; the stone and avatar outcomes leave it zero.
 	From uint8
+	// Chance is how many of the roll's 100 values succeeded, every bonus
+	// included. Port-only: the attempt record reads it (action/
+	// alchemy_audit.go); no frame carries it.
+	Chance int
 	// ImmortalSaved marks a failure whose destruction roll landed
 	// but whose Immortal option kept the item (#2852): Destroyed is
 	// false for it, exactly as for a failure that never rolled
@@ -62,6 +66,32 @@ type Outcome struct {
 	// CubeConsume records the elixir spent out of a Magic Cube's linked
 	// storage so ResultFrames emits 0xB06D 0x29 instead of 0x3645 (#3906).
 	CubeConsume *CubeConsumption
+	// EventBonus is the event bonus (ReinforceBonus.Event) that was in
+	// force for this equipment attempt, whether or not it moved the
+	// chance (a 0% or 100% chance keeps its value). Zero when no event
+	// ran, and for every path the event never touches (a Devil's
+	// Spirit, a stone). Port-only, custom (SRO_SERVER_MISSIONS): the
+	// event's statistics read it; no frame carries it.
+	EventBonus int
+}
+
+/*
+================
+ReinforceBonus
+
+The bonuses one reinforcement attempt adds to the elixir's chance.
+Stat is the native alchemy bonus (the active skills' and the avatar's
+luck values, alchemybonus.go): it joins the chance before the native
+clamp. Event is a Server Mission
+reward event's bonus in percentage points (port-only, custom,
+SRO_SERVER_MISSIONS; Blacksmith's Blessing): it is added after the
+complete native calculation and its clamp, never to a zero chance,
+and the sum is held to ReinforceMaxChance.
+================
+*/
+type ReinforceBonus struct {
+	Stat  int
+	Event int
 }
 
 /*
@@ -75,6 +105,9 @@ type CubeConsumption struct {
 	Slot     uint8
 	RefObjID uint32
 	Quantity uint16
+	// Codename names the spent elixir. Port-only: the attempt record
+	// reads it (action/alchemy_audit.go); no frame carries it.
+	Codename string
 }
 
 /*
@@ -137,8 +170,20 @@ catalogue names the families from the same list.
 ================
 */
 func elixirClasses(recipe Reference) []uint16 {
+	return packedClasses(recipe.Params[0], recipe.Params[4])
+}
+
+/*
+================
+packedClasses
+
+The item classes (TID3) a material's parameters name, one in each byte that
+is not zero.
+================
+*/
+func packedClasses(params ...uint32) []uint16 {
 	var classes []uint16
-	for _, p := range []uint32{recipe.Params[0], recipe.Params[4]} {
+	for _, p := range params {
 		for shift := uint(0); shift < 32; shift += 8 {
 			if class := uint16(p >> shift & 255); class != 0 {
 				classes = append(classes, class)
@@ -227,6 +272,24 @@ func (c *Catalog) ReinforceTables() (elixirs, powders []ReinforceTable) {
 	sort.Slice(elixirs, func(i, j int) bool { return elixirs[i].Codename < elixirs[j].Codename })
 	sort.Slice(powders, func(i, j int) bool { return powders[i].Codename < powders[j].Codename })
 	return elixirs, powders
+}
+
+/*
+================
+withEventBonus
+
+The final chance with a reward event's bonus (ReinforceBonus.Event):
+chance is the complete native result, already clamped. A zero chance
+stays zero (the event never makes a refused roll possible), and the sum
+is held to ReinforceMaxChance. Integer percentage points, as the native
+roll (draw(roll, 100)) reads the chance.
+================
+*/
+func withEventBonus(chance, event int) int {
+	if chance <= 0 || event <= 0 {
+		return chance
+	}
+	return min(chance+event, ReinforceMaxChance)
 }
 
 /*
@@ -383,7 +446,7 @@ errors return no plan; failures are committed outcomes that consume the
 elixir/powder and, when applicable, protection charges.
 ================
 */
-func (c *Catalog) Reinforce(items []inventory.Item, slots []uint8, bonus int, roll Roll) (Outcome, error) {
+func (c *Catalog) Reinforce(items []inventory.Item, slots []uint8, bonus ReinforceBonus, roll Roll) (Outcome, error) {
 	var zero Outcome
 	if len(slots) < 2 || len(slots) > 3 {
 		return zero, Refusal(0x10)
@@ -513,18 +576,19 @@ func (c *Catalog) Reinforce(items []inventory.Item, slots []uint8, bonus int, ro
 	if chance < ReinforceMaxChance && c.charge(item, MagicTagLuck) {
 		chance += ReinforceLuckBonus
 	}
-	chance += bonus
+	chance += bonus.Stat
 	if chance < floor {
 		chance = floor
 	}
 	if chance > ReinforceMaxChance {
 		chance = ReinforceMaxChance
 	}
+	chance = withEventBonus(chance, bonus.Event)
 	n, err := draw(roll, 100)
 	if err != nil {
 		return zero, err
 	}
-	result := Outcome{Target: item.Slot, Success: int(n) < chance, From: item.Plus}
+	result := Outcome{Target: item.Slot, Success: int(n) < chance, Chance: chance, From: item.Plus, EventBonus: max(bonus.Event, 0)}
 	if result.Success {
 		item.Plus++
 	} else {
@@ -586,6 +650,7 @@ func (c *Catalog) Reinforce(items []inventory.Item, slots []uint8, bonus int, ro
 			Slot:     out[elixir].Slot,
 			RefObjID: stored.RefObjID,
 			Quantity: 1,
+			Codename: stored.Codename,
 		}
 	} else {
 		out[elixir].Quantity--

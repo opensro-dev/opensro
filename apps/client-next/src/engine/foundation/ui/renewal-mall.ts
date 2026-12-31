@@ -86,6 +86,13 @@ const RAIL_SUB_TITLE_LEFT = 43;
 const RAIL_SUB_TITLE_TOP = 5;
 const RAIL_SUB_TITLE_WIDTH = 93;
 const RAIL_SUB_TITLE_HEIGHT = 15;
+// Port-only (owner, 2026-12-11): a sub's title ends this far inside its
+// slot, and a title too long for the native indent moves left, never
+// nearer the slot's left edge than RAIL_SUB_TITLE_MIN_LEFT. The native box
+// (43 + 93) runs 20 pixels past the 116-wide slot, into the goods grid,
+// so "Custom Avatars" and its kin drew over the cards.
+const RAIL_SUB_TITLE_RIGHT_INSET = 4;
+const RAIL_SUB_TITLE_MIN_LEFT = 8;
 
 // The pager under the grid (mall_page_prev / mall_page_next, 36x12),
 // centred on the grid (141..543, centre 342) with an 86-pixel label
@@ -344,12 +351,18 @@ export function renewalMallControl( section: RenewalMallSection, name: string ):
 renewalMallOrigin
 
 The window's top-left: centered on the screen, never above or left of it.
+windowHeight is the window's own, taller than the authored 600 while the
+wallet holds an extra row (renewal-mall-wallet.ts renewalMallHeight).
 ================
 */
-export function renewalMallOrigin( width: number, height: number ): readonly [number, number] {
+export function renewalMallOrigin(
+	width: number,
+	height: number,
+	windowHeight = RENEWAL_MALL_HEIGHT
+): readonly [number, number] {
 	return [
 		Math.max( 0, Math.floor( (width - RENEWAL_MALL_WIDTH) / 2 ) ),
-		Math.max( 0, Math.floor( (height - RENEWAL_MALL_HEIGHT) / 2 ) )
+		Math.max( 0, Math.floor( (height - windowHeight) / 2 ) )
 	];
 }
 
@@ -419,6 +432,23 @@ export function renewalRailSubTitle( rect: UiRect ): UiRect {
 		RAIL_SUB_TITLE_WIDTH,
 		RAIL_SUB_TITLE_HEIGHT
 	];
+}
+
+/*
+================
+renewalRailSubTitleFit
+
+The box a sub's title of textWidth pixels draws in: the native box
+(renewalRailSubTitle) cut at the slot's right edge, its left moved in as
+far as the title needs, down to RAIL_SUB_TITLE_MIN_LEFT. A title wider
+than even that is cut with "..." by the painter, inside the slot.
+================
+*/
+export function renewalRailSubTitleFit( rect: UiRect, textWidth: number ): UiRect {
+	const native = renewalRailSubTitle( rect );
+	const right = rect[0] + rect[2] - RAIL_SUB_TITLE_RIGHT_INSET;
+	const left = Math.max( rect[0] + RAIL_SUB_TITLE_MIN_LEFT, Math.min( native[0], right - textWidth ) );
+	return [ left, native[1], right - left, native[3] ];
 }
 
 /*
@@ -510,10 +540,11 @@ The goods grid's cells, in reading order, for one filtered offer list:
 each cell holds an index into offers, or -1 for an empty cell. A
 gendered pair shares one row, male on the left and female on the right,
 in the order the pair first appears. An outfit whose partner the list
-does not hold at all flows like an offer without a sex: the retail
-custom avatar shelf splits one list over three tabs, and its second tab
-(MALL_AVATAR_BOARD_CU_2) holds only female packages, so pairing them drew
-one right-hand column beside an empty one (#5856). Offers without a
+does not hold at all flows like an offer without a sex: a search can
+list one sex of an outfit, and the custom avatar board's second page
+(MALL_AVATAR_BOARD_CU_2), a tab of its own until the window listed the
+pages as one shelf (mall-shelves.ts), held only female packages, so
+pairing them drew one right-hand column beside an empty one (#5856). Offers without a
 partner flow two to a row, after the pair rows they appear among. INFERENCE: no v1.188 binary
 is at hand; the later mall's avatar pages show each outfit's two
 packages side by side, row by row.

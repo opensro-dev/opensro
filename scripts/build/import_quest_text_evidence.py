@@ -163,14 +163,19 @@ def sql_rewards(quests, sql):
 		# refqusetreward columns: 0 QuestID, 1 CodeName, 2 IsView, 3
 		# IsBasicReward, 4 IsItemReward, 5 IsCheckCondition, 6
 		# IsCheckCountry, 7 IsCheckClass, 8 IsCheckGender, 10 Gold, 11 Exp,
-		# 12 SPExp, 13 SP, 14 AP, 16 Hwan, 17 Inventory (slots added), 18
-		# SelectionCnt: how many of the listed items the player picks. The
-		# v1.188 server checks the client's pick count against it (51B370,
-		# record +5, read by 6AD880); QNO_CH_SHAMAN_1 lists fourteen weapons
-		# with 1 here.
+		# 12 SPExp, 13 SP, 14 AP, 15 APType, 16 Hwan, 17 Inventory (slots
+		# added), 18 SelectionCnt: how many of the listed items the player
+		# picks. The v1.188 server checks the client's pick count against it
+		# (51B370, record +5, read by 6AD880); QNO_CH_SHAMAN_1 lists fourteen
+		# weapons with 1 here. APType is the empty "xxx" sentinel when the row
+		# pays no AP; the 30 temple reward rows name TEMPLE_ANUBIS or
+		# TEMPLE_HAROERIS.
+		ap_type = row[15].strip()
+		if ap_type.lower() == "xxx":
+			ap_type = ""
 		rewards["quests"][code] = {"gold": int(row[10]), "exp": int(row[11]), "skillExp": int(row[12]),
-			"skillPoints": int(row[13]), "ap": int(row[14]), "hwan": int(row[16]), "inventorySlots": int(row[17]),
-			"selectionCount": int(row[18]), "checkCountry": int(row[6]) != 0, "items": []}
+			"skillPoints": int(row[13]), "ap": int(row[14]), "apType": ap_type, "hwan": int(row[16]),
+			"inventorySlots": int(row[17]), "selectionCount": int(row[18]), "checkCountry": int(row[6]) != 0, "items": []}
 	for row in item_rows:
 		code = row[1]
 		if code in rewards["quests"]:

@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-graph-hidden-backlog.test.mjs - a looping graph never replays a hidden tab
+graph-hidden-backlog.test.mjs - a looping graph never replays lost time
 
 A background tab draws no frames while the actor clock runs on. The GPU
 graph step ticks every tick from its last to its target on one thread, so
@@ -9,8 +9,8 @@ a looping effect stepped straight to the actor's time after ten hidden
 minutes would replay 12000 ticks in one dispatch, for every effect in a
 crowded fight: the GPU hang behind "Device was lost" (#5894). These tests
 drive the production character renderer (characters.ts) and require such
-a graph to restart into its warm window instead, while an ordinary slow
-frame still steps on.
+a graph to go on where it was instead. The same bound holds for slow
+frames: on a phone the ticks one frame owed made the next slower still.
 
 ===========================================================================
 */
@@ -23,9 +23,14 @@ import assert from "node:assert/strict";
 const { createCharacters } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/characters/characters.ts" ).href
 );
+const { graphSkippedTicks } = await import(
+	sourceFileUrl( "src/engine/foundation/animation/particle-graph-clock.ts" ).href
+);
 const { createGraphClocks } = await import( "../helpers/graph-clocks.mjs" );
 
 const TICKS_PER_SECOND = 20;
+// The most ticks a running graph runs a frame (particle-graph-clock.ts).
+const FRAME_TICKS = 2;
 // The effect's root lives this many ticks and loops.
 const ROOT_FRAMES = 20;
 // Ten hidden minutes.
@@ -77,10 +82,11 @@ const EFFECT = {
 renderer
 
 The character renderer on a fake device whose graphs record every step.
+building holds the graphs back, as while their passes still compile.
 ================
 */
 function renderer() {
-	const owner = createCharacters(), clocks = createGraphClocks();
+	const owner = createCharacters(), clocks = createGraphClocks(), build = { building: false, early: 0 };
 	owner.model( "effect", EFFECT, [] );
 	const gpu = geometryFake( {
 		upload( g ) {
@@ -90,13 +96,17 @@ function renderer() {
 			d.instances = [ ...v ];
 			return d;
 		},
-		particleGraphs: () => clocks.graphs,
+		particleGraphs: () => build.building ? undefined : clocks.graphs,
+		noteEarlyGraph: () => {
+			build.early++;
+		},
 		presentParticles( d ) {
 			d.particles = true;
 		}
 	} );
 	return {
 		clocks,
+		build,
 		/*
 		================
 		frame
@@ -123,29 +133,65 @@ function widestStep( steps, from ) {
 	return Math.max( 0, ...steps.slice( from ).map( s => s.target - s.last ) );
 }
 
-test("a looping graph back from a hidden tab restarts instead of replaying the gap", () => {
+test("a looping graph back from a hidden tab goes on where it was instead of replaying the gap", () => {
 	const r = renderer();
 	try {
 		for ( const time of [ 0, .05, .1 ] ) r.frame( time );
 		const before = r.clocks.steps.length;
 		r.frame( .1 + HIDDEN_SECONDS );
-		assert.equal( r.clocks.released(), 1, "the stale instance is let go" );
-		assert.equal( r.clocks.created(), 2, "and a fresh one takes its place" );
-		assert.ok(
-			widestStep( r.clocks.steps, before ) <= 4 * ROOT_FRAMES,
-			`one dispatch replays at most the warm window, not ${HIDDEN_SECONDS * TICKS_PER_SECOND} ticks`
-		);
+		assert.equal( r.clocks.released(), 0 );
+		assert.equal( widestStep( r.clocks.steps, before ), FRAME_TICKS );
+		assert.equal( r.clocks.steps.at( -1 ).target, 2 + FRAME_TICKS );
 	} finally {
 		r.dispose();
 	}
 });
 
-test("a slow frame steps on through its catch-up without a restart", () => {
+test("slow frames never owe a looping graph's later frames their ticks", () => {
 	const r = renderer();
 	try {
-		for ( const time of [ 0, .05, .1, 1.1, 1.15 ] ) r.frame( time );
-		assert.equal( r.clocks.released(), 0 );
+		r.frame( 0 );
+		const before = r.clocks.steps.length;
+		// One frame a second, as the phone of BR-261223-0138-F3F4 drew.
+		for ( let second = 1; second <= 5; second++ ) r.frame( second );
+		assert.equal( widestStep( r.clocks.steps, before ), FRAME_TICKS );
+		// Fast frames again: one tick each, no catching up.
+		const fast = r.clocks.steps.length;
+		for ( const time of [ 5.05, 5.1, 5.15 ] ) r.frame( time );
+		assert.equal( widestStep( r.clocks.steps, fast ), 1 );
 		assert.equal( r.clocks.created(), 1 );
+	} finally {
+		r.dispose();
+	}
+});
+
+test("ten frames a second keep a looping graph in real time", () => {
+	const r = renderer();
+	try {
+		for ( let tenth = 0; tenth <= 10; tenth++ ) r.frame( tenth / 10 );
+		assert.equal( r.clocks.steps.at( -1 ).target, TICKS_PER_SECOND );
+	} finally {
+		r.dispose();
+	}
+});
+
+test("a graph that ends keeps its time through a slow frame", () => {
+	const ending = [ { ...EFFECT.particleGraph[0], loop: false } ];
+	assert.equal( graphSkippedTicks( ending, 15, false ), 0 );
+	assert.equal( graphSkippedTicks( EFFECT.particleGraph, 15, false ), 15 - FRAME_TICKS );
+});
+
+test("an effect that begins while the graphs still build is noted once and adopts them later", () => {
+	const r = renderer();
+	try {
+		r.build.building = true;
+		for ( const time of [ 0, .05, .1 ] ) r.frame( time );
+		assert.equal( r.build.early, 1, "one effect, however many frames it waits" );
+		assert.equal( r.clocks.created(), 0 );
+		r.build.building = false;
+		r.frame( .15 );
+		assert.equal( r.clocks.created(), 1, "it starts on the graphs the frame they arrive" );
+		assert.equal( r.build.early, 1 );
 	} finally {
 		r.dispose();
 	}

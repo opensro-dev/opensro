@@ -43,6 +43,8 @@ import { multiply } from "@/engine/foundation/math/pose-math";
 
 // The frames a zero-frame element's StaticEmit runs over (walk zeroLife):
 // the 60 s effect budget, the longest life any element may have.
+const BLEND_SRC_ALPHA = 5;
+const BLEND_ONE = 2;
 const ZERO_LIFE_EMIT_FRAMES = 60 * EFFECT_FRAMES_PER_SECOND;
 type Operation = {
 	name: string;
@@ -290,6 +292,7 @@ export function compileEffectProgram(
 	// (particle-graph-shader.ts), as the later engine leaves them where they were
 	// born; the EFP data itself is the v1.150 format byte for byte (#4754).
 	const worldSpace = isNasrunEffect( path );
+	const dungeon = effectProgramKey( path ).startsWith( "dun/" );
 	const nodes: CharacterNode[] = [],
 		primitives: CharacterPrimitive[] = [],
 		channels: CharacterChannel[] = [],
@@ -760,6 +763,10 @@ export function compileEffectProgram(
 							alphaCutoff: 0,
 							blend: true,
 							blendPair,
+							...(dungeon && render === "RenderPlate" && node.viewCommand.name === "ViewBillboard" &&
+									blendPair.source === BLEND_SRC_ALPHA && blendPair.destination === BLEND_ONE ?
+								{ softBillboard: true } :
+								{}),
 							doubleSided: resource.backFaceType === 1,
 							unlit: true,
 							// B153F0..B153F9 disables D3DRS_FOGENABLE for every EFP draw.

@@ -7,9 +7,7 @@ Through the real kill settlement (HandleTargetInteract), as the damage
 ranking's test: a partner's earlier damage and the actor's fatal blow on
 Tiger Girl (an easy unique) each earn honor under the nasrun-unique
 source, permanent balance only (Unranked, #5860); off, nothing. One
-account earns once, on its top contributor; a contributor past the
-level band earns nothing; the source's daily cap, counted in the honor
-ledger over the token day, pays nothing more.
+account earns once per kill on its top contributor at any level.
 
 ===========================================================================
 */
@@ -228,14 +226,14 @@ func TestNasrunUniqueHonorOneAwardPerAccount(t *testing.T) {
 
 /*
 ================
-TestNasrunUniqueHonorSkipsTheLevelBand
+TestNasrunUniqueHonorAtAnyLevel
 ================
 */
-func TestNasrunUniqueHonorSkipsTheLevelBand(t *testing.T) {
+func TestNasrunUniqueHonorAtAnyLevel(t *testing.T) {
 	high := int64(200)
 	actor, partner, _, awards := tokenKill(t, true, func(_ int64, _, partner *enterworld.Character) { partner.Level = &high })
-	if got := honorAwardsFor(awards, partner.ID); len(got) != 0 {
-		t.Fatalf("a contributor past the band earned %v", got)
+	if got := honorAwardsFor(awards, partner.ID); len(got) != 1 {
+		t.Fatalf("a high-level contributor earned %v", got)
 	}
 	if got := honorAwardsFor(awards, actor.ID); len(got) != 1 {
 		t.Fatalf("the actor in band earned %v", got)
@@ -244,36 +242,16 @@ func TestNasrunUniqueHonorSkipsTheLevelBand(t *testing.T) {
 
 /*
 ================
-TestNasrunUniqueHonorStopsAtTheDailyCap
-
-A character whose ledger already holds today's cap earns nothing more;
-one whose award fills the day is told. The seed rides the shape hook,
-which runs before the kill.
+TestNasrunUniqueHonorBeyondTen
 ================
 */
-func TestNasrunUniqueHonorStopsAtTheDailyCap(t *testing.T) {
-	// At the cap: the kill adds no award.
+func TestNasrunUniqueHonorBeyondTen(t *testing.T) {
 	awards := &fakeHonorAwards{}
-	_, partner, result := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true, awards: awards, shape: func(_ int64, _, partner *enterworld.Character) {
-		awards.awards = append(awards.awards, honor.Award{CharacterID: partner.ID, Source: nasrunUniqueHonorSource, Points: nasrun.TokenDailyCap, Unranked: true})
+	_, partner, result := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true, awards: awards, shape: func(_ int64, _, p *enterworld.Character) {
+		awards.awards = append(awards.awards, honor.Award{CharacterID: p.ID, Source: nasrunUniqueHonorSource, Points: 10, Unranked: true})
 	}})
-	if got := honorAwardsFor(awards, partner.ID); len(got) != 1 {
-		t.Fatalf("a capped partner holds %v, want only the seed", got)
-	}
-	if capNotices(partnerFrames(result, partner.ID)) != 0 {
-		t.Fatal("a capped partner was told")
-	}
-
-	// One below the easy award: the kill fills the day and says so.
-	filling := &fakeHonorAwards{}
-	_, fillingPartner, fillingResult := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true, awards: filling, shape: func(_ int64, _, partner *enterworld.Character) {
-		filling.awards = append(filling.awards, honor.Award{CharacterID: partner.ID, Source: nasrunUniqueHonorSource, Points: nasrun.TokenDailyCap - nasrun.TokensEasy, Unranked: true})
-	}})
-	if got := honorAwardsFor(filling, fillingPartner.ID); len(got) != 2 {
-		t.Fatalf("the filling kill paid %v, want the seed and the award", got)
-	}
-	if capNotices(partnerFrames(fillingResult, fillingPartner.ID)) != 1 {
-		t.Fatal("the earner who filled the day was not told")
+	if got := honorAwardsFor(awards, partner.ID); len(got) != 2 || capNotices(partnerFrames(result, partner.ID)) != 0 {
+		t.Fatal(got)
 	}
 }
 

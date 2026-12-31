@@ -34,7 +34,7 @@ creditGID is the contribution credit the prepared source carries: the
 owner's gid for a companion's record, the caster's own otherwise.
 ================
 */
-func seedMonsterAbnormal(t *testing.T, rt *Runtime, gid uint32, record abnormal.Record, creditGID uint32) {
+func seedMonsterAbnormal(t testing.TB, rt *Runtime, gid uint32, record abnormal.Record, creditGID uint32) {
 	t.Helper()
 	current, _ := rt.Monsters.Get(testDivision, gid)
 	plan := []simulation.MonsterDamagePlan{{GID: gid, CreditGID: creditGID, Abnormal: []abnormal.Record{record}, AbnormalSources: rt.Monsters.PrepareAbnormalSources(testDivision, []abnormal.Record{record})}}
@@ -57,16 +57,15 @@ func playerBurnRecord(c *enterworld.Character) abnormal.Record {
 
 /*
 ================
-TestAbnormalPassBuildsOneRosterPerDivision
+TestAbnormalPassBuildsNoRosterForASurvivor
 
-Two monsters of one division carry burns into one pass. The reward
-parties feed is the roster build's one per-build call, so it counts
-builds exactly: the pass must build once, not once per monster, and
-both monsters must still burn. Reverting to per-monster builds fails
-the count.
+Two monsters of one division carry burns that cannot kill into one pass.
+The reward parties feed is the roster build's one per-build call, so it
+counts builds exactly: a tick that pays nobody reads no roster (#4587),
+and both monsters must still burn.
 ================
 */
-func TestAbnormalPassBuildsOneRosterPerDivision(t *testing.T) {
+func TestAbnormalPassBuildsNoRosterForASurvivor(t *testing.T) {
 	rt, clock, actor, target := newCombatTestRuntime(t, 100000)
 	at := rt.LiveSpawnFor(testDivision, actor)
 	at.X += 30
@@ -77,8 +76,8 @@ func TestAbnormalPassBuildsOneRosterPerDivision(t *testing.T) {
 	builds := 0
 	rt.RewardParties = func(string) []RewardParty { builds++; return nil }
 	rt.advanceMonsterAbnormals(clock.NowMs())
-	if builds != 1 {
-		t.Fatalf("roster builds in one pass = %d, want 1", builds)
+	if builds != 0 {
+		t.Fatalf("roster builds for two surviving monsters = %d, want 0", builds)
 	}
 	for _, gid := range []uint32{target.Gid, extra.Gid} {
 		after, _ := rt.Monsters.Get(testDivision, gid)
@@ -93,8 +92,9 @@ func TestAbnormalPassBuildsOneRosterPerDivision(t *testing.T) {
 TestAbnormalPassSettlesTwoKillsOnOneRoster
 
 Two caster-credited burns kill in the same pass. Both kills must pay
-experience and quest credit through the one shared roster: the first
-settlement may not drain or consume what the second one reads.
+experience and quest credit through the one shared roster, built once
+for the pass: the first settlement may not drain or consume what the
+second one reads. Reverting to per-monster builds fails the count.
 ================
 */
 func TestAbnormalPassSettlesTwoKillsOnOneRoster(t *testing.T) {
@@ -107,7 +107,7 @@ func TestAbnormalPassSettlesTwoKillsOnOneRoster(t *testing.T) {
 	seedMonsterAbnormal(t, rt, extra.Gid, record, record.SourceGID)
 	installSmallGoldRef(rt)
 	rt.DropRoll = constantDropRoll(0)
-	var expCalls, questCalls int
+	var expCalls, questCalls, presence int
 	rt.UpdateExperience = func(c *enterworld.Character, exp, sexp int64, _ uint32) ([]wire.Frame, bool) {
 		expCalls++
 		return []wire.Frame{{Opcode: wire.OpExpUpdate}}, true
@@ -116,7 +116,11 @@ func TestAbnormalPassSettlesTwoKillsOnOneRoster(t *testing.T) {
 		questCalls++
 		return nil, true
 	}
+	rt.RewardActorPresent = func(string, string) bool { presence++; return true }
 	rt.advanceMonsterAbnormals(clock.NowMs())
+	if presence != 1 {
+		t.Fatalf("the one online player was asked for %d times, want one roster for the pass", presence)
+	}
 	for _, gid := range []uint32{target.Gid, extra.Gid} {
 		after, _ := rt.Monsters.Get(testDivision, gid)
 		if after.CurrentHP != 0 {

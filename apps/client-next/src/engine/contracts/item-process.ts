@@ -22,6 +22,8 @@ export type ItemProcessCommand =
 		readonly slots: readonly number[];
 		readonly quantity?: number;
 	}
+	| ({ readonly kind: "alchemy-socket"; } & SocketAlchemyRequest)
+	| ({ readonly kind: "alchemy-awaken"; } & AwakenRequest)
 	| { readonly kind: "gacha-open"; readonly gid: number; }
 	| { readonly kind: "gacha-exchange"; readonly gid: number; }
 	| { readonly kind: "gacha-close"; }
@@ -30,6 +32,73 @@ export type ItemProcessCommand =
 	| { readonly kind: "magic-option-close"; }
 	| { readonly kind: "magic-option-take"; readonly slot: number; }
 	| { readonly kind: "magic-option-grant"; readonly codename: string; };
+
+/*
+================
+SocketAlchemyRequest
+
+Port-only (#3911): one change of a bag item's socket. Stone is the stone's bag
+slot, only for an insertion.
+================
+*/
+export type SocketAlchemyAction = "insert" | "make" | "remove";
+export interface SocketAlchemyRequest {
+	readonly action: SocketAlchemyAction;
+	readonly target: number;
+	readonly index: number;
+	readonly stone?: number;
+	// UI to inventory worker only. Never encoded into a socket packet.
+	readonly targetRevision?: number;
+	readonly stoneRevision?: number;
+}
+
+/*
+================
+SocketAlchemyOutcome
+
+The last finished request; stone is the one set or destroyed. Sequence tells a
+new one from a republish.
+================
+*/
+export interface SocketAlchemyOutcome {
+	readonly sequence: number;
+	readonly action: SocketAlchemyAction;
+	readonly stone?: { readonly name: string; readonly level: number; };
+}
+
+/*
+================
+SocketAlchemyState
+================
+*/
+export interface SocketAlchemyState {
+	readonly pending: (SocketAlchemyRequest & { readonly startedAtMs: number; }) | null;
+	readonly outcome?: SocketAlchemyOutcome;
+}
+
+/*
+================
+AwakenRequest
+
+Port-only (#4574): one upgrade, by the bag slots of the equipment and the
+stone. The revisions stay between the UI and the inventory worker.
+================
+*/
+export interface AwakenRequest {
+	readonly target: number;
+	readonly stone: number;
+	readonly targetRevision?: number;
+	readonly stoneRevision?: number;
+}
+
+/*
+================
+AwakenState
+================
+*/
+export interface AwakenState {
+	readonly pending: { readonly target: number; readonly stone: number; readonly startedAtMs: number; } | null;
+}
 
 /*
 ================
@@ -138,6 +207,8 @@ export interface GachaState {
 	readonly slot: number | null;
 	readonly entry: number;
 	readonly started: number;
+	// Port-only, custom: this roll is the quick one (gacha-window.ts gachaRollMs).
+	readonly quick?: boolean;
 	readonly result: "win" | "lose" | null;
 	readonly reward?: { readonly refObjId: number; readonly quantity: number; };
 	readonly error: number | null;

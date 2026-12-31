@@ -17,6 +17,8 @@ generator exists in the tree, so nothing regenerates it.
 
 package paramkeeper
 
+const BerserkGain = 184 // hwir
+
 // NativeDefinition reports the definition for one parameter id, and
 // whether the id exists.
 func NativeDefinition(id uint16) (Definition, bool) {
@@ -233,7 +235,7 @@ func NativeDefinition(id uint16) (Definition, bool) {
 		return Definition{Minimum: 0, Maximum: 999999, Base: 0, Ignore: 0}, true
 	case 183:
 		return Definition{Minimum: 0, Maximum: 100, Base: 0, Ignore: 0}, true
-	case 184:
+	case BerserkGain:
 		return Definition{Minimum: 0, Maximum: 1000, Base: 0, Ignore: 0}, true
 	case 185:
 		return Definition{Minimum: 0, Maximum: 9999999, Base: 0, Ignore: 0}, true

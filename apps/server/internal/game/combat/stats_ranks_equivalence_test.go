@@ -249,7 +249,7 @@ func TestRankRowsMatchTheShippedProjection(t *testing.T) {
 		if !reflect.DeepEqual(wantReturn, gotReturn) || wantSkill != gotSkill {
 			t.Fatalf("%s: damage return changed", label)
 		}
-		if want, got := oldLearnedGroupRanks(c, skills), learnedGroupRanks(c, skills); !reflect.DeepEqual(want, got) {
+		if want, got := oldLearnedGroupRanks(c, skills), learnedGroupRanks(c.Skills, skills); !reflect.DeepEqual(want, got) {
 			t.Fatalf("%s: group ranks changed", label)
 		}
 	}

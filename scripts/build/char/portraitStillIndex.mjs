@@ -106,6 +106,19 @@ export async function noteStill( index, key, still ) {
 
 /*
 ================
+forgetStill
+
+A failed alias check must force another draw on the next build. Keep
+the other keys and all content-addressed PNGs intact.
+================
+*/
+export async function forgetStill( index, key ) {
+	index.entries.delete( key );
+	await finishIndex( index, index.entries );
+}
+
+/*
+================
 finishIndex
 
 Drops the entries keep does not name that have been idle for the

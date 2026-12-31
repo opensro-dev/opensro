@@ -17,7 +17,7 @@ func TestMonsterRefObjRowCarriesBodyRadius(t *testing.T) {
 	row := monsterRefObjRow(monster.MonsterRef{
 		RefObjID: 1933, Codename: "MOB_CH_MANGNYANG", NameStrID: "SN_MOB_CH_MANGNYANG",
 		Name: "Mangyang", Level: 1, MaxHP: 54, BodyRadius: 2,
-	})
+	}, nil)
 	if row.BodyRadius != 2 {
 		t.Fatalf("monster row body radius = %v, want the ref's 2: %+v", row.BodyRadius, row)
 	}

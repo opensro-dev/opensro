@@ -102,6 +102,7 @@ function fixture() {
 					targetPending: 0,
 					inventory: [],
 					inventoryPending: false,
+					mallBusy: false,
 					vitals: [],
 					error: null,
 					casts

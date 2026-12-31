@@ -35,6 +35,21 @@ const INSTANCE_CLOSE_KEY = "UIIT_PORT_INSTANCE_CLOSE_ALERT";
 const WINDOW_NOTIFY = 1;
 const WINDOW_SYSTEM = 2;
 const EVENT_ZONE_KIND_OBJECT = 0x10;
+const ZONE_ENABLED = 1;
+export const GOD_GATE_OPEN = 2;
+
+/*
+================
+gateZoneChange
+
+The renderer reads the zone flag and world picking reads the state word.
+Apply one change to both, preserving the unrelated structure bits.
+================
+*/
+export function gateZoneChange( state: number = 0, flag: number ) {
+	const zoneEnabled = flag === ZONE_ENABLED;
+	return { zoneEnabled, structureState: zoneEnabled ? state | GOD_GATE_OPEN : state & ~GOD_GATE_OPEN };
+}
 
 /*
 ================

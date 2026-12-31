@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -80,6 +81,7 @@ type Item struct {
 	// so a pickup restores them onto the granted row - the ground spawn
 	// wire itself never carries them.
 	MagicOptions []uint64
+	Sockets      domain.ItemSockets
 	Data         uint32 // item record data word (+0x38): capsule monster, Spirit clock
 	// LinkedStorage holds a Magic Cube's elixir rows (#3906) across a
 	// drop so pickup restores them; absent on every other ground item.
@@ -98,8 +100,22 @@ type Item struct {
 	// like MagicOptions, so the seal board's counting can flag forced
 	// supply. The spawn wire never carries it.
 	SealPityForced bool
+	UniqueGacha    bool // Uncollected guaranteed Unique card.
 	// OwnerJID is the temporary native pickup reservation. Zero is public.
 	OwnerJID uint32
+	// OwnerUntil, when set, ends the reservation at its own instant
+	// instead of the native OwnerLifetime after DroppedAt. OwnerExclusive
+	// keeps the reservation to the owner alone: no party share, no pickup
+	// rotation. Port-only, custom (Treasure Rush, SRO_SERVER_MISSIONS: the
+	// winner's 60-second personal reservation). Memory only, like LostTo:
+	// a restart restores the native reservation, already past by then.
+	OwnerUntil     time.Time
+	OwnerExclusive bool
+	// Reserved, when set, reserves the drop to a list of characters
+	// until OwnerUntil instead of to OwnerJID's party (reservation.go;
+	// port-only, custom: the Enraged ranked rewards). OwnerJID stays the
+	// rank's representative, the owner every other viewer is shown.
+	Reserved *Reservation
 	// ForgeBound marks a GM-forged item on the ground plane (port only,
 	// issue #1980): pickup restores the mark, so a bound drop stays bound.
 	ForgeBound bool
@@ -116,6 +132,12 @@ type Item struct {
 	// thief's own account dealt that kill. Memory only: a restart forgets
 	// it, as it forgets the honor runs, so restored goods score nothing.
 	LostTo string
+	// ShedBy is the character whose own caravan shed these trade goods (a
+	// transport's death, its rider's, or its owner leaving the field),
+	// "" for any other drop. Port-only, not native, memory only like
+	// LostTo: job honor gives a thief its own shed haul back
+	// (openCargoRun), never a new steal.
+	ShedBy string
 	// DroppedAt is when the drop hit the ground; the fixture-policy expiry
 	// sweep keys off it. The zero value means "never expires", matching the
 	// fixture, which skips entries without a timestamp.
@@ -161,6 +183,9 @@ func (i Item) SpawnRow(withAppearTail bool) wire.GroundItemRow {
 		row.HasOwner = 1
 		row.OwnerJID = i.OwnerJID
 	}
+	if wire.IsPetGearRef(i.RefObjID) && len(i.MagicOptions) > 0 {
+		row.Tint = companion.PackGearGroundTint(i.MagicOptions)
+	}
 	if withAppearTail {
 		row.AppearFlag = 1
 	}
@@ -204,14 +229,24 @@ type Registry struct {
 	// revision of the last Restore: no log reaches behind it.
 	divLogs     map[string]*divisionLog
 	divLogFloor uint64
-	// ownerStamp is the earliest DroppedAt among owned (reserved)
-	// drops, held so the tick's owner-expiry peek answers in O(1)
-	// instead of walking the plane (#2033). Adds can only lower it;
-	// ownerStampStale says a removal, release, population retirement,
-	// clear or restore may have raised it, so the next peek pays one
-	// refresh walk and is exact again.
-	ownerStamp      time.Time
-	ownerStampStale bool
+	// owned lists each division's reserved drops, the first to turn
+	// public in front, so the tick looks at the drops that are due and
+	// never walks the plane (#2033, #4587). A reservation does not change
+	// while its drop lies there. A drop that leaves early keeps its entry
+	// until the entry is due (dueOwnerLocked).
+	owned map[string][]ownedDrop
+}
+
+/*
+================
+ownedDrop
+
+One reservation: the instant it ends (reservationOf) and the drop it holds.
+================
+*/
+type ownedDrop struct {
+	end time.Time
+	gid uint32
 }
 
 // Revision reports the mutation counter. Two equal reads with no
@@ -312,7 +347,7 @@ func (r *Registry) Add(divisionID string, item Item) Item {
 	item.Summon = domain.CloneCOS(item.Summon)
 	item.LinkedStorage = domain.CloneCOSContainer(item.LinkedStorage)
 	r.division(divisionID)[item.Gid] = item
-	r.noteOwnerStampLocked(item)
+	r.noteOwnedLocked(divisionID, item)
 	r.stampLocked(divisionID, item.Gid)
 	item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 	item.Summon = domain.CloneCOS(item.Summon)
@@ -401,9 +436,6 @@ func (r *Registry) Remove(divisionID string, gid uint32) (Item, bool) {
 	delete(items, gid)
 	r.bumpLocked(divisionID)
 	r.stampLocked(divisionID, gid)
-	if item.OwnerJID != 0 {
-		r.ownerStampStale = true
-	}
 	return item, true
 }
 
@@ -480,9 +512,6 @@ func (r *Registry) ExpireItemsBy(divisionID string, now time.Time, lifetimeOf Li
 		r.bumpLocked(divisionID)
 		for _, item := range expired {
 			r.stampLocked(divisionID, item.Gid)
-			if item.OwnerJID != 0 {
-				r.ownerStampStale = true
-			}
 		}
 	}
 	sort.Slice(expired, func(a, b int) bool { return expired[a].Gid < expired[b].Gid })
@@ -528,81 +557,126 @@ func (r *Registry) HasExpiredBy(divisionID string, now time.Time, lifetimeOf Lif
 HasExpiredOwner
 
 The owner-expiry peek behind ReleaseExpiredOwners, across every
-division: some reserved drop sits at or past its owner lifetime.
-Answers from the cached earliest owned DroppedAt under the registry
-lock (#2033): adds lower it in O(1), and the only writes that can
-raise it - removals, owner releases, population retirements, clears
-and restores - mark it stale, so the next peek pays one refresh walk
-and every peek stays exact. The release pass still re-checks every
-row under the maintenance barrier.
+division: some drop's reservation is over. It reads the front of each
+division's owned list, so an idle tick pays nothing for the drops that
+lie there (#2033).
 ================
 */
-func (r *Registry) HasExpiredOwner(now time.Time, lifetime time.Duration) bool {
+func (r *Registry) HasExpiredOwner(now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.ownerStampStale {
-		r.refreshOwnerStampLocked()
-	}
-	return !r.ownerStamp.IsZero() && now.Sub(r.ownerStamp) >= lifetime
-}
-
-/*
-================
-noteOwnerStampLocked
-
-Lower the cached earliest owned stamp for one stored row. An add can
-only move the earliest boundary earlier, never later, so this is the
-one owner write that needs no refresh walk. Caller holds r.mu.
-================
-*/
-func (r *Registry) noteOwnerStampLocked(item Item) {
-	if item.OwnerJID == 0 || item.DroppedAt.IsZero() {
-		return
-	}
-	if r.ownerStamp.IsZero() || item.DroppedAt.Before(r.ownerStamp) {
-		r.ownerStamp = item.DroppedAt
-	}
-}
-
-/*
-================
-refreshOwnerStampLocked
-
-Recompute the earliest owned stamp with one walk of the plane. Runs
-only when a mutation that can raise the minimum marked the cache
-stale, so idle ticks never pay it. Caller holds r.mu.
-================
-*/
-func (r *Registry) refreshOwnerStampLocked() {
-	r.ownerStamp = time.Time{}
-	for _, items := range r.byDivision {
-		for _, item := range items {
-			r.noteOwnerStampLocked(item)
+	for divisionID := range r.owned {
+		if _, due := r.dueOwnerLocked(divisionID, now); due {
+			return true
 		}
 	}
-	r.ownerStampStale = false
+	return false
+}
+
+/*
+================
+noteOwnedLocked
+
+Lists one stored row's reservation by its end. Drops arrive nearly in that
+order, so the entry lands at or near the back. Caller holds r.mu.
+================
+*/
+func (r *Registry) noteOwnedLocked(divisionID string, item Item) {
+	drop, owned := reservationOf(item)
+	if !owned {
+		return
+	}
+	if r.owned == nil {
+		r.owned = make(map[string][]ownedDrop)
+	}
+	queue := r.owned[divisionID]
+	at := sort.Search(len(queue), func(i int) bool { return queue[i].end.After(drop.end) })
+	r.owned[divisionID] = slices.Insert(queue, at, drop)
+}
+
+/*
+================
+relistOwnedLocked
+
+Lists every reservation of a plane that was replaced wholesale. Caller
+holds r.mu.
+================
+*/
+func (r *Registry) relistOwnedLocked() {
+	r.owned = make(map[string][]ownedDrop, len(r.byDivision))
+	for divisionID, items := range r.byDivision {
+		var queue []ownedDrop
+		for _, item := range items {
+			if drop, owned := reservationOf(item); owned {
+				queue = append(queue, drop)
+			}
+		}
+		slices.SortFunc(queue, func(a, b ownedDrop) int { return a.end.Compare(b.end) })
+		r.owned[divisionID] = queue
+	}
+}
+
+/*
+================
+reservationOf
+
+One stored row's reservation: it ends at the row's own OwnerUntil, or the
+native OwnerLifetime after the drop. A public drop has none, and one without
+a drop time never ends.
+================
+*/
+func reservationOf(item Item) (ownedDrop, bool) {
+	end := item.OwnerUntil
+	if end.IsZero() {
+		end = item.DroppedAt.Add(OwnerLifetime)
+	}
+	return ownedDrop{end: end, gid: item.Gid}, item.OwnerJID != 0 && !item.DroppedAt.IsZero()
+}
+
+/*
+================
+dueOwnerLocked
+
+The division's next reservation that is over. An entry whose drop left before
+its time (a pickup, an expiry, a retired population) is thrown out here, once
+it is due. The id of such a drop may lie on the ground again: the end tells
+the two apart. Caller holds r.mu.
+================
+*/
+func (r *Registry) dueOwnerLocked(divisionID string, now time.Time) (uint32, bool) {
+	queue := r.owned[divisionID]
+	for len(queue) > 0 && !now.Before(queue[0].end) {
+		// No row reads as a public drop.
+		lies, owned := reservationOf(r.byDivision[divisionID][queue[0].gid])
+		if owned && lies.end.Equal(queue[0].end) {
+			return lies.gid, true
+		}
+		queue = queue[1:]
+		r.owned[divisionID] = queue
+	}
+	return 0, false
 }
 
 // ReleaseExpiredOwners makes reserved drops public at the native 30-second
-// boundary without replacing their entity identity. The caller broadcasts
+// boundary (or at a reservation's own OwnerUntil) without replacing their
+// entity identity. The caller broadcasts
 // 0x31E2 for each returned row; subsequent calls return nothing.
 /*
 ================
 ReleaseExpiredOwners
 ================
 */
-func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifetime time.Duration) []Item {
+func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time) []Item {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	items := r.byDivision[divisionID]
 	var released []Item
-	for gid, item := range items {
-		if item.OwnerJID == 0 || item.DroppedAt.IsZero() || now.Sub(item.DroppedAt) < lifetime {
-			continue
-		}
-		item.OwnerJID = 0
+	for gid, due := r.dueOwnerLocked(divisionID, now); due; gid, due = r.dueOwnerLocked(divisionID, now) {
+		r.owned[divisionID] = r.owned[divisionID][1:]
+		item := items[gid]
+		item.OwnerJID, item.OwnerUntil, item.OwnerExclusive, item.Reserved = 0, time.Time{}, false, nil
 		items[gid] = item
 		item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 		item.Summon = domain.CloneCOS(item.Summon)
@@ -611,7 +685,6 @@ func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifeti
 	}
 	if len(released) > 0 {
 		r.bumpLocked(divisionID)
-		r.ownerStampStale = true
 		for _, item := range released {
 			r.stampLocked(divisionID, item.Gid)
 		}
@@ -735,12 +808,10 @@ func (r *Registry) Clear(divisionID string) {
 		// Every gid of the vanished division is a delete.
 		for gid := range items {
 			r.stampLocked(divisionID, gid)
-			if items[gid].OwnerJID != 0 {
-				r.ownerStampStale = true
-			}
 		}
 	}
 	delete(r.byDivision, divisionID)
+	delete(r.owned, divisionID)
 }
 
 // PendingKey is the key a pending pickup approach is tracked under. The

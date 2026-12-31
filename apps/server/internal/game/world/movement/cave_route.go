@@ -396,7 +396,9 @@ func (s *dungeonSpawnSurface) floorCellAt(x, y, z float64) (int, int, int, bool)
 				localZ < mesh.minZ || localZ > mesh.maxZ {
 				continue
 			}
-			for cell := 0; cell < mesh.cellCount(); cell++ {
+			candidates := mesh.deckCandidates(localX, localZ, false)
+			for k := 0; k < candidates.count; k++ {
+				cell := candidates.cell(k)
 				if mesh.cellMissedBy(cell, localX, localX, localZ, localZ) {
 					continue
 				}

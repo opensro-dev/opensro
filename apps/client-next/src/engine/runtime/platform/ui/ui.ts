@@ -18,6 +18,7 @@ import type { UiBridge, UiControl, UiEvent, UiSemantics } from "@/engine/contrac
 import { controlHitRect, rangePressOnThumb } from "@/engine/foundation/ui/hit-test";
 import { clickCtrlHeld, createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
 import { configureCredentialHints } from "./credential-hints";
+import { configureEnterKey, screenEnter } from "./screen-keyboard";
 import { createDragShield } from "./drag-shield";
 import { createTouchInspection } from "./touch-inspect";
 const INPUT_FONT_PIXELS = 12;
@@ -66,6 +67,11 @@ export function createUiBridge(
 		}
 	>();
 	let composing = false;
+	// The control a primary pointer press landed on, and the control that
+	// holds browser focus because of such a press (BR-261214-2311-3AE7):
+	// Enter on it is a game key, not a second click. Keyboard focus (Tab)
+	// clears it.
+	let pointerPressed: Element | null = null, pointerFocus: Element | null = null;
 	// An Enter whose keydown reported a composition (Firefox on Linux reports
 	// keyCode 229 / isComposing for plain typing under IBus or Fcitx, and a
 	// lost compositionend can leave `composing` set). Its keyup submits unless
@@ -229,6 +235,8 @@ export function createUiBridge(
 	root.addEventListener( "focusin", event => {
 		release();
 		const el = event.target as HTMLElement;
+		pointerFocus = el === pointerPressed ? el : null;
+		pointerPressed = null;
 		emit( { kind: "focus", id: el.dataset.uiId ?? null } );
 	}, { signal: lifetime.signal } );
 	root.addEventListener( "focusout", event => {
@@ -244,9 +252,28 @@ export function createUiBridge(
 		) slot.element.value = slot.value.value ?? "";
 		emit( { kind: "focus", id: null } );
 	}, { signal: lifetime.signal } );
+	/*
+	================
+	submitFromScreen
+
+	Enter on an on-screen keyboard submits, also in the middle of a word: such
+	a keyboard composes every word it types, and an input method that takes
+	Enter for itself reports keyCode 229.
+	================
+	*/
+	function submitFromScreen( event: KeyboardEvent ) {
+		const el = event.target;
+		if ( event.repeat || event.keyCode === 229 || !(el instanceof HTMLInputElement) ) return;
+		event.preventDefault();
+		composing = false;
+		imeEnter = null;
+		edit( el, el.dataset.uiId! );
+		emit( { kind: "activate", id: "submit" } );
+	}
 	const layoutKeys = createLayoutKeys();
 	root.addEventListener( "keydown", event => {
 		event.stopPropagation();
+		if ( screenEnter( event ) ) submitFromScreen( event );
 		if ( !event.code ) return;
 		if ( event.isComposing || composing || event.keyCode === 229 ) {
 			if ( event.key === "Enter" && !event.repeat && event.target instanceof HTMLInputElement ) {
@@ -300,12 +327,32 @@ export function createUiBridge(
 			if ( !event.repeat ) emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
 			return;
 		}
+		// BR-261214-2311-3AE7: a mouse click leaves browser focus on the
+		// clicked button, and the browser turns Enter into a second click on
+		// it (the mastery reopened the dialog it had just opened). The
+		// original client has no such focus: Enter goes to the game, where
+		// the open window's Enter rule lives. A button the keyboard focused
+		// (Tab, :focus-visible) keeps Enter-to-activate.
+		if ( event.key === "Enter" && pointerFocusedButton( event.target ) ) {
+			event.preventDefault();
+			if ( !event.repeat ) emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
+			return;
+		}
 		const editing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
 		if ( !editing && !event.repeat ) heldKey( code, true );
 		if (
 			code !== "Escape" && code !== "Space" && event.key !== "Enter" &&
 			!editing && !event.repeat
-		) emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey, space: layoutKeys.held( "Space" ) } );
+		) {
+			emit( {
+				kind: "key",
+				code,
+				shift: event.shiftKey,
+				ctrl: event.ctrlKey,
+				space: layoutKeys.held( "Space" ),
+				...(event.altKey ? { alt: true } : {})
+			} );
+		}
 		if ( code === "Escape" && !event.repeat ) {
 			emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
 			// The GM prompt owns Escape: it dismisses the catalogue and keeps
@@ -423,6 +470,25 @@ export function createUiBridge(
 		const slot = controls.get( el.dataset.uiId! );
 		return slot?.element === el ? slot : undefined;
 	}
+	/*
+	================
+	pointerFocusedButton
+
+	A game button holding browser focus that a pointer press gave it.
+	:focus-visible cannot tell: Chromium starts matching it on the keydown
+	itself, before the handler reads it.
+	================
+	*/
+	function pointerFocusedButton( target: EventTarget | null ) {
+		const slot = current( target );
+		return slot?.value.kind === "button" && slot.element === pointerFocus;
+	}
+	window.addEventListener( "pointerdown", event => {
+		if ( event.button !== 0 ) return;
+		pointerPressed = current( event.target )?.element ?? null;
+		// A press on the control that already holds focus fires no focusin.
+		if ( pointerPressed && pointerPressed === document.activeElement ) pointerFocus = pointerPressed;
+	}, { capture: true, signal: lifetime.signal } );
 	// Drag regions prevent the browser's default pointer-down focus transfer.
 	// Retire the previous control's focus first, including a press on the world,
 	// so a button cannot remain highlighted after the player starts a new action.
@@ -723,7 +789,7 @@ export function createUiBridge(
 		const slot = current( event.target );
 		if (
 			slot?.value.kind === "button" && !slot.value.captureKeys && !slot.value.disabled && !event.repeat &&
-			(event.code === "Space" || event.key === "Enter")
+			!event.defaultPrevented && (event.code === "Space" || event.key === "Enter")
 		) emit( { kind: "press", id: slot.value.id } );
 	}, { signal: lifetime.signal } );
 	root.addEventListener( "keyup", () => emit( { kind: "press", id: null } ), { signal: lifetime.signal } );
@@ -794,7 +860,8 @@ export function createUiBridge(
 		suppressClick = null;
 		const slot = current( event.target );
 		if (
-			event.button !== 0 || !slot || slot.value.disabled || slot.value.kind === "region" && !slot.value.draggable
+			event.button !== 0 || !slot || slot.value.disabled ||
+			slot.value.kind === "region" && !slot.value.draggable && !slot.value.pressable
 		) return;
 		emit( { kind: "press", id: slot.value.id } );
 		if ( slot.value.draggable ) {
@@ -912,6 +979,7 @@ export function createUiBridge(
 							"text";
 						element.maxLength = control.maxLength ?? (control.kind === "password" ? 1024 : 256);
 						configureCredentialHints( element, control.id );
+						configureEnterKey( element, control.id );
 						element.spellcheck = false;
 						element.setAttribute( "autocapitalize", "off" );
 						element.setAttribute( "autocorrect", "off" );
@@ -1014,10 +1082,12 @@ export function createUiBridge(
 					el.value = control.value ?? "";
 				}
 				// The transparent editor's glyph metrics and hit box use the same
-				// physical-to-CSS conversion as the visible bitmap UI.
-				const fontSize = INPUT_FONT_PIXELS * scale + "px";
+				// physical-to-CSS conversion as the visible bitmap UI, and the
+				// letters shrink with a box fitted to a small screen.
+				const textScale = scale * (control.textScale ?? 1);
+				const fontSize = INPUT_FONT_PIXELS * textScale + "px";
 				if ( el.style.fontSize !== fontSize ) el.style.fontSize = fontSize;
-				if ( el instanceof HTMLTextAreaElement ) el.style.lineHeight = 16 * scale + "px";
+				if ( el instanceof HTMLTextAreaElement ) el.style.lineHeight = 16 * textScale + "px";
 				// The element covers the control's hit area, which can be larger
 				// than what it draws (controlHitRect), so the browser's hit test
 				// and topmostControlAt agree.

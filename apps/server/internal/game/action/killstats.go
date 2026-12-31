@@ -125,6 +125,7 @@ tick only drains the flush - its write runs on its own goroutine.
 ================
 */
 type killStatTracker struct {
+	balance       balanceSample
 	mu            sync.Mutex
 	cells         map[killStatKey]*killStatCell
 	lastAccrualMs int64
@@ -267,13 +268,7 @@ func (rt *Runtime) advanceKillStats(nowMs int64) {
 			}
 			var online []*enterworld.Character
 			for division, ids := range entered {
-				for _, c := range rt.deps.CharactersForDivision(division) {
-					if c != nil {
-						if _, ok := ids[c.ID]; ok {
-							online = append(online, c)
-						}
-					}
-				}
+				online = rt.appendOnlineSample(online, division, ids, elapsed)
 			}
 			rt.killStats.accrue(killStatDayOf(nowMs), online, elapsed)
 		}
@@ -386,7 +381,9 @@ func (rt *Runtime) flushKillStatsAsync() {
 	if rows == nil {
 		return
 	}
+	sample := rt.killStats.takeBalance()
 	go func() {
+		sample.report()
 		err := rt.KillStatsFlush(rows)
 		rt.settleKillStats(rows, err, rt.killStatTodayS())
 		if err != nil {

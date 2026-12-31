@@ -161,16 +161,23 @@ export function createObjectCull( device: GPUDevice, retire: Retire, indirectDra
 	*/
 	function writeSlot( slot: number, draw: DeviceDraw, adopted: boolean ) {
 		const at = slot * ARG_WORDS;
+		const indexChanged = argWords[at] !== draw.indexCount;
+		const rangeChanged = argWords[at + 2] !== draw.firstIndex || argWords[at + 3] !== (draw.baseVertex >>> 0);
 		argWords[at] = draw.indexCount;
 		argWords[at + 2] = draw.firstIndex;
 		argWords[at + 3] = draw.baseVertex;
 		argWords[at + 4] = 0;
 		if ( adopted ) device.queue.writeBuffer( args!, at * 4, argWords.buffer, at * 4, ARG_BYTES );
 		else {
-			device.queue.writeBuffer( args!, at * 4, argWords.buffer, at * 4, 4 );
-			device.queue.writeBuffer( args!, (at + 2) * 4, argWords.buffer, (at + 2) * 4, ARG_BYTES - 8 );
+			if ( indexChanged ) device.queue.writeBuffer( args!, at * 4, argWords.buffer, at * 4, 4 );
+			if ( rangeChanged ) {
+				device.queue.writeBuffer( args!, (at + 2) * 4, argWords.buffer, (at + 2) * 4, ARG_BYTES - 8 );
+			}
 		}
 		const record = slot * RECORD_WORDS;
+		// CPU culling must reselect its visible count even when the owner
+		// supplied the same total. The indirect path keeps that count on GPU.
+		if ( !adopted && indirectDraws && recordWords[record + 4] === draw.instanceCount ) return;
 		recordWords[record + 4] = draw.instanceCount;
 		recordWords[record + 5] = 1;
 		device.queue.writeBuffer( records!, record * 4, recordWords.buffer, record * 4, RECORD_WORDS * 4 );

@@ -23,20 +23,29 @@ byte-identical:
 
 and stages every prize item the tree lacks in its own shard
 (itemdata_190004.txt) under fresh, marker-kept identities. Every such item
-is v1.696 event Seal gear (ITEM_EVENT_*_RARE, degrees 1 to 9): the native
-rare row with one cell more, the "maximum sockets" parameter, which the
-v1.150 layout has no reader for and which this import resets to its
-unused value. The event rows reuse the native names, models and icons;
-the asset closure copies whatever this tree does not have yet.
+is v1.696 event Seal gear (ITEM_EVENT_*_RARE, degrees 1 to 10) with a
+"maximum sockets" parameter, which the v1.150 layout has no reader for and
+which this import resets to its unused value. The event rows reuse the
+native names, models and icons; the asset closure copies whatever this
+tree does not have yet.
+
+Prize stats (owner, 2026-12-22, #6657): v1.696 rebalanced its weapons and
+accessories, this tree's normal gear did not follow, so a prize blade hit
+32% harder than the same blade from a monster. A prize takes every stat
+cell from this tree's normal item of its name: the native row up to degree
+9, the equipment import's row (cap110_item_import, an earlier step) at
+degree 10. Only while that import is off, and the tree has no such item to
+differ from, does a degree-10 prize keep the later stats.
 
 The pool rules (owner, 2026-11-27):
   - sets 1 and 2 only: the premium card's sets 3 and 4 are out of scope;
   - no degree-11 prize: a row whose minimum level cap (column 16) is 101
     or more is dropped;
-  - no degree-10 gear (owner, 2026-11-30): the shard's 10th degree is
-    disabled until the level cap moves, so degree-10 equipment rows
-    (cap 91) are dropped like degree 11's; degree-10 expendables (the
-    alchemy stones) are not gear and stay;
+  - degree-10 gear only once the cap moves (owner, 2026-11-30): while
+    the shard's level cap (variant_gates.gate_level_cap) is below 91,
+    degree-10 equipment rows (cap 91) are dropped like degree 11's;
+    from cap 91 up (the cap-100 shard) they stay; degree-10
+    expendables (the alchemy stones) are not gear and always stay;
   - Seal-tier odds (owner, 2026-11-30, port-only): the later pool pays
     Star, Moon and Sun entries of a degree at one chance; here a gear
     entry's chance scales by its tier, Star x3, Moon x2, Sun x1 over 3,
@@ -65,6 +74,7 @@ from pathlib import Path
 
 from content import alexandria_npcs as characters
 from content import alexandria_npcs as text_tables
+from content import berserk_look_import as looks
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
@@ -80,6 +90,7 @@ from content import variant_tables
 from core.atomic_write import write_atomically
 from core import build_env
 from core import pin_file
+from variant import variant_gates
 
 FLAG = "SRO_MAGIC_POP_V1696"
 MARKER = ".opensro-magic-pop.json"
@@ -116,6 +127,10 @@ POOL_ENABLED, POOL_SET, POOL_REWARD, POOL_CHANCE, POOL_ENTRY, POOL_MIN_LEVEL = 0
 NORMAL_SETS = ("1", "2")
 # Degree 11 opens at cap 101 (degree 10 at 91).
 DROPPED_MIN_LEVEL = 101
+# The lowest shard level cap that opens degree-10 gear: the v1.696 cap
+# column every degree-10 row carries. Below it the gear leaves the pool.
+DEGREE10_GEAR_OPENS_AT = 91
+DEGREE10 = 10
 # refgachatreeforclientuidata.txt: the group and subgroup label columns.
 TREE_COLUMNS = 10
 TREE_LABELS = (6, 8)
@@ -151,14 +166,26 @@ WITHHELD = (
 	# alchemy catalyst, the summon flowers, the Hwan look items) are no
 	# longer withheld; they ship as native and their effects follow.
 )
+# ================
+# RETIRED
+#
+# Prizes whose pool row leaves while the item itself still imports: a
+# player may already hold one, so its row and id stay (published_ids).
+# Owner, 2026-12-14: the skill point scroll leaves the lose set. Neither
+# the v1.188 server nor the later one handles its type (3/3/3/12): use
+# falls to the default refusal, so as a prize it is a dead draw (#6385).
+# ================
+RETIRED = {
+	"ITEM_EVENT_SKILLPOINT_SCROLL": "retired: native item without an effect",
+}
 # The lose set (gachanpcmap column 4 of the normal card).
 LOSE_SET = "2"
 EXPENDABLE = ("3", "3")
 
 # The summon flower structure kinds: the item's first parameter description
 # names the kind; the kind's default skill (column 84) is the field skill.
-# Flower 01 is staged for PR B but stays refused on use, see the server's
-# summonflower.go.
+# Flower 01 is the taunt (the server's summonflowertaunt.go): monsters
+# around it attack the flower.
 FLOWER_KIND_PREFIX = "STRUCTURE_SUMMON_FLOWER_"
 FLOWER_KIND_IDS = (41225, 41226, 41227, 41228, 41229)
 # The ambient animation sets the kinds play. No skill column reaches them,
@@ -179,7 +206,34 @@ FLOWER_SKILL_TEXTS = tuple(f"SN_SKILL_SUMMON_FLOWER_{number:02d}" for number in 
 SOCKET_PARAM = 156
 SOCKET_LABEL = "소유 가능한 최대 소켓 수"
 EVENT_PREFIX = "ITEM_EVENT_"
+NORMAL_PREFIX = "ITEM_"
 MAX_DEGREE = 10
+# The stat cells of an equipment row: durability, defense, absorption,
+# attack, reinforce, critical and their ranges (enterworld/itemrefs.go).
+STAT_FIRST = items.SET + 1
+# What a prize and its normal item have in common, by column.
+KIND_COLUMNS = (items.TYPE_FIRST, items.TYPE_SECOND, items.TYPE_THIRD, items.TYPE_FOURTH, items.RACE, items.CLASS)
+
+
+# ================
+# drop_closed_degree10
+#
+# The pool without its degree-10 gear while the shard's level cap is below
+# DEGREE10_GEAR_OPENS_AT (owner, 2026-11-30: the 10th degree opens when
+# the cap moves). Expendables of that degree (the alchemy stones) are not
+# gear and stay. Each dropped row is counted in dropped.
+# ================
+def drop_closed_degree10(pool, later_by_code, dropped, level_cap):
+	if level_cap >= DEGREE10_GEAR_OPENS_AT:
+		return pool
+	kept = []
+	for row, code in pool:
+		if gear_degree(later_by_code[code]) == DEGREE10:
+			reason = "dropped: degree 10 gear"
+			dropped[reason] = dropped.get(reason, 0) + 1
+			continue
+		kept.append((row, code))
+	return kept
 
 
 # ================
@@ -278,6 +332,37 @@ def convert_gear(row, identity):
 
 
 # ================
+# normal_code
+#
+# The normal item a prize codename stands for.
+# ================
+def normal_code(code):
+	return NORMAL_PREFIX + code.removeprefix(EVENT_PREFIX)
+
+
+# ================
+# take_normal_stats
+#
+# A converted prize row with the stats of this tree's normal item, and
+# whether there was one. normal_rows is the tree's gear by codename. A
+# missing item refuses, except at degree 10 with the equipment import off
+# (degree10_items): then nothing in the tree has the prize's name.
+# ================
+def take_normal_stats(row, normal_rows, degree10_items):
+	code = row[items.CODENAME]
+	twin = normal_rows.get(normal_code(code))
+	if twin is None:
+		if gear_degree(row) == DEGREE10 and not degree10_items:
+			return row, False
+		raise ValueError(f"Magic POP prize {code} has no normal item {normal_code(code)} in this tree")
+	if any(row[column] != twin[column] for column in KIND_COLUMNS):
+		raise ValueError(f"Magic POP prize {code} is not the kind of {normal_code(code)}")
+	matched = list(row)
+	matched[STAT_FIRST:items.PARAM_FIRST] = twin[STAT_FIRST:items.PARAM_FIRST]
+	return matched, True
+
+
+# ================
 # select_pool
 #
 # The surviving pool rows and why the others went. later_codes maps the
@@ -311,19 +396,19 @@ def select_pool(pool_rows, later_codes):
 
 
 # ================
-# tree_item_ids
+# tree_item_rows
 #
-# This tree's item ids by codename, every listed shard but this layer's.
+# This tree's item rows by codename, every listed shard but this layer's.
 # ================
-def tree_item_ids(read):
-	ids = {}
+def tree_item_rows(read):
+	rows = {}
 	for shard in read.files("itemdata.txt"):
 		if shard == ITEM_SHARD:
 			continue
 		for cells in read.rows(shard):
 			if len(cells) > items.CODENAME and cells[items.SERVICE] == "1":
-				ids.setdefault(cells[items.CODENAME], int(cells[items.IDENTITY]))
-	return ids
+				rows.setdefault(cells[items.CODENAME], cells)
+	return rows
 
 
 # ================
@@ -348,7 +433,7 @@ def check_machine(read, npc_rows):
 # ================
 def remove_import(variant, prior, marker):
 	effects.reap_later_effects(variant, prior)
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
 	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
 	variant_tables.remove_shard(variant, CHARACTER_INDEX, CHARACTER_SHARD)
 	variant_tables.remove_shard(variant, SKILL_INDEX, SKILL_SHARD)
@@ -424,11 +509,12 @@ def flower_rows(read):
 # stage_flowers
 #
 # The prize closure the item rows cannot carry: the five structure kinds
-# (all five, so PR B's taunt flower needs no importer change), their
+# (all five, the taunt flower included), their
 # skills, names, characterinfo rows and ambient animation sets on
 # later_world_import.stage_kinds, then the kinds' own models. The model
 # walk also copies their materials and idle particles. The skills' effect
 # programs and sound tracks are later_presentation's pass in the builder.
+# The Berserk looks' auras are staged in the same skilleffect pass.
 # Returns the stage summary and the asset records its marker owns.
 # ================
 def stage_flowers(variant, read, prior, archives):
@@ -438,7 +524,7 @@ def stage_flowers(variant, read, prior, archives):
 		lambda code: code.startswith(FLOWER_KIND_PREFIX),
 		# The death base is an animation/effect base alone: v1.696
 		# skilldata has no row for it, so it is not a staged skill.
-		extra_effect_bases=FLOWER_EFFECT_BASES + (FLOWER_DEATH_BASE,))
+		extra_effect_bases=FLOWER_EFFECT_BASES + (FLOWER_DEATH_BASE,) + looks.LOOK_EFFECT_BASES)
 	# The later Data archive holds its models under res/ (the equipment
 	# walk resolves them the same way); the characterinfo model cell
 	# names them without it, so the seed carries the prefix.
@@ -469,7 +555,7 @@ def stage_magic_pop(variant, v1696_root, env):
 	name_path = variant_tables.text_path(NAME_TABLE)
 	# A rebuild, and the off path, start from the tables without this
 	# import's own text rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.strip_records(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	named = str(v1696_root or "").strip() or build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not flag_enabled(env) or not named:
@@ -491,17 +577,7 @@ def stage_magic_pop(variant, v1696_root, env):
 			later_by_code.setdefault(row[items.CODENAME], row)
 		later_codes = {row[items.IDENTITY]: row[items.CODENAME] for row in later_rows}
 		pool, dropped = select_pool(read_later.rows(SOURCE_POOL), later_codes)
-		# Degree-10 gear leaves (owner, 2026-11-30): the shard's 10th
-		# degree is disabled until the cap moves. Expendables of that
-		# degree (the alchemy stones) are not gear and stay.
-		kept_pool = []
-		for row, code in pool:
-			if gear_degree(later_by_code[code]) == 10:
-				reason = "dropped: degree 10 gear"
-				dropped[reason] = dropped.get(reason, 0) + 1
-				continue
-			kept_pool.append((row, code))
-		pool = kept_pool
+		pool = drop_closed_degree10(pool, later_by_code, dropped, variant_gates.gate_level_cap(env))
 		npc_rows = [row for row in read_later.rows(SOURCE_NPC_MAP) if row and row[0].strip()]
 		tree_rows = [row for row in read_later.rows(SOURCE_TREE) if row and row[0].strip()]
 		if any(len(row) != TREE_COLUMNS for row in tree_rows):
@@ -509,13 +585,17 @@ def stage_magic_pop(variant, v1696_root, env):
 		check_machine(read, npc_rows)
 		flowers, flower_assets = stage_flowers(variant, read_later, prior, archives)
 
-		present = tree_item_ids(read)
+		normal_rows = tree_item_rows(read)
+		present = {code: int(row[items.IDENTITY]) for code, row in normal_rows.items()}
 		missing = sorted({code for _, code in pool if code not in present})
 		occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, missing, prior.get("items", {}))
 		lose_codes = {code for row, code in pool if row[POOL_SET] == LOSE_SET}
 		carried_codes = {code for code in missing if code in lose_codes and gear_degree(later_by_code[code]) == 0}
-		gear = [convert_gear(later_by_code[code], allocated[code]) for code in missing if code not in carried_codes]
+		converted = [convert_gear(later_by_code[code], allocated[code]) for code in missing if code not in carried_codes]
+		matches = [take_normal_stats(row, normal_rows, shared.enabled(env)) for row in converted]
+		gear = [row for row, _ in matches]
+		later_stats = [row[items.CODENAME] for row, matched in matches if not matched]
 		carried = [convert_carried(later_by_code[code], allocated[code]) for code in missing if code in carried_codes]
 		items.plain_worn_models(gear)
 		staged = gear + carried
@@ -530,16 +610,21 @@ def stage_magic_pop(variant, v1696_root, env):
 		ui_path = variant_tables.text_path(UI_TABLE)
 		ui_raw = read.file(UI_TABLE, missing=b"")
 		labels, absent_labels = ui_labels(ui_raw, tree_rows, read_later)
-		# Carried prizes have an icon and a drop model but no worn mesh.
+		# Carried prizes have an icon and a drop model but no worn mesh; the
+		# Berserk looks' suits are copied beside them.
 		assets = shared.copy_asset_closure(gear, variant, archives, worn=True) if gear else []
 		if carried:
 			assets += shared.copy_asset_closure(carried, variant, archives, worn=False)
+			assets += looks.copy_look_suits(carried_codes, variant, archives)
 		assets += flower_assets
 	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
 
 	ids = {**present, **{code: allocated[code] for code in missing}}
 	pool_out = []
 	for row, code in pool:
+		if code in RETIRED:
+			dropped[RETIRED[code]] = dropped.get(RETIRED[code], 0) + 1
+			continue
 		cells = list(row)
 		cells[POOL_REWARD] = str(ids[code])
 		# Seal-tier odds (owner, 2026-11-30): the authored chance is the
@@ -566,6 +651,7 @@ def stage_magic_pop(variant, v1696_root, env):
 		"laterArchiveHashes": identities,
 		"pool": {"rows": len(pool_out), "perSet": per_set, "dropped": dict(sorted(dropped.items()))},
 		"items": {row[items.CODENAME]: int(row[items.IDENTITY]) for row in staged},
+		"laterStats": later_stats,
 		"characters": flowers["characters"], "skills": flowers["skills"],
 		"animationBases": flowers["animationBases"], "effectBases": flowers["effectBases"],
 		"characterInfo": flowers["characterInfo"], "nameSymbols": flowers["nameSymbols"],
@@ -577,7 +663,9 @@ def stage_magic_pop(variant, v1696_root, env):
 			"The server reads gachaitemset_v1696.txt only with SRO_MAGIC_POP_V1696 on.",
 			"v1.696 authors no glow or seal row for ITEM_EVENT_ gear; none is added.",
 			"Premium card sets 3 and 4 are not staged.",
-			"Owner balance (2026-11-30, port-only): no degree-10 gear, gear chances scale Star x3, Moon x2, Sun x1 over 3, and no Luck/Steady stone prizes (shop goods).",
+			"Owner balance (2026-11-30, port-only): degree-10 gear only from level cap 91, gear chances scale Star x3, Moon x2, Sun x1 over 3, and no Luck/Steady stone prizes (shop goods).",
+			"Owner (2026-12-22, #6657): prize gear has the stats of this tree's normal item; laterStats names the prizes with no such item.",
+			"Owner (2026-12-14): the skill point scroll stays an item but is no lose-set prize; no server version gives it an effect.",
 		],
 	}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())

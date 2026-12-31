@@ -15,18 +15,22 @@ restores the text lines it replaced.
 ==========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import json
 import os
 import pk2_fixture
 import tempfile
 import unittest
+import unittest.mock as mock
 from pathlib import Path
 
 from content import alexandria_npcs as characters
+from core import build_env
 from content import tomb_quest_tables as quest_tables
 from test_nasrun_import import archive_bytes, utf16
 
 CODES = tuple(quest.code for quest in quest_tables.QUESTS)
 GENERAL = "QNO_TQ_GENERALORDER_4"
+COMPLETIONS = json.loads(quest_tables.COMPLETIONS.read_text(encoding="utf-8"))
 HEAD_TITLE = "SRO_GGW_MENU_TQ_GENERAL_MSG"
 HEAD_ENGLISH = "The General's Order"
 
@@ -55,6 +59,11 @@ def text_row(key, english):
 	row = ["1", key, "korean"] + ["0"] * 12
 	row[characters.TEXT_ENGLISH_COLUMN] = english
 	return row
+
+
+def character_row(identity, codename):
+	row = ["1", identity, codename] + ["0"] * 8
+	return "	".join(row)
 
 
 # ================
@@ -164,6 +173,26 @@ class TombQuestTablesTest(unittest.TestCase):
 			quest_tables.quest_rows(later, variant, CODES)
 
 	# ================
+	# test_a_completed_line_stays_native
+	#
+	# The later client's third General's Order hunts 100 Tomb Snake Masters
+	# where v1.150 and the server ask for 200 Sarin Yeom: a blank row the
+	# completion catalog translates keeps its line, and one whose Korean the
+	# catalog does not know takes the later row.
+	# ================
+	def test_a_completed_line_stays_native(self):
+		key = "SN_CON_QNO_TQ_GENERALORDER_3_02"
+		later = [[text_row(key, "Hunt 100 Tomb Snake Master's (%d)")]]
+		native = text_row(key, "")
+		native[quest_tables.TEXT_KOREAN_COLUMN] = COMPLETIONS[key]["source"]
+		raw = table("\t".join(native), "")
+		self.assertEqual(quest_tables.merge_text(raw, later, (key,)), (raw, [], {}))
+		changed = table("\t".join(text_row(key, "")), "")
+		merged, appended, replaced = quest_tables.merge_text(changed, later, (key,))
+		self.assertEqual((appended, list(replaced)), ([], [key]))
+		self.assertIn("Tomb Snake Master", merged.decode("utf-16"))
+
+	# ================
 	# test_text_symbols
 	#
 	# Quest keys by codename (a stage variant's lines ride its quest's
@@ -213,11 +242,19 @@ class TombQuestTablesTest(unittest.TestCase):
 			self.assertNotIn("23258", npcpos)
 			self.assertIn("2021", npcpos)
 
+	# ================
+	# test_stage_then_switch_off_restores
+	#
+	# Without the v1.696 root (CI's case) only the tables stage. The
+	# workstation's own SRO_V1696_ROOT is blanked, so the run never
+	# reads a real client.
+	# ================
 	def test_stage_then_switch_off_restores(self):
-		with tempfile.TemporaryDirectory() as scratch:
+		with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(os.environ, {build_env.V1696_ROOT_ENV: ""}):
 			vsro, native, output, text_root = stage_fixture(Path(scratch))
 			before = {path.name: path.read_bytes() for path in text_root.iterdir()}
 			summary = quest_tables.add_tomb_quest_tables(vsro, native, output)
+			self.assertEqual(summary["placements"], [])
 			self.assertTrue(summary["enabled"])
 			self.assertEqual(summary["quests"], sorted(CODES))
 			questdata = (text_root / "questdata.txt").read_bytes().decode("utf-16")
@@ -229,10 +266,42 @@ class TombQuestTablesTest(unittest.TestCase):
 			self.assertTrue((output / ".opensro-tomb-quest-tables.json").exists() or
 				any(path.name == quest_tables.MARKER for path in output.rglob(quest_tables.MARKER)))
 			# Switch off: the reap restores the variant exactly.
-			import unittest.mock as mock
 			with mock.patch.object(quest_tables, "enabled", return_value=False):
 				summary = quest_tables.add_tomb_quest_tables(vsro, native, output)
 			self.assertEqual(summary, {"enabled": False})
+			after = {path.name: path.read_bytes() for path in text_root.iterdir()}
+			self.assertEqual(after, before)
+
+	# ================
+	# test_placements_follow_the_later_npcpos
+	#
+	# With the v1.696 root named, a quest NPC the variant has but does
+	# not stand gets the later client's standing row (its first five
+	# columns): Moonshadow here. The potion merchant already stands and
+	# an id the variant never names is ignored. Off, the reap takes the
+	# row back out.
+	# ================
+	def test_placements_follow_the_later_npcpos(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			base = Path(scratch)
+			vsro, native, output, text_root = stage_fixture(base)
+			later = base / "v1696"
+			later.mkdir()
+			moonshadow = ["2001", "25001", "100", "0", "200", "1"]
+			standings = [moonshadow, ["2002", "25000", "1", "0", "1"], ["9999", "1", "1", "1", "1"]]
+			(later / "Media.pk2").write_bytes(archive_bytes({quest_tables.NPCPOS_TABLE: utf16(standings)}))
+			(text_root / quest_tables.CHARACTER_INDEX).write_bytes(table("characterdata_100.txt", ""))
+			(text_root / "characterdata_100.txt").write_bytes(table(character_row("2001", "NPC_CH_MOONSHADOW"),
+				character_row("2002", "NPC_CH_POTION"), ""))
+			(text_root / quest_tables.NPCPOS_TABLE).write_bytes(table("2002	25000	1	0	1", ""))
+			before = {path.name: path.read_bytes() for path in text_root.iterdir()}
+			with mock.patch.dict(os.environ, {build_env.V1696_ROOT_ENV: str(later)}):
+				summary = quest_tables.add_tomb_quest_tables(vsro, native, output)
+			self.assertEqual(summary["placements"], [moonshadow[:5]])
+			npcpos = (text_root / quest_tables.NPCPOS_TABLE).read_bytes().decode("utf-16")
+			self.assertEqual([line.split("	")[0] for line in npcpos.splitlines() if line], ["2002", "2001"])
+			with mock.patch.object(quest_tables, "enabled", return_value=False):
+				quest_tables.add_tomb_quest_tables(vsro, native, output)
 			after = {path.name: path.read_bytes() for path in text_root.iterdir()}
 			self.assertEqual(after, before)
 

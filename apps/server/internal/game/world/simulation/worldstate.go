@@ -175,6 +175,7 @@ func (w *WorldState) StandUp(nowMs int64) bool {
 const (
 	MotionNone       uint8 = 0
 	MotionSitting    uint8 = 4
+	MotionRestricted uint8 = 0x0f // no player writer yet; the native gates name it
 	MotionWall       uint8 = 0x11
 	MotionPostureNow uint8 = 0x12
 )
@@ -424,12 +425,13 @@ func (w *WorldState) UpdateMovementSpeeds(walk, run float32, now int64) bool {
 	moving := w.groundActive() || w.MoveSegment.Valid() && now < w.MoveSegment.ArrivesAtMs
 	w.Walk, w.Run = walk, run
 	if moving {
-		angular, sailing := w.MoveSegment.GroundAngular, w.MoveSegment.Sailing
+		previous := w.MoveSegment
 		w.MoveSegment = w.TravelSegment(live, w.Spawn, w.MovementMode, now)
 		if w.MoveSegment != nil {
-			w.MoveSegment.Sailing = sailing
-			w.MoveSegment.GroundAngular = angular
+			w.MoveSegment.GroundAngular = previous.GroundAngular
+			w.MoveSegment.Sailing = previous.Sailing
 			w.MoveSegment.GroundContinuation = true
+			w.MoveSegment.Owners = previous.remainingOwners(now, w.Spawn)
 		}
 	}
 	return true

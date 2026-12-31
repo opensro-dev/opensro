@@ -358,11 +358,16 @@ its raiders; every other player wears the other-player sign. ai says the
 row is an AI player, which the world page draws larger.
 ================
 */
+export function betaSignIcon( name: string ): string {
+	if ( name.startsWith( "[AI]" ) ) {
+		if ( name.includes( "Trader" ) ) return "mm_sign_npc.ddj";
+		if ( name.includes( "Thief" ) ) return "mm_sign_monster.ddj";
+	}
+	return "mm_sign_otherplayer.ddj";
+}
+
 export function betaPlayerSign( name: string ): { readonly path: string; readonly ai: boolean; } {
-	const ai = name.startsWith( "[AI]" );
-	if ( ai && name.includes( "Trader" ) ) return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_npc.ddj" ), ai };
-	if ( ai && name.includes( "Thief" ) ) return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_monster.ddj" ), ai };
-	return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_otherplayer.ddj" ), ai };
+	return { path: nativeImage( MAP_SIGN_ROOT + betaSignIcon( name ) ), ai: name.startsWith( "[AI]" ) };
 }
 /*
 ================

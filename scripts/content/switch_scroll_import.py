@@ -152,7 +152,7 @@ def stage_switch_scrolls(variant):
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	# A rebuild, and the off path, start from the table without this
 	# import's own text rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	scrolls = enabled_scrolls()
 	if not scrolls:
 		variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)

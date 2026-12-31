@@ -229,9 +229,19 @@ results (type 7), self effects and linked follow-ups do not qualify.
 	Validate the appended stage capacity before publishing any HP changes.
 	================
 	*/
-	function continueCast( cast: CastState, phase: NonNullable<ReturnType<typeof castPhase>>, shotAtMs?: number ) {
+	function continueCast(
+		cast: CastState,
+		phase: NonNullable<ReturnType<typeof castPhase>>,
+		shotAtMs?: number,
+		continuedAtMs?: number
+	) {
 		const continued = appendCastResults(
-			{ ...cast, target: cast.target || phase.target },
+			{
+				...cast,
+				target: cast.target || phase.target,
+				// Only a linked stage re-arms the window; a WAIT release (mode 1) keeps it.
+				continuedAtMs: continuedAtMs ?? cast.continuedAtMs
+			},
 			phase.results,
 			phase.stageCount
 		);
@@ -427,8 +437,8 @@ results (type 7), self effects and linked follow-ups do not qualify.
 		Start the local press's cast animation now (cast-prediction.ts).
 		================
 		*/
-		predict( skill: number, target: number, now: number, deadlineMs: number ) {
-			if ( localGid ) prediction.predict( localGid, skill, target, now, deadlineMs );
+		predict( skill: number, target: number, now: number, deadlineMs: number, queuedOneWayMs = 0 ) {
+			if ( localGid ) prediction.predict( localGid, skill, target, now, deadlineMs, queuedOneWayMs );
 		},
 		/*
 		================
@@ -765,11 +775,12 @@ results (type 7), self effects and linked follow-ups do not qualify.
 				skill = v.getUint32( 2, true ),
 				target = phase.target;
 			const linked = effectRefs.get( skill )?.linkedSkillId ?? 0;
+			const laterStage = linked !== 0 && linked !== skill;
 			let active: CastState | undefined;
-			if ( linked && linked !== skill ) {
+			if ( laterStage ) {
 				const instance = linkedInstance( caster, linked );
 				if ( instance.cast ) {
-					continueCast( instance.cast, phase );
+					continueCast( instance.cast, phase, undefined, now );
 					active = casts.get( instance.cast.token );
 				} else if ( instance.effect ) {
 					// SetupMotionMetadata (kind 2/3) allocates no result-stage
@@ -785,7 +796,7 @@ results (type 7), self effects and linked follow-ups do not qualify.
 					damage = impacts.reduce( ( sum, hit ) => sum + hit.damage, 0 ),
 					fatal = impacts.some( hit => hit.fatal );
 				applyPhase( token, caster, phase );
-				const predictedToken = caster === localGid ? prediction.adopt( caster, skill ) : undefined;
+				const predictedToken = caster === localGid ? prediction.adopt( caster, skill, now ) : undefined;
 				// Another local cast that holds the caster (anything but a known
 				// instant row) opened first: the press waits behind it, so its
 				// predicted animation would run early.
@@ -822,8 +833,10 @@ results (type 7), self effects and linked follow-ups do not qualify.
 					attackedNameUntil = now + 20000;
 				}
 			}
-			const metadata = caster === localGid ?
-				skillMetadata.find( r => r.id === v.getUint32( 2, true ) ) :
+			// A chain's later stage never restarts the pressed skill's timer:
+			// 67ADD0 files it under the stage's own id, which no slot shows.
+			const metadata = caster === localGid && !laterStage ?
+				skillMetadata.find( r => r.id === skill ) :
 				undefined;
 			if ( metadata ) cooldowns.accepted( metadata, now - oneWayMs(), now );
 			// This snapshot is authority for worker decisions. Effective HP is owned
@@ -843,6 +856,23 @@ results (type 7), self effects and linked follow-ups do not qualify.
 				if ( at !== null && at > now && cast?.caster === gid && cast.cancelledAtMs === undefined ) return true;
 			}
 			return false;
+		},
+		/*
+		================
+		finishMotion
+
+		The cast's last motion stage ended at atMs (cast-motion-end.ts): 8E60C0
+		leaves action state 2 and ExitCastState runs the deco's own
+		RequestCancellation, the same retirement a B505 mode 2 requests. A
+		token that also owns an attached effect (a wall, an aura) is that
+		effect's bracket: the server's close or B6A0 still ends it.
+		================
+		*/
+		finishMotion( token: number, atMs: number ) {
+			const cast = casts.get( token );
+			if ( !cast || cast.resultOnly || cast.cancelledAtMs !== undefined ) return;
+			if ( attachedEffects.some( effect => effect.token === token ) ) return;
+			requestCancellation( cast, atMs );
 		},
 		/*
 		================

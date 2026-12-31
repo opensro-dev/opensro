@@ -15,12 +15,10 @@ import (
 	"encoding/binary"
 	"sync/atomic"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/linkedpulse"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -58,7 +56,7 @@ func (rt *Runtime) structureRepairTarget(c *enterworld.Character, use skillItemU
 	if !target.Ref.Structure || target.StructureState&structureDestroyedMask != 0 || target.CurrentHP == target.EffectiveMaxHP() {
 		return none, repairInvalidStructure
 	}
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	definition, ok := enterworld.WorldDefinition(c)
 	if !ok || !definition.Siege() {
 		return none, repairOutsideFortress
 	}

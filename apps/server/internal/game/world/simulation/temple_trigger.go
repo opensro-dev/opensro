@@ -166,6 +166,52 @@ func (s *MonsterState) StructureByZone(division string, lease instance.Lease, zo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForLease(division, lease)
+	return structureByZoneLocked(state, zone)
+}
+
+/*
+================
+SwitchTempleZone
+
+Commit the switch to this lease before looking for a visible gate. A late
+spawn reads the same bit. Only a changed live gate needs a state packet.
+================
+*/
+func (s *MonsterState) SwitchTempleZone(division string, lease instance.Lease, zone uint32, open bool) (monster.Instance, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(division, lease)
+	if state == nil || zone == 0 {
+		return monster.Instance{}, false
+	}
+	if open && state.openTempleZones == nil {
+		state.openTempleZones = make(map[uint32]bool)
+	}
+	if open {
+		state.openTempleZones[zone] = true
+	} else {
+		delete(state.openTempleZones, zone)
+	}
+	gate, found := structureByZoneLocked(state, zone)
+	if !found || gate.Ref.TypeID4 != structureKindGodGate || gate.CurrentHP == 0 || gate.StructureState&structureStateDestroyed != 0 {
+		return monster.Instance{}, false
+	}
+	if (gate.StructureState&templeGateOpen != 0) == open {
+		return gate, false
+	}
+	gate.StructureState ^= templeGateOpen
+	state.instances.set(gate.Gid, gate)
+	return gate, true
+}
+
+/*
+================
+structureByZoneLocked
+
+Look up a layer's current occupant with the population lock held.
+================
+*/
+func structureByZoneLocked(state *divisionMonsterState, zone uint32) (monster.Instance, bool) {
 	if state == nil {
 		return monster.Instance{}, false
 	}

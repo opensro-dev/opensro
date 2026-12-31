@@ -125,11 +125,7 @@ func (s *Service) guilds(r *http.Request) (any, error) {
 	if sortBy == guildSortPower {
 		// Rank on the power ordering before the name filter, as the
 		// cached list does for level, so a search keeps power places.
-		all = append([]GuildRow{}, all...)
-		sort.SliceStable(all, func(i, j int) bool { return guildPowerBefore(all[i], all[j]) })
-		for i := range all {
-			all[i].Rank = i + 1
-		}
+		all = powerRows(all)
 	}
 	rows := []GuildRow{}
 	for _, row := range all {
@@ -231,4 +227,14 @@ func (s *Service) rankGuilds() []GuildRow {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// --- Rank a copy so the level board stays intact. ---
+func powerRows(all []GuildRow) []GuildRow {
+	all = append([]GuildRow{}, all...)
+	sort.SliceStable(all, func(i, j int) bool { return guildPowerBefore(all[i], all[j]) })
+	for i := range all {
+		all[i].Rank = i + 1
+	}
+	return all
 }

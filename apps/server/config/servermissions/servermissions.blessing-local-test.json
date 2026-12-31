@@ -1,0 +1,32 @@
+{
+	"cooldownMinutes": 1,
+	"reminderMinutes": [1],
+	"missions": [
+		{
+			"id": "blessing-test",
+			"kind": "test-counter",
+			"name": "Blessing Test",
+			"description": "Local test: /mission complete (or /mission progress 1) unlocks Blacksmith's Blessing.",
+			"target": 1
+		}
+	],
+	"events": [
+		{
+			"id": "blacksmith-blessing",
+			"kind": "blacksmith-blessing",
+			"name": "Blacksmith's Blessing",
+			"description": "Local test: equipment reinforcement success rates +3 percentage points for 3 minutes.",
+			"preparationMinutes": 1,
+			"params": { "durationMinutes": 3, "bonusPercentagePoints": 3, "expirationReminderMinutes": [2, 1] }
+		},
+		{
+			"id": "blacksmith-blessing-strong",
+			"kind": "blacksmith-blessing",
+			"name": "Blacksmith's Blessing",
+			"description": "Local overlap test (enable, then /mission reload): +5 percentage points for 1 minute, inside the +3 window.",
+			"disabled": true,
+			"preparationMinutes": 0,
+			"params": { "durationMinutes": 1, "bonusPercentagePoints": 5, "expirationReminderMinutes": [] }
+		}
+	]
+}

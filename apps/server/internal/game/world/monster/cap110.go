@@ -22,8 +22,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"opensro.online/server/internal/game/world/alexandria"
 )
 
 const EnvCap110Monsters = "SRO_CAP110_MONSTERS"
@@ -53,11 +51,7 @@ Cap110Enabled
 ================
 */
 func Cap110Enabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvCap110Monsters))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvCap110Monsters)
 }
 
 /*
@@ -71,11 +65,7 @@ Ships off; it switches on with the cap-110 catalogue (#1607).
 ================
 */
 func Cap110Level100Enabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvCap110Level100))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvCap110Level100)
 }
 
 /*
@@ -117,8 +107,8 @@ func AppendCap110(template Template, textdataDir string, enabled bool) (Template
 	if !enabled {
 		return template, nil
 	}
-	if city, err := alexandria.EnabledFromEnv(); err != nil || !city {
-		return Template{}, fmt.Errorf("%s needs %s on: its nests stand in the Alexandria regions", EnvCap110Monsters, alexandria.EnvAlexandria)
+	if err := requirePopulation(EnvCap110Monsters, nil); err != nil {
+		return Template{}, err
 	}
 	data, err := os.ReadFile(filepath.Join(textdataDir, cap110PopulationFile))
 	if err != nil {
@@ -328,8 +318,9 @@ func appendNestRows(template Template, data []byte, rules nestRules) (Template, 
 		}
 		nest := NestRow{
 			NestID: row.NestID, WorldCode: worldCode, PolicyPinned: true,
-			SpawnPoint: SpawnPoint{RefObjID: ref.RefObjID, RegionID: row.RegionID, X: row.X, Y: row.Y, Z: row.Z},
-			Radius:     row.Radius, GenerateRadius: row.GenerateRadius, MaxCount: row.MaxCount,
+			PartyStripped: SourceWorldStripsParty(row.WorldID),
+			SpawnPoint:    SpawnPoint{RefObjID: ref.RefObjID, RegionID: row.RegionID, X: row.X, Y: row.Y, Z: row.Z},
+			Radius:        row.Radius, GenerateRadius: row.GenerateRadius, MaxCount: row.MaxCount,
 			RespawnDelayMinSec: row.RespawnDelayMinSec, RespawnDelayMaxSec: row.RespawnDelayMaxSec,
 			Respawn: row.Respawn, InitialDir: row.InitialDir, SpawnType: row.SpawnType, ChampionGenPercentage: row.ChampionGenPercentage,
 			HiveKey: row.HiveKey, HiveMaxCount: row.HiveMaxCount,

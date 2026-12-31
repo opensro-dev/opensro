@@ -220,6 +220,9 @@ type MonsterMoverOps struct {
 	// PlayerStoneCursed reports a standing stone curse (abnormal slot 12,
 	// native char+0xC44). nil curses nobody.
 	PlayerStoneCursed func(divisionID string, playerGID uint32) bool
+	// PlayerSealed reports a player no monster may see: port-only,
+	// custom, a ranked duel's fighter (SRO_PVP_QUEUE). nil seals nobody.
+	PlayerSealed func(divisionID string, playerGID uint32) bool
 	// SiegeObjectHostile is the siege-object hostility rule toward a
 	// player (the fortress war, guild and union, murderer and guild-war
 	// tests) for a guard or tablet monster of ownerGuildID; bodyAdmits is
@@ -630,7 +633,7 @@ func (ops *MonsterMoverOps) planDirectSegment(instance *monster.Instance, mover 
 	if ops.hasPlanner() {
 		// Walk from the cell under the monster (native source pNavCell).
 		navigation = ops.planPath(callerForMode(mover.Mode()), from, mover.LiveNavOwner(nowMs), goal)
-		if navigation == nil {
+		if navigation == nil || instance.LeavesFloor(from.Y, navigation.Rest().Y) {
 			if moveIssued && mover.ArriveMs <= mover.DepartMs {
 				mover.NoteMoveStopped(from)
 			}
@@ -836,7 +839,7 @@ func anchorPose(instance *monster.Instance) monster.Pose {
 		// The native home tests use the nest anchor, not the randomized
 		// spawn candidate.
 		// Using Spawn shifts the home boundary separately for every sibling.
-		return monster.Pose{RegionID: instance.Nest.RegionID, X: instance.Nest.X, Y: instance.Nest.Y, Z: instance.Nest.Z}
+		return nestAnchorPose(&instance.Nest)
 	}
 	return monster.Pose{
 		RegionID: instance.Spawn.RegionID,
@@ -844,6 +847,17 @@ func anchorPose(instance *monster.Instance) monster.Pose {
 		Y:        instance.Spawn.Y,
 		Z:        instance.Spawn.Z,
 	}
+}
+
+/*
+================
+nestAnchorPose
+
+The point a nest with controls measures its home boundary from.
+================
+*/
+func nestAnchorPose(nest *monster.NestRow) monster.Pose {
+	return monster.Pose{RegionID: nest.RegionID, X: nest.X, Y: nest.Y, Z: nest.Z}
 }
 
 /*

@@ -17,8 +17,10 @@ distance.
 
 While a player is down, the native move command drops its
 ground commands and its commands wait (skillCastPostureBlocked); a hit on
-it reads motion 8 (reqc). This file owns the state; the strike owners plan
-and commit it.
+it reads motion 8 (reqc). The object command itself is not refused in motion
+8: a pickup within reach is taken lying down, and one that must walk first
+waits for the player to stand (holdApproach). This file owns the state; the
+strike owners plan and commit it.
 
 ===========================================================================
 */
@@ -98,7 +100,8 @@ func (rt *Runtime) planPlayerDisplacement(r displacementRoll) (*playerDisplaceme
 		return nil, nil
 	}
 	return rt.planActorDisplacement(r, displacementTarget{flags: flags, recovery: recovery, level: levelByte(r.victim),
-		allowed: rt.playerDisplaceable(r.division, r.victim, r.now)})
+		allowed: rt.playerDisplaceable(r.division, r.victim, r.now),
+		walled:  !r.skill.WallBypass && rt.wallStanding(r.division, r.victim.Name)})
 }
 
 /*
@@ -106,6 +109,8 @@ func (rt *Runtime) planPlayerDisplacement(r displacementRoll) (*playerDisplaceme
 displacementTarget
 
 A creature uses its own authored flags and level, never its owner's model.
+walled says a standing Force wall takes the hit: the native hit pushes
+nobody behind one, down or back.
 ================
 */
 type displacementTarget struct {
@@ -113,6 +118,7 @@ type displacementTarget struct {
 	recovery uint32
 	level    uint8
 	allowed  bool
+	walled   bool
 }
 
 /*
@@ -123,6 +129,9 @@ The native admission, roll and displacement are shared for every actor class.
 ================
 */
 func (rt *Runtime) planActorDisplacement(r displacementRoll, target displacementTarget) (*playerDisplacement, error) {
+	if target.walled {
+		return nil, nil
+	}
 	to := monster.Pose{RegionID: r.at.RegionID, X: r.at.X, Y: r.at.Y, Z: r.at.Z}
 	if r.skill.Knockdown.Present && target.flags&displacementFlagKnockdown != 0 && target.allowed {
 		chance := uint32(combat.KnockdownChance(r.skill.Knockdown.Rank, r.skill.Knockdown.Chance, target.level))
@@ -161,7 +170,7 @@ func (rt *Runtime) playerDisplaceable(division string, victim *enterworld.Charac
 	if rt.PlayerKnockedDown(division, victim.Name, now) {
 		return false
 	}
-	if victim.ActiveCOS != nil && victim.ActiveCOS.Mounted {
+	if victim.MountedCOS() != nil {
 		return false
 	}
 	if rt.casterSitting(division, victim) {
@@ -204,6 +213,7 @@ func (rt *Runtime) commitPlayerDisplacementInDoor(division string, victim *enter
 	rt.notePlacement(victim, "knockback")
 	victim.World.MoveSegment = nil
 	rt.ClearCombatIntent(division, victim.Name)
+	rt.retirePickupApproach(division, victim.Name)
 	withdrawn := rt.cancelPreparingProjectile(division, victim.Name)
 	rt.playerDisplacements.Store(key, *d)
 	return point, withdrawn, true
@@ -240,16 +250,30 @@ A knocked-down player's motion 8, until its hold ends.
 ================
 */
 func (rt *Runtime) PlayerKnockedDown(division, name string, now int64) bool {
+	return rt.playerDownUntil(division, name, now) != 0
+}
+
+/*
+================
+playerDownUntil
+
+When a knocked-down player's hold ends, 0 for a player who is not down.
+================
+*/
+func (rt *Runtime) playerDownUntil(division, name string, now int64) int64 {
 	value, ok := rt.playerDisplacements.Load(simulation.WorldKey(division, name))
 	if !ok {
-		return false
+		return 0
 	}
 	d := value.(playerDisplacement)
 	if now >= d.untilMs {
 		rt.playerDisplacements.Delete(simulation.WorldKey(division, name))
-		return false
+		return 0
 	}
-	return d.down
+	if !d.down {
+		return 0
+	}
+	return d.untilMs
 }
 
 /*
@@ -292,4 +316,26 @@ func (rt *Runtime) playerTargetMotion(division string, c *enterworld.Character, 
 		return motionKnockedDown
 	}
 	return 0
+}
+
+/*
+================
+downedTargetRefused
+
+The last test of the reference server's skill target permission check,
+run for every character target, a monster as much as a player: a target
+in motion 8 (knocked down) takes only a skill whose parameters carry a
+da block (the record's down-attack pointer, +0x240). Basic attacks and
+ordinary skills have none; the down attacks (the blade's stabs, the
+Europe strikes) do.
+
+The check refuses with 0x3006. Port inference, recorded here: a new cast
+or a repeating attack aimed at a downed target waits for it to stand
+(skillCastDeferred) instead of ending the attack, the way the client
+holds its command; a linked stage or a prepared release is refused as
+the native execution check refuses it.
+================
+*/
+func downedTargetRefused(skill enterworld.SkillRow, motion uint8) bool {
+	return motion == motionKnockedDown && !skill.Attack.DownAttack.Present
 }

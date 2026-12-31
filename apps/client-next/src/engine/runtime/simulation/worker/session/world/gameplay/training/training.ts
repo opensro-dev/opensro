@@ -18,6 +18,7 @@ createTraining
 ================
 */
 export function createTraining( send: ( frame: WireFrame ) => void ) {
+	let receiptSequence = 0;
 	let state: TrainingState = { phase: "idle" };
 	let masteryTotalOverride: number | undefined;
 	return {
@@ -65,7 +66,9 @@ export function createTraining( send: ( frame: WireFrame ) => void ) {
 		================
 		*/
 		receipt( opcode: number, id?: number ) {
-			state = trainingTransition( state, { type: "receipt", opcode, id } );
+			const next = trainingTransition( state, { type: "receipt", opcode, id } );
+			if ( next !== state ) receiptSequence++;
+			state = next;
 		},
 		/*
 		================
@@ -86,6 +89,7 @@ export function createTraining( send: ( frame: WireFrame ) => void ) {
 		state() {
 			return {
 				masteryTotalOverride,
+				trainingReceipt: receiptSequence,
 				trainingPending: state.phase !== "idle",
 				trainingError: state.phase === "uncertain" ?
 					"Training result is unknown. Reconnect before trying again." :
@@ -98,6 +102,7 @@ export function createTraining( send: ( frame: WireFrame ) => void ) {
 		================
 		*/
 		reset() {
+			receiptSequence = 0;
 			masteryTotalOverride = undefined;
 			state = trainingTransition( state, { type: "reset" } );
 		},
@@ -107,6 +112,7 @@ export function createTraining( send: ( frame: WireFrame ) => void ) {
 		================
 		*/
 		dispose() {
+			receiptSequence = 0;
 			masteryTotalOverride = undefined;
 			state = { phase: "idle" };
 		}

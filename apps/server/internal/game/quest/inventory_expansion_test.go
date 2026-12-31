@@ -21,6 +21,8 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -33,13 +35,13 @@ The shipped catalog with the action owner planning the inventory.
 func expansionRuntime(t *testing.T) *Runtime {
 	t.Helper()
 	defs, items := loadShippedDefinitions(t)
-	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) {
-		return nil, true
-	}, nil)
+	deps := &enterworld.Deps{Items: items, Levels: enterworld.NewTextdataLevels(gamedatatest.TextdataDir(t))}
+	rewards := progression.NewRuntime(deps)
+	rt, err := NewRuntime(deps, defs, rewards.ExperienceUpdater(), rewards.SkillPointsUpdater())
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}
-	rt.PlanInventory = action.NewRuntime(&enterworld.Deps{Items: items}, nil).PlanQuestInventory
+	rt.PlanInventory = action.NewRuntime(deps, nil).PlanQuestInventory
 	return rt
 }
 

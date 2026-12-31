@@ -23,7 +23,7 @@ server's worldgeom package (internal/game/world/geometry.go) name for name:
 */
 
 import { hypot2 } from "@/engine/foundation/math/hypot";
-import { minimapPoseKey } from "@/engine/foundation/gameplay/minimap-floor-key";
+import { minimapFloorAt } from "@/engine/foundation/gameplay/minimap-floor-key";
 
 export const REGION_SIZE = 1920;
 export const DUNGEON_REGION_BIT = 0x8000;
@@ -404,5 +404,5 @@ export function sameDungeonFloor(
 	if ( local.regionId !== target.regionId || game?.navigationFloor === undefined ) {
 		return false;
 	}
-	return game.minimapFloors?.[minimapPoseKey( target )] === game.navigationFloor;
+	return minimapFloorAt( game.minimapFloors, target ) === game.navigationFloor;
 }

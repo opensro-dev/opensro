@@ -414,3 +414,22 @@ func TestTextdataSkillsReadsANegativeCoolTimeGroup(t *testing.T) {
 		t.Fatalf("row 31151 out-of-range negative column 18 pinned replacement: %+v", outOfRange.Replacement)
 	}
 }
+
+/*
+================
+TestExplicitZeroImpactIsNotOneHit
+
+The later Earth and Pandora attack rows have type two with a zero count.
+================
+*/
+func TestExplicitZeroImpactIsNotOneHit(t *testing.T) {
+	fields := make([]string, skilldataColEncodedTail)
+	fields = append(fields, "6386804", "5", "60", "0", "0", "60", "28003", "2", "0")
+	if hits, cause := encodedMultiImpactCount(fields); hits != 0 || cause != "explicit zero count" {
+		t.Fatalf("zero-count row returned %d, %q", hits, cause)
+	}
+	fields[len(fields)-1] = "3"
+	if hits, cause := encodedMultiImpactCount(fields); hits != 3 || cause != "" {
+		t.Fatalf("valid multi-hit returned %d, %q", hits, cause)
+	}
+}

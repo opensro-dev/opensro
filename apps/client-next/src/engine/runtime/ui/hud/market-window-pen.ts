@@ -17,7 +17,8 @@ import type { MarketDestination, MarketRow, MarketState } from "@/engine/contrac
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
+import type { HudItemSlotContext } from "./hud-view";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
 // The window's size and its inner margin.
@@ -30,7 +31,6 @@ export const LEFT_WIDTH = 680;
 export const IFCOMMON = "Media/interface/ifcommon/";
 export const ARROW_SIZE = 16;
 export const ARROW_INSET = 6;
-export const CHECK_SIZE = 16;
 // The right column: List an item, the account's pages, the rules.
 export const RIGHT_LEFT = MARGIN + LEFT_WIDTH + MARGIN;
 export const RIGHT_WIDTH = WIDTH - RIGHT_LEFT - MARGIN;
@@ -54,7 +54,7 @@ MarketPaint
 
 The frame's primitives, handed in by ui.ts, their owner: the window,
 the native buttons and close box, a plain rect, and an item slot with its
-tooltip control (bound to ui.ts's slot context).
+tooltip control.
 ================
 */
 export type Mark = readonly [number, number, number, number];
@@ -85,6 +85,7 @@ export interface MarketPaint {
 	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; } ): void;
 	// A native interface image (ifcommon art) at its own size.
 	image( frame: UiAuthoredFrame, spec: { r: UiRect; path: string; } ): void;
+	tickBox( frame: UiAuthoredFrame, line: TickBox ): void;
 	// The option window's combo box: the black field and the native drop
 	// arrow (com_qst_downarrow_button), with its focus and press art.
 	comboBox(
@@ -93,7 +94,8 @@ export interface MarketPaint {
 	): void;
 	nativeItem(
 		frame: UiAuthoredFrame,
-		spec: { id: string; item: InventoryItem | undefined; r: UiRect; selected?: boolean; }
+		slots: HudItemSlotContext,
+		spec: { id: string; item: InventoryItem | undefined; r: UiRect; disabled: boolean; selected?: boolean; }
 	): void;
 }
 
@@ -102,7 +104,8 @@ export interface MarketPaint {
 MarketWindowView
 
 What one frame of the window reads: the HUD's drafts, the worker's
-market and bag, the character, the clock and the caret.
+market and bag, the character, the clock, the caret and what an item slot
+needs to draw a bag item.
 ================
 */
 export interface MarketWindowView {
@@ -114,6 +117,7 @@ export interface MarketWindowView {
 	readonly now: number;
 	readonly focus: string | null;
 	readonly caretVisible: boolean;
+	readonly itemSlots: HudItemSlotContext;
 }
 
 // ============================================================================
@@ -136,6 +140,7 @@ export function penOf(
 	frame: UiAuthoredFrame,
 	frameDraw: MarketPaint,
 	view: MarketWindowView,
+	copy: ( key: string ) => string,
 	px: number,
 	py: number
 ) {
@@ -144,6 +149,7 @@ export function penOf(
 		frame,
 		frameDraw,
 		view,
+		copy,
 		px,
 		py,
 		busy,
@@ -191,7 +197,7 @@ export function penOf(
 		*/
 		item( id: string, item: InventoryItem | undefined, r: UiRect, selected = false ) {
 			frameDraw.rect( frame, { r, color: [ 0, 0, 0, .55 ] } );
-			frameDraw.nativeItem( frame, { id, item, r, selected } );
+			frameDraw.nativeItem( frame, view.itemSlots, { id, item, r, disabled: false, selected } );
 		},
 		/*
 		================
@@ -299,7 +305,16 @@ export function pager(
 	if ( pages <= 1 ) return;
 	const step = compact ? 30 : 74, middle = compact ? 46 : 56;
 	const left = right - (2 * step + middle + 8);
-	pagerButton( pen, prefix + "prev", compact ? "" : "Previous", left, y, step, page <= 0, "left" );
+	pagerButton(
+		pen,
+		prefix + "prev",
+		compact ? "" : pen.copy( "UIIT_PORT_PREVIOUS" ),
+		left,
+		y,
+		step,
+		page <= 0,
+		"left"
+	);
 	pen.text(
 		`${page + 1} / ${Math.max( 1, pages )}`,
 		[ left + step + 4, y, middle, BUTTON_HEIGHT ],
@@ -309,7 +324,7 @@ export function pager(
 	pagerButton(
 		pen,
 		prefix + "next",
-		compact ? "" : "Next",
+		compact ? "" : pen.copy( "UIIT_PORT_NEXT" ),
 		left + step + middle + 8,
 		y,
 		step,
@@ -362,12 +377,7 @@ and its caption, the whole line one control.
 ================
 */
 export function choice( pen: Pen, id: string, caption: string, r: UiRect, on: boolean ) {
-	pen.frameDraw.image( pen.frame, {
-		r: [ r[0], r[1] + (r[3] - CHECK_SIZE) / 2, CHECK_SIZE, CHECK_SIZE ],
-		path: nativeImageState( IFCOMMON + "com_checkbutton.ddj", on ? "_on" : "_off" )
-	} );
-	pen.text( caption, [ r[0] + CHECK_SIZE + 4, r[1], r[2] - CHECK_SIZE - 4, r[3] ], on ? pen.frame.white : DIM );
-	pen.frame.controls.push( { id, label: caption, kind: "button", rect: r, selected: on } );
+	pen.frameDraw.tickBox( pen.frame, { id, caption, r, selected: on } );
 }
 
 /*
@@ -385,10 +395,18 @@ export function destinationButtons(
 	y: number,
 	width = 108
 ) {
-	pen.button( prefix + "bag", width < 100 ? "Inventory" : "To inventory", x, y, width, false, to === "bag" );
+	pen.button(
+		prefix + "bag",
+		pen.copy( width < 100 ? "UIIT_STT_INVENTORY" : "UIIT_PORT_MARKET_TO_INVENTORY" ),
+		x,
+		y,
+		width,
+		false,
+		to === "bag"
+	);
 	pen.button(
 		prefix + "warehouse",
-		width < 100 ? "Warehouse" : "To warehouse",
+		pen.copy( width < 100 ? "UIIT_PORT_MARKET_WAREHOUSE" : "UIIT_PORT_MARKET_TO_WAREHOUSE" ),
 		x + width + 4,
 		y,
 		width,

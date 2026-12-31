@@ -16,7 +16,9 @@ monster never strikes another monster here.
 package action
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"sort"
 
 	"opensro.online/server/internal/domain"
@@ -76,8 +78,14 @@ nearest first), after the primary and up to MaxTargets in all.
 ================
 */
 func (rt *Runtime) monsterAreaVictims(in monsterStrikeInput, from simulation.Spawn, primary monsterStrike) []monsterAreaVictim {
-	var candidates []monsterAreaVictim
-	for _, victim := range rt.monsterAreaCandidates(in) {
+	if in.skill.ActionArea.MaxTargets <= 1 {
+		return nil // The primary alone fills the area (selectCreatureArea).
+	}
+	// Each cast owns its snapshot. Filtering in place preserves encounter order.
+	center, reach := creatureAreaReach(in.skill, from, primary.pose, in.instance.Ref.BodyRadius)
+	all := rt.monsterAreaCandidates(in, center, reach)
+	candidates := all[:0]
+	for _, victim := range all {
 		if victim.gid == primary.gid || victim.hostility.Gid == primary.gid ||
 			!worldgeom.SamePlane(victim.pose.RegionID, from.RegionID) ||
 			!simulation.MonsterAreaStrikes(in.instance, victim.hostility) {
@@ -85,7 +93,7 @@ func (rt *Runtime) monsterAreaVictims(in monsterStrikeInput, from simulation.Spa
 		}
 		candidates = append(candidates, victim)
 	}
-	return selectCreatureArea(in.skill, from, primary.pose, in.instance.Ref.BodyRadius, candidates)
+	return rt.selectCreatureArea(in.skill, from, primary.pose, in.instance.Ref.BodyRadius, candidates)
 }
 
 /*
@@ -109,7 +117,7 @@ func (rt *Runtime) monsterFixedAreaVictims(in monsterStrikeInput, from, fixedAt 
 	unit := toFixed.normalized()
 	dir := vec3{unit.x * reach, unit.y * reach, unit.z * reach}
 	var admitted []monsterAreaVictim
-	for _, victim := range rt.monsterAreaCandidates(in) {
+	for _, victim := range rt.monsterAreaCandidates(in, from, directionalSearchRadius) {
 		if !worldgeom.SamePlane(victim.pose.RegionID, from.RegionID) ||
 			!simulation.MonsterAreaStrikes(in.instance, victim.hostility) {
 			continue
@@ -123,10 +131,7 @@ func (rt *Runtime) monsterFixedAreaVictims(in monsterStrikeInput, from, fixedAt 
 		}
 	}
 	sort.Slice(admitted, func(i, j int) bool { return admitted[i].gid < admitted[j].gid })
-	if area.MaxTargets != 0 && len(admitted) > int(area.MaxTargets) {
-		admitted = admitted[:int(area.MaxTargets)]
-	}
-	return admitted
+	return rt.limitCreatureArea(from, admitted, int(area.MaxTargets))
 }
 
 /*
@@ -218,13 +223,36 @@ func (rt *Runtime) monsterFixedTargetAlive(division string, targetGID uint32) bo
 
 /*
 ================
+creatureAreaReach
+
+The centre selectCreatureArea measures a shape from, and the farthest a
+candidate can stand from it before its own body radius.
+================
+*/
+func creatureAreaReach(skill enterworld.SkillRow, from, primary simulation.Spawn, casterRadius float64) (simulation.Spawn, float64) {
+	radius := float64(skill.ActionArea.Radius)
+	switch skill.ActionArea.Shape {
+	case 1:
+		return from, radius + casterRadius
+	case 2:
+		return primary, radius + casterRadius
+	case 3:
+		return from, directionalSearchRadius
+	case 4:
+		return primary, directionalSearchRadius
+	}
+	return primary, radius
+}
+
+/*
+================
 selectCreatureArea
 
 The reference server dispatches the same shape geometry for monsters and companions.
 The caller supplies candidates admitted by its own hostility predicate.
 ================
 */
-func selectCreatureArea(skill enterworld.SkillRow, from, primary simulation.Spawn, casterRadius float64, candidates []monsterAreaVictim) []monsterAreaVictim {
+func (rt *Runtime) selectCreatureArea(skill enterworld.SkillRow, from, primary simulation.Spawn, casterRadius float64, candidates []monsterAreaVictim) []monsterAreaVictim {
 	area := skill.ActionArea
 	if area.MaxTargets <= 1 {
 		return nil
@@ -279,29 +307,65 @@ func selectCreatureArea(skill enterworld.SkillRow, from, primary simulation.Spaw
 		}
 		sort.Slice(admitted, func(i, j int) bool { return admitted[i].gid < admitted[j].gid })
 	}
-	if len(admitted) > int(area.MaxTargets)-1 {
-		admitted = admitted[:int(area.MaxTargets)-1]
+	if area.Shape == 2 || area.Shape == 6 {
+		from = primary
 	}
-	return admitted
+	return rt.limitCreatureArea(from, admitted, int(area.MaxTargets)-1)
+}
+
+/*
+================
+limitCreatureArea
+
+Apply sight after the shape and order tests, before counting hits.
+The sorted scratch slice is private to this selection. A fixed cast
+with a zero limit has no target cap.
+================
+*/
+func (rt *Runtime) limitCreatureArea(origin simulation.Spawn, admitted []monsterAreaVictim, limit int) []monsterAreaVictim {
+	if limit == 0 || limit > len(admitted) {
+		limit = len(admitted)
+	}
+	if !rt.areaNeedsSight(origin) {
+		return admitted[:limit]
+	}
+	visible := admitted[:0]
+	for _, victim := range admitted {
+		if !rt.LineOfSight(origin, simulation.NavOwner{}, victim.pose) {
+			continue
+		}
+		visible = append(visible, victim)
+		if len(visible) == limit {
+			break
+		}
+	}
+	return visible
 }
 
 /*
 ================
 monsterAreaCandidates
 
-The living players in the monster's world, each followed by its summoned
-companions. A rider stands in for its vehicle.
+The living players in the monster's world who can stand within reach of
+center, or whose companion can, each followed by its summoned companions.
+A rider stands in for its vehicle. The caller still measures each one: the
+broad phase (areabroadphase.go) may hand over more than the area holds.
+
+A character with no session in the world is no candidate. The walk used to
+weigh every stored character of the division at its saved place: 5.7 ms of
+a 128 ms tick (#4587), and a monster could wound one that had logged out
+beside it.
 ================
 */
-func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVictim {
+func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput, center simulation.Spawn, reach float64) []monsterAreaVictim {
 	// The division's records are weighed as values under ONE read door;
-	// the world, guard and companion questions run outside it on those
+	// the world and companion questions run outside it on those
 	// values, in the order the per-record scan asked them.
-	characters := rt.deps.CharactersForDivision(in.division)
-	var views []monsterAreaCandidateView
+	characters := rt.monsterAreaRoster(areaReach{division: in.division, center: center, reach: reach + areaBroadPhasePad, now: in.now})
+	views := make([]monsterAreaCandidateView, 0, len(characters))
 	rt.deps.Read(in.division, func() {
 		for _, character := range characters {
-			if character == nil || character.DeletePending || !enterworld.CharacterAlive(character) {
+			if character == nil || character.DeletePending || !enterworld.CharacterAlive(character) || rt.sessionless(in.division, character) {
 				continue
 			}
 			radius, ok := rt.deps.CharacterBodyRadius(character)
@@ -319,17 +383,22 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 			})
 		}
 	})
-	var out []monsterAreaVictim
+	// One player per view is the common case. Pets may grow the slice.
+	out := make([]monsterAreaVictim, 0, len(views))
 	for _, view := range views {
 		if _, sameWorld := rt.characterMonsterFor(in.division, view.owner.Name, view.worldInstance, in.instance.Gid); !sameWorld {
 			continue
 		}
+		if rt.PlayerSealedFromMonsters(in.division, view.gid) {
+			continue
+		}
 		gid := view.gid
-		guard := rt.FirstAttackGuard(in.division, gid, in.now)
+		// MonsterAreaStrikes ignores first-attack protection for splash hits.
+		// Leave Noise checks to initial target acquisition.
 		player := monsterAreaVictim{owner: view.owner, gid: gid, radius: view.radius,
 			pose: rt.liveSpawn(simulation.WorldKey(in.division, view.owner.Name), view.owner, in.now),
 			hostility: simulation.MonsterAreaCandidate{Gid: gid, NativeBodyStatus: view.nativeBodyStatus,
-				Guard: guard, JobState: view.jobState, StoneCursed: rt.PlayerStoneCursed(in.division, gid)}}
+				JobState: view.jobState, StoneCursed: rt.PlayerStoneCursed(in.division, gid)}}
 		if view.ride != 0 {
 			player.gid, player.companion = view.ride, true
 		}
@@ -337,10 +406,41 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 		for _, pet := range rt.companionTargets(in.division, gid, in.now) {
 			out = append(out, monsterAreaVictim{owner: view.owner, gid: pet.Gid, companion: true, pose: pet.Pose,
 				radius: float64(pet.BodyRadius), hostility: simulation.MonsterAreaCandidate{Gid: pet.Gid, OwnerGid: gid,
-					Band: pet.Band, NativeBodyStatus: pet.NativeBodyStatus, Guard: guard, JobState: view.jobState}})
+					Band: pet.Band, NativeBodyStatus: pet.NativeBodyStatus, JobState: view.jobState}})
 		}
 	}
 	return out
+}
+
+/*
+================
+monsterAreaRoster
+
+The characters a monster's area weighs, in character ID order, the stored
+roster's own: a fortress aura fills its target cap in that order. Without
+an index it is the stored roster.
+================
+*/
+func (rt *Runtime) monsterAreaRoster(near areaReach) []*enterworld.Character {
+	characters, indexed := rt.appendCharactersNear(nil, near, 0)
+	if !indexed {
+		return rt.deps.CharactersForDivision(near.division)
+	}
+	slices.SortFunc(characters, func(a, b *enterworld.Character) int { return cmp.Compare(a.ID, b.ID) })
+	return characters
+}
+
+/*
+================
+sessionless
+
+Whether a stored character has no session in the world. A server actor
+never has one and stands in the world by its admission instead. The caller
+holds the read door.
+================
+*/
+func (rt *Runtime) sessionless(division string, character *enterworld.Character) bool {
+	return !character.RuntimeOnly && rt.RewardActorPresent != nil && !rt.RewardActorPresent(division, character.Name)
 }
 
 /*
@@ -371,7 +471,7 @@ func (rt *Runtime) strikeMonsterAreaVictim(in monsterStrikeInput, victim monster
 		if pet == nil || !pet.Summoned || pet.CurrentHP == 0 {
 			return monsterStrikeOutcome{}
 		}
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReference(pet, snapshot)
 		if !ok {
 			return monsterStrikeOutcome{}
 		}

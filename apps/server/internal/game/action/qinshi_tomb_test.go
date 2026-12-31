@@ -626,6 +626,11 @@ func TestFloor6WalkInWaitsForTheFlameMaster(t *testing.T) {
 	}
 	chain, base, floor5, _ := tombGateChainState(t)
 	rt.Monsters = chain
+	// The fixture creates the population directly. Supply the lifetime
+	// that OpenInstanceWorld records for the shared Floor 5 opening.
+	rt.instanceWorlds.Store(instanceWorldKey{division: testDivision, id: floor5.ID}, &trackedInstanceWorld{
+		lease: floor5, deadlineMs: rt.Now().UnixMilli() + tombInstanceLifetimeMs,
+	})
 	rt.WalkInZoneAt = func(at simulation.Spawn) string {
 		if at.RegionID == 0x8003 && at.X > 500 {
 			return "GATE_JINSI_05X01-1"

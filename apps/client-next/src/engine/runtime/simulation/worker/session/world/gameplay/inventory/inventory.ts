@@ -46,12 +46,13 @@ import {
 	sameStackIdentity,
 	stackable
 } from "@/engine/foundation/gameplay/container-transfer";
-import { INVENTORY_TRANSACTION_TIMEOUT, type Degradation } from "@/engine/contracts/network";
+import { INVENTORY_TRANSACTION_TIMEOUT, type Degradation, type WireFrame } from "@/engine/contracts/network";
 import { createMall } from "./mall/mall";
 import { createArenaChest, ARENA_CHEST_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createMarket, MARKET_NOTICE_ARGB, marketEventText } from "@/engine/foundation/gameplay/market";
 import type { MarketRequest } from "@/engine/contracts/market";
 import { createCompanionRentals } from "./companion-rentals";
+import { createJobGearBag, isJobGearAnswer, type JobGearMove } from "./job-gear-bag";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import type { MallSilkList } from "@/engine/contracts/item-mall";
 import {
@@ -77,6 +78,8 @@ import {
 	storageWireType
 } from "@/engine/foundation/gameplay/storage-room";
 import { createAlchemy, stoneDesignatedAttribute } from "./alchemy/alchemy";
+import { createSocketAlchemy } from "./alchemy/sockets";
+import { createAwakening } from "./alchemy/awaken";
 import { REPAIR_ONE_SLOT, REPAIR_RESPONSE_OPCODE, repairRequest } from "@/engine/foundation/gameplay/repair";
 import { createGacha } from "./gacha/gacha";
 import { gachaPrizes } from "@/engine/foundation/gameplay/gacha-catalog";
@@ -98,6 +101,10 @@ import {
 	buybackEntries
 } from "@/engine/foundation/gameplay/commerce";
 import { decodeInventoryItem, etcCarriesPlusByte } from "@/engine/foundation/gameplay/inventory-item";
+import { socketSkillLent } from "@/engine/foundation/gameplay/lent-skills";
+import { presentedSocket, type SocketStone } from "@/engine/foundation/gameplay/socket-stones";
+import { decodeSocketAlchemyAnswer } from "@/engine/foundation/gameplay/socket-alchemy";
+import { decodeAwakenAnswer } from "@/engine/foundation/gameplay/awaken-stones";
 import {
 	applyExchangeSwap,
 	emptyExchange,
@@ -106,7 +113,7 @@ import {
 	exchangeRequest,
 	type ExchangeCommand
 } from "@/engine/foundation/gameplay/exchange";
-import type { ExchangeState } from "@/engine/contracts/item-process";
+import type { ExchangeOffer, ExchangeState } from "@/engine/contracts/item-process";
 import {
 	emptyStall,
 	stallFrame,
@@ -130,7 +137,9 @@ import {
 	ITEM_MOVE_RESPONSE_OPCODE,
 	ITEM_USE_REQUEST_OPCODE,
 	ITEM_USE_RESPONSE_OPCODE,
-	NPC_ACTION_REQUEST_OPCODE
+	NPC_ACTION_REQUEST_OPCODE,
+	AWAKEN_RESULT_OPCODE,
+	SOCKET_ALCHEMY_RESULT_OPCODE
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
@@ -152,6 +161,11 @@ const COS_PICKUP_ANSWER_MS = 15000;
 // (#2148; the movement receipt rule of #1978 on the item lane).
 const INBOUND_HOLD_MS = 10000;
 const INBOUND_LIMIT_MS = 90000;
+// The degraded code an own exchange offer files when the server's echo of a
+// bag slot (exchange.go publishExchangeOffer reads the row it holds there)
+// names another item than this bag shows (#6278).
+const EXCHANGE_BAG_MISMATCH = "exchange-offer-bag-mismatch";
+const AWARD_BAG_MISMATCH = "inventory-award-bag-mismatch";
 /*
 ================
 createInventory
@@ -162,7 +176,12 @@ export function createInventory(
 	play: ( handle: import("@/engine/foundation/ui/sound-catalog").UiSoundHandle ) => void = () => {},
 	playItem: ( cue: import("@/engine/contracts/audio").ItemSoundRequest ) => void = () => {}
 ) {
-	const alchemy = createAlchemy(), gacha = createGacha(), mall = createMall(), magicOption = createMagicOptionGrant();
+	const alchemy = createAlchemy(),
+		socketAlchemy = createSocketAlchemy(),
+		awakening = createAwakening(),
+		gacha = createGacha(),
+		mall = createMall(),
+		magicOption = createMagicOptionGrant();
 	const arena = createArenaChest( preview );
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment
 	// market's answers, previewed like the arena's rewards.
@@ -172,6 +191,7 @@ export function createInventory(
 	const companionRentals = createCompanionRentals();
 	let mallDelivery: { prepared: ReturnType<typeof decodeShopItems>; slots: number[]; } | null = null;
 	let avatars = new Map<number, InventoryItem>();
+	const jobGear = createJobGearBag();
 	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin store's
 	// shop fields (arenaOffers, removed) are read only while the arena is on.
 	let arenaStore = false;
@@ -203,6 +223,17 @@ export function createInventory(
 			firstHeldAt?: number;
 		} | null = null,
 		error: string | null = null;
+	// Ground pickups share the two-byte B06D refusal with bag moves.
+	// Retain just the displaced sort identity until its original deadline.
+	type SortEcho = {
+		movementType?: number;
+		cosGid?: number;
+		source: number;
+		destination?: number;
+		quantity?: number;
+		deadline: number;
+	};
+	let refusedSort: SortEcho | null = null;
 	let itemCooldowns: readonly ItemCooldown[] = [];
 	// The open player exchange (exchange.ts): its offers name bag slots, so
 	// the swap it reports lands on this owner's slots.
@@ -359,6 +390,9 @@ as natively; a good with no reference row never marks the page.
 	let exchangeConfirmPressed = false;
 	let magicRefs = itemMagicReferences( undefined );
 	let presentations = new WeakMap<InventoryItem, InventoryItem>();
+	// Port-only (#3911): the shard's socket stones, empty without the setting.
+	let socketStones: ReadonlyMap<number, SocketStone> = new Map();
+	let socketRevision = 0;
 	/*
 ================
 marketState
@@ -400,6 +434,7 @@ present
 			undefined;
 		const result = {
 			...item,
+			...(socketStones.size || awakening.enabled() ? { socketRevision: ++socketRevision } : {}),
 			name: names.get( item.refObjId ) ?? item.name,
 			codename: codenames.get( item.refObjId ) ?? item.codename,
 			icon: icons.get( item.refObjId ) ?? item.icon,
@@ -407,10 +442,24 @@ present
 			nativeFields: tooltip?.fields,
 			magicReferences: itemMagicDefinitions( item.magic, magicRefs, tooltip?.fields.itemClass ),
 			...(linked ? { linkedStorage: linked } : {}),
+			...(item.sockets ? { sockets: item.sockets.map( row => presentedSocket( row, socketStones ) ) } : {}),
 			...gachaPrizeOf( item )
 		};
 		presentations.set( item, result );
 		return result;
+	}
+
+	/*
+	================
+	heldSocketRevision
+
+	Reject a click if the worker has replaced its item since the UI snapshot.
+	================
+	*/
+	function heldSocketRevision( slot: number | undefined, revision: number | undefined ): boolean {
+		if ( revision === undefined ) return true;
+		const item = slot === undefined ? undefined : slots.get( slot );
+		return !!item && present( item ).socketRevision === revision;
 	}
 	/*
 	================
@@ -558,6 +607,16 @@ slot
 	}
 	/*
 ================
+bagPlaces
+
+The slots of the bag past the worn equipment.
+================
+	*/
+	function bagPlaces() {
+		return { first: equipmentSlotCount ?? 13, end: inventorySlotCount ?? 0 };
+	}
+	/*
+================
 degrade
 
 Records a skipped cosmetic step for the world's degraded reports; the
@@ -566,6 +625,28 @@ queue is bounded so an undrained owner cannot grow it.
 	*/
 	function degrade( degradation: Degradation ) {
 		if ( degradations.length < MAX_PENDING_DEGRADATIONS ) degradations.push( degradation );
+	}
+	/*
+================
+healOwnOffer
+
+The server echoes each own offered row with the item it holds in that bag
+slot. One that names another item than this bag shows means the bag is
+stale (the live case: a staff drawn where the server held an untradeable
+stone, refused as "cannot be traded", #6278): the slot takes the server's
+row, and a degraded incident carries the frame journal that led there.
+================
+	*/
+	function healOwnOffer( rows: readonly ExchangeOffer[], frame: WireFrame ) {
+		for ( const row of rows ) {
+			if ( row.bagSlot === undefined ) continue;
+			const shown = slots.get( row.bagSlot )?.refObjId ?? 0, offered = row.item.refObjId;
+			if ( shown === offered ) continue;
+			slots.set( row.bagSlot, { ...row.item, slot: row.bagSlot } );
+			published = null;
+			const message = `bag slot ${row.bagSlot} showed ref ${shown}; the server offered ref ${offered}`;
+			degrade( { code: EXCHANGE_BAG_MISMATCH, message, frame } );
+		}
 	}
 	/*
 ================
@@ -594,6 +675,31 @@ body
 		const { item, next } = decodeInventoryItem( p, index, refs, objRefs, rentRefs );
 		if ( next !== p.length ) throw new Error( "Invalid inventory item body" );
 		return item ? { ...item, name: names.get( item.refObjId ), icon: icons.get( item.refObjId ) } : null;
+	}
+
+	/*
+================
+applyAward
+
+A pickup or grant carries the complete server row, even when the
+displayed slot is stale. Validate the entire body before replacing it.
+Report both references and the journal for diagnosis. A replay of
+the same award is an absolute update, never a second grant.
+================
+	*/
+	function applyAward( next: Map<number, InventoryItem>, n: number, p: Uint8Array, grant: boolean ) {
+		const item = body( p, grant ? 4 : 3 );
+		if ( !item ) {
+			if ( grant ) throw Error( "Empty quest item grant" );
+			next.delete( n );
+			return;
+		}
+		const old = next.get( n );
+		if ( old && old.refObjId !== item.refObjId ) {
+			const message = `bag slot ${n} showed ref ${old.refObjId}, server awarded ref ${item.refObjId}`;
+			degrade( { code: AWARD_BAG_MISMATCH, message, frame: { opcode: ITEM_MOVE_RESPONSE_OPCODE, payload: p } } );
+		}
+		next.set( n, { ...item, slot: n } );
 	}
 
 	/*
@@ -728,8 +834,83 @@ for the Magic Pang window's own slot (CIFItemSlot_DispatchActivation
 ================
 	*/
 	function busy() {
-		return pending !== null || mall.pending() || timedOut || alchemy.state().pending ||
-			magicOption.state().phase === "waiting";
+		return pending !== null || othersPending();
+	}
+	/*
+================
+othersPending
+
+The requests that hold the bag beside its own pending one.
+================
+	*/
+	function othersPending() {
+		return mall.pending() || timedOut || alchemy.state().pending ||
+			socketAlchemy.pending() || awakening.pending() || magicOption.state().phase === "waiting";
+	}
+	/*
+================
+mallBusy
+
+Port-only: what the Item Mall waits for. An item use is no reason: potions
+keep going out by themselves while the mall is open, and a Buy click must
+not be lost or its button flicker for one. The server answers in order, a
+use on its own opcode, so neither answer can settle the other request.
+================
+	*/
+	function mallBusy() {
+		return pending !== null && pending.opcode !== ITEM_USE_RESPONSE_OPCODE || othersPending();
+	}
+	/*
+================
+socketAnswer
+
+Port-only (#3911): a socket request's answer. The names come from the item
+that has the stone: the new one after an insertion, the old after a removal.
+================
+	*/
+	function socketAnswer( p: Uint8Array ) {
+		const answer = decodeSocketAlchemyAnswer( p );
+		if ( answer.kind !== "done" ) {
+			socketAlchemy.settle();
+			return;
+		}
+		const old = slots.get( answer.target ), index = socketAlchemy.state().pending?.index;
+		const changed = body( p, answer.offset );
+		if ( !old || !changed ) throw Error( "Socket alchemy result references absent target" );
+		const next = { ...changed, slot: answer.target };
+		slots.set( answer.target, next );
+		published = null;
+		const stone = present( answer.action === "insert" ? next : old ).sockets?.find( row => row.index === index );
+		socketAlchemy.settle( {
+			action: answer.action,
+			...(stone?.name ? { stone: { name: stone.name, level: stone.level } } : {})
+		} );
+		if ( alchemy.state().visible ) play( "SND_ELIXIR_SUCCESS" );
+	}
+	/*
+================
+awakenAnswer
+
+Port-only (#4574): an Awaken Stone's answer. The stones left, then the new
+item in the old one's slot; a failure leaves the equipment alone.
+================
+	*/
+	function awakenAnswer( p: Uint8Array ) {
+		const answer = decodeAwakenAnswer( p );
+		awakening.settle();
+		if ( answer.kind !== "done" ) return;
+		const made = answer.made ? body( p, answer.offset ) : null;
+		const stacks = answer.stacks.map( ( { slot, left } ) => ({ slot, left, item: slots.get( slot ) }) );
+		if ( !slots.has( answer.target ) || stacks.some( row => !row.item ) || answer.made && !made ) {
+			throw Error( "Awaken result references an absent item" );
+		}
+		for ( const { slot, left, item } of stacks ) {
+			if ( left ) slots.set( slot, { ...item!, quantity: left } );
+			else slots.delete( slot );
+		}
+		if ( made ) slots.set( answer.target, { ...made, slot: answer.target } );
+		published = null;
+		if ( alchemy.state().visible ) play( made ? "SND_ELIXIR_SUCCESS" : "SND_ELIXIR_FAILURE" );
 	}
 	/*
 ================
@@ -777,6 +958,39 @@ coin store's shop fields.
 		*/
 		setArenaStore( value: boolean ) {
 			arenaStore = value;
+		},
+		/*
+================
+setSocketStones
+
+Port-only (#3911): the stones the entry blob lists. Bodies seen before are
+presented again with them.
+================
+		*/
+		setSocketStones( value: ReadonlyMap<number, SocketStone> ) {
+			socketStones = value;
+			presentations = new WeakMap();
+		},
+		/*
+================
+setAwakenStones
+
+Port-only (#4574): the shard's SRO_AWAKEN_STONES switch.
+================
+		*/
+		setAwakenStones( value: boolean ) {
+			awakening.setEnabled( value );
+			presentations = new WeakMap();
+		},
+		/*
+================
+lendsSkill
+
+Port-only (#3911): whether a stone in the worn equipment lends the skill.
+================
+		*/
+		lendsSkill( id: number ): boolean {
+			return socketStones.size > 0 && socketSkillLent( [ ...slots.values() ].map( present ), id );
 		},
 		/*
 ================
@@ -864,7 +1078,7 @@ openMall
 ================
 		*/
 		openMall( now: number ) {
-			if ( busy() ) throw Error( "Inventory command unavailable" );
+			if ( mallBusy() ) throw Error( "Inventory command unavailable" );
 			const frame = mall.open( now );
 			send( frame );
 			return frame;
@@ -875,7 +1089,7 @@ purchaseMall
 ================
 		*/
 		purchaseMall( request: MallPurchase, now: number ) {
-			if ( busy() ) throw Error( "Inventory command unavailable" );
+			if ( mallBusy() ) throw Error( "Inventory command unavailable" );
 			const frame = mall.purchase( request, now );
 			send( frame );
 			return frame;
@@ -886,7 +1100,7 @@ inquireMallSilkHistory
 ================
 		*/
 		inquireMallSilkHistory( period: number, list: MallSilkList, now: number ) {
-			if ( busy() ) throw Error( "Inventory command unavailable" );
+			if ( mallBusy() ) throw Error( "Inventory command unavailable" );
 			const frame = mall.inquireSilkHistory( period, list, now );
 			send( frame );
 			return frame;
@@ -1106,6 +1320,16 @@ and tooltip; null for a reference this client was never told about.
 		},
 		/*
 ================
+quickGachaRoll
+
+The Experimental window's "Quick Magic Pang" row (gacha.ts quickRoll).
+================
+		*/
+		quickGachaRoll( on: boolean ) {
+			gacha.quickRoll( on );
+		},
+		/*
+================
 presented
 
 Rows another owner holds (the storage room) with the bag's names, icons and
@@ -1151,6 +1375,8 @@ bootstrap
 			presentations = new WeakMap();
 			gachaRows = null;
 			alchemy.reset();
+			socketAlchemy.reset();
+			awakening.settle();
 			alchemy.quickFuse( (value as { quickFuse?: unknown; } | null)?.quickFuse === true );
 			companionRentals.reset();
 			gacha.reset();
@@ -1162,6 +1388,7 @@ bootstrap
 			mall.reset();
 			market.reset();
 			mallDelivery = null;
+			refusedSort = null;
 			tooltipRefs.clear();
 			// A digest-held answer omits the magic-option snapshot
 			// (#4421); the installed references then stand as they are.
@@ -1185,6 +1412,8 @@ bootstrap
 					typeFlags: number;
 				}[];
 				avatarItems?: { slot: number; refObjId: number; body: number[]; }[];
+				jobGear?: { slot: number; refObjId: number; body: number[]; }[];
+				jobGearOff?: boolean;
 				equipItems?: {
 					slot: number;
 					refObjId: number;
@@ -1210,11 +1439,16 @@ bootstrap
 			names.clear();
 			icons.clear();
 			codenames.clear();
-			objRefs.clear();
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; tidWord: number; }[]; }).refObjSnapshot ??
-					[]
-			) objRefs.set( row.refObjId, row.tidWord );
+			// A digest-held answer (#4421) carries no refObjSnapshot: the
+			// installed references stand, as cosRefs does (gameplay.ts,
+			// #5173). Emptied here, no pet had a class any more and the
+			// Clock refused every one until a reload.
+			const objects =
+				(value as { refObjSnapshot?: { refObjId: number; tidWord: number; }[] | null; }).refObjSnapshot;
+			if ( Array.isArray( objects ) ) {
+				objRefs.clear();
+				for ( const row of objects ) objRefs.set( row.refObjId, row.tidWord );
+			}
 			refs.clear();
 			rentRefs.clear();
 			useCooldowns.clear();
@@ -1350,6 +1584,10 @@ bootstrap
 				}
 				nextAvatars.set( n, { ...item, slot: n } );
 			}
+			jobGear.bootstrap(
+				b.jobGear?.map( row => decodeEquip( row ) ).filter( item => item !== null ),
+				b.jobGearOff === true
+			);
 			avatars = nextAvatars;
 			slots = next;
 			published = null;
@@ -1370,6 +1608,7 @@ exchange's, else the category-1 notice code it raised (0 for none).
 		exchangeReceive( frame: import("@/engine/contracts/network").WireFrame, localGid = 0 ): number | null {
 			const outcome = exchangeFrame( exchange, frame, refs, objRefs, localGid, rentRefs );
 			if ( !outcome ) return null;
+			if ( outcome.state.own !== exchange.own ) healOwnOffer( outcome.state.own, frame );
 			if ( outcome.swap ) {
 				slots = applyExchangeSwap( slots, outcome.swap, equipmentSlotCount ?? 13, inventorySlotCount ?? 45 );
 				published = null;
@@ -1505,7 +1744,7 @@ exchangeCommand
 				return null;
 			}
 			if ( command.kind === "alchemy-close" || command.kind === "alchemy-cancel" ) {
-				const frame = alchemy.cancel();
+				const frame = alchemy.cancel() ?? socketAlchemy.cancel() ?? awakening.cancel();
 				if ( frame ) send( frame );
 				if ( command.kind === "alchemy-close" ) alchemy.close();
 				return frame;
@@ -1525,6 +1764,22 @@ exchangeCommand
 			if ( busy() ) throw Error( "Inventory process unavailable" );
 			if ( command.kind === "magic-option-open" ) {
 				const frame = magicOption.open( command.gid );
+				send( frame );
+				return frame;
+			}
+			if ( command.kind === "alchemy-socket" ) {
+				if ( !socketStones.size || !alchemy.state().visible ) throw Error( "Socket alchemy unavailable" );
+				if ( !heldSocketRevision( command.target, command.targetRevision ) ) return null;
+				if ( !heldSocketRevision( command.stone, command.stoneRevision ) ) return null;
+				const frame = socketAlchemy.start( command, slots, now );
+				send( frame );
+				return frame;
+			}
+			if ( command.kind === "alchemy-awaken" ) {
+				if ( !alchemy.state().visible ) throw Error( "Awaken upgrade unavailable" );
+				if ( !heldSocketRevision( command.target, command.targetRevision ) ) return null;
+				if ( !heldSocketRevision( command.stone, command.stoneRevision ) ) return null;
+				const frame = awakening.start( command, slots, now );
 				send( frame );
 				return frame;
 			}
@@ -1965,12 +2220,19 @@ cosMoved
 		*/
 		cosMoved( p: Uint8Array ) {
 			const v = viewOf( p );
-			if (
-				p.length !== 10 || pending?.movementType !== 0x10 || pending.cosGid !== v.getUint32( 2, true ) ||
-				pending.source !== p[6] || pending.destination !== p[7] || pending.quantity !== v.getUint16( 8, true )
-			) throw Error( "Unmatched COS inventory result" );
-			pending = null;
-			error = null;
+			const matches = ( move: SortEcho | null ) =>
+				p.length === 10 && move?.movementType === 0x10 && move.cosGid === v.getUint32( 2, true ) &&
+				move.source === p[6] && move.destination === p[7] && move.quantity === v.getUint16( 8, true );
+			if ( matches( pending ) ) {
+				pending = null;
+				refusedSort = null;
+				error = null;
+				return;
+			}
+			// A pickup refusal followed by the exact sort echo. Never clear
+			// a different request that was sent between the two answers.
+			if ( !matches( refusedSort ) ) throw Error( "Unmatched COS inventory result" );
+			refusedSort = null;
 		},
 		/*
 ================
@@ -1997,6 +2259,28 @@ avatarMove
 				};
 			send( frame );
 			pending = { opcode: ITEM_MOVE_RESPONSE_OPCODE, source, destination, movementType, deadline: now + 10000 };
+			error = null;
+			return frame;
+		},
+		/*
+================
+jobGearMove
+
+Port-only (SRO_JOB_EQUIPMENT, #4575): a piece of job gear put on or taken off.
+================
+		*/
+		jobGearMove( move: JobGearMove, now: number ) {
+			if ( busy() ) throw Error( "Inventory is busy" );
+			const payload = jobGear.request( move, slots, bagPlaces() );
+			const frame = { opcode: ITEM_MOVE_REQUEST_OPCODE, payload };
+			send( frame );
+			pending = {
+				opcode: ITEM_MOVE_RESPONSE_OPCODE,
+				source: move.source,
+				destination: move.destination,
+				movementType: payload[0]!,
+				deadline: now + 10000
+			};
 			error = null;
 			return frame;
 		},
@@ -2189,7 +2473,15 @@ other open shop stays. Returns whether a shop closed.
 trade
 ================
 		*/
-		trade( buy: boolean, n: number, quantity: number, tab: number, now: number, delivery = false ) {
+		trade(
+			buy: boolean,
+			n: number,
+			quantity: number,
+			tab: number,
+			now: number,
+			disposal?: string,
+			delivery = false
+		) {
 			const npc = delivery ? 289618 : shop?.npc;
 			if ( busy() || !npc || (!delivery && shop?.error) ) throw Error( "Shop is unavailable" );
 			commerceInteger( n, 255 );
@@ -2206,7 +2498,15 @@ trade
 					throw Error( "Sale is unavailable" );
 				}
 			}
-			const payload = new Uint8Array( buy ? 9 : 8 ), v = new DataView( payload.buffer );
+			if (
+				disposal &&
+				(buy ||
+					!shop?.saleQuotes?.some( q =>
+						q.slot === n && q.disposal === disposal && q.refObjId === slots.get( n )?.refObjId &&
+						q.quantity === slots.get( n )?.quantity
+					))
+			) throw Error( "Disposal confirmation expired" );
+			const payload = new Uint8Array( buy ? 9 : disposal ? 16 : 8 ), v = new DataView( payload.buffer );
 			payload[0] = buy ? 8 : 9;
 			if ( buy ) {
 				payload[1] = tab;
@@ -2214,6 +2514,7 @@ trade
 			} else payload[1] = n;
 			v.setUint16( buy ? 3 : 2, quantity, true );
 			v.setUint32( buy ? 5 : 4, npc, true );
+			if ( disposal ) v.setBigUint64( 8, BigInt( disposal ), true );
 			const frame = { opcode: ITEM_MOVE_REQUEST_OPCODE, payload };
 			send( frame );
 			pending = {
@@ -2413,6 +2714,7 @@ receive
 			// what it queued while detached, ahead of EnterWorld) are set aside,
 			// never applied: a late answer could settle the wrong request.
 			if ( timedOut ) return false;
+			if ( mall.recovering() && (op === 15 || op === 0xb06d && p[1] === 0x18) ) return false;
 			// 766E30: owner timed job (2, 4) restores the soldier-scroll lane.
 			// A successful receipt alone does not create this category timer.
 			if ( op === 0x3792 && p[0] === 2 && p[1] === 4 ) {
@@ -2526,6 +2828,14 @@ receive
 				if ( next.item ) slots.set( next.slot, next.item );
 				else slots.delete( next.slot );
 				published = null;
+				return true;
+			}
+			if ( op === AWAKEN_RESULT_OPCODE ) {
+				awakenAnswer( p );
+				return true;
+			}
+			if ( op === SOCKET_ALCHEMY_RESULT_OPCODE ) {
+				socketAnswer( p );
 				return true;
 			}
 			if ( op === 0xb16f || op === 0x3359 || op === 0xb549 ) {
@@ -2822,6 +3132,7 @@ receive
 					throw new Error( "Invalid inventory rejection" );
 				}
 				if ( pending?.opcode === op ) {
+					if ( pending.movementType === 0x10 ) refusedSort = pending;
 					pending = null;
 				}
 				error = `Inventory rejected: ${p[1]}`;
@@ -2868,6 +3179,15 @@ receive
 				pending = null;
 				error = null;
 				for ( const cue of cues ) playItem( cue );
+				return true;
+			}
+			if ( op === ITEM_MOVE_RESPONSE_OPCODE && isJobGearAnswer( p ) ) {
+				const { bag: nextBag, item } = jobGear.answer( p, pending, slots, bagPlaces() );
+				slots = nextBag;
+				published = null;
+				pending = null;
+				error = null;
+				playItem( { handle: "SND_EQUIP", typeFlags: item.typeFlags } );
 				return true;
 			}
 			// Port-only (#3906): Magic Cube deposit / withdraw. Layouts are
@@ -3082,9 +3402,7 @@ receive
 				if ( n < (equipmentSlotCount ?? 13) || n >= (inventorySlotCount ?? 256) ) {
 					throw Error( "Pickup references a non-bag slot" );
 				}
-				const item = body( p, 3 );
-				if ( item ) next.set( n, { ...item, slot: n } );
-				else next.delete( n );
+				applyAward( next, n, p, false );
 			} else if ( p[1] === 14 || p[1] === 15 ) {
 				if ( p.length < 4 ) throw Error( "Truncated quest inventory result" );
 				if ( p[1] === 14 && p[2] === 254 ) {
@@ -3101,13 +3419,7 @@ receive
 						if ( p.length !== 4 || !next.has( n ) ) throw Error( "Invalid quest item removal" );
 						next.delete( n );
 					} else {
-						const item = body( p, 4 );
-						if ( !item ) throw Error( "Empty quest item grant" );
-						const old = next.get( n );
-						if ( old && old.refObjId !== item.refObjId ) {
-							throw Error( "Quest grant overwrites another item" );
-						}
-						next.set( n, { ...item, slot: n } );
+						applyAward( next, n, p, true );
 					}
 				}
 			} else if ( p[1] === 7 ) {
@@ -3192,6 +3504,7 @@ step
 ================
 		*/
 		step( now: number ) {
+			if ( refusedSort && now >= refusedSort.deadline ) refusedSort = null;
 			const rentalUpdates = companionRentals.step( slots.values(), now );
 			for ( const item of rentalUpdates ) slots.set( item.slot, item );
 			mall.step( now );
@@ -3199,6 +3512,7 @@ step
 			const active = itemCooldowns.filter( row => now < row.startedAtMs + row.durationMs ),
 				expired = active.length !== itemCooldowns.length;
 			if ( expired ) itemCooldowns = active;
+			if ( socketAlchemy.step( now ) || awakening.step( now ) ) return true;
 			const unlocked = alchemy.step( now ), prepared = alchemy.prepare( now );
 			if ( prepared ) {
 				send( prepared );
@@ -3264,7 +3578,12 @@ state
 				market: marketState(),
 				itemCooldowns,
 				avatarInventory: [ ...avatars.values() ].map( present ),
+				...(jobGear.rows() ?
+					{ jobGear: jobGear.rows()!.map( present ), jobGearOff: jobGear.removalOnly() } :
+					{}),
 				alchemy: alchemy.state(),
+				...(socketStones.size ? { socketAlchemy: socketAlchemy.state() } : {}),
+				...(awakening.enabled() ? { awakenStones: awakening.state() } : {}),
 				gacha: gachaView(),
 				exchange: exchange.open || exchange.requesting ?
 					{
@@ -3291,6 +3610,7 @@ state
 				inventory: bag(),
 				itemFlashes,
 				inventoryPending: busy(),
+				mallBusy: mallBusy(),
 				error
 			};
 		},
@@ -3308,6 +3628,8 @@ clear
 			tooltipRefs.clear();
 			magicRefs = itemMagicReferences( undefined );
 			alchemy.reset();
+			socketAlchemy.reset();
+			awakening.settle();
 			gacha.reset();
 			exchange = emptyExchange();
 			stall = { ...emptyStall( stall.namingSequence ), logSequence: stall.logSequence };
@@ -3316,6 +3638,7 @@ clear
 			market.reset();
 			arena.clear();
 			mallDelivery = null;
+			refusedSort = null;
 			shop = undefined;
 			timedOut = false;
 			timedOutRequest = "";
@@ -3329,6 +3652,7 @@ clear
 			published = null;
 			slots.clear();
 			avatars.clear();
+			jobGear.reset();
 			refs.clear();
 			useCooldowns.clear();
 			pending = null;

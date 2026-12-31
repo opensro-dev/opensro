@@ -13,7 +13,9 @@ counters; this file owns the rule.
 ===========================================================================
 */
 import {
+	MINT_GATEWAY_CODE,
 	INVENTORY_TRANSACTION_TIMEOUT,
+	SHARD_STARTING_ERROR,
 	TRANSPORT_CLOSED_ERROR,
 	TRANSPORT_FAILED_ERROR,
 	MOVEMENT_RECEIPT_TIMEOUT,
@@ -26,18 +28,27 @@ const MAX_RECONNECT_DELAY_MS = 4000;
 // apps/server/internal/transport/config.go). Retry for all of it: a laptop
 // waking or a Wi-Fi hand-over outlasts a few fast attempts.
 const RESUME_GRACE_MS = 30000;
-// The failure texts the retry rule matches beside the network owner's two
-// (contracts/network.ts): the world session's timeout, and a failed mint.
+// The failure texts the retry rule matches beside the network contract's
+// errors are the world session's timeout, and a failed mint.
 export const WORLD_TIMEOUT_ERROR = "World connection timed out";
+const MINT_NETWORK_CODE = "MINT_NETWORK";
+// The server refused the HELLO's ticket (ByeReasonUnauthorized). A ticket
+// lives a minute; a hidden tab's throttled timers, or a WebTransport attempt
+// that hangs before its fallback, can outlast it.
+const TICKET_REFUSED = "server_bye_8";
 const ADMISSION_FAILED_ERROR = "Admission request failed";
-// An unbound entry retries only a transport-class failure.
-const ENTRY_RETRY_ERRORS = [ TRANSPORT_CLOSED_ERROR, TRANSPORT_FAILED_ERROR, WORLD_TIMEOUT_ERROR ];
+const ENTRY_RETRY_ERRORS = [
+	TRANSPORT_CLOSED_ERROR,
+	TRANSPORT_FAILED_ERROR,
+	WORLD_TIMEOUT_ERROR,
+	SHARD_STARTING_ERROR
+];
 // A bound session also resumes past a lost mint.
 const RESUME_RETRY_ERRORS = [ ...ENTRY_RETRY_ERRORS, ADMISSION_FAILED_ERROR ];
-// The mint's own error texts: neither carries a refusal code.
+// The mint's own errors carry no refusal code.
 const AUTH_REQUIRED_ERROR = "Authentication required";
 const ADMISSION_REJECTED_ERROR = "Admission rejected";
-const UNCODED_MINT_ERRORS = [ AUTH_REQUIRED_ERROR, ADMISSION_REJECTED_ERROR, "" ];
+const UNCODED_MINT_ERRORS = [ AUTH_REQUIRED_ERROR, ADMISSION_REJECTED_ERROR, SHARD_STARTING_ERROR, "" ];
 const MAINTENANCE_REFUSAL = "MAINTENANCE";
 // Port-only, not native (the original has no self-explaining maintenance
 // refusal): shown when the Agent refuses the world-entry mint with the
@@ -67,6 +78,8 @@ export interface RetryState {
 	// A resume token from the last WELCOME is held.
 	readonly resumable: boolean;
 	readonly entryAttempt: boolean;
+	// The server's WELCOME arrived on this transport.
+	readonly welcomed: boolean;
 	readonly attempt: number;
 	readonly now: number;
 	readonly reconnectSince: number;
@@ -92,13 +105,17 @@ mintRefusal
 
 A failed mint as the session's failure text and refusal code. Port-only,
 not native: a MAINTENANCE refusal explains itself (MAINTENANCE_ERROR);
-auth failure keeps its own text; every other refusal collapses to the
+auth and proxy failures keep their own text. Other refusals use the
 generic admission failure. The code goes to the retry rule, which ends on
 DEFINITIVE_REFUSALS at either bound; anything else, answerless or INTERNAL,
 keeps its retry.
 ================
 */
 export function mintRefusal( cause: unknown ): { error: string; code: string | undefined; } {
+	if ( cause instanceof Error && cause.message === MINT_GATEWAY_CODE ) {
+		return { error: TRANSPORT_FAILED_ERROR, code: MINT_GATEWAY_CODE };
+	}
+	if ( cause instanceof TypeError ) return { error: TRANSPORT_FAILED_ERROR, code: MINT_NETWORK_CODE };
 	const message = cause instanceof Error ? cause.message : "";
 	return {
 		error: mintErrorText( message ),
@@ -112,7 +129,7 @@ mintErrorText
 ================
 */
 function mintErrorText( message: string ): string {
-	if ( message === AUTH_REQUIRED_ERROR ) return message;
+	if ( message === AUTH_REQUIRED_ERROR || message === SHARD_STARTING_ERROR ) return message;
 	if ( message === MAINTENANCE_REFUSAL ) return MAINTENANCE_ERROR;
 	return ADMISSION_FAILED_ERROR;
 }
@@ -141,7 +158,7 @@ stalled; the resume replaces stale prediction with server state.
 */
 export function shouldRetry( state: RetryState ): boolean {
 	if ( state.definitive ) return false;
-	if ( !resumeRetries( state ) && !entryRetries( state ) ) return false;
+	if ( !resumeRetries( state ) && !entryRetries( state ) && !ticketRetries( state ) ) return false;
 	return state.attempt === 0 || state.now - state.reconnectSince < RESUME_GRACE_MS;
 }
 
@@ -162,6 +179,21 @@ entryRetries
 */
 function entryRetries( state: RetryState ): boolean {
 	return state.entryAttempt && !state.hasWorld && ENTRY_RETRY_ERRORS.includes( state.error );
+}
+
+/*
+================
+ticketRetries
+
+A ticket refused before the WELCOME had expired on the way: every attempt
+mints a new one, and the mint itself refuses an account that may not enter
+(Authentication required, no retry). After the WELCOME the same goodbye
+means the account was put out, and ends the session.
+================
+*/
+function ticketRetries( state: RetryState ): boolean {
+	if ( state.welcomed || state.closeCode !== TICKET_REFUSED ) return false;
+	return state.hasWorld ? state.resumable : state.entryAttempt;
 }
 
 /*

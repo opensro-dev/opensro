@@ -343,7 +343,7 @@ func (rt *Runtime) HandleStorageList(divisionID string, character *enterworld.Ch
 			return nil, err.Error()
 		}
 	}
-	list, err := rt.storageListPayload(storage)
+	list, err := rt.storageForViewer(storage, domain.WarehouseOwnerKey(divisionID, character.ID))
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -362,12 +362,27 @@ storageListPayload
 ================
 */
 func (rt *Runtime) storageListPayload(storage domain.AccountStorage) ([]byte, error) {
+	return rt.storageForViewer(storage, "")
+}
+
+/*
+================
+storageForViewer
+================
+*/
+func (rt *Runtime) storageForViewer(storage domain.AccountStorage, viewer string) ([]byte, error) {
 	rows := make([]wire.StorageListRow, 0, len(storage.Rows))
+	var locked [256]bool
+	var claimable [256]bool
+	for _, r := range storage.Rows {
+		locked[uint8(r.Slot)] = viewer != "" && foreignOwner(r, viewer)
+		claimable[uint8(r.Slot)] = transferablePrize(r, viewer)
+	}
 	for _, item := range invItemsFromRowsWithin(storage.Rows, storage.Capacity) {
 		if item.Summon != nil {
 			item.Summon.RefreshRentalTimes(rt.Now().Unix())
 		}
-		body := item.Body().Encode()
+		body := storageBody(item, locked[item.Slot], claimable[item.Slot])
 		if len(body) == 0 {
 			return nil, fmt.Errorf("storage: invalid persistent item in slot %d", item.Slot)
 		}
@@ -386,8 +401,10 @@ storableItem
 */
 func (rt *Runtime) storableItem(item inventory.Item) bool {
 	// Port-only, custom (wave 1): a character-bound copy stays with its
-	// character; a warehouse would hand it to the account's others.
-	if item.CharacterBound {
+	// character; a warehouse would hand it to the account's others. A
+	// Fellow scroll holding stored skill EXP or bound worn gear is held the
+	// same way (port-only, later-native v1.696, #4797).
+	if item.CharacterBound || fellowLoadBound(item.Summon) {
 		return false
 	}
 	// Port-only, not native (halloween.go): a sealed event helmet never
@@ -396,8 +413,10 @@ func (rt *Runtime) storableItem(item inventory.Item) bool {
 		return false
 	}
 	// Port-only, not native (#4459): a mall copy of the Devil's Spirit
-	// keeps the later row's warehouse bit, which the imported row clears
-	// for the bound token and drop copies (nasrun.StorableMallCopy).
+	// keeps the later row's warehouse bit whatever its row says
+	// (nasrun.StorableMallCopy). The token and drop copies read the
+	// imported row below, which keeps that bit since owner 2026-12-18
+	// (scripts/content/nasrun_import.py).
 	if nasrun.StorableMallCopy(item.TypeFlags, item.ForgeBound, item.EarnedBought) {
 		return true
 	}
@@ -416,7 +435,7 @@ guildStorableItem
 The guild warehouse's deposit admission, read in the v1.188 server:
 where the account room tests the CanBorrow account bit, the guild door
 tests the guild bit, and adds two more refusals of its own - a
-quest-shaped row (TypeIDs 3/3/9, however borrowable or tradeable its
+quest item (excluding port pet gear, however borrowable or tradeable its
 columns read: shipped quest rows carry 255 and CanTrade 1) never
 enters, and neither does an untradeable one. Every failure answers the
 same 0x43 the account room uses. The port-only bars storableItem
@@ -443,7 +462,7 @@ func (rt *Runtime) guildStorableItem(item inventory.Item) bool {
 	if !present || int64(borrow)&guildStorableFlag == 0 {
 		return false
 	}
-	if ref.TypeIDs[0] == 3 && ref.TypeIDs[1] == 3 && ref.TypeIDs[2] == 9 {
+	if isQuestItemTypeID(ref.TypeFlags(), ref.RefObjID) {
 		return false
 	}
 	trade, present := ref.NativeFields.Lookup("canTrade")
@@ -517,7 +536,7 @@ func (rt *Runtime) applyStorageMove(divisionID string, character *enterworld.Cha
 		}
 	}
 	var questFrames []wire.Frame
-	_, err := rt.storageAuthority.TransactStorage(character, rt.storageMutation(q.MovementType, q, false))
+	_, err := rt.storageAuthority.TransactStorage(character, rt.storageMutation(divisionID, q.MovementType, q, false))
 	var refusal storageRefusal
 	if errors.As(err, &refusal) {
 		return failureResult(uint8(refusal))
@@ -548,13 +567,23 @@ a deposit is judged by the room's own admission (storableItem for the
 account room, guildStorableItem for the guild's).
 ================
 */
-func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild bool) func(next *domain.Character, storage *domain.AccountStorage) error {
+func (rt *Runtime) storageMutation(division string, movement uint8, q wire.ItemMoveRequest, guild bool) func(next *domain.Character, storage *domain.AccountStorage) error {
 	return func(next *domain.Character, storage *domain.AccountStorage) error {
 		room, fault := inventory.NewStorageRoom(invItemsFromRowsWithin(storage.Rows, storage.Capacity), uint8(storage.Capacity))
 		if fault != nil {
 			return fault
 		}
 		bag := bagOf(next)
+		owner := domain.WarehouseOwnerKey(division, next.ID)
+		if q.PrizeClaim != 0 {
+			item, found := room.At(q.SourceSlot)
+			_, occupied := bag.At(q.DestSlot)
+			if guild || movement != wire.MoveTypeStorageWithdraw || !found || occupied || !claimStoredPrize(storage.Rows, owner, q, item) {
+				return storageRefusal(errCodeInvalidStorageTarget)
+			}
+		} else if !rt.admitStorageEndpoints(movement, q, guild, owner, bag, storage.Rows) {
+			return storageRefusal(errCodeInvalidStorageTarget)
+		}
 		gold := int64(0)
 		if next.Gold != nil {
 			gold = *next.Gold
@@ -573,11 +602,7 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 			if !present || !inventory.IsBagSlot(q.SourceSlot, inventory.BagEnd(next)) {
 				return storageRefusal(wire.ErrCodeInvalidRequest)
 			}
-			admitted := rt.storableItem(item)
-			if guild {
-				admitted = rt.guildStorableItem(item)
-			}
-			if !admitted {
+			if !guild && !rt.personalDeposit(item, owner) {
 				return storageRefusal(errCodeInvalidStorageTarget)
 			}
 			fee, ok := rt.keepingFee(item, guild)
@@ -636,9 +661,22 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 		default:
 			return storageRefusal(wire.ErrCodeInvalidRequest)
 		}
-		storage.Rows = rowsFromInvItems(room.Items())
+		rows := rowsFromInvItems(room.Items())
+		if !guild {
+			stampStorageOwners(rows, storage.Rows, owner)
+		}
+		storage.Rows = rows
 		next.MissionInventory = rowsFromInvItems(bag.Items())
+		if q.PrizeClaim != 0 {
+			if !consumePrizeSale(next.MissionInventory, q.DestSlot) {
+				return storageRefusal(errCodeInvalidStorageTarget)
+			}
+			storage.ClaimedPrize = true
+		}
 		next.Gold = &gold
+		if !guild && movement == wire.MoveTypeStorageWithdraw {
+			return rt.repairWithdrawnPet(next, q.DestSlot)
+		}
 		return nil
 	}
 }

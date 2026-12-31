@@ -115,6 +115,11 @@ const (
 	// walStarvationLogInterval rate-limits the starvation line while
 	// the condition holds.
 	walStarvationLogInterval = time.Minute
+	// walOwnReadBytes is the WAL size that is worth a warning even while
+	// the store's own whole-file read holds it. The boot check and its
+	// copy leave 850 MB on production (2026-12-28, about seven minutes);
+	// more than twice that means the read is no longer what it was.
+	walOwnReadBytes = 2 << 30
 	// walSlowResetThreshold is the reset time that names itself in the
 	// log: writers were locked out that long, so a slow commit beside
 	// the line has its cause. Half the slow-commit line, because the
@@ -139,9 +144,10 @@ all. It takes no store door: the WAL is SQLite's to arbitrate.
 ================
 */
 type walCheckpointer struct {
-	dbPath  string
-	done    chan struct{}
-	stopped chan struct{}
+	dbPath       string
+	betweenReads chan chan struct{}
+	done         chan struct{}
+	stopped      chan struct{}
 
 	// ceiling is walCeilingBytes held in an atomic so the tests can
 	// stand at a smaller file; production never changes it.
@@ -171,6 +177,10 @@ type walCheckpointer struct {
 	afterPass func(pass int)
 
 	lastStarvationLogMs atomic.Int64
+
+	// ownRead names the store's own whole-file read while it runs
+	// (noteOwnRead), nil otherwise.
+	ownRead atomic.Pointer[string]
 }
 
 /*
@@ -186,9 +196,10 @@ func startWALCheckpointer(dbPath string) *walCheckpointer {
 		return nil
 	}
 	c := &walCheckpointer{
-		dbPath:  dbPath,
-		done:    make(chan struct{}),
-		stopped: make(chan struct{}),
+		dbPath:       dbPath,
+		betweenReads: make(chan chan struct{}),
+		done:         make(chan struct{}),
+		stopped:      make(chan struct{}),
 	}
 	c.ceiling.Store(walCeilingBytes)
 	go c.run()
@@ -214,8 +225,57 @@ func (c *walCheckpointer) run() {
 			return
 		case <-ticker.C:
 			c.cycle()
+		case completed := <-c.betweenReads:
+			c.cycle()
+			close(completed)
 		}
 	}
+}
+
+/*
+================
+walCheckpointer.betweenBootReads
+
+Give the existing checkpoint worker one turn after quick_check releases
+its snapshot, before VACUUM pins the next one. Never run two cycles in
+parallel. A busy reader still uses the normal bounded checkpoint policy.
+================
+*/
+func (c *walCheckpointer) betweenBootReads(ctx context.Context) {
+	if c == nil || walFileBytes(c.dbPath) <= c.ceilingBytes() {
+		return
+	}
+	completed := make(chan struct{})
+	select {
+	case <-c.done:
+		return
+	case <-ctx.Done():
+		return
+	case c.betweenReads <- completed:
+	}
+	select {
+	case <-completed:
+	case <-ctx.Done():
+	case <-c.done:
+	}
+}
+
+/*
+================
+walCheckpointer.noteOwnRead
+
+Names a whole-file read of the store's own (the boot check, a copy) until
+the returned function runs. The log grows behind such a read by design and
+drains when it ends, so the starvation line then says which read it is
+instead of warning about an unknown one.
+================
+*/
+func (c *walCheckpointer) noteOwnRead(name string) func() {
+	if c == nil {
+		return func() {}
+	}
+	c.ownRead.Store(&name)
+	return func() { c.ownRead.CompareAndSwap(&name, nil) }
 }
 
 /*
@@ -486,6 +546,10 @@ func (c *walCheckpointer) logStarved(walBytes int64) {
 		return
 	}
 	streak := c.busyStreak.Load()
+	if own := c.ownRead.Load(); own != nil && walBytes < walOwnReadBytes {
+		log.Infof("store: wal waits for %s: %d bytes so far; it drains when that read ends", *own, walBytes)
+		return
+	}
 	switch {
 	case streak >= walBusyStreakToLog && walBytes > walStarvationBytes:
 		log.Warnf("store: wal checkpoint starved (busy cycles and WAL size): %d busy cycle(s) in a row, WAL at %d bytes past the %d-byte line; boot replay grows until a reader lets go",

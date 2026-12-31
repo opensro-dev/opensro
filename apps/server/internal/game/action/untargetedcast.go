@@ -68,7 +68,7 @@ func (rt *Runtime) admitUntargetedCast(division string, snapshot *enterworld.Cha
 	if cast.HasTarget || cast.HasGroundTarget || !enterworld.CharacterAlive(snapshot) || !enterworld.SkillUsable(snapshot, skill) {
 		return OpResult{DiagnosticRefusal: "untargeted-cast-admission-refused"}, true
 	}
-	if snapshot.ActiveCOS != nil && snapshot.ActiveCOS.Mounted || snapshot.NativeTeleportMode != 0 {
+	if snapshot.MountedCOS() != nil || snapshot.NativeTeleportMode != 0 {
 		return OpResult{DiagnosticRefusal: "untargeted-cast-owner-state"}, true
 	}
 	if rt.skillCastPostureBlocked(division, snapshot, now) || pending == nil && rt.hasOpenSkillCast(division, snapshot.Name) {

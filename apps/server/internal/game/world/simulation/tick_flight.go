@@ -68,17 +68,20 @@ round.
 ================
 */
 type flightTick struct {
-	seq          int64
-	total        time.Duration
-	before       time.Duration
-	divisions    time.Duration
-	hooks        time.Duration
-	commit       time.Duration
-	gcPause      time.Duration
-	players      int
-	steps        [flightSlowStepCap]SlowHookTiming
-	stepCount    int
-	stepsDropped int
+	peakHook, peakStep SlowHookTiming
+	stepOwner          string
+	seq                int64
+	total              time.Duration
+	before             time.Duration
+	sessions           time.Duration
+	divisions          time.Duration
+	hooks              time.Duration
+	commit             time.Duration
+	gcPause            time.Duration
+	players            int
+	steps              [flightSlowStepCap]SlowHookTiming
+	stepCount          int
+	stepsDropped       int
 }
 
 /*
@@ -96,7 +99,11 @@ type tickFlightRecorder struct {
 	filled   int
 	seq      int64
 	lastDump time.Time
-	emit     func(string)
+	// A ten-second throttle outlives the 32-tick ring. Retain the
+	// worst overrun until its next report even if the storm stops.
+	pending int
+	worst   flightTick
+	emit    func(string)
 
 	gcSamples [1]metrics.Sample
 	gcArmed   bool
@@ -179,11 +186,13 @@ func (r *tickFlightRecorder) record(timing TickTiming, players int, gcPause time
 	slot.seq = r.seq
 	slot.total = timing.Total
 	slot.before = timing.BeforeHooks
+	slot.sessions = timing.Sessions
 	slot.divisions = timing.Divisions
 	slot.hooks = timing.Hooks
 	slot.commit = timing.Commit.Elapsed
 	slot.gcPause = gcPause
 	slot.players = players
+	slot.peakHook, slot.peakStep, slot.stepOwner = SlowHookTiming{}, SlowHookTiming{}, ""
 	slot.stepCount = 0
 	slot.stepsDropped = 0
 	for _, step := range timing.SlowHooks {
@@ -195,10 +204,15 @@ func (r *tickFlightRecorder) record(timing TickTiming, players int, gcPause time
 		slot.addStep(SlowHookTiming{Name: "division:" + step.Name, Elapsed: step.Elapsed})
 	}
 
-	if timing.Total <= budget {
-		return
+	over := timing.Total > budget
+	if over {
+		slot.peakHook, slot.peakStep, slot.stepOwner = timing.peakHook, timing.peakStep, timing.stepOwner
+		r.pending++
+		if timing.Total > r.worst.total {
+			r.worst = *slot
+		}
 	}
-	if !r.lastDump.IsZero() && now.Sub(r.lastDump) < flightDumpMinInterval {
+	if r.pending == 0 || (!r.lastDump.IsZero() && now.Sub(r.lastDump) < flightDumpMinInterval) {
 		return
 	}
 	r.lastDump = now
@@ -206,7 +220,18 @@ func (r *tickFlightRecorder) record(timing TickTiming, players int, gcPause time
 	if emit == nil {
 		emit = flightLogDump
 	}
-	emit(r.formatWindow(budget))
+	if over {
+		emit(r.formatWindow(budget))
+	} else {
+		// A quiet interval after a burst still reports the suppressed
+		// samples, without presenting the current fast tick as slow.
+		var b strings.Builder
+		b.WriteString("simulation: tick flight summary:")
+		r.writeSummary(&b, true)
+		emit(b.String())
+	}
+	r.pending = 0
+	r.worst = flightTick{}
 }
 
 /*
@@ -241,27 +266,46 @@ func (r *tickFlightRecorder) formatWindow(budget time.Duration) string {
 		slow.seq, slow.total.Round(time.Microsecond), budget, r.filled)
 	for i := 0; i < r.filled; i++ {
 		slot := &r.ring[(r.next-r.filled+i+flightRingSize)%flightRingSize]
-		fmt.Fprintf(&b, " [#%d total=%v players=%d gc=%v before=%v divisions=%v hooks=%v commit=%v",
-			slot.seq, slot.total.Round(time.Microsecond), slot.players,
-			slot.gcPause.Round(time.Microsecond), slot.before.Round(time.Microsecond),
-			slot.divisions.Round(time.Microsecond), slot.hooks.Round(time.Microsecond),
-			slot.commit.Round(time.Microsecond))
-		if slot.stepCount > 0 {
-			b.WriteString(" slow={")
-			for j := 0; j < slot.stepCount; j++ {
-				if j > 0 {
-					b.WriteString(", ")
-				}
-				fmt.Fprintf(&b, "%s:%v", slot.steps[j].Name, slot.steps[j].Elapsed.Round(time.Microsecond))
-			}
-			if slot.stepsDropped > 0 {
-				fmt.Fprintf(&b, ", +%d more", slot.stepsDropped)
-			}
-			b.WriteString("}")
-		}
-		b.WriteString("]")
+		slot.writeTo(&b)
 	}
+	// A worst tick still in the ring already has its breakdown above.
+	r.writeSummary(&b, r.worst.seq <= r.seq-int64(r.filled))
 	return b.String()
+}
+
+func (r *tickFlightRecorder) writeSummary(b *strings.Builder, includeWorst bool) {
+	fmt.Fprintf(b, " overruns_since_dump=%d worst_tick=%d", r.pending, r.worst.seq)
+	if includeWorst {
+		r.worst.writeTo(b)
+	}
+}
+
+func (slot *flightTick) writeTo(b *strings.Builder) {
+	fmt.Fprintf(b, " [#%d total=%v players=%d gc=%v before=%v sessions=%v divisions=%v hooks=%v commit=%v",
+		slot.seq, slot.total.Round(time.Microsecond), slot.players,
+		slot.gcPause.Round(time.Microsecond), slot.before.Round(time.Microsecond), slot.sessions.Round(time.Microsecond),
+		slot.divisions.Round(time.Microsecond), slot.hooks.Round(time.Microsecond),
+		slot.commit.Round(time.Microsecond))
+	if slot.peakHook.Name != "" && slot.peakHook.Elapsed < SlowHookThreshold {
+		fmt.Fprintf(b, " peakHook=%s:%v", slot.peakHook.Name, slot.peakHook.Elapsed.Round(time.Microsecond))
+	}
+	if slot.peakStep.Name != "" {
+		fmt.Fprintf(b, " peakStep=%s/%s:%v", slot.stepOwner, slot.peakStep.Name, slot.peakStep.Elapsed.Round(time.Microsecond))
+	}
+	if slot.stepCount > 0 {
+		b.WriteString(" slow={")
+		for j := 0; j < slot.stepCount; j++ {
+			if j > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(b, "%s:%v", slot.steps[j].Name, slot.steps[j].Elapsed.Round(time.Microsecond))
+		}
+		if slot.stepsDropped > 0 {
+			fmt.Fprintf(b, ", +%d more", slot.stepsDropped)
+		}
+		b.WriteString("}")
+	}
+	b.WriteString("]")
 }
 
 /*

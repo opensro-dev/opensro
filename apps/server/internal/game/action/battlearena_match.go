@@ -306,7 +306,7 @@ func (rt *Runtime) battleArenaStartMatch(plan battlearena.Plan, nowMs int64) *ba
 			case character == nil || !rt.battleArenaPresent(plan.Division, fighter.Name):
 				// Gone from the server since the close: seated, never moved,
 				// and nobody hears a word.
-			case rt.battleArenaTransfer(plan.Division, character, lease, battleArenaGateSpawn(world, side), side) == instance.Success:
+			case rt.transferToTeamInstance(plan.Division, character, lease, battleArenaGateSpawn(world, side), side) == instance.Success:
 				p.entered = true
 				entered++
 			default:

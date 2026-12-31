@@ -32,7 +32,7 @@ The independent retained-self-buff visual fix is excluded from this feature
 and is reviewed separately. Ordinary crow-effect lifetimes are unchanged;
 only the arena's own one-shot cues use its cold-model admission policy.
 
-Talk to Event So-ok and choose **Survival Arena (5 stages, EXP/SP x5)**. There are
+Talk to Event So-ok and choose **Survival Arena (waves x5, bosses x0.25)**. There are
 three entries per account per UTC day, shared by every character of the
 account (#3322). The same off-by-default server flag
 gates entry, eggs/modifiers and chest claims; saved items remain
@@ -41,13 +41,13 @@ stall/exchange/storage interaction or another event return anchor.
 
 ## Five stages
 
-Each stage has a budget of **15 waves** with the standard five-minute setting.
+Each stage has a budget of **14 waves** with the standard five-minute setting.
 Shortened operator timers may reduce that budget further. Clearing a wave starts the next Pandora
 immediately, so clearing the budget finishes the stage sooner. If monsters
 remain, timed reinforcements still arrive. Five minutes remains the spawning
 cutoff; survivors must then be cleared. Decisions can extend the total event.
 
-| Stage | Monster levels relative to player | Average monsters per Pandora | Total chest items | Cash-out gold |
+| Stage | Monster levels relative to player | Average monsters per Pandora | Regular items | Cash-out gold |
 | --- | --- | ---: | ---: | ---: |
 | 1 | −8 to −5 | 2.8 | 9–13 | 40 million |
 | 2 | −6 to −3 | 4.95 | 13–20 | 70 million |
@@ -56,12 +56,12 @@ cutoff; survivors must then be cleared. Decisions can extend the total event.
 | 5 | +1 to +4 | 14.4 | 50–70 | 150 million |
 
 Level 1 is the floor. References, including uniques, must fit their stage's
-band; an unavailable unique is skipped. The safety cap is 200 living
+band; an unavailable unique is skipped. Roc and its escorts (Rocky Javanis, Rocky Malik, Wing Tribe Duke), cursed variants and Automob are excluded from the arena pool. The safety cap is 200 living
 monsters per private arena. Waves reinforce survivors every 15 seconds;
 clearing a wave early starts the next Pandora without waiting. Its windup
 is 1.2 seconds. Stage I adds one monster per wave to the original carried-density pattern
-(3/3/3/3/2; 42 normal wave slots over 15 waves). Stages II–V are unchanged;
-stage V keeps 15/14/15/14/14 (216 slots), before uniques, ambushes or cap truncation.
+(3/3/3/3/2; 40 normal monster slots over 14 waves). Stages II–IV have 70, 114 and 158 slots respectively.
+Stage V keeps 15/14/15/14/14 (202 slots), before uniques, ambushes or cap truncation.
 The opening has a visible **20-second countdown**. Three in
 ten normal spawns immediately aggro; the others keep native sight aggression.
 
@@ -69,7 +69,7 @@ At each stage end: **End of stage N — kill all remaining monsters!** Spawning
 stops and old ground eggs are removed. Fresh eggs continue every eight seconds
 while you clear the remaining monsters.
 A remaining-monster notice counts down from ten to zero. After one minute,
-survivors reacquire the entrant every ten seconds.
+survivors target the entrant every ten seconds, just as they do for the alarm egg. They pursue from their current positions without teleporting.
 Once all are dead, the chest opens for **five minutes**. Continue closes it
 immediately and starts a visible **15-second countdown**, then the next wave.
 Stage V offers extraction only. Decision timeout safely claims and leaves.
@@ -101,13 +101,25 @@ the updated arena server; old packs cannot draw these additional encounters.
 ## Rewards
 
 Ordinary equipment, consumable, gold-heap and quest-item floor drops are
-suppressed for the exact arena lease. EXP/SP and pet EXP are **5×** native.
+suppressed for the exact arena lease. Wave EXP/SP and pet EXP are **5×** native.
+For bosses the arena also applies the HP divisor of 20, giving **¼×** native.
 Eggs and Pandora spawners remain. Eggs appear every eight seconds (formerly
 15), during combat and clearing; they do not accumulate during reward decisions. Leftover ground eggs and Pandora props are removed at stage end
 and again before the next stage starts.
 
 Each completed stage replaces the previous preview with a fresh chest in the range shown above.
-The final chest holds **50–70 newly generated items**; earlier-stage items are not retained.
+The final chest holds **50–70 regular items**.
+
+With `SRO_GACHA_EARN_SOURCES` enabled, **the chest you claim** also gives
+character-bound Magic POP cards. Continuing replaces the previous chest,
+including its cards. For example, finishing stage V gives 5-10 cards in total.
+
+| Stage claimed | I | II | III | IV | V |
+| --- | --- | --- | --- | --- | --- |
+| Cards | 1-2 | 2-4 | 3-6 | 4-8 | 5-10 |
+
+Each card takes one slot. If the operator limits chest capacity, cards take priority.
+
 The native-style window shows **32 items per page**, with item tooltips and
 Previous/Next page buttons. Bundles include:
 

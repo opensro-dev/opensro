@@ -21,11 +21,11 @@ import assert from "node:assert/strict";
 async function load( path ) {
 	return import( sourceFileUrl( "src/engine/" + path ).href );
 }
+const { windowOpPictures } = await load( "foundation/ui/window-ops.ts" );
 const { scheduleFeed, calendarWeek } = await load( "foundation/ui/event-calendar.ts" );
 const {
 	rowTitleLines,
 	eventCalendarView,
-	eventCalendarPictures,
 	EVENT_CALENDAR_WIDTH,
 	EVENT_CALENDAR_HEIGHT
 } = await load( "runtime/ui/hud/event-calendar-view.ts" );
@@ -101,20 +101,31 @@ test("today's column stands first and tinted, with the week around it", () => {
 		[ 116, 94, EVENT_CALENDAR_WIDTH - 32, 336 ],
 		[ 116, 440, EVENT_CALENDAR_WIDTH - 32, 96 ]
 	] );
-	const pictures = eventCalendarPictures( ops );
+	const pictures = windowOpPictures( ops );
 	assert.ok( pictures.includes( TILE ) );
 	assert.ok( pictures.some( path => path.endsWith( "interface/option/opt_key02.texture" ) ) );
 });
 
-test("a day lists six events, then counts the rest", () => {
+test("a day pages through every event and back", () => {
 	const { state, serverNowMs } = ready( BURST );
 	const ops = eventCalendarView( { origin: ORIGIN, tile: TILE, state, serverNowMs, measure } );
 	const buttons = ops.filter( op => op.kind === "button" );
 	assert.deepEqual(
 		buttons.map( button => button.id ),
-		[ 0, 1, 2, 3, 4, 5 ].map( index => "event-calendar-event:0:" + index )
+		[ 0, 1, 2, 3, 4, 5, 6 ].map( index => "event-calendar-event:0:" + index )
 	);
-	assert.ok( texts( ops ).some( line => line.value === "+2 more" ) );
+	assert.ok( texts( ops ).some( line => line.value === "+2 more >" ) );
+	const page = eventCalendarView( {
+		origin: ORIGIN,
+		tile: TILE,
+		state: { ...state, selected: state.week[0].events[6] },
+		serverNowMs,
+		measure
+	} );
+	assert.deepEqual(
+		page.filter( op => op.kind === "button" ).map( op => op.id ),
+		[ 6, 7, 0 ].map( i => "event-calendar-event:0:" + i )
+	);
 });
 
 test("an empty day says so, and a selected event fills the detail panel", () => {
@@ -234,4 +245,21 @@ test("an event spanning days lists on each day it runs, with that day's time", (
 	const green = [ .55, 1, .55, 1 ];
 	assert.ok( clocks( 0 ).some( line => line.value === "All day" && line.color.join() === green.join() ) );
 	assert.ok( clocks( 1 ).every( line => line.color.join() !== green.join() ) );
+});
+
+test("activity and featured hours have separate space below the selected event", () => {
+	const { state, serverNowMs } = ready( FEED );
+	const activity = "Queued   CTF 30   /   Styria 12   /   Arena 10   /   1v1 1   /   2v2 2";
+	const featured = "Featured UTC   CTF 12:00   /   Caravan 20:00";
+	const ops = eventCalendarView( {
+		origin: ORIGIN,
+		tile: TILE,
+		state: { ...state, activity, featured },
+		serverNowMs,
+		measure
+	} );
+	const a = texts( ops ).find( op => op.value === activity ).rect;
+	const b = texts( ops ).find( op => op.value === featured ).rect;
+	assert.ok( a[0] + a[2] <= b[0] && a[1] === b[1] );
+	assert.ok( a[1] + a[3] < ORIGIN[1] + EVENT_CALENDAR_HEIGHT - 40 );
 });

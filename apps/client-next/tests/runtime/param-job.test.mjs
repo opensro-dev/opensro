@@ -19,6 +19,8 @@ const PARAM_ITEM = 0x51ec | 1;
 // TID 3/3/13/4 (Gold/Silver Time tickets) and TID 3/3/13/5 (Skill Time tickets).
 const GOLD_TIME_TICKET = 0x26ec | 1;
 const SKILL_TIME_TICKET = 0x2eec | 1;
+// TID 3/3/13/13, which the stat recall scrolls and the Berserk looks share.
+const BERSERK_LOOK_SCROLL = 0x6eec;
 
 /*
 ================
@@ -41,6 +43,26 @@ test("a start row joins the board once its internal item is known", () => {
 	const [row] = jobs.state();
 	assert.equal( row.reference.durationSec, 3600 );
 	assert.equal( paramJobFraction( row, row.reference, 1000 + 1800_000 ), 0.5 );
+});
+
+test("a Berserk look scroll joins the board with its Param2 length; its type word alone does not", () => {
+	const jobs = createParamJobs();
+	const scroll = {
+		typeFlags: BERSERK_LOOK_SCROLL,
+		nativeFields: { itemParam1_29c: 0, itemParam2_2a0: 3600 },
+		icon: "item/etc/hwanlook_m_panda.ddj",
+		name: "Panda"
+	};
+	jobs.reference( { ...scroll, refObjId: 636619, codename: "ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA" } );
+	jobs.reference( { ...scroll, refObjId: 9253, codename: "ITEM_MALL_STATS_POINT_RECALL" } );
+	jobs.receive( frame( 0x3602, 9, 1800, 636619 ), 1000 );
+	jobs.receive( frame( 0x3602, 9, 1800, 9253 ), 1000 );
+	const rows = jobs.state();
+	assert.deepEqual( rows.map( row => row.itemRefObjId ), [ 636619 ] );
+	assert.equal( rows[0].reference.cosmetic, true );
+	assert.equal( paramJobFraction( rows[0], rows[0].reference, 1000 ), 0.5 );
+	jobs.receive( frame( 0x36d4, 9, 636619 ), 2000 );
+	assert.deepEqual( jobs.state(), [] );
 });
 
 test("Gold Time (TID 3/3/13/4) and Skill Time (TID 3/3/13/5) tickets join the board", () => {

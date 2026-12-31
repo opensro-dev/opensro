@@ -88,9 +88,9 @@ func TestMonsterActionHookCutsAheldGate(t *testing.T) {
 		t.Fatal("monster-action hook waited without bound on the held gate")
 	}
 	// The due retirement still stands: cutting settled nothing.
-	if rt.tickGateCuts != 1 {
+	if rt.monsterGateCuts != 1 {
 		unlock()
-		t.Fatalf("tickGateCuts = %d, want 1", rt.tickGateCuts)
+		t.Fatalf("monsterGateCuts = %d, want 1", rt.monsterGateCuts)
 	}
 	unlock()
 
@@ -110,5 +110,23 @@ func TestMonsterActionHookCutsAheldGate(t *testing.T) {
 	}
 	if got != 1 {
 		t.Fatalf("served pass retired %d effect batches, want 1", got)
+	}
+}
+
+/*
+================
+TestMonsterActionStepsSeparateGateAndWork
+================
+*/
+func TestMonsterActionStepsSeparateGateAndWork(t *testing.T) {
+	rt, clock, _, _ := newCombatTestRuntime(t, 100)
+	seen := map[string]int{}
+	rt.Steps.Total = func(name string, _ time.Duration) { seen[name]++ }
+	rt.MonsterActionTickHook()(clock.NowMs())
+	for _, name := range []string{"monsterPublicationGate", "advanceSummons", "advanceMonsterStackingEffects", "advanceMonsterVitals",
+		"retireMonsterSelfEffects", "advanceMonsterCasts", "monsterSkillFinalizes", "sealMonsterPrivate"} {
+		if seen[name] != 1 {
+			t.Fatalf("want one measurement for %s, got %v", name, seen)
+		}
 	}
 }

@@ -119,10 +119,12 @@ export function publishedAssets( root = CLIENT_PUBLIC_ROOT + "/" ) {
 				response.end();
 				return;
 			}
-			// The published tree is served whole: /assets and the HD set's
-			// own /hd subtree (#2061) take this same path in dev, preview
-			// and the release server, so no route exists only here.
-			if ( !pathname.startsWith( "/assets/" ) && !pathname.startsWith( "/hd/" ) ) return next();
+			// The published tree is served whole: /assets, /hd (#2061) and
+			// /catalogue take this same path in dev, preview and release.
+			if (
+				!pathname.startsWith( "/assets/" ) && !pathname.startsWith( "/hd/" ) &&
+				!pathname.startsWith( "/catalogue/" )
+			) return next();
 			if ( request.method && request.method !== "GET" && request.method !== "HEAD" ) {
 				response.statusCode = 405;
 				response.setHeader( "Allow", "GET, HEAD" );

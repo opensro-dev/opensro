@@ -14,6 +14,9 @@ The attendance ledger (wiring_attendance.go, #3255) is the same kind of
 port-only ledger but writes through, so it has no timer: it is only
 closed.
 
+The ranked duel's Elo ledger (SRO_PVP_QUEUE, wiring_pvpduel.go) is
+one more timed ledger of the same kind.
+
 The Job War's ledger (SRO_JOB_WAR, jobwar.go) shares it too: its store
 goroutine flushes and pays while the world runs, and its close
 interrupts the live run, settles it and closes the store.
@@ -30,11 +33,14 @@ package main
 import (
 	"context"
 	"errors"
+	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/platform/honorstats"
 
 	"golang.org/x/sync/errgroup"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/platform/attendance"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/platform/sealboard"
 )
 
@@ -46,6 +52,7 @@ The open ledgers; a nil one is switched off.
 ================
 */
 type shardLedgers struct {
+	honorMetrics *honorstats.Service
 	// sealBoard is the weekly seal-drop counter; nil off.
 	sealBoard *sealboard.Service
 	// jobHonor is the job honor ledger; nil off.
@@ -56,6 +63,8 @@ type shardLedgers struct {
 	caravans *caravanai.Runtime
 	// jobWar is the Job War controller; nil off.
 	jobWar *jobWar
+	// pvpRating is the ranked duel's Elo ledger; nil off.
+	pvpRating *pvprating.Service
 }
 
 /*
@@ -79,7 +88,16 @@ func installShardLedgers(application *gameWorldApplication, gameplay *gameplayPl
 	if err := installJobWar(application, gameplay, shardID); err != nil {
 		return err
 	}
-	return nil
+	if gameplay.honorEngine != nil {
+		metrics := honorstats.New(store.DirForShardFromEnv(shardID))
+		application.ledgers.honorMetrics = metrics
+		gameplay.honorEngine.Observe = metrics.Observe
+		gameplay.items.ObserveHonor = metrics.Observe
+		if gameplay.betaSilk != nil {
+			gameplay.betaSilk.ObservePlay = metrics.Play
+		}
+	}
+	return installPvpDuel(application, gameplay, shardID)
 }
 
 /*
@@ -90,6 +108,9 @@ Starts each open ledger's timer in the run group.
 ================
 */
 func (ledgers *shardLedgers) run(group *errgroup.Group, ctx context.Context) {
+	if m := ledgers.honorMetrics; m != nil {
+		group.Go(func() error { m.Run(ctx); return nil })
+	}
 	if ledgers.sealBoard != nil {
 		group.Go(func() error {
 			ledgers.sealBoard.Run(ctx)
@@ -111,6 +132,12 @@ func (ledgers *shardLedgers) run(group *errgroup.Group, ctx context.Context) {
 	if ledgers.jobWar != nil {
 		group.Go(func() error {
 			ledgers.jobWar.Run(ctx)
+			return nil
+		})
+	}
+	if ledgers.pvpRating != nil {
+		group.Go(func() error {
+			ledgers.pvpRating.Run(ctx)
 			return nil
 		})
 	}
@@ -142,6 +169,12 @@ func (ledgers *shardLedgers) close() error {
 	}
 	if ledgers.caravans != nil {
 		err = errors.Join(err, ledgers.caravans.Close())
+	}
+	if ledgers.pvpRating != nil {
+		err = errors.Join(err, ledgers.pvpRating.Close())
+	}
+	if m := ledgers.honorMetrics; m != nil {
+		m.Flush()
 	}
 	return err
 }

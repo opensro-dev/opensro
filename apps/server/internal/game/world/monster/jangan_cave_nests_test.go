@@ -89,3 +89,67 @@ func TestWithJanganCaveExtraNests(t *testing.T) {
 		t.Fatal("a copy without its source was accepted")
 	}
 }
+
+/*
+================
+TestCaveFillSharesSpaceWithExistingCamps
+
+Third floor, beside the 28-slot Tomb Bug Ghost camp in BR-261213-1941.
+================
+*/
+func TestCaveFillSharesSpaceWithExistingCamps(t *testing.T) {
+	const floor = 32773
+	source := NestRow{SpawnPoint: SpawnPoint{RefObjID: 1, RegionID: floor, X: 10788.95, Y: 696.51, Z: -5217.29}, MaxCount: 28, Respawn: true, RetailEvidence: true}
+	tmpl := TemplateFromParts(map[uint32]MonsterRef{1: {RefObjID: 1}}, []NestRow{source})
+	crowded := nestCopy{region: floor, x: 11262.6, y: 697.8, z: -5490, maxCount: 14}
+	thin := crowded
+	thin.y += 500
+	thin.maxCount = 4
+	other := crowded
+	other.region++
+	input := []nestCopy{crowded, thin, other}
+	got := tmpl.balanceCaveCopies(input)
+	if got[0].maxCount != 7 || got[1].maxCount != 11 || got[2] != other || input[0] != crowded || tmpl.Nests[0].InstanceLimit() != 28 {
+		t.Fatalf("unexpected population: %+v", got)
+	}
+}
+
+/*
+================
+TestCaveFillConservesEveryFloorBudget
+================
+*/
+func TestCaveFillConservesEveryFloorBudget(t *testing.T) {
+	var tmpl Template
+	balanced := tmpl.balanceCaveCopies(janganCaveExtraNests)
+	budget := make(map[uint16]int)
+	for index, row := range balanced {
+		budget[row.region] += row.maxCount - janganCaveExtraNests[index].maxCount
+		if row.maxCount <= caveMaxOffset {
+			t.Fatal("floor cannot support the crowding adjustment")
+		}
+	}
+	for region, delta := range budget {
+		if delta != 0 {
+			t.Fatalf("floor %d changed by %d", region, delta)
+		}
+	}
+}
+
+/*
+================
+TestCaveCopySpreadAndMinimum
+================
+*/
+func TestCaveCopySpreadAndMinimum(t *testing.T) {
+	nests := []NestRow{{GenerateRadius: 500, Radius: 900}, {GenerateRadius: 200}}
+	limitCaveSpread(nests)
+	if nests[0].GenerateRadius != 350 || nests[0].Radius != 900 || nests[1].GenerateRadius != 200 {
+		t.Fatalf("changed leash or widened a small camp: %+v", nests)
+	}
+	rows := []nestCopy{{maxCount: 1}, {maxCount: 1}}
+	shareCaveSlots(rows, []caveSpot{{0, 3}, {1, 0}})
+	if rows[0].maxCount != 1 || rows[1].maxCount != 1 {
+		t.Fatal("empty anchor")
+	}
+}

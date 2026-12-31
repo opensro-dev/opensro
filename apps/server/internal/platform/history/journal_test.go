@@ -313,6 +313,65 @@ SELECT ? || '-' || x, ? + x, ?, '', '', 'log', 'unknown', 'info', '', '{}' FROM 
 
 /*
 ================
+TestAFloodOfLogsKeepsThePlayersHistory
+
+The limit for all accounts counts rows, not sequence numbers. Log lines
+without an account use up numbers all day while their own budget deletes the
+rows, and a player's event from before the flood must outlive them.
+================
+*/
+func TestAFloodOfLogsKeepsThePlayersHistory(t *testing.T) {
+	j := testJournal(t)
+	put(t, j, Event{At: 1_000, Account: "player", Character: "Hero", Kind: "character_level"})
+	// The flood's rows are gone already; only the numbers they took remain.
+	if _, err := j.db.Exec(`UPDATE sqlite_sequence SET seq = seq + ? WHERE name = 'events'`, 5*MaxEvents); err != nil {
+		t.Fatal(err)
+	}
+	put(t, j, Event{At: 2_000, Kind: "log"})
+	if err := j.checkpoint(3_000); err != nil {
+		t.Fatal(err)
+	}
+	var kept, boundary int64
+	if err := j.db.QueryRow(`SELECT (SELECT COUNT(*) FROM events WHERE kind='character_level'), pruned_before FROM health`).Scan(&kept, &boundary); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 1 || boundary != 0 {
+		t.Fatalf("kept %d level events with everything before %d pruned, want 1 and 0", kept, boundary)
+	}
+}
+
+/*
+================
+TestTheEventLimitCountsRows
+
+Past MaxEvents rows the oldest go, whichever account they belong to, and
+health names the newest one that went.
+================
+*/
+func TestTheEventLimitCountsRows(t *testing.T) {
+	j := testJournal(t)
+	const over = 3
+	accounts := MaxEvents/MaxEventsPerAccount + 1
+	each := (MaxEvents + over + accounts - 1) / accounts
+	if _, err := j.db.Exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x < ?)
+INSERT INTO events(id,at,account,character,session,kind,category,level,fingerprint,data)
+SELECT 'e' || x, x, 'a' || (x % ?), '', '', 'log', '', '', '', '{}' FROM n`, each*accounts, accounts); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.checkpoint(int64(each * accounts)); err != nil {
+		t.Fatal(err)
+	}
+	var kept, oldest, boundary int64
+	if err := j.db.QueryRow(`SELECT COUNT(*), MIN(at), (SELECT pruned_before FROM health) FROM events`).Scan(&kept, &oldest, &boundary); err != nil {
+		t.Fatal(err)
+	}
+	if gone := int64(each*accounts) - MaxEvents; kept != MaxEvents || oldest != gone+1 || boundary != gone {
+		t.Fatalf("kept %d from %d with boundary %d, want %d from %d with boundary %d", kept, oldest, boundary, MaxEvents, gone+1, gone)
+	}
+}
+
+/*
+================
 TestPlayersListsEachCharacterNewestFirst
 
 The operator's player list: one row per account and character, newest

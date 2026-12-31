@@ -12,6 +12,7 @@ documents are never mutated; callers build new objects around them.
 ===========================================================================
 */
 import type { Bundle } from "../internal/resource-contract";
+import { fillTerrainHeights } from "../internal/terrain-heights";
 
 type Region = Bundle & {
 	sharedRenderResourcesPublicPath?: string;
@@ -63,6 +64,19 @@ function parse<T>( bytes: Uint8Array ): T {
 
 /*
 ================
+parseRegion
+
+A region bundle with the heights its file leaves out of the terrain blocks.
+================
+*/
+function parseRegion( bytes: Uint8Array ): Region {
+	const region = parse<Region>( bytes );
+	fillTerrainHeights( region );
+	return region;
+}
+
+/*
+================
 createWorldResources
 ================
 */
@@ -97,7 +111,7 @@ export function createWorldResources() {
 		return remember(
 			regions,
 			path,
-			regions.get( path ) ?? parse<Region>( await read( path ) ),
+			regions.get( path ) ?? parseRegion( await read( path ) ),
 			PARSED_REGION_LIMIT
 		);
 	}
@@ -125,7 +139,7 @@ export function createWorldResources() {
 	*/
 	async function centre( path: string, bytes: Uint8Array, read: Read ): Promise<Region> {
 		if ( path && regions.has( path ) ) return regionAt( path, read );
-		const region = parse<Region>( bytes );
+		const region = parseRegion( bytes );
 		if ( region.objects?.resources || !path ) return region;
 		return remember( regions, path, region, PARSED_REGION_LIMIT );
 	}

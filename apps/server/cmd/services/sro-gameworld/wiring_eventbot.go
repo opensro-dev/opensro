@@ -299,7 +299,7 @@ func (game *gameplayPlane) eventSeekTick(nowMs int64) {
 	if spawn, ok := game.items.Monsters.Get(game.divisionID, hider.ObjectID); !ok || spawn.CurrentHP == 0 {
 		// A kill round's monster fell to a recorded killer: the
 		// host judges the kill. Anything else is simply lost.
-		if killer, known := game.items.Monsters.UniqueKiller(game.divisionID, hider.ObjectID); known && host.ReportSlain(killer) {
+		if killer, known := game.items.Monsters.UniqueKiller(game.divisionID, hider.ObjectID); known && host.ReportSlain(killer.Owner, killer.Display) {
 			return
 		}
 		host.HiderLost()

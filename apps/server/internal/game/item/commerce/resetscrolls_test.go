@@ -27,7 +27,7 @@ func TestResetScrollMallGoodsFollowFlags(t *testing.T) {
 	}
 	got := ResetScrollMallGoods(map[ResetScrollKind]bool{SkillReset: true})
 	want := []MallExtraGood{{Tab: "MALL_CONSUME_SCROLL", Package: "PACKAGE_ITEM_MALL_SKILL_POINT_RECALL_A",
-		Item: "ITEM_MALL_SKILL_POINT_RECALL_A", Silk: 690}}
+		Item: "ITEM_MALL_SKILL_POINT_RECALL_A", Silk: 345}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("skill switch on lists %+v, want %+v", got, want)
 	}

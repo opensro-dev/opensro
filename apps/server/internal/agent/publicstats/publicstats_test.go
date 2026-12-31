@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/platform/sealboard"
 	"opensro.online/server/internal/transport"
 )
@@ -320,7 +321,7 @@ func TestBadQueriesAreRefused(t *testing.T) {
 	s := newFixture().service()
 	for _, path := range []string{
 		"/public/v1/uniques/kills?limit=0", "/public/v1/uniques/kills?limit=500",
-		"/public/v1/leaderboards/uniques?period=month", "/public/v1/characters?q=",
+		"/public/v1/leaderboards/uniques?period=invalid", "/public/v1/characters?q=",
 	} {
 		if code := get(t, s, path, nil); code != http.StatusBadRequest {
 			t.Fatalf("%s answered %d", path, code)
@@ -394,6 +395,8 @@ func TestSchemaDescribesEveryEncodedAnswer(t *testing.T) {
 		return []jobhonor.Standing{{CharacterID: 1, Job: jobhonor.JobTrader, Points: 10, Rank: 1, Tier: jobhonor.TierKing}}, nil
 	}
 	s.src.JobHonorPrevious = func() ([]jobhonor.Standing, time.Time, error) { return nil, time.Time{}, nil }
+	// A rated visible character, so the PvP board's rows meet the schema.
+	s.src.PvpBoard = func(int) []pvprating.Rating { return []pvprating.Rating{{CharacterID: 1, Rating: 1016, Wins: 1}} }
 	// The Contributor title's read answers for a contributor, so its schema meets a real answer.
 	group := &titleGroup{accounts: []string{"alpha", "beta"}, holder: "alpha"}
 	s.src.ContributorTitleOf = group.title
@@ -414,6 +417,7 @@ func TestSchemaDescribesEveryEncodedAnswer(t *testing.T) {
 		"/public/v1/leaderboards/uniques":     "/public/v1/leaderboards/uniques",
 		"/public/v1/leaderboards/seals":       "/public/v1/leaderboards/seals",
 		"/public/v1/leaderboards/job-honor":   "/public/v1/leaderboards/job-honor",
+		"/public/v1/leaderboards/pvp":         "/public/v1/leaderboards/pvp",
 		"/public/v1/firsts":                   "/public/v1/firsts",
 		"/public/v1/characters":               "/public/v1/characters?q=k",
 		"/public/v1/characters/{name}":        "/public/v1/characters/Kekw",
@@ -639,5 +643,53 @@ func TestKillListCatchesUpWithoutLosingOldKills(t *testing.T) {
 	}
 	if len(feed.Kills) != 4 {
 		t.Fatalf("feed holds %d kills, want all 4", len(feed.Kills))
+	}
+}
+
+/*
+================
+TestMaskedUniqueKillCannotBeRelinked
+
+A job kill of a public player stays anonymous across the feed, latest
+kill and firsts. Its private id still earns ordinary ranking credit.
+================
+*/
+func TestMaskedUniqueKillCannotBeRelinked(t *testing.T) {
+	f := newFixture()
+	kill := f.kills[len(f.kills)-1]
+	kill.KillerName = HiddenName
+	f.kills = []domain.UniqueKill{kill}
+	s := f.service()
+
+	var feed KillsResponse
+	get(t, s, "/public/v1/uniques/kills", &feed)
+	if len(feed.Kills) != 1 || feed.Kills[0].Killer != HiddenName || feed.Kills[0].Guild != "" {
+		t.Fatalf("masked kill leaked in feed: %+v", feed.Kills)
+	}
+	var latest UniquesResponse
+	get(t, s, "/public/v1/uniques", &latest)
+	var last *LastKill
+	for _, row := range latest.Uniques {
+		if row.RefObjID == kill.RefObjID {
+			last = row.LastKill
+		}
+	}
+	if last == nil || last.Killer != HiddenName || last.Guild != "" {
+		t.Fatalf("masked kill leaked in status: %+v", last)
+	}
+	var firsts FirstsResponse
+	get(t, s, "/public/v1/firsts", &firsts)
+	if len(firsts.Uniques) != 1 || firsts.Uniques[0].Killer != HiddenName {
+		t.Fatalf("masked kill leaked in firsts: %+v", firsts.Uniques)
+	}
+	// Only the monster's reference id belongs in these public rows.
+	raw, err := json.Marshal([]any{feed.Kills, last, firsts.Uniques})
+	if err != nil || strings.Contains(string(raw), "killerCharId") || strings.Contains(string(raw), f.chars[0].Name) {
+		t.Fatalf("masked public rows %s: %v", raw, err)
+	}
+	var board LeaderboardResponse
+	get(t, s, "/public/v1/leaderboards/uniques", &board)
+	if len(board.Rows) != 1 || board.Rows[0].Name != f.chars[0].Name || board.Rows[0].Kills != 1 {
+		t.Fatalf("masked kill lost credit: %+v", board.Rows)
 	}
 }

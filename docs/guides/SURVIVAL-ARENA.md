@@ -7,7 +7,7 @@ Available only on servers that enable the experimental Survival Arena event.
 ## Entering
 
 1. Prepare your equipment, skills and recovery supplies. Leave space in your bag.
-2. Talk to **Event So-ok** and choose **Survival Arena (5 stages, EXP/SP x5)**.
+2. Talk to **Event So-ok** and choose **Survival Arena (waves x5, bosses x0.25)**.
 3. You enter your own arena. A **20-second countdown** gives you time to prepare.
 
 You have **three entries per account per UTC day**, shared by all of the
@@ -43,7 +43,9 @@ After spawning stops, remaining monsters start hunting you after one minute,
 with their pursuit refreshed every ten seconds. The last ten monsters are
 counted down in notices.
 
-EXP, skill EXP and pet EXP are **5×** their normal amounts inside the event.
+Wave monsters give **5×** normal EXP, skill EXP and pet EXP. Arena bosses have
+one twentieth of their field HP. Their reward scales with that HP before the
+wave bonus, so a full boss kill pays **¼** of the corresponding field reward.
 Ordinary monster loot goes into the reward system instead of covering the floor.
 
 ## Eggs: useful powers and dangerous surprises

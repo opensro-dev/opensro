@@ -65,6 +65,10 @@ type playerKill struct {
 	legalEnemy  bool
 	enemyRules  playerEnemyRules
 	victimLevel int64
+	// victimJob is the victim's worn job suit at the blow (the temple
+	// player-kill quests' target rule reads it before death relief can
+	// drop the suit).
+	victimJob uint8
 	// Port-only, not native (mostwanted.go): whether killer and victim are
 	// strangers (no shared account, party, guild or union), which both the
 	// streak count and the bounty require, and the victim's wanted streak
@@ -114,6 +118,7 @@ func (kill playerKill) withVictim(killer, victim *enterworld.Character) playerKi
 	kill.murderer = murderer(victim) && kill.kind != pk.DeathGuildWar
 	kill.legalEnemy = kill.enemyRules.enemy(killer, victim)
 	kill.victimLevel = rewardLevel(victim)
+	kill.victimJob = enterworld.DressedJob(victim)
 	if victim != nil && victim.MostWanted != nil {
 		kill.victimWantedStreak = victim.MostWanted.Streak
 		kill.victimWantedStamp = victim.MostWanted.NextDecayAtMs
@@ -193,7 +198,8 @@ func (rt *Runtime) payPlayerKillInDoor(division string, killer, victim *enterwor
 		}
 		// Port-only, not native (#3530): the kill scores job honor when
 		// the victim had goods or points at stake, decaying per victim.
-		rt.scoreHonorKill(killer, victim, rt.honorKillStake(victim, rt.Now()), rt.Now())
+		kept := rt.scoreHonorKill(killer, victim, rt.honorKillStake(victim, rt.Now()), rt.Now())
+		rt.oweJobStones(jobStonesOf(division, killer, enterworld.DressedJob(killer), kept))
 		// Port-only, not native (#2958): a hunter's kill of a thief marked
 		// for attacking a 5-star caravan raises every job EXP share.
 		bountyPercent := rt.fiveStarBountyPercent(killer, victim, now)
@@ -227,6 +233,13 @@ func (rt *Runtime) payPlayerKillInDoor(division string, killer, victim *enterwor
 			actor = append(actor, frames...)
 			public = append(public, wire.ProgressionBroadcastFrames(frames)...)
 		}
+	}
+	// Port-only, later-native (#5994): the temple player-kill quests read
+	// the victim's job, pre-death level and region inside the same door.
+	if rt.UpdateQuestPlayerKill != nil && killer.ID != victim.ID {
+		frames, _ := rt.UpdateQuestPlayerKill(killer, kill.victimJob, kill.victimLevel,
+			rt.playerKillRegion(division, victim, now))
+		actor = append(actor, frames...)
 	}
 	// Port-only, not native: the streak's count and the bounty (mostwanted.go).
 	wantedActor, wantedPublic, owed, wanted := rt.mostWantedKillInDoor(division, killer, victim, kill, now)
@@ -315,6 +328,25 @@ func (rt *Runtime) payCOSKillInDoor(division string, killer, owner *enterworld.C
 		after.wanted = append(after.wanted, wanted...)
 	}
 	return actor, public, after, war
+}
+
+/*
+================
+playerKillRegion
+
+The victim's region at the fatal blow: the live world snapshot when a
+world plane is wired, else the character's last spawn region (detached
+tests). Zero when neither names one.
+================
+*/
+func (rt *Runtime) playerKillRegion(division string, victim *enterworld.Character, now int64) uint16 {
+	if rt.Worlds != nil {
+		return rt.liveSpawn(simulation.WorldKey(division, victim.Name), victim, now).RegionID
+	}
+	if victim.World != nil && victim.World.Spawn != nil && victim.World.Spawn.RegionID != nil {
+		return uint16(*victim.World.Spawn.RegionID)
+	}
+	return 0
 }
 
 /*
@@ -475,11 +507,7 @@ func pvpExperience(levels enterworld.LevelDataSource, killer, victim *enterworld
 	if !ok {
 		return 0
 	}
-	maxMastery := int64(0)
-	for _, mastery := range killer.Masteries {
-		maxMastery = max(maxMastery, mastery.Level)
-	}
-	expRate, _ := masteryGapProgressionRates(killerLevel, maxMastery)
+	expRate, _ := masteryGapProgressionRates(killerLevel, HighestMastery(killer))
 	relative := monsterRelativeLevelBonus(killerLevel, victimLevel)
 	if party != nil && party.Options&1 != 0 {
 		relative = monsterPartyRelativeLevelBonus(killerLevel, victimLevel, enterworld.NativeCountryByte9C(killer) == 1)
@@ -621,7 +649,7 @@ pays job EXP (the job kill formula on the monster's level), shared by the killer
 party. Inside the reward roster's door, which holds every member.
 ================
 */
-func (rt *Runtime) payMonsterJobKillInDoor(division string, killer *enterworld.Character, victim monster.Instance, pose monster.Pose, now int64) (actor []wire.Frame, others []RecipientFrames) {
+func (rt *Runtime) payMonsterJobKillInDoor(division string, killer *enterworld.Character, party *RewardParty, victim monster.Instance, pose monster.Pose, now int64) (actor []wire.Frame, others []RecipientFrames) {
 	job := enterworld.DressedJob(killer)
 	thiefKill := victim.ThiefMonster() && (job == domain.JobHunter || job == domain.JobTrader)
 	hunterKill := victim.HunterMonster() && job == domain.JobThief
@@ -629,7 +657,6 @@ func (rt *Runtime) payMonsterJobKillInDoor(division string, killer *enterworld.C
 		return nil, nil
 	}
 	level := int64(victim.Ref.Level)
-	party := rt.rewardPartyOf(division, enterworld.ObjectIDForCharacter(killer))
 	if party == nil {
 		frames, _ := rt.addJobExperience(division, killer, jobKillExperience(rt.deps.LevelData(), killer, level))
 		return frames, nil

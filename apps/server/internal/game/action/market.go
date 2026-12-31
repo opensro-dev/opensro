@@ -155,6 +155,7 @@ type marketRequest struct {
 	Race      string `json:"race,omitempty"`
 	Rarity    string `json:"rarity,omitempty"`
 	Armor     string `json:"armor,omitempty"`
+	Weapon    string `json:"weapon,omitempty"`
 	Currency  string `json:"currency,omitempty"`
 	Sort      string `json:"sort,omitempty"`
 	Page      int    `json:"page,omitempty"`
@@ -179,21 +180,22 @@ tooltip.
 ================
 */
 type marketRow struct {
-	ID        int64            `json:"id"`
-	Version   int64            `json:"version"`
-	Currency  string           `json:"currency"`
-	Price     int64            `json:"price"`
-	ListedMs  int64            `json:"listedMs"`
-	ExpiresMs int64            `json:"expiresMs"`
-	State     string           `json:"state"`
-	Seller    string           `json:"seller,omitempty"`
-	Anonymous bool             `json:"anonymous,omitempty"`
-	Category  string           `json:"category"`
-	Degree    int              `json:"degree"`
-	Sealed    bool             `json:"sealed,omitempty"`
-	Seal      string           `json:"seal,omitempty"`
-	Armor     string           `json:"armor,omitempty"`
-	Item      shopInventoryRow `json:"item"`
+	ID         int64            `json:"id"`
+	Version    int64            `json:"version"`
+	Currency   string           `json:"currency"`
+	Price      int64            `json:"price"`
+	ListedMs   int64            `json:"listedMs"`
+	ExpiresMs  int64            `json:"expiresMs"`
+	State      string           `json:"state"`
+	Seller     string           `json:"seller,omitempty"`
+	Anonymous  bool             `json:"anonymous,omitempty"`
+	Category   string           `json:"category"`
+	Degree     int              `json:"degree"`
+	RewardSale bool             `json:"rewardSale,omitempty"`
+	Sealed     bool             `json:"sealed,omitempty"`
+	Seal       string           `json:"seal,omitempty"`
+	Armor      string           `json:"armor,omitempty"`
+	Item       shopInventoryRow `json:"item"`
 }
 
 /*
@@ -244,6 +246,9 @@ type marketMine struct {
 	EarnedSilk    uint32                       `json:"earnedSilk"`
 	WarehouseGold int64                        `json:"warehouseGold"`
 	Rules         publicstats.MarketRulesView  `json:"rules"`
+	// ActiveListings counts every character's open and held listings,
+	// the number the cap bounds; Listings holds this character's only.
+	ActiveListings int `json:"activeListings"`
 }
 
 /*
@@ -320,7 +325,7 @@ func marketListingRow(view publicstats.MarketListingView, preview shopInventoryR
 	return marketRow{ID: view.ID, Version: view.Version, Currency: view.Currency, Price: view.Price,
 		ListedMs: view.ListedMs, ExpiresMs: view.ExpiresMs, State: view.State, Seller: view.Seller,
 		Anonymous: view.Anonymous, Category: view.Item.Category, Degree: view.Item.Degree,
-		Sealed: view.Item.Sealed, Seal: view.Item.Seal, Armor: view.Item.Armor, Item: preview}
+		RewardSale: view.Item.RewardSale, Sealed: view.Item.Sealed, Seal: view.Item.Seal, Armor: view.Item.Armor, Item: preview}
 }
 
 /*
@@ -381,7 +386,7 @@ func (rt *Runtime) marketMineOf(account publicstats.OwnMarketResponse) (marketMi
 	}
 	mine := marketMine{Listings: []marketRow{}, OffersIn: []marketOfferRow{}, OffersOut: []marketOfferRow{},
 		Purchases: account.Purchases, Silk: account.Silk, EarnedSilk: account.EarnedSilk,
-		WarehouseGold: account.WarehouseGold, Rules: account.Rules}
+		WarehouseGold: account.WarehouseGold, Rules: account.Rules, ActiveListings: account.ActiveListings}
 	next := 0
 	for _, view := range account.Listings {
 		mine.Listings = append(mine.Listings, marketListingRow(view, previews[next]))
@@ -480,13 +485,13 @@ category, currency and order, and a bounded text.
 */
 func (rt *Runtime) marketSearch(request marketRequest) (publicstats.MarketSearch, bool) {
 	q := publicstats.MarketSearch{Q: strings.TrimSpace(request.Q), Category: request.Category, Degree: request.Degree,
-		Race: request.Race, Rarity: request.Rarity, Armor: request.Armor, Currency: request.Currency, Sort: request.Sort,
+		Race: request.Race, Rarity: request.Rarity, Armor: request.Armor, Weapon: request.Weapon, Currency: request.Currency, Sort: request.Sort,
 		Page: request.Page}
 	if q.Page == 0 {
 		q.Page = 1
 	}
 	if q.Page < 1 || q.Page > publicstats.MarketMaxPage || q.Degree < 0 || q.Degree > publicstats.MarketMaxDegree ||
-		len(q.Q) > maxMarketText || !publicstats.MarketFilterValid(q.Race, q.Rarity, q.Armor) {
+		len(q.Q) > maxMarketText || !publicstats.MarketFilterValid(q) {
 		return q, false
 	}
 	switch q.Currency {
@@ -645,14 +650,17 @@ func (rt *Runtime) MarketFreeBagSlot(c *domain.Character) int64 {
 ================
 marketDelivered
 
-The frames that show an item the store just put in c's bag at slot: the
-native pickup result, then the quest counters.
+The frames that show an item the store just put in c's bag at slot: its
+reference, the native pickup result, then the quest counters. The client
+may never have been told of the item (an accepted offer, a buy after a
+reconnect), and it drops the session on a pickup it cannot name.
 ================
 */
 func (rt *Runtime) marketDelivered(c *enterworld.Character, slot int64) []wire.Frame {
 	for _, item := range invItemsFromBag(c) {
 		if int64(item.Slot) == slot {
-			frames := []wire.Frame{{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodePickupItemResult(item.Slot, item.Body())}}
+			frames := append(rt.itemReferenceFrames([]inventory.Item{item}),
+				wire.Frame{Opcode: wire.OpItemMoveResponse, Payload: wire.EncodePickupItemResult(item.Slot, item.Body())})
 			return append(frames, rt.updateQuestInventory(c)...)
 		}
 	}

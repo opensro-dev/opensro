@@ -197,7 +197,7 @@ function createPublishedAssets( source, decoders, record ) {
 	================
 	character
 
-	The loader's character branch (loader.ts): decode, then images as
+	The asset worker's character branch (model-load.ts): decode, then images as
 	the page receives them.
 	================
 	*/

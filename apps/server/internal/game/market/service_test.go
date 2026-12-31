@@ -286,7 +286,9 @@ TestSearchFiltersRaceAndRarity
 A Chinese sword, a sealed European sword and a herb either race uses:
 the race filter keeps the race's items and the shared herb; the rarity
 filter splits sealed from normal and one seal tier from another; the
-armour filter keeps one body armour type (a Moon-sealed CH protector).
+armour filter keeps one body armour type (a Moon-sealed CH protector);
+the weapon filter keeps one weapon type (a CH sword, not an EU one). Sealed
+pet gear is found by its seal and under Pets, not Consumables.
 ================
 */
 func TestSearchFiltersRaceAndRarity(t *testing.T) {
@@ -296,9 +298,15 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 			t.Errorf("ArmorType(%v) = %q, want %q", types, got, want)
 		}
 	}
+	for types, want := range map[[4]int64]string{{3, 1, 6, 2}: "sword", {3, 1, 6, 5}: "glaive", {3, 1, 6, 15}: "light-staff",
+		{3, 1, 6, 99}: "", {3, 1, 4, 2}: "", {3, 3, 6, 2}: ""} {
+		if got := WeaponType(types); got != want {
+			t.Errorf("WeaponType(%v) = %q, want %q", types, got, want)
+		}
+	}
 	store := &fakeServiceStore{}
 	for i, codename := range []string{"ITEM_CH_SWORD_01_A", "ITEM_EU_SWORD_01_A_RARE", "ITEM_ETC_HP_POTION_01",
-		"ITEM_CH_M_LIGHT_01_BA_B_RARE"} {
+		"ITEM_CH_M_LIGHT_01_BA_B_RARE", "ITEM_COS_PET_CHARM_10_SUN"} {
 		store.open = append(store.open, domain.MarketListing{ID: int64(i + 1), Item: domain.InventoryRow{Codename: codename},
 			Currency: domain.MarketGold, Price: 10, ListedMs: int64(i)})
 	}
@@ -314,6 +322,9 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 		case "ITEM_CH_M_LIGHT_01_BA_B_RARE":
 			return ItemInfo{Name: "Protector (Seal of Moon)", TypeIDs: [4]int64{3, 1, 2, 1}, Degree: 1,
 				Race: publicstats.MarketRaceChinese, Sealed: true, Seal: publicstats.MarketRarityMoon}, true
+		case "ITEM_COS_PET_CHARM_10_SUN":
+			return ItemInfo{Name: "Charm (Seal of Sun)", TypeIDs: [4]int64{3, 3, 1, 1}, Degree: 10,
+				Sealed: true, Seal: publicstats.MarketRaritySun, PetGear: true}, true
 		}
 		return item(codename)
 	}
@@ -333,24 +344,29 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 		q    publicstats.MarketSearch
 		want []int64
 	}{
-		{publicstats.MarketSearch{Race: publicstats.MarketRaceChinese}, []int64{4, 3, 1}},
-		{publicstats.MarketSearch{Race: publicstats.MarketRaceEuropean}, []int64{3, 2}},
-		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySealed}, []int64{4, 2}},
+		{publicstats.MarketSearch{Race: publicstats.MarketRaceChinese}, []int64{5, 4, 3, 1}},
+		{publicstats.MarketSearch{Race: publicstats.MarketRaceEuropean}, []int64{5, 3, 2}},
+		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySealed}, []int64{5, 4, 2}},
 		{publicstats.MarketSearch{Rarity: publicstats.MarketRarityNormal}, []int64{3, 1}},
 		{publicstats.MarketSearch{Rarity: publicstats.MarketRarityStar}, []int64{2}},
 		{publicstats.MarketSearch{Rarity: publicstats.MarketRarityMoon}, []int64{4}},
-		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySun}, []int64{}},
+		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySun}, []int64{5}},
+		{publicstats.MarketSearch{Category: petCategory, Rarity: publicstats.MarketRaritySun}, []int64{5}},
+		{publicstats.MarketSearch{Category: "consumable"}, []int64{3}},
 		{publicstats.MarketSearch{Armor: publicstats.MarketArmorProtector}, []int64{4}},
 		{publicstats.MarketSearch{Armor: publicstats.MarketArmorRobe}, []int64{}},
+		{publicstats.MarketSearch{Weapon: "sword"}, []int64{1}},
+		{publicstats.MarketSearch{Weapon: "one-handed-sword"}, []int64{2}},
+		{publicstats.MarketSearch{Weapon: "bow"}, []int64{}},
 		{publicstats.MarketSearch{Race: publicstats.MarketRaceEuropean, Rarity: publicstats.MarketRarityMoon}, []int64{}},
 	} {
 		if got := ids(c.q); !slices.Equal(got, c.want) {
 			t.Errorf("search %+v = %v, want %v", c.q, got, c.want)
 		}
 	}
-	for _, bad := range [][3]string{{"kr", "", ""}, {"", "unique", ""}, {"", "", "plate"}} {
-		if publicstats.MarketFilterValid(bad[0], bad[1], bad[2]) {
-			t.Errorf("filter %v accepted", bad)
+	for _, bad := range []publicstats.MarketSearch{{Race: "kr"}, {Rarity: "unique"}, {Armor: "plate"}, {Weapon: "whip"}} {
+		if publicstats.MarketFilterValid(bad) {
+			t.Errorf("filter %+v accepted", bad)
 		}
 	}
 }
@@ -541,6 +557,12 @@ func TestGamePageIsTheCharacters(t *testing.T) {
 	}
 	if got := ids(len(page.Listings), func(i int) int64 { return page.Listings[i].ID }); fmt.Sprint(got) != "[1 3]" {
 		t.Fatalf("first's listings = %v, want its own and the warehouse one", got)
+	}
+	// The cap is the account's (store countActiveListings): the page
+	// counts second's held listing too, or the window shows 2 of 3 while
+	// the store already counts 3 (BR-261214-1429-0202).
+	if page.ActiveListings != 3 {
+		t.Fatalf("first's page counts %d active listings, want the account's 3", page.ActiveListings)
 	}
 	if got := ids(len(page.Purchases), func(i int) int64 { return page.Purchases[i].ListingID }); fmt.Sprint(got) != "[7 9]" {
 		t.Fatalf("first's buys = %v", got)

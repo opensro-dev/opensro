@@ -15,6 +15,7 @@ so a measurement window subtracts two readings.
 */
 import type { CharacterActor, CharacterLayer, CharacterModel } from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
+import { gpuTablesFull } from "@/engine/foundation/animation/gpu-pose-layers";
 import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
 import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
 import {
@@ -64,7 +65,9 @@ const NEVER_SAMPLED = -1;
 // budget, CHARACTER_RENDER_BYTES) bounds the charged tail the frame plan
 // seeds admission with (batch-plan plan), so parking can never crowd a
 // scene out by itself.
-const PARKED_POSES = 32;
+// Many independent, small skill rigs cycle through a single battle.
+// Keep the byte ceiling unchanged, even for this larger count limit.
+const PARKED_POSES = 192;
 const PARKED_BYTES = CHARACTER_RENDER_BYTES / 16;
 
 type OwnedPose = {
@@ -267,16 +270,14 @@ export function createCharacterPoses(
 	evaluator never evaluates, so the fold is still exact.
 	================
 	*/
+	const folded: Record<PoseCpuReason, number> = { ...retiredCpuReasons };
 	function unfoldOwned( state: OwnedPose ) {
 		retiredCpuEvaluations -= state.pose.cpuEvaluations();
-		const folded = Object.fromEntries( POSE_CPU_REASONS.map( reason => [ reason, 0 ] ) ) as Record<
-			PoseCpuReason,
-			number
-		>;
 		state.pose.addCpuReasons( folded );
 		for ( let reasonIndex = 0, reasonList = POSE_CPU_REASONS; reasonIndex < reasonList.length; reasonIndex++ ) {
 			const reason = reasonList[reasonIndex]!;
 			retiredCpuReasons[reason] = retiredCpuReasons[reason]! - folded[reason]!;
+			folded[reason] = 0;
 		}
 	}
 
@@ -290,16 +291,21 @@ export function createCharacterPoses(
 	retires evaluators constantly — admission flicker at the budget
 	margin, a monster's death before its respawn, a transform swap and
 	back. Its CPU counters fold as at any retirement (retireOwned) and
-	unfold if it checks out again, so the census totals never dip. Past
-	the park bounds (PARKED_POSES, PARKED_BYTES) the evaluator stays
-	dropped. Returns whether it parked.
+	unfold if it checks out again, so the census totals never dip. At
+	the park bounds (PARKED_POSES, PARKED_BYTES) the oldest entry
+	leaves first. Returns whether this evaluator parked.
 	================
 	*/
 	function parkPose( state: OwnedPose ): boolean {
 		retireOwned( state );
-		if ( parkedPoses.length >= PARKED_POSES ) return false;
 		const bytes = characterPoseBytes( state.source, planCaches );
-		if ( parkedBytesTotal + bytes > PARKED_BYTES ) return false;
+		if ( bytes > PARKED_BYTES ) return false;
+		// Turning back to a crowd re-admits the last actors to leave. Old,
+		// unrelated topologies must not occupy every slot indefinitely.
+		while ( parkedPoses.length >= PARKED_POSES || parkedBytesTotal + bytes > PARKED_BYTES ) {
+			const oldest = parkedPoses.shift()!;
+			parkedBytesTotal -= characterPoseBytes( oldest.source, planCaches );
+		}
 		parkedPoses.push( state );
 		parkedBytesTotal += bytes;
 		return true;
@@ -322,7 +328,8 @@ export function createCharacterPoses(
 		for ( let index = parkedPoses.length - 1; index >= 0; index-- ) {
 			const state = parkedPoses[index]!;
 			if ( !reusablePose( state, model ) ) continue;
-			parkedPoses.splice( index, 1 );
+			parkedPoses.copyWithin( index, index + 1 );
+			parkedPoses.pop();
 			parkedBytesTotal -= characterPoseBytes( state.source, planCaches );
 			unfoldOwned( state );
 			state.pose.setClock( false );
@@ -387,6 +394,8 @@ export function createCharacterPoses(
 	evaluator and its samples instead of recreating them; an incompatible
 	predecessor parks for its own topology's next actor, and a parked
 	evaluator of model's topology is checked out before creating one.
+	A body a hidden tab retired decodes fresh under its old id, its clips in
+	another order: admission by index would skip some.
 	================
 	*/
 	function ownedPose( actor: CharacterActor, model: CharacterModel ): { state: OwnedPose; catalogChanged: boolean; } {
@@ -396,7 +405,7 @@ export function createCharacterPoses(
 			state.source = model;
 			poseReuses++;
 		}
-		if ( !state || state.model !== actor.model ) {
+		if ( !state || state.model !== actor.model || !reusablePose( state, model ) ) {
 			if ( state ) parkPose( state );
 			state = checkoutParked( model );
 			if ( state ) {
@@ -406,7 +415,7 @@ export function createCharacterPoses(
 				state = {
 					model: actor.model,
 					source: model,
-					pose: createCharacterPose( model, planCaches.nodeChannels ),
+					pose: createCharacterPose( model, planCaches.nodeChannels, planCaches ),
 					lod: createPoseLod(),
 					clips: model.clips
 				};
@@ -619,7 +628,9 @@ export function createCharacterPoses(
 	*/
 	function resolvePose( actor: CharacterActor ): CharacterPose | null {
 		const resource = models.get( actor.model ), model = resource?.model;
-		if ( !model ) return null;
+		// Certified archive gaps decode to empty effects. They have no
+		// skeleton to animate, even when an owner asks for a socket.
+		if ( !model || !model.nodes.length && !model.primitives.length && !model.clips.length ) return null;
 		const lod = actor.animationLod;
 		const share = !!framePoses && !resource!.plan.emission &&
 			(!lod || !lod.crowded || lod.fraction < SHARE_CROWD_FRACTION);
@@ -832,7 +843,8 @@ export function createCharacterPoses(
 				actorIndex2++
 			) {
 				const actor = actorList2[actorIndex2]!;
-				if ( models.get( actor.model )?.model ) poseFor( actor );
+				const resource = models.get( actor.model );
+				if ( resource && !resource.plan.graphOnly ) poseFor( actor );
 			}
 			const probe = hooks.probe();
 			probe?.characterMark( "character-poses" );
@@ -851,8 +863,9 @@ export function createCharacterPoses(
 			for ( const gid of poses.keys() ) {
 				if ( !needed.has( gid ) ) poses.delete( gid );
 			}
-			for ( const [gid, state] of ownedPoses ) {
+			for ( const gid of ownedPoses.keys() ) {
 				if ( needed.has( gid ) ) continue;
+				const state = ownedPoses.get( gid )!;
 				parkPose( state );
 				ownedPoses.delete( gid );
 				probe?.characterCount( "pose-retired" );
@@ -862,18 +875,18 @@ export function createCharacterPoses(
 		================
 		reportGpuRefusal
 
-		A pose the GPU skeleton pass refused drew in the bind pose: no CPU
-		palette stands in for it. A development build throws, naming the
-		model and the reason, so the case is migrated to the GPU; a release
-		reports it once as degraded and keeps drawing.
+		A declined batch uses CPU palettes. Each model and reason is reported
+		once, the reason first: an outfit's model name outgrows a log line. A
+		development build throws for a model or pose the pass cannot run, but
+		not for full tables (gpuTablesFull): there a crowd is only slower.
 		================
 		*/
 		reportGpuRefusal( model: string, reason: string ) {
 			const key = model + ": " + reason;
 			if ( reportedRefusals.has( key ) ) return;
 			reportedRefusals.add( key );
-			const message = `GPU skeleton pass refused a pose of ${model}: ${reason}`;
-			if ( import.meta.env?.DEV ) throw Error( message );
+			const message = `GPU skeleton pass refused a pose (${reason}) of ${model}`;
+			if ( import.meta.env?.DEV && !gpuTablesFull( reason ) ) throw Error( message );
 			if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
 			degradations.push( { code: "gpu-pose-refused", message } );
 		},

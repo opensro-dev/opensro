@@ -25,6 +25,7 @@ This package imports only the standard library, so every owner can use it.
 package releaseprotocol
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -115,7 +116,16 @@ const (
 	// container (.texture), not a PNG (#5301, #5302).
 	// Protocol 29 (AttendanceContract 1) gives each attendance tier on
 	// 0x3FD2 a list of items with counts (SRO_ATTENDANCE, #3255).
-	Current = 29
+	// Protocol 30 marks bound inventory bodies and accepts confirmed disposal.
+	// Protocol 31 reads the one-sale inventory mark. Older decoders include it in the item ID.
+	// Protocol 32 appends the ranked round meter to duel state.
+	// Protocol 33 reads level and max HP on scaled solo Survival Arena spawns.
+	// Protocol 34 ends a skill action on the client's own last clip: a
+	// normal action end publishes no 0xB505 mode 2, as the v1.188 server
+	// (docs/native/COMBAT_ACTION_END.md).
+	// Protocol 35 states the Cave of Discipline's payers: the entrant's
+	// own gold and their guild's points (SRO_SIEGE_DUNGEON, #4981).
+	Current = 35
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -153,7 +163,21 @@ const (
 	// the attendance snapshot on first sight, ordinary play, and a 28
 	// tab ends its session on the contract-1 tier rows, so that shard
 	// serves only 29 (RequireFrom, wired by sro-gameworld).
-	Oldest = 28
+	// Earlier tabs cannot decode a bound row on login.
+	// Only ranked shards require the meter after the roster.
+	// 34 serves only 34: a 33 tab waits on the 0xB505 mode 2 a normal
+	// action end no longer sends, and a chain root held its caster
+	// until it came, in ordinary play (every skill).
+	// 35 keeps 34 served, except on a shard with SRO_SIEGE_DUNGEON on
+	// (off by default): there a 34 tab says the guild pays the entry's
+	// gold while the server takes it from the player, so that shard
+	// serves only 35 (RequireFrom, wired by sro-gameworld).
+	Oldest                = 34
+	PvpMeterProtocol      = 32
+	SurvivalSpawnProtocol = 33
+	// SiegeDungeonProtocol is the first protocol whose cave window names
+	// the entrant as the gold's payer.
+	SiegeDungeonProtocol = 35
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
 	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later
@@ -402,6 +426,9 @@ const refusalLogInterval = time.Minute
 // header is client text, so anything past the bound is counted as other.
 const maxRefusalKinds = 8
 
+// undeclared counts the callers that sent no protocol header.
+const undeclared = "none"
+
 /*
 ================
 refusalLog
@@ -431,7 +458,7 @@ func (l *refusalLog) note(declared string, now time.Time) {
 	// breaks that could forge log text) is counted as other.
 	switch {
 	case declared == "":
-		declared = "none"
+		declared = undeclared
 	case len(declared) > 8 || strings.Trim(declared, "0123456789") != "":
 		declared = "other"
 	}
@@ -452,7 +479,13 @@ func (l *refusalLog) note(declared string, now time.Time) {
 	for value, count := range l.counts {
 		attrs = append(attrs, "declared_"+value, count)
 	}
-	slog.Warn("releaseprotocol: refused outdated clients with 426", attrs...)
+	level, message := slog.LevelWarn, "releaseprotocol: refused outdated clients with 426"
+	if len(l.counts) == 1 && l.counts[undeclared] > 0 {
+		// Every game client declares its protocol. A caller that declares
+		// none is a script reading the served protocol off the refusal.
+		level, message = slog.LevelInfo, "releaseprotocol: answered undeclared callers with 426"
+	}
+	slog.Log(context.Background(), level, message, attrs...)
 	l.counts, l.since = map[string]int{}, now
 }
 

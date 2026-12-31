@@ -33,6 +33,7 @@ gate is never refused by the schedule.
 ================
 */
 func TestTombGateAdmitsOnlyInsideItsWindow(t *testing.T) {
+	t.Setenv(EnvSarinExtended, "off")
 	clientdata.RequireGameData(t)
 	rt, c, clock, _ := returnFixture(t, 30000)
 	rt.NpcSpawn.Enabled, rt.NpcSpawn.AtPlayer = true, true
@@ -64,7 +65,7 @@ func TestTombGateAdmitsOnlyInsideItsWindow(t *testing.T) {
 	}
 	clock.now = tombGateTestStart.Add(-time.Hour)
 	gold := *c.Gold
-	if out := travel(); entered(out) || *c.Gold != gold {
+	if out := travel(); entered(out) || *c.Gold != gold || len(out.Frames) != 2 {
 		t.Fatalf("the shut gate let a traveller through: %+v", out)
 	}
 	clock.now = tombGateTestStart.Add(5 * time.Minute)
@@ -79,6 +80,27 @@ func TestTombGateAdmitsOnlyInsideItsWindow(t *testing.T) {
 
 /*
 ================
+TestExtendedSarinWindows
+================
+*/
+func TestExtendedSarinWindows(t *testing.T) {
+	t.Setenv(EnvSarinExtended, "on")
+	rt := &Runtime{}
+	rt.ConfigureTombGate(true)
+	g := rt.tombGate
+	for _, hour := range []int{5, 11, 17, 23} {
+		start := time.Date(2026, 12, 17, hour, 0, 0, 0, time.UTC)
+		if g.tombGateOpenAt(start.Add(-1)) || !g.tombGateOpenAt(start) || g.tombGateOpenAt(start.Add(20*time.Minute)) {
+			t.Fatalf("incorrect window at %v", start)
+		}
+		if id, ok := g.tombGateOpeningAt(start.Add(19 * time.Minute)); !ok || id != start.UnixMilli() {
+			t.Fatalf("changed instance within opening at %v", start)
+		}
+	}
+}
+
+/*
+================
 TestTombGateAnnouncesEachEdgeOnce
 
 Every division hears 0x3058 kind 0x10 when the window opens and 0x11
@@ -88,6 +110,7 @@ a current job.
 ================
 */
 func TestTombGateAnnouncesEachEdgeOnce(t *testing.T) {
+	t.Setenv(EnvSarinExtended, "off")
 	c := instanceWorldTestCharacter(41, "Delver")
 	rt, clock := newInstanceWorldRuntime(t, c)
 	admitInstanceWorldCharacter(t, rt, c, 1, instanceWorldTestStart)

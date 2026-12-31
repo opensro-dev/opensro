@@ -13,6 +13,7 @@ is deleted (kind 1), and a vehicle's own death drops its cargo first.
 package action
 
 import (
+	"bytes"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -187,6 +188,14 @@ func TestTransportDeathDropsCargoAndDeletesRecord(t *testing.T) {
 		if !saw(frames, wire.OpObjectDespawn) {
 			t.Fatal("the dead transport stayed in view")
 		}
+		for _, f := range frames {
+			if f.Opcode != wire.OpObjectDespawn && f.Opcode != wire.OpObjectStateRefresh {
+				continue
+			}
+			if frameSourceGID(source.Gid, f) != pet.GID || simulationFrame(f).ObserverGID != pet.GID || f.ObserverOwner != character.Name {
+				t.Fatal("the killer still owns a transport death frame")
+			}
+		}
 	}
 }
 
@@ -256,7 +265,7 @@ func dressTestCape(t *testing.T, rt *Runtime, c *enterworld.Character, index int
 		t.Fatalf("unknown item source %T", items)
 	}
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: int64(enterworld.JobSuitSlot),
-		RefObjID: cape.RefObjID, Codename: cape.Codename, TypeFlags: cape.TypeFlags(), StackCount: 1})
+		RefObjID: cape.RefObjID, Codename: cape.Codename, TypeFlags: cape.TypeFlags(), StackCount: 1, VarianceBits: "0"})
 }
 
 /*
@@ -364,7 +373,7 @@ func TestAttackPetKillOfATransportKeepsCargoOnOpposingCapes(t *testing.T) {
 	transport.CurrentHP = 1
 	dressTestCape(t, rt, c, 0, 2)
 	dressTestCape(t, rt, &victim, 1, 1)
-	attackerRef, ok := rt.cosReference(c.ActiveCOS)
+	attackerRef, ok := rt.cosReference(c.ActiveCOS, nil)
 	if !ok {
 		t.Fatal("the attack pet has no reference")
 	}
@@ -426,6 +435,18 @@ func TestMonsterKillOfATransportDropsItsCargo(t *testing.T) {
 	if c.ActiveCOS != nil {
 		t.Fatal("the dead transport kept its record")
 	}
+	notice := wire.StatusNotificationFrame("Your trade transport died. Cargo dropped where it fell.")
+	for _, delivery := range result.Private {
+		if delivery.CharacterID != c.ID {
+			continue
+		}
+		for _, f := range delivery.Frames {
+			if f.Opcode == notice.Opcode && bytes.Equal(f.Payload, notice.Payload) {
+				return
+			}
+		}
+	}
+	t.Fatal("transport owner did not receive the cargo notice")
 }
 
 /*

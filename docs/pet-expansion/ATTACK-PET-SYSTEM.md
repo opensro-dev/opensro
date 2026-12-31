@@ -51,7 +51,47 @@ Open pet information with **Insert**.
 ### Native health and level-90 progression
 
 Pet base maximum HP remains the native per-level character row. Equipment
-and defensive skills modify survival without replacing that base HP.
+and defensive skills modify survival without replacing that base HP. Ordinary
+D9 and D10 gear add 35% and 45% HP per piece. Seal multipliers apply before
+the three slots are summed, with the gear bonus capped at 300%. A level 90
+pet with 39,434 base HP can reach 157,736 HP from gear. Growth and Fellow
+pets use the same gear rules.
+
+Job suits and instances outside Forgotten World and Muhan wave defence disable the expansion combat
+bonuses and restore the original pet reference for effective stats. This
+includes Fortress War, Battle Arena, Styria Clash, Capture the Flag and Solo
+Survival. Solo Survival keeps its scripted ability exceptions, including Iron
+Hide. Free-battle capes dismiss growth pets. Entering a restricted mode
+clamps current HP to the new maximum. Returning to an eligible world raises
+the maximum without refilling HP.
+
+The three stocked recovery kits use the pet's base HP for its level (its
+own level row, before gear) and its effective max HP for growth and Fellow
+pets. Small gives 2% of base HP plus 0.8% of max HP. Large gives 4.4% plus
+1.6%, and x-large gives 5.9% plus 2.0%. Only the base term gains half the
+active gear HP bonus. Round each term to the nearest HP, then add. A level
+90 pet (39,434 base HP) with +300% HP gear and 157,736 max HP gets 5,817 +
+3,155 = 8,972 HP from an x-large kit. With gear disabled at 39,434 HP it
+gets 2,327 + 789 = 3,116 HP. An ungeared pet's kit share stays the same at
+every level (x-large 7.9%); the earlier HP-per-level term fell from 7.8% at
+level 50 to 4.3% at 100, because native pet HP grows much faster than level. Other max HP effects count only in the percentage
+term. Mounts and job transports use standard recovery.
+All three kits share the 1.1-second server HP lane.
+
+A combat pet death starts a 60-second owner-wide timer for combat pet revival
+and summoning. Grass of Life costs 50,000 gold and restores 30% of effective
+HP and MP after the timer. Existing skill-based heals keep their own rules.
+Legacy Second Wind heals 15% at rank 1 with a 90-second timer and 33% at
+rank 10 with a 63-second timer. It triggers on an eligible monster attack
+while below 30% health.
+
+The GameWorld `pet_combat.damage.*` metrics report counts, damage totals and
+cumulative damage buckets for committed hits. Watch rank-10 Second Wind
+(33% healing on a 63-second timer) alongside these counters during the
+first week of Wave 1. The lanes distinguish damage
+to players, ordinary monsters and Uniques and damage from monsters or
+players and their companions. Sample the counters over time to compare
+damage rates during the balance review.
 
 Books unlock at pet levels **10 / 40 / 90**. The first two books reach rank
 10 at levels 40 and 90. The third book has a single rank, learned at level
@@ -80,7 +120,7 @@ reaching the maximum at the final rank available at pet level 90.
 | Rejuvenating Plume | Owner healing, 10–30% total maximum HP; half immediately, half over five seconds. Base cooldown 20–15 seconds. | Crow healing and removal of all negative abnormal effects. | Party healing/cleansing within 20 m; healing decreases 20% per additional recipient. |
 | Stormbrood | Egg hatches after 30 seconds; unhealable clone lives ten minutes, copies stats and gear blues, but no learned skills. Base recharge 20–15 minutes. | Three stored casts. | Existing 500% death burst. Maximum ten live eggs/clones remains. |
 | Mana Spring | Actual crow damage restores 10–30% as owner MP. | Also restores nearby party MP. | Every 10,000 actual MP restored deals 5,000 true monster damage within 5 m of the crow. Unused progress carries; full MP grants no progress. Replaces the former cooldown recovery. |
-| Tailwind | One stack every five seconds, ten stacks maximum; full-stack movement bonus scales 20–50%. Only received HP damage clears stacks. Safe-zone stacking remains. | At full stacks, stuns an attacking monster before its damaging hit, keeping stacks. Successful guard has a 30-second recipient cooldown. | Party members gain their own stacks and guard cooldown. |
+| Tailwind | Movement speed starts at +15%. Gain one stack every three seconds, up to ten. Monster damage clears stacks but keeps the base bonus. Player hits leave stacks intact. Stacks build in safe zones. | At full stacks, stuns an attacking monster before its damaging hit, keeping stacks. Successful guard has a 30-second recipient cooldown. | Party members gain their own stacks and guard cooldown. |
 
 Crow attacks now use magic damage with a 112% profile, versus the penguin's
 160% (70% of the penguin profile, before differing gear and skills). Flag-off
@@ -229,12 +269,19 @@ server side shipped here:
 | --- | --- | --- |
 | Fox (`COS_P_FOX`, levels 1–140) | attack | The design's fifth pet: `pets` entry (120/30/65/65) plus 15 `skills` and 15 `treeSkills` rows on the wolf's implemented families, so the expansion serves it whole when `SRO_ATTACK_PET_EXPANSION` is on. |
 | Winter snowman (`COS_P_WINTER_SNOWMAN`) | pickup | No design entry: the pickup lane is generic. Its two scrolls (ordinary and event copy) summon it through the persistent summoner. |
-| Fellow kinds (`COS_F_*`) | fellow | Inference, recorded in `pet_import.py`: fellows ride the attack-pet lane — summoned by their rows' own band, fighting with their native per-level rows, no `petdesign` entry (the design is attack-pet only). |
+| Fellow kinds (`COS_F_*` and `COS_PET2_*`) | fellow | Their summon rows use the attack-pet band. They follow the level-matched Wolf profile, skill tree, gear eligibility and recovery rules in eligible worlds and use their own reference in restricted worlds. |
 
 Summon scrolls sell in the Item Mall's Pet shop (`SRO_MALL_CATEGORIES`
 on): the fox in Growth, the snowman's two scrolls with the silk pickup
 pets, each its own authored package at 30 silk, listed only when the
 import wrote the item row.
+
+While the expansion is on, an attack-pet or Fellow summon scroll's tooltip
+names its pet's active and passive skill families, in the bag, shops,
+storage and the Item Mall (#6613, `item-tooltip-pet.ts`). A mall offer
+carries no item reference, so the server names the scroll it delivers
+(`petScroll`). The families come from the same `treeSkills` the training
+window reads.
 
 ## Configuration map
 
@@ -270,7 +317,7 @@ when `SRO_ATTACK_PET_EXPANSION` is enabled:
 | Donwhang, Samarkand | D3–D5 |
 | Hotan | D5–D9 |
 
-All three slots cost `5,000 × degree²` gold each. Normal shop taxes apply.
+All three slots cost `5,000 × degree²` gold each. Plain D10 pieces cost 500,000 gold each and require a level 90 pet. Normal shop taxes apply.
 Stock bands and prices live in `apps/server/internal/game/action/petstable.go`.
 Gear can be equipped or removed during combat without a hit penalty; ordinary
 bag-space, pet-level, stall and exchange checks still apply. Guardian’s Bond
@@ -714,13 +761,27 @@ references and saved rolls are unchanged. Sealed codenames append `_STAR`,
 
 Rolled and sealed pet equipment drops from monsters, through the existing
 `pet_gear_drop_factor` policy described in [PET-LOOT-DB-CONFIG.md](PET-LOOT-DB-CONFIG.md).
-It inherits the triggering normal-equipment drop's degree and seal tier.
-Thus native monster loot tables control seal rarity; there is no second,
-independent seal roll and no NPC source for seals. Stables sell only plain,
-unsealed gear. Changing the pet factor changes the
-number of pet drops, not their relative seal odds.
+The pet piece matches the equipment's degree and seal tier. Each ordinary
+equipment drop has its own chance. A Unique's bonus seals can give one
+additional pet piece per kill. Each seal that dropped gets the same chance,
+starting with Sun, then Moon, then Star, until one succeeds. You keep all
+the original drops. Stables sell plain gear only.
+
+### Attack bonuses
+
+Hunting Howl grants up to +300% basic attack rate and +10% skill cast rate
+for affected players. Growth pets attack at most five times their normal
+rate with combined bonuses. At Book III, Bloodscent grants the wolf and
+owner up to +10% damage each. Execute requires less than 10% HP at Book III.
+Arcane Resonance grants up to +10% magic attack. Its repeat uses the same
+spell damage as the original cast.
 
 ### Elemental blues
+
+Each fire, cold, lightning and poison option contributes 15% of its stored
+roll, rounded to the nearest whole point with a minimum of one for a positive
+roll. The tooltip shows this amount. A 1,000 lightning roll adds 150 per hit.
+A 2,000 poison roll deals 300 over four seconds. Saved rolls stay unchanged.
 
 Fire, cold and lightning add separate fixed-damage hits to each successfully
 damaged monster, displayed through the native yellow damage-number packet.

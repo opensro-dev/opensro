@@ -37,6 +37,11 @@ const CheckpointPeriod = 15 * time.Second
 // prunes its own oldest events instead of everyone's (#3307).
 const MaxEventsPerAccount = 10000
 
+// MaxEvents bounds the raw events of all accounts together, in rows that are
+// really there. eventRetention is the age past which one goes in any case.
+const MaxEvents = 200000
+const eventRetention = 90 * 24 * time.Hour
+
 /*
 ================
 Event
@@ -84,6 +89,8 @@ type Journal struct {
 	done                        chan struct{}
 	dropped                     atomic.Uint64
 	failed                      atomic.Uint64
+	growthMu                    sync.Mutex
+	growth                      map[growthKey]Growth
 	errorMu                     sync.Mutex
 	lastError                   string
 }
@@ -172,6 +179,9 @@ INSERT INTO events(id,at,account,character,session,kind,category,level,fingerpri
 UPDATE sessions SET ended=seen, attached=0, estimated=1, category='unknown', code='process_interrupted' WHERE ended=0;
 UPDATE intervals SET active=0 WHERE active=1;`)
 	if err != nil {
+		return err
+	}
+	if _, err := j.db.Exec(growthSchema); err != nil {
 		return err
 	}
 	return j.ensureSessionTransportColumns()
@@ -434,44 +444,91 @@ ON CONFLICT(id) DO UPDATE SET account=excluded.account, character=excluded.chara
 ================
 checkpoint
 
-Raw events retain 90 days (at most 200,000 rows), and at most
-MaxEventsPerAccount of them per account: the global window alone let
-two flooding accounts evict every other account's recent history
-(#3307). Session summaries and intervals are retained for all-time
-totals. The boundary is visible in health.
+Extends the live sessions, writes the growth sums and prunes. What a failed
+checkpoint took is handed back for the next one.
 ================
 */
 func (j *Journal) checkpoint(now int64) error {
-	cutoff := now - int64(90*24*time.Hour/time.Millisecond)
-	dropped, failed := j.dropped.Swap(0), j.failed.Swap(0)
-	tx, err := j.db.Begin()
-	if err == nil {
-		defer func() { _ = tx.Rollback() }()
-		for _, statement := range []struct {
-			sql  string
-			args []any
-		}{
-			{`UPDATE sessions SET seen=MAX(seen,?) WHERE ended=0 AND attached=1`, []any{now}},
-			{`UPDATE intervals SET finish=MAX(finish,?) WHERE active=1`, []any{now}},
-			{`UPDATE health SET pruned_before=MAX(pruned_before,COALESCE((SELECT MAX(at) FROM events WHERE at<? OR seq <= (SELECT COALESCE(MAX(seq),0)-200000 FROM events)),0)) WHERE id=1`, []any{cutoff}},
-			{`DELETE FROM events WHERE at<? OR seq <= (SELECT COALESCE(MAX(seq),0)-200000 FROM events)`, []any{cutoff}},
-			{`UPDATE health SET dropped=dropped+?,failed=failed+? WHERE id=1`, []any{dropped, failed}},
-		} {
-			if _, err = tx.Exec(statement.sql, statement.args...); err != nil {
-				break
-			}
-		}
-		if err == nil {
-			err = pruneAccountBudget(tx, MaxEventsPerAccount)
-		}
-		if err == nil {
-			err = tx.Commit()
-		}
-	}
+	dropped, failed, growth := j.dropped.Swap(0), j.failed.Swap(0), j.takeGrowth()
+	err := j.writeCheckpoint(now, dropped, failed, growth)
 	if err != nil {
 		j.dropped.Add(dropped)
 		j.failed.Add(failed)
+		j.returnGrowth(growth)
 	}
+	return err
+}
+
+/*
+================
+writeCheckpoint
+================
+*/
+func (j *Journal) writeCheckpoint(now int64, dropped, failed uint64, growth map[growthKey]Growth) error {
+	tx, err := j.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE sessions SET seen=MAX(seen,?) WHERE ended=0 AND attached=1`, []any{now}},
+		{`UPDATE intervals SET finish=MAX(finish,?) WHERE active=1`, []any{now}},
+		{`UPDATE health SET dropped=dropped+?,failed=failed+? WHERE id=1`, []any{dropped, failed}},
+	} {
+		if _, err := tx.Exec(statement.sql, statement.args...); err != nil {
+			return err
+		}
+	}
+	if err := writeGrowth(tx, growth, now); err != nil {
+		return err
+	}
+	if err := pruneEvents(tx, now-eventRetention.Milliseconds()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+/*
+================
+pruneEvents
+
+Raw events retain 90 days, at most MaxEventsPerAccount of them per account
+(#3307: two flooding accounts evicted everyone else's recent history) and at
+most MaxEvents together. Session summaries and intervals are retained for
+all-time totals. The boundary is visible in health.
+
+The last limit counts rows. It used to compare sequence numbers, which also
+count the rows the account budget had already deleted: server log lines
+without an account used up the 200,000 numbers in 19 hours, and everyone's
+history went with them while only 22,000 rows were there.
+================
+*/
+func pruneEvents(tx *sql.Tx, cutoff int64) error {
+	if err := dropEvents(tx, `at < ?`, cutoff); err != nil {
+		return err
+	}
+	kept, err := pruneAccountBudget(tx, MaxEventsPerAccount)
+	if err != nil || kept <= MaxEvents {
+		return err
+	}
+	return dropEvents(tx, `seq IN (SELECT seq FROM events ORDER BY seq LIMIT ?)`, int64(kept-MaxEvents))
+}
+
+/*
+================
+dropEvents
+
+Deletes the oldest events a condition names and moves health's boundary.
+================
+*/
+func dropEvents(tx *sql.Tx, condition string, arg int64) error {
+	if _, err := tx.Exec(`UPDATE health SET pruned_before=MAX(pruned_before,COALESCE((SELECT MAX(at) FROM events WHERE `+condition+`),0)) WHERE id=1`, arg); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM events WHERE `+condition, arg)
 	return err
 }
 
@@ -481,36 +538,51 @@ pruneAccountBudget
 
 Deletes every account's raw events past its newest budget, so a flood
 from one account costs that account its own oldest evidence and no one
-else's. The accounts over budget are listed and the listing closed
-before any delete runs: the transaction holds one connection, and a
-delete issued while the listing is still open would wait on it.
+else's. Returns how many events are left. The accounts are listed and the
+listing closed before any delete runs: the transaction holds one connection,
+and a delete issued while the listing is still open would wait on it.
 ================
 */
-func pruneAccountBudget(tx *sql.Tx, budget int) error {
-	rows, err := tx.Query(`SELECT account FROM events GROUP BY account HAVING COUNT(*) > ?`, budget)
+func pruneAccountBudget(tx *sql.Tx, budget int) (int, error) {
+	counts, err := eventsPerAccount(tx)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	var accounts []string
-	for rows.Next() {
-		var account string
-		if err := rows.Scan(&account); err != nil {
-			rows.Close()
-			return err
+	kept := 0
+	for account, count := range counts {
+		kept += min(count, budget)
+		if count <= budget {
+			continue
 		}
-		accounts = append(accounts, account)
-	}
-	if err := firstError(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	for _, account := range accounts {
 		if _, err := tx.Exec(`DELETE FROM events WHERE account = ? AND seq <= (
 			SELECT seq FROM events WHERE account = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
 			account, account, budget); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return kept, nil
+}
+
+/*
+================
+eventsPerAccount
+================
+*/
+func eventsPerAccount(tx *sql.Tx) (map[string]int, error) {
+	rows, err := tx.Query(`SELECT account, COUNT(*) FROM events GROUP BY account`)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for rows.Next() {
+		var account string
+		var count int
+		if err := rows.Scan(&account, &count); err != nil {
+			return nil, firstError(err, rows.Close())
+		}
+		counts[account] = count
+	}
+	return counts, firstError(rows.Err(), rows.Close())
 }
 
 /*

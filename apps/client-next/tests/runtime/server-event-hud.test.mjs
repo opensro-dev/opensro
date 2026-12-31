@@ -27,7 +27,8 @@ test("the widget sits at the native rects, 244 px from the right edge", () => {
 		gauge: [ 803, 59, 80, 4 ],
 		text: [ 802, 67, 80, 13 ],
 		snow: [ 779, 56, 24, 24 ],
-		close: [ 885, 61, 16, 16 ]
+		close: [ 885, 61, 16, 16 ],
+		closed: [ 877, 56, 24, 24 ]
 	} );
 	assert.deepEqual( serverEventLayout( 1280 ).frame, [ 1036, 56, 120, 24 ] );
 });
@@ -42,8 +43,19 @@ test("with the minimap drawn, the widget sits under it, 8 px from the right edge
 		gauge: [ 918, 182, 80, 4 ],
 		text: [ 917, 190, 80, 13 ],
 		snow: [ 894, 179, 24, 24 ],
-		close: [ 1000, 184, 16, 16 ]
+		close: [ 1000, 184, 16, 16 ],
+		closed: [ 992, 179, 24, 24 ]
 	} );
+});
+
+test("the closed gauge's snow icon snaps to the slot's right end", () => {
+	// Owner 2026-12-12: closing the gauge left its snow icon at the
+	// gauge's left end; it now stands at the right, in line with the
+	// column's icons under it.
+	const at = serverEventLayout( 1024, [ 895, 0, 140, 184 ] );
+	assert.equal( at.closed[0] + at.closed[2], at.close[0] + at.close[2], "flush with the gauge's right end" );
+	assert.equal( at.closed[0] + at.closed[2], 1024 - 8, "8 px from the screen's edge" );
+	assert.equal( at.closed[1], at.snow[1], "on the gauge's line" );
 });
 
 test("the gauge steps left of an extended quickslot bar at its default spot", () => {

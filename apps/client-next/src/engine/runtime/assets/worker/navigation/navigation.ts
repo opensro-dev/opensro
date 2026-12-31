@@ -180,7 +180,7 @@ function claimIndexMeshes( index: NavResources, wanted: ReadonlySet<string>, cla
 		const key = mesh.sourcePath.toLowerCase();
 		if ( !wanted.has( key ) || claim.claimed.has( key ) ) continue;
 		claim.claimed.add( key );
-		claim.meshes.set( key, objectNavigation( mesh ) );
+		claim.meshes.set( key, objectNavigation( mesh, key ) );
 	}
 	if ( index.meshes ) return;
 	for ( const file of index.meshFiles ?? [] ) {
@@ -209,7 +209,7 @@ async function navigationMeshes(
 	for ( let i = 0; i < files.length; i++ ) {
 		claim.meshes.set(
 			claim.files[i]!.key,
-			objectNavigation( parseJson<{ mesh: ObjectNavWire; }>( files[i]! ).mesh )
+			objectNavigation( parseJson<{ mesh: ObjectNavWire; }>( files[i]! ).mesh, claim.files[i]!.key )
 		);
 	}
 	return claim.meshes;
@@ -324,7 +324,7 @@ export function createNavigationResources() {
 						}
 						linked.push( { ...link, target: targets[0]! } );
 					}
-					objects[at] = { ...objects[at]!, links: linked };
+					objects[at] = { ...objects[at]!, links: linked, linked: links.length > 0 };
 				}
 			}
 			validateLinks( objects );

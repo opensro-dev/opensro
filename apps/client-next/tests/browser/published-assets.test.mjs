@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
-import { CLIENT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
@@ -15,7 +15,7 @@ test(
 			.digest( "hex" );
 		const { browser, page } = await launchProbeBrowser();
 		try {
-			await page.goto( "http://127.0.0.1:5180/" );
+			await page.goto( CLIENT_NEXT_BASE_URL );
 			const result = await page.evaluate( async ( { url } ) => {
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 				const assets = createAssets();
@@ -36,7 +36,7 @@ test(
 				} finally {
 					assets.dispose();
 				}
-			}, { url: CLIENT_BASE_URL + logical } );
+			}, { url: CLIENT_NEXT_BASE_URL + logical } );
 			assert.equal( result.sha, expected );
 			assert.ok( result.bytes > 0 );
 		} finally {
@@ -50,7 +50,7 @@ test( "installed atlas decodes in the worker and draws with a device-owned textu
 	const errors = [];
 	page.on( "pageerror", error => errors.push( error.message ) );
 	try {
-		await page.goto( "http://127.0.0.1:5180/" );
+		await page.goto( CLIENT_NEXT_BASE_URL );
 		const result = await page.evaluate( async url => {
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 			const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -58,6 +58,8 @@ test( "installed atlas decodes in the worker and draws with a device-owned textu
 			canvas.style.cssText = "position:fixed;inset:0;width:256px;height:256px";
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas );
+			assets.textureFeatures( await renderer.textureFeatures() );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			try {
 				const id = assets.request( url, 1 << 20, "png" );
 				let result;
@@ -81,7 +83,7 @@ test( "installed atlas decodes in the worker and draws with a device-owned textu
 				assets.dispose();
 				canvas.remove();
 			}
-		}, CLIENT_BASE_URL + "/assets/fonts/native-ui-font-atlas.png" );
+		}, CLIENT_NEXT_BASE_URL + "/assets/fonts/native-ui-font-atlas.png" );
 		assert.ok( result.width > 0 && result.height > 0 );
 		assert.ok( result.outputBytes > 1000 );
 		assert.deepEqual( errors, [] );

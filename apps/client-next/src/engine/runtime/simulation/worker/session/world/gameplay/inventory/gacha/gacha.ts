@@ -11,7 +11,7 @@ names one of its entries instead of the v1.150 twelve; the wire is the same.
 ===========================================================================
 */
 import { gachaPrizes, isGachaTicket } from "@/engine/foundation/gameplay/gacha-catalog";
-import { GACHA_FUNCTION, GACHA_ROLL_MS } from "@/engine/foundation/ui/gacha-window";
+import { GACHA_FUNCTION, gachaRollMs } from "@/engine/foundation/ui/gacha-window";
 import { npcInteractionMask } from "@/engine/foundation/gameplay/npc-dialogue";
 import type { GachaPool } from "@/engine/foundation/gameplay/gacha-pool";
 import type { GachaState } from "@/engine/contracts/item-process";
@@ -46,6 +46,8 @@ export function createGacha() {
 	};
 	// The published v1.696 pool, or undefined for the v1.150 window.
 	let pool: GachaPool | undefined;
+	// Port-only, custom: the player's "Quick Magic Pang" row; false is native.
+	let quick = false;
 	/*
 	================
 	rollable
@@ -74,6 +76,16 @@ export function createGacha() {
 			pool = next;
 		},
 		pool: () => pool,
+		/*
+		================
+		quickRoll
+
+		The next roll's length follows the row; a roll under way keeps its own.
+		================
+		*/
+		quickRoll( on: boolean ) {
+			quick = on;
+		},
 		/*
 		================
 		open
@@ -138,6 +150,9 @@ export function createGacha() {
 		/*
 		================
 		start
+
+		The turning sound lasts 3.5 s, so it plays only under the native roll:
+		quick rolls would pile it up.
 		================
 		*/
 		start( entry: number, slot: number, item: InventoryItem | undefined, now: number ): readonly UiSoundHandle[] {
@@ -154,11 +169,12 @@ export function createGacha() {
 				entry,
 				slot,
 				started: now,
+				quick,
 				result: null,
 				reward: undefined,
 				error: null
 			};
-			return [ "SND_GACHA_MOVE", "SND_GACHA_TURN" ];
+			return quick ? [ "SND_GACHA_MOVE" ] : [ "SND_GACHA_MOVE", "SND_GACHA_TURN" ];
 		},
 		/*
 		================
@@ -166,7 +182,7 @@ export function createGacha() {
 		================
 		*/
 		step( now: number, item: InventoryItem | undefined ) {
-			if ( state.phase !== "rolling" || now - state.started < GACHA_ROLL_MS ) return null;
+			if ( state.phase !== "rolling" || now - state.started < gachaRollMs( !!state.quick ) ) return null;
 			if ( !item || item.slot !== state.slot || item.quantity <= 0 || !isGachaTicket( item.typeFlags ) ) {
 				state = { ...state, phase: "idle", slot: null };
 				return null;

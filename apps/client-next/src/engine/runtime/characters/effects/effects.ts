@@ -102,6 +102,7 @@ import type { EffectCatalog, EffectStage, EffectVisual, EffectTrigger } from "@/
 import { importedModelBasis, nativeRootOffset } from "@/engine/foundation/rendering/world-math";
 import { SPINE_AIM_BONE } from "@/engine/foundation/animation/spine-aim";
 import { createSpineAims } from "./spine-aims";
+import { createEnragedAuras } from "./enraged-auras";
 import type { CastState, GameplayState, Pose, VitalState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import { characterHeadingYaw, nativeHeadingYaw, radians, type Radians } from "@/engine/foundation/math/angles";
@@ -115,6 +116,7 @@ import {
 } from "@/engine/foundation/world/world-space";
 import { SYSTEM_CAPTURE_MARK } from "@/engine/contracts/orb";
 import { effectProgramModel, isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import { berserkLookRecord } from "@/engine/foundation/animation/berserk-suit";
 
 /*
 ================
@@ -156,6 +158,8 @@ type EffectGameplay = Pick<
 	| "movementPath"
 	| "movementTransition"
 	| "hwanLevels"
+	| "berserkLooks"
+	| "flagWar"
 	// Port-only (#3921): the party roster, so the crowd step can tell a
 	// party member's cast from a stranger's.
 	| "social"
@@ -281,6 +285,22 @@ targets). The flight keeps the native fYaw for its own arc offset
 function programPlacementYaw( nativeYaw: number ): Radians {
 	return radians( -nativeYaw );
 }
+/*
+================
+launchOrigin
+
+Where a firework launches. 74F540 places the effect on the user's object as
+the client holds it when the use arrives. The source the 0x3449 event
+snapshots is the worker's entity row, and the local player's row keeps its
+wire/spawn position while the movement owner walks it: launched from there,
+every firework rose where the player entered the world, off screen and out
+of earshot. The step's byGid row carries the live pose, so the caller passes
+it when the source is still indexed, else the snapshot.
+================
+*/
+function launchOrigin( at: Pick<EntityState, "regionId" | "x" | "y" | "z" | "heading"> ) {
+	return { regionId: at.regionId, x: at.x, y: at.y, z: at.z, yaw: nativeHeadingYaw( at.heading ) };
+}
 /** One decoded stage binding; see stageBinding. */
 type StageBinding = {
 	readonly bone: string | null;
@@ -370,6 +390,7 @@ const TRADE_THIEF_WORD = 0x10c6, TRADE_HUNTER_WORD = 0x18c6;
 // The client-side token that keys a bandit's imbue deco (server tokens are
 // positive; -1 marks the status and hwan rows).
 const TRADE_IMBUE_TOKEN = -3;
+const FLAG_WAR_RECORD = "SKILL_EVENT_FLAG_GET";
 
 /*
 ================
@@ -409,7 +430,12 @@ export function createCharacterEffects(
 	) => {
 		codename: string;
 		dropModelPath?: string;
-		model?: { glb: string; clips: readonly string[]; clipLoop: boolean; };
+		model?: {
+			glb: string;
+			clips: readonly string[];
+			clipLoop: boolean;
+			usedClip?: { readonly clip: string; readonly loop: boolean; };
+		};
 	} | undefined,
 	allocate: () => number = createPresentationIds(),
 	status = createStatusOwner()
@@ -425,12 +451,10 @@ export function createCharacterEffects(
 	const castStates = new Map<number, CastState>();
 	const byGid = new Map<number, EntityState>();
 	const liveTokens = new Set<number>();
-	const presentation = new Map<number, CharacterActor>();
 	const vitalsByGid = new Map<number, VitalState>();
-	// The step that last set each key of byGid, presentation and
+	// The step that last set each key of byGid and
 	// vitalsByGid (pruneUnstamped), and the current step's stamp.
 	const byGidStamps = new Map<number, number>(),
-		presentationStamps = new Map<number, number>(),
 		vitalStamps = new Map<number, number>();
 	let indexStamp = 0;
 	let namedCatalog: EffectCatalog | null = null;
@@ -440,6 +464,9 @@ export function createCharacterEffects(
 			event: import("@/engine/contracts/orb").ItemEffectFeedback;
 			clock: ItemEffectClock;
 			hostGid: number;
+			// Where a firework launches: the source's position on the first
+			// step that holds the row (launchOrigin).
+			origin?: ReturnType<typeof launchOrigin>;
 			children: {
 				serial: number;
 				at: number;
@@ -619,6 +646,7 @@ export function createCharacterEffects(
 		life: number;
 		keep: boolean;
 		started: number;
+		playbackRate?: number;
 		slot: number;
 		hawk?: {
 			state: HawkState;
@@ -631,6 +659,8 @@ export function createCharacterEffects(
 	type Attachment = import("@/engine/foundation/gameplay/attached-effects").AttachedEffect & {
 		recordName?: string;
 		quiet?: boolean;
+		// Port-only, custom: an Enraged unique's aura (enraged-auras.ts).
+		enraged?: boolean;
 	};
 	// A status row's attachments are its revisions as registrations, kept
 	// while the revision holds: rebuilt every frame they were a new object
@@ -645,8 +675,13 @@ export function createCharacterEffects(
 	// The step's registration lists, refilled each frame and read only
 	// inside it (state attachments, then everything to register).
 	const stateAttachments: Attachment[] = [], registrations: Attachment[] = [];
+	const enragedAuras = createEnragedAuras();
 	const recordFor = ( effect: Attachment ) =>
-		effect.recordName ? namedCatalog?.[effect.recordName] : catalog?.[String( effect.skill )];
+		effect.enraged ?
+			enragedAuras.record( effect.recordName! ) :
+			effect.recordName ?
+			namedCatalog?.[effect.recordName] :
+			catalog?.[String( effect.skill )];
 	const attached = new Map<
 		string,
 		{ effect: Attachment; visuals: AttachedVisual[]; stopped: boolean; started: number; stoppedAt?: number; }
@@ -1277,21 +1312,30 @@ export function createCharacterEffects(
 							stage.native?.scale,
 							owner.effectBaseScale ?? owner.scale ?? 1,
 							owner.heightFactor
-						) :
+						) * (stage.sizeFactor ?? 1) :
 						1,
 					absoluteEffectScale: stage.resource.endsWith( ".efp" ),
+					// The flag mesh needs its authored quarter turn at the spine socket.
+					...(effect.recordName === FLAG_WAR_RECORD && stage.native?.rotation ?
+						{ effectRotation: projectNativeCommandRotation( stage.native.rotation ) } :
+						{}),
 					pickable: false,
 					attachment: {
 						...stageAttachment( owner, binding, stage.resource ),
 						// A root effect (a speed buff's ring) stands on the ground: under
 						// a rider that is the ride's position, as retail draws it.
-						...(!binding.addHeight && !binding.bone ? { ground: true } : {})
+						...(!binding.addHeight && !binding.bone ? { ground: true } : {}),
+						// The renderer scales an offset by its holder: a lift is undone here.
+						...(stage.groundLift ?
+							{ offset: [ 0, stage.groundLift / (owner.scale ?? 1), 0 ] as const } :
+							{})
 					}
 				};
 				const control = {
 					life: stage.life,
 					keep: persists && !stop,
 					started: now,
+					...(stage.playbackRate ? { playbackRate: stage.playbackRate } : {}),
 					slot: stage.native?.slot ?? 0,
 					fade: (stage.native?.fadeInMs ?? 0) / 1000
 				};
@@ -1402,7 +1446,7 @@ export function createCharacterEffects(
 				offset: readonly [number, number, number],
 				trigger: EffectTrigger
 			) => EffectVisual["actor"]["pose"] | null,
-			presented: readonly CharacterActor[] = [],
+			presented: readonly CharacterActor[] | ReadonlyMap<number, CharacterActor> = [],
 			effectDetail = 2,
 			bloodEnabled = true,
 			// The trade bandits' published dress by RefObjID (861720).
@@ -1513,7 +1557,9 @@ export function createCharacterEffects(
 				now,
 				entities.length > 0 || external.size > 0,
 				(gameplay?.vitals?.some( v => !!((v.abnormal ?? 0) & STATUS_DECORATION_MASK) ) ?? false) ||
-					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0,
+					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0 ||
+					Object.keys( gameplay?.berserkLooks ?? {} ).length > 0 || !!gameplay?.flagWar?.carrierGid ||
+					enragedAuras.wanted( entities ),
 				gameplay?.questMarkerColors === true
 			);
 			failure = null;
@@ -1674,11 +1720,11 @@ export function createCharacterEffects(
 				}
 				hitLights.step( now, byGid );
 				const wantedPersistent = new Set<string>();
-				for ( const actor of presented ) {
-					presentation.set( actor.gid, actor );
-					presentationStamps.set( actor.gid, indexStamp );
-				}
-				pruneUnstamped( presentation, presentationStamps, indexStamp );
+				// Displayed actors are already indexed by gid. Every socket and
+				// aim in this step reads the same published frame.
+				const presentation = "get" in presented ?
+					presented :
+					new Map( presented.map( actor => [ actor.gid, actor ] ) );
 				/*
 				================
 				stageAnchor
@@ -1761,7 +1807,10 @@ export function createCharacterEffects(
 						catalog?.[String( cast.skill )]?.hideWeapon === 1
 					) weaponOwners.set( cast.token, cast.caster );
 				}
-				spineAims.step( { casts: gameplay?.casts ?? [], catalog, triggers, presented, now }, socket );
+				spineAims.step(
+					{ casts: gameplay?.casts ?? [], catalog, triggers, presented: presentation, now },
+					socket
+				);
 				materials.forEach( ( row, gid ) => {
 					if ( !byGid.has( gid ) ) {
 						materials.delete( gid );
@@ -1851,6 +1900,12 @@ export function createCharacterEffects(
 					row.progress = sample.progress;
 					row.previous = now;
 				}
+				enragedAuras.step( {
+					entities,
+					vitals: vitalsByGid,
+					records: namedCatalog,
+					clock
+				} );
 				hwan.forEach( ( _value, gid ) => {
 					if ( !byGid.has( gid ) ) hwan.delete( gid );
 				} );
@@ -3208,6 +3263,9 @@ export function createCharacterEffects(
 				// captured host; they never borrow a combat cast or its lifetime.
 				external.forEach( ( row, id ) => {
 					const { event } = row, reference = itemReference?.( event.item );
+					// Captured before the catalogues can hold the row back, so a
+					// cold first use still launches where its user stood.
+					const origin = row.origin ??= launchOrigin( byGid.get( event.source.gid ) ?? event.source );
 					if ( !catalog || !namedCatalog || !models || !reference ) return;
 					const flags = event.typeFlags,
 						consumable = !(flags & 2) && (flags & 0x1c) === 0xc && (flags & 0x60) === 0x60,
@@ -3258,15 +3316,7 @@ export function createCharacterEffects(
 					if ( !firework && !currentOwner ) return;
 					const host = firework ? reference.model : undefined;
 					if ( firework && !host ) return;
-					const base = firework ?
-						{
-							regionId: event.source.regionId,
-							x: event.source.x,
-							y: event.source.y,
-							z: event.source.z,
-							yaw: nativeHeadingYaw( event.source.heading )
-						} :
-						currentOwner!.pose;
+					const base = firework ? origin : currentOwner!.pose;
 					let admitted = !host || ready( host.glb );
 					for ( let stageIndex2 = 0; stageIndex2 < stages.length; stageIndex2++ ) {
 						const stage = stages[stageIndex2]!;
@@ -3336,10 +3386,12 @@ export function createCharacterEffects(
 									) :
 									1,
 								absoluteEffectScale: stage.resource.endsWith( ".efp" ),
-								...(follow && !firework ?
+								// 854469 hands 8DD6F0 the firework as the effect's
+								// owner: a bone names one of its own model.
+								...(follow && (!firework || bone) ?
 									{
 										attachment: {
-											gid: event.source.gid,
+											gid: firework ? row.hostGid : event.source.gid,
 											bone,
 											root: !bone,
 											basis: stageAttachmentBasis( stage.resource ),
@@ -3378,13 +3430,14 @@ export function createCharacterEffects(
 						return;
 					}
 					if ( host ) {
+						const { clip, loop } = host.usedClip ?? { clip: host.clips[0] ?? "", loop: host.clipLoop };
 						if ( !clocks ) {
 							result.push( {
 								gid: row.hostGid,
 								model: host.glb,
-								clip: host.clips[0] ?? "",
+								clip,
 								time: Math.max( 0, now - row.clock.started ),
-								loop: host.clipLoop,
+								loop,
 								pose: base,
 								pickable: false,
 								scale: 1
@@ -3396,19 +3449,19 @@ export function createCharacterEffects(
 							let kept = keptByOwnerPose.get( row );
 							if (
 								!kept || kept.pose !== base || kept.actor.model !== host.glb ||
-								kept.actor.clip !== (host.clips[0] ?? "") || kept.loop !== host.clipLoop
+								kept.actor.clip !== clip || kept.loop !== loop
 							) {
 								kept = {
 									pose: base,
-									loop: host.clipLoop,
+									loop,
 									emissionEnd: undefined,
 									opacity: undefined,
 									actor: {
 										gid: row.hostGid,
 										model: host.glb,
-										clip: host.clips[0] ?? "",
+										clip,
 										time: 0,
-										loop: host.clipLoop,
+										loop,
 										pose: base,
 										pickable: false,
 										scale: 1
@@ -3505,14 +3558,30 @@ export function createCharacterEffects(
 					const blueBody = !!namedCatalog?.[HWAN2_MODE_RECORD];
 					const stateEffects = stateAttachments;
 					stateEffects.length = 0;
+					// The shipped looping stage binds getflag.bsr to Bip01 Spine.
+					const carrier = gameplay?.flagWar?.carrierGid;
+					if ( carrier ) {
+						stateEffects.push( {
+							gid: carrier,
+							recordName: FLAG_WAR_RECORD,
+							skill: 0,
+							token: -1,
+							phase: 0,
+							restored: true
+						} );
+					}
 					for ( const gid of hwan.keys() ) {
 						const row = hwan.get( gid )!;
 						if ( !row.active ) continue;
+						// A running look's own record comes before both (berserk-suit.ts).
+						const blue = blueBody && !!gameplay?.hwanLevels?.[gid];
+						const recordName = berserkLookRecord( gameplay?.berserkLooks?.[gid], blue, namedCatalog ) ??
+							(blue ? HWAN2_MODE_RECORD : undefined);
 						stateEffects.push(
-							blueBody && !!gameplay?.hwanLevels?.[gid] ?
+							recordName !== undefined ?
 								{
 									gid,
-									recordName: HWAN2_MODE_RECORD,
+									recordName,
 									skill: 0,
 									token: -1,
 									phase: 0,
@@ -3522,6 +3591,7 @@ export function createCharacterEffects(
 						);
 					}
 					for ( const gid of statuses.keys() ) statusAttachments( gid, statuses.get( gid )!, stateEffects );
+					enragedAuras.register( stateEffects );
 					for ( let entityIndex4 = 0; entityIndex4 < entities.length; entityIndex4++ ) {
 						const entity = entities[entityIndex4]!;
 						const word = (entity.tidWord ?? 0) & 0xfffe;
@@ -3605,6 +3675,11 @@ export function createCharacterEffects(
 						const owner = presentation.get( row.effect.gid );
 						if ( !byGid.has( row.effect.gid ) ) {
 							releaseMaterial( key );
+							dropAttached( key, row.effect.gid );
+							return;
+						}
+						// Port-only: an Enraged aura ends at once, with no tail.
+						if ( row.effect.enraged && !wanted.has( key ) ) {
 							dropAttached( key, row.effect.gid );
 							return;
 						}
@@ -3849,7 +3924,10 @@ export function createCharacterEffects(
 									result.push( {
 										...visual.actor,
 										pose: owner.pose,
-										time: Math.max( 0, now - visual.started - cycle ),
+										time: Math.max(
+											0,
+											(now - visual.started) * (visual.playbackRate ?? 1) - cycle
+										),
 										loop: heldLoop,
 										emissionEnd: heldEmissionEnd,
 										opacity: visual.opacity
@@ -3882,7 +3960,11 @@ export function createCharacterEffects(
 									}
 									clocks.set(
 										kept.actor,
-										timeEntry( kept.actor, Math.max( 0, now - visual.started - cycle ), now )
+										timeEntry(
+											kept.actor,
+											Math.max( 0, (now - visual.started) * (visual.playbackRate ?? 1) - cycle ),
+											now
+										)
 									);
 									result.push( kept.actor );
 								}
@@ -4896,6 +4978,27 @@ export function createCharacterEffects(
 		impactIndex,
 		/*
 		================
+		enragedAura
+
+		Port-only, custom: the Experimental "Enraged Berserk aura" switch,
+		from the next frame.
+		================
+		*/
+		enragedAura( enabled: boolean ) {
+			enragedAuras.enable( enabled );
+		},
+		/*
+		================
+		enragedBlast
+
+		Port-only, custom: an Enraged unique casts its debuff area.
+		================
+		*/
+		enragedBlast( gid: number, radius: number ) {
+			enragedAuras.blast( gid, radius );
+		},
+		/*
+		================
 		appearance
 		What effects change on a character's own model: hit light, hidden
 		weapon, material tint and status decoration. The same frozen object
@@ -4913,7 +5016,8 @@ export function createCharacterEffects(
 			const berserk = hwan.get( gid )?.active === true;
 			const pointLight = roar?.pointLight ?? hitLights.get( gid ),
 				weaponHidden = hiddenWeapons.has( gid ),
-				materialTint = (berserk ? undefined : roar?.materialTint) ?? materials.get( gid )?.color,
+				materialTint = (berserk ? undefined : roar?.materialTint) ?? materials.get( gid )?.color ??
+					enragedAuras.tint( gid ),
 				scale = (hwan.get( gid )?.value ?? 1) * (roar?.scale ?? 1);
 			if ( spineRotation ) {
 				return Object.freeze( {
@@ -5121,6 +5225,7 @@ export function createCharacterEffects(
 			materials.clear();
 			materialOwners.clear();
 			hwan.clear();
+			enragedAuras.reset();
 			firstSeen.clear();
 			roars.clear();
 			wolfSkills.clear();
@@ -5173,6 +5278,7 @@ export function createCharacterEffects(
 			materials.clear();
 			materialOwners.clear();
 			hwan.clear();
+			enragedAuras.reset();
 			firstSeen.clear();
 			roars.clear();
 			wolfSkills.clear();

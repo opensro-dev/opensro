@@ -16,9 +16,12 @@ How the pieces fit: [docs/architecture/ARCHITECTURE.md](../../docs/architecture/
 | GameWorld `test` (disabled by default) | `127.0.0.1:8793` TCP+UDP | `127.0.0.1:8792` TCP | Same, for the `test` shard |
 
 Shards are declared in [config/shards.json](config/shards.json). Control
-endpoints are never advertised to players. Nomad supervises every process; do
-not start `agent.exe`, `gameworld.exe` or `nomad agent -dev` by hand. Use
-`sro-nomad` for start, deploy, status, key rotation and stop.
+endpoints are never advertised to players.
+
+For development, `pnpm local` from the repository root starts both processes and
+the client. In production Nomad supervises every process, and `sro-nomad` is the
+command for deploy, status, key rotation and stop. Its job files are not in this
+repository, so it needs an operator's own (`-jobs-dir`).
 
 ## Layout
 
@@ -27,7 +30,7 @@ not start `agent.exe`, `gameworld.exe` or `nomad agent -dev` by hand. Use
 | `cmd/services/` | `sro-agent`, `sro-gameworld` |
 | `cmd/operations/` | `sro-nomad`, `sro-bootstrap-development` and other operator commands ([catalog](cmd/README.md)) |
 | `cmd/tools/` | Offline tools (game-data export, item catalog, reference export) |
-| `internal/` | Implementation: `agent`, `cluster`, `config`, `data`, `domain`, `game`, `gamedata`, `gates`, `platform`, `security`, `testsupport`, `transport` |
+| `internal/` | Implementation: `agent`, `catalogue`, `cluster`, `config`, `data`, `domain`, `game`, `gamedata`, `gates`, `platform`, `releaseprotocol`, `security`, `testsupport`, `transport` |
 | `config/` | Shipped data-only configuration, the development account, the release declaration (`compatibility.json`) and the live shard's settings (`shard-settings.json`) |
 
 Ignored: `temp/` (build output, logs, profiles) and `.state/` (runtime state,

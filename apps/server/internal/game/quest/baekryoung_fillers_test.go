@@ -110,6 +110,8 @@ func baekryoungChainStagedDir(t *testing.T) string {
 	}
 	appendRows("questdata.txt", baekryoungChainQuestRows)
 	appendRows("questcontentsdata.txt", baekryoungChainContentsRows)
+	// Parallel quests also resolve mission captions from the shipped text.
+	appendRows("textquest.txt", nil)
 	return dir
 }
 

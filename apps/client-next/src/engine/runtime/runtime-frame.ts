@@ -25,14 +25,16 @@ reaches, and how, is runtime-frame-ports.ts.
 import { nativeHeadingYaw } from "@/engine/foundation/math/angles";
 import { isDeviceCreationRefusal } from "@/engine/foundation/rendering/device-recovery";
 import { hiddenFrameRenders } from "@/engine/foundation/rendering/hidden-render";
+import { createCrowdCadence } from "@/engine/foundation/rendering/native-cadence";
 import { sampleWorldClock } from "@/engine/foundation/gameplay/world-clock";
 import { worldAudioPosition } from "@/engine/foundation/world/world-space";
 import { activeWorldLayers } from "@/engine/foundation/world/world-layers";
 import type { FrontendSnapshot } from "@/engine/contracts/frontend";
+import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { UiSemantics } from "@/engine/contracts/ui";
 import { creationPreview, creationStage, dockActive, streamsWorld, titleMusic } from "./runtime-phases";
-import { frameProbe } from "./frame-probes";
+import { frameProbe, recordBenchFrame } from "./frame-probes";
 import { createUiStage } from "./runtime-ui-stage";
 import { createSessionPhase } from "./runtime-session-phase";
 import { createStatus } from "./runtime-status";
@@ -44,6 +46,7 @@ import type { FrameLoop, FramePorts } from "./runtime-frame-ports";
 // A hidden tab gets no animation frames. Native keeps its game loop running
 // while minimized; this port keeps consuming the world journal (which fails
 // the session when unacknowledged) at this pace, driven by worker messages.
+const MOBILE_RESTART_CODE = "ios_unclean_restart";
 const HIDDEN_FRAME_MS = 100;
 // A visible window the compositor stopped drawing (occluded, off-screen)
 // gets no animation frames either, without being reported hidden. A frame
@@ -68,6 +71,8 @@ answers for the stages only the loop holds.
 ================
 */
 export function startFrameLoop( ports: FramePorts ): FrameLoop {
+	const crowd = createCrowdCadence();
+	let restart = ports.restart;
 	// Read one by one, not destructured: the execution map follows a
 	// property read to the owner behind it (tools/execution/facts.mjs).
 	const lifetime = ports.lifetime, dispose = ports.dispose, state = ports.state, input = ports.input;
@@ -85,6 +90,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	let frameToken = 0, frameId = 0;
 	// The display stopped asking for frames while the document stays visible.
 	let starved = false;
+	let uiStepped = false, drawDue = false, uploading = false;
 	const uiStage = createUiStage( {
 		step: ( now, frontendState, worldPresented ) => uiStep( now, frontendState, worldPresented ),
 		present: semantics => platform.presentUi( semantics ),
@@ -171,7 +177,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 				berserkGauge: characters.orbGauge(),
 				frontend: frontendState,
 				session: state.session,
-				gameplay: presentation.gameplay(),
+				gameplay: uiGameplay(),
 				entities: presentation.entities(),
 				width: viewport.width,
 				height: viewport.height,
@@ -207,6 +213,26 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 
 	/*
 	================
+	runtimeFailed
+
+	Ends the runtime on a failure: the page shows it, and the Agent gets it
+	as a client incident with its stack. The incident is filed before the
+	owners are disposed; the stopping worker sends it (simulation/host.ts).
+	A crash used to reach only the screen (thread 1582812394223042640).
+	================
+	*/
+	function runtimeFailed( text: string, error?: unknown ) {
+		platform.report( text, error );
+		try {
+			incidents.crash( text, error );
+		} catch {
+			// The session may already be gone; dispose proceeds.
+		}
+		dispose();
+	}
+
+	/*
+	================
 	ownersHealthy
 
 	Worker death is terminal for this runtime. Reload creates fresh owners;
@@ -221,8 +247,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		}
 		const inputError = input.error();
 		if ( !inputError ) return true;
-		platform.report( `Runtime failed: Input: ${inputError}` );
-		dispose();
+		runtimeFailed( `Runtime failed: Input: ${inputError}` );
 		return false;
 	}
 
@@ -235,6 +260,15 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		const published = simulation.pollSession();
 		if ( !published ) return;
 		state.session = published;
+		if ( restart && (published.phase === "character-select" || published.phase === "world") ) {
+			sessions.send( {
+				kind: "client-report",
+				incidentKind: "degraded",
+				code: MOBILE_RESTART_CODE,
+				message: restart
+			} );
+			restart = undefined;
+		}
 		characters.crestSource( published.marksBase, published.crestPrefix );
 	}
 
@@ -253,8 +287,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			publication.receive( batch );
 			return true;
 		} catch ( error ) {
-			platform.report( `Runtime failed: World publication: ${String( error )}`, error );
-			dispose();
+			runtimeFailed( `Runtime failed: World publication: ${String( error )}`, error );
 			return false;
 		}
 	}
@@ -276,14 +309,13 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	presentScene
 
-	The creation preview's camera, the selection ring and the world clock.
+	The creation preview's camera and the world clock.
 	================
 	*/
 	function presentScene( frontendState: FrontendSnapshot ) {
 		renderer.setCharacterPreview(
 			creationPreview( frontendState.phase ) ? frontendState.creation?.camera ?? null : null
 		);
-		renderer.setSelectionDecal( selection.decal( frontendState.phase ) );
 		renderer.setWorldClock(
 			sampleWorldClock( ui.debugClockSeed( presentation.gameplay()?.worldClock, clock.timeMs() ), clock.timeMs() )
 		);
@@ -293,17 +325,63 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	presentWorldState
 
-	The mall preview's state, the weather and the seasonal decoration the
-	server's event groups set.
+	The mall preview's state, the weather (a ranked duel's rain too),
+	the seasonal decoration the server's event groups set, and a duel
+	spectator's camera (stepSpectator), ahead of the frame's camera keys.
 	================
 	*/
 	function presentWorldState( worldPresented: boolean ) {
+		// Position world decals after the actor owner has submitted this frame.
+		renderer.setSelectionDecal( worldPresented ? selection.decal( "world" ) : null );
 		ui.mallPreviewState( characters.mallPreviewState() );
-		const eventRain = characters.eventRain();
+		// Port-only, custom (SRO_PVP_QUEUE): a standing duel brings the
+		// same dark rain as Cerberus' row until the match is over.
+		const duel = presentation.gameplay()?.pvpDuel?.match;
+		const eventRain = characters.eventRain() || (!!duel && duel.phase !== "over");
 		renderer.setWeather(
 			worldPresented ? { ...(presentation.gameplay()?.weather ?? CLEAR_WEATHER), eventRain } : null
 		);
 		renderer.setWorldLayers( activeWorldLayers( presentation.gameplay()?.eventGroups ) );
+		stepSpectator( worldPresented );
+	}
+
+	/*
+	================
+	stepSpectator
+
+	Port-only, custom (SRO_PVP_QUEUE): while the player watches a ranked
+	duel, once the world stands after the trip there, the keys and the
+	camera fly free (runtime-keys.ts, world-camera.ts); the watch's end,
+	or a world not yet presented, lands them back on the follow. Each
+	frame the damage numbers' range follows the spectator's eye (the
+	interface's follows in uiGameplay).
+	================
+	*/
+	function stepSpectator( worldPresented: boolean ) {
+		const watching = worldPresented && !!presentation.gameplay()?.pvpDuel?.watching;
+		characters.setObserver( watching ? world.spectatorFocus() : null );
+		if ( watching === keys.spectating() ) return;
+		keys.setSpectator( watching );
+		world.setSpectatorCamera( watching );
+	}
+
+	/*
+	================
+	uiGameplay
+
+	The gameplay the interface reads. Port-only, custom (server
+	SRO_PVP_QUEUE): while a ranked duel's spectator flies the camera, the
+	pose the interface measures from is their eye, so the name boards'
+	range (name-visibility.ts nameInRange) and the minimap follow what they
+	watch, not the hidden body at the spot's centre (owner, 2026-12-12:
+	"it doesn't show name tags").
+	================
+	*/
+	function uiGameplay(): GameplayState | null {
+		const game = presentation.gameplay();
+		const focus = keys.spectating() ? world.spectatorFocus() : null;
+		if ( !game?.pose || !focus ) return game;
+		return { ...game, pose: { ...game.pose, ...focus } };
 	}
 
 	/*
@@ -406,13 +484,15 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			if ( commands ) simulation.sendInput( commands );
 			// Paced-out refreshes still measure the display period for the budget.
 			frameWork.display( now, visible );
-			if ( !framePacing.admit( now, visible ) ) {
+			// A frame the GPU cannot start yet would only be older when shown.
+			const waiting = visible && renderer.frameQueueFull();
+			if ( waiting ) frameWork.hold();
+			if ( waiting || !framePacing.admit( now, visible ) ) {
 				lifetime.frameRequested( requestAnimationFrame( displayFrame ) );
 				return;
 			}
 		} catch ( error ) {
-			platform.report( `Runtime failed: Input: ${String( error )}`, error );
-			dispose();
+			runtimeFailed( `Runtime failed: Input: ${String( error )}`, error );
 			return;
 		}
 		void frame( now, visible );
@@ -438,6 +518,10 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		frameProbe()?.begin( frameId );
 		try {
 			if ( !ownersHealthy() ) return;
+			// Finish the previous snapshot before admitting any new inputs.
+			const completed = characters.completeStaged?.();
+			if ( completed ) frameProbe()?.characterCount( "crowd-completed", 1 );
+			markStage( "crowd-publication" );
 			receiveSession();
 			if ( !receiveWorld() ) return;
 			clock.receive( simulation.poll() );
@@ -461,24 +545,40 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			world.pumpCameraScripts( now );
 			presentation.step( clock.timeMs() );
 			prepareCharacters( now, worldPresented );
-			characters.step(
-				presentation.entities(),
-				presentation.gameplay(),
-				now / MS_PER_SECOND,
-				clock.timeMs(),
-				input.camera()?.pitch,
-				dockActive( phase ) ? state.session?.characters ?? [] : undefined,
-				creationPreview( phase ) ? frontendState.creation : null,
-				creationStage( phase ),
-				uiEvents.effectDetail(),
-				worldPresented && input.blindHeld(),
-				state.session?.nativeServerName,
-				uiEvents.normalFortressClothes(),
-				{
-					jobSuitHidesArmor: state.session?.jobSuitHidesArmor === true,
-					moonlitThiefSuit: state.session?.moonlitThiefSuit === true
-				}
+			const gameplay = presentation.gameplay();
+			const rows = presentation.entities();
+			const crowdFrame = crowd.frame(
+				now,
+				visible && phase === "world" && entry.sent() &&
+					!uiStage.loadingVisible() && !!gameplay?.pose && !gameplay.moving &&
+					!gameplay.pendingMoves && !gameplay.movementTurnRate && !gameplay.castPrediction,
+				rows.length,
+				gameplay?.localGid ?? 0,
+				gameplay?.targetPending || gameplay?.target || 0,
+				gameplay?.pose?.regionId ?? 0,
+				uiStepped
 			);
+			if ( crowdFrame !== "reuse" ) {
+				characters.step(
+					rows,
+					gameplay,
+					now / MS_PER_SECOND,
+					clock.timeMs(),
+					input.camera()?.pitch,
+					dockActive( phase ) ? state.session?.characters ?? [] : undefined,
+					creationPreview( phase ) ? frontendState.creation : null,
+					creationStage( phase ),
+					uiEvents.effectDetail(),
+					worldPresented && input.blindHeld(),
+					state.session?.nativeServerName,
+					uiEvents.normalFortressClothes(),
+					{
+						jobSuitHidesArmor: state.session?.jobSuitHidesArmor === true,
+						moonlitThiefSuit: state.session?.moonlitThiefSuit === true
+					},
+					crowdFrame === "stage" && !!characters.completeStaged
+				);
+			}
 			markStage( "character-presentation" );
 			presentWorldState( worldPresented );
 			const cameraFollow = characters.cameraTarget();
@@ -496,8 +596,21 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			stepNavigation( now, worldPresented, visibleAgain );
 			prepareAudio( phase, worldPresented );
 			entry.assess();
+			const stall = entry.sent() ? null : entry.stall( now, visible && !visibleAgain, assets.progress() );
+			if ( stall ) {
+				sessions.send( {
+					kind: "client-report",
+					incidentKind: "degraded",
+					code: "world_entry_stalled",
+					message: stall
+				} );
+			}
 			markStage( "world-stream" );
-			uiStage.step( now, uiStepKey( phase, visibleAgain ), frontendState, worldPresented );
+			const planning = drawDue && crowdFrame === "reuse";
+			const busy = crowdFrame === "stage" || (crowdFrame === "reuse" && (completed || planning || uploading));
+			uploading = planning;
+			uiStepped = uiStage.step( now, uiStepKey( phase, visibleAgain ), frontendState, worldPresented, busy );
+			drawDue = !!completed && crowdFrame === "reuse";
 			entry.release( state.session?.phase === "world" );
 			sessionPhase.step( now, visibleAgain, onlineAgain );
 			markStage( "ui" );
@@ -509,7 +622,13 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			// hidden-render.ts has the native trace (A0F430, A11650, 728E10).
 			const admitting = hiddenFrameRenders( phase, state.session?.phase, entry.sent() );
 			const rendered = visible || admitting ?
-				renderer.frame( platform.readViewport(), now / MS_PER_SECOND, frameId, frameProbe() ) :
+				renderer.frame(
+					platform.readViewport(),
+					now / MS_PER_SECOND,
+					frameId,
+					frameProbe(),
+					completed && crowdFrame === "reuse" ? "stage" : planning ? "plan" : crowdFrame
+				) :
 				undefined;
 			if ( rendered ) {
 				// The awaited readback is not frame CPU time (frame-work.ts).
@@ -546,10 +665,12 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 				rendererFailed();
 				return;
 			}
-			// The frame owner measures its own loop: RAF spacing is the presented
-			// frame cost; the callback span is this runtime's share of it.
+			// Completion spacing measures game throughput. Only the compositor
+			// knows which of these frames made it to the display.
 			const cpuMs = frameWork.cpuMs();
-			telemetry.record( now, cpuMs );
+			const finished = performance.now();
+			if ( visible ) recordBenchFrame( finished );
+			telemetry.record( now, cpuMs, visible ? finished : undefined );
 			frameWork.recordCpu( cpuMs );
 			frameProbe()?.characterCount( "cpu-ms", cpuMs );
 			frameProbe()?.characterCount( "cosmetic-level", frameWork.level() );
@@ -559,8 +680,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			lifetime.frameRequested( requestAnimationFrame( displayFrame ) );
 			hiddenFrame( frameToken, now );
 		} catch ( error ) {
-			platform.report( `Runtime failed: ${String( error )}`, error );
-			dispose();
+			runtimeFailed( `Runtime failed: ${String( error )}`, error );
 		}
 	}
 
@@ -571,9 +691,10 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	A hidden document gets no animation frames. While hidden, a worker
 	delivery at least HIDDEN_FRAME_MS after the last frame runs the next
 	one instead. A visible document waits for its RAF unless none came
-	STARVED_FRAME_MS after the last frame finished: a window the browser
-	stopped drawing without hiding it, which then runs at the hidden pace
-	until a RAF arrives again. The native client keeps updating while it
+	STARVED_FRAME_MS after the last frame finished, or every one found the
+	GPU's queue full (frame-queue.ts): a window the browser stopped drawing
+	without hiding it, which then runs at the hidden pace until a RAF
+	arrives again. The native client keeps updating while it
 	draws nothing (A0F430), so loading finishes either way. The frame
 	token retires this waiter once either path has run a frame.
 	================

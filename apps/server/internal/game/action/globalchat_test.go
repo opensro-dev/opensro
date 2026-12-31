@@ -219,7 +219,16 @@ func TestGlobalChattingRecordsTheLineOnlyOnceTheUseCommits(t *testing.T) {
 		dir := t.TempDir()
 		rt.ModerationLog = chatlog.Open(dir, 30)
 		pushed := false
-		rt.PushShardPeerFrames = func(string, string, []wire.Frame) { pushed = true }
+		rt.PushShardPeerFrames = func(string, string, []wire.Frame) {
+			t.Fatal("sent a second live line outside public history")
+		}
+		rt.PublishGlobalItem = func(division, author, text string, payload []byte, prelude []wire.Frame) {
+			want := chat.EncodeChatBroadcastNamed(chat.ChatTypeGlobal, c.Name, "Hello, Silk Road")
+			if pushed || division != testDivision || author != c.Name || text != "Hello, Silk Road" || !bytes.Equal(payload, want) || len(prelude) != 0 {
+				t.Fatal("duplicate or malformed public history line")
+			}
+			pushed = true
+		}
 		if trial.muted {
 			rt.ChatShadowMuted = func(_, text string) bool { return text == "Hello, Silk Road" }
 		}

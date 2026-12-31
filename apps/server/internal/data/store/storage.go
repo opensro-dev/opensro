@@ -82,7 +82,17 @@ func (s *Store) TransactStorage(character *domain.Character, mutate func(next *d
 	committed := *character
 	committed.MissionInventory = next.MissionInventory
 	committed.Gold = next.Gold
-	if err := s.commitStorageLocked(division, &committed, storage); err != nil {
+	door := "storage-transfer"
+	if storage.ClaimedPrize {
+		door = "prize-sibling-claim"
+		storage.ClaimedPrize = false
+	}
+	// A warehouse withdrawal reduces the room balance. Only an in-place
+	// legacy cargo refund can add gold while leaving the room gold untouched.
+	if ledgerGold(&committed) > ledgerGold(character) && current.Gold == storage.Gold {
+		door = "bag-trade-goods-repair"
+	}
+	if err := s.commitStorageLocked(division, &committed, storage, door); err != nil {
 		s.recordWriteFailureLocked("storage-transfer", err)
 		return current, err
 	}
@@ -99,11 +109,11 @@ func (s *Store) TransactStorage(character *domain.Character, mutate func(next *d
 commitStorageLocked
 ================
 */
-func (s *Store) commitStorageLocked(division string, character *domain.Character, storage domain.AccountStorage) error {
+func (s *Store) commitStorageLocked(division string, character *domain.Character, storage domain.AccountStorage, door string) error {
 	if s.commitFail != nil {
 		return s.commitFail
 	}
-	tx, err := s.beginCharacterTxLocked("storage-transfer")
+	tx, err := s.beginCharacterTxLocked(door)
 	if err != nil {
 		return err
 	}
@@ -151,7 +161,7 @@ lowered, domain/storagepages.go). The raise is written back with the
 next transaction, as the record is.
 ================
 */
-func (s *Store) readAccountStorage(db *sql.DB, account string) (domain.AccountStorage, error) {
+func (s *Store) readAccountStorage(db rowQuerier, account string) (domain.AccountStorage, error) {
 	storage, err := readAccountStorageRecord(db, account)
 	if err != nil {
 		return storage, err
@@ -168,7 +178,7 @@ An account without a row has never stored anything: the default warehouse.
 A row that fails to decode or validate is an error, never an empty room.
 ================
 */
-func readAccountStorageRecord(db *sql.DB, account string) (domain.AccountStorage, error) {
+func readAccountStorageRecord(db rowQuerier, account string) (domain.AccountStorage, error) {
 	var record string
 	err := db.QueryRow("SELECT record FROM account_storage WHERE account_id = ?", account).Scan(&record)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -245,4 +255,39 @@ func validateAccountStorages(db *sql.DB) error {
 		}
 	}
 	return rows.Err()
+}
+
+/*
+================
+hasStoredBelongingsLocked
+
+The deletion reservation and final reap both run under the storage lock.
+Fail closed on an unreadable room so an id never leaves orphaned goods.
+================
+*/
+func (s *Store) hasStoredBelongingsLocked(c *domain.Character) bool {
+	stored, err := s.storedBelongingsLocked(c)
+	return stored || err != nil
+}
+
+/*
+================
+storedBelongingsLocked
+================
+*/
+func (s *Store) storedBelongingsLocked(c *domain.Character) (bool, error) {
+	if c.AccountID == "" || s.db == nil {
+		return false, nil
+	}
+	room, err := s.readAccountStorage(s.syncDBLocked(), c.AccountID)
+	if err != nil {
+		return false, err
+	}
+	key := domain.WarehouseOwnerKey(s.charDivision[c], c.ID)
+	for _, r := range room.Rows {
+		if r.WarehouseOwner != "" && r.WarehouseOwner == key {
+			return true, nil
+		}
+	}
+	return false, nil
 }

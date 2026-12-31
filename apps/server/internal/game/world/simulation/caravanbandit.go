@@ -52,6 +52,8 @@ and every native draw already made: reference, tactics, heading, rarity.
 ================
 */
 type CaravanBanditSpawn struct {
+	// EventWave belongs to this single scripted ambush. Ordinary bandits have no wave.
+	EventWave  *CaravanRaid
 	Division   string
 	Population instance.Lease
 	Ref        monster.MonsterRef
@@ -128,6 +130,9 @@ func (s *MonsterState) SpawnCaravanBandit(request CaravanBanditSpawn) bool {
 	// The retail server's monster spawn arms a bandit's timers like any
 	// monster's: a thief or hunter leaves 20 s after its spawn or its last attack.
 	armLifetimeLocked(state, actor, request.NowMs)
+	if request.EventWave != nil {
+		request.EventWave.Raiders = append(request.EventWave.Raiders, actor.Gid)
+	}
 	return true
 }
 
@@ -155,8 +160,18 @@ func (s *MonsterState) VisitJobMonstersInRing(
 	}
 	for _, region := range RegionScopeRing(center) {
 		for _, gid := range state.byRegion[region] {
+			// The type filter runs on the hot slot's cached verdict,
+			// before the instance is filled: the ring holds every monster
+			// of nine regions and only a handful are job monsters, so
+			// filling each instance - or copying its interned reference
+			// out for the type word - was the walk's cost (#4587). A row
+			// the hot tier does not hold falls through to lookup, which
+			// resolves the cold tier the same way.
+			if slot, hot := state.instances.hotSlotOf(gid); hot && !state.instances.hot[slot].jobMonster {
+				continue
+			}
 			npc, exists := state.instances.lookup(gid)
-			if !exists || npc.CurrentHP == 0 || !(npc.ThiefMonster() || npc.HunterMonster()) {
+			if !exists || npc.CurrentHP == 0 || !npc.JobMonster() {
 				continue
 			}
 			mover, mExists := state.movers.lookup(gid)

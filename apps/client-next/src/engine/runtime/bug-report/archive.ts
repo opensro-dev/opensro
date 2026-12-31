@@ -14,6 +14,7 @@ media; saving a new report drops the oldest ones first.
 ===========================================================================
 */
 import type { BugReportField } from "@/engine/contracts/bug-report";
+import { allocationHistory, gpuTotalsOrNull } from "./page-lifetime";
 import { zipStore, type ZipFile } from "@/engine/foundation/archive/zip";
 import { DEVICE_PHASES, DEVICE_START_STAGES } from "@/engine/foundation/rendering/device-start";
 import { MAX_ERROR_FRAMES, MOVEMENT_ERROR_CODES, REFUSAL_OTHER, REFUSAL_REASONS, UI_CONTROL_PREFIX } from "./journal";
@@ -66,6 +67,16 @@ const SHARED_STORE_REASONS = new Set( [
 ] );
 const MIN_DIAGNOSTIC_BYTES = 4096;
 const MAX_USER_AGENT_LENGTH = 512;
+// Prediction counters are only valid inside gameplay.predictionOutcomes.
+// Do not admit these keys globally, or trust arbitrary nested values.
+const PREDICTION_COUNTERS = [
+	"adopted",
+	"missed",
+	"queuedAdopted",
+	"queuedMissed",
+	"queuedLeadMs",
+	"queuedOneWayMs"
+];
 const SHARED_GAMEPLAY_FIELDS = [
 	"revision",
 	"localGid",
@@ -92,7 +103,11 @@ const SHARED_GAMEPLAY_FIELDS = [
 	"effectJournal",
 	"mountJournal",
 	"buffJournal",
+	"cosJournal",
+	"cosHeld",
 	"avatarInventory",
+	"jobGear",
+	"jobGearOff",
 	"equipmentSlotCount",
 	"inventorySlotCount",
 	"itemCooldowns",
@@ -118,6 +133,7 @@ const SHARED_ENVIRONMENT_FIELDS = [
 	"replay",
 	"gpu",
 	"gpuAllocations",
+	"nativeHistory",
 	"renderer",
 	"previousPage"
 ] as const;
@@ -176,7 +192,17 @@ const TECHNICAL_FIELDS = new Set( [
 	"maxTextureDimension2D",
 	"vendor",
 	"architecture",
+	"software",
 	"degradedPipelines",
+	"particleGraphs",
+	"graphsReady",
+	"graphsBuildMs",
+	"graphsEarly",
+	"graphsAlive",
+	"graphsHeld",
+	"graphsTicks",
+	"attachedPrograms",
+	"visualRows",
 	"control",
 	"index",
 	"refusal",
@@ -302,6 +328,8 @@ const TECHNICAL_FIELDS = new Set( [
 	"duration",
 	"startTime",
 	"blockingDuration",
+	"blockingMs",
+	"gameBundle",
 	"renderStart",
 	"styleAndLayoutStart",
 	"firstUIEventTimestamp",
@@ -344,7 +372,19 @@ const TECHNICAL_FIELDS = new Set( [
 	"devicePhase",
 	"startStage",
 	"devicesStarted",
-	"deviceAgeMs"
+	"deviceAgeMs",
+	"sceneWidth",
+	"sceneHeight",
+	"sceneScalePercent",
+	// The picture options that scene was drawn with, on or off (device-start.ts).
+	"bloom",
+	"floatBloom",
+	"hdrToneMap",
+	"msaa",
+	"sceneFxaa",
+	"sunShadow",
+	"ambientOcclusion",
+	"lowerInputDelay"
 ] );
 const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	kind: [
@@ -362,6 +402,7 @@ const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 		"monster",
 		"npc"
 	],
+	gameBundle: [ "entry", "index" ],
 	event: [ "request", "receipt", "correction", "clock", "frame-spike", "world-reset" ],
 	error: MOVEMENT_ERROR_CODES,
 	// An error event's class and message: engine names and engine texts
@@ -575,6 +616,7 @@ tokens and entity IDs remain intact because replay needs their correlations.
 ================
 */
 function sharedValue( value: unknown, field = "" ): unknown {
+	if ( field === "predictionOutcomes" ) return sharedPredictions( value );
 	if ( typeof value === "string" ) {
 		return TECHNICAL_STRINGS[field]?.includes( value ) || TECHNICAL_PATTERNS[field]?.test( value ) ?
 			value :
@@ -586,12 +628,18 @@ function sharedValue( value: unknown, field = "" ): unknown {
 		const items = value.map( item => sharedValue( item, field ) );
 		return TECHNICAL_STRINGS[field] ? items.filter( item => item !== undefined ) : items;
 	}
+	if ( field === "lastGpu" || field === "gpuAllocations" ) return gpuTotalsOrNull( value );
 	if ( !value || typeof value !== "object" ) return value;
 	const out: Record<string, unknown> = {};
 	for ( const [key, item] of Object.entries( value ) ) {
 		if ( !TECHNICAL_FIELDS.has( key ) ) continue;
 		const shared = sharedValue( item, key );
 		if ( shared !== undefined ) out[key] = shared;
+	}
+	// Only a previous page may carry the bounded, validated sample list.
+	if ( field === "previousPage" && out.died === true ) {
+		const history = allocationHistory( (value as Record<string, unknown>).gpuHistory );
+		if ( history.length ) out.gpuHistory = history;
 	}
 	return out;
 }
@@ -651,7 +699,7 @@ function iconlessRows( rows: unknown ): unknown {
 markIconless
 
 The gameplay snapshot with iconlessRows applied to the bag, the avatar
-sockets and the open storage.
+sockets, the job gear and the open storage.
 ================
 */
 function markIconless( value: unknown ): unknown {
@@ -664,8 +712,26 @@ function markIconless( value: unknown ): unknown {
 		...gameplay,
 		inventory: iconlessRows( gameplay.inventory ),
 		avatarInventory: iconlessRows( gameplay.avatarInventory ),
+		...(gameplay.jobGear ? { jobGear: iconlessRows( gameplay.jobGear ) } : {}),
 		...(storage ? { storage: { capacity: storage.capacity, items: iconlessRows( storage.items ) } } : {})
 	};
+}
+
+/*
+================
+sharedPredictions
+
+Allow older reports with only the two totals. Missing data stays absent.
+================
+*/
+function sharedPredictions( value: unknown ): Record<string, number> | undefined {
+	if ( !value || typeof value !== "object" || Array.isArray( value ) ) return undefined;
+	const counters: Record<string, number> = {};
+	for ( const key of PREDICTION_COUNTERS ) {
+		const n = (value as Record<string, unknown>)[key];
+		if ( typeof n === "number" && Number.isFinite( n ) && n >= 0 ) counters[key] = n;
+	}
+	return counters;
 }
 
 /*
@@ -843,6 +909,8 @@ export async function createDiagnosticUpload(
 	} ) as Record<string, unknown>;
 	const state = read( "state.json" );
 	const gameplay = selectedFields( markIconless( state.gameplay ), SHARED_GAMEPLAY_FIELDS );
+	// Beside the gameplay fields, so the upload limit can drop it like them.
+	if ( Array.isArray( state.movers ) ) gameplay.movers = state.movers.filter( value => typeof value === "number" );
 	const sourceEnvironment = read( "environment.json" );
 	const environment = selectedFields( sourceEnvironment, SHARED_ENVIRONMENT_FIELDS );
 	// Browser identification is an explicit environmental field, not game text.
@@ -934,7 +1002,7 @@ export function createReportArchive(): ReportArchive {
 			const request = indexedDB.open( DATABASE, VERSION );
 			request.onupgradeneeded = () => request.result.createObjectStore( STORE, { keyPath: "id" } );
 			request.onsuccess = () => resolve( request.result );
-			request.onerror = () => reject( request.error );
+			request.onerror = () => reject( request.error ?? new Error( "Report archive request failed" ) );
 		} );
 		return database;
 	}
@@ -1033,6 +1101,6 @@ An IndexedDB request as a promise.
 function settle<T>( request: IDBRequest ): Promise<T> {
 	return new Promise( ( resolve, reject ) => {
 		request.onsuccess = () => resolve( request.result as T );
-		request.onerror = () => reject( request.error );
+		request.onerror = () => reject( request.error ?? new Error( "Report archive request failed" ) );
 	} );
 }

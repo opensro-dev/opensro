@@ -168,7 +168,9 @@ export interface StallState {
 		readonly pages: number;
 		readonly page: number;
 		readonly category: number;
-		readonly buying: number | null;
+		// The listing whose purchase awaits its answer. The answer (0xB2CA)
+		// names nothing, and a search result can replace the rows before it.
+		readonly buying: StallListing | null;
 	};
 }
 
@@ -524,14 +526,14 @@ export function stallFrame( state: StallState, frame: WireFrame, ctx: StallConte
 					}
 				};
 			}
-			const row = buying === null ? undefined : state.network.rows[buying];
+			const bought = buying && listingKey( buying );
 			o = 1;
 			return done( {
 				state: {
 					...state,
-					network: { ...network, rows: state.network.rows.filter( ( _, i ) => i !== buying ) }
+					network: { ...network, rows: state.network.rows.filter( row => listingKey( row ) !== bought ) }
 				},
-				...(row ? { receive: [ row.item ] } : {})
+				...(buying ? { receive: [ buying.item ] } : {})
 			} );
 		}
 	}
@@ -570,7 +572,20 @@ export type StallCommand =
 		readonly page: number;
 		readonly degree: number;
 	}
-	| { readonly kind: "stall-network-buy"; readonly row: number; };
+	// goods is the listing the player agreed to (listingKey).
+	| { readonly kind: "stall-network-buy"; readonly row: number; readonly goods: string; };
+
+/*
+================
+listingKey
+
+Which listing of the stall network it is, and its terms. Plain text, because
+every worker snapshot clones the rows.
+================
+*/
+export function listingKey( { owner, slot, quantity, price, serial }: StallListing ): string {
+	return [ owner, slot, quantity, price, serial ].join( ":" );
+}
 
 /*
 ================
@@ -691,14 +706,16 @@ export function stallRequest(
 			} );
 		case "stall-network-buy": {
 			const row = state.network.rows[command.row];
-			if ( !row || state.network.buying !== null ) throw Error( "No such stall network row" );
+			if ( state.network.buying !== null ) throw Error( "A stall network purchase is under way" );
+			// A newer search may have replaced the row since the player agreed.
+			if ( !row || listingKey( row ) !== command.goods ) return { frames, state };
 			u32( row.owner );
 			u8( row.slot );
 			u64( row.price );
 			u16( row.quantity );
 			u8( 0 );
 			u64( row.serial );
-			return send( 0x72ca, { ...state, network: { ...state.network, buying: command.row } } );
+			return send( 0x72ca, { ...state, network: { ...state.network, buying: row } } );
 		}
 	}
 }

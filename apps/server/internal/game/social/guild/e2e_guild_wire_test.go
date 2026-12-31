@@ -54,6 +54,8 @@ const (
 type guildE2EServer struct {
 	srv       *transport.Server
 	authority *store.Store
+	deps      *enterworld.Deps
+	presence  guild.Presence
 }
 
 // startGuildServer opens the authority store in dir and stands up the
@@ -151,7 +153,7 @@ func startGuildServerWith(t *testing.T, dir string, seeds []*enterworld.Characte
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { guildShutdownServer(t, srv) })
-	return guildE2EServer{srv: srv, authority: authority}
+	return guildE2EServer{srv: srv, authority: authority, deps: deps, presence: directory}
 }
 
 func guildShutdownServer(t *testing.T, srv *transport.Server) {

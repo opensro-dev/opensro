@@ -267,15 +267,7 @@ func TestLightningImpactFrightensMonstersAroundTheCaster(t *testing.T) {
 	if !results {
 		t.Fatalf("release carried no area results: %+v", batches)
 	}
-	closed := false
-	for _, batch := range rt.drainSkillFinalizes(release + int64(skill.ActionDurationMs)) {
-		for _, f := range batch.Frames {
-			closed = closed || f.Opcode == wire.OpSkillEffectControl && len(f.Payload) == 6 && f.Payload[0] == 2
-		}
-	}
-	if !closed {
-		t.Fatal("Lightning Impact never closed its cast bracket")
-	}
+	requireNaturalEnd(t, rt, release+int64(skill.ActionDurationMs))
 }
 
 /*

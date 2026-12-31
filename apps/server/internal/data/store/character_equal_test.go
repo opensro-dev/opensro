@@ -55,6 +55,7 @@ func equalFixtureRow(index int) domain.InventoryRow {
 		Plus: equalFixturePlus, VarianceBits: varianceCanary, Durability: equalFixtureDurability,
 		StackCount: equalFixtureStack, MagicOptions: []uint64{1, 2}, Data: equalFixtureData,
 		ForgeBound: true, EarnedBought: true, CharacterBound: true, RentExpiresUnix: equalFixtureRentUnix,
+		Sockets: domain.ItemSockets{{Made: true, Stone: 1, Level: 1}, {Made: true, Stone: 2, Level: 2}, {Made: true, Stone: 3, Level: 3}},
 	}
 }
 
@@ -373,4 +374,29 @@ func TestTypedEqualityIsFiledForPlainDataOnly(t *testing.T) {
 		}
 	}()
 	filePlainSlice[holdsPointer](make(map[reflect.Type]typedEqual))
+}
+
+/*
+================
+TestCounterAndSpawnEquality
+
+Check addressable values against the independent reflective walk.
+================
+*/
+func TestCounterAndSpawnEquality(t *testing.T) {
+	var empty map[uint32]int64
+	left, right := map[uint32]int64{}, map[uint32]int64{}
+	value := reflect.ValueOf
+	requireSameVerdict(t, "nil map", value(&empty).Elem(), value(&left).Elem(), false)
+	left[1], right[1] = 3, 3
+	requireSameVerdict(t, "same cooldown", value(&left).Elem(), value(&right).Elem(), true)
+	right[1]++
+	requireSameVerdict(t, "different cooldown", value(&left).Elem(), value(&right).Elem(), false)
+	x, y := domain.WorldSpawn{}, domain.WorldSpawn{}
+	x.Z = new(float64)
+	requireSameVerdict(t, "missing height", value(&x).Elem(), value(&y).Elem(), false)
+	y.Z = new(float64)
+	requireSameVerdict(t, "same height", value(&x).Elem(), value(&y).Elem(), true)
+	*y.Z = 1
+	requireSameVerdict(t, "changed height", value(&x).Elem(), value(&y).Elem(), false)
 }

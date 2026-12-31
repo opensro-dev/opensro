@@ -62,8 +62,9 @@ the native trade sale and every native jobbing rule stay as they are.
 
 1. **Scheduled**: the configured times (daily, or listed weekdays, shard
    local time) pick a route. Overlapping occurrences refuse the file.
-   v1 ships no schedule (owner, 2026-11-30): the shipped file's
-   `schedule` is empty, so a run starts only from `/jobwar start`.
+   The shipped file runs Donwhang to Hotan at 14:00 and 20:00 every day
+   (owner, 2026-12-10; v1 shipped no schedule, 2026-11-30). `/jobwar
+   start` still starts an extra run.
 2. **Announced**: notices at the configured minutes before departure
    (default 10, 5, 1), naming the route and the departure town.
 3. **On the road**: the Behemoth spawns at the route's first waypoint and
@@ -101,20 +102,25 @@ again from the boot.
   skills included (switch, on by default).
 - No retaliation, no status effect (stun, knockdown, knockback...), no GM
   spawn of its ref. The one exception is its own load stun: shedding a
-  load stuns it for 2 s where it stands (owner, 2026-12-01; the native
+  load stops it for 10 s while it visibly recovers (the native
   stun through the abnormal engine, `StunJobWar`), then it walks on.
+- **Road ambushes** use the current wave of NPC thieves only. A living
+  player Hunter in the escort radius draws their attention. Without one,
+  one idle thief in reach with line of sight can strike for up to 5% of
+  maximum HP every two seconds until the pack expires or the caravan
+  walks clear. NPC damage stops at half HP, gives no player contribution
+  and cannot trigger a load. Ferry grace and debug runs skip these attacks.
 - **Load cycle**: each debit is `raw damage x damagePct% x n^(-2/3)`, n
   every distinct attacking **account** within `groupWindowS` (no floor:
   the scale is not a reward, so alts cannot farm it, and a crowd of weak
   strikers is slowed like any group). HP never goes below 1. At 1 HP it
   sheds `heaps + m - 1` heaps (at most `heapsMax`) of `goodsQty` goods
-  drawn from `goods`, heals to full and is immune for `cooldownS`; m, the
+  drawn from `goods`. Protection starts at the hit and includes recovery. The value m, the
   **heaps count**, counts only the accounts whose damage within the window
   reaches `minContributionPct` of the bar (at least 1). Optional
   `maxLoadsPerRun` (0: no cap).
-- **Shipped load** (owner, 2026-12-01): two full transports a load, 234
-  heaps of 40 goods (9,360), at most 15 loads a run, 90 s immune after
-  each. `goodsQty` must fit every listed good's stack (a heap is one
+- **Shipped load** (2026-12-14): two full transports a load, 234
+  heaps of 40 goods (9,360), up to three loads a run. Protection lasts 90 s from each break and through arrival after the last load. A ferry waits for repairs. `goodsQty` must fit every listed good's stack (a heap is one
   ground stack, one cargo slot at pickup) and `heaps` stays under 300.
   The heaps spill 40 a tick (a load is down in six ticks, not one burst
   of entities), on a 20-60 unit ring around the caravan (a monster drop
@@ -162,6 +168,16 @@ again from the boot.
 
 ### Hunters
 
+- Select the event animal, press **A** and choose **Trace**. Manual movement
+  cancels pursuit. Select the new animal after crossing the ferry.
+- On the road, NPC thieves ambush the caravan every 60–120 seconds.
+  Zero or one nearby player hunter draws two thieves, two draw three, and three or more draw
+  four, subject to the shard cap and valid placement. The whole caravan
+  shares a timer. No waves start during the crossing or regrouping period.
+  They prioritize players. Without a living Hunter within 60 m, the latest
+  wave can hit an exposed animal down to half HP. Only player thieves can
+  break a load. Player kills remain separate.
+
 - **Presence** (D2) is sampled every 2 s: +2 s when the hunter is alive, in
   suit, online, in the default world and within the radius of the
   Behemoth's position. It is cumulative over the run.
@@ -172,6 +188,15 @@ again from the boot.
   the moment the threshold is crossed (a notice tells the hunter), paid at
   settlement (D3: no presence needed at the arrival). D4: no thief needed.
 - **Kill reward**: per thief killed (rules below), at most `kills.cap` (5).
+
+### Player transport speed
+
+The shard settings `SRO_JOB_TRANSPORT_SPEED` and
+`SRO_MALL_TRANSPORT_SPEED` both ship at `1.3`. Set a numeric multiplier
+from 1.0 to 3.0 or use `off` for native movement. Restart for changes.
+The legacy switch values `on` and `1` mean 1.3 for ordinary transports
+and 1.5 for mall families. Factors never stack. Transport capacity still
+uses the original speed class. The scripted animal uses its route speed.
 
 ### Thieves
 
@@ -249,13 +274,13 @@ Every reward is a triple `{gold, jobExp, honor}` (D1), each 0 to disable:
 | `thiefKill` | per credited hunter kill | gold |
 | `thiefSale` | per star of goods resold (shared with the party) | gold + honor per star, capped per run |
 
-The parser's defaults pay nothing; the shipped file names the owner's
-amounts (2026-11-30): `hunterBase` 100,000,000 gold, 4,000 job EXP and
-20 honor; `hunterBonus` 2,000 job EXP; 10,000,000 gold per kill on
-either side, at most 10 kills a run; `thiefSale` 12,000,000 gold and 2
-honor per star, at most 160,000,000 gold and 20 honor per character per
-run (2026-12-01); at most 3 rewarded runs a day per character. The
-Behemoth leaves 30 s after its arrival (`arrivalS` 30).
+The parser defaults to zero. A qualifying hunter escort pays 100,000,000 gold, 4,000 job EXP and 10 Activity Honor.
+The bonus pays 2,000 job EXP. Either side can earn 10,000,000 gold per kill for up to 10 kills per run.
+A thief earns 12,000,000 gold and 1 Honor per credited star, capped at 160,000,000 gold and 10 Honor per run.
+The shard schedules two runs a day. The event limits a character to three rewarded runs a day across all
+reward types, including any extra runs. The daily quest pays a separate 5 Honor. Both count toward the beta's
+daily Activity Honor limit of 40. Ordinary contested deliveries follow the [Activity Honor rules](ACTIVITY_HONOR.md).
+The Behemoth leaves 30 s after its arrival (`arrivalS` 30).
 Gold credit is capped by the character's gold ceiling (native rule).
 Job EXP goes through the native job EXP path (`addJobExperience`).
 Honor goes to Activity Honor (`SRO_ACTIVITY_HONOR`, `game/honor`): each
@@ -308,6 +333,37 @@ none) bounds the event's gold.
   rewritten). A binary whose store read window ends below 65 refuses a
   schema 64 store; one with read headroom over it (#3093) opens it.
 
+## Daily quest (port-only, custom)
+
+The Donwhang Daily Quest Manager (`NPC_WC_DAYMISSION`) offers the daily
+`QSP_PORT_DAILY_WC_JOBWAR_CARAVAN` (id 30002, level 20+), a row of the
+daily-quest table (`apps/server/internal/game/quest/dailyquests/daily-quests.json`).
+It is a participation quest: kills and the run's bonuses play no part.
+
+- **Done**: the character holds a credited `hunter-base` (eleven minutes
+  beside the caravan) or `thief-sale` (the run's goods sold at Thief Town)
+  payout on the daily's calendar day. The objective reads the character's
+  own paid keys (`jobwar.ParticipatedOn`), so it is met at acceptance when
+  the credit came first, and `PayJobWar` completes an accepted one inside
+  its door when the credit comes later (the hunter base at the caravan's
+  departure, a sale when it is credited). Offline, late and pre-acceptance
+  credits count alike. Traders never earn either payout (D8).
+- **Turn-in** at the same manager: 10,000,000 gold, 20 Activity Honor and
+  job EXP into the current job: `jobExpPercent` (10) percent of the current
+  grade's requirement, at most `jobExp` (7,500,000); grade 7, which has no
+  requirement, reads grade 6's. With the shipped curve that is 7,087 at
+  grade 1 up to the ceiling from grade 5 on: about ten dailies a grade to
+  grade 5, then 13 and 33. The grant goes through the job-info add only
+  (`progression.QuestJobExp`): it grades up like any job EXP but never moves
+  the week's contribution, which the participation's own payout already
+  moved, so the daily does not decide the weekly ranking. Rates are table
+  values, to tune from feedback. A character that is no longer a hunter
+  or a thief is refused with the quest's jobRequired text and keeps the
+  daily; a job EXP grant that cannot be applied refuses the turn-in.
+- **Switches**: it needs `SRO_DAILY_QUESTS` like every daily, and is closed
+  for acceptance on a shard without `SRO_JOB_WAR` (an accepted one still
+  turns in). The honor part follows `SRO_ACTIVITY_HONOR`.
+
 ## Job Honor independence (D7)
 
 Event goods and the event never feed honor's own rules:
@@ -348,7 +404,7 @@ by GM command (memory only, lost at restart).
 
 | Env | Default | Meaning |
 | --- | --- | --- |
-| `SRO_JOB_WAR` | off | the event; on alone loads the shipped data file, part of the server build |
+| `SRO_JOB_WAR` | off | the event; on alone loads the shipped data file, part of the server build. The shard turns it on (`config/shard-settings.json`, owner 2026-12-10) |
 | `SRO_JOB_WAR_FILE` | `apps/server/config/jobwar/jobwar.json` (module-relative `config/jobwar/jobwar.json`) | schedule, routes, rules, rewards; set, it overrides the shipped file |
 | `SRO_JOB_WAR_DIR` | the shard state dir | the ledger |
 | `SRO_JOB_WAR_RECORD` / `_MARKS` | `temp/` files | GM route recording |
@@ -368,7 +424,7 @@ by GM command (memory only, lost at restart).
   "load": {
     "damagePct": 10, "groupWindowS": 30, "minContributionPct": 5,
     "heaps": 234, "heapsMax": 234, "goodsQty": 40, "cooldownS": 90,
-    "maxLoadsPerRun": 15, "goodsLifetimeS": 300, "area": true,
+    "maxLoadsPerRun": 3, "goodsLifetimeS": 300, "area": true,
     "goods": ["ITEM_ETC_TRADE_WC_01", "...", "ITEM_ETC_TRADE_WC_07"]
   },
   "teleport": { "cooldownS": 60 },
@@ -400,11 +456,30 @@ reports the load error, and `/jobwar reload` loads the fixed file. A run
 the ledger holds open from a crash waits for that reload, so it settles
 with the file's rewards, never the defaults.
 
+### GM chat
+
+Type `/caravan start` in All chat to send the next route out immediately.
+Use `/caravan stop` to end the run and settle earned rewards.
+Use `/caravan restart` to send a fresh caravan from the start of the active
+route, including within the same minute. When idle it uses the next route.
+Only GMs can issue these commands. Replies go privately to the GM.
+Both names use the same commands and the same active run. For example,
+`/jobwar start` and `/caravan start` cannot start two caravans.
+
+For load testing, `/caravan debug` starts the next trip or joins the active
+one. On the road, 50 hunters and 50 thieves follow the animal and fight
+in pairs. They use skills and imbues, survive lethal hits and award no
+loot or Honor. Regular ambushes pause during the test. The underlying
+event still follows its normal settlement rules. Use `/jobwar status`
+to check casts, imbues and hits. Repeating debug adds no fighters.
+Stop, restart or finish the trip to remove them. A restart is a normal run.
+`!caravandebug` separately inspects hired jobbers.
+
 ### GM console
 
 `/jobwar` keeps the POC carrier (client `/LOADMONSTER` of ref 22476: type
 byte = op, count = value) and now answers in the GM's console:
-`start [route]`, `stop`, `status`, `who` (participants), `here`, `heal`,
+`start [route]`, `stop`, `restart`, `debug`, `status`, `who` (participants), `here`, `heal`,
 `immune on|off`, `aoe on|off`, `tune <key> <value>` (damage, heaps, qty,
 cooldown, radius, contribution), `reload`, `mark`, `record on|off`,
 `ferry`, `settle` (pay a stopped run now).

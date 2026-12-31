@@ -91,6 +91,20 @@ test("the Settings tab titles resolve to each tab's own name (#4512)", () => {
 	assert.equal( "UIIT_CTL_MENU_CAMERASET" in other, false );
 });
 
+test("trade transport recovery explains the distance and cost of Clean without changing ferry text", () => {
+	const entries = {
+		UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART: "Cannot use a riverside ferry. Too far from the dock.",
+		UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART: "Cannot teleport while utilizing a transport."
+	};
+	completeUiText( entries );
+	assert.match( entries.UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART, /100 m.*Clean destroys.*drops its cargo/ );
+	assert.match( entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY, /100 m.*Clean destroys.*drops its cargo/ );
+	assert.equal(
+		entries.UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART,
+		"Cannot teleport while utilizing a transport."
+	);
+});
+
 test("the later client's party summon lines complete the v1.150 table", () => {
 	// The v1.696 band (textuisystem_4600.txt ids 4528-4537, 4552-4563,
 	// 4579; textuisystem_5500.txt id 5404) for the party summon window
@@ -156,4 +170,32 @@ test("the Forgotten World attendant rows and GOD refusals complete the table", (
 		entries.UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART,
 		"Cannot teleport while utilizing a transport."
 	);
+});
+
+test("So-Ok distinguishes withdrawal, a cancelled match, a full match and the one-minute town reminder", () => {
+	const entries = {
+		UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL: "",
+		UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL: "",
+		UIIT_MSG_FLAGWAR_GAME_CANCEL: "",
+		UIIT_MSG_FLAGWAR_GAME_START_NOT_ENTER: "",
+		UIIT_MSG_FLAGWAR_STANDBY_1: ""
+	};
+	completeUiText( entries );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL, /^Cancel Capture the Flag/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL, /^You cancelled/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_CANCEL, /Too few players/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_START_NOT_ENTER, /full/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_STANDBY_1, /1 minute.*town/ );
+	// A shard whose chat links join from anywhere never sends players to town.
+	const anywhere = {
+		UIIT_MSG_FLAGWAR_STANDBY_1: "",
+		UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES: "",
+		UIIT_MSG_FLAGWAR_GAME_ENTERD_ERORR: ""
+	};
+	const notices = Object.keys( anywhere ); // The completion adds rows of its own.
+	completeUiText( anywhere, { joinAnywhere: true } );
+	for ( const key of notices ) {
+		assert.match( anywhere[key], /dismount|on foot/i, key );
+		assert.doesNotMatch( anywhere[key], /town|So-Ok/, key );
+	}
 });

@@ -118,3 +118,12 @@ test("the Agent's refusal code and wait ride the answer", async t => {
 	const state = session.step( 2 );
 	assert.deepEqual( state.bugReportResult, { operationId: 9, ok: false, code: "RATE_LIMITED", retryAfter: 42 } );
 });
+
+test("report proof matches the GameWorld fixture without exposing the resume key", async () => {
+	const { reportProof } = await import( "../../src/engine/runtime/simulation/worker/session/report-proof.ts" );
+	const key = Uint8Array.from( { length: 16 }, ( _, i ) => i );
+	const proof = await reportProof( key, "42", 1, "fixture" );
+	assert.equal( proof, "42.1.fef777584abe60c1b8078e52805ef3ad12e637bfb05c11504efecf2b26235d77" );
+	assert.notEqual( await reportProof( key, "42", 2, "fixture" ), proof );
+	assert.notEqual( await reportProof( key, "42", 1, "other" ), proof );
+});

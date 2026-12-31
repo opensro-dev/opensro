@@ -1,7 +1,7 @@
 {
   "format": "sro-native-hawk-v1",
   "binarySha256": "375e868234437e815af8ce9289ddea7ec9144430f4ea24e32988a6d6c9dd108a",
-  "proposalSha256": "2627ea752d3ff62f0eedee9da69348a053ff9c58b9f279510f7274d8d66f2137",
+  "proposalSha256": "283d82a0f3e8c250116ea44e7bcc220bcb048c67bf0c6ae1dd082bc039f285f7",
   "floatingControlWord": "0x027f",
   "intervals": [
     "8e3730..8e375a",

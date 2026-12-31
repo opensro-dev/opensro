@@ -54,7 +54,7 @@ import {
 import { destroyNow, type Retire } from "./retirement";
 import { createStagedSlabs, type BufferSlice } from "./buffer-slabs";
 import { isCharacterAnimationExtension } from "@/engine/foundation/animation/character-render-plan";
-import { MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
+import { GPU_FULL, MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
 
 // One palette row's words (animation-shader.ts paletteShader): bone base,
 // palette slot, body volume, female.
@@ -179,6 +179,18 @@ function releaseHeld( samples: SkeletalSamples, held: (Skeleton | null)[] ) {
 
 /*
 ================
+decline
+
+Record why this submission uses CPU palettes without allocating a result.
+================
+*/
+function decline( request: AnimationRequest, reason: string ): false {
+	request.refusal = reason;
+	return false;
+}
+
+/*
+================
 validSample
 
 Whether the pass can take sample: one to MAX_GPU_LAYERS layers, each at a
@@ -188,7 +200,10 @@ ramps it (validLayer).
 */
 function validSample( sample: Sample ): boolean {
 	if ( !sample.layers.length || sample.layers.length > MAX_GPU_LAYERS ) return false;
-	if ( !Number.isFinite( sample.volume ) || !Array.from( sample.rotation ).every( Number.isFinite ) ) return false;
+	if ( !Number.isFinite( sample.volume ) ) return false;
+	for ( let i = 0; i < sample.rotation.length; i++ ) {
+		if ( !Number.isFinite( sample.rotation[i] ) ) return false;
+	}
 	return sample.layers.every( validLayer );
 }
 
@@ -339,6 +354,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		const plan = clipPlans.get( clips );
 		if ( plan && plan.data !== NO_PLAN_DATA ) return plan;
 		if ( plan === null ) return null;
+		// Retirement removes the GPU buffer. The most recent catalog's
+		// packed data is still held for extensions. Reuse an exact match.
+		const latest = clips[0] && latestClipPlans.get( clips[0] );
+		if ( latest?.clips === clips && latest.plan.data !== NO_PLAN_DATA ) return latest.plan;
 		return buildClipPlan( clips );
 	}
 
@@ -764,31 +783,33 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			if ( disposed ) throw Error( "Disposed GPU animation owner" );
 			const { source, model, primitive } = request;
 			const sampled = request.samples;
-			if (
-				!pipeline || !palettePipeline || unsupported.has( model ) || !sampled.some( s => s !== null ) ||
-				!primitive.joints.length
-			) return false;
+			if ( !pipeline || !palettePipeline ) return decline( request, "pipeline unavailable" );
+			if ( unsupported.has( model ) ) return decline( request, "unsupported model" );
+			if ( !sampled.some( s => s !== null ) ) return decline( request, "no samples" );
+			if ( !primitive.joints.length ) return decline( request, "no joints" );
 			const capacity = streamCapacity( source, output, primitive, sampled );
-			if ( sampled.some( s => s !== null && !validSample( s ) ) ) return false;
+			if ( sampled.some( s => s !== null && !validSample( s ) ) ) return decline( request, "invalid sample" );
 			if ( !model.primitives.includes( primitive ) ) throw Error( "Unknown GPU palette binding" );
 			const fresh = !streams.has( source );
 			if ( fresh && streamBytes + capacity * ROW_WORDS * WORD_BYTES + CONFIGURATION_BYTES > STREAM_BYTES ) {
-				return false;
+				return decline( request, GPU_FULL.inputs );
 			}
 			const clipPlan = eligibleClipPlan( model, sampled );
-			if ( !clipPlan ) return false;
+			if ( !clipPlan ) {
+				return decline( request, unsupported.has( model ) ? "clip plan unavailable" : "layer clip ineligible" );
+			}
 			rebindExtension( source, output, model, primitive );
 			const admitted = admit( model );
-			if ( !admitted ) return false;
+			if ( !admitted ) return decline( request, unsupported.has( model ) ? "rig unsupported" : GPU_FULL.tables );
 			const config = admitted.configurations.get( primitive );
 			if ( !config ) throw Error( "Unknown GPU palette binding" );
 			const row = streams.get( source ) ??
 				openStream( { source, output, admitted, primitive, config, capacity } );
-			if ( !row ) return false;
+			if ( !row ) return decline( request, GPU_FULL.bones );
 			if ( row.model !== admitted || row.primitive !== primitive || row.output !== output ) {
 				throw Error( "GPU animation stream identity changed" );
 			}
-			if ( !holdSamples( row, request ) ) return false;
+			if ( !holdSamples( row, request ) ) return decline( request, GPU_FULL.samples );
 			writeRows( row, request, clipPlan.index );
 			inputs.write( row.input, row.data, row.count * ROW_WORDS * WORD_BYTES );
 			pending.add( row );
@@ -806,7 +827,20 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		================
 		*/
 		skeleton: ( owner: object ): SkeletonTransforms | null => samples.view( owner ),
-		skeletonMoves: () => samples.takeMoved(),
+		/*
+		================
+		park
+		================
+		*/
+		park( source: Float32Array ) {
+			const row = streams.get( source );
+			if ( !row ) return;
+			// A retained draw still owns the output and configuration.
+			// Its old poses must leave both the palette and sample queues.
+			pending.delete( row );
+			clockedStreams.delete( row );
+			releaseHeld( samples, row.held );
+		},
 		/*
 		================
 		cancel

@@ -44,6 +44,13 @@ func TestWorldBoundWaitsForGameReady(t *testing.T) {
 			}
 			return []wire.Frame{{Opcode: 0x3bde, Payload: []byte{2, 77}}}
 		},
+		// What a loading scene missed rides a reentry only.
+		SceneReentryFrames: func(_ string, c *enterworld.Character) []wire.Frame {
+			if c == nil || c.Name != character.Name {
+				return nil
+			}
+			return []wire.Frame{{Opcode: 0x3fe3, Payload: []byte(`{}`)}}
+		},
 	}
 	srv, err := transport.NewServer(transport.Config{CertDir: t.TempDir(), GracePeriod: 100 * time.Millisecond})
 	if err != nil {
@@ -124,6 +131,18 @@ func TestWorldBoundWaitsForGameReady(t *testing.T) {
 	}
 	waitFor(t, "initial scene references", func() bool { return seedCount() == 1 })
 	waitFor(t, "initial scene weather", func() bool { return weatherCount() == 1 })
+	reentryCount := func() int {
+		n := 0
+		for _, f := range conn.frames() {
+			if f.Opcode == 0x3fe3 {
+				n++
+			}
+		}
+		return n
+	}
+	if n := reentryCount(); n != 0 {
+		t.Fatalf("the first entry sent %d reentry frame(s)", n)
+	}
 	if err := session.SendSceneReset([]transport.Frame{{Opcode: enterworld.OpcodeResetClient, Payload: []byte{1, 2}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +157,7 @@ func TestWorldBoundWaitsForGameReady(t *testing.T) {
 		t.Fatalf("reentry republished the commerce seed: %d publishes, want 1", n)
 	}
 	waitFor(t, "reentry scene weather", func() bool { return weatherCount() == 2 })
+	waitFor(t, "reentry frames", func() bool { return reentryCount() == 1 })
 	select {
 	case <-bound:
 		t.Fatal("scene reentry repeated session lifetime hooks")
@@ -161,7 +181,7 @@ func TestWorldBoundWaitsForGameReady(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("duplicate-ready barrier")
 	}
-	if seedCount() != 1 || weatherCount() != 3 {
+	if seedCount() != 1 || weatherCount() != 3 || reentryCount() != 2 {
 		t.Fatal("duplicate readiness replayed scene references or weather")
 	}
 	select {

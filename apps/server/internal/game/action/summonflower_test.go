@@ -16,6 +16,7 @@ package action
 import (
 	"encoding/binary"
 	"math"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -91,7 +92,32 @@ field is the row the caller supplies.
 */
 func summonFlowerFixture(t *testing.T, skill enterworld.SkillRow) (*Runtime, *fakeClock, *enterworld.Character, *enterworld.ItemRef) {
 	t.Helper()
-	rt, clock, c, victim := newCombatTestRuntime(t, 5000)
+	return summonFlowerFixtureTuned(t, skill, nil)
+}
+
+/*
+================
+summonFlowerFixtureTuned
+
+summonFlowerFixture with the victim's reference tuned first (nil: none).
+================
+*/
+func summonFlowerFixtureTuned(t *testing.T, skill enterworld.SkillRow, tune func(*monster.MonsterRef)) (*Runtime, *fakeClock, *enterworld.Character, *enterworld.ItemRef) {
+	t.Helper()
+	return summonFlowerFixtureOf(t, skill, summonFlowerTestKind, tune)
+}
+
+/*
+================
+summonFlowerFixtureOf
+
+summonFlowerFixtureTuned for a named structure kind: the item names it and
+the template carries it.
+================
+*/
+func summonFlowerFixtureOf(t *testing.T, skill enterworld.SkillRow, flowerKind string, tune func(*monster.MonsterRef)) (*Runtime, *fakeClock, *enterworld.Character, *enterworld.ItemRef) {
+	t.Helper()
+	rt, clock, c, victim := newCombatTestRuntimeMonsterTuned(t, 5000, 1, 0, tune)
 	region := int64(summonFlowerTestRegion)
 	c.World.Spawn.RegionID = &region
 	// The live pose comes from the world store, seeded before this fixture
@@ -101,14 +127,14 @@ func summonFlowerFixture(t *testing.T, skill enterworld.SkillRow) (*Runtime, *fa
 		func(world *simulation.WorldState) {
 			world.Spawn = simulation.Spawn{RegionID: summonFlowerTestRegion, X: 960, Y: 20, Z: 458}
 		})
-	ref := summonFlowerItemRef("ITEM_ETC_SUMMON_FLOWER_02", summonFlowerTestKind, summonFlowerTestRef)
+	ref := summonFlowerItemRef("ITEM_ETC_SUMMON_FLOWER_02", flowerKind, summonFlowerTestRef)
 	rt.deps.ItemReferences().(staticItemSource)[ref.Codename] = ref
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
 		Slot: 23, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: 2,
 	})
 	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
 
-	kind := monster.MonsterRef{RefObjID: 2, Codename: summonFlowerTestKind, Name: summonFlowerTestKind,
+	kind := monster.MonsterRef{RefObjID: 2, Codename: flowerKind, Name: flowerKind,
 		TidWord: 0xc6, TypeID4: 8, Level: 1, MaxHP: 100000, WalkSpeed: 0, RunSpeed: 0,
 		DefaultSkillIDs: [10]uint32{skill.ID}}
 	victimRef := victim.Ref
@@ -207,7 +233,7 @@ func summonFlowerVictim(t *testing.T, rt *Runtime) monster.Instance {
 	t.Helper()
 	instances := rt.Monsters.InstancesInRegions(testDivision, []uint16{summonFlowerTestRegion})
 	for _, actor := range instances {
-		if actor.Ref.Codename != summonFlowerTestKind {
+		if !strings.HasPrefix(actor.Ref.Codename, summonFlowerKindPrefix) {
 			return actor
 		}
 	}
@@ -376,13 +402,6 @@ func TestSummonFlowerRefusalsSpendNothing(t *testing.T) {
 				func() simulation.WorldState { return simulation.SeedWorldState(c) },
 				func(world *simulation.WorldState) { world.Spawn.RegionID = thiefTown })
 			summonFlowerRefused(t, rt, c, ref, flowerClickPoint(rt, c, 1, 0))
-		}},
-		{"flower 01", func(t *testing.T, rt *Runtime, c *enterworld.Character, ref *enterworld.ItemRef) {
-			ref.ParamDescriptions[0] = summonFlowerTestTaunt
-			got := rt.HandleItemUse(testDivision, c, summonFlowerBody(23, ref.TypeFlags(), flowerClickPoint(rt, c, 1, 0)))
-			if len(got.Frames) == 0 || got.DiagnosticRefusal == "" {
-				t.Fatalf("flower 01 answered %+v", got)
-			}
 		}},
 		{"missing kind", func(t *testing.T, rt *Runtime, c *enterworld.Character, ref *enterworld.ItemRef) {
 			ref.ParamDescriptions[0] = "STRUCTURE_NOBODY_HAS_THIS"

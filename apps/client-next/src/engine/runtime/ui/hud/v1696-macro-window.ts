@@ -36,7 +36,7 @@ import {
 	MACRO_PERCENT_MIN,
 	MACRO_POTION_ROWS
 } from "./sro-macro-hud";
-import type { MacroPaint, MacroWindowView } from "./sro-macro-window";
+import { type MacroPaint, type MacroWindowView, drawPotionSliders, penOf } from "./sro-macro-window";
 import type { V1696Windows } from "./v1696-windows";
 import { drawV1696HuntPage, drawV1696SkillPage } from "./v1696-macro-pages";
 
@@ -58,6 +58,7 @@ const OPTION_TABS = [
 	{ kind: MACRO_SKILL, key: "6" },
 	{ kind: MACRO_HUNT, key: "7" }
 ] as const;
+const OPTION_HEADING = "10";
 const OPTION_SAVE = "3", OPTION_CANCEL = "4", OPTION_PAGE = "95", OPTION_DESCRIPTION = "11";
 // The potion page: character / pet sub-tabs over two authored contents.
 const POTION_TABS = [ [ "95/14", "character" ], [ "95/15", "pet" ] ] as const;
@@ -230,6 +231,11 @@ section disables its Options button and switch icon and tints them dim.
 ================
 */
 function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, input: V1696MacroInput ): boolean {
+	// Request the option shell and both grids with the launcher. Sequential
+	// requests can move a skill between pointer down and drop.
+	input.windows.layout( "macro_1" );
+	input.windows.layout( "macro_2" );
+	input.windows.layout( "macro_3" );
 	const window = input.windows.window( "macro_start" );
 	if ( !window ) return false;
 	const admission = paint.beginWindow( frame );
@@ -313,7 +319,10 @@ function drawOptions(
 	const pageView = page ? { frame, input, window: page, rect: pageRect } : null;
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
 	shellContent( view );
-	if ( tab === MACRO_POTION ) potionContent( view, draft );
+	if ( tab === MACRO_POTION && input.hud.vigor ) {
+		shell.hide( OPTION_PAGE );
+		drawPotionSliders( penOf( frame, paint, input.copy ), input, placedRect( view, OPTION_PAGE ) );
+	} else if ( tab === MACRO_POTION ) potionContent( view, draft );
 	else shell.hide( OPTION_PAGE );
 	if ( pageView ) {
 		if ( tab === MACRO_SKILL ) drawV1696SkillPage( pageView, draft );
@@ -378,8 +387,18 @@ function shellContent( view: MacroView ) {
 	for ( const key of [ OPTION_SAVE, OPTION_CANCEL ] ) {
 		caption( view, key, view.input.copy( shell.control( key )!.textKey ) );
 	}
+	const hunt = view.input.hud.tab === MACRO_HUNT, skill = view.input.hud.tab === MACRO_SKILL;
+	const heading = hunt ? view.input.copy( "UIIT_PORT_MACRO_HUNT_HEADING" ) : skill ?
+		view.input.copy( "UIIT_PORT_MACRO_SKILL_HEADING" ) :
+		view.input.copy( shell.control( OPTION_HEADING )?.textKey ?? "" );
+	if ( shell.control( OPTION_HEADING ) ) shell.setText( OPTION_HEADING, heading );
+	const help = hunt ?
+		view.input.copy( "UIIT_PORT_MACRO_HUNT_HELP" ) :
+		skill ?
+		view.input.copy( "UIIT_PORT_MACRO_SKILL_HELP" ) :
+		view.input.copy( shell.control( OPTION_DESCRIPTION )!.textKey );
 	const description = view.frame.text.guide(
-		guideTokens( view.input.copy( shell.control( OPTION_DESCRIPTION )!.textKey ) ),
+		guideTokens( help ),
 		placedRect( view, OPTION_DESCRIPTION ),
 		view.frame.full,
 		view.frame.white,
@@ -505,7 +524,7 @@ function potionItem(
 	}
 	view.frame.controls.push( {
 		id: MACRO_ID + "item:" + slot,
-		label: held ? "Clear the potion" : "Drop a potion from the inventory",
+		label: view.input.copy( held ? "UIIT_PORT_MACRO_CLEAR_POTION" : "UIIT_PORT_MACRO_DROP_POTION" ),
 		kind: "button",
 		rect: r,
 		draggable: !!held
@@ -548,7 +567,9 @@ function potionSlider(
 		if ( width <= 0 ) continue;
 		view.frame.controls.push( {
 			id: MACRO_ID + "percent:" + slot + ":" + delta,
-			label: delta < 0 ? "Decrease the percent" : "Increase the percent",
+			label: view.input.copy(
+				delta < 0 ? "UIIT_PORT_MACRO_DECREASE_PERCENT" : "UIIT_PORT_MACRO_INCREASE_PERCENT"
+			),
 			kind: "button",
 			rect: [ delta < 0 ? r[0] : thumbX + THUMB_SIZE, r[1], width, r[3] ]
 		} );

@@ -39,10 +39,16 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// bootLogTables are the append-only tables no boot step loads. The gate
-// before serving leaves them to the verifier's full check.
+// These tables record history. Boot reads no balance or item from them.
+// Check their schemas at open and their pages in the full verifier. Keep
+// exact item transfers (guild return evidence), receipts, grant limits,
+// and every unknown table under the synchronous state check.
 var bootLogTables = map[string]bool{
-	"economy_ledger": true,
+	"economy_ledger":                 true,
+	"economy_ledger_hours":           true,
+	"economy_ledger_char_hours":      true,
+	"economy_ledger_char_item_hours": true,
+	"item_ledger_char_hours":         true,
 }
 
 // bootSchemaTable is the schema table's name; checking it also checks the
@@ -117,12 +123,14 @@ bootVerifier
 
 The goroutine that finishes what the gate left: the full integrity
 check and the spare copy. One per opened database; Close interrupts it
-and waits.
+and waits. spareFrom is when the finished spare copy began reading, zero
+without one; read it only after stopped has closed.
 ================
 */
 type bootVerifier struct {
-	cancel  context.CancelFunc
-	stopped chan struct{}
+	cancel    context.CancelFunc
+	stopped   chan struct{}
+	spareFrom time.Time
 }
 
 /*
@@ -138,7 +146,7 @@ func (s *Store) startBootVerifier() {
 	ctx, cancel := context.WithCancel(context.Background())
 	verifier := &bootVerifier{cancel: cancel, stopped: make(chan struct{})}
 	s.verifier = verifier
-	dbPath, bakPath := s.dbPath, s.dbBakPath
+	dbPath, bakPath, checkpoints := s.dbPath, s.dbBakPath, s.checkpoints
 	go func() {
 		defer close(verifier.stopped)
 		db, err := connectDB(dbPath)
@@ -151,7 +159,10 @@ func (s *Store) startBootVerifier() {
 		// The whole-file probe holds one read snapshot for its length:
 		// the writer is never blocked, and the WAL cannot start over
 		// until it ends, which the checkpointer's ceiling absorbs.
-		if err := quickCheck(ctx, db); err != nil {
+		checking := checkpoints.noteOwnRead("the boot check")
+		err = quickCheck(ctx, db)
+		checking()
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
@@ -161,14 +172,21 @@ func (s *Store) startBootVerifier() {
 			return
 		}
 		checked := time.Since(started)
-		if err := refreshSpare(ctx, db, bakPath); err != nil {
+		checkpoints.betweenBootReads(ctx)
+		copyStarted := time.Now()
+		copying := checkpoints.noteOwnRead("the boot's spare copy")
+		err = refreshSpare(ctx, db, bakPath)
+		copying()
+		if err != nil {
 			if ctx.Err() == nil {
 				log.Warnf("store: refreshing %s failed: %v", DBBakFileName, err)
 			}
 			return
 		}
-		log.Infof("store: full integrity check ok in %s; %s refreshed in %s (after boot, off the serving path)",
-			checked.Round(time.Millisecond), DBBakFileName, (time.Since(started) - checked).Round(time.Millisecond))
+		verifier.spareFrom = copyStarted
+		log.Infof("store: full integrity check ok in %s; checkpoint gap %s; %s refreshed in %s (after boot, off the serving path)",
+			checked.Round(time.Millisecond), (copyStarted.Sub(started) - checked).Round(time.Millisecond),
+			DBBakFileName, time.Since(copyStarted).Round(time.Millisecond))
 	}()
 }
 

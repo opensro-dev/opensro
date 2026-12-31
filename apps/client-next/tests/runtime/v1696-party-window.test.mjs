@@ -273,3 +273,90 @@ test("later party window uses its own draggable placement", () => {
 		f.dispose();
 	}
 });
+
+test("classic Appoint follows the current target until confirmation opens", t => {
+	/** @type {any[]} */
+	const sent = [];
+	const f = uiFixture( action => {
+		if ( action.kind === "gameplay" ) sent.push( action.command );
+	} );
+	t.after( () => f.dispose() );
+	const game = /** @type {any} */ (f.state.gameplay);
+	game.v1696Social = true;
+	game.social = {
+		localName: "Player",
+		self: 11,
+		leader: 11,
+		options: 3,
+		members: [ SELF, PEER, { ...PEER, id: 33, name: "Other" } ],
+		guild: null,
+		invitation: null,
+		error: null
+	};
+	game.target = 22;
+	for ( let i = 0; i < 60; i++ ) f.ui.step( f.state, 1000 + i * 50 );
+	f.ui.event( { kind: "activate", id: "open-window:Party" } );
+	for ( let i = 0; i < 80; i++ ) f.ui.step( f.state, 5000 + i * 50 );
+	game.target = 33;
+	f.ui.step( f.state, 9500 );
+	f.ui.event( { kind: "activate", id: "party-appoint" } );
+	game.target = 22;
+	f.ui.step( f.state, 9600 );
+	f.ui.event( { kind: "activate", id: "social-confirm-yes" } );
+	assert.deepEqual( sent, [ { kind: "party-appoint", id: 33 } ] );
+});
+
+test("the leader selects a name, confirms once and loses the control on handover", () => {
+	/** @type {any[]} */
+	const sent = [];
+	const f = uiFixture( action => {
+		if ( action.kind === "gameplay" ) sent.push( action.command );
+	} );
+	try {
+		const game = /** @type {any} */ (f.state.gameplay);
+		game.v1696Social = true;
+		game.social = {
+			localName: "Player",
+			self: 11,
+			leader: 11,
+			options: 3,
+			members: [ SELF, PEER ],
+			guild: null,
+			invitation: null,
+			error: null
+		};
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: true } }) );
+		let now = 1000;
+		/** @type {ReturnType<typeof f.ui.step>} */
+		let last;
+		const step = () => last = f.ui.step( f.state, now += 50 ) ?? last;
+		/** @param {string} id */
+		const click = id => f.ui.event( { kind: "activate", id } );
+		for ( let i = 0; i < 60; i++ ) step();
+		click( "open-window:Party" );
+		for ( let i = 0; i < 80; i++ ) step();
+		/** @param {string} id */
+		const control = id => step()?.controls.find( c => c.id === id );
+		assert.ok( control( "party-appoint" )?.disabled );
+		assert.ok( control( "party-member-select:22" ) );
+		click( "party-member-select:22" );
+		assert.equal( control( "party-appoint" )?.disabled, false );
+		click( "party-appoint" );
+		assert.ok( control( "social-confirm-no" ) );
+		click( "social-confirm-no" );
+		assert.equal( sent.length, 0 );
+		click( "party-appoint" );
+		assert.ok( control( "social-confirm-yes" ) );
+		click( "social-confirm-yes" );
+		click( "social-confirm-yes" );
+		assert.deepEqual( sent, [ { kind: "party-appoint", id: 22 } ] );
+		click( "party-appoint" );
+		game.social = { ...game.social, members: [ SELF ] };
+		click( "social-confirm-yes" );
+		assert.equal( sent.length, 1 );
+		game.social = { ...game.social, members: [ SELF, PEER ], leader: 22 };
+		assert.ok( !control( "party-appoint" ) );
+	} finally {
+		f.dispose();
+	}
+});

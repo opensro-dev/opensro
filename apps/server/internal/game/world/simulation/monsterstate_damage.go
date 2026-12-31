@@ -78,8 +78,8 @@ func (s *MonsterState) combatCandidatesInPopulation(divisionID string, lease ins
 	if !nearest {
 		maxLimit += state.instances.maxRadiusBound() * float64(monster.GradeScale(4))
 	}
-	// Query only the outdoor sector window that can intersect maxLimit;
-	// dungeons walk the dungeon buckets, unbounded queries the full table.
+	// Visit the cells intersecting maxLimit on the center's plane. Long
+	// reaches fall back to sectors, dungeon buckets or the full table.
 	for gid, pose := range state.movers.livePosesWithinOutdoorReach(center, maxLimit, nowMs, nil) {
 		// Region arithmetic masks the dungeon bit. Do not let matching low
 		// bits alias indoor and outdoor coordinates into a valid area target.
@@ -114,7 +114,8 @@ func (s *MonsterState) combatCandidatesInPopulation(divisionID string, lease ins
 			// stays the direct-attack refusal and is still a candidate here,
 			// as it always was.
 			// Job war (jobwar_actor.go): the Behemoth is no victim unless the caller admits it.
-			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery || (instance.Ref.EventActor && !jobWar) {
+			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery || (instance.Ref.EventActor && !jobWar) ||
+				s.enragedUntouchableLocked(gid) {
 				continue
 			}
 			if !nearest && distance > reach+instance.BodyRadius() {
@@ -260,6 +261,9 @@ type MonsterDamageResult struct {
 	Population instance.Lease
 	// Contributions is a detached snapshot delivered only at the fatal transition.
 	Contributions []MonsterContribution
+	// EnragedLedger is an Enraged unique's hit-time damage by entry
+	// (enraged_ledger.go), delivered with Contributions; nil otherwise.
+	EnragedLedger []EnragedTally
 	Instance      monster.Instance
 	BeforeHP      uint32
 	CurrentHP     uint32

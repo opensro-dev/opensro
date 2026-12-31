@@ -216,7 +216,8 @@ playerCastBlocked is the native pre-engage abnormal gate (0x3009): freeze,
 sleep and stun (mask 4041) forbid every command. The stone curse refuses
 with the same 0x3009 through the manager's standing stone record; the
 port carries the curse as slot 12, so petrify tests here beside the mask
-bits. The 'nmf' waiver and the MOB_RM_SEALSTONE exemption name no v1.150 player skill.
+bits. The MOB_RM_SEALSTONE exemption names no v1.150 player skill; the
+'nmf' waiver is the curing socket stone's alone (castStanceBlocked).
 ==================
 */
 func (rt *Runtime) playerCastBlocked(division, name string) bool {
@@ -569,7 +570,7 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 		damage = ravenRefugeDamage(o.refuge, remaining, int64(o.MaxHP()), damage)
 	}
 	debit := int64(vitals.HitDebit(uint32(remaining), damage))
-	if o.rt.sookPowerActive(o.division, o.c, sookInvincible, o.now) {
+	if o.rt.preventsLethalDamage(o.division, o.c, o.now) {
 		debit = min(debit, max(int64(0), remaining-1))
 		damage = uint32(debit)
 	}
@@ -583,6 +584,10 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 	o.hpChanged = true
 	// The native hit path publishes the authored hit independently of the saturated debit.
 	o.hits = append(o.hits, abnormalHit{source: source, credited: credited, damage: damage, reason: reason})
+	if credited {
+		// Before the death below, which ends the life this damage belongs to.
+		o.rt.noteSiegeDamage(o.division, o.c, o.sources[source].killer.player, int64(damage))
+	}
 	if remaining == 0 {
 		o.fatal = true
 		killer := o.sources[source].killer
@@ -596,7 +601,8 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 			}
 		}
 		o.warCombat = o.rt.prepareGuildWarCombat(o.division, o.c, killer)
-		o.deathKill = playerKill{kind: o.rt.deathKind(o.division, o.c, killer), victimLevel: rewardLevel(o.c)}
+		o.deathKill = playerKill{kind: o.rt.deathKind(o.division, o.c, killer), victimLevel: rewardLevel(o.c),
+			victimJob: enterworld.DressedJob(o.c)}
 		if o.deathKiller != nil {
 			// The native hit path calls the striker before the victim's death relief.
 			o.deathKill = o.sources[source].kill.withVictim(o.deathKiller, o.c)

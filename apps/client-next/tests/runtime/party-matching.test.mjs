@@ -27,7 +27,9 @@ const {
 	partyMatchRequest,
 	partyMatchPacket,
 	partyMatchCardRequest,
+	partyMatchOvertaken,
 	partyMatchCardPacket,
+	partySearchState,
 	partyMatchRows,
 	partyMatchButtons,
 	partyAutoCandidates,
@@ -179,6 +181,22 @@ test("owner join request shares the roster decoder and replies with exact correl
 		() => partyMatchRequest( state, { kind: "party-match-answer", a: 124, b: 42, answer: 1 } ),
 		/Stale/
 	);
+});
+test("party search includes the shard's last ten levels on entry and after clearing the range", () => {
+	const rows = [ { ...reg, id: 1, name: "Peer", members: 1, race: 0, min: 91, max: 100 } ];
+	assert.equal( partyMatchRows( rows, partySearchState().filter() ).length, 0 );
+	for ( const cap of [ 100, 110 ] ) {
+		const search = partySearchState( cap );
+		assert.equal( search.draft.max, String( cap ) );
+		assert.equal( partyMatchRows( rows, search.filter() ).length, 1 );
+		search.draft.max = "90";
+		search.commit();
+		assert.equal( partyMatchRows( rows, search.filter() ).length, 0 );
+		search.draft.max = "";
+		search.commit();
+		assert.equal( search.filter().max, cap );
+		assert.equal( partyMatchRows( rows, search.filter() ).length, 1 );
+	}
 });
 test("native local search uses exact names, overlapping ranges; auto-match limits ten in displayed order", () => {
 	const rows = Array.from(
@@ -687,30 +705,28 @@ One masked member record (mask 0x3F: id, name and model, level, status,
 position, masteries), the shape the server's EncodeMaskedMemberRow writes.
 ================
 */
-function memberRecord( id, name, level, primary, secondary ) {
+function memberRecord( name, level, primary, secondary ) {
 	const u32 = n => [ n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24 ];
+	// MatchListingMembers sends no identity, vitals, position or war data.
 	return [
 		0x3f,
-		...u32( id ),
+		...u32( 0 ),
 		Buffer.byteLength( name ),
 		0,
 		...Buffer.from( name ),
 		...u32( 1907 ),
 		level,
-		0xab,
-		1,
-		1,
-		10,
-		0,
-		0,
-		0,
-		20,
-		0,
-		...u32( 0 ),
+		...new Uint8Array( 13 ),
 		...u32( primary ),
 		...u32( secondary )
 	];
 }
+
+test("a redacted listing row cannot enter a private party roster", async () => {
+	const { readPartyMember } = await import( "../../src/engine/foundation/gameplay/party-member.ts" );
+	const row = Uint8Array.from( memberRecord( "Alias", 93, 259, 273 ) );
+	assert.throws( () => readPartyMember( row ), /Missing party member identity/ );
+});
 
 test("the member card asks on the port-only opcode and fills from the reply (SRO_V1696_SOCIAL)", () => {
 	const listed = {
@@ -732,6 +748,8 @@ test("the member card asks on the port-only opcode and fills from the reply (SRO
 		() => partyMatchCardRequest( listed, { kind: "party-match-card", id: 8 } ),
 		/Missing party listing/
 	);
+	assert.equal( partyMatchOvertaken( listed, { kind: "party-match-card", id: 8 } ), true );
+	assert.equal( partyMatchOvertaken( listed, { kind: "party-match-card", id: 7 } ), false );
 	const asked = partyMatchCardRequest( listed, { kind: "party-match-card", id: 7 } );
 	assert.deepEqual( asked.frame, { opcode: 0x7fd7, payload: Uint8Array.from( [ 7, 0, 0, 0 ] ) } );
 	assert.deepEqual( asked.state.card, { listing: 7, members: null } );
@@ -740,14 +758,21 @@ test("the member card asks on the port-only opcode and fills from the reply (SRO
 	const reply = Uint8Array.from( [
 		1,
 		2,
-		...memberRecord( 11, "Owner", 60, 257, 258 ),
-		...memberRecord( 12, "Mate", 20, 0, 0 )
+		...memberRecord( "Owner", 60, 257, 258 ),
+		...memberRecord( "Mate", 20, 0, 0 )
 	] );
+	// A public listing must never carry an identifiable roster row.
+	const privateRow = reply.slice();
+	privateRow[3] = 11;
+	assert.throws(
+		() => partyMatchCardPacket( asked.state, { opcode: 0x3fd7, payload: privateRow } ),
+		/Invalid public/
+	);
 	const filled = partyMatchCardPacket( asked.state, { opcode: 0x3fd7, payload: reply } );
 	assert.equal( filled.card.listing, 7 );
 	assert.deepEqual( filled.card.members.map( m => [ m.id, m.name, m.level, m.primaryMastery, m.secondaryMastery ] ), [
-		[ 11, "Owner", 60, 257, 258 ],
-		[ 12, "Mate", 20, 0, 0 ]
+		[ 0, "Owner", 60, 257, 258 ],
+		[ 0, "Mate", 20, 0, 0 ]
 	] );
 	// A late duplicate leaves the shown card alone; a refusal closes it.
 	assert.equal( partyMatchCardPacket( filled, { opcode: 0x3fd7, payload: reply } ), filled );
@@ -759,7 +784,12 @@ test("the member card asks on the port-only opcode and fills from the reply (SRO
 	assert.equal( partyMatchCardPacket( listed, { opcode: 0x3fd7, payload: reply } ), listed );
 	assert.equal( partyMatchCardRequest( filled, { kind: "party-match-card-close" } ).state.card, null );
 	assert.equal( partyMatchCardPacket( listed, { opcode: 0xb588, payload: reply } ), null );
-	for ( const bad of [ [], [ 1 ], [ 1, 9 ], [ 1, 1 ], [ 2, 2 ], [ 3, 0, 0 ], [ ...reply, 0 ] ] ) {
+	for (
+		const bad of [ [], [ 1 ], [ 1, 9 ], [ 1, 1 ], [ 1, 1, 0 ], [ ...reply.slice( 0, -1 ) ], [ 2, 2 ], [ 3, 0, 0 ], [
+			...reply,
+			0
+		] ]
+	) {
 		assert.throws( () => partyMatchCardPacket( asked.state, { opcode: 0x3fd7, payload: Uint8Array.from( bad ) } ) );
 	}
 });
@@ -778,8 +808,8 @@ test("a reply to an older right-click never fills a newer card (SRO_V1696_SOCIAL
 		title: "Row"
 	});
 	const listed = { ...emptyPartyMatching(), rows: [ row( 7, "First" ), row( 9, "Second" ) ] };
-	const first = Uint8Array.from( [ 1, 1, ...memberRecord( 11, "First", 60, 0, 0 ) ] );
-	const second = Uint8Array.from( [ 1, 1, ...memberRecord( 21, "Second", 40, 0, 0 ) ] );
+	const first = Uint8Array.from( [ 1, 1, ...memberRecord( "First", 60, 0, 0 ) ] );
+	const second = Uint8Array.from( [ 1, 1, ...memberRecord( "Second", 40, 0, 0 ) ] );
 	// Right-click 7, then 9 before 7's reply: 7's reply only answers 7.
 	const asked = partyMatchCardRequest(
 		partyMatchCardRequest( listed, { kind: "party-match-card", id: 7 } ).state,

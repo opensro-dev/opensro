@@ -98,3 +98,26 @@ func TestHalloweenBoxHoldersPicksEveryHolderOnlyAfterTheWindow(t *testing.T) {
 		t.Fatal("the bag still holds a box")
 	}
 }
+
+/*
+================
+TestBootSweepFollowsSharedBoxWindow
+================
+*/
+func TestBootSweepFollowsSharedBoxWindow(t *testing.T) {
+	t.Setenv(progression.EnvChristmasEvent, "on")
+	t.Setenv(progression.EnvChristmasEventMode, string(progression.ChristmasModeFull))
+	t.Setenv(progression.EnvChristmasEventWindow, "1970-01-03T00:00:00Z/1970-01-05T00:00:00Z")
+	rt, clock := halloweenRuntime(t, testCharacter(), halloweenTestWindow)
+	rt.SoOkChristmas = progression.SoOkChristmasFromEnv()
+	holders, _ := sweepHolders()
+	clock.now = time.Date(1970, 1, 3, 0, 0, 0, 0, time.UTC)
+	if got := rt.HalloweenBoxHolders(holders); len(got) != 0 || rt.RemoveExpiredHalloweenBoxes(holders[0]) {
+		t.Fatal("attempted to retire active Christmas rewards at Halloween close")
+	}
+	rt.Halloween = progression.HalloweenEvent{}
+	clock.now = clock.now.Add(48 * time.Hour)
+	if got := rt.HalloweenBoxHolders(holders); len(got) != len(holders) {
+		t.Fatal("Christmas alone did not retire the shared boxes")
+	}
+}

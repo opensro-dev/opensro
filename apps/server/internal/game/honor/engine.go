@@ -53,6 +53,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // Ledger sources the engine writes itself.
@@ -105,6 +106,9 @@ type Store interface {
 	// (the unique-kill cap, #5860), so the count survives restarts in
 	// the ledger instead of in a character field.
 	HonorSourceWindow(division, source string, charID, fromMs, toMs int64) (int64, error)
+	// HonorAccountSourceWindow is the same sum over an account's
+	// characters: the shop's per-account caps read it (spend.go).
+	HonorAccountSourceWindow(division, source, accountID string, fromMs, toMs int64) (int64, error)
 	// HonorEarnedBySource sums one character's credits over [fromMs,
 	// toMs) by source: the daily caps read it (earncaps.go).
 	HonorEarnedBySource(division string, charID, fromMs, toMs int64) (map[string]int64, error)
@@ -190,8 +194,9 @@ Engine
 ================
 */
 type Engine struct {
-	deps   Deps
-	config Config
+	Observe func(source, outcome string, n int64)
+	deps    Deps
+	config  Config
 
 	mu       sync.Mutex
 	schedule domain.HonorSchedule
@@ -294,6 +299,38 @@ before an award of the new week resets it.
 ================
 */
 func (e *Engine) Award(a Award) (AwardResult, error) {
+	result, err := e.award(a)
+	e.observeAward(a, result, err)
+	return result, err
+}
+
+// observeAward records the same outcomes for direct and in-door credits.
+func (e *Engine) observeAward(a Award, result AwardResult, err error) {
+	if e.Observe != nil {
+		outcome := "granted"
+		switch {
+		case err != nil:
+			outcome = "error"
+		case result.Duplicate:
+			outcome = "duplicate"
+		case result.Capped && result.Granted == 0:
+			outcome = "capped"
+		case result.Capped:
+			outcome = "partial"
+		}
+		e.Observe(a.Source, outcome, 1)
+		if result.Capped {
+			e.Observe(a.Source, "points-clipped", a.Points-result.Granted)
+		}
+	}
+}
+
+/*
+================
+award
+================
+*/
+func (e *Engine) award(a Award) (AwardResult, error) {
 	a.Source = strings.ToLower(strings.TrimSpace(a.Source))
 	a.Ref = strings.TrimSpace(a.Ref)
 	if a.Source == "" || a.Ref == "" || a.Points <= 0 || a.CharacterID <= 0 {
@@ -312,15 +349,16 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 	}
 	nowMs := now.UnixMilli()
 	a.Unranked = a.Unranked || UnrankedSource(a.Source)
-	earnable, err := e.earnableLocked(a, nowMs)
+	room, err := e.earnableLocked(a, nowMs)
 	if err != nil {
 		return AwardResult{}, err
 	}
-	if earnable <= 0 {
+	if room.points <= 0 {
+		e.tellLocked(a.CharacterID, room.notice())
 		return AwardResult{Capped: true}, nil
 	}
-	capped := earnable < a.Points
-	a.Points = earnable
+	capped := room.points < a.Points
+	a.Points = room.points
 	weekMs := e.config.WeekStart(now)
 	var result AwardResult
 	_, committed := e.deps.Store.UpdateHonor(e.deps.Division, a.CharacterID, awardDoorLabel,
@@ -353,22 +391,50 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 	}
 	e.seen[key] = nowMs
 	e.dropRankingCache()
-	if c := e.deps.Character(a.CharacterID); c != nil && e.deps.Notify != nil {
-		e.deps.Notify(c, fmt.Sprintf(awardNotice, result.Granted, result.Weekly, result.Balance))
+	message := fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance)
+	if label := participation(a.Source); label != "" {
+		message = fmt.Sprintf("You earned %d %s. %s | Balance %d.", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
 	}
+	e.tellLocked(a.CharacterID, wire.FittingNotice(message+room.earnedSuffix(result.Granted, capped), message))
 	return result, nil
+}
+
+/*
+================
+tellLocked
+
+One line about an award to its own character, when it is in the world.
+================
+*/
+func (e *Engine) tellLocked(charID int64, message string) {
+	if e.deps.Notify == nil {
+		return
+	}
+	if c := e.deps.Character(charID); c != nil {
+		e.deps.Notify(c, message)
+	}
 }
 
 // The notices an award and a purchase leave (port-only: the native
 // client never shows an honor balance outside the Academy window). They
-// reach the one character concerned as a private line from NoticeSender
-// (wire.PrivateLineFrame), never as a shard notice.
+// reach the one character concerned as a status line in the message log
+// (wire.StatusNotificationFrame), never chat or a shard notice.
 const (
-	NoticeSender = "Honor"
-
-	awardNotice = "You earned %d Honor Points. This week: %d, balance: %d."
-	spendNotice = "You spent %d Honor Points. Balance: %d."
+	awardNotice = "You earned %d %s. This week: %d, balance: %d."
+	spendNotice = "You spent %d %s. Balance: %d."
 )
+
+/*
+================
+pointUnit
+================
+*/
+func pointUnit(amount uint64) string {
+	if amount == 1 {
+		return "Activity Honor Point"
+	}
+	return "Activity Honor Points"
+}
 
 /*
 ================
@@ -450,6 +516,38 @@ func (e *Engine) Weekly(c *domain.Character) int64 {
 		return 0
 	}
 	return weeklyIn(e.deps.Store.HonorBalanceOf(e.deps.Division, c.ID), e.config.WeekStart(e.deps.Now()))
+}
+
+// Today is a character's honor day: what counts toward the overall daily
+// limit so far, the limit (one of 0 pays nothing) while Limited, and the
+// time until the next day.
+type Today struct {
+	Earned  int64
+	Limit   int64
+	Limited bool
+	ResetIn time.Duration
+}
+
+/*
+================
+Today
+
+The honor day of c, as the overall limit counts it. False when the ledger
+cannot be read.
+================
+*/
+func (e *Engine) Today(c *domain.Character) (Today, bool) {
+	if c == nil {
+		return Today{}, false
+	}
+	nowMs := e.deps.Now().UnixMilli()
+	fromMs, toMs := EarnDayWindow(nowMs)
+	earned, err := e.deps.Store.HonorEarnedBySource(e.deps.Division, c.ID, fromMs, toMs)
+	if err != nil {
+		return Today{}, false
+	}
+	limit, limited := e.config.CapFor(CapTotal)
+	return Today{Earned: totalEarned(earned), Limit: limit, Limited: limited, ResetIn: time.Duration(toMs-nowMs) * time.Millisecond}, true
 }
 
 //============================================================================

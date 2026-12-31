@@ -19,6 +19,7 @@ const { createCombat } = await import(
 );
 const { advanceRandomIdle } = await import( "../../src/engine/foundation/animation/random-idle.ts" );
 const { displacementSegment } = await import( "../../src/engine/foundation/gameplay/cast-displacement.ts" );
+const { skillCooldown } = await import( "../../src/engine/foundation/gameplay/skill-cooldowns.ts" );
 const { createMovement } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/movement/movement.ts"
 );
@@ -324,6 +325,32 @@ test("only accepted local casts start cooldowns; duplicates, refusals and cast r
 	c.cooldownReferences( 1, [ { id: 7, cooldownMs: 5000 } ] );
 	c.receive( 0xb245, other, 6000 );
 	assert.deepEqual( c.state().skillCooldowns, [] );
+});
+test("a chain's later stage leaves the pressed skill's cooldown running", () => {
+	// The spear and bow chains author the same reuse on their later stages.
+	// The stage carries the family but not the shared cool-time group.
+	const ROOT = 7, STAGE = 8, FAMILY = 70;
+	for ( const cooldownGroup of [ 0, 3 ] ) {
+		const c = createCombat(), pressed = { id: ROOT, group: FAMILY, cooldownGroup };
+		c.references( [
+			{ id: ROOT, status: false, effectRider: false },
+			{ id: STAGE, linkedSkillId: ROOT, status: false, effectRider: false }
+		] );
+		c.cooldownReferences( 1, [
+			{ ...pressed, cooldownMs: 8000 },
+			{ id: STAGE, group: FAMILY, cooldownMs: 8000 }
+		] );
+		const cast = header().u8( 1 ).u8( 1 ).u8( 1 ).u32( 2 ).u8( 0 ).u32( 10 << 8 ).u32( 0 ).bytes();
+		const stage = cast.slice(), view = new DataView( stage.buffer );
+		view.setUint32( 2, STAGE, true );
+		view.setUint32( 10, 10, true );
+		c.receive( 0xb245, cast, 100 );
+		const running = c.state().skillCooldowns;
+		assert.equal( running[0]?.startedAtMs, 100 );
+		c.receive( 0xb245, stage, 900 );
+		assert.deepEqual( c.state().skillCooldowns, running, "group " + cooldownGroup );
+		assert.equal( skillCooldown( c.state().skillCooldowns, pressed, 1100 )?.remainingMs, 7000 );
+	}
 });
 test("a world transfer keeps the skill cooldowns; ending the session drops them", () => {
 	// CSkillCoolTimeManager lives on CGInterface, which the 0x366A reset

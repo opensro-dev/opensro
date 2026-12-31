@@ -343,6 +343,7 @@ func (rt *Runtime) finishFortressWar(division string, nowMs int64) []simulation.
 		}
 		out = append(out, rt.settleFortressWar(division, definition, fortressID, nowMs)...)
 	}
+	rt.siegeQuests.reset(division)
 	return out
 }
 

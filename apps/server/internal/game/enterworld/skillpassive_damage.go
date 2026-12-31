@@ -11,6 +11,10 @@ snapshot. Admission validates the whole passive program before enabling it.
 
 package enterworld
 
+import "opensro.online/server/internal/game/abnormal"
+
+const tagBerserkGain = 0x68776972 // hwir
+
 /*
 ================
 SkillParameter
@@ -226,9 +230,10 @@ may accompany its parameter values.
 ================
 */
 type SkillPassiveParameters struct {
-	Pinned bool
-	Mask   SkillParameterMask
-	Values SkillParameterValues
+	Pinned             bool
+	BerserkGainPercent uint32
+	Mask               SkillParameterMask
+	Values             SkillParameterValues
 	// Reat is reat {mask, value} (+0x2FC): the server adds value to the
 	// keeper's flat status reduction 0x91+i for each mask bit i (0..5).
 	Reat SkillPassiveReat
@@ -258,7 +263,30 @@ type SkillPassiveParameters struct {
 	IncomingReduction bool
 	// DamageReturn is dmgr (+0x204, the Warrior's two-hand return passive).
 	DamageReturn SkillDamageReturn
+	// GoldDropPercent is gdr and CriticalPercent is word 1 of cr, both only
+	// on a socket stone's skill (#3911). v1.150 authors no passive gdr and
+	// leaves word 1 of every cr zero; a cr with a flat word is
+	// SkillPassiveCritical's.
+	GoldDropPercent, CriticalPercent uint32
+	// SkillExpPercent is spi and BerserkSeconds hwit, the stones' own tags.
+	// Inferred: hwit's unit, from the Energy of Life scroll's extra time.
+	SkillExpPercent, BerserkSeconds uint32
+	// BlockReturn is bldr and FreeSpellPercent msr's chance (#3911).
+	BlockReturn      SkillDamageReturn
+	FreeSpellPercent uint32
+	// StruckStatus is abnb on a socket stone (#3911): the row's own status
+	// blocks are rolled on whoever hurts the wearer.
+	StruckStatus SkillStruckStatus
 }
+
+/*
+================
+SkillStruckStatus
+
+Range is abnb's word. Level is the stone's, which orders two of them.
+================
+*/
+type SkillStruckStatus struct{ Range, Level uint32 }
 
 /*
 ================
@@ -316,9 +344,16 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 	if err != nil {
 		return out
 	}
-	count := 0
+	count, statuses := 0, 0
 	for i := 0; i < program.Len(); i++ {
 		op := program.Instruction(i)
+		if index, found := abnormal.SourceIndex(op.Tag); found {
+			if !validAbnormalBlock(fields, int(op.Column), abnormal.Sources[index]) {
+				return SkillPassiveParameters{}
+			}
+			statuses++
+			continue
+		}
 		switch op.Tag {
 		case 0x73657476: // setv
 			if count == 5 || op.Arguments[2] != 0 {
@@ -388,14 +423,55 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 				return SkillPassiveParameters{}
 			}
 			out.DamageReturn = rule
+		case itemEffectGold:
+			if op.Count != 1 || out.GoldDropPercent != 0 || op.Arguments[0] == 0 {
+				return SkillPassiveParameters{}
+			}
+			out.GoldDropPercent = op.Arguments[0]
+		case skillCriticalTag:
+			if op.Count != 2 || out.CriticalPercent != 0 || op.Arguments[0] != 0 || op.Arguments[1] == 0 {
+				return SkillPassiveParameters{}
+			}
+			out.CriticalPercent = op.Arguments[1]
+		case tagSkillExpRate:
+			out.SkillExpPercent = op.Arguments[0]
+		case tagBerserkGain:
+			if op.Count != 1 || out.BerserkGainPercent != 0 || op.Arguments[0] == 0 {
+				return SkillPassiveParameters{}
+			}
+			out.BerserkGainPercent = op.Arguments[0]
+		case tagBerserkLonger:
+			out.BerserkSeconds = op.Arguments[0]
+		case tagBlockReturn:
+			rule, ok := parseBlockReturn(op)
+			if !ok {
+				return SkillPassiveParameters{}
+			}
+			out.BlockReturn = rule
+		case tagFreeSpell:
+			if op.Arguments[1] != freeSpellWhole {
+				return SkillPassiveParameters{}
+			}
+			out.FreeSpellPercent = op.Arguments[0]
+		case tagTimedLinkedScream:
+			rule, ok := parseStruckStatus(fields, op)
+			if !ok || out.StruckStatus.Range != 0 {
+				return SkillPassiveParameters{}
+			}
+			out.StruckStatus = rule
 		case 0x72657169, 0x7265716e: // reqi/reqn: row.Reqi
 		default:
 			return SkillPassiveParameters{}
 		}
 	}
-	out.Pinned = count > 0 || out.Reat.Mask != 0 || out.Real.Mask != 0 || out.Br.Mask != 0 ||
+	if (statuses != 0) != (out.StruckStatus.Range != 0) {
+		return SkillPassiveParameters{}
+	}
+	out.Pinned = count > 0 || out.BerserkGainPercent != 0 || out.Reat.Mask != 0 || out.Real.Mask != 0 || out.Br.Mask != 0 ||
 		out.HitRate.Present || out.Evasion.Present || out.MaxHP.Present || out.MaxMP.Present || out.Dru != [2]uint32{} ||
-		out.CriticalEvasion != 0 || out.IncomingReduction || out.DamageReturn.Present
+		out.CriticalEvasion != 0 || out.IncomingReduction || out.DamageReturn.Present ||
+		out.GoldDropPercent != 0 || out.CriticalPercent != 0 || out.SkillExpPercent != 0 || out.BerserkSeconds != 0 ||
+		out.BlockReturn.Present || out.FreeSpellPercent != 0 || out.StruckStatus.Range != 0
 	return out
 }
 

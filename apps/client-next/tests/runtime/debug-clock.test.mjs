@@ -34,7 +34,7 @@ const {
 	debugClockStep,
 	DEBUG_CLOCK_STEP_MINUTES
 } = await load( "foundation/gameplay/debug-clock.ts" );
-const { debugWeather, entryEnvironment, environmentPacket, releaseDebugWeather } = await load(
+const { debugWeather, entryEnvironment, environmentPacket, releaseDebugWeather, transferEnvironment } = await load(
 	"foundation/gameplay/event-environment.ts"
 );
 
@@ -211,6 +211,32 @@ test("the console hold stands over the event slot until /clear", () => {
 	assert.deepEqual( state.effective, { mode: 2, amount: 200 }, "the event end displaced the held weather" );
 	state = debugWeather( state, 1, 255 );
 	assert.deepEqual( state.effective, { mode: 1, amount: 255 } );
+});
+
+// Port-only: event group 2007 right before a 0x3BDE marks a GM's /WEATHER.
+test("a GM's marked weather is drawn over the event snow until an unmarked one", () => {
+	const mark = Uint8Array.of( 0xd7, 7, 0, 0, 1 ), snowOff = Uint8Array.of( 1, 0, 0, 0, 0 );
+	const snow = { mode: 3, amount: 20 }, rain = { mode: 2, amount: 200 };
+	const entered = entryEnvironment( { character: { enterEventGroupIds: [ 1 ] } } ).state;
+	const packet = ( state, opcode, payload ) => environmentPacket( state, opcode, payload );
+	const marked = packet( entered, 0x3347, mark );
+	assert.equal( marked.notice, undefined, "the mark is no event" );
+	assert.equal( marked.state.groups, entered.groups, "the mark joined the event groups" );
+	assert.deepEqual( marked.state.effective, snow );
+	const raining = packet( marked.state, 0x3bde, Uint8Array.of( 2, 200 ) ).state;
+	assert.deepEqual( raining.effective, rain );
+	assert.deepEqual(
+		packet( raining, 0x3347, snowOff ).state.effective,
+		rain,
+		"the snowfall's end moved the GM's rain"
+	);
+	assert.deepEqual( packet( raining, 0x3bde, Uint8Array.of( 1, 90 ) ).state.effective, snow, "the spell is over" );
+	assert.deepEqual( transferEnvironment( raining ).effective, snow, "a new scene waits for its own weather" );
+	// A console hold discards the weather and its mark together.
+	const held =
+		packet( packet( debugWeather( entered, 2, 50 ), 0x3347, mark ).state, 0x3bde, Uint8Array.of( 2, 200 ) ).state;
+	const later = packet( releaseDebugWeather( held ), 0x3bde, Uint8Array.of( 1, 90 ) ).state;
+	assert.deepEqual( later.effective, snow, "a discarded mark reached a later weather" );
 });
 
 test("timeoff before the first clock lands the hold when the clock arrives", () => {

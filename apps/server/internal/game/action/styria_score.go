@@ -30,8 +30,11 @@ package action
 import (
 	"fmt"
 
+	"opensro.online/server/internal/domain"
+
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 )
@@ -144,28 +147,47 @@ func styriaEndFrames(match *styriaMatch) []simulation.DivisionFrames {
 ================
 styriaHostile
 
-Two entered participants of the same live match on opposite sides
-are enemies - the relation the death classification and the score
-read. (Combat itself turns on the worn job suits, as in the open
-field: a Hunter-side suit and a Thief suit are already opposed.)
+Keep late impacts off the open-field PK ladder during evacuation.
 ================
 */
 func (rt *Runtime) styriaHostile(division string, a, b *enterworld.Character) bool {
+	enemy, _, _ := rt.styriaRelation(division, a, b, -1)
+	return enemy
+}
+
+/*
+================
+styriaRelation
+
+Port-only. The admitted sides own the relation throughout world 107.
+An outsider, a vacated seat or an expired match grants neither
+attacks nor support. Read the clock lazily for skills. Death attribution (-1) still
+protects entrants from field penalties for a late impact.
+================
+*/
+func (rt *Runtime) styriaRelation(division string, a, b *enterworld.Character, now int64) (enemy, ally, arena bool) {
 	if a == nil || b == nil {
-		return false
+		return false, false, false
+	}
+	left, right := instance.ID(domain.CharacterWorldInstance(a)), instance.ID(domain.CharacterWorldInstance(b))
+	if left.Definition() != styria.WorldID && right.Definition() != styria.WorldID {
+		return false, false, false
 	}
 	match := rt.styriaMatchFor(division)
-	if match == nil {
-		return false
+	if match == nil || left != match.lease.ID || right != match.lease.ID {
+		return false, false, true
 	}
 	match.mu.Lock()
 	defer match.mu.Unlock()
-	pa := match.participants[a.ID]
-	pb := match.participants[b.ID]
-	if pa == nil || pb == nil || !pa.entered || !pb.entered {
-		return false
+	if now == 0 {
+		now = rt.Now().UnixMilli()
 	}
-	return pa.registrant.Side != pb.registrant.Side
+	pa, pb := match.participants[a.ID], match.participants[b.ID]
+	if pa == nil || pb == nil || !pa.entered || !pb.entered || (now > 0 && (match.closeMs != 0 || now >= match.endsMs)) {
+		return false, false, true
+	}
+	enemy = pa.registrant.Side != pb.registrant.Side
+	return enemy, !enemy, true
 }
 
 /*
@@ -181,11 +203,12 @@ A victim who already left the match scores nothing.
 */
 func (rt *Runtime) styriaRecordDeath(division string, victim, killer *enterworld.Character, nowMs int64) {
 	match := rt.styriaMatchFor(division)
-	if match == nil || victim == nil || killer == nil {
+	if match == nil || victim == nil || killer == nil || domain.CharacterWorldInstance(victim) != uint32(match.lease.ID) ||
+		domain.CharacterWorldInstance(killer) != uint32(match.lease.ID) {
 		return
 	}
 	match.mu.Lock()
-	if match.closeMs != 0 {
+	if match.closeMs != 0 || nowMs >= match.endsMs {
 		match.mu.Unlock()
 		return
 	}
@@ -220,7 +243,7 @@ func (rt *Runtime) styriaSelect(divisionID string, character *enterworld.Charact
 		return SelectOutcome{}, false
 	}
 	index := simulation.StyriaBoxIndex(gid)
-	if index < 0 {
+	if index < 0 || character == nil {
 		return SelectOutcome{}, false
 	}
 	match := rt.styriaMatchFor(divisionID)
@@ -230,9 +253,9 @@ func (rt *Runtime) styriaSelect(divisionID string, character *enterworld.Charact
 	nowMs := rt.Now().UnixMilli()
 	pose := rt.liveSpawn(simulation.WorldKey(divisionID, character.Name), character, nowMs)
 	spot := styria.BoxSpots[index]
-	dx := pose.X - spot.X
-	dz := pose.Z - spot.Z
-	if dx*dx+dz*dz > styriaBoxRange*styriaBoxRange {
+	target := simulation.Spawn{RegionID: spot.RegionID, X: spot.X, Z: spot.Z}
+	if domain.CharacterWorldInstance(character) != uint32(match.lease.ID) ||
+		!enterworld.CharacterAlive(character) || simulation.WorldDistance2D(pose, target) > styriaBoxRange {
 		return SelectOutcome{
 			Refusal: "styria box beyond interaction range",
 			Frames: []wire.Frame{{
@@ -253,7 +276,7 @@ func (rt *Runtime) styriaSelect(divisionID string, character *enterworld.Charact
 
 	match.mu.Lock()
 	participant := match.participants[character.ID]
-	if participant == nil || !participant.entered || match.closeMs != 0 {
+	if participant == nil || !participant.entered || match.closeMs != 0 || nowMs >= match.endsMs {
 		match.mu.Unlock()
 		return outcome, true
 	}

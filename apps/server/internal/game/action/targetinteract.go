@@ -278,7 +278,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 
 	if groundItem.OwnerJID != 0 &&
 		groundItem.OwnerJID != enterworld.ObjectIDForCharacter(snapshot) &&
-		(rt.CanPickupOwnedDrop == nil || !rt.CanPickupOwnedDrop(divisionID, snapshot.Name, groundItem.OwnerJID)) {
+		!rt.ownedDropShared(divisionID, snapshot, groundItem) {
 		rt.Pending.Clear(pendingKey)
 		// The native pickup owner gate (0x1812): the drop is another's for now.
 		return pickupRefusal(wire.ErrCodeLockedByOther)
@@ -436,7 +436,7 @@ func SkillPressHandled(source enterworld.SkillDataSource, skill enterworld.Skill
 	if routeSkillCommand(skill) != skillRouteOffensive {
 		return true
 	}
-	_, immediate := enterworld.OffensiveSequence(source, skill.ID)
+	_, immediate := enterworld.OffensiveRoot(source, skill.ID)
 	return offensiveShapeAdmitted(skill, immediate)
 }
 
@@ -445,7 +445,7 @@ func SkillPressHandled(source enterworld.SkillDataSource, skill enterworld.Skill
 offensiveShapeAdmitted
 
 resolveOffensiveSkill's shape gate: an immediate sequence (immediate:
-OffensiveSequence admitted the row), a periodic attack or a taunt, of a
+OffensiveRoot admitted the row), a periodic attack or a taunt, of a
 skill with a group.
 ================
 */
@@ -526,6 +526,9 @@ func (rt *Runtime) dispatchRetainingAttack(divisionID string, character, snapsho
 	session, published := rt.actionSessions.Load(key)
 	rt.ClearCombatIntent(divisionID, snapshot.Name)
 	result := rt.dispatchSkillCommand(divisionID, character, snapshot, cast, nowMs, doors, networkPress)
+	if rt.ComboResume && attacking {
+		rt.rememberBasic(divisionID, snapshot.Name, prior.basicTarget())
+	}
 	if !attacking || !commandRefused(result) {
 		return result
 	}

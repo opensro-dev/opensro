@@ -19,7 +19,9 @@ The close button hides the window (0x00E1EB00); the client creates it
 again only when it does not exist, so a hidden window stays hidden while
 the mission runs. Port-only, not native: with the Experimental row
 serverEventReopen on (the default, owner 2026-12-06) the closed gauge
-leaves its snow icon, and the icon opens it again (closedIcon / reopen). Inference: it shows again once the mission is gone
+leaves its snow icon at the slot's right end, in line with the column's
+icons (owner 2026-12-12: it stayed at the gauge's left end), and the icon
+opens it again (closedIcon / reopen). Inference: it shows again once the mission is gone
 (the event's end) and comes back, or after a new login (the client builds
 its interface anew). A teleport is not a login: it keeps the close.
 
@@ -27,6 +29,7 @@ its interface anew). A teleport is not a login: it keeps the close.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import type { GameplayState } from "@/engine/contracts/gameplay";
+import { COLUMN_GAP } from "./right-column-layout";
 
 type ServerEventGauge = NonNullable<GameplayState["serverEventGauge"]>;
 
@@ -55,6 +58,8 @@ export interface ServerEventLayout {
 	readonly text: UiRect;
 	readonly snow: UiRect;
 	readonly close: UiRect;
+	// The closed gauge's snow icon (port-only): the slot's right end.
+	readonly closed: UiRect;
 }
 
 // The widget's bounds in the 2dt: the snow icon's left to the close
@@ -79,20 +84,23 @@ serverEventLayout
 Under the minimap when it is drawn (minimap is its rect),
 SERVER_EVENT_EDGE_INSET from the screen's right edge, or left of the
 extended quickslot bar (bar) when it would cover it; else the 2dt rects,
-kept at their distance from the right edge.
+kept at their distance from the right edge. slot counts the gauges
+stacked above this one (port-only, owner F44: the Server Mission
+gauge stands in the slot under a present Christmas gauge).
 ================
 */
-export function serverEventLayout( width: number, minimap?: UiRect, bar?: UiRect | null ): ServerEventLayout {
-	let dx = width - NATIVE_WIDTH, dy = 0;
+export function serverEventLayout( width: number, minimap?: UiRect, bar?: UiRect | null, slot = 0 ): ServerEventLayout {
+	let dx = width - NATIVE_WIDTH, dy = slot * (FRAME[3] + COLUMN_GAP);
 	if ( minimap ) {
 		dx = width - SERVER_EVENT_EDGE_INSET - BOX_WIDTH - BOX_LEFT;
-		dy = minimap[1] + minimap[3] + SERVER_EVENT_MINIMAP_GAP - BOX_TOP;
+		dy += minimap[1] + minimap[3] + SERVER_EVENT_MINIMAP_GAP - BOX_TOP;
 	}
 	if ( minimap && bar && overlaps( [ BOX_LEFT + dx, BOX_TOP + dy, BOX_WIDTH, FRAME[3] ], bar ) ) {
 		dx = bar[0] - SERVER_EVENT_BAR_GAP - BOX_WIDTH - BOX_LEFT;
 	}
 	const at = ( r: UiRect ): UiRect => [ r[0] + dx, r[1] + dy, r[2], r[3] ];
-	return { frame: at( FRAME ), gauge: at( GAUGE ), text: at( TEXT ), snow: at( SNOW ), close: at( CLOSE ) };
+	const closed = at( [ BOX_LEFT + BOX_WIDTH - SNOW[2], SNOW[1], SNOW[2], SNOW[3] ] );
+	return { frame: at( FRAME ), gauge: at( GAUGE ), text: at( TEXT ), snow: at( SNOW ), close: at( CLOSE ), closed };
 }
 
 /*
@@ -158,6 +166,15 @@ export function createServerEventHud() {
 		================
 		*/
 		closedIcon: () => running && closed,
+		/*
+		================
+		present
+
+		Whether the gauge stands in the column: shown, or closed with its
+		snow icon (reopen, the serverEventReopen row).
+		================
+		*/
+		present: ( reopen: boolean ) => shown !== null || reopen && running && closed,
 		/*
 		================
 		reopen

@@ -177,6 +177,7 @@ func TestStackRollbackFamilies(t *testing.T) {
 		{"hp", 1, 1}, {"mp", 1, 2}, {"vigor", 1, 3},
 		{"pet", 1, 4}, {"pet-vigor", 1, 9}, {"pet-cure", 2, 7},
 		{"purification-pill", 2, 1}, {"universal-pill", 2, 6}, {"elixir", 10, 1}, {"powder", 10, 2},
+		{"scroll", 13, 1}, {"firework", 6, 1}, {"summon-box", 15, 1}, {"summon-box-2", 15, 2},
 	} {
 		t.Run(family.name, func(t *testing.T) {
 			// Package Data can populate Durability even on ordinary ETC rows.
@@ -202,6 +203,42 @@ func TestStackRollbackFamilies(t *testing.T) {
 
 /*
 ================
+TestEventStackRollbackSplit
+
+#6251: a 50-high winter reward or ride summon stack kept after
+SRO_CHRISTMAS_REWARD_STACKS or SRO_UNICORN_LIKE_RUDOLPH is turned off
+divides at its native cap (10 for the rewards, 1 for the ride summon)
+instead of being refused as an over-cap row.
+================
+*/
+func TestEventStackRollbackSplit(t *testing.T) {
+	for _, family := range []struct {
+		name             string
+		typeID3, typeID4 uint8
+		cap              uint16
+	}{
+		{"scroll", 13, 1, 10}, {"firework", 6, 1, 10}, {"summon-box", 15, 1, 10},
+		{"summon-box-2", 15, 2, 10}, {"ride-summon", 3, 2, 1},
+	} {
+		t.Run(family.name, func(t *testing.T) {
+			ss := uint8(EquipmentSlotEnd)
+			original := Item{Slot: ss, RefObjID: 1, TypeFlags: wire.PackTypeFlags(3, 3, family.typeID3, family.typeID4), Quantity: 50, RecordID: 11}
+			inv := New([]Item{original}, domain.DefaultInventorySize)
+			result, fault := inv.Transfer(ss, ss+1, 3, family.cap)
+			if fault != nil {
+				t.Fatal(fault)
+			}
+			a, _ := inv.At(ss)
+			b, _ := inv.At(ss + 1)
+			if result.Leg != LegSplit || a.Quantity != 47 || b.Quantity != 3 || a.RecordID != original.RecordID {
+				t.Fatalf("event stack split: %+v %+v %+v", result, a, b)
+			}
+		})
+	}
+}
+
+/*
+================
 TestStackRollbackKeepsNativeSingleSwap
 ================
 */
@@ -218,5 +255,30 @@ func TestStackRollbackKeepsNativeSingleSwap(t *testing.T) {
 	b, _ := inv.At(second.Slot)
 	if a.Quantity != 1 || b.Quantity != 1 || a.RecordID != second.RecordID || b.RecordID != first.RecordID {
 		t.Fatalf("native single swap changed counts or identity: %+v %+v", a, b)
+	}
+}
+
+/*
+================
+TestJewelBoxRollback
+
+A full event stack survives a return to the original cap.
+================
+*/
+func TestJewelBoxRollback(t *testing.T) {
+	box := Item{Slot: EquipmentSlotEnd, RefObjID: 3862, TypeFlags: wire.PackTypeFlags(3, 3, 9, 0), Quantity: 250}
+	if !retainedOversizedStack(box, 10) {
+		t.Fatal("cannot retain Jewel Boxes")
+	}
+	bag := New([]Item{box}, domain.DefaultInventorySize)
+	if _, fault := bag.Transfer(box.Slot, box.Slot+1, 10, 10); fault != nil {
+		t.Fatal(fault)
+	}
+	if rows := bag.Items(); len(rows) != 2 || rows[0].Quantity != 240 || rows[1].Quantity != 10 {
+		t.Fatal("split lost boxes", rows)
+	}
+	box.RefObjID++
+	if retainedOversizedStack(box, 10) {
+		t.Fatal("unrelated event item admitted")
 	}
 }

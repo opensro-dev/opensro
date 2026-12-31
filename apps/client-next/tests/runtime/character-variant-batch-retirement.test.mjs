@@ -157,11 +157,17 @@ test("a variant batch is reclaimed when residency drops its model", async () => 
 		assert.equal( frame( 1, .6 ), 2 );
 		assert.equal( animation.stats().streams, 1, "the fading batch holds one GPU animation row" );
 		// The actor despawns; the next admission under the owned-model budget
-		// reclaims residency between frames, where no prepare pass runs.
+		// reclaims residency between frames, where no prepare pass runs. The
+		// pressure fills the budget beside the retained body and weapon, the
+		// frame's retain leaves it unnamed, and one more admission relieves:
+		// an admission is never swept before a retain or a sweep decides it
+		// (character-models.ts settleAdmitted).
 		owner.actors( [] );
-		for ( let i = 0; i < CHARACTER_MODELS; i++ ) {
+		for ( let i = 0; i < CHARACTER_MODELS - 2; i++ ) {
 			owner.model( "pressure-" + i, model( "body" ), [] );
 		}
+		owner.retain( [ "body", "weapon" ] );
+		owner.model( "pressure-last", model( "body" ), [] );
 		assert.equal( owner.hasModel( "assembled" ), false, "residency dropped the assembly" );
 		// The same assembly returns with a rebuilt node table; its still-fading
 		// actor must not meet the retired model's palette row.

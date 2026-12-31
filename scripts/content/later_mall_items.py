@@ -299,7 +299,7 @@ def overlap_shard(tree, code):
 # the later asset files and the marker.
 # ================
 def remove_import(variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	restore_overlaps(variant, prior.get("overlaps", []))
 	for shard_name, manifest_name in ((ITEM_SHARD, ITEM_MANIFEST), (SKILL_SHARD, SKILL_MANIFEST)):
 		variant_tables.remove_shard(variant, manifest_name, shard_name)
@@ -385,7 +385,7 @@ def stage_mall_items(variant, root, marker, prior):
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	item_codes = [code for code, _ in ITEMS]
 	# A rebuild starts from the tables without this import's own rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	restore_overlaps(variant, prior.get("overlaps", []))
 	shared.refuse_standing_items(variant, ITEM_SHARD, item_codes, "mall item")
 	with ExitStack() as stack:
@@ -399,7 +399,7 @@ def stage_mall_items(variant, root, marker, prior):
 		staged_items = staged_item_rows(item_rows, allocated)
 		occupied_skills, standing = standing_skills(variant)
 		staged_codes = [code for code in SKILL_CODES if code not in standing]
-		allocated_skills = published_ids.allocate(published_ids.SKILLS, occupied_skills, staged_codes, prior.get("skills", {}))
+		allocated_skills = published_ids.allocate_unheld(published_ids.SKILLS, occupied_skills, staged_codes, prior.get("skills", {}))
 		staged_skills = staged_skill_rows(skill_rows, standing, allocated_skills)
 		symbols = {row[column] for row in staged_skills for column in (SKILL_NAME_KEY, SKILL_DESCRIPTION_KEY)} - set(SKILL_UNUSED)
 		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(source, name)]

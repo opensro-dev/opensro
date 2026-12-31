@@ -284,11 +284,11 @@ func TestUniqueSunChanceFollowsTheTable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rt := Runtime{DropRoll: dropRollSequence(tc.chance-1, 0)}
-			if sun, ok := rt.rollUniqueSun(tc.codename); !ok || !sun {
+			if sun, ok := rt.rollUniqueSun(tc.codename, 0); !ok || !sun {
 				t.Fatalf("roll %d of 10000: sun = %v/%v, want a Sun", tc.chance-1, sun, ok)
 			}
 			rt.DropRoll = dropRollSequence(tc.chance, 0)
-			if sun, ok := rt.rollUniqueSun(tc.codename); !ok || sun {
+			if sun, ok := rt.rollUniqueSun(tc.codename, 0); !ok || sun {
 				t.Fatalf("roll %d of 10000: sun = %v/%v, want no Sun", tc.chance, sun, ok)
 			}
 		})

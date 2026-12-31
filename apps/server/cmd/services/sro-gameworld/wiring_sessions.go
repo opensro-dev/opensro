@@ -49,8 +49,22 @@ func (game *gameplayPlane) installSessionLifecycle(hub *transport.Hub, authority
 		game.worldBound(hub, authorityStore, session, divisionID, character)
 	}
 	// The entry batch carries the 0x32C4 seed: the guild lane records the
-	// block in the same order as the send (guild/baseline.go).
-	game.deps.PublishEntry = guild.EntryPublisher(func() domain.GuildStore { return game.deps.Guilds })
+	// block in the same order as the send (guild/baseline.go). A resumed
+	// session is bound already, so its mailbox is sent again behind the
+	// batch (community/mailroom.go).
+	publishGuildEntry := guild.EntryPublisher(func() domain.GuildStore { return game.deps.Guilds })
+	game.deps.PublishEntry = func(
+		session *transport.Session,
+		divisionID string,
+		character *enterworld.Character,
+		send func() error,
+	) error {
+		if err := publishGuildEntry(session, divisionID, character, send); err != nil {
+			return err
+		}
+		game.mailroom.Relist(session, divisionID, character)
+		return nil
+	}
 	hub.OnSessionClose(func(session *transport.Session, cause error) {
 		game.sessionClosed(session, cause, authorityStore)
 		guild.ForgetSession(session)
@@ -114,6 +128,7 @@ func (game *gameplayPlane) worldBound(
 	game.items.BindRecoverySession(divisionID, character, session.ID)
 	game.movement.WorldBound(session, divisionID, character)
 	community.FriendWorldBound(game.deps, game.presence, divisionID, character)
+	game.mailroom.Relist(session, divisionID, character)
 	// #1689 (port-only): a rename applied at login is announced to the
 	// character's online friends and guild members, once.
 	community.RenameNoticeWorldBound(game.deps, game.presence, divisionID, character)
@@ -130,6 +145,7 @@ func (game *gameplayPlane) worldBound(
 	game.items.DropTempleRecall(divisionID, character.Name)
 	game.mentorInvites.WorldBound(session, divisionID, character)
 	game.attendanceWorldBound(session.Send, divisionID, character)
+	game.muteWorldBound(session.Send, divisionID, character)
 	var cooldown []wire.Frame
 	authorityStore.ReadState(func() {
 		cooldown = action.FortressReturnCooldownFrames(character, game.items.Now().UnixMilli())
@@ -139,7 +155,7 @@ func (game *gameplayPlane) worldBound(
 	for _, frame := range cooldown {
 		_ = session.Send(frame.Opcode, frame.Payload)
 	}
-	game.chat.WorldBound(session, divisionID)
+	game.chat.WorldBound(session, divisionID, character.Name)
 }
 
 /*
@@ -194,13 +210,13 @@ func (game *gameplayPlane) sessionClosed(session *transport.Session, cause error
 ================
 creditOnlineSessions
 
-Port-only (#2675): the periodic time-online credit, one tick pass over
-the entered sessions. Each entered character is credited from its
-record's anchor through the tick's deferred door, so a crash loses at
-most one tick's un-credited span and the batched commit stays the only
-write. Duplicate sessions of one character credit once: the anchor
-moves with the first credit. Sub-second remainders stay in the anchor
-(domain CreditOnline), so no pass needs its own throttle.
+Port-only (#2675): the periodic time-online credit, one pass a second
+(onlineCreditPassMs) over the entered sessions. Each entered character is
+credited from its record's anchor through the tick's deferred door once a
+minute is owed (domain CreditOnlinePeriodic), and the batched commit stays
+the only write. Duplicate sessions of one character credit once: the
+anchor moves with the first credit. Sub-second remainders stay in the
+anchor (domain CreditOnline).
 ================
 */
 func (game *gameplayPlane) creditOnlineSessions(views []simulation.SessionView, nowMs int64) {

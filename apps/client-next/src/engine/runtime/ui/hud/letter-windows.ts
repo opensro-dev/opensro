@@ -22,8 +22,9 @@ of the owner's synced view.
 ===========================================================================
 */
 
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	GROUP_LETTER_GUILD,
 	GROUP_LETTER_UNION,
@@ -103,7 +104,6 @@ export interface LetterMessageBox {
 	readonly yesDisabled?: boolean;
 	readonly single?: "confirm" | "cancel";
 	readonly colors?: readonly UiQuad["color"][];
-	readonly position?: readonly [number, number] | null;
 }
 
 /*
@@ -165,6 +165,7 @@ export interface LetterPaint {
 		source?: UiRect
 	): void;
 	simpleMessageBox( frame: UiAuthoredFrame, box: LetterMessageBox ): void;
+	modalWindow( frame: UiAuthoredFrame, name: string, paint: () => void ): void;
 }
 
 /*
@@ -311,10 +312,7 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 			}
 			image(
 				[ lx + slotAt( 10 ).rect[0], r[1] + slotAt( 10 ).rect[1], 16, 16 ],
-				nativeImageState(
-					ROOT + "interface/ifcommon/com_checkbutton.ddj",
-					checked ? "_on" : "_off"
-				)
+				tickBoxArt( "check", checked )
 			);
 			const race = { ...slotAt( 11 ), texture: "interface/ifcommon/com_kindred_china16.ddj" };
 			authoredImage(
@@ -409,6 +407,7 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 			} ] )
 		);
 		const at = ( id: number ) => Object.values( layout ).find( n => n.id === id )!;
+		drawFrame.gameWindows?.child( drawFrame, "letter" );
 		const area: UiRect = [ ox, oy, width, LETTER_CHILD_HEIGHT ];
 		paths.push( ...PARTS.map( p => nativeImage( LETTER_CHILD_FRAME + p + ".ddj" ) ) );
 		quads.push(
@@ -490,22 +489,14 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 		================
 		*/
 	function dialogBox( drawFrame: UiAuthoredFrame ) {
-		const { full, blocks } = drawFrame;
-		const beginWindow = () => frameDraw.beginWindow( drawFrame );
-		const endWindow = ( mark: readonly [number, number, number, number], owner = "primary", source?: UiRect ) =>
-			frameDraw.endWindow( drawFrame, mark, owner, source );
-		const simpleMessageBox = ( box: LetterMessageBox ) => frameDraw.simpleMessageBox( drawFrame, box );
-		const mark = beginWindow();
-		drawFrame.controls = [];
-		blocks.push( full );
-		simpleMessageBox( {
-			title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-			lines: [ hudCopy( "UIIT_MSG_LETTER_LETTERDELETE" ) ],
-			yes: "letter-delete-ok",
-			no: "letter-delete-cancel"
+		frameDraw.modalWindow( drawFrame, "letter", () => {
+			frameDraw.simpleMessageBox( drawFrame, {
+				title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+				lines: [ hudCopy( "UIIT_MSG_LETTER_LETTERDELETE" ) ],
+				yes: "letter-delete-ok",
+				no: "letter-delete-cancel"
+			} );
 		} );
-		endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:letter" );
-		blocks.push( full );
 	}
 
 	return { pickerList, childWindow, dialogBox };

@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/tunables"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
@@ -41,6 +42,11 @@ type RewardParty struct {
 	Options  uint8
 	LeaderID uint32
 	Members  []uint32
+	// Key and JoinedAtMs (parallel to Members) are the party's stable
+	// identity and each member's join time (party/identity.go; port-only,
+	// custom: the Enraged ranking reads them, nothing native does).
+	Key        uint64
+	JoinedAtMs []int64
 }
 
 /*
@@ -64,7 +70,8 @@ type rewardRoster struct {
 	actors     map[uint32]rewardActor
 	characters []*enterworld.Character
 	// companionKill: the fatal hit came from a pet or COS, which the
-	// original's quest kill event never credits (creditQuestKillInsideDoor).
+	// original's quest kill event never credits (creditQuestKillInsideDoor);
+	// PetKillCounts names the port's exceptions.
 	companionKill bool
 	// arenaKiller, when arenaKillerSet, replaces the settlement's actor
 	// as the Battle Arena's killer (battleArenaMonsterKill): a status
@@ -83,13 +90,13 @@ authoritative character pointers, then enter a single UpdateMany transaction.
 ================
 */
 func (rt *Runtime) monsterRewardRoster(division string, actor *enterworld.Character, now int64) rewardRoster {
-	// The division list is taken before the read door: CharactersForDivision
-	// takes the store's read lock itself, and a second read lock inside the
-	// door waits behind any queued writer while the door holds that writer
-	// off. The slice is a fresh copy of the live pointers, so
-	// the field reads below stay inside the door.
-	characters := rt.deps.CharactersForDivision(division)
-	// Sized for the whole division: the roster runs per credited hit, and
+	// The candidates are taken before the read door: the stored-roster
+	// fallback takes the store's read lock itself, and a second read lock
+	// inside the door waits behind any queued writer while the door holds
+	// that writer off. Only pointers are resolved there; the field reads
+	// below stay inside the door (present_characters.go).
+	characters := rt.presentCandidates(division)
+	// Sized for the candidates: the roster runs per credited hit, and
 	// growing the map and slice from empty was most of its cost (#2031).
 	r := rewardRoster{division: division, actors: make(map[uint32]rewardActor, len(characters)),
 		characters: make([]*enterworld.Character, 0, len(characters))}
@@ -197,8 +204,21 @@ The reference server measures planar distance with Y zero. Dungeon deltas use lo
 ================
 */
 func withinPartyRewardRange(a, b simulation.Spawn) bool {
+	distance, ok := planarRewardDistance(a, b)
+	return ok && distance <= 1000
+}
+
+/*
+================
+planarRewardDistance
+
+The reference server's planar distance with Y zero (dungeon deltas use
+local X/Z); false when the two points share no plane.
+================
+*/
+func planarRewardDistance(a, b simulation.Spawn) (float64, bool) {
 	if !worldgeom.SamePlane(a.RegionID, b.RegionID) {
-		return false
+		return 0, false
 	}
 	dx, dz := float64(float32(b.X))-float64(float32(a.X)), float64(float32(b.Z))-float64(float32(a.Z))
 	if simulation.PlaneKindOf(a.RegionID) == simulation.PlaneOutdoor {
@@ -207,7 +227,7 @@ func withinPartyRewardRange(a, b simulation.Spawn) bool {
 	}
 	x, z := float32(dx), float32(dz)
 	squared := float32(float64(x)*float64(x) + float64(z)*float64(z))
-	return math.Sqrt(float64(squared)) <= 1000
+	return math.Sqrt(float64(squared)), true
 }
 
 /*
@@ -410,6 +430,11 @@ never reaches the board.
 */
 func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, pose monster.Pose, now int64, countSeals bool) monsterSettlement {
 	var out monsterSettlement
+	if impact.Fatal && impact.Instance.Ref.TreasureChest != monster.TreasureNone {
+		// Port-only, custom (Treasure Rush): a chest pays its own contents
+		// and nothing native (treasure_chest.go).
+		return rt.settleTreasureChest(division, actor, impact, pose, now)
+	}
 	if !impact.Fatal || impact.Instance.Ref.Scripted() {
 		return out
 	}
@@ -451,19 +476,32 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	// thief or hunter monster (pkreward.go). Only a player's own blow reaches
 	// it in the original; a pet's or COS's fatal hit pays no job EXP.
 	if actor != nil && !roster.companionKill {
-		jobFrames, others := rt.payMonsterJobKillInDoor(division, actor, impact.Instance, pose, now)
+		// The roster's party, not a fresh read: the door named its members,
+		// and a player who joined since is not among them (kill_door.go).
+		party := roster.actors[enterworld.ObjectIDForCharacter(actor)].party
+		jobFrames, others := rt.payMonsterJobKillInDoor(division, actor, party, impact.Instance, pose, now)
 		out.actorFrames = append(out.actorFrames, jobFrames...)
 		out.others = append(out.others, others...)
 	}
+	// Port-only, custom (enraged_settlement.go): an Enraged unique's
+	// death pays its ranked entries; nil keeps the native single winner.
+	enraged, ownHonor := rt.settleEnragedRanks(division, roster, impact, pose, now)
 	// Port-only, not native (uniquedamagerank.go): every ranked contributor
 	// sees the unique's damage ranking, whoever owns the loot.
-	rankFrames, rankOthers := rt.uniqueDamageRankFrames(actor, roster, impact)
+	rankFrames, rankOthers := rt.uniqueDamageRankFrames(actor, roster, impact, enraged)
 	out.actorFrames = append(out.actorFrames, rankFrames...)
 	out.others = append(out.others, rankOthers...)
 	// Port-only, not native (nasrun_tokens.go): the Devil's Spirit honor,
-	// planned from where the unique died and paid after this door.
+	// planned from where the unique died and paid after this door. An
+	// Enraged death under an honor table pays its ranks' honor instead
+	// (enraged_honor.go), and nothing when it ranked nobody.
 	died := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
-	out.uniqueHonor = rt.planNasrunUniqueHonor(division, roster, impact, died, arena != nil, now)
+	if enraged != nil {
+		out.uniqueHonor = rt.planEnragedHonor(division, enraged, impact, now)
+	}
+	if !ownHonor {
+		out.uniqueHonor = append(out.uniqueHonor, rt.planNasrunUniqueHonor(division, roster, impact, died, arena != nil, now)...)
+	}
 	out.uniqueHonor = append(out.uniqueHonor, rt.planFGWBossHonor(division, roster, impact, died, now)...)
 	// Port-only, not native (nasrun_drops.go): the Devil's Spirit lucky
 	// drops, rolled for the same contributors as the honor.
@@ -527,9 +565,13 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		for i, a := range members {
 			base, baseSkill := monsterContributionReward(a.character, impact.Instance, rt.deps.LevelData(), g.damage, factors[i], a.party != nil && a.party.Options&1 != 0)
 			exp, sexp := paramJobRewardBonus(a.character, base, baseSkill, now)
+			sexp += rt.socketSkillExpBonus(a.character, baseSkill)
 			// The winter Snow Flake Event's +20% while it runs
 			// (winter_missions.go).
 			exp, sexp = rt.winterExpUpBonus(division, base, baseSkill, exp, sexp, now)
+			// Port-only, custom: a Server Mission reward event's bonus
+			// (Blacksmith's Blessing, alchemy_event.go).
+			exp, sexp = rt.killExpEventBonus(division, base, baseSkill, exp, sexp, now)
 			// Port-only, not native (thiefparty.go): the member's party's thieves.
 			exp = thiefPartyExp(exp, rt.thiefPartyPercent(division, a.party, settings))
 			// Academy cumulated buff (#2270): the member accumulates (or
@@ -542,13 +584,22 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 				exp += bonusExp
 				sexp += bonusSkillExp
 			}
-			exp, sexp = sookReward(exp, arena), sookReward(sexp, arena)
 			if arena != nil {
+				exp = sookarena.Experience(impact.Instance, exp)
+				sexp = sookarena.Experience(impact.Instance, sexp)
 				sexp = min(sexp, math.MaxInt32)
 			}
 			var frames []wire.Frame
-			if rt.UpdateExperience != nil && (exp != 0 || sexp != 0) {
-				frames, _ = rt.UpdateExperience(a.character, exp, sexp, impact.Instance.Gid)
+			grant := rt.UpdateExperience
+			if rt.UpdateHuntExperience != nil {
+				grant = rt.UpdateHuntExperience
+			}
+			if grant != nil && (exp != 0 || sexp != 0) {
+				before := huntProgressOf(a.character)
+				frames, _ = grant(a.character, exp, sexp, impact.Instance.Gid)
+				if rt.KillStats && before.eligible() {
+					rt.killStats.noteHunt(before, a, rt.deps.LevelData())
+				}
 			}
 			frames = append(frames, buffFrames...)
 			// Port-only, not native (killstats.go): the award counts in
@@ -574,10 +625,16 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 			}
 		}
 	}
-	if a, ok := roster.actors[winner]; ok && arena == nil {
+	// An Enraged unique's classic loot goes to its first rank's
+	// representative; the unique's killer stays the native winner.
+	a, lootOK := roster.actors[winner]
+	if enraged != nil {
+		a, lootOK = enraged.places[0].representative, true
+	}
+	if lootOK && arena == nil {
 		// Loot generation's player-level admission and ownership both use the
 		// selected representative, never the actor who supplied the fatal hit.
-		planned, pity := rt.planMonsterKillLoot(a.character, impact.Instance, pose, now)
+		planned, pity := rt.planKillLoot(a.character, impact.Instance, pose, now, enraged.classicMode())
 		if !countSeals {
 			// The GM kill path (sealboard.go's exclusion): its loot is
 			// made, not hunted, so no pity counter moves and no forced
@@ -592,9 +649,12 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		// cap, so neither can take them.
 		planned = append(planned, rt.halloweenGourdBoxes(a.character, impact.Instance, planned, impact.Contributions, roster.actors,
 			simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}, time.UnixMilli(now).UTC())...)
-		rt.applyMonsterGoldBonus(division, a.character, planned)
+		rt.applyMonsterGoldBonus(division, a.character, impact.Instance.IsUnique(), planned)
 		rt.applyThiefPartyGold(division, a.character, planned, settings)
-		frames, drops, _ := rt.applyMonsterKillInsideDoor(division, a.character, 0, 0, impact.Instance.Gid, planned, pity, now)
+		if enraged != nil {
+			planned = enraged.reserve(enraged.places[0], planned)
+		}
+		frames, drops, _ := rt.applyMonsterKillInsideDoor(division, a.character, 0, 0, &impact.Instance, planned, pity, now)
 		out.drops = drops
 		// The weekly seal board (sealboard.go) counts the committed loot
 		// here, before quest-supply drops join out.drops below: those
@@ -631,11 +691,16 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		} else if len(frames) > 0 {
 			out.others = append(out.others, RecipientFrames{a.character.ID, frames})
 		}
-		if ref, announced := rt.Monsters.RecordUniqueKiller(division, impact.Instance.Gid, a.character.Name); announced && rt.RecordUniqueKill != nil {
-			rt.RecordUniqueKill(division, domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: a.character.ID, KillerName: a.character.Name})
-		}
 	}
-	if !roster.companionKill && actor != nil && arena == nil {
+	if enraged != nil {
+		enraged.countSeals = countSeals && !impact.Instance.GMSpawned
+		out.drops = append(out.drops, rt.payEnragedBonus(division, enraged, impact, pose, now)...)
+		rt.queueEnragedReveals(division, enraged, out.drops)
+	}
+	if w, ok := roster.actors[winner]; ok && arena == nil {
+		rt.recordUniqueDefeat(division, w.character, impact, now, countSeals)
+	}
+	if actor != nil && arena == nil && rt.questKillCounts(roster, impact.Instance.Ref.Codename) {
 		frames, drops, share := rt.creditQuestKillInsideDoor(division, actor, impact.Instance, pose, now)
 		out.actorFrames = append(out.actorFrames, frames...)
 		out.drops = append(out.drops, drops...)
@@ -660,19 +725,16 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	if killer != nil {
 		rt.triggerTempleKill(division, killer, impact.Instance, now)
 	}
-	// The winter Snow Slave Hunting Event counts the kill
-	// (winter_missions.go); a counted kill plans its Server Mission
-	// honor, paid after this door (mission_honor.go).
-	if rt.reportWinterKill(division, killer, impact.Instance, now) && rt.HonorAwards != nil {
-		out.uniqueHonor = append(out.uniqueHonor, missionHonorPlan(killer, missionHonorKill, now))
-	}
+	// Snow Slave kills fill the shared gauge. Only So-ok pays personal Honor.
+	rt.reportWinterKill(division, killer, impact.Instance, now)
 	// The achievement tracker (achievements.go, #3502 slice C) sees
 	// the same credited kill: a hunted monster only - the GM kill
 	// lane settles with the counting switch off, and a conjured
 	// monster is not hunted, the seal board's rule for the loot
-	// counted above.
+	// counted above. An Enraged variant counts as its base unique
+	// (AchievementRefObjID, port-only, custom: SRO_SERVER_MISSIONS, F39).
 	if countSeals && killer != nil && !impact.Instance.GMSpawned {
-		out.achievementKills = append(out.achievementKills, achievementKill{killer: killer, monsterRefObjID: impact.Instance.Ref.RefObjID, nowMs: now})
+		out.achievementKills = append(out.achievementKills, achievementKill{killer: killer, monsterRefObjID: impact.Instance.Ref.AchievementRefObjID(), nowMs: now})
 	}
 	rt.Monsters.ArmNestFromReward(division, impact.Instance.Gid, count)
 	// A linked god's death struck its body dead in the same killer's
@@ -726,4 +788,33 @@ func (out *monsterSettlement) absorbLinked(body monsterSettlement) {
 	out.questShares = append(out.questShares, body.questShares...)
 	out.achievementKills = append(out.achievementKills, body.achievementKills...)
 	out.uniqueHonor = append(out.uniqueHonor, body.uniqueHonor...)
+}
+
+// --- Exclude administrative, summoned and event monsters from monthly credit. ---
+func monthlySpawn(hit simulation.MonsterDamageResult) bool {
+	m := hit.Instance
+	return uint32(hit.Population.ID) == domain.DefaultWorldInstance && !m.GMSpawned && m.SummonerGID == 0 && m.NaturalUnique && !m.Arena
+}
+
+/*
+================
+recordUniqueDefeat
+
+The live notice can show the job alias. History must never turn it into
+a profile link, even after the owner changes jobs or leaves the suit.
+Keep the private name for EventBot and the id for credit.
+================
+*/
+func (rt *Runtime) recordUniqueDefeat(division string, owner *enterworld.Character, impact simulation.MonsterDamageResult, now int64, countSeals bool) {
+	if !impact.Instance.Announces() {
+		return
+	}
+	display, history := publicNames(owner)
+	ref, announced := rt.Monsters.RecordUniqueKiller(division, impact.Instance.Gid, owner.Name, display)
+	if !announced || rt.RecordUniqueKill == nil {
+		return
+	}
+	eligible := countSeals && domain.CharacterWorldInstance(owner) == domain.DefaultWorldInstance && monthlySpawn(impact)
+	kill := domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: owner.ID, KillerName: history}
+	rt.RecordUniqueKill(division, owner.Name, kill, eligible)
 }

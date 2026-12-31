@@ -425,7 +425,7 @@ func TestSookEntryCountdownAndBombNotice(t *testing.T) {
 	c := instanceWorldTestCharacter(11, "Notices")
 	rt, clock := sookFixture(t, c)
 	frames := rt.enterSookArena(testDivision, c)
-	want := sookBanner("Survival: five stages, EXP/SP x5, chest rewards, no floor loot. Entry 1/3. First wave in 20s.")
+	want := sookBanner("Survival: waves x5 EXP/SP, bosses x0.25. Chest rewards. Entry 1/3. First wave in 20s.")
 	if len(frames) != 2 || frames[0].Opcode != want.Opcode || string(frames[0].Payload) != string(want.Payload) || frames[1].Opcode != opArenaChest {
 		t.Fatal("entry countdown notification missing")
 	}
@@ -673,10 +673,10 @@ func TestSookBombSettlesKillsAndLeavesUniquesAndForeignWorldAlone(t *testing.T) 
 
 /*
 ================
-TestSookSettlementPaysFivefoldAndUniqueNeverReachesLeaderboard
+TestSookBossPaysScaledRewardAndNeverReachesLeaderboard
 ================
 */
-func TestSookSettlementPaysFivefoldAndUniqueNeverReachesLeaderboard(t *testing.T) {
+func TestSookBossPaysScaledRewardAndNeverReachesLeaderboard(t *testing.T) {
 	var nativeExp, nativeSP int64
 	for _, arena := range []bool{false, true} {
 		rt, clock, c, target := newCombatTestRuntimeMonsterTuned(t, 100, 1, 0, func(ref *monster.MonsterRef) { ref.MonsterType = 3; ref.RunSpeed = 60 })
@@ -700,7 +700,7 @@ func TestSookSettlementPaysFivefoldAndUniqueNeverReachesLeaderboard(t *testing.T
 			sp += y
 			return nil, true
 		}
-		rt.RecordUniqueKill = func(string, domain.UniqueKill) { records++ }
+		rt.RecordUniqueKill = func(string, string, domain.UniqueKill, bool) { records++ }
 		roster := rt.monsterRewardRoster(testDivision, c, clock.Now().UnixMilli())
 		if !rt.deps.UpdateManyDeferred(roster.characters, "sook-test-settlement", func() bool {
 			impacts := rt.Monsters.ApplyDamageSequence(testDivision, target.Gid, target.CurrentHP, []simulation.MonsterDamagePlan{{GID: target.Gid, ExpectedHP: target.CurrentHP, Damage: target.CurrentHP, CreditGID: enterworld.ObjectIDForCharacter(c)}})
@@ -718,7 +718,7 @@ func TestSookSettlementPaysFivefoldAndUniqueNeverReachesLeaderboard(t *testing.T
 				t.Fatal("native control not rewarded")
 			}
 		} else {
-			if exp != nativeExp*5 || sp != nativeSP*5 || records != 0 {
+			if exp != nativeExp/4 || sp != nativeSP/4 || records != 0 {
 				t.Fatalf("rewards %d/%d native %d/%d leaderboard %d", exp, sp, nativeExp, nativeSP, records)
 			}
 			rt.Monsters.Defeat(testDivision, target.Gid, clock.Now())
@@ -913,5 +913,60 @@ func TestSookResurrectionScrollsPreserveInventory(t *testing.T) {
 	}
 	if domain.CharacterWorldInstance(c) != uint32(run.lease.ID) {
 		t.Fatal("scroll relocated corpse")
+	}
+}
+
+/*
+================
+TestSookNativeArenaFallback
+================
+*/
+func TestSookNativeArenaFallback(t *testing.T) {
+	for _, available := range []bool{false, true} {
+		c := instanceWorldTestCharacter(11, "NativeArena")
+		rt, _ := sookFixture(t, c)
+		rt.sookArena.resolve = func(_ *enterworld.Character, p simulation.Spawn) (simulation.Spawn, bool) {
+			return p, available && p.RegionID == flagWarArenaRegionID
+		}
+		rt.enterSookArena(testDivision, c)
+		run := rt.sookRun(testDivision, c)
+		if !available && run != nil || available && (run == nil || run.center != flagWarPoleSpawns[0]) {
+			t.Fatalf("native floor available=%t", available)
+		}
+	}
+}
+
+func TestSookTimedHuntTargetsWithoutTeleport(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "HuntOwner")
+	rt, clock := sookFixture(t, c)
+	rt.enterSookArena(testDivision, c)
+	run := rt.sookRun(testDivision, c)
+	at := run.center
+	if at.X < 960 {
+		at.X = 1850
+	} else {
+		at.X = 50
+	}
+	now := clock.Now().UnixMilli()
+	ids := rt.Monsters.SpawnGMMonstersTracked(simulation.GMMonsterSpawn{Division: testDivision, Population: run.lease, RefObjID: 100, Count: 1, Position: at, NowMs: now, Arena: true, ArenaPassive: true})
+	if len(ids) != 1 {
+		t.Fatal("spawn")
+	}
+	before, _ := rt.Monsters.Get(testDivision, ids[0])
+	if before.Spawn.RegionID != run.center.RegionID || before.CurrentHP == 0 {
+		t.Fatalf("bad spawn %+v center %+v", before.Spawn, run.center)
+	}
+	end := run.program.StageStarted + run.program.CheckpointInterval
+	rt.advanceSookArena(end)
+	for _, ms := range []int64{59900, 60000, 70000} {
+		rt.advanceSookArena(end + ms)
+		after, ok := rt.Monsters.Get(testDivision, ids[0])
+		if !ok || after.Spawn != before.Spawn || after.CurrentHP != before.CurrentHP {
+			t.Fatalf("monster moved or replaced at %d ms", ms)
+		}
+		mover, ok := rt.Monsters.Mover(testDivision, ids[0])
+		if !ok || (mover.TargetGID() == enterworld.ObjectIDForCharacter(c)) != (ms >= 60000) {
+			t.Fatalf("wrong target at %d ms, target=%d want=%d last=%d end=%d clearing=%d tick=%d", ms, mover.TargetGID(), enterworld.ObjectIDForCharacter(c), run.program.LastHunt, end, run.program.ClearingAt, run.nextTick)
+		}
 	}
 }

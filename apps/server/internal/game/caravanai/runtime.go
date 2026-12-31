@@ -25,144 +25,24 @@ import (
 
 /*
 ================================================================================
-Agent states, profiles, and WorldCallbacks port
+The world's callback port (the agent's own record: agentunit.go)
 ================================================================================
 */
-
-// AgentState describes the current lifecycle phase of an AI caravan agent.
-type AgentState string
-
-const (
-	StateIdleInTown  AgentState = "IDLE_IN_TOWN"
-	StateRecruiting  AgentState = "RECRUITING"
-	StateTraveling   AgentState = "TRAVELING"
-	StateInCombat    AgentState = "IN_COMBAT"
-	StateParleying   AgentState = "PARLEYING"
-	StateDelivering  AgentState = "DELIVERING"
-	StateReinforcing AgentState = "REINFORCING"
-)
-
-// AgentUnit represents one active AI Caravan or Thief agent on the Silkroad.
-type AgentUnit struct {
-	Name               string
-	Division           string
-	Role               AgentRole
-	Personality        Personality
-	State              AgentState
-	HomeTown           TownID
-	OriginTown         TownID
-	DestTown           TownID
-	RegionID           uint16
-	X                  float32
-	Y                  float32
-	Z                  float32
-	MaxHP              int
-	HP                 int
-	MaxMP              int
-	MP                 int
-	WeaponCode         string
-	JobSuitCode        string
-	PrimarySkillID     uint32
-	RunSpeed           float32
-	RespawnPending     bool
-	DeadUntilMs        int64
-	CargoStars         uint8
-	CargoStacks        int
-	StackValueGold     int64
-	Route              []Waypoint
-	WaypointIndex      int
-	UnderAttack        bool
-	LastAttacker       string
-	LastPotionAtMs     int64
-	LastSpokeAtMs      int64
-	LastSpokenLine     string
-	TownDepartAtMs     int64
-	AvailableForHire   bool
-	EscortingTrader    string
-	ReinforcingTrader  string
-	DedicatedEscortFor string
-	PotionCharges      int
-	// RunKind says why the agent is on the road (convoy.go).
-	RunKind            RunKind
-	standingCargoStars uint8
-	// Positive counts require escorts. A negative value prefers solo after a delivery.
-	escortPreference int
-	// HiredBy names the player who hired the agent for one trade run.
-	HiredBy   string
-	HiredAtMs int64
-	HireTown  TownID
-	// GoodsCostGold is what the hirer paid for a hired Trader's goods.
-	GoodsCostGold int64
-	// CooldownUntilMs holds a robbed Trader's next own run.
-	CooldownUntilMs int64
-	// Vengeance is the Trader a killed Thief leads its gang back after.
-	Vengeance string
-	// Walking is set while the agent strolls (published as walk mode).
-	Walking bool
-	// nextRemoteAtMs is the earliest time the next remote decision may be
-	// asked for this agent.
-	nextRemoteAtMs     int64
-	needsManaRecovery  bool
-	lastMoveAtMs       int64
-	transportHPPercent int
-	combatProgressAtMs int64
-	hireLeftTown       bool
-	leftTownAtMs       int64
-	// seenInParty: the hirer's party has held this hired agent (a hire ends
-	// when the agent leaves it); hireDone: the hire's Traders all sold, so
-	// this one is released at the next town.
-	seenInParty       bool
-	hireDone          bool
-	leaderMissingAtMs int64
-	catchingUp        bool
-	combatRejoining   bool
-	lastFerry         Waypoint
-	escortMoving      bool
-	// moveDueAtMs is when a follower whose spot drifted past its slack
-	// sets off (its reaction time, followerTemper); 0 while none is due.
-	moveDueAtMs int64
-	// sellAt is the town whose shop a hired Trader's sale is priced at
-	// (set as it sells, read by endHireLocked).
-	sellAt TownID
-	// hirerOutAtMs is when a Hunter/Thief-only hire's hirer left town (0
-	// in town); expiryWarned: the end-of-hire notice went out.
-	hirerOutAtMs int64
-	expiryWarned bool
-	// carriesGoods: a Thief's transport holds goods (the world's report,
-	// NoteThiefCargo); denCargo: a hired Thief holds them in the Den for
-	// its hirer (thiefcargo.go).
-	carriesGoods bool
-	denCargo     bool
-	// lastAction is the decision the last step applied (!caravandebug).
-	lastAction       ActionKind
-	roamDX, roamDZ   float64
-	lastLeaderAt     Waypoint
-	roamAtMs         int64
-	progressFrom     Waypoint
-	progressAtMs     int64
-	pendingTeleport  *Waypoint
-	rejoinParty      bool
-	vengeanceAt      Waypoint
-	vengeanceUntilMs int64
-	walkFactor       float32
-	// trail is the leader's footsteps a following Trader walks (convoy.go).
-	trail []Waypoint
-	// loot is the ground item the agent goes to pick up (loot.go).
-	lootGID           uint32
-	lootAt            Waypoint
-	lootUntilMs       int64
-	deathAttacker     string
-	deathPos          Waypoint
-	deathWasVengeance bool
-	// CanResurrect reports whether this agent is trained with a Resurrection skill.
-	CanResurrect bool
-}
 
 const combatStallTimeoutMs int64 = 5000
 
 // WorldHooks is an optional consumer-owned callback port invoked when an AI
 // agent speaks in local chat, drops parley cargo stacks, or pays out an escort
 // contract to a player.
+//
+// ParleyDrop is one parley's dropped goods: the trader that dropped
+// them and the thief they were offered to (the parley's target, the
+// one its dialogue names), so the goods count as lost to that thief.
+type ParleyDrop struct {
+	Division, Trader, Thief string
+	Stacks                  int
+}
+
 type WorldHooks struct {
 	Ferry             func(division, name string, sourceRef, targetID uint32) (Waypoint, bool)
 	FollowFerry       func(division, name string, leader Waypoint) (Waypoint, bool)
@@ -170,7 +50,7 @@ type WorldHooks struct {
 	Player            func(division, name string) (PlayerPosition, bool)
 	Casting           func(division, name string) bool
 	OnAgentChat       func(division, agentName string, regionID uint16, message string)
-	OnParleyCargoDrop func(division, agentName string, regionID uint16, x, y, z float32, stacks int, stackGoldValue int64)
+	OnParleyCargoDrop func(drop ParleyDrop)
 	OnContractFormed  func(division, playerName, agentName string)
 	// OnContractReward moves a delivered escort's gold to the Hunter and
 	// reports whether it moved; a refused payment costs no daily slot
@@ -180,11 +60,13 @@ type WorldHooks struct {
 	// StarGoods prices goods that rate stars on the agent's transport, as a
 	// player's own load is rated (0 keeps GoodsForStars). CargoSale is what
 	// the agent's goods sell for at town's shop. Both run outside the lock.
-	StarGoods func(division, agentName string, stars uint8) int64
-	CargoSale func(division, agentName string, town TownID) (int64, bool)
+	StarGoods       func(division, agentName string, stars uint8) int64
+	CargoSale       func(division, agentName string, town TownID) (int64, bool)
+	CargoSaleReward func(division, agentName string, town TownID) (gold, jobExp int64, ok bool)
 	// OnHirePayout credits a hirer: a hired Trader's sale or returned goods
-	// cost, or a refused hire's fee.
+	// cost, or a refused hire's fee. OnHireJobExp awards Job EXP from a sale.
 	OnHirePayout func(division, playerName string, gold int64) bool
+	OnHireJobExp func(division, playerName string, exp int64) bool
 	// OnHireEnded reports a released hire (gold is what OnHirePayout got).
 	OnHireEnded func(division, playerName, agentName string, end HireEnd, gold int64)
 	// OnHireNotice tells a hirer about its hire (the end drawing near).
@@ -236,7 +118,11 @@ type Runtime struct {
 	contracts *ContractBook
 	hooks     WorldHooks
 	agents    map[string][]*AgentUnit
-	distress  map[string]DistressCall
+	// agentIndex maps a division's exact unit name to its roster unit:
+	// findAgentLocked runs once per unit per step, and the 48-unit roster
+	// would otherwise fold and trim every name on each call (#4587).
+	agentIndex map[string]map[string]*AgentUnit
+	distress   map[string]DistressCall
 	// inflight holds each agent's outstanding remote decision.
 	inflight map[string]*remoteDecision
 	// leadBy is who each hirer chose to lead its hired Traders (the hirer
@@ -300,6 +186,7 @@ func NewRuntime(cfg Config, store MemoryStore, dayStore EscortDayStore, hooks Wo
 		contracts:     NewContractBook(dayStore),
 		hooks:         hooks,
 		agents:        make(map[string][]*AgentUnit),
+		agentIndex:    make(map[string]map[string]*AgentUnit),
 		distress:      make(map[string]DistressCall),
 		inflight:      make(map[string]*remoteDecision),
 		leadBy:        make(map[string]string),
@@ -495,11 +382,7 @@ func (r *Runtime) StepAgentTick(
 		return Decision{}, AgentUnit{}, false
 	}
 	if unit.DeadUntilMs > 0 {
-		waitingForRess := nowMs < unit.DeadUntilMs
-		if waitingForRess && unit.Role == RoleTrader && unit.HiredBy == "" && !r.hasLivingResurrectingEscortLocked(unit, nowMs) {
-			waitingForRess = false
-		}
-		if waitingForRess {
+		if nowMs < unit.DeadUntilMs {
 			snapshot := *unit
 			r.mu.Unlock()
 			return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, snapshot, true
@@ -510,13 +393,8 @@ func (r *Runtime) StepAgentTick(
 		return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, snapshot, true
 	}
 
-	var enrichedBuf [24]ObservedPlayer
-	var enriched []ObservedPlayer
-	if len(nearby) <= len(enrichedBuf) {
-		enriched = enrichedBuf[:0]
-	} else {
-		enriched = make([]ObservedPlayer, 0, len(nearby))
-	}
+	// Remote decisions can retain this slice. Allocate only for actors in range.
+	enriched := make([]ObservedPlayer, 0, len(nearby))
 	for _, p := range nearby {
 		if p.HPPercent <= 0 {
 			continue
@@ -528,6 +406,7 @@ func (r *Runtime) StepAgentTick(
 			p.GoldStolen = mem.GoldStolen
 			p.LastNote = mem.LastNote
 		}
+		p.AttackingCaravan = r.isAttackingCaravanLocked(division, unit, p, nowMs)
 		enriched = append(enriched, p)
 	}
 	if contract, ok := r.contracts.ActiveContractFor(division, unit.Name); ok && contract.TraderIsAI {
@@ -554,6 +433,7 @@ func (r *Runtime) StepAgentTick(
 		Escorted:           r.hasLiveEscortLocked(unit),
 		CargoStars:         unit.CargoStars,
 		CargoStacks:        unit.CargoStacks,
+		CarryingLoot:       unit.Role == RoleThief && unit.carriesGoods,
 		UnderAttack:        unit.UnderAttack,
 		ParleyReady:        unit.Role == RoleTrader && r.parleys.CanOfferParley(division, unit.Name, nowMs),
 		NearbyAllies:       countFriendlyHunters(enriched),
@@ -585,7 +465,8 @@ func (r *Runtime) StepAgentTick(
 		unit.needsManaRecovery = false
 	}
 	mustRejoin := r.escortMustRejoinLocked(unit)
-	if mustRejoin || (unit.HiredBy != "" && decision.Action == ActionRecruitEscort) {
+	thiefLooting := unit.Role == RoleThief && (unit.carriesGoods || (unit.lootGID != 0 && unit.lootGoods && nowMs < unit.lootUntilMs) || nowMs < unit.lootHoldUntilMs)
+	if mustRejoin || (unit.HiredBy != "" && decision.Action == ActionRecruitEscort) || thiefLooting {
 		decision = Decision{Action: ActionContinueRoute, Source: BrainHardcoded}
 	} else if worldThreatActive {
 		decision = Decision{Action: ActionAttackTarget, Source: BrainHardcoded}
@@ -593,21 +474,20 @@ func (r *Runtime) StepAgentTick(
 	unit.lastAction = decision.Action
 	decision.Dialogue = SafeDialogue(decision.Dialogue)
 	decision.MemoryNote = SafeDialogue(decision.MemoryNote)
-	prevSpokeAtMs := unit.LastSpokeAtMs
-	prevLine := unit.LastSpokenLine
 	effects := r.applyDecisionLocked(unit, decision, worldThreatActive, mustRejoin, casting, nowMs)
+	speak := r.hooks.OnAgentChat != nil && !casting && unit.claimDialogue(decision.Dialogue, nowMs)
 	if decision.Action == ActionReinforceAlly && unit.State == StateInCombat {
 		decision.Action, decision.TargetName = ActionAttackTarget, unit.LastAttacker
 	}
 	snapshot := *unit
 	var ferry *Waypoint
-	if snapshot.State == StateTraveling && !r.waitForEscortLocked(unit) && snapshot.WaypointIndex < len(snapshot.Route) && snapshot.Route[snapshot.WaypointIndex].FerryTargetID != 0 {
+	if snapshot.State == StateTraveling && snapshot.WaypointIndex < len(snapshot.Route) && snapshot.Route[snapshot.WaypointIndex].FerryTargetID != 0 {
 		point := snapshot.Route[snapshot.WaypointIndex]
 		ferry = &point
 	}
 	r.mu.Unlock()
 	if effects.drop > 0 && r.hooks.OnParleyCargoDrop != nil {
-		r.hooks.OnParleyCargoDrop(division, snapshot.Name, snapshot.RegionID, snapshot.X, snapshot.Y, snapshot.Z, effects.drop, snapshot.StackValueGold)
+		r.hooks.OnParleyCargoDrop(ParleyDrop{Division: division, Trader: snapshot.Name, Thief: effects.dropTo, Stacks: effects.drop})
 	}
 	if effects.reward != nil {
 		r.payEscort(division, *effects.reward, snapshot.Name, nowMs)
@@ -669,10 +549,8 @@ func (r *Runtime) StepAgentTick(
 		}
 		r.mu.Unlock()
 	}
-	if decision.Dialogue != "" && r.hooks.OnAgentChat != nil {
-		if decision.Dialogue != prevLine || nowMs-prevSpokeAtMs >= 15_000 {
-			r.hooks.OnAgentChat(division, snapshot.Name, snapshot.RegionID, decision.Dialogue)
-		}
+	if speak {
+		r.hooks.OnAgentChat(division, snapshot.Name, snapshot.RegionID, decision.Dialogue)
 	}
 	return decision, snapshot, true
 }
@@ -686,6 +564,11 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 	effects := agentEffects{}
 	defer func() { unit.AvailableForHire = hireable(unit) }()
 	unit.Walking = false
+	unit.EscortPace = 0
+	if unit.Role == RoleTrader && (casting || worldThreatActive || d.Action == ActionAttackTarget || d.Action == ActionOfferParley || d.Action == ActionUsePotion) {
+		// Fighting and tending the caravan are not failed travel attempts.
+		unit.lastMoveAtMs, unit.progressAtMs = 0, 0
+	}
 	if tp := unit.pendingTeleport; tp != nil {
 		unit.pendingTeleport = nil
 		unit.place(*tp, nowMs)
@@ -764,7 +647,7 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 			unit.UnderAttack = false
 			dropGold := int64(dropStacks) * unit.StackValueGold
 			r.parleys.StartParley(unit.Division, unit.Name, d.TargetName, unit.RegionID, dropStacks, dropGold, nowMs)
-			effects.drop = dropStacks
+			effects.drop, effects.dropTo = dropStacks, d.TargetName
 		}
 	case ActionAttackTarget:
 		unit.State = StateInCombat
@@ -820,10 +703,13 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 			if WaypointDistance(position(unit), unit.lootAt) <= lootPickupReach {
 				effects.pickup = unit.lootGID
 				unit.lootGID = 0
+				unit.lootHoldUntilMs = nowMs + lootHoldWindowMs
 			} else {
 				unit.Walking = false
 				r.moveLocked(unit, unit.lootAt, stepDistanceFor(unit))
 			}
+		case !mustRejoin && nowMs < unit.lootHoldUntilMs:
+			// Hold at the cargo pile until the next 100ms scan hands over the next stack.
 		case unit.denCargo:
 			// A hired Thief holds its haul in the Den until its hirer
 			// comes to sell it (thiefcargo.go): it strolls there, no follow.
@@ -842,29 +728,37 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 			unit.State = StateTraveling
 			r.stepVengeanceLocked(unit, nowMs)
 		case unit.State == StateIdleInTown || unit.State == StateRecruiting:
-			// Town agents stroll around town until dispatched, hired or called to reinforce.
+			// Wait by the shop until dispatched, hired or called to reinforce.
 			r.wanderInTownLocked(unit, nowMs)
 		default:
 			unit.State = StateTraveling
 			effects.reward = r.advanceAlongRouteLocked(unit, nowMs)
 		}
 	}
-	if d.Dialogue != "" {
-		unit.LastSpokenLine = d.Dialogue
-		unit.LastSpokeAtMs = nowMs
-	}
 	return effects
 }
 
 func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortContract {
-	if r.waitForEscortLocked(unit) {
-		unit.lastMoveAtMs, unit.progressAtMs = nowMs, 0
-		return nil
-	}
 	var completed *EscortContract
 	if len(unit.Route) == 0 {
 		unit.Route = r.route(unit)
 		unit.WaypointIndex = 0
+	}
+	thiefEnd := len(unit.Route) - 1
+	if unit.Role == RoleThief {
+		if start, end, ok := thiefRouteBounds(unit.Route); ok {
+			thiefEnd = end
+			if unit.WaypointIndex < start {
+				unit.WaypointIndex = start
+			}
+			if unit.WaypointIndex > end {
+				unit.OriginTown, unit.DestTown = unit.DestTown, unit.OriginTown
+				unit.Route = r.route(unit)
+				s, _, _ := thiefRouteBounds(unit.Route)
+				unit.WaypointIndex = s
+				return nil
+			}
+		}
 	}
 	if unit.WaypointIndex >= len(unit.Route) {
 		return nil
@@ -886,12 +780,21 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 			unit.progressAtMs = 0
 			return nil
 		}
-		// A stuck run skips an off-road bend, and in the end is set onto
-		// the waypoint it cannot reach rather than standing forever.
+		// A trader must walk to required stops even outside player view.
+		// A long search from the gate can otherwise jump to the ferry
+		// seller and immediately trigger the crossing in the same tick.
+		if unit.Role == RoleTrader && !target.Scenic {
+			return nil
+		}
 		stalled := unit.noteProgress(nowMs)
+		skipAfter := stuckSkipMs
+		if target.Scenic && unit.Role == RoleTrader {
+			// An optional bend should not hold up the run while a long
+			// search tries to reach a randomly chosen off-road point.
+			skipAfter = 4_000
+		}
 		switch {
-		case (target.Scenic || (unit.HiredBy != "" && unit.Role == RoleTrader)) && stalled >= stuckSkipMs:
-			// A hired Trader never teleports: it tries the next waypoint.
+		case (target.Scenic || unit.Role == RoleThief) && stalled >= skipAfter:
 			unit.WaypointIndex++
 			unit.progressAtMs = 0
 			return nil
@@ -903,13 +806,20 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 	}
 	unit.progressAtMs = 0
 	unit.WaypointIndex++
+	if unit.Role == RoleThief && unit.WaypointIndex > thiefEnd {
+		unit.OriginTown, unit.DestTown = unit.DestTown, unit.OriginTown
+		unit.Route = r.route(unit)
+		s, _, _ := thiefRouteBounds(unit.Route)
+		unit.WaypointIndex = s
+		return nil
+	}
 	if unit.WaypointIndex < len(unit.Route) {
 		return nil
 	}
 
-	// Arrived at destination terminal: complete delivery & rotate route.
+	// Arrived at destination terminal: hired Traders finish selling at the
+	// town's specialty shop via superviseHireLocked; own runs deliver here.
 	if unit.HiredBy != "" {
-		r.endHireLocked(r.hiresOfLocked(unit.Division, unit.HiredBy), HireCompleted, nowMs)
 		return nil
 	}
 	unit.State = StateDelivering
@@ -922,6 +832,7 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 			r.contracts.PaidEscortsToday(unit.Division, contract.HunterName, nowMs) < MaxPaidEscortsPerDay {
 			completed = &contract
 		}
+		log.WithFields(log.Fields{"trader": unit.Name, "from": unit.OriginTown, "to": unit.DestTown, "stars": unit.CargoStars}).Info("caravan-ai: trade delivered")
 		r.finishRunLocked(unit, nowMs)
 		unit.CargoStacks = 10
 		unit.State = StateIdleInTown

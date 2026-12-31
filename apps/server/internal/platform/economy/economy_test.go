@@ -12,6 +12,7 @@ number below is known.
 package economy
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -61,7 +62,7 @@ type fileSnapshotter struct {
 fileSnapshotter.SnapshotTo
 ================
 */
-func (f fileSnapshotter) SnapshotTo(path string) error {
+func (f fileSnapshotter) SnapshotTo(_ context.Context, path string) error {
 	bytes, err := os.ReadFile(f.source)
 	if err != nil {
 		return err
@@ -200,7 +201,7 @@ func TestSeriesFoldMintBurnNetAndReason(t *testing.T) {
 		{gold: -50, reason: "repair", atS: dayStart + 2*3600 + 5},
 	}, nil, nil)
 	service, handler := newTestService(t, source, time.Unix(dayStart+3*3600, 0))
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -253,7 +254,7 @@ func TestFlowsAlignEveryBucket(t *testing.T) {
 		{gold: -40, reason: "repair", atS: dayStart + 2*3600},
 	}, nil, nil)
 	service, handler := newTestService(t, source, time.Unix(dayStart+3*3600, 0))
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	status, body := get(t, handler, fmt.Sprintf("/economy/v1/flows?bucket=1h&from=%d&to=%d", dayStart, dayStart+2*3600), true)
@@ -305,7 +306,7 @@ func TestTradeAnswersCaravanSalesByBucket(t *testing.T) {
 	if status, body := get(t, handler, target, true); status != http.StatusServiceUnavailable || errorCode(body) != "no_snapshot" {
 		t.Fatalf("trade before a snapshot %d %v", status, body)
 	}
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	status, body := get(t, handler, target, true)
@@ -356,7 +357,7 @@ func TestDistributionCountsGoldGearAndActivity(t *testing.T) {
 		{"d1", character("b", 0, stale, "")},
 	}, [][2]string{{"a", `{"capacity":150,"gold":900,"rows":[]}`}})
 	service, handler := newTestService(t, source, now)
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	status, body := get(t, handler, "/economy/v1/distribution", true)
@@ -385,6 +386,52 @@ func TestDistributionCountsGoldGearAndActivity(t *testing.T) {
 	status, body = get(t, handler, fmt.Sprintf("/economy/v1/series?metric=gold_total&division=d1&bucket=1h&from=%d&to=%d", dayStart, dayStart), true)
 	if points, _ := body["points"].([]any); status != http.StatusOK || len(points) != 1 || points[0].(map[string]any)["sum"] != "100" {
 		t.Fatalf("division gold_total %d %v, want [100]", status, body)
+	}
+}
+
+/*
+================
+TestActiveGoldIsTheMiddleActiveAccount
+
+Nothing before the first snapshot; then the middle active account's gold,
+its characters and warehouse together, without the accounts that are away.
+================
+*/
+func TestActiveGoldIsTheMiddleActiveAccount(t *testing.T) {
+	now := time.Unix(dayStart, 0)
+	recent, stale := now.Add(-time.Hour).UnixMilli(), now.Add(-30*24*time.Hour).UnixMilli()
+	character := func(account string, gold, login int64) [2]string {
+		return [2]string{"d1", fmt.Sprintf(`{"accountId":%q,"gold":%d,"lastLoginAtMs":%d}`, account, gold, login)}
+	}
+	source := writeSnapshotSource(t, nil, [][2]string{character("poor", 10, recent), character("middle", 100, recent),
+		character("middle", 200, stale), character("hoard", 1_000_000, recent), character("away", 5, stale)},
+		[][2]string{{"middle", `{"capacity":150,"gold":700,"rows":[]}`}})
+	service, _ := newTestService(t, source, now)
+	if median, accounts, taken := service.ActiveGold(); median != 0 || accounts != 0 || taken {
+		t.Fatalf("before a snapshot: %d gold, %d accounts, taken %v", median, accounts, taken)
+	}
+	if err := service.Snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if median, accounts, taken := service.ActiveGold(); median != 1000 || accounts != 3 || !taken {
+		t.Fatalf("%d gold, %d accounts, taken %v, want 1000 and 3", median, accounts, taken)
+	}
+}
+
+/*
+================
+TestActiveGoldOfAnEmptyShardIsAReading
+
+A snapshot without an active account counts none, but it was taken.
+================
+*/
+func TestActiveGoldOfAnEmptyShardIsAReading(t *testing.T) {
+	service, _ := newTestService(t, writeSnapshotSource(t, nil, nil, nil), time.Unix(dayStart, 0))
+	if err := service.Snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if median, accounts, taken := service.ActiveGold(); median != 0 || accounts != 0 || !taken {
+		t.Fatalf("%d gold, %d accounts, taken %v, want an empty reading", median, accounts, taken)
 	}
 }
 
@@ -422,7 +469,7 @@ func TestNetMintFlagRaisesOnASpike(t *testing.T) {
 	}
 	ledger = append(ledger, ledgerFixture{gold: 5000, reason: "monster_gold", atS: dayStart + 8*86400 + 60})
 	service, handler := newTestService(t, writeSnapshotSource(t, ledger, nil, nil), time.Unix(dayStart+9*86400, 0))
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	status, body := get(t, handler, fmt.Sprintf("/economy/v1/flags?from=%d&to=%d", dayStart+7*86400, dayStart+9*86400-1), true)
@@ -460,7 +507,7 @@ func TestNetMintFlagPerOnlineHourThroughHandler(t *testing.T) {
 	seed := func(t *testing.T, spikeHours int64) http.Handler {
 		t.Helper()
 		service, handler := newTestService(t, writeSnapshotSource(t, ledger, nil, nil), now)
-		if err := service.Snapshot(); err != nil {
+		if err := service.Snapshot(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		var rows []KillStatRow
@@ -509,7 +556,7 @@ func TestHandlerGuardAndContractErrors(t *testing.T) {
 	if status, body := get(t, handler, "/economy/v1/series?metric=gold_net", true); status != http.StatusServiceUnavailable || errorCode(body) != "no_snapshot" {
 		t.Fatalf("series before a snapshot %d %v", status, body)
 	}
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for target, want := range map[string]string{

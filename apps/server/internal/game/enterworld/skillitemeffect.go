@@ -52,6 +52,10 @@ compileTimedItemEffect
 
 Only direct, self-owned timed jobs are admitted. Costs, target selection,
 links, summons and repeating programs need their own complete producers.
+
+Column 15 is not judged: the client stores it and never reads it. Of the
+item skills only the siege quests' scrolls (#4979) author one, and it
+repeats the two-hour COOLTIME their items carry, which the item path times.
 ================
 */
 func compileTimedItemEffect(fields []string, row SkillRow) (SkillTimedEffect, bool) {
@@ -60,7 +64,7 @@ func compileTimedItemEffect(fields []string, row SkillRow) (SkillTimedEffect, bo
 		row.ChainNext != 0 || !row.ReplacementPinned || row.EffectDurationMs == 0 {
 		return result, false
 	}
-	for _, col := range []int{9, 12, 13, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 53, 54, 55, 56} {
+	for _, col := range []int{9, 12, 13, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 53, 54, 55, 56} {
 		if fields[col] != "0" {
 			return result, false
 		}

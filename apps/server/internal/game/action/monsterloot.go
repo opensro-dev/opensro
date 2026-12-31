@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/jobgear"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/monster"
@@ -159,29 +160,6 @@ func (rt *Runtime) rollCombinedMillion() (uint32, bool) {
 // Class probabilities are compiled once from the version-joined native tables.
 /*
 ================
-selectEquipmentGroup
-================
-*/
-func (rt *Runtime) selectEquipmentGroup(level uint8, rare bool) (int, bool) {
-	roll, ok := rt.rollCombinedMillion()
-	if !ok {
-		return 0, false
-	}
-	if rare && (rt.SealRates.Enabled() || rt.SunRate.Active() || rt.SunCurveFix) {
-		// Port-only, not native, beta balance: the degree-9 Star and Moon
-		// band runs to level 94 while the beta seal rates are on
-		// (loot/sealband.go, owner 2026-10-13), the Sun class is wider
-		// while the Sun rate is, and the degree-8 Sun class sits at its
-		// floor while the curve fix is (loot/sunscale.go, owners
-		// 2026-10-20 and 2026-12-01); they compose, band first. None of
-		// them, and the roll is the native one.
-		return loot.ComposedRareGroup(level, roll, rt.SealRates.Enabled(), rt.SunRate.MassMultiplier(), rt.SunCurveFix)
-	}
-	return loot.EquipmentGroup(level, rare, roll)
-}
-
-/*
-================
 resolveMonsterDropCountry
 ================
 */
@@ -230,13 +208,15 @@ func (rt *Runtime) rollDroppedEquipmentPlus() (uint8, bool) {
 /*
 ================
 equipmentVarianceFieldCount
+
+Job gear rolls as the equipment whose stats it has.
 ================
 */
 func equipmentVarianceFieldCount(ref *enterworld.ItemRef) int {
 	if ref == nil {
 		return 0
 	}
-	switch ref.TypeIDs[2] {
+	switch jobgear.StatFlags(ref.TypeFlags()) >> 7 & 15 {
 	case 6: // weapons
 		return 7
 	case 5, 12: // CH/EU accessories
@@ -327,7 +307,7 @@ func (rt *Runtime) prepareEquipmentDrop(
 equipmentGroup
 
 The class an equipment pick rolls from. Native, and for every ordinary
-monster, the level row's own weighted class (selectEquipmentGroup). With
+monster, the level row's own weighted class, including the beta cave rule. With
 SRO_UNIQUE_MAX_LEVEL_LOOT on, every unique draws its ordinary (non-seal)
 equipment from that level's highest class instead, because the strength
 tiers of one degree differ by required level and a unique reward should be
@@ -339,7 +319,14 @@ func (rt *Runtime) equipmentGroup(monster monster.Instance, level uint8, rare bo
 	if !rare && rt.UniqueRules.MaxLevelLoot && RollsUniqueDrops(monster.Rarity()) {
 		return loot.SpecialEquipmentGroup(level)
 	}
-	return rt.selectEquipmentGroup(level, rare)
+	roll, ok := rt.rollCombinedMillion()
+	if !ok {
+		return 0, false
+	}
+	if rare && (rt.SealRates.Enabled() || rt.SunRate.Active() || rt.SunCurveFix) {
+		return rt.rareRules(&monster).Group(level, roll)
+	}
+	return loot.EquipmentGroup(level, rare, roll)
 }
 
 // rareEquipmentDomain is the native rare roll's modulus: rand() % 1000 == 1.
@@ -506,10 +493,47 @@ func (rt *Runtime) prepareEquipmentDropKind(monster monster.Instance, at simulat
 	}, at, droppedBy, now)
 }
 
-// uniquePopTicketCount is the guaranteed Magic Pop tickets of one unique
-// kill (port-only, not native; owner 2026-12-01: two, raised from the one
-// of 2026-10-20).
-const uniquePopTicketCount = 2
+// The guaranteed Magic Pop tickets of one unique kill (port-only, not
+// native): two for a unique the shard is told of (owner 2026-12-01, raised
+// from the one of 2026-10-20), one for a dungeon boss (owner 2026-12-24:
+// they stand in every party's own copy and left half of all the tickets).
+const (
+	uniquePopTicketCount      = 2
+	dungeonBossPopTicketCount = 1
+)
+
+/*
+================
+UniquePopTickets
+
+The tickets SRO_UNIQUE_POP_TICKET leaves for one kill of a unique. A
+dungeon boss is one the shard is never told of: the unannounced grade 8,
+or any unique of the Forgotten World's species, whose worlds keep their
+notices to themselves (temple.SilencesUniqueNotices). The catalogue
+publishes the same count.
+================
+*/
+func UniquePopTickets(rarity uint8, codename string) int {
+	if !monster.RarityAnnounces(rarity) || monster.IsTempleSpecies(codename) {
+		return dungeonBossPopTicketCount
+	}
+	return uniquePopTicketCount
+}
+
+/*
+================
+bossHelper
+
+Whether the monster is a helper a Forgotten World boss called to its side.
+Its kill leaves the native drops only: this server's own extras for a
+unique (the Magic Pop ticket, the guaranteed seals with their pet gear, the
+stone and scroll rows) are for the boss, and two of its helpers wear the same
+boss grade.
+================
+*/
+func bossHelper(mob monster.Instance) bool {
+	return mob.SummonerGID != 0 && monster.IsTempleSpecies(mob.Ref.BaseCodename())
+}
 
 // consumableMixNames are the drop mix's names for the planner's seven
 // consumable categories (loot.ConsumableFamilies order).
@@ -529,6 +553,24 @@ func (rt *Runtime) planMonsterKillLoot(
 	monster monster.Instance,
 	pose monster.Pose,
 	nowMs int64,
+) ([]grounditem.Item, sealPityDelta) {
+	return rt.planKillLoot(snapshot, monster, pose, nowMs, lootPlanMode{})
+}
+
+/*
+================
+planKillLoot
+
+planMonsterKillLoot under a mode (enraged_loot.go); the zero mode is the
+native plan.
+================
+*/
+func (rt *Runtime) planKillLoot(
+	snapshot *enterworld.Character,
+	monster monster.Instance,
+	pose monster.Pose,
+	nowMs int64,
+	mode lootPlanMode,
 ) ([]grounditem.Item, sealPityDelta) {
 	if snapshot == nil || snapshot.Level == nil {
 		return nil, sealPityDelta{}
@@ -623,7 +665,8 @@ func (rt *Runtime) planMonsterKillLoot(
 	}
 	items := rt.deps.ItemReferences()
 	for pass := 0; pass < passes && len(prepared) < capacity; pass++ {
-		if pass < nativePasses && items != nil {
+		// A lower Enraged rank's draw leaves the gold to rank 1.
+		if pass < nativePasses && items != nil && !mode.ordinaryOnly {
 			if heap, ok := rt.prepareGoldHeap(items, monster, at, snapshot.Name, now); ok {
 				prepared = append(prepared, heap)
 			}
@@ -675,12 +718,24 @@ func (rt *Runtime) planMonsterKillLoot(
 		planned = rt.scatterMonsterDrop(planned, at, monster.Rarity())
 		admitted = append(admitted, planned)
 	}
+	// Port-only, custom (enraged_loot.go): a lower Enraged rank's draw
+	// is the ordinary families alone, with no once-per-kill hook; with
+	// the Enraged seals table the native Moon and Sun stand aside.
+	if mode.ordinaryOnly {
+		return rt.ordinaryEnragedDraw(admitted), sealPityDelta{}
+	}
+	if mode.enragedSeals {
+		admitted = rt.withoutMoonAndSun(admitted)
+	}
 	// Port-only, not native (#1690): the seal pity counters settle
 	// against the admitted list, and a reached threshold appends its
 	// forced drop here, before the pet-gear and pop-ticket appends
-	// (sealpity.go). Off and shadow draw no extra roll.
+	// (sealpity.go). Off and shadow draw no extra roll. The Enraged
+	// seals table keeps every counter still (owner, Phase 4).
 	var pity sealPityDelta
-	admitted, pity = rt.planSealPity(snapshot, monster, at, admitted, now)
+	if !mode.enragedSeals {
+		admitted, pity = rt.planSealPity(snapshot, monster, at, admitted, now)
+	}
 	// Port-only: derive pet loot from actual admitted equipment, preserving
 	// native monster tables, degrees, ranks, beta rates, capacity and level gaps.
 	for _, parent := range admitted {
@@ -690,26 +745,44 @@ func (rt *Runtime) planMonsterKillLoot(
 		}
 	}
 
-	// Port-only, not native (owner 2026-10-20, count raised 2026-12-01):
-	// with SRO_UNIQUE_POP_TICKET a unique kill leaves exactly two Magic
-	// Pop tickets. The native assigned rows already carry the card at
-	// probability 1.0 (two for the Bone Lord and the Roc), so every
-	// admitted native card is retired and the guaranteed two replace
-	// them: never one, never three. They are appended after admission
+	if rt.FellowLoadout {
+		for _, parent := range admitted {
+			if parentRef, ok := rt.deps.ItemReferences().ItemRefByID(parent.RefObjID); ok && parentRef != nil &&
+				parentRef.TypeIDs[0] == 3 && parentRef.TypeIDs[1] == 1 {
+				if item, won := rt.prepareFellowLoot(snapshot, monster.Ref.Level, at, now); won {
+					item.OwnerJID = ownerJID
+					admitted = append(admitted, rt.scatterMonsterDrop(item, at, monster.Rarity()))
+				}
+				break
+			}
+		}
+	}
+
+	// Port-only, not native (owner 2026-10-20): with
+	// SRO_UNIQUE_POP_TICKET a unique kill leaves exactly the Magic Pop
+	// tickets UniquePopTickets names. The native assigned rows already
+	// carry the card at probability 1.0 (two for the Bone Lord and the
+	// Roc), so every admitted native card is retired and the guaranteed
+	// ones replace them. They are appended after admission
 	// and the drop cap, like the unique prepass, so neither can take
 	// them; a plan is one kill (reward_group.go plans once per kill), so
-	// a party kill also leaves exactly two. Off, the native rows flow as
+	// a party kill leaves no more. Off, the native rows flow as
 	// generated. If a guaranteed ticket cannot be prepared the native
 	// cards stay, rather than retiring them for a partial guarantee.
 	if rt.UniqueRules.PopTicket && RollsUniqueDrops(monster.Rarity()) {
-		tickets := make([]grounditem.Item, 0, uniquePopTicketCount)
-		for range uniquePopTicketCount {
+		count := UniquePopTickets(monster.Rarity(), monster.Ref.BaseCodename())
+		if bossHelper(monster) {
+			count = 0
+		}
+		tickets := make([]grounditem.Item, 0, count)
+		for range count {
 			ticket, ok := rt.prepareSelectedDrop(loot.DropItem{Codename: gacha.CardCodename, Count: 1, Assigned: true}, at, snapshot.Name, now)
 			if !ok {
 				tickets = nil
 				break
 			}
 			ticket.OwnerJID = ownerJID
+			ticket.UniqueGacha = true
 			tickets = append(tickets, rt.scatterMonsterDrop(ticket, at, monster.Rarity()))
 		}
 		if tickets != nil {
@@ -729,10 +802,15 @@ func (rt *Runtime) planMonsterKillLoot(
 	// drop level offers. Appended after admission and the drop cap like the
 	// ticket, so neither can take it; the ordinary rare rolls may still add
 	// seals on top.
-	if rt.UniqueRules.SealDrops {
-		for _, seal := range rt.prepareUniqueSeals(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}) {
-			seal.OwnerJID = ownerJID
-			admitted = append(admitted, rt.scatterMonsterDrop(seal, at, monster.Rarity()))
+	if rt.UniqueRules.SealDrops && !bossHelper(monster) {
+		ctx := uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}
+		seals := rt.prepareUniqueSeals(ctx)
+		if mode.enragedSeals {
+			seals = rt.withoutMoonAndSun(seals)
+		}
+		for _, reward := range rt.withUniquePetGear(snapshot, seals, ctx) {
+			reward.OwnerJID = ownerJID
+			admitted = append(admitted, rt.scatterMonsterDrop(reward, at, monster.Rarity()))
 		}
 	}
 	// Port-only, not native: while the Halloween window runs, an
@@ -750,6 +828,13 @@ func (rt *Runtime) planMonsterKillLoot(
 		box.OwnerJID = ownerJID
 		admitted = append(admitted, rt.scatterMonsterDrop(box, at, monster.Rarity()))
 	}
+	// Port-only, custom (SRO_FIELD_SUN_KILLS): an ordinary degree-10 monster
+	// can leave a Seal of Sun (fieldsun.go), after admission and the drop cap
+	// like the event boxes above.
+	if sun, ok := rt.fieldSunDrop(snapshot, monster, at, now); ok {
+		sun.OwnerJID = ownerJID
+		admitted = append(admitted, rt.scatterMonsterDrop(sun, at, monster.Rarity()))
+	}
 	// Port-only switch, native rule (#4810): with the Ch'in Tomb boxes on,
 	// a tomb monster's death rolls each box's key (tombbox.go), after
 	// admission and the drop cap like the event boxes above.
@@ -760,7 +845,7 @@ func (rt *Runtime) planMonsterKillLoot(
 	// Port-only, custom (SRO_EARN_DROP_ROWS, wave 1): the stone and rune
 	// rows, after admission and the drop cap (earn_drops.go).
 	admitted = rt.applyEarnDrops(admitted, uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}, snapshot)
-	return admitted, pity
+	return rt.withoutArenaSuns(snapshot, admitted), pity
 }
 
 // dropRollDomain is DropRoll's range: 0..32767, as combat.Roll32767.

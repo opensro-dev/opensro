@@ -96,7 +96,7 @@ func (rt *Runtime) advancePetJudged(key petOwnerKey, state *petSession, facts *p
 		return nil, false
 	}
 	ownerWorld := &state.judgedOwnerWorld
-	if !rt.Worlds.SnapshotExistingInto(simulation.WorldKey(key.division, state.character.Name), ownerWorld) {
+	if !rt.Worlds.SnapshotExistingInto(simulation.WorldKey(key.division, state.character.Name), ownerWorld, nowMs) {
 		return nil, false
 	}
 	// Relocation and summons build new followers; every tick installs the one
@@ -179,5 +179,5 @@ func (rt *Runtime) advancePetJudged(key petOwnerKey, state *petSession, facts *p
 		*following = true
 		return rt.advanceOwnerFormation(petCombatStep{key: key, state: state, snapshot: state.character, ownerWorld: ownerWorld, pet: pet, ref: ref, run: run, constraint: constraint, nowMs: nowMs}), true
 	}
-	return state.mover.AnyFollower().Advance(ownerWorld.LiveSpawnAt(nowMs), float64(rt.cosPacedRun(ref, run)), nowMs, constraint), true
+	return advanceFollower(state, ref.TidWord, ownerWorld.LiveSpawnAt(nowMs), float64(rt.cosPacedRun(ref, run)), nowMs, constraint), true
 }

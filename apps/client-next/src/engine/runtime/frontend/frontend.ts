@@ -30,7 +30,7 @@ LOADING_STALL_LIMIT_SECONDS
 How long one of the post-login loading phases (loading-create,
 loading-race, loading-dock) may sit with none of the facts its
 completion gate waits on changing - the displayed progress, the stage
-status, the stage/dock/creation readiness, the preview actor count -
+status, the stage/dock/creation readiness, the wardrobe high-water mark -
 before the wait is declared failed. The gate polls those owners and a
 poll that stalls after every asset has arrived reports no error
 (BR-261108-1908-A644: the bar full, the asset queue idle for minutes,
@@ -76,6 +76,7 @@ the screen behind a loading screen. The caller builds it once.
 export interface FrontendReadiness {
 	dock(): boolean;
 	creation(): boolean;
+	creationProgress?(): { readonly resident: number; readonly required: number; readonly pending: string; };
 	art( phase: string, generation: number ): boolean;
 }
 const ALWAYS_READY: FrontendReadiness = { dock: () => true, creation: () => true, art: () => true };
@@ -124,6 +125,8 @@ export function createFrontend(
 		stageName = "title",
 		lastPhase = "",
 		disposed = false,
+		returnToLogin = false,
+		skipTitle = false,
 		authenticated = false,
 		selectedCharacter = "",
 		cameraMoving = false;
@@ -132,6 +135,8 @@ export function createFrontend(
 	// The loading gate's last seen shape (stepLoadingWatch below): the
 	// phase generation it belongs to, the gate facts as one signature,
 	// and the phase elapsed at which that signature was first seen.
+	let reportedStall: string | null = null;
+	let wardrobeGeneration = -1, wardrobePeak = 0;
 	let loadingWatch: { generation: number; signature: string; at: number; } | null = null;
 	// This step's gate facts, read once per step (FrontendGate).
 	const gate: FrontendGate = { stage: false, dock: false, creation: false, art: false };
@@ -145,7 +150,7 @@ export function createFrontend(
 	================
 	*/
 	function readGate( facts: FrontendGate, state: FrontendSnapshot, readiness: FrontendReadiness ) {
-		facts.stage = stage.ready();
+		facts.stage = (skipTitle && state.phase === "loading-title") || stage.ready();
 		facts.dock = readiness.dock();
 		facts.creation = readiness.creation();
 		facts.art = !ART_LOADING_PHASES.includes( state.phase ) || readiness.art( state.phase, state.generation );
@@ -170,7 +175,9 @@ export function createFrontend(
 	function stepLoadingWatch(
 		state: FrontendSnapshot,
 		progress: number,
-		facts: FrontendGate
+		facts: FrontendGate,
+		status: string,
+		pending: string
 	): boolean {
 		if ( ![ "loading-create", "loading-race", "loading-dock" ].includes( state.phase ) ) {
 			loadingWatch = null;
@@ -182,7 +189,6 @@ export function createFrontend(
 			facts.dock,
 			facts.creation,
 			facts.art,
-			stageName === "creation" ? renderer.characterStats().actors : -1,
 			stage.status() ?? ""
 		].join( "|" );
 		if (
@@ -203,12 +209,32 @@ export function createFrontend(
 			code: "frontend_loading_stalled",
 			message: `Loading stalled at ${state.phase}: stage ready ${facts.stage}, dock ready ${facts.dock}, ` +
 				`creation ready ${facts.creation}, art ready ${facts.art}, progress ${progress}, ` +
-				`status ${stage.status() ?? "none"}`
+				`status ${status}, pending ${pending || "none"}, stage ${stage.waiting()}`
 		} );
-		flow.fail( "Loading stalled: " + (stage.status() ?? state.phase) );
+		reportedStall = "Loading stalled: " + status;
+		flow.fail( reportedStall );
 		return true;
 	}
 	return {
+		/*
+		================
+		skipIntro
+
+		Opt out of the scenery only. Login art, authentication and every
+		following stage still have their own normal readiness checks.
+		================
+		*/
+		skipIntro() {
+			if ( disposed || skipTitle || flow.snapshot().phase !== "loading-title" ) return;
+			skipTitle = true;
+			// The previous title frame could already be resident without the
+			// painting. Only accept art readiness from the new generation.
+			flow.reset();
+			stage.clear();
+			camera.dispose();
+			manifestInstalled = false;
+			renderer.setWorld( null );
+		},
 		/*
 		================
 		reveal
@@ -227,6 +253,9 @@ export function createFrontend(
 		================
 		*/
 		failure() {
+			if ( reportedStall && flow.snapshot().error === reportedStall ) {
+				return { message: reportedStall, reported: true };
+			}
 			const error = stage.error();
 			if ( !error ) return null;
 			const cause = stage.cause();
@@ -380,8 +409,8 @@ export function createFrontend(
 					message: degradation.message
 				} );
 			}
-			// Held character clocks reach the Agent the same way: the renderer
-			// owns the snapshot rows that hold them, this owner owns the sender.
+			// Held character clocks and a replaced GPU device reach the Agent the
+			// same way: the renderer owns them, this owner owns the sender.
 			for ( const degradation of renderer.takeDegradations?.() ?? [] ) {
 				send( {
 					kind: "client-report",
@@ -392,7 +421,13 @@ export function createFrontend(
 			}
 			const delta = last ? Math.max( 0, (now - last) / 1000 ) : 0;
 			last = now;
-			if ( authenticated && session?.phase === "signed-out" ) {
+			// Confirm clears the local world before the Agent answers logout.
+			// A refused request can skip the pending frame during maintenance.
+			const departed = flow.snapshot().phase === "world" &&
+				(session?.phase === "authenticating" || session?.phase === "failed" || session?.phase === "signed-out");
+			if ( departed || (authenticated && session?.phase === "signed-out") ) {
+				returnToLogin = departed;
+				skipTitle = false;
 				entryPending = false;
 				entering = false;
 				authenticated = false;
@@ -651,20 +686,37 @@ export function createFrontend(
 				gate.stage && gate.art && (stageName !== "dock" || gate.dock) &&
 				(stageName !== "creation" || gate.creation)
 			) flow.ready( state.generation );
-			if ( state.phase === "intro" && frame?.complete ) flow.reveal();
+			if ( state.phase === "intro" && (skipTitle || returnToLogin || frame?.complete) ) {
+				returnToLogin = false;
+				flow.reveal();
+			}
 			flow.advance( delta, frame?.complete );
 			state = flow.snapshot();
+			const wardrobe = state.phase === "loading-create" ? readiness.creationProgress?.() : undefined;
+			if ( wardrobeGeneration !== state.generation ) {
+				wardrobeGeneration = state.generation;
+				wardrobePeak = 0;
+			}
+			// Only new progress buys more time. Evictions and unrelated scene
+			// effects must not keep a genuinely stuck load alive forever.
+			if ( wardrobe?.required ) wardrobePeak = Math.max( wardrobePeak, wardrobe.resident / wardrobe.required );
+			const loadingStatus = wardrobe?.required && gate.stage && !gate.creation ?
+				`Preparing character models (${wardrobe.resident}/${wardrobe.required})` :
+				skipTitle && state.phase === "loading-title" ?
+				"Loading sign-in screen" :
+				stage.status();
 			const progress = state.phase === "loading-create" ?
-				(stage.progress() + Number( gate.creation )) / 2 :
+				(stage.progress() + (gate.creation ? 1 : wardrobePeak)) / 2 :
 				state.phase === "loading-dock" ?
 				(stage.progress() + Number( gate.dock )) / 2 :
 				stage.progress();
-			if ( stepLoadingWatch( state, progress, gate ) ) {
+			if ( stepLoadingWatch( state, progress, gate, loadingStatus ?? state.phase, wardrobe?.pending ?? "" ) ) {
 				state = flow.snapshot();
 			}
 			return {
 				...state,
-				loadingStatus: stage.status(),
+				skippedIntro: skipTitle,
+				loadingStatus,
 				loadingProgress: progress,
 				entryPending,
 				selectedCharacter,

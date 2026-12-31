@@ -80,3 +80,50 @@ test("the confirm button reads Approve from the own lock on", t => {
 	assert.equal( confirm().label, "Approve" );
 	assert.equal( confirm().disabled, true );
 });
+
+test("a prize on either table changes the final action and still requires two locks", t => {
+	const { f, confirm } = exchangeFixture( t );
+	const state = f.state.gameplay.exchange;
+	state.theirs = [ {
+		slot: 1,
+		item: {
+			slot: 20,
+			refObjId: 3630,
+			typeFlags: 108,
+			quantity: 1,
+			plus: 0,
+			durability: 0,
+			variance: "0",
+			magic: [],
+			binding: "resale"
+		}
+	} ];
+	state.ownLocked = true;
+	assert.equal( confirm().label, "Bind" );
+	assert.equal( confirm().disabled, true );
+	state.theirLocked = true;
+	assert.equal( confirm().disabled, false );
+});
+
+test("the Magic POP window offers two separate target controls only on enabled shards", t => {
+	const f = uiFixture();
+	t.after( () => f.dispose() );
+	const pool = { tree: [], levelCap: 100 };
+	Object.assign( f.state.gameplay, {
+		shardHelp: [ "prize-choice" ],
+		gacha: { visible: true, phase: "idle", npc: 1, pool }
+	} );
+	let now = 1000;
+	function targets() {
+		let frame;
+		for ( let n = 0; n < 20; n++ ) frame = f.ui.step( f.state, now += 50 ) ?? frame;
+		return defined( frame ).controls.filter( c => c.id === "gacha-china" || c.id === "gacha-europe" );
+	}
+	f.ui.event( { kind: "activate", id: "open-window:Magic Pang" } );
+	const controls = targets();
+	assert.deepEqual( controls.map( c => c.label ).sort(), [ "China", "Europe" ] );
+	f.ui.event( { kind: "activate", id: "gacha-europe" } );
+	assert.equal( targets().length, 2 );
+	Object.assign( f.state.gameplay, { shardHelp: [] } );
+	assert.equal( targets().length, 0 );
+});

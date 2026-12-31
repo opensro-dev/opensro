@@ -148,7 +148,15 @@ were over their native total, most of them fully trained, and could not raise
 any mastery. The character's server-stamped `createdAt` decides; a character
 without a readable one is native. `SRO_BETA_MASTERY=on` still gives everyone
 the budget and wins over this switch. Off (the default) is native for all.
-Our shard turns it on in `apps/server/config/shard-settings.json`.
+The closed beta now sets the early exception **off**. With
+`SRO_BETA_MASTERY_REBUILD=on`, the server checks early builds after
+acquiring the shard and before admission. Only over-budget builds are
+reset. Paid ranks and mastery costs return as SP. Basic skills and stat
+allocations stay. The character gets one optional bound Stat Recall
+scroll. Leave a bag slot free at restart if the first grant had no room.
+A receipt and the character update commit together. Turning the switch
+off prevents future repairs and does not undo a committed reset.
+See [Beta fair play](BETA-FAIR-PLAY.md) for the rehearsal and rollback.
 
 The game world reads the switch once at startup and publishes its override
 with every world-entry bootstrap. The browser skill window uses that value;
@@ -230,4 +238,24 @@ character is archived from the native seven days to one day. The store owns
 the window (`store.DeletionWindow`); the reaper and the character list read
 it, and the list sends `deleteMaturesAt`, so the select screen's countdown
 spans the same day. A client that gets no `deleteMaturesAt` (an older
-server) counts down the native seven days. Off is native.
+server) counts down the native seven days. Every row also carries
+`deletionWindowHours`, so the warning before the player confirms names the
+real wait instead of the shipped "7 days". Off is native.
+
+## Berserk looks
+
+Port-only, not native. The later Magic POP pays three scrolls that change how a
+character looks in Berserk: a panda, a penguin and a white tiger
+(`ITEM_ETC_WHAN_LOOK_CHANGE_C_*`). `SRO_BERSERK_LOOKS` (shard setting, default
+`off`) lets players use them; off, they cannot be used.
+
+- A scroll puts a one-hour row on the buff bar (the length is the item's own).
+- While it runs, every Berserk wears the suit instead of the plain Berserk body.
+- Another scroll replaces the look that is running, as the later client's own
+  text says. A scroll cannot be used while Berserk is active.
+- The server tells everyone who wears which look with the port-only `0x3FE5`
+  frame (`action/berserklook.go`): u32 object id, u8 look
+  (1 panda, 2 penguin, 3 white tiger, 0 none).
+- The suits come from the v1.696 client and are published only by a build that
+  imports the Magic POP (`SRO_MAGIC_POP_V1696`). A client without them, and an
+  older open tab, shows the plain Berserk.

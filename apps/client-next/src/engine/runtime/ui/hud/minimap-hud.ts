@@ -5,7 +5,8 @@ minimap-hud.ts - draw the minimap and its markers
 
 ===========================================================================
 */
-import type { UiRect, UiQuad } from "@/engine/contracts/ui";
+import { createMinimapMotion } from "./minimap-motion";
+import type { UiControl, UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { imageFace, imageUrlStem, isNativeImageUrl, nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -38,7 +39,12 @@ import {
 	type MinimapMarker
 } from "@/engine/foundation/ui/minimap-markers";
 import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
-import { minimapAreaName, minimapCoordinates, minimapRotation } from "@/engine/foundation/ui/hud-readouts";
+import {
+	minimapAreaName,
+	minimapCoordinates,
+	minimapRotation,
+	movementSpeedReadout
+} from "@/engine/foundation/ui/hud-readouts";
 import { minimapZoomTarget, advanceMinimapZoom } from "@/engine/foundation/ui/minimap-zoom";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
@@ -59,8 +65,16 @@ const COMPACT_MAP_GAP = 4;
 const PLAYER_MARKER_OFFSET = 8;
 // Character marker size.
 const PLAYER_MARKER_SIZE = 16;
+// How wide the zoom out button is for a finger, as the touch layout's tools.
+const COMPACT_TOUCH_SIZE = 40;
 // Index of the blocks length in a [quads, controls, blocks] draw mark.
 const MARK_BLOCKS = 2;
+
+// The movement speed's plate, from the dial's corner: over the S mark, in the
+// widest free row of the ring. The text sits centred on it.
+const SPEED_PLATE: UiRect = [ 22, 80, 60, 13 ];
+const SPEED_PLATE_COLOR = [ 0, 0, 0, 0.5 ] as const;
+const ALIGN_CENTER = 1;
 
 // Initial and reset minimap zoom.
 const INITIAL_MINIMAP_ZOOM = 160;
@@ -81,6 +95,31 @@ const MINIMAP_MARKER_STEM = "interface/minimap/mm_sign_";
 
 /*
 ================
+widenTouch
+
+Port-only, the touch layout: the dial's buttons are 14 to 24 pixels on a
+phone, too small for a finger. The whole dial above the zoom buttons opens
+the world map, and the strip with the zoom buttons is shared between them.
+Only the pointer area grows; the buttons draw where they were.
+================
+*/
+function widenTouch( controls: UiControl[], first: number, corner: UiRect, zoomIn: UiRect, zoomOut: UiRect ): void {
+	const [left, top, width] = corner, strip = zoomIn[1];
+	const height = zoomOut[1] + zoomOut[RECT_HEIGHT] - strip;
+	const split = (zoomIn[0] + zoomOut[0] + zoomOut[RECT_WIDTH]) / HALF_DIVISOR;
+	const areas: Record<string, UiRect> = {
+		"toggle-window:Map": [ left, top, width, strip - top ],
+		"minimap-in": [ split, strip, left + width - split, height ],
+		"minimap-out": [ split - COMPACT_TOUCH_SIZE, strip, COMPACT_TOUCH_SIZE, height ]
+	};
+	for ( let i = first; i < controls.length; i++ ) {
+		const hitRect = areas[controls[i]!.id];
+		if ( hitRect ) controls[i] = { ...controls[i]!, hitRect };
+	}
+}
+
+/*
+================
 MinimapHudDeps
 ================
 */
@@ -94,7 +133,9 @@ export interface MinimapHudDeps {
 		art(): ReturnType<typeof minimapArt> | undefined;
 		positions(): ReturnType<typeof minimapNpcPositions> | undefined;
 	};
-	experimental: { state(): { saved: { questTrackerMarkers: boolean; guideWaypoint: boolean; }; }; };
+	experimental: {
+		state(): { saved: { questTrackerMarkers: boolean; guideWaypoint: boolean; movementSpeed: boolean; }; };
+	};
 	mapHud: { guideWaypoint(): Pose | null; };
 	ROOT: string;
 }
@@ -107,6 +148,7 @@ createMinimapHud
 export function createMinimapHud( deps: MinimapHudDeps ) {
 	const { authoredImage, authoredText, authoredButton, rect } = deps.draw;
 	const { minimapResources, experimental, mapHud, ROOT } = deps;
+	const motion = createMinimapMotion();
 	// The published marker stem and the native character sign, spelled once:
 	// built per marker per frame, they were most of the HUD's garbage after
 	// the .texture flip (#5390, verify:allocations).
@@ -266,6 +308,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		const markers = [
 			...minimapMarkers( pose, game, next.entities, minimapZoom, inner[RECT_WIDTH] / HALF_DIVISOR )
 		];
+		const dynamicPins = markers.length;
 		for (
 			const id of questMarkerTargets(
 				game?.quests,
@@ -282,7 +325,8 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		for (
 			const spot of questLocationTargets(
 				game?.quests,
-				experimental.state().saved.questTrackerMarkers
+				experimental.state().saved.questTrackerMarkers,
+				trackedQuest
 			)
 		) {
 			if ( !minimapSameFloor( pose, spot, game ?? null ) ) continue;
@@ -295,6 +339,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		// Port-only, not native (#3394): the M map guide's
 		// picked hunting ground also on the minimap.
 		if ( experimental.state().saved.guideWaypoint ) addWaypoint( markers, pose, game, minimapZoom );
+		const pinStart = quads.length;
 		for ( const marker of markers ) {
 			sprite(
 				[
@@ -307,6 +352,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 				marker.rotation
 			);
 		}
+		if ( !view.compact ) motion.capture( quads, pinStart, markers, dynamicPins, inner, minimapZoom );
 		sprite(
 			[ cx - PLAYER_MARKER_OFFSET, cy - PLAYER_MARKER_OFFSET, PLAYER_MARKER_SIZE, PLAYER_MARKER_SIZE ],
 			later ? laterMarker( nativeCharacterSign, images ) : nativeCharacterSign,
@@ -339,6 +385,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_AREANAME!, mx, my, areaName );
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_POS_X!, mx, my, xText );
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_POS_Y!, mx, my, yText );
+		if ( experimental.state().saved.movementSpeed ) drawSpeed( drawFrame, view, mx, my, nodes );
 		const floor = minimapResources.dungeons()?.get( pose.regionId )?.find( f =>
 				f.floorIndex === game?.navigationFloor
 			),
@@ -353,6 +400,35 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 				hudData.zones[floor.floorLabel] ?? hudData.strings[floor.floorLabel] ?? ""
 			);
 		}
+	}
+
+	/*
+	================
+	drawSpeed
+
+	Port-only, not native: the movement speed in the coordinates' own type, on
+	a dark plate so it reads over any map tile.
+	================
+	*/
+	function drawSpeed( drawFrame: UiAuthoredFrame, view: HudView, mx: number, my: number, nodes: AuthoredLayout ) {
+		const value = movementSpeedReadout( view.next!.entities, view.game?.localGid );
+		if ( !value ) return;
+		const dial = nodes.GDR_MINIMAP_ALPHA!.rect;
+		const plate: UiRect = [
+			dial[0] + SPEED_PLATE[0],
+			dial[1] + SPEED_PLATE[1],
+			SPEED_PLATE[RECT_WIDTH],
+			SPEED_PLATE[RECT_HEIGHT]
+		];
+		const node = {
+			...nodes.GDR_MINIMAP_TEXT_POS_X!,
+			rect: plate,
+			hAlign: ALIGN_CENTER,
+			vAlign: ALIGN_CENTER,
+			room: undefined
+		};
+		rect( drawFrame, authoredRect( node, mx, my ), SPEED_PLATE_COLOR );
+		authoredText( drawFrame, node, mx, my, value );
 	}
 
 	/*
@@ -394,6 +470,21 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 
 	/*
 	================
+	deskCorner
+
+	The v1.150 minimap's rect on the desktop layout (not compact), known
+	before it draws: the HUD's right column hangs under it, and the
+	extended bar in that column draws first (right-column-layout.ts).
+	================
+	*/
+	function deskCorner( view: HudView, w: number ): UiRect | undefined {
+		const root = view.hudData?.root.GDR_MINIMAP;
+		if ( !root ) return undefined;
+		return [ Math.max( 0, w - VIEWPORT_MINIMAP_INSET ), 0, root.rect[RECT_WIDTH], root.rect[RECT_HEIGHT] ];
+	}
+
+	/*
+	================
 	draw
 	================
 	*/
@@ -423,6 +514,9 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		authoredButton( drawFrame, nodes.GDR_MINIMAP_ZOOMOUT!, mx, my, "minimap-out", "Zoom out" );
 		authoredButton( drawFrame, nodes.GDR_MINIMAP_BTN_TOG_MAP!, mx, my, "toggle-window:Map", "Map" );
 		if ( compact ) {
+			const zoomIn = authoredRect( nodes.GDR_MINIMAP_ZOOMIN!, mx, my );
+			const zoomOut = authoredRect( nodes.GDR_MINIMAP_ZOOMOUT!, mx, my );
+			widenTouch( controls, mapMark[1], hudCorner, zoomIn, zoomOut );
 			fitUiGroup(
 				quads,
 				controls,
@@ -470,5 +564,5 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		minimapZoom = minimapTarget = INITIAL_MINIMAP_ZOOM;
 		minimapLast = null;
 	}
-	return { draw, activate, advance, reset };
+	return { draw, deskCorner, activate, advance, reset, motion };
 }

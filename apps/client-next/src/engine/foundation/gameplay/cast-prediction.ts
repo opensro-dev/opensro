@@ -24,11 +24,19 @@ positive and -1 is a sentinel elsewhere (effects.ts).
 
 ===========================================================================
 */
-import type { CastState } from "@/engine/contracts/gameplay";
+import type { CastPredictionOutcomes, CastState } from "@/engine/contracts/gameplay";
 
 const PREDICTION_TOKEN_BASE = -0x10000;
 // How long a cancelled prediction stays published to blend out.
 const ROLLBACK_MS = 500;
+const NO_OUTCOMES = {
+	adopted: 0,
+	missed: 0,
+	queuedAdopted: 0,
+	queuedMissed: 0,
+	queuedLeadMs: 0,
+	queuedOneWayMs: 0
+} as const;
 
 /*
 ================
@@ -36,7 +44,9 @@ Prediction
 ================
 */
 interface Prediction {
-	readonly cast: CastState;
+	readonly cast: CastState & { readonly receivedAtMs: number; };
+	// Only a confirmed queued prediction has a positive delay estimate.
+	readonly queuedOneWayMs: number;
 	readonly deadlineMs: number;
 }
 
@@ -49,12 +59,23 @@ The local player's one open prediction.
 */
 export function createCastPrediction() {
 	let current: Prediction | null = null, serial = 0;
-	// Predictions the server's cast took over, and predictions it never
-	// did (refused, queued away, replaced or unanswered by the deadline).
-	// The pair rides the report diagnostics (#4745): a wrong guess is a
-	// cast animation that played and blended out, invisible in a replay
-	// unless it is counted.
-	let adopted = 0, missed = 0;
+	// Reuse the snapshot until a prediction settles. The worker reads
+	// it on every combat.state() call, including inside the frame loop.
+	let outcomes: CastPredictionOutcomes = NO_OUTCOMES;
+	/*
+	================
+	recordMiss
+
+	Only an open prediction can miss. A replacement and a refusal count alike.
+	================
+	*/
+	function recordMiss( prediction: Prediction ) {
+		outcomes = {
+			...outcomes,
+			missed: outcomes.missed + 1,
+			queuedMissed: outcomes.queuedMissed + Number( prediction.queuedOneWayMs > 0 )
+		};
+	}
 	/*
 	================
 	cancel
@@ -62,8 +83,8 @@ export function createCastPrediction() {
 	*/
 	function cancel( now: number ): boolean {
 		if ( !current || current.cast.cancelledAtMs !== undefined ) return false;
-		missed++;
-		current = { cast: { ...current.cast, cancelledAtMs: now }, deadlineMs: now + ROLLBACK_MS };
+		recordMiss( current );
+		current = { ...current, cast: { ...current.cast, cancelledAtMs: now }, deadlineMs: now + ROLLBACK_MS };
 		return true;
 	}
 	return {
@@ -75,11 +96,18 @@ export function createCastPrediction() {
 		answered by deadlineMs at the latest. Replaces an open one.
 		================
 		*/
-		predict( caster: number, skill: number, target: number, now: number, deadlineMs: number ): CastState {
+		predict(
+			caster: number,
+			skill: number,
+			target: number,
+			now: number,
+			deadlineMs: number,
+			queuedOneWayMs = 0
+		): CastState {
 			// A prediction replaced before its answer was never adopted.
-			if ( current && current.cast.cancelledAtMs === undefined ) missed++;
+			if ( current && current.cast.cancelledAtMs === undefined ) recordMiss( current );
 			serial = (serial + 1) % 0x10000;
-			const cast: CastState = {
+			const cast = {
 				token: PREDICTION_TOKEN_BASE - serial,
 				caster,
 				skill,
@@ -88,7 +116,7 @@ export function createCastPrediction() {
 				fatal: false,
 				receivedAtMs: now
 			};
-			current = { cast, deadlineMs };
+			current = { cast, deadlineMs, queuedOneWayMs };
 			return cast;
 		},
 		/*
@@ -99,13 +127,21 @@ export function createCastPrediction() {
 		takes over, removed from the plane, or undefined.
 		================
 		*/
-		adopt( caster: number, skill: number ): number | undefined {
-			const cast = current?.cast;
-			if ( !cast || cast.cancelledAtMs !== undefined || cast.caster !== caster || cast.skill !== skill ) {
+		adopt( caster: number, skill: number, now: number ): number | undefined {
+			if ( !current ) return undefined;
+			const { cast, queuedOneWayMs } = current;
+			if ( cast.cancelledAtMs !== undefined || cast.caster !== caster || cast.skill !== skill ) {
 				return undefined;
 			}
 			current = null;
-			adopted++;
+			const queued = queuedOneWayMs > 0;
+			outcomes = {
+				...outcomes,
+				adopted: outcomes.adopted + 1,
+				queuedAdopted: outcomes.queuedAdopted + Number( queued ),
+				queuedLeadMs: outcomes.queuedLeadMs + (queued ? Math.max( 0, now - cast.receivedAtMs ) : 0),
+				queuedOneWayMs: outcomes.queuedOneWayMs + queuedOneWayMs
+			};
 			return cast.token;
 		},
 		/*
@@ -141,7 +177,7 @@ export function createCastPrediction() {
 		how many predictions the server adopted, and how many it never did.
 		================
 		*/
-		outcomes: (): { readonly adopted: number; readonly missed: number; } => ({ adopted, missed }),
+		outcomes: (): CastPredictionOutcomes => outcomes,
 		open: (): boolean => !!current && current.cast.cancelledAtMs === undefined,
 		/*
 		================

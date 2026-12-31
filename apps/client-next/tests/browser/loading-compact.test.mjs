@@ -54,7 +54,7 @@ test( "compact native loading status fits below the artwork and restores desktop
 				rows,
 				width: document.documentElement.scrollWidth,
 				label: loadingScreenQuads( innerWidth, innerHeight, "scene.png", .5 ).find( q =>
-					q.texture.endsWith( "/nowloading.png" )
+					q.texture.endsWith( "/nowloading.texture" )
 				)?.rect
 			};
 		} );

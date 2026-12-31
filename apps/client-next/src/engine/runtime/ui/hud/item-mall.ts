@@ -9,9 +9,17 @@ and purchase completion. Closing a dialog never retries a purchase.
 ===========================================================================
 */
 
+import { mallEarnedOnly } from "@/engine/foundation/gameplay/item-mall-catalog";
 import type { MallGender, MallOffer, MallSilkList, MallState, MallPreviewState } from "@/engine/contracts/item-mall";
-import { mallCategoriesLater, MALL_PAGE_SIZE_LIMIT, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
+import {
+	mallCategoriesLater,
+	mallHotTabBadge,
+	mallPurchaseOutcomeText,
+	MALL_PAGE_SIZE_LIMIT,
+	MALL_ROWS_PER_PAGE
+} from "@/engine/foundation/ui/item-mall-layout";
 import { renewalGoodsCells } from "@/engine/foundation/ui/renewal-mall";
+import { mallCurrencyGroup, mallShelfHolds, mallShelves } from "@/engine/foundation/ui/mall-shelves";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import { MAGIC_CUBE_COPY } from "@/engine/foundation/gameplay/magic-cube";
 
@@ -27,6 +35,11 @@ createItemMall
 */
 export function createItemMall() {
 	let visible = false;
+	let problem = "";
+	function reject( reason: string, explain: boolean ) {
+		if ( explain ) problem = reason;
+		return null;
+	}
 	let category = -1;
 	let tab = 0;
 	let page = 0;
@@ -95,7 +108,11 @@ export function createItemMall() {
 			current.packageId === offer.packageId &&
 			current.group === offer.group && current.shop === offer.shop && current.tab === offer.tab &&
 			current.slot === offer.slot && current.silk === offer.silk && current.giftSilk === offer.giftSilk &&
-			current.allowsPoints === offer.allowsPoints
+			current.allowsPoints === offer.allowsPoints && current.honor === offer.honor &&
+			current.gold === offer.gold && current.availableAt === offer.availableAt &&
+			current.earnedDays === offer.earnedDays && current.starterSilk === offer.starterSilk &&
+			current.styleBound === offer.styleBound && current.accountBound === offer.accountBound &&
+			current.purchaseLimit === offer.purchaseLimit
 		);
 	}
 
@@ -121,6 +138,15 @@ export function createItemMall() {
 		if ( !question || state.pending || awaiting || queue.length ) return false;
 		if ( question.kind === "reserve" || question.kind === "remove" ) return true;
 		if ( question.offers.some( offer => !currentOffer( offer, state ) ) ) return false;
+		// Ordinary offers consume earned Silk first, even in a mixed cart.
+		let available = state.earnedSilk;
+		let left = points;
+		for ( const offer of question.offers ) {
+			const contribution = offer.allowsPoints ? Math.min( left, offer.silk ) : 0;
+			left -= contribution;
+			if ( mallEarnedOnly( offer ) && offer.silk > available ) return false;
+			available = Math.max( 0, available - offer.silk + contribution );
+		}
 		const silk = question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 );
 		const gift = question.offers.reduce( ( sum, offer ) => sum + offer.giftSilk, 0 );
 		return points <= state.points && points <= pointLimit() && silk - points <= state.silk + state.earnedSilk &&
@@ -144,6 +170,7 @@ export function createItemMall() {
 	}
 
 	function reset() {
+		problem = "";
 		visible = false;
 		gender = "all";
 		category = -1;
@@ -230,7 +257,32 @@ export function createItemMall() {
 		close
 		================
 		*/
+		dismissProblem() {
+			problem = "";
+		},
+		problem: () => problem,
+		outcome: ( state: MallState ) =>
+			selected ? mallPurchaseOutcomeText( state, [ selected ], quantity, points, false ) : "",
+		errorBox() {
+			return {
+				title: "Item Mall",
+				lines: problem.split( "\n" ),
+				yes: "item-mall-error-close",
+				no: "item-mall-error-close",
+				single: "confirm",
+				colors: [ [ 1, 0.44, 0.44, 1 ] ]
+			} as const;
+		},
+		escapeAction() {
+			if ( problem ) return "item-mall-error-close";
+			if ( pointDialog ) return "item-mall-points-close";
+			if ( question ) return "item-mall-question-cancel";
+			if ( selected ) return "item-mall-cancel";
+			if ( silkOpen ) return "item-mall-silk-close";
+			return popup >= 0 ? "item-mall-popup-close" : "item-mall-close";
+		},
 		close() {
+			problem = "";
 			visible = false;
 			compactView = "shop";
 			selected = null;
@@ -250,6 +302,7 @@ export function createItemMall() {
 		observe( state: MallState | undefined ) {
 			if ( !state || state.revision === revision ) return false;
 			revision = state.revision;
+			if ( visible && !state.pending && state.error ) problem = state.error;
 			if ( awaiting && state.revision !== awaiting.revision && !state.pending ) {
 				if ( state.error ) queue = [];
 				else {
@@ -419,6 +472,10 @@ export function createItemMall() {
 			silkOpen = true;
 			silkComboOpen = false;
 		},
+		closeSilk() {
+			silkOpen = false;
+			silkComboOpen = false;
+		},
 		/*
 		================
 		selectSilkPeriod
@@ -553,24 +610,24 @@ export function createItemMall() {
 		purchase
 		================
 		*/
-		purchase( state: MallState ): MallPurchase | null {
+		purchase( state: MallState, explain = false ): MallPurchase | null {
 			if ( !selected || state.pending || awaiting || queue.length || question ) return null;
-			const current = state.offers.find( offer =>
-				offer.packageId === selected?.packageId &&
-				offer.group === selected.group && offer.shop === selected.shop &&
-				offer.tab === selected.tab && offer.slot === selected.slot
-			);
+			const current = currentOffer( selected, state );
 			if (
-				!current || current.silk !== selected.silk || current.giftSilk !== selected.giftSilk ||
-				quantity > current.purchaseLimit || points > state.points || points > current.silk * quantity ||
-				points !== 0 && !current.allowsPoints
-			) return null;
-			if (
-				selected.silk * quantity - points > state.silk + state.earnedSilk ||
-				selected.giftSilk * quantity > state.giftSilk
-			) {
-				return null;
+				!current || quantity > current.purchaseLimit || points > state.points ||
+				points > current.silk * quantity || points !== 0 && !current.allowsPoints
+			) return reject( "The offer changed. Select it again.", explain );
+			const cost = selected.silk * quantity - points;
+			if ( mallEarnedOnly( selected ) && selected.silk * quantity > state.earnedSilk ) {
+				return reject(
+					`Need ${
+						selected.silk * quantity
+					} Earned Silk. You have ${state.earnedSilk}.\nEarn it through active play. Starter Silk cannot be used.`,
+					explain
+				);
 			}
+			if ( cost > state.silk + state.earnedSilk ) return reject( "Not enough Silk or Earned Silk.", explain );
+			if ( selected.giftSilk * quantity > state.giftSilk ) return reject( "Not enough Bonus Silk.", explain );
 			return { ...selected, quantity, points };
 		},
 		/*
@@ -594,15 +651,12 @@ export function createItemMall() {
 		read( state?: MallState ) {
 			const list = categories();
 			const key = list[category]?.key;
-			const tabs = state?.tabs.filter( entry => entry.category === key ) ?? [];
-			// The Recommended tab is the later client's own (issue
-			// #3257): it lists no tab of the catalogue's, it gathers
-			// the offers badged "recommended" from every tab.
-			const virtual = key === "MALL_HOT" && tabs.length > 0;
-			const shown = virtual ?
-				[ ...tabs, { shop: -1, tab: -1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_FAVORITE" } ] :
-				tabs;
-			const current = shown[tab];
+			const tabs = mallShelves( state?.tabs.filter( entry => entry.category === key ) ?? [] );
+			const current = tabs[tab];
+			// The HOT shop's tabs are the native client's flag filters
+			// (issue #6102): New item, Best item and Recommend list the
+			// offers whose package mark matches, across every shop.
+			const hotBadge = current ? mallHotTabBadge( current.category, current.label ) : undefined;
 			// The renewal main page (no category, no search) lists every
 			// badged offer: the later mall's front page shows its new, hot
 			// and recommended goods. INFERENCE: no v1.188 binary is at hand;
@@ -617,10 +671,13 @@ export function createItemMall() {
 					(names[offer.name] || MAGIC_CUBE_COPY[offer.name] || offer.name).toLowerCase().includes(
 						search.toLowerCase()
 					) :
-					current && current.shop < 0 ?
-					offer.badge === "recommended" :
-					current && offer.shop === current.shop && offer.tab === current.tab
+					current && hotBadge ?
+					offer.badge === hotBadge :
+					current && mallShelfHolds( current, offer )
 			) ?? [];
+			// Sort the filtered copy before paging. The cart retains purchase
+			// order because regular goods spend Earned Silk first.
+			if ( key !== "basket" ) offers.sort( ( a, b ) => mallCurrencyGroup( a ) - mallCurrencyGroup( b ) );
 			// The gender filter (#4480) narrows whatever list the tabs,
 			// the search or the basket chose: a gendered package must
 			// match the chosen sex, an ungendered one lists under every
@@ -671,7 +728,7 @@ export function createItemMall() {
 				selected,
 				quantity,
 				points,
-				tabs: shown,
+				tabs,
 				count: total,
 				offers: pageOffers,
 				gender,
@@ -841,7 +898,13 @@ export function createItemMall() {
 		================
 		*/
 		confirmQuestion( state: MallState ) {
-			if ( !question || !questionReady( state ) ) return;
+			if ( !question ) return;
+			if ( !questionReady( state ) ) {
+				if ( !state.pending && !awaiting && !queue.length ) {
+					problem = "Check your balances and the current basket prices.";
+				}
+				return;
+			}
 			if ( question.kind === "reserve" ) {
 				for ( const offer of question.offers ) basket.add( offer.packageId );
 			} else if ( question.kind === "remove" ) {
@@ -870,10 +933,12 @@ export function createItemMall() {
 			const current = currentOffer( next, state );
 			if (
 				!current || current.silk !== next.silk || current.giftSilk !== next.giftSilk ||
+				mallEarnedOnly( current ) && current.silk > state.earnedSilk ||
 				current.silk - next.points > state.silk + state.earnedSilk || current.giftSilk > state.giftSilk ||
 				next.points > state.points
 			) {
 				queue = [];
+				problem = "Basket stopped. Review your balance and the remaining offers.";
 				return null;
 			}
 			awaiting = { revision: state.revision, offer: current };

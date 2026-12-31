@@ -93,6 +93,19 @@ func TestGuildMemberOnlineStatusFollowsLoginAndLogout(t *testing.T) {
 		t.Fatalf("B's login at A = % X, want % X", got, want)
 	}
 
+	// A level-up reaches every online member's roster, B's own included:
+	// the block built at login kept the old level until the next one.
+	bravo.Level = level(7)
+	guild.MemberLevelChanged(server.deps, server.presence, guildE2EDivision, bravo)
+	for _, conn := range []*websocket.Conn{connAlfa, connBravo} {
+		if got, want := guildExpectFrame(t, conn, guild.OpGuildUpdatePush, "B's level-up"), guild.EncodeMemberLevel3B29(bravoJID, 7); !bytes.Equal(got, want) {
+			t.Fatalf("B's level-up = % X, want % X", got, want)
+		}
+	}
+	if want := []byte{6, byte(bravoJID), byte(bravoJID >> 8), byte(bravoJID >> 16), byte(bravoJID >> 24), 0x01, 7}; !bytes.Equal(guild.EncodeMemberLevel3B29(bravoJID, 7), want) {
+		t.Fatalf("level leg = % X, want % X", guild.EncodeMemberLevel3B29(bravoJID, 7), want)
+	}
+
 	guildSendFrame(t, connBravo, transport.OpBye, []byte{transport.ByeReasonNormal})
 	if got, want := guildExpectFrame(t, connAlfa, guild.OpGuildUpdatePush, "B's logout at A"), guild.EncodeMemberOnline3B29(bravoJID, 1); !bytes.Equal(got, want) {
 		t.Fatalf("B's logout at A = % X, want % X", got, want)

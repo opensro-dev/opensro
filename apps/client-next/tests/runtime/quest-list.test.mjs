@@ -128,11 +128,11 @@ test("placement: right edge from y 267, under the minimap; a window it would ove
 	const wide = model.questTrackerPlacement(
 		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 950, 250, 330, 120 ] ] }
 	);
-	assert.deepEqual( wide, [ 956, 370 ], "a window at the right edge moves it below, on the same side" );
+	assert.deepEqual( wide, [ 956, 374 ], "a window at the right edge moves it below, 4 px under, on the same side" );
 	const narrow = model.questTrackerPlacement(
 		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 1000, 240, 200, 40 ] ] }
 	);
-	assert.equal( narrow[1], 280 );
+	assert.equal( narrow[1], 284, "never touching the window above (owner 2026-12-12)" );
 	const clamped = model.questTrackerPlacement( {
 		screenWidth: 250,
 		screenHeight: 200,
@@ -242,6 +242,7 @@ test("window draw: the frame rings and the background tile name their authored a
 		full: [ 0, 0, 1280, 720 ],
 		hud: null,
 		text: { quads: () => [] },
+		copy: key => key,
 		resources: { has: () => true, size: () => [ 24, 24 ] },
 		windowPlacement: { frame: ( id, initial ) => initial },
 		compact: null,
@@ -322,4 +323,91 @@ test("hunt target: a quest with hunted monsters points at the first while an obj
 	assert.equal( model.questHuntTarget( open, [ "MOB_CH_MANGNYANG" ] ), "MOB_CH_MANGNYANG" );
 	assert.equal( model.questHuntTarget( open, undefined ), undefined, "a native quest keeps its NPC" );
 	assert.equal( model.questHuntTarget( met, [ "MOB_CH_MANGNYANG" ] ), undefined, "a met hunt sends to the NPC" );
+});
+
+/*
+================
+tracker slots grow over their objective lines
+
+The original client's tracker draws one background band behind a
+tracked quest's title and its objective lines (the owner's capture,
+2026-12-10), and the next quest starts under the last line. The layout
+authors each CNIFMiniQuestSlot 30 tall at a fixed y (out of y order:
+267, 327, 297), so the draw grows and restacks them.
+================
+*/
+test("tracker slots: the background band covers each quest's lines and the next quest starts under them", async () => {
+	const { placeTrackerSlots } = await load( "src/engine/runtime/ui/hud/quest-list.ts" );
+	const control = ( key, id, parent, type, className, rect, texture ) => ({
+		key,
+		id,
+		parent,
+		children: /** @type {string[]} */ ([]),
+		type,
+		className,
+		rect,
+		frame: "",
+		texture,
+		text: "",
+		color: 4294967295,
+		flags: 0,
+		rootWord: 0
+	});
+	const slot = ( key, y ) => [
+		control(
+			key,
+			Number( key ),
+			"173",
+			8,
+			"CNIFMiniQuestSlot",
+			[ 702, y, 324, 30 ],
+			"interface/quest/qst_list_background.ddj"
+		),
+		control( key + "/56", 56, key, 4, "", [ 750, y + 8, 12, 12 ], "interface/quest/qst_list_close_button.ddj" ),
+		control( key + "/57", 57, key, 0, "", [ 768, y + 7, 251, 16 ], "" )
+	];
+	const root = control( "173", 173, null, 18, "CNIFMiniQuestWnd", [ 702, 267, 324, 93 ], "" );
+	const controls = [ root, ...slot( "115", 267 ), ...slot( "121", 327 ), ...slot( "17", 297 ) ];
+	for ( const child of controls ) {
+		const parent = controls.find( c => c.key === child.parent );
+		if ( parent ) parent.children.push( child.key );
+	}
+	const layout = decodeResLayout( {
+		format: "res-ui-layout",
+		version: 1,
+		name: "questminilist",
+		root: "173",
+		controls,
+		order: controls.map( c => c.key )
+	} );
+	const window = createResLayoutWindow( layout );
+	const line = { text: "o", color: [ 1, 1, 1, 1 ] };
+	const tracked = [ { refId: 1, title: "A", folded: false, lines: [ line, line ] }, {
+		refId: 2,
+		title: "B",
+		folded: true,
+		lines: []
+	} ];
+	placeTrackerSlots( window, tracked );
+	window.hide( "17" );
+	const frame = /** @type {any} */ ({
+		paths: [],
+		quads: [],
+		controls: [],
+		full: [ 0, 0, 1280, 720 ],
+		white: [ 1, 1, 1, 1 ],
+		resources: { has: () => true, size: () => [ 4, 4 ] },
+		text: { quads: () => [] }
+	});
+	window.draw( frame, 956, 267 );
+	const band = frame.quads.filter( quad => quad.texture.includes( "qst_list_background" ) ).map( quad => quad.rect );
+	assert.deepEqual(
+		band,
+		[ [ 956, 267, 324, 62 ], [ 956, 329, 324, 30 ] ],
+		"title 30 + two 16 px lines, then the next"
+	);
+	const fold = frame.quads.filter( quad => quad.texture.includes( "qst_list_close_button" ) ).map( quad =>
+		quad.rect[1]
+	);
+	assert.deepEqual( fold, [ 275, 337 ], "a slot's own controls move with it" );
 });

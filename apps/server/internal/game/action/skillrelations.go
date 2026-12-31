@@ -16,7 +16,6 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	worldgeom "opensro.online/server/internal/game/world"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -90,6 +89,9 @@ Natively the player is in free battle when it wears a free-battle cape, group
 ================
 */
 func (rt *Runtime) inFreeBattle(c *enterworld.Character) bool {
+	if c == nil {
+		return false
+	}
 	_, cape := rt.playerRelationEquipment(c)
 	return cape >= 1 && cape <= freeBattleAllOpponents
 }
@@ -145,11 +147,19 @@ func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterw
 	if caster == nil || target == nil || caster.ID == target.ID {
 		return false
 	}
+	if enemy, _, arena := rt.styriaRelation(division, caster, target, 0); arena {
+		return enemy
+	}
 	// A begun Battle Arena match's world has its own relation, the side
 	// test alone, ahead of parties, capes, jobs and PK state
 	// (battlearena_attack.go).
 	if hostile, arena := rt.battleArenaRelation(division, caster, target); arena {
 		return hostile
+	}
+	// A ranked duel's fighters answer to the duel alone: opponents
+	// during a round, nobody else (pvpduel_relation.go).
+	if relation := rt.pvpDuelRelationOf(caster, target); relation != pvpDuelUnrelated {
+		return relation == pvpDuelEnemies
 	}
 	if rt.sharePartyObject(division, caster, target) {
 		return false
@@ -159,8 +169,8 @@ func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterw
 	// teams are enemies regardless of capes, jobs or PK state. Party
 	// protection above still precedes it (port default: the native
 	// party-inside-arena case is unpinned).
-	if rt.flagWarHostile(division, caster, target) {
-		return true
+	if enemy, arena := rt.flagWarRelation(division, caster, target); arena {
+		return enemy
 	}
 	aJob, aCape := rt.playerRelationEquipment(caster)
 	bJob, bCape := rt.playerRelationEquipment(target)
@@ -186,10 +196,23 @@ cannot attack allies inside the same non-PK context.
 ================
 */
 func (rt *Runtime) playerSkillRelationAllowed(division string, caster, target *enterworld.Character, hostile bool) bool {
+	if enemy, ally, arena := rt.styriaRelation(division, caster, target, 0); arena {
+		return hostile && enemy || !hostile && ally
+	}
 	// In a begun Battle Arena match an enemy takes hostile skills only
 	// and anyone else friendly ones only (battlearena_attack.go).
 	if enemy, arena := rt.battleArenaRelation(division, caster, target); arena {
 		return enemy == hostile
+	}
+	// A ranked duel: hostile skills between opponents, friendly ones
+	// between teammates, nothing across the duel's edge.
+	switch rt.pvpDuelRelationOf(caster, target) {
+	case pvpDuelEnemies:
+		return hostile
+	case pvpDuelAllies:
+		return !hostile
+	case pvpDuelSealed:
+		return false
 	}
 	if rt.hostilePlayerRelation(division, caster, target) {
 		return hostile
@@ -235,15 +258,29 @@ struck only by a trader or a hunter, a hunter bandit only by a thief,
 and a player outside job mode (no suit answers state 4) by neither,
 with the generic 0x3006 the validation answers. A Battle Arena world
 runs the arena's check instead (battlearena_attack.go).
+
+A ranked duel's spectator strikes no monster, as no player: the basic
+attack, skills, area victims and a companion's strike through its owner
+all ask here (port-only, custom: SRO_PVP_QUEUE, pvpduel_watch.go). The
+watch's move already dropped any attack or cast the spectator had
+running (relocateCharacter), and leaving the watch lifts this again.
 ================
 */
 func (rt *Runtime) monsterTargetRefusal(division string, attacker *enterworld.Character, target monster.Instance, now int64) uint16 {
+	if rt.pvpDuelWatching(attacker) {
+		return pvpDuelSealedRefusal
+	}
 	// A Battle Arena world answers with its own check alone
 	// (battlearena_attack.go).
 	if code, arena := rt.battleArenaMonsterRefusal(division, attacker, attacker.NativeBodyStatus, target, now); arena {
 		return code
 	}
 	if monsterBodyProtected(target) {
+		return 0x3020
+	}
+	// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique walking
+	// home refuses as an untouchable body does (simulation/enraged_leash.go).
+	if target.Ref.EnragedOf != 0 && rt.Monsters.EnragedReturning(division, target.Gid) {
 		return 0x3020
 	}
 	// A siege object answers with its own check, war or peace
@@ -321,6 +358,12 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 		target.NativeBodyStatus >= mercenaryBodyProtectedFirst && target.NativeBodyStatus <= mercenaryBodyProtectedLast {
 		return 0x3020
 	}
+	// A ranked duel answers for its fighters ahead of regions, parties,
+	// capes and PK limits (pvpduel_relation.go): basic attacks and
+	// companion strikes never pass the skill relation.
+	if code, duel := rt.pvpDuelAttackRefusal(caster, target); duel {
+		return code
+	}
 	for _, actor := range []*enterworld.Character{caster, target} {
 		at := rt.liveSpawn(simulation.WorldKey(division, actor.Name), actor, now)
 		allowed, known := worldgeom.RegionPlayerCombat(at.RegionID)
@@ -342,6 +385,12 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 			return code
 		}
 	}
+	if enemy, arena := rt.flagWarRelation(division, caster, target); arena {
+		if !enemy {
+			return 0x3006
+		}
+		return 0
+	}
 	var aggressionWeight uint32
 	for _, weight := range target.Aggressions {
 		aggressionWeight += weight
@@ -356,10 +405,6 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 		return code
 	}
 	if rt.guildsAtWar(division, caster, target) {
-		return 0
-	}
-	// Flag war opponents are legal targets (flagwar_match.go).
-	if rt.flagWarHostile(division, caster, target) {
 		return 0
 	}
 	// Natively opposing jobs are admitted at once: the suit's job byte is written when
@@ -415,7 +460,7 @@ players at level 20 and the target an aggressor or murderer.
 ================
 */
 func (rt *Runtime) attackWorldEnemy(division string, caster, target *enterworld.Character) bool {
-	if world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(caster)).Definition()); found && world.Siege() {
+	if world, found := enterworld.WorldDefinition(caster); found && world.Siege() {
 		return rt.worldPlayerEnemy(division, caster, target)
 	}
 	return caster.Level != nil && *caster.Level >= playerCombatMinimumLevel &&

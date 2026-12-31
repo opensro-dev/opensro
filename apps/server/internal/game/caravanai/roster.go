@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	RosterHunters = 20
+	RosterHunters = 28
 	RosterTraders = 10
 	RosterThieves = 10
 	// rosterHighwayThieves start on ambush patrol instead of in town.
@@ -29,7 +29,8 @@ const (
 var (
 	traderNames = []string{"Jin", "Mei", "Bao", "Lin", "Hua", "Qiao", "Fen", "Zhou", "Yun", "Tao"}
 	hunterNames = []string{"Kwan", "Sora", "Wei", "Lei", "Shan", "Ming", "Gang", "Rui", "Feng", "Long",
-		"Hao", "Jun", "Kai", "Bo", "Yi", "Xue", "Lan", "Chen", "Ning", "Tian"}
+		"Hao", "Jun", "Kai", "Bo", "Yi", "Xue", "Lan", "Chen", "Ning", "Tian",
+		"Zhen", "Peng", "Biao", "Yan", "Qing", "Kang", "Shuo", "Tai"}
 	thiefNames   = []string{"Viper", "Kael", "Crow", "Rook", "Jackal", "Shade", "Fang", "Moth", "Wisp", "Raven"}
 	rosterTowns  = []TownID{TownJangan, TownDonwhang, TownHotan}
 	rosterArms   = []string{"ITEM_CH_SPEAR_07_C_RARE", "ITEM_CH_BOW_07_C_RARE", "ITEM_CH_BLADE_07_C_RARE", "ITEM_CH_SWORD_07_C_RARE", "ITEM_CH_TBLADE_07_C_RARE"}
@@ -65,6 +66,7 @@ func defaultDivisionRoster(division string, heat map[uint16]int) []*AgentUnit {
 			gender = "F"
 		}
 		unit := &AgentUnit{
+			townSlot:    len(roster),
 			Name:        fmt.Sprintf("[AI]%s_%s", role.Title(), name),
 			Division:    division,
 			Role:        role,
@@ -117,9 +119,9 @@ func defaultDivisionRoster(division string, heat map[uint16]int) []*AgentUnit {
 				unit.OriginTown, unit.DestTown = TownHotan, TownDonwhang
 			}
 			unit.Route = SelectRoute(unit.OriginTown, unit.DestTown, 3, unit.Personality, heat)
-			if len(unit.Route) > 2 {
-				unit.WaypointIndex = 2
-				point := unit.Route[2]
+			if start, _, ok := thiefRouteBounds(unit.Route); ok {
+				unit.WaypointIndex = start
+				point := unit.Route[start]
 				unit.RegionID, unit.X, unit.Y, unit.Z = point.RegionID, point.X, point.Y, point.Z
 			}
 		} else {
@@ -233,10 +235,12 @@ func (r *Runtime) ensureDivisionRosterLoaded(division string) string {
 			unit.DedicatedEscortFor = unit.EscortingTrader
 		}
 		unit.Route = r.route(unit)
-		if unit.Role == RoleThief && unit.State == StateTraveling && len(r.cfg.Highway) > 0 && len(unit.Route) > 1 {
-			point := unit.Route[1]
-			unit.RegionID, unit.X, unit.Y, unit.Z = point.RegionID, point.X, point.Y, point.Z
-			unit.WaypointIndex = 1
+		if unit.Role == RoleThief && unit.State == StateTraveling {
+			if start, _, ok := thiefRouteBounds(unit.Route); ok {
+				point := unit.Route[start]
+				unit.RegionID, unit.X, unit.Y, unit.Z = point.RegionID, point.X, point.Y, point.Z
+				unit.WaypointIndex = start
+			}
 		}
 	}
 	for _, unit := range roster {
@@ -250,7 +254,16 @@ func (r *Runtime) ensureDivisionRosterLoaded(division string) string {
 			}
 		}
 	}
+	for _, u := range roster {
+		if u.State != StateIdleInTown && u.State != StateRecruiting {
+			continue
+		}
+		if spot, ok := r.townStandLocked(u, u.OriginTown); ok {
+			u.place(spot, 0)
+		}
+	}
 	r.agents[division] = roster
+	r.agentIndex[division] = indexAgentNames(roster)
 	r.restoreHiresLocked(division, hires, time.Now().UnixMilli())
 	return division
 }
@@ -289,10 +302,41 @@ func (r *Runtime) ActiveRoadActors(division string, nowMs int64, dst map[string]
 	return dst
 }
 
-func (r *Runtime) findAgentLocked(division, agentName string) *AgentUnit {
-	roster := r.agents[strings.TrimSpace(division)]
+/*
+================
+indexAgentNames
+
+The division roster's units by exact name, built once when the roster is
+loaded (ensureDivisionRosterLoaded): a unit's name never changes, so the
+index needs no upkeep. A query that is not an exact name (padding, case
+fold) falls back to findAgentLocked's roster scan.
+================
+*/
+func indexAgentNames(roster []*AgentUnit) map[string]*AgentUnit {
+	index := make(map[string]*AgentUnit, len(roster))
 	for _, u := range roster {
-		if strings.EqualFold(u.Name, strings.TrimSpace(agentName)) {
+		index[u.Name] = u
+	}
+	return index
+}
+
+/*
+================
+findAgentLocked
+
+The division roster unit called agentName. The exact name answers from
+the roster index without allocating; anything else (surrounding space,
+another case) walks the roster as before.
+================
+*/
+func (r *Runtime) findAgentLocked(division, agentName string) *AgentUnit {
+	division = strings.TrimSpace(division)
+	if unit, ok := r.agentIndex[division][agentName]; ok {
+		return unit
+	}
+	wanted := strings.TrimSpace(agentName)
+	for _, u := range r.agents[division] {
+		if strings.EqualFold(u.Name, wanted) {
 			return u
 		}
 	}

@@ -59,6 +59,10 @@ const (
 // Tiers is how many seal tiers the board counts.
 const Tiers = 3
 
+// maxDegree is the highest equipment degree a shard can drop: 11, at level
+// cap 110.
+const maxDegree = 11
+
 const (
 	// weekSeconds is one week in seconds; weeks open Monday 00:00 UTC.
 	weekSeconds = 7 * 24 * 60 * 60
@@ -353,7 +357,7 @@ store door.
 ================
 */
 func (s *Service) NoteSealDrop(characterID int64, degree, tier int, forced bool, at time.Time) {
-	if s == nil || characterID <= 0 || degree < 1 || degree > 9 || tier < 0 || tier >= Tiers {
+	if s == nil || characterID <= 0 || degree < 1 || degree > maxDegree || tier < 0 || tier >= Tiers {
 		return
 	}
 	if at.IsZero() {

@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
@@ -113,11 +114,27 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.items.TraderCargoDrop {
 		log.Infof("trade: transport cargo drops on rider death and field disconnect (%s)", action.EnvTraderCargoDrop)
 	}
+	// Port-only, later-native (v1.696). The login offer and the item
+	// handler share the same switch, independent of map destinations.
+	game.items.ReverseReturnParty = action.ReverseReturnPartyFromEnv()
+	game.deps.ReverseReturnParty = game.items.ReverseReturnParty
+	// Port-only, custom: the reverse return's battle check and waits.
+	game.items.ReverseReturnLimits = action.ReverseReturnLimitsFromEnv()
+	game.deps.ReverseReturnLimits = game.items.ReverseReturnLimits
+	if game.items.ReverseReturnLimits {
+		log.Infof("items: reverse return waits ON (%s)", action.EnvReverseReturnLimits)
+	}
 	// Port-only, not native: the client's sort button on the bag, the
 	// warehouses and companion bags (presentation; the moves are ordinary).
 	game.deps.InventorySort = action.InventorySortFromEnv()
 	if game.deps.InventorySort {
 		log.Infof("items: inventory sort button ON (%s)", action.EnvInventorySort)
+	}
+	// Port-only, custom: Withdraw All / Deposit All buttons beside an open
+	// warehouse's own sort button (presentation; the moves are ordinary).
+	game.deps.StorageTakeAll = action.StorageTakeAllFromEnv()
+	if game.deps.StorageTakeAll {
+		log.Infof("items: warehouse Withdraw All / Deposit All buttons ON (%s)", action.EnvStorageTakeAll)
 	}
 	// Port-only, not native: the 91-100 Shipwreck band admits level 90
 	// (temple/shipwreck90.go); the client prints the Hole band to match.
@@ -219,6 +236,15 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	game.items.FlagWar = flagWar
+	if actors, ok := game.deps.Characters.(action.FlagWarActorRegistry); flagWar.AI && ok {
+		game.items.FlagWarActors = actors
+		game.items.RemoveFlagWarPartyMember = game.parties.RemoveRuntimeActor
+		contracted := game.parties.CanPartyWithRuntimeActor
+		game.parties.CanPartyWithRuntimeActor = func(division, player, actor string) bool {
+			return game.items.FlagWarTeammate(division, player, actor) || (contracted != nil && contracted(division, player, actor))
+		}
+	}
+
 	log.Infof("flag war: daily starts %s UTC, minimum %d players (%s, %s)",
 		strings.Join(flagWar.StartTimes(), ", "), flagWar.MinPlayers,
 		action.EnvFlagWarStartUTC, action.EnvFlagWarMinPlayers)
@@ -270,12 +296,25 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.items.CaravanStarAmbush {
 		log.Infof("caravan: a fixed ambush per star replaces the rolled count (%s)", caravan.EnvStarAmbush)
 	}
+	game.items.CaravanAmbushOff = caravan.AmbushOffFromEnv()
+	if game.items.CaravanAmbushOff {
+		log.Infof("caravan: native ambush spawns are off (%s)", caravan.EnvAmbushOff)
+	}
 	game.items.TransportFollow = action.TransportFollowFromEnv()
 	game.items.JobChangeCooldownOff = action.JobChangeCooldownOffFromEnv()
 	if game.items.TransportFollow {
 		log.Infof("cos: a dismounted trade transport follows its trader (%s)", action.EnvTransportFollow)
 	}
+	game.items.CastFinishesWalk = action.CastFinishesWalkFromEnv()
+	if game.items.CastFinishesWalk {
+		log.Infof("combat: a cast at range finishes the caster's last moment of walk (%s)", action.EnvCastFinishesWalk)
+	}
+	game.items.EventCalls = action.EventCallsFromEnv()
+	if game.items.EventCalls {
+		log.Infof("events: town-registration events post chat calls that join from anywhere (%s)", action.EnvEventCalls)
+	}
 	game.items.TransportFollowTether = action.TransportFollowTetherFromEnv()
+	game.items.TransportReviveRecovery = action.TransportReviveRecoveryFromEnv()
 	if game.items.TransportFollow && game.items.TransportFollowTether {
 		log.Infof("cos: a following transport keeps its trader within 100 m (%s)", action.EnvTransportFollowTether)
 	}
@@ -288,6 +327,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		log.Infof("storage: quick moves auto-stack ON (%s)", action.EnvStorageAutoStack)
 	}
 	stats := progression.NewRuntime(game.deps)
+	stats.TrainingLocked = func(division string, c *enterworld.Character) bool {
+		return game.trainingLocked != nil && game.trainingLocked(division, c)
+	}
 	if err = applyLevelCap(stats); err != nil {
 		return err
 	}
@@ -299,6 +341,11 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.gpAccrual = guild.NewGpAccrual(game.deps, game.presence)
 	stats.SPMintedHook = func(character *enterworld.Character, spMinted int64) {
 		game.gpAccrual.NoteSPMinted(game.divisionID, character, spMinted)
+	}
+	stats.GrowthCommitted = func(character *enterworld.Character, gain progression.GrowthGain, balance int64) {
+		if game.recordGrowth != nil {
+			game.recordGrowth(character, gain, balance)
+		}
 	}
 	// The configured cap reaches the party-matching bound directly and
 	// the client through the world-entry blob (publishedLevelCap keeps
@@ -312,7 +359,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	if stats.Growth.Enabled {
-		log.Infof("progression: beta growth ON (%s): every level at the level-%d kill pace, skill EXP at that pace x%d, drop passes x%d (at most %d ordinary items a kill, 0 = no cap), gold x%d, rare (SoX) x%d", progression.EnvBetaGrowth, progression.BetaReferenceLevel, stats.Growth.SkillExpRate, stats.Growth.DropRate, stats.Growth.DropCap, stats.Growth.GoldRate, stats.Growth.RareRate)
+		log.Infof("progression: beta growth ON (%s): %s, skill EXP at that pace x%d (hunting floor x%d from level %d), drop passes x%d (at most %d ordinary items a kill, 0 = no cap), gold x%d, rare (SoX) x%d", progression.EnvBetaGrowth, stats.Growth.Bands.Describe(), stats.Growth.SkillExpRate, stats.Growth.HuntSkillFloor, progression.LevelCap, stats.Growth.DropRate, stats.Growth.DropCap, stats.Growth.GoldRate, stats.Growth.RareRate)
 		game.items.DropPassRate = stats.Growth.DropRate
 		game.items.DropCap = stats.Growth.DropCap
 		// Port-only, not native: per-family rates inside the beta rate.
@@ -333,7 +380,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 	// Port-only, not native, beta balance (owner 2026-10-13): degree-9
 	// alchemy goods only from the shop.
-	game.items.ShopOnly = progression.BetaShopOnlyDegree9FromEnv()
+	game.items.ShopOnly = commerce.ShopOnlyFromEnv()
 	if game.items.ShopOnly.Enabled() {
 		log.Infof("progression: degree-9 Lucky Powder, magic and attribute stones no longer drop (%s)", progression.EnvBetaShopOnlyDegree9)
 	}
@@ -341,7 +388,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// rates on top of RareRate. Off is today's rates.
 	game.items.SealRates = progression.BetaSealRatesFromEnv()
 	if game.items.SealRates.Enabled() {
-		log.Infof("progression: beta seal rates ON (%s): degrees 1-8 Star/Moon/Sun x3, degree 9 Star x3 Moon x2 Sun x1, on top of rare (SoX) x%d", progression.EnvBetaSealRates, max(game.items.RareRate, 1))
+		log.Infof("progression: beta seal rates ON (%s): degrees 1-8 Star/Moon/Sun x3, degrees 9-10 Star x3 Moon x2 Sun x1, on top of rare (SoX) x%d", progression.EnvBetaSealRates, max(game.items.RareRate, 1))
 	}
 	// Port-only, not native, beta balance (owner 2026-10-20): the degree-9
 	// Sun class of the rare table widens by the rate. The event rule still
@@ -352,6 +399,18 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.items.SunCurveFix = progression.SunCurveFixFromEnv()
 	if game.items.SunCurveFix {
 		log.Infof("loot: degree-8 Seal of Sun drops level with degree 9 (%s)", progression.EnvSunCurveFix)
+	}
+	// Port-only, custom (owner 2026-12-24): an ordinary degree-10 monster
+	// can drop a degree-10 Seal of Sun (action/fieldsun.go).
+	game.items.FieldSunKills, err = progression.FieldSunKillsFromEnv()
+	if err != nil {
+		return err
+	}
+	if game.items.FieldSunKills > 0 && game.items.AboveDegree9Drops.Off() {
+		log.Warnf("loot: %s is set but drops nothing while %s is on", progression.EnvFieldSunKills, progression.EnvAboveDegree9DropsOff)
+	} else if game.items.FieldSunKills > 0 {
+		log.Infof("loot: a degree-%d Seal of Sun drops on one eligible kill in %d of ordinary monsters of level %d and above (%s)",
+			action.FieldSunDegree, game.items.FieldSunKills, action.FieldSunFirstLevel, progression.EnvFieldSunKills)
 	}
 	// Port-only, not native (owner 2026-10-27, #1690): seal pity
 	// luck-debt counters for top-tier seals. Off is native loot; shadow
@@ -378,11 +437,20 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	stats.RecoverLevelVitals = func(character *enterworld.Character) error {
 		return game.items.RecoverLevelVitals(game.divisionID, character)
 	}
-	quests, err := quest.NewRuntime(game.deps, definitions, stats.ExperienceUpdater(), stats.SkillPointsUpdater())
+	questRates, err := stats.Growth.QuestRatesFromEnv()
+	if err != nil {
+		return fmt.Errorf("%s: %w", progression.EnvBetaQuestBands, err)
+	}
+	quests, err := quest.NewRuntime(game.deps, definitions, stats.QuestExperienceUpdater(questRates), stats.SkillPointsUpdater())
 	if err != nil {
 		return fmt.Errorf("quest runtime: %w", err)
 	}
 	game.quests = quests
+	quests.ApplyRoadExperience = stats.QuestExperienceUpdater(progression.GrowthRates{})
+	// Port-only, custom (the Job War daily): the job EXP a daily pays goes
+	// through the progression owner inside the reward door, scaled to the
+	// grade and outside the week's contribution.
+	quests.ApplyJobExperience = stats.QuestJobExperienceUpdater()
 	game.items.InstanceEventSink = func(event action.InstanceEvent) {
 		quests.DispatchInstanceEvent(quest.InstanceEvent{
 			Kind:       quest.InstanceEventKind(event.Kind),
@@ -407,6 +475,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// with the quest composition (wiring_quests.go).
 	game.wireQuestDoors(quests)
 	game.items.UpdateExperience = stats.ExperienceUpdater()
+	game.items.UpdateHuntExperience = stats.HuntExperienceUpdater(game.items.EscrowFellowSkillExperience)
 	// SRO_SKIN_CHANGE_RULES: the starter skin scroll leaves at level 41.
 	stats.LevelsGained = game.items.RetireStarterSkinScroll
 	// The Academy cumulated buff earns and drains on each member's kill
@@ -427,6 +496,13 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 			action.SendFrames(session, frames)
 		}
 	}
+	game.items.CharacterScene = func(divisionID, characterName string) (uint64, bool, bool) {
+		for _, session := range hub.CharacterSessions(divisionID, characterName) {
+			revision, live := session.SceneRevision()
+			return revision, live, true
+		}
+		return 0, false, false
+	}
 	// A member's guild frames: 0x3B29 deltas only while the session holds
 	// that guild's block (guild/baseline.go), every other frame as is, in
 	// one enqueue.
@@ -441,10 +517,14 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 	game.items.PushDivisionPeerFrames = func(divisionID, exceptCharacterName string, frames []wire.Frame) {
 		if exceptCharacterName != "" {
-			// A character without a bound session is not in the world, so
-			// nobody can observe it and its frames have no audience.
+			// A player without a bound session is not in the world, so
+			// nobody can observe it; a RuntimeOnly actor never has one and
+			// is observed from its own object (wiring_serveractor_peers.go).
 			sources := hub.CharacterSessions(divisionID, exceptCharacterName)
 			if len(sources) == 0 {
+				if gid, ok := serverActorPeerSource(game.deps, divisionID, exceptCharacterName); ok {
+					action.BroadcastObservedFrames(hub, divisionID, 0, gid, frames)
+				}
 				return
 			}
 			if sourceGID, ok := sources[0].CharacterObjectID(); ok {
@@ -480,11 +560,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 
 	game.items.PushMonsterCast = func(division string, source uint32, result simulation.MonsterAttackResult) {
-		public := make([]wire.Frame, len(result.Frames))
-		for i, f := range result.Frames {
-			public[i] = wire.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope}
-		}
-		action.BroadcastObservedFrames(hub, division, 0, source, public)
+		action.BroadcastObservedFrames(hub, division, 0, source, action.MonsterCastFrames(result.Frames))
 		for _, recipient := range result.Private {
 			private := make([]wire.Frame, len(recipient.Frames))
 			for i, f := range recipient.Frames {
@@ -511,13 +587,21 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// The friend request's consent shares 0x3012 with game-ready
 	// (enterworld.ConsentAnswerLength).
 	game.deps.FriendConsent = game.friends.Consent
-	community.RegisterLetter(hub, game.deps, game.presence)
+	game.mailroom = community.RegisterLetter(hub, game.deps, game.presence)
 	game.chat = chat.Register(hub, game.deps, game.presence, game.parties.Registry())
+	if stats.Growth.Enabled {
+		game.chat.SkillProgress = game.skillProgress(stats.Growth)
+	}
+	game.chat.AdvertiseDuel = game.items.AdvertiseDuel
+	game.chat.JobWarCommand = game.caravanCommand
 	// The website's public chat feed (port-only): beta chat, the Global
 	// Chatting item and notices; a GM ban purges the player's lines.
 	game.chatFeed = chatfeed.New()
 	game.chat.Feed = game.chatFeed
 	game.items.PublicChat = game.chatFeed
+	if chat.ClosedBetaGlobalChat {
+		game.items.PublishGlobalItem = game.chat.PublishGlobalItem
+	}
 	// Port-only, not native: the staff's chat shadow-mute list, kept beside
 	// the shard's other operator stores (shadowmute).
 	shadowMutes := shadowmute.Open(store.DirForShardFromEnv(game.divisionID), store.WriteFileAtomic)
@@ -545,6 +629,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	wirePlusFailNotice(game)
 	game.chat.Unions = game.unions
 	game.chat.Stalls = game.items.Stalls
+	game.chat.Camps = chat.NewCampAudience(game.deps.TrainingCamps, game.deps)
 	if game.deps.ChatItemLinks > 0 {
 		links := &chat.ItemLinks{Source: game.items, Limit: int(game.deps.ChatItemLinks)}
 		game.chat.ItemLinks = links
@@ -557,7 +642,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	var _ gmcommand.LivePositions = game.items
 	// Port-only, not native (SRO_JOB_WAR): /jobwar rides /LOADMONSTER of
 	// the Behemoth (jobwar_gm.go), and the map sign's teleport.
-	gmcommand.Register(hub, game.deps, game.presence, game.jobWarGMPort(gmLaneOwner{Runtime: game.items, desk: game.gmModeration, honor: gmHonor{engine: game.honorEngine, deps: game.deps}}))
+	gmcommand.RegisterWithNotices(hub, game.deps, game.presence, game.chat, game.jobWarGMPort(gmLaneOwner{Runtime: game.items, desk: game.gmModeration, honor: gmHonor{engine: game.honorEngine, deps: game.deps}, missions: game.serverMissions}))
 	game.registerJobWarTeleport(hub)
 	game.matches.Register(hub)
 	game.parties.Register(hub)

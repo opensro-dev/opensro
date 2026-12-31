@@ -19,6 +19,7 @@ import { createRenderer } from "./renderer/renderer";
 import { createCharacterPresentation, viewerCatalogueDemand } from "./characters/characters";
 import { parseViewerRequest } from "@/engine/foundation/ui/viewer-request";
 import { createViewer } from "./viewer/viewer";
+import { createViewerTimeline, viewerTraceRequested } from "./viewer/viewer-timeline";
 
 /*
 ================
@@ -52,20 +53,30 @@ disposed when the viewer is done. No session, input, audio or UI.
 ================
 */
 export function startViewerRuntime( canvas: HTMLCanvasElement, picture: HTMLCanvasElement, search: string ): void {
+	const timeline = createViewerTimeline( viewerTraceRequested( search ), {
+		now: () => performance.now(),
+		origin: performance.timeOrigin,
+		log: line => console.info( line )
+	} );
+	timeline.mark( "entry" );
 	const random = createPresentationRandom( 1 );
 	const assets = createAssets();
 	const renderer = createRenderer( canvas, random );
 	// Port-only: as startRuntime, the asset owner learns the device's
 	// texture features once, so a native texture read never waits on an
 	// answer this page would never give (texture-variants.ts, #2772).
-	void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
+	void renderer.textureFeatures().then( features => {
+		timeline.mark( "features" );
+		assets.textureFeatures( features );
+	} );
 	const characters = createCharacterPresentation( {
 		assets,
 		renderer,
 		origin: new URL( "/", import.meta.url ).href,
 		play: () => {},
 		random,
-		catalogueDemand: viewerDemand( search )
+		catalogueDemand: viewerDemand( search ),
+		batchPortrait: new URLSearchParams( search ).get( "batch" ) === "1"
 	} );
 	let scheduled = false, disposed = false;
 	/*
@@ -94,6 +105,15 @@ export function startViewerRuntime( canvas: HTMLCanvasElement, picture: HTMLCanv
 		scheduled = true;
 		requestAnimationFrame( viewerFrame );
 	};
-	const viewer = createViewer( { canvas, picture, search, renderer, characters, wake } );
+	const viewer = createViewer( {
+		canvas,
+		picture,
+		search,
+		renderer,
+		characters,
+		wake,
+		timeline,
+		downloads: () => assets.snapshot?.().requests ?? []
+	} );
 	wake();
 }

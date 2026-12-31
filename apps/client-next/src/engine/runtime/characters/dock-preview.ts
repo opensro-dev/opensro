@@ -110,6 +110,9 @@ export function createDockPreview( owners: DockPreviewOwners ) {
 		number,
 		{ deleted: boolean; started: number; transition: string | null; previous?: CharacterActor; }
 	>();
+	// Reused across frames. Count only the creation actor and its selectable
+	// wardrobe, never scene emitters or a retained actor from an earlier outfit.
+	const progress = { resident: 0, required: 0, pending: "" };
 	let lizardStarted: number | null = null;
 	let previewShape: BodyShapeBlend | null = null;
 	let previewDisplay: { actor: CharacterActor; paths: string[]; } | null = null;
@@ -122,6 +125,8 @@ export function createDockPreview( owners: DockPreviewOwners ) {
 		================
 		*/
 		step( frame: DockPreviewFrame, output: DockPreviewOutput, published: DockPreviewCatalog ) {
+			progress.resident = progress.required = 0;
+			progress.pending = "";
 			const { seconds, dock, preview, lizard, nativeServerName, suitRules } = frame;
 			output.previewReady = false;
 			output.dockReady = false;
@@ -359,12 +364,15 @@ export function createDockPreview( owners: DockPreviewOwners ) {
 							if ( key.startsWith( prefix ) ) paths.add( entry.glb );
 						}
 					}
-					output.previewReady = actors.length === 1;
+					progress.required = paths.size + 1;
+					progress.resident = Number( actors.length === 1 );
 					for ( const path of paths ) {
 						// Do not short-circuit: ready owns bounded incremental admission.
 						const ready = resources.ready( path );
-						output.previewReady = ready && output.previewReady;
+						if ( ready ) progress.resident++;
+						else if ( !progress.pending ) progress.pending = path;
 					}
+					output.previewReady = progress.resident === progress.required;
 				}
 				if ( preview && !actors.length && previewDisplay ) {
 					actors.push( {
@@ -403,12 +411,15 @@ export function createDockPreview( owners: DockPreviewOwners ) {
 			}
 			return false;
 		},
+		progress: () => progress,
 		/*
 		================
 		reset
 		================
 		*/
 		reset() {
+			progress.resident = progress.required = 0;
+			progress.pending = "";
 			previewDisplay = null;
 			previewShape = null;
 			previewWear.clear();

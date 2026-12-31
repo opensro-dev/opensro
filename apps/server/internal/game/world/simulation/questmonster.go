@@ -132,10 +132,10 @@ type QuestMonsterSpawn struct {
 	HasRarity            bool
 	Aggressive           bool
 	TacticsGrade         uint8
-	// AvoidClosedObjects redraws the landing point (up to questSpawnAttempts times) while it is
-	// inside a closed object, so the monster can be hit (port-only, not native: the retail
-	// scripts take their first draw). Ignored until SetSpawnClosedObjectCheck is wired.
-	AvoidClosedObjects bool
+	// KeepFloor redraws a landing point that cannot be walked to from Position, lands on
+	// Position when every draw fails, and holds the monster on that floor afterwards
+	// (monster.Instance.KeepsFloor; port-only, not native).
+	KeepFloor bool
 	// AnnounceUnique is the v1.188 in-layer spawner's announce argument
 	// (it passes 1 to the monster factory): a rarity-3 kind tells the
 	// division it appeared.
@@ -154,7 +154,8 @@ type QuestMonsterSpawn struct {
 	SiegeGuildName string
 }
 
-// questSpawnAttempts bounds the redraws of an AvoidClosedObjects spawn; the last draw stands.
+// questSpawnAttempts bounds the redraws of a refused landing point (questLandingRefused). The
+// spawn's own centre follows (questFallback).
 const questSpawnAttempts = 24
 
 // eventAggressiveSight is the sight an event monster forced aggressive
@@ -234,6 +235,49 @@ func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 
 /*
 ================
+questLandingRefused
+
+Whether a drawn landing point must be drawn again: it is inside a closed
+object, where nothing can hit the monster and it cannot walk out (port-only,
+not native: the retail scripts take their first draw), or it is not on the
+floor the centre stands on.
+================
+*/
+func (s *MonsterState) questLandingRefused(request QuestMonsterSpawn, point monster.SpawnPoint) bool {
+	if !request.atNamedPoint() && s.insideClosedObject(point) {
+		return true
+	}
+	if !request.KeepFloor || s.collide == nil {
+		return false
+	}
+	move := s.collide(request.Position, spawnPointFrame(point))
+	return move.Result&(monster.NavResultBlocked|monster.NavResultClipped) != 0 || point.Y < request.Position.Y-monster.FloorDrop
+}
+
+/*
+================
+questFallback
+
+Where a spawn lands when every draw was refused: its own centre. With no
+free ground there either the last draw stands, so a used scroll or a quest
+still gets its monster; KeepFloor never leaves its floor for that.
+================
+*/
+func (s *MonsterState) questFallback(request QuestMonsterSpawn, last monster.SpawnPoint) monster.SpawnPoint {
+	center := request.Position
+	point := monster.SpawnPoint{RefObjID: last.RefObjID, RegionID: center.RegionID, X: center.X, Y: center.Y, Z: center.Z}
+	grounded, ok := s.resolveSpawnGround(point, center.Y)
+	if ok && (request.KeepFloor || !s.insideClosedObject(grounded)) {
+		return grounded
+	}
+	if request.KeepFloor {
+		return point
+	}
+	return last
+}
+
+/*
+================
 spawnQuestMonsterGID
 
 The spawn itself, once the caller's plane admission has passed. The
@@ -259,6 +303,8 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 		angle  float64
 		facing uint16
 		spawn  monster.SpawnPoint
+		// refused is the last grounded draw that was refused.
+		refused monster.SpawnPoint
 	)
 	for attempt := 1; ; attempt++ {
 		if request.LoadMonsterPlacement {
@@ -304,12 +350,19 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 				grounded, valid = s.resolveSpawnGround(spawn, center.Y)
 			}
 		}
-		if !valid {
+		if !valid && attempt == 1 {
 			return 0, false
 		}
-		spawn = grounded
-		if !request.AvoidClosedObjects || s.closedObject == nil || attempt >= questSpawnAttempts ||
-			!s.closedObject(Spawn{RegionID: spawn.RegionID, X: spawn.X, Y: spawn.Y, Z: spawn.Z}) {
+		// A redraw without ground is one more refused point: the first draw had ground.
+		if valid {
+			spawn = grounded
+			if !s.questLandingRefused(request, spawn) {
+				break
+			}
+			refused = grounded
+		}
+		if attempt == questSpawnAttempts {
+			spawn = s.questFallback(request, refused)
 			break
 		}
 	}
@@ -321,7 +374,7 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	actor := monster.Instance{
 		Gid: monster.GidBase + s.counter, Ref: ref, Spawn: spawn, NestDetached: true,
 		SpawnHeading: heading, Nest: monster.NestRow{SpawnPoint: spawn, PolicyPinned: true},
-		BodyStatus: request.BodyStatus, SiegeGuildID: request.SiegeGuildID,
+		BodyStatus: request.BodyStatus, SiegeGuildID: request.SiegeGuildID, KeepsFloor: request.KeepFloor,
 	}
 	if tactics, found := monster.ResolveSummonTactics(ref, request.TacticsGrade, s.random); found {
 		actor.Nest.NativeTacticsFlags = tactics.NativeFlags

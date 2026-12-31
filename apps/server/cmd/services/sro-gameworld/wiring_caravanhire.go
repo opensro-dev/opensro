@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/enterworld"
@@ -78,12 +79,15 @@ type caravanHireRowJSON struct {
 	Available bool   `json:"available"`
 	Status    string `json:"status"`
 	Extend    bool   `json:"extend,omitempty"`
+	SunFee    string `json:"sunFee,omitempty"`
+	SunAction string `json:"sunAction,omitempty"`
 }
 
 type caravanHireStarsJSON struct {
-	Stars uint8  `json:"stars"`
-	Goods string `json:"goods"`
-	Total string `json:"total"`
+	Stars    uint8  `json:"stars"`
+	Goods    string `json:"goods"`
+	Total    string `json:"total"`
+	SunTotal string `json:"sunTotal,omitempty"`
 }
 
 type caravanHireJSON struct {
@@ -124,16 +128,38 @@ func (game *gameplayPlane) caravanHireWindow(character *enterworld.Character, me
 					break
 				}
 			}
+			sun := caravanai.SunRosterEnabled()
 			for s := uint8(1); s <= caravanai.MaxHireStars; s++ {
 				goods := game.caravanAgents.StarGoods(game.divisionID, trader, s)
-				out.Stars = append(out.Stars, caravanHireStarsJSON{Stars: s, Goods: caravanai.GoldText(goods), Total: caravanai.GoldText(game.caravanAgents.HireFee() + goods)})
+				fee := game.caravanAgents.HireFee()
+				var sunTotal string
+				if sun {
+					sunTotal = caravanai.GoldText(caravanai.SunHireMultiplier*fee + goods)
+				}
+				out.Stars = append(out.Stars, caravanHireStarsJSON{
+					Stars: s, Goods: caravanai.GoldText(goods),
+					Total: caravanai.GoldText(fee + goods), SunTotal: sunTotal,
+				})
 			}
 		}
 		for _, row := range roster {
-			out.Rows = append(out.Rows, caravanHireRowJSON{
+			item := caravanHireRowJSON{
 				Name: row.Name, Display: caravanai.DisplayName(row.Name), Role: row.Role.Title(),
 				Town: formatCaravanTownName(row.Town), Available: row.Available, Status: row.Status, Extend: row.Extend,
-			})
+			}
+			if caravanai.HasSunGear(row.Name) {
+				item.Display += " [Sun]"
+				item.SunFee = caravanai.GoldText(game.caravanAgents.HireFeeFor(row.Name))
+				// Old tabs know only the base price. Keep the premium
+				// buttons disabled unless the client reads the Sun quote.
+				if row.Available {
+					item.SunAction = "hire"
+				} else if row.Extend {
+					item.SunAction = "extend"
+				}
+				item.Available, item.Extend = false, false
+			}
+			out.Rows = append(out.Rows, item)
 		}
 	}
 	payload, _ := json.Marshal(out)
@@ -233,21 +259,52 @@ func (game *gameplayPlane) pushCaravanLeads(ticker *simulation.Ticker, views []s
 ================
 sellThiefHaul
 
-A Thief sells the goods on its transport to the Den's buyer and lets the
-transport go. A hirer gets the sale (the Den buyer's price for each
-row, as a player Thief's sale is valued); without one the gold is the
-agent's own and leaves the world with the goods.
+A Thief sells the goods on its transport to the Den's buyer, steps down and
+lets the transport go. A hirer gets the sale (the Den buyer's price for each
+row, as a player Thief's sale is valued), its job EXP and the job honor
+a player Thief's sale of the haul would score (action
+ScoreHiredThiefSale, scored before the transport goes); without one the
+gold is the agent's own and leaves the world with the goods.
 ================
 */
 func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) {
-	gold, _ := game.items.ServerActorCargoSale(game.divisionID, c.Name, caravanThiefDenNPC)
-	game.items.PushDivisionPeerFrames(game.divisionID, c.Name, game.items.ServerActorDismissTransport(game.divisionID, c.Name))
+	gold, jobExp, _ := game.items.ServerActorCargoSaleReward(game.divisionID, c.Name, caravanThiefDenNPC)
+	honor := game.items.ScoreHiredThiefSale(game.divisionID, c.Name, hirer, caravanThiefDenNPC)
+	game.publishCaravanAction(c, game.items.ServerActorRide(game.divisionID, c.Name, false))
+	frames := game.items.ServerActorDismissTransport(game.divisionID, c.Name)
+	if len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
+		game.items.PushDivisionPeerFrames(game.divisionID, c.Name, frames)
+	}
+	game.syncCaravanRunSpeed(c, nil, game.items.ServerActorMovementBuff(game.divisionID, c.Name))
 	if hirer == "" {
 		return
 	}
-	if gold > 0 && game.caravanHirePayout(game.divisionID, hirer, gold) {
+	// After whichever sale notice below.
+	defer game.noticeHiredHonor(hirer, honor)
+	paidGold := gold > 0 && game.caravanHirePayout(game.divisionID, hirer, gold)
+	paidExp := jobExp > 0 && game.caravanHireJobExp(game.divisionID, hirer, domain.JobThief, jobExp)
+	if paidGold && paidExp {
+		game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s sold the stolen goods: %s gold and %s job EXP paid to you.", caravanai.DisplayName(c.Name), caravanai.GoldText(gold), caravanai.GoldText(jobExp)))
+		return
+	}
+	if paidGold {
 		game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s sold the stolen goods: %s gold paid to you.", caravanai.DisplayName(c.Name), caravanai.GoldText(gold)))
 		return
 	}
 	game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s handed the stolen goods to the Den's buyer.", caravanai.DisplayName(c.Name)))
+}
+
+/*
+================
+noticeHiredHonor
+
+Tells the hirer the job honor a hired Thief's sale scored, when it
+scored any.
+================
+*/
+func (game *gameplayPlane) noticeHiredHonor(hirer string, honor int) {
+	if honor <= 0 {
+		return
+	}
+	game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("The sale earned you %d Job Honor.", honor))
 }

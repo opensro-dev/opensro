@@ -122,7 +122,7 @@ export function sameAppearanceStamp( a: AppearanceStamp, b: AppearanceStamp ): b
 		a.localTeam === b.localTeam && a.normalFortressClothes === b.normalFortressClothes &&
 		a.fortress === b.fortress && a.social === b.social && a.serverName === b.serverName &&
 		a.enchantSparks === b.enchantSparks && a.jobSuitHidesArmor === b.jobSuitHidesArmor &&
-		a.moonlitThiefSuit === b.moonlitThiefSuit;
+		a.moonlitThiefSuit === b.moonlitThiefSuit && a.berserkLook === b.berserkLook;
 }
 
 /*

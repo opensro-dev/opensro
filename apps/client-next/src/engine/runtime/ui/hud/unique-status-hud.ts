@@ -24,6 +24,8 @@ player is never told of a death that predates their session.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
+import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UniqueStatusFeed } from "@/engine/contracts/unique-status";
 import {
@@ -36,6 +38,9 @@ import {
 	type UniqueStatusTab
 } from "@/engine/foundation/gameplay/unique-status";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+
+// The list's scroll bar: its arrows and its thumb.
+const SCROLL = verticalScrollIds( "unique-status-scroll" );
 
 /*
 ================
@@ -152,7 +157,7 @@ Moves the first visible row by whole rows, clamped to the list.
 ================
 	*/
 	function scroll( delta: number, total: number, page: number ) {
-		firstRow = Math.min( Math.max( 0, total - page ), Math.max( 0, firstRow + delta ) );
+		firstRow = Math.min( Math.max( 0, total - page ), Math.max( 0, Math.round( firstRow ) + delta ) );
 	}
 	/*
 ================
@@ -164,7 +169,7 @@ The scrollbar thumb dragged by dy pixels over its travel.
 	function dragThumb( dy: number, total: number, page: number ) {
 		if ( thumbTravel <= 0 ) return;
 		const range = Math.max( 0, total - page );
-		firstRow = Math.min( range, Math.max( 0, Math.round( firstRow + dy * range / thumbTravel ) ) );
+		firstRow = dragRow( firstRow, dy, range, thumbTravel );
 	}
 	return {
 		/*
@@ -175,7 +180,7 @@ What the window draws: the tab and the first visible row. (The window
 itself is the "Unique Status" panel; ui.ts owns its opening.)
 ================
 		*/
-		state: () => ({ tab, firstRow }),
+		state: () => ({ tab, firstRow: Math.round( firstRow ) }),
 		/*
 ================
 draft
@@ -248,8 +253,8 @@ is not this window's.
 				};
 				draft = saved;
 				return { save: saved, askPermission: saved.browser };
-			} else if ( id === "unique-status-scroll-up" || id === "unique-status-scroll-down" ) {
-				scroll( id === "unique-status-scroll-up" ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
+			} else if ( id === SCROLL.up || id === SCROLL.down ) {
+				scroll( id === SCROLL.up ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
 			} else {
 				return null;
 			}
@@ -272,7 +277,7 @@ geometry the last frame drew. True when the event was the list's
 				scroll( Math.sign( event.delta ?? 0 ), drawnList.total, drawnList.page );
 				return true;
 			}
-			if ( event.id === "unique-status-scroll-thumb" && drawnList ) {
+			if ( event.id === SCROLL.thumb && drawnList ) {
 				if ( event.kind === "drag" ) dragThumb( event.dy ?? 0, drawnList.total, drawnList.page );
 				return true;
 			}

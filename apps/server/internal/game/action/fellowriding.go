@@ -20,14 +20,12 @@ package action
 import (
 	"os"
 	"strings"
+
+	"opensro.online/server/internal/game/companion"
 )
 
 // EnvFellowRiding turns Fellow riding on ("on", "1", "true").
 const EnvFellowRiding = "SRO_FELLOW_RIDING"
-
-// fellowCodenamePrefix names every Fellow kind the pet pass stages:
-// the COS_PET2_* level rows and their single-row evolution summons.
-const fellowCodenamePrefix = "COS_PET2_"
 
 /*
 ================
@@ -46,13 +44,12 @@ func FellowRidingFromEnv() bool {
 ================
 isFellowCodename
 
-Whether a character codename is a Fellow kind: the one later-native
-COS family the growth lane carries (#4788), so the prefix is the kind
-test every Fellow gate shares. The evolution summons match it too;
-their rows carry no CanRide, so the shared ride transition still
+Whether a character codename is a Fellow kind (companion.IsFellowCodename,
+the one classifier every Fellow gate shares). The evolution summons match
+it too; their rows carry no CanRide, so the shared ride transition still
 refuses them on its own gate.
 ================
 */
 func isFellowCodename(codename string) bool {
-	return strings.HasPrefix(codename, fellowCodenamePrefix)
+	return companion.IsFellowCodename(codename)
 }

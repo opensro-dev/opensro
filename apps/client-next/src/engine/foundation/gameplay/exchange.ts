@@ -30,6 +30,14 @@ const OP_EXCHANGE_OPENED = 0x3219;
 const OP_EXCHANGE_CONFIRM = 0x7095;
 const OP_EXCHANGE_CONFIRM_RESULT = 0xb095;
 const OP_EXCHANGE_PARTNER_LOCKED = 0x37cf;
+// Port-only. An empty approval can never spend a prize transfer.
+const FINAL_TRANSFER_ACK = 1;
+
+export function exchangeFinalTransfer( state: ExchangeState ): boolean {
+	return state.own.some( row => row.item.binding === "resale" ) ||
+		state.theirs.some( row => row.item.binding === "resale" );
+}
+
 const OP_EXCHANGE_APPROVE = 0x734a;
 const OP_EXCHANGE_APPROVE_RESULT = 0xb34a;
 const OP_EXCHANGE_CANCEL = 0x72db;
@@ -191,7 +199,9 @@ export function exchangeFrame(
 					bannerOnly: true
 				},
 				swap: {
-					receive: [ ...state.theirs ].sort( ( a, b ) => a.slot - b.slot ).map( row => row.item ),
+					receive: [ ...state.theirs ].sort( ( a, b ) => a.slot - b.slot ).map( row =>
+						row.item.binding === "resale" ? { ...row.item, binding: "account" as const } : row.item
+					),
 					give: state.own.flatMap( row => row.bagSlot === undefined ? [] : [ row.bagSlot ] )
 				}
 			};
@@ -275,7 +285,9 @@ export function exchangeRequest( state: ExchangeState, command: ExchangeCommand,
 			if ( !state.open || state.approved ) throw Error( "Exchange unavailable" );
 			if ( !state.ownLocked ) return frame( OP_EXCHANGE_CONFIRM );
 			if ( !state.theirLocked ) throw Error( "Wait for the partner" );
-			return frame( OP_EXCHANGE_APPROVE );
+			return exchangeFinalTransfer( state ) ?
+				frame( OP_EXCHANGE_APPROVE, FINAL_TRANSFER_ACK ) :
+				frame( OP_EXCHANGE_APPROVE );
 		case "exchange-cancel":
 			if ( !state.open ) throw Error( "Exchange unavailable" );
 			return frame( OP_EXCHANGE_CANCEL );

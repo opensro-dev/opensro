@@ -4,15 +4,27 @@ Port-only, not native. The switch below is off by default, and off leaves the sh
 and thief agents travel the Jangan - Donwhang - Hotan trade highway, remember the players they meet and decide
 what to do next.
 
-The roster contains 10 traders, 20 hunters, and 10 thieves. Four thieves begin road patrols and
+The roster contains 10 traders, 28 hunters, and 10 thieves. Four thieves begin road patrols and
 six start in the Den for hire. These transient server-owned characters use shipped job suits,
 weapons, and trader transports. They share normal targeting, skill damage, region protection,
 and cargo scattering.
 
 See [November 19 handoff verification](#november-19-handoff-verification) for the current local test status.
 
-Agents use the configured level cap (native 90, or 110 with the matching expansion data), full
-level-appropriate armour/accessories, and alternating ordinary and Seal of Sun sets. Three supported
+Both optional settings default to `off`. AI traders, hunters and thieves use
++5 weapons, armour, shields and accessories at the configured level cap.
+Job suits and ammunition stay at +0. Base hire fees and original job-suit
+pet stats apply by default. `SRO_CARAVAN_SUN_ROSTER=on` opts into
+enhanced equipment and premium hire fees. `SRO_JOB_PET_EXPANSION=on` allows
+job suits to keep pet bonuses in the open world. Neither setting enables its
+parent feature. Restart the shard after changing these settings.
+
+With the Sun roster enabled, the following equipment and pricing apply.
+
+Agents use the configured level cap, +5 weapons and +7 armour, shields and accessories.
+Two traders, six hunters and two thieves wear full Seal of Sun sets. Their names carry
+the [Sun] label in the hire window. Hiring or renewing one costs twice the configured
+fee. A trader's goods cost the same at either tier. Three supported
 weapon skills are trained at their highest eligible ranks; casts honor native reuse/cost rules and
 fall back to a base attack while those skills cool down. Low mana triggers the paced AI potion lane.
 Traders mount through normal ride admission and publish the mount after its spawn for late viewers.
@@ -24,10 +36,11 @@ AI characters enter the population and monster target census without becoming so
 Routes load specialty shops, town gates, and ferry links from shipped data. Walking legs use the
 authoritative navigation geometry and bounded road searches for detours. Ferries require source
 proximity, admission, and the native fare. Escorts board their trader's link and resume formation
-on the far bank. Route variants include the Dead Ravine, Central-Tarim, Highland Oasis, and Tiger Mountain.
+on the far bank. Route variants include the Dead Ravine, Central-Tarim, Highland Oasis, and Tiger Mountain;
+surveyed bends lead to each of those stops, because a trader skips an optional stop it cannot get closer to.
 
 Escort commands require the correct worn job suit, a living nearby player and an available recruiter
-in town. `!hire <hunter>` charges the shard's hire fee once (`SRO_CARAVAN_HIRE_FEE`, a whole 1..100,000,000 gold, default 1,500,000 by owner decision on 2026-11-26; an invalid value keeps the default and the GameWorld log says so). `!accept <trader>` requires a Hunter to remain within
+in town. `!hire <hunter>` charges the agent's hire fee once (`SRO_CARAVAN_HIRE_FEE`, a whole 1..100,000,000 gold, default 1,500,000 by owner decision on 2026-11-26; an invalid value keeps the default and the GameWorld log says so). `!accept <trader>` requires a Hunter to remain within
 320 units for at least 90% of a surviving run (minimum 30 seconds; observation gaps invalidate it).
 Rewards are limited to three per Hunter per UTC day, counted in the `caravan_escort_days` ledger
 (store layout 17), so the cap survives a GameWorld restart; no character record changes.
@@ -49,9 +62,10 @@ node scripts/local/run.mjs
 The GameWorld log must contain `AI caravan & thief agents ON`. In Jangan, Bao and Kwan stand beside
 Adventurer Flora: region **25000**, approximately **X=1681/1691, Y=11, Z=261**. The stable is a different
 landmark. GM testing can use `/warp 25000 1675 11 260` while dismounted. Other agents travel or stage
-at Donwhang and Hotan. Only the default outdoor world receives them. Use `!caravans` for status;
-the world map shows their positions to GM characters only (never to players, even with
-SRO_BETA_PLAYER_MAP on). Use full agent names, e.g. `!hire [AI]Hunter_Kwan`.
+at Donwhang and Hotan. Only the default outdoor world receives them. Use `!caravans` for status:
+one line per agent with its road, cargo stars, duty and HP, short enough for one notice, never a player's name
+(`!caravans road` lists only the traders on a run and outside every town);
+with SRO_BETA_PLAYER_MAP on, only unsuited GMs see AI hunters and thieves. AI traders never appear on that overlay. A job suit removes the wearer from the public roster and clears their overlay. Native party signs stay available. Use full agent names, e.g. `!hire [AI]Hunter_Kwan`.
 
 ## Verification checkpoint (2026-11-17)
 
@@ -213,9 +227,8 @@ Temporary diagnostics/staging code was removed after testing.
 ### Defects fixed
 
 1. Traders kept traveling while their escort fought, opening a gap of several thousand units.
-   A trader now waits while its assigned hunter fights or is more than 64 units away, including
-   before ferry departure. It resumes after the guard catches up. A failing-then-passing regression
-   covers fighting, distance, resumed movement and ferry admission waiting.
+   Traders keep walking and board ferries even when hunters are fighting or far behind.
+   Hunters catch up independently and follow the same ferry link.
 2. Advanced skills could exhaust affordable MP above the old 20% recovery threshold. Native
    B245 insufficient-MP refusals (`02 04`, native error 0x3004) now request the existing paced
    recovery action. The request survives the next normal vital observation and clears after healing.
@@ -310,7 +323,7 @@ Additional stability fixes required for the uninterrupted live town-to-town run:
   dedicated Hunter escorts stay paired across respawns, and `caravanNPCThreat` scans around both the
   Hunter and escorted Trader.
 - **Tether, road cache, and unreachable-threat recovery**: `EscortMustRejoin` disengages Hunters >280u
-  away or stuck outside town; `waitForEscortLocked` only holds within 600u out of town; `caravanMove`
+  away or stuck outside town; traders keep moving; `caravanMove`
   evicts failed road searches with backoff and avoids thrashing A* on minor target steps (`<= 64`u);
   `ApproachWorldThreatAt` disengages unreachable world threats after `5000ms` without movement or
   cast progress (`30s` threat ignore cooldown in `wiring_caravancombat.go`).
@@ -359,7 +372,7 @@ Follow-up fixes addressing owner playtest findings on skills, hired escort catch
 ## Hiring at the specialty shops, roaming escorts, standing runs and the grand caravan (2026-11-18)
 
 Owner request: realistic escorts, hiring any idle agent for one trade run, a bigger roster, standing
-runs plus a periodic all-hands caravan, robbed-trader cooldown, and harder-to-find solo routes.
+runs plus a periodic all-hands caravan, robbed-trader cooldown, and harder-to-find light routes.
 Code: `internal/game/caravanai/convoy.go` (new), `roster.go`, `runtime.go`, `scheduler.go`, `world.go`;
 wiring in `wiring_caravanai.go`, `wiring_caravaneconomy.go`, `wiring_quests.go`; party helpers
 `MemberNames` / `RemoveRuntimeActor` in `social/party/consent.go`; client label passthrough in `ui.ts`.
@@ -372,8 +385,15 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   Anyone on a run, mustering, escorting or hired is not offered.
 - **Followers** (escorts, grand-caravan members, hired Hunters and Thieves) roam 15-50m around their
   leader, run straight after it past 120m (and stop fighting to do so), and are teleported beside it
-  past 200m or when a catch-up makes no progress for 10s. A Trader waits while a follower within 120m
+  past 150m or when a catch-up makes no progress for 10s. A Trader waits while a follower within 120m
   fights or one 120-200m back catches up.
+- **Hired Thieves** are never put beside their hirer. They leave the Den at the town gate nearest to it and
+  run from there. When the hirer then portals away, an empty Thief moves to another gate if that saves it
+  at least 150m, and it runs at 105 (a Hunter's speed) until it is back. A Thief with goods, a transport or
+  loot in reach, on a return scroll or hit in the last 10s stays where it is (`thieffollow.go`).
+  It remembers its hirer's last 150m of footsteps. When no way leads to the hirer (a river crossed by
+  ferry), it goes on from the oldest of them that is 30m or more from the hirer after 10s without progress,
+  and walks them until it is back. While the hirer waits near the landing, the Thief waits too.
 - **Following Traders** keep their own spot 5m from the leader (the angle comes from the name, so two
   never share one), do not stroll, and never teleport: they run until they are back in the spot. They
   walk the leader's footsteps (one every 3m, the last 400), so they go around the railings and walls
@@ -399,7 +419,7 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   first: a Hunter or Thief shows the fee, a Trader also picks 1-5 stars of goods (100,000 gold per
   star) with the total; nothing is paid until "Hire".
   Hunters and Traders hire Hunters and Traders; Thieves hire Thieves; the player must be dressed and in
-  town. Flat fee 1,500,000 gold plus a Trader's goods. At most 7 hires at once. Hunters and Thieves appear
+  town. The default fee is 1,500,000 gold for ordinary agents or 3,000,000 for Sun agents, plus a Trader's goods. At most 7 hires at once. Hunters and Thieves appear
   at the hirer; a Trader is hired only in the town it waits in and walks over. Everyone hired is invited
   to the party. `!hire <name>` still works from chat (a Trader then carries goods of its own rating).
 - **Leading:** hired Hunters/Thieves follow the hirer. Hired Traders follow one leader: the hirer or one
@@ -427,8 +447,8 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
 - **Restarts:** hires in flight are mirrored to the `caravan_hires` table every 5 seconds (and at
   shutdown). At boot each one resumes: the agent waits at the hire town's shop for up to 10 minutes,
   then teleports to the hirer and rejoins their party when they log in. A stored hire whose agent is busy or gone pays the goods' cost back.
-- **Standing runs:** 2 solo Traders and 2 Traders with 3 Hunters each are kept on the road. Escorts are
-  released in the arrival town. Solo Traders pick either ferry crossing at random and bend every open leg
+- **Standing runs:** The scheduler targets two light caravans and four regular caravans. Every departure needs a hunter, even at one star. Light runs take one guard and regular runs request five by default. Returning guards count toward the same limit as new recruits. Town guards do not replace fallen escorts mid-run. Escorts are
+  released in the arrival town. Light caravans pick either ferry crossing at random and bend every open leg
   of 150m+ through a point 60-150m off the road.
 - **Grand caravan:** First departure about one hour after boot, then hourly.
   Two traders each haul five stars of cargo and travel together with six hunters,
@@ -436,7 +456,7 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   The scheduler checks again in one minute if the roster is short or the previous
   grand caravan is still active. The GM command starts the same muster immediately
   when the full group is available.
-- **Robbed Trader:** 30-minute cooldown before its next own run (still hireable); its escorts give up
+- **Robbed Trader:** Normally waits 30 minutes before its next own run and stays hireable. If fewer than two regular runs remain after normal dispatch, the longest-waiting eligible trader can leave after the town rest; its escorts give up
   the run and return to town.
 - **Stuck recovery:** an off-road bend that makes no progress for 20s is skipped; any route waypoint
   unreachable for 60s is reached by teleport; a town stroll blocked for 6s picks another spot.
@@ -481,12 +501,12 @@ published client tree of `opensro-arena-main-sync` (`SRO_GENERATED_ROOT`), live 
 
 | # | Check | How |
 |---|-------|-----|
-| 1 | 40 actors spawn with gear, 2 solo + 2 escorted runs leave, 4 Thieves patrol | server log, `!caravans`, world map |
+| 1 | 48 actors spawn with gear, 2 light + 4 regular escorted runs leave, 4 Thieves patrol | server log, `!caravans`, world map |
 | 2 | Idle Hunters/Traders stroll (walking) around each city shop, idle Thieves around the Thief Den buyer | browser, screenshots |
 | 3 | Idle agents read as available: no job suit, "[Hunter for hire]" row under the name | browser |
 | 4 | Specialty shop talk lists Hunters and Traders only, Thief Den buyer lists Thieves only, rows readable | talk window |
 | 5 | Hiring charges the fee (+ goods), agent appears beside the player, greets in chat, joins the party | browser, gold, party list |
-| 6 | Hired Hunter roams around the player, runs after past 120m, teleports past 200m | `/MOVETOUSER`-free walking, logs |
+| 6 | Hired Hunter roams around the player, runs after past 120m, teleports past 150m | `/MOVETOUSER`-free walking, logs |
 | 7 | Two hired Traders: first in party leads, `!leed` hands the lead to the player | browser, `!caravans` |
 | 8 | Run end in another town pays the Trader's sale; `!dismiss` returns goods cost | gold, chat notices |
 | 9 | Grand caravan musters and departs (`!grandcaravan` for GM) | chat, world map |
@@ -541,7 +561,7 @@ busy shop still looks crowded.
 
 The first scratch run exposed two ferry and convoy failures. Hunters boarded other crossings while their trader was still approaching the river. A late escort held the entire convoy on the road, even with other hunters fighting beside the transport. After the ferry fix, Bao, Wei, Ming, and Feng all used source 3827 and destination 19 to reach region 23183. Bao boarded on the level-90 transport at 87,829 HP. The run later failed in South-Tarim after the wait rule held the horse under repeated native thief attacks.
 
-- Escorts now use the leader's precise ferry link. They catch up directly on the road, take the leader's gate route when leaving town, and move the convoy while nearby cover remains.
+- Escorts now use the leader's precise ferry link. They catch up directly on the road, take the leader's gate route when leaving town, and catch up without delaying the trader.
 - Active thieves start on four distinct directed routes. Native combat uses one movement decision per tick. A cast holds route movement, and a verified cast start clears the projected peer path before the skill animation.
 - Grouped traders retain their cargo while the living horse waits for resurrection. A failed run clears the cargo and releases surviving escorts. Entering sight of a corpse receives its native life state.
 - Full AI loads use native trade tiers. A genuinely one-star caravan keeps the native PvP protection. The shipped data tests use named actors and check actual damage against a loaded trader and an NPC thief.
@@ -592,14 +612,15 @@ remain local.
 
 ## November 20 caravan balance and controls
 
-- Solo dispatch caps the trader's cargo at two stars. The transport loader checks
+- Light dispatch caps the trader's cargo at two stars. The transport loader checks
   the actual native or gold-based cargo rating and trims any heavier load left
   over from a previous run. Escorted and grand runs restore the trader's roster
   cargo profile.
-- A trader that loses its own run asks for one more hunter, up to four. A
-  successful delivery asks for one fewer. A robbed solo trader waits for a
-  hunter before dispatching again. The scheduler prioritizes these traders
-  for escorted slots. Escort preferences are held in the running shard.
+- A loss requests another hunter (up to six). A successful delivery reduces
+  the request by one, down to one. Preferences never block an open route.
+  The scheduler reserves one available guard for each remaining departure
+  before assigning extras. Regular departures and completed deliveries are
+  recorded in the GameWorld log. Player hires keep their own party rules.
 - Escorts near a stationary player change their position more often. At 30 m
   they start catching up when out of combat. Hired followers and automated
   convoy escorts can fight within 100 m of their leader. Past 100 m they
@@ -673,7 +694,7 @@ as a follower passes the exact native ferry link to its own hunters while
 it is near the landing. Hunters already on the landing side resume following.
 
 The cargo loader trims the actual retained cargo when the requested rating
-falls and preserves the solo two-star limit. The five-star marker publisher
+falls and preserves the light two-star limit. The five-star marker publisher
 reads server-controlled transports alongside connected players’ transports.
 
 The caravan AI, action, GameWorld, and architecture suites passed. Regressions
@@ -705,3 +726,32 @@ The five-star overhead icons were not independently resolved in the browser.
 The GameWorld regression verified the marker packet for both loaded AI
 transports. See `.state/grand-browser-live.log` for the live ferry trace and
 `.state/grand-browser-tests.log` for the regression results.
+
+## Buffalo transports, Job EXP, 2-minute resurrection wait, and hire expiry rules
+
+- **Buffalo transports & survivability**: AI Traders and AI Thieves always summon the Buffalo transport (`ITEM_COS_T_BUFFALO_SCROLL` -> `COS_T_BUFFALO_<level>`, e.g. `COS_T_BUFFALO_90` with `202,598 HP` and `Level 110`). AI transports start with the level and HP of their Buffalo reference row.
+- **Gold + Job EXP on hired AI sales**: Both hired AI Traders selling at a town specialty shop and hired AI Thieves selling stolen loot at the Thief Den buyer award native `TradeJobExperience` alongside gold only when the hirer is dressed for the selling job at settlement. A Hunter hiring a Trader still receives the gold without Trader EXP (`ServerActorCargoSaleReward`, `GrantCaravanJobExperience`).
+- **Thief transport speed**: Removed the `5.0` step floor in `stepDistanceFor`, prevented follow-stall teleports while carrying goods, synchronized actor run speed immediately on cargo pickup and transport dismissal, broadcast `0x376f` speed updates to active viewers, and published the transport's authored `WalkSpeed`/`RunSpeed` in `CosSpawnBand2`.
+- **Universal 2-minute resurrection wait**: Every defeated AI Trader, Hunter, and Thief (light, escorted, or hired) waits dead on the ground for 2 minutes (`GroupedRespawnMs = 120_000ms`) so players or resurrecting Hunters can revive them in place before respawning in town.
+- **Hire expiry & 30-minute Bandit Den wait (`caravanai/hiretime.go`)**: Hired Traders and Hunters always finish an active trade run before leaving the party, even if the run exceeds 1 hour. Hired Thieves leave immediately when their hire expires, except while teleporting via the Bandit Den Return Scroll (or holding Bandit-teleported loot in the Thief Den), in which case they wait in the Thief Den for their owner to settle the sale, capped at 30 minutes (`ThiefDenMaxWaitMs`).
+- **Hunter movement speed (+40%), 5-Hunter escort squads, and caravan-attacker priority**:
+  - AI Hunters run at `105` (`1.4 * 75`, +40% faster than standard speed-potion run speed) and hold full flank sprint speed down to `25` units (`2.5m`) from their formation slot.
+  - The 28 AI Hunters cover two light runs and four regular runs by default, leaving six Hunters for other duties.
+  - Strikes on an AI Trader's Buffalo transport notify `ServerActorHit` (`damage = 0, fatal = false`), escorting Hunters extend threat sight around their escorted Trader/hirer, Spear/Glaive `AreaBurst` skills cast untargeted as required natively, and `HardcodedBrain` prioritizes Thieves actively attacking or ambushing the caravan before older vendettas or distant scouts.
+- **Transport-death-only cargo drops, fast continuous Thief loot pickup, safe-zone blocking, and town-outskirts Thief spawns**:
+  - Killing an AI Thief or AI Trader dismounts the dead rider and leaves its living Buffalo transport standing at the death spot with its cargo intact; cargo scatters onto the ground **only** when the Buffalo transport itself is killed (`cosdeath.go`).
+  - AI Thieves sweep multi-stack cargo piles continuously every `100ms` (`10` stacks/sec) while holding position at the pile (`lootHoldUntilMs`, `3.5m` reach) instead of waiting `1s` and running back between stacks, then immediately start the Bandit Den Return Scroll once all nearby stacks are loaded.
+  - AI Thieves cannot summon transports in, target dropped trade goods inside, or walk into non-Den city safe zones and town wall rectangles (`CitySafeZoneAt` / `CitySafeZoneEntered` across protected town regions and `regioninfo.txt` `ThiefCartTownAreas`), and patrol routes turn back at town outskirts before city gates.
+  - AI Thieves never teleport onto mid-highway waypoints or onto players (`!hire`, escort distance, route stalls, or vengeance hunts); highway patrol, vengeance, and Den-exiting Thieves spawn at a city's outer gate road (`thiefRouteBounds` / `nearestTownOutskirtsLocked`) and travel the highway on foot. The one exception is a hired Thief cut off by a river, which goes on from its hirer's old footsteps (see Hired Thieves above).
+
+## Donwhang-Hotan route and combat regression verification
+
+The desert-post waypoint uses nearby open ground instead of the NPC's scenery.
+Hotan's approach stays aligned with its east-gate bridge instead of selecting
+a point below the deck. Shipped-data tests traverse the highway and alternate
+routes with town walls enabled.
+
+The combat regression checks that hits on a mounted Thief damage its Buffalo,
+that killing the dismounted rider retains its cargo, and that killing the
+transport drops both original 40-unit stacks. All twelve caravan integration tests,
+the six affected Go package suites, and Go vet passed.

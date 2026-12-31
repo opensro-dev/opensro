@@ -10,14 +10,126 @@ Premium tab captions use the server's labels, including carried v1.696 tabs.
 ===========================================================================
 */
 
+import { mallEarnedOnly } from "@/engine/foundation/gameplay/item-mall-catalog";
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
+import type { MallBadge, MallOffer, MallState } from "@/engine/contracts/item-mall";
+import type { UiRect } from "@/engine/contracts/ui";
+import { RENEWAL_MALL_WIDTH } from "./renewal-mall";
+import { mallHonorOffer, mallHonorOutcomeText, mallHonorRows } from "./mall-honor";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { ITEM_MALL_SILK_FIRST_SECTION } from "./native-window-sections";
 
 export const MALL_MENU_COUNT = 8;
 export const MALL_ROWS_PER_PAGE = 6;
 // The largest page any mall window shows: the renewal window's 2x5 goods
 // grid (port-only, foundation/ui/renewal-mall.ts RENEWAL_GOODS_PER_PAGE).
 export const MALL_PAGE_SIZE_LIMIT = 10;
+// The silk list page's backdrop on the renewal window: CIFSilkBuyList is
+// its own window over the mall, so no goods card beneath shows through
+// its frame's gaps (owner, 2026-12-12).
+export const MALL_SILK_BACKDROP = [ 0, 0, 0, 1 ] as const;
+// The phone mall's goods page, port-only: below the action row stand the
+// search field, the tabs, the product cards and the pager.
+export const COMPACT_MALL_MARGIN = 8;
+export const COMPACT_MALL_GAP = 4;
+export const COMPACT_MALL_BROWSE_TOP = 124;
+const COMPACT_MALL_SEARCH_HEIGHT = 32;
+const COMPACT_MALL_SEARCH_PITCH = 36;
+const COMPACT_MALL_TAB_PITCH = 28;
+const COMPACT_MALL_TAB_WIDTH = 140;
+// A tab's caption stands this far in from either side.
+const COMPACT_MALL_TAB_INSET = 4;
+const COMPACT_MALL_CARD_WIDTH = 240;
+export const COMPACT_MALL_CARD_PITCH = 112;
+// A card as drawn: its pitch less the gap under it.
+export const COMPACT_MALL_CARD_HEIGHT = 108;
+export const COMPACT_MALL_PAGER_SIZE = 40;
+// The page count's room between the pager's buttons, beside the search.
+const COMPACT_MALL_PAGE_COUNT_WIDTH = 48;
+const COMPACT_MALL_CARDS = 6;
+
+/*
+================
+compactMallShopLayout
+
+Port-only: where the phone mall's goods page puts its parts; the search
+field (#3257) stands above the tabs while a category is open. Where a card
+would reach into the pager (a phone on its side under a browser bar), the
+search moves between the pager's buttons and the tabs take as few rows as
+the card needs, down to one. The basket's pager row holds its own buttons
+(pagerTaken), so there the search keeps its row while that fits. One card
+row fits from 308 px of height up.
+================
+*/
+export function compactMallShopLayout( options: {
+	width: number;
+	height: number;
+	tabs: number;
+	searchable: boolean;
+	pagerTaken: boolean;
+} ) {
+	const contentWidth = options.width - COMPACT_MALL_MARGIN * 2;
+	const pagerTop = options.height - COMPACT_MALL_PAGER_SIZE - COMPACT_MALL_MARGIN;
+	const top = ( tabColumns: number, searchRow: boolean ) =>
+		COMPACT_MALL_BROWSE_TOP + (searchRow ? COMPACT_MALL_SEARCH_PITCH : 0) +
+		Math.ceil( options.tabs / tabColumns ) * COMPACT_MALL_TAB_PITCH;
+	const fits = ( productTop: number ) => productTop + COMPACT_MALL_CARD_HEIGHT <= pagerTop;
+	let tabColumns = Math.max( 1, Math.floor( contentWidth / COMPACT_MALL_TAB_WIDTH ) );
+	const searchRow = options.searchable && fits( top( tabColumns, true ) );
+	while ( !fits( top( tabColumns, searchRow ) ) && tabColumns < options.tabs ) tabColumns++;
+	const productTop = top( tabColumns, searchRow );
+	const pagerLeft = COMPACT_MALL_MARGIN + COMPACT_MALL_PAGER_SIZE + COMPACT_MALL_GAP;
+	const besideCount = pagerLeft + COMPACT_MALL_PAGE_COUNT_WIDTH + COMPACT_MALL_GAP;
+	const row: UiRect = [ COMPACT_MALL_MARGIN, COMPACT_MALL_BROWSE_TOP, contentWidth, COMPACT_MALL_SEARCH_HEIGHT ];
+	const inPager: UiRect = [
+		besideCount,
+		pagerTop + COMPACT_MALL_GAP,
+		options.width - pagerLeft - besideCount,
+		COMPACT_MALL_SEARCH_HEIGHT
+	];
+	const columns = Math.max( 1, Math.min( 2, Math.floor( contentWidth / COMPACT_MALL_CARD_WIDTH ) ) );
+	const rows = Math.max( 1, Math.floor( (pagerTop - productTop) / COMPACT_MALL_CARD_PITCH ) );
+	return {
+		search: searchRow ? row : options.searchable && !options.pagerTaken ? inPager : null,
+		tabColumns,
+		browsingTop: COMPACT_MALL_BROWSE_TOP + (searchRow ? COMPACT_MALL_SEARCH_PITCH : 0),
+		productTop,
+		columns,
+		pageSize: Math.min( COMPACT_MALL_CARDS, columns * rows )
+	};
+}
+
+/*
+================
+compactMallTabRects
+
+Port-only: the phone mall's tabs, a row at a time. They share a row
+equally; where that would cut a caption, each takes its own caption's
+width and an equal part of what is left. captions are the drawn widths.
+================
+*/
+export function compactMallTabRects(
+	captions: readonly number[],
+	width: number,
+	at: { readonly tabColumns: number; readonly browsingTop: number; }
+): UiRect[] {
+	const room = width - COMPACT_MALL_MARGIN * 2 - COMPACT_MALL_GAP * (at.tabColumns - 1);
+	const equal = room / at.tabColumns;
+	return captions.map( ( _, index ) => {
+		const column = index % at.tabColumns, first = index - column;
+		const needs = captions.slice( first, first + at.tabColumns ).map( w => w + COMPACT_MALL_TAB_INSET * 2 );
+		const spare = (room - needs.reduce( ( sum, w ) => sum + w, 0 )) / needs.length;
+		const own = spare >= 0 && needs.some( w => w > equal );
+		const widths = needs.map( w => own ? w + spare : equal );
+		return [
+			COMPACT_MALL_MARGIN + widths.slice( 0, column ).reduce( ( sum, w ) => sum + w + COMPACT_MALL_GAP, 0 ),
+			at.browsingTop + first / at.tabColumns * COMPACT_MALL_TAB_PITCH,
+			widths[column]!,
+			COMPACT_MALL_TAB_PITCH
+		];
+	} );
+}
+
 /*
 ================
 compactMallBagLayout
@@ -196,23 +308,62 @@ export function mallDescription( category: string, tab: number ): string {
 
 /*
 ================
+mallHotTabBadge
+
+The later client's HOT shop sub-tabs (issue #6102; native v1.696
+CIFNewItemMallShopSlot fill 0x7de360 and sub-tab builder 0x7da6d0):
+each lists the catalogue offers whose package carries the refpackageitem
+column 4 mark it filters by - bit 1 New item, bit 2 Best item (the
+port's "hot"), bit 8 Recommend - and the server labels the tab with
+that mark's string key. The catalogue adds no listing for them.
+================
+*/
+export function mallHotTabBadge( category: string, label: string ): MallBadge | undefined {
+	if ( category !== "MALL_HOT" ) return undefined;
+	switch ( label ) {
+		case "UIIT_STT_SILKMALL_UPDATE_ITEM":
+			return "new";
+		case "UIIT_STT_SILKMALL_BESTSELLER_ITEM":
+			return "hot";
+		case "UILM_STT_DIVISION_RECOMMENDATION":
+			return "recommended";
+		default:
+			return undefined;
+	}
+}
+
+/*
+================
 mallTabCaptionLater
 
 The later tabs' captions (issue #3257; native v1.696, #3916): the
 later mall names its sub-categories, and v1.150 carries no string for
-them, so the captions are the port's literals. category and position
-are the tab's
-shop codename and its index within it; a tab the later mall does not
-rename answers undefined and the renderer falls back to the server's
-label. Premium always uses the server's labels: its optional v1.696
-Awakening Item and Others tabs keep their own names and order.
+them, so the captions are the port's literals. category, position and
+label are the tab's shop codename, its index within it and the
+server's label; a tab the later mall does not rename answers undefined
+and the renderer falls back to the server's label. The HOT sub-tabs
+answer the v1.696 English names (the v1.696 textdata
+UIIT_STT_SILKMALL_UPDATE_ITEM / _BESTSELLER_ITEM /
+UILM_STT_DIVISION_RECOMMENDATION, issue #6102). Premium always uses
+the server's labels: its optional v1.696 Awakening Item and Others
+tabs keep their own names and order.
 ================
 */
-export function mallTabCaptionLater( category: string, position: number ): string | undefined {
-	if ( category === "MALL_HOT" ) {
-		return [ "Halloween Exclusive", "Halloween Models", "Recommended" ][position];
+export function mallTabCaptionLater(
+	tab: { readonly category: string; readonly label: string; },
+	position: number
+): string | undefined {
+	switch ( mallHotTabBadge( tab.category, tab.label ) ) {
+		case "new":
+			return "New item";
+		case "hot":
+			return "Best item";
+		case "recommended":
+			return "Recommend";
+		default:
+			break;
 	}
-	if ( category === "MALL_ARCHEMY" ) {
+	if ( tab.category === "MALL_ARCHEMY" ) {
 		return [ undefined, undefined, "Others" ][position];
 	}
 	return undefined;
@@ -262,6 +413,46 @@ export function mallMenuArtwork(): readonly string[] {
 		),
 		nativeImage( ART + "mall_tab_disable.ddj" )
 	];
+}
+
+/*
+================
+mallSilkPageNode
+
+Whether a classic shop control belongs to the silk list page: its
+sections stand after the shop's own (native-window-sections.ts).
+================
+*/
+export function mallSilkPageNode( node: AuthoredControl ): boolean {
+	return (node.creationSection ?? 0) >= ITEM_MALL_SILK_FIRST_SECTION;
+}
+
+/*
+================
+mallSilkPagePlace
+
+Where the silk list page stands on the renewal window: its authored frame
+(the classic shop's silk sections, mallSilkPageNode) centred on the window,
+as the native list is its own window over the mall. Returns the shop origin
+to draw at and the page's screen rect, which blocks input and takes the
+backdrop; no rect when the layout holds no silk section. height is the
+window's (renewal-mall-wallet.ts).
+================
+*/
+export function mallSilkPagePlace( shop: AuthoredLayout, origin: readonly [number, number], height: number ) {
+	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+	for ( const node of Object.values( shop ) ) {
+		if ( !mallSilkPageNode( node ) ) continue;
+		left = Math.min( left, node.rect[0] );
+		top = Math.min( top, node.rect[1] );
+		right = Math.max( right, node.rect[0] + node.rect[2] );
+		bottom = Math.max( bottom, node.rect[1] + node.rect[3] );
+	}
+	if ( !Number.isFinite( left ) ) return { sx: origin[0], sy: origin[1], block: null };
+	const sx = origin[0] + Math.round( (RENEWAL_MALL_WIDTH - (right - left)) / 2 ) - left;
+	const sy = origin[1] + Math.round( (height - (bottom - top)) / 2 ) - top;
+	const block: UiRect = [ sx + left, sy + top, right - left, bottom - top ];
+	return { sx, sy, block };
 }
 
 /*
@@ -397,17 +588,21 @@ the buttons sit at height - 40 (6BF92A/6BF956). Zero-cost rows are
 still present when their authored currency bit is set. The port-only
 outcome line (#4133) takes one more such step under the last currency
 row and the window grows for it too, so the notice never lands on a
-currency row and the buttons stay below it (#4424).
+currency row and the buttons stay below it (#4424). An Honor Shop good
+(port-only, mall-honor.ts) authors no currency bit: its gold and honor
+rows take the Silk row's step instead.
 ================
 */
-export function mallCurrencyRows(
-	offer: import("@/engine/contracts/item-mall").MallOffer,
-	quantity: number,
-	points: number
-) {
+export function mallCurrencyRows( offer: MallOffer, quantity: number, points: number ) {
 	const ROW_START = 80, ROW_STEP = 22, GIFT_GROWTH = 20, BASE_HEIGHT = 155;
 	const rows: { y: number; amount: number; label: string; points: boolean; }[] = [];
 	let y = ROW_START, height = BASE_HEIGHT;
+	const honor = mallHonorOffer( offer ) ? mallHonorRows( offer, quantity ) : [];
+	for ( const row of honor ) {
+		y += ROW_STEP;
+		height += ROW_STEP;
+		rows.push( { y, amount: row.amount, label: row.label, points: false } );
+	}
 	for ( const currency of [ 2, 4, 16 ] ) {
 		if ( !(offer.currencyMask & currency) ) continue;
 		y += ROW_STEP;
@@ -445,7 +640,7 @@ the server's bound flag at delivery is the authority.
 ================
 */
 export function mallPurchaseTradable(
-	state: import("@/engine/contracts/item-mall").MallState,
+	state: MallState,
 	silkTotal: number,
 	giftSilkTotal: number,
 	points: number
@@ -459,18 +654,27 @@ export function mallPurchaseTradable(
 mallPurchaseOutcomeText
 
 The one confirm sentence (#4133): what mallPurchaseTradable decides,
-stated before the player buys. Every confirm dialog prints this and
-nothing else words the outcome, so the sentence cannot drift from the
-rule it reports.
+stated before the player buys, for quantity of each of offers with
+points spent. Every confirm dialog prints this and nothing else words
+the outcome, so the sentence cannot drift from the rule it reports.
+Honor Shop goods are bound to the character instead (mall-honor.ts).
 ================
 */
 export function mallPurchaseOutcomeText(
-	state: import("@/engine/contracts/item-mall").MallState,
-	silkTotal: number,
-	giftSilkTotal: number,
+	state: MallState,
+	offers: readonly MallOffer[],
+	quantity: number,
 	points: number,
 	many: boolean
 ): string {
+	const first = offers[0];
+	if ( !many && first && mallEarnedOnly( first ) && first.silk * quantity > state.earnedSilk ) {
+		return `Earned Silk: ${state.earnedSilk} / ${first.silk * quantity} needed`;
+	}
+	const honor = mallHonorOutcomeText( offers, many );
+	if ( honor !== undefined ) return honor;
+	const silkTotal = offers.reduce( ( sum, offer ) => sum + offer.silk * quantity, 0 );
+	const giftSilkTotal = offers.reduce( ( sum, offer ) => sum + offer.giftSilk * quantity, 0 );
 	const tradable = mallPurchaseTradable( state, silkTotal, giftSilkTotal, points );
 	if ( many ) {
 		return tradable ?

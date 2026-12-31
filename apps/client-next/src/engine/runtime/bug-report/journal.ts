@@ -37,6 +37,8 @@ export const MOVEMENT_ERROR_CODES = movementErrorCodes();
 export const JOURNAL_WINDOW_MS = 120000;
 const MAX_EVENTS = 6000;
 const MAX_SCRIPTS = 3;
+// The build id in the report resolves each bundle. Never share source URLs.
+const GAME_BUNDLE = /^\/assets\/(entry|index)-[\w-]+\.js$/;
 const FRAME_GROUP_MS = 1000;
 const MAX_ERROR_MESSAGE = 500;
 // An event type a rejection report may name: the engine's own lowercase words.
@@ -396,6 +398,73 @@ function pagePath( url: string ): string | undefined {
 	}
 }
 
+interface FrameScript {
+	readonly duration: number;
+	readonly sourceURL?: string;
+	readonly sourceFunctionName?: string;
+	readonly invoker?: string;
+	readonly sourceCharPosition?: number;
+	readonly forcedStyleAndLayoutDuration?: number;
+	readonly pauseDuration?: number;
+}
+
+interface LongFrame extends PerformanceEntry {
+	readonly blockingDuration?: number;
+	readonly renderStart?: number;
+	readonly styleAndLayoutStart?: number;
+	readonly scripts?: readonly FrameScript[];
+}
+
+/*
+================
+frameScript
+
+Preserve the local attribution. Only a loaded game chunk can contribute
+its bundle kind and character offset to the shared report.
+================
+*/
+function frameScript( script: FrameScript, paths: ReadonlySet<string> ) {
+	const url = script.sourceURL ?? "";
+	const path = pagePath( url );
+	const gameBundle = path && paths.has( path ) ? GAME_BUNDLE.exec( path )?.[1] : undefined;
+	const offset = script.sourceCharPosition;
+	return {
+		durationMs: Math.round( script.duration ),
+		source: url.replace( location.origin, "" ),
+		function: script.sourceFunctionName ?? "",
+		invoker: script.invoker ?? "",
+		forcedStyleAndLayoutDuration: script.forcedStyleAndLayoutDuration,
+		pauseDuration: script.pauseDuration,
+		...(gameBundle && offset !== undefined && Number.isSafeInteger( offset ) && offset >= 0 ?
+			{ gameBundle, sourceCharPosition: offset } :
+			{})
+	};
+}
+
+/*
+================
+longFrameEvent
+
+Keep the browser's rendering and layout clocks alongside script time.
+The older long-task fallback provides just the start and duration.
+================
+*/
+function longFrameEvent( frame: LongFrame, scriptPaths: () => ReadonlySet<string> ): JournalEvent {
+	const event: JournalEvent = {
+		atMs: frame.startTime,
+		kind: "long-frame",
+		durationMs: Math.round( frame.duration ),
+		blockingMs: frame.blockingDuration === undefined ? undefined : Math.round( frame.blockingDuration ),
+		renderStart: frame.renderStart,
+		styleAndLayoutStart: frame.styleAndLayoutStart
+	};
+	if ( !frame.scripts?.length ) return event;
+	const paths = scriptPaths();
+	const scripts = [ ...frame.scripts ].sort( ( a, b ) => b.duration - a.duration )
+		.slice( 0, MAX_SCRIPTS ).map( script => frameScript( script, paths ) );
+	return { ...event, scripts };
+}
+
 /*
 ================
 pageScripts
@@ -452,6 +521,8 @@ default); tests pass their own.
 */
 export interface JournalOptions {
 	readonly scriptPaths?: () => ReadonlySet<string>;
+	/** Report summary for the first occurrence of a client failure. */
+	readonly recentError?: ( message: string ) => void;
 	/** The first throw of each distinct uncaught failure, redacted for an
 	 * automatic incident (uncaughtIncident); at most MAX_KEPT_ERRORS per
 	 * page, plus one late filing per proven storm (recordError). */
@@ -504,7 +575,14 @@ global (an Event also names its event type, which the engine sets). A
 bare "Rejection" (live 12-06: 21 events, no stack) gave triage nothing.
 ================
 */
-function rejectionShape( reason: unknown ): string {
+function rejectionShape( reason: unknown, rejection?: PromiseRejectionEvent ): string {
+	if ( reason === null && rejection ) {
+		const hidden = globalThis.document?.visibilityState === "hidden";
+		const offline = globalThis.navigator?.onLine === false;
+		const native = rejection.promise instanceof Promise;
+		return "null, hidden=" + hidden + ", offline=" + offline + ", trusted=" + rejection.isTrusted + ", promise=" +
+			native;
+	}
 	if ( reason === null ) return "null";
 	if ( typeof reason !== "object" ) return typeof reason;
 	const ctor = (reason as { constructor?: unknown; }).constructor;
@@ -523,7 +601,8 @@ uncaughtFailure
 function uncaughtFailure(
 	error: unknown,
 	frames: readonly string[] | undefined,
-	foreign: readonly string[] | undefined
+	foreign: readonly string[] | undefined,
+	rejection?: PromiseRejectionEvent
 ): UncaughtFailure {
 	// The name is text too (code may rename an error), so it is trusted
 	// only when the object is exactly an engine class's instance.
@@ -534,7 +613,7 @@ function uncaughtFailure(
 			`${name}: ${(error as Error).message}`.slice( 0, MAX_ERROR_MESSAGE ) :
 			error instanceof Error ?
 			"Error" :
-			`Rejection (${rejectionShape( error )})`,
+			`Rejection (${rejectionShape( error, rejection )})`,
 		// The page's own frames name the failure; with none, the classes of
 		// the frames that ran say whose code it was (foreignFrames).
 		frames: frames?.length ? frames : foreign ?? [],
@@ -633,18 +712,24 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 	failure to report or to count (#5166).
 ================
 	*/
-	function recordError( error: unknown, fallback: string, source?: ErrorSource ) {
+	function recordError( error: unknown, fallback: string, source?: ErrorSource, rejection?: PromiseRejectionEvent ) {
 		const fields = errorEventFields( error, fallback, scriptPaths(), source ),
 			signature = errorSignature( fields ),
 			atMs = performance.now();
 		// Proven foreign: not the client's failure - nothing files and
 		// the journal keeps none of it (#5166).
-		const failure = uncaughtFailure( error, fields.frames, fields.foreign );
+		const failure = uncaughtFailure( error, fields.frames, fields.foreign, rejection );
 		if ( failure.foreign ) return;
 		const kept = keptErrors.get( signature );
 		if ( kept ) {
 			keptErrors.set( signature, { ...kept, count: Number( kept.count ) + 1, lastAtMs: atMs } );
 			return;
+		}
+		// Share the journal's ownership and signature decisions with the
+		// Discord list. Only a verified page frame may name a file there.
+		if ( !overflowRepeats.has( signature ) ) {
+			const site = fields.frames?.[0]?.trim();
+			options.recentError?.( site ? failure.message + " " + site : failure.message );
 		}
 		if ( keptErrors.size < MAX_KEPT_ERRORS ) {
 			keptErrors.set( signature, { ...recorded( fields ), atMs, kind: "error", count: 1, lastAtMs: atMs } );
@@ -688,7 +773,7 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 	);
 	window.addEventListener(
 		"unhandledrejection",
-		event => recordError( event.reason, "Unhandled rejection: " + String( event.reason ) ),
+		event => recordError( event.reason, "Unhandled rejection: " + String( event.reason ), undefined, event ),
 		{ signal }
 	);
 
@@ -742,39 +827,7 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 		null;
 	const observer = type ?
 		new PerformanceObserver( list => {
-			for ( const entry of list.getEntries() ) {
-				const frame = entry as PerformanceEntry & {
-					blockingDuration?: number;
-					scripts?: readonly {
-						duration: number;
-						sourceURL?: string;
-						sourceFunctionName?: string;
-						invoker?: string;
-					}[];
-				};
-				append( {
-					atMs: entry.startTime,
-					kind: "long-frame",
-					durationMs: Math.round( entry.duration ),
-					...(frame.blockingDuration !== undefined ?
-						{ blockingMs: Math.round( frame.blockingDuration ) } :
-						{}),
-					...(frame.scripts?.length ?
-						{
-							scripts: [ ...frame.scripts ].sort( ( a, b ) => b.duration - a.duration ).slice(
-								0,
-								MAX_SCRIPTS
-							)
-								.map( script => ({
-									durationMs: Math.round( script.duration ),
-									source: script.sourceURL?.replace( location.origin, "" ) ?? "",
-									function: script.sourceFunctionName ?? "",
-									invoker: script.invoker ?? ""
-								}) )
-						} :
-						{})
-				} );
-			}
+			for ( const entry of list.getEntries() ) append( longFrameEvent( entry, scriptPaths ) );
 		} ) :
 		null;
 	observer?.observe( { type: type!, buffered: false } );

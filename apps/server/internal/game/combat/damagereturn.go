@@ -99,3 +99,53 @@ func learnedDamageReturnFrom(c *domain.Character, rows []enterworld.SkillRow, it
 	}
 	return enterworld.SkillDamageReturn{}, 0
 }
+
+/*
+================
+lentBlockReturn
+
+The bldr of the worn socket stone that returns the most, and its skill.
+================
+*/
+func lentBlockReturn(c *domain.Character, skills enterworld.SkillDataSource) (enterworld.SkillDamageReturn, uint32) {
+	_, id := enterworld.HighestLentSkill(c, skills, func(p enterworld.SkillPassiveParameters) uint32 {
+		return max(p.BlockReturn.Physical, p.BlockReturn.Magical)
+	})
+	if id == 0 {
+		return enterworld.SkillDamageReturn{}, 0
+	}
+	row, _ := skills.SkillByID(id)
+	return row.PassiveParameters.BlockReturn, id
+}
+
+/*
+================
+BlockedHit
+
+A type-2 record in place of hit: no damage, and no lanes any other reader
+could take for damage. The stopped lanes stay beside it for the defender's
+block return, after a wall's share and a critical.
+================
+*/
+func BlockedHit(hit Result, defender Stats) Result {
+	blocked := Result{ResultFlags: hit.ResultFlags, Blocked: true}
+	if defender.BlockReturn.Present {
+		blocked.BlockedMagical, blocked.BlockedPhysical = hit.MagicalDamage, hit.PhysicalDamage
+	}
+	return blocked
+}
+
+/*
+================
+ReturnedBlock
+
+What rule returns of a blocked hit: the damage return's own amount over the
+stopped lanes.
+================
+*/
+func ReturnedBlock(rule enterworld.SkillDamageReturn, hit Result) uint32 {
+	if !hit.Blocked {
+		return 0
+	}
+	return ReturnedDamage(rule, Result{MagicalDamage: hit.BlockedMagical, PhysicalDamage: hit.BlockedPhysical})
+}

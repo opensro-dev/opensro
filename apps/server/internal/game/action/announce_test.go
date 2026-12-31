@@ -191,6 +191,34 @@ func TestSealDropNoticeFollowsTheFlag(t *testing.T) {
 
 /*
 ================
+TestBetaSealNoticeBoundary
+
+The beta raises only the server-wide announcement floor. Both drops
+remain in the same committed batch.
+================
+*/
+func TestBetaSealNoticeBoundary(t *testing.T) {
+	const lower = "ITEM_CH_BLADE_09_C_RARE"
+	const higher = "ITEM_CH_BLADE_10_A_RARE"
+	const baseline = "10"
+	items := staticItemSource{
+		lower: {RefObjID: 9003, Codename: lower, Name: "D9 Sun Blade",
+			TypeIDs: [4]int64{3, 1, 6, 3}, NativeFields: enterworld.NewNativeFields(map[string]float64{"itemClass": 27, "rarity": 2})},
+		higher: {RefObjID: 10001, Codename: higher, Name: "D10 Star Blade",
+			TypeIDs: [4]int64{3, 1, 6, 3}, NativeFields: enterworld.NewNativeFields(map[string]float64{"itemClass": 28, "rarity": 2})},
+	}
+	swapTunables(t, map[string]string{"SRO_SOX_NOTICE_MIN_DEGREE": baseline})
+	rt, _ := newTestRuntime(testCharacter(), items)
+	rt.Announce.SoxDrop = true
+	drops := []grounditem.Item{{Codename: lower, DroppedBy: "Looter"}, {Codename: higher, DroppedBy: "Looter"}}
+	rt.announceSealDrops(testDivision, "Tiger Girl", drops, 0)
+	if got := drainedNotices(t, rt); len(got) != 1 || !strings.Contains(got[0], "D10 Star Blade") {
+		t.Fatalf("want only the D10 announcement, got %q", got)
+	}
+}
+
+/*
+================
 TestSealDropNoticeFollowsTheMinDegreeTunable
 
 By default (SRO_SOX_NOTICE_MIN_DEGREE=6), degree 1-5 seal drops are silent
@@ -421,6 +449,40 @@ func TestPlusNoticeFollowsTheFlag(t *testing.T) {
 		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], "[Smith] has succeded in augmenting <<") ||
 			!strings.HasSuffix(got[0], "to ["+tc.want+"].")) {
 			t.Fatalf("on=%v plus=%d: %q", tc.on, tc.outcome.Items[0].Plus, got)
+		}
+	}
+}
+
+/*
+================
+TestHighPlusIgnoresTheFullBucket
+
+A full minute of +8s and +9s must not swallow a +10 or above, and the high
+ones must not use up the minute's room for the others.
+================
+*/
+func TestHighPlusIgnoresTheFullBucket(t *testing.T) {
+	const blade = "ITEM_CH_BLADE_08_C_RARE"
+	rt, _ := newTestRuntime(testCharacter(), enterworld.NewTextdataItems(gamedatatest.TextdataDir(t)))
+	rt.Announce.Plus, rt.Announce.PlusTiers = true, true
+	succeed := func(plus uint8) {
+		rt.announcePlus(testDivision, "Smith", alchemy.Outcome{Success: true, Target: 13,
+			Items: []inventory.Item{{Slot: 13, Codename: blade, Plus: plus}}}, 1000)
+	}
+	succeed(10)
+	for range announcementsPerMinute + 1 {
+		succeed(8)
+	}
+	for _, plus := range []uint8{9, 10, 14} {
+		succeed(plus)
+	}
+	got := drainedNotices(t, rt)
+	if len(got) != announcementsPerMinute+3 {
+		t.Fatalf("%d notices, want %d low ones and three high ones: %q", len(got), announcementsPerMinute, got)
+	}
+	for i, want := range map[int]string{0: "[+10].", announcementsPerMinute: "[+8].", len(got) - 2: "[+10].", len(got) - 1: "[+14]."} {
+		if !strings.HasSuffix(got[i], want) {
+			t.Fatalf("notice %d = %q, want %s", i, got[i], want)
 		}
 	}
 }
@@ -658,9 +720,10 @@ own, so the client's Experimental rows can hide each group.
 */
 func TestEachNoticeKindTravelsOnItsChannel(t *testing.T) {
 	for kind, want := range map[announceKind]uint8{
-		announceSoxDrop: wire.DropPlusNoticeChannel,
-		announcePlus:    wire.DropPlusNoticeChannel,
-		announceJobKill: wire.JobKillNoticeChannel,
+		announceSoxDrop:  wire.DropPlusNoticeChannel,
+		announceHighPlus: wire.DropPlusNoticeChannel,
+		announcePlus:     wire.DropPlusNoticeChannel,
+		announceJobKill:  wire.JobKillNoticeChannel,
 	} {
 		rt, clock := newTestRuntime(testCharacter(), testItems())
 		rt.announce(testDivision, kind, "notice", wire.NoticeLink{}, 0, clock.NowMs())

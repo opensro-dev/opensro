@@ -32,8 +32,12 @@ shopSaleQuote
 ================
 */
 type shopSaleQuote struct {
+	Disposal  string   `json:"disposal,omitempty"`
+	Retire    bool     `json:"retire,omitempty"`
 	CosGID    uint32   `json:"cosGid,omitempty"`
 	Totals    []string `json:"totals,omitempty"`
+	Prices    []string `json:"prices,omitempty"`
+	Taxes     []string `json:"taxes,omitempty"`
 	NoBuyback bool     `json:"noBuyback"`
 	Slot      uint8    `json:"slot"`
 	Ref       uint32   `json:"refObjId"`
@@ -52,6 +56,7 @@ merchant, the party roster, one snapshot of the live tunables
 ================
 */
 type saleQuoteContext struct {
+	challenge      disposalChallenge
 	division       string
 	character      *enterworld.Character
 	npc            simulation.NpcDef
@@ -74,6 +79,9 @@ func (rt *Runtime) shopSaleQuotes(division string, c *enterworld.Character, npc 
 			ctx.roster.members[i] = ctx.roster.members[i].Snapshot()
 		}
 	})
+	if rt.HonorWallet != nil {
+		ctx.challenge = rt.beginDisposal(simulation.WorldKey(division, c.Name), c.ID, npc.ObjectID)
+	}
 	for _, item := range invItemsFromBag(c) {
 		if item.Slot < inventory.EquipmentSlotEnd {
 			continue
@@ -111,6 +119,15 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	// settles a COS sale without it, so a COS-carried item keeps the
 	// plain admission rule instead of a 0 quote the sale would refuse.
 	spent := cosGID == 0 && ctx.spentAdditions[item.RefObjID]
+	if item.CharacterBound || !spent && unsellableItem(ref, item) {
+		if cosGID != 0 || rt.tradeAdmission(ctx.division, ctx.character, ctx.npc, item) != 0 {
+			return shopSaleQuote{}, false
+		}
+		return ctx.challenge.quote(ref, item)
+	}
+	if item.ForgeBound && !nasrun.IsSpirit(item.TypeFlags) || fellowCarriesLoad(item.Summon) {
+		return shopSaleQuote{}, false
+	}
 	if !commerceItemSaleAdmitted(ref, item) && !spent {
 		return shopSaleQuote{}, false
 	}
@@ -123,7 +140,7 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	if rt.tradeAdmission(ctx.division, ctx.character, ctx.npc, item) != 0 {
 		return shopSaleQuote{}, false
 	}
-	price, _, valid := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(ctx.division, ctx.npc, ctx.character))
+	price, _, valid := rt.Commerce.SalePrices(ref, item.MagicOptions, rt.commerceTax(ctx.division, ctx.npc, ctx.character))
 	if commerceFreeSale(item, spent) {
 		// The quote shows the 0 the sale will pay (#3308, #5291).
 		price = 0
@@ -136,12 +153,17 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	if !inventory.IsTradeGoods(item.TypeFlags) {
 		return quote, true
 	}
-	totals, ok := rt.tradeGoodsTotals(ctx, item)
+	goods, ok := rt.tradeGoodsTotals(ctx, item)
 	if !ok {
 		return shopSaleQuote{}, false
 	}
-	quote.Totals = totals
-	quote.Price = totals[0]
+	quote.Totals = goods.totals
+	quote.Price = goods.totals[0]
+	// A row that owes nothing in a taxed town names its zero, so a whole
+	// load still adds up on the client.
+	if rt.grantTaxRate(ctx.division, ctx.npc, ctx.character) != 0 {
+		quote.Prices, quote.Taxes = goods.prices, goods.taxes
+	}
 	return quote, true
 }
 
@@ -154,26 +176,26 @@ through the same pricing and party split as the sale; false when any
 amount cannot be priced or pays the seller below zero.
 ================
 */
-func (rt *Runtime) tradeGoodsTotals(ctx *saleQuoteContext, item inventory.Item) ([]string, bool) {
+func (rt *Runtime) tradeGoodsTotals(ctx *saleQuoteContext, item inventory.Item) (tradeGoodsQuote, bool) {
+	var quote tradeGoodsQuote
 	if item.Quantity == 0 || item.Quantity > maxTradeGoodsStack {
-		return nil, false
+		return quote, false
 	}
-	totals := make([]string, 0, item.Quantity)
 	for amount := uint16(1); amount <= item.Quantity; amount++ {
 		part := item
 		part.Quantity = amount
-		credit, profit, _, ok := rt.tradeSaleValue(ctx.division, ctx.character, ctx.npc, part, ctx.settings)
+		credit, profit, tax, ok := rt.tradeSaleValue(ctx.division, ctx.character, ctx.npc, part, ctx.settings)
 		if !ok {
-			return nil, false
+			return quote, false
 		}
 		shares := rt.tradeRewards(ctx.division, ctx.character, ctx.roster,
 			commerce.TradeRewardInput{Credit: int64(credit), Profit: profit}, ctx.settings)
 		if shares[0].Gold < 0 {
-			return nil, false
+			return quote, false
 		}
-		totals = append(totals, strconv.FormatInt(shares[0].Gold, 10))
+		quote.add(shares[0].Gold, credit, tax)
 	}
-	return totals, true
+	return quote, true
 }
 
 // The client (5B6D22) tests RefObjData+A5, populated from itemdata column 17.

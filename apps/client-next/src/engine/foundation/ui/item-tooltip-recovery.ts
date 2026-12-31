@@ -18,6 +18,26 @@ export function itemTooltipRecovery( item: InventoryItem, text: ( symbol: string
 	const rows: TooltipRow[] = [], add = ( value: string ) => rows.push( { value, color: 0xffffffff } );
 	const value = ( i: number ) => f[ITEM_PARAM_KEYS[i]!] ?? 0;
 	const values = [ value( 0 ), value( 1 ), value( 2 ), value( 3 ), value( 4 ), value( 5 ) ] as const;
+	if ( t === 1 && k === 4 ) {
+		const petHeal = {
+			// The server's combatPetPotionHP shares (potionamount.go): % of
+			// the pet's base HP for its level, % of its max HP.
+			ITEM_ETC_COS_HP_POTION_01: [ 2, 0.8 ],
+			ITEM_ETC_COS_HP_POTION_02: [ 4.4, 1.6 ],
+			ITEM_ETC_COS_HP_POTION_03: [ 5.9, 2 ]
+		} as const;
+		if ( item.codename && Object.hasOwn( petHeal, item.codename ) ) {
+			const [basePercent, percent] = petHeal[item.codename as keyof typeof petHeal];
+			add( `Mounts and trade transports: ${values[0]} base HP, scaled by the owner's level and Strength.` );
+			add(
+				`Attack and Fellow pets with the expansion: ${basePercent}% of the pet's base HP for its level + ${percent}% of max HP.`
+			);
+			add(
+				"The base HP heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
+			);
+			return rows;
+		}
+	}
 	if ( t === 1 ) {
 		if ( k === 9 ) { if ( values[0] > 0 ) add( `${text( "PARAM_HEAL_HGP" )}[${values[0]}%]` ); }
 		else if ( ![ 6, 8, 10 ].includes( k ) ) {

@@ -45,7 +45,7 @@ func TestPeerSeesTheJobAliasOnlyInJobMode(t *testing.T) {
 	c.MissionInventory = []domain.InventoryRow{{Slot: 8, RefObjID: 9001, TypeFlags: hunterSuit, StackCount: 1}}
 	captured := capturePeerAppearance(c, 1907)
 	appearance := peerAppearance(nil, nil, "test", captured)
-	if appearance.Name != "Shadow" || appearance.JobType != 3 || appearance.JobGrade != 2 {
+	if appearance.Name != "Shadow" || appearance.JobAlias != "Shadow" || appearance.JobType != 3 || appearance.JobGrade != 2 {
 		t.Fatalf("in job mode: name %q job %d grade %d", appearance.Name, appearance.JobType, appearance.JobGrade)
 	}
 	if captured.name != "RealName" {

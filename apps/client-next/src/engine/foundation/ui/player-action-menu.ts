@@ -15,6 +15,7 @@ native commands; nothing here speaks to the wire.
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
+import { type RegionXZ, worldDelta } from "@/engine/foundation/world/world-space";
 
 // The server's exchange reach (action/exchange.go's exchangeReach, the
 // native `length < 320`): past it the exchange ask is refused as too far.
@@ -62,6 +63,22 @@ export interface PlayerActionFacts {
 	readonly distance: number;
 	readonly inMyParty: boolean;
 	readonly isFriend: boolean;
+}
+
+/*
+================
+playerActionDistance
+
+The 3D distance between two poses. Positions are local to their region, so
+two players side by side across a region border are measured through it.
+================
+*/
+export function playerActionDistance(
+	from: RegionXZ & { readonly y: number; },
+	to: RegionXZ & { readonly y: number; }
+): number {
+	const [dx, dz] = worldDelta( from, to );
+	return Math.hypot( dx, to.y - from.y, dz );
 }
 
 /*

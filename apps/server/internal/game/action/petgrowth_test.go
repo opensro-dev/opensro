@@ -62,7 +62,7 @@ third form with full vitals and satiety.
 */
 func TestAttackPetWalksItsFormsAcrossLevels(t *testing.T) {
 	rt, c, pet := petGrowthFixture(t)
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	owner, area := rt.applyAttackPetExperience(c, pet, ref, 350, 9001)
 	if pet.Codename != "COS_P_WOLF_003" || pet.Level != 3 || pet.Experience != 50 || pet.CurrentHP != 600 ||
 		pet.CurrentMP != 50 || pet.Satiety != petLevelUpSatiety {
@@ -88,7 +88,7 @@ func TestAttackPetAtItsOwnersLevelOnlyBanks(t *testing.T) {
 	rt, c, pet := petGrowthFixture(t)
 	level := int64(1)
 	c.Level = &level
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	owner, area := rt.applyAttackPetExperience(c, pet, ref, 500, 0)
 	if pet.Level != 1 || pet.Experience != 99 || len(area) != 0 ||
 		!bytes.Equal(owner[0].Payload, petExperienceFrame(pet.GID, 99, 0).Payload) {
@@ -157,17 +157,19 @@ Off (nil) is native. A pace below one never shrinks a gain.
 */
 func TestBetaPetExpGrowsAtTheOwnersPace(t *testing.T) {
 	rt, c, pet := petGrowthFixture(t)
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	if owner, _ := rt.applyAttackPetExperience(c, pet, ref, 50, 0); pet.Level != 1 || pet.Experience != 50 ||
 		!bytes.Equal(owner[0].Payload, petExperienceFrame(pet.GID, 50, 0).Payload) {
 		t.Fatalf("native gain %+v", pet)
 	}
 
 	rt, c, pet = petGrowthFixture(t)
-	ref, _ = rt.cosReference(pet)
+	ref, _ = rt.cosReference(pet, nil)
 	asked := int64(-1)
-	rt.PetExpPace = func(ownerLevel int64) float64 {
-		asked = ownerLevel
+	rt.PetExpPace = func(level int64) float64 {
+		if asked < 0 {
+			asked = level
+		}
 		return 3
 	}
 	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 50, 0)
@@ -180,7 +182,7 @@ func TestBetaPetExpGrowsAtTheOwnersPace(t *testing.T) {
 	}
 
 	rt, c, pet = petGrowthFixture(t)
-	ref, _ = rt.cosReference(pet)
+	ref, _ = rt.cosReference(pet, nil)
 	rt.PetExpPace = func(int64) float64 { return 0.25 }
 	if rt.applyAttackPetExperience(c, pet, ref, 50, 0); pet.Experience != 50 {
 		t.Fatalf("a pace below one shrank the gain: %+v", pet)
@@ -211,7 +213,7 @@ func TestBetaPetExpUsesThePetsBandWhenBelowTheOwner(t *testing.T) {
 	ownerLevel := int64(90)
 	c.Level = &ownerLevel
 	pet.Level = 8
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	asked := int64(-1)
 	rt.PetExpPace = func(level int64) float64 {
 		asked = level
@@ -228,6 +230,29 @@ func TestBetaPetExpUsesThePetsBandWhenBelowTheOwner(t *testing.T) {
 
 /*
 ================
+TestBetaPetExpTakesEachLevelsPace
+
+Level 1 pays tenfold and needs 100; what a gain has left there counts at
+level 2's own pace.
+================
+*/
+func TestBetaPetExpTakesEachLevelsPace(t *testing.T) {
+	rt, c, pet := petGrowthFixture(t)
+	ref, _ := rt.cosReference(pet, nil)
+	rt.PetExpPace = func(level int64) float64 {
+		if level == 1 {
+			return 10
+		}
+		return 2
+	}
+	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 50, 0)
+	if pet.Level != 2 || pet.Experience != 40*2 || !bytes.Equal(owner[0].Payload, petExperienceFrame(pet.GID, 100+40*2, 0).Payload) {
+		t.Fatalf("pet %+v, want level 2 with 80", pet)
+	}
+}
+
+/*
+================
 TestBetaPetExpNeverPassesTheOwner
 
 A paced gain big enough for several levels stops at the owner's level and
@@ -238,7 +263,7 @@ func TestBetaPetExpNeverPassesTheOwner(t *testing.T) {
 	rt, c, pet := petGrowthFixture(t)
 	level := int64(2)
 	c.Level = &level
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	rt.PetExpPace = func(int64) float64 { return 10 }
 	// 50 x 10 = 500: level 1 pays 100, then level 2 is the owner's and banks.
 	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 50, 0)
@@ -262,7 +287,7 @@ func TestNativePetExpLoopHasNoOwnerCap(t *testing.T) {
 	rt, c, pet := petGrowthFixture(t)
 	level := int64(2)
 	c.Level = &level
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	// 500 at level 1 pays 100 and 200 and leaves 200 at level 3.
 	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 500, 0)
 	if pet.Level != 3 || pet.Experience != 200 || !bytes.Equal(owner[0].Payload, petExperienceFrame(pet.GID, 500, 0).Payload) {

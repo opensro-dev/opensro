@@ -55,12 +55,13 @@ func installJobHonor(application *gameWorldApplication, gameplay *gameplayPlane,
 		Points:   service.CharacterPoints,
 		Used:     service.Used,
 		Now:      time.Now,
-		Alias: func(characterID int64) (string, bool) {
+		Alias: func(characterID int64, job int) (string, bool) {
 			c := honorCharacter(gameplay, characterID)
-			if c == nil || c.PublicHidden || c.Job.Alias == "" {
+			if c == nil || c.PublicHidden {
 				return "", false
 			}
-			return c.Job.Alias, true
+			alias := c.JobAlias(uint8(job))
+			return alias, alias != ""
 		},
 		Account: func(characterID int64) (string, bool) {
 			c := honorCharacter(gameplay, characterID)
@@ -276,7 +277,12 @@ func (game *gameplayPlane) jobHonorTierTick(ticker *simulation.Ticker, nowMs int
 		}
 		if job := enterworld.DressedJob(c); job != 0 {
 			if tier := tiers[[2]int64{c.ID, int64(job)}]; tier != jobhonor.TierNone {
-				entries = append(entries, wire.JobHonorTierEntry{Name: c.Name, Tier: tier})
+				// Match the name on the suited peer spawn. The real name stays private.
+				name := c.Job.Alias
+				if name == "" {
+					name = c.Name
+				}
+				entries = append(entries, wire.JobHonorTierEntry{Name: name, Tier: tier})
 			}
 		}
 	}

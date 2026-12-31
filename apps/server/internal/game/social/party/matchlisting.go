@@ -23,6 +23,11 @@ func (r *Runtime) MatchListingOwner(divisionID, name string) string {
 	if !partied {
 		return name
 	}
+	return snapshot.listingOwner(name)
+}
+
+// listingOwner uses the same membership snapshot as the card it authorizes.
+func (snapshot Snapshot) listingOwner(name string) string {
 	for _, member := range snapshot.Members {
 		if member.MemberID == snapshot.LeaderID {
 			return member.Name

@@ -10,11 +10,10 @@ The max level is read with the server's own vocabulary
 SRO_MAX_LEVEL names any whole level the installed curve carries,
 SRO_LEVEL_CAP stays as its alias and speaks only when the numeric
 setting does not, and junk in either spelling stops the build as it
-stops the server's boot. The 100 stop (Degree10LevelCap) admits
-degree-10 levels only and is not the expansion. The cap-110
-expansion's game data follows the item switch and the max level
-together (cap110_blue_berserk.py): SRO_CAP110_ITEMS on with the max
-at the Alexandria steps' band (105 and up).
+stops the server's boot. Alexandria quest items begin at 105.
+The earlier Blue Berserk chains can supply their own visuals from
+level 95. Energy of Life shop stock follows the item switch and
+each scroll's required level in cap110_blue_berserk.py.
 
 ===========================================================================
 */
@@ -30,9 +29,10 @@ export const EXPANSION_LEVEL_CAP = 110;
 // The installed v1.150 curve's last row: the highest level either
 // spelling may name (progression.MaxLevelMax).
 export const MAX_LEVEL_MAX = 140;
-// The first Alexandria Blue Berserk step (cap110_quest_items.py): the
-// expansion's game data imports from this max up.
-export const BLUE_BERSERK_FIRST_LEVEL = 105;
+// The Army Test opens before the Alexandria items (cap110_quest_monsters.py).
+export const BLUE_BERSERK_FIRST_LEVEL = 95;
+const ALEXANDRIA_FIRST_LEVEL = 105;
+const QUESTS_ENV = "SRO_CAP110_QUESTS";
 // Either spelling's off words name the native cap.
 const OFF_WORDS = [ "0", "off", "false" ];
 const CAP110_ITEMS_ENV = "SRO_CAP110_ITEMS";
@@ -82,11 +82,22 @@ export function configuredLevelCap( env = process.env ) {
 ================
 cap110ExpansionEnabled
 
-Port-only, not native: whether the shard runs the cap-110 expansion's
-game data (the Blue Berserk system and its records) - the item switch
-on with the max at the Alexandria steps' band.
+Keep the item-only visual fallback for the Alexandria level band.
 ================
 */
 export function cap110ExpansionEnabled() {
-	return configuredLevelCap() >= BLUE_BERSERK_FIRST_LEVEL && shardSwitchEnabled( CAP110_ITEMS_ENV, CAP110_ITEMS_ON );
+	return configuredLevelCap() >= ALEXANDRIA_FIRST_LEVEL && shardSwitchEnabled( CAP110_ITEMS_ENV, CAP110_ITEMS_ON );
+}
+
+/*
+================
+blueBerserkVisualsEnabled
+
+The 95 and 100 quests place their own traps and award Blue Berserk.
+Keep the later item-only build's visuals available independently.
+================
+*/
+export function blueBerserkVisualsEnabled() {
+	return (configuredLevelCap() >= BLUE_BERSERK_FIRST_LEVEL && shardSwitchEnabled( QUESTS_ENV, CAP110_ITEMS_ON )) ||
+		cap110ExpansionEnabled();
 }

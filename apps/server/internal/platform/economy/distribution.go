@@ -42,12 +42,16 @@ The contract v1 distribution block. goldTotal feeds the gold history.
 ================
 */
 type Distribution struct {
+	wealth         []wealthRow
 	SnapshotAt     int64            `json:"snapshotAt"`
 	Gold           GoldDistribution `json:"gold"`
 	Plus           map[string]int   `json:"plus"`
 	Sox            []SoxRow         `json:"sox"`
 	SoxAccounts14d []SoxRow         `json:"soxAccounts14d"`
 	goldTotal      int64
+	// activeMedian is the gold of the middle active account, its
+	// warehouse included in the whole shard's block (Service.ActiveGold).
+	activeMedian int64
 }
 
 /*
@@ -102,6 +106,7 @@ heldCharacter
 ================
 */
 type heldCharacter struct {
+	Name             string     `json:"name"`
 	AccountID        string     `json:"accountId"`
 	Gold             *int64     `json:"gold"`
 	LastLoginAtMs    int64      `json:"lastLoginAtMs"`
@@ -116,6 +121,7 @@ One block's running counts while the snapshot is read.
 ================
 */
 type tally struct {
+	wealth         []wealthRow
 	characterGold  []int64
 	accountGold    map[string]int64
 	active         map[string]bool
@@ -174,6 +180,7 @@ func readDistribution(db *sql.DB, at time.Time) (map[string]Distribution, error)
 			gold = *c.Gold
 		}
 		for _, t := range []*tally{tallies[""], tallies[division]} {
+			t.wealth = append(t.wealth, wealthRow{c.Name, division, gold})
 			t.characterGold = append(t.characterGold, gold)
 			t.accountGold[c.AccountID] += gold
 			t.total += gold
@@ -301,7 +308,9 @@ func (t *tally) block(at time.Time) Distribution {
 	for level, count := range t.plus {
 		plus[strconv.FormatInt(level, 10)] = count
 	}
+	sortWealth(t.wealth)
 	return Distribution{
+		wealth:     t.wealth,
 		SnapshotAt: at.Unix(),
 		Gold: GoldDistribution{
 			Total:          strconv.FormatInt(t.total, 10),
@@ -320,7 +329,26 @@ func (t *tally) block(at time.Time) Distribution {
 		Sox:            sealRows(t.sox),
 		SoxAccounts14d: sealRows(t.soxActive),
 		goldTotal:      t.total,
+		activeMedian:   percentile(accounts, 0.50),
 	}
+}
+
+/*
+================
+Service.ActiveGold
+
+What the newest snapshot says the shard's active accounts hold: the gold
+of the middle one and how many there are. taken is false before the first
+snapshot: a shard with few or no active accounts has a reading, one that
+was never read has none. The gear exchange prices from it (sro-gameworld,
+wiring_gearexchange.go).
+================
+*/
+func (s *Service) ActiveGold() (median int64, accounts int, taken bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	shard, taken := s.distribution[""]
+	return shard.activeMedian, shard.Gold.Accounts14d, taken
 }
 
 /*

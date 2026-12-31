@@ -51,8 +51,12 @@ func TestHiredThiefKeepsItsHaulForTheHirer(t *testing.T) {
 		t.Fatal("a hired Thief sold without its hirer")
 	}
 	for now := int64(3100); now < 8000; now += 100 {
-		if unit := step(now); WaypointDistance(position(unit), den) > denRadius {
+		unit := step(now)
+		if WaypointDistance(position(unit), den) > denRadius {
 			t.Fatal("a Thief holding its haul left the Den")
+		}
+		if !unit.HoldsHaul() {
+			t.Fatal("a Thief waiting with its haul is not on its transport")
 		}
 	}
 	if _, sell := rt.ThiefDenSale("division", "[AI]Thief_Wisp"); sell {
@@ -65,6 +69,9 @@ func TestHiredThiefKeepsItsHaulForTheHirer(t *testing.T) {
 	}
 	if _, sell := rt.ThiefDenSale("division", "[AI]Thief_Wisp"); sell {
 		t.Fatal("the haul sold twice")
+	}
+	if step(8100).HoldsHaul() {
+		t.Fatal("a Thief still rides after the sale")
 	}
 
 	// An unhired Thief sells as it lands.

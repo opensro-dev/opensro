@@ -95,9 +95,7 @@ func (rt *Runtime) playerSkillTargetWith(division string, caster, target *enterw
 		}
 	}
 
-	resu := skill.Abnormal
-	if resu.AdmitDeadParty && resu.ResuMaxLevel != 0 && target.Level != nil &&
-		*target.Level > int64(resu.ResuMaxLevel) {
+	if skill.Abnormal.AdmitDeadParty && resurrectionLevelRefused(skill.Abnormal, target) {
 		return 0x3012
 	}
 	return 0
@@ -116,8 +114,8 @@ The native target permission check for a player caster and a player target, in i
   - Party without Ally or Self: both must have a party object
     (+0x1CB8) with the same id (the party id getter)
 
-Motion 8 without da (+0x240) would also refuse; players here have no
-motion-8 channel, only sit, so that compare cannot fire.
+Its last test, motion 8 without da (+0x240), reads the target's motion
+and lives in skillAdmission (downedTargetRefused).
 ==================
 */
 func skillTargetPermission(t enterworld.SkillTargets, sameObject, targetAlive, sameParty bool) bool {

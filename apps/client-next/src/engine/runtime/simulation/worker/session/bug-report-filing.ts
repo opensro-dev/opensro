@@ -4,8 +4,8 @@
 bug-report-filing.ts - the in-game bug report's send (#4109)
 
 The reporter files through the session: the parts ride the bug-report
-command, and this posts them with the session token the game session was
-admitted with. The login cookie is only the browser's copy of that
+command. The worker sends the login token and, in the world, a single-use
+proof bound to that login and the attached transport for reports after expiry. The login cookie is only the browser's copy of that
 session, erasable by another tab and expired with it, so a player still
 in the world was told to log in. The answer (the Agent's own ok or
 refusal code) goes back by operation for the reporter.
@@ -47,7 +47,8 @@ export interface BugReportHttp {
 		base: string,
 		token: string,
 		form: FormData,
-		signal: AbortSignal
+		signal: AbortSignal,
+		proof?: string
 	): Promise<{ httpOk: boolean; body: unknown; }>;
 }
 
@@ -120,7 +121,10 @@ function reportAnswer( operationId: number, result: { httpOk: boolean; body: unk
 createBugReportFiling
 ================
 */
-export function createBugReportFiling( http: BugReportHttp ): BugReportFiling {
+export function createBugReportFiling(
+	http: BugReportHttp,
+	proof?: ( token: string ) => Promise<string | undefined> | undefined
+): BugReportFiling {
 	let sending = false;
 
 	/*
@@ -138,7 +142,10 @@ export function createBugReportFiling( http: BugReportHttp ): BugReportFiling {
 		if ( sending ) return answer( { operationId, ok: false, code: BUSY } );
 		sending = true;
 		const signal = AbortSignal.timeout( BUG_REPORT_TIMEOUT_MS );
-		http.report( identity.apiBase, identity.token, reportForm( command ), signal ).then(
+		const send = ( value?: string ) =>
+			http.report( identity.apiBase, identity.token, reportForm( command ), signal, value );
+		const pending = proof?.( identity.token );
+		(pending ? pending.then( send ) : send()).then(
 			result => answer( reportAnswer( operationId, result ) ),
 			() => answer( { operationId, ok: false, code: DELIVERY_FAILED } )
 		).finally( () => {

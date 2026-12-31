@@ -112,7 +112,7 @@ memorySpan() the last span's heap, or null without memory.
  */
 export async function createCaptures(
 	page,
-	{ dir = null, cpu = false, heap = false, memory = false, trace = null } = {}
+	{ dir = null, cpu = false, heap = false, survivors = false, memory = false, trace = null } = {}
 ) {
 	// A sampled trace already starts V8's internal CPU profiler. Keep each
 	// capture to one sampler; separate runs also make their overhead explicit.
@@ -155,7 +155,7 @@ export async function createCaptures(
 		await cdp.send( "HeapProfiler.startSampling", {
 			samplingInterval: HEAP_SAMPLING_BYTES,
 			includeObjectsCollectedByMajorGC: true,
-			includeObjectsCollectedByMinorGC: true
+			includeObjectsCollectedByMinorGC: !survivors
 		} );
 	}
 

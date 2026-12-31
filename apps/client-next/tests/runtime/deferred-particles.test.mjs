@@ -36,6 +36,7 @@ test("deferred visibility controls native 50-ms ticks and strict query cadence",
 		owner.begin( time, [ { ...actor, time } ] );
 		const query = ask( owner, [ 1 ], new Set( [ 1 ] ) );
 		if ( query ) owner.deliver( [ result ] );
+		assert.equal( owner.issue(), false, "a retained draw cannot repeat this plan's query" );
 		owner.complete();
 		return { query, ...owner.sample( 1 ) };
 	}

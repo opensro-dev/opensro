@@ -80,7 +80,7 @@ func TestReinforceMaxPlusOnAndOff(t *testing.T) {
 			if tc.refused {
 				roll = func() (uint32, error) { t.Fatal("a capped attempt drew randomness"); return 0, nil }
 			}
-			_, err = c.Reinforce(items, []uint8{13, 14}, 0, roll)
+			_, err = c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, roll)
 			if tc.refused {
 				if !errors.Is(err, Refusal(0x0f)) {
 					t.Fatalf("err = %v, want refusal 0x0f", err)

@@ -12,6 +12,10 @@ character's current privacy choice to every past kill.
 */
 package domain
 
+// HiddenUniqueKiller cannot be a character name. A kill recorded with this
+// label stays unlinked even after the player takes off the job suit.
+const HiddenUniqueKiller = "(hidden)"
+
 // PublicLevelMilestones are the levels whose first arrival a character
 // records (LevelReachedAt) for the community site's world-firsts.
 var PublicLevelMilestones = []uint8{20, 30, 40, 50, 60, 70, 80, 90}
@@ -20,9 +24,9 @@ var PublicLevelMilestones = []uint8{20, 30, 40, 50, 60, 70, 80, 90}
 ================
 UniqueKill
 
-Seq numbers the kill within its division. KillerName is the name at the
-time of the kill; the read side looks the character up by KillerCharID for
-its current privacy choice and guild.
+Seq numbers the kill within its division. KillerCharID identifies the
+owner for scoring. KillerName is the history label at the time of the kill.
+Only a named kill can expose the owner's current public profile and guild.
 ================
 */
 type UniqueKill struct {

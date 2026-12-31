@@ -24,6 +24,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -32,7 +33,10 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
-const gachaRollDenominator uint32 = 10000
+const (
+	gachaRollDenominator uint32 = 10000
+	gachaRollSamples     uint32 = 1 << 15
+)
 
 // EnvGachaPoolV2 turns the port-only Magic Pop prize pool on (owner,
 // 2026-10-20; not native). Unset is on; "off" restores the retail
@@ -157,43 +161,56 @@ func (rt *Runtime) ConfigureGacha(textdataDir string) error {
 		return err
 	}
 	rt.GachaLevelCap = levelCap
-	if MagicPopV1696FromEnv() {
-		if gacha.HasV1696Tables(textdataDir) {
-			catalog, err := gacha.LoadCatalogV1696(textdataDir, rt.deps.ItemReferences())
-			if err != nil {
-				return err
-			}
-			if err := rt.validateGachaSpecs(catalog); err != nil {
-				return err
-			}
-			if err := rt.applyMagicPopSealChances(catalog); err != nil {
-				return err
-			}
-			// The v1.696 table retires pool v2, whatever its flag says.
-			rt.GachaPoolV2 = false
-			rt.GachaCatalog = catalog
-			log.Infof("gacha: v1.696 Magic POP tables active (%s), %d prizes; pool v2 retired",
-				EnvMagicPopV1696, len(catalog.Prizes()))
-			return nil
-		}
-		log.Warnf("gacha: %s is on but %s is absent; serving the v1.150 machine", EnvMagicPopV1696, gacha.PrizeTableV1696)
-	}
-	catalog, err := gacha.LoadCatalog(textdataDir, rt.deps.ItemReferences())
+	catalog, poolV2, err := LoadGachaCatalog(textdataDir, rt.deps.ItemReferences())
 	if err != nil {
 		return err
 	}
-	rt.GachaPoolV2 = GachaPoolV2FromEnv()
-	if rt.GachaPoolV2 {
-		if err := catalog.ApplyPoolV2(rt.deps.ItemReferences()); err != nil {
+	if catalog.V1696 {
+		if err := rt.validateGachaSpecs(catalog); err != nil {
 			return err
 		}
+		log.Infof("gacha: v1.696 Magic POP tables active (%s), %d prizes; pool v2 retired",
+			EnvMagicPopV1696, len(catalog.Prizes()))
+	} else if poolV2 {
 		log.Infof("gacha: port-only prize pool v2 active (%s); the shipped gachaitemset.txt is untouched", EnvGachaPoolV2)
 	}
-	if err := rt.applyMagicPopSealChances(catalog); err != nil {
-		return err
-	}
+	rt.GachaPoolV2 = poolV2
 	rt.GachaCatalog = catalog
 	return nil
+}
+
+/*
+================
+LoadGachaCatalog
+
+The machine and the public catalogue share table selection and prize
+overrides. The later tables take precedence when present.
+================
+*/
+func LoadGachaCatalog(textdataDir string, items enterworld.ItemRefSource) (*gacha.Catalog, bool, error) {
+	load := gacha.LoadCatalog
+	poolV2 := GachaPoolV2FromEnv()
+	if MagicPopV1696FromEnv() {
+		if gacha.HasV1696Tables(textdataDir) {
+			load = gacha.LoadCatalogV1696
+			poolV2 = false
+		} else {
+			log.Warnf("gacha: %s is on but %s is absent; serving the v1.150 machine", EnvMagicPopV1696, gacha.PrizeTableV1696)
+		}
+	}
+	catalog, err := load(textdataDir, items)
+	if err != nil {
+		return nil, false, err
+	}
+	if poolV2 {
+		if err := catalog.ApplyPoolV2(items); err != nil {
+			return nil, false, err
+		}
+	}
+	if err := applyMagicPopSealChances(catalog, items); err != nil {
+		return nil, false, err
+	}
+	return catalog, poolV2, nil
 }
 
 /*
@@ -304,13 +321,47 @@ secureGachaRoll
 ================
 */
 func secureGachaRoll() (uint32, error) {
-	value, err := rand.Int(rand.Reader, big.NewInt(1<<15))
+	value, err := rand.Int(rand.Reader, big.NewInt(int64(gachaRollSamples)))
 	if err != nil {
 		return 0, fmt.Errorf("gacha: random source: %w", err)
 	}
 	// Native rand() returns 15 bits; the reference server takes %10000.
 	// Keep its distribution while retaining the server-owned secure source.
-	return uint32(value.Uint64()) % gachaRollDenominator, nil
+	return gachaRollSample(uint32(value.Uint64())), nil
+}
+
+/*
+================
+gachaRollSample
+================
+*/
+func gachaRollSample(sample uint32) uint32 {
+	return sample % gachaRollDenominator
+}
+
+/*
+================
+gachaWins
+================
+*/
+func gachaWins(roll, threshold uint32) bool {
+	return roll < threshold
+}
+
+/*
+================
+GachaWinChance
+
+The exact probability of winning the selected prize. Each complete
+modulo cycle contributes threshold wins. The final partial cycle
+contributes the lesser of its length and the threshold.
+================
+*/
+func GachaWinChance(threshold uint32) float64 {
+	threshold = min(threshold, gachaRollDenominator)
+	wins := (gachaRollSamples/gachaRollDenominator)*threshold +
+		min(gachaRollSamples%gachaRollDenominator, threshold)
+	return float64(wins) / float64(gachaRollSamples)
 }
 
 /*
@@ -410,6 +461,29 @@ func (rt *Runtime) HandleGachaNpcAction(
 
 /*
 ================
+voucherBindingFrames
+
+Port-only, custom. The native 0x3645 delta has no field for the ownership
+marks (item/wire/binding.go), so a client keeps the spent card's. When the
+voucher's marks differ from the card's, the row is sent once more, whole, by
+the quest grant's 0xB06D type 0x0E, which prints no gain line for an item
+already in the slot. It follows the result, so the window still reads the
+delta's voucher first.
+================
+*/
+func voucherBindingFrames(card, voucher enterworld.InventoryRow) []wire.Frame {
+	if card.CharacterBound == voucher.CharacterBound && card.AccountSupply == voucher.AccountSupply &&
+		card.RewardSale == voucher.RewardSale {
+		return nil
+	}
+	item := invItemsFromRowsWithin([]enterworld.InventoryRow{voucher}, voucher.Slot+1)[0]
+	body := item.Body()
+	payload := wire.NewWriter(4 + body.EncodedSize()).U8(1).U8(14).U8(item.Slot).U8(0).Bytes(body.Encode()).Payload()
+	return []wire.Frame{{Opcode: wire.OpItemMoveResponse, Payload: payload}}
+}
+
+/*
+================
 HandleGachaRoll
 
 HandleGachaRoll applies one atomic Magic Pop transaction. The request
@@ -495,7 +569,7 @@ func (rt *Runtime) HandleGachaRoll(
 
 	failure := "ticket row changed before commit"
 	var frames []wire.Frame
-	rolledWin := false
+	rolledWin, sunBound := false, false
 	var rolledReward, rolledQuantity uint32
 	committed := rt.deps.Update(character, "gacha-roll", func() bool {
 		if character.DeletePending || !inventory.IsBagSlot(request.InventorySlot, inventory.BagEnd(character)) {
@@ -512,7 +586,7 @@ func (rt *Runtime) HandleGachaRoll(
 			return false
 		}
 		row := &character.MissionInventory[rowIndex]
-		if row.RefObjID != rt.GachaCatalog.Card.RefObjID ||
+		if row.ForgeBound || row.StackCount != 1 || row.RefObjID != rt.GachaCatalog.Card.RefObjID ||
 			row.TypeFlags != rt.GachaCatalog.Card.TypeFlags ||
 			row.Codename != rt.GachaCatalog.Card.Codename {
 			return false
@@ -527,7 +601,8 @@ func (rt *Runtime) HandleGachaRoll(
 			failure = "Gacha random source returned an out-of-range value"
 			return false
 		}
-		win := roll < prize.ChancePer10000
+		target := prize
+		win := gachaWins(roll, prize.ChancePer10000)
 		if !win {
 			sample, err := rt.GachaRoll()
 			if err != nil {
@@ -553,9 +628,12 @@ func (rt *Runtime) HandleGachaRoll(
 		// Natively both parameters are written for either result card.
 		magicOptions := []uint64{uint64(prize.RewardRefObjID), uint64(prize.Quantity)}
 		delta := gacha.EncodeResultItemDelta(request.InventorySlot, result.RefObjID, prize.RewardRefObjID, prize.Quantity)
-		// Port-only (wave 1 slice 6): a bound card's voucher stays bound,
-		// so the prize it pays is bound too (gacha_exchange.go).
+		sunBound = rt.sunPrizeAccountBound(prize.RewardRefObjID)
+		card := *row
+		// Normalize legacy earned pickups that did not carry the binding
+		// bit. Only a redeemed prize can receive a sale right.
 		*row = enterworld.InventoryRow{
+			RecordID:       rt.recordGachaRoll(character, row.RecordID, request.SelectedEntryID, target, prize, win),
 			Slot:           int64(request.InventorySlot),
 			RefObjID:       result.RefObjID,
 			Codename:       result.Codename,
@@ -563,12 +641,14 @@ func (rt *Runtime) HandleGachaRoll(
 			VarianceBits:   "0",
 			StackCount:     1,
 			MagicOptions:   magicOptions,
-			CharacterBound: row.CharacterBound,
+			CharacterBound: rt.GachaEarnSources || row.CharacterBound || sunBound,
+			AccountSupply:  sunBound,
 		}
 		frames = []wire.Frame{
 			{Opcode: gacha.OpItemStateDelta, Payload: delta},
 			{Opcode: gacha.OpResult, Payload: gacha.EncodeResult(code)},
 		}
+		frames = append(frames, voucherBindingFrames(card, *row)...)
 		return true
 	})
 	if !committed {
@@ -597,6 +677,14 @@ func (rt *Runtime) HandleGachaRoll(
 		// The Event-feed line naming the winner (#2852), behind its
 		// flag; the banner above goes out either way.
 		rt.announceGachaWin(divisionID, character.Name, rolledReward, rolledQuantity, rt.Now().UnixMilli())
+		if sunBound {
+			frames = append(frames, exchangeBanner(sunBoundNotice))
+		} else if rt.GachaEarnSources && rt.HonorWallet != nil && rt.Market != nil {
+			ref, ok := rt.deps.ItemReferences().ItemRefByID(rolledReward)
+			if ok && ref != nil && commerce.GachaSeal(ref.Codename, ref.TypeFlags()) {
+				frames = append(frames, exchangeBanner("Redeem at Gori. You can equip or upgrade this seal and sell it once for gold on the Market."))
+			}
+		}
 	}
 	return frames, ""
 }

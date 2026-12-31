@@ -28,7 +28,7 @@ func TestBetaSealRatesFromEnv(t *testing.T) {
 		if rates.Enabled() || rates.Widening() != 1 || rates.Table() != nil {
 			t.Fatalf("%q: %+v", value, rates)
 		}
-		for class := 0; class <= 28; class++ {
+		for class := 0; class <= 31; class++ {
 			if rates.Multiplier(class) != 1 {
 				t.Fatalf("%q: class %d multiplier %d", value, class, rates.Multiplier(class))
 			}
@@ -39,11 +39,12 @@ func TestBetaSealRatesFromEnv(t *testing.T) {
 	if !rates.Enabled() || rates.Widening() != 3 {
 		t.Fatalf("on: %+v", rates)
 	}
-	want := [][]int{{3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 2, 1}}
+	// Degree 10 keeps degree 9's row (owner 2026-12-17).
+	want := [][]int{{3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 3, 3}, {3, 2, 1}, {3, 2, 1}}
 	if !reflect.DeepEqual(rates.Table(), want) {
 		t.Fatalf("table %v", rates.Table())
 	}
-	for class, m := range map[int]int{1: 3, 3: 3, 24: 3, 25: 3, 26: 2, 27: 1, 0: 1, 28: 1} {
+	for class, m := range map[int]int{1: 3, 3: 3, 24: 3, 25: 3, 26: 2, 27: 1, 28: 3, 29: 2, 30: 1, 0: 1, 31: 1} {
 		if rates.Multiplier(class) != m {
 			t.Fatalf("class %d multiplier %d, want %d", class, rates.Multiplier(class), m)
 		}

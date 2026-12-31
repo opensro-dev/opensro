@@ -250,6 +250,23 @@ func (rt *Runtime) ExperienceUpdater() func(*enterworld.Character, int64, int64,
 	return rt.applyExperience
 }
 
+// HuntExperienceUpdater lets a companion escrow part of the final hunting
+// award after the shard growth rates. The caller owns the reward transaction.
+func (rt *Runtime) HuntExperienceUpdater(hold func(*enterworld.Character, int64) int64) func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) {
+	return func(c *enterworld.Character, exp, skillExp int64, source uint32) ([]wire.Frame, bool) {
+		if c == nil || c.DeletePending {
+			return nil, false
+		}
+		a := rt.awardFor(c, exp, skillExp)
+		a.Hunted = true
+		exp, skillExp = rt.Growth.Price(rt.deps.LevelData(), a)
+		if hold != nil {
+			skillExp = hold(c, skillExp)
+		}
+		return rt.applyPricedExperience(c, exp, skillExp, source)
+	}
+}
+
 /*
 ==================
 ExperienceRefundUpdater
@@ -311,6 +328,19 @@ func (rt *Runtime) FixedSkillExperienceUpdater() func(*enterworld.Character, int
 }
 
 /*
+================
+earnedSkillBalance
+
+Ordinary earnings stop at the signed cap. Refunds can occupy the full
+unsigned wire field. Never reduce an existing balance to make a deposit.
+================
+*/
+func earnedSkillBalance(current, gain int64) int64 {
+	room := max(int64(0), math.MaxInt32-current)
+	return current + min(room, gain)
+}
+
+/*
 ==================
 SkillPointsUpdater
 
@@ -327,10 +357,11 @@ func (rt *Runtime) SkillPointsUpdater() func(*enterworld.Character, int64) ([]wi
 		if skillPoints <= 0 {
 			return nil, false
 		}
-		balance := clampSkillPoints(coercePoints(character.SkillPoints) + skillPoints)
+		balance := earnedSkillBalance(coercePoints(character.SkillPoints), skillPoints)
 		if balance == coercePoints(character.SkillPoints) {
 			return nil, false
 		}
+		rt.reportGrowth(character, GrowthGain{SkillPoints: balance - coercePoints(character.SkillPoints)}, balance)
 		character.SkillPoints = &balance
 		return []wire.Frame{{Opcode: wire.OpPointsUpdate, Payload: wire.EncodePointsSkillUpdate(uint32(balance), false)}}, true
 	}
@@ -521,6 +552,20 @@ type goldBasisSource interface {
 
 /*
 ================
+awardFor
+
+A native reward to this character where it stands on the curve.
+================
+*/
+func (rt *Runtime) awardFor(c *enterworld.Character, exp, skillExp int64) Award {
+	return Award{
+		Level: characterLevel(c), Held: coercePoints(c.Experience), Limit: rt.levelCap(),
+		Exp: exp, SkillExp: skillExp,
+	}
+}
+
+/*
+================
 applyExperience
 
 A gain or loss through the growth rates, then commitExperience.
@@ -534,7 +579,18 @@ func (rt *Runtime) applyExperience(
 	if character == nil || character.DeletePending {
 		return nil, false
 	}
-	expDelta, skillExpDelta = rt.Growth.scale(rt.deps.LevelData(), characterLevel(character), expDelta, skillExpDelta)
+	expDelta, skillExpDelta = rt.Growth.Price(rt.deps.LevelData(), rt.awardFor(character, expDelta, skillExpDelta))
+	return rt.applyPricedExperience(character, expDelta, skillExpDelta, sourceGid)
+}
+
+/*
+================
+applyPricedExperience
+
+applyPricedExperience keeps guild accrual identical across award paths.
+================
+*/
+func (rt *Runtime) applyPricedExperience(character *enterworld.Character, expDelta, skillExpDelta int64, sourceGid uint32) ([]wire.Frame, bool) {
 	frames, changed, spMinted := rt.commitExperience(character, expDelta, skillExpDelta, sourceGid)
 	if spMinted > 0 && rt.SPMintedHook != nil {
 		// Inside the caller's character transaction: the hook may only
@@ -564,6 +620,7 @@ func (rt *Runtime) commitExperience(
 		return nil, false, 0
 	}
 	spMinted := int64(0)
+	heldSP := coercePoints(character.SkillPoints)
 	next := character.Snapshot()
 	expDelta = clampExpDelta(expDelta)
 	skillExpDelta = clampSkillExpDelta(skillExpDelta)
@@ -594,9 +651,10 @@ func (rt *Runtime) commitExperience(
 	remainingSP := int64(0)
 	if skillExpSPYieldEnabled {
 		if spGained := skillExpTotal / SkillExpPerSP; spGained > 0 {
-			remainingSP = clampSkillPoints(coercePoints(next.SkillPoints) + spGained)
+			before := coercePoints(next.SkillPoints)
+			remainingSP = earnedSkillBalance(before, spGained)
 			next.SkillPoints = &remainingSP
-			spChanged = true
+			spChanged = remainingSP != before
 			// The guild GP accrual (issue #4051) counts the whole SP
 			// minted here, before the balance clamp: natively the
 			// accumulator grows by the conversion quotient itself.
@@ -770,6 +828,11 @@ func (rt *Runtime) commitExperience(
 	if beginnerMarkCleared {
 		character.VisualFlags = next.VisualFlags
 	}
+	rt.reportGrowth(character, GrowthGain{
+		Levels: walk.levelsGained, Exp: walk.applied, SkillExp: skillExpDelta,
+		// What landed: a balance at its cap takes less than was minted.
+		SkillPoints: coercePoints(character.SkillPoints) - heldSP,
+	}, coercePoints(character.SkillPoints))
 	// The transport's bag grows with its owner (#4490 U11-01): after the
 	// level commit, a fresh 0x3158 record carries the grown capacity.
 	if walk.levelsGained > 0 {

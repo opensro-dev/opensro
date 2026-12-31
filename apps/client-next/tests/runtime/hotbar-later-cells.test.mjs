@@ -162,7 +162,8 @@ function fakeHotbar() {
 			cosCommandContext: () => ({}),
 			hudCopy: ( key ) => key,
 			resources: { has: () => false },
-			askPetTrainingState: () => {}
+			askPetTrainingState: () => {},
+			keyMark: () => false
 		})
 	);
 }

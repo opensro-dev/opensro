@@ -50,6 +50,7 @@ const (
 	FlagWarPickupTheirs  uint8 = 0x0A
 	FlagWarMasterKey     uint8 = 0x0B
 	FlagWarEventJoin     uint8 = 0x0C
+	FlagWarCampWait      uint8 = 0x0D
 	FlagWarElapsedSync   uint8 = 0x0E
 	FlagWarFlagDrop      uint8 = 0x0F
 	FlagWarMissionResult uint8 = 0x10
@@ -137,13 +138,13 @@ func EncodeFlagWarNamed(subtype uint8, name string) []byte {
 ================
 EncodeFlagWarMasterKey
 
-Master-key pickup: [0xFF, 0x0B][u32 key npc gid][u8 team][name]. The
+Master-key pickup: [0xFF, 0x0B][u32 gate zone id][u8 team][name]. The
 client notices only when the team byte equals its own side.
 ================
 */
-func EncodeFlagWarMasterKey(gid uint32, team uint8, name string) []byte {
+func EncodeFlagWarMasterKey(zoneID uint32, team uint8, name string) []byte {
 	w := NewWriter(8 + len(name))
-	w.U8(FlagWarSubtypeTag).U8(FlagWarMasterKey).U32(gid).U8(team).U16(uint16(len(name)))
+	w.U8(FlagWarSubtypeTag).U8(FlagWarMasterKey).U32(zoneID).U8(team).U16(uint16(len(name)))
 	for _, b := range []byte(name) {
 		w.U8(b)
 	}

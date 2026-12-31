@@ -134,7 +134,7 @@ export function createSkillPressQueue<Command>() {
 	let queued: QueuedPress<Command> | null = null, queuedSince = 0, denied: DeniedPress | null = null;
 	let armQueued: ServerQueuedPress | null = null, lastSent: number | undefined, lastSentTarget: number | undefined;
 	let approaching: SkillQueueState | null = null, approachTarget = 0;
-	let rtt = 0, answerPendingSince: number | null = null;
+	let rtt = 0, answerPendingSince: number | null = null, starting = false;
 	return {
 		/*
 		================
@@ -200,6 +200,7 @@ export function createSkillPressQueue<Command>() {
 		sent( now: number, skill: number, target?: number ) {
 			lastSent = skill;
 			lastSentTarget = target;
+			starting = target !== undefined;
 			answerPendingSince = now;
 			// A newer press replaces the command the server was running for.
 			approaching = null;
@@ -215,6 +216,7 @@ export function createSkillPressQueue<Command>() {
 		commandSent() {
 			lastSent = undefined;
 			lastSentTarget = undefined;
+			starting = false;
 			approaching = null;
 		},
 		/*
@@ -241,10 +243,32 @@ export function createSkillPressQueue<Command>() {
 		================
 		*/
 		targetGone( gid: number ): boolean {
+			if ( lastSentTarget === gid ) starting = false;
 			if ( !approaching || approachTarget !== gid ) return false;
 			approaching = null;
 			return true;
 		},
+		/*
+		================
+		started
+
+		A cast of the caster opened, or a press was refused. While a command
+		waits behind the front one, the cast was the front one's.
+		================
+		*/
+		started() {
+			if ( !armQueued ) starting = false;
+		},
+		/*
+		================
+		starting
+
+		A press at a target was sent and its cast has not opened: its answer is
+		on the way, or the server still walks the caster there. Unlike the
+		approach it needs no prediction, so it holds for every target.
+		================
+		*/
+		starting: () => starting,
 		/*
 		================
 		approachEnded
@@ -284,6 +308,8 @@ export function createSkillPressQueue<Command>() {
 					};
 			}
 			const changed = next !== armQueued;
+			// The waiting press moves to the front: now its own cast is awaited.
+			if ( count === 1 && armQueued?.target !== undefined ) starting = true;
 			armQueued = next;
 			return changed;
 		},
@@ -350,6 +376,7 @@ export function createSkillPressQueue<Command>() {
 			lastSentTarget = undefined;
 			approaching = null;
 			rtt = 0;
+			starting = false;
 			answerPendingSince = null;
 		}
 	};

@@ -638,7 +638,7 @@ counts as the open world.
 ================
 */
 func templeRecallFromInstanceWorld(member *enterworld.Character) bool {
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(member)).Definition())
+	definition, ok := enterworld.WorldDefinition(member)
 	return ok && definition.NativeType != 0
 }
 

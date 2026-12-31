@@ -54,7 +54,9 @@ func (s *MonsterState) ApplyDamageSequence(division string, gid, expectedHP uint
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	instance, ok := state.instances.lookup(gid)
-	if !ok || instance.InertScenery || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
+	// The taunt flower is the one scenery a sequence may strike: only the
+	// monsters it drew reach it (action.monsterFightAdmitted).
+	if !ok || instance.InertScenery && !instance.TauntScenery() || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
 		return nil
 	}
 	for _, p := range plans {
@@ -86,8 +88,20 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	if instance.Ref.Scripted() {
 		knockdown, knockback = nil, nil
 	}
+	untouchable := s.enragedUntouchableLocked(gid)
+	if untouchable {
+		// An Enraged unique walking home takes nothing (enraged_leash.go):
+		// the plan-time refusal already kept it out; this is the backstop.
+		damage, knockdown, knockback = 0, nil, nil
+	}
+	if instance.Ref.TreasureChest != monster.TreasureNone && damage > treasureHitDamage {
+		// Port-only, custom (Treasure Rush, treasure.go): every hit on a
+		// chest lands for exactly one, whatever was added after the
+		// formula's cap (imbue, pet tricks, arena boosts).
+		damage = treasureHitDamage
+	}
 	before := instance.CurrentHP
-	if before > 0 {
+	if before > 0 && !untouchable {
 		state.recordContribution(gid, creditGID, damage)
 	}
 	// Native packs the full hit record; the retail server's hit processing
@@ -102,6 +116,9 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	instance.CurrentHP -= applied
 	instance.DamageSinceSummon += applied
+	if !untouchable {
+		s.recordEnragedHitLocked(division, gid, creditGID, applied, nowMs)
+	}
 	var committed *MonsterKnockdownPlan
 	displacement := knockdown
 	motion := uint8(8)
@@ -112,6 +129,8 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	if instance.CurrentHP == 0 {
 		if before > 0 {
 			state.settleCorpseLocked(&instance, nowMs, s.ground)
+			s.noteEnragedDeathLocked(gid, nowMs)
+			s.noteTreasureDeathLocked(gid, nowMs)
 		}
 	} else if displacement != nil {
 		delete(state.pendingSummons, gid)
@@ -141,7 +160,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 				displacement = &grounded
 			}
 		}
-		displacement = s.clipDisplacementLocked(live, displacement)
+		displacement = s.clipDisplacementLocked(&instance, live, displacement)
 		if hadSegment {
 			mover.NoteMoveStopped(displacement.Pose)
 		}
@@ -160,7 +179,10 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	// commit; neither can be recovered from the final HP debit.
 	effects := s.applyAbnormalLocked(monsterAbnormalInput{division: division, jobWar: &s.jobWar, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &instance, now: nowMs, sources: plan.AbnormalSources}, plan.StatusHit, plan.Abnormal)
 	state.instances.set(gid, instance)
-	if instance.CurrentHP != before {
+	// A client may still hold a predicted zero after a blocked caravan hit.
+	// Reconcile observers on contact even when immunity absorbs the entire hit.
+	// noteVitalsLocked coalesces all strikes on this actor in the tick.
+	if instance.CurrentHP != before || (instance.Ref.EventActor && damage != 0) {
 		s.noteVitalsLocked(division, gid, VitalsSourceCombatDamage)
 	}
 	if effects.MaskChanged {
@@ -173,6 +195,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	if result.Fatal {
 		result.Contributions = state.contributionSnapshot(gid)
+		result.EnragedLedger = s.enragedLedgerLocked(gid)
 		result.LinkedFatal = s.linkedFatalLocked(division, state, gid, creditGID, nowMs)
 	}
 	return result
@@ -211,6 +234,7 @@ func (s *MonsterState) linkedFatalLocked(division string, state *divisionMonster
 	partner.CurrentHP = 0
 	partner.DamageSinceSummon += before
 	state.settleCorpseLocked(&partner, nowMs, s.ground)
+	s.noteEnragedDeathLocked(partner.Gid, nowMs)
 	state.instances.set(pair.partner, partner)
 	s.noteVitalsLocked(division, pair.partner, VitalsSourceCombatDamage)
 	return &MonsterDamageResult{Population: state.lease, Instance: partner, BeforeHP: before, CurrentHP: 0, Damage: before, Applied: before, Fatal: true, Contributions: state.contributionSnapshot(pair.partner)}
@@ -235,18 +259,19 @@ region manager's
 move query runs from the live position, a blocked result (0x10000000)
 leaves the victim where it stood, and any other result moves it to the
 point the query wrote, short of a blocked edge. A knockback therefore never
-lands a monster on a tile it could not have walked onto. Without an
+lands a monster on a tile it could not have walked onto. An arena monster
+that keeps its floor also stays where it stood (LeavesFloor). Without an
 installed move test (geometry-free fixtures) the push is kept as computed.
 ================
 */
-func (s *MonsterState) clipDisplacementLocked(live monster.Pose, displacement *MonsterKnockdownPlan) *MonsterKnockdownPlan {
+func (s *MonsterState) clipDisplacementLocked(instance *monster.Instance, live monster.Pose, displacement *MonsterKnockdownPlan) *MonsterKnockdownPlan {
 	if s.collide == nil {
 		return displacement
 	}
 	clipped := *displacement
 	move := s.collide(poseToSpawn(live), poseToSpawn(displacement.Pose))
 	rest := move.Rest
-	if move.Result&monster.NavResultBlocked != 0 {
+	if move.Result&monster.NavResultBlocked != 0 || instance.LeavesFloor(live.Y, rest.Y) {
 		rest = poseToSpawn(live)
 	}
 	clipped.Pose = monster.Pose{RegionID: rest.RegionID, X: rest.X, Y: rest.Y, Z: rest.Z, Heading: displacement.Pose.Heading}

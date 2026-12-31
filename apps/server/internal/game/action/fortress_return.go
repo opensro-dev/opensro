@@ -34,7 +34,6 @@ hears code 7 (#5400).
 package action
 
 import (
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
@@ -100,7 +99,7 @@ func (rt *Runtime) fortressReturnGate(division string, c *enterworld.Character) 
 	if rt.jobDressed(c) {
 		return travelPoint{}, fortressReturnJobSuit
 	}
-	if here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition()); ok && here.BattleArena() {
+	if here, ok := enterworld.WorldDefinition(c); ok && here.BattleArena() {
 		return travelPoint{}, fortressReturnNotYet
 	}
 	if rt.Now().UnixMilli() < c.FortressReturnUntilMs {

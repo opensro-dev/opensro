@@ -13,7 +13,7 @@ import {
 import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { gameRoot } from "../../build/world/paths.mjs";
 import { isQinShiTombSkillEffectName, qinshiTombEnabled } from "../../build/shared/qinshiTomb.mjs";
-import { cap110ExpansionEnabled } from "../../build/shared/levelCap.mjs";
+import { blueBerserkVisualsEnabled } from "../../build/shared/levelCap.mjs";
 import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
 import { readEffectCatalogSync, readEffectIndexSync } from "../../lib/effectCatalog.mjs";
 
@@ -132,7 +132,7 @@ test("skillaniset2 Service=0 authoring rows never cross into runtime records", a
 	// cross on purpose; every other disabled row stays gated.
 	const carvedOut = name => HWAN_EFFECTS_WITHOUT_SERVICE.has( name ) || isQinShiTombSkillEffectName( name );
 	const admittedFamily = [ ...disabledNames ].filter( ( name ) =>
-		HWAN_EFFECTS_WITHOUT_SERVICE.has( name ) && cap110ExpansionEnabled() ||
+		HWAN_EFFECTS_WITHOUT_SERVICE.has( name ) && blueBerserkVisualsEnabled() ||
 		qinshiTombEnabled() && isQinShiTombSkillEffectName( name )
 	).sort();
 	for ( const name of disabledNames ) {

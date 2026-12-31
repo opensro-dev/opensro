@@ -291,14 +291,14 @@ func TestGearPointsRankDegreeSealAndPlus(t *testing.T) {
 
 /*
 ================
-TestGearScoreLeavesTheShieldOut
+TestGearScoreExcludesShieldAndJobSuit
 
 Site-only (not native): a two-handed weapon and a one-handed weapon with
 a shield, all 10th-degree +7, score the same; the shield counts in
 neither the points nor the plus sum or best.
 ================
 */
-func TestGearScoreLeavesTheShieldOut(t *testing.T) {
+func TestGearScoreExcludesShieldAndJobSuit(t *testing.T) {
 	const weapon, shield = 6, gearShieldSocket
 	f := newFixture()
 	lvl := func(n int64) *int64 { return &n }
@@ -310,6 +310,8 @@ func TestGearScoreLeavesTheShieldOut(t *testing.T) {
 			MissionInventory: []domain.InventoryRow{piece(weapon, 1, 7)}},
 		{ID: 21, Name: "Shielded", ModelCodename: "CHAR_CH_MAN_ADVENTURER", Level: lvl(90),
 			MissionInventory: []domain.InventoryRow{piece(weapon, 2, 7), piece(shield, 3, 9)}},
+		{ID: 22, Name: "Trading", ModelCodename: "CHAR_CH_MAN_ADVENTURER", Level: lvl(90),
+			MissionInventory: []domain.InventoryRow{piece(weapon, 2, 7), piece(domain.JobSuitSlot, 4, 12)}},
 	}
 	s := f.service()
 	s.src.ItemGrade = func(uint32) (int, int, bool) { return 10, 0, false }
@@ -319,6 +321,9 @@ func TestGearScoreLeavesTheShieldOut(t *testing.T) {
 		gear[row.Name] = row.Gear
 	}
 	two, one := gear["TwoHander"], gear["Shielded"]
+	if job := gear["Trading"]; job != two {
+		t.Fatalf("job suit changed score or tiebreaker: got %+v, want %+v", job, two)
+	}
 	if two.Points != 107 || one.Points != two.Points || one.PlusTotal != 7 || one.BestPlus != 7 {
 		t.Fatalf("two-handed %+v, one-handed with shield %+v; want both 107 points, plus 7, best 7", two, one)
 	}

@@ -56,7 +56,7 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 	if !monster.ForgottenWorldEntryEnabled() {
 		return false
 	}
-	current, known := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	current, known := enterworld.WorldDefinition(c)
 	if known && current.NativeType == 1 {
 		*result = itemUseFailure(templeUseInInstance)
 		return false
@@ -101,7 +101,7 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 	}
 	to := travelPoint{world: lease.ID, spawn: simulation.Spawn{RegionID: start.RegionID, X: start.X, Y: start.Y, Z: start.Z}}
 	// Claim 4.5: the layer request spawns INS_QUEST_TELEPORT, registered to
-	// the layer. Port choice: existing 20..100 gate placement; owner
+	// the layer. Port choice: existing gate placement (gateSpot); owner
 	// remains server state because the v1.150 select row has no name field.
 	_, raised := rt.spawnOffsetGate(questGate{
 		world:    instance.ID(domain.CharacterWorldInstance(c)),

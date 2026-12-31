@@ -118,7 +118,18 @@ checks) reads the same numbers the client ships.
 // Protocol 28 reads asset schema 6, every archive image as its .texture
 // container (#5301, #5302); 27 and older ask for PNGs that are gone, so
 // they are refused.
-export const RELEASE_PROTOCOL = 29;
+// Protocol 30 reads bound inventory references and explicit disposal confirmations.
+// Protocol 31 removes the one-sale bit before looking up an inventory reference.
+// 32 reads the ranked round totals and spectator health following the roster.
+// Protocol 33 reads level and max HP on scaled solo Survival Arena spawns.
+// Protocol 34 ends a skill action on its own last clip (cast-motion-end.ts):
+// the server no longer closes a normal action end with 0xB505 mode 2, which
+// 33 waited on, so a 33 tab would hold its caster after every chain skill.
+// 33 and older are refused.
+// Protocol 35 names the entrant as the payer of the Cave of Discipline's
+// gold (#4981). A shard running the cave (SRO_SIEGE_DUNGEON) serves only 35:
+// a 34 tab says the guild pays it.
+export const RELEASE_PROTOCOL = 35;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

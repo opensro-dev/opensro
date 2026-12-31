@@ -4,7 +4,7 @@
 itemclass.go - what kind of item a listing holds, for the search filters
 
 The market's item classification: the picker's categories, the body
-armour type and the rarity filter's seal test, all read from the item
+armour type, the weapon type and the rarity filter's seal test, all read from the item
 reference's TypeIDs and seal (ItemInfo). service.go builds each listing's
 view with them; nothing here reads the store.
 
@@ -12,17 +12,20 @@ view with them; nothing here reads the store.
 */
 package market
 
-import "opensro.online/server/internal/agent/publicstats"
+import (
+	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/domain"
+)
 
 // The categories the picker offers, in its order. Equipment takes its
 // slug from equipmentClasses; "other" takes every item no row names.
 var categories = []publicstats.MarketCategory{
-	{Slug: "weapon", Name: "Weapons"},
+	{Slug: weaponCategory, Name: "Weapons"},
 	{Slug: "shield", Name: "Shields"},
 	{Slug: "armor", Name: "Armor"},
 	{Slug: "accessory", Name: "Accessories"},
 	{Slug: "avatar", Name: "Avatars"},
-	{Slug: "pet", Name: "Pets"},
+	{Slug: petCategory, Name: "Pets"},
 	{Slug: "consumable", Name: "Consumables"},
 	{Slug: "other", Name: "Other"},
 }
@@ -57,6 +60,12 @@ const (
 	typeMagicCube3 = 3
 )
 
+// The categories that code outside the tables names.
+const (
+	weaponCategory = "weapon"
+	petCategory    = "pet"
+)
+
 // equipmentClass is one equipment TypeID3 row: its category and, for body
 // armour, its armour type.
 type equipmentClass struct {
@@ -76,7 +85,7 @@ var equipmentClasses = map[int64]equipmentClass{
 	4:  {category: "shield"},
 	5:  {category: "accessory"},
 	12: {category: "accessory"},
-	6:  {category: "weapon"},
+	6:  {category: weaponCategory},
 	13: {category: "avatar"},
 	14: {category: "avatar"},
 }
@@ -111,6 +120,21 @@ func ArmorType(types [4]int64) string {
 
 /*
 ================
+WeaponType
+
+The weapon type filter's value for an item's TypeIDs, "" for anything
+that is no weapon.
+================
+*/
+func WeaponType(types [4]int64) string {
+	if class, _ := classOf(types); class.category != weaponCategory {
+		return ""
+	}
+	return domain.WeaponKinds[types[3]]
+}
+
+/*
+================
 Category
 
 The picker slug for an item's TypeIDs (the categories table above).
@@ -126,7 +150,7 @@ func Category(types [4]int64) string {
 			if types[2] == typeMagicCube3 {
 				return "other"
 			}
-			return "pet"
+			return petCategory
 		case typeConsumable:
 			return "consumable"
 		}

@@ -25,6 +25,16 @@ const { createExperimentalHud, experimentalTabs, installStatusText } = await imp
 );
 const { experimentalRows, EXPERIMENTAL_TABS } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
 
+test("skipping the 3D title is optional and only a confirmed preference persists", () => {
+	assert.equal( experimentalOptions().skipTitleScene, false );
+	assert.equal( experimentalOptions( { skipTitleScene: "true" } ).skipTitleScene, false );
+	const hud = createExperimentalHud();
+	hud.open();
+	hud.toggle( "skipTitleScene" );
+	assert.equal( hud.state().saved.skipTitleScene, false );
+	assert.equal( experimentalOptions( JSON.parse( JSON.stringify( hud.confirm() ) ) ).skipTitleScene, true );
+});
+
 test("safe loading defaults off and persists only after Confirm", () => {
 	for ( const value of [ undefined, null, {}, { safeLoadingScreen: "true" }, { safeLoadingScreen: 1 } ] ) {
 		assert.equal( experimentalOptions( value ).safeLoadingScreen, false );
@@ -137,8 +147,7 @@ test("new Experimental preferences persist only on Confirm and Default remains a
 			"hdrToneMap",
 			"sunShadow",
 			"perPixelLighting",
-			"ambientOcclusion",
-			"macroAttackOnlyImbue"
+			"ambientOcclusion"
 		])
 	) {
 		const hud = createExperimentalHud();
@@ -168,14 +177,17 @@ test("new Experimental preferences persist only on Confirm and Default remains a
 Tabs
 ================
 */
-test("six tabs group every preference once, in the spec's sections", () => {
+test("nine tabs group every preference once, in the spec's sections", () => {
 	assert.deepEqual( EXPERIMENTAL_TABS.map( tab => tab.title ), [
 		"Graphics",
 		"Interface",
 		"Game",
 		"Map",
 		"Notices",
-		"Pets"
+		"Pets",
+		"Macro",
+		"Events",
+		"System"
 	] );
 	assert.deepEqual( EXPERIMENTAL_TABS[0].sections.map( section => section.title ), [
 		"Image",
@@ -188,12 +200,15 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// Scene FXAA, the cheap edge smoothing, follows MSAA.
 	assert.equal( image.indexOf( "sceneFxaa" ), image.indexOf( "msaa" ) + 1 );
 	assert.deepEqual( EXPERIMENTAL_TABS[5].sections[1].rows.map( row => row.key ), [
+		"petBagActions",
 		"petPickupFilter",
 		"petFilterGold",
 		"petFilterEquipment",
 		"petFilterAlchemy",
 		"petFilterPotions",
-		"petFilterOther"
+		"petFilterOther",
+		"petFilterPetGear",
+		"petGearFilter"
 	] );
 	const keys = EXPERIMENTAL_TABS.flatMap( tab => experimentalRows( tab ).map( row => row.key ) );
 	// Every option has a row.
@@ -242,22 +257,76 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 86: the developer Replay recorder (#6049) joined Interface → Other.
 	// 87: the attendance reward notice (wave 1 slice 9) joined Game.
 	// 88: Quest marker colours (v1.696 marks) joined Interface → Other.
-	assert.equal( keys.length, 88 );
+	// 89: the ranked PvP queue joined Game's Combat section.
+	// 91: the quest tracker's header joined Interface → Windows and the
+	// Item Mall page title joined Items and mall (owner, 2026-12-12).
+	// +1: the Server Missions gauge (owner F46) joined the Server Mission row's section.
+	// 95: optional normal hits with an empty Attack list joined Macro.
+	// Portal arrival and dungeon footing now follow travel and terrain directly.
+	// 94: inventory-backed recovery in the original T window.
+	// 96: attack-pet gear pickup filter toggle and modal row joined Pets -> Pickup pet.
+	// 97: party-only resurrection joined Auto-Hunt.
+	// 98: Skip 3D intro joined Interface > Other.
+	// 99: Pickup pet transfer & auto-sell joined Pets > Pickup pet.
+	// 100: the Temple area Point window (later-native v1.696, #5994) joined Events.
+	// 102: Auto-translate chat and Translate to joined Interface > Chat.
+	// 103: the Enraged Berserk aura joined the Other players' effects section.
+	// 106: the Click bar, the custom skill bar keys and their Choose the keys
+	// button joined Interface.
+	// 107: the pet's skills in Auto-Skills joined Macro.
+	// 109: Trade tax card joined Interface > Items and mall.
+	// 110: Lower input delay joined Graphics > Image.
+	// 111: Movement speed joined Map > Map and minimap.
+	// 112: Hide junk drops joined Map > Ground.
+	assert.equal( keys.length, 112 );
+	assert.equal(
+		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
+		"custom"
+	);
+	assert.equal(
+		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "unifiedPotionRecovery" )?.origin,
+		"custom"
+	);
+	assert.equal(
+		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroEmptyAttackSwing" )?.origin,
+		"custom"
+	);
+	for ( const key of /** @type {const} */ ([ "flexibleGameWindows", "macroHuntDropdowns", "macroPotionSliders" ]) ) {
+		assert.ok( keys.includes( key ) );
+	}
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
-	assert.equal( combat?.rows.find( row => row.key === "macroAttackOnlyImbue" )?.origin, "custom" );
-	assert.equal( combat?.rows.find( row => row.key === "macroSkillEditor" )?.origin, "custom" );
+	assert.ok( !combat?.rows.some( row => String( row.id ) === "experimental-macro-attack-only-imbue" ) );
+	assert.equal(
+		EXPERIMENTAL_TABS[6].sections[0].rows.find( row => row.key === "macroSkillEditor" )?.origin,
+		"custom"
+	);
+	assert.equal( combat?.rows.find( row => row.key === "pvpQueue" )?.origin, "custom" );
 	const { macroBerserkMode, macroMonsterPriority, ...rowDefaults } = OFF;
-	assert.deepEqual( [ ...keys ].sort(), Object.keys( rowDefaults ).sort() );
+	// Choose the keys is a button: it opens a window and saves no value.
+	const options = keys.filter( key => key !== "quickbarKeyEditor" );
+	assert.deepEqual( options.sort(), Object.keys( rowDefaults ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
 		kinds.map( row => [ row.key, row.parent ] ),
-		[ "petFilterGold", "petFilterEquipment", "petFilterAlchemy", "petFilterPotions", "petFilterOther" ].map(
-			key => [
-				key,
-				"petPickupFilter"
-			]
-		)
+		[
+			[ "quickbarKeyEditor", "quickbarKeys" ],
+			[ "chatTranslateLanguage", "chatAutoTranslate" ],
+			...[
+				"petFilterGold",
+				"petFilterEquipment",
+				"petFilterAlchemy",
+				"petFilterPotions",
+				"petFilterOther",
+				"petFilterPetGear",
+				"petGearFilter"
+			].map(
+				key => [
+					key,
+					"petPickupFilter"
+				]
+			)
+		]
 	);
 	const ids = EXPERIMENTAL_TABS.flatMap( tab => experimentalRows( tab ).map( row => row.id ) );
 	assert.equal( new Set( ids ).size, ids.length );

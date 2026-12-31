@@ -26,7 +26,7 @@ in [tasks/](tasks/README.md). The pipeline itself is described in
 | `build/` | Pipeline modules by domain: `char/` (`native/` holds v1.150 data-format tables), `world/`, `effects/`, `data/`, `server/`, `shared/`, `artifacts/`, `reference/` |
 | `checks/` | Asset delivery, pack integrity, served size, precompressed sidecars, Go server gates, source size (`size-baseline.txt`), source encoding, shared native fixtures, formatting ratchet (`format-baseline.txt`) |
 | `lib/` | Published-asset access, probe endpoints and sessions, the Chrome launcher for browser tests |
-| `analysis/` | `project_hive_caps.py` (generates the server's hive-cap table), `verify_particle_archive.py` |
+| `analysis/` | `project_hive_caps.py` (generates the server's hive-cap table), `verify_particle_archive.py`, `uiLayoutTokens.mjs` (the native UI cookbook's token tables) |
 | `tools/` | Localization gap data, native window image refresh |
 | `test/` | Pipeline tests by suite (`assets`, `cif`, `region`, `world`; see `test/suites/`) |
 | `tasks/` | Task definitions and check pipelines |

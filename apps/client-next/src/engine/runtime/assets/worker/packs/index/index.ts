@@ -29,7 +29,7 @@ export function createPackIndex() {
 		const s = text( v ).toLowerCase();
 		if (
 			!s.startsWith( root + "/" ) || s.includes( "\\" ) || s.includes( "%" ) || s.includes( "?" ) ||
-			s.includes( "#" ) || s.split( "/" ).some( p => p === "." || p === ".." )
+			s.includes( "#" ) || /\/\.{1,2}(?:\/|$)/.test( s )
 		) throw new Error( "Invalid asset path" );
 		return s;
 	}
@@ -39,21 +39,23 @@ export function createPackIndex() {
 		return s;
 	}
 	function entry( value: unknown, packPath: string, root: string ): PackEntry {
-		const v = object( value );
-		return {
+		const v = object( value ), length = integer( v.length );
+		const storage = v.stored === undefined ? undefined : stored( v.stored, length );
+		const item: PackEntry = {
 			publicPath: text( v.path ),
 			path: path( v.path, root ),
 			packPath,
 			offset: integer( v.offset ),
-			length: integer( v.length ),
+			length,
 			mime: text( v.mime ),
 			sha256: hash( v.sha256 ),
-			...(v.animationSources === undefined || v.animationDigest !== v.sha256 ?
-				{} :
-				{ animationSources: array( v.animationSources ).map( text ) }),
-			...(v.stored === undefined ? {} : { stored: stored( v.stored, integer( v.length ) ) }),
-			span: v.stored === undefined ? integer( v.length ) : stored( v.stored, integer( v.length ) ).length
+			span: storage?.length ?? length
 		};
+		if ( storage ) item.stored = storage;
+		if ( v.animationSources !== undefined && v.animationDigest === v.sha256 ) {
+			item.animationSources = array( v.animationSources ).map( text );
+		}
+		return item;
 	}
 	// SROPACK2 (scripts/build/shared/packFormat.mjs): a member stored compressed occupies stored.length
 	// bytes at its offset and decodes to length bytes; anything that does not save bytes is invalid.
@@ -106,10 +108,13 @@ export function createPackIndex() {
 				if ( count !== integer( group.assetCount ) ) throw new Error( "Pack group count mismatch" );
 			}
 			for ( const raw of array( v.assets ) ) {
-				const row = object( raw ),
-					e = entry( row, path( row.packPath, root ), root ),
-					pack = packs.get( e.packPath );
-				if ( !pack || assets.has( e.path ) ) throw new Error( "Missing pack or duplicate asset" );
+				// Exact hits already passed root validation in the pack table.
+				// Retain that one canonical string across all of the pack's members.
+				const row = object( raw ), name = text( row.packPath );
+				const pack = packs.get( name ) ?? packs.get( path( name, root ) );
+				if ( !pack ) throw new Error( "Missing pack or duplicate asset" );
+				const e = entry( row, pack.path, root );
+				if ( assets.has( e.path ) ) throw new Error( "Missing pack or duplicate asset" );
 				assets.set( e.path, e );
 				pack.entries.push( e );
 			}
@@ -121,17 +126,21 @@ export function createPackIndex() {
 			// (scripts/build/assetPackAliases.mjs). It names a member, never
 			// another alias, and is no pack entry, so the counts and ranges
 			// above stay the members' alone.
-			const members = new Set( assets.keys() );
+			const aliases = new Set<string>();
 			for ( const raw of v.aliases === undefined ? [] : array( v.aliases ) ) {
 				const row = object( raw ), key = path( row.path, root ), member = assets.get( path( row.of, root ) );
-				if ( !member || !members.has( member.path ) || assets.has( key ) ) {
+				if ( !member || aliases.has( member.path ) || assets.has( key ) ) {
 					throw new Error( "Invalid or duplicate asset alias" );
 				}
+				aliases.add( key );
 				assets.set( key, { ...member, path: key, publicPath: text( row.path ) } );
 			}
-			const animationManifests = [ ...assets.values() ].filter( e =>
-				/^\/assets\/world\/[^/]+\/animated-objects\.json(?:\.gz)?$/.test( e.path )
-			);
+			const animationManifests: PackEntry[] = [];
+			for ( const asset of assets.values() ) {
+				if ( /^\/assets\/world\/[^/]+\/animated-objects\.json(?:\.gz)?$/.test( asset.path ) ) {
+					animationManifests.push( asset );
+				}
+			}
 			const animations = animationManifests.every( e => e.animationSources !== undefined ) ?
 				new Map<string, string[]>() :
 				null;

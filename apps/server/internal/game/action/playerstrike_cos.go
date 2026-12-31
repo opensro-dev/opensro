@@ -187,7 +187,7 @@ func (rt *Runtime) planPlayerCOSHitAt(st offensiveStage, target combatTarget, ca
 		return cosHit{}, false
 	}
 	hit := cosHit{owner: owner, pet: pet, ref: ref, pose: target.at, block: block, displaceAt: -1,
-		winnerName: snapshot.Name, winnerAccount: snapshot.AccountID,
+		winnerName: snapshot.Name, winnerAccount: honorAccount(snapshot),
 		context: abnormal.HitContext{Attack: skill.ReplacementPinned && skill.Replacement.MatchesExecutionSelector}}
 	_, hit.winnerCape = rt.playerRelationEquipment(snapshot)
 	remainingHP := pet.CurrentHP
@@ -294,6 +294,7 @@ func (rt *Runtime) strikeCOSTarget(st offensiveStage, target combatTarget, caste
 			refusal = 0x300e
 			return false
 		}
+		beforeHP := hit.pet.CurrentHP
 		if !rt.applyCOSHitInDoor(division, &hit, now) {
 			return false
 		}
@@ -307,6 +308,7 @@ func (rt *Runtime) strikeCOSTarget(st offensiveStage, target combatTarget, caste
 			// Port-only, not native (#3530): the same hit marks the thief
 			// for the job honor escort escrow.
 			rt.noteHonorCaravanAttack(character, owner, now)
+			rt.contestCaravan(character, owner, int64(beforeHP)-int64(hit.pet.CurrentHP))
 		}
 		if hit.strike.fatal {
 			// Natively the kill is booked against the owner (payCOSKillInDoor)
@@ -436,7 +438,7 @@ func (rt *Runtime) rollPlayerOnCOS(division string, c *enterworld.Character, par
 	pet := target.pet
 	in := abnormal.RollInput{
 		Params:      params,
-		TargetLevel: pet.Level,
+		TargetLevel: cosEffectiveLevel(target.ref, pet),
 		CasterLevel: stats.Level,
 		CasterModifier: func(key uint32) (uint32, bool) {
 			slot, known := enterworld.SkillParameterFromKey(key)

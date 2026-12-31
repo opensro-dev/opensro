@@ -21,7 +21,7 @@ temp/artifacts/bsr-parity/model-publication-<loose|packed>.json.
 
 ===========================================================================
 */
-import { CROW_EGG_BSR } from "../../../../../scripts/build/char/crowEgg.mjs";
+import { isOwnedModel } from "../../../../../scripts/build/char/ownedModels.mjs";
 import { npcManifestModels } from "../../../../../scripts/build/shared/npcManifest.mjs";
 import { readPackedAssetBytesSync, readPublishedAssetBytesSync } from "../../../../../scripts/lib/publishedAsset.mjs";
 import { loadClientModule, reportFolder, sha256, writeReport } from "../harness.mjs";
@@ -30,10 +30,6 @@ const DECODER = "src/engine/runtime/assets/worker/model/model.ts";
 const CATALOG = "/assets/npc/animation-catalog.json";
 const DOMAINS = [ "npc", "itemdrop" ];
 const PACKED = process.argv.includes( "--packed" );
-// Port-only NPC resources: original models the bake appends with no native
-// BSR animation set, so the retail animation catalog never lists them.
-const PORT_ONLY_RESOURCES = new Set( [ CROW_EGG_BSR ] );
-
 /*
 ================
 read
@@ -60,7 +56,9 @@ A port-only resource is not a native record and is not in it.
 ================
 */
 function checkCatalog( catalog, key, row ) {
-	if ( PORT_ONLY_RESOURCES.has( row.bsr ) ) return;
+	// Port-only NPC resources (ownedModels.mjs) have no native BSR animation
+	// set, so the retail animation catalog never lists them.
+	if ( isOwnedModel( "npc", row.bsr ) ) return;
 	if ( Number.isInteger( row.refObjId ) && catalog.models[key]?.refObjId !== row.refObjId ) {
 		throw Error( "Animation catalog lost model identity" );
 	}

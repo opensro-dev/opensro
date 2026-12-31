@@ -295,16 +295,20 @@ export function sceneCatalogs() {
 			clips: Object.keys( HORSE_CLIPS )
 		}
 	};
-	const defaultWear = Object.fromEntries( DEFAULT_WEAR.map( key => [
-		"CH_M_" + key,
-		{ glb: `/assets/char/scene/${key}.glb`, parts: [ key ] }
-	] ) );
-	// The clothes a Chinese player wears in an arena: the local team's
-	// (actor-appearance.ts fortressAppearance index 3) and the other's (4).
-	const fortressWear = {
-		CH_M_3: { glb: "/assets/char/scene/ally.glb", parts: [ "ally" ] },
-		CH_M_4: { glb: "/assets/char/scene/arena.glb", parts: [ "arena" ] }
-	};
+	const defaultWear = Object.fromEntries(
+		Object.keys( BODY_KEYS ).flatMap( prefix =>
+			DEFAULT_WEAR.map( key => [
+				prefix + "_" + key,
+				{ glb: `/assets/char/scene/${key}.glb`, parts: [ key ] }
+			] )
+		)
+	);
+	const fortressWear = Object.fromEntries(
+		Object.keys( BODY_KEYS ).flatMap( prefix => [
+			[ prefix + "_3", { glb: "/assets/char/scene/ally.glb", parts: [ "ally" ] } ],
+			[ prefix + "_4", { glb: "/assets/char/scene/arena.glb", parts: [ "arena" ] } ]
+		] )
+	);
 	// The hair a Chinese body in berserk (Hwan) wears on its neck.
 	const hwan = { CH_M: { glb: "/assets/char/scene/hwan.glb", parts: [ "hwan" ], clip: "stand", bone: "Bip01 Neck" } };
 	return {

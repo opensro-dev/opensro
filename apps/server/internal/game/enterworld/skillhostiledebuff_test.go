@@ -11,6 +11,8 @@ package enterworld
 import (
 	"fmt"
 	"testing"
+
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -45,7 +47,7 @@ func TestShippedVitalSpotTiersAreHostileDebuffs(t *testing.T) {
 			}
 		}
 	}
-	if tiers != 15 {
-		t.Fatalf("%d Vital Spot tiers, want 15", tiers)
+	if want := gamedatatest.Shipped(t, 15, map[string]int{gamedatatest.ImportCap110Skills: 2}); tiers != want {
+		t.Fatalf("%d Vital Spot tiers, want %d", tiers, want)
 	}
 }

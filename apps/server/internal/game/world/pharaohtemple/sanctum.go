@@ -182,6 +182,69 @@ var scheduleStarts = map[int][]int{
 	ScheduleHaroerisSeth: {3 * 3600, 12*3600 + 30*60}, // rows 155 and 156: 03:00, 12:30
 }
 
+// The pair byte the existing countdown notice carries, in the port's
+// schedule order (Selkis & Neith, Anubis & Isis, Haroeris & Seth).
+// The v1.150 client already decodes this 3-byte kind, so the order stays
+// as it shipped; the native 0x300C client order is different (below).
+const (
+	PairSelkisNeith  byte = 0
+	PairAnubisIsis   byte = 1
+	PairHaroerisSeth byte = 2
+)
+
+/*
+================
+PairIndex
+
+The countdown notice byte of a pair's schedule define; false for any
+other define.
+================
+*/
+func PairIndex(define int) (byte, bool) {
+	switch define {
+	case ScheduleSelkisNeith:
+		return PairSelkisNeith, true
+	case ScheduleAnubisIsis:
+		return PairAnubisIsis, true
+	case ScheduleHaroerisSeth:
+		return PairHaroerisSeth, true
+	}
+	return 0, false
+}
+
+// The pair byte the native 0x300C 0x0C17/0x0C18/0x0C19 handlers name:
+// pair 0 Anubis & Isis (SN_ZONE_21836_2 / SN_ZONE_21837_2), pair 1
+// Haroeris & Seth (SN_ZONE_21836_4), pair 2 Selkis & Neith
+// (SN_ZONE_21835_5 / SN_ZONE_21835_3). The reference server agrees (its
+// Anubis job writes 0, its close handler maps the close packet's 0/1/2
+// to the three names, and its Selkis alarm sends 2). The port's new
+// union and close event kinds carry this native order.
+const (
+	UnionPairAnubis   byte = 0
+	UnionPairHaroeris byte = 1
+	UnionPairSelkis   byte = 2
+)
+
+/*
+================
+UnionPairIndex
+
+The native shrine-notice pair byte of a pair's schedule define; false
+for any other define.
+================
+*/
+func UnionPairIndex(define int) (byte, bool) {
+	switch define {
+	case ScheduleAnubisIsis:
+		return UnionPairAnubis, true
+	case ScheduleHaroerisSeth:
+		return UnionPairHaroeris, true
+	case ScheduleSelkisNeith:
+		return UnionPairSelkis, true
+	}
+	return 0, false
+}
+
 /*
 ================
 Sanctum.EnterTeleporter
@@ -218,6 +281,40 @@ func Sanctums() []Sanctum {
 	out := make([]Sanctum, len(sanctums))
 	copy(out, sanctums)
 	return out
+}
+
+/*
+================
+SanctumAt
+
+The sanctum a region is; false for the Temple itself and any other
+region.
+================
+*/
+func SanctumAt(region uint16) (Sanctum, bool) {
+	for _, sanctum := range sanctums {
+		if sanctum.Region == region {
+			return sanctum, true
+		}
+	}
+	return Sanctum{}, false
+}
+
+/*
+================
+KeeperSanctum
+
+The sanctum whose keeper has this codename and stands in this region;
+false for any other pairing.
+================
+*/
+func KeeperSanctum(codename string, region uint16) (Sanctum, bool) {
+	for _, sanctum := range sanctums {
+		if sanctum.Keeper == codename && sanctum.Region == region {
+			return sanctum, true
+		}
+	}
+	return Sanctum{}, false
 }
 
 /*

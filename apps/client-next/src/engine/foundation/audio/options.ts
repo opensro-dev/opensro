@@ -68,6 +68,14 @@ export function audioOptions( value: unknown ): AudioOptions {
 // 714180: (5 * level - 500) * 4 hundredths of a dB. Mute is -10000.
 /*
 ================
+nativeAudioDecibels
+================
+*/
+export function nativeAudioDecibels( level: number ): number {
+	return (20 * level - 2000) / 100;
+}
+/*
+================
 nativeAudioAmplitude
 ================
 */

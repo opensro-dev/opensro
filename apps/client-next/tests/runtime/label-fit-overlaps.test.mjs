@@ -264,7 +264,7 @@ const WINDOWS = [
 	// the job ranking's title of level.
 	{ id: "breadth:academy-master", on: [ "Lv80(80)" ], cut: "Lv8..." },
 	{ id: "inspect:academy-matching", on: [ "Recruitment", "Condition", "Honor", "Grade" ], cut: "Recr..." },
-	{ id: "opener:Job ranking", on: [ "Apprentice", "Merchant" ], cut: "Apprentice M..." }
+	{ id: "opener:Job ranking", on: [ "Apprentice Merchant" ], cut: "Apprentice M..." }
 ];
 
 for ( const { id, on, cut } of WINDOWS ) {
@@ -276,6 +276,33 @@ for ( const { id, on, cut } of WINDOWS ) {
 		assert.deepEqual( inkCrossings( quads ), [] );
 	});
 }
+
+test("job standings separate personal and published scores across all jobs", async () => {
+	for ( const job of [ 1, 2, 3 ] ) {
+		const quads = await openRecipe( "seeded", state => {
+			state.gameplay.job = { type: job, grade: 1, exp: 500, alias: "Reviewer", contribution: 6000 };
+			state.gameplay.jobRanks = {
+				opened: { job, kind: 1, sequence: 1 },
+				lists: [ { job, kind: 1, rows: [ { rank: 1, alias: "GuildMember", grade: 1, value: 12655 } ] } ]
+			};
+		} );
+		const drawn = lines( quads ).map( l => l.text );
+		for (
+			const label of [
+				"Rank",
+				"6,000",
+				"12,655",
+				"Your score this week",
+				"Latest weekly standings",
+				job === 1 ? "Donations" : "Contribution",
+				"Page 1 / 1"
+			]
+		) {
+			assert.ok( drawn.includes( label ), label + " in " + JSON.stringify( drawn ) );
+		}
+		assert.deepEqual( inkCrossings( quads ), [] );
+	}
+});
 
 // The academy's dismiss plate (party/pt_button.ddj) is 44 pixels wide.
 const DISMISS_PLATE = 44;

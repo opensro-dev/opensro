@@ -116,12 +116,25 @@ func nativeObjectContact(mesh *objectNavMesh, edges *objectNavEdges, edge int, s
 		}
 		return objectContactPoint{x: x, y: f(y0), z: z, valid: true, outside: true}
 	}
+	return nativeCellRest(mesh, cell, x0+dx*t, z0+dz*t, y0, len(reflection) > 0 && reflection[0])
+}
+
+/*
+================
+nativeCellRest
+
+The rest point of a walk stopped at (hitX, hitZ) in a cell: a step into the
+cell, or the same step outwards when the walk continues on the ground.
+================
+*/
+func nativeCellRest(mesh *objectNavMesh, cell int, hitX, hitZ, y0 float64, continued bool) objectContactPoint {
+	f := contactF32
+	hitX, hitZ = f(hitX), f(hitZ)
 	cx, cz := objectCellCentroid2D(mesh, cell)
-	x, z := nativeCellEntry(f(cx), f(cz), f(x0+dx*t), f(z0+dz*t))
-	continued := len(reflection) > 0 && reflection[0]
+	x, z := nativeCellEntry(f(cx), f(cz), hitX, hitZ)
 	if continued {
-		x = f(2*f(x0+dx*t) - x)
-		z = f(2*f(z0+dz*t) - z)
+		x = f(2*hitX - x)
+		z = f(2*hitZ - z)
 	}
 	y, ok := objectCellPlaneYAt(mesh, cell, x, z)
 	if !ok {

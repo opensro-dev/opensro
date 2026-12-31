@@ -200,6 +200,8 @@ func TestShippedParam1ScrollsReachOnlyTheirFamily(t *testing.T) {
 				want = itemUseStatRecall
 			case 5:
 				want = itemUseSkillRecall
+			case berserkLookKind:
+				want = itemUseBerserkLook
 			}
 		}
 		if got := admittedItemUseFamily(ref); got != want {

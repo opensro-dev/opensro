@@ -22,6 +22,7 @@ arena family's window UI instead of the invented dress it opened with
 
 import type { StyriaFeed } from "@/engine/contracts/styria";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { styriaClockText, styriaCountdown, styriaResultWord, styriaSideName } from "@/engine/foundation/ui/styria";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
@@ -48,36 +49,6 @@ const GOLD: Color = [ 1, .85, .5, 1 ];
 const DIM: Color = [ .72, .72, .72, 1 ];
 const LOSE: Color = [ 1, .45, .4, 1 ];
 const STRIP_WASH: Color = [ 0, 0, 0, .55 ];
-
-/*
-================
-StyriaOp
-
-One draw operation, in screen pixels. Same shapes as the Job Honor
-window's (hud/job-honor-view.ts).
-================
-*/
-export type StyriaOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
 
 /*
 ================
@@ -118,8 +89,8 @@ The panel's content, back to front: the standing result when one
 stands, else the registration or the entered score.
 ================
 */
-export function styriaView( input: StyriaViewInput ): StyriaOp[] {
-	const ops: StyriaOp[] = [];
+export function styriaView( input: StyriaViewInput ): WindowOp[] {
+	const ops: WindowOp[] = [];
 	const [ox, oy] = input.origin;
 	const { state, copy } = input;
 
@@ -345,7 +316,7 @@ score and the clock, on a washed strip.
 export function styriaStripOps( input: {
 	readonly origin: readonly [number, number];
 	readonly state: StyriaViewState;
-} ): StyriaOp[] {
+} ): WindowOp[] {
 	const feed = input.state.feed;
 	if ( !feed || feed.phase !== "match" ) return [];
 	const [ox, oy] = input.origin;
@@ -361,21 +332,4 @@ export function styriaStripOps( input: {
 			vAlign: 1
 		}
 	];
-}
-
-/*
-================
-styriaPictures
-
-Every picture the windows may draw this frame, for the window's
-resource admission: the plates and the buttons' skin.
-================
-*/
-export function styriaPictures( ops: readonly StyriaOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-	}
-	return [ ...out ];
 }

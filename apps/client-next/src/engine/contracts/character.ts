@@ -266,7 +266,12 @@ export interface CharacterActor {
 	readonly shadowAttachment?: boolean;
 	readonly modifierId?: number;
 	readonly modelAnimation?: import("@/engine/foundation/animation/model-animation").ModelAnimationState;
-	readonly animationLod?: { readonly fraction: number; readonly crowded: boolean; readonly optional?: boolean; };
+	readonly animationLod?: {
+		readonly fraction: number;
+		readonly crowded: boolean;
+		readonly optional?: boolean;
+		readonly local?: boolean;
+	};
 	/** A scenery emitter's holder (its placement) was in the last view
 	 * (world.ts scenery). false stops the emitter's clock: an object attached
 	 * to a compound ticks only on a frame its compound is visible (A9EFB0). */
@@ -334,6 +339,9 @@ export interface CharacterActor {
 		/** native: the 8D6880 holder matrix for an .efp program; native-bsr: the
 		 * same matrix for a compiled (Z-flipped) BSR mesh. */
 		readonly basis?: "native" | "native-bsr" | "bsr" | "compound";
+		/** A worn item's emitted effect (model-emission.ts): the doll and the
+		 * viewer take it whichever bone it rides (portrait-source.ts). */
+		readonly worn?: boolean;
 		/** native / native-bsr named bones: false is binding +0x08 == 0 ('@Bone'),
 		 * where 8D6880 replaces the bone and root rotation with identity and
 		 * keeps only the position. Absent keeps the rotation. */
@@ -428,7 +436,14 @@ export interface CharacterAttachment {
 		readonly slot: number;
 		readonly entries: readonly import("@/engine/foundation/animation/equipment-sockets").EquipmentBranch[];
 	};
-	readonly equipment?: { readonly refObjId: number; readonly plus: number; readonly enhanced?: boolean; };
+	// glowRef: the item whose glow rows draw, when not refObjId's own (an
+	// event copy under "Enhanced item glow", EquipmentRecord.glowFrom).
+	readonly equipment?: {
+		readonly refObjId: number;
+		readonly plus: number;
+		readonly enhanced?: boolean;
+		readonly glowRef?: number;
+	};
 	readonly model: string;
 	readonly parts: readonly string[];
 	readonly covers: readonly number[];

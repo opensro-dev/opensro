@@ -35,6 +35,10 @@ type groundApproachStop struct {
 // on the plain path) instead of the whole backed-up queue.
 const maxGroundApproachLaneRun = 64
 
+// heldApproachBit marks the revision of a held pickup (holdApproach). No walk's
+// revision counts that far, so neither can retire the other.
+const heldApproachBit = uint64(1) << 63
+
 /*
 ================
 RetireGroundApproach
@@ -47,6 +51,20 @@ func (rt *Runtime) RetireGroundApproach(divisionID, characterName string, revisi
 	if revision != 0 {
 		rt.groundApproachStops.Store(simulation.WorldKey(divisionID, characterName), groundApproachStop{divisionID, characterName, revision})
 	}
+}
+
+/*
+================
+approachStopQueued
+
+Whether a pickup's walk was already stopped (a blocked step, a knockdown) and
+only waits for the next drain to release it. One maturing in the same tick
+must not start the walk again.
+================
+*/
+func (rt *Runtime) approachStopQueued(pending grounditem.Pending) bool {
+	value, queued := rt.groundApproachStops.Load(simulation.WorldKey(pending.DivisionID, pending.CharacterName))
+	return queued && value.(groundApproachStop).revision == pending.MovementRevision
 }
 
 /*

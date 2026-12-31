@@ -458,6 +458,9 @@ export const runtimeCifImageReferences = [
 	// frame can rely on the static resinfo copy pass or a late browser request.
 	"icon/etc/qstinfoic_1.ddj",
 	"icon/etc/qstinfoic_2.ddj",
+	// The port-only Server Mission gauge's restore icon (owner 2026-12-12):
+	// v1.150's quest-info scroll at 40x40, the under-minimap guide slot.
+	"icon/etc/qstinfoic_3.ddj",
 	"icon/etc/eventguide_1.ddj",
 	"icon/etc/eventguide_2.ddj",
 	"icon/etc/wintereventguide_1.ddj",
@@ -578,6 +581,10 @@ export const runtimeCifImageReferences = [
 	// the rest of its chrome (msgbox2_window_ ring, com_bg_tile_b,
 	// com_radiobutton_off/_on, com_button family) already ships above.
 	"interface/messagebox/msgbox_blackbox_03.ddj",
+	// The Repair All and fortress order boxes (52F460): the heading plate and
+	// the price field, set by code, so no layout names them.
+	"interface/messagebox/msgbox_skillname.ddj",
+	"interface/messagebox/msgbox_blackbox_04.ddj",
 	"interface/ifcommon/com_button.ddj",
 	"interface/ifcommon/com_button_focus.ddj",
 	"interface/ifcommon/com_button_press.ddj",

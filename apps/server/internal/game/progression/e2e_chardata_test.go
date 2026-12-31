@@ -16,6 +16,7 @@ package progression_test
 import (
 	"testing"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -97,8 +98,17 @@ func parseCharData(t *testing.T, payload []byte) charData {
 	// VARIABLE-length CSOItem equipment body (17 fixed bytes + u8
 	// magicParamCount + count x u64 - BuildEquipmentItemBody /
 	// CSOItem_DeserializeMagicOptions).
+	// New characters also carry the two EXP helpers and return scrolls.
+	// These starter stacks encode a quantity instead of gear fields.
+	items := enterworld.NewTextdataItems(shippedTextdataDir(t))
 	skipItemBody := func(what string) {
-		skip(4+1+8+4, what+" body head")
+		id, err := r.U32()
+		fail(what+" reference", err)
+		if ref, ok := items.ItemRefByID(id); ok && wire.IsEtcBand(ref.TypeFlags()) {
+			skip(2, what+" stack quantity")
+			return
+		}
+		skip(1+8+4, what+" body head")
 		magicCount, err := r.U8()
 		fail(what+" magic count", err)
 		skip(int(magicCount)*8, what+" magic params")

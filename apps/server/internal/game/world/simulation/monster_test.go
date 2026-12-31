@@ -332,3 +332,23 @@ func TestLevelZeroStructureSpawnsAlive(t *testing.T) {
 		t.Fatalf("a corpse spawned with life state %d, want dead", def.LifeState)
 	}
 }
+
+/*
+================
+TestArenaScaledSpawnStats
+================
+*/
+func TestArenaScaledSpawnStats(t *testing.T) {
+	m := monster.Instance{Gid: 400001, Arena: true, Ref: monster.MonsterRef{LevelClampAttackScale: 1.08, RefObjID: 1933, Level: 104, MaxHP: 29751}}
+	def := MonsterWireDefFromInstance(m, 0)
+	def.Name = ""
+	row := BuildMonsterCreateRow(def, m.Gid, Spawn{RegionID: 32777})
+	if len(row) != 54 || row[45] != 5 || row[48] != 104 || binary.LittleEndian.Uint32(row[49:]) != 29751 {
+		t.Fatalf("bad scaled spawn %x", row)
+	}
+	m.Arena = false
+	def = MonsterWireDefFromInstance(m, 0)
+	if def.ArenaLevel != 0 || def.ArenaMaxHP != 0 {
+		t.Fatal("native row got arena stats")
+	}
+}

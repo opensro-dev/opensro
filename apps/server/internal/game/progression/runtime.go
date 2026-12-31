@@ -24,6 +24,7 @@ atomic against any other lane touching the same record.
 package progression
 
 import (
+	"math"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -31,6 +32,13 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+)
+
+// Port-only beta reset protection. Categories 5 and 7 leave code zero
+// silent, so the private guide supplies the reason after the refusal ack.
+const (
+	RebuildProtection       = "SP locked. Pause auto-training, then type " + wire.RebuildCommand + " in All chat to train."
+	rebuildLockedCode uint8 = 0
 )
 
 // MasteryLevelCap is the absolute per-mastery ceiling the client's own
@@ -48,21 +56,26 @@ const (
 	skillLearnRankRefusal         uint8 = 0x0c
 )
 
-// Total-mastery allowance (notice 07:05): the budget the v1.150 client
-// itself DISPLAYS on the skill board but never locally enforces, which is
-// why the gate is server-owned. Client pin: CIFSkillBoard_RefreshTotalMasteryLabel
+// Total-mastery allowance (notice 07:05): the server owns the gate; the
+// v1.150 client only DISPLAYS a budget on the skill board and never
+// enforces it locally. The two disagree for Chinese characters: the
+// v1.150 game server's own mastery raise refuses a Chinese total past
+// 330 (0x14a, on the same country byte), while the client's label
+// shows a flat 300. The server's number is the rule; this port's client
+// shows the server's allowance instead of the stale label. Client pin: CIFSkillBoard_RefreshTotalMasteryLabel
 // composes a bare u"%d/%d" of (sum of mastery levels)/(cap), selecting the
 // cap on the NATIVE country byte charBody+0x9c - byte 0 (Chinese) takes
-// the flat 0x12c, byte 1 (European) doubles the per-character level and
-// clamps at 0xf0. The summed quantity is LearnedMasteryMap_SumLevels
+// the flat 0x12c (the server refuses at 0x14a), byte 1 (European)
+// doubles the per-character level and clamps at 0xf0 (the server agrees). The summed quantity is LearnedMasteryMap_SumLevels
 // walking the mastery list accumulating each node's LEVEL byte; the
 // train-enable gate CIFSkillBoard_RefreshMasteryHeaderAndTrainButton
 // never consults it. Era: Legend III, level
 // cap 90.
 const (
-	// TotalMasteryCapChina is the flat Chinese allowance (0x12c). Flat,
-	// NOT level-scaled: a period level-71 character displays "300/300".
-	TotalMasteryCapChina int64 = 300
+	// TotalMasteryCapChina is the flat Chinese allowance the server
+	// enforces (0x14a). Flat, NOT level-scaled. The v1.150 client's label
+	// shows 0x12c (300) for it, which the server never enforced.
+	TotalMasteryCapChina int64 = 330
 	// TotalMasteryCapEuropeCeiling is the hard ceiling (0xf0) clamping
 	// the European 2-levels-per-character-level multiplier. It never
 	// binds below level 120; the live low-level bound is 2 x level.
@@ -74,9 +87,9 @@ const (
 
 /*
 ==================
-totalMasteryCap
+NativeMasteryLimit
 
-totalMasteryCap answers the character's 07:05 allowance. The selector is
+NativeMasteryLimit answers the character's 07:05 allowance. The selector is
 the native country byte (0 China / 1 Europe), the same byte the client's
 display path branches on. It must NOT be the Node-facing RaceIndex enum:
 that convention is INVERTED (enterworld.RaceChina is 1 there, while the
@@ -84,7 +97,7 @@ native byte for China is 0), so a raw RaceIndex branch would hand the
 Chinese flat cap to Europeans and the European multiplier to Chinese.
 ==================
 */
-func totalMasteryCap(c *enterworld.Character) int64 {
+func NativeMasteryLimit(c *enterworld.Character) int64 {
 	if enterworld.NativeCountryByte9C(c) == 0 {
 		return TotalMasteryCapChina
 	}
@@ -162,7 +175,9 @@ character transaction or publish uncommitted state.
 ================
 */
 type Runtime struct {
-	deps Dependencies
+	// TrainingLocked runs inside the same mutation as the SP charge.
+	TrainingLocked func(string, *enterworld.Character) bool
+	deps           Dependencies
 	// BaseStats is bound once by composition to the shard's installed-effect
 	// owner. Standalone runtimes without effects use the static graph below.
 	BaseStats          func(*enterworld.Character) (wire.BaseStats, error)
@@ -190,6 +205,10 @@ type Runtime struct {
 	// only record - never open a store door or send. Nil wires no
 	// consumer (tests, tools) and changes nothing.
 	SPMintedHook func(character *enterworld.Character, spMinted int64)
+	// GrowthCommitted observes every committed EXP and skill-point grant and
+	// the skill points held after it (the history journal's hourly sums).
+	// Like SPMintedHook it may only record. Nil records nothing.
+	GrowthCommitted func(character *enterworld.Character, gain GrowthGain, balance int64)
 }
 
 /*
@@ -476,8 +495,8 @@ authority checks the client cannot be trusted for:
     miss-continue, so training one into existence would invent state);
  2. the next level must not pass the character level, nor the 120 cap;
  3. the TOTAL-mastery allowance (notice 07:05): the post-training sum
-    of mastery levels must not pass the per-race budget (CH flat 300 /
-    EU min(2 x level, 240) - see totalMasteryCap). Checked inside the
+    of mastery levels must not pass the per-race budget (CH flat 330 /
+    EU min(2 x level, 240) - see NativeMasteryLimit). Checked inside the
     commit door, before the SP spend: the sum is recomputed under the
     store lock so concurrent trainings cannot both slip past the
     budget, and a refusal for the limit family (07:05) fires before
@@ -564,6 +583,10 @@ func (rt *Runtime) HandleMasteryLevelUp(divisionID string, character *enterworld
 		if character.DeletePending {
 			return false
 		}
+		if rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character) {
+			refusal = rebuildLockedCode
+			return false
+		}
 		current, known := enterworld.MasteryLevel(character, request.MasteryID)
 		if !known {
 			return false
@@ -627,7 +650,7 @@ func (rt *Runtime) HandleMasteryLevelUp(divisionID string, character *enterworld
 			// feedback, and the notify flag's gain/loss toast would read
 			// as a penalty for what is a purchase.
 			Opcode:  wire.OpPointsUpdate,
-			Payload: wire.EncodePointsSkillUpdate(uint32(clampSkillPoints(remainingSP)), false),
+			Payload: wire.EncodePointsSkillUpdate(uint32(min(remainingSP, math.MaxUint32)), false),
 		},
 	}}
 }
@@ -636,14 +659,14 @@ func (rt *Runtime) HandleMasteryLevelUp(divisionID string, character *enterworld
 ================
 masteryRefusal
 
-A refused training request emits only its error acknowledgement.
+A refused purchase must acknowledge the pending training request.
 ================
 */
 func masteryRefusal(errorCode uint8) OpResult {
-	return OpResult{Frames: []wire.Frame{{
+	return trainingRefusal(wire.Frame{
 		Opcode:  wire.OpMasteryLevelUpResponse,
 		Payload: wire.EncodeMasteryLevelUpError(errorCode),
-	}}}
+	}, errorCode)
 }
 
 // ---- 0x72CB skill learn ----
@@ -702,6 +725,10 @@ func (rt *Runtime) HandleSkillLearn(divisionID string, character *enterworld.Cha
 	var statBlock []byte
 	committed := rt.deps.Update(character, "skill-learn", func() bool {
 		if character.DeletePending {
+			return false
+		}
+		if rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character) {
+			refusal = rebuildLockedCode
 			return false
 		}
 		for _, requirement := range row.Masteries {
@@ -801,7 +828,7 @@ func (rt *Runtime) HandleSkillLearn(divisionID string, character *enterworld.Cha
 			// as a penalty for what is a purchase (the mastery-training
 			// posture).
 			Opcode:  wire.OpPointsUpdate,
-			Payload: wire.EncodePointsSkillUpdate(uint32(clampSkillPoints(remainingSP)), false),
+			Payload: wire.EncodePointsSkillUpdate(uint32(min(remainingSP, math.MaxUint32)), false),
 		},
 	}
 	if statBlock != nil {
@@ -860,10 +887,10 @@ The refusal leaves SP and learned skills unchanged on both ends of the wire.
 ================
 */
 func skillLearnRefusal(errorCode uint8) OpResult {
-	return OpResult{Frames: []wire.Frame{{
+	return trainingRefusal(wire.Frame{
 		Opcode:  wire.OpSkillLearnResponse,
 		Payload: wire.EncodeSkillLearnError(errorCode),
-	}}}
+	}, errorCode)
 }
 
 //============================================================================
@@ -898,19 +925,17 @@ func characterLevel(c *enterworld.Character) int64 {
 
 /*
 ================
-clampSkillPoints
+trainingRefusal
 
-SP uses the positive signed range shared by persistence and char-data.
+Send reset instructions only to the protected character, after the batch-stopping ack.
 ================
 */
-func clampSkillPoints(value int64) int64 {
-	if value < 0 {
-		return 0
+func trainingRefusal(ack wire.Frame, code uint8) OpResult {
+	result := OpResult{Frames: []wire.Frame{ack}}
+	if code == rebuildLockedCode {
+		result.Frames = append(result.Frames, wire.GuideNotificationFrame(wire.RebuildPrompt))
 	}
-	if value > 0x7fffffff {
-		return 0x7fffffff
-	}
-	return value
+	return result
 }
 
 /*

@@ -28,9 +28,10 @@ outside code reaches them only through the accessors below.
 ===========================================================================
 */
 
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	GROUP_LETTER_GUILD,
 	GROUP_LETTER_UNION,
@@ -42,15 +43,20 @@ import {
 	letterSend,
 	letterTime,
 	letterTimeKey,
-	type LetterRow
+	type MailboxLetter
 } from "@/engine/foundation/gameplay/letters";
 import { type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { V1696_MAIL_VISIBLE_ROWS } from "./v1696-community-window";
+import { COMMUNITY_COUNT_IDS, communityCount } from "./community-count";
+import type { HudDrawPrimitives } from "./hud-draw";
 import { createLetterWindows, type LetterHudPaint, type LetterPaint, type LetterText } from "./letter-windows";
 
+// Only the v1.696 mailbox draws page buttons.
+const LATER_NEXT_PAGE = "letter-page:1";
 // The letter list shares the Friends list's scroll manager (ifletter.txt
 // id 30, 328 x 256): eleven 23-pixel rows. The write window's contents
 // edit is the one multiline letter control.
@@ -68,30 +74,23 @@ const V1696_NOTE_TAB = 5;
 // scrolls exactly as the Friends list scrolls (23-pixel rows, 224 track).
 const FRIEND_ROW_STEP = 23;
 const FRIEND_SCROLL_TRACK = 224;
+// The mailbox's and the picker's scroll bars.
+const LIST_SCROLL = verticalScrollIds( "letter" );
+const PICKER_SCROLL = verticalScrollIds( "letter-picker" );
 
 /*
 ================
 LetterHudCompact
 
 The compact guild window's own helpers and geometry, lent per draw: the
-letter page reflow paints through the same put/memberRow/button/image
-the other compact pages use, inside the same cell.
+letter page reflow paints through the same put, memberRow and draw the
+other compact pages use, inside the same cell.
 ================
 */
 export type LetterHudCompact = {
 	put: ( value: string, r: UiRect, color?: readonly [number, number, number, number] ) => void;
 	memberRow: ( id: string, label: string, r: UiRect, selected: boolean ) => void;
-	button: (
-		id: string,
-		value: string,
-		x: number,
-		y: number,
-		width?: number,
-		disabled?: boolean,
-		selected?: boolean,
-		clientTop?: number
-	) => void;
-	image: ( r: UiRect, path: string, color?: UiQuad["color"], uv?: UiRect, clip?: UiRect ) => void;
+	draw: Pick<HudDrawPrimitives, "button" | "image">;
 	left: number;
 	top: number;
 	inner: number;
@@ -269,33 +268,54 @@ export function createLetterHud( deps: LetterHudDeps ) {
 
 	/*
 	================
+	selectedLetter
+	================
+	*/
+	function selectedLetter(): MailboxLetter | undefined {
+		return view?.gameplay?.letters?.rows.find( row => row.id === state.letterSelected );
+	}
+
+	/*
+	================
+	readSelected
+	================
+	*/
+	function readSelected() {
+		if ( selectedLetter() ) sendGameplay( { kind: "letter-read", id: state.letterSelected } );
+	}
+
+	/*
+	================
 	letterActivate
 
 	The Letter tab's buttons: the list (605B80), the read window (609BC0:
 	reply, delete), the write window (607B80) and the delete box (605C50).
 	The guild and union commands (607AA0/607B10) open the MultiLetter
 	picker on the list; its rows check the letter's recipients.
-	A letter is named by its mailbox index throughout.
+	A letter is named by its own id throughout: its place moves when an
+	earlier one is erased. The delete box names nobody, so another pick
+	withdraws it.
 	================
 	*/
 	function letterActivate( id: string ) {
 		const letters = view?.gameplay?.letters, rows = letters?.rows ?? [];
+		if ( id.startsWith( "letter-row:" ) || id.startsWith( "letter-open:" ) ) state.letterDeleting = -1;
 		if ( id.startsWith( "letter-row:" ) ) state.letterSelected = Number( id.slice( 11 ) );
 		else if ( id.startsWith( "letter-open:" ) ) {
 			// Port-only, not native (v1.696 interface, #5118): a later mailbox
 			// row selects and reads its letter, as it has no read button.
 			state.letterSelected = Number( id.slice( 12 ) );
-			if ( rows[state.letterSelected] ) sendGameplay( { kind: "letter-read", index: state.letterSelected } );
-		} else if ( id === "letter-page:-1" || id === "letter-page:1" ) {
+			readSelected();
+		} else if ( id === "letter-page:-1" || id === LATER_NEXT_PAGE ) {
 			// Port-only, not native (v1.696 interface, #5118): the later mailbox pages.
-			const step = id === "letter-page:1" ? V1696_MAIL_VISIBLE_ROWS : -V1696_MAIL_VISIBLE_ROWS;
+			const step = id === LATER_NEXT_PAGE ? V1696_MAIL_VISIBLE_ROWS : -V1696_MAIL_VISIBLE_ROWS;
 			state.letterOffset = Math.max( 0, state.letterOffset + step );
 		} else if ( id === "letter-sort-sender" || id === "letter-sort-time" ) {
 			const byTime = id === "letter-sort-time";
 			state.letterSortDescending = state.letterSortByTime === byTime ? !state.letterSortDescending : false;
 			state.letterSortByTime = byTime;
-		} else if ( id === "letter-up" ) state.letterOffset = Math.max( 0, state.letterOffset - 1 );
-		else if ( id === "letter-down" ) state.letterOffset++;
+		} else if ( id === LIST_SCROLL.up ) state.letterOffset = Math.max( 0, state.letterOffset - 1 );
+		else if ( id === LIST_SCROLL.down ) state.letterOffset++;
 		else if ( id === "letter-guild" || id === "letter-union" ) {
 			// 607AA0/607B10: the command opens its picker on the list,
 			// freshly populated - re-clicking re-reads the roster.
@@ -326,8 +346,8 @@ export function createLetterHud( deps: LetterHudDeps ) {
 				state.letterPicker = { ...state.letterPicker, byName: !state.letterPicker.byName };
 				state.letterPickerOffset = 0;
 			}
-		} else if ( id === "letter-picker-up" ) state.letterPickerOffset = Math.max( 0, state.letterPickerOffset - 1 );
-		else if ( id === "letter-picker-down" ) state.letterPickerOffset++;
+		} else if ( id === PICKER_SCROLL.up ) state.letterPickerOffset = Math.max( 0, state.letterPickerOffset - 1 );
+		else if ( id === PICKER_SCROLL.down ) state.letterPickerOffset++;
 		else if ( id === "letter-write" || id === "letter-read-reply" ) {
 			const reading = letters && letters.reading >= 0 ? rows[letters.reading] : undefined;
 			// The window keeps its mode while the picker stands (607A10
@@ -339,18 +359,18 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			focusEdit( mode !== 0 || id === "letter-read-reply" ? LETTER_BODY_EDIT : "letter-receiver" );
 			resetSelection();
 		} else if ( id === "letter-read" ) {
-			if ( rows[state.letterSelected] ) sendGameplay( { kind: "letter-read", index: state.letterSelected } );
+			readSelected();
 		} else if ( id === "letter-delete" ) {
-			if ( rows[state.letterSelected] ) state.letterDeleting = state.letterSelected;
+			if ( selectedLetter() ) state.letterDeleting = state.letterSelected;
 		} else if ( id === "letter-read-delete" ) {
-			if ( letters && rows[letters.reading] ) state.letterDeleting = letters.reading;
+			state.letterDeleting = rows[letters?.reading ?? -1]?.id ?? -1;
 		} else if ( id === "letter-read-close" ) sendGameplay( { kind: "letter-close" } );
 		else if ( id === "letter-write-send" ) letterSendDraft();
 		else if ( id === "letter-write-cancel" ) {
 			state.letterDraft = null;
 			focusEdit( null );
 		} else if ( id === "letter-delete-ok" && state.letterDeleting >= 0 ) {
-			sendGameplay( { kind: "letter-delete", index: state.letterDeleting } );
+			sendGameplay( { kind: "letter-delete", id: state.letterDeleting } );
 			state.letterDeleting = -1;
 		} else if ( id === "letter-delete-cancel" ) state.letterDeleting = -1;
 	}
@@ -359,21 +379,21 @@ export function createLetterHud( deps: LetterHudDeps ) {
 		================
 		letterOrder
 
-		The mailbox in the list's order, each row with its mailbox index:
+		The mailbox in the list's order, each row with its letter's id:
 		the header buttons sort by sender (21) or by time (22), a second
 		press of the same header reversing.
 		================
 		*/
-	function letterOrder( rows: readonly LetterRow[] ) {
-		const entries = rows.map( ( row, index ) => ({ row, index }) );
+	function letterOrder( rows: readonly MailboxLetter[] ) {
+		const entries = rows.map( row => ({ row, id: row.id }) );
 		if ( !state.letterSortByTime && !state.letterSortDescending ) {
-			return entries.sort( ( a, b ) => a.row.sender.localeCompare( b.row.sender ) || a.index - b.index );
+			return entries.sort( ( a, b ) => a.row.sender.localeCompare( b.row.sender ) || a.id - b.id );
 		}
 		const sign = state.letterSortDescending ? -1 : 1;
 		return entries.sort( ( a, b ) =>
 			sign * (state.letterSortByTime ?
 					letterTimeKey( a.row.received ) - letterTimeKey( b.row.received ) :
-					a.row.sender.localeCompare( b.row.sender )) || a.index - b.index
+					a.row.sender.localeCompare( b.row.sender )) || a.id - b.id
 		);
 	}
 
@@ -402,15 +422,15 @@ export function createLetterHud( deps: LetterHudDeps ) {
 	*/
 	function v1696Rows( game: UiView["gameplay"], tab: number ) {
 		const letterRows = tab === V1696_NOTE_TAB ?
-			(game?.letters?.rows ?? []).map( ( row, index ) => ({
-				index,
+			(game?.letters?.rows ?? []).map( row => ({
+				id: row.id,
 				sender: row.sender,
 				time: letterTimeText( row.received ),
 				read: row.read,
 				key: letterTimeKey( row.received )
-			}) ).sort( ( a, b ) => b.key - a.key || a.index - b.index ) :
+			}) ).sort( ( a, b ) => b.key - a.key || a.id - b.id ) :
 			[];
-		if ( tab === V1696_NOTE_TAB && !letterRows.some( row => row.index === state.letterSelected ) ) {
+		if ( tab === V1696_NOTE_TAB && !letterRows.some( row => row.id === state.letterSelected ) ) {
 			state.letterSelected = -1;
 		}
 		return letterRows;
@@ -494,7 +514,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 		// 607D60 refreshes the gates as the tab draws: a picker
 		// whose command has disarmed dies with the refresh.
 		if ( state.letterPicker && !letterGroupArmed( state.letterPicker.kind ) ) state.letterPicker = null;
-		if ( !rows.some( entry => entry.index === state.letterSelected ) ) state.letterSelected = -1;
+		if ( !rows.some( entry => entry.id === state.letterSelected ) ) state.letterSelected = -1;
 		state.letterOffset = Math.max(
 			0,
 			Math.min( Math.max( 0, rows.length - LETTER_VISIBLE_ROWS ), state.letterOffset )
@@ -505,10 +525,10 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			gx,
 			gy,
 			state.letterPicker ?
-				[ 12, 41, 42, 43, 44, 45, 51, 55, 60 ] :
-				[ 12, 21, 22, 41, 42, 43, 44, 45, 51, 55, 60 ]
+				[ ...COMMUNITY_COUNT_IDS, 41, 42, 43, 44, 45, 51, 55, 60 ] :
+				[ ...COMMUNITY_COUNT_IDS, 21, 22, 41, 42, 43, 44, 45, 51, 55, 60 ]
 		);
-		authoredText( at( 12 ), gx, gy, ": " + rows.length + " / " + LETTER_MAILBOX_LIMIT );
+		communityCount( drawFrame, page, gx, gy, rows.length, LETTER_MAILBOX_LIMIT );
 		if ( state.letterPicker ) {
 			// The picker stands where the mailbox list stands;
 			// its own header replaces the sort buttons.
@@ -529,7 +549,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			for ( let i = 0; i < LETTER_VISIBLE_ROWS; i++ ) {
 				const entry = rows[first + i], r: UiRect = [ lx, ly + i * FRIEND_ROW_STEP, 312, 24 ];
 				if ( resources.has( select ) && resources.has( deselect ) ) {
-					rect( r, white, entry && entry.index === state.letterSelected ? select : deselect );
+					rect( r, white, entry && entry.id === state.letterSelected ? select : deselect );
 				}
 				if ( !entry ) continue;
 				authoredImage(
@@ -549,7 +569,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 					authoredText( slotAt( 11 ), lx + dx, r[1], time );
 				}
 				controls.push( {
-					id: "letter-row:" + entry.index,
+					id: "letter-row:" + entry.id,
 					label: entry.row.sender + " " + time,
 					rect: r,
 					kind: "button"
@@ -624,7 +644,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 	) {
 		const { controls } = drawFrame;
 		const game = view?.gameplay;
-		const { put, memberRow, button, image, left, top, inner, bottom, LINE_HEIGHT, ROW_HEIGHT } = ctx;
+		const { put, memberRow, draw, left, top, inner, bottom, LINE_HEIGHT, ROW_HEIGHT } = ctx;
 		const letterChildWindow = () => childWindow( drawFrame, paint, hudData );
 		// The Letter page reflowed: the same rows, order and actions; the
 		// read and write windows open at the screen's centre. The Guild
@@ -636,7 +656,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			visible = Math.max( 1, Math.floor( (bottom - 60 - listTop) / ROW_HEIGHT ) );
 		if ( state.letterPicker && !letterGroupArmed( state.letterPicker.kind ) ) state.letterPicker = null;
 		const picker = state.letterPicker;
-		if ( !rows.some( entry => entry.index === state.letterSelected ) ) state.letterSelected = -1;
+		if ( !rows.some( entry => entry.id === state.letterSelected ) ) state.letterSelected = -1;
 		state.letterOffset = Math.max(
 			0,
 			Math.min( Math.max( 0, rows.length - visible ), state.letterOffset )
@@ -666,40 +686,41 @@ export function createLetterHud( deps: LetterHudDeps ) {
 				const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ],
 					checked = picker.checked.has( entry.name );
 				memberRow( "letter-picker:" + entry.name, entry.name, r, false );
-				image(
-					[ r[0] + 4, r[1] + 3, 16, 16 ],
-					nativeImageState(
-						ROOT + "interface/ifcommon/com_checkbutton.ddj",
-						checked ? "_on" : "_off"
-					)
-				);
+				draw.image( drawFrame, { r: [ r[0] + 4, r[1] + 3, 16, 16 ], path: tickBoxArt( "check", checked ) } );
 				put( entry.name, [ r[0] + 26, r[1], r[2] - 30, r[3] ] );
 			} );
 			if ( entries.length > visible ) {
-				button( "letter-picker-up", "<", left, actionY, 40, pFirst === 0 );
-				button(
-					"letter-picker-down",
-					">",
-					left + inner - 40,
-					actionY,
-					40,
-					pFirst + visible >= entries.length
-				);
+				draw.button( drawFrame, {
+					id: "letter-picker-up",
+					value: "<",
+					x: left,
+					y: actionY,
+					width: 40,
+					disabled: pFirst === 0
+				} );
+				draw.button( drawFrame, {
+					id: "letter-picker-down",
+					value: ">",
+					x: left + inner - 40,
+					y: actionY,
+					width: 40,
+					disabled: pFirst + visible >= entries.length
+				} );
 			}
-			button(
-				"letter-picker-all",
-				hudCopy( "UIIT_CTL_MLEAVE_SELECT" ),
-				left + 44,
-				actionY,
-				90
-			);
-			button(
-				"letter-picker-sort",
-				hudCopy( "UIIT_CTL_GUILD_NAME" ),
-				left + 138,
-				actionY,
-				90
-			);
+			draw.button( drawFrame, {
+				id: "letter-picker-all",
+				value: hudCopy( "UIIT_CTL_MLEAVE_SELECT" ),
+				x: left + 44,
+				y: actionY,
+				width: 90
+			} );
+			draw.button( drawFrame, {
+				id: "letter-picker-sort",
+				value: hudCopy( "UIIT_CTL_GUILD_NAME" ),
+				x: left + 138,
+				y: actionY,
+				width: 90
+			} );
 		} else {
 			controls.push( {
 				id: "letter-list",
@@ -710,10 +731,10 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			rows.slice( first, first + visible ).forEach( ( entry, i ) => {
 				const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ];
 				memberRow(
-					"letter-row:" + entry.index,
+					"letter-row:" + entry.id,
 					entry.row.sender,
 					r,
-					entry.index === state.letterSelected
+					entry.id === state.letterSelected
 				);
 				put( entry.row.sender, [ r[0] + 6, r[1], Math.floor( r[2] / 2 ) - 8, r[3] ] );
 				put( letterTimeText( entry.row.received ), [
@@ -724,50 +745,63 @@ export function createLetterHud( deps: LetterHudDeps ) {
 				] );
 			} );
 			if ( rows.length > visible ) {
-				button( "letter-up", "<", left, actionY, 40, first === 0 );
-				button(
-					"letter-down",
-					">",
-					left + inner - 40,
-					actionY,
-					40,
-					first + visible >= rows.length
-				);
+				draw.button( drawFrame, {
+					id: "letter-up",
+					value: "<",
+					x: left,
+					y: actionY,
+					width: 40,
+					disabled: first === 0
+				} );
+				draw.button( drawFrame, {
+					id: "letter-down",
+					value: ">",
+					x: left + inner - 40,
+					y: actionY,
+					width: 40,
+					disabled: first + visible >= rows.length
+				} );
 			}
 		}
-		button( "letter-write", hudCopy( "UIIT_CTL_LETTER_SEND" ), left, actionY + 28, fifth - 2 );
-		button(
-			"letter-read",
-			hudCopy( "UIIT_STT_LETTER_READ" ),
-			left + fifth,
-			actionY + 28,
-			fifth - 2,
-			state.letterSelected < 0
-		);
-		button(
-			"letter-delete",
-			hudCopy( "UIIT_CTL_LETTER_DELETE" ),
-			left + fifth * 2,
-			actionY + 28,
-			fifth - 2,
-			state.letterSelected < 0
-		);
-		button(
-			"letter-guild",
-			hudCopy( "UIIT_CTL_LETTERERR_GUILD" ),
-			left + fifth * 3,
-			actionY + 28,
-			fifth - 2,
-			!letterGroupArmed( GROUP_LETTER_GUILD )
-		);
-		button(
-			"letter-union",
-			hudCopy( "UIIT_CTL_LETTERERR_UNION" ),
-			left + fifth * 4,
-			actionY + 28,
-			fifth - 2,
-			!letterGroupArmed( GROUP_LETTER_UNION )
-		);
+		draw.button( drawFrame, {
+			id: "letter-write",
+			value: hudCopy( "UIIT_CTL_LETTER_SEND" ),
+			x: left,
+			y: actionY + 28,
+			width: fifth - 2
+		} );
+		draw.button( drawFrame, {
+			id: "letter-read",
+			value: hudCopy( "UIIT_STT_LETTER_READ" ),
+			x: left + fifth,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: state.letterSelected < 0
+		} );
+		draw.button( drawFrame, {
+			id: "letter-delete",
+			value: hudCopy( "UIIT_CTL_LETTER_DELETE" ),
+			x: left + fifth * 2,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: state.letterSelected < 0
+		} );
+		draw.button( drawFrame, {
+			id: "letter-guild",
+			value: hudCopy( "UIIT_CTL_LETTERERR_GUILD" ),
+			x: left + fifth * 3,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: !letterGroupArmed( GROUP_LETTER_GUILD )
+		} );
+		draw.button( drawFrame, {
+			id: "letter-union",
+			value: hudCopy( "UIIT_CTL_LETTERERR_UNION" ),
+			x: left + fifth * 4,
+			y: actionY + 28,
+			width: fifth - 2,
+			disabled: !letterGroupArmed( GROUP_LETTER_UNION )
+		} );
 		letterChildWindow();
 		return;
 	}
@@ -796,8 +830,8 @@ export function createLetterHud( deps: LetterHudDeps ) {
 
 	The letter lists' drag and scroll writes, moved from the
 	coordinator's event gates: a thumb drag scales the track exactly as
-	the scroll manager does, a wheel step moves one row. scrollAt
-	answers whether the point stood over a letter list.
+	the scroll manager does, a wheel step moves one row, or one page of
+	the later mailbox. scrollAt answers whether the point stood over a letter list.
 	================
 	*/
 	function dragList( dy: number ) {
@@ -821,7 +855,9 @@ export function createLetterHud( deps: LetterHudDeps ) {
 		}
 		const area = controls.find( c => c.id === "letter-list" );
 		if ( area && containsPoint( area.rect, x, y ) ) {
-			state.letterOffset = Math.max( 0, state.letterOffset + Math.sign( delta ) );
+			// Port-only, not native (v1.696 interface, #5118): the later mailbox turns whole pages.
+			const step = controls.some( c => c.id === LATER_NEXT_PAGE ) ? V1696_MAIL_VISIBLE_ROWS : 1;
+			state.letterOffset = Math.max( 0, state.letterOffset + step * Math.sign( delta ) );
 			return true;
 		}
 		return false;
@@ -832,7 +868,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 	coordinator ports
 
 	setView syncs the frame's view (the owner reads gameplay through
-	it); the gates read deleting/drafting; the v1.696 list reads the
+	it) and drops a delete question whose letter has left the mailbox; the gates read deleting/drafting; the v1.696 list reads the
 	selection and scroll and writes the scroll back; closeDrafts is the
 	panel-switch leave hook and reset the session reset - each replays
 	the coordinator's own writes verbatim.
@@ -840,6 +876,8 @@ export function createLetterHud( deps: LetterHudDeps ) {
 	*/
 	function setView( next: UiView | null ) {
 		view = next;
+		const rows = next?.gameplay?.letters?.rows;
+		if ( !rows?.some( row => row.id === state.letterDeleting ) ) state.letterDeleting = -1;
 	}
 
 	function deleting() {

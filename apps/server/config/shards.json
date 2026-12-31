@@ -2,7 +2,7 @@
   "shards": [
     {
       "id": "global-official",
-      "name": "OpenSRO",
+      "name": "OpenSRO [TEST]",
       "nativeServerId": 1,
       "nativeFarmId": 0,
       "capacity": 1000,

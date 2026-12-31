@@ -40,6 +40,7 @@ const (
 	itemUsePetPotion
 	itemUsePetCure
 	itemUsePetRevive
+	itemUseFellowEvolution
 	itemUsePetFeed
 	itemUseMonsterCapsule
 	itemUseQuestTool
@@ -73,6 +74,7 @@ const (
 	itemUseEquipSwitch
 	itemUseMonsterSummonScroll
 	itemUseExpScroll
+	itemUseBerserkLook
 	itemUseExpansion
 	itemUseTempleHole
 	itemUseSummonFlower
@@ -286,6 +288,10 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 			// The v1.696 skill reset (port-only, not native:
 			// progression/skillrecall.go).
 			return itemUseSkillRecall
+		case berserkLookKind:
+			// The v1.696 Berserk looks (port-only, berserklook.go); the use
+			// re-checks its switch.
+			return itemUseBerserkLook
 		}
 		return itemUseUnsupported
 	}
@@ -333,6 +339,9 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	if ref.TypeIDs == [4]int64{3, 3, 2, 7} {
 		return itemUsePetCure
 	}
+	if isFellowEvolutionPotion(ref) {
+		return itemUseFellowEvolution
+	}
 	// TID3 2 is the player cure family; TID4 1 is the universal pill.
 	// TID4 7 is the pet cure, which the native COS item use applies to the owner's COS, not
 	// the player, so it never enters the player cure path.
@@ -364,7 +373,13 @@ The reference's use flag, country and typed requirements admit every family.
 func itemUseRequirements(character *enterworld.Character, ref *enterworld.ItemRef) uint8 {
 	permission, present := ref.NativeFields.Lookup("canUse")
 	if !present || math.IsNaN(permission) || math.IsInf(permission, 0) ||
-		permission < 0 || permission > 255 || math.Trunc(permission) != permission || uint8(permission)&1 == 0 {
+		permission < 0 || permission > 255 || math.Trunc(permission) != permission {
+		return wire.ErrCodeInvalidRequest
+	}
+	// Only the two disabled style fireworks may override an explicit zero.
+	// The shop flag changes no other requirement or item family.
+	styleFirework := permission == 0 && commerce.StyleFireworkUse(ref.Codename) && admittedItemUseFamily(ref) == itemUseFirework
+	if uint8(permission)&1 == 0 && !styleFirework {
 		return wire.ErrCodeInvalidRequest
 	}
 	if ref.Country != 3 && ref.Country != int64(enterworld.NativeCountryByte9C(character)) {

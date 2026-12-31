@@ -15,6 +15,7 @@ import (
 	"math"
 	"reflect"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/game/world/monster"
 )
@@ -94,6 +95,49 @@ func TestSlicedSearchSettlesOnTheOneShotRoute(t *testing.T) {
 				t.Fatalf("sliced route %v differs from the one-shot route %v", routePoints(sliced), routePoints(whole))
 			}
 		})
+	}
+}
+
+/*
+================
+TestTheTimeBoundPausesTheSearch
+
+A slice sized in probe count alone holds the tick on a slower core: the
+homing slice is bounded in wall clock too, and a call cut short by the
+clock settles, over the next calls, on the one-shot search's route,
+probe for probe, without ever exceeding the probe slice.
+================
+*/
+func TestTheTimeBoundPausesTheSearch(t *testing.T) {
+	from := monster.Pose{RegionID: 25000, X: 1100, Z: 900}
+	goal := monster.Pose{RegionID: 25000, X: 1350, Z: 900}
+	const budget = 20000
+	whole := findMonsterRouteWithBudget(from, goal, wallStep(1500), budget)
+	if whole.Status() != monster.NavigationRouteReady {
+		t.Fatalf("one-shot status %v: the fixture lost its premise", whole.Status())
+	}
+	search := newRouteSearch(from, goal, wallStep(1500), budget)
+	calls := 0
+	var sliced *monster.NavigationRoute
+	for sliced == nil {
+		calls++
+		var spent int
+		sliced, spent = search.advanceWithin(monsterGlobalRouteSliceProbes, time.Nanosecond)
+		if spent > monsterGlobalRouteSliceProbes+8 {
+			t.Fatalf("one call spent %d probes, over the slice %d plus one expansion", spent, monsterGlobalRouteSliceProbes)
+		}
+		if calls > 100000 {
+			t.Fatal("the time-bounded search never settled")
+		}
+	}
+	if calls < 2 {
+		t.Fatalf("settled in %d call(s); the clock never paused the search", calls)
+	}
+	if sliced.Status() != whole.Status() || sliced.Probes() != whole.Probes() {
+		t.Fatalf("time-bounded %v/%d probes, one-shot %v/%d", sliced.Status(), sliced.Probes(), whole.Status(), whole.Probes())
+	}
+	if !reflect.DeepEqual(routePoints(sliced), routePoints(whole)) {
+		t.Fatalf("time-bounded route %v differs from the one-shot route %v", routePoints(sliced), routePoints(whole))
 	}
 }
 

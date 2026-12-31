@@ -18,6 +18,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { computeResourceBuildFingerprint } from "../../build/shared/resourceBuildFingerprint.mjs";
+import { buildSettings } from "../../lib/buildSettings.mjs";
 import { FEW_ROOTS, STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
 
 const rebuildRoot = path.resolve( "." );
@@ -64,6 +65,10 @@ test("native animation registry is pipeline-owned and fingerprinted with the bui
 test("resource fingerprint reports every ownership root independently", async () => {
 	const fingerprint = await treeFingerprint();
 	const labels = fingerprint.roots.map( ( root ) => root.label );
+	const { values, kinds } = buildSettings();
+	const sources = Object.keys( kinds ).filter( name =>
+		kinds[name] === "source" && values[name] && name !== "SRO_ASSET_PACK_BASELINE"
+	);
 
 	assert.equal( new Set( labels ).size, labels.length, "fingerprint root labels must be unique" );
 	assert.deepEqual(
@@ -72,6 +77,11 @@ test("resource fingerprint reports every ownership root independently", async ()
 			"survival-art",
 			"pet-art",
 			"extracted",
+			"archive-media",
+			"archive-data",
+			"archive-map",
+			"archive-particles",
+			"native-music",
 			"client-executable",
 			"particle-archive",
 			"server-exports",
@@ -79,12 +89,13 @@ test("resource fingerprint reports every ownership root independently", async ()
 			"server-enterworld",
 			"server-action-data",
 			"server-pet-design",
-			"rebuild-assets",
 			"build-scripts",
 			"build-entry",
 			"outdoor-entry",
 			"lock-helper",
-			"public"
+			"public",
+			...sources.sort().map( name => "source:" + name ),
+			...(values.SRO_ASSET_PACK_BASELINE ? [ "pack-baseline" ] : [])
 		]
 	);
 	assert.equal(

@@ -224,3 +224,36 @@ func fullScanWatchers(state *divisionTickState, gid uint32) []string {
 	slices.Sort(out)
 	return out
 }
+
+func TestPeerVisibilityDuelFollow(t *testing.T) {
+	sessions := []SessionSnapshot{peerSession("eye", "world", 1, "watch"), peerSession("red", "world", 2, "red"), peerSession("blue", "world", 3, "blue"), peerSession("other", "world", 4, "other")}
+	sessions[0].WatchingDuel = 7
+	sessions[1].FightingDuel = 7
+	sessions[2].FightingDuel = 7
+	sessions[3].FightingDuel = 8
+	for i := range sessions {
+		sessions[i].World.Spawn = Spawn{RegionID: 0x6060, X: 310, Z: 110}
+	}
+	state := &divisionTickState{shownPeers: make(map[string]map[uint32]bool)}
+	ticker := &Ticker{Push: &fakePusher{}}
+	live := map[string]bool{"eye": true, "red": true, "blue": true, "other": true}
+	check := func(want bool) {
+		ticker.runPeerVisibility(state, 1000, sessions, live)
+		if state.shownPeers["eye"][PlayerObjectID(2)] != want || state.shownPeers["eye"][PlayerObjectID(4)] {
+			t.Fatal(state.shownPeers)
+		}
+	}
+	sessions[3].World.Spawn.X = 780
+	check(true)
+	sessions[1].World.Spawn.X = 780
+	check(true)
+	sessions[0].WatchingDuel = 0
+	check(false)
+	sessions[0].WatchingDuel = 7
+	check(true)
+	sessions[1].WorldInstance++
+	check(false)
+	sessions[1].WorldInstance--
+	sessions[1].NativeBodyStatus = gmInvisibleBodyStatus
+	check(false)
+}

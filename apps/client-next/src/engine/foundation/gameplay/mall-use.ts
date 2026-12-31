@@ -44,10 +44,17 @@ reaches 796660(slot, -1, -1) at 798644 - the plain use of the same
 slot - and Cancel does nothing. So a Hole asks its own question
 whatever its CanUse says.
 
+Port-only, custom: under the server's premium switch-over a time ticket
+used while another runs replaces it, and the time left goes to the new
+one. The box then says so before the use, with the EXP bonus a skill-only
+ticket ends and the buff and daily uses a premium package loses with its
+ticket (ticketSwitchQuestion).
+
 ===========================================================================
 */
 
-import type { InventoryItem } from "@/engine/contracts/gameplay";
+import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
+import { timeTicketOf } from "./param-job";
 
 // The packed type word, as 5501D0 tests it: bit 1 marks a non-item,
 // TID1 3 sits in bits 2-4, TID2 3 in bits 5-6, TID3 13 in bits 7-10.
@@ -77,6 +84,15 @@ const STORAGE_EXPANSION_WAREHOUSE = 1;
 export const MALL_USE_QUESTION = "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE";
 // The v1.188 client's own question for a Dimension Hole.
 const HOLE_USE_QUESTION = "UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE";
+// What a time ticket switch does with the running one (ticketSwitchQuestion).
+// The box holds three lines, so each case has its own short sentence.
+const SWITCH_OUTCOME = {
+	time: "the time left is added to this one",
+	package: "the time left is added to this one, and the package's other bonuses end",
+	skill: "the EXP bonus ends and the time left counts for Skill EXP only",
+	skillPackage: "the package's EXP and other bonuses end and the time left counts for Skill EXP only"
+} as const;
+const UNNAMED_TICKET = "Another time ticket";
 // Keyed by Param2: 0 (STORAGE_EXPANSION_INVENTORY), 1 (_WAREHOUSE).
 const STORAGE_EXPANSION_QUESTIONS = {
 	0: "UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE",
@@ -168,4 +184,25 @@ mall-use question.
 */
 export function mallUseQuestion( item: InventoryItem ): string {
 	return storageExpansionQuestion( item ) ?? holeUseQuestion( item ) ?? MALL_USE_QUESTION;
+}
+
+/*
+================
+ticketSwitchQuestion
+
+The question for a time ticket used while a different one runs, or null
+when nothing would be replaced. "If": the server refuses the weaker
+ticket, and every second one where the switch-over is off.
+================
+*/
+export function ticketSwitchQuestion( item: InventoryItem, jobs: GameplayState["paramJobs"] ): string | null {
+	const ticket = timeTicketOf( item.typeFlags );
+	if ( !ticket ) return null;
+	const running = jobs?.find( job => job.reference.timeTicket && job.itemRefObjId !== item.refObjId )?.reference;
+	if ( !running ) return null;
+	const endsExp = ticket === "skill" && running.timeTicket === "exp";
+	const outcome = running.fromPackage ?
+		SWITCH_OUTCOME[endsExp ? "skillPackage" : "package"] :
+		SWITCH_OUTCOME[endsExp ? "skill" : "time"];
+	return `${running.name ?? UNNAMED_TICKET} is still running. If this ticket replaces it, ${outcome}. Use it?`;
 }

@@ -129,7 +129,7 @@ func screamMaskMonsterRun(t *testing.T, copyKind int) (string, bool) {
 	screamMaskInstallLink(t, rt, skill, warlock, c, clock.NowMs())
 	loadCombatBag(c)
 	screamMaskArmCopy(rt, copyKind, c.Name, "")
-	out := rt.screamMaskMonster(testDivision, c, target, pose, clock.NowMs())
+	out := rt.screamMaskMonster(testDivision, c, 0, target, pose, clock.NowMs())
 	live, _ := rt.Monsters.Get(testDivision, target.Gid)
 	stunned := live.Abnormal != nil && live.Abnormal.Slots[abnormal.Stun].Active
 	return fmt.Sprintf("%+v\n", out) + fmt.Sprintf("stunned=%v hp=%d rows=%s", stunned, live.CurrentHP, combatRowsView(c)), stunned
@@ -180,7 +180,7 @@ func screamMaskPlayerRun(t *testing.T, copyKind int) (string, bool) {
 	loadCombatBag(c)
 	loadCombatBag(attacker)
 	screamMaskArmCopy(rt, copyKind, c.Name, attacker.Name)
-	out := rt.screamMaskPlayer(testDivision, c, attacker, clock.NowMs(), rt.handlerDoors())
+	out := rt.screamMaskPlayer(testDivision, c, 0, attacker, clock.NowMs(), rt.handlerDoors())
 	block := rt.playerAbnormal(testDivision, attacker.Name)
 	stunned := block != nil && block.Slots[abnormal.Stun].Active
 	return fmt.Sprintf("%+v\n", out) + fmt.Sprintf("stunned=%v ahp=%d mrows=%s arows=%s", stunned, *attacker.CurrentHP, combatRowsView(c), combatRowsView(attacker)), stunned

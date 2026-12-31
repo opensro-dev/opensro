@@ -2148,6 +2148,10 @@ test("customization prepares both genders and swaps every figure without a new r
 	for ( let i = 0; i < 100 && !owner.previewReady(); i++ ) step();
 	assert.equal( owner.error(), null );
 	assert.equal( owner.previewReady(), true );
+	const progress = owner.previewProgress();
+	assert.ok( progress.required > 1 );
+	assert.equal( progress.resident, progress.required );
+	assert.equal( progress.pending, "" );
 	const warmed = requests.length;
 	allow = false;
 	const { createItemCodenameIndex } = await load( "src/engine/foundation/animation/equipment-appearance.ts" );
@@ -2540,12 +2544,20 @@ test("published reference appearance reaches parent model assembly, survives col
 	const original = f.actors.find( a => a.gid === 1 ).model;
 	game.attachedEffects = [ { gid: 1, skill: 9452, token: 1, phase: 1 } ];
 	f.step( entities, 1, game );
+	assert.equal( f.presentation.error(), null, "the first cold frame" );
 	assert.equal(
 		f.actors.find( a => a.gid === 1 ).model,
 		original,
 		"cold replacement must keep the old model visible"
 	);
-	for ( let i = 1; i < 20; i++ ) f.step( entities, 1 + i / 100, game );
+	// The cold parts are waited out, never assembled before they are
+	// resident ("Assembly attachment is not admitted" kept the old look
+	// by failing every cold frame).
+	assert.equal( f.presentation.error(), null );
+	for ( let i = 1; i < 20; i++ ) {
+		f.step( entities, 1 + i / 100, game );
+		assert.equal( f.presentation.error(), null, `cold frame ${i}` );
+	}
 	assert.match( f.actors.find( a => a.gid === 1 ).model, /assembly:disguise:\/assets\/2.glb/ );
 	assert.equal( entities[0].refObjId, 1 );
 	assert.ok( f.assemblies.some( a => a.base === "/assets/2.glb" ) );

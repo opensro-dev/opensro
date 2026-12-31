@@ -19,7 +19,7 @@ outstanding request.
 import { chatBlocks, chatIsBlocked } from "@/engine/foundation/gameplay/chat-blocks";
 import { blockedWhisperers, whisperBlockRequest, whisperBlockResult } from "@/engine/foundation/gameplay/whisper-block";
 import { chatRejectionKey, type ChatFeedback } from "@/engine/foundation/gameplay/chat-feedback";
-import type { ChatLine, InventoryItem } from "@/engine/contracts/gameplay";
+import type { ChatLine, EventCall, InventoryItem } from "@/engine/contracts/gameplay";
 import type { WireFrame } from "@/engine/contracts/network";
 import { STALL_CHAT_CHANNEL } from "@/engine/foundation/gameplay/stall";
 import {
@@ -37,6 +37,8 @@ import {
 } from "@/engine/foundation/gameplay/chat-item-links";
 import { CHAT_HISTORY_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
 import type { StoredChatLine } from "@/engine/foundation/gameplay/chat-history";
+import { eventJoinRequest } from "@/engine/foundation/gameplay/event-calls";
+import { EVENT_RECEIVED, EVENT_SECOND, mergeEventLine } from "@/engine/foundation/gameplay/event-progress";
 import { chatLogKept } from "@/engine/foundation/gameplay/chat-tabs";
 import { NO_JOB_CLASS } from "@/engine/foundation/gameplay/job-guild";
 import { partyActiveJob } from "@/engine/foundation/gameplay/party-matching";
@@ -56,6 +58,8 @@ const CHAT_GLOBAL_CHANNEL = 6;
 // The server's public transcript frame layout version and line bound
 // (history.go OpChatHistory). Version 2 carries each line's send time.
 const CHAT_HISTORY_VERSION = 2;
+// A separate bounded transcript. Never replay a notice as a live banner.
+const ANNOUNCEMENT_HISTORY_VERSION = 3;
 const CHAT_HISTORY_LIMIT = 10;
 // A replayed line repeats a retained one (#3435) when its channel, sender and
 // text match and its server send time lies this close to the retained line's
@@ -65,7 +69,7 @@ const CHAT_REPLAY_MATCH_MS = 5 * 60 * 1000;
 // The player channels whose lines may carry item links (port-only,
 // SRO_CHAT_ITEM_LINKS): All, whisper, GM, party, guild, global and union.
 // Stall lines never do in v1.
-const CHAT_LINK_CHANNELS: readonly number[] = [ 1, 2, 3, 4, 5, CHAT_GLOBAL_CHANNEL, 11 ];
+const CHAT_LINK_CHANNELS: readonly number[] = [ 1, 2, 3, 4, 5, CHAT_GLOBAL_CHANNEL, 11, 16 ];
 
 /*
 ================
@@ -75,6 +79,15 @@ Only one native keyed receipt may be outstanding. A public echo is delivered
 before that receipt, allowing the server's channel to own presentation.
 ================
 */
+const QUEUE_INVITE_CHANNEL = 0x87;
+// Port-only (SRO_EVENT_CALLS): an event's call, {u8 event, u8 option}
+// before the text (server wire/eventcall.go). Like a regular notice it
+// belongs in both All and Event. Only the original wire channel can
+// raise a banner; a call stays chat-only.
+const EVENT_CALL_CHANNEL = 0x88;
+const EVENT_CANCEL_CHANNEL = 0x89;
+const EVENT_PROGRESS_CHANNEL = 0x8a;
+
 interface PendingChat {
 	channel: number;
 	text: string;
@@ -91,7 +104,7 @@ interface PendingChat {
 decodeChatBroadcast
 
 One 0x3667 line (CPSMission_HandleChatBroadcast0x3667): channels 1 and 3 carry the speaker's gid,
-2, 4, 5, 6, 11 and the stall's a sized sender name, 7 neither. The
+2, 4, 5, 6, 11, 16 (training camp, #5996) and the stall's a sized sender name, 7 neither. The
 port-only job-kill, drop/plus and item-break channels (isServerNoticeChannel) are laid
 out and shown as channel 7; a drop/plus line may carry its links after the
 text (notice-links.ts), a player line its item links (chat-item-links.ts).
@@ -106,6 +119,8 @@ function decodeChatBroadcast(
 	gid: number | undefined;
 	text: string;
 	event?: boolean;
+	queueInvite?: boolean;
+	eventCall?: EventCall;
 	links?: NoticeLinks;
 	bodies?: Uint8Array[];
 } | null {
@@ -123,17 +138,42 @@ function decodeChatBroadcast(
 		return at;
 	}
 	const wireChannel = v.getUint8( take( 1 ) ),
-		channel = isServerNoticeChannel( wireChannel ) ? 7 : wireChannel,
+		isProgress = wireChannel === EVENT_PROGRESS_CHANNEL,
+		isCall = isProgress || wireChannel === EVENT_CALL_CHANNEL || wireChannel === EVENT_CANCEL_CHANNEL,
+		channel = wireChannel === QUEUE_INVITE_CHANNEL || isCall ||
+				isServerNoticeChannel( wireChannel ) ?
+			7 :
+			wireChannel,
 		// A port-only notice channel shown as type 7 (system-notices.ts).
-		event = channel === 7 && wireChannel !== 7 ? { event: true } : {};
+		event = wireChannel === QUEUE_INVITE_CHANNEL ?
+			{ queueInvite: true } :
+			wireChannel !== 7 && isServerNoticeChannel( wireChannel ) ?
+			{ event: true } :
+			{};
 	let sender = "", gid: number | undefined;
 	if ( channel === 1 || channel === 3 ) gid = v.getUint32( take( 4 ), true );
-	else if ( [ 2, 4, 5, 6, 11, STALL_CHAT_CHANNEL ].includes( channel ) ) {
+	else if ( [ 2, 4, 5, 6, 11, 16, STALL_CHAT_CHANNEL ].includes( channel ) ) {
 		const n = v.getUint16( take( 2 ), true );
 		if ( n >= CHAT_NAME_LIMIT ) throw new Error( "Chat name budget" );
 		const at = take( n );
 		sender = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( at, at + n ) );
 	} else if ( channel !== 7 ) return null;
+	const call: { eventCall?: EventCall; } = {};
+	if ( isCall ) {
+		const event = p[take( 1 )]!, option = p[take( 1 )]!;
+		const registration = wireChannel === EVENT_CANCEL_CHANNEL ? v.getUint32( take( 4 ), true ) : undefined;
+		if ( registration === 0 ) return null;
+		call.eventCall = registration === undefined ? { event, option } : { event, option, registration };
+		if ( isProgress ) {
+			const seconds = v.getUint16( take( 2 ), true );
+			const expires = seconds ? Date.now() + seconds * EVENT_SECOND : 0;
+			call.eventCall = {
+				event,
+				option,
+				progress: { expires, alert: p[take( 1 )] === 1, invitation: v.getUint32( take( 4 ), true ) }
+			};
+		}
+	}
 	const n = v.getUint16( take( 2 ), true );
 	if ( n > CHAT_TEXT_LIMIT ) throw new Error( "Chat text budget" );
 	const at = take( n * 2 ),
@@ -151,7 +191,7 @@ function decodeChatBroadcast(
 		return { channel, sender, gid, text, ...event, ...(bodies?.length ? { bodies } : {}) };
 	}
 	if ( o !== p.length ) throw new Error( "Chat trailing bytes" );
-	return { channel, sender, gid, text, ...event };
+	return { channel, sender, gid, text, ...event, ...call };
 }
 
 /*
@@ -174,7 +214,8 @@ build). The replay is cosmetic, so that frame is set aside as no lines.
 export function decodeChatHistory(
 	p: Uint8Array
 ): { channel: number; sender: string; text: string; sentAt: number; bodies?: Uint8Array[]; }[] {
-	if ( p.length >= 1 && p[0] !== CHAT_HISTORY_VERSION ) return [];
+	const announcements = p[0] === ANNOUNCEMENT_HISTORY_VERSION;
+	if ( p.length >= 1 && p[0] !== CHAT_HISTORY_VERSION && !announcements ) return [];
 	if ( p.length < 2 || p[1]! > CHAT_HISTORY_LIMIT ) throw new Error( "Invalid chat history" );
 	const v = viewOf( p ), lines = [];
 	let o = 2;
@@ -183,9 +224,12 @@ export function decodeChatHistory(
 		const sentAt = Number( v.getBigUint64( o, true ) ), n = v.getUint16( o + 8, true );
 		o += 10;
 		if ( o + n > p.length ) throw new Error( "Truncated chat history" );
+		if ( announcements && (n < 3 || p[o] !== 7 || 3 + v.getUint16( o + 1, true ) * 2 !== n) ) {
+			throw new Error( "Invalid announcement history" );
+		}
 		const line = decodeChatBroadcast( p.subarray( o, o + n ) );
 		o += n;
-		if ( !line || !line.sender ) throw new Error( "Chat history line has no sender" );
+		if ( !line || (!announcements && !line.sender) ) throw new Error( "Chat history line has no sender" );
 		lines.push( {
 			channel: line.channel,
 			sender: line.sender,
@@ -278,6 +322,7 @@ export function createChat(
 ) {
 	// The port's own deadline for a chat or block acknowledgement (ui-tuning.ts).
 	let ackTimeoutMs = CHAT_ACK_TIMEOUT_MS;
+	const received = new Map<number, number>();
 	let lines: readonly ChatLine[] = [],
 		pending: PendingChat | null = null,
 		error: string | null = null,
@@ -317,11 +362,12 @@ another tab's lines out.
 ================
 	*/
 	function append( line: ChatLine ) {
-		lines = chatLogKept( [ ...lines, {
+		const entry = {
 			...line,
 			sequence: ++sequence,
 			sentAt: line.sentAt ?? Date.now()
-		} ] );
+		};
+		lines = chatLogKept( entry.eventCall ? mergeEventLine( lines, entry ) : [ ...lines, entry ] );
 	}
 	/*
 ================
@@ -407,7 +453,10 @@ bootstrap
 			// the browser kept lines for starts from them, filed as
 			// history - said before this session, so never speech.
 			if ( kept && kept.name === nextName && nextName && lines.length === 0 ) {
-				lines = kept.lines.map( line => ({ ...line, sequence: ++sequence, history: true }) );
+				// A name blocked since then stays hidden, as in the server's transcript.
+				lines = kept.lines
+					.filter( line => line.outgoing || !chatIsBlocked( localBlocks, line.channel, line.name ) )
+					.map( line => ({ ...line, sequence: ++sequence, history: true }) );
 			}
 			kept = null;
 			name = nextName;
@@ -460,7 +509,7 @@ request
 			if ( linkLimit > 0 && !resolved.text.trim() && text.trim() ) return;
 			text = resolved.text;
 			if (
-				![ 1, 2, 3, 4, 5, 11, STALL_CHAT_CHANNEL ].includes( channel ) || !text.trim() ||
+				![ 1, 2, 3, 4, 5, 11, 16, STALL_CHAT_CHANNEL ].includes( channel ) || !text.trim() ||
 				text.length > CHAT_TEXT_LIMIT ||
 				text.includes( "\0" )
 			) throw new Error( "Invalid chat message" );
@@ -511,9 +560,11 @@ receive
 				if ( !pending || p[at] !== pending.channel || p[at + 1] !== CHAT_RECEIPT_KEY ) return true;
 				if ( ok ) {
 					if ( !pending.echoed && (pending.channel !== 2 || whispers) ) {
+						// An own line wears the live display name, the alias
+						// while suited: the name every other member's copy carries.
 						append( {
 							channel: pending.channel,
-							name: pending.channel === 2 ? pending.target : name,
+							name: pending.channel === 2 ? pending.target : displayName || name,
 							gid: pending.channel === 2 ? undefined : localGid,
 							text: pending.text,
 							outgoing: true,
@@ -573,12 +624,28 @@ receive
 						} );
 					}
 				}
+				// Announcements and player speech have independent retention. Keep
+				// the original order in the combined log, including a local restore.
+				if ( p[0] === ANNOUNCEMENT_HISTORY_VERSION && lines !== before ) {
+					lines = [ ...lines ].sort( ( a, b ) => (a.sentAt ?? 0) - (b.sentAt ?? 0) );
+				}
 				return true;
 			}
 			if ( frame.opcode !== CHAT_BROADCAST_OPCODE ) return false;
 			const line = decodeChatBroadcast( p );
 			if ( !line ) return false;
 			const { channel, sender, gid, text, event, links, bodies } = line;
+			const call = line.eventCall, invitation = call?.progress?.invitation;
+			if ( call && invitation && received.get( call.event ) !== invitation ) {
+				received.set( call.event, invitation );
+				send(
+					eventJoinRequest( {
+						event: call.event,
+						option: call.option,
+						observation: { invitation, stage: EVENT_RECEIVED }
+					} )
+				);
+			}
 			if ( channel === CHAT_GLOBAL_CHANNEL && sender === displayName ) {
 				// Native receipts retain the request's channel. The beta server
 				// sends this authoritative echo first (under the display name -
@@ -602,7 +669,7 @@ receive
 				} );
 				return true;
 			}
-			// 752800 filters named incoming channels 1..5 and 11 before any presentation.
+			// 752800 filters blocked names before any presentation (chat-blocks.ts).
 			if (
 				!chatIsBlocked( localBlocks, channel, sender || senderName ) && (channel !== 2 || whispers) &&
 				gid !== localGid && (!sender || sender !== displayName)
@@ -619,6 +686,8 @@ receive
 					text,
 					outgoing: false,
 					...(event ? { event } : {}),
+					...(line.queueInvite ? { queueInvite: true } : {}),
+					...(line.eventCall ? { eventCall: line.eventCall } : {}),
 					...notice,
 					...linkedLine( bodies )
 				} );
@@ -673,6 +742,17 @@ step
 				changed = true;
 			}
 			return changed;
+		},
+		/*
+================
+displayName
+
+The local player's live display name: the job alias while suited, the
+character name otherwise. Party matching names its own listing by it.
+================
+		*/
+		displayName() {
+			return displayName || name;
 		},
 		/*
 ================

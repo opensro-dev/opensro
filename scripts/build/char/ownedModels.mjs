@@ -4,7 +4,8 @@
 ownedModels.mjs - entity models the port draws itself, with no retail BSR
 
 Port-only, not native: these published manifest rows name a resource no
-retail archive holds. The Stormbrood egg (crowEgg.mjs, an npc COS) and the
+retail archive holds. The Stormbrood egg (crowEgg.mjs, an npc COS), the
+Treasure Rush chests (treasureChests.mjs, composed from native parts) and the
 pet gear's ground model (portItemRows.mjs PORT_PET_DROP_MODEL, an itemdrop)
 are GLBs the build writes, and their rows carry whatever particle modifiers
 they have (the collar borrows the armor chest's glow; the egg has none).
@@ -17,6 +18,7 @@ asks here first, so the list of owned models lives in one place.
 ===========================================================================
 */
 import { CROW_EGG_BSR } from "./crowEgg.mjs";
+import { isTreasureChestModel } from "./treasureChestModels.mjs";
 import { PORT_PET_DROP_MODEL } from "../shared/portItemRows.mjs";
 import { isDerivedQuestMarkerModel } from "../effects/questMarkerArt.mjs";
 
@@ -29,7 +31,7 @@ BSR. bsr is the row's resource path (res/...).
 ================
 */
 export function isOwnedModel( domain, bsr ) {
-	return domain === "npc" && bsr === CROW_EGG_BSR ||
+	return domain === "npc" && (bsr === CROW_EGG_BSR || isTreasureChestModel( bsr )) ||
 		domain === "itemdrop" && bsr === `res/${PORT_PET_DROP_MODEL}` ||
 		domain === "skillfx" && isDerivedQuestMarkerModel( bsr );
 }

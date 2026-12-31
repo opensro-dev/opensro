@@ -27,6 +27,16 @@ import (
 )
 
 const EnvAttackPetExpansion = "SRO_ATTACK_PET_EXPANSION"
+const EnvJobPetExpansion = "SRO_JOB_PET_EXPANSION"
+
+// JobPetExpansionEnabled controls suited owners within the parent expansion.
+func JobPetExpansionEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvJobPetExpansion))) {
+	case "on", "1", "true", "yes":
+		return true
+	}
+	return false
+}
 
 // Cooldown kinds (the design's "Trigger / cooldown kind").
 const (
@@ -66,20 +76,19 @@ A skill of this pet by ID; false for another pet's skill.
 ================
 */
 func PetSkill(p *domain.CharacterCOS, id uint8) (SkillDef, bool) {
-	s, ok := Skill(id)
-	if p.Training.TreeVersion >= 2 {
-		ok = false
-		for _, candidate := range D.TreeSkills {
-			if candidate.ID == id {
-				s, ok = candidate, true
-				break
-			}
-		}
+	// Fox trained ranks already use the same slots as Wolf. Accept old skill
+	// IDs from saved queues and clients with existing shortcuts.
+	if strings.HasPrefix(p.Codename, "COS_P_FOX_") && id >= 61 && id <= 75 {
+		id -= 60
 	}
-	if !ok || s.Pet != PetKind(p.Codename) || s.Index() < 0 || s.Index() >= len(p.Training.Levels) {
+	s := legacySkillByID[id]
+	if p.Training.TreeVersion >= 2 {
+		s = treeSkillByID[id]
+	}
+	if s == nil || s.Pet != PetKind(p.Codename) || s.Index() < 0 || s.Index() >= len(p.Training.Levels) {
 		return SkillDef{}, false
 	}
-	return s, true
+	return *s, true
 }
 
 /*
@@ -262,14 +271,14 @@ func Queue(p *domain.CharacterCOS, id uint8, nowMs int64) string {
 	if !ok || !s.Active || !s.Live() || EffectiveLevel(p, s, gearModifiersFor(p)) == 0 {
 		return "Only a learned action can be used."
 	}
-	if p.Training.Queued == id {
+	if queued, found := PetSkill(p, p.Training.Queued); found && queued.ID == s.ID {
 		p.Training.Queued = 0
 		return ""
 	}
 	if !RowReady(&p.Training, s.Row, nowMs) {
 		return s.Name + " is not ready: its row is on cooldown."
 	}
-	p.Training.Queued = id
+	p.Training.Queued = s.ID
 	return ""
 }
 
@@ -313,24 +322,37 @@ The active passive of a passive row; false when the row has none.
 ================
 */
 func SlottedPassive(p *domain.CharacterCOS, row int) (SkillDef, bool) {
-	return slottedPassive(p, row, gearModifiersFor(p))
+	skill, _, ok := slottedPassive(p, row, gearModifiersFor(p))
+	return skill, ok
 }
 
 /*
 ================
 slottedPassive
+
+Read unrelated books by index. Return the effective rank with the selection
+so callers need not recheck the same prerequisites on this gear snapshot.
 ================
 */
-func slottedPassive(p *domain.CharacterCOS, row int, m Modifiers) (SkillDef, bool) {
-	option := p.Training.Slotted[row-ActiveRowCount]
+func slottedPassive(p *domain.CharacterCOS, row int, m Modifiers) (SkillDef, uint8, bool) {
+	option := int(p.Training.Slotted[row-ActiveRowCount])
+	skills := SkillsForPet(p)
 	var selected SkillDef
-	for _, s := range SkillsForPet(p) {
-		if s.Row == row && (p.Training.TreeVersion >= 2 || s.Option == int(option)) &&
-			Level(p, s) > 0 && s.Live() && s.Option > selected.Option && bookPrerequisiteMet(p, s, m) {
-			selected = s
+	var rank uint8
+	for i := range skills {
+		s := &skills[i]
+		if s.Row != row || s.Option <= selected.Option || (p.Training.TreeVersion < 2 && s.Option != option) {
+			continue
+		}
+		level := Level(p, *s)
+		if level > 0 && s.Live() && bookPrerequisiteMet(p, *s, m) {
+			selected, rank = *s, level
 		}
 	}
-	return selected, selected.ID != 0
+	if selected.ID == 0 {
+		return SkillDef{}, 0, false
+	}
+	return selected, bookRank(p, selected, rank, m), true
 }
 
 /*
@@ -343,8 +365,8 @@ level; false when it is not slotted.
 */
 func Passive(p *domain.CharacterCOS, name string, m Modifiers) (SkillDef, uint8, bool) {
 	for row := ActiveRowCount; row < RowCount; row++ {
-		if s, ok := slottedPassive(p, row, m); ok && s.EffectName() == name {
-			return s, EffectiveLevel(p, s, m), true
+		if s, rank, ok := slottedPassive(p, row, m); ok && s.EffectName() == name {
+			return s, rank, true
 		}
 	}
 	return SkillDef{}, 0, false

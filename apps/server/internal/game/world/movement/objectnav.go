@@ -113,6 +113,7 @@ objectNavMesh
 ================
 */
 type objectNavMesh struct {
+	standIndex       *deckIndex
 	cellNeighbors    [][]int   // immutable internal-edge order, shared by every chord walk
 	vertices         []float32 // xyz triplets, object-local native units
 	vertexDirections []byte    // client 43EC80 boundary-normal table indices
@@ -214,6 +215,7 @@ objectResourceIndex
 ================
 */
 type objectResourceIndex struct {
+	guildPortals              map[string]bool
 	meshPublicPathsByObjectID map[int][]string
 }
 
@@ -710,6 +712,7 @@ func (v *WaterValidator) buildObjectResourceIndex(publicPath string) *objectReso
 	if !v.readJSON(publicPath, parsed) {
 		return nil
 	}
+	guildPortals := make(map[string]bool)
 	publicBySource := make(map[string]string, len(parsed.MeshFiles))
 	for _, mesh := range parsed.MeshFiles {
 		meshPath := mesh.Path
@@ -718,9 +721,12 @@ func (v *WaterValidator) buildObjectResourceIndex(publicPath string) *objectReso
 		}
 		if mesh.SourcePath != "" && meshPath != "" {
 			publicBySource[mesh.SourcePath] = meshPath
+			if guildPortalPath(mesh.SourcePath) {
+				guildPortals[meshPath] = true
+			}
 		}
 	}
-	index := &objectResourceIndex{meshPublicPathsByObjectID: make(map[int][]string, len(parsed.Bsr))}
+	index := &objectResourceIndex{guildPortals: guildPortals, meshPublicPathsByObjectID: make(map[int][]string, len(parsed.Bsr))}
 	for _, bsr := range parsed.Bsr {
 		objectID, ok := jsonInt(bsr.ObjectID)
 		if !ok || objectID <= 0 {
@@ -787,7 +793,11 @@ func (v *WaterValidator) buildObjectNavMeshes(publicPath string) []*objectNavMes
 	if !v.readJSON(publicPath, parsed) {
 		return []*objectNavMesh{}
 	}
-	return decodeObjectNavMeshes(parsed.Mesh)
+	meshes := decodeObjectNavMeshes(parsed.Mesh)
+	for _, m := range meshes {
+		m.buildDeckIndex()
+	}
+	return meshes
 }
 
 /*
@@ -902,6 +912,21 @@ func (v *WaterValidator) objectNavSetForOffset(surface *groundSurface, dxRegion,
 
 /*
 ================
+objectNavSetEntry
+
+One cached resolved placement set with its union reach
+(objectnav_reach.go): a chord that misses the reach can skip the whole
+set. Both are cached and read together, in one map lookup - the warm
+path runs up to eighteen times per deck-stand probe (#4587).
+================
+*/
+type objectNavSetEntry struct {
+	set   []resolvedObjectNav
+	reach objectReach
+}
+
+/*
+================
 objectNavSetReach
 
 The cached set and its union reach (objectnav_reach.go), resolved together.
@@ -910,11 +935,10 @@ The cached set and its union reach (objectnav_reach.go), resolved together.
 func (v *WaterValidator) objectNavSetReach(surface *groundSurface, dxRegion, dzRegion int) ([]resolvedObjectNav, objectReach) {
 	key := objectNavSetKey{surface: surface, offset: offsetKey(dxRegion, dzRegion)}
 	v.mu.Lock()
-	set, cached := v.objectNavSets[key]
-	reach := v.objectNavReaches[key]
+	entry, cached := v.objectNavSets[key]
 	v.mu.Unlock()
 	if cached {
-		return set, reach
+		return entry.set, entry.reach
 	}
 
 	v.cacheMisses.Add(1)
@@ -923,11 +947,10 @@ func (v *WaterValidator) objectNavSetReach(surface *groundSurface, dxRegion, dzR
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if set, cached := v.objectNavSets[key]; cached {
-		return set, v.objectNavReaches[key]
+	if entry, cached := v.objectNavSets[key]; cached {
+		return entry.set, entry.reach
 	}
-	v.objectNavSets[key] = built
-	v.objectNavReaches[key] = builtReach
+	v.objectNavSets[key] = objectNavSetEntry{set: built, reach: builtReach}
 	return built, builtReach
 }
 
@@ -953,7 +976,11 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 	for _, placement := range placements {
 		var meshes []*objectNavMesh
 		for _, meshPath := range index.meshPublicPathsByObjectID[placement.assetID] {
-			meshes = append(meshes, v.loadObjectNavMeshes(meshPath)...)
+			rows := v.loadObjectNavMeshes(meshPath)
+			if index.guildPortals[meshPath] {
+				rows = portalExitMeshes(rows)
+			}
+			meshes = append(meshes, rows...)
 		}
 		if len(meshes) > 0 {
 			entry := resolvedObjectNav{placement: placement, meshes: meshes, cosYaw: math.Cos(placement.yaw), sinYaw: math.Sin(placement.yaw)}

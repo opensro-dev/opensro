@@ -83,6 +83,7 @@ const (
 
 	ivy3BossCodename = "MOB_QT_01_IVY"
 	ivy3BloodSource  = "MOB_AM_PUNISHER"
+	ivy3BloodPercent = 5
 
 	// ivy3Definition is INS_QNO_EU_IVY_3 in the shipped gameworld
 	// table: layer limit 100, player limit 8.
@@ -727,7 +728,7 @@ func (rt *Runtime) ivy3BloodGrant(c *enterworld.Character, codename string) []wi
 	}
 	first, firstErr := roll()
 	second, secondErr := roll()
-	if firstErr != nil || secondErr != nil || !nativeQuestDropChance(5, first, second) {
+	if firstErr != nil || secondErr != nil || !nativeQuestDropChance(ivy3BloodPercent, first, second) {
 		return nil
 	}
 	rows, updates, err := rt.PlanInventory(c, nil, []inventory.ItemAmount{{Codename: ivy3BloodCodename, Count: 1}})

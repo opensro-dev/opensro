@@ -66,4 +66,5 @@ var pinnedCharacterInt64Fields = []string{
 	"RavenRefugeReadyAtMs",
 	"SiegeDeathAtMs",
 	"SkillActionRecoveryUntilMs",
+	"WinterHonorStart", // Event start timestamp for the per-character gift counter.
 }

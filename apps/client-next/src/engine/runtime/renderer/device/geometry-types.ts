@@ -13,6 +13,7 @@ refuses a stale handle.
 */
 import type { BufferSlice } from "./buffer-slabs";
 import type { DeviceDraw } from "./device-draw";
+import type { GeometryFold } from "./geometry-folds";
 import type { GeometryPipelineState } from "./pipelines";
 import type { GeometryDraw, ImageDraw } from "../internal/gpu-contract";
 
@@ -100,6 +101,8 @@ export type DrawMeta = {
 	rowStates?: Binding;
 	// A weather draw's region of the drop pool (binding 17).
 	weather?: GPUBufferBinding;
+	// The folded shader the scene pass draws it with (geometry-folds.ts).
+	fold?: GeometryFold;
 	stores: DrawStores;
 	image?: ImageDraw;
 	environmentImage?: ImageDraw;
@@ -120,6 +123,8 @@ export type DrawMeta = {
 	// (particles.ts ParticleBinding). CPU writes keep going to
 	// instances and bones. Stable objects: binding caches compare them.
 	drawn: { instances: Binding; bones: GPUBufferBinding; };
+	// The stream keeps this callback for every arena relocation.
+	bindParticles?: ( binding: DrawMeta["drawn"] ) => void;
 	// A GPU-culled character draw's compact tables (instance-cull.ts): the
 	// main pass binds these in place of drawn.instances and rowStates;
 	// shadows, picking and every writer keep the source tables.

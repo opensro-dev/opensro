@@ -128,6 +128,19 @@ func TestDecodePartyBanishRequest(t *testing.T) {
 	}
 }
 
+func TestDecodePartyAppointRequest(t *testing.T) {
+	got, err := DecodePartyAppointRequest(u32le(100005))
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got != 100005 {
+		t.Fatalf("decoded %d, want 100005", got)
+	}
+	if _, err := DecodePartyAppointRequest([]byte{1, 2, 3}); err == nil {
+		t.Fatal("short body decoded, want error")
+	}
+}
+
 func TestEncodeInvitationPrompt3393(t *testing.T) {
 	got := EncodeInvitationPrompt3393(InvitationTypeParty, 100001)
 	want := concat([]byte{0x02}, u32le(100001), []byte{0})

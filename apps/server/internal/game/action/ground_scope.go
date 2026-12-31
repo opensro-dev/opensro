@@ -35,6 +35,21 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
+// The ground-scope hook's steps (tick zones step:ground-scope/<name>). The
+// hook spiked alone to 165 and 252 ms in single live ticks (#4587, the
+// 2026-12-13 spike journal) against a 1.6 ms/tick mean; with the pass split
+// into its waits and its work, the next spike names its step.
+const (
+	// Waiting for the division's publication gate.
+	groundScopeGateStep = "groundScopeGate"
+	// Rebuilding the division's drop cache after a registry revision.
+	groundScopeSnapshotStep = "groundScopeSnapshot"
+	// Settling and publishing each viewer's scope.
+	groundScopeSessionsStep = "groundScopeSessions"
+	// Dropping the marks of sessions that left.
+	groundScopePruneStep = "groundScopePrune"
+)
+
 /*
 ================
 placedDrop
@@ -83,11 +98,45 @@ One division's drops as of one registry revision, by population and
 message block. It is immutable once published and shared by every
 viewer of the division; a new revision is a new value, so its identity
 pins the drop set (groundScopeMark relies on that).
+
+A view derived from the one before also names what set them apart: the
+revision it came from and the places whose rows it changed. A viewer
+settled on that revision, with none of those places in range, is settled
+on this view too (unchangedFor).
 ================
 */
 type groundDivisionDrops struct {
 	revision uint64
 	buckets  map[grounditem.Population]map[worldgeom.InterestBlock][]placedDrop
+	derived  bool
+	from     uint64
+	changed  map[dropPlace]bool
+}
+
+/*
+================
+groundDivisionDrops.unchangedFor
+
+Whether this view shows a viewer in block exactly the drops settled did:
+it is settled, or was derived from it without a change in the viewer's
+range. Any drop landing or picked up anywhere is a new view, so without
+this every viewer of the shard rescanned its nine blocks for each one
+(#4587).
+================
+*/
+func (d *groundDivisionDrops) unchangedFor(settled *groundDivisionDrops, population grounditem.Population, block worldgeom.InterestBlock) bool {
+	if d == settled {
+		return true
+	}
+	if d == nil || settled == nil || !d.derived || d.from != settled.revision {
+		return false
+	}
+	for place := range d.changed {
+		if place.population == population && block.Adjacent(place.block) {
+			return false
+		}
+	}
+	return true
 }
 
 // dropPlace is where a cached drop lies: its population and block.
@@ -236,7 +285,10 @@ func (state *groundDivisionState) apply(delta grounditem.DivisionDelta) {
 		build.insert(place, item)
 		state.index[item.Gid] = place
 	}
-	state.view = &groundDivisionDrops{revision: delta.Revision, buckets: build.buckets}
+	state.view = &groundDivisionDrops{
+		revision: delta.Revision, buckets: build.buckets,
+		derived: true, from: state.view.revision, changed: build.rows,
+	}
 }
 
 /*
@@ -539,10 +591,12 @@ Each change is admitted under the queue lock against the scene's current
 scope, not the caller's snapshot: a drop another producer introduced first
 is not spawned twice, and one it already removed is not despawned twice.
 The caller holds the division's publication gate, so no pickup or drop
-commits between the registry read and these sends.
+commits between the registry read and these sends. Each drop is shown as
+viewer sees it (grounditem.Item.PresentedTo: a rank's beneficiary meets
+its reserved drop without an owner).
 ================
 */
-func (rt *Runtime) publishGroundScope(s *transport.Session, revision uint64, spawn []grounditem.Item, despawn []uint32) {
+func (rt *Runtime) publishGroundScope(s *transport.Session, revision uint64, viewer uint32, spawn []grounditem.Item, despawn []uint32) {
 	for _, gid := range despawn {
 		frames := []wire.Frame{{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode(),
 			Scope: []domain.ObjectScopeChange{{GID: gid}}}}
@@ -562,7 +616,7 @@ func (rt *Runtime) publishGroundScope(s *transport.Session, revision uint64, spa
 		}
 	}
 	for _, item := range spawn {
-		if err := s.SendUnobservedBatch(revision, item.Gid, transportFrames([]wire.Frame{groundEntryFrame(item)})); err != nil {
+		if err := s.SendUnobservedBatch(revision, item.Gid, transportFrames([]wire.Frame{groundEntryFrame(item.PresentedTo(viewer))})); err != nil {
 			log.Debugf("action: ground spawn for session %d failed: %v", s.ID, err)
 			return
 		}
@@ -585,12 +639,13 @@ func (rt *Runtime) GroundObjectRows(division string, c *enterworld.Character, en
 		RegionID: uint16(entry.StartProfile.RegionID), X: entry.StartProfile.X, Z: entry.StartProfile.Z,
 	})
 	var items []grounditem.Item
+	self := enterworld.ObjectIDForCharacter(c)
 	for _, drop := range placeDrops(rt.CharacterGroundItems(division, c)) {
 		if viewer.Adjacent(drop.block) {
-			items = append(items, *drop.item)
+			items = append(items, drop.item.PresentedTo(self))
 		}
 	}
-	return enterworld.GroundObjectListRows(items)
+	return entry.GroundRows(items)
 }
 
 /*
@@ -640,6 +695,8 @@ func (rt *Runtime) AdvanceGroundScope(nowMs int64, sessions []simulation.Session
 	for _, division := range divisions {
 		rt.advanceDivisionGroundScope(division, sessions, nowMs, scene)
 	}
+	prune := rt.Steps.Begin(groundScopePruneStep)
+	defer prune.End()
 	rt.groundScopePrune(sessions)
 }
 
@@ -654,11 +711,20 @@ and those with no published set yet, are passed over.
 func (rt *Runtime) advanceDivisionGroundScope(division string, sessions []simulation.SessionView, nowMs int64,
 	scene func(sessionID string) (*transport.Session, uint64, bool),
 ) {
-	unlock := rt.LockPublication(division, "groundScope")
+	gate := rt.Steps.Begin(groundScopeGateStep)
+	unlock := rt.TryPeriodicPublication(division, "groundScope")
+	gate.End()
+	if unlock == nil {
+		return
+	}
 	defer unlock()
+	snapshot := rt.Steps.Begin(groundScopeSnapshotStep)
 	drops := rt.groundDivisionSnapshot(division)
+	snapshot.End()
 	scratch := groundScopeScratchPool.Get().(*groundScopeScratch)
 	defer groundScopeScratchPool.Put(scratch)
+	settle := rt.Steps.Begin(groundScopeSessionsStep)
+	defer settle.End()
 	for i := range sessions {
 		session := &sessions[i]
 		if session.DivisionID != division || session.PublishedObjects == nil {
@@ -689,7 +755,7 @@ func (rt *Runtime) advanceDivisionGroundScope(division string, sessions []simula
 		if !live {
 			continue
 		}
-		rt.publishGroundScope(s, revision, spawn, despawn)
+		rt.publishGroundScope(s, revision, enterworld.ObjectIDForCharacter(&enterworld.Character{ID: session.CharacterID}), spawn, despawn)
 	}
 }
 
@@ -699,7 +765,8 @@ groundScopeMark
 
 One viewer's settled ground scope (#3101): the division's cached
 drops entry it was computed from - the entry is rebuilt on every
-registry revision, so its identity pins the drop set - the viewer's
+registry revision, so its identity pins the drop set, and it moves on
+to the next entry when that one changed nothing in range - the viewer's
 division, identity, population and block, and the ground-item GIDs in
 its published set when the pass settled. SessionView.PublishedObjects
 is immutable per scene publication (simulation/tick.go), so matching
@@ -761,7 +828,8 @@ func extractPublishedGroundGIDs(dst []uint32, published []uint32) []uint32 {
 ================
 groundScopeSettled
 
-Whether the viewer's last settled pass ran on exactly these inputs.
+Whether the viewer's last settled pass ran on exactly these inputs, or
+on ones that show it the same drops.
 ================
 */
 func (rt *Runtime) groundScopeSettled(session simulation.SessionView, division string, population grounditem.Population,
@@ -772,10 +840,15 @@ func (rt *Runtime) groundScopeSettled(session simulation.SessionView, division s
 	defer rt.groundScopeMu.Unlock()
 	mark, ok := rt.groundScopeMarks[session.SessionID]
 	if !ok || mark.division != division || mark.characterID != session.CharacterID ||
-		mark.population != population || mark.drops != drops || mark.block != block {
+		mark.population != population || mark.block != block || !drops.unchangedFor(mark.drops, population, block) {
 		return false
 	}
+	moved := mark.drops != drops
+	mark.drops = drops
 	if mark.publishedPtr == ptr && mark.publishedLen == n {
+		if moved {
+			rt.groundScopeMarks[session.SessionID] = mark
+		}
 		return true
 	}
 	*scratch = extractPublishedGroundGIDs(*scratch, session.PublishedObjects)

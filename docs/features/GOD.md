@@ -147,6 +147,7 @@ The entry slice's rules are:
 | Pillar landing | Native: the 300-unit banded ring around the killer; a blocked walk drops the rarity-0 pillar |
 | Pillar summon timing | Native: the only skill is a death skill, cast once in the dead state; nothing while alive |
 | Hole location rule | Native: anywhere in the normal world outside an instance world; no party check on use |
+| Gate place | Port choice: 20 to 100 from the user on each axis, where a straight walk arrives; the user's own spot when eight tries find none |
 | Gate access | Native: only the character who used the Hole, no party; other clients never show it |
 | Gate lifetime | Until its destination layer closes |
 | Layer lifetime | Authored two-hour deadline and ten-minute empty-remain interval |
@@ -228,6 +229,14 @@ catalogue is byte-identical.
 With the interior published, the entry chain no longer refuses Flame Mountain's Dimension Holes: a Hole that
 opens world 69-76 raises its gate like Togui's and its user arrives at the Flame start position in `0x8012`
 (`_RefInstance_World_Start_Pos`, entry finding claim 7.2).
+
+## Timed boss attacks
+
+The Flame Cow King's fire storm (`MSKILL_GOD_FLAME_COWKING_*_ATTACK04`) and the Togui Elder's
+`ATTACK03` take a share of the target's maximum hit points on top of their damage. `Tab_RefAISkill` puts
+both on a 60-second timer, and the reference server never draws such a skill in its weighted choice. The
+server does the same for the bosses in the temple and for their copies in the Survival Arena
+(`world/monster/ai_timed_skills.go`). Their summons and self effects are #7006.
 
 ## Drops (#4892)
 

@@ -10,14 +10,22 @@ edge, one per worn item that is wearing out or broken. Its refresh
 answers and on every durability update 77C300) hides all eight icons,
 then walks worn slots 0..7 in order and fills the icons from the top:
 an item with no maximum durability or above the warning floor is
-skipped, durability 0 shows icon_item_broken and 1..6 icon_item_warning.
-Each icon's tooltip is the item's name and "PARAM_DUR : <durability>".
+skipped. Each icon is the worn item's own icon (item data +0x154, set
+as the primary texture at 6F346C, as CIFSlot_SetBoundItem 56D32F shows
+an item) with an animated sprite over it: icon_item_broken, one frame,
+at durability 0, else icon_item_warning, 17 frames (6F3412/6F3429).
+6F348A stores the durability as the icon's blink flag, so a worn item
+blinks through the warning atlas on the shared 80 ms clock
+(CIFDurabilityErr 811B80) and a broken one holds its frame. Each icon's
+tooltip is the item's name and "PARAM_DUR : <durability>".
 
 Auto Hunt walks back to town when worn gear breaks (#6126); without
 these icons the return looked random to the player.
 
 ===========================================================================
 */
+
+import { equipmentWarningUv } from "./item-equipment-overlay";
 
 // 6F32D0: worn slots 0..7, one icon control each.
 export const DURABILITY_WARNING_SLOTS = 8;
@@ -30,6 +38,8 @@ const WINDOW_TOP = 0xe0;
 const TYPE_BIT_SKIP_TEST = 0x2;
 const TYPE_FAMILY_MASK = 0x1c, TYPE_FAMILY_SKIPPED = 0xc;
 const TYPE_KIND_MASK = 0x60, TYPE_KIND_SKIPPED = 0x60;
+// The broken sprite's single frame: the whole texture.
+const FULL_UV = [ 0, 0, 1, 1 ] as const;
 export const DURABILITY_BROKEN_ICON = "Media/icon/icon_item_broken.ddj";
 export const DURABILITY_WARNING_ICON = "Media/icon/icon_item_warning.ddj";
 
@@ -43,6 +53,7 @@ export interface DurabilityWarningItem {
 	readonly typeFlags: number;
 	readonly durability?: number;
 	readonly name?: string;
+	readonly icon?: string;
 	readonly tooltip?: { readonly fields?: { readonly maxDurability?: number; }; };
 }
 
@@ -56,6 +67,8 @@ export interface DurabilityWarning {
 	readonly broken: boolean;
 	readonly durability: number;
 	readonly name: string;
+	// The worn item's own icon, drawn under the sprite.
+	readonly icon?: string;
 }
 
 /*
@@ -87,9 +100,25 @@ export function durabilityWarnings( items: readonly DurabilityWarningItem[] ): D
 		if ( (item.tooltip?.fields?.maxDurability ?? 0) <= 0 ) continue;
 		const durability = item.durability ?? 0;
 		if ( durability > DURABILITY_WARNING_FLOOR ) continue;
-		warnings.push( { slot, broken: durability === 0, durability, name: item.name ?? "" } );
+		warnings.push( { slot, broken: durability === 0, durability, name: item.name ?? "", icon: item.icon } );
 	}
 	return warnings;
+}
+
+/*
+================
+durabilityWarningOverlayUv
+
+The sprite's frame over the item's icon: the broken sprite's one frame
+whole, the warning atlas's frame for the shared blink phase (the
+inventory slots' overlay, item-equipment-overlay.ts).
+================
+*/
+export function durabilityWarningOverlayUv(
+	warning: DurabilityWarning,
+	phase: number
+): readonly [number, number, number, number] {
+	return warning.broken ? FULL_UV : equipmentWarningUv( phase );
 }
 
 /*

@@ -10,9 +10,13 @@ Packet, service-lock and quest authority stay in gameplay.
 
 ===========================================================================
 */
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import type { NpcConversation } from "@/engine/foundation/gameplay/npc-dialogue";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { UiEvent, UiRect } from "@/engine/contracts/ui";
+
+// The talk's scroll bar: its arrows and its thumb.
+const SCROLL = verticalScrollIds( "npc-scroll" );
 
 /*
 ================
@@ -134,11 +138,11 @@ export function createNpcPanel() {
 				top = 0;
 				return true;
 			}
-			if ( event.kind === "activate" && (event.id === "npc-scroll-up" || event.id === "npc-scroll-down") ) {
-				top = clamp( Math.round( top ) + (event.id === "npc-scroll-up" ? -1 : 1) );
+			if ( event.kind === "activate" && (event.id === SCROLL.up || event.id === SCROLL.down) ) {
+				top = clamp( Math.round( top ) + (event.id === SCROLL.up ? -1 : 1) );
 				return true;
 			}
-			if ( event.kind === "drag" && event.id === "npc-scroll-thumb" ) {
+			if ( event.kind === "drag" && event.id === SCROLL.thumb ) {
 				if ( travel > 0 ) top = clamp( top + event.dy * range / travel );
 				return true;
 			}

@@ -44,7 +44,7 @@ func (rt *Runtime) resolveItemOffensiveSkill(c *enterworld.Character, id uint32,
 	if !itemSkill && !enterworld.SkillLearned(c, id) && (!known || !enterworld.SkillUsable(c, skill)) {
 		return enterworld.SkillRow{}, combat.Loadout{}, "offensive-skill-unavailable"
 	}
-	sequence, immediate := enterworld.OffensiveSequence(rt.deps.SkillData(), id)
+	first, immediate := enterworld.OffensiveRoot(rt.deps.SkillData(), id)
 	if known && !offensiveShapeAdmitted(skill, immediate) && !skill.QueuedActivity() {
 		// A passive (activity 0) or other non-queued row with no owner of
 		// its own: the reference server consumes the command with no frame.
@@ -55,7 +55,7 @@ func (rt *Runtime) resolveItemOffensiveSkill(c *enterworld.Character, id uint32,
 		return enterworld.SkillRow{}, combat.Loadout{}, "offensive-shape-unsupported"
 	}
 	if immediate {
-		skill = sequence[0]
+		skill = first
 	}
 	_, loadout, err := combat.PlayerStats(c, rt.statCatalogs())
 	if err != nil || !skillWeaponAdmitted(loadout, skill) {

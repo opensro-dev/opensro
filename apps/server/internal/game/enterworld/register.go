@@ -562,12 +562,41 @@ func SessionCharacter(source CharacterSource, s *transport.Session) (*Character,
 	if !ok || source == nil {
 		return nil, "", false
 	}
-	for _, candidate := range source.CharactersForDivision(divisionID) {
-		if candidate != nil && candidate.Name == characterName {
-			return candidate, divisionID, true
+	c := boundCharacter(source, divisionID, characterName)
+	if c == nil {
+		return nil, "", false
+	}
+	return c, divisionID, true
+}
+
+/*
+================
+boundCharacter
+
+Use the exact binding index for tick hooks. Social lookups fold case and
+cannot substitute for this check. Detached sources retain the roster walk.
+================
+*/
+func boundCharacter(source CharacterSource, divisionID, characterName string) *Character {
+	if deps, ok := source.(*Deps); ok && deps != nil {
+		source = deps.Characters
+	}
+	if source == nil {
+		return nil
+	}
+	if lookup, ok := source.(interface {
+		CharacterByExactName(string, string) *Character
+	}); ok {
+		if c := lookup.CharacterByExactName(divisionID, characterName); c != nil && c.Name == characterName {
+			return c
 		}
 	}
-	return nil, "", false
+	for _, candidate := range source.CharactersForDivision(divisionID) {
+		if candidate != nil && candidate.Name == characterName {
+			return candidate
+		}
+	}
+	return nil
 }
 
 // HandleGameReady ports buildGameReadyRuntimePush's packet half: the 0x31AD
@@ -594,9 +623,9 @@ func HandleGameReady(character *Character, stats wire.BaseStats) []Packet {
 	// The local player's own worn title (later-native, #3502): the same
 	// peer title frame, addressed to the local gid, so the own name line
 	// prints through the title format like every peer's.
-	if character.TitleID != 0 {
+	if worn := title.VisibleID(character.ID, character.TitleID); worn != 0 {
 		gid := ObjectIDForCharacter(character)
-		frames = append(frames, NewPacket(title.OpPeerTitle, title.EncodePeerTitle(gid, character.TitleID)))
+		frames = append(frames, NewPacket(title.OpPeerTitle, title.EncodePeerTitle(gid, worn)))
 	}
 	// Current HP rides the entered corpus, but native life state does not.
 	// Game-ready runs after 0x31DB committed the local CICPlayer, so replay a
@@ -699,6 +728,13 @@ func RegisterGameReady(hub *transport.Hub, deps *Deps) {
 		}
 		if deps.SceneWeatherFrames != nil {
 			for _, frame := range deps.SceneWeatherFrames(divisionID, snapshot) {
+				if err := s.Send(frame.Opcode, frame.Payload); err != nil {
+					return
+				}
+			}
+		}
+		if reentry && deps.SceneReentryFrames != nil {
+			for _, frame := range deps.SceneReentryFrames(divisionID, snapshot) {
 				if err := s.Send(frame.Opcode, frame.Payload); err != nil {
 					return
 				}

@@ -79,7 +79,9 @@ export function createSimulation( send: ( message: WorkerMessage, transfer: Tran
 		================
 		*/
 		receive( message: HostMessage ) {
+			// A worker that failed first has nothing left to send.
 			if ( stopped ) {
+				if ( message.kind === "stop" ) send( { kind: "stopped" }, [] );
 				return;
 			}
 			if ( message.kind === "start" ) {
@@ -123,9 +125,11 @@ export function createSimulation( send: ( message: WorkerMessage, transfer: Tran
 					fail( error );
 				}
 			} else {
+				// stop: the reports filed before the end are sent first; the
+				// host terminates the worker on stopped (host.ts).
 				stopped = true;
 				clock.dispose();
-				session.dispose();
+				void session.stop().then( () => send( { kind: "stopped" }, [] ) );
 			}
 		}
 	};

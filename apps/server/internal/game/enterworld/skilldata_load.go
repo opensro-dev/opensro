@@ -38,18 +38,23 @@ func (t *TextdataSkills) load() {
 	if t.tomb {
 		t.sharedKey += "+qinshi_tomb"
 	}
+	if t.socketStones {
+		t.sharedKey += socketStoneKey
+	}
 	// The rank index is a pure function of the rows, so it is built once
 	// with the parse and shared read-only: decoding every resident row per
 	// loader cost each test binary tens of seconds.
 	parsed := sharedSkillParses.Get(t.sharedKey, func() *TextdataSkills {
-		p := &TextdataSkills{dir: t.dir, tomb: t.tomb}
+		p := &TextdataSkills{dir: t.dir, tomb: t.tomb, socketStones: t.socketStones}
 		p.parse(shards)
 		p.indexLearnedRanks()
 		return p
 	})
 	t.shared = parsed
-	t.rows, t.plans, t.byCodename, t.loadErr = parsed.rows, parsed.plans, parsed.byCodename, parsed.loadErr
+	t.rows, t.plans, t.loadErr = parsed.rows, parsed.plans, parsed.loadErr
 	t.byRank = parsed.byRank
+	t.fellowPrograms = parsed.fellowPrograms
+	t.tombSummons = parsed.tombSummons
 }
 
 /*

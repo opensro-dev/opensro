@@ -197,6 +197,20 @@ func (r *Registry) Generation() uint64 {
 
 /*
 ================
+EmptyGeneration
+
+Observe emptiness and its generation under the same lock. A creation
+after this read invalidates the scope snapshot in AdvanceSkillObjects.
+================
+*/
+func (r *Registry) EmptyGeneration() (uint64, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.generation, len(r.objects) == 0
+}
+
+/*
+================
 Snapshot
 
 Stable identity order gives deterministic scan and publication ordering.

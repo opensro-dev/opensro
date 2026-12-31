@@ -70,7 +70,7 @@ import { createInput } from "./input/input";
 import { createPlatform } from "./platform/platform";
 import { chatHistoryScope } from "@/engine/foundation/gameplay/chat-history";
 import { createBuildInfo } from "./build-info/build-info";
-import { createBugReport, diagnosticActors } from "./bug-report/bug-report";
+import { createBugReport, diagnosticActors, diagnosticMovers } from "./bug-report/bug-report";
 import { UNCAUGHT_ERROR_CODE } from "@/engine/contracts/network";
 import { frameProbe } from "./frame-probes";
 import { createFrameWork } from "./frame-work";
@@ -172,7 +172,9 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		// (runtime-incidents.ts).
 		if ( INCIDENT_SOURCES.has( source ) ) incidents.runtime( source, error, message );
 	} );
-	const presentation = own( createPresentation() );
+	// The worker port already cloned each entity for us. Presentation
+	// is its first reader and can adopt and freeze that copy directly.
+	const presentation = own( createPresentation( true, "recent" ) );
 	const assets = own( createAssets() );
 	const audio = own( createAudio( assets, origin, random, Math.trunc( performance.now() ) >>> 0 ) );
 	const input = createInput( event => keys.input( event ) );
@@ -243,6 +245,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	const frontendReadiness: FrontendReadiness = {
 		dock: () => characters.dockReady(),
 		creation: () => characters.previewReady(),
+		creationProgress: () => characters.previewProgress(),
 		art: ( phase, generation ) => ui.frontendArtReady( phase, generation )
 	};
 	const sessions = createSessionCommands( {
@@ -268,15 +271,16 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		rendererExperimental: value => renderer.experimentalVideo( value ),
 		hdTextures: enabled => assets.hdTextures( enabled ),
 		zoomRail: capped => input.zoomRail( capped ),
-		dungeonFootsteps: enabled => world.dungeonFootsteps( enabled ),
 		wholeGameInstall: enabled => assets.wholeGameInstall( enabled ),
 		replayRecorder: enabled => replay.enable( enabled ),
 		otherPlayerEffects: value => characters.otherPlayerEffects( value ),
+		enragedAura: enabled => characters.enragedAura( enabled ),
 		audioOptions: value => audio.options( value ),
 		gameOptions: value => characters.options( value ),
 		session: command => simulation.session( command ),
 		retryWorld: () => retryWorld(),
 		flowerArmed: () => placementArmed(),
+		spectatorFlies: code => keys.spectatorFlies( code ),
 		uiClick: () => audio.uiClick(),
 		reveal: () => frontend.reveal(),
 		create: () => frontend.create(),
@@ -289,7 +293,9 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		select: name => frontend.select( name ),
 		forward: event => {
 			ui.event( event );
-			uiCadence.reset();
+			// Deliver every delta. Repaint continuous drags on the UI clock,
+			// keeping presses, releases and cancellation immediate.
+			if ( event.kind !== "drag" ) uiCadence.reset();
 		}
 	} );
 	// Hosted deployments route /api to Agent. A build-time override supports a
@@ -322,7 +328,9 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 				failed: () => simulation.error() !== null
 			},
 			gpu: () => renderer.adapterFacts(),
+			visualActors: () => renderer.characterActors(),
 			gpuAllocations: () => renderer.gpuAllocations(),
+			nativeHistory: () => presentation.nativeHistory(),
 			renderer: () => renderer.startState(),
 			network: () => simulation.netJournal(),
 			assets: () => assets.snapshot?.(),
@@ -350,7 +358,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 					gameplay,
 					target: gameplay?.target ? presentation.read( gameplay.target ) : undefined,
 					entities: presentation.entities().length,
-					actors: () => diagnosticActors( presentation.entities(), gameplay?.pose )
+					actors: () => diagnosticActors( presentation.entities(), gameplay?.pose ),
+					movers: () => diagnosticMovers( presentation.entities(), gameplay?.pose )
 				};
 			}
 		} )
@@ -410,10 +419,20 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 				pickCrestImage: (): Promise<Uint8Array | null> => platform.pickCrestImage(),
 				playSoundByName: name => audio.playByName( name ),
 				saveExperimental: value => platform.saveExperimentalOptions( value ),
+				quickbar: {
+					loadClickBar: (): unknown => platform.quickbar.loadClickBar(),
+					saveClickBar: ( options, scope, rows ) => platform.quickbar.saveClickBar( options, scope, rows ),
+					loadQuickbarKeys: (): unknown => platform.quickbar.loadQuickbarKeys(),
+					saveQuickbarKeys: record => platform.quickbar.saveQuickbarKeys( record ),
+					claimQuickbarKeys: ( keys, capture ) => platform.quickbar.claimQuickbarKeys( keys, capture )
+				},
 				saveWindowPositions: value => platform.saveWindowPositions( value ),
 				uniqueNotifyBook: (): Readonly<Record<string, UniqueNotifySettings>> => platform.uniqueNotifyBook(),
 				saveUniqueNotify: ( character: string, value: UniqueNotifySettings ): void =>
-					platform.saveUniqueNotify( character, value )
+					platform.saveUniqueNotify( character, value ),
+				serverMissionGaugeBook: (): Readonly<Record<string, true>> => platform.serverMissionGaugeBook(),
+				saveServerMissionGauge: ( character: string, hidden: boolean ): void =>
+					platform.saveServerMissionGauge( character, hidden )
 			}
 		} )
 	);
@@ -489,7 +508,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			random,
 			soundSurface: world.soundSurface,
 			health: presentation,
-			soundEnabled: audio.effectsEnabled
+			soundEnabled: audio.effectsEnabled,
+			motion: reports => simulation.session( { kind: "cast-motion", reports } )
 		} )
 	);
 	// Platform installation publishes saved preferences synchronously. Install
@@ -506,7 +526,9 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			worldClick,
 			point => hover.pointer( point ),
 			placementArmed,
-			worldPlayerMenu
+			worldPlayerMenu,
+			assets.setPageHidden,
+			frontend.skipIntro
 		)
 	);
 	platform.setMovementDump( bugReport.dumpMovement );
@@ -535,6 +557,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		saveChat: ( scope, lines ) => platform.saveChatHistory( scope, lines )
 	} );
 	const selection = createSelection( {
+		displayed: gid => characters.displayedPose( gid ),
 		gameplay: () => presentation.gameplay(),
 		read: gid => presentation.read( gid ),
 		roomHides: ( room, block ) => renderer.dungeonBlockHides?.( room, block ) === true,
@@ -603,9 +626,13 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	/*
 	================
 	worldClick
+
+	A ranked duel's spectator (runtime-keys.ts spectating) stands hidden at
+	the fight: a press inspects a fighter without walking or attacking.
 	================
 	*/
 	function worldClick( x: number, y: number, click?: WorldClickInput ) {
+		if ( keys.spectating() ) return worldInput.inspectFighter( x, y );
 		worldInput.click( x, y, click );
 	}
 
@@ -615,7 +642,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	================
 	*/
 	function worldPlayerMenu( x: number, y: number, uiX: number, uiY: number ) {
-		worldInput.playerMenu( x, y, uiX, uiY );
+		if ( !keys.spectating() ) worldInput.playerMenu( x, y, uiX, uiY );
 	}
 
 	/*
@@ -739,6 +766,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	}
 
 	const frameLoop = startFrameLoop( {
+		restart: bugReport.restart,
 		lifetime,
 		dispose,
 		state,

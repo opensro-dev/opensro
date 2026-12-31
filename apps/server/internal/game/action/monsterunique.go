@@ -386,10 +386,12 @@ func uniqueSunChance(codename string) (uint32, bool) {
 	if chance, ok := uniqueSunChances[codename]; ok {
 		return chance, true
 	}
-	if base, ok := monster.StrIntBaseCodename(codename); ok {
-		return uniqueSunChances[base], true
+	base, copied := monster.StrIntBaseCodename(codename)
+	if !copied {
+		return 0, false
 	}
-	return 0, false
+	chance, ok := uniqueSunChances[base]
+	return chance, ok
 }
 
 /*
@@ -397,13 +399,17 @@ func uniqueSunChance(codename string) (uint32, bool) {
 rollUniqueSun
 
 Whether this unique kill leaves its guaranteed Seal of Sun. The draw happens
-only for a unique the table names with a positive chance, so a unique outside
-it consumes no roll. false, false is a failed draw; the caller keeps the
+only for a unique the table names with a positive chance, or, with
+SRO_UNIQUE_HIGH_LEVEL_SUN on, a level 93+ unique it leaves out
+(uniqueHighLevelSun); any other unique consumes no roll. false, false is a failed draw; the caller keeps the
 drops it already has.
 ================
 */
-func (rt *Runtime) rollUniqueSun(codename string) (bool, bool) {
+func (rt *Runtime) rollUniqueSun(codename string, level uint8) (bool, bool) {
 	chance, ok := uniqueSunChance(codename)
+	if !ok && rt.UniqueRules.HighLevelSun {
+		chance, ok = uniqueHighLevelSun(codename, level)
+	}
 	if tuned := rt.UniqueRules.SealChances; tuned.Named {
 		chance, ok = tuned.Sun*uniquePercentUnits, true
 	}
@@ -549,7 +555,7 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 	level := rt.uniqueDropTableLevel(ctx.mob)
 	var drops []grounditem.Item
 	for _, reward := range uniqueSealRewards {
-		won, ok := rt.drawUniqueSeal(reward.tier, reward.oneIn, ctx.mob.Ref.Codename)
+		won, ok := rt.drawUniqueSeal(reward.tier, reward.oneIn, ctx.mob.Ref.RewardCodename())
 		if !ok {
 			return drops
 		}
@@ -560,7 +566,7 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 			drops = append(drops, item)
 		}
 	}
-	sun, ok := rt.rollUniqueSun(ctx.mob.Ref.Codename)
+	sun, ok := rt.rollUniqueSun(ctx.mob.Ref.RewardCodename(), ctx.mob.Ref.Level)
 	if !ok {
 		return drops
 	}

@@ -70,7 +70,7 @@ func TopMasteries(masteries []CharacterMastery) (primary, secondary uint32) {
 // SkillLearned reports whether the exact skill is learned, or is lent by
 // the worn, awake Devil's Spirit (SpiritEffect; port-only, SRO_NASRUN),
 // which the reference server's item-plus abilities hand their wearer
-// without a learn.
+// without a learn, or by a worn item's socket stone (item_sockets.go).
 func SkillLearned(character *Character, skillID uint32) bool {
 	if character == nil {
 		return false
@@ -87,7 +87,7 @@ func SkillLearned(character *Character, skillID uint32) bool {
 			}
 		}
 	}
-	return false
+	return SocketSkillLent(character, skillID)
 }
 
 // MasteryLevel returns a mastery level and whether the mastery exists.

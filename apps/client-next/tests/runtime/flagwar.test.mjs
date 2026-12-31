@@ -21,7 +21,7 @@ import { root } from "../../tools/project.mjs";
 async function load( file ) {
 	return import( sourceFileUrl( path.join( root, "src/engine", file + ".ts" ) ).href );
 }
-const { decodeFlagWarEvent, flagWarNotice, FLAG_WAR_LEVEL_MIN, FLAG_WAR_MATCH_MS } = await load(
+const { flagWarDoor, decodeFlagWarEvent, flagWarNotice, FLAG_WAR_LEVEL_MIN, FLAG_WAR_MATCH_MS } = await load(
 	"foundation/gameplay/flagwar"
 );
 const { createTargeting } = await load(
@@ -68,8 +68,12 @@ test("subtype frames decode their payloads and refuse trailing bytes", () => {
 	assert.deepEqual( decodeFlagWarEvent( new Uint8Array( [ 0xff, 0x06 ] ) ), { type: "gameCancel" } );
 	assert.deepEqual( decodeFlagWarEvent( named( 0xff, 0x09, "Ragnar" ) ), { type: "pickupOurs", name: "Ragnar" } );
 	assert.deepEqual( decodeFlagWarEvent( new Uint8Array( [ 0xff, 0x0a ] ) ), { type: "pickupTheirs" } );
-	const key = new Uint8Array( [ 0xff, 0x0b, 7, 0, 0, 0, 1, 3, 0, 65, 66, 67 ] );
-	assert.deepEqual( decodeFlagWarEvent( key ), { type: "masterKey", gid: 7, team: 1, name: "ABC" } );
+	const key = new Uint8Array( [ 0xff, 0x0b, 232, 0, 0, 0, 1, 3, 0, 65, 66, 67 ] );
+	assert.deepEqual( decodeFlagWarEvent( key ), { type: "masterKey", zoneId: 232, team: 1, name: "ABC" } );
+	const wait = decodeFlagWarEvent( Uint8Array.of( 255, 13 ) );
+	assert.equal( wait?.type, "campWait" );
+	assert.equal( wait && flagWarNotice( wait, false, 1 )?.notificationBanner, true );
+	assert.throws( () => decodeFlagWarEvent( Uint8Array.of( 255, 13, 0 ) ) );
 	const elapsed = new Uint8Array( 6 );
 	elapsed[0] = 0xff;
 	elapsed[1] = 0x0e;
@@ -112,7 +116,7 @@ test("notices name the native texts; timer and carrier events stay silent", () =
 	);
 	assert.equal( flagWarNotice( { type: "missionStart", team: 1 }, false, 0 ), null );
 	assert.equal(
-		flagWarNotice( { type: "masterKey", gid: 7, team: 1, name: "AB" }, false, 0 ),
+		flagWarNotice( { type: "masterKey", zoneId: 232, team: 1, name: "AB" }, false, 0 ),
 		null
 	);
 	assert.equal( flagWarNotice( { type: "elapsed", ms: 1 }, false, null ), null );
@@ -131,6 +135,14 @@ test("the NPC grant's trailing byte surfaces as the flag-war mode and dies with 
 	grant[10] = 2;
 	assert.equal( targeting.receive( 0xb45a, grant ), true );
 	assert.equal( targeting.state().targetFlagWarMode, 2 );
+	assert.equal( targeting.settleFlagWar( "joinResult", 2 ), true );
+	assert.equal( targeting.state().targetFlagWarMode, 1 );
+	assert.equal( targeting.settleFlagWar( "joinResult", 1 ), true );
+	assert.equal( targeting.state().targetFlagWarMode, 2 );
+	assert.equal( targeting.settleFlagWar( "standby1", 0 ), false );
+	assert.equal( targeting.state().targetFlagWarMode, 2 );
+	assert.equal( targeting.settleFlagWar( "gameCancel", 0 ), true );
+	assert.equal( targeting.state().targetFlagWarMode, undefined );
 	targeting.release( 0 );
 	assert.equal( targeting.state().targetFlagWarMode, undefined );
 	assert.equal( targeting.receive( 0xb4b3, new Uint8Array( [ 1 ] ) ), true );
@@ -207,4 +219,75 @@ test("the same 11 bytes for a plain NPC still refuse: the entity class, not the 
 	const targeting = createTargeting( () => {}, () => ({ kind: "npc" }) );
 	targeting.select( 252094, 0, "npc" );
 	assert.throws( () => targeting.receive( 0xb45a, grant ), /Unsupported target grant/ );
+});
+
+test("CTF countdowns, cancellations and entry failures reach the unfiltered red status line and the one-line notification", async () => {
+	const { createHudMessages } = await load( "runtime/ui/hud/messages" );
+	const { createNoticeBanner } = await load( "runtime/ui/hud/unique-banner" );
+	for ( const bytes of [ [ 2 ], [ 13 ], [ 14 ], [ 255, 0 ], [ 255, 6 ], [ 255, 4 ], [ 255, 5 ], [ 255, 21 ] ] ) {
+		const event = decodeFlagWarEvent( new Uint8Array( bytes ) );
+		const notice = { ...flagWarNotice( event, false, null ), sequence: 1 };
+		const copy = () => "Capture the Flag\\nstarts soon";
+		const hud = createHudMessages( () => 0 );
+		const rows = hud.step( 1, [], 90, 0, [ notice ], copy, true, new Set() );
+		assert.deepEqual( rows.map( r => r.colorArgb ), [ 0xffff4a4a ] );
+		const banner = createNoticeBanner( "notificationBanner" );
+		banner.step( [ notice ], 1, true, copy );
+		assert.equal( banner.value( copy ), "Capture the Flag starts soon" );
+	}
+	assert.equal( flagWarNotice( { type: "enteredError" }, false, null ).notificationBanner, true );
+	assert.equal( flagWarNotice( { type: "gameStart" }, false, null ).notificationBanner, true );
+});
+
+test("So-Ok retains Talk and seasonal exchanges throughout CTF sign-up and withdrawal", () => {
+	const layout = /** @type {any} */ ({
+		GDR_NT_TALKBOX: { rect: [ 0, 0, 300, 400 ] },
+		GDR_NPCTALK_SCROLL: { rect: [ 300, 0, 16, 400 ] }
+	});
+	const symbols = [
+		"SN_TALK_QEV_SERVER_EVENT_QUEST_B",
+		"SN_TALK_QEV_CH_EVENT_KISAENG_061220_B",
+		"SN_TALK_QEV_CH_EVENT_KISAENG_071030_B",
+		"SN_TALK_CTF_TROPHY_EXCHANGE"
+	];
+	for ( const flagWarMode of [ 0, 1, 2 ] ) {
+		const drawn = /** @type {string[]} */ ([]);
+		const base = {
+			layout,
+			origin: /** @type {[number,number]} */ ([ 0, 0 ]),
+			copy: /** @param {string} key */ key => key,
+			measure: () => 8,
+			draw: /** @param {string} text */ text => {
+				drawn.push( text );
+				return [];
+			},
+			size: () => undefined,
+			hover: null,
+			pressed: null,
+			top: 0,
+			flagWarMode,
+			canTalk: true
+		};
+		const menu = npcTalkLayout( { ...base, state: /** @type {any} */ ({ phase: "menu", gid: 7 }) } );
+		assert.ok( menu.controls.some( c => c.id === "npc-talk" ) );
+		const dialogue = { prompt: "P", options: symbols.map( ( symbol, i ) => ({ symbol, choice: i + 1 }) ) };
+		const choices = npcTalkLayout( { ...base, state: /** @type {any} */ ({ phase: "ready", gid: 7, dialogue }) } );
+		assert.deepEqual( choices.controls.filter( c => c.id.startsWith( "npc-choice:" ) ).map( c => c.id ), [
+			"npc-choice:1",
+			"npc-choice:2",
+			"npc-choice:3",
+			"npc-choice:4"
+		] );
+		assert.match(
+			drawn.join( " " ),
+			/Exchange Snowflakes.*Exchange Jewel Boxes.*Exchange Halloween Boxes.*Exchange all CTF Trophies/
+		);
+	}
+});
+
+test("only the two match gates use the doorway glow", () => {
+	for ( const side of [ "BLUE", "RED" ] ) {
+		assert.ok( flagWarDoor( { kind: "npc", codename: "NPC_EVENT_FLAGWAR_DOOR_" + side } ) );
+	}
+	assert.equal( flagWarDoor( { kind: "npc", codename: "NPC_EVENT_FLAGWAR_FLAG" } ), false );
 });

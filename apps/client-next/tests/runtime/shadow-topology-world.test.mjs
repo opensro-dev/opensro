@@ -61,6 +61,31 @@ function terrainScene( height ) {
 	};
 }
 
+// Frames a one-group scene may take to stand: admission behind a loading
+// screen spends an 8 ms slice of wall-clock time per frame
+// (world-loading-slice.ts), so a slow frame can leave the new scene pending
+// and the previous one still drawn.
+const ADMIT_FRAMES = 100;
+
+/*
+================
+commitScene
+
+prepare until the submitted scene stands and return the frame it stood
+on. A single prepare is not guaranteed to admit it: the loading slice is
+wall-clock budgeted, so a frame whose earlier work already spent it
+uploads no group and leaves the scene pending.
+================
+*/
+function commitScene( world, geometry, textures, aspect, seconds, sceneId ) {
+	let frame = world.prepare( geometry, textures, aspect, seconds );
+	for ( let n = 0; n < ADMIT_FRAMES && world.stats().sceneId !== sceneId; n++ ) {
+		frame = world.prepare( geometry, textures, aspect, seconds );
+	}
+	assert.equal( world.stats().sceneId, sceneId, "the scene is admitted" );
+	return frame;
+}
+
 /*
 ================
 World cache lifecycle
@@ -87,7 +112,7 @@ test("receivers follow movement, terrain replacement, stitched seams and device 
 		for ( const height of [ 0, 17 ] ) {
 			const scene = terrainScene( height );
 			world.scene( scene );
-			assert.ok( world.prepare( geometry, textures, 1, 0 ).draws.length );
+			assert.ok( commitScene( world, geometry, textures, 1, 0, scene.id ).draws.length );
 			const data = scene.groups[0].geometry;
 			const surfaces = new Map( [ [ terrainCellKey( 0, 0 ), [ {
 				positions: data.positions,
@@ -111,7 +136,7 @@ test("receivers follow movement, terrain replacement, stitched seams and device 
 			world.characterShadows( [], geometry, textures );
 			assert.equal( requests.length, 0 );
 			world.invalidate();
-			world.prepare( geometry, textures, 1, 1 );
+			commitScene( world, geometry, textures, 1, 1, scene.id );
 			const projection = shadowProjection( [ 147, height, 151 ], 60 );
 			world.characterShadows( [ { projection, parts: [] } ], geometry, textures );
 			assert.deepEqual(
@@ -146,7 +171,7 @@ test("receivers follow movement, terrain replacement, stitched seams and device 
 		let previous;
 		for ( const eyeZ of [ 1000, 1290 ] ) {
 			world.camera( { eye: [ 10, 200, eyeZ ], target: [ 10, 0, 10 ], near: 1, far: 2000, fov: Math.PI / 3 } );
-			assert.ok( world.prepare( geometry, textures, 1, 2 ).draws.length );
+			assert.ok( commitScene( world, geometry, textures, 1, 2, "seam-change" ).draws.length );
 			// scene() copies its input before stitching; the caller's source stays
 			// unchanged. The expected submitted triangle follows the native seam.
 			const expectedPositions = positions.slice();

@@ -11,6 +11,8 @@ package enterworld
 import (
 	"fmt"
 	"testing"
+
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -69,8 +71,8 @@ func TestShippedIllusionTiersAreDisguises(t *testing.T) {
 			}
 		}
 	}
-	if tiers != 6 {
-		t.Fatalf("%d Illusion tiers, want 6", tiers)
+	if want := gamedatatest.Shipped(t, 6, map[string]int{gamedatatest.ImportCap110Skills: 1}); tiers != want {
+		t.Fatalf("%d Illusion tiers, want %d", tiers, want)
 	}
 	if row, _ := source.SkillByCodename("SKILL_EU_ROG_DUPLE_A_01"); row.TimedEffect.Pinned {
 		t.Fatal("Duplicate admitted as a timed effect")

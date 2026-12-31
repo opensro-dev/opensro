@@ -32,7 +32,7 @@ One batch's place in the submission: its tier, its depth (deepest row)
 and its frame index, the tie-breaker.
 ================
 */
-type GroupOrder = { tier: number; depth: number; index: number; };
+export type GroupOrder = { id: string; rows: CharacterActor[]; tier: number; depth: number; index: number; };
 
 // actorDepth's region offset, written in place for every row.
 const depthOffset: [number, number] = [ 0, 0 ];
@@ -62,16 +62,21 @@ blended group sorts by its farthest row's view depth.
 function groupOrder(
 	models: CharacterModels,
 	frame: PrepareFrame,
-	rows: readonly CharacterActor[],
-	index: number
-): GroupOrder {
+	order: GroupOrder
+) {
+	const rows = order.rows;
 	const sample = rows[0]!, fading = frame.opacity( sample ) < 1;
 	const resource = models.get( sample.model )!, effect = resource.effect;
 	const blended = fading || effect || resource.plan.blended;
-	if ( !blended ) return { tier: TIER_OPAQUE, depth: -Infinity, index };
+	if ( !blended ) {
+		order.tier = TIER_OPAQUE;
+		order.depth = -Infinity;
+		return;
+	}
 	let depth = -Infinity;
 	for ( let i = 0; i < rows.length; i++ ) depth = Math.max( depth, actorDepth( frame, rows[i]! ) );
-	return { tier: fading && !effect ? TIER_FADING : TIER_BLENDED, depth, index };
+	order.tier = fading && !effect ? TIER_FADING : TIER_BLENDED;
+	order.depth = depth;
 }
 
 /*
@@ -98,14 +103,21 @@ view keeps the planned order.
 export function orderGroups(
 	models: CharacterModels,
 	frame: PrepareFrame,
-	grouped: ReadonlyMap<string, CharacterActor[]>
-): [string, CharacterActor[]][] {
-	const ordered = [ ...grouped.entries() ];
-	if ( !frame.view || frame.preview || ordered.length < MIN_ORDERED_GROUPS ) return ordered;
-	const orders = new Map<string, GroupOrder>();
-	for ( let i = 0; i < ordered.length; i++ ) {
-		const [id, rows] = ordered[i]!;
-		orders.set( id, groupOrder( models, frame, rows, i ) );
-	}
-	return ordered.sort( ( [a], [b] ) => compareOrders( orders.get( a )!, orders.get( b )! ) );
+	grouped: ReadonlyMap<string, CharacterActor[]>,
+	ordered: GroupOrder[]
+): GroupOrder[] {
+	// Each owner reuses its own list. Compare cached keys directly rather
+	// than walking a map twice per comparison. Never retain an old tail.
+	const sort = frame.view && !frame.preview && grouped.size >= MIN_ORDERED_GROUPS;
+	let count = 0;
+	grouped.forEach( ( rows, id ) => {
+		const order = ordered[count] ??= { id, rows, tier: TIER_OPAQUE, depth: -Infinity, index: count };
+		order.id = id;
+		order.rows = rows;
+		order.index = count++;
+		if ( sort ) groupOrder( models, frame, order );
+	} );
+	ordered.length = count;
+	if ( sort ) ordered.sort( compareOrders );
+	return ordered;
 }

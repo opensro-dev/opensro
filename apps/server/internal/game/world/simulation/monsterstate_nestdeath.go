@@ -33,6 +33,7 @@ func (s *MonsterState) nestDeath(state *divisionMonsterState, index int, nowMs i
 	}
 	if n.live > 0 {
 		n.live--
+		n.recovering = janganCaveRegion(nest.RegionID) && n.live*2 < nest.InstanceLimit()
 	}
 	if nest.HiveMaxCount > 0 {
 		s.scheduleHive(state, nest.HiveKey, nowMs)

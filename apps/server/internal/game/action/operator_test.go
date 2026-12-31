@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"testing"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -151,12 +152,29 @@ real data so a fabricated catalog cannot hide an unusable production selector.
 func TestOperatorTownsFromPublishedCatalog(t *testing.T) {
 	clientdata.RequireGameData(t)
 	rt, _ := newTestRuntime(rebirthTestCharacter(20, 100), testItems())
+	// The fixture bypasses the world's production registration in devdeps.
+	for _, defs := range [][]instance.Definition{instance.ArabiaDefinitions(), instance.MuhanDefinitions()} {
+		if err := instance.RegisterPortOnly(defs); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
 		t.Fatal(err)
 	}
 	towns := rt.OperatorTowns()
-	if len(towns) != 5 {
-		t.Fatalf("town census: %+v", towns)
+	// Optional continents add recall buildings without replacing any
+	// native town. Check each identity rather than counting destinations.
+	native := map[uint32]string{1: "GATE_CH", 2: "GATE_WC", 11: "GATE_KT", 25: "GATE_EU", 34: "GATE_CA"}
+	extra := map[uint32]string{175: "GATE_SD1", 176: "GATE_SD2", 238: "GATE_AR"}
+	for _, town := range towns {
+		if town.Code == "" || (native[town.ID] != town.Code && extra[town.ID] != town.Code) {
+			t.Fatalf("unexpected or repeated town: %+v", town)
+		}
+		delete(native, town.ID)
+		delete(extra, town.ID)
+	}
+	if len(native) > 0 {
+		t.Fatalf("missing town gates: %v", native)
 	}
 	for _, town := range towns {
 		if town.ID != 2 {
@@ -200,5 +218,28 @@ func TestOperatorCharacterShowsTheMoversSpeedAndItsEffects(t *testing.T) {
 	}
 	if len(effects) != 1 || effects[0].SkillID != 100 || effects[0].Token != 7 || effects[0].MovementPercent != 100 {
 		t.Fatalf("effects %+v", effects)
+	}
+}
+
+/*
+================
+TestOperatorCharacterShowsItsLook
+================
+*/
+func TestOperatorCharacterShowsItsLook(t *testing.T) {
+	c := rebirthTestCharacter(20, 100)
+	c.PublicHidden = true
+	dress := domain.InventoryRow{Slot: 1, RefObjID: 24315}
+	c.AvatarInventory = &domain.AvatarInventory{Capacity: 4, Rows: []domain.InventoryRow{dress}}
+	rt, _ := newTestRuntime(c, testItems())
+	info, err := rt.OperatorCharacter(testDivision, c.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := info["avatar"].([]domain.InventoryRow); len(got) != 1 || got[0].RefObjID != dress.RefObjID {
+		t.Fatalf("avatar %+v", info["avatar"])
+	}
+	if want := rt.deps.(*enterworld.Deps).CharacterModelRef(c); info["bodyRefObjId"] != want || want == 0 {
+		t.Fatalf("body %v, want %d", info["bodyRefObjId"], want)
 	}
 }

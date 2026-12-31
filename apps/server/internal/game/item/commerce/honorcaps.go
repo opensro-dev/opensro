@@ -4,10 +4,11 @@
 honorcaps.go - the earned goods' daily purchase caps
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 3). The spec caps two
-of the earned goods (honorgoods.go) per character per honor day: three
-Gacha Cards and two booster uses. A capped good's honor spend is noted
+of the earned goods (honorgoods.go) per honor day: three Gacha Cards an
+account (owner 2026-12-24; a character's until then, so one account took
+fifteen with five characters) and two booster uses a character. A capped good's honor spend is noted
 in the ledger under its own source (HonorShopSource), so the cap counts
-the day's buys from the ledger (honor.Engine.SpentToday) and a restart
+the day's buys from the ledger (honor.Engine.SpentToday, AccountSpentToday) and a restart
 forgets none.
 
 A cap counts uses, not items: a member's spend divided by the honor one
@@ -50,18 +51,20 @@ type HonorCapMember struct {
 HonorDailyCap
 
 A group of goods one character may buy only Limit uses of per honor
-day; Label names them in the refusal notice.
+day, or with PerAccount all of an account's characters together; Label
+names them in the refusal notice.
 ================
 */
 type HonorDailyCap struct {
-	Label   string
-	Limit   uint64
-	Members []HonorCapMember
+	Label      string
+	Limit      uint64
+	PerAccount bool
+	Members    []HonorCapMember
 }
 
 // honorDailyCaps are the spec's caps on the earned goods.
 var honorDailyCaps = []HonorDailyCap{
-	{Label: "Gacha Cards", Limit: honorGachaDailyLimit, Members: []HonorCapMember{
+	{Label: "Gacha Cards", Limit: honorGachaDailyLimit, PerAccount: true, Members: []HonorCapMember{
 		{"ITEM_MALL_GACHA_CARD", honorGachaCardPrice},
 	}},
 	{Label: "booster uses", Limit: honorBoosterDailyLimit, Members: []HonorCapMember{
@@ -123,6 +126,37 @@ func HonorShopSource(codename string) string {
 
 /*
 ================
+MallHonorDebit
+
+One package must settle in one wallet operation. Uncapped goods
+share the shop source. Separate capped goods need separate offers
+so each can be charged atomically to the right counter.
+================
+*/
+func MallHonorDebit(shares []MallHonorShare, total uint64) (string, bool) {
+	var source string
+	for _, share := range shares {
+		if share.Codename == "" || share.Honor == 0 || share.Honor > total {
+			return "", false
+		}
+		key := honor.SourceShop
+		if _, member, capped := HonorDailyCapFor(share.Codename); capped {
+			if member.PerUse == 0 || share.Honor%member.PerUse != 0 {
+				return "", false
+			}
+			key = HonorShopSource(share.Codename)
+		}
+		if source != "" && source != key {
+			return "", false
+		}
+		source = key
+		total -= share.Honor
+	}
+	return source, source != "" && total == 0
+}
+
+/*
+================
 HonorCapUses
 
 The uses honor spent on member buys: never a fraction, since every
@@ -134,4 +168,54 @@ func HonorCapUses(member HonorCapMember, honorSpent uint64) uint64 {
 		return 0
 	}
 	return honorSpent / member.PerUse
+}
+
+/*
+================
+HonorCapDemand
+
+One daily cap and the uses a purchase asks of it.
+================
+*/
+type HonorCapDemand struct {
+	Cap  HonorDailyCap
+	Uses uint64
+}
+
+/*
+================
+HonorCapDemands
+
+The uses quantity packages of shares ask of each daily cap, summed per
+cap: a package with two rows of one cap's goods asks both of the cap at
+once, never each row against the same day's total alone.
+================
+*/
+func HonorCapDemands(shares []MallHonorShare, quantity uint64) []HonorCapDemand {
+	var demands []HonorCapDemand
+	for _, share := range shares {
+		cap, member, capped := HonorDailyCapFor(share.Codename)
+		if !capped {
+			continue
+		}
+		demands = addHonorCapDemand(demands, cap, HonorCapUses(member, share.Honor*quantity))
+	}
+	return demands
+}
+
+/*
+================
+addHonorCapDemand
+
+Adds uses to cap's demand, opening it on the cap's first share.
+================
+*/
+func addHonorCapDemand(demands []HonorCapDemand, cap HonorDailyCap, uses uint64) []HonorCapDemand {
+	for i := range demands {
+		if demands[i].Cap.Label == cap.Label {
+			demands[i].Uses += uses
+			return demands
+		}
+	}
+	return append(demands, HonorCapDemand{Cap: cap, Uses: uses})
 }

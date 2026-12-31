@@ -69,6 +69,23 @@ func (rt *Runtime) GateRule(division string) simulation.GateRule {
 
 /*
 ================
+flagWarDoorSide
+
+These STEP zones have no fortress type. A key opens the physical
+door for every walker in that match, regardless of the walker's team.
+================
+*/
+func flagWarDoorSide(zone string) int {
+	for i := range flagWarDoors {
+		if zone == flagWarDoors[i].zone {
+			return i
+		}
+	}
+	return -1
+}
+
+/*
+================
 gateZoneDecided
 
 The stateless half of the rule: whether the zone is one of the four types
@@ -78,6 +95,9 @@ mover is confirmed on the surface, so it reads only the loaded table.
 ================
 */
 func (rt *Runtime) gateZoneDecided(zone string) bool {
+	if flagWarDoorSide(zone) >= 0 {
+		return true
+	}
 	gate, ok := rt.gateZones[zone]
 	if !ok {
 		return false
@@ -103,6 +123,17 @@ whose populations hold the gate.
 func (rt *Runtime) GateBlocks(division string, mover simulation.GateMover, zone string, entering bool) (blocked, known bool) {
 	if rt.Monsters == nil {
 		return false, false
+	}
+	if side := flagWarDoorSide(zone); side >= 0 {
+		match := rt.flagWarMatchFor(division)
+		if match == nil {
+			return false, false
+		}
+		lease, ok := rt.gateMoverLease(division, mover)
+		if !ok || match.lease != lease {
+			return false, false
+		}
+		return entering && !match.keyTaken[side].Load(), true
 	}
 	gate, ok := rt.gateZones[zone]
 	if !ok {

@@ -31,7 +31,7 @@ command.
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { equipmentSocket } from "./item-activation";
-import { WRONG_WEAPON } from "./press-admission";
+import { reqiRefusal, sharesOverlapState, WRONG_WEAPON, type EquippedItem, type PressAdmit } from "./press-admission";
 import { SKILL_TARGET_DEAD_BODY, SKILL_TARGET_MONSTER, type SkillMetadata } from "./skill-catalog";
 import {
 	MACRO_GEAR_SLOT_MAX,
@@ -62,8 +62,15 @@ const WEAPON_SOCKET = 6;
 const SHIELD_SOCKET = 7;
 const GEAR_KINDS = [ "weapon", "shield" ] as const;
 
-type GearItem = { readonly slot: number; readonly typeFlags: number; readonly refObjId: number; };
+type GearItem = {
+	readonly slot: number;
+	readonly typeFlags: number;
+	readonly refObjId: number;
+	readonly plus?: number;
+	readonly durability?: number;
+};
 type GearMove = Extract<GameplayCommand, { kind: "inventory-move"; }>;
+const PRIMARY_WEAPON_REQUIREMENT = 6;
 
 /*
 ================
@@ -193,7 +200,9 @@ export function macroGearAdmits( kind: MacroGearKind, typeFlags: number ): boole
 macroGearItem
 
 Resolve a binding wherever the item is now. Prefer an already satisfied
-socket; otherwise, ambiguous bag copies are not swapped.
+socket. Attack bindings still require a unique bag item. Buff bindings
+store a reference, so show and swap the same usable copy, highest plus
+first with remaining durability and bag position breaking ties.
 ================
 */
 export function macroGearItem<T extends GearItem>(
@@ -209,7 +218,12 @@ export function macroGearItem<T extends GearItem>(
 		item.refObjId === ref && macroGearAdmits( kind, item.typeFlags ) &&
 		(item.slot === socket || (item.slot >= MACRO_GEAR_SLOT_MIN && item.slot < MACRO_GEAR_SLOT_MAX))
 	);
-	return matches.find( item => item.slot === socket ) ?? (matches.length === 1 ? matches[0] : undefined);
+	const worn = matches.find( item => item.slot === socket );
+	if ( worn || matches.length < 2 ) return worn ?? matches[0];
+	if ( page !== "buff" ) return undefined;
+	return matches.filter( item => item.durability !== 0 ).sort( ( a, b ) =>
+		(b.plus ?? 0) - (a.plus ?? 0) || (b.durability ?? 0) - (a.durability ?? 0) || a.slot - b.slot
+	)[0];
 }
 
 /*
@@ -313,6 +327,32 @@ export function macroInventoryAfterEquipmentMove<T extends GearItem>( inventory:
 	if ( !weapon || !shield || !macroTwoHanded( weapon ) ) return next;
 	const stowed = move.destination === SHIELD_SOCKET ? WEAPON_SOCKET : SHIELD_SOCKET;
 	return next.filter( item => item.slot !== stowed );
+}
+
+/*
+================
+macroBuffLostOnRestore
+
+The server retires self effects with unmet reqi on a gear change
+(equipmentreqi.go). Avoid the swap/cast/strip loop for weapon-bound
+buffs such as Body and Soul Deity. Cast-only weapon kinds and shield
+skills such as Fire Shield are outside this check.
+================
+*/
+export function macroBuffLostOnRestore(
+	settings: MacroSettings,
+	inventory: readonly (GearItem & EquippedItem)[],
+	reqi: PressAdmit["reqi"]
+) {
+	if (
+		!reqi?.pairs.length || !reqi.pairs.every( ( [kind] ) => kind === PRIMARY_WEAPON_REQUIREMENT ) ||
+		!macroGearRef( settings, "attack", "weapon" )
+	) return false;
+	const moves = macroSkillLoadout( settings, "attack", inventory );
+	if ( !moves ) return false;
+	let restored = inventory;
+	for ( const move of moves ) restored = macroInventoryAfterEquipmentMove( restored, move );
+	return reqiRefusal( reqi, restored ) !== 0;
 }
 
 /*
@@ -438,7 +478,10 @@ export interface MacroBuffSkill {
 	readonly replace?: {
 		readonly category: number;
 		readonly group: number;
+		readonly states?: number;
+		readonly ovl2?: number;
 		readonly cbuf?: boolean;
+		readonly undecided?: boolean;
 	};
 }
 
@@ -480,12 +523,15 @@ macroBuffAlreadyOn
 
 The buff step's "already applied" gate (00686bc0 → 00abd630): skip when
 the caster already holds this buff. Exact skill id matches the native
-list walk; the port also treats the same skilldata group or the same
-SkillUiReplace group as present, so a live shield (or any self-buff)
-whose attached effect id is a sibling rank is not re-cast every pass.
-An authored duration that has reached 0 no longer counts — players see
-that as finished (Grass Walk), and waiting only on 0xb6a0 left the macro
-idle for the whole gap between the UI timer and the teardown.
+list walk; the port also treats the same skilldata group, the same
+SkillUiReplace group, or a shared overlap state (such as Healing Cycle
+and Healing Orbit on state 36) as present, so mutually exclusive buffs are
+not pressed back-to-back. A shared state decides nothing for an undecided
+row (a dttp scan replaces its sibling, a party dance reads the recipient):
+the server answers those. An authored duration that has reached 0 no longer
+counts — players see that as finished (Grass Walk), and waiting only on
+0xb6a0 left the macro idle for the whole gap between the UI timer and the
+teardown.
 ================
 */
 export function macroBuffAlreadyOn(
@@ -508,6 +554,8 @@ export function macroBuffAlreadyOn(
 	if ( !replace || replace.cbuf ) return false;
 	return live.some( effect => {
 		const old = catalog.find( entry => entry.id === effect.skill )?.replace;
-		return !!old && !old.cbuf && old.category === replace.category && old.group === replace.group;
+		if ( !old || old.cbuf ) return false;
+		if ( old.category === replace.category && old.group === replace.group ) return true;
+		return !replace.undecided && !old.undecided && sharesOverlapState( replace, old );
 	} );
 }

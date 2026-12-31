@@ -120,12 +120,12 @@ sends on its closed queue, whatever order shutdown runs in.
 ================
 */
 func TestKillAfterCloseIsDroppedNotPanicking(t *testing.T) {
-	api := &publicAPI{kills: make(chan domain.UniqueKill, 1), done: make(chan struct{})}
+	api := &publicAPI{kills: make(chan recordedKill, 1), done: make(chan struct{})}
 	close(api.done)
 	if err := api.Close(); err != nil {
 		t.Fatal(err)
 	}
-	api.enqueue(domain.UniqueKill{RefObjID: 1954})
+	api.enqueue(domain.UniqueKill{RefObjID: 1954}, false)
 }
 
 /*
@@ -177,6 +177,29 @@ func TestPublicScheduleShowsMaintenanceWhileTheGateExists(t *testing.T) {
 	events := publicSchedule(scheduleSources{flagWarOff: true}, time.Now())
 	if len(events) != 1 || events[0].Kind != "maintenance" || !events[0].Running || !events[0].End.IsZero() {
 		t.Fatalf("gate present listed %+v, want one running open-ended maintenance", events)
+	}
+}
+
+/*
+================
+TestAccountListReadsTheStoresDeletionWindow
+
+The account page's end of a deletion comes from the window the store itself
+waits, here the one-day one.
+================
+*/
+func TestAccountListReadsTheStoresDeletionWindow(t *testing.T) {
+	authority, err := store.Open(t.TempDir(), store.Options{DeleteReservationWindow: store.QuickDeleteReservationWindow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authority.Close)
+	sources := publicSources(&gameplayPlane{deps: &enterworld.Deps{}}, nil, authority, "test", nil, nil)
+	if sources.DeletionWindow == nil {
+		t.Fatal("the account list's deletion window is not wired")
+	}
+	if got := sources.DeletionWindow(); got != store.QuickDeleteReservationWindow {
+		t.Fatalf("deletion window %v, want %v", got, store.QuickDeleteReservationWindow)
 	}
 }
 
@@ -308,7 +331,7 @@ func TestPublicFortressesNameTheOccupyingGuild(t *testing.T) {
 		t.Fatal("occupy refused")
 	}
 	got := publicFortresses(lane, authority, shard)
-	want := []publicstats.FortressEntry{{Town: "jangan", Owner: "Silk"}, {Town: "hotan"}, {Town: "bandit"}}
+	want := []publicstats.FortressEntry{{Town: "jangan", Owner: "Silk", OwnerID: guildID}, {Town: "hotan"}, {Town: "bandit"}}
 	if len(got) != len(want) {
 		t.Fatalf("fortresses %+v, want %+v", got, want)
 	}

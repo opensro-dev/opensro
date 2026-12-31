@@ -290,6 +290,7 @@ const AFTER_FAMILIES = [
 	"importLaterMacroGuide",
 	"importLaterCollectionBook",
 	"importLaterCentreBanner",
+	"importLaterEnragedEmblems",
 	"importLaterV1696ResLayouts",
 	"importLaterV1696Resinfo",
 	"importLaterOptionalTeleport",

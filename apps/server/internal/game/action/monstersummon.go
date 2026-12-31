@@ -109,7 +109,18 @@ func (rt *Runtime) monsterSummon(divisionID string, instance monster.Instance, s
 	// production caller.
 	summon := skill.Summon
 	summon.SkillCodename = skill.Codename
-	if _, ok := rt.Monsters.BeginSummon(divisionID, instance, summon, nowMs, nowMs+int64(skill.ActionCastingTimeMs), nowMs+int64(duration), ranges); !ok {
+	// The mover planned this wave from its step's snapshot; a hit or a
+	// damage-over-time tick since then moved the live HP and summon
+	// accumulator, and BeginSummon compares against both. This runs inside
+	// the division's action transaction, so the live actor is the one to
+	// begin from: a stale snapshot refused the wave as an unavailable
+	// action, and a unique under steady damage dropped its target and
+	// walked home instead of summoning or attacking (Captain Ivy).
+	live, exists := rt.Monsters.Get(divisionID, instance.Gid)
+	if !exists {
+		return result
+	}
+	if _, ok := rt.Monsters.BeginSummon(divisionID, live, summon, nowMs, nowMs+int64(skill.ActionCastingTimeMs), nowMs+int64(duration), ranges); !ok {
 		return result
 	}
 	result.Accepted = true

@@ -220,3 +220,35 @@ func TestCosOwnerIndexWalkNotesWhatItFinds(t *testing.T) {
 		t.Fatalf("walk did not note its answer: %v", noted)
 	}
 }
+
+/*
+================
+TestCosOwnerIndexMissWalksOnceUntilANote
+
+A gid that is no pet (an abnormal's dead source monster) costs one
+division walk, not one per lookup: the miss is remembered. A pet that
+then appears under that gid without passing a note door stays unseen;
+the next note (any pet binding) clears the misses, and the walk finds
+it again.
+================
+*/
+func TestCosOwnerIndexMissWalksOnceUntilANote(t *testing.T) {
+	owner := cosOwnerIndexCharacter("later", 20, 785)
+	owner.ActiveCOS.Summoned = false
+	rt := cosOwnerIndexRuntime(map[string][]*enterworld.Character{testDivision: {owner}})
+
+	if got := rt.characterByCosGID(testDivision, 785); got != nil {
+		t.Fatalf("an unsummoned pet resolved to %v", got)
+	}
+	if !rt.cosOwners.missed(testDivision, 785) {
+		t.Fatal("the walk's miss was not remembered")
+	}
+	owner.ActiveCOS.Summoned = true
+	if got := rt.characterByCosGID(testDivision, 785); got != nil {
+		t.Fatalf("a remembered miss walked again and found %v", got)
+	}
+	rt.cosOwners.note(testDivision, 999, owner)
+	if got := rt.characterByCosGID(testDivision, 785); got != owner {
+		t.Fatalf("after a note the walk resolved %v, want the owner", got)
+	}
+}

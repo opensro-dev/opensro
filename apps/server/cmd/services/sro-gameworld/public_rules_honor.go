@@ -22,7 +22,9 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/progression"
 )
 
 // The priced keys of the activities whose payers are already written.
@@ -72,14 +74,16 @@ var honorSourceLines = []honorSourceLine{
 		{honorKeyStyriaWin, "%d for a win"}, {honorKeyStyriaDraw, "%d for a draw"}, {honorKeyStyriaLoss, "%d for a loss"}}},
 	{honor.SourceBattleArena, "Battle Arena", []honorSourcePart{
 		{honorKeyArenaFinish, "%d for a finished match"}, {honorKeyArenaWin, "%d more for a win"}}},
-	{honor.SourceCTF, "Capture the Flag", []honorSourcePart{{honor.SourceCTF, "%d a match"}}},
-	{honor.SourceFGWBoss, "a Forgotten World boss", []honorSourcePart{{honor.SourceFGWBoss, "%d to each fighter and party healer"}}},
+	{honor.SourceCTF, "Capture the Flag", []honorSourcePart{
+		{honor.SourceCTF, "%d a match"}, {action.HonorKeyCTFHigh, "%d more in a level 80+ bracket"}, {action.HonorKeyCTFPractice, "%d instead for finishing 1v1 practice with a contribution"}}},
+	{honor.SourceFGWBoss, "Forgotten World boss", []honorSourcePart{{honor.SourceFGWBoss, "%d to each fighter and party healer"}}},
 	{honor.SourceFortressParticipant, "a Fortress War", []honorSourcePart{
 		{honor.SourceFortressParticipant, "%d to each entrant of level 80 or above who fought and stayed 10 minutes"},
 		{honor.SourceFortressHolder, "%d more to the holders"}}},
-	{honor.SourceAttendance, "the daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d"}}},
-	{honor.SourceServerMission, "a winter Server Mission", []honorSourcePart{
-		{honor.SourceServerMission, "%d for each Snow Slave kill or So-ok exchange while the event runs"}}},
+	{honor.SourceAttendance, "Daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d at the day's first world entry"}}},
+	{honor.SourceServerMission, "So-ok's winter exchange", []honorSourcePart{
+		{honor.SourceServerMission, fmt.Sprintf("%%d per %d Snowflakes exchanged (%d gifts), wallet only. Progress carries over on this character during the event. Snow Slave kills only advance the shared hunt",
+			honor.WinterGiftsPerAward*progression.ChristmasSnowflakesPerGift, honor.WinterGiftsPerAward)}}},
 	// The achievement keys are one-off and uncapped: their source names no
 	// cap, so the caps text passes them by.
 	{honor.SourceAchievementPrefix, "an achievement, once, by its tier", []honorSourcePart{
@@ -100,7 +104,7 @@ func honorSourcesRule() publicstats.Rule {
 	return publicstats.Rule{Flag: honor.EnvRewards, On: err == nil && config.Enabled && now != "",
 		Native: "No activity pays honor: honor points come only from Academy graduations.",
 		Now:    now,
-		Why:    "The wave 1 \"Earn, Don't Buy\" rework: honor is what play earns, paid for taking part in the shard's PvP and group content and capped per day."}
+		Why:    "Earn Activity Honor through play. Shop purchase limits are separate from earning rules."}
 }
 
 /*
@@ -111,12 +115,12 @@ The row's figures for the website's guide, from the shard's settings:
 nil while Activity Honor is off or its settings do not parse.
 ================
 */
-func honorGuideFromEnv() *publicstats.HonorGuide {
+func honorGuideFromEnv(war *jobWar) *publicstats.HonorGuide {
 	config, err := honor.ConfigFromEnv(os.Getenv)
 	if err != nil || !config.Enabled {
 		return nil
 	}
-	return honorSourcesGuide(config)
+	return honorGuideWithExtras(config, honorExtraSources(config, war))
 }
 
 /*
@@ -128,7 +132,18 @@ order, and the daily total; nil when no activity is priced.
 ================
 */
 func honorSourcesGuide(config honor.Config) *publicstats.HonorGuide {
-	guide := &publicstats.HonorGuide{DayResetHourUTC: honor.EarnDayResetHour}
+	return honorGuideWithExtras(config, nil)
+}
+
+/*
+================
+honorGuideWithExtras
+
+Also include activities priced by their own event tables.
+================
+*/
+func honorGuideWithExtras(config honor.Config, extra []publicstats.HonorSource) *publicstats.HonorGuide {
+	guide := &publicstats.HonorGuide{DayResetHourUTC: honor.EarnDayResetHour, Sources: extra}
 	for _, line := range honorSourceLines {
 		if source, ok := honorGuideSource(config, line); ok {
 			guide.Sources = append(guide.Sources, source)

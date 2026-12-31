@@ -4,8 +4,8 @@
 wiring_reversereturn.go - the reverse return scroll's map destinations
 
 wiring_gameplay.go is at the source-size limit, so the port-only
-SRO_REVERSE_RETURN_MAP wiring lives here. Off is native: the scroll offers
-the last recall and last death points only. On, the action runtime serves
+SRO_REVERSE_RETURN_MAP wiring lives here. Off removes only the map row.
+The party and saved locations are independent. On, the action runtime serves
 the imported VSRO optional-teleport table when the game data carries it
 (world/optionalteleport), else its inferred table. The client receives
 whichever points the server published; it is not told which source

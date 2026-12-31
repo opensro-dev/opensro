@@ -11,6 +11,7 @@ draws exactly the untitled stack.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { jobHonorTestCopy as copy } from "../helpers/job-honor-copy.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -103,7 +104,7 @@ test("a malformed roster is a protocol error to receive, fenced by receiveContai
 });
 
 const local = { gid: 1, refObjId: 1907, kind: "local-player", name: "Me", heading: 0, regionId: 257, x: 0, y: 0, z: 0 };
-const hero = { ...local, gid: 5, kind: "player", name: "Hero", guildName: "Guild" };
+const hero = { ...local, activeJob: 1, gid: 5, kind: "player", name: "Hero", guildName: "Guild" };
 
 /*
 ================
@@ -114,7 +115,7 @@ only the fields the overhead rows consult.
 ================
 */
 function layoutFor( entity, game ) {
-	return overheadLayout( entity, local, /** @type {any} */ (game), options );
+	return overheadLayout( entity, local, /** @type {any} */ (game), options, copy );
 }
 
 test("a rostered player carries the tier's coloured title, adding no row", () => {
@@ -130,7 +131,11 @@ test("a rostered player carries the tier's coloured title, adding no row", () =>
 	assert.equal( layout.statusY, plain.statusY );
 	assert.equal( layout.speechY, plain.speechY );
 	// The local player's own title shows too, in its own tier's word.
-	const own = layoutFor( local, { ...game, jobHonorTiers: new Map( [ [ "Me", 1 ] ] ) } );
+	const own = layoutFor( { ...local, activeJob: 1, boardName: "Hero" }, {
+		...game,
+		jobHonorTiers: new Map( [ [ "Hero", 1 ] ] )
+	} );
+	assert.equal( layoutFor( { ...hero, activeJob: 4 }, game ).tierText, "" );
 	assert.equal( own.tierText, "Silver" );
 	// Only a player carries the title, whatever the roster names.
 	const monster = { ...hero, kind: "monster" };

@@ -10,10 +10,11 @@ one whose trailer says so ("Player-note: None", the template's word). A note who
 area is not one of the forum's tags, or that names none, is filed under
 Other with its text whole: a fix players should hear about is never
 dropped, nor a word cut, over its label. The notes are read from main's
-first-parent squash commits, whose message GitHub builds from the pull
-request's reviewed commits and which cannot change after the merge: a
-pull request description stays editable after review, so it is never the
-source of public text. No network is involved.
+squash commits, whose message GitHub builds from the pull request's
+reviewed commits and which cannot change after the merge: a pull request
+description stays editable after review, so it is never the source of
+public text. A release built on a branch that merges main reads the ones
+its merges brought in as well. No network is involved.
 
 A later change withdraws an earlier note with "Player-note-retract: #<pr>"
 (several numbers may share the line): every note of that pull request
@@ -36,8 +37,8 @@ const NOTE_TRAILER = /^\s*\*?\s*Player-note:\s*(.+)$/i;
 // NOTE_RETRACT withdraws earlier notes by pull request number.
 const NOTE_RETRACT = /^\s*\*?\s*Player-note-retract:\s*(.+)$/i;
 const NOTE_LABEL = /^([A-Za-z]+)\s*:\s*(.*)$/;
-// NOTE_NONE is a trailer that states the change has no note.
-const NOTE_NONE = /^none\.?$/i;
+// NOTE_NONE accepts a maintainer's reason only when it ends the trailer.
+const NOTE_NONE = /^none\.?(?:\s+(?:[-\u2013\u2014:]\s*.*|\([^()]*\)\.?))?$/i;
 
 // NOTE_FALLBACK_AREA files a note with an unknown area or none.
 const NOTE_FALLBACK_AREA = "Other";
@@ -124,7 +125,8 @@ export function notesOfMerges( records ) {
 ================
 playerNotes
 
-The notes.json entries of the squash merges after since, in merge order.
+The notes.json entries of the squash merges after since, in merge order:
+every parent before its child, so a retraction follows what it withdraws.
 Without since the list is empty: the notes describe a release's difference,
 never the whole history.
 ================
@@ -133,7 +135,7 @@ export function playerNotes( repositoryRoot, since ) {
 	if ( !since ) return [];
 	const log = execFileSync( "git", [
 		"log",
-		"--first-parent",
+		"--topo-order",
 		"--reverse",
 		"--format=" + RECORD + "%cs" + FIELD + "%s" + FIELD + "%B",
 		since + "..HEAD"

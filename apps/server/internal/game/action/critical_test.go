@@ -74,3 +74,32 @@ func TestCriticalHistorySeparatesActorsSkillsAndRetiresMonsters(t *testing.T) {
 		t.Fatal("monster retirement erased player history")
 	}
 }
+
+/*
+================
+TestMonsterCriticalsAreSweptOnceASecond
+
+The sweep only frees memory: between two of them a dead monster's history
+stands, and the next one drops it.
+================
+*/
+func TestMonsterCriticalsAreSweptOnceASecond(t *testing.T) {
+	const startMs = 5000
+	rt := &Runtime{}
+	dead := criticalActor{division: testDivision, monster: 77}
+	remember := func() {
+		rt.criticals.mu.Lock()
+		defer rt.criticals.mu.Unlock()
+		rt.rememberProbability(dead, 2, combat.Probability{Initialized: true})
+	}
+	for _, step := range []struct {
+		atMs int64
+		kept bool
+	}{{startMs, false}, {startMs + monsterCriticalSweepMs - 1, true}, {startMs + monsterCriticalSweepMs, false}} {
+		remember()
+		rt.advanceMonsterCriticals(step.atMs)
+		if _, kept := rt.criticals.actors[dead]; kept != step.kept {
+			t.Fatalf("at %d ms the history is kept %t, want %t", step.atMs, kept, step.kept)
+		}
+	}
+}

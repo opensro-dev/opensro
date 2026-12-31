@@ -12,6 +12,7 @@ is off, and a second run while one is in flight is refused.
 package economy
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -120,7 +121,7 @@ holder appear in no total below.
 */
 func TestSealCensusCountsEveryContainer(t *testing.T) {
 	service, _ := censusService(t, fileSnapshotter{source: writeCensusSource(t)})
-	report, err := service.RunSealCensus()
+	report, err := service.RunSealCensus(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ shown buckets, and each shown bucket must itself clear the floor.
 */
 func TestSealCensusTotalsCoverShownBucketsOnly(t *testing.T) {
 	service, _ := censusService(t, fileSnapshotter{source: writeCensusSource(t)})
-	report, err := service.RunSealCensus()
+	report, err := service.RunSealCensus(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,6 +284,10 @@ func TestSealCensusRouteOffAndOn(t *testing.T) {
 	if body["totalItems"] != float64(15) || body["minHolders"] != float64(MinSealCensusHolders) {
 		t.Fatalf("report = %v", body)
 	}
+	service.censusLatest = nil
+	if err := service.restoreSealReport(); err != nil {
+		t.Fatal(err)
+	}
 	if status, body := callCensus(t, handler, http.MethodGet, "/economy/v1/sealcensus", true); status != http.StatusOK ||
 		body["totalItems"] != float64(15) {
 		t.Fatalf("after a run: status %d, body %v", status, body)
@@ -303,7 +308,7 @@ type gatedSnapshotter struct {
 gatedSnapshotter.SnapshotTo
 ================
 */
-func (g *gatedSnapshotter) SnapshotTo(path string) error {
+func (g *gatedSnapshotter) SnapshotTo(_ context.Context, path string) error {
 	g.once.Do(func() { close(g.started) })
 	<-g.release
 	bytes, err := os.ReadFile(g.source)
@@ -351,5 +356,28 @@ func TestSealCensusFromEnv(t *testing.T) {
 		if got := SealCensusFromEnv(); got != want {
 			t.Fatalf("SealCensusFromEnv(%q) = %v, want %v", value, got, want)
 		}
+	}
+}
+
+func TestDamagedSealCacheDoesNotBlockStartup(t *testing.T) {
+	dir := t.TempDir()
+	for _, raw := range []string{"{", "broken"} {
+		s, err := Open(dir, nil, time.Hour, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.history.Exec("INSERT OR REPLACE INTO last_seal_census VALUES(1,?)", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		reopened, err := Open(dir, nil, time.Hour, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reopened.censusLatest != nil {
+			t.Fatal("corrupt cache restored")
+		}
+		reopened.Close()
 	}
 }

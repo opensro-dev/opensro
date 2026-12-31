@@ -66,13 +66,39 @@ func TestPharaohTempleKeeperJoinsItsSanctum(t *testing.T) {
 		t.Fatalf("population did not append immutably: %d -> %d nests", len(template.Nests), len(got.Nests))
 	}
 	nest := got.Nests[1]
-	if nest.RegionID != anubisSanctum || nest.WorldCode != "INS_DEFAULT" || !nest.Respawn {
-		t.Fatalf("the nest lost its sanctum or world: %+v", nest)
+	if nest.RegionID != anubisSanctum || nest.WorldCode != "INS_DEFAULT" || !nest.Respawn || !nest.SanctumKeeper {
+		t.Fatalf("the keeper nest lost its sanctum, world or schedule flag: %+v", nest)
 	}
 	ordinary := tombTemplate("MOB_SD_PRIEST_GUARD", 108, 0)
-	if _, err := appendPharaohTempleData(ordinary,
-		tombWorldSource(t, "MOB_SD_PRIEST_GUARD", anubisSanctum, anubisSourceWorld)); err != nil {
+	gotOrdinary, err := appendPharaohTempleData(ordinary,
+		tombWorldSource(t, "MOB_SD_PRIEST_GUARD", anubisSanctum, anubisSourceWorld))
+	if err != nil {
 		t.Fatalf("an ordinary priest was refused: %v", err)
+	}
+	if gotOrdinary.Nests[1].SanctumKeeper {
+		t.Fatal("an ordinary priest's nest was marked as a keeper")
+	}
+}
+
+/*
+================
+TestPharaohTempleEveryKeeperNestIsScheduledByItsSanctum
+
+Every keeper kind's authored nest is held for its sanctum window, so
+no keeper stands on the normal three-hour nest timer.
+================
+*/
+func TestPharaohTempleEveryKeeperNestIsScheduledByItsSanctum(t *testing.T) {
+	for _, sanctum := range pharaohtemple.Sanctums() {
+		template := tombTemplate(sanctum.Keeper, 107, pharaohTempleGradeKeeper)
+		got, err := appendPharaohTempleData(template,
+			tombWorldSource(t, sanctum.Keeper, sanctum.Region, sanctum.SourceWorld))
+		if err != nil {
+			t.Fatalf("%s: keeper nest refused: %v", sanctum.Keeper, err)
+		}
+		if !got.Nests[len(got.Nests)-1].SanctumKeeper {
+			t.Errorf("%s: keeper nest is not held for its sanctum window", sanctum.Keeper)
+		}
 	}
 }
 

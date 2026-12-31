@@ -154,6 +154,37 @@ func (game *gameplayPlane) caravanEscortReward(division, player string, reward i
 
 /*
 ================
+caravanHireJobExp
+
+Credits a hirer with the Job EXP earned when a hired AI Trader sells trade
+goods at the destination specialty shop or a hired AI Thief sells stolen loot
+at the Thief Den buyer, and delivers the progression frames to the live session.
+================
+*/
+func (game *gameplayPlane) caravanHireJobExp(division, player string, sellerJob uint8, exp int64) bool {
+	if exp <= 0 || game.items == nil {
+		return false
+	}
+	frames, ok := game.items.GrantCaravanJobExperience(division, player, sellerJob, exp)
+	if !ok {
+		return false
+	}
+	if len(frames) > 0 {
+		if game.items.PushCharacterFrames != nil {
+			game.items.PushCharacterFrames(division, player, frames)
+		} else if game.presence != nil {
+			if session, online := game.presence.SessionByName(division, player); online && session.WorldReady() {
+				for _, f := range frames {
+					_ = session.Send(f.Opcode, f.Payload)
+				}
+			}
+		}
+	}
+	return true
+}
+
+/*
+================
 publishCaravanGold
 ================
 */

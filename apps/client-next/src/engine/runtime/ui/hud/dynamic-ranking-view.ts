@@ -17,48 +17,13 @@ board is live rather than a snapshot.
 
 ===========================================================================
 */
+import { emblem, JADE, AMBER, SKY, INK, STRIPE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
+import { type BoardOp, boardText } from "@/engine/foundation/ui/window-ops";
 import type { DynamicRankingBoard, DynamicRankingFeed } from "@/engine/contracts/dynamic-ranking";
 import { DYNAMIC_RANKING_BOARDS } from "@/engine/foundation/gameplay/dynamic-ranking";
 
 type Color = readonly [number, number, number, number];
-
-/*
-================
-DynamicRankingOp
-
-One draw operation, in screen pixels. "box" is the window frame with
-its title and close button; "button" is a board tab; "scrollbar" is
-a hit area as well as pixels. ui.ts paints them with its ordinary
-window primitives.
-================
-*/
-export type DynamicRankingOp =
-	| { readonly kind: "box"; readonly title: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly selected: boolean;
-	}
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "scrollbar";
-		readonly id: string;
-		readonly rect: UiRect;
-		readonly total: number;
-		readonly page: number;
-		readonly value: number;
-	};
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const HEADER: Color = [ 180 / 255, 180 / 255, 180 / 255, 1 ];
@@ -108,7 +73,7 @@ thumb routing scrolls by.
 ================
 */
 export interface DynamicRankingView {
-	readonly ops: readonly DynamicRankingOp[];
+	readonly ops: readonly BoardOp[];
 	readonly list: { readonly rect: UiRect; readonly total: number; readonly page: number; };
 }
 
@@ -121,41 +86,48 @@ board's top fifty in order; rank is position. A feed for another
 board reads as no answer yet - the window asked for this one.
 ================
 */
-export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRankingView {
+export function dynamicRankingView(
+	input: DynamicRankingViewInput,
+	copy: ( key: string ) => string
+): DynamicRankingView {
 	const px = input.origin[0], py = input.origin[1];
 	const rows = input.feed && input.feed.board === input.board ? input.feed.rows : [];
 	const waiting = !input.feed || input.feed.board !== input.board;
 	const firstRow = Math.min( input.firstRow, Math.max( 0, rows.length - DYNAMIC_RANKING_PAGE_ROWS ) );
-	const ops: DynamicRankingOp[] = [];
+	const ops: BoardOp[] = [];
 	const cells = ( values: readonly string[], top: number, color: Color ) => {
 		values.forEach( ( value, i ) => {
 			const [left, width, hAlign] = COLUMNS[i]!;
-			ops.push( {
-				kind: "text",
-				value,
-				rect: [ px + left, top, width, ROW_PITCH ],
-				color,
-				hAlign,
-				vAlign: 1
-			} );
+			ops.push( boardText( value, [ px + left, top, width, ROW_PITCH ], color, hAlign ) );
 		} );
 	};
 
 	ops.push( {
 		kind: "box",
-		title: "Dynamic Ranking",
+		title: copy( "UIIT_PORT_DYNAMIC_RANKING_TITLE" ),
 		rect: [ px, py, DYNAMIC_RANKING_WIDTH, DYNAMIC_RANKING_HEIGHT ]
 	} );
 	DYNAMIC_RANKING_BOARDS.forEach( ( entry, i ) => {
 		ops.push( {
-			kind: "button",
+			kind: "action",
 			id: `dynamic-ranking-board-${entry.board}`,
-			label: entry.label,
+			label: copy( entry.label ),
 			rect: [ px + 14 + i * 140, py + TAB_TOP, 132, TAB_HEIGHT ],
 			selected: entry.board === input.board
 		} );
 	} );
-	cells( [ "Rank", "Name", "Level", "Unique kills" ], py + HEAD_TOP, HEADER );
+	ops.push( { kind: "rect", rect: [ px + 10, py + HEAD_TOP, DYNAMIC_RANKING_WIDTH - 20, ROW_PITCH ], color: INK } );
+	const peak = Math.max( 1, ...rows.map( row => row.uniqueKills ) );
+	cells(
+		[
+			copy( "UIIT_CTL_TC_HONOR_RANK" ),
+			copy( "UIIT_STT_TITLE" ),
+			copy( "UIIT_STT_LEVEL" ),
+			copy( "UIIT_PORT_DYNAMIC_RANKING_COL_UNIQUE_KILLS" )
+		],
+		py + HEAD_TOP,
+		HEADER
+	);
 	ops.push( {
 		kind: "rect",
 		rect: [ px + 10, py + LIST_TOP - 3, DYNAMIC_RANKING_WIDTH - 20, 1 ],
@@ -164,6 +136,19 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 
 	rows.slice( firstRow, firstRow + DYNAMIC_RANKING_PAGE_ROWS ).forEach( ( row, i ) => {
 		const top = py + LIST_TOP + i * ROW_PITCH;
+		const place = firstRow + i;
+		const accent = place === 0 ? AMBER : place === 1 ? SKY : JADE;
+		if ( i % 2 ) {
+			ops.push( { kind: "rect", rect: [ px + 10, top, DYNAMIC_RANKING_WIDTH - 44, ROW_PITCH ], color: STRIPE } );
+		}
+		if ( place < 3 ) ops.push( ...emblem( place === 0 ? "crown" : "medal", px + 48, top + 6, accent ) );
+		if ( row.uniqueKills ) {
+			ops.push( {
+				kind: "rect",
+				rect: [ px + 464, top + 8, Math.max( 1, Math.round( 52 * row.uniqueKills / peak ) ), 3 ],
+				color: accent
+			} );
+		}
 		cells(
 			[
 				String( firstRow + i + 1 ),
@@ -176,23 +161,23 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 		);
 	} );
 	if ( waiting ) {
-		ops.push( {
-			kind: "text",
-			value: "Waiting for the shard's answer - its ranking feed may be off.",
-			rect: [ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_DYNAMIC_RANKING_WAITING" ),
+				[ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	} else if ( rows.length === 0 ) {
-		ops.push( {
-			kind: "text",
-			value: "No ranked players yet.",
-			rect: [ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
-			color: HEADER,
-			hAlign: 1,
-			vAlign: 1
-		} );
+		ops.push(
+			boardText(
+				copy( "UIIT_PORT_DYNAMIC_RANKING_EMPTY" ),
+				[ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
+				HEADER,
+				1
+			)
+		);
 	}
 
 	if ( rows.length > DYNAMIC_RANKING_PAGE_ROWS ) {
@@ -208,14 +193,14 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 		} );
 	}
 
-	ops.push( {
-		kind: "text",
-		value: "The shard's top fifty. Re-asked while open.",
-		rect: [ px + 14, py + DYNAMIC_RANKING_HEIGHT - 36, 300, 16 ],
-		color: HEADER,
-		hAlign: 0,
-		vAlign: 1
-	} );
+	ops.push(
+		boardText(
+			copy( "UIIT_PORT_DYNAMIC_RANKING_FOOTNOTE" ),
+			[ px + 14, py + DYNAMIC_RANKING_HEIGHT - 36, 300, 16 ],
+			HEADER,
+			0
+		)
+	);
 
 	return {
 		ops,

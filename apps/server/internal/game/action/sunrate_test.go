@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/clientdata"
 )
@@ -70,7 +71,7 @@ func TestSunRateWidensTheRareRoll(t *testing.T) {
 			}
 			return 0, nil
 		}
-		group, ok := rt.selectEquipmentGroup(76, true)
+		group, ok := rt.equipmentGroup(monster.Instance{}, 76, true)
 		if ok != tc.wantOK || (ok && group != tc.want) {
 			t.Fatalf("%s: group %d ok %v, want %d/%v", tc.name, group, ok, tc.want, tc.wantOK)
 		}

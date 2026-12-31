@@ -301,3 +301,43 @@ func TestStackingEffectStepsAndRetiresOnlyWithItsMonster(t *testing.T) {
 		t.Fatalf("death cleanup %v", rows)
 	}
 }
+
+/*
+================
+TestTimedSelfEffectTakesAFreeSlotEachTime
+
+A boss's timed self effect needs no spent health entry: it installs, is
+refused while it is carried, and comes again once it has ended. A skill on
+no timer, or one the monster does not carry, is refused.
+================
+*/
+func TestTimedSelfEffectTakesAFreeSlotEachTime(t *testing.T) {
+	const timed, foreign, untimed = 34681, 35437, 22
+	s := damageTestState()
+	m := firstDamageTestMonster(t, s, "timed-self")
+	s.mu.Lock()
+	m.Ref.DefaultSkillIDs = [10]uint32{untimed, timed}
+	m.Nest.ConditionalSkills[0] = monster.ConditionalSkill{SkillID: untimed, Data: 50}
+	s.populationForObject("timed-self", m.Gid).instances.set(m.Gid, m)
+	s.mu.Unlock()
+	install := func(skill, token uint32, now int64) bool {
+		e := monster.SelfEffect{SkillID: skill, Token: token, Tag: 0x647275, First: 30, StartedAtMs: now, UntilMs: now + 30000}
+		return s.InstallMonsterSelfEffect("timed-self", m.Gid, e, now)
+	}
+	if install(foreign, 1, 1000) || install(untimed, 2, 1000) {
+		t.Fatal("a skill not carried, or on no timer, installed")
+	}
+	if !install(timed, 3, 1000) || install(timed, 4, 2000) {
+		t.Fatal("the timed effect must install once while it lasts")
+	}
+	live, _ := s.Get("timed-self", m.Gid)
+	if live.SelfEffects[0].Token != 0 || live.SelfEffects[1].Token != 3 {
+		t.Fatalf("slots = %+v, want the one no health entry owns", live.SelfEffects)
+	}
+	if rows := s.RetireMonsterSelfEffects(31001); len(rows) != 1 || rows[0].Tokens[0] != 3 {
+		t.Fatalf("expiry = %+v", rows)
+	}
+	if !install(timed, 5, 61000) {
+		t.Fatal("the effect did not come a second time")
+	}
+}

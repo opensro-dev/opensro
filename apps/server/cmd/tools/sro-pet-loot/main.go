@@ -25,7 +25,7 @@ main
 */
 func main() {
 	dir := flag.String("authority-dir", "", "stopped shard authority directory")
-	factor := flag.Float64("factor", -1, "0..1 chance per normal equipment drop; omit to inspect")
+	factor := flag.Float64("factor", -1, "0..1 chance per eligible equipment roll, including Unique bonus seals (one extra piece per kill). Omit to inspect")
 	flag.Parse()
 	if *dir == "" {
 		log.Fatal("-authority-dir is required")

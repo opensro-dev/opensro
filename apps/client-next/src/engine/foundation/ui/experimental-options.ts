@@ -25,7 +25,16 @@ import {
 	type HuntBerserkMode,
 	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
-import { renderScaleOf, type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
+import { type MacroVigorBook, vigorPreferences } from "@/engine/foundation/gameplay/sro-macro-vigor";
+import { type PetGearFilter, petGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
+import {
+	CHAT_TRANSLATE_LANGUAGE_DEFAULT,
+	type ChatTranslateLanguage,
+	parseChatTranslateLanguage
+} from "./chat-translate";
+import { storedExperimentalRecord } from "./experimental-storage";
+import { texturePreferences, videoPreferences } from "./experimental-render";
+import { type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
 
 // The display, storage and slice rules live beside this file; their names
 // are re-exported so every importer keeps one entry point.
@@ -57,8 +66,7 @@ export {
 	FIRST_EXPERIMENTAL_STORAGE_KEY,
 	FOURTH_EXPERIMENTAL_STORAGE_KEY,
 	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
-	SECOND_EXPERIMENTAL_STORAGE_KEY,
-	storedExperimentalOptions
+	SECOND_EXPERIMENTAL_STORAGE_KEY
 } from "./experimental-storage";
 
 // Port-only, not native (v1.696 interface, #5118): the row is listed now the HUD
@@ -86,6 +94,10 @@ export interface ExperimentalOptions {
 	// size; a missing or invalid stored value restores it.
 	readonly uiScale: number;
 	readonly chatTimestamps: boolean;
+	// Port-only, custom: auto-translate incoming player chat on-device using
+	// the browser's built-in Translator + LanguageDetector Web APIs.
+	readonly chatAutoTranslate: boolean;
+	readonly chatTranslateLanguage: ChatTranslateLanguage;
 	// Port-only, not native (#1976): a fifth chat tab, Event, holding the
 	// shard's channel-7 event notices (seal drops, plus results, item
 	// breaks, job kills) that otherwise land in All. On unless turned off
@@ -95,6 +107,8 @@ export interface ExperimentalOptions {
 	// Port-only, not native: use only the male warrior loading artwork.
 	// Off by default so both original loading backgrounds remain available.
 	readonly safeLoadingScreen: boolean;
+	// Port-only, custom. Skip only the title scenery on future launches.
+	readonly skipTitleScene: boolean;
 	// Port-only, not native: beginner atlas on M, explicitly enabled.
 	readonly monsterGuide: boolean;
 	readonly developerDiagnostics: boolean;
@@ -137,6 +151,11 @@ export interface ExperimentalOptions {
 	// scene renders into its own full-size colour and resolves into the
 	// frame through the FXAA pass. Off by default; off is the native frame.
 	readonly sceneFxaa: boolean;
+	// Port-only, not native: "Lower input delay". While the GPU is behind, a
+	// display refresh stays undrawn instead of adding another frame to the
+	// browser's queue (device/frame-queue.ts). Off by default; off counts no
+	// frames and draws every refresh as before.
+	readonly lowerInputDelay: boolean;
 	// Gameplay: a skill press's run-up walks before the server's answer.
 	readonly predictedRunUp: boolean;
 	// Camera: ease the follow target's height and the collision release
@@ -150,8 +169,10 @@ export interface ExperimentalOptions {
 	readonly unlimitedZoom: boolean;
 	// Port-only, not native: "Enhanced item glow". The later client's glow
 	// tiers (+6/8/10 beside +3/5/7/9) and its per-item enchant sparks
-	// (equipmentGlowCatalog, equipmentEnchantSparks). On by default (owner
-	// 2026-10-17, 2026-10-24); an explicit false restores the native v1.150 look.
+	// (equipmentGlowCatalog, equipmentEnchantSparks), and an ITEM_EVENT_ copy
+	// glowing like its regular item (EquipmentRecord.glowFrom; owner
+	// 2026-12-17). On by default (owner 2026-10-17, 2026-10-24); an explicit
+	// false restores the native v1.150 look.
 	readonly enchantSparks: boolean;
 	// Port-only, not native: the Actions window gains Auto Select (action 1005,
 	// select-nearest.ts). Native holds the code but no row or key reaches it.
@@ -241,6 +262,13 @@ export interface ExperimentalOptions {
 	// answer comes and the window only waits. On by default (owner,
 	// 2026-12-06, #5856).
 	readonly dynamicRanking: boolean;
+	// Port-only, custom: the ranked 1v1/2v2 duel queue (pvp-duel-hud.ts) -
+	// the crossed-swords icon in the right column, the queue window, the
+	// match's top-center countdown, score and leash warning, and the PvP
+	// Kings board in the Features menu. Nothing shows until the shard
+	// answers the status ask (server SRO_PVP_QUEUE, off by default), so
+	// the row reads on.
+	readonly pvpQueue: boolean;
 	// Port-only, not native: holding V (UIIT_STT_USER_MOSTER_BLIND) also
 	// hides other players' pets and transports. The original hides only
 	// monsters and players (8602C0, 85E550): a COS draws through its owner
@@ -280,6 +308,10 @@ export interface ExperimentalOptions {
 	// v1.150 client draws its scrolls (856500). On unless turned off
 	// (the owner's ask, 2026-12-10); off is the original scrolls.
 	readonly questMarkerColors: boolean;
+	// Port-only, custom: an Enraged unique wears the Berserk body aura and
+	// tint (foundation/animation/enraged-berserk.ts). Visual only. On
+	// unless turned off: it replaces the ground rings the missions shipped.
+	readonly enragedBerserkAura: boolean;
 	// Port-only, not native (#4527): the auto-reload that empties the
 	// quiver takes the smallest matching bag stack of bolts or arrows
 	// instead of the native lowest bag slot (ties still go to the lower
@@ -338,6 +370,16 @@ export interface ExperimentalOptions {
 	readonly petFilterAlchemy: boolean;
 	readonly petFilterPotions: boolean;
 	readonly petFilterOther: boolean;
+	// Port-only (SRO_ATTACK_PET_EXPANSION): collect attack-pet gear (collars,
+	// harnesses, charms) while petPickupFilter is on, further narrowed by
+	// petGearFilter (degrees, slots, seals, blue rarity & affix categories).
+	readonly petFilterPetGear: boolean;
+	readonly petGearFilter: PetGearFilter;
+	// Port-only, custom: pickup pet Transfer All (T), Auto-Sell ($) on the pet
+	// bag and NPC shop title bars, and keeping the pick-pet inventory open
+	// beside an NPC shop. Off by default; off, title bars and shop/pet-window
+	// exclusivity are native.
+	readonly petBagActions: boolean;
 	// Port-only, not native: a touch tap on an item or skill slot also keeps
 	// its tooltip up until the next touch elsewhere or a scroll (#1243); the
 	// tap's own action is unchanged. Touch only. On by default (the owner's
@@ -353,6 +395,9 @@ export interface ExperimentalOptions {
 	// The later client only tints the ground on the M map. Off unless
 	// turned on; off, the minimap is unchanged.
 	readonly guideWaypoint: boolean;
+	// Port-only, not native: the minimap also shows the speed the character
+	// or its mount moves at. Off unless turned on; off, the minimap is native.
+	readonly movementSpeed: boolean;
 	// Port-only, not native: the world map (M, never the minimap) offers a
 	// "Unique spawns" box at its foot, off until ticked; with both on it
 	// draws one unique sign on every nest a unique may spawn from, all
@@ -366,23 +411,25 @@ export interface ExperimentalOptions {
 	// the top seal reads differently the moment it lands. Other players'
 	// drops are never marked. Off unless turned on.
 	readonly sunDropMarker: boolean;
-	// Port-only, not native: the portal-out cue (SND_WARP, gatein.wav) when
-	// the world arrives. The native row has no traced caller - the gate at
-	// 0x68eafd in 0x68e530 never reaches it on the traced path - so the
-	// native arrival is silent. Off unless turned on.
-	readonly warpArrivalSound: boolean;
+	// Port-only, custom: potions, pills, arrows, bolts, alchemy materials and
+	// plain return scrolls on the ground are not shown to this player
+	// (ground-item's junkDrop). Off unless turned on; off is native.
+	readonly hideJunkDrops: boolean;
+	// Port-only, custom: the Magic Pang reels spin 0.8 s, as long as alchemy
+	// prepares, instead of the native 4 s (642170, timer 2). On unless
+	// turned off (the owner's choice, 2026-12-25); off is native.
+	readonly quickMagicPang: boolean;
+	// Port-only, custom: a card beside the trade windows says what a town's
+	// fortress tax takes. The original names the tax only in the line over a
+	// merchant's menu (5D9337). On unless turned off (the owner's choice,
+	// 2026-12-27); off is native.
+	readonly tradeTaxCard: boolean;
 	// Port-only, not native: the four Christmas carols (event_carol_01..04,
 	// music mode 1) while the Christmas event group (1) is on. The native
 	// carol branch (8F7A43) is reached only through the music manager's
 	// SetMusicMode (8FC550, vtable slot 0x58), which no v1.150 code calls,
 	// so the native event plays the region music. Off unless turned on.
 	readonly christmasCarols: boolean;
-	// Port-only, not native (#5802): dungeon footsteps sound the floor's
-	// texture (stone, wood, water) from the build's dungeon tile grid
-	// (dungeonSoundTiles.mjs). The original's dungeon ground-query surface
-	// is not traced yet, so off by default; off is every dungeon floor
-	// unclassified (DIRT), as #5538 left it.
-	readonly dungeonFootsteps: boolean;
 	// Port-only, not native (owner 2026-11-28): a rostered staff member's
 	// name board (a name that only starts with [GM] does not count) wears
 	// a pulsing gold halo and rising sparks; the name itself is unchanged
@@ -393,6 +440,22 @@ export interface ExperimentalOptions {
 	// hidden until the next login (server-event-hud.ts). On unless turned
 	// off (owner, 2026-12-06); off is that native close.
 	readonly serverEventReopen: boolean;
+	// Port-only, not native: a header over the quest tracker folds it and
+	// drags it (quest-tracker-frame.ts); the v1.150 and v1.696 trackers have
+	// none. On unless turned off (owner, 2026-12-12); off is the native
+	// tracker.
+	readonly questTrackerFrame: boolean;
+	// Port-only, not native: a title band over the renewal mall's goods
+	// names the category and sub (renewal-mall-title.ts); the v1.696
+	// window names them only in its rail. On unless turned off (owner,
+	// 2026-12-12); off is the native window.
+	readonly mallGoodsTitle: boolean;
+	// Port-only, custom (server SRO_SERVER_MISSIONS): the Server Mission
+	// gauge, its restore icon and its panel. The shard's switch decides
+	// whether the engine runs; off, this tab only hides its UI (owner F46:
+	// on by default; the server's notices and the player's part in the
+	// mission do not depend on it).
+	readonly serverMissions: boolean;
 	// Port-only, not native (#2496): a rare item's seal line sits under the
 	// item name. 558FF0 appends it after the requirement rows (the 56B099
 	// call in FormatWeapon, after 568500). Off unless turned on; off is the
@@ -410,15 +473,25 @@ export interface ExperimentalOptions {
 	readonly sroMacro: boolean;
 	// Port-only, custom: inspect and reorder the Macro skill grids.
 	readonly macroSkillEditor: boolean;
+	readonly flexibleGameWindows: boolean;
+	readonly macroHuntDropdowns: boolean;
+	readonly unifiedPotionRecovery: boolean;
+	readonly macroPotionSliders: boolean;
+	readonly macroVigor?: MacroVigorBook;
 	// Port-only, custom Auto Hunt choices; both off by default.
 	readonly macroStayInCenter: boolean;
 	readonly macroDotLimit: boolean;
+	// Port-only, custom (#6351): an empty Attack list swings normal hits
+	// with Auto-Skills off. Off is native: skill-off means no attacks.
+	readonly macroEmptyAttackSwing: boolean;
 	// Port-only, custom. Leave the native Hunt block untouched when off.
 	readonly macroHuntPolicies: boolean;
 	readonly macroBerserkMode: HuntBerserkMode;
 	readonly macroMonsterPriority: HuntMonsterPriority;
 	readonly macroMunitionReturn: boolean;
-	readonly macroAttackOnlyImbue: boolean;
+	readonly macroPartyRevive: boolean;
+	// Port-only, custom: Auto-Skills also uses the attack pet's skills.
+	readonly macroPetSkills: boolean;
 	// Port-only, not native (#3532): the Event Calendar window over the
 	// public schedule feed (#3520). On by default (owner, 2026-12-06,
 	// #5856); off, the Features menu has no calendar entry of its own.
@@ -434,6 +507,12 @@ export interface ExperimentalOptions {
 	// honor entry and the window never opens. The server sides it with
 	// SRO_JOB_HONOR; with that off nothing is ever sent.
 	readonly jobHonor: boolean;
+	// Port-only, not native to v1.150 (later-native v1.696, #5994): the
+	// Temple area Point window over the Egypt temple area-point feed. Off
+	// unless turned on; off, the Features menu has no temple entry, the
+	// window never opens and no 0x74DF is sent. The server sides it with
+	// SRO_PHARAOH_TEMPLE; with that off nothing is ever answered.
+	readonly templeReputation: boolean;
 	// Port-only, not native (#3255): the Attendance Calendar window over
 	// the attendance feed. On by default (owner, 2026-12-05); off by the
 	// player's choice, the Features menu has
@@ -455,6 +534,12 @@ export interface ExperimentalOptions {
 	// interface (CNIFUnderMenuBar, CNIFMinimap, the v1.696 resinfo windows)
 	// in place of v1.150's. Off unless turned on; off, every window is v1.150's.
 	readonly v1696Interface: boolean;
+	// Port-only, custom: the Click bar, ten browser-kept shortcuts for the
+	// mouse (click-bar.ts). On by default on desktop (owner, 2026-12-27).
+	readonly clickBar: boolean;
+	// Port-only, custom: the player's own skill bar keys (quickbar-keys.ts).
+	// Off unless turned on; off, F1-F4, 1-0 and Space+1-0 are v1.150's.
+	readonly quickbarKeys: boolean;
 	// Port-only, not native (#3917): the guild manager's GP history row
 	// in the NPC talk menu (the later client's read). Off unless turned
 	// on; off, the manager's menu is the native 5D9100 list.
@@ -475,7 +560,7 @@ Only boolean preferences may be passed to the window's toggle action.
 ================
 */
 export type ExperimentalKey = {
-	[Key in keyof ExperimentalOptions]: ExperimentalOptions[Key] extends boolean ? Key : never;
+	[Key in keyof ExperimentalOptions]-?: ExperimentalOptions[Key] extends boolean ? Key : never;
 }[keyof ExperimentalOptions];
 
 /*
@@ -486,7 +571,7 @@ Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
 compressedTextures, jobKillNotices, dropPlusNotices,
 breakNotices, highlightEventNotices, exchangeClickShortcuts, noticeLinks, chatItemLinks, shortNotices,
 petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTransport, eventChatTab, transportAutoPotion,
-christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
+christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), questTrackerFrame and mallGoodsTitle (owner, 2026-12-12), serverMissions (owner F46, 2026-12-12), quickMagicPang (owner, 2026-12-25), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
 eventCalendar, uniqueStatus, uniqueHistory, dynamicRanking, jobHonor and mainMenu
 (owner, 2026-12-06, #5856), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
@@ -507,37 +592,24 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		value as Record<string, unknown> :
 		{};
 	const enabled = ( key: ExperimentalKey ) => record[key] === true;
+	const petFilterOther = record.petFilterOther !== false;
 	return {
-		renderScale: renderScaleOf( record.renderScale ),
-		phoneRenderCap: record.phoneRenderCap !== false,
+		...videoPreferences( record ),
+		...texturePreferences( record ),
 		uiScale: uiScaleStop( record.uiScale ) ?? UI_SCALE_DEFAULT,
 		chatTimestamps: enabled( "chatTimestamps" ),
+		chatAutoTranslate: enabled( "chatAutoTranslate" ),
+		chatTranslateLanguage: parseChatTranslateLanguage(
+			record.chatTranslateLanguage ?? CHAT_TRANSLATE_LANGUAGE_DEFAULT
+		),
 		eventChatTab: record.eventChatTab !== false,
 		safeLoadingScreen: enabled( "safeLoadingScreen" ),
+		skipTitleScene: enabled( "skipTitleScene" ),
 		monsterGuide: enabled( "monsterGuide" ),
 		developerDiagnostics: enabled( "developerDiagnostics" ),
 		replayRecorder: enabled( "replayRecorder" ),
-		postProcessing: enabled( "postProcessing" ),
-		anisotropicFiltering: enabled( "anisotropicFiltering" ),
-		heightFog: enabled( "heightFog" ),
-		dynamicSun: enabled( "dynamicSun" ),
-		floatBloom: enabled( "floatBloom" ),
-		hdrToneMap: enabled( "hdrToneMap" ),
-		sunShadow: enabled( "sunShadow" ),
-		perPixelLighting: enabled( "perPixelLighting" ),
-		ambientOcclusion: enabled( "ambientOcclusion" ),
-		skyDetail: enabled( "skyDetail" ),
-		hideWeather: enabled( "hideWeather" ),
-		msaa: enabled( "msaa" ),
-		sceneFxaa: enabled( "sceneFxaa" ),
 		predictedRunUp: record.predictedRunUp !== false,
-		smoothCamera: record.smoothCamera !== false,
 		unlimitedZoom: enabled( "unlimitedZoom" ),
-		enchantSparks: record.enchantSparks !== false,
-		compressedTextures: record.compressedTextures !== false,
-		hdTextures: enabled( "hdTextures" ),
-		wholeGameInstall: enabled( "wholeGameInstall" ),
-		bc7Textures: enabled( "bc7Textures" ),
 		otherPlayerEffects: record.otherPlayerEffects === "simplified" || record.otherPlayerEffects === "none" ?
 			record.otherPlayerEffects :
 			OTHER_PLAYER_EFFECTS_DEFAULT,
@@ -549,7 +621,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		uniqueStatus: record.uniqueStatus !== false,
 		uniqueHistory: record.uniqueHistory !== false,
 		dynamicRanking: record.dynamicRanking !== false,
-		vHidesCompanions: enabled( "vHidesCompanions" ),
+		pvpQueue: record.pvpQueue !== false,
 		exchangeClickShortcuts: record.exchangeClickShortcuts !== false,
 		noticeLinks: record.noticeLinks !== false,
 		chatItemLinks: record.chatItemLinks !== false,
@@ -558,6 +630,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		warlockDotIcons: enabled( "warlockDotIcons" ),
 		homingProjectiles: enabled( "homingProjectiles" ),
 		questMarkerColors: record.questMarkerColors !== false,
+		enragedBerserkAura: record.enragedBerserkAura !== false,
 		smallestAmmoStack: enabled( "smallestAmmoStack" ),
 		predictedQueuedCast: enabled( "predictedQueuedCast" ),
 		transportAutoPotion: record.transportAutoPotion !== false,
@@ -570,36 +643,54 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		petFilterEquipment: record.petFilterEquipment !== false,
 		petFilterAlchemy: record.petFilterAlchemy !== false,
 		petFilterPotions: record.petFilterPotions !== false,
-		petFilterOther: record.petFilterOther !== false,
+		petFilterOther,
+		petFilterPetGear: record.petFilterPetGear === undefined ? petFilterOther : record.petFilterPetGear !== false,
+		petGearFilter: petGearFilter( record.petGearFilter ),
+		petBagActions: enabled( "petBagActions" ),
 		touchInspect: record.touchInspect !== false,
 		questTrackerMarkers: enabled( "questTrackerMarkers" ),
 		guideWaypoint: enabled( "guideWaypoint" ),
+		movementSpeed: enabled( "movementSpeed" ),
 		uniqueSpawnPoints: record.uniqueSpawnPoints !== false,
 		sunDropMarker: enabled( "sunDropMarker" ),
-		warpArrivalSound: enabled( "warpArrivalSound" ),
+		hideJunkDrops: enabled( "hideJunkDrops" ),
+		quickMagicPang: record.quickMagicPang !== false,
+		tradeTaxCard: record.tradeTaxCard !== false,
 		christmasCarols: record.christmasCarols !== false,
-		dungeonFootsteps: enabled( "dungeonFootsteps" ),
 		staffNameplateFx: record.staffNameplateFx !== false,
 		serverEventReopen: record.serverEventReopen !== false,
+		questTrackerFrame: record.questTrackerFrame !== false,
+		mallGoodsTitle: record.mallGoodsTitle !== false,
+		serverMissions: record.serverMissions !== false,
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,
 		macroSkillEditor: enabled( "macroSkillEditor" ),
+		flexibleGameWindows: enabled( "flexibleGameWindows" ),
+		macroHuntDropdowns: enabled( "macroHuntDropdowns" ),
+		unifiedPotionRecovery: enabled( "unifiedPotionRecovery" ),
+		macroPotionSliders: enabled( "macroPotionSliders" ),
+		...vigorPreferences( record.macroVigor ),
 		macroStayInCenter: enabled( "macroStayInCenter" ),
 		macroDotLimit: enabled( "macroDotLimit" ),
+		macroEmptyAttackSwing: enabled( "macroEmptyAttackSwing" ),
 		macroHuntPolicies: enabled( "macroHuntPolicies" ),
 		macroBerserkMode: HUNT_BERSERK_MODES.find( mode => mode === record.macroBerserkMode ) ?? "none",
 		macroMonsterPriority: HUNT_MONSTER_PRIORITIES.find( priority => priority === record.macroMonsterPriority ) ??
 			"none",
 		macroMunitionReturn: enabled( "macroMunitionReturn" ),
-		macroAttackOnlyImbue: enabled( "macroAttackOnlyImbue" ),
+		macroPartyRevive: enabled( "macroPartyRevive" ),
+		macroPetSkills: enabled( "macroPetSkills" ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,
+		templeReputation: enabled( "templeReputation" ),
 		attendanceCalendar: record.attendanceCalendar !== false,
 		attendanceNotice: enabled( "attendanceNotice" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),
+		clickBar: record.clickBar !== false,
+		quickbarKeys: enabled( "quickbarKeys" ),
 		guildGpHistory: enabled( "guildGpHistory" ),
 		fortressIntroduction: enabled( "fortressIntroduction" )
 	};
@@ -615,4 +706,17 @@ Parses the developer preview switch while the Experimental row is hidden (#5118)
 export function previewInterfaceOption( search: string ): boolean | null {
 	const value = new URLSearchParams( search ).get( "v1696ui" );
 	return value === "1" ? true : value === "0" ? false : null;
+}
+
+/*
+================
+storedExperimentalOptions
+================
+*/
+export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | undefined ): {
+	readonly options: ExperimentalOptions;
+	readonly raw: unknown;
+} {
+	const raw = storedExperimentalRecord( storage );
+	return { options: experimentalOptions( raw ), raw };
 }

@@ -155,13 +155,17 @@ func VerifyAgentSession(
 	if parsed.expiry > now.Add(AgentSessionMaxLifetime).Unix() {
 		return AgentSessionClaims{}, ErrAgentSessionTooFar
 	}
+	return parsed.claims(), nil
+}
+
+func (parsed parsedAgentSession) claims() AgentSessionClaims {
 	return AgentSessionClaims{
 		AccountID: parsed.accountID,
 		ShardID:   parsed.shardID,
 		ExpiresAt: time.Unix(parsed.expiry, 0),
 		Epoch:     binary.BigEndian.Uint64(parsed.nonce[:8]),
 		Nonce:     parsed.nonceText,
-	}, nil
+	}
 }
 
 type parsedAgentSession struct {

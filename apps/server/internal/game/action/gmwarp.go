@@ -10,10 +10,8 @@ package action
 import (
 	log "github.com/sirupsen/logrus"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -58,11 +56,8 @@ func (rt *Runtime) WarpGM(division, name string, p wire.Position) bool {
 		if !admitted {
 			why = "the destination is not valid terrain (region, frame, height or surface)"
 		}
-		// INFERENCE: /warp names field coordinates (the GM tool targets the
-		// region grid the field map loads); a GM inside a fortress or instance
-		// is brought out to the field rather than left at field coordinates
-		// inside a world whose map does not hold them.
-		return travelPoint{spawn: destination, world: instance.ID(domain.DefaultWorldInstance)}, admitted
+		// A coordinate warp into a siege map must join its player population.
+		return travelPoint{spawn: destination, world: rt.portals.warpWorld(destination.RegionID)}, admitted
 	})
 	if !moved {
 		if why == "" {

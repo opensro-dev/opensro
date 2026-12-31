@@ -88,17 +88,26 @@ export function createReverseReturnHud() {
 	================
 	partyOffered
 
-	The party row's offer (#4391): another member exists to move to.
+	The shard offers party travel and another member exists (#4391).
 	The box's row and the party window share this one test, so the row
 	is never offered when its window would list nobody.
 	================
 	*/
 	function partyOffered( game: GameplayState | null | undefined ): boolean {
-		return (game?.social?.members ?? []).some( member => member.id !== game?.localGid );
+		return game?.reverseReturnParty === true &&
+			(game.social?.members ?? []).some( member => member.id !== game.localGid );
 	}
 	return {
 		reconcile,
 		partyOffered,
+		// A later modal replaces the control list. The still-pending scroll
+		// regains input only after its own buttons are visible again.
+		ownsControl( id: string | null ) {
+			if ( id === null || !pending || mapping ) return false;
+			if ( window === null ) return id.startsWith( "reverse-scroll" );
+			return id === "reverse-window-close" || id === "reverse-user-enroll" ||
+				id === "reverse-user-move" || id.startsWith( "reverse-party:" );
+		},
 		/*
 		================
 		open

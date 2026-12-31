@@ -113,6 +113,9 @@ export function createDeferredParticles() {
 		// visible - and no frame ever waits on the GPU for it (#2573).
 		issue() {
 			if ( !due || !eligible.length || issued ) return false;
+			// A retained crowd may draw the same plan again after delivery.
+			// Spend the slot once, even when the answer arrived between draws.
+			due = false;
 			issued = new Map( eligible.map( id => [ id, rows.get( id )! ] ) );
 			return true;
 		},

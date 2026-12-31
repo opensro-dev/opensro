@@ -219,7 +219,10 @@ export function createFrontendStage( assets: AssetOwner, renderer: Renderer, bas
 				if ( retrying ) return;
 				if ( !manifest && !jobs.size && assets.available() > 0 ) request( wanted, "manifest" );
 				if ( manifest && !worldRequested && assets.available() > 0 ) {
-					request( manifest.regionBundlePublicPath + new URL( wanted, base ).hash, "world" );
+					// Full-detail stages always draw LOD 0. Keep distance stages and their preloads adaptive.
+					const params = new URLSearchParams( new URL( wanted, base ).hash.slice( 1 ) );
+					if ( terrainDetail === "full" ) params.set( "detail", "full" );
+					request( manifest.regionBundlePublicPath + (params.size ? "#" + params : ""), "world" );
 					worldRequested = true;
 				}
 				if ( settles && !settleAsked && sceneId !== null && ready() ) {
@@ -272,6 +275,21 @@ export function createFrontendStage( assets: AssetOwner, renderer: Renderer, bas
 					stats.residentGroups /
 					Math.max( 1, stats.residentGroups + stats.pendingGroups + stats.pendingTextures ) :
 					0)) / 3;
+		},
+		/*
+		================
+		waiting
+
+		What the stage has asked for and not received, for a stalled load's
+		report: the free request slots, the first texture the scene still
+		needs, and its open requests. The paths stand last: a report's text
+		is cut at a fixed length.
+		================
+		*/
+		waiting(): string {
+			const open = [ ...jobs.values() ].map( job => job.path );
+			return `free slots ${assets.available()}, open ${open.length}, ` +
+				`needs ${renderer.neededWorldTextures()[0] ?? "no texture"} [${open.join( ", " )}]`;
 		},
 		ready,
 		manifest: () => manifest,

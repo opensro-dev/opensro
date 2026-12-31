@@ -13,7 +13,11 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
+// The guild fixture lists fewer members than this.
+const GUILD_MEMBERS = 12;
+
 test(
 	"native guild war dialogs and hostile rows send through production UI owners",
 	{ timeout: 90000 },
@@ -25,7 +29,7 @@ test(
 			await page.waitForFunction( () =>
 				document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 			);
-			await page.evaluate( async () => {
+			await page.evaluate( async levelCap => {
 				localStorage.removeItem( "sro:v1150:game-options:1" );
 				const entry = Array.from( document.scripts ).find( s =>
 					s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
@@ -36,40 +40,11 @@ test(
 				const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" ),
 					{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 					{ createPlatform } = await import( "/src/engine/runtime/platform/platform.ts" );
-				const jobs = new Map(),
-					requests = [],
-					commands = [],
-					renderer = createRenderer( document.querySelector( "canvas" ) );
-				let serial = 0, scene = null;
-				const assets = {
-					available: () => Math.max( 0, 32 - jobs.size ),
-					request( url, limit, kind ) {
-						const id = ++serial;
-						jobs.set( id, null );
-						requests.push( url );
-						fetch( url ).then( async r => {
-							if ( !r.ok ) throw Error( r.status + " " + url );
-							const result = kind === "png" ?
-								{ kind: "image", image: await createImageBitmap( await r.blob() ) } :
-								{ kind: "bytes", buffer: await r.arrayBuffer() };
-							if ( jobs.has( id ) ) jobs.set( id, result );
-							else if ( result.kind === "image" ) result.image?.close();
-						} ).catch( e => {
-							if ( jobs.has( id ) ) jobs.set( id, { kind: "error", error: String( e ) } );
-						} );
-						return id;
-					},
-					take( id ) {
-						const result = jobs.get( id );
-						if ( result ) jobs.delete( id );
-						return result;
-					},
-					cancel( id ) {
-						const result = jobs.get( id );
-						if ( result?.kind === "image" ) result.image.close();
-						jobs.delete( id );
-					}
-				};
+				const { createRecordingAssets } = await import( "/tests/browser/recording-assets.mjs" );
+				const commands = [],
+					renderer = createRenderer( document.querySelector( "canvas" ) ),
+					{ assets, requests, pending } = await createRecordingAssets( await renderer.textureFeatures() );
+				let scene = null;
 				let platform;
 				const ui = createUi( {
 					assets,
@@ -104,6 +79,7 @@ test(
 						characters: [ { id: 1, name: "Fixture", level: 1, maxHp: 200, maxMp: 200 } ]
 					},
 					gameplay: {
+						levelCap,
 						localGid: 1,
 						inventory: [],
 						inventorySlotCount: 45,
@@ -164,7 +140,7 @@ test(
 						return scene;
 					},
 					get pending() {
-						return jobs.size;
+						return pending();
 					},
 					draw() {
 						const semantic = ui.step( { ...state }, performance.now() );
@@ -174,7 +150,7 @@ test(
 				};
 				warFixture.draw();
 				ui.event( { kind: "activate", id: "open-window:Guild" } );
-			} );
+			}, configuredLevelCap() );
 
 			const draw = async id =>
 				page.waitForFunction(
@@ -368,10 +344,17 @@ test(
 			} );
 			await draw( "social-member:20" );
 			await page.locator( '[data-ui-id="social-member:20"]' ).hover();
-			await page.mouse.wheel( 0, 100 );
+			const wheelMembers = async delta => {
+				for ( let row = 0; row < GUILD_MEMBERS; row++ ) {
+					await page.mouse.wheel( 0, delta );
+					await page.evaluate( () => warFixture.draw() );
+				}
+			};
+			// One row per wheel step, as every native list.
+			await wheelMembers( 100 );
 			await draw( "social-member:29" );
 			await page.screenshot( { path: "temp/artifacts/guild-war/members-scrolled.png" } );
-			await page.mouse.wheel( 0, -100 );
+			await wheelMembers( -100 );
 			await draw( "social-member:20" );
 			await click( "social-member:20" );
 			await draw( "guild-dialog:authority" );
@@ -499,7 +482,7 @@ test(
 			await draw( "guild-transfer-member:20" );
 			assert.equal( await page.locator( '[data-ui-id="guild-manager-yes"]' ).isDisabled(), true );
 			await page.locator( '[data-ui-id="guild-transfer-member:20"]' ).hover();
-			await page.mouse.wheel( 0, 100 );
+			await wheelMembers( 100 );
 			await draw( "guild-transfer-member:27" );
 			await click( "guild-transfer-member:27" );
 			await page.screenshot( { path: "temp/artifacts/guild-war/manager-transfer-selected.png" } );
@@ -515,6 +498,21 @@ test(
 				warFixture.draw();
 			} );
 			await click( "npc-guild:vote" );
+			assert.deepEqual( await page.evaluate( () => warFixture.commands.at( -1 ).command ), {
+				kind: "guild-vote-join",
+				vote: 88
+			} );
+			assert.equal( await page.locator( '[data-ui-id="guild-election-remaining"]' ).count(), 0 );
+			// The window opens when the server's answer brings the candidates.
+			await page.evaluate( () => {
+				warFixture.state.gameplay.social.guild.votes = [ {
+					id: 88,
+					kind: 0,
+					remainingMs: 119999,
+					candidates: [ { id: 20, ballots: 0 } ]
+				} ];
+				warFixture.draw();
+			} );
 			await draw( "guild-election-remaining" );
 			assert.equal( await page.locator( '[data-ui-id="guild-manager-yes"]' ).isDisabled(), true );
 			assert.match(

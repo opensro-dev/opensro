@@ -52,12 +52,34 @@ func stockTavern(c *commerce.Catalog, refs enterworld.ItemRefSource) error {
 	return nil
 }
 
-// ConfigureCommerce loads the shipped catalogue plus the operator’s extra goods.
-func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) error {
-	if rt.AttackPetExpansion {
+// shopTabCount bounds an NPC's tabs: an offer names its tab in one byte.
+const shopTabCount = 256
+
+/*
+================
+LoadShopStock
+
+GameWorld and the public catalogue must append the same stable stock
+after the configured goods, without modifying the caller's slice.
+================
+*/
+func LoadShopStock(dir string, refs enterworld.ItemRefSource, extra []commerce.ExtraGood, petExpansion bool) (*commerce.Catalog, error) {
+	if petExpansion {
 		extra = append(append([]commerce.ExtraGood(nil), extra...), petStableGoods()...)
 	}
-	c, e := commerce.LoadWithExtraGoods(dir, rt.deps.ItemReferences(), extra)
+	return commerce.LoadWithExtraGoods(dir, refs, extra)
+}
+
+/*
+================
+ConfigureCommerce
+
+================
+*/
+
+// ConfigureCommerce loads the shipped catalogue plus the operator’s extra goods.
+func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) error {
+	c, e := LoadShopStock(dir, rt.deps.ItemReferences(), extra, rt.AttackPetExpansion)
 	if e != nil {
 		return e
 	}
@@ -82,6 +104,11 @@ func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) err
 	// the original game sold there (#2842).
 	if rt.AlexandriaHideD11Goods {
 		c.WithholdAlexandriaD11()
+	}
+	// Port-only, wave 1 (commerce/honorsox.go): the honor shops' sealed
+	// weapons leave while the earned goods list.
+	if rt.HonorSoxWithheld {
+		c.WithholdGoods(commerce.HonorSoxGood)
 	}
 	if rt.TradeTiers {
 		// Port-only, not native: the shops price trade goods with their
@@ -130,6 +157,7 @@ shopOffer
 ================
 */
 type shopOffer struct {
+	Resale        string             `json:"resale,omitempty"`
 	PurchaseLimit uint16             `json:"purchaseLimit"`
 	Previews      []shopInventoryRow `json:"previews"`
 	Contents      []shopContent      `json:"contents,omitempty"`
@@ -182,6 +210,11 @@ type shopProjection struct {
 	// (port-only, not native: the v1.150 client shows an honor balance
 	// only in the Academy window). Off, the catalogue is the native one.
 	HonorPoints *uint64 `json:"honorPoints,omitempty"`
+	// TownTaxes: the towns that tax this character's trade goods now, and
+	// TaxOnProfit whether the tax is taken from the profit alone. Port-only
+	// (tradetax_notice.go), sent only by a specialty shop.
+	TownTaxes   []shopTownTax `json:"townTaxes,omitempty"`
+	TaxOnProfit bool          `json:"taxOnProfit,omitempty"`
 }
 
 /*
@@ -217,7 +250,7 @@ func (rt *Runtime) eachShopOffer(npc simulation.NpcDef, visit func(uint8, commer
 	index := 0
 	for _, group := range npc.NpcTalkStoreGroups {
 		for _, tab := range group.Tabs {
-			if index > 255 {
+			if index >= shopTabCount {
 				return
 			}
 			for _, offer := range rt.Commerce.Tabs[tab.TabID] {
@@ -229,6 +262,31 @@ func (rt *Runtime) eachShopOffer(npc simulation.NpcDef, visit func(uint8, commer
 			index++
 		}
 	}
+}
+
+/*
+================
+shopTabs
+
+The NPC's tabs as the shop window lists them, each at its index among
+all of the NPC's tabs (an offer and a buy name a tab by it). A tab a
+withholding pass emptied is left out (Catalog.Emptied, port-only: no
+authored tab is empty): the window shows no empty page, and the rest
+keep their indexes.
+================
+*/
+func (rt *Runtime) shopTabs(npc simulation.NpcDef) []shopTabPresentation {
+	tabs := []shopTabPresentation{}
+	index := 0
+	for _, group := range npc.NpcTalkStoreGroups {
+		for _, tab := range group.Tabs {
+			if index < shopTabCount && !rt.Commerce.Emptied(tab.TabID) {
+				tabs = append(tabs, shopTabPresentation{Index: uint8(index), LabelSymbol: tab.LabelSymbol})
+			}
+			index++
+		}
+	}
+	return tabs
 }
 
 /*
@@ -247,18 +305,16 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 		if npc.TalkFlags&simulation.NpcTalkFlagSpecialTrade != 0 && snapshot.ActiveCOS != nil && snapshot.ActiveCOS.Summoned {
 			p.CosGID = snapshot.ActiveCOS.GID
 		}
-		for _, group := range npc.NpcTalkStoreGroups {
-			for _, tab := range group.Tabs {
-				if len(p.Tabs) < 256 {
-					p.Tabs = append(p.Tabs, shopTabPresentation{Index: uint8(len(p.Tabs)), LabelSymbol: tab.LabelSymbol})
-				}
-			}
+		if npc.TalkFlags&simulation.NpcTalkFlagSpecialTrade != 0 {
+			p.TownTaxes = rt.tradeTownTaxes(division, snapshot)
+			p.TaxOnProfit = rt.TradeTaxProfitOnly && len(p.TownTaxes) > 0
 		}
+		p.Tabs = rt.shopTabs(npc)
 		p.Buyback = rt.buybackOffers(rt.characterSnapshot(division, c), npc.RefObjID)
 		p.SaleQuotes = rt.shopSaleQuotes(division, snapshot, npc)
 		tax := rt.commerceTax(division, npc, snapshot)
 		rt.eachShopOffer(npc, func(tab uint8, o commerce.Offer) {
-			price, valid := offerUnitPrice(o, tax)
+			price, valid := offerUnitPrice(o, rt.offerTax(o, tax))
 			if !valid {
 				return
 			}
@@ -301,6 +357,9 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				}
 			}
 			offer := shopOffer{PurchaseLimit: purchaseLimit, Previews: previews, Contents: contents, Tab: tab, Slot: o.Slot, Ref: o.Ref.RefObjID, Name: o.Ref.Name, Price: strconv.FormatUint(price, 10), Currency: o.Currency, Prices: prices, Stack: o.Stack}
+			if o.Currency == commerce.PaymentGold && rt.Commerce.ConfirmPurchases() {
+				offer.Resale = rt.shopPackageResale(o, templates, contents, tax)
+			}
 			if o.HonorAmount() > 0 && rt.HonorWallet != nil && p.HonorPoints == nil {
 				balance := rt.HonorWallet.Balance(snapshot)
 				p.HonorPoints = &balance
@@ -314,6 +373,31 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 	}
 	b, _ := json.Marshal(p)
 	return wire.Frame{Opcode: opShopCatalog, Payload: b}
+}
+
+/*
+================
+shopPackageResale
+
+Quote one full package. Route goods and mixed packs have no fixed return.
+================
+*/
+func (rt *Runtime) shopPackageResale(o commerce.Offer, templates []commerce.Content, contents []shopContent, tax commerce.Tax) string {
+	if o.CharacterBound {
+		return "0"
+	}
+	if len(templates) != 1 || inventory.IsTradeGoods(o.Ref.TypeFlags()) {
+		return "variable"
+	}
+	item := inventory.Item{RefObjID: o.Ref.RefObjID, Codename: o.Ref.Codename, TypeFlags: o.Ref.TypeFlags()}
+	if !commerceItemSaleAdmitted(o.Ref, item) || commerceFreeSale(item, false) {
+		return "0"
+	}
+	price, _, ok := rt.Commerce.SalePrices(o.Ref, templates[0].Magic, tax)
+	if !ok {
+		return "0"
+	}
+	return strconv.FormatUint(price*uint64(contents[0].Quantity), 10)
 }
 
 /*
@@ -539,6 +623,9 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		availableGuildPoints: availableGuildPoints,
 		result:               result, refusal: refusal,
 	}
+	if !s.readDeliveryRoom(snapshot) {
+		return failureResult(refusal)
+	}
 	committed := rt.deps.SettleTrade(roster.members, label, s.settle)
 	if !committed {
 		return failureResult(s.refusal)
@@ -547,6 +634,16 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		rt.fleet(division).service.hold("served", rt.Now().UnixMilli(), 3000)
 	}
 	result = s.result
+	if s.disposed.Quantity > 0 {
+		result.Frames = append(result.Frames, rt.shopCatalog(division, c, q.NpcGID))
+		log.Infof("bound-disposal char=%d ref=%d item=%s count=%d accountSupply=%t pet=%t gold=0", c.ID, s.disposed.RefObjID, s.disposed.Codename, q.Quantity, s.disposed.AccountSupply, wire.IsCosSummoner(s.disposed.TypeFlags))
+	}
+	if s.delivery.Paid > 0 {
+		if rt.ObserveHonor != nil && s.delivery.Honor > 0 {
+			rt.ObserveHonor(honor.SourceDelivery, "granted", 1)
+		}
+		result.Frames = append(result.Frames, wire.StatusNotificationFrame(s.deliveryNotice()))
+	}
 	if s.soldItem != "" {
 		rt.noteItemSale(c.ID, s.soldItem, s.soldCount, s.soldGold)
 	}
@@ -554,12 +651,16 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		rt.openHonorRun(snapshot)
 	}
 	if s.honorProfit > 0 {
-		rt.scoreTradeSale(snapshot, s.honorJob, s.honorProfit, s.honorHot, rt.Now())
+		receipt := rt.tradeSaleReceipt(snapshot, s.honorJob, s.honorProfit, s.honorHot, s.honorOwner, rt.Now())
+		rt.oweJobStones(jobStonesOf(division, snapshot, s.honorJob, receipt.rank))
+		if rt.JobHonor != nil && len(s.payouts) > 0 {
+			result.Frames = append(result.Frames, wire.StatusNotificationFrame(receipt.notice(s.payouts[0].Gold, s.sellerEXP)))
+		}
 	}
 	if s.tradeArrival {
 		// Port-only, not native (#3530): the caravan arrived; its
 		// escorts' held damage pays out.
-		rt.payHonorEscorts(snapshot, s.honorHot, rt.Now())
+		rt.payHonorEscorts(division, snapshot, s.honorHot, rt.Now())
 	}
 	if s.jobWarSold.runID != "" {
 		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, s.jobWarSold)...)
@@ -569,7 +670,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			after := rt.characterSnapshot(division, c)
 			// The shop is sent again so the balance it shows follows the
 			// purchase.
-			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))),
+			result.Frames = append(result.Frames, wire.StatusNotificationFrame(honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))),
 				rt.shopCatalog(division, c, q.NpcGID))
 		} else if s.honorDebited && rt.NotifyHonorPointsSpent != nil {
 			rt.NotifyHonorPointsSpent(division, snapshot, s.honorRemaining, s.honorMembers)

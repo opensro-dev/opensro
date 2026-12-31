@@ -31,6 +31,8 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"opensro.online/server/internal/game/caravan"
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/social/chat"
@@ -44,7 +46,11 @@ const (
 	jobWarStepMs = 1000
 	// jobWarSampleMs spaces the presence samples; each adds this much
 	// presence (JOB_WAR.md "Hunters": +2 s every 2 s).
-	jobWarSampleMs = 2000
+	jobWarSampleMs         = 2000
+	jobWarFallbackMs       = 90_000
+	jobWarPlacementRetryMs = 10_000
+	jobWarBaseTier         = 1
+	jobWarMaxTier          = 3
 	// jobWarMapMs spaces the map sign pushes (the POC's caravanEventMapMs).
 	jobWarMapMs = 2000
 	// opJobWarMap is the port-only map sign push: the beta roster body
@@ -91,7 +97,11 @@ func (game *gameplayPlane) installJobWarTick(ticker *simulation.Ticker) {
 		return
 	}
 	war.attach(&simulationJobWarActor{ops: ticker.Monsters, division: game.divisionID}, war.world)
-	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: jobWarHookName, Hook: war.tick})
+	war.debugGame = game
+	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: jobWarHookName, Hook: war.tick},
+		simulation.NamedTickHook{Name: "jobWarDebug", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			return war.tickDebug(ticker, nowMs)
+		}})
 }
 
 /*
@@ -207,6 +217,13 @@ func (war *jobWar) begin(occ jobwar.Occurrence, route []jobwar.Waypoint, who str
 	cfg := war.config()
 	rc := cfg.Routes[occ.Slot.Route]
 	run := jobwar.NewRun(occ, route, rc, cfg.Load, cfg.AnnounceMinutes)
+	return war.installRun(run, occ, who)
+}
+
+// installRun registers one prepared route and its independent payout ledger.
+func (war *jobWar) installRun(run *jobwar.Run, occ jobwar.Occurrence, who string) (*jobwar.Run, bool) {
+	cfg := war.config()
+	rc := cfg.Routes[occ.Slot.Route]
 	if run.ID == war.lastRunID || war.known(run.ID) {
 		return nil, false
 	}
@@ -217,6 +234,8 @@ func (war *jobWar) begin(occ jobwar.Occurrence, route []jobwar.Waypoint, who str
 		rewards: cfg.Rewards, rc: rc}
 	war.mu.Unlock()
 	war.run, war.lastRunID = run, run.ID
+	war.raid = simulation.CaravanRaid{}
+	war.nextAmbushMs = 0
 	war.drawn, war.sampleAtMs, war.graceUntilMs = 0, 0, 0
 	war.live.Store(ledger)
 	simulation.JobWarLog.WithField("run", run.ID).Infof("jobwar: %s: run made on the %s road, departure %s",
@@ -284,7 +303,16 @@ func (war *jobWar) advance(nowMs int64) []simulation.DivisionFrames {
 	if war.run == nil {
 		return war.mapSign(nowMs)
 	}
+	prior := war.run.GID
 	out := war.handle(war.run.Tick(nowMs, war.actor), nowMs)
+	if prior != 0 && war.run != nil && war.run.GID != 0 && war.run.GID != prior {
+		war.mapAtMs = nowMs - jobWarMapMs
+		hp, maximum, ok := war.actor.HP(war.run.GID)
+		simulation.JobWarLog.WithFields(log.Fields{
+			"run": war.run.ID, "gid": war.run.GID, "previous": prior, "hp": hp, "maxHP": maximum,
+			"available": ok, "cargo": war.run.CargoLabel(nowMs),
+		}).Info("jobwar: ferry handoff")
+	}
 	war.track(nowMs)
 	out = append(out, war.sample(nowMs)...)
 	return append(out, war.mapSign(nowMs)...)
@@ -319,6 +347,8 @@ func (war *jobWar) handle(events []jobwar.Event, nowMs int64) []simulation.Divis
 			ledger.BeginFerry()
 			war.world.Announce(fmt.Sprintf(jobWarNoticeFerry, war.actor.Animal()), nowMs)
 		case jobwar.EventLoad:
+			war.mapAtMs = nowMs - jobWarMapMs
+			war.announceBreak(nowMs)
 			out = append(out, war.dropLoad(ev, nowMs)...)
 		case jobwar.EventArrived:
 			ledger.MarkArrived(nowMs)
@@ -472,15 +502,16 @@ func (war *jobWar) spillDrops(nowMs int64) []simulation.DivisionFrames {
 	var out []simulation.DivisionFrames
 	for budget := jobWarDropBatch; budget > 0 && len(war.drops) > 0; {
 		drop := &war.drops[0]
-		var frames []simulation.Frame
-		for ; budget > 0 && drop.left > 0; budget, drop.left = budget-1, drop.left-1 {
-			codename := lc.Goods[war.drawn%len(lc.Goods)]
+		count := min(budget, drop.left)
+		names := make([]string, count)
+		for i := range names {
+			names[i] = lc.Goods[war.drawn%len(lc.Goods)]
 			war.drawn++
-			heap := jobWarDrop{gid: drop.gid, at: drop.at, codename: codename, qty: uint16(lc.GoodsQty), runID: drop.runID, nowMs: nowMs}
-			for _, frame := range war.world.DropGoods(heap) {
-				frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-			}
 		}
+		budget -= count
+		drop.left -= count
+		batch := jobWarDrop{gid: drop.gid, at: drop.at, names: names, qty: uint16(lc.GoodsQty), runID: drop.runID, nowMs: nowMs}
+		frames := jobWarFrames(war.world.DropGoods(batch))
 		if len(frames) > 0 {
 			out = append(out, simulation.DivisionFrames{SourceGID: drop.gid, DivisionID: war.setup.division, Frames: frames})
 		}
@@ -551,12 +582,12 @@ func (war *jobWar) sample(nowMs int64) []simulation.DivisionFrames {
 	war.sampleAtMs = nowMs
 	grace := war.run.Phase == jobwar.PhaseFerry || nowMs < war.graceUntilMs
 	samples := war.world.Sample(at)
+	out := war.escortAmbush(at, samples, nowMs, grace)
 	notices := war.ledger().Sample(nowMs, jobWarSampleMs, samples, grace)
 	if len(notices) == 0 {
-		return nil
+		return out
 	}
 	war.signal()
-	out := make([]simulation.DivisionFrames, 0, len(notices))
 	for _, n := range notices {
 		out = append(out, jobWarNotice(war.setup.division, n.CharID, n.Text))
 	}
@@ -576,7 +607,7 @@ func (war *jobWar) mapSign(nowMs int64) []simulation.DivisionFrames {
 	var rows []wire.BetaMapPlayer
 	switch {
 	case ok && war.run != nil && nowMs-war.mapAtMs >= jobWarMapMs:
-		rows = []wire.BetaMapPlayer{{Gid: war.run.GID, RegionID: at.RegionID, X: float32(at.X), Z: float32(at.Z), Name: simulation.JobWarOwnerName}}
+		rows = []wire.BetaMapPlayer{{Gid: war.run.GID, RegionID: at.RegionID, X: float32(at.X), Z: float32(at.Z), Name: war.run.CargoLabel(nowMs)}}
 		war.mapShown = true
 	case !ok && war.mapShown:
 		war.mapShown = false
@@ -704,4 +735,81 @@ func jobWarPhaseName(p jobwar.Phase) string {
 		return "arrived"
 	}
 	return "done"
+}
+
+// escortAmbush reuses the presence sample. One timer per road, never
+// one per escort, and no catch-up burst after a pause or ferry.
+func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, nowMs int64, grace bool) []simulation.DivisionFrames {
+	if war.debugActive() || grace || war.run.Phase != jobwar.PhaseRoad {
+		war.raid = simulation.CaravanRaid{}
+		war.nextAmbushMs = 0
+		return nil
+	}
+	if war.nextAmbushMs == 0 {
+		war.nextAmbushMs = nowMs + jobWarDelay()
+		return nil
+	}
+
+	radius := war.config().Radius
+	var tier uint8
+	for _, s := range samples {
+		if s.Alive && s.OpenWorld && s.Role == jobwar.RoleHunter && s.Dist <= radius {
+			tier = min(tier+1, jobWarMaxTier)
+		}
+	}
+	// The event carries its own cargo. A passing hired agent must neither
+	// start nor scale its ambushes. Player escorts increase the pack size.
+	if nowMs < war.nextAmbushMs {
+		if tier == 0 && !war.run.Empty() && war.raid.Target == war.run.GID && len(war.raid.Raiders) > 0 {
+			return war.world.Raid(at, &war.raid, nowMs)
+		}
+		return nil
+	}
+	war.raid = simulation.CaravanRaid{Target: war.run.GID, SpawnMs: nowMs}
+	tier = max(tier, jobWarBaseTier)
+	n, err := war.world.Ambush(at, tier, nowMs, &war.raid)
+	war.nextAmbushMs = nowMs + jobWarDelay()
+	if n == 0 {
+		// Try again further along the road if every placement was blocked.
+		// Even a partially placed pack consumes the entire wave.
+		war.nextAmbushMs = nowMs + jobWarPlacementRetryMs
+	}
+	entry := simulation.JobWarLog.WithFields(log.Fields{"run": war.run.ID, "region": at.RegionID, "tier": tier, "spawned": n})
+	if err != nil {
+		entry.WithError(err).Warn("jobwar: thief ambush failed")
+		return nil
+	}
+	entry.Info("jobwar: thief ambush")
+	return nil
+}
+
+// jobWarDelay keeps the run moving even on an entropy source failure.
+func jobWarDelay() int64 {
+	delay, err := caravan.AmbushDelay(combat.SecureRoll32767)
+	if err != nil {
+		simulation.JobWarLog.WithError(err).Warn("jobwar: using midpoint ambush delay")
+		return jobWarFallbackMs
+	}
+	return delay
+}
+
+/*
+================
+jobWar.announceBreak
+
+Explain the pause and the remaining cargo while players can see it.
+================
+*/
+func (war *jobWar) announceBreak(nowMs int64) {
+	lc := war.config().Load
+	animal := war.actor.Animal()
+	if war.run.Empty() {
+		war.world.Announce(fmt.Sprintf("The %s caravan lost its last load! Repairs take %ds. Protected until arrival.", animal, jobwar.RecoverySeconds), nowMs)
+		return
+	}
+	cargo := fmt.Sprintf("%d", war.run.Loads)
+	if lc.MaxLoadsPerRun > 0 {
+		cargo = fmt.Sprintf("%d of %d", war.run.Loads, lc.MaxLoadsPerRun)
+	}
+	war.world.Announce(fmt.Sprintf("The %s caravan lost load %s! Repairs take %ds. Protection lasts %ds from the hit.", animal, cargo, jobwar.RecoverySeconds, max(lc.CooldownS, jobwar.RecoverySeconds)), nowMs)
 }

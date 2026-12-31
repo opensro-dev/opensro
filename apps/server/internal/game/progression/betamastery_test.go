@@ -49,20 +49,20 @@ levels and SP survive; further training is refused by the original budget.
 func TestBetaMasteryBothRacesAndNativeRestoration(t *testing.T) {
 	for _, c := range []*enterworld.Character{testCharacter(), testEuCharacter(40)} {
 		id := c.Masteries[0].ID
-		loadMasterySum(t, c, id, 300)
+		loadMasterySum(t, c, id, TotalMasteryCapChina)
 		rt := newTestRuntime(c)
 		rt.MasteryTotalOverride = BetaTotalMasteryCap
 		if rt.masteryAllowance(c) != 5000 {
 			t.Fatal("wrong beta allowance")
 		}
 		result := rt.HandleMasteryLevelUp(testDivision, c, masteryPayload(id, 1))
-		if result.Frames[0].Payload[0] != wire.ResultSuccess || masteryLevelSum(c) != 301 {
+		if result.Frames[0].Payload[0] != wire.ResultSuccess || masteryLevelSum(c) != TotalMasteryCapChina+1 {
 			t.Fatalf("beta training refused: %+v", result)
 		}
 		sp := *c.SkillPoints
 		rt.MasteryTotalOverride = 0
 		assertTotalLimitRefusal(t, rt.HandleMasteryLevelUp(testDivision, c, masteryPayload(id, 1)))
-		if masteryLevelSum(c) != 301 || *c.SkillPoints != sp {
+		if masteryLevelSum(c) != TotalMasteryCapChina+1 || *c.SkillPoints != sp {
 			t.Fatal("native restoration changed saved training")
 		}
 	}
@@ -120,19 +120,19 @@ func TestEarlyBetaCharactersKeepTheBetaBudget(t *testing.T) {
 		for _, c := range []*enterworld.Character{testCharacter(), testEuCharacter(40)} {
 			c.CreatedAt = row.created
 			id := c.Masteries[0].ID
-			loadMasterySum(t, c, id, 300)
+			loadMasterySum(t, c, id, TotalMasteryCapChina)
 			rt := newTestRuntime(c)
 			rt.BetaMasteryEarly = row.early
 			sp := *c.SkillPoints
 			result := rt.HandleMasteryLevelUp(testDivision, c, masteryPayload(id, 1))
 			if !row.trains {
 				assertTotalLimitRefusal(t, result)
-				if masteryLevelSum(c) != 300 || *c.SkillPoints != sp {
+				if masteryLevelSum(c) != TotalMasteryCapChina || *c.SkillPoints != sp {
 					t.Fatalf("%s: a refusal changed saved training", row.name)
 				}
 				continue
 			}
-			if result.Frames[0].Payload[0] != wire.ResultSuccess || masteryLevelSum(c) != 301 {
+			if result.Frames[0].Payload[0] != wire.ResultSuccess || masteryLevelSum(c) != TotalMasteryCapChina+1 {
 				t.Fatalf("%s: training refused: %+v", row.name, result)
 			}
 		}

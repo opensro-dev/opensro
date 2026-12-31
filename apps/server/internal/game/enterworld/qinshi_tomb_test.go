@@ -14,7 +14,10 @@ DefaultSkillIDs and summon references.
 package enterworld
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/world/monster"
@@ -41,6 +44,7 @@ TestQinShiTombEmbeddedSkills
 */
 func TestQinShiTombEmbeddedSkills(t *testing.T) {
 	rows := monster.SplitTabbedText(qinshiTombSkillDataTSV)
+	names := make(map[string]bool)
 	if got, want := len(rows), 238; got != want {
 		t.Fatalf("embedded tomb skill rows = %d, want %d", got, want)
 	}
@@ -53,6 +57,10 @@ func TestQinShiTombEmbeddedSkills(t *testing.T) {
 		if len(fields) != 118 {
 			t.Fatalf("tomb skill row %s has %d columns, want 118", fields[3], len(fields))
 		}
+		if names[fields[3]] {
+			t.Fatalf("duplicate embedded skill name %q", fields[3])
+		}
+		names[fields[3]] = true
 		if generalAttack07[fields[3]] {
 			attack07++
 			if fields[69] != "1936945013" {
@@ -223,6 +231,43 @@ func TestArenaLoadsCaveSkillsWithoutOpeningTomb(t *testing.T) {
 		}
 		if monster.QinShiTombFromEnv() {
 			t.Fatal("arena opened tomb")
+		}
+	}
+}
+
+/*
+================
+TestTombSkillOverlayKeepsNativeName
+
+Exercise the actual parser with a collision even on a base client
+that has no later skill rows installed.
+================
+*/
+func TestTombSkillOverlayKeepsNativeName(t *testing.T) {
+	fields := monster.SplitTabbedText(qinshiTombSkillDataTSV)[0]
+	gap := textdataU32(fields[1])
+	const nativeID = 31727
+	fields[1] = strconv.Itoa(nativeID)
+	dir := t.TempDir()
+	const shard = "skills.txt"
+	if err := os.WriteFile(filepath.Join(dir, shard), []byte(strings.Join(fields, "\t")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	skills := &TextdataSkills{dir: dir, tomb: true}
+	skills.once.Do(func() { skills.parse([]string{shard}) })
+	if skills.loadErr != nil {
+		t.Fatal(skills.loadErr)
+	}
+	for _, id := range []uint32{nativeID, gap} {
+		row, ok := skills.SkillByID(id)
+		if !ok || row.ID != id || row.Codename != fields[3] {
+			t.Fatalf("skill %d: got %d %q", id, row.ID, row.Codename)
+		}
+	}
+	for _, source := range []SkillCodenameSource{skills, skills.rows} {
+		row, ok := source.SkillByCodename(fields[3])
+		if !ok || row.ID != nativeID {
+			t.Fatalf("name %q selected %d", fields[3], row.ID)
 		}
 	}
 }

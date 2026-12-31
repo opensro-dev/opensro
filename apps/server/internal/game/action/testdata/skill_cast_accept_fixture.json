@@ -6,8 +6,9 @@
     "the live monster, commits HP through MonsterState.ApplyDamage, and emits the committed result.",
     "Immediate 0xB245 is [success prefix][steeringFlags=01][impact rows][target columns]; movement is not a facing hint.",
     "For this single-target sword action: [impactCount=2][targetCount=1][target gid once][two ordered results].",
-    "then a simulation-tick 0xB505",
-    "mode-2 finalize [02][00][token] (6B) after the skill row's authored Action_CastingTime + Action_ActionDuration lifecycle, broadcast to the whole division.",
+    "The action's natural end (Action_CastingTime + Action_ActionDuration) publishes nothing: the v1.188",
+    "server sends B071 mode 2 only for a cancellation or a failure, and the client ends the deco on its",
+    "own last clip frame (v1.150 client 8e60c0 -\u003e 8dcf40), so finalizeBroadcast is empty.",
     "No-target, ground-target, unknown, unlearned, out-of-range, and incomplete-stat casts fail",
     "closed before a token is minted; there is no visual-only success fallback.",
     "The sword-base fixture uses shipped v1.150 phases 0+1200ms; split-phase rows preserve both cells;",
@@ -15,7 +16,7 @@
     "The gid slot is a",
     "u32 GID (prereq Q3: integer mov to +0xcc, consumed by FindCharacterByGid), sent as 0, NEVER",
     "a float duration. Consumed by the harness skillCastServerAcceptParity test through the REAL",
-    "client 776830/8e06e0/857830 enter + 7754f0/8e2c90/8dcf40 finalize chain.",
+    "client 776830/8e06e0/857830 enter chain.",
     "Regenerate: UPDATE_SKILL_CAST_FIXTURE=1 go test ./internal/game/action -run TestSkillCastAcceptFixturePinned"
   ],
   "expect": {
@@ -55,12 +56,7 @@
           "payloadHex": "010002000000a386010001000000811a0600010201811a0600000106000000000000000106000000000000"
         }
       ],
-      "finalizeBroadcast": [
-        {
-          "opcode": 46341,
-          "payloadHex": "020001000000"
-        }
-      ]
+      "finalizeBroadcast": []
     }
   ]
 }

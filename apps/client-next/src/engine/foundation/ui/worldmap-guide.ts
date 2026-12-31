@@ -530,6 +530,42 @@ function tint( argb: number ): UiQuad["color"] {
 
 /*
 ================
+guideGroundNear
+
+Port-only, custom (owner, 2026-12-21): the world page entry of the
+codename's hunting ground when one of its tiles, grown by a region on
+each side, holds the world point (metres on the map's axes); -1
+otherwise. A Server Mission zone tints that ground instead of its
+circle; a codename nesting in two places has one entry, so a point far
+from it keeps the circle.
+================
+*/
+export function guideGroundNear( catalog: WorldMapGuideCatalog, codename: string, x: number, z: number ): number {
+	const page = catalog.pages[FIELD_PAGE];
+	if ( !page || codename === "" ) return -1;
+	return catalog.monsters.findIndex( monster =>
+		monster.codename === codename && !monster.main && monster.page === FIELD_PAGE &&
+		monster.tiles.some( ( [tx, ty] ) => tileHolds( page, tx, ty, x, z ) )
+	);
+}
+
+/*
+================
+tileHolds
+
+Whether the page tile at sector (tx, ty), grown by a region on each
+side, holds the world point.
+================
+*/
+function tileHolds( page: GuidePage, tx: number, ty: number, x: number, z: number ): boolean {
+	const at = tileWorld( page, tx, ty );
+	const w = page.perTile[0] * REGION_SIZE, h = page.perTile[1] * REGION_SIZE;
+	return x >= at.x - REGION_SIZE && x <= at.x + w + REGION_SIZE && z <= at.z + REGION_SIZE &&
+		z >= at.z - h - REGION_SIZE;
+}
+
+/*
+================
 guideOverlay
 
 The picked monster on the world page (sub_e75d50): every hunting-ground

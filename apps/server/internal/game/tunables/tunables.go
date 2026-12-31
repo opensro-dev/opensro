@@ -64,6 +64,8 @@ const (
 
 // The registry's keys, as code reads them.
 const (
+	JobTransportSpeed          = "job_transport_speed"
+	MallTransportSpeed         = "mall_transport_speed"
 	MallRideSpeed              = "mall_ride_speed"
 	MostWantedTestKills        = "most_wanted_test_kills"
 	MostWantedTestBounty       = "most_wanted_test_bounty"
@@ -135,6 +137,14 @@ type Setting struct {
 
 // Registry is the table, one row per tunable.
 var Registry = []Setting{
+	{Key: JobTransportSpeed, Env: "SRO_JOB_TRANSPORT_SPEED", Kind: Factor, Default: 1.3, Min: 1, Max: 3, Step: 0.05,
+		Class: Restart, Group: "Movement", Label: "Job transport speed", Unit: "factor",
+		Native: "off: stable transports move at their listed speed",
+		Help:   "Walk and run factor for job transports including the Fire ox. Excludes mall families and the event caravan."},
+	{Key: MallTransportSpeed, Env: "SRO_MALL_TRANSPORT_SPEED", Kind: Factor, Default: 1.5, Min: 1, Max: 3, Step: 0.05,
+		Class: Restart, Group: "Movement", Label: "Mall transport speed", Unit: "factor",
+		Native: "off: mall transports move at their listed speed",
+		Help:   "Separate walk and run factor for buffalo, rhinoceros and white elephant transports. Does not stack with job speed."},
 	{Key: MallRideSpeed, Env: "SRO_MALL_RIDE_SPEED", Kind: Factor, Default: 1.3, Min: 1, Max: 3, Step: 0.05,
 		Class: Restart, Group: "Movement", Label: "Mall vehicle and pet speed", Unit: "factor",
 		Native: "off: mall vehicles and pets move at their listed speed",
@@ -225,18 +235,18 @@ var Registry = []Setting{
 		Min: 0, Max: 500, Step: 5, Class: Live, Group: "Trade", Label: "5-star caravan bounty floor", Unit: "percent",
 		Help: "The least bounty bonus a 5-star caravan mark pays under SRO_TRADE_TIERS, however small the caravan: the scaled bonus (cargo over the largest ordinary full load) never drops below this percent, and never pays at all when the bounty percent itself is 0."},
 	{Key: TradeRouteDonwhangPercent, Env: "SRO_TRADE_ROUTE_DONWHANG_PERCENT", Kind: Int, Default: 50, Min: 0,
-		Max: 500, Step: 10, Class: Live, Group: "Trade", Label: "Jangan-Donwhang profit bonus", Unit: "percent",
-		Help: "Extra profit on goods sold between Jangan and Donwhang, both ways, under SRO_TRADE_TIERS."},
-	{Key: TradeRouteHotanPercent, Env: "SRO_TRADE_ROUTE_HOTAN_PERCENT", Kind: Int, Default: 100, Min: 0, Max: 500,
-		Step: 10, Class: Live, Group: "Trade", Label: "Jangan-Hotan profit bonus", Unit: "percent",
-		Help: "Extra profit on goods sold between Jangan and Hotan, both ways, under SRO_TRADE_TIERS."},
+		Max: 2000, Step: 10, Class: Live, Group: "Trade", Label: "1-town trade route profit bonus", Unit: "percent",
+		Help: "Extra profit on specialty goods sold 1 town away (e.g. Jangan-Donwhang or Donwhang-Hotan), both ways, under SRO_TRADE_TIERS."},
+	{Key: TradeRouteHotanPercent, Env: "SRO_TRADE_ROUTE_HOTAN_PERCENT", Kind: Int, Default: 100, Min: 0, Max: 2000,
+		Step: 10, Class: Live, Group: "Trade", Label: "2-town trade route profit bonus", Unit: "percent",
+		Help: "Extra profit on specialty goods sold 2 towns away (e.g. Jangan-Hotan), both ways, under SRO_TRADE_TIERS."},
 	{Key: TradeRouteSamarkandPercent, Env: "SRO_TRADE_ROUTE_SAMARKAND_PERCENT", Kind: Int, Default: 200, Min: 0,
-		Max: 500, Step: 10, Class: Live, Group: "Trade", Label: "Jangan-Samarkand profit bonus", Unit: "percent",
-		Help: "Extra profit on goods sold between Jangan and Samarkand, both ways, under SRO_TRADE_TIERS."},
+		Max: 2000, Step: 10, Class: Live, Group: "Trade", Label: "3-town trade route profit bonus", Unit: "percent",
+		Help: "Extra profit on specialty goods sold 3 towns away (e.g. Jangan-Samarkand), both ways, under SRO_TRADE_TIERS."},
 	{Key: TradeRouteConstantinoplePercent, Env: "SRO_TRADE_ROUTE_CONSTANTINOPLE_PERCENT", Kind: Int, Default: 300,
-		Min: 0, Max: 500, Step: 10, Class: Live, Group: "Trade", Label: "Jangan-Constantinople profit bonus",
+		Min: 0, Max: 2000, Step: 10, Class: Live, Group: "Trade", Label: "4-town trade route profit bonus",
 		Unit: "percent",
-		Help: "Extra profit on goods sold between Jangan and Constantinople, both ways, under SRO_TRADE_TIERS."},
+		Help: "Extra profit on specialty goods sold 4 towns away (Jangan-Constantinople), both ways, under SRO_TRADE_TIERS."},
 	// The beta's starter silk, read when a wallet is first created. 700 is
 	// the shipped value; 1500 is the beta's bank cap (action betaSilkBankCap),
 	// so a starter can never begin a wallet above the cap.

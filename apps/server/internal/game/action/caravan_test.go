@@ -43,7 +43,7 @@ func caravanFixture(t *testing.T) (*Runtime, *fakeClock, *enterworld.Character) 
 	t.Helper()
 	rt, clock, c, target := newCombatTestRuntime(t, 100)
 	refs := map[uint32]monster.MonsterRef{target.Ref.RefObjID: target.Ref}
-	for level := uint8(1); level <= 40; level++ {
+	for level := uint8(1); level <= 99; level++ {
 		for family, prefix := range []string{"MOB_THIEF", "MOB_EU_THIEF", "MOB_HUNTER", "MOB_EU_HUNTER"} {
 			id := 40000 + uint32(family)*100 + uint32(level)
 			refs[id] = monster.MonsterRef{RefObjID: id, Codename: fmt.Sprintf("%s_NPC_%04d", prefix, level),
@@ -190,6 +190,72 @@ func TestLoadedTransportDrawsThievesOnlyOnABattlefield(t *testing.T) {
 		if distance := math.Hypot(bandit.Spawn.X-field.X, bandit.Spawn.Z-field.Z); distance > 150 {
 			t.Fatalf("bandit %.1f from the vehicle", distance)
 		}
+	}
+}
+
+/*
+================
+TestCaravanAmbushOffSkipsBanditSpawn
+
+SRO_CARAVAN_AMBUSH_OFF suppresses the native timer spawn on a battlefield;
+leaving it off keeps the native thief pack.
+================
+*/
+func TestCaravanAmbushOffSkipsBanditSpawn(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		rt, clock, c := caravanFixture(t)
+		rt.CaravanAmbushOff = off
+		field := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+		rideCaravanTo(rt, c, field)
+		rt.rememberTransportCOS(testDivision, c, field)
+		rt.advanceCaravans(clock.Now().UnixMilli())
+		clock.Advance(60091 * time.Millisecond)
+		rt.advanceCaravans(clock.Now().UnixMilli())
+		got := len(caravanBandits(rt, caravanBattlefield))
+		if off && got != 0 {
+			t.Fatalf("ambush off spawned %d bandits", got)
+		}
+		if !off && got == 0 {
+			t.Fatal("ambush on spawned no bandits")
+		}
+		if off {
+			if err := rt.spawnCaravanBandits(testDivision, c, field, clock.Now().UnixMilli()); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(caravanBandits(rt, caravanBattlefield)); got != 0 {
+				t.Fatalf("ambush off direct spawn had %d bandits", got)
+			}
+		}
+	}
+}
+
+/*
+================
+TestCaravanAmbushOffKeepsTheHonorAmbush
+
+With SRO_CARAVAN_AMBUSH_OFF on, a loaded transport draws no native
+pack, but an honor run's rolled ambush (#3530) still meets it.
+================
+*/
+func TestCaravanAmbushOffKeepsTheHonorAmbush(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	ledger, err := jobhonor.Open(t.TempDir(), clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ledger.Close() })
+	rt.JobHonor = ledger
+	rt.JobHonorRoll = func() (uint32, error) { return 9, nil }
+	rt.CaravanAmbushOff = true
+	rt.openHonorRun(c)
+	field := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+	rideCaravanTo(rt, c, field)
+	rt.rememberTransportCOS(testDivision, c, field)
+	rt.advanceCaravans(clock.Now().UnixMilli())
+	clock.Advance(60091 * time.Millisecond)
+	rt.advanceCaravans(clock.Now().UnixMilli())
+	if got := len(caravanBandits(rt, caravanBattlefield)); got != honorAmbushBandits {
+		t.Fatalf("ambush off with an honor run drew %d bandits, want the honor pack %d alone", got, honorAmbushBandits)
 	}
 }
 
@@ -484,5 +550,89 @@ func TestIdleCaravanBanditsLeave(t *testing.T) {
 	}
 	if len(caravanBandits(rt, vehicle.RegionID)) != 0 {
 		t.Fatal("an idle bandit stayed in the world")
+	}
+}
+
+func TestJobWarSpawnsThievesInOpenPopulation(t *testing.T) {
+	rt, clock, _ := caravanFixture(t)
+	at := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+	wave := simulation.CaravanRaid{}
+	n, err := rt.JobWarAmbush(testDivision, at, 1, clock.Now().UnixMilli(), &wave)
+	if len(wave.Raiders) != n {
+		t.Fatal("wave lost its spawned thieves")
+	}
+	if err != nil || n != 2 {
+		t.Fatalf("solo ambush = %d, %v", n, err)
+	}
+	found := 0
+	for _, m := range rt.Monsters.InstancesInRegions(testDivision, []uint16{at.RegionID}) {
+		if !m.ThiefMonster() {
+			continue
+		}
+		if m.JobTargetRefused(domain.JobHunter) || !m.JobTargetRefused(domain.JobThief) {
+			t.Fatal("wrong allegiance")
+		}
+		found++
+	}
+	if found != n {
+		t.Fatalf("thieves=%d", found)
+	}
+}
+
+/*
+================
+TestJobWarRaidStrikesTheEventActor
+
+Real population, mover state, skill lookup, cast and HP publication.
+================
+*/
+func TestJobWarRaidStrikesTheEventActor(t *testing.T) {
+	rt, clock, _, m := newCombatTestRuntimeBandit(t, 200, 2)
+	m.Ref.DefaultSkillIDs[0] = 2
+	template, err := monster.AppendJobWarActor(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1933: m.Ref}, []monster.NestRow{{SpawnPoint: m.Spawn, RetailEvidence: true, MaxCount: 1}}), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Monsters = simulation.NewMonsterState(template)
+	rt.Monsters.SetTimeSource(clock.Now)
+	rt.Monsters.StartDivision(testDivision)
+	rt.Monsters.AdvancePopulation(clock.NowMs())
+	rows := rt.Monsters.InstancesInRegions(testDivision, []uint16{m.Spawn.RegionID})
+	if len(rows) != 1 {
+		t.Fatal("missing bandit")
+	}
+	at := simulation.Spawn{RegionID: m.Spawn.RegionID, X: m.Spawn.X + 30, Y: m.Spawn.Y, Z: m.Spawn.Z}
+	gid, ok := rt.Monsters.SpawnJobWar(testDivision, at, 35)
+	if !ok {
+		t.Fatal("missing event animal")
+	}
+	wave := simulation.CaravanRaid{Target: gid, Raiders: []uint32{rows[0].Gid}, SpawnMs: clock.NowMs()}
+	now := clock.NowMs() + 4000
+	if len(rt.JobWarRaid(testDivision, at, &wave, now)) != 1 {
+		t.Fatal("no raid cast")
+	}
+	hp, maximum, _ := rt.Monsters.JobWarHP(gid)
+	if hp != maximum-maximum/20 || len(rt.JobWarRaid(testDivision, at, &wave, now)) != 0 {
+		t.Fatalf("raid repeated or wrong damage %d/%d", hp, maximum)
+	}
+	rt.Monsters.SetJobWarImmune(true)
+	if len(rt.JobWarRaid(testDivision, at, &wave, now+6000)) != 0 {
+		t.Fatal("ignored protection")
+	}
+	rt.Monsters.SetJobWarImmune(false)
+	rt.Monsters.SetJobWarHP(gid, maximum/2+2)
+	if d := rt.Monsters.RaidCaravan(testDivision, &wave, 0, now+10000, 0); d != 1 {
+		t.Fatalf("half bar hit = %d", d)
+	}
+	rt.Monsters.SetJobWarHP(gid, 2)
+	if d := rt.Monsters.RaidCaravan(testDivision, &wave, 0, now+13000, 0); d != 0 {
+		t.Fatal("bandit triggered a load")
+	}
+	if hp, _, _ := rt.Monsters.JobWarHP(gid); hp != 2 {
+		t.Fatal("raid healed a player-damaged animal")
+	}
+	rt.Monsters.HealJobWar(gid)
+	if len(rt.JobWarRaid(testDivision, at, &wave, now+21000)) != 0 {
+		t.Fatal("expired wave struck")
 	}
 }

@@ -124,8 +124,8 @@ selectStepConditionalSkill
 
 The step's conditional-skill selection: SelectConditionalSkill's
 consuming call outside a plan; inside one, the selection is only
-read and recorded - the once-only spend (or the timer's re-arm)
-lands at commit, so a dropped plan keeps the entry (#2205).
+read and recorded - the once-only spend (or the timer's start or
+re-arm) lands at commit, so a dropped plan keeps the entry (#2205).
 Repeated selections in one step mask the recorded selections, as
 the serial step's spent row does.
 ================
@@ -134,16 +134,17 @@ func (ops *MonsterMoverOps) selectStepConditionalSkill(divisionID string, gid ui
 	if ops.plan == nil {
 		return ops.Monsters.SelectConditionalSkill(divisionID, gid, nowMs)
 	}
-	skill, slot, timer, selected := ops.Monsters.selectConditionalSkill(divisionID, gid, conditionalProbe{
+	choice := ops.Monsters.selectConditionalSkill(divisionID, gid, conditionalProbe{
 		extraUsed: ops.plan.conditionalUsed(),
 		nowMs:     nowMs,
 		timers:    ops.plan.conditionalTimerMarks(),
 	})
-	if !selected {
+	ops.plan.recordTimerStarts(choice.started, nowMs)
+	if !choice.selected {
 		return 0, false
 	}
-	ops.plan.conditionals = append(ops.plan.conditionals, legPlanConditional{skill: skill, slot: slot, timer: timer, nowMs: nowMs})
-	return skill, true
+	ops.plan.conditionals = append(ops.plan.conditionals, legPlanConditional{skill: choice.skill, slot: choice.slot, timer: choice.timer, nowMs: nowMs})
+	return choice.skill, true
 }
 
 /*
@@ -269,6 +270,7 @@ func (ops *MonsterMoverOps) tryMonsterAttack(
 		ActorBodyRadius:  BodyRadius(instance.BodyRadius()),
 		TargetBodyRadius: target.BodyRadius,
 		ActionReach:      plan.Reach,
+		Spatial:          true,
 	}
 	if !plan.Summon && !spacing.Valid() {
 		return ops.startReturnLeg(divisionID, instance, tactics, mover, monster.MoverEventAttackUnavailable, nowMs), nil, true

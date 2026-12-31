@@ -43,12 +43,12 @@ member
 */
 function member( id, level, country ) {
 	return {
-		id,
+		id: 0,
 		name: "M" + id,
 		model: 1907,
 		level,
-		status: 0xaa,
-		region: 1,
+		status: 0,
+		region: 0,
 		x: 0,
 		y: 0,
 		z: 0,

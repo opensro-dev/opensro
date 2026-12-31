@@ -44,7 +44,7 @@ terrainAssociationKey
 export function terrainAssociationKey( word: number ): number {
 	// Native std::map key (sub_8b3aa0 @008b3f0c):
 	// (uint16)(word << 6) | (word >> 13) = textureId << 6 | scale.
-	return ( ( word & MAPM_TEXTURE_ID_MASK ) << 6 ) | ( ( word >>> MAPM_TEXTURE_SCALE_SHIFT ) & 0x7 );
+	return ((word & MAPM_TEXTURE_ID_MASK) << 6) | ((word >>> MAPM_TEXTURE_SCALE_SHIFT) & 0x7);
 }
 
 /*
@@ -83,16 +83,16 @@ export function buildNativeTerrainAssociationPasses(
 	) {
 		throw new Error(
 			`Invalid terrain association grid ${verticesPerBlockAxis}x${verticesPerBlockAxis} vertices ` +
-			`for ${tilesPerBlockAxis}x${tilesPerBlockAxis} tiles.`
+				`for ${tilesPerBlockAxis}x${tilesPerBlockAxis} tiles.`
 		);
 	}
 
-	const	vertexCount = verticesPerBlockAxis * verticesPerBlockAxis;
-	const	tileCount = tilesPerBlockAxis * tilesPerBlockAxis;
-	const	words = new Uint16Array( vertexCount );
-	const	associationKeySet = new Set<number> ();
+	const vertexCount = verticesPerBlockAxis * verticesPerBlockAxis;
+	const tileCount = tilesPerBlockAxis * tilesPerBlockAxis;
+	const words = new Uint16Array( vertexCount );
+	const associationKeySet = new Set<number>();
 	for ( let vertexIndex = 0; vertexIndex < vertexCount; vertexIndex += 1 ) {
-		const	word = source.textureData[vertexIndex] ?? source.textureIds?.[vertexIndex];
+		const word = source.textureData[vertexIndex] ?? source.textureIds?.[vertexIndex];
 		if ( !Number.isFinite( word ) ) {
 			throw new Error( `Terrain association vertex ${vertexIndex} has no texture word.` );
 		}
@@ -100,25 +100,25 @@ export function buildNativeTerrainAssociationPasses(
 		associationKeySet.add( terrainAssociationKey( word ) );
 	}
 
-	const	associationKeys = [...associationKeySet].sort( ( left, right ) => left - right );
-	const	claimedCells = new Uint8Array( tileCount );
-	const	rawPasses: RawNativeTerrainAssociationPass[] = [];
-	const	paddedCellAxis = tilesPerBlockAxis + 2;
+	const associationKeys = [ ...associationKeySet ].sort( ( left, right ) => left - right );
+	const claimedCells = new Uint8Array( tileCount );
+	const rawPasses: RawNativeTerrainAssociationPass[] = [];
+	const paddedCellAxis = tilesPerBlockAxis + 2;
 
 	for ( const associationKey of associationKeys.slice( 0, NATIVE_ASSOCIATION_CAPACITY ) ) {
-		const	associationWord = associationWordFromKey( associationKey );
-		const	temporaryCells = new Uint8Array( paddedCellAxis * paddedCellAxis );
-		const	vertexMask = new Uint8Array( vertexCount );
+		const associationWord = associationWordFromKey( associationKey );
+		const temporaryCells = new Uint8Array( paddedCellAxis * paddedCellAxis );
+		const vertexMask = new Uint8Array( vertexCount );
 
 		for ( let vertexZ = 0; vertexZ < verticesPerBlockAxis; vertexZ += 1 ) {
 			for ( let vertexX = 0; vertexX < verticesPerBlockAxis; vertexX += 1 ) {
-				const	vertexIndex = vertexZ * verticesPerBlockAxis + vertexX;
+				const vertexIndex = vertexZ * verticesPerBlockAxis + vertexX;
 				if ( words[vertexIndex] !== associationWord ) {
 					continue;
 				}
 
 				vertexMask[vertexIndex] = 1;
-				const	topLeftCell = vertexZ * paddedCellAxis + vertexX;
+				const topLeftCell = vertexZ * paddedCellAxis + vertexX;
 				temporaryCells[topLeftCell] = 2;
 				temporaryCells[topLeftCell + 1] = 2;
 				temporaryCells[topLeftCell + paddedCellAxis] = 2;
@@ -130,16 +130,16 @@ export function buildNativeTerrainAssociationPasses(
 		// opaque mask quad and grow the one-cell temporary influence fringe.
 		for ( let tileZ = 0; tileZ < tilesPerBlockAxis; tileZ += 1 ) {
 			for ( let tileX = 0; tileX < tilesPerBlockAxis; tileX += 1 ) {
-				const	tileIndex = tileZ * tilesPerBlockAxis + tileX;
-				const	paddedCellIndex = ( tileZ + 1 ) * paddedCellAxis + tileX + 1;
+				const tileIndex = tileZ * tilesPerBlockAxis + tileX;
+				const paddedCellIndex = (tileZ + 1) * paddedCellAxis + tileX + 1;
 				if (
-					( temporaryCells[paddedCellIndex] & 0xfe ) === 0 ||
+					(temporaryCells[paddedCellIndex] & 0xfe) === 0 ||
 					claimedCells[tileIndex] !== 0
 				) {
 					continue;
 				}
 
-				const	topLeft = tileZ * verticesPerBlockAxis + tileX;
+				const topLeft = tileZ * verticesPerBlockAxis + tileX;
 				vertexMask[topLeft] = 1;
 				vertexMask[topLeft + 1] = 1;
 				vertexMask[topLeft + verticesPerBlockAxis] = 1;
@@ -163,18 +163,17 @@ export function buildNativeTerrainAssociationPasses(
 		// the bit-0 fringe cells created above.
 		for ( let tileZ = 0; tileZ < tilesPerBlockAxis; tileZ += 1 ) {
 			for ( let tileX = 0; tileX < tilesPerBlockAxis; tileX += 1 ) {
-				const	tileIndex = tileZ * tilesPerBlockAxis + tileX;
-				const	paddedCellIndex = ( tileZ + 1 ) * paddedCellAxis + tileX + 1;
+				const tileIndex = tileZ * tilesPerBlockAxis + tileX;
+				const paddedCellIndex = (tileZ + 1) * paddedCellAxis + tileX + 1;
 				if ( temporaryCells[paddedCellIndex] === 0 ) {
 					continue;
 				}
 
-				const	topLeft = tileZ * verticesPerBlockAxis + tileX;
-				const	cornerMask =
-					vertexMask[topLeft] |
-					( vertexMask[topLeft + 1] << 1 ) |
-					( vertexMask[topLeft + verticesPerBlockAxis] << 2 ) |
-					( vertexMask[topLeft + verticesPerBlockAxis + 1] << 3 );
+				const topLeft = tileZ * verticesPerBlockAxis + tileX;
+				const cornerMask = vertexMask[topLeft] |
+					(vertexMask[topLeft + 1] << 1) |
+					(vertexMask[topLeft + verticesPerBlockAxis] << 2) |
+					(vertexMask[topLeft + verticesPerBlockAxis + 1] << 3);
 				if ( cornerMask === 0 ) {
 					continue;
 				}
@@ -192,23 +191,23 @@ export function buildNativeTerrainAssociationPasses(
 
 	// A later all-opaque mask replaces every earlier pass on the same tile.
 	// Retain that last underlay and the partial native passes after it.
-	const	lastOpaquePassByTile = new Int32Array( tileCount );
+	const lastOpaquePassByTile = new Int32Array( tileCount );
 	lastOpaquePassByTile.fill( -1 );
 	for ( let passIndex = 0; passIndex < rawPasses.length; passIndex += 1 ) {
-		const	pass = rawPasses[passIndex];
+		const pass = rawPasses[passIndex];
 		if ( pass.cornerMask === 0x0f ) {
 			lastOpaquePassByTile[pass.tileIndex] = passIndex;
 		}
 	}
 
-	const	passes: NativeTerrainAssociationPass[] = [];
+	const passes: NativeTerrainAssociationPass[] = [];
 	for ( let passIndex = 0; passIndex < rawPasses.length; passIndex += 1 ) {
-		const	rawPass = rawPasses[passIndex];
-		const	opaquePassIndex = lastOpaquePassByTile[rawPass.tileIndex];
+		const rawPass = rawPasses[passIndex];
+		const opaquePassIndex = lastOpaquePassByTile[rawPass.tileIndex];
 		if ( opaquePassIndex >= 0 && passIndex < opaquePassIndex ) {
 			continue;
 		}
-		const	{ tileIndex: _tileIndex, ...pass } = rawPass;
+		const { tileIndex: _tileIndex, ...pass } = rawPass;
 		passes.push( {
 			...pass,
 			opaque: passIndex === opaquePassIndex
@@ -223,7 +222,7 @@ associationWordFromKey
 ================
 */
 function associationWordFromKey( associationKey: number ): number {
-	const	textureId = ( associationKey >>> 6 ) & MAPM_TEXTURE_ID_MASK;
-	const	scale = associationKey & 0x7;
-	return textureId | ( scale << MAPM_TEXTURE_SCALE_SHIFT );
+	const textureId = (associationKey >>> 6) & MAPM_TEXTURE_ID_MASK;
+	const scale = associationKey & 0x7;
+	return textureId | (scale << MAPM_TEXTURE_SCALE_SHIFT);
 }

@@ -12,10 +12,11 @@ type peerInterestKey struct {
 }
 
 type peerVisibilityKey struct {
-	session          string
-	character        int64
-	interest         peerInterestKey
-	appearance, live bool
+	watching, fighting uint32
+	session            string
+	character          int64
+	interest           peerInterestKey
+	appearance, live   bool
 	// invisible is the GM invisible body state (peer_visibility.go) and
 	// party the character's party stamp, 0 when partyless. Both ride the
 	// key so a GM toggle or a party change re-runs the pass that applies

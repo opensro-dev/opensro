@@ -128,7 +128,7 @@ func TestTrainingCampDeletionInvariant(t *testing.T) {
 	camp := admission.Camp
 
 	stamp := clock.Now().UTC().Format(time.RFC3339)
-	if s.ReserveCharacterDeletion(student, stamp) {
+	if s.ReserveDeletionResult(student, stamp) != DeletionGroupMember || student.DeletePending {
 		t.Fatal("training-camp member entered delete-pending state")
 	}
 	if student.DeletePending {

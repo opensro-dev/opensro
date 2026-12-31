@@ -5,6 +5,8 @@ skill-cooldowns.ts - the local player's skill cooldowns on the server's clock
 
 776830 -> 67ADD0 -> 84AAC0. UI references query the same manager by skill or
 nonzero cool-time group (84B010/84B0E0); cast retirement is independent.
+The port also matches the skill's other ranks: the server times a skill by its
+family, so a rank learned while the last one recovers still waits (sharesTimer).
 
 Every row is placed where the server's cooldown runs, in local time. The
 cast-start answer (B245) arrives one delivery after the server started the
@@ -27,6 +29,7 @@ const MAX_WIRE_MS = 0xffffffff;
 ================
 SkillCooldown
 
+family is the skill's group, the same for all its ranks.
 provisionalUntilMs marks a stand-in for an unanswered press, dropped at
 that time.
 ================
@@ -34,6 +37,7 @@ that time.
 export interface SkillCooldown {
 	readonly skill: number;
 	readonly group: number;
+	readonly family?: number;
 	readonly startedAtMs: number;
 	readonly durationMs: number;
 	readonly provisionalUntilMs?: number;
@@ -41,20 +45,44 @@ export interface SkillCooldown {
 
 /*
 ================
+TimedSkill
+
+What names a skill's timer: SkillMetadata carries all three.
+================
+*/
+export interface TimedSkill {
+	readonly id: number;
+	readonly group?: number;
+	readonly cooldownGroup?: number;
+}
+
+/*
+================
+sharesTimer
+
+Whether row times skill, as the server decides it (domain ReuseDeadline): a
+nonzero cool-time group alone owns the timer, else the skill's family does.
+================
+*/
+export function sharesTimer( row: SkillCooldown, skill: TimedSkill ): boolean {
+	if ( row.skill === skill.id ) return true;
+	if ( skill.cooldownGroup ) return row.group === skill.cooldownGroup;
+	return !!skill.group && row.family === skill.group;
+}
+
+/*
+================
 skillCooldown
 
-The running cooldown of skill (or its nonzero group) at now, or null.
+The running cooldown of skill at now, or null.
 ================
 */
 export function skillCooldown(
 	rows: readonly SkillCooldown[],
-	skill: number,
-	group: number,
+	skill: TimedSkill,
 	now: number
 ): { remainingMs: number; fraction: number; } | null {
-	const row = rows.find( r =>
-		(r.skill === skill || !!group && r.group === group) && now < r.startedAtMs + r.durationMs
-	);
+	const row = rows.find( r => sharesTimer( r, skill ) && now < r.startedAtMs + r.durationMs );
 	if ( !row ) return null;
 	const remainingMs = Math.max( 0, row.startedAtMs + row.durationMs - now );
 	return { remainingMs, fraction: Math.min( 1, remainingMs / row.durationMs ) };
@@ -71,20 +99,19 @@ export function createSkillCooldowns() {
 	================
 	place
 
-	Replace the row of skill and its group with one starting at startedAtMs.
+	Replace the rows of skill's timer with one starting at startedAtMs.
 	================
 	*/
 	function place( skill: SkillMetadata, startedAtMs: number, now: number, provisionalUntilMs?: number ) {
 		if ( !skill.cooldownMs ) return;
-		const group = skill.cooldownGroup ?? 0;
 		const retained = rows.filter( r =>
-			now < r.startedAtMs + r.durationMs + RETAIN_AFTER_MS && r.skill !== skill.id &&
-			(!group || r.group !== group)
+			now < r.startedAtMs + r.durationMs + RETAIN_AFTER_MS && !sharesTimer( r, skill )
 		);
 		if ( retained.length >= MAX_ROWS ) throw Error( "Skill cooldown capacity exceeded" );
 		rows = [ ...retained, {
 			skill: skill.id,
-			group,
+			group: skill.cooldownGroup ?? 0,
+			...(skill.group ? { family: skill.group } : {}),
 			startedAtMs,
 			durationMs: skill.cooldownMs,
 			...(provisionalUntilMs === undefined ? {} : { provisionalUntilMs })
@@ -141,6 +168,7 @@ export function createSkillCooldowns() {
 				next.push( {
 					skill,
 					group: ref.cooldownGroup ?? 0,
+					family: ref.group,
 					startedAtMs: receivedAtMs + remainingMs - durationMs,
 					durationMs
 				} );

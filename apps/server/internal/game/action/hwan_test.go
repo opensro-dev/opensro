@@ -224,7 +224,13 @@ func TestHwanRosterTellsEveryoneEachBlueLevelAndClearsAFallenOne(t *testing.T) {
 	rt, _ := newTestRuntime(blue, nil)
 	rt.deps.(*enterworld.Deps).Characters = enterworld.StaticCharacterSource{testDivision: {blue, plain}}
 	level := uint8(3)
+	// A reward changes the finished quests the level comes from under the
+	// store's write door, so the roster may only ask under the read door.
+	door := installReadDoor(t, rt)
 	rt.HwanLevel = func(c *enterworld.Character) uint8 {
+		if !door.held {
+			t.Error("the roster read a level outside the read door")
+		}
 		if c == blue {
 			return level
 		}

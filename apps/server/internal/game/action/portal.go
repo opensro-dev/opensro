@@ -185,6 +185,7 @@ portalCatalog
 ================
 */
 type portalCatalog struct {
+	siegeMaps    []siegeMap
 	destinations map[uint32]portalDestination
 	sources      map[uint32]uint32
 	links        map[[2]uint32]portalLink
@@ -446,8 +447,11 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 	link, ok := rt.portals.links[[2]uint32{sourceID, target}]
 	// Outside its window the Sarin gate's schedule job has cleared its
 	// link (tombgate.go): no link, the same refusal.
-	if !ok || rt.tombGateShut(source.code) {
+	if !ok {
 		return portalFailure(2)
+	}
+	if rt.tombGateShut(source.code) {
+		return rt.tombGateRefusal()
 	}
 	arrival := rt.portals.destinations[target]
 	destination := arrival.spawn
@@ -486,6 +490,9 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 		traveller := portalTraveller{questMask: mask, intoDen: arrival.code == denGateCode, transportCOS: transport, transportFar: transport && rt.transportBeyond(division, c, gateTransportRange),
 			transportAdmitted: rt.JobGoodsTeleport}
 		if failure := portalAdmission(c, source, link, traveller); failure != 0 {
+			return 0, portalFailure(failure), false
+		}
+		if failure := rt.templeEntryRefusal(division, c, destination); failure != 0 {
 			return 0, portalFailure(failure), false
 		}
 		if c.NativeTeleportMode != 0 || rt.hasOpenSkillCast(division, c.Name) {
@@ -545,6 +552,7 @@ holds the division lock.
 func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpResult, bool)) OpResult {
 	division, c, destination, destinationWorld, reason := travel.division, travel.character, travel.destination, travel.world, travel.reason
 	currentWorld := instance.ID(domain.CharacterWorldInstance(c))
+	var previousCombatPets []combatPetModeVitals
 	var previous simulation.WorldState
 	rt.bindResidentRegion(simulation.WorldKey(division, c.Name), rt.Now().UnixMilli())
 	previousWorld := c.World
@@ -577,7 +585,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 		c.World.BoatVoyage = travel.boatVoyage
 		rt.notePlacement(c, "gate-travel")
 		c.World.MoveSegment = nil
-		setCharacterWorld(c, destinationWorld)
+		previousCombatPets = rt.setCombatPetWorld(c, destinationWorld)
 		gold := int64(0)
 		if c.Gold != nil {
 			gold = *c.Gold
@@ -595,6 +603,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 			rt.deps.Update(c, "portal-world-rollback", func() bool {
 				rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 				c.World = previousWorld
+				restoreCombatPetModeVitals(previousCombatPets)
 				c.Gold = previousGold
 				c.MissionInventory = previousInventory
 				return true
@@ -616,6 +625,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 		rt.deps.Update(c, "portal-entry-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			restoreCombatPetModeVitals(previousCombatPets)
 			c.Gold = previousGold
 			c.MissionInventory = previousInventory
 			return true
@@ -644,7 +654,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 	if travel.arrived != nil {
 		arrived = travel.arrived()
 	}
-	return OpResult{Frames: append(append(append(append(missionReentryFrames(packets), corpses...), rt.petArrivalFrames(division, c)...), rt.fortressEntryFrames(division, c)...), arrived...), Broadcast: append(corpseDespawns, wire.Frame{Opcode: wire.OpObjectSourceCorrection, Payload: wire.ObjectSourceCorrection{Gid: enterworld.ObjectIDForCharacter(c), Position: wire.Position{RegionID: destination.RegionID, X: float32(destination.X), Y: float32(destination.Y), Z: float32(destination.Z), Heading: destination.Angle}}.Encode()})}
+	return OpResult{Frames: append(rt.sceneEntryFrames(division, c, packets, corpses), arrived...), Broadcast: append(corpseDespawns, wire.Frame{Opcode: wire.OpObjectSourceCorrection, Payload: wire.ObjectSourceCorrection{Gid: enterworld.ObjectIDForCharacter(c), Position: wire.Position{RegionID: destination.RegionID, X: float32(destination.X), Y: float32(destination.Y), Z: float32(destination.Z), Heading: destination.Angle}}.Encode()})}
 }
 
 /*

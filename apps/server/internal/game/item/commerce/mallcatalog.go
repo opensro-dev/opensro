@@ -60,6 +60,8 @@ Currency bits 2, 4 and 16 are Silk, Gift Silk and optional points respectively
 ================
 */
 type MallPackage struct {
+	StyleBound   bool      `json:"styleBound,omitempty"`
+	Travel       bool      `json:"-"`
 	CurrencyMask uint8     `json:"currencyMask"`
 	Contents     []Content `json:"-"`
 	ItemIDs      []uint32  `json:"itemIds"`
@@ -94,9 +96,30 @@ type MallPackage struct {
 	// the goods' title, so a dress sold for good and for 1, 7 or 28
 	// days at four prices never looks like four copies of one good;
 	// 0 - and no JSON field - for anything sold to keep.
-	RentDays uint16     `json:"rentDays,omitempty"`
-	Code     string     `json:"-"`
-	Scraps   [][]string `json:"-"`
+	RentDays uint16 `json:"rentDays,omitempty"`
+	// PetScroll is the codename of the attack-pet or Fellow summon scroll
+	// the package delivers (#6613, port-only; set in Hydrate by
+	// packagePetScroll). The mall's offers carry no item reference, so the
+	// client reads the pet's skill tree from it; "" - and no JSON field -
+	// for every other package. A client predating the field ignores it.
+	PetScroll string `json:"petScroll,omitempty"`
+	// HonorPrice and GoldPrice price a package the shard took off the
+	// silk mall for the Honor Shop and lists again at the Honor Shop's
+	// price (port-only, custom, owner 2026-12-11, mallhonor.go):
+	// Activity Honor and gold, with no silk, gift silk or points. Both
+	// 0 - and no JSON field - for every silk package.
+	AvailableAt   int64      `json:"availableAt,omitempty"`
+	StarterSilk   bool       `json:"starterSilk,omitempty"`
+	PremiumFamily bool       `json:"premiumFamily,omitempty"`
+	EarnedDays    uint8      `json:"earnedDays,omitempty"`
+	SecondHonor   uint64     `json:"secondHonor,omitempty"`
+	AccountSupply bool       `json:"accountSupply,omitempty"`
+	AccountBound  bool       `json:"accountBound,omitempty"` // account-bound, whatever paid (mallsilkpets.go)
+	Prestige      bool       `json:"prestige,omitempty"`
+	HonorPrice    uint64     `json:"honor,omitempty"`
+	GoldPrice     uint64     `json:"gold,omitempty"`
+	Code          string     `json:"-"`
+	Scraps        [][]string `json:"-"`
 }
 
 /*

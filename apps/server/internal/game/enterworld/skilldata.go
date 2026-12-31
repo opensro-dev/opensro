@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	log "github.com/sirupsen/logrus"
@@ -532,24 +533,22 @@ lookups remain cached and fail closed if a non-production caller skips it.
 ==================
 */
 type TextdataSkills struct {
-	dir string
+	fellowPrograms map[uint32]*FellowSkillProgram
+	dir            string
 	// tomb pins the Qin-Shi tomb switch (SRO_QINSHI_TOMB) at
 	// construction: the merged 232 tomb rows are instance state,
 	// never a parse-time environment read, so an exported switch
 	// in a developer shell cannot rewrite a table built without it.
-	tomb bool
+	tomb        bool
+	tombSummons bool // the tree's own skills summon tomb kinds (tombsummons.go)
+	// socketStones pins SRO_SOCKET_ALCHEMY the same way (socketstones.go).
+	socketStones bool
 
 	once    sync.Once
 	rows    skillStorage
 	plans   map[uint32]SkillExecutionPlan
 	loadErr error
-	// byCodename indexes the same rows by their col-3 codename (the
-	// version-stable key; see SkillRow.Codename). Codenames are unique
-	// across the shipped table; a duplicate keeps the FIRST row and the
-	// load logs it loud, because a silently ambiguous codename could
-	// mis-seed the creation list.
-	byCodename map[string]uint32
-	byRank     map[skillRankKey]uint32
+	byRank  map[skillRankKey]uint32
 	// shared keeps the process-wide parse alive while this loader reads its
 	// resident rows; UseBoundedCache drops it.
 	shared    *TextdataSkills
@@ -564,13 +563,15 @@ var sharedSkillParses texttable.SharedParses[TextdataSkills]
 NewTextdataSkills
 
 NewTextdataSkills returns a lazy loader over dir (skilldata.txt index +
-shards + skilldata_virtual.txt). The tomb position is the environment's
-at construction - the one ambient read left; a table built for the tomb
+shards + skilldata_virtual.txt). The tomb and socket stone positions are the
+environment's at construction - the ambient reads left; a table built for the tomb
 variant states it explicitly instead (NewTextdataSkillsWithTomb).
 ================
 */
 func NewTextdataSkills(dir string) *TextdataSkills {
-	return NewTextdataSkillsWithTomb(dir, monster.QinShiTombFromEnv() || sookarena.Enabled(os.Getenv(sookarena.Env)))
+	skills := NewTextdataSkillsWithTomb(dir, monster.QinShiTombFromEnv() || sookarena.Enabled(os.Getenv(sookarena.Env)))
+	skills.socketStones = socketAlchemyOn(os.Getenv(EnvSocketAlchemy))
+	return skills
 }
 
 /*
@@ -649,11 +650,7 @@ see DefaultSkillRows).
 */
 func (t *TextdataSkills) SkillByCodename(codename string) (SkillRow, bool) {
 	t.once.Do(t.load)
-	id, ok := t.byCodename[codename]
-	if !ok {
-		return SkillRow{}, false
-	}
-	return t.rows.get(id), true
+	return t.rows.SkillByCodename(codename)
 }
 
 /*
@@ -697,19 +694,24 @@ parse
 ================
 */
 func (t *TextdataSkills) parse(shards []string) {
-	t.rows = skillStorage{}
-	t.byCodename = map[string]uint32{}
+	t.rows = skillStorage{byCodename: make(map[string]uint32)}
 	assistSets := skillAniSetAssists(t.dir)
 	recordSources := map[uint32]skillRecordSource{}
 
-	parseRows := func(table [][]string) {
+	parseRows := func(table [][]string, tombOverlay bool) {
 		for _, fields := range table {
 			if len(fields) < skilldataMinColumns {
 				continue
 			}
 			id, ok := textdataInt(fields[skilldataColID])
-			if !ok || id < 1 || id > 0xffffffff {
+			if !ok || id < 1 || id > 0xffffffff || t.leavesOut(fields[skilldataColCodename]) {
 				continue
+			}
+			if program := parseFellowSkill(fields); program != nil {
+				if t.fellowPrograms == nil {
+					t.fellowPrograms = make(map[uint32]*FellowSkillProgram)
+				}
+				t.fellowPrograms[uint32(id)] = program
 			}
 			row := SkillRow{
 				RequiredRace:           SkillRaceAny,
@@ -848,16 +850,7 @@ func (t *TextdataSkills) parse(shards []string) {
 						// when no `cm` block exists.
 						ImpactCount: 1,
 					}
-					if impactCount, valid := encodedMultiImpactCount(fields); valid {
-						row.Attack.ImpactCount = impactCount
-					} else if encodedTailContainsTag(fields, skillMultiImpactTag) {
-						// A malformed cm block reaches the retail positive-count
-						// assertion. Keep the row in the learn/catalog plane, but do
-						// not publish it to combat as a silently altered one-hit action.
-						row.Attack.Present = false
-						row.Attack.ImpactCount = 0
-						log.Warnf("bootstrap: skilldata row %d (%s) has a malformed cm impact block; combat disabled for this row", row.ID, row.Codename)
-					}
+					admitImpactCount(fields, &row)
 					if row.Attack.Present {
 						row.CombatPinned = true
 					}
@@ -898,13 +891,7 @@ func (t *TextdataSkills) parse(shards []string) {
 			parseSkillMonsterSelfCasts(fields, &row)
 			parseSkillDeferredVital(fields, &row)
 			parseSkillMonsterStackingEffect(fields, &row)
-			if row.Codename != "" {
-				if firstID, dup := t.byCodename[row.Codename]; dup && firstID != row.ID {
-					log.Warnf("bootstrap: skilldata codename %q is ambiguous (ids %d and %d); keeping the first - codename lookups must not seed off ambiguous rows", row.Codename, firstID, row.ID)
-				} else {
-					t.byCodename[row.Codename] = row.ID
-				}
-			}
+			t.rows.indexName(row, tombOverlay)
 			row.Masteries = [2]SkillRequirement{
 				{ID: textdataU32(fields[skilldataColReqMastery1]), Level: textdataNonNegative(fields[skilldataColReqMasteryLv1])},
 				{ID: textdataU32(fields[skilldataColReqMastery2]), Level: textdataNonNegative(fields[skilldataColReqMasteryLv2])},
@@ -925,20 +912,21 @@ func (t *TextdataSkills) parse(shards []string) {
 				original: textdataU32(fields[skilldataColBasicOriginal]),
 			}
 			t.rows.set(row.ID, row)
+			t.tombSummons = t.tombSummons || (!tombOverlay && summonsTombKind(row.Summon))
 		}
 	}
 	for _, shard := range shards {
-		parseRows(readTextdataFile(filepath.Join(t.dir, shard)))
+		parseRows(readTextdataFile(filepath.Join(t.dir, shard)), false)
 	}
 	if t.rows.len() == 0 {
 		t.loadErr = fmt.Errorf("skilldata not found under verified projection %s", t.dir)
 		log.Warnf("bootstrap: %v; skill learning will refuse every request", t.loadErr)
 		return
 	}
-	if t.tomb {
+	if t.tomb || t.tombSummons {
 		// Port-only, not native: append the 238 Qin-Shi Emperor Tomb monster
 		// skills mapped into the v1.150 skill ID gaps (monster/qinshi_tomb.go).
-		parseRows(monster.SplitTabbedText(qinshiTombSkillDataTSV))
+		parseRows(monster.SplitTabbedText(qinshiTombSkillDataTSV), true)
 	}
 	// Chain sub-rows are the TARGETS of other rows' links. Marking them
 	// needs the whole table, so it runs after every shard loaded.
@@ -961,7 +949,6 @@ func (t *TextdataSkills) parse(shards []string) {
 	if err != nil {
 		t.loadErr = err
 		t.rows = skillStorage{}
-		t.byCodename = map[string]uint32{}
 		return
 	}
 	for id, root := range linked {
@@ -979,22 +966,25 @@ func (t *TextdataSkills) parse(shards []string) {
 }
 
 /*
-==================
-SkillActionHandler
+================
+indexName
 
-RefSkill+0x168, column 68: the handler-kind index the server's
-action-handler table reads. The row reader fills the columns in order, so it is
-the word before Param1 (+0x16C).
-Every shipped row with a flying speed is 1 and every dura row is 3, but a
-projectile may fly at speed 0 (SKILL_EU_CROSSBOW_BASE_01,
-SKILL_CH_SPEAR_SHOOT_*), so the speed does not stand in for the kind.
-==================
+Both execution plans and public lookups use this index. The embedded
+Tomb monster skills have their own numeric IDs. An existing native
+name keeps its native payload even when the overlay uses that name.
+================
 */
-type SkillActionHandler uint8
-
-const (
-	SkillActionInstant    SkillActionHandler = 0
-	SkillActionProjectile SkillActionHandler = 1
-	SkillActionPersistent SkillActionHandler = 3
-	SkillActionContinuous SkillActionHandler = 4
-)
+func (s *skillStorage) indexName(row SkillRow, tombOverlay bool) {
+	if row.Codename == "" {
+		return
+	}
+	first, found := s.byCodename[row.Codename]
+	if !found {
+		s.byCodename[row.Codename] = row.ID
+		return
+	}
+	if first == row.ID || (tombOverlay && strings.HasPrefix(row.Codename, "MSKILL_TQ_")) {
+		return
+	}
+	log.Warnf("bootstrap: skilldata codename %q is ambiguous (ids %d and %d); keeping the first - codename lookups must not seed off ambiguous rows", row.Codename, first, row.ID)
+}

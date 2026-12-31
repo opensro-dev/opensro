@@ -268,20 +268,44 @@ test("mastery UI prices current level and preserves the free first train at zero
 	assert.match( masteryTrainingReason( 257, { ...p, level: 0 }, costs ), /level/ );
 	assert.match( masteryTrainingReason( 257, { ...p, masteries: [ { id: 257, level: 1 } ] }, {} ), /unavailable/ );
 });
+test("a skill learned one rank higher keeps the timer its last rank started", () => {
+	const owner = createSkillCooldowns();
+	const old = { id: 7, group: 40, cooldownGroup: 0, cooldownMs: 180000 },
+		next = { ...old, id: 8 },
+		other = { ...old, id: 9, group: 41 };
+	owner.accepted( old, 1000, 1000 );
+	assert.equal( skillCooldown( owner.state(), next, 61000 )?.remainingMs, 120000 );
+	assert.equal( skillCooldown( owner.state(), other, 61000 ), null );
+	assert.equal(
+		quickslotCooldownQuads( owner.state(), next, 61000, [ 0, 0, 32, 32 ], [ 0, 0, 99, 99 ] ).length > 0,
+		true
+	);
+	// The new rank's own cast replaces the old rank's row.
+	owner.accepted( next, 181000, 181000 );
+	assert.deepEqual( owner.state().map( row => row.skill ), [ 8 ] );
+	// A nonzero cool-time group alone owns the timer, as on the server.
+	assert.equal( skillCooldown( owner.state(), { ...old, id: 10, cooldownGroup: 3 }, 182000 ), null );
+});
 test("accepted skill cooldowns share the native group, expire independently and draw retail atlas frames", () => {
 	const owner = createSkillCooldowns();
 	owner.accepted( { id: 7, cooldownGroup: 2, cooldownMs: 2000 }, 1000, 1000 );
-	assert.deepEqual( skillCooldown( owner.state(), 9, 2, 2000 ), { remainingMs: 1000, fraction: .5 } );
-	assert.equal( skillCooldown( owner.state(), 9, 0, 2000 ), null );
-	assert.equal( skillCooldown( owner.state(), 7, 2, 3000 ), null );
+	assert.deepEqual( skillCooldown( owner.state(), { id: 9, cooldownGroup: 2 }, 2000 ), {
+		remainingMs: 1000,
+		fraction: .5
+	} );
+	assert.equal( skillCooldown( owner.state(), { id: 9, cooldownGroup: 0 }, 2000 ), null );
+	assert.equal( skillCooldown( owner.state(), { id: 7, cooldownGroup: 2 }, 3000 ), null );
 	const r = [ 10, 20, 32, 32 ],
 		clip = [ 0, 0, 100, 100 ],
-		q = quickslotCooldownQuads( owner.state(), 9, 2, 2000, r, clip );
+		q = quickslotCooldownQuads( owner.state(), { id: 9, cooldownGroup: 2 }, 2000, r, clip );
 	assert.match( q[0].texture, /skill_delay/ );
 	assert.deepEqual( q[0].uv, [ 7 / 16, 7 / 16, 1 / 16, 1 / 16 ] );
 	assert.match( q[1].texture, /cool_time_1/ );
 	assert.deepEqual( q[1].rect, [ 22, 30, 8, 12 ] );
-	assert.match( quickslotCooldownQuads( owner.state(), 7, 2, 3000, r, clip )[0].texture, /skill_charge/ );
+	assert.match(
+		quickslotCooldownQuads( owner.state(), { id: 7, cooldownGroup: 2 }, 3000, r, clip )[0].texture,
+		/skill_charge/
+	);
 	owner.step( 3500 );
 	assert.deepEqual( owner.state(), [] );
 	owner.clear();

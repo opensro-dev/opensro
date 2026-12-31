@@ -154,8 +154,9 @@ func TestShippedSummonLevelFamiliesPublishEveryReachableVariant(t *testing.T) {
 			t.Fatalf("%s guide omitted variant family", item.Codename)
 		}
 	}
-	if families != 8 {
-		t.Fatalf("level families=%d, want all eight shipped families", families)
+	// The archive's pets bring six more riding and four more transport families.
+	if want := gamedatatest.Shipped(t, 8, map[string]int{gamedatatest.ImportPetsArchive: 10}); families != want {
+		t.Fatalf("level families=%d, want all %d shipped families", families, want)
 	}
 }
 

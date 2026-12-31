@@ -23,6 +23,12 @@ import { newSpans, settleSpans, takeSpan, type Spans } from "./spans";
 
 // The largest state page, in words.
 const STATE_PAGE_WORDS = 16 << 20;
+// Start at 4 MiB. Double for sustained demand so busy scenes still
+// batch, and always fit an individual graph up to the device limit.
+const INITIAL_PAGE_WORDS = 1 << 20;
+// Keep spare space across bursts. Only an empty suffix can be retired
+// without changing the indices baked into surviving draw bindings.
+const IDLE_FRAMES = 600;
 // The state binding of a pass with no graph page (staged batches).
 const BLANK_STATE_BYTES = 16;
 // A page is a copy source too: the presentation's batches copy records out.
@@ -43,6 +49,7 @@ steps and ribbon rows on its instances.
 ================
 */
 export type StatePage = {
+	idleFrames: number;
 	readonly buffer: GPUBuffer;
 	readonly words: number;
 	// Its instance ranges: taken at create, released at release.
@@ -112,11 +119,15 @@ export function createStatePages( device: GPUDevice, storageLimit: number ) {
 	newPage
 	================
 	*/
-	function newPage(): StatePage {
-		const buffer = device.createBuffer( { label: STATE_LABEL, size: pageWords * WORD_BYTES, usage: STATE_USAGE } );
+	function newPage( minimum = 0 ): StatePage {
+		const last = pages.at( -1 );
+		const target = last ? last.words * 2 : INITIAL_PAGE_WORDS;
+		const words = Math.min( pageWords, Math.max( minimum, target ) );
+		const buffer = device.createBuffer( { label: STATE_LABEL, size: words * WORD_BYTES, usage: STATE_USAGE } );
 		const page: StatePage = {
 			buffer,
-			words: pageWords,
+			words,
+			idleFrames: 0,
 			spans: newSpans(),
 			steps: new Uint32Array( STEPS_HEADER ),
 			stepCount: 0,
@@ -146,10 +157,25 @@ export function createStatePages( device: GPUDevice, storageLimit: number ) {
 		if ( words > pageWords ) throw Error( "Particle graph state exceeds a storage binding" );
 		for ( const page of pages ) {
 			const at = takeSpan( page.spans, words, page.words );
-			if ( at >= 0 ) return [ page, at ];
+			if ( at < 0 ) continue;
+			page.idleFrames = 0;
+			return [ page, at ];
 		}
-		const page = newPage();
+		const page = newPage( words );
 		return [ page, takeSpan( page.spans, words, page.words ) ];
+	}
+
+	function destroyPage( page: StatePage ) {
+		page.buffer.destroy();
+		page.stepBuffer?.destroy();
+		page.rowBuffer?.destroy();
+	}
+
+	function settlePage( page: StatePage ) {
+		settleSpans( page.spans );
+		const { top, free } = page.spans;
+		const empty = top === 0 || (free.length === 1 && free[0]![0] === 0 && free[0]![1] === top);
+		page.idleFrames = empty && !page.stepCount && !page.rowCount ? page.idleFrames + 1 : 0;
 	}
 
 	return {
@@ -190,7 +216,11 @@ export function createStatePages( device: GPUDevice, storageLimit: number ) {
 		================
 		*/
 		settle() {
-			for ( const page of pages ) settleSpans( page.spans );
+			for ( const page of pages ) settlePage( page );
+			while ( pages.length && pages.at( -1 )!.idleFrames >= IDLE_FRAMES ) {
+				destroyPage( pages.pop()! );
+			}
+			if ( !pages.length && stateUpload.length ) stateUpload = new Uint32Array( 0 );
 		},
 		/*
 		================
@@ -200,7 +230,11 @@ export function createStatePages( device: GPUDevice, storageLimit: number ) {
 		is written into.
 		================
 		*/
-		first: (): StatePage => pages[0] ?? newPage(),
+		first(): StatePage {
+			const page = pages[0] ?? newPage();
+			page.idleFrames = 0;
+			return page;
+		},
 		index: ( page: StatePage ): number => pages.indexOf( page ),
 		/*
 		================
@@ -222,11 +256,7 @@ export function createStatePages( device: GPUDevice, storageLimit: number ) {
 		================
 		*/
 		dispose() {
-			for ( const page of pages ) {
-				page.buffer.destroy();
-				page.stepBuffer?.destroy();
-				page.rowBuffer?.destroy();
-			}
+			for ( const page of pages ) destroyPage( page );
 			pages.length = 0;
 			blankState?.destroy();
 		}

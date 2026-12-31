@@ -29,6 +29,7 @@ import {
 	type MovementSegment,
 	movementHeading,
 	decodeNativeMovement,
+	isPosture,
 	poseDistance,
 	sampleMovement,
 	interpolateMovement as interpolate,
@@ -82,6 +83,8 @@ const MOVEMENT_RECEIPT_MAX_WAIT_MS = 90000;
 const KEEP_CELL = "keep-cell";
 const RESOLVE_CELL = "resolve-cell";
 const RECEIPT_CELL = "receipt-cell";
+// One world unit covers the wire rounding of an ordinary walk.
+const SOURCE_LAYER_EPSILON = 1;
 // A walk kept across a stop at its start (correctsWalkStart) waits this long
 // past one measured round trip for its receipt, then walks back to the stop.
 const KEPT_WALK_GRACE_MS = 250;
@@ -510,6 +513,26 @@ float Y is the better witness.
 		terrainRetained = false;
 		return navigation.surface( from );
 	}
+	/*
+================
+repairReceiptLayer
+
+Only a measured source can overturn a retained cell. Quantized goals
+and interpolated heights can lie between two floors. The fresh surface
+must independently match the full precision source.
+================
+	*/
+	function repairReceiptLayer( source: Pose | undefined ): boolean {
+		if ( !authoritative || !source || Math.abs( authoritative.y - source.y ) <= SOURCE_LAYER_EPSILON ) return false;
+		const seat = navigation.surface( source );
+		if ( Math.abs( seat.y - source.y ) > SOURCE_LAYER_EPSILON ) return false;
+		owner = undefined;
+		terrainRetained = false;
+		surfaceCursor = {};
+		authoritative = seat;
+		return true;
+	}
+
 	/*
 ================
 bindOwners
@@ -1445,12 +1468,13 @@ mode
 		*/
 		mode( value: number, now = 0 ) {
 			advanceTo( now );
-			mode = value;
-			speed = value === 2 ? walkSpeed : runSpeed;
+			// Sit and stand stop the walk below and keep its walk/run channel.
+			if ( !isPosture( value ) ) mode = value;
+			speed = mode === 2 ? walkSpeed : runSpeed;
 			if ( !segment ) return;
 			// A displacement (knockback, dash) is action state 4/5, not the
 			// navigation channel 858450 switches: its authored timing stands.
-			if ( segment.fixedTiming && value !== 0 && value !== 4 ) return;
+			if ( segment.fixedTiming && !isPosture( value ) ) return;
 			const next = movementModeTransition( segment, value, speed, now );
 			pose = navigation.surface( next.pose, pose ?? next.pose, owner );
 			poseAtMs = now;
@@ -1630,6 +1654,17 @@ correct
 ================
 		*/
 		correct( value: Pose, now?: number ) {
+			admitPose( value );
+			// A correction can arrive with a click still awaiting its receipt.
+			// No walk, chase, or surface owner may cross a dungeon boundary.
+			if ( pose && !sameNavigationSpace( pose, value ) ) {
+				pending.clear();
+				acknowledged = nextId;
+				owner = undefined;
+				terrainRetained = false;
+				predicted = null;
+				lastGoal = undefined;
+			}
 			// What the walk was doing when the correction came, for the report:
 			// a large one names its cause (a hold the server never settled, a
 			// walk of the wrong lead) instead of only its size.
@@ -1642,11 +1677,11 @@ correct
 			const wasDisplacing = segment?.fixedTiming;
 			const publishedHistory = segment?.presentationHistory ?? transition.walkingPath;
 			if ( now !== undefined ) advanceTo( now );
-			if ( now !== undefined && correctsWalkStart( admitPose( value ) ) ) {
+			if ( now !== undefined && correctsWalkStart( value ) ) {
 				// The server stopped (an arrival, a settle) where the walk in
 				// flight left from, before it read that walk. It starts the walk
 				// from this same point, so the progress made since stands.
-				authoritative = reconcile( admitPose( value ), RESOLVE_CELL );
+				authoritative = reconcile( value, RESOLVE_CELL );
 				keptWalk = { id: nextId, since: now };
 				return;
 			}
@@ -1661,7 +1696,7 @@ correct
 			// A live source correction ends motion, but is not a new spawn.
 			// Resolve its surface through the existing navigation owner before
 			// retiring the segment; server endpoint Y can be below a hill/deck.
-			pose = authoritative = reconcile( admitPose( value ), RESOLVE_CELL );
+			pose = authoritative = reconcile( value, RESOLVE_CELL );
 			if ( before ) {
 				noteReanchor( "server correction", before, pose, {
 					atMs: now ?? poseAtMs,
@@ -2053,6 +2088,7 @@ receive
 				for ( const id of pending.keys() ) if ( id <= r.id ) pending.delete( id );
 				return;
 			}
+			const measuredSource = world.ground?.pose ?? (s && r.serverTimeMs === s.startedAtMs ? s.from : undefined);
 			const previousGoal = segment?.to;
 			const previousTurn = transition.turn;
 			const wasDisplacing = segment?.fixedTiming;
@@ -2086,7 +2122,8 @@ receive
 				const walkingOwner = owner;
 				const walkingTerrainRetained = terrainRetained;
 				authoritative = reconcile( start, RECEIPT_CELL );
-				if ( segment?.direction && !blocked ) {
+				const changedLayer = repairReceiptLayer( measuredSource );
+				if ( segment?.direction && !blocked && !changedLayer ) {
 					owner = walkingOwner;
 					terrainRetained = walkingTerrainRetained;
 				} else {
@@ -2115,6 +2152,7 @@ receive
 			const predictedOwner = owner;
 			const predictedTerrainRetained = terrainRetained;
 			authoritative = reconcile( replacement?.from ?? to, RECEIPT_CELL );
+			const changedLayer = repairReceiptLayer( measuredSource );
 			// A receipt confirms an endpoint, not the client's old frame. The
 			// server's endpoint is the one that counts, and it is accepted from
 			// wherever the prediction has walked to as long as that walk can
@@ -2128,9 +2166,9 @@ receive
 			// (a ~19 unit snap at 190 ms on production). Server clipping,
 			// rejection or a blocked route still wins.
 			const predicted = pose;
-			const reconciled: ReceiptReconciliation<NonNullable<typeof segment>> = replacement ?
+			const reconciled: ReceiptReconciliation<NonNullable<typeof segment>> = replacement && !changedLayer ?
 				reconcileReceipt( r.accepted, predicted, predictedOwner, predictedTerrainRetained, replacement, to ) :
-				{ kind: "server", reason: r.accepted ? "no server walk" : "rejected" };
+				{ kind: "server", reason: changedLayer ? "server floor" : r.accepted ? "no server walk" : "rejected" };
 			if ( reconciled.kind === "keep" ) {
 				pose = predicted!;
 				owner = predictedOwner;

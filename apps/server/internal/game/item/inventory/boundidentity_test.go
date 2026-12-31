@@ -8,7 +8,8 @@ only its count, so bound quantity poured into an unbound row would come
 out tradeable, and unbound quantity poured into a bound row would come
 out locked. Every lane that pours counts - pickup grant, bag transfer,
 whole-container transfer, storage eligibility - shares the inventory
-stack identity; each is exercised here in both directions.
+stack identity; each is exercised here in both directions. A move the
+client would merge but a mark keeps apart is refused (#6120).
 
 ===========================================================================
 */
@@ -85,8 +86,10 @@ func TestBoundPickupMergesOnlyWithBound(t *testing.T) {
 ================
 TestBoundBagTransferMergesOnlyWithBound
 
-The manual bag merge (CPSMission_MergeOrSwapItems): a mixed pair takes
-the swap leg, so each row keeps its own mark and count.
+The manual bag merge (CPSMission_MergeOrSwapItems): a mixed pair is
+refused with the cannot-combine notice and both rows stay as they were
+(#6120). A swap would keep each mark, but the client, which sees no
+mark, merges the pair on a success answer.
 ================
 */
 func TestBoundBagTransferMergesOnlyWithBound(t *testing.T) {
@@ -102,21 +105,22 @@ func TestBoundBagTransferMergesOnlyWithBound(t *testing.T) {
 			boundPotion(13, tc.destBound, 10),
 			boundPotion(14, tc.sourceBound, 25),
 		}, domain.DefaultInventorySize)
-		if _, fault := inv.Transfer(14, 13, 25, boundTestCap); fault != nil {
-			t.Fatal(fault)
-		}
+		_, fault := inv.Transfer(14, 13, 25, boundTestCap)
 		dest, _ := inv.At(13)
 		if tc.merged {
-			if dest.Quantity != 35 || dest.ForgeBound != tc.destBound || inv.Len() != 1 {
-				t.Fatalf("dest bound=%v, source bound=%v: rows %+v",
-					tc.destBound, tc.sourceBound, inv.Items())
+			if fault != nil || dest.Quantity != 35 || dest.ForgeBound != tc.destBound || inv.Len() != 1 {
+				t.Fatalf("dest bound=%v, source bound=%v: fault %v, rows %+v",
+					tc.destBound, tc.sourceBound, fault, inv.Items())
 			}
 			continue
 		}
 		source, _ := inv.At(14)
-		if dest.Quantity != 25 || dest.ForgeBound != tc.sourceBound ||
-			source.Quantity != 10 || source.ForgeBound != tc.destBound || inv.Len() != 2 {
-			t.Fatalf("dest bound=%v, source bound=%v swapped wrong: %+v",
+		if fault == nil || fault.Code != wire.ErrCodeCannotBeMerged {
+			t.Fatalf("dest bound=%v, source bound=%v: fault %v, want cannot-combine", tc.destBound, tc.sourceBound, fault)
+		}
+		if dest.Quantity != 10 || dest.ForgeBound != tc.destBound ||
+			source.Quantity != 25 || source.ForgeBound != tc.sourceBound || inv.Len() != 2 {
+			t.Fatalf("dest bound=%v, source bound=%v moved on a refusal: %+v",
 				tc.destBound, tc.sourceBound, inv.Items())
 		}
 	}
@@ -124,26 +128,55 @@ func TestBoundBagTransferMergesOnlyWithBound(t *testing.T) {
 
 /*
 ================
-TestBoundContainerTransferSwapsMixedPairs
+TestEarnedScrollStacksRefuseToCombine
 
-The whole-container transfer, including the cap-one singleton shortcut:
-a mixed pair swaps rows wholesale instead of exchanging counts under
-the destination row's mark.
+The report behind #6120: Reverse Return Scrolls bought with earned Silk
+and bought otherwise. Dropping the 9 onto the 12 must change nothing,
+or the client shows 21 in one slot while the server keeps 9 and 12.
 ================
 */
-func TestBoundContainerTransferSwapsMixedPairs(t *testing.T) {
+func TestEarnedScrollStacksRefuseToCombine(t *testing.T) {
+	scroll := func(slot uint8, earned bool, quantity uint16) Item {
+		return Item{
+			Slot: slot, RefObjID: 3795, Codename: "ITEM_MALL_REVERSE_RETURN_SCROLL",
+			TypeFlags: wire.PackTypeFlags(3, 3, 3, 3), Quantity: quantity, EarnedBought: earned, RecordID: 1,
+		}
+	}
+	inv := New([]Item{scroll(13, false, 12), scroll(14, true, 9)}, domain.DefaultInventorySize)
+	_, fault := inv.Transfer(14, 13, 9, boundTestCap)
+	if fault == nil || fault.Code != wire.ErrCodeCannotBeMerged {
+		t.Fatalf("fault %v, want cannot-combine", fault)
+	}
+	kept, _ := inv.At(13)
+	moved, _ := inv.At(14)
+	if kept.Quantity != 12 || kept.EarnedBought || moved.Quantity != 9 || !moved.EarnedBought {
+		t.Fatalf("rows changed on a refusal: %+v", inv.Items())
+	}
+}
+
+/*
+================
+TestBoundContainerTransferRefusesMixedPairs
+
+The whole-container transfer: a mixed stacked pair is refused like the
+bag merge (#6120). Two singles at cap one still swap rows, since the
+client's native arm only exchanges their counts and shows the same.
+================
+*/
+func TestBoundContainerTransferRefusesMixedPairs(t *testing.T) {
 	bag := New([]Item{boundPotion(13, true, 10)}, domain.DefaultInventorySize)
 	pet, fault := NewContainer([]Item{boundPotion(0, false, 10)}, 10)
 	if fault != nil {
 		t.Fatal(fault)
 	}
-	if fault := bag.TransferWholeTo(pet, 13, 0, boundTestCap); fault != nil {
-		t.Fatal(fault)
+	fault = bag.TransferWholeTo(pet, 13, 0, boundTestCap)
+	if fault == nil || fault.Code != wire.ErrCodeCannotBeMerged {
+		t.Fatalf("stacked mixed transfer: fault %v, want cannot-combine", fault)
 	}
 	inBag, _ := bag.At(13)
 	inPet, _ := pet.At(0)
-	if inBag.Quantity != 10 || inBag.ForgeBound || inPet.Quantity != 10 || !inPet.ForgeBound {
-		t.Fatalf("stacked transfer crossed the mark: bag %+v pet %+v", inBag, inPet)
+	if inBag.Quantity != 10 || !inBag.ForgeBound || inPet.Quantity != 10 || inPet.ForgeBound {
+		t.Fatalf("stacked transfer moved on a refusal: bag %+v pet %+v", inBag, inPet)
 	}
 
 	single := New([]Item{boundPotion(13, true, 1)}, domain.DefaultInventorySize)

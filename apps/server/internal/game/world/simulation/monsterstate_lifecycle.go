@@ -8,96 +8,11 @@ monsterstate_lifecycle.go - native hive and nest population lifecycle
 package simulation
 
 import (
-	"os"
-	"strings"
 	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/monster"
 )
-
-// EnvBetaUniqueRespawn turns the beta unique respawn window on ("on", "1", "true").
-// Port-only, not native (owner decision 2026-10-18): the operator backup
-// authored 20-36 minute respawn delays on the world uniques; when on, a
-// respawning unique nest draws over 45-90 minutes instead. Off or unset keeps
-// the authored row.
-const (
-	EnvBetaUniqueRespawn    = "SRO_BETA_UNIQUE_RESPAWN"
-	betaUniqueRespawnMinSec = 45 * 60
-	betaUniqueRespawnMaxSec = 90 * 60
-)
-
-// EnvJanganCaveRespawn turns the fast Ch'in Tomb respawn window on ("on", "1", "true").
-// Port-only, not native (owner decision 2026-11-07, #2719): the cave's authored
-// 6-8 second respawn delays keep it feeling empty against Wing Tribe's 1-3
-// seconds; when on, a respawning non-unique cave nest draws over 1-3 seconds
-// instead. Unique nests keep their own rule (the beta unique window, else
-// their authored row). Nests and drops are unchanged. Off or unset keeps the
-// authored row.
-const (
-	EnvJanganCaveRespawn    = "SRO_JANGAN_CAVE_RESPAWN"
-	janganCaveRespawnMinSec = 1
-	janganCaveRespawnMaxSec = 3
-)
-
-/*
-================
-BetaUniqueRespawnEnabled
-================
-*/
-func BetaUniqueRespawnEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvBetaUniqueRespawn))) {
-	case "on", "1", "true":
-		return true
-	}
-	return false
-}
-
-/*
-================
-JanganCaveRespawnEnabled
-================
-*/
-func JanganCaveRespawnEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvJanganCaveRespawn))) {
-	case "on", "1", "true":
-		return true
-	}
-	return false
-}
-
-/*
-================
-CaveRespawnWindow
-
-The fast cave respawn window as the operator surfaces read it: the
-delay range a respawning non-unique Ch'in Tomb nest draws while the
-window is on, and whether it is on. #5162 shipped blind because this
-state was on no surface - the boot log announced the tomb door but
-never the respawn rule the camp's refill depends on - so the first
-investigation could only guess at the deployed state.
-================
-*/
-func CaveRespawnWindow() (minSec, maxSec int, on bool) {
-	return janganCaveRespawnMinSec, janganCaveRespawnMaxSec, JanganCaveRespawnEnabled()
-}
-
-/*
-================
-janganCaveRegion
-
-The Ch'in Tomb cave regions: the six tomb floors, 0x8002..0x8007
-(32770..32775). Donwhang Stone Cave (0x8001) is a different cave and is not
-in the owner's plan.
-================
-*/
-func janganCaveRegion(regionID uint16) bool {
-	switch regionID {
-	case 32770, 32771, 32772, 32773, 32774, 32775:
-		return true
-	}
-	return false
-}
 
 // Native nest population lifecycle. Each world's hive owns one timer
 // entry per nest; the nest owns the party-monster flag.
@@ -137,6 +52,7 @@ type nestRuntime struct {
 	enabled    bool    // +14 !btFlag
 	respawn    bool    // +18 btRespawn
 	remaining  int     // +1C spawns left for a non-respawning nest
+	recovering bool    // a cleared ordinary camp can refill in pairs under the cave window
 	partyArmed bool    // the nest's party-monster flag
 	// tickMs is the hive callback phase of a nest outside an overwrite hive.
 	tickMs    int64
@@ -149,6 +65,14 @@ type nestRuntime struct {
 	// occupant replaces the nest's authored reference.
 	vacant   bool
 	occupant uint32
+	// heldBy is the released unique that still holds the nest
+	// (SRO_UNIQUE_HOLDS_NEST, unique_nest_hold.go); noHolder otherwise.
+	heldBy uint32
+	// openingSlots counts a sanctum keeper nest's authored slots still
+	// to place for the current open window. They retry on each callback,
+	// separately from deaths, which use the respawn timer
+	// (sanctum_keeper.go, #3787).
+	openingSlots int
 }
 
 /*
@@ -345,57 +269,6 @@ func (state *divisionMonsterState) schedule(group spawnGroup, scheduled *int64, 
 
 /*
 ================
-MonsterState.nestDelay
-
-Port-only, not native (owner decision 2026-10-18): with
-SRO_BETA_UNIQUE_RESPAWN on, a respawning unique nest draws its respawn
-delay over 45-90 minutes instead of the operator backup's 20-36 minute
-rows. Port-only, not native (owner decision 2026-11-07, #2719): with
-SRO_JANGAN_CAVE_RESPAWN on, a respawning non-unique nest in the Ch'in
-Tomb cave regions draws over 1-3 seconds instead of its authored row
-(ISRO-R's live table: 1-2 seconds on Floors 1-2, 1-160 seconds on
-Floors 3-4); a unique nest keeps the beta window above or its authored row.
-Off or unset keeps the authored row.
-================
-*/
-func (s *MonsterState) nestDelay(nest monster.NestRow, ratePct float32) (uint32, uint32) {
-	minSec, maxSec := nest.RespawnDelayMinSec, nest.RespawnDelayMaxSec
-	if BetaUniqueRespawnEnabled() && nest.Respawn && s.nestUnique(nest) {
-		minSec, maxSec = betaUniqueRespawnMinSec, betaUniqueRespawnMaxSec
-	}
-	if s.janganCaveWindow(nest) {
-		minSec, maxSec = janganCaveRespawnMinSec, janganCaveRespawnMaxSec
-	}
-	return monster.NestDelay(minSec, maxSec, ratePct, s.randomWord)
-}
-
-/*
-================
-MonsterState.nestUnique
-================
-*/
-func (s *MonsterState) nestUnique(nest monster.NestRow) bool {
-	ref, ok := s.template.Refs[nest.RefObjID]
-	return ok && monster.NestIsUnique(nest, ref)
-}
-
-/*
-================
-MonsterState.janganCaveWindow
-
-Port-only, not native (#2719): the nest draws SRO_JANGAN_CAVE_RESPAWN's
-1-3 second window. The cave window never outranks the unique rule: a
-unique's authored 1800-3600 seconds (the tomb guardians, Flame Master and
-White Snake rows) must not collapse to 1-3 seconds when both flags are on,
-as the deployment enables them.
-================
-*/
-func (s *MonsterState) janganCaveWindow(nest monster.NestRow) bool {
-	return nest.Respawn && janganCaveRegion(nest.RegionID) && JanganCaveRespawnEnabled() && !s.nestUnique(nest)
-}
-
-/*
-================
 newNestRuntime
 ================
 */
@@ -407,7 +280,7 @@ func (s *MonsterState) newNestRuntime(index int) *nestRuntime {
 	// cap-110 families carry their own kind on the same field without
 	// population evidence; that kind's spawn-time meaning stays with
 	// its own slices, so it never arms here.
-	n := &nestRuntime{enabled: !s.templeDormantNest(nest), respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant,
+	n := &nestRuntime{enabled: !s.templeDormantNest(nest) && !nest.SanctumKeeper, respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant,
 		partyArmed: nest.RetailEvidence && nest.SpawnType == 1}
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
 	return n
@@ -554,10 +427,7 @@ func (s *MonsterState) tickOrdinaryHive(state *divisionMonsterState, key string,
 	if nowMs-h.tickMs >= monster.NestHiveTickMs {
 		h.tickMs = nowMs
 		for index := range s.template.HiveNestIndexSequence(key) {
-			n := state.nests[index]
-			if n.ordinaryEligible(s.template.Nests[index].InstanceLimit()) && n.elapsed(nowMs) {
-				s.attemptNestSpawn(state, index, nowMs)
-			}
+			s.tickOrdinaryNest(state, index, nowMs)
 		}
 	}
 	s.scheduleHive(state, key, nowMs)
@@ -573,9 +443,7 @@ func (s *MonsterState) tickNest(state *divisionMonsterState, index int, nowMs in
 	n := state.nests[index]
 	if nowMs-n.tickMs >= monster.NestHiveTickMs {
 		n.tickMs = nowMs
-		if n.ordinaryEligible(s.template.Nests[index].InstanceLimit()) && n.elapsed(nowMs) {
-			s.attemptNestSpawn(state, index, nowMs)
-		}
+		s.tickOrdinaryNest(state, index, nowMs)
 	}
 	s.scheduleNest(state, index, nowMs)
 }
@@ -648,6 +516,12 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 			ref, roll = replaced, next
 		}
 	}
+	// The nest disarms on the grade it rolled; a world without party
+	// monsters creates that grade without its party nibble (party_strip.go).
+	rolled := roll.Grade()
+	if nest.PartyStripped {
+		roll.Nest.RarityOverride = monster.StripPartyGrade(rolled)
+	}
 	spawn, placement := s.placeNativeSpawn(nest, ref, roll.Grade())
 	switch placement {
 	case spawnPlacementClipped:
@@ -670,6 +544,8 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		SpawnHeading: HeadingWordFromRadians(float64(roll.HeadingRadians)),
 		Owner:        state.structureOwners[index],
 	}
+	// Only Uniques need provenance. Ordinary monsters must still round-trip through dormant storage.
+	instance.NaturalUnique = instance.IsUnique()
 	// INFERENCE: native parameter init draws the variant for every mob,
 	// reads it, and this server's draws do not replay the CRT rand stream;
 	// only the thief and hunter draw, so ordinary spawn rolls keep their
@@ -678,6 +554,9 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		instance.TradeVariant = uint8(s.randomWord())
 	}
 	instance.CurrentHP = instance.EffectiveMaxHP()
+	if ref.TypeID4 == structureKindGodGate && ref.Structure && state.openTempleZones[nest.EventStructID] {
+		instance.StructureState = templeGateOpen
+	}
 	state.instances.set(gid, instance)
 	state.indexStructureZone(instance.Ref, nest.EventStructID, gid)
 	state.spawns++
@@ -692,15 +571,23 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	mover := monster.NewSpawnMover(instance, nowMs)
 	mover.Activity = monster.NewActivityCadence(uint32(nowMs), s.randomWord())
 	state.movers.set(gid, mover)
-	state.behavior.set(gid, 0)
+	if !s.deferBootAI(state, &instance) {
+		state.behavior.set(gid, 0)
+	}
 	state.listRegionGid(spawn.RegionID, gid)
 	state.gidNests[gid] = index
+	if nest.SanctumKeeper {
+		if state.sanctumKeeperRoots == nil {
+			state.sanctumKeeperRoots = map[int][]uint32{}
+		}
+		state.sanctumKeeperRoots[index] = append(state.sanctumKeeperRoots[index], gid)
+	}
 	s.holdAnchor(state, nest, gid)
 	// Native bookkeeping: count the spawn before re-rolling the delay.
 	n.live++
 	n.lastMs = nowMs
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
-	if roll.Grade()&0xf0 == 0x10 {
+	if rolled&0xf0 == 0x10 {
 		n.partyArmed = false
 	}
 	// A non-respawning nest spends one of its spawns.
@@ -820,6 +707,9 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 	state.removeRegionGid(instance.Spawn.RegionID, gid)
 	if attached {
 		s.nestDeath(state, index, at.UnixMilli())
+	}
+	if instance.NestDetached {
+		s.releaseHeldNest(state, gid, at.UnixMilli())
 	}
 	if s.tombChain != nil {
 		s.tombChain.onInstanceDefeated(s, state, gid, at.UnixMilli())

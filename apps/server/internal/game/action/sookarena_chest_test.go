@@ -11,6 +11,7 @@ import (
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/instance"
@@ -661,4 +662,74 @@ func TestSookChestCapacityTunableStopsAtTheStoredLimit(t *testing.T) {
 		}
 	}
 	t.Fatal("the chest capacity is not a registered tunable")
+}
+
+func TestSookMagicPopRewards(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "CardOwner")
+	rt, _ := sookFixture(t, c)
+	rt.deps.(*enterworld.Deps).Items = enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	events := watchCards(rt)
+	rt.GachaEarnSources = false
+	if len(rt.sookMagicPopCards(1, 200)) != 0 {
+		t.Fatal("earned cards disabled")
+	}
+	rt.GachaEarnSources = true
+	for i, band := range [][2]int{{1, 2}, {2, 4}, {3, 6}, {4, 8}, {5, 10}} {
+		for want := band[0]; want <= band[1]; want++ {
+			rt.DropRoll = func() (uint32, error) { return uint32(want - band[0]), nil }
+			cards := rt.sookMagicPopCards(i+1, 200)
+			if len(cards) != want {
+				t.Fatalf("stage %d got %d cards, want %d", i+1, len(cards), want)
+			}
+			for slot, item := range cards {
+				if int(item.Slot) != slot || item.Codename != gacha.CardCodename || item.Quantity != 1 || !item.CharacterBound {
+					t.Fatal("invalid earned ticket")
+				}
+			}
+		}
+	}
+	if len(rt.sookMagicPopCards(5, 3)) != 3 {
+		t.Fatal("exceeded chest capacity")
+	}
+	rt.DropRoll = func() (uint32, error) { return 1, nil }
+	rt.enterSookArena(testDivision, c)
+	rows := rt.rollSookChest(rt.sookRun(testDivision, c), c, 1)
+	if len(rows) < 2 || rows[0].Codename != gacha.CardCodename || rows[1].Codename != gacha.CardCodename || len(*events) != 0 {
+		t.Fatal("missing or prematurely issued cards")
+	}
+	c.MissionInventory = nil
+	c.InventorySize = 16
+	c.SookChest = &domain.ArenaChest{ID: "cards", Pending: true, Stage: 1, Items: rows[:2], GoldPaid: true}
+	if _, fault := rt.takeSookChestItem(c, 0, 13); fault != "" {
+		t.Fatal(fault)
+	}
+	if _, fault := rt.takeSookChestItem(c, 0, 14); fault == "" {
+		t.Fatal("ticket redeemed twice")
+	}
+	if _, fault := rt.claimSookChest(c); fault != "" {
+		t.Fatal(fault)
+	}
+	if len(*events) != 2 || len(c.MissionInventory) != 2 {
+		t.Fatalf("issues %d, rows %d", len(*events), len(c.MissionInventory))
+	}
+	for _, row := range c.MissionInventory {
+		if !row.CharacterBound || row.RecordID == 0 || row.StackCount != 1 {
+			t.Fatal("ticket lost binding or identity")
+		}
+	}
+
+	rt.DropRoll = func() (uint32, error) { return 5, nil }
+	rows = rt.rollSookChest(rt.sookRun(testDivision, c), c, 5)
+	if len(rows) <= 10 || rows[10].Codename == gacha.CardCodename {
+		t.Fatal("expected 10 tickets followed by regular rewards")
+	}
+	c.MissionInventory = nil
+	c.InventorySize = 27
+	c.SookChest = &domain.ArenaChest{ID: "last", Pending: true, Stage: 5, Items: rows[:10], GoldPaid: true}
+	if _, fault := rt.claimSookChest(c); fault != "" {
+		t.Fatal(fault)
+	}
+	if len(*events) != 12 || len(c.MissionInventory) != 10 {
+		t.Fatalf("stage five paid %d cards", len(c.MissionInventory))
+	}
 }

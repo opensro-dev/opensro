@@ -44,7 +44,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 		// Legacy records are adopted only by their matching summoner slot.
 		// Never fabricate an item or overwrite another retained companion.
 		if legacy := c.ActiveCOS; legacy != nil {
-			if ref, valid := rt.cosReference(legacy); valid && (ref.TidWord>>11 == 3 || ref.TidWord>>11 == 4) {
+			if ref, valid := rt.cosReference(legacy, c); valid && (ref.TidWord>>11 == 3 || ref.TidWord>>11 == 4) {
 				for i := range c.MissionInventory {
 					row := &c.MissionInventory[i]
 					item, found := rt.deps.ItemReferences().ItemRefByCodename(row.Codename)
@@ -58,6 +58,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			}
 		}
 		now := rt.Now().Unix()
+		var ridden *enterworld.CharacterCOS
 		for i := range c.MissionInventory {
 			row := &c.MissionInventory[i]
 			pet := row.Summon
@@ -71,8 +72,9 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			delete(rt.wolfHowls.arcane, petOwnerKey{division: division, name: strings.ToLower(c.Name), gid: pet.GID})
 			rt.wolfHowls.Unlock()
 			changed = pet.RefreshRentalTimes(now) || changed
-			ref, valid := rt.cosReference(pet)
+			ref, valid := rt.cosReference(pet, c)
 			if !valid || row.Slot < 0 || row.Slot > 255 {
+				changed = forgetUnrestoredRide(pet) || changed
 				continue
 			}
 			pet.InventorySlot = uint8(row.Slot)
@@ -84,8 +86,10 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 					changed = true
 				}
 			}
-			if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && pet.CurrentHP > ref.MaxHP {
-				pet.CurrentHP = ref.MaxHP
+			if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand &&
+				(pet.CurrentHP > ref.MaxHP || pet.CurrentMP > ref.MaxMP) {
+				pet.CurrentHP = min(pet.CurrentHP, ref.MaxHP)
+				pet.CurrentMP = min(pet.CurrentMP, ref.MaxMP)
 				changed = true
 			}
 			// The reference server restores only records whose alive and summoned bits are set.
@@ -97,13 +101,21 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			if pet.Summoned {
 				pet.GID, _ = enterworld.PersistentCOSObjectID(c, ref.TidWord>>11)
 			}
+			if pet.Mounted {
+				if ridden == nil && pet.Summoned && pet.GID != 0 && ref.TidWord>>11 == attackPetBand &&
+					ref.CanRide && rt.cosRideAdmitted(ref) && rt.rideAvailable(c, pet, ref) {
+					ridden = pet
+				} else {
+					changed = forgetUnrestoredRide(pet) || changed
+				}
+			}
 			if before.StateFlags != pet.StateFlags || before.GID != pet.GID || before.Summoned != pet.Summoned || before.RentalRemainingSeconds != pet.RentalRemainingSeconds || before.InventorySlot != pet.InventorySlot {
 				changed = true
 			}
 		}
 		kept := make([]*enterworld.CharacterCOS, 0, len(c.Mercenaries))
 		for _, soldier := range c.Mercenaries {
-			ref, valid := rt.cosReference(soldier)
+			ref, valid := rt.cosReferenceVerdict(soldier)
 			if !valid || ref.TidWord>>11 != 5 || !c.OwnsMercenaryID(soldier.GID) || soldier.CurrentHP == 0 || !soldier.Summoned || soldier.RentalExpiresAtUnix <= now {
 				changed = true
 				continue
@@ -112,6 +124,10 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			kept = append(kept, soldier)
 		}
 		c.Mercenaries = kept
+		if ridden != nil {
+			rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwnerForPet(division, c, ridden, rt.Now().UnixMilli()))
+			return changed
+		}
 		pet := c.ActiveCOS
 		if pet == nil || !pet.Summoned || pet.CurrentHP == 0 {
 			return changed

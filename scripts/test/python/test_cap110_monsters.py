@@ -167,13 +167,16 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual(remap, identities)
 
 	# ================
-	# test_missing_dependency_and_identity_collision_refuse
+	# test_a_missing_dependency_refuses_and_a_held_id_moves
+	#
+	# A remembered id another shard's row now holds moves rather than
+	# refusing (published_ids.allocate_unheld, rel-758af8655).
 	# ================
-	def test_missing_dependency_and_identity_collision_refuse(self):
+	def test_a_missing_dependency_refuses_and_a_held_id_moves(self):
 		with self.assertRaises(ValueError):
 			monsters.merge_skills([], [skill(12, "MSKILL_SD_ATTACK", 9)], [12], {})
-		with self.assertRaises(ValueError):
-			monsters.merge_skills([skill(101, "SKILL_CH_OTHER")], [skill(12, "MSKILL_SD_ATTACK")], [12], {"MSKILL_SD_ATTACK": 101})
+		_rows, remap = monsters.merge_skills([skill(101, "SKILL_CH_OTHER")], [skill(12, "MSKILL_SD_ATTACK")], [12], {"MSKILL_SD_ATTACK": 101})
+		self.assertEqual(remap, {12: 102})
 
 	# ================
 	# test_skill_closure_follows_chains_until_a_native_skill
@@ -692,6 +695,12 @@ class Cap110MonstersTest(unittest.TestCase):
 		]}
 		got = loot.backup_assignments(drops, {code, older, "ITEM_CH_SWORD_09_A"})
 		self.assertEqual(got, [{"CodeName128": code, "Service": 1, "Prob_Relative": 140, "Prob_Absolute": 100}])
+		# Armour carries its part code before the grade; it joins like a weapon.
+		armour = ("ITEM_CH_M_HEAVY_10_HA_A", "ITEM_EU_W_CLOTHES_10_SA_C_RARE", "ITEM_CH_W_LIGHT_11_AA_A")
+		armour_drops = {"assignments": [{"service": 1, "codename": c, "item": 10 + i, "weight": 100, "absolute": 100,
+			"class": -1, "lsn": [1]} for i, c in enumerate(armour + ("ITEM_CH_M_HEAVY_09_HA_A",))]}
+		joined = loot.backup_assignments(armour_drops, set(armour) | {"ITEM_CH_M_HEAVY_09_HA_A"})
+		self.assertEqual([a["CodeName128"] for a in joined], sorted(armour))
 
 		item = ["0"] * 160
 		item[0], item[2], item[10], item[33], item[61], item[158] = "1", code, "1", "101", "31", "9"
@@ -787,8 +796,13 @@ class Cap110MonstersTest(unittest.TestCase):
 			(1, 1, monsters.CLIENT_NEST_RADIUS, monsters.CLIENT_NEST_GENERATE_RADIUS))
 		self.assertGreater(row["Radius"], 0)
 		self.assertEqual((row["Respawn"], row["RespawnDelayMinSec"], row["RespawnDelayMaxSec"]), (True, 1, 3))
-		self.assertIsNone(row["Champion"])
-		self.assertEqual(row["Controls"]["SightRange"], monsters.CLIENT_NEST_SIGHT_RANGE)
+		self.assertEqual(row["ChampionGenPercentage"], 10)
+		self.assertGreater(row["Controls"]["ChampionID"], 0)
+		self.assertEqual(row["Champion"]["ID"], row["Controls"]["ChampionID"])
+		self.assertEqual(row["Champion"]["ChampionID"], 0)
+		for controls in (row["Controls"], row["Champion"]):
+			self.assertEqual((controls["TraceBoundary"], controls["TraceData"]), (1, 500))
+		self.assertEqual(row["Controls"]["SightRange"], 130)
 		self.assertEqual(row["Controls"]["AggressType"], 0)
 		exported = monsters.tactics_controls(self.tactics_fixture()[1])
 		self.assertEqual(set(row["Controls"]), set(exported))

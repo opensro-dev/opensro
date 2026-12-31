@@ -12,7 +12,9 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 const { fitUiGroup } = await import( "../../src/engine/foundation/ui/layout.ts" );
-const { compactHudLayout, compactWindowDrag } = await import( "../../src/engine/runtime/ui/hud/compact-hud.ts" );
+const { chatReservation, compactHudLayout, compactWindowDrag, hudToolsPlace } = await import(
+	"../../src/engine/runtime/ui/hud/compact-hud.ts"
+);
 const { textRunQuad, expandTextRuns } = await import( "../../src/engine/foundation/rendering/text-run.ts" );
 const { resolveTextOverlaps } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
 
@@ -157,7 +159,7 @@ test("compact fitting preserves gameplay drags and carries while suppressing win
 		{ id: "ext-drag", draggable: true, carry: undefined, expected: true },
 		{ id: "window-drag:Inventory", draggable: true, carry: undefined, expected: false },
 		{ id: "map-drag", draggable: true, carry: undefined, expected: false },
-		{ id: "map-pan", draggable: true, carry: undefined, expected: false }
+		{ id: "map-pan", draggable: true, carry: undefined, expected: true }
 	];
 	// Suppression must also apply when the group already fits. A blanket
 	// disableDrag would lose binding drags and break click-carry admission.
@@ -329,6 +331,25 @@ test("the compact HUD is the touch layout: a fine pointer keeps the desktop HUD 
 	);
 });
 
+test("a fitted text control carries the size of its letters and its insets", () => {
+	const screen = /** @type {UiRect} */ ([ 0, 0, 100, 100 ]), rect = /** @type {UiRect} */ ([ 20, 40, 60, 20 ]);
+	/** @type {UiControl[]} */
+	const controls = [
+		{ id: "sum", kind: "text", label: "", rect, textInsets: [ 2, 4, 6, 8 ] },
+		{ id: "secret", kind: "password", label: "", rect },
+		{ id: "ok", kind: "button", label: "", rect }
+	];
+	fitUiGroup( [ quad( [ 0, 0, 200, 200 ], screen ) ], controls, 0, 0, screen, screen );
+	assert.deepEqual( controls.map( c => [ c.textScale, c.textInsets ] ), [
+		[ .5, [ 1, 2, 3, 4 ] ],
+		[ .5, undefined ],
+		[ undefined, undefined ]
+	] );
+	// A window can be fitted inside a fitted group.
+	fitUiGroup( [ quad( [ 0, 0, 200, 200 ], screen ) ], controls, 0, 0, screen, screen );
+	assert.deepEqual( [ controls[0].textScale, controls[0].textInsets ], [ .25, [ .5, 1, 1.5, 2 ] ] );
+});
+
 test("fitUiGroup leaves an already-fitting group exactly where the caller placed it", () => {
 	const screen = /** @type {UiRect} */ ([ 0, 0, 1024, 600 ]);
 	const local = /** @type {UiRect} */ ([ 100, 120, 200, 150 ]);
@@ -412,4 +433,33 @@ test("fitUiGroup disables drag on an empty group, and leaveWhenFits spares only 
 		leaveWhenFits: true
 	} );
 	assert.equal( overControls[0].draggable, false, "an oversized group is fitted and loses its drag" );
+});
+
+test("the chat gives a party board room in a short desktop window, never its last row", () => {
+	// 640x360: the main bar, scaled to the window, starts at 318.
+	const short = chatReservation( null, 318, 2, true );
+	assert.equal( short.chatRows, 1 );
+	assert.equal( short.partyFloor, 318 - 118 - 4 );
+	assert.equal( chatReservation( null, 200, 6, true ).chatRows, 1, "the last row stays" );
+	assert.equal( chatReservation( null, 318, 0, true ).chatRows, 0, "a chat the player closed stays closed" );
+	// 1000x550: two rows leave the board 183 pixels, six would leave it none.
+	assert.equal( chatReservation( null, 498, 2, true ).chatRows, 2 );
+	const large = chatReservation( null, 498, 6, true );
+	assert.equal( large.chatRows, 4 );
+	assert.ok( large.partyFloor - 137 >= 56, "a full board row fits" );
+	assert.equal( chatReservation( null, 318, 6, false ).chatRows, 6, "no party, the player's own size" );
+	assert.equal( chatReservation( { top: 200, overlay: "chat", chatCapacity: 1 }, 200, 6, true ).chatRows, 1 );
+});
+
+test("the page's tool row steps below the target window where it would cover its close button", () => {
+	const minimap = width => /** @type {UiRect} */ ([ width - 126, 0, 126, 184 ]);
+	const top = ( width, target ) => hudToolsPlace( null, width, minimap( width ), 4, target ).hudToolsTop;
+	assert.equal( top( 640, 89 ), 89 );
+	assert.equal( top( 640, 0 ), undefined, "no target, the row stays beside the minimap" );
+	assert.equal( top( 800, 89 ), undefined, "the original's smallest width has room" );
+	assert.equal( top( 375, 89 ), undefined, "the button is right of the row already" );
+	assert.deepEqual( hudToolsPlace( {}, 640, undefined, 120, 89 ), {
+		hudCorner: [ 640, 120, 0, 0 ],
+		hudToolsTop: undefined
+	} );
 });

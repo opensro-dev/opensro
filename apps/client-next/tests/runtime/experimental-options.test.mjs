@@ -36,6 +36,12 @@ const { experimentalRows, EXPERIMENTAL_TABS } = await import(
 
 import { OFF } from "../helpers/experimental-off.mjs";
 
+test("obsolete crowd preferences are ignored for all players", () => {
+	for ( const crowdRefresh of [ false, true ] ) {
+		assert.equal( "crowdRefresh" in experimentalOptions( { crowdRefresh } ), false );
+	}
+});
+
 test("touch inspection defaults on and only an explicit false turns it off", () => {
 	for (
 		const value of [ undefined, null, {}, { touchInspect: true }, { touchInspect: "false" }, { touchInspect: 0 } ]
@@ -64,6 +70,13 @@ test("only an explicit boolean enables chat timestamps", () => {
 		assert.equal( experimentalOptions( value ).chatTimestamps, false );
 	}
 	assert.equal( experimentalOptions( { chatTimestamps: true, developerDiagnostics: false } ).chatTimestamps, true );
+});
+
+test("the Enraged Berserk aura is on unless explicitly turned off", () => {
+	for ( const value of [ undefined, null, {}, { enragedBerserkAura: true } ] ) {
+		assert.equal( experimentalOptions( value ).enragedBerserkAura, true );
+	}
+	assert.equal( experimentalOptions( { enragedBerserkAura: false } ).enragedBerserkAura, false );
 });
 
 test("the player menu on click is off unless explicitly turned on (#3924)", () => {
@@ -96,6 +109,7 @@ test("every video stage defaults off and only an explicit true enables it", () =
 		perPixelLighting: false,
 		msaa: false,
 		sceneFxaa: false,
+		lowerInputDelay: false,
 		ambientOcclusion: false,
 		skyDetail: false,
 		hideWeather: false,
@@ -118,6 +132,7 @@ test("every video stage defaults off and only an explicit true enables it", () =
 			"ambientOcclusion",
 			"msaa",
 			"sceneFxaa",
+			"lowerInputDelay",
 			"hideWeather"
 		]
 	) {
@@ -361,16 +376,21 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		smallestAmmoStack: false,
 		predictedQueuedCast: false,
 		sunDropMarker: false,
-		warpArrivalSound: false,
+		hideJunkDrops: false,
+		quickMagicPang: true,
 		christmasCarols: true,
 		sroMacro: true,
 		macroStayInCenter: false,
 		macroDotLimit: false,
+		unifiedPotionRecovery: false,
+		macroEmptyAttackSwing: false,
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
-		petPickupKinds: undefined
+		macroPartyRevive: false,
+		macroPetSkills: false,
+		petPickupKinds: undefined,
+		petGearFilter: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
 		assert.equal( experimentalOptions( { predictedRunUp: value } ).predictedRunUp, true );
@@ -389,18 +409,40 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		smallestAmmoStack: false,
 		predictedQueuedCast: false,
 		sunDropMarker: false,
-		warpArrivalSound: false,
+		hideJunkDrops: false,
+		quickMagicPang: true,
 		christmasCarols: true,
 		sroMacro: true,
 		macroStayInCenter: false,
 		macroDotLimit: false,
+		unifiedPotionRecovery: false,
+		macroEmptyAttackSwing: false,
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
-		petPickupKinds: undefined
+		macroPartyRevive: false,
+		macroPetSkills: false,
+		petPickupKinds: undefined,
+		petGearFilter: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
+});
+
+test("saved Macro hunt policies remain gated in Experimental and the old imbue switch is ignored", () => {
+	const stored = {
+		macroAttackOnlyImbue: true,
+		macroBerserkMode: "giant",
+		macroMonsterPriority: "weakest"
+	};
+	const off = experimentalOptions( stored );
+	assert.equal( off.macroHuntPolicies, false );
+	assert.equal( experimentalGameplay( off ).macroBerserkMode, undefined );
+	assert.equal( experimentalGameplay( off ).macroMonsterPriority, undefined );
+	const on = experimentalGameplay( experimentalOptions( { ...stored, macroHuntPolicies: true } ) );
+	assert.equal( on.macroBerserkMode, "giant" );
+	assert.equal( on.macroMonsterPriority, "weakest" );
+	assert.ok( !Object.hasOwn( off, "macroAttackOnlyImbue" ) );
+	assert.ok( !Object.hasOwn( on, "macroAttackOnlyImbue" ) );
 });
 
 test("the Macro skill editor is explicitly opt-in and stays in the UI", () => {
@@ -409,14 +451,6 @@ test("the Macro skill editor is explicitly opt-in and stays in the UI", () => {
 	const on = experimentalOptions( { macroSkillEditor: true } );
 	assert.equal( on.macroSkillEditor, true );
 	assert.equal( "macroSkillEditor" in experimentalGameplay( on ), false );
-});
-
-test("dungeon floor footsteps stay off unless explicitly turned on", () => {
-	// #5802: port-only, so only an explicit true samples the dungeon grid.
-	for ( const value of [ undefined, 1, "true", null, {} ] ) {
-		assert.equal( experimentalOptions( { dungeonFootsteps: value } ).dungeonFootsteps, false );
-	}
-	assert.equal( experimentalOptions( { dungeonFootsteps: true } ).dungeonFootsteps, true );
 });
 
 test("the WebTransport connection defaults on and one setting turns it off", () => {
@@ -444,20 +478,20 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 		assert.equal( experimentalGameplay( options ).petPickupKinds, undefined );
 	}
 	const on = experimentalOptions( { petPickupFilter: true } );
-	assert.equal( experimentalGameplay( on ).petPickupKinds, 31 );
+	assert.equal( experimentalGameplay( on ).petPickupKinds, 63 );
 	// Kinds narrow only on an explicit false, never on a stored non-boolean.
 	for ( const value of [ "false", 0, null ] ) {
 		assert.equal(
 			experimentalGameplay( experimentalOptions( { petPickupFilter: true, petFilterGold: value } ) )
 				.petPickupKinds,
-			31,
+			63,
 			JSON.stringify( value )
 		);
 	}
 	assert.equal(
 		experimentalGameplay( experimentalOptions( { petPickupFilter: true, petFilterGold: false } ) )
 			.petPickupKinds,
-		30
+		62
 	);
 	assert.equal(
 		experimentalGameplay( experimentalOptions( {
@@ -466,7 +500,8 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 			petFilterEquipment: false,
 			petFilterAlchemy: false,
 			petFilterPotions: false,
-			petFilterOther: false
+			petFilterOther: false,
+			petFilterPetGear: false
 		} ) ).petPickupKinds,
 		0
 	);
@@ -474,6 +509,14 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 	assert.equal(
 		experimentalGameplay( experimentalOptions( { petFilterGold: false } ) ).petPickupKinds,
 		undefined
+	);
+	// Existing profiles without petFilterPetGear inherit petFilterOther so
+	// turning Other off does not unexpectedly begin collecting pet gear.
+	assert.equal( experimentalOptions( { petPickupFilter: true, petFilterOther: false } ).petFilterPetGear, false );
+	assert.equal(
+		experimentalOptions( { petPickupFilter: true, petFilterOther: false, petFilterPetGear: true } )
+			.petFilterPetGear,
+		true
 	);
 });
 
@@ -776,6 +819,20 @@ test("pet panel click-to-open defaults on (BUG-086) and stays out of the worker'
 	);
 });
 
+test("pickup pet transfer & auto-sell defaults off and stays out of the worker's slices", () => {
+	for ( const value of [ undefined, null, {}, { petBagActions: 1 }, { petBagActions: "true" } ] ) {
+		const options = experimentalOptions( value );
+		assert.equal( options.petBagActions, false );
+		assert.equal( "petBagActions" in experimentalGameplay( options ), false );
+		assert.equal( "petBagActions" in experimentalVideo( options ), false );
+	}
+	const on = experimentalOptions( { petBagActions: true } );
+	assert.equal( on.petBagActions, true );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "petBagActions" ) )
+	);
+});
+
 test("the expanded world map has no option and no row; the server's switch owns it", () => {
 	for ( const value of [ undefined, {}, { expandedWorldMap: true } ] ) {
 		assert.equal( "expandedWorldMap" in experimentalOptions( value ), false );
@@ -826,6 +883,16 @@ test("the guide waypoint default is off and stays out of the worker's slices (#3
 	assert.ok(
 		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "guideWaypoint" ) )
 	);
+});
+
+test("the movement speed default is off and stays out of the worker's slices", () => {
+	for ( const value of [ undefined, null, {}, { movementSpeed: 1 }, { movementSpeed: "true" } ] ) {
+		const options = experimentalOptions( value );
+		assert.equal( options.movementSpeed, false );
+		assert.equal( "movementSpeed" in experimentalGameplay( options ), false );
+		assert.equal( "movementSpeed" in experimentalVideo( options ), false );
+	}
+	assert.equal( experimentalOptions( { movementSpeed: true } ).movementSpeed, true );
 });
 
 test("unique spawn points default on, only an explicit false turns them off, and stay out of the worker", () => {

@@ -25,6 +25,7 @@ import (
 	"sort"
 
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
@@ -83,7 +84,8 @@ type BetaRates struct {
 	GoldRate int `json:"goldRate"`
 	// SkillExpRate multiplies skill EXP on top of the beta growth pace
 	// (progression.GrowthRates.SkillExpRate, SRO_BETA_SKILL_EXP_RATE).
-	SkillExpRate int64 `json:"skillExpRate" doc:"Port-only beta balance: skill EXP is multiplied by this on top of the beta growth, which holds every level's EXP and skill EXP to the level-1 kill pace. Without the beta object the original rates apply (x1)."`
+	SkillExpRate   int64 `json:"skillExpRate" doc:"Port-only beta balance: skill EXP is multiplied by this on top of the beta growth, which follows the configured level bands. Without the beta object the original rates apply (x1)."`
+	HuntSkillFloor int64 `json:"huntSkillFloor,omitempty" doc:"Minimum total hunting Skill EXP multiplier from level 90. Absent when disabled."`
 	// RareChance replaces the native rareChance.
 	RareChance float64 `json:"rareChance"`
 	// Seals multiply each rare seal's chance on top of rareChance
@@ -98,13 +100,14 @@ type BetaRates struct {
 	Mix map[string]int `json:"mix,omitempty" doc:"Family name (equipment, assigned, potion, cure, scroll, elixir, ammo, stone, tablet) to that family's rate; a family not named runs at dropRate."`
 	// ElixirDropsOff removes every elixir from every drop
 	// (progression.ElixirDrops).
-	ElixirDropsOff bool `json:"elixirDropsOff,omitempty" doc:"Port-only beta balance: no monster drops an elixir (type 3/3/10/1); the Jangan blacksmith sells them. Their chances in these tables then drop nothing."`
+	ElixirDropsOff bool `json:"elixirDropsOff,omitempty" doc:"Port-only beta balance: no monster drops an elixir (type 3/3/10/1); a Jangan shop sells them (the grocer while SRO_JANGAN_ALCHEMY_SHOP is in force, else the blacksmith). Their chances in these tables then drop nothing."`
 	// ShopOnlyDegree9 removes degree-9 alchemy goods from every drop
 	// (progression.ShopOnlyDegree9).
 	// MaterialDropsOff removes every alchemy material from every drop
 	// (progression.MaterialDrops).
 	MaterialDropsOff bool `json:"materialDropsOff,omitempty" doc:"Port-only beta balance: no monster drops an alchemy material (type 3/3/11/4, monster parts). Their chances in these tables then drop nothing. Only present when the removal is switched on; a community vote (2026-10-24) brought the parts back, so the deployed default drops them."`
 	ShopOnlyDegree9  bool `json:"shopOnlyDegree9,omitempty" doc:"Port-only beta balance: degree-9 Lucky Powder (type 3/3/10/2), stat magic stones (3/3/11/1), attribute stones (3/3/11/2) and Luck, Steady, Astral, Athanasia and Repair stones (3/3/11/7), degree being the item's ItemClass, no longer drop; every town's grocer sells the Lucky Powder and Jangan's smith and grocer sell the stones (SRO_SHOP_EXTRA_GOODS). Their chances in these tables then drop nothing."`
+	ShopOnlyDegree10 bool `json:"shopOnlyDegree10,omitempty" doc:"Port-only beta balance: with shopOnlyDegree9 on and the shop selling degree 10 (SRO_ABOVE_DEGREE9_GOODS_OFF off), degree-10 Lucky Powder, stat magic stones, attribute stones and Luck, Steady, Astral and Athanasia stones no longer drop either; Jangan's alchemy shop sells them. Their chances in these tables then drop nothing."`
 	// SunDropRate is the degree-9 Sun class rate (progression.SunRate);
 	// while it runs, Rare's named tables carry the widened Sun class.
 	SunDropRate int `json:"sunDropRate,omitempty" doc:"Port-only beta balance: the degree-9 Seal of Sun class of the rare table is 30 times this rate as wide on levels 76-90, so each Sun item's chance is that multiple of its native one; every other class is unchanged. Rare's named tables already carry the widened chances."`
@@ -127,7 +130,7 @@ object the native rules apply.
 */
 type UniqueRules struct {
 	GapExempt     bool   `json:"gapExempt,omitempty" doc:"Port-only: a unique's drops ignore the killer's level gap (SRO_UNIQUE_GAP_EXEMPT); without it the native gap admission decides."`
-	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds exactly two Magic Pop cards after admission and the per-kill drop cap, so neither can take them (SRO_UNIQUE_POP_TICKET); the cards are guaranteed, not a chance."`
+	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds its guaranteed Magic Pop cards (monsters.json unique.popTickets: two, a dungeon boss one) after admission and the per-kill drop cap, so neither can take them (SRO_UNIQUE_POP_TICKET); the cards are guaranteed, not a chance."`
 	PopTicketItem uint32 `json:"popTicketItem,omitempty" doc:"The item id of the guaranteed Magic Pop card (popTicketItem); present only while popTicket runs."`
 	MaxLevelLoot  bool   `json:"maxLevelLoot,omitempty" doc:"Port-only: every unique's equipment tables roll at the level cap's degree (9 at cap 90, 10 at cap 100, 11 at cap 110) instead of the unique's own level, and its ordinary pieces take the top strength tier (SRO_UNIQUE_MAX_LEVEL_LOOT)."`
 	SealDrops     bool   `json:"sealDrops,omitempty" doc:"Port-only: every unique kill guarantees one Seal of Star and a one-in-five Seal of Moon; the Seal of Sun follows the unique's own chance in sunChances (SRO_UNIQUE_SEAL_DROPS)."`
@@ -137,10 +140,25 @@ type UniqueRules struct {
 	SunChances map[string]uint32 `json:"sunChances,omitempty" doc:"Port-only: the guaranteed Seal of Sun chance of each unique, per 10000 kills, keyed by base codename (STR/INT copies share their base's chance); a unique absent from the map guarantees no Sun. Present only while sealDrops runs and sealPercents is absent."`
 	// MoonChances is the Moon of a unique whose Sun beats the one in five.
 	MoonChances map[string]uint32 `json:"moonChances,omitempty" doc:"Port-only: the Seal of Moon chance per 10000 kills of each unique whose own Sun beats the shared one-in-five Moon (its Sun plus 5 points), keyed by base codename; every other unique keeps the one in five. Present only beside sunChances."`
-	LootDegree  uint8             `json:"lootDegree,omitempty" doc:"Port-only: the degree maxLevelLoot rolls at in place of the level cap's (SRO_UNIQUE_LOOT_DEGREE); absent means the cap's degree."`
+	// HighLevelSun is the level 93+ uniques' Sun (SRO_UNIQUE_HIGH_LEVEL_SUN).
+	HighLevelSun *UniqueHighLevelSun `json:"highLevelSun,omitempty" doc:"Port-only: a unique of firstLevel or more that sunChances leaves out guarantees a Seal of Sun at chance per 10000 kills, unless its codename contains one of skips (instance copies) (SRO_UNIQUE_HIGH_LEVEL_SUN). Present only beside sunChances."`
+	LootDegree   uint8               `json:"lootDegree,omitempty" doc:"Port-only: the degree maxLevelLoot rolls at in place of the level cap's (SRO_UNIQUE_LOOT_DEGREE); absent means the cap's degree."`
 	// SealPercents replaces the one-in-five Moon and sunChances while the
 	// owner names them (SRO_UNIQUE_SEAL_CHANCES): every unique alike.
 	SealPercents *UniqueSealPercents `json:"sealPercents,omitempty" doc:"Port-only: the Moon and Sun chances every unique kill shares, in percent (SRO_UNIQUE_SEAL_CHANCES); while present they replace the one-in-five Moon and sunChances."`
+}
+
+/*
+================
+UniqueHighLevelSun
+
+The level 93+ uniques' Sun (action.UniqueHighLevelSunRule).
+================
+*/
+type UniqueHighLevelSun struct {
+	FirstLevel uint8    `json:"firstLevel" doc:"The lowest unique level the rule covers."`
+	Chance     uint32   `json:"chance" doc:"The Seal of Sun chance per 10000 kills."`
+	Skips      []string `json:"skips" doc:"Codename marks of the instance copies the rule leaves out."`
 }
 
 /*
@@ -167,10 +185,10 @@ between, evenly.
 type EarnDropRow struct {
 	Source    string     `json:"source" doc:"The kills the row rolls for: champion (champions and giants), unique, fgw-boss (Forgotten World bosses), degree10-boss (the monsters list, and the bosses of a Forgotten World band topping out at 100) or any-unique."`
 	Monsters  []string   `json:"monsters,omitempty" doc:"The named bosses of the degree10-boss row."`
-	MinDegree int        `json:"minDegree,omitempty" doc:"The lowest kill degree the row covers; a kill's degree is its level's equipment degree. Absent for the runes."`
+	MinDegree int        `json:"minDegree,omitempty" doc:"The lowest kill degree the row covers; a kill's degree is its level's equipment degree. Absent for the damage scrolls."`
 	MaxDegree int        `json:"maxDegree,omitempty" doc:"The highest kill degree the row covers."`
 	Chance    float64    `json:"chance" doc:"The row's chance per kill; a hit drops one of its items, picked evenly."`
-	Items     [][]uint32 `json:"items" doc:"Per degree from minDegree (one list for the runes), the item ids a hit picks between."`
+	Items     [][]uint32 `json:"items" doc:"Per degree from minDegree (one list for the damage scrolls), the item ids a hit picks between."`
 }
 
 /*
@@ -180,6 +198,7 @@ DropTablesFile
 */
 type DropTablesFile struct {
 	Header
+	MagicPopPool *MagicPopPool `json:"magicPopPool,omitempty" doc:"The selectable Magic Pop prizes and win chances per card, by machine."`
 	// RareChance is the native chance a pass rolls on the rare table.
 	RareChance float64 `json:"rareChance"`
 	// Categories are the consumable draws of a pass, in order: each a
@@ -208,7 +227,10 @@ type DropTablesFile struct {
 	Unique *UniqueRules `json:"unique,omitempty" doc:"Port-only: the rules a unique kill runs after admission and the per-kill drop cap (gapExempt, popTicket, maxLevelLoot, sealDrops). Absent when every rule is off, which is the native game; a rule that is off stays absent inside the object too."`
 	// EarnRows are the wave 1 drop rows (action.EarnDropRows), present
 	// only while SRO_EARN_DROP_ROWS runs.
-	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and sealed runes that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9. While present, a unique kill leaves no Gacha Card on the ground (popTicket is withdrawn): its card is a bound 5% lucky drop."`
+	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and damage scrolls that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9."`
+	// FieldSun is the ordinary monsters' degree-10 Sun, present only while
+	// SRO_FIELD_SUN_KILLS names a number.
+	FieldSun *FieldSunRule `json:"fieldSun,omitempty" doc:"Port-only, custom: one kill in kills of a monster of firstLevel or more that is no unique leaves a tradable Seal of Sun of degree, after the per-kill drop cap; the level-gap admission applies (SRO_FIELD_SUN_KILLS)."`
 	// SealPity is the seal pity rule (sealpity.go), in every mode.
 	SealPity *SealPityRule `json:"sealPity,omitempty" doc:"Port-only: the seal pity rule (SRO_SEAL_PITY) as the shard runs it, off included. Absent only from an export that predates it."`
 	// LevelGap is the native level-gap admission (levelgap.go).
@@ -229,6 +251,34 @@ marked levelGap never pass it.
 type LevelGapRule struct {
 	FreeLevels int            `json:"freeLevels" doc:"How many levels above the monster a killer keeps every planned drop."`
 	Kept       []LevelGapStep `json:"kept" doc:"From freeLevels + 1 up, the chance each planned drop is kept; past the last row none is."`
+}
+
+/*
+================
+FieldSunRule
+
+The degree-10 Sun of an ordinary monster (action/fieldsun.go).
+================
+*/
+type FieldSunRule struct {
+	Kills      uint32 `json:"kills" doc:"One kill in this many leaves the Sun."`
+	FirstLevel uint8  `json:"firstLevel" doc:"The lowest monster level that rolls."`
+	Degree     uint8  `json:"degree" doc:"The degree of the Sun."`
+}
+
+/*
+================
+fieldSunRule
+
+The boot refuses a malformed setting, so an error here is never published.
+================
+*/
+func fieldSunRule() *FieldSunRule {
+	kills, err := progression.FieldSunKillsFromEnv()
+	if err != nil || kills == 0 || progression.AboveDegree9DropsFromEnv().Off() {
+		return nil
+	}
+	return &FieldSunRule{Kills: kills, FirstLevel: action.FieldSunFirstLevel, Degree: action.FieldSunDegree}
 }
 
 /*
@@ -369,13 +419,17 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	sunRate := progression.SunRateFromEnv()
 	sunCurveFix := progression.SunCurveFixFromEnv()
 	if beta := progression.BetaGrowthFromEnv(); beta.Enabled || sunRate.Active() || sunCurveFix {
-		file.Beta = &BetaRates{DropRate: beta.DropRate, DropCap: beta.DropCap, GoldRate: beta.GoldRate, SkillExpRate: beta.SkillExpRate,
+		file.Beta = &BetaRates{DropRate: beta.DropRate, DropCap: beta.DropCap, GoldRate: beta.GoldRate, SkillExpRate: beta.SkillExpRate, HuntSkillFloor: beta.HuntSkillFloor,
 			RareChance: action.RareEquipmentChance(beta.RareRate), Seals: progression.BetaSealRatesFromEnv().Table(),
-			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
+			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(), ShopOnlyDegree10: commerce.ShopOnlyFromEnv().Degree10(),
 			MaterialDropsOff: progression.MaterialDropsFromEnv().Off(), SunDropRate: sunRate.Rate(), SunCurveFix: sunCurveFix}
+		capLevel, _ := progression.LevelCapFromEnv()
 		rare := composedRare{sealBand: progression.BetaSealRatesFromEnv().Enabled(), sunRate: sunRate, sunCurveFix: sunCurveFix, itemID: itemID}
 		for _, m := range monsters {
 			rare.add(file.Beta, m.Table, uint8(m.Level), m.Country)
+			if !file.SunEventOnly {
+				rare.addCave(file.Beta, m, capLevel)
+			}
 			if m.Unique != nil {
 				rare.add(file.Beta, m.Unique.Table, uniqueTableLevel(uint8(m.Level), uniqueLevel), m.Country)
 			}
@@ -391,13 +445,13 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	// published here, outside the beta gate, while any of them runs.
 	file.SealPity = sealPityRule()
 	file.LevelGap = levelGapRule()
+	file.FieldSun = fieldSunRule()
 	earnRows := action.EarnDropRowsFromEnv()
 	if earnRows {
 		file.EarnRows = earnDropRows(itemID)
 	}
 	rules := progression.UniqueRulesFromEnv()
-	// The earn rows retire a unique's ground cards (action/earn_drops.go).
-	rules.PopTicket = rules.PopTicket && !earnRows
+
 	if rules.GapExempt || rules.PopTicket || rules.MaxLevelLoot || rules.SealDrops {
 		unique := &UniqueRules{GapExempt: rules.GapExempt, PopTicket: rules.PopTicket,
 			MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
@@ -415,6 +469,10 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		} else if rules.SealDrops {
 			unique.SunChances = action.UniqueSunChances()
 			unique.MoonChances = action.UniqueMoonChances()
+			if rules.HighLevelSun {
+				first, chance, skips := action.UniqueHighLevelSunRule()
+				unique.HighLevelSun = &UniqueHighLevelSun{FirstLevel: first, Chance: chance, Skips: skips}
+			}
 		}
 		file.Unique = unique
 	}
@@ -485,7 +543,7 @@ func (c composedRare) add(beta *BetaRates, key string, level, country uint8) {
 	if beta.Rare == nil {
 		beta.Rare = map[string][]DropChance{}
 	}
-	beta.Rare[key] = dropChances(loot.ComposedRareChances(level, country, c.sealBand, c.sunRate.MassMultiplier(), c.sunCurveFix), c.itemID)
+	beta.Rare[key] = dropChances(c.rules().Chances(level, country), c.itemID)
 }
 
 /*
@@ -560,4 +618,41 @@ func earnRowItemIDs(row action.EarnDropRow, degree int, itemID func(string) uint
 		}
 	}
 	return ids
+}
+
+/*
+================
+rules
+
+Returns the same beta switches the runtime applies to the rare row.
+================
+*/
+func (c composedRare) rules() loot.RareRules {
+	return loot.RareRules{Band: c.sealBand, SunMultiplier: c.sunRate.MassMultiplier(), SunCurveFix: c.sunCurveFix}
+}
+
+/*
+================
+addCave
+
+Publishes a separate selector for the natural cave population.
+Neither the shared level/country table nor an outdoor copy may inherit it.
+================
+*/
+func (c composedRare) addCave(beta *BetaRates, m Monster, capLevel int64) {
+	if !c.sealBand || m.Unique != nil || m.Grade != gradeName(gradeNormal) {
+		return
+	}
+	for _, region := range m.Regions {
+		if !action.CaveSunHabitat(capLevel, uint8(m.Level), m.Codename, region) {
+			continue
+		}
+		rules := c.rules()
+		rules.CaveSun = true
+		if beta.Rare == nil {
+			beta.Rare = map[string][]DropChance{}
+		}
+		beta.Rare["qinshi/"+m.Codename] = dropChances(rules.Chances(uint8(m.Level), m.Country), c.itemID)
+		return
+	}
 }

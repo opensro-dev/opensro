@@ -158,3 +158,6 @@ func EncodePetTrainingState(s PetTrainingState) []byte {
 	}
 	return out
 }
+
+// OpCombatPetRecovery carries remaining milliseconds for the owner-only port cooldown.
+const OpCombatPetRecovery uint16 = 0x3FF2

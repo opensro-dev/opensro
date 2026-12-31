@@ -4,8 +4,7 @@
 tokens_test.go - tests for tokens.go
 
 The table pays the owner's easy and hard families with their _L2/_L3
-rows and nothing else; the day restarts at the reset hour and the band
-is the unique's own level plus TokenLevelBand.
+rows and nothing else; the day restarts at the reset hour for every level.
 
 ===========================================================================
 */
@@ -83,13 +82,17 @@ func TestTokenDayWindowCoversTheTokenDay(t *testing.T) {
 
 /*
 ================
-TestWithinTokenBand
+TestUniqueHonorIsTheOwnersAmounts
+
+Owner 2026-12-16: an early unique pays 10 Activity Honor to each
+eligible contributor, a high-level unique 20.
 ================
 */
-func TestWithinTokenBand(t *testing.T) {
-	t.Parallel()
-
-	if !WithinTokenBand(30, 20) || WithinTokenBand(31, 20) || !WithinTokenBand(1, 90) {
-		t.Fatal("the band is the unique's level plus TokenLevelBand, no floor")
+func TestUniqueHonorIsTheOwnersAmounts(t *testing.T) {
+	if got := UniqueTokens("MOB_CH_TIGERWOMAN"); got != 10 {
+		t.Fatalf("an early unique pays %d, want 10", got)
+	}
+	if got := UniqueTokens("MOB_RM_TAHOMET_L2"); got != 20 {
+		t.Fatalf("a high-level unique pays %d, want 20", got)
 	}
 }

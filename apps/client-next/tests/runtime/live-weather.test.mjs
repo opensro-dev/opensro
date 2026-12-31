@@ -12,11 +12,10 @@ browser test pins to the real one.
 
 ===========================================================================
 */
-import { GENERATED_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { createWeatherReference } from "../helpers/weather-reference.mjs";
 const { createWeather } = await import( "../../src/engine/runtime/renderer/weather/weather.ts" );
 const { decodeNativeTexture } = await import( "../../src/engine/foundation/assets/native-texture.ts" );
@@ -143,10 +142,10 @@ test("interior weather gate pauses the drops; region rebases move old drops, not
 	assert.ok( Math.abs( newborn.x ) <= 101 && Math.abs( newborn.z - 1 ) <= 101, "a newborn drop was rebased" );
 });
 
-test("native texture decoder preserves every BGRA/BC2 mip and rejects malformed resources", async () => {
+test("native texture decoder preserves every BGRA/BC2 mip and rejects malformed resources", () => {
 	for ( let i = 1; i <= 8; i++ ) {
 		const bytes = new Uint8Array(
-				await readFile( GENERATED_ROOT + "/intermediate/images/Map_extracted/sun/lens" + i + ".texture" )
+				readPublishedAssetBytesSync( "/assets/images/Map_extracted/sun/lens" + i + ".texture" )
 			),
 			texture = decodeNativeTexture( bytes );
 		assert.equal( texture.format, i < 5 ? "bgra8unorm" : "bc2-rgba-unorm" );

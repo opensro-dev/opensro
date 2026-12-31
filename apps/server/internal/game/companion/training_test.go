@@ -55,7 +55,7 @@ func TestDesignGivesEveryRowALiveSkill(t *testing.T) {
 				t.Fatalf("%s row %d has no implemented skill", pet.Name, row)
 			}
 		}
-		if PetKind(pet.CodenamePrefix+"_017") != pet.Name {
+		if pet.Name != "Fox" && PetKind(pet.CodenamePrefix+"_017") != pet.Name {
 			t.Fatalf("%s codename family unresolved", pet.Name)
 		}
 	}
@@ -292,5 +292,26 @@ func TestRoarRadiusMeters(t *testing.T) {
 		if got := (SkillDef{Option: row.tier}).RoarRadiusMeters(row.level); got != row.want {
 			t.Fatalf("tier%d level%d radius=%v want%v", row.tier, row.level, got, row.want)
 		}
+	}
+}
+
+/*
+================
+TestFoxKeepsTrainedRanksAndLegacyQuickslot
+================
+*/
+func TestFoxKeepsTrainedRanksAndLegacyQuickslot(t *testing.T) {
+	fox := &domain.CharacterCOS{Codename: "COS_P_FOX_040", Level: 40}
+	fox.Training.TreeVersion = 2
+	fox.Training.Levels[3], fox.Training.Queued = 4, 64
+	skill, ok := PetSkill(fox, fox.Training.Queued)
+	if !ok || skill.ID != 4 || Level(fox, skill) != 4 {
+		t.Fatalf("saved Fox ability = %+v, want Wolf skill 4 at the saved rank", skill)
+	}
+	if refusal := Queue(fox, 64, 0); refusal != "" || fox.Training.Queued != 0 {
+		t.Fatalf("old shortcut failed to cancel saved queue: %q, queue %d", refusal, fox.Training.Queued)
+	}
+	if refusal := Queue(fox, 64, 0); refusal != "" || fox.Training.Queued != 4 {
+		t.Fatalf("old shortcut failed to queue Wolf skill: %q, queue %d", refusal, fox.Training.Queued)
 	}
 }

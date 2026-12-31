@@ -149,8 +149,8 @@ def remove_owned(variant, prior):
 	zone_ids = {str(zone) for zone in prior.get("zoneIds", [])}
 	if zone_ids:
 		sky.keep_rows(variant, ZONE_TABLE, lambda row: len(row) <= 1 or row[1] not in zone_ids)
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
-	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
+	variant_tables.strip_records(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	effects.reap_later_effects(variant, prior)
 	if variant.laid_file(ZONE_IFO) is not None:
 		variant.remove(ZONE_IFO)
@@ -216,8 +216,8 @@ def stage_temple_triggers(vsro_root, variant, env):
 	zones = source_zones(evidence)
 	zone_names = set(zones)
 	# Rebuild texts from the preceding layers, retaining marker-owned ids.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
-	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
+	variant_tables.strip_records(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	with ExitStack() as stack:
 		archives, hashes = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		read = later_tables.Archive.media(*archives["Media"])

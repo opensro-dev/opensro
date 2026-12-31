@@ -296,6 +296,7 @@ func groundRow(item domain.GroundItemRecord) domain.InventoryRow {
 		Durability:   int64(item.Durability),
 		StackCount:   int64(item.StackCount),
 		MagicOptions: item.MagicOptions,
+		Sockets:      item.Sockets,
 		Data:         item.Data,
 		ForgeBound:   item.ForgeBound,
 		EarnedBought: item.EarnedBought,
@@ -332,6 +333,7 @@ func applyGroundRow(item *domain.GroundItemRecord, row domain.InventoryRow) erro
 	item.Durability = uint32(row.Durability)
 	item.StackCount = uint16(row.StackCount)
 	item.MagicOptions = row.MagicOptions
+	item.Sockets = row.Sockets
 	item.Data = row.Data
 	item.ForgeBound = row.ForgeBound
 	item.EarnedBought = row.EarnedBought
@@ -403,6 +405,9 @@ func (s *Store) swapItemsOfflineLocked(division string, scope swapScope, swap It
 			if err := swapRows(name, "avatar", next.AvatarInventory.Rows, swap, &out); err != nil {
 				return nil, err
 			}
+		}
+		if err := swapRows(name, "job gear", next.WornJobGear(), swap, &out); err != nil {
+			return nil, err
 		}
 		// Dormant records sit in their summoner rows, which swapRows walks
 		// above (and in storage below). An active record seated in its row
@@ -535,6 +540,7 @@ func (s *Store) swapItemsOfflineLocked(division string, scope swapScope, swap It
 	for c, next := range characters {
 		c.MissionInventory = next.MissionInventory
 		c.AvatarInventory = next.AvatarInventory
+		c.JobGear = next.JobGear
 		c.ActiveCOS = next.ActiveCOS
 		c.Mercenaries = next.Mercenaries
 	}

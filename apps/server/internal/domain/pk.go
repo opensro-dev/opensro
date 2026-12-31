@@ -71,8 +71,11 @@ EventMembership
 ================
 */
 type EventMembership struct {
-	ID   uint32
-	Team uint8
+	Duel uint32 `json:"-"`
+	// Round is a ranked duel's private reuse clock. It ends with the seat and never persists.
+	Round *RoundSkills `json:"-"`
+	ID    uint32
+	Team  uint8
 }
 
 /*

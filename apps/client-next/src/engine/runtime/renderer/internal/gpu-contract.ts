@@ -221,6 +221,8 @@ export interface DeviceOwner extends Disposable {
 	 * resource released in between outlives the command buffers that name it. */
 	beginFrame(): void;
 	endFrame(): void;
+	/** As many frames as may wait for the GPU are waiting (frame-queue.ts). */
+	frameQueueFull(): boolean;
 	particleQuery(
 		points: Float32Array,
 		matrix: Float32Array,
@@ -636,6 +638,8 @@ streams, primitives or consumers read it (device/animation.ts).
 ================
 */
 export type GpuBonesRequest = {
+	// Output for this submission only. Cleared before every reuse.
+	refusal?: string;
 	source: Float32Array;
 	model: import("@/engine/contracts/character").CharacterModel;
 	primitive: import("@/engine/contracts/character").CharacterPrimitive;
@@ -688,6 +692,9 @@ export interface GeometryCommands {
 	// The GPU particle graph executor, once its pipelines are built; a new
 	// device has a new one, whose instances are its own.
 	particleGraphs?(): ParticleGraphs | undefined;
+	// A graph effect began while the executor is absent (gpu-facts.ts
+	// graphsEarly).
+	noteEarlyGraph?(): void;
 	// A graph ribbon draw's strips written on the GPU this frame.
 	graphRibbon?( draw: GeometryDraw, request: GraphRibbonRequest ): void;
 	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
@@ -696,6 +703,11 @@ export interface GeometryCommands {
 	// The frame's render clock, in presentation seconds, before any
 	// prepareGpuBones: clocked layers (LayerClock) are evaluated from it.
 	clockGpuBones?( seconds: number ): void;
+	// Stop sampling an idle batch. The next preparation republishes its rows.
+	parkGpuBones?( source: Float32Array ): void;
+	// Reuse the last particle output on a repeated character frame.
+	repeatParticles?(): void;
+	retainParticleDraw?( draw: GeometryDraw ): boolean;
 	// The persistent actor records' changes this frame (actor-scene-layout.ts)
 	// and the GPU table every subsystem reads them from.
 	publishActors?( update: ActorSceneUpdate ): void;
@@ -723,6 +735,10 @@ export interface GeometryCommands {
 		culledDraws?: number;
 		cullDispatches?: number;
 		actorSlots?: number;
+		// The GPU cloth solver (cloth-pass.ts): its pipeline built, why it
+		// failed to build (cloth then stays on the CPU solver), the draws
+		// holding solver state and its dispatches so far.
+		cloth?: { ready: boolean; failure: string | null; cloths: number; dispatches: number; };
 	};
 	updateMaterialColors( draw: GeometryDraw, rgb: Float32Array, flags: number ): void;
 	updateTextureFactor( draw: GeometryDraw, rgba: Float32Array ): void;

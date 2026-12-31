@@ -13,6 +13,7 @@ tables, like the other catalog tests).
 package quest
 
 import (
+	"errors"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -164,6 +165,11 @@ func TestTrialOneRunsItsClockAndPassesBySurvival(t *testing.T) {
 	}
 	w.advance(5_000)
 	w.advance(0)
+	for _, request := range w.spawned {
+		if !request.KeepFloor {
+			t.Fatalf("%s does not keep the floor", request.Codename)
+		}
+	}
 	if got := w.spawnedCodes(); countOf(got, "MOB_QT_CH_SOLDIER_01_1") != 1 {
 		t.Fatalf("spawned %v, want the commander once", got)
 	}
@@ -270,6 +276,40 @@ func TestTrialTwoSpawnsOneHealerWithTheCommander(t *testing.T) {
 	}
 }
 
+/*
+================
+TestRitualRequiresSightItem
+
+Refuse a full bag before acceptance and before repairing an old quest.
+================
+*/
+func TestRitualRequiresSightItem(t *testing.T) {
+	w := newHwanWorld(t)
+	c := hwanChainCharacter(t, w.rt.Defs, 95, "QNO_CH_HWAN_1_1", "QNO_CH_HWAN_1_2", "QNO_CH_HWAN_1_3", "QNO_CH_HWAN_1_3_1", "QNO_CH_HWAN_1_4", "QNO_CH_HWAN_1_4_1")
+	def := mustDef(t, w.rt, "QNO_CH_HWAN_1_5")
+	orb := hwanRaces[0].ritualOrb1
+	fillBag(c)
+	var refusal *dialogueRefusal
+	_, err := w.rt.StartQuest(c, def.Codename)
+	if !errors.As(err, &refusal) || refusal.symbol != def.InventoryFullSymbol || activeQuestIndex(c, def.RefID) >= 0 {
+		t.Fatalf("full bag should leave the quest unaccepted with its bag line: %v", err)
+	}
+	c.MissionInventory = nil
+	if _, err := w.rt.StartQuest(c, def.Codename); err != nil || captureItemCount(c, orb) != 1 {
+		t.Fatalf("missing talisman at acceptance: %v", err)
+	}
+	c.MissionInventory = nil
+	fillBag(c)
+	_, err = w.rt.AdvanceNpcQuest(c, hwanEntryPrefix+def.Codename, def.StartNpcCodename)
+	if !errors.As(err, &refusal) || refusal.symbol != def.InventoryFullSymbol || len(w.invites) != 0 {
+		t.Fatalf("old save with no room should stay outside: %v", err)
+	}
+	c.MissionInventory = nil
+	if _, err := w.rt.AdvanceNpcQuest(c, hwanEntryPrefix+def.Codename, def.StartNpcCodename); err != nil || captureItemCount(c, orb) != 1 || len(w.invites) != 1 {
+		t.Fatalf("old save did not recover and enter: %v", err)
+	}
+}
+
 func TestRitualPaysFragmentsOnlyForABerserkKill(t *testing.T) {
 	for _, berserk := range []bool{true, false} {
 		w := newHwanWorld(t)
@@ -287,6 +327,9 @@ func TestRitualPaysFragmentsOnlyForABerserkKill(t *testing.T) {
 		if at := w.spawned[0]; at.Position.RegionID != 25253 || at.Position.X != 210 || at.Position.Z != 650 ||
 			at.RadiusMin != 0 || at.RadiusSpan != 0 {
 			t.Fatalf("the ghost's spawn request is %+v, want region 25253 x 210 z 650 with no ring", at)
+		}
+		if w.spawned[0].KeepFloor {
+			t.Fatal("the ghost keeps the floor of a ritual, which has none")
 		}
 		c.World = insideLayer(w)
 		if berserk {
@@ -468,6 +511,14 @@ func TestHwanTrialRegionsAreTheTwoIsolatedArenas(t *testing.T) {
 	got := HwanTrialRegions()
 	if len(got) != 2 || got[0] != 22966 || got[1] != 22454 {
 		t.Fatalf("trial regions %v, want [22966 22454]", got)
+	}
+	// One stand on each arena's floor names its walled object (water.OpenRooms).
+	stood := map[uint16]bool{}
+	for _, stand := range HwanTrialStands() {
+		stood[stand.RegionID] = true
+	}
+	if len(stood) != 2 || !stood[22966] || !stood[22454] {
+		t.Fatalf("trial stands cover %v, want both trial regions", stood)
 	}
 }
 

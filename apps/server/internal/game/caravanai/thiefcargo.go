@@ -8,7 +8,8 @@ leader (convoy.go) and scrolls to the Thief Den with them (the world's
 wiring). An unhired Thief sells at once and goes about its business. A
 hired one holds the goods in the Den until its hirer comes there, then
 sells them to the Den's buyer for the hirer and follows it again. A hire
-that ends while the goods wait lets the Thief sell them for itself.
+that ends while the goods wait lets the Thief sell them for itself. It
+rides its transport while it waits (HoldsHaul).
 
 ===========================================================================
 */
@@ -33,6 +34,22 @@ func (r *Runtime) NoteThiefCargo(division, name string, loaded bool) {
 
 /*
 ================
+NoteThiefReturning
+
+Records whether the named AI Thief is currently teleporting back to the Thief
+Den via a Bandit Den Return Scroll.
+================
+*/
+func (r *Runtime) NoteThiefReturning(division, name string, returning bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u := r.findAgentLocked(strings.TrimSpace(division), name); u != nil && u.Role == RoleThief {
+		u.thiefReturning = returning
+	}
+}
+
+/*
+================
 ThiefLandedInDen
 
 The Thief's return scroll brought it and its haul to the Den at `at`.
@@ -44,13 +61,28 @@ func (r *Runtime) ThiefLandedInDen(division, name string, at Waypoint, nowMs int
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	u := r.findAgentLocked(strings.TrimSpace(division), name)
-	if u == nil || u.Role != RoleThief || u.HiredBy == "" {
+	if u == nil || u.Role != RoleThief {
+		return true
+	}
+	u.thiefReturning = false
+	if u.HiredBy == "" {
 		return true
 	}
 	u.place(at, nowMs)
-	u.denCargo, u.lootGID, u.catchingUp = true, 0, false
+	u.denCargo, u.denArrivedAtMs, u.lootGID, u.catchingUp = true, nowMs, 0, false
 	u.Route, u.WaypointIndex = nil, 0
 	return false
+}
+
+/*
+================
+AgentUnit.HoldsHaul
+
+Whether a Thief waits in the Den with its loaded transport.
+================
+*/
+func (u *AgentUnit) HoldsHaul() bool {
+	return u.Role == RoleThief && u.denCargo
 }
 
 /*
@@ -92,6 +124,6 @@ func (r *Runtime) ThiefDenSale(division, name string) (hirer string, sell bool) 
 	if u = r.findAgentLocked(division, name); u == nil || !u.denCargo {
 		return "", false
 	}
-	u.denCargo, u.carriesGoods = false, false
+	u.denCargo, u.denArrivedAtMs, u.carriesGoods = false, 0, false
 	return hirer, true
 }

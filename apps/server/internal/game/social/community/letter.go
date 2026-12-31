@@ -173,7 +173,8 @@ func HandleLetterSend(deps Dependencies, divisionID string, sender *enterworld.C
 }
 
 // LetterAnswerOutcome is one handled 0x73F2 or 0x70CC request: the
-// pinned result-1 answer body, or a silent refusal.
+// pinned result-1 answer body, or a refusal - silent for a read, answered
+// with result 2 for a delete.
 type LetterAnswerOutcome struct {
 	AnswerPayload []byte
 	Refusal       string
@@ -219,38 +220,54 @@ func HandleLetterReadFetch(deps Dependencies, divisionID string, character *ente
 	return outcome
 }
 
-// HandleLetterDelete applies one decoded 0x70CC request: remove the
-// index-th letter from the persisted mailbox and answer the pinned
-// 0xB0CC result-1 ack - the client erases at the same index, so the two
-// lists stay aligned.
+/*
+================
+refusedLetterDelete
+================
+*/
+func refusedLetterDelete(reason string) LetterAnswerOutcome {
+	return LetterAnswerOutcome{Refusal: reason, AnswerPayload: EncodeLetterDeleteRefusalB0CC()}
+}
+
+/*
+================
+HandleLetterDelete
+
+Applies one decoded 0x70CC request: removes the index-th letter from the
+persisted mailbox and answers the pinned 0xB0CC result-1 ack. The client
+erases at the same index, so the two lists stay aligned.
+
+Every request is answered, a refused one with result 2: the client holds
+its next index until it knows whether this delete moved the list.
+================
+*/
 func HandleLetterDelete(deps Dependencies, divisionID string, character *enterworld.Character, payload []byte) LetterAnswerOutcome {
 	if character == nil {
-		return refusedLetterAnswer("characterNotFound")
+		return refusedLetterDelete("characterNotFound")
 	}
 	letters := deps.LetterAuthority()
 	if letters == nil {
-		return refusedLetterAnswer("no letter store wired")
+		return refusedLetterDelete("no letter store wired")
 	}
 	index, err := DecodeLetterIndexRequest(payload)
 	if err != nil {
-		return refusedLetterAnswer(err.Error())
+		return refusedLetterDelete(err.Error())
 	}
-	outcome := LetterAnswerOutcome{}
+	refusal := "the mailbox authority door refused the change"
 	updated := letters.UpdateMailbox(divisionID, character.ID, "letter-delete", func(mailbox []enterworld.LetterRecord) ([]enterworld.LetterRecord, bool) {
 		if int(index) >= len(mailbox) {
-			outcome.Refusal = fmt.Sprintf("index %d out of range (%d letter(s))", index, len(mailbox))
+			refusal = fmt.Sprintf("index %d out of range (%d letter(s))", index, len(mailbox))
 			return mailbox, false
 		}
 		next := make([]enterworld.LetterRecord, 0, len(mailbox)-1)
 		next = append(next, mailbox[:index]...)
 		next = append(next, mailbox[index+1:]...)
-		outcome.AnswerPayload = EncodeLetterDeleteAckB0CC(index)
 		return next, true
 	})
-	if !updated && outcome.AnswerPayload == nil && outcome.Refusal == "" {
-		outcome.Refusal = "character unavailable inside the mailbox authority door"
+	if !updated {
+		return refusedLetterDelete(refusal)
 	}
-	return outcome
+	return LetterAnswerOutcome{AnswerPayload: EncodeLetterDeleteAckB0CC(index)}
 }
 
 // MailboxListEntries projects a persisted mailbox onto the 0xB3CD
@@ -272,14 +289,16 @@ func MailboxListEntries(mailbox []enterworld.LetterRecord) []LetterListEntry {
 // read-fetch, 0x70CC delete (replacing their silent-refuse stubs). Wired
 // from wiring.go with the SAME deps pointer every other lane retains.
 // A refusal logs its reason; a send refusal the sender's client cannot
-// gate itself also answers its pinned 0xB261 result-2 body, the rest
-// stay silent. Success answers with the pinned 0xB261/0xB3F2/0xB0CC
+// gate itself also answers its pinned 0xB261 result-2 body, a refused
+// delete answers 0xB0CC result 2, the rest stay silent. Success answers with the pinned 0xB261/0xB3F2/0xB0CC
 // result-1 bodies. The
 // send handler additionally pushes the pinned 0x3F9A case-8 event to the
 // RECIPIENT's live session when presence resolves one - AFTER the mailbox
-// door returned (never inside the store lock); an offline recipient is
-// served by their next enter-world's 0xB3CD seed.
-func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
+// door returned (never inside the store lock), in the order the letters
+// were stored (mailroom.go); an offline recipient is served by their next
+// enter-world's 0xB3CD seed.
+func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) *Mailroom {
+	room := &Mailroom{deps: deps, presence: presence}
 	hub.Handle(OpLetterSendRequest, func(s *transport.Session, opcode uint16, payload []byte) {
 		sender, divisionID, bound := enterworld.SessionCharacter(deps, s)
 		if !bound {
@@ -291,6 +310,8 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		if restriction.Report(s, transport.CommandRestrictionChat) {
 			return
 		}
+		room.mu.Lock()
+		defer room.mu.Unlock()
 		outcome := HandleLetterSend(deps, divisionID, sender, payload, time.Now())
 		if outcome.Refusal != "" {
 			if outcome.AckPayload != nil {
@@ -300,9 +321,7 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 			return
 		}
 		_ = s.Send(OpLetterSendAckAnswer, outcome.AckPayload)
-		if peer, online := presenceSession(presence, divisionID, outcome.RecipientName); online {
-			_ = peer.Send(OpFriendLetterEventPush, outcome.RecipientPushPayload)
-		}
+		room.notify(divisionID, outcome.RecipientName, outcome.RecipientPushPayload)
 		log.Debugf("community: letter from %s delivered to %s's mailbox", sender.Name, outcome.RecipientName)
 	})
 	hub.Handle(OpGroupLetterSendRequest, func(s *transport.Session, opcode uint16, payload []byte) {
@@ -317,6 +336,8 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		if restriction.Report(s, transport.CommandRestrictionChat) {
 			return
 		}
+		room.mu.Lock()
+		defer room.mu.Unlock()
 		outcome := HandleGroupLetterSend(deps, divisionID, sender, payload, time.Now())
 		if outcome.Refusal != "" {
 			if outcome.AckPayload != nil {
@@ -327,9 +348,7 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		}
 		_ = s.Send(OpGroupLetterSendAnswer, outcome.AckPayload)
 		for _, delivery := range outcome.Deliveries {
-			if peer, online := presenceSession(presence, divisionID, delivery.RecipientName); online {
-				_ = peer.Send(OpFriendLetterEventPush, delivery.PushPayload)
-			}
+			room.notify(divisionID, delivery.RecipientName, delivery.PushPayload)
 		}
 		log.Debugf("community: group letter from %s delivered to %d mailbox(es)", sender.Name, len(outcome.Deliveries))
 	})
@@ -355,8 +374,8 @@ func RegisterLetter(hub *transport.Hub, deps Dependencies, presence Presence) {
 		outcome := HandleLetterDelete(deps, divisionID, character, payload)
 		if outcome.Refusal != "" {
 			log.Debugf("community: 0x70CC (letter-delete) refused for %s: %s", character.Name, outcome.Refusal)
-			return
 		}
 		_ = s.Send(OpLetterDeleteAckAnswer, outcome.AnswerPayload)
 	})
+	return room
 }

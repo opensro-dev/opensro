@@ -9,16 +9,22 @@ package agentserver
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	agentapi "opensro.online/server/internal/agent/api"
+	"opensro.online/server/internal/security/auth"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/agent/bugreport"
 )
@@ -58,12 +64,15 @@ func (recorder *discordRecorder) ServeHTTP(w http.ResponseWriter, r *http.Reques
 newBugReportFixture
 ================
 */
-func newBugReportFixture(t *testing.T, enabled bool) (agentFixture, *discordRecorder) {
+func newBugReportFixture(t *testing.T, enabled bool, workers ...http.Handler) (agentFixture, *discordRecorder) {
 	t.Helper()
 	recorder := &discordRecorder{}
 	discord := httptest.NewServer(recorder)
 	t.Cleanup(discord.Close)
 	worker := http.NotFoundHandler()
+	if len(workers) > 0 {
+		worker = workers[0]
+	}
 	fixture := newAgentFixture(t, worker, worker, func(config *Config) {
 		if !enabled {
 			return
@@ -135,7 +144,23 @@ One report with whichever credentials the caller holds - the cookie,
 the session token the in-game client presents, both, or neither.
 ================
 */
-func postBugReportAuth(t *testing.T, fixture agentFixture, cookie *http.Cookie, token, description string) *httptest.ResponseRecorder {
+func postBugReportAuth(t *testing.T, fixture agentFixture, cookie *http.Cookie, token, description string, proof ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	var cookies []*http.Cookie
+	if cookie != nil {
+		cookies = append(cookies, cookie)
+	}
+	return postBugReportCookies(t, fixture, cookies, token, description, proof...)
+}
+
+/*
+================
+postBugReportCookies
+
+postBugReportAuth with a whole cookie jar.
+================
+*/
+func postBugReportCookies(t *testing.T, fixture agentFixture, cookies []*http.Cookie, token, description string, proof ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -161,8 +186,11 @@ func postBugReportAuth(t *testing.T, fixture agentFixture, cookie *http.Cookie, 
 	request := httptest.NewRequest(http.MethodPost, "/title/bug-report", &body)
 	declareBrowser(request)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
-	if cookie != nil {
+	for _, cookie := range cookies {
 		request.AddCookie(cookie)
+	}
+	if len(proof) > 0 {
+		request.Header.Set(reportProofHeader, proof[0])
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
@@ -308,5 +336,97 @@ func TestBugReportAdmitsTheSessionTokenWithoutTheCookie(t *testing.T) {
 	again := postBugReportAuth(t, fixture, nil, token, "The bridge eats my character again")
 	if again.Code != http.StatusTooManyRequests {
 		t.Fatalf("second report within a minute: %d", again.Code)
+	}
+}
+
+/*
+================
+TestReportNamesOnlyTheFilingTabsCharacter
+
+Three characters played in three tabs share one character cookie, so a report
+from the first named the last to enter. Only the GameWorld's answer for the
+filing connection names one: a missing or refused proof, a world that cannot
+answer and a report on the login cookie alone all go through without a name.
+================
+*/
+func TestReportNamesOnlyTheFilingTabsCharacter(t *testing.T) {
+	const played, lastEntered = "Cleric", "Wizard"
+	worker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var value agentapi.ReportProof
+		if r.URL.Path != agentapi.ReportProofPath || json.NewDecoder(r.Body).Decode(&value) != nil ||
+			value.Account != "tester" || value.Shard != "alpha" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch value.Proof {
+		case "live":
+			_ = json.NewEncoder(w).Encode(played)
+		case "down":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	})
+	for _, tc := range []struct {
+		name, proof string
+		cookieOnly  bool
+		named       bool
+	}{
+		{name: "accepted", proof: "live", named: true},
+		{name: "refused", proof: "detached"},
+		{name: "world unavailable", proof: "down"},
+		{name: "missing"},
+		{name: "cookie only", cookieOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture, recorder := newBugReportFixture(t, true, worker)
+			cookie, token := loginSession(t, fixture)
+			hint := &http.Cookie{Name: cookie.Name + "Character", Value: base64.RawURLEncoding.EncodeToString([]byte(lastEntered))}
+			cookies := []*http.Cookie{hint}
+			if tc.cookieOnly {
+				cookies, token = append(cookies, cookie), ""
+			}
+			res := postBugReportCookies(t, fixture, cookies, token, "The bridge eats my character", tc.proof)
+			if res.Code != http.StatusOK || len(recorder.payloads) != 1 {
+				t.Fatalf("report: %d %s", res.Code, res.Body.String())
+			}
+			post := recorder.payloads[0]
+			if strings.Contains(post, lastEntered) || strings.Contains(post, played) != tc.named {
+				t.Errorf("want %s named %t and never %s: %s", played, tc.named, lastEntered, post)
+			}
+		})
+	}
+}
+
+func TestReportAfterLoginExpiryRequiresBoundWorldAndDoesNotRenewLogin(t *testing.T) {
+	var digest string
+	worker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var value agentapi.ReportProof
+		if r.URL.Path != agentapi.ReportProofPath || json.NewDecoder(r.Body).Decode(&value) != nil || value.Account != "tester" || value.Shard != "alpha" || value.Digest != digest || value.Proof != "live" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode("Cleric")
+	})
+	fixture, recorder := newBugReportFixture(t, true, worker)
+	cookie, token := loginSession(t, fixture)
+	sum := sha256.Sum256([]byte(token))
+	digest = hex.EncodeToString(sum[:])
+	*fixture.now = fixture.now.Add(auth.AgentSessionLifetime + time.Minute)
+	for _, proof := range []string{"", "detached"} {
+		res := postBugReportAuth(t, fixture, cookie, token, "Test expiry", proof)
+		if res.Code != http.StatusUnauthorized {
+			t.Fatalf("expired alone: %d", res.Code)
+		}
+	}
+	if res := postBugReportAuth(t, fixture, cookie, token+"x", "forged", "live"); res.Code != http.StatusUnauthorized {
+		t.Fatal("forged token accepted")
+	}
+	res := postBugReportAuth(t, fixture, nil, token, "Test expiry", "live")
+	if res.Code != http.StatusOK || len(res.Result().Cookies()) != 0 || len(recorder.payloads) != 1 {
+		t.Fatalf("bound report: %d %s", res.Code, res.Body.String())
+	}
+	if postBugReportAuth(t, fixture, cookie, token, "Retry without proof").Code != http.StatusUnauthorized {
+		t.Fatal("report renewed login")
 	}
 }

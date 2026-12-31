@@ -57,5 +57,5 @@ func (rt *Runtime) masteryAllowance(character *enterworld.Character) int64 {
 	if override := enterworld.MasteryAllowanceOverride(rt.MasteryTotalOverride, rt.BetaMasteryEarly, character); override > 0 {
 		return override
 	}
-	return totalMasteryCap(character)
+	return NativeMasteryLimit(character)
 }

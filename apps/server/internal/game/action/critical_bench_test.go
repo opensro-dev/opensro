@@ -1,9 +1,9 @@
 /*
 ===========================================================================
 
-critical_bench_test.go - per-tick cost of the monster critical-history sweep
+critical_bench_test.go - cost of the monster critical-history sweep
 
-retireMonsterCriticals runs once per GameWorld tick (#1820). The bench
+retireMonsterCriticals runs once a second (advanceMonsterCriticals). The bench
 holds the steady state a live shard reaches: thousands of living monsters
 that have rolled at least once, a few hundred players, and nothing due.
 

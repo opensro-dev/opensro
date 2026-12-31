@@ -14,7 +14,6 @@ scenery and auxiliary actors cannot satisfy a player readiness barrier.
 import { createCharacterSlots } from "./character-slots";
 import { createStatusOwner } from "@/engine/foundation/animation/status-presentation";
 import { OTHER_PLAYER_EFFECTS_DEFAULT, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
-import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import type { AvatarOverrideSelection } from "@/engine/foundation/animation/avatar-override";
 import { createAnimationEmission } from "@/engine/foundation/animation/animation-emission";
 import { createEntityLod } from "@/engine/foundation/animation/entity-lod";
@@ -22,7 +21,7 @@ import { createModifierDelta } from "@/engine/foundation/rendering/modifier-delt
 import { createPresentationIds } from "@/engine/foundation/animation/presentation-ids";
 import { createModelEmission } from "@/engine/foundation/animation/model-emission";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
-import { clocked, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import { createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import { createStructureVisuals } from "./structure-visuals";
 import { createSceneryEmission } from "@/engine/foundation/animation/scenery-emission";
 import { createReferenceAppearances } from "@/engine/foundation/animation/reference-appearance";
@@ -34,17 +33,18 @@ import { createPresentationSamples } from "./presentation-samples";
 import { createPresentationState } from "./presentation-state";
 import { createPresentationActions } from "./presentation-actions";
 import { createPresentationEvents } from "./presentation-events";
-import { holdSurvivesRevision, resolveDrawnPoses } from "./presentation-poses";
+import { castYaw, heldPoses, resolveDrawnPoses } from "./presentation-poses";
 import { createFootprints } from "./footprints";
 import { createSunDropMarkers } from "./sun-drop-markers";
+import { createGroundRings } from "./ground-rings";
 import { createCharacterStateIndex } from "./state-index";
 import { createSkillObjects, SKILL_OBJECT_MANIFESTS } from "./skill-objects";
+import { createCatalogueAdmission } from "./catalogue-admission";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { createOrbs } from "./orbs/orbs";
 import { CHARACTER_ACTORS } from "@/engine/foundation/animation/character-budget";
 import { createCharacterSelection, dungeonCharacterAdmission } from "@/engine/foundation/animation/character-selection";
 import { createCharacterEffects } from "./effects/effects";
-import { spiritEffectRecord } from "@/engine/foundation/gameplay/spirit-effects";
 import { createCharacterSounds } from "./sounds/sounds";
 import { createCharacterResources } from "./resources/resources";
 import { COSTUME_DOLL_CHILD_GID, createMallPreview } from "./mall-preview";
@@ -52,7 +52,7 @@ import type { CharacterRecord, SuitRuleFlags } from "@/engine/contracts/session"
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { RenderFrameProbe, Renderer } from "@/engine/contracts/runtime";
 import type { EntityState } from "@/engine/contracts/world";
-import type { GameplayState, Pose } from "@/engine/contracts/gameplay";
+import type { GameplayState, Pose, SpectatorFocus } from "@/engine/contracts/gameplay";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createPresentationCatalog } from "./presentation-catalog";
 import { createActorPresentation } from "./actor-presentation";
@@ -61,6 +61,8 @@ import { PRESENTATION_DUE } from "./presentation-due";
 import { createDockPreview } from "./dock-preview";
 import { createPresentationWeather, type WeatherLifecycleEvent } from "./presentation-weather";
 import { createSpawnFades } from "./spawn-fades";
+import { receiveVisualFeedback } from "./visual-feedback";
+import { createDespawnRetirement } from "./despawn-retirement";
 import { createAppearanceLookup } from "./appearance-lookup";
 import { createViewerQueries } from "./viewer-queries";
 import { uncensoredShard } from "@/engine/foundation/animation/default-wear-policy";
@@ -78,8 +80,7 @@ import type {
 	Auxiliary,
 	CharacterPresentationState,
 	GroundClock,
-	PresentationAppearance,
-	PresentationDisappear
+	PresentationAppearance
 } from "./internal/character-state";
 import type { PresentationOutput } from "./internal/presentation-contract";
 import type { PresentationDue } from "./internal/presentation-retention";
@@ -187,6 +188,9 @@ export interface CharacterPorts {
 		finishedCasts(): void;
 	};
 	soundEnabled?: () => boolean;
+	// The server casts' motion facts for the simulation (cast-motion-end.ts):
+	// drawn, or when their last clip ended. None when omitted (a viewer).
+	motion?: ( reports: readonly import("@/engine/foundation/gameplay/cast-motion-end").CastMotionReport[] ) => void;
 	// When an entity's appearance is resolved and its motion decided again
 	// (presentation-due.ts); a test passes always-due rules to compare
 	// against every entity in full.
@@ -195,6 +199,8 @@ export interface CharacterPorts {
 	// catalog.ts): the full set when omitted, a viewer subject's subset
 	// (viewerCatalogueDemand) for the embeddable viewer.
 	catalogueDemand?: readonly string[];
+	// Monster catalogue stills exclude free-running scenery particles.
+	batchPortrait?: boolean;
 }
 
 /*
@@ -209,7 +215,7 @@ needs its catalog admitted.
 export function createCharacterPresentation( ports: CharacterPorts ) {
 	// Plain property reads, not destructuring: the execution map follows them.
 	const assets = ports.assets, renderer = ports.renderer, origin = ports.origin, play = ports.play;
-	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled;
+	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled, motion = ports.motion;
 	const catalogueDemand = ports.catalogueDemand;
 	const soundSurface = ports.soundSurface ?? (() => undefined), due = ports.due ?? PRESENTATION_DUE;
 	let probe: CharacterFrameProbe | undefined;
@@ -235,17 +241,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	let animationDelta = createModifierDelta();
 	const footprints = createFootprints( renderer, soundSurface );
 	const sunDropMarkers = createSunDropMarkers( renderer );
+	const groundRings = createGroundRings( renderer );
 	const groundClocks = new Map<number, GroundClock>();
 	const referenceAppearances = createReferenceAppearances( () => random.range( 0, 32768 ) );
 	const presentationState = createPresentationState();
 	const presentationEvents = createPresentationEvents();
 	const feedback = createDamageFeedback( ( key, at ) => health?.release( key, at ) );
 	const knockbacks = createKnockbackPresentation();
-	const retiring = new Set<number>(),
-		disappearing = new Map<number, PresentationDisappear>();
-	// Gids whose despawn removes the body at once (EntityState.vanishes):
-	// CIGIDObject_Despawn's 0 s branch (0x852848) for MOB_AUTOMOB.
-	const vanishing = new Set<number>();
 	const allocateActor = createPresentationIds(), lizardGid = allocateActor();
 	// The frame's published results; several phases write them (presentation-contract.ts).
 	const output: PresentationOutput = {
@@ -285,13 +287,6 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// 8F9280 measures each rule's 600-unit reach from the audio listener.
 		sounds = createCharacterSounds( play, random.range, () => renderer.audioListener()?.position, soundEnabled );
 	const published = createPresentationCatalog( { resources, sounds, referenceAppearances }, catalogueDemand );
-	// Catalogue results fetched ahead of their turn: the manifests are
-	// demanded together on the owner's shared slots, but admission keeps
-	// the published order, so an early result waits here for its
-	// predecessors (#4767). catalogueHeld marks a rejection: demand then
-	// stays on the rejected manifest alone until it admits (see beginFrame).
-	const catalogueResults = new Map<string, { path: string; buffer: ArrayBuffer; }>();
-	let catalogueHeld = false;
 	const effects = createCharacterEffects(
 		assets,
 		origin,
@@ -303,6 +298,9 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		},
 		allocateActor,
 		statusOwner
+	);
+	const catalogueAdmission = createCatalogueAdmission(
+		{ resources, published, skillObjects, skillObjectManifests: SKILL_OBJECT_MANIFESTS }
 	);
 	const posePresentation = createPosePresentation();
 	const selection = createCharacterSelection( CHARACTER_ACTORS, auxiliary.effectDistances );
@@ -331,11 +329,17 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	const avatarOverrides = new Map<number, AvatarOverrideSelection>();
 	const committedAuxiliary = new Map<number, readonly Auxiliary[]>();
 	const auxiliaryActors = auxiliary.auxiliaryActors;
+	const retirement = createDespawnRetirement(
+		{ output, states, allocateActor, modelEmission, auxiliaryActors, avatarOverrides, committedAuxiliary }
+	);
 	const appearances = new Map<number, PresentationAppearance>();
 	let hideSilkCos = false;
 	// The GM console's /id byte (0xCCB5D8, ships standing): 8D5856 spawns a
 	// hit's damage number only while it stands (setDamageNumbers).
 	let damageNumbers = true;
+	// Port-only, custom (server SRO_PVP_QUEUE): a duel spectator's eye,
+	// which the damage numbers' range measures from (setObserver).
+	let observer: SpectatorFocus | null = null;
 	// Port-only, not native (#3921): the crowd step for other players'
 	// skill effects (otherPlayerEffects). "all" is the native frame.
 	let otherPlayerEffectsTier: OtherPlayerEffects = OTHER_PLAYER_EFFECTS_DEFAULT;
@@ -343,6 +347,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// The frame's off-view tiers (presentation-view.ts), sorted once in
 	// beginFrame and read by every phase.
 	const presentationView = createPresentationView();
+	const castYawOf = ( gid: number ) => castYaw( states, gid );
 	const actorPresentation = createActorPresentation( {
 		view: presentationView,
 		keepShown: ( gid, frame ) => keepShown( output, frame, gid ),
@@ -390,12 +395,14 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	================
 	*/
 	function teardown( mode: TeardownMode ) {
+		staged = undefined;
 		mallPreview.reset();
 		costumeDoll.reset();
 		if ( mode === "reset" ) skillObjects.reset();
 		else skillObjects.dispose();
 		footprints.clearFootprints();
 		sunDropMarkers.clear();
+		groundRings.clear();
 		if ( mode === "reset" ) animationDelta = createModifierDelta();
 		presentationActions.resetWarm();
 		if ( mode === "reset" ) output.commonReady = false;
@@ -421,13 +428,10 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		posePresentation.reset();
 		lastSeconds = Number.NEGATIVE_INFINITY;
 		presentationState.reset();
-		retiring.clear();
-		vanishing.clear();
-		disappearing.clear();
+		retirement.reset();
 		spawnFades.reset();
 		presentationEvents.resetDamageTexts();
-		catalogueResults.clear();
-		catalogueHeld = false;
+		catalogueAdmission.reset();
 		weather.reset();
 		orbs.reset();
 		output.previewReady = false;
@@ -506,140 +510,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		output.failureCause = null;
 		const { localMover, logicalPose, samples } = createPresentationSamples( entities, gameplay );
 		posePresentation.samples( samples );
-		// Every source that landed since the last frame is taken now, not
-		// one per frame: skill manifests catalogue at once, and catalogue
-		// results wait in catalogueResults for their published turn. The
-		// drain also keeps a landed result from looking unrequested: the
-		// resource owner holds no record of a delivered byte source, so
-		// one left in its queue would be fetched a second time (#4767).
-		for ( let result = resources.poll(); result; result = resources.poll() ) {
-			if ( SKILL_OBJECT_MANIFESTS.some( path => path === result.path ) ) {
-				try {
-					skillObjects.catalog(
-						result.path,
-						JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
-					);
-					resources.accepted( result.path );
-				} catch ( error ) {
-					resources.rejected( result.path, error );
-				}
-			} else if ( !catalogueHeld || result.path === published.manifests[published.manifest] ) {
-				// While a rejection holds demand, a successor landing now
-				// still predates the repair: drop it for a fresh fetch
-				// once the rejected manifest admits (see below).
-				catalogueResults.set( result.path, result );
-			}
-		}
-		// The demanded catalogues fetch together (independent byte sources
-		// on the asset owner's shared slots) but admit in the published
-		// order: a result that lands early waits in catalogueResults for
-		// its predecessors, so the lookups every manifest projects keep
-		// the order the catalogue owner promises (#4767).
-		while ( published.manifest < published.manifests.length ) {
-			const nextPath = published.manifests[published.manifest]!;
-			const ready = catalogueResults.get( nextPath );
-			if ( !ready ) break;
-			catalogueResults.delete( nextPath );
-			const before = published.manifest;
-			published.admit( ready );
-			if ( published.manifest === before ) {
-				// Rejected (admit keeps the counter on a manifest it
-				// refuses): the buffered successors were fetched before
-				// whatever repair this manifest's retry waits for, and
-				// the one-at-a-time chain never held copies across a
-				// rejection, so they go back for fresh ones. Demand holds
-				// on the rejected manifest until it admits, which also
-				// keeps a manifest that can never admit from costing a
-				// successor refetch on every retry.
-				catalogueResults.clear();
-				catalogueHeld = true;
-				break;
-			}
-			catalogueHeld = false;
-		}
-		// An empty roster is an active dock: it must admit the catalog before
-		// dockReady can reveal the button that opens character creation.
-		if ( entities.length || dock || preview ) {
-			const demanded = dock || preview ? 1 : published.manifests.length;
-			const frontier = catalogueHeld ? Math.min( demanded, published.manifest + 1 ) : demanded;
-			for ( let index = published.manifest; index < frontier; index++ ) {
-				if ( !catalogueResults.has( published.manifests[index]! ) ) {
-					resources.manifest( published.manifests[index]! );
-				}
-			}
-		}
-		if ( published.manifest === published.manifests.length ) {
-			const path = skillObjects.nextManifest( entities );
-			if ( path ) resources.manifest( path );
-		}
+		catalogueAdmission.step( entities, !!dock || !!preview );
 		return { animationDeltaMs, localMover, logicalPose, samples };
-	}
-	/*
-	================
-	retireDespawned
-
-	Turns each despawned character into a fading copy (with its particles,
-	animation and children) under a fresh actor id, forgets the despawned
-	gids, and drops fading copies older than 1.5 seconds. A gid that
-	respawned before its copy faded keeps the copy on the old material
-	owner and hands the new body a fresh one. A vanishing gid leaves no
-	copy: its fade lasts 0 s.
-	================
-	*/
-	function retireDespawned( seconds: number, entities: readonly EntityState[] ) {
-		for ( const gid of retiring ) {
-			const shown = vanishing.has( gid ) ? undefined : output.displayed.get( gid );
-			// The copy fades on from the clocks it was last drawn with.
-			const actor = shown && clocked( shown, output.displayedClocks );
-			if ( actor ) {
-				const id = allocateActor(), state = states.get( gid );
-				// A gid that respawned before its copy faded is a new instance:
-				// the copy keeps the old material owner (and its particles),
-				// the retained state hands the new body a fresh one (#2438).
-				const respawned = !!state && entities.some( entity => entity.gid === gid );
-				if ( respawned ) state.modifierId = allocateActor();
-				const animation = state?.modifierResource && state.dispatch && state.modelAnimation ?
-					{
-						resource: state.modifierResource,
-						dispatch: state.dispatch,
-						selection: state.modelAnimation
-					} :
-					undefined;
-				// The copy keeps the old key cursor and selection too: one
-				// cursor stepped by two bodies in a frame advanced twice and
-				// rewrote the ranges the other had published (#6049). The new
-				// body's advance makes its own (actor-advance.ts ??=).
-				if ( respawned && animation ) {
-					state.dispatch = undefined;
-					state.modelAnimation = undefined;
-				}
-				disappearing.set( id, {
-					actor: {
-						...actor,
-						layers: state?.modifierLayers ?? actor.layers,
-						gid: id,
-						mountedOn: undefined,
-						attachment: undefined,
-						pickable: false
-					},
-					started: seconds,
-					particles: modelEmission.transfer( gid, id ),
-					animation,
-					children: [ ...(auxiliaryActors.get( gid )?.values() ?? []) ].flatMap( child => {
-						const actor = output.displayed.get( child.gid );
-						return actor ? [ clocked( actor, output.displayedClocks ) ] : [];
-					} ).map( child => ({ ...child, attachment: { ...child.attachment!, gid: id } }) )
-				} );
-			}
-		}
-		for ( const gid of retiring ) {
-			avatarOverrides.delete( gid );
-			committedAuxiliary.delete( gid );
-			auxiliaryActors.delete( gid );
-			vanishing.delete( gid );
-		}
-		retiring.clear();
-		for ( const [id, row] of disappearing ) if ( seconds - row.started >= 1.5 ) disappearing.delete( id );
 	}
 	/*
 	================
@@ -781,6 +653,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		);
 		gameplay = actionFrame.gameplay;
 		const { actionLayersByActor, waitingActors, triggers, soundContext } = actionFrame;
+		if ( actionFrame.motionReports.length ) motion?.( actionFrame.motionReports );
 		// The frame's drawn poses resolve here (#1442c): after the action
 		// phase, whose waiting and active casts the navigation-hold
 		// decision reads, and before presentation-events and actor-motion
@@ -803,70 +676,28 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			posePresentation
 		}, drawnPoseMap );
 		probe?.detailEnd( "present-poses" );
-		// Effects run before actor-motion takes this frame's navigation
-		// hold, so they read the hold from the same per-actor state: the
-		// standing hold, or on the burst frame (walk stop and cast in one
-		// server burst) the last drawn pose actor-motion is about to hold.
-		// A hold actor-motion releases this frame (new walk revision,
-		// displacement, death, mount) anchors nothing here either.
-		const heldPose = ( gid: number ) => {
-			const state = states.get( gid ), entity = entitiesByGid.get( gid ), local = localMover( gid );
-			const movementRevision = (local ? gameplay?.movementRevision : entity?.movementRevision) ?? 0;
-			const displaced = (local ? gameplay?.movementPath : entity?.movementPath)?.displacement === true ||
-				(local ? gameplay?.movementTransition : entity?.movementTransition)?.reason === "displacement";
-			const dead = (entity?.appearanceState?.[0] !== undefined ?
-				entity.appearanceState[0] === 2 :
-				vitalsByGid.get( gid )?.hp === 0) ||
-				!!health?.dead( gid );
-			const cast = castByActor.get( gid );
-			const activeCast = castAnimating( cast, actionLayersByActor.get( gid )?.length ?? 0 );
-			const waiting = !dead && waitingActors.has( gid );
-			const moving = local ? gameplay?.moving : entity?.moving;
-			if ( state?.navigationHold ) {
-				if ( displaced || dead || entity?.mountedOn ) return undefined;
-				if ( state.navigationHold.revision === movementRevision ) return state.navigationHold.pose;
-				const pose = entity ? logicalPose( entity ) : undefined;
-				return pose && holdSurvivesRevision( state.navigationHold.logical, pose, !!moving ) ?
-					state.navigationHold.pose :
-					undefined;
-			}
-			if ( !state?.lastDrawnPose || !cast || !entity || cast.cancelledAtMs !== undefined ) return undefined;
-			if ( dead || entity.mountedOn || ((state.actionMask ?? 0) & 0x200) === 0 ) return undefined;
-			if ( moving || displaced || !state.actionInput?.requestedMoving ) return undefined;
-			return waiting || activeCast ?
-				state.lastDrawnPose :
-				undefined;
-		};
-		// The yaw a cast left on the body (actor-motion's cast facing, or
-		// the turn back from it), as last frame drew it; see castYaw in
-		// presentation-events.
-		const castYaw = ( gid: number ) => {
-			const state = states.get( gid );
-			const angle = state?.castFacing?.angle ?? state?.castYawRelease?.angle;
-			return angle === undefined ? undefined : Math.round( angle ) % 65536;
-		};
-		const heldPoses = new Map<number, Pose>();
-		for ( let entityIndex2 = 0, entityList2 = entities; entityIndex2 < entityList2.length; entityIndex2++ ) {
-			const entity = entityList2[entityIndex2]!;
-			if ( presentationView.asleep( entity.gid ) ) continue;
-			const held = heldPose( entity.gid );
-			if ( held ) heldPoses.set( entity.gid, held );
-		}
-		for ( const gid of states.keys() ) {
-			if ( heldPoses.has( gid ) ) continue;
-			const held = heldPose( gid );
-			if ( held ) heldPoses.set( gid, held );
-		}
+		const held = heldPoses( {
+			entities,
+			gameplay,
+			states,
+			index: { entitiesByGid, vitalsByGid, castByActor },
+			actions: actionFrame,
+			samples: begun,
+			health,
+			asleep: presentationView.asleep
+		} );
 		// The clocks of the actors the frame republishes unchanged: a new
 		// table each frame, published with next (actor-clock.ts). It is made
 		// before the event step so effect actors publish into it as the
 		// bodies do below.
 		const clocks: FrameClocks = new Map();
+		const selectedGids = new Set<number>();
+		for ( let i = 0; i < selected.length; i++ ) selectedGids.add( selected[i]!.gid );
 		const { hitByActor, effectActors, pendingDeaths } = presentationEvents.step(
 			{
 				entities: presentationView.heard( entities ),
 				clocks,
-				selectedGids: new Set( selected.map( entity => entity.gid ) ),
+				selectedGids,
 				gameplay,
 				seconds,
 				simulationMs,
@@ -875,8 +706,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				combatStanceEnds: presentationState.combatStanceEnds,
 				triggers,
 				samples,
-				heldPoses,
-				castYaw,
+				heldPoses: held,
+				castYaw: castYawOf,
 				localMover,
 				logicalPose,
 				appearanceRef,
@@ -888,6 +719,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				bloodEnabled,
 				otherPlayerEffects,
 				damageNumbers,
+				observer,
 				resources,
 				renderer,
 				feedback,
@@ -898,7 +730,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			output,
 			published
 		);
-		const active = new Set( entities.map( entity => entity.gid ) ), next = new Map<number, CharacterActor>();
+		const active = new Set<number>(), next = new Map<number, CharacterActor>();
+		for ( let i = 0; i < entities.length; i++ ) active.add( entities[i]!.gid );
 		probe?.detailEnd( "presentation-events" );
 		return {
 			gameplay,
@@ -912,6 +745,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			hitByActor,
 			effectActors,
 			pendingDeaths,
+			selectedGids,
 			active,
 			next,
 			clocks,
@@ -983,6 +817,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		probe?.detailEnd( "presentation-state" );
 		probe?.detailBegin( "presentation-actors" );
 		const { animationHolders, particleHolders } = actorPresentation.present( {
+			selectedGids: events.selectedGids,
 			actionLayersByActor,
 			active,
 			animationDeltaMs,
@@ -1020,7 +855,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	================
 	*/
 	function finishFrame(
-		input: { entities: readonly EntityState[]; seconds: number; cameraPitch: number; blindHeld: boolean; },
+		input: {
+			entities: readonly EntityState[];
+			seconds: number;
+			cameraPitch: number;
+			blindHeld: boolean;
+			poolEffects: boolean;
+		},
 		begun: ReturnType<typeof beginFrame>,
 		presented: ReturnType<typeof selectPresented>,
 		events: ReturnType<typeof prepareEvents>,
@@ -1041,6 +882,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		}
 		footprints.step( seconds );
 		sunDropMarkers.step( entities );
+		groundRings.step( entities, drawnPoseMap, states );
 		const settled = new Set<number>();
 		for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
 			const entity = entityList3[entityIndex3]!;
@@ -1063,7 +905,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// The socket reads only the holder and its mount chain, at the clocks
 		// this frame publishes (actor-clock.ts clocked).
 		const orbActors = orbs.step(
-			entities,
+			entitiesByGid,
 			seconds,
 			settled,
 			( gid, bone ) =>
@@ -1078,6 +920,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		auxiliary.presentStages(
 			{
 				orbActors,
+				poolEffects: input.poolEffects,
 				effectActors,
 				next,
 				seconds,
@@ -1134,8 +977,25 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			output
 		);
 		presentDisappearing(
-			{ disappearing, seconds, next, animationDeltaMs, resources, animationHolders, particleHolders }
+			{
+				disappearing: retirement.disappearing,
+				seconds,
+				next,
+				animationDeltaMs,
+				resources,
+				animationHolders,
+				particleHolders
+			}
 		);
+		// Only assembled dolls wait for worn glows (viewer-queries). A
+		// bare monster's ambient particles otherwise enter the photograph
+		// when their resources happen to arrive, changing even the framing.
+		if ( ports.batchPortrait ) {
+			for ( let i = particleHolders.length - 1; i >= 0; i-- ) {
+				const holder = particleHolders[i]!.actor;
+				if ( !holder.attachment && !appearances.has( holder.gid ) ) particleHolders.splice( i, 1 );
+			}
+		}
 		const reservedActors = presentEmission(
 			{ entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
 			{
@@ -1149,13 +1009,55 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			}
 		);
 		publishCharacters(
-			{ local, gameplay, next, clocks, republish, seconds, blindHeld, reservedActors, entities },
+			{
+				local,
+				gameplay,
+				next,
+				clocks,
+				republish,
+				seconds,
+				blindHeld,
+				reservedActors,
+				entities,
+				spectating: observer !== null
+			},
 			output,
 			published,
 			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }
 		);
 		probe?.detailEnd( "presentation-finalize" );
 	}
+	// Port-only, custom. An entered stationary world may spread a character
+	// update across two display callbacks. The second half runs before any
+	// new session, world or mover inputs can overwrite these owner tables.
+	type Publication = {
+		input: Parameters<typeof presentActors>[0];
+		cameraPitch: number;
+		blindHeld: boolean;
+		begun: ReturnType<typeof beginFrame>;
+		presented: ReturnType<typeof selectPresented>;
+		events: ReturnType<typeof prepareEvents>;
+	};
+	let staged: Publication | undefined;
+
+	/*
+	================
+	completePublication
+	================
+	*/
+	function completePublication( work: Publication, poolEffects = false ) {
+		const { input, cameraPitch, blindHeld, begun, presented, events } = work;
+		const actors = presentActors( input, begun, presented, events );
+		finishFrame(
+			{ entities: input.entities, seconds: input.seconds, cameraPitch, blindHeld, poolEffects },
+			begun,
+			presented,
+			events,
+			actors
+		);
+	}
+
+	const feedbackPorts = { effects, orbs, published };
 	const viewerQueries = createViewerQueries( { published, appearances, output }, resourceFor );
 	return {
 		/*
@@ -1204,6 +1106,21 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		},
 		/*
 		================
+		setObserver
+
+		Port-only, custom (server SRO_PVP_QUEUE): while a ranked duel's
+		spectator flies the camera, the 200-unit range for a hit's
+		number (presentation-events.ts) measures from their eye, not
+		from the hidden body at the spot's centre (owner, 2026-12-12: no
+		damage numbers while watching); null puts it back on the local
+		pose.
+		================
+		*/
+		setObserver( focus: SpectatorFocus | null ) {
+			observer = focus;
+		},
+		/*
+		================
 		otherPlayerEffects
 
 		Port-only, not native (#3921): the saved crowd step for other
@@ -1213,6 +1130,17 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		*/
 		otherPlayerEffects( tier: OtherPlayerEffects ) {
 			otherPlayerEffectsTier = tier;
+		},
+		/*
+		================
+		enragedAura
+
+		Port-only, custom: the saved "Enraged Berserk aura" switch
+		(effects/enraged-auras.ts). Applies from the next frame.
+		================
+		*/
+		enragedAura( enabled: boolean ) {
+			effects.enragedAura( enabled );
 		},
 		// 856480 sets a global bit on admission; 85FA80 clears it on removal.
 		// It is not a count: a surviving actor cannot re-enable a cleared bit.
@@ -1236,9 +1164,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 					animationEmission.reset();
 					auxiliary.resetStages();
 					groundClocks.clear();
-					retiring.clear();
-					vanishing.clear();
-					disappearing.clear();
+					retirement.reset();
 					// A journal resync rebuilds the same world (#1481): the
 					// held characters keep their spawn ramps.
 					if ( !event.resync ) spawnFades.reset();
@@ -1251,12 +1177,11 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 						// A journal resync republishes the held character instead (#1481).
 						if ( !event.resync ) spawnFades.respawn( event.entity.gid );
 					}
-					if ( event.entity.vanishes ) vanishing.add( event.entity.gid );
-					else vanishing.delete( event.entity.gid );
+					retirement.vanishes( event.entity.gid, event.entity.vanishes );
 					next.push( { kind: event.kind, gid: event.entity.gid, refObjId: event.entity.refObjId } );
 				} else if ( event.kind === "despawn" ) {
 					presentationState.forgetStance( event.gid );
-					retiring.add( event.gid );
+					retirement.despawn( event.gid );
 					next.push( { kind: "despawn", gid: event.gid } );
 				}
 			}
@@ -1277,9 +1202,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				animationEmission.reset();
 				auxiliary.resetStages();
 				groundClocks.clear();
-				retiring.clear();
-				vanishing.clear();
-				disappearing.clear();
+				retirement.reset();
 				presentationEvents.resetDamageTexts();
 			} );
 		},
@@ -1292,37 +1215,17 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			events: readonly import("@/engine/contracts/orb").VisualFeedback[],
 			entities: readonly EntityState[]
 		) {
-			for ( let eventIndex2 = 0, eventList2 = events; eventIndex2 < eventList2.length; eventIndex2++ ) {
-				const event = eventList2[eventIndex2]!;
-				if ( event.kind === "pet-crow-effect" ) effects.crowEffect( event.source, event.cue, event.book );
-				else if ( event.kind === "item-effect" ) {
-					dine( event.source.gid, event.item, performance.now() / 1000 );
-					effects.item( event );
-				} else if ( event.kind === "spirit-effect" ) {
-					// Port-only (SRO_NASRUN): the Spirit's record for this transition
-					// (spirit-effects.ts), played as the item effects are.
-					const source = entities.find( e => e.gid === event.gid ),
-						record = spiritEffectRecord(
-							published.dress?.spiritItemEffects,
-							published.items[String( event.item )]?.codename,
-							event.transition
-						);
-					if ( source && record ) {
-						effects.item( {
-							kind: "item-effect",
-							source,
-							item: event.item,
-							typeFlags: event.typeFlags,
-							record
-						} );
-					}
-				} else if ( event.kind === "level-up" ) {
-					const entity = entities.find( e => e.gid === event.gid );
-					if ( entity ) effects.system( event.gid, entity.kind === "cos" ? -2147483614 : -2147483642 );
-				} else if ( event.kind === "system-effect" ) {
-					if ( entities.some( e => e.gid === event.gid ) ) effects.system( event.gid, event.effect | 0 );
-				} else orbs.receive( [ event ], entities );
+			for ( const event of events ) {
+				if ( event.kind === "item-effect" ) dine( event.source.gid, event.item, performance.now() / 1000 );
 			}
+			receiveVisualFeedback( feedbackPorts, events, entities );
+		},
+		completeStaged() {
+			if ( !staged ) return false;
+			const work = staged;
+			staged = undefined;
+			completePublication( work, true );
+			return true;
 		},
 		/*
 		================
@@ -1353,8 +1256,10 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			blindHeld = false,
 			nativeServerName?: string,
 			normalFortressClothes = false,
-			suitRules?: SuitRuleFlags
+			suitRules?: SuitRuleFlags,
+			stage = false
 		) {
+			if ( staged ) throw Error( "Unfinished character publication" );
 			const frameSeconds = Math.max( seconds, lastSeconds );
 			lastSeconds = frameSeconds;
 			const begun = beginFrame( entities, gameplay, frameSeconds, dock, preview );
@@ -1365,7 +1270,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 					published
 				)
 			) return;
-			retireDespawned( frameSeconds, entities );
+			retirement.retire( frameSeconds, entities );
 			const presented = selectPresented( entities, gameplay );
 			// GameConfig +0x12E (745D10) forces the death model (8E655D) on an
 			// uncensored Korean shard. It also picks the authored blood over the
@@ -1385,19 +1290,23 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				begun,
 				presented
 			);
-			const actors = presentActors(
-				{ entities, seconds: frameSeconds, simulationMs, nativeServerName, normalFortressClothes, uncensored },
+			const work = {
+				input: {
+					entities,
+					seconds: frameSeconds,
+					simulationMs,
+					nativeServerName,
+					normalFortressClothes,
+					uncensored
+				},
+				cameraPitch,
+				blindHeld,
 				begun,
 				presented,
 				events
-			);
-			finishFrame(
-				{ entities, seconds: frameSeconds, cameraPitch, blindHeld },
-				begun,
-				presented,
-				events,
-				actors
-			);
+			};
+			if ( stage ) staged = work;
+			else completePublication( work, entityLod.crowded() );
 		},
 		/*
 		================
@@ -1424,6 +1333,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				uncensoredShard( published.dress.defaultWearLanguage ?? 4, nativeServerName );
 		},
 		ready: ( gid: number ) => output.displayed.has( gid ),
+		displayedPose: ( gid: number ) => output.displayed.get( gid )?.pose,
 		// Port-only: the 3D viewer's read-only queries (viewer-queries.ts).
 		knows: viewerQueries.knows,
 		itemType: viewerQueries.itemType,
@@ -1441,6 +1351,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		*/
 		entryReady: () => output.commonReady && presentationActions.warmed() && effects.loaded(),
 		previewReady: () => output.previewReady,
+		previewProgress: dockPreview.progress,
 		dockReady: () => output.dockReady,
 		/*
 		================
@@ -1521,6 +1432,11 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		================
 		*/
 		drawnPose( gid: number ) {
+			// A cast can hold the body while interpolation settles behind it.
+			// Hand input the same point the follow camera saw. The retained
+			// pose is mutable, so a walk must take its own copy.
+			const state = states.get( gid );
+			if ( state?.navigationHold && state.lastDrawnPose ) return { ...state.lastDrawnPose };
 			return posePresentation.drawn( gid );
 		},
 		/*

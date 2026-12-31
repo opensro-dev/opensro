@@ -268,6 +268,30 @@ func TestTransferWritesBothSides(t *testing.T) {
 	}
 }
 
+func TestDeliveryBonusLedger(t *testing.T) {
+	s := openTest(t, t.TempDir(), newTestClock())
+	c := newLedgerCharacter(t, s, "GoldSeller", 100)
+	other := newLedgerCharacter(t, s, "GoldShare", 100)
+	for i := 1; i <= 2; i++ {
+		ok := s.UpdateTrade([]*domain.Character{other, c}, fmt.Sprintf("trade-sale-32s1 %d", c.ID), func(pool *domain.TradeRewardPool) bool {
+			pool.Deliveries = &domain.DeliveryAccounts{c.AccountID: {BonusGold: uint64(i * 75)}}
+			*c.Gold += 250
+			*other.Gold += 10
+			return true
+		})
+		if !ok {
+			t.Fatal("trade refused")
+		}
+	}
+	got := map[string]int64{}
+	for _, row := range ledgerRows(t, s) {
+		got[row.reason] += row.gold
+	}
+	if got["trade_sale_credit"] != 350 || got["trade_delivery_bonus"] != 150 || got["trade_party_share"] != 20 {
+		t.Fatalf("incorrect split: %+v", got)
+	}
+}
+
 /*
 ================
 TestTradeSettlementNamesSellerAndShares

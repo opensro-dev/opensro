@@ -81,7 +81,7 @@ func (rt *Runtime) queueObjectAction(division string, c *enterworld.Character, p
 	if !casting && wire.ClassifyTargetActionLane(payload) != wire.TargetActionSkill {
 		return OpResult{}, false
 	}
-	snapshot := rt.characterSnapshot(division, c)
+	snapshot := rt.characterSnapshotCast(division, c)
 	readyAtMs := rt.graceReadyAtMs(snapshot, payload)
 	if !casting && readyAtMs == 0 {
 		return OpResult{}, false
@@ -555,6 +555,12 @@ func (rt *Runtime) advanceQueuedActionSession(session actionSessionPublication, 
 	}
 	if session.pending == nil {
 		return simulation.DivisionFrames{}, false
+	}
+	if rt.ComboResume && session.queued && session.pending.Deferred != nil {
+		prior, _ := rt.combatIntentFor(session.division, session.name)
+		copyIntent := *session.pending
+		copyIntent.PriorBasic = prior.basicTarget()
+		session.pending = &copyIntent
 	}
 	rt.setCombatIntent(*session.pending)
 	session.queued, session.pending, session.readyAtMs = false, nil, 0

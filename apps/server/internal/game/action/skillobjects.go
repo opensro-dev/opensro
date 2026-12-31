@@ -84,11 +84,14 @@ func (rt *Runtime) useQuestTrap(c *enterworld.Character, use skillItemUse, skill
 		return false
 	}
 	trap := skill.CastGate.QuestTrap
-	if code := rt.qestRefusal(use.division, c, trap.Radius, use.nowMs); code != 0 {
-		// 0x3037: another trap too close; 0x3038: a monster too close. The client words both
-		// (UIIT_MSG_QUEST_ERR_CANNOT_MAKE_TRAP[_EXIST_MONSTER]); the item-use failure frees its wait.
-		*result = OpResult{Frames: append(offensiveRefusal(code).Frames, itemUseFailure(itemUseSkillRefused).Frames...),
-			DiagnosticRefusal: "quest-trap: placement prerequisite refused"}
+	// The admission holds the row's qest gate: another trap (0x3037) or a
+	// monster (0x3038) too close. The client words both
+	// (UIIT_MSG_QUEST_ERR_CANNOT_MAKE_TRAP[_EXIST_MONSTER]).
+	if code := rt.contextSkillAdmission(use.division, c, skill, use.nowMs, nil, nil, admitExecution, admitContext{
+		Indirect: true, FortressRole: use.fortressRole, RoleRead: true,
+	}); code != 0 {
+		*result = refusedItemSkill(code)
+		result.DiagnosticRefusal = "quest-trap: placement prerequisite refused"
 		return false
 	}
 	at := rt.liveSpawn(simulation.WorldKey(use.division, c.Name), c, use.nowMs)
@@ -104,6 +107,7 @@ func (rt *Runtime) useQuestTrap(c *enterworld.Character, use skillItemUse, skill
 		return false
 	}
 	remaining := rt.consumeItemUseRow(c, use.row)
+	startItemReuse(c, use.ref, use.nowMs)
 	result.Frames = []wire.Frame{{Opcode: wire.OpItemUseResponse,
 		Payload: wire.EncodeItemUseSuccess(use.request.Slot, remaining, use.request.TypeWord)}}
 	result.Frames = append(result.Frames, rt.updateQuestInventory(c)...)
@@ -164,11 +168,13 @@ func (rt *Runtime) AdvanceSkillObjects(nowMs int64, sessions []simulation.Sessio
 	// A commit pass that wrote nothing leaves the registry exactly as
 	// before names it, so the post-pass copy is paid only on a pass that
 	// created, retired or restamped an object.
+	refresh := rt.Steps.Begin(skillObjectRefreshStep)
 	after := before
 	settled := rt.SkillObjects.Generation() == generation
 	if !settled {
 		after = rt.SkillObjects.Snapshot()
 	}
+	refresh.End()
 	scope := rt.Steps.Begin(skillObjectScopeStep)
 	defer scope.End()
 	for _, session := range sessions {
@@ -323,7 +329,17 @@ private tails are sealed before the gate is released.
 ================
 */
 func (rt *Runtime) advanceSkillObjectCommits(nowMs int64, out, results *[]simulation.DivisionFrames) ([]skillobject.Object, uint64) {
-	if !rt.acquireTickGate() {
+	// A read-only pass has no combat commits to order against login.
+	// Still reconcile viewers, even if the last object has just retired.
+	if generation, empty := rt.SkillObjects.EmptyGeneration(); empty {
+		rt.skillGateCuts = 0
+		return nil, generation
+	}
+	gate := rt.Steps.Begin(skillObjectGateStep)
+	acquired := rt.acquirePublicationForHook(&rt.skillGateCuts)
+	gate.End()
+	snapshot := rt.Steps.Begin(skillObjectSnapshotStep)
+	if !acquired {
 		// The gate is held (an entry bootstrap marshalling its snapshot,
 		// say): the pass waits only within the tick gate's bound (#2294).
 		// Nothing is lost - every due time below is absolute, so fields,
@@ -332,11 +348,14 @@ func (rt *Runtime) advanceSkillObjectCommits(nowMs int64, out, results *[]simula
 		// gate orders against the holder's snapshot. The registry's own
 		// lock makes the before copy safe without the gate.
 		generation := rt.SkillObjects.Generation()
-		return rt.SkillObjects.Snapshot(), generation
+		before := rt.SkillObjects.Snapshot()
+		snapshot.End()
+		return before, generation
 	}
 	defer rt.releaseTickGate()
 	generation := rt.SkillObjects.Generation()
 	before := rt.SkillObjects.Snapshot()
+	snapshot.End()
 	var routed []simulation.DivisionFrames
 	for _, object := range before {
 		if rt.skillObjectWaiting(object, nowMs) {
@@ -357,17 +376,25 @@ func (rt *Runtime) advanceSkillObjectCommits(nowMs int64, out, results *[]simula
 			}
 		}
 	}
+	seal := rt.Steps.Begin(skillObjectSealStep)
 	*out = append(*out, rt.sealTickPrivate(routed)...)
+	seal.End()
 	return before, generation
 }
 
 // The skill-objects hook's step names (tick_zones step: rows).
 const (
-	skillObjectFieldStep  = "skillObjectField"
-	skillObjectPulseStep  = "skillObjectPulse"
-	skillObjectCombatStep = "skillObjectCombat"
-	skillObjectOtherStep  = "skillObjectOther"
-	skillObjectScopeStep  = "skillObjectScope"
+	// Keep setup and handoff spans separate from per-object work. A gate
+	// timeout still takes a read-only snapshot for viewer reconciliation.
+	skillObjectGateStep     = "skillObjectGate"
+	skillObjectSnapshotStep = "skillObjectSnapshot"
+	skillObjectRefreshStep  = "skillObjectRefresh"
+	skillObjectSealStep     = "skillObjectSeal"
+	skillObjectFieldStep    = "skillObjectField"
+	skillObjectPulseStep    = "skillObjectPulse"
+	skillObjectCombatStep   = "skillObjectCombat"
+	skillObjectOtherStep    = "skillObjectOther"
+	skillObjectScopeStep    = "skillObjectScope"
 )
 
 /*

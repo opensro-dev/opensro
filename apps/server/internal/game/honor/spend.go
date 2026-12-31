@@ -65,7 +65,7 @@ The notice a committed purchase leaves its buyer.
 ================
 */
 func SpendNotice(cost uint64, balance int64) string {
-	return fmt.Sprintf(spendNotice, cost, balance)
+	return fmt.Sprintf(spendNotice, cost, pointUnit(cost), balance)
 }
 
 /*
@@ -82,6 +82,26 @@ func (e *Engine) SpentToday(c *domain.Character, source string) (uint64, error) 
 	}
 	fromMs, toMs := EarnDayWindow(e.deps.Now().UnixMilli())
 	sum, err := e.deps.Store.HonorSourceWindow(e.deps.Division, source, c.ID, fromMs, toMs)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(max(-sum, 0)), nil
+}
+
+/*
+================
+AccountSpentToday
+
+SpentToday over every character of c's account. A character with no
+account id answers for itself.
+================
+*/
+func (e *Engine) AccountSpentToday(c *domain.Character, source string) (uint64, error) {
+	if c == nil || c.AccountID == "" {
+		return e.SpentToday(c, source)
+	}
+	fromMs, toMs := EarnDayWindow(e.deps.Now().UnixMilli())
+	sum, err := e.deps.Store.HonorAccountSourceWindow(e.deps.Division, source, c.AccountID, fromMs, toMs)
 	if err != nil {
 		return 0, err
 	}

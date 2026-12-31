@@ -133,11 +133,13 @@ export function petOwnerStacks( state: PetTraining | undefined ) {
 			count,
 			maximum,
 			ready,
-			label: `Owner ${design.name}: ${count}/${maximum} â€” ${status}`,
-			helpText: `Owner Â· ${design.name}\n${count} / ${maximum}\n${status}\n` +
+			label: `Owner ${design.name}: ${count}/${maximum} - ${status}`,
+			helpText: `Owner: ${design.name}\n${count} / ${maximum}\n${status}\n` +
 				(design.family === "Bloodscent" ?
-					"Damage applies to your current enemy. Switching enemies or 6 s without a hit clears your stacks." :
-					"Triggers automatically; no button press required.")
+					`Owner damage +${
+						Number( (count * skill.value * PET_DESIGN.rules.bloodscentDamagePercent / 100).toFixed( 2 ) )
+					}% against your current enemy. Switching enemies or 6 s without a hit clears your stacks.` :
+					"Triggers automatically.")
 		} ];
 	} );
 }

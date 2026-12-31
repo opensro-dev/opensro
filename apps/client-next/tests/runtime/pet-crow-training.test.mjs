@@ -17,7 +17,7 @@ test("Hunting Howl accepts only local recipient state, expires and clears", asyn
 	const owner = createPetTraining( () => null ), bytes = new Uint8Array( 11 ), v = new DataView( bytes.buffer );
 	v.setUint32( 0, 100002, true );
 	bytes[4] = 3;
-	v.setUint16( 5, 5000, true );
+	v.setUint16( 5, 3000, true );
 	v.setUint32( 7, 8000, true );
 	// Exercise dispatch too: unique rankings own 0x3FBC and parse before pets.
 	const { createGameplay } = await import(
@@ -29,7 +29,7 @@ test("Hunting Howl accepts only local recipient state, expires and clears", asyn
 	const game = { localGid: 100002, vitals: [], petHowl: owner.howl() };
 	const row = buffBoard( game, 4100 ).find( row => row.id === "pet-howl" );
 	assert.equal( row?.fraction, 0.5 );
-	assert.match( row?.helpText ?? "", /Basic attack rate \+500%\nSkill cast rate \+20%/ );
+	assert.match( row?.helpText ?? "", /Basic attack rate \+300%\nSkill cast rate \+10%/ );
 	assert.equal( buffBoard( game, 8100 ).some( row => row.id === "pet-howl" ), false );
 	const first = owner.howl();
 	v.setUint32( 0, 99999, true );
@@ -50,11 +50,26 @@ test("Hunting Howl accepts only local recipient state, expires and clears", asyn
 	assert.equal( owner.howl(), undefined );
 });
 
+const { howlCastPercent, tailwindPercent } = await import( "../../src/engine/foundation/ui/pet-bonuses.ts" );
+
+test("Howl cast rate follows the attack cap", () => {
+	assert.equal( howlCastPercent( 150 ), 5 );
+	assert.equal( howlCastPercent( 300 ), 10 );
+	assert.equal( howlCastPercent( 500 ), 10 );
+});
+
 test("Tailwind private state validates atomically and clears on session reset", () => {
 	const owner = createPetTraining( () => null );
 	const bytes = new Uint8Array( 8 ), v = new DataView( bytes.buffer );
 	v.setUint32( 0, 100002, true );
 	bytes[4] = 57;
+	v.setUint16( 6, 150, true );
+	assert.throws( () => owner.receive( { opcode: 0x3fb7, payload: bytes }, 0 ) );
+	v.setUint16( 6, 0, true );
+	owner.receive( { opcode: 0x3fb7, payload: bytes }, 0 );
+	assert.deepEqual( owner.tailwind(), { gid: 100002, book: 57, stacks: 0, speedPercent: 0 } );
+	assert.equal( tailwindPercent( 0, 0 ), 15 );
+	assert.equal( tailwindPercent( 1, 20 ), 20 );
 	bytes[5] = 10;
 	v.setUint16( 6, 300, true );
 	owner.receive( { opcode: 0x3fb7, payload: bytes }, 0 );
@@ -69,7 +84,7 @@ test("Tailwind private state validates atomically and clears on session reset", 
 	owner.clear();
 	assert.equal( owner.tailwind(), undefined );
 	for ( const design of PET_DESIGN.treeSkills.filter( row => row.family === "Tailwind" ) ) {
-		assert.match( petEffect( design, design.value, 1 ), /5 s/ );
+		assert.match( petEffect( design, design.value, 1 ), /1 stack every 3 s/ );
 		assert.doesNotMatch( petEffect( design, design.value, 1 ), /Attack speed|Planned/ );
 	}
 });
@@ -201,6 +216,9 @@ test("third crow books keep earlier effects and explain the new mechanics", () =
 	assert.match( text( 51 ), /gear blues.*3 stored casts.*500%/ );
 	assert.match( text( 54 ), /Restore MP.*Owner and party.*10,000 MP.*5,000 true damage.*5 m/ );
 	assert.doesNotMatch( text( 54 ), /reuse -0.5|cooldown recovery/ );
-	assert.match( text( 57 ), /Only taking damage.*before damage.*keeps stacks.*30 s.*Party members/ );
+	assert.match(
+		text( 57 ),
+		/Movement speed \+15%.*Monster damage clears stacks.*before damage.*keeps stacks.*30 s.*Party members/
+	);
 	assert.doesNotMatch( text( 46 ), /Cleanses|Party range/ );
 });

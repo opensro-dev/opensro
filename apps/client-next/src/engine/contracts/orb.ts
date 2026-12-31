@@ -29,6 +29,13 @@ export interface SpiritEffectFeedback {
 	readonly typeFlags: number;
 	readonly transition: import("@/engine/foundation/gameplay/spirit-effects").SpiritTransition;
 }
+// Port-only, custom: an Enraged unique casts its debuff area, radius in world
+// units as the server judged it (enraged-auras.ts draws it).
+export interface EnragedBlastFeedback {
+	readonly kind: "enraged-blast";
+	readonly gid: number;
+	readonly radius: number;
+}
 export type VisualFeedback =
 	| {
 		readonly kind: "pet-crow-effect";
@@ -38,6 +45,7 @@ export type VisualFeedback =
 	}
 	| ItemEffectFeedback
 	| SpiritEffectFeedback
+	| EnragedBlastFeedback
 	| OrbFeedback
 	| { readonly kind: "level-up"; readonly gid: number; }
 	| SystemEffectFeedback;

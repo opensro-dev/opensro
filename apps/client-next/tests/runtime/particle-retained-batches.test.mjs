@@ -202,6 +202,23 @@ function frameAt( writes, buffer, at, mark ) {
 	return false;
 }
 
+test("a repeated character frame keeps the last output and the next real absence evicts it", () => {
+	const { batches, device, writes } = scenario();
+	const stream = fakeStream( { pending: [] }, [ 0 ], FRAME_FLOATS, FIRST_MARK );
+	present( batches, device, [ stream ] );
+	const first = writes.length;
+	assert.ok( first > 0 );
+	batches.beginFrame();
+	batches.repeat();
+	batches.encodeRetained( device.createCommandEncoder(), undefined );
+	assert.equal( batches.dispatches(), 1 );
+	present( batches, device, [ stream ] );
+	assert.equal( writes.length, first, "returning stream needs no new layout" );
+	present( batches, device, [] );
+	present( batches, device, [ stream ] );
+	assert.ok( writes.length > first, "an evicted stream rejoins" );
+});
+
 test("a stream in two retained batches writes its dirty frame at each batch's own place", () => {
 	const { batches, device, writes, boundPages } = scenario();
 	const arena = { pending: [] };

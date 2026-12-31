@@ -43,7 +43,7 @@ real function instead (bug-report-actors.test.mjs).
 ================
 */
 const plainExports = {
-	"bug-report": [ "diagnosticActors", "diagnosticCompanions" ],
+	"bug-report": [ "diagnosticActors", "diagnosticCompanions", "diagnosticMovers" ],
 	// releaseNotice's empty-world value is its "none": no newer page is
 	// served and the server does not refuse this one.
 	release: [ [ "releaseNotice", '"none"' ] ]
@@ -144,6 +144,7 @@ dispose
 	} );
 	owners.renderer.setCharacterPreview = () => {};
 	owners.renderer.setSelectionDecal = () => {};
+	owners.renderer.frameQueueFull = () => false;
 	// The frame hands the free-fly arm its keys before each world step.
 	owners.world.setFreeCameraKeys = () => {};
 	// Each polled session state hands the fortress banners their crest source;
@@ -237,15 +238,19 @@ presentUpdate
 	owners.characters.eventRain = () => false;
 	owners.characters.orbGauge = () => ({ authoritative: 0, displayed: 0, pending: 0 });
 	owners.characters.receiveFeedback = () => {};
+	// The spectator's eye for the damage numbers' range, null off a duel.
+	owners.characters.setObserver = () => {};
 	// The main-thread mover's per-frame state (#1440).
 	owners.characters.ownMover = () => {};
 	owners.characters.drawnPose = () => undefined;
+	owners.characters.displayedPose = () => undefined;
 	owners.characters.step = () => {
 		throw new Error( "injected presentation failure" );
 	};
 	Object.assign( owners.characters, { mallOutfit: () => {}, mallPreviewState: () => ({ wearable: [] }) } );
 	Object.assign( owners.ui, {
 		mallPreview: () => null,
+		skinPreview: () => null,
 		mallPreviewState: () => {},
 		debugClockSeed: seed => seed
 	} );

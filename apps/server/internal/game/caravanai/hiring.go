@@ -6,6 +6,7 @@ hiring.go - players hiring AI agents, who leads them, and how a hire ends
 Hire offers and the hire itself, the lead choice (the hirer or one hired
 Trader), the hands-off supervision that ends a hire when its Traders sold
 or the hirer leaves the party, and the outbox flushed after the lock.
+The leading Trader's own run is in hired_lead.go.
 
 ===========================================================================
 */
@@ -13,7 +14,6 @@ package caravanai
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -25,7 +25,7 @@ import (
 ==================
 HireFee
 
-The gold one hire, and one hour's extension, costs on this shard
+The base fee for one hire or one hour's extension on this shard
 (SRO_CARAVAN_HIRE_FEE, config.go); DefaultHireFeeGold when the config
 names none.
 ==================
@@ -35,6 +35,42 @@ func (r *Runtime) HireFee() int64 {
 		return DefaultHireFeeGold
 	}
 	return r.cfg.HireFeeGold
+}
+
+// SunHireMultiplier applies to labor only, never to the price of cargo.
+const SunHireMultiplier = 2
+
+/*
+================
+HasSunGear
+
+Stable across respawns and restored hires. Round one fifth of each
+role's roster to the nearest agent, independent of order and town.
+================
+*/
+func HasSunGear(name string) bool {
+	switch name {
+	case "[AI]Trader_Lin", "[AI]Trader_Zhou",
+		"[AI]Hunter_Lei", "[AI]Hunter_Gang", "[AI]Hunter_Long",
+		"[AI]Hunter_Yi", "[AI]Hunter_Ning", "[AI]Hunter_Kang",
+		"[AI]Thief_Rook", "[AI]Thief_Moth":
+		return SunRosterEnabled()
+	}
+	return false
+}
+
+/*
+================
+HireFeeFor
+
+Use the roster's canonical name. Cargo is priced separately.
+================
+*/
+func (r *Runtime) HireFeeFor(name string) int64 {
+	if HasSunGear(name) {
+		return SunHireMultiplier * r.HireFee()
+	}
+	return r.HireFee()
 }
 
 /*
@@ -53,7 +89,7 @@ func (r *Runtime) HireOffers(division string, playerJob uint8) []HireOffer {
 		if !CanHire(playerJob, u.Role) || !hireable(u) {
 			continue
 		}
-		offer := HireOffer{Name: u.Name, Role: u.Role, Town: u.OriginTown, Fee: r.HireFee()}
+		offer := HireOffer{Name: u.Name, Role: u.Role, Town: u.OriginTown, Fee: r.HireFeeFor(u.Name)}
 		if u.Role == RoleTrader {
 			offer.Goods = hiredGoodsCost(u)
 		}
@@ -82,7 +118,7 @@ func (r *Runtime) hiresOfLocked(division, player string) []*AgentUnit {
 ================
 HireAgent
 
-Charges the flat fee (plus a Trader's goods), then the agent works for one
+Charges the agent's fee (plus a Trader's goods), then the agent works for one
 trade run, an hour at most. Hunters and Thieves appear at the hirer; a
 Trader is hired in the town it waits in and walks over, loaded with goods
 of the chosen star rating (stars 0: its own rating).
@@ -158,10 +194,11 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 		goods = r.StarGoods(division, name, stars)
 	}
 
-	price := r.HireFee() + goods
+	fee := r.HireFeeFor(name)
+	price := fee + goods
 	if r.hooks.OnHireFee == nil || !r.hooks.OnHireFee(division, player, price) {
 		if goods > 0 {
-			return fmt.Sprintf("Hiring %s costs %s gold: %s for the hire and %s for the goods.", short, GoldText(price), GoldText(r.HireFee()), GoldText(goods))
+			return fmt.Sprintf("Hiring %s costs %s gold: %s for the hire and %s for the goods.", short, GoldText(price), GoldText(fee), GoldText(goods))
 		}
 		return fmt.Sprintf("Hiring %s costs %s gold.", short, GoldText(price))
 	}
@@ -177,15 +214,16 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 		return fmt.Sprintf("%s was just hired by someone else; your gold is returned.", short)
 	}
 	bindHire(unit, player, place, goods, nowMs)
+	unit.hirerSpoken = at.Spoken()
 	if unit.Role == RoleTrader {
 		unit.CargoStars, unit.CargoStacks, unit.StackValueGold = stars, 10, goods/10
 	}
-	if unit.Role != RoleTrader {
-		// Traders walk over from the shop; the others appear at the hirer.
+	if unit.Role == RoleHunter {
+		// Traders and Thieves walk over from where they stand; Hunters step up to the hirer.
 		tp := offsetPoint(at.At, 12, 0)
 		unit.pendingTeleport = &tp
 	}
-	r.outbox = append(r.outbox, outboxItem{chat: true, agent: name, regionID: at.At.RegionID, text: hireGreeting(unit, player)})
+	r.outbox = append(r.outbox, outboxItem{chat: true, agent: name, regionID: at.At.RegionID, text: hireGreeting(unit, at.Spoken())})
 	r.mu.Unlock()
 	defer r.flushOutbox(division)
 
@@ -202,12 +240,15 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 func bindHire(unit *AgentUnit, player string, town TownID, goods, hiredAtMs int64) {
 	unit.HiredBy, unit.HiredAtMs, unit.HireTown = player, hiredAtMs, town
 	unit.hireLeftTown, unit.leftTownAtMs, unit.leaderMissingAtMs = false, 0, 0
-	unit.seenInParty, unit.hireDone = false, false
+	unit.seenInParty, unit.hireDone, unit.rejoinParty = false, false, false
+	unit.hirerOutAtMs, unit.expiryWarned = 0, false
+	unit.thiefReturning, unit.denCargo, unit.denArrivedAtMs = false, false, 0
 	unit.RunKind, unit.State, unit.AvailableForHire = RunHired, StateTraveling, false
 	unit.EscortingTrader, unit.GoodsCostGold, unit.TownDepartAtMs = player, goods, 0
 	unit.OriginTown, unit.DestTown = town, nextTown(town)
 	unit.Route, unit.WaypointIndex = nil, 0
 	unit.catchingUp, unit.combatRejoining, unit.roamAtMs = false, false, 0
+	unit.trail, unit.onTrail = nil, false
 }
 
 /*
@@ -326,6 +367,49 @@ func (r *Runtime) SetPartyOrder(division, player string, members []string, nowMs
 	r.flushOutbox(division)
 }
 
+/*
+================
+HirerOf
+
+The bool distinguishes a registered, autonomous trader from a missing
+agent or a non-trader. Neither an unknown name nor a job alias is proof.
+The player whose goods the named agent's bag holds: the hirer whose hire
+was running when the bag dropped (droppedAtMs, the ground item's drop
+time), else the current hirer, else "". The shed record outlives the
+hire, so a hirer who dismisses the Trader (or lets the hire lapse) while
+its scattered goods still lie on the ground still owns them, and a later
+hirer never inherits them.
+================
+*/
+func (r *Runtime) HirerOf(division, agentName string, droppedAtMs int64) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u := r.findAgentLocked(strings.TrimSpace(division), agentName)
+	if u == nil || u.Role != RoleTrader {
+		return "", false
+	}
+	if u.shedAtMs != 0 && droppedAtMs != 0 && max(droppedAtMs-u.shedAtMs, u.shedAtMs-droppedAtMs) <= ShedDropSlackMs {
+		return u.shedHirer, true
+	}
+	return u.HiredBy, true
+}
+
+/*
+================
+noteShedLocked
+
+Records who paid for the goods a Trader sheds now (its death or its
+transport's), "" for an unhired Trader's own stock. Called before the
+cargo count is cleared.
+================
+*/
+func noteShedLocked(u *AgentUnit, nowMs int64) {
+	if u.Role != RoleTrader || u.CargoStacks <= 0 {
+		return
+	}
+	u.shedHirer, u.shedAtMs = u.HiredBy, nowMs
+}
+
 func (r *Runtime) Hirers(division string) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -426,20 +510,19 @@ func (r *Runtime) superviseHireLocked(unit *AgentUnit, nowMs int64) bool {
 	if r.hooks.Player != nil {
 		p, ok = r.hooks.Player(unit.Division, unit.HiredBy)
 	}
+	// Check the deadline even on the first online step after a long gap.
+	if unit.leaderMissingAtMs != 0 && nowMs-unit.leaderMissingAtMs >= HireLeaderMissingMs {
+		r.endHireLocked(r.hiresOfLocked(unit.Division, unit.HiredBy), HireAborted, nowMs)
+		return true
+	}
 	if !ok {
 		if unit.leaderMissingAtMs == 0 {
 			unit.leaderMissingAtMs = nowMs
-		} else if nowMs-unit.leaderMissingAtMs >= HireLeaderMissingMs {
-			r.endHireLocked(r.hiresOfLocked(unit.Division, unit.HiredBy), HireAborted, nowMs)
 		}
 		return true
 	}
 	unit.leaderMissingAtMs = 0
-	if unit.rejoinParty {
-		// A hire restored at boot: back into the hirer's party.
-		unit.rejoinParty = false
-		r.outbox = append(r.outbox, outboxItem{contract: true, player: unit.HiredBy, agent: unit.Name})
-	}
+	unit.hirerSpoken = p.Spoken()
 	if !CanHire(p.JobType, unit.Role) {
 		r.endHireLocked([]*AgentUnit{unit}, HireAborted, nowMs)
 		return true
@@ -447,11 +530,15 @@ func (r *Runtime) superviseHireLocked(unit *AgentUnit, nowMs int64) bool {
 	if unit.IsDead(nowMs) {
 		return false
 	}
-	if unit.Role != RoleTrader && !unit.carriesGoods && !unit.denCargo {
-		// A Thief with a haul ends its hire after the sale (thiefcargo.go).
+	if unit.Role != RoleTrader {
 		if r.superviseHireTimeLocked(unit, p, nowMs) {
 			return true
 		}
+	}
+	if unit.rejoinParty {
+		// Restore after a restart or a real logout.
+		unit.rejoinParty = false
+		r.outbox = append(r.outbox, outboxItem{contract: true, player: unit.HiredBy, agent: unit.Name})
 	}
 	place, inTown := r.placeAtLocked(position(unit))
 	if !inTown {
@@ -513,170 +600,6 @@ func (r *Runtime) partyLeftLocked(division, player string, members []string, now
 
 /*
 ================
-stepHiredLeadLocked
-
-The leading hired Trader drives the run, standing still while its hirer
-or another hired Trader is out of range (HiredLeadStopDistance).
-================
-*/
-func (r *Runtime) stepHiredLeadLocked(unit *AgentUnit, nowMs int64) {
-	if r.hooks.Player == nil {
-		return
-	}
-	p, ok := r.hooks.Player(unit.Division, unit.HiredBy)
-	if !ok || WaypointDistance(position(unit), p.At) > HiredLeadStopDistance || r.hiredTraderBehindLocked(unit) {
-		unit.lastMoveAtMs, unit.progressAtMs = nowMs, 0
-		return
-	}
-	if len(unit.Route) == 0 {
-		r.planHiredRunLocked(unit, nowMs)
-	}
-	r.advanceAlongRouteLocked(unit, nowMs)
-}
-
-// HiredLeadStopDistance: the leading hired Trader stops while its hirer or
-// another hired Trader of the hire is farther than this, and sets off
-// again once all are within it.
-const HiredLeadStopDistance float64 = 80 * UnitsPerMeter
-
-/*
-================
-hiredTraderBehindLocked
-
-Another living hired Trader of the lead's hire is out of range.
-================
-*/
-func (r *Runtime) hiredTraderBehindLocked(lead *AgentUnit) bool {
-	for _, u := range r.hiresOfLocked(lead.Division, lead.HiredBy) {
-		if u == lead || u.Role != RoleTrader || u.HP <= 0 || u.DeadUntilMs > 0 || u.RespawnPending {
-			continue
-		}
-		if WaypointDistance(position(u), position(lead)) > HiredLeadStopDistance {
-			return true
-		}
-	}
-	return false
-}
-
-/*
-================
-planHiredRunLocked
-
-A hired Trader that takes the lead heads for the nearest town it may sell
-in, from where it stands. In a town it leaves by that town's own roads,
-from their start, and the shortest wins. Out on the road it joins the
-road that brings it soonest to a town, the walk to the road weighing four
-times the road itself (off-road ground is slow and may not be passable),
-and never at a road's last point from afar (that would be a straight line
-across the map). The town it was hired in counts only after
-HireRunMinOutMs out; until then it is never the goal.
-================
-*/
-func (r *Runtime) planHiredRunLocked(unit *AgentUnit, nowMs int64) {
-	at := position(unit)
-	homeAllowed := unit.hireLeftTown && nowMs-unit.leftTownAtMs >= HireRunMinOutMs
-	town, inTown := r.placeAtLocked(at)
-	inTown = inTown && town != TownThiefDen
-	type plan struct {
-		origin, dest TownID
-		points       []Waypoint
-		index        int
-		cost         float64
-	}
-	var best *plan
-	consider := func(key [2]TownID, points []Waypoint) {
-		if len(points) < 2 || key[1] == TownThiefDen || key[1] == key[0] || (key[1] == unit.HireTown && !homeAllowed) {
-			return
-		}
-		if inTown && key[0] != town {
-			return
-		}
-		points = append([]Waypoint(nil), points...)
-		for i, point := range points {
-			if terminal, ok := r.cfg.Terminals[point.Town]; ok {
-				points[i] = terminal
-			}
-		}
-		index, cost := 0, roadLength(points, 0)
-		if !inTown {
-			var offRoad float64
-			index, offRoad = routeJoin(at, points)
-			if index == len(points)-1 && offRoad > HiredJoinReach {
-				return
-			}
-			cost = 4*offRoad + roadLength(points, index)
-		}
-		if best == nil || cost < best.cost {
-			best = &plan{origin: key[0], dest: key[1], points: points, index: index, cost: cost}
-		}
-	}
-	for key, points := range r.cfg.Highway {
-		consider(key, points)
-	}
-	for key, points := range r.cfg.Detours {
-		consider(key, points)
-	}
-	for key, variants := range r.cfg.Routes {
-		for _, points := range variants {
-			consider(key, points)
-		}
-	}
-	if best == nil {
-		unit.Route, unit.WaypointIndex = r.route(unit), 0
-		return
-	}
-	unit.OriginTown, unit.DestTown = best.origin, best.dest
-	unit.Route, unit.WaypointIndex = best.points, best.index
-}
-
-// HiredJoinReach is how near a road's last point a Trader must stand to
-// join the road there (anything farther is no road left to follow).
-const HiredJoinReach float64 = 30 * UnitsPerMeter
-
-/*
-================
-routeJoin / roadLength
-
-Where a traveller at `at` joins a road and how far off the road it is:
-the road segment nearest to it (by the distance to the segment, not to
-its ends), joined at the segment's far end. roadLength is the road from
-a waypoint to its end.
-================
-*/
-func routeJoin(at Waypoint, points []Waypoint) (int, float64) {
-	join, off := 0, WaypointDistance(at, points[0])
-	for i := 0; i+1 < len(points); i++ {
-		if d := segmentDistance(at, points[i], points[i+1]); d < off {
-			join, off = i+1, d
-		}
-	}
-	return join, off
-}
-
-// segmentDistance is how far p is from the segment a-b, from the three
-// distances alone (they may cross regions).
-func segmentDistance(p, a, b Waypoint) float64 {
-	pa, pb, ab := WaypointDistance(p, a), WaypointDistance(p, b), WaypointDistance(a, b)
-	switch {
-	case ab < 1e-6 || pa*pa >= pb*pb+ab*ab:
-		return pb
-	case pb*pb >= pa*pa+ab*ab:
-		return pa
-	}
-	along := (pa*pa - pb*pb + ab*ab) / (2 * ab)
-	return math.Sqrt(max(pa*pa-along*along, 0))
-}
-
-func roadLength(points []Waypoint, from int) float64 {
-	length := 0.0
-	for i := from; i+1 < len(points); i++ {
-		length += WaypointDistance(points[i], points[i+1])
-	}
-	return length
-}
-
-/*
-================
 endHireLocked
 
 Releases hired units. A hired Trader still holding goods pays its hirer the
@@ -691,18 +614,27 @@ func (r *Runtime) endHireLocked(units []*AgentUnit, end HireEnd, nowMs int64) {
 		}
 		player := u.HiredBy
 		gold := int64(0)
+		jobExp := int64(0)
 		var saleTown TownID
 		if u.Role == RoleTrader && u.CargoStacks > 0 {
-			gold = int64(u.CargoStacks) * u.StackValueGold
+			cost := int64(u.CargoStacks) * u.StackValueGold
+			gold = cost
 			if end == HireCompleted {
-				gold = gold * int64(100+HiredGoodsMarginPerStarPct*int(u.CargoStars)) / 100
+				gold = cost * int64(100+HiredGoodsMarginPerStarPct*int(u.CargoStars)) / 100
+				if profit := gold - cost; profit > 0 {
+					mult := float32(0.5)
+					if u.CargoStars == 1 {
+						mult = 0.8
+					}
+					jobExp = max(int64(float32(float64(profit)*float64(mult))), 1)
+				}
 				saleTown = u.sellAt
 			}
 		}
 		u.sellAt = ""
-		r.outbox = append(r.outbox, outboxItem{chat: true, agent: u.Name, regionID: u.RegionID, text: hireFarewell(u, player, end)})
+		r.outbox = append(r.outbox, outboxItem{chat: true, agent: u.Name, regionID: u.RegionID, text: hireFarewell(u, r.hirerSpokenLocked(u), end)})
 		r.releaseLocked(u, nowMs, true)
-		r.outbox = append(r.outbox, outboxItem{player: player, agent: u.Name, gold: gold, end: end, saleTown: saleTown})
+		r.outbox = append(r.outbox, outboxItem{player: player, agent: u.Name, gold: gold, jobExp: jobExp, end: end, saleTown: saleTown})
 		if len(r.hiresOfLocked(u.Division, player)) == 0 {
 			delete(r.leadBy, agentKey(u.Division, player))
 			delete(r.partyOrder, agentKey(u.Division, player))
@@ -757,14 +689,24 @@ func (r *Runtime) flushOutbox(division string) {
 			}
 			continue
 		}
-		if item.saleTown != "" && r.hooks.CargoSale != nil {
-			// The goods sell as a player's would at that shop.
-			if sale, ok := r.hooks.CargoSale(division, item.agent, item.saleTown); ok {
-				item.gold = sale
+		if item.saleTown != "" {
+			if r.hooks.CargoSaleReward != nil {
+				// The goods sell for gold and Job EXP as a player's would at that shop.
+				if sale, exp, ok := r.hooks.CargoSaleReward(division, item.agent, item.saleTown); ok {
+					item.gold, item.jobExp = sale, exp
+				}
+			} else if r.hooks.CargoSale != nil {
+				// Fallback when only CargoSale is wired in tests.
+				if sale, ok := r.hooks.CargoSale(division, item.agent, item.saleTown); ok {
+					item.gold = sale
+				}
 			}
 		}
 		if item.gold > 0 && r.hooks.OnHirePayout != nil {
 			r.hooks.OnHirePayout(division, item.player, item.gold)
+		}
+		if item.jobExp > 0 && r.hooks.OnHireJobExp != nil {
+			r.hooks.OnHireJobExp(division, item.player, item.jobExp)
 		}
 		if r.hooks.OnHireEnded != nil {
 			r.hooks.OnHireEnded(division, item.player, item.agent, item.end, item.gold)
@@ -834,124 +776,4 @@ func (r *Runtime) DebugHires(division, player string) string {
 			DisplayName(u.Name), u.State, u.lastAction, DisplayName(lead), u.WaypointIndex, len(u.Route), hirer, far))
 	}
 	return strings.Join(lines, "\n")
-}
-
-/*
-================
-superviseHireTimeLocked
-
-A Hunter's or Thief's hire time: a notice HireWarnMs before its hour runs
-out and the end when it does; hired with no Trader, the end of the run
-too - the hirer back in a town (or the Den) after HireOutRunMs out. A
-shorter trip out does not count. True when the hire ended.
-================
-*/
-func (r *Runtime) superviseHireTimeLocked(unit *AgentUnit, p PlayerPosition, nowMs int64) bool {
-	expires := unit.HiredAtMs + HireDurationMs
-	if nowMs >= expires {
-		r.endHireLocked([]*AgentUnit{unit}, HireTimedOut, nowMs)
-		return true
-	}
-	if nowMs >= expires-HireWarnMs && !unit.expiryWarned {
-		unit.expiryWarned = true
-		where := "a specialty shop"
-		if unit.Role == RoleThief {
-			where = "the Thief Den"
-		}
-		r.outbox = append(r.outbox, outboxItem{notice: true, player: unit.HiredBy, text: fmt.Sprintf("%s's hire ends in %d minutes. Extend it at %s.", DisplayName(unit.Name), HireWarnMs/60_000, where)})
-	}
-	if len(r.hiredTradersLocked(unit.Division, unit.HiredBy)) > 0 {
-		unit.hirerOutAtMs = 0
-		return false
-	}
-	if _, inTown := r.placeAtLocked(p.At); !inTown {
-		if unit.hirerOutAtMs == 0 {
-			unit.hirerOutAtMs = nowMs
-		}
-		return false
-	}
-	out := unit.hirerOutAtMs
-	unit.hirerOutAtMs = 0
-	if out > 0 && nowMs-out >= HireOutRunMs {
-		r.endHireLocked([]*AgentUnit{unit}, HireCompleted, nowMs)
-		return true
-	}
-	return false
-}
-
-/*
-================
-freeOfRoleLocked
-
-How many agents of role wait free for hire at place (Thieves in the Den,
-Hunters at their town).
-================
-*/
-func (r *Runtime) freeOfRoleLocked(division string, role AgentRole, place TownID) int {
-	n := 0
-	for _, u := range r.agents[division] {
-		if u.Role == role && hireable(u) && r.homeLocked(u) == place {
-			n++
-		}
-	}
-	return n
-}
-
-/*
-================
-ExtendHire
-
-The hire window's renewal of the player's own Hunter or Thief: another
-HireDurationMs for the hire fee, at a city shop (Hunters) or the Den
-(Thieves), never more than HireMaxAheadMs ahead.
-================
-*/
-func (r *Runtime) ExtendHire(division, player, agentName string, nowMs int64) string {
-	division = strings.TrimSpace(division)
-	if r.hooks.Player == nil {
-		return "Caravan hiring is unavailable."
-	}
-	at, ok := r.hooks.Player(division, player)
-	if !ok {
-		return "Caravan help is hired in town."
-	}
-	r.mu.Lock()
-	unit := r.findAgentLocked(division, agentName)
-	if unit == nil || !strings.EqualFold(unit.HiredBy, player) || unit.Role == RoleTrader {
-		r.mu.Unlock()
-		return "Only your own hired Hunters and Thieves can be extended."
-	}
-	short := DisplayName(unit.Name)
-	place, inTown := r.placeAtLocked(at.At)
-	if !inTown || (unit.Role == RoleThief) != (place == TownThiefDen) {
-		r.mu.Unlock()
-		if unit.Role == RoleThief {
-			return "Thieves' hires are extended in the Thief Den."
-		}
-		return "Hunters' hires are extended at a town's specialty shop."
-	}
-	if unit.HiredAtMs+HireDurationMs-nowMs > HireMaxAheadMs-HireDurationMs {
-		r.mu.Unlock()
-		return fmt.Sprintf("%s is already hired for the next %d minutes.", short, (unit.HiredAtMs+HireDurationMs-nowMs)/60_000)
-	}
-	r.mu.Unlock()
-	if r.hooks.OnHireFee == nil || !r.hooks.OnHireFee(division, player, r.HireFee()) {
-		return fmt.Sprintf("Extending %s's hire costs %s gold.", short, GoldText(r.HireFee()))
-	}
-	r.mu.Lock()
-	unit = r.findAgentLocked(division, agentName)
-	if unit == nil || !strings.EqualFold(unit.HiredBy, player) {
-		r.mu.Unlock()
-		if r.hooks.OnHirePayout != nil {
-			r.hooks.OnHirePayout(division, player, r.HireFee())
-		}
-		return fmt.Sprintf("%s's hire already ended; your gold is returned.", short)
-	}
-	// The hour runs on from when it would have ended (or from now, if it is
-	// past due): HiredAtMs carries the end, and it is persisted with the hire.
-	unit.HiredAtMs = max(unit.HiredAtMs, nowMs-HireDurationMs) + HireDurationMs
-	unit.expiryWarned = false
-	left := (unit.HiredAtMs + HireDurationMs - nowMs) / 60_000
-	r.mu.Unlock()
-	return fmt.Sprintf("%s's hire is extended: %d minutes left. Paid %s gold.", short, left, GoldText(r.HireFee()))
 }

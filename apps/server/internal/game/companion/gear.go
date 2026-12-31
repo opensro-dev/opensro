@@ -223,11 +223,11 @@ The always-on modifiers from worn gear and active stat passives.
 func ModifiersFor(p *domain.CharacterCOS) Modifiers {
 	m := gearModifiersFor(p)
 	for row := ActiveRowCount; row < RowCount; row++ {
-		s, ok := slottedPassive(p, row, m)
+		s, rank, ok := slottedPassive(p, row, m)
 		if !ok {
 			continue
 		}
-		v := s.ValueAt(EffectiveLevel(p, s, m))
+		v := s.ValueAt(rank)
 		switch s.EffectName() {
 		case "Predator":
 			m.AttackPct += v
@@ -257,6 +257,23 @@ func ModifiersFor(p *domain.CharacterCOS) Modifiers {
 
 /*
 ================
+gearOnHitDamage
+
+Round each stored roll separately so equipped bonuses sum to the tooltip
+values. Seal bonuses are already in the roll. Poison scales once
+before the total is split across four ticks.
+
+================
+*/
+func gearOnHitDamage(roll float64) float64 {
+	if roll == 0 {
+		return 0
+	}
+	return max(1, math.Round(roll*float64(D.Rules.GearOnHitDamagePercent)/100))
+}
+
+/*
+================
 addAffix
 ================
 */
@@ -269,13 +286,13 @@ func (m *Modifiers) addAffix(a AffixDef, v float64, pet string) {
 	case "Crit":
 		m.CritPct += v
 	case "Fire":
-		m.FireAdd += v
+		m.FireAdd += gearOnHitDamage(v)
 	case "Cold":
-		m.ColdAdd += v
+		m.ColdAdd += gearOnHitDamage(v)
 	case "Lightning":
-		m.ShockAdd += v
+		m.ShockAdd += gearOnHitDamage(v)
 	case "Poison":
-		m.PoisonAdd += v
+		m.PoisonAdd += gearOnHitDamage(v)
 	case "Leech":
 		m.LeechPct += v
 	case "Crush":
@@ -293,15 +310,75 @@ func (m *Modifiers) addAffix(a AffixDef, v float64, pet string) {
 	case "Find":
 		m.FindPct += v
 	case "OneSkill":
-		for _, skill := range D.TreeSkills {
-			if skill.ID == a.SkillID && skill.Pet == pet {
-				m.RowSkillBonus[skill.Row] += int(v)
-				break
-			}
+		if skill := treeSkillByID[a.SkillID]; skill != nil && skill.Pet == pet {
+			m.RowSkillBonus[skill.Row] += int(v)
 		}
 	case "TreeBear", "TreeWolf", "TreePenguin", "TreeCrow":
 		if a.Pets == pet {
 			m.SkillBonus += int(v)
 		}
 	}
+}
+
+// Ground-item Tint bit layout for pet gear drops (port-only, SRO_ATTACK_PET_EXPANSION).
+// Bits 0..1 encode the blue-count rarity tier (0=Normal, 1=Magic 1-2, 2=Rare 3-4,
+// 3=Rare 5-6); bits 2..7 encode the six affix categories present on the drop.
+const (
+	GearTintNormal   uint8 = 0
+	GearTintMagic    uint8 = 1
+	GearTintRare     uint8 = 2
+	GearTintHighRare uint8 = 3
+
+	GearTintCatOffense uint8 = 1 << 2
+	GearTintCatDefense uint8 = 1 << 3
+	GearTintCatSpeed   uint8 = 1 << 4
+	GearTintCatUtility uint8 = 1 << 5
+	GearTintCatProc    uint8 = 1 << 6
+	GearTintCatSkills  uint8 = 1 << 7
+)
+
+/*
+================
+PackGearGroundTint
+
+Packs a pet gear drop's rolled blue options into the native GroundItemRow.Tint
+byte so the client can tint ground nameplates and filter pet gear by blue
+rarity and affix categories without changing the ground-spawn wire format.
+================
+*/
+func PackGearGroundTint(options []uint64) uint8 {
+	count := len(options)
+	if count == 0 {
+		return GearTintNormal
+	}
+	var tint uint8
+	switch {
+	case count >= 5:
+		tint = GearTintHighRare
+	case count >= 3:
+		tint = GearTintRare
+	default:
+		tint = GearTintMagic
+	}
+	for _, option := range options {
+		a, _, ok := DecodeAffix(option)
+		if !ok {
+			continue
+		}
+		switch a.Category {
+		case "Offense":
+			tint |= GearTintCatOffense
+		case "Defense":
+			tint |= GearTintCatDefense
+		case "Speed":
+			tint |= GearTintCatSpeed
+		case "Utility":
+			tint |= GearTintCatUtility
+		case "Proc":
+			tint |= GearTintCatProc
+		case "Skills":
+			tint |= GearTintCatSkills
+		}
+	}
+	return tint
 }

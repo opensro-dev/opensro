@@ -65,12 +65,57 @@ nests, same hives.
 */
 func TestStrIntUniquesOffIsNative(t *testing.T) {
 	base := strIntTestTemplate()
-	got, err := AppendStrIntUniques(base, false)
+	got, err := AppendStrIntUniques(base, StrIntOff)
 	if err != nil {
 		t.Fatalf("AppendStrIntUniques(off): %v", err)
 	}
 	if !reflect.DeepEqual(got.Nests, base.Nests) || !reflect.DeepEqual(got.Refs, base.Refs) {
 		t.Fatal("off changed the loaded population")
+	}
+}
+
+/*
+================
+TestStrIntUniquesForEventsLeaveTheField
+
+"events" loads the same references as "on", each with its build lock, and
+leaves every nest as the data shipped it: only a spawn by reference brings a
+copy into the world.
+================
+*/
+func TestStrIntUniquesForEventsLeaveTheField(t *testing.T) {
+	base := strIntTestTemplate()
+	events, err := AppendStrIntUniques(base, StrIntEvents)
+	if err != nil {
+		t.Fatalf("AppendStrIntUniques(events): %v", err)
+	}
+	field, err := AppendStrIntUniques(base, StrIntField)
+	if err != nil {
+		t.Fatalf("AppendStrIntUniques(on): %v", err)
+	}
+	if !reflect.DeepEqual(events.Refs, field.Refs) || len(events.Refs) == len(base.Refs) {
+		t.Fatal("events does not load the field's copies")
+	}
+	if !reflect.DeepEqual(events.Nests, base.Nests) {
+		t.Fatal("events changed the field's spawn points")
+	}
+}
+
+/*
+================
+TestStrIntUniquesFromEnv
+================
+*/
+func TestStrIntUniquesFromEnv(t *testing.T) {
+	for value, want := range map[string]StrIntUniques{
+		"": StrIntOff, "off": StrIntOff, "event": StrIntOff,
+		"events": StrIntEvents, " Events ": StrIntEvents,
+		"on": StrIntField, "1": StrIntField, "TRUE": StrIntField,
+	} {
+		t.Setenv(EnvStrIntUniques, value)
+		if got := StrIntUniquesFromEnv(); got != want {
+			t.Errorf("%s=%q is %d, want %d", EnvStrIntUniques, value, got, want)
+		}
 	}
 }
 
@@ -86,7 +131,7 @@ taking anchors away from anyone.
 */
 func TestStrIntUniquesShareEveryAnchor(t *testing.T) {
 	base := strIntTestTemplate()
-	got, err := AppendStrIntUniques(base, true)
+	got, err := AppendStrIntUniques(base, StrIntField)
 	if err != nil {
 		t.Fatalf("AppendStrIntUniques(on): %v", err)
 	}
@@ -239,8 +284,69 @@ silently smaller roster.
 func TestStrIntUniquesMissingBaseFails(t *testing.T) {
 	base := strIntTestTemplate()
 	delete(base.Refs, 1000)
-	if _, err := AppendStrIntUniques(base, true); err == nil {
+	if _, err := AppendStrIntUniques(base, StrIntField); err == nil {
 		t.Fatal("a missing base unique was accepted")
+	}
+}
+
+/*
+================
+TestStrIntEventBossesHaveNoField
+
+An event boss gets both copies on either setting and never a nest, not even
+where the data gives the boss one. An area that is not installed takes its
+boss's copies with it, and the bosses after it keep their reference ids.
+================
+*/
+func TestStrIntEventBossesHaveNoField(t *testing.T) {
+	const absent, nested = 0, 1
+	base := strIntTestTemplate()
+	for index, codename := range strIntEventBases {
+		if index == absent {
+			continue
+		}
+		id := uint32(2000 + index)
+		base.Refs[id] = MonsterRef{RefObjID: id, Codename: codename, Name: codename, Level: 90, MaxHP: 9000, MonsterType: 3}
+	}
+	base.Nests = append(base.Nests, NestRow{SpawnPoint: SpawnPoint{RefObjID: 2000 + nested, RegionID: 2001}, HiveKey: "boss"})
+	first := strIntRefBase + uint32(len(strIntUniqueBases)*len(strIntVariants))
+	for _, where := range []StrIntUniques{StrIntEvents, StrIntField} {
+		got, err := AppendStrIntUniques(base, where)
+		if err != nil {
+			t.Fatalf("AppendStrIntUniques(%d): %v", where, err)
+		}
+		if _, exists := got.Refs[first+absent]; exists {
+			t.Errorf("setting %d: a boss that is not installed has a copy", where)
+		}
+		// The client's model table (strIntUniqueModels) and its test hold
+		// these two as well: a changed order breaks the copies' models.
+		if seth, last := got.Refs[5001040].Codename, got.Refs[5001057].Codename; seth != "MOB_SD_SETH_STR" || last != "MOB_ARABIA_MAD_GENERAL_INT" {
+			t.Errorf("setting %d: references 5001040 and 5001057 are %q and %q", where, seth, last)
+		}
+		for index := absent + 1; index < len(strIntEventBases); index++ {
+			checkEventCopies(t, got, strIntEventBases[index], first+uint32(index*len(strIntVariants)))
+		}
+	}
+}
+
+/*
+================
+checkEventCopies
+
+The STR and INT copy of one event boss, from reference id first on.
+================
+*/
+func checkEventCopies(t *testing.T, template Template, codename string, first uint32) {
+	t.Helper()
+	for index, variant := range strIntVariants {
+		id := first + uint32(index)
+		ref := template.Refs[id]
+		if ref.Codename != codename+variant.suffix || ref.UniqueBuild != variant.build || ref.BaseCodename() != codename {
+			t.Errorf("reference %d is %q for build %d, want %s%s", id, ref.Codename, ref.UniqueBuild, codename, variant.suffix)
+		}
+		if ref.Level != 90 || ref.MaxHP != 9000 || len(nestsOfRef(template.Nests, id)) != 0 {
+			t.Errorf("%s is not the boss without its nests: %+v", ref.Codename, ref)
+		}
 	}
 }
 
@@ -252,7 +358,7 @@ TestStrIntUniquesReferenceCollisionFails
 func TestStrIntUniquesReferenceCollisionFails(t *testing.T) {
 	base := strIntTestTemplate()
 	base.Refs[strIntRefBase] = MonsterRef{RefObjID: strIntRefBase, Codename: "MOB_TAKEN"}
-	if _, err := AppendStrIntUniques(base, true); err == nil {
+	if _, err := AppendStrIntUniques(base, StrIntField); err == nil {
 		t.Fatal("an occupied reference id was overwritten")
 	}
 }
@@ -274,6 +380,7 @@ func TestStrIntBaseCodename(t *testing.T) {
 	}{
 		{"MOB_CH_TIGERWOMAN_STR", "MOB_CH_TIGERWOMAN", true},
 		{"MOB_EU_KERBEROS_INT", "MOB_EU_KERBEROS", true},
+		{"MOB_SD_SETH_STR", "MOB_SD_SETH", true},
 		{"MOB_CH_TIGERWOMAN", "", false},
 		{"MOB_TQ_BLACKSNAKE_L3", "", false},
 		{"MOB_TQ_SNAKEGENERAL_CLON", "", false},

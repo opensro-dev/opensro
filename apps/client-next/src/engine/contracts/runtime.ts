@@ -132,6 +132,9 @@ export interface RenderFrameProbe {
 	worldBegin?(): void;
 	worldMark?( stage: string ): void;
 	worldCount?( name: string, value: number ): void;
+	// The replay tool can time the phases inside a draw group. With no
+	// stage, start a new group without charging time between groups.
+	batchMark?( stage?: string ): void;
 	sampleDetails?(): boolean;
 	detailBegin?( name: string ): void;
 	detailEnd?( name: string ): void;
@@ -221,12 +224,13 @@ export interface FrameTelemetry {
 		readonly uploadsPerFrame: number;
 		readonly uploadKiBPerFrame: number;
 	};
-	/** Frames per second averaged over the sampling window. */
+	/** Game completions per second. Chrome may combine multiple submissions. */
 	readonly fps: number;
 	readonly pingMs?: number | null;
-	/** Wall time between presented frames: window average and 95th percentile. */
+	/** Wall time between visible game completions in the rolling window. */
 	readonly frameMs: number;
 	readonly p95FrameMs: number;
+	readonly maxFrameMs: number;
 	/** Time spent inside the runtime frame callback: window average and 95th percentile. */
 	readonly cpuMs: number;
 	readonly p95CpuMs: number;
@@ -254,6 +258,8 @@ export interface Platform extends Disposable {
 	saveV1696Quickslots( scope: string, value: unknown ): void;
 	// Port-only, not native (v1.696 interface, #5118): reserve the second bar's Alt shortcuts.
 	claimAltDigits( on: boolean ): void;
+	// Port-only, custom: the skill bar options' storage and key guard.
+	readonly quickbar: import("./ui").QuickbarStorage;
 	saveInputOptions( value: import("@/engine/foundation/ui/input-options").InputOptions ): void;
 	saveSightMode( value: import("@/engine/foundation/rendering/camera-options").SightMode ): void;
 	saveAudioOptions( value: import("@/engine/foundation/audio/options").AudioOptions ): void;
@@ -281,6 +287,8 @@ export interface Platform extends Disposable {
 		character: string,
 		value: import("@/engine/foundation/gameplay/unique-status").UniqueNotifySettings
 	): void;
+	serverMissionGaugeBook(): Readonly<Record<string, true>>;
+	saveServerMissionGauge( character: string, hidden: boolean ): void;
 	/** /cwsave's browser form: download the waypoint store's text as cw.txt (#1716). */
 	saveCameraWaypoints( text: string ): void;
 	/** The crest register's image pick (#2282): the chosen file's bytes, or null on cancel. */
@@ -372,6 +380,9 @@ export interface Renderer extends Disposable {
 	// Port-only, not native (#1640): the ground rings under the player's
 	// own admitted Seal of Sun drops (runtime/characters/sun-drop-markers.ts).
 	setSunDropMarkers( value: readonly import("./sun-drop-marker").SunDropMarker[] ): void;
+	// Port-only, custom: the coloured rings under living ring wearers
+	// (runtime/characters/ground-rings.ts).
+	setGroundRings( value: readonly import("./ground-ring").GroundRing[] ): void;
 	pickGround( x: number, y: number ): import("./navigation").GroundPickQuery | null;
 	presentationCamera(): import("@/engine/foundation/animation/entity-lod").LodPoint | null;
 	// The last main frame's character culling, which the presentation's
@@ -456,8 +467,9 @@ export interface Renderer extends Disposable {
 	/** The actor snapshots the last setCharacterActors retained (read-only). */
 	characterActors(): readonly import("./character").CharacterActor[];
 	/**
-	 * The character snapshot owners' non-fatal fault reports since the last
-	 * take (held clocks). The session owner drains them every frame.
+	 * The renderer's non-fatal fault reports since the last take: a replaced
+	 * device and the character snapshots' held clocks. The session owner
+	 * drains them every frame.
 	 */
 	takeDegradations?(): import("./network").Degradation[];
 
@@ -493,7 +505,15 @@ export interface Renderer extends Disposable {
 	setGeometryTransform( transform: Float32Array ): void;
 	setGeometry( data: Geometry | null ): void;
 	setImage( image: ImageBitmap | null ): void;
-	frame( viewport: Viewport, timeSeconds?: number, frameId?: number, probe?: RenderFrameProbe ): void | Promise<void>;
+	frame(
+		viewport: Viewport,
+		timeSeconds?: number,
+		frameId?: number,
+		probe?: RenderFrameProbe,
+		crowdFrame?: "refresh" | "reuse" | "stage" | "plan"
+	): void | Promise<void>;
+	/** The GPU still owes as many frames as may wait for it: draw no new one yet (device/frame-queue.ts). */
+	frameQueueFull(): boolean;
 	phase(): RuntimePhase;
 	error(): string | null;
 	/** The failure's stack when a frame threw it, else null (renderer_failed carries it, #4504). */
@@ -648,7 +668,69 @@ export interface RuntimeControl extends Disposable {
 	placeCamera( view: import("./input").CameraInput ): void;
 	/** Copied last prepared world view; null before preparation or after failure/disposal. */
 	worldView(): WorldViewSnapshot | null;
+	/** Drain the recent raw diagnostic tail. World replay uses lossless batch capture separately. */
 	takeNative(): import("./world").WorldEvent[];
+}
+
+/*
+================
+ViewerMark
+
+A stage of a viewer page's load, marked once on the page's clock
+(viewer-timeline.ts VIEWER_MARKS keeps their order).
+================
+*/
+export type ViewerMark =
+	| "entry"
+	| "features"
+	| "renderer"
+	| "catalogue"
+	| "dressed"
+	| "resident"
+	| "framed"
+	| "glowing"
+	| "fitted"
+	| "painted"
+	| "picture";
+
+/*
+================
+ViewerDownloads
+
+The worker's downloads on the page's clock: how many, their bytes, the
+first start and the last end, and the slowest few.
+================
+*/
+export interface ViewerDownloads {
+	count: number;
+	bytes: number;
+	firstStartMs: number | null;
+	lastEndMs: number | null;
+	slowest: { path: string; startMs: number; ms: number; firstByteMs: number; bytes: number; }[];
+}
+
+/*
+================
+ViewerLoadReport
+================
+*/
+export interface ViewerLoadReport {
+	// Each reached stage's time, in page milliseconds.
+	marks: Partial<Record<ViewerMark, number>>;
+	downloads: ViewerDownloads;
+}
+
+/*
+================
+ViewerTimeline
+================
+*/
+export interface ViewerTimeline {
+	// Notes a stage's first arrival; later calls are ignored.
+	mark( stage: ViewerMark ): void;
+	has( stage: ViewerMark ): boolean;
+	// The report so far, with the worker's download records.
+	report( requests: readonly import("./assets").AssetRequestTiming[] ): ViewerLoadReport;
 }
 
 /*

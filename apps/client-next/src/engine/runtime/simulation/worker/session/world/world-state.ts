@@ -52,6 +52,8 @@ export interface WorldState {
 	edgeRoute: boolean;
 	boundThisTransport: boolean;
 	resumedTransport: boolean;
+	// The WELCOME arrived on this transport (retry-policy.ts ticketRetries).
+	welcomedTransport: boolean;
 	entryAttempt: boolean;
 	// The session-constants digest the current world build holds (#4421):
 	// stated on the next EnterWorld so the answer can omit the constant
@@ -96,6 +98,7 @@ export function createWorldState(): WorldState {
 		edgeRoute: false,
 		boundThisTransport: false,
 		resumedTransport: false,
+		welcomedTransport: false,
 		entryAttempt: false,
 		heldConstants: "",
 		lastError: undefined,

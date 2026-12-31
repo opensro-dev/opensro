@@ -373,3 +373,91 @@ func TestWallRootsItsCasterUntilItRetires(t *testing.T) {
 		t.Fatal("basic attack after the wall retired left the monster's HP untouched")
 	}
 }
+
+/*
+================
+TestStandingWallHoldsItsCasterAgainstAPush
+
+A knockback that always lands pushes a bare player and nobody behind a
+standing wall. A row the wall never takes (the bypass tag) still pushes.
+================
+*/
+func TestStandingWallHoldsItsCasterAgainstAPush(t *testing.T) {
+	rt, clock, c, mob := wallFixture(t, fireWallA1, 4)
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	at := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
+	from := at
+	from.X -= 10
+	push := func(name string, bypass, want bool) {
+		t.Helper()
+		row := enterworld.SkillRow{ID: 9, ActionDurationMs: 1000, WallBypass: bypass,
+			Knockback: enterworld.SkillKnockback{Present: true, Chance: 100, Distance: 30}}
+		plan, err := rt.planPlayerDisplacement(displacementRoll{division: testDivision,
+			actor: criticalActor{division: testDivision, monster: mob.Gid}, from: from, skill: row, victim: c, at: at, now: clock.NowMs()})
+		if err != nil || (plan != nil) != want {
+			t.Fatalf("%s: plan %+v, %v, want a push %v", name, plan, err, want)
+		}
+	}
+	push("behind the wall", false, false)
+	push("a row past the wall", true, true)
+	rt.wallMu.Lock()
+	delete(rt.walls, wallKey(testDivision, c.Name))
+	rt.wallMu.Unlock()
+	push("no wall", false, true)
+}
+
+/*
+==================
+TestWallRefusesTeleports
+
+The standing wall (char+0xC0C) refuses tele, tel2 and tel3 with 0x3009; a
+skill without a teleport gate is not refused by this check.
+==================
+*/
+func TestWallRefusesTeleports(t *testing.T) {
+	rt, clock, c, _ := wallFixture(t, crystalWallA1, 5)
+	now := clock.NowMs()
+	if rt.casterRooted(testDivision, c) {
+		t.Fatal("wall fixture unexpectedly has the rooted abnormal")
+	}
+	for i, tc := range []struct {
+		name string
+		gate enterworld.SkillCastGate
+	}{
+		{"tele", enterworld.SkillCastGate{Tele: true}},
+		{"tel2", enterworld.SkillCastGate{Tel2: true}},
+		{"tel3", enterworld.SkillCastGate{Tel3: true}},
+	} {
+		skill := enterworld.SkillRow{ID: uint32(7100 + i), RequiredWeaponKinds: [2]uint8{0xff, 0xff}, CastGate: tc.gate}
+		if got := rt.skillAdmission(testDivision, c, skill, now, nil, nil, admitExecution); got != 0x3009 {
+			t.Fatalf("%s while wall stands: %#x, want 0x3009", tc.name, got)
+		}
+	}
+	plain := enterworld.SkillRow{ID: 7110, RequiredWeaponKinds: [2]uint8{0xff, 0xff}}
+	if got := rt.skillAdmission(testDivision, c, plain, now, nil, nil, admitExecution); got != 0 {
+		t.Fatalf("plain skill while wall stands: %#x", got)
+	}
+}
+
+/*
+==================
+TestWallRefusesASecondWallUnderAnotherMotion
+
+The thaw after a freeze holds its own motion for a moment. It must not hide
+the standing wall from the footing gate, or a second wall would take the slot.
+==================
+*/
+func TestWallRefusesASecondWallUnderAnotherMotion(t *testing.T) {
+	rt, clock, c, _ := wallFixture(t, crystalWallA1, 5)
+	now := clock.NowMs()
+	const thawMotion uint8 = 0xa
+	rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name),
+		func() simulation.WorldState { return simulation.SeedWorldState(c) },
+		func(world *simulation.WorldState) {
+			world.AbnormalMotion = monster.MotionHold{State: thawMotion, UntilMs: now + 1500}
+		})
+	wall := enterworld.SkillRow{ID: 7120, RequiredWeaponKinds: [2]uint8{0xff, 0xff}, CastGate: enterworld.SkillCastGate{Pw: true}}
+	if got := rt.skillAdmission(testDivision, c, wall, now, nil, nil, admitExecution); got != 0x3009 {
+		t.Fatalf("second wall during the thaw: %#x, want 0x3009", got)
+	}
+}

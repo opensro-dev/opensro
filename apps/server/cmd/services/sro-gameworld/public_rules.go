@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/tunables"
 )
 
@@ -48,6 +49,24 @@ func equipSwitchOn(env string) bool {
 
 /*
 ================
+serverMissions.publicRule
+
+The guide needs the engine's accepted configuration, even after a reload.
+A nil receiver is the normal case on a vanilla shard.
+================
+*/
+func (m *serverMissions) publicRule() publicstats.Rule {
+	return publicstats.Rule{
+		Flag:   servermission.EnvEnabled,
+		On:     m != nil && m.engine != nil && m.engine.Configured(),
+		Native: "The rotating OpenSRO community missions are unavailable.",
+		Now:    "Players share a mission goal. Completing it before the daily reset unlocks a random event. Open the globe under the minimap to see the goal and event countdown.",
+		Why:    "Players can join a shared activity without waiting for a full party.",
+	}
+}
+
+/*
+================
 publicRules
 
 Built once at boot from the runtime it describes: the switches are read
@@ -56,15 +75,21 @@ ConfigureGacha settled (a flag whose tables were absent serves the v1.150
 machine, so the page must say so).
 ================
 */
-func publicRules(items *action.Runtime) publicstats.RulesResponse {
+func publicRules(items *action.Runtime, war *jobWar) publicstats.RulesResponse {
 	// One snapshot of the live tunables for the whole page.
 	settings := tunables.Current()
-	rules := worldRules()
+	// A failed config load or a rejected route can leave the switch on
+	// with no scheduled caravan. Do not promise its rewards or daily quest.
+	if war != nil && len(war.config().Schedule) == 0 {
+		war = nil
+	}
+	rules := worldRules(war != nil)
+	rules = append(rules, siegeDungeonRule(items))
 	rules = append(rules, progressionRules(settings)...)
 	rules = append(rules, systemsRules(items, settings)...)
 	return publicstats.RulesResponse{
 		Rules: rules,
-		Honor: honorGuideFromEnv(),
+		Honor: honorGuideFromEnv(war),
 		Shop:  shopGuideFromEnv(),
 		Deviations: []publicstats.Deviation{
 			{Title: "Storage Ctrl+click",

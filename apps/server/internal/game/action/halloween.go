@@ -419,14 +419,23 @@ and the end of either window retires them once neither runs.
 ================
 */
 func (rt *Runtime) RemoveExpiredHalloweenBoxes(character *enterworld.Character) bool {
+	return character != nil && rt.eventBoxesExpired() && removeEventItems(character, progression.HalloweenBoxCodename)
+}
+
+/*
+================
+eventBoxesExpired
+
+The boot picker and entry cleanup share the same expiry rule.
+Either event can retire the boxes, but neither can retire a live reward.
+================
+*/
+func (rt *Runtime) eventBoxesExpired() bool {
 	now := rt.Now()
-	if character == nil || rt.Halloween.ActiveAt(now) || rt.SoOkChristmas.ActiveAt(now) {
+	if rt.Halloween.ActiveAt(now) || rt.SoOkChristmas.ActiveAt(now) {
 		return false
 	}
-	if !rt.Halloween.CleanupDueAt(now) && !rt.SoOkChristmas.BoxesExpireAt(now) {
-		return false
-	}
-	return removeEventItems(character, progression.HalloweenBoxCodename)
+	return rt.Halloween.CleanupDueAt(now) || rt.SoOkChristmas.BoxesExpireAt(now)
 }
 
 /*
@@ -443,7 +452,7 @@ before the close, or with the event off, picks nobody.
 ================
 */
 func (rt *Runtime) HalloweenBoxHolders(roster []*enterworld.Character) []*enterworld.Character {
-	if !rt.Halloween.CleanupDueAt(rt.Now()) {
+	if !rt.eventBoxesExpired() {
 		return nil
 	}
 	var holders []*enterworld.Character

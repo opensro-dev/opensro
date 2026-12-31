@@ -9,6 +9,8 @@ are unchanged.
 
 ===========================================================================
 */
+import { BLOOM_BLEND_BYTE } from "@/engine/foundation/rendering/blend-state";
+import { issueIndexedDraw } from "@/engine/foundation/rendering/indexed-draw";
 import type {
 	FrameCommands,
 	FrameOwner,
@@ -18,11 +20,89 @@ import type {
 	FlareDraw,
 	PersistentWorld
 } from "@/engine/runtime/renderer/internal/gpu-contract";
+
 // Draws a static block bundle records (recordPersistent).
 const PERSISTENT_RUN = 64;
+// Large runs amortize playback. Split a broken run at an old adjacency
+// break, but keep a floor so a particle storm cannot make one bundle per draw.
+const MIN_RUN = 8, MAX_RUN = 32;
 
-import { BLOOM_BLEND_BYTE } from "@/engine/foundation/rendering/blend-state";
-import { issueIndexedDraw } from "@/engine/foundation/rendering/indexed-draw";
+interface RecordedRun {
+	draws: readonly GeometryDraw[];
+	counts: readonly number[];
+	bindings: readonly GPUBindGroup[];
+	pipelines: readonly GPURenderPipeline[];
+	indirects: readonly (GPUBuffer | null)[];
+	bundle: GPURenderBundle;
+}
+
+// Limit the cost of a new tail without multiplying tiny playback lists.
+const LABEL_RUN = 24;
+
+/*
+================
+recordUi
+
+Each encoder begins without bindings. Painter's order is unchanged.
+================
+*/
+function recordUi( commands: FrameCommands, draws: UiDraw[], start: number, end: number ) {
+	const encoder = commands.createBundleEncoder();
+	let pipeline: GPURenderPipeline | undefined, binding: GPUBindGroup | undefined;
+	for ( let i = start; i < end; i++ ) {
+		const draw = draws[i]!;
+		if ( pipeline !== draw.pipeline ) {
+			encoder.setPipeline( draw.pipeline );
+			pipeline = draw.pipeline;
+		}
+		if ( binding !== draw.binding ) {
+			encoder.setBindGroup( 0, draw.binding );
+			binding = draw.binding;
+		}
+		encoder.draw( 6, draw.count, 0, draw.first );
+	}
+	return encoder.finish();
+}
+
+/*
+================
+createUiBundles
+
+A UI draw is published once. The packer can issue equivalent new objects
+when a different layer gains a run. Compare the encoded fields within
+this layer, including the absolute offset in shared quad storage.
+================
+*/
+function createUiBundles( commands: FrameCommands, layer: UiDraw["layer"] ) {
+	const draws: UiDraw[] = [], bundles: GPURenderBundle[] = [];
+	const size = layer === "world" ? LABEL_RUN : Infinity;
+	return ( ui: readonly UiDraw[] ): GPURenderBundle[] | null => {
+		let end = 0, start = 0, index = 0, changed = false;
+		for ( let i = 0; i < ui.length; i++ ) {
+			const draw = ui[i]!;
+			if ( draw.layer !== layer || !draw.count ) continue;
+			const old = draws[end];
+			if ( old !== draw ) {
+				changed ||= !old || old.pipeline !== draw.pipeline || old.binding !== draw.binding ||
+					old.first !== draw.first || old.count !== draw.count;
+				draws[end] = draw;
+			}
+			if ( ++end - start < size ) continue;
+			if ( changed ) bundles[index] = recordUi( commands, draws, start, end );
+			index++;
+			start = end;
+			changed = false;
+		}
+		if ( start < end ) {
+			if ( changed || draws.length !== end ) bundles[index] = recordUi( commands, draws, start, end );
+			index++;
+		}
+		draws.length = end;
+		bundles.length = index;
+		return index ? bundles : null;
+	};
+}
+
 /*
 ================
 drawList
@@ -56,25 +136,23 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 		BLOOM_BLEND_BYTE / 255,
 		1
 	];
+	const background = createUiBundles( commands, "background" );
+	const foreground = createUiBundles( commands, undefined );
+	const labels = createUiBundles( commands, "world" );
 	let recordedUi: readonly UiDraw[] = [],
-		uiBundle: GPURenderBundle | null = null,
-		backgroundBundle: GPURenderBundle | null = null,
-		worldUiBundle: GPURenderBundle | null = null;
+		uiBundle: GPURenderBundle[] | null = null,
+		backgroundBundle: GPURenderBundle[] | null = null,
+		worldUiBundle: GPURenderBundle[] | null = null;
 	let recordedFlares: FlareDraw["entries"] | null = null, flareBundle: GPURenderBundle | null = null;
 	// Each run's bundle under the draw that heads it, for the heads of the
 	// last frame only (pruneHeads): a record holds its run's draws, so a
 	// record kept after its head stopped heading a run held released draws,
 	// and they had headed older records in turn.
-	const geometryBundles = new Map<
-		GeometryDraw,
-		{
-			draws: readonly GeometryDraw[];
-			counts: readonly number[];
-			bindings: readonly GPUBindGroup[];
-			indirects: readonly (GPUBuffer | null)[];
-			bundle: GPURenderBundle;
-		}
-	>();
+	const geometryBundles = new Map<GeometryDraw, RecordedRun>();
+	// Position within a previous recording, never a pointer to a neighbour.
+	// Only a miss consults these, so stable frames pay no extra map probes.
+	const positions = new WeakMap<GeometryDraw, number>();
+	let position = 0;
 	let anchors = new Set<GeometryDraw>(), nextAnchors = new Set<GeometryDraw>();
 	// The frame's drawable geometry, refilled every frame.
 	const live: GeometryDraw[] = [];
@@ -85,25 +163,18 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 
 	True when cached still records live[start..end): the same draws, with
 	the same counts, bindings and indirect arguments buffers (a culled
-	draw's counts live in its buffer, which may be regrown).
+	draw's counts live in its buffer, which may be regrown). The
+	pipeline and the argument offset can also change in place.
 	================
 	*/
-	function bundleCurrent(
-		cached: {
-			draws: readonly GeometryDraw[];
-			counts: readonly number[];
-			bindings: readonly GPUBindGroup[];
-			indirects: readonly (GPUBuffer | null)[];
-		},
-		start: number,
-		end: number
-	): boolean {
+	function bundleCurrent( cached: RecordedRun, start: number, end: number ): boolean {
 		if ( cached.draws.length !== end - start ) return false;
 		for ( let i = 0; i < end - start; i++ ) {
 			const draw = live[start + i]!;
 			if (
 				draw !== cached.draws[i] || draw.binding !== cached.bindings[i] ||
-				draw.indirect !== cached.indirects[i] || !countsCurrent( draw, cached.counts, i )
+				draw.pipeline !== cached.pipelines[i] || draw.indirect !== cached.indirects[i] ||
+				!countsCurrent( draw, cached.counts, i )
 			) return false;
 		}
 		return true;
@@ -117,7 +188,7 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 	================
 	*/
 	function countsCurrent( draw: GeometryDraw, counts: readonly number[], i: number ): boolean {
-		if ( draw.indirect ) return true;
+		if ( draw.indirect ) return draw.indirectOffset === counts[i * 2];
 		return draw.indexCount === counts[i * 2] && draw.instanceCount === counts[i * 2 + 1];
 	}
 	/*
@@ -214,28 +285,51 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 	function recordGeometry(
 		bundles: GPURenderBundle[],
 		draws: readonly GeometryDraw[],
-		first?: GeometryDraw
+		first?: GeometryDraw,
+		from = 0,
+		to = draws.length
 	) {
-		live.length = 0;
-		if ( first && first.indexCount > 0 && first.instanceCount > 0 ) live.push( first );
-		for ( const draw of draws ) if ( draw.indexCount > 0 && draw.instanceCount > 0 ) live.push( draw );
-		for ( let start = 0; start < live.length; ) {
-			let end = start + 1;
-			while ( end < live.length && end - start < 32 && (end - start < 16 || !anchors.has( live[end]! )) ) {
-				end++;
-			}
+		// Retain the scratch capacity between frames, dropping references to
+		// every old tail even when this segment is now empty.
+		let length = 0;
+		if ( first && first.indexCount > 0 && first.instanceCount > 0 ) live[length++] = first;
+		for ( let i = from; i < to; i++ ) {
+			const draw = draws[i]!;
+			if ( draw.indexCount > 0 && draw.instanceCount > 0 ) live[length++] = draw;
+		}
+		live.length = length;
+		for ( let start = 0; start < length; ) {
 			const head = live[start]!;
 			let cached = geometryBundles.get( head );
-			if ( !cached || !bundleCurrent( cached, start, end ) ) {
+			// Replay a whole matching run without probing its interior for
+			// anchors. Let short tails grow so repeated appends stay batched.
+			let end = start + (cached?.draws.length ?? 0);
+			if (
+				!cached || end > length || (end < length && end - start < MIN_RUN) ||
+				!bundleCurrent( cached, start, end )
+			) {
+				end = Math.min( start + MIN_RUN, length );
+				// A sort can move an intact group of translucent draws. At its
+				// new boundary start a reusable run, in exact painter's order.
+				let prior = positions.get( live[end - 1]! );
+				while ( end < length && end - start < MAX_RUN && !anchors.has( live[end]! ) ) {
+					const at = positions.get( live[end]! );
+					if ( prior === undefined ? at !== undefined : at !== prior + 1 ) break;
+					prior = at;
+					end++;
+				}
 				const run = live.slice( start, end ), counts: number[] = [];
-				for ( const draw of run ) counts.push( draw.indexCount, draw.instanceCount );
-				cached = {
-					draws: run,
-					counts,
-					bindings: run.map( draw => draw.binding ),
-					indirects: run.map( draw => draw.indirect ),
-					bundle: encodeRun( run )
-				};
+				const bindings: GPUBindGroup[] = [], indirects: (GPUBuffer | null)[] = [];
+				const pipelines: GPURenderPipeline[] = [];
+				position++;
+				for ( const draw of run ) {
+					positions.set( draw, ++position );
+					counts.push( draw.indirect ? draw.indirectOffset : draw.indexCount, draw.instanceCount );
+					bindings.push( draw.binding );
+					pipelines.push( draw.pipeline );
+					indirects.push( draw.indirect );
+				}
+				cached = { draws: run, counts, bindings, pipelines, indirects, bundle: encodeRun( run ) };
 				geometryRecords++;
 				geometryBundles.set( head, cached );
 			}
@@ -300,35 +394,9 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 			const resolvedScene = hdrScene || !!sceneScale || !!msaa || !!brightness;
 			const separateScene = !!bloom || resolvedScene;
 			if ( ui !== recordedUi ) {
-				/*
-				================
-				record
-
-				Each encoder starts without bindings. Skip only equal adjacent
-				state within this bundle; the draw order and ranges stay intact.
-				================
-				*/
-				function record( layer: UiDraw["layer"] ) {
-					const selected = ui.filter( draw => draw.layer === layer && draw.count > 0 );
-					if ( !selected.length ) return null;
-					const encoder = commands.createBundleEncoder();
-					let pipeline: GPURenderPipeline | undefined, binding: GPUBindGroup | undefined;
-					for ( const draw of selected ) {
-						if ( pipeline !== draw.pipeline ) {
-							encoder.setPipeline( draw.pipeline );
-							pipeline = draw.pipeline;
-						}
-						if ( binding !== draw.binding ) {
-							encoder.setBindGroup( 0, draw.binding );
-							binding = draw.binding;
-						}
-						encoder.draw( 6, draw.count, 0, draw.first );
-					}
-					return encoder.finish();
-				}
-				backgroundBundle = record( "background" );
-				uiBundle = record( undefined );
-				worldUiBundle = record( "world" );
+				backgroundBundle = background( ui );
+				uiBundle = foreground( ui );
+				worldUiBundle = labels( ui );
 				recordedUi = ui;
 			}
 			if ( image !== recordedImage ) {
@@ -351,12 +419,12 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 				let next = 0, first = geometry;
 				for ( let k = 0; k < persistent.blocks.length; k++ ) {
 					const at = persistent.at[k]!;
-					recordGeometry( bundles, world.slice( next, at ), first );
+					recordGeometry( bundles, world, first, next, at );
 					first = undefined;
 					recordPersistent( bundles, persistent.blocks[k]!, persistent );
 					next = at;
 				}
-				recordGeometry( bundles, world.slice( next ), first );
+				recordGeometry( bundles, world, first, next );
 			} else recordGeometry( bundles, world, geometry );
 			const previousAnchors = anchors;
 			anchors = nextAnchors;
@@ -452,10 +520,10 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 			// deferred tail moves the labels, background and UI later.
 			const sceneDrawsUi = !separateScene && (!deferred || !!mergedTail);
 			if ( sceneDrawsUi ) {
-				if ( worldUiBundle ) pass.executeBundles( [ worldUiBundle ] );
+				if ( worldUiBundle ) pass.executeBundles( worldUiBundle );
 				if ( !flares && !thunder ) {
-					if ( backgroundBundle ) pass.executeBundles( [ backgroundBundle ] );
-					if ( !preview.length && uiBundle ) pass.executeBundles( [ uiBundle ] );
+					if ( backgroundBundle ) pass.executeBundles( backgroundBundle );
+					if ( !preview.length && uiBundle ) pass.executeBundles( uiBundle );
 				}
 			}
 			pass.end();
@@ -498,7 +566,7 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 				} );
 				overlay.setBlendConstant( blendFactor );
 				drawList( overlay, preview );
-				if ( !hdrScene && uiBundle ) overlay.executeBundles( [ uiBundle ] );
+				if ( !hdrScene && uiBundle ) overlay.executeBundles( uiBundle );
 				overlay.end();
 			};
 			/*
@@ -527,12 +595,12 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 					} );
 					tail.setBlendConstant( blendFactor );
 					drawList( tail, extra );
-					if ( !separateScene && worldUiBundle ) tail.executeBundles( [ worldUiBundle ] );
+					if ( !separateScene && worldUiBundle ) tail.executeBundles( worldUiBundle );
 					if ( !separateScene && !flares && !thunder && backgroundBundle ) {
-						tail.executeBundles( [ backgroundBundle ] );
+						tail.executeBundles( backgroundBundle );
 					}
 					if ( !separateScene && !flares && !thunder && !preview.length && uiBundle ) {
-						tail.executeBundles( [ uiBundle ] );
+						tail.executeBundles( uiBundle );
 					}
 					tail.end();
 				}
@@ -611,9 +679,9 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 							{}),
 						colorAttachments: [ { view: composedView, loadOp: "load", storeOp: "store" } ]
 					} );
-					if ( hudDrawsLabels ) hud.executeBundles( [ worldUiBundle! ] );
-					if ( backgroundBundle ) hud.executeBundles( [ backgroundBundle ] );
-					if ( !preview.length && uiBundle ) hud.executeBundles( [ uiBundle ] );
+					if ( hudDrawsLabels ) hud.executeBundles( worldUiBundle! );
+					if ( backgroundBundle ) hud.executeBundles( backgroundBundle );
+					if ( !preview.length && uiBundle ) hud.executeBundles( uiBundle );
 					hud.end();
 				}
 				if ( preview.length ) {
@@ -637,7 +705,7 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 									} :
 									{})
 							} );
-							foreground.executeBundles( [ uiBundle ] );
+							foreground.executeBundles( uiBundle );
 							foreground.end();
 						}
 					} else previewPass( encoder, composedView );

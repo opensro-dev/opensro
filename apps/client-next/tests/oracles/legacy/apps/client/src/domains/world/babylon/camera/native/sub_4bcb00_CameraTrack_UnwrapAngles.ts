@@ -44,12 +44,12 @@ export function sub_4bcb00_CameraTrack_UnwrapAngles(
 	next: number,
 	nextNext: number
 ): [number, number, number, number] {
-	const	values = [previous, current, next, nextNext].map( ( value ) => Math.fround( value ) );
+	const values = [ previous, current, next, nextNext ].map( ( value ) => Math.fround( value ) );
 
 	for ( let index = 1; index < values.length; index += 1 ) {
-		const	prior = values[index - 1];
-		let		value = values[index];
-		const	delta = Math.fround( value - prior );
+		const prior = values[index - 1];
+		let value = values[index];
+		const delta = Math.fround( value - prior );
 
 		if ( delta < 0 ) {
 			if ( delta <= NATIVE_NEGATIVE_PI ) {

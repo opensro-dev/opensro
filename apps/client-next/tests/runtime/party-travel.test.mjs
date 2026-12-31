@@ -154,7 +154,7 @@ test("a resumed transport keeps the party the server kept, after loading complet
 		const core = createWorldCore( () => {} ), presentation = createPresentation();
 		core.bootstrap( entry( "Me" ) );
 		core.receive( frame( 0x3369, [ 0x4f, 0x69 ] ), 0 );
-		core.travelReady();
+		core.travelReady( 0 );
 		core.receive( frame( 0xb0d5, [ 1, ...u32( SELF_ID ) ] ), 0 );
 		core.receive(
 			frame( 0x35d6, [

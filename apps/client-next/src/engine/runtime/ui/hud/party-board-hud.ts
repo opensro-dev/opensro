@@ -7,13 +7,14 @@ party-board-hud.ts - draw the quick party board and caravan lead badges
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { caravanLeadToggle } from "@/engine/foundation/gameplay/caravan-hire";
-import type { UiRect, UiQuad } from "@/engine/contracts/ui";
+import type { UiControl, UiRect, UiQuad } from "@/engine/contracts/ui";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { DESKTOP_HEIGHT, fitUiGroup } from "@/engine/foundation/ui/layout";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import {
 	partyColumns,
+	partyRoomiest,
 	partyDistanceShade,
 	partyMembers,
 	partyLocalPose,
@@ -23,6 +24,7 @@ import {
 	partyShadeImage,
 	partyShadeImages
 } from "@/engine/foundation/ui/party-overlay";
+import { systemMessageBounds } from "@/engine/foundation/ui/system-message-layout";
 import { buffViewerIcons, partyBuffViewer, type SkillLookup } from "@/engine/foundation/ui/buff-viewer";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import { caravanLeadCaption } from "./caravan-hire-window";
@@ -60,6 +62,11 @@ const BADGE_INACTIVE_ALPHA = 0.4;
 const BADGE_ROW_Y = 39;
 // Self badge gap below the MP bar.
 const BADGE_SELF_GAP = 2;
+// The chat's right edge (chat-layout.ts, 399 wide from the screen's left).
+const CHAT_RIGHT = 400;
+// Port-only, not native (#2406): the widest band the touch layout's board
+// may occupy, on the left of the screen.
+const PARTY_BAND_MAX_WIDTH = 480;
 // Index of the blocks length in a [quads, controls, blocks] draw mark.
 const MARK_BLOCKS = 2;
 
@@ -81,9 +88,21 @@ export interface PartyBoardHudDeps {
 	pictureClip: ( face: string, rect: UiRect ) => NonNullable<UiQuad["mask"]>;
 	ROOT: string;
 	PICTURE_CLIP_QUICK_PARTY: string;
-	PARTY_BAND_MAX_WIDTH: number;
+	/** The system message panel's height in text groups. */
+	statusRows(): number;
 	sendGameplay( command: GameplayCommand ): void;
 	caravanHireLeadRequest( name: string ): Extract<GameplayCommand, { kind: "caravan-hire"; }>;
+}
+
+/*
+================
+freeBand
+
+A band's size, never empty: an empty one would invert the board's fit.
+================
+*/
+function freeBand( width: number, height: number ): readonly [number, number] {
+	return [ Math.max( 1, width ), Math.max( 1, height ) ];
 }
 
 /*
@@ -93,7 +112,7 @@ createPartyBoardHud
 */
 export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 	const { authoredGauge, authoredImage, authoredText, rect, image, buffViewer } = deps.draw;
-	const { hudCopy, iconPath, skillsOf, pictureClip, ROOT, PICTURE_CLIP_QUICK_PARTY, PARTY_BAND_MAX_WIDTH } = deps;
+	const { hudCopy, iconPath, skillsOf, pictureClip, ROOT, PICTURE_CLIP_QUICK_PARTY } = deps;
 	/*
 	================
 	caravanLeadBadge
@@ -141,7 +160,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				[ 1, 1, 1, BADGE_HOVER_ALPHA ] :
 				[ BADGE_INACTIVE_COLOR, BADGE_INACTIVE_COLOR, BADGE_INACTIVE_COLOR, BADGE_INACTIVE_ALPHA ]
 		);
-		const caption = caravanLeadCaption( leads, self, display );
+		const caption = caravanLeadCaption( leads, self, display, hudCopy );
 		controls.push( {
 			id,
 			label: caption.label,
@@ -306,10 +325,73 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 
 	/*
 	================
+	desktopBands
+
+	The free bands above the chat in a small desktop window: up to the chat's
+	right edge, where the extended skill bar's lane begins, and beside or
+	above the system messages where their panel reaches up to the board.
+	================
+	*/
+	function desktopBands( w: number, h: number, left: number, top: number, floor: number ) {
+		const right = Math.min( w, CHAT_RIGHT ),
+			[messagesLeft, messagesTop] = systemMessageBounds( w, h, deps.statusRows() );
+		if ( messagesTop >= floor || messagesLeft >= right ) return [ freeBand( right - left, floor - top ) ];
+		return [ freeBand( right - left, messagesTop - top ), freeBand( messagesLeft - left, floor - top ) ];
+	}
+
+	/*
+	================
+	sharesWithChat
+
+	Whether a board stands above the chat in a desktop window too short for
+	both at full size. At the original's smallest height and above, the board
+	keeps the original's own place.
+	================
+	*/
+	function sharesWithChat( game: HudView["game"], h: number ): boolean {
+		return h < DESKTOP_HEIGHT && !!game?.social?.leader && partyMembers( game ).length > 0;
+	}
+
+	/*
+	================
+	leftOf
+
+	What a panel in front leaves to click of one board control: all of it, its
+	part left of the panel, or nothing.
+	================
+	*/
+	function leftOf( control: UiControl, front: UiRect ): UiControl[] {
+		const [x, y, width, height] = control.rect;
+		if ( x + width <= front[0] || x >= front[0] + front[RECT_WIDTH] ) return [ control ];
+		if ( y + height <= front[1] || y >= front[1] + front[RECT_HEIGHT] ) return [ control ];
+		return x < front[0] ? [ { ...control, rect: [ x, y, front[0] - x, height ] } ] : [];
+	}
+
+	/*
+	================
 	draw
+
+	The board, then the stats page (and a pet panel below it) where that page
+	stays in front.
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
+		const { controls, blocks } = drawFrame, firstControl = controls.length;
+		const bottom = drawBoard( drawFrame, view );
+		if ( !view.statsPage ) return bottom;
+		view.statsPage( drawFrame );
+		const page = blocks.at( -1 )!, pet = view.petRect;
+		const free = controls.splice( firstControl ).flatMap( control => leftOf( control, page ) );
+		controls.push( ...pet ? free.flatMap( control => leftOf( control, pet ) ) : free );
+		return bottom;
+	}
+
+	/*
+	================
+	drawBoard
+	================
+	*/
+	function drawBoard( drawFrame: UiAuthoredFrame, view: HudView ): number {
 		const { hudData, game, compact, next: nextView, options, partyFloor } = view;
 		const next = nextView!;
 		const { w, h, quads, controls, blocks, paths, full } = drawFrame;
@@ -334,10 +416,10 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 		if ( nativeBoard ) {
 			rows = partyOverlay( game, next.entities, h, origin[0], origin[1], options.partyBuffs );
 		} else {
-			const bandWidth = Math.min( w, PARTY_BAND_MAX_WIDTH ) - origin[0];
 			partyTop = compact ? Math.max( origin[1], targetBottom ) : origin[1];
-			partyHeight = Math.max( 1, partyFloor - partyTop );
-			partyWidth = Math.max( 1, bandWidth );
+			[partyWidth, partyHeight] = compact ?
+				freeBand( Math.min( w, PARTY_BAND_MAX_WIDTH ) - origin[0], partyFloor - partyTop ) :
+				partyRoomiest( partyMembers( game ).length, desktopBands( w, h, origin[0], partyTop, partyFloor ) );
 			partyMark = [ quads.length, controls.length, blocks.length ];
 			rows = partyOverlay(
 				game,
@@ -346,7 +428,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				origin[0],
 				partyTop,
 				false,
-				partyColumns( partyMembers( game ).length, bandWidth, partyHeight )
+				partyColumns( partyMembers( game ).length, partyWidth, partyHeight )
 			);
 		}
 		for ( const row of rows ) {
@@ -360,7 +442,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				partyMark[1],
 				[ origin[0], partyTop, partyWidth, partyHeight ],
 				full,
-				{ blocks, firstBlock: partyMark[MARK_BLOCKS], leaveWhenFits: true }
+				{ blocks, firstBlock: partyMark[MARK_BLOCKS], leaveWhenFits: true, alignLeft: true }
 			);
 		}
 		if ( partyMark && compact ) {
@@ -410,5 +492,5 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 		} else return ACTIVATION_NONE;
 		return ACTIVATION_DIRTY;
 	}
-	return { draw, activate };
+	return { draw, sharesWithChat, activate };
 }

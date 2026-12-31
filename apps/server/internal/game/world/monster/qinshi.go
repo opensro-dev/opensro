@@ -53,11 +53,7 @@ QinshiEnabled
 ================
 */
 func QinshiEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvCap110Qinshi))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvCap110Qinshi)
 }
 
 /*
@@ -73,8 +69,8 @@ func AppendQinshi(template Template, textdataDir string, enabled bool) (Template
 	if !enabled {
 		return template, nil
 	}
-	if !Cap110Enabled() {
-		return Template{}, fmt.Errorf("qinshi population: %s requires %s (its drops ride the shared cap-110 loot catalogue)", EnvCap110Qinshi, EnvCap110Monsters)
+	if err := requirePopulation(EnvCap110Qinshi, nil); err != nil {
+		return Template{}, err
 	}
 	data, err := os.ReadFile(filepath.Join(textdataDir, qinshiPopulationFile))
 	if err != nil {

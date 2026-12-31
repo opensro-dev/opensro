@@ -75,7 +75,7 @@ func (rt *Runtime) concealmentRecipients(division string, caster *enterworld.Cha
 	casterGID := enterworld.ObjectIDForCharacter(caster)
 
 	var out []*enterworld.Character
-	for _, c := range rt.deps.CharactersForDivision(division) {
+	for _, c := range rt.presentCandidates(division) {
 		gid := enterworld.ObjectIDForCharacter(c)
 		if c == nil || gid == casterGID || c.DeletePending || !enterworld.CharacterAlive(c) ||
 			domain.CharacterWorldInstance(c) != world {

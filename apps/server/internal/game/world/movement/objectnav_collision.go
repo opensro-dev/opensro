@@ -240,8 +240,8 @@ type objectContactOptions struct {
 	sealedExit func(cell int) bool
 	// terrainYAt is the ground height in this placement's local frame
 	// (outdoor terrain or the interior floor grid), for the
-	// buried-lane test at the block decision. Nil: every unowned edge
-	// keeps its wall.
+	// buried-object test (outlineBuried). Nil: every unowned edge keeps
+	// its wall.
 	terrainYAt func(x, z float64) (float64, bool)
 }
 
@@ -443,16 +443,21 @@ func objectEdgeGroupChordContactDetail(
 		if math.Abs(den) < parallelEps {
 			continue
 		}
-		t := ((ax-x0)*sZ - (az-z0)*sX) / den
+		cut := ((ax-x0)*sZ - (az-z0)*sX) / den
 		u := ((ax-x0)*rZ - (az-z0)*rX) / den
-		if t <= 0 || t > 1 || t >= bestT || u < 0 || u > 1 {
+		t, atCorner, crossed := opts.path.cornerEdge(cut, outline, i)
+		if t <= 0 || t > 1 || t >= bestT || crossed == nil && (atCorner || u < 0 || u > 1) {
 			continue
 		}
 		edgeY := ay + (by-ay)*u
 		chordY := y0 + (y1-y0)*t
 		owner, owned := opts.path.cellAt(t)
+		// A walk begun on a corner has no span before it, but meets the edges there from its deck.
+		if crossed != nil {
+			owner, owned = crossed.cell, true
+		}
 		deckWall := false
-		if owned && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
+		if owned && crossed == nil && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
 			continue
 		}
 		if !owned {
@@ -466,29 +471,20 @@ func objectEdgeGroupChordContactDetail(
 		if !owned && opts.terrainEntry != nil && !opts.terrainEntry(t) {
 			continue
 		}
-		// An unowned edge walls only a walker its surface can meet: a
-		// chord crossing onto a cell whose plane lies far below the
-		// ground at that point never feels the edge - the ground itself
-		// stands over the lane. Asset 435's sealed strip lies 129 under
-		// the road it shadows (#3667), so its walls are inert, while every
-		// surface at or above its ground keeps them: building floors and
-		// wall tops, the rock's deck at the ground it sits on (0x5C6D),
-		// the tree skirt at its ground (#4148). The chord's own height is
-		// not the measure: a high approach over a ground-standing solid
-		// (a building entered from 40 up) stays refused. The band is
-		// closedObjectYSlack (placementguard.go), the closed mesh's.
+		// Natively an unowned edge walls a terrain walker whatever its
+		// height: CRTNavMeshObj_EnterFromOutside (client 428300) cuts the
+		// chord with each outline edge in x/z alone (client 43B980) and
+		// stops it on flag bit 1 (client 428794). Port-only exception: an
+		// object that lies as a whole far under the ground walls nothing.
+		// The tree under the Hyeongcheon road (asset 435, 127 below it,
+		// its crown still 63 under) is one (#3667). The depth at the
+		// crossing alone does not say so: a rock set into a hillside is
+		// deep at its uphill edge and stands open to view at its foot
+		// (asset 449 at 0x5EA1), so every outline vertex is asked.
 		if !owned && opts.terrainYAt != nil {
-			arriveCell := int(edges.srcCell[i])
-			if !outline {
-				arriveCell = int(edges.dstCell[i])
-			}
-			if arriveCell >= 0 && arriveCell < mesh.cellCount() {
-				crossX, crossZ := x0+rX*t, z0+rZ*t
-				if entryY, onCell := objectCellPlaneYAt(mesh, arriveCell, crossX, crossZ); onCell {
-					if groundY, onGround := opts.terrainYAt(crossX, crossZ); onGround && groundY-entryY > closedObjectYSlack {
-						continue
-					}
-				}
+			if groundY, onGround := opts.terrainYAt(x0+rX*t, z0+rZ*t); onGround && groundY-edgeY > buriedOutlineDepthUnits &&
+				outlineBuried(mesh, opts.terrainYAt) {
+				continue
 			}
 		}
 		if !owned && opts.terrainEntry == nil && math.Abs(chordY-edgeY) > objectEdgeContactWindowUnits {
@@ -512,6 +508,11 @@ func objectEdgeGroupChordContactDetail(
 		if originSide == 0 {
 			originSide = -(sX*(z1-az) - sZ*(x1-ax))
 		}
+		if crossed != nil {
+			// The start can lie a hair past the line of an edge it crosses in
+			// a corner: the walk's direction tells the side.
+			originSide = den
+		}
 		cx, cz := objectCellCentroid2D(mesh, int(edges.srcCell[i]))
 		srcSide := sX*(cz-az) - sZ*(cx-ax)
 		if srcSide == 0 || originSide == 0 {
@@ -520,6 +521,11 @@ func objectEdgeGroupChordContactDetail(
 			continue
 		}
 		fromSrcSide := originSide*srcSide > 0
+		// A walker enters the mesh over a rail from outside. Later on the path
+		// it only meets one from there by a hair, at a corner: it is behind it.
+		if owned && outline && !fromSrcSide && opts.path.enteredBefore(t) {
+			continue
+		}
 		inNudgeMargin := false
 		if !owned && opts.walk != nil && outline && fromSrcSide {
 			// Native CRTNavMeshObj_Move (client 428F40) dispatches an unowned
@@ -536,6 +542,26 @@ func objectEdgeGroupChordContactDetail(
 				continue
 			}
 			inNudgeMargin = withinOutlineNudgeMargin(mesh, ox, oz)
+		}
+		contact := func(source bool, ox, oz float64, reflection bool) objectContactPoint {
+			cell := int(edges.dstCell[i])
+			if source {
+				cell = int(edges.srcCell[i])
+			}
+			if owned && cell < mesh.cellCount() {
+				// The walker stays in its own cell, at the walk's own crossing:
+				// in single precision the edge's line meets a walk nearly along
+				// it anywhere, and in a corner far beside it.
+				if !reflection {
+					cell = owner
+				}
+				return nativeCellRest(mesh, cell, x0+rX*t, z0+rZ*t, y0, reflection)
+			}
+			rest := nativeObjectContact(mesh, edges, i, source, ox, oz, y0, x1, z1, reflection)
+			if math.IsNaN(rest.x) {
+				return objectContactPoint{}
+			}
+			return rest
 		}
 		// The event-zone doorway answer replaces the wall answer on an edge
 		// the mover's own surface reaches: natively the cell walker reports
@@ -558,7 +584,7 @@ func objectEdgeGroupChordContactDetail(
 				bestT = t
 				found = true
 				if response != nil {
-					*response = nativeObjectContact(mesh, edges, i, fromSrcSide, x0, z0, y0, x1, z1)
+					*response = contact(fromSrcSide, x0, z0, false)
 					response.outline = outline
 					response.edgeFlags = flags
 				}
@@ -606,8 +632,12 @@ func objectEdgeGroupChordContactDetail(
 		bestT = t
 		found = true
 		if response != nil {
-			sourceSide := fromSrcSide && !inNudgeMargin
-			*response = nativeObjectContact(mesh, edges, i, sourceSide, ox, oz, y0, x1, z1, reflection)
+			// A terrain walker under a bridge can start on the triangle side
+			// in X/Z without owning it. A blocked outside entry keeps the
+			// current cell (client 428794..4288B4).
+			groundWall := outline && flags&1 != 0 && !owned && !deckWall && opts.terrainEntry != nil && y0 < mesh.minY
+			sourceSide := fromSrcSide && !inNudgeMargin && !groundWall
+			*response = contact(sourceSide, ox, oz, reflection)
 			response.outline = outline
 			response.edgeFlags = flags
 		}
@@ -660,6 +690,10 @@ func objectMeshChordContact(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT f
 // Every chord sector therefore searches its 3x3 anchor neighborhood.
 const objectAnchorSearchRadiusSectors = 1
 
+// contactKeyTie is how close two visit keys (chord fractions) count as one.
+// A deck's own rail and the end of the walk on it are computed apart.
+const contactKeyTie = 1e-9
+
 /*
 ================
 chordSectors
@@ -711,6 +745,7 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 	bestT, bestKey := math.Inf(1), math.Inf(1)
 	var rest objectContactPoint
 	found := false
+	departed := walk.departureEnd()
 
 	for _, sector := range chordSectors {
 		if sector.x < 0 || sector.z < 0 || sector.x > 0xff || sector.z > 0xff {
@@ -768,11 +803,19 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 					if path == nil && math.IsInf(visit, 1) {
 						continue
 					}
+					// A walked mesh is tested on the walk's own chord. The walk
+					// repairs its start, and each region's copy of a placement
+					// is rounded apart: on this frame's chord a rail can lie just
+					// past the walk's end and wall nothing.
+					mx0, mz0, mx1, mz1 := ox0, oz0, ox1, oz1
+					if path != nil {
+						mx0, mz0, mx1, mz1 = path.x0, path.z0, path.x1, path.z1
+					}
 					walkerAt := func(t float64) float64 { return math.Max(visit, walk.lastExitBefore(t)) }
 					terrainYAt := func(x, z float64) (float64, bool) {
-						groundY, ok := surface.terrainHeightAt(surfaceBaseAt(surface,
+						groundY, ok := v.groundUnder(surface,
 							cosYaw*x-sinYaw*z+placement.x+anchorWX,
-							sinYaw*x+cosYaw*z+placement.z+anchorWZ))
+							sinYaw*x+cosYaw*z+placement.z+anchorWZ)
 						if !ok {
 							return 0, false
 						}
@@ -792,12 +835,14 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 						}
 						return verdict
 					}
-					if t, ok := objectMeshChordContactDetail(mesh, ox0, oz0, oy0, ox1, oz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
-						key := visit
+					if t, ok := objectMeshChordContactDetail(mesh, mx0, mz0, oy0, mx1, mz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
+						// Another placement is only visited from the terrain, so not
+						// before the walker has left the deck it started on.
+						key := math.Max(visit, departed)
 						if path != nil {
 							key = t // an owned mesh is walked cell by cell: its own contact order
 						}
-						if key > bestKey || key == bestKey && t >= bestT {
+						if key > bestKey+contactKeyTie || key >= bestKey-contactKeyTie && t >= bestT {
 							continue
 						}
 						bestKey = key

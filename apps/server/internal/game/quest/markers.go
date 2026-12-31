@@ -45,7 +45,17 @@ const questFlagTargets = 0x40
 // resolves competing rows by ascending quest key, not by a browser-side
 // severity heuristic.
 func (rt *Runtime) MarkerStates(c *enterworld.Character) map[uint32]NpcMarker {
-	out := make(map[uint32]NpcMarker)
+	return rt.markerStatesInto(c, make(map[uint32]NpcMarker))
+}
+
+/*
+================
+markerStatesInto
+
+The caller supplies an empty destination, private to this derivation.
+================
+*/
+func (rt *Runtime) markerStatesInto(c *enterworld.Character, out map[uint32]NpcMarker) map[uint32]NpcMarker {
 	if c == nil || c.DeletePending {
 		return out
 	}
@@ -54,7 +64,8 @@ func (rt *Runtime) MarkerStates(c *enterworld.Character) map[uint32]NpcMarker {
 	if c.Level != nil {
 		level = *c.Level
 	}
-	for _, def := range rt.Defs.All() {
+	// Definitions are immutable here. Avoid copying the whole quest book per player.
+	for _, def := range rt.Defs.ordered {
 		if def.StartNpcCodename == "" || (def.CountryByte != 3 && int(def.CountryByte) != country) {
 			continue
 		}
@@ -62,10 +73,9 @@ func (rt *Runtime) MarkerStates(c *enterworld.Character) map[uint32]NpcMarker {
 		if at < 0 {
 			// The server's marker check calls condition slot +11C with arg4=1:
 			// the marker checks the hour but bypasses the first-come quota.
-			if rt.canAcceptAgain(c, def) && prerequisitesMet(c, def) && rt.calendarAvailable(def, true) {
-				if state, shown := rt.offerMarker(def, level); shown {
-					out[def.RefID] = NpcMarker{Codename: def.StartNpcCodename, State: state}
-				}
+			state, shown := rt.offerMarker(def, level)
+			if shown && rt.canAcceptAgain(c, def) && prerequisitesMet(c, def) && rt.calendarAvailable(def, true) {
+				out[def.RefID] = NpcMarker{Codename: def.StartNpcCodename, State: state}
 			}
 			continue
 		}
@@ -288,12 +298,29 @@ lowest quest key breaking a tie.
 */
 func MarkersByNpc(states map[uint32]NpcMarker) map[uint32]NpcMarker {
 	best := make(map[string]uint32, len(states))
+	selectNpcMarkers(states, best)
+	return selectedMarkerRows(states, best, make(map[uint32]NpcMarker, len(best)))
+}
+
+/*
+================
+selectNpcMarkers
+================
+*/
+func selectNpcMarkers(states map[uint32]NpcMarker, best map[string]uint32) {
 	for id, m := range states {
 		if at, ok := best[m.Codename]; !ok || markerOutranks(id, m, at, states[at]) {
 			best[m.Codename] = id
 		}
 	}
-	out := make(map[uint32]NpcMarker, len(best))
+}
+
+/*
+================
+selectedMarkerRows
+================
+*/
+func selectedMarkerRows(states map[uint32]NpcMarker, best map[string]uint32, out map[uint32]NpcMarker) map[uint32]NpcMarker {
 	for _, id := range best {
 		out[id] = states[id]
 	}

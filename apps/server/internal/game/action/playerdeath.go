@@ -32,6 +32,7 @@ the same door as the lethal HP.
 */
 func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Character, killer deathKiller, now int64) (effects, progression []wire.Frame) {
 	rt.clearPotionRecovery(division, c.Name)
+	rt.noteSiegePlayerDeath(division, c, killer.player)
 	state := rt.Worlds.Update(simulation.WorldKey(division, c.Name),
 		func() simulation.WorldState { return simulation.SeedWorldState(c) },
 		func(world *simulation.WorldState) { world.SettleDeath(now) })
@@ -40,8 +41,11 @@ func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Charac
 	// the corpse, not the destination of its last living movement.
 	c.World.MoveSegment = nil
 	// Natively the death records where the player died, the
-	// reverse return's second destination.
-	if point, ok := recordedPoint(c, state.Spawn); ok {
+	// reverse return's second destination. Port-only, custom: a ranked
+	// duel's death is a lost round at a field spot the matcher picked,
+	// so it keeps the player's last real death point (bug report
+	// BR-261215-2143-D859).
+	if point, ok := recordedPoint(c, state.Spawn); ok && !rt.pvpDuelFighting(c) {
 		c.World.LastDeathPoint = point
 	}
 	effects = rt.retireBodyEffectsOnDeath(division, c)
@@ -49,11 +53,8 @@ func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Charac
 	// an open warehouse ends with its user's death.
 	rt.endStorageInteraction(division, c.Name)
 	// Natively the ridden vehicle is released with its rider's death.
-	// A player killer's account marks the scattered goods lost to it (job honor).
-	lostTo := ""
-	if killer.player != nil {
-		lostTo = killer.player.AccountID
-	}
+	// The killer's job honor account marks the scattered goods lost to it.
+	lostTo := honorAccount(killer.player)
 	released, owned := rt.releaseRiddenVehicleInDoor(division, c, now, lostTo)
 	effects = append(effects, released...)
 	// Natively a pending return or reverse-return cast is cancelled.

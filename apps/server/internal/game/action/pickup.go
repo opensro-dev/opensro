@@ -48,6 +48,12 @@ func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, characte
 		rt.Pending.Clear(pendingKey)
 		return OpResult{}
 	}
+	if untilMs := rt.playerDownUntil(divisionID, character.Name, now.UnixMilli()); untilMs != 0 {
+		return rt.holdApproach(grounditem.Pending{
+			Key: pendingKey, DivisionID: divisionID, CharacterName: character.Name,
+			ItemGid: groundItem.Gid, ArrivesAt: time.UnixMilli(untilMs),
+		}, now)
+	}
 	// The approach is a real move: live plane + record goal write commit as
 	// one unit (ADR-1 S5; WorldStore.mu nests under store.mu per the lock
 	// table).
@@ -118,6 +124,43 @@ func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, characte
 			arm,
 			{Opcode: simulation.OpMovementAck, Payload: ackPayload, Current: current},
 		},
+	}
+}
+
+/*
+================
+holdApproach
+
+A knocked-down player's pickup of an item out of reach. The reference server
+keeps the command: its pursuit asks for the walk every 100 ms and the move
+command drops each request in motion 8, so the walk starts once the player
+stands. The pending matures when the hold ends and arms the walk then.
+
+It has no walk yet, so it carries a revision of its own: the player's last
+walk may be this pickup's by number only, and one who never walked has none.
+================
+*/
+func (rt *Runtime) holdApproach(pending grounditem.Pending, now time.Time) OpResult {
+	pending.MovementRevision = heldApproachBit | rt.heldApproaches.Add(1)
+	rt.Pending.ArmGround(pending)
+	return OpResult{
+		Pending: &PendingPickup{ItemGid: pending.ItemGid, Eta: pending.ArrivesAt.Sub(now)},
+		Frames:  []wire.Frame{wire.PickupApproachArmFrame()},
+	}
+}
+
+/*
+================
+retirePickupApproach
+
+A knockdown or knockback ends the victim's object command, a pickup on its way
+included (the reference server's hit outcome stops the target's actions). The
+action tick drops the pending and releases the client's command count.
+================
+*/
+func (rt *Runtime) retirePickupApproach(division, name string) {
+	if pending, armed := rt.Pending.Peek(grounditem.PendingKey(division, name)); armed {
+		rt.RetireGroundApproach(division, name, pending.MovementRevision)
 	}
 }
 
@@ -274,7 +317,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 		// owns the maintenance barrier), but the refusal arm stays defensive; its
 		// commit is a no-op by content.
 		// The rotation chose character; its party may split the heap.
-		shares := rt.partyGoldShares(divisionID, character, groundItem.GoldAmount, rt.Now().UnixMilli())
+		shares := rt.pickupGoldShares(divisionID, character, groundItem, rt.Now().UnixMilli())
 		split := shares != nil
 		if !split {
 			shares = []goldShare{{character, groundItem.GoldAmount}}
@@ -338,7 +381,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 		}
 		inv := bagOf(character)
 		var fault *inventory.Fault
-		grant, fault = inv.GrantStack(groundInventoryItem(groundItem, stack), stackCap)
+		grant, fault = inv.GrantStack(rt.pickupItem(groundItem, stack), stackCap)
 		if fault != nil {
 			if fault.Code == wire.ErrCodeStorageFull {
 				// B-11: a full-bag refusal is honest only with the bag
@@ -369,6 +412,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 			return false
 		}
 		character.MissionInventory = rowsFromInvItems(inv.Items())
+		rt.issueGroundGacha(character, groundItem)
 		questFrames = rt.updateQuestInventory(character)
 		return true
 	}) {
@@ -378,17 +422,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 		return result
 	}
 
-	body := wire.ItemBody{
-		TradeOwner:   grantedItem.TradeOwner,
-		TypeFlags:    grantedItem.TypeFlags,
-		Quantity:     grantedItem.Quantity,
-		RefObjID:     grantedItem.RefObjID,
-		Plus:         grantedItem.Plus,
-		VarianceBits: grantedItem.VarianceBits,
-		Durability:   grantedItem.Durability,
-		MagicOptions: grantedItem.MagicOptions,
-		Data:         grantedItem.Data, Summon: domain.CloneCOS(grantedItem.Summon),
-	}
+	body := grantedItem.Body()
 	// #2885: the grant leads with the granted item's reference rows, as
 	// the shared-recipient and COS receipts already do (#1612). The
 	// browser has no item table, so a grant naming a reference this
@@ -453,10 +487,25 @@ func groundInventoryItem(g grounditem.Item, quantity uint16) inventory.Item {
 		Durability:    g.Durability,
 		Quantity:      quantity,
 		MagicOptions:  g.MagicOptions,
+		Sockets:       g.Sockets,
 		Data:          g.Data,
 		Summon:        domain.CloneCOS(g.Summon),
 		LinkedStorage: domain.CloneCOSContainer(g.LinkedStorage),
 		ForgeBound:    g.ForgeBound,
 		EarnedBought:  g.EarnedBought,
 	}
+}
+
+/*
+================
+pickupItem
+
+Bind an earned ticket at receipt, after party rotation. The pet and
+player bags share this conversion, including a party member's pet.
+================
+*/
+func (rt *Runtime) pickupItem(g grounditem.Item, quantity uint16) inventory.Item {
+	item := groundInventoryItem(g, quantity)
+	item.CharacterBound = rt.GachaEarnSources && pickupExempt(item.Codename)
+	return item
 }

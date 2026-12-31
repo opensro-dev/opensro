@@ -269,11 +269,11 @@ export function uiFixture(
 		if ( result ) {
 			presented = result;
 			const ids = result.controls.map( control => control.id );
-			assert.equal(
-				new Set( ids ).size,
-				ids.length,
-				"Duplicate UI controls: " + ids.filter( ( id, index ) => ids.indexOf( id ) !== index ).join( ", " )
-			);
+			if ( new Set( ids ).size !== ids.length ) {
+				assert.fail(
+					"Duplicate UI controls: " + ids.filter( ( id, index ) => ids.indexOf( id ) !== index ).join( ", " )
+				);
+			}
 		}
 		return result;
 	}

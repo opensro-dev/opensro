@@ -48,6 +48,14 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		defer unlock()
 		return rt.handlePetTraining(divisionID, character, payload)
 	}
+	// The Fellow loadout's tag is read only while the shard runs it (port-only,
+	// later-native v1.696); off, the payload reaches the retail decoder.
+	if rt.FellowLoadout && character != nil && len(payload) == fellowLoadoutCommandSize &&
+		payload[4] == fellowLoadoutTag {
+		unlock := rt.lockDivision(divisionID)
+		defer unlock()
+		return rt.handleFellowLoadout(divisionID, character, payload)
+	}
 	command, err := wire.DecodeCosCommand(payload)
 	if err != nil || character == nil {
 		return OpResult{}
@@ -62,9 +70,9 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		return rt.handleCosFollowCommand(divisionID, character, command.CosGid)
 	}
 	if command.Tag == wire.CosCommandAttackTag {
-		// The reference server serves the attack order for every owned COS: a mounted
-		// vehicle with the +0x210 capability carries its rider into battle
-		// (below), an attack pet fights on its own AI (petcombat.go).
+		// The reference server serves the attack order for every owned COS: a
+		// ridden vehicle fights if it owns an attack (below), an attack pet
+		// fights on its own AI (petcombat.go).
 		if pet, ref := rt.commandCOSSnapshot(divisionID, character, command.CosGid); pet != nil && ref.TidWord>>11 == attackPetBand {
 			return rt.orderPetAttack(divisionID, character, pet, command.CosGid, command.TargetGid, rt.Now().UnixMilli(), rt.handlerDoors())
 		}
@@ -80,6 +88,7 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		if !snapshot.CompanionByGID(command.CosGid).Mounted || snapshot.CompanionByGID(command.CosGid).CurrentHP == 0 || rt.MoveCOS == nil || rt.cosMovementBlocked(divisionID, snapshot) {
 			return OpResult{}
 		}
+		rt.endVehicleAttack(divisionID, character, command.CosGid)
 		rt.bindResidentRegion(simulation.WorldKey(divisionID, character.Name), rt.Now().UnixMilli())
 		if publish != nil && rt.MoveCOSPublished != nil {
 			rt.MoveCOSPublished(divisionID, character, command, publish)
@@ -95,6 +104,7 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		if command.Tag == wire.CosCommandSteerTag && rt.cosMovementBlocked(divisionID, snapshot) {
 			return OpResult{}
 		}
+		rt.endVehicleAttack(divisionID, character, command.CosGid)
 		handle := rt.SteerCOS
 		if command.Tag == wire.CosCommandStopTag {
 			handle = rt.StopCOS
@@ -105,17 +115,29 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		frames, broadcast := handle(divisionID, character, command.CosGid, command.Heading)
 		return OpResult{Frames: frames, Broadcast: broadcast}
 	case wire.CosCommandMountTag:
-		return rt.changeCosRide(divisionID, character, snapshot, true)
+		pet := snapshot.CompanionByGID(command.CosGid)
+		if !rt.rideAvailable(snapshot, pet, ref) {
+			return cosRideFailure(cosRideUnknownActor)
+		}
+		if ref.TidWord>>11 == attackPetBand {
+			now := rt.Now().UnixMilli()
+			if inBattleState(snapshot, now) || rt.playerMotionState(divisionID, snapshot, now) != simulation.MotionNone {
+				return cosRideFailure(cosRideInvalidState)
+			}
+		}
+		return rt.changeCosRide(divisionID, character, snapshot, pet, true)
 
 	case wire.CosCommandAttackTag:
 		// The reference server's owned-COS command case 1 validates the target and
 		// posts AI event 0x19 to the vehicle's own controller (+0x188 slot
-		// 0x1C): the order belongs to the COS, never to its rider. A ride or
-		// transport vehicle has no attack skill, so nothing strikes. The client
+		// 0x1C): the order belongs to the COS, never to its rider. The client
 		// sends this order for any vehicle with characterdata column 88 set
 		// (every ride horse carries 3000, client 692CB0); it is not a rider-attack
-		// licence. Riders dismount to fight.
-		return OpResult{DiagnosticRefusal: "mounted-attack-is-the-vehicle-order"}
+		// licence. A vehicle without an attack of its own strikes nothing.
+		if !vehicleFights(ref) {
+			return OpResult{DiagnosticRefusal: "mounted-attack-is-the-vehicle-order"}
+		}
+		return rt.orderVehicleAttack(divisionID, character, snapshot, command)
 	default:
 		log.Debugf("action: decoded unsupported COS tag 0x%02X", command.Tag)
 		return OpResult{}

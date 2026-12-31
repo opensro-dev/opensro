@@ -90,3 +90,32 @@ func TestGlobalRouteCrossesTheGorgeRim(t *testing.T) {
 		t.Fatalf("crossing spent %d probes over the homing budget %d", global.Probes(), monsterGlobalRouteProbeBudget)
 	}
 }
+
+/*
+================
+TestSettleMonsterGlobalRouteSettlesTheGorge
+
+The offline settle helper loops until the search settles. The slice is
+bounded in wall clock as well as in probes, so on a slower host a call
+spends a fraction of the slice and a long search needs several times as
+many calls: the retry bound follows the work, and the gorge through
+SettleMonsterGlobalRoute is the one-shot route, never a pending answer.
+================
+*/
+func TestSettleMonsterGlobalRouteSettlesTheGorge(t *testing.T) {
+	v := realAuthorityValidator(t)
+	if _, err := v.PreloadOutdoorNavigation(); err != nil {
+		t.Fatalf("preload outdoor navigation: %v", err)
+	}
+	from := gorgePose(t, v, 26245, 1560, 801)
+	goal := gorgePose(t, v, 26246, 120, 801)
+	settled := v.SettleMonsterGlobalRoute(from, goal)
+	if settled == nil || settled.Status() == monster.NavigationSearchPending {
+		t.Fatalf("SettleMonsterGlobalRoute answered %v, want a settled route", settled)
+	}
+	whole := findMonsterRouteWithBudget(from, goal, v.probeMonsterRouteStep, monsterGlobalRouteProbeBudget)
+	if settled.Status() != whole.Status() || settled.Probes() != whole.Probes() || settled.Len() != whole.Len() {
+		t.Fatalf("settled %v/%d probes/%d points, one-shot %v/%d/%d",
+			settled.Status(), settled.Probes(), settled.Len(), whole.Status(), whole.Probes(), whole.Len())
+	}
+}

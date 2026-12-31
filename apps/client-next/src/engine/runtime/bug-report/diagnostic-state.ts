@@ -3,13 +3,15 @@
 
 diagnostic-state.ts - state.json row shaping for bug reports
 
-Owns the compact rows a report carries for actors (#2997) and owned COS
-(#4222). Separated from bug-report.ts so the reporter's composition stays
-under the source-size limit: these shapes are one responsibility (what
-state.json names) and the reporter is another (when and how it files).
+Owns the compact rows a report carries for actors (#2997), owned COS
+(#4222) and how nearby entities move. Separated from bug-report.ts so the
+reporter's composition stays under the source-size limit: these shapes are
+one responsibility (what state.json names) and the reporter is another
+(when and how it files).
 
 ===========================================================================
 */
+import { planarDistanceSquared, type RegionXZ } from "@/engine/foundation/world/world-space";
 
 /*
 ================
@@ -24,6 +26,8 @@ export interface DiagnosticState {
 	// A thunk, not a list: state() runs on every HUD assembly (refusal) and
 	// each timeline sample, and only a composed report needs the sorted poses.
 	readonly actors: () => readonly DiagnosticActor[];
+	// A thunk too: diagnosticMovers' flat rows.
+	readonly movers: () => readonly number[];
 }
 
 /*
@@ -73,6 +77,74 @@ export interface DiagnosticActor {
 // reporter, and the bound keeps state.json small next to the replay.
 const MAX_DIAGNOSTIC_ACTORS = 512;
 
+// How many movement rows one report carries, nearest first, and the
+// numbers in each. The uploaded copy has a small budget.
+export const MAX_DIAGNOSTIC_MOVERS = 32;
+export const DIAGNOSTIC_MOVER_FIELDS = 17;
+// A column the entity has no value for.
+const MOVER_UNKNOWN = -1;
+
+/*
+================
+nearestFirst
+
+The entities by distance from the local pose, across region borders; as
+given without one.
+================
+*/
+function nearestFirst(
+	entities: readonly import("@/engine/contracts/world").EntityState[],
+	local: RegionXZ | null | undefined
+) {
+	const ordered = [ ...entities ];
+	if ( local ) {
+		ordered.sort( ( a, b ) => planarDistanceSquared( local, a ) - planarDistanceSquared( local, b ) );
+	}
+	return ordered;
+}
+
+/*
+================
+diagnosticMovers
+
+How the nearest entities with a speed move, as flat rows of
+DIAGNOSTIC_MOVER_FIELDS numbers: [gid, refObjId, mountedOn, movementMode,
+walkSpeed, runSpeed, moving, poseAtMs, regionId, x, y, z, toRegionId, toX,
+toZ, durationMs, startedAtMs]. Without them a report of another player
+drifting cannot be explained: the network journal holds no payload and the
+speed journal only the local player. Numbers alone, so the uploaded copy
+carries them without a name.
+================
+*/
+export function diagnosticMovers(
+	entities: readonly import("@/engine/contracts/world").EntityState[],
+	local: RegionXZ | null | undefined
+): number[] {
+	const movers = entities.filter( entity => entity.walkSpeed !== undefined || entity.runSpeed !== undefined );
+	return nearestFirst( movers, local ).slice( 0, MAX_DIAGNOSTIC_MOVERS ).flatMap( entity => {
+		const path = entity.movementPath;
+		return [
+			entity.gid,
+			entity.refObjId,
+			entity.mountedOn ?? 0,
+			entity.movementMode ?? MOVER_UNKNOWN,
+			entity.walkSpeed ?? MOVER_UNKNOWN,
+			entity.runSpeed ?? MOVER_UNKNOWN,
+			entity.moving ? 1 : 0,
+			entity.poseAtMs ?? MOVER_UNKNOWN,
+			entity.regionId,
+			+entity.x.toFixed( 1 ),
+			+entity.y.toFixed( 1 ),
+			+entity.z.toFixed( 1 ),
+			path?.to.regionId ?? MOVER_UNKNOWN,
+			+(path?.to.x ?? MOVER_UNKNOWN).toFixed( 1 ),
+			+(path?.to.z ?? MOVER_UNKNOWN).toFixed( 1 ),
+			path?.durationMs ?? MOVER_UNKNOWN,
+			path?.startedAtMs ?? MOVER_UNKNOWN
+		];
+	} );
+}
+
 /*
 ================
 diagnosticActors
@@ -85,15 +157,9 @@ partial sink of well under a unit survives the rounding.
 */
 export function diagnosticActors(
 	entities: readonly import("@/engine/contracts/world").EntityState[],
-	local: { readonly x: number; readonly z: number; } | null | undefined
+	local: RegionXZ | null | undefined
 ): DiagnosticActor[] {
-	const ordered = [ ...entities ];
-	if ( local ) {
-		ordered.sort( ( a, b ) =>
-			((a.x - local.x) ** 2 + (a.z - local.z) ** 2) - ((b.x - local.x) ** 2 + (b.z - local.z) ** 2)
-		);
-	}
-	return ordered.slice( 0, MAX_DIAGNOSTIC_ACTORS ).map( entity => ({
+	return nearestFirst( entities, local ).slice( 0, MAX_DIAGNOSTIC_ACTORS ).map( entity => ({
 		gid: entity.gid,
 		kind: entity.kind,
 		name: entity.name,

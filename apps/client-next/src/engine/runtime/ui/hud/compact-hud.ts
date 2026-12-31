@@ -33,6 +33,91 @@ const TOOL_HEIGHT = 40;
 const TOOL_COUNT = 11;
 const MARGIN = 4;
 const CLOSE_TOUCH_SIZE = 40;
+const CHAT_HEADER_SPACE = 100;
+const CHAT_STRIP_FRAME = 62;
+const CHAT_STRIP_ROW = 56;
+const CHAT_STRIP_INPUT = 20;
+const PARTY_CHAT_GAP = 4;
+// The party board's authored top (GDR_QUICKPARTYBOARD in ginterface), and
+// the height of one of its rows: the least the chat leaves it.
+const PARTY_BOARD_TOP = 137;
+const PARTY_ROOM = 56;
+// The target window's close button starts this far right of the screen's
+// centre, and the tool row ends this far left of the minimap (platform.ts).
+const TARGET_CLOSE_LEFT = 78;
+const TOOLS_MAP_GAP = 6;
+
+/*
+================
+partyChatRows
+
+Port-only: how many chat rows a desktop window shorter than the original's
+smallest shows beside a party. Below that height the board and the chat
+share the left side, and the chat's full size left the board a pixel or
+two. The chat gives up rows, down to one, until the board has room. The
+player's own chat size is not changed: it returns with the room.
+================
+*/
+function partyChatRows( barTop: number, requested: number ) {
+	const spare = barTop - PARTY_CHAT_GAP - CHAT_STRIP_FRAME - PARTY_BOARD_TOP - PARTY_ROOM;
+	return Math.min( requested, Math.max( 1, Math.floor( spare / CHAT_STRIP_ROW ) ) );
+}
+
+/*
+================
+chatReservation
+
+The chat frame, log and input sit between the party board and the scaled
+underbar. besideParty: a party board shares a short desktop window.
+chatRows is what the chat may show of the requested rows.
+================
+*/
+export function chatReservation(
+	compact: { top: number; overlay: string; chatCapacity: number; } | null,
+	barTop: number,
+	requested: number,
+	besideParty: boolean
+) {
+	const chatRows = compact ?
+		Math.min( requested, compact.chatCapacity ) :
+		besideParty ?
+		partyChatRows( barTop, requested ) :
+		requested;
+	const height = chatRows > 0 ? CHAT_STRIP_FRAME + chatRows * CHAT_STRIP_ROW : CHAT_STRIP_INPUT;
+	const chatStrip = compact && compact.overlay !== "chat" ? 0 : height;
+	return { chatRows, chatStrip, partyFloor: (compact?.top ?? barTop) - chatStrip - PARTY_CHAT_GAP };
+}
+
+/*
+================
+hudToolsPlace
+
+Where the page's own tool row (Features, FPS, Record, Report) stands: the
+touch layout's telemetry strip, or beside the minimap. Port-only: a desktop
+window narrower than the original's smallest has no room between the target
+window and the minimap, so there the row steps below the target window
+instead of covering its close button. In a window so narrow that the button
+is right of the row already, the row stays. targetBottom is 0 without a
+target.
+================
+*/
+export function hudToolsPlace(
+	compact: object | null,
+	width: number,
+	minimap: UiRect | undefined,
+	telemetryTop: number,
+	targetBottom: number
+): { hudCorner: UiRect | undefined; hudToolsTop: number | undefined; } {
+	if ( compact ) return { hudCorner: [ width, telemetryTop, 0, 0 ], hudToolsTop: undefined };
+	const below = !!minimap && width < DESKTOP_WIDTH && targetBottom > 0 &&
+		width / 2 + TARGET_CLOSE_LEFT < minimap[0] - TOOLS_MAP_GAP;
+	return { hudCorner: minimap, hudToolsTop: below ? targetBottom : undefined };
+}
+
+/** Both chat and transient notices need the exact same upper edge of the chat tabs. */
+function compactChatCapacity( top: number ) {
+	return Math.max( 1, Math.floor( (top - CHAT_HEADER_SPACE - CHAT_STRIP_FRAME) / CHAT_STRIP_ROW ) );
+}
 
 /*
 ================
@@ -73,7 +158,15 @@ export function compactHudLayout( width: number, height: number, touch: boolean 
 		toolWidth,
 		TOOL_HEIGHT
 	] );
-	return { slots, exp, tools, bottom, top, bounds: [ 0, 0, width, top ] as UiRect };
+	return {
+		slots,
+		exp,
+		tools,
+		bottom,
+		top,
+		chatCapacity: compactChatCapacity( top ),
+		bounds: [ 0, 0, width, top ] as UiRect
+	};
 }
 
 /*
@@ -130,7 +223,8 @@ export function createCompactHud() {
 ================
 compactWindowDrag
 
-Window positions remain desktop preferences. Gameplay carries and shortcut
+Only moving the window is suppressed. Panning its contents (map-pan) stays
+enabled, including between town markers. Gameplay carries and shortcut
 binding drags use the published hit rectangles and must remain enabled. The
 extended bar is no window position: its handle moves a saved quickslot
 preference, so it stays draggable on compact.
@@ -138,7 +232,7 @@ preference, so it stays draggable on compact.
 */
 export function compactWindowDrag( control: UiControl ): boolean {
 	if ( control.id === "ext-drag" ) return false;
-	return control.id.endsWith( "-drag" ) || control.id.startsWith( "window-drag:" ) || control.id === "map-pan";
+	return control.id.endsWith( "-drag" ) || control.id.startsWith( "window-drag:" );
 }
 
 /*

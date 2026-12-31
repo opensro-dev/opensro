@@ -56,6 +56,19 @@ test("movement predicts an admitted seam before receipt and reconciles to author
 	assert.equal( movement.state().pendingMoves, 0 );
 	movement.clear();
 });
+test("the player's own walk stays a walk after sitting down and standing up (858450)", async () => {
+	const { createMovement } = await load( "runtime/simulation/worker/session/world/gameplay/movement/movement.ts" );
+	const movement = createMovement( () => {} ), p = product();
+	p.objects = [];
+	const from = { ...pose, x: 10, y: 0 }, to = { ...pose, x: 110, y: 0 };
+	movement.seed( from );
+	movement.navigation( 257, p );
+	for ( const mode of [ 2, 4, 0 ] ) movement.mode( mode, 0 );
+	movement.request( to, 0 );
+	movement.step( 1000 );
+	assert.ok( Math.abs( movement.state().pose.x - 30 ) < 1 / 8192, "20 units a second, as the server walks it" );
+	movement.clear();
+});
 test("a receipt arriving between worker steps keeps the predicted walk's elapsed time", async () => {
 	const { createMovement } = await load( "runtime/simulation/worker/session/world/gameplay/movement/movement.ts" );
 	const movement = createMovement( () => {} ), p = product();

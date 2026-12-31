@@ -15,6 +15,11 @@ import type { Geometry } from "@/engine/contracts/geometry";
 import { identity } from "./world-math";
 import { pickGeometry, type PickRay } from "./picking";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+
+// CIODecal's size: the selection ring's width in world units.
+export const SELECTION_DECAL_SIZE = 12;
+// The terrain tile a decal is cut from, in world units.
+const DECAL_TILE = 20;
 /*
 ================
 selectionTextures
@@ -85,7 +90,7 @@ function tile( cells: TerrainCells, x: number, z: number ) {
 export type TerrainPickCache = Map<number, TerrainPickEntry>;
 type TerrainPick = { bounds: Float64Array; geometry: Geometry; };
 type TerrainPickEntry = {
-	heights: Float64Array;
+	heights: Float64Array | readonly number[];
 	waterType: number;
 	waveType: number;
 	waterHeight: number;
@@ -115,7 +120,11 @@ function sameCellSource( entry: TerrainPickEntry, cell: TerrainRange ): boolean 
 	if ( kept.length !== heights.length ) return false;
 	if ( entry.waterType !== (cell.water?.type ?? -1) || entry.waveType !== (cell.water?.waveType ?? -1) ) return false;
 	if ( !Object.is( entry.waterHeight, cell.water?.height ?? NaN ) ) return false;
+	if ( kept === heights ) return true;
 	for ( let i = 0; i < heights.length; i++ ) if ( !Object.is( kept[i], heights[i] ) ) return false;
+	// Immutable scene copies can change identity on a republish.
+	// Compare once, then trust that same frozen grid until replacement.
+	if ( Object.isFrozen( heights ) ) entry.heights = heights;
 	return true;
 }
 
@@ -146,7 +155,7 @@ function cellPick( cells: TerrainCells, cell: TerrainRange, cache: TerrainPickCa
 	if ( entry && sameCellSource( entry, cell ) ) return entry.pick;
 	const pick = buildCellPick( cells, cell );
 	cache.set( key, {
-		heights: Float64Array.from( cell.heights ),
+		heights: Object.isFrozen( cell.heights ) ? cell.heights : Float64Array.from( cell.heights ),
 		waterType: cell.water?.type ?? -1,
 		waveType: cell.water?.waveType ?? -1,
 		waterHeight: cell.water?.height ?? NaN,
@@ -261,11 +270,14 @@ selectionDecalGeometry
 
 CIODecal has yaw zero and size twelve. This is the corresponding stored
 LookAtLH * OrthoLH projection, preserving the native float32 cancellation.
+Port-only, custom: size widens the same ring (an Enraged unique's ground
+ring); the native size draws it byte for byte as before.
 ================
 */
 export function selectionDecalGeometry(
 	cells: TerrainCells,
-	point: readonly [number, number, number]
+	point: readonly [number, number, number],
+	size = SELECTION_DECAL_SIZE
 ): Geometry | null {
 	const f = Math.fround,
 		[x, y, z] = point.map( f ),
@@ -274,7 +286,9 @@ export function selectionDecalGeometry(
 	const positions: number[] = [],
 		uvs: number[] = [],
 		indices: number[] = [],
-		k = f( 2 / 12 ),
+		k = f( 2 / size ),
+		half = size / 2,
+		reach = Math.max( 1, Math.ceil( half / DECAL_TILE ) ),
 		u0 = f( -z! * k ),
 		v0 = f( -x! * k );
 	const append = ( corners: readonly number[][], flat = false ) => {
@@ -286,19 +300,23 @@ export function selectionDecalGeometry(
 		}
 		indices.push( n, n + 1, n + 2, n, n + 2, n + 3 );
 	};
-	const tx = Math.floor( x! / 20 ), tz = Math.floor( z! / 20 );
-	for ( let iz = tz - 1; iz <= tz + 1; iz++ ) {
-		for ( let ix = tx - 1; ix <= tx + 1; ix++ ) {
+	const tx = Math.floor( x! / DECAL_TILE ), tz = Math.floor( z! / DECAL_TILE );
+	for ( let iz = tz - reach; iz <= tz + reach; iz++ ) {
+		for ( let ix = tx - reach; ix <= tx + reach; ix++ ) {
 			const corners = tile( cells, ix, iz );
 			if ( corners ) append( corners );
 		}
 	}
 	if ( center.water?.type === 1 && center.water.waveType !== 0 ) {
 		const h = f( y! + f( .1 ) );
-		append( [ [ f( x! - 6 ), h, f( z! - 6 ) ], [ f( x! - 6 ), h, f( z! + 6 ) ], [ f( x! + 6 ), h, f( z! + 6 ) ], [
-			f( x! + 6 ),
+		append( [ [ f( x! - half ), h, f( z! - half ) ], [ f( x! - half ), h, f( z! + half ) ], [
+			f( x! + half ),
 			h,
-			f( z! - 6 )
+			f( z! + half )
+		], [
+			f( x! + half ),
+			h,
+			f( z! - half )
 		] ], true );
 	}
 	if ( !indices.length ) return null;

@@ -9,8 +9,6 @@ register.go - the party lane: rosters, invitations, member vitals
 package party
 
 import (
-	"strings"
-
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -101,19 +99,24 @@ Owns party membership and its session-scoped collaborators.
 ================
 */
 type Runtime struct {
-	deps         Dependencies
-	presence     Presence
-	registry     *Registry
-	consentArms  []ConsentArm
-	memberVitals MemberVitals
-	memberGuild  MemberGuild
-	livePose     LivePose
-	updates      memberUpdateState
+	V1696Social     bool
+	WithdrawListing func(division, name string)
+	deps            Dependencies
+	presence        Presence
+	registry        *Registry
+	consentArms     []ConsentArm
+	memberVitals    MemberVitals
+	memberGuild     MemberGuild
+	livePose        LivePose
+	updates         memberUpdateState
 	// PartyChanged reports a committed membership change (a join
 	// committed, a member departed) for each affected character: the
 	// instance lane's party-status event (wiring installs it; nil in
 	// detached tests).
 	PartyChanged func(divisionID, name string)
+	// HoldHireOnLogout identifies a departing player's paid companions
+	// that should follow the player out of the roster until reconnect.
+	HoldHireOnLogout func(division, player, actor string) bool
 	// CanPartyWithRuntimeActor reports whether a player is allowed to invite or
 	// auto-party with a runtime-only (AI caravan) character.
 	CanPartyWithRuntimeActor func(divisionID, playerName, actorName string) bool
@@ -264,6 +267,9 @@ func (r *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(OpInvitationProposal, r.handleInvitationConsent)
 	hub.Handle(OpPartyLeaveRequest, r.handleLeave)
 	hub.Handle(OpPartyBanishRequest, r.handleBanish)
+	if r.V1696Social {
+		hub.Handle(OpPartyAppointRequest, r.handleAppoint)
+	}
 }
 
 // sessionIdentity resolves the bound character or reports the silent
@@ -285,79 +291,6 @@ func (r *Runtime) sessionIdentity(s *transport.Session, opcode uint16) (*enterwo
 		return nil, "", false
 	}
 	return character, divisionID, true
-}
-
-/*
-==================
-findCharacterByGid
-
-findCharacterByGid resolves an invite target's world gid back onto the
-division character record: the 0x70D5/0x751A char-refs are the SAME
-100000+ID band enterworld.ObjectIDForCharacter latches at enter-world
-(there is no second id space to translate through).
-==================
-*/
-func findCharacterByGid(deps Dependencies, divisionID string, gid uint32) *enterworld.Character {
-	for _, candidate := range deps.CharactersForDivision(divisionID) {
-		if candidate != nil && enterworld.ObjectIDForCharacter(candidate) == gid {
-			return characterSnapshot(deps, divisionID, candidate)
-		}
-	}
-	if gid > domain.PlayerGIDBase {
-		if lookup, ok := deps.(domain.CharacterLookup); ok {
-			if candidate := lookup.CharacterByID(divisionID, int64(gid-domain.PlayerGIDBase)); candidate != nil && enterworld.ObjectIDForCharacter(candidate) == gid {
-				return characterSnapshot(deps, divisionID, candidate)
-			}
-		}
-	}
-	return nil
-}
-
-/*
-==================
-findCharacterByName
-
-findCharacterByName resolves a division character record by name,
-case-insensitively (registry member names come from the store, but
-the fold stays defensive like the community lane's).
-==================
-*/
-func findCharacterByName(deps Dependencies, divisionID, name string) *enterworld.Character {
-	for _, candidate := range deps.CharactersForDivision(divisionID) {
-		if candidate != nil && strings.EqualFold(candidate.Name, name) {
-			return characterSnapshot(deps, divisionID, candidate)
-		}
-	}
-	if lookup, ok := deps.(domain.CharacterLookup); ok {
-		if candidate := lookup.CharacterByName(divisionID, name); candidate != nil {
-			return characterSnapshot(deps, divisionID, candidate)
-		}
-	}
-	return nil
-}
-
-/*
-==================
-characterSnapshot
-
-characterSnapshot copies mutable character state while the authority read
-door is held. Party state is session-scoped, but its roster projections and
-eligibility decisions still must not retain live store records.
-==================
-*/
-func characterSnapshot(
-	deps Dependencies,
-	divisionID string,
-	character *enterworld.Character,
-) *enterworld.Character {
-	if deps == nil || character == nil {
-		return nil
-	}
-	var snapshot *enterworld.Character
-	deps.Read(divisionID, func() {
-		snapshot = character.Snapshot()
-	})
-	return snapshot
 }
 
 /*
@@ -427,7 +360,7 @@ whose record vanished mid-flight degrades to the bare id+name row.
 func (r *Runtime) rosterRows(divisionID string, snapshot Snapshot) []MemberRow {
 	rows := make([]MemberRow, 0, len(snapshot.Members))
 	for _, member := range snapshot.Members {
-		character := findCharacterByName(r.deps, divisionID, member.Name)
+		character := findMemberByName(r.deps, divisionID, member.Name)
 		if character == nil {
 			rows = append(rows, MemberRow{MemberID: member.MemberID, Name: member.Name, Level: 1})
 			continue
@@ -922,6 +855,12 @@ func (r *Runtime) dropMember(divisionID, name string, reason uint8, leaverSessio
 	if refusal != "" {
 		return false
 	}
+	if reason == PartyLeaveReasonLogout && r.HoldHireOnLogout != nil {
+		defer r.detachLogoutHires(divisionID, outcome)
+	}
+	if outcome.WasLeader && r.WithdrawListing != nil {
+		r.WithdrawListing(divisionID, name)
+	}
 	if outcome.WasLeader && outcome.Dissolved {
 		broken := EncodePartyBroken3E58()
 		if leaverSession != nil {
@@ -965,33 +904,5 @@ func (r *Runtime) notePartyChanged(divisionID string, outcome LeaveOutcome) {
 	r.PartyChanged(divisionID, outcome.Leaver.Name)
 	for _, member := range outcome.Others {
 		r.PartyChanged(divisionID, member.Name)
-	}
-}
-
-/*
-==================
-notifyDeparture
-
-notifyDeparture pushes one member's removal to every remaining
-pre-departure member: the type-3 frame first (the row removal +
-reason toast), then the type-1 BROKEN when the departure dissolved
-the remainder, or the type-9 LEADER DELEGATE naming the successor
-when the leader left.
-==================
-*/
-func (r *Runtime) notifyDeparture(divisionID string, outcome LeaveOutcome, leaveFrame []byte) {
-	broken := EncodePartyBroken3E58()
-	delegate := EncodePartyDelegate3E58(outcome.Successor.MemberID)
-	for _, member := range outcome.Others {
-		peer, online := r.sessionByName(divisionID, member.Name)
-		if !online {
-			continue
-		}
-		_ = peer.Send(OpPartyUpdate, leaveFrame)
-		if outcome.Dissolved {
-			_ = peer.Send(OpPartyUpdate, broken)
-		} else if outcome.WasLeader {
-			_ = peer.Send(OpPartyUpdate, delegate)
-		}
 	}
 }

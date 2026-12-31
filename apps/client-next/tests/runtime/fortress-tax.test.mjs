@@ -11,10 +11,13 @@ boxes (665BA0, 664CE0), through the production HUD and the 0xB1E1 notices.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const services = await import( "../../src/engine/foundation/gameplay/fortress-services.ts" );
+const taxNotice = await import( "../../src/engine/foundation/gameplay/fortress-tax-notice.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 const { fortressTaxAmount } = await import( "../../src/engine/runtime/ui/hud/fortress-tax-hud.ts" );
@@ -22,6 +25,10 @@ const { fortressWarFormat } = await import( "../../src/engine/foundation/ui/fort
 const TEXT_FILE = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" );
 const TEXT = TEXT_FILE.entries ?? TEXT_FILE;
 
+const SCHEDULE = new URL( "../../../server/internal/game/siege/data/schedule.cfg", import.meta.url );
+// schedule.cfg counts weekdays from Sunday.
+const WEEKDAYS = [ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" ];
+const TAX_DAYS = createPortCopy()( "UIIT_PORT_FORTRESS_TAX_PERIOD" );
 const MANAGER = 23;
 // Jangan's forge group with a row in each staff vector, and Bandit's
 // smith-only group (#5433: the v1.188 Bandit list has no trainer items).
@@ -182,7 +189,7 @@ test("the cave row queries, the answer fills the window and its buttons send the
 	shown = answer( { action: 0x1e, result: 1, created: true } );
 	assert.ok( f.hasText( "The cave is open." ) );
 	assert.ok( f.hasText( "Players inside: 0" ) );
-	assert.ok( f.hasText( "Entry charges your guild 600,000 gold and 3,000 guild points." ) );
+	assert.ok( f.hasText( "Entry costs you 600,000 gold and your guild 3,000 GP." ) );
 	// Entering sends the door and the entry answer closes the window.
 	f.ui.event( { kind: "activate", id: "fortress-dungeon-enter" } );
 	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-enter", gid: MANAGER, fortress: 1 } );
@@ -283,7 +290,7 @@ test("rate and levy answers report through the native messages", () => {
 			...state,
 			...fortress.fortressPacket( state, { opcode: 0xb1e1, payload: Uint8Array.from( bytes ) } )
 		};
-		const result = fortress.fortressTaxNotice( state, tracked );
+		const result = taxNotice.fortressTaxNotice( state, tracked );
 		tracked = result.fortress;
 		return result.notice && noticeText( copy, result.notice );
 	};
@@ -293,6 +300,64 @@ test("rate and levy answers report through the native messages", () => {
 	assert.equal( tracked, 1 );
 	assert.equal( fold( [ 1, 1, 0xfb, 0xff ] ), "Tax rate of [Jangan] has been changed to [-5]%." );
 	assert.equal( fold( [ 2, 1, 0x10, 0x27, 0, 0, 0, 0, 0, 0 ] ), "[10000] gold was levied as the tax." );
+});
+
+test("the window names the tax period before anyone asks", t => {
+	const { f, step } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-tax" } );
+	step();
+	assert.ok( f.hasText( "Period of tax levying" ) );
+	assert.ok( f.hasText( TAX_DAYS ) );
+});
+
+/*
+================
+taxWeekdays
+
+The weekdays of a schedule.cfg text's own tax job, or undefined when that
+block does not run every week. Another job's days never count.
+================
+*/
+function taxWeekdays( schedule ) {
+	const job = /Schedule AllowSiegeTaxJob\s*\{([^]*?)\n\}/.exec( schedule )?.[1] ?? "";
+	const days = /Weekly\s+1,\s*\{([^}]*)\}/.exec( job )?.[1];
+	return days?.split( "," ).map( day => day.trim() ).filter( Boolean ).map( day => WEEKDAYS[Number( day )] );
+}
+
+test("the named tax day is the server schedule's", () => {
+	const schedule = readFileSync( SCHEDULE, "utf8" );
+	assert.deepEqual( taxWeekdays( schedule ), [ "Wednesday" ] );
+	assert.ok( TAX_DAYS.startsWith( "Wednesday" ) );
+	// The jobs after it run on Wednesdays too and must not answer for it.
+	const start = schedule.indexOf( "Schedule AllowSiegeTaxJob" );
+	const changed = line => schedule.slice( 0, start ) + schedule.slice( start ).replace( /\tWeekly.*/, line );
+	for ( const line of [ "", "\tWeekly\t\t2, {3, }", "\tDaily\t\t1,1" ] ) {
+		assert.notEqual( changed( line ), schedule );
+		assert.equal( taxWeekdays( changed( line ) ), undefined );
+	}
+	assert.deepEqual( taxWeekdays( changed( "\tWeekly\t\t1, {6, }" ) ), [ "Saturday" ] );
+});
+
+test("a refusal on the wrong day names the tax day", () => {
+	const portCopy = createPortCopy();
+	const said = bytes => {
+		const { service } = fortress.fortressPacket(
+			taxState( "Holders" ),
+			{ opcode: 0xb1e1, payload: Uint8Array.from( bytes ) }
+		) ?? {};
+		const notice = taxNotice.fortressTaxRefusal( service );
+		return notice && noticeText( portCopy, notice );
+	};
+	const day = "Fortress taxes can only be changed or collected on Wednesdays (server time).";
+	assert.equal( said( [ 1, 2, 8 ] ), day );
+	assert.equal( said( [ 2, 2, 8 ] ), day );
+	// Another refusal, another service's code 8 and a done answer keep their
+	// own lines.
+	assert.equal( said( [ 2, 2, 6 ] ), null );
+	assert.equal( said( [ 3, 2, 8 ] ), null );
+	assert.equal( said( [ 2, 1, 0x10, 0x27, 0, 0, 0, 0, 0, 0 ] ), null );
+	assert.equal( taxNotice.fortressTaxRefusal( undefined ), null );
 });
 
 test("the tax requests are 0x71E1 actions 0, 1 and 2", () => {
@@ -388,6 +453,37 @@ test("the staff hire rows quote the filled fee, as 5D7AD0 prints it", t => {
 		assert.ok( row.label.endsWith( " " + fee ), row.label );
 		assert.ok( !row.label.includes( "%d" ), row.label );
 	}
+});
+
+test("the blessing row lists the fortress's priced buffs and one click sends one", t => {
+	const { f, sent, step } = managerFixture( t, "Holders" );
+	// A build without the blessing skills shows no row (the first manager test).
+	f.state.gameplay.skillCatalog = [ [ 11, "PHYSICAL_DMG_UP" ], [ 12, "HIT" ] ].map( ( [id, code] ) => ({
+		id,
+		name: `SKILL_FORT_BUFF_${code}_01`,
+		nameSymbol: `SN_SKILL_FORT_BUFF_${code}_01`
+	}) );
+	assert.deepEqual( rows( step() ).map( row => row[0] ), [
+		"npc-fortress-tax",
+		"npc-fortress-staff",
+		"npc-fortress-schedule",
+		"npc-fortress-blessing",
+		"npc-fortress-dungeon"
+	] );
+	f.ui.event( { kind: "activate", id: "npc-fortress-blessing" } );
+	const listed = step().controls.filter( c => c.id.startsWith( "npc-fortress-bless:" ) );
+	assert.deepEqual( listed.map( c => c.id ), [ "npc-fortress-bless:1", "npc-fortress-bless:3" ] );
+	assert.ok( listed[0].label.endsWith( " Buff (700000 Gold, 1800 GP req'd)" ), listed[0].label );
+	const before = sent.length;
+	f.ui.event( { kind: "activate", id: "npc-fortress-bless:3" } );
+	f.ui.event( { kind: "activate", id: "npc-fortress-bless:3" } );
+	assert.deepEqual( sent.slice( before ), [ {
+		kind: "fortress-blessing",
+		gid: MANAGER,
+		fortress: 1,
+		blessing: 3
+	} ] );
+	assert.ok( step().controls.some( c => c.id === "npc-fortress-tax" ), "back at the manager's rows" );
 });
 
 test("the war schedule's applicant list is CIFScrollManager 554 with its scroll bar (651450, 6F3620)", t => {

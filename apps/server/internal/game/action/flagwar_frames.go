@@ -61,7 +61,7 @@ func (m *flagWarMatch) allFrames(opcode uint16, payload []byte) []simulation.Div
 	out := make([]simulation.DivisionFrames, 0, len(m.order))
 	for _, id := range m.order {
 		p := m.participants[id]
-		if p == nil || !p.entered {
+		if p == nil || p.bot != nil || !p.entered {
 			continue
 		}
 		out = append(out, flagWarParticipantFrames(p, opcode, payload))
@@ -80,10 +80,25 @@ func (m *flagWarMatch) teamFrames(team int, opcode uint16, payload []byte) []sim
 	out := make([]simulation.DivisionFrames, 0, len(m.order))
 	for _, id := range m.order {
 		p := m.participants[id]
-		if p == nil || !p.entered || p.team != team {
+		if p == nil || p.bot != nil || !p.entered || p.team != team {
 			continue
 		}
 		out = append(out, flagWarParticipantFrames(p, opcode, payload))
 	}
 	return out
+}
+
+/*
+================
+flagWarPushBatches
+
+A death runs outside the match tick and must deliver its frames now.
+================
+*/
+func (rt *Runtime) flagWarPushBatches(match *flagWarMatch, batches []simulation.DivisionFrames) {
+	for _, batch := range batches {
+		if p := match.participants[batch.OnlyCharacterID]; p != nil {
+			rt.flagWarPush(match.division, p.registrant.Name, batch.Frames...)
+		}
+	}
 }

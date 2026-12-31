@@ -72,7 +72,7 @@ func TestPetCounterGroupedOwner(t *testing.T) {
 			}
 			hit.attacker = gids[4]
 			pet := c.MissionInventory[0].Summon
-			petRef, _ := rt.cosReference(pet)
+			petRef, _ := rt.cosReference(pet, nil)
 			step := petCombatStep{key: petOwnerKey{division: testDivision}, snapshot: c, pet: pet, ref: petRef, state: state, nowMs: clock.NowMs()}
 			if _, ok := rt.resolvePetCombatTarget(step, hit.attacker); !ok {
 				t.Fatal("cannot resolve grouped attacker")

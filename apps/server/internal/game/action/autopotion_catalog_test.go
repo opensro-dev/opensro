@@ -27,6 +27,11 @@ func TestAutoPotionEntireShippedCatalog(t *testing.T) {
 		{1, 6}: 2, {1, 8}: 3, {1, 9}: 1, {1, 10}: 3,
 		{2, 1}: 5, {2, 6}: 4, {2, 7}: 2,
 	}
+	// The Blue Berserk layer (SRO_CAP110_QUESTS) adds the 100% gauge
+	// potion to the recovery family an optional tree carries.
+	if _, ok := items.ItemRefByCodename("ITEM_ETC_SECOND_HWAN"); ok {
+		want[[2]int64{1, 8}] = 4
+	}
 	counts := make(map[[2]int64]int)
 	for _, candidate := range items.ItemCommandReferences() {
 		ref, found := items.ItemRefByID(candidate.RefObjID)

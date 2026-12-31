@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/sookarena"
@@ -53,6 +54,9 @@ func (rt *Runtime) EntryEventFrames(division string, c *enterworld.Character) []
 	packets = append(packets, rt.macroEntryFrames(c)...)
 	packets = append(packets, rt.reverseUserPointEntryFrames(c)...)
 	for _, frame := range rt.collectionBookEntryFrames(c) {
+		packets = append(packets, enterworld.NewPacket(frame.Opcode, frame.Payload))
+	}
+	for _, frame := range rt.craftEntryFrames(c) {
 		packets = append(packets, enterworld.NewPacket(frame.Opcode, frame.Payload))
 	}
 	// Port-only, not native (SRO_JOB_WAR, jobwar.go): the pending event
@@ -175,7 +179,8 @@ func (rt *Runtime) rollSookChest(run *sookArenaRun, c *enterworld.Character, sta
 	band := ranges[stage-1]
 	count := band[0] + rt.arenaDraw(band[1]-band[0]+1)
 	room := int(min(tunables.Current().Int(tunables.SookChestCapacity), arenaChestLimit))
-	items := []inventory.Item{}
+	items := rt.sookMagicPopCards(stage, room)
+	count += len(items)
 	for attempt := 0; len(items) < min(count, room) && attempt < count*16; attempt++ {
 		item, ok := rt.arenaReward(run, c, stage, attempt)
 		if ok {
@@ -248,6 +253,7 @@ func (rt *Runtime) claimSookChest(c *enterworld.Character) ([]wire.Frame, string
 		if c.SookChest == nil || c.SookChest.ID != id || !c.SookChest.Pending {
 			return false
 		}
+		rt.issueGachaCards(c, c.MissionInventory, rows, "sook-arena")
 		c.MissionInventory, c.SookChest = rows, nil
 		return true
 	}) {
@@ -304,6 +310,7 @@ func (rt *Runtime) takeSookChestItem(c *enterworld.Character, source, destinatio
 			setGold(c, goldOf(c)+rewardGold)
 			chest.GoldPaid = true
 		}
+		rt.issueGachaCards(c, c.MissionInventory, rows, "sook-arena")
 		c.MissionInventory = rows
 		chest.Items = slices.Delete(chest.Items, index, index+1)
 		if len(chest.Items) == 0 {
@@ -549,4 +556,23 @@ func shiftSookBlock(block *abnormal.Block, delta int64) *abnormal.Block {
 		}
 	}
 	return &copy
+}
+
+// Reserve one slot per bound ticket before rolling the regular bundle.
+// Only a successful bag transfer issues a card, never a checkpoint preview.
+func (rt *Runtime) sookMagicPopCards(stage, room int) []inventory.Item {
+	if !rt.GachaEarnSources || rt.deps.ItemReferences() == nil {
+		return nil
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(gacha.CardCodename)
+	if !ok || ref == nil {
+		return nil
+	}
+	// One inclusive roll from the stage number to twice that number.
+	count := min(room, stage+rt.arenaDraw(stage+1))
+	cards := make([]inventory.Item, count)
+	for i := range cards {
+		cards[i] = inventory.Item{Slot: uint8(i), RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: 1, CharacterBound: true}
+	}
+	return cards
 }

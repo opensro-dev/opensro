@@ -13,6 +13,7 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 from vsro.import_vsro_renewal_mall import (
+	CHROME_PICTURES,
 	layout_strings,
 	parse_sections,
 	picture_names,
@@ -75,6 +76,11 @@ class RenewalMallImportTest(unittest.TestCase):
 		self.assertTrue(published["frame"])
 		self.assertEqual(published["texture"], "/assets/images/Media_extracted/later/interface/frame/mall_ava_wnd_")
 		self.assertEqual(published["rect"], [15, 42, 124, 542])
+
+	# --- The category heading is drawn by the HUD outside the layout controls. ---
+	def test_goods_heading_has_a_published_plate(self):
+		paths = {public_path(name) for ref in CHROME_PICTURES for name in picture_names(ref)}
+		self.assertIn("/assets/images/Media_extracted/later/interface/mall/mall_subj_03.texture", paths)
 
 	def test_picture_names(self):
 		self.assertEqual(len(picture_names("interface\\\\frame\\\\mall_wnd_")), 8)

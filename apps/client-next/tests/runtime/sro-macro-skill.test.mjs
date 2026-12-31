@@ -42,6 +42,7 @@ const WARLOCK_DOTS = {
 };
 const WARLOCK_FAMILIES = [ "burn", "poison", "bleeding", "disease" ];
 const SECOND_MONSTER_GID = 3;
+const OTHER_PLAYER_GID = 4;
 const DOT_DURATION_MS = 12000;
 // TID4 3 sword-class; bare hand counts as TID4 1, so a skill that wants 3
 // refuses until this bag weapon is equipped.
@@ -1019,6 +1020,252 @@ test("WizardCleric retries staff restoration after the server's temporary cast l
 	g.dispose();
 });
 
+test("Warrior cancels single-target basic attacks before swapping to the buff weapon", () => {
+	const tsword = 10980, rod = 11053, recovery = 10236, slash = 8801, basic = 12;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ recovery, slash ],
+		buffs: [ { slot: 0, skill: recovery } ],
+		attacks: [ { slot: 0, skill: slash } ],
+		refs: [
+			skillRef( basic, { basicAttack: true, actionMs: 1000 } ),
+			skillRef( recovery, { actionMs: 100, cooldownMs: 60000, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( slash, { targetRequired: true, actionMs: 500, admit: { weaponKinds: [ 8, 255 ] } } )
+		],
+		items: [ { refObjId: tsword, typeFlags: 0x32c | 8 << 11 }, { refObjId: rod, typeFlags: 0x32c | 15 << 11 } ],
+		equipped: [ { slot: 6, refObjId: tsword, body: weaponBody( tsword ) }, {
+			slot: 13,
+			refObjId: rod,
+			body: weaponBody( rod )
+		} ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ tsword, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	const moves = () =>
+		sent.filter( x => x.opcode === ITEM_MOVE_OPCODE ).map( x => Array.from( x.payload ).slice( 1, 3 ) );
+	// Server holds a repeating basic attack on a single target (e.g. a Unique).
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 0 );
+	g.receive( castOpen( basic, 91 ), 0 );
+	g.step( 100, local );
+	assert.equal( actionCancels( sent ).length, 1, "cancel the repeating basic attack before swapping" );
+	assert.equal( moves().length, 0, "do not send the buff weapon move while the attack session is open" );
+	assert.deepEqual( pressedSkills( sent ), [], "do not queue attack skills ahead of the pending buff swap" );
+	g.step( 200, local );
+	assert.equal( actionCancels( sent ).length, 1, "do not spam cancel while awaiting server release" );
+	// Server clears the basic attack intent, then the final swing closes.
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 210 );
+	g.step( 220, local );
+	assert.equal( moves().length, 0, "still wait for the final swing cast to close" );
+	g.receive( castClose( 91 ), 250 );
+	g.step( 260, local );
+	assert.deepEqual( moves(), [ [ 13, 6 ] ], "equip buff weapon as soon as the session and swing clear" );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 270 );
+	g.step( 280, local );
+	assert.deepEqual( pressedSkills( sent ), [ recovery ], "cast the buff on the confirmed buff weapon" );
+	g.step( 800, local );
+	assert.deepEqual( moves(), [ [ 13, 6 ], [ 13, 6 ] ], "restore the attack weapon after buffing" );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 810 );
+	g.step( 820, local );
+	assert.deepEqual( pressedSkills( sent ), [ recovery, slash ], "resume attacking after restoring the weapon" );
+	g.dispose();
+});
+
+test("Warrior cancels resumed basic attack after a committed skill rejects the first cancel", () => {
+	const tsword = 10980, rod = 11053, recovery = 10236, slash = 8801;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ recovery, slash ],
+		buffs: [ { slot: 0, skill: recovery } ],
+		attacks: [ { slot: 0, skill: slash } ],
+		refs: [
+			skillRef( recovery, { actionMs: 100, cooldownMs: 60000, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( slash, { targetRequired: true, actionMs: 500, admit: { weaponKinds: [ 8, 255 ] } } )
+		],
+		items: [ { refObjId: tsword, typeFlags: 0x32c | 8 << 11 }, { refObjId: rod, typeFlags: 0x32c | 15 << 11 } ],
+		equipped: [ { slot: 6, refObjId: tsword, body: weaponBody( tsword ) }, {
+			slot: 13,
+			refObjId: rod,
+			body: weaponBody( rod )
+		} ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ tsword, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	const moves = () => sent.filter( x => x.opcode === ITEM_MOVE_OPCODE );
+	// Committed skill is executing; server refuses cancel with NoticeActionState(1, 4).
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 0 );
+	g.receive( castOpen( slash, 92 ), 0 );
+	g.step( 100, local );
+	assert.equal( actionCancels( sent ).length, 1 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 3, 1, 4 ) }, 110 );
+	g.step( 200, local );
+	assert.equal( actionCancels( sent ).length, 1, "wait while the committed skill finishes" );
+	// Skill finishes and hands off to ResumeBasic via ReleaseActionState(1).
+	g.receive( castClose( 92 ), 500 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 1 ) }, 500 );
+	g.step( 510, local );
+	assert.equal( actionCancels( sent ).length, 2, "cancel the resumed basic attack once handed off" );
+	assert.equal( moves().length, 0 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 520 );
+	g.step( 530, local );
+	assert.equal( moves().length, 1, "swap once the resumed basic attack releases" );
+	g.dispose();
+});
+
+test("buff weapon swap recovers after exhausting temporary 0x34 cast-lock retries", () => {
+	const tsword = 10980, rod = 11053, recovery = 10236, slash = 8801;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ recovery, slash ],
+		buffs: [ { slot: 0, skill: recovery } ],
+		attacks: [ { slot: 0, skill: slash } ],
+		refs: [
+			skillRef( recovery, { actionMs: 100, cooldownMs: 60000, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( slash, { targetRequired: true, actionMs: 500, admit: { weaponKinds: [ 8, 255 ] } } )
+		],
+		items: [ { refObjId: tsword, typeFlags: 0x32c | 8 << 11 }, { refObjId: rod, typeFlags: 0x32c | 15 << 11 } ],
+		equipped: [ { slot: 6, refObjId: tsword, body: weaponBody( tsword ) }, {
+			slot: 13,
+			refObjId: rod,
+			body: weaponBody( rod )
+		} ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ tsword, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	const moves = () => sent.filter( x => x.opcode === ITEM_MOVE_OPCODE );
+	// Four consecutive 0x34 cast-lock refusals exhaust the immediate retry budget.
+	for ( let attempt = 0; attempt < 4; attempt++ ) {
+		const at = attempt * 2000;
+		g.step( at, local );
+		g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 0x34 ) }, at + 1 );
+	}
+	assert.equal( moves().length, 4 );
+	// Parked while locked: attacks still run instead of starving behind the lock.
+	g.step( 8000, local );
+	assert.equal( moves().length, 4, "stay parked until a server cast/session ends" );
+	assert.deepEqual( pressedSkills( sent ), [ slash ], "attack still runs while swap is parked" );
+	// Another player's cast closing nearby says nothing about this player's hands.
+	g.receive( castOpen( slash, 98, OTHER_PLAYER_GID ), 8050 );
+	g.receive( castClose( 98 ), 8400 );
+	g.step( 20000, local );
+	assert.equal( moves().length, 4, "another player's cast does not renew the retries" );
+	// Server opens and closes that cast and releases the session: the buff swap must recover.
+	g.receive( castOpen( slash, 99 ), 20050 );
+	g.receive( castClose( 99 ), 20400 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 20400 );
+	g.step( 20500, local );
+	assert.equal( moves().length, 5, "buff weapon swap recovers after cast close and session release" );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 20510 );
+	g.step( 20520, local );
+	assert.equal( pressedSkills( sent ).at( -1 ), recovery, "buff casts once the swap lands" );
+	g.dispose();
+});
+
+test("attack weapon restoration cancels an active action session instead of stalling", () => {
+	const tsword = 10980, rod = 11053, recovery = 10236, slash = 8801;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ recovery, slash ],
+		buffs: [ { slot: 0, skill: recovery } ],
+		attacks: [ { slot: 0, skill: slash } ],
+		refs: [
+			skillRef( recovery, { actionMs: 100, cooldownMs: 60000, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( slash, { targetRequired: true, actionMs: 500, admit: { weaponKinds: [ 8, 255 ] } } )
+		],
+		items: [ { refObjId: tsword, typeFlags: 0x32c | 8 << 11 }, { refObjId: rod, typeFlags: 0x32c | 15 << 11 } ],
+		equipped: [ { slot: 6, refObjId: rod, body: weaponBody( rod ) }, {
+			slot: 13,
+			refObjId: tsword,
+			body: weaponBody( tsword )
+		} ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ tsword, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	g.receive( { opcode: 0xb419, payload: Uint8Array.from( [ LOCAL_GID, recovery, 95 ].flatMap( u32le ) ) }, 0 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 0 );
+	const moves = () => sent.filter( x => x.opcode === ITEM_MOVE_OPCODE );
+	g.step( 100, local );
+	assert.equal( actionCancels( sent ).length, 1, "cancel active session before restoring attack weapon" );
+	assert.equal( moves().length, 0 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 110 );
+	g.step( 120, local );
+	assert.equal( moves().length, 1, "restore attack weapon once session releases" );
+	g.dispose();
+});
+
+/*
+================
+warriorWorld
+
+A two-handed sword attacks, a rod in the bag holds the due buff.
+================
+*/
+function warriorWorld() {
+	const tsword = 10980, rod = 11053, recovery = 10236, slash = 8801;
+	const world = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ recovery, slash ],
+		buffs: [ { slot: 0, skill: recovery } ],
+		attacks: [ { slot: 0, skill: slash } ],
+		refs: [
+			skillRef( recovery, { actionMs: 100, cooldownMs: 60000, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( slash, { targetRequired: true, actionMs: 500, admit: { weaponKinds: [ 8, 255 ] } } )
+		],
+		items: [ { refObjId: tsword, typeFlags: 0x32c | 8 << 11 }, { refObjId: rod, typeFlags: 0x32c | 15 << 11 } ],
+		equipped: [ { slot: 6, refObjId: tsword, body: weaponBody( tsword ) }, {
+			slot: 13,
+			refObjId: rod,
+			body: weaponBody( rod )
+		} ]
+	} );
+	world.g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ tsword, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	return { ...world, slash, moves: () => world.sent.filter( x => x.opcode === ITEM_MOVE_OPCODE ).length };
+}
+
+test("a due buff swap waits for a pickup asked for by hand", () => {
+	const { sent, g, local, monster, moves } = warriorWorld();
+	const item = { ...monster, gid: 7, kind: /** @type {const} */ ("ground-item"), name: "gold" };
+	assert.ok( g.command( { kind: "pickup", gid: item.gid }, 0, item, local ) );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 10 );
+	g.step( 100, local );
+	assert.deepEqual( [ actionCancels( sent ).length, moves() ], [ 0, 0 ], "the pickup is not cancelled" );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 200 );
+	g.step( 220, local );
+	assert.deepEqual( [ actionCancels( sent ).length, moves() ], [ 0, 1 ], "the swap follows its end" );
+	g.dispose();
+});
+
+test("a due buff swap waits for a pressed skill that has not started", () => {
+	const { sent, g, local, monster, slash, moves } = warriorWorld();
+	// The row names no targets, so the client predicts no run-up for it.
+	assert.ok( g.command( { kind: "skill", skillId: slash, gid: monster.gid }, 0, { ...monster, x: 200 }, local ) );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 10 );
+	g.step( 100, local );
+	assert.deepEqual( [ actionCancels( sent ).length, moves() ], [ 0, 0 ], "the run-up is not cancelled" );
+	// The skill lands and hands over to the basic attack, which may be stopped.
+	g.receive( castOpen( slash, 93 ), 200 );
+	g.receive( castClose( 93 ), 700 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 1 ) }, 700 );
+	g.step( 720, local );
+	assert.equal( actionCancels( sent ).length, 1, "the basic attack that follows is stopped" );
+	g.dispose();
+});
+
+test("a refused swap leaves a command queued behind the front one alone", () => {
+	const { sent, g, local, moves } = warriorWorld();
+	g.step( 0, local );
+	assert.equal( moves(), 1 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 10 );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 0x34 ) }, 20 );
+	assert.equal( actionCancels( sent ).length, 0, "a cancel would drop the queued command" );
+	g.dispose();
+});
+
 test("Fire Shield can borrow the attack shield while the buff bow is worn", () => {
 	const blade = 150, bow = 151, shield = 152, fire = 153;
 	const { sent, g, local } = macroWorld( {
@@ -1106,13 +1353,14 @@ The server's 0xB245 cast-open frame: accepted, skill, caster, token, target.
 /**
  * @param {number} skill
  * @param {number} token
+ * @param {number} [caster]
  */
-function castOpen( skill, token ) {
+function castOpen( skill, token, caster = LOCAL_GID ) {
 	const payload = new Uint8Array( 19 );
 	const v = new DataView( payload.buffer );
 	payload[0] = 1;
 	v.setUint32( 2, skill, true );
-	v.setUint32( 6, LOCAL_GID, true );
+	v.setUint32( 6, caster, true );
 	v.setUint32( 10, token, true );
 	v.setUint32( 14, MONSTER_GID, true );
 	return { opcode: 0xb245, payload };
@@ -1136,11 +1384,26 @@ pressedSkills
 /** @param {{ opcode: number, payload: Uint8Array }[]} sent */
 function pressedSkills( sent ) {
 	return sent
-		.filter( frame => frame.opcode === SKILL_PRESS_OPCODE )
+		.filter( frame =>
+			frame.opcode === SKILL_PRESS_OPCODE && frame.payload.byteLength >= 6 &&
+			frame.payload[0] === 1 && frame.payload[1] === 4
+		)
 		.map( frame =>
 			new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength )
 				.getUint32( 2, true )
 		);
+}
+
+/*
+================
+actionCancels
+================
+*/
+/** @param {{ opcode: number, payload: Uint8Array }[]} sent */
+function actionCancels( sent ) {
+	return sent.filter( frame =>
+		frame.opcode === SKILL_PRESS_OPCODE && frame.payload.byteLength === 1 && frame.payload[0] === 2
+	);
 }
 
 test("the attack step presses through a resumed normal swing (open basic cast)", () => {
@@ -1175,9 +1438,10 @@ runs) and a real cooldown, a monster already selected.
 const FIRST = 21;
 const SECOND = 22;
 const THIRD = 23;
-function orderedWorld( attack = [ FIRST, SECOND, THIRD ] ) {
+/** @param {number[]} [attack] @param {object} [admit] */
+function orderedWorld( attack = [ FIRST, SECOND, THIRD ], admit = REPLACE_ADMIT ) {
 	const rows = [ FIRST, SECOND, THIRD ].map( id =>
-		skillRef( id, { targetRequired: true, actionMs: 1000, cooldownMs: 8000, admit: REPLACE_ADMIT } )
+		skillRef( id, { targetRequired: true, actionMs: 1000, cooldownMs: 8000, admit } )
 	);
 	const world = macroWorld( {
 		row: true,
@@ -1199,6 +1463,63 @@ test("a skipped entry costs no time: the next usable entry is pressed in the sam
 	const { sent, g, local } = orderedWorld( [ UNLEARNED, FIRST, SECOND ] );
 	g.step( 0, local );
 	assert.deepEqual( pressedSkills( sent ), [ FIRST ], "the unusable first entry is passed over at once" );
+	g.dispose();
+});
+
+test("skipping several attack slots does not repeat the buff pass between them", () => {
+	const attack = [ 101, 102, 103, 104, ATTACK ].map( ( skill, slot ) => ({ skill, slot }) );
+	const buff = [ 201, 202, 203, 204 ].map( ( skill, slot ) => ({ skill, slot }) );
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		attacks: attack,
+		buffs: buff
+	} );
+	g.step( 100, local );
+	assert.deepEqual( pressedSkills( sent ), [ ATTACK ] );
+	g.dispose();
+});
+
+test("an accepted queued strike without a replacement descriptor holds the back slot", () => {
+	const { sent, g, local } = orderedWorld( undefined, { weaponKinds: [ 255, 255 ] } );
+	g.step( 100, local );
+	g.receive( castOpen( FIRST, 9 ), 110 );
+	g.step( 1100, local );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1110 );
+	g.step( 2100, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST, SECOND ], "THIRD cannot replace server-queued SECOND" );
+	g.receive( castClose( 9 ), 2200 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 1 ) }, 2200 );
+	g.receive( castOpen( SECOND, 10 ), 2200 );
+	g.step( 2201, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST, SECOND, THIRD ] );
+	g.dispose();
+});
+
+test("a refused queued attack advances to the next entry without waiting for an action time", () => {
+	const { sent, g, local } = orderedWorld();
+	g.step( 100, local );
+	// The front skill is open; the next press waits in GameWorld's back slot.
+	g.receive( castOpen( FIRST, 9 ), 110 );
+	g.step( 1100, local );
+	// queueObjectAction refuses a queued press it cannot admit and answers
+	// {2, code}; the running action stays and the slot is free again.
+	g.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 4 ) }, 1110 );
+	g.step( 1111, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST, SECOND, THIRD ] );
+	g.dispose();
+});
+
+test("a lone attack the server keeps refusing is pressed at the loop's pace, not the answers'", () => {
+	const { sent, g, local } = orderedWorld( [ FIRST ] );
+	// The server answers every press within 40 ms: refused, for two seconds.
+	for ( let now = 100; now < 2100; now += 40 ) {
+		g.step( now, local );
+		g.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 4 ) }, now + 20 );
+	}
+	const presses = pressedSkills( sent ).length;
+	assert.ok( presses >= 3 && presses <= 6, `${presses} presses in two seconds` );
 	g.dispose();
 });
 
@@ -1401,6 +1722,160 @@ test("macroBuffAlreadyOn matches exact id, skill group, and replace group", () =
 		true,
 		"timer still running counts as on"
 	);
+});
+
+test("macroBuffAlreadyOn treats shared overlap states as already on (Healing Cycle / Healing Orbit)", () => {
+	const healCycle = {
+		id: 10173,
+		group: 649,
+		replace: { category: 3, group: 649, states: 36, ovl2: 0, cbuf: false }
+	};
+	const healOrbit = {
+		id: 10189,
+		group: 650,
+		replace: { category: 3, group: 650, states: 36, ovl2: 0, cbuf: false }
+	};
+	const manaCycle = {
+		id: 25015,
+		group: 851,
+		replace: { category: 3, group: 851, states: 37, ovl2: 0, cbuf: false }
+	};
+	const ovl2Sibling = {
+		id: 25034,
+		group: 852,
+		replace: { category: 3, group: 852, states: 0, ovl2: 37 << 8, cbuf: false }
+	};
+	const ignoredState = {
+		id: 30001,
+		group: 901,
+		replace: { category: 3, group: 901, states: 0x1d | (0x23 << 8), ovl2: 0, cbuf: false }
+	};
+	const otherIgnored = {
+		id: 30002,
+		group: 902,
+		replace: { category: 3, group: 902, states: 0x1d | (0x23 << 8), ovl2: 0, cbuf: false }
+	};
+	const cbufSkill = {
+		id: 30003,
+		group: 903,
+		replace: { category: 3, group: 903, states: 36, ovl2: 0, cbuf: true }
+	};
+	const catalog = [ healCycle, healOrbit, manaCycle, ovl2Sibling, ignoredState, otherIgnored, cbufSkill ];
+
+	assert.equal( loop.macroBuffAlreadyOn( healOrbit, [ { skill: healCycle.id } ], catalog ), true );
+	assert.equal( loop.macroBuffAlreadyOn( healCycle, [ { skill: healOrbit.id } ], catalog ), true );
+	assert.equal( loop.macroBuffAlreadyOn( manaCycle, [ { skill: healCycle.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( ovl2Sibling, [ { skill: manaCycle.id } ], catalog ), true );
+	assert.equal( loop.macroBuffAlreadyOn( otherIgnored, [ { skill: ignoredState.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( healOrbit, [ { skill: cbufSkill.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( cbufSkill, [ { skill: healCycle.id } ], catalog ), false );
+	assert.equal(
+		loop.macroBuffAlreadyOn(
+			healOrbit,
+			[ { skill: healCycle.id, remainingMs: 16000, receivedAtMs: 0 } ],
+			catalog,
+			16000
+		),
+		false,
+		"exhausted UI timer allows casting the sibling"
+	);
+});
+
+test("macroBuffAlreadyOn leaves an undecided sibling on a shared state to the server", () => {
+	// Two scans of one dttp kind share state 47, and the server lets the caster renew one with the other.
+	const row = ( id, group, undecided ) => ({
+		id,
+		group,
+		replace: { category: 3, group, states: 47, ovl2: 0, cbuf: false, undecided }
+	});
+	const scan = row( 1, 847, true ), betterScan = row( 2, 972, true ), decided = row( 3, 973, false );
+	const catalog = [ scan, betterScan, decided ];
+	assert.equal( loop.macroBuffAlreadyOn( betterScan, [ { skill: scan.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( decided, [ { skill: scan.id } ], catalog ), false );
+	assert.equal( loop.macroBuffAlreadyOn( betterScan, [ { skill: betterScan.id } ], catalog ), true );
+});
+
+test("SRO Macro does not trigger Healing Cycle and Healing Orbit back-to-back", () => {
+	const hrd = 10236;
+	const cycle = 10173;
+	const orbit = 10189;
+	const makeRefs = () => [
+		skillRef( hrd, {
+			actionMs: 100,
+			group: 655,
+			admit: {
+				weaponKinds: [ 255, 255 ],
+				replace: { category: 3, group: 655, rank: 1, states: 0x5900003c, ovl2: 0, cbuf: false, undecided: true }
+			}
+		} ),
+		skillRef( cycle, {
+			actionMs: 100,
+			group: 649,
+			targetRequired: true,
+			targetSelf: true,
+			targets: 1 | 16 | 32,
+			effectDurationMs: 16000,
+			admit: {
+				weaponKinds: [ 255, 255 ],
+				replace: { category: 3, group: 649, rank: 1, states: 36, ovl2: 0, cbuf: false, undecided: false }
+			}
+		} ),
+		skillRef( orbit, {
+			actionMs: 100,
+			group: 650,
+			effectDurationMs: 16000,
+			admit: {
+				weaponKinds: [ 255, 255 ],
+				replace: { category: 3, group: 650, rank: 1, states: 36, ovl2: 0, cbuf: false, undecided: false }
+			}
+		} )
+	];
+
+	for ( const [first, second] of [ [ cycle, orbit ], [ orbit, cycle ] ] ) {
+		const { sent, g, local } = macroWorld( {
+			row: true,
+			skillOn: 1,
+			selectMonster: true,
+			known: [ hrd, cycle, orbit, ATTACK ],
+			buffs: [ { slot: 0, skill: hrd }, { slot: 1, skill: first }, { slot: 2, skill: second } ],
+			refs: makeRefs()
+		} );
+		// Holy Recovery Division is already active (undecided: true).
+		g.receive(
+			{ opcode: 0xb419, payload: Uint8Array.from( [ ...u32le( LOCAL_GID ), ...u32le( hrd ), ...u32le( 501 ) ] ) },
+			0
+		);
+		sent.length = 0;
+
+		g.step( 100, local );
+		assert.deepEqual( pressedSkills( sent ), [ first ], "casts the first heal-over-time buff" );
+		g.receive(
+			{
+				opcode: 0xb419,
+				payload: Uint8Array.from( [ ...u32le( LOCAL_GID ), ...u32le( first ), ...u32le( 502 ) ] )
+			},
+			150
+		);
+		sent.length = 0;
+
+		for ( let t = 700; t <= 4000; t += 100 ) g.step( t, local );
+		const skillsAfter = pressedSkills( sent );
+		assert.equal( skillsAfter.includes( second ), false, "must not cast sibling heal-over-time buff" );
+		assert.equal( skillsAfter.includes( first ), false, "must not recast active heal-over-time buff" );
+		assert.ok( skillsAfter.includes( ATTACK ), "proceeds directly to attack" );
+
+		// Close the attack cast and retire the active heal-over-time instance.
+		g.receive( castOpen( ATTACK, 503 ), 4050 );
+		g.receive( castClose( 503 ), 4090 );
+		g.receive( { opcode: 0xb6a0, payload: Uint8Array.from( [ 1, ...u32le( 502 ) ] ) }, 4100 );
+		sent.length = 0;
+		for ( let t = 4200; t <= 6000; t += 100 ) g.step( t, local );
+		assert.ok(
+			pressedSkills( sent ).includes( first ),
+			`recasts ${first} once retired (got ${JSON.stringify( pressedSkills( sent ) )})`
+		);
+		g.dispose();
+	}
 });
 
 test("an already-applied buff is not re-pressed after a monster is selected", () => {
@@ -1666,6 +2141,64 @@ test("an already worn attack weapon satisfies its binding even with a bag duplic
 	const bag = { ...worn, slot: 14 };
 	assert.deepEqual( loop.macroSkillLoadout( settings, "attack", [ worn, bag ] ), [] );
 	assert.equal( loop.macroSkillLoadout( settings, "attack", [ bag, { ...bag, slot: 15 } ] ), null );
+});
+
+test("the worker keeps the staff equipped instead of looping a rod-only self buff", () => {
+	const main = 150, rod = 151, buff = 153;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		known: [ buff ],
+		buffs: [ { slot: 0, skill: buff } ],
+		refs: [
+			skillRef( buff, { admit: { weaponKinds: [ 255, 255 ], reqi: { all: false, pairs: [ [ 6, 15 ] ] } } } )
+		],
+		items: [ { refObjId: main, typeFlags: 0x5b2c }, { refObjId: rod, typeFlags: 0x7b2c } ],
+		equipped: [
+			{ slot: 6, refObjId: main, body: weaponBody( main ) },
+			{ slot: 15, refObjId: rod, body: weaponBody( rod ) }
+		]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ main, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	for ( const ms of [ 0, 1000, 3000, 10000 ] ) g.step( ms, local );
+	assert.deepEqual( sent.filter( x => [ ITEM_MOVE_OPCODE, SKILL_PRESS_OPCODE ].includes( x.opcode ) ), [] );
+	g.dispose();
+});
+
+test("Body and Soul Deity cannot loop on restoring an incompatible attack weapon", () => {
+	const base = codec.defaultMacroSettings();
+	const settings = codec.withMacroGearRef( base, "attack", "weapon", WEAPON_REF );
+	const rod = { slot: 14, refObjId: 42066, typeFlags: 0x7b2c, durability: 75, quantity: 1 };
+	const weapon = { slot: 6, refObjId: WEAPON_REF, typeFlags: WEAPON_TYPE, durability: 75, quantity: 1 };
+	const reqi = { all: false, pairs: /** @type {[number, number][]} */ ([ [ 6, 15 ] ]) };
+	const bag = [ rod, weapon ];
+	assert.equal( loop.macroBuffLostOnRestore( settings, bag, reqi ), true );
+	assert.equal(
+		loop.macroBuffLostOnRestore( settings, [ { ...rod, slot: 6 }, { ...weapon, slot: 14 } ], reqi ),
+		true
+	);
+	assert.equal( loop.macroBuffLostOnRestore( base, bag, reqi ), false );
+	assert.equal( loop.macroBuffLostOnRestore( settings, bag, undefined ), false );
+	assert.equal( loop.macroBuffLostOnRestore( settings, bag, { all: false, pairs: [ [ 4, 2 ] ] } ), false );
+	assert.equal(
+		loop.macroBuffLostOnRestore( codec.withMacroGearRef( base, "attack", "weapon", rod.refObjId ), bag, reqi ),
+		false
+	);
+});
+
+test("Auto-Buff displays and swaps the same usable D9 and D10 Cleric Rod among duplicates", () => {
+	for ( const ref of [ 11053, 42066 ] ) {
+		const settings = codec.withMacroGearRef( codec.defaultMacroSettings(), "buff", "weapon", ref );
+		const rod = { slot: 101, refObjId: ref, typeFlags: 0x7b2c, durability: 75, plus: 5 };
+		const other = { ...rod, slot: 33, plus: 1 };
+		const bag = [ other, { ...rod, slot: 29, plus: 7, durability: 0 }, rod ];
+		assert.equal( loop.macroGearItem( settings, "buff", "weapon", bag ), rod );
+		assert.equal( loop.macroBuffSwapCandidates( settings, bag )[0][0].source, 101 );
+		assert.equal(
+			loop.macroGearItem( settings, "buff", "weapon", [ ...bag.reverse(), { ...other, slot: 6 } ] )?.slot,
+			6
+		);
+	}
 });
 
 test("a legacy shared weapon slot migrates to the Attack page only", () => {
@@ -1940,6 +2473,8 @@ test("a refused swap does not hold back the swap a rebound Weapon bind names (#4
 	g.step( 0, local );
 	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 0x34 ) }, 1 );
 	g.step( 2000, local );
+	g.receive( castOpen( ATTACK, 91 ), 2001 );
+	g.receive( castClose( 91 ), 2002 );
 	// The player rebinds the Weapon bind to the second sword in slot 15.
 	g.receive(
 		macroReplay( {
@@ -1948,7 +2483,7 @@ test("a refused swap does not hold back the swap a rebound Weapon bind names (#4
 			buff: [ { slot: 0, skill: BUFF } ],
 			attack: [ { slot: 0, skill: ATTACK } ]
 		} ),
-		2001
+		2003
 	);
 	sent.length = 0;
 	for ( let t = 2100; t <= 6000; t += 100 ) g.step( t, local );

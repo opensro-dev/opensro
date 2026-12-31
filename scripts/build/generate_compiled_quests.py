@@ -593,13 +593,18 @@ def rewards(code, text, sql):
 	# A direct skill-point payment is a spec scalar of its own: the
 	# Forgotten World RS quests pay it from this same reward row, and the
 	# popup text never advertises it (its parse carries no such key).
-	# Ability points and the Blue Berserk level have no spec carrier and
-	# still refuse.
+	# Temple area points and their APType string are the same kind of
+	# scalar (the 30 Egypt temple reward rows); the Blue Berserk level
+	# still has no spec carrier and refuses.
 	if row and row["skillPoints"]:
 		spec["RewardSkillPoints"] = row["skillPoints"]
-	for column in ("ap", "hwan"):
-		if row and row[column]:
-			raise Unsupported("reward " + column)
+	if row and row["ap"]:
+		if not row.get("apType"):
+			raise Unsupported("reward ap without APType")
+		spec["RewardAP"] = row["ap"]
+		spec["RewardAPType"] = row["apType"]
+	if row and row["hwan"]:
+		raise Unsupported("reward hwan")
 	# Slots follow the same precedence: the popup's count, else the row's.
 	slots = (advertised or {}).get("inventorySlots") or (row["inventorySlots"] if row else 0)
 	if slots:

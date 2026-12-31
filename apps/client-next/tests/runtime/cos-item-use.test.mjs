@@ -22,6 +22,30 @@ const {
 	"../../src/engine/foundation/gameplay/cos-item-use.ts"
 );
 
+const { decodeFellowLoadout, fellowLoadoutCommand, isFellowBagItem } = await import(
+	"../../src/engine/foundation/gameplay/fellow-loadout.ts"
+);
+
+test("Fellow loadout retains both tattoo slots and six readied slots", () => {
+	const snapshot = {
+		gid: 42,
+		ref: 50,
+		role: 3,
+		unlocked: 3,
+		storedSp: 400,
+		disabledSkills: 4,
+		gear: [ null, null, null, null, null, null, { id: 100, name: "Tattoo" }, { id: 101, name: "Tattoo" } ],
+		skills: [ null, null, { id: 102, name: "Readied Skill" }, null, null, null ]
+	};
+	const enc = new TextEncoder();
+	assert.deepEqual( decodeFellowLoadout( enc.encode( JSON.stringify( snapshot ) ) ), snapshot );
+	assert.throws( () => decodeFellowLoadout( enc.encode( JSON.stringify( { ...snapshot, unlocked: 7 } ) ) ) );
+	assert.deepEqual( fellowLoadoutCommand( 42, 3, 2, 24 ), Uint8Array.of( 42, 0, 0, 0, 0xf1, 3, 2, 24 ) );
+	assert.equal( isFellowBagItem( 0x3fac, 6, false ), true );
+	assert.equal( isFellowBagItem( 0x3fac, 7, false ), true );
+	assert.equal( isFellowBagItem( 0xffec, 2, true ), true );
+});
+
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
@@ -84,6 +108,22 @@ test("revival identifies the dead summoner slot and never appends a live GID", (
 			summonedCharacterTypeFlags: 0x19c6
 		} ),
 		Uint8Array.of( 22 )
+	);
+});
+
+test("Fellow evolution waits for a slot and one of the potion's three choices", () => {
+	const bagItem = { refObjId: 1, quantity: 1, plus: 0, durability: 0, variance: "0", magic: [] };
+	const potion = { ...bagItem, slot: 24, typeFlags: flags( 15, 30 ) };
+	const pet = { ...bagItem, slot: 25, typeFlags: 0x08cc };
+	assert.equal( armsItemTargetCursor( potion.typeFlags ), true );
+	assert.deepEqual( companionItemTargetCommand( potion, pet ), { kind: "item-use", slot: 24, summonerSlot: 25 } );
+	assert.throws( () => cosItemUseTail( potion.typeFlags, [], { records: [], summonerSlot: 25 } ), /destination/ );
+	assert.throws( () =>
+		cosItemUseTail( potion.typeFlags, [], { records: [], summonerSlot: 25, fellowEvolutionChoice: 3 } )
+	);
+	assert.deepEqual(
+		cosItemUseTail( potion.typeFlags, [], { records: [], summonerSlot: 25, fellowEvolutionChoice: 0 } ),
+		Uint8Array.of( 25, 0 )
 	);
 });
 
@@ -270,6 +310,25 @@ test("pet skill use sends bare for either pet band", t => {
 
 /*
 ================
+seedOwner
+================
+*/
+function seedOwner( gameplay ) {
+	gameplay.seed( {
+		gid: 1,
+		refObjId: 1,
+		kind: "local-player",
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		name: "Owner"
+	} );
+}
+
+/*
+================
 companionUseFixture
 
 Real item bodies resolve retained character references independently of the
@@ -296,17 +355,7 @@ function companionUseFixture( t, input ) {
 			{ refObjId: 2, slot: 14, body: target }
 		]
 	} );
-	gameplay.seed( {
-		gid: 1,
-		refObjId: 1,
-		kind: "local-player",
-		regionId: 257,
-		x: 0,
-		y: 0,
-		z: 0,
-		heading: 0,
-		name: "Owner"
-	} );
+	seedOwner( gameplay );
 	gameplay.take();
 	return { gameplay, sent };
 }
@@ -356,6 +405,27 @@ for ( const family of [ "grass", "clock" ] ) {
 		}
 	}
 }
+
+test("the Clock still renews a pet after a teleport's re-entry", t => {
+	// The server leaves refObjSnapshot out of an answer whose constants
+	// this worker already holds (#4421); its rows must outlive the entry.
+	const source = flags( 13, 12 );
+	const { gameplay, sent } = companionUseFixture( t, { source, character: 0x21c6, state: 4, item: 0x10cc } );
+	gameplay.bootstrap( {
+		refObjSnapshot: null,
+		refItemSnapshot: [ { refObjId: 1, typeFlags: source }, { refObjId: 2, typeFlags: 0x10cc } ],
+		equipItems: [
+			{ refObjId: 1, slot: 13, body: [ 1, 0, 0, 0, 1, 0 ] },
+			{ refObjId: 2, slot: 14, body: [ 2, 0, 0, 0, 4, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] }
+		]
+	} );
+	seedOwner( gameplay );
+	gameplay.command( { kind: "item-use", slot: 13, summonerSlot: 14 }, 1, undefined );
+	assert.deepEqual( sent, [ {
+		opcode: 0x75bd,
+		payload: Uint8Array.of( 13, source & 255, source >>> 8, 14 )
+	} ] );
+});
 
 test("Grass requires explicit targeting and missing Clock references refuse without sending", t => {
 	const { gameplay, sent } = companionUseFixture( t, {

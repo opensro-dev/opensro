@@ -18,6 +18,7 @@ import { defined } from "../helpers/defined.mjs";
 
 const stall = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const hud = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+const { stallNetworkOrder } = await import( "../../src/engine/foundation/ui/stall-network.ts" );
 const { decodeStallNetworkCategories } = await import(
 	"../../src/engine/foundation/ui/stall-network-categories.ts"
 );
@@ -282,7 +283,8 @@ test("the network lists rows and hands the bought one over", () => {
 	state = defined( stall.stallFrame( search.state, frame( 0xb6f9, [ 1, 1, 2, ...row ] ), ctx ) ).state;
 	assert.equal( state.network.pages, 2 );
 	assert.equal( state.network.rows[0]?.price, 900n );
-	const buy = stall.stallRequest( state, { kind: "stall-network-buy", row: 0 } );
+	const goods = stall.listingKey( state.network.rows[0] );
+	const buy = stall.stallRequest( state, { kind: "stall-network-buy", row: 0, goods } );
 	assert.deepEqual( [ ...buy.frames[0].payload ], [
 		...u32( OWNER ),
 		0,
@@ -291,12 +293,84 @@ test("the network lists rows and hands the bought one over", () => {
 		0,
 		...u64( 77 )
 	] );
+	// A newer search put another listing in the row the player agreed to.
+	const newer = [ ...row.slice( 0, -8 ), ...u64( 78 ) ];
+	const moved = defined( stall.stallFrame( state, frame( 0xb6f9, [ 1, 1, 2, ...newer ] ), ctx ) ).state;
+	assert.deepEqual( stall.stallRequest( moved, { kind: "stall-network-buy", row: 0, goods } ), {
+		frames: [],
+		state: moved
+	} );
 	const bought = defined( stall.stallFrame( buy.state, frame( 0xb2ca, [ 1 ] ), ctx ) );
 	assert.equal( bought.receive?.[0]?.quantity, 4 );
 	assert.equal( bought.state.network.rows.length, 0 );
+	// A search answered before the purchase replaces the rows; the answer
+	// still hands over the listing that was bought, wherever it stands now.
+	/** @type {[string, number, number[][], bigint[]][]} */
+	const results = [
+		[ "another listing in its row", 1, [ newer ], [ 78n ] ],
+		[ "no listing left", 0, [], [] ],
+		[ "the listing one row down", 2, [ newer, row ], [ 78n ] ]
+	];
+	for ( const [why, count, rows, left] of results ) {
+		const searched = defined(
+			stall.stallFrame( buy.state, frame( 0xb6f9, [ 1, count, 2, ...rows.flat() ] ), ctx )
+		).state;
+		const late = defined( stall.stallFrame( searched, frame( 0xb2ca, [ 1 ] ), ctx ) );
+		assert.deepEqual( late.receive?.map( item => item.quantity ), [ 4 ], why );
+		assert.deepEqual( late.state.network.rows.map( listing => listing.serial ), left, why );
+		assert.equal( late.state.network.buying, null, why );
+		const refused = defined( stall.stallFrame( searched, frame( 0xb2ca, [ 2, 1 ] ), ctx ) );
+		assert.equal( refused.receive, undefined, why );
+		assert.equal( refused.state.network.buying, null, why );
+		assert.equal( refused.state.network.rows.length, count, why );
+	}
 	// 0x49 outside a town closes the window.
 	const town = defined( stall.stallFrame( state, frame( 0xb6f9, [ 2, 0x49 ] ), ctx ) );
 	assert.equal( town.state.network.open, false );
+});
+
+test("a purchase is only answered while the same goods are for sale", () => {
+	/** @type {any} */
+	const item = { slot: 13, refObjId: 1, quantity: 5, plus: 3, durability: 40, variance: "7", magic: [ "1", "2" ] };
+	const offer = { slot: 3, bagSlot: 13, quantity: 5, price: 900, item };
+	const row = { slot: 3, owner: 2, serial: 11n, quantity: 5, price: 900n, item };
+	/** @type {any} */
+	const shown = { ...stall.emptyStall(), phase: "visitor", owner: 2, open: true, offers: [ offer ] };
+	shown.network = { ...shown.network, open: true, rows: [ row ] };
+	const network = ( /** @type {any} */ more ) => ({ ...shown, network: { ...shown.network, ...more } });
+	const offers = hud.stallPurchase( shown, 3 ), listing = hud.stallNetworkPurchase( shown, 0 );
+	assert.ok( offers && listing );
+	const kept = structuredClone( shown );
+	assert.deepEqual( hud.stallPromptCommand( offers, kept, true, "" ), { kind: "stall-buy", slot: 3 } );
+	assert.deepEqual( hud.stallPromptCommand( listing, kept, true, "" ), {
+		kind: "stall-network-buy",
+		row: 0,
+		goods: stall.listingKey( shown.network.rows[0] )
+	} );
+	/** @type {[string, any, any][]} */
+	const moved = [
+		[ "another buyer took it", offers, { ...shown, offers: [] } ],
+		[ "the price changed", offers, { ...shown, offers: [ { ...offer, price: 901 } ] } ],
+		[ "the count changed", offers, { ...shown, offers: [ { ...offer, quantity: 4 } ] } ],
+		[ "a weaker copy took its place", offers, {
+			...shown,
+			offers: [ { ...offer, item: { ...item, plus: 0 } } ]
+		} ],
+		[ "its options changed", offers, { ...shown, offers: [ { ...offer, item: { ...item, magic: [ "1" ] } } ] } ],
+		[ "another stall is visited", offers, { ...shown, owner: 9 } ],
+		[ "the stall closed", offers, { ...shown, open: false } ],
+		[ "the row is gone", listing, network( { rows: [] } ) ],
+		[ "another listing took the row", listing, network( { rows: [ { ...row, serial: 12n } ] } ) ],
+		[ "the row's price changed", listing, network( { rows: [ { ...row, price: 901n } ] } ) ],
+		[ "the row's owner changed", listing, network( { rows: [ { ...row, owner: 9 } ] } ) ],
+		[ "the network closed", listing, network( { open: false } ) ]
+	];
+	for ( const [why, prompt, now] of moved ) {
+		assert.equal( hud.stallPromptLive( prompt, now ), false, why );
+		assert.equal( hud.stallPromptCommand( prompt, now, true, "" ), null, why );
+	}
+	assert.equal( hud.stallPurchase( shown, 4 ), null );
+	assert.equal( hud.stallNetworkPurchase( shown, -1 ), null );
 });
 
 test("the prompts answer with the native commands", () => {
@@ -361,13 +435,13 @@ test("results sort by a column and reverse on a second press", () => {
 	});
 	const rows = /** @type {any} */ ([ row( "b", 30 ), row( "a", 10 ), row( "c", 20 ) ]);
 	const box = hud.createStallHud();
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 0, 1, 2 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 0, 1, 2 ] );
 	box.sortBy( "price" );
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 1, 2, 0 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 1, 2, 0 ] );
 	box.sortBy( "price" );
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 0, 2, 1 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 0, 2, 1 ] );
 	box.sortBy( "name" );
-	assert.deepEqual( hud.stallNetworkOrder( rows, box.network(), [] ), [ 1, 0, 2 ] );
+	assert.deepEqual( stallNetworkOrder( rows, box.network(), [] ), [ 1, 0, 2 ] );
 	assert.equal( box.searchReady( 0 ), true );
 	box.searched( 0 );
 	assert.equal( box.searchReady( hud.STALL_SEARCH_COOLDOWN_MS - 1 ), false );

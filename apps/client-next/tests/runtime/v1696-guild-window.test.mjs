@@ -34,6 +34,9 @@ const PAGE_LAYOUTS = [ "guild_r_ko", "guild_w_ko", "cumunity_friend_ko", "commun
 	.map( name => "/assets/data/res-ui-v1696/" + name + ".json" );
 const SHELL_DRAG = "window-drag:v1696-guild";
 const STEPS = 80;
+const ABOUT_ID = "guild-tab:6";
+const GP_ID = "guild-tab:7";
+const MISSING_PLATE = /\/gil_(?:gp_)?explain_tab_/;
 
 /*
 ================
@@ -101,7 +104,7 @@ function open( t, on, inGuild = true, published = {} ) {
 			pending: false
 		},
 		letters: {
-			rows: [ { sender: "Dora", modelRefId: 1907, received: 0, read: false, body: null } ],
+			rows: [ { id: 0, sender: "Dora", modelRefId: 1907, received: 0, read: false, body: null } ],
 			reading: -1,
 			alarm: false
 		}
@@ -196,6 +199,7 @@ test("on: the friend, block and note pages share the shell", t => {
 	// page paints the same rows meanwhile, so a page is read only once
 	// the shell is up (the guild page above waits the same way).
 	let out = step( o => o.controls.some( c => c.id === "friend-row:9" ) && shell( o ) );
+	assert.ok( !out.controls.some( c => c.id === ABOUT_ID || c.id === GP_ID ), "no guild-only tabs over friends" );
 	const origin = control( out, SHELL_DRAG ).rect;
 	const rows = out.controls.filter( c => c.id.startsWith( "friend-row:" ) );
 	assert.equal( rows.length, 3, "three friends" );
@@ -223,14 +227,53 @@ test("on: the friend, block and note pages share the shell", t => {
 	control( out, "letter-write" );
 	assert.equal( control( out, "letter-delete" ).disabled, true, "nothing selected to delete" );
 	assert.equal( control( out, "letter-page:1" ).disabled, true, "one page" );
+	// Every page greys a button with the archive's own disabled art, untinted.
+	const grey = f.scenes.at( -1 ).quads.filter( q => /_disable\.texture$/.test( q.texture ) );
+	for ( const [id, face] of [ [ "letter-delete", "com_mid_button02" ], [ "letter-page:1", "com_right_arrow" ] ] ) {
+		const { rect } = control( out, id );
+		const quad = defined( grey.find( q => q.rect[0] === rect[0] && q.rect[1] === rect[1] ), id );
+		assert.ok( quad.texture.endsWith( "/" + face + "_disable.texture" ), quad.texture );
+		assert.deepEqual( quad.color, [ 1, 1, 1, 1 ], id );
+	}
 	f.ui.event( { kind: "activate", id: "letter-open:0" } );
 	out = step( o => o.controls.some( c => c.id === "letter-delete" && !c.disabled ) );
 	assert.equal( control( out, "letter-open:0" ).selected, true, "the opened letter is selected" );
 	assert.equal( control( out, "letter-delete" ).disabled, false, "the selected letter can be deleted" );
 	assert.ok(
-		sent.some( c => c.kind === "gameplay" && c.command.kind === "letter-read" && c.command.index === 0 ),
+		sent.some( c => c.kind === "gameplay" && c.command.kind === "letter-read" && c.command.id === 0 ),
 		"opening a row reads it"
 	);
+});
+
+test("on: a shorter friend list resets the scroll and the selection for good", t => {
+	const { f, step, shell } = open( t, true );
+	const friends = Array.from( { length: 30 }, ( _, i ) => ({
+		jid: 100 + i,
+		name: "Friend" + (100 + i),
+		modelRefId: 1907,
+		online: true
+	}) );
+	const show = rows => {
+		f.state.gameplay.friends = { rows, pending: false };
+		step();
+		step();
+	};
+	const firstRow = out => out.controls.find( c => c.id.startsWith( "friend-row:" ) )?.id;
+	show( friends );
+	step( shell );
+	f.ui.event( { kind: "activate", id: "guild-tab:3" } );
+	step( o => firstRow( o ) === "friend-row:100" && shell( o ) );
+	f.ui.event( { kind: "activate", id: "friend-down" } );
+	assert.equal( firstRow( step( o => firstRow( o ) !== "friend-row:100" ) ), "friend-row:101", "scrolled by one" );
+	f.ui.event( { kind: "activate", id: "friend-row:101" } );
+	assert.equal( control( step(), "friend-row:101" ).selected, true, "selected" );
+	show( friends.slice( 0, 1 ) );
+	show( friends );
+	const out = step();
+	assert.ok( shell( out ), "still the later page" );
+	assert.equal( firstRow( out ), "friend-row:100", "the list starts at its top" );
+	f.ui.event( { kind: "activate", id: "friend-remove" } );
+	assert.ok( !step().controls.some( c => c.id === "friend-ok" ), "no friend is selected to remove" );
 });
 
 test("on: the shell requests every page layout before a tab switch", t => {
@@ -274,6 +317,29 @@ test("on: the icon tabs and side buttons name themselves in a tooltip", t => {
 		const over = glyphs.filter( q => q.rect[0] >= x && q.rect[0] < x + w && q.rect[1] >= y && q.rect[1] < y + h );
 		assert.equal( over.length, 0, tab.id );
 	}
+});
+
+test("on: the two missing guild plates use labelled tabs with a visible selection", t => {
+	const { f, step, shell } = open( t, true );
+	step( shell );
+	for ( const id of [ ABOUT_ID, GP_ID ] ) {
+		f.ui.event( { kind: "activate", id } );
+		const out = step( o => shell( o ) && control( o, id ).selected );
+		for ( const tab of [ ABOUT_ID, GP_ID ] ) {
+			const c = control( out, tab );
+			const face = tab === id ? "com_long_tab_on.texture" : "com_long_tab_off.texture";
+			assert.equal( !!c.selected, tab === id );
+			assert.ok( c.helpText );
+			assert.ok(
+				f.scenes.at( -1 ).quads.some( q =>
+					q.texture.endsWith( face ) && q.rect[0] === c.rect[0] && q.rect[1] === c.rect[1]
+				),
+				face
+			);
+		}
+		assert.ok( f.hasText( "About" ) && f.hasText( "GP log" ) );
+	}
+	assert.ok( !f.requested.some( path => MISSING_PLATE.test( path ) ) );
 });
 
 test("on: the About page stands on the shell's explain tab and its editor sends the edit", t => {

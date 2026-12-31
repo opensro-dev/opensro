@@ -252,6 +252,15 @@ Runtime.landStrongSummon
 Lands the summon around the user and spends the item, whatever the
 ground let land (the native handler spends it on success either way);
 the notice says when nothing could land.
+
+The v1.188 handler has no dungeon refusal and its spawn factory lands on
+a cave floor too. The port's ring sample has no cave-floor form
+(PlaneFeatures.QuestMonsterSpawns), so in a cave every monster lands on
+the user's own point, grounded as a cave nest's respawn is: the anti-bot
+stone's rule (monstersummonscroll.go). Before, a scroll used in a cave
+was spent and nothing landed (BR-261217-2101). INFERENCE: the point is
+one the native 20 + 0..80 ring cannot draw; the user's point is the
+nearest ground the cave form guarantees.
 ================
 */
 func (rt *Runtime) landStrongSummon(use persistentSummonUse, summon strongSummon, result *OpResult) bool {
@@ -259,6 +268,10 @@ func (rt *Runtime) landStrongSummon(use persistentSummonUse, summon strongSummon
 	request := simulation.QuestMonsterSpawn{
 		Codename: summon.kind, RadiusMin: partySummonRadiusMin, RadiusSpan: partySummonRadiusSpan,
 		LifetimeMs: partySummonLifetimeMs, Rarity: partySummonGrade, HasRarity: true, Aggressive: true,
+	}
+	if at := rt.liveSpawn(simulation.WorldKey(use.division, c.Name), c, use.nowMs); !simulation.FeaturesAt(at.RegionID).QuestMonsterSpawns {
+		// A cave floor: the user's own point, no ring (cave fallback above).
+		request.Position, request.FixedPosition, request.RadiusMin, request.RadiusSpan = at, true, 0, 0
 	}
 	landed := 0
 	for range summon.count {

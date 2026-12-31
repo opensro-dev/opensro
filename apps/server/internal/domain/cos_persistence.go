@@ -42,7 +42,9 @@ func CloneCOS(source *CharacterCOS) *CharacterCOS {
 		return nil
 	}
 	copy := *source
+	copy.TransportStand = cloneWorldSpawn(source.TransportStand)
 	copy.Rentals = cloneSlice(source.Rentals)
+	copy.Fellow = cloneFellowLoadout(source.Fellow)
 	if source.Container != nil {
 		copy.Container = CloneCOSContainer(source.Container)
 	}
@@ -82,6 +84,7 @@ func cloneCOSCompanion(source *CharacterCOS) *CharacterCOS {
 	}
 	copy := *source
 	copy.Container = nil
+	copy.TransportStand = nil
 	copy.Rentals = nil
 	return &copy
 }
@@ -241,6 +244,31 @@ func (c *Character) CompanionByGID(gid uint32) *CharacterCOS {
 		return nil
 	}
 	return found
+}
+
+/*
+================
+MountedCOS
+
+The current mover. Vehicles live in ActiveCOS. A Fellow remains on
+its summoner row even while ridden, so saving the character never
+writes a second copy of the pet. The caller holds the character door
+or reads a snapshot.
+================
+*/
+func (c *Character) MountedCOS() *CharacterCOS {
+	if c == nil {
+		return nil
+	}
+	if pet := c.ActiveCOS; pet != nil && pet.Mounted {
+		return pet
+	}
+	for i := range c.MissionInventory {
+		if pet := c.MissionInventory[i].Summon; pet != nil && pet.Mounted && pet.Summoned {
+			return pet
+		}
+	}
+	return nil
 }
 
 /*

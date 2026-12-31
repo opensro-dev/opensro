@@ -76,14 +76,15 @@ type Session struct {
 	// replace the reader while an old handler still owns a committed result.
 	dispatchMu sync.Mutex
 
-	mu            sync.Mutex
-	cond          *sync.Cond
-	conn          Conn // nil while detached
-	gen           int  // bumped on every attach; loops check it before acting
-	attached      bool
-	closed        bool
-	sceneRevision uint64
-	sceneLoading  bool
+	mu             sync.Mutex
+	cond           *sync.Cond
+	conn           Conn // nil while detached
+	gen            int  // bumped on every attach; loops check it before acting
+	attached       bool
+	reportSequence uint64 // last consumed in-world bug report proof, under mu
+	closed         bool
+	sceneRevision  uint64
+	sceneLoading   bool
 	// sceneLoadingSince stamps the current admission's start; the
 	// keepalive watchdog measures the unenqueued window against it.
 	sceneLoadingSince time.Time
@@ -835,7 +836,7 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 					s.hub.closeSession(s, errors.New("transport: PING payload exceeds limit"))
 					return
 				}
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				s.notePingRead()
@@ -846,7 +847,7 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 					s.hub.closeSession(s, errors.New("transport: PONG payload exceeds limit"))
 					return
 				}
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				// lastRecv already refreshed; nothing else to do.
@@ -856,14 +857,14 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 					s.hub.closeSession(s, errors.New("transport: malformed stream ACK"))
 					return
 				}
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				s.mu.Lock()
 				s.ackLocked(pos)
 				s.mu.Unlock()
 			case OpTransportReport:
-				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
+				if !s.admitFrame(f) {
 					continue
 				}
 				// Telemetry only (#1449): a report this build cannot

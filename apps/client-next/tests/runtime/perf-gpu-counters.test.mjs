@@ -72,7 +72,12 @@ function fixture() {
 			return new PassEncoder();
 		}
 	}
+	class ComputePass {
+		label = "index-cull";
+		dispatchWorkgroups() {}
+	}
 	const target = /** @type {any} */ ({
+		GPUComputePassEncoder: ComputePass,
 		performance: { now: () => 0, timeOrigin: 0 },
 		GPURenderBundleEncoder: BundleEncoder,
 		GPURenderPassEncoder: PassEncoder,
@@ -87,6 +92,7 @@ function fixture() {
 		submitted,
 		tally: target.__benchTally,
 		encoder: new BundleEncoder(),
+		compute: new ComputePass(),
 		pass: new PassEncoder(),
 		queue: new Queue(),
 		command: new CommandEncoder()
@@ -122,6 +128,15 @@ test("shadow census counts actual silhouette draw commands, not filter or ordina
 	assert.equal( f.tally["pass draws"], 4 );
 });
 
+test("compute counts isolate terrain dispatches from other compute work", () => {
+	const f = fixture();
+	f.compute.dispatchWorkgroups();
+	f.compute.label = "object-cull";
+	f.compute.dispatchWorkgroups();
+	assert.equal( f.tally.dispatches, 2 );
+	assert.equal( f.tally["terrain dispatches"], 1 );
+});
+
 test("ordinary frame timing does not install the batch census", () => {
 	const target = /** @type {any} */ ({ performance: { now: () => 0, timeOrigin: 0 } });
 	runInContext( `(${instrument.toString()})({ spans: false })`, createContext( target ) );
@@ -137,6 +152,9 @@ test("retained bundles charge their draws and state commands on every execution,
 	f.encoder.drawIndirect();
 	const bundle = f.encoder.finish();
 	assert.equal( f.tally["bundle draws recorded"], 3 );
+	assert.equal( f.tally["recorded draw"], 1 );
+	assert.equal( f.tally["recorded drawIndexed"], 1 );
+	assert.equal( f.tally["recorded drawIndirect"], 1 );
 	f.target.__worldProbeFrameProfiler.begin();
 	assert.equal( f.tally["bundle draws recorded"], 0 );
 	assert.equal( f.pass.executeBundles( [ bundle, bundle ] ), "submitted" );

@@ -316,6 +316,10 @@ hook keeps a bare name.
 */
 func (t *Ticker) AddStep(name string, elapsed time.Duration) {
 	hook, _ := t.watch.hookName.Load().(string)
+	if hook != "" && elapsed > t.clock.peakStep.Elapsed {
+		t.clock.peakStep = SlowHookTiming{Name: name, Elapsed: elapsed}
+		t.clock.stepOwner = hook
+	}
 	t.Zones.AddHookStep(hook, name, elapsed)
 }
 

@@ -56,19 +56,7 @@ func (rt *Runtime) acceptAreaBurst(division string, c, snapshot *enterworld.Char
 	var commit areaCommit
 	var battleFrames []wire.Frame
 	var refusal uint16
-	// The reward roster serves the fatal settlements alone, and a
-	// burst whose monster victims all survive their plans reaches
-	// none (#2030): door the caster, the player victims and the COS
-	// owners - each mutated by any hit, as areaDoorCharacters keeps
-	// - and build no roster. A monster victim whose plan can kill
-	// keeps the roster-wide door exactly as before.
-	roster := rewardRoster{division: division, characters: areaDoorCharacters(c, &plan)}
-	for _, sequence := range plan.sequences {
-		if areaSequenceCanKill(sequence) {
-			roster = rt.monsterRewardRoster(division, c, now)
-			break
-		}
-	}
+	roster := rt.areaKillRoster(division, c, &plan, now)
 	if !rt.deps.UpdateMany(roster.characters, "player-area-burst", func() bool {
 		if !enterworld.CharacterAlive(c) || !enterworld.SkillUsable(c, skill) {
 			return false
@@ -147,6 +135,9 @@ func (rt *Runtime) casterAreaVictims(division string, c *enterworld.Character, s
 		center: rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now), reach: float64(area.Radius) + radius, now: now}
 	var out []combatTarget
 	for _, candidate := range rt.areaCandidates(q) {
+		if !rt.areaVisible(q.center, candidate.target.at) {
+			continue
+		}
 		out = append(out, candidate.target)
 		if len(out) == int(area.MaxTargets) {
 			break

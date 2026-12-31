@@ -181,3 +181,64 @@ test("missing health never invents a gauge and unusable width does not overflow"
 		assert.equal( compactTargetStatus( output, "monster", width ), null );
 	}
 });
+
+test("compact Enraged targets keep the emblem clear of every other field (port-only)", () => {
+	const nameEmblem = {
+		path: "/assets/images/e.texture",
+		name: "Enraged Tiger Girl",
+		label: "STR",
+		labelColor: [ 1, 0.42, 0.34 ]
+	};
+	const entity = {
+		gid: 1,
+		refObjId: 1,
+		regionId: 1,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		kind: "monster",
+		name: "[STR] Enraged Tiger Girl",
+		level: 90,
+		maxHp: 100,
+		rarity: 3,
+		nameEmblem
+	};
+	const output = targetStatus(
+		layouts,
+		/** @type {any} */ (entity),
+		90,
+		50,
+		key => key,
+		value => value.length * 7,
+		"",
+		false,
+		true
+	);
+	assert.ok( output );
+	for ( let width = 80; width <= 196; width++ ) {
+		const result = compactTargetStatus( output, "monster", width );
+		assert.ok( result );
+		const emblem = result.images.find( image => image.node.name === "PORT_TWSM_NAME_EMBLEM" );
+		assert.ok( emblem, String( width ) );
+		assert.equal(
+			result.texts.some( row => row.node.name === "PORT_TWSM_NAME_LABEL" ),
+			width >= 120,
+			String( width )
+		);
+		const fields = [
+			...result.texts.map( row => row.node.rect ),
+			result.close.rect,
+			...result.images.slice( 1 ).map( row => row.node.rect )
+		];
+		for ( let i = 0; i < fields.length; i++ ) {
+			for ( const b of fields.slice( i + 1 ) ) {
+				const a = fields[i];
+				assert.ok(
+					a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1],
+					JSON.stringify( { width, a, b } )
+				);
+			}
+		}
+	}
+});

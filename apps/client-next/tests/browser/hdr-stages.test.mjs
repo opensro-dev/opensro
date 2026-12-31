@@ -32,6 +32,13 @@ test(
 			await page.goto( CLIENT_NEXT_BASE_URL );
 			const rows = await page.evaluate( captureLightingStages, {} );
 			const native = rows[0].rgba;
+			const bloom = await page.evaluate( captureLightingStages, {
+				stages: [ "off", "floatBloom", "off", "nativeBloom", "bothBloom", "nativeBloom" ]
+			} );
+			assert.notDeepEqual( bloom[1].rgba, bloom[0].rgba, "Smooth bloom enables its own effect" );
+			assert.deepEqual( bloom[1].rgba, bloom[4].rgba, "Smooth bloom respects either initial setting" );
+			assert.deepEqual( bloom[0].rgba, bloom[2].rgba, "Turning it off restores no bloom" );
+			assert.deepEqual( bloom[3].rgba, bloom[5].rgba, "Turning it off preserves existing bloom" );
 			for ( const row of rows ) {
 				if ( row.mode === "off" ) {
 					assert.deepEqual( row.rgba, native, "Disabled stages must restore exact native pixels" );
@@ -39,21 +46,17 @@ test(
 			}
 			// The witness must actually be lit geometry, not a black frame.
 			assert.ok( native.some( ( value, i ) => i % 4 !== 3 && value > 24 ), "Witness must draw visible geometry" );
-			const colors = new Map();
-			for ( let i = 0; i < native.length; i += 4 ) {
-				if ( Math.max( ...native.slice( i, i + 3 ) ) <= 24 ) continue;
-				const key = native.slice( i, i + 3 ).join( "," );
-				if ( !colors.has( key ) ) colors.set( key, [] );
-				colors.get( key ).push( i );
-			}
-			const ground = [ ...colors.values() ].sort( ( a, b ) => b.length - a.length )[0];
 			const shadowRow = rows.find( row => row.mode === "sunShadow" );
 			assert.ok( shadowRow );
 			const shadow = shadowRow.rgba;
-			const unchanged = ground.filter( i => native.slice( i, i + 3 ).every( ( c, j ) => c === shadow[i + j] ) );
-			const darkened = ground.filter( i => shadow[i] < native[i] - 4 );
-			assert.ok( unchanged.length > ground.length / 2, "A sunlit part of the ground must remain lit" );
-			assert.ok( darkened.length > 2, "The caster must shade a distinct part of the ground" );
+			// Every lit pixel: distance fog grades the ground, and the box stands so
+			// near the dome that most of its shadow falls there.
+			const surface = Array.from( { length: native.length / 4 }, ( _, i ) => i * 4 )
+				.filter( i => Math.max( ...native.slice( i, i + 3 ) ) > 24 );
+			const unchanged = surface.filter( i => native.slice( i, i + 3 ).every( ( c, j ) => c === shadow[i + j] ) );
+			const darkened = surface.filter( i => shadow[i] < native[i] - 4 );
+			assert.ok( unchanged.length > surface.length / 2, "A sunlit part of the scene must remain lit" );
+			assert.ok( darkened.length > 10, "The caster must shade a distinct part of the scene" );
 			assert.deepEqual( errors, [] );
 		} finally {
 			await browser.close();

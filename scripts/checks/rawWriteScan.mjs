@@ -11,45 +11,18 @@ rule that an exception leaves with the write it excused live here once.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-export const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
+import { sourceTexts, trackedFiles } from "./trackedSource.mjs";
 
 /*
 ================
 trackedSources
 
 Every tracked file under roots that accept(file) takes, with its text,
-keyed by its repository-relative path. A file listed but deleted in the
-working tree is skipped.
+keyed by its repository-relative path.
 ================
 */
 export function trackedSources( roots, accept ) {
-	const listed = execFileSync( "git", [ "ls-files", "-z", "--", ...roots ], { cwd: rebuildRoot, encoding: "utf8" } )
-		.split( "\0" )
-		.filter( accept );
-	const files = new Map();
-	for ( const file of listed ) {
-		const text = readOrNull( path.join( rebuildRoot, file ) );
-		if ( text !== null ) files.set( file, text );
-	}
-	return files;
-}
-
-/*
-================
-readOrNull
-================
-*/
-function readOrNull( file ) {
-	try {
-		return readFileSync( file, "utf8" );
-	} catch {
-		return null;
-	}
+	return new Map( sourceTexts( trackedFiles( roots ).filter( accept ) ) );
 }
 
 /*

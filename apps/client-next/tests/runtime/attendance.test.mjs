@@ -40,8 +40,9 @@ const { createAttendance } = await load(
 	"runtime/simulation/worker/session/world/gameplay/attendance/attendance.ts"
 );
 const { experimentalOptions } = await load( "foundation/ui/experimental-options.ts" );
+const { windowOpPictures } = await load( "foundation/ui/window-ops.ts" );
 const { createAttendanceHud } = await load( "runtime/ui/hud/attendance-hud.ts" );
-const { attendanceView, attendancePictures, attendanceCountdownText } = await load(
+const { attendanceView, attendanceCountdownText } = await load(
 	"runtime/ui/hud/attendance-view.ts"
 );
 
@@ -337,13 +338,13 @@ test("the calendar draws the month grid, today, END and Check Attendance", () =>
 	const end = ops.find( op => op.kind === "text" && op.value === "END" );
 	const last = cells[29];
 	assert.ok( end.rect[0] >= last.rect[0] && end.rect[1] >= last.rect[1], "END sits on the last day" );
-	const washes = ops.filter( op => op.kind === "rect" );
+	const washes = ops.filter( op => op.kind === "rect" && [ 0.35, 0.4 ].includes( op.color[3] ) );
 	assert.equal( washes.length, 5, "four checked days and today" );
 	const checkIn = buttons( ops ).find( op => op.id === "attendance-check-in" );
 	assert.equal( checkIn.label, "Check Attendance" );
 	assert.equal( checkIn.disabled, false );
 	assert.ok( lines.includes( "Today is not checked yet." ) );
-	assert.ok( attendancePictures( ops ).includes( "tile.png" ) );
+	assert.ok( windowOpPictures( ops ).includes( "tile.png" ) );
 });
 
 test("Check Attendance is disabled once today is checked", () => {
@@ -463,7 +464,7 @@ test("the rewards tab draws each item's icon, count and English name", () => {
 	// once; the clock at continuity 23 and accumulation 27.
 	assert.equal( images.length, 6 );
 	assert.ok( images.every( op => op.rect[2] === 16 && op.rect[3] === 16 ) );
-	const pictures = attendancePictures( ops );
+	const pictures = windowOpPictures( ops );
 	assert.ok( pictures.some( path => path.endsWith( "item/etc/pandora.ddj" ) || path.includes( "pandora" ) ) );
 	const box = ops.find( op => op.kind === "text" && op.value === "5x Pandora's Box" );
 	const icon = images.find( op => op.path.includes( "pandora" ) && op.rect[1] + 2 === box.rect[1] );

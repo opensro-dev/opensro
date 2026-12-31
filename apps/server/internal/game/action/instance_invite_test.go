@@ -443,3 +443,88 @@ func TestInstanceAcceptRefusesAMemberWhoEnteredFreeBattle(t *testing.T) {
 		t.Fatal("MemberB did not enter after a clean accept")
 	}
 }
+
+/*
+================
+TestInstanceInviteStagePassage
+
+Run both passages through admission and consent. A member who declined
+the initial invitation must not be pulled in on the next floor.
+================
+*/
+func TestInstanceInviteStagePassage(t *testing.T) {
+	f := newInstanceInviteFixture(t, instanceInviteShareOptions)
+	req := InstanceInviteRequest{Division: testDivision, LeaderName: f.leader.Name, Definition: 25, Entry: instanceWorldTestEntry}
+	first := f.rt.InvitePartyToInstance(req)
+	member := f.members[0]
+	consent := f.rt.InstanceInviteConsent()
+	consent.ApplyConsent(nil, testDivision, member, 1, 1)
+	consent.ApplyConsent(nil, testDivision, f.members[1], 1, 0)
+	check := func(c *enterworld.Character, want instance.Lease) {
+		t.Helper()
+		if got, ok := f.rt.EntryPopulationLease(testDivision, c.Name); !ok || got != want || !f.inside(c) {
+			t.Fatalf("%s in %+v, want %+v with a return anchor", c.Name, got, want)
+		}
+	}
+	check(f.leader, first.Lease)
+	check(member, first.Lease)
+	leaderAnchor, memberAnchor := *f.leader.World.InstanceReturn, *member.World.InstanceReturn
+	req.FromStage = first.Lease
+	for _, definition := range []instance.DefinitionID{26, 27} {
+		req.Definition = definition
+		f.events = nil
+		next := f.rt.InvitePartyToInstance(req)
+		if next.LeaderStatus != instance.Success || len(next.Prompted) != 1 || next.Prompted[0] != member.Name {
+			t.Fatalf("passage to %d: %+v", definition, next)
+		}
+		check(f.leader, next.Lease)
+		check(member, req.FromStage)
+		if next.AnswerByMs != f.clock.Now().UnixMilli()+30_000 {
+			t.Fatalf("answer deadline = %d", next.AnswerByMs)
+		}
+		f.clock.Advance(30 * time.Second)
+		consent.ApplyConsent(nil, testDivision, member, 1, 1)
+		check(member, next.Lease)
+		for _, offset := range []int{1, 5} {
+			if len(f.events) < offset+3 || f.events[offset].Kind != InstanceEventLeave || f.events[offset].World != req.FromStage.ID ||
+				f.events[offset+1].Kind != InstanceEventEnter || f.events[offset+1].World != next.Lease.ID || f.events[offset+2].Kind != InstanceEventActivated {
+				t.Fatalf("passage events = %+v", f.events)
+			}
+		}
+		f.rt.CloseInstanceWorld(testDivision, req.FromStage)
+		check(f.leader, next.Lease)
+		check(member, next.Lease)
+		if *f.leader.World.InstanceReturn != leaderAnchor || *member.World.InstanceReturn != memberAnchor {
+			t.Fatal("passage replaced a return anchor")
+		}
+		req.FromStage = next.Lease
+	}
+	f.rt.CloseInstanceWorld(testDivision, req.FromStage)
+	for _, c := range []*enterworld.Character{f.leader, member} {
+		if f.inside(c) || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+			t.Fatalf("%s did not return after the final stage", c.Name)
+		}
+	}
+}
+
+/*
+================
+TestInstanceInviteStageRequiresLiveSource
+================
+*/
+func TestInstanceInviteStageRequiresLiveSource(t *testing.T) {
+	f := newInstanceInviteFixture(t, instanceInviteShareOptions)
+	first := f.invite(t)
+	req := InstanceInviteRequest{Division: testDivision, LeaderName: f.leader.Name, Definition: 26, Entry: instanceWorldTestEntry}
+	if got := f.rt.InvitePartyToInstance(req); got.LeaderStatus != instance.AlreadyMember {
+		t.Fatalf("ordinary nested invitation = %+v", got)
+	}
+	req.FromStage = first.Lease
+	req.FromStage.Generation++
+	if got := f.rt.InvitePartyToInstance(req); got.OpenStatus == instance.Success {
+		t.Fatalf("stale source opened a new layer: %+v", got)
+	}
+	if got, ok := f.rt.EntryPopulationLease(testDivision, f.leader.Name); !ok || got != first.Lease {
+		t.Fatalf("leader left source after refusal: %+v", got)
+	}
+}

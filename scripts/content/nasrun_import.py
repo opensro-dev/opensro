@@ -121,11 +121,16 @@ CAN_TRADE, CAN_SELL, CAN_BORROW, CAN_DROP = 16, 17, 19, 20
 
 # Tradable again (port-only, owner request): the Spirits, which the unique
 # drops and the token shop hand out, and Sabakun's jewel, which the unique
-# drops hand out. Only CanTrade opens (exchange, stall, market); CanSell,
-# CanBorrow and CanDrop keep the later client's own cells, so no merchant
-# turns either into gold. Mall copies stay bound by their seal and
-# earned-Silk marks, which the exchange checks beside CanTrade
-# (nasrun.MallCopy).
+# drops hand out. CanTrade opens (exchange, stall, market); CanSell and
+# CanDrop stay cleared, so no merchant turns either into gold. Mall copies
+# stay bound by their seal and earned-Silk marks, which the exchange
+# checks beside CanTrade (nasrun.MallCopy).
+#
+# Storable (port-only, owner 2026-12-18): a Spirit also keeps the later
+# row's own CanBorrow cell (VSRO itemdata_25000.txt: 223 or 192, both with
+# the warehouse bit 0x80). A tradable Spirit refused by its owner's own
+# warehouse was a #bug-reports thread (BR-261217-2243); the mall copies
+# were already storable (nasrun.StorableMallCopy, #4459).
 ELIXIR_CLASS_PARAMS = (items.PARAM_FIRST, items.PARAM_FIRST + 4 * items.PARAM_STRIDE)
 
 
@@ -192,7 +197,7 @@ def select_rows(later_rows):
 # records and the marker.
 # ================
 def remove_import(variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.remove_shard(variant, ITEM_MANIFEST, ITEM_SHARD)
 	marker.unlink(missing_ok=True)
 
@@ -225,7 +230,8 @@ def add_nasrun(vsro_root, native, output):
 # staged_item
 #
 # One admitted row under its identity, bound when its type is, except that
-# the Spirits and the jewel open CanTrade.
+# the Spirits and the jewel open CanTrade and the Spirits keep their
+# warehouse cell.
 # ================
 def staged_item(row, identity):
 	converted = list(row)
@@ -236,6 +242,8 @@ def staged_item(row, identity):
 			converted[column] = "0"
 	if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] == WEARABLE_TYPE or converted[items.CODENAME] == JEWEL_CODE:
 		converted[CAN_TRADE] = "1"
+	if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] == WEARABLE_TYPE:
+		converted[CAN_BORROW] = row[CAN_BORROW]
 	return converted
 
 
@@ -247,7 +255,7 @@ def staged_item(row, identity):
 # ================
 def stage_items(variant, vsro_root, marker, prior):
 	# A rebuild starts from the tables without this import's own rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]
@@ -358,7 +366,7 @@ def select_skill_rows(later_rows):
 # marker records and the marker.
 # ================
 def remove_skills(variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	for table in (SKILL_SHARD, VISUAL_CHANGE_TABLE):
 		if variant.laid_file(variant_tables.text_path(table)) is not None:
 			variant.remove(variant_tables.text_path(table))
@@ -686,13 +694,13 @@ def merged_names(variant, read_later, staged):
 # The on path; see add_nasrun_skills.
 # ================
 def stage_skills(variant, vsro_root, marker, prior):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]
 		read_later = later_tables.Archive.media(media, index)
 		rows = select_skill_rows(skill_tables.client_skill_rows(read_later))
-		allocated = published_ids.allocate(published_ids.SKILLS, occupied_skills(variant), list(SKILL_CODES),
+		allocated = published_ids.allocate_unheld(published_ids.SKILLS, occupied_skills(variant), list(SKILL_CODES),
 			prior.get("skills", {}))
 		staged = [staged_skill(row, allocated[row[SKILL_CODENAME]]) for row in rows]
 		names, absent, added_texts = merged_names(variant, read_later, staged)

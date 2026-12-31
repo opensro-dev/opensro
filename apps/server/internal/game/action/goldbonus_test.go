@@ -45,7 +45,7 @@ func TestGoldItemUsesRewardOwnerAndEffectLifetime(t *testing.T) {
 			rt.drainStoppedCharacterEffects()
 		}
 		drops := []grounditem.Item{{GoldAmount: 101}, {StackCount: 3}}
-		rt.applyMonsterGoldBonus(testDivision, owner, drops)
+		rt.applyMonsterGoldBonus(testDivision, owner, false, drops)
 		want := uint32(151)
 		if phase == "expired" {
 			want = 101
@@ -54,7 +54,7 @@ func TestGoldItemUsesRewardOwnerAndEffectLifetime(t *testing.T) {
 			t.Fatalf("%s: incorrect drops %+v", phase, drops)
 		}
 		unbuffed := []grounditem.Item{{GoldAmount: 101}}
-		rt.applyMonsterGoldBonus(testDivision, &peer, unbuffed)
+		rt.applyMonsterGoldBonus(testDivision, &peer, false, unbuffed)
 		if unbuffed[0].GoldAmount != 101 {
 			t.Fatal("bonus leaked to another reward owner")
 		}

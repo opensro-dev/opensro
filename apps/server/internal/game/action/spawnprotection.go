@@ -26,7 +26,6 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
 )
 
 // reviveUntouchableMs is the 6.0 s float the reference server passes for an ordinary
@@ -116,7 +115,7 @@ publish, or nil.
 */
 func (rt *Runtime) grantReviveUntouchable(division string, character *enterworld.Character, nowMs int64) []wire.Frame {
 	grace := int64(reviveUntouchableMs)
-	if definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(character)).Definition()); ok && definition.Siege() {
+	if definition, ok := enterworld.WorldDefinition(character); ok && definition.Siege() {
 		grace = siegeReviveUntouchableMs
 	}
 	return rt.grantUntouchable(division, character, nowMs, grace)

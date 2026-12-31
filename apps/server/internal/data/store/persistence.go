@@ -40,6 +40,7 @@ commitLocked for a caller that acts on the outcome.
 ================
 */
 func (s *Store) commitCheckedLocked(label string) error {
+	s.mu.name(label)
 	// Every door noted its rows when it finished (finishDoorLocked); a
 	// door still open here is a writer that never finished one.
 	s.closeUnclosedDoorLocked()
@@ -55,7 +56,13 @@ func (s *Store) commitCheckedLocked(label string) error {
 			s.noteCharacterWriteLocked(c)
 		}
 	}
-	if err := s.commitOnceLocked(label); err != nil {
+	if err := s.prepareDurableLocked(); err != nil {
+		s.recordWriteFailureLocked(label, err)
+		return err
+	}
+	err := s.commitOnceLocked(label)
+	s.applyNow = false
+	if err != nil {
 		s.recordWriteFailureLocked(label, err)
 		return err
 	}
@@ -174,6 +181,24 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		}); err != nil {
 		return err
 	}
+	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyServerMissions, s.changes.serverMissions,
+		len(s.meta.ServerMissions) > 0, func() (string, error) {
+			return serverMissionsRecord(s.meta.ServerMissions, s.residues.planes[metaKeyServerMissions])
+		}); err != nil {
+		return err
+	}
+	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyTempleReputation, s.changes.templeReputation,
+		len(s.meta.TempleReputation) > 0, func() (string, error) {
+			return templeReputationRecord(s.meta.TempleReputation, s.residues.planes[metaKeyTempleReputation])
+		}); err != nil {
+		return err
+	}
+	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyItemRecords, s.changes.itemRecords,
+		s.meta.ItemRecords.Next != 0, func() (string, error) {
+			return itemRecordsRecord(s.meta.ItemRecords)
+		}); err != nil {
+		return err
+	}
 	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyHalloweenBoxes, s.changes.halloweenBoxes,
 		len(s.meta.HalloweenBoxes) > 0, func() (string, error) {
 			return halloweenBoxesRecord(s.meta.HalloweenBoxes, s.residues.planes[metaKeyHalloweenBoxes])
@@ -204,7 +229,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	stagedRows := map[committedCharacterKey]*domain.Character{}
 	rowCommit := characterRowCommit{tx: tx, scratch: &s.encodeScratch, committed: s.committedDigests,
 		staged: stagedDigests, rows: rows, now: s.mu.now, encode: &phases[commitPhaseEncode],
-		committedRows: s.committedRows, stagedRows: stagedRows, residues: s.residues.characters}
+		committedRows: s.committedRows, stagedRows: stagedRows, residues: s.residues.characters, bags: &s.bags}
 	// The attempt's prepared character upsert (#1943 W3) goes back
 	// with the attempt, committed or rolled back.
 	defer rowCommit.close()
@@ -351,6 +376,12 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	if err := flushLedgerItemsTx(tx, s.ledger.items); err != nil {
 		return err
 	}
+	if err := flushGachaEventsTx(tx, s.items.cards); err != nil {
+		return err
+	}
+	if err := flushAlchemyTx(tx, s.items.alchemy); err != nil {
+		return err
+	}
 	if err := flushItemLedgerTx(tx, s.items.pending); err != nil {
 		return err
 	}
@@ -374,7 +405,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		return err
 	}
 	built := s.mu.now().Sub(begun) - phases[commitPhaseEncode]
-	if s.writer != nil {
+	if s.writer != nil && !s.applyNow {
 		// Asynchronous (commit_writer.go): the batch is the disk's next
 		// write once queued, so everything below retains it as committed.
 		// The sqlite phase is the wait for a queue slot, the only disk
@@ -384,7 +415,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		phases[commitPhaseStatements] = built
 		phases[commitPhaseSQLite] = s.mu.now().Sub(waited)
 	} else {
-		statements, committed, err := tx.apply(batchApply{db: s.db, now: s.mu.now, beforeCommit: s.beforeSQLiteCommit})
+		statements, committed, err := tx.apply(batchApply{db: s.db, statements: &s.commitStatements, now: s.mu.now, beforeCommit: s.beforeSQLiteCommit})
 		// The statements phase keeps its meaning: everything but encoding
 		// before the SQLite commit, now the recording plus the apply's run.
 		phases[commitPhaseStatements] = built + statements
@@ -400,6 +431,8 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	s.ledger.pending = nil
 	s.ledger.items = nil
 	s.items.pending = nil
+	s.items.cards = nil
+	s.items.alchemy = nil
 	s.forgetPendingTrades(len(trades))
 	s.forgetPendingHonor(len(honorRows))
 	s.forgetDirtyHonor(honorBalances)
@@ -653,6 +686,8 @@ type characterRowCommit struct {
 	stagedRows    map[committedCharacterKey]*domain.Character
 	// residues are the characters' stored unknown fields (json.go).
 	residues map[committedCharacterKey]unknownFields
+	// bags holds the bags' saved texts (character_bag.go).
+	bags *bagTexts
 }
 
 /*
@@ -732,8 +767,9 @@ func upsertTimedTx(w *characterRowCommit, division string, c *domain.Character) 
 		w.rows.skipped++
 		return nil
 	}
+	staged := domain.CloneCharacterStaged(c, w.committedRows[key])
 	start := w.now()
-	record, err := encodeCharacterBorrowed(w.scratch, division, c, w.residues[key])
+	record, err := w.encodeRecord(key, c, staged.MissionInventory)
 	*w.encode += w.now().Sub(start)
 	if err != nil {
 		return err
@@ -743,7 +779,7 @@ func upsertTimedTx(w *characterRowCommit, division string, c *domain.Character) 
 		// Sections moved but the bytes did not (a nil slice became an
 		// empty one): refresh the staged copy so the next commit's
 		// comparison starts clean instead of re-encoding forever.
-		w.stagedRows[key] = domain.CloneCharacterStaged(c, w.committedRows[key])
+		w.stagedRows[key] = staged
 		w.rows.skipped++
 		return nil
 	}
@@ -751,7 +787,7 @@ func upsertTimedTx(w *characterRowCommit, division string, c *domain.Character) 
 		return err
 	}
 	w.staged[key] = digest
-	w.stagedRows[key] = domain.CloneCharacterStaged(c, w.committedRows[key])
+	w.stagedRows[key] = staged
 	w.rows.written++
 	return nil
 }

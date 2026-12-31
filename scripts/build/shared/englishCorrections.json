@@ -123,6 +123,206 @@
 			"before": "Karakoram South Sock",
 			"after": "Karakoram South Dock",
 			"why": "The Korean source says southern landing/dock, not a rock formation."
+		},
+		"SN_ITEM_MALL_AVATAR_M_HWARANG_ATTACH": {
+			"before": "Hwarang Accesory (M)",
+			"after": "Hwarang Accessory (M)"
+		},
+		"SN_ITEM_MALL_AVATAR_W_HWARANG_ATTACH": {
+			"before": "Hwarang Accesory (F)",
+			"after": "Hwarang Accessory (F)"
+		},
+		"SN_ITEM_MALL_AVATAR_W_HEADKNIGHTS_ATTACH": {
+			"before": "Fantasy Knight Accessroy(F)",
+			"after": "Fantasy Knight Accessory(F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_DRESS": {
+			"before": "Pheonix Dress (M)",
+			"after": "Phoenix Dress (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_DRESS_HAT": {
+			"before": "Pheonix Wing Helm (M)",
+			"after": "Phoenix Wing Helm (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_DRESS_HAT_2": {
+			"before": "Pheonix Helm (M)",
+			"after": "Phoenix Helm (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_DRESS_HAT_TT_DESC": {
+			"before": "Helm worn by Pheonix Warriors",
+			"after": "Helm worn by Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_DRESS_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_BLOOD": {
+			"before": "Pheonix Wing [Blood] (M)",
+			"after": "Phoenix Wing [Blood] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_COLD": {
+			"before": "Pheonix Wing [Cold] (M)",
+			"after": "Phoenix Wing [Cold] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_FIRE": {
+			"before": "Pheonix Wing [Fire] (M)",
+			"after": "Phoenix Wing [Fire] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_LIGHT": {
+			"before": "Pheonix Wing [Lightning] (M)",
+			"after": "Phoenix Wing [Lightning] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_NOBLE": {
+			"before": "Pheonix Wing [Noble] (M)",
+			"after": "Phoenix Wing [Noble] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_RAINBOW": {
+			"before": "Pheonix Wing [Rainbow] (M)",
+			"after": "Phoenix Wing [Rainbow] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_RAINBOW_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_THUNDER": {
+			"before": "Pheonix Wing [Thunder] (M)",
+			"after": "Phoenix Wing [Thunder] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_THUNDER_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_M_PHOENIX_WING_WATER": {
+			"before": "Pheonix Wing [Water] (M)",
+			"after": "Phoenix Wing [Water] (M)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_HEADKNIGHTS_ATTACH": {
+			"before": "Fantasy Knight Accessroy (F)",
+			"after": "Fantasy Knight Accessory (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_DRESS": {
+			"before": "Pheonix Dress (F)",
+			"after": "Phoenix Dress (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_DRESS_HAT": {
+			"before": "Pheonix Wing Helm (F)",
+			"after": "Phoenix Wing Helm (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_DRESS_HAT_2": {
+			"before": "Pheonix Helm (F)",
+			"after": "Phoenix Helm (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_DRESS_HAT_TT_DESC": {
+			"before": "Helm worn by Pheonix Warriors",
+			"after": "Helm worn by Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_DRESS_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_BLOOD": {
+			"before": "Pheonix Wing [Blood] (F)",
+			"after": "Phoenix Wing [Blood] (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_COLD": {
+			"before": "Pheonix Wing [Cold] (F)",
+			"after": "Phoenix Wing [Cold] (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_FIRE": {
+			"before": "Pheonix Wing [Fire] (F)",
+			"after": "Phoenix Wing [Fire] (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_LIGHT": {
+			"before": "Pheonix Wing [Lightning] (F)",
+			"after": "Phoenix Wing [Lightning] (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_NOBLE": {
+			"before": "Pheonix Wing [Noble] (F)",
+			"after": "Phoenix Wing [Noble] (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_RAINBOW": {
+			"before": "Pheonix Wing [Rainbow] (F)",
+			"after": "Phoenix Wing [Rainbow] (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_RAINBOW_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_THUNDER": {
+			"before": "Pheonix Wing [Thunder] (F)",
+			"after": "Phoenix Wing [Thunder] (F)"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_THUNDER_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_TT_DESC": {
+			"before": "Armor worn by the Pheonix Warriors",
+			"after": "Armor worn by the Phoenix Warriors"
+		},
+		"SN_ITEM_CREDDY_AVATAR_W_PHOENIX_WING_WATER": {
+			"before": "Pheonix Wing [Water] (F)",
+			"after": "Phoenix Wing [Water] (F)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_M_AQUARIUS": {
+			"before": "Acuarius Dress (M)",
+			"after": "Aquarius Dress (M)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_M_AQUARIUS_ATTACH": {
+			"before": "Acuarius Accessory (M)",
+			"after": "Aquarius Accessory (M)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_M_AQUARIUS_ATTACH_TT_DESC": {
+			"before": "Acuarius Accessory",
+			"after": "Aquarius Accessory"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_M_AQUARIUS_HAT": {
+			"before": "Acuarius Hat (M)",
+			"after": "Aquarius Hat (M)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_M_AQUARIUS_HAT_TT_DESC": {
+			"before": "Acuarius Hat",
+			"after": "Aquarius Hat"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_M_AQUARIUS_TT_DESC": {
+			"before": "Acuarius Dress",
+			"after": "Aquarius Dress"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_M_EVIL_INFERNAL_ATTACH": {
+			"before": "Evil Infernal Dracula Accesory (M)",
+			"after": "Evil Infernal Dracula Accessory (M)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_W_AQUARIUS": {
+			"before": "Acuarius Dress (F)",
+			"after": "Aquarius Dress (F)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_W_AQUARIUS_ATTACH": {
+			"before": "Acuarius Accessory (F)",
+			"after": "Aquarius Accessory (F)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_W_AQUARIUS_ATTACH_TT_DESC": {
+			"before": "Acuarius Accessory",
+			"after": "Aquarius Accessory"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_W_AQUARIUS_HAT": {
+			"before": "Acuarius Hat (F)",
+			"after": "Aquarius Hat (F)"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_W_AQUARIUS_HAT_TT_DESC": {
+			"before": "Acuarius Hat",
+			"after": "Aquarius Hat"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_W_AQUARIUS_TT_DESC": {
+			"before": "Acuarius Dress",
+			"after": "Aquarius Dress"
+		},
+		"SN_ITEM_ORIGIN_AVATAR_W_EVIL_INFERNAL_ATTACH": {
+			"before": "Evil Infernal Verona Accesory (F)",
+			"after": "Evil Infernal Verona Accessory (F)"
 		}
 	},
 	"texthelp.txt": {

@@ -148,7 +148,7 @@ func cloneCharacterCompanion(source *Character) *Character {
 	}
 	clone := &Character{
 		ID: source.ID, AccountID: source.AccountID, Name: source.Name, DeletePending: source.DeletePending,
-		RuntimeOnly:   source.RuntimeOnly,
+		RuntimeOnly: source.RuntimeOnly, SookArenaActive: source.SookArenaActive,
 		ModelCodename: source.ModelCodename, BroodGeneration: source.BroodGeneration,
 		NativeTeleportMode: source.NativeTeleportMode, NativeBodyStatus: source.NativeBodyStatus,
 		BattleUntilMs: source.BattleUntilMs, Job: source.Job, GMPrivilege: source.GMPrivilege, GMCapabilities: source.GMCapabilities,
@@ -157,7 +157,7 @@ func cloneCharacterCompanion(source *Character) *Character {
 		TransformEquipment: clonePointer(source.TransformEquipment),
 	}
 	clone.PK = clonePointer(source.PK)
-	clone.EventMembership = clonePointer(source.EventMembership)
+	clone.EventMembership = cloneMembership(source.EventMembership)
 	if source.Aggressions != nil {
 		clone.Aggressions = make(map[uint32]uint32, len(source.Aggressions))
 		for gid, ticks := range source.Aggressions {
@@ -226,9 +226,11 @@ type cloneRows int
 const (
 	// rowsAll detaches every mission and avatar row.
 	rowsAll cloneRows = iota
-	// rowsEquipment keeps the equipment rows and no avatar inventory.
+	// rowsEquipment keeps the equipment rows and no avatar inventory or
+	// worn job gear.
 	rowsEquipment
-	// rowsCombat keeps the equipment rows and the whole avatar inventory.
+	// rowsCombat keeps the equipment rows, the whole avatar inventory and
+	// the worn job gear.
 	rowsCombat
 	// rowsCast keeps the combat rows and every companion-carrying bag row.
 	rowsCast
@@ -271,7 +273,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.SookChest = stagedChild(source.SookChest, previousChild.SookChest, cloneArenaChest)
 	clone.PK = stagedChild(source.PK, previousChild.PK, clonePointer)
 	clone.Online = stagedChild(source.Online, previousChild.Online, cloneOnlineRecord)
-	clone.EventMembership = stagedChild(source.EventMembership, previousChild.EventMembership, clonePointer)
+	clone.EventMembership = stagedChild(source.EventMembership, previousChild.EventMembership, cloneMembership)
 	clone.Aggressions = stagedChild(source.Aggressions, previousChild.Aggressions, cloneMapValue)
 	clone.TransformEquipment = stagedChild(source.TransformEquipment, previousChild.TransformEquipment, clonePointer)
 
@@ -335,10 +337,15 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.CollectionBook = stagedChild(source.CollectionBook, previousChild.CollectionBook, cloneMapValue)
 	clone.OwnedTitles = stagedChild(source.OwnedTitles, previousChild.OwnedTitles, cloneOwnedTitleRows)
 	clone.Achievements = stagedChild(source.Achievements, previousChild.Achievements, cloneAchievementState)
+	clone.TradeDelivery = stagedChild(source.TradeDelivery, previousChild.TradeDelivery, cloneTradeDeliveryRun)
+	clone.HeldRewards = stagedChild(source.HeldRewards, previousChild.HeldRewards, cloneHeldRewards)
+	clone.DailyEarned = stagedChild(source.DailyEarned, previousChild.DailyEarned, cloneDailyEarned)
+	clone.LearnedRecipes = stagedChild(source.LearnedRecipes, previousChild.LearnedRecipes, cloneLearnedRecipes)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
-		clone.AvatarInventory = nil
+		clone.AvatarInventory, clone.JobGear = nil, nil
 	} else {
+		clone.JobGear = stagedJobGear(source, &previousChild)
 		clone.AvatarInventory = stagedAvatarInventory(source.AvatarInventory, previousChild.AvatarInventory)
 	}
 	clone.Masteries = stagedChild(source.Masteries, previousChild.Masteries, cloneSlice)
@@ -582,7 +589,8 @@ func inventoryRowEqual(a, b *InventoryRow) bool {
 		a.TypeFlags == b.TypeFlags && a.Plus == b.Plus && a.Durability == b.Durability &&
 		a.StackCount == b.StackCount && a.Data == b.Data && a.ForgeBound == b.ForgeBound &&
 		a.EarnedBought == b.EarnedBought && a.CharacterBound == b.CharacterBound &&
-		a.RentExpiresUnix == b.RentExpiresUnix &&
+		a.RewardSale == b.RewardSale && a.AccountSupply == b.AccountSupply && a.WarehouseOwner == b.WarehouseOwner &&
+		a.RentExpiresUnix == b.RentExpiresUnix && a.Sockets == b.Sockets &&
 		a.TradeOwner == b.TradeOwner && a.Codename == b.Codename && a.VarianceBits == b.VarianceBits &&
 		(a.MagicOptions == nil) == (b.MagicOptions == nil) && slices.Equal(a.MagicOptions, b.MagicOptions)
 }
@@ -615,23 +623,26 @@ func stagedInventoryRows(source, previous []InventoryRow) []InventoryRow {
 		// path's section comparison can skip a write restart needs.
 		return []InventoryRow{}
 	}
+	// Defer the backing array until the first changed row. Equal prefix
+	// rows already belong to an immutable detached copy, even on a resize.
+	prefix := 0
+	for prefix < len(source) && prefix < len(previous) && inventoryRowEqual(&source[prefix], &previous[prefix]) {
+		prefix++
+	}
+	if prefix == len(source) && prefix == len(previous) {
+		return previous
+	}
 	clone := make([]InventoryRow, len(source))
-	shared := len(source) == len(previous)
-	for index := range source {
-		if index < len(previous) && inventoryRowEqual(&source[index], &previous[index]) {
+	copy(clone, previous[:prefix])
+	for index := prefix; index < len(source); index++ {
+		if index > prefix && index < len(previous) && inventoryRowEqual(&source[index], &previous[index]) {
 			clone[index] = previous[index]
 			continue
 		}
-		shared = false
 		clone[index] = source[index]
 		clone[index].Summon = CloneCOS(source[index].Summon)
 		clone[index].MagicOptions = cloneSlice(source[index].MagicOptions)
 		clone[index].LinkedStorage = cloneLinkedStorage(source[index].LinkedStorage)
-	}
-	if shared {
-		// Nothing moved: the previous slice itself, as stagedChild
-		// handed it back before (no new slice at all).
-		return previous
 	}
 	return clone
 }
@@ -737,16 +748,17 @@ func cloneCompanionRows(source []InventoryRow) []InventoryRow {
 		return nil
 	}
 	kept := 0
-	for _, row := range source {
-		if row.Summon != nil || row.Slot == JobSuitSlot {
+	for i := range source {
+		if source[i].Summon != nil || source[i].Slot == JobSuitSlot {
 			kept++
 		}
 	}
 	clone := make([]InventoryRow, 0, kept)
-	for _, row := range source {
-		if row.Summon == nil && row.Slot != JobSuitSlot {
+	for i := range source {
+		if source[i].Summon == nil && source[i].Slot != JobSuitSlot {
 			continue
 		}
+		row := source[i]
 		row.Summon = cloneCOSCompanion(row.Summon)
 		row.MagicOptions = cloneSlice(row.MagicOptions)
 		clone = append(clone, row)

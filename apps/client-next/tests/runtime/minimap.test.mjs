@@ -77,6 +77,10 @@ test("all rarity bytes use equality 3 or 8 (v1.188 663790); transparent state re
 	}
 	assert.equal( minimapEntityIcon( entity( 2, { kind: "ground-item" } ) ), null );
 });
+test("a Treasure Rush chest's reference hides it from the minimap (port-only, custom)", () => {
+	assert.equal( minimapEntityIcon( entity( 2, { minimapHidden: true } ) ), null );
+	assert.ok( defined( minimapEntityIcon( entity( 2, { minimapHidden: false } ) ) ).endsWith( "_monster.texture" ) );
+});
 test("3122 status writer crosses the entity journal and changes minimap eligibility without despawn", async () => {
 	const { createEntities } = await import(
 		"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"
@@ -161,12 +165,27 @@ test("party and academy retain separate self, offline, world, order and edge rul
 		assert.equal( minimapEdge( [ 46, 0 ], kind ).size, kind === "quest" ? 16 : 8 );
 	}
 });
+test("the top of each edge texture points along the actual target vector", () => {
+	for ( const kind of [ "party", "apprenticeship", "quest" ] ) {
+		for (
+			const [x, y] of [ [ 60, 0 ], [ -60, 0 ], [ 0, 60 ], [ 0, -60 ], [ 60, 45 ], [ 60, -45 ], [ -60, 45 ], [
+				-60,
+				-45
+			] ]
+		) {
+			const arrow = minimapEdge( [ x, y ], kind );
+			// Rotate the artwork tip (0,-1) with the UI vertex shader.
+			assert.ok( Math.abs( Math.sin( arrow.rotation ) - x / Math.hypot( x, y ) ) < 1e-9 );
+			assert.ok( Math.abs( -Math.cos( arrow.rotation ) - y / Math.hypot( x, y ) ) < 1e-9 );
+		}
+	}
+});
 test("guide waypoint rings its point on the radar and arrow-clamps off it (#3394)", () => {
 	const inside = defined( minimapWaypoint( pose, { ...pose, x: 810, z: 790 }, 1920 ) );
 	assert.deepEqual( [ inside.x, inside.y, inside.size, inside.rotation ], [ 10, 10, 16, 0 ] );
 	assert.ok( inside.path.endsWith( "wmap_sign_huntingpoint.texture" ) );
 	const outside = defined( minimapWaypoint( pose, { ...pose, x: 900 }, 1920 ) );
-	assert.deepEqual( [ outside.x, outside.size, outside.rotation ], [ 47, 32, -Math.PI ] );
+	assert.deepEqual( [ outside.x, outside.size, outside.rotation ], [ 47, 32, Math.PI / 2 ] );
 	assert.ok( outside.y === 0 );
 	assert.ok( outside.path.endsWith( "mm_sign_questarrow.texture" ) );
 });
@@ -390,6 +409,50 @@ test("a walking dungeon entity keeps its floor answer across the query round tri
 	const upper = entity( 21, { regionId: 32769, x: 12, y: 100, z: 50 } );
 	m.minimapFloors( minimapFloorQueries( { pose: p }, [], [ upper ] ) );
 	assert.equal( minimapSameFloor( p, { ...upper, x: upper.x + 3 }, m.state() ), false );
+});
+test("a dungeon marker keeps its floor while its cell awaits the worker's answer (#6328)", () => {
+	// A mob that walks into the next 16-unit cell, or whose ground height
+	// sits on an 8-unit cell line, is looked up under a key the worker has
+	// not answered yet. Its marker blinked out for that frame (video in
+	// #6328); the cell it came from still holds the answer.
+	const mesh = y => ({
+		vertices: Float32Array.from( [ 0, y, 0, 100, y, 0, 100, y, 100, 0, y, 100 ] ),
+		cells: Uint16Array.from( [ 0, 1, 2, 0, 2, 3 ] ),
+		edges: Uint32Array.from( [ 1, 2, 0, 65535, 3, 0, 0, 2, 0, 1, 4, 1 ] ),
+		bounds: [ 0, y, 0, 100, y, 100 ],
+		passThrough: false
+	});
+	const m = createMovement( () => {} ),
+		p = { regionId: 32769, x: 10, y: 10, z: 50, angle: 0 };
+	m.seed( p );
+	m.navigation( 32769, {
+		regionId: 32769,
+		complete: true,
+		objects: [ { x: 0, y: 0, z: 0, yaw: 0, mesh: mesh( 10 ), block: 0, floor: 0 }, {
+			x: 0,
+			y: 0,
+			z: 0,
+			yaw: 0,
+			mesh: mesh( 100 ),
+			block: 1,
+			floor: 1
+		} ]
+	} );
+	const mob = entity( 20, { regionId: 32769, x: 30, y: 8.1, z: 50 } ),
+		upper = entity( 21, { regionId: 32769, x: 30, y: 100, z: 50 } );
+	m.minimapFloors( minimapFloorQueries( { pose: p }, [], [ mob, upper ] ) );
+	const state = m.state();
+	for ( const moved of [ { ...mob, x: 32.5 }, { ...mob, y: 7.9 }, { ...mob, x: 32.5, y: 7.9, z: 47.5 } ] ) {
+		assert.equal( minimapSameFloor( p, moved, state ), true, JSON.stringify( moved ) );
+	}
+	assert.equal(
+		minimapMarkers( p, { ...state, localGid: 1, pose: p }, [ { ...mob, x: 32.5 } ], 1920, 55 ).length,
+		1
+	);
+	// The floor above still gates out across its own cell line.
+	assert.equal( minimapSameFloor( p, { ...upper, x: 32.5 }, state ), false );
+	// A pose with no answered cell anywhere near it stays unknown.
+	assert.equal( minimapSameFloor( p, { ...mob, x: 80 }, state ), false );
 });
 test("a party member on the same Ch'in Tomb floor passes the floor gate (issue #3775)", async () => {
 	// The Tomb spreads its floors over regions 0x8002..0x8007, one DOF

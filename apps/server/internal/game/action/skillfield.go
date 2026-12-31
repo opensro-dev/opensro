@@ -108,6 +108,12 @@ func (rt *Runtime) advanceSkillField(object skillobject.Object, owner *enterworl
 	if !known || !skill.TimedEffect.Pinned || !skill.TimedEffect.Field.Present {
 		return nil
 	}
+	// The Magic POP taunt flower's field draws monsters onto the flower
+	// (summonflowertaunt.go, port-only, later-native v1.696).
+	if skill.TimedEffect.FieldTaunt != 0 {
+		rt.advanceTauntField(object, skill, nowMs)
+		return nil
+	}
 	// The Magic POP slow flower's field selects monsters, not characters
 	// (port-only, not native: no v1.150 field authors selector 16).
 	if skill.TimedEffect.Field.Select == enterworld.SelectMonster {
@@ -132,16 +138,7 @@ func (rt *Runtime) advanceSkillField(object skillobject.Object, owner *enterworl
 		}
 	}
 	rt.retireFieldRecipients(object, left, nowMs)
-	var admitted []*enterworld.Character
-	for _, c := range rt.fieldCandidates(object, owner, nowMs) {
-		if object.Program.MaxTargets != 0 && len(kept)+len(admitted) >= int(object.Program.MaxTargets) {
-			break
-		}
-		if _, holds := rt.fieldInstance(object.Division, c.Name, skill.ID); holds {
-			continue
-		}
-		admitted = append(admitted, c)
-	}
+	admitted := rt.fieldAdmissions(object, owner, nowMs, len(kept))
 	rider, _ := rt.skillDurationRider(object.Division, owner, skill)
 	if fieldHeals(skill) {
 		// The Magic POP life flower's field heals each recipient once per
@@ -209,7 +206,9 @@ func (rt *Runtime) advanceMonsterField(object skillobject.Object, owner *enterwo
 	inside := make(map[uint32]monster.Instance, len(candidates))
 	var order []uint32
 	for _, m := range candidates {
-		if m.CurrentHP == 0 || m.InertScenery {
+		// A build-locked unique refuses the field of an owner of the
+		// other build, as it refuses the owner's hits (uniquevariant.go).
+		if m.CurrentHP == 0 || m.InertScenery || uniqueVariantRefused(owner, m) {
 			continue
 		}
 		inside[m.Gid] = m
@@ -305,6 +304,26 @@ func fieldStatusRecords(object skillobject.Object, skill enterworld.SkillRow, ow
 	}}
 }
 
+// fieldAdmissions skips the division scan when all slots remain occupied.
+// The caller still advances healing and tracking for the retained recipients.
+func (rt *Runtime) fieldAdmissions(object skillobject.Object, owner *enterworld.Character, nowMs int64, occupied int) []*enterworld.Character {
+	limit := int(object.Program.MaxTargets)
+	if limit != 0 && occupied >= limit {
+		return nil
+	}
+	var admitted []*enterworld.Character
+	for _, c := range rt.fieldCandidates(object, owner, nowMs) {
+		if limit != 0 && occupied+len(admitted) >= limit {
+			break
+		}
+		if _, holds := rt.fieldInstance(object.Division, c.Name, object.Program.SkillID); holds {
+			continue
+		}
+		admitted = append(admitted, c)
+	}
+	return admitted
+}
+
 /*
 ================
 fieldCandidates
@@ -328,25 +347,30 @@ func (rt *Runtime) fieldCandidates(object skillobject.Object, owner *enterworld.
 	center := fieldCenter(object)
 	sel := object.Program.Select
 	var out []*enterworld.Character
-	for _, c := range rt.deps.CharactersForDivision(object.Division) {
-		if c == nil || c.DeletePending || !enterworld.CharacterAlive(c) || c.NativeTeleportMode != 0 ||
-			domain.CharacterWorldInstance(c) != world {
+	for _, c := range rt.buffFieldRoster(object.Division, sel) {
+		if c == nil || c.DeletePending || c.NativeTeleportMode != 0 || domain.CharacterWorldInstance(c) != world {
 			continue
 		}
-		if rt.RewardActorPresent != nil && !rt.RewardActorPresent(object.Division, c.Name) {
-			continue
-		}
+		// Avoid looking up live movement for actors excluded by the selector.
+		// Keep the enemy check after range and presence for public fields.
 		gid := enterworld.ObjectIDForCharacter(c)
-		var admitted bool
+		kind := enterworld.SelectCharacter
 		switch {
 		case gid == object.OwnerGID:
-			admitted = sel&enterworld.SelectCaster != 0
+			kind = enterworld.SelectCaster
 		case party[gid]:
-			admitted = sel&enterworld.SelectParty != 0
-		default:
-			admitted = sel&enterworld.SelectCharacter != 0 && !rt.worldPlayerEnemy(object.Division, owner, c)
+			kind = enterworld.SelectParty
 		}
-		if !admitted || !partyAreaReach(center, rt.liveSpawn(simulation.WorldKey(object.Division, c.Name), c, nowMs), object.Program.Radius) {
+		if sel&kind == 0 {
+			continue
+		}
+		if !partyAreaReach(center, rt.liveSpawn(simulation.WorldKey(object.Division, c.Name), c, nowMs), object.Program.Radius) {
+			continue
+		}
+		if !enterworld.CharacterAlive(c) || !rt.buffRecipientPresent(object.Division, c) {
+			continue
+		}
+		if kind == enterworld.SelectCharacter && rt.worldPlayerEnemy(object.Division, owner, c) {
 			continue
 		}
 		out = append(out, c)

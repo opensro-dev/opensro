@@ -21,6 +21,7 @@ import { gameImageTexture } from "../../../../scripts/build/textures/gameImages.
 import path from "node:path";
 import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 /*
 ================
@@ -33,6 +34,22 @@ async function load( path ) {
 const { guideBootstrap, revealGuide, automaticGuide, bubbleGuideBootstrap, dismissBubbleGuide } = await load(
 	"src/engine/foundation/gameplay/guide.ts"
 );
+const { shardHelpArticles, withShardHelp } = await load( "src/engine/foundation/ui/shard-help.ts" );
+test("the private SP command is explained only on shards that offer it", () => {
+	const articles = shardHelpArticles();
+	assert.deepEqual( withShardHelp( articles, [], [] ), [] );
+	const rows = withShardHelp( articles, [], [ "skill-progress" ] );
+	assert.equal( rows[1].title, "Skill Points" );
+	assert.match( JSON.stringify( rows[1].tokens ), /\/sp/ );
+});
+test("the account-bound Seal of Sun is explained only on shards that run it", () => {
+	const articles = shardHelpArticles();
+	const titles = ( topics ) => withShardHelp( articles, [], topics ).map( ( row ) => row.title );
+	assert.deepEqual( titles( [ "direct" ] ), [ "Shard rules", "Trade a prize" ] );
+	assert.deepEqual( titles( [ "direct", "sun-bound" ] ), [ "Shard rules", "Trade a prize", "Seal of Sun prizes" ] );
+	const rows = withShardHelp( articles, [], [ "sun-bound" ] );
+	assert.match( JSON.stringify( rows[1].tokens ), /account-bound/ );
+});
 const { guideTokens } = await load( "src/engine/foundation/ui/guide-content.ts" );
 const { createGuideResources } = await load( "src/engine/runtime/ui/guide/resources.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );
@@ -241,8 +258,9 @@ cancel
 		*/
 		cancel() {}
 	}, "http://fixture.invalid" );
-	owner.step();
-	owner.step();
+	// The session publishes the shard's cap before the guide loads (#5594).
+	owner.step( true, configuredLevelCap() );
+	owner.step( true, configuredLevelCap() );
 	assert.equal( owner.error(), null );
 	assert.equal( owner.data().articles.length, 21 );
 	const data = owner.data();

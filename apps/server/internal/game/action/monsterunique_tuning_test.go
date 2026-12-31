@@ -79,7 +79,7 @@ func TestUniqueSealChancesReplaceMoonAndSun(t *testing.T) {
 				t.Fatalf("roll %d: moon = %v/%v, want %v", tc.roll, moon, ok, tc.moon)
 			}
 			rt.DropRoll = dropRollSequence(tc.roll, 0)
-			if sun, ok := rt.rollUniqueSun("MOB_NOT_IN_THE_SUN_TABLE"); !ok || sun != tc.sun {
+			if sun, ok := rt.rollUniqueSun("MOB_NOT_IN_THE_SUN_TABLE", 0); !ok || sun != tc.sun {
 				t.Fatalf("roll %d: sun = %v/%v, want %v", tc.roll, sun, ok, tc.sun)
 			}
 		})
@@ -99,7 +99,7 @@ func TestUniqueSealChancesUnnamedKeepTheShippedDraws(t *testing.T) {
 	if moon, ok := rt.drawUniqueSeal(enterworld.SealMoon, 5, ""); !ok || !moon {
 		t.Fatalf("roll 5: moon = %v/%v, want the one-in-five win", moon, ok)
 	}
-	if sun, ok := rt.rollUniqueSun("MOB_NOT_IN_THE_SUN_TABLE"); !ok || sun {
+	if sun, ok := rt.rollUniqueSun("MOB_NOT_IN_THE_SUN_TABLE", 0); !ok || sun {
 		t.Fatalf("sun = %v/%v, want none outside the table", sun, ok)
 	}
 }

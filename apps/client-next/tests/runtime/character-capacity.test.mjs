@@ -461,6 +461,30 @@ function publishAssemblyFrame( owner, ids ) {
 	owner.retain( [ "m", ...ids ] );
 }
 
+test("assembly pressure keeps newly decoded bodies until their first presentation", () => {
+	const f = fixture();
+	try {
+		for ( let i = 0; i < CHARACTER_ASSEMBLIES; i++ ) {
+			const id = "history" + i;
+			f.owner.assembly( id, "m", [] );
+			publishAssemblyFrame( f.owner, [ id ] );
+		}
+		// A new body lands before an unrelated effect makes room for its assembly.
+		f.owner.model( "fresh", model, [] );
+		f.owner.model( "fresh-part", model, [] );
+		f.owner.assembly( "other", "m", [] );
+		f.owner.assembly( "outfit", "fresh", [ { model: "fresh-part", parts: [ "body" ], covers: [] } ] );
+		publishAssemblyFrame( f.owner, [ "outfit" ] );
+		assert.ok( f.owner.prepare( f.gpu, {}, 257 ).length );
+		publishAssemblyFrame( f.owner, [] );
+		f.owner.prepare( f.gpu, {}, 257 );
+		assert.equal( f.owner.hasModel( "fresh" ), false );
+		assert.equal( f.owner.hasModel( "fresh-part" ), false );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 for ( const reuseCached of [ false, true ] ) {
 	test(`assembly budget relief preserves ${reuseCached ? "a cached" : "a new"} request before actor publication`, () => {
 		const f = fixture();
@@ -693,6 +717,40 @@ test("a batch keeps its storage a band down, and the render budget charges what 
 		fresh.owner.dispose( fresh.gpu, null );
 	}
 });
+test("a crowd keeps an idle assembly through a camera turn and releases it after expiry", async () => {
+	const { CROWD_IDLE_SECONDS } = await import(
+		"../../src/engine/runtime/renderer/characters/batch-plan.ts"
+	);
+	const f = fixture(), images = {};
+	const prepare = t =>
+		f.owner.prepare( f.gpu, images, 257, undefined, false, t, true, true, false, undefined, "refresh" );
+	const actor = { ...actors( [ 1 ], 0 )[0], model: "a0" };
+	try {
+		f.owner.retain( [ "m", "a0" ] );
+		f.owner.assembly( "a0", "m", [] );
+		f.owner.actors( [ actor ] );
+		prepare( 0 );
+		const uploads = f.stats().uploads;
+		assert.ok( uploads > 0 );
+		f.owner.retain( [ "m" ] );
+		f.owner.actors( [] );
+		assert.deepEqual( prepare( .5 ), [] );
+		assert.equal( f.stats().releases, 0 );
+		f.owner.assembly( "a0", "m", [] );
+		f.owner.actors( [ actor ] );
+		assert.ok( prepare( 1 ).length );
+		assert.equal( f.stats().uploads, uploads );
+		f.owner.actors( [] );
+		prepare( 1.5 );
+		prepare( 1.6 + CROWD_IDLE_SECONDS );
+		assert.equal( f.stats().releases, uploads );
+		prepare( 1.7 + CROWD_IDLE_SECONDS );
+		assert.equal( f.stats().releases, uploads );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 test("an idle batch takes its key's next rows without an upload, and goes after its idle time", () => {
 	const f = fixture();
 	try {
@@ -764,6 +822,24 @@ test("opaque rows keep their slots and uploads carry only the changed rows, exac
 		f.owner.dispose( f.gpu, null );
 	}
 });
+test("a retained simple row still uploads a moved pose at an unchanged sample", () => {
+	const f = fixture();
+	try {
+		const rows = actors( [ 1 ], 0 );
+		const show = ( x, scale ) => {
+			f.owner.actors( [ { ...rows[0], scale, pose: { ...rows[0].pose, x } } ] );
+			return f.owner.prepare( f.gpu, {}, 257 )[0].instances.slice();
+		};
+		const first = show( 1, 1 );
+		assert.deepEqual( show( 1, 1 ), first );
+		assert.equal( show( 7, 1 )[12], 7 );
+		assert.notEqual( show( 1, 2 )[0], first[0] );
+		assert.deepEqual( show( 1, 1 ), first );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 test("a moved row keeps its actor for picking and shadows", () => {
 	const f = fixture();
 	const placed = gids => actors( gids, 0 ).map( a => ({ ...a, shadowSize: 1, pose: { ...a.pose, x: a.gid * 5 } }) );
@@ -784,5 +860,53 @@ test("a moved row keeps its actor for picking and shadows", () => {
 		assert.deepEqual( rows.map( row => draws[0].instances[row * 16 + 12] ), [ 5, 15, 20 ] );
 	} finally {
 		f.owner.dispose( f.gpu, null );
+	}
+});
+
+test("drawing the previous publication cannot retire a staged effect before its first assembly", () => {
+	const f = fixture();
+	try {
+		f.owner.retain( [ "m" ] );
+		f.owner.actors( actors( [ 1 ], 0 ) );
+		f.owner.prepare( f.gpu, {}, 257 );
+		// prepareEvents admits the hit. The old actors are drawn before completeStaged.
+		f.owner.model( "hit", model, [] );
+		f.owner.prepare( f.gpu, {}, 257 );
+		f.owner.assembly( "effect:slot-0:hit", "hit", [] );
+		publishAssemblyFrame( f.owner, [ "effect:slot-0:hit" ] );
+		assert.ok( f.owner.prepare( f.gpu, {}, 257 ).length );
+		assert.equal( f.owner.hasModel( "hit" ), true );
+		publishAssemblyFrame( f.owner, [] );
+		f.owner.prepare( f.gpu, {}, 257 );
+		assert.equal( f.owner.hasModel( "hit" ), false );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
+test("relief keeps a source admitted since the last retain until the next retain names it or not", () => {
+	// Thread 1582812394223042640: a procedural effect is admitted on first
+	// sight (resources.ts ready), before any retain names it. A second
+	// admission at a full budget swept it with the stale sources, the
+	// resource owner still called it loaded, and the stage's assembly
+	// over it threw "Assembly body is not admitted" (presentation-stages.ts).
+	const { gpu } = fixture(), owner = createCharacters();
+	const kept = Array.from( { length: CHARACTER_MODELS - 2 }, ( _, i ) => "kept" + i );
+	try {
+		for ( const id of [ ...kept, "stale" ] ) owner.model( id, model, [] );
+		owner.retain( kept );
+		owner.model( "effect-a", model, [] );
+		owner.model( "effect-b", model, [] );
+		assert.equal( owner.hasModel( "stale" ), false, "relief still frees what nothing names" );
+		assert.equal( owner.hasModel( "effect-a" ), true, "a fresh admission outlives this frame's relief" );
+		assert.doesNotThrow( () => owner.assembly( "effect:slot-0:effect-a", "effect-a", [] ) );
+		// The next retain decides: a source it does not name may go.
+		owner.actors( [] );
+		owner.retain( [ ...kept, "effect-b" ] );
+		owner.prepare( gpu, {}, 257 );
+		assert.equal( owner.hasModel( "effect-a" ), false );
+		assert.equal( owner.hasModel( "effect-b" ), true );
+	} finally {
+		owner.dispose( gpu, null );
 	}
 });

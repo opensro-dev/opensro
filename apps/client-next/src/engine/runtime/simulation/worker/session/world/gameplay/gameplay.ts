@@ -41,6 +41,8 @@ import {
 import { createDeck } from "@/engine/foundation/gameplay/ship-deck";
 import { displaceRegionXZ } from "@/engine/foundation/world/world-space";
 import { boatDestination } from "@/engine/foundation/gameplay/boat";
+import { createBulkRequestPace } from "@/engine/foundation/gameplay/bulk-request-pace";
+import { JOB_THIEF } from "@/engine/foundation/ui/job-honor";
 import { defaultUiTuning, type UiTuning, uiTuningFrom } from "@/engine/foundation/ui/ui-tuning";
 import { EVENT_EXCHANGE_FUNCTION } from "@/engine/foundation/ui/npc-talk";
 import { guildBanRefused, guildSoldierRefusal } from "@/engine/foundation/gameplay/guild-manager";
@@ -55,6 +57,7 @@ import {
 	sameCoordinateSpace
 } from "@/engine/foundation/world/world-space";
 import { createSpeedJournal, type SpeedFrameRow } from "@/engine/foundation/gameplay/speed-journal";
+import * as cosJournalRows from "@/engine/foundation/gameplay/cos-journal";
 import {
 	ACTION_FORTRESS_RETURN,
 	FORTRESS_PORTAL_NOTICE_CATEGORY,
@@ -86,12 +89,20 @@ import {
 } from "@/engine/foundation/gameplay/siege-tablet";
 import { ARENA_CHEST_OPCODE, ARENA_DECISION_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createParamJobs } from "@/engine/foundation/gameplay/param-job";
-import { createCountJobs, countJobUseRequest } from "@/engine/foundation/gameplay/count-job";
+import {
+	COUNT_JOB_NONE,
+	type CountJobFacts,
+	type CountJobRow,
+	countJobUseRequest,
+	createCountJobs
+} from "@/engine/foundation/gameplay/count-job";
 import {
 	createStorageRoom,
 	isWarehouseTicket,
 	publishedStorageGoldDepositLimit as acceptedStorageGoldDepositLimit,
-	STORAGE_MOVE_ROOM
+	STORAGE_MOVE_DEPOSIT,
+	STORAGE_MOVE_ROOM,
+	STORAGE_MOVE_WITHDRAW
 } from "@/engine/foundation/gameplay/storage-room";
 import type { PlayerModel } from "@/engine/foundation/gameplay/skin-change";
 import {
@@ -115,10 +126,15 @@ import {
 } from "@/engine/foundation/gameplay/job-guild";
 import { recallAppointmentRequest, recallAppointmentNotice } from "@/engine/foundation/gameplay/recall-appointment";
 import { createPickup } from "./pickup";
+import { createRepeatPress } from "./repeat-press";
 import { createActionSession } from "./action-session";
 import { createCosPickup } from "./cos-pickup";
 import { createInventorySortRun } from "./inventory-sort-run";
+import { createPetBagRun } from "./pet-bag-run";
+import { createStorageTakeAllRun } from "./storage-take-all-run";
+import { PICK_PET_BAND } from "@/engine/foundation/gameplay/pet-bag-actions";
 import type { InventorySortBag } from "@/engine/foundation/gameplay/inventory-sort";
+import { storageQuickDestination } from "@/engine/foundation/gameplay/storage-transfer";
 import {
 	withdrawalRequest,
 	withdrawalSkillBindings,
@@ -143,6 +159,7 @@ import {
 } from "@/engine/foundation/gameplay/interaction-approach";
 import { PICKUP_EXECUTE_RANGE } from "@/engine/foundation/gameplay/approach-goal";
 import { targetNotice } from "@/engine/foundation/gameplay/target-notices";
+import { questRefusal, stallNotice } from "@/engine/foundation/gameplay/action-refusals";
 import { constantNativeNotice, resolveNativeNotice } from "@/engine/foundation/gameplay/native-notice";
 import {
 	STALL_ALCHEMY_CATEGORY,
@@ -160,7 +177,7 @@ import {
 } from "@/engine/foundation/gameplay/avatar-magic-option";
 import { skillNotice } from "@/engine/foundation/gameplay/skill-notices";
 import { returnScrollCast, type ReturnScrollCast } from "@/engine/foundation/gameplay/return-scroll";
-import { isReturnScroll, isStallChangeItem } from "@/engine/foundation/gameplay/travel";
+import { isStallChangeItem } from "@/engine/foundation/gameplay/travel";
 import { fortressActive } from "@/engine/foundation/gameplay/fortress";
 import { itemCooldown } from "@/engine/foundation/gameplay/item-cooldowns";
 import { skillCooldown } from "@/engine/foundation/gameplay/skill-cooldowns";
@@ -189,6 +206,9 @@ import {
 	isCollectionBookTalisman
 } from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
+import { publishedCraftRecipes } from "@/engine/foundation/gameplay/craft-recipes";
+import { socketAlchemyNotice } from "@/engine/foundation/gameplay/socket-alchemy";
+import { awakenNotice } from "@/engine/foundation/gameplay/awaken-stones";
 import {
 	emptyPartyMatching,
 	partyMatchAckNotice,
@@ -199,6 +219,7 @@ import {
 	partyMatchCompletionNotice,
 	partyMatchDeleteNotice,
 	partyMatchNoResultNotice,
+	partyMatchOvertaken,
 	partyMatchPacket,
 	partyMatchRegisterNotice,
 	partyMatchRequest,
@@ -207,7 +228,9 @@ import {
 	partyIsFull,
 	partyPurposeAllowed
 } from "@/engine/foundation/gameplay/party-matching";
+import { partyInviteAllowed } from "@/engine/foundation/ui/party-options";
 import { NATIVE_LEVEL_CAP, publishedLevelCap } from "@/engine/foundation/gameplay/level-cap";
+import { publishedSocketStones } from "@/engine/foundation/gameplay/socket-stones";
 import { type EquipmentSet, publishedEquipmentSets } from "@/engine/foundation/gameplay/equipment-sets";
 import {
 	gmCatalog as decodeGmCatalog,
@@ -225,7 +248,7 @@ import {
 	gmWaypointWarpFrame,
 	type GmWaypoint
 } from "@/engine/foundation/gameplay/gm-local-commands";
-import { decodeReverseMapPoints, type ReverseMapPoint } from "@/engine/foundation/gameplay/reverse-return-map";
+import { decodeReverseMapPoints } from "@/engine/foundation/gameplay/reverse-return-map";
 import {
 	fortressBootstrap,
 	advanceFortressCountdowns,
@@ -248,13 +271,16 @@ import {
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
-	fortressTaxNotice,
 	fortressDismissNotice,
 	fortressStructureNotice,
 	type FortressApplication,
 	type FortressStructureNoticeReference
 } from "@/engine/foundation/gameplay/fortress";
+import { fortressBlessingNotice } from "@/engine/foundation/gameplay/fortress-blessing";
+import { fortressDungeonNotice } from "@/engine/foundation/gameplay/fortress-dungeon-notice";
+import { fortressTaxNotice, fortressTaxRefusal } from "@/engine/foundation/gameplay/fortress-tax-notice";
 import {
+	FORTRESS_BLESSING,
 	FORTRESS_DUNGEON_CREATE,
 	FORTRESS_DUNGEON_ENTER,
 	FORTRESS_DUNGEON_QUERY,
@@ -314,6 +340,7 @@ import {
 import {
 	ACADEMY_OPEN_FEE,
 	academyBootstrap,
+	continuedAcademy,
 	academyCompulsoryGraduateRequest,
 	academyDisbandRequest,
 	academyGraduateRequest,
@@ -327,6 +354,7 @@ import {
 	academyOpenRequest,
 	academyPassBuffRequest
 } from "@/engine/foundation/gameplay/academy";
+import { academyJoinAnswer, academyJoinRequestPacket } from "@/engine/foundation/gameplay/academy-join";
 import {
 	academyAcknowledgment,
 	academyBuffNotices,
@@ -381,6 +409,7 @@ import {
 	commerceInteger,
 	liveShopTransport
 } from "@/engine/foundation/gameplay/commerce";
+import { jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 import { actionEmote, quickSlotItemSlot, quickSlot, TRACE_ACTION_ID } from "@/engine/foundation/gameplay/quickslots";
 import { reconcileQuickslotInventory } from "@/engine/foundation/gameplay/quickslot-inventory";
 import { createTraining } from "./training/training";
@@ -408,6 +437,7 @@ import { partyLootNotice } from "@/engine/foundation/gameplay/party-loot";
 import { COS_DISTANCE_ERROR, cosDistanceNotice } from "@/engine/foundation/gameplay/cos-distance-notice";
 import { pickupNotice } from "@/engine/foundation/gameplay/pickup-notice";
 import {
+	effectReplacement,
 	skillAdmitsPredictedTarget,
 	skillCatalog,
 	skillMpCost,
@@ -416,9 +446,16 @@ import {
 	type SkillMetadata
 } from "@/engine/foundation/gameplay/skill-catalog";
 import { createCastMotionLock } from "@/engine/foundation/gameplay/cast-motion-lock";
+import { createCastMotionEnds } from "@/engine/foundation/gameplay/cast-motion-end";
 import { createSkillPressQueue, decidePress } from "@/engine/foundation/gameplay/skill-queue";
 import { combatAdmissionRadius, combatStopPoint, refBodyRadius } from "@/engine/foundation/gameplay/combat-spacing";
-import { equippedWeaponKind, NO_AMMUNITION, pressAdmission } from "@/engine/foundation/gameplay/press-admission";
+import {
+	BODY_BERSERK,
+	decideReplacement,
+	equippedWeaponKind,
+	NO_AMMUNITION,
+	pressAdmission
+} from "@/engine/foundation/gameplay/press-admission";
 import { movementHeading } from "@/engine/foundation/gameplay/native-movement";
 import {
 	bootstrapProgression,
@@ -474,6 +511,7 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro-dot";
 import {
 	BAG_FIRST_SLOT,
+	combatPetRecoveryMs,
 	emptyMacroPotionQueue,
 	MACRO_ROW_BUFF_ITEM,
 	MACRO_ROW_PET_CURE,
@@ -481,6 +519,7 @@ import {
 	MACRO_ROW_PET_HUNGER,
 	MACRO_ROW_PET_RESURRECT,
 	MACRO_ROW_PET_SUMMON,
+	macroCombatPetRecoveryBlocks,
 	macroPetFacts,
 	macroPetLiving,
 	macroPotionBagSlot,
@@ -492,8 +531,10 @@ import {
 import {
 	emptyMacroSkillLoop,
 	MACRO_SKILL_QUEUE_HOLD_MS,
+	MACRO_SKILL_REARM_MS,
 	MACRO_SKILL_SWAP_MS,
 	macroBuffAlreadyOn,
+	macroBuffLostOnRestore,
 	macroBuffSwapCandidates,
 	macroInventoryAfterEquipmentMove,
 	macroInventoryAfterSwap,
@@ -505,12 +546,16 @@ import {
 	pickMacroSkill
 } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
+	HUNT_BYTE_PICKUP,
 	HUNT_BYTE_PILLAR,
 	HUNT_BYTE_RANGE,
 	HUNT_RANGE_IN_PLACE,
 	huntBerserkMatches,
 	huntContains,
 	huntItemKind,
+	huntKeepsClicked,
+	energyOfLifeSlot,
+	huntReturnSlot,
 	huntMunitionCount,
 	huntPreferredMonster,
 	huntRangeReach,
@@ -523,6 +568,8 @@ import {
 	type HuntMonsterPriority,
 	wornEquipmentBroken
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { macroPetSkills } from "@/engine/foundation/gameplay/macro-pet-skill";
+import { partyReviveGuard, REVIVE_PAUSED } from "@/engine/foundation/gameplay/macro-party-revive";
 import {
 	MACRO_NOTICE_TELEPORT_OFF,
 	MACRO_NOTICE_TOWN_OFF,
@@ -538,6 +585,8 @@ import {
 	MACRO_ROW_HP,
 	MACRO_ROW_MP,
 	MACRO_SKILL,
+	MACRO_POTION,
+	macroAvailable,
 	OP_MACRO_CONFIG,
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
@@ -550,6 +599,7 @@ import {
 } from "@/engine/foundation/gameplay/attendance";
 import { createCaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { createServerEvent } from "./server-event/server-event";
+import { createServerMission } from "./server-mission/server-mission";
 import { createUniqueDamageRank } from "./unique-rank/unique-rank";
 import { createAttendance } from "./attendance/attendance";
 // The v1.188 Collection Book's snapshot lane (#4898).
@@ -562,13 +612,22 @@ import { arenaApplyRequest, arenaCancelRequest } from "@/engine/foundation/gamep
 import { createUniqueStatus } from "./unique-status/unique-status";
 import { createUniqueHistory, OP_UNIQUE_HISTORY_REQUEST } from "./unique-history/unique-history";
 import {
+	createTempleReputation,
+	encodeTempleReputationAsk,
+	OP_TEMPLE_REPUTATION_REQUEST
+} from "./temple-reputation/temple-reputation";
+import {
 	createDynamicRanking,
 	dynamicRankingBoardByte,
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
+import { createPvpDuel, readyDuelRequest } from "./pvp-duel/pvp-duel";
+import { createCrafting } from "./crafting/crafting";
+import { eventJoinRequest } from "@/engine/foundation/gameplay/event-calls";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
+import { createBerserkLooks } from "./berserk-look/berserk-look";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
 	REVERSE_RETURN_ENROLL,
@@ -586,6 +645,12 @@ import {
 	withNameplates
 } from "@/engine/foundation/gameplay/staff-roster";
 import { createMostWanted } from "./most-wanted/most-wanted";
+import {
+	decodeFellowLoadout,
+	fellowLoadoutCommand,
+	OP_FELLOW_LOADOUT,
+	type FellowLoadout
+} from "@/engine/foundation/gameplay/fellow-loadout";
 import { createPetTraining } from "./pet-training/pet-training";
 import type {
 	GameplayCommand,
@@ -595,6 +660,7 @@ import type {
 } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import { nearestMonster } from "@/engine/foundation/gameplay/select-nearest";
+import { KNOCKBACK_IMPACT, KNOCKDOWN_IMPACT, knockdownHoldMs } from "@/engine/foundation/gameplay/cast-knockback";
 import { nearestPickable } from "@/engine/foundation/gameplay/pickup-nearest";
 import { npcRefusesWalk } from "@/engine/foundation/gameplay/npc-click-refusal";
 import {
@@ -632,6 +698,7 @@ import {
 	FLAG_WAR_EVENT_OPCODE,
 	FLAG_WAR_REGISTER_REQUEST_OPCODE,
 	FORTRESS_WAR_STATE_OPCODE,
+	EXCHANGE_RESULT_OPCODE,
 	GACHA_WIN_ANNOUNCE_OPCODE,
 	GAME_TIME_OPCODE,
 	GM_COMMAND_ACK_OPCODE,
@@ -642,6 +709,7 @@ import {
 	LOCAL_REBIRTH_REQUEST_OPCODE,
 	MASTERY_LEVEL_UP_RESPONSE_OPCODE,
 	MENTOR_JOIN_ACK_OPCODE,
+	MENTOR_JOIN_REQUEST_OPCODE,
 	MENTOR_LISTING_PAGE_OPCODE,
 	MERCENARY_DISMISS_OPCODE,
 	MOTION_STATE_REQUEST_OPCODE,
@@ -775,6 +843,7 @@ const MACRO_CAST_CLOSE = 2;
 const MACRO_CAST_REFUSED = 2;
 const MACRO_CAST_CLOSE_BYTES = 6;
 const MACRO_CAST_OPEN_TOKEN_OFFSET = 10;
+const MACRO_EFFECT_ATTACH_OPCODE = 0xb419;
 const MACRO_CAST_CLOSE_TOKEN_OFFSET = 2;
 const ITEM_NOTICE_CATEGORY = 1;
 const ITEM_INTERACTION_REFUSAL = 0x35;
@@ -807,6 +876,7 @@ const SUMMON_FLOWER_DOUBLE_CLICK_MS = 500;
 const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
 	"inventory-move",
 	"avatar-move",
+	"job-gear-move",
 	"magic-cube-push",
 	"magic-cube-pop",
 	"item-use",
@@ -817,6 +887,7 @@ const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
 	"shop-sell",
 	"shop-buyback",
 	"storage-move",
+	"storage-take-all",
 	"cos-inventory-move",
 	"cos-transfer",
 	"cos-drop",
@@ -824,6 +895,18 @@ const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
 	"cos-shop-sell"
 ];
 
+/*
+================
+ordersRide
+
+692CB0's rider arm: every attack at a monster or a pet, from the world, a
+quickslot or the Action window, is the ridden companion's order. The server
+refuses a rider's own swing without a word.
+================
+*/
+function ordersRide( target: EntityState, local: EntityState | undefined ): boolean {
+	return !!local?.mountedOn && (target.kind === "monster" || target.kind === "cos");
+}
 /*
 ================
 skillPressAnswer
@@ -851,6 +934,9 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 // Port-only (#3907): the Auto-Hunt tick resends an unanswered request at
 // most once a second.
 const MACRO_HUNT_RETRY_MS = 1000;
+type MacroEnergyUse =
+	| { readonly kind: "charge"; readonly row: CountJobRow; }
+	| { readonly kind: "scroll"; readonly slot: number; };
 // Radius Auto Hunt has no authoritative aggro-end event. Age confirmed hits
 // out so a visible monster that leashed cannot keep its attacker priority.
 const MACRO_HUNT_THREAT_MS = 15_000;
@@ -953,6 +1039,9 @@ export function createGameplay(
 	let consignment = false;
 	// The server's port-only Main Menu entries (SRO_MAIN_MENU, #4962).
 	let mainMenu = false;
+	// Port-only, custom: the shard runs the ranked duel queue
+	// (SRO_PVP_QUEUE), named in the world-entry blob.
+	let pvpQueue = false;
 	// The server's port-only job-suit armour rule (jobSuitHidesArmor).
 	let jobSuitHidesArmor = false;
 	// The server's port-only Moonlit Ash thief suit rule (moonlitThiefSuit).
@@ -960,6 +1049,11 @@ export function createGameplay(
 	// The server's later-native (v1.696) Fellow riding rule
 	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
 	let fellowRiding = false;
+	// The server's later-native (v1.696) Fellow loadout rule
+	// (SRO_FELLOW_LOADOUT, #4797): the loadout is asked for and offered.
+	let fellowLoadoutRule = false;
+	// The server's port-only attack-pet expansion switch (SRO_ATTACK_PET_EXPANSION).
+	let attackPetExpansion = false;
 	// The server's later-native (v1.696) Alchemy box rule
 	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
 	let alchemyBox = false;
@@ -971,12 +1065,14 @@ export function createGameplay(
 	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
 	let publishedStorageGoldDepositLimit: number | undefined;
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
+	let storageTakeAllRule = false; // Port-only SRO_STORAGE_TAKE_ALL: the warehouse Withdraw/Deposit All buttons.
 	let shipwreckFrom90Rule = false; // Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck Hole band prints from 90.
 	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
+	let shardHelp: readonly string[] = [];
 	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
 	let v1696SocialRule = false; // Port-only SRO_V1696_SOCIAL: the v1.696 social actions answer.
-	// The port-only reverse return map table (reverse-return-map.ts).
-	let reverseMapPoints: readonly ReverseMapPoint[] = [];
+	// Optional Reverse Return destinations advertised at character login.
+	let reverseDestinations: Pick<GameplayState, "reverseMapPoints" | "reverseReturnParty"> = {};
 	let warnings = [ false, false ];
 	let options = initialGameOptions();
 	let eligibility = { gm: false, pcRoomEvent: false };
@@ -986,7 +1082,7 @@ export function createGameplay(
 	// The 0x3FCD roster as sent and the 0x3FD3 names with the glow off;
 	// staffRoster is the two merged (staff-roster.ts withNameplates).
 	let staffRosterSent: readonly StaffRosterEntry[] = [], staffNameplatesOff: readonly string[] = [];
-	let autoPotionInputBlocked = false, autoPotionItemMallOpen = false;
+	let autoPotionInputBlocked = false;
 	let autoPotion = autoPotionBootstrap( {} );
 	let potionFacts: AutoPotionFacts = { alive: false, hp: 0, mp: 0, maxHp: 0, maxMp: 0, abnormal: 0 };
 	// When a vital last carried the server's MP figure to this client: a
@@ -1017,6 +1113,8 @@ export function createGameplay(
 	// 877230: *(pDeadreckon + 0x48) deadline suppressing ground/angle movement
 	// packets for 500 ms after a ground-targeted skill press sends 0x72CD.
 	let groundSkillMoveSuppressUntil = 0;
+	// When the server walks a knocked-down local player again.
+	let downUntil = 0;
 	// groundWalkRefusal() was null at the last step (published, #1440).
 	let walkPredictable = false;
 	// The last step's refusal was a holding gate (cast, suppress): a click
@@ -1028,13 +1126,20 @@ export function createGameplay(
 	const feedback = createFeedback();
 	// Port-only diagnostics (#3508): the speed frames, effects and mount the
 	// client applied, for a bug report (speed-journal.ts).
-	const speedJournal = createSpeedJournal();
+	const speedJournal = createSpeedJournal(), cosJournal = cosJournalRows.createCosJournal();
 	const pickup = createPickup();
+	const repeatPress = createRepeatPress();
 	const actionSession = createActionSession();
 	const cosPickup = createCosPickup();
 	// Port-only, not native (SRO_INVENTORY_SORT): the container sort a
 	// window's sort button starts.
 	const inventorySort = createInventorySortRun();
+	// Port-only, custom (SRO_STORAGE_TAKE_ALL): the warehouse direction a
+	// Withdraw All / Deposit All button starts.
+	const storageTakeAll = createStorageTakeAllRun();
+	const petBagRun = createPetBagRun();
+	// One pace for every bulk action: they share the server's budget.
+	const bulkPace = createBulkRequestPace();
 	const training = createTraining( send );
 	// The held skill press, the newest denial and the round-trip estimate
 	// (skill-queue.ts).
@@ -1058,6 +1163,7 @@ export function createGameplay(
 		tradeProgress = createTradeProgress(),
 		caravanHire = createCaravanHire(),
 		serverEvent = createServerEvent(),
+		serverMission = createServerMission(),
 		uniqueRank = createUniqueDamageRank(),
 		jobHonor = createJobHonor(),
 		attendance = createAttendance(),
@@ -1067,14 +1173,19 @@ export function createGameplay(
 		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
+		templeReputation = createTempleReputation(),
 		dynamicRanking = createDynamicRanking(),
+		crafting = createCrafting(),
+		pvpDuel = createPvpDuel(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
 		achievementWindow = createAchievementWindow(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
+		berserkLooks = createBerserkLooks(),
 		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
+	let fellowLoadout: FellowLoadout | undefined;
 	/*
 ================
 sendFrame
@@ -1205,6 +1316,7 @@ when the cast finally started.
 	): WireFrame {
 		const oneWay = skillPress.oneWayMs();
 		sendFrame( frame );
+		repeatPress.clear();
 		skillPress.sent( now, skillId, target || undefined );
 		if ( prediction === "cast" ) {
 			combat.pressed( skillId, now + oneWay, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS, now );
@@ -1226,8 +1338,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 	function pressAdmitted(
 		metadata: SkillMetadata | undefined,
 		local: EntityState | undefined,
-		mpInFlight = 0,
-		instant = false
+		press: "ordinary" | "instant" | { readonly queuedMp: number; } = "ordinary"
 	): boolean {
 		if ( !metadata || !local ) return false;
 		// TargetActionSkill refuses every mounted press and consumes a seated
@@ -1237,7 +1348,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 		const admission = pressAdmission( {
 			// Instant coatings take the server's separate activity lane; the
 			// server, not the ordinary press predictor, owns their replacement.
-			admit: instant && metadata.admit ? { ...metadata.admit, replace: undefined } : metadata.admit,
+			admit: press === "instant" && metadata.admit ? { ...metadata.admit, replace: undefined } : metadata.admit,
 			needsFooting: metadata.needsFooting,
 			mpCost: skillMpCost( metadata, potionFacts.maxMp )
 		}, {
@@ -1246,7 +1357,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			maxHp: potionFacts.maxHp,
 			// MP the server has spent but no vital has shown yet counts as
 			// spent (#4745): the queued cast starts after the blocking one.
-			mp: potionFacts.mp - mpInFlight,
+			mp: potionFacts.mp - (typeof press === "object" ? press.queuedMp : 0),
 			maxMp: potionFacts.maxMp,
 			body: local.appearanceState?.[2] ?? 0,
 			mounted: !!local.mountedOn,
@@ -1255,9 +1366,11 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			fortressRole: guildSelf( social )?.role,
 			// 59D870 reads the effects on the caster and its running cast.
 			effects: combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map( effect =>
-				catalog.find( row => row.id === effect.skill )?.admit?.replace
+				effectReplacement( catalog.find( row => row.id === effect.skill ) )
 			),
-			casting: combat.state().casts.some( cast => cast.caster === localGid && cast.cancelledAtMs === undefined )
+			// Only a confirmed queue has checked the closing casts below.
+			casting: typeof press !== "object" &&
+				combat.state().casts.some( cast => cast.caster === localGid && cast.cancelledAtMs === undefined )
 		} );
 		return admission.kind === "admit";
 	}
@@ -1352,13 +1465,29 @@ or transforms the attack, and the click stays server-led.
 	*/
 	function basicAttackRow(): SkillMetadata | undefined {
 		const kind = equippedWeaponKind( inventory.state().inventory );
+		const names = ( row: SkillMetadata | undefined ): boolean => {
+			if ( !row?.basicAttack || !row.admit ) return false;
+			const [first, second] = row.admit.weaponKinds;
+			return first === 0xff && second === 0xff || first === kind || second === kind;
+		};
 		for ( const id of bindings.skills ) {
 			const row = catalog.find( candidate => candidate.id === id );
-			if ( !row?.basicAttack || !row.admit ) continue;
-			const [first, second] = row.admit.weaponKinds;
-			if ( first === 0xff && second === 0xff || first === kind || second === kind ) return row;
+			if ( names( row ) ) return row;
 		}
-		return undefined;
+		// Port-only, custom: a character can hold no skills at all (every one
+		// removed), and then no binding names the weapon's basic attack. The
+		// catalogue still carries that row, so admit the swing by the equipped
+		// weapon's kind instead of withholding every ranged attack.
+		if ( !kind ) return undefined;
+		const authored = catalog.find( row =>
+			row.basicAttack && row.admit &&
+			(row.admit.weaponKinds[0] === kind || row.admit.weaponKinds[1] === kind)
+		);
+		if ( authored ) return authored;
+		return catalog.find( row =>
+			row.basicAttack && row.admit && row.admit.weaponKinds[0] === 0xff &&
+			row.admit.weaponKinds[1] === 0xff
+		);
 	}
 	/*
 ================
@@ -1526,7 +1655,10 @@ the queued cast's own check runs against what remains.
 			local.movementMode === MOVEMENT_SEATED || local.appearanceState?.[0] === 2
 		) return;
 		const rate = local.animationRate && local.animationRate < 1 ? local.animationRate : 1;
-		let blockingEnd = -Infinity, hasBlocking = false, unseenMp = 0;
+		const metadata = catalog.find( row => row.id === queued.skill );
+		if ( !metadata?.actionMs || metadata.groundTarget ) return;
+		const replace = metadata.admit?.replace;
+		let hasBlocking = false, unseenMp = 0;
 		for ( const c of combat.state().casts ) {
 			if ( c.caster !== localGid || c.cancelledAtMs !== undefined ) continue;
 			const row = catalog.find( entry => entry.id === c.skill );
@@ -1536,18 +1668,19 @@ the queued cast's own check runs against what remains.
 			) return;
 			const effectiveActionMs = row.actionMs / rate;
 			if ( c.receivedAtMs + effectiveActionMs <= queued.sinceMs ) continue;
-			const serverEnd = c.receivedAtMs - oneWay + effectiveActionMs;
-			if ( serverEnd > blockingEnd ) blockingEnd = serverEnd;
+			if ( now < c.receivedAtMs - oneWay + effectiveActionMs ) return;
+			// A closing cast can still add an effect before the queued press.
+			// Check it independently of effects already present. Unknown or
+			// conflicting states still wait for the server (#4745).
+			if ( replace && decideReplacement( replace, [ row.admit?.replace ] ).kind !== "admit" ) return;
 			hasBlocking = true;
 			// The blocking cast's MP left the server's pool at its start; a
 			// vital carrying MP since then already shows the spend (#4745).
 			if ( c.receivedAtMs > mpObservedAtMs ) unseenMp += skillMpCost( row, potionFacts.maxMp );
 		}
-		if ( !hasBlocking || now < blockingEnd ) return;
-		const metadata = catalog.find( row => row.id === queued.skill );
-		if ( !metadata?.actionMs || metadata.groundTarget ) return;
-		if ( !pressAdmitted( metadata, local, unseenMp ) ) return;
-		if ( skillCooldown( combat.state().skillCooldowns, queued.skill, metadata.cooldownGroup ?? 0, now ) ) return;
+		if ( !hasBlocking ) return;
+		if ( !pressAdmitted( metadata, local, { queuedMp: unseenMp } ) ) return;
+		if ( skillCooldown( combat.state().skillCooldowns, metadata, now ) ) return;
 		if ( metadata.targetRequired && queued.target === undefined ) return;
 		const target = queued.target !== undefined ? readEntity( queued.target ) : undefined;
 		if ( queued.target !== undefined ) {
@@ -1561,7 +1694,7 @@ the queued cast's own check runs against what remains.
 		if ( target && target.gid !== localGid ) {
 			movement.heading( movementHeading( pose, { ...target, angle: target.heading } ) );
 		}
-		combat.predict( metadata.id, target?.gid ?? 0, now, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS );
+		combat.predict( metadata.id, target?.gid ?? 0, now, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS, oneWay );
 		dirty = true;
 	}
 	/*
@@ -1577,6 +1710,21 @@ scroll's kind-0 row does not.
 	function interactionBlocked() {
 		return npcConversation.interactionLocked() || inventory.interactionWindowOpen() ||
 			returnScroll?.skillId !== undefined;
+	}
+	/*
+================
+endNpcInteraction
+
+Closes whatever NPC service is open and releases the NPC, which ends the
+interaction lock on both sides.
+================
+	*/
+	function endNpcInteraction( now: number ): WireFrame | null {
+		const frame = targeting.releaseService( now ) ?? targeting.release( now );
+		npcConversation.clear();
+		storageTakeAll.cancel();
+		storage.close();
+		return frame;
 	}
 	/*
 	================
@@ -1602,12 +1750,29 @@ scroll's kind-0 row does not.
 	back, and a refused one still started the walking gait. A ground or
 	arrow walk is therefore not sent at all, as while frozen (the outcome
 	is the server's), and any other walk (an NPC approach, a run-up) is
-	sent unpredicted (movement.holdPrediction).
+	sent unpredicted (movement.holdPrediction). A knocked-down player is
+	held the same way: the server keeps its pickup or attack command and
+	walks once it stands (holdApproach).
 	================
 	*/
-	function movementDropped(): boolean {
+	function movementDropped( now: number ): boolean {
+		if ( now < downUntil ) return true;
 		return ((combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0) & MOVEMENT_DROPPED_ABNORMAL) !==
 			0;
+	}
+	/*
+	================
+	trackKnockdown
+
+	A knockdown starts the local player's hold on the ground, timed as the
+	server times it; a knockback ends one, as the server's replaces it.
+	================
+	*/
+	function trackKnockdown( command: import("@/engine/contracts/gameplay").CastDisplacement, now: number ): void {
+		if ( command.kind === KNOCKBACK_IMPACT ) downUntil = 0;
+		if ( command.kind !== KNOCKDOWN_IMPACT ) return;
+		const skill = combat.state().casts.find( cast => cast.token === command.token )?.skill;
+		downUntil = now + knockdownHoldMs( skill === undefined ? 0 : motionWindows.get( skill )?.actionMs );
 	}
 	/*
 	================
@@ -1618,7 +1783,13 @@ scroll's kind-0 row does not.
 	================
 	*/
 	function castLocked( now: number ): boolean {
-		return castMotion.locked( combat.state().casts, localGid, now, !actionSession.released() );
+		return castMotion.locked(
+			combat.state().casts,
+			localGid,
+			now,
+			!actionSession.released(),
+			castMotionEnds.running
+		);
 	}
 	/*
 	================
@@ -1646,7 +1817,7 @@ scroll's kind-0 row does not.
 		if ( teleportMode === 1 ) return "teleport";
 		if ( interactionBlocked() || inventory.tradePinned() ) return "blocked";
 		if ( frozen() ) return "frozen";
-		if ( movementDropped() ) return "dropped";
+		if ( movementDropped( now ) ) return "dropped";
 		if ( castLocked( now ) ) return "cast";
 		if ( local.mountedOn && (!activeCos || activeCos.gid !== local.mountedOn || activeCos.dead) ) return "mounted";
 		return null;
@@ -1914,6 +2085,7 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	function cancelActionForMovement( clearQueue = false ) {
 		// A ground click also drops a skill press held for its cooldown, and
 		// the run-up to a pressed skill's target.
+		repeatPress.clear();
 		if ( skillPress.cancel() ) dirty = true;
 		if ( skillPress.approachEnded() ) dirty = true;
 		const cancel = actionSession.cancelForMovement( clearQueue );
@@ -1946,7 +2118,7 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// The flag-war event state (flagwar.ts owns the wire): the mission
 	// timer's end on the world clock, the flag carrier, and whether the
 	// last 0x7753 toggle was a sign-up (the join answer's text reads it).
-	let flagWarTimerEndsAt = 0, flagWarCarrierGid = 0, flagWarJoinExpected = false;
+	let flagWarTimerEndsAt = 0, flagWarCarrierGid = 0, flagWarRequest = 0;
 	// Port-only (#1689): a name-change scroll use stays in flight until
 	// its 0xB5BD answer arrives; that answer's refusal bytes then read as
 	// the scroll's own lines. The native error mapper keeps no text at
@@ -2070,10 +2242,14 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// (the bootstrap named spiritSkills, even empty), so the avatar tab
 	// lays out the fifth socket whether or not a Spirit is worn.
 	let spiritSocket = false;
-	const castableSkill = ( id: number ) => bindings.skills.includes( id ) || spiritSkills.includes( id );
+	const castableSkill = ( id: number ) =>
+		bindings.skills.includes( id ) || spiritSkills.includes( id ) || inventory.lendsSkill( id );
 	let catalog: readonly SkillMetadata[] = [];
 	// The local cast's action-state-2 window (CIDecoSkill 8E0A23 / 877240).
 	const castMotion = createCastMotionLock();
+	// Each cast's motion end, reported by the character presentation (cast-motion-end.ts).
+	const castMotionEnds = createCastMotionEnds();
+	let motionWindows = new Map<number, SkillMetadata>();
 	const bindingRepairs = new Map<number, import("@/engine/foundation/gameplay/quickslots").QuickSlot>();
 	/*
 ================
@@ -2153,6 +2329,7 @@ pending copy, and the next settings replay repairs what it commits.
 	// experimentalGameplay); undefined while the row is off, which leaves
 	// the native pickup loop untouched.
 	let petPickupKinds: number | undefined;
+	let petGearFilterRule: import("@/engine/foundation/gameplay/pet-gear-filter").PetGearFilter | undefined;
 	// The Experimental smallest-stack reload row (#4527, port-only): off
 	// is the native lowest-bag-slot reload; the server holds the choice
 	// (sendAmmoReloadPreference), declared at every worldReady while on
@@ -2164,17 +2341,20 @@ pending copy, and the next settings replay repairs what it commits.
 	// Port-only (#3907): the Experimental "SRO Macro" row, and the macro
 	// auto-potion's row order (checkMacroPotion), auto-skill cursors
 	// (checkMacroSkill), and auto-hunt start clock (checkMacroHunt).
-	let sroMacroEnabled = false;
-	let macroPotionQueue = emptyMacroPotionQueue();
+	let sroMacroEnabled = false, unifiedPotionRecovery = false;
+	let enableAfterPotionSave = false;
+	let macroVigor: import("@/engine/foundation/gameplay/sro-macro-vigor").MacroVigorBook | undefined;
+	let macroPotionQueue = emptyMacroPotionQueue( true );
+	let combatPetRecoveryUntilMs = 0;
 	let macroSkillLoop = emptyMacroSkillLoop();
 	// Port-only, custom. Serialize Warlock DoT presses through the server's
 	// cast close, after every recipient attachment has been published.
 	let macroDotLimit = false;
 	let macroDotFlight: { skill: number; gid: number; token?: number; armed?: boolean; } | undefined;
-	// Port-only: the attack press queued behind a running cast (the server
-	// keeps one and a newer press replaces it). It holds the attack step until
-	// that skill starts, so the list keeps its order (checkMacroSkill).
-	let macroQueuedAttack: { skill: number; atMs: number; } | undefined;
+	// GameWorld has one back slot. A newer object action would replace it.
+	let macroQueuedAttack: { skill: number; gid: number; atMs: number; armed: boolean; } | undefined;
+	// The Auto-Skills attacks the server refused since the last cast opened.
+	const macroRefusedAttacks = new Set<number>();
 	// Inventory owns the outstanding move. Attribute its response to the
 	// macro entry that sent it (0 is the return to the attack loadout).
 	let macroSwapPending: number | undefined;
@@ -2199,13 +2379,28 @@ pending copy, and the next settings replay repairs what it commits.
 	>();
 	let macroHuntStartedAtMs = 0;
 	let macroStayInCenter = false;
+	let macroEmptyAttackSwing = false;
+	let partyRevive = partyReviveGuard();
+	const petSkills = macroPetSkills();
 	// Undefined Berserk mode leaves the later-native byte 2 in charge.
 	const macroHuntPolicy = {
+		partyRevive: false,
+		petSkills: false,
 		berserk: undefined as HuntBerserkMode | undefined,
 		priority: undefined as HuntMonsterPriority | undefined,
 		munition: false
 	};
-	const macroCoating = { enabled: false, pending: undefined as { skill: number; until: number; } | undefined };
+	// Port-only, custom (owner 2026-12-12): the Macro always casts its
+	// configured imbue at the start of an attack; it is the Macro's standard
+	// behaviour, not a switch. Manual selection and attacks never take it.
+	// Keep missing replies bounded without counting admission as attachment.
+	const MACRO_COATING_OPEN_MS = 600;
+	const macroCoating = {
+		target: 0,
+		tried: new Set<number>(),
+		parked: new Set<number>(),
+		pending: undefined as { skill: number; target: number; until: number; opened: boolean; } | undefined
+	};
 	// B341 refuses; success spends the gauge in 30B3. Until one arrives,
 	// custom Auto Hunt will not repeat a Berserk request. Manual presses
 	// and the native Hunt mode keep their existing command admission.
@@ -2217,6 +2412,7 @@ pending copy, and the next settings replay repairs what it commits.
 		returning: false,
 		searchIndex: 0,
 		retryWalkAt: 0,
+		retryEnergyAt: 0,
 		returnGoal: undefined as Pose | undefined
 	};
 	// The last Auto-Hunt request and when it went out: one request per
@@ -2277,7 +2473,8 @@ reuse gate as manual activation. Recovery completion is server-owned.
 		// An item use opens an inventory transaction with a deadline: none
 		// starts on the loading screen. The server pushes vitals at game-ready,
 		// which re-evaluates every channel once the world is live.
-		if ( !live ) return;
+		const macro = sroMacro.view();
+		if ( !live || (unifiedPotionRecovery && macro && macroAvailable( macro, MACRO_POTION )) ) return;
 		const result = checkAutoPotionTimer( potionTimers[kind], {
 			kind,
 			settings: autoPotion,
@@ -2312,6 +2509,10 @@ interaction and Item Mall (561DF0/561E26 only cancels +0x7D4 delay actions
 consumable bands 1 and 2, and kind-0 return delays never raise +0x36C
 (75632B -> 6B14E0); in v1.696 (6910D0 -> 6931B0 -> 692E00 -> 803DC0), the
 macro executor likewise tests no cast state (#5176).
+
+Port-only, not native: an open Item Mall does not stop automatic use. The
+original's refusal left a player who read the mall in the field without
+potions. A purchase does not wait for the use either (inventory mallBusy).
 ================
 	*/
 	function useAutomaticItem(
@@ -2328,7 +2529,7 @@ macro executor likewise tests no cast state (#5176).
 		const conversation = npcConversation.state();
 		const shopActive = conversation.phase !== "closed" &&
 			conversation.gid === targeting.state().target && inventory.state().shop?.npc === conversation.gid;
-		if ( stallVisible || autoPotionItemMallOpen || shopActive || storage.state() ) {
+		if ( stallVisible || shopActive || storage.state() ) {
 			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, ITEM_INTERACTION_REFUSAL );
 			if ( notice && !quiet ) api.notice( notice );
 			return false;
@@ -2370,7 +2571,7 @@ container sort. Returns true when the sort ended, so the view republishes.
 	*/
 	function stepInventorySort( now: number ): boolean {
 		const container = inventorySort.container();
-		if ( !container ) return false;
+		if ( !container || !bulkPace.due( now ) ) return false;
 		const state = inventory.state(), target = inventorySortTarget( container, state );
 		const { move, ended } = inventorySort.step( {
 			items: target?.items ?? [],
@@ -2380,6 +2581,7 @@ container sort. Returns true when the sort ended, so the view republishes.
 			locked: !target || !live || inventory.interactionWindowOpen() || inventory.tradePinned()
 		} );
 		if ( !move ) return ended;
+		bulkPace.sent( now );
 		try {
 			if ( container === "bag" ) inventory.move( move.source, move.destination, move.quantity, now );
 			else if ( container === "storage" ) {
@@ -2402,6 +2604,72 @@ container sort. Returns true when the sort ended, so the view republishes.
 			// The container refused to compose the request (a slot it no
 			// longer holds): nothing was sent, so the sort ends here.
 			inventorySort.cancel();
+			petBagRun.cancel();
+			return true;
+		}
+		return false;
+	}
+	/*
+================
+stepStorageTakeAll
+
+Port-only, custom (SRO_STORAGE_TAKE_ALL): one tick of a warehouse
+Withdraw All or Deposit All run. Returns true when the run ended, so
+the view republishes.
+================
+	*/
+	function stepStorageTakeAll( now: number ): boolean {
+		const direction = storageTakeAll.direction();
+		if ( !direction || !bulkPace.due( now ) ) return false;
+		const room = presentedStorage(), state = inventory.state();
+		const bagFirst = state.equipmentSlotCount ?? 13, bagEnd = state.inventorySlotCount ?? 0;
+		const authorized = !!room && room.phase === "open";
+		const bagItems = state.inventory.filter( item => item.slot >= bagFirst && item.slot < bagEnd );
+		const sourceItems = !authorized ? [] : direction === "withdraw" ? room!.items : bagItems;
+		const { move, ended, skipped } = storageTakeAll.step( {
+			items: sourceItems,
+			pending: state.inventoryPending,
+			error: state.error,
+			locked: !authorized || !storageTakeAll.matches( room!.npc, !!room!.guild ) || !live ||
+				inventory.interactionWindowOpen() || inventory.tradePinned()
+		} );
+		if ( skipped ) {
+			api.notice( {
+				key: "",
+				text: "Storage: " + skipped + " stack(s) skipped. Check space and item restrictions.",
+				nativeType: 5,
+				value: 0
+			} );
+		}
+		if ( !move ) return ended;
+		bulkPace.sent( now );
+		try {
+			const item = sourceItems.find( row => row.slot === move.source );
+			if ( !item ) throw Error( "Storage take-all slot vanished" );
+			const destItems = direction === "withdraw" ? bagItems : room!.items;
+			const destStart = direction === "withdraw" ? bagFirst : 0;
+			const destEnd = direction === "withdraw" ? bagEnd : room!.capacity;
+			const destination = storageQuickDestination( item, destItems, destStart, destEnd, cosItemCaps );
+			if ( destination === null ) {
+				storageTakeAll.skipSource();
+				return true;
+			}
+			inventory.storageMove(
+				storage.state()!,
+				{
+					type: direction === "withdraw" ? STORAGE_MOVE_WITHDRAW : STORAGE_MOVE_DEPOSIT,
+					source: move.source,
+					destination,
+					quantity: 0,
+					gold: 0
+				},
+				now,
+				cosItemCaps
+			);
+		} catch {
+			// The warehouse refused to compose the request (a slot it no
+			// longer holds): nothing was sent, so the run ends here.
+			storageTakeAll.cancel();
 			return true;
 		}
 		return false;
@@ -2438,11 +2706,51 @@ or no longer the player's (the cos-inventory-move authority).
 	}
 	/*
 ================
+stepPetBagRun
+
+Port-only, not native: one tick of a pick-pet bulk transfer or auto-sell
+run. Returns true when the run ended, so the view republishes.
+================
+	*/
+	function stepPetBagRun( now: number ): boolean {
+		const action = petBagRun.action();
+		if ( !action || !bulkPace.due( now ) ) return false;
+		const state = inventory.state(), record = cosRecords.get( petBagRun.gid() ) ?? null;
+		const entity = record && readEntity( record.gid );
+		const validPet = !!record && record.band === PICK_PET_BAND && !!record.inventory && !record.dead &&
+			record.hp > 0 && entity?.kind === "cos" && entity.ownerGid === localGid &&
+			entity.refObjId === record.refObjId;
+		const shopOpen = !!state.shop && !state.shop.error && state.shop.npc === targeting.state().target;
+		const locked = !validPet || !live ||
+			(action === "sell" ? !shopOpen : inventory.interactionWindowOpen() || inventory.tradePinned());
+		const { move, sell, ended } = petBagRun.step( {
+			record: validPet ? record : null,
+			petItems: validPet ? record.inventory!.map( inventory.present ) : [],
+			playerItems: state.inventory,
+			slots: { capacity: state.inventorySlotCount ?? 0, equipment: state.equipmentSlotCount ?? 13 },
+			caps: cosItemCaps,
+			pending: state.inventoryPending,
+			error: state.error,
+			locked
+		} );
+		if ( !move && !sell ) return ended;
+		bulkPace.sent( now );
+		try {
+			if ( move ) inventory.transferCos( record!, false, move.source, move.destination, now, cosItemCaps );
+			else if ( sell ) inventory.cosTrade( record!, false, sell.slot, sell.quantity, 0, now );
+		} catch {
+			petBagRun.cancel();
+			return true;
+		}
+		return false;
+	}
+	/*
+================
 checkMacroPotion
 
 Port-only, not native (#3907): one tick of the SRO Macro's character and
-pet auto-potion (sro-macro-potion.ts), while the Experimental row is on and
-the server has accepted Auto-Potion ON. A row's item is the first bag
+pet auto-potion (sro-macro-potion.ts) when either SRO Macro or unified T
+is enabled and the server accepts Auto-Potion ON. A row uses the first bag
 stack of its RefItem ID. Pet revive (row 7) uses Grass with the summoner
 slot (006921a0 / 0x803dc0); summon (row 8) uses the summoner alone.
 The attempts are quiet: the loop retries every tick, so a standing
@@ -2451,8 +2759,8 @@ refusal would otherwise repeat its notice.
 	*/
 	function checkMacroPotion( now: number ) {
 		const settings = sroMacro.view();
-		if ( !live || !sroMacroEnabled || !settings?.potionOn || autoPotionInputBlocked ) {
-			macroPotionQueue = emptyMacroPotionQueue();
+		if ( !live || !(sroMacroEnabled || unifiedPotionRecovery) || !settings?.potionOn || autoPotionInputBlocked ) {
+			macroPotionQueue = emptyMacroPotionQueue( true );
 			return;
 		}
 		const bag = inventory.state().inventory;
@@ -2470,7 +2778,7 @@ refusal would otherwise repeat its notice.
 		// COS vitals never carry max HP (0x33A6); the spawn catalog and the
 		// pet-training combat profile do (native pet object +0x2c / vtable).
 		const training = petTraining.state();
-		const pet = macroPetFacts( {
+		const petInput = {
 			records: [ ...cosRecords.values() ].map( record => {
 				const trained = training?.gid === record.gid ? training.stats?.maxHp : undefined;
 				const spawned = readEntity( record.gid )?.maxHp;
@@ -2483,13 +2791,42 @@ refusal would otherwise repeat its notice.
 			vitals: combat.state().vitals,
 			bag,
 			summonRef: potionSlot( settings.potion, MACRO_ROW_PET_SUMMON ).item
-		} );
-		const petGid = pet.present ? macroPetLiving( [ ...cosRecords.values() ], cosSelection.selected() ) : 0;
+		};
+		const pet = macroPetFacts( petInput );
+		const petGid = macroPetLiving( petInput.records, petInput.selectedGid );
+		// Unified T leaves bands 1 and 2 to transport recovery. Only HP and cure
+		// change targets: food, revival and summon still see the original selection.
+		const recoveryGid = unifiedPotionRecovery ? macroPetLiving( petInput.records, petGid, true ) : petGid;
+		const recoveryPet = recoveryGid && recoveryGid !== petGid ?
+			macroPetFacts( { ...petInput, selectedGid: recoveryGid } ) :
+			pet;
+		const recoverySummonerSlot = now < combatPetRecoveryUntilMs ?
+			macroPotionBagSlot( settings.potion, MACRO_ROW_PET_SUMMON, bag ) :
+			undefined;
+		const recoverySummoner = recoverySummonerSlot === undefined ?
+			undefined :
+			bag.find( item => item.slot === recoverySummonerSlot );
+		const vigor = macroVigor?.[social.localName];
 		macroPotionQueue = rearmMacroPotion( macroPotionQueue, now );
 		for ( const row of macroPotionQueue.ready ) {
+			if ( recoverySummoner && macroCombatPetRecoveryBlocks( row, recoverySummoner.typeFlags ) ) continue;
 			const skillId = row === MACRO_ROW_BUFF_ITEM ? buffSkillId : 0;
-			if ( !macroPotionWants( settings.potion, row, facts, skillId, pet ) ) continue;
-			const slot = macroPotionBagSlot( settings.potion, row, bag );
+			const recovery = row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_CURE;
+			if ( recovery && !recoveryGid ) continue;
+			if (
+				!macroPotionWants(
+					settings.potion,
+					row,
+					facts,
+					skillId,
+					recovery ? recoveryPet : pet,
+					vigor,
+					unifiedPotionRecovery
+				)
+			) {
+				continue;
+			}
+			const slot = macroPotionBagSlot( settings.potion, row, bag, vigor );
 			if ( slot === undefined ) continue;
 			let used = false;
 			if ( row === MACRO_ROW_PET_RESURRECT ) {
@@ -2500,17 +2837,16 @@ refusal would otherwise repeat its notice.
 					selectedGid: cosSelection.selected(),
 					revivalSlot: summonSlot
 				} );
-			} else if (
-				row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_HUNGER || row === MACRO_ROW_PET_CURE
-			) {
-				if ( !petGid ) continue;
+			} else if ( recovery || row === MACRO_ROW_PET_HUNGER ) {
+				const targetGid = recovery ? recoveryGid : petGid;
+				if ( !targetGid ) continue;
 				// Aim the pet item at the living pet through its use context,
 				// as resurrect does: the pet window's selection is the
 				// player's choice, and the macro never moves it.
 				const flags = inventory.state().inventory.find( item => item.slot === slot )?.typeFlags;
 				const aimed = flags === undefined ?
 					null :
-					autoPotionTarget( flags, [ ...cosRecords.values() ], petGid );
+					autoPotionTarget( flags, [ ...cosRecords.values() ], targetGid );
 				if ( !aimed ) continue;
 				used = useAutomaticItem( slot, now, true, aimed );
 			} else {
@@ -2540,15 +2876,29 @@ holds until it ends, as before.
 	*/
 	function localCastHolds( now: number ): boolean {
 		return combat.state().casts.some( c => {
-			if ( c.caster !== localGid || c.cancelledAtMs !== undefined ) return false;
-			const row = catalog.find( row => row.id === c.skill );
-			// A wall's cast holds until the wall retires, a sequence root's until
-			// the server closes it after its last linked stage (cast-motion-lock).
+			if ( c.caster !== localGid || c.cancelledAtMs !== undefined || c.resultOnly ) return false;
+			const row = motionWindows.get( c.skill );
+			// A wall's cast holds until the wall retires; any other until its
+			// last motion stage ends (cast-motion-end.ts), a chain's with the
+			// root clip that carries every linked stage.
 			if ( row?.holdsCaster ) return true;
-			if ( row?.chain && c.cancellationRequestedAtMs === undefined ) return true;
-			const actionMs = row?.actionMs;
-			return !actionMs || c.receivedAtMs === undefined || now - c.receivedAtMs < actionMs;
+			return castMotionEnds.running( c, now, row );
 		} );
+	}
+	/*
+================
+finishEndedMotions
+
+Retire every cast whose last motion stage ended (8E60C0 -> ExitCastState
+-> RequestCancellation): the server sends no close at a normal end.
+================
+	*/
+	function finishEndedMotions( now: number ) {
+		const casts = combat.state().casts;
+		for ( const due of castMotionEnds.due( casts, now, skill => motionWindows.get( skill ) ) ) {
+			combat.finishMotion( due.token, due.atMs );
+		}
+		castMotionEnds.prune( combat.state().casts );
 	}
 	/*
 ================
@@ -2578,7 +2928,7 @@ The state half of predictPickupRunUp's gate, shared with the snapshot's
 pickupPredictable: a pickup click now would reach the run-up and start
 it. The dispatch gates that intercept a pickup first (teleport mode,
 seated) and the run-up's own holds (a live cast incl. a held wall or
-chain root, any mount, death) all close it; it differs from the ground
+chain root, any mount, death, a dropped walk) all close it; it differs from the ground
 click's gate (groundWalkRefusal) exactly there, so the main-thread
 mover predicts a pickup leg only when the worker walks one (#1567).
 The item's space and range are per-click and stay with the callers.
@@ -2587,7 +2937,7 @@ The item's space and range are per-click and stay with the callers.
 	function pickupPredictableNow( now: number, local: EntityState | undefined ): boolean {
 		return protocol === 1 && teleportMode !== 1 &&
 			local?.movementMode !== MOVEMENT_SEATED && !local?.mountedOn &&
-			local?.appearanceState?.[0] !== 2 && !localCastHolds( now );
+			local?.appearanceState?.[0] !== 2 && !movementDropped( now ) && !localCastHolds( now );
 	}
 	/*
 ================
@@ -2697,11 +3047,13 @@ clears it when another character enters.
 	function clearState( keepChat = false ) {
 		actionSession.clear();
 		inventorySort.cancel();
+		petBagRun.cancel();
 		// The next character's report must not carry this one's bag rows.
 		inventoryJournal = [];
 		journalRows = null;
 		journalBag = new Map();
 		groundSkillMoveSuppressUntil = 0;
+		downUntil = 0;
 		summonFlowerPlacement = null;
 		summonFlowerSentAtMs = null;
 		walkPredictable = false;
@@ -2712,16 +3064,23 @@ clears it when another character enters.
 		caravanStars.clear();
 		contributorTitles.clear();
 		sroMacro.clear();
-		macroPotionQueue = emptyMacroPotionQueue();
+		partyRevive = partyReviveGuard();
+		petSkills.reset();
+		macroPotionQueue = emptyMacroPotionQueue( true );
+		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroDotFlight = undefined;
 		macroSwapWaits.clear();
 		macroQueuedAttack = undefined;
+		macroRefusedAttacks.clear();
 		macroSwapPending = undefined;
 		macroSwapRetries.clear();
 		macroHuntStartedAtMs = 0;
 		berserkPending = false;
 		macroCoating.pending = undefined;
+		macroCoating.target = 0;
+		macroCoating.tried.clear();
+		macroCoating.parked.clear();
 		clearMacroHuntArea();
 		macroHuntLastAction = "";
 		macroHuntLastActionAtMs = 0;
@@ -2738,14 +3097,19 @@ clears it when another character enters.
 		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
 		uniqueHistory.clear();
+		templeReputation.clear();
 		dynamicRanking.clear();
+		crafting.clear();
+		pvpDuel.clear();
 		titleWindow.clear();
 		achievementWindow.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
+		berserkLooks.clear();
 		reverseUserPoint.clear();
 		reverseFlight = 0;
 		petTraining.clear();
+		fellowLoadout = undefined;
 		partyMatching = emptyPartyMatching();
 		partyMatchAutoSession = false;
 		levelCap = NATIVE_LEVEL_CAP;
@@ -2761,7 +3125,6 @@ clears it when another character enters.
 		potionFacts = { alive: false, hp: 0, mp: 0, maxHp: 0, maxMp: 0, abnormal: 0 };
 		potionTimers.fill( emptyAutoPotionTimer() );
 		autoPotionInputBlocked = false;
-		autoPotionItemMallOpen = false;
 		selectionDecal = null;
 		uniqueRefs = uniqueReferences( {} );
 		gmItems.clear();
@@ -2772,6 +3135,7 @@ clears it when another character enters.
 		tradeProgress.clear();
 		caravanHire.reset();
 		serverEvent.clear();
+		serverMission.clear();
 		notices = [];
 		crestUploadInFlight = false;
 		guide = undefined;
@@ -2794,6 +3158,8 @@ clears it when another character enters.
 		spiritSocket = false;
 		catalog = [];
 		castMotion.clear();
+		castMotionEnds.clear();
+		motionWindows = new Map();
 		progression = { masteries: [] };
 		skillGroups.clear();
 		deck = undefined;
@@ -2808,6 +3174,7 @@ clears it when another character enters.
 		if ( keepChat ) chat.suspend();
 		else chat.clear();
 		pickup.clear();
+		repeatPress.clear();
 		cosPickup.clear();
 		quests.clear();
 		npcConversation.clear();
@@ -2838,6 +3205,7 @@ clears it when another character enters.
 		cosItemRefs2.clear();
 		cosWindows = [];
 		paramJobs.reset();
+		storageTakeAll.cancel();
 		storage.reset();
 		abnormalRecords = [];
 		abnormalMask = 0;
@@ -3021,21 +3389,33 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			if ( markerColors !== questMarkerColors ) dirty = true;
 			questMarkerColors = markerColors;
 			petPickupKinds = value.petPickupKinds;
+			petGearFilterRule = value.petGearFilter;
 			const smallestAmmoStack = value.smallestAmmoStack === true;
 			if ( smallestAmmoStack !== ammoReloadSmallest ) {
 				ammoReloadSmallest = smallestAmmoStack;
 				if ( live ) sendAmmoReloadPreference();
 			}
 			sroMacroEnabled = value.sroMacro === true;
+			// T now shares the macro queue. Drop armed belt retries without changing the saved belt.
+			unifiedPotionRecovery = value.unifiedPotionRecovery === true;
+			if ( !unifiedPotionRecovery ) enableAfterPotionSave = false;
+			const macro = sroMacro.view();
+			if ( unifiedPotionRecovery && macro && macroAvailable( macro, MACRO_POTION ) ) {
+				potionTimers.fill( emptyAutoPotionTimer() );
+			}
+			macroVigor = value.macroVigor;
 			macroStayInCenter = value.macroStayInCenter === true;
+			macroEmptyAttackSwing = value.macroEmptyAttackSwing === true;
 			macroHuntPolicy.berserk = value.macroBerserkMode;
 			macroHuntPolicy.priority = value.macroMonsterPriority;
 			macroHuntPolicy.munition = value.macroMunitionReturn === true;
-			macroCoating.enabled = value.macroAttackOnlyImbue === true;
+			macroHuntPolicy.partyRevive = value.macroPartyRevive === true;
+			macroHuntPolicy.petSkills = value.macroPetSkills === true;
 			combat.takeLocalStrikeTargets();
 			macroDotLimit = value.macroDotLimit === true;
 			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
 			predictedQueuedCast = value.predictedQueuedCast === true;
+			inventory.quickGachaRoll( value.quickMagicPang === true );
 		},
 		/*
 ================
@@ -3061,6 +3441,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			// A new login builds a new CGInterface, whose +0x640 starts at zero.
 			if ( !continued ) rebirthMode = 0;
 			pickup.clear();
+			repeatPress.clear();
 			cosPickup.clear();
 			approach = interactionApproachTransition( approach, { kind: "cancel" } );
 			returnScroll = undefined;
@@ -3102,9 +3483,12 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			tradeTiers = (value as { tradeTiers?: unknown; } | null)?.tradeTiers === true;
 			consignment = (value as { consignment?: unknown; } | null)?.consignment === true;
 			mainMenu = (value as { mainMenu?: unknown; } | null)?.mainMenu === true;
+			pvpQueue = (value as { pvpQueue?: unknown; } | null)?.pvpQueue === true;
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
+			fellowLoadoutRule = (value as { fellowLoadoutRule?: unknown; } | null)?.fellowLoadoutRule === true;
+			attackPetExpansion = (value as { attackPetExpansion?: unknown; } | null)?.attackPetExpansion === true;
 			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
@@ -3114,19 +3498,30 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			const arenaOn = (value as { battleArena?: unknown; } | null)?.battleArena === true;
 			battleArena.setEnabled( arenaOn );
 			inventory.setArenaStore( arenaOn );
+			inventory.setSocketStones(
+				publishedSocketStones( (value as { socketStones?: unknown; } | null)?.socketStones )
+			);
+			inventory.setAwakenStones( (value as { awakenStones?: unknown; } | null)?.awakenStones === true );
+			crafting.setRecipes( publishedCraftRecipes( (value as { craftRecipes?: unknown; } | null)?.craftRecipes ) );
 			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
 			wideTradeGold = (value as { wideTradeGold?: unknown; } | null)?.wideTradeGold === true;
 			publishedStorageGoldDepositLimit = acceptedStorageGoldDepositLimit(
 				(value as { storageGoldDepositLimit?: unknown; } | null)?.storageGoldDepositLimit
 			);
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
+			storageTakeAllRule = (value as { storageTakeAll?: unknown; } | null)?.storageTakeAll === true;
 			shipwreckFrom90Rule = (value as { shipwreckFrom90?: unknown; } | null)?.shipwreckFrom90 === true;
 			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
+			const topics = (value as { shardHelp?: unknown; } | null)?.shardHelp;
+			shardHelp = Array.isArray( topics ) ? topics.filter( topic => typeof topic === "string" ) : [];
 			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
 			v1696SocialRule = (value as { v1696Social?: unknown; } | null)?.v1696Social === true;
-			reverseMapPoints = decodeReverseMapPoints(
-				(value as { reverseMapPoints?: unknown; } | null)?.reverseMapPoints
-			);
+			const scroll = value as { reverseMapPoints?: unknown; reverseReturnParty?: unknown; } | null;
+			const reverseMapPoints = decodeReverseMapPoints( scroll?.reverseMapPoints );
+			reverseDestinations = {
+				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
+				...(scroll?.reverseReturnParty === true ? { reverseReturnParty: true } : {})
+			};
 			unlimitedItems = unlimitedItemIds( value );
 			const entryEvents = entryEnvironment( value );
 			warnings = [ false, false ];
@@ -3140,7 +3535,6 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			gmCatalogPending = gmCatalog !== null;
 			potionTimers.fill( emptyAutoPotionTimer() );
 			autoPotionInputBlocked = false;
-			autoPotionItemMallOpen = false;
 			const pc =
 				(value as { character?: { hp?: number; mp?: number; maxHp?: number; maxMp?: number; }; }).character;
 			entryVitals = { hp: pc?.hp, mp: pc?.mp, maxHp: pc?.maxHp, maxMp: pc?.maxMp };
@@ -3163,7 +3557,10 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			caravanHire.reset();
 			// The server sends the gauge's rows at login only; a teleport's
 			// continued bootstrap keeps them, as the native window stays up.
-			if ( !continued ) serverEvent.clear();
+			if ( !continued ) {
+				serverEvent.clear();
+				serverMission.clear();
+			}
 			notices = entryEvents.notices.map( key => ({ key, value: 0, sequence: ++noticeSequence }) );
 			feedback.bootstrap( value );
 			const b = value as {
@@ -3211,7 +3608,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			// flag stays authoritative, and the old scene's in-flight
 			// request and result die with it.
 			academy = continued && academy && nextAcademy?.member ?
-				{ ...academy, member: true, request: null, result: null } :
+				continuedAcademy( academy ) :
 				nextAcademy;
 			pkStatus = pkStatusBootstrap( value );
 			const nextGroups = new Map<number, { group: number; level: number; }>();
@@ -3241,6 +3638,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			spiritSocket = Array.isArray( (value as { spiritSkills?: unknown; }).spiritSkills );
 			catalog = nextCatalog;
 			castMotion.catalog( nextCatalog );
+			motionWindows = new Map( nextCatalog.map( row => [ row.id, row ] ) );
 			worldClock = undefined;
 			environment = entryEvents.state;
 			chat.bootstrap( value );
@@ -3251,6 +3649,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			cosResult = undefined;
 			cosError = null;
 			cosRecords.clear();
+			cosJournal.note( receivedAtMs, cosJournalRows.COS_JOURNAL_CLEARED );
 			petAssists = new Map();
 			petAssistCountdowns = new Map();
 			cosSelection.reset();
@@ -3290,6 +3689,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			cosWindows = [];
 			paramJobs.reset();
 			countJobs.reset();
+			storageTakeAll.cancel();
 			storage.reset();
 			for (
 				const row of (value as {
@@ -3496,6 +3896,7 @@ Entity removal retires targeting and combat references in the same frame.
 				if ( macroDotFlight?.gid === event.gid && !macroDotFlight.token ) macroDotFlight = undefined;
 				combat.remove( event.gid, soundClock );
 				pickup.remove( event.gid );
+				repeatPress.remove( event.gid );
 				targeting.remove( event.gid );
 				if ( skillPress.queued()?.command.gid === event.gid && skillPress.cancel() ) dirty = true;
 				if ( skillPress.targetGone( event.gid ) ) dirty = true;
@@ -3852,7 +4253,7 @@ state here before a command can claim a native wire conversation.
 			) return null;
 			dirty = true;
 			soundClock = now;
-			movement.holdPrediction( movementDropped() );
+			movement.holdPrediction( movementDropped( now ) );
 			if ( command.kind === "arena-decision" ) {
 				if ( command.operation === 0 && !inventory.requestArenaState() ) return null;
 				if ( !localGid || ![ 0, 1, 2, 4, 5 ].includes( command.operation ) || command.id.length > 128 ) {
@@ -3901,6 +4302,19 @@ state here before a command can claim a native wire conversation.
 				if ( !localGid ) return null;
 				return sendFrame( { opcode: OP_UNIQUE_HISTORY_REQUEST, payload: new Uint8Array( 0 ) } );
 			}
+			if ( command.kind === "temple-reputation-request" ) {
+				// Port-only (#5994): 0x74DF {1}, the Temple area Point ask.
+				// Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_TEMPLE_REPUTATION_REQUEST, payload: encodeTempleReputationAsk() } );
+			}
+			if ( command.kind === "craft-learn" || command.kind === "craft-start" || command.kind === "craft-stop" ) {
+				// Port-only (#4575): crafting.ts judges and encodes it.
+				const frame = localGid ? crafting.request( command, now ) : null;
+				if ( !frame ) return null;
+				dirty = true;
+				return sendFrame( frame );
+			}
 			if ( command.kind === "dynamic-ranking" ) {
 				// Port-only (#4960): 0x7FDC, the ranking window's ask
 				// for one board. Not entered yet sends nothing.
@@ -3910,6 +4324,22 @@ state here before a command can claim a native wire conversation.
 					opcode: OP_DYNAMIC_RANKING_REQUEST,
 					payload: new Uint8Array( [ dynamicRankingBoardByte( command.board ) ] )
 				} );
+			}
+			if (
+				command.kind === "pvp-duel-join" || command.kind === "pvp-duel-leave" ||
+				command.kind === "pvp-duel-status" ||
+				command.kind === "pvp-duel-board" || command.kind === "pvp-duel-matches" ||
+				command.kind === "pvp-duel-watch" || command.kind === "pvp-duel-unwatch"
+			) {
+				if ( !localGid ) return null;
+				const frame = readyDuelRequest( command, live, deferredSends );
+				return frame ? sendFrame( frame ) : null;
+			}
+			if ( command.kind === "event-join" ) {
+				// Port-only (SRO_EVENT_CALLS): an event call's link. Not
+				// entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( eventJoinRequest( command ) );
 			}
 			if ( command.kind === "title-window" ) {
 				// The Title window's ask (#3502): 0x7FDB, empty body.
@@ -3947,6 +4377,10 @@ state here before a command can claim a native wire conversation.
 				const request = sendFrame( { opcode: BERSERK_REQUEST_OPCODE, payload: Uint8Array.of( 1 ) } );
 				berserkPending = true;
 				return request;
+			}
+			if ( command.kind === "cast-motion" ) {
+				castMotionEnds.report( command.reports );
+				return null;
 			}
 			if ( command.kind === "effect-cancel" ) {
 				const { skillId, token } = command;
@@ -4023,12 +4457,7 @@ state here before a command can claim a native wire conversation.
 				) return null;
 				return sendFrame( recallAppointmentRequest( command.gid ) );
 			}
-			if ( command.kind === "npc-close" ) {
-				const frame = targeting.release( now );
-				npcConversation.clear();
-				storage.close();
-				return frame;
-			}
+			if ( command.kind === "npc-close" ) return endNpcInteraction( now );
 			// The Forgotten World attendants (party-recall.ts). The exit and
 			// roster rows carry the conversation's NPC gid; the pick a roster
 			// gid; the answer the prompt's serial and the local player's gid.
@@ -4129,6 +4558,21 @@ state here before a command can claim a native wire conversation.
 						action: command.kind === "fortress-intro-query" ? FORTRESS_INTRO_QUERY : FORTRESS_INTRO_SET,
 						fortress: command.fortress,
 						text: command.kind === "fortress-intro-set" ? command.text : undefined
+					} )
+				);
+			}
+			if ( command.kind === "fortress-blessing" ) {
+				// Later-native (#4980): the same manager grant as the tax window.
+				const target = targeting.state();
+				if ( !localGid || target.target !== command.gid || !((target.targetCapabilities ?? 0) & 0x400000) ) {
+					throw Error( "Select a fortress manager" );
+				}
+				return sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: FORTRESS_BLESSING,
+						fortress: command.fortress,
+						reference: command.blessing
 					} )
 				);
 			}
@@ -4264,6 +4708,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
+				targeting.serviceRequested( command.gid, true );
 				storage.open( command.gid );
 				return null;
 			}
@@ -4302,6 +4747,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
+				targeting.serviceRequested( command.gid, true );
 				storage.openGuild( command.gid );
 				return null;
 			}
@@ -4311,6 +4757,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "storage-close" ) {
+				storageTakeAll.cancel();
 				storage.close();
 				dirty = true;
 				return null;
@@ -4319,6 +4766,22 @@ state here before a command can claim a native wire conversation.
 				const room = storage.state();
 				if ( !room ) throw Error( "Storage room is not open" );
 				return inventory.storageMove( room, command.move, now, cosItemCaps );
+			}
+			if ( command.kind === "storage-take-all" ) {
+				const room = presentedStorage(), plan = command.plan;
+				if ( !plan ) {
+					dirty = storageTakeAll.cancel() || dirty;
+					return null;
+				}
+				if (
+					!storageTakeAllRule || room?.phase !== "open" || room.npc !== plan.npc ||
+					!!room.guild !== plan.guild || storageTakeAll.active() || inventory.state().inventoryPending
+				) return null;
+				inventorySort.cancel();
+				petBagRun.cancel();
+				storageTakeAll.start( command.direction, plan );
+				dirty = true;
+				return null;
 			}
 			if ( command.kind === "npc-talk" || command.kind === "npc-withdraw" || command.kind === "npc-choice" ) {
 				const target = targeting.state(), conversation = npcConversation.state();
@@ -4475,20 +4938,7 @@ state here before a command can claim a native wire conversation.
 				// The server serializes revival and rejects already-living actors.
 				const frame = { opcode: LOCAL_REBIRTH_REQUEST_OPCODE, payload: Uint8Array.of( command.choice ) };
 				send( frame );
-				// 5260DE: accepting the kind-3 box while the local
-				// flag-war team byte is set (a live match, in port
-				// terms) also opens the CIFTimedNotice line
-				// UIIT_MSG_FLAGWAR_GO_TO_ZONE (window 0x7530, kind
-				// 0x11): the warp to camp is server-driven, so the
-				// line is the whole client side of the accept. The
-				// port presents it on the notice lane.
-				if ( flagWarTeam !== null && flagWarTimerEndsAt > now ) {
-					notices = [
-						...notices.slice( -99 ),
-						{ key: "UIIT_MSG_FLAGWAR_GO_TO_ZONE", value: 0, sequence: ++noticeSequence }
-					];
-					dirty = true;
-				}
+				// CTF reports the camp wait only after the server queues it.
 				return frame;
 			}
 			if (
@@ -4502,6 +4952,14 @@ state here before a command can claim a native wire conversation.
 			if (
 				interactionBlocked() &&
 				[ "move", "ground-move", "attack", "pickup", "cos-attack" ].includes( command.kind )
+			) return null;
+			// That lock refuses a world click's select too. A portrait (6813E0) and
+			// the target window's X (582020) change only the shown target there,
+			// apart from the NPC the window trades with; here both are the target,
+			// so the NPC stays selected.
+			if (
+				npcConversation.interactionLocked() && (command.kind === "release-target" ||
+					command.kind === "select" && command.gid !== targeting.state().target)
 			) return null;
 			// INFERENCE (#3433): a stall or an open exchange pins the player as
 			// the server does (action PlayerInteractionLocked): no walk, attack
@@ -4517,7 +4975,9 @@ state here before a command can claim a native wire conversation.
 				cancelActionForMovement();
 				if ( command.kind === "ground-move" && command.departing ) sendFrame( logoutCancelRequest() );
 			}
-			if ( (frozen() || movementDropped()) && [ "move", "ground-move" ].includes( command.kind ) ) return null;
+			if ( (frozen() || movementDropped( now )) && [ "move", "ground-move" ].includes( command.kind ) ) {
+				return null;
+			}
 			// 693392..6933bd ground click / 692d07..692d1e entity click:
 			// seated interaction requests stand and RETURNS before any
 			// goal is stored, so the click is dropped, not walked later;
@@ -4549,6 +5009,7 @@ state here before a command can claim a native wire conversation.
 			// that publishes the switch answers, so nothing is sent without it.
 			if ( command.kind === "party-match-card" || command.kind === "party-match-card-close" ) {
 				if ( command.kind === "party-match-card" && !v1696SocialRule ) return null;
+				if ( partyMatchOvertaken( partyMatching, command ) ) return null;
 				const next = partyMatchCardRequest( partyMatching, command );
 				if ( next.frame ) send( next.frame );
 				partyMatching = next.state;
@@ -4565,12 +5026,7 @@ state here before a command can claim a native wire conversation.
 					(command.kind === "party-match-register" || command.kind === "party-match-modify") &&
 					!partyPurposeAllowed( partyActiveJob( inventory.state().inventory ), command.registration.purpose )
 				) return null;
-				// Expiry or a replacement request may win the worker queue race.
-				if (
-					command.kind === "party-match-answer" &&
-					(!partyMatching.request || partyMatching.request.a !== command.a ||
-						partyMatching.request.b !== command.b)
-				) return null;
+				if ( partyMatchOvertaken( partyMatching, command ) ) return null;
 				// The register validator (6356A0): first match prints
 				// a type-4 line and nothing is sent. Modify skips it -
 				// a listing exists by construction there.
@@ -4643,8 +5099,17 @@ state here before a command can claim a native wire conversation.
 				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
 				const next = academyRequest( academy, command, progression.level );
 				send( next.frame );
-				academy = next.state;
+				academy = command.kind === "academy-join" ? { ...next.state, joinStarted: now } : next.state;
 				return next.frame;
+			}
+			if ( command.kind === "academy-join-answer" ) {
+				// The master's box (academy-join.ts); a request already
+				// answered by its timer sends nothing.
+				if ( !academy?.joinRequest ) return null;
+				const frame = academyJoinAnswer( academy.joinRequest, command.accept );
+				academy = { ...academy, joinRequest: null };
+				dirty = true;
+				return sendFrame( frame );
 			}
 			if ( command.kind === "academy-honor-rank" ) {
 				// 5D9CF0 row 0x2E sends 0x72D0 with the selected storage NPC's GID.
@@ -4729,13 +5194,20 @@ state here before a command can claim a native wire conversation.
 				return frame;
 			}
 			if ( command.kind === "macro-switch" ) {
+				// Confirm may bind the first potion and enable it in the same frame.
+				// Run the normal admission checks only against acknowledged bindings.
+				if ( unifiedPotionRecovery && command.macro === MACRO_POTION && sroMacro.saving( MACRO_POTION ) ) {
+					enableAfterPotionSave = command.on;
+					if ( command.on ) return null;
+				}
 				const macroLive = sroMacro.view();
 				// 00dade90: town / empty-potion ON refuses before 0x7554.
 				const inTown = macroRegionIsTown( movement.state().pose?.regionId ?? -1 );
 				const refuse = macroLive ?
 					macroSwitchRefuseNotice( command.macro, command.on, {
 						inTown,
-						potionHasItem: macroPotionHasRegisteredItem( macroLive.potion )
+						potionHasItem: macroPotionHasRegisteredItem( macroLive.potion ) ||
+							!!macroVigor?.[social.localName]?.item
 					} ) :
 					undefined;
 				if ( refuse ) {
@@ -4875,7 +5347,16 @@ state here before a command can claim a native wire conversation.
 					}
 					return frame;
 				}
-				return inventory.process( processCommand, now );
+				const processed = inventory.process( processCommand, now );
+				if ( processCommand.kind === "magic-option-open" ) targeting.serviceRequested( processCommand.gid );
+				// The talk menu ends the grant window's interaction; with no
+				// menu left, the window's own close has to.
+				if ( processCommand.kind === "magic-option-close" ) {
+					const menu = npcConversation.state();
+					const menuOpen = menu.phase !== "closed" && menu.gid === targeting.state().target;
+					if ( !menuOpen && targeting.releaseService( now ) ) dirty = true;
+				}
+				return processed;
 			}
 			if ( command.kind === "inventory-sort" ) {
 				if (
@@ -4883,12 +5364,35 @@ state here before a command can claim a native wire conversation.
 					![ "bag", "storage", "cos" ].includes( command.container ) ||
 					command.container === "cos" && !cosRecords.has( command.gid ?? 0 )
 				) throw Error( "Invalid inventory sort" );
+				petBagRun.cancel();
+				storageTakeAll.cancel();
 				inventorySort.start( command.container, command.gid );
 				return null;
 			}
-			// A player's own inventory command ends a sort: the container is
-			// theirs again, and the sort never plans around a drag in flight.
-			if ( INVENTORY_SORT_CANCELLERS.includes( command.kind ) ) inventorySort.cancel();
+			if ( command.kind === "pet-bag-action" ) {
+				const record = cosRecords.get( command.gid );
+				if (
+					!record || record.band !== PICK_PET_BAND || !record.inventory || record.dead || record.hp === 0 ||
+					entity?.gid !== record.gid || entity.kind !== "cos" || entity.ownerGid !== localGid ||
+					entity.refObjId !== record.refObjId ||
+					(command.action !== "transfer" && command.action !== "sell")
+				) throw Error( "Invalid pick pet bag action" );
+				if ( command.action === "sell" && inventory.state().shop?.npc !== targeting.state().target ) {
+					throw Error( "Merchant selection changed" );
+				}
+				inventorySort.cancel();
+				storageTakeAll.cancel();
+				petBagRun.start( command.action, command.gid );
+				dirty = true;
+				return null;
+			}
+			// A player's own inventory command ends a sort or pet bag run: the
+			// container is theirs again, and runs never plan around a drag in flight.
+			if ( INVENTORY_SORT_CANCELLERS.includes( command.kind ) ) {
+				inventorySort.cancel();
+				petBagRun.cancel();
+				storageTakeAll.cancel();
+			}
 			if (
 				[
 					"inventory-move",
@@ -4912,21 +5416,17 @@ state here before a command can claim a native wire conversation.
 				throw new Error( "Local player is not initialized" );
 			}
 			if ( command.kind === "flagwar-register" ) {
-				// 5D3630 refuses below level 20 locally and sends nothing;
-				// the refusal is the native level-error notice.
-				if ( (progression.level ?? 0) < FLAG_WAR_LEVEL_MIN ) {
-					notices = [ ...notices.slice( -99 ), {
-						key: "UIIT_MSG_FLAGWAR_GAME_JOIN_LEVEL_ERORR",
-						value: 0,
-						sequence: ++noticeSequence
-					} ];
+				const mode = targeting.state().targetFlagWarMode;
+				if ( flagWarRequest || command.mode !== mode || (mode !== 1 && mode !== 2) ) return null;
+				if ( mode === 1 && (progression.level ?? 0) < FLAG_WAR_LEVEL_MIN ) {
+					const line = flagWarNotice( { type: "levelError" }, true, null );
+					if ( line ) notices = [ ...notices.slice( -99 ), { ...line, sequence: ++noticeSequence } ];
 					dirty = true;
 					return null;
 				}
-				// The clicked row's mode says whether this toggle signs up
-				// (mode 1) or cancels (mode 2); the join answer reads it.
-				flagWarJoinExpected = targeting.state().targetFlagWarMode !== 2;
-				return sendFrame( { opcode: FLAG_WAR_REGISTER_REQUEST_OPCODE, payload: new Uint8Array( 0 ) } );
+				const sent = sendFrame( { opcode: FLAG_WAR_REGISTER_REQUEST_OPCODE, payload: new Uint8Array( 0 ) } );
+				flagWarRequest = mode;
+				return sent;
 			}
 			if ( command.kind === "battle-arena-apply" || command.kind === "battle-arena-cancel" ) {
 				// Port-only (#3910): 0x74D3, only while the Experimental row
@@ -5076,6 +5576,14 @@ state here before a command can claim a native wire conversation.
 				new DataView( payload.buffer ).setUint32( 1, record.gid, true );
 				return sendFrame( { opcode: COS_RIDE_REQUEST_OPCODE, payload } );
 			}
+			if ( command.kind === "fellow-loadout" ) {
+				const record = cosRecords.get( command.gid );
+				if ( !record || record.band !== 3 || record.dead || record.hp === 0 ) return null;
+				return sendFrame( {
+					opcode: COS_COMMAND_REQUEST_OPCODE,
+					payload: fellowLoadoutCommand( command.gid, command.operation, command.position, command.slot )
+				} );
+			}
 			if ( command.kind === "cos-training" ) {
 				// Port-only, not native: the seven-byte F0 command (op, arg). The
 				// server owns points, levels, ownership, gear and combat admission.
@@ -5161,13 +5669,14 @@ state here before a command can claim a native wire conversation.
 				) {
 					return sendFrame( { opcode: MERCENARY_DISMISS_OPCODE, payload: new Uint8Array( 0 ) } );
 				}
-				// A riding mount spawns without an owner GID (as cos-ride allows);
-				// the owner's own record set proves it is ours.
-				if (
-					!record || ![ 1, 2, 5, 6 ].includes( record.band ) || entity?.gid !== record.gid ||
-					entity.kind !== "cos" || (record.band !== 1 && entity.ownerGid !== localGid) ||
-					entity.refObjId !== record.refObjId
-				) throw Error( "No owned COS to clean" );
+				// A surviving transport can be outside view after town revival.
+				// Only its owner record permits remote Clean. Check any visible actor.
+				const remote = record?.band === 2 && !entity;
+				const visible = record && entity?.gid === record.gid && entity.kind === "cos" &&
+					(record.band === 1 || entity.ownerGid === localGid) && entity.refObjId === record.refObjId;
+				if ( !record || ![ 1, 2, 5, 6 ].includes( record.band ) || (!remote && !visible) ) {
+					throw Error( "No owned COS to clean" );
+				}
 				const payload = new Uint8Array( 4 );
 				new DataView( payload.buffer ).setUint32( 0, record.gid, true );
 				return sendFrame( { opcode: COS_TERMINATE_REQUEST_OPCODE, payload } );
@@ -5200,7 +5709,8 @@ state here before a command can claim a native wire conversation.
 					dirty = true;
 					return null;
 				}
-				// The worker may retire a prompt before its queued UI click arrives.
+				if ( command.kind === "party-invite" && !partyInviteAllowed( social ) ) return null;
+				if ( command.kind === "party-appoint" && !v1696SocialRule ) return null;
 				if ( command.kind === "social-consent" && !social.invitation ) return null;
 				if ( command.kind === "resurrection-consent" && !social.resurrection ) return null;
 				if ( command.kind === "instance-consent" && !social.instance ) return null;
@@ -5345,7 +5855,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-read" ) {
-				letters.read( command.index );
+				letters.read( command.id );
 				dirty = true;
 				return null;
 			}
@@ -5355,7 +5865,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "letter-delete" ) {
-				letters.remove( command.index );
+				letters.remove( command.id );
 				return null;
 			}
 			if ( command.kind === "letter-view" ) {
@@ -5431,11 +5941,10 @@ state here before a command can claim a native wire conversation.
 						!localGid || !local || local.appearanceState?.[0] === 2 ||
 						teleportMode === 1 ||
 						combat.guidedActive( localGid, now ) || selection.targetPending || !target ||
-						target.kind !== "player" ||
+						(target.kind !== "player" && !jobWarCaravan( target )) ||
 						target.gid === localGid || target.appearanceState?.[0] === 2 ||
 						combat.state().casts.some( c => c.caster === localGid && c.cancelledAtMs === undefined )
 					) return null;
-					// 695420 action 1003 is Trace, never the basic-attack family.
 					const payload = Uint8Array.of( 1, 3, 1, 0, 0, 0, 0 );
 					new DataView( payload.buffer ).setUint32( 3, target.gid, true );
 					const frame = sendFrame( { opcode: TARGET_INTERACT_OPCODE, payload } );
@@ -5565,6 +6074,7 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "avatar-move" ) {
 				return inventory.avatarMove( command.equip, command.source, command.destination, now );
 			}
+			if ( command.kind === "job-gear-move" ) return inventory.jobGearMove( command, now );
 			if ( command.kind === "magic-cube-push" ) {
 				return inventory.magicCubePush( command.source, command.cubeSlot, command.quantity, now );
 			}
@@ -5636,6 +6146,7 @@ state here before a command can claim a native wire conversation.
 					entity?.kind !== "npc" || targeting.state().target !== command.gid ||
 					!((targeting.state().targetCapabilities ?? 0) & 0x801)
 				) throw Error( "Select a merchant first" );
+				targeting.serviceRequested( command.gid );
 				return inventory.openShop( command.gid, now, targeting.state().targetCapabilities ?? 0 );
 			}
 			if ( command.kind === "shop-repair" ) {
@@ -5703,7 +6214,8 @@ state here before a command can claim a native wire conversation.
 					command.slot,
 					command.quantity,
 					command.kind === "shop-buy" ? command.tab : 0,
-					now
+					now,
+					command.kind === "shop-sell" ? command.disposal : undefined
 				);
 			}
 			if ( command.kind === "item-drop" ) return inventory.drop( command.slot, now );
@@ -5716,7 +6228,6 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "auto-potion-input" ) {
 				autoPotionInputBlocked = command.blocked;
-				autoPotionItemMallOpen = command.itemMallOpen ?? false;
 				return null;
 			}
 			if ( command.kind === "cos-select" ) {
@@ -5725,12 +6236,16 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "item-use" ) {
+				if ( command.reverseChoice === REVERSE_RETURN_PARTY && !reverseDestinations.reverseReturnParty ) {
+					return null;
+				}
 				const context = {
 					records: [ ...cosRecords.values() ],
 					selectedGid: command.companionGid ?? (cosSelection.selected() || undefined),
 					targetGid: targeting.state().target ?? 0,
 					revivalSlot: command.revivalSlot,
 					summonerSlot: command.summonerSlot,
+					fellowEvolutionChoice: command.fellowEvolutionChoice,
 					skin: command.skin,
 					targetSlot: command.targetSlot,
 					reverseChoice: command.reverseChoice,
@@ -5826,11 +6341,7 @@ state here before a command can claim a native wire conversation.
 					countJobs.choose( null );
 					return sendFrame( countJobUseRequest( chosen, command.choice ) );
 				}
-				const facts = {
-					alive: potionFacts.alive,
-					transportOut: [ ...cosRecords.values() ].some( c => c.band === 2 && !c.dead ),
-					pvpState: local?.pvpState ?? 0
-				};
+				const facts = countJobFacts( local );
 				const admission = command.kind === "premium-command" ?
 					{ ...countJobs.admit( command.command, facts ), command: command.command } :
 					countJobs.admitRow( command.packageRefObjId, command.itemRefObjId, facts );
@@ -5867,7 +6378,7 @@ state here before a command can claim a native wire conversation.
 				// skill-queue.ts: never send a press the server would refuse for
 				// its cooldown; hold one that is nearly ready, deny the rest.
 				const decision = decidePress(
-					skillCooldown( combat.state().skillCooldowns, skillId, metadata?.cooldownGroup ?? 0, now )
+					skillCooldown( combat.state().skillCooldowns, metadata ?? { id: skillId }, now )
 						?.remainingMs,
 					skillPress.oneWayMs(),
 					now
@@ -5959,7 +6470,7 @@ state here before a command can claim a native wire conversation.
 				payload[4] = 0x0b;
 				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
-			if ( command.kind === "cos-attack" ) {
+			if ( command.kind === "cos-attack" || (command.kind === "attack" && ordersRide( entity, local )) ) {
 				// 692CB0: a ride attacks a monster or another player's pet alike.
 				if (
 					!activeCos || activeCos.dead || (entity.kind !== "monster" && entity.kind !== "cos") ||
@@ -5975,12 +6486,24 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "pickup" ) {
 				if ( entity.kind !== "ground-item" ) throw new Error( "Target is not a ground item" );
+				// Port-only: the junk row hid the drop after the press chose it.
+				if ( entity.groundItem?.hidden ) return null;
+				if ( repeatPress.held( "pickup", entity.gid, now ) ) return null;
 				const frame = pickup.request( entity.gid );
 				if ( !frame ) return null;
+				repeatPress.sent( "pickup", entity.gid, now );
 				predictPickupRunUp( entity, local, now );
 				return sendFrame( frame );
 			}
 			if ( command.kind === "select" ) {
+				const duel = pvpDuel.current();
+				if ( duel?.watching ) {
+					if ( entity.kind !== "player" || !duel.match?.fighters.some( f => f.name === entity.name ) ) {
+						return null;
+					}
+					markTarget( entity );
+					return targeting.select( entity.gid, now, entity.kind, { inspect: true } );
+				}
 				const pose = movement.state().pose;
 				// 698740: a player keeping a stall is selected at once, then
 				// visited in reach or after the walk (693AD0 type 2).
@@ -6033,6 +6556,8 @@ state here before a command can claim a native wire conversation.
 			// A targeted command settles the server's walk where it finds it: stop the
 			// local walk at the same point (movement.holdForCast).
 			if ( command.kind === "attack" ) {
+				if ( repeatPress.held( "attack", entity.gid, now ) ) return null;
+				repeatPress.sent( "attack", entity.gid, now );
 				const frame = combat.attack( entity.gid );
 				// The chase the server is about to walk is predicted from the
 				// click (chaseAttack); where it cannot be, the click settles
@@ -6154,14 +6679,12 @@ Packet handling must not depend on which HUD panel is currently open.
 		receive( frame: WireFrame, now: number, chatSender?: EntityState, stallReceipt?: { title?: string; } ) {
 			const inventoryBefore = inventory.state().inventory;
 			// Every skill press is answered at once by B245 or B2CD.
-			const coating = macroCoating.pending;
-			const coatingAnswer = !!coating && frame.opcode === SKILL_CAST_RESULT_OPCODE && frame.payload[0] === 1 &&
-				frame.payload.length >= MACRO_CAST_OPEN_TOKEN_OFFSET &&
-				viewOf( frame.payload ).getUint32( 2, true ) === coating.skill &&
-				viewOf( frame.payload ).getUint32( 6, true ) === localGid;
+			const coatingAnswer = observeMacroCoating( frame, now );
+			if ( !coatingAnswer ) observeMacroAttack( frame, now );
 			const answer = coatingAnswer ? null : skillPressAnswer( frame, localGid );
 			if ( answer ) skillPress.answered( now );
 			// A local cast opened or a press was refused: no run-up waits.
+			if ( (answer || coatingAnswer) && frame.opcode === SKILL_CAST_RESULT_OPCODE ) skillPress.started();
 			if ( answer && frame.opcode === SKILL_CAST_RESULT_OPCODE && skillPress.approachEnded() ) dirty = true;
 			if ( frame.opcode === ACTION_STATE_OPCODE && frame.payload.length >= 2 ) {
 				if ( skillPress.commandCount( frame.payload[0]!, frame.payload[1]!, now ) ) dirty = true;
@@ -6260,6 +6783,18 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if ( sroMacro.receive( frame ) ) {
 					const failure = sroMacro.takeNotice();
+					if ( frame.opcode === OP_MACRO_CONFIG ) {
+						enableAfterPotionSave = false;
+						const macro = sroMacro.view();
+						if ( unifiedPotionRecovery && macro && macroAvailable( macro, MACRO_POTION ) ) {
+							potionTimers.fill( emptyAutoPotionTimer() );
+						}
+					} else if ( enableAfterPotionSave && !sroMacro.saving( MACRO_POTION ) ) {
+						enableAfterPotionSave = false;
+						if ( !failure ) {
+							api.command( { kind: "macro-switch", macro: MACRO_POTION, on: true }, now, undefined );
+						}
+					}
 					if ( failure ) notices = [ ...notices.slice( -99 ), { ...failure, sequence: ++noticeSequence } ];
 					// Only the settings push, never a save answer: a refused
 					// repair must not resend itself on its own answer.
@@ -6278,11 +6813,20 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				if ( frame.opcode === OP_FELLOW_LOADOUT ) {
+					fellowLoadout = decodeFellowLoadout( frame.payload );
+					dirty = true;
+					return true;
+				}
 				if ( caravanHire.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
 				if ( serverEvent.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( serverMission.receive( frame, now ) ) {
 					dirty = true;
 					return true;
 				}
@@ -6300,9 +6844,33 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				// Port-only (#5994): the Temple area Point answer
+				// (temple-reputation.ts), under SRO_PHARAOH_TEMPLE.
+				if ( templeReputation.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#4575): crafting's answers (crafting.ts), under
+				// SRO_CRAFTING.
+				if ( crafting.receive( frame, now ) ) {
+					const line = crafting.takeNotice();
+					if ( line ) notices = [ ...notices.slice( -99 ), { ...line, sequence: ++noticeSequence } ];
+					dirty = true;
+					return true;
+				}
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				if ( dynamicRanking.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only, custom: the ranked duel's events
+				// (pvp-duel.ts), under SRO_PVP_QUEUE.
+				if ( pvpDuel.receive( frame ) ) {
+					if ( pvpDuel.takeSkillReset() ) combat.restoreCooldowns( { skillCooldowns: [] }, catalog, now );
+					for ( const notice of pvpDuel.takeNotices() ) {
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
 					dirty = true;
 					return true;
 				}
@@ -6392,7 +6960,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( hwanLevel.receive( frame ) ) {
+				if ( hwanLevel.receive( frame ) || berserkLooks.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -6426,6 +6994,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( actionSession.receive( frame ) ) {
+					if ( actionSession.released() ) clearCastLockedMacroSwaps();
 					if ( macroDotFlight ) observeMacroDotFlight( frame );
 					pickup.receive( frame );
 					// B2CD releases the action queue, not a movement prediction. The
@@ -6473,10 +7042,21 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if (
-					storage.receive( frame, cosItemRefs, inventory.objectRefs(), inventory.rentRefs() ) &&
-					frame.opcode !== NPC_INTERACTION_ACK_OPCODE
-				) {
+				const guildRoomAsked = storage.state()?.guild === true;
+				const storageFrame = storage.receive(
+					frame,
+					cosItemRefs,
+					inventory.objectRefs(),
+					inventory.rentRefs()
+				);
+				// 7682F0: a refused guild warehouse (B515) releases the NPC. Its
+				// B338 already raised the interaction lock, so without the release
+				// every walk stayed refused, wherever the player went next.
+				if ( guildRoomAsked && !storage.state() && frame.opcode !== NPC_INTERACTION_ACK_OPCODE ) {
+					endNpcInteraction( now );
+					dirty = true;
+				}
+				if ( storageFrame && frame.opcode !== NPC_INTERACTION_ACK_OPCODE ) {
 					dirty = true;
 					return true;
 				}
@@ -6537,7 +7117,8 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				const matched = partyMatchPacket( partyMatching, frame, social.localName, now, {
+				// A suited master's listing carries its job alias (reference server).
+				const matched = partyMatchPacket( partyMatching, frame, chat.displayName() || social.localName, now, {
 					race: localCountry ?? 0,
 					members: Math.max( 1, social.members.length )
 				} );
@@ -6606,6 +7187,16 @@ Packet handling must not depend on which HUD panel is currently open.
 						dirty = true;
 						return true;
 					}
+				}
+				if ( academy && frame.opcode === MENTOR_JOIN_REQUEST_OPCODE ) {
+					// 769E30: a student asks to join this master's camp (#6205).
+					const request = academyJoinRequestPacket( frame, now )!;
+					academy = {
+						...academy,
+						joinRequest: { ...request, country: worldReferences.country( request.model ) }
+					};
+					dirty = true;
+					return true;
 				}
 				if ( academy ) {
 					const next = academyPacket( academy, frame, now, social.localName );
@@ -6687,6 +7278,11 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				const recoveryMs = combatPetRecoveryMs( frame );
+				if ( recoveryMs !== null ) {
+					combatPetRecoveryUntilMs = now + recoveryMs;
+					return true;
+				}
 				const portalSeconds = fortressPortalCooldown( frame );
 				if ( portalSeconds !== null ) {
 					fortressPortalUntilMs = now + portalSeconds * 1000;
@@ -6717,10 +7313,12 @@ Packet handling must not depend on which HUD panel is currently open.
 				const fortressNext = fortressPacket( fortress, frame, now );
 				if ( fortressNext ) {
 					if ( fortressNext.service?.result === 2 && frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
-						const notice = constantNativeNotice(
-							FORTRESS_NOTICE_CATEGORY,
-							fortressNext.service.error ?? 0
-						);
+						const notice = fortressDungeonNotice( fortressNext.service ) ??
+							fortressBlessingNotice( fortressNext.service ) ??
+							fortressTaxRefusal( fortressNext.service ) ?? constantNativeNotice(
+								FORTRESS_NOTICE_CATEGORY,
+								fortressNext.service.error ?? 0
+							);
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					} else if ( frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
 						const taxed = fortressTaxNotice( fortressNext, taxFortress );
@@ -6729,6 +7327,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							row.zone === fortressNext.service?.reference
 						);
 						const done = taxed.notice ?? fortressDismissNotice( fortressNext ) ??
+							fortressBlessingNotice( fortressNext.service ) ??
 							fortressStructureNotice(
 								fortressNext,
 								structure?.ref ? worldReferences.structure?.( structure.ref ) : undefined
@@ -6933,16 +7532,13 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( frame.opcode === QUEST_ACCEPT_RESPONSE_OPCODE || frame.opcode === QUEST_ABORT_RESPONSE_OPCODE ) {
-					quests.receive( frame ); // Decode and settle the transaction before presentation.
-					const p = frame.payload;
-					if ( frame.opcode === QUEST_ACCEPT_RESPONSE_OPCODE && p[0] === 1 ) play( "SND_QUEST", now );
-					// Native 75c3d0 displays only refusal 4; all other refusal codes are silent.
-					if ( frame.opcode === QUEST_ABORT_RESPONSE_OPCODE && p[0] === 2 && p[1] === 4 ) {
-						notices = [ ...notices.slice( -99 ), {
-							key: "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED",
-							value: 0,
-							sequence: ++noticeSequence
-						} ];
+					const previous = quests.state().questRefusal;
+					quests.receive( frame );
+					const p = frame.payload, aborting = frame.opcode === QUEST_ABORT_RESPONSE_OPCODE;
+					if ( !aborting && p[0] === 1 ) play( "SND_QUEST", now );
+					if ( p[0] === 2 ) {
+						const notice = questRefusal( aborting, p[1]!, previous !== quests.state().questRefusal );
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
 					dirty = true;
 					return true;
@@ -6992,7 +7588,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					) stallReceipt.title = stallOutcome.state.title;
 					dirty = true;
 					if ( stallOutcome.notice ) {
-						const notice = constantNativeNotice( stallOutcome.notice.category, stallOutcome.notice.code );
+						const notice = stallNotice( stallOutcome.notice.category, stallOutcome.notice.code );
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
 					// The stall's state, sale, registration and commission lines
@@ -7074,6 +7670,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					if ( nextSocial.degradation && socialDegradations.length < MAX_SOCIAL_DEGRADATIONS ) {
 						socialDegradations.push( { ...nextSocial.degradation, frame } );
 					}
+					const previousOffer = social.resurrection;
 					social = withMemberCountries(
 						nextSocial.notice || nextSocial.notices || nextSocial.degradation ||
 							nextSocial.summonNotice || nextSocial.partyRecallNotice ?
@@ -7087,6 +7684,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							} :
 							nextSocial
 					);
+					if ( social.resurrection && previousOffer !== social.resurrection ) autoPartyRevive( now );
 					// 634D30: a party that fills while the player's
 					// listing stands arms the delete banner's
 					// COMPLETE2 form (the delete answer consumes it),
@@ -7273,7 +7871,22 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if ( frame.opcode === COS_RECORD_CREATE_OPCODE ) {
 					const record = decodeCosRecord( frame.payload, cosRefs, cosItemRefs, inventory.rentRefs() );
-					if ( !record ) return false;
+					if ( !record ) {
+						cosJournal.note(
+							now,
+							cosJournalRows.COS_JOURNAL_DROPPED,
+							...cosJournalRows.cosRecordIdentity( frame.payload )
+						);
+						dirty = true;
+						return false;
+					}
+					cosJournal.note(
+						now,
+						cosJournalRows.COS_JOURNAL_CREATED,
+						record.gid,
+						record.refObjId,
+						record.band
+					);
 					if ( !cosRecords.has( record.gid ) && cosRecords.size >= 64 ) {
 						throw new Error( "COS record capacity exceeded" );
 					}
@@ -7409,6 +8022,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					movement.life( frame.payload[5] as 1 | 2, now );
 					potionFacts = { ...potionFacts, alive: (frame.payload[5]! & 1) !== 0 };
 					if ( frame.payload[5] === 2 ) summonFlowerPlacement = null;
+					else partyRevive.alive();
 					dirty = true;
 				}
 				if (
@@ -7439,18 +8053,37 @@ Packet handling must not depend on which HUD panel is currently open.
 				// command panel and its record, and its open bag window closes.
 				if ( frame.opcode === COS_INFO_UPDATE_OPCODE && frame.payload[4] === 1 ) {
 					if ( frame.payload.length !== 5 ) throw Error( "Invalid COS removal" );
-					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
-					if ( cosRecords.has( gid ) ) {
+					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ),
+						removed = cosRecords.get( gid );
+					cosJournal.note(
+						now,
+						cosJournalRows.COS_JOURNAL_REMOVED,
+						gid,
+						removed?.refObjId ?? 0,
+						removed?.band ?? 0
+					);
+					dirty = true;
+					if ( removed ) {
 						cosSelection.remove( gid, cosRecords );
 						cosRecords.delete( gid );
 						cosPickup.spaceChanged( gid );
-						if ( !readEntity( gid ) ) combat.remove( gid );
+						const visible = readEntity( gid );
+						if ( !visible ) combat.remove( gid );
 						if ( activeCos?.gid === gid ) {
 							activeCos = undefined;
 							cosResult = undefined;
 							cosError = null;
 						}
-						dirty = true;
+						// Only viewers of the attacker receive its public despawn.
+						// Pass the private detach through to the entity owner if
+						// the companion is still visible. A stale detach cannot
+						// remove an unrelated actor or a newly borrowed identity.
+						if ( visible?.kind === "cos" && (!visible.ownerGid || visible.ownerGid === localGid) ) {
+							if ( selectionDecal?.kind === "target" && selectionDecal.gid === gid ) {
+								selectionDecal = null;
+							}
+							return false;
+						}
 					}
 					return true;
 				}
@@ -7774,6 +8407,8 @@ Packet handling must not depend on which HUD panel is currently open.
 					} ),
 					target = targeting.receive( frame.opcode, frame.payload ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
+				if ( fight && frame.opcode === MACRO_EFFECT_ATTACH_OPCODE ) observeMacroCoatingEffect();
+				if ( fight && macroSwapRetries.size && closesOwnCast( frame ) ) clearCastLockedMacroSwaps();
 				const sources = combat.takeLocalDamageSources();
 				if ( sources.length && live && sroMacroEnabled ) {
 					const settings = sroMacro.view();
@@ -7792,6 +8427,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					macroSwapPending = undefined;
 					// 0x34: equipment is locked by an in-flight server action.
 					if ( frame.payload[0] === 2 && frame.payload[1] === 0x34 ) {
+						stopAttackForSwap();
 						const retries = macroSwapRetries.get( entry ) ?? 0;
 						if ( retries < 3 ) {
 							macroSwapRetries.set( entry, retries + 1 );
@@ -7864,7 +8500,6 @@ Packet handling must not depend on which HUD panel is currently open.
 					// 776830: the local player's own cast of a skill that assists,
 					// at a target in the world, sends its attack pets in.
 					const cast = ownCastTarget( frame.payload, localGid );
-					if ( coatingAnswer ) macroCoating.pending = undefined;
 					if ( cast && cast.target && combat.assistsCompanions( cast.skill ) && readEntity( cast.target ) ) {
 						const pets = [ ...cosRecords.values() ].map( record => ({
 							...record,
@@ -7925,6 +8560,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				// A spent warehouse ticket opens the room on the player's own gid.
 				if ( item && used && localGid && isWarehouseTicket( used.typeFlags ) ) {
+					targeting.serviceRequested( localGid, true );
 					storage.open( localGid );
 					dirty = true;
 				}
@@ -7975,7 +8611,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					dirty = true;
 				}
-				const answer = jobGuildAnswer( frame, job );
+				const answer = jobGuildAnswer( frame, job, jobWarGuideRule );
 				if ( answer ) {
 					job = answer.job;
 					if ( answer.aliasChecked !== undefined ) {
@@ -8057,7 +8693,8 @@ Packet handling must not depend on which HUD panel is currently open.
 							flagWarCarrierGid = 0;
 						}
 						if ( event.type === "carrier" ) flagWarCarrierGid = event.gid;
-						const notice = flagWarNotice( event, flagWarJoinExpected, flagWarTeam );
+						const notice = flagWarNotice( event, flagWarRequest !== 2, flagWarTeam );
+						if ( targeting.settleFlagWar( event.type, flagWarRequest ) ) flagWarRequest = 0;
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 						dirty = true;
 					}
@@ -8126,7 +8763,17 @@ Packet handling must not depend on which HUD panel is currently open.
 					repairNotice( frame.opcode, frame.payload ) ??
 					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest, battleArena.enabled() ) ??
 					alchemyNotice( frame.opcode, frame.payload ) ??
-					skillNotice( frame.opcode, frame.payload, localCountry, fortressActive( fortress ) );
+					socketAlchemyNotice( frame.opcode, frame.payload ) ??
+					awakenNotice( frame.opcode, frame.payload ) ??
+					skillNotice(
+						frame.opcode,
+						frame.payload,
+						localCountry,
+						fortressActive( fortress ),
+						false,
+						frame.opcode === 0xb245 && !!previousTarget.target &&
+							readEntity( previousTarget.target )?.kind === "structure"
+					);
 				if ( refusal ) notices = [ ...notices.slice( -99 ), { ...refusal, sequence: ++noticeSequence } ];
 				const exchanged = inventory.takeExchangeNotice();
 				if ( exchanged ) notices = [ ...notices.slice( -99 ), { ...exchanged, sequence: ++noticeSequence } ];
@@ -8155,7 +8802,8 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE ) dirty = true;
 				if (
-					item || target || fight || frame.opcode === PORTAL_RESULT_OPCODE ||
+					item || target || fight || (refusal && frame.opcode === EXCHANGE_RESULT_OPCODE) ||
+					frame.opcode === PORTAL_RESULT_OPCODE ||
 					frame.opcode === REBIRTH_POINT_APPOINT_RESULT_OPCODE
 				) {
 					dirty = true;
@@ -8240,7 +8888,7 @@ before take assembles the presentation snapshot.
 		*/
 		step( now: number, local?: EntityState ) {
 			inventorySince = inventory.state().inventoryPending ? inventorySince ?? now : undefined;
-			movement.holdPrediction( movementDropped() );
+			movement.holdPrediction( movementDropped( now ) );
 			if ( arrowKeys.step( now, arrowMover( local ), arrowGate( now, local ) === "open" ) ) {
 				pickup.clear();
 				selectionDecal = null;
@@ -8284,6 +8932,7 @@ before take assembles the presentation snapshot.
 				social = { ...warNext, notice: undefined };
 				dirty = true;
 			}
+			if ( crafting.step( now ) ) dirty = true;
 			flushBindingRepairs();
 			const fortressNext = advanceFortressCountdowns( fortress, now );
 			if ( fortressNext !== fortress ) {
@@ -8311,7 +8960,8 @@ before take assembles the presentation snapshot.
 					records: cosRecords.values(),
 					sharedOwners,
 					read: readEntity,
-					pickupKinds: petPickupKinds
+					pickupKinds: petPickupKinds,
+					petGearFilter: attackPetExpansion ? petGearFilterRule : undefined
 				} )
 			) {
 				sendFrame( frame );
@@ -8396,6 +9046,12 @@ before take assembles the presentation snapshot.
 				npcConversation.clear();
 				dirty = true;
 			}
+			if ( academy?.joinRequest && now >= academy.joinRequest.expires ) {
+				// 526580: the box's 15 s timer answers a refusal.
+				send( academyJoinAnswer( academy.joinRequest, false ) );
+				academy = { ...academy, joinRequest: null };
+				dirty = true;
+			}
 			if ( partyMatching.request && now >= partyMatching.request.expires ) {
 				const { a, b } = partyMatching.request,
 					next = partyMatchRequest(
@@ -8419,6 +9075,7 @@ before take assembles the presentation snapshot.
 				mp: vital?.mp ?? potionFacts.mp,
 				abnormal: vital?.abnormal ?? potionFacts.abnormal
 			};
+			finishEndedMotions( now );
 			if ( !huntReturning ) predictQueuedCast( now, local );
 			const low = [
 				vitalWarning( potionFacts.hp, potionFacts.maxHp ),
@@ -8444,8 +9101,9 @@ before take assembles the presentation snapshot.
 			// target is visible to Auto-Skills on the same frame.
 			const strikes = combat.takeLocalStrikeTargets();
 			if ( !huntReturning ) {
-				checkMacroHunt( now, local, strikes );
-				if ( !checkMacroCoating( now, local, strikes ) ) checkMacroSkill( now, local );
+				const fallback = checkMacroHunt( now, local, strikes );
+				checkMacroPetSkill( now, local );
+				if ( !checkMacroSkill( now, local ) && fallback && local ) macroHuntBasicAttack( now, local, fallback );
 			}
 
 			// A predicted attack chase follows its target: while the target
@@ -8495,6 +9153,8 @@ before take assembles the presentation snapshot.
 			) movement.endPrediction( now );
 			const combatChanged = combat.step( now ), inventoryStepped = inventory.step( now );
 			const sortEnded = stepInventorySort( now );
+			const petBagEnded = stepPetBagRun( now );
+			const storageTakeAllEnded = stepStorageTakeAll( now );
 			journalClock = now;
 			journalBagChange( now, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
 			const trained = training.step( now ), moved = movement.step( now ), targeted = targeting.step( now );
@@ -8544,7 +9204,7 @@ before take assembles the presentation snapshot.
 				const pose = movement.state().pose;
 				if ( pose && nearestSeat( pose ) === trip.Seat ) {
 					paidTurn = trip.Start;
-					inventory.trade( true, trip.Slot, 1, 0, now, true );
+					inventory.trade( true, trip.Slot, 1, 0, now, undefined, true );
 					dirty = true;
 				}
 			}
@@ -8625,7 +9285,9 @@ before take assembles the presentation snapshot.
 					}
 				}
 			}
-			dirty = combatChanged || inventoryStepped || sortEnded || trained || chat.step( now ) || moved ||
+			dirty = combatChanged || inventoryStepped || sortEnded || petBagEnded || storageTakeAllEnded || trained ||
+				chat.step( now ) ||
+				moved ||
 				targeted || dirty;
 		},
 		/*
@@ -8637,6 +9299,7 @@ die
 			combat.cancelGuided( gid, now );
 			if ( gid === localGid ) {
 				groundSkillMoveSuppressUntil = 0;
+				downUntil = 0;
 				summonFlowerPlacement = null;
 				summonFlowerSentAtMs = null;
 				movement.life( 2, now );
@@ -8676,6 +9339,7 @@ displace
 		displace( command: import("@/engine/contracts/gameplay").CastDisplacement, now: number ) {
 			if ( command.gid === localGid ) {
 				const arrival = movement.displace( command, now );
+				trackKnockdown( command, now );
 				dirty = true;
 				return arrival;
 			}
@@ -8753,6 +9417,8 @@ The published plane when something changed since the last take, else null.
 				...(caravanHire.hireNpc() ? { caravanHireNpc: caravanHire.hireNpc()! } : {}),
 				// The v1.696 Server Mission gauge 0x34F2 sets (server-event.ts).
 				...(serverEvent.state() ? { serverEventGauge: serverEvent.state()! } : {}),
+				// Port-only Server Mission Engine state 0x3FE3 sets (server-mission.ts).
+				...(serverMission.state() ? { serverMission: serverMission.state()! } : {}),
 				eligibility,
 				...(gmCatalogPending && gmCatalog ? { gmCatalog } : {}),
 				autoPotion,
@@ -8778,9 +9444,12 @@ The published plane when something changed since the last take, else null.
 				...(tradeTiers ? { tradeTiers } : {}),
 				...(consignment ? { consignment } : {}),
 				...(mainMenu ? { mainMenu } : {}),
+				...(pvpQueue ? { pvpQueue } : {}),
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
+				...(fellowLoadoutRule ? { fellowLoadoutRule } : {}),
+				...(attackPetExpansion ? { attackPetExpansion } : {}),
 				...(alchemyBox ? { alchemyBox } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
@@ -8795,13 +9464,15 @@ The published plane when something changed since the last take, else null.
 					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
 					{}),
 				...(inventorySortRule ? { inventorySort: true } : {}),
+				...(storageTakeAllRule ? { storageTakeAll: true } : {}),
 				...(shipwreckFrom90Rule ? { shipwreckFrom90: true } : {}),
 				...(activityHonorRule ? { activityHonor: true } : {}),
+				...(shardHelp.length ? { shardHelp } : {}),
 				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
 				...(v1696SocialRule ? { v1696Social: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
 				...(questMarkerColors ? { questMarkerColors } : {}),
-				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
+				...reverseDestinations,
 				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),
 				storage: presentedStorage(),
 				playerModels: localPlayerModels(),
@@ -8859,10 +9530,13 @@ The published plane when something changed since the last take, else null.
 				pickupPredictable,
 				...i,
 				inventorySorting: inventorySort.container(),
+				storageTakingAll: storageTakeAll.direction() ?? undefined,
+				petBagAction: petBagRun.action() ?? undefined,
 				...(i.shop ? { shop: liveShop( i.shop ) } : {}),
 				inventoryJournal,
 				...c,
 				...speedJournal.state( c.buffSlots ),
+				...cosJournal.state( cosRecords.values() ),
 				...targeting.state(),
 				flagWar: { timerEndsAt: flagWarTimerEndsAt, carrierGid: flagWarCarrierGid },
 				...skillPress.state(),
@@ -8900,9 +9574,13 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#4961): the Unique History answer
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				uniqueHistory: uniqueHistory.current(),
+				...(templeReputation.current() ? { templeReputation: templeReputation.current()! } : {}),
+				...crafting.view(),
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				dynamicRanking: dynamicRanking.current(),
+				// Port-only, custom: the ranked duel's feed (pvp-duel.ts).
+				pvpDuel: pvpDuel.current(),
 				// The owned titles and the one worn (title-window.ts,
 				// #3502), answered on the Title window's ask.
 				titleWindow: titleWindow.current(),
@@ -8912,7 +9590,9 @@ The published plane when something changed since the last take, else null.
 				mostWanted: mostWanted.current(),
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
+				berserkLooks: berserkLooks.all(),
 				petTraining: petTraining.state(),
+				fellowLoadout,
 				petTailwind: petTraining.tailwind(),
 				petGuidance: petTraining.guidance(),
 				petHowl: petTraining.howl(),
@@ -8938,8 +9618,10 @@ World transfer retires spatial work while retaining character/session data.
 			deferredSends = [];
 			actionSession.clear();
 			pickup.clear();
+			repeatPress.clear();
 			cosPickup.clear();
 			groundSkillMoveSuppressUntil = 0;
+			downUntil = 0;
 			summonFlowerPlacement = null;
 			summonFlowerSentAtMs = null;
 			removeSiegePreviews();
@@ -8951,10 +9633,11 @@ World transfer retires spatial work while retaining character/session data.
 			returnScroll = undefined;
 			flagWarTimerEndsAt = 0;
 			flagWarCarrierGid = 0;
-			flagWarJoinExpected = false;
+			flagWarRequest = 0;
 			flagWarTeam = null;
 			teleportMode = 0;
 			npcConversation.clear();
+			storageTakeAll.cancel();
 			storage.close();
 			cosWindows = [];
 			paramJobs.clear();
@@ -8972,7 +9655,6 @@ World transfer retires spatial work while retaining character/session data.
 			warnings = [ false, false ];
 			potionTimers.fill( emptyAutoPotionTimer() );
 			autoPotionInputBlocked = false;
-			autoPotionItemMallOpen = false;
 			potionFacts = { ...potionFacts, alive: false };
 			selectionDecal = null;
 			social = withoutResurrection( { ...social, invitation: null } );
@@ -8983,6 +9665,10 @@ World transfer retires spatial work while retaining character/session data.
 			macroDotFlight = undefined;
 			berserkPending = false;
 			macroCoating.pending = undefined;
+			macroCoating.target = 0;
+			macroCoating.tried.clear();
+			macroCoating.parked.clear();
+			macroQueuedAttack = undefined;
 			clearMacroHuntArea();
 			skillPress.clear();
 			localGid = 0;
@@ -9157,52 +9843,99 @@ specific: Rogue poison traps and Warlock DoTs are not weapon coatings.
 	}
 	/*
 ================
-checkMacroCoating
+observeMacroCoating
 
-Port-only, custom. An actual strike earns one chance to refresh the coating.
-The instant self-effect request does not replace the client's held press or
-the server's queued attack. It never swaps away the attacking weapon.
+The instant lane does not own the ordinary skill-press acknowledgement.
+A matching open proves admission, not attachment. Before the open, a
+private refusal has no skill ID; the macro sends no other attack while
+waiting for this reply.
 ================
 	*/
-	function checkMacroCoating( now: number, local: EntityState | undefined, strikes: readonly number[] | undefined ) {
+	function observeMacroCoating( frame: WireFrame, now: number ): boolean {
+		const pending = macroCoating.pending;
+		if ( !pending || frame.opcode !== SKILL_CAST_RESULT_OPCODE ) return false;
+		if ( !pending.opened && frame.payload[0] === MACRO_CAST_REFUSED ) {
+			macroCoating.pending = undefined;
+			return true;
+		}
+		const cast = ownCastTarget( frame.payload, localGid );
+		if ( cast?.skill !== pending.skill || cast.target !== localGid ) return false;
+		if ( !pending.opened && now <= pending.until ) {
+			pending.opened = true;
+			pending.until = now + MACRO_SKILL_QUEUE_HOLD_MS;
+		}
+		return true;
+	}
+	/*
+================
+observeMacroCoatingEffect
+
+Combat appends the decoded B419. Record success on receipt, even if the
+effect expires before the hunt loop can take another step.
+================
+	*/
+	function observeMacroCoatingEffect() {
+		const effect = combat.state().attachedEffects.at( -1 );
+		if ( !effect || effect.gid !== localGid ) return;
+		macroCoating.tried.delete( effect.skill );
+		macroCoating.parked.delete( effect.skill );
+		if ( macroCoating.pending?.skill === effect.skill ) macroCoating.pending = undefined;
+	}
+	/*
+================
+checkMacroCoating
+
+Port-only, custom. Coat on a viable automatic attack's initiation, before
+its request. GameWorld runs this instant activity outside the action queue;
+its attachment, not the cast-open or a client prediction, unlocks the attack.
+Try each usable coating once per initiation and never swap the attacking gear.
+================
+	*/
+	function checkMacroCoating( now: number, local: EntityState, victim: EntityState ): boolean {
 		const settings = sroMacro.view();
-		if (
-			!macroCoating.enabled || !sroMacroEnabled || !settings?.skillOn || !live || !local || !potionFacts.alive
-		) {
-			return false;
-		}
-		if ( !strikes?.length || inventory.state().inventoryPending || (macroCoating.pending?.until ?? 0) > now ) {
-			return false;
-		}
-		const stationary = settings.huntOn && macroHuntStationary( settings.hunt );
+		if ( !settings?.skillOn ) return false;
 		if ( macroRegionIsTown( local.regionId ) || teleportMode === 1 || returnScroll ) return false;
 		const state = combat.state();
-		if (
-			!strikes.some( gid => {
-				const victim = readEntity( gid );
-				return !!victim && victim.appearanceState?.[0] !== 2 && state.vitals.find( row =>
-							row.gid === gid
-						)?.hp !== 0 &&
-					(!settings.huntOn || macroHuntArea.engagedGid === gid);
-			} )
-		) return false;
+		if ( macroCoating.target !== victim.gid ) {
+			macroCoating.target = victim.gid;
+			macroCoating.tried.clear();
+			macroCoating.parked.clear();
+		}
 		if (
 			state.attachedEffects.some( effect =>
 				effect.gid === localGid &&
 				(effect.remainingMs === undefined || now - (effect.receivedAtMs ?? now) < effect.remainingMs) &&
 				catalog.some( row => row.id === effect.skill && isMacroWeaponCoating( row ) )
 			)
-		) return false;
+		) {
+			macroCoating.pending = undefined;
+			return false;
+		}
+		const pending = macroCoating.pending;
+		if ( pending && pending.until > now ) return true;
+		if ( pending ) {
+			// A self buff can still attach after a target switch. Its timeout
+			// only counts against the monster that triggered the attempt.
+			if ( pending.target === victim.gid ) macroCoating.parked.add( pending.skill );
+			macroCoating.pending = undefined;
+		}
+		const stationary = settings.huntOn && macroHuntStationary( settings.hunt );
 		for ( const { skill } of [ ...settings.buff, ...settings.attack ] ) {
+			if ( macroCoating.tried.has( skill ) || macroCoating.parked.has( skill ) ) continue;
 			const row = catalog.find( r => r.id === skill );
 			if ( !row || !isMacroWeaponCoating( row ) || !castableSkill( skill ) || row.haltsWalk !== false ) continue;
 			if ( stationary && macroHuntChainingImbue( row ) ) continue;
-			if ( skillCooldown( state.skillCooldowns, skill, row.cooldownGroup ?? 0, now ) ) continue;
-			if ( !pressAdmitted( row, local, 0, true ) ) continue;
-			// This instant activity does not own movement or skillPress's
-			// ordinary command acknowledgement. Keep both intact.
-			send( combat.skill( skill ) );
-			macroCoating.pending = { skill, until: now + MACRO_SKILL_QUEUE_HOLD_MS };
+			if ( skillCooldown( state.skillCooldowns, row, now ) ) continue;
+			if ( !pressAdmitted( row, local, "instant" ) ) continue;
+			// This instant activity does not own movement or the ordinary
+			// skill-press acknowledgement. Retry if transport cannot send it.
+			try {
+				send( combat.skill( skill ) );
+			} catch {
+				return true;
+			}
+			macroCoating.tried.add( skill );
+			macroCoating.pending = { skill, target: victim.gid, until: now + MACRO_COATING_OPEN_MS, opened: false };
 			return true;
 		}
 		return false;
@@ -9246,65 +9979,163 @@ a result: an accepted press may still have to run into range first.
 	}
 	/*
 ================
+observeMacroAttack
+
+Only a matching cast-open starts the queued skill. A front cast closing
+does not release the back slot: GameWorld can still be pursuing or waiting
+for readiness. A refusal skips the sent entry without an action re-arm.
+================
+	*/
+	function observeMacroAttack( frame: WireFrame, now: number ) {
+		const queued = macroQueuedAttack;
+		if ( !queued ) return;
+		const p = frame.payload;
+		if ( frame.opcode === SKILL_CAST_RESULT_OPCODE ) {
+			if ( p[0] === MACRO_CAST_REFUSED ) {
+				macroAttackRefused( queued.skill, now );
+				return;
+			}
+			const cast = ownCastTarget( p, localGid );
+			if ( cast?.skill === queued.skill && cast.target === queued.gid ) {
+				macroQueuedAttack = undefined;
+				macroRefusedAttacks.clear();
+			}
+			return;
+		}
+		if ( frame.opcode !== ACTION_STATE_OPCODE ) return;
+		if ( p[0] === ACTION_STATE_ARM ) queued.armed = true;
+		if ( p[1] === 0 && (p[0] === ACTION_STATE_NOTICE || queued.armed && p[0] === ACTION_STATE_RELEASE) ) {
+			macroAttackRefused( queued.skill, now );
+		}
+	}
+	/*
+================
+macroAttackRefused
+
+The next entry goes out at once. An attack refused for the second time with
+no cast in between means the whole list came round: the loop then re-arms as
+after a cast. Without that a list the server keeps refusing was pressed again
+as fast as the answers came back.
+================
+	*/
+	function macroAttackRefused( skill: number, now: number ) {
+		const again = macroRefusedAttacks.has( skill );
+		if ( again ) macroRefusedAttacks.clear();
+		macroRefusedAttacks.add( skill );
+		macroQueuedAttack = undefined;
+		macroSkillLoop = { ...macroSkillLoop, readyAt: again ? now + MACRO_SKILL_REARM_MS : now };
+	}
+	/*
+================
+stopAttackForSwap
+
+A repeating basic attack keeps opening swings, and each one locks the hands,
+so a due weapon swap stops it. Only that attack: a pickup, a pressed skill
+that has not started and a command queued behind the front one were asked
+for, and a cancel would drop them for good. The swap waits for those.
+================
+	*/
+	function stopAttackForSwap() {
+		if ( actionSession.released() || pickup.pending() || skillPress.queued() || skillPress.starting() ) return;
+		// Without clearQueue a second held command keeps the cancel back.
+		cancelActionForMovement();
+	}
+	/*
+================
+clearCastLockedMacroSwaps
+
+A 0x34 refusal is a temporary server cast lock, not a permanent loadout
+failure. Once the action session releases or the player's own cast closes,
+any swap parked after exhausting its 0x34 retries may try again.
+================
+	*/
+	function clearCastLockedMacroSwaps() {
+		if ( !macroSwapRetries.size ) return;
+		for ( const entry of macroSwapRetries.keys() ) macroSwapWaits.delete( entry );
+		macroSwapRetries.clear();
+	}
+	/*
+================
+closesOwnCast
+
+The server broadcasts every nearby caster's close. Only the player's own cast
+holds the hands, so in a crowd the others must not renew the retries. A
+closed cast stays in the combat state until its next step.
+================
+	*/
+	function closesOwnCast( frame: WireFrame ): boolean {
+		const p = frame.payload;
+		if ( frame.opcode !== MACRO_CAST_PHASE_OPCODE || p[0] !== MACRO_CAST_CLOSE ) return false;
+		if ( p.length !== MACRO_CAST_CLOSE_BYTES ) return false;
+		const token = viewOf( p ).getUint32( MACRO_CAST_CLOSE_TOKEN_OFFSET, true );
+		return combat.state().casts.some( cast => cast.token === token && cast.caster === localGid );
+	}
+	/*
+================
 checkMacroSkill
 
 Port-only, not native (#3907): one tick of the SRO Macro's auto-skill
 loop (sro-macro-skill.ts), while the Experimental row is on and the
  server has accepted Auto-Skills ON. The picker advances in list order:
  finish the buff pass, then try the attack pass. Unusable entries are
- skipped in the same tick. A sent cast or gear swap re-arms the loop.
- A usable attack may be queued behind the current cast; hold the attack
- cursor until that queued skill starts so a later attack cannot replace it.
+ skipped in the same tick without restarting the buff pass, so the attack
+ list cannot starve behind buffs. A sent cast or gear swap re-arms the
+ loop. GameWorld holds one back entry: once it or the front action is
+ open, the lane reports true (no fallback) until the reply names what
+ happened. False means no attack in the list can act now.
 ================
 	*/
-	function checkMacroSkill( now: number, local: EntityState | undefined ) {
+	function checkMacroSkill( now: number, local: EntityState | undefined ): boolean {
 		const settings = sroMacro.view();
 		if ( !live || !sroMacroEnabled || !settings?.skillOn || !potionFacts.alive || !local ) {
 			macroSkillLoop = emptyMacroSkillLoop();
 			macroSwapWaits.clear();
 			macroSwapPending = undefined;
 			macroSwapRetries.clear();
-			return;
+			macroQueuedAttack = undefined;
+			macroRefusedAttacks.clear();
+			return false;
 		}
 		// Keep the cursor on this skill until the equipment transaction resolves.
-		if ( inventory.state().inventoryPending ) return;
-		if ( macroDotLimit && settings.huntOn && macroDotFlight ) return;
+		if ( inventory.state().inventoryPending || now < macroSkillLoop.readyAt || skillPress.queued() ) return true;
+		if ( macroDotLimit && settings.huntOn && macroDotFlight ) return true;
+		if ( actionSession.queued() >= QUEUED_COMMANDS ) return true;
+		if (
+			macroQueuedAttack && (
+				now - macroQueuedAttack.atMs >= MACRO_SKILL_QUEUE_HOLD_MS ||
+				macroQueuedAttack.armed && actionSession.released()
+			)
+		) macroQueuedAttack = undefined;
+		if ( macroQueuedAttack ) return true;
 		// selectionIntent: the clicked monster even before its B45A grant, as
 		// a hotbar press does (targeting.ts). state().target alone lagged the
 		// grant and left the attack step idle after a fresh click.
 		const targetGid = targeting.selectionIntent();
 		const target = targetGid ? readEntity( targetGid ) : undefined;
-		const monsterTargeted = !!target && target.kind === "monster" &&
-			target.appearanceState?.[0] !== 2;
-		// An attack press queued behind a running cast holds the attack step
-		// until that skill starts (its own cast opens), the cast ends, or the
-		// hold times out: a second press would replace the queued one and
-		// break the list order.
 		// Persistent auras keep their cast record until the effect expires.
 		// A released cast only blocks the macro for its actual action window.
 		const ownCasts = combat.state().casts.filter( cast =>
 			cast.caster === localGid && cast.cancelledAtMs === undefined && !cast.resultOnly &&
-			(cast.shotAtMs === undefined || castMotion.locked( [ cast ], localGid, now, !actionSession.released() ))
+			(cast.shotAtMs === undefined ||
+				castMotion.locked( [ cast ], localGid, now, !actionSession.released(), castMotionEnds.running ))
 		);
-		const queued = macroQueuedAttack;
-		if (
-			queued && (!ownCasts.length || now - queued.atMs >= MACRO_SKILL_QUEUE_HOLD_MS ||
-				ownCasts.some( cast => cast.skill === queued.skill ))
-		) macroQueuedAttack = undefined;
-		const defending = !settings.huntOn || !macroHuntStationary( settings.hunt ) ||
-			(targetGid !== undefined && macroHuntArea.attackers.has( targetGid ));
-		const attackOpen = monsterTargeted && defending && !macroQueuedAttack;
+
+		const attackOpen = macroAttackOpen( settings, target );
 		// One entry is judged per look; an entry that cannot be pressed (not
 		// learned, on cooldown, refused, already on) is passed over at once so
 		// the next usable entry of the list goes out in the same tick.
-		const looks = settings.buff.length + settings.attack.length + 1;
+		let attacksLeft = settings.attack.length;
+		const looks = settings.buff.length + settings.attack.length + 2;
 		for ( let look = 0; look < looks; look++ ) {
 			// Restoration belongs to the buff/attack boundary, not to the next attack's admission.
-			if ( now >= macroSkillLoop.readyAt && macroSkillLoop.buff >= settings.buff.length ) {
+			if ( macroSkillLoop.buff >= settings.buff.length ) {
 				const worn = inventory.state().inventory;
 				const restore = macroSkillLoadout( settings, "attack", worn )?.[0];
 				if ( restore ) {
-					if ( ownCasts.length > 0 || macroQueuedAttack ) return;
+					if ( ownCasts.length > 0 || !actionSession.released() ) {
+						stopAttackForSwap();
+						return true;
+					}
 					const weapon = worn.find( row => row.slot === WEAPON_SOCKET )?.refObjId;
 					const shield = worn.find( row => row.slot === SHIELD_SOCKET )?.refObjId;
 					const ref = worn.find( row => row.slot === restore.source )?.refObjId;
@@ -9314,13 +10145,13 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 						wait.ref !== ref
 					) {
 						try {
-							if ( !api.command( restore, now, undefined, local ) ) return;
+							if ( !api.command( restore, now, undefined, local ) ) return true;
 							macroSwapPending = 0;
 							macroSwapWaits.set( 0, { weapon, shield, source: restore.source, ref } );
 							macroSkillLoop = macroSkillCast( macroSkillLoop, now, MACRO_SKILL_SWAP_MS );
-							return;
+							return true;
 						} catch {
-							return;
+							return true;
 						}
 					}
 				} else {
@@ -9328,6 +10159,7 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 					macroSwapWaits.delete( 0 );
 				}
 			}
+			const previousAttack = macroSkillLoop.attack;
 			const pick = pickMacroSkill(
 				macroSkillLoop,
 				{ buff: settings.buff, attack: settings.attack },
@@ -9335,16 +10167,93 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 				attackOpen
 			);
 			macroSkillLoop = pick.loop;
-			if ( !("entry" in pick) ) return;
-			if ( macroSkillEntry( pick, now, local, settings, targetGid, target, ownCasts.length > 0 ) ) return;
+			if ( !("entry" in pick) ) {
+				if ( !settings.huntOn || !attackOpen || !previousAttack || !attacksLeft ) return false;
+				// Check the ready head of the list before allowing a fallback at the wrap.
+				macroSkillLoop = { ...macroSkillLoop, buff: settings.buff.length };
+				continue;
+			}
+			if ( macroSkillEntry( pick, now, local, settings, targetGid, target, ownCasts.length > 0 ) ) return true;
+			if ( pick.list !== "attack" ) continue;
+			attacksLeft--;
+			if ( attacksLeft === 0 ) return false;
+			// Skipping an unavailable entry does not begin a new buff pass.
+			macroSkillLoop = { ...macroSkillLoop, buff: settings.buff.length };
 		}
+		return false;
+	}
+	/*
+================
+macroAttackOpen
+
+Whether Auto-Skills may attack target: a living monster, and one that
+attacked first while the hunt stands its ground.
+================
+	*/
+	function macroAttackOpen(
+		settings: NonNullable<ReturnType<typeof sroMacro.view>>,
+		target: EntityState | undefined
+	): boolean {
+		if ( !target || target.kind !== "monster" || target.appearanceState?.[0] === 2 ) return false;
+		if ( combat.state().vitals.find( row => row.gid === target.gid )?.hp === 0 ) return false;
+		return !settings.huntOn || !macroHuntStationary( settings.hunt ) || macroHuntArea.attackers.has( target.gid );
+	}
+	/*
+================
+checkMacroPetSkill
+
+Port-only, custom: sends the attack pet's next ready skill at the monster
+Auto-Skills fights (macro-pet-skill.ts). It neither waits for nor holds
+back the owner's own casts. The server refuses a mounted pet and a cast
+in town.
+================
+	*/
+	function checkMacroPetSkill( now: number, local: EntityState | undefined ) {
+		const settings = sroMacro.view();
+		if ( !macroHuntPolicy.petSkills || !live || !sroMacroEnabled || !settings?.skillOn ) return;
+		if ( !potionFacts.alive || !local || local.mountedOn ) return;
+		if ( macroRegionIsTown( movement.state().pose?.regionId ?? local.regionId ) ) return;
+		const gid = targeting.selectionIntent();
+		const target = gid ? readEntity( gid ) : undefined;
+		const training = petTraining.state();
+		if ( !training ) return;
+		const command = petSkills.next( {
+			training,
+			record: cosRecords.get( training.gid ),
+			target: target && macroAttackOpen( settings, target ) ? target.gid : 0,
+			hp: potionFacts.hp,
+			maxHp: potionFacts.maxHp,
+			now
+		} );
+		if ( command ) api.command( command, now, undefined, local );
+	}
+	/*
+================
+macroBuffRows
+
+The catalogue rows of the effects on the caster, as macroBuffAlreadyOn
+compares them. The catalogue is the server's whole skill table, so it is
+looked up by id and never copied: this runs per buff on every tick.
+================
+	*/
+	function macroBuffRows( effects: readonly { readonly skill: number; }[] ) {
+		return effects.flatMap( effect => {
+			const row = motionWindows.get( effect.skill );
+			if ( !row ) return [];
+			return [ {
+				id: row.id,
+				group: row.group,
+				...(row.admit?.replace ? { replace: row.admit.replace } : {})
+			} ];
+		} );
 	}
 	/*
 ================
 macroSkillEntry
 
 Judges one list entry for checkMacroSkill. Returns true when a press or
-equip was attempted, false when the next entry may be tried immediately.
+equip was attempted (or this entry must hold the attack step), false when
+the next entry may be tried immediately.
 ================
 	*/
 	function macroSkillEntry(
@@ -9361,7 +10270,7 @@ equip was attempted, false when the next entry may be tried immediately.
 		const metadata = catalog.find( row => row.id === skillId );
 		if ( !metadata || metadata.groundTarget || metadata.basicAttack || metadata.passive ) return false;
 		if ( !macroSkillFitsPage( metadata, pick.list ) ) return false;
-		if ( macroCoating.enabled && isMacroWeaponCoating( metadata ) ) return false;
+		if ( isMacroWeaponCoating( metadata ) ) return false;
 		if ( settings.huntOn && pick.list === "attack" && !macroHuntSkillAllowed( metadata, settings.hunt ) ) {
 			return false;
 		}
@@ -9378,7 +10287,7 @@ equip was attempted, false when the next entry may be tried immediately.
 			pick.list === "attack" && settings.huntOn && macroHuntStationary( settings.hunt ) &&
 			(!target || !macroHuntArea.attackers.has( target.gid ) || !macroHuntCanStrike( target, metadata ))
 		) return false;
-		if ( skillCooldown( combat.state().skillCooldowns, skillId, metadata.cooldownGroup ?? 0, now ) ) {
+		if ( skillCooldown( combat.state().skillCooldowns, metadata, now ) ) {
 			return false;
 		}
 		// A rider is refused at the press with a notice; skip quietly here.
@@ -9397,11 +10306,7 @@ equip was attempted, false when the next entry may be tried immediately.
 						...(metadata.admit?.replace ? { replace: metadata.admit.replace } : {})
 					},
 					mine,
-					catalog.map( row => ({
-						id: row.id,
-						group: row.group,
-						...(row.admit?.replace ? { replace: row.admit.replace } : {})
-					}) ),
+					macroBuffRows( mine ),
 					now
 				)
 			) {
@@ -9409,6 +10314,7 @@ equip was attempted, false when the next entry may be tried immediately.
 			}
 		}
 		const bag = inventory.state().inventory;
+		if ( pick.list === "buff" && macroBuffLostOnRestore( settings, bag, metadata.admit?.reqi ) ) return false;
 		// Only rows with a published replace descriptor feed DecideReplacement.
 		// Mapping missing ones to undefined made every attack with replace
 		// return "undecided effect" while a non-replace buff was attached.
@@ -9483,8 +10389,12 @@ equip was attempted, false when the next entry may be tried immediately.
 						after.code !== NO_AMMUNITION || swap.destination !== WEAPON_SOCKET :
 						macroSkillSwapHelps( after.code ))
 				) continue;
-				// The server locks weapon and shield moves during an open skill cast.
-				if ( configuredSwap && casting ) {
+				// The server locks weapon and shield moves during an open skill cast,
+				// and a repeating basic attack on a single target keeps opening swings
+				// until cancelled. Cancel the action session first so new swings stop,
+				// then wait for both the session and any open cast to clear.
+				if ( configuredSwap && (casting || !actionSession.released()) ) {
+					stopAttackForSwap();
 					macroSkillLoop = retry;
 					return true;
 				}
@@ -9515,12 +10425,19 @@ equip was attempted, false when the next entry may be tried immediately.
 		if ( admission.kind === "refuse" ) return false;
 		const behindCast = pick.list === "attack" && admission.kind === "unknown" &&
 			admission.gate === "own cast running";
-		if ( behindCast && admissionFor( bag, false ).kind !== "admit" ) return false;
+		if ( behindCast && admissionFor( bag, false ).kind === "refuse" ) return false;
 		if ( pick.list === "attack" && (!targetGid || !target) ) return false;
-		if ( pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) ) {
+		if (
+			pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) &&
+			!macroHuntFights( target )
+		) {
 			if ( casting || !macroHuntApproach( target, now, local ) ) return false;
 			// An approach is not a cast: keep this entry for the next look.
 			macroSkillLoop = { ...macroSkillLoop, attack: Math.max( 0, macroSkillLoop.attack - 1 ) };
+			return true;
+		}
+		if ( pick.list === "attack" && target && checkMacroCoating( now, local, target ) ) {
+			macroSkillLoop = { ...macroSkillLoop, buff: settings.buff.length, attack: macroSkillLoop.attack - 1 };
 			return true;
 		}
 		const command = pick.list === "attack" && targetGid ?
@@ -9532,9 +10449,12 @@ equip was attempted, false when the next entry may be tried immediately.
 			return true;
 		}
 		macroSkillLoop = macroSkillCast( macroSkillLoop, now, metadata.actionMs ?? 0 );
+		if ( pick.list === "attack" ) macroCoating.tried.clear();
 		if ( limitsDot && targetGid ) macroDotFlight = { skill: skillId, gid: targetGid };
 		macroSwapWaits.delete( skillId );
-		if ( behindCast ) macroQueuedAttack = { skill: skillId, atMs: now };
+		if ( pick.list === "attack" && targetGid ) {
+			macroQueuedAttack = { skill: skillId, gid: targetGid, atMs: now, armed: false };
+		}
 		dirty = true;
 		return true;
 	}
@@ -9578,7 +10498,59 @@ clearMacroHuntArea
 		macroHuntArea.returning = false;
 		macroHuntArea.searchIndex = 0;
 		macroHuntArea.retryWalkAt = 0;
+		macroHuntArea.retryEnergyAt = 0;
 		macroHuntArea.returnGoal = undefined;
+	}
+	/*
+================
+countJobFacts
+
+What a premium package's limited uses check about the player (6AD990).
+================
+	*/
+	function countJobFacts( local: EntityState | undefined ): CountJobFacts {
+		return {
+			alive: potionFacts.alive,
+			transportOut: [ ...cosRecords.values() ].some( c => c.band === 2 && !c.dead ),
+			pvpState: local?.pvpState ?? 0
+		};
+	}
+	/*
+================
+macroHuntEnergyUse
+
+What the Energy of Life step can spend now (6dbbd0): the charge of a buff
+already on the bar, else a scroll from the bag. Nothing while Berserk: the
+server refuses the charge then, and 9dc2f0 holds the scroll back.
+================
+	*/
+	function macroHuntEnergyUse( now: number, local: EntityState ): MacroEnergyUse | undefined {
+		if ( now < macroHuntArea.retryEnergyAt || local.appearanceState?.[2] === BODY_BERSERK ) return undefined;
+		const charge = countJobs.admit( "hwan-charge", countJobFacts( local ) );
+		if ( "row" in charge ) return { kind: "charge", row: charge.row };
+		// A buff that cannot be spent now still blocks a second scroll.
+		if ( charge.code !== COUNT_JOB_NONE ) return undefined;
+		const { inventory: bag, itemCooldowns } = inventory.state();
+		const slot = energyOfLifeSlot( bag, {
+			level: progression.level ?? 0,
+			blueBerserkLevel: hwanLevel.levelOf( local.gid ),
+			cooldowns: itemCooldowns,
+			nowMs: now
+		} );
+		return slot === undefined ? undefined : { kind: "scroll", slot };
+	}
+	/*
+================
+macroHuntUseEnergy
+
+Send the use through the path a player's own click takes. True when it
+went out.
+================
+	*/
+	function macroHuntUseEnergy( use: MacroEnergyUse, now: number, local: EntityState ): boolean {
+		if ( use.kind === "scroll" ) return useAutomaticItem( use.slot, now, true );
+		const { packageRefObjId, itemRefObjId } = use.row;
+		return !!api.command( { kind: "count-job-use", packageRefObjId, itemRefObjId }, now, undefined, local );
 	}
 	/*
 ================
@@ -9638,6 +10610,27 @@ combat commands can still pursue if the live server spacing changes.
 	}
 	/*
 ================
+macroHuntFights
+
+Whether the server's running attack is on this target. It then owns the
+distance: it refuses the hunt's own walk, and it stands wherever that
+attack reaches with both bodies added. That is farther than the hunt allows
+any weapon skill, and with a bow much farther than a force skill's range. A
+target knocked back into that gap would get basic attacks only, so the skill
+is pressed behind the attack and the server's pursuit closes in for it.
+Casts are kept in the order they opened, and a shot can outlive its action:
+only the latest one aimed at something says what the server attacks now.
+================
+	*/
+	function macroHuntFights( target: EntityState ): boolean {
+		if ( actionSession.released() ) return false;
+		const latest = combat.state().casts.filter( cast =>
+			cast.caster === localGid && !!cast.target && cast.target !== localGid && !cast.resultOnly
+		).at( -1 );
+		return latest?.target === target.gid && latest.cancelledAtMs === undefined;
+	}
+	/*
+================
 macroHuntBasicAdmission
 
 GameWorld's skillActionReach uses the positive basic row range first (EU
@@ -9657,6 +10650,21 @@ under Myopia. Melee retains its existing check without body radii.
 		return (casterRadius !== undefined && targetRadius !== undefined ?
 			combatAdmissionRadius( casterRadius, targetRadius, reach ) :
 			undefined) ?? reach;
+	}
+	/*
+================
+macroHuntServerChase
+
+A walking target outruns the stepwise melee approach, one leg per
+retry (BR-261213-2023-0C86). Hand it to the server's pursuit, as the
+native hunt combat step does (sro-macro-hunt.ts), inside the hunt circle.
+================
+	*/
+	function macroHuntServerChase( target: EntityState, ranged: boolean ): boolean {
+		const hunt = sroMacro.view()?.hunt;
+		const center = macroHuntArea.center;
+		if ( ranged || !target.moving || !hunt || !center || macroHuntStationary( hunt ) ) return false;
+		return huntContains( center, target, huntRangeReach( hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE ) );
 	}
 	/*
 ================
@@ -9770,6 +10778,22 @@ leg can move away from home, but we never send a blind exploratory walk.
 	}
 	/*
 ================
+autoPartyRevive
+
+Use the manual response and its prompt cleanup in the same receive turn.
+Never defer consent across loading screens or a change of map.
+================
+	*/
+	function autoPartyRevive( now: number ) {
+		if ( !live || !localGid || !sroMacroEnabled || !macroHuntPolicy.partyRevive || potionFacts.alive ) return;
+		const pose = movement.state().pose;
+		if ( !pose || teleportMode === 1 || macroRegionIsTown( pose.regionId ) ) return;
+		const decision = partyRevive.offer( social, sroMacro.view(), now );
+		if ( decision === "pause" ) api.notice( { key: "", text: REVIVE_PAUSED, nativeType: 5, value: 0 } );
+		if ( decision === "accept" ) api.command( { kind: "resurrection-consent", accept: true }, now, undefined );
+	}
+	/*
+================
 guardMacroHuntArea
 
 Port-only, custom inside the Experimental SRO Macro feature. Run before
@@ -9820,6 +10844,7 @@ the held-skill and skill lanes; a return stays latched until the center.
 		macroHuntStopCombat( now, local );
 		moveReservation.clear();
 		pickup.clear();
+		repeatPress.clear();
 		if ( !actionSession.released() ) return true;
 		const aim = movement.state().movementAim;
 		if (
@@ -9837,6 +10862,56 @@ the held-skill and skill lanes; a return stays latched until the center.
 		return true;
 	}
 
+	/*
+================
+macroHuntBasicAttack
+
+Run only after Auto-Skills has found no usable attack. The fallback must
+not replace an open or held action, or swing on the buff loadout.
+================
+	*/
+	function macroHuntBasicAttack( now: number, local: EntityState, target: EntityState ) {
+		const settings = sroMacro.view();
+		if (
+			!settings?.huntOn || (!settings.skillOn && (settings.attack.length || !macroEmptyAttackSwing)) ||
+			local.mountedOn ||
+			local.movementMode === MOVEMENT_SEATED
+		) return;
+		if ( !actionSession.released() || localCastHolds( now ) || skillPress.queued() ) return;
+		const { inventory: bag, inventoryPending } = inventory.state();
+		if ( inventoryPending || (settings.skillOn && macroSkillLoadout( settings, "attack", bag )?.length) ) return;
+		const state = combat.state();
+		if ( state.vitals.find( row => row.gid === target.gid )?.hp === 0 ) return;
+		const stationary = macroHuntStationary( settings.hunt );
+		if (
+			stationary && state.attachedEffects.some( effect =>
+				effect.gid === localGid &&
+				catalog.some( row => row.id === effect.skill && macroHuntChainingImbue( row ) )
+			)
+		) return;
+		const ranged = MACRO_HUNT_RANGED_WEAPON_KINDS.has( equippedWeaponKind( bag ) );
+		const admission = macroHuntBasicAdmission( target, local, ranged );
+		const pose = movement.state().pose;
+		if ( ranged && admission === undefined ) return;
+		const inReach = !!pose && admission !== undefined && huntContains( pose, target, admission );
+		if ( !inReach && !macroHuntServerChase( target, ranged ) ) {
+			macroHuntApproach( target, now, local, ranged ? admission : undefined );
+			return;
+		}
+		const basic = basicAttackRow();
+		if ( basic?.admit && !pressAdmitted( basic, local ) ) return;
+		const key = `basic-attack:${target.gid}`;
+		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < MACRO_HUNT_BASIC_ATTACK_REARM_MS ) return;
+		if ( checkMacroCoating( now, local, target ) ) return;
+		try {
+			if ( !api.command( { kind: "attack", gid: target.gid }, now, target, local ) ) return;
+			macroHuntRepeats( key, now, MACRO_HUNT_BASIC_ATTACK_REARM_MS );
+			macroCoating.tried.clear();
+			dirty = true;
+		} catch {
+			return;
+		}
+	}
 	/*
 ================
 checkMacroHunt
@@ -9901,15 +10976,11 @@ native combat step's own fallback (006de280, #5170).
 		const findSpiritSkill = () => {
 			if ( !settings.skillOn || spiritSkills.length === 0 ) return undefined;
 			const mine = combat.state().attachedEffects.filter( effect => effect.gid === localGid );
-			const buffCatalog = catalog.map( row => ({
-				id: row.id,
-				group: row.group,
-				...(row.admit?.replace ? { replace: row.admit.replace } : {})
-			}) );
+			const buffCatalog = macroBuffRows( mine );
 			for ( const id of spiritSkills ) {
 				const metadata = catalog.find( row => row.id === id );
 				if ( !metadata || metadata.groundTarget || metadata.basicAttack ) continue;
-				if ( skillCooldown( combat.state().skillCooldowns, id, metadata.cooldownGroup ?? 0, now ) ) {
+				if ( skillCooldown( combat.state().skillCooldowns, metadata, now ) ) {
 					continue;
 				}
 				const alreadyOn = macroBuffAlreadyOn(
@@ -9934,7 +11005,7 @@ native combat step's own fallback (006de280, #5170).
 		const attacks = settings.attack.flatMap( entry => {
 			const metadata = catalog.find( row => row.id === entry.skill );
 			return settings.skillOn && metadata && !metadata.groundTarget && !metadata.basicAttack &&
-					!(macroCoating.enabled && isMacroWeaponCoating( metadata )) &&
+					!isMacroWeaponCoating( metadata ) &&
 					!metadata.passive && macroSkillFitsPage( metadata, "attack" ) &&
 					castableSkill( entry.skill ) && macroHuntSkillAllowed( metadata, settings.hunt ) ?
 				[ metadata ] :
@@ -9984,29 +11055,31 @@ native combat step's own fallback (006de280, #5170).
 		// A confirmed attacker may preempt a neutral, never vice versa.
 		// Keep an eligible attacker already in combat instead of thrashing.
 		const nearest = pose && (!currentEligible || (!attackers.has( target.gid ) && attackers.size > 0)) ?
-			huntPreferredMonster(
-				listMonsters().filter( eligible ),
-				pose,
-				macroHuntPolicy.priority ?? "none",
-				attackers
-			) :
+			huntPreferredMonster( listMonsters(), pose, macroHuntPolicy.priority ?? "none", attackers, eligible ) :
 			undefined;
 		const targetLivingMonster = currentEligible && (!nearest || !attackers.has( nearest.gid ));
+		const clicked = stationary && !nearest && huntKeepsClicked( target, macroHuntArea.engagedGid );
 		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
-		if ( target?.kind === "monster" && !targetLivingMonster ) macroHuntStopCombat( now, local );
+		if ( target?.kind === "monster" && !targetLivingMonster && !clicked ) macroHuntStopCombat( now, local );
 		const party = new Set( social.members.map( member => member.id ) );
-		const pickup = pose && center && localGid && !stationary ?
+		// Loot waits for a living target and for an attacker, and each route
+		// test walks the navigation mesh: look only when a drop could be taken.
+		const wantsPickup = (settings.hunt[HUNT_BYTE_PICKUP] ?? 0) !== 0 && !targetLivingMonster &&
+			!(nearest && attackers.has( nearest.gid ));
+		const pickup = wantsPickup && pose && center && localGid && !stationary ?
 			nearestPickable(
-				listGroundItems().filter( drop =>
+				listGroundItems(),
+				{ gid: localGid, regionId: pose.regionId, x: pose.x, z: pose.z },
+				party,
+				drop =>
 					huntContains( center, drop, macroStayInCenter ? MACRO_HUNT_CENTER_TOLERANCE : reach ) &&
 					!!movement.huntRoute( { ...pose, regionId: drop.regionId, x: drop.x, y: drop.y, z: drop.z } )
-				),
-				{ gid: localGid, regionId: pose.regionId, x: pose.x, z: pose.z },
-				party
 			) :
 			undefined;
 		const wornBroken = wornEquipmentBroken( bag );
+		const returnSlot = huntReturnSlot( bag, partyActiveJob( bag ) === JOB_THIEF );
 		const spiritSkill = findSpiritSkill();
+		const energyUse = macroHuntEnergyUse( now, local );
 		// Port-only byte 9: the usage-time return also requires skill-on.
 		const usageTimeEnded = !!settings.skillOn &&
 			macroUsageTimeEnded( paramJobs.state(), countJobs.state(), now );
@@ -10024,41 +11097,31 @@ native combat step's own fallback (006de280, #5170).
 			skillOn: settings.skillOn,
 			hpPotionCount: countRef( hpRef ),
 			mpPotionCount: countRef( mpRef ),
-			hasReturnScroll: bag.some( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) ),
+			hasReturnScroll: returnSlot !== undefined,
 			hasResurrectScroll: findKindSlot( "resurrect" ) !== undefined,
 			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined,
-			hasEnergyOfLife: findKindSlot( "energy" ) !== undefined,
+			hasEnergyOfLife: energyUse !== undefined,
 			equipmentBroken: wornBroken,
 			usageTimeEnded,
 			spiritSkill,
-			// 006de280's scan, in the lane's vocabulary: an entry counts
-			// only when the skill lane could cast it at all.
-			hasAttackSkill: attacks.length > 0,
+			// Ask for a fallback candidate. The actual skill pass runs before
+			// we use it; catalogue membership alone cannot say what can cast.
+			hasAttackSkill: false,
+			emptyAttackList: macroEmptyAttackSwing && settings.attack.length === 0,
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
-			nearestPickupGid: nearest && attackers.has( nearest.gid ) ? undefined : pickup?.gid
+			nearestPickupGid: pickup?.gid
 		} );
 
 		const announce = () => {
 			const key = macroHuntNoticeText( action );
 			if ( key ) api.notice( { key, value: 0, nativeType: 5 } );
 		};
-		if ( action.kind === "basic-attack" && target ) {
-			const admission = macroHuntBasicAdmission( target, local, rangedBasic );
-			if ( rangedBasic && admission === undefined ) return;
-			if ( !pose || admission === undefined || !huntContains( pose, target, admission ) ) {
-				macroHuntApproach( target, now, local, rangedBasic ? admission : undefined );
-				return;
-			}
-		}
-
+		if ( action.kind === "basic-attack" ) return target;
 		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
 			const key = "gid" in action ? `${action.kind}:${action.gid}` : action.kind;
-			const windowMs = action.kind === "basic-attack" ?
-				MACRO_HUNT_BASIC_ATTACK_REARM_MS :
-				MACRO_HUNT_RETRY_MS;
-			if ( macroHuntRepeats( key, now, windowMs ) ) return;
+			if ( macroHuntRepeats( key, now, MACRO_HUNT_RETRY_MS ) ) return;
 		}
 
 		try {
@@ -10082,8 +11145,7 @@ native combat step's own fallback (006de280, #5170).
 					return;
 				}
 				case "return-scroll": {
-					const slot = bag.find( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) )?.slot;
-					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					if ( returnSlot === undefined || !useAutomaticItem( returnSlot, now, true ) ) return;
 					announce();
 					// 006865e0: queue hunt OFF after a return that ends the session.
 					if ( action.endHunt ) requestMacroOff( MACRO_HUNT );
@@ -10098,8 +11160,10 @@ native combat step's own fallback (006de280, #5170).
 					return;
 				}
 				case "energy-of-life": {
-					const slot = findKindSlot( "energy" );
-					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					// The step waits a second after a request (rule 3, 6e8720), so
+					// one the server refuses never holds the rest of the hunt.
+					macroHuntArea.retryEnergyAt = now + MACRO_HUNT_RETRY_MS;
+					if ( !energyUse || !macroHuntUseEnergy( energyUse, now, local ) ) return;
 					announce();
 					dirty = true;
 					return;
@@ -10123,23 +11187,7 @@ native combat step's own fallback (006de280, #5170).
 					dirty = true;
 					return;
 				}
-				case "basic-attack": {
-					if (
-						stationary && combat.state().attachedEffects.some( effect =>
-							effect.gid === localGid &&
-							catalog.some( row => row.id === effect.skill && macroHuntChainingImbue( row ) )
-						)
-					) return;
-					// Do not start a Cleric Rod swing while Auto-Skills owes a
-					// return to the configured Wizard Staff (or other main hand).
-					if ( settings.skillOn && macroSkillLoadout( settings, "attack", bag )?.length ) return;
-					const monster = readEntity( action.gid );
-					if ( !monster || !api.command( { kind: "attack", gid: action.gid }, now, monster, local ) ) {
-						return;
-					}
-					dirty = true;
-					return;
-				}
+
 				case "pickup": {
 					const drop = readEntity( action.gid );
 					if ( !drop || !api.command( { kind: "pickup", gid: action.gid }, now, drop, local ) ) {

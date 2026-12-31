@@ -37,8 +37,12 @@ func NativeTransportBagCapacity(ref *CharacterRef, goldMinimum int64) uint8 {
 	if ref == nil || ref.InventoryCapacity == 0 {
 		return 0
 	}
+	classRun := ref.transportClassRun
+	if classRun == 0 {
+		classRun = ref.RunSpeed
+	}
 	return uint8(caravan.TransportBagPlaces(
-		uint8(ref.Parameters.MonsterType&0x0f), int64(ref.RunSpeed), isMallTransport(ref),
+		uint8(ref.Parameters.MonsterType&0x0f), int64(classRun), isMallTransport(ref),
 		goldMinimum, int(ref.InventoryCapacity)))
 }
 

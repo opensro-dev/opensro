@@ -30,7 +30,10 @@ mallTestAuthority
 ================
 */
 type mallTestAuthority struct {
-	balance       domain.MallBalance
+	balance domain.MallBalance
+	// The live record the store knows: set, the fake refuses any other
+	// record (a snapshot) as the store does ("mall: unknown character").
+	known         *domain.Character
 	calls         int
 	fail          bool
 	history       []domain.SilkHistoryRow
@@ -44,7 +47,10 @@ type mallTestAuthority struct {
 MallBalance
 ================
 */
-func (a *mallTestAuthority) MallBalance(*domain.Character) (domain.MallBalance, error) {
+func (a *mallTestAuthority) MallBalance(c *domain.Character) (domain.MallBalance, error) {
+	if a.known != nil && c != a.known {
+		return domain.MallBalance{}, errors.New("mall: unknown character")
+	}
 	return a.balance, nil
 }
 
@@ -55,7 +61,7 @@ PurchaseMall
 */
 func (a *mallTestAuthority) PurchaseMall(c *domain.Character, cost domain.MallBalance, grant func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
 	a.calls++
-	if cost.Silk > a.balance.Silk || cost.GiftSilk > a.balance.GiftSilk || cost.Points > a.balance.Points {
+	if uint64(cost.Silk) > uint64(a.balance.Silk)+uint64(a.balance.EarnedSilk) || cost.GiftSilk > a.balance.GiftSilk || cost.Points > a.balance.Points {
 		return a.balance, domain.MallInsufficientCurrency{}
 	}
 	// The fake decides earnedOnly the way the store does (earned first,
@@ -282,5 +288,194 @@ func TestMallForgedPurchasesCannotMutate(t *testing.T) {
 				t.Fatal("refusal mutated currency or inventory")
 			}
 		})
+	}
+}
+
+/*
+================
+TestMallMonkeyDeliveryStaysCharacterBound
+================
+*/
+func TestMallMonkeyDeliveryStaysCharacterBound(t *testing.T) {
+	for _, earned := range []uint32{0, 100} {
+		c := testCharacter()
+		c.MissionInventory = nil
+		refs := testItems()
+		ref := &enterworld.ItemRef{Codename: domain.BasicPickupScroll, RefObjID: 7489, TypeIDs: [4]int64{3, 2, 1, 2}}
+		refs[ref.Codename] = ref
+		rt, _ := newTestRuntime(c, refs)
+		rt.MallEarnedTradable = true
+		rt.mallAuthority = &mallTestAuthority{balance: domain.MallBalance{Silk: 700, EarnedSilk: earned}}
+		rt.mallCatalog = &commerce.MallCatalog{Offers: []commerce.MallPackage{{
+			MallAddress: commerce.MallAddress{Group: 852, Shop: 2, Tab: 3, Slot: 4},
+			PackageID:   100, HonorPrice: 15, ItemIDs: []uint32{7489},
+			Contents: []commerce.Content{{Ref: ref, Stack: 1, Data: 1}},
+		}}}
+		rt.mallCatalog.PriceAccessGoods()
+		q := wire.MallPurchase{Group: 852, Shop: 2, Tab: 3, Slot: 4, Package: rt.mallCatalog.Offers[0].PackageID, Quantity: 1}
+		payload, err := q.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := rt.HandleItemMove(testDivision, c, payload)
+		if len(c.MissionInventory) != 1 || !c.MissionInventory[0].CharacterBound || c.MissionInventory[0].RewardSale {
+			t.Fatalf("unprotected delivery for %d Earned Silk: %+v", earned, c.MissionInventory)
+		}
+		var projection mallProjection
+		if len(result.Frames) < 2 || json.Unmarshal(result.Frames[1].Payload, &projection) != nil || len(projection.AccessOffers) != 1 || !projection.AccessOffers[0].StarterSilk || projection.AccessOffers[0].EarnedDays != 28 {
+			t.Fatalf("wrong timed purchase projection: %+v", projection.AccessOffers)
+		}
+	}
+}
+
+func TestMallStyleDelivery(t *testing.T) {
+	t.Setenv(commerce.EnvStyleShop, "on")
+	c := testCharacter()
+	c.MissionInventory = nil
+	refs := testItems()
+	ref := &enterworld.ItemRef{Codename: enterworld.SkinChangeScrollCodename, RefObjID: 3829, TypeIDs: [4]int64{3, 3, 13, 9}}
+	refs[ref.Codename] = ref
+	rt, _ := newTestRuntime(c, refs)
+	rt.MallEarnedTradable = true
+	rt.mallAuthority = &mallTestAuthority{balance: domain.MallBalance{EarnedSilk: 150}}
+	rt.mallCatalog = &commerce.MallCatalog{Offers: []commerce.MallPackage{{
+		MallAddress: commerce.MallAddress{Group: 852, Shop: 2, Tab: 3, Slot: 4}, PurchaseLimit: 1,
+		PackageID: 100, ItemIDs: []uint32{3829}, Contents: []commerce.Content{{Ref: ref, Stack: 1, Data: 1}},
+	}}}
+	ShapeMall(rt.mallCatalog, refs, MallRules{})
+	q := wire.MallPurchase{Group: 852, Shop: 2, Tab: 3, Slot: 4, Package: rt.mallCatalog.Offers[0].PackageID, Quantity: 1}
+	payload, err := q.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := rt.HandleItemMove(testDivision, c, payload)
+	if len(c.MissionInventory) != 1 || !c.MissionInventory[0].CharacterBound || c.MissionInventory[0].RewardSale || c.MissionInventory[0].EarnedBought {
+		t.Fatalf("unsafe style checkout %+v %+v", c.MissionInventory, result)
+	}
+}
+
+/*
+================
+TestMallSilkPetDelivery
+
+A pet's silk copy comes out sealed even when earned silk alone pays on a
+shard that lets earned purchases be traded, and costs its silk.
+================
+*/
+func TestMallSilkPetDelivery(t *testing.T) {
+	const petSilk, petID, petPackage = 500, 23313, 100
+	c := testCharacter()
+	c.MissionInventory = nil
+	refs := testItems()
+	ref := &enterworld.ItemRef{Codename: "ITEM_COS_P_BROWNIE_SCROLL", RefObjID: petID, TypeIDs: [4]int64{3, 2, 1, 2}}
+	refs[ref.Codename] = ref
+	rt, _ := newTestRuntime(c, refs)
+	rt.MallEarnedTradable = true
+	rt.mallAuthority = &mallTestAuthority{balance: domain.MallBalance{EarnedSilk: petSilk}}
+	address := commerce.MallAddress{Group: 852, Shop: 2, Tab: 3, Slot: 4}
+	rt.mallCatalog = &commerce.MallCatalog{Offers: []commerce.MallPackage{{
+		MallAddress: address, PurchaseLimit: 1, Silk: petSilk, CurrencyMask: 2, AccountBound: true,
+		PackageID: petPackage, ItemIDs: []uint32{petID}, Contents: []commerce.Content{{Ref: ref, Stack: 1}},
+	}}}
+	q := wire.MallPurchase{Group: address.Group, Shop: address.Shop, Tab: address.Tab, Slot: address.Slot, Package: petPackage, Quantity: 1}
+	payload, err := q.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := rt.HandleItemMove(testDivision, c, payload)
+	if len(c.MissionInventory) != 1 {
+		t.Fatalf("no pet delivered: %+v", result)
+	}
+	silk, _, _ := splitHonorOffers(rt.mallCatalog.Offers)
+	if len(silk) != 1 || !silk[0].AccountBound || !silk[0].StyleBound {
+		t.Fatalf("an older tab would call the pet tradable: %+v", silk)
+	}
+	row := c.MissionInventory[0]
+	if row.ForgeBound || !row.CharacterBound || !row.AccountSupply || row.EarnedBought {
+		t.Fatalf("the silk pet is not account-bound: %+v", row)
+	}
+	if rt.Tradeable(row.Codename, row.ForgeBound || row.CharacterBound, row.EarnedBought, nil) {
+		t.Fatal("the silk pet can be traded")
+	}
+	retireSilkPet(t, ref, row)
+}
+
+/*
+================
+retireSilkPet
+
+The delivered pet at a merchant of a world without the silk listing: refused
+while it is out, ridden or loaded, or sealed by a GM, then taken for nothing.
+================
+*/
+func retireSilkPet(t *testing.T, ref *enterworld.ItemRef, row domain.InventoryRow) {
+	t.Helper()
+	rt, c := merchantFixture(t)
+	rt.HonorWallet = &recordingWallet{}
+	rt.deps.ItemReferences().(staticItemSource)[ref.Codename] = ref
+	unsafe := []*domain.CharacterCOS{{Summoned: true}, {Mounted: true},
+		{Container: &domain.COSContainer{Rows: []domain.InventoryRow{{Slot: 0}}}},
+		{Fellow: &domain.FellowLoadout{StoredSP: 1}}}
+	for _, pet := range unsafe {
+		held := row
+		held.Summon = pet
+		c.MissionInventory = []domain.InventoryRow{held}
+		if item := invItemsFromBag(c)[0]; disposalAllowed(ref, item) {
+			t.Fatalf("unsafe retirement %+v", pet)
+		}
+	}
+	forged := row
+	forged.ForgeBound = true
+	c.MissionInventory = []domain.InventoryRow{forged}
+	if disposalAllowed(ref, invItemsFromBag(c)[0]) {
+		t.Fatal("a GM-forged pet can be destroyed")
+	}
+	c.MissionInventory = []domain.InventoryRow{row}
+	gold := goldOf(c)
+	q := wire.ItemMoveRequest{MovementType: wire.MoveTypeShopSell, NpcGID: 17, SourceSlot: uint8(row.Slot), Quantity: 1, Disposal: readDisposal(t, rt, c)}
+	if trade(t, rt, c, q).Frames[0].Payload[0] != 1 || len(c.MissionInventory) != 0 || goldOf(c) != gold || len(c.Buyback) != 0 {
+		t.Fatal("the silk pet cannot be retired")
+	}
+}
+
+/*
+================
+TestSilkCopyStorage
+
+An account-bound copy follows its own row's storage bit, and a merchant
+takes the ones that bit keeps out. A Fellow holding skill EXP stays.
+================
+*/
+func TestSilkCopyStorage(t *testing.T) {
+	rt, c := merchantFixture(t)
+	rt.HonorWallet = &recordingWallet{}
+	refs := rt.deps.ItemReferences().(staticItemSource)
+	owner := domain.WarehouseOwnerKey(testDivision, c.ID)
+	pet, ride := [4]int64{3, 2, 1, 1}, [4]int64{3, 3, 3, 2}
+	loaded := &domain.CharacterCOS{Fellow: &domain.FellowLoadout{StoredSP: 1}}
+	for _, row := range []struct {
+		name   string
+		types  [4]int64
+		borrow float64
+		summon *domain.CharacterCOS
+		stored bool
+	}{
+		{"pet", pet, storableFlag, nil, true},
+		{"loaded fellow", pet, storableFlag, loaded, false},
+		{"mount", ride, storableFlag, nil, true},
+		{"mount without the bit", ride, 0, nil, false},
+	} {
+		ref := *refs["ITEM_ETC_HP_POTION_01"]
+		ref.Codename, ref.TypeIDs = "ITEM_COS_TEST_SCROLL", row.types
+		ref.NativeFields = ref.NativeFields.With("canBorrow", row.borrow)
+		refs[ref.Codename] = &ref
+		item := inventory.Item{Codename: ref.Codename, RefObjID: ref.RefObjID, TypeFlags: ref.TypeFlags(), Quantity: 1,
+			CharacterBound: true, AccountSupply: true, Summon: row.summon}
+		if got := rt.personalDeposit(item, owner); got != row.stored {
+			t.Errorf("%s: stored %v, want %v", row.name, got, row.stored)
+		}
+		if row.summon == nil && !disposalAllowed(&ref, item) {
+			t.Errorf("%s: no way out at a merchant", row.name)
+		}
 	}
 }

@@ -14,7 +14,9 @@ event's detail under the grid. All times are the feed's server time.
 ===========================================================================
 */
 
+import { emblem, SKY, JADE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "@/engine/foundation/ui/text-lines";
 import {
@@ -57,37 +59,6 @@ const TODAY_TINT: Color = [ 1, .85, .5, .08 ];
 
 /*
 ================
-EventCalendarOp
-
-One draw operation, in screen pixels. "tile" repeats its picture over
-rect; "rect" is a flat wash; "button" is a hit area whose pixels are
-its own skinned rect (ui.ts admits the texture and draws it while the
-resource lasts).
-================
-*/
-export type EventCalendarOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
-
-/*
-================
 EventCalendarViewState
 
 The parts of the feed owner's state() this window draws. Declared
@@ -96,6 +67,8 @@ and the renderer hands the state across.
 ================
 */
 export interface EventCalendarViewState {
+	readonly activity?: string;
+	readonly featured?: string;
 	readonly status: "idle" | "loading" | "ready" | "failed";
 	readonly week: readonly CalendarDay[];
 	readonly selected: CalendarEvent | null;
@@ -146,8 +119,8 @@ columns (or the loading/failed line), the detail plate and its texts,
 then the footer.
 ================
 */
-export function eventCalendarView( input: EventCalendarViewInput ): EventCalendarOp[] {
-	const ops: EventCalendarOp[] = [];
+export function eventCalendarView( input: EventCalendarViewInput ): WindowOp[] {
+	const ops: WindowOp[] = [];
 	const [ox, oy] = input.origin;
 	const state = input.state;
 
@@ -212,6 +185,12 @@ export function eventCalendarView( input: EventCalendarViewInput ): EventCalenda
 	} else if ( state.status === "ready" ) {
 		text( "No events this week.", [ ox + 28, detailTop, EVENT_CALENDAR_WIDTH - 56, 16 ], DIM );
 	}
+	if ( state.activity ) {
+		text( state.activity, [ ox + 28, detailTop + 63, 396, 16 ], SKY );
+		if ( state.featured ) {
+			text( state.featured, [ ox + 425, detailTop + 63, EVENT_CALENDAR_WIDTH - 453, 16 ], GOLD, 2 );
+		}
+	}
 	if ( state.week.length ) {
 		text(
 			dateText( state.week[0]!.startMs ) + " - " + dateText( state.week[6]!.startMs ),
@@ -259,7 +238,7 @@ day's own (dayClockText); it shows green only in today's column, where
 "running" means now.
 ================
 */
-function dayColumnOps( ops: EventCalendarOp[], column: DayColumn ) {
+function dayColumnOps( ops: WindowOp[], column: DayColumn ) {
 	const { day, dayIndex, x, top } = column, today = dayIndex === 0;
 	const heading = dayHeading( day.startMs, today );
 	const push = ( value: string, rect: UiRect, color: Color, hAlign = 0 ) =>
@@ -270,51 +249,48 @@ function dayColumnOps( ops: EventCalendarOp[], column: DayColumn ) {
 	push( heading.title, [ x, top, COLUMN_WIDTH, 14 ], today ? GOLD : WHITE, 1 );
 	push( heading.date, [ x, top + 14, COLUMN_WIDTH, 14 ], DIM, 1 );
 	const inner = COLUMN_WIDTH - 2 * ROW_PADDING;
-	day.events.slice( 0, MAX_LISTED ).forEach( ( event, index ) => {
+	const picked = column.selected ? day.events.indexOf( column.selected ) : -1;
+	const start = picked < 0 ? 0 : Math.floor( picked / MAX_LISTED ) * MAX_LISTED;
+	day.events.slice( start, start + MAX_LISTED ).forEach( ( event, index ) => {
 		const r: UiRect = [ x, top + 36 + index * ROW_PITCH, COLUMN_WIDTH, ROW_HEIGHT ],
 			chosen = column.selected === event;
 		ops.push( {
 			kind: "button",
-			id: "event-calendar-event:" + dayIndex + ":" + index,
+			id: "event-calendar-event:" + dayIndex + ":" + (start + index),
 			label: event.title,
 			rect: r,
 			texture: EVENT_SKIN,
+			flat: true,
 			color: chosen ? GOLD : WHITE,
 			selected: chosen
 		} );
+		const accent = chosen ? GOLD : today && event.running ? JADE : SKY;
+		ops.push( { kind: "rect", rect: [ x, r[1] + 1, 2, ROW_HEIGHT - 2 ], color: accent } );
+		ops.push( ...emblem( "clock", x + COLUMN_WIDTH - 15, r[1] + 4, accent ) );
 		push(
 			dayClockText( event, day.startMs ),
 			[ r[0] + ROW_PADDING, r[1] + 2, inner, LINE_HEIGHT ],
-			today && event.running ? GREEN : WHITE
+			today && event.running ? GREEN : accent
 		);
 		rowTitleLines( event.title, inner, column.measure ).forEach( ( line, lineIndex ) =>
 			push( line, [ r[0] + ROW_PADDING, r[1] + 2 + (lineIndex + 1) * LINE_HEIGHT, inner, LINE_HEIGHT ], WHITE )
 		);
 	} );
 	if ( day.events.length > MAX_LISTED ) {
-		push(
-			"+" + (day.events.length - MAX_LISTED) + " more",
-			[ x, top + 36 + MAX_LISTED * ROW_PITCH, COLUMN_WIDTH, LINE_HEIGHT ],
-			DIM,
-			1
-		);
+		const next = start + MAX_LISTED < day.events.length ? start + MAX_LISTED : 0;
+		const label = next ? "+" + (day.events.length - next) + " more >" : "< First events";
+		const rect: UiRect = [ x, top + 36 + MAX_LISTED * ROW_PITCH, COLUMN_WIDTH, 16 ];
+		ops.push( {
+			kind: "button",
+			label,
+			rect,
+			id: "event-calendar-event:" + dayIndex + ":" + next,
+			texture: EVENT_SKIN,
+			flat: true,
+			color: GOLD,
+			selected: false
+		} );
+		push( label, rect, GOLD, 1 );
 	}
 	if ( !day.events.length ) push( "No events", [ x, top + 36, COLUMN_WIDTH, LINE_HEIGHT ], DIM, 1 );
-}
-
-/*
-================
-eventCalendarPictures
-
-Every picture the window may draw this frame, for the window's
-resource admission: the plates and the event rows' skin.
-================
-*/
-export function eventCalendarPictures( ops: readonly EventCalendarOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-	}
-	return [ ...out ];
 }

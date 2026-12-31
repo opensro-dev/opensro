@@ -8,7 +8,13 @@ ground-item.ts - native ground-item widths, labels and pickup selection
 import type { EntityState } from "@/engine/contracts/world";
 import { worldDelta } from "@/engine/foundation/world/world-space";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { isPetGearRef } from "./inventory-item";
 import { jobWarGoodsOwner } from "@/engine/foundation/gameplay/jobwar";
+
+// The alchemy quest's items (ITEM_QNO_RM_ARCHEMY_1..8), the one quest
+// class drop a party shares; the server names them by codename.
+const ALCHEMY_QUEST_REF_FIRST = 24171;
+const ALCHEMY_QUEST_REF_LAST = 24178;
 
 /*
 ================
@@ -50,6 +56,36 @@ export function isGoldHeapType( typeFlags: number ): boolean {
 
 /*
 ================
+isPersonalQuestDrop
+
+A quest item (TID 3.3.9): while it is reserved, only its owner may take
+it, whatever the party shares. Server isPersonalQuestPickupItem is the
+same rule, and leaves out the pet gear rows that wear the class.
+================
+*/
+function isPersonalQuestDrop( typeFlags: number, refObjId: number ): boolean {
+	const alchemy = refObjId >= ALCHEMY_QUEST_REF_FIRST && refObjId <= ALCHEMY_QUEST_REF_LAST;
+	return (typeFlags & 0x7fe) === 0x4ec && !alchemy && !isPetGearRef( refObjId );
+}
+
+/*
+================
+reservedDropAllows
+
+Whether a drop reserved to an owner is local's to take: its own, or one a
+sharing party member may pass on, which a quest item never is. party holds
+the object ids whose drops the server may share with local.
+================
+*/
+export function reservedDropAllows( drop: EntityState, localGid: number, party: ReadonlySet<number> ): boolean {
+	const item = drop.groundItem;
+	if ( !item?.ownerJid ) return false;
+	return item.ownerJid === localGid ||
+		(party.has( item.ownerJid ) && !isPersonalQuestDrop( item.typeFlags, drop.refObjId ));
+}
+
+/*
+================
 Pickup item kinds
 
 Port-only, not native: the Experimental pickup-pet item filter's kinds
@@ -73,16 +109,19 @@ export const PICKUP_KIND_EQUIPMENT = 2;
 export const PICKUP_KIND_ALCHEMY = 4;
 export const PICKUP_KIND_POTIONS = 8;
 export const PICKUP_KIND_OTHER = 16;
-export const PICKUP_KIND_ALL = 31;
+export const PICKUP_KIND_PET_GEAR = 32;
+export const PICKUP_KIND_ALL = 63;
 
 /*
 ================
 pickupItemKind
 
-The filter kind of one drop's type word. Exactly one bit per drop.
+The filter kind of one drop's type word (and RefObjID for port-only attack-pet
+gear, which shares the 3/3/9 ETC type word). Exactly one bit per drop.
 ================
 */
-export function pickupItemKind( typeFlags: number ): number {
+export function pickupItemKind( typeFlags: number, refObjId = 0 ): number {
+	if ( isPetGearRef( refObjId ) ) return PICKUP_KIND_PET_GEAR;
 	if ( isGoldHeapType( typeFlags ) ) return PICKUP_KIND_GOLD;
 	if ( (typeFlags & 0x60) === 0x20 ) return PICKUP_KIND_EQUIPMENT;
 	if ( (typeFlags & 0x60) === 0x60 && (typeFlags & 0x1c) === 0xc ) {
@@ -174,13 +213,15 @@ export function isDropInAppear( appear: number | undefined ): boolean {
 }
 
 // 86E0D0: the pickup shortcut scans unclaimed items within a strict 50-unit 3D range.
+// Port-only: one the junk row hides is not on this player's ground.
 export function nearestGroundItem(
 	entities: readonly EntityState[],
 	origin: import("@/engine/contracts/gameplay").Pose
 ): number {
 	let best = 50, gid = 0;
 	for ( const entity of entities ) {
-		if ( !entity.groundItem || entity.groundItem.claimantGid || !entity.gid ) continue;
+		const item = entity.groundItem;
+		if ( !item || item.claimantGid || item.hidden || !entity.gid ) continue;
 		const distance = groundItemDistance( entity, origin );
 		if ( distance < best ) {
 			best = distance;
@@ -215,4 +256,20 @@ ground spawn carries no fields, so the name is the derivation here.
 export function sunSealDrop( codename: string ): boolean {
 	const match = /_(\d+)_(?:[A-Z]+_)?([ABC])_RARE$/.exec( codename );
 	return match !== null && Number( match[1] ) >= 9 && match[2] === "C";
+}
+
+/*
+================
+junkDrop
+
+Port-only, custom: whether an item codename is an ordinary potion or pill,
+an arrow or bolt, an alchemy material or the plain return scroll. Gold, gear,
+elixirs, stones, tablets and everything not named here is not junk. By name,
+because the type words of these classes also hold quest items and paid
+potion bags.
+================
+*/
+export function junkDrop( codename: string ): boolean {
+	return /^ITEM_ETC_(?:(?:HP|MP|ALL)_POTION|CURE_(?:ALL|RANDOM))_\d+$/.test( codename ) ||
+		/^ITEM_ETC_(?:AMMO_(?:ARROW|BOLT)_01|ARCHEMY_MATERIAL_\w+|SCROLL_RETURN_01)$/.test( codename );
 }

@@ -81,6 +81,11 @@ func LoadTextdataCatalogs(dir string) (*TextdataCatalogs, error) {
 	if err != nil {
 		return nil, fmt.Errorf("textdata readiness: %w", err)
 	}
+	// Set publication on first login runs behind the gameplay publication lock.
+	// Resolve the optional overlay here so it never blocks the live ticker.
+	if SetBonusesEnabled() {
+		catalogs.SetGroups.Len()
+	}
 	catalogs.NameFilter = filter
 	return catalogs, nil
 }

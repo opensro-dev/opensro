@@ -49,7 +49,8 @@ Comment lines and docstrings are prose and do not count.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { buildSettings } from "../lib/buildSettings.mjs";
-import { rebuildRoot, trackedSources } from "./rawWriteScan.mjs";
+import { trackedSources } from "./rawWriteScan.mjs";
+import { rebuildRoot } from "./trackedSource.mjs";
 
 // The product code that may read the environment.
 const ROOTS = [ "scripts/", "apps/client-next/tools/" ];
@@ -57,10 +58,11 @@ const SOURCE_SUFFIXES = [ ".py", ".mjs", ".js" ];
 // Not product code: tests set the variables a case needs, and the
 // archive holds retired probes.
 const NOT_PRODUCT = [ /\/test\//, /\.test\.mjs$/, /(^|\/)test_[^/]*\.py$/, /^scripts\/archive\// ];
-// The owners: the resolver and the two Node modules that read its document.
+// The owners: the resolver and the Node modules that read its document.
 const OWNERS = new Set( [
 	"scripts/core/build_env.py",
 	"scripts/lib/buildSettings.mjs",
+	"scripts/lib/settingsResolution.mjs",
 	"scripts/lib/heardSettings.mjs"
 ] );
 const ROWS_FILE = "scripts/data/build-settings.json";

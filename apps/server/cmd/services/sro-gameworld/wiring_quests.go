@@ -15,6 +15,8 @@ spawn door; quest code itself stays division-agnostic.
 package main
 
 import (
+	"errors"
+
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -52,6 +54,16 @@ conversation hooks; then the programme composition below.
 func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.PlanInventory = game.items.PlanQuestInventory
 	quests.RewardRoom = game.items.QuestRewardRoom
+	// Port-only, not native (#5994): a reward row's Egypt temple area
+	// points go to the action lane's book (the native GameServer sends
+	// 0x74DB to the ShardManager); SRO_PHARAOH_TEMPLE off answers nothing.
+	quests.AwardTempleAP = func(job uint8, apType string, points int32) error {
+		err := game.items.AwardTempleReputationForJob(game.divisionID, apType, job, points)
+		if errors.Is(err, action.ErrTempleReputationOff) {
+			return nil
+		}
+		return err
+	}
 	quests.SpawnQuestMonster = func(character *enterworld.Character, request simulation.QuestMonsterSpawn) bool {
 		return game.items.SpawnQuestMonster(game.divisionID, character, request)
 	}
@@ -80,6 +92,9 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	game.items.CanPlaceQuestTrap = quests.CanPlaceTrap
 	game.items.CaptureQuestTrap = quests.CaptureQuestTrap
 	game.items.UpdateQuestInventory = quests.InventoryUpdater()
+	game.items.UpdateQuestJobWar = quests.JobWarUpdater()
+	game.items.UpdateQuestPvpMatch = quests.PvpMatchUpdater()
+	game.items.UpdateQuestPlayerKill = quests.PlayerKillUpdater()
 	game.items.UpdateQuestKill = quests.KillUpdater()
 	game.items.UpdateQuestKillFor = quests.CreditKillQuests
 	game.items.NoteQuestKillChains = quests.NoteKillChains
@@ -94,6 +109,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	game.items.QuestGatheringPickupRefused = quests.GatheringPickupRefused
 	game.items.UpdateQuestTeleport = quests.TeleportUpdater()
 	game.items.NoteQuestKillSite = quests.NoteKillSite
+	game.items.PetKillCounts = quest.PetKillCounts
 	quests.SpawnExitGate = func(world instance.ID, fell simulation.Spawn) bool {
 		_, ok := game.items.SpawnQuestExitGate(world, fell)
 		return ok
@@ -135,7 +151,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 					PromptSymbol: row.PromptSymbol, Complete: row.Complete,
 					AcceptResponseSymbol: row.AcceptResponseSymbol, DenyResponseSymbol: row.DenyResponseSymbol,
 					Pages: pages, Branches: branches, Informational: row.Informational, SideTalk: row.SideTalk,
-					AcceptRowSymbol: row.AcceptRowSymbol,
+					AcceptRowSymbol: row.AcceptRowSymbol, Reward: row.Reward,
 				})
 			}
 			if resuscitation {
@@ -154,6 +170,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 			// So-Ok's Christmas Gift (port-only), the same way; it never
 			// runs beside the Christmas rows (progression/christmas_mode.go).
 			out = append(out, game.items.SoOkChristmasTalkOptions(npcCodename, character)...)
+			out = append(out, game.items.FlagWarTrophyTalkOptions(npcCodename, character)...)
 			return out
 		},
 		Accept: func(character *enterworld.Character, codename string) ([]wire.Frame, error) {
@@ -173,6 +190,9 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 			}
 			if codename == action.ChristmasExchangeService {
 				return game.items.ExchangeChristmasSnowflakes(character, npcCodename)
+			}
+			if codename == action.FlagWarTrophyExchangeService {
+				return game.items.ExchangeFlagWarTrophies(character, npcCodename)
 			}
 			if codename == action.SoOkChristmasExchangeService {
 				return game.items.ExchangeSoOkChristmasBoxes(character, npcCodename)
@@ -229,6 +249,7 @@ func (game *gameplayPlane) wireQuestProgrammes(quests *quest.Runtime) {
 		result := game.items.InvitePartyToInstance(action.InstanceInviteRequest{
 			Division:   game.divisionID,
 			LeaderName: leader.Name,
+			FromStage:  call.FromStage,
 			Definition: call.Definition,
 			Entry:      call.Entry,
 			DeadlineMs: call.DeadlineMs,
@@ -236,11 +257,12 @@ func (game *gameplayPlane) wireQuestProgrammes(quests *quest.Runtime) {
 			Solo:       call.Solo,
 		})
 		return quest.InstanceInviteOutcome{
-			Opened:   result.OpenStatus == instance.Success,
-			LeaderIn: result.LeaderStatus == instance.Success,
-			Lease:    result.Lease,
-			Prompted: result.Prompted,
-			Skipped:  result.Skipped,
+			Opened:     result.OpenStatus == instance.Success,
+			LeaderIn:   result.LeaderStatus == instance.Success,
+			Lease:      result.Lease,
+			Prompted:   result.Prompted,
+			AnswerByMs: result.AnswerByMs,
+			Skipped:    result.Skipped,
 		}
 	}
 	quests.InstanceReturn = func(character *enterworld.Character) bool {

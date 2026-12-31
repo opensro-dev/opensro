@@ -11,7 +11,7 @@ crow keeps its own authored animation. Statuses use the native abnormal
 engine with argument layouts copied from native skills (noted per
 status). Row cooldowns, counters, leech and owner heals commit in the
 transaction of the primary target's hit; a refused commit spends nothing.
-Every bonus applies to ordinary-world monsters only.
+Trained strike effects are applied through the monster hit path.
 
 ===========================================================================
 */
@@ -26,6 +26,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/muhan"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -113,25 +114,23 @@ type petTrainedStrike struct {
 ================
 petExpansionAllowed
 
-Bonuses apply only to ordinary monster combat. No job suit, free battle or
-instanced-world bonuses, except the Forgotten World (petExpansionWorld);
-attacks on players/COS never enter this path.
+Port-only, custom under SRO_ATTACK_PET_EXPANSION. World eligibility also
+applies to support effects. Trained strikes still require monster targets.
 ================
 */
 func (rt *Runtime) petExpansionAllowed(c *enterworld.Character, pet *domain.CharacterCOS) bool {
-	return rt.AttackPetExpansion && companion.PetKind(pet.Codename) != "" &&
-		!rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) && petExpansionWorld(c)
+	if !rt.petExpansionOwnerAllowed(c) {
+		return false
+	}
+	ref, valid := rt.cosReferenceVerdict(pet)
+	return valid && ref.TidWord>>11 == attackPetBand
 }
 
 /*
 ================
 petExpansionWorld
 
-Whether the character's world admits the attack-pet expansion: the open
-world, or one of the Forgotten World's temple band worlds, where the
-owner hunts ordinary monsters the way the open world does. Every other
-instance keeps the exclusion (port-only, not native, owner decision
-2026-12-04: wolf skills refused in the Forgotten World).
+The open world, Forgotten World, solo Survival Arena and Muhan admit the expansion.
 ================
 */
 func petExpansionWorld(c *enterworld.Character) bool {
@@ -139,8 +138,18 @@ func petExpansionWorld(c *enterworld.Character) bool {
 	if world == domain.DefaultWorldInstance {
 		return true
 	}
-	definition, ok := instance.Lookup(instance.ID(world).Definition())
-	return ok && temple.IsWorldCode(definition.CodeName)
+	id := instance.ID(world).Definition()
+	// The survival lease shares definitions with other battle zones.
+	// Only the admitted solo entrant gets the trained attack-pet rules.
+	if c.SookArenaActive && (id == 30 || id == 31) {
+		return true
+	}
+	definition, ok := instance.Lookup(id)
+	if !ok {
+		return false
+	}
+	code, wave := muhan.CodeName(int(definition.ID))
+	return temple.IsWorldCode(definition.CodeName) || wave && code == definition.CodeName
 }
 
 /*
@@ -290,6 +299,7 @@ func (rt *Runtime) petApplyAction(step petCombatStep, skill *enterworld.SkillRow
 		if s.Option == 3 {
 			setPetArea(skill, petAreaAroundTarget, 6, 5, 0)
 		}
+		bleed = max(1, uint32(float64(bleed)*companion.D.Rules.ActiveDamagePercent/100))
 		setPetStatus(skill, tagBleed, [6]uint32{petBleedMs, 100, petStatusGrade, bleed})
 		skill.Abnormal.Pulse, skill.Abnormal.PulsePresent = petBleedPulseMs, true
 		ts.rend, ts.rendBleed = true, s.Option == 3
@@ -315,10 +325,11 @@ func (rt *Runtime) petApplyAction(step petCombatStep, skill *enterworld.SkillRow
 		if rank2 {
 			bleed *= 2
 		}
+		bleed = max(1, uint32(float64(bleed)*companion.D.Rules.ActiveDamagePercent/100))
 		setPetStatus(skill, tagBleed, [6]uint32{petBleedMs, 100, 1, bleed})
 		skill.Abnormal.Pulse, skill.Abnormal.PulsePresent = petBleedPulseMs, true
 		if rank3 {
-			ts.execBleed = max(ts.execBleed, 30)
+			ts.execBleed = max(ts.execBleed, companion.ExecuteMaxPercent)
 		}
 	case "Frenzy":
 		run.frenzyUntil, run.frenzyPercent = step.nowMs+6000, v
@@ -467,6 +478,8 @@ The share an attack pet's attack interval is divided by: attack speed
 passives, blues and a running Frenzy.
 ================
 */
+const maxPetAttackRate = 5.0
+
 func (rt *Runtime) petAttackSpeed(step petCombatStep) float64 {
 	if !rt.petExpansionAllowed(step.snapshot, step.pet) {
 		return 1
@@ -478,7 +491,28 @@ func (rt *Runtime) petAttackSpeed(step petCombatStep) float64 {
 	if run := &step.state.trained; run.frenzyUntil > step.nowMs {
 		pct += run.frenzyPercent
 	}
-	return 1 + max(0, pct)/100
+	return min(maxPetAttackRate, 1+max(0, pct)/100)
+}
+
+/*
+================
+petRateWithStatus
+
+The status keeper has already shortened or lengthened the action. Only
+apply the remaining acceleration up to the combined attack rate limit.
+================
+*/
+func petRateWithStatus(duration float32, rate float64) float64 {
+	return min(rate, max(1, float64(duration)/(100/maxPetAttackRate)))
+}
+
+/*
+================
+petActionDuration
+================
+*/
+func petActionDuration(duration float32, rate float64) float32 {
+	return duration / float32(petRateWithStatus(duration, rate))
 }
 
 /*
@@ -631,7 +665,7 @@ func (rt *Runtime) petTrainedCommit(step petCombatStep, owner *enterworld.Charac
 	penguinReserve(step, live, ts)
 	if len(ts.uses) > 0 || live.Training.Rows != previousRows {
 		// The owner's window shows the spent row and the cleared queue.
-		ts.ownerState = rt.petTrainingStateFrames(live, step.nowMs)
+		ts.ownerState = rt.petTrainingStateFrames(live, step.nowMs, step.state.character)
 	}
 	if ts.passive >= 0 {
 		live.Training.PassiveReadyAtMs[ts.passive-companion.ActiveRowCount] = ts.passiveMs
@@ -640,7 +674,7 @@ func (rt *Runtime) petTrainedCommit(step petCombatStep, owner *enterworld.Charac
 	// The heal caps at the pet's effective max, gear included: clamping
 	// to the bare reference cut a geared pet's HP on every leech (#1896).
 	maxHP := uint64(max(1, step.ref.MaxHP))
-	if effective := rt.petEffectiveMaxHP(live); effective != 0 {
+	if effective := rt.petEffectiveMaxHP(live, step.state.character); effective != 0 {
 		maxHP = uint64(max(1, effective))
 	}
 	heal := uint64(float64(damage)*ts.mods.LeechPct/100) + uint64(float64(maxHP)*ts.petHeal/100)
@@ -736,4 +770,38 @@ func (rt *Runtime) petTrainedHitTaken(owner *enterworld.Character, live *domain.
 	if rt.petExpansionAllowed(owner, live) {
 		companion.CountEvent(&live.Training, companion.TriggerHits)
 	}
+}
+
+/*
+================
+petExpansionOwnerAllowed
+
+With SRO_JOB_PET_EXPANSION enabled, a job suit keeps trained
+abilities and gear active on the open road. Target legality is still
+checked by the combat path, including the owner's job allegiance.
+================
+*/
+func (rt *Runtime) petExpansionOwnerAllowed(c *enterworld.Character) bool {
+	if !rt.AttackPetExpansion || rt.inFreeBattle(c) {
+		return false
+	}
+	if enterworld.DressedJob(c) != 0 {
+		return rt.JobPetExpansion && domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance
+	}
+	return petExpansionWorld(c)
+}
+
+/*
+================
+growthPetEventSummon
+
+Port-only, custom under SRO_ATTACK_PET_EXPANSION. The battle timer must
+allow the owner to replace a defeated growth pet in these modes.
+================
+*/
+func (rt *Runtime) growthPetEventSummon(c *enterworld.Character) bool {
+	world := instance.ID(domain.CharacterWorldInstance(c))
+	return rt.AttackPetExpansion && !rt.inFreeBattle(c) &&
+		(petExpansionWorld(c) || world.Definition() == flagWarWorldDefinition) &&
+		(uint32(world) != domain.DefaultWorldInstance || enterworld.DressedJob(c) != 0)
 }

@@ -107,7 +107,7 @@ func TestMintersRouteRanksAccountsByTheirBusiestHour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 

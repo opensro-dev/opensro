@@ -35,7 +35,10 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: on } }) );
 				let semantics = null;
 				for ( let i = 0; i < 60; i++ ) semantics = f.ui.step( f.state, 1000 + i * 50 ) ?? semantics;
-				f.ui.event( { kind: "activate", id: "quest-list-track:1" } );
+				// A newly accepted quest is tracked automatically. Clicking
+				// its row again would remove it before the layout check.
+				// The headed tracker starts hidden: the quest list's switch shows it.
+				f.ui.event( { kind: "activate", id: "quest-tracker-shown" } );
 				for ( let i = 0; i < 20; i++ ) semantics = f.ui.step( f.state, 5000 + i * 50 ) ?? semantics;
 				assert.ok( semantics );
 				assert.ok( semantics.hudCorner );
@@ -64,6 +67,37 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 			}
 		});
 	}
+}
+
+for ( const on of [ false, true ] ) {
+	test(`the movement speed shows over the dial only when asked for, later skin ${on}`, () => {
+		const f = uiFixture();
+		const plates = () =>
+			(f.scenes.at( -1 )?.quads ?? []).filter( q =>
+				!q.texture && q.rect[0] === 1024 - 129 + 36 && q.rect[2] === 60 && q.rect[3] === 13
+			);
+		try {
+			f.state.width = 1024;
+			f.state.height = 768;
+			f.state.entities = [ { .../** @type {any} */ (f.state.entities[0]), walkSpeed: 16, runSpeed: 50 } ];
+			const show = /** @param {boolean} movementSpeed @param {number} at */ ( movementSpeed, at ) => {
+				f.ui.event(
+					/** @type {any} */ ({
+						kind: "experimental-preferences",
+						value: { v1696Interface: on, movementSpeed }
+					})
+				);
+				for ( let i = 0; i < 60; i++ ) f.ui.step( f.state, at + i * 50 );
+			};
+			show( false, 1000 );
+			assert.equal( plates().length, 0 );
+			show( true, 5000 );
+			assert.equal( plates().length, 1 );
+			assert.equal( plates()[0]?.rect[1], on ? 135 : 137 );
+		} finally {
+			f.dispose();
+		}
+	});
 }
 
 test("minimap falls back while the later layout is unavailable", () => {

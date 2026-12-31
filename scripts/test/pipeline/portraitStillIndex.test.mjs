@@ -20,6 +20,7 @@ import { test } from "node:test";
 
 import {
 	finishIndex,
+	forgetStill,
 	INDEX_NAME,
 	keepOnly,
 	lookupStill,
@@ -86,4 +87,20 @@ test("the cache folder keeps only what its owner owns", async t => {
 	}
 	assert.deepEqual( (await keepOnly( root, owned )).sort(), [ "0123.png", "stray.tmp" ] );
 	assert.deepEqual( (await readdir( root )).sort(), [ ...owned ].sort() );
+});
+
+/*
+================
+Only the group whose verification failed must be redrawn on retry.
+================
+*/
+test("a failed verification survives reopening the index", async t => {
+	const root = await cacheRoot( t );
+	const index = await openStillIndex( root );
+	await noteStill( index, "bad", STILL_A );
+	await noteStill( index, "good", STILL_B );
+	await forgetStill( index, "bad" );
+	const next = await openStillIndex( root );
+	assert.equal( lookupStill( next, "bad" ), null );
+	assert.equal( lookupStill( next, "good" ), STILL_B );
 });

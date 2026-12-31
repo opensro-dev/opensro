@@ -130,6 +130,10 @@ func ComingSoonShardsFromEnv() bool {
 // Native agent error codes (the client's data_cc9e5c table; see
 // client 72C0E0's recovered mapping). Only the codes this surface emits.
 const (
+	// Port-only roster diagnostics. Older clients show the generic refusal.
+	errDeleteInPlay      = 0x70
+	errDeleteGroup       = 0x71
+	errDeleteStorage     = 0x72
 	errCodeServerConnect = 0x02 // generic "cannot reach" shape
 
 	errCodeInvalidChargen  = 0x03 // UIO_SMERR_INVALID_CHARGEN_INFO
@@ -228,6 +232,8 @@ type Config struct {
 	// A shard whose switches make an older tab's ordinary play fail sets it
 	// later (sro-gameworld: SRO_BATTLE_ARENA serves only 26, #3910).
 	OldestProtocol int
+	// ReportProof authenticates a single report on an attached transport.
+	ReportProof func(account, shard, digest, proof string) (string, bool)
 	// CharacterInPlay reports whether the character is bound to a live
 	// game session (the Hub's exclusive-bind view). nil = no live-session
 	// view (tests). A retail client cannot compose a delete for a
@@ -308,6 +314,7 @@ type API struct {
 	weaponEquipper          WeaponEquipper
 	levelCap                int64
 	oldestProtocol          int
+	reportProof             func(account, shard, digest, proof string) (string, bool)
 	characterInPlay         func(divisionID, characterName string) bool
 	acquireCharacterControl func(divisionID, characterName string) (release func(), acquired bool)
 	enterWorldAuthSecret    []byte
@@ -393,6 +400,7 @@ func New(config Config) (*API, error) {
 		weaponEquipper:          config.WeaponEquipper,
 		levelCap:                config.LevelCap,
 		oldestProtocol:          config.OldestProtocol,
+		reportProof:             config.ReportProof,
 		characterInPlay:         config.CharacterInPlay,
 		acquireCharacterControl: config.AcquireCharacterControl,
 		enterWorldAuthSecret:    append([]byte(nil), config.EnterWorldAuthSecret...),
@@ -509,6 +517,9 @@ func (api *API) Handler() http.Handler {
 	}
 	if api.notices != nil {
 		mux.Handle(NoticePath, api.requireRunning(http.HandlerFunc(api.handleNotice)))
+	}
+	if api.reportProof != nil {
+		mux.Handle(ReportProofPath, api.requireRunning(http.HandlerFunc(api.acceptReportProof)))
 	}
 	mux.HandleFunc(AccountRevokePath, api.handleAccountRevoke)
 	if api.observatory != nil {

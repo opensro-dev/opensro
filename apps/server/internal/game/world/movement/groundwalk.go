@@ -64,6 +64,19 @@ world store already owns its lock and may be called inside a read door.
 ================
 */
 func (rt *Runtime) groundStep(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+	rest, restOwner, blocked := rt.clippedGroundStep(key, from, owner, to)
+	rt.noteClosedEntry(key, from, owner, rest, restOwner)
+	return rest, restOwner, blocked
+}
+
+/*
+================
+clippedGroundStep
+
+The step's geometry: the client clip, the path guard and the owner walk.
+================
+*/
+func (rt *Runtime) clippedGroundStep(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
 	if rt.BoatSurface != nil {
 		if clipped, handled, stop := innClip(from, to); handled {
 			x, z := innLocal(clipped)

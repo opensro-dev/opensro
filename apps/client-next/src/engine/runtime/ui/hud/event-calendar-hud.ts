@@ -24,7 +24,8 @@ import {
 } from "@/engine/foundation/ui/event-calendar";
 
 const ROUTE = "/public/v1/schedule";
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 15_000;
+const TIMEOUT_MS = 10_000;
 const RETRY_MS = 15_000;
 
 /*
@@ -34,6 +35,8 @@ EventCalendarState
 */
 export interface EventCalendarState {
 	readonly status: "idle" | "loading" | "ready" | "failed";
+	readonly activity?: string;
+	readonly featured?: string;
 	readonly week: readonly CalendarDay[];
 	readonly selected: CalendarEvent | null;
 }
@@ -60,6 +63,7 @@ export function createEventCalendarHud(
 	let failed = false;
 	let request: AbortController | null = null;
 	let nextAtMs = 0;
+	let timeoutAt = 0;
 	let receivedAtMs = 0;
 
 	/*
@@ -83,6 +87,8 @@ export function createEventCalendarHud(
 	function state(): EventCalendarState {
 		return {
 			status: feed ? "ready" : request ? "loading" : failed ? "failed" : "idle",
+			...(feed?.activity ? { activity: failed ? "Queue data unavailable" : feed.activity } : {}),
+			...(!failed && feed?.featured ? { featured: feed.featured } : {}),
 			week,
 			selected
 		};
@@ -114,7 +120,14 @@ export function createEventCalendarHud(
 			cancel();
 			return;
 		}
+		if ( request && nowMs >= timeoutAt ) {
+			cancel();
+			failed = true;
+			nextAtMs = nowMs + RETRY_MS;
+		}
 		if ( request || nowMs < nextAtMs ) return;
+		if ( feed && nowMs - receivedAtMs > REFRESH_MS + TIMEOUT_MS ) failed = true;
+		timeoutAt = nowMs + TIMEOUT_MS;
 		const controller = new AbortController();
 		request = controller;
 		loadFeed( apiBase, controller.signal ).then( body => {

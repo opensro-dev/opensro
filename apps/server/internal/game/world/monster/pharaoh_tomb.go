@@ -55,11 +55,7 @@ PharaohTombEnabled
 ================
 */
 func PharaohTombEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvPharaohTomb))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvPharaohTomb)
 }
 
 /*
@@ -76,8 +72,8 @@ func AppendPharaohTomb(template Template, textdataDir string, enabled bool) (Tem
 	if !enabled {
 		return template, nil
 	}
-	if !Cap110Enabled() {
-		return Template{}, fmt.Errorf("pharaoh tomb: %s requires %s (its equipment drops)", EnvPharaohTomb, EnvCap110Monsters)
+	if err := requirePopulation(EnvPharaohTomb, nil); err != nil {
+		return Template{}, err
 	}
 	data, err := os.ReadFile(filepath.Join(textdataDir, pharaohTombPopulationFile))
 	if err != nil {

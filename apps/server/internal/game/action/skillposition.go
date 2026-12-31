@@ -94,7 +94,7 @@ func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *ent
 	if !groundCast || !casterReady {
 		return OpResult{DiagnosticRefusal: "position-skill-admission-refused"}
 	}
-	if snapshot.ActiveCOS != nil && snapshot.ActiveCOS.Mounted {
+	if snapshot.MountedCOS() != nil {
 		return OpResult{DiagnosticRefusal: "position-skill-mounted"}
 	}
 	if rt.skillCastPostureBlocked(division, snapshot, now) || rt.hasOpenSkillCast(division, snapshot.Name) {
@@ -113,7 +113,7 @@ func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *ent
 	var vitals wire.Frame
 	gid := enterworld.ObjectIDForCharacter(snapshot)
 	if !rt.deps.Update(character, "skill-position", func() bool {
-		mounted := character.ActiveCOS != nil && character.ActiveCOS.Mounted
+		mounted := character.MountedCOS() != nil
 		if character.DeletePending || character.NativeTeleportMode == 1 || mounted {
 			return false
 		}
@@ -126,7 +126,8 @@ func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *ent
 			return false
 		}
 		from, fromOwner := rt.liveNav(key, character, now)
-		to, ok := positionSkillGoal(from, simulation.Spawn{RegionID: cast.Region, X: float64(int16(cast.GroundX)), Y: float64(int16(cast.GroundY)), Z: float64(int16(cast.GroundZ))}, skill.PositionEffect.Range)
+		clicked := simulation.Spawn{RegionID: cast.Region, X: float64(int16(cast.GroundX)), Y: float64(int16(cast.GroundY)), Z: float64(int16(cast.GroundZ))}
+		to, ok := positionSkillGoal(from, clicked, skill.PositionEffect.Range)
 		if !ok {
 			return false
 		}
@@ -136,7 +137,7 @@ func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *ent
 		}
 		plan, ok := skillTravelPlan{}, false
 		if skill.PositionEffect.Teleport {
-			plan, ok = rt.planSkillTeleport(character.Name, from, fromOwner, to)
+			plan, ok = rt.planSkillTeleport(character.Name, from, fromOwner, to, clicked)
 		} else {
 			plan, ok = rt.planSkillTravel(character.Name, from, fromOwner, to)
 		}

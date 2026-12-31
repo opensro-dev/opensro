@@ -15,6 +15,7 @@ package action
 import (
 	"time"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -35,7 +36,7 @@ func (rt *Runtime) ReleaseExpiredOwnership(nowMs int64) []simulation.DivisionFra
 	var out []simulation.DivisionFrames
 	rt.deps.MutateDeferred(nil, "ground-owner-release", func() {
 		for _, divisionID := range rt.Ground.DivisionIDs() {
-			released := rt.Ground.ReleaseExpiredOwners(divisionID, now, grounditem.OwnerLifetime)
+			released := rt.Ground.ReleaseExpiredOwners(divisionID, now)
 			if len(released) == 0 {
 				continue
 			}
@@ -55,13 +56,38 @@ func (rt *Runtime) ReleaseExpiredOwnership(nowMs int64) []simulation.DivisionFra
 ================
 hasExpiredOwner
 
-The tick's read-only probe: whether any reserved drop sits at or past
-its owner lifetime. The registry answers from its stored stamps
-under its own lock, so an idle tick pays no division list and no
-snapshot walk (#2033); the release pass above re-checks every row
-under the maintenance barrier before it publishes.
+The tick's read-only probe: whether any drop's reservation is over. The
+registry answers from the front of its reservation lists under its own
+lock, so an idle tick pays no division list and no snapshot walk (#2033);
+the release pass above asks again under the maintenance barrier before it
+publishes.
 ================
 */
 func (rt *Runtime) hasExpiredOwner(now time.Time) bool {
-	return rt.Ground.HasExpiredOwner(now, grounditem.OwnerLifetime)
+	return rt.Ground.HasExpiredOwner(now)
+}
+
+/*
+================
+ownedDropShared
+
+Whether name may take another's reserved drop through the party share
+(CanPickupOwnedDrop: an item-share party of the owner). A quest item
+never passes, with the alchemy quest's items excepted: v1.188's pickup
+gate answers 0x1812 for one before it asks about the party. An exclusive
+reservation (grounditem.Item.OwnerExclusive; port-only, custom: Treasure
+Rush) is the owner's alone until it ends, so no member, and no member's
+pet, takes it. A drop reserved to a rank (grounditem.Item.Reserved;
+port-only, custom: the Enraged ranked rewards) goes to its beneficiaries,
+whatever party they stand in now (enraged_reservation.go).
+================
+*/
+func (rt *Runtime) ownedDropShared(division string, c *enterworld.Character, item grounditem.Item) bool {
+	if item.Reserved != nil {
+		return mayTakeReserved(c, item)
+	}
+	if item.OwnerExclusive || isPersonalQuestPickupItem(item) {
+		return false
+	}
+	return c != nil && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, c.Name, item.OwnerJID)
 }

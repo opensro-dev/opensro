@@ -239,7 +239,7 @@ function readTradeBandits( value: unknown ): ReadonlyMap<number, TradeBandit> {
 ================
 strIntUniqueModels
 
-The model a build-locked STR/INT copy of a field unique wears, keyed by the
+The model a build-locked STR/INT copy of a unique wears, keyed by the
 copy's reference id and holding its base's id. Port-only (SRO_STR_INT_UNIQUES):
 the copies are synthetic references, so the published NPC manifest has no row
 for them. The ids are the server's own, assigned in roster order
@@ -268,8 +268,120 @@ const strIntUniqueModels: Readonly<Record<number, number>> = {
 	5001011: 3810,
 	// Main Shaitan
 	5001012: 3875,
-	5001013: 3875
+	5001013: 3875,
+	// The bosses only an event spawns in three kinds.
+	// Togui Elder
+	5001014: 50787,
+	5001015: 50787,
+	// Flame Cow King
+	5001016: 50581,
+	5001017: 50581,
+	// Ghost Sereness
+	5001018: 50741,
+	5001019: 50741,
+	// Vermilion Bird Yeomje
+	5001020: 14834,
+	5001021: 14834,
+	// Black Tortoise Jeonuk
+	5001022: 14833,
+	5001023: 14833,
+	// Azure Dragon Taeho
+	5001024: 14835,
+	5001025: 14835,
+	// White Tiger Soho
+	5001026: 14836,
+	5001027: 14836,
+	// Flame Master Sinmu
+	5001028: 14838,
+	5001029: 14838,
+	// White Snake Baekryeong
+	5001030: 14839,
+	5001031: 14839,
+	// Selket
+	5001032: 50848,
+	5001033: 50848,
+	// Neith
+	5001034: 50837,
+	5001035: 50837,
+	// Anubis
+	5001036: 50829,
+	5001037: 50829,
+	// Isis
+	5001038: 50835,
+	5001039: 50835,
+	// Seth
+	5001040: 50850,
+	5001041: 50850,
+	// Yuno
+	5001042: 50556,
+	5001043: 50556,
+	// Kidemonas
+	5001044: 50456,
+	5001045: 50456,
+	// Babilion
+	5001046: 50473,
+	5001047: 50473,
+	// Jupiter
+	5001048: 50519,
+	5001049: 50519,
+	// Baal
+	5001050: 50462,
+	5001051: 50462,
+	// Karkadann
+	5001052: 51434,
+	5001053: 51434,
+	// Merikh
+	5001054: 51437,
+	5001055: 51437,
+	// Abshad Force High General
+	5001056: 51435,
+	5001057: 51435
 } as const;
+
+/*
+================
+unshippedMountModels
+
+The model a mount without one wears, keyed by the mount's reference id and
+holding the id it borrows from. characterdata enables these ten and the item
+mall sells them, but neither the v1.150 nor the v1.696 Data.pk2 holds their
+.bsr, so the build publishes no row (npcModelRoster.mjs enabledCosReferences)
+and they streamed invisible. Port-only: each wears the first tier of its own
+kind, and the riding donkey and camels wear the transport of the same tier.
+================
+*/
+const unshippedMountModels: Readonly<Record<number, number>> = {
+	// COS_C_DONKEY, COS_C_CAMEL1..3: COS_T_DONKEY, COS_T_CAMEL1..3
+	2190: 2183,
+	2194: 2187,
+	2195: 2188,
+	2196: 2189,
+	// COS_T_DHORSE2, COS_T_DHORSE3: COS_T_DHORSE1
+	3913: 3912,
+	3914: 3912,
+	// COS_T_COW2, COS_T_COW3: COS_T_COW1
+	3916: 3915,
+	3917: 3915,
+	// COS_C_DHORSE2, COS_C_DHORSE3: COS_C_DHORSE1
+	3919: 3918,
+	3920: 3918
+} as const;
+
+/*
+================
+lendModels
+
+Gives each reference of a table its base's row under its own id. A reference
+the build did publish keeps its own model, and one whose base is absent stays
+without a row.
+================
+*/
+function lendModels( catalog: Map<number, Resource>, table: Readonly<Record<number, number>> ) {
+	for ( const [key, base] of Object.entries( table ) ) {
+		const refObjId = Number( key ), row = catalog.get( base );
+		if ( row && !catalog.has( refObjId ) ) catalog.set( refObjId, { ...row, refObjId } );
+	}
+}
 
 /*
 ================
@@ -544,15 +656,6 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 						animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined
 					} );
 				}
-				const dhorseBase = nextCatalog.get( 3912 );
-				if ( dhorseBase ) {
-					for ( const id of [ 3913, 3914 ] as const ) {
-						if ( !nextCatalog.has( id ) ) {
-							nextCatalog.set( id, { ...dhorseBase, refObjId: id } );
-						}
-					}
-				}
-
 				if ( result.path === "/assets/anim/manifest.json" ) {
 					for (
 						const [name, entry] of Object.entries(
@@ -685,6 +788,9 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 							pieces.some( id => records[String( id )]?.avatarSlot === undefined )
 						) throw Error( "Invalid visual change" );
 					}
+					for ( const id of Object.values( value.dress.berserkLooks ?? {} ) ) {
+						if ( records[String( id )]?.avatarSlot === undefined ) throw Error( "Invalid Berserk look" );
+					}
 					for (
 						const entry of [
 							...Object.values( value.dress.avatarAuxiliary ?? {} ),
@@ -692,7 +798,7 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 						]
 					) {
 						if (
-							!entry || typeof entry.bone !== "string" || !entry.bone ||
+							!entry || typeof entry.bone !== "string" ||
 							!Array.isArray( entry.clips ) || !entry.clips.includes( "stand" ) ||
 							entry.clips.some( clip => typeof clip !== "string" )
 						) throw Error( "Invalid auxiliary avatar" );
@@ -755,13 +861,16 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 							glb: string;
 							clips: string[];
 							clipLoop: boolean;
+							usedClip?: { clip: string; loop: boolean; };
 						}[]
 					) {
 						if (
 							!row || typeof row.glb !== "string" || !row.glb.startsWith( "/assets/itemdrop/" ) ||
 							row.glb.includes( ".." ) || !Array.isArray( row.clips ) || row.clips.some( clip =>
 								typeof clip !== "string"
-							) || typeof row.clipLoop !== "boolean"
+							) || typeof row.clipLoop !== "boolean" ||
+							row.usedClip !== undefined &&
+								(!row.clips.includes( row.usedClip?.clip ) || typeof row.usedClip.loop !== "boolean")
 						) throw new Error( "Invalid drop model entry" );
 					}
 					nextDrops = Object.fromEntries(
@@ -823,14 +932,12 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 				for ( const [key, factor] of nextHeightFactors ) heightFactors.set( key, factor );
 				catalog.clear();
 				// Port-only (SRO_STR_INT_UNIQUES): a build-locked copy of a
-				// field unique is a synthetic reference the published NPC
+				// unique is a synthetic reference the published NPC
 				// manifest has no row for, so it wears its base's model. The
 				// ids are the server's constants, assigned in roster order
 				// (apps/server/internal/game/world/monster/strint_uniques.go).
-				for ( const [copy, base] of Object.entries( strIntUniqueModels ) ) {
-					const row = nextCatalog.get( base );
-					if ( row ) nextCatalog.set( Number( copy ), { ...row, refObjId: Number( copy ) } );
-				}
+				lendModels( nextCatalog, strIntUniqueModels );
+				lendModels( nextCatalog, unshippedMountModels );
 				for ( const [key, row] of nextCatalog ) catalog.set( key, row );
 				ridesByRider.clear();
 				for ( const [key, row] of nextRides ) ridesByRider.set( key, row );

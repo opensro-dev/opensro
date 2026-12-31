@@ -101,8 +101,8 @@ test("a rostered player's name takes its role colour ahead of the native [GM] ru
 
 test("the board shows the tag before a player's name, never on an alias or a monster", () => {
 	const roster = [ gm ];
-	assert.equal( staffBoardName( { kind: "player", name: "Hundred" }, "Hundred", roster ), "[GM]Hundred" );
-	assert.equal( staffBoardName( { kind: "local-player", name: "hundred" }, "hundred", roster ), "[GM]hundred" );
+	assert.equal( staffBoardName( { kind: "player", name: "Hundred" }, "Hundred", roster ), "[GM] Hundred" );
+	assert.equal( staffBoardName( { kind: "local-player", name: "hundred" }, "hundred", roster ), "[GM] hundred" );
 	assert.equal( staffBoardName( { kind: "player", name: "Hundred", boardName: "X" }, "X", roster ), "X" );
 	assert.equal( staffBoardName( { kind: "monster", name: "Hundred" }, "Hundred", roster ), "Hundred" );
 	assert.equal( staffBoardName( { kind: "player", name: "Other" }, "Other", roster ), "Other" );

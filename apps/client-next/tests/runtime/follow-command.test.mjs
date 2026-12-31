@@ -76,7 +76,23 @@ test("a rider traces as a walker does (695420 does not test the mount)", () => {
 	game.dispose();
 });
 
-test("Trace rejects missing, dead, non-player and self targets and unavailable actors", () => {
+test("Trace caravan sends follow only for ownerless event transports", async () => {
+	const { JOB_WAR_ANIMAL_REFS } = await import( "../../src/engine/foundation/gameplay/jobwar.ts" );
+	const { game, local, target, entities, sent } = followFixture();
+	const command = /** @type {const} */ ({ kind: "action-command", id: TRACE_ACTION_ID });
+	for ( const refObjId of JOB_WAR_ANIMAL_REFS ) {
+		entities.set( target.gid, { ...target, kind: "cos", refObjId, ownerGid: 0 } );
+		const frame = game.command( command, 100, undefined, local );
+		assert.ok( frame );
+		assert.deepEqual( [ ...frame.payload ], [ 1, 3, 1, 7, 0, 0, 0 ] );
+		entities.set( target.gid, { ...target, kind: "cos", refObjId, ownerGid: 9 } );
+		assert.equal( game.command( command, 100, undefined, local ), null );
+	}
+	assert.equal( sent.length, JOB_WAR_ANIMAL_REFS.length );
+	game.dispose();
+});
+
+test("Trace rejects missing, dead, ordinary monster and self targets and unavailable actors", () => {
 	for ( const reason of [ "missing", "dead target", "monster", "self", "dead actor" ] ) {
 		const { game, sent, local, target, entities } = followFixture();
 		let actor = local;

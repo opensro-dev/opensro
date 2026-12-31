@@ -41,6 +41,7 @@ type residentMonster struct {
 	motion          monster.MotionHold
 	spawn           monster.SpawnPoint
 	nestDetached    bool
+	naturalUnique   bool
 	gmSpawned       bool
 	arena           bool
 	spawnHeading    uint16
@@ -49,7 +50,9 @@ type residentMonster struct {
 	structureState  uint16
 	// inertScenery marks the Magic POP summon flowers: scenery is no
 	// victim to any scan or damage door (monster.Instance.InertScenery).
-	inertScenery        bool
+	inertScenery bool
+	// keepsFloor holds an arena monster on its deck (monster.Instance.KeepsFloor).
+	keepsFloor          bool
 	currentHP           uint32
 	damageSinceSummon   uint32
 	lastSummonCommandMs uint32
@@ -72,36 +75,6 @@ const (
 	sparseOwner
 	sparseTimer
 )
-
-/*
-================
-monsterHotSlot
-
-One hot row in dense slot order. The slot is the row's index in
-monsterStorage.hot; byGID is the only map the hot tier keeps, and it
-maps a gid to its slot. Slot order is insertion order except that
-removeHot swaps the last row into the hole, so a walk sees an order
-that is stable only within one mutation-free span: consumers that
-need an order sort or count, they never inherit one.
-================
-*/
-type monsterHotSlot struct {
-	gid uint32
-	row residentMonster
-	// maxHP is the row's reference max, cached where the row
-	// lands (set): the behaviour batch build probes it per due
-	// ref, and copying the interned reference out for that one
-	// scalar was the probe's whole cost (#3027). removeHot swaps
-	// whole slots, so the cache travels with its row.
-	maxHP uint32
-	// nestRegion and scripted are cached the same way and for
-	// the same reason: the pending re-check lane
-	// (monsterpending_recheck.go) weighs both per due actor, and the
-	// interned nest and reference rows are far larger than the one
-	// fact it needs from each.
-	nestRegion uint16
-	scripted   bool
-}
 
 /*
 ================
@@ -129,8 +102,10 @@ type monsterStorage struct {
 	// since the recovery pass last took it (noteHurt).
 	hurtQueue []uint32
 	// structural holds the gids of the population's fortress structures
-	// and siege flags, hot or cold (monster_structural_index.go).
-	structural    map[uint32]struct{}
+	// and siege flags, hot or cold, in ascending gid order
+	// (monster_structural_index.go): every siege lane reads them each
+	// tick, so the read walks the list instead of sorting it (#4587).
+	structural    []uint32
 	archive       *monsterArchive
 	maxBodyRadius float64
 }
@@ -250,11 +225,11 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	}
 	s.noteHurt(gid, &row)
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
-		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
+		row.NestDetached, row.NaturalUnique, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.KeepsFloor, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
 		row.SummonSightRange, row.SummonerFollowRange, row.SiegeGuildID, latch}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
-		nestRegion: row.Nest.RegionID, scripted: row.Ref.Scripted()}
+		nestRegion: row.Nest.RegionID, scripted: row.Ref.Scripted(), jobMonster: row.Ref.JobMonster()}
 	if exists {
 		s.hot[slot] = held
 		return
@@ -330,6 +305,7 @@ func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
 	dst.Motion = r.motion
 	dst.Spawn = r.spawn
 	dst.NestDetached = r.nestDetached
+	dst.NaturalUnique = r.naturalUnique
 	dst.GMSpawned = r.gmSpawned
 	dst.Arena = r.arena
 	dst.SpawnHeading = r.spawnHeading
@@ -337,6 +313,7 @@ func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
 	dst.StructureState = r.structureState
 	dst.BodyStatus = r.bodyStatus
 	dst.InertScenery = r.inertScenery
+	dst.KeepsFloor = r.keepsFloor
 	dst.CurrentHP = r.currentHP
 	dst.DamageSinceSummon = r.damageSinceSummon
 	dst.LastSummonCommandMs = r.lastSummonCommandMs
@@ -844,7 +821,7 @@ func (s *monsterStorage) remove(gid uint32) {
 	delete(s.abnormal, gid)
 	delete(s.owners, gid)
 	s.removeCold(gid)
-	delete(s.structural, gid)
+	s.forgetStructural(gid)
 }
 
 /*
@@ -899,7 +876,7 @@ func (s *monsterStorage) freeze(gid uint32) {
 	if row.conditionalUsed != 0 {
 		return
 	}
-	if r, ok := s.archive.put(row.value(gid)); ok {
+	if r, ok := s.archive.put(row.value(gid), row.ref, row.nest); ok {
 		r.templeDeathSummoned = row.templeDeathSummoned
 		if s.cold == nil {
 			s.cold = make(map[uint32]archivedMonster)

@@ -26,14 +26,17 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/social/crest"
+	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/title"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/readiness"
 	"opensro.online/server/internal/releaseprotocol"
@@ -65,6 +68,7 @@ authorityPlane
 ================
 */
 type authorityPlane struct {
+	rebuilds   map[int64]store.RebuildReceipt
 	store      *store.Store
 	agentAPI   *agentapi.API
 	loadQuests questDefinitionLoader
@@ -215,23 +219,37 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 		}
 		log.Infof("trade: %s priced %d trade goods x%d (port-only, not native)", action.EnvTradeTiers, scaled, enterworld.TradeGoodsPriceFactor)
 	}
-	// Port-only, not native: the Item Mall transports move 1.5 times as fast.
-	if enterworld.MallTransportSpeedFromEnv() {
-		scaled, err := textdata.Items.ApplyMallTransportSpeed()
+	// Port-only, tuning: the Unicorn summon trades, sells, stores and
+	// stacks like the Rudolph (SRO_UNICORN_LIKE_RUDOLPH, enterworld/unicornmount.go).
+	if enterworld.UnicornLikeRudolphFromEnv() {
+		changed, err := textdata.Items.ApplyUnicornLikeRudolph()
 		if err != nil {
 			return authorityTextdata{}, err
 		}
-		log.Infof("cos: %s scaled %d mall transport(s) (port-only, not native)", enterworld.EnvMallTransportSpeed, scaled)
+		log.Infof("items: %s copied the Rudolph's trade and stack columns onto the Unicorn: %v (port-only, not native)", enterworld.EnvUnicornLikeRudolph, changed)
 	}
-	// Port-only, not native (#2474): the job trade transports move 1.3
-	// times as fast (malltransport's families keep their own 1.5 rule).
-	if enterworld.JobTransportSpeedFromEnv() {
-		scaled, err := textdata.Items.ApplyJobTransportSpeed()
+	// Port-only, tuning: the winter event's stackable rewards stack 50
+	// (SRO_CHRISTMAS_REWARD_STACKS, enterworld/rewardstacks.go).
+	if enterworld.ChristmasRewardStacksFromEnv() {
+		raised, err := textdata.Items.ApplyRewardStacks(progression.ChristmasRewardCodenames())
 		if err != nil {
 			return authorityTextdata{}, err
 		}
-		log.Infof("cos: %s scaled %d job transport(s) (port-only, not native)", enterworld.EnvJobTransportSpeed, scaled)
+		log.Infof("items: %s raised %d seasonal stack cap(s) (port-only, not native)", enterworld.EnvChristmasRewardStacks, raised)
 	}
+	// Port-only (SRO_BETA_STYLE_SHOP): the shop's fireworks stack alike.
+	if err := commerce.ApplyStyleStacks(textdata.Items); err != nil {
+		return authorityTextdata{}, err
+	}
+	speed, err := enterworld.TransportSpeedFromEnv()
+	if err != nil {
+		return authorityTextdata{}, err
+	}
+	scaledTransports, err := textdata.Items.ApplyTransportSpeed(speed)
+	if err != nil {
+		return authorityTextdata{}, err
+	}
+	log.Infof("cos: scaled %d trade transports (job x%g, mall x%g)", scaledTransports, speed.Job, speed.Mall)
 	// Port-only, not native: the Item Mall vehicles and pets move faster
 	// (1.3 times by default, game/tunables).
 	rideFactor, rideOn, err := enterworld.MallRideSpeedFromEnv()
@@ -371,31 +389,9 @@ func openAuthorityPlane(
 	if err != nil {
 		return authorityPlane{}, fmt.Errorf("store: %w", err)
 	}
-	// Before any session: a build that numbered an object afresh (#3994)
-	// leaves stored rows under the old id, so every row, and the companion
-	// it carries (#4019), takes its codename's current one.
-	rebound, err := authorityStore.RebindItemIdentities(ownedShard.ID, store.ObjectIdentities{
-		Item: func(codename string) (uint32, bool) {
-			ref, ok := textdata.Items.ItemRefByCodename(codename)
-			if !ok || ref == nil {
-				return 0, false
-			}
-			return ref.RefObjID, true
-		},
-		Companion: func(codename string) (uint32, bool) {
-			ref, ok := textdata.Items.CharacterRefByCodename(codename)
-			if !ok || ref == nil {
-				return 0, false
-			}
-			return ref.RefObjID, true
-		},
-	})
-	if err != nil {
+	if err := rebindStoredItems(authorityStore, ownedShard.ID, textdata.Items); err != nil {
 		authorityStore.Close()
-		return authorityPlane{}, fmt.Errorf("shard %q item identities: %w", ownedShard.ID, err)
-	}
-	if rebound > 0 {
-		log.Infof("store: %d stored item rows moved to their codename's current id", rebound)
+		return authorityPlane{}, err
 	}
 	authorityStore.ReapMaturedDeletions()
 	if err := authorityStore.ValidateShardState([]string{ownedShard.ID}); err != nil {
@@ -409,6 +405,15 @@ func openAuthorityPlane(
 			ownedShard.ID,
 			err,
 		)
+	}
+	rebuilds, err := rebuildEarlyCharacters(authorityStore, ownedShard.ID, textdata)
+	if err != nil {
+		authorityStore.Close()
+		return authorityPlane{}, err
+	}
+	if err := grantBetaPremium(authorityStore, accountIDs, textdata); err != nil {
+		authorityStore.Close()
+		return authorityPlane{}, fmt.Errorf("shard %q premium bridge: %w", ownedShard.ID, err)
 	}
 	staffSources, err := openStaffSources(authorityStore, ownedShard.ID)
 	if err != nil {
@@ -475,6 +480,7 @@ func openAuthorityPlane(
 		WeaponEquipper:          benchmarkWeapons(textdata.Items),
 		OldestProtocol:          shardOldestProtocol(),
 	}
+	config.ReportProof = ts.Hub.AcceptReport
 	config.CharacterInPlay = func(divisionID, characterName string) bool {
 		key := divisionID + ":" + strings.ToLower(characterName)
 		_, bound := ts.Hub.BoundSession(key)
@@ -499,6 +505,7 @@ func openAuthorityPlane(
 
 	return authorityPlane{
 		store:      authorityStore,
+		rebuilds:   rebuilds,
 		agentAPI:   api,
 		loadQuests: loaded.loadQuests,
 		textdata:   textdata,
@@ -741,17 +748,31 @@ and its select grant carries the state word only a protocol-26 tab
 reads, so the shard serves only from 26 and an older tab reloads at its
 next token. With SRO_ATTENDANCE on (port-only, #3255) every entered
 session gets the attendance snapshot whose tier rows only a protocol-29
-tab reads, so the shard serves only from 29. Off, it serves what every
-shard serves. The latest of the switches' protocols wins.
+tab reads, so the shard serves only from 29. With SRO_SIEGE_DUNGEON on
+(port-only, #4981) the cave's entry takes the entrant's own gold, which
+only a protocol-35 tab says, so the shard serves only from 35. Off, it
+serves what every shard serves. The latest of the switches' protocols wins.
 ================
 */
 func shardOldestProtocol() int {
 	oldest := releaseprotocol.Oldest
+	if sookarena.Enabled(os.Getenv(sookarena.Env)) {
+		// Bosses can scale before normal waves do. Startup validates the cap.
+		if levelCap, _ := progression.LevelCapFromEnv(); levelCap >= sookarena.FirstScaledLevel {
+			oldest = max(oldest, releaseprotocol.SurvivalSpawnProtocol)
+		}
+	}
+	if action.PvpDuelFromEnv() {
+		oldest = max(oldest, releaseprotocol.PvpMeterProtocol)
+	}
 	if battlearena.Enabled() {
 		oldest = max(oldest, releaseprotocol.ArenaProtocol)
 	}
 	if action.AttendanceFromEnv() {
 		oldest = max(oldest, releaseprotocol.AttendanceProtocol)
+	}
+	if siegedungeon.Enabled() {
+		oldest = max(oldest, releaseprotocol.SiegeDungeonProtocol)
 	}
 	return oldest
 }

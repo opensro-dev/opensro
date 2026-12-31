@@ -3,7 +3,7 @@
 
 privacy.go - the website's privacy setting (port-only)
 
-	GET /v1/accounts/{id}/characters                 -> 200 own characters
+	GET /v1/accounts/{id}/characters                 -> 200 own characters, deleting ones apart
 	GET /v1/accounts/{id}/trades                     -> 200 own trade history (trades.go)
 	PUT /v1/accounts/{id}/characters/{name}/hidden       {"hidden": bool} -> 204
 	PUT /v1/accounts/{id}/characters/{name}/gear-hidden  {"hidden": bool} -> 204
@@ -49,6 +49,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"opensro.online/server/internal/domain"
 )
 
 // EnvTokenPath names the file holding the write token (the provisioning
@@ -295,8 +297,9 @@ func authorized(w http.ResponseWriter, r *http.Request, digest [sha256.Size]byte
 ================
 ownCharacters
 
-The account's live characters from the shared roster, by name. A privacy
-write drops the roster, so the list shows a change at once. An unknown
+The account's live characters from the shared roster, by name, and those
+waiting for their deletion. A privacy write drops the roster, so the list
+shows a change at once. An unknown
 account is an empty list: the site only asks for its signed-in player.
 ================
 */
@@ -324,8 +327,14 @@ func (s *Service) ownCharacters(w http.ResponseWriter, account string) {
 		}
 		out.Characters = append(out.Characters, row)
 	}
+	for _, c := range r.deleting {
+		if account != "" && c.AccountID == account {
+			out.Deleting = append(out.Deleting, s.deletingCharacter(c))
+		}
+	}
 	s.mu.Unlock()
 	sort.Slice(out.Characters, func(i, j int) bool { return out.Characters[i].Name < out.Characters[j].Name })
+	sort.Slice(out.Deleting, func(i, j int) bool { return out.Deleting[i].Name < out.Deleting[j].Name })
 	body, err := json.Marshal(out)
 	if err != nil {
 		writeStatus(w, http.StatusInternalServerError, "encode")
@@ -333,6 +342,20 @@ func (s *Service) ownCharacters(w http.ResponseWriter, account string) {
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
+}
+
+/*
+================
+deletingCharacter
+================
+*/
+func (s *Service) deletingCharacter(c *domain.Character) DeletingCharacter {
+	race, _ := raceGender(c.ModelCodename)
+	row := DeletingCharacter{Name: c.Name, Level: level(c), Race: race}
+	if reserved, err := time.Parse(time.RFC3339, c.DeleteReservedAt); err == nil && s.src.DeletionWindow != nil {
+		row.RemovedAt = reserved.Add(s.src.DeletionWindow()).UTC().Format(time.RFC3339)
+	}
+	return row
 }
 
 /*

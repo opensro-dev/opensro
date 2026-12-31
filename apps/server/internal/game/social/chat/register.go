@@ -16,7 +16,6 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/restriction"
 	"opensro.online/server/internal/game/social/chatlog"
@@ -68,6 +67,9 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 		}
 		// Native admission precedes decoding and all publication/mutation.
 		if restriction.Report(s, transport.CommandRestrictionChat) {
+			return
+		}
+		if rt.handleGMChat(s, character, divisionID, payload) {
 			return
 		}
 		// Port-only, not native (#3533): a whisper the EventBot host
@@ -123,16 +125,19 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 				}
 			}
 		}
+		if rt.handleTrainingChat(s, divisionID, character, payload) {
+			return
+		}
 		// Port-only, not native (SRO_ACTIVITY_HONOR): a /honor line answers the
 		// speaker's honor balance and is consumed the same way. With the
 		// Activity Honor off nothing is wired and the line is ordinary chat.
-		if rt.HonorBalance != nil {
+		if rt.HonorStanding != nil {
 			if request, err := DecodeChatRequestWithLinks(payload); err == nil {
-				if answer, handled := HonorCommand(character, request.Message, rt.HonorBalance); handled {
-					// The player's own information: a private line from
-					// "Honor", never the shard notice banner.
+				if answer, handled := HonorCommand(character, request.Message, rt.HonorStanding); handled {
+					// The player's own information: a status line in the
+					// message log, never chat or the shard notice banner.
 					_ = s.Send(OpChatAck, EncodeChatAckSuccess(request.ChatType, request.Second))
-					_ = s.Send(OpChatBroadcast, EncodeChatBroadcastNamed(ChatTypeWhisper, honor.NoticeSender, answer))
+					_ = s.Send(OpChatBroadcast, HonorAnswer(answer))
 					return
 				}
 			}
@@ -151,7 +156,7 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 				}
 			}
 		}
-		outcome := HandleChat(deps, Views{Presence: presence, Parties: parties, Unions: rt.Unions, Stalls: rt.Stalls, Links: rt.ItemLinks}, divisionID, character, payload)
+		outcome := HandleChat(deps, Views{Presence: presence, Parties: parties, Unions: rt.Unions, Stalls: rt.Stalls, Camps: rt.Camps, Links: rt.ItemLinks}, divisionID, character, payload)
 		// Port-only, not native: a shadow-muted author's lines reach only
 		// the author, who sees the same echo and acknowledgement as ever.
 		muted := rt.ShadowMuted != nil && rt.ShadowMuted(character.AccountID, outcome.PlainText)
@@ -268,6 +273,8 @@ func moderationChannel(chatType uint8) string {
 		return "union"
 	case ChatTypeStall:
 		return "stall"
+	case ChatTypeAcademy:
+		return "academy"
 	}
 	return "unknown"
 }

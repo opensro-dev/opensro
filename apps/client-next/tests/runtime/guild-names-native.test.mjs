@@ -16,6 +16,9 @@ import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
+const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
+const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
+
 const { creationNameRules, checkedNameError, NAME_FILTER_GUILD } = await import(
 	"../../src/engine/foundation/ui/character-create.ts"
 );
@@ -210,4 +213,55 @@ test("the worker shows a UI refusal as one of its notices", async () => {
 	assert.equal( shown.key, "UIIT_MSG_GUILDWAR_HGN_INPUT" );
 	assert.equal( shown.banner, true );
 	assert.equal( typeof shown.sequence, "number" );
+});
+
+test("with movable windows the surrender question keeps its guild while the list selects another", t => {
+	const sent = [],
+		f = uiFixture( message => {
+			if ( message.kind === "gameplay" ) sent.push( message.command );
+		} );
+	t.after( () => f.dispose() );
+	f.ui.event( { kind: "experimental-preferences", value: experimentalOptions( { flexibleGameWindows: true } ) } );
+	const war = ( id, name ) => ({
+		id,
+		enemyId: id,
+		name,
+		type: 0,
+		localScore: 0,
+		enemyScore: 0,
+		word38: 0,
+		word3c: 0
+	});
+	const master = { id: 5, name: "Player", grade: 0, level: 40, permissions: 31, grant: "", donated: 0, model: 1907 };
+	const guild = { id: 9, name: "Holders", level: 3, gp: 0, subject: "", contents: "", crest: 0, members: [ master ] };
+	const wars = [ war( 77, "Reds" ), war( 88, "Blues" ) ];
+	const show = rows =>
+		f.state.gameplay = {
+			...f.state.gameplay,
+			social: { ...emptySocial( "Player" ), self: 5, guild, wars: rows }
+		};
+	show( wars );
+	let now = 1000, last = null;
+	const step = () => {
+		for ( let i = 0; i < 6; i++ ) last = f.ui.step( f.state, now += 100 ) ?? last;
+		return defined( last );
+	};
+	const click = id => {
+		f.ui.event( { kind: "activate", id } );
+		return step();
+	};
+	for ( let i = 0; i < 3; i++ ) step();
+	for ( const id of [ "open-window:Guild", "guild-tab:1", "war-relation:1", "war-select:77", "war-surrender" ] ) {
+		click( id );
+	}
+	assert.ok( f.hasText( "Reds" ) );
+	const picked = click( "war-select:88" );
+	assert.equal( picked.controls.find( c => c.id === "war-select:88" )?.selected, true, "the list moved on" );
+	assert.ok( picked.controls.some( c => c.id === "war-confirm" ), "the question stays" );
+	click( "war-confirm" );
+	assert.deepEqual( sent.splice( 0 ), [ { kind: "guild-war-surrender", id: 77 } ] );
+	for ( const id of [ "war-select:77", "war-surrender" ] ) click( id );
+	show( wars.map( row => row.id === 77 ? { ...row, ending: true } : row ) );
+	assert.ok( !step().controls.some( c => c.id === "war-confirm" ), "a war that is ending asks nothing" );
+	assert.deepEqual( sent, [] );
 });

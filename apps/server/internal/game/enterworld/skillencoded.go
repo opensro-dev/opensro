@@ -11,12 +11,28 @@ arguments. These helpers walk it for one fact at a time.
 
 package enterworld
 
-// encodedMultiImpactCount resolves the native cm pair at tag boundaries.
-func encodedMultiImpactCount(fields []string) (uint8, bool) {
+import log "github.com/sirupsen/logrus"
+
+const (
+	multiImpactKind = 2
+	maxImpactCount  = 0xff
+	// A block that names no hits: the row says so, nothing is broken.
+	noImpactCount = "explicit zero count"
+)
+
+/*
+================
+encodedMultiImpactCount
+
+Separate an explicit zero from an unsupported kind or truncated block.
+A malformed count must not turn into a one-hit attack.
+================
+*/
+func encodedMultiImpactCount(fields []string) (uint8, string) {
 	for index := skilldataColEncodedTail; index+2 < len(fields); {
 		tag, tagOK := textdataInt(fields[index])
 		if !tagOK || tag == 0x73736f75 {
-			return 0, false
+			break
 		}
 		if tag != skillMultiImpactTag {
 			index += 1 + spawnParamArity(uint32(tag))
@@ -24,12 +40,45 @@ func encodedMultiImpactCount(fields []string) (uint8, bool) {
 		}
 		kind, kindOK := textdataInt(fields[index+1])
 		count, countOK := textdataInt(fields[index+2])
-		if !kindOK || kind != 2 || !countOK || count < 1 || count > 0xff {
-			return 0, false
+		switch {
+		case !kindOK || kind != multiImpactKind:
+			return 0, "unsupported kind"
+		case !countOK || count < 0 || count > maxImpactCount:
+			return 0, "invalid count"
+		case count == 0:
+			return 0, noImpactCount
 		}
-		return uint8(count), true
+		return uint8(count), ""
 	}
-	return 0, false
+	return 0, "incomplete block"
+}
+
+/*
+================
+admitImpactCount
+
+The hits an attack row lands. Only a row without a cm block keeps its one
+hit: a malformed block reaches the retail positive-count assertion, and a
+row that names no hits lands none. Both stay in the learn/catalog plane but
+are not published to combat as a silently altered one-hit action.
+================
+*/
+func admitImpactCount(fields []string, row *SkillRow) {
+	impactCount, problem := encodedMultiImpactCount(fields)
+	if problem == "" {
+		row.Attack.ImpactCount = impactCount
+		return
+	}
+	if !encodedTailContainsTag(fields, skillMultiImpactTag) {
+		return
+	}
+	row.Attack.Present = false
+	row.Attack.ImpactCount = 0
+	if problem == noImpactCount {
+		log.Infof("bootstrap: skilldata row %d (%s) declares no hits; it plays without combat", row.ID, row.Codename)
+		return
+	}
+	log.Warnf("bootstrap: skilldata row %d (%s) has a malformed cm impact block (%s); combat disabled for this row", row.ID, row.Codename, problem)
 }
 
 // Client 84B2F0 starts at info+194[1], column 69. Consume complete blocks;

@@ -338,7 +338,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 	// Durable jobs restore both words; recipients have mode-specific words.
 	unlinked := !row.Replacement.Lnks && !row.Replacement.Efr2
 	area := effect.AreaSourceGID != 0 && !row.Replacement.Lnks
-	producer := row.MovementModifier.Supported || row.BodyStatus.Supported || row.Imbue.Pinned || row.TimedEffect.Pinned
+	producer := row.MovementModifier.Supported || row.BodyStatus.Supported || row.Imbue.Pinned || row.TimedEffect.Pinned || row.Recovery.HealOverTimePinned
 	if row.ReplacementPinned && (effect.Persistent || area || unlinked && producer) {
 		effect.InstalledStates, effect.RetirementStates = statuseffect.UnlinkedStateOperations(row.Replacement, presentation.Phase, effect.Persistent)
 	}

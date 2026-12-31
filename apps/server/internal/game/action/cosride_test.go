@@ -47,6 +47,14 @@ func TestCosRideSharesMountRangeAndPreservesDismountedVehicle(t *testing.T) {
 		w.Spawn = initial
 		w.Spawn.X += cosMountRange
 	})
+	rt.InsideClosedObject = func(p simulation.Spawn) (int, bool) { return 91, p == initial }
+	if result := rt.HandleCosRide(testDivision, c, mount); !reflect.DeepEqual(result.Frames, cosRideFailure(cosRideNotUsable).Frames) || len(result.Broadcast) != 0 || c.ActiveCOS.Mounted {
+		t.Fatal("mounted inside closed object", result)
+	}
+	if rider := rt.Worlds.Snapshot(key, func() simulation.WorldState { return simulation.SeedWorldState(c) }); rider.Spawn.X != initial.X+cosMountRange {
+		t.Fatal("blocked mount moved the rider", rider)
+	}
+	rt.InsideClosedObject = nil
 	assertOpcodes(t, rt.HandleCosRide(testDivision, c, mount).Frames,
 		wire.OpObjectSourceCorrection, wire.OpCosRideState, movementSpeedOpcode)
 	if !c.ActiveCOS.Mounted {

@@ -87,7 +87,11 @@ export function createPortraitSources( publication: ActorPublication, models: Ch
 	and a garment's ambient set ride an equipment socket of the character,
 	and an animated worn handle (an avatar's wings, a garment's own
 	skeleton) carries its ambient set on its own bones, emitted onto the
-	handle's actor.
+	handle's actor. Port-only, not native: a later mall avatar's worn aura
+	(equipment-appearance.ts avatarEffects, the Blue Soulknight's flames)
+	rides the wearer's own bones; the emitter marks it worn, so it follows
+	the doll as the item's glow does, where a skill or buff decoration on
+	the same bone never does. v1.150 publishes no such aura.
 	================
 	*/
 	function wornEffect( child: CharacterActor, gid: number, parents: ReadonlySet<number> ): boolean {
@@ -95,7 +99,8 @@ export function createPortraitSources( publication: ActorPublication, models: Ch
 			return false;
 		}
 		const onWornHandle = child.attachment.gid !== gid;
-		return onWornHandle || !!child.attachment.bone?.startsWith( EQUIPMENT_SOCKET_PREFIX );
+		return onWornHandle || child.attachment.worn === true ||
+			!!child.attachment.bone?.startsWith( EQUIPMENT_SOCKET_PREFIX );
 	}
 
 	/*

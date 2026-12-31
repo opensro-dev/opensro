@@ -9,6 +9,7 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -26,6 +27,8 @@ async function load( file ) {
 }
 const { createLoader } = await load( "src/engine/runtime/assets/worker/loader.ts" );
 const { readBytes } = await load( "src/engine/foundation/assets/read-bytes.ts" );
+// Move past the worker's coalescing interval on every clock read.
+const SLOW_READ_MS = 200;
 const settle = () => new Promise( resolve => setImmediate( resolve ) );
 test("bounded reader cancels oversized streams and releases their reader", async () => {
 	let cancelled = false;
@@ -52,20 +55,20 @@ cancel
 	assert.equal( stream.locked, false );
 });
 test("asset worker transfers exact bytes without retaining the output buffer", async t => {
+	let now = 0, batches = 0;
+	t.mock.method( performance, "now", () => now += SLOW_READ_MS );
 	t.mock.method( globalThis, "fetch", async () => new Response( Uint8Array.of( 4, 5, 6 ) ) );
 	const results = [];
 	let transferred;
 	const loader = createLoader( ( result, transfer ) => {
-		// Progress is time-based telemetry (sent after 150 ms), so a loaded
-		// machine can emit one mid-test; only deliveries are under test.
-		if (
-			[ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes( result.kind )
-		) return;
+		if ( result.kind === "request-timings" ) batches++;
+		if ( isAssetTelemetry( result.kind ) ) return;
 		transferred = result.buffer;
 		results.push( structuredClone( result, { transfer } ) );
 	} );
 	loader.receive( { kind: "load", id: 1, url: "http://localhost/asset", limit: 3 } );
 	await settle();
+	assert.ok( batches > 0 );
 	assert.equal( results.length, 1 );
 	assert.deepEqual( [ ...new Uint8Array( results[0].buffer ) ], [ 4, 5, 6 ] );
 	assert.equal( defined( transferred ).byteLength, 0 );
@@ -79,11 +82,7 @@ test("asset cancellation rejects late completion even if fetch ignores abort", a
 	} );
 	const results = [],
 		loader = createLoader( result => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( result );
 			}
 		} );
@@ -108,11 +107,7 @@ test("asset loader bounds concurrency and aborts every pending request on dispos
 	} );
 	const results = [],
 		loader = createLoader( result => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( result );
 			}
 		} );
@@ -158,11 +153,7 @@ close
 	};
 	const results = [],
 		loader = createLoader( result => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( result );
 			}
 		} );
@@ -208,11 +199,7 @@ test("cancelled downloads retain capacity even when fetch ignores abort, then re
 	t.mock.method( globalThis, "fetch", () => new Promise( resolve => downloads.push( resolve ) ) );
 	const results = [],
 		loader = createLoader( result => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( result );
 			}
 		} );
@@ -267,11 +254,7 @@ test("a cancellation is acknowledged on receipt while its decode still drains", 
 		new Promise( resolve => decodes.push( () => resolve( { width: 4096, height: 4096, close() {} } ) ) );
 	const results = [],
 		loader = createLoader( result => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( result );
 			}
 		} );

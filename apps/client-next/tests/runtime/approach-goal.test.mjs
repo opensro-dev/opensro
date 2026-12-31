@@ -183,3 +183,28 @@ test("the worker's pickup run-up walks where approachGoal says, and only then", 
 	assert.equal( near.game.take()?.movementAim, undefined, "an in-range pickup walks nowhere" );
 	near.game.dispose();
 });
+
+test("a knocked-down player's pickup is sent but walks nowhere until the hold ends", () => {
+	// The server's hold: 3000 ms recovery and 500 ms, with no action time known.
+	const DOWN_AT = 50, HOLD_MS = 3500;
+	const aim = ( at, displacements ) => {
+		const { game, sent } = started();
+		game.command( { kind: "navigation", regionId: REGION, bundle: product( REGION ) }, 0, undefined, STANDING );
+		for ( const kind of displacements ) {
+			const { angle: _angle, ...destination } = POSE;
+			game.displace( { gid: STANDING.gid, token: 1, kind, destination }, DOWN_AT );
+		}
+		game.step( at - 1, STANDING );
+		game.command( { kind: "pickup", gid: 190 }, at, { ...standing( "ground-item", 90, 90 ), y: 12 }, STANDING );
+		game.step( at + 16, STANDING );
+		assert.equal( sent.some( f => f.opcode === 0x72cd ), true, "the pickup went on the wire" );
+		const state = game.take();
+		game.dispose();
+		return state;
+	};
+	const down = aim( DOWN_AT + HOLD_MS - 20, [ 4 ] );
+	assert.equal( down?.movementAim, undefined, "no run-up while down" );
+	assert.equal( down?.pickupPredictable, false, "the main-thread mover predicts none either" );
+	assert.notEqual( aim( DOWN_AT + HOLD_MS, [ 4 ] )?.movementAim, undefined, "standing again, it walks" );
+	assert.notEqual( aim( DOWN_AT + 50, [ 4, 5 ] )?.movementAim, undefined, "a knockback replaces the knockdown" );
+});

@@ -135,9 +135,10 @@ MallCopy
 
 Port-only, not native (#4459): a Spirit the Item Mall delivered. The
 token shop, the unique drops and the mall hand out the same codenames,
-and the import strips their rows bound, then reopens CanTrade for the Spirits (#3456: nasrun_import.py clears
-CanTrade, CanSell, CanBorrow and CanDrop), so only the delivery's own
-marks tell a mall copy apart. Every mall delivery since #4133 is either
+and the import strips their rows bound (#3456: nasrun_import.py clears
+CanSell and CanDrop), then reopens CanTrade and, since owner 2026-12-18,
+keeps the later row's CanBorrow, so only the delivery's own marks tell
+a mall copy apart. Every mall delivery since #4133 is either
 sealed (forgeBound) or carries the earned-Silk mark; no token, drop or
 GM grant carries the earned mark, and only /FORGE seals outside the
 mall. A forged Spirit therefore counts as a mall copy too, and its seal

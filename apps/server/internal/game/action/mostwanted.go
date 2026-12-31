@@ -355,6 +355,23 @@ func (rt *Runtime) statModifierWrites(division string, c *enterworld.Character) 
 
 /*
 ================
+actionSpeedWrites
+
+The part of statModifierWrites that can name the action speed: the
+installed effects' writes to it, the wolf's howl and the fellow's
+effects. The other writers name fixed parameters, none of them this one
+(TestActionSpeedWritesMatchTheFullList). The entry snapshot reads it for
+every session on every tick.
+================
+*/
+func (rt *Runtime) actionSpeedWrites(division string, c *enterworld.Character) []paramkeeper.Write {
+	writes := rt.effects.ModifierWritesOf(division, c.Name, actionSpeedParameter)
+	writes = append(writes, rt.wolfHowlWrites(division, c)...)
+	return rt.fellowPlayerWrites(c, writes)
+}
+
+/*
+================
 statModifierWritesFrom
 
 Every write after the installed effects', in statModifierWrites'
@@ -368,7 +385,8 @@ func (rt *Runtime) statModifierWritesFrom(division string, writes []paramkeeper.
 	writes = append(writes, rt.jobSuitWrites(c)...)
 	writes = append(writes, rt.hwanWrites(c)...)
 	writes = append(writes, rt.wolfHowlWrites(division, c)...)
-	return append(writes, rt.penguinMagicWrites(division, c)...)
+	writes = append(writes, rt.penguinMagicWrites(division, c)...)
+	return rt.fellowPlayerWrites(c, writes)
 }
 
 /*

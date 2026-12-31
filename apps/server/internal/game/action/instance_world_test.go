@@ -76,7 +76,7 @@ Admits the character in the default world and stands it at pose in the
 movement lane.
 ================
 */
-func admitInstanceWorldCharacter(t *testing.T, rt *Runtime, c *enterworld.Character, session uint64, pose simulation.Spawn) {
+func admitInstanceWorldCharacter(t testing.TB, rt *Runtime, c *enterworld.Character, session uint64, pose simulation.Spawn) {
 	t.Helper()
 	if err := rt.AdmitCharacterSession(testDivision, c.Name, session); err != nil {
 		t.Fatal(err)

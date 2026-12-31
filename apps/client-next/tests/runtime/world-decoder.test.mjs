@@ -618,3 +618,69 @@ test("a cave region's bundle draws no sky or lens flares, an outdoor one does (#
 	assert.equal( indoor.groups.length, 0, "a cave draws no sky groups" );
 	assert.equal( indoor.flareTextures, undefined, "a cave has no lens flares" );
 });
+
+/*
+================
+drawnTiles
+
+Expand the highest-detail triangles as the shader sees them. A solid
+mask interpolates four ones, so its local UV never affects the result.
+================
+*/
+function drawnTiles( scene ) {
+	const result = [];
+	for ( const group of scene.groups ) {
+		const g = group.geometry;
+		for ( const range of group.ranges ?? [] ) {
+			if ( range.lod !== 0 ) continue;
+			result.push( [ group.id, group.material ] );
+			for ( const i of g.indices.subarray( range.indexStart, range.indexStart + range.indexCount ) ) {
+				const row = [
+					...g.positions.subarray( i * 3, i * 3 + 3 ),
+					...g.normals.subarray( i * 3, i * 3 + 3 ),
+					...g.uvs.subarray( i * 2, i * 2 + 2 )
+				];
+				if ( g.colors ) row.push( ...g.colors.subarray( i * 4, i * 4 + 4 ) );
+				if ( group.material.blend && g.maskUVs ) row.push( ...g.maskUVs.subarray( i * 2, i * 2 + 2 ) );
+				result.push( row );
+			}
+		}
+	}
+	return result;
+}
+
+test("fixed title terrain preserves the full-detail triangles without building unused bands or duplicate solid corners", () => {
+	const bundle = {
+		source: { sectorX: 1, sectorY: 1 },
+		terrain: {
+			blocks: [ 0, 1 ].map( blockX => ({
+				blockX,
+				blockZ: 1,
+				heights: Array.from( { length: 289 }, ( _, i ) => i % 13 ),
+				textureData: Array.from( { length: 289 }, ( _, i ) => blockX && i % 17 < 8 ? 1 : 0 )
+			}) )
+		},
+		terrainTextures: {
+			tileCatalog: {
+				referencedTiles: [ 0, 1 ].map( textureId => ({
+					textureId,
+					imagePublicPath: "/assets/" + textureId + ".png"
+				}) )
+			}
+		},
+		objects: { placements: [], resources: { meshes: [], bsr: [], materialSets: [] } }
+	};
+	const bytes = new TextEncoder().encode( JSON.stringify( bundle ) );
+	const decoder = createWorldDecoder();
+	const adaptive = decoder.decode( bytes, true );
+	const fixed = decoder.decode( bytes, true, { fullDetail: true } );
+	const outdoor = decoder.decode( bytes, false, { fullDetail: true } );
+	const bands = scene => new Set( scene.groups.flatMap( g => g.ranges ?? [] ).map( r => r.lod ) );
+	assert.deepEqual( bands( adaptive ), new Set( [ 0, 1, 2, 3 ] ) );
+	assert.deepEqual( bands( outdoor ), bands( adaptive ) );
+	assert.deepEqual( bands( fixed ), new Set( [ 0 ] ) );
+	assert.ok( fixed.groups.some( g => g.material.blend ) );
+	assert.deepEqual( drawnTiles( fixed ), drawnTiles( adaptive ) );
+	const first = fixed.groups.flatMap( g => g.ranges ?? [] ).find( r => r.vertexCount === 289 );
+	assert.equal( first?.indexCount, 16 * 16 * 6 );
+});

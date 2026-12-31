@@ -155,7 +155,11 @@ func (rt *Runtime) acceptSupportSkillPhase(
 		primaryAt = to
 	}
 
-	if rt.skillCastPostureBlocked(division, snapshot, now) ||
+	blocked := rt.skillCastPostureBlocked(division, snapshot, now)
+	if skill.CastGate.Nmf && rt.Worlds != nil {
+		blocked = rt.castStanceBlocked(division, snapshot, now)
+	}
+	if blocked ||
 		release == nil && rt.hasOpenSkillCast(division, snapshot.Name) {
 		return OpResult{DiagnosticRefusal: "recovery-action-busy"}, skillCastRefused
 	}
@@ -170,6 +174,16 @@ func (rt *Runtime) acceptSupportSkillPhase(
 
 	if _, code := costForPhase(snapshot); code != 0 {
 		return offensiveRefusal(code), skillCastRefused
+	}
+
+	if release == nil && overTime {
+		checkTarget := character
+		if targeted {
+			checkTarget = recipient
+		}
+		if !rt.auraReplacementAllowed(division, checkTarget, skill, character.ID == checkTarget.ID) {
+			return offensiveRefusal(0x300c), skillCastRefused
+		}
 	}
 
 	if release == nil && skill.ActionCastingTimeMs > 0 {
@@ -348,7 +362,7 @@ func (rt *Runtime) acceptSupportSkillPhase(
 
 			var applied bool
 			healingThreat.amount = hp + mp
-			frame, applied = rt.applySkillRecovery(division, recipient, hp, mp)
+			frame, applied = rt.applyMeasuredRecovery(division, recipient, hp, mp, &healingThreat.restored)
 			if applied {
 				// A result landing on the wearer ends a suit change.
 				rt.cancelJobDress(division, recipient)
@@ -526,7 +540,7 @@ func (rt *Runtime) applyPartyHeal(request partyHealRequest) []RecipientFrames {
 
 			var applied bool
 			healingThreat.amount = hp + mp
-			frame, applied = rt.applySkillRecovery(division, member, hp, mp)
+			frame, applied = rt.applyMeasuredRecovery(division, member, hp, mp, &healingThreat.restored)
 			if applied {
 				// A result landing on the wearer ends a suit change.
 				rt.cancelJobDress(division, member)

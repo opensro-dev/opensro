@@ -10,7 +10,8 @@ logs each file, module and directory the test (and its threads and Node
 children) touched. A passing file is recorded with the content hash of each
 of those inputs. On the next run a file whose every input still hashes the
 same is not run again: nothing it can observe has changed. A failing file is
-never recorded, and a file that starts a non-Node program is never cached.
+never recorded. Non-Node children prevent caching except for the tracked
+build-settings resolver, whose digest is checked for its readers.
 
 tools/lib/test-process-watchdog.mjs is preloaded too: a test process dies
 when its resident memory passes TEST_RSS_MB or when this runner is gone, so
@@ -50,6 +51,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { answerDigests, settingsDigest } from "../../../scripts/lib/buildSettings.mjs";
 import { resolveMainCheckout } from "../../../scripts/lib/generatedRoot.mjs";
 import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget.mjs";
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
@@ -64,7 +66,8 @@ import { logPathFor } from "./lib/test-input-recorder.mjs";
 // v5: no settings in the key: a test that resolves settings spawns
 // Python and is never cached, so the digest guarded nothing and any new
 // row discarded every record.
-const CACHE_FORMAT = 5;
+// v6: older runners cannot validate a per-file settings digest.
+const CACHE_FORMAT = 6;
 // The key's value for a set location variable, whatever its path.
 const LOCATION_SET = "(set)";
 const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
@@ -87,6 +90,8 @@ const KEY_BUILDER = "client test-cache";
 // Parallel stats: more pool threads than the default four, and enough
 // requests in flight to keep them busy. Set before the pool first starts.
 const PREFETCH_WORKERS = 64;
+// A native archive can exceed a gigabyte. Keep one chunk per reader.
+const HASH_CHUNK_BYTES = 1 << 20;
 process.env.UV_THREADPOOL_SIZE ??= String( Math.min( 64, Math.max( 4, os.availableParallelism() ) ) );
 // The JS heap ceiling of every test process, in MB. A test process can
 // outlive this runner: a caller that stops reading early (a truncated pipe)
@@ -239,10 +244,7 @@ variable names anything. No other variable keys it: worker counts,
 lock tokens and a machine's own variables say where or how fast, never
 what. r204l's SRO_CENSUS_JOBS reran 910 files under a fresh key when
 the environment itself was the key. Build settings do not key it
-either: they resolve through a Python child (buildSettings.mjs), and a
-test that starts one is never cached (test-input-recorder.mjs), so the
-settings digest it once held guarded nothing and a new row in
-build-settings.json reran every file on every worktree.
+either. Only tests that actually resolved settings carry their digest.
 ================
 */
 function cacheKey() {
@@ -276,7 +278,7 @@ readIndex
 ================
 */
 function readIndex( key ) {
-	const index = { key, stats: {}, records: {} };
+	const index = { key, stats: {}, records: {}, dirty: false };
 	if ( process.env.SRO_CHECK_FORCE === "1" ) return index;
 	// One records file per key (test-cache-files.mjs): a run under another
 	// key never replaces this key's records.
@@ -438,30 +440,22 @@ function createFingerprints( index ) {
 		const row = stats[file];
 		return row && row[0] === stat.size && row[1] === stat.mtimeMs ? row[2] : undefined;
 	};
-	const remember = ( file, stat, bytes ) => {
-		const sha = createHash( "sha256" ).update( bytes ).digest( "hex" );
+	const remember = async ( file, stat ) => {
+		const hash = createHash( "sha256" );
+		if ( stat.size <= HASH_CHUNK_BYTES ) hash.update( await fs.promises.readFile( file ) );
+		else {
+			const stream = fs.createReadStream( file, { highWaterMark: HASH_CHUNK_BYTES } );
+			for await ( const chunk of stream ) hash.update( chunk );
+		}
+		const sha = hash.digest( "hex" );
 		stats[file] = [ stat.size, stat.mtimeMs, sha ];
+		index.dirty = true;
 		return sha;
 	};
 
 	function fingerprint( kind, file ) {
-		const key = slot( kind, file );
-		if ( memo.has( key ) ) return memo.get( key );
-		let value;
-		try {
-			const stat = fs.statSync( file );
-			if ( kind === "D" ) {
-				value = stat.isDirectory() ? listing( fs.readdirSync( file, { withFileTypes: true } ) ) : "not-dir";
-			} else {
-				value = stat.isDirectory() ?
-					"dir" :
-					worktreeLink( file, stat ) ?? known( file, stat ) ??
-						remember( file, stat, fs.readFileSync( file ) );
-			}
-		} catch {
-			value = "missing";
-		}
-		memo.set( key, value );
+		const value = memo.get( slot( kind, file ) );
+		if ( value === undefined ) throw new Error( "Test input was not prefetched: " + file );
 		return value;
 	}
 
@@ -483,7 +477,7 @@ function createFingerprints( index ) {
 						value = stat.isDirectory() ?
 							"dir" :
 							worktreeLink( file, stat ) ?? known( file, stat ) ??
-								remember( file, stat, await fs.promises.readFile( file ) );
+								await remember( file, stat );
 					}
 				} catch {
 					value = "missing";
@@ -491,7 +485,7 @@ function createFingerprints( index ) {
 				memo.set( key, value );
 			}
 		}
-		await Promise.all( Array.from( { length: PREFETCH_WORKERS }, worker ) );
+		await Promise.all( Array.from( { length: Math.min( PREFETCH_WORKERS, queue.length ) }, worker ) );
 	};
 	return fingerprint;
 }
@@ -515,23 +509,61 @@ function rerunLine( rerunBecause ) {
 
 /*
 ================
+currentInputs
+
+Hundreds of HUD files share the same sources. Resolve each recorded id
+once before the filesystem queue, then compare every file with its own
+expected digest. An unset tree can never supply an answer.
+================
+*/
+async function currentInputs( files, records, fingerprint ) {
+	const ids = new Set();
+	for ( const file of files ) {
+		const record = records[path.relative( repoRoot, file )];
+		if ( !record ) continue;
+		for ( const id of Object.keys( record.inputs ) ) ids.add( id );
+	}
+	const reads = new Map();
+	for ( const id of ids ) {
+		const tab = id.indexOf( "\t" );
+		const target = decodeTarget( roots, id.slice( tab + 1 ) );
+		if ( target !== null ) reads.set( id, [ id.slice( 0, tab ), target ] );
+	}
+	await fingerprint.prefetch( [ ...reads.values() ] );
+	const current = new Map();
+	for ( const [id, [kind, file]] of reads ) current.set( id, fingerprint( kind, file ) );
+	return current;
+}
+
+/*
+================
 movedInput
 
 The first recorded input of a passed file that no longer holds (its id),
 or null when every input still holds and the pass is reused.
 ================
 */
-function movedInput( record, fingerprint, name ) {
-	for ( const [id, value] of Object.entries( record.inputs ) ) {
-		const tab = id.indexOf( "\t" );
-		const target = decodeTarget( roots, id.slice( tab + 1 ) );
-		// A tree this run does not set cannot vouch for what the test read.
-		if ( target === null || fingerprint( id.slice( 0, tab ), target ) !== value ) {
+function movedInput( record, current, name ) {
+	if ( typeof record.settings === "string" && record.settings !== settingsDigest() ) return "build settings";
+	if ( record.settings && typeof record.settings === "object" ) {
+		for ( const [read, digest] of Object.entries( record.settings ) ) {
+			if ( !sameAnswer( read, digest ) ) return read;
+		}
+	}
+	for ( const id of Object.keys( record.inputs ) ) {
+		if ( !current.has( id ) || current.get( id ) !== record.inputs[id] ) {
 			if ( process.env.SRO_TEST_CACHE_EXPLAIN ) process.stdout.write( `rerun ${name}: ${id} changed\n` );
 			return id;
 		}
 	}
 	return null;
+}
+
+// One resolver snapshot per runner, shared by every file and child.
+let answers;
+function sameAnswer( read, digest ) {
+	answers ??= answerDigests();
+	return Boolean( digest ) && answers[read] === digest;
 }
 
 /*
@@ -542,7 +574,7 @@ The inputs a finished file logged, minus what it wrote. Null when it did
 something no hash can capture.
 ================
 */
-function recordOf( logDir, file, fingerprint ) {
+async function recordOf( logDir, file, fingerprint ) {
 	let lines;
 	try {
 		lines = fs.readFileSync( logPathFor( logDir, file ), "utf8" ).split( "\n" ).filter( Boolean );
@@ -559,17 +591,37 @@ function recordOf( logDir, file, fingerprint ) {
 	const written = new Set(
 		lines.filter( line => line.startsWith( "W\t" ) ).map( line => line.slice( 2 ).toLowerCase() )
 	);
-	const inputs = {};
+	const reads = [];
+	let settings;
+	const named = {};
 	for ( const line of lines ) {
+		if ( line.startsWith( "A\t" ) ) {
+			const [, read, digest] = line.split( "\t" );
+			if ( !sameAnswer( read, digest ) ) return null;
+			named[read] = digest;
+			continue;
+		}
+		if ( line.startsWith( "S\t" ) ) {
+			// A child with a different environment or a test that changed
+			// the profile must not lend its pass to the parent.
+			settings = line.slice( 2 );
+			if ( !settings || settings !== settingsDigest() ) return null;
+			continue;
+		}
 		const kind = line[0], target = line.slice( 2 );
 		if ( kind === "W" || written.has( target.toLowerCase() ) ) continue;
-		// A probe and a read of the same file share the read's content hash.
-		// The id names the target relative to the checkout or tree holding
-		// it, so another worktree or variant root can validate the record.
-		const id = (kind === "E" ? "E" : kind) + "\t" + encodeTarget( roots, target );
+		reads.push( [ kind, target ] );
+	}
+	// Use the same bounded parallel reader for cold passes and validation.
+	// Wait for every test to finish before hashing files any test produced.
+	await fingerprint.prefetch( reads );
+	const inputs = {};
+	for ( const [kind, target] of reads ) {
+		const id = kind + "\t" + encodeTarget( roots, target );
 		inputs[id] = fingerprint( kind, target );
 	}
-	return { inputs };
+	// An older runner treats the object as a mismatched full digest.
+	return { inputs, settings: settings ?? (Object.keys( named ).length ? named : undefined) };
 }
 
 /*
@@ -588,22 +640,11 @@ async function main() {
 	if ( !files.length ) throw new Error( "Usage: node tools/run-tests.mjs <dir|file>..." );
 	const index = readIndex( cacheKey() );
 	if ( process.env.SRO_CHECK_FORCE !== "1" && Object.keys( index.records ).length === 0 ) explainNewKey( index.key );
-	const fingerprint = createFingerprints( index );
-	const recorded = files.map( file => index.records[path.relative( repoRoot, file )] ).filter( Boolean );
-	await fingerprint.prefetch(
-		recorded.flatMap( record =>
-			Object.keys( record.inputs ).map(
-				id => [
-					id.slice( 0, id.indexOf( "\t" ) ),
-					decodeTarget( roots, id.slice( id.indexOf( "\t" ) + 1 ) )
-				]
-			).filter( ( [, target] ) => target !== null )
-		)
-	);
+	const current = await currentInputs( files, index.records, createFingerprints( index ) );
 	const rerunBecause = new Map();
 	const pending = files.filter( file => {
 		const record = index.records[path.relative( repoRoot, file )];
-		const moved = record ? movedInput( record, fingerprint, path.relative( clientRoot, file ) ) : NO_RECORD;
+		const moved = record ? movedInput( record, current, path.relative( clientRoot, file ) ) : NO_RECORD;
 		if ( moved !== null ) rerunBecause.set( moved, (rerunBecause.get( moved ) ?? 0) + 1 );
 		return moved !== null;
 	} );
@@ -634,6 +675,10 @@ async function main() {
 				os.availableParallelism(),
 				Math.max( 1, Math.floor( memoryBudgetMB() / TEST_FILE_WEIGHT_MB ) )
 			);
+			// Start known long files first so a UI sweep does not occupy
+			// the last worker while every other worker sits idle.
+			const duration = file => index.records[path.relative( repoRoot, file )]?.seconds ?? 0;
+			pending.sort( ( a, b ) => duration( b ) - duration( a ) );
 			const stream = run( { files: pending, concurrency, cwd: clientRoot } );
 			// The stream hands listeners the event's data itself.
 			stream.on( "test:fail", data => {
@@ -660,8 +705,10 @@ async function main() {
 			for ( const file of pending ) {
 				const key = path.relative( repoRoot, file );
 				// Only a file that passed at least one test and failed none.
-				const record = failed.has( file ) || !passed.has( file ) ? null : recordOf( logDir, file, settled );
-				changes.set( key, record );
+				const record = failed.has( file ) || !passed.has( file ) ?
+					null :
+					await recordOf( logDir, file, settled );
+				changes.set( key, record && { ...record, seconds: fileSeconds.get( file ) } );
 			}
 		} finally {
 			fs.rmSync( logDir, { recursive: true, force: true } );
@@ -671,14 +718,16 @@ async function main() {
 	// run read them, so only this run's own files change in the newest copy.
 	// Two runs finishing together can still lose one's records; that costs
 	// a rerun, never a wrong reuse, since every input is hashed on read.
-	const indexPath = recordsPath( repoRoot, index.key );
-	const records = readKeyed( indexPath, index.key, "records" );
-	for ( const [key, record] of changes ) {
-		if ( record ) records[key] = record;
-		else delete records[key];
+	if ( changes.size ) {
+		const indexPath = recordsPath( repoRoot, index.key );
+		const records = readKeyed( indexPath, index.key, "records" );
+		for ( const [key, record] of changes ) {
+			if ( record ) records[key] = record;
+			else delete records[key];
+		}
+		writeKeyed( indexPath, { key: index.key, records } );
 	}
-	writeKeyed( indexPath, { key: index.key, records } );
-	writeKeyed( statsPath, { key: index.key, stats: index.stats } );
+	if ( index.dirty ) writeKeyed( statsPath, { key: index.key, stats: index.stats } );
 	pruneRecordFiles( repoRoot );
 	const seconds = ((performance.now() - started) / 1000).toFixed( 1 );
 	process.stdout.write(

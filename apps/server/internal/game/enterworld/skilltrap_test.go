@@ -78,6 +78,24 @@ func TestQuestTrapRequiresTheCompleteSupportedProgram(t *testing.T) {
 
 /*
 ================
+TestQuestTrapCarriesItsPlacementGate
+
+The skill admission checks a trap's distance from the row's qest and efr
+words, never from the trap, so every accepted trap must fill both alike.
+================
+*/
+func TestQuestTrapCarriesItsPlacementGate(t *testing.T) {
+	fields := questTrapFields()
+	trap := compileQuestTrap(fields)
+	var row SkillRow
+	noteParameterIndex(fields, &row)
+	if gate := row.CastGate; !gate.Qest || !gate.Efr3Present || gate.Efr3Radius != trap.Radius {
+		t.Fatalf("gate %+v beside trap %+v", gate, trap)
+	}
+}
+
+/*
+================
 TestQuestTrapPreservesEmptyAndTerminatedTargetLists
 ================
 */

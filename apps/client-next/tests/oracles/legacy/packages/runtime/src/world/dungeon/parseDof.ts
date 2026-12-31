@@ -26,7 +26,7 @@ offset. This is the only field that differs from the wiki layout for this client
 */
 
 // JMX names use CP949; match the asset publisher and extracted resource names.
-const dofTextDecoder = new TextDecoder("euc-kr");
+const dofTextDecoder = new TextDecoder( "euc-kr" );
 
 export type Vector3 = readonly [number, number, number];
 
@@ -112,7 +112,7 @@ export type DofBlock = {
 	unk1: number;
 	fog: DofFogParam;
 	/** Optional extra block payload (block.unkByte1 != 0): two vec3s + a uint. */
-	extra: { v0: Vector3; v1: Vector3; u: number } | null;
+	extra: { v0: Vector3; v1: Vector3; u: number; } | null;
 	unkString: string;
 	roomIndex: number;
 	floorIndex: number;
@@ -155,20 +155,18 @@ export type DungeonObjectFile = {
 	header: DofHeader;
 	info: DofGeneralInfo;
 	/** Two 6-float collision boxes (box1 unused by CRTNavMeshDungeon). */
-	boundingBox: { box0: readonly number[]; box1: readonly number[] };
+	boundingBox: { box0: readonly number[]; box1: readonly number[]; };
 	blocks: readonly DofBlock[];
 	grid: DofGrid;
 	/** Off-mesh links: each entry is a list of neighbour block indices. */
-	links: readonly( readonly number[] )[];
+	links: readonly (readonly number[])[];
 	labels: DofLabels | null;
 	groups: readonly DofGroup[];
 };
 
 const DOF_SIGNATURE = "JMXVDOF 0101";
 
-
-//=====================================================================
-
+// =====================================================================
 
 /*
 ================
@@ -223,7 +221,7 @@ class DofReader {
 	================
 	*/
 	u8(): number {
-		const	v = this.view.getUint8( this.offset );
+		const v = this.view.getUint8( this.offset );
 
 		this.offset += 1;
 		return v;
@@ -235,7 +233,7 @@ class DofReader {
 	================
 	*/
 	u16(): number {
-		const	v = this.view.getUint16( this.offset, true );
+		const v = this.view.getUint16( this.offset, true );
 
 		this.offset += 2;
 		return v;
@@ -247,7 +245,7 @@ class DofReader {
 	================
 	*/
 	u32(): number {
-		const	v = this.view.getUint32( this.offset, true );
+		const v = this.view.getUint32( this.offset, true );
 
 		this.offset += 4;
 		return v;
@@ -259,7 +257,7 @@ class DofReader {
 	================
 	*/
 	f32(): number {
-		const	v = this.view.getFloat32( this.offset, true );
+		const v = this.view.getFloat32( this.offset, true );
 
 		this.offset += 4;
 		return v;
@@ -280,7 +278,7 @@ class DofReader {
 	================
 	*/
 	floats( count: number ): number[] {
-		const	out = new Array<number> ( count );
+		const out = new Array<number>( count );
 
 		for ( let i = 0; i < count; i += 1 ) {
 			out[i] = this.f32();
@@ -294,7 +292,7 @@ class DofReader {
 	================
 	*/
 	u32s( count: number ): number[] {
-		const	out = new Array<number> ( count );
+		const out = new Array<number>( count );
 
 		for ( let i = 0; i < count; i += 1 ) {
 			out[i] = this.u32();
@@ -310,7 +308,7 @@ class DofReader {
 	================
 	*/
 	strU32(): string {
-		const	n = this.u32();
+		const n = this.u32();
 
 		return this.readString( n );
 	}
@@ -323,7 +321,7 @@ class DofReader {
 	================
 	*/
 	strU16(): string {
-		const	n = this.u16();
+		const n = this.u16();
 
 		return this.readString( n );
 	}
@@ -343,9 +341,7 @@ class DofReader {
 	}
 }
 
-
-//=====================================================================
-
+// =====================================================================
 
 /*
 ================
@@ -353,7 +349,7 @@ readSignature
 ================
 */
 function readSignature( reader: DofReader ): string {
-	let		sig = "";
+	let sig = "";
 
 	for ( let i = 0; i < 12; i += 1 ) {
 		sig += String.fromCharCode( reader.u8() );
@@ -370,16 +366,16 @@ One DofBlock. The read order below is the exact serialized field order
 ================
 */
 function readBlock( reader: DofReader ): DofBlock {
-	const	path = reader.strU32();
-	const	name = reader.strU32();
-	const	unk0 = reader.u32();
-	const	position = reader.vec3();
-	const	yaw = reader.f32();
-	const	isEntrance = reader.u32();
-	const	collisionBox = reader.floats( 6 );
-	const	unk1 = reader.u32();
+	const path = reader.strU32();
+	const name = reader.strU32();
+	const unk0 = reader.u32();
+	const position = reader.vec3();
+	const yaw = reader.f32();
+	const isEntrance = reader.u32();
+	const collisionBox = reader.floats( 6 );
+	const unk1 = reader.u32();
 
-	const	fog: DofFogParam = {
+	const fog: DofFogParam = {
 		color: reader.u32(),
 		nearPlane: reader.f32(),
 		farPlane: reader.f32(),
@@ -391,27 +387,27 @@ function readBlock( reader: DofReader ): DofBlock {
 		fog.heightFog = { unk3: reader.f32(), unk4: reader.f32(), unk5: reader.f32(), unk6: reader.f32() };
 	}
 
-	let		extra: DofBlock["extra"] = null;
+	let extra: DofBlock["extra"] = null;
 
 	if ( reader.u8() !== 0 ) {
 		extra = { v0: reader.vec3(), v1: reader.vec3(), u: reader.u32() };
 	}
 
-	const	unkString = reader.strU32();
-	const	roomIndex = reader.u32();
-	const	floorIndex = reader.u32();
+	const unkString = reader.strU32();
+	const roomIndex = reader.u32();
+	const floorIndex = reader.u32();
 
-	const	connectedBlocks = reader.u32s( reader.u32() );
-	const	visibleBlocks = reader.u32s( reader.u32() );
+	const connectedBlocks = reader.u32s( reader.u32() );
+	const visibleBlocks = reader.u32s( reader.u32() );
 
-	const	objCount = reader.u32();
-	const	colObjCount = reader.u32();
-	const	objects = new Array<DofObject> ( objCount );
+	const objCount = reader.u32();
+	const colObjCount = reader.u32();
+	const objects = new Array<DofObject>( objCount );
 
 	for ( let i = 0; i < objCount; i += 1 ) {
-		const	oName = reader.strU32();
-		const	oPath = reader.strU32();
-		const	obj: DofObject = {
+		const oName = reader.strU32();
+		const oPath = reader.strU32();
+		const obj: DofObject = {
 			name: oName,
 			path: oPath,
 			position: reader.vec3(),
@@ -428,8 +424,8 @@ function readBlock( reader: DofReader ): DofBlock {
 		objects[i] = obj;
 	}
 
-	const	lightCount = reader.u32();
-	const	lights = new Array<DofLight> ( lightCount );
+	const lightCount = reader.u32();
+	const lights = new Array<DofLight>( lightCount );
 
 	for ( let i = 0; i < lightCount; i += 1 ) {
 		lights[i] = {
@@ -472,14 +468,14 @@ readGrid
 ================
 */
 function readGrid( reader: DofReader ): DofGrid {
-	const	width = reader.u32();
-	const	height = reader.u32();
-	const	length = reader.u32();
-	const	voxelCount = reader.u32();
-	const	voxels = new Array<DofGridVoxel> ( voxelCount );
+	const width = reader.u32();
+	const height = reader.u32();
+	const length = reader.u32();
+	const voxelCount = reader.u32();
+	const voxels = new Array<DofGridVoxel>( voxelCount );
 
 	for ( let i = 0; i < voxelCount; i += 1 ) {
-		const	id = reader.u32();
+		const id = reader.u32();
 
 		voxels[i] = { id, blockIndices: reader.u32s( reader.u32() ) };
 	}
@@ -492,8 +488,8 @@ readLinks
 ================
 */
 function readLinks( reader: DofReader ): number[][] {
-	const	count = reader.u32();
-	const	links = new Array<number[]> ( count );
+	const count = reader.u32();
+	const links = new Array<number[]>( count );
 
 	for ( let i = 0; i < count; i += 1 ) {
 		links[i] = reader.u32s( reader.u32() );
@@ -507,15 +503,15 @@ readLabels
 ================
 */
 function readLabels( reader: DofReader ): DofLabels {
-	const	roomCount = reader.u32();
-	const	rooms = new Array<string> ( roomCount );
+	const roomCount = reader.u32();
+	const rooms = new Array<string>( roomCount );
 
 	for ( let i = 0; i < roomCount; i += 1 ) {
 		rooms[i] = reader.strU32();
 	}
 
-	const	floorCount = reader.u32();
-	const	floors = new Array<string> ( floorCount );
+	const floorCount = reader.u32();
+	const floors = new Array<string>( floorCount );
 
 	// v1.150: floorName length is u32 (wiki/older clients use u16 here).
 	for ( let i = 0; i < floorCount; i += 1 ) {
@@ -530,8 +526,8 @@ readGroups
 ================
 */
 function readGroups( reader: DofReader ): DofGroup[] {
-	const	count = reader.u32();
-	const	groups = new Array<DofGroup> ( count );
+	const count = reader.u32();
+	const groups = new Array<DofGroup>( count );
 
 	for ( let i = 0; i < count; i += 1 ) {
 		groups[i] = { name: reader.strU32(), flag: reader.u32(), blockIndices: reader.u32s( reader.u32() ) };
@@ -568,19 +564,21 @@ section read is bounds-checked against the next known offset to catch a malforme
 ================
 */
 export function parseDof( buffer: ArrayBuffer | Uint8Array ): DungeonObjectFile {
-	const	reader = new DofReader( buffer );
+	const reader = new DofReader( buffer );
 
 	if ( reader.length < 0x2c ) {
 		throw new DofParseError( `dof too small (${reader.length} < 0x2c); native Dof_ValidateHeader size check` );
 	}
 
-	const	signature = readSignature( reader );
+	const signature = readSignature( reader );
 
 	if ( signature !== DOF_SIGNATURE ) {
-		throw new DofParseError( `bad signature ${JSON.stringify( signature )} (expected ${JSON.stringify( DOF_SIGNATURE )})` );
+		throw new DofParseError(
+			`bad signature ${JSON.stringify( signature )} (expected ${JSON.stringify( DOF_SIGNATURE )})`
+		);
 	}
 
-	const	header: DofHeader = {
+	const header: DofHeader = {
 		signature,
 		blockOffset: reader.u32(),
 		linkOffset: reader.u32(),
@@ -592,7 +590,7 @@ export function parseDof( buffer: ArrayBuffer | Uint8Array ): DungeonObjectFile 
 		boundingBoxOffset: reader.u32()
 	};
 
-	const	info: DofGeneralInfo = {
+	const info: DofGeneralInfo = {
 		type: reader.u32(),
 		name: reader.strU32(),
 		unk0: reader.u32(),
@@ -601,23 +599,23 @@ export function parseDof( buffer: ArrayBuffer | Uint8Array ): DungeonObjectFile 
 	};
 
 	expectOffset( reader, header.boundingBoxOffset, "BoundingBox" );
-	const	boundingBox = { box0: reader.floats( 6 ), box1: reader.floats( 6 ) };
+	const boundingBox = { box0: reader.floats( 6 ), box1: reader.floats( 6 ) };
 
 	expectOffset( reader, header.blockOffset, "BlockList" );
-	const	blockCount = reader.u32();
-	const	blocks = new Array<DofBlock> ( blockCount );
+	const blockCount = reader.u32();
+	const blocks = new Array<DofBlock>( blockCount );
 
 	for ( let i = 0; i < blockCount; i += 1 ) {
 		blocks[i] = readBlock( reader );
 	}
 
 	expectOffset( reader, header.gridOffset, "Grid" );
-	const	grid = readGrid( reader );
+	const grid = readGrid( reader );
 
 	expectOffset( reader, header.linkOffset, "Links" );
-	const	links = readLinks( reader );
+	const links = readLinks( reader );
 
-	let		labels: DofLabels | null = null;
+	let labels: DofLabels | null = null;
 
 	if ( header.labelOffset !== 0 ) {
 		expectOffset( reader, header.labelOffset, "Labels" );
@@ -625,7 +623,7 @@ export function parseDof( buffer: ArrayBuffer | Uint8Array ): DungeonObjectFile 
 	}
 
 	expectOffset( reader, header.groupOffset, "Groups" );
-	const	groups = readGroups( reader );
+	const groups = readGroups( reader );
 
 	return { header, info, boundingBox, blocks, grid, links, labels, groups };
 }
@@ -638,7 +636,9 @@ expectOffset
 function expectOffset( reader: DofReader, expected: number, section: string ): void {
 	if ( reader.offset !== expected ) {
 		throw new DofParseError(
-			`${section} section misaligned: at 0x${reader.offset.toString( 16 )} but header says 0x${expected.toString( 16 )} ` +
+			`${section} section misaligned: at 0x${reader.offset.toString( 16 )} but header says 0x${
+				expected.toString( 16 )
+			} ` +
 				`(dof layout mismatch)`
 		);
 	}

@@ -4,10 +4,12 @@
 playermap.go - the beta world map roster leg (operator switch, not native)
 
 With SRO_BETA_PLAYER_MAP=on (the Nomad job's beta_player_map variable),
-every playerMapIntervalMs each session in a division receives the ground
-position of every player in that division (wire.OpBetaPlayerMap), so the
+every PlayerMapIntervalMs each session in a division receives the ground
+position of unsuited players in the same world instance (wire.OpBetaPlayerMap), so the
 world map (M) can show them all. Off, nothing is sent and the map shows
-what retail shows.
+what retail shows. With SRO_AI_CARAVANS on, a GM's roster also lists AI hunters and thieves (gmRoster), an operator's test view; players see players.
+This leg is the roster's only sender: from #4524 the caravan tick sent
+it in place of this leg, to GM sessions alone, so no player saw anyone.
 
 A Battle Arena world keeps the retail map: a fighter's roster is empty
 and no fighter is on anyone's roster. The arena's two sides would
@@ -20,6 +22,7 @@ package simulation
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"opensro.online/server/internal/domain"
@@ -31,8 +34,8 @@ import (
 // EnvBetaPlayerMap enables the beta world map roster.
 const EnvBetaPlayerMap = "SRO_BETA_PLAYER_MAP"
 
-// playerMapIntervalMs paces the roster push: the world map is a slow view.
-const playerMapIntervalMs = 2000
+// PlayerMapIntervalMs paces the roster push: the world map is a slow view.
+const PlayerMapIntervalMs = 2000
 
 /*
 ================
@@ -70,22 +73,17 @@ func BattleArenaInstance(world uint32) bool {
 
 /*
 ================
-PlayerMapRosters
+mapLayer
 
-The roster frame each viewer gets: the players outside a Battle Arena
-for everyone outside one, an empty roster for a viewer inside one (the
-client keeps the last roster until the next replaces it, so the arena
-viewer is sent the empty one rather than nothing).
+The session snapshot can omit the default layer. Keep the whole instance
+ID for dungeons: two runs of the same dungeon share a map definition.
 ================
 */
-func PlayerMapRosters(players []wire.BetaMapPlayer, inArena []bool) (open, arena []byte) {
-	shown := make([]wire.BetaMapPlayer, 0, len(players))
-	for i := range players {
-		if !inArena[i] {
-			shown = append(shown, players[i])
-		}
+func mapLayer(session *SessionSnapshot) uint32 {
+	if session.WorldInstance == 0 {
+		return domain.DefaultWorldInstance
 	}
-	return wire.EncodeBetaPlayerMap(shown), wire.EncodeBetaPlayerMap(nil)
+	return session.WorldInstance
 }
 
 /*
@@ -103,7 +101,7 @@ gmInvisibleBodyStatus), so a roster that drew it for everyone would give
 away what the spawn leg hides. Party members still see the GM through the
 map's native party signs, so the roster leaves the GM out for every
 recipient instead of building a frame per viewer. The frame is rebuilt
-every playerMapIntervalMs from the live status, so the marker returns on
+every PlayerMapIntervalMs from the live status, so the marker returns on
 the first frame after /INVISIBLE is turned off. The GM's own position
 stays on their map: the client draws the local player from its own pose
 and skips its gid in this roster.
@@ -113,30 +111,107 @@ func (t *Ticker) runPlayerMap(state *divisionTickState, nowMs int64, sessions []
 	if !t.PlayerMap || nowMs < state.playerMapDueMs {
 		return
 	}
-	state.playerMapDueMs = nowMs + playerMapIntervalMs
-	players := make([]wire.BetaMapPlayer, 0, len(sessions))
-	inArena := make([]bool, 0, len(sessions))
+	state.playerMapDueMs = nowMs + PlayerMapIntervalMs
+	if len(sessions) == 0 {
+		return
+	}
+	visible := mapLayerPlayers(sessions, nowMs)
+	packets := make(map[uint32][]byte, len(visible))
+	for world, players := range visible {
+		packets[world] = wire.EncodeBetaPlayerMap(players)
+	}
+	empty := wire.EncodeBetaPlayerMap(nil)
+	gm := t.gmRoster(sessions[0].DivisionID, visible[domain.DefaultWorldInstance])
 	for i := range sessions {
 		session := &sessions[i]
-		if session.Appearance == nil || session.NativeBodyStatus == gmInvisibleBodyStatus {
+		payload := t.rosterFor(session, packets[mapLayer(session)], empty, gm)
+		t.Push.PushToSession(session.SessionID, []Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}})
+	}
+}
+
+/*
+================
+mapLayerPlayers
+
+Partition once per roster update. Never put other dungeon runs into the
+packet: identical map coordinates have no instance information on the wire.
+================
+*/
+func mapLayerPlayers(sessions []SessionSnapshot, nowMs int64) map[uint32][]wire.BetaMapPlayer {
+	layers := make(map[uint32][]wire.BetaMapPlayer)
+	for i := range sessions {
+		session := &sessions[i]
+		if privatePlayerMap(session) || session.NativeBodyStatus == gmInvisibleBodyStatus {
+			continue
+		}
+		world := mapLayer(session)
+		name := session.Appearance.Name
+		if name == "" {
 			continue
 		}
 		pose := session.World.LiveSpawnAt(nowMs)
-		players = append(players, wire.BetaMapPlayer{
+		layers[world] = append(layers[world], wire.BetaMapPlayer{
 			Gid:      PlayerObjectID(session.CharacterID),
 			RegionID: pose.RegionID,
 			X:        float32(pose.X),
 			Z:        float32(pose.Z),
-			Name:     session.Appearance.Name,
+			Name:     name,
 		})
-		inArena = append(inArena, BattleArenaInstance(session.WorldInstance))
 	}
-	open, arena := PlayerMapRosters(players, inArena)
-	for i := range sessions {
-		payload := open
-		if BattleArenaInstance(sessions[i].WorldInstance) {
-			payload = arena
-		}
-		t.Push.PushToSession(sessions[i].SessionID, []Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}})
+	return layers
+}
+
+/*
+================
+gmRoster
+
+The roster of a GM viewer in the shared world: the players and the AI
+caravan agents (PlayerMapAgents). Nil, so GMs get the players' roster,
+when no agents are wired or none walks.
+================
+*/
+func (t *Ticker) gmRoster(divisionID string, players []wire.BetaMapPlayer) []byte {
+	if t.PlayerMapGM == nil || t.PlayerMapAgents == nil {
+		return nil
 	}
+	agents := t.PlayerMapAgents(divisionID)
+	if len(agents) == 0 {
+		return nil
+	}
+	rows := append(slices.Clip(players), agents...)
+	return wire.EncodeBetaPlayerMap(rows)
+}
+
+/*
+================
+privatePlayerMap
+
+Port-only, custom. Dressed jobs neither publish nor receive the beta
+overlay. A missing appearance cannot prove that the viewer is unsuited.
+Party signs and the event objectives use separate frames.
+================
+*/
+func privatePlayerMap(session *SessionSnapshot) bool {
+	return session.Appearance == nil || session.Appearance.JobType != 0 || BattleArenaInstance(session.WorldInstance)
+}
+
+/*
+================
+rosterFor
+
+Send an explicit clear when a player enters an empty or private layer.
+The GM caravan view only exists in the shared world.
+================
+*/
+func (t *Ticker) rosterFor(session *SessionSnapshot, local, empty, gm []byte) []byte {
+	if privatePlayerMap(session) {
+		return empty
+	}
+	if gm != nil && mapLayer(session) == domain.DefaultWorldInstance && t.PlayerMapGM(session.DivisionID, session.CharacterID) {
+		return gm
+	}
+	if local == nil {
+		return empty
+	}
+	return local
 }

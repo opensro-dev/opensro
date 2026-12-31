@@ -263,7 +263,7 @@ func warnTransportCatalogMismatch(ownedShard shard.Definition, cfg transport.Con
 ================
 transportCatalogPortMismatch
 
-Whether either transport bind port disagrees with the catalog
+Whether a required transport bind port disagrees with the catalog
 transportUrl port (the scheme's default port when the URL names
 none). Hosts are not compared: loopback, wildcard and private binds
 behind the edge are the expected deployment shape.
@@ -281,8 +281,11 @@ func transportCatalogPortMismatch(ownedShard shard.Definition, cfg transport.Con
 			catalogPort = "443"
 		}
 	}
-	return transportBindPort(cfg.WTAddr) != catalogPort ||
-		transportBindPort(cfg.WSAddr) != catalogPort
+	// Public WebTransport uses a dedicated UDP endpoint. The web
+	// proxy still targets the catalog's HTTP/WebSocket port.
+	wtPort := transportBindPort(cfg.WTAddr)
+	return transportBindPort(cfg.WSAddr) != catalogPort || wtPort == "" ||
+		(!cfg.WebTransportPublic && wtPort != catalogPort)
 }
 
 /*

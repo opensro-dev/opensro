@@ -12,6 +12,8 @@ package main
 
 import (
 	"fmt"
+	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/market"
 	"os"
 	"strings"
 
@@ -27,6 +29,7 @@ import (
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/uniquehistory"
 	"opensro.online/server/internal/game/uniquestatus"
+	"opensro.online/server/internal/game/wardrobe"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/townarea"
@@ -46,8 +49,10 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 	// machine and pool v2 are what ConfigureGacha settled.
 	gachaV1696, gachaPoolV2 := items.GachaRuleState()
 	thiefCartTownAreasOn, _ := townarea.ThiefCartTownAreasFromEnv()
+	transportSpeed, _ := enterworld.TransportSpeedFromEnv()
 	rideFactor, rideOn, _ := enterworld.MallRideSpeedFromEnv()
 	flagWar, _ := action.FlagWarSettingsFromEnv()
+	eventCalls := action.EventCallsFromEnv()
 	testKills := settings.Int(tunables.MostWantedTestKills)
 	magicPopSealNow := magicPopSealRuleNow()
 	eventBotNow := "Nobody answers to the name EventBot; no automated chat events run."
@@ -57,12 +62,12 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 	return []publicstats.Rule{
 		{Flag: monster.EnvJobMonsterAggression, On: monster.JobMonsterAggressionFromEnv(),
 			Native: "Thief and hunter monsters wait out the ordinary spawn hold before they can attack, and hit for their authored damage.",
-			Now:    "Thief and hunter monsters attack as soon as they spawn, and their damage is doubled.",
+			Now:    "NPC thieves and hunters attack immediately. They deal normal damage to trade transports and double damage to other targets. Against a trade transport or combat pet, direct damage from one NPC ambush skill is limited to 25% of maximum HP across all its hits. Player attacks are unchanged.",
 			Why:    "Owner request (#2474) so a trade-run ambush is a threat from the first second; the original returns with one setting."},
-		{Flag: enterworld.EnvJobTransportSpeed, On: enterworld.JobTransportSpeedFromEnv(),
+		{Flag: enterworld.EnvJobTransportSpeed, On: transportSpeed.Job != 1,
 			Native: "Job trade transports move at their original speed.",
-			Now:    "Job trade transports walk and run 30% faster.",
-			Why:    "Owner request (#2474) so a loaded transport is not run down as easily; the original returns with one setting."},
+			Now:    fmt.Sprintf("Job transports including the Fire ox walk and run at %gx their normal speed.", transportSpeed.Job),
+			Why:    "Shorter trade runs for traders and thieves. The event caravan keeps its route speed."},
 		{Flag: action.EnvTransportFollow, On: action.TransportFollowFromEnv(),
 			Native: "A trade transport you step off stays where it stands, and you cannot walk more than 100 m away from it.",
 			Now:    "A trade transport you step off follows you on foot, like a pet.",
@@ -71,6 +76,14 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "A trade transport you step off stays put; the 100 m limit holds you near where it stands.",
 			Now:    "While your transport follows you, you still cannot walk more than 100 m away from it.",
 			Why:    "So a trader cannot run far ahead of a transport held back by a fight; it applies only while transports follow."},
+		{Flag: action.EnvCastFinishesWalk, On: action.CastFinishesWalkFromEnv(),
+			Native: "A skill or attack pressed as you arrive starts where the server has you, which can pull you back a short way.",
+			Now:    "A skill or attack pressed as you arrive starts where you stand, when the server's copy of your walk is under 0.4 s behind.",
+			Why:    "This client walks your clicks at once, a round trip ahead of the server; the original client waits for the server and never slides back (#6419)."},
+		{Flag: action.EnvTransportReviveRecovery, On: action.TransportReviveRecoveryFromEnv(),
+			Native: "If you revive in town far from your trade transport, you can only walk closer to it.",
+			Now:    "Walk freely after reviving in town until you are within 100 m of your transport. Clean destroys it and drops its cargo where it stands.",
+			Why:    "You can detour around walls while the cargo stays in the field."},
 		{Flag: action.EnvJobGoodsTeleport, On: action.JobGoodsTeleportFromEnv(),
 			Native: "With a trade transport out you cannot use a town gate, a return scroll or the reverse return (ferries are allowed).",
 			Now:    "You can use town gates, return scrolls and the reverse return with a trade transport out; the transport travels with you.",
@@ -102,11 +115,18 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "There is no Most Wanted rule.",
 			Now:    "A job kill your attack pet or other companion delivers counts toward your streak, wanted level and bounties as if you had dealt the blow yourself.",
 			Why:    "Requested so a companion's killing blow is not lost to the rule; the original returns with one setting."},
+		{Flag: action.EnvTradeDelivery, On: action.TradeDeliveryFromEnv() && items.HonorWallet != nil,
+			Native: "Deliveries pay the normal trade proceeds.",
+			Now:    "On profitable foreign deliveries of your own purchases, earn 75% extra gold on the first 10M spent per account per rolling 45 minutes. Every 10M delivered earns 1 wallet Honor. Partial progress carries over."},
+		{Flag: action.EnvTradeTaxProfitOnly, On: action.TradeTaxProfitOnlyFromEnv(),
+			Native: "A fortress tax is taken from the full price of trade goods, both when you buy them and when you sell them in that fortress's town.",
+			Now:    "A fortress tax on trade goods is taken only from the profit of a sale in that fortress's town. Buying trade goods is not taxed. All other shop prices keep the normal tax.",
+			Why:    "Requested because a 20% tax on the full price was more than a short trade run earns; the original returns with one setting."},
 		{Flag: action.EnvTradeTiers, On: action.TradeTiersFromEnv(),
 			Native: "Every trade good is worth 348 gold, a caravan's stars count its goods against the trader's level, and every route pays its listed price.",
-			Now: "Trade goods are worth 21 times as much (7,308 for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are 21 times larger too. " +
-				"Stars follow the cargo's gold value: 1 star below 10M, 2 from 10M, 3 from 20M, 4 from 35M, 5 from 50M (bandits, the trade-scale menu and the stars in the transport's bag follow them). " +
-				fmt.Sprintf("Selling between Jangan and another town raises the PROFIT (sale minus cost), both ways: Donwhang +%d%%, Hotan +%d%%, Samarkand +%d%%, Constantinople +%d%%.",
+			Now: fmt.Sprintf("Trade goods are worth %d times as much (%s for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are %d times larger too. ", enterworld.TradeGoodsPriceFactor, groupedGold(348*enterworld.TradeGoodsPriceFactor), enterworld.TradeGoodsPriceFactor) +
+				"Stars follow how full the transport stands (capped at the 101-slot reference bag for mall transports): 2, 3, 4 and 5 stars at 1/5, 2/5, 7/10 and full load. " +
+				fmt.Sprintf("Selling specialty goods to another town raises the PROFIT (sale minus cost) by Silkroad town distance, both ways: 1 town +%d%%, 2 towns +%d%%, 3 towns +%d%%, 4 towns +%d%%.",
 					settings.Int(tunables.TradeRouteDonwhangPercent), settings.Int(tunables.TradeRouteHotanPercent),
 					settings.Int(tunables.TradeRouteSamarkandPercent), settings.Int(tunables.TradeRouteConstantinoplePercent)) +
 				fmt.Sprintf(" A 5-star caravan is a target: everyone nearby sees its stars over the transport. A thief who sells a 5-star load earns +%d%% more gold, "+
@@ -128,9 +148,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    "Trader and hunter suits hide worn armour too.",
 			Why:    "Requested for the beta, so every job suit reads clearly; the original look returns with one setting."},
 		{Flag: action.EnvJobSuitTiers, On: action.JobSuitTiersFromEnv(),
-			Native: "A job suit shows your job and gates job play; it grants no stats.",
+			Native: "A job suit shows your job and gates job play; only the Chinese suits' Str and Int versions add a stat, 1 STR or 1 INT, printed on the suit.",
 			Now: "While you wear a job suit, your job level grants a tier: tier 1 at job level 1, then at 2, 3, 5 and 7. " +
-				"A tier adds STR and INT (1, 5, 10, 15 and 20 by tier) and 1% move speed per tier, shown as a buff with your job's icon for 7 days from each wear. " +
+				"A tier adds STR and INT (1, 5, 10, 15 and 20 by tier) and 1% move speed per tier, on top of any stat printed on the suit, shown as a buff with your job's icon (not on the suit's tooltip) for 7 days from each wear. " +
 				"Taking the suit off ends it; which suit you wear only picks the look, and every suit still asks its own job level to wear.",
 			Why: "Requested for the beta, to make job levels worth climbing in China and Europe alike; the original returns with one setting."},
 		{Flag: action.EnvJobDressTownSpawn, On: action.JobDressTownSpawnFromEnv(),
@@ -198,12 +218,16 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    "The six weapons pay their degree-9 Star (Seal of Star) step at 30 in 10000 each, and a losing ticket can draw a Hwan scroll at 300 in 10000. Applies only while the v1.696 Magic POP is off.",
 			Why:    "Owner-approved for the beta so a ticket can pay a Star weapon; the retail pool returns with one setting."},
 		{Flag: action.EnvEarnDropRows, On: action.EarnDropRowsFromEnv(),
-			Native: "Immortal and Astral stones, the sealed runes and the damage scrolls never drop; uniques leave Gacha Cards on the ground.",
-			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-9 at 10%, Forgotten World bosses degree 6-9 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a sealed rune at 5% and a 10% damage increase, absorption or both scroll at 2%. Degree 9 stones drop here although the shop sells them elsewhere, and a unique's Gacha Card is a bound lucky drop instead of a ground drop.",
+			Native: "Immortal and Astral stones and the damage scrolls never drop; uniques leave Gacha Cards on the ground.",
+			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-10 at 10% (degree 10 from level 90), Forgotten World bosses degree 6-10 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a 10% damage increase, absorption or both scroll at 2%. Degree 9 and 10 stones drop here although the shop sells them elsewhere.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the stones left the Item Mall, so the hard kills supply a tradable market."},
+		{Flag: market.EnvConsignment, On: market.FromEnv() && items.HonorWallet != nil,
+			Native: "The original game has no account Market.",
+			Now:    "Marked Magic POP " + resaleSeals("and") + " equipment and eligible Honor rewards can sell once for gold. List from your bag. A buyer can share through personal storage and cannot resell.",
+			Why:    "Hunters can sell spare rewards while cards, vouchers and free supplies stay protected."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
-			Now:    "A Styria Clash win and a Capture the Flag capture each pay one Gacha Card, a unique kill rolls one at 5% beside its lucky drops, and a Jewel Box exchanged at Santa So-Ok can hold one; those and attendance's cards are bound to the character who earned it; a prize drawn with a bound card is bound too.",
+			Now:    "A Styria Clash win can pay one Gacha Card, up to three a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the draw is earned by play, and binding keeps alt accounts and gold farms from feeding it."},
 		{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
 			Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
@@ -216,13 +240,26 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why: "Traders made goods vanish by dying on the transport or logging out when thieves or hunters caught them; the original rule returns with one setting."},
 		{Flag: action.EnvPremiumUpgrade, On: action.PremiumUpgradeFromEnv(),
 			Native: "A premium time ticket refuses while any premium already runs; the running one must expire first.",
-			Now: "Using a strictly higher-grade premium of the same family (a bigger daily allowance first, then a longer period) replaces the running lower one. " +
-				"A full premium likewise replaces a running skill-only ticket at any grade; a skill-only ticket never replaces a running full premium. " +
-				"The replaced ticket's unused time is added to the new ticket's end and the daily allowance restarts with the new ticket; lower or equal grades still refuse.",
+			Now: "Using a premium ticket while another runs replaces the running one, and its unused time is added to the new ticket's end. " +
+				"The daily allowance restarts with the new ticket. A weaker ticket is refused and not used up: one with a lower bonus of a kind both tickets have, " +
+				"with fewer hours a day, or with the same hours over a shorter period. A skill-only ticket can replace a full one, and the EXP bonus then ends.",
 			Why: "Owner request (#1624): a better premium bought with silk could not be used until a four-week ticket expired."},
-		{Flag: enterworld.EnvMallTransportSpeed, On: enterworld.MallTransportSpeedFromEnv(),
+		{Flag: action.EnvStarterPremium, On: action.StarterPremiumFromEnv(),
+			Native: "A new character starts without a premium.",
+			Now: fmt.Sprintf("Every new character starts with Premium Gold Time PLUS already running for %d days, counted from its creation. Characters created before this rule do not receive it.",
+				action.StarterPremiumDays),
+			Why: "Requested by a player, so a new character has time to earn its first Honor points."},
+		{Flag: enterworld.EnvUnicornLikeRudolph, On: enterworld.UnicornLikeRudolphFromEnv(),
+			Native: "The Unicorn summon takes one bag slot each and can be neither sold to a merchant, traded, stored nor dropped.",
+			Now:    "It works like the Rudolph summon: it stacks to 50, sells to merchants at the Rudolph's price, and can be traded, stored and dropped.",
+			Why:    "The winter event's snow flake gifts hand out many Unicorns; the original rule returns with one setting."},
+		{Flag: enterworld.EnvChristmasRewardStacks, On: enterworld.ChristmasRewardStacksFromEnv(),
+			Native: "Jewel Boxes stack to 10. The winter event's scroll, Monster Summon Scroll, Pandora's Box, firework and luck potion rewards stack 10 high.",
+			Now:    fmt.Sprintf("Jewel Boxes stack to %d. Winter gift stacks hold at least 50. Exchange prices and odds are unchanged.", enterworld.JewelBoxStackCap),
+			Why:    "The winter gifts filled a new bag slot every ten; the original rule returns with one setting."},
+		{Flag: enterworld.EnvMallTransportSpeed, On: transportSpeed.Mall != 1,
 			Native: "Item Mall transports (buffalo, rhinoceros, white elephant) move at their listed speed.",
-			Now:    "They move 50% faster.",
+			Now:    fmt.Sprintf("Mall trade transports walk and run at %gx their normal speed.", transportSpeed.Mall),
 			Why:    "Requested for the beta; the original speed returns with one setting."},
 		{Flag: enterworld.EnvMallRideSpeed, On: rideOn,
 			Native: "Item Mall riding vehicles (ostrich, scarab, tiger) and pets move at their listed speed.",
@@ -243,20 +280,44 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Owner-approved vote (#1604 P9), so the week's seal luck is visible without naming anyone's characters."},
 		{Flag: action.EnvJobHonor, On: action.JobHonorFromEnv(),
 			Native: "Jobs have only their native ranking; nothing scores honor.",
-			Now:    "A trader's sale scores honor points from its profit and a thief's sale at the thieves' merchant scores more, up to 250 a run and 1000 a day per account, shared by all its characters. Every day at 05:00 server time the last 7 days are ranked per job: #1 is King, the top 10% Gold and the top 30% Silver.",
+			Now:    "A trader's sale scores job points from its profit and a thief's sale at the thieves' merchant scores more, up to 250 a run and 1000 a day per account, shared by all its characters. Every day at 05:00 server time the last 7 days are ranked per job: #1 is King, the top 10% Gold and the top 30% Silver.",
 			Why:    "Owner-approved spec (#3530), so job play has a standing of its own that alts and bots cannot buy."},
+		{Flag: action.EnvPvpQueue, On: action.PvpDuelFromEnv(),
+			Native: "Players duel only in the open field, by PK or a guild war; nothing rates them.",
+			Now:    "The crossed-swords icon queues a ranked 1v1, or a 2v2 for a party of exactly two. Matches pair similar Elo ratings, never two characters of one account, and not the same pair again within 10 minutes. Both sides are taken to a field spot for a 20-second countdown in which nobody can attack, then fight rounds until one side wins three (at most nine; a tie after nine is a draw). Deaths cost nothing, outsiders cannot interfere, return scrolls are refused, and leaving the fight for 5 seconds or logging out forfeits. Everyone returns where they stood when the match began. The PvP Kings board ranks each mode by Elo.",
+			Why:    "Owner request (2026-12-11): ranked duels with a public standing."},
+		{Flag: commerce.EnvMerchantSafety, On: commerce.MerchantSafetyEnabled(),
+			Native: "NPCs use each item's original resale price.",
+			Now:    "NPCs pay 20% of the lowest base gold price for ordinary D9 and D10 attribute and magic stones, up to 400,000 and 470,000 gold respectively, before town tax. Special stones are excluded. Confirm purchases of 100 million gold or more, or at least 10 million when spending half your gold or more.",
+			Why:    "Let players recover some gold from spare stones and catch costly quantity mistakes before checkout."},
+		{Flag: action.EnvComboResume, On: action.ComboResumeFromEnv(),
+			Native: "A combo stage can be refused when its target falls down.",
+			Now:    "If a knockdown interrupts your combo, an existing basic attack on that same target can resume when it stands. Moving, stopping or switching targets cancels it.",
+			Why:    "Keep the player's existing attack order without replaying the skill."},
+		{Flag: action.EnvCrownUniqueGain, On: action.CrownUniqueGainFromEnv(),
+			Native: "The Crown bonus can make a Unique kill miss its Berserk refill.",
+			Now:    "An eligible finishing blow on a Unique fills all five Berserk slots, even with Crown. You cannot earn points while Berserk is active.",
+			Why:    "A full refill needs no bonus. Applying the bonus could overflow the original chance calculation."},
+		{Flag: action.EnvBerserkLooks, On: action.BerserkLooksFromEnv(),
+			Native: "Berserk always has the same look.",
+			Now:    "The Magic POP's Berserk look scrolls work: for one hour, your Berserk turns you into a panda, a penguin or a white tiger. Another scroll replaces the look. You cannot use one while Berserk is active.",
+			Why:    "Owner decision (2026-12-25): players win these scrolls and could not use them."},
+		{Flag: action.EnvEventCalls, On: eventCalls,
+			Native: "Capture the Flag registers at Event So-Ok in a town, and the Battle Arena and Styria Clash at the Arena Manager; their countdowns are notices only.",
+			Now:    "Look in All or Event chat for Capture the Flag, Battle Arena and Styria Clash invitations. Select Click here to register from the field. Each event still checks eligibility. Guild Battle Arena requires the guild master to select entrants at the Arena Manager.",
+			Why:    "Owner request (2026-12-17): join the events the way a PvP queue invitation joins, without walking to town."},
 		{Flag: honor.EnvEnabled, On: honor.Enabled(os.Getenv(honor.EnvEnabled)),
 			Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
-			Now:    "Honor System Rework: activities award honor points to a weekly score and a permanent balance. The Honor Ranking shows the week's characters; at 00:00 and 12:00 UTC its top 50 receive the honor buffs, and every Monday 00:00 UTC the week starts over. The balance never resets and buys at the Honor Shop. Graduations no longer give honor.",
+			Now:    "Activity Honor belongs to one character. Spend your permanent balance without lowering your weekly score. Unique hunts, achievements, So-ok's winter exchange and the fortress holder bonus give balance only. The top 50 receive buffs at 00:00 and 12:00 UTC. Weekly scores reset Monday at 00:00 UTC. Academy graduations no longer pay Honor.",
 			Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
 		honorSourcesRule(),
 		{Flag: livepresence.EnvV1696Social, On: livepresence.V1696SocialFromEnv(),
 			Native: "A party matching listing shows only its title, leader, member count and level range.",
-			Now:    "With the later interface option on, right-clicking a party matching listing shows each member's race, level and two masteries, as the later client does.",
+			Now:    "Party leaders can confirm Appoint to hand over leadership. Their matching listing closes. The later interface also shows names, races, levels and two masteries on right-click.",
 			Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
 		{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 			Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
-			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier pays its listed items once per month per account.",
+			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier can pay its listed items once per month per account.",
 			Why:    "Owner ask (#3255), so regular play has a monthly goal of its own."},
 		{Flag: action.EnvAttendanceAuto, On: action.AttendanceFromEnv() && action.AttendanceAutoFromEnv(),
 			Native: "There is no attendance calendar.",
@@ -264,19 +325,23 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Wave 1 \"Earn, Don't Buy\": attendance pays only when players find the calendar window, so the check-in comes to them."},
 		{Flag: enterworld.EnvSkinChangeRules, On: action.SkinChangeRulesFromEnv(),
 			Native: "The Character skin change scroll changes sex as often as it is used.",
-			Now:    "A change of sex opens again 30 days later; a change of face, height or build is free of it. Every new character gets one bound scroll that works up to level 40, skips the wait and leaves the bag at level 41. Each change of sex tells the character's guild \"<name> changed form\". With the Honor Shop's earned goods on, the scroll sells there for 150 honor plus 7 hours of gold, then 300 and 450 honor for later changes.",
+			Now:    "A change of sex opens again 30 days later; a change of face, height or build is free of it. Every new character gets one bound scroll that works up to level 40, skips the wait and leaves the bag at level 41. Each change of sex tells the character's guild \"<name> changed form\". Check F10 or the storage keeper for the current purchase terms.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": a change of identity is earned and visible, and the starter copy fixes a day-one misclick."},
+		{Flag: wardrobe.Env, On: wardrobe.Cosmetic(),
+			Native: "The smith adds magic options to hats, outfits and attachments.",
+			Now:    "Hats, outfits and attachments are cosmetic. The smith no longer grants options. Existing options stay on the items but give no combat or alchemy bonus. Earned flags and Devil's Spirits keep their effects.",
+			Why:    "Hourly Silk lets everyone choose a look without making an outfit required for combat."},
 		{Flag: action.EnvBalloonBuffOff, On: action.BalloonBuffOffFromEnv(),
 			Native: "v1.150 has no balloons; the later clients' mall balloons each cast a damage, absorb, STR or INT buff while worn.",
-			Now:    "The balloons are worn for their looks only: none casts its buff. The item text may still name the buff.",
+			Now:    "The balloons are worn for their looks only: none casts its buff.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": silk buys looks and convenience, never a stat (decision 13)."},
 		{Flag: action.EnvAnnouncePlus, On: action.AnnouncementsFromEnv().Plus,
 			Native: "Reinforcement results are private.",
-			Now:    "Everyone sees \"<player> advanced <item> (<seal>) to +N\" for +7 and above.",
+			Now:    "Everyone sees \"[<player>] has succeded in augmenting <<item>> to [+N].\" for +8 and above.",
 			Why:    "Requested for the beta; the original returns with one setting."},
 		{Flag: action.EnvAnnouncePlusTiers, On: action.AnnouncementsFromEnv().PlusTiers,
 			Native: "A +10 or +11 success reads like any other.",
-			Now:    "A +10 plus notice leads with \"Great success!\" and one of +11 or above with \"LEGENDARY!\"; +7 to +9 read as before.",
+			Now:    "A +10 plus notice leads with \"Great success!\" and one of +11 or above with \"LEGENDARY!\"; +8 and +9 read as before.",
 			Why:    "Owner-approved (#1739); the plain lines return with one setting."},
 		{Flag: action.EnvAnnounceJobKill, On: action.AnnouncementsFromEnv().JobKill,
 			Native: "Job kills are not announced.",
@@ -354,33 +419,63 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Saves the walk between gates on long trips; the price stays what the chain of gates costs."},
 		{Flag: action.EnvFlagWarStartUTC, On: true,
 			Native: "Capture the Flag runs on the reference server's event schedule.",
-			Now:    flagWarScheduleNow(flagWar), Why: flagWarScheduleWhy(flagWar)},
+			Now:    flagWarScheduleNow(flagWar, eventCalls), Why: flagWarScheduleWhy(flagWar)},
+		{Flag: action.EnvFlagWarPractice, On: flagWar.Practice && flagWar.MinPlayers > 2,
+			Native: "The regular sign-up minimum applies.",
+			Now:    "Exactly two registrations from separate accounts can start 1v1 practice. Both players must be ready. Only contributors who finish can earn practice Honor.",
+			Why:    "Play even in a quiet hour. No trophies or Gacha Cards in practice."},
+		{Flag: action.EnvFlagWarAI, On: flagWar.AI, Native: "Only registered players take part.", Now: "After players split evenly, AI fills both teams to eight. Invite AI teammates to your party.", Why: "Smaller groups can play a full match."},
+		{Flag: action.EnvFlagWarKillTrophies, On: flagWar.KillTrophies, Native: "The carrier's killer earns a trophy within nine levels.", Now: "Each opposing human pays one kill trophy per match to the first opponent within nine levels who kills them. Up to eight per account per day, resetting at 04:00 UTC. Bot kills never pay.", Why: "Reward combat while preventing trophy farming from bots."},
+		{Flag: action.EnvFlagWarTrophyExchange, On: flagWar.TrophyExchange, Native: "So-Ok does not exchange CTF trophies.", Now: "Exchange each CTF trophy with So-Ok for a random buff scroll or, rarely, a Rudolph Summon Scroll. Only contributors receive the winning team trophy, up to eight per account per day, resetting at 04:00 UTC.", Why: "Give trophies a use throughout the year."},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
-			Now:    fmt.Sprintf("A match starts with at least %d registered players, split evenly between the two teams; the winning team takes a trophy.", flagWar.MinPlayers),
-			Why:    "The owner's house minimum."},
+			Now:    flagWarReadinessNow(flagWar.MinPlayers, eventCalls),
+			Why:    "Up to 16 ready players enter in sign-up order. Take the key from a monster to open your gate. Camp revival takes 30 seconds after you request it. Each regular-match winner earns a trophy."},
 	}
 }
 
 /*
 ================
-flagWarScheduleNow
+flagWarReadinessNow
 
-The Capture the Flag start row: the one daily match as it always read,
-or every start of a list (wave 1's two windows).
+The town condition follows the same switch as flagWarReady.
 ================
 */
-func flagWarScheduleNow(flagWar action.FlagWarSettings) string {
+func flagWarReadinessNow(minimum int, calls bool) string {
+	location, cancel := "in town", "with So-Ok"
+	if calls {
+		location, cancel = "in town or in the field", "with So-Ok or your private chat link"
+	}
+	if minimum == 1 {
+		return fmt.Sprintf("One player ready %s can start. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel %s before the start.", location, cancel)
+	}
+	return fmt.Sprintf("A regular match needs at least %d registered players ready %s. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel %s before the start.", minimum, location, cancel)
+}
+
+/*
+================
+flagWarScheduleNow
+================
+*/
+func flagWarScheduleNow(flagWar action.FlagWarSettings, calls bool) string {
 	times := flagWar.StartTimes()
-	if flagWar.Hourly {
-		return fmt.Sprintf("A Capture the Flag match every hour, on the hour (UTC), %d minutes long; sign-up opens ten minutes before each start at Event So-Ok (level 20 and up).",
-			int(action.FlagWarMatchLength().Minutes()))
+	var schedule string
+	switch {
+	case flagWar.Hourly:
+		schedule = fmt.Sprintf("Capture the Flag starts every hour, on the hour (UTC), and lasts %d minutes.", int(action.FlagWarMatchLength().Minutes()))
+	case len(times) == 1:
+		schedule = fmt.Sprintf("One Capture the Flag match a day at %s UTC.", times[0])
+	default:
+		schedule = fmt.Sprintf("%d Capture the Flag matches a day at %s UTC.", len(times), strings.Join(times, ", "))
 	}
-	if len(times) == 1 {
-		return fmt.Sprintf("One Capture the Flag match a day at %s UTC; sign-up opens ten minutes before the start at Event So-Ok (level 20 and up).", times[0])
+	signup := " Level 20 and up can register with Event So-Ok in the ten minutes before each start."
+	if calls {
+		signup += " You can also use the links in All or Event chat at 10, 5 and 1 minute before the start. Watch the live registration count and countdown for the last spot."
 	}
-	return fmt.Sprintf("%d Capture the Flag matches a day, at %s UTC; sign-up opens ten minutes before each start at Event So-Ok (level 20 and up).",
-		len(times), strings.Join(times, ", "))
+	if flagWar.Practice && flagWar.MinPlayers > 2 {
+		signup += " Exactly two registrations from separate accounts start 1v1 practice. Contributors who finish can earn practice Honor. No trophies or Gacha Cards."
+	}
+	return schedule + signup
 }
 
 /*
@@ -396,4 +491,19 @@ func flagWarScheduleWhy(flagWar action.FlagWarSettings) string {
 		return "The owner's daily slot, so the one match a day is a meeting point."
 	}
 	return "Wave 1 \"Earn, Don't Buy\": a match pays honor, and a second window half a day away gives players on the other side of the world one too."
+}
+
+/*
+================
+resaleSeals
+
+The seals a new Magic POP prize can be passed on with, joined by word.
+A Sun won while SRO_MAGIC_POP_SUN_ACCOUNT_BOUND runs has no transfer.
+================
+*/
+func resaleSeals(word string) string {
+	if action.MagicPopSunAccountBound() {
+		return "Star " + word + " Moon"
+	}
+	return "Star, Moon " + word + " Sun"
 }

@@ -154,6 +154,9 @@ func (rt *Runtime) directionalVictims(q areaQuery, caster simulation.Spawn, cast
 		if !inDirectionalShape(relative(caster, candidate.target.at), dir, int32(casterRadius), int32(candidate.radius), area.width) {
 			continue
 		}
+		if !rt.areaVisible(caster, candidate.target.at) {
+			continue
+		}
 		out = append(out, candidate.target)
 		if len(out) == int(area.maxTargets) {
 			break

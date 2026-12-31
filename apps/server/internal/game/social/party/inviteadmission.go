@@ -72,9 +72,10 @@ The reference server's party target check refuses, inside a Battle
 Arena world, a target on another team than the proposer (both arena
 teams compared, 0x2C28), for the form request and the in-party proposal
 alike; team mates party freely, and nothing forms a party for them. The
-event membership is that team (port-only, #3910: only the arena grants
-one, and only while its holder stands in the match's layer), so two
-players outside every event pass. 0 admits.
+event membership is that team (port-only, #3910: the arena grants one,
+and the ranked duel for its sides (action pvpDuelTeam), each only while
+its holder stands in the match's layer), so two players outside every
+event pass. 0 admits.
 ==================
 */
 func eventTeamRefusal(actor, target *enterworld.Character) uint8 {

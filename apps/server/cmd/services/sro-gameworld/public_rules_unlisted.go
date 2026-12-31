@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/companion"
+	"opensro.online/server/internal/game/gearexchange"
 	"opensro.online/server/internal/game/gmcommand"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
@@ -30,6 +31,8 @@ import (
 // unlistedSettings are the shard settings the rules page leaves out, each
 // with the reason; every other setting is a rule (public_rules_test.go).
 var unlistedSettings = map[string]string{
+	"SRO_FLAGWAR_EXTENDED_MAP":            "the build selects the CTF map from available archives, so the runtime setting cannot identify the installed layout",
+	gearexchange.EnvPrice:                 "the price of the gear exchange rule, not a rule of its own",
 	progression.EnvHalloweenEventWindow:   "the dates of the Halloween event rule, not a rule of its own",
 	progression.EnvChristmasEventWindow:   "the dates of the Christmas event rule, not a rule of its own",
 	progression.EnvChristmasEventMode:     "which Christmas event the Christmas rule describes, not a rule of its own",
@@ -39,6 +42,7 @@ var unlistedSettings = map[string]string{
 	progression.EnvLevelCap:               "the kept alias of SRO_MAX_LEVEL; the max-level rule names the canonical setting",
 	action.EnvGMSetSpeed:                  "a GM command, not a rule players meet",
 	action.EnvFortressWarReward:           "the fortress war-end reward table; the shard ships no rewards, so no rule players meet",
+	caravanai.EnvSunRoster:                "the AI caravans rule shows the Sun roster and its pricing when enabled",
 	caravanai.EnvHireFee:                  "the hire fee the AI caravans rule quotes, not a rule of its own",
 	action.EnvGMItemForge:                 "a GM command, not a rule players meet",
 	action.EnvGMWeather:                   "a GM command, not a rule players meet",
@@ -47,9 +51,14 @@ var unlistedSettings = map[string]string{
 	monster.EnvTrainingDummy:              "GM-only training targets",
 	simulation.EnvBetaUniqueRespawn:       "unique monster spawn timing is not published",
 	simulation.EnvJanganCaveRespawn:       "spawn timing is not published",
+	simulation.EnvUniqueHoldsNest:         "unique monster spawn timing is not published",
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
+	"SRO_BLACKSMITH_BLESSING":             "one event of the Server Mission Engine's draw; it joins that engine's rule",
+	"SRO_ENRAGED_MAP_ZONES":               "a search hint on the Server Mission Engine's Enraged hunt; it joins that engine's rule",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",
+	podiumFlag:                            "cosmetic places described on the leaderboards and in the Unique guide",
 	contributor.EnvContributorTitles:      "a title over Discord contributors' names, not a rule players meet",
+	companion.EnvJobPetExpansion:          "the attack pet expansion rule describes job suit eligibility",
 	companion.EnvPetInventoryPages:        "the older shared value the grab pet and transport bag rules fall back to",
 	// The tunables a rule's own text shows (game/tunables).
 	"SRO_MOST_WANTED_TEST_KILLS":      "shown in the Most Wanted test pacing rule",
@@ -120,12 +129,6 @@ var unlistedSettings = map[string]string{
 	// The Styria Clash schedule is part of its rules row
 	// (public_rules_styria.go), which says which one runs.
 	"SRO_STYRIA_CLASH_SCHEDULE": "Styria Clash schedule: daily (a 10-minute sign-up before one UTC start) or queue (sign up any time; a match starts 60 s after both sides can field), stated in the Styria Clash row",
-	// The Cave of Discipline (#5726): the dungeon world and the fortress
-	// manager's query, create and enter actions run behind the switch
-	// (on for the shard, owner 2026-12-06); players reach it once the
-	// client's manager buttons send them (#5880).
-	"SRO_SIEGE_DUNGEON": "the Cave of Discipline's world registration and manager doors; players cannot reach it until #5880",
-	"SRO_CONSIGNMENT":   "the market pages state their own fee, duration and listing cap",
 	// Staff telemetry (#1639): name-free kill and EXP rates for the
 	// staff console; players never meet it.
 	action.EnvKillStats: "staff kill and EXP rate telemetry, not a rule players meet",

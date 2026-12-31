@@ -53,6 +53,8 @@ type PeerAppearance struct {
 	// +0x783); zero outside job mode.
 	JobType  uint8
 	JobGrade uint8
+	// A world map must never fall back to a character name for a suited row.
+	JobAlias string
 	// TitleID is the worn character title (later-native, #3502): the
 	// title frame after the spawn row carries it (game/title), never
 	// the row itself, whose decoder is length-strict in older tabs.

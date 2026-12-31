@@ -17,7 +17,11 @@ package action
 import (
 	"strings"
 
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/tunables"
 )
 
@@ -58,9 +62,50 @@ False when the shop or the goods cannot be valued.
 ================
 */
 func (rt *Runtime) ServerActorCargoSale(division, name, shopCodename string) (int64, bool) {
+	gold, _, ok := rt.ServerActorCargoSaleReward(division, name, shopCodename)
+	return gold, ok
+}
+
+// cargoSaleTotals is what an AI transport's cargo sells for at one shop:
+// the gold, the Job EXP, and the profit job honor scores (jobhonor.go
+// tradeHonorPoints reads profit, not value, for a player's sale too).
+type cargoSaleTotals struct {
+	gold   int64
+	jobExp int64
+	profit int64
+	valued bool
+}
+
+/*
+================
+ServerActorCargoSaleReward
+
+Values an AI Trader's or AI Thief's transport cargo at the named shop,
+returning both total sale gold and total Job EXP earned across every row
+(using the native TradeJobExperience multiplier on each row's profit).
+================
+*/
+func (rt *Runtime) ServerActorCargoSaleReward(division, name, shopCodename string) (int64, int64, bool) {
 	c := rt.findCharacter(division, name)
-	if c == nil || !c.RuntimeOnly || rt.Commerce == nil {
-		return 0, false
+	if c == nil || !c.RuntimeOnly {
+		return 0, 0, false
+	}
+	totals := rt.serverActorCargoSale(division, c, shopCodename)
+	return totals.gold, totals.jobExp, totals.valued
+}
+
+/*
+================
+serverActorCargoSale
+
+The AI character's transport cargo valued row by row at the named shop,
+as a player's own sale is (tradeSaleValue).
+================
+*/
+func (rt *Runtime) serverActorCargoSale(division string, c *enterworld.Character, shopCodename string) cargoSaleTotals {
+	var totals cargoSaleTotals
+	if rt.Commerce == nil {
+		return totals
 	}
 	shop := -1
 	for i := range rt.NpcRoster {
@@ -70,26 +115,68 @@ func (rt *Runtime) ServerActorCargoSale(division, name, shopCodename string) (in
 		}
 	}
 	if shop < 0 {
-		return 0, false
+		return totals
 	}
 	npc := rt.NpcRoster[shop]
 	settings := tunables.Current()
-	var total int64
-	valued := false
 	rt.deps.Read(division, func() {
 		if c.ActiveCOS == nil || c.ActiveCOS.Container == nil {
 			return
 		}
+		sellerJob := enterworld.DressedJob(c)
+		if sellerJob == domain.JobNone {
+			sellerJob = c.Job.Type
+		}
+		tier, _ := rt.caravanTier(c)
+		oneStar := tier == 1
 		for _, row := range c.ActiveCOS.Container.Rows {
 			if row.StackCount <= 0 || !inventory.IsTradeGoods(row.TypeFlags) {
 				continue
 			}
 			item := inventory.Item{RefObjID: row.RefObjID, Codename: row.Codename, TypeFlags: row.TypeFlags, Quantity: uint16(row.StackCount), TradeOwner: row.TradeOwner}
-			if credit, _, _, ok := rt.tradeSaleValue(division, c, npc, item, settings); ok {
-				total += int64(credit)
-				valued = true
+			if credit, profit, _, ok := rt.tradeSaleValue(division, c, npc, item, settings); ok {
+				totals.gold += int64(credit)
+				if profit > 0 {
+					totals.jobExp += commerce.TradeJobExperience(sellerJob, profit, oneStar)
+					totals.profit += profit
+				}
+				totals.valued = true
 			}
 		}
 	})
-	return total, valued
+	return totals
+}
+
+/*
+================
+GrantCaravanJobExperience
+
+Awards Job EXP earned by a hired AI Trader or AI Thief's cargo sale to its
+hirer inside a character mutation door, returning the progression wire frames
+to push to the online session.
+================
+*/
+func (rt *Runtime) GrantCaravanJobExperience(division, playerName string, sellerJob uint8, exp int64) ([]wire.Frame, bool) {
+	if exp <= 0 || (sellerJob != domain.JobTrader && sellerJob != domain.JobThief) {
+		return nil, false
+	}
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	c := rt.findCharacter(division, playerName)
+	if c == nil || c.RuntimeOnly {
+		return nil, false
+	}
+	var frames []wire.Frame
+	committed := rt.deps.Update(c, "caravan-hire-job-exp", func() bool {
+		if c.RuntimeOnly || c.DeletePending || enterworld.DressedJob(c) != sellerJob {
+			return false
+		}
+		var ok bool
+		frames, ok = rt.addJobExperience(division, c, exp)
+		return ok
+	})
+	if !committed {
+		return nil, false
+	}
+	return frames, true
 }

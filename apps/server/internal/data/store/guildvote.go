@@ -106,16 +106,39 @@ func (door storeGuildDoor) CastGuildBallotAs(divisionID string, actorID int64, v
 
 /*
 ================
+guildVoteDue
+
+Whether any vote of the division is past its end.
+================
+*/
+func (s *Store) guildVoteDue(divisionID string, nowMs int64) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, guild := range s.guilds[divisionID] {
+		if guild.Vote != nil && guild.Vote.EndsAtUnixMs <= nowMs {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 CloseDueGuildVotes
 
 Every vote past its end closes; a winner takes grade 0 with the master's
 permissions and the commander role, and the master falls to formerGrade /
 formerPerm without a role (the server's master delegation clears the old master's role and sets
-the new one's to 1), in the same commit as the close.
+the new one's to 1), in the same commit as the close. The tick asks every
+pass, so nothing due costs a read only: the write lock would wait for
+every reader and writer of the store.
 ================
 */
 func (door storeGuildDoor) CloseDueGuildVotes(divisionID string, nowMs int64, formerGrade uint8, formerPerm uint32) []domain.GuildVoteOutcome {
 	s := door.s
+	if !s.guildVoteDue(divisionID, nowMs) {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

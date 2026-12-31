@@ -12,9 +12,9 @@ ranges read 180 units as 18m).
     most an hour. Hunters and Traders hire Hunters and Traders; Thieves
     hire Thieves. Hired Traders carry goods the hirer pays for and pay the
     sale back on delivery.
-  - The scheduler keeps up to two solo and two escorted runs on the road.
-    An hourly grand caravan adds two five-star Traders and six Hunters.
-  - A robbed Trader waits 30 minutes before its next own run.
+  - The scheduler keeps up to two light and four regular escorted runs on the road.
+    An hourly grand caravan adds two five-star Traders and four Hunters.
+  - A robbed Trader normally waits 30 minutes before its next own run.
 
 ===========================================================================
 */
@@ -34,15 +34,19 @@ import (
 const (
 	UnitsPerMeter = 10
 
-	EscortRoamRadius        float64 = 30 * UnitsPerMeter
-	EscortFollowDistance    float64 = 90 * UnitsPerMeter
-	escortCombatDistance    float64 = 100 * UnitsPerMeter
-	EscortTeleportDistance  float64 = 150 * UnitsPerMeter
-	escortFerryWaitDistance         = 20 * UnitsPerMeter
+	EscortRoamRadius          float64 = 30 * UnitsPerMeter
+	EscortFollowDistance      float64 = 90 * UnitsPerMeter
+	escortCombatDistance      float64 = 100 * UnitsPerMeter
+	EscortTeleportDistance    float64 = 150 * UnitsPerMeter
+	escortFerryRejoinDistance         = 20 * UnitsPerMeter
 
 	// HireLeaderMissingMs ends a hire whose hirer stays offline or out of
 	// the main world this long.
 	HireLeaderMissingMs int64 = 2 * 60_000
+	// ShedDropSlackMs matches a ground bag to the Trader shed that dropped
+	// it (HirerOf): the world scatters the goods on the killing strike and
+	// this runtime observes the death on its next vitals update.
+	ShedDropSlackMs int64 = 10_000
 	// A Hunter or Thief hire lasts HireDurationMs, renewable at a shop
 	// (ExtendHire, at most HireMaxAheadMs ahead), with a notice
 	// HireWarnMs before it ends. Hired with no Trader, it also ends when
@@ -62,26 +66,33 @@ const (
 	// HiredGoodsMarginPerStarPct is the sale margin a hired Trader earns its
 	// hirer per cargo star on delivery.
 	HiredGoodsMarginPerStarPct = 15
-	MaxHiresPerPlayer          = 7
+	// MaxHiresPerPlayer bounds one player's hired companions
+	// (BR-261210-1810-AFA9: seven level-cap agents one-shot players; the
+	// owner asked to balance it, 2026-12-11). INFERENCE: three keep a
+	// hire an escort, not an army.
+	MaxHiresPerPlayer = 3
 
 	RobbedCooldownMs int64 = 30 * 60_000
 
-	StandingSoloRuns     = 2
-	StandingEscortedRuns = 2
-	EscortsPerRun        = 3
+	StandingLightRuns    = 2
+	StandingEscortedRuns = 4
+	EscortsPerRun        = 5
+	maxStandingEscorts   = EscortsPerRun + 1
 
 	GrandCaravanIntervalMs int64 = 60 * 60_000
 	GrandCaravanMusterMs   int64 = 2 * 60_000
 	GrandCaravanFirstMs          = GrandCaravanIntervalMs - GrandCaravanMusterMs
 	grandCaravanRetryMs    int64 = 60_000
 	grandCaravanTraders          = 2
-	grandCaravanHunters          = 6
+	grandCaravanHunters          = 4
 	grandCaravanCargoStars       = 5
 
 	townWanderRadius float64 = 30 * UnitsPerMeter
 	townWanderInner  float64 = 8 * UnitsPerMeter
 	// WalkStepPerTick is the client's walk speed (20 units/s) per 100ms step.
 	WalkStepPerTick      float32 = 2
+	StepsPerSecond               = 10
+	TownStopRadius               = 6
 	distressAnswerRadius float64 = 300 * UnitsPerMeter
 
 	scenicDetourMinLeg float64 = 1500
@@ -95,7 +106,7 @@ type RunKind string
 
 const (
 	RunNone     RunKind = ""
-	RunSolo     RunKind = "solo"
+	RunLight    RunKind = "light"
 	RunEscorted RunKind = "escorted"
 	RunGrand    RunKind = "grand"
 	RunHired    RunKind = "hired"
@@ -123,8 +134,9 @@ type HireOffer struct {
 type outboxItem struct {
 	player, agent, text string
 	gold                int64
+	jobExp              int64
 	// saleTown prices a finished hire's goods at that town's shop
-	// (WorldHooks.CargoSale) when the flush pays; gold is the fallback.
+	// (WorldHooks.CargoSaleReward / CargoSale) when the flush pays; gold is the fallback.
 	saleTown TownID
 	end      HireEnd
 	chat     bool
@@ -236,7 +248,7 @@ func (r *Runtime) HireRoster(division, player string, playerJob uint8, place Tow
 				row.Extend = true
 			}
 		case u.HiredBy != "":
-			row.Status = "Hired by " + u.HiredBy
+			row.Status = "Already hired"
 		case u.RespawnPending || u.HP <= 0:
 			row.Status = "Recovering"
 		case u.RunKind == RunVengeance:
@@ -398,7 +410,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	leader, leaderUnit, ok := r.leaderPositionLocked(unit)
 	if !ok {
 		if unit.Role == RoleHunter && unit.EscortingTrader != "" {
-			if fallen := r.findAgentLocked(unit.Division, unit.EscortingTrader); fallen != nil && fallen.DeadUntilMs > 0 && nowMs < fallen.DeadUntilMs && r.hasLivingResurrectingEscortLocked(fallen, nowMs) {
+			if fallen := r.findAgentLocked(unit.Division, unit.EscortingTrader); fallen != nil && fallen.DeadUntilMs > 0 && nowMs < fallen.DeadUntilMs {
 				target := position(fallen)
 				if unit.CanResurrect {
 					if WaypointDistance(position(unit), target) > ResurrectCastRange*0.75 {
@@ -413,6 +425,9 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 		if unit.HiredBy == "" {
 			r.releaseLocked(unit, nowMs, true)
 		}
+		return nil
+	}
+	if leaderUnit != nil && (leaderUnit.State == StateIdleInTown || leaderUnit.State == StateRecruiting) && unit.HiredBy == "" && r.waitAtStandLocked(unit, leaderUnit.OriginTown, nowMs) {
 		return nil
 	}
 	dist := WaypointDistance(position(unit), leader)
@@ -440,9 +455,16 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	if unit.Role == RoleTrader {
 		return r.stepTraderFollowLocked(unit, leader, leaderUnit, nowMs)
 	}
-	// A Thief hauling goods is never moved to its leader: it is on its
-	// way to the Den with them (thiefcargo.go).
-	if !unit.carriesGoods && (dist > EscortTeleportDistance || (unit.catchingUp && unit.noteProgress(nowMs) >= followStuckMs)) {
+	// A Thief never teleports onto a player: it starts from a town's outer
+	// gate road and runs from there (thieffollow.go).
+	hiredThief := unit.Role == RoleThief && unit.HiredBy != "" && leaderUnit == nil
+	if hiredThief {
+		unit.noteThiefTrail(leader)
+	}
+	if unit.Role == RoleThief {
+		r.regroupThiefLocked(unit, leader, nowMs)
+		dist = WaypointDistance(position(unit), leader)
+	} else if !unit.carriesGoods && (dist > EscortTeleportDistance || (unit.catchingUp && unit.noteProgress(nowMs) >= followStuckMs)) {
 		angle := escortFormationAngle(unit.Name)
 		unit.place(offsetPoint(leader, 28*math.Cos(angle), 28*math.Sin(angle)), nowMs)
 		unit.catchingUp, unit.escortMoving, unit.roamAtMs = false, false, 0
@@ -454,7 +476,15 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 		unit.catchingUp = true
 	}
 	if unit.catchingUp && dist <= EscortRoamRadius*0.65 {
-		unit.catchingUp = false
+		unit.catchingUp, unit.onTrail = false, false
+	}
+	if unit.catchingUp && hiredThief {
+		unit.escortMoving = true
+		r.stepThiefCatchUpLocked(unit, leader, nowMs)
+		if dist > thiefTrailJump {
+			return &leader
+		}
+		return nil
 	}
 	if unit.catchingUp {
 		unit.escortMoving = true
@@ -465,7 +495,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 			if leaderUnit == nil && dist > 320 {
 				follow = &leader
 			}
-			r.moveLocked(unit, leader, stepDistanceFor(unit))
+			r.moveLocked(unit, leader, unit.catchUpStep())
 		}
 		unit.noteProgress(nowMs)
 		return follow
@@ -513,21 +543,22 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	}
 	if unit.escortMoving {
 		step := stepDistanceFor(unit)
-		// Near its spot a follower keeps to the leader's pace, scaled by its
-		// own temper, instead of sprint-stop stuttering.
-		if leaderUnit != nil && distToSlot <= 80 {
+		// Only ease down in the last 2.5m entering the exact flank spot so
+		// Hunters run at full speed between positions without overshooting.
+		if leaderUnit != nil && distToSlot <= 25 {
 			pace := stepDistanceFor(leaderUnit) * float32(paceFactor)
 			if pace < 3.5 {
 				pace = 3.5
 			}
 			if step > pace {
 				step = pace
+				unit.EscortPace = pace * StepsPerSecond
 			}
 		}
 		before := position(unit)
 		r.moveLocked(unit, target, step)
 		stalled := unit.noteProgress(nowMs)
-		if stalled >= followStuckMs {
+		if unit.Role != RoleThief && !unit.carriesGoods && stalled >= followStuckMs {
 			angle := escortFormationAngle(unit.Name)
 			unit.place(offsetPoint(leader, 28*math.Cos(angle), 28*math.Sin(angle)), nowMs)
 			unit.escortMoving, unit.roamAtMs = false, 0
@@ -643,23 +674,17 @@ func (r *Runtime) stepTraderFollowLocked(unit *AgentUnit, leader Waypoint, leade
 ================
 wanderInTownLocked
 
-Idle agents stroll around their town's specialty shop; one left outside
-town walks back to it.
+Wait at the designated shop post. Only the Den and worlds without
+shop navigation use the old strolling pattern.
 ================
 */
 func (r *Runtime) wanderInTownLocked(unit *AgentUnit, nowMs int64) {
+	if r.waitAtStandLocked(unit, unit.OriginTown, nowMs) {
+		return
+	}
 	home := r.terminalLocked(unit.OriginTown)
 	if _, inTown := r.placeAtLocked(position(unit)); !inTown {
-		if unit.Role != RoleTrader && unit.State == StateIdleInTown {
-			unit.place(offsetPoint(home, 20, 20), nowMs)
-			unit.pendingTeleport = nil
-			unit.roamAtMs = 0
-			return
-		}
-		r.moveLocked(unit, home, stepDistanceFor(unit))
-		if unit.noteProgress(nowMs) >= stuckTeleportMs {
-			unit.place(home, nowMs)
-		}
+		r.returnToTownLocked(unit, home, nowMs)
 		return
 	}
 	if nowMs >= unit.roamAtMs {
@@ -672,16 +697,13 @@ func (r *Runtime) wanderInTownLocked(unit *AgentUnit, nowMs int64) {
 	}
 	target := offsetPoint(home, unit.roamDX, unit.roamDZ)
 	target.Roam = true
-	if WaypointDistance(position(unit), target) <= 6 {
+	if WaypointDistance(position(unit), target) <= TownStopRadius {
 		unit.progressAtMs = 0
 		return
 	}
 	// A stroll walks: the client plays the walk cycle at walk speed.
 	unit.Walking = true
-	step := WalkStepPerTick
-	if unit.walkFactor > 0 {
-		step *= unit.walkFactor
-	}
+	step := unit.WalkSpeed() / StepsPerSecond
 	before := position(unit)
 	r.moveLocked(unit, target, step)
 	if WaypointDistance(before, position(unit)) < 0.25 || unit.noteProgress(nowMs) >= 6000 {
@@ -705,7 +727,13 @@ func (r *Runtime) releaseLocked(u *AgentUnit, nowMs int64, teleportHome bool) {
 	u.lastFerry = Waypoint{}
 	u.DedicatedEscortFor, u.EscortingTrader, u.ReinforcingTrader = "", "", ""
 	u.HiredBy, u.hireLeftTown, u.leftTownAtMs, u.leaderMissingAtMs, u.GoodsCostGold = "", false, 0, 0, 0
-	u.seenInParty, u.hireDone = false, false
+	u.seenInParty, u.hireDone, u.rejoinParty = false, false, false
+	u.thiefReturning = false
+	if u.Role == RoleThief && u.carriesGoods && !u.denCargo {
+		// Once an expired Thief returns unhired to the Den with stolen goods,
+		// mark denCargo so ThiefDenSale settles and dismisses its transport.
+		u.denCargo = true
+	}
 	u.RunKind, u.State = RunNone, StateIdleInTown
 	u.UnderAttack, u.catchingUp, u.combatRejoining, u.roamAtMs, u.progressAtMs = false, false, false, 0, 0
 	town := r.homeLocked(u)
@@ -719,7 +747,7 @@ func (r *Runtime) releaseLocked(u *AgentUnit, nowMs int64, teleportHome bool) {
 	if at, inTown := r.placeAtLocked(position(u)); teleportHome && (!inTown || at != town) {
 		angle := escortFormationAngle(u.Name)
 		tp := offsetPoint(r.terminalLocked(town), 25*math.Cos(angle), 25*math.Sin(angle))
-		u.place(tp, nowMs)
+		u.place(r.standOrLocked(u, town, tp), nowMs)
 		u.pendingTeleport = nil
 	}
 	if u.Role == RoleTrader {
@@ -742,11 +770,8 @@ func (r *Runtime) finishRunLocked(trader *AgentUnit, nowMs int64) {
 	if kind == RunGrand {
 		trader.CargoStars = trader.standingCargoStars
 	}
-	if kind == RunSolo || kind == RunEscorted {
-		trader.escortPreference = r.assignedEscortCountLocked(trader) - 1
-		if trader.escortPreference == 0 {
-			trader.escortPreference = -1
-		}
+	if kind == RunLight || kind == RunEscorted {
+		trader.escortPreference = min(maxStandingEscorts, max(1, r.assignedEscortCountLocked(trader)-1))
 	}
 	for _, u := range r.agents[trader.Division] {
 		if u == trader || u.HiredBy != "" {
@@ -769,8 +794,8 @@ back to the nearest town.
 ================
 */
 func (r *Runtime) disbandRunLocked(trader *AgentUnit, nowMs int64) {
-	if trader.RunKind == RunSolo || trader.RunKind == RunEscorted {
-		trader.escortPreference = min(EscortsPerRun+1, r.assignedEscortCountLocked(trader)+1)
+	if trader.RunKind == RunLight || trader.RunKind == RunEscorted {
+		trader.escortPreference = min(maxStandingEscorts, r.assignedEscortCountLocked(trader)+1)
 	}
 	if trader.RunKind == RunGrand {
 		trader.CargoStars = trader.standingCargoStars

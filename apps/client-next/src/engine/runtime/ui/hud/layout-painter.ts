@@ -14,8 +14,14 @@ so both pages share one reading of the layout.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { imageFace } from "@/engine/foundation/assets/native-image-path";
-import { resLayoutImagePath, type ResLayout, type ResLayoutControl } from "@/engine/foundation/ui/res-layout";
-import type { BattleArenaOp } from "./battle-arena-view";
+import {
+	RES_LAYOUT_TYPE_STRETCH,
+	STRETCH_DEFAULT_FRAME,
+	resLayoutImagePath,
+	type ResLayout,
+	type ResLayoutControl
+} from "@/engine/foundation/ui/res-layout";
+import type { WindowOp, WindowScrollbarOp } from "@/engine/foundation/ui/window-ops";
 
 export type Color = readonly [number, number, number, number];
 
@@ -45,16 +51,7 @@ One draw operation, in screen pixels: the later windows' shapes
 as well as pixels.
 ================
 */
-export type LayoutOp =
-	| BattleArenaOp
-	| {
-		readonly kind: "scrollbar";
-		readonly id: string;
-		readonly rect: UiRect;
-		readonly total: number;
-		readonly page: number;
-		readonly value: number;
-	};
+export type LayoutOp = WindowOp | WindowScrollbarOp;
 
 /*
 ================
@@ -134,15 +131,16 @@ export function createLayoutPainter(
 	================
 	picture
 
-	A control's own picture: a bg_tile frame tiles, a ring frame (an
-	int_window_ or com_blacksquare_ stem) draws its eight pieces, a
-	texture stretches over the rect.
+	A stretch border reuses its side strips for top and bottom.
+	Ordinary frames have separate strips and tiles repeat.
 	================
 	*/
 	function picture( key: string ) {
 		const control = node( key ), rect = at( control );
 		if ( control.frame.endsWith( ".ddj" ) ) ops.push( { kind: "tile", path: art( control.frame ), rect } );
-		else if ( control.frame ) ops.push( { kind: "frame", prefix: ARCHIVE_ROOT + control.frame, rect } );
+		else if ( control.type === RES_LAYOUT_TYPE_STRETCH ) {
+			ops.push( { kind: "stretch", prefix: ARCHIVE_ROOT + (control.frame || STRETCH_DEFAULT_FRAME), rect } );
+		} else if ( control.frame ) ops.push( { kind: "frame", prefix: ARCHIVE_ROOT + control.frame, rect } );
 		if ( control.texture ) ops.push( { kind: "image", path: art( control.texture ), rect } );
 	}
 

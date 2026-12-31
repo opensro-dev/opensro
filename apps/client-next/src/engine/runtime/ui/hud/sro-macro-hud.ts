@@ -49,7 +49,17 @@ import {
 	withPotionRowOn,
 	withPotionRowPercent
 } from "@/engine/foundation/gameplay/sro-macro";
-import { macroPotionAdmits, scrubMacroPotion } from "@/engine/foundation/gameplay/sro-macro-potion";
+import {
+	MACRO_ROW_VIGOR,
+	macroPotionAdmits,
+	type MacroVigor,
+	scrubMacroPotion
+} from "@/engine/foundation/gameplay/sro-macro-potion";
+import {
+	MACRO_PERCENT_DEFAULT,
+	MACRO_PERCENT_MAX,
+	MACRO_PERCENT_MIN
+} from "@/engine/foundation/gameplay/sro-macro-vigor";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	macroGearAdmits,
@@ -59,6 +69,7 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro-skill";
 export { macroSkillFitsPage } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
+	HUNT_BYTE_BERSERK,
 	HUNT_BERSERK_MODES,
 	HUNT_MONSTER_PRIORITIES,
 	type HuntBerserkMode,
@@ -93,9 +104,7 @@ export const MACRO_GUIDE_ICON_GAUGE_GAP = 4;
 // The gauge rows' percent stepper. No native step is read; 5 matches the
 // v1.150 auto-potion window's slider granularity in practice.
 export const MACRO_PERCENT_STEP = 5;
-export const MACRO_PERCENT_MIN = 5;
-export const MACRO_PERCENT_MAX = 95;
-export const MACRO_PERCENT_DEFAULT = 50;
+export { MACRO_PERCENT_MIN, MACRO_PERCENT_MAX, MACRO_PERCENT_DEFAULT };
 // Skills-to-use capacity matches the wire (MACRO_SKILLS_PER_LIST). The
 // skill tab draws a scrollable subset of that grid (macro_2.2dt).
 export const MACRO_SKILL_GRID = MACRO_SKILLS_PER_LIST;
@@ -134,155 +143,49 @@ export interface MacroPotionRow {
 	readonly gauge: boolean;
 }
 
-// Slot order from macro_1.2dt (hypothesis, sro-macro.md). Captions match the
-// later official Auto-Potion rows (HP/MP/Abnormal status/Moving speed): the
-// readers are 00692e00, 00692d20 and 006930a0 (buff-item / speed scroll).
+// Slot order from macro_1.2dt (hypothesis, sro-macro.md). The captions are
+// text keys (macro-potion-copy.ts) in the later official Auto-Potion rows'
+// order (HP/MP/Abnormal status/Moving speed): the readers are 00692e00,
+// 00692d20 and 006930a0 (buff-item / speed scroll).
 export const MACRO_POTION_ROWS: Readonly<Record<MacroPotionPage, readonly MacroPotionRow[]>> = {
 	character: [
-		{ slot: 0, caption: "HP", gauge: true },
-		{ slot: 1, caption: "MP", gauge: true },
-		{ slot: 2, caption: "Abnormal status", gauge: false },
-		{ slot: 3, caption: "Moving speed", gauge: false }
+		{ slot: 0, caption: "UIIT_PORT_MACRO_POTION_HP", gauge: true },
+		{ slot: 1, caption: "UIIT_PORT_MACRO_POTION_MP", gauge: true },
+		{ slot: 2, caption: "UIIT_PORT_MACRO_POTION_ABNORMAL_STATUS", gauge: false },
+		{ slot: 3, caption: "UIIT_PORT_MACRO_POTION_MOVING_SPEED", gauge: false }
 	],
 	// Official Pet page (macro_1.2dt): two gauges, then Cure / Resurrect /
-	// Summon Trigger share one row of three. Captions match the later UI.
+	// Summon Trigger share one row of three. Short captions fit the three columns.
 	pet: [
-		{ slot: 4, caption: "HP", gauge: true },
-		{ slot: 5, caption: "Hunger", gauge: true },
-		{ slot: 6, caption: "Cure Status Anomaly", gauge: false },
-		{ slot: 7, caption: "Resurrect", gauge: false },
-		{ slot: 8, caption: "Summon Trigger", gauge: false }
+		{ slot: 4, caption: "UIIT_PORT_MACRO_POTION_HP", gauge: true },
+		{ slot: 5, caption: "UIIT_PORT_MACRO_POTION_HUNGER", gauge: true },
+		{ slot: 6, caption: "UIIT_PORT_MACRO_POTION_CURE_STATUS", gauge: false },
+		{ slot: 7, caption: "UIIT_PORT_MACRO_POTION_RESURRECT", gauge: false },
+		{ slot: 8, caption: "UIIT_PORT_MACRO_POTION_SUMMON_TRIGGER", gauge: false }
 	]
 };
 
-/*
-================
-MacroHuntChoice
+import { editHuntChoice, pickHuntMenu, MACRO_HUNT_CHECKS, MACRO_HUNT_GROUPS } from "./sro-macro-hunt-choices";
+export {
+	MACRO_HUNT_BERSERK_LABELS,
+	MACRO_HUNT_CHECKS,
+	MACRO_HUNT_GROUPS,
+	MACRO_HUNT_PREFERENCES,
+	MACRO_HUNT_PRIORITY_CAPTION,
+	MACRO_HUNT_PRIORITY_LABELS,
+	macroHuntDropdownRows,
+	type MacroHuntChoice,
+	type MacroHuntDropdownChoice,
+	type MacroHuntDropdownRow,
+	type MacroHuntGroup,
+	type MacroHuntPolicy,
+	type MacroHuntPreference,
+	type MacroHuntPreferences
+} from "./sro-macro-hunt-choices";
+import { MACRO_HUNT_PREFERENCES, nextHuntPreference, type MacroHuntPreferences } from "./sro-macro-hunt-choices";
 
-One radio of a hunt option group: the label and the byte value native
-stores (not always the radio index — range and return-timer encode
-specially; see sro-macro.md).
-================
-*/
-export interface MacroHuntChoice {
-	readonly value: number;
-	readonly label: string;
-}
-
-/*
-================
-MacroHuntGroup
-
-One pick-one option group of the hunt block: its byte and its choices.
-================
-*/
-export interface MacroHuntGroup {
-	readonly byte: number;
-	readonly caption: string;
-	readonly choices: readonly MacroHuntChoice[];
-}
-
-// Group order from macro_3.2dt / 00da8bb0; values from 0068e700 (range),
-// 00687130 (return hours), 006862d0 / 00686b50 (resurrect / repair).
-export const MACRO_HUNT_GROUPS: readonly MacroHuntGroup[] = [
-	{
-		byte: 0,
-		caption: "Configure Hunting Range",
-		choices: [
-			{ value: 0, label: "In place" },
-			{ value: 1, label: "30 m" },
-			{ value: 2, label: "50 m" },
-			{ value: 3, label: "70 m" },
-			{ value: 4, label: "100 m" }
-		]
-	},
-	{
-		byte: 2,
-		caption: "Configure Berserk Mode",
-		choices: [ { value: 0, label: "All" }, { value: 1, label: "Not use" } ]
-	},
-	{
-		byte: 4,
-		caption: "Configure Auto-Resurrect",
-		choices: [
-			{ value: 0, label: "Use Resurrection Scroll" },
-			{ value: 1, label: "Resurrect in town" },
-			{ value: 2, label: "Wait for resurrection" }
-		]
-	},
-	{
-		byte: 5,
-		caption: "Configure Auto-Return",
-		choices: [
-			{ value: 0, label: "Not use" },
-			{ value: 1, label: "In 1 hour" },
-			{ value: 3, label: "In 3 hours" },
-			{ value: 5, label: "In 5 hours" },
-			{ value: 10, label: "In 10 hours" }
-		]
-	},
-	{
-		byte: 7,
-		caption: "Configure Auto-Repair",
-		choices: [ { value: 0, label: "Use Repair Hammer" }, { value: 1, label: "Return to town" } ]
-	}
-];
-
-export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly caption: string; }[] = [
-	{ byte: 3, caption: "Use Energy of Life" },
-	{ byte: 6, caption: "Auto - Return when HP/MP potion remain less than 10" },
-	{ byte: 8, caption: "Auto-Pickup" },
-	// Native UI bytes (caption slots in MacroWindowBuild -> MacroSettingsLoad
-	// entries): Spirit = hunt[11] (006872d0 casts the worn Spirit's granted
-	// skills), pillar = hunt[10] (00686720 → 68c3d0). Byte 9 (TIME_FIN_TOWN)
-	// has no v1.696 engine reader; the port's usage-time return reads the
-	// byte its caption writes.
-	{ byte: 11, caption: "Use Devil's Spirit, Angel's Spirit" },
-	{ byte: 10, caption: "Do not attack Dimension pillar" },
-	{ byte: 9, caption: "Whether to return to the town when the usage time ends" }
-];
-
-export const MACRO_HUNT_PREFERENCES = [
-	{ key: "macroStayInCenter", caption: "Stay in center" },
-	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" },
-	{ key: "macroMunitionReturn", caption: "Auto - Return below 10 ammo" }
-] as const;
-export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
-export type MacroHuntPolicy = "macroBerserkMode" | "macroMonsterPriority";
-export type MacroHuntPreferences = Pick<
-	ExperimentalOptions,
-	MacroHuntPreference | MacroHuntPolicy | "macroHuntPolicies"
->;
 export const MACRO_HUNT_PREFERENCE_ID = MACRO_ID + "hunt-preference:";
-export const MACRO_HUNT_PRIORITY_CAPTION = "Configure Monster Priority";
-
-export const MACRO_HUNT_BERSERK_LABELS: Readonly<Record<HuntBerserkMode, string>> = {
-	none: "None",
-	giant: "Giant",
-	"party-general": "Party General",
-	"party-champion": "Party Champion",
-	"party-giant": "Party Giant",
-	titan: "Titan",
-	"elite-strong": "Elite/Strong",
-	unique: "Unique",
-	all: "All"
-};
-export const MACRO_HUNT_PRIORITY_LABELS: Readonly<Record<HuntMonsterPriority, string>> = {
-	none: "None",
-	weakest: "Weakest first",
-	strongest: "Strongest first"
-};
-
-/*
-================
-nextHuntPreference
-
-Cycle the local choices in their displayed order; never edit a native byte.
-================
-*/
-function nextHuntPreference<T>( choices: readonly T[], held: T ): T {
-	return choices[(choices.indexOf( held ) + 1) % choices.length]!;
-}
+export const HUNT_MENU_ID = MACRO_HUNT_PREFERENCE_ID + "menu:";
 
 export interface MacroHudState {
 	readonly window: MacroWindow;
@@ -292,6 +195,8 @@ export interface MacroHudState {
 	readonly acquiredScroll: number;
 	readonly skillScroll: number;
 	readonly draft: MacroSettings | null;
+	readonly vigor?: MacroVigor;
+	readonly huntMenu: string;
 	readonly huntPreferenceDraft: Partial<MacroHuntPreferences>;
 }
 
@@ -484,7 +389,9 @@ function macroSkillDropSlot( id: string, page: MacroSkillPage ) {
 createSroMacroHud
 ================
 */
-export function createSroMacroHud() {
+export function createSroMacroHud( unified = false ) {
+	const clamp = ( n: number ) =>
+		Math.max( unified ? 1 : MACRO_PERCENT_MIN, Math.min( unified ? 99 : MACRO_PERCENT_MAX, n ) );
 	let window: MacroWindow = "none";
 	let tab: MacroKind = MACRO_POTION;
 	let potionPage: MacroPotionPage = "character";
@@ -492,6 +399,8 @@ export function createSroMacroHud() {
 	let acquiredScroll = 0;
 	let skillScroll = 0;
 	let draft: MacroSettings | null = null;
+	let vigor: MacroVigor | undefined, owner = "";
+	let huntMenu = "";
 	let huntPreferenceDraft: Partial<MacroHuntPreferences> = {};
 
 	let skillHover: { id: string; due: number; ready: boolean; } | null = null;
@@ -500,6 +409,8 @@ export function createSroMacroHud() {
 		skillHover = null;
 		window = "none";
 		draft = null;
+		vigor = undefined;
+		huntMenu = "";
 		huntPreferenceDraft = {};
 	};
 	const editDraft = ( change: ( settings: MacroSettings ) => MacroSettings ) => {
@@ -513,7 +424,47 @@ state
 ================
 		*/
 		state(): MacroHudState {
-			return { window, tab, potionPage, skillPage, acquiredScroll, skillScroll, draft, huntPreferenceDraft };
+			return {
+				window,
+				tab,
+				potionPage,
+				skillPage,
+				acquiredScroll,
+				skillScroll,
+				draft,
+				vigor,
+				huntMenu,
+				huntPreferenceDraft
+			};
+		},
+		/*
+================
+preferences
+================
+		*/
+		preferences( saved: ExperimentalOptions ): Partial<ExperimentalOptions> {
+			if ( !vigor || !owner || !saved.macroPotionSliders || vigor === saved.macroVigor?.[owner] ) {
+				return huntPreferenceDraft;
+			}
+			return { ...huntPreferenceDraft, macroVigor: { ...saved.macroVigor, [owner]: vigor } };
+		},
+		/*
+================
+slidePotion
+================
+		*/
+		slidePotion( id: string, value: number ) {
+			if ( !vigor || tab !== MACRO_POTION || !Number.isInteger( value ) ) return;
+			const key = id.slice( (MACRO_ID + "slider:").length );
+			const percent = clamp( value );
+			if ( key === "hp" || key === "mp" ) vigor = { ...vigor, [key]: percent };
+			const slot = Number( key );
+			if ( MACRO_POTION_ROWS[potionPage].some( row => row.gauge && row.slot === slot ) ) {
+				editDraft( settings => ({
+					...settings,
+					potion: withPotionRowPercent( settings.potion, slot, percent )
+				}) );
+			}
 		},
 		/*
 ================
@@ -527,7 +478,36 @@ Keep the draft with the macro window, never in the native wire settings.
 			if ( window !== "options" || tab !== MACRO_HUNT || !draft || !macroAvailable( draft, MACRO_HUNT ) ) {
 				return false;
 			}
-			if ( saved.macroHuntPolicies && id === MACRO_HUNT_PREFERENCE_ID + "macroBerserkMode" ) {
+			if ( id.startsWith( HUNT_MENU_ID ) ) {
+				if ( !saved.macroHuntDropdowns ) return false;
+				const [key, value, extra] = id.slice( HUNT_MENU_ID.length ).split( ":" );
+				if ( !key || extra !== undefined ) return false;
+				const group = MACRO_HUNT_GROUPS.find( row => String( row.byte ) === key );
+				const policy = key === "macroMonsterPriority" || key === "macroBerserkMode";
+				if ( policy && !saved.macroHuntPolicies ) return false;
+				if ( saved.macroHuntPolicies && group?.byte === HUNT_BYTE_BERSERK ) return false;
+				if ( !group && !policy ) return false;
+				if ( value === undefined ) {
+					huntMenu = huntMenu === key ? "" : key;
+					return true;
+				}
+				if ( huntMenu !== key ) return false;
+				const edit = pickHuntMenu( key, value, draft.hunt, huntPreferenceDraft, saved.macroPartyRevive );
+				if ( !edit ) return false;
+				huntPreferenceDraft = edit.preferences;
+				draft = { ...draft, hunt: edit.hunt };
+				huntMenu = "";
+				return true;
+			}
+			const entry = MACRO_HUNT_PREFERENCES.find( row => id === MACRO_HUNT_PREFERENCE_ID + row.key );
+			if ( entry ) {
+				huntMenu = "";
+				const key = entry.key;
+				huntPreferenceDraft = { ...huntPreferenceDraft, [key]: !(huntPreferenceDraft[key] ?? saved[key]) };
+				return true;
+			}
+			if ( saved.macroHuntDropdowns || !saved.macroHuntPolicies ) return false;
+			if ( id === MACRO_HUNT_PREFERENCE_ID + "macroBerserkMode" ) {
 				const held = huntPreferenceDraft.macroBerserkMode ?? saved.macroBerserkMode;
 				huntPreferenceDraft = {
 					...huntPreferenceDraft,
@@ -535,7 +515,7 @@ Keep the draft with the macro window, never in the native wire settings.
 				};
 				return true;
 			}
-			if ( saved.macroHuntPolicies && id === MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority" ) {
+			if ( id === MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority" ) {
 				const held = huntPreferenceDraft.macroMonsterPriority ?? saved.macroMonsterPriority;
 				huntPreferenceDraft = {
 					...huntPreferenceDraft,
@@ -543,11 +523,7 @@ Keep the draft with the macro window, never in the native wire settings.
 				};
 				return true;
 			}
-			const entry = MACRO_HUNT_PREFERENCES.find( row => id === MACRO_HUNT_PREFERENCE_ID + row.key );
-			if ( !entry ) return false;
-			const key = entry.key;
-			huntPreferenceDraft = { ...huntPreferenceDraft, [key]: !(huntPreferenceDraft[key] ?? saved[key]) };
-			return true;
+			return false;
 		},
 		/*
 ================
@@ -602,7 +578,8 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 				readonly typeFlags: number;
 				readonly codename?: string;
 			}[] = [],
-			skillIndex?: ReadonlyMap<number, SkillMetadata>
+			skillIndex?: ReadonlyMap<number, SkillMetadata>,
+			local?: { saved: ExperimentalOptions; name: string; }
 		): GameplayCommand[] {
 			if ( !id.startsWith( MACRO_ID ) ) return [];
 			const [verb = "", first = "", second = ""] = id.slice( MACRO_ID.length ).split( ":" );
@@ -615,6 +592,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 				close();
 				return [];
 			}
+			huntMenu = "";
 			const kind = Number( first ) as MacroKind;
 			if ( verb === "switch" ) {
 				if ( !macroAvailable( live, kind ) ) return [];
@@ -623,6 +601,11 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 			if ( verb === "options" || verb === "tab" ) {
 				if ( kind !== MACRO_POTION && kind !== MACRO_SKILL && kind !== MACRO_HUNT ) return [];
 				if ( window !== "options" ) {
+					if ( local?.saved.macroPotionSliders && macroAvailable( live, MACRO_POTION ) ) {
+						owner = local.name;
+						vigor = local.saved.macroVigor?.[owner] ??
+							{ item: 0, on: false, hp: MACRO_PERCENT_DEFAULT, mp: MACRO_PERCENT_DEFAULT };
+					}
 					draft = scrubMacroSkillLists(
 						migrateMacroGear( scrubMacroPotion( live, inventory ), inventory ),
 						skillIndex
@@ -655,6 +638,28 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 				return [];
 			}
 			const slot = Number( first );
+			if ( vigor && slot === MACRO_ROW_VIGOR && (verb === "check" || verb === "item") ) {
+				if ( verb === "check" ) {
+					const mpOn = vigor.mpOn ?? vigor.on;
+					if ( unified ) {
+						vigor = second === "mp" ?
+							{ ...vigor, mpOn: !mpOn } :
+							{ ...vigor, on: !vigor.on, mpOn };
+					} else {
+						const on = !vigor.on;
+						vigor = vigor.mpOn === undefined ? { ...vigor, on } : { ...vigor, on, mpOn: on };
+					}
+				}
+				if ( verb === "item" ) vigor = { ...vigor, item: 0 };
+				return [];
+			}
+			if ( vigor && verb === "percent" && (first === "hp" || first === "mp") ) {
+				this.slidePotion(
+					MACRO_ID + "slider:" + first,
+					vigor[first] + Math.sign( Number( second ) ) * MACRO_PERCENT_STEP
+				);
+				return [];
+			}
 			if ( !isPotionRow( slot ) && (verb === "check" || verb === "percent" || verb === "item") ) return [];
 			if ( verb === "check" ) {
 				editDraft( settings => ({
@@ -669,10 +674,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 			} else if ( verb === "percent" ) {
 				editDraft( settings => {
 					const current = potionSlot( settings.potion, slot ).a || MACRO_PERCENT_DEFAULT;
-					const percent = Math.min(
-						MACRO_PERCENT_MAX,
-						Math.max( MACRO_PERCENT_MIN, current + Math.sign( Number( second ) ) * MACRO_PERCENT_STEP )
-					);
+					const percent = clamp( current + Math.sign( Number( second ) ) * MACRO_PERCENT_STEP );
 					return { ...settings, potion: withPotionRowPercent( settings.potion, slot, percent ) };
 				} );
 			} else if ( verb === "item" ) {
@@ -683,10 +685,14 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 				const group = MACRO_HUNT_GROUPS.find( g => g.byte === slot );
 				if ( group ) {
 					editDraft( settings => {
-						const current = settings.hunt[slot] ?? 0;
-						const at = group.choices.findIndex( choice => choice.value === current );
-						const next = group.choices[(at < 0 ? 0 : at + 1) % group.choices.length]!;
-						return { ...settings, hunt: withHuntByte( settings.hunt, slot, next.value ) };
+						const edit = editHuntChoice(
+							group,
+							settings.hunt,
+							huntPreferenceDraft,
+							!!local?.saved.macroPartyRevive
+						);
+						huntPreferenceDraft = edit.preferences;
+						return { ...settings, hunt: edit.hunt };
 					} );
 				}
 			} else if ( verb === "hunt-check" ) {
@@ -827,8 +833,12 @@ macroPotionAdmits.
 			const prefix = MACRO_ID + "item:";
 			if ( window !== "options" || tab !== MACRO_POTION || !id.startsWith( prefix ) ) return false;
 			const slot = Number( id.slice( prefix.length ) );
-			if ( !isPotionRow( slot ) || !macroPotionAdmits( slot, item.typeFlags, item.codename ?? "" ) ) {
+			if ( !this.isPotionItemSlot( id ) || !macroPotionAdmits( slot, item.typeFlags, item.codename ?? "" ) ) {
 				return false;
+			}
+			if ( vigor && slot === MACRO_ROW_VIGOR ) {
+				vigor = { ...vigor, item: item.refObjId };
+				return true;
 			}
 			editDraft( settings => ({
 				...settings,
@@ -866,7 +876,8 @@ True for a potion row's item control (bind or clear).
 		isPotionItemSlot( id: string ): boolean {
 			const prefix = MACRO_ID + "item:";
 			if ( window !== "options" || tab !== MACRO_POTION || !id.startsWith( prefix ) ) return false;
-			return isPotionRow( Number( id.slice( prefix.length ) ) );
+			const slot = Number( id.slice( prefix.length ) );
+			return isPotionRow( slot ) || (!!vigor && slot === MACRO_ROW_VIGOR);
 		},
 		/*
 ================
@@ -888,7 +899,7 @@ The draft's RefItem ID on a potion row's item control, or 0.
 		potionItemRef( id: string ): number {
 			if ( !this.isPotionItemSlot( id ) || !draft ) return 0;
 			const slot = Number( id.slice( (MACRO_ID + "item:").length ) );
-			return potionSlot( draft.potion, slot ).item;
+			return slot === MACRO_ROW_VIGOR ? vigor?.item ?? 0 : potionSlot( draft.potion, slot ).item;
 		},
 		/*
 ================
@@ -916,7 +927,11 @@ True when the row was cleared.
 		clearItem( id: string ): boolean {
 			if ( !this.isPotionItemSlot( id ) || !draft ) return false;
 			const slot = Number( id.slice( (MACRO_ID + "item:").length ) );
-			if ( !potionSlot( draft.potion, slot ).item ) return false;
+			if ( !this.potionItemRef( id ) ) return false;
+			if ( vigor && slot === MACRO_ROW_VIGOR ) {
+				vigor = { ...vigor, item: 0 };
+				return true;
+			}
 			editDraft( settings => ({ ...settings, potion: withPotionRowItem( settings.potion, slot, 0 ) }) );
 			return true;
 		},
@@ -948,6 +963,7 @@ when the stack is gone from the bag so typeFlags cannot be recovered).
 			}
 			const from = Number( fromId.slice( (MACRO_ID + "item:").length ) );
 			const to = Number( toId.slice( (MACRO_ID + "item:").length ) );
+			if ( from === MACRO_ROW_VIGOR || to === MACRO_ROW_VIGOR ) return false;
 			const ref = potionSlot( draft.potion, from ).item;
 			if ( !ref ) return false;
 			editDraft( settings => ({

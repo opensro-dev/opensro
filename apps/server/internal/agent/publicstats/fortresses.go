@@ -47,13 +47,14 @@ const (
 FortressEntry
 
 One fortress as the GameWorld wiring reads it: the town of its codename in
-lower case ("jangan"), the occupying guild's name ("" for none) and its
-signed tax rate in percent.
+lower case ("jangan"), the occupying guild's name ("" for none) and id (for
+the owners' titles, never served), and its signed tax rate in percent.
 ================
 */
 type FortressEntry struct {
 	Town    string
 	Owner   string
+	OwnerID int64
 	TaxRate int
 }
 

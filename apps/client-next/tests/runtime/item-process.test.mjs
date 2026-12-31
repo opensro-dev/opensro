@@ -546,6 +546,37 @@ test("Gori's exchange request carries the operator's gid, and a voucher update w
 	assert.equal( owner.takeExchangeNotice(), null, "the line is raised once" );
 });
 
+test("a roll that changes the card's binding shows the voucher's at once", () => {
+	const owner = createInventory( () => {}, () => {} );
+	owner.bootstrap( {
+		refItemSnapshot: [
+			{ refObjId: 2, typeFlags: 0xf6c },
+			{ refObjId: 3, typeFlags: 0x176c },
+			{ refObjId: 4140, typeFlags: 0x2c, name: "Seal of Sun" }
+		],
+		equipItems: [ { slot: 14, refObjId: 2, body: [ 2, 0, 0, 0x80, 1, 0 ] } ]
+	} );
+	const voucher = () => owner.state().inventory.find( i => i.slot === 14 );
+	assert.equal( voucher().binding, "character" );
+	const rolled = Buffer.alloc( 21 );
+	rolled.writeUInt32LE( 3, 0 );
+	rolled[4] = 2;
+	rolled.writeBigUInt64LE( 4140n, 5 );
+	rolled.writeBigUInt64LE( 1n, 13 );
+	owner.receive( 0x3645, Buffer.concat( [ Buffer.of( 14, 0x21 ), rolled ] ) );
+	assert.equal( voucher().binding, "character", "the delta has no field for the binding" );
+	const body = Buffer.alloc( 7 );
+	body.writeUInt32LE( 0xc0000003, 0 );
+	body.writeUInt16LE( 1, 4 );
+	body[6] = 2;
+	owner.receive( 0xb06d, Buffer.concat( [ Buffer.of( 1, 14, 14, 0 ), body, rolled.subarray( 5 ) ] ) );
+	assert.equal( voucher().binding, "account" );
+	assert.equal( voucher().refObjId, 3 );
+	assert.equal( voucher().quantity, 1 );
+	assert.deepEqual( voucher().magic, [ "4140", "1" ] );
+	assert.equal( owner.takeExchangeNotice(), null, "nothing was exchanged" );
+});
+
 test("Magic Pang prize rows rebuild when references or bootstrap update tooltips, names, or icons", () => {
 	const owner = createInventory( () => {}, () => {} );
 	const firstPrizeRef = owner.state().gacha.prizes[0].refObjId;

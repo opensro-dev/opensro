@@ -21,6 +21,9 @@ import type { UiScene, UiQuad, UiRect, UiTextRun } from "@/engine/contracts/ui";
 import { frozenUiQuad, sameUiQuad } from "./ui-equality";
 import { uiRecordCount, validTextRun, UI_RECORD_LIMIT } from "@/engine/foundation/rendering/text-run";
 
+// The local player, seven party members and a trade partner outside the party.
+export const PORTRAIT_CAPACITY = 9;
+
 // The second doll target: a scene draws the player and the pet window's wolf.
 export const DOLL2_TEXTURE = "__doll2";
 /*
@@ -256,7 +259,7 @@ function prepareCopiedUi( copied: UiScene ) {
 		}
 		if ( portraitGid === undefined && quad.portraitGid !== undefined ) portraitGid = quad.portraitGid;
 	}
-	if ( portraits.length > 8 ) throw Error( "Portrait capacity exceeded" );
+	if ( portraits.length > PORTRAIT_CAPACITY ) throw Error( "Portrait capacity exceeded" );
 	const projected = {
 		...copied,
 		quads: copied.quads.map( q =>

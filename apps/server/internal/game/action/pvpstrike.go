@@ -92,11 +92,12 @@ One planned player victim and, after its door, what the door did.
 ================
 */
 type playerHit struct {
-	target   combatTarget
-	defender combat.Stats
-	strike   playerStrike
-	kill     playerKill
-	struck   playerStruck
+	activeCast bool // Excludes automatic returns, hawks and pet hits from participation.
+	target     combatTarget
+	defender   combat.Stats
+	strike     playerStrike
+	kill       playerKill
+	struck     playerStruck
 }
 
 /*
@@ -160,7 +161,7 @@ func (rt *Runtime) planPlayerHit(in playerHitInput) (playerHit, bool) {
 		return playerHit{}, false
 	}
 	_, _, hp, _ := keeperVitalsFrom(victim, defender, nil)
-	h := playerHit{target: in.target, defender: defender, kill: rt.classifyPlayerKill(in.division, in.caster, victim)}
+	h := playerHit{activeCast: in.fixed == nil, target: in.target, defender: defender, kill: rt.classifyPlayerKill(in.division, in.caster, victim)}
 	h.strike = playerStrike{division: in.division, victim: in.target.player, killer: deathKiller{player: in.caster},
 		skill: in.skill, impacts: in.impacts, now: in.now}
 	percent := in.percent
@@ -234,9 +235,6 @@ func (rt *Runtime) commitPlayerHitInDoor(division string, caster *enterworld.Cha
 	}
 	rt.noteMatchHit(division, caster, victim, now)
 	if h.struck.fatal {
-		if victim.RuntimeOnly && victim.ActiveCOS != nil && victim.ActiveCOS.Container != nil {
-			out.public = append(out.public, rt.scatterTransportCargo(division, victim, victim.ActiveCOS, now, cargoLoss{cause: "caravan-defeat", winnerName: caster.Name})...)
-		}
 		actor, public, after := rt.payPlayerKillInDoor(division, caster, victim, h.kill, now)
 		out.actor = append(out.actor, actor...)
 		out.public = append(out.public, public...)
@@ -261,11 +259,16 @@ func (rt *Runtime) publishPlayerHit(division string, h playerHit, now int64) (pu
 	if len(h.struck.impacts) == 0 {
 		return nil, RecipientFrames{}
 	}
-	if h.target.player.RuntimeOnly && rt.ServerActorHit != nil && h.strike.killer.player != nil {
-		damage := uint32(0)
-		for _, hit := range struckDamageResults(h.struck) {
-			damage += hit.Applied
+	// All direct, area and pulse victims reach this point once, after commit.
+	if rt.pvpDuel != nil && h.strike.killer.player != nil {
+		kind := duelPassive
+		if h.activeCast {
+			kind = duelAttack
 		}
+		rt.noteDuelEffort(h.strike.killer.player, h.target.player, honorAppliedDamage(h.struck), kind)
+	}
+	if h.target.player.RuntimeOnly && rt.ServerActorHit != nil && h.strike.killer.player != nil {
+		damage := honorAppliedDamage(h.struck)
 		if damage > 0 {
 			rt.ServerActorHit(division, h.target.player.Name, h.strike.killer.player.Name, int(damage), h.struck.fatal, now)
 		}
@@ -333,8 +336,12 @@ func (rt *Runtime) acceptPlayerTargetStage(st offensiveStage) (OpResult, skillCa
 		mask &^= admitCooldown
 	}
 	struck := &admitTarget{at: target.at, player: target.snapshot, motion: rt.playerTargetMotion(division, target.snapshot, rt.chainStageJudgedAt(division, snapshot.Name, st.rootID, now))}
+	// A new cast at a downed player waits for it to stand (downedTargetRefused).
+	if st.release == nil && st.rootID == 0 && downedTargetRefused(skill, struck.motion) {
+		return OpResult{}, skillCastDeferred
+	}
 	if code := rt.skillAdmission(division, snapshot, skill, now, struck, st.release, mask); code != 0 {
-		return offensiveRefusal(code), skillCastRefused
+		return offensiveRefusal(code), rt.comboDecision(struck, st.rootID, st.release)
 	}
 	if code := rt.hostilePlayerRefusal(division, snapshot, target.snapshot, skill, now); code != 0 {
 		return offensiveRefusal(code), skillCastRefused
@@ -453,6 +460,7 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 		// the job honor escort escrow, and a hunter's landed damage on a
 		// marked thief accrues against its caravan's arrival.
 		rt.noteHonorCaravanAttack(character, target.player, now)
+		rt.contestCaravan(character, target.player, honorAppliedDamage(hit.struck))
 		rt.noteHonorEscortDamage(character, target.player, honorAppliedDamage(hit.struck), now)
 		if st.release == nil {
 			rt.startSkillCast(division, character, skill, now)
@@ -565,8 +573,9 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 	// to the attacker afterwards, as the victim's credited hit.
 	returned := rt.returnDamageToPlayer(division, target.player, character, skill.ID, hit.defender, hit.strike.formulas[:len(hit.struck.impacts)], now, st.doors)
 	shared := rt.strikeLinkedShares(division, caster, hit.strike.killer, skill, hit.struck.linkMoves, now, st.doors)
-	// A Scream Mask on the victim rolls its statuses on the attacker (screammask.go).
-	shared = mergeOpResults(shared, rt.screamMaskPlayer(division, target.player, character, now, st.doors))
+	// A Scream Mask or a weakness stone on the victim rolls its statuses on the attacker (screammask.go).
+	stone := struckStatusSkill(hit.defender, hit.struck.impacts)
+	shared = mergeOpResults(shared, rt.screamMaskPlayer(division, target.player, stone, character, now, st.doors))
 	return mergeOpResults(mergeOpResults(out, returned), shared), skillCastAccepted
 }
 

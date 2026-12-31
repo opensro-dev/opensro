@@ -92,7 +92,50 @@ rarity is monster a's spawn grade; b is always an ordinary monster.
 */
 func newTemptationFight(t *testing.T, rarity uint8) temptationFight {
 	t.Helper()
+	return newTemptationFightTuned(t, rarity, nil)
+}
+
+/*
+================
+newTemptationFightTuned
+
+newTemptationFight with b's reference tuned first (nil: none).
+================
+*/
+func newTemptationFightTuned(t *testing.T, rarity uint8, tune func(*monster.MonsterRef)) temptationFight {
+	t.Helper()
+	return newTemptationFightOf(t, rarity, tune)
+}
+
+/*
+================
+newTemptationFightOf
+
+newTemptationFightTuned with extra kinds in the template, for spawns a
+test makes itself (the taunt flower).
+================
+*/
+func newTemptationFightOf(t *testing.T, rarity uint8, tune func(*monster.MonsterRef), extra ...monster.MonsterRef) temptationFight {
+	t.Helper()
+	return newTemptationFightIn(t, 0, rarity, tune, extra...)
+}
+
+/*
+================
+newTemptationFightIn
+
+newTemptationFightOf standing in region; zero keeps the combat fixture's
+own. That one is protected ground, where the monster leg removes every
+monster it steps, so a fight that must last names a field region.
+================
+*/
+func newTemptationFightIn(t *testing.T, region uint16, rarity uint8, tune func(*monster.MonsterRef), extra ...monster.MonsterRef) temptationFight {
+	t.Helper()
 	rt, clock, c, original := newCombatTestRuntime(t, 1000)
+	if region != 0 {
+		original.Spawn.RegionID = region
+		*c.World.Spawn.RegionID = int64(region)
+	}
 	skills := rt.deps.SkillData().(staticSkillSource)
 	attack := skills[temptationAttackSkill]
 	attack.Attack.Min, attack.Attack.Max, attack.Attack.Percent = 1, 1, 100
@@ -102,7 +145,14 @@ func newTemptationFight(t *testing.T, rarity uint8) temptationFight {
 	ref.TidWord, ref.TypeID4 = regularMonsterTID, regularMonsterTID4
 	tempted := ref
 	tempted.RefObjID, tempted.MonsterType = ref.RefObjID+1, rarity
-	state := simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{ref.RefObjID: ref, tempted.RefObjID: tempted}, nil))
+	if tune != nil {
+		tune(&ref)
+	}
+	kinds := map[uint32]monster.MonsterRef{ref.RefObjID: ref, tempted.RefObjID: tempted}
+	for _, kind := range extra {
+		kinds[kind.RefObjID] = kind
+	}
+	state := simulation.NewMonsterState(monster.TemplateFromParts(kinds, nil))
 	state.SetTimeSource(clock.Now)
 	state.SetRandomSource(func() float64 { return 0 })
 	state.SetAbnormalContext(monsterAbnormalContext{rt})

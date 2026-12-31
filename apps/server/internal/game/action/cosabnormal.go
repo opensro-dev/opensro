@@ -151,17 +151,18 @@ Adapt a pet's working block without reading the authority store from callbacks.
 ================
 */
 type cosAbnormalOwner struct {
-	pet         *enterworld.CharacterCOS
-	rt          *Runtime
-	division    string
-	c           *enterworld.Character
-	block       *abnormal.Block
-	now         int64
-	sources     map[uint32]abnormalSourceState
-	changed     bool
-	fatal       bool
-	aliveBefore bool
-	died        bool
+	pet           *enterworld.CharacterCOS
+	rt            *Runtime
+	division      string
+	c             *enterworld.Character
+	block         *abnormal.Block
+	now           int64
+	sources       map[uint32]abnormalSourceState
+	changed       bool
+	fatal         bool
+	gearHPPercent float64
+	aliveBefore   bool
+	died          bool
 	// winnerName is the player who killed the pet ("" for a monster
 	// or companion killer), stamped by applyCOSHitInDoor for a fatal
 	// hit and by Hit for a fatal periodic hit, so the death
@@ -212,8 +213,9 @@ func (rt *Runtime) newCosAbnormalOwnerForPet(division string, c *enterworld.Char
 		return o
 	}
 	o.aliveBefore = pet.CurrentHP > 0
-	if ref, valid := rt.cosReference(pet); valid {
+	if ref, bonus, valid := rt.cosReferenceWithGear(pet, c); valid {
 		o.ref = ref
+		o.gearHPPercent = bonus
 	}
 	if current := rt.cosAbnormal(division, c.Name, pet.GID); current != nil {
 		copied := *current
@@ -264,6 +266,12 @@ func (o *cosAbnormalOwner) commit() {
 				o.public = append(o.public, wire.Frame{Opcode: wire.OpCosRideState,
 					Payload: wire.EncodeCosRideState(enterworld.ObjectIDForCharacter(o.c), false, pet.GID)})
 				o.public = append(o.public, o.rt.refreshMovementEffects(o.division, o.c, o.now)...)
+			}
+			if o.rt.AttackPetExpansion && o.ref != nil && o.ref.TidWord>>11 == attackPetBand && pet.BroodStage == 0 {
+				group := domain.CombatPetDeathCooldownGroup
+				until := max(itemCooldownUntil(o.c, nil, group), o.now+combatPetDeathLockMs)
+				armItemCooldown(o.c, nil, group, until)
+				o.private = append(o.private, combatPetRecoveryFrame(until-o.now))
 			}
 			o.rt.settleCompanionDeath(o)
 		}
@@ -491,7 +499,7 @@ func (o *cosAbnormalOwner) Hit(source uint32, credited bool, damage uint32, reas
 		// dealer's relation too, not only a strike's (cosdeath.go).
 		if dealer := o.sources[source].killer.player; dealer != nil {
 			o.winnerName = dealer.Name
-			o.winnerAccount = dealer.AccountID
+			o.winnerAccount = honorAccount(dealer)
 			_, o.winnerCape = o.rt.playerRelationEquipment(dealer)
 		}
 	}
@@ -561,6 +569,7 @@ func (rt *Runtime) cosAbnormalPublication(gid uint32, o *cosAbnormalOwner) []wir
 		frames = append(frames, wire.ActionSpeedFrame(gid, o.Param(actionSpeedParameter)))
 	}
 	if o.died {
+		first := len(frames)
 		life := beginFatalLifePublication(gid)
 		baseline, dead := life.publishDeathBaseline(), life.publishDead()
 		frames = append(frames, wire.Frame{Opcode: baseline.opcode, Payload: baseline.payload},
@@ -568,7 +577,10 @@ func (rt *Runtime) cosAbnormalPublication(gid uint32, o *cosAbnormalOwner) []wir
 		// The release follows the death: the actor's transient work
 		// retires and the released COS leaves every view.
 		frames = append(frames, rt.retireCosRuntime(o.division, o.c, gid)...)
-		frames = append(frames, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode()})
+		frames = append(frames, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode(),
+			Scope: []domain.ObjectScopeChange{{GID: gid}}})
+		// Owners and escorts can hold the victim without seeing its killer.
+		framesObservedBy(gid, o.c.Name, frames[first:])
 	}
 	if o.changed {
 		block := rt.cosAbnormal(o.division, o.c.Name, gid)
@@ -588,7 +600,10 @@ is verified against the owner's own records before it is trusted: a
 gid the index cannot vouch for falls back to the division walk,
 which then notes what it found. The walk was the whole cost of this
 question (#2138) and stays only as the authority behind the index,
-so a missed maintenance door costs one walk, never a wrong owner.
+so a missed maintenance door costs one walk, never a wrong owner. A
+walk that finds nobody is remembered until the next pet is noted
+(cosOwnerIndex.noteMiss), so a gid that is no pet costs one walk, not
+one per tick.
 ================
 */
 func (rt *Runtime) characterByCosGID(division string, gid uint32) *enterworld.Character {
@@ -603,12 +618,16 @@ func (rt *Runtime) characterByCosGID(division string, gid uint32) *enterworld.Ch
 		// forget the stale entry and let the walk answer.
 		rt.cosOwners.forget(division, gid)
 	}
+	if rt.cosOwners.missed(division, gid) {
+		return nil
+	}
 	for _, character := range rt.deps.CharactersForDivision(division) {
 		if character != nil && character.CompanionByGID(gid) != nil {
 			rt.cosOwners.note(division, gid, character)
 			return character
 		}
 	}
+	rt.cosOwners.noteMiss(division, gid)
 	return nil
 }
 
@@ -747,7 +766,7 @@ func (rt *Runtime) monsterHitSummonedCOS(divisionID string, instance monster.Ins
 		return result
 	}
 	result.TargetAlive = true
-	ref, validRef := rt.cosReference(snapshot.CompanionByGID(pet.GID))
+	ref, validRef := rt.cosReference(snapshot.CompanionByGID(pet.GID), snapshot)
 	// The native hostility body-status check refuses a grab pet first: its
 	// target's slot 0x43C is the pick-pet test.
 	if !validRef || ref.TidWord>>11 == domain.PickupPetBand {
@@ -766,7 +785,7 @@ func (rt *Runtime) monsterHitSummonedCOS(divisionID string, instance monster.Ins
 	monsterPose := mover.LivePoseAt(nowMs, nil)
 	petPose := rt.companionLiveSpawn(divisionID, snapshot, snapshot.CompanionByGID(recipient.gid), nowMs)
 	spacing := simulation.CombatSpacing{ActorBodyRadius: simulation.BodyRadius(instance.BodyRadius()),
-		TargetBodyRadius: simulation.BodyRadius(ref.Parameters.BodyRadius), ActionReach: rt.monsterActionReach(instance, skill)}
+		TargetBodyRadius: simulation.BodyRadius(ref.Parameters.BodyRadius), ActionReach: rt.monsterActionReach(instance, skill), Spatial: true}
 	if !spacing.Valid() || !worldgeom.SamePlane(monsterPose.RegionID, petPose.RegionID) {
 		return result
 	}
@@ -807,7 +826,7 @@ func (rt *Runtime) rollMonsterOnCOS(input cosAbnormalRoll) ([]abnormal.Record, e
 	pet := input.target.pet
 	in := abnormal.RollInput{
 		Params:      input.params,
-		TargetLevel: pet.Level,
+		TargetLevel: cosEffectiveLevel(input.target.ref, pet),
 		CasterLevel: input.caster.Ref.Level,
 		SourceGID:   input.caster.Gid,
 		TargetGID:   pet.GID,
@@ -851,11 +870,8 @@ its target. Zero when the player is not riding a live COS.
 ================
 */
 func ridingCOS(c *enterworld.Character) uint32 {
-	if c == nil || c.ActiveCOS == nil {
-		return 0
-	}
-	ride := c.ActiveCOS
-	if !ride.Summoned || !ride.Mounted || ride.CurrentHP == 0 {
+	ride := c.MountedCOS()
+	if ride == nil || !ride.Summoned || ride.CurrentHP == 0 {
 		return 0
 	}
 	return ride.GID

@@ -45,6 +45,10 @@ type Reference struct {
 	Stack        uint16
 	Params       [5]uint32
 	Descriptions [5]string
+	// SocketCount is the most sockets the item can hold, StoneSkills the
+	// skill of each level of a socket stone (socketrules.go).
+	SocketCount int
+	StoneSkills []string
 }
 
 /*
@@ -86,6 +90,9 @@ type Catalog struct {
 	// NoAssimilation removes stone assimilation (noassimilation.go);
 	// false is native.
 	NoAssimilation bool
+	// StoneCheckFirst checks a magic stone before the roll
+	// (stonecheckfirst.go); false is native.
+	StoneCheckFirst bool
 	// Nasrun admits the Devil's Spirit as a reinforce target for
 	// Sabakun's jewel (nasrun.go); false is native.
 	Nasrun bool
@@ -96,6 +103,15 @@ type Catalog struct {
 	// dismantle (later-native v1.696, #3915; box.go); false is the
 	// v1.150 baseline.
 	AlchemyBox bool
+	// Sockets are the socket rules (socketrules.go, #3911); nil is native:
+	// no item takes a socket.
+	Sockets *SocketRules
+	// Crafting are the recipes (craftrules.go, #4575); nil is native: nothing
+	// is learned or crafted.
+	Crafting *CraftRules
+	// Awaken are the gear upgrades (awakenrules.go, #4574); nil is native:
+	// an Awaken Stone does nothing.
+	Awaken *AwakenRules
 }
 
 /*
@@ -112,7 +128,7 @@ func LoadCatalog(dir string, source enterworld.ItemRefSource) (*Catalog, error) 
 	}
 	for _, path := range files {
 		for _, a := range enterworld.ReadTextdataFile(path) {
-			if len(a) < 128 || a[0] != "1" {
+			if len(a) < 128 || a[0] != "1" || !enterworld.ItemRowServed(a[2]) {
 				continue
 			}
 			ref, ok := source.ItemRefByCodename(a[2])
@@ -157,6 +173,7 @@ func LoadCatalog(dir string, source enterworld.ItemRefSource) (*Catalog, error) 
 				r.Params[i] = uint32(n)
 				r.Descriptions[i] = a[119+2*i]
 			}
+			readSocketColumns(&r, a)
 			c.Items[r.Name] = r
 		}
 	}
@@ -334,6 +351,18 @@ func (r Reference) Degree() int {
 		return (r.Class-1)/3 + 1
 	}
 	return r.Class
+}
+
+/*
+================
+EquipmentCategory
+
+The alchemy family of an item's type flags: weapon, shield, armor or
+accessory; empty for anything else (the Devil's Spirit included).
+================
+*/
+func EquipmentCategory(flags uint16) string {
+	return category(flags)
 }
 
 /*

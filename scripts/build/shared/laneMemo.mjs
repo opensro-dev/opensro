@@ -61,6 +61,7 @@ used to rerun every lane (publicationInterrupted, #4337).
 
 ===========================================================================
 */
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -71,7 +72,7 @@ import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { exportsHashAndDigests, SETTINGS_TABLE } from "./codeStamp.mjs";
 import { movedPairNames } from "../graph/wasteReport.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
-import { claimKeptPublicPaths, recordClaims } from "./publicationLedger.mjs";
+import { claimKeptPublicPaths, recordClaims, uncommittedOutput } from "./publicationLedger.mjs";
 import { refuseKeyPart } from "./keyRefusal.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { hashRoots } from "./resourceBuildFingerprint.mjs";
@@ -94,7 +95,9 @@ const LANE_CODE = "lane";
 // key by answer (the settings part), never code. Hashed whole, any new
 // row reran every lane that reaches buildSettings.mjs (r-487e6d99c: six
 // lanes, about 12 minutes, for one unread row).
-const CODE_STOPS = [ SETTINGS_TABLE ];
+// The document loader is keyed by its answers too. Keep the public
+// reader in the reach: interpreting a switch or hearing a read is code.
+const CODE_STOPS = [ SETTINGS_TABLE, fileURLToPath( new URL( "../../lib/settingsResolution.mjs", import.meta.url ) ) ];
 // The part only a record from before the reach keys holds: the whole
 // text of resourceBuild.mjs. Such a record is a plain miss (replay).
 const LEGACY_ENTRY = "entry";
@@ -483,6 +486,8 @@ async function replay( memo, name, { parts }, interrupted ) {
 	const moved = now.find( ( row, index ) => row.join( "|" ) !== record.outputs[index].join( "|" ) );
 	if ( moved ) return runs( memo, name, `output ${moved[0]} changed` );
 	if ( interrupted ) return runs( memo, name, "its last run did not finish" );
+	const unpublished = await uncommittedOutput( record.outputDigests );
+	if ( unpublished ) return runs( memo, name, `output ${unpublished} was never committed` );
 	await learnKeys( memo, name, { record, recorded, parts } );
 	hearRecordedSettings( name, recorded );
 	claimKeptPublicPaths( claims );

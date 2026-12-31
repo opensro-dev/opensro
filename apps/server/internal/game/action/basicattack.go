@@ -32,14 +32,6 @@ import (
 // basics use their item range; EU caster basics override it with skill range.
 const defaultUnarmedActionRange = 6
 
-// Reference server: target-range navigation has a 100 ms floor.
-// Waiting 500 ms (or for a reach-relative drift threshold) lets short legs
-// expire and repeatedly strands the actor outside live attack range.
-// The simulation owns scheduling; this owner only gates goal publication.
-const attackPursuitResteerMinMs = 100
-
-const attackPursuitPositionEpsilon = 0.01
-
 /*
 ==================
 skillActionReach
@@ -108,60 +100,6 @@ func (rt *Runtime) playerActionReach(division string, c *enterworld.Character, s
 		return 0
 	}
 	return skillActionReach(skill, loadout, caster)
-}
-
-/*
-==================
-basicAttackIntent
-
-basicAttackIntent is the authoritative continuation of one native engage
-command. The wire command chooses the target once; subsequent ticks keep
-approaching and striking until a superseding command or invalid state
-clears the intent. SupportCast walks into reach for one support cast.
-FollowTarget instead retains player pursuit without opening combat. All
-three share one slot so a superseding command cannot leave a second owner.
-==================
-*/
-type basicAttackIntent struct {
-	Deferred       *deferredObjectAction // immutable command admitted behind a committed cast
-	FollowTarget   bool                  // persistent player pursuit, with no combat action
-	FollowSession  uint64                // prevents a reconnected target inheriting old pursuit
-	SupportCast    bool                  // a player-targeted heal, cure or resurrection waiting for reach
-	CaptureCast    bool                  // a Monster Mask waiting to reach its corpse
-	SingleCast     bool                  // executes the explicit sequence before any authored basic continuation
-	ItemSkill      bool                  // the single cast is an item's own skill, never learned (itemSkillCast)
-	ResumeBasic    bool                  // transition resolves the current weapon after the explicit action closes
-	ResumeNotified bool                  // the skill-to-basic count transition has reached the actor
-	ComboRootID    uint32                // nonzero only after a root stage commits; never supplied by the client
-	ChainPercent   float32               // action percent captured when the chain root committed; zero until then
-	DivisionID     string
-	CharacterName  string
-	TargetGid      uint32
-	SkillID        uint32
-	ActionReach    simulation.ActionReach
-	CooldownMs     int64
-	NextActionMs   int64
-	// WaitUntilMs is the first tick at which the full evaluation may
-	// act again, stamped by the evaluation itself when it settles
-	// into the swing wait (#3101). The tick skips the intent while
-	// nowMs < WaitUntilMs instead of re-resolving its whole combat
-	// context to arrive at the same wait. Zero - every fresh,
-	// promoted or replaced intent - always evaluates.
-	WaitUntilMs int64
-
-	// ApproachTargetSample is the live target pose from which the most recent
-	// player movement goal was authored. It belongs to this attack intent; the
-	// monster's private movement-plan destination must never cross this
-	// boundary. HasApproach records that a goal was issued even after the
-	// player reaches it, so a slowly moving target cannot restart one tiny leg
-	// per simulation tick.
-	ApproachTargetSample     simulation.Spawn
-	ApproachIssuedAtMs       int64
-	HasApproach              bool
-	ApproachMovementRevision uint64
-	// StructureContact: the approach ended blocked against the targeted
-	// structure, its footing the contact (approachesStructure); a new leg clears it.
-	StructureContact bool
 }
 
 // basicAttackSpreadBudget is the per-tick ceiling on advancing attack
@@ -376,7 +314,19 @@ func (rt *Runtime) resolveBasicAttack(character *enterworld.Character) (enterwor
 		}
 		return skill, loadout, ""
 	}
-	for _, skillID := range character.Skills {
+	skills := character.Skills
+	if loadout.HasWeapon && loadout.WeaponKind == fortressWeaponKind {
+		catalog, ok := source.(enterworld.SkillCodenameSource)
+		if !ok {
+			return zeroSkill, zeroLoadout, "siege-attack-unavailable"
+		}
+		row, ok := catalog.SkillByCodename(fortressStrike(character))
+		if !ok || row.ID == 0 {
+			return zeroSkill, zeroLoadout, "siege-attack-unavailable"
+		}
+		skills = []uint32{row.ID}
+	}
+	for _, skillID := range skills {
 		skill, ok := source.SkillByID(skillID)
 		actionLifecycleMs, actionLifecyclePinned := skill.ActionLifecycleMs()
 		if !ok || !skill.CombatPinned || !skill.Attack.Present ||
@@ -468,7 +418,9 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	intent.WaitUntilMs = 0
 	if intent.Deferred != nil {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
-		return rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload, nowMs, doors, false)
+		result := rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload, nowMs, doors, false)
+		rt.rememberBasic(intent.DivisionID, intent.CharacterName, intent.PriorBasic)
+		return result
 	}
 	if intent.FollowTarget {
 		return rt.advanceFollowIntent(character, intent, nowMs, doors)
@@ -573,7 +525,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	inReach, blocked := rt.structureAttackReach(intent, target.monster, spacing, live, targetSpawn)
 	if blocked {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
-		return OpResult{}
+		return offensiveRefusal(0x3010)
 	}
 	if !inReach && intent.ComboRootID == 0 {
 		// Equipment is an authority input for every continuation tick. Keep the
@@ -636,6 +588,9 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	case skillCastDeferred:
 		// Range and the previous action bracket are transient states. Preserve
 		// the target intent; the next simulation tick re-evaluates the live poses.
+		return prependOpResult(combatTransition, result)
+	case skillCastChainDown:
+		rt.closeInterruptedCombo(intent, nowMs)
 		return prependOpResult(combatTransition, result)
 	case skillCastRefused:
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
@@ -764,237 +719,18 @@ func scaledActionLifecycleMs(lifecycle uint64, percent float32) uint64 {
 
 /*
 ==================
-pursuitSteerDue
-
-Whether a pursuing intent may publish a new approach goal. Never replace a
-young goal. Once the packet floor expires, an in-flight leg is replaced
-only for changed target geometry. A leg that has already settled may be
-replaced from the current sample even for smaller drift: live range already
-proved the actor is out of reach, so suppressing it forever would strand
-the engage.
-==================
-*/
-func (rt *Runtime) pursuitSteerDue(intent basicAttackIntent, worldKey string, snapshot *enterworld.Character, target simulation.Spawn, nowMs int64) bool {
-	if !intent.HasApproach {
-		return true
-	}
-	world := rt.liveWorld(worldKey, snapshot, nowMs)
-	approachInFlight := world.MovingAt(nowMs)
-	targetMoved := simulation.WorldDistance2D(intent.ApproachTargetSample, target) > 0.01
-	young := nowMs-intent.ApproachIssuedAtMs < attackPursuitResteerMinMs
-	return !young && (!approachInFlight || targetMoved)
-}
-
-/*
-==================
-approachIntentTarget
-
-Publishes one approach leg toward the intent's target, a monster or a
-player, and records the sample it was authored from. The leg is aimed
-where the pursuer meets a moving target (simulation.LeadTarget,
-port-only), so it outlasts the re-steer tick instead of stopping short.
-==================
-*/
-func (rt *Runtime) approachIntentTarget(character, snapshot *enterworld.Character, intent basicAttackIntent, spacing simulation.CombatSpacing, from, target simulation.Spawn, nowMs int64, doors characterDoors) OpResult {
-	aim := rt.pursuitAim(snapshot, intent, spacing, from, target, nowMs)
-	goal, disposition := spacing.ApproachGoal(from, aim)
-	if disposition == simulation.CombatApproachInvalid {
-		rt.ClearCombatIntent(intent.DivisionID, intent.CharacterName)
-		return OpResult{}
-	}
-	if disposition == simulation.CombatApproachHold {
-		// Range admission and goal derivation consume the same live sample, so
-		// this is only a quantisation/coordinate-boundary no-op. Keep the
-		// identity latch; the next authoritative tick will sample again.
-		return OpResult{}
-	}
-	return rt.commitIntentMovement(character, snapshot, intentMovement{
-		intent: intent, from: from, target: target, goal: goal, nowMs: nowMs,
-	}, doors)
-}
-
-/*
-==================
-pursuitAim
-
-Where an approach leg aims: the target led along its velocity since the
-last leg, at the speed the pursuer will run the leg (a follow always
-runs, commitIntentMovement).
-==================
-*/
-func (rt *Runtime) pursuitAim(snapshot *enterworld.Character, intent basicAttackIntent, spacing simulation.CombatSpacing, from, target simulation.Spawn, nowMs int64) simulation.Spawn {
-	world := rt.liveWorld(simulation.WorldKey(intent.DivisionID, snapshot.Name), snapshot, nowMs)
-	walk, run := world.MovementSpeeds()
-	speed := run
-	if world.MovementMode == simulation.WalkMode && !intent.FollowTarget {
-		speed = walk
-	}
-	previous := simulation.LeadSample{
-		At: intent.ApproachTargetSample, AtMs: intent.ApproachIssuedAtMs, Exists: intent.HasApproach,
-	}
-	return simulation.LeadTarget(from, target, previous, nowMs, float64(speed), spacing.StandOffRadius())
-}
-
-/*
-================
-intentMovement
-
-Combat and follow derive different goals but share navigation admission,
-authoritative movement commits and actor/peer publication.
-================
-*/
-type intentMovement struct {
-	intent             basicAttackIntent
-	from, target, goal simulation.Spawn
-	nowMs              int64
-}
-
-/*
-================
-commitIntentMovement
-================
-*/
-func (rt *Runtime) commitIntentMovement(character, snapshot *enterworld.Character, move intentMovement, doors characterDoors) OpResult {
-	// The reference server's pursuit tick dispatches
-	// its pursuit walk through the character's move command handler, which
-	// drops the move when vt+0x5A0 (the motion-change lock, which asks
-	// the attack lock) is true.
-	if rt.PlayerAttackLocked(move.intent.DivisionID, character.Name) {
-		return OpResult{}
-	}
-	if mountedOnCOS(snapshot) {
-		return rt.commitRiddenIntentMovement(character, snapshot, move)
-	}
-	intent, from, target, goal, nowMs := move.intent, move.from, move.target, move.goal, move.nowMs
-	worldKey := simulation.WorldKey(intent.DivisionID, character.Name)
-	_, fromOwner := rt.liveNav(worldKey, snapshot, nowMs)
-	goal, walk, refusal := rt.admitGroundWalk(snapshot.Name, from, fromOwner, goal)
-	if refusal != nil || simulation.WorldDistance2D(from, goal) < attackPursuitPositionEpsilon {
-		// Collision/path ownership can be transient (the target may move
-		// back into reach or open a route). It is not a terminal command
-		// refusal, so preserve the engage state and re-evaluate next tick.
-		return OpResult{}
-	}
-	var ack []byte
-	var runChanged bool
-	var movementRevision uint64
-	var movementState simulation.WorldState
-	rt.bindResidentRegion(worldKey, nowMs)
-	if !doors.update(character, "basic-attack-approach", func() bool {
-		if character.DeletePending {
-			return false
-		}
-		state := rt.Worlds.Update(simulation.WorldKey(intent.DivisionID, character.Name),
-			func() simulation.WorldState { return simulation.SeedWorldState(character) },
-			func(world *simulation.WorldState) {
-				request := simulation.MovementRequest{Mode: simulation.MovementAckDestinationMode,
-					RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}
-				mode := world.MovementMode
-				if intent.FollowTarget && mode != simulation.RunMode {
-					mode = simulation.RunMode
-					runChanged = true
-				}
-				result := simulation.ApplyMove(world, enterworld.ObjectIDForCharacter(character), request, mode, nowMs)
-				if result.LiveBefore == from {
-					world.CommitWalk(walk.Spans, walk.Rest)
-				}
-				ack = result.AckPayload
-			})
-		writeBackWorld(character, state)
-		movementRevision = state.GroundRevision()
-		movementState = state
-		return true
-	}) || len(ack) == 0 {
-		rt.ClearCombatIntent(intent.DivisionID, intent.CharacterName)
-		return OpResult{}
-	}
-	intent.ApproachTargetSample = target
-	intent.ApproachIssuedAtMs = nowMs
-	intent.HasApproach = true
-	intent.StructureContact = false
-	intent.ApproachMovementRevision = movementRevision
-	rt.setCombatIntent(intent)
-	frames := []wire.Frame{{Opcode: simulation.OpMovementAck, Payload: ack,
-		Current: func() bool { return rt.Worlds.GroundPathCurrent(worldKey, movementState) }}}
-	if runChanged {
-		// The reference server switches a pursuing walker to run after issuing its goal.
-		frames = append(frames, wire.Frame{Opcode: wire.OpObjectStateRefresh, Payload: wire.ObjectStateRefresh{
-			Gid: enterworld.ObjectIDForCharacter(character), StateType: wire.StateChannelMove, Value: simulation.RunMode,
-		}.Encode()})
-	}
-	return OpResult{Frames: frames, Broadcast: frames}
-}
-
-/*
-==================
-enterBasicAttackRange
-
-enterBasicAttackRange is the movement-to-combat ownership transfer. It
-samples no clock and consumes the same live target pose used by range
-admission. In one character-authority update it settles any pursuit leg,
-derives the region-aware target bearing, commits that yaw, then publishes
-B2F5 before B245. B2F5 owns path halt and peer correction, but the v1.150
-client deliberately skips its yaw write for the locally controlled actor.
-The stationary B245 that follows omits bit 3 because that bit starts actor
-movement. The new client consumes the authoritative heading from B2F5;
-original-client local facing requires a separate native-equivalence review.
-==================
-*/
-func (rt *Runtime) enterBasicAttackRange(
-	character, snapshot *enterworld.Character,
-	worldKey string,
-	target simulation.Spawn,
-	nowMs int64,
-	doors characterDoors,
-) (OpResult, bool) {
-	world := rt.liveWorld(worldKey, snapshot, nowMs)
-	live := world.LiveSpawnAt(nowMs)
-	heading, hasHeading := simulation.HeadingFromMovement(live, target)
-	needsCorrection := world.MoveSegment.Valid() || (hasHeading && live.Angle != heading)
-	if !needsCorrection {
-		return OpResult{}, true
-	}
-	var committed simulation.Spawn
-	accepted := doors.update(character, "basic-attack-enter-range", func() bool {
-		if character.DeletePending {
-			return false
-		}
-		state := rt.Worlds.Update(worldKey,
-			func() simulation.WorldState { return simulation.SeedWorldState(character) },
-			func(current *simulation.WorldState) {
-				current.SettleLive(nowMs)
-				if nextHeading, ok := simulation.HeadingFromMovement(current.Spawn, target); ok {
-					current.Spawn.Angle = nextHeading
-				}
-				committed = current.Spawn
-			})
-		writeBackWorld(character, state)
-		return true
-	})
-	if !accepted {
-		return OpResult{}, false
-	}
-	rt.bindResidentRegion(worldKey, nowMs)
-	correction := sourceCorrectionFrame(snapshot, committed)
-	return OpResult{Frames: []wire.Frame{correction}, Broadcast: []wire.Frame{correction}}, true
-}
-
-/*
-==================
 prependOpResult
 
 prependOpResult composes two already-ordered authority transitions without
-allowing actor and peer routes to drift. Pending is owned by the tail
-operation; basic combat transitions never manufacture pending work.
+allowing actor and peer routes to drift. The final operation owns pending
+work and the diagnostic that explains a silent refusal.
 ==================
 */
 func prependOpResult(prefix, tail OpResult) OpResult {
-	return OpResult{
-		Frames:       append(append([]wire.Frame{}, prefix.Frames...), tail.Frames...),
-		Broadcast:    append(append([]wire.Frame{}, prefix.Broadcast...), tail.Broadcast...),
-		ActorPrivate: append(append([]wire.Frame{}, prefix.ActorPrivate...), tail.ActorPrivate...),
-		Recipients:   append(append([]RecipientFrames{}, prefix.Recipients...), tail.Recipients...),
-		Around:       append(append([]ObservedFrames{}, prefix.Around...), tail.Around...),
-		Pending:      tail.Pending,
-	}
+	tail.Frames = append(append([]wire.Frame{}, prefix.Frames...), tail.Frames...)
+	tail.Broadcast = append(append([]wire.Frame{}, prefix.Broadcast...), tail.Broadcast...)
+	tail.ActorPrivate = append(append([]wire.Frame{}, prefix.ActorPrivate...), tail.ActorPrivate...)
+	tail.Recipients = append(append([]RecipientFrames{}, prefix.Recipients...), tail.Recipients...)
+	tail.Around = append(append([]ObservedFrames{}, prefix.Around...), tail.Around...)
+	return tail
 }

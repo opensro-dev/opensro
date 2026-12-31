@@ -12,7 +12,12 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
+import { OFF } from "../helpers/experimental-off.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+const UI_TEXT = "/assets/text/textuisystem.en.json";
+const SEARCH_KEY = "UIIT_CTL_WARENETWORK_SCAN";
+const SEARCH_LABEL = "Find";
 const { createMarketHud } = await import( "../../src/engine/runtime/ui/hud/market-hud.ts" );
 
 /** @typedef {import("../../src/engine/contracts/gameplay.ts").InventoryItem} InventoryItem */
@@ -125,8 +130,10 @@ The production UI talking to a storage keeper (capability 4), on a shard
 that runs the market or not (the world-entry consignment rule).
 ================
 */
-function storageKeeper( enabled ) {
-	const commands = [], f = uiFixture( command => commands.push( command ) );
+function storageKeeper( enabled, published = {} ) {
+	const commands = [];
+	const keep = undefined;
+	const f = uiFixture( command => commands.push( command ), keep, keep, keep, keep, keep, keep, keep, published );
 	let now = 1000, seen = null;
 	const step = () => {
 		for ( let i = 0; i < 20; i++ ) seen = f.ui.step( f.state, now += 50 ) ?? seen;
@@ -284,6 +291,32 @@ test("the wallet labels each balance on its own, and a buy names the balance it 
 		f.ui.event( { kind: "activate", id: "market-row-buy:8" } );
 		step();
 		assert.ok( f.hasText( "Paid from Earned Silk first, then Silk." ) );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a marked seal warns the buyer before either payment path", () => {
+	const { f, step } = storageKeeper( true );
+	try {
+		const state = market();
+		f.state.gameplay = {
+			...f.state.gameplay,
+			market: {
+				...state,
+				browse: { ...defined( state.browse, "browse" ), rows: [ row( 7, { rewardSale: true } ) ] }
+			}
+		};
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		step();
+		for ( const action of [ "buy", "offer" ] ) {
+			f.ui.event( { kind: "activate", id: "market-row-" + action + ":7" } );
+			step();
+			assert.ok( f.hasText( "Account-bound. No resale." ), action );
+			f.ui.event( { kind: "activate", id: "market-dialog-cancel" } );
+			step();
+		}
 	} finally {
 		f.dispose();
 	}
@@ -479,8 +512,15 @@ test("the chips, the dropdowns and a pick from the bag", () => {
 	assert.equal( armored.armor, "protector" );
 	assert.equal( armored.rarity, "moon", "the tier stays beside the type" );
 	assert.equal( search( hud, "market-choose:armor:", context ).armor, undefined, "All types" );
+	// Weapons has its own types. A type never follows to another category,
+	// where it would hide every row.
+	search( hud, "market-choose:armor:heavy", context );
+	assert.equal( search( hud, "market-category:weapon", context ).armor, undefined, "no armour type on weapons" );
+	assert.equal( search( hud, "market-choose:weapon:glaive", context ).weapon, "glaive" );
+	assert.equal( search( hud, "market-category:", context ).weapon, undefined, "no weapon type on All" );
 	for (
 		const bad of [
+			"market-choose:weapon:whip",
 			"market-choose:armor:plate",
 			"market-choose:rarity:unique",
 			"market-choose:race:kr",
@@ -550,6 +590,8 @@ test("every page of the window draws with unique controls", () => {
 				"market-menu:degree",
 				"market-menu:race",
 				"market-menu:armor",
+				"market-category:weapon",
+				"market-menu:weapon",
 				"market-tab:mine"
 			]
 		) {
@@ -578,6 +620,10 @@ test("every page of the window draws with unique controls", () => {
 						`search line controls ${i - 1} and ${i} overlap`
 					);
 				}
+			}
+			if ( id === "market-menu:weapon" ) {
+				assert.ok( controls.has( "market-choose:weapon:siege" ), "the weapon type list drew" );
+				assert.equal( controls.has( "market-menu:armor" ), false, "in the armour list's place" );
 			}
 			if ( id === "market-sell-pick" ) assert.ok( f.hasText( "Pick the item to sell" ), "the bag page drew" );
 			if ( id === "market-menu:race" ) assert.ok( controls.has( "market-choose:race:eu" ), "the race list drew" );
@@ -735,6 +781,38 @@ test("at the listing cap nothing more is listed, and one gone frees a place", ()
 	hud.edit( "market-price", "50" );
 	assert.deepEqual( requests( hud, "market-list", at( 20 ) ), [], "20 / 20 listed" );
 	assert.equal( requests( hud, "market-list", at( 19 ) )[0]?.op, "list", "a returned one does not count" );
+	// The cap is the account's: another character's listings count too
+	// (BR-261214-1429-0202: 18 / 20 shown, the server refused at 20).
+	const others = {
+		...at( 18 ),
+		market: { ...at( 18 ).market, mine: { ...at( 18 ).market.mine, activeListings: 20 } }
+	};
+	assert.deepEqual( requests( hud, "market-list", others ), [], "20 on the account, 18 of them here" );
+});
+
+test("the listing count is the account's, and the cap line names the other characters' share", () => {
+	const { f, step } = storageKeeper( true );
+	const base = market();
+	f.state.gameplay = {
+		...f.state.gameplay,
+		market: {
+			...base,
+			mine: {
+				...base.mine,
+				listings: Array.from( { length: 18 }, ( _, i ) => row( 100 + i ) ),
+				activeListings: 20
+			}
+		}
+	};
+	try {
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		step();
+		assert.ok( f.hasText( "20 / 20 listed · 24 h each" ), "the head line counts the account" );
+		assert.ok( f.hasText( "20 / 20 listed, 2 on your other characters." ), "the sell line says why" );
+	} finally {
+		f.dispose();
+	}
 });
 
 test("My listings holds what is on sale, asks where it goes only once one is picked, and History keeps the rest", () => {
@@ -773,6 +851,43 @@ test("My listings holds what is on sale, asks where it goes only once one is pic
 		step();
 		assert.ok( f.hasText( "Strom Bow" ) && f.hasText( "Sky God Bow" ), "returned and sold in History" );
 		assert.ok( f.hasText( "Returned" ) );
+	} finally {
+		f.dispose();
+	}
+});
+for ( const action of [ "buy", "offer" ] ) {
+	test(`flexible child: market ${action}`, t => {
+		const { f, step } = storageKeeper( true );
+		t.after( () => f.dispose() );
+		f.ui.event( { kind: "experimental-preferences", value: { ...OFF, flexibleGameWindows: true } } );
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		step();
+		f.ui.event( { kind: "activate", id: `market-row-${action}:7` } );
+		const before = step();
+		const bar = before.get( "flex-title:market-dialog" );
+		assert.ok( bar );
+		const x = before.get( "market-dialog-cancel" ).rect[0];
+		f.ui.event( { kind: "drag", id: bar.id, dx: -27, dy: 8 } );
+		const after = step();
+		assert.equal( after.get( "market-dialog-cancel" ).rect[0], x - 27 );
+		assert.deepEqual( after.get( "market-close" ).rect, before.get( "market-close" ).rect );
+		f.ui.event( { kind: "activate", id: "market-row-" + (action === "buy" ? "offer" : "buy") + ":7" } );
+		assert.equal( step().has( "market-offer-price" ), action === "buy" );
+	});
+}
+
+test("the market draws the catalogue search label alongside its own title", () => {
+	const text = readPublishedAssetJsonSync( UI_TEXT );
+	const entries = { ...text.entries, [SEARCH_KEY]: SEARCH_LABEL };
+	const bytes = new TextEncoder().encode( JSON.stringify( { ...text, entries } ) );
+	const { f, step } = storageKeeper( true, { [UI_TEXT]: bytes } );
+	try {
+		step();
+		f.ui.event( { kind: "activate", id: "market-toggle" } );
+		step();
+		assert.ok( f.hasText( "Consignment Market" ) );
+		assert.ok( f.hasText( SEARCH_LABEL ) );
 	} finally {
 		f.dispose();
 	}

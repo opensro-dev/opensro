@@ -49,7 +49,10 @@ export function parseAvatarVisualOverrides( rows, equipment ) {
 		}
 		const animation = cells[COL_ANIMATION];
 		const additionalBsr = cells[COL_EXTRA_BSR].replaceAll( "\\", "/" ).toLowerCase();
-		if ( additionalBsr && ( !additionalBsr.startsWith( "res/" ) || !additionalBsr.endsWith( ".bsr" ) || additionalBsr.includes( ".." ) ) ) {
+		if (
+			additionalBsr &&
+			(!additionalBsr.startsWith( "res/" ) || !additionalBsr.endsWith( ".bsr" ) || additionalBsr.includes( ".." ))
+		) {
 			throw Error( "Invalid auxiliary avatar resource" );
 		}
 		if ( !Object.hasOwn( result, id ) ) result[id] = { animation, priority, additionalBsr };
@@ -79,7 +82,7 @@ missing state or borrow a similarly named resource from another body.
 ================
 */
 export function avatarAnimationRequirements( bsr, overrides, skillRequirements ) {
-	const result = new Map( [ ...skillRequirements ].map( ( [ name, ids ] ) => [ name, new Set( ids ) ] ) );
+	const result = new Map( [ ...skillRequirements ].map( ( [name, ids] ) => [ name, new Set( ids ) ] ) );
 	for ( const row of Object.values( overrides ) ) {
 		const name = row.animation.toLowerCase();
 		if ( !name ) continue;

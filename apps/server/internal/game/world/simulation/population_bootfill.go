@@ -51,6 +51,10 @@ func (s *MonsterState) RunBootFill(endMs int64, span, step time.Duration) int {
 	if stepMs <= 0 || span < 0 || s.populationHasRun() {
 		return 0
 	}
+	// This pass runs before listeners. Guard the marker with the same
+	// lock as the spawn callback, including on an aborted boot.
+	s.setBootFilling(true)
+	defer s.setBootFilling(false)
 	steps := span.Milliseconds() / stepMs
 	for remaining := steps; remaining >= 0; remaining-- {
 		s.AdvancePopulation(endMs - remaining*stepMs)

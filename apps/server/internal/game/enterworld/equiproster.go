@@ -249,11 +249,13 @@ type CharacterRef struct {
 	GroupCodename string
 	// NextCodename is column 6: the reference an attack pet becomes at its
 	// next level; the server's attack-pet level advance walks it.
-	NextCodename               string
-	NameStrID                  string
-	Name                       string
-	WalkSpeed                  float32
-	RunSpeed                   float32
+	NextCodename string
+	NameStrID    string
+	Name         string
+	WalkSpeed    float32
+	RunSpeed     float32
+	// Transport capacity uses the original class word even when movement is boosted.
+	transportClassRun          float32
 	Scale                      float32
 	Level                      uint8
 	MaxHP                      uint32
@@ -318,7 +320,9 @@ type WireItem struct {
 	// emits after its count byte (see InventoryRow.MagicOptions for the
 	// wire grammar and content authority).
 	MagicOptions []uint64
-	Data         uint32 // item record data word (+0x38): capsule monster, Spirit clock
+	// Sockets mirrors InventoryRow.Sockets.
+	Sockets domain.ItemSockets
+	Data    uint32 // item record data word (+0x38): capsule monster, Spirit clock
 	// LinkedStorage is a Magic Cube's elixir rows (#3906). Absent on
 	// every other item; the browser bootstrap publishes it beside the
 	// CSOItem body (StoredItemCount alone).
@@ -333,6 +337,8 @@ type WireItem struct {
 	// custom); among starter items only the starter skin scroll carries
 	// it (starterskinscroll.go).
 	CharacterBound bool
+	RewardSale     bool
+	AccountSupply  bool
 	// RentExpiresUnix mirrors InventoryRow.RentExpiresUnix (native
 	// _RentItemInfo, #4240); never set for starter items.
 	RentExpiresUnix int64
@@ -466,10 +472,12 @@ func EnsureMissionInventory(character *Character, equipRoster []WireItem) []Inve
 				Durability:   coercePlainInt(item.Durability, 0, 0xffffffff),
 				StackCount:   stackCount,
 				MagicOptions: copyMagicOptions(item.MagicOptions),
+				Sockets:      item.Sockets,
 				Data:         item.Data, Summon: domain.CloneCOS(item.Summon),
-				ForgeBound:      item.ForgeBound,
-				EarnedBought:    item.EarnedBought,
-				CharacterBound:  item.CharacterBound,
+				ForgeBound:     item.ForgeBound,
+				EarnedBought:   item.EarnedBought,
+				CharacterBound: item.CharacterBound,
+				RewardSale:     item.RewardSale, AccountSupply: item.AccountSupply,
 				RentExpiresUnix: item.RentExpiresUnix,
 			})
 		}
@@ -582,9 +590,11 @@ func grantCreationExterns(character *Character, externs []WireItem) {
 			Durability:   coercePlainInt(item.Durability, 0, 0xffffffff),
 			StackCount:   item.StackCount,
 			MagicOptions: copyMagicOptions(item.MagicOptions),
+			Sockets:      item.Sockets,
 			Data:         item.Data,
 			// The starter skin scroll (starterskinscroll.go).
 			CharacterBound: item.CharacterBound,
+			RewardSale:     item.RewardSale, AccountSupply: item.AccountSupply,
 		})
 	}
 }
@@ -678,22 +688,24 @@ func InventoryWireItems(rows []InventoryRow) []WireItem {
 			variance = 0
 		}
 		out = append(out, WireItem{
-			TradeOwner:      row.TradeOwner,
-			Slot:            row.Slot,
-			RefObjID:        row.RefObjID,
-			TypeFlags:       row.TypeFlags,
-			Codename:        row.Codename,
-			Plus:            row.Plus,
-			VarianceBits:    variance,
-			Durability:      row.Durability,
-			StackCount:      row.StackCount,
-			MagicOptions:    copyMagicOptions(row.MagicOptions),
-			Data:            row.Data,
-			Summon:          domain.CloneCOS(row.Summon),
-			LinkedStorage:   domain.CloneCOSContainer(row.LinkedStorage),
-			ForgeBound:      row.ForgeBound,
-			EarnedBought:    row.EarnedBought,
-			CharacterBound:  row.CharacterBound,
+			TradeOwner:     row.TradeOwner,
+			Slot:           row.Slot,
+			RefObjID:       row.RefObjID,
+			TypeFlags:      row.TypeFlags,
+			Codename:       row.Codename,
+			Plus:           row.Plus,
+			VarianceBits:   variance,
+			Durability:     row.Durability,
+			StackCount:     row.StackCount,
+			MagicOptions:   copyMagicOptions(row.MagicOptions),
+			Sockets:        row.Sockets,
+			Data:           row.Data,
+			Summon:         domain.CloneCOS(row.Summon),
+			LinkedStorage:  domain.CloneCOSContainer(row.LinkedStorage),
+			ForgeBound:     row.ForgeBound,
+			EarnedBought:   row.EarnedBought,
+			CharacterBound: row.CharacterBound,
+			RewardSale:     row.RewardSale, AccountSupply: row.AccountSupply,
 			RentExpiresUnix: row.RentExpiresUnix,
 		})
 	}

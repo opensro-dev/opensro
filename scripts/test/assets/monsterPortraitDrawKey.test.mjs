@@ -59,7 +59,12 @@ test("the draw key follows the client's TypeScript imports", async () => {
 		const before = await codePart( client );
 		await writeFile( path.join( client, "src/engine/unrelated.ts" ), "export const other = 3;\n" );
 		assert.equal( await codePart( client ), before, "a file the entry never imports moved the key" );
-		await writeFile( path.join( client, "src/engine/colour.ts" ), "export const tint = 4;\n" );
+		const colour = path.join( client, "src/engine/colour.ts" );
+		await writeFile( colour, "export const tint = 1; export const menu = 2;\n" );
+		assert.equal( await codePart( client ), before, "a game-only export redrew the viewer" );
+		await writeFile( colour, "export const tint = 1; globalThis.sideEffect = true;\n" );
+		assert.notEqual( await codePart( client ), before, "a module side effect left the key standing" );
+		await writeFile( colour, "export const tint = 4;\n" );
 		assert.notEqual(
 			await codePart( client ),
 			before,

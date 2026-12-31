@@ -62,8 +62,8 @@ func (s *MonsterState) MoverAt(divisionID string, gid uint32, slot, monsterSlot 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	state := s.populationForObjectAt(divisionID, gid, monsterSlot)
-	if !state.instances.containsAt(monsterSlot, gid) {
+	state := s.populationHoldingAt(divisionID, gid, monsterSlot)
+	if state == nil {
 		return monster.MoverState{}, false
 	}
 	if mover, ok := state.movers.lookupAt(slot, gid); ok {
@@ -438,6 +438,10 @@ func (s *MonsterState) ArmRetaliation(divisionID string, gid, attackerGID uint32
 	// A tacticsless instance (the spawn replace table's monster) was
 	// created with no tactics row and never takes a target either.
 	if !ok || instance.CurrentHP == 0 || instance.Ref.Structure || instance.Ref.EventActor || instance.Nest.Tacticsless {
+		return false
+	}
+	// An Enraged unique walking home takes no new target (enraged_leash.go).
+	if s.enragedUntouchableLocked(gid) {
 		return false
 	}
 	if state.movers == nil {

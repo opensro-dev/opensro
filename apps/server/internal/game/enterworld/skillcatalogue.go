@@ -121,6 +121,11 @@ type SkillUiRow struct {
 	// cooldown only when every gate it can read admits the press. Player
 	// rows only.
 	Admit *SkillUiAdmit `json:"admit,omitempty"`
+	// Replace is the replacement descriptor of a timed row no player presses
+	// (Premium, scrolls, event buffs). It stands on the caster beside the
+	// player's own buffs and joins the same decision, so the client needs it
+	// to decide any press; a player row carries it in Admit.
+	Replace *SkillUiReplace `json:"replace,omitempty"`
 }
 
 /*
@@ -394,6 +399,8 @@ func (t *TextdataSkills) SpawnSkillRows() []SpawnSkillRow {
 			if playerSkillCodename(row.Codename) {
 				projection.UI.Targets = skillUiTargets(row.Targets)
 				projection.UI.Admit = skillUiAdmit(row)
+			} else if row.EffectDurationPresent || row.IndefiniteBuffTimer {
+				projection.UI.Replace = skillUiReplace(row)
 			}
 			projection.UI.HoldsCaster = row.Wall.Pinned
 			projection.UI.Chain = row.ChainNext != 0 && !row.ChainSub

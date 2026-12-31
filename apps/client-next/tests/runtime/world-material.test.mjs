@@ -149,3 +149,15 @@ test("a lightmapped dungeon mesh doubles its modifier stage at full strength, no
 	assert.equal( room.textureStage.colorOp, 5 );
 	assert.equal( room.texture, floor.texturePublicPath );
 });
+
+test("one-image foliage cards isolate their opposite borders while bark and tiled UVs still repeat", async () => {
+	const { clampedSampling } = await import( "../../src/engine/runtime/renderer/device/geometry-material.ts" );
+	const texturePublicPath =
+		"/assets/world/outdoor/object-textures/prim/mtrl/nature/north africa/alexandria/tree/alex_fieldwood01_01.texture";
+	const leaf = worldObjectMaterial( { flags: 0x341, colors, texturePublicPath } );
+	const card = Float32Array.of( 1, 0, 0, 0, 0, 1, 1, 1 );
+	assert.equal( clampedSampling( leaf, card ), true );
+	assert.equal( clampedSampling( leaf, Float32Array.of( -0.03, 0, 1.02, 1 ) ), false );
+	assert.equal( clampedSampling( worldObjectMaterial( { flags: 0x140, colors, texturePublicPath } ), card ), false );
+	assert.equal( clampedSampling( { ...leaf, texture: "/assets/wall.texture" }, card ), false );
+});

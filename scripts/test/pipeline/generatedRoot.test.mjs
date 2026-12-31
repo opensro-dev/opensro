@@ -27,7 +27,11 @@ import {
 	sharedCachePath,
 	worktreeCopies
 } from "../../lib/generatedRoot.mjs";
-import { findGeneratedPaths, findRootVariableReads } from "../../checks/check_generated_root.mjs";
+import {
+	findGeneratedPaths,
+	findRootVariableReads,
+	generatedRootViolations
+} from "../../checks/check_generated_root.mjs";
 import { resolveServerGameDataRoot, SERVER_GAME_DATA_ROOT_ENV } from "../../build/world/paths.mjs";
 
 const repository = fileURLToPath( new URL( "../../../", import.meta.url ) );
@@ -188,4 +192,19 @@ test("content-named caches stay beside the tree unless a shared cache root is se
 		() => resolveSharedCacheRoot( { [SHARED_CACHE_ROOT_ENV]: "release-cache" } ),
 		/must be an absolute path/
 	);
+});
+
+test("the generated-root gate skips a deleted tracked file and fails on another read fault", () => {
+	const read = file => {
+		if ( file === "scripts/deleted.mjs" ) {
+			throw Object.assign( new Error( `ENOENT: ${file}` ), { code: "ENOENT" } );
+		}
+		if ( file === "scripts/unreadable.mjs" ) {
+			throw Object.assign( new Error( `EACCES: ${file}` ), { code: "EACCES" } );
+		}
+		return 'const root = path.resolve( "../../.generated/client-public" );\n';
+	};
+	assert.deepEqual( generatedRootViolations( [ "scripts/deleted.mjs" ], read ), [] );
+	assert.equal( generatedRootViolations( [ "scripts/kept.mjs" ], read ).length, 1 );
+	assert.throws( () => generatedRootViolations( [ "scripts/unreadable.mjs" ], read ), /EACCES/ );
 });

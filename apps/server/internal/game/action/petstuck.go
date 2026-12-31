@@ -56,9 +56,30 @@ func (rt *Runtime) answerPetStuck(key petOwnerKey, state *petSession, snapshot *
 		// clearing the count; the next step issues a fresh order.
 		frames := state.mover.AnyFollower().Stop(nowMs)
 		state.mover.AnyFollower().ResetStuck()
+		if tid>>11 == cosBandTransport {
+			frames = append(frames, rt.freeEnclosedCart(key, state, pet, nowMs)...)
+		}
 		return frames
 	}
 	return nil
+}
+
+/*
+================
+freeEnclosedCart
+
+Correct a solid-object overlap only on a stuck event, never on every tick.
+================
+*/
+func (rt *Runtime) freeEnclosedCart(key petOwnerKey, state *petSession, pet *enterworld.CharacterCOS, nowMs int64) []simulation.Frame {
+	follower := state.mover.AnyFollower()
+	at := follower.Position(nowMs)
+	stand, safe := rt.transportStand(at)
+	if !safe || stand == at {
+		return nil
+	}
+	follower.Displace(stand, nowMs)
+	return rt.publishPetRelocation(key, state, pet, nowMs)
 }
 
 /*

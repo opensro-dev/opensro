@@ -132,7 +132,7 @@ function partPrimitive(
 	const joints = primitive.joints.map( joint => bodyJoint( assembly, resource, joint ) );
 	const glow = part.equipment ?
 		selectEquipmentGlow(
-			resource.equipmentGlows?.[part.equipment.refObjId],
+			resource.equipmentGlows?.[part.equipment.glowRef ?? part.equipment.refObjId],
 			part.equipment.plus,
 			part.equipment.enhanced === true
 		) :

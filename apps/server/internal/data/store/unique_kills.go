@@ -24,6 +24,12 @@ import (
 
 // uniqueKillsSchema is layout 9's addition (authority_upgrade.go adds it to
 // a layout 5..8 authority).
+const monthlyIndexSchema = `CREATE TABLE IF NOT EXISTS monthly_unique_kills (
+ division TEXT NOT NULL, seq INTEGER NOT NULL, at_ms INTEGER NOT NULL,
+ PRIMARY KEY (division, seq)
+);
+CREATE INDEX IF NOT EXISTS monthly_unique_time ON monthly_unique_kills(division, at_ms);`
+
 const uniqueKillsSchema = `
 CREATE TABLE IF NOT EXISTS unique_kills (
   division TEXT    NOT NULL,
@@ -93,6 +99,22 @@ character commit.
 ================
 */
 func (s *Store) RecordUniqueKill(division string, kill domain.UniqueKill) (domain.UniqueKill, error) {
+	return s.RecordRankedUniqueKill(division, kill, false)
+}
+
+// --- Install an additive index. Old history has no reliable spawn provenance. ---
+func (s *Store) EnableMonthlyUniques() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return fmt.Errorf("monthly uniques: store unavailable")
+	}
+	_, err := s.db.Exec(monthlyIndexSchema)
+	return err
+}
+
+// --- Commit eligibility and the numbered kill together, never as separate events. ---
+func (s *Store) RecordRankedUniqueKill(division string, kill domain.UniqueKill, eligible bool) (domain.UniqueKill, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.db == nil {
@@ -117,6 +139,11 @@ func (s *Store) RecordUniqueKill(division string, kill domain.UniqueKill) (domai
 	}
 	if _, err := tx.Exec("INSERT INTO unique_kills (division, seq, record) VALUES (?, ?, ?)", division, kill.Seq, string(raw)); err != nil {
 		return kill, err
+	}
+	if eligible {
+		if _, err := tx.Exec("INSERT INTO monthly_unique_kills (division,seq,at_ms) VALUES (?,?,?)", division, kill.Seq, kill.AtMs); err != nil {
+			return kill, err
+		}
 	}
 	return kill, tx.Commit()
 }
@@ -143,6 +170,27 @@ WHERE division = ? AND seq > ? ORDER BY seq LIMIT ?`, division, afterSeq, Unique
 	if err != nil {
 		return nil, err
 	}
+	return decodeKillRows(rows)
+}
+
+// --- Read only verified kills in a half-open calendar interval. ---
+func (s *Store) MonthlyKills(division string, start, end int64) ([]domain.UniqueKill, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.db == nil {
+		return nil, fmt.Errorf("monthly kills: store unavailable")
+	}
+	rows, err := s.syncDBLocked().Query(`SELECT k.seq,k.record FROM monthly_unique_kills m
+ JOIN unique_kills k ON k.division=m.division AND k.seq=m.seq
+ WHERE m.division=? AND m.at_ms>=? AND m.at_ms<? ORDER BY m.at_ms`, division, start, end)
+	if err != nil {
+		return nil, err
+	}
+	return decodeKillRows(rows)
+}
+
+// --- Validate both views with the same record decoder. ---
+func decodeKillRows(rows *sql.Rows) ([]domain.UniqueKill, error) {
 	defer rows.Close()
 	var out []domain.UniqueKill
 	for rows.Next() {

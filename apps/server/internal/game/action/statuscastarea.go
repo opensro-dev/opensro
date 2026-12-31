@@ -49,7 +49,7 @@ func (rt *Runtime) acceptUntargetedStatusCast(division string, c, snapshot *ente
 	var commit areaCommit
 	var battleFrames []wire.Frame
 	var refusal uint16
-	roster := rt.monsterRewardRoster(division, c, now)
+	roster := rt.areaKillRoster(division, c, &plan, now)
 	if !doors.updateMany(roster.characters, "release-status-area", func() bool {
 		if !enterworld.CharacterAlive(c) || !enterworld.SkillUsable(c, skill) {
 			return false

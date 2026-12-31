@@ -260,6 +260,10 @@ test("scenery admission, warnings, material updates and frontend logout require 
 				grant.provider === "src/engine/runtime/renderer/device/geometry.ts"
 			) grant.functions = grant.functions.filter( n => n !== "updateMaterialColors" );
 			if (
+				grant.consumer === "src/engine/runtime/characters/presentation-finalize.ts" &&
+				grant.provider === "src/engine/runtime/renderer/world/world.ts"
+			) grant.functions = grant.functions.filter( n => n !== "scenery" );
+			if (
 				grant.consumer === "src/engine/runtime/frontend/frontend.ts" &&
 				grant.provider === "src/engine/runtime/runtime.ts"
 			) {
@@ -285,17 +289,22 @@ test("scenery admission, warnings, material updates and frontend logout require 
 				"runtime.ts#callback:createFrontend:3"
 			]
 		) assert.ok( issues.some( s => s.includes( "undeclared capability" ) && s.endsWith( target ) ), target );
+		// Both calls reach their owners through destructured ports (the
+		// readiness port, the finalization bindings' renderer). Since #6090 the
+		// gate resolves them, so without their grants each is an undeclared
+		// capability rather than an unresolved call.
 		for (
-			const [file, expression] of [
-				[ "foundation/animation/scenery-emission.ts", "ready" ],
-				[ "runtime/characters/presentation-finalize.ts", "renderer.scenery" ]
+			const [consumer, target] of [
+				[ "foundation/animation/scenery-emission.ts", "characters/resources/resources.ts#ready" ],
+				[ "runtime/characters/presentation-finalize.ts", "renderer/world/world.ts#scenery" ]
 			]
 		) {
 			assert.ok(
-				issues.some( issue =>
-					issue.includes( file ) && issue.endsWith( `unresolved execution ${expression}` )
+				issues.some( s =>
+					s.startsWith( `src/engine/${consumer}:` ) && s.includes( "undeclared capability" ) &&
+					s.endsWith( target )
 				),
-				`${file}: ${expression}`
+				`${consumer}: ${target}`
 			);
 		}
 	}, true ));
@@ -379,6 +388,42 @@ test("follows local aliases instead of trusting spelling", () =>
 			"alias resolves correctly but does not bypass the source seal"
 		);
 	} ));
+// #6090: a ports object unpacked by destructuring (`const { frame } =
+// renderer`, or a destructured parameter) reads the same property as
+// `renderer.frame`; the gate must resolve the call through either spelling.
+for (
+	const [name, rewrite] of [
+		[ "declaration", ( head, args ) => `const { frame: submitScene } = renderer; submitScene${args}` ],
+		[
+			"parameter",
+			( head, args ) => `(( { frame: submitScene }: typeof renderer ) => submitScene${args})( renderer )`
+		]
+	]
+) {
+	test(`follows a destructured ${name} to its owner`, () =>
+		fixture( dir => {
+			const p = path.join( dir, frameFile ),
+				text = fs.readFileSync( p, "utf8" ),
+				source = ts.createSourceFile( frameFile, text, ts.ScriptTarget.Latest, true );
+			let call;
+			visit( source, node => {
+				if ( ts.isCallExpression( node ) && node.expression.getText() === "renderer.frame" ) call = node;
+			} );
+			assert.ok( call, "runtime invokes renderer.frame" );
+			const args = text.slice( call.expression.end, call.end );
+			fs.writeFileSync(
+				p,
+				text.slice( 0, call.getStart() ) + rewrite( "renderer", args ) + text.slice( call.end )
+			);
+		}, dir => {
+			const graph = executionFlow( dir ), defs = new Map( graph.functions.map( f => [ f.id, f ] ) );
+			assert.ok(
+				defined( graph.calls.find( c => c.expression === "submitScene" ) ).targets.some( t =>
+					defs.get( t ).file.endsWith( "/renderer/renderer.ts" )
+				)
+			);
+		} ));
+}
 // A callback handed to a synchronous array method on a property receiver
 // (`holder.list.every(...)`) is the same execution as one handed to the
 // same method on a local: the callback's calls are covered as

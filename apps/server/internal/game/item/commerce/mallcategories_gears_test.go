@@ -71,7 +71,7 @@ func (s gearsStubRefs) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 ================
 TestMallCategoriesGearsNeverListStones
 
-An imported gears stone stays unlisted: the catalogue keeps its 93
+An imported gears stone stays unlisted: the catalogue keeps its 87
 layout offers and Premium's Others tab holds only the summon scrolls.
 ================
 */
@@ -90,8 +90,8 @@ func TestMallCategoriesGearsNeverListStones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall with one gears row: %d offers, want 93", len(catalog.Offers))
+	if len(catalog.Offers) != 87 {
+		t.Fatalf("layout mall with one gears row: %d offers, want 87", len(catalog.Offers))
 	}
 	if listed := mallOfferNamed(catalog, "PACKAGE_"+stone); listed != nil {
 		t.Fatalf("mall lists imported gears stone: %+v", listed)
@@ -109,7 +109,7 @@ func TestMallCategoriesGearsNeverListStones(t *testing.T) {
 TestMallCategoriesGearsAbsentWithoutImport
 
 No imported rows, no gears listings: Premium's Others tab holds the
-summon scrolls among the 93 layout offers a build without the later
+summon scrolls among the 87 layout offers a build without the later
 client boots.
 ================
 */
@@ -123,8 +123,8 @@ func TestMallCategoriesGearsAbsentWithoutImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall without gears rows: %d offers, want 93", len(catalog.Offers))
+	if len(catalog.Offers) != 87 {
+		t.Fatalf("layout mall without gears rows: %d offers, want 87", len(catalog.Offers))
 	}
 	if others := mallOffersOn(catalog, 4, 1); len(others) != 3 {
 		t.Fatalf("Others tab holds %+v without the import, want 3 summon scrolls", others)
@@ -298,7 +298,7 @@ func TestLoadMallNasrunSwitchMatrix(t *testing.T) {
 			wantTabs := []MallTab{premium}
 			wantOffers := 81
 			if categories {
-				wantOffers = 93
+				wantOffers = 87
 			}
 			if scenario.wantSpirits {
 				wantTabs = append(wantTabs,
@@ -366,18 +366,22 @@ func TestLoadMallNasrunSwitchMatrix(t *testing.T) {
 			if err := catalog.Hydrate(caseRefs); err != nil {
 				t.Fatal(err)
 			}
+			// The two carried Nasrun outfits carry the native Recommend
+			// mark (issue #6102); the Spirit rows, the extension gear, the
+			// jewel and the summon scrolls carry no mark.
 			wantBadge := ""
-			if categories {
-				wantBadge = mallBadgeNew
-			}
 			for code, silk := range wantSilk {
 				offer := mallOfferNamed(catalog, code)
 				wantTab := othersTab
 				if strings.HasPrefix(code, "PACKAGE_ITEM_MALL_AVATAR_") {
 					wantTab = 1
 				}
-				if offer == nil || offer.Shop != 4 || offer.Tab != wantTab || offer.Silk != silk || offer.Badge != wantBadge {
-					t.Fatalf("%s = %+v, want Premium tab %d at %d silk with badge %q", code, offer, wantTab, silk, wantBadge)
+				badge := wantBadge
+				if categories && (code == "PACKAGE_ITEM_MALL_AVATAR_M_NASRUN" || code == "PACKAGE_ITEM_MALL_AVATAR_W_NASRUN") {
+					badge = mallBadgeRecommended
+				}
+				if offer == nil || offer.Shop != 4 || offer.Tab != wantTab || offer.Silk != silk || offer.Badge != badge {
+					t.Fatalf("%s = %+v, want Premium tab %d at %d silk with badge %q", code, offer, wantTab, silk, badge)
 				}
 				if len(offer.ItemIDs) != 1 {
 					t.Fatalf("%s contents = %v, want one item", code, offer.ItemIDs)

@@ -161,7 +161,11 @@ export const UNCAUGHT_ERROR_CODE = "uncaught_error";
 // The failure texts the network owner raises when a link ends: the world
 // session's retry rule (retry-policy.ts) matches them.
 export const TRANSPORT_CLOSED_ERROR = "Transport connection closed";
+export const MINT_GATEWAY_CODE = "MINT_GATEWAY";
 export const TRANSPORT_FAILED_ERROR = "Transport connection failed";
+// A plain proxy outage is distinct from a coded SHARD_OFFLINE refusal
+// from the maintenance gate. Only the former retries during startup.
+export const SHARD_STARTING_ERROR = "The game server is temporarily unavailable. Please try again shortly.";
 // WELCOME (envelope.go): [ver u8][resumed u8][sessionID u64 LE]
 // [tokenLen u8][token]. resumed is 1 when the server kept the session.
 export const WELCOME_RESUMED_OFFSET = 1;

@@ -1,25 +1,26 @@
 /*
 ===========================================================================
 
-earn_drops.go - the wave 1 drop rows: stones and runes from the hard kills
+earn_drops.go - the wave 1 drop rows: stones and scrolls from the hard kills
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 7). With
 SRO_EARN_DROP_ROWS on, the alchemy goods that left the Item Mall drop,
 tradable, from the kills that take a group or a schedule:
 
 	Immortal (Athanasia) or Astral stone, Lvl 1-5   champions and giants at the stone's level   0.5%
-	Immortal or Astral, Lvl 6-9                     uniques at the stone's level                10%
-	Immortal or Astral, Lvl 6-9                     Forgotten World bosses                      15%
+	Immortal or Astral, Lvl 6-10                    uniques at the stone's level                10%
+	Immortal or Astral, Lvl 6-10                    Forgotten World bosses                      15%
 	Immortal or Astral, Lvl 10                      the Lvl 10 bosses (below)                   10%
-	Sealed Magic or Reinforcement Rune              uniques                                     5%
 	10% Damage Increase, Absorption or both scroll  uniques                                     2%
 
 A kill takes one stone row: the Lvl 10 bosses first, then the Forgotten
 World bosses, then the other uniques, then champions and giants. The
-rune and damage scroll rows roll for every unique beside its stone row.
-"Or" is one roll
-at the row's chance and an even pick between the two items (an
+damage scroll row rolls for every unique beside its stone row. "Or" is
+one roll at the row's chance and an even pick between the items (an
 inference: the spec prices the pair as one row).
+
+The spec's sealed rune row (uniques, 5%) is gone (owner 2026-12-25): the
+runes are for job equipment, which the port does not have.
 
 The Lvl 10 bosses are those that die at the level 90 cap: Tahomet,
 Medusa (the White Snake), the Ch'in Tomb floor 5 guardians and Flame
@@ -29,13 +30,14 @@ level 90 with SRO_SHIPWRECK_FROM_90, world/temple/shipwreck90.go).
 
 "At the stone's level": the stones never drop natively, so the kill's
 degree is its level's equipment degree, read off the native gear (each
-degree's lowest level requirement, earnDegreeFirstLevel).
+degree's lowest level requirement, earnDegreeFirstLevel). Degree 10
+starts at level 90, its gear's requirement in the cap-110 catalog and
+the level the Lvl 10 bosses die at (owner 2026-12-17: degree 10 keeps
+degree 9's rules), so a level 90-100 unique drops a degree 10 stone.
 
 The rows are exempt from SRO_BETA_SHOP_ONLY_DEGREE9 (decision 16:
 degree 9 stones drop from uniques and bosses only); every other drop
-filter still applies. A unique's ground Gacha Cards (the native rows
-and SRO_UNIQUE_POP_TICKET's two) are retired: its card is the 5% bound
-lucky drop (gacha_earned.go). Off, the default, drops as before.
+filter still applies. The guaranteed ground tickets are independent. Off, the default, drops as before.
 
 ===========================================================================
 */
@@ -48,12 +50,10 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
-	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -90,9 +90,9 @@ const (
 
 // earnDegreeFirstLevel is each degree's first level, the lowest level
 // requirement of its native gear (itemdata column 33 of the degree's
-// ITEM_CH_SWORD rows: 1, 8, 16, 24, 32, 42, 52, 62, 74). Index 0 is
-// degree 1.
-var earnDegreeFirstLevel = [...]uint8{1, 8, 16, 24, 32, 42, 52, 62, 74}
+// ITEM_CH_SWORD rows: 1, 8, 16, 24, 32, 42, 52, 62, 74; degree 10's 90
+// from the cap-110 catalog). Index 0 is degree 1.
+var earnDegreeFirstLevel = [...]uint8{1, 8, 16, 24, 32, 42, 52, 62, 74, 90}
 
 // earnDegree10Bosses are the Lvl 10 row's named bosses (see the header).
 var earnDegree10Bosses = map[string]bool{
@@ -129,14 +129,13 @@ const (
 ================
 EarnDropFamily
 
-What a row drops: a stone at the kill's degree, or a sealed rune.
+What a row drops: a stone at the kill's degree, or a damage scroll.
 ================
 */
 type EarnDropFamily int
 
 const (
 	EarnFamilyStone EarnDropFamily = iota
-	EarnFamilyRune
 	EarnFamilyDamageScroll
 )
 
@@ -171,10 +170,9 @@ type EarnDropRow struct {
 // EarnDropRows is the spec's table (wave 1, "Drop rows").
 var EarnDropRows = []EarnDropRow{
 	{Source: EarnSourceChampion, Family: EarnFamilyStone, MinDegree: 1, MaxDegree: 5, ChanceBps: 50},
-	{Source: EarnSourceUnique, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: 9, ChanceBps: 1_000},
-	{Source: EarnSourceFGWBoss, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: 9, ChanceBps: 1_500},
+	{Source: EarnSourceUnique, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: earnDegree10, ChanceBps: 1_000},
+	{Source: EarnSourceFGWBoss, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: earnDegree10, ChanceBps: 1_500},
 	{Source: EarnSourceDegree10Boss, Family: EarnFamilyStone, MinDegree: earnDegree10, MaxDegree: earnDegree10, ChanceBps: 1_000},
-	{Source: EarnSourceAnyUnique, Family: EarnFamilyRune, ChanceBps: 500},
 	{Source: EarnSourceAnyUnique, Family: EarnFamilyDamageScroll, ChanceBps: 200},
 }
 
@@ -209,9 +207,6 @@ The items a row picks between at a degree (the even pick).
 ================
 */
 func EarnRowCodenames(row EarnDropRow, degree int) []string {
-	if row.Family == EarnFamilyRune {
-		return []string{styria.MagicRuneSealCodename, styria.StrengthRuneSealCodename}
-	}
 	if row.Family == EarnFamilyDamageScroll {
 		return append([]string(nil), earnDamageScrolls...)
 	}
@@ -222,8 +217,8 @@ func EarnRowCodenames(row EarnDropRow, degree int) []string {
 ================
 earnStoneDegree
 
-A level's equipment degree (earnDegreeFirstLevel), capped at the last
-native degree: degree 10 comes only from the Lvl 10 bosses.
+A level's equipment degree (earnDegreeFirstLevel): degree 10 from
+level 90.
 ================
 */
 func earnStoneDegree(level uint8) int {
@@ -343,20 +338,18 @@ func earnRowMatches(row EarnDropRow, kill earnKill) bool {
 applyEarnDrops
 
 The rows' drops for one kill, appended after admission and the drop cap
-like the other port-only drops, with a unique's ground cards retired.
+like the other port-only drops, preserving guaranteed tickets.
 Each row rolls once; a hit picks one of its two items with a second
 roll. An item the tree does not hold (the runes before the Styria
 import) drops nothing.
 ================
 */
 func (rt *Runtime) applyEarnDrops(admitted []grounditem.Item, ctx uniqueDropContext, looter *enterworld.Character) []grounditem.Item {
-	if !rt.EarnDropRows {
+	if !rt.EarnDropRows || bossHelper(ctx.mob) {
 		return admitted
 	}
 	kill := classifyEarnKill(ctx.mob, looter)
-	if kill.unique {
-		admitted = retireGroundCards(admitted)
-	}
+
 	roll := dropRoller{rt}
 	for _, row := range EarnDropRows {
 		if !earnRowMatches(row, kill) || roll.Float() >= float64(row.ChanceBps)/earnDropBps {
@@ -373,21 +366,4 @@ func (rt *Runtime) applyEarnDrops(admitted []grounditem.Item, ctx uniqueDropCont
 		admitted = append(admitted, rt.scatterMonsterDrop(item, ctx.at, ctx.mob.Rarity()))
 	}
 	return admitted
-}
-
-/*
-================
-retireGroundCards
-
-A unique's drops without its Gacha Cards.
-================
-*/
-func retireGroundCards(admitted []grounditem.Item) []grounditem.Item {
-	kept := admitted[:0]
-	for _, planned := range admitted {
-		if planned.Codename != gacha.CardCodename {
-			kept = append(kept, planned)
-		}
-	}
-	return kept
 }

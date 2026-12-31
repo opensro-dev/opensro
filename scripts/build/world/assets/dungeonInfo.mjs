@@ -38,6 +38,13 @@ file and its rows are unchanged. An authored row naming that dungeon by
 its index (18) and this table's row by its region id (32786) are one
 dungeon, so the authored row wins and no second bundle is written.
 
+The same rule appends the Cave of Discipline (#6794): the later client's
+dungeon 17, region 32785 (0x8011), which the siege dungeon import copies
+(SRO_SIEGE_DUNGEON) as Dungeon\wchina\fortress_dungeon.dof. Both later
+clients' dungeoninfo.txt bind that index to the file and the DOF's
+embedded general region id is 0x8011, the server's siegedungeon.Region.
+A build without the import has no such file and its rows are unchanged.
+
 ===========================================================================
 */
 
@@ -93,6 +100,17 @@ const ARABIA_HIDEOUT_DUNGEON_INFO_ROWS = Object.freeze( [
 		dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof",
 		relativeDofPath: "Arabia/Bagh_mong/bagh_mong_boss.dof"
 	}
+] );
+
+// The Cave of Discipline (#6794): the later client's own dungeoninfo.txt
+// row 17 names this DOF, the row's dungeon index is the region's low 15
+// bits (region 0x8011 = 32785, the DOF's embedded generalRegionId header
+// and siegedungeon.Region), and the siege dungeon import
+// (siege_dungeon_import.py, SRO_SIEGE_DUNGEON) copies the file beside
+// the table while its switch is on. A build without the import has no
+// such file, so the row - and every byte built from it - is unchanged.
+const SIEGE_DUNGEON_DUNGEON_INFO_ROWS = Object.freeze( [
+	{ regionId: 17, dofName: "Dungeon\\wchina\\fortress_dungeon.dof", relativeDofPath: "wchina/fortress_dungeon.dof" }
 ] );
 
 const QINSHI_TOMB_DUNGEON_INFO_ROWS = Object.freeze( [
@@ -165,6 +183,7 @@ export async function readDungeonInfoRows( gamePath = DUNGEON_INFO_PATH ) {
 	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, JUPITER_TEMPLE_DUNGEON_INFO_ROWS );
 	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, FLAME_MOUNTAIN_DUNGEON_INFO_ROWS );
 	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, ARABIA_HIDEOUT_DUNGEON_INFO_ROWS );
+	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, SIEGE_DUNGEON_DUNGEON_INFO_ROWS );
 	return rows;
 }
 

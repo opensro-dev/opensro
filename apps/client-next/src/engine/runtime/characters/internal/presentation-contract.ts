@@ -263,6 +263,7 @@ export interface ActorFrame {
 	readonly sampleActorDetails: boolean | undefined;
 	readonly seconds: number;
 	readonly selected: readonly EntityState[];
+	readonly selectedGids: ReadonlySet<number>;
 	readonly soundContext: (
 		entity: EntityState,
 		skill?: number,

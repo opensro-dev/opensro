@@ -80,8 +80,7 @@ func (rt *Runtime) bondSourceRefused(key petOwnerKey, state *petSession) (refuse
 	pet := owner.CompanionByGID(key.gid)
 	if owner.DeletePending || pet == nil || pet.CurrentHP == 0 || companion.PetKind(pet.Codename) != "Bear" || !pet.Summoned {
 		refused = true
-	} else if rt.inFreeBattle(owner) || wearsJobSuit(owner, rt.deps.ItemReferences()) ||
-		domain.CharacterWorldInstance(owner) != domain.DefaultWorldInstance {
+	} else if !rt.petExpansionOwnerAllowed(owner) {
 		refused = true
 	} else {
 		row := *pet
@@ -197,7 +196,7 @@ The same opt-in, session, job, world and town gates protect transfer and revival
 Owner death is allowed here so a living bear can revive its own owner.
 ================
 */
-func (rt *Runtime) bondSource(key petOwnerKey, state *petSession) (*enterworld.Character, *domain.CharacterCOS, companion.SkillDef, uint8, bool) {
+func (rt *Runtime) bondSource(key petOwnerKey, state *petSession, now int64) (*enterworld.Character, *domain.CharacterCOS, companion.SkillDef, uint8, bool) {
 	if !rt.AttackPetExpansion || state == nil || !state.ready || state.mover.AnyFollower() == nil {
 		return nil, nil, companion.SkillDef{}, 0, false
 	}
@@ -220,7 +219,7 @@ func (rt *Runtime) bondSource(key petOwnerKey, state *petSession) (*enterworld.C
 		return nil, nil, companion.SkillDef{}, 0, false
 	}
 	pet := owner.CompanionByGID(key.gid)
-	if pet == nil || !pet.Summoned || pet.CurrentHP == 0 || companion.PetKind(pet.Codename) != "Bear" || !rt.petExpansionAllowed(owner, pet) || rt.inTown(key.division, owner) {
+	if pet == nil || !pet.Summoned || pet.CurrentHP == 0 || companion.PetKind(pet.Codename) != "Bear" || !rt.petExpansionAllowed(owner, pet) || rt.inTownAt(key.division, owner, now) {
 		return nil, nil, companion.SkillDef{}, 0, false
 	}
 	skill, level, ok := companion.Passive(pet, "Guardian's Bond", companion.ModifiersFor(pet))
@@ -230,16 +229,19 @@ func (rt *Runtime) bondSource(key petOwnerKey, state *petSession) (*enterworld.C
 /*
 ================
 bondRecipient
+
+Whether the bear of step, whose snapshot is its owner, may bond recipient.
 ================
 */
-func (rt *Runtime) bondRecipient(key petOwnerKey, owner, recipient *enterworld.Character, pet *domain.CharacterCOS, skill companion.SkillDef) bool {
-	if recipient == nil || recipient.DeletePending || !rt.petExpansionAllowed(recipient, pet) || rt.inTown(key.division, recipient) {
+func (rt *Runtime) bondRecipient(step petCombatStep, recipient *enterworld.Character, skill companion.SkillDef) bool {
+	division, owner := step.key.division, step.snapshot
+	if recipient == nil || recipient.DeletePending || !rt.petExpansionAllowed(recipient, step.pet) || rt.inTownAt(division, recipient, step.nowMs) {
 		return false
 	}
-	if recipient.Name != owner.Name && (skill.Option < 3 || !rt.auraParty(key.division, owner)[enterworld.ObjectIDForCharacter(recipient)]) {
+	if recipient.Name != owner.Name && (skill.Option < 3 || !rt.auraParty(division, owner)[enterworld.ObjectIDForCharacter(recipient)]) {
 		return false
 	}
-	session := rt.petSessionFor(key.division, recipient.Name, 0)
+	session := rt.petSessionFor(division, recipient.Name, 0)
 	return session != nil && session.ready
 }
 
@@ -259,10 +261,16 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 		key   petOwnerKey
 		state *petSession
 	}
+	// Only the victim's own bear or a party member's can bond them
+	// (bondRecipient), and party membership is one group both sides
+	// share: every other bear is dropped here, before bondSource copies
+	// its owner. The copies for bears that could never bond were 317 MB
+	// of a 30 s live capture (2026-12-12), from the abnormal tick alone.
+	party := rt.auraParty(division, victim)
 	var sources []source
 	rt.petMu.Lock()
 	for key, state := range rt.petSessions {
-		if key.division == division && key.gid != 0 && state.ready {
+		if key.division == division && key.gid != 0 && state.ready && bondCanReach(state.character, victim, party) {
 			sources = append(sources, source{key, state})
 		}
 	}
@@ -270,8 +278,9 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 	sort.Slice(sources, func(i, j int) bool { return sources[i].key.gid < sources[j].key.gid })
 	var best *petBondPlan
 	for _, source := range sources {
-		owner, pet, skill, level, ok := rt.bondSource(source.key, source.state)
-		if !ok || skill.Option < 2 || !enterworld.CharacterAlive(owner) || !rt.bondRecipient(source.key, owner, victim, pet, skill) {
+		owner, pet, skill, level, ok := rt.bondSource(source.key, source.state, now)
+		if !ok || skill.Option < 2 || !enterworld.CharacterAlive(owner) ||
+			!rt.bondRecipient(petCombatStep{key: source.key, snapshot: owner, pet: pet, nowMs: now}, victim, skill) {
 			continue
 		}
 		from := rt.companionLiveSpawn(division, owner, pet, now)
@@ -280,7 +289,7 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 			continue
 		}
 		percent := min(float64(skill.Option)*10, skill.ValueAt(min(level, skill.MaxLevel)))
-		ref, found := rt.cosReference(pet)
+		ref, found := rt.cosReference(pet, owner)
 		if !found || pet.CurrentHP <= 1 {
 			continue
 		}
@@ -300,6 +309,21 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 		}
 	}
 	return best
+}
+
+/*
+================
+bondCanReach
+
+Whether a bear of owner could bond the victim at all: the victim is the
+owner, or in the owner's party (victimParty is the victim's auraParty).
+================
+*/
+func bondCanReach(owner, victim *enterworld.Character, victimParty map[uint32]bool) bool {
+	if owner == nil {
+		return false
+	}
+	return owner.Name == victim.Name || victimParty[enterworld.ObjectIDForCharacter(owner)]
 }
 
 /*
@@ -388,7 +412,7 @@ func (rt *Runtime) advancePetBond(key petOwnerKey, state *petSession, now int64)
 	if idle, judged := rt.bondRevivalIdle(key, state, now); judged && idle {
 		return nil
 	}
-	owner, pet, skill, _, ok := rt.bondSource(key, state)
+	owner, pet, skill, _, ok := rt.bondSource(key, state, now)
 	if !ok {
 		return nil
 	}
@@ -419,7 +443,7 @@ func (rt *Runtime) advancePetBond(key petOwnerKey, state *petSession, now int64)
 		snapshot := rt.characterSnapshotCombatAdmitted(key.division, target, func(live *enterworld.Character) bool {
 			return bondRevivalTarget(live, int64(pet.Level)+10, now)
 		})
-		if snapshot == nil || !rt.bondRecipient(key, owner, snapshot, pet, skill) {
+		if snapshot == nil || !rt.bondRecipient(petCombatStep{key: key, snapshot: owner, pet: pet, nowMs: now}, snapshot, skill) {
 			continue
 		}
 		stats, _, err := rt.playerCombatStats(key.division, snapshot)
@@ -468,7 +492,7 @@ func (rt *Runtime) advancePetBond(key petOwnerKey, state *petSession, now int64)
 			state.public = append(state.public, append(peers, pulse)...)
 		}
 		state.others = append(state.others, RecipientFrames{CharacterID: target.ID, Frames: actor})
-		return simFrames(rt.petTrainingStateFrames(state.character.CompanionByGID(pet.GID), now))
+		return simFrames(rt.petTrainingStateFrames(state.character.CompanionByGID(pet.GID), now, state.character))
 	}
 	return nil
 }

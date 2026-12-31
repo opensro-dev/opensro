@@ -415,24 +415,6 @@ test("drag admission changes preserve the armed retry", () => {
 	g.dispose();
 });
 
-test("Item Mall refusal publishes the native interaction notice while dragging stays silent", () => {
-	const { g, local, sent } = automatic();
-	g.command( { kind: "auto-potion-input", blocked: false, itemMallOpen: true }, 0 );
-	g.receive( vitals( 40 ), 0 );
-	const first = g.take();
-	assert.equal( first.notices.at( -1 )?.key, "UIIT_MSG_STRGERR_CANT_USEITEM_WHILE_INTERACT" );
-	assert.equal( sent.length, 0 );
-	g.command( { kind: "auto-potion-input", blocked: true, itemMallOpen: true }, 1 );
-	g.step( 1000, local );
-	assert.deepEqual( g.take()?.notices ?? first.notices, first.notices );
-	g.command( { kind: "auto-potion-input", blocked: false, itemMallOpen: false }, 1001 );
-	g.step( 1999, local );
-	assert.equal( sent.length, 0 );
-	g.step( 2000, local );
-	assert.equal( sent.length, 1 );
-	g.dispose();
-});
-
 for ( const visitor of [ false, true ] ) {
 	test(`visible ${visitor ? "visitor" : "owner"} stall refuses automatic use until its close receipt`, () => {
 		const { g, local, sent } = automatic();

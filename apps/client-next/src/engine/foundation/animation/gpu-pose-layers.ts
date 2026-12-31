@@ -27,6 +27,27 @@ export const DEFAULT_BODY_VOLUME = 2;
 // A LayerClock's end when its time has none: finite, as every published
 // value is (a crowd capture refuses Infinity).
 export const NO_CLOCK_END = 1.7976931348623157e308; // Number.MAX_VALUE
+// Why the pass declines a stream while its tables are full (animation.ts):
+// the resident clip sets, the stream inputs, the bone arena, the samples.
+export const GPU_FULL = {
+	tables: "static budget",
+	inputs: "stream budget",
+	bones: "stream unavailable",
+	samples: "sample pool full"
+} as const;
+
+/*
+================
+gpuTablesFull
+
+Whether reason only says the pass is full right now. A crowd in enough
+different outfits fills it on any build, and the CPU poses the rest until
+room frees; every other reason names a model or pose the pass cannot run.
+================
+*/
+export function gpuTablesFull( reason: string ): boolean {
+	return Object.values<string>( GPU_FULL ).includes( reason );
+}
 
 /*
 ================
@@ -56,7 +77,7 @@ falling) never contributes again: counted, a chase's spent run, stop and
 attack crossfades passed MAX_GPU_LAYERS and the pose was refused.
 ================
 */
-function sampled( layer: PoseLayer ): layer is PoseLayer & { clip: CharacterClip; } {
+export function sampled( layer: PoseLayer ): layer is PoseLayer & { clip: CharacterClip; } {
 	if ( !layer.clip ) return false;
 	return layer.weight !== 0 || (layer.clock !== undefined && layer.clock.weightRate > 0);
 }

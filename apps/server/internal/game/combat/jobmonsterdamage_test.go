@@ -41,6 +41,17 @@ func TestJobMonsterDamageDoubledOnlyUnderTheRule(t *testing.T) {
 	if err != nil || s.PhysicalOutgoing != 2 || s.MagicalOutgoing != 2 {
 		t.Fatalf("rule on: %+v %v, want both outgoing factors doubled", s, err)
 	}
+	for _, kind := range []uint8{2, 3} {
+		ambusher := thief
+		ambusher.Ref.TypeID4 = kind
+		got := TransportAttacker(s, ambusher)
+		if got.PhysicalOutgoing != 1 || got.MagicalOutgoing != 1 || s.PhysicalOutgoing != 2 {
+			t.Fatalf("transport victim %d leaked or retained the job boost: %+v", kind, got)
+		}
+	}
+	if TransportAttacker(s, ordinary).PhysicalOutgoing != s.PhysicalOutgoing {
+		t.Fatal("ordinary monster changed")
+	}
 	s, err = MonsterInstanceStats(ordinary)
 	if err != nil || s.PhysicalOutgoing != 0 || s.MagicalOutgoing != 0 {
 		t.Fatalf("ordinary monster under the rule: %+v %v", s, err)
@@ -51,5 +62,12 @@ func TestJobMonsterDamageDoubledOnlyUnderTheRule(t *testing.T) {
 	s, err = MonsterInstanceStats(cursed)
 	if err != nil || s.PhysicalOutgoing != float32(1.3) || s.MagicalOutgoing != float32(1.3) {
 		t.Fatalf("cursed job monster under the rule: %+v %v, want the curse factor doubled", s, err)
+	}
+	if got := TransportAttacker(s, cursed); got.PhysicalOutgoing != float32(0.65) {
+		t.Fatalf("lost curse: %+v", got)
+	}
+	t.Setenv(monster.EnvJobMonsterAggression, "")
+	if TransportAttacker(s, thief).PhysicalOutgoing != s.PhysicalOutgoing {
+		t.Fatal("unboosted job attack was reduced")
 	}
 }

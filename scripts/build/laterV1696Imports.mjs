@@ -444,6 +444,73 @@ export async function importLaterCentreBannerStep() {
 	return { plates: paths.length };
 }
 
+// Port-only, custom: the Enraged uniques' STR and INT name emblems, the
+// v1.696 scrolls icon/item/etc/mall_vip_scroll_str / _int, from the pinned
+// v1.696 Media.pk2 (SRO_V1696_ROOT). v1.150 ships neither icon.
+const LATER_ENRAGED_EMBLEM_ROOT = "/assets/images/Media_extracted/icon/item/etc/";
+
+/*
+================
+laterEnragedEmblemsImportPlan
+================
+*/
+export function laterEnragedEmblemsImportPlan( env = process.env, archiveThere = false ) {
+	return v1696ArchivePlan( {
+		env,
+		archiveThere,
+		label: "Later Enraged emblems",
+		without: "Enraged uniques keep their [STR]/[INT] names without an emblem",
+		args: root => [ "scripts/vsro/import_v1696_enraged_emblems.py", "--v1696-root", root ]
+	} );
+}
+
+/*
+================
+laterEnragedEmblemsPublicPaths
+================
+*/
+export function laterEnragedEmblemsPublicPaths() {
+	return [ "str", "int" ].map( ( build ) =>
+		LATER_ENRAGED_EMBLEM_ROOT + `mall_vip_scroll_${build}${NATIVE_IMAGE_SUFFIX}`
+	);
+}
+
+/*
+================
+importLaterEnragedEmblemsStep
+
+Publishes the two emblem textures the Enraged uniques' reference rows
+name. Without the archive the build says so in one line; the client
+then shows the full names without an emblem.
+================
+*/
+export async function importLaterEnragedEmblemsStep() {
+	const archiveThere = await v1696ArchiveThere( process.env );
+	const plan = laterEnragedEmblemsImportPlan( process.env, archiveThere );
+	if ( !plan.run ) {
+		console.log( plan.line );
+		return { skipped: true };
+	}
+	const result = await runDeclaredPython( plan.args, {
+		task: "[enraged-emblems] later-client Enraged unique emblem import",
+		cwd: rebuildRoot,
+		context: [
+			"The Enraged uniques' STR and INT emblems are the v1.696 scroll icons (port-only, custom); " +
+			"the build imports them from the pinned archive (SRO_V1696_ROOT) beside the item icons."
+		]
+	}, { reads: [ v1696Archive( plan.root ) ] } );
+	const output = result.stdout.trim();
+	if ( output ) console.log( output );
+	const paths = laterEnragedEmblemsPublicPaths();
+	for ( const publicPath of paths ) {
+		const there = await stat( path.join( publicRoot, publicPath ) )
+			.then( ( entry ) => entry.isFile(), () => false );
+		if ( !there ) throw Error( `The Enraged emblem import published no ${publicPath}` );
+	}
+	claimPublicPaths( paths );
+	return { emblems: paths.length };
+}
+
 /*
 ================
 v1696ImagePublicPath

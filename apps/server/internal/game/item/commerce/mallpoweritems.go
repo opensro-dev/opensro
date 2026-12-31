@@ -19,9 +19,10 @@ buying convenience and looks; power is earned.
     Honor Shop, with a starter copy for every new character
     (SRO_SKIN_CHANGE_RULES).
 
-Where they come from instead is the wave's other slices: the stones,
-runes and potions for gold at NPC shops (SRO_SHOP_GOLD_SINKS), the
-cards and tickets from activity and honor. Off (the default) is the
+Where they come from instead is the wave's other slices: the stones and
+potions for gold at NPC shops (SRO_SHOP_GOLD_SINKS), the cards and
+tickets from activity and honor. The sealed runes come from nowhere:
+the job equipment they are for is not in the port. Off (the default) is the
 shipped mall; the wave's settings change turns the slices on together.
 Only the listing goes: an owned item keeps its use, and drops or GM
 grants still make it. A codename the tree lacks names nothing: the
@@ -98,7 +99,7 @@ var MallPowerItems = []string{
 	"ITEM_PET2_SCROLL_PRO_DOG_A",
 	"ITEM_PET2_SCROLL_PRO_KLOX_A",
 	"ITEM_PET2_SCROLL_PRO_SILVERBACK_A",
-	// Extension Gear (the Devil's Spirit, 4 more weeks): only the silk
+	// Extension Gear (the Devil's Spirit, 7 more days): only the silk
 	// listing goes; Nasrun goods sell it for gold or honor.
 	"ITEM_MALL_NASRUN_EXTENSION",
 	"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME",

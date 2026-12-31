@@ -452,3 +452,13 @@ func (r *Runtime) memberPosition(divisionID string, character *enterworld.Charac
 	world := enterworld.WorldStateForCharacter(character, enterworld.ResolveCharacterRaceKey(character))
 	return uint16(world.Spawn.RegionID), int16(world.Spawn.X), int16(world.Spawn.Y), int16(world.Spawn.Z)
 }
+
+// detachLogoutHires runs after departure fan-out, outside the registry
+// lock. A surviving mixed party must not keep someone else's escort.
+func (r *Runtime) detachLogoutHires(division string, outcome LeaveOutcome) {
+	for _, peer := range outcome.Others {
+		if r.HoldHireOnLogout(division, outcome.Leaver.Name, peer.Name) && !outcome.Dissolved {
+			r.RemoveRuntimeActor(division, peer.Name)
+		}
+	}
+}

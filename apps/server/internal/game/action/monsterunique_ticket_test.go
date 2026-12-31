@@ -93,9 +93,16 @@ single ticket.
 func TestUniqueGapExemptAdmitsFullKillAndTwoTickets(t *testing.T) {
 	rt, c, target := uniqueKillFixture(t, "MOB_CH_TIGERWOMAN", 20, 3, 90)
 	rt.UniqueRules = progression.UniqueRules{GapExempt: true, PopTicket: true}
+	rt.EarnDropRows = true
+	rt.GachaEarnSources = true
 	drops := planUniqueKill(rt, c, target)
 	if items, total := countDrops(drops, gacha.CardCodename); items != 2 || total != 2 {
 		t.Fatalf("unique kill left %d tickets (total %d), want exactly 2", items, total)
+	}
+	for _, drop := range drops {
+		if drop.UniqueGacha != (drop.Codename == gacha.CardCodename) {
+			t.Fatalf("incorrect source on %s", drop.Codename)
+		}
 	}
 	if scrolls, _ := countDrops(drops, "ITEM_ETC_SCROLL_RETURN_02"); scrolls == 0 {
 		t.Fatal("gap exemption admitted nothing: the unique prepass scrolls are missing")
@@ -211,5 +218,35 @@ func TestAdmitMonsterDropUniqueGapExemption(t *testing.T) {
 	rt.UniqueRules = progression.UniqueRules{}
 	if rt.admitMonsterDrop(90, target) {
 		t.Fatal("native -180 threshold admitted roll 0")
+	}
+}
+
+/*
+================
+TestDungeonBossLeavesOneTicket
+
+The unannounced grade 8 and every unique of the Forgotten World's
+species leave one; a field unique, a STR/INT copy and a boss of another
+dungeon that the shard is told of keep two.
+================
+*/
+func TestDungeonBossLeavesOneTicket(t *testing.T) {
+	for _, tc := range []struct {
+		code   string
+		rarity uint8
+		want   int
+	}{
+		{"MOB_CH_TIGERWOMAN", 3, 2},
+		{"MOB_CH_TIGERWOMAN_L3", 3, 2},
+		{"MOB_SD_ISIS", 3, 2},
+		{"MOB_TQ_BLACKSNAKE_L2", 8, 1},
+		{"MOB_GOD_FLAME_CAPTAIN_B4", 8, 1},
+		{"MOB_GOD_FLAME_COWKING_B4", 3, 1},
+	} {
+		rt, c, target := uniqueKillFixture(t, tc.code, 90, tc.rarity, 90)
+		rt.UniqueRules = progression.UniqueRules{GapExempt: true, PopTicket: true}
+		if items, total := countDrops(planUniqueKill(rt, c, target), gacha.CardCodename); items != tc.want || total != tc.want {
+			t.Errorf("%s grade %d left %d tickets (total %d), want %d", tc.code, tc.rarity, items, total, tc.want)
+		}
 	}
 }

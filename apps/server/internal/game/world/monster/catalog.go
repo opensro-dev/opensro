@@ -18,6 +18,9 @@ import (
 	"opensro.online/server/internal/domain"
 )
 
+// Port-only, custom. Arena bosses have a shared health and reward budget.
+const ArenaBossDivisor = 20
+
 // GidBase is the bottom of the monster entity-id band. Existing Go bands:
 // players 100000+characterID, NPCs 200000+characterID+index (per-session),
 // ground drops 300000+counter - so monsters start above all three. The old
@@ -41,9 +44,13 @@ type NestRow struct {
 	NestID uint32
 	// WorldCode joins the source hive's GameWorldID to the authored world
 	// definition by name; numeric IDs from another version are not portable.
-	WorldCode   string
-	Controls    TacticsControls
-	HasControls bool
+	WorldCode string
+	// PartyStripped says the nest's source world creates no party
+	// monsters (party_strip.go): its party roll still disarms the nest,
+	// but the monster is created without the party grade.
+	PartyStripped bool
+	Controls      TacticsControls
+	HasControls   bool
 	// Tacticsless marks an instance the spawn replace table took: the
 	// reference server's hatch zeroes the tactics argument on a replace
 	// match, so the actor is created with no tactics row - it never
@@ -65,6 +72,11 @@ type NestRow struct {
 	// barricade site): its nest spawns nothing until the zone takes an
 	// occupant (MonsterState.SetStructureOccupant).
 	StartVacant bool
+	// SanctumKeeper is a Pharaoh Temple sanctum keeper (#3787): its own
+	// world opens only for the sanctum's schedule window, so the nest
+	// never runs on its timer. The sanctum runtime spawns the keeper when
+	// the gates open and bounds its lifetime to the window.
+	SanctumKeeper bool
 	// RetailEvidence reports that the server-side fields below came from a
 	// matched population row. An unmatched v1.150 anchor remains passive but
 	// receives the class-wide idle-wander primitive when its RefObj row has
@@ -232,6 +244,16 @@ type Template struct {
 	// reference's (forgotten-world-envy-aggression-v1188.md claim 2). A
 	// side map for the same reason as PillarControls.
 	TempleSummonControls map[uint32]TacticsControls
+	// EnragedScaling is the scaling the boot built the Enraged variants
+	// with (enraged.go); nil when it built none (SRO_SERVER_MISSIONS).
+	EnragedScaling *EnragedScaling
+	// EnragedSummons maps a native summon child to the raised reference
+	// an Enraged parent summons instead (enraged_summons.go); nil when the
+	// boot built none.
+	EnragedSummons map[uint32]uint32
+	// TreasureLooks is the Treasure Rush chests' look by reference
+	// (treasure_chest.go); nil when the boot built none.
+	TreasureLooks map[uint32]TreasureLook
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -269,6 +291,7 @@ func LoadTemplate(textdataDir string) Template {
 			nest.HiveKey, nest.HiveMaxCount, nest.HiveOrder = cap.Key, cap.Limit, cap.Order
 			nest.HiveDensity = cap.Density
 			nest.WorldCode = cap.WorldCode
+			nest.PartyStripped = WorldCodeStripsParty(cap.WorldCode)
 		}
 		if evidence, matched := populationEvidenceRows[evidenceKey(
 			ref.Codename,
@@ -324,8 +347,8 @@ func LoadTemplate(textdataDir string) Template {
 ==================
 restoreZeroCapNests
 
-Gives a standalone nest capped at zero its native cap from ISRO-R's
-archived Tab_RefNest_Back.
+Gives a standalone nest capped at zero its native cap from the shipped
+builds that keep it live.
 
 The v1.188 evidence is one operator's shard backup. Beside the monsters it
 disables everywhere (laterDisabledCodenames), it zeroes single nests of
@@ -334,11 +357,12 @@ building's bandits and archers (regions 0x5BA0, 0x5CA0), the Stone Cave's
 Nachal and Work Earth Ghost (0x8001), three KT Ong. The v1.150 client still
 places every one of them, and the native ordinary hive spawns
 nothing while the live count is not below its authored maximum.
-A second shipped server build's archived nest table keeps the
-same nests, by region and anchor, with native caps (isror_zero_cap_caps.tsv,
-scripts/build/import_isror_zero_caps.py); the dungeon layer matches by its
-own region id. A hive member (an overwrite cap above zero) is left
-alone: the overwrite hive caps it with the hive's own limit.
+A second VSRO shard and ISRO-R's archived Tab_RefNest_Back keep the
+same nests, by region and anchor, with native caps (isror_zero_cap_caps.tsv;
+scripts/build/import_isror_zero_caps.py says which one a monster takes); the
+dungeon layer matches by its own region id. A hive member (an overwrite cap
+above zero) is left alone: the overwrite hive caps it with the hive's own
+limit.
 ==================
 */
 func restoreZeroCapNests(refs map[uint32]MonsterRef, nests []NestRow, caps map[populationEvidenceKey]int) {
@@ -429,6 +453,10 @@ them and the pillar dies with nothing to summon
 ================
 */
 func (t Template) withTempleEntry(from Template) Template {
+	// The Enraged scaling rides the same way (enraged.go).
+	t.EnragedScaling = from.EnragedScaling
+	t.EnragedSummons = from.EnragedSummons
+	t.TreasureLooks = from.TreasureLooks
 	t.TempleTriggers = from.TempleTriggers
 	t.PillarControls = from.PillarControls
 	t.TempleSummonControls = from.TempleSummonControls
@@ -614,6 +642,8 @@ type Instance struct {
 	// row and its creation-time home remain intact; simulation owns this flag
 	// together with population capacity, independently of actor lifetime.
 	NestDetached bool
+	// NaturalUnique survives stuck and cross-plane releases of natural spawns.
+	NaturalUnique bool
 	// GMSpawned marks an instance a GM command created
 	// (SpawnGMMonstersTracked). It fights and drops like any monster, but
 	// its loot is conjured, not hunted: the weekly seal board never counts
@@ -648,6 +678,9 @@ type Instance struct {
 	// stay the direct-attack refusal they always were
 	// (action.monsterBodyProtected), so no existing monster changes.
 	InertScenery bool
+	// KeepsFloor holds an arena monster on the floor it spawned on
+	// (LeavesFloor, floorhold.go): port-only, not native.
+	KeepsFloor bool
 	// CurrentHP is mutable instance state. Ref.MaxHP is only the static
 	// RefObjChar base; EffectiveMaxHP applies the client-pinned rarity and
 	// party-monster multipliers used by the target-status plane.
@@ -743,12 +776,20 @@ func (instance Instance) EffectiveMaxHP() uint32 {
 		multiplier *= 10
 	}
 	scaled := uint64(instance.Ref.MaxHP) * multiplier
-	// Port-only survival uniques retain their native body and skills at one twentieth HP.
-	if instance.Arena && instance.Ref.MonsterType == 3 {
-		scaled = max(uint64(1), scaled/20)
+	if instance.ArenaBoss() {
+		scaled = max(uint64(1), scaled/ArenaBossDivisor)
 	}
 	if scaled > math.MaxUint32 {
 		return math.MaxUint32
 	}
 	return uint32(scaled)
+}
+
+/*
+================
+ArenaBoss - the arena pool selects the reference grade, before rarity rolls.
+================
+*/
+func (instance Instance) ArenaBoss() bool {
+	return instance.Arena && instance.Ref.MonsterType == gradeUnique
 }

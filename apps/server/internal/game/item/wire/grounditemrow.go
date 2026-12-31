@@ -172,7 +172,12 @@ type GroundItemRow struct {
 	// byte shifts tint and the optional appear tail into the dword read.
 	HasOwner uint8
 	OwnerJID uint32
-	Tint     uint8
+	// Tint is natively the ground-item nameplate tint byte (1 = magic blue on
+	// client CIItem). Port-only (SRO_ATTACK_PET_EXPANSION): for pet-gear refs
+	// (IsPetGearRef) with rolled magic options, grounditem.Item.SpawnRow packs
+	// companion.PackGearGroundTint into this byte (bits 0..1 = blue rarity tier
+	// 0..3; bits 2..7 = the 6 affix category flags) with no wire-format change.
+	Tint uint8
 	// WithAppearTail selects the 0x30D7 single-object form, which appends the
 	// appear byte that drives the drop-in presentation.
 	WithAppearTail bool

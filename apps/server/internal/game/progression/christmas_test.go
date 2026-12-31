@@ -143,3 +143,36 @@ func TestChristmasGiftsFollowTheBootCheck(t *testing.T) {
 		t.Fatal("kept table not rolled", got)
 	}
 }
+
+/*
+================
+TestChristmasRewardCodenamesCoverEveryTable
+
+SRO_CHRISTMAS_REWARD_STACKS raises what this list names: every snow
+flake gift, So-Ok box gift and gift of the week, female variants
+included, each once.
+================
+*/
+func TestChristmasRewardCodenamesCoverEveryTable(t *testing.T) {
+	named := map[string]int{}
+	for _, codename := range ChristmasRewardCodenames() {
+		named[codename]++
+	}
+	gifts := append(append([]HalloweenGift{}, ChristmasGifts()...), SoOkChristmasDefaultGifts()...)
+	for _, weekly := range ChristmasWeeklyGifts() {
+		gifts = append(gifts, weekly.Gift)
+	}
+	for _, gift := range gifts {
+		if named[gift.Codename] != 1 || (gift.FemaleCodename != "" && named[gift.FemaleCodename] != 1) {
+			t.Fatalf("%s / %q not listed exactly once: %v", gift.Codename, gift.FemaleCodename, named)
+		}
+	}
+	for _, codename := range []string{
+		"ITEM_ETC_E051123_SPEED_UP_SCROLL", "ITEM_ETC_E060517_MON_GENERATION_BOX",
+		"ITEM_ETC_FIREWORK_CHAINBOMB", ChristmasLuckPotionCodename,
+	} {
+		if named[codename] != 1 {
+			t.Fatalf("%s missing from the reward list", codename)
+		}
+	}
+}

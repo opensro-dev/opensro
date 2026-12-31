@@ -13,17 +13,56 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 
+const DESKTOP = { width: 1024, height: 768 };
+// The later client's category list (item-mall-layout.ts MALL_CATEGORIES_LATER)
+// counts from Consumables: 0, Avatars 1, the basket last.
+const CONSUMABLES = "item-mall-category:0";
+const AVATARS = "item-mall-category:1";
+const BASKET = "item-mall-category:6";
+// Width, height and the product cards that fit: upright phones, a square
+// split screen, and a phone on its side without and with a browser bar.
+const PHONES = [ [ 320, 568, 2 ], [ 375, 375, 1 ], [ 375, 667, 3 ], [ 667, 375, 2 ], [ 667, 331, 2 ], [ 568, 320, 2 ], [
+	480,
+	320,
+	1
+], [ 320, 320, 1 ] ];
+// The first window waits for every interface asset of a cold dev server.
+const ADMIT_MS = 60000;
+// renewal-mall.ts RENEWAL_MALL_CATALOG.
+const LATER_MALL = "/assets/data/renewal-mall.json";
+
+/*
+================
+covered
+
+The other mall controls a control's rectangle meets; the game's own
+controls stand behind the mall.
+================
+*/
+function covered( control, controls ) {
+	const [x, y, w, h] = control.rect;
+	return controls.filter( ( { id, rect: [ox, oy, ow, oh] } ) =>
+		id.startsWith( "item-mall-" ) && id !== control.id && ox < x + w && ox + ow > x && oy < y + h && oy + oh > y
+	).map( other => other.id );
+}
+
 test( "Item Mall uses native category and merchandise controls", { timeout: 180000 }, async () => {
-	const { browser, page } = await launchProbeBrowser( { viewport: { width: 1024, height: 768 } } );
+	const { browser, page: desktop } = await launchProbeBrowser( { viewport: DESKTOP } );
+	await desktop.close();
+	// The phone layout is for a touch screen only (compact-hud.ts), and the
+	// pointer's kind is read once, so the page is a touch one from the start.
+	const context = await browser.newContext( { viewport: DESKTOP, hasTouch: true } );
+	const page = await context.newPage();
 	const directory = "temp/artifacts/item-mall";
 	const errors = [], reports = [];
 	page.on( "pageerror", error => errors.push( String( error ) ) );
 	try {
 		await mkdir( directory, { recursive: true } );
 		await page.goto( new URL( "/tests/browser/fixtures/ui-bridge.html", CLIENT_NEXT_BASE_URL ).href );
-		const fixture = await page.evaluateHandle( async () => {
+		const fixture = await page.evaluateHandle( async ( { levelCap, laterMall } ) => {
 			const { createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 			const { createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" );
@@ -57,9 +96,25 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 				characterResources = createCharacterResources( assets, renderer, location.origin );
 			let mannequinActors = [];
 
+			// The desktop half checks the original window, which a build without
+			// the later client's import shows; the later window has its own
+			// tests. So the interface reads that import as absent.
+			const absent = new Set();
+			const originalMall = Object.assign( Object.create( assets ), {
+				request( url, ...rest ) {
+					const id = assets.request( url, ...rest );
+					if ( new URL( url ).pathname === laterMall ) absent.add( id );
+					return id;
+				},
+				take( id ) {
+					const result = assets.take( id );
+					return result && absent.delete( id ) ? { kind: "error", message: laterMall, absent: true } : result;
+				}
+			} );
+
 			let scene, semantics;
 			const ui = createUi( {
-				assets,
+				assets: originalMall,
 				commands: command => commands.push( command ),
 				publish: value => {
 					scene = value;
@@ -84,6 +139,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 				session: { phase: "world", revision: 1, character: "Player" },
 				gameplay: {
 					localGid: 1,
+					levelCap,
 					pose: { ...entity, angle: 0 },
 					vitals: [],
 					inventory: [],
@@ -93,6 +149,8 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 					inventoryPending: false,
 					itemMall: {
 						silk: 100,
+						earnedSilk: 0,
+						earnedTradable: true,
 						giftSilk: 0,
 						points: 10,
 						pending: false,
@@ -228,6 +286,14 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 				},
 				/*
     ================
+    edit
+    ================
+    */
+				edit( id, value ) {
+					ui.event( { kind: "edit", id, value } );
+				},
+				/*
+    ================
     dispose
     ================
     */
@@ -238,7 +304,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 					renderer.dispose();
 				}
 			};
-		} );
+		}, { levelCap: configuredLevelCap(), laterMall: LATER_MALL } );
 		try {
 			/*
 			================
@@ -247,7 +313,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 			================
 			*/
 			async function compactFrame( requiredId, enabled = false ) {
-				const deadline = Date.now() + 25000;
+				const deadline = Date.now() + ADMIT_MS;
 				let row;
 				do {
 					row = await fixture.evaluate( f => f.draw() );
@@ -265,17 +331,13 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 				assert.fail( `Compact Mall did not admit ${requiredId}: ${JSON.stringify( row )}` );
 			}
 			for (
-				const [width, height, visibleProducts] of [ [ 320, 568, 2 ], [ 375, 375, 1 ], [ 375, 667, 3 ], [
-					667,
-					375,
-					2
-				] ]
+				const [width, height, visibleProducts] of PHONES
 			) {
 				await page.setViewportSize( { width, height } );
 				await fixture.evaluate( f => f.draw() );
 				await fixture.evaluate( f => f.activate( "item-mall" ) );
-				await compactFrame( "item-mall-category:1" );
-				await fixture.evaluate( f => f.activate( "item-mall-category:1" ) );
+				await compactFrame( CONSUMABLES );
+				await fixture.evaluate( ( f, id ) => f.activate( id ), CONSUMABLES );
 				const catalogue = await compactFrame( "item-mall-buy:0" );
 				assert.equal( catalogue.controls.filter( c => c.id.startsWith( "item-mall-tab:" ) ).length, 5 );
 				assert.equal(
@@ -295,6 +357,13 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 						);
 						if ( /^item-mall-(buy|wear|reserve):/.test( control.id ) ) {
 							assert.ok( y + h <= height - 48, `${control.id} must not overlap pagination` );
+						}
+						if ( control.id === "item-mall-search" ) {
+							assert.deepEqual(
+								covered( control, row.controls ),
+								[],
+								`the search at ${width}x${height}`
+							);
 						}
 					}
 				}
@@ -354,13 +423,47 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 				await fixture.evaluate( f => f.activate( "item-mall-close" ) );
 				await fixture.evaluate( f => f.draw() );
 			}
+			// A search survives turning the phone, and its field stays clear.
+			await page.setViewportSize( { width: 375, height: 667 } );
+			await fixture.evaluate( f => f.draw() );
+			await fixture.evaluate( f => f.activate( "item-mall" ) );
+			await compactFrame( CONSUMABLES );
+			await fixture.evaluate( ( f, id ) => f.activate( id ), CONSUMABLES );
+			await compactFrame( "item-mall-search" );
+			await fixture.evaluate( f => f.edit( "item-mall-search", "HP" ) );
+			for ( const [width, height] of [ [ 667, 331 ], [ 375, 667 ], [ 568, 320 ] ] ) {
+				await page.setViewportSize( { width, height } );
+				await fixture.evaluate( f => f.draw() );
+				// A frame can still show the screen before the turn: wait for the
+				// pager's right button to stand in this screen's corner.
+				const turnedBy = Date.now() + ADMIT_MS;
+				let turned, next;
+				do {
+					turned = await compactFrame( "item-mall-buy:0" );
+					next = turned.controls.find( c =>
+						c.id.startsWith( "item-mall-page:" ) && c.rect[0] === width - 48 && c.rect[1] === height - 48
+					);
+				} while ( !next && Date.now() < turnedBy );
+				assert.ok( next, `no pager in the corner at ${width}x${height}` );
+				const field = turned.controls.find( c => c.id === "item-mall-search" );
+				assert.equal( field?.value, "HP", `the search is kept at ${width}x${height}` );
+				const card = turned.controls.find( c => c.id === "item-mall-buy:0" );
+				assert.ok( card.rect[1] + card.rect[3] <= height - 48, `the card is clear at ${width}x${height}` );
+				assert.deepEqual( covered( field, turned.controls ), [], `the search is clear at ${width}x${height}` );
+				await page.screenshot( { path: `${directory}/turned-${width}x${height}.png` } );
+			}
+			await fixture.evaluate( f => f.edit( "item-mall-search", "" ) );
+			await fixture.evaluate( f => f.activate( "item-mall-home" ) );
+			await fixture.evaluate( f => f.draw() );
+			await fixture.evaluate( f => f.activate( "item-mall-close" ) );
+			await fixture.evaluate( f => f.draw() );
 			// A transient short viewport need not expose the whole Mall, but must
 			// never submit negative geometry or retain a failed UI frame.
 			await page.setViewportSize( { width: 667, height: 200 } );
 			await fixture.evaluate( f => f.draw() );
 			await fixture.evaluate( f => f.activate( "item-mall" ) );
-			await compactFrame( "item-mall-category:1" );
-			await fixture.evaluate( f => f.activate( "item-mall-category:1" ) );
+			await compactFrame( CONSUMABLES );
+			await fixture.evaluate( ( f, id ) => f.activate( id ), CONSUMABLES );
 			await compactFrame( "item-mall-buy:0" );
 			await fixture.evaluate( f => f.activate( "item-mall-view:preview" ) );
 			await compactFrame( "item-mall-root:4" );
@@ -368,9 +471,9 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 			await fixture.evaluate( f => f.draw() );
 			await fixture.evaluate( f => f.activate( "item-mall-close" ) );
 			await fixture.evaluate( f => f.draw() );
-			await page.setViewportSize( { width: 1024, height: 768 } );
+			await page.setViewportSize( DESKTOP );
 			for (
-				const [name, action] of [ [ "home", "item-mall" ], [ "catalogue", "item-mall-category:1" ], [
+				const [name, action] of [ [ "home", "item-mall" ], [ "catalogue", CONSUMABLES ], [
 					"confirmation",
 					"item-mall-buy:0"
 				] ]
@@ -418,7 +521,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 			await fixture.evaluate( f => f.draw() );
 			await fixture.evaluate( f => f.activate( "item-mall-cancel" ) );
 			await fixture.evaluate( f => f.draw() );
-			await fixture.evaluate( f => f.activate( "item-mall-category:2" ) );
+			await fixture.evaluate( ( f, id ) => f.activate( id ), AVATARS );
 			const unworn = await compactFrame( "item-mall-wear:0", true );
 			assert.equal( unworn.controls.find( c => c.id === "item-mall-wear:0" )?.disabled, false );
 			await fixture.evaluate( f => f.activate( "item-mall-wear:0" ) );
@@ -442,7 +545,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 			const restored = await fixture.evaluate( f => f.draw() );
 			assert.equal( restored.mannequin, unworn.mannequin );
 			reports.push( { name: "mannequin", ...worn }, { name: "worn-purchase", ...wornBuy } );
-			await fixture.evaluate( f => f.activate( "item-mall-category:1" ) );
+			await fixture.evaluate( ( f, id ) => f.activate( id ), CONSUMABLES );
 			await fixture.evaluate( f => f.draw() );
 			await fixture.evaluate( f => f.activate( "item-mall-page:1" ) );
 			const secondPage = await fixture.evaluate( f => f.draw() );
@@ -459,7 +562,7 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 			await page.screenshot( { path: `${directory}/reservation.png` } );
 			await fixture.evaluate( f => f.activate( "item-mall-question-confirm" ) );
 			await fixture.evaluate( f => f.draw() );
-			await fixture.evaluate( f => f.activate( "item-mall-category:7" ) );
+			await fixture.evaluate( ( f, id ) => f.activate( id ), BASKET );
 			const reserved = await fixture.evaluate( f => f.draw() );
 			assert.equal( reserved.controls.filter( c => c.id.startsWith( "item-mall-buy:" ) ).length, 1 );
 			assert.equal( reserved.controls.find( c => c.id === "item-mall-buy-all" )?.disabled, false );

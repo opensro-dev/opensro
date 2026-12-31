@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 
@@ -18,7 +19,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import(
 				Array.from( document.scripts ).find( s => s.src && new URL( s.src ).pathname === "/src/bootstrap.ts" )
 					.src
@@ -32,6 +33,8 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				renderer = createRenderer( canvas ),
 				assets = createAssets(),
 				commands = [];
+			// Native texture requests wait for the renderer format negotiation.
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene = null, semantics = null;
 			const skill = {
 				id: 3,
@@ -54,6 +57,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
 					localGid: 1,
+					levelCap,
 					skills: [ 3 ],
 					skillCatalog: [ skill ],
 					quickSlots: [ { slot: 1, kind: 0x49, payload: 3 } ],
@@ -155,7 +159,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				semantics: () => semantics
 			};
 			await settle();
-		} );
+		}, configuredLevelCap() );
 		const rows = await page.evaluate( () =>
 			quickbarFixture.semantics().controls.filter( c => c.id.startsWith( "hotbar:" ) ).map( c => c.id )
 		);
@@ -291,10 +295,17 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				icon: quads.find( q =>
 					q.texture.endsWith( "/sword_smash_a.texture" ) && q.rect[0] === slot[0] && q.rect[1] === slot[1]
 				)?.color[3],
-				border: quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) ).map( q => q.color[3] )
+				frame: quads.some( q =>
+					q.color[3] === 110 / 255 && q.rect[0] <= slot[0] && q.rect[1] <= slot[1] &&
+					q.rect[0] + q.rect[2] >= slot[0] + slot[2] && q.rect[1] + q.rect[3] >= slot[1] + slot[3]
+				),
+				border: quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) ).map( q =>
+					q.color[3]
+				)
 			};
 		} );
-		assert.equal( alpha.icon, 110 / 255, "548700 transparency still applies to a hovered shortcut icon" );
+		assert.equal( alpha.icon, 1, "the linked shortcut icon retains its own opacity" );
+		assert.equal( alpha.frame, true, "the extended slot frame fades behind the icon" );
 		assert.deepEqual(
 			alpha.border,
 			Array( 8 ).fill( 196 / 255 ),
@@ -345,7 +356,11 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 		await page.screenshot( { path: "temp/artifacts/quickslots/cooldown.png" } );
 		const before = await page.evaluate( () => quickbarFixture.commands.length );
 		await page.locator( '[data-ui-id="hotbar:41"]' ).click();
-		assert.equal( await page.evaluate( () => quickbarFixture.commands.length ), before );
+		// The simulation owns cooldown admission and late-press queueing.
+		// This fixture captures intent at the HUD boundary, before decidePress.
+		assert.deepEqual( await page.evaluate( n => quickbarFixture.commands.slice( n ), before ), [
+			{ kind: "gameplay", command: { kind: "skill", skillId: 3, gid: 8 } }
+		] );
 		for (
 			const [name, vertical, double] of [ [ "horizontal-one", false, false ], [ "horizontal-two", false, true ], [
 				"vertical-one",
@@ -407,8 +422,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				r = [ 0, 0, 32, 32 ];
 			const atlas = quickslotCooldownQuads(
 				[ { skill: 3, group: 0, startedAtMs: 1000, durationMs: 5000 } ],
-				3,
-				0,
+				{ id: 3 },
 				3500,
 				r,
 				clip

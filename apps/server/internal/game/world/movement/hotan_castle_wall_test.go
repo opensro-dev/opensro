@@ -56,8 +56,8 @@ func TestHotanCastlePrecinctWall(t *testing.T) {
 
 	// The reported point stands on the castle apron (object owner), at
 	// the apron's height - the player was inside the precinct.
-	owner, height, ok := validator.ResolveNavOwner(
-		simulation.Spawn{RegionID: region, X: 837.7, Y: 256.8, Z: 1532.9}, simulation.NavOwner{})
+	apron := simulation.Spawn{RegionID: region, X: 837.7, Y: 256.8, Z: 1532.9}
+	owner, height, ok := validator.ResolveNavOwner(apron, simulation.NavOwner{})
 	if !ok || owner.Kind != simulation.NavOwnerObject || math.Abs(height-256.78) > 0.5 {
 		t.Fatalf("reported point: owner %+v height %.2f ok %v, want the castle apron at ~256.8", owner, height, ok)
 	}
@@ -66,9 +66,16 @@ func TestHotanCastlePrecinctWall(t *testing.T) {
 	if wall.Outcome == ClipArrived || wall.Rest.Z > 1510 {
 		t.Fatalf("outside approach: outcome %s rest %+v, want the walk to never cross the wall (z 1509)", wall.Outcome, wall.Rest)
 	}
-	exit := validator.ClipMovementPath(spawnAt(region, 837.7, 1532.9), spawnAt(region, 837.7, 1440))
-	if exit.Outcome != ClipBlocked || math.Abs(exit.Rest.Z-1509.09) > 0.5 {
+	// Use the reported height. spawnAt supplies zero, below the entire
+	// precinct, so it tests a terrain approach instead of the apron.
+	outside := spawnAt(region, 837.7, 1440)
+	exit := validator.ClipMovementPath(apron, outside)
+	if exit.Outcome != ClipBlocked || exit.RestOwner.Kind != simulation.NavOwnerObject || math.Abs(exit.Rest.Z-1509.09) > 0.5 {
 		t.Fatalf("inside exit: outcome %s rest %+v, want blocked at the wall (z ~1509)", exit.Outcome, exit.Rest)
+	}
+	below := validator.ClipMovementPath(spawnAt(region, apron.X, apron.Z), outside)
+	if below.Outcome != ClipBlocked || below.RestOwner != simulation.TerrainOwner() || below.Rest.Z < 1509 {
+		t.Fatalf("from below the precinct: %+v, want blocked on terrain", below)
 	}
 
 	gate := validator.ClipMovementPath(spawnAt(region, 1130, 1460), spawnAt(region, 1130, 1560))

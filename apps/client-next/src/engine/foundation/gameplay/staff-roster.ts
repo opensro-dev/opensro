@@ -131,6 +131,22 @@ export function staffEntry(
 
 /*
 ================
+nameWithoutStaffTag
+
+The visible name after a separate role tag on a board or in chat: a name that
+already starts with the tag ("[GM]Test2" under "[GM]") drops that copy,
+so the line reads "[GM] Test2:" and not "[GM] [GM]Test2:" (owner,
+2026-11-28). The whisper target keeps the full name.
+================
+*/
+export function nameWithoutStaffTag( name: string, tag: string ): string {
+	const bare = tag.trim();
+	if ( !bare || !name.startsWith( bare ) ) return name;
+	return name.slice( bare.length ).trimStart() || name;
+}
+
+/*
+================
 staffBoardName
 
 The name board's text for a player: the role tag before the name. A
@@ -144,8 +160,9 @@ export function staffBoardName(
 	roster: readonly StaffRosterEntry[] | undefined
 ): string {
 	if ( entity.kind !== "player" && entity.kind !== "local-player" || entity.boardName !== undefined ) return shown;
-	const entry = staffEntry( roster, entity.name );
-	return entry && shown && !shown.startsWith( entry.tag ) ? entry.tag + shown : shown;
+	const tag = staffEntry( roster, entity.name )?.tag.trim();
+	if ( !tag || !shown || shown === tag ) return shown;
+	return tag + " " + nameWithoutStaffTag( shown, tag );
 }
 
 /*

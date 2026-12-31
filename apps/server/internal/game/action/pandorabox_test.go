@@ -329,3 +329,20 @@ func TestPandoraBoxOpensWithTheNativeLines(t *testing.T) {
 		t.Fatalf("the job's next tick at %d and last at %d", event.nextMs-rigidTestNowMs, event.endsAtMs-rigidTestNowMs)
 	}
 }
+
+/*
+================
+TestPandoraCaveKeepsBox
+================
+*/
+func TestPandoraCaveKeepsBox(t *testing.T) {
+	rt, c, use := pandoraUseFixture(t, scrollTestDungeon)
+	var result OpResult
+	before := summonScrollRowLeft(c, PandoraBoxItem)
+	if rt.usePandoraBox(use, &result) || !hasBanner(result.Frames, pandoraCaveLine) {
+		t.Fatalf("expected the cave reason, got %+v", result)
+	}
+	if summonScrollRowLeft(c, PandoraBoxItem) != before || len(rt.pandora.events) != 0 {
+		t.Fatal("cave refusal spent the box or scheduled a wave")
+	}
+}

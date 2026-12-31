@@ -289,3 +289,85 @@ func TestTrailRouteSkipsAheadToANewerPointInReach(t *testing.T) {
 		}
 	}
 }
+
+// The two floors of the staircase test: a deck from x = deckEdgeX on, level
+// with the ground where it begins; the ground falls away below it and ends at
+// the deck's foot.
+const (
+	deckEdgeX  = 100.0
+	deckFootX  = 200.0
+	deckHeight = 40.0
+	deckFall   = 0.3
+)
+
+/*
+================
+deckFloors
+
+A walk under the deck stays on the ground and stops at its foot. A walk
+that starts at the deck's height, or sets out before its edge, is on it.
+================
+*/
+func deckFloors(from, to Spawn) (Spawn, *MoveError) {
+	if from.X <= deckEdgeX || from.Y >= deckHeight-petTrailFloorSlack {
+		to.Y = deckHeight
+		return to, nil
+	}
+	to.X = min(to.X, deckFootX)
+	to.Y = deckHeight - deckFall*max(0, to.X-deckEdgeX)
+	return to, nil
+}
+
+/*
+================
+TestFollowerUnderTheOwnersDeckComesOutAndUp
+
+The owner walked up onto a staircase; the follower stands on the ground
+below it (a player's Buffalo that walked to and fro under a town gate's
+stairs). The owner's trail passes over it: it goes back to where the trail
+meets its own ground, and up, instead of walking between the points above.
+================
+*/
+func TestFollowerUnderTheOwnersDeckComesOutAndUp(t *testing.T) {
+	const placedX = 180.0
+	p := NewPetFollower(55, Spawn{RegionID: detourRegion, X: placedX, Y: deckHeight - deckFall*(placedX-deckEdgeX), Z: 100})
+	p.SetOwnerTrail(true)
+	for x := 40.0; x <= 300; x += petTrailSpacing {
+		p.noteOwner(Spawn{RegionID: detourRegion, X: x, Y: deckHeight, Z: 100})
+	}
+	owner := Spawn{RegionID: detourRegion, X: 300, Y: deckHeight, Z: 100}
+	for now := int64(trailTestStepMs); now <= 20000; now += trailTestStepMs {
+		p.Advance(owner, detourSpeed, now, deckFloors)
+	}
+	at := p.Position(20000)
+	if at.Y != deckHeight || WorldDistance2D(at, owner) > PetFollowDistance+1 {
+		t.Fatalf("the follower stands at %+v, %.0f from its owner", at, WorldDistance2D(at, owner))
+	}
+}
+
+/*
+================
+TestFollowerOnItsNewestTrailPointWaits
+
+The owner's goal is out of reach from the newest trail point: the follower
+waits there. It does not go back to an older point, which only leads here.
+================
+*/
+func TestFollowerOnItsNewestTrailPointWaits(t *testing.T) {
+	p := NewPetFollower(55, Spawn{RegionID: detourRegion, X: 60, Z: 100})
+	p.SetOwnerTrail(true)
+	p.trail = []Spawn{{RegionID: detourRegion, X: 20, Z: 100}, {RegionID: detourRegion, X: 40, Z: 100}, {RegionID: detourRegion, X: 60, Z: 100}}
+	owner := Spawn{RegionID: detourRegion, X: 260, Z: 100}
+	walled := func(from, to Spawn) (Spawn, *MoveError) {
+		if to.X > 61 {
+			return from, nil
+		}
+		return to, nil
+	}
+	for now := int64(trailTestStepMs); now <= 10000; now += trailTestStepMs {
+		p.AdvanceTo(owner, owner, detourSpeed, now, detourReach, walled)
+		if at := p.Position(now); at.X != 60 {
+			t.Fatalf("the follower left its place at %d ms: %+v", now, at)
+		}
+	}
+}

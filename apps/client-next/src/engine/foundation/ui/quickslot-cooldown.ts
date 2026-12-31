@@ -9,7 +9,7 @@ Inventory and quickslots resolve the same receipt-owned cooldown rows.
 */
 import { itemCooldown, type ItemCooldown } from "@/engine/foundation/gameplay/item-cooldowns";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import type { SkillCooldown } from "@/engine/foundation/gameplay/skill-cooldowns";
+import { sharesTimer, type SkillCooldown, type TimedSkill } from "@/engine/foundation/gameplay/skill-cooldowns";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 const ROOT = "Media/";
 /*
@@ -33,15 +33,12 @@ quickslotCooldownQuads
 */
 export function quickslotCooldownQuads(
 	rows: readonly SkillCooldown[],
-	skill: number,
-	group: number,
+	skill: TimedSkill,
 	now: number,
 	r: UiRect,
 	clip: UiRect
 ): UiQuad[] {
-	const row = rows.find( c =>
-		(c.skill === skill || !!group && c.group === group) && now < c.startedAtMs + c.durationMs + 500
-	);
+	const row = rows.find( c => sharesTimer( c, skill ) && now < c.startedAtMs + c.durationMs + 500 );
 	if ( !row ) return [];
 	return cooldownQuads( row.startedAtMs, row.durationMs, now, r, clip );
 }

@@ -28,6 +28,7 @@ the later icon files and the marker.
 ===========================================================================
 """
 import json
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +72,9 @@ LATER_TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdat
 # land in the marker. store_tabs are later refshoptab codes whose goods'
 # items stage when the tree lacks them, each of one of store_kinds
 # (type prefixes); ui_symbols are textuisystem captions carried over.
+# worn rows are equipment: they bring their worn models along and lose
+# their links to later items. gate decides instead of an on/off flag.
+# retype gives a row's four type numbers another set in the tree.
 # ================
 @dataclass(frozen=True)
 class ItemsImport:
@@ -84,6 +88,9 @@ class ItemsImport:
 	store_tabs: tuple = ()
 	store_kinds: tuple = ()
 	ui_symbols: tuple = ()
+	worn: bool = False
+	gate: Callable | None = None
+	retype: Callable | None = None
 
 
 # ================
@@ -91,7 +98,7 @@ class ItemsImport:
 # ================
 def flag_enabled(spec, env=None):
 	"""True only when the spec's switch names an on value; unset is native."""
-	return build_env.switch(spec.flag, env)
+	return spec.gate(env) if spec.gate else build_env.switch(spec.flag, env)
 
 
 # ================
@@ -101,8 +108,8 @@ def flag_enabled(spec, env=None):
 # order, then each wanted (codename, type prefixes) pair. A missing or
 # miscast row refuses: the feature would pay or sell an item the
 # tables do not carry. Every row must name a drop model and an icon; a
-# worn model would mean the source is not the client this was read
-# from.
+# worn model on a row not marked worn would mean the source is not the
+# client this was read from.
 # ================
 def select_rows(spec, later_rows, wanted=()):
 	by_code = {}
@@ -117,7 +124,7 @@ def select_rows(spec, later_rows, wanted=()):
 		if len(row) != items.ITEM_COLUMNS or not any(
 				row[items.TYPE_FIRST:items.TYPE_FIRST + len(kind)] == list(kind) for kind in kinds):
 			raise ValueError(f"{spec.label} row {code} is not of type {' or '.join('/'.join(kind) for kind in kinds)}")
-		if row[items.MODEL] not in ("", "0", items.UNUSED):
+		if not spec.worn and row[items.MODEL] not in ("", "0", items.UNUSED):
 			raise ValueError(f"{spec.label} row {code} names a worn model ({row[items.MODEL]!r})")
 		for column in (items.DROP_MODEL, items.ICON):
 			if row[column] in ("", "0", items.UNUSED):
@@ -180,7 +187,7 @@ def carry_captions(spec, source, base):
 # captions, the later icon files the marker records and the marker.
 # ================
 def remove_import(spec, variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.strip_records(variant, UI_TABLE, prior.get("captions", []))
 	variant_tables.remove_shard(variant, ITEM_MANIFEST, spec.item_shard)
 	variant_tables.remove_later_assets(variant, prior.get("assets", []))
@@ -229,10 +236,13 @@ def carried_items(spec, variant):
 # ================
 # staged_item
 # ================
-def staged_item(row, identity):
-	converted = list(row)
+def staged_item(spec, row, identity):
+	converted = items.without_links(row) if spec.worn else list(row)
 	converted[items.IDENTITY] = str(identity)
 	converted[items.PLACEHOLDER_NAME] = items.UNUSED
+	if spec.retype:
+		kind = slice(items.TYPE_FIRST, items.TYPE_FOURTH + 1)
+		converted[kind] = spec.retype(converted[kind])
 	return converted
 
 
@@ -246,7 +256,7 @@ def stage_items(spec, variant, v1696_root, marker, prior, extras):
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	# A rebuild starts from the tables without this import's own rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.strip_records(variant, UI_TABLE, prior.get("captions", []))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
@@ -263,13 +273,13 @@ def stage_items(spec, variant, v1696_root, marker, prior, extras):
 		# characters alike (#3994).
 		occupied = published_ids.occupied_objects(variant, (spec.item_shard,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, codes, prior.get("items", {}))
-		staged = [staged_item(row, allocated[row[items.CODENAME]]) for row in rows]
+		staged = [staged_item(spec, row, allocated[row[items.CODENAME]]) for row in rows]
 		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
 		base_names = variant.read(variant_tables.text_path(NAME_TABLE))
 		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged, extras["texts"])
 		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 		added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
-		assets = shared.copy_asset_closure(staged, variant, archives, worn=False)
+		assets = shared.copy_asset_closure(staged, variant, archives, worn=spec.worn)
 		if extras["assets"]:
 			assets = assets + shared.copy_resource_closure(extras["assets"], variant, archives)
 		ui_text, captions = carry_captions(spec, read_later, variant.read(variant_tables.text_path(UI_TABLE))) \

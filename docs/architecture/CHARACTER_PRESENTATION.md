@@ -25,15 +25,19 @@ simulation worker ──WorldBatch──▶ presentation.apply           (runtim
                                        ▼
                           renderer characters.prepare          (runtime/renderer/characters/characters.ts)
                            sampleFrameActors → hierarchy.update → testHeld → selectBodies →
-                           planBatches → simulateEmitters → recordVisible → retireUnplanned →
-                           evaluateNeededPoses → prepareGroup (rows, palettes, GPU samples)
+                           plan → simulate → recordVisible → retireUnplanned →
+                           evaluateNeeded → prepareGroup (rows, palettes, GPU samples)
                                        ▼
                           device passes: GPU skeleton pass, skinning, draw
 ```
 
-`runtime.ts` calls `presentation.apply` when a batch arrives,
-`characters.step` once per rendered frame, and `renderer.frame` (which runs
-`characters.prepare`) right after. Everything above runs on the main thread.
+The frame loop (`runtime-frame.ts`) calls `presentation.apply` when a batch
+arrives, then `characters.step`, then `renderer.frame` (which runs
+`characters.prepare`). In a crowd (96 world rows or more, while the local
+player stands still) `createCrowdCadence` (`native-cadence.ts`) paces the last
+two: `characters.step` runs at about 60 Hz at most, and `characters.prepare`
+spreads its planning and upload over separate frames. The frames between submit
+the retained draws again. Everything above runs on the main thread.
 The simulation worker owns movement, combat and every other simulation rule.
 Presentation derives visual intent from what the worker publishes and never
 writes simulation state.
@@ -142,9 +146,12 @@ inputs, so it was not built.
   GPU animation sampling, movement interpolation, sockets, particles,
   cloth and retained draw submission.
 
-### What runs at render frequency today
+### What ran at render frequency on 2026-12-06
 
-Busy crowd, drag row (`fps-bench --at crowd --only drag --cpu`, 158 fps):
+This is the measurement the design below started from. Since then the GPU
+animation clock, placement from the actor table and the crowd cadence (all
+described in this document) have landed, so measure again before you use these
+numbers. Busy crowd, drag row (`fps-bench --at crowd --only drag --cpu`, 158 fps):
 `characters.prepare` takes 2.12 ms of a 5.62 ms frame.
 
 | Stage | ms/frame | Why it runs every frame |

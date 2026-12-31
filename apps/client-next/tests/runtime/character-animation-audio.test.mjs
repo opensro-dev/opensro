@@ -1625,8 +1625,10 @@ cancel
 		5,
 		-7
 	] );
-	assert.equal( panners[0].distanceModel, "linear" );
-	assert.equal( gains[0].gain.value, Math.pow( 10, -.5 ) );
+	assert.equal( panners[0].rolloffFactor, 0 );
+	// Level 50 is -10 dB; the 20 dB left above the floor fade over 200 units.
+	const fade = (Math.hypot( 120, 5, 7 ) - 100) / 200 * -20;
+	assert.ok( Math.abs( 20 * Math.log10( gains[0].gain.value ) - (-10 + fade) ) < 1e-9 );
 	audio.options( {
 		bgm: 30,
 		effects: 50,

@@ -235,15 +235,13 @@ func (rt *Runtime) armElementalFactsSession(key petOwnerKey, state *petSession, 
 			}
 			return true
 		})
-		facts.expansionOK = len(facts.pets) > 0 && !rt.inFreeBattle(owner) &&
-			!wearsJobSuit(owner, rt.deps.ItemReferences()) &&
-			petExpansionWorld(owner)
+		facts.expansionOK = len(facts.pets) > 0 && rt.petExpansionOwnerAllowed(owner)
 	}
 	guard.Release()
 	if facts.ownerViable {
-		if ownerWorld, ok := rt.Worlds.SnapshotExisting(simulation.WorldKey(key.division, owner.Name)); ok {
+		if at, ok := rt.Worlds.LivePoseAt(simulation.WorldKey(key.division, owner.Name), now); ok {
 			facts.townJudged = true
-			facts.inTown = townRegion(ownerWorld.LiveSpawnAt(now).RegionID)
+			facts.inTown = townRegion(at.RegionID)
 		}
 	}
 	ownerKey := petOwnerKey{division: key.division, name: strings.ToLower(owner.Name)}
@@ -361,7 +359,7 @@ input weighs the same facts the copy's admission and loop gates weigh:
 hasElementalCandidate is the loop's own record filter, the expansion
 facts are petExpansionAllowed's owner half (its pet half is the kind
 match the filter already enforced), and the town verdict reads the
-world the judged pet tick reads (SnapshotExisting). Judged is false
+pose the judged pet tick reads (LivePoseAt). Judged is false
 when the facts cannot decide - the owner has no world entry yet, so
 the copy path seeds and judges it exactly as before. A walk the facts
 admit still takes the copy: the selected lanes read step.snapshot
@@ -378,18 +376,17 @@ func (rt *Runtime) elementalWalkRefused(division string, owner *enterworld.Chara
 	rt.deps.Read(division, func() {
 		admitted = !owner.DeletePending && enterworld.CharacterAlive(owner) && hasElementalCandidate(owner, q)
 		if admitted {
-			expansionOK = !rt.inFreeBattle(owner) && !wearsJobSuit(owner, rt.deps.ItemReferences()) &&
-				petExpansionWorld(owner)
+			expansionOK = rt.petExpansionOwnerAllowed(owner)
 		}
 	})
 	if !admitted || !expansionOK {
 		return true, true
 	}
-	ownerWorld, ok := rt.Worlds.SnapshotExisting(simulation.WorldKey(division, owner.Name))
+	at, ok := rt.Worlds.LivePoseAt(simulation.WorldKey(division, owner.Name), now)
 	if !ok {
 		return false, false
 	}
-	return !q.allowTown && townRegion(ownerWorld.LiveSpawnAt(now).RegionID), true
+	return !q.allowTown && townRegion(at.RegionID), true
 }
 
 /*
@@ -430,7 +427,7 @@ func (rt *Runtime) elementalCompanionMatching(division string, owner *enterworld
 	snapshot := rt.characterSnapshotCompanionAdmitted(division, owner, func(c *enterworld.Character) bool {
 		return !c.DeletePending && enterworld.CharacterAlive(c) && hasElementalCandidate(c, q)
 	})
-	if snapshot == nil || snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || !allowTown && rt.inTown(division, snapshot) {
+	if snapshot == nil || snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || !allowTown && rt.inTownAt(division, snapshot, now) {
 		return step, false
 	}
 	return rt.elementalSelect(division, snapshot, q, now)
@@ -455,7 +452,7 @@ func (rt *Runtime) elementalMatchingOnFacts(division string, owner *enterworld.C
 		snapshot = rt.characterSnapshotCompanionAdmitted(division, owner, func(c *enterworld.Character) bool {
 			return !c.DeletePending && enterworld.CharacterAlive(c) && hasElementalCandidate(c, q)
 		})
-		if snapshot == nil || snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || !q.allowTown && rt.inTown(division, snapshot) {
+		if snapshot == nil || snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || !q.allowTown && rt.inTownAt(division, snapshot, now) {
 			return step, false
 		}
 		facts.snapshot = snapshot
@@ -491,7 +488,7 @@ func (rt *Runtime) elementalSelect(division string, snapshot *enterworld.Charact
 		if !samePlaneAdjacent(from, at) || q.passive != "Tailwind" && areaDistance(from, at) > 20*petAreaPerMeter || !allowTown && townRegion(from.RegionID) {
 			continue
 		}
-		ref, found := rt.cosReference(pet)
+		ref, found := rt.cosReference(pet, snapshot)
 		if !found {
 			continue
 		}

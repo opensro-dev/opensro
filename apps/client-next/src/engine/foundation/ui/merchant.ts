@@ -130,14 +130,25 @@ export function merchantBinding( item: InventoryItem | ShopOffer | BuybackOffer 
 			item.durability,
 			item.variance,
 			item.magic,
+			item.sockets,
 			item.typeFlags,
 			item.summon,
 			item.durationMs,
-			item.label
+			item.label,
+			item.binding
 		] );
 	}
 	if ( "maxStack" in item ) {
-		return JSON.stringify( [ item.refObjId, item.price, item.maxStack, item.purchaseLimit, item.contents ] );
+		return JSON.stringify( [
+			item.refObjId,
+			item.price,
+			item.maxStack,
+			item.purchaseLimit,
+			item.contents,
+			item.resale,
+			item.currency,
+			item.prices
+		] );
 	}
 	return JSON.stringify( [ item.refObjId, item.price, item.quantity, item.plus ] );
 }
@@ -252,7 +263,15 @@ export function merchantQuote(
 		merchantHonorAffordable( item, quantity, shop?.honorPoints );
 	const valid = quantity >= 1 && quantity <= maximum && total !== null && total <= 0x7fffffffffffffffn &&
 		(selection.kind === "sell" || affordable);
-	return { item, quantity, maximum, total, valid, quantityMode: merchantQuantityMode( selection.kind, item ) };
+	return {
+		item,
+		quantity,
+		maximum,
+		total,
+		valid,
+		...(sale?.disposal ? { disposal: sale.disposal, retire: sale.retire } : {}),
+		quantityMode: merchantQuantityMode( selection.kind, item )
+	};
 }
 
 /*
@@ -389,7 +408,7 @@ Container identity is captured with the quote, so a replaced transport cannot
 inherit a pending buy or sell confirmation.
 ================
 */
-export function merchantCommand( selection: MerchantSelection, quantity: number ) {
+export function merchantCommand( selection: MerchantSelection, quantity: number, disposal?: string ) {
 	if ( selection.kind === "buyback" ) return { kind: "shop-buyback" as const, id: selection.id };
 	if ( selection.kind === "buy" ) {
 		return selection.cosGid ?
@@ -404,5 +423,16 @@ export function merchantCommand( selection: MerchantSelection, quantity: number 
 	}
 	return selection.cosGid ?
 		{ kind: "cos-shop-sell" as const, gid: selection.cosGid, slot: selection.slot, quantity } :
-		{ kind: "shop-sell" as const, slot: selection.slot, quantity };
+		{ kind: "shop-sell" as const, slot: selection.slot, quantity, ...(disposal ? { disposal } : {}) };
+}
+
+/*
+================
+merchantRows
+================
+*/
+export function merchantRows( game: import("@/engine/contracts/ui").UiView["gameplay"] | undefined ) {
+	return game?.shop?.cosGid ?
+		game.cosRecords?.find( record => record.gid === game.shop?.cosGid )?.inventory ?? [] :
+		game?.inventory ?? [];
 }

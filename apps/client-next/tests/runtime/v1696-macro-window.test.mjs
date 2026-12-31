@@ -10,6 +10,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { exerciseRecovery, recoveryBag } from "../helpers/unified-recovery.mjs";
+import { exercisePotionSliders } from "../helpers/sro-macro-potion-window.mjs";
 
 const { ITEM_WIRE_FIELDS } = await import( "../../src/engine/contracts/item-wire-fields.ts" );
 const STEPS = 80;
@@ -125,7 +127,20 @@ test("Auto Hunt shows both local options and only commits checkbox edits on Save
 	assert.equal( control( out, dots ).selected, true );
 });
 
+import { checkHuntDropdowns } from "../helpers/macro-hunt-dropdowns.mjs";
+
 for ( const authored of [ false, true ] ) {
+	test(`${authored ? "authored" : "fallback"} Auto Hunt dropdowns select and persist on Save`, t => {
+		const saved = [];
+		const fixture = open(
+			t,
+			authored,
+			macro,
+			{ saveExperimental: value => saved.push( value ) },
+			authored ? scrollLayouts() : {}
+		);
+		checkHuntDropdowns( { ...fixture, authored, saved, experimentalOptions, topmostControlAt, commitMacroSave } );
+	});
 	test(`${authored ? "authored" : "fallback"} Auto Hunt persists only on Save without changing native Hunt bytes`, t => {
 		/** @type {ReturnType<typeof experimentalOptions>[]} */
 		const saved = [];
@@ -197,6 +212,7 @@ for ( const authored of [ false, true ] ) {
 
 test("the authored Auto Hunt renderer fits the local preferences", async () => {
 	const { drawV1696HuntPage } = await import( "../../src/engine/runtime/ui/hud/v1696-macro-pages.ts" );
+	const { tickBox } = await import( "../../src/engine/runtime/ui/frame/tick-box.ts" );
 	/** @type {Map<string, { rect?: number[], textKey?: string, children?: string[], id?: number }>} */
 	const controls = new Map( [ [ "46", { rect: [ 10, 0, 100, 24 ], textKey: "Auto Hunt" } ] ] );
 	for ( let i = 0; i < 5; i++ ) {
@@ -211,7 +227,7 @@ test("the authored Auto Hunt renderer fits the local preferences", async () => {
 		quads: [],
 		paths: [],
 		text: { quads: () => [] },
-		resources: { size: () => [ 16, 16 ] }
+		resources: { has: () => true, size: () => [ 16, 16 ] }
 	};
 	const view = /** @type {any} */ ({
 		frame,
@@ -238,7 +254,7 @@ test("the authored Auto Hunt renderer fits the local preferences", async () => {
 			show() {}
 		}
 	});
-	drawV1696HuntPage( view, defaultMacroSettings(), /** @type {any} */ ({ image() {} }) );
+	drawV1696HuntPage( view, defaultMacroSettings(), /** @type {any} */ ({ tickBox }) );
 	for ( const key of [ "macroBerserkMode", "macroMonsterPriority", "macroMunitionReturn" ] ) {
 		assert.ok( control( frame, "sro-macro:hunt-preference:" + key ) );
 	}
@@ -305,6 +321,41 @@ test("dragging worn and bag gear into Auto-Skills keeps the two pages independen
 	assert.deepEqual( saved?.command.settings.gearRefs, [ crossbow.refObjId, 0, harp.refObjId, 0 ] );
 	assert.ok( !sent.some( message => message.command?.kind === "inventory-move" ) );
 });
+
+for ( const authored of [ false, true ] ) {
+	for ( const viaMenu of [ false, true ] ) {
+		test(`T inventory recovery (${authored}, via Macro: ${viaMenu})`, t => {
+			/** @type {ReturnType<typeof experimentalOptions>[]} */
+			const saved = [];
+			const result = open(
+				t,
+				authored,
+				f => {
+					macro( f );
+					recoveryBag( f );
+				},
+				{ saveExperimental: v => saved.push( v ) },
+				authored ? scrollLayouts() : {}
+			);
+			exerciseRecovery( result, saved, authored, viaMenu );
+		});
+	}
+	test(`Auto-Potion sliders and local Vigor save (${authored ? "authored" : "fallback"})`, t => {
+		/** @type {ReturnType<typeof experimentalOptions>[]} */
+		const saved = [];
+		const { f, step, sent } = open(
+			t,
+			authored,
+			f => {
+				macro( f );
+				recoveryBag( f );
+			},
+			{ saveExperimental: value => saved.push( value ) },
+			authored ? scrollLayouts() : {}
+		);
+		exercisePotionSliders( { f, step, sent }, saved, authored );
+	});
+}
 
 test("on: menu offsets, option pages and draft actions", t => {
 	const { f, step, sent } = open( t, true, macro );

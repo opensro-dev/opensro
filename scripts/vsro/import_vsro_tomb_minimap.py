@@ -5,10 +5,10 @@ import_vsro_tomb_minimap.py - the later client's dungeon floor minimap art
 
 The v1.150 archives ship floor art for Donwhang Stone Cave alone; the pinned
 VSRO client also has minimap_d/jinsi, on the same grid, and
-minimap_d/flame_dungeon for Flame Mountain's one floor. This tool converts
+minimap_d/flame_dungeon for Flame Mountain and donwhang_event for CTF. This tool converts
 those tiles and writes their own catalogue beside the retail one, so the
 retail catalogue and its coverage gate never change. The client merges it
-into the Ch'in Tomb's and Flame Mountain's empty floors.
+into the empty floors for the Ch'in Tomb, Flame Mountain and CTF.
 The asset build runs this step when SRO_VSRO_ROOT names the pinned archive
 (laterClientImports.mjs); run it by hand only to refresh a built tree, and
 follow it with `pnpm assets repack`: the client loads published assets only.
@@ -57,11 +57,23 @@ TILE_SETS = (
 		{1: 0x8007, 2: 0x8006, 3: 0x8005, 4: 0x8004, 5: 0x8003, 6: 0x8002}
 	),
 	TileSet(
+		"donwhang_event",
+		re.compile(r"^minimap_d/donwhang_event/(dhe_a01_floor0(1))_(-?\d+x-?\d+)\.ddj$"),
+		{1: 0x8009}
+	),
+	TileSet(
 		"flame_dungeon",
 		re.compile(r"^minimap_d/flame_dungeon/(flame_dungeon0(1))_(-?\d+x-?\d+)\.ddj$"),
 		{1: FLAME_MOUNTAIN_REGION}
 	)
 )
+
+
+# ================
+# tile_sets
+# ================
+def tile_sets(flag_war):
+	return [item for item in TILE_SETS if flag_war or item.directory != "donwhang_event"]
 
 
 # ================
@@ -71,11 +83,11 @@ TILE_SETS = (
 # (name, directory, prefix, floor, key), sorted by tile-set order, floor
 # and key. Everything else in the archive is ignored.
 # ================
-def dungeon_tiles(names):
+def dungeon_tiles(names, *, flag_war=False):
 	tiles = []
 	for name in names:
 		path = name.lower().replace("\\", "/")
-		for order, tile_set in enumerate(TILE_SETS):
+		for order, tile_set in enumerate(tile_sets(flag_war)):
 			match = tile_set.name_pattern.match(path)
 			if match:
 				tiles.append((order, name, tile_set.directory, match[1], int(match[2]), match[3]))
@@ -91,9 +103,9 @@ def dungeon_tiles(names):
 # entry per (set, floor), in TILE_SETS order. A floor without a tile stops the
 # import, as a missing tomb floor did before the Flame floor joined it.
 # ================
-def dungeon_catalog(tiles):
+def dungeon_catalog(tiles, *, flag_war=False):
 	dungeons = []
-	for tile_set in TILE_SETS:
+	for tile_set in tile_sets(flag_war):
 		for floor, region in tile_set.floor_regions.items():
 			rows = [tile for tile in tiles if tile[1] == tile_set.directory and tile[3] == floor]
 			if not rows:
@@ -131,12 +143,13 @@ def entry_name(entry):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", required=True, help="the pinned VSRO client folder")
+	parser.add_argument("--flag-war", action="store_true")
 	args = parser.parse_args()
 	verify_vsro_archive(args.vsro_root, "Media")
 	data = sro_pk2.map_archive(Path(args.vsro_root) / "Media.pk2")
 	directory = sro_pk2.read_directory(data)
 	entries = {entry_name(entry): entry for entry in (directory.values() if isinstance(directory, dict) else directory)}
-	tiles = dungeon_tiles(entries)
+	tiles = dungeon_tiles(entries, flag_war=args.flag_war)
 
 	image_root = PUBLIC_ROOT / "assets" / "images" / "Media_extracted" / "minimap_d"
 	for name, tile_directory, prefix, _floor, key in tiles:
@@ -145,5 +158,5 @@ def main():
 		write_texture(images / f"{prefix}_{key}{TEXTURE_SUFFIX}", sro_pk2.payload(data, entries[name]), name)
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	catalog.parent.mkdir(parents=True, exist_ok=True)
-	write_atomically(catalog, (json.dumps(dungeon_catalog(tiles), separators=(",", ":"))).encode("utf-8"))
+	write_atomically(catalog, (json.dumps(dungeon_catalog(tiles, flag_war=args.flag_war), separators=(",", ":"))).encode("utf-8"))
 	print(f"{len(tiles)} later dungeon minimap tile(s) written; run pnpm assets repack")

@@ -92,7 +92,7 @@ func (rt *Runtime) resolvePetCombatTarget(step petCombatStep, gid uint32) (petCo
 		}
 		if ride := ridingCOS(target.snapshot); ride != 0 {
 			pet := target.snapshot.CompanionByGID(ride)
-			ref, valid := rt.cosReference(pet)
+			ref, valid := rt.cosReference(pet, target.snapshot)
 			if !valid || !mercenaryBodyVisible(pet.NativeBodyStatus) {
 				return petCombatTarget{}, false
 			}

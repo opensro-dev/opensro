@@ -63,7 +63,7 @@ func (s *MonsterState) ApplyFieldStatus(division string, gid uint32, record abno
 		return monster.Instance{}, MonsterAbnormalEffects{}, false
 	}
 	instance := state.instances.slotValue(gid, &slot)
-	if instance.CurrentHP == 0 || instance.InertScenery {
+	if instance.CurrentHP == 0 || instance.InertScenery || s.enragedUntouchableLocked(gid) {
 		return monster.Instance{}, MonsterAbnormalEffects{}, false
 	}
 	ctx := s.abnormalContext

@@ -53,7 +53,7 @@ func (rt *Runtime) castCrowPlume(division string, owner *enterworld.Character, g
 		}
 		companion.StartRow(&live.Training, skill.Row, skill, level, now, companion.ModifiersFor(live))
 		live.Training.Queued = 0
-		frames = rt.petTrainingStateFrames(live, now)
+		frames = rt.petTrainingStateFrames(live, now, owner)
 		return true
 	}) {
 		return petTrainingReceipt("The ability could not be applied.")

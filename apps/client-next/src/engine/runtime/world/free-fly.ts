@@ -12,6 +12,10 @@ natively and persist across toggles. The keys are null while a text
 field owns the keyboard: the arm then returns before it reads a key or
 steps a fade.
 
+Port-only, custom: a ranked duel's spectator looks with the mouse (the
+follow camera's drag angles, handed in through look), so the rig takes
+that yaw and pitch on each step; the native /camera has no look.
+
 ===========================================================================
 */
 import {
@@ -48,6 +52,7 @@ export function createFreeFly() {
 	let speed = FREE_CAMERA_DEFAULT_SPEED;
 	let keys: FreeCameraKeys | null = null;
 	let lastStepMs: number | null = null;
+	let look: { readonly yaw: number; readonly pitch: number; } | null = null;
 
 	/*
 	================
@@ -87,6 +92,11 @@ export function createFreeFly() {
 		const dtSeconds = lastStepMs === null ? 0 : Math.max( 0, (nowMs - lastStepMs) / MS_PER_SECOND );
 		lastStepMs = nowMs;
 		if ( keys ) stepFreeCamera( rig, fades, keys, speed, dtSeconds );
+		if ( look && (look.yaw !== rig.yaw || look.pitch !== rig.pitch) ) {
+			rig.yaw = look.yaw;
+			rig.pitch = look.pitch;
+			rig.moved = true;
+		}
 		if ( !rig.moved ) return null;
 		return { ...freeCameraEye( rig ), target: rig.target };
 	}
@@ -117,6 +127,16 @@ export function createFreeFly() {
 		*/
 		setKeys( value: FreeCameraKeys | null ) {
 			keys = value;
+		},
+		/*
+		================
+		setLook
+
+		The spectator's look angles this step (see the header), or null.
+		================
+		*/
+		setLook( value: { readonly yaw: number; readonly pitch: number; } | null ) {
+			look = value;
 		}
 	};
 }

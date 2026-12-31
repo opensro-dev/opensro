@@ -8,10 +8,11 @@ import (
 )
 
 const (
-	spawnRescueMaxRadiusTiles = 48
-	minMainlandComponentTiles = 128
-	globalTileKeyShift        = 32
-	maxWorldSector            = 0xff
+	spawnRescueMaxRadiusTiles  = 48
+	transportRescueRadiusTiles = 6
+	minMainlandComponentTiles  = 128
+	globalTileKeyShift         = 32
+	maxWorldSector             = 0xff
 )
 
 // spawnRescueMaxRadiusTiles bounds the nearest-mainland search: 48 tiles at
@@ -135,6 +136,33 @@ func (v *WaterValidator) tileOnMainland(start globalTile, tilesPerAxis int, cach
 //   - stranded, no mainland in radius -> (input, true, false); the caller
 //     owns the fallback (race start profile).
 func (v *WaterValidator) RelocateStrandedSpawn(spawn simulation.Spawn) (simulation.Spawn, bool, bool) {
+	return v.relocateStranded(spawn, v.closedObjectRescue, spawnRescueMaxRadiusTiles)
+}
+
+/*
+================
+TransportStand
+
+Only a cart enclosed in a solid object can move to a nearby mainland tile.
+The owner's position and destination never participate.
+================
+*/
+func (v *WaterValidator) TransportStand(at simulation.Spawn) (simulation.Spawn, bool) {
+	if _, inside := v.InsideClosedObject(at); !inside {
+		return at, true
+	}
+	stand, stranded, found := v.relocateStranded(at, true, transportRescueRadiusTiles)
+	return stand, stranded && found
+}
+
+/*
+================
+relocateStranded
+
+Share terrain and connected-deck rules between entry and transport recovery.
+================
+*/
+func (v *WaterValidator) relocateStranded(spawn simulation.Spawn, checkClosed bool, maxRadius int) (simulation.Spawn, bool, bool) {
 	if v.rescueExempt[spawn.RegionID] {
 		return spawn, false, false
 	}
@@ -175,7 +203,7 @@ func (v *WaterValidator) RelocateStrandedSpawn(spawn simulation.Spawn) (simulati
 		return spawn, false, false
 	}
 	closedAsset, enclosed := 0, false
-	if v.closedObjectRescue {
+	if checkClosed {
 		closedAsset, enclosed = v.InsideClosedObject(spawn)
 	}
 	verdicts := map[uint64]bool{}
@@ -184,7 +212,7 @@ func (v *WaterValidator) RelocateStrandedSpawn(spawn simulation.Spawn) (simulati
 	}
 	startRadius := 1
 	if enclosed {
-		log.Infof("movement: enter-world spawn 0x%04X (%.1f, %.1f, %.1f) is inside closed object asset %d; relocating",
+		log.Infof("movement: spawn 0x%04X (%.1f, %.1f, %.1f) is inside closed object asset %d; relocating",
 			spawn.RegionID, spawn.X, spawn.Y, spawn.Z, closedAsset)
 		startRadius = 0
 	}
@@ -198,7 +226,7 @@ func (v *WaterValidator) RelocateStrandedSpawn(spawn simulation.Spawn) (simulati
 	bestDistSq := math.Inf(1)
 	var best globalTile
 	found := false
-	for radius := startRadius; radius <= spawnRescueMaxRadiusTiles && !found; radius++ {
+	for radius := startRadius; radius <= maxRadius && !found; radius++ {
 		for dz := -radius; dz <= radius; dz++ {
 			for dx := -radius; dx <= radius; dx++ {
 				// Ring only: interior tiles were covered by smaller radii.
@@ -212,7 +240,7 @@ func (v *WaterValidator) RelocateStrandedSpawn(spawn simulation.Spawn) (simulati
 				if !v.tileOnMainland(candidate, tilesPerAxis, verdicts) {
 					continue
 				}
-				if v.closedObjectRescue && v.rescueEnclosed(tileCenter(candidate, tilesPerAxis, tileSize), spawn.Y) {
+				if checkClosed && v.rescueEnclosed(tileCenter(candidate, tilesPerAxis, tileSize), spawn.Y) {
 					continue
 				}
 				distSq := float64(dx*dx + dz*dz)

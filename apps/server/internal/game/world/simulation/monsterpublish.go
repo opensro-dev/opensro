@@ -31,7 +31,13 @@ func (ops *MonsterMoverOps) advanceAndPublish(divisionID string, actor *behavior
 	// the RunAction closure path accumulate into the same figure.
 	if ops.leg != nil {
 		started := time.Now()
-		defer func() { ops.leg.noteAdvance(time.Since(started)) }()
+		defer func() {
+			elapsed := time.Since(started)
+			ops.leg.noteAdvance(elapsed)
+			if elapsed > ops.leg.maxSerialStep {
+				ops.leg.maxSerialStep, ops.leg.maxSerialGID = elapsed, actor.instance.Gid
+			}
+		}()
 	}
 	// The actor is the leg view's own entry (#2982), read in place:
 	// the step never writes through it.
@@ -67,6 +73,46 @@ func (ops *MonsterMoverOps) publishMonsterFrames(divisionID string, gid uint32, 
 		return
 	}
 	viewers := ops.divisionSessions(divisionID, sessions)
+	for len(frames) > 0 {
+		batch, rest := observerBatch(frames)
+		frames = rest
+		if victim := batch[0].ObserverGID; victim != 0 {
+			publishMonsterVictim(victim, batch, viewers, push)
+			continue
+		}
+		ops.publishMonsterSource(gid, batch, viewers, push, filterRide)
+	}
+}
+
+/*
+================
+publishMonsterVictim
+
+A rare fatal consequence uses the sampled object journal, independent
+of the monster watcher index. Include the owning session just once: a
+companion's owner, or the player's own session, whose journal never holds
+its own character.
+================
+*/
+func publishMonsterVictim(gid uint32, frames []Frame, viewers []SessionSnapshot, push Pusher) {
+	for i := range viewers {
+		viewer := &viewers[i]
+		_, held := slices.BinarySearch(viewer.PublishedObjects, gid)
+		if !held && !viewer.ownsCompanion(gid) && PlayerObjectID(viewer.CharacterID) != gid {
+			continue
+		}
+		if out := monsterFramesForViewer(frames, viewer); len(out) > 0 {
+			push.PushToSession(viewer.SessionID, out)
+		}
+	}
+}
+
+/*
+================
+publishMonsterSource
+================
+*/
+func (ops *MonsterMoverOps) publishMonsterSource(gid uint32, frames []Frame, viewers []SessionSnapshot, push Pusher, filterRide bool) {
 	if ops.scopeWatchers != nil && ops.legSessionIndex != nil {
 		watchers := ops.scopeWatchers[gid]
 		if len(watchers) == 0 {

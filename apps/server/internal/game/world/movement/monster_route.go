@@ -16,6 +16,7 @@ import (
 	"math"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
+	"time"
 )
 
 const monsterRouteProbeBudget = 256
@@ -257,13 +258,39 @@ one expansion can overrun slice by its eight neighbour probes.
 ================
 */
 func (s *routeSearch) advance(slice int) (*monster.NavigationRoute, int) {
+	return s.advanceWithin(slice, 0)
+}
+
+/*
+================
+routeSearch.advanceWithin
+
+advance with an optional wall-clock bound for one call: with budget > 0
+the loop pauses before its next pop once the call has run that long.
+The probe count is the hard cap and the time bound only ends the call
+earlier, always between two pops, so a sliced search still settles on
+the one-shot search's route, probe for probe. A slice sized in probes
+alone spent 41 ms on the slower build host (4096 probes at 10 us); the
+live tick budget (#4587) is what the bound protects.
+================
+*/
+func (s *routeSearch) advanceWithin(slice int, budget time.Duration) (*monster.NavigationRoute, int) {
 	if s.result != nil {
 		return s.result, 0
 	}
 	spentFrom := s.count
+	deadline := time.Time{}
+	if budget > 0 {
+		deadline = time.Now().Add(budget)
+	}
 	directions := [8][2]int{{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}}
 	for s.open.Len() > 0 && s.count < s.budget {
 		if s.count-spentFrom >= slice {
+			return nil, s.count - spentFrom
+		}
+		// A call always makes at least one pop; the clock is asked once
+		// per pop, a probe or more of work behind it.
+		if !deadline.IsZero() && s.count > spentFrom && time.Now().After(deadline) {
 			return nil, s.count - spentFrom
 		}
 		n := heap.Pop(&s.open).(*routeNode)

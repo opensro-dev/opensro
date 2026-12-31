@@ -8,12 +8,17 @@ latest feed and latched result the worker decoded, and the server
 clock run forward from them. The feed arrives over the worker lane
 (SRO_STYRIA_CLASH); while the feature is off nothing arrives and
 the state stays empty. A latched result shows until the player
-dismisses it; a newer match supersedes it.
+dismisses it; a newer match supersedes it. Its dismissal outlives the
+reset every load screen runs (BR-261212-1526-51ED): a teleport keeps the worker's
+latch, so a forgotten dismissal reopened the window on each new screen.
 
 ===========================================================================
 */
 
 import type { StyriaFeed } from "@/engine/contracts/styria";
+
+// No result marked: no key names a real match.
+const NO_RESULT = "";
 
 /*
 ================
@@ -37,8 +42,8 @@ createStyriaHud
 export function createStyriaHud() {
 	let feed: StyriaFeed | null = null;
 	let result: StyriaFeed | null = null;
-	let dismissedSeq = -1;
-	let shownSeq = -1;
+	let dismissedKey = NO_RESULT;
+	let shownKey = NO_RESULT;
 	let clockBase = { serverMs: 0, atMs: 0 };
 
 	/*
@@ -62,7 +67,7 @@ export function createStyriaHud() {
  ================
  */
 	function standingResult(): StyriaFeed | null {
-		if ( !result || result.matchSeq === dismissedSeq ) return null;
+		if ( !result || resultKey( result ) === dismissedKey ) return null;
 		if ( feed && feed.phase === "match" && feed.matchSeq !== result.matchSeq ) return null;
 		return result;
 	}
@@ -108,7 +113,7 @@ export function createStyriaHud() {
  */
 	function resultPending(): boolean {
 		const standing = standingResult();
-		return standing !== null && standing.matchSeq !== shownSeq;
+		return standing !== null && resultKey( standing ) !== shownKey;
 	}
 
 	/*
@@ -117,7 +122,7 @@ export function createStyriaHud() {
  ================
  */
 	function markResultShown() {
-		if ( result ) shownSeq = result.matchSeq;
+		if ( result ) shownKey = resultKey( result );
 	}
 
 	/*
@@ -128,23 +133,37 @@ export function createStyriaHud() {
  ================
  */
 	function dismissResult() {
-		if ( result ) dismissedSeq = result.matchSeq;
+		if ( result ) dismissedKey = resultKey( result );
 	}
 
 	/*
  ================
  reset
 
- Leaving the session forgets the standing and the dismissals.
+ Every load screen forgets the feed and the standing; the worker
+ hands the latch back once the world returns. The shown and dismissed
+ marks stay: they name one match, so they can only ever match that
+ match's result again (BR-261212-1526-51ED).
  ================
  */
 	function reset() {
 		feed = null;
 		result = null;
-		dismissedSeq = -1;
-		shownSeq = -1;
 		clockBase = { serverMs: 0, atMs: 0 };
 	}
 
 	return { state, reconcile, resultPending, markResultShown, dismissResult, reset };
+}
+
+/*
+================
+resultKey
+
+One match's result: its number and its own end instant, so a server
+restart that numbers matches from the start again cannot reuse an old
+dismissal.
+================
+*/
+function resultKey( feed: StyriaFeed ): string {
+	return `${feed.matchSeq}:${feed.phaseEndsMs}`;
 }

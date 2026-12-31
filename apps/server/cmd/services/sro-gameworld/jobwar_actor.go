@@ -70,16 +70,16 @@ type jobWarActor interface {
 ================
 jobWarDrop
 
-One heap of goods to drop around the Behemoth gid at at.
+One tick's heaps for the same Behemoth, position and run.
 ================
 */
 type jobWarDrop struct {
-	gid      uint32
-	at       simulation.Spawn
-	codename string
-	qty      uint16
-	runID    string
-	nowMs    int64
+	gid   uint32
+	at    simulation.Spawn
+	names []string
+	qty   uint16
+	runID string
+	nowMs int64
 }
 
 /*
@@ -92,6 +92,8 @@ The world as the controller sees it. Pay takes the division lock
 */
 type jobWarWorld interface {
 	Sample(at simulation.Spawn) []jobwar.Sample
+	Ambush(at simulation.Spawn, tier uint8, nowMs int64, wave *simulation.CaravanRaid) (int, error)
+	Raid(at simulation.Spawn, wave *simulation.CaravanRaid, nowMs int64) []simulation.DivisionFrames
 	DropGoods(d jobWarDrop) []wire.Frame
 	Announce(text string, nowMs int64)
 	Online(charID int64) (*enterworld.Character, bool)
@@ -379,9 +381,23 @@ type runtimeJobWarWorld struct {
 
 /*
 ================
-runtimeJobWarWorld.Sample
+runtimeJobWarWorld.Ambush
 ================
 */
+func (w *runtimeJobWarWorld) Ambush(at simulation.Spawn, tier uint8, nowMs int64, wave *simulation.CaravanRaid) (int, error) {
+	return w.rt.JobWarAmbush(w.division, at, tier, nowMs, wave)
+}
+
+/*
+================
+runtimeJobWarWorld.Raid
+================
+*/
+func (w *runtimeJobWarWorld) Raid(at simulation.Spawn, wave *simulation.CaravanRaid, nowMs int64) []simulation.DivisionFrames {
+	return w.rt.JobWarRaid(w.division, at, wave, nowMs)
+}
+
+// Sample supplies the existing escort presence check.
 func (w *runtimeJobWarWorld) Sample(at simulation.Spawn) []jobwar.Sample {
 	return w.rt.JobWarSample(w.division, at)
 }
@@ -392,7 +408,7 @@ runtimeJobWarWorld.DropGoods
 ================
 */
 func (w *runtimeJobWarWorld) DropGoods(d jobWarDrop) []wire.Frame {
-	return w.rt.JobWarDropGoods(w.division, d.gid, d.at, d.codename, d.qty, d.runID, d.nowMs)
+	return w.rt.JobWarDropGoods(w.division, d.gid, d.at, d.names, d.qty, d.runID, d.nowMs)
 }
 
 /*

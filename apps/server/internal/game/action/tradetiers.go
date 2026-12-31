@@ -25,14 +25,22 @@ SRO_CARAVAN_BANDIT_CAP), the 1-star trader EXP rate and the client's
 TRADESCALE combo, published at world entry so both sides agree.
 
 Routes. A foreign sale's PROFIT (sale minus the reference cost, the
-advisor's word) between Jangan and another town is raised, both ways:
-Donwhang +50%, Hotan +100%, Samarkand +200%, Constantinople +300%. Profit,
-not sale value: the sale is about three times the cost on the long road,
-so +300% of it would quadruple every run's gold. The trader's job EXP and
-the hunters' share follow the raised profit as they do natively. A good's
-home town is the one specialty shop that stocks it (STORE_<town>_SPECIAL),
-so no buy town is stored; the outpost traders (SPECIAL2) and every other
-pair stay native.
+advisor's word) between two specialty towns is raised by their distance in
+towns, both ways: one town +50%, two +100%, three +200%, four +300%.
+Profit, not sale value: +300% of the sale would quadruple every run's
+gold. The trader's job EXP and the hunters' share follow the raised profit
+as they do natively. A good's home town is the one specialty shop that
+stocks it (STORE_<town>_SPECIAL), so no buy town is stored; the outpost
+traders (SPECIAL2) and every other pair stay native.
+
+These are the percents of 2026-10-14. #6267 (2026-12-12) raised them to
+650, 900, 1200 and 1500 with the goods' price factor going from 21 to 95:
+22 times the profit a run. The live ledger of 2026-12-19 to 24 then showed
+157 full Jangan, Donwhang and Hotan runs paying about 360M gold an hour
+over one town and 600M over two, against 57M for the best tenth of hunters
+and 126M for the best hundredth. The same runs at today's percents pay
+about 72M and 119M (owner 2026-12-24: fix it from the data). The price
+factor stays, so goods already bought keep their value.
 
 Stakes (#2958). The fifth star is danger, not only money. A thief party
 selling a 5-star caravan's worth of goods splits a larger gold share, and
@@ -115,14 +123,14 @@ var tradeTownShops = [...]struct {
 	{townConstantinople, "STORE_EU_SPECIAL_TAB1", "NPC_EU_SPECIAL"},
 }
 
-// janganRoutePercent names the live tunable holding the profit bonus
-// between Jangan and each town (game/tunables, the trade group; defaults
-// 50, 100, 200 and 300).
-var janganRoutePercent = map[tradeTown]string{
-	townDonwhang:       tunables.TradeRouteDonwhangPercent,
-	townHotan:          tunables.TradeRouteHotanPercent,
-	townSamarkand:      tunables.TradeRouteSamarkandPercent,
-	townConstantinople: tunables.TradeRouteConstantinoplePercent,
+// routeStepPercent maps Silkroad specialty-town step distance (1..4 hops along
+// Jangan - Donwhang - Hotan - Samarkand - Constantinople) to its live tunable
+// profit bonus (defaults 50, 100, 200 and 300; the banner has the reason).
+var routeStepPercent = map[int]string{
+	1: tunables.TradeRouteDonwhangPercent,
+	2: tunables.TradeRouteHotanPercent,
+	3: tunables.TradeRouteSamarkandPercent,
+	4: tunables.TradeRouteConstantinoplePercent,
 }
 
 /*
@@ -185,7 +193,8 @@ func tradeTownOf(npcCodename string) tradeTown {
 ================
 routeProfitPercent
 
-The profit bonus for a good sold at npc: Jangan to or from another town.
+The profit bonus for a specialty good sold at another town's specialty trader,
+keyed by town-step distance along the Silkroad highway.
 ================
 */
 func (rt *Runtime) routeProfitPercent(npc simulation.NpcDef, item inventory.Item, s *tunables.Settings) int64 {
@@ -202,13 +211,14 @@ routePercent
 */
 func routePercent(origins map[uint32]tradeTown, npcCodename string, itemID uint32, s *tunables.Settings) int64 {
 	from, to := origins[itemID], tradeTownOf(npcCodename)
-	key := ""
-	switch {
-	case from == townJangan:
-		key = janganRoutePercent[to]
-	case to == townJangan:
-		key = janganRoutePercent[from]
+	if from == townNone || to == townNone || from == to {
+		return 0
 	}
+	steps := int(to) - int(from)
+	if steps < 0 {
+		steps = -steps
+	}
+	key := routeStepPercent[steps]
 	if key == "" {
 		return 0
 	}

@@ -35,6 +35,7 @@ export const RES_LAYOUT_DEFAULT_UV = [ 0, 0, 1, 0, 1, 1, 0, 1 ] as const;
 // CNIFLayout_CreateControlByType case 3, 0x5327A0). The renderer and the
 // op-list windows both choose their border by it.
 export const RES_LAYOUT_TYPE_STRETCH = 3;
+export const STRETCH_DEFAULT_FRAME = "interface/ifcommon/com_blacksquare_";
 // CNIFMinimap 0x7e46ac and CNIFMiniQuestWnd 173.
 const MINIMAP_RIGHT_OFFSET = 129, MINI_QUEST_RIGHT_OFFSET = 324;
 // CNIF2DAni 0x54d5b0 formats the one-based frame with %02d.

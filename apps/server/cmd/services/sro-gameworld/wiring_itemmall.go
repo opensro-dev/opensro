@@ -93,6 +93,12 @@ func configureItemMall(items *action.Runtime, textdataDir string, mallAuthority 
 	if err != nil {
 		return err
 	}
+	// SRO_HONOR_EARN_GOODS (port-only, custom, wave 1): the ability pets,
+	// rides and transports move to the Honor Shop (commerce/honorutility.go).
+	items.HonorUtilityOffMall, err = commerce.HonorUtilityOffMallFromEnv()
+	if err != nil {
+		return err
+	}
 	if err := items.ConfigureMall(textdataDir, mallAuthority, mallExtra, mallCategories); err != nil {
 		return fmt.Errorf("mall catalogue: %w", err)
 	}

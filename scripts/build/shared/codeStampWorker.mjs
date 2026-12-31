@@ -25,6 +25,23 @@ import { sourceCounts } from "./sourceText.mjs";
 // code_stamp).
 const SERVED = Object.freeze( { codeClosure, codeHash, moduleClosureKeys } );
 
+/*
+================
+endOnClosedOutput
+
+A parent that stops the build (a deadline stop, a closed pipe) can close
+this worker's output while an answer is in flight. A closed pipe ends the
+worker quietly; any other write fault is reported and fails it.
+================
+*/
+function endOnClosedOutput( error ) {
+	if ( error?.code === "EPIPE" ) process.exit( 0 );
+	console.error( error );
+	process.exit( 1 );
+}
+
+process.stdout.on( "error", endOnClosedOutput );
+
 const lines = createInterface( { input: process.stdin, crlfDelay: Infinity } );
 for await ( const line of lines ) {
 	if ( line.trim() === "" ) continue;

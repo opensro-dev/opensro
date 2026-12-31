@@ -376,12 +376,7 @@ instanceLive
 ================
 */
 func (rt *Runtime) instanceLive(division, name string, skillID, token uint32) bool {
-	for _, effect := range rt.effects.Snapshot(division, name) {
-		if effect.SkillID == skillID && effect.InstanceToken == token {
-			return !effect.StopRequested
-		}
-	}
-	return false
+	return rt.effects.InstanceRunning(division, name, skillID, token)
 }
 
 /*
@@ -593,7 +588,7 @@ func (rt *Runtime) healAura(aura *partyAura, caster *enterworld.Character, skill
 			return false
 		}
 		healingThreat.amount = hp + mp
-		frame, ok = rt.applySkillRecovery(aura.division, who, hp, mp)
+		frame, ok = rt.applyMeasuredRecovery(aura.division, who, hp, mp, &healingThreat.restored)
 		return ok
 	})
 	if healed {
@@ -673,7 +668,7 @@ simFrames
 func simFrames(in []wire.Frame) []simulation.Frame {
 	out := make([]simulation.Frame, len(in))
 	for i, frame := range in {
-		out[i] = simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope}
+		out[i] = simulationFrame(frame)
 	}
 	return out
 }

@@ -419,3 +419,32 @@ func BenchmarkSnapshotSweepAfterJobCheckpoints(b *testing.B) {
 		}
 	}
 }
+
+/*
+================
+BenchmarkSnapshotWarm
+
+The warm Snapshot read: an owner whose view is current, the read the
+monster leg makes once per player (FirstAttackGuard) and every skill
+check makes per target.
+================
+*/
+func BenchmarkSnapshotWarm(b *testing.B) {
+	r := NewRegistry()
+	for i := uint32(1); i <= 4; i++ {
+		if !r.Apply(Effect{DivisionID: "d", CharacterName: "Annas", SkillID: 1000 + i, SkillGroup: 1000 + i,
+			InstanceToken: i, State: StateActive, DurationPresent: true, StartedAtMs: 0, ExpiresAtMs: 60000}) {
+			b.Fatal("apply refused")
+		}
+	}
+	if len(r.Snapshot("d", "Annas")) != 4 {
+		b.Fatal("missing rows")
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if len(r.Snapshot("d", "Annas")) != 4 {
+			b.Fatal("missing rows")
+		}
+	}
+}

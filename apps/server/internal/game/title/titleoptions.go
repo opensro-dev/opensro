@@ -133,6 +133,9 @@ RefTitle 1..13 carry none).
 ================
 */
 func OptionOf(id uint32) (Option, bool) {
+	if IsPodium(id) {
+		return Option{}, false
+	}
 	option, ok := optionTable[id]
 	return option, ok
 }

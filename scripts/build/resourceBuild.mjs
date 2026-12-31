@@ -17,7 +17,6 @@ summary it prints (resourceBuildSummary.mjs).
 ===========================================================================
 */
 
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { produceAllFamilies } from "./families/looseFamilies.mjs";
@@ -80,6 +79,7 @@ export {
 import {
 	importLaterCentreBannerStep,
 	importLaterCollectionBookStep,
+	importLaterEnragedEmblemsStep,
 	importLaterMacroGuideStep,
 	importLaterV1696ResLayoutsStep,
 	importLaterV1696ResinfoStep,
@@ -91,6 +91,8 @@ export {
 	laterCentreBannerPublicPaths,
 	laterCollectionBookImportPlan,
 	laterCollectionBookPublicPaths,
+	laterEnragedEmblemsImportPlan,
+	laterEnragedEmblemsPublicPaths,
 	laterMacroGuideImportPlan,
 	laterMacroGuidePublicPaths,
 	laterV1696ResLayoutsImportPlan,
@@ -115,7 +117,7 @@ import {
 	worldLane
 } from "./resourceLanes.mjs";
 import { dataRootsHash, hashRoots } from "./shared/resourceBuildFingerprint.mjs";
-import { generatedRoot } from "./world/paths.mjs";
+import { optionalTeleportRoot } from "./world/paths.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";
 import { pruneSharedActionStore } from "./graph/store.mjs";
 import { timedStep } from "./shared/timedStep.mjs";
@@ -129,13 +131,9 @@ const MIB = 1024 * 1024;
 // seeds (laterStepSeeds): a step's code keys its lane record (#5204).
 const LATER_CLIENT_MODULE = "./laterClientImports.mjs";
 const LATER_V1696_MODULE = "./laterV1696Imports.mjs";
-// The teleport import's output folder under the generated root
-// (import_vsro_optional_teleport.py OUTPUT_FOLDER via
-// default_output_root): the step claims no public path, so its lane keys
-// on this tree's digest instead (teleportOutputKey).
-const TELEPORT_OUTPUT_FOLDER = "VsroOptionalTeleport_extracted";
-const TELEPORT_OUTPUT_ROOT = path.join( generatedRoot, "variant-imports", TELEPORT_OUTPUT_FOLDER );
-// The fingerprint label the teleport output tree hashes under.
+// The fingerprint label the teleport output tree (optionalTeleportRoot)
+// hashes under: the step claims no public path, so its lane keys on this
+// tree's digest instead (teleportOutputKey).
 const TELEPORT_OUTPUT_LABEL = "later-teleport-output";
 
 /*
@@ -158,7 +156,7 @@ teleportOutputKey
 
 The teleport import's lane key: a digest of the output tree as it stands
 (path, size, mtime per file, resourceBuildFingerprint.mjs hashRoots).
-The step publishes beside the extraction, outside the ledger, so the
+The step publishes under the generated root, outside the ledger, so the
 replay's output check the claim lanes get has no paths to sign; a
 deleted or edited output moves this digest and the step reruns. The
 importer writes compare-first, so an unchanged run leaves the digest
@@ -166,7 +164,7 @@ standing.
 ================
 */
 function teleportOutputKey() {
-	return hashRoots( [ { label: TELEPORT_OUTPUT_LABEL, absolutePath: TELEPORT_OUTPUT_ROOT } ] );
+	return hashRoots( [ { label: TELEPORT_OUTPUT_LABEL, absolutePath: optionalTeleportRoot } ] );
 }
 
 /*
@@ -284,6 +282,7 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	importLaterMacroGuide: importLaterMacroGuideStep,
 	importLaterCollectionBook: importLaterCollectionBookStep,
 	importLaterCentreBanner: importLaterCentreBannerStep,
+	importLaterEnragedEmblems: importLaterEnragedEmblemsStep,
 	importLaterV1696ResLayouts: importLaterV1696ResLayoutsStep,
 	importLaterV1696Resinfo: importLaterV1696ResinfoStep,
 	importLaterOptionalTeleport: importLaterOptionalTeleportStep,
@@ -626,6 +625,16 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 			() => steps.importLaterCentreBanner()
 		)
 	);
+	// The Enraged uniques' name emblems (port-only, custom) ride the
+	// v1.696 archive under the same rule, claimed before the pack tail.
+	const laterEnragedEmblems = await timed(
+		"laterEnragedEmblems",
+		lane(
+			"laterEnragedEmblems",
+			{ seeds: laterStepSeeds( LATER_V1696_MODULE, importLaterEnragedEmblemsStep ) },
+			() => steps.importLaterEnragedEmblems()
+		)
+	);
 	// The optional v1.696 interface data (#5118) is unused with the option off.
 	const laterV1696ResLayouts = await timed(
 		"laterV1696ResLayouts",
@@ -642,7 +651,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// running every build until its staging is keyed some other way.
 	const laterV1696Resinfo = await timed( "laterV1696Resinfo", () => steps.importLaterV1696Resinfo() );
 	// The reverse return map's destination table rides the v1.188 archive
-	// too, but lands in the game root for the server game-data build. It
+	// too, but lands under the generated root for the server game-data build. It
 	// claims no public path, so its lane keys on its output tree's
 	// digest (teleportOutputKey) where the claim lanes sign outputs.
 	const laterOptionalTeleport = await timed(
@@ -769,6 +778,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		laterMacroGuide,
 		laterCollectionBook,
 		laterCentreBanner,
+		laterEnragedEmblems,
 		laterV1696ResLayouts,
 		laterV1696Resinfo,
 		laterOptionalTeleport,

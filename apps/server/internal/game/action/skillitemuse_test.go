@@ -11,9 +11,11 @@ restoration and expiry with the same owners as normal gameplay.
 package action
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -59,7 +61,8 @@ func statItemFixture(t *testing.T, effect enterworld.SkillTimedEffect) (*Runtime
 	rt, clock := newTestRuntime(c, items)
 	effect.Pinned, effect.Persistent, effect.ItemProgram = true, true, true
 	rt.deps.(*enterworld.Deps).Skills = namedItemSkills{staticSkillSource{
-		100: {ID: 100, Codename: ref.AssociatedSkillCodename, Group: 100, Level: 1, EffectDurationMs: 10000, TimedEffect: effect},
+		100: {ID: 100, Codename: ref.AssociatedSkillCodename, Group: 100, Level: 1, EffectDurationMs: 10000,
+			RequiredWeaponKinds: [2]uint8{0xff, 0xff}, TimedEffect: effect},
 	}}
 	flags := ref.TypeFlags()
 	return rt, clock, c, []byte{21, byte(flags), byte(flags >> 8)}
@@ -121,6 +124,49 @@ func TestStatItemUsesSharedLifetimeAndPrivateProjection(t *testing.T) {
 	ended, err := rt.PlayerBaseStats(testDivision, c)
 	if err != nil || ended.MaxHP != before.MaxHP || ended.MaxMP != before.MaxMP || len(c.TimedSkillJobs) != 0 || *c.CurrentHP != int64(before.MaxHP) {
 		t.Fatal("expiry failed to restore ceilings and clamp stored HP", ended, err)
+	}
+}
+
+/*
+================
+TestSkillItemKeepsItsCooltime
+
+A scroll whose row declares a COOLTIME waits it out: refused with the reuse
+code and unspent before then, used again after.
+================
+*/
+func TestSkillItemKeepsItsCooltime(t *testing.T) {
+	rt, clock, c, request := statItemFixture(t, enterworld.SkillTimedEffect{HP: enterworld.SkillFlatRate{Present: true, Flat: 500}})
+	ref, _ := rt.deps.ItemReferences().ItemRefByCodename("TEST_STAT_ITEM")
+	ref.NativeFields = enterworld.NewNativeFields(map[string]float64{"canUse": 1, "useCooldownDuration528": 60000})
+	if used := rt.HandleItemUse(testDivision, c, request); used.Frames[0].Payload[0] != 1 {
+		t.Fatalf("first use refused: %+v", used)
+	}
+	clock.Advance(59 * time.Second)
+	rt.effects.Expire(clock.NowMs())
+	rt.drainStoppedCharacterEffects()
+	refused := rt.HandleItemUse(testDivision, c, request)
+	if !bytes.Equal(refused.Frames[0].Payload, wire.EncodeItemUseError(wire.ErrCodeItemReuseDelay)) || c.MissionInventory[0].StackCount != 1 {
+		t.Fatalf("use inside the wait: %x, stack %d", refused.Frames[0].Payload, c.MissionInventory[0].StackCount)
+	}
+	clock.Advance(time.Second)
+	if used := rt.HandleItemUse(testDivision, c, request); used.Frames[0].Payload[0] != 1 {
+		t.Fatalf("use after the wait refused: %+v", used)
+	}
+}
+
+/*
+================
+TestSkillItemSkipsDisabledCasterGate
+
+An item's skill is indirect, so a stunned caster can still use it.
+================
+*/
+func TestSkillItemSkipsDisabledCasterGate(t *testing.T) {
+	rt, clock, c, request := statItemFixture(t, enterworld.SkillTimedEffect{HP: enterworld.SkillFlatRate{Present: true, Flat: 500}})
+	seedPlayerStatus(rt, c, abnormal.Stun, 100000, clock.NowMs(), 0)
+	if used := rt.HandleItemUse(testDivision, c, request); used.Frames[0].Payload[0] != 1 {
+		t.Fatalf("skill item refused a stunned caster: %+v", used)
 	}
 }
 

@@ -136,6 +136,11 @@ func TestJobWarSampleRolesAndDistance(t *testing.T) {
 	characters := f.deps.Characters.(enterworld.StaticCharacterSource)
 	characters[testDivision] = append(characters[testDivision], offline)
 	at := behemothNear(f.target)
+	f.gm.RuntimeOnly = true
+	if rows := f.rt.JobWarSample(testDivision, at); len(rows) != 1 || jobWarRole(f.gm) != jobwar.RoleNone {
+		t.Fatal("runtime Hunter counted as a player")
+	}
+	f.gm.RuntimeOnly = false
 	samples := f.rt.JobWarSample(testDivision, at)
 	if len(samples) != 2 {
 		t.Fatalf("samples %+v, want the two online characters", samples)

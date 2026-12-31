@@ -60,39 +60,53 @@ const (
 ================
 JobWarDropGoods
 
-One heap of trade goods (codename, quantity) shed around the Behemoth
-gid at at, on the jobWarScatterMin..Max ring, stamped with runID's
-marker, the way a transport's cargo scatters on its death
-(scatterTransportCargo): reserved to no one and
-lost to no one (no LostTo), so the native goods pickup lets a thief
-with a transport out load it and refuses traders (not their alias) and
-hunters. Returns the heap's public frames, or nil when the goods are
-unknown or the ground refuses them. Port of the POC's
-CaravanEventDropGoods with the marker added.
+One tick of a load. Keep a distinct heap and appearance per cargo slot,
+but build reference deltas only once for each type that reached the ground.
 ================
 */
-func (rt *Runtime) JobWarDropGoods(division string, gid uint32, at simulation.Spawn, codename string, qty uint16, runID string, nowMs int64) []wire.Frame {
-	if rt == nil || rt.deps == nil || qty == 0 || runID == "" {
+func (rt *Runtime) JobWarDropGoods(division string, gid uint32, at simulation.Spawn, names []string, qty uint16, runID string, nowMs int64) []wire.Frame {
+	if rt == nil || rt.deps == nil || qty == 0 || runID == "" || len(names) == 0 {
 		return nil
 	}
 	items := rt.deps.ItemReferences()
 	if items == nil {
 		return nil
 	}
-	ref, ok := items.ItemRefByCodename(codename)
-	if !ok || ref == nil || !inventory.IsTradeGoods(ref.TypeFlags()) {
-		simulation.JobWarLog.Warnf("jobwar: %s is not a trade good, nothing dropped", codename)
+	population, ok := rt.monsterGroundPopulation(division, gid)
+	if !ok {
 		return nil
 	}
-	goods := inventory.Item{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: qty,
-		TradeOwner: jobwar.Marker(runID)}
-	planned := rt.scatterWithin(PlanItemDrop(goods, qty, at, "", time.UnixMilli(nowMs)), at, jobWarScatterMin, jobWarScatterMax)
-	added := rt.addMonsterGround(division, gid, planned)
-	if added.Gid == 0 {
+
+	marker, now := jobwar.Marker(runID), time.UnixMilli(nowMs)
+	dropped := make([]grounditem.Item, 0, len(names))
+	for _, codename := range names {
+		ref, ok := items.ItemRefByCodename(codename)
+		if !ok || ref == nil || !inventory.IsTradeGoods(ref.TypeFlags()) {
+			simulation.JobWarLog.Warnf("jobwar: %s is not a trade good, nothing dropped", codename)
+			continue
+		}
+		goods := inventory.Item{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: qty, TradeOwner: marker}
+		planned := rt.scatterWithin(PlanItemDrop(goods, qty, at, "", now), at, jobWarScatterMin, jobWarScatterMax)
+		planned.Population = population
+		if added := rt.Ground.Add(division, planned); added.Gid != 0 {
+			dropped = append(dropped, added)
+		}
+	}
+	return rt.cargoDropFrames(dropped)
+}
+
+// cargoDropFrames publishes reference rows before any heap that needs them.
+func (rt *Runtime) cargoDropFrames(dropped []grounditem.Item) []wire.Frame {
+	if len(dropped) == 0 {
 		return nil
 	}
-	frames := rt.groundReferences([]grounditem.Item{added})
-	return append(frames, wire.DropBroadcastFrames(added.SpawnRow(true))...)
+	refs := rt.groundReferences(dropped)
+	frames := make([]wire.Frame, 0, len(refs)+len(dropped))
+	frames = append(frames, refs...)
+	for _, item := range dropped {
+		frames = append(frames, wire.DropBroadcastFrames(item.SpawnRow(true))...)
+	}
+	return frames
 }
 
 /*

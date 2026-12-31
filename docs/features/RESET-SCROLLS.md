@@ -1,6 +1,6 @@
 # Stat and skill reset scrolls
 
-Port-only, not native. Two Item Mall scrolls at 690 silk each let a player rebuild a character without
+Port-only, not native. Two Item Mall scrolls let a player rebuild a character without
 starting over: one returns every stat point, the other every skill and mastery point. Each scroll has its
 own switch, off by default. With both switches off the game is v1.150, byte for byte.
 
@@ -15,7 +15,7 @@ gold and potions. These two scrolls do the full reset in one use, for silk.
 | Scroll | Codename | Silk | Does |
 | --- | --- | --- | --- |
 | Stat Recall (All Levels) | `ITEM_MALL_STATS_POINT_RECALL_ALL` | 690 | STR and INT go back to their value for the character's highest level; every point spent returns to the pool. Any level. |
-| Scroll of Skill Restore | `ITEM_MALL_SKILL_POINT_RECALL_A` | 690 | Every learned skill is forgotten and every mastery goes back to 0; all the SP they cost returns. |
+| Scroll of Skill Restore | `ITEM_MALL_SKILL_POINT_RECALL_A` | 345 | Every learned skill is forgotten and every mastery goes back to 0; all the SP they cost returns. |
 
 Both are the real v1.696 items, sold on the Item Mall's scroll tab next to the tier stat recall scrolls.
 The skill scroll brings its own icon. The stat scroll uses the same icon as the tier stat recall scrolls,

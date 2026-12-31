@@ -108,9 +108,11 @@ export function countGpuCommands( { target = globalThis } = {} ) {
 	function countCall( encoder, site, args, result ) {
 		const key = site.key ?? site.name;
 		tally[key] = (tally[key] ?? 0) + 1;
+		if ( site.key === "dispatches" && encoder.label === "index-cull" ) add( "terrain dispatches", 1 );
 		if ( site.key === "pass draws" && shadowPasses.has( encoder ) ) add( "shadow silhouette draws", 1 );
 		if ( site.name === "beginRenderPass" && args[0]?.label === SHADOW_PASS_LABEL ) shadowPasses.add( result );
 		if ( site.bundleKey ) noteBundleCommand( encoder, site.bundleKey );
+		if ( site.bundleKey === "draws" ) add( "recorded " + site.name, 1 );
 		if ( site.name === "writeBuffer" ) add( "writeBuffer bytes", writtenBytes( args ) );
 	}
 

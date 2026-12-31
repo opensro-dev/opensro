@@ -21,7 +21,10 @@ normally: retaliation and an owned target never pass through the scan.
 
 package action
 
-import "opensro.online/server/internal/game/world/monster"
+import (
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/monster"
+)
 
 /*
 ================
@@ -46,12 +49,30 @@ func (rt *Runtime) FirstAttackGuard(division string, playerGID uint32, nowMs int
 		if effect.StopRequested || effect.DurationPresent && nowMs >= effect.ExpiresAtMs {
 			continue
 		}
-		row, ok := skills.SkillByID(effect.SkillID)
-		if !ok || !row.TimedEffect.Preemptive.Present {
+		preemptive, ok := skillPreemptive(skills, effect.SkillID)
+		if !ok || !preemptive.Present {
 			continue
 		}
-		guard.Mask |= row.TimedEffect.Preemptive.Mask
-		guard.Level = max(guard.Level, row.TimedEffect.Preemptive.Level)
+		guard.Mask |= preemptive.Mask
+		guard.Level = max(guard.Level, preemptive.Level)
 	}
 	return guard
+}
+
+/*
+================
+skillPreemptive
+
+One skill's first-attack guard, through the narrow read when the source has
+it (enterworld.SkillPreemptiveReader): this runs per live effect per player
+in every monster leg, where building the whole row was most of the cost
+(#4587).
+================
+*/
+func skillPreemptive(skills enterworld.SkillDataSource, id uint32) (enterworld.SkillPreemptiveGuard, bool) {
+	if reader, ok := skills.(enterworld.SkillPreemptiveReader); ok {
+		return reader.SkillPreemptive(id)
+	}
+	row, ok := skills.SkillByID(id)
+	return row.TimedEffect.Preemptive, ok
 }

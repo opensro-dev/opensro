@@ -137,6 +137,28 @@ type JobHonorResponse struct {
 	Rows        []JobHonorRow `json:"rows"`
 }
 
+// PvpBoardRow is one character on the PvP Kings board.
+type PvpBoardRow struct {
+	Rank   int    `json:"rank"`
+	Name   string `json:"name"`
+	Level  int64  `json:"level"`
+	Rating int    `json:"rating"`
+	Wins   int    `json:"wins"`
+	Losses int    `json:"losses"`
+}
+
+// PvpBoardResponse is GET /public/v1/leaderboards/pvp: one page (from
+// 0) of one mode's board, Elo down.
+type PvpBoardResponse struct {
+	Mode        string        `json:"mode"`
+	Page        int           `json:"page"`
+	PageSize    int           `json:"pageSize"`
+	Pages       int           `json:"pages"`
+	Total       int           `json:"total"`
+	GeneratedAt string        `json:"generatedAt"`
+	Rows        []PvpBoardRow `json:"rows"`
+}
+
 // LevelFirst is one P4 level milestone.
 type LevelFirst struct {
 	Level uint8  `json:"level"`
@@ -188,11 +210,24 @@ type OwnCharacter struct {
 	PlusFailNotice *bool `json:"plusFailNotice,omitempty"`
 }
 
+// DeletingCharacter is one of an account's characters waiting for its
+// deletion. It still holds a character slot, so the account page names it.
+type DeletingCharacter struct {
+	Name  string `json:"name"`
+	Level int64  `json:"level"`
+	Race  string `json:"race"`
+	// RemovedAt is the RFC 3339 instant the wait ends; left out when the
+	// record's reservation time cannot be read.
+	RemovedAt string `json:"removedAt,omitempty"`
+}
+
 // OwnCharactersResponse is the website's authenticated
 // GET /v1/accounts/{id}/characters (privacy.go): every live character of
-// the account, hidden ones included, so /account can show each switch.
+// the account, hidden ones included, so /account can show each switch, and
+// apart from them those waiting for their deletion.
 type OwnCharactersResponse struct {
-	Characters []OwnCharacter `json:"characters"`
+	Characters []OwnCharacter      `json:"characters"`
+	Deleting   []DeletingCharacter `json:"deleting,omitempty"`
 }
 
 // ContributorTitleResponse is the website's authenticated
@@ -392,12 +427,14 @@ const (
 	// (its title names the mode and the rules); the match follows its
 	// close.
 	ScheduleKindBattleArenaSignup = "battle-arena-registration"
+	ScheduleKindCaravan           = "job-war"
 )
 
 // ScheduleEvent is one event the server runs. Kind is one of the
 // ScheduleKind constants, or "fortress" (the war) or
-// "fortress-registration"; EndsAt is null for an open-ended maintenance.
+// "fortress-registration"; EndsAt is null for maintenance or a departure.
 type ScheduleEvent struct {
+	Hourly   bool    `json:"hourly,omitempty"`
 	Kind     string  `json:"kind"`
 	Title    string  `json:"title"`
 	StartsAt string  `json:"startsAt"`
@@ -407,6 +444,7 @@ type ScheduleEvent struct {
 
 // ScheduleResponse is P8 GET /public/v1/schedule.
 type ScheduleResponse struct {
+	Activity   map[string]int  `json:"activity,omitempty" doc:"Current registration counts by event and queue, when available."`
 	ServerTime string          `json:"serverTime"`
 	Events     []ScheduleEvent `json:"events"`
 }
@@ -532,7 +570,7 @@ type RulesResponse struct {
 type ShopGuide struct {
 	GoldHour  uint64         `json:"goldHour,omitempty" doc:"One hour of median level 80-90 income in gold (SRO_SHOP_GOLD_SINKS); absent while the gold sinks are off."`
 	GoldSinks []GoldSinkGood `json:"goldSinks" doc:"The goods NPC shops sell for gold in their place in the Item Mall, in shelf order."`
-	HonorCaps []HonorShopCap `json:"honorCaps" doc:"The Honor Shop's per-character daily caps (SRO_HONOR_EARN_GOODS); empty while it is off."`
+	HonorCaps []HonorShopCap `json:"honorCaps" doc:"The Honor Shop's daily caps, per character or per account (SRO_HONOR_EARN_GOODS); empty while it is off."`
 }
 
 // GoldSinkGood is one gold sink and its price.
@@ -542,12 +580,13 @@ type GoldSinkGood struct {
 	Gold     uint64  `json:"gold"`
 }
 
-// HonorShopCap is one group of Honor Shop goods a character may buy
-// only so many uses of per honor day.
+// HonorShopCap is one group of Honor Shop goods a character, or an
+// account, may buy only so many uses of per honor day.
 type HonorShopCap struct {
-	Label     string   `json:"label" doc:"The goods as the refusal notice names them (\"Gacha Cards\")."`
-	Limit     uint64   `json:"limit" doc:"Uses per honor day; a two-use booster fills two."`
-	Codenames []string `json:"codenames"`
+	PerAccount bool     `json:"perAccount,omitempty" doc:"The account's characters share the limit; absent, each character has its own."`
+	Label      string   `json:"label" doc:"The goods as the refusal notice names them (\"Gacha Cards\")."`
+	Limit      uint64   `json:"limit" doc:"Uses per honor day; a two-use booster fills two."`
+	Codenames  []string `json:"codenames"`
 }
 
 // HonorGuide is what each activity pays in Activity Honor and the

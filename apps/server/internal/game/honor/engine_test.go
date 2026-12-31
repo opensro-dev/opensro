@@ -117,7 +117,7 @@ func (f *fakeStore) SaveHonorWeekArchive(_ string, weeks map[int64][]domain.Hono
 func (f *fakeStore) HonorRecentRewards(_ string, since int64) ([]domain.HonorLedgerRow, error) {
 	var credits []domain.HonorLedgerRow
 	for _, row := range f.ledger {
-		if row.AtMs >= since && row.WeeklyDelta > 0 {
+		if row.AtMs >= since && (row.WeeklyDelta > 0 || row.BalanceDelta > 0) {
 			credits = append(credits, row)
 		}
 	}
@@ -138,6 +138,16 @@ func (f *fakeStore) HonorSourceWindow(_ string, source string, charID, fromMs, t
 	var total int64
 	for _, row := range f.ledger {
 		if row.Source == source && row.CharID == charID && row.AtMs >= fromMs && row.AtMs < toMs {
+			total += row.BalanceDelta
+		}
+	}
+	return total, nil
+}
+
+func (f *fakeStore) HonorAccountSourceWindow(_ string, source, accountID string, fromMs, toMs int64) (int64, error) {
+	var total int64
+	for _, row := range f.ledger {
+		if row.Source == source && row.AccountID == accountID && row.AtMs >= fromMs && row.AtMs < toMs {
 			total += row.BalanceDelta
 		}
 	}

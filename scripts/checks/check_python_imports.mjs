@@ -20,12 +20,8 @@ path and a test may put a scratch fixture on it.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { sourceTexts, trackedFiles } from "./trackedSource.mjs";
 
-const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
 const TEST_TREE = "scripts/test/";
 const PATH_EDIT = /^\s*sys\.path(?:\.(?:insert|append|extend)\s*\(|\s*(?:\+?=)(?!=))/;
 
@@ -62,12 +58,24 @@ trackedPython
 ================
 */
 function trackedPython() {
-	return execFileSync( "git", [ "ls-files", "-z", "--", "scripts/*.py", "scripts/**/*.py" ], {
-		cwd: rebuildRoot,
-		encoding: "utf8"
-	} )
-		.split( "\0" )
-		.filter( file => file && !file.startsWith( TEST_TREE ) );
+	return trackedFiles( [ "scripts/*.py", "scripts/**/*.py" ] ).filter( file => !file.startsWith( TEST_TREE ) );
+}
+
+/*
+================
+pythonImportViolations
+
+The violations among `files`. A file gone from the working tree (ENOENT)
+is skipped: it cannot hide a path edit. Any other read fault is an error,
+never a clean pass.
+================
+*/
+export function pythonImportViolations( files, read ) {
+	const violations = [];
+	for ( const [file, text] of sourceTexts( files, read ) ) {
+		for ( const hit of findPathEdits( text ) ) violations.push( `${file}:${hit.line}: ${hit.text}` );
+	}
+	return violations;
 }
 
 /*
@@ -76,17 +84,9 @@ main
 ================
 */
 export function main() {
-	const violations = [];
-	for ( const file of trackedPython() ) {
-		let text;
-		try {
-			text = readFileSync( path.join( rebuildRoot, file ), "utf8" );
-		} catch {
-			continue; // listed but deleted in the working tree
-		}
-		for ( const hit of findPathEdits( text ) ) violations.push( `${file}:${hit.line}: ${hit.text}` );
-	}
-	for ( const file of rootPython( trackedPython() ) ) {
+	const files = trackedPython();
+	const violations = pythonImportViolations( files );
+	for ( const file of rootPython( files ) ) {
 		violations.push( `${file}: a Python file directly in scripts/; put it in its package` );
 	}
 	if ( violations.length ) {

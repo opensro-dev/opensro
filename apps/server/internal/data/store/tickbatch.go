@@ -27,8 +27,9 @@ The disk stays one consistent image of memory, because:
     health and readiness carry the failure meanwhile.
 
 Doors not converted keep their immediate commit: everything a handler
-answers is committed before the answer. A deferred door called with no
-batch open commits at once.
+answers is committed before the answer. One that changed nothing stored has
+nothing to commit and leaves the batch alone (quiet_door.go). A deferred
+door called with no batch open commits at once.
 
 ===========================================================================
 */
@@ -48,13 +49,15 @@ import (
 tickBatch
 
 open is set between BeginTickBatch and FlushTickBatch. pending says a
-deferred door left rows (or a ground revision) uncommitted; deferred
-counts those door calls since the last flush.
+deferred door left rows (or a ground revision) uncommitted; ground is the
+revision the last of them left (quiet_door.go); deferred counts those door
+calls since the last flush.
 ================
 */
 type tickBatch struct {
 	open     bool
 	pending  bool
+	ground   uint64
 	deferred int
 }
 
@@ -122,9 +125,22 @@ door changed under its label, and the door commits now, or leaves the
 rows to the open batch when it is a deferred one. A record the store
 does not own (a detached fixture or a wiring bug) persists the whole
 world for this commit - the lossless answer - and the log names it.
+
+A deferred door over runtime-only actors alone (the AI caravan roster,
+never written to character storage) leaves no row and no ledger entry,
+so it does not make the batch pending: the tick's flush would otherwise
+run a transaction that writes only the commit stamps and syncs the disk
+for nothing (#4587). An immediate door that changed nothing stored runs no
+transaction either (quiet_door.go).
 ================
 */
 func (s *Store) finishDoorLocked(label string, deferred bool, cs []*domain.Character) {
+	batched := deferred && s.batch.open
+	if !batched && s.doorIsQuietLocked(cs) {
+		s.finishQuietDoorLocked(label, cs)
+		return
+	}
+	durable := false
 	for _, c := range cs {
 		if c == nil {
 			continue
@@ -132,17 +148,22 @@ func (s *Store) finishDoorLocked(label string, deferred bool, cs []*domain.Chara
 		if _, known := s.charDivision[c]; known {
 			s.noteCharacterWriteLocked(c)
 			s.markCharacterLocked(c)
+			durable = durable || !c.RuntimeOnly
 			continue
 		}
 		s.noteRosterWriteLocked()
 		c.CommitRevision++
 		s.changes.all = true
+		durable = true
 		log.Warnf("store: door %q received an unknown character record %q; persisting the whole world for this commit", label, c.Name)
 	}
 	s.noteDoorLocked(label)
-	if deferred && s.batch.open {
+	if batched {
 		// The batch commits under its own label: the rows name this door.
-		s.batch.pending = true
+		if durable {
+			s.batch.pending = true
+		}
+		s.batch.ground = s.groundRevisionLocked()
 		s.batch.deferred++
 		return
 	}
@@ -162,10 +183,21 @@ func (s *Store) flushDeferredLocked() error {
 	// own transaction writing their character would otherwise land a
 	// copy that holds their change while their rows still wait, and the
 	// commit check (ledger_door.go) could not tell them apart.
-	if !s.batch.pending && len(s.ledger.pending) == 0 && len(s.items.pending) == 0 {
+	if !s.batch.pending && !s.ledgersWaitLocked() {
 		return nil
 	}
 	return s.commitCheckedLocked("tick-batch-early")
+}
+
+/*
+================
+ledgersWaitLocked
+
+Whether noted ledger rows wait for a commit.
+================
+*/
+func (s *Store) ledgersWaitLocked() bool {
+	return len(s.ledger.pending) > 0 || len(s.items.pending) > 0 || len(s.items.cards) > 0 || len(s.items.alchemy) > 0
 }
 
 /*

@@ -77,6 +77,7 @@
   "{\"disabled\":false,\"id\":\"item-mall-category:6\",\"kind\":\"button\",\"label\":\"Reserved\",\"rect\":[412,414,116,28]}",
   "{\"disabled\":true,\"id\":\"item-mall-funding:7\",\"kind\":\"button\",\"label\":\"Buy silk\",\"rect\":[1024,335,76,24]}",
   "{\"disabled\":true,\"id\":\"item-mall-funding:9\",\"kind\":\"button\",\"label\":\"Coupon\",\"rect\":[1104,335,76,24]}",
+  "{\"draggable\":true,\"id\":\"item-mall-doll\",\"kind\":\"region\",\"label\":\"\",\"rect\":[429,498,88,168]}",
   "{\"disabled\":true,\"id\":\"item-mall-bag-page:-1\",\"kind\":\"button\",\"label\":\"\",\"rect\":[1114,656,16,16]}",
   "{\"disabled\":true,\"id\":\"item-mall-bag-page:1\",\"kind\":\"button\",\"label\":\"\",\"rect\":[1148,656,16,16]}"
  ],
@@ -959,7 +960,7 @@
   "{\"clip\":[0,0,1600,900],\"color\":[1,0.98,0.867,1],\"rect\":[1151,347,5,7],\"sampling\":\"nearest\",\"texture\":\"/assets/fonts/native-ui-font-atlas.png\",\"uv\":[0.926,0.001,0.01,0.008]}",
   "{\"clip\":[0,0,1600,900],\"color\":[1,0.98,0.867,1],\"rect\":[1158,347,5,7],\"sampling\":\"nearest\",\"texture\":\"/assets/fonts/native-ui-font-atlas.png\",\"uv\":[0.914,0.001,0.01,0.008]}",
   "{\"clip\":[0,0,1600,900],\"color\":[1,1,1,1],\"mask\":{\"rect\":[957,233,48,48],\"texture\":\"/assets/images/Media_extracted/interface/playerminiinfo/pmi_face.texture\"},\"portraitGid\":1,\"rect\":[957,233,48,48],\"texture\":\"__portrait\",\"uv\":[0,0,1,1]}",
-  "{\"clip\":[0,0,1600,900],\"color\":[1,1,1,1],\"doll\":{\"gid\":1,\"yaw\":0},\"rect\":[429,498,88,168],\"texture\":\"__doll\",\"uv\":[0,0,1,1]}",
+  "{\"clip\":[0,0,1600,900],\"color\":[1,1,1,1],\"doll\":{\"gid\":1,\"yaw\":0,\"zoom\":1},\"rect\":[429,498,88,168],\"texture\":\"__doll\",\"uv\":[0,0,1,1]}",
   "{\"clip\":[0,0,1600,900],\"color\":[1,1,1,1],\"rect\":[1038,237,6,9],\"sampling\":\"nearest\",\"texture\":\"/assets/fonts/native-ui-font-atlas.png\",\"uv\":[0.549,0.001,0.012,0.01]}",
   "{\"clip\":[0,0,1600,900],\"color\":[1,1,1,1],\"rect\":[1046,237,1,9],\"sampling\":\"nearest\",\"texture\":\"/assets/fonts/native-ui-font-atlas.png\",\"uv\":[0.891,0.001,0.002,0.01]}",
   "{\"clip\":[0,0,1600,900],\"color\":[1,1,1,1],\"rect\":[1049,239,5,7],\"sampling\":\"nearest\",\"texture\":\"/assets/fonts/native-ui-font-atlas.png\",\"uv\":[0.777,0.001,0.01,0.008]}",

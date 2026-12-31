@@ -25,3 +25,10 @@ test("nothing is marked while the quest target markers row is off or no such que
 	assert.deepEqual( questLocationTargets( [ quest( 5 ), quest( 6 ) ], true ), [] );
 	assert.deepEqual( questLocationTargets( undefined, true ), [] );
 });
+
+test("tracking marks just the selected quest tool on both maps", () => {
+	const quests = [ quest( 363 ), quest( 371 ) ];
+	assert.deepEqual( questLocationTargets( quests, false, 363 ), questLocationTargets( [ quest( 349 ) ], true ) );
+	assert.deepEqual( questLocationTargets( quests, false, 371 ), questLocationTargets( [ quest( 357 ) ], true ) );
+	assert.deepEqual( questLocationTargets( quests, false, 349 ), [] );
+});

@@ -97,6 +97,24 @@ test("a saddle ride takes its rider's clocks from the entry, and the rider's cop
 	} );
 	const entry = { time: 4, layers: [ { clip: "run", time: 4, loop: true, weight: 1, lane: "timed" } ] };
 	const clocks = new Map( [ [ owner, entry ] ] ), next = new Map( [ [ owner.gid, owner ] ] );
+	presentRide( auxiliary, entity, clocks, next );
+	const ride = [ ...next.values() ].find( actor => actor.pickOwner === entity.gid && actor.gid !== entity.gid );
+	assert.ok( ride, "the ride is presented" );
+	assert.equal( ride.time, 4 );
+	assert.equal( ride.layers[0].time, 4 );
+	const rider = next.get( entity.gid );
+	assert.equal( rider.mountedOn, ride.gid );
+	assert.equal( clocks.get( rider ), entry, "the seated rider is a copy that keeps its clocks" );
+});
+
+/*
+================
+presentRide
+
+One auxiliary step of a monster that rides a linked saddle ride.
+================
+*/
+function presentRide( auxiliary, entity, clocks, next ) {
 	auxiliary.step(
 		/** @type {any} */ ({
 			entities: [ entity ],
@@ -118,13 +136,28 @@ test("a saddle ride takes its rider's clocks from the entry, and the rider's cop
 			committedAuxiliary: new Map()
 		})
 	);
+}
+
+test("an Enraged unique's ride stands at its scale and its rider keeps its own size on the saddle", () => {
+	const auxiliary = createAuxiliaryPresentation( () => -9 );
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Tiger Girl's tiger.
+	const entity = { gid: 2, kind: "monster", appearanceState: [ 1, 0, 0 ], moving: true, modelScale: 2.25 };
+	const owner = frozen( {
+		gid: 2,
+		model: "/assets/rider.glb",
+		pose: { regionId: 257, x: 0, y: 0, z: 0, yaw: 0 },
+		clip: "run",
+		time: 0,
+		loop: true,
+		scale: 2.25
+	} );
+	const next = new Map( [ [ owner.gid, owner ] ] );
+	presentRide( auxiliary, entity, new Map( [ [ owner, { time: 0 } ] ] ), next );
 	const ride = [ ...next.values() ].find( actor => actor.pickOwner === entity.gid && actor.gid !== entity.gid );
-	assert.ok( ride, "the ride is presented" );
-	assert.equal( ride.time, 4 );
-	assert.equal( ride.layers[0].time, 4 );
+	assert.equal( ride?.scale, 2.25, "the ride wears the Enraged scale" );
 	const rider = next.get( entity.gid );
-	assert.equal( rider.mountedOn, ride.gid );
-	assert.equal( clocks.get( rider ), entry, "the seated rider is a copy that keeps its clocks" );
+	assert.equal( rider?.mountedOn, ride?.gid );
+	assert.equal( rider?.scale, 1, "the saddle already carries the factor: the rider is not scaled twice" );
 });
 
 /*

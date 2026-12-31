@@ -6,14 +6,10 @@ skilladmit.go - may this caster use this skill right now?
 The reference server's skill prerequisite and cost check. Every skill kind goes through
 here, each native call site with its own phase mask.
 
-Named in the binary but not ported yet:
-
-	command +0xC == 0x20  indirect skill; skips the caster gates
-	ao / pw               motions 0x12, 8 (players never), 0xF  0x3009
-	char +0xC0C           the active pw shield instance       0x3009
-	                      (set by the skill engage): tele, tel2, tel3 refused;
-	                      pw shields are not ported
-	manager +0x1DC        only ever stored as 0
+Native context kind 0x20 (an indirect skill) skips the caster gates; callers that model
+BeginIndirectSkill pass admitContext.Indirect. The character standing-wall slot +0xC0C
+(skill manager +0x1DC) refuses tele, tel2 and tel3 while it is live and is modelled by
+wallStanding.
 
 Masks 0x02 and 0x20 are applied by the action owners, not here.
 
@@ -69,13 +65,15 @@ admitTarget
 The action target as the native check reads it: its motion state
 for reqc bit 0, its position (object +0x7C) for the phase 0x40
 line, and for a player the record the native target validation
-checks. A player target never reports motion 8 in this port.
+checks. A player target reports motion 8 while a knockdown holds it
+(playerTargetMotion).
 ==================
 */
 type admitTarget struct {
-	motion uint8
-	at     simulation.Spawn
-	player *enterworld.Character
+	downedRefusal bool
+	motion        uint8
+	at            simulation.Spawn
+	player        *enterworld.Character
 }
 
 /*
@@ -203,7 +201,8 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	// Natively frozen, asleep or stunned refuses, unless the skill has nmf.
 	// The codename exemptions (MOB_RM_SEALSTONE, MSKILL_SD_SETH_ATTACK10)
 	// are monster-only.
-	if !context.Indirect && !skill.CastGate.Nmf && rt.casterDisabled(division, c) {
+	// The stone curse is a standing record of its own, which nmf does not name.
+	if !context.Indirect && (rt.stoneCursed(division, c.Name) || !skill.CastGate.Nmf && rt.casterDisabled(division, c)) {
 		return 0x3009
 	}
 
@@ -272,6 +271,10 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	if teleports && rt.casterRooted(division, c) {
 		return 0x3009
 	}
+	// A live standing wall (+0xC0C) refuses tele, tel2 and tel3.
+	if (skill.CastGate.Tele || skill.CastGate.Tel2 || skill.CastGate.Tel3) && rt.wallStanding(division, c.Name) {
+		return 0x3009
+	}
 
 	if mask&admitCooldown != 0 && prepared == nil && skillCoolingDown(c, skill, now) {
 		return 0x3005
@@ -282,11 +285,11 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	}
 
 	// Natively ao or pw refuse while seated (motion 4), behind a wall (motion 0x11,
-	// set by the skill engage) or riding (state+0xE 1). Motions 0x12, 8 and 0xF are
-	// not modelled for players.
+	// set by the skill engage), in a posture change (motion 0x12), knocked down
+	// (motion 8), in the 0xF motion or riding (state+0xE 1).
 	needsFooting := skill.CastGate.Ao || skill.CastGate.Pw
-	riding := c.ActiveCOS != nil && c.ActiveCOS.Mounted
-	if needsFooting && (riding || rt.casterSitting(division, c) || rt.wallStanding(division, c.Name)) {
+	riding := c.MountedCOS() != nil
+	if needsFooting && (riding || rt.casterOffFooting(division, c, now)) {
 		return 0x3009
 	}
 
@@ -300,9 +303,13 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 		}
 	}
 
-	// The native target validation: the player target's own checks, then reqc bit 0,
-	// which wants a knocked-down target (motion 8).
+	// The native target validation: the player target's own checks, a
+	// downed target only for a down attack, then reqc bit 0, which wants
+	// a knocked-down target (motion 8).
 	if mask&admitTargets != 0 && target != nil {
+		if skill.Targets.PlayerOnly && target.player == nil {
+			return 0x3006
+		}
 		if forced := rt.effects.ForcedTarget(division, c.Name, now); forced != 0 {
 			// Natively context+28 is compared for every targeted action, including
 			// support skills. A monster cannot be the source of this program.
@@ -314,6 +321,10 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 			if code := rt.playerSkillTarget(division, c, target.player, skill, now); code != 0 {
 				return code
 			}
+		}
+		if downedTargetRefused(skill, target.motion) {
+			target.downedRefusal = true
+			return 0x3006
 		}
 		if skill.Reqc.KnockedDown && target.motion != motionKnockedDown {
 			return 0x3006
@@ -377,7 +388,7 @@ func skillEquipmentRefusal(c *enterworld.Character, items enterworld.ItemRefSour
 	switch {
 	case tid4 != kinds[0] && tid4 != kinds[1]:
 		code = 0x300d
-	case tid4 == 0x10:
+	case tid4 == fortressWeaponKind:
 		// The fortress siege check runs at every cast: the worn
 		// weapon's role mask (Param5, itemdata column 126) must share
 		// a bit with the caster's fortress-guild role. Without a guild
@@ -478,6 +489,26 @@ func (rt *Runtime) casterSitting(division string, c *enterworld.Character) bool 
 		return simulation.SeedWorldState(c)
 	})
 	return world.Sitting
+}
+
+/*
+================
+casterOffFooting
+
+The caster motions the native ao and pw gate refuses. The port keeps the
+knockdown (motion 8) and the standing wall (0x11) with their own owners, so
+another motion on the world plane cannot hide them here.
+================
+*/
+func (rt *Runtime) casterOffFooting(division string, c *enterworld.Character, now int64) bool {
+	if rt.PlayerKnockedDown(division, c.Name, now) || rt.wallStanding(division, c.Name) {
+		return true
+	}
+	switch rt.playerMotionState(division, c, now) {
+	case simulation.MotionSitting, simulation.MotionPostureNow, simulation.MotionRestricted:
+		return true
+	}
+	return false
 }
 
 /*
@@ -636,7 +667,7 @@ func (rt *Runtime) mschRefusal(division string, c *enterworld.Character, mode, t
 	case 1, mschMuhanChange:
 		return rt.transformRefusal(division, c, transformRef, now)
 	case 2:
-		riding := c.ActiveCOS != nil && c.ActiveCOS.Mounted
+		riding := c.MountedCOS() != nil
 		if riding || wearsJobSuit(c, rt.statCatalogs().Items) {
 			return 0x3039
 		}

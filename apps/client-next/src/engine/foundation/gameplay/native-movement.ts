@@ -33,6 +33,10 @@ export const HEADING_SCALE = 65535;
 const SOURCE_WORD_BYTES = 14;
 const DESTINATION_MODE = 1;
 const ANGULAR_MODE = 0;
+// The movement states of 0x3122 channel 1; 3 is running.
+const STAND_MODE = 0;
+const WALK_MODE = 2;
+const SEATED_MODE = 4;
 
 /*
 ================
@@ -270,7 +274,33 @@ Native movement mode 2 is walking; other modes use running speed.
 ================
 */
 export function movementGait( mode: number | undefined ): "walk" | "run" {
-	return mode === 2 ? "walk" : "run";
+	return mode === WALK_MODE ? "walk" : "run";
+}
+
+/*
+================
+isPosture
+
+Sit and stand are postures, not gaits: 858450 writes the walk/run channel
+(+0x660) for walk and run alone, so both leave it as it was.
+================
+*/
+export function isPosture( mode: number ): boolean {
+	return mode === STAND_MODE || mode === SEATED_MODE;
+}
+
+/*
+================
+gaitAfterPosture
+
+The mode a mover holds after an 0x3122 movement state: a walker who sits down
+and stands up again still walks. seated is the gait it sat down with.
+================
+*/
+export function gaitAfterPosture( mode: number, previous: number | undefined, seated: number | undefined ) {
+	const gait = previous === SEATED_MODE ? seated : previous;
+	if ( mode === SEATED_MODE ) return { movementMode: mode, seatedGait: gait };
+	return { movementMode: mode === STAND_MODE && gait === WALK_MODE ? WALK_MODE : mode, seatedGait: undefined };
 }
 
 /*
@@ -347,7 +377,7 @@ export function movementModeTransition(
 	now: number
 ): { pose: Pose; segment: MovementSegment | null; } {
 	const pose = sampleMovement( segment, now );
-	if ( mode === 0 || mode === 4 ) return { pose, segment: null };
+	if ( isPosture( mode ) ) return { pose, segment: null };
 	// A speed of 0 holds the leg where it is (movementDuration).
 	return {
 		pose,

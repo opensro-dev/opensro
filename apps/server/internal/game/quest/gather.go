@@ -516,7 +516,7 @@ func (rt *Runtime) beginHolyWater(c *enterworld.Character, at simulation.Spawn, 
 		return []wire.Frame{questNotification("SN_TALK_QNO_EU_EASTEU_1_10")}, false
 	}
 	frames, started := rt.startGatherJob(c, gatherJob{quest: def.RefID, remaining: stablePurifySeconds, nextMs: nowMs + questSecondMs,
-		award: stableFilth, failSymbol: "SN_TALK_QNO_EU_EASTEU_1_12", roll: gatherAtMost, chance: stablePurifyChance()})
+		award: stableFilth, failSymbol: "SN_TALK_QNO_EU_EASTEU_1_12", roll: gatherAtMost, chance: stablePurifyChance(tunables.Current())})
 	if !started {
 		return []wire.Frame{questNotification("SN_TALK_QNO_EU_EASTEU_3_13")}, false
 	}
@@ -698,7 +698,7 @@ func (rt *Runtime) AdvanceItemUse(c *enterworld.Character, nowMs int64) []wire.F
 				frames = []wire.Frame{questNotification(job.failSymbol)}
 				return false
 			}
-			if job.roll == gatherIvyRoll && draw < captureBaseChance || job.roll == gatherAtMost && draw > uint32(job.chance) {
+			if job.roll == gatherIvyRoll && draw < captureBaseChance || job.roll == gatherAtMost && !gatherAtMostWins(value, job.chance) {
 				frames = []wire.Frame{questNotification(job.failSymbol)}
 				return false
 			}
@@ -736,6 +736,15 @@ Filth). Native is 0x32, the purify timer's; SRO_STABLE_PURIFY_CHANCE
 Read when the purification starts, so one run keeps one value.
 ================
 */
-func stablePurifyChance() uint8 {
-	return uint8(tunables.Current().Int(tunables.StablePurifyChance))
+func stablePurifyChance(settings *tunables.Settings) uint8 {
+	return uint8(settings.Int(tunables.StablePurifyChance))
+}
+
+/*
+================
+gatherAtMostWins
+================
+*/
+func gatherAtMostWins(value uint32, threshold uint8) bool {
+	return value%captureRandomDomain <= uint32(threshold)
 }

@@ -135,6 +135,49 @@ function scenery( time, holderVisible ) {
 	return [ { gid: 1, model: "effect", pose: POSE, clip: "effect", time, loop: true, scale: 1, holderVisible } ];
 }
 
+test("a retained graph group advances on the GPU and refreshes all draws on an owner or opacity change", () => {
+	const owner = createCharacters(), clocks = createGraphClocks();
+	owner.model( "effect", { ...EFFECT, primitives: [ ...EFFECT.primitives, ...EFFECT.primitives ] }, [] );
+	let presented = 0, retained = 0, refuse = false;
+	const streams = new Map();
+	const gpu = geometryFake( {
+		upload: () => ({}),
+		particleGraphs: () => clocks.graphs,
+		presentParticles( draw, stream ) {
+			presented++;
+			streams.set( draw, stream );
+		},
+		retainParticleDraw( draw ) {
+			assert.ok( streams.has( draw ) );
+			retained++;
+			return !refuse || retained % 2 !== 0;
+		}
+	} );
+	const frame = ( time, opacity = 1, gid = 1 ) => {
+		owner.actors( [ { ...scenery( time, true )[0], opacity, gid } ] );
+		const draws = owner.prepare( gpu, {}, 257, VIEW, false, time );
+		assert.equal( draws.length, 2 );
+		const ticks = draws.map( draw => clocks.ticks( streams.get( draw ) )[0] );
+		assert.equal( ticks[0], ticks[1] );
+		return ticks[0];
+	};
+	try {
+		const first = frame( .1 );
+		assert.ok( frame( .2 ) > first );
+		assert.deepEqual( [ presented, retained ], [ 2, 2 ] );
+		refuse = true;
+		frame( .3 );
+		assert.deepEqual( [ presented, retained ], [ 4, 4 ] );
+		refuse = false;
+		frame( .4, .5 );
+		frame( .5, .25 );
+		frame( .6, .25, 2 );
+		assert.deepEqual( [ presented, retained ], [ 10, 4 ] );
+	} finally {
+		owner.dispose( gpu, null );
+	}
+});
+
 /*
 ================
 held
@@ -259,6 +302,35 @@ test("a holder's pose is resolved once a frame, however many effects hang on it"
 		// The one share is the second body taking the first one's pose: the
 		// holder asked again is not a new resolution of its own pose.
 		assert.equal( stats.poseSharingHits, 1 );
+	} finally {
+		r.dispose();
+	}
+});
+
+test("an emitter hidden from birth resumes at zero after a long hold", async () => {
+	const { createCharacterEmitters } = await import(
+		"../../src/engine/runtime/renderer/characters/character-emitters.ts"
+	);
+	const emitters = createCharacterEmitters(
+		/** @type {any} */ ({ models: new Map( [ [ "effect", { plan: { emission: true } } ] ] ) })
+	);
+	for ( const time of [ 0, 30.72, 511.99999999999744 ] ) {
+		const actor = /** @type {any} */ (scenery( time, false )[0]);
+		assert.equal( time - emitters.heldClock( actor ), 0 );
+		emitters.testHeld(
+			/** @type {any} */ ({ byGid: new Map( [ [ actor.gid, actor ] ] ), frameActors: [ actor ] }),
+			[ new Float64Array() ]
+		);
+	}
+});
+
+test("an unavailable effect with no graph or geometry never requests a pose", () => {
+	const r = renderer();
+	try {
+		const model = "effect:-205157:/assets/effects/programs.json#monster%2Fevent%2Fevent_princess_ac3_shot.efp";
+		r.owner.model( model, { nodes: [], clips: [], primitives: [], images: [] }, [] );
+		r.frame( [ { ...scenery( 0, true )[0], model } ], 0 );
+		assert.deepEqual( r.owner.takeDegradations(), [] );
 	} finally {
 		r.dispose();
 	}

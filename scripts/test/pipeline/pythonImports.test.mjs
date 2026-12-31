@@ -13,7 +13,7 @@ edit.
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findPathEdits, rootPython } from "../../checks/check_python_imports.mjs";
+import { findPathEdits, pythonImportViolations, rootPython } from "../../checks/check_python_imports.mjs";
 
 test("every shape of sys.path edit is found, with its line", () => {
 	const source = [
@@ -46,4 +46,19 @@ test("a Python file directly in scripts/ is refused; one in a package is not", (
 		"scripts/README.md"
 	];
 	assert.deepEqual( rootPython( files ), [ "scripts/sro_paths.py" ] );
+});
+
+test("the gate skips a deleted tracked file and fails on another read fault", () => {
+	const read = file => {
+		if ( file === "scripts/deleted.py" ) {
+			throw Object.assign( new Error( `ENOENT: ${file}` ), { code: "ENOENT" } );
+		}
+		if ( file === "scripts/unreadable.py" ) {
+			throw Object.assign( new Error( `EACCES: ${file}` ), { code: "EACCES" } );
+		}
+		return "import sys\nsys.path.insert(0, root)\n";
+	};
+	assert.deepEqual( pythonImportViolations( [ "scripts/deleted.py" ], read ), [] );
+	assert.equal( pythonImportViolations( [ "scripts/kept.py" ], read ).length, 1 );
+	assert.throws( () => pythonImportViolations( [ "scripts/unreadable.py" ], read ), /EACCES/ );
 });

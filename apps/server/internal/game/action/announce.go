@@ -46,7 +46,8 @@ A notice is the native notification packet the operator notices use
 (wire.NotificationFrame), sent to every session of the division and kept
 in the website's chat feed. Hooks post from inside character doors, so a
 notice is queued and the next tick sends it, outside every door. Each kind
-is capped shard-wide per minute, and a job kill repeats for the same pair
+is capped shard-wide per minute except a success at +10 or above, which is
+rare and always goes out, and a job kill repeats for the same pair
 only after jobKillRepeatMs, so a farm cannot flood chat.
 
 SRO_JOB_KILL_NOTICE_REPEAT (port-only, not native; owner decision
@@ -60,6 +61,7 @@ package action
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -158,6 +160,10 @@ type announceKind uint8
 const (
 	announceSoxDrop announceKind = iota
 	announcePlus
+	// announceHighPlus is a success at announcePlusGreatAt or above. It has
+	// no cap, so a run of +8s never swallows a +14, and takes no room in
+	// announcePlus's bucket.
+	announceHighPlus
 	announceJobKill
 	// announceMostWanted has its own per-minute bucket, so a run of wanted
 	// notices never starves the kill notices; it shares their channel.
@@ -180,6 +186,9 @@ const (
 	// announceJobWar has its own bucket, so the Job War's road notices
 	// never starve another kind (port-only, jobwar.go).
 	announceJobWar
+	// announcePvpDuelWin has its own bucket and rides the kill
+	// notices' channel (port-only, pvpduel_announce.go).
+	announcePvpDuelWin
 	announceKinds
 )
 
@@ -305,7 +314,7 @@ func (rt *Runtime) announce(division string, kind announceKind, text string, lin
 	// wire.BreakNoticeChannel).
 	frame := wire.DropPlusNotificationFrame(text, link)
 	switch kind {
-	case announceJobKill, announceMostWanted:
+	case announceJobKill, announceMostWanted, announcePvpDuelWin:
 		frame = wire.JobKillNotificationFrame(text)
 	case announceBreak, announcePlusFail:
 		// The link is a plus-fail's item (#3260); a break passes none.
@@ -331,12 +340,15 @@ Runtime.drainAnnouncements
 The tick step that sends the queued notices, outside every door.
 ================
 */
-func (rt *Runtime) drainAnnouncements(int64) []simulation.DivisionFrames {
+func (rt *Runtime) drainAnnouncements(nowMs int64) []simulation.DivisionFrames {
 	a := &rt.announcer
 	a.mu.Lock()
 	out, feed := a.queued, a.feed
 	a.queued, a.feed = nil, nil
 	a.mu.Unlock()
+	if rt.EventCalls {
+		out = rt.refreshEventLinks(out, nowMs)
+	}
 	if rt.PublicChat != nil {
 		for _, line := range feed {
 			rt.PublicChat.Record(line.division, chatfeed.KindEvent, "", "", line.text)
@@ -349,11 +361,14 @@ func (rt *Runtime) drainAnnouncements(int64) []simulation.DivisionFrames {
 ================
 announceCap
 
-A kind's notices per division a minute, from the action's snapshot.
+A kind's notices per division a minute, from the action's snapshot; a high
+plus has no limit.
 ================
 */
 func announceCap(s *tunables.Settings, kind announceKind) int64 {
 	switch kind {
+	case announceHighPlus:
+		return math.MaxInt64
 	case announceJobKill:
 		return s.Int(tunables.JobKillNoticesPerMinute)
 	case announceMostWanted:
@@ -527,7 +542,11 @@ func (rt *Runtime) announcePlus(division, player string, outcome alchemy.Outcome
 		if lead != "" && len(utf16.Encode([]rune(text))) > noticeMaxUnits {
 			text = fmt.Sprintf("[%s] has succeded in augmenting <<%s>> to [+%d].", player, name, item.Plus)
 		}
-		rt.announce(division, announcePlus, text, wire.NoticeLink{Player: player, Body: item.Body().Encode()}, item.RefObjID, nowMs)
+		kind := announcePlus
+		if item.Plus >= announcePlusGreatAt {
+			kind = announceHighPlus
+		}
+		rt.announce(division, kind, text, wire.NoticeLink{Player: player, Body: item.Body().Encode()}, item.RefObjID, nowMs)
 		return
 	}
 }

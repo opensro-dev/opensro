@@ -73,6 +73,94 @@ test("guide notices reach only the message log, in the [Guide] tips' blue", asyn
 	assert.equal( row?.colorArgb, 0xffbacff2 );
 	assert.throws( () => serverNotification( 0x3667, payload.subarray( 0, payload.length - 1 ) ) );
 });
+test("status lines reach only the message log, as gain lines with no sender to whisper", async () => {
+	const { createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
+	const text = "You earned 12 Honor Points. This week: 40, balance: 300.";
+	const payload = Buffer.concat( [ Buffer.from( [ 0x85, text.length, 0 ] ), Buffer.from( text, "utf16le" ) ] );
+	const game = createGameplay( () => {} );
+	game.receive( { opcode: 0x3667, payload }, 100 );
+	const state = defined( game.take() );
+	assert.equal( state.chat?.lines.some( line => line.text === text ) ?? false, false );
+	const notice = defined( state.notices?.at( -1 ) );
+	assert.equal( notice.text, text );
+	assert.equal( notice.nativeType, 1 );
+	assert.equal( notice.notificationBanner, undefined );
+	assert.equal( notice.bannerOnly, undefined );
+	const row = createHudMessages( () => 0 ).step( 100, [], 1, 0, [ notice ], () => "", false )[0];
+	assert.equal( row?.value, text );
+	assert.equal( row?.category, "gain" );
+	assert.equal( row?.colorArgb, 0xff72f1c0 );
+	for (
+		const line of [
+			"You earned 1 Activity Honor Point.",
+			"You spent 3 Activity Honor Points.",
+			"Activity Honor: 4"
+		]
+	) {
+		const bytes = Buffer.concat( [ Buffer.from( [ 0x85, line.length, 0 ] ), Buffer.from( line, "utf16le" ) ] );
+		assert.equal( serverNotification( 0x3667, bytes )?.colorArgb, 0xff72f1c0 );
+	}
+	assert.throws( () => serverNotification( 0x3667, payload.subarray( 0, payload.length - 1 ) ) );
+});
+test("a Server Mission notice reaches the centre banner and the blue message log, never chat", async () => {
+	const { createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
+	const text = "Server Mission: make an item +3. 0/3";
+	const payload = Buffer.concat( [ Buffer.from( [ 0x86, text.length, 0 ] ), Buffer.from( text, "utf16le" ) ] );
+	const game = createGameplay( () => {} );
+	game.receive( { opcode: 0x3667, payload }, 100 );
+	const state = defined( game.take() );
+	assert.equal( state.chat?.lines.some( line => line.text === text ) ?? false, false );
+	const notice = defined( state.notices?.at( -1 ) );
+	assert.equal( notice.text, text );
+	assert.equal( notice.missionNotice, true );
+	assert.equal( notice.notificationBanner, true );
+	assert.equal( notice.bannerOnly, undefined, "the message log keeps it too" );
+	const row = createHudMessages( () => 0 ).step( 100, [], 1, 0, [ notice ], () => "", false )[0];
+	assert.equal( row?.value, text );
+	assert.equal( row?.colorArgb, 0xffbacff2 );
+	const banner = createNoticeBanner( "notificationBanner" );
+	banner.step( [ notice ], 100, true );
+	assert.equal( banner.value( () => "" ), text );
+	assert.equal( banner.missionNotice(), true );
+});
+test("a step's Server Mission lines show in turn on the centre banner; a later one replaces", () => {
+	const line = ( text, sequence ) => ({
+		key: "",
+		value: 0,
+		text,
+		notificationBanner: /** @type {const} */ (true),
+		missionNotice: /** @type {const} */ (true),
+		sequence
+	});
+	const started = "Blacksmith's Blessing has started!";
+	const bonus = "Equipment reinforcement success rates increased by 3 percentage points for 60 minutes!";
+	const banner = createNoticeBanner( "notificationBanner" );
+	banner.step( [ line( started, 1 ), line( bonus, 2 ) ], 1000, true );
+	assert.equal( banner.value( () => "" ), started, "the start line is not erased by its own step's bonus line" );
+	banner.step( [], 7000, true );
+	assert.equal( banner.value( () => "" ), started, "it keeps its whole native time" );
+	banner.step( [], 8000, true );
+	assert.equal( banner.value( () => "" ), bonus, "the bonus line follows once it faded" );
+	const split = createNoticeBanner( "notificationBanner" );
+	split.step( [ line( started, 1 ) ], 1000, true );
+	split.step( [ line( bonus, 2 ) ], 1100, true );
+	assert.equal( split.value( () => "" ), started, "a step's lines split across two frames still wait" );
+	const later = createNoticeBanner( "notificationBanner" );
+	later.step( [ line( started, 1 ) ], 1000, true );
+	later.step( [ line( "Blacksmith's Blessing ends in 10 minutes!", 2 ) ], 4000, true );
+	assert.equal(
+		later.value( () => "" ),
+		"Blacksmith's Blessing ends in 10 minutes!",
+		"a later step's line replaces"
+	);
+	const plain = createNoticeBanner( "notificationBanner" );
+	plain.step(
+		[ { ...line( "a", 1 ), missionNotice: undefined }, { ...line( "b", 2 ), missionNotice: undefined } ],
+		1000,
+		true
+	);
+	assert.equal( plain.value( () => "" ), "b", "other lines still replace at once" );
+});
 test("server refusal reaches the independent native red notice and pink chat log", () => {
 	const text = "This skill is not implemented yet.",
 		bytes = Buffer.from( text, "utf16le" ),
@@ -200,13 +288,14 @@ test("a plus notice for a +7 item (channel 0x81) is a drop/plus notice: the +7 r
 	hidden.receive( { opcode: 0x3667, payload }, 100 );
 	const quiet = hidden.take();
 	assert.equal( quiet?.notices?.some( n => n.text === text ) ?? false, false );
-	// No further channel was introduced: an 0x85 frame is not a notice
+	// No further channel was introduced: an 0x87 frame is not a notice
 	// (0x82 is the item-break channel, #1738; 0x83 the rename channel, #1689;
-	// 0x84 the guide channel).
+	// 0x84 the guide channel; 0x85 the status channel; 0x86 the Server
+	// Mission channel).
 	assert.equal(
 		serverNotification(
 			0x3667,
-			Buffer.concat( [ Buffer.from( [ 0x85, 5, 0 ] ), Buffer.from( "Hello", "utf16le" ) ] )
+			Buffer.concat( [ Buffer.from( [ 0x87, 5, 0 ] ), Buffer.from( "Hello", "utf16le" ) ] )
 		),
 		null
 	);
@@ -454,10 +543,7 @@ test("a shard event notice prints in the event colour while the Highlight row is
 			] )
 		] );
 	const waveText = "Halloween: Gourds land near Jangan in 10 minutes";
-	// On by default (owner ask 2026-11-06): the event line carries the
-	// event colour into the message log; a plain log line (a fortress
-	// announcement) keeps the native beige (0x67A600: every category but
-	// 6 is 0xFFDBC99B).
+	// Both the shard event and the Fortress War warning are highlighted.
 	const game = createGameplay( () => {} );
 	game.receive( { opcode: 0x3667, payload: frame( waveText ) }, 100 );
 	game.receive( { opcode: 0x3887, payload: Buffer.from( [ 1 ] ) }, 110 );
@@ -466,9 +552,9 @@ test("a shard event notice prints in the event colour while the Highlight row is
 	assert.equal( wave.colorArgb, EVENT_NOTICE_COLOR_ARGB );
 	const rows = createHudMessages( () => 0 ).step( 200, [], 1, undefined, notices, key => key, false ),
 		waveRow = defined( rows.find( r => r.value === waveText ) ),
-		plainRow = defined( rows.find( r => r.value !== waveText ) );
+		fortressRow = defined( rows.find( r => r.value === "UIIT_MSG_FORT_WAR_BEFOREBEGIN" ) );
 	assert.equal( waveRow.colorArgb, EVENT_NOTICE_COLOR_ARGB );
-	assert.equal( plainRow.colorArgb, 0xffdbc99b );
+	assert.equal( fortressRow.colorArgb, EVENT_NOTICE_COLOR_ARGB );
 	// Row off: the line still prints (the Drop & plus row owns hiding),
 	// in the native beige, and the banner is untouched either way.
 	const quiet = createGameplay( () => {} );

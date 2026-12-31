@@ -115,21 +115,7 @@ func (rt *Runtime) debuffMonster(c debuffCast) (OpResult, skillCastDecision) {
 	effectToken := atomic.AddUint32(&rt.castTokenCounter, 1)
 	effect := monster.SelfEffect{SkillID: c.skill.ID, Token: effectToken, Tag: tag, First: value,
 		StartedAtMs: c.now, UntilMs: c.now + int64(debuff.DurationMs)}
-	if replaced, ok := rt.Monsters.InstallMonsterTargetEffect(c.division, c.target, effect, c.now); ok {
-		if replaced != 0 {
-			ended, err := (wire.EndedEffectInstances{InstanceTokens: []uint32{replaced}}).Encode()
-			if err != nil {
-				panic(err)
-			}
-			frames = append(frames, wire.Frame{Opcode: wire.OpEndedEffectInstances, Payload: ended})
-		}
-		payload, err := (wire.AttachedEffect{GID: c.target, SkillID: c.skill.ID, InstanceToken: effectToken, Phase: 2}).Encode(
-			wire.AttachedEffectLayout{Status: c.skill.SpawnStatus, Rider: c.skill.EffectRider})
-		if err != nil {
-			panic(err)
-		}
-		frames = append(frames, wire.Frame{Opcode: wire.OpAttachedEffect, Payload: payload})
-	}
+	frames = append(frames, rt.attachMonsterTargetEffect(c.division, c.target, c.skill, effect, c.now)...)
 	rt.commitAggression(c.division, c.target, simulation.HostilityEvent{Attacker: gid, Aggression: int32(debuff.ThreatFlat)}, c.now)
 	vitals := wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.VitalsRefreshWithSourcePayload(gid, simulation.VitalsSourceSkillRecovery, rt.publishedVitals(c.division, c.character))}
 	return OpResult{Frames: append(frames, vitals), Broadcast: frames, ActorPrivate: []wire.Frame{vitals}}, skillCastAccepted

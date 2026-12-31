@@ -6,6 +6,8 @@ item-mall.test.mjs - mall browsing, stale quotes and purchase confirmation
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { OFF } from "../helpers/experimental-off.mjs";
+import { classicUiFixture } from "../helpers/ui-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 const { createItemMall } = await import( "../../src/engine/runtime/ui/hud/item-mall.ts" );
@@ -15,9 +17,12 @@ const {
 	mallPageLayout,
 	mallPageNumberPresentation,
 	compactMallBagLayout,
+	compactMallShopLayout,
+	compactMallTabRects,
 	mallQuestionLayout,
 	mallCategories,
 	mallCategoriesLater,
+	mallHotTabBadge,
 	mallTabCaptionLater,
 	mallBadgeMark,
 	mallDescription
@@ -408,9 +413,10 @@ test("rejection and closing cancel unsent purchases without retrying the in-flig
 ================
 laterCatalogue
 
-The SRO_MALL_CATEGORIES catalogue's shape (issue #3257): Alchemy with
-its Others tab, the premium ticket badged recommended, and the HOT
-shop's two tabs with a Halloween outfit badged hot.
+The SRO_MALL_CATEGORIES catalogue's shape (issue #3257, #6102): Alchemy
+with its Others tab, the premium tickets marked hot and recommended,
+and the HOT shop's three native flag-filter tabs (New item, Best item,
+Recommend).
 ================
 */
 function laterCatalogue() {
@@ -435,16 +441,19 @@ function laterCatalogue() {
 		tabs: [
 			{ shop: 0, tab: 0, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ARCHEMY_ASTRAL" },
 			{ shop: 0, tab: 2, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ETC" },
+			{ shop: 1, tab: 1, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_AVATA_DRESS" },
 			{ shop: 4, tab: 0, category: "MALL_PREMIUM", label: "UIIT_STT_SILKMALL_PREMIUM_PREMIUM" },
-			{ shop: 5, tab: 0, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_EVENT" },
-			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_AVATA" }
+			{ shop: 4, tab: 1, category: "MALL_PREMIUM", label: "UIIT_STT_SILKMALL_ETC" },
+			{ shop: 5, tab: 0, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_UPDATE_ITEM" },
+			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" },
+			{ shop: 5, tab: 2, category: "MALL_HOT", label: "UILM_STT_DIVISION_RECOMMENDATION" }
 		],
 		offers: [
 			offer( 0, 0, 0, 90002, "Astral Stone" ),
 			offer( 0, 2, 0, 90001, "Destruction Rondo", "new" ),
-			offer( 4, 0, 0, 90003, "Premium Goldtime", "recommended" ),
-			offer( 5, 0, 0, 90005, "Halloween Attach", "hot" ),
-			offer( 5, 1, 0, 90004, "Halloween Dress", "hot" )
+			offer( 1, 1, 0, 90005, "Halloween Attach" ),
+			offer( 4, 0, 0, 90003, "Premium Goldtime", "hot" ),
+			offer( 4, 1, 0, 90004, "Premium Goldtime Plus", "recommended" )
 		],
 		silk: 100,
 		earnedSilk: 0,
@@ -466,13 +475,27 @@ test("the later rail orders Expendables first and the HOT shop before the basket
 		[ "hot", "MALL_CONSUME", "MALL_AVATAR", "MALL_PET", "package", "MALL_PREMIUM", "MALL_ARCHEMY", "basket" ]
 	);
 	// The later captions and the N/H/R marks the offer rows draw.
-	assert.equal( mallTabCaptionLater( "MALL_HOT", 0 ), "Halloween Exclusive" );
-	assert.equal( mallTabCaptionLater( "MALL_HOT", 1 ), "Halloween Models" );
-	assert.equal( mallTabCaptionLater( "MALL_HOT", 2 ), "Recommended" );
-	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 0 ), undefined );
-	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 1 ), undefined );
-	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 2 ), undefined );
-	assert.equal( mallTabCaptionLater( "MALL_ARCHEMY", 2 ), "Others" );
+	assert.equal(
+		mallTabCaptionLater( { category: "MALL_HOT", label: "UIIT_STT_SILKMALL_UPDATE_ITEM" }, 0 ),
+		"New item"
+	);
+	assert.equal(
+		mallTabCaptionLater( { category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" }, 1 ),
+		"Best item"
+	);
+	assert.equal(
+		mallTabCaptionLater( { category: "MALL_HOT", label: "UILM_STT_DIVISION_RECOMMENDATION" }, 2 ),
+		"Recommend"
+	);
+	assert.equal( mallTabCaptionLater( { category: "MALL_HOT", label: "UIIT_STT_SILKMALL_FAVORITE" }, 0 ), undefined );
+	assert.equal( mallHotTabBadge( "MALL_HOT", "UIIT_STT_SILKMALL_UPDATE_ITEM" ), "new" );
+	assert.equal( mallHotTabBadge( "MALL_HOT", "UIIT_STT_SILKMALL_BESTSELLER_ITEM" ), "hot" );
+	assert.equal( mallHotTabBadge( "MALL_HOT", "UILM_STT_DIVISION_RECOMMENDATION" ), "recommended" );
+	assert.equal( mallHotTabBadge( "MALL_ARCHEMY", "UIIT_STT_SILKMALL_UPDATE_ITEM" ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_PREMIUM", label: "" }, 0 ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_PREMIUM", label: "" }, 1 ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_PREMIUM", label: "" }, 2 ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_ARCHEMY", label: "" }, 2 ), "Others" );
 	assert.equal( mallBadgeMark( "new" )?.letter, "N" );
 	assert.equal( mallBadgeMark( "hot" )?.letter, "H" );
 	assert.equal( mallBadgeMark( "recommended" )?.letter, "R" );
@@ -483,23 +506,23 @@ test("the later rail orders Expendables first and the HOT shop before the basket
 	assert.equal( mallDescription( "MALL_ARCHEMY", 2 ), "" );
 });
 
-test("the mall browses the HOT shop, gathers the Recommended tab and searches across tabs", () => {
+test("the mall browses the HOT shop's native flag-filter tabs and searches across tabs", () => {
 	const mall = createItemMall(), state = laterCatalogue();
 	mall.open();
 	assert.deepEqual(
 		mall.read( state ).categories.map( category => category.key ),
 		mallCategoriesLater().map( category => category.key )
 	);
-	// The HOT shop is rail index 5: two server tabs plus the virtual one.
+	// The HOT shop is rail index 5: one server tab per mark, each
+	// listing the offers carrying that mark from every shop (#6102).
 	mall.browse( 5 );
 	const hot = mall.read( state );
 	assert.equal( hot.tabs.length, 3 );
-	assert.deepEqual( hot.offers.map( offer => offer.name ), [ "Halloween Attach" ] );
+	assert.deepEqual( hot.offers.map( offer => offer.name ), [ "Destruction Rondo" ] );
 	mall.browse( 5, 1 );
-	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Halloween Dress" ] );
-	// The virtual Recommended tab gathers badged offers from every tab.
-	mall.browse( 5, 2 );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Premium Goldtime" ] );
+	mall.browse( 5, 2 );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Premium Goldtime Plus" ] );
 	// Alchemy is rail index 4; the Rondo stands badged in its Others tab.
 	mall.browse( 4 );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Astral Stone" ] );
@@ -511,7 +534,7 @@ test("the mall browses the HOT shop, gathers the Recommended tab and searches ac
 	mall.setSearch( "halloween" );
 	assert.deepEqual(
 		mall.read( state ).offers.map( offer => offer.name ),
-		[ "Halloween Attach", "Halloween Dress" ]
+		[ "Halloween Attach" ]
 	);
 	mall.setSearch( "" );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Destruction Rondo" ] );
@@ -697,7 +720,7 @@ test("Wear works on every avatar tab but the booth, and on any dressable offer (
 		tabs: [
 			{ shop: 1, tab: 0, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_BOOTH" },
 			{ shop: 1, tab: 4, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_AVATAR_BOARD_CU" },
-			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_AVATA" }
+			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" }
 		]
 	};
 	/** @type {( shop: number, tab: number, itemIds: number[] ) => import("../../src/engine/contracts/item-mall.ts").MallOffer} */
@@ -720,6 +743,217 @@ test("Wear works on every avatar tab but the booth, and on any dressable offer (
 	assert.equal( mall.wearEnabled( offer( 1, 0, [ BOOTH ] ), state ), false, "the booth tab" );
 	assert.equal( mall.wearEnabled( offer( 1, 4, [ BOOTH ] ), state ), true, "a board tab" );
 	assert.equal( mall.canWear( offer( 1, 4, [ DRESS ] ), state ), true, "a board dress" );
-	assert.equal( mall.canWear( offer( 5, 1, [ DRESS ] ), state ), true, "a HOT Models dress" );
+	assert.equal( mall.canWear( offer( 5, 1, [ DRESS ] ), state ), true, "a HOT Best item dress" );
 	assert.equal( mall.wearEnabled( offer( 5, 1, [ BOOTH ] ), state ), false, "a HOT good that is no garment" );
+});
+
+test("a board's pages under one label list as one tab selling every page's goods", () => {
+	// The avatar import's custom board: three pages of one label, then a
+	// tab of its own label (owner 2026-12-12: three "Custom avatars" tabs).
+	const board = "UIIT_STT_SILKMALL_AVATAR_BOARD_CU";
+	const page = ( tab, label = board ) => ({ shop: 2, tab, category: "MALL_AVATAR", label });
+	const initial = catalogue();
+	const state = {
+		...initial,
+		tabs: [ page( 1 ), page( 2 ), page( 3 ), page( 4, "UIIT_STT_SILKMALL_AVATAR_BOARD_EV" ) ],
+		offers: initial.offers.map( offer => ({ ...offer, tab: 1 + offer.slot % 4 }) )
+	};
+	const mall = createItemMall();
+	mall.open();
+	mall.browse( 1 );
+	const custom = mall.read( state );
+	assert.deepEqual( custom.tabs.map( tab => tab.label ), [ board, "UIIT_STT_SILKMALL_AVATAR_BOARD_EV" ] );
+	assert.deepEqual( custom.offers.map( offer => offer.tab ), [ 1, 2, 3, 1, 2, 3 ] );
+	mall.browse( 1, 1 );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.slot ), [ 3, 7 ] );
+});
+test("flexible child: mall purchase and point dialogs move independently", t => {
+	const f = classicUiFixture();
+	t.after( () => f.dispose() );
+	Object.assign( f.state.gameplay, { itemMall: catalogue() } );
+	let now = 0;
+	const step = () => {
+		f.ui.step( f.state, now += 100 );
+		return f.presented()?.controls ?? [];
+	};
+	const open = id => {
+		f.ui.event( { kind: "activate", id } );
+		step();
+	};
+	const find = id => {
+		const c = step().find( c => c.id === id );
+		assert.ok( c, id );
+		return c;
+	};
+	f.ui.event( { kind: "experimental-preferences", value: { ...OFF, flexibleGameWindows: true } } );
+	step();
+	open( "item-mall" );
+	const root = find( "item-mall-close" ).rect;
+	open( "item-mall-category:0" );
+	open( "item-mall-buy:0" );
+	const x = find( "item-mall-purchase" ).rect[0];
+	f.ui.event( { kind: "drag", id: find( "flex-title:mall-buy" ).id, dx: -23, dy: -12 } );
+	assert.equal( find( "item-mall-purchase" ).rect[0], x - 23 );
+	open( "item-mall-points" );
+	const px = find( "item-mall-points-apply" ).rect[0];
+	f.ui.event( { kind: "drag", id: find( "flex-title:mall-points" ).id, dx: 21, dy: -12 } );
+	assert.equal( find( "item-mall-points-apply" ).rect[0], px + 21 );
+	assert.equal( find( "item-mall-purchase" ).rect[0], x - 23 );
+	assert.deepEqual( find( "item-mall-close" ).rect, root );
+});
+
+test("no mall click is lost while an item use is on its way", t => {
+	/** @type {any[]} */
+	const commands = [];
+	const f = classicUiFixture( command => {
+		if ( command.kind === "gameplay" ) commands.push( command.command );
+	} );
+	t.after( () => f.dispose() );
+	// An automatic potion was sent and is not answered yet.
+	Object.assign( f.state.gameplay, { itemMall: catalogue(), inventoryPending: true, mallBusy: false } );
+	let now = 0;
+	const click = id => {
+		f.ui.event( { kind: "activate", id } );
+		f.ui.step( f.state, now += 100 );
+		return new Set( (f.presented()?.controls ?? []).map( control => control.id ) );
+	};
+	const sent = kind => commands.filter( command => command.kind === kind ).length;
+	f.ui.step( f.state, now );
+	click( "item-mall" );
+	assert.equal( sent( "mall-open" ), 1 );
+	click( "item-mall-category:0" );
+	assert.ok( click( "item-mall-reserve:0" ).has( "item-mall-question-confirm" ), "Basket asks" );
+	assert.ok(
+		!click( "item-mall-question-confirm" ).has( "item-mall-question-confirm" ),
+		"the question takes its answer"
+	);
+	assert.ok( click( "item-mall-buy:0" ).has( "item-mall-purchase" ), "Buy opens the purchase" );
+	click( "item-mall-purchase" );
+	assert.equal( sent( "mall-buy" ), 1 );
+	click( "item-mall-silk-open" );
+	click( "item-mall-silk-inquire" );
+	assert.equal( sent( "mall-silk-inquire" ), 1 );
+});
+
+test("a timed offer without the starter exception still requires Earned Silk", () => {
+	const mall = createItemMall(), base = catalogue();
+	const offer = { ...base.offers[0], earnedDays: 28, silk: 100, allowsPoints: false, purchaseLimit: 1, giftSilk: 0 };
+	const state = { ...base, offers: [ offer ], silk: 700, earnedSilk: 0 };
+	mall.open();
+	mall.choose( offer );
+	assert.match( mall.outcome( state ), /0 \/ 100/ );
+	assert.equal( mall.purchase( state, true ), null );
+	assert.match( mall.problem(), /100 Earned Silk/ );
+	assert.equal( mall.escapeAction(), "item-mall-error-close" );
+	mall.dismissProblem();
+	assert.ok( mall.purchase( { ...state, earnedSilk: 100 }, true ) );
+	assert.equal(
+		mall.purchase( { ...state, earnedSilk: 100, offers: [ { ...offer, earnedDays: undefined } ] }, true ),
+		null
+	);
+	mall.close();
+	assert.equal( mall.problem(), "" );
+});
+
+test("a server refusal opens one dismissible mall error", () => {
+	const mall = createItemMall(), base = catalogue();
+	mall.open();
+	const rejected = { ...base, revision: 10, error: "Not enough Activity Honor." };
+	mall.observe( rejected );
+	assert.deepEqual( mall.errorBox().lines, [ rejected.error ] );
+	mall.dismissProblem();
+	mall.observe( rejected );
+	assert.equal( mall.problem(), "" );
+});
+
+test("basic Monkey accepts starter and mixed wallets while enforcing the current offer", () => {
+	const mall = createItemMall(), base = catalogue();
+	const offer = {
+		...base.offers[0],
+		starterSilk: true,
+		earnedDays: 28,
+		silk: 100,
+		allowsPoints: false,
+		purchaseLimit: 1,
+		giftSilk: 0
+	};
+	const state = { ...base, offers: [ offer ], silk: 700, earnedSilk: 0 };
+	mall.open();
+	mall.choose( offer );
+	assert.match( mall.outcome( state ), /Character-bound.*Starter Silk.*28d/ );
+	assert.ok( mall.purchase( state, true ) );
+	assert.ok( mall.purchase( { ...state, silk: 60, earnedSilk: 40 } ) );
+	assert.equal( mall.purchase( { ...state, silk: 99 } ), null );
+	assert.equal( mall.purchase( { ...state, earnedSilk: 100, offers: [ { ...offer, starterSilk: false } ] } ), null );
+	assert.equal( mall.purchase( { ...state, offers: [ { ...offer, availableAt: 4102444800 } ] } ), null );
+});
+
+test("a starter Monkey in the basket cannot spend the renewal's earned balance twice", () => {
+	const base = catalogue(), mall = createItemMall();
+	const timed = { earnedDays: 28, allowsPoints: false, purchaseLimit: 1, giftSilk: 0 };
+	const monkey = { ...base.offers[0], ...timed, silk: 100, starterSilk: true };
+	const clock = { ...base.offers[1], ...timed, silk: 50 };
+	const state = { ...base, offers: [ monkey, clock ], silk: 700, earnedSilk: 50 };
+	mall.open();
+	mall.reserve( monkey );
+	mall.reserve( clock );
+	mall.askBatch( "basket", state );
+	assert.equal( mall.questionReady( state ), false );
+	assert.equal( mall.questionReady( { ...state, earnedSilk: 150 } ), true );
+});
+
+test("the phone mall keeps its cards off the pager and its search in reach on every screen", () => {
+	const page = ( width, height, tabs = 5, pagerTaken = false ) =>
+		compactMallShopLayout( { width, height, tabs, searchable: true, pagerTaken } );
+	// Room for all: the search row and the wide tabs stay as they were.
+	assert.deepEqual( page( 375, 667 ), {
+		search: [ 8, 124, 359, 32 ],
+		tabColumns: 2,
+		browsingTop: 160,
+		productTop: 244,
+		columns: 1,
+		pageSize: 3
+	} );
+	// Short: the search stands between the pager's buttons.
+	assert.deepEqual( page( 667, 331 ).search, [ 104, 287, 511, 32 ] );
+	const sizes = [ [ 320, 568 ], [ 375, 375 ], [ 375, 667 ], [ 667, 375 ], [ 667, 331 ], [ 568, 320 ], [ 480, 320 ], [
+		320,
+		320
+	], [ 320, 308 ] ];
+	for ( const [width, height] of sizes ) {
+		for ( const tabs of [ 1, 3, 5 ] ) {
+			const at = page( width, height, tabs ), name = `${width}x${height}, ${tabs} tabs`, pagerTop = height - 48;
+			assert.ok( at.productTop + 108 <= pagerTop, `${name}: a card reaches the pager` );
+			assert.ok( at.search, `${name}: no search` );
+			const [x, y, w, h] = at.search;
+			const inRow = y + h <= at.browsingTop, inPager = y >= pagerTop && x >= 100 && x + w <= width - 52;
+			assert.ok( (inRow || inPager) && w >= 160 && y + h <= height, `${name}: search at ${at.search}` );
+		}
+		// The basket has no tabs, and its own buttons in the pager's row.
+		const basket = page( width, height, 0, true );
+		assert.ok( basket.productTop + 108 <= height - 48 && (!basket.search || basket.search[1] === 124) );
+	}
+});
+
+test("the phone mall's tabs share a row by their captions where equal parts would cut one", () => {
+	const captions = [ 41, 31, 35, 62, 37 ];
+	const row = compactMallTabRects( captions, 320, { tabColumns: 5, browsingTop: 124 } );
+	row.forEach( ( [x, y, w, h], i ) => {
+		assert.ok( w - 8 >= captions[i], `tab ${i} cuts its caption` );
+		assert.deepEqual( [ y, h ], [ 124, 28 ] );
+		assert.ok( Math.abs( x + w + 4 - (row[i + 1]?.[0] ?? 316) ) < .001, `tab ${i} ends beside its neighbour` );
+	} );
+	// Room for all: equal parts, rows of two.
+	assert.deepEqual( compactMallTabRects( captions, 320, { tabColumns: 2, browsingTop: 160 } ), [
+		[ 8, 160, 150, 28 ],
+		[ 162, 160, 150, 28 ],
+		[ 8, 188, 150, 28 ],
+		[ 162, 188, 150, 28 ],
+		[ 8, 216, 150, 28 ]
+	] );
+	// Too little room even so: equal parts, and the captions end in dots.
+	assert.deepEqual( compactMallTabRects( [ 90, 90 ], 160, { tabColumns: 2, browsingTop: 124 } ).map( r => r[2] ), [
+		70,
+		70
+	] );
 });

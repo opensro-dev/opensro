@@ -16,8 +16,6 @@ import (
 	"math"
 	"slices"
 
-	log "github.com/sirupsen/logrus"
-
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
@@ -142,6 +140,25 @@ func potionType(typeIDs [4]int64) (uint8, bool) {
 	return uint8(tid4), tid4 >= 1 && tid4 <= 3
 }
 
+func cureCooldown(tid4 int64) (int, int64) {
+	if tid4 == 1 {
+		return 0, 20100
+	}
+	return 1, 1100
+}
+
+/*
+================
+itemUseCommit
+
+The character update door an item use commits its effect and consumption
+through: the immediate door for a client request, which must be committed
+before the answer, and the tick's deferred door for a server actor the
+simulation tick drives, whose row the tick batch commits (#4587).
+================
+*/
+type itemUseCommit func(character *enterworld.Character, label string, update func() bool) bool
+
 /*
 ==================
 HandleItemUse
@@ -161,31 +178,8 @@ func (rt *Runtime) HandleItemUse(
 	character *enterworld.Character,
 	payload []byte,
 ) OpResult {
-	result := rt.handleItemUse(divisionID, character, payload)
-	rt.noteItemUseAchievement(divisionID, character, result)
-	// A refused use is otherwise silent on the server: name it, so an operator
-	// can tell a use that never arrived from one the rules turned away.
-	if character != nil && len(payload) >= 3 && (result.DiagnosticRefusal != "" || itemUseRefused(result)) {
-		log.WithFields(log.Fields{"character": character.Name, "slot": payload[0], "typeFlags": binary.LittleEndian.Uint16(payload[1:3]),
-			"code": itemUseFailureCode(result), "reason": result.DiagnosticRefusal}).Info("item-use: refused")
-	}
-	return result
-}
-
-/*
-================
-itemUseRefused
-
-Whether the result is the [2][code] refusal of an item use.
-================
-*/
-func itemUseRefused(result OpResult) bool {
-	for _, frame := range result.Frames {
-		if frame.Opcode == wire.OpItemUseResponse && len(frame.Payload) == 2 && frame.Payload[0] == wire.ResultError {
-			return true
-		}
-	}
-	return false
+	result := rt.handleItemUse(divisionID, character, payload, rt.deps.Update)
+	return rt.noteItemUseResult(divisionID, character, payload, result)
 }
 
 /*
@@ -199,6 +193,7 @@ func (rt *Runtime) handleItemUse(
 	divisionID string,
 	character *enterworld.Character,
 	payload []byte,
+	commit itemUseCommit,
 ) OpResult {
 	request, tail, err := wire.ReadItemUseRequest(payload)
 	// Check the wire's maximum here; the authority door checks the current
@@ -263,6 +258,7 @@ func (rt *Runtime) handleItemUse(
 	// Read before the door: the guild read inside it would deadlock
 	// (admitContext.FortressRole).
 	fortressRole := rt.guildFortressRole(divisionID, character)
+	atStable := rt.FellowEvolution && request.TypeWord == wire.PackTypeFlags(3, 3, 15, 30) && rt.fellowEvolutionAtStable(divisionID, character)
 	update := func() bool {
 		if character.DeletePending || rt.deps.ItemReferences() == nil ||
 			!inventory.IsBagSlot(request.Slot, inventory.BagEnd(character)) {
@@ -318,6 +314,10 @@ func (rt *Runtime) handleItemUse(
 			result.DiagnosticRefusal = "item-use: name change scroll is off (" + EnvNameChangeScroll + ")"
 			return false
 		}
+		if family == itemUseBerserkLook && !rt.BerserkLooks {
+			result.DiagnosticRefusal = "item-use: Berserk looks are off (" + EnvBerserkLooks + ")"
+			return false
+		}
 		// Port-only: a reset scroll with its own switch off is the native
 		// game, its item sold nowhere (commerce/resetscrolls.go).
 		if scroll, isReset := commerce.ResetScrollByCodename(ref.Codename); isReset && !rt.ResetScrolls[scroll.Kind] {
@@ -347,6 +347,14 @@ func (rt *Runtime) handleItemUse(
 			return false
 		}
 		nowMs := rt.Now().UnixMilli()
+		switch family {
+		case itemUseQuestTool, itemUseBerserk, itemUseRecovery:
+			// The families with no COOLTIME check of their own.
+			if itemReuseDelayed(character, ref, nowMs) {
+				result = itemUseFailure(wire.ErrCodeItemReuseDelay)
+				return false
+			}
+		}
 		if family == itemUseMercenary {
 			if len(tail) != 0 {
 				return false
@@ -402,6 +410,7 @@ func (rt *Runtime) handleItemUse(
 				return false
 			}
 			remaining := rt.consumeItemUseRow(character, rowIndex)
+			startItemReuse(character, ref, nowMs)
 			result.Frames = []wire.Frame{{Opcode: wire.OpItemUseResponse,
 				Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)}}
 			result.Frames = append(result.Frames, frames...)
@@ -416,6 +425,7 @@ func (rt *Runtime) handleItemUse(
 			}
 			changed := character.ModifyBerserkPoints(5)
 			remaining := rt.consumeItemUseRow(character, rowIndex)
+			startItemReuse(character, ref, nowMs)
 			result = OpResult{Frames: []wire.Frame{{Opcode: wire.OpItemUseResponse, Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)}}}
 			if changed {
 				result.Frames = append(result.Frames, berserkPointsFrame(character, 0))
@@ -519,6 +529,11 @@ func (rt *Runtime) handleItemUse(
 		}
 		if family == itemUseExpScroll {
 			return rt.useExpScroll(skillItemUse{
+				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs,
+			}, character, tail, &result)
+		}
+		if family == itemUseBerserkLook {
+			return rt.useBerserkLook(skillItemUse{
 				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs,
 			}, character, tail, &result)
 		}
@@ -656,7 +671,7 @@ func (rt *Runtime) handleItemUse(
 				return false
 			}
 			return rt.useSkillItem(character, skillItemUse{
-				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs,
+				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs, fortressRole: fortressRole,
 			}, &result)
 		}
 
@@ -728,6 +743,7 @@ func (rt *Runtime) handleItemUse(
 				RefObjID:         cosRef.RefObjID,
 				Codename:         cosRef.Codename,
 				Name:             name,
+				Level:            cosRef.Level,
 				CurrentHP:        cosRef.MaxHP,
 				CurrentMP:        cosRef.MaxMP,
 				Summoned:         true,
@@ -792,6 +808,16 @@ func (rt *Runtime) handleItemUse(
 			return true
 		}
 
+		if family == itemUseFellowEvolution {
+			if !rt.FellowEvolution {
+				return false
+			}
+			if !atStable {
+				result = petTrainingReceipt("Select a stable keeper nearby to evolve a growth pet.")
+				return false
+			}
+			return rt.applyFellowEvolution(character, ref, rowIndex, request, tail, &result)
+		}
 		if family == itemUsePetPotion || family == itemUsePetCure || family == itemUsePetRevive || family == itemUsePetFeed {
 			visualGID = petItemVisualTarget(family, tail)
 			return rt.applyCosItemUse(divisionID, character, ref, family, rowIndex, request, tail, nowMs, &result)
@@ -804,10 +830,7 @@ func (rt *Runtime) handleItemUse(
 			// cures) refuses with the reuse delay; the cure result is ignored,
 			// the use always succeeds and the reuse lock holds the lane for 20.1 s
 			// (pill) or 1.1 s.
-			lane, lockMs := 1, int64(1100)
-			if ref.TypeIDs[3] == 1 {
-				lane, lockMs = 0, 20100
-			}
+			lane, lockMs := cureCooldown(ref.TypeIDs[3])
 			if character.ItemCureCooldowns[lane] > nowMs {
 				result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 				return false
@@ -902,6 +925,7 @@ func (rt *Runtime) handleItemUse(
 		character.CurrentMP = &nextMP
 		character.ItemUseCooldowns[tid4-1] = nowMs + duration
 		remaining := rt.consumeItemUseRow(character, rowIndex)
+		startItemReuse(character, ref, nowMs)
 
 		frames := []wire.Frame{
 			{
@@ -943,7 +967,7 @@ func (rt *Runtime) handleItemUse(
 			})
 		}
 	} else {
-		committed = rt.deps.Update(character, "item-use", update)
+		committed = commit(character, "item-use", update)
 	}
 	rt.settleItemUseFinishes(divisionID, character, request, itemUseFinishes{
 		committed:    committed,

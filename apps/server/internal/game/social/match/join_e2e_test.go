@@ -193,6 +193,10 @@ func startJoinServerWith(t *testing.T, dir string, seeds []*enterworld.Character
 	if configure != nil {
 		configure(runtime)
 	}
+	if runtime.V1696Social {
+		partyRt.V1696Social = true
+		partyRt.WithdrawListing = runtime.WithdrawPartyListing
+	}
 
 	deps.OnWorldBound = func(s *transport.Session, divisionID string, character *enterworld.Character) {
 		key := divisionID + ":" + strings.ToLower(character.Name)

@@ -21,6 +21,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/union"
 	"opensro.online/server/internal/testsupport/gamedatatest"
@@ -304,5 +305,34 @@ func TestAbsentRewardTablePaysTheShardDefault(t *testing.T) {
 	bare := &Runtime{}
 	if err := bare.ConfigureFortressRewards(t.TempDir()); err != nil || len(bare.FortressRewardRows) != 0 {
 		t.Fatalf("a runtime without fortresses loaded %+v, err %v", bare.FortressRewardRows, err)
+	}
+}
+
+/*
+================
+TestWarEndItemWaitsForTheMastersBag
+
+A master whose bag is full keeps the item row on the record.
+================
+*/
+func TestWarEndItemWaitsForTheMastersBag(t *testing.T) {
+	rt, master, _, jangan, clock, _ := rewardFixture(t)
+	potion, ok := rt.deps.ItemReferences().ItemRefByCodename("ITEM_ETC_HP_POTION_01")
+	if !ok || potion == nil {
+		t.Fatal("the potion reference is missing")
+	}
+	filler, ok := rt.deps.ItemReferences().ItemRefByCodename("ITEM_CH_SWORD_01_A_RARE")
+	if !ok || filler == nil {
+		t.Fatal("the filler reference is missing")
+	}
+	master.MissionInventory = nil
+	for slot := int64(inventory.EquipmentSlotEnd); slot < int64(inventory.BagEnd(master)); slot++ {
+		master.MissionInventory = append(master.MissionInventory, domain.InventoryRow{Slot: slot, RefObjID: filler.RefObjID,
+			Codename: filler.Codename, StackCount: 1})
+	}
+	rt.FortressRewardRows = map[uint32][]FortressRewardRow{jangan: {{Type: FortressRewardTypeItem, Value: potion.RefObjID, Count: 3}}}
+	rt.FortressWarChanged(testDivision, clock.NowMs(), false)
+	if master.HeldRewards == nil || len(*master.HeldRewards) != 1 || (*master.HeldRewards)[0].Items[0].Count != 3 {
+		t.Fatalf("the item does not wait: %+v", master.HeldRewards)
 	}
 }

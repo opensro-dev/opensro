@@ -137,3 +137,32 @@ func TestLevelReachedRecordsOnlyCrossedMilestones(t *testing.T) {
 		t.Fatal("a recorded milestone time was overwritten")
 	}
 }
+
+// --- Restart, provenance and UTC interval boundaries share the same history. ---
+func TestMonthlyKillIndex(t *testing.T) {
+	dir := t.TempDir()
+	s := openTest(t, dir, newTestClock())
+	if err := s.EnableMonthlyUniques(); err != nil {
+		t.Fatal(err)
+	}
+	for i, eligible := range []bool{false, true, true, false} {
+		k := domain.UniqueKill{AtMs: int64(i + 1), RefObjID: 1954, KillerCharID: 7, KillerName: "Hunter"}
+		if _, err := s.RecordRankedUniqueKill(testDivision, k, eligible); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	db := openTest(t, dir, newTestClock())
+	defer db.Close()
+	if err := db.EnableMonthlyUniques(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.MonthlyKills(testDivision, 1, 3)
+	if err != nil || len(rows) != 1 || rows[0].Seq != 2 {
+		t.Fatalf("monthly rows %+v: %v", rows, err)
+	}
+	all, err := db.UniqueKillsAfter(testDivision, 0)
+	if err != nil || len(all) != 4 {
+		t.Fatalf("history changed: %d %v", len(all), err)
+	}
+}

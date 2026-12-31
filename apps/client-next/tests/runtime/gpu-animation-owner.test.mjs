@@ -269,22 +269,28 @@ function fixture( { reject = false, failBinding = false } = {} ) {
 	*/
 	const owners = new Map();
 	let version = 0;
+	const decisions = [];
 	function prepare( source, output, model, primitive, samples ) {
 		let slots = owners.get( source );
 		if ( !slots ) owners.set( source, slots = [] );
 		while ( slots.length < samples.length ) slots.push( {} );
 		version++;
-		return owner.prepare( {
+		const request = {
 			source,
 			model,
 			primitive,
 			samples,
 			owners: slots.slice( 0, samples.length ),
 			versions: samples.map( () => version ),
-			revision: version
-		}, output );
+			revision: version,
+			refusal: ""
+		};
+		const accepted = owner.prepare( request, output );
+		decisions.push( request.refusal );
+		return accepted;
 	}
 	return {
+		decisions,
 		prepare,
 		buffers,
 		writes,
@@ -297,6 +303,29 @@ function fixture( { reject = false, failBinding = false } = {} ) {
 		output: { size: 64 }
 	};
 }
+test("an idle palette stops both compute passes and can sample the same pose again", async () => {
+	const f = fixture();
+	await f.owner.ready;
+	const sampled = single( f.clip, .2 );
+	const layer = { ...sampled.layers[0], clock: { at: 0, time: .2, rate: 1, weight: 1, weightRate: 0, end: 10 } };
+	const prepare = () => f.prepare( f.source, f.output, f.model, f.primitive, [ { ...sampled, layers: [ layer ] } ] );
+	f.owner.clock( 1 );
+	assert.equal( prepare(), true );
+	assert.equal( f.encode().streams.length, 1 );
+	f.owner.clock( 2 );
+	assert.equal( f.encode().samples.length, 1 );
+	f.owner.park( f.source );
+	f.owner.clock( 3 );
+	assert.deepEqual( f.encode(), { samples: [], streams: [] } );
+	assert.equal( prepare(), true );
+	const resumed = f.encode();
+	assert.equal( resumed.samples.length, 1 );
+	assert.equal( resumed.streams.length, 1 );
+	f.owner.release( f.source );
+	f.owner.dispose();
+	assert.ok( f.buffers.every( buffer => buffer.destroyed === 1 ) );
+});
+
 test("an appended clip rebinds compute inputs while retaining the geometry palette", async () => {
 	const f = fixture();
 	await f.owner.ready;
@@ -345,6 +374,7 @@ test("failed pipeline permits CPU fallback; a failed binding still retires every
 	const f = fixture( { reject: true } );
 	await f.owner.ready;
 	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] ), false );
+	assert.equal( f.decisions.at( -1 ), "pipeline unavailable" );
 	assert.match( f.owner.stats().failure, /pipeline failed/ );
 	f.owner.dispose();
 	const g = fixture( { failBinding: true } );
@@ -365,6 +395,7 @@ test("invalid requests cannot admit orphan model storage; disposal invalidates p
 	);
 	assert.equal( f.owner.stats().models, 0 );
 	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, NaN ) ] ), false );
+	assert.equal( f.decisions.at( -1 ), "invalid sample" );
 	assert.equal( f.owner.stats().models, 0 );
 	f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] );
 	f.owner.dispose();

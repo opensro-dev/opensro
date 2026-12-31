@@ -72,6 +72,7 @@ CHROME_PICTURES = (
 	"interface/mall/mall_sub_tab_on.ddj",
 	"interface/mall/mall_sub_tab_off.ddj",
 	"interface/mall/mall_item_sub_button.ddj",
+	"interface/mall/mall_subj_03.ddj",
 	"interface/mall/mall_page_next.ddj",
 	"interface/mall/mall_page_prev.ddj",
 	"interface/mall/mall_icon_new.ddj",

@@ -26,7 +26,6 @@ const (
 	mercenaryQuestRestricted     uint8  = 0x5f
 	mercenaryDressPending        uint8  = 0x9d
 	mercenaryUnknownLevel        uint8  = 0x11
-	mercenaryMotionRestricted    uint8  = 0x0f
 	mercenaryMasterRequired      uint8  = 0xbc
 	mercenaryCooldownActive      uint8  = 0xbf
 	mercenaryAlreadySummoned     uint8  = 0xc9
@@ -62,11 +61,11 @@ func (rt *Runtime) useMercenaryScroll(use persistentSummonUse, context domain.Me
 		refusal = cosSummonBusy
 	case rt.jobDressPending(use.division, c.Name):
 		refusal = mercenaryDressPending
-	case c.ActiveCOS != nil && c.ActiveCOS.Mounted:
+	case c.MountedCOS() != nil:
 		refusal = mercenaryMounted
 	case base == nil:
 		refusal = cosSummonBusy
-	case motion == simulation.MotionWall || motion == mercenaryMotionRestricted || rt.PlayerAttackLocked(use.division, c.Name) || rt.objectActionCommitted(use.division, c.Name):
+	case motion == simulation.MotionWall || motion == simulation.MotionRestricted || rt.PlayerAttackLocked(use.division, c.Name) || rt.objectActionCommitted(use.division, c.Name):
 		refusal = cosSummonBusy
 	case context.Guild.ID == 0 || context.Guild.Level < 3:
 		refusal = cosSummonBusy

@@ -31,3 +31,13 @@ func (rt *Runtime) skillByCodename(codename string) (enterworld.SkillRow, bool) 
 	}
 	return source.SkillByCodename(codename)
 }
+
+/*
+================
+skillIDByCodename
+================
+*/
+func (rt *Runtime) skillIDByCodename(codename string) (uint32, bool) {
+	skill, known := rt.skillByCodename(codename)
+	return skill.ID, known
+}

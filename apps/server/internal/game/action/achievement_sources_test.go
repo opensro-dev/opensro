@@ -11,9 +11,6 @@ package action
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
-
 	"testing"
 
 	"opensro.online/server/internal/game/achievement"
@@ -47,14 +44,7 @@ initSourceAchievements
 */
 func initSourceAchievements(t *testing.T) {
 	t.Helper()
-	initFixtureTitles(t)
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "achievements.txt"), []byte(fixtureSourceAchievements), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := achievement.InitAchievements(dir); err != nil {
-		t.Fatal(err)
-	}
+	loadAchievementFixture(t, fixtureSourceAchievements)
 }
 
 /*

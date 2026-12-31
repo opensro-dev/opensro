@@ -74,6 +74,36 @@ func partyMate(rt *Runtime, c *enterworld.Character, id int64, name string, dx f
 	return m
 }
 
+/*
+================
+TestAuraUsesCasterRoster
+
+A wired caster, including a solo one, never requests division rewards.
+================
+*/
+func TestAuraUsesCasterRoster(t *testing.T) {
+	rt, _, c, _ := newCombatTestRuntime(t, 100)
+	rt.RewardParties = func(string) []RewardParty {
+		t.Fatal("unexpected division query")
+		return nil
+	}
+	gid := enterworld.ObjectIDForCharacter(c)
+	want := map[uint32]bool{gid: true, gid + 1: true}
+	rt.PartyMemberSet = func(division, name string, id uint32) map[uint32]bool {
+		if division != testDivision || name != c.Name || id != gid {
+			t.Fatalf("wrong caster %s %s %d", division, name, id)
+		}
+		return want
+	}
+	if got := rt.auraParty(testDivision, c); len(got) != len(want) || !got[gid] || !got[gid+1] {
+		t.Fatalf("caster roster: %v", got)
+	}
+	want = map[uint32]bool{}
+	if got := rt.auraParty(testDivision, c); len(got) != 0 {
+		t.Fatalf("solo caster: %v", got)
+	}
+}
+
 // setParty puts every character in one party.
 func setParty(rt *Runtime, members ...*enterworld.Character) {
 	gids := make([]uint32, len(members))

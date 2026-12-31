@@ -79,7 +79,8 @@ func openTimedJobStoreWorld(t *testing.T, dir string, seed *enterworld.Character
 	}
 	skills := namedMovementSkills{staticSkillSource{100: {
 		ID: 100, Group: 7, EffectDurationMs: timedJobScrollDurationMs, SpawnToken: true,
-		MovementModifier: enterworld.SkillMovementModifier{Present: true, Supported: true, Persistent: true, Percent: 50},
+		RequiredWeaponKinds: [2]uint8{0xff, 0xff},
+		MovementModifier:    enterworld.SkillMovementModifier{Present: true, Supported: true, Persistent: true, Percent: 50},
 	}}, "SYN_TIMED_EFFECT"}
 	deps := &enterworld.Deps{
 		Characters: authority.Characters(),

@@ -41,20 +41,26 @@ func (rt *Runtime) MonsterActionTickHook() simulation.TickHook {
 		// releaseAtMs and finalizes on dueAtMs, so the next served pass
 		// settles the same work before that tick's division AI. Only
 		// completion shifts by a tick while the gate is held.
-		if !rt.acquireTickGate() {
+		gate := rt.Steps.Begin("monsterPublicationGate")
+		defer gate.End()
+		if !rt.acquirePublicationForHook(&rt.monsterGateCuts) {
 			return nil
 		}
 		defer rt.releaseTickGate()
+		gate.End()
 		rt.beginTickSnapshots()
 		defer rt.endTickSnapshots()
 		if rt.Monsters != nil {
-			rt.Monsters.AdvanceSummons(nowMs)
-			rt.Monsters.AdvanceMonsterStackingEffects(nowMs)
-			rt.Monsters.AdvanceMonsterVitals(nowMs)
+			rt.Steps.Time("advanceSummons", func() { rt.Monsters.AdvanceSummons(nowMs) })
+			rt.Steps.Time("advanceMonsterStackingEffects", func() { rt.Monsters.AdvanceMonsterStackingEffects(nowMs) })
+			rt.Steps.Time("advanceMonsterVitals", func() { rt.Monsters.AdvanceMonsterVitals(nowMs) })
 		}
-		out := rt.retireMonsterSelfEffects(nowMs)
-		out = append(out, rt.advanceMonsterCasts(nowMs)...)
-		return rt.sealTickPrivate(append(out, rt.drainSelectedSkillFinalizes(nowMs, true)...))
+		var out []simulation.DivisionFrames
+		rt.Steps.Time("retireMonsterSelfEffects", func() { out = rt.retireMonsterSelfEffects(nowMs) })
+		rt.Steps.Time("advanceMonsterCasts", func() { out = append(out, rt.advanceMonsterCasts(nowMs)...) })
+		rt.Steps.Time("monsterSkillFinalizes", func() { out = append(out, rt.drainSelectedSkillFinalizes(nowMs, true)...) })
+		rt.Steps.Time("sealMonsterPrivate", func() { out = rt.sealTickPrivate(out) })
+		return out
 	}
 }
 
@@ -145,13 +151,16 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		}
 		step("advanceDepartures", func() { rt.advanceDepartures(nowMs) })
 		step("advanceReturnScrolls", func() { rt.advanceReturnScrolls(nowMs) })
+		step("reportReverseCounts", func() { rt.reportReverseCounts(nowMs) })
 		step("advanceJobDresses", func() { rt.advanceJobDresses(nowMs) })
 		step("advanceFortressPhases", func() { rt.advanceFortressPhases(nowMs) })
 		step("advanceFortressHonor", func() { rt.advanceFortressHonor(nowMs) })
 		frames("advanceSiegeCorpses", rt.advanceSiegeCorpses)
+		step("paySiegeDeeds", func() { rt.paySiegeDeeds(nowMs) })
 		frames("drainStructureDeaths", rt.drainStructureDeaths)
 		step("advanceFortressStructures", func() { rt.advanceFortressStructures(nowMs) })
 		frames("advanceFortressStructurePulses", rt.advanceFortressStructurePulses)
+		frames("advanceEnragedDebuffs", rt.advanceEnragedDebuffs)
 		step("advanceFortressStructureAppearances", func() { rt.advanceFortressStructureAppearances() })
 		frames("advanceFortressStructureAuras", rt.advanceFortressStructureAuras)
 		step("advanceFortressRosters", func() { rt.advanceFortressRosters(nowMs) })
@@ -165,7 +174,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		frames("advanceEventGroups", rt.advanceEventGroups)
 		frames("advanceWeather", rt.advanceWeather)
 		frames("advanceRoc", rt.advanceRoc)
-		step("advanceTempleSanctums", func() { rt.advanceTempleSanctums(nowMs) })
+		frames("advanceTempleSanctums", rt.advanceTempleSanctums)
 		frames("advanceTombGate", rt.advanceTombGate)
 		// Retirement is presentation-only. Reward state was already committed
 		// by the fatal hit, while the zero-HP source remains resolvable through
@@ -175,7 +184,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 			step("ExpireMonsterLifetimes", func() { rt.Monsters.ExpireMonsterLifetimes(nowMs) })
 		}
 		step("advanceSiegeObjects", func() { rt.advanceSiegeObjects(nowMs) })
-		step("retireMonsterCriticals", rt.retireMonsterCriticals)
+		step("retireMonsterCriticals", func() { rt.advanceMonsterCriticals(nowMs) })
 		if rt.Monsters != nil {
 			step("AdvancePopulation", func() { rt.Monsters.AdvancePopulation(nowMs) })
 		}
@@ -260,9 +269,17 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		// Port-only (#3648): the Styria Clash schedule and matches;
 		// a nil step while SRO_STYRIA_CLASH is off.
 		frames("advanceStyriaClash", rt.advanceStyriaClash)
+		// Port-only: match rewards that wait for bag room (heldreward.go),
+		// after the matches that add them.
+		// Port-only (#4575): Shining Stones for the tick's job honor.
+		step("advanceJobStones", rt.advanceJobStones)
+		step("advanceHeldRewards", func() { rt.advanceHeldRewards(nowMs) })
 		// Port-only (#3910): the Battle Arena windows' notices; a nil
 		// step while SRO_BATTLE_ARENA is off.
 		frames("advanceBattleArena", rt.advanceBattleArena)
+		// Port-only, custom: the ranked duel queue and its matches; a
+		// nil step while SRO_PVP_QUEUE is off (pvpduel_match.go).
+		frames("advancePvpDuel", rt.advancePvpDuel)
 		// After every step that can change a monster's HP or status, so
 		// the vitals a holder receives carry this tick's changes
 		// (monstervitals.go).
@@ -306,13 +323,27 @@ goroutine touches tickGateCuts.
 ================
 */
 func (rt *Runtime) acquireTickGate() bool {
-	if rt.tickGateCuts >= maxTickGateCuts {
-		rt.tickGateCuts = 0
+	return rt.acquirePublicationForHook(&rt.tickGateCuts)
+}
+
+/*
+================
+acquirePublicationForHook
+
+Count consecutive deferrals per hook. The monster, skill and action
+hooks can all hit the same login hold within one tick. Sharing the
+counter made the sixth attempt block in just the second tick. A
+free gate in another hook could also erase a real starvation streak.
+================
+*/
+func (rt *Runtime) acquirePublicationForHook(cuts *int) bool {
+	if *cuts >= maxTickGateCuts {
+		*cuts = 0
 		rt.waitTickPublication()
 		return true
 	}
 	if !rt.tryLockTickPublication(tickGateBound) {
-		rt.tickGateCuts++
+		(*cuts)++
 		// The wait is under the slow threshold, so name each cut here or
 		// the live re-measure could not see this path run.
 		if rt.Steps.Slow != nil {
@@ -320,7 +351,7 @@ func (rt *Runtime) acquireTickGate() bool {
 		}
 		return false
 	}
-	rt.tickGateCuts = 0
+	*cuts = 0
 	return true
 }
 
@@ -469,6 +500,9 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 		rt.Pending.Clear(pending.Key)
 		return OpResult{}, nil
 	}
+	if rt.approachStopQueued(pending) {
+		return OpResult{}, character
+	}
 	matured, _ := rt.Pending.TakeMatured(pending.Key, pending.ItemGid, now)
 	if !matured {
 		return OpResult{}, character
@@ -483,8 +517,7 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 	}
 	if groundItem.OwnerJID != 0 &&
 		groundItem.OwnerJID != enterworld.ObjectIDForCharacter(snapshot) &&
-		(rt.CanPickupOwnedDrop == nil ||
-			!rt.CanPickupOwnedDrop(pending.DivisionID, snapshot.Name, groundItem.OwnerJID)) {
+		!rt.ownedDropShared(pending.DivisionID, snapshot, groundItem) {
 		// The native pickup owner gate (0x1812): the drop is another's for now.
 		return pickupRefusal(wire.ErrCodeLockedByOther), character
 	}
@@ -542,7 +575,8 @@ func coalesceDivisionFrames(in []simulation.DivisionFrames) []simulation.Divisio
 		}
 		if len(out) > 0 {
 			last := &out[len(out)-1]
-			if last.Deliver == nil && last.DivisionID == routed.DivisionID &&
+			// A queue receipt belongs only to its own send, even on an identical route.
+			if last.Deliver == nil && last.OnQueue == nil && routed.OnQueue == nil && last.DivisionID == routed.DivisionID &&
 				last.SourceGID == routed.SourceGID &&
 				last.ExceptSessionID == routed.ExceptSessionID &&
 				last.ExceptCharacterID == routed.ExceptCharacterID &&
@@ -686,6 +720,7 @@ Release actor-owned runtime state while the division operation lock is held.
 */
 func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.periodicEffects.StopSource(divisionID, characterName)
+	rt.disposalQuotes.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.returnCasts.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.teleportArrivals.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.playerDisplacements.Delete(simulation.WorldKey(divisionID, characterName))
@@ -699,6 +734,7 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.gmSpeeds.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.leavePopulationSession(divisionID, characterName)
 	rt.forgetCriticalCharacter(divisionID, characterName)
+	rt.freeSpells.Delete(simulation.WorldKey(divisionID, characterName))
 	var departedGID uint32
 	if c := rt.findCharacter(divisionID, characterName); c != nil {
 		departedGID = enterworld.ObjectIDForCharacter(c)
@@ -716,7 +752,8 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	// does not. Runtime body state must not survive that actor lifetime.
 	if c := rt.findCharacter(divisionID, characterName); c != nil {
 		rt.deps.Update(c, "forget-body-status", func() bool {
-			changed := c.NativeTeleportMode != 0
+			changed := rt.rememberSeparatedCart(divisionID, c)
+			changed = changed || c.NativeTeleportMode != 0
 			// Retire the actor at its last collision-accepted pose. Its requested
 			// destination must never become the next login's starting point.
 			stored := simulation.SeedWorldState(c)
@@ -756,6 +793,8 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.forgetRecoverySession(divisionID, characterName)
 	rt.forgetSookArena(divisionID, characterName)
 	rt.battleArenaLogoutLeave(divisionID, characterName)
+	rt.styriaLogoutLeave(divisionID, characterName)
+	rt.pvpDuelLogoutLeave(divisionID, characterName)
 	rt.Worlds.Forget(simulation.WorldKey(divisionID, characterName))
 	rt.groundApproachStops.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.Pending.Clear(grounditem.PendingKey(divisionID, characterName))

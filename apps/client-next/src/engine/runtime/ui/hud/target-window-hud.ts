@@ -12,6 +12,8 @@ import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import { authoredRect, authoredClientRect, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { petReference } from "@/engine/foundation/ui/pet-training";
 import { targetStatus, compactTargetStatus, fortressTargetKind } from "@/engine/foundation/ui/target-status";
+import { monsterEmblemPath } from "@/engine/foundation/ui/monster-nameplate";
+import { jobWarTargetLabel } from "@/engine/foundation/gameplay/jobwar";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { targetPetBuffs } from "@/engine/foundation/ui/buff-board";
 import { buffViewerIcons, targetBuffViewer, type SkillLookup } from "@/engine/foundation/ui/buff-viewer";
@@ -33,6 +35,7 @@ const COMPACT_HORIZONTAL_RESERVE = 8;
 // Centering divisor.
 const CENTER_DIVISOR = 2;
 // Native target window's top edge.
+const DUEL_HP_HEIGHT = 18;
 const TARGET_TOP = 7;
 // Compact remove button's right inset.
 const REMOVE_RIGHT_INSET = 40;
@@ -86,6 +89,10 @@ export interface TargetWindowHudDeps {
 	sendGameplay( command: GameplayCommand ): void;
 	skin: { v1696(): boolean; };
 	v1696: { hud(): V1696HudData | null; };
+	// Port-only, custom: how far down a top-center overlay reaches this
+	// frame (the PvP queue pill, hud/pvp-duel-hud.ts overlayBottom), 0
+	// for none; the target window stands below it.
+	topReserve( view: HudView ): number;
 }
 
 /*
@@ -240,10 +247,9 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
-		const { hudData, game, compact, character, target, pet, next: nextView } = view;
+		const { hudData, game, compact, character, target, petRect, next: nextView } = view;
 		const next = nextView!;
-		const petPanel = hudData?.player.GDR_PMI_PET_MINI_INFO, petLayout = hudData?.windows.ifpetminiinfo;
-		const { w, quads, controls, blocks, text } = drawFrame;
+		const { w, quads, controls, blocks, text, paths, resources } = drawFrame;
 		let targetBottom = view.targetBottom, compactTelemetryTop = view.compactTelemetryTop;
 		if ( !target || !hudData ) return targetBottom;
 		// A companion's spawn carries no max HP: native reads its
@@ -263,7 +269,12 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 				undefined);
 		// The local character, selected from its portrait, wears the
 		// player layout (5814D0 handles the local CICUser too).
-		const shown = target.kind === "local-player" ? { ...target, kind: "player" as const } : target;
+		const cargo = jobWarTargetLabel( target, game?.jobWar );
+		const shown = target.kind === "local-player" ?
+			{ ...target, kind: "player" as const } :
+			cargo ?
+			{ ...target, name: cargo } :
+			target;
 		// CIFTargetNPC_SetTargetAndLayout (5823B0) shows the 168x4 gauge for
 		// every non-combat COS, grab pets included.
 		// Port-only, not native (v1.696 interface, #5118): use the later
@@ -276,6 +287,10 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 			previousLater = laterLayouts;
 			mergedTargets = { ...hudData.targets, ...laterLayouts };
 		}
+		// Port-only, custom: request the target's name emblem; its window
+		// shows it once loaded (target-status.ts).
+		const emblemPath = monsterEmblemPath( shown );
+		if ( emblemPath ) paths.push( emblemPath );
 		const hp = game?.vitals.find( v => v.gid === target.gid )?.hp ?? record?.hp,
 			nativeOutput = targetStatus(
 				useLater ? mergedTargets! : hudData.targets,
@@ -285,7 +300,8 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 				hudCopy,
 				value => text.run( value ).width,
 				targetGradeIcon,
-				useLater
+				useLater,
+				!!emblemPath && resources.has( emblemPath )
 			);
 		const playerRect = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
 		const compactOutput = compact && nativeOutput ?
@@ -304,15 +320,27 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 			Math.trunc( (w - output.width) / CENTER_DIVISOR );
 		let ty = compact && !compactOutput && tx < playerRect[0] + playerRect[RECT_WIDTH] + COMPACT_GAP ?
 			playerRect[1] + playerRect[RECT_HEIGHT] + COMPACT_GAP :
-			TARGET_TOP;
-		if ( compact && pet && petPanel && petLayout ) {
-			const petRect = authoredRect( petPanel, playerRect[0], playerRect[1] );
+			Math.max( TARGET_TOP, deps.topReserve( view ) );
+		if ( compact && petRect ) {
 			if (
 				tx < petRect[0] + petRect[RECT_WIDTH] + COMPACT_GAP &&
 				tx + output.width + COMPACT_GAP > petRect[0] &&
 				ty < petRect[1] + petRect[RECT_HEIGHT] + COMPACT_GAP &&
 				ty + output.height + COMPACT_GAP > petRect[1]
 			) ty = petRect[1] + petRect[RECT_HEIGHT] + COMPACT_GAP;
+		}
+		const watched = game?.pvpDuel?.watching && target.kind === "player" ?
+			game.pvpDuel.match?.fighters.find( f => f.name === target.name ) :
+			undefined;
+		if ( watched?.maxHp && watched.hp !== undefined ) {
+			const box: UiRect = [ tx, ty, output.width, DUEL_HP_HEIGHT ];
+			quads.push(
+				...text.quads( "HP  " + watched.hp + " / " + watched.maxHp, box, box, [ 0.65, 1, 0.75, 1 ], {
+					hAlign: 1,
+					vAlign: 1
+				} )
+			);
+			ty += DUEL_HP_HEIGHT;
 		}
 		compactTelemetryTop = ty + output.height + COMPACT_GAP;
 		targetBottom = Math.max( targetBottom, compactTelemetryTop );

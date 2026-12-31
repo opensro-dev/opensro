@@ -303,6 +303,10 @@ test("a broken item breaks unless it is exempt equipment (495980)", () => {
 	// Equipment family 5 is exempt; the same family off the equipment TIDs is not.
 	assert.equal( equipmentBroken( tid( 3, 1, 5, 1 ), 0 ), false );
 	assert.equal( equipmentBroken( tid( 3, 2, 5, 1 ), 0 ), true );
+	// A job suit or free-battle cape (TID3 7) ships with durability 0 and is
+	// never broken (495C00 clears the mark for a job item).
+	assert.equal( equipmentBroken( tid( 3, 1, 7, 2 ), 0 ), false );
+	assert.equal( equipmentBroken( tid( 3, 1, 7, 5 ), 0 ), false );
 });
 
 test("the catalog parses admission inputs strictly", () => {

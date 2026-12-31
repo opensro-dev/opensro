@@ -16,6 +16,7 @@ the chains of their joints, and a whole palette the rest. Every node gets
 the operations of one whole materialization, so every consumer sees its
 bytes. The work itself has its own owners:
 
+	pose-layer-lines.ts  reading and comparing requested layers
 	pose-clips.ts     the clip catalogue and missing clip names
 	pose-channels.ts  one channel's value at a clip time
 	pose-local.ts     every node's local TRS
@@ -39,10 +40,12 @@ import {
 	createGpuSampleRequest,
 	DEFAULT_BODY_VOLUME,
 	gpuPoseRefusal,
+	sampled,
 	gpuPoseSample,
 	type PoseLayer
 } from "./gpu-pose-layers";
 import { createPoseClips } from "./pose-clips";
+import { clipTime, copyLayer, createLayerRequest, drifted, readLayerRequest, sameLayer } from "./pose-layer-lines";
 import { createChannelSampler, type ChannelClocks } from "./pose-channels";
 import { createLocalPose } from "./pose-local";
 import { createLayerMixer } from "./pose-mixer";
@@ -53,16 +56,8 @@ import { createPoseSockets } from "./pose-sockets";
 // The clip a layer plays when the model lacks the one it asks for: every
 // character model's idle loop.
 const MISSING_CLIP_FALLBACK = "stand";
-// The name a refused layer request's error carries (invalidAnimationLayer).
-const INVALID_LAYER_ERROR = "InvalidAnimationLayer";
-
 // Floats in a rotation quaternion (the rotator's x y z w).
 const QUATERNION_FLOATS = 4;
-// How far, in seconds of clip time or units of weight, a later frame's
-// clocked layer may lie off the line its pose holds and still be on it:
-// a producer recomputes its line every frame, so the two differ by f64
-// rounding (1e-12), never by a frame (1e-3).
-const CLOCK_EPSILON = 1e-6;
 // Why a CPU skeleton evaluation began, by the consumer that asked first:
 // evaluate without deferral (or with a GPU refusal), a whole palette, a
 // palette's entries (cloth), or a socket (held items, effects, mounts).
@@ -76,6 +71,8 @@ export type PoseCpuReason = typeof POSE_CPU_REASONS[number];
 // their readers.
 export { MAX_GPU_LAYERS } from "./gpu-pose-layers";
 export { MAX_MISSING_CLIPS } from "./pose-clips";
+// The layer refusal is part of this pose's contract (character-poses.ts).
+export { invalidAnimationLayer, isInvalidAnimationLayer } from "./pose-layer-lines";
 
 /*
 ================
@@ -128,172 +125,6 @@ export function createCharacterPoseInputs(): CharacterPoseInputs {
 
 /*
 ================
-LayerRequest
-
-One requested layer before resolution: a layer of the request, or the
-single clip evaluate names (full weight, timed lane).
-================
-*/
-type LayerRequest = {
-	clip: string;
-	time: number;
-	weight: number;
-	lane: PoseLayer["lane"];
-	loop: boolean;
-	clock: LayerClock | undefined;
-};
-
-/*
-================
-createLayerRequest
-================
-*/
-function createLayerRequest(): LayerRequest {
-	return { clip: "", time: 0, weight: 1, lane: "timed", loop: true, clock: undefined };
-}
-
-/*
-================
-invalidAnimationLayer / isInvalidAnimationLayer
-
-A layer request outside the pose's contract (a missing layer, a time or
-weight out of range, an unknown lane). It is thrown before anything is
-published, so the retained pose stays whole; the caller decides what one
-bad actor costs (character-poses.ts evaluateGuarded). Told apart by its
-name, not its text.
-================
-*/
-export function invalidAnimationLayer(): Error {
-	const error = new Error( "Invalid animation layer" );
-	error.name = INVALID_LAYER_ERROR;
-	return error;
-}
-export function isInvalidAnimationLayer( error: unknown ): boolean {
-	return error instanceof Error && error.name === INVALID_LAYER_ERROR;
-}
-
-/*
-================
-readLayerRequest
-
-The i-th layer evaluate asked for, into into; throws on an invalid one.
-Every pose evaluates every frame, so nothing here allocates.
-================
-*/
-function readLayerRequest(
-	into: LayerRequest,
-	layers: readonly CharacterLayer[] | undefined,
-	i: number,
-	single: LayerRequest
-) {
-	const source = layers?.[i];
-	if ( layers && !source ) throw invalidAnimationLayer();
-	const from = source ?? single;
-	into.clip = from.clip;
-	into.time = from.time;
-	into.weight = from.weight;
-	into.lane = from.lane;
-	into.loop = from.loop;
-	into.clock = from.clock;
-	if (
-		!Number.isFinite( into.time ) || into.time < 0 || !Number.isFinite( into.weight ) ||
-		into.weight < 0 || into.weight > 1 || (into.lane !== "event" && into.lane !== "timed")
-	) throw invalidAnimationLayer();
-}
-
-/*
-================
-clipTime
-
-A layer's time within clip: wrapped when it loops, held at the end when it
-does not; zero for a missing or empty clip.
-================
-*/
-function clipTime( clip: CharacterClip | undefined, time: number, loop: boolean ): number {
-	if ( !clip?.duration ) return 0;
-	return loop ? time % clip.duration : Math.min( time, clip.duration );
-}
-
-/*
-================
-sameLayer
-
-Whether b is the layer a already holds, for the pose revision: the same
-clip at the same effective time, with the same weight and lane. The
-times compared are clipTime's output, which has already folded loop in
-(wrapped or clamped), so loop itself is not compared: at an equal
-effective time the sampled pose is identical however the flag is set,
-and wherever loop would change the pose it changes the effective time
-first. The frozen evaluator (tests/fixtures, #5917) defines this flag
-exactly so. Lines are stricter: sameLine keeps its loop term, because
-a clocked line's future reads do depend on how its time wraps.
-================
-*/
-function sameLayer( a: PoseLayer | undefined, b: PoseLayer ): boolean {
-	return !!a && a.clip === b.clip && a.time === b.time && a.weight === b.weight && a.lane === b.lane &&
-		sameLine( a, b );
-}
-
-/*
-================
-sameLine
-
-Whether b runs on the line a holds (LayerClock): the same clip, lane,
-loop, rates and end, and b's clock read back to a's frame gives a's
-time and weight. Two unclocked layers are on one line only when equal
-(sameLayer compares them); a clock and none never are.
-================
-*/
-function sameLine( a: PoseLayer, b: PoseLayer ): boolean {
-	const from = a.clock, to = b.clock;
-	if ( !from || !to ) return from === to;
-	if ( from === to ) return true;
-	if (
-		a.clip !== b.clip || a.lane !== b.lane || a.loop !== b.loop || from.rate !== to.rate ||
-		from.weightRate !== to.weightRate || from.end !== to.end
-	) return false;
-	const span = to.at - from.at;
-	return Math.abs( from.time + from.rate * span - to.time ) <= CLOCK_EPSILON &&
-		Math.abs( from.weight + from.weightRate * span - to.weight ) <= CLOCK_EPSILON;
-}
-
-/*
-================
-drifted
-
-Whether layer i of the request left the line the resolved layer holds:
-for unclocked layers, any change does.
-================
-*/
-function drifted( resolved: PoseLayer | undefined, candidate: PoseLayer ): boolean {
-	if ( !resolved ) return true;
-	if ( !resolved.clock ) return !sameLayer( resolved, candidate );
-	return resolved.clip !== candidate.clip || !sameLine( resolved, candidate );
-}
-
-/*
-================
-copyLayer
-
-Copies layer into the slot at i of into, reusing its object.
-================
-*/
-function copyLayer( into: PoseLayer[], i: number, layer: PoseLayer ) {
-	const slot = into[i];
-	if ( !slot ) {
-		into[i] = { ...layer };
-		return;
-	}
-	slot.clip = layer.clip;
-	slot.time = layer.time;
-	slot.weight = layer.weight;
-	slot.lane = layer.lane;
-	slot.loop = layer.loop;
-	slot.clock = layer.clock;
-}
-
-/*
-================
 createCharacterPose
 
 nodeChannels is the shared per-clip channel index (clipNodeChannels); the
@@ -301,14 +132,18 @@ character renderer passes its plan caches' one. Without it the pose keeps
 its own, built only for a clip it samples in part.
 ================
 */
-export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNodeChannelCache = new WeakMap() ) {
+export function createCharacterPose(
+	model: CharacterModel,
+	nodeChannels: ClipNodeChannelCache = new WeakMap(),
+	caches?: Pick<import("./character-budget").CharacterPlanCaches, "eligibility" | "bindings">
+) {
 	const rotator = createBoneRotator();
 	const local = createLocalPose( model );
 	const skeleton = createPoseSkeleton( model, local, rotator );
-	const clips = createPoseClips( skeleton.markAnimated );
+	const clips = createPoseClips( skeleton.markAnimated, caches?.eligibility );
 	const sampler = createChannelSampler( model );
 	const mixer = createLayerMixer( { model, local, sampler, nodeChannels } );
-	const palette = createPosePalette( model, skeleton.globals );
+	const palette = createPosePalette( model, skeleton.globals, caches?.bindings.get( model.primitives ) );
 	const sockets = createPoseSockets( model );
 	for ( let clipIndex = 0, clipList = model.clips; clipIndex < clipList.length; clipIndex++ ) {
 		const clip = clipList[clipIndex]!;
@@ -317,6 +152,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	const sampleRequest = createGpuSampleRequest( model.clips[0]! );
 	let volume = DEFAULT_BODY_VOLUME, female = false;
 	let resolved: PoseLayer[] = [], pendingLayers: PoseLayer[] = [], hasPose = false;
+	let hasSample = false;
 	let poseVersion = 0, cpuPending = false, cpuEvaluations = 0;
 	const cpuReasons = new Uint32Array( POSE_CPU_REASONS.length );
 	// A direct evaluation's clip clocks, prepared once by begin for all its
@@ -488,6 +324,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	================
 	*/
 	function resolveLayers( count: number, layers: readonly CharacterLayer[] | undefined ) {
+		hasSample = false;
 		let changed = !hasPose || count !== resolved.length || rotator.changed;
 		lineChanged = changed;
 		for ( let i = 0; i < count; i++ ) {
@@ -505,6 +342,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			candidate.lane = request.lane;
 			candidate.loop = loop;
 			candidate.clock = clockLive ? request.clock : undefined;
+			hasSample ||= sampled( candidate );
 			if ( !sameLayer( resolved[i], candidate ) ) changed = true;
 			if ( drifted( resolved[i], candidate ) ) lineChanged = true;
 			copyLayer( pendingLayers, i, candidate );
@@ -642,11 +480,21 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			layers?: readonly CharacterLayer[],
 			defer: PoseDeferral = false
 		) {
-			const count = layers?.length ?? 1;
+			let count = layers?.length ?? 1;
 			single.clip = name;
 			single.time = seconds;
 			single.loop = loop;
-			const changed = resolveLayers( count, layers );
+			let changed = resolveLayers( count, layers );
+			// A companion transition can drop every layer for a frame. Use
+			// the authored idle loop for the whole pose, including its CPU
+			// fallback. Explicit rest-pose queries still get the bind pose.
+			if ( defer && !hasSample && clips.get( MISSING_CLIP_FALLBACK ) ) {
+				single.clip = MISSING_CLIP_FALLBACK;
+				single.loop = true;
+				single.clock = undefined;
+				count = 1;
+				changed = resolveLayers( count, undefined );
+			}
 			single.clock = undefined;
 			if ( !changed ) {
 				if ( defer === false ) materialize( REASON_EVALUATE );

@@ -47,6 +47,15 @@ func (rt *Runtime) advancePlayerAbnormal(division, name string, now int64) []sim
 		rt.storePlayerAbnormal(division, name, nil)
 		return nil
 	}
+	// The division lock serializes block replacement. Avoid cloning
+	// the character and its attackers between status pulses.
+	if !rt.playerAbnormal(division, c.Name).UpdateDue(now) {
+		alive := false
+		rt.deps.Read(division, func() { alive = enterworld.CharacterAlive(c) })
+		if alive {
+			return nil
+		}
+	}
 	o := rt.newPlayerAbnormalOwner(division, c, now)
 	o.sources = rt.capturePlayerAbnormalSources(division, c, o.block, nil)
 	o.bond = rt.planPetBond(division, c, now)

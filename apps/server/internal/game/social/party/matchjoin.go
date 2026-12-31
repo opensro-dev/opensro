@@ -190,16 +190,27 @@ vanished is left out.
 func (r *Runtime) MatchListingMembers(divisionID, ownerName string) [][]byte {
 	names := []string{ownerName}
 	if snapshot, partied := r.registry.PartyOf(divisionID, ownerName); partied {
-		names = names[:0]
+		if snapshot.listingOwner(ownerName) != ownerName {
+			return nil
+		}
 		for _, member := range snapshot.Members {
+			if member.MemberID == snapshot.LeaderID {
+				continue
+			}
 			names = append(names, member.Name)
 		}
 	}
 	rows := make([][]byte, 0, len(names))
 	for _, name := range names {
-		if row, ok := r.MaskedMemberInfoFor(divisionID, name); ok {
-			rows = append(rows, row)
+		character := findCharacterByName(r.deps, divisionID, name)
+		if character == nil {
+			continue
 		}
+		// A public card gets the displayed name (job alias), model, level
+		// and masteries. Never publish party-only coordinates or identity.
+		row := r.memberRowFor(divisionID, character)
+		rows = append(rows, EncodeMaskedMemberRow(MemberRow{Name: row.Name, ModelRefID: row.ModelRefID, Level: row.Level,
+			Masteries: true, PrimaryMastery: row.PrimaryMastery, SecondaryMastery: row.SecondaryMastery}))
 	}
 	return rows
 }

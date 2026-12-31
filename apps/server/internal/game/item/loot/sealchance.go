@@ -69,13 +69,8 @@ type SealChanceSettings struct {
 	AssignedRate int
 	// DropCap bounds the ordinary items one kill keeps (0: no cap).
 	DropCap int
-	// Band runs the beta seal band's rare row (sealband.go).
-	Band bool
-	// SunMultiplier widens the degree-9 Sun class (sunscale.go); 1 off.
-	SunMultiplier int
-	// SunCurveFix widens the degree-8 Sun class (suncurve), moving the
-	// composed row's later classes with it.
-	SunCurveFix bool
+	// Keep the entire selector in the cache key, including cave provenance.
+	RareRules
 	// SealKeep is the keep-seal probability of each (degree, tier):
 	// multiplier / widening, 1 where the seal rates are off or widest.
 	SealKeep [sealDegrees][sealTiers]float64
@@ -129,7 +124,7 @@ The composition itself; SealKillChance caches it.
 func sealKillChance(level uint8, rarity uint8, codename string, country uint8, settings SealChanceSettings) [sealDegrees][sealTiers]float64 {
 	var out [sealDegrees][sealTiers]float64
 	capacity, nativePasses, attempts := MonsterDropBudget(rarity, codename)
-	classes, rareSuccess := rareClassAttemptChances(level, country, settings.Band, settings.SunMultiplier, settings.SunCurveFix)
+	classes, rareSuccess := rareClassAttemptChances(level, country, settings.RareRules)
 	if rareSuccess <= 0 || settings.RareChance <= 0 {
 		return out
 	}
@@ -189,9 +184,9 @@ of its degree drops from that bucket but IS the seal below it, and the
 counters accrue for the seal the player can receive.
 ================
 */
-func rareClassAttemptChances(level, country uint8, band bool, sunMultiplier int, sunCurveFix bool) ([sealDegrees][sealTiers]float64, float64) {
+func rareClassAttemptChances(level, country uint8, rules RareRules) ([sealDegrees][sealTiers]float64, float64) {
 	var classes [sealDegrees][sealTiers]float64
-	row, ok := composedRareRow(level, band, sunMultiplier, sunCurveFix)
+	row, ok := rules.row(level)
 	if !ok {
 		return classes, 0
 	}

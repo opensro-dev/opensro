@@ -10,6 +10,8 @@ package party
 import (
 	"encoding/binary"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 	"testing"
 )
@@ -100,5 +102,37 @@ func TestMemberUpdatesFollowLivePositionOutsideInterest(t *testing.T) {
 	runtime.MemberUpdates(nil, 4000)
 	if len(runtime.updates.rows) != 0 {
 		t.Fatal("departed roster retained update state")
+	}
+}
+
+/*
+================
+TestMemberRowNeedsNoBagRows
+
+The row a member shows is the same from the copy without the plain bag
+rows as from the whole one: suited alias, level, masteries, gauges, place.
+================
+*/
+func TestMemberRowNeedsNoBagRows(t *testing.T) {
+	level, hp := int64(42), int64(77)
+	member := &domain.Character{ID: 1, Name: "Bagged", Level: &level, CurrentHP: &hp}
+	member.Job.Alias = "Suited"
+	member.Masteries = append(member.Masteries, domain.CharacterMastery{})
+	member.MissionInventory = []domain.InventoryRow{
+		{Slot: enterworld.JobSuitSlot, Codename: "SUIT", TypeFlags: wire.PackTypeFlags(3, 1, 7, 1), StackCount: 1},
+		{Slot: 20, Codename: "POTION", StackCount: 50},
+	}
+	deps := updateDeps{characters: []*domain.Character{member}}
+	runtime := NewRuntime(deps, nil)
+	runtime.UseMemberVitals(func(_ string, c *domain.Character) (int64, int64, int64, int64) {
+		return *c.CurrentHP, int64(len(c.Masteries)) * 100, 1, 1
+	})
+	narrow := findMemberByName(deps, testDivision, member.Name)
+	if len(narrow.MissionInventory) != 1 {
+		t.Fatal("the bag came along", narrow.MissionInventory)
+	}
+	want := runtime.memberRowFor(testDivision, findCharacterByName(deps, testDivision, member.Name))
+	if got := runtime.memberRowFor(testDivision, narrow); got != want || got.Name != "Suited" {
+		t.Fatalf("row %+v, want %+v", got, want)
 	}
 }

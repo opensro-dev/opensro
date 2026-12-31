@@ -30,6 +30,21 @@ import {
 	sameStoredForm,
 	validStoredForm
 } from "../../../../scripts/build/shared/packFormat.mjs";
+// Source snapshots contain thousands of small files. Keep work bounded
+// and preserve path order regardless of the order I/O completes in.
+const SOURCE_BATCH = 16;
+/*
+================
+sourceRows
+================
+*/
+export async function sourceRows( entries, read ) {
+	const rows = [];
+	for ( let i = 0; i < entries.length; i += SOURCE_BATCH ) {
+		rows.push( ...await Promise.all( entries.slice( i, i + SOURCE_BATCH ).map( read ) ) );
+	}
+	return rows;
+}
 /*
 ================
 sha
@@ -285,10 +300,13 @@ files
 */
 export async function files( root, prefix = "" ) {
 	const result = [];
-	for ( const entry of await readdir( path.join( root, prefix ), { withFileTypes: true } ) ) {
+	const entries = await readdir( path.join( root, prefix ), { withFileTypes: true } );
+	const rows = await sourceRows( entries, async entry => {
 		const name = prefix ? prefix + "/" + entry.name : entry.name;
 		safeName( name );
-		const s = await lstat( path.join( root, name ) );
+		return { name, s: await lstat( path.join( root, name ) ) };
+	} );
+	for ( const { name, s } of rows ) {
 		if ( s.isSymbolicLink() || !s.isDirectory() && !s.isFile() ) {
 			throw Error( "Non-regular release entry: " + name );
 		}

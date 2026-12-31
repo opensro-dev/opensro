@@ -36,6 +36,9 @@ const { createParticlePresentation } = await load( "src/engine/runtime/renderer/
 const { createGeometryResources } = await load( "src/engine/runtime/renderer/device/geometry.ts" );
 const { createStaleDrawGuard } = await load( "src/engine/runtime/renderer/frame/stale-draws.ts" );
 const { createRenderer } = await load( "src/engine/runtime/renderer/renderer.ts" );
+const { videoPreferences } = await load( "src/engine/foundation/ui/experimental-render.ts" );
+const PHONE_VIEWPORT = { width: 1440, height: 1456 };
+const HALF_SCALE = 50;
 const {
 	ACTOR_FRACTION,
 	ACTOR_OPACITY,
@@ -619,6 +622,28 @@ test("the renderer keeps its frame open until the submit: a resized depth target
 	assert.equal( gpu.live(), 0, "disposal destroys everything, the retired included" );
 });
 
+test("reports use the last encoded 3D size even when the HUD or settings differ", async t => {
+	const { gpu, renderer } = rendererOnStrictGpu( t );
+	try {
+		await new Promise( resolve => setImmediate( resolve ) );
+		assert.equal( renderer.startState().sceneWidth, undefined );
+		renderer.experimentalVideo( { ...videoPreferences(), renderScale: HALF_SCALE, sunShadow: true } );
+		renderer.frame( PHONE_VIEWPORT );
+		renderer.experimentalVideo( { ...videoPreferences(), phoneRenderCap: false, sunShadow: false } );
+		const last = renderer.startState();
+		assert.equal( last.sceneWidth, PHONE_VIEWPORT.width / 2 );
+		assert.equal( last.sceneHeight, PHONE_VIEWPORT.height / 2 );
+		assert.equal( last.sceneScalePercent, HALF_SCALE );
+		assert.equal( last.sunShadow, true, "the options that frame was drawn with" );
+		renderer.frame( PHONE_VIEWPORT );
+		assert.equal( renderer.startState().sceneWidth, PHONE_VIEWPORT.width );
+		assert.equal( renderer.startState().sunShadow, false );
+	} finally {
+		renderer.dispose();
+	}
+	assert.equal( gpu.live(), 0 );
+});
+
 test("the experimental presentation pass publishes the offscreen frame and retires it after the submit", async t => {
 	const { gpu, renderer } = rendererOnStrictGpu( t );
 	try {
@@ -634,7 +659,8 @@ test("the experimental presentation pass publishes the offscreen frame and retir
 			sunShadow: false,
 			perPixelLighting: false,
 			msaa: false,
-			sceneFxaa: false
+			sceneFxaa: false,
+			lowerInputDelay: false
 		} );
 		// The presentation pass is encoded inside the frame's own command
 		// buffer after the unchanged HUD composition, so the frame is one submit; the

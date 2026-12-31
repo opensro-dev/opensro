@@ -29,8 +29,9 @@ import (
 
 // The notices a refused capped buy leaves.
 const (
-	honorCapNotice     = "You can buy %d %s a day. The honor day starts at 04:00 UTC."
-	honorCapReadNotice = "The purchase could not be checked against today's limit. Try again."
+	honorCapNotice        = "You can buy %d %s a day. The honor day starts at 04:00 UTC."
+	honorCapAccountNotice = "Your account can buy %d %s a day. The honor day starts at 04:00 UTC."
+	honorCapReadNotice    = "The purchase could not be checked against today's limit. Try again."
 )
 
 /*
@@ -49,33 +50,77 @@ func (rt *Runtime) honorCapRefusal(c *enterworld.Character, npc simulation.NpcDe
 	if !found || !offer.CharacterBound {
 		return nil
 	}
-	cap, member, capped := commerce.HonorDailyCapFor(offer.Ref.Codename)
-	if !capped {
-		return nil
+	return rt.honorCapRefusalFor(c, offer.Ref.Codename, offer.HonorAmount()*uint64(q.Quantity))
+}
+
+/*
+================
+honorCapRefusalFor
+
+The refusal of spending honor on an earned good over its daily cap, or
+nil when the good has no cap or the day has room. The Honor Shop's
+counter and the Item Mall's honor goods (itemmall_honor.go) share it,
+so one day's cap counts both.
+================
+*/
+func (rt *Runtime) honorCapRefusalFor(c *enterworld.Character, codename string, honor uint64) *OpResult {
+	return rt.honorCapsRefusal(c, commerce.HonorCapDemands([]commerce.MallHonorShare{{Codename: codename, Honor: honor}}, 1), wire.ErrCodeInvalidRequest)
+}
+
+/*
+================
+honorCapsRefusal
+
+The refusal of a purchase whose summed uses (commerce.HonorCapDemands)
+pass a daily cap's room for the day, or nil when every cap has room.
+limitCode is the refusal a full cap answers; an unread ledger answers
+the generic refusal.
+================
+*/
+func (rt *Runtime) honorCapsRefusal(c *enterworld.Character, demands []commerce.HonorCapDemand, limitCode uint8) *OpResult {
+	for _, demand := range demands {
+		used, err := rt.honorCapUsed(c, demand.Cap)
+		if err != nil {
+			log.Errorf("commerce: daily cap %s unread for %s: %v", demand.Cap.Label, c.Name, err)
+			return honorCapRefused(wire.ErrCodeInvalidRequest, honorCapReadNotice)
+		}
+		if used+demand.Uses > demand.Cap.Limit {
+			return honorCapRefused(limitCode, honorCapText(demand.Cap))
+		}
 	}
-	used, err := rt.honorCapUsed(c, cap)
-	if err != nil {
-		log.Errorf("commerce: daily cap of %s unread for %s: %v", offer.Ref.Codename, c.Name, err)
-		return honorCapRefused(honorCapReadNotice)
+	return nil
+}
+
+/*
+================
+honorCapText
+
+The refusal's words, naming who shares the cap.
+================
+*/
+func honorCapText(cap commerce.HonorDailyCap) string {
+	if cap.PerAccount {
+		return fmt.Sprintf(honorCapAccountNotice, cap.Limit, cap.Label)
 	}
-	wanted := commerce.HonorCapUses(member, offer.HonorAmount()*uint64(q.Quantity))
-	if used+wanted <= cap.Limit {
-		return nil
-	}
-	return honorCapRefused(fmt.Sprintf(honorCapNotice, cap.Limit, cap.Label))
+	return fmt.Sprintf(honorCapNotice, cap.Limit, cap.Label)
 }
 
 /*
 ================
 honorCapUsed
 
-The uses of a cap's goods one character bought in the current honor day.
+The uses of a cap's goods the character, or its account when the cap is
+the account's, bought in the current honor day.
 ================
 */
 func (rt *Runtime) honorCapUsed(c *enterworld.Character, cap commerce.HonorDailyCap) (uint64, error) {
+	spentToday := rt.HonorWallet.SpentToday
+	if cap.PerAccount {
+		spentToday = rt.HonorWallet.AccountSpentToday
+	}
 	var used uint64
 	for _, member := range cap.Members {
-		spent, err := rt.HonorWallet.SpentToday(c, commerce.HonorShopSource(member.Codename))
+		spent, err := spentToday(c, commerce.HonorShopSource(member.Codename))
 		if err != nil {
 			return 0, err
 		}
@@ -88,12 +133,12 @@ func (rt *Runtime) honorCapUsed(c *enterworld.Character, cap commerce.HonorDaily
 ================
 honorCapRefused
 
-The generic refusal plus the private line that says why.
+The refusal code plus the status line that says why.
 ================
 */
-func honorCapRefused(notice string) *OpResult {
-	result := failureResult(wire.ErrCodeInvalidRequest)
-	result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, notice))
+func honorCapRefused(code uint8, notice string) *OpResult {
+	result := failureResult(code)
+	result.Frames = append(result.Frames, wire.StatusNotificationFrame(notice))
 	return &result
 }
 
@@ -109,10 +154,22 @@ func honorSpendSource(offer commerce.Offer) string {
 	if !offer.CharacterBound || offer.Ref == nil {
 		return honor.SourceShop
 	}
-	if _, _, capped := commerce.HonorDailyCapFor(offer.Ref.Codename); !capped {
+	return earnedGoodSource(offer.Ref.Codename)
+}
+
+/*
+================
+earnedGoodSource
+
+The ledger source of honor spent on an earned good: a capped good's
+own, which its cap counts, else the shop's.
+================
+*/
+func earnedGoodSource(codename string) string {
+	if _, _, capped := commerce.HonorDailyCapFor(codename); !capped {
 		return honor.SourceShop
 	}
-	return commerce.HonorShopSource(offer.Ref.Codename)
+	return commerce.HonorShopSource(codename)
 }
 
 /*

@@ -21,6 +21,16 @@ per-kill chance. It must be finite and between 0 and 1. Missing row defaults
 to 0.10; malformed/out-of-range DB settings refuse shard startup with an
 error. The value is read once at startup; restart the shard after changing it.
 
+With `SRO_UNIQUE_SEAL_DROPS` enabled, the kill's bonus seals also use this
+factor. The server tries Sun, Moon and Star in that order, skipping absent
+tiers and stopping after the first pet piece. All original seals remain.
+The limit applies once per kill across the bonus seals only. Ordinary
+equipment keeps its independent rolls, even on a Unique.
+
+At the default factor, one, two or three eligible bonus seals give about
+10%, 19% or 27.1% respectively for one additional pet piece. A Sun must
+actually drop for that roll to yield a Sun pet piece.
+
 Normal rank/unique tables, level-gap admission, ordinary loot cap and beta
 equipment rates all participate before the factor. Gold, consumables, NPC
 stock and unsupported equipment degrees do not produce pet gear. The original

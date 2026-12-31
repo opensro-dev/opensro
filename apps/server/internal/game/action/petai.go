@@ -57,6 +57,7 @@ petSession
 ================
 */
 type petSession struct {
+	fellowNextPulse  int64
 	formationBattle  bool
 	formationActive  bool
 	relocatedAtMs    int64
@@ -115,7 +116,8 @@ type petSession struct {
 	boundCOS *enterworld.CharacterCOS
 	// tether is the parked trade transport's hold on its owner this tick
 	// (simulation/tether.go); nil for every other companion state.
-	tether *simulation.Tether
+	tether         *simulation.Tether
+	awaitingTrader bool
 	// spacingSpot, spacingAnchor and spacingSet are the unridden
 	// vehicle's kept random spot and the owner pose it was picked
 	// around (vehiclespacing.go); spacingSet false keeps no spot.
@@ -165,6 +167,10 @@ type petSession struct {
 	roar    *petRoarCast
 	// combat is the attack pet's BATTLE state (petcombat.go); nil follows.
 	combat *petCombatIntent
+	// vehicleReadyAtMs is when a ridden vehicle may attack again. It
+	// outlives the fight (vehicleattack.go), so leaving one and ordering
+	// the next does not skip the wait.
+	vehicleReadyAtMs int64
 	// stallTarget/stallUntilMs pause the un-ordered re-pick of a target
 	// a fight yielded on (petrecovery.go): without the pause, the
 	// mercenary sight acquisition sends the pet straight back. An
@@ -244,7 +250,7 @@ func (rt *Runtime) bindPetSession(division string, c *enterworld.Character, sess
 	var restored []simulation.Frame
 	for _, cos := range companions {
 		if cos.Summoned {
-			restored = append(restored, simFrames(rt.petEffectiveMaxFrames(cos, nowMs))...)
+			restored = append(restored, simFrames(rt.petEffectiveMaxFrames(cos, nowMs, c))...)
 		}
 	}
 	if len(restored) > 0 {
@@ -298,6 +304,7 @@ func (rt *Runtime) forgetPetSession(division, name string) {
 		rt.wolfHowls.Lock()
 		howl, found := rt.wolfHowls.rows[key]
 		delete(rt.wolfHowls.rows, key)
+		delete(rt.wolfHowls.arcane, key)
 		rt.wolfHowls.Unlock()
 		if found {
 			rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: key.division, Frames: simFrames(rt.wolfHowlFrames(key.division, howl))}})
@@ -480,6 +487,7 @@ func (rt *Runtime) advancePetInDivision(key petOwnerKey, state *petSession, nowM
 	rt.clearElementalFacts(factsKey)
 	frames = append(frames, rt.advancePetSpiritSession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetBond(key, state, nowMs)...)
+	frames = append(frames, rt.advanceFellow(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetSatietySession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetNaturalRecoverySession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetSession(key, state, nowMs)...)
@@ -574,7 +582,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		if state.pickup != nil && (state.mover.AnyFollower() == nil || generation != state.generation || nowMs >= state.pickupDeadline) {
 			result := finishPendingCosPickup(state, failureResult(wire.ErrCodeInvalidRequest))
 			for _, f := range result.Frames {
-				output = append(output, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
+				output = append(output, simulationFrame(f))
 			}
 		}
 	}()
@@ -607,7 +615,13 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		state.mover.StopInPlace(nowMs)
 		return nil
 	}
+	if out, handled := rt.advanceVehicleAttack(key, state, nowMs); handled {
+		return out
+	}
 	if facts.admitted {
+		if state.awaitingTrader && rt.transportStillSeparated(key, state, nowMs) && rt.TransportReviveRecovery {
+			return nil
+		}
 		if out, handled := rt.advancePetJudged(key, state, facts, nowMs, &following, &answerStuck); handled {
 			return out
 		}
@@ -640,7 +654,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		}
 		frames := state.mover.AnyFollower().Stop(nowMs)
 		// Port-only: a living guardian must keep its real anchor while awaiting its owner's revival timer.
-		_, _, _, _, guardian := rt.bondSource(key, state)
+		_, _, _, _, guardian := rt.bondSource(key, state, nowMs)
 		if !guardian || !ownerDead {
 			state.mover.StopInPlace(nowMs)
 		}
@@ -740,7 +754,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 			result := finishPendingCosPickup(state, failureResult(wire.ErrCodeInvalidRequest))
 			frames := state.mover.AnyFollower().Stop(nowMs)
 			for _, f := range result.Frames {
-				frames = append(frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
+				frames = append(frames, simulationFrame(f))
 			}
 			return frames
 		}
@@ -759,7 +773,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		// them beside the kill-settlement frames.
 		state.others = append(state.others, result.Recipients...)
 		for _, f := range result.Frames {
-			frames = append(frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
+			frames = append(frames, simulationFrame(f))
 		}
 		return frames
 	}
@@ -770,7 +784,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		following = true
 		return rt.advanceOwnerFormation(petCombatStep{key: key, state: state, snapshot: snapshot, pet: cos, ref: ref, run: run, constraint: constraint, nowMs: nowMs})
 	}
-	return state.mover.AnyFollower().Advance(owner, float64(rt.cosPacedRun(ref, run)), nowMs, constraint)
+	return advanceFollower(state, ref.TidWord, owner, float64(rt.cosPacedRun(ref, run)), nowMs, constraint)
 }
 
 // PetPresentation is the sole read boundary for peer pet motion. It holds the
@@ -848,8 +862,21 @@ name outside this door; selection needs only the pose and life state.
 ================
 */
 func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simulation.PeerCOS, int64) {
+	return rt.companionPresentationsWhere(division, name, nil)
+}
+
+/*
+================
+companionPresentationsWhere
+
+companionPresentationsInDoor for the pets wanted accepts; a nil wanted takes
+every pet. A pet it refuses costs no presentation.
+================
+*/
+func (rt *Runtime) companionPresentationsWhere(division, name string, wanted func(*domain.CharacterCOS) bool) ([]*simulation.PeerCOS, int64) {
+	key := strings.ToLower(name)
 	rt.petMu.Lock()
-	owner := rt.petSessions[petOwnerKey{division: division, name: strings.ToLower(name)}]
+	owner := rt.petSessions[petOwnerKey{division: division, name: key}]
 	rt.petMu.Unlock()
 	if owner == nil || !owner.ready {
 		return nil, 0
@@ -859,15 +886,15 @@ func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simul
 		guildID = *owner.character.GuildID
 	}
 	var result []*simulation.PeerCOS
-	for _, pet := range owner.character.Companions() {
-		if !pet.Summoned {
-			continue
+	owner.character.VisitCompanions(func(pet *domain.CharacterCOS) bool {
+		if pet == nil || !pet.Summoned || wanted != nil && !wanted(pet) {
+			return true
 		}
 		rt.petMu.Lock()
-		state := rt.petSessions[petOwnerKey{division: division, name: strings.ToLower(name), gid: pet.GID}]
+		state := rt.petSessions[petOwnerKey{division: division, name: key, gid: pet.GID}]
 		rt.petMu.Unlock()
 		if state == nil {
-			continue
+			return true
 		}
 		if projection := rt.companionPresentation(division, state, pet); projection != nil {
 			if projection.Row.Band == domain.MercenaryBand {
@@ -877,7 +904,8 @@ func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simul
 			}
 			result = append(result, projection)
 		}
-	}
+		return true
+	})
 	return result, guildID
 }
 
@@ -972,7 +1000,7 @@ func (rt *Runtime) companionPresentation(division string, state *petSession, cos
 		walk, run := rt.cosMovementSpeeds(ref, cos, block)
 		result.Row = wire.CosSpawnBand2{Band: uint8(ref.TidWord >> 11), RefObjID: cos.RefObjID, Gid: cos.GID,
 			Walk: walk, Run: run,
-			Scale: cosParameter(ref, cos, block, actionSpeedParameter) / float32(fingerprint.attackSpeed), Name: name, OwnerName: enterworld.PartyMemberName(c), OwnerModelRef: enterworld.CharacterModelRef(c, nil), OwnerGid: enterworld.ObjectIDForCharacter(c)}
+			Scale: petActionDuration(cosParameter(ref, cos, block, actionSpeedParameter), fingerprint.attackSpeed), Name: name, OwnerName: enterworld.PartyMemberName(c), OwnerModelRef: enterworld.CharacterModelRef(c, nil), OwnerGid: enterworld.ObjectIDForCharacter(c)}
 		if fingerprint.relocated {
 			result.Row.State = 7
 		}
@@ -1044,6 +1072,7 @@ func (rt *Runtime) rememberTransportCOS(division string, c *enterworld.Character
 	// The anchor is the transport's one pose: a follower bound earlier (at
 	// the owner) must not outrank it; a following transport (port-only,
 	// transportfollow.go) sets out from here on the next pet tick.
+	state.awaitingTrader = false
 	state.mover.Park(c.ActiveCOS.GID, pose)
 	state.generation++
 	// Natively a transport summoned with goods aboard is a caravan.
@@ -1082,6 +1111,11 @@ func (rt *Runtime) bindCompanionSession(division string, owner *petSession, pet 
 	rt.petSessionKeys = nil
 	rt.petMu.Unlock()
 	pose := rt.liveSpawn(simulation.WorldKey(division, owner.character.Name), owner.character, rt.Now().UnixMilli())
+	if pet.TransportStand != nil && rt.isParkedTransport(pet) {
+		state.mover.Park(pet.GID, missionSpawnFromWorld(pet.TransportStand, pose))
+		state.awaitingTrader = true
+		return state
+	}
 	pose = rt.companionAdmissionSpawn(pet, pose)
 	state.mover.Place(pet.GID, pose)
 	return state
@@ -1133,14 +1167,8 @@ A town revive (rebirth at the appointed point, in the same world) moves
 every companion but a parked trade transport, which stays where it was
 parked, goods and all.
 
-Inferred, not read from the v1.188 server binary (it was not at hand,
-owner's call 2026-11-26): natively the transport outlives its parked
-trader's death and keeps its goods in the world (tradercargodrop.go), and
-the town teleport the revive runs through refuses a summoned transport
-outright (goodsteleport.go), so the original never carries one to town.
-The trader then stands past the 100 m tether and may only walk back
-toward it (tether.go), or retire it from anywhere with the Clean
-command (costerminate.go), which drops the goods where it stands.
+Port-only: allow a separated trader to walk around obstacles on the
+way back. Clean still retires the transport and drops cargo on site.
 ================
 */
 func (rt *Runtime) relocateRevivingPets(division string, c *enterworld.Character, destination simulation.Spawn) map[petOwnerKey]petSession {
@@ -1152,8 +1180,7 @@ func (rt *Runtime) relocateRevivingPets(division string, c *enterworld.Character
 relocateCompanions
 
 The shared body of the two relocations above. transportStays leaves a
-parked trade transport's session untouched: its pose, generation and
-tether anchor carry on as if its owner had never moved.
+parked trade transport in the field. Save its recovery state for rollback.
 ================
 */
 func (rt *Runtime) relocateCompanions(division string, c *enterworld.Character, destination simulation.Spawn, transportStays bool) map[petOwnerKey]petSession {
@@ -1168,16 +1195,16 @@ func (rt *Runtime) relocateCompanions(division string, c *enterworld.Character, 
 		if key.division != division || key.name != strings.ToLower(c.Name) || key.gid == 0 || state.character != c {
 			continue
 		}
+		previous[key] = *state
 		if transportStays && rt.isParkedTransport(c.CompanionByGID(key.gid)) {
+			state.parkAfterRevival(key.gid, destination, rt.Now().UnixMilli(), rt.TransportReviveRecovery)
 			continue
 		}
-		previous[key] = *state
+		state.awaitingTrader = false
 		keys = append(keys, key)
 	}
 	rt.petMu.Unlock()
-	// A travelling transport's tether follows on the next pet tick, and the
-	// old anchor holds nothing until then. One left behind is re-anchored
-	// on the same tick where it stands.
+	// A travelling transport picks up its new tether on the next tick.
 	if rt.Worlds != nil {
 		rt.Worlds.ClearTether(simulation.WorldKey(division, c.Name))
 	}
@@ -1281,7 +1308,7 @@ func (rt *Runtime) petArrivalFrames(division string, c *enterworld.Character) []
 			frames = append(frames, wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload})
 		}
 	}
-	return frames
+	return append(frames, rt.combatPetMaxFrames(c, nowMs)...)
 }
 
 /*
@@ -1315,6 +1342,19 @@ func (rt *Runtime) CompanionTargets(division string, ownerGID uint32, nowMs int6
 
 /*
 ================
+fightingCompanion
+
+False for a grab pet, which nothing can target. Most summoned pets are grab
+pets, so the target gather drops them before it builds their presentation.
+================
+*/
+func (rt *Runtime) fightingCompanion(pet *domain.CharacterCOS) bool {
+	ref, found := rt.cosReferenceVerdict(pet)
+	return found && ref.TidWord>>11 != domain.PickupPetBand
+}
+
+/*
+================
 companionTargets
 
 CompanionTargets for a caller that already holds the division lock (a
@@ -1326,39 +1366,25 @@ func (rt *Runtime) companionTargets(division string, ownerGID uint32, nowMs int6
 	if owner == nil {
 		return nil
 	}
-	// One character door for the whole gather (#3027): the walk and
-	// every pet's record read share one hold, instead of a fresh door
-	// per pet as before. The reads are the same ones - the presented
-	// pets, then CompanionByGID per pet with its duplicate refusal -
-	// so the answer is unchanged, taken at one hold instead of many.
-	// The guild name companionPresentations resolves for spawn rows
-	// is not read here and is not paid for.
-	var pets []*simulation.PeerCOS
-	var records []enterworld.CharacterCOS
+	// One read pass, no inventory-bearing COS copies. Preserve the duplicate
+	// GID refusal and project only the target fields before releasing it.
+	var out []simulation.CompanionTarget
 	rt.deps.Read(division, func() {
-		pets, _ = rt.companionPresentationsInDoor(division, owner.Name)
-		if len(pets) == 0 {
-			return
-		}
-		records = make([]enterworld.CharacterCOS, len(pets))
-		for i, pet := range pets {
-			if live := owner.CompanionByGID(pet.Row.Gid); live != nil {
-				records[i] = *live
+		pets, _ := rt.companionPresentationsWhere(division, owner.Name, rt.fightingCompanion)
+		for _, pet := range pets {
+			if pet.Mounted || pet.LifeState == wire.LifeStateDead || pet.Row.Band == domain.PickupPetBand {
+				continue
 			}
+			ref, found := rt.cosReferenceVerdict(owner.CompanionByGID(pet.Row.Gid))
+			if !found {
+				continue
+			}
+			if out == nil {
+				out = make([]simulation.CompanionTarget, 0, len(pets))
+			}
+			out = append(out, simulation.CompanionTarget{Gid: pet.Row.Gid, Pose: pet.World.LiveSpawnAt(nowMs),
+				BodyRadius: simulation.BodyRadius(ref.Parameters.BodyRadius), NativeBodyStatus: pet.NativeBodyStatus, Band: pet.Row.Band})
 		}
 	})
-	var out []simulation.CompanionTarget
-	for i, pet := range pets {
-		// Natively a grab pet (slot 0x43C) is never a hostile target.
-		if pet.Mounted || pet.LifeState == wire.LifeStateDead || pet.Row.Band == domain.PickupPetBand {
-			continue
-		}
-		ref, found := rt.cosReference(&records[i])
-		if !found {
-			continue
-		}
-		out = append(out, simulation.CompanionTarget{Gid: pet.Row.Gid, Pose: pet.World.LiveSpawnAt(nowMs),
-			BodyRadius: simulation.BodyRadius(ref.Parameters.BodyRadius), NativeBodyStatus: pet.NativeBodyStatus, Band: pet.Row.Band})
-	}
 	return out
 }

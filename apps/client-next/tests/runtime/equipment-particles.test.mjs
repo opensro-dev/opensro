@@ -126,6 +126,19 @@ test("equipment particle lifetime survives cold resources and retires on replace
 	owner.reset();
 	assert.notEqual( owner.step( holders, 6, () => true, 20 )[0].gid, restored[0].gid );
 });
+test("an event Seal copy borrows its ordinary item's shine; an unsealed link does not (BR-261212-1732-5F83)", () => {
+	const sun = "ITEM_EU_TSTAFF_09_C_RARE",
+		records = new Map( [
+			[ 1, { id: 1, code: sun, linkedCode: "xxx", specialState: 2 } ],
+			[ 2, { id: 2, code: "ITEM_EVENT_EU_TSTAFF_09_C_RARE", linkedCode: sun, specialState: 2 } ],
+			[ 3, { id: 3, code: "ITEM_EVENT_EU_TSTAFF_09_PLAIN", linkedCode: sun, specialState: 0 } ]
+		] ),
+		catalog = equipmentParticleCatalog( records );
+	assert.ok( catalog[1]?.length, "the ordinary Sun staff carries its itemrare rows" );
+	assert.deepEqual( catalog[2], catalog[1] );
+	assert.notEqual( catalog[2], catalog[1] );
+	assert.equal( catalog[3], undefined );
+});
 test("every authored active special-state item has reachable effects and real private sockets on every admitted body", () => {
 	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json", publicRoot ),
 		programs = readEffectCatalogSync( publicRoot ),

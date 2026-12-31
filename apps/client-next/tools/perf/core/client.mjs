@@ -39,7 +39,7 @@ export const DETAILED_LINE_INFO = "--js-flags=--detailed-line-info";
 // (video-options.ts) and the Experimental rows (experimental-options.ts
 // EXPERIMENTAL_STORAGE_KEY).
 export const VIDEO_OPTIONS_KEY = "sro:v1150:video-options:1";
-const EXPERIMENTAL_KEY = "sro:v1150:experimental-options:4";
+export const EXPERIMENTAL_KEY = "sro:v1150:experimental-options:5";
 // A video options record's shadow detail slot.
 const SHADOW_DETAIL_SLOT = 1;
 // The page query that turns the renderer's GPU pass timestamps on.
@@ -71,7 +71,7 @@ storeAtBoot
 key holds value in the page's localStorage before its scripts run.
 ================
 */
-function storeAtBoot( page, key, value ) {
+export function storeAtBoot( page, key, value ) {
 	return page.addInitScript( ( { key, value } ) => localStorage.setItem( key, JSON.stringify( value ) ), {
 		key,
 		value

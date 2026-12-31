@@ -156,6 +156,12 @@ test("retained palettes use the appended GPU catalog; a declined batch is named 
 	// Stale words in the stream: a declined batch uploads its data as it
 	// stands, so every slot must be rewritten.
 	data.fill( 7 );
+	pose.evaluate( clip.name, .5, true, undefined, true );
+	const declined = bank.update( [ pose ], batch => {
+		batch.refusal = "stream budget";
+		return false;
+	}, extended );
+	assert.deepEqual( declined, [ "stream budget" ] );
 	pose.evaluate( clip.name, .6, true, undefined, true );
 	assert.deepEqual( bank.update( [ pose ], prepareGpuBones, extended ), [ "batch declined" ] );
 	const cpu = new Float32Array( 32 );
@@ -239,6 +245,20 @@ test("models that share clips share one clip plan; a skeleton is per model", () 
 	assert.ok( a && b );
 	assert.deepEqual( a.data, b.data );
 	assert.ok( a.data.length < clips.data.length + a.data.length, "skeleton holds no keyframes" );
+});
+
+test("a companion with no contributing layers holds its authored idle on GPU and CPU", () => {
+	const m = model();
+	m.clips[0].name = "stand";
+	for ( const layers of [ undefined, [], [ { clip: "stand", weight: 0, time: .2, loop: true, lane: "timed" } ] ] ) {
+		const pose = createCharacterPose( m );
+		pose.evaluate( "", .5, true, layers, true );
+		assert.equal( pose.gpuRefusal(), null );
+		assert.equal( pose.gpuSample().layers[0].clip.name, "stand" );
+		const palette = new Float32Array( 32 );
+		pose.palette( m.primitives[0], palette );
+		assert.equal( palette[12], 5 );
+	}
 });
 
 test("a model with no clips draws its bind pose and refuses nothing (#5658)", () => {
@@ -407,4 +427,15 @@ test("a blended pose sampled by its socket chain first, then the rest, gives the
 		}
 		assert.deepEqual( out, expected, order );
 	}
+});
+
+test("the crystal effect starts at zero on cancellation noise but rejects a real negative age", () => {
+	const m = model();
+	m.clips[0].name = "effect";
+	const pose = createCharacterPose( m );
+	const noise = -1.4210854715202004e-14;
+	pose.evaluate( "effect", noise, true, undefined, true );
+	assert.equal( pose.gpuSample().layers[0].time, 0 );
+	assert.throws( () => pose.evaluate( "effect", -.001 ), /Invalid animation layer/ );
+	assert.throws( () => pose.evaluate( "effect", NaN ), /Invalid animation layer/ );
 });

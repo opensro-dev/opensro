@@ -59,6 +59,8 @@ type WaterValidator struct {
 	// rescueExempt: regions whose spawns the stranded-spawn rescue leaves alone
 	// (ExemptStrandedRescue): an arena's floor is a sealed deck by design.
 	rescueExempt map[uint16]bool
+	// rooms: the closed objects that are an arena's walled floor (OpenRooms).
+	rooms map[roomAsset]bool
 	// closedObjectRescue: RelocateStrandedSpawn also frees a spawn inside a
 	// closed object (placementguard.go, SRO_CLOSED_OBJECT_RESCUE).
 	closedObjectRescue bool
@@ -133,12 +135,10 @@ type WaterValidator struct {
 	// objectNavSets caches, per surface + sector offset, the placements
 	// that resolve to at least one decoded nav mesh - the unit the
 	// per-move object queries iterate (objectnav.go); nil/empty =
-	// negative.
-	objectNavSets map[objectNavSetKey][]resolvedObjectNav
-	// objectNavReaches holds each cached set's union reach
-	// (objectnav_reach.go), filled with the set: a chord that misses it
-	// can skip the whole set.
-	objectNavReaches map[objectNavSetKey]objectReach
+	// negative. Each entry carries the set's union reach
+	// (objectnav_reach.go) beside it: every caller reads both, and one
+	// map lookup answers both (#4587).
+	objectNavSets map[objectNavSetKey]objectNavSetEntry
 	// sectorNeighborhoods caches, per outdoor sector regionID, the
 	// deduplicated non-empty 3x3 anchor probe list for terrainOutlineEntry
 	// and objectChordFirstContact. Allocated on first neighborhood query.
@@ -221,7 +221,8 @@ Port-only, not native: regions whose spawns RelocateStrandedSpawn never strands.
 The Blue Berserk trial arenas (quest/hwan_arena.go) are walled rooms whose floor
 is a sealed object-nav deck with no open exit by design; the rescue would drop
 every arrival off it, or refuse the entry when the isolated region has no mainland
-to drop onto. The Battle Arena worlds' fortresses are the same shape (#3910).
+to drop onto. The Battle Arena worlds' fortresses are the same shape (#3910), and
+so is the Shipwreck, a deck over a sea bed nobody can walk on.
 Each call adds its regions to those already exempt: every arena owner registers
 its own. Called at boot, before the first entry.
 ================
@@ -251,8 +252,7 @@ func newWaterValidator(root, catalogPath, dungeonResourcesPath string) *WaterVal
 		surfaceByRegion:      make(map[uint16]*groundSurface),
 		objectIndexes:        make(map[string]*objectResourceIndex),
 		objectNavMeshes:      make(map[string][]*objectNavMesh),
-		objectNavSets:        make(map[objectNavSetKey][]resolvedObjectNav),
-		objectNavReaches:     make(map[objectNavSetKey]objectReach),
+		objectNavSets:        make(map[objectNavSetKey]objectNavSetEntry),
 		walkInSets:           make(map[objectNavSetKey][]int),
 	}
 	if _, err := os.Stat(v.assetPath(catalogPath)); err != nil {
@@ -406,6 +406,25 @@ func (v *WaterValidator) TerrainHeightAt(regionID uint16, x, z float64) (float64
 	baseX := x + float64(simulation.SectorX(regionID)-simulation.SectorX(surface.seedRegionID))*surface.regionSize
 	baseZ := z + float64(simulation.SectorY(regionID)-simulation.SectorY(surface.seedRegionID))*surface.regionSize
 	return surface.terrainHeightAt(baseX, baseZ)
+}
+
+/*
+================
+WaterSurfaceAt
+
+The water surface height over a region-local point (native units): the
+same sample the deep-water gate reads (ValidateMovement). ok=false means
+no water there, or no surface authority for the region.
+================
+*/
+func (v *WaterValidator) WaterSurfaceAt(regionID uint16, x, z float64) (float64, bool) {
+	surface := v.surfaceForRegion(regionID)
+	if surface == nil {
+		return 0, false
+	}
+	baseX := x + float64(simulation.SectorX(regionID)-simulation.SectorX(surface.seedRegionID))*surface.regionSize
+	baseZ := z + float64(simulation.SectorY(regionID)-simulation.SectorY(surface.seedRegionID))*surface.regionSize
+	return surface.waterSurfaceHeightAt(baseX, baseZ)
 }
 
 /*

@@ -99,13 +99,7 @@ func monsterContributionReward(character *enterworld.Character, target monster.I
 		return 0, 0
 	}
 
-	maxMastery := int64(0)
-	for _, mastery := range character.Masteries {
-		if mastery.Level > maxMastery {
-			maxMastery = mastery.Level
-		}
-	}
-	expRate, skillExpRate := masteryGapProgressionRates(playerLevel, maxMastery)
+	expRate, skillExpRate := masteryGapProgressionRates(playerLevel, HighestMastery(character))
 	levelScale := monsterLevelGapRewardScale(playerLevel, int64(target.Ref.Level))
 	relativeLevelBonus := monsterRelativeLevelBonus(playerLevel, int64(target.Ref.Level))
 	if expShare {
@@ -251,6 +245,21 @@ func monsterRewardGradeMultiplier(rarity uint8) float32 {
 
 /*
 ================
+HighestMastery
+
+The highest trained line sets the hunting gap, regardless of race.
+================
+*/
+func HighestMastery(c *enterworld.Character) int64 {
+	var level int64
+	for _, mastery := range c.Masteries {
+		level = max(level, mastery.Level)
+	}
+	return level
+}
+
+/*
+================
 masteryGapProgressionRates
 
 masteryGapProgressionRates ports the native mastery-gap progression rates.
@@ -360,7 +369,7 @@ func (rt *Runtime) applyMonsterKillInsideDoor(
 	divisionID string,
 	character *enterworld.Character,
 	exp, skillExp int64,
-	defeatGid uint32,
+	defeated *monster.Instance,
 	plannedDrops []grounditem.Item,
 	pity sealPityDelta,
 	nowMs int64,
@@ -370,11 +379,11 @@ func (rt *Runtime) applyMonsterKillInsideDoor(
 	}
 	if rt.UpdateExperience != nil && (exp != 0 || skillExp != 0) {
 		var progressionChanged bool
-		frames, progressionChanged = rt.UpdateExperience(character, exp, skillExp, defeatGid)
+		frames, progressionChanged = rt.UpdateExperience(character, exp, skillExp, defeated.Gid)
 		changed = progressionChanged
 	}
 	for _, plannedDrop := range plannedDrops {
-		spawned := rt.addMonsterGround(divisionID, defeatGid, plannedDrop)
+		spawned := rt.addRewardGround(divisionID, character, defeated, plannedDrop)
 		if spawned.Gid == 0 {
 			continue
 		}
@@ -403,6 +412,18 @@ type questKillShareJob struct {
 	target monster.Instance
 	pose   monster.Pose
 	now    int64
+}
+
+/*
+================
+questKillCounts
+
+Whether the fatal blow credits its player's quests: always when it was their
+own, and a pet's only on the monsters PetKillCounts names.
+================
+*/
+func (rt *Runtime) questKillCounts(roster rewardRoster, codename string) bool {
+	return !roster.companionKill || (rt.PetKillCounts != nil && rt.PetKillCounts(codename))
 }
 
 /*
@@ -494,8 +515,7 @@ creditQuestKillSolo
 
 The killer alone takes the kill: his kill missions count it and his
 gather missions roll their quest drops, owned by him. Runs inside the
-fatal hit's door, and again outside it as the deferred share's
-fallback, so both lanes credit byte-identically.
+fatal hit's door or the killer's update after a deferred party dissolves.
 ================
 */
 func (rt *Runtime) creditQuestKillSolo(
@@ -686,7 +706,14 @@ func (rt *Runtime) shareQuestKill(divisionID string, killer *enterworld.Characte
 	}
 	var frames []wire.Frame
 	if rt.NoteQuestKillChains != nil {
-		frames = append(frames, rt.NoteQuestKillChains(killer, target.Ref.Codename)...)
+		// Personal chains can exchange inventory even without a shared mission.
+		rt.deps.Update(killer, "quest-kill-share", func() bool {
+			if killer.DeletePending {
+				return false
+			}
+			frames = rt.NoteQuestKillChains(killer, target.Ref.Codename)
+			return len(frames) != 0
+		})
 	}
 	var members []*enterworld.Character
 	for c := range name {
@@ -722,7 +749,14 @@ func (rt *Runtime) runQuestKillShare(divisionID string, job questKillShareJob) (
 	if shared {
 		return frames, added
 	}
-	return rt.creditQuestKillSolo(divisionID, job.killer, job.target, job.pose, job.now)
+	rt.deps.Update(job.killer, "quest-kill-share", func() bool {
+		if job.killer.DeletePending {
+			return false
+		}
+		frames, added = rt.creditQuestKillSolo(divisionID, job.killer, job.target, job.pose, job.now)
+		return len(frames) != 0 || len(added) != 0
+	})
+	return frames, added
 }
 
 /*
@@ -857,7 +891,11 @@ func (rt *Runtime) queueMonsterDefeat(divisionID string, gid uint32, dueAtMs int
 	rt.summonTemplePillarOnDeath(divisionID, gid)
 	// Natively a structure keeps standing in its destroyed state.
 	if rt.Monsters != nil {
-		if row, ok := rt.Monsters.Get(divisionID, gid); ok && row.Ref.Structure {
+		row, ok := rt.Monsters.Get(divisionID, gid)
+		if ok {
+			rt.noteSiegeObjectDeath(divisionID, row)
+		}
+		if ok && row.Ref.Structure {
 			rt.queueStructureDeath(divisionID, gid)
 			return
 		}

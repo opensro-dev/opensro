@@ -23,13 +23,28 @@ so the caster holds action state 2, rooted in the casting pose, until the
 wall's retirement cancels the cast (holdsCaster).
 
 A sequence root (chain) is the same: its linked stages run on the root's
-decoration, which reaches its last motion stage only with the last stage,
-so the lock holds until the server's close retires the cast.
+decoration, whose one clip carries every stage's swings, so the lock holds
+until that clip ends.
+
+The server sends no close at the normal end of an action (v1.188 B071 mode
+2 is a cancellation or a failure only). When the character presentation
+draws a cast, its clip decides (cast-motion-end.ts): the lock holds until
+the last motion stage's natural end, as 8E60C0 leaves state 2 there.
 
 ===========================================================================
 */
 import type { CastState } from "@/engine/contracts/gameplay";
+import type { CastMotionWindow } from "./cast-motion-end";
 import type { SkillMetadata } from "./skill-catalog";
+
+/*
+================
+CastMotionRunning
+
+The motion-end owner's view of one open cast (cast-motion-end.ts running).
+================
+*/
+export type CastMotionRunning = ( cast: CastState, now: number, window: CastMotionWindow | undefined ) => boolean;
 
 /*
 ================
@@ -69,17 +84,28 @@ export function createCastMotionLock() {
 		cast is open and committed (the server-count fallback).
 		================
 		*/
-		locked( casts: readonly CastState[], caster: number, now: number, committed: boolean ): boolean {
+		locked(
+			casts: readonly CastState[],
+			caster: number,
+			now: number,
+			committed: boolean,
+			running?: CastMotionRunning
+		): boolean {
 			for ( const cast of casts ) {
 				if ( cast.caster !== caster || cast.resultOnly || cast.cancelledAtMs !== undefined ) continue;
 				if ( held.has( cast.skill ) ) return true;
-				// A sequence root holds until the server's close requests it.
-				if ( chained.has( cast.skill ) && cast.cancellationRequestedAtMs === undefined ) return true;
 				const window = windows.get( cast.skill );
 				if ( window === undefined ) {
 					if ( committed ) return true;
 					continue;
 				}
+				// The clip decides: its natural end, a chain's root clip included.
+				if ( running ) {
+					if ( running( cast, now, { actionMs: window, chain: chained.has( cast.skill ) } ) ) return true;
+					continue;
+				}
+				// A sequence root holds until its motion ends.
+				if ( chained.has( cast.skill ) && cast.cancellationRequestedAtMs === undefined ) return true;
 				if ( now < (cast.receivedAtMs ?? now) + window ) return true;
 			}
 			return false;

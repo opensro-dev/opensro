@@ -56,7 +56,12 @@ export default defineConfig( ( { mode } ) => {
 	);
 	return {
 		publicDir: false,
-		define: clientBuildDefinitions(),
+		define: {
+			...clientBuildDefinitions(),
+			"import.meta.env.VITE_LOCAL_REPLAY": JSON.stringify(
+				/^(on|1|true)$/i.test( env.SRO_REPLAY_SNAPSHOT ?? "" ) ? "on" : "off"
+			)
+		},
 		server: {
 			proxy,
 			...hosts,

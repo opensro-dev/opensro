@@ -25,8 +25,11 @@ export const EXPERIMENTAL_LIST_HEIGHT = 362;
 // A row that depends on another row (the pickup filter's kinds) is
 // drawn this much to the right.
 export const EXPERIMENTAL_INDENT = 20;
-// A top-level row's description line; the longest description is 304.
-export const EXPERIMENTAL_DESCRIPTION_WIDTH = 304;
+// Available line widths after the inset and gap before the next cell.
+export const EXPERIMENTAL_TEXT_GAP = 6;
+export const EXPERIMENTAL_DESCRIPTION_WIDTH = 298; // 312 minus the 8px inset and 6px gap.
+export const EXPERIMENTAL_STATUS_LEFT = 259;
+export const EXPERIMENTAL_NUMERIC_LABEL_RIGHT = 142;
 
 /*
 ================

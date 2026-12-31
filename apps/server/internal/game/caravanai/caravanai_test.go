@@ -218,8 +218,8 @@ func TestRuntimeParleyHonorBetrayalAndContracts(t *testing.T) {
 				return PlayerPosition{ObservedPlayer: ObservedPlayer{Name: name, HPPercent: 100}, At: TownWaypoint(TownJangan)}, true
 			},
 			OnHireFee: func(_, _ string, _ int64) bool { return true },
-			OnParleyCargoDrop: func(_ string, _ string, _ uint16, _, _, _ float32, stacks int, _ int64) {
-				droppedStacks = stacks
+			OnParleyCargoDrop: func(drop ParleyDrop) {
+				droppedStacks = drop.Stacks
 			},
 			OnContractReward: func(_ string, hunterPlayerName string, rewardGold int64, _ string) bool {
 				rewardedHunter = hunterPlayerName
@@ -383,8 +383,8 @@ func TestLLMBrainFollowsNoRedirect(t *testing.T) {
 TestSchedulerMinActiveTradesHireableHuntersAndDistressAid
 
 Verifies:
- 1. The roster starts with 2 active trade runs, 2 town-staged Traders, and
-    2 town-staged Hunters available for hire.
+ 1. The roster starts with 6 active trade runs, 4 town-staged Traders, and
+    idle Hunters available for hire.
  2. When an active Trader is defeated and returns to town, the scheduler
     automatically dispatches a town-staged Trader so at least 2 trade runs
     remain active.
@@ -402,20 +402,20 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	for _, u := range roster {
 		counts[u.Role]++
 	}
-	if counts[RoleHunter] != 20 || counts[RoleTrader] != 10 || counts[RoleThief] != 10 {
-		t.Fatalf("roster is %v, want 20 Hunters, 10 Traders, 10 Thieves", counts)
+	if counts[RoleHunter] != RosterHunters || counts[RoleTrader] != RosterTraders || counts[RoleThief] != RosterThieves {
+		t.Fatalf("roster is %v, want %d Hunters, %d Traders, %d Thieves", counts, RosterHunters, RosterTraders, RosterThieves)
 	}
 
-	// The first step sends out two solo runs and two runs with three Hunters each.
+	// The first step sends out StandingLightRuns light runs and StandingEscortedRuns runs with EscortsPerRun Hunters each.
 	rt.StepAgent(context.Background(), div, "[AI]Thief_Wisp", nil, 1_000)
-	runs := func() (solo, escorted, guards, hireableHunters int) {
+	runs := func() (light, escorted, guards, hireableHunters int) {
 		for _, u := range rt.EnsureDivisionRoster(div) {
 			switch {
-			case u.Role == RoleTrader && u.RunKind == RunSolo:
-				solo++
+			case u.Role == RoleTrader && u.RunKind == RunLight:
+				light++
 			case u.Role == RoleTrader && u.RunKind == RunEscorted:
 				escorted++
-			case u.Role == RoleHunter && u.RunKind == RunEscorted:
+			case u.Role == RoleHunter && (u.RunKind == RunEscorted || u.RunKind == RunLight):
 				guards++
 			case u.Role == RoleHunter && u.AvailableForHire:
 				hireableHunters++
@@ -423,8 +423,10 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 		}
 		return
 	}
-	if solo, escorted, guards, free := runs(); solo != 2 || escorted != 2 || guards != 6 || free != 14 {
-		t.Fatalf("want 2 solo, 2 escorted, 6 guards, 14 free Hunters; got %d %d %d %d", solo, escorted, guards, free)
+	wantGuards := StandingLightRuns + StandingEscortedRuns*EscortsPerRun
+	wantFree := RosterHunters - wantGuards
+	if light, escorted, guards, free := runs(); light != StandingLightRuns || escorted != StandingEscortedRuns || guards != wantGuards || free != wantFree {
+		t.Fatalf("want %d light, %d escorted, %d guards, %d free Hunters; got %d %d %d %d", StandingLightRuns, StandingEscortedRuns, wantGuards, wantFree, light, escorted, guards, free)
 	}
 
 	// A robbed escorted Trader rests 30 minutes; its guards go home and a
@@ -441,9 +443,11 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	if _, defeated, _ := rt.RecordPlayerAttack(div, robbed, "BanditKing", 50_000, 2_000); !defeated {
 		t.Fatal("expected the escorted Trader to be robbed")
 	}
+	respawnAt := int64(2_000) + GroupedRespawnMs
+	rt.StepAgent(context.Background(), div, robbed, nil, respawnAt)
 	rt.mu.Lock()
 	victim := rt.findAgentLocked(div, robbed)
-	if victim.CooldownUntilMs != 2_000+RobbedCooldownMs || victim.RunKind != RunNone {
+	if victim.CooldownUntilMs != respawnAt+RobbedCooldownMs || victim.RunKind != RunNone {
 		t.Fatalf("robbed Trader not on its 30 minute cooldown: %+v", victim)
 	}
 	for _, u := range rt.agents[div] {
@@ -453,9 +457,9 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	}
 	rt.mu.Unlock()
 	rt.ActorSynchronized(div, robbed)
-	rt.StepAgent(context.Background(), div, "[AI]Thief_Wisp", nil, 3_000)
-	if solo, escorted, guards, _ := runs(); solo != 2 || escorted != 2 || guards != 6 {
-		t.Fatalf("runs not refilled after the robbery: %d solo, %d escorted, %d guards", solo, escorted, guards)
+	rt.StepAgent(context.Background(), div, "[AI]Thief_Wisp", nil, respawnAt+1_000)
+	if light, escorted, guards, _ := runs(); light != StandingLightRuns || escorted != StandingEscortedRuns || guards != wantGuards {
+		t.Fatalf("runs not refilled after the robbery: %d light, %d escorted, %d guards", light, escorted, guards)
 	}
 	rt.mu.Lock()
 	if victim.RunKind != RunNone || !hireable(victim) {
@@ -466,7 +470,7 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	var mei, roadHunter, townHunter *AgentUnit
 	for _, u := range rt.agents[div] {
 		switch {
-		case mei == nil && u.Role == RoleTrader && u.RunKind == RunSolo:
+		case mei == nil && u.Role == RoleTrader && u.RunKind == RunLight:
 			mei = u
 		case u.Role == RoleHunter && hireable(u) && roadHunter == nil:
 			roadHunter = u
@@ -485,5 +489,189 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	}
 	if dec, _, _ := rt.StepAgent(context.Background(), div, townHunter.Name, nil, 4_200); dec.Action == ActionReinforceAlly {
 		t.Fatal("a town Hunter left its town to answer a distress call")
+	}
+}
+
+// TestStandingRunShortage exercises recovery after successive robberies.
+func TestStandingRunShortage(t *testing.T) {
+	rt := NewRuntime(Config{Enabled: true, BrainMode: BrainHardcoded}, nil, nil, WorldHooks{})
+	t.Cleanup(func() { _ = rt.Close() })
+	const div = "shortage"
+	rt.EnsureDivisionRoster(div)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	var traders []*AgentUnit
+	for _, u := range rt.agents[div] {
+		if u.Role == RoleTrader {
+			traders = append(traders, u)
+			u.TownDepartAtMs = 1000
+			u.CooldownUntilMs = 20000 - int64(len(traders))
+			u.escortPreference = 1
+		}
+	}
+	rt.scheduleRunsLocked(div, 999)
+	for _, u := range traders {
+		if u.RunKind != RunNone {
+			t.Fatal("town rest was skipped")
+		}
+	}
+	traders[0].CooldownUntilMs = 0
+	traders[0].escortPreference = 0
+	last := traders[len(traders)-1]
+	last.HiredBy = "player"
+	rt.scheduleRunsLocked(div, 1000)
+	rt.scheduleRunsLocked(div, 1001)
+	for i, u := range traders {
+		want := RunNone
+		switch i {
+		case 0:
+			want = RunLight
+		case len(traders) - 2:
+			want = RunLight
+			if rt.assignedEscortCountLocked(u) != 1 {
+				t.Fatal("replacement left without its requested escort")
+			}
+		}
+		if u.RunKind != want {
+			t.Fatalf("%s got %s, want %s", u.Name, u.RunKind, want)
+		}
+	}
+}
+
+// TestStandingHunterCoverage exercises a one-star route and contention for the last guards.
+func TestStandingHunterCoverage(t *testing.T) {
+	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{})
+	t.Cleanup(func() { _ = rt.Close() })
+	const div = "coverage"
+	rt.EnsureDivisionRoster(div)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	var traders, guards []*AgentUnit
+	for _, u := range rt.agents[div] {
+		switch u.Role {
+		case RoleTrader:
+			u.standingCargoStars = 1
+			u.escortPreference = EscortsPerRun
+			traders = append(traders, u)
+		case RoleHunter:
+			u.HiredBy = "player"
+			guards = append(guards, u)
+		}
+	}
+	rt.scheduleRunsLocked(div, 1000)
+	for _, u := range traders {
+		if u.RunKind != RunNone {
+			t.Fatal("unguarded departure")
+		}
+	}
+	const target = StandingLightRuns + StandingEscortedRuns
+	for _, g := range guards[:target] {
+		g.HiredBy = ""
+	}
+	rt.scheduleRunsLocked(div, 1100)
+	n := 0
+	var lead *AgentUnit
+	for _, u := range traders {
+		if u.RunKind == RunNone {
+			continue
+		}
+		n++
+		if u.CargoStars != 1 || rt.assignedEscortCountLocked(u) != 1 {
+			t.Fatalf("missing one-star cover for %s", u.Name)
+		}
+		lead = u
+	}
+	if n != target {
+		t.Fatalf("only %d departures despite %d free guards", n, target)
+	}
+	for _, g := range guards {
+		if g.EscortingTrader == lead.Name {
+			rt.beginDeathLocked(g, "Raider", 1150)
+		}
+	}
+	guards[target].HiredBy = ""
+	for _, now := range []int64{1200, 1150 + GroupedRespawnMs - 1} {
+		rt.scheduleRunsLocked(div, now)
+		if rt.hasLiveEscortLocked(lead) || guards[target].pendingTeleport != nil || lead.State != StateTraveling {
+			t.Fatal("town guard assigned to an ambushed trader before the next departure")
+		}
+	}
+}
+
+/*
+================
+TestOversizedEscortDoesNotCarryIntoNextRun
+
+A successful delivery used to count every fallen guard and every
+replacement. Recreate a bloated roster independently of recruitment.
+================
+*/
+func TestOversizedEscortDoesNotCarryIntoNextRun(t *testing.T) {
+	rt := hireRuntime(t, nil, nil)
+	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
+	const limit = EscortsPerRun + 1
+	guards := rt.pickEscortsLocked(trader, limit+3)
+	if len(guards) != limit+3 {
+		t.Fatal("fixture needs a surplus of hunters")
+	}
+	returning := guards[limit]
+	returning.DedicatedEscortFor = trader.Name
+	rt.dispatchTraderLocked(trader, RunEscorted, guards[:limit], 1000)
+	if n := rt.assignedEscortCountLocked(trader); n != limit || !hireable(returning) {
+		t.Fatalf("departure with a returning hunter assigned %d guards", n)
+	}
+	// Seed a legacy roster without going through the capped dispatch.
+	for _, guard := range guards[limit:] {
+		rt.assignEscortLocked(guard, trader, RunEscorted)
+	}
+	rt.finishRunLocked(trader, 2000)
+	if trader.escortPreference != limit {
+		t.Fatalf("successful delivery requested %d guards, maximum %d", trader.escortPreference, limit)
+	}
+}
+
+/*
+================
+TestLightRunSharesOneSlotWithReturningHunters
+
+Count returning guards against the same single slot as fresh recruits.
+================
+*/
+func TestLightRunSharesOneSlotWithReturningHunters(t *testing.T) {
+	rt := hireRuntime(t, nil, nil)
+	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
+	guards := rt.pickEscortsLocked(trader, maxStandingEscorts)
+	for _, guard := range guards[1:] {
+		guard.DedicatedEscortFor = trader.Name
+	}
+	if count := rt.dispatchTraderLocked(trader, RunLight, guards[:1], 1000); count != 1 {
+		t.Fatalf("reported %d departing hunters, want one", count)
+	}
+	if n := rt.assignedEscortCountLocked(trader); n != 1 {
+		t.Fatalf("light run departed with %d guards, want one", n)
+	}
+	for _, guard := range guards[1:] {
+		if !hireable(guard) {
+			t.Errorf("surplus hunter %s stayed reserved", guard.Name)
+		}
+	}
+}
+
+/*
+================
+TestReturningHunterCountsInDepartureTotal
+
+A regular caravan can keep a waiting Hunter alongside a new recruit.
+================
+*/
+func TestReturningHunterCountsInDepartureTotal(t *testing.T) {
+	rt := hireRuntime(t, nil, nil)
+	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
+	guards := rt.pickEscortsLocked(trader, 2)
+	returning := guards[1]
+	returning.DedicatedEscortFor = trader.Name
+	count := rt.dispatchTraderLocked(trader, RunEscorted, guards[:1], 1000)
+	if count != len(guards) || returning.EscortingTrader != trader.Name || returning.RunKind != RunEscorted {
+		t.Fatalf("reported %d guards, returning hunter follows %q on %q", count, returning.EscortingTrader, returning.RunKind)
 	}
 }

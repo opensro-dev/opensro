@@ -9,6 +9,9 @@ sourcePath names it.
 
 ===========================================================================
 */
+import { deployedSwitchOn } from "../../lib/buildSettings.mjs";
+import { flagWarZoneNames } from "./flagWarLayout.mjs";
+import { FLAG_WAR_ANYWHERE_TEXT, FLAG_WAR_TEXT } from "./flagWarText.mjs";
 import path from "node:path";
 
 import { EVENT_DATA_FOLDER, publicRoot, readGameText, TEXTDATA_FOLDER, writeJson } from "./resourceIo.mjs";
@@ -22,8 +25,9 @@ import { EXPANDED_BUILD } from "../../lib/expandedBuild.mjs";
 export async function buildTextResources() {
 	assertTextEnglishCoverage();
 	const textCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textuisystem.txt` );
-	completeUiText( textCatalog.entries );
+	completeUiText( textCatalog.entries, { joinAnywhere: deployedSwitchOn( "SRO_EVENT_CALLS" ) } );
 	const zoneNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textzonename.txt` );
+	Object.assign( zoneNameCatalog.entries, flagWarZoneNames() );
 	// SN_* symbol -> text catalog (textdataname.txt): the world-map overlay
 	// labels resolve their SN_ZONE_* keys through the localized-text manager
 	// twin (CTextStringManager_GetTextByWString), seeded from this catalog.
@@ -186,6 +190,10 @@ export function completeGuideTitles( entries ) {
 //   The later client corrected the row itself: v1.696 textuisystem_800.txt
 //   row 796 reads "View", its own English, taken here.
 export const UI_TEXT_COMPLETIONS = Object.freeze( {
+	// The shipped English cart-distance line mistakenly mentions a ferry dock.
+	UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART:
+		"Your transport is over 100 m away. Walk back to it. Clean destroys it and drops its cargo there.",
+	...FLAG_WAR_TEXT,
 	UIIT_CTL_MENU_CAMERASET: "View",
 	SN_STORE_SMITH_GROUP1: "Purchase/sell/repair Chinese weapon",
 	SN_STORE_SMITH_EU_GROUP1: "Purchase/sell/repair European weapon",
@@ -303,6 +311,36 @@ export function completeRestrictionText( entries ) {
 //   the later client's "expended" included; USE_ERORR (the later key's
 //   own spelling) is the limit refusal's line, 01:FE.
 export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
+	// v1.696's Fellow rows (textuisystem, English column), for the port's
+	// Fellow loadout window and evolution chooser (#4797).
+	UIIT_CTL_WK_COS_PET2_ITEM: "Fellow Equipment",
+	UIIT_STT_PET2_ITEM_TOOLTIP_1: "Claw",
+	UIIT_STT_PET2_ITEM_TOOLTIP_2: "Talisman",
+	UIIT_STT_PET2_ITEM_TOOLTIP_3: "Saddle",
+	UIIT_STT_PET2_ITEM_TOOLTIP_4: "Scale",
+	UIIT_STT_PET2_ITEM_TOOLTIP_5: "Amulet",
+	UIIT_STT_PET2_ITEM_TOOLTIP_6: "Necklace",
+	UIIT_STT_PET2_ITEM_TOOLTIP_7: "Tattoo",
+	UIIT_STT_PET2_PETTYPE_ASS: "Aggressive",
+	UIIT_STT_PET2_PETTYPE_PRO: "Defensive",
+	UIIT_STT_PET2_PETTYPE_ENC: "Buff",
+	UIIT_STT_PET2_UNTITLE: "Unnamed",
+	UIIT_STT_PET2_INFO_STRING_2: "Stored SP",
+	UIIT_STT_PET2_INFO_STRING_6: "Readied Skills",
+	UIIT_STT_PET2_LEVEL: "Fellow Level",
+	UIIT_STT_PET2_INTERACTION_2: "Fellow Skill Removal",
+	UIIT_STT_PET2_UI_TITLE_1: "Pet Evolution",
+	UIIT_STT_PET2_NEED_MONEY: "Gold needed: %d",
+	UIIT_STT_PET2_ERR6: "No evolution item available",
+	UIIT_STT_PET2_GROW_ERR_1: "Only growth-type pets are allowed.",
+	UIIT_STT_PET2_GROW_ERR_2: "A growth-type pet cannot evolve into a Fellow while it is dead.",
+	UIIT_STT_PET2_GROW_ERR_3: "Summoned growth-pets cannot evolve.  Dismiss your pet and try again.",
+	UIIT_STT_PET2_GROW_ERR_4: "This pet cannot be evolved.",
+	// Port-written: v1.696 ships these two with the Korean column only
+	// (textuisystem_5300.txt); translated from it in the voice of their
+	// _1/_3 siblings, which carry v1.696's own English.
+	UIIT_STT_PET2_GROW_MSG_2: "Insert the evolution item.",
+	UIIT_STT_PET2_TRANSFER_LEVEL_MSG_2: "Insert the Fellow level transfer item.",
 	UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE: "You cannot use this while you are wearing it.",
 	UIIT_CLT_REVERSE_RETRUN_SCROLL_TO_APPOINT_CHANGE: "Move to certain location at the map.",
 	UIIT_CLT_REVERSE_RETRUN_SCROLL_PARTY_MOVE: "Move to party members.",
@@ -407,8 +445,20 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	UIIT_STT_STORAGE_EXPANSION_USE_ERORR: "Limit is reached, unable to use it."
 } );
 
-export function completeUiText( entries ) {
+/*
+================
+completeUiText
+
+joinAnywhere: the deployed shard signs players up outside town too.
+================
+*/
+export function completeUiText( entries, { joinAnywhere = false } = {} ) {
 	completeRestrictionText( entries );
+	// Port-only, custom. Private town revival guidance on opted-in shards.
+	if ( !entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY?.trim() ) {
+		entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY =
+			"Walk back within 100 m of your transport. Clean destroys it and drops its cargo there.";
+	}
 	// Client 7508C0 requests this key, but v1.150 omits the entire row.
 	// Product completion uses the shipped Shaitan appearance/kill wording.
 	if ( !entries.UIIT_MSG_DEAD_TAHOMET?.trim() ) {
@@ -430,7 +480,8 @@ export function completeUiText( entries ) {
 			entries[key] = english;
 		}
 	}
-	for ( const [key, english] of Object.entries( UI_TEXT_COMPLETIONS ) ) {
+	const corrections = joinAnywhere ? { ...UI_TEXT_COMPLETIONS, ...FLAG_WAR_ANYWHERE_TEXT } : UI_TEXT_COMPLETIONS;
+	for ( const [key, english] of Object.entries( corrections ) ) {
 		if ( key in entries ) {
 			entries[key] = english;
 		}

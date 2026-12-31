@@ -52,7 +52,9 @@ func TestIndividualSkillBlues(t *testing.T) {
 				}
 				p.Training.Levels[s.Index()] = 1
 				want := uint8(1)
-				if pet.Name == a.Pets && s.Row == int((a.SkillID-1)%15)/3 {
+				// A blue lifts the tree the pet runs (PetKind: Fox runs
+				// Wolf's), not the design it is listed under.
+				if PetKind(p.Codename) == a.Pets && s.Row == int((a.SkillID-1)%15)/3 {
 					want = min(s.MaxLevel, 16)
 				}
 				if got := EffectiveLevel(&p, s, m); got != want {

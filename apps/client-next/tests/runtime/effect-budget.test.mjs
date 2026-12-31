@@ -308,6 +308,68 @@ test("past the actor room the nearest effects draw, and the probe hears how many
 	assert.ok( !next.has( -1 ) && !next.has( -3 ), "the two farthest give way" );
 });
 
+test("crowd casts keep independent slots and recycle the departed cast's draw only", async () => {
+	const { createAuxiliaryPresentation } = await import(
+		"../../src/engine/runtime/characters/presentation-auxiliary.ts"
+	);
+	const auxiliary = createAuxiliaryPresentation( () => 0 );
+	const cast = ( gid, model = "fx" ) => ({
+		gid,
+		model,
+		clip: "effect",
+		time: .5,
+		loop: true,
+		scale: 1,
+		pose: { regionId: 257, x: 0, y: 0, z: 0 }
+	});
+	let poolEffects = true;
+	const present = ( ...effectActors ) => {
+		const next = new Map(), clocks = new Map();
+		auxiliary.presentStages(
+			{
+				orbActors: [],
+				effectActors,
+				next,
+				seconds: 0,
+				animationHolders: [],
+				player: undefined,
+				clocks,
+				poolEffects
+			},
+			{
+				renderer: { setCharacterAssembly() {} },
+				resources: { duration: () => 1 },
+				effects: {
+					animationModel: () => undefined,
+					takeBudget: () => ({ actors: effectActors.length, gaveWay: 0 })
+				},
+				probe: undefined
+			}
+		);
+		return next;
+	};
+	const a = cast( -1 ), b = cast( -2 );
+	const first = present( a, b );
+	assert.notEqual( first.get( -1 ).model, first.get( -2 ).model );
+	// A delayed RAF triggers an immediate publication between two
+	// staged ones. Surviving batches must retain the same assembly.
+	poolEffects = false;
+	const c = cast( -4 );
+	const recovery = present( b, a, c );
+	assert.equal( recovery.get( -1 ), first.get( -1 ) );
+	assert.equal( recovery.get( -2 ), first.get( -2 ) );
+	poolEffects = true;
+	const resumed = present( a, b, c );
+	assert.equal( resumed.get( -4 ), recovery.get( -4 ) );
+	assert.equal( resumed.get( -1 ), first.get( -1 ) );
+	assert.equal( resumed.get( -2 ), first.get( -2 ) );
+	const next = present( cast( -3 ), b );
+	assert.equal( next.get( -3 ).model, first.get( -1 ).model );
+	assert.equal( next.get( -3 ).gid, -3 );
+	assert.equal( next.get( -2 ), first.get( -2 ) );
+	assert.notEqual( present( cast( -3, "other" ) ).get( -3 ).model, next.get( -3 ).model );
+});
+
 test("a stage actor is kept while its source holds, and rebuilt when the source's model changes", async () => {
 	const { createAuxiliaryPresentation } = await import(
 		"../../src/engine/runtime/characters/presentation-auxiliary.ts"

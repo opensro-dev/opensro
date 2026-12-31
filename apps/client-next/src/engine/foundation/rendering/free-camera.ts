@@ -18,6 +18,12 @@ minus pi (camera-options.ts initialCameraYaw), so the eye sits at
 target + distance * (sin yaw cos pitch, sin pitch, cos yaw cos pitch),
 the follow camera's own formula.
 
+Port-only, custom (server SRO_PVP_QUEUE; owner, 2026-12-12): a ranked
+duel's spectator flies the same arm with three keys the native arm
+lacks: rise and sink move the target straight up and down at the move
+speed, and boost multiplies both translations' speed. The native
+/camera never sets them, so its flight is unchanged.
+
 ===========================================================================
 */
 
@@ -30,6 +36,8 @@ const FADE_MAX = 1;
 const FADE_MIN = -1;
 // 690146 turns each angle by twice its fade per second.
 const TURN_RADIANS_PER_SECOND = 2;
+// The spectator's boost: this many times the move speed.
+export const FREE_CAMERA_BOOST = 3;
 
 export type Vec3 = readonly [number, number, number];
 
@@ -39,6 +47,7 @@ FreeCameraKeys
 
 The keys 690146 reads through CCursorManager_IsKeyDown, by native virtual
 key: W 0x57, S 0x53, A 0x41, D 0x44, the arrows 0x25-0x28, Q 0x51, E 0x45.
+rise, sink and boost are the spectator's (see the header).
 ================
 */
 export interface FreeCameraKeys {
@@ -52,6 +61,9 @@ export interface FreeCameraKeys {
 	readonly pitchDown: boolean;
 	readonly rollPositive: boolean;
 	readonly rollNegative: boolean;
+	readonly rise?: boolean;
+	readonly sink?: boolean;
+	readonly boost?: boolean;
 }
 
 /*
@@ -186,6 +198,7 @@ export function stepFreeCamera(
 	dtSeconds: number
 ): void {
 	const before = freeCameraEye( rig ).eye;
+	const pace = keys.boost ? speed * FREE_CAMERA_BOOST : speed;
 	fades.forward = stepFreeCameraFade( keys.forward, keys.back, fades.forward, dtSeconds );
 	let vx = rig.target[0] - before[0], vy = rig.target[1] - before[1], vz = rig.target[2] - before[2];
 	const length = Math.hypot( vx, vy, vz );
@@ -194,7 +207,7 @@ export function stepFreeCamera(
 		vy /= length;
 		vz /= length;
 	}
-	const move = fades.forward * speed * dtSeconds;
+	const move = fades.forward * pace * dtSeconds;
 	translate( rig, vx * move, vy * move, vz * move );
 	// Left (0x25) is the positive key, and the arm subtracts: yaw turns down.
 	fades.yaw = stepFreeCameraFade( keys.turnLeft, keys.turnRight, fades.yaw, dtSeconds );
@@ -202,8 +215,10 @@ export function stepFreeCamera(
 	// CGInterface_FreeCam_YawRightVector (68F7E0): (1, 0, 0) * RotY(native
 	// yaw), in the client frame (-cos yaw, 0, sin yaw).
 	fades.strafe = stepFreeCameraFade( keys.strafeRight, keys.strafeLeft, fades.strafe, dtSeconds );
-	const slide = fades.strafe * speed * dtSeconds;
+	const slide = fades.strafe * pace * dtSeconds;
 	translate( rig, -Math.cos( rig.yaw ) * slide, 0, Math.sin( rig.yaw ) * slide );
+	const climb = (keys.rise ? 1 : 0) - (keys.sink ? 1 : 0);
+	translate( rig, 0, climb * pace * dtSeconds, 0 );
 	fades.pitch = stepFreeCameraFade( keys.pitchUp, keys.pitchDown, fades.pitch, dtSeconds );
 	turn( rig, "pitch", TURN_RADIANS_PER_SECOND * fades.pitch * dtSeconds );
 	fades.roll = stepFreeCameraFade( keys.rollPositive, keys.rollNegative, fades.roll, dtSeconds );

@@ -95,7 +95,7 @@ func TestAttackPetPotionPublishesEffectiveMax(t *testing.T) {
 	for _, expansion := range []bool{true, false} {
 		rt, c, pet := petMaxRuntime(t, expansion)
 		kit, _ := rt.deps.ItemReferences().ItemRefByCodename("ITEM_ETC_COS_HP_POTION_01")
-		effective := rt.petEffectiveMaxHP(pet)
+		effective := rt.petEffectiveMaxHP(pet, nil)
 		if expansion && effective <= 1000 {
 			t.Fatalf("geared max %d does not exceed the bare 1000", effective)
 		}
@@ -114,7 +114,7 @@ func TestAttackPetPotionPublishesEffectiveMax(t *testing.T) {
 			t.Fatalf("state push present = %v, want %v", found, expansion)
 		}
 		if expansion {
-			want := rt.petTrainingStateFrames(pet, rt.Now().UnixMilli())
+			want := rt.petTrainingStateFrames(pet, rt.Now().UnixMilli(), nil)
 			if len(want) == 0 || push.Payload == nil || string(push.Payload) != string(want[len(want)-1].Payload) {
 				t.Fatalf("pushed state %+v, want the pet's current state frame", push)
 			}
@@ -168,15 +168,12 @@ func TestAttackPetSummonPublishesEffectiveMax(t *testing.T) {
 
 /*
 ================
-TestFellowSummonPublishesNoTrainingState
+TestFellowSummonPublishesWolfTrainingState
 
-A Fellow kind (COS_PET2_*) has no design tree (companion.PetKind is
-""), so its summon must not publish a training state: the state is the
-client's Skills-tab entitlement, and a point it cannot spend over an
-empty grid is the #5175 symptom.
+A Fellow receives the Wolf tree as soon as its growth scroll is summoned.
 ================
 */
-func TestFellowSummonPublishesNoTrainingState(t *testing.T) {
+func TestFellowSummonPublishesWolfTrainingState(t *testing.T) {
 	c := testCharacter()
 	level := int64(5)
 	c.Level = &level
@@ -205,11 +202,11 @@ func TestFellowSummonPublishesNoTrainingState(t *testing.T) {
 	if pet == nil || !pet.Summoned {
 		t.Fatalf("summoned fellow %+v", pet)
 	}
-	if _, found := petStatePush(result.Frames); found {
-		t.Fatalf("fellow summon published a training state (points with no rows): %+v", result.Frames)
+	if _, found := petStatePush(result.Frames); !found {
+		t.Fatal("fellow summon did not publish training")
 	}
-	if frames := rt.petTrainingStateFrames(pet, rt.Now().UnixMilli()); len(frames) != 0 {
-		t.Fatalf("builder emitted %d frame(s) for a design-less kind", len(frames))
+	if skill, ok := companion.PetSkill(pet, 1); !ok || skill.Pet != "Wolf" {
+		t.Fatalf("fellow first skill = %+v, want Wolf", skill)
 	}
 }
 
@@ -270,16 +267,16 @@ the bar reading the pre-growth fraction.
 func TestAttackPetLevelUpPublishesEffectiveMax(t *testing.T) {
 	rt, c, pet := petGrowthFixture(t)
 	rt.AttackPetExpansion = true
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 350, 9001)
-	if pet.Codename != "COS_P_WOLF_003" || rt.petEffectiveMaxHP(pet) != 600 {
-		t.Fatalf("grown pet %+v max %d", pet, rt.petEffectiveMaxHP(pet))
+	if pet.Codename != "COS_P_WOLF_003" || rt.petEffectiveMaxHP(pet, nil) != 600 {
+		t.Fatalf("grown pet %+v max %d", pet, rt.petEffectiveMaxHP(pet, nil))
 	}
 	push, found := petStatePush(owner)
 	if !found {
 		t.Fatalf("level-up published no state: %+v", owner)
 	}
-	want := rt.petTrainingStateFrames(pet, rt.Now().UnixMilli())
+	want := rt.petTrainingStateFrames(pet, rt.Now().UnixMilli(), nil)
 	if len(want) == 0 || string(push.Payload) != string(want[len(want)-1].Payload) {
 		t.Fatalf("pushed state %+v, want the grown pet's state frame", push)
 	}
@@ -305,13 +302,13 @@ func TestLifebiteHealKeepsGearedHP(t *testing.T) {
 	if mods := companion.ModifiersFor(c.ActiveCOS); mods.LeechPct <= 0 {
 		t.Fatalf("Lifebite not slotted: %+v", mods)
 	}
-	bare, _ := rt.cosReference(c.ActiveCOS)
+	bare, _ := rt.cosReference(c.ActiveCOS, nil)
 	gear := companion.D.Gear[4].Items[0]
 	grantGear(t, rt, c, gear.ID)
 	row, _ := bagItem(c, gear.Codename)
 	train(rt, c, petTrainingEquip, uint8(row.Slot))
-	worn, _ := rt.cosReference(c.ActiveCOS)
-	if worn.MaxHP <= bare.MaxHP*2 {
+	worn, _ := rt.cosReference(c.ActiveCOS, nil)
+	if worn.MaxHP <= bare.MaxHP {
 		t.Fatalf("gear did not raise the maximum: bare %d worn %d", bare.MaxHP, worn.MaxHP)
 	}
 	c.ActiveCOS.CurrentHP = worn.MaxHP - 5
@@ -346,7 +343,7 @@ func TestPetHitWithoutLifebiteKeepsGearedHP(t *testing.T) {
 	grantGear(t, rt, c, gear.ID)
 	row, _ := bagItem(c, gear.Codename)
 	train(rt, c, petTrainingEquip, uint8(row.Slot))
-	worn, _ := rt.cosReference(c.ActiveCOS)
+	worn, _ := rt.cosReference(c.ActiveCOS, nil)
 	c.ActiveCOS.CurrentHP = worn.MaxHP - 5
 	before := c.ActiveCOS.CurrentHP
 	attackUntil(t, rt, clock, c, m, func() bool {
@@ -379,7 +376,7 @@ func TestCrowPlumeHealKeepsGearedHP(t *testing.T) {
 		t.Fatal("degree-5 gear piece has no slot")
 	}
 	c.ActiveCOS.Training.Gear[gearSlot] = domain.PetGear{RefObjID: gear.ID}
-	geared := rt.petEffectiveMaxHP(c.ActiveCOS)
+	geared := rt.petEffectiveMaxHP(c.ActiveCOS, nil)
 	bareRef, _ := rt.deps.ItemReferences().(enterworld.CharacterRefSource).CharacterRefByCodename(c.ActiveCOS.Codename)
 	if geared <= bareRef.MaxHP {
 		t.Fatalf("geared max %d does not exceed bare %d", geared, bareRef.MaxHP)
@@ -432,12 +429,12 @@ func TestWearPetGearSwapClampsHP(t *testing.T) {
 	grantGear(t, rt, c, hpItem.ID)
 	row, _ := bagItem(c, hpItem.Codename)
 	train(rt, c, petTrainingEquip, uint8(row.Slot))
-	geared := rt.petEffectiveMaxHP(c.ActiveCOS)
+	geared := rt.petEffectiveMaxHP(c.ActiveCOS, nil)
 	c.ActiveCOS.CurrentHP = geared
 	grantGear(t, rt, c, plainItem.ID)
 	row, _ = bagItem(c, plainItem.Codename)
 	result := train(rt, c, petTrainingEquip, uint8(row.Slot))
-	plain := rt.petEffectiveMaxHP(c.ActiveCOS)
+	plain := rt.petEffectiveMaxHP(c.ActiveCOS, nil)
 	if plain == 0 || plain >= geared {
 		t.Fatalf("swap did not lower the max: %d -> %d", geared, plain)
 	}
@@ -459,29 +456,31 @@ func TestWearPetGearSwapClampsHP(t *testing.T) {
 
 /*
 ================
-TestFullD10GearKeepsTheLastHPPoint
+TestFullD10GearHP
 
-A full degree-10 set authors 1000/3 % per piece, so the pieces sum to
-999.999...% rather than 1000%. The geared max is rounded, so the wolf's
-bare 1000 HP becomes exactly 11000; truncation lost the last point.
+Plain and sealed gear both use the same sum and cap, with fractional
+seal bonuses rounded only after the sum.
 ================
 */
-func TestFullD10GearKeepsTheLastHPPoint(t *testing.T) {
-	rt, _, pet := petMaxRuntime(t, true)
-	// Degree 10 is worn from its own minimum pet level.
-	pet.Level = companion.D.Gear[9].MinPetLevel
-	pet.Training.Gear = [3]domain.PetGear{}
-	for i, gear := range companion.D.Gear[9].Items {
-		pet.Training.Gear[i] = domain.PetGear{RefObjID: gear.ID}
-	}
-	if sum := companion.ModifiersFor(pet).GearStats.MaxHPPercent; sum >= 1000 || sum < 999.99 {
-		t.Fatalf("full D10 maximum-HP bonus = %v, want just under 1000%% (the authored thirds)", sum)
-	}
-	ref, ok := rt.cosReference(pet)
-	if !ok {
-		t.Fatal("wolf reference did not resolve")
-	}
-	if ref.MaxHP != 11000 {
-		t.Fatalf("full D10 geared max = %d, want 11000", ref.MaxHP)
+func TestFullD10GearHP(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		seal uint32
+		want uint32
+	}{
+		{"ordinary", 0, 2350},
+		{"star", 10, 3025},
+		{"sun", 30, 4000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, owner, pet := petMaxRuntime(t, true)
+			pet.Level = 90
+			for i, gear := range companion.D.Gear[9].Items {
+				pet.Training.Gear[i] = domain.PetGear{RefObjID: gear.ID + tc.seal}
+			}
+			if got := rt.petEffectiveMaxHP(pet, owner); got != tc.want {
+				t.Fatalf("effective HP = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }

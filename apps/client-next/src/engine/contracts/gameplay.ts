@@ -13,6 +13,7 @@ undefined shop closes it; other fields belong to the newest snapshot.
 */
 import type { MoverPublication } from "./mover-publication";
 import type { ItemFieldValues } from "./item-wire-fields";
+import type { ServerMissionState } from "./server-mission";
 import type { ArenaChest } from "@/engine/foundation/gameplay/arena-chest";
 import type { CaravanHire, CaravanHireNpc, CaravanLead } from "@/engine/foundation/gameplay/caravan-hire";
 export type { MovementAim } from "./mover-publication";
@@ -103,6 +104,16 @@ Pose
 Coordinates remain local to the native region, with height on the Y axis.
 ================
 */
+/*
+================
+SpectatorFocus
+
+Port-only, custom (server SRO_PVP_QUEUE): a ranked duel spectator's eye,
+in a pose's region terms (world-camera.ts spectatorFocus).
+================
+*/
+export type SpectatorFocus = Pick<Pose, "regionId" | "x" | "y" | "z">;
+
 export interface Pose {
 	readonly regionId: number;
 	readonly x: number;
@@ -178,6 +189,22 @@ ChatLine
 Outgoing intent and received chat share display data, not delivery status.
 ================
 */
+/*
+================
+EventCall
+
+What an event call's link joins: the event (1 Capture the Flag, 2 the
+Battle Arena, 3 Styria Clash) and its option (the arena window's mode).
+================
+*/
+export interface EventCall {
+	readonly progress?: { readonly expires: number; readonly alert: boolean; readonly invitation: number; };
+	readonly observation?: { readonly invitation: number; readonly stage: number; };
+	readonly registration?: number;
+	readonly event: number;
+	readonly option: number;
+}
+
 export interface ChatLine {
 	readonly sequence?: number;
 	// Epoch milliseconds when the line was said. Live 0x3667 lines carry no send
@@ -204,6 +231,10 @@ export interface ChatLine {
 	// tab (the consignment market's notices, #3529; chat-layout.ts
 	// chatTabShows). A native notice line never carries it.
 	readonly everyTab?: boolean;
+	readonly queueInvite?: boolean;
+	// Port-only (SRO_EVENT_CALLS): an event's call, whose "Click here"
+	// joins the event it names (chat-layout.ts, server wire/eventcall.go).
+	readonly eventCall?: EventCall;
 	// Port-only (SRO_CHAT_ITEM_LINKS): the items a player line links, link i
 	// for the i-th marker (foundation/gameplay/chat-item-links.ts); undefined
 	// where a body could not be decoded.
@@ -218,6 +249,32 @@ rearranges. "storage" is the open warehouse, personal or guild.
 ================
 */
 export type InventorySortContainer = "bag" | "storage" | "cos";
+/*
+================
+StorageTakeAllDirection
+
+Port-only, custom (SRO_STORAGE_TAKE_ALL): which way an open
+warehouse's Withdraw All / Deposit All button empties it.
+================
+*/
+export type StorageTakeAllDirection = "withdraw" | "deposit";
+// Only the confirmed slots in this warehouse are candidates for a move.
+export interface StoragePlan {
+	readonly npc: number;
+	readonly guild: boolean;
+	readonly rows: readonly { readonly slot: number; readonly identity: string; readonly quantity: number; }[];
+}
+
+/*
+================
+PetBagAction
+
+Port-only, not native: bulk pick-pet bag action driven one request at a
+time (pet-bag-run.ts): transfer all items into the player bag, or sell
+all non-sealed items to an open NPC shop.
+================
+*/
+export type PetBagAction = "transfer" | "sell";
 /*
 ================
 GameplayCommand
@@ -242,7 +299,7 @@ export type GameplayCommand =
 	}
 	| { readonly kind: "recall-appoint"; readonly gid: number; }
 	// The flag-war talk row (5D3630 action 0x38): one 0x7753 toggle send.
-	| { readonly kind: "flagwar-register"; }
+	| { readonly kind: "flagwar-register"; readonly mode: number; }
 	// Port-only (#3910): the Battle Arena's 0x74D3 apply (the rule
 	// window's confirm) and cancel (the manager's cancel row).
 	| {
@@ -253,8 +310,16 @@ export type GameplayCommand =
 	| { readonly kind: "return-cancel"; }
 	| { readonly kind: "gathering-cancel"; }
 	| { readonly kind: "effect-cancel"; readonly skillId: number; readonly token: number; }
+	// The character presentation's motion facts about server casts
+	// (cast-motion-end.ts): drawn, or the time a cast's last clip ended.
+	| {
+		readonly kind: "cast-motion";
+		readonly reports: readonly import("@/engine/foundation/gameplay/cast-motion-end").CastMotionReport[];
+	}
 	| { readonly kind: "minimap-floors"; readonly poses: readonly Pose[]; }
 	| { readonly kind: "avatar-move"; readonly equip: boolean; readonly source: number; readonly destination: number; }
+	// Port-only (SRO_JOB_EQUIPMENT, #4575): job gear put on from the bag or taken off into it.
+	| { readonly kind: "job-gear-move"; readonly on: boolean; readonly source: number; readonly destination: number; }
 	// Port-only (#3906): Magic Cube deposit / withdraw (0x706D 0x27 / 0x28).
 	| {
 		readonly kind: "magic-cube-push";
@@ -291,9 +356,9 @@ export type GameplayCommand =
 		readonly names: readonly string[];
 		readonly body: string;
 	}
-	| { readonly kind: "letter-read"; readonly index: number; }
+	| { readonly kind: "letter-read"; readonly id: number; }
 	| { readonly kind: "letter-close"; }
-	| { readonly kind: "letter-delete"; readonly index: number; }
+	| { readonly kind: "letter-delete"; readonly id: number; }
 	| { readonly kind: "letter-view"; }
 	| { readonly kind: "stat-increase"; readonly stat: "str" | "int"; }
 	| { readonly kind: "beginner-mark"; readonly enabled: boolean; }
@@ -364,6 +429,13 @@ export type GameplayCommand =
 	// 0x71E1 actions 0x1D (query), 0x1E (create) and 0x1F (enter) from the
 	// manager's cave window (#5880).
 	| { readonly kind: "fortress-dungeon-query"; readonly gid: number; readonly fortress: number; }
+	// One of the fortress's blessings, by its row (#4980).
+	| {
+		readonly kind: "fortress-blessing";
+		readonly gid: number;
+		readonly fortress: number;
+		readonly blessing: number;
+	}
 	| { readonly kind: "fortress-dungeon-create"; readonly gid: number; readonly fortress: number; }
 	| { readonly kind: "fortress-dungeon-enter"; readonly gid: number; readonly fortress: number; }
 	// 0x71E1 actions 0x0D..0x14 from the smith's or trainer's production window.
@@ -433,6 +505,13 @@ export type GameplayCommand =
 		readonly arg: number;
 		readonly target?: number;
 	}
+	| {
+		readonly kind: "fellow-loadout";
+		readonly gid: number;
+		readonly operation: number;
+		readonly position: number;
+		readonly slot: number;
+	}
 	| { readonly kind: "cos-follow"; readonly gid: number; }
 	| { readonly kind: "cos-cancel"; readonly gid: number; }
 	| { readonly kind: "cos-clean"; readonly gid: number; }
@@ -444,6 +523,7 @@ export type GameplayCommand =
 	// 0x746F at the open shop's smith: mode 1 repairs one slot, 2 everything.
 	| { readonly kind: "shop-repair"; readonly mode: 1 | 2; readonly slot: number; }
 	| import("./item-process").ItemProcessCommand
+	| import("./crafting").CraftCommand
 	| { readonly kind: "mall-open"; }
 	| {
 		readonly kind: "mall-buy";
@@ -458,7 +538,7 @@ export type GameplayCommand =
 	| { readonly kind: "market"; readonly request: import("./market").MarketRequest; }
 	| { readonly kind: "shop-open"; readonly gid: number; }
 	| { readonly kind: "shop-buy"; readonly tab: number; readonly slot: number; readonly quantity: number; }
-	| { readonly kind: "shop-sell"; readonly slot: number; readonly quantity: number; }
+	| { readonly kind: "shop-sell"; readonly disposal?: string; readonly slot: number; readonly quantity: number; }
 	| { readonly kind: "item-drop"; readonly slot: number; }
 	| { readonly kind: "gold-drop"; readonly amount: number; }
 	| { readonly kind: "quickslot-set"; readonly binding: import("@/engine/foundation/gameplay/quickslots").QuickSlot; }
@@ -557,11 +637,23 @@ export type GameplayCommand =
 	// ordinary moves, one at a time (inventory-sort-run.ts). gid names the
 	// companion.
 	| { readonly kind: "inventory-sort"; readonly container: InventorySortContainer; readonly gid?: number; }
+	// Port-only, custom (SRO_STORAGE_TAKE_ALL): empty an open warehouse
+	// into the bag or the bag into it with ordinary moves, one at a time
+	// (storage-take-all-run.ts).
+	| {
+		readonly kind: "storage-take-all";
+		readonly direction: StorageTakeAllDirection;
+		readonly plan: StoragePlan | null;
+	}
+	// Port-only, not native: bulk pick-pet transfer to player bag or auto-sell
+	// of non-sealed items to an open NPC shop (pet-bag-run.ts).
+	| { readonly kind: "pet-bag-action"; readonly action: PetBagAction; readonly gid: number; }
 	| {
 		readonly kind: "item-use";
 		readonly slot: number;
 		readonly companionGid?: number;
 		readonly revivalSlot?: number;
+		readonly fellowEvolutionChoice?: number;
 		readonly summonerSlot?: number;
 		// The skin change window's choice (CIFChangePlayerModel_OnConfirm).
 		readonly skin?: import("@/engine/foundation/gameplay/skin-change").SkinChoice;
@@ -615,7 +707,7 @@ export type GameplayCommand =
 		readonly regionId: number;
 		readonly bundle: unknown;
 	}
-	| { readonly kind: "auto-potion-input"; readonly blocked: boolean; readonly itemMallOpen?: boolean; }
+	| { readonly kind: "auto-potion-input"; readonly blocked: boolean; }
 	| { readonly kind: "cos-select"; readonly gid: number; }
 	| { readonly kind: "npc-talk"; }
 	| { readonly kind: "arena-dismiss"; }
@@ -633,10 +725,32 @@ export type GameplayCommand =
 	// Port-only Unique History ask (#4961, unique-history.ts): the window
 	// opened; the worker sends 0x7FDA and the answer is the latest kills.
 	| { readonly kind: "unique-history"; }
+	// Port-only Temple area Point ask (#5994, temple-reputation.ts): the
+	// window opened; the worker sends 0x74DF {1} and 0xB4DF answers.
+	| { readonly kind: "temple-reputation-request"; }
 	// Port-only Dynamic Ranking ask (#4960, dynamic-ranking.ts): the
 	// window opened, picked a board, or is re-asking while open; the
 	// worker sends 0x7FDC and the answer is that board's top fifty.
 	| { readonly kind: "dynamic-ranking"; readonly board: import("./dynamic-ranking").DynamicRankingBoard; }
+	// Port-only, custom (SRO_PVP_QUEUE, pvp-duel.ts): the ranked duel's
+	// asks on 0x7FE1 - join a mode's queue, leave it, ask the status
+	// (and so whether the shard runs the queue), or one board page.
+	| { readonly kind: "pvp-duel-join"; readonly mode: import("./pvp-duel").PvpDuelMode; }
+	// Port-only, custom (SRO_EVENT_CALLS, foundation/gameplay/event-calls.ts):
+	// an event call's "Click here" joins its event (0x7FE2).
+	| ({ readonly kind: "event-join"; } & EventCall)
+	| { readonly kind: "pvp-duel-leave"; }
+	| { readonly kind: "pvp-duel-status"; }
+	| {
+		readonly kind: "pvp-duel-board";
+		readonly mode: import("./pvp-duel").PvpDuelMode;
+		readonly page: number;
+	}
+	// The spectators' asks: one page of the running matches, watch one,
+	// stop watching.
+	| { readonly kind: "pvp-duel-matches"; readonly page: number; }
+	| { readonly kind: "pvp-duel-watch"; readonly id: number; }
+	| { readonly kind: "pvp-duel-unwatch"; }
 	// The Title window's ask (#3502, title-window.ts): the window
 	// opened; the worker sends 0x7FDB and the answer is the owned set.
 	| { readonly kind: "title-window"; }
@@ -678,7 +792,29 @@ An authoritative slot publication includes its reference and instance data.
 Moving a UI icon does not change this record before a server receipt.
 ================
 */
+/*
+================
+ItemSocket
+
+Port-only (#3911): one made socket. Stone is the socket stone's item id, 0
+while it is empty; the last three are the shard's listing of that stone.
+================
+*/
+export interface ItemSocket {
+	readonly index: number;
+	readonly stone: number;
+	readonly level: number;
+	readonly name?: string;
+	readonly icon?: string;
+	readonly skill?: number;
+}
+
 export interface InventoryItem {
+	// Local identity of a presented bag row while socket alchemy is enabled.
+	readonly socketRevision?: number;
+	readonly binding?: "character" | "account" | "foreign" | "resale";
+	// A foreign Magic POP prize that the current character may claim once.
+	readonly prizeClaim?: number;
 	readonly tooltip?: import("@/engine/foundation/gameplay/item-tooltip-reference").ItemTooltipReference;
 	readonly magicReferences?:
 		readonly import("@/engine/foundation/gameplay/item-tooltip-reference").ItemMagicReference[];
@@ -705,6 +841,8 @@ export interface InventoryItem {
 	// _RentItemInfo PeriodEndTime, #4240); absent on every other row.
 	// The tooltip's Time Remains counts down from it.
 	readonly rentExpiresUnixMs?: number;
+	// Port-only (#3911): the made sockets; absent on an item without one.
+	readonly sockets?: readonly ItemSocket[];
 	// A Magic Pop result card's recorded prize (3.3.14.2, params key 0 =
 	// RefObjID, key 1 = quantity), resolved for its tooltip line. Only
 	// while the server publishes the v1.696 pool (gachaPool); absent on
@@ -806,6 +944,9 @@ export interface CastState {
 	readonly results?: readonly CastTargetResult[];
 	readonly shotAtMs?: number;
 	readonly receivedAtMs?: number;
+	// When the last linked stage (or WAIT release) joined this deco: the
+	// undrawn motion bound counts from it (cast-motion-end.ts).
+	readonly continuedAtMs?: number;
 	readonly impacts?: readonly CastImpact[];
 	readonly token: number;
 	readonly caster: number;
@@ -1008,6 +1149,24 @@ export type ServiceState = {
 		Keys: WaitressKey[];
 	};
 };
+/*
+================
+CastPredictionOutcomes
+
+Session totals include direct presses. The queued counts are a subset.
+For adopted queued casts only, sum the start-to-answer interval and
+the estimated one-way delay at prediction time, in milliseconds.
+================
+*/
+export interface CastPredictionOutcomes {
+	readonly adopted: number;
+	readonly missed: number;
+	readonly queuedAdopted: number;
+	readonly queuedMissed: number;
+	readonly queuedLeadMs: number;
+	readonly queuedOneWayMs: number;
+}
+
 export interface GameplayState extends MoverPublication {
 	readonly petRecipientBuffs?: readonly PetRecipientBuffs[];
 	readonly itemMall?: import("./item-mall").MallState;
@@ -1030,6 +1189,9 @@ export interface GameplayState extends MoverPublication {
 	readonly uniqueDamageRank?: import("./unique-rank").UniqueDamageRank | null;
 	// Port-only job honor board and own standing (job-honor.ts), under SRO_JOB_HONOR.
 	readonly jobHonor?: import("./job-honor").JobHonorFeed | null;
+	// Port-only (#5994): the Egypt temple area-point feed (temple-reputation.ts),
+	// answered on the Temple area Point window's ask under SRO_PHARAOH_TEMPLE.
+	readonly templeReputation?: import("./temple-reputation").TempleReputationFeed | null;
 	// Port-only (#3255): the attendance month and its reward tiers
 	// (attendance.ts), under SRO_ATTENDANCE.
 	readonly attendance?: import("./attendance").AttendanceFeed | null;
@@ -1056,6 +1218,9 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#4960): the Dynamic Ranking answer (dynamic-ranking.ts),
 	// under SRO_DYNAMIC_RANKING.
 	readonly dynamicRanking?: import("./dynamic-ranking").DynamicRankingFeed | null;
+	// Port-only, custom: the ranked duel's feed (pvp-duel.ts), null
+	// until the shard answers (SRO_PVP_QUEUE off answers nothing).
+	readonly pvpDuel?: import("./pvp-duel").PvpDuelFeed | null;
 	// The owned titles and the one worn (title-window.ts, #3502),
 	// answered on the Title window's ask.
 	readonly titleWindow?: import("./title-window").TitleWindowFeed | null;
@@ -1068,8 +1233,11 @@ export interface GameplayState extends MoverPublication {
 	readonly hwanLevel?: number;
 	// Port-only Blue Berserk level of every player told (hwan-level.ts), by object id.
 	readonly hwanLevels?: Readonly<Record<number, number>>;
+	// Port-only running Berserk look of every player told (berserk-look.ts), by object id.
+	readonly berserkLooks?: Readonly<Record<number, number>>;
 	// Port-only wolf skill tree of the pet window's wolf (pet-training.ts).
 	readonly petTraining?: PetTraining;
+	readonly fellowLoadout?: import("@/engine/foundation/gameplay/fellow-loadout").FellowLoadout;
 	readonly arenaChest?: ArenaChest;
 	readonly caravanHire?: CaravanHire;
 	// Who leads the hirer's hired Traders (port-only, caravan-hire.ts).
@@ -1104,6 +1272,10 @@ export interface GameplayState extends MoverPublication {
 	// The Server Mission the v1.696 client's CNIFServerEvent shows (native:
 	// a later native client's window), set by 0x34F2 (server-event.ts).
 	readonly serverEventGauge?: { readonly id: number; readonly count: number; readonly goal: number; };
+	// Port-only, custom (server SRO_SERVER_MISSIONS): the Server Mission
+	// Engine's state, set by 0x3FE3 (server-mission.ts); absent while the
+	// shard does not run the engine.
+	readonly serverMission?: ServerMissionState;
 	readonly eventGroups?: Readonly<Record<number, number>>;
 	readonly eligibility?: { readonly gm: boolean; readonly pcRoomEvent: boolean; };
 	// Port-only: a GM's compact console catalogues, resent until the UI
@@ -1167,6 +1339,10 @@ export interface GameplayState extends MoverPublication {
 	// Features menu lists Achievements, Changelog and the Event Calendar
 	// (with the Experimental row); absent is off (#4962).
 	readonly mainMenu?: boolean;
+	// The server's port-only, custom SRO_PVP_QUEUE, published at world
+	// entry: the right column shows the duel queue's icon and the Features
+	// menu its PvP Kings board (with the Experimental row); absent is off.
+	readonly pvpQueue?: boolean;
 	// The server's port-only SRO_JOB_SUIT_HIDES_ARMOR rule, published at world
 	// entry: trader and hunter suits hide worn armour (equipment-visuals.ts).
 	readonly jobSuitHidesArmor?: boolean;
@@ -1176,6 +1352,12 @@ export interface GameplayState extends MoverPublication {
 	// The server's later-native (v1.696) SRO_FELLOW_RIDING rule, published
 	// at world entry: a Fellow pet may be ridden (#4796).
 	readonly fellowRiding?: boolean;
+	// The server's later-native (v1.696) SRO_FELLOW_LOADOUT rule, published
+	// at world entry: the Fellow loadout is asked for and offered (#4797).
+	readonly fellowLoadoutRule?: boolean;
+	// The server's port-only SRO_ATTACK_PET_EXPANSION switch, published at
+	// world entry: gates attack-pet expansion UI such as pet-gear pickup filtering.
+	readonly attackPetExpansion?: boolean;
 	// The server's later-native (v1.696) SRO_ALCHEMY_BOX rule, published
 	// at world entry: the tabbed Alchemy box, with the Advanced
 	// Destroyer Rondo's degree-12 dismantle (#3915).
@@ -1199,6 +1381,10 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_STORAGE_TAKE_ALL, published at world entry: an open
+	// warehouse carries Withdraw All / Deposit All buttons
+	// (storage-take-all-run.ts).
+	readonly storageTakeAll?: boolean;
 	// Port-only SRO_SHIPWRECK_FROM_90, published at world entry: the
 	// 91-100 Shipwreck Holes print their level band from 90
 	// (item-tooltip-hole.ts); absent is native.
@@ -1210,6 +1396,7 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_JOB_WAR, published at world entry: the H guide lists the
 	// Job War articles (job-war-guide.ts); absent is native.
 	readonly jobWarGuide?: boolean;
+	readonly shardHelp?: readonly string[];
 	// Port-only SRO_V1696_SOCIAL, published in the world references: the
 	// v1.696 interface's party, guild and community actions answer; absent is native.
 	readonly v1696Social?: boolean;
@@ -1221,6 +1408,8 @@ export interface GameplayState extends MoverPublication {
 	// NPC quest markers draw the v1.696 coloured models (effects.ts,
 	// quest-marker-art.ts) instead of the native scrolls.
 	readonly questMarkerColors?: boolean;
+	// Later-native party travel is independent of the scroll's map table.
+	readonly reverseReturnParty?: boolean;
 	// The server's port-only SRO_REVERSE_RETURN_MAP option is on (reverse-return-map.ts).
 	readonly reverseMapPoints?: readonly import("@/engine/foundation/gameplay/reverse-return-map").ReverseMapPoint[];
 	// The owner's enrolled reverse return location, told on the port-only
@@ -1262,6 +1451,16 @@ export interface GameplayState extends MoverPublication {
 	readonly bubbleGuide?: import("@/engine/foundation/gameplay/guide").BubbleGuideState;
 	readonly weather?: import("@/engine/foundation/gameplay/weather").WeatherOptions;
 	readonly alchemy?: import("./item-process").AlchemyState;
+	// Port-only (#3911): the Alchemy window's Socket page; absent on a shard
+	// without the server's SRO_SOCKET_ALCHEMY.
+	readonly socketAlchemy?: import("./item-process").SocketAlchemyState;
+	// Port-only (#4574): the Alchemy window's Upgrade page; absent on a shard
+	// without the server's SRO_AWAKEN_STONES.
+	readonly awakenStones?: import("./item-process").AwakenState;
+	// Port-only (#4575): the shard's recipes and the player's own; absent on a
+	// shard without the server's SRO_CRAFTING.
+	readonly craftRecipes?: readonly import("./crafting").CraftRecipe[];
+	readonly craft?: import("./crafting").CraftState;
 	readonly gacha?: import("./item-process").GachaState;
 	readonly exchange?: import("./item-process").ExchangeState;
 	readonly stall?: import("@/engine/foundation/gameplay/stall").StallState;
@@ -1290,6 +1489,7 @@ export interface GameplayState extends MoverPublication {
 	readonly shop?: import("@/engine/foundation/gameplay/commerce").ShopState;
 	readonly masteryTotalOverride?: number;
 	readonly trainingPending?: boolean;
+	readonly trainingReceipt?: number;
 	readonly trainingError?: string | null;
 	// Included with the dynamic snapshot; omission does not retain an older fortress.
 	readonly fortress?: import("@/engine/foundation/gameplay/fortress").FortressState;
@@ -1398,11 +1598,24 @@ export interface GameplayState extends MoverPublication {
 	readonly target: number;
 	readonly targetPending: number;
 	readonly avatarInventory?: readonly InventoryItem[];
+	// Port-only (SRO_JOB_EQUIPMENT, #4575): the worn job gear by its slots;
+	// absent on a server without it, and then the window has no page for it.
+	readonly jobGear?: readonly InventoryItem[];
+	// The server's switch is off: what is worn only comes off.
+	readonly jobGearOff?: boolean;
 	readonly inventory: readonly InventoryItem[];
 	readonly inventoryPending: boolean;
+	// What the Item Mall waits for: inventoryPending without an item use.
+	readonly mallBusy: boolean;
 	// Port-only, not native: the container a sort is rearranging
 	// (inventory-sort-run.ts), absent when none is.
 	readonly inventorySorting?: InventorySortContainer;
+	// Port-only, custom: the warehouse Withdraw All / Deposit All run
+	// currently moving items (storage-take-all-run.ts), absent when idle.
+	readonly storageTakingAll?: StorageTakeAllDirection;
+	// Port-only, not native: the bulk pick-pet bag action currently running
+	// (pet-bag-run.ts), absent when idle.
+	readonly petBagAction?: PetBagAction;
 	// Port-only diagnostics: the bag slots each inventory answer changed,
 	// flattened rows (foundation/gameplay/inventory-journal.ts).
 	readonly inventoryJournal?: readonly number[];
@@ -1413,6 +1626,10 @@ export interface GameplayState extends MoverPublication {
 	readonly effectJournal?: readonly number[];
 	readonly mountJournal?: readonly number[];
 	readonly buffJournal?: readonly number[];
+	// Port-only diagnostics: the owned-companion records kept, dropped and
+	// removed, and those held (foundation/gameplay/cos-journal.ts).
+	readonly cosJournal?: readonly number[];
+	readonly cosHeld?: readonly number[];
 	// Slot flashes raised by the 0x3645 item-state and 0x31E8 durability updates
 	// (item-slot-effects.ts).
 	readonly itemFlashes?: readonly {
@@ -1434,7 +1651,7 @@ export interface GameplayState extends MoverPublication {
 	// Port-only diagnostics (#4745): the session's prediction tally —
 	// adopted by the server's cast, and missed (refused, queued away,
 	// replaced or unanswered), so a report counts the wrong guesses.
-	readonly predictionOutcomes?: { readonly adopted: number; readonly missed: number; };
+	readonly predictionOutcomes?: CastPredictionOutcomes;
 	readonly casts: readonly CastState[];
 	readonly error: string | null;
 }

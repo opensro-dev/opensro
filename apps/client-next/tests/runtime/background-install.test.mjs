@@ -46,9 +46,11 @@ function fakeSource( list, { installed = [], broken = [] } = {} ) {
 	const calls = [];
 	return {
 		calls,
-		async read( url, _limit, _signal, report ) {
+		async read( url, limit, _signal, report ) {
 			calls.push( [ "read", new URL( url ).pathname, report ] );
-			return new TextEncoder().encode( JSON.stringify( list ) );
+			const bytes = new TextEncoder().encode( JSON.stringify( list ) );
+			if ( bytes.length > limit ) throw new Error( "over the read limit" );
+			return bytes;
 		},
 		async install( url ) {
 			const path = new URL( url ).pathname;
@@ -474,4 +476,18 @@ test("without an environment the rest walks unpaused and reports no storage", as
 	assert.equal( installer.stats().installed, 5 );
 	assert.equal( installer.stats().storage, null );
 	installer.dispose();
+});
+
+test("a whole-game list the size of the live one still installs its essentials", async () => {
+	// The live list of 2026-12-22: 57,730 paths in 5.1 MB, over the 4 MB the
+	// installer read it under, so no player got anything installed.
+	const rest = Array.from( { length: 57730 }, ( _, i ) => `/assets/${i}`.padEnd( 88, "x" ) );
+	const source = fakeSource( installList( [
+		{ name: "interface", paths: [ "/assets/a.png" ] },
+		{ name: "rest", paths: rest }
+	] ) );
+	const installer = createBackgroundInstaller( source, async () => {} );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settle( installer );
+	assert.deepEqual( source.calls.filter( call => call[0] === "install" ), [ [ "install", "/assets/a.png" ] ] );
 });

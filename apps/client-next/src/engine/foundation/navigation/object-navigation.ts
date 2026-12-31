@@ -12,17 +12,29 @@ blocking edge on a chord, and the native visit order of a terrain walker
 */
 import { outsideEdgeStart } from "./vertex-direction";
 import type { NavigationIndex } from "./spatial-index";
+import type { OverBuried } from "./buried-object";
 import { cellEntry, edgeResponse, slideNormal } from "./contact-response";
+import { CORNER_TIE_FRACTION, shortestSpan } from "./corner-crossing";
 import type { NavPassage } from "./topology";
+import { sunkenLaneExit } from "./sealed-lane";
 import type { NavMesh, NavPlacement, ObjectNavWire } from "@/engine/contracts/navigation";
 import { base64Bytes } from "@/engine/foundation/assets/base64";
 // Native BMS offset 7: CRTNavMeshObj_Load, CRTNavMeshObj_ReadEdges. Header word 11 is flags, not an offset.
 // CRTNavMeshObj_Load (4265B0) tests bits 2, 1 and 4 only (0x426709, 0x4269CB, 0x426DFB).
 const NAV_KNOWN_FLAGS = 7;
+const GUILD_PORTAL_DIRECTORY = "prim/mesh/artifact/guild/gate_4/";
+const EDGE_STRIDE = 6, EDGE_FLAGS = 4;
+const WALL_BOTH_WAYS = 3, WALL_ENTRY = 1;
 // A cell's event byte: 0x40 arms the entering event, 0x80 the leaving one
 // (428300 shifts the two high bits out of cell byte +0x38).
 const CELL_EVENT_ENTERING = 0x40;
 const CELL_EVENT_LEAVING = 0x80;
+interface OwnedSpan {
+	readonly cell: number;
+	readonly from: number;
+	readonly to: number;
+	readonly corner?: readonly number[];
+}
 /*
 ================
 objectNavigation
@@ -33,7 +45,7 @@ other bit is ignored, as natively. The later client's Arabia meshes carry
 failed every Arabia region's navigation.
 ================
 */
-export function objectNavigation( row: ObjectNavWire ): NavMesh[] {
+export function objectNavigation( row: ObjectNavWire, sourcePath = "" ): NavMesh[] {
 	const offsets = row.headerOffsets as number[];
 	if ( !Array.isArray( offsets ) || !offsets[7] ) return [];
 	const flags = (offsets[11] ?? 0) & NAV_KNOWN_FLAGS;
@@ -135,6 +147,12 @@ export function objectNavigation( row: ObjectNavWire ): NavMesh[] {
 	}
 	if ( o !== size ) throw new Error( "Object navigation trailing bytes" );
 	if ( !n || !nc ) return [];
+	// Match GameWorld guild_portal.go. These pads can admit a terrain
+	// walker inside their perimeter before the teleport request is denied.
+	if (
+		sourcePath.startsWith( GUILD_PORTAL_DIRECTORY ) && nc === 2 && outlines === 4 &&
+		names.length === 1 && names[0] === "EVENT"
+	) allowGuildPortalExit( edges, outlines );
 	return [ {
 		outlineGrid: { x: gridX, z: gridZ, nx, nz, offsets: offsetsGrid, edgeIds: Uint16Array.from( gridEdges ) },
 		vertices,
@@ -198,9 +216,67 @@ export function navHeight( mesh: NavMesh, x: number, z: number, hint: number, ce
 // explicit passages bypass a linked edge; missing topology retains collision.
 /*
 ================
+cornerAt
+
+The edges a walk crosses in the mesh corner it passes at this fraction. The
+other edges there only touch the crossing.
+================
+*/
+function cornerAt( corners: readonly OwnedSpan[] | undefined, t: number ): readonly number[] | undefined {
+	return corners?.find( span => t >= span.from - CORNER_TIE_FRACTION && t <= span.to + CORNER_TIE_FRACTION )?.corner;
+}
+/*
+================
+cornerSpanOf
+
+The corner span that names this edge among the ones crossed there. The edge
+is met at the corner itself: rounded points miss the corner by a hair, and at
+a shallow angle the edge's own cut then lies beside it.
+================
+*/
+function cornerSpanOf( corners: readonly OwnedSpan[] | undefined, edge: number ): OwnedSpan | undefined {
+	return corners?.find( span => span.corner?.includes( edge ) );
+}
+/*
+================
+withCornerEdges
+
+The broad phase's edges plus those crossed in corners: one that ends within
+rounding of the chord can lie outside its box.
+================
+*/
+function withCornerEdges( edges: number[] | undefined, corners: readonly OwnedSpan[] | undefined ) {
+	if ( !edges || !corners ) return edges;
+	return [ ...new Set( [ ...edges, ...corners.flatMap( span => span.corner ?? [] ) ] ) ].sort( ( a, b ) => a - b );
+}
+/*
+================
+leavesUnseen
+
+Whether a walk out of this cell meets no edge: an event doorway's.
+================
+*/
+export function leavesUnseen( mesh: NavPlacement["mesh"], cell: number ): boolean {
+	return ((mesh.cellEvents?.[cell] ?? 0) & CELL_EVENT_LEAVING) !== 0;
+}
+/*
+================
+lastExitBefore
+
+Where the walker last left an object before this fraction, 0 when it never
+did. Server navWalk.lastExitBefore.
+================
+*/
+function lastExitBefore( walked: readonly OwnedSpan[] | undefined, t: number ): number {
+	return Math.max( 0, ...(walked ?? []).map( span => span.to ).filter( to => to <= t + CORNER_TIE_FRACTION ) );
+}
+/*
+================
 navContactDetail
 The first blocking edge crossing of the chord on this placement, with the
 native response point. An unowned walker meets the object from its visit.
+walked: the cells of every object the whole walk crosses.
+overBuried: whether the walk passes over a deeply buried object there.
 ================
 */
 export function navContactDetail(
@@ -211,10 +287,13 @@ export function navContactDetail(
 	passages: readonly NavPassage[] = [],
 	slide = false,
 	exits = false,
-	ownership?: readonly { cell: number; from: number; to: number; }[]
+	ownership?: readonly OwnedSpan[],
+	index?: NavigationIndex,
+	walked?: readonly OwnedSpan[],
+	overBuried?: OverBuried
 ) {
-	const a = navLocal( p, from[0]!, from[1]!, from[2]! ),
-		b = navLocal( p, to[0]!, to[1]!, to[2]! ),
+	const a = index ? index.local( p, from ) : navLocal( p, from[0]!, from[1]!, from[2]! ),
+		b = index ? index.local( p, to ) : navLocal( p, to[0]!, to[1]!, to[2]! ),
 		m = p.mesh,
 		v = m.vertices,
 		bb = m.bounds;
@@ -226,9 +305,14 @@ export function navContactDetail(
 	// An unowned walker meets this object only from its visit (terrainVisit).
 	const visit = ownership ? 0 : terrainVisit( p.terrainCells, from, to );
 	if ( visit === Infinity ) return null;
-	const rx = b[0] - a[0], rz = b[2] - a[2];
-	let best = Infinity, edge = -1, owner = -1;
-	for ( let i = 0; i < m.edges.length; i += 6 ) {
+	const rx = b[0] - a[0], rz = b[2] - a[2], tie = shortestSpan( exits );
+	// Only a walker on the deck leaves it: one on the ground below meets no open edge.
+	const leaves = exits && ownership !== undefined;
+	let best = Infinity, edge = -1, owner = -1, stays = -1;
+	const corners = ownership?.some( span => span.corner ) ? ownership.filter( span => span.corner ) : undefined;
+	const candidates = withCornerEdges( index?.edges( m, a, b ), corners );
+	for ( let row = 0; row < (candidates ? candidates.length : m.edges.length / 6); row++ ) {
+		const i = (candidates ? candidates[row]! : row) * 6;
 		const e = m.edges,
 			aa = e[i]! * 3,
 			ab = e[i + 1]! * 3,
@@ -236,15 +320,18 @@ export function navContactDetail(
 			flags = e[i + 4]!,
 			outline = e[i + 5] === 0;
 		if ( !ownership && p.terrainCells && (!outline || flags & 0x10) ) continue;
-		if ( outline ? flags === 0 && !exits : !(flags & 3) ) continue;
+		if ( outline ? flags === 0 && !leaves : !(flags & 3) ) continue;
 		const ax = v[aa]!, az = v[aa + 2]!, sx = v[ab]! - ax, sz = v[ab + 2]! - az, den = rx * sz - rz * sx;
 		if ( Math.abs( den ) < 1e-12 ) continue;
 		const t = ((ax - a[0]) * sz - (az - a[2]) * sx) / den, u = ((ax - a[0]) * rz - (az - a[2]) * rx) / den;
-		if ( t <= 0 || t > 1 || t >= best || u < 0 || u > 1 ) continue;
-		if ( !ownership && p.terrainCells && t < visit - 1e-9 ) continue;
+		const span = cornerSpanOf( corners, i / 6 ), corner = span?.corner ?? cornerAt( corners, t );
+		const crossed = span !== undefined || (corner?.includes( i / 6 ) ?? false);
+		const at = span ? span.to : t;
+		if ( at <= 0 || at > 1 || at >= best || !crossed && (corner || u < 0 || u > 1) ) continue;
+		if ( !ownership && p.terrainCells && at < visit - 1e-9 ) continue;
 		if (
 			!ownership && !p.terrainCells &&
-			Math.abs( a[1] + (b[1] - a[1]) * t - (v[aa + 1]! + (v[ab + 1]! - v[aa + 1]!) * u) ) > 2
+			Math.abs( a[1] + (b[1] - a[1]) * at - (v[aa + 1]! + (v[ab + 1]! - v[aa + 1]!) * u) ) > 2
 		) continue;
 		let cx = 0, cz = 0;
 		for ( let k = 0; k < 3; k++ ) {
@@ -254,11 +341,13 @@ export function navContactDetail(
 		}
 		const side = sx * (cz - az) - sz * (cx - ax),
 			start = sx * (a[2] - az) - sz * (a[0] - ax),
-			approach = start || -(sx * (b[2] - az) - sz * (b[0] - ax));
+			// The start can lie a hair past the line of an edge crossed in a
+			// corner: the walk's direction tells the side.
+			approach = span ? den : start || -(sx * (b[2] - az) - sz * (b[0] - ax));
 		if (
-			ownership &&
-			!ownership.some( span =>
-				span.cell === (approach * side > 0 ? src : e[i + 3]) && t >= span.from - 1e-8 && t <= span.to + 1e-8
+			ownership && !crossed &&
+			!ownership.some( row =>
+				row.cell === (approach * side > 0 ? src : e[i + 3]) && at >= row.from - tie && at <= row.to + tie
 			)
 		) continue;
 		// An event doorway (a fortress gate, tower or barricade footing) is no
@@ -271,7 +360,15 @@ export function navContactDetail(
 		) {
 			continue;
 		}
-		if ( outline && exits && flags === 0 && approach * side <= 0 ) continue;
+		// Leaving a sealed sunken lane on the terrain plane: its outline walls
+		// entry, never this departure (sealed-lane.ts; server #4148, #6127).
+		if ( !ownership && outline && exits && approach * side > 0 && sunkenLaneExit( p, objects, a, src ) ) continue;
+		if ( outline && leaves && flags === 0 && approach * side <= 0 ) continue;
+		const edgeY = v[aa + 1]! + (v[ab + 1]! - v[aa + 1]!) * u + p.y;
+		if (
+			!ownership &&
+			overBuried?.( p, from[0]! + (to[0]! - from[0]!) * at, edgeY, from[2]! + (to[2]! - from[2]!) * at )
+		) continue;
 		if (
 			outline && (flags & 8) && passages.some( link =>
 				(objects[link.source] === p && link.edge === i / 6) ||
@@ -279,12 +376,17 @@ export function navContactDetail(
 			)
 		) continue;
 		if (
-			outline && exits && approach * side > 0 || outline && ((flags & 8) || !(flags & 3)) ||
+			outline && leaves && approach * side > 0 || outline && ((flags & 8) || !(flags & 3)) ||
 			(approach * side > 0 ? flags & 2 : flags & 1)
 		) {
-			best = t;
+			best = at;
 			edge = i;
-			owner = approach * side > 0 ? src : e[i + 3]!;
+			// 428794..4288B4 keeps a terrain walker below a blocked bridge
+			// outline on the ground, even on the triangle side in X/Z.
+			const groundWall = !ownership && p.terrainCells && outline && (flags & WALL_ENTRY) && a[1] < bb[1]!;
+			owner = approach * side > 0 && !groundWall ? src : e[i + 3]!;
+			// Stopped in a corner, the walker stays in the cell it comes from.
+			stays = span?.cell ?? owner;
 		}
 	}
 	if ( edge < 0 ) return null;
@@ -294,14 +396,22 @@ export function navContactDetail(
 	const nx = f( x0 - v[aa]! ), nz = f( z0 - v[aa + 2]! );
 	// 43b980 stores numerator, denominator and parameter before the hit.
 	const t = f( f( ex * nz - ez * nx ) / f( ez * dx - ex * dz ) );
-	const hit: [number, number] = [ f( x0 + dx * t ), f( z0 + dz * t ) ];
+	// A walker on an outdoor deck stops at the walk's own crossing: in single
+	// precision the edge's line meets a walk nearly along it anywhere, and in a
+	// corner far beside it.
+	const onDeck = exits && ownership !== undefined && owner !== 65535;
+	const hit: [number, number] = onDeck ?
+		[ f( a[0] + rx * best ), f( a[2] + rz * best ) ] :
+		[ f( x0 + dx * t ), f( z0 + dz * t ) ];
 	if ( owner === 65535 ) {
-		if ( !m.vertexDirections || !(e[edge + 4]! & 1) ) {
+		if ( !m.vertexDirections || !(e[edge + 4]! & 1) || !Number.isFinite( t ) ) {
 			return { fraction: best, point: null, normal: null, cell: owner, edge: edge / 6, visit, status: 1 };
 		}
 		// 428300 nudges the walker where it stood when it stepped this object (its visit), not the leg start.
-		const origin: [number, number] = visit > 0 ?
-			[ f( a[0] + (b[0] - a[0]) * visit ), f( a[2] + (b[2] - a[2]) * visit ) ] :
+		// A walker that crossed another object since then stands where it left that one.
+		const stood = Math.max( visit, lastExitBefore( walked, best ) );
+		const origin: [number, number] = stood > 0 ?
+			[ f( a[0] + (b[0] - a[0]) * stood ), f( a[2] + (b[2] - a[2]) * stood ) ] :
 			[ x0, z0 ];
 		const q = outsideEdgeStart(
 			origin,
@@ -322,13 +432,14 @@ export function navContactDetail(
 			status: 1
 		};
 	}
+	const reflection = leaves && e[edge + 5] === 0 && !(e[edge + 4]! & 0x1a);
+	if ( !reflection ) owner = stays;
 	let cx = 0, cz = 0;
 	for ( let k = 0; k < 3; k++ ) {
 		const at = m.cells[owner * 3 + k]! * 3;
 		cx += v[at]!;
 		cz += v[at + 2]!;
 	}
-	const reflection = exits && e[edge + 5] === 0 && !(e[edge + 4]! & 0x1a);
 	const adjusted = reflection ?
 		edgeResponse( [ f( cx / 3 ), f( cz / 3 ) ], hit, [ b[0], b[2] ], e[edge + 4]!, true, 1 ).point :
 		cellEntry( [ f( cx / 3 ), f( cz / 3 ) ], hit );
@@ -509,4 +620,19 @@ export function terrainVisit(
 		if ( ok && lo < best ) best = lo;
 	}
 	return best;
+}
+
+/*
+================
+allowGuildPortalExit
+
+Leave linked outlines, doors and internal edges unchanged.
+================
+*/
+function allowGuildPortalExit( edges: number[], outlines: number ) {
+	const end = outlines * EDGE_STRIDE;
+	for ( let i = EDGE_FLAGS; i < end; i += EDGE_STRIDE ) {
+		if ( edges[i] !== WALL_BOTH_WAYS ) return;
+	}
+	for ( let i = EDGE_FLAGS; i < end; i += EDGE_STRIDE ) edges[i] = WALL_ENTRY;
 }

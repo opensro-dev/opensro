@@ -18,16 +18,17 @@ player click would (item use, rebirth, berserk, select, pickup).
 */
 
 import type { InventoryItem, Pose } from "@/engine/contracts/gameplay";
+import { BLUE_BERSERK_REQUIREMENT, ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
 import type { EntityState } from "@/engine/contracts/world";
 import {
 	displaceRegionXZ,
 	planarDistanceSquared,
 	type RegionXZ,
-	sameCoordinateSpace,
-	samePlane
+	sameCoordinateSpace
 } from "@/engine/foundation/world/world-space";
 import { type CountJobRow, countJobRemainingMs } from "./count-job";
-import { isSurvivalParamJob, type ParamJobRow, paramJobRemainingMs } from "./param-job";
+import { type ItemCooldown, itemCooldown } from "./item-cooldowns";
+import { isSurvivalParamJob, type ParamJobReference, type ParamJobRow, paramJobRemainingMs } from "./param-job";
 import { equipmentBroken, equippedWeaponKind } from "./press-admission";
 import { nearestMonster } from "./select-nearest";
 import { BAG_FIRST_SLOT } from "./sro-macro-potion";
@@ -62,6 +63,8 @@ export const HUNT_BYTE_SPIRIT = 11;
 // float at +0x184: 300 / 500 / 700 / 1000. Same world units as pose x/z
 // (REGION_SIZE 1920 ≈ 192 m → 10 units per metre).
 export const HUNT_RANGE_IN_PLACE = 0;
+// The life byte of a dead monster (appearanceState[0]).
+const LIFE_DEAD = 2;
 export const HUNT_RANGE_30M = 300;
 export const HUNT_RANGE_50M = 500;
 export const HUNT_RANGE_70M = 700;
@@ -129,8 +132,17 @@ export const HUNT_POTION_EMPTY_COUNT = 10;
 const TYPE_MASK = 0xfffc;
 const RETURN_SCROLL_TYPE = 0x09ec; // 3/3/3/1
 const RESURRECTION_TYPE = 0x36ec; // 3/3/13/6
-const HWAN_CHARGE_TYPE = 0x40ec; // 3/3/1/8 Energy of Life
 const REPAIR_HAMMER_TYPE = 0x3eec; // 3/3/13/7 ITEM_MALL_REPAIR_HAMMER
+// The four Energy of Life scrolls 6e2f80 compares a bag item's codename with (addresses of this step are the
+// executable file's own, sha256 52118aaf..., image base 0x400000).
+const ENERGY_SCROLL_CODENAMES = [
+	"ITEM_ETC_SECOND_HWAN_SCROLL_01",
+	"ITEM_ETC_SECOND_HWAN_SCROLL_02",
+	"ITEM_ETC_SECOND_HWAN_SCROLL_03",
+	"ITEM_ETC_SECOND_HWAN_SCROLL_04"
+] as const;
+// The itemdata requirement type of the character's level.
+const CHARACTER_LEVEL_REQUIREMENT = 1;
 const MUNITION_RETURN_BELOW = 10;
 const BOW_KIND = 6, CROSSBOW_KIND = 12;
 const MUNITION_SOCKET = 7;
@@ -179,35 +191,56 @@ export function huntBerserkMatches( mode: HuntBerserkMode, monster: EntityState 
 ================
 huntPreferredMonster
 
-Only compares already-admissible candidates. Confirmed local attackers
-always precede neutral monsters; grade and distance compare within that
-threat tier. Unclassified grades are a fallback; ties keep nearest policy.
+Confirmed local attackers always precede neutral monsters; grade and
+distance compare within that threat tier. Unclassified grades are a
+fallback; ties keep nearest policy. admit refuses a monster the hunt may
+not take. It walks the navigation mesh, so it is asked last and only about
+a monster that would win; without it every monster is admissible.
 ================
 */
 export function huntPreferredMonster(
 	monsters: readonly EntityState[],
 	pose: Pose,
 	priority: HuntMonsterPriority,
-	attackers?: Pick<ReadonlySet<number>, "has">
+	attackers?: Pick<ReadonlySet<number>, "has">,
+	admit?: ( monster: EntityState ) => boolean
 ): EntityState | undefined {
-	const threats = monsters.filter( monster =>
-		attackers?.has( monster.gid ) && samePlane( pose.regionId, monster.regionId )
-	);
-	const candidates = threats.length ? threats : monsters;
-	if ( priority === "none" ) return nearestMonster( candidates, pose, Infinity );
+	const threats: EntityState[] = [], neutrals: EntityState[] = [];
+	for ( const monster of monsters ) (attackers?.has( monster.gid ) ? threats : neutrals).push( monster );
+	return huntRankedMonster( threats, pose, priority, admit ) ??
+		huntRankedMonster( neutrals, pose, priority, admit );
+}
+
+/*
+================
+huntRankedMonster
+
+The best admissible monster of one threat tier: by grade under a rank
+priority, by distance alone under "none". A grade with no admissible
+monster gives way to the next.
+================
+*/
+function huntRankedMonster(
+	monsters: readonly EntityState[],
+	pose: Pose,
+	priority: HuntMonsterPriority,
+	admit?: ( monster: EntityState ) => boolean
+): EntityState | undefined {
+	if ( priority === "none" ) return nearestMonster( monsters, pose, Infinity, admit );
 	const direction = priority === "weakest" ? 1 : -1;
-	let best = Infinity;
-	let peers: EntityState[] = [];
-	for ( const monster of candidates ) {
-		if ( !samePlane( pose.regionId, monster.regionId ) ) continue;
+	const tiers = new Map<number, EntityState[]>();
+	for ( const monster of monsters ) {
 		const grade = huntGrade( monster );
 		const score = grade === undefined ? Infinity : HUNT_RANKS.indexOf( grade ) * direction;
-		if ( score > best ) continue;
-		if ( score < best ) peers = [];
-		peers.push( monster );
-		best = score;
+		const tier = tiers.get( score );
+		if ( tier ) tier.push( monster );
+		else tiers.set( score, [ monster ] );
 	}
-	return nearestMonster( peers, pose, Infinity );
+	for ( const score of [ ...tiers.keys() ].sort( ( a, b ) => a < b ? -1 : 1 ) ) {
+		const best = nearestMonster( tiers.get( score )!, pose, Infinity, admit );
+		if ( best ) return best;
+	}
+	return undefined;
 }
 
 /*
@@ -237,15 +270,94 @@ huntItemKind
 Which hunt-used consumable a bag row is, by typeFlags.
 ================
 */
-export type HuntItemKind = "return" | "resurrect" | "energy" | "repair-hammer";
+export type HuntItemKind = "return" | "resurrect" | "repair-hammer";
 
 export function huntItemKind( typeFlags: number ): HuntItemKind | undefined {
 	const word = typeFlags & TYPE_MASK;
 	if ( word === RETURN_SCROLL_TYPE ) return "return";
 	if ( word === RESURRECTION_TYPE ) return "resurrect";
-	if ( word === HWAN_CHARGE_TYPE ) return "energy";
 	if ( word === REPAIR_HAMMER_TYPE ) return "repair-hammer";
 	return undefined;
+}
+
+// The Bandit Den scroll shares the ordinary return scroll's type word; the
+// server refuses it to anyone but a thief in the job suit (denreturn.go).
+const DEN_RETURN_CODENAME = "ITEM_ETC_SCROLL_RETURN_THIEFDEN_";
+
+/*
+================
+huntReturnSlot
+
+The bag slot of the scroll that takes the hunter to town: the lowest slot
+with an ordinary return scroll, else a suited thief's Bandit Den scroll.
+A Reverse Return Scroll never counts: it asks where to go.
+================
+*/
+export function huntReturnSlot(
+	bag: readonly Pick<InventoryItem, "slot" | "typeFlags" | "codename">[],
+	suitedThief: boolean
+): number | undefined {
+	let town: number | undefined, den: number | undefined;
+	for ( const { slot, typeFlags, codename } of bag ) {
+		if ( slot < BAG_FIRST_SLOT || huntItemKind( typeFlags ) !== "return" ) continue;
+		if ( codename?.startsWith( DEN_RETURN_CODENAME ) ) den = Math.min( slot, den ?? slot );
+		else town = Math.min( slot, town ?? slot );
+	}
+	return town ?? (suitedThief ? den : undefined);
+}
+
+/*
+================
+isEnergyOfLifeScroll
+
+The four scrolls "Use Energy of Life" spends, by codename as the v1.696
+macro matches them (6e2f80). Their type word is every package's.
+================
+*/
+function isEnergyOfLifeScroll( codename: string | undefined ): boolean {
+	return ENERGY_SCROLL_CODENAMES.some( name => name === codename );
+}
+
+/*
+================
+meetsLevelRequirement
+
+One requirement type of an item row against the character. An item that
+does not name the type passes; one satisfied slot is enough, as the
+server reads them (hwanItemRequirement).
+================
+*/
+function meetsLevelRequirement( fields: Readonly<Record<string, number>>, type: number, level: number ): boolean {
+	const needs = ITEM_REQUIREMENT_SLOTS.filter( ( [kind] ) => fields[kind] === type );
+	return needs.length === 0 || needs.some( ( [, need] ) => level >= (fields[need] ?? 0) );
+}
+
+/*
+================
+energyOfLifeSlot
+
+The bag slot of the first Energy of Life scroll the character may use now:
+its character level, its Blue Berserk level and its shared cooldown all
+pass. A scroll the server would refuse is never offered.
+================
+*/
+export function energyOfLifeSlot(
+	bag: readonly Pick<InventoryItem, "slot" | "typeFlags" | "refObjId" | "codename" | "tooltip">[],
+	facts: {
+		readonly level: number;
+		readonly blueBerserkLevel: number;
+		readonly cooldowns: readonly ItemCooldown[];
+		readonly nowMs: number;
+	}
+): number | undefined {
+	const usable = bag.filter( item => {
+		const fields = item.tooltip?.fields ?? {};
+		return item.slot >= BAG_FIRST_SLOT && isEnergyOfLifeScroll( item.codename ) &&
+			meetsLevelRequirement( fields, CHARACTER_LEVEL_REQUIREMENT, facts.level ) &&
+			meetsLevelRequirement( fields, BLUE_BERSERK_REQUIREMENT, facts.blueBerserkLevel ) &&
+			!itemCooldown( facts.cooldowns, item, facts.nowMs );
+	} );
+	return usable.length ? Math.min( ...usable.map( item => item.slot ) ) : undefined;
 }
 
 /*
@@ -298,14 +410,18 @@ export interface MacroHuntFacts {
 	// Undefined when the custom option is off or no usable ranged weapon is worn.
 	readonly munitionCount?: number;
 	readonly potionOn: boolean;
-	// The Auto-Skills master switch: the hunt fights only through the
-	// skill lane's contract, so skill-off means no attacks of any kind.
+	// An empty Attack grid lets Auto Hunt swing with Auto-Skills off; set
+	// only while the custom macroEmptyAttackSwing row is on. Off is native:
+	// the hunt fights only through the skill lane's contract.
+	readonly emptyAttackList?: boolean;
 	readonly skillOn: boolean;
 	readonly hpPotionCount: number;
 	readonly mpPotionCount: number;
 	readonly hasReturnScroll: boolean;
 	readonly hasResurrectScroll: boolean;
 	readonly hasRepairHammer: boolean;
+	// A scroll the character may use now, or the charge of the buff one put
+	// on the bar (6dbbd0 takes the charge first).
 	readonly hasEnergyOfLife: boolean;
 	readonly equipmentBroken: boolean;
 	// Port usage-time return (byte 9): a timed board clock already exhausted.
@@ -356,17 +472,17 @@ macroUsageTimeEnded
 Port-only (the byte-9 feature above; 006872d0 is the Spirit step, not this):
 a premium timed board row whose remaining clock is already at or below
 zero, by the board's own drain. Param jobs skip the port-only survival
-arena rows; count jobs are Gold Time packages. The worker also requires
-skill-on.
+arena rows and the Berserk looks; count jobs are Gold Time packages. The
+worker also requires skill-on.
 ================
 */
 export function macroUsageTimeEnded(
-	paramJobs: readonly ParamJobRow[],
+	paramJobs: readonly (ParamJobRow & { readonly reference?: ParamJobReference; })[],
 	countJobs: readonly CountJobRow[],
 	nowMs: number
 ): boolean {
 	for ( const row of paramJobs ) {
-		if ( isSurvivalParamJob( row.itemRefObjId ) ) continue;
+		if ( isSurvivalParamJob( row.itemRefObjId ) || row.reference?.cosmetic ) continue;
 		if ( paramJobRemainingMs( row, nowMs ) <= 0 ) return true;
 	}
 	for ( const row of countJobs ) {
@@ -402,6 +518,19 @@ The hunt area is anchored in world coordinates, not in the current sector.
 export function huntContains( center: RegionXZ, position: RegionXZ, radius: number ): boolean {
 	return radius >= 0 && sameCoordinateSpace( center.regionId, position.regionId ) &&
 		planarDistanceSquared( center, position ) <= radius * radius;
+}
+
+/*
+================
+huntKeepsClicked
+
+Whether In place leaves the current target to the player. It fights only
+what attacks, so a living monster it is not fighting was clicked by the
+player, and dropping it made every click on a calm monster vanish at once.
+================
+*/
+export function huntKeepsClicked( target: EntityState | undefined, engagedGid: number | undefined ): boolean {
+	return target?.kind === "monster" && target.appearanceState?.[0] !== LIFE_DEAD && target.gid !== engagedGid;
 }
 
 /*
@@ -596,7 +725,7 @@ export function pickMacroHuntAction(
 	// (0087d170), re-armed 0xbb8 ms. An empty attack list is the plain
 	// case (#5170).
 	if (
-		facts.targetLivingMonster && facts.skillOn && !facts.hasAttackSkill &&
+		facts.targetLivingMonster && (facts.skillOn || facts.emptyAttackList) && !facts.hasAttackSkill &&
 		facts.targetGid !== undefined
 	) {
 		return { kind: "basic-attack", gid: facts.targetGid };

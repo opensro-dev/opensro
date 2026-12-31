@@ -32,31 +32,26 @@ import {
 	defaultVideoOptions,
 	videoOptions
 } from "@/engine/foundation/rendering/video-options";
-import {
-	browserDisplayClass,
-	experimentalOptions,
-	experimentalVideo,
-	phoneDisplay,
-	sceneRenderScale
-} from "@/engine/foundation/ui/experimental-options";
+import { browserDisplayClass, phoneDisplay, sceneRenderScale } from "@/engine/foundation/ui/experimental-display";
+import { videoPreferences } from "@/engine/foundation/ui/experimental-render";
 import { uiTextureResidency } from "@/engine/foundation/rendering/ui-texture-residency";
 import { cameraBasis } from "@/engine/foundation/rendering/world-math";
 import { createPortrait } from "./characters/portrait";
 import { clearLabelPoints, createLabelPoints, createWorldLabelProjection } from "@/engine/foundation/ui/world-labels";
-import { damageTextAssets, damageTextQuads } from "@/engine/foundation/ui/damage-text";
+import { damageTextAssets } from "@/engine/foundation/ui/damage-text";
 import { pickDestination } from "@/engine/foundation/rendering/pick-destination";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { readPickAlpha } from "./readback/readback";
 import { pickRay, pickRayProjector, type PickRay } from "@/engine/foundation/rendering/picking";
 import { viewProjection } from "@/engine/foundation/rendering/world-math";
-import { prepareUi, createUiPreparation, DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
+import { prepareUi, createUiPreparation, DOLL2_TEXTURE, PORTRAIT_CAPACITY } from "@/engine/foundation/ui/ui";
 import { dollBounds, DOLL_FRONT, viewerCamera } from "@/engine/foundation/rendering/viewer-camera";
 import { createCharacters } from "./characters/characters";
 import { createWorldRenderer } from "./world/world";
 import { copyGeometry } from "@/engine/foundation/rendering/geometry";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { createDeviceRecovery, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
-import { createStartWatch, startStallError } from "@/engine/foundation/rendering/device-start";
+import { createStartWatch, pictureOptions, startStallError } from "@/engine/foundation/rendering/device-start";
 import { createDevice } from "./device/device";
 import { createSurface } from "./surface/surface";
 import { createFrame } from "./frame/frame";
@@ -291,13 +286,20 @@ export function createRenderer(
 ): Renderer {
 	let video = defaultVideoOptions();
 	// Experimental > Video, all off (native) until the saved preference arrives.
-	let experimental = experimentalVideo( experimentalOptions() );
+	let experimental = videoPreferences();
 	// #1806: a phone gets the Phone resolution cap. Read once, through the
 	// one display-class reader the UI runtime also uses: the display class
 	// does not change while the page lives.
 	const phone = phoneDisplay( browserDisplayClass() );
 	const portrait = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	// A released draw never reaches a submit; the report names who kept it.
+	// The character owner publishes a fresh array on a rebuild. A retained
+	// frame can reuse its partition, but still goes through the release guard.
+	let partitioned: GeometryDraw[] | undefined;
+	const characterDraws: GeometryDraw[] = [], deferredCharacterDraws: GeometryDraw[] = [];
+	// frame.draw records the world synchronously before any deferred tail.
+	// Keep the array capacity across frames, dropping obsolete references.
+	const worldDraws: GeometryDraw[] = [];
 	const staleDraws = createStaleDrawGuard(
 		draw => device.geometry()?.releasedDraw?.( draw ),
 		stale =>
@@ -309,8 +311,9 @@ export function createRenderer(
 			)
 	);
 	let portraitDepth: import("./internal/gpu-contract").DepthTarget | null = null;
+	// The local portrait owns its own target above.
 	const partyPortraits = Array.from(
-		{ length: 7 },
+		{ length: PORTRAIT_CAPACITY - 1 },
 		() => createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) )
 	);
 	const doll = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
@@ -389,6 +392,9 @@ export function createRenderer(
 	// Stale-draw release stacks cost an Error per released draw: a probe only.
 	const releaseStacks = diagnostics.drawReleaseStacks === true;
 	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, false, false, releaseStacks );
+	let lastSceneWidth = 0, lastSceneHeight = 0, lastSceneScale = 0;
+	// The options that scene was drawn with (experimental is replaced, never changed).
+	let lastVideo = experimental, lastBloom = false;
 	const deviceRecovery = createDeviceRecovery();
 	// The clock of this renderer's device starts: a start that outlives
 	// its leg's bound is replaced like a loss (#5174, device-start.ts).
@@ -517,6 +523,15 @@ export function createRenderer(
 	================
 	*/
 	const restartDevice = () => {
+		const lost = {
+			error: device.error(),
+			stage: device.startStage(),
+			facts: device.adapterFacts(),
+			drew: lastSceneScale > 0
+		};
+		lastSceneWidth = lastSceneHeight = lastSceneScale = 0;
+		partitioned = undefined;
+		worldDraws.length = characterDraws.length = deferredCharacterDraws.length = 0;
 		portraitDepth?.dispose();
 		portraitDepth = null;
 		portrait.invalidate();
@@ -562,7 +577,7 @@ export function createRenderer(
 			fallbackAdapter,
 			releaseStacks
 		);
-		startWatch.replaced( performance.now() );
+		startWatch.replaced( performance.now(), lost );
 		followFeatures( device );
 		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
 		device.experimentalVideo( experimental );
@@ -706,6 +721,7 @@ export function createRenderer(
 		},
 		setFootprints: world.footprints,
 		setSunDropMarkers: world.sunDropMarkers,
+		setGroundRings: world.groundRings,
 		setSelectionDecal: world.selectionDecal,
 		/*
 		================
@@ -880,12 +896,14 @@ export function createRenderer(
 		================
 		takeDegradations
 
-		Every character snapshot owner's held-clock reports since the last
-		take: the world's rows and each portrait preview's.
+		A replaced device, and every character snapshot owner's held-clock
+		reports since the last take: the world's rows and each portrait
+		preview's.
 		================
 		*/
 		takeDegradations() {
 			return [
+				...startWatch.takeDegradations(),
 				...characters.takeDegradations(),
 				...portrait.takeDegradations(),
 				...partyPortraits.flatMap( child => child.takeDegradations() ),
@@ -1000,7 +1018,15 @@ export function createRenderer(
 			devicePhase: device.phase(),
 			startStage: device.startStage(),
 			devicesStarted: startWatch.devicesStarted(),
-			deviceAgeMs: startWatch.ageMs( performance.now() )
+			deviceAgeMs: startWatch.ageMs( performance.now() ),
+			...(lastSceneScale ?
+				{
+					sceneWidth: lastSceneWidth,
+					sceneHeight: lastSceneHeight,
+					sceneScalePercent: lastSceneScale,
+					...pictureOptions( lastBloom, lastVideo )
+				} :
+				{})
 		}),
 		gpuTiming: () => ({
 			enabled: diagnostics.gpuTiming === true,
@@ -1019,13 +1045,16 @@ export function createRenderer(
 				"starting" :
 				device.phase(),
 		error: () => failure ?? device.error(),
+		// Only a running device may hold a frame back: frame() also drives a
+		// lost one's replacement.
+		frameQueueFull: () => !disposed && !failure && device.phase() === "running" && device.frameQueueFull(),
 		errorStack: () => failure ? failureStack : null,
 		/*
 		================
 		frame
 		================
 		*/
-		frame( viewport, timeSeconds = 0, frameId, probe ) {
+		frame( viewport, timeSeconds = 0, frameId, probe, crowdFrame ) {
 			probe?.renderBegin();
 			characters.profile( probe );
 			world.profile( probe );
@@ -1038,7 +1067,9 @@ export function createRenderer(
 			let open: ReturnType<typeof createDevice> | null = null;
 			try {
 				const nowMs = performance.now();
-				if ( device.phase() === "failed" && device.recoverable() && deviceRecovery.due( nowMs ) ) {
+				if (
+					device.phase() === "failed" && device.recoverable() && deviceRecovery.due( nowMs, device.error() )
+				) {
 					restartDevice();
 				}
 				// A start that never finishes is a loss that never reports:
@@ -1095,6 +1126,8 @@ export function createRenderer(
 					scene.environment.set( viewerLight.direction, ENVIRONMENT_SUN_DIRECTION );
 				}
 				const shadowOn = experimental.sunShadow && !preview;
+				// Smooth bloom temporarily supplies the base pass. Leave the saved Video bank untouched.
+				const bloomOn = !preview && (experimental.floatBloom || video.records[video.active][11] === 1);
 				characters.dungeonLights( preview ? undefined : world.dungeonLights() );
 				device.worldView( scene.matrix, scene.environment, shadowOn, viewerLight !== null );
 				presentationCamera = {
@@ -1129,12 +1162,24 @@ export function createRenderer(
 					video.records[video.active][7] === 1,
 					world.night(),
 					video.records[video.active][12] === 1,
-					scene.reflectionMatrix
+					scene.reflectionMatrix,
+					crowdFrame
 				);
 				// The light effects behind a query draw after the world, in the
 				// deferred pass; the rest with the characters.
-				const characterDraws = characterFrame.filter( draw => !draw.deferredParticle ),
-					deferredCharacterDraws = characterFrame.filter( draw => draw.deferredParticle );
+				if ( activeRoom >= 0 || boats.length || boatDraw || !crowdFrame || partitioned !== characterFrame ) {
+					partitioned = crowdFrame && activeRoom < 0 && !boats.length && !boatDraw ?
+						characterFrame :
+						undefined;
+					let ordinary = 0, deferred = 0;
+					for ( let i = 0; i < characterFrame.length; i++ ) {
+						const draw = characterFrame[i]!;
+						if ( draw.deferredParticle ) deferredCharacterDraws[deferred++] = draw;
+						else characterDraws[ordinary++] = draw;
+					}
+					characterDraws.length = ordinary;
+					deferredCharacterDraws.length = deferred;
+				}
 				for ( const [gid, trail] of wakes ) {
 					if ( !preview && boats.some( b => b.gid === gid ) ) continue;
 					if ( trail.draw ) device.geometry()?.release( trail.draw );
@@ -1276,9 +1321,7 @@ export function createRenderer(
 				const uiScene = uiProduct?.scene ?? null, anchored = uiProduct?.anchors;
 				// Damage text rises and fades with the frame's clock, the same clock
 				// the interface used when it drew it into its own product.
-				const damage = uiScene?.damageText && damageRows.length && !preview ?
-					damageTextQuads( damageRows, timeSeconds, uiScene.width, uiScene.height ) :
-					[];
+				const damage = uiScene?.damageText && !preview ? damageRows : [];
 				// Anchors use the UI scene's coordinate system, like the world
 				// annotations beside them. Runtime supplies logical UI extents;
 				// using that same extent keeps actor and label projections together.
@@ -1289,12 +1332,14 @@ export function createRenderer(
 							clearLabelPoints( labelPoints ) :
 							characters.labelPoints( scene.originRegion, anchored!, labelPoints ),
 						preview ? undefined : { origin: scene.originRegion, matrix: scene.matrix },
-						damage
+						damage,
+						timeSeconds
 					) :
 					uiScene;
 				const portraitGid = uiProduct?.portraitGid;
+				const portraitSource = portraitGid === undefined ? null : characters.portraitSource( portraitGid );
 				const portraitDraws = portrait.prepare(
-					portraitGid === undefined ? null : characters.portraitSource( portraitGid ),
+					portraitSource,
 					device.geometry()!,
 					device.images()!
 				);
@@ -1325,7 +1370,7 @@ export function createRenderer(
 				// the inventory's first open does not prepare a model (portrait.warm).
 				if ( !dollInput ) doll.pause();
 				if ( !dollInput && portraitGid !== undefined ) {
-					doll.warm( characters.portraitSource( portraitGid ), device.geometry()!, device.images()! );
+					doll.warm( portraitSource, device.geometry()!, device.images()! );
 				}
 				const dollRect = uiProduct?.scene.quads.find( quad => quad.doll && quad.texture !== DOLL2_TEXTURE )
 					?.rect;
@@ -1340,7 +1385,8 @@ export function createRenderer(
 							yaw: dollInput.yaw,
 							seconds: timeSeconds,
 							aspect: width / height,
-							camera: dollCamera( dollInput, width / height )
+							camera: dollCamera( dollInput, width / height ),
+							zoom: dollInput.zoom
 						}
 					) :
 					[];
@@ -1427,45 +1473,53 @@ export function createRenderer(
 				// The static object runs (world.ts) are recorded apart among the
 				// opaque objects (PersistentWorld): their draws are checked once a
 				// revision, never listed or compared per frame.
-				const persistent = scene.persistent,
-					ground = [
-						...terrainDraws,
-						...staleDraws.live( "ground-decals", scene.groundDecalDraws ?? [] ),
-						...staleDraws.live( "sun-markers", scene.sunMarkerDraws ?? [] ),
-						...liveShadows
-					];
-				const drawRevision = device.geometry()!.drawRevision();
-				// Every list the frame draws passes the guard (stale-draws.ts): the
-				// runs it returns are the ones the frame, the sun cascade and the
-				// mirror draw.
-				const liveWorld = [ ...terrainDraws, ...opaqueDraws, ...transparentDraws ];
+				const persistent = scene.persistent, drawRevision = device.geometry()!.drawRevision();
+				let drawCount = 0;
+				const append = ( list: readonly GeometryDraw[], blended?: boolean ) => {
+					for ( let i = 0; i < list.length; i++ ) {
+						const draw = list[i]!;
+						if ( blended === undefined || !!draw.blended === blended ) worldDraws[drawCount++] = draw;
+					}
+				};
+				append( terrainDraws );
+				append( staleDraws.live( "ground-decals", scene.groundDecalDraws ?? [] ) );
+				append( staleDraws.live( "sun-markers", scene.sunMarkerDraws ?? [] ) );
+				append( liveShadows );
+				const groundLength = drawCount;
+				// Only a stale world draw can move a static run.
+				const liveWorld =
+					terrainDraws.length + opaqueDraws.length + transparentDraws.length === scene.draws.length ?
+						scene.draws :
+						[ ...terrainDraws, ...opaqueDraws, ...transparentDraws ];
 				const livePersistent: WorldPersistent | undefined = persistent && {
 					...persistent,
 					blocks: staleDraws.runs( "world-static", persistent.blocks, drawRevision ),
 					at: liveRunPlaces( persistent.at, scene.draws, liveWorld )
 				};
-				const opaqueWorld = [
-						...ground,
-						...opaqueDraws,
-						...(preview ? [] : liveCharacters.filter( draw => !draw.blended ))
-					],
-					transparentWorld = [
-						...transparentDraws,
-						...staleDraws.live( "decals", scene.decalDraws ?? [] ),
-						...(preview ? [] : liveCharacters.filter( draw => draw.blended )),
-						...(preview ? [] : staleDraws.live( "weather", scene.weatherDraws ?? [] ))
-					];
+				append( opaqueDraws );
+				if ( !preview ) append( liveCharacters, false );
+				append( transparentDraws );
+				append( staleDraws.live( "decals", scene.decalDraws ?? [] ) );
+				if ( !preview ) {
+					append( liveCharacters, true );
+					append( staleDraws.live( "weather", scene.weatherDraws ?? [] ) );
+				}
+				worldDraws.length = drawCount;
+				probe?.detailBegin?.( "ui-pack" );
+				const interfaceDraws = device.ui(
+					focused || performanceStart ? null : projectedUi,
+					viewport.width,
+					labelProjection.anchors()
+				);
+				probe?.detailEnd?.( "ui-pack" );
+				probe?.detailBegin?.( "encode-frame" );
 				const pending = frame!.draw(
 					separate ? targetSurface.frameView() : color,
 					draw ?? (scene.sky ? device.sky() ?? undefined : undefined),
 					staleDraws.single( "mesh", meshDraw ?? undefined ),
 					surface.depth(),
-					[ ...opaqueWorld, ...transparentWorld ],
-					device.ui(
-						focused || performanceStart ? null : projectedUi,
-						viewport.width,
-						labelProjection.anchors()
-					),
+					worldDraws,
+					interfaceDraws,
 					preview ? device.geometry()!.hdrPreview( liveCharacters ) : [],
 					scene.flares && video.records[video.active][10] === 1 ?
 						device.flares( scene.flares, surface.depth() ) :
@@ -1488,7 +1542,11 @@ export function createRenderer(
 					partyDraws,
 					frameId,
 					deferredPass,
-					device.bloom( sceneWidth, sceneHeight, !preview && video.records[video.active][11] === 1 ),
+					device.bloom(
+						sceneWidth,
+						sceneHeight,
+						bloomOn
+					),
 					device.geometry()!.waterReflection(
 						{
 							matrix: scene.reflectionMatrix,
@@ -1553,14 +1611,21 @@ export function createRenderer(
 							// The runs sit among the opaque objects, which begin at
 							// guarded index terrainDraws.length and world index
 							// ground.length.
-							at: livePersistent.at.map( index => ground.length + index - terrainDraws.length ),
+							at: livePersistent.at.map( index => groundLength + index - terrainDraws.length ),
 							revision: livePersistent.revision,
 							drawRevision
 						} :
 						undefined
 				);
+				// Keep only what was encoded. Settings can change before a report is taken.
+				lastSceneWidth = sceneWidth;
+				lastSceneHeight = sceneHeight;
+				lastSceneScale = renderScale;
+				lastVideo = experimental;
+				lastBloom = bloomOn;
 				// Phase 7: a camera move alone should write anchor rows and the
 				// view, not label records (world-labels.ts).
+				probe?.detailEnd?.( "encode-frame" );
 				const uiUploads = device.uiUploads?.();
 				probe?.characterCount( "ui-record-bytes", uiUploads?.recordBytes ?? 0 );
 				probe?.characterCount( "ui-anchor-bytes", uiUploads?.anchorBytes ?? 0 );
@@ -1588,6 +1653,8 @@ export function createRenderer(
 				return;
 			}
 			disposed = true;
+			partitioned = undefined;
+			worldDraws.length = characterDraws.length = deferredCharacterDraws.length = 0;
 			portraitDepth?.dispose();
 			portraitDepth = null;
 			portrait.invalidate();

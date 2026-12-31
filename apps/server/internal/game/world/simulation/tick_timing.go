@@ -44,8 +44,15 @@ hooks that ran at or above SlowHookThreshold.
 ================
 */
 type TickTiming struct {
+	// Separate maxima for compound overruns, even when no individual
+	// hook is slow enough for SlowHooks. Steps overlap their parent.
+	peakHook, peakStep                   SlowHookTiming
+	stepOwner                            string
 	BeforeHooks, Divisions, Hooks, Total time.Duration
-	SlowHooks                            []SlowHookTiming
+	// Sessions is the part of BeforeHooks that copied the sessions. It
+	// waits at the store's read door, so a held store shows up here.
+	Sessions  time.Duration
+	SlowHooks []SlowHookTiming
 	// Divisions whose own work ran >= SlowHookThreshold; scheduled ticks run
 	// divisions in parallel shards, so the phase alone cannot name them.
 	SlowDivisions []SlowHookTiming
@@ -202,6 +209,8 @@ the tick, so no phase duration is negative.
 ================
 */
 type tickClock struct {
+	peakHook, peakStep                SlowHookTiming
+	stepOwner                         string
 	start, divisionsStart, hooksStart time.Time
 	inDivisions, inHooks              bool
 	slow                              []SlowHookTiming
@@ -209,6 +218,7 @@ type tickClock struct {
 	divisionsMu   sync.Mutex
 	slowDivisions []SlowHookTiming
 	commit        TickCommitStats
+	sessions      time.Duration
 }
 
 /*
@@ -218,7 +228,10 @@ tickClock.begin
 */
 func (c *tickClock) begin(now time.Time) {
 	c.start = now
+	c.peakHook, c.peakStep = SlowHookTiming{}, SlowHookTiming{}
+	c.stepOwner = ""
 	c.inDivisions, c.inHooks = false, false
+	c.sessions = 0
 	c.commit = TickCommitStats{}
 	c.slow = c.slow[:0]
 	c.divisionsMu.Lock()
@@ -273,7 +286,11 @@ keeps the runtime name it had before hooks carried names.
 func (c *tickClock) timeHook(hook NamedTickHook, now func() time.Time, run func()) {
 	started := now()
 	defer func() {
-		if elapsed := now().Sub(started); elapsed >= SlowHookThreshold {
+		elapsed := now().Sub(started)
+		if hook.Name != "" && elapsed > c.peakHook.Elapsed {
+			c.peakHook = SlowHookTiming{Name: hook.Name, Elapsed: elapsed}
+		}
+		if elapsed >= SlowHookThreshold {
 			name := hook.Name
 			if name == "" {
 				name = "unknown"
@@ -304,7 +321,9 @@ func (c *tickClock) timing(end time.Time) TickTiming {
 		divisionsStart = hooksStart
 	}
 	timing := TickTiming{
+		peakHook: c.peakHook, peakStep: c.peakStep, stepOwner: c.stepOwner,
 		BeforeHooks: divisionsStart.Sub(c.start),
+		Sessions:    c.sessions,
 		Divisions:   hooksStart.Sub(divisionsStart),
 		Hooks:       end.Sub(hooksStart),
 		Total:       end.Sub(c.start),

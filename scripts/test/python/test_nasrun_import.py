@@ -181,7 +181,8 @@ class NasrunImportTest(unittest.TestCase):
 			self.assertIn("SN_ITEM_MALL_NASRUN_EXTENSION\t", names)
 			self.assertEqual(len(summary["texts"]), 2 * len(nasrun.ROWS))
 			# The Spirits and the gear are staged bound, then the Spirits and
-			# the jewel open CanTrade alone; the jewel keeps its other cells.
+			# the jewel open CanTrade; the Spirits also keep the later row's
+			# warehouse cell (owner 2026-12-18); the jewel keeps its other cells.
 			cells = (nasrun.CAN_TRADE, nasrun.CAN_SELL, nasrun.CAN_BORROW, nasrun.CAN_DROP)
 			for line in shard.splitlines():
 				row = line.split("\t")
@@ -190,6 +191,8 @@ class NasrunImportTest(unittest.TestCase):
 				expected = ["0" if bound else "1"] * 4
 				if kind == nasrun.WEARABLE_TYPE or row[items.CODENAME] == nasrun.JEWEL_CODE:
 					expected[0] = "1"
+				if kind == nasrun.WEARABLE_TYPE:
+					expected[2] = "1"
 				self.assertEqual([row[c] for c in cells], expected, row[items.CODENAME])
 			marker = json.loads((output / nasrun.MARKER).read_text(encoding="utf-8"))
 			self.assertEqual(marker["items"], summary["items"])

@@ -4,15 +4,18 @@
 daily_quests.go - the Daily Quest Managers' daily quests, from one table
 
 Port-only, custom (#6167). The v1.696 Daily Quest Managers (#6137) stand in
-town; this file gives them daily quests. Every daily is one row of
+town. They also host optional one-time Road to 100 chapters (road.go). Every daily is one row of
 dailyquests/daily-quests.json, the single source the asset build also reads
 (scripts/content/daily_quest_tables.py stages the client rows and texts),
 so changing a daily is editing a row, never code.
 
-A row projects into an ordinary QuestSpec: a kill objective, the real-day
-reset (DailyReset, once a day), given and taken back by talking to its
-manager (kind byte 1, the talk turn-in every authored kill quest uses),
-paying EXP, skill points and Activity Honor (honor_reward.go).
+A row projects into an ordinary QuestSpec: a kill objective, a jobwar
+one (taking part in a Job War run that day, jobwar_objective.go) or a pvp
+one (PvP Queue matches fought to their verdict, pvp_objective.go), the
+real-day reset (DailyReset, once a day), given and taken back by talking
+to its manager (kind byte 1, the talk turn-in every authored kill quest
+uses), paying EXP, skill points, gold, job EXP and Activity Honor
+(honor_reward.go).
 
 The specs are admitted only where the build staged their rows
 (catalogSpecs), and offered only while SRO_DAILY_QUESTS is on and the row
@@ -41,8 +44,14 @@ const EnvDailyQuests = "SRO_DAILY_QUESTS"
 
 // The table's values the projection fixes.
 const (
-	// dailyObjectiveKill is the one objective kind the template carries.
+	// dailyObjectiveKill is a kill count of the row's monsters.
 	dailyObjectiveKill = "kill"
+	// dailyObjectiveJobWar is taking part in a Job War run on the day
+	// (port-only, custom): a hunter base or a thief sale credited.
+	dailyObjectiveJobWar = "jobwar"
+	// DailyObjectivePvp is a count of PvP Queue matches fought to their
+	// verdict (port-only, custom): whatever the PvP Queue completes.
+	DailyObjectivePvp = "pvp"
 	// dailyKindByte is the talk turn-in (KindByte 1): the journal's
 	// reward window shows the rewards; the manager takes the quest back.
 	dailyKindByte = 1
@@ -50,6 +59,12 @@ const (
 	dailyCompletionsPerDay = 1
 	// dailyClosedReason marks a disabled row's daily as never offered.
 	dailyClosedReason = "disabled in daily-quests.json"
+	// dailyJobRequiredTalk is the jobRequired text's talk suffix, after
+	// the template's _01/_05/_06.
+	dailyJobRequiredTalk = "_07"
+	// dailyMaxJobExpPercent: a job EXP reward is at most one grade's whole
+	// requirement.
+	dailyMaxJobExpPercent = 100
 )
 
 //go:embed dailyquests/daily-quests.json
@@ -70,6 +85,7 @@ daily is offered to; across that band its manager is always marked.
 type DailyQuestRow struct {
 	Codename  string              `json:"codename"`
 	ID        uint32              `json:"id"`
+	Road      bool                `json:"road"`
 	Enabled   bool                `json:"enabled"`
 	Npc       string              `json:"npc"`
 	MinLevel  uint8               `json:"minLevel"`
@@ -79,7 +95,8 @@ type DailyQuestRow struct {
 	Text      DailyQuestText      `json:"text"`
 }
 
-// DailyQuestObjective is a row's objective: kill count of the monsters.
+// DailyQuestObjective is a row's objective: kill count of the monsters,
+// or jobwar, which names neither.
 type DailyQuestObjective struct {
 	Kind     string   `json:"kind"`
 	Monsters []string `json:"monsters"`
@@ -88,14 +105,22 @@ type DailyQuestObjective struct {
 
 // DailyQuestRewards is a row's rewards and its honor's two opt-outs.
 type DailyQuestRewards struct {
+	SkillExp    int64 `json:"skillExp"`
 	Exp         int64 `json:"exp"`
 	SkillPoints int64 `json:"skillPoints"`
-	Honor       int64 `json:"honor"`
-	HonorRanked *bool `json:"honorRanked"`
-	HonorCapped *bool `json:"honorCapped"`
+	Gold        int64 `json:"gold"`
+	// JobExp is the ceiling of a job EXP reward, JobExpPercent its share
+	// of the current grade's requirement (1-100); both or neither.
+	JobExp        int64 `json:"jobExp"`
+	JobExpPercent int64 `json:"jobExpPercent"`
+	Honor         int64 `json:"honor"`
+	HonorRanked   *bool `json:"honorRanked"`
+	HonorCapped   *bool `json:"honorCapped"`
 }
 
 // DailyQuestText is a row's English texts; the importer stages them.
+// JobRequired answers a job EXP turn-in by a character holding no hunter
+// or thief job: a jobwar row needs it, a kill row has none.
 type DailyQuestText struct {
 	Title         string `json:"title"`
 	Objective     string `json:"objective"`
@@ -105,6 +130,7 @@ type DailyQuestText struct {
 	CountLimit    string `json:"countLimit"`
 	RewardTitle   string `json:"rewardTitle"`
 	RewardBody    string `json:"rewardBody"`
+	JobRequired   string `json:"jobRequired"`
 }
 
 /*
@@ -161,12 +187,16 @@ func (row DailyQuestRow) validate() error {
 		return fmt.Errorf("daily quest %q needs a codename, an id and an npc", row.Codename)
 	case row.MinLevel == 0 || row.MaxLevel != 0 && row.MaxLevel < row.MinLevel:
 		return fmt.Errorf("daily quest %s: level band %d-%d (minLevel 1 or more, maxLevel 0 or at least minLevel)", row.Codename, row.MinLevel, row.MaxLevel)
-	case row.Objective.Kind != dailyObjectiveKill:
-		return fmt.Errorf("daily quest %s: objective kind %q (only %q)", row.Codename, row.Objective.Kind, dailyObjectiveKill)
-	case len(row.Objective.Monsters) == 0 || row.Objective.Count == 0:
-		return fmt.Errorf("daily quest %s: a kill objective needs monsters and a count", row.Codename)
-	case row.Rewards.Exp < 0 || row.Rewards.SkillPoints < 0 || row.Rewards.Honor < 0:
+	case row.Rewards.Exp < 0 || row.Rewards.SkillPoints < 0 || row.Rewards.Gold < 0 || row.Rewards.JobExp < 0 || row.Rewards.Honor < 0:
 		return fmt.Errorf("daily quest %s: negative reward", row.Codename)
+	case (row.Rewards.JobExp > 0) != (row.Rewards.JobExpPercent > 0) || row.Rewards.JobExpPercent < 0 || row.Rewards.JobExpPercent > dailyMaxJobExpPercent:
+		return fmt.Errorf("daily quest %s: jobExp (ceiling) and jobExpPercent (1-%d) go together", row.Codename, dailyMaxJobExpPercent)
+	}
+	if err := row.validateRoad(); err != nil {
+		return err
+	}
+	if err := row.validateObjective(); err != nil {
+		return err
 	}
 	for field, text := range row.Text.byField() {
 		if strings.TrimSpace(text) == "" {
@@ -178,17 +208,61 @@ func (row DailyQuestRow) validate() error {
 
 /*
 ================
+DailyQuestRow.validateObjective
+
+A kill row names its monsters and count and has no jobRequired text; a
+jobwar row names neither and needs the text, which answers its job EXP
+turn-in outside a job.
+================
+*/
+func (row DailyQuestRow) validateObjective() error {
+	objective := row.Objective
+	switch objective.Kind {
+	case dailyObjectiveKill:
+		if len(objective.Monsters) == 0 || objective.Count == 0 {
+			return fmt.Errorf("daily quest %s: a kill objective needs monsters and a count", row.Codename)
+		}
+		if row.Text.JobRequired != "" {
+			return fmt.Errorf("daily quest %s: jobRequired is a jobwar row's text", row.Codename)
+		}
+	case dailyObjectiveJobWar:
+		if len(objective.Monsters) != 0 || objective.Count != 0 {
+			return fmt.Errorf("daily quest %s: a jobwar objective names no monsters and no count", row.Codename)
+		}
+		if strings.TrimSpace(row.Text.JobRequired) == "" {
+			return fmt.Errorf("daily quest %s: a jobwar row needs its jobRequired text", row.Codename)
+		}
+	case DailyObjectivePvp:
+		if len(objective.Monsters) != 0 || objective.Count == 0 {
+			return fmt.Errorf("daily quest %s: a pvp objective needs a count and names no monsters", row.Codename)
+		}
+		if row.Text.JobRequired != "" {
+			return fmt.Errorf("daily quest %s: jobRequired is a jobwar row's text", row.Codename)
+		}
+	default:
+		return fmt.Errorf("daily quest %s: objective kind %q (%q, %q or %q)", row.Codename, objective.Kind, dailyObjectiveKill, dailyObjectiveJobWar, DailyObjectivePvp)
+	}
+	return nil
+}
+
+/*
+================
 DailyQuestText.byField
 
-The texts by their JSON field names, the keys dailyQuestSymbols uses.
+The texts by their JSON field names, the keys dailyQuestSymbols uses;
+jobRequired only when the row has it (a kill row has none).
 ================
 */
 func (text DailyQuestText) byField() map[string]string {
-	return map[string]string{
+	fields := map[string]string{
 		"title": text.Title, "objective": text.Objective, "offer": text.Offer, "complete": text.Complete,
 		"inventoryFull": text.InventoryFull, "countLimit": text.CountLimit,
 		"rewardTitle": text.RewardTitle, "rewardBody": text.RewardBody,
 	}
+	if text.JobRequired != "" {
+		fields["jobRequired"] = text.JobRequired
+	}
+	return fields
 }
 
 /*
@@ -197,12 +271,13 @@ dailyQuestSymbols
 
 The text symbol of each text field, keyed like DailyQuestText.byField:
 the native quest symbol families (SN_, SN_PAY_, SN_PAYCON_, SN_CON_,
-SN_TALK_) under the quest's codename. The importer writes these names.
+SN_TALK_) under the quest's codename, jobRequired (SN_TALK_<code>_07)
+only for a row that has the text. The importer writes these names.
 ================
 */
-func dailyQuestSymbols(codename string) map[string]string {
+func dailyQuestSymbols(codename string, text DailyQuestText) map[string]string {
 	talk := "SN_TALK_" + codename
-	return map[string]string{
+	symbols := map[string]string{
 		"title":         "SN_" + codename,
 		"objective":     "SN_CON_" + codename + "_1",
 		"offer":         talk + "_01",
@@ -212,6 +287,10 @@ func dailyQuestSymbols(codename string) map[string]string {
 		"rewardTitle":   "SN_PAY_" + codename,
 		"rewardBody":    "SN_PAYCON_" + codename,
 	}
+	if text.JobRequired != "" {
+		symbols["jobRequired"] = talk + dailyJobRequiredTalk
+	}
+	return symbols
 }
 
 /*
@@ -220,7 +299,7 @@ DailyQuestRow.spec
 ================
 */
 func (row DailyQuestRow) spec() QuestSpec {
-	symbols := dailyQuestSymbols(row.Codename)
+	symbols := dailyQuestSymbols(row.Codename, row.Text)
 	spec := QuestSpec{
 		Codename:             row.Codename,
 		KindByte:             dailyKindByte,
@@ -229,10 +308,16 @@ func (row DailyQuestRow) spec() QuestSpec {
 		KillCount:            row.Objective.Count,
 		RewardExp:            row.Rewards.Exp,
 		RewardSkillPoints:    row.Rewards.SkillPoints,
+		RewardGold:           row.Rewards.Gold,
+		RewardJobExp:         row.Rewards.JobExp,
+		RewardJobExpPercent:  row.Rewards.JobExpPercent,
+		JobRequiredSymbol:    symbols["jobRequired"],
 		RewardHonor:          row.Rewards.Honor,
 		RewardHonorUnranked:  row.Rewards.HonorRanked != nil && !*row.Rewards.HonorRanked,
 		RewardHonorUncapped:  row.Rewards.HonorCapped != nil && !*row.Rewards.HonorCapped,
-		DailyReset:           true,
+		DailyReset:           !row.Road,
+		Road:                 row.Road,
+		RewardSkillExp:       row.Rewards.SkillExp,
 		MaxCompletions:       dailyCompletionsPerDay,
 		MinLevel:             row.MinLevel,
 		MaxLevel:             row.MaxLevel,
@@ -243,6 +328,20 @@ func (row DailyQuestRow) spec() QuestSpec {
 		CompletePromptSymbol: symbols["complete"],
 		InventoryFullSymbol:  symbols["inventoryFull"],
 		CountLimitSymbol:     symbols["countLimit"],
+	}
+	if row.Objective.Kind == dailyObjectiveJobWar {
+		spec.Objective = ObjectiveJobWar
+		spec.KillMonsterCodenames = nil
+	}
+	if row.Objective.Kind == DailyObjectivePvp {
+		spec.Objective = ObjectivePvpMatch
+		spec.KillMonsterCodenames = nil
+	}
+	if row.Road {
+		spec.DivideType = roadShareType
+		if !RoadEnabled() {
+			spec.AcceptanceUnavailable = EnvRoad + " is off"
+		}
 	}
 	if !row.Enabled {
 		spec.AcceptanceUnavailable = dailyClosedReason
@@ -265,6 +364,24 @@ func dailyQuestSpecs() []QuestSpec {
 
 /*
 ================
+DailyHonorQuests
+
+Return the enabled, paying rows for the public guide. The caller
+checks the shard switches for the managers and the objectives.
+================
+*/
+func DailyHonorQuests() []DailyQuestRow {
+	var rows []DailyQuestRow
+	for _, row := range dailyQuestRows {
+		if row.Enabled && row.Rewards.Honor > 0 {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+/*
+================
 DailyQuestCodenames
 
 The table's codenames, only the enabled rows' when enabledOnly.
@@ -273,7 +390,7 @@ The table's codenames, only the enabled rows' when enabledOnly.
 func DailyQuestCodenames(enabledOnly bool) []string {
 	var codes []string
 	for _, row := range dailyQuestRows {
-		if row.Enabled || !enabledOnly {
+		if (row.Enabled && (!row.Road || RoadEnabled())) || !enabledOnly {
 			codes = append(codes, row.Codename)
 		}
 	}
@@ -301,6 +418,23 @@ func DailyQuestsFromEnv(getenv func(string) string) (bool, error) {
 
 /*
 ================
+DailyQuestCodenamesOfKind
+
+The table's codenames whose objective is kind ("kill", "jobwar", "pvp").
+================
+*/
+func DailyQuestCodenamesOfKind(kind string) []string {
+	var codes []string
+	for _, row := range dailyQuestRows {
+		if row.Objective.Kind == kind {
+			codes = append(codes, row.Codename)
+		}
+	}
+	return codes
+}
+
+/*
+================
 Definitions.CloseDailyQuests
 
 Marks every daily of the table unavailable for acceptance (the switch is
@@ -308,7 +442,20 @@ off). Called once at boot, before any character can talk to a manager.
 ================
 */
 func (d *Definitions) CloseDailyQuests(reason string) {
-	for _, code := range DailyQuestCodenames(false) {
+	d.CloseDailyQuestCodenames(DailyQuestCodenames(false), reason)
+}
+
+/*
+================
+Definitions.CloseDailyQuestCodenames
+
+Marks the named dailies unavailable for acceptance (a jobwar daily on a
+shard without the Job War); an accepted one still turns in. Called once
+at boot.
+================
+*/
+func (d *Definitions) CloseDailyQuestCodenames(codes []string, reason string) {
+	for _, code := range codes {
 		if def, ok := d.byCodename[code]; ok {
 			def.AcceptanceUnavailable = reason
 		}

@@ -9,7 +9,7 @@ live roster, talk, and apply through the real conversation choice;
 the start matches them into world 107; they fight over the treasure
 boxes through the object-select lane; the clock returns them and
 pays the win and lose rewards - the EXP and, since #4375 staged the
-reward items, the rune seals and stones too - with the status
+reward items, the scrolls and stones too - with the status
 snapshots recording each phase. With the switch off there is no
 manager, no rows and no tick. The draw reward shares this path
 (TestStyriaClockDecidesWinAndDraw).
@@ -193,7 +193,7 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 
 	// The fight: the hunter banks the east box twice (past its
 	// refill) and the thief answers once at the west box.
-	styriaStandAt(rt, hunter, simulation.Spawn{RegionID: 32242, X: 1100, Z: -1832})
+	styriaStandAt(rt, hunter, simulation.Spawn{RegionID: 32242, X: 713, Y: -1832, Z: 7})
 	if outcome := rt.HandleObjectSelect(testDivision, hunter, selectBody(242003)); outcome.Selected != 242003 {
 		t.Fatalf("hunter's east box click = %+v", outcome)
 	}
@@ -201,7 +201,7 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 	if outcome := rt.HandleObjectSelect(testDivision, hunter, selectBody(242003)); outcome.Selected != 242003 {
 		t.Fatalf("hunter's refilled box click = %+v", outcome)
 	}
-	styriaStandAt(rt, thief, simulation.Spawn{RegionID: 31985, X: 650, Z: -1832})
+	styriaStandAt(rt, thief, simulation.Spawn{RegionID: 31985, X: 1037, Y: -1832, Z: 1902})
 	if outcome := rt.HandleObjectSelect(testDivision, thief, selectBody(242000)); outcome.Selected != 242000 {
 		t.Fatalf("thief's west box click = %+v", outcome)
 	}
@@ -225,18 +225,12 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 		t.Fatalf("loser skill exp gained %d, want the level-20 band 670", got)
 	}
 	// The item half (#4375): the tree's reward rows resolve, so the
-	// grants land - the winner holds a seal of each rune and five of
-	// each stone, the loser one of each stone.
+	// grants land - the winner holds two resurrection scrolls. The loser
+	// hit nobody and gets none.
 	styriaAssertRewardItems(t, rt, hunter, map[string]int64{
-		styria.MagicRuneSealCodename:    styria.RewardRuneSealsWin,
-		styria.StrengthRuneSealCodename: styria.RewardRuneSealsWin,
-		styria.BlueStoneCodename:        styria.RewardStonesWin,
-		styria.BlackStoneCodename:       styria.RewardStonesWin,
+		styria.ResurrectionScrollCodename: styria.RewardResurrectionScrollsWin,
 	})
-	styriaAssertRewardItems(t, rt, thief, map[string]int64{
-		styria.BlueStoneCodename:  styria.RewardStonesLose,
-		styria.BlackStoneCodename: styria.RewardStonesLose,
-	})
+	styriaAssertRewardItems(t, rt, thief, map[string]int64{styria.ResurrectionScrollCodename: 0})
 	if status, ok := statusLog.last("Hunter"); !ok || status.Phase != 2 || status.Outcome != 1 ||
 		int64(status.JobExp) != styria.RewardJobExpWin || status.SkillExp != 670 {
 		t.Fatalf("hunter result snapshot = %+v, %v", status, ok)
@@ -259,10 +253,7 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 		t.Fatalf("winner paid twice: job contribution = %d", got)
 	}
 	styriaAssertRewardItems(t, rt, hunter, map[string]int64{
-		styria.MagicRuneSealCodename:    styria.RewardRuneSealsWin,
-		styria.StrengthRuneSealCodename: styria.RewardRuneSealsWin,
-		styria.BlueStoneCodename:        styria.RewardStonesWin,
-		styria.BlackStoneCodename:       styria.RewardStonesWin,
+		styria.ResurrectionScrollCodename: styria.RewardResurrectionScrollsWin,
 	})
 }
 

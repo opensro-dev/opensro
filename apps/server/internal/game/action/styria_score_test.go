@@ -128,7 +128,7 @@ func TestStyriaBoxScoresRefillsAndRefusesAfar(t *testing.T) {
 	}
 
 	// The hunter stands at the east box and opens it.
-	styriaStandAt(rt, hunter, simulation.Spawn{RegionID: 32242, X: 1100, Z: -1832})
+	styriaStandAt(rt, hunter, simulation.Spawn{RegionID: 32242, X: 713, Y: -1832, Z: 7})
 	outcome, handled = rt.styriaSelect(testDivision, hunter, 242003)
 	if !handled || outcome.Selected != 242003 {
 		t.Fatalf("box click = %+v, %v", outcome, handled)
@@ -154,7 +154,7 @@ func TestStyriaBoxScoresRefillsAndRefusesAfar(t *testing.T) {
 	}
 
 	// The thief takes the west box for their own side.
-	styriaStandAt(rt, thief, simulation.Spawn{RegionID: 31985, X: 650, Z: -1832})
+	styriaStandAt(rt, thief, simulation.Spawn{RegionID: 31985, X: 1037, Y: -1832, Z: 1902})
 	if _, handled = rt.styriaSelect(testDivision, thief, 242000); !handled {
 		t.Fatal("the thief's box click went unanswered")
 	}
@@ -293,5 +293,15 @@ func TestStyriaBoxNeedsALiveMatch(t *testing.T) {
 	rt.styria = nil
 	if _, handled := rt.styriaSelect(testDivision, hunter, 242000); handled {
 		t.Fatal("a box answered with the engine off")
+	}
+}
+
+func TestStyriaFailedEntryNotifiesApplicants(t *testing.T) {
+	rt := &Runtime{}
+	var notices styriaPushLog
+	notices.arm(rt)
+	rt.styriaStartMatch(testDivision, []StyriaRegistrant{{Name: "queued", Division: testDivision}}, 0)
+	if !notices.heard("queued", "the arena is unavailable") {
+		t.Fatal("registration silently lost")
 	}
 }

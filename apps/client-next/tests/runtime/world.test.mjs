@@ -819,20 +819,15 @@ test("a resumed session keeps the party, so the next member delta applies after 
 	drain();
 	world.step( 5 );
 	// Loading completes: travelReady retires the login's reset latch.
-	// The Experimental warp-arrival row is on for this arrival (below, the
-	// resumed arrival runs with it off, the native silence).
-	world.experimental( { warpArrivalSound: true } );
 	world.ready();
 	first.receive( 0xb0d5, party.seed );
 	first.receive( 0x35d6, party.roster );
 	world.step( 6 );
-	// travelReady publishes the arrival's own cue: the table's portal-out
-	// row (SND_WARP, gatein.wav) rides the first batch after the ready.
 	const arrival = world.take();
 	if ( !arrival ) throw Error( "No batch after the ready" );
 	assert.ok(
-		arrival.events.some( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ),
-		"The world's ready plays the portal-out cue"
+		arrival.events.filter( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ).length === 1,
+		"One portal cue after login"
 	);
 	world.ack( arrival.sequence );
 	presentation.apply( arrival );
@@ -854,17 +849,14 @@ test("a resumed session keeps the party, so the next member delta applies after 
 	world.step( 10 );
 	drain();
 	world.step( 11 );
-	// The resumed arrival runs with the warp-arrival row off (its default):
-	// no portal-out cue rides the batch - the native arrival is silent.
-	world.experimental( { warpArrivalSound: false } );
 	world.ready();
 	second.receive( 0x3e58, party.delta( 21 ) );
 	world.step( 12 );
 	const resumedArrival = world.take();
 	if ( resumedArrival ) {
 		assert.ok(
-			!resumedArrival.events.some( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ),
-			"With the row off, the arrival plays no portal-out cue"
+			resumedArrival.events.filter( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ).length === 1,
+			"One portal cue after a resumed login"
 		);
 		world.ack( resumedArrival.sequence );
 		presentation.apply( resumedArrival );
@@ -1462,6 +1454,49 @@ test("a rider's walk/run switches the vehicle that carries the path", () => {
 	owner.dispose();
 });
 
+test("a walker who sits down and stands up again still walks (858450)", () => {
+	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
+	owner.bootstrap( { ...bootstrap, refObjSnapshot: [ { refObjId: 1, kind: "npc" } ] } );
+	flush( owner );
+	const spawned = Buffer.alloc( 49 );
+	spawned.writeUInt32LE( 1 );
+	spawned.writeUInt32LE( 7, 4 );
+	spawned.writeUInt16LE( 257, 8 );
+	spawned[25] = 3;
+	spawned.writeFloatLE( 8, 32 );
+	spawned.writeFloatLE( 22, 36 );
+	spawned.writeFloatLE( 100, 40 );
+	spawned[45] = 1;
+	owner.receive( { opcode: 0x30d7, payload: spawned }, 0 );
+	/*
+================
+state
+================
+	*/
+	function state( mode ) {
+		owner.receive( { opcode: 0x3122, payload: Uint8Array.of( 7, 0, 0, 0, 1, mode ) }, 0 );
+		return owner.read( 7 ).movementMode;
+	}
+	assert.equal( state( 4 ), 4 );
+	assert.equal( state( 0 ), 0, "a runner stands up as before" );
+	assert.equal( state( 2 ), 2 );
+	assert.equal( state( 4 ), 4 );
+	assert.equal( state( 4 ), 4, "a repeated sit keeps the gait" );
+	assert.equal( state( 0 ), 2, "the walk/run icon and gait stay on walk" );
+	const move = Buffer.alloc( 14 );
+	move.writeUInt32LE( 7 );
+	move[4] = 1;
+	move.writeUInt16LE( 257, 5 );
+	move.writeInt16LE( 100, 7 );
+	owner.receive( { opcode: 0xb738, payload: move }, 0 );
+	owner.step( 500 );
+	assert.ok( Math.abs( owner.read( 7 ).x - 4 ) < 1e-8, "8 units a second, not 22" );
+	assert.equal( state( 4 ), 4 );
+	assert.equal( state( 3 ), 3, "a run order ends the kept walk" );
+	assert.equal( state( 0 ), 0 );
+	owner.dispose();
+});
+
 test("motion preserves authoritative gait and mount metadata across ticks and stops", () => {
 	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
 	owner.bootstrap( {
@@ -1961,6 +1996,13 @@ test("reset acknowledgement and readiness are per travel generation for both nat
 		world.ready();
 		world.ready();
 		assert.equal( count( 0x3012 ), ready + 1 );
+		world.step( 9 );
+		let warps = 0;
+		while ( (batch = world.take()) ) {
+			warps += batch.events.filter( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ).length;
+			world.ack( batch.sequence );
+		}
+		assert.equal( warps, 1, "one portal-out cue per completed teleport" );
 	}
 	world.dispose();
 });
@@ -3973,6 +4015,19 @@ test("wind burst is ordered feedback independent of a despawned clone", () => {
 Crow cue admission
 ================
 */
+test("an Enraged unique's debuff area cast is journaled whole or not at all", () => {
+	const owner = createEntities(), p = Buffer.alloc( 8 );
+	p.writeUInt32LE( 100002 );
+	p.writeFloatLE( 130, 4 );
+	owner.receive( { opcode: 0x3fe4, payload: p } );
+	assert.deepEqual( flush( owner ).events, [ { kind: "enraged-blast", gid: 100002, radius: 130 } ] );
+	assert.throws( () => owner.receive( { opcode: 0x3fe4, payload: p.subarray( 1 ) } ) );
+	for ( const bad of [ 0, -1, 501, NaN ] ) {
+		p.writeFloatLE( bad, 4 );
+		assert.throws( () => owner.receive( { opcode: 0x3fe4, payload: p } ) );
+	}
+});
+
 test("crow skill cues accept bounded books/kinds and reject malformed positions", () => {
 	const owner = createEntities(), p = Buffer.alloc( 20 );
 	p.writeUInt32LE( 100002 );
@@ -4468,4 +4523,89 @@ test("a record that stops streaming still times out", async t => {
 	assert.equal( world.status().phase, "reconnecting", "silence after the bytes still fails" );
 	assert.equal( sockets.length, 0, "the retry has not run yet" );
 	world.dispose();
+});
+
+test("a lost fresh ticket backs off, redacts the browser error and opens one transport", async t => {
+	const sockets = socketHarness( t );
+	let attempts = 0;
+	const world = createWorldSession(
+		async () => {
+			if ( ++attempts === 1 ) throw new TypeError( "fetch failed: private URL" );
+			return "ticket";
+		},
+		undefined,
+		ignoreIncident
+	);
+	t.after( () => world.dispose() );
+	world.enter( "fixture", "shard", "http://localhost:9000" );
+	await settle();
+	world.step( 1 );
+	assert.equal( world.status().phase, "reconnecting" );
+	assert.equal( world.status().error, "Transport connection failed" );
+	assert.equal( sockets.length, 0 );
+	world.step( 251 );
+	await settle();
+	world.step( 252 );
+	assert.equal( sockets.length, 1 );
+	assert.equal( attempts, 2 );
+});
+
+/*
+================
+expiredTicket
+
+A session whose first transport the server refuses at HELLO: an expired
+admission ticket (BYE 8, ByeReasonUnauthorized), before any WELCOME.
+================
+*/
+async function expiredTicket( t ) {
+	const sockets = socketHarness( t ), mints = [];
+	const world = createWorldSession(
+		async kind => {
+			mints.push( kind );
+			return "ticket";
+		},
+		undefined,
+		ignoreIncident
+	);
+	t.after( () => world.dispose() );
+	world.enter( "fixture", "shard", "http://localhost:9000" );
+	await settle();
+	world.step( 1 );
+	sockets[0].onopen();
+	sockets[0].receive( 5, Uint8Array.of( 8 ) );
+	world.step( 2 );
+	return { world, sockets, mints };
+}
+
+test("a fresh entry whose ticket expired before the server read it mints another and enters", async t => {
+	const { world, sockets, mints } = await expiredTicket( t );
+	assert.equal( world.status().phase, "reconnecting" );
+	world.step( 252 );
+	await settle();
+	world.step( 253 );
+	assert.equal( sockets.length, 2, "a second transport opened" );
+	sockets[1].onopen();
+	sockets[1].receive( 2, welcome() );
+	world.step( 254 );
+	await settle();
+	world.step( 255 );
+	assert.deepEqual( mints, [ "transport", "transport", "enterworld" ] );
+});
+
+test("an account put out after the WELCOME is not entered again", async t => {
+	const { world, sockets, mints } = await expiredTicket( t );
+	world.step( 252 );
+	await settle();
+	world.step( 253 );
+	sockets[1].onopen();
+	sockets[1].receive( 2, welcome() );
+	world.step( 254 );
+	sockets[1].receive( 5, Uint8Array.of( 8 ) );
+	world.step( 255 );
+	assert.equal( world.status().phase, "disconnected" );
+	world.step( 60000 );
+	await settle();
+	assert.equal( sockets.length, 2 );
+	assert.equal( mints.filter( kind => kind === "transport" ).length, 2 );
 });

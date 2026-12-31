@@ -1,11 +1,10 @@
 /*
 ===========================================================================
 
-bootstrap_shipwreck_test.go - the Shipwreck-from-90 rule at world entry
+bootstrap_shipwreck_test.go - optional shard rules at world entry
 
-The port-only SRO_SHIPWRECK_FROM_90 rule reaches the client as
-shipwreckFrom90 in each of the bootstrap's three wire views; off, the
-key is absent (native).
+The Shipwreck and party travel switches are independent. Each enabled
+rule reaches all three bootstrap views. Disabled keys stay absent.
 
 ===========================================================================
 */
@@ -20,22 +19,35 @@ import (
 
 /*
 ================
-TestBootstrapPublishesShipwreckFrom90
+TestBootstrapPublishesIndependentTravelRules
 ================
 */
-func TestBootstrapPublishesShipwreckFrom90(t *testing.T) {
+func TestBootstrapPublishesIndependentTravelRules(t *testing.T) {
 	for _, on := range []bool{false, true} {
-		r := &BootstrapResult{NativeResult: nativeResultSuccess, ShipwreckFrom90: on}
-		views := map[string]any{"full": r, "blob": r.blobView(), "reference": r.referenceBlobView()}
-		for name, view := range views {
-			raw, err := json.Marshal(view)
-			if err != nil {
-				t.Fatalf("%s view (on=%v): %v", name, on, err)
-			}
-			got := strings.Contains(string(raw), `"shipwreckFrom90":true`)
-			if got != on || (!on && strings.Contains(string(raw), "shipwreckFrom90")) {
-				t.Fatalf("%s view (on=%v) published shipwreckFrom90=%v: %s", name, on, got, raw)
-			}
+		r := &BootstrapResult{NativeResult: nativeResultSuccess, ShipwreckFrom90: on, ReverseReturnParty: !on}
+		checkOptionalRule(t, r, "shipwreckFrom90", on)
+		checkOptionalRule(t, r, "reverseReturnParty", !on)
+	}
+}
+
+/*
+================
+checkOptionalRule
+
+Only enabled rules may appear, in all three world-entry shapes.
+================
+*/
+func checkOptionalRule(t *testing.T, r *BootstrapResult, key string, on bool) {
+	t.Helper()
+	views := map[string]any{"full": r, "blob": r.blobView(), "reference": r.referenceBlobView()}
+	for name, view := range views {
+		raw, err := json.Marshal(view)
+		if err != nil {
+			t.Fatalf("%s view (on=%v): %v", name, on, err)
+		}
+		got := strings.Contains(string(raw), `"`+key+`":true`)
+		if got != on || (!on && strings.Contains(string(raw), key)) {
+			t.Fatalf("%s view (on=%v) published %s=%v: %s", name, on, key, got, raw)
 		}
 	}
 }

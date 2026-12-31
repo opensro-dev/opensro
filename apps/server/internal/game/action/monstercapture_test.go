@@ -156,3 +156,22 @@ func TestMonsterMaskRefusesAnyGradeButNormal(t *testing.T) {
 		}
 	}
 }
+
+/*
+==================
+TestMonsterMaskMissingEssenceDiagnostic
+
+An imported row whose item cannot be resolved must leave an auditable
+refusal even when the approach has already completed.
+==================
+*/
+func TestMonsterMaskMissingEssenceDiagnostic(t *testing.T) {
+	rt, _, c, corpse := corpseFixture(t, true, func(r *monster.MonsterRef) { r.Level = 20 })
+	delete(rt.deps.ItemReferences().(staticItemSource), "ITEM_ETC_TRANS_MONSTER")
+	before := *c.CurrentMP
+	result := castCapture(rt, c, corpse.Gid)
+	if result.DiagnosticRefusal != "capture-item-unavailable" || *c.CurrentMP != before ||
+		len(rt.CharacterGroundItems(testDivision, c)) != 0 {
+		t.Fatalf("missing essence: refusal=%q MP=%d", result.DiagnosticRefusal, *c.CurrentMP)
+	}
+}

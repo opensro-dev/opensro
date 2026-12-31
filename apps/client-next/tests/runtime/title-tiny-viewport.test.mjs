@@ -52,7 +52,7 @@ function assertRect( rect, context ) {
 	assert.ok( rect[2] >= 0 && rect[3] >= 0, `${context}: nonnegative ${rect}` );
 }
 
-for ( const phase of [ "login", "dock", "create", "customize", "delete-character", "restore-character" ] ) {
+for ( const phase of [ "intro", "login", "dock", "create", "customize", "delete-character", "restore-character" ] ) {
 	for ( const race of /** @type {const} */ ([ 0, 1 ]) ) {
 		test(`${phase} race ${race}: tiny viewport keeps geometry valid and recovers desktop layout`, t => {
 			const owner = titleFixture();
@@ -66,7 +66,7 @@ for ( const phase of [ "login", "dock", "create", "customize", "delete-character
 				generation: 1,
 				elapsed: 10,
 				alpha: 1,
-				logoAlpha: 0,
+				logoAlpha: phase === "intro" ? .5 : 0,
 				error: null,
 				race,
 				dialog: modal ?
@@ -142,3 +142,44 @@ for ( const phase of [ "login", "dock", "create", "customize", "delete-character
 		});
 	}
 }
+
+test("the skipped intro paints only the sign-in backdrop and leaves login controls in place", t => {
+	const owner = titleFixture();
+	t.after( () => owner.dispose() );
+	/** @param {import("../../src/engine/contracts/frontend.ts").FrontendPhase} phase */
+	function render( phase, w, h, skippedIntro = true ) {
+		return owner.render( { phase, skippedIntro, generation: 1, elapsed: 10, alpha: 1, logoAlpha: 0, error: null }, {
+			w,
+			h,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: false,
+			serverList: false,
+			input: { hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" }
+		} );
+	}
+	render( "loading-title", 844, 390 );
+	const art = render( "loading-title", 844, 390 ).quads[0].texture;
+	assert.ok( art.endsWith( "/loading_hotan.texture" ) );
+	assert.ok( readPublishedAssetBytesSync( art ).length );
+	for (
+		const phase of /** @type {const} */ ([ "loading-title", "intro", "login-reveal", "login", "login-accepted" ])
+	) {
+		assert.ok( render( phase, 844, 390 ).paths.includes( art ) );
+		assert.ok( !render( phase, 844, 390, false ).paths.includes( art ) );
+	}
+	for ( const [w, h] of [ [ 390, 844 ], [ 844, 390 ], [ 1280, 720 ], [ 2400, 600 ] ] ) {
+		const skipped = render( "login", w, h );
+		const ordinary = render( "login", w, h, false );
+		assert.deepEqual( skipped.controls, ordinary.controls );
+		const backdrop = skipped.quads[0];
+		assert.equal( backdrop.texture, art );
+		const [x, y, width, height] = backdrop.uv;
+		assert.ok( x >= 0 && y >= 0 && x + width <= 1 && y + height <= 1 );
+		assert.ok( Math.abs( width * 1024 / (height * 768) - w / backdrop.rect[3] ) < 1e-6 );
+	}
+	assert.ok( !render( "loading-dock", 844, 390 ).paths.includes( art ) );
+	assert.ok( !render( "dock", 844, 390 ).paths.includes( art ) );
+});

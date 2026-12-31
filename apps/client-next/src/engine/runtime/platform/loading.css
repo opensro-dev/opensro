@@ -9,6 +9,20 @@ compact live status strip; startup retains the full loading shell.
 ===========================================================================
 */
 
+/* Shared by the browser shell and bug reporter in the game and gallery. */
+:root {
+	--sro-shell-tool-border: 1px solid rgba(202, 165, 82, 0.38);
+	--sro-shell-panel-border: 1px solid #b59a5c66;
+	--sro-shell-tool-bg: rgba(6, 10, 14, 0.62);
+	--sro-shell-tool-bg-strong: rgba(6, 10, 14, 0.78);
+	--sro-shell-gold: #cba85e;
+	--sro-shell-parchment: #e9dfc9;
+	--sro-shell-highlight: #f0dca8;
+	--sro-shell-shadow: #0008;
+	--sro-shell-black: #000;
+	--sro-shell-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
 html,
 body,
 #root {
@@ -198,14 +212,90 @@ stays as retail drew it.
 	transform: none;
 }
 
+/* The HTML shell is visible before the engine has a progress estimate.
+   Keep the existing gauge for measured progress and animate only a small
+   highlight inside its track. Never manufacture a completion percentage. */
+.sro-boot-loading[data-active="true"]:not([data-error="true"]):not([data-native="true"]) .sro-boot-loading__bar-track::after {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 34%;
+	background: linear-gradient(90deg, transparent, #bc8030a6 28%, #ffe8a5 50%, #bc8030a6 72%, transparent);
+	animation: sro-boot-loading-pulse 1.65s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sro-boot-loading[data-active="true"]:not([data-error="true"]):not([data-native="true"]) .sro-boot-loading__bar-track::after {
+		animation: none;
+		display: none;
+	}
+}
+
+/* Keep the pre-bundle tap target larger than the text. */
+.sro-boot-loading__skip {
+	position: relative;
+	display: grid;
+	place-items: center;
+	min-width: 136px;
+	min-height: 44px;
+	margin-top: 6px;
+	color: #b7a688;
+	font-size: 12px;
+}
+
+.sro-boot-loading__skip input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.sro-boot-loading__skip span::after {
+	content: "";
+	display: inline-block;
+	margin-left: 6px;
+	width: 10px;
+	height: 8px;
+	background: currentColor;
+	clip-path: polygon(0 0, 70% 50%, 0 100%, 0 0, 84% 0, 100% 0, 100% 100%, 84% 100%, 84% 0);
+}
+
+.sro-boot-loading__skip:hover span,
+.sro-boot-loading__skip:active span {
+	color: #f0dfb7;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.sro-boot-loading__skip:has(input:focus-visible) {
+	outline: 1px solid #ffe4ab;
+}
+
+.sro-boot-loading__skip strong,
+.sro-boot-loading__skip input:checked + span,
+.sro-boot-loading[data-error="true"] .sro-boot-loading__skip,
+.sro-boot-loading[data-native="true"] .sro-boot-loading__skip,
+#root[data-sro-startup-stop] .sro-boot-loading__skip {
+	display: none;
+}
+
+.sro-boot-loading__skip input:checked ~ strong {
+	display: block;
+	font-weight: inherit;
+	color: #8ea7b7;
+}
+
 @keyframes sro-boot-loading-pulse {
 
 	0% {
-		transform: translateX(-120%);
+		transform: translateX(0);
 	}
 
 	100% {
-		transform: translateX(300%);
+		transform: translateX(193%);
 	}
 }
 
@@ -245,7 +335,7 @@ overlay so startup frames remain measurable.
 	gap: 4px;
 	pointer-events: none;
 	color: #d7e8ed;
-	font: 10px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 10px/1.35 var(--sro-shell-mono);
 }
 
 .sro-fps-chip__toggle {
@@ -253,10 +343,10 @@ overlay so startup frames remain measurable.
 	width: var(--hud-tools-height);
 	height: var(--hud-tools-height);
 	padding: 0;
-	border: 1px solid rgba(202, 165, 82, 0.38);
+	border: var(--sro-shell-tool-border);
 	border-radius: 3px;
-	background: rgba(6, 10, 14, 0.62);
-	color: #cba85e;
+	background: var(--sro-shell-tool-bg);
+	color: var(--sro-shell-gold);
 	pointer-events: auto;
 	cursor: pointer;
 	font: inherit;
@@ -276,7 +366,7 @@ overlay so startup frames remain measurable.
 }
 
 .sro-fps-chip__toggle:focus-visible {
-	outline: 2px solid #f0dca8;
+	outline: 2px solid var(--sro-shell-highlight);
 	outline-offset: 2px;
 }
 
@@ -288,7 +378,7 @@ overlay so startup frames remain measurable.
 	padding: 5px 7px;
 	border: 1px solid rgba(202, 165, 82, 0.28);
 	border-radius: 3px;
-	background: rgba(6, 10, 14, 0.78);
+	background: var(--sro-shell-tool-bg-strong);
 	text-align: right;
 	white-space: pre-line;
 	pointer-events: auto;
@@ -305,11 +395,11 @@ overlay so startup frames remain measurable.
 	width: min(560px,calc(100vw - 40px));
 	box-sizing: border-box;
 	padding: 18px 22px;
-	border: 1px solid #b59a5c66;
+	border: var(--sro-shell-panel-border);
 	border-radius: 12px;
 	background: #0b1119ee;
-	box-shadow: 0 12px 48px #0008;
-	color: #e9dfc9;
+	box-shadow: 0 12px 48px var(--sro-shell-shadow);
+	color: var(--sro-shell-parchment);
 	font: 13px/1.5 "Segoe UI",sans-serif;
 	pointer-events: none;
 }
@@ -421,7 +511,7 @@ under every loading layer (1000-1003).
 	color: #a89a7c;
 	font: 11px/1.4 "Segoe UI", Arial, sans-serif;
 	text-decoration: none;
-	text-shadow: 0 1px 2px #000;
+	text-shadow: 0 1px 2px var(--sro-shell-black);
 	white-space: nowrap;
 	opacity: .75;
 }
@@ -432,7 +522,7 @@ under every loading layer (1000-1003).
 
 .sro-title-credit:hover,
 .sro-title-credit:focus-visible {
-	color: #f0dca8;
+	color: var(--sro-shell-highlight);
 	opacity: 1;
 }
 
@@ -479,7 +569,7 @@ button. It keeps the boot overlay's palette.
 	padding: 4px 12px;
 	border: 1px solid rgba(202, 165, 82, 0.72);
 	background: #1a140a;
-	color: #f0dca8;
+	color: var(--sro-shell-highlight);
 	font: inherit;
 	cursor: pointer;
 }
@@ -526,7 +616,7 @@ The same uniform scale as loadingScreenQuads keeps both owners aligned.
 	width: 100%;
 	margin: 0;
 	text-align: right;
-	text-shadow: 0 1px 2px #000;
+	text-shadow: 0 1px 2px var(--sro-shell-black);
 }
 
 .sro-boot-loading[data-native="true"] .sro-boot-loading__label {
@@ -580,7 +670,7 @@ climb into the Now Loading art.
 	/* A phone is too narrow for the step, the file group, the bytes read and
 	   the rate on one line ("Loading scene models · world terrain · 8.9 MB
 	   read · 6 files ready"), so the detail wraps instead of ending in an
-	   ellipsis. Two lines stay reserved: the text changes several times a
+	   ellipsis. Reserve whole lines: the text changes several times a
 	   second and must not make the panel jump. */
 	.sro-boot-loading__detail {
 		min-height: 2.8em;
@@ -588,6 +678,12 @@ climb into the Now Loading art.
 		overflow: hidden;
 		overflow-wrap: anywhere;
 		white-space: normal;
+	}
+
+	.sro-boot-loading:not([data-native="true"]) .sro-boot-loading__detail {
+		min-height: 0;
+		height: 3.6em;
+		line-height: 1.2;
 	}
 }
 
@@ -609,7 +705,7 @@ Tall portrait phones and the desktop are untouched.
 	}
 
 	.sro-boot-loading__logo {
-		width: min(400px, 86vw);
+		width: min(400px, 86vw, max(80px, (100vh - var(--boot-reserved, 276px)) * 2.7));
 		margin-bottom: 10px;
 	}
 
@@ -617,6 +713,22 @@ Tall portrait phones and the desktop are untouched.
 		position: static;
 		margin-top: 10px;
 		transform: none;
+	}
+}
+
+@media (height < 422px) {
+	/* Give the logo the height of the duplicate Now Loading caption.
+	   Reserve two complete detail lines even on a short landscape phone. */
+	.sro-boot-loading__logo {
+		--boot-reserved: 231px;
+	}
+
+	.sro-boot-loading__native-label {
+		display: none;
+	}
+
+	.sro-boot-loading:not([data-native="true"]) .sro-boot-loading__detail {
+		height: 2.4em;
 	}
 }
 
@@ -760,7 +872,7 @@ it steps aside while the menu is open.
 	padding: 3px 8px 5px;
 	margin-bottom: 3px;
 	border-bottom: 1px solid rgba(202, 165, 82, 0.3);
-	color: #cba85e;
+	color: var(--sro-shell-gold);
 	font-size: 10px;
 	font-weight: 700;
 	letter-spacing: 0.12em;

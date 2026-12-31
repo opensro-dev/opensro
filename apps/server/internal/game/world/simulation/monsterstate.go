@@ -39,6 +39,7 @@ type divisionMonsterState struct {
 	approachActors  map[uint32]uint32
 	approachTargets map[uint32]*monsterApproachSquad
 	behavior        behaviorQueue
+	bootAI          bootAdmission
 	lease           instance.Lease
 	// worldCode is the codename of the world this population joins
 	// (INS_DEFAULT for the field); bare fixtures leave it empty.
@@ -49,6 +50,9 @@ type divisionMonsterState struct {
 	// scan of every hot and cold actor (StructureByZone). nil until the
 	// first query builds it; spawn and removal keep it current.
 	structureZones map[uint32]uint32
+	// A one-shot Forgotten World switch belongs to the layer, even while
+	// its door is outside the materialized population.
+	openTempleZones map[uint32]bool
 	// Boot fill bookkeeping (PopulationSettled). spawns counts placed nest
 	// spawns; fillPending holds every materialized nest outside a hive and
 	// every hive until its first callback visit that places nothing.
@@ -56,6 +60,7 @@ type divisionMonsterState struct {
 	spawns           uint64
 	fillPending      map[populationFillKey]struct{}
 	contributions    map[uint32]map[uint32]uint32 // victim -> credited actor -> damage argument
+	enragedLive      map[uint32]struct{}          // living Enraged uniques (enraged_live.go)
 	abnormalActive   map[uint32]struct{}          // active-only abnormal tick index; blocks live on instances
 	aiEvents         map[uint32][]monsterAIEvent  // fear/confusion tactics events awaiting the behavior step
 	pendingSummons   map[uint32]pendingMonsterSummon
@@ -92,10 +97,10 @@ type divisionMonsterState struct {
 	listedTwice       map[uint32]struct{}
 	uniqueNotices     []Frame
 	uniqueDeaths      map[uint32]bool
-	// uniqueKillers retains each slain unique's killer name for
+	// uniqueKillers retains the owner and public label for
 	// owners that judge a kill after the fact (the EventBot's
 	// Random Unique, #3537); cleared with the death record.
-	uniqueKillers map[uint32]string
+	uniqueKillers map[uint32]UniqueKillerNames
 	// uniqueTimes is the public tracker's spawn and death record
 	// (unique_states.go, port-only).
 	uniqueTimes map[uint32]*uniqueTimeline
@@ -127,6 +132,10 @@ type divisionMonsterState struct {
 	// nest has an entry; lifecycle is independent of transient entity gids.
 	nests    map[int]*nestRuntime
 	gidNests map[uint32]int
+	// sanctumKeeperRoots holds the roots each keeper nest hatched for
+	// its current open window, so CloseSanctumKeeper can take their
+	// summons out even after a keeper died (sanctum_keeper.go, #3787).
+	sanctumKeeperRoots map[int][]uint32
 	// structureOwners is the guild each camp nest's spawns carry, by
 	// catalog nest index (monster_structures.go SetStructureOwner).
 	structureOwners map[int]*monster.StructureOwner
@@ -155,6 +164,7 @@ type MonsterState struct {
 	abnormalContext MonsterAbnormalContext
 	archive         *monsterArchive
 	regionDormancy  bool
+	bootFilling     bool
 	// tacticsReplaced is set by a leg whose ops resolves tactics
 	// through a replacement (MonsterMoverOps.TacticsFor, fixtures
 	// only): the idle due then keeps its conservative cadence wake
@@ -162,13 +172,25 @@ type MonsterState struct {
 	tacticsReplaced bool
 	// Installed before listeners. Called outside the population mutex so
 	// character snapshots cannot invert the character -> population lock order.
-	players          func(string, int64) []PopulationPlayer
-	mu               sync.Mutex
-	template         monster.Template
-	counter          uint32
-	divs             map[string]*divisionMonsterState
-	worldAllocators  map[string]*instance.Registry
-	worldPopulations map[populationKey]*divisionMonsterState
+	players   func(string, int64) []PopulationPlayer
+	mu        sync.Mutex
+	template  monster.Template
+	refByCode map[string]uint32
+	counter   uint32
+	divs      map[string]*divisionMonsterState
+	// enraged holds the Enraged uniques' records by gid (enraged.go).
+	enraged map[uint32]*enragedRecord
+	// enragedEntryOf resolves a credited player's party key for the
+	// Enraged ledger (enraged_ledger.go). Guarded by mu.
+	enragedEntryOf func(division string, gid uint32) uint64
+	// treasures records the Treasure Rush chests by gid (treasure.go).
+	treasures map[uint32]*treasureRecord
+	// enragedAnchors is the open-world nests the Enraged search draws
+	// around, computed once (enraged_search.go).
+	enragedAnchors     []monster.NestRow
+	enragedAnchorsOnce sync.Once
+	worldAllocators    map[string]*instance.Registry
+	worldPopulations   map[populationKey]*divisionMonsterState
 	// uniqueNoticeWorlds are the instance worlds whose layers tell the
 	// division of their uniques (AnnounceUniqueWorld). Guarded by mu.
 	uniqueNoticeWorlds map[instance.DefinitionID]bool
@@ -282,10 +304,11 @@ NewMonsterState
 */
 func NewMonsterState(template monster.Template) *MonsterState {
 	return &MonsterState{
-		template: template,
-		divs:     make(map[string]*divisionMonsterState),
-		random:   rand.Float64,
-		clock:    time.Now,
+		template:  template,
+		refByCode: indexMonsterCodes(template.Refs),
+		divs:      make(map[string]*divisionMonsterState),
+		random:    rand.Float64,
+		clock:     time.Now,
 	}
 }
 
@@ -308,10 +331,10 @@ func (s *MonsterState) SetSpawnGroundResolver(resolver MonsterSpawnGroundResolve
 ==================
 SetSpawnClosedObjectCheck
 
-SetSpawnClosedObjectCheck installs the test a quest spawn that asks to avoid
-closed objects (QuestMonsterSpawn.AvoidClosedObjects) uses: true when a pose is
-inside a tree, rock or pillar nothing can walk out of or hit into. Wiring calls
-this before listeners start; without it the request is ignored.
+SetSpawnClosedObjectCheck installs the test every randomly placed quest,
+event, scroll and summoned monster uses: true when a pose is inside a tree, rock
+or pillar nothing can walk out of or hit into. Wiring calls this before
+listeners start; without it the first draw stands.
 ==================
 */
 func (s *MonsterState) SetSpawnClosedObjectCheck(check func(Spawn) bool) {
@@ -422,40 +445,60 @@ func (s *MonsterState) Reference(id uint32) (monster.MonsterRef, bool) {
 	return ref, ok
 }
 
-// ReferenceByCodename reads only immutable references, including quest-only
-// actors without a world nest. It never touches active or archived actors.
+/*
+================
+indexMonsterCodes
+
+Build once from the immutable template, including actors without nests.
+Keep ambiguous codes marked with the invalid reference ID so a third
+occurrence cannot make them unique again.
+================
+*/
+func indexMonsterCodes(refs map[uint32]monster.MonsterRef) map[string]uint32 {
+	ids := make(map[string]uint32, len(refs))
+	for id, ref := range refs {
+		if _, seen := ids[ref.Codename]; seen {
+			id = 0
+		}
+		ids[ref.Codename] = id
+	}
+	return ids
+}
+
 /*
 ================
 ReferenceByCodename
+
+Qualifying kills check for a temple pillar before rolling for a spawn.
+Resolve one reference without scanning the population template.
 ================
 */
 func (s *MonsterState) ReferenceByCodename(code string) (monster.MonsterRef, bool) {
-	var found monster.MonsterRef
-	for _, ref := range s.template.Refs {
-		if ref.Codename != code {
-			continue
-		}
-		if found.RefObjID != 0 {
-			return monster.MonsterRef{}, false
-		}
-		found = ref
+	id := s.refByCode[code]
+	if id == 0 {
+		return monster.MonsterRef{}, false
 	}
-	return found, found.RefObjID != 0
+	ref := s.template.Refs[id]
+	return ref, ref.RefObjID != 0
 }
 
 /*
 ================
 LevelReference
 
-The row of a level group for one level: the reference whose original
-codename (characterdata column 4, the group every MOB_FW_* level row
-names) is group and whose level is level, as the v1.188 server's
-character group lookup picks a siege summon's row for its user.
+The row of a level group for one level: the siege object whose original
+codename (characterdata column 4, the group every MOB_FW_* and
+COS_GUARD_* level row names) is group and whose level is level, as the
+v1.188 server's character group lookup picks a siege summon's row for its
+user. That server's groups hold siege objects alone
+(monster.SiegeObjectCandidate). Other rows name a guard as their original
+too: the Blue Berserk quests' soldiers (MOB_QT_CH_SOLDIER_*) copy the
+second spear and bow guards at levels 80, 95 and 100.
 ================
 */
 func (s *MonsterState) LevelReference(group string, level uint8) (monster.MonsterRef, bool) {
 	for _, ref := range s.template.Refs {
-		if ref.OriginalCodename == group && ref.Level == level {
+		if ref.OriginalCodename == group && ref.Level == level && monster.SiegeObjectCandidate(ref) {
 			return ref, true
 		}
 	}
@@ -796,6 +839,17 @@ func (s *MonsterState) Get(divisionID string, gid uint32) (monster.Instance, boo
 	instance := state.instances.slotValue(gid, &slot)
 	clearExpiredSummonAction(&instance, s.nowMillis())
 	return instance, true
+}
+
+/*
+================
+insideClosedObject
+
+Whether a landing point is inside a tree, rock or pillar.
+================
+*/
+func (s *MonsterState) insideClosedObject(point monster.SpawnPoint) bool {
+	return s.closedObject != nil && s.closedObject(spawnPointFrame(point))
 }
 
 /*

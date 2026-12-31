@@ -36,7 +36,7 @@ import type {
 	MarketRow,
 	MarketState
 } from "@/engine/contracts/market";
-import { MARKET_ARMOR_VALUES, MARKET_RARITY_VALUES } from "../../contracts/market";
+import { MARKET_ARMOR_VALUES, MARKET_RARITY_VALUES, MARKET_WEAPON_VALUES } from "../../contracts/market";
 import { MAX_RECORDED_DEGRADATIONS } from "../session/degradation-record";
 import type { CommercePreview } from "./commerce";
 import { commerceInteger } from "./commerce";
@@ -66,6 +66,9 @@ const MARKET_MAX_PRICE = 999_999_999_999;
 // two are pinned together by the server's pinned mine-answer fixture,
 // testdata/market_mine_max_fixture.json, #4111).
 const MARKET_ROW_LIMIT = 50;
+// The most active listings an account answer may name: the cap's own
+// ceiling (rules.openCap is read up to the same 1000).
+const MARKET_ACTIVE_LISTINGS_LIMIT = 1000;
 // The account page previews its listings and both offer lists in one
 // reference frame, so an item's preview slot runs up to three lists
 // (3 x MARKET_ROW_LIMIT).
@@ -321,6 +324,10 @@ export function marketRequestPayload( request: MarketRequest ): Uint8Array {
 				if ( !MARKET_ARMOR_VALUES.includes( request.armor ) ) throw Error( "Invalid market armor" );
 				body.armor = request.armor;
 			}
+			if ( request.weapon ) {
+				if ( !MARKET_WEAPON_VALUES.includes( request.weapon ) ) throw Error( "Invalid market weapon" );
+				body.weapon = request.weapon;
+			}
 			if ( request.currency ) body.currency = request.currency;
 			if ( request.sort ) body.sort = request.sort;
 			body.page = page;
@@ -508,6 +515,7 @@ export function createMarket( preview: ( row: CommercePreview ) => InventoryItem
 			category: r.category,
 			degree: commerceInteger( r.degree, MARKET_MAX_DEGREE ),
 			sealed: r.sealed === true,
+			...(r.rewardSale === true ? { rewardSale: true } : {}),
 			item: decodeItem( r.item )
 		};
 	};
@@ -643,6 +651,9 @@ export function createMarket( preview: ( row: CommercePreview ) => InventoryItem
 					silk: commerceInteger( m.silk ),
 					earnedSilk: commerceInteger( m.earnedSilk ),
 					warehouseGold: commerceInteger( m.warehouseGold, Number.MAX_SAFE_INTEGER ),
+					...(m.activeListings !== undefined ?
+						{ activeListings: commerceInteger( m.activeListings, MARKET_ACTIVE_LISTINGS_LIMIT ) } :
+						{}),
 					rules: {
 						feePercent: commerceInteger( rules.feePercent, 100 ),
 						durationMs: commerceInteger( rules.durationMs, Number.MAX_SAFE_INTEGER ),

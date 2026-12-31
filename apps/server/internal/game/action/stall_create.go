@@ -17,11 +17,9 @@ package action
 import (
 	"math/rand/v2"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/stall"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -183,7 +181,7 @@ func (rt *Runtime) stallPlaceRefusal(division string, c *enterworld.Character) u
 	if snapshot == nil {
 		return wire.StallErrBusy
 	}
-	if here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(snapshot)).Definition()); !ok || here.NativeType != 0 {
+	if _, ok := enterworld.PermanentWorld(snapshot); !ok {
 		return wire.StallErrBusy
 	}
 	if rt.jobDressed(snapshot) {

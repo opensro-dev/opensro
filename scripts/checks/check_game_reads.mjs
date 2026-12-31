@@ -32,19 +32,27 @@ not a game root.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { runFileLedger } from "./ledgerRatchet.mjs";
+import { filesWhere, rebuildRoot, trackedFiles } from "./trackedSource.mjs";
 
-const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../.." );
-const BASELINE_PATH = path.join( REPO_ROOT, "scripts", "checks", "game-reads-baseline.txt" );
-const BASELINE_HEADER = [
-	"# Files that join a game root by path, not through the game tree",
-	"# (scripts/lib/gameTree.mjs, scripts/core/game_tree.py).",
-	"# This ledger may only shrink: move a file to the tree, then run",
-	"# pnpm task check:game-reads -- --update (#5299)."
-];
+const LEDGER = {
+	name: "game-reads",
+	path: path.join( rebuildRoot, "scripts", "checks", "game-reads-baseline.txt" ),
+	header: [
+		"# Files that join a game root by path, not through the game tree",
+		"# (scripts/lib/gameTree.mjs, scripts/core/game_tree.py).",
+		"# This ledger may only shrink: move a file to the tree, then run",
+		"# pnpm task check:game-reads -- --update (#5299)."
+	],
+	added: [
+		"these join a game root by path; read through the game tree",
+		"(scripts/lib/gameTree.mjs buildGameTree().read, scripts/core/game_tree.py),",
+		"which records the read under its entry name so the step's key holds (#5299):"
+	].join( "\n" ),
+	stale: "no longer join a game root",
+	left: "the tree"
+};
 // A join whose first path segment hangs off a game root, JS spelling.
 const JS_JOIN = /\b(?:path\.)?(?:join|resolve)\(\s*(?:gameRoot|vsroRoot|nativeRoot|extractedRoot)\b/;
 // The same join, Python spellings: Path(root) / ..., root / ...,
@@ -132,39 +140,28 @@ export function joinsGameRoot( text, file = "" ) {
 
 /*
 ================
+joiningFiles
+
+The files among `files` whose text joins a game root. A file gone from the
+working tree (ENOENT) is skipped: it cannot hide a join. Any other read
+fault is an error, never a clean pass.
+================
+*/
+export function joiningFiles( files, read ) {
+	return filesWhere( files, joinsGameRoot, read );
+}
+
+/*
+================
 directJoiners
 
 The tracked files outside the owners that join a game root.
 ================
 */
 function directJoiners() {
-	const files = execFileSync( "git", [ "ls-files", "-z", "--", "apps", "scripts", "tools" ], {
-		cwd: REPO_ROOT,
-		encoding: "utf8"
-	} ).split( "\0" ).filter( file => file && SOURCE.test( file ) && !isOwner( file ) );
-	return files.filter( file => {
-		try {
-			return joinsGameRoot( readFileSync( path.join( REPO_ROOT, file ), "utf8" ), file );
-		} catch {
-			return false;
-		}
-	} ).sort();
-}
-
-/*
-================
-readBaseline
-================
-*/
-function readBaseline() {
-	try {
-		return readFileSync( BASELINE_PATH, "utf8" ).split( "\n" ).map( line => line.trim() ).filter( line =>
-			line && !line.startsWith( "#" )
-		);
-	} catch ( error ) {
-		if ( error.code === "ENOENT" ) return [];
-		throw error;
-	}
+	return joiningFiles(
+		trackedFiles( [ "apps", "scripts", "tools" ] ).filter( file => SOURCE.test( file ) && !isOwner( file ) )
+	);
 }
 
 /*
@@ -173,31 +170,5 @@ main
 ================
 */
 export function main( argv ) {
-	const joiners = directJoiners();
-	const baseline = readBaseline();
-	if ( argv.includes( "--update" ) ) {
-		const listed = new Set( baseline );
-		// --update only drops lines; a new joiner is never added here.
-		const kept = joiners.filter( file => listed.has( file ) || baseline.length === 0 );
-		writeFileSync( BASELINE_PATH, [ ...BASELINE_HEADER, ...kept ].join( "\n" ) + "\n" );
-		console.log( `game-reads: ledger holds ${kept.length} file(s)` );
-		return 0;
-	}
-	const listed = new Set( baseline );
-	const added = joiners.filter( file => !listed.has( file ) );
-	const present = new Set( joiners );
-	const stale = baseline.filter( file => !present.has( file ) );
-	if ( added.length ) {
-		console.error( "game-reads: these join a game root by path; read through the game tree" );
-		console.error( "(scripts/lib/gameTree.mjs buildGameTree().read, scripts/core/game_tree.py)," );
-		console.error( "which records the read under its entry name so the step's key holds (#5299):" );
-		for ( const file of added ) console.error( "  " + file );
-	}
-	if ( stale.length ) {
-		console.error( "game-reads: these ledger lines no longer join a game root; run --update to drop them:" );
-		for ( const file of stale ) console.error( "  " + file );
-	}
-	if ( added.length || stale.length ) return 1;
-	console.log( `game-reads: ${joiners.length} ledger file(s) left to move to the tree; nothing new` );
-	return 0;
+	return runFileLedger( LEDGER, directJoiners(), argv );
 }

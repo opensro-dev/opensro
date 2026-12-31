@@ -112,9 +112,17 @@ func TestHeavenChainStrikesLandInsideTheCastWindow(t *testing.T) {
 	}
 	var strikeTicks []int
 	var strikeIDs []uint32
+	token, ok := extractSkillCastOpenToken(t, result.Frames, root.ID)
+	if !ok {
+		t.Fatal("missing root token")
+	}
 	closeTick := -1
 	for tick := 1; tick <= 70; tick++ {
-		for _, route := range rt.TickHook()(clock.At(time.Duration(tick) * 100 * time.Millisecond).UnixMilli()) {
+		routed, retired := tickNaturalCast(t, rt, clock.At(time.Duration(tick)*100*time.Millisecond).UnixMilli(), token)
+		if retired {
+			closeTick = tick
+		}
+		for _, route := range routed {
 			for _, frame := range route.Frames {
 				if frame.Opcode == wire.OpSkillCastResult && len(frame.Payload) > 6 && frame.Payload[0] == 1 {
 					strikeIDs = append(strikeIDs, binary.LittleEndian.Uint32(frame.Payload[2:6]))
@@ -127,9 +135,7 @@ func TestHeavenChainStrikesLandInsideTheCastWindow(t *testing.T) {
 					strikeIDs = append(strikeIDs, root.ID)
 					strikeTicks = append(strikeTicks, tick)
 				}
-				if frame.Opcode == wire.OpSkillEffectControl && len(frame.Payload) == 6 && frame.Payload[0] == 2 && closeTick < 0 {
-					closeTick = tick
-				}
+
 			}
 		}
 	}

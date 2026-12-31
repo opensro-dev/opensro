@@ -15,10 +15,16 @@ same pose. The pose's angle stays the presenter's; a caster's tracked
 yaw (8DC440 castFacing) is applied by actor-motion on top, as it
 already overrides the angle of a held pose.
 
+heldPoses is the same frame's hold as the effects read it, before
+actor-motion takes this frame's navigation hold (characters.ts
+prepareEvents).
+
 ===========================================================================
 */
+import { castStopAnchor } from "@/engine/foundation/gameplay/cast-stop-anchor";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
-import type { GameplayState, MovementPath, Pose, VitalState } from "@/engine/contracts/gameplay";
+import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
+import type { CastState, GameplayState, MovementPath, Pose, VitalState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import type { CharacterPresentationState } from "./internal/character-state";
 
@@ -27,6 +33,10 @@ const APPEARANCE_LIFE = 0;
 const APPEARANCE_BODY_VISUAL = 2;
 const APPEARANCE_TITLE_MODE = 6;
 const LIFE_DEAD = 2;
+// The action mask bit that lets a cast hold the last drawn pose.
+const ACTION_MASK_CAST_HOLD = 0x200;
+// One full turn in the wire's yaw units.
+const YAW_TURN = 65536;
 
 /*
 ================
@@ -146,7 +156,19 @@ function settleHold( entity: EntityState, frame: DrawnPosesFrame, state: Charact
 		state.navigationHold = undefined;
 		return undefined;
 	}
-	if ( hold.revision === revision ) return undefined;
+	if ( hold.revision === revision ) {
+		// A leg can also finish after WAIT, without a new movement revision.
+		if (
+			entity.kind === "monster" && entity.moving === false &&
+			(hold.pose.regionId !== entity.regionId || hold.pose.x !== entity.x ||
+				hold.pose.y !== entity.y || hold.pose.z !== entity.z)
+		) {
+			const stop = frame.logicalPose( entity );
+			hold.pose = stop;
+			hold.logical = stop;
+		}
+		return undefined;
+	}
 	const nativePose = frame.logicalPose( entity );
 	// A stationary heading correction (0xB2F5 before the next cast in a
 	// chain) bumps movementRevision without moving the settled server
@@ -217,4 +239,112 @@ export function resolveDrawnPoses( frame: DrawnPosesFrame, drawn = new Map<numbe
 		drawn.set( entity.gid, drawnPose( entity, frame ) );
 	}
 	return drawn;
+}
+/*
+================
+HeldPoseFrame
+
+The frame state the hold rule reads; gameplay is the action phase's.
+================
+*/
+export interface HeldPoseFrame {
+	readonly entities: readonly EntityState[];
+	readonly gameplay: GameplayState | null;
+	readonly states: ReadonlyMap<number, CharacterPresentationState>;
+	readonly index: {
+		readonly entitiesByGid: ReadonlyMap<number, EntityState>;
+		readonly vitalsByGid: ReadonlyMap<number, VitalState>;
+		readonly castByActor: ReadonlyMap<number, CastState>;
+	};
+	readonly actions: {
+		readonly actionLayersByActor: ReadonlyMap<number, readonly unknown[]>;
+		readonly waitingActors: ReadonlySet<number>;
+	};
+	readonly samples: Pick<DrawnPosesFrame, "localMover" | "logicalPose">;
+	readonly health: { dead( gid: number ): boolean; } | undefined;
+	readonly asleep: ( gid: number ) => boolean;
+}
+
+/*
+================
+heldDead
+================
+*/
+function heldDead( frame: HeldPoseFrame, gid: number, entity: EntityState | undefined ) {
+	const state = entity?.appearanceState?.[APPEARANCE_LIFE];
+	const lifeless = state !== undefined ? state === LIFE_DEAD : frame.index.vitalsByGid.get( gid )?.hp === 0;
+	return lifeless || !!frame.health?.dead( gid );
+}
+
+/*
+================
+heldPose
+
+The pose one character's effects anchor on, or undefined when it holds
+none.
+================
+*/
+function heldPose( frame: HeldPoseFrame, gid: number ) {
+	const { gameplay, index, actions, samples } = frame;
+	const state = frame.states.get( gid ), entity = index.entitiesByGid.get( gid ), local = samples.localMover( gid );
+	const movementRevision = (local ? gameplay?.movementRevision : entity?.movementRevision) ?? 0;
+	const displaced = (local ? gameplay?.movementPath : entity?.movementPath)?.displacement === true ||
+		(local ? gameplay?.movementTransition : entity?.movementTransition)?.reason === "displacement";
+	const lifeless = heldDead( frame, gid, entity );
+	const cast = index.castByActor.get( gid );
+	const activeCast = castAnimating( cast, actions.actionLayersByActor.get( gid )?.length ?? 0 );
+	const waiting = !lifeless && actions.waitingActors.has( gid );
+	const moving = local ? gameplay?.moving : entity?.moving;
+	if ( state?.navigationHold ) {
+		if ( displaced || lifeless || entity?.mountedOn ) return undefined;
+		if ( state.navigationHold.revision === movementRevision ) return state.navigationHold.pose;
+		const pose = entity ? samples.logicalPose( entity ) : undefined;
+		return pose && holdSurvivesRevision( state.navigationHold.logical, pose, !!moving ) ?
+			state.navigationHold.pose :
+			undefined;
+	}
+	if ( !state?.lastDrawnPose || !cast || !entity || cast.cancelledAtMs !== undefined ) return undefined;
+	if ( lifeless || entity.mountedOn || ((state.actionMask ?? 0) & ACTION_MASK_CAST_HOLD) === 0 ) return undefined;
+	if ( moving || displaced || !state.actionInput?.requestedMoving ) return undefined;
+	return waiting || activeCast ?
+		castStopAnchor( entity, samples.logicalPose( entity ), state.lastDrawnPose ) :
+		undefined;
+}
+
+/*
+================
+heldPoses
+
+The frame's held poses: every awake entity, then every character state the
+entities did not name.
+================
+*/
+export function heldPoses( frame: HeldPoseFrame ): Map<number, Pose> {
+	const held = new Map<number, Pose>();
+	for ( let i = 0; i < frame.entities.length; i++ ) {
+		const gid = frame.entities[i]!.gid;
+		if ( frame.asleep( gid ) ) continue;
+		const pose = heldPose( frame, gid );
+		if ( pose ) held.set( gid, pose );
+	}
+	for ( const gid of frame.states.keys() ) {
+		if ( held.has( gid ) ) continue;
+		const pose = heldPose( frame, gid );
+		if ( pose ) held.set( gid, pose );
+	}
+	return held;
+}
+
+/*
+================
+castYaw
+
+The yaw a cast left on the body (actor-motion's cast facing, or the turn
+back from it), as last frame drew it; see castYaw in presentation-events.
+================
+*/
+export function castYaw( states: ReadonlyMap<number, CharacterPresentationState>, gid: number ) {
+	const state = states.get( gid );
+	const angle = state?.castFacing?.angle ?? state?.castYawRelease?.angle;
+	return angle === undefined ? undefined : Math.round( angle ) % YAW_TURN;
 }

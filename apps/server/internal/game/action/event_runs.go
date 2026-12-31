@@ -163,7 +163,7 @@ match as flagWarEndMatch does.
 func (match *flagWarMatch) enteredCount() int {
 	count := 0
 	for _, id := range match.order {
-		if p := match.participants[id]; p != nil && p.entered {
+		if p := match.participants[id]; p != nil && p.bot == nil && p.entered {
 			count++
 		}
 	}

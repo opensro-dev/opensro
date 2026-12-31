@@ -14,7 +14,7 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { copyUi, prepareUi, createUiPreparation } = await import(
+const { copyUi, prepareUi, createUiPreparation, PORTRAIT_CAPACITY } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/ui.ts" ).href
 );
 const { UI_RECORD_LIMIT } = await import( "../../src/engine/foundation/rendering/text-run.ts" );
@@ -193,7 +193,7 @@ test("incremental portrait remapping and invalid membership replacement are tran
 		() =>
 			owner.prepare( {
 				...scene,
-				quads: Array.from( { length: 9 }, ( _, i ) => ({ ...q, portraitGid: i + 1 }) )
+				quads: Array.from( { length: PORTRAIT_CAPACITY + 1 }, ( _, i ) => ({ ...q, portraitGid: i + 1 }) )
 			} ),
 		/capacity/
 	);

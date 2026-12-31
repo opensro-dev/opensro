@@ -200,6 +200,11 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 	// stands (#5392), so no roster scan guards it.
 	center, valid := rt.sookArena.resolve(c, simulation.Spawn{RegionID: 25580, X: 960, Y: 0, Z: 960})
 	if !valid {
+		// Port-only: v1.150 has no Colosseum. Reuse the native arena
+		// floor in the solo lease, separate from the flag war population.
+		center, valid = rt.sookArena.resolve(c, flagWarPoleSpawns[0])
+	}
+	if !valid {
 		return refuse("Survival Arena: the public arena navigation is unavailable.")
 	}
 	var lease instance.Lease
@@ -284,7 +289,7 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 	if stage > 1 {
 		return []wire.Frame{sookBanner(fmt.Sprintf("GM entry: stage %d. First wave in 20s.", stage)), rt.arenaChestFrame(c, run, "")}
 	}
-	return []wire.Frame{sookBanner(fmt.Sprintf("Survival: five stages, EXP/SP x5, chest rewards, no floor loot. Entry %d/%d. First wave in 20s.", shown, domain.SookArenaDailyEntries)), rt.arenaChestFrame(c, run, "")}
+	return []wire.Frame{sookBanner(fmt.Sprintf("Survival: waves x5 EXP/SP, bosses x0.25. Chest rewards. Entry %d/%d. First wave in 20s.", shown, domain.SookArenaDailyEntries)), rt.arenaChestFrame(c, run, "")}
 }
 
 // sookEntriesSpentText is the refusal once the account has spent its
@@ -377,11 +382,7 @@ func (rt *Runtime) advanceSookArena(now int64) {
 			rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{sookBanner(fmt.Sprintf("%d monsters remaining", alive))})
 		}
 		if step.Hunt {
-			for _, actor := range actors {
-				if actor.CurrentHP > 0 {
-					rt.commitAggression(run.division, actor.Gid, simulation.HostilityEvent{Attacker: enterworld.ObjectIDForCharacter(c), Aggression: 1}, now)
-				}
-			}
+			rt.huntSookMonsters(run, c, actors, now)
 			if step.HuntNotice {
 				rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{sookBanner("One minute has passed. The remaining monsters are hunting you!")})
 			}
@@ -427,7 +428,7 @@ func (rt *Runtime) advanceSookArena(now int64) {
 			frames := append(sookPowerResume(run, now), rt.refreshMovementEffects(run.division, c, now)...)
 			if rt.AttackPetExpansion {
 				if pet := rt.summonedAttackPet(c); pet != nil && pet.BroodStage == 0 {
-					frames = append(frames, rt.petTrainingStateFrames(pet, now)...)
+					frames = append(frames, rt.petTrainingStateFrames(pet, now, c)...)
 				}
 			}
 			rt.PushCharacterFrames(run.division, c.Name, append(frames, rt.arenaChestFrames(c, run, "")...))
@@ -464,7 +465,8 @@ func (rt *Runtime) advanceSookArena(now int64) {
 					run.program.Unique--
 					return true
 				}
-				rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{{Opcode: 0x3058, Payload: wire.NewWriter(5).U8(5).U32(boss.RefObjID).Payload()}})
+				// The field announcement would direct this player to Mt. Roc.
+				rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{sookBanner(fmt.Sprintf("Stage %d boss: %s (Lv %d)", run.program.Completed+1, boss.DisplayName(), boss.Level))})
 			}
 		}
 
@@ -488,6 +490,11 @@ func (rt *Runtime) spawnSookMonster(run *sookArenaRun, ref monster.MonsterRef, r
 		angle := float64(run.sequence*7+attempt) * 2.399963
 		at := center
 		radius := float64(80 + (run.sequence+attempt)%4*50)
+		if run.center.RegionID == flagWarArenaRegionID {
+			// Keep the native arena wave on the centre platform, inside its
+			// walkable rim rather than across the recessed gates.
+			radius = float64(45 + (run.sequence+attempt)%4*12)
+		}
 		at.X += math.Cos(angle) * radius
 		at.Z += math.Sin(angle) * radius
 		at, valid := rt.sookArena.resolve(c, at)
@@ -496,7 +503,7 @@ func (rt *Runtime) spawnSookMonster(run *sookArenaRun, ref monster.MonsterRef, r
 		}
 		// Three evenly spaced aggressive spawns per ten; the opening three include one.
 		aggressive := (run.sequence*3)%10 < 3
-		created := rt.Monsters.SpawnGMMonstersTracked(simulation.GMMonsterSpawn{Division: run.division, Population: run.lease, RefObjID: ref.RefObjID, Count: 1, Type: rarity, Position: at, NowMs: now, Arena: true, ArenaPassive: !aggressive})
+		created := rt.Monsters.SpawnGMMonstersTracked(simulation.GMMonsterSpawn{Division: run.division, Population: run.lease, RefObjID: ref.RefObjID, Count: 1, Type: rarity, Position: at, NowMs: now, Arena: true, ArenaLevel: ref.Level, ArenaPassive: !aggressive})
 		if len(created) > 0 {
 			for _, gid := range created {
 				if !aggressive {
@@ -554,6 +561,7 @@ func (rt *Runtime) endSookArena(run *sookArenaRun, c *enterworld.Character, win 
 				return true
 			})
 			if run.paid {
+				rt.paySookArenaHonor(run, c)
 				rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{{Opcode: wire.OpPointsUpdate, Payload: wire.GoldRefresh{Balance: goldOf(c), Notify: true}.Encode()}, sookBanner(fmt.Sprintf("Arena finished: %d kills. Reward: %d gold.", run.program.Kills, reward))})
 			}
 		}
@@ -643,7 +651,7 @@ func (rt *Runtime) recoverSookArena(division string, c *enterworld.Character) {
 			state.Spawn = simulation.Spawn{RegionID: a.RegionID, X: float64(a.X), Y: float64(a.Y), Z: float64(a.Z), Angle: a.Angle}
 			state.MoveSegment = nil
 			writeBackWorld(c, state)
-			setCharacterWorld(c, instance.ID(a.PackedInstance))
+			rt.setCombatPetWorld(c, instance.ID(a.PackedInstance))
 			c.World.InstanceReturn = nil
 		}
 		if !enterworld.CharacterAlive(c) {
@@ -683,6 +691,16 @@ func (rt *Runtime) forgetSookArena(division, name string) {
 			rt.recoverSookArena(division, c)
 			rt.closeInstanceWorld(division, run.lease)
 			rt.Ground.RemovePopulation(division, grounditem.Population{World: uint32(run.lease.ID), Generation: run.lease.Generation})
+		}
+	}
+}
+
+// huntSookMonsters gives the timer and the alarm egg the same target without moving the monsters.
+func (rt *Runtime) huntSookMonsters(run *sookArenaRun, c *enterworld.Character, actors []monster.Instance, now int64) {
+	event := simulation.HostilityEvent{Attacker: enterworld.ObjectIDForCharacter(c), Aggression: 1}
+	for _, actor := range actors {
+		if actor.CurrentHP > 0 {
+			rt.commitAggression(run.division, actor.Gid, event, now)
 		}
 	}
 }

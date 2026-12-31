@@ -12,11 +12,14 @@ message and region banner owners) come once as deps.
 
 ===========================================================================
 */
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
-import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
+import { chatActiveTab, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
+import { createEventViews, EVENT_SECOND, liveEventLines } from "@/engine/foundation/gameplay/event-progress";
+import type { ChatLine, GameplayCommand } from "@/engine/contracts/gameplay";
 import { visibleTitleFormat } from "@/engine/foundation/ui/overhead-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { MessageTip } from "@/engine/foundation/ui/message-tips";
@@ -28,11 +31,18 @@ import type { createV1696Resources } from "./v1696-resources";
 import type { createRegionBanner } from "./region-banner";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
+import {
+	CHAT_TRANSLATE_CONTROL_PREFIX,
+	CHAT_TRANSLATE_LANGUAGE_DEFAULT,
+	type ChatLineTranslation,
+	type ChatTranslateLanguage
+} from "@/engine/foundation/ui/chat-translate";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 
 // Port-only, not native (v1.696 interface, #5118): CIFChatModeViewer, 0x9cfb90 / 0x9d01b4.
+const NOTICE_CHANNEL = 7;
 const MODE_X = 18, MODE_WIDTH = 136, MODE_ROW_HEIGHT = 14, MODE_EDGE_HEIGHT = 4;
 const MODE_ROWS = [
 	[ "UIIT_STT_CHAT_FRIEND_INVITE", "Friend" ],
@@ -58,10 +68,6 @@ const MODE_BODY: readonly [number, number, number, number] = [ 0, 0, 0, .85 ];
 const INITIAL_VISIBLE_ROWS = 2;
 // Rectangle tuple width component.
 const RECT_WIDTH = 2;
-// Vertical space reserved above the compact chat.
-const COMPACT_CHAT_RESERVED_HEIGHT = 100;
-// Compact chat height used to determine row capacity.
-const COMPACT_CHAT_ROW_HEIGHT = 56;
 // Maximum chat rows above the scaled underbar.
 const SCALED_CHAT_MAX_ROWS = 6;
 // Caret height added to the font height.
@@ -143,6 +149,7 @@ The linked scroll owner of the chat and status panels (hud/scroll.ts).
 interface ChatScroll {
 	offset(): number;
 	geometry( value: { range: number; travel: number; bounds: UiRect; } ): void;
+	followTail(): void;
 }
 
 /*
@@ -151,6 +158,7 @@ ChatHudDeps
 ================
 */
 export interface ChatHudDeps {
+	sendGameplay: ( command: GameplayCommand ) => void;
 	draw: ReturnType<typeof createHudDraw>;
 	skin: InterfaceSkin;
 	v1696Resources: ReturnType<typeof createV1696Resources>;
@@ -161,7 +169,27 @@ export interface ChatHudDeps {
 		height(): number;
 	};
 	hudCopy: ( key: string ) => string;
-	experimental: { state(): { saved: { noticeLinks: boolean; eventChatTab: boolean; chatTimestamps: boolean; }; }; };
+	experimental: {
+		state(): {
+			saved: {
+				noticeLinks: boolean;
+				eventChatTab: boolean;
+				pvpQueue?: boolean;
+				chatTimestamps: boolean;
+				chatAutoTranslate?: boolean;
+				chatTranslateLanguage?: ChatTranslateLanguage;
+			};
+		};
+	};
+	chatTranslate?: {
+		revision(): number;
+		sync(
+			lines: readonly ChatLine[],
+			enabled: boolean,
+			targetLanguage: ChatTranslateLanguage
+		): ReadonlyMap<number, ChatLineTranslation> | undefined;
+		toggleOriginal( sequence: number ): boolean;
+	};
 	chatLinkHud: { labels( editor: string ): readonly string[]; };
 	chatLinksOn(): boolean;
 	chatScroll: ChatScroll;
@@ -215,6 +243,7 @@ createChatHud
 ================
 */
 export function createChatHud( deps: ChatHudDeps ) {
+	const reportViews = createEventViews();
 	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
 	let modeOpen = false, selectedPlayer = "";
 	// The mode button's top this frame; the list opens above it.
@@ -226,6 +255,8 @@ export function createChatHud( deps: ChatHudDeps ) {
 	// a window above them (#5165).
 	let chatWheelBlocks: readonly UiRect[] = [], statusWheelBlocks: readonly UiRect[] = [];
 	let chatWheelControls: readonly UiControl[] = [], statusWheelControls: readonly UiControl[] = [];
+	// The newest chat line's sequence this pane has drawn (followOpenTab).
+	let chatSeen = 0;
 	const state = {
 		get chatHidden() {
 			return chatHidden;
@@ -283,6 +314,49 @@ export function createChatHud( deps: ChatHudDeps ) {
 
 	/*
 	================
+	followOpenTab
+
+	A line that arrives for the open tab brings the pane back to its newest
+	row, as the native list does on every insertion (53A150 -> 524FDC ->
+	523B70 -> 544E00 moves the scrollbar to its end; OpenVSRO
+	CIFChatViewer.cpp 1143-1148). A line only another tab shows leaves
+	the scrollback where the reader put it (#6225).
+	================
+	*/
+	function followOpenTab(
+		lines: readonly ChatLine[],
+		tab: number,
+		eventTab: boolean,
+		academyTab: boolean,
+		pvpTab: boolean
+	) {
+		const newest = lines.at( -1 )?.sequence ?? 0;
+		const seen = chatSeen;
+		chatSeen = newest;
+		// A fresh log (relog, replayed history) restarts the sequence.
+		if ( newest <= seen ) return;
+		const open = chatActiveTab( tab, eventTab, academyTab, pvpTab );
+		const arrived = lines.filter( line => (line.sequence ?? 0) > seen );
+		if (
+			arrived.some( line =>
+				chatTabShows(
+					line.channel,
+					open,
+					eventTab,
+					!!line.event,
+					!!line.everyTab,
+					academyTab,
+					pvpTab,
+					!!line.queueInvite
+				)
+			)
+		) {
+			chatScroll.followTail();
+		}
+	}
+
+	/*
+	================
 	drawChat
 	================
 	*/
@@ -304,6 +378,9 @@ export function createChatHud( deps: ChatHudDeps ) {
 		const later = deps.skin.v1696() ? deps.v1696Resources.hud()?.layouts.ifchatviewer : undefined;
 		const modeButton = later?.GDR_CHAT_MODE_BTN?.texture;
 		selectedPlayer = view.target?.kind === "player" ? view.target.name : "";
+		const academyTab = deps.skin.v1696(),
+			pvpTab = game?.pvpQueue === true && experimental.state().saved.pvpQueue === true;
+		followOpenTab( game?.chat?.lines ?? [], chatTab, experimental.state().saved.eventChatTab, academyTab, pvpTab );
 		const { w, h, hover, pressed, focus, quads, controls, blocks, paths, resources } = drawFrame;
 		const lines = game?.chat?.lines ?? [],
 			key: unknown[] = [
@@ -311,7 +388,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 				layoutResourcesRevision,
 				w,
 				h,
-				chatRows,
+				view.chatRows,
 				compact?.bottom ?? underbarHeight,
 				chatTab,
 				chatText,
@@ -328,6 +405,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 		key.push( later, modeButton );
 		key.push( experimental.state().saved.noticeLinks );
 		key.push( experimental.state().saved.eventChatTab );
+		key.push( academyTab, pvpTab );
 		// Port-only (#3358): the contributor roster retags lines.
 		key.push( ...(game?.contributorTitles ?? []) );
 		// The titled senders in view retitle lines (#3502).
@@ -338,8 +416,24 @@ export function createChatHud( deps: ChatHudDeps ) {
 		// Port-only item links: the row and the input's labels change the layout.
 		key.push( chatLinksOn() );
 		key.push( ...chatLinkHud.labels( "chat-text" ) );
+		const translateOn = experimental.state().saved.chatAutoTranslate === true;
+		const translateLang = experimental.state().saved.chatTranslateLanguage ?? CHAT_TRANSLATE_LANGUAGE_DEFAULT;
+		const translations = deps.chatTranslate?.sync( lines, translateOn, translateLang );
+		key.push( translateOn, translateLang, deps.chatTranslate?.revision() ?? 0 );
+		const now = Date.now();
+		let live = false;
 		for ( const line of lines ) {
+			const progress = line.eventCall?.progress;
+			if ( progress ) {
+				live = true;
+				key.push(
+					progress.expires,
+					progress.expires > now ? Math.ceil( (progress.expires - now) / EVENT_SECOND ) : 0
+				);
+			}
 			key.push(
+				line.eventCall?.registration,
+				line.sequence,
 				line.channel,
 				line.name,
 				line.gid,
@@ -355,6 +449,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 			() =>
 				chatLayout( {
 					chatTimestamps: experimental.state().saved.chatTimestamps,
+					translations,
 					contributorTitles: game?.contributorTitles,
 					staffRoster: game?.staffRoster,
 					titleFormats,
@@ -362,15 +457,12 @@ export function createChatHud( deps: ChatHudDeps ) {
 					chatItemLinks: chatLinksOn(),
 					inputLabels: chatLinkHud.labels( "chat-text" ),
 					eventTab: experimental.state().saved.eventChatTab,
+					pvpTab,
+					academyTab,
 					compact: compact ?
 						{
 							bottom: compact.bottom,
-							maxRows: Math.max(
-								1,
-								Math.floor(
-									(h - compact.bottom - COMPACT_CHAT_RESERVED_HEIGHT) / COMPACT_CHAT_ROW_HEIGHT
-								)
-							)
+							maxRows: compact.chatCapacity
 						} :
 						underbarScale < 1 ?
 						// The chat bottom rides the scaled underbar; this compact
@@ -383,10 +475,10 @@ export function createChatHud( deps: ChatHudDeps ) {
 					modeButton,
 					width: w,
 					height: h,
-					rows: chatRows,
+					rows: view.chatRows,
 					tab: chatTab,
 					input: chatText,
-					lines,
+					lines: live ? liveEventLines( lines, now ) : lines,
 					welcome: hudCopy( "UIIT_STT_STARTING_MSG" ),
 					copy: hudCopy,
 					size: resources.size,
@@ -407,6 +499,14 @@ export function createChatHud( deps: ChatHudDeps ) {
 					}
 				} )
 		);
+		if ( live ) {
+			const eventTab = experimental.state().saved.eventChatTab;
+			const active = chatActiveTab( chatTab, eventTab, academyTab, pvpTab );
+			const shown = chatTabShows( NOTICE_CHANNEL, active, eventTab, false, false, academyTab, pvpTab );
+			for ( const command of reportViews( output.controls, lines, now, chatHidden, shown ) ) {
+				deps.sendGameplay( command );
+			}
+		}
 		chatScroll.geometry( output.scrolling );
 		chatWheelBlocks = output.blocks;
 		chatWheelControls = output.controls;
@@ -622,10 +722,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					STATUS_FILTER_CHECK_SIZE,
 					STATUS_FILTER_CHECK_SIZE
 				],
-				path = nativeImageState(
-					ROOT + "interface/ifcommon/com_checkbutton.ddj",
-					statusFilters.has( category ) ? "_on" : "_off"
-				);
+				path = tickBoxArt( "check", statusFilters.has( category ) );
 			paths.push( path );
 			if ( resources.has( path ) ) rect( drawFrame, check, white, path );
 			quads.push(
@@ -722,6 +819,10 @@ export function createChatHud( deps: ChatHudDeps ) {
 		} else if ( id === "chat-whispers" ) whispersOpen = !whispersOpen;
 		else if ( id.startsWith( "whisper-name:" ) ) {
 			deps.beginWhisper( id.slice( WHISPER_NAME_PREFIX_LENGTH ) );
+		} else if ( id.startsWith( CHAT_TRANSLATE_CONTROL_PREFIX ) ) {
+			const seq = Number( id.slice( CHAT_TRANSLATE_CONTROL_PREFIX.length ) );
+			if ( Number.isInteger( seq ) && deps.chatTranslate?.toggleOriginal( seq ) ) return ACTIVATION_DIRTY;
+			return ACTIVATION_NONE;
 		} else if ( id.startsWith( "chat-line:" ) || id.startsWith( "notice-name:" ) ) {
 			// A named line, or a notice's linked player (port-only, notice-links.ts).
 			const recipient = controls.find( control => control.id === id && !control.disabled )?.whisperTarget;
@@ -766,5 +867,17 @@ export function createChatHud( deps: ChatHudDeps ) {
 	function stripControl( control: UiControl ) {
 		return chatWheelControls.includes( control ) || statusWheelControls.includes( control );
 	}
-	return { draw, drawPopups, activate, state: chatState, stripBlock, stripControl };
+	/*
+	================
+	reset
+
+	A character change shows both panes again at their first sizes, with no
+	popup open.
+	================
+	*/
+	function reset() {
+		chatHidden = whispersOpen = statusFilterOpen = false;
+		chatRows = statusRows = INITIAL_VISIBLE_ROWS;
+	}
+	return { draw, drawPopups, activate, reset, state: chatState, stripBlock, stripControl };
 }

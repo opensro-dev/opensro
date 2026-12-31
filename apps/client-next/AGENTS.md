@@ -18,6 +18,17 @@ root).
 - Module state is owned by one module and changed through its functions. Do
   not add another mutable `let` to a large closure such as `createUi`; give
   the state a named owner.
+- `ui.ts` has a hard line ceiling (`scripts/checks/size-ceiling.txt`): it
+  may only shrink. A window's state, clicks and drawing live in their own
+  modules under `runtime/ui/hud/` (a `*-hud.ts` state owner and a
+  `*-window.ts` drawer handed the frame's primitives); `ui.ts` only calls
+  them. Moving code out lowers the ceiling (`pnpm task check:source-size --
+  --update`).
+- Windows follow the [native UI cookbook](../../docs/agents/native-ui-cookbook.md).
+  A PR that adds a native window, a control kind, a shared drawing helper, a
+  design language or a modern (DOM) control updates it in the same PR, and
+  deletes the audit row it fixes. A new design language needs its register
+  row and the owner's approval first.
 - Tools and profilers never patch source text (`.replace()` on a `.ts` file
   served through Playwright). Add an explicit instrumentation hook instead.
 - `execution-contract.json` is the reviewed source of truth for capabilities,
@@ -90,6 +101,7 @@ declares the probes their page code reads.
 | Every client gate (CI runs it on every PR; not a local gate) | `pnpm --filter @sro/client-next check` |
 | Unit and architecture tests (CI) | `pnpm --filter @sro/client-next test` |
 | Browser tests | `pnpm --filter @sro/client-next test:browser` |
+| Named browser tests on their own dev server, one after another | `node tools/run-browser-tests.mjs <name>...` |
 | Frame rate and allocations (goal: 500 fps in every scenario) | `node tools/perf/bench/fps-bench.mjs`; process in [docs/guides/PROFILING.md](../../docs/guides/PROFILING.md) |
 
 `verify:quick` runs the typecheck and the ownership, capability and

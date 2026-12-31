@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 /*
@@ -137,33 +138,103 @@ func (t *Ticker) routeHookFrames(routedFrames []DivisionFrames, work []divisionT
 			}
 			continue
 		}
-		if routed.SourceGID != 0 {
-			// Ground items, and the port-only server actors when wired, are
-			// shown through the object journal rather than a peer lane, so a
-			// viewer that published them receives their frames.
-			publishedSource := routed.SourceGID > domain.GroundItemGIDBase && routed.SourceGID <= domain.GroundItemGIDLimit ||
-				t.RuntimeObject != nil && t.RuntimeObject(routed.SourceGID)
-			for i := range work {
-				if work[i].divisionID != routed.DivisionID {
-					continue
-				}
-				division := &work[i]
-				if !publishedSource && division.state != nil && division.state.watchersIndexed() {
-					t.routeSourceGIDIndexed(division, routed)
-				} else {
-					t.routeSourceGIDScan(division, routed, publishedSource)
-				}
-				break
-			}
-			continue
+		for len(routed.Frames) > 0 {
+			next := routed
+			next.Frames, routed.Frames = observerBatch(routed.Frames)
+			t.routePublicBatch(next, work)
 		}
-		if routed.ExceptCharacterID != 0 {
-			// ExceptCharacterID belongs to a SourceGID route only; a division
-			// broadcast cannot honour it, so the mixed route fails closed.
-			continue
-		}
-		t.Push.PushToDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID)
 	}
+}
+
+/*
+================
+observerBatch
+
+Keep consecutive frames in order, splitting only on a change of audience.
+================
+*/
+func observerBatch(frames []Frame) ([]Frame, []Frame) {
+	observer, rider := frameAudience(&frames[0])
+	for i := 1; i < len(frames); i++ {
+		if o, r := frameAudience(&frames[i]); o != observer || r != rider {
+			return frames[:i:i], frames[i:]
+		}
+	}
+	return frames, nil
+}
+
+/*
+================
+frameAudience
+
+Whose viewers may take a frame instead of its batch's: a victim's
+(ObserverGID), or for a 0xB4B5 ride state its rider's, whatever else the
+frame says. The client writes into that rider with no absent-actor arm
+(client 777FB2..777FC3), and a transport killed by a released projectile or
+a repeated basic attack puts its rider's dismount in the attacker's batch.
+Zero for both leaves the batch its own source.
+================
+*/
+func frameAudience(frame *Frame) (observer, rider uint32) {
+	if gid, ok := wire.FrameRideRider(frame.Opcode, frame.Payload); ok {
+		return 0, gid
+	}
+	return frame.ObserverGID, 0
+}
+
+/*
+================
+observedDivisionPusher
+
+Optional on a transport that can distinguish a rejected scene from a queued batch.
+================
+*/
+type observedDivisionPusher interface {
+	PushObservedDivision(divisionID string, frames []Frame, exceptSessionID string, observe func(uint32, bool))
+}
+
+/*
+================
+routePublicBatch
+================
+*/
+func (t *Ticker) routePublicBatch(routed DivisionFrames, work []divisionTickWork) {
+	victim, rider := frameAudience(&routed.Frames[0])
+	if audience := max(victim, rider); audience != 0 {
+		routed.SourceGID = audience
+	}
+	if routed.SourceGID != 0 {
+		// Ground items, and the port-only server actors when wired, are
+		// shown through the object journal rather than a peer lane, so a
+		// viewer that published them receives their frames.
+		publishedSource := victim != 0 || routed.SourceGID > domain.GroundItemGIDBase && routed.SourceGID <= domain.GroundItemGIDLimit ||
+			t.RuntimeObject != nil && t.RuntimeObject(routed.SourceGID)
+		for i := range work {
+			if work[i].divisionID != routed.DivisionID {
+				continue
+			}
+			division := &work[i]
+			if !publishedSource && division.state != nil && division.state.watchersIndexed() {
+				t.routeSourceGIDIndexed(division, routed)
+			} else {
+				t.routeSourceGIDScan(division, routed, publishedSource)
+			}
+			break
+		}
+		return
+	}
+	if routed.ExceptCharacterID != 0 {
+		// ExceptCharacterID belongs to a SourceGID route only; a division
+		// broadcast cannot honour it, so the mixed route fails closed.
+		return
+	}
+	if routed.OnQueue != nil {
+		if push, ok := t.Push.(observedDivisionPusher); ok {
+			push.PushObservedDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID, routed.OnQueue)
+			return
+		}
+	}
+	t.Push.PushToDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID)
 }
 
 /*

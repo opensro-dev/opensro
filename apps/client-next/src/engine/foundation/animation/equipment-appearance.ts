@@ -52,6 +52,7 @@ export type SetEntry = {
 	moonlit?: SetEntry;
 };
 
+// bone: the wearer's socket, or "" for the body's root.
 // particleModifiers: the resource's ambient sets, on its own animated bones.
 export type AuxiliaryEntry = SetEntry & {
 	bone: string;
@@ -71,6 +72,14 @@ export interface EquipmentRecord {
 	visualPriority: number;
 	model: string | null;
 	source: number | null;
+	// Port-only, not native (berserk-suit.ts): a whole body, which hides
+	// every part of the wearer's own.
+	wholeBody?: boolean;
+	// Port-only, not native: the linked item an ITEM_EVENT_ copy wears (itemdata column 4), whose glow
+	// rows and sparks sit in the same GLB (buildEquipmentVisuals). Native
+	// keys glows by the copy's own code (91C970), which itemoption never
+	// lists; under "Enhanced item glow" the copy glows like its item.
+	glowFrom?: number;
 	bodies: Record<string, SetEntry | null>;
 }
 
@@ -91,6 +100,9 @@ export interface DressCatalog {
 	// Port-only (SRO_NASRUN, #4407): each lent Spirit skill's costume
 	// pieces, avatar records of equipment by reserved id (visual-changes.ts).
 	visualChanges?: Record<string, readonly number[]>;
+	// Port-only (SRO_BERSERK_LOOKS): each Berserk look's suit, an avatar record
+	// of equipment, by look number (berserk-suit.ts).
+	berserkLooks?: Record<string, number>;
 	// Port-only (SRO_NASRUN): each Spirit's presentation record by transition,
 	// by item codename (spirit-effects.ts).
 	spiritItemEffects?: Record<string, Readonly<Record<string, string>>>;
@@ -165,6 +177,19 @@ function coverIndices( entry: SetEntry, resource: AppearanceResource ): number[]
 			index
 		): index is number => index !== undefined )
 	);
+}
+
+/*
+================
+wholeBodyIndices
+
+Every prim of the wearer: a body lists them from 0, and its cover table
+always names the last (all 52 v1.150 player bodies).
+================
+*/
+function wholeBodyIndices( resource: AppearanceResource ): number[] {
+	const last = Math.max( -1, ...Object.values( resource.cover ?? {} ) );
+	return Array.from( { length: last + 1 }, ( _, index ) => index );
 }
 
 /*
@@ -288,13 +313,13 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 				worn,
 				selectedVisuals,
 				dress.equipment ?? {},
-				// Only player bodies wear default garments; previews pass the gate for both races.
-				!!race && (input.ownerless || race === "CH" || !input.player),
+				// The native player type covers both Chinese and European models.
+				!!race,
 				input.jobSuitHidesArmor === true
 			),
 		input.freezeWear
 	);
-	if ( input.fortressIndex >= 0 && (!input.player || race === "CH") ) {
+	if ( input.fortressIndex >= 0 ) {
 		const entry = dress.fortressWear?.[prefix + "_" + input.fortressIndex];
 		if ( !entry ) throw Error( "Missing native fortress clothing " + prefix + "_" + input.fortressIndex );
 		parts.push( { model: entry.glb, parts: entry.parts, covers: coverIndices( entry, resource ) } );
@@ -327,13 +352,21 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 			parts.push( { model: entry.auxiliary.glb, parts: [], covers: coverIndices( entry.auxiliary, resource ) } );
 			continue;
 		}
-		const armament = item.slot === WEAPON_SLOT || item.slot === SHIELD_SLOT;
+		const armament = item.slot === WEAPON_SLOT || item.slot === SHIELD_SLOT,
+			glowRef = input.enchantSparks && visual.glowFrom !== undefined ? visual.glowFrom : item.refObjId;
 		parts.push( {
 			model: entry.glb,
 			parts: entry.parts,
 			...(entry.branches ? { branches: { slot: item.slot, entries: entry.branches } } : {}),
 			...(armament ?
-				{ equipment: { refObjId: item.refObjId, plus: item.plus, enhanced: input.enchantSparks === true } } :
+				{
+					equipment: {
+						refObjId: item.refObjId,
+						plus: item.plus,
+						enhanced: input.enchantSparks === true,
+						glowRef
+					}
+				} :
 				{}),
 			covers: coverIndices( entry, resource )
 		} );
@@ -342,7 +375,7 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 		particles.push( ...branchAmbientParticles( item.slot, entry.branches ) );
 		if ( !armament ) continue;
 		const sparks = input.enchantSparks ?
-			(dress.enchantSparks?.[item.refObjId] ?? []).filter( spark =>
+			(dress.enchantSparks?.[glowRef] ?? []).filter( spark =>
 				item.plus >= (spark.threshold ?? ENCHANT_SPARK_PLUS)
 			) :
 			[];
@@ -375,17 +408,17 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 			// An animated avatar resource (the Santa hats) is its own handle.
 			auxiliary.push( { id: item.refObjId, entry: entry.auxiliary } );
 			parts.push( { model: entry.auxiliary.glb, parts: [], covers: coverIndices( entry.auxiliary, resource ) } );
-			continue;
+		} else {
+			parts.push( {
+				model: entry.glb,
+				parts: entry.parts,
+				...(entry.branches ? { branches: { slot: visual.avatarSlot, entries: entry.branches } } : {}),
+				covers: visual.wholeBody ? wholeBodyIndices( resource ) : coverIndices( entry, resource )
+			} );
+			// The avatar resource's own ambient set (the noblesse and halloween
+			// dresses' fires), socketed under the avatar's own slot.
+			particles.push( ...branchAmbientParticles( visual.avatarSlot, entry.branches ) );
 		}
-		parts.push( {
-			model: entry.glb,
-			parts: entry.parts,
-			...(entry.branches ? { branches: { slot: visual.avatarSlot, entries: entry.branches } } : {}),
-			covers: coverIndices( entry, resource )
-		} );
-		// The avatar resource's own ambient set (the noblesse and halloween
-		// dresses' fires), socketed under the avatar's own slot.
-		particles.push( ...branchAmbientParticles( visual.avatarSlot, entry.branches ) );
 		// A second handle beside the item's own: an override's additional
 		// resource, or a worn balloon's left half (#4668).
 		const extra = dress.avatarAuxiliary?.[item.refObjId];

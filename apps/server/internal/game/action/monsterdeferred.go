@@ -195,7 +195,11 @@ func (rt *Runtime) applyMonsterDeferredSelfHit(division string, instance monster
 	if host.damage <= 0 {
 		return nil
 	}
-	roster := rt.monsterRewardRoster(division, nil, now)
+	canKill := uint64(host.damage) >= uint64(live.CurrentHP)
+	roster := rewardRoster{division: division}
+	if canKill {
+		roster = rt.killRoster(division, nil, killDoor{targets: []uint32{instance.Gid}}, now)
+	}
 	var settlement monsterSettlement
 	var fatal bool
 	commit := func() bool {
@@ -206,7 +210,7 @@ func (rt *Runtime) applyMonsterDeferredSelfHit(division string, instance monster
 		}
 		if last := results[len(results)-1]; last.Fatal {
 			fatal = true
-			settlement = rt.settleMonsterInsideDoor(division, nil, roster, last, mover.LivePoseAt(now, nil), now)
+			settlement = rt.settleStrikeFatal(division, nil, roster, canKill, last, mover.LivePoseAt(now, nil), now)
 		}
 		return true
 	}

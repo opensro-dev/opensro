@@ -113,7 +113,8 @@ func TestTempleRefusesOtherGradesLevelsAndNames(t *testing.T) {
 ================
 TestTempleNestsJoinTheirOwnBands
 
-Every band world 63-84 takes its nests; a row naming any other world
+Every band world 63-84 takes its nests, which create no party monsters
+(PARTYMONSTER_SPAWN is off in every band); a row naming any other world
 is refused - the temple population must not leak onto another world.
 ================
 */
@@ -127,6 +128,9 @@ func TestTempleNestsJoinTheirOwnBands(t *testing.T) {
 		want := got.Nests[1].WorldCode
 		if want == "" || want == "INS_DEFAULT" {
 			t.Fatalf("world %d nest joined %q", world, want)
+		}
+		if !got.Nests[1].PartyStripped || !WorldCodeStripsParty(want) {
+			t.Fatalf("world %d nest (%q) keeps party monsters", world, want)
 		}
 	}
 	for _, world := range []int{0, 1, 62, 85, cap110FieldWorldID} {

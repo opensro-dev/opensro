@@ -172,6 +172,32 @@ func (s *Store) PurchaseMall(character *domain.Character, cost domain.MallBalanc
 	if uint64(cost.Silk) > uint64(balance.Silk)+uint64(balance.EarnedSilk) || cost.GiftSilk > balance.GiftSilk || cost.Points > balance.Points {
 		return balance, domain.MallInsufficientCurrency{}
 	}
+	var receipt *domain.AccountStorage
+	if cost.Limit != (domain.MallLimit{}) {
+		earnedShort := cost.Limit.Key != domain.BasicPickupScroll && cost.Silk > balance.EarnedSilk
+		if cost.Limit.Days == 0 || cost.Limit.Key == "" || cost.Silk == 0 || earnedShort || cost.GiftSilk != 0 || cost.Points != 0 {
+			return balance, domain.MallInsufficientCurrency{}
+		}
+		room, err := s.readAccountStorage(s.syncDBLocked(), character.AccountID)
+		if err != nil {
+			return balance, err
+		}
+		now := s.now().Unix()
+		key := domain.MallRenewalKey(division, character.ID, cost.Limit.Key)
+		if until := room.MallRenewals[key]; until > now {
+			return balance, domain.MallWait{Minutes: (until - now + 59) / 60}
+		}
+		if room.MallRenewals == nil {
+			room.MallRenewals = make(map[string]int64)
+		}
+		for receiptKey, until := range room.MallRenewals {
+			if until <= now {
+				delete(room.MallRenewals, receiptKey)
+			}
+		}
+		room.MallRenewals[key] = now + int64(cost.Limit.Days)*86400
+		receipt = &room
+	}
 	earnedTaken := min(cost.Silk, balance.EarnedSilk)
 	earnedOnly := cost.Silk > 0 && cost.GiftSilk == 0 && cost.Points == 0 && earnedTaken == cost.Silk
 	snapshot := character.Snapshot()
@@ -185,7 +211,7 @@ func (s *Store) PurchaseMall(character *domain.Character, cost domain.MallBalanc
 		Silk: balance.Silk - (cost.Silk - earnedTaken), EarnedSilk: balance.EarnedSilk - earnedTaken,
 		GiftSilk: balance.GiftSilk - cost.GiftSilk, Points: balance.Points - cost.Points,
 	}
-	if err := s.commitMallPurchaseLocked(division, &next, remaining, cost, earnedTaken); err != nil {
+	if err := s.commitMallPurchaseLocked(division, &next, remaining, cost, earnedTaken, receipt); err != nil {
 		s.recordWriteFailureLocked("mall-purchase", err)
 		return balance, err
 	}
@@ -206,7 +232,7 @@ that charged silk also appends its silk-history row here (silkhistory.go),
 so the debit and its record are durable together or not at all.
 ================
 */
-func (s *Store) commitMallPurchaseLocked(division string, character *domain.Character, balance domain.MallBalance, cost domain.MallBalance, earnedTaken uint32) error {
+func (s *Store) commitMallPurchaseLocked(division string, character *domain.Character, balance domain.MallBalance, cost domain.MallBalance, earnedTaken uint32, receipt *domain.AccountStorage) error {
 	if s.commitFail != nil {
 		return s.commitFail
 	}
@@ -232,6 +258,11 @@ ON CONFLICT(account_id) DO UPDATE SET silk = excluded.silk, gift_silk = excluded
 			return err
 		}
 		if err := insertSilkHistoryEarnedTx(tx.Tx, seq, earnedTaken); err != nil {
+			return err
+		}
+	}
+	if receipt != nil {
+		if err := writeAccountStorageTx(tx.Tx, character.AccountID, *receipt); err != nil {
 			return err
 		}
 	}

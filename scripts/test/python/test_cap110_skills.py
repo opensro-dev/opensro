@@ -56,6 +56,23 @@ class SkillMergeTests(unittest.TestCase):
 		self.assertEqual(added[0][skills.CODENAME], "SKILL_CH_SWORD_A_02")
 
 	# ================
+	# test_a_lower_max_level_stops_the_import_at_it
+	#
+	# At cap 100 a mastery 101-110 rank could never be learned; it stays out.
+	# ================
+	def test_a_lower_max_level_stops_the_import_at_it(self):
+		native = [make_skill(id_="10", code="SKILL_CH_SWORD_A_01", group="500", mastery_level="90")]
+		later = [
+			make_skill(id_="11", code="SKILL_CH_SWORD_A_01", group="600", mastery_level="90"),
+			make_skill(id_="20", code="SKILL_CH_SWORD_A_02", group="600", level="2", mastery_level="100"),
+			make_skill(id_="30", code="SKILL_CH_SWORD_A_03", group="600", level="3", mastery_level="101"),
+		]
+		added, _report = skills.merge_skills(native, later, mastery_cap=100)
+		self.assertEqual([row[skills.CODENAME] for row in added], ["SKILL_CH_SWORD_A_02"])
+		added, _report = skills.merge_skills(native, later)
+		self.assertEqual([row[skills.CODENAME] for row in added], ["SKILL_CH_SWORD_A_02", "SKILL_CH_SWORD_A_03"])
+
+	# ================
 	# test_mapped_group_is_reused_from_native
 	# ================
 	def test_mapped_group_is_reused_from_native(self):
@@ -112,6 +129,43 @@ class SkillMergeTests(unittest.TestCase):
 		self.assertEqual(added[0][skills.CHAIN_NEXT], "10")
 
 	# ================
+	# test_revival_buff_follows_the_published_skill_identity
+	# ================
+	def test_revival_buff_follows_the_published_skill_identity(self):
+		native = [make_skill(id_="11832", code="TSKILL_EU_AXE_1073")]
+		parent = make_skill(id_="11830", code="SKILL_EU_CLERIC_REBIRTHA_SPECIAL_B_02", mastery_level="100")
+		buff = make_skill(id_="11832", code="SKILL_EU_CLERIC_REBIRTHA_SPECIAL_B_BUFF_02", mastery_level="100", sp="0")
+		parent[69:72] = ["1919776116", "11832", "1751474540"]
+		added, _ = skills.merge_skills(native, [parent, buff])
+		self.assertEqual(added[0][70], added[1][skills.IDENTITY])
+		self.assertEqual(parent[70], "11832")
+		self.assertEqual(added[0][71], "1751474540")
+		with self.assertRaisesRegex(ValueError, "revival"):
+			skills.merge_skills(native, [parent])
+
+	# ================
+	# test_capture_uses_the_essence_from_the_matching_native_rank
+	# ================
+	def test_capture_uses_the_essence_from_the_matching_native_rank(self):
+		base = make_skill(id_="8002", code="SKILL_EU_ROG_TRANSFORMA_MASK_B_03")
+		base[69:72] = ["1835229552", "90", "10364"]
+		shared = base.copy()
+		shared[skills.IDENTITY], shared[skills.CAPTURE_ITEM] = "9447", "10371"
+		new = make_skill(id_="9448", code="SKILL_EU_ROG_TRANSFORMA_MASK_B_04", mastery_level="100")
+		new[69:72] = ["1835229552", "100", "10371"]
+		added, _ = skills.merge_skills([base], [shared, new])
+		self.assertEqual(added[0][69:72], ["1835229552", "100", "10364"])
+		self.assertEqual(new[skills.CAPTURE_ITEM], "10371")
+		with self.assertRaisesRegex(ValueError, "unresolved capture item"):
+			skills.merge_skills([base], [new])
+		other = base.copy()
+		other[skills.CODENAME], other[skills.CAPTURE_ITEM] = "SKILL_EU_ROG_TRANSFORMA_MASK_B_02", "1"
+		conflict = shared.copy()
+		conflict[skills.CODENAME] = other[skills.CODENAME]
+		with self.assertRaisesRegex(ValueError, "ambiguous capture item"):
+			skills.capture_items({r[skills.CODENAME]: r for r in [base, other]}, [shared, conflict])
+
+	# ================
 	# test_prerequisite_groups_are_remapped
 	# ================
 	def test_prerequisite_groups_are_remapped(self):
@@ -136,6 +190,27 @@ class SkillMergeTests(unittest.TestCase):
 		added, _report = skills.merge_skills(
 			native, later, previous_ids={"SKILL_CH_SWORD_A_02": {"source": 20, "target": 900}})
 		self.assertEqual(added[0][skills.IDENTITY], "900")
+
+	# ================
+	# test_a_remembered_id_another_shard_holds_moves
+	#
+	# rel-758af8655: the tier numbered over the pet skills it never read.
+	# An id the tree's other shards hold is never taken, a remembered one
+	# moves, and a released one still refuses.
+	# ================
+	def test_a_remembered_id_another_shard_holds_moves(self):
+		native = [make_skill(id_="10", code="SKILL_CH_SWORD_A_01", group="500", mastery_level="90")]
+		later = [
+			make_skill(id_="11", code="SKILL_CH_SWORD_A_01", group="600", mastery_level="90"),
+			make_skill(id_="20", code="SKILL_CH_SWORD_A_02", group="600", level="2", mastery_level="91"),
+		]
+		remembered = {"SKILL_CH_SWORD_A_02": {"source": 20, "target": 900}}
+		added, _report = skills.merge_skills(native, later, {900}, previous_ids=remembered)
+		self.assertEqual(added[0][skills.IDENTITY], "901")
+		fresh, _report = skills.merge_skills(native, later, {21, 22})
+		self.assertEqual(fresh[0][skills.IDENTITY], "23")
+		with self.assertRaises(ValueError):
+			skills.merge_skills(native, later, {900}, previous_ids=remembered, pinned={"SKILL_CH_SWORD_A_02": 900})
 
 	# ================
 	# test_unresolved_references_are_refused

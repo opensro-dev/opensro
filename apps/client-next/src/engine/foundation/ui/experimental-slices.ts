@@ -15,8 +15,10 @@ import {
 	PICKUP_KIND_EQUIPMENT,
 	PICKUP_KIND_GOLD,
 	PICKUP_KIND_OTHER,
+	PICKUP_KIND_PET_GEAR,
 	PICKUP_KIND_POTIONS
 } from "@/engine/foundation/gameplay/ground-item";
+import type { PetGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { HuntBerserkMode, HuntMonsterPriority } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { ExperimentalOptions } from "./experimental-options";
 import type { RenderScale } from "./experimental-display";
@@ -45,6 +47,7 @@ export interface ExperimentalVideo {
 	readonly hideWeather: boolean;
 	readonly msaa: boolean;
 	readonly sceneFxaa: boolean;
+	readonly lowerInputDelay: boolean;
 	readonly smoothCamera: boolean;
 	readonly enchantSparks: boolean;
 	readonly vHidesCompanions: boolean;
@@ -72,6 +75,7 @@ export function experimentalVideo( options: ExperimentalOptions ): ExperimentalV
 		hideWeather: options.hideWeather,
 		msaa: options.msaa,
 		sceneFxaa: options.sceneFxaa,
+		lowerInputDelay: options.lowerInputDelay,
 		smoothCamera: options.smoothCamera,
 		enchantSparks: options.enchantSparks,
 		vHidesCompanions: options.vHidesCompanions
@@ -102,19 +106,29 @@ export interface ExperimentalGameplay {
 	// Port-only (#4740): predict a server-queued cast; off (or unset) is native.
 	readonly predictedQueuedCast?: boolean;
 	readonly sunDropMarker?: boolean;
-	readonly warpArrivalSound?: boolean;
+	// Port-only, custom: junk drops stay unseen; off (or unset) is native.
+	readonly hideJunkDrops?: boolean;
 	readonly christmasCarols?: boolean;
+	// Port-only, custom: the 0.8 s Magic Pang roll; off (or unset) is native.
+	readonly quickMagicPang?: boolean;
 	// Port-only (#3907): the SRO Macro's automation runs only while on.
 	readonly sroMacro?: boolean;
+	readonly macroVigor?: ExperimentalOptions["macroVigor"];
 	readonly macroStayInCenter?: boolean;
 	readonly macroDotLimit?: boolean;
+	readonly unifiedPotionRecovery?: boolean;
+	readonly macroEmptyAttackSwing?: boolean;
 	readonly macroBerserkMode?: HuntBerserkMode;
 	readonly macroMonsterPriority?: HuntMonsterPriority;
 	readonly macroMunitionReturn?: boolean;
-	readonly macroAttackOnlyImbue?: boolean;
+	readonly macroPartyRevive?: boolean;
+	readonly macroPetSkills?: boolean;
 	// The pickup pet filter's kind mask (ground-item's PICKUP_KIND bits);
 	// undefined while the filter row is off, which is the native loop.
 	readonly petPickupKinds?: number;
+	// Port-only (SRO_ATTACK_PET_EXPANSION): detailed pet-gear filter rules
+	// applied to PICKUP_KIND_PET_GEAR drops while the pickup filter is on.
+	readonly petGearFilter?: PetGearFilter;
 }
 
 /*
@@ -129,7 +143,8 @@ function petPickupKinds( options: ExperimentalOptions ): number {
 		(options.petFilterEquipment ? PICKUP_KIND_EQUIPMENT : 0) |
 		(options.petFilterAlchemy ? PICKUP_KIND_ALCHEMY : 0) |
 		(options.petFilterPotions ? PICKUP_KIND_POTIONS : 0) |
-		(options.petFilterOther ? PICKUP_KIND_OTHER : 0);
+		(options.petFilterOther ? PICKUP_KIND_OTHER : 0) |
+		(options.petFilterPetGear ? PICKUP_KIND_PET_GEAR : 0);
 }
 
 /*
@@ -150,15 +165,23 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		smallestAmmoStack: options.smallestAmmoStack,
 		predictedQueuedCast: options.predictedQueuedCast,
 		sunDropMarker: options.sunDropMarker,
-		warpArrivalSound: options.warpArrivalSound,
+		hideJunkDrops: options.hideJunkDrops,
 		christmasCarols: options.christmasCarols,
+		quickMagicPang: options.quickMagicPang,
 		sroMacro: options.sroMacro,
+		unifiedPotionRecovery: options.unifiedPotionRecovery,
+		...((options.unifiedPotionRecovery || options.macroPotionSliders) && options.macroVigor ?
+			{ macroVigor: options.macroVigor } :
+			{}),
 		macroStayInCenter: options.macroStayInCenter,
 		macroDotLimit: options.macroDotLimit,
+		macroEmptyAttackSwing: options.macroEmptyAttackSwing,
 		macroBerserkMode: options.macroHuntPolicies ? options.macroBerserkMode : undefined,
 		macroMonsterPriority: options.macroHuntPolicies ? options.macroMonsterPriority : undefined,
 		macroMunitionReturn: options.macroMunitionReturn,
-		macroAttackOnlyImbue: options.macroAttackOnlyImbue,
-		petPickupKinds: options.petPickupFilter ? petPickupKinds( options ) : undefined
+		macroPartyRevive: options.macroPartyRevive,
+		macroPetSkills: options.macroPetSkills,
+		petPickupKinds: options.petPickupFilter ? petPickupKinds( options ) : undefined,
+		petGearFilter: options.petPickupFilter && options.petFilterPetGear ? options.petGearFilter : undefined
 	};
 }

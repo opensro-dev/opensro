@@ -3,7 +3,7 @@
 
 grand.go - the hourly grand caravan (port-only)
 
-Two five-star Traders and six Hunters muster at one shop, then ride out
+Two five-star Traders and four Hunters muster at one shop, then ride out
 together; StartGrandCaravan lets a GM start one now.
 
 ===========================================================================
@@ -115,6 +115,7 @@ func (r *Runtime) musterGrandLocked(division string, g *grandCaravan, nowMs int6
 		if WaypointDistance(position(u), shop) > townWanderRadius*2 {
 			angle := float64(i) * 2 * math.Pi / float64(len(members))
 			tp := offsetPoint(shop, 60*math.Cos(angle), 60*math.Sin(angle))
+			tp = r.standOrLocked(u, g.town, tp)
 			u.pendingTeleport = &tp
 		}
 	}
@@ -160,8 +161,11 @@ func (r *Runtime) departGrandLocked(division string, town TownID, nowMs int64) {
 }
 
 func townTitle(town TownID) string {
-	if town == "" {
+	switch town {
+	case "":
 		return ""
+	case TownThiefDen:
+		return "Thief Den"
 	}
 	return strings.ToUpper(string(town[:1])) + string(town[1:])
 }

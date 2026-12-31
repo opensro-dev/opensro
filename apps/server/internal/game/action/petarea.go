@@ -20,6 +20,23 @@ import (
 	worldgeom "opensro.online/server/internal/game/world"
 )
 
+// Only ordinary growth-pet hits use this adjustment. Queued skills and
+// Blood Hunt have their own damage tuning. Gear hits resolve separately.
+func petStrikePercent(step petCombatStep) uint64 {
+	if step.trained == nil || step.huntTier != 0 || step.trained.penguinRepeat || len(step.trained.uses) != 0 {
+		return fullAreaPercent
+	}
+	switch companion.PetKind(step.trained.codename) {
+	case "Penguin":
+		return 70
+	case "Wolf":
+		return 80
+	case "Crow":
+		return 90
+	}
+	return fullAreaPercent
+}
+
 /*
 ================
 petAreaTargets
@@ -38,7 +55,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 	if skill.ActionArea.Shape == 0 || skill.ActionArea.MaxTargets <= 1 {
 		return nil
 	}
-	from := step.state.mover.AnyFollower().Position(step.nowMs)
+	from := rt.petStepPose(step)
 	center, reach := primary.at, float64(skill.ActionArea.Radius)
 	nearest := skill.ActionArea.Shape == 6
 	if skill.ActionArea.Shape == 1 {
@@ -55,7 +72,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 	var candidates []monsterAreaVictim
 	targets := make(map[uint32]petCombatTarget)
 	add := func(target petCombatTarget, radius float64) {
-		penguin := rt.AttackPetExpansion && companion.PetKind(step.pet.Codename) == "Penguin"
+		penguin := rt.petExpansionAllowed(step.snapshot, step.pet) && companion.PetKind(step.pet.Codename) == "Penguin"
 		if penguin && target.monster == nil {
 			return
 		}
@@ -73,6 +90,10 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 			if !rt.LineOfSight(from, world.LiveOwnerAt(step.nowMs), target.at) {
 				return
 			}
+		}
+		// A ridden vehicle's area takes the sight rule of the other areas.
+		if step.pet.Mounted && !rt.areaVisible(from, target.at) {
+			return
 		}
 		targets[target.gid] = target
 		candidates = append(candidates, monsterAreaVictim{gid: target.gid, pose: target.at, radius: radius})
@@ -92,7 +113,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 	admitPlayer := func(live *enterworld.Character) bool {
 		return soldier || battleArenaWorld(live) || !areaTargetAggressionRefusal(live)
 	}
-	for _, present := range rt.PopulationPlayers(step.key.division, step.nowMs) {
+	for _, present := range rt.combatPopulation(step.key.division, step.nowMs) {
 		if present.World != world || !worldgeom.SamePlane(present.Spawn.RegionID, from.RegionID) {
 			continue
 		}
@@ -136,7 +157,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 		}
 	}
 	var result []petCombatTarget
-	for _, admitted := range selectCreatureArea(skill, from, primary.at, step.ref.Parameters.BodyRadius, candidates) {
+	for _, admitted := range rt.selectCreatureArea(skill, from, primary.at, step.ref.Parameters.BodyRadius, candidates) {
 		result = append(result, targets[admitted.gid])
 	}
 	return result
@@ -172,7 +193,7 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 	} else {
 		skill.ActionArea = enterworld.SkillOffensiveArea{}
 	}
-	step.percent = fullAreaPercent
+	step.percent = petStrikePercent(step)
 	first, ok := rt.strikePetTarget(step, primary, skill)
 	if !ok {
 		return petStrikeResult{}, false
@@ -222,7 +243,7 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 	} else {
 		rt.queueSkillFinalize(step.key.division, bracket, step.pet.GID, step.nowMs, wire.SkillCastReleaseFrame(token, first.strike.gid))
 	}
-	from := step.state.mover.AnyFollower().Position(step.nowMs)
+	from := rt.petStepPose(step)
 	closeAt := step.nowMs + max(int64(lifecycle), projectileFlightMs(from, primary.at, skill.ProjectileSpeed)+1)
 	rt.queueSkillFinalize(step.key.division, bracket, step.pet.GID, closeAt, wire.SkillCastFinalizeFrame(token))
 	public := []wire.Frame{frame}

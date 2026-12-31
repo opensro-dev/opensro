@@ -51,13 +51,14 @@ func validEntrySkills(rows []EntrySkill) bool {
 
 // LocalPlayerEntry is the admitted placement and presentation snapshot.
 type LocalPlayerEntry struct {
-	Population  instance.Lease `json:"-"`
-	PVPState    uint8          `json:"pvpState"`
-	ArenaTeam   uint8          `json:"arenaTeam"`
-	ActionSpeed float32        `json:"actionSpeed"`
-	WalkSpeed   float32        `json:"walkSpeed"`
-	RunSpeed    float32        `json:"runSpeed"`
-	SpawnSkills []EntrySkill   `json:"spawnSkills"`
+	groundCodenames []string       // Transient, consumed before the projection leaves Build.
+	Population      instance.Lease `json:"-"`
+	PVPState        uint8          `json:"pvpState"`
+	ArenaTeam       uint8          `json:"arenaTeam"`
+	ActionSpeed     float32        `json:"actionSpeed"`
+	WalkSpeed       float32        `json:"walkSpeed"`
+	RunSpeed        float32        `json:"runSpeed"`
+	SpawnSkills     []EntrySkill   `json:"spawnSkills"`
 
 	// Packed CICPlayer +0x18e4; nil uses the native no-war constructor sentinel.
 	FortressWorld *uint32 `json:"fortressWorld,omitempty"`

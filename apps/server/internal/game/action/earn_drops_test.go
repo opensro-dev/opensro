@@ -5,7 +5,7 @@ earn_drops_test.go - the wave 1 drop rows
 
 Port-only, custom (slice 7, earn_drops.go): the kill degrees, the kill
 classes, degree 9 stones from uniques and bosses only while the shop
-holds degree 9, and a unique's ground cards retired.
+holds degree 9, and a unique's ground cards kept.
 
 ===========================================================================
 */
@@ -71,7 +71,7 @@ TestEarnStoneDegreeBands
 ================
 */
 func TestEarnStoneDegreeBands(t *testing.T) {
-	for level, want := range map[uint8]int{1: 1, 7: 1, 8: 2, 41: 5, 42: 6, 61: 7, 62: 8, 73: 8, 74: 9, 90: 9} {
+	for level, want := range map[uint8]int{1: 1, 7: 1, 8: 2, 41: 5, 42: 6, 61: 7, 62: 8, 73: 8, 74: 9, 89: 9, 90: 10, 100: 10} {
 		if got := earnStoneDegree(level); got != want {
 			t.Fatalf("level %d: degree %d, want %d", level, got, want)
 		}
@@ -141,11 +141,29 @@ func earnTestDrops(rt *Runtime, c *enterworld.Character, mob monster.Instance, a
 
 /*
 ================
+TestEarnRowsDropNoSealedRune
+
+The runes are for job equipment, which the port does not have, so no row
+may bring them back (owner 2026-12-25).
+================
+*/
+func TestEarnRowsDropNoSealedRune(t *testing.T) {
+	for _, row := range EarnDropRows {
+		for _, codename := range EarnRowCodenames(row, row.MaxDegree) {
+			if strings.Contains(codename, "RUNE_SEAL") {
+				t.Fatalf("%+v drops %s", row, codename)
+			}
+		}
+	}
+}
+
+/*
+================
 TestDegree9StonesDropFromUniquesOnly
 
 While the shop holds degree 9, a degree 9 unique still drops its stone
-from the row (the runes are not in this tree, so they drop nothing); a
-degree 9 champion has no row; an ordinary pick of the same stone is
+from the row (the damage scrolls are not in this tree, so they drop
+nothing); a degree 9 champion has no row; an ordinary pick of the same stone is
 refused; and with the switch off the unique drops nothing.
 ================
 */
@@ -170,13 +188,13 @@ func TestDegree9StonesDropFromUniquesOnly(t *testing.T) {
 
 /*
 ================
-TestUniqueGroundCardsRetired
+TestUniqueGroundCardsKept
 
-A unique's ground Gacha Cards leave with the switch on; a champion's
+A unique's ground Gacha Cards stay with the switch on; a champion's
 stay, and so does every card with the switch off.
 ================
 */
-func TestUniqueGroundCardsRetired(t *testing.T) {
+func TestUniqueGroundCardsKept(t *testing.T) {
 	card := func() []grounditem.Item {
 		return []grounditem.Item{{Codename: gacha.CardCodename}, {Codename: gacha.CardCodename}}
 	}
@@ -191,7 +209,7 @@ func TestUniqueGroundCardsRetired(t *testing.T) {
 	}
 	rt, c := earnTestRuntime(t, true)
 	rt.DropRoll = constantDropRoll(dropRollDomain - 1) // no row hits
-	if got := cards(earnTestDrops(rt, c, earnTestMob("MOB_TEST_UNIQUE", earnTestGradeUnique, 20), card())); got != 0 {
+	if got := cards(earnTestDrops(rt, c, earnTestMob("MOB_TEST_UNIQUE", earnTestGradeUnique, 20), card())); got != 2 {
 		t.Fatalf("a unique kept %d ground cards", got)
 	}
 	if got := cards(earnTestDrops(rt, c, earnTestMob("MOB_TEST_CHAMPION", earnTestGradeChampion, 20), card())); got != 2 {
@@ -230,6 +248,40 @@ func TestUniquesDropTheTenPercentDamageScrolls(t *testing.T) {
 	for _, drop := range EarnDropsFor("MOB_TEST_CHAMPION", earnTestDegree9Level, earnTestGradeChampion, 0) {
 		if strings.Contains(drop.Codename, "DAMAGE_") {
 			t.Fatalf("a champion drops %s", drop.Codename)
+		}
+	}
+}
+
+/*
+================
+TestLevel90UniquesDropDegree10Stones
+
+A level 90+ unique's stone is degree 10 (owner 2026-12-17: degree 10
+keeps degree 9's rules), and its row still matches: an ordinary unique
+drops the degree 10 Immortal and Astral at the unique row's 10%, a
+Forgotten World boss of a band below the top at the boss row's 15%.
+================
+*/
+func TestLevel90UniquesDropDegree10Stones(t *testing.T) {
+	const uniqueLevel, uniqueRow, bossBandTop, bossRow = 95, 0.10, 90, 0.15
+	for _, tc := range []struct {
+		level   uint8
+		bandTop int
+		row     float64
+	}{{uniqueLevel, 0, uniqueRow}, {90, bossBandTop, bossRow}} {
+		stones := map[string]float64{}
+		for _, drop := range EarnDropsFor("MOB_TEST_UNIQUE", tc.level, earnTestGradeUnique, tc.bandTop) {
+			if strings.Contains(drop.Codename, "MAGICSTONE") {
+				stones[drop.Codename] = drop.Chance
+			}
+		}
+		if len(stones) != 2 {
+			t.Fatalf("level %d band %d drops stones %v, want the two degree 10 stones", tc.level, tc.bandTop, stones)
+		}
+		for codename, chance := range stones {
+			if !strings.HasSuffix(codename, "_10") || math.Abs(chance-tc.row/2) > 1e-12 {
+				t.Fatalf("level %d band %d: %s at %v, want degree 10 at %v", tc.level, tc.bandTop, codename, chance, tc.row/2)
+			}
 		}
 	}
 }

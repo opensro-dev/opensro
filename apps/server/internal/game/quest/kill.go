@@ -18,8 +18,10 @@ a Collection Book theme's CompleteNum.
 */
 func objectiveRequired(def *Definition) uint32 {
 	switch def.Objective {
-	case ObjectiveKill:
+	case ObjectiveKill, ObjectivePvpMatch, ObjectivePlayerKill:
 		return def.KillCount
+	case ObjectiveJobWar:
+		return jobWarObjectiveCount
 	case ObjectiveCollectionTheme:
 		// The loader refuses a theme the book does not name, so the unknown
 		// arm cannot stand for a loaded quest.
@@ -64,6 +66,7 @@ func (rt *Runtime) NoteKillChains(character *enterworld.Character, codename stri
 	rt.noteGoria7Kill(character, codename)
 	rt.noteHwanKill(character, codename)
 	frames := rt.noteIvy3Kill(character, codename)
+	frames = append(frames, rt.grantHwanShell(character, codename)...)
 	frames = append(frames, rt.noteBaekryoung12Kill(character, codename)...)
 	return append(frames, rt.ivy3BloodGrant(character, codename)...)
 }

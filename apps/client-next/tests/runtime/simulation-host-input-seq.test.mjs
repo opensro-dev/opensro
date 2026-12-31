@@ -31,9 +31,13 @@ function hostHarness( t ) {
 		configurable: true,
 		writable: true,
 		value: class {
+			/** @type {any} */
+			onmessage = null;
 			/** @param {any} message */
 			postMessage( message ) {
 				sent.push( message );
+				// A real worker answers stop once its reports are sent.
+				if ( message.kind === "stop" ) this.onmessage( { data: { kind: "stopped" } } );
 			}
 			terminate() {}
 		}

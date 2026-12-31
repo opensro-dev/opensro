@@ -557,6 +557,44 @@ func TestStorageStaysOpenAcrossANewSelection(t *testing.T) {
 
 /*
 ================
+TestReleasingTheKeeperClosesARoomBehindANewerSelection
+
+The window's close names its keeper even after another selection, or after
+that one died and left none. It ends only the room: the newer selection and
+its own open function stay. Any other gid ends nothing.
+================
+*/
+func TestReleasingTheKeeperClosesARoomBehindANewerSelection(t *testing.T) {
+	const keeper, newer, stranger = 17, 99, 55
+	release := func(rt *Runtime, c *enterworld.Character, gid uint32) TargetReleaseOutcome {
+		return rt.HandleTargetRelease(testDivision, c, wire.NewWriter(4).U32(gid).Payload())
+	}
+	for _, selected := range []uint32{newer, 0} {
+		rt, c, _ := storageFixture(t)
+		rt.Selected.Clear(testDivision, c.Name)
+		if selected != 0 {
+			rt.Selected.Set(testDivision, c.Name, selected)
+			rt.Selected.OpenFunction(testDivision, c.Name, selected)
+		}
+		release(rt, c, stranger)
+		if _, open := rt.storageSession(testDivision, c.Name); !open {
+			t.Fatalf("selection %d: a stranger's gid closed the room", selected)
+		}
+		outcome := release(rt, c, keeper)
+		if _, open := rt.storageSession(testDivision, c.Name); open {
+			t.Fatalf("selection %d: the room is still open", selected)
+		}
+		if outcome.Refusal == "" || len(outcome.Frames) != 1 {
+			t.Fatalf("selection %d: outcome %+v", selected, outcome)
+		}
+		if got, _ := rt.Selected.Get(testDivision, c.Name); got != selected || rt.Selected.AnyFunctionOpen(testDivision, c.Name) != (selected != 0) {
+			t.Fatalf("selection %d became %d", selected, got)
+		}
+	}
+}
+
+/*
+================
 TestStorageQuickMovesOntoAStackMergeAsTheDragDoes
 
 The auto-stack quick move (port-only, storageautostack.go) aims a deposit

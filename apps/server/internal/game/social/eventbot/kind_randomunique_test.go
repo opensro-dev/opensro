@@ -108,7 +108,7 @@ func TestUniqueKillerWinsAndPays(t *testing.T) {
 	if host.ReportFound(entrant("Bo", "a2").Character) {
 		t.Fatal("reaching the unique won a kill round")
 	}
-	if !host.ReportSlain("Bo") {
+	if !host.ReportSlain("Bo", "Mask") {
 		t.Fatal("the kill was refused")
 	}
 	if len(doors.grants) != 1 || doors.grants[0].name != "Bo" || doors.grants[0].count != 10 {
@@ -118,7 +118,7 @@ func TestUniqueKillerWinsAndPays(t *testing.T) {
 		t.Fatalf("despawns = %d, want the spawn gone", doors.despawns)
 	}
 	joined := strings.Join(doors.announces, " ")
-	if !strings.Contains(joined, "slew the unique") {
+	if !strings.Contains(joined, "Mask slew the unique") || strings.Contains(joined, "Bo slew") {
 		t.Fatalf("announces = %v", doors.announces)
 	}
 }
@@ -138,7 +138,7 @@ func TestUniqueOutsiderKillEndsWithNoWinner(t *testing.T) {
 
 	host.Tick(start)
 	host.HandleWhisper(entrant("Ana", "a1"), "join")
-	if !host.ReportSlain("Ghost") {
+	if !host.ReportSlain("Ghost", "Mask") {
 		t.Fatal("an outsider's kill did not end the round")
 	}
 	if len(doors.grants) != 0 {
@@ -148,7 +148,7 @@ func TestUniqueOutsiderKillEndsWithNoWinner(t *testing.T) {
 		t.Fatal("the round runs on after its unique fell")
 	}
 	joined := strings.Join(doors.announces, " ")
-	if !strings.Contains(joined, "no winner") {
+	if !strings.Contains(joined, "no winner") || !strings.Contains(joined, "by Mask") || strings.Contains(joined, "Ghost") {
 		t.Fatalf("announces = %v", doors.announces)
 	}
 }
@@ -168,11 +168,14 @@ func TestUniqueCappedKillerEndsWithNoWinner(t *testing.T) {
 
 	host.Tick(start)
 	host.HandleWhisper(entrant("Ana", "a1"), "join")
-	if !host.ReportSlain("Ana") {
+	if !host.ReportSlain("Ana", "Mask") {
 		t.Fatal("a capped kill did not end the round")
 	}
 	if len(doors.grants) != 0 {
 		t.Fatalf("grants = %v, a capped account was paid", doors.grants)
+	}
+	if line := strings.Join(doors.announces, " "); !strings.Contains(line, "Mask slew") || strings.Contains(line, "Ana slew") {
+		t.Fatalf("capped announcement = %q", line)
 	}
 	if _, live := host.LiveHider(); live {
 		t.Fatal("the round runs on after its unique fell")
@@ -204,5 +207,27 @@ func TestUniqueSurvivesTheWindow(t *testing.T) {
 	joined := strings.Join(doors.announces, " ")
 	if !strings.Contains(joined, "ends with no winner") {
 		t.Fatalf("announces = %v", doors.announces)
+	}
+}
+
+/*
+================
+TestUniqueFailedGrantUsesPublicName
+
+The failed grant still identifies the private character. A change of
+suit after the kill cannot change the announcement.
+================
+*/
+func TestUniqueFailedGrantUsesPublicName(t *testing.T) {
+	doors := &uniqueDoors{fakeDoors: fakeDoors{grantFails: true}}
+	host := New(true, parseUnique(t), doors.deps())
+	host.Tick(uniqueStart())
+	host.HandleWhisper(entrant("Ana", "a1"), "join")
+	if !host.ReportSlain("Ana", "Mask") {
+		t.Fatal("the round stayed open")
+	}
+	line := strings.Join(doors.announces, " ")
+	if !strings.Contains(line, "Mask slew") || strings.Contains(line, "Ana slew") || !strings.Contains(line, "could not be delivered") {
+		t.Fatalf("failed delivery announcement = %q", line)
 	}
 }

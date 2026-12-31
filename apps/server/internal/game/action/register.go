@@ -12,21 +12,29 @@ package action
 
 import (
 	"encoding/json"
-	"opensro.online/server/internal/game/achievement"
+	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/achievement"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/macro"
 	"opensro.online/server/internal/game/restriction"
 	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/title"
+	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
+
+// requestOpHoldLabel names a slow request hold by its opcode, beside the
+// gate's own "requestOp" row (#4587: sixteen requestOp holds up to 573 ms
+// on the live shard carried no clue which request kept the gate).
+const requestOpHoldLabel = "requestOp.0x%04X"
 
 // Register wires this runtime's handlers onto the hub: 0x706D item
 // operations, 0x72CD ground-item interact, 0x75BD selected-item use,
@@ -62,6 +70,8 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(wire.OpAttendanceCheckIn, rt.hubHandler(hub, rt.HandleAttendanceCheckIn))
 	// 0x7FDA Unique History (uniquehistory.go; port-only, silent while off).
 	hub.Handle(wire.OpUniqueHistoryRequest, rt.hubHandler(hub, rt.HandleUniqueHistoryRequest))
+	// 0x74DF Temple area Point window ask (temple_reputation.go; port-only, silent while off).
+	hub.Handle(pharaohtemple.OpTempleReputationRequest, rt.hubHandler(hub, rt.HandleTempleReputationRequest))
 	// 0x7FDB/0x7FDD title window ask and wear choice (titles.go;
 	// later-native titles on port-carried frames, game/title).
 	hub.Handle(title.OpTitleWindowRequest, rt.hubHandler(hub, rt.HandleTitleWindowRequest))
@@ -71,6 +81,10 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(achievement.OpAchievementWindowRequest, rt.hubHandler(hub, rt.HandleAchievementWindowRequest))
 	// 0x7FDC Dynamic Ranking (dynamicranking.go; port-only, silent while off).
 	hub.Handle(wire.OpDynamicRankingRequest, rt.hubHandler(hub, rt.HandleDynamicRankingRequest))
+	// 0x7FE1 ranked duel queue (pvpduel.go; port-only, silent while off).
+	hub.Handle(wire.OpPvpDuelRequest, rt.hubHandler(hub, rt.HandlePvpDuelRequest))
+	// 0x7FE2 an event call's join link (eventcall.go; port-only, silent while off).
+	hub.Handle(wire.OpEventJoinRequest, rt.eventLinkHandler(hub))
 	// 0x7554 SRO Macro settings (macro.go; port-only, silent while off).
 	hub.Handle(macro.OpRequest, rt.hubHandler(hub, rt.HandleMacroRequest))
 	rt.registerDeparture(hub)
@@ -337,6 +351,9 @@ func (rt *Runtime) hubHandlerPrepared(hub *transport.Hub, op opFunc, prepare opP
 
 		unlockPublication := rt.LockPublication(divisionID, "requestOp")
 		defer unlockPublication()
+		// Deferred after the unlock, so it runs first: the hold it times
+		// ends before the gate is released.
+		defer rt.reportRequestOpHold(opcode, payload, rt.Now())
 		// Checked under the publication gate: a reset another handler pushes
 		// (a recall, a relocation) holds the same gate, so a request that
 		// waited on it sees that reset here instead of answering into it.
@@ -376,6 +393,58 @@ func (rt *Runtime) hubHandlerPrepared(hub *transport.Hub, op opFunc, prepare opP
 				}
 			}
 		}
+	}
+}
+
+/*
+================
+reportRequestOpHold
+
+Reports one request's publication hold under its opcode once it reaches
+the slow threshold. The gate's own release still reports the hold as
+"requestOp"; this row names which request it was. Opcodes are the
+registered handlers' fixed set, so the report map stays bounded, and
+the label is only formatted on the slow path.
+================
+*/
+func (rt *Runtime) reportRequestOpHold(opcode uint16, payload []byte, locked time.Time) {
+	held := rt.Now().Sub(locked)
+	if rt.PublicationHold == nil || held < simulation.SlowHookThreshold {
+		return
+	}
+	label := fmt.Sprintf(requestOpHoldLabel, opcode)
+	rt.PublicationHold(label, held)
+	if opcode == wire.OpTargetInteract {
+		rt.PublicationHold(label+"."+targetHoldFamily(wire.ClassifyTargetActionLane(payload)), held)
+	}
+}
+
+/*
+================
+targetHoldFamily
+
+Break down the same hold by requested action, including refused requests.
+Never put an id or payload byte in a metric key.
+================
+*/
+func targetHoldFamily(lane wire.TargetActionLane) string {
+	switch lane {
+	case wire.TargetActionCancel:
+		return "cancel"
+	case wire.TargetActionBasicAttack:
+		return "attack"
+	case wire.TargetActionGroundItemPickup:
+		return "pickup"
+	case wire.TargetActionFollow:
+		return "follow"
+	case wire.TargetActionSkill:
+		return "skill"
+	case wire.TargetActionFortressStructure:
+		return "structure"
+	case wire.TargetActionCancelActiveEffect:
+		return "cancelEffect"
+	default:
+		return "unknown"
 	}
 }
 
@@ -482,6 +551,9 @@ func frameSourceGID(defaultSourceGID uint32, f wire.Frame) uint32 {
 	if rider, ok := wire.FrameRideRider(f.Opcode, f.Payload); ok {
 		return rider
 	}
+	if f.ObserverGID != 0 {
+		return f.ObserverGID
+	}
 	if f.Opcode == wire.OpObjectDespawn && len(f.Scope) == 1 && !f.Scope[0].Visible {
 		gid := f.Scope[0].GID
 		if gid > domain.GroundItemGIDBase && gid <= domain.GroundItemGIDLimit {
@@ -494,26 +566,67 @@ func frameSourceGID(defaultSourceGID uint32, f wire.Frame) uint32 {
 /*
 ================
 BroadcastObservedFrames
+
+Send consecutive frames for one audience together. The owner goes first:
+a death batch can remove the companion from the observed set. Looking up
+the owner afterwards would deliver that same death twice.
 ================
 */
 func BroadcastObservedFrames(hub *transport.Hub, division string, exceptSession uint64, sourceGID uint32, frames []wire.Frame) {
-	if len(frames) == 0 {
-		return
-	}
-	start := 0
-	currentSource := frameSourceGID(sourceGID, frames[0])
-	for i := 1; i <= len(frames); i++ {
-		var nextSource uint32
-		if i < len(frames) {
-			nextSource = frameSourceGID(sourceGID, frames[i])
-			if nextSource == currentSource {
-				continue
-			}
+	for start := 0; start < len(frames); {
+		first := frames[start]
+		source := frameSourceGID(sourceGID, first)
+		end := start + 1
+		for end < len(frames) && frames[end].ObserverOwner == first.ObserverOwner &&
+			frames[end].ObserverGID == first.ObserverGID && frameSourceGID(sourceGID, frames[end]) == source {
+			end++
 		}
-		hub.BroadcastObserved(division, exceptSession, currentSource, transportFrames(frames[start:i]))
-		start = i
-		currentSource = nextSource
+		batch := transportFrames(frames[start:end])
+		if first.ObserverOwner != "" && source == first.ObserverGID {
+			sendToObjectOwner(hub, division, exceptSession, first, batch)
+		}
+		hub.BroadcastObserved(division, exceptSession, source, batch)
+		start = end
 	}
+}
+
+/*
+================
+sendToObjectOwner
+
+Use the character index for the owner outside the observer set. If the
+session already holds this object the regular observer route owns delivery.
+================
+*/
+func sendToObjectOwner(hub *transport.Hub, division string, exceptSession uint64, first wire.Frame, batch []transport.Frame) {
+	for _, session := range hub.CharacterSessions(division, first.ObserverOwner) {
+		revision, live := session.SceneRevision()
+		// A session may have rebound after the character index was read.
+		boundDivision, name, bound := session.CharacterBinding()
+		if !live || session.ID == exceptSession || !bound || boundDivision != division || !strings.EqualFold(name, first.ObserverOwner) {
+			continue
+		}
+		if err := session.SendUnobservedBatch(revision, first.ObserverGID, batch); err != nil {
+			log.Debugf("action: send victim frames to session %d failed: %v", session.ID, err)
+		}
+	}
+}
+
+/*
+================
+MonsterCastFrames
+
+Preserve the victim and its owner through the prepared monster cast.
+The numeric ID alone cannot distinguish players from other objects.
+================
+*/
+func MonsterCastFrames(in []simulation.Frame) []wire.Frame {
+	out := make([]wire.Frame, len(in))
+	for i, f := range in {
+		out[i] = wire.Frame{ObserverGID: f.ObserverGID, ObserverOwner: f.ObserverOwner,
+			Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope}
+	}
+	return out
 }
 
 /*

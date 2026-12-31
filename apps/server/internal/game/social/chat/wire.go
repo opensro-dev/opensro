@@ -98,6 +98,11 @@ const (
 	// ChatTypeStall: the stall window's own chat box composes it
 	// (CIFChatModule_HandleInputKey 545EF0 writes the module's type).
 	ChatTypeStall uint8 = 9
+	// ChatTypeAcademy: the '&' prefix (v1.696 training-camp tab,
+	// UIIT_CTL_CHATMENU_TRAININGCAMP, #5996). The later client's chat
+	// type table names it 16. Current camp members hear it; a graduate
+	// has already left the roster and does not.
+	ChatTypeAcademy uint8 = 0x10
 )
 
 // 0xB367 result bytes (client CPSMission_OnChatSendErrorResponse0xB367:
@@ -132,6 +137,11 @@ const (
 	// ChatErrNoStall: a stall line from a player at no stall (server
 	// the reference server's chat request, type 9); the client shows no text.
 	ChatErrNoStall uint8 = 5
+	// ChatErrNoAcademy: the low byte of the v1.188 camp-missing reply.
+	// The later client's chat-error switch sends that reply to its
+	// default arm, not to UIIT_MSG_TC_ERROR_TRAININGCAMP_NOTHING. This
+	// port's one-byte ack maps the low byte to that academy sentence.
+	ChatErrNoAcademy uint8 = 0x0F
 )
 
 // ChatMessageMaxWideChars is the client-side compose cap:

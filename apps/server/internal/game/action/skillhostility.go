@@ -30,6 +30,33 @@ so the area owners call this for a killed victim too.
 */
 func (rt *Runtime) commitSkillHostility(division string, attacker, target uint32, skill enterworld.SkillRow, impacts []simulation.MonsterDamageResult, now int64) {
 	rt.commitLinkedMana(division, attacker, impacts, now)
+	rt.commitImpactAggression(division, attacker, target, skill, impacts, now)
+}
+
+/*
+================
+commitCompanionHostility
+
+A companion on foot owns the anger it earns. A ridden one is struck through
+its rider, and the native hostility evaluation credits the rider: the
+monster turns on the player in the saddle and hits the vehicle. The rider's
+Mana Switch links still see only the rider's own damage.
+================
+*/
+func (rt *Runtime) commitCompanionHostility(step petCombatStep, target uint32, skill enterworld.SkillRow, impacts []simulation.MonsterDamageResult) {
+	if !step.pet.Mounted {
+		rt.commitSkillHostility(step.key.division, step.pet.GID, target, skill, impacts, step.nowMs)
+		return
+	}
+	rt.commitImpactAggression(step.key.division, enterworld.ObjectIDForCharacter(step.snapshot), target, skill, impacts, step.nowMs)
+}
+
+/*
+================
+commitImpactAggression
+================
+*/
+func (rt *Runtime) commitImpactAggression(division string, attacker, target uint32, skill enterworld.SkillRow, impacts []simulation.MonsterDamageResult, now int64) {
 	if len(impacts) == 0 || impacts[len(impacts)-1].Fatal {
 		return
 	}
@@ -119,14 +146,22 @@ func (rt *Runtime) recordSkillHostility(division string, target uint32, events [
 			// A siege object in a siege fight (#5095).
 			if candidate, ok := rt.siegeOpponentCandidate(division, instance, gid, from, now); ok {
 				candidates[gid] = candidate
+				continue
+			}
+			// The Magic POP taunt flower's pull (summonflowertaunt.go).
+			if candidate, ok := rt.tauntFlowerOpponentCandidate(division, instance, gid, from, now); ok {
+				candidates[gid] = candidate
 			}
 			continue
 		}
-		snapshot := rt.characterSnapshot(division, character)
-		if snapshot == nil || snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || !monster.AllowsTargetStatus(instance.Ref.TidWord, instance.Nest.NativeTacticsFlags, snapshot.NativeBodyStatus) {
+		// The three life facts as values, not a copy of the whole record:
+		// a full snapshot per struck player was 90 MB of a 30 s live
+		// capture (2026-12-12).
+		alive, deletePending, bodyStatus := rt.characterLifeState(division, character)
+		if !alive || deletePending || !monster.AllowsTargetStatus(instance.Ref.TidWord, instance.Nest.NativeTacticsFlags, bodyStatus) {
 			continue
 		}
-		to := rt.liveSpawn(simulation.WorldKey(division, snapshot.Name), snapshot, now)
+		to := rt.liveSpawn(simulation.WorldKey(division, character.Name), character, now)
 		candidates[gid] = monster.OpponentCandidate{GID: gid, Eligible: true, Distance: simulation.WorldDistance2D(from, to), ActorDistance: monster.NativeActorDistance(pose, monster.Pose{RegionID: to.RegionID, X: to.X, Y: to.Y, Z: to.Z})}
 	}
 	rt.Monsters.RecordHostilitySequence(division, target, events, candidates, now)
@@ -146,6 +181,19 @@ func (rt *Runtime) siegeOpponentCandidate(division string, struck monster.Instan
 	if !ok || attacker.CurrentHP == 0 || !rt.siegeFightAdmitted(division, attacker, struck) {
 		return monster.OpponentCandidate{}, false
 	}
+	return rt.monsterOpponentCandidate(division, gid, from, now)
+}
+
+/*
+================
+monsterOpponentCandidate
+
+A monster attacker's opponent record: eligible, at the live
+centre-to-centre distance the player candidates use. The caller has
+already admitted the fight.
+================
+*/
+func (rt *Runtime) monsterOpponentCandidate(division string, gid uint32, from simulation.Spawn, now int64) (monster.OpponentCandidate, bool) {
 	mover, ok := rt.Monsters.Mover(division, gid)
 	if !ok {
 		return monster.OpponentCandidate{}, false

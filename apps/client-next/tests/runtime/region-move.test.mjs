@@ -208,6 +208,16 @@ function navigation( flags = 0 ) {
 
 /*
 ================
+onPlate
+
+A walker standing on the plate. One on the ground level with it meets no
+open edge to leave by.
+================
+*/
+const onPlate = () => ({ slide: false, sourceOwner: { placement: 0, cell: 0 } });
+
+/*
+================
 live navigation distinguishes a hard region rejection from missing coverage
 ================
 */
@@ -230,7 +240,7 @@ live outdoor open and marker outlines exit to terrain, rails still stop
 test("live outdoor open and marker outlines exit to terrain, rails still stop", () => {
 	for ( const flag of [ 0, FLAG_MARKER ] ) {
 		const nav = navigation( flag );
-		const result = nav.clip( pose( 10, 10 ), pose( 80, 80 ) );
+		const result = nav.clip( pose( 10, 10 ), pose( 80, 80 ), onPlate() );
 		assert.equal( defined( result ).x, 80 );
 		assert.equal( defined( result ).z, 80 );
 		nav.clear();
@@ -248,7 +258,7 @@ open exit close to the original start returns the native reflected point
 ================
 */
 test("open exit close to the original start returns the native reflected point", () => {
-	const result = navigation().clip( pose( 49, 49 ), pose( 51, 51 ) );
+	const result = navigation().clip( pose( 49, 49 ), pose( 51, 51 ), onPlate() );
 	assert.equal( defined( result ).x, Math.fround( 100 - Math.fround( 49.858577728271484 ) ) );
 	assert.equal( defined( result ).z, defined( result ).x );
 });

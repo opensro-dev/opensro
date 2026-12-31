@@ -11,7 +11,9 @@ of the family in the later dispatcher's numbering: the stock client composes
 none of them, and the server answers them in the same [action][1|2] shape.
 So are the introduction doors (0x19/0x1A, #5341): the stock client
 composes neither, the Experimental fortress introduction row composes
-both, and the server answers them behind SRO_FORT_INTRODUCTION.
+both, and the server answers them behind SRO_FORT_INTRODUCTION. The
+blessing (0x1C, #4980) is the later dispatcher's too, answered behind
+SRO_FORTRESS_BLESS.
 
 ===========================================================================
 */
@@ -25,11 +27,9 @@ export const FORTRESS_SERVICE_REPLY = 0xb1e1;
 // it at 0x1D..0x1F in the later dispatcher's numbering (#5880), which
 // the server already decodes and answers on this wire.
 const MAX_SERVICE_ACTION = 0x1f;
-// Between the stock family and the cave doors sit the later doors:
-// the introduction pair (0x19/0x1A) the port speaks (#5341), then the
-// two it does not (0x1B..0x1C, the GP history and the blessing).
-const FIRST_UNSUPPORTED_ACTION = 0x1b;
-const LAST_UNSUPPORTED_ACTION = 0x1c;
+// The one later door between the stock family and the cave's that the
+// port does not speak: the GP history.
+const UNSUPPORTED_ACTION = 0x1b;
 // The introduction's size cap in bytes: the stored column's width,
 // which the set refuses past (#5341).
 export const FORTRESS_INTRO_MAX_BYTES = 120;
@@ -42,6 +42,10 @@ export const FORTRESS_INTRO_MAX_BYTES = 120;
 // on at the server.
 export const FORTRESS_INTRO_QUERY = 0x19;
 export const FORTRESS_INTRO_SET = 0x1a;
+
+// The blessing at the fortress manager (#4980): the request names the
+// blessing's row, and a success answers nothing past the result.
+export const FORTRESS_BLESSING = 0x1c;
 
 // The Cave of Discipline doors at the fortress manager (#5880): the
 // later dispatcher's family continued on this wire - 0x1D asks after
@@ -141,11 +145,7 @@ export function fortressServiceRequest( request: FortressServiceRequest ): WireF
 	if ( !Number.isInteger( action ) || action < 0 || action > MAX_SERVICE_ACTION ) {
 		throw Error( "Invalid fortress request action" );
 	}
-	// 0x1B..0x1C are the later dispatcher's own doors (the GP history,
-	// the blessing): the port speaks neither, so it composes neither.
-	if ( action >= FIRST_UNSUPPORTED_ACTION && action <= LAST_UNSUPPORTED_ACTION ) {
-		throw Error( "Unsupported fortress request action" );
-	}
+	if ( action === UNSUPPORTED_ACTION ) throw Error( "Unsupported fortress request action" );
 	if ( action !== 0x0a ) uint( request.target, 4 );
 	uint( action, 1 );
 	if ( action !== 6 && action !== 9 ) uint( request.fortress, 4 );
@@ -180,6 +180,7 @@ export function fortressServiceRequest( request: FortressServiceRequest ): WireF
 		case 0x0c:
 		case 0x0f:
 		case 0x13:
+		case FORTRESS_BLESSING:
 			uint( request.reference, 4 );
 			break;
 		case 0x0e:
@@ -267,12 +268,9 @@ export function fortressServiceReply( frame: WireFrame ): FortressServiceReply |
 	if ( result === 2 ) {
 		reply = { ...reply, error: u8() };
 	} else {
-		// A spoken action may answer with an empty body (0x16 dismisses);
-		// the doors the port does not speak (0x1B..0x1C) may not, so they
-		// are not empty successes.
-		if ( action >= FIRST_UNSUPPORTED_ACTION && action <= LAST_UNSUPPORTED_ACTION ) {
-			throw Error( "Unsupported fortress reply action" );
-		}
+		// A spoken action may answer with an empty body (0x16 dismisses,
+		// 0x1C blesses); the door the port does not speak may not.
+		if ( action === UNSUPPORTED_ACTION ) throw Error( "Unsupported fortress reply action" );
 		switch ( action ) {
 			case 0:
 				reply = { ...reply, fortress: u32(), taxRate: view.getInt16( take( 2 ), true ), gold: i64() };

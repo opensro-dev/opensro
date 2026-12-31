@@ -29,6 +29,7 @@ const { completionRate, conditionLine, rateText } = await import(
 const { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } = await import(
 	"../../src/engine/foundation/ui/feature-menu.ts"
 );
+const { WINDOW_WARM_ART } = await import( "../../src/engine/runtime/ui/warm/window-warm.ts" );
 const { titleLayout } = await import( "../helpers/title-main-layout.mjs" );
 
 const START_UNIX = Date.UTC( 2026, 0, 1 ) / 1000;
@@ -244,6 +245,15 @@ test("the page's scroll steps and wheel move its own list only", () => {
 	assert.equal( hud.state().achievement.firstRow, 2 );
 	assert.equal( hud.state().firstRow, 0 );
 	assert.equal( hud.pointer( { kind: "drag", id: "title-window-scroll-thumb", dy: 5 } ), false );
+});
+
+test("Title and Achievement stretch borders request exactly the six published pictures", () => {
+	const pictures = titleWindowWarmArt( titleLayout() );
+	const border = pictures.filter( path => path.includes( "com_blacksquare_" ) );
+	assert.equal( border.length, 6 );
+	assert.ok( border.every( path => !path.includes( "_mid_" ) ) );
+	assert.deepEqual( new Set( border ), new Set( WINDOW_WARM_ART.Title ) );
+	assert.ok( pictures.some( path => path.includes( "int_window_mid_up" ) ) );
 });
 
 test("warm art covers both pages", () => {

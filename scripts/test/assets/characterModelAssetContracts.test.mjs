@@ -34,6 +34,7 @@ import {
 import { loadCharacterDataRows } from "../../build/char/resolveCharRoster.mjs";
 import { loadBoothModelRoster } from "../../build/char/boothModelRoster.mjs";
 import { loadTeleportModelRows } from "../../build/char/teleportModelRoster.mjs";
+import { TREASURE_CHESTS } from "../../build/char/treasureChestModels.mjs";
 import { buildEffectRecordTable } from "../../build/char/parseSkillEffect.mjs";
 import { parseCharacterBsr, parseSkinnedBms } from "../../build/char/formats.mjs";
 import { loadDataAsset } from "../../build/shared/jmxAssetIO.mjs";
@@ -483,6 +484,16 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	for ( const codename of PORT_ONLY_COS_MODELS ) {
 		assert.equal( manifest.models[codename]?.kind, "cos", `${codename} is not published as kind cos` );
 	}
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Treasure Rush chests'
+	// own looks (treasureChests.mjs), published as kind treasure under the
+	// references the server builds, all three or none (a build without the
+	// Pandora box keeps its borrowed model).
+	const treasureRows = Object.values( manifest.models ).filter( ( entry ) => entry.kind === "treasure" );
+	assert.ok( treasureRows.length === 0 || treasureRows.length === TREASURE_CHESTS.length, "the treasure chests" );
+	for ( const entry of treasureRows ) {
+		const chest = TREASURE_CHESTS.find( ( value ) => value.codename === entry.codename );
+		assert.equal( entry.refObjId, chest?.refObjId, `${entry.codename} is not a treasure chest reference` );
+	}
 	// Fortress structures whose v1.150 BSR ships (the small guard towers do not).
 	const structureNames = new Set( loadFortressStructureRoster().map( ( ref ) => ref.codename ) );
 	const structureRows = Object.values( manifest.models ).filter( ( entry ) => entry.kind === "structure" );
@@ -511,8 +522,8 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	assert.equal(
 		manifest.count,
 		roster.length + structureRows.length + teleportRows.length + boothRows.length + 4 + deathRows.length +
-			PORT_ONLY_COS_MODELS.length,
-		"the rosters, structures, teleport buildings and booths plus four packetless CICRide resources, the characterInfo death models and the port-only COS models"
+			PORT_ONLY_COS_MODELS.length + treasureRows.length,
+		"the rosters, structures, teleport buildings and booths plus four packetless CICRide resources, the characterInfo death models, the port-only COS models and the treasure chests"
 	);
 	assert.equal(
 		Object.values( manifest.models ).filter( ( entry ) => entry.kind === "cos" ).length,

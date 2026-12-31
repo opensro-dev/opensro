@@ -18,6 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 const testToken = "secret-webhook-token-0123456789"
@@ -304,5 +305,28 @@ func TestDeliverPostsDiagnosticsAlone(t *testing.T) {
 	}
 	if len(fake.files) != 1 || fake.files[0] != "files[0]=diagnostics.zip:application/zip" {
 		t.Fatalf("files %v", fake.files)
+	}
+}
+
+/*
+================
+TestThreadNameNeverNamesAFakeReporter
+
+The Discord bot reads a single word before the first colon as the reporting
+character. A report without one must not offer the player's own words there.
+================
+*/
+func TestThreadNameNeverNamesAFakeReporter(t *testing.T) {
+	long := strings.Repeat("é", 2*maxThreadName)
+	for _, tc := range []struct{ character, description, want string }{
+		{"Hero", "Inventory: stuck\nsecond line", "Hero: Inventory: stuck"},
+		{"", "Inventory: stuck\nsecond line", "Bug report: Inventory: stuck"},
+		{"", "  the bridge eats me ", "Bug report: the bridge eats me"},
+		{"", long, "Bug report: " + strings.Repeat("é", maxThreadName-len("Bug report: ")-1) + "…"},
+	} {
+		got := threadName(Report{Character: tc.character, Submission: Submission{Description: tc.description}})
+		if got != tc.want || utf8.RuneCountInString(got) > maxThreadName {
+			t.Errorf("character %q: got %q, want %q", tc.character, got, tc.want)
+		}
 	}
 }

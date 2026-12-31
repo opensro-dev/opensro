@@ -28,7 +28,8 @@ have their own owners and run beside this one.
 export const CASTER_DISABLED_ABNORMAL = 0x4041;
 const ROOT_ABNORMAL = 0x80;
 // Body states (state channel 4): berserk and stealth.
-const BODY_BERSERK = 1, BODY_STEALTH = 6;
+export const BODY_BERSERK = 1;
+const BODY_STEALTH = 6;
 // 58DF8C compares current HP with maximum HP times the widened float 0.3f.
 const LOW_HP_RATIO = 0.30000001192092896;
 // Equipment sockets: the primary weapon, and the shield socket ammunition
@@ -50,6 +51,8 @@ const REPLACE_REFUSED = 0x300c;
 // state bytes (statuseffect replacement.go Conflicts).
 const BUFF_CATEGORY = 3;
 const NO_STATE = 0, IGNORED_STATE_A = 0x1d, IGNORED_STATE_B = 0x23;
+// The three state bytes of a packed state word.
+const STATE_SHIFTS = [ 0, 8, 16 ] as const;
 const INT32_MIN = -0x80000000, INT32_LIMIT = 0x80000000;
 
 /*
@@ -253,6 +256,42 @@ export function parsePressReplace( value: unknown ): PressReplace {
 	};
 }
 
+// A descriptor's two packed state words.
+type OverlapWords = { readonly states?: number; readonly ovl2?: number; };
+
+/*
+================
+conflictsWith
+
+Whether row holds state, one of the states that can conflict.
+================
+*/
+function conflictsWith( row: OverlapWords, state: number ): boolean {
+	if ( state === NO_STATE || state === IGNORED_STATE_A || state === IGNORED_STATE_B ) return false;
+	for ( const shift of STATE_SHIFTS ) {
+		if ( ((row.states ?? 0) >>> shift & 0xff) === state || ((row.ovl2 ?? 0) >>> shift & 0xff) === state ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+================
+sharesOverlapState
+
+Whether two descriptors hold a common state: the server then refuses the
+second while the first is active, unless an earlier rule replaces it.
+================
+*/
+export function sharesOverlapState( press: OverlapWords, old: OverlapWords ): boolean {
+	const states = press.states ?? 0, ovl2 = press.ovl2 ?? 0;
+	for ( const shift of STATE_SHIFTS ) {
+		if ( conflictsWith( old, states >>> shift & 0xff ) || conflictsWith( old, ovl2 >>> shift & 0xff ) ) return true;
+	}
+	return false;
+}
+
 /*
 ================
 decideReplacement
@@ -283,20 +322,7 @@ export function decideReplacement(
 		decided = press.rank < old.rank ? { kind: "refuse", code: REPLACE_REFUSED } : { kind: "admit" };
 	}
 	if ( decided ) return decided;
-	const active = new Set<number>();
-	for ( const old of effects ) {
-		for ( const word of [ old!.states, old!.ovl2 ] ) {
-			for ( let shift = 0; shift < 24; shift += 8 ) active.add( (word >>> shift) & 0xff );
-		}
-	}
-	for ( const word of [ press.ovl2, press.states ] ) {
-		for ( let shift = 0; shift < 24; shift += 8 ) {
-			const state = (word >>> shift) & 0xff;
-			if ( state !== NO_STATE && state !== IGNORED_STATE_A && state !== IGNORED_STATE_B && active.has( state ) ) {
-				return { kind: "refuse", code: REPLACE_REFUSED };
-			}
-		}
-	}
+	if ( effects.some( old => sharesOverlapState( press, old! ) ) ) return { kind: "refuse", code: REPLACE_REFUSED };
 	return { kind: "admit" };
 }
 
@@ -369,18 +395,26 @@ export function percentOf( vital: number, percent: number ): number {
 	return Math.trunc( value );
 }
 
+// TID3 7, job suits and free-battle capes (the job-item test, 0x483240).
+const JOB_EQUIP_FAMILY = 7;
+
 /*
 ================
 equipmentBroken
 
-495980, the derived +0x190 mark: durability 0 breaks an equipment item
-unless its family (TID3) is 5, 12, 13 or 14.
+495980, the derived +0x190 mark of a worn item: durability 0 breaks an
+equipment item unless its family (TID3) is 5, 12, 13 or 14. A job item
+is never broken: the server's equip-item load (495C00) clears the mark for it
+before any durability test, and the suits ship with no durability.
+Mirrors the server's durability.Worn.
 ================
 */
 export function equipmentBroken( typeFlags: number, durability: number ): boolean {
 	const family = (typeFlags >> 7) & 15;
 	const equipment = (typeFlags & 2) === 0 && (typeFlags & 0x1c) === 0xc && (typeFlags & 0x60) === 0x20;
-	return durability === 0 && !(equipment && (family === 5 || family === 12 || family === 13 || family === 14));
+	return durability === 0 &&
+		!(equipment &&
+			(family === JOB_EQUIP_FAMILY || family === 5 || family === 12 || family === 13 || family === 14));
 }
 
 /*
@@ -428,7 +462,7 @@ combat.ReqiRefusal (58D4E3..58D689): without reqn a match ends the walk;
 under reqn every pair must match and five matched pairs still fail.
 ================
 */
-function reqiRefusal( reqi: NonNullable<PressAdmit["reqi"]>, equipped: Equipped ): number {
+export function reqiRefusal( reqi: NonNullable<PressAdmit["reqi"]>, equipped: Equipped ): number {
 	let code = 0, matched = false, count = 0, i = 0;
 	for ( ; i < reqi.pairs.length; i++ ) {
 		if ( matched ) break;

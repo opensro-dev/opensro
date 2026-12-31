@@ -65,7 +65,6 @@ sys.path.insert(0, sys.argv[2])
 from core import action_deadline
 from variant import variant_steps
 import deadline_steps
-action_deadline.configure()
 variant = Path(sys.argv[3])
 (variant / "extracted").mkdir(parents=True, exist_ok=True)
 runner = variant_steps.Runner(variant, ())
@@ -74,6 +73,10 @@ runner.register("slow", deadline_steps.slow, (str(variant),))
 runner.load({"variant": str(variant)})
 runner.begin()
 runner.result(0)
+# Arm the deadline after begin and the replayed first step: begin's code
+# keying starts Node for the closure, and a busy host can spend seconds on
+# it, so the deadline judges the hanging step, not that host cost.
+action_deadline.configure()
 runner.result(1)
 runner.finish()
 '''
@@ -110,9 +113,9 @@ class ActionDeadline(unittest.TestCase):
 		self.assertEqual(self.runs(), ["quick", "slow"])
 		# slow's code moves (quick's does not), so the next build reruns slow
 		# alone; it hangs past the deadline. Five seconds is the owner's
-		# incremental-action budget (#4337): begin's code keying (one Node
-		# start for the closure) legitimately takes a fraction of it, so a
-		# one-second deadline fired on begin instead of the hanging step.
+		# incremental-action budget (#4337). This test's build arms the deadline
+		# after begin and the replayed first step, so a slow host's code
+		# keying cannot fire it in place of the hanging step.
 		(self.modules / "deadline_steps.py").write_bytes(
 			STEPS.replace('count("slow")', 'count("slow"); moved = True').encode("utf-8"))
 		stopped = self.build(deadline=5, hang=True)

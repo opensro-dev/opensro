@@ -317,6 +317,10 @@ CICRide models use the same native resource loader, so they must share one
 compiler path as well; only the manifest identity differs. requiredStates
 are the default-set motions a monster resource cannot lack: stand (0) for a
 body, death (4) for a characterInfo death model (DEATH_REQUIRED_STATES).
+options.reshape, when given, maps the assembled avatar to the one it
+publishes, its rig and clips kept (port-only, custom: the Treasure Rush
+chests' bodies and materials, treasureChests.mjs); such a bake publishes
+no material variant.
 ================
 */
 export async function bakeCharacterResource(
@@ -324,7 +328,8 @@ export async function bakeCharacterResource(
 	output,
 	isMob,
 	requiredStates = BODY_REQUIRED_STATES,
-	tables = bakeTables()
+	tables = bakeTables(),
+	options = {}
 ) {
 	const { publicPath, diskPath } = output;
 	const isCpd = /\.cpd$/i.test( bsrPath );
@@ -352,6 +357,7 @@ export async function bakeCharacterResource(
 			} ) :
 			await assembleStaticBsrModel( bsrPath );
 	}
+	if ( options.reshape ) avatar = options.reshape( avatar );
 	// A BSR that authors no animation table at all (the archive's four
 	// balloons: pet_bear_a reskins with 0 paths and 0 sets) has nothing for
 	// native CPrimAnimation to open, so the client draws it in its bind pose.
@@ -551,7 +557,7 @@ export async function bakeCharacterResource(
 	} );
 	writeIntoPublicTreeSync( diskPath, glb );
 	const materialVariants = {};
-	if ( isMob ) {
+	if ( isMob && !options.reshape ) {
 		for ( const [slot, materialPath] of materialSets ) {
 			if ( slot === 0 ) continue;
 			// A variant slot whose BMT the archive does not hold publishes no

@@ -18,7 +18,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { groupDescriptions, verificationPicks } from "../../build/char/buildMonsterPortraitAssets.mjs";
+import {
+	groupDescriptions,
+	verificationPicks,
+	verifiedPortrait
+} from "../../build/char/buildMonsterPortraitAssets.mjs";
 import {
 	descriptionHash,
 	descriptionRecordTrusted,
@@ -135,4 +139,29 @@ test("a description record is trusted only at its own code and viewer data", asy
 	} finally {
 		await rm( root, { recursive: true, force: true } );
 	}
+});
+
+/*
+================
+A cold redraw can replace an old GPU still, never a conflicting alias.
+================
+*/
+test("a cached portrait changes only when both current draws agree", async () => {
+	const group = { representative: { refObjId: 50645 }, hash: "treasure-chest" };
+	const member = { refObjId: 50646 };
+	const cached = Buffer.from( "previous draw" );
+	const current = Buffer.from( "current draw" );
+	const calls = [];
+	const render = async row => {
+		calls.push( row.refObjId );
+		return Buffer.from( current );
+	};
+	assert.equal( await verifiedPortrait( group, member, current, true, render ), current );
+	assert.deepEqual( calls, [ member.refObjId ] );
+	calls.length = 0;
+	assert.deepEqual( await verifiedPortrait( group, member, cached, true, render ), current );
+	assert.deepEqual( calls, [ member.refObjId, group.representative.refObjId ] );
+	await assert.rejects( verifiedPortrait( group, member, cached, false, render ), /50645 and 50646/ );
+	const different = async row => row === member ? current : cached;
+	await assert.rejects( verifiedPortrait( group, member, cached, true, different ), /drew different stills/ );
 });

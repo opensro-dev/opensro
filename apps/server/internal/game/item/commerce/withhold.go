@@ -28,23 +28,79 @@ names, outside the arena store's tabs; the count is the offers removed.
 ================
 */
 func (c *Catalog) WithholdGoods(excluded func(*enterworld.ItemRef) bool) int {
+	return c.withholdOffers(func(offer Offer) bool { return offerHolds(offer, excluded) })
+}
+
+/*
+================
+Catalog.WithholdEarnedGoods
+
+Removes the earned goods (the Honor Shop's bound offers, honorgoods.go)
+whose item the Item Mall sells for honor instead (mallhonor.go); the
+count is the offers removed. A shop's own unbound stock of the same
+item - a stable's horse - stays.
+================
+*/
+func (c *Catalog) WithholdEarnedGoods(codenames map[string]bool) int {
+	return c.withholdOffers(func(offer Offer) bool {
+		return offer.CharacterBound && offer.Ref != nil && codenames[offer.Ref.Codename]
+	})
+}
+
+/*
+================
+Catalog.Emptied
+
+Whether a withholding pass took every good off the tab. No authored tab
+is empty, so such a tab is only ever the port's doing, and the shop
+window leaves it out rather than show an empty page.
+================
+*/
+func (c *Catalog) Emptied(tab int32) bool {
+	return c.emptied[tab]
+}
+
+/*
+================
+Catalog.withholdOffers
+
+Removes every offer withheld names outside the arena store's tabs, and
+notes each tab it leaves empty; the count is the offers removed.
+================
+*/
+func (c *Catalog) withholdOffers(withheld func(Offer) bool) int {
 	removed := 0
 	arena := c.arenaStoreTabIDs()
 	for tab, offers := range c.Tabs {
-		if arena[tab] {
+		if arena[tab] || len(offers) == 0 {
 			continue
 		}
 		kept := offers[:0]
 		for _, offer := range offers {
-			if offerHolds(offer, excluded) {
+			if withheld(offer) {
 				removed++
 				continue
 			}
 			kept = append(kept, offer)
 		}
 		c.Tabs[tab] = kept
+		if len(kept) == 0 {
+			c.markEmptied(tab)
+		}
 	}
 	return removed
+}
+
+/*
+================
+Catalog.markEmptied
+================
+*/
+func (c *Catalog) markEmptied(tab int32) {
+	if c.emptied == nil {
+		c.emptied = map[int32]bool{}
+	}
+	c.emptied[tab] = true
 }
 
 /*

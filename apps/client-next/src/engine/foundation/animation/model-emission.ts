@@ -58,7 +58,8 @@ export function modelParticleAttachment(
 		offset: particle.offset,
 		basis: "bsr",
 		modelScale,
-		rotation: particle.rotation
+		rotation: particle.rotation,
+		worn: true
 	};
 }
 

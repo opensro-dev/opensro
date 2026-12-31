@@ -273,7 +273,7 @@ func (rt *Runtime) structureAuraBeneficiaries(division string, record fortress.R
 	center := simulation.Spawn{RegionID: structure.Spawn.RegionID, X: structure.Spawn.X, Y: structure.Spawn.Y, Z: structure.Spawn.Z}
 	in := monsterStrikeInput{division: division, instance: structure, skill: skill, now: nowMs}
 	var out []structureAuraBeneficiary
-	for _, candidate := range rt.monsterAreaCandidates(in) {
+	for _, candidate := range rt.monsterAreaCandidates(in, center, float64(area.Radius)+structure.Ref.BodyRadius) {
 		if len(out) >= int(area.MaxTargets) {
 			break
 		}
@@ -569,7 +569,7 @@ func (rt *Runtime) pulseStructureHealCompanion(division string, b structureAuraB
 		if pet == nil || !pet.Summoned || pet.CurrentHP == 0 {
 			return false
 		}
-		ref, valid := rt.cosReference(pet)
+		ref, valid := rt.cosReference(pet, owner)
 		if !valid {
 			return false
 		}

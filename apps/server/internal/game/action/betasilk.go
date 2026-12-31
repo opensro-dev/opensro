@@ -271,12 +271,14 @@ tick the account was in the world, so time away is never counted.
 ================
 */
 type betaSilkClock struct {
-	earnedMs   int64
-	lastMs     int64
-	generation uint64
-	capped     bool
-	ready      bool
-	retryAtMs  int64
+	samplePresence bool
+	sampledAt      int64
+	earnedMs       int64
+	lastMs         int64
+	generation     uint64
+	capped         bool
+	ready          bool
+	retryAtMs      int64
 	// activeMs is the tick that last saw a noted action (ActiveOnly);
 	// acted says activeMs is set, since 0 is a valid clock reading.
 	activeMs int64
@@ -301,8 +303,9 @@ action (NoteActivity); the starter and the credits themselves are unchanged.
 ================
 */
 type BetaSilk struct {
-	wallet BetaSilkWallet
-	rate   uint32
+	ObservePlay func(account string, end, step int64, active, present bool)
+	wallet      BetaSilkWallet
+	rate        uint32
 	// ActiveOnly accrues the hour only for recently active accounts. Memory
 	// only: a restart forgets activity (the next action resumes it), while
 	// the uncredited time itself is persisted.
@@ -523,6 +526,17 @@ func (b *BetaSilk) Tick(nowMs int64, sessions []simulation.SessionView, lookup f
 		// Under ActiveOnly the step accrues only within the window after a
 		// noted action; otherwise the hour stands still, as absence pauses it.
 		active := !b.ActiveOnly || clock.acted && nowMs-clock.activeMs <= betaSilkActivityWindowMs
+		if b.ObservePlay != nil {
+			if clock.samplePresence {
+				clock.sampledAt = nowMs
+				clock.samplePresence = false
+			}
+			if clock.generation != 0 && clock.generation == b.generation-1 && nowMs > clock.lastMs {
+				b.ObservePlay(character.AccountID, nowMs, min(nowMs-clock.lastMs, betaSilkMaxStepMs),
+					clock.acted && nowMs-clock.activeMs <= betaSilkActivityWindowMs,
+					clock.sampledAt > 0 && nowMs-clock.sampledAt <= presenceWindowMs && !character.Macro.HuntOn)
+			}
+		}
 		if active && !clock.capped && clock.generation != 0 && clock.generation == b.generation-1 && nowMs > clock.lastMs {
 			step := min(nowMs-clock.lastMs, betaSilkMaxStepMs)
 			clock.earnedMs += b.presenceStep(character.AccountID, clock, character, nowMs, step)

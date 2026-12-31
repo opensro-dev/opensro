@@ -139,6 +139,10 @@ export interface AcademyState {
 		readonly kind: "page" | "join" | "register" | "modify" | "delete";
 		readonly id: number;
 	} | null;
+	// The master's open join request (academy-join.ts, #6205) and when this
+	// client's own join started (its progress pane's gauge).
+	readonly joinRequest?: import("./academy-join").AcademyJoinRequest | null;
+	readonly joinStarted?: number;
 	readonly result: number | null;
 	// Count of accepted openings (0xB2EC [1]); 76FBA0 then opens the
 	// Academy tab (CGInterface_OpenAcademyTab), which the UI does on a change.
@@ -181,7 +185,8 @@ export type AcademyCommand =
 	| { readonly kind: "academy-graduate"; readonly satisfaction: number; }
 	| { readonly kind: "academy-kick"; readonly name: string; }
 	| { readonly kind: "academy-compulsory-graduate"; readonly name: string; }
-	| { readonly kind: "academy-pass-buff"; };
+	| { readonly kind: "academy-pass-buff"; }
+	| { readonly kind: "academy-join-answer"; readonly accept: boolean; };
 /*
 ================
 academyBootstrap
@@ -830,4 +835,10 @@ Guardian as a received row.
 */
 export function academyPassBuffRequest(): WireFrame {
 	return { opcode: TC_PASS_BUFF_REQUEST_OPCODE, payload: new Uint8Array( 0 ) };
+}
+
+// A transfer preserves membership and the roster, but old replies must not open windows again.
+export function continuedAcademy( state: AcademyState ): AcademyState {
+	const { honorRanks, opened, ...camp } = state;
+	return { ...camp, member: true, request: null, result: null };
 }

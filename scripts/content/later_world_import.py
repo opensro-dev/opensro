@@ -123,7 +123,7 @@ EXPORT_ORIGIN = ("the maintainers' extraction from an ISRO-R shard backup "
 def missing_export(flag, env, what):
 	return SystemExit(
 		f"{flag} is on, but {env} is not set. {flag} needs {what}, {EXPORT_ORIGIN}. "
-		f"Set {env} to it, or turn {flag} off in apps/server/config/shard-settings.json "
+		f"Set {env} to it, or turn {flag} off in the build's environment "
 		f"to build the variant without it.")
 
 
@@ -155,7 +155,6 @@ class WorldImport:
 	pin_sentence: str
 	region_label: str
 	population_files: tuple
-	requires: str | None = None
 	source_env: str = ""
 	population_name: str = ""
 	source_sha256: str = ""
@@ -213,8 +212,7 @@ def require_pin(spec, root, names):
 # refusal the server makes at load.
 # ================
 def require_pairing(spec, env=None):
-	if spec.requires and not build_env.switch(spec.requires, env):
-		raise ValueError(f"{spec.flag} requires {spec.requires} (its population and drops)")
+	build_env.require_content(spec.flag, env)
 
 
 

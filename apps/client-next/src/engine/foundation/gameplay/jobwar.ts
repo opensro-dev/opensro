@@ -116,3 +116,20 @@ export function jobWarStrideRate(
 	const pace = authored && speed && speed > 0 ? speed / authored : 1;
 	return pace / jobWarScale( entity );
 }
+
+/*
+================
+jobWarTargetLabel
+
+Use the current map sign, including for players who arrived after a break.
+An older server only sends "Caravan". Keep the animal name in that case.
+================
+*/
+export function jobWarTargetLabel(
+	target: Parameters<typeof jobWarCaravan>[0] & { readonly gid: number; },
+	signs?: readonly { readonly gid: number; readonly name: string; }[]
+): string | undefined {
+	if ( !jobWarCaravan( target ) ) return undefined;
+	const label = signs?.find( row => row.gid === target.gid )?.name;
+	return label && label !== "Caravan" ? label : undefined;
+}

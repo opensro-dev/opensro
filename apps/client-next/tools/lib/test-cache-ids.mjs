@@ -20,13 +20,22 @@ kept every release client check cold: 815 of 815 files ran on 11-17
 The content hash still decides reuse: a hub pass is reused in a release
 only where the release's own file hashes the same.
 
+The build state beside the built tree (its .state) moves with it, so it is
+such a tree too ("@build-state/..."). 166 of the 290 asset-backed files
+probe its character texture cache; by absolute path that probe alone reran
+them all whenever the built tree sat somewhere else (#4337).
+
 An input outside every root (Node itself, a temporary folder) keeps its
 absolute path.
 
 ===========================================================================
 */
 import path from "node:path";
-import { GENERATED_ROOT_ENV, resolveGeneratedRoot } from "../../../../scripts/lib/generatedRoot.mjs";
+import {
+	GENERATED_ROOT_ENV,
+	resolveBuildStateRoot,
+	resolveGeneratedRoot
+} from "../../../../scripts/lib/generatedRoot.mjs";
 import {
 	SERVER_GAME_DATA_ROOT_ENV,
 	gameRoot,
@@ -65,16 +74,18 @@ const caseless = process.platform === "win32";
 cacheRoots
 
 The [prefix, directory] pairs ids are named against, longest directory
-first: the hub's .generated sits inside the hub checkout, and the default
-game root holds every checkout, so the most specific tree must win. A tree
-whose variable is unset has no pair; an id naming it then resolves to null
-and its record reruns.
+first: the hub's .generated and .state sit inside the hub checkout, and the
+default game root holds every checkout, so the most specific tree must win.
+A tree whose variable is unset has no pair; an id naming it then resolves to
+null and its record reruns.
 ================
 */
 export function cacheRoots( checkout, env = process.env ) {
+	const generatedRoot = resolveGeneratedRoot( env );
 	const pairs = [
 		[ CHECKOUT_PREFIX, checkout ],
-		[ "@generated/", resolveGeneratedRoot( env ) ],
+		[ "@generated/", generatedRoot ],
+		[ "@build-state/", resolveBuildStateRoot( generatedRoot ) ],
 		[ "@server-data/", resolveServerGameDataRoot( env ) ],
 		[ "@game/", gameRoot ],
 		[ "@v1696/", setting( V1696_ROOT_ENV, env ) ],

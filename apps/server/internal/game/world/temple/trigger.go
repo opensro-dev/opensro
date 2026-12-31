@@ -711,6 +711,48 @@ func (d *Definitions) FireKill(world int, event KillEvent, counts map[uint32]int
 
 /*
 ================
+GateReminder
+
+Report the first kill and the last guard left in an authored gate group.
+Read the same counter as FireKill, without changing trigger eligibility.
+================
+*/
+func (d *Definitions) GateReminder(world int, nest uint32, counts map[uint32]int) int {
+	hive, found := d.nestHives[nest]
+	if !found {
+		return 0
+	}
+	left := d.hives[hive].Total - counts[hive]
+	if left <= 0 || (counts[hive] != 1 && left != 1) {
+		return 0
+	}
+	for i := range d.worlds[world] {
+		trigger := &d.worlds[world][i]
+		if trigger.Condition.Kind == ConditionHiveKill && trigger.Condition.Hive == hive && trigger.opensGate() {
+			return left
+		}
+	}
+	return 0
+}
+
+/*
+================
+opensGate
+
+Only a switch to the open state identifies a gate group.
+================
+*/
+func (t *Trigger) opensGate() bool {
+	for _, action := range t.Actions {
+		if action.Kind == ActionSwitchEventZone && action.Open {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 FireEntrance
 
 The WORLD_ENTRANCE triggers one entry fires, in authored order.

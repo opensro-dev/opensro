@@ -11,6 +11,7 @@ every tab edits the same draft.
 ===========================================================================
 */
 
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
 import {
 	experimentalOptions,
 	V1696_INTERFACE_ROW_VISIBLE,
@@ -20,14 +21,29 @@ import {
 	uiScaleStop
 } from "@/engine/foundation/ui/experimental-options";
 import { OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
+import { stepChatTranslateLanguage } from "@/engine/foundation/ui/chat-translate";
+import {
+	applyPetGearFilterAction,
+	type PetGearFilter,
+	petGearFilter,
+	petGearPlateColor
+} from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { SessionState } from "@/engine/contracts/session";
 import type { BackgroundInstallPauseReason, BackgroundInstallStatus } from "@/engine/contracts/assets";
 import {
 	EXPERIMENTAL_TABS,
+	experimentalRows,
 	type ExperimentalRow,
 	type ExperimentalTab
 } from "@/engine/foundation/ui/experimental-tabs";
+import { EXPERIMENTAL_ROW_HEIGHT } from "@/engine/foundation/ui/experimental-list";
+import type { UiControl } from "@/engine/contracts/ui";
 
+// The page's scroll bar: its arrows and its thumb.
+const SCROLL = verticalScrollIds( "experimental-scroll" );
+
+// Port-only, custom: confirms the window, then opens the skill bar key window.
+export const EXPERIMENTAL_KEY_EDITOR_ID = "experimental-quickbar-key-editor:open";
 const EXPERIMENTAL_TAB_COUNT = EXPERIMENTAL_TABS.length;
 
 /*
@@ -47,12 +63,14 @@ then a tab left with no sections.
 export function experimentalTabs(
 	session: SessionState | null | undefined,
 	hdAvailable: boolean,
-	v1696RowVisible = V1696_INTERFACE_ROW_VISIBLE
+	v1696RowVisible = V1696_INTERFACE_ROW_VISIBLE,
+	attackPetExpansion = false
 ): readonly ExperimentalTab[] {
 	const guide = session?.phase === "world" && !!session.huntingGuide?.overlay;
 	const listed = ( row: ExperimentalRow ) =>
 		(guide || row.key !== "monsterGuide") && (hdAvailable || row.key !== "hdTextures") &&
-		(v1696RowVisible || row.key !== "v1696Interface");
+		(v1696RowVisible || row.key !== "v1696Interface") &&
+		(attackPetExpansion || (row.key !== "petFilterPetGear" && row.key !== "petGearFilter"));
 	return EXPERIMENTAL_TABS
 		.map( tab => ({
 			...tab,
@@ -137,6 +155,7 @@ export function createExperimentalHud() {
 	// scroll is the list's row step. A drag carries its pixels until they
 	// make whole rows, and remembers how far it travelled for the click test.
 	let saved = experimentalOptions(), draft = saved, tab = 0, scroll = 0;
+	let petGearModal: PetGearFilter | null = null;
 	let dragCarry = 0, dragTravel = 0, dragStepped = false;
 	return {
 		/*
@@ -157,6 +176,84 @@ export function createExperimentalHud() {
 			draft = saved;
 			tab = 0;
 			scroll = 0;
+			petGearModal = null;
+		},
+		openPetGearFilter() {
+			petGearModal = draft.petGearFilter;
+		},
+		closePetGearFilter() {
+			petGearModal = null;
+		},
+		petGearFilterDraft() {
+			return petGearModal;
+		},
+		petGearPlate( refObjId: number, tint: number, attackPetExpansion: boolean ) {
+			return petGearPlateColor(
+				refObjId,
+				tint,
+				attackPetExpansion && saved.petPickupFilter && saved.petFilterPetGear
+			);
+		},
+		activate(
+			id: string,
+			tabs: readonly ExperimentalTab[],
+			range: number
+		): "none" | "confirm" | "cancel" | "handled" {
+			if ( petGearModal && id.startsWith( "pet-gear-filter-" ) ) {
+				if ( id === "pet-gear-filter-done" ) {
+					draft = { ...draft, petGearFilter: petGearFilter( petGearModal ) };
+					petGearModal = null;
+				} else if ( id === "pet-gear-filter-cancel" || id === "pet-gear-filter-close" ) {
+					petGearModal = null;
+				} else {
+					const updated = applyPetGearFilterAction( id, petGearModal );
+					if ( updated ) petGearModal = updated;
+				}
+				return "handled";
+			}
+			if ( !id.startsWith( "experimental-" ) ) return "none";
+			if ( id === SCROLL.up || id === SCROLL.down ) {
+				scroll = Math.max( 0, Math.min( Math.max( 0, range ), scroll + (id === SCROLL.up ? -1 : 1) ) );
+			} else if ( id.startsWith( "experimental-tab:" ) ) {
+				const index = Number( id.slice( 17 ) );
+				if ( Number.isInteger( index ) && index >= 0 && index < EXPERIMENTAL_TAB_COUNT ) {
+					tab = index;
+					scroll = 0;
+				}
+			} else if ( id.startsWith( "experimental-render-scale:" ) ) {
+				const scale = renderScales().find( s =>
+					s === Number( id.slice( "experimental-render-scale:".length ) )
+				);
+				if ( scale !== undefined ) draft = { ...draft, renderScale: scale };
+			} else if ( id.startsWith( "experimental-other-player-effects:" ) ) {
+				const step = OTHER_PLAYER_EFFECTS_STEPS.find(
+					s => s === id.slice( "experimental-other-player-effects:".length )
+				);
+				if ( step !== undefined ) draft = { ...draft, otherPlayerEffects: step };
+			} else if ( id === "experimental-pet-gear-filter:open" ) petGearModal = draft.petGearFilter;
+			else if ( id === "experimental-chat-translate-language:prev" && draft.chatAutoTranslate ) {
+				draft = {
+					...draft,
+					chatTranslateLanguage: stepChatTranslateLanguage( draft.chatTranslateLanguage, -1 )
+				};
+			} else if ( id === "experimental-chat-translate-language:next" && draft.chatAutoTranslate ) {
+				draft = {
+					...draft,
+					chatTranslateLanguage: stepChatTranslateLanguage( draft.chatTranslateLanguage, 1 )
+				};
+			} else if ( id === "experimental-default" ) draft = experimentalOptions();
+			else if ( id === "experimental-confirm" ) return "confirm";
+			else if ( id === EXPERIMENTAL_KEY_EDITOR_ID ) return draft.quickbarKeys ? "confirm" : "handled";
+			else if ( id === "experimental-cancel" ) return "cancel";
+			else {
+				const row = tabs.flatMap( experimentalRows ).find( candidate => candidate.id === id );
+				if (
+					row && row.key !== "renderScale" && row.key !== "uiScale" && row.key !== "otherPlayerEffects" &&
+					row.key !== "petGearFilter" && row.key !== "chatTranslateLanguage" &&
+					row.key !== "quickbarKeyEditor"
+				) draft = { ...draft, [row.key]: !draft[row.key] };
+			}
+			return "handled";
 		},
 		/*
 		================
@@ -206,6 +303,17 @@ export function createExperimentalHud() {
 		},
 		/*
 		================
+		setPetGearFilter
+
+		Port-only, not native (SRO_ATTACK_PET_EXPANSION). Updates the draft's
+		attack-pet gear filter rules.
+		================
+		*/
+		setPetGearFilter( value: PetGearFilter ) {
+			draft = { ...draft, petGearFilter: petGearFilter( value ) };
+		},
+		/*
+		================
 		selectTab
 		================
 		*/
@@ -215,6 +323,15 @@ export function createExperimentalHud() {
 			}
 			tab = index;
 			scroll = 0;
+		},
+		/*
+		================
+		focus - jump to an available guide row without changing its value.
+		================
+		*/
+		focus( targetTab: number, targetScroll: number ) {
+			tab = Math.max( 0, Math.min( EXPERIMENTAL_TAB_COUNT - 1, targetTab ) );
+			scroll = Math.max( 0, targetScroll );
 		},
 		/*
 		================
@@ -258,6 +375,56 @@ export function createExperimentalHud() {
 			dragTravel = 0;
 			dragStepped = false;
 			return click;
+		},
+		handleDrag(
+			id: string,
+			dy: number,
+			range: number,
+			page: ExperimentalTab | undefined,
+			controls: readonly UiControl[]
+		): boolean {
+			const onRow = !!page && experimentalRows( page ).some( row => row.id === id );
+			if ( id === SCROLL.thumb ) {
+				const up = controls.find( c => c.id === SCROLL.up ),
+					down = controls.find( c => c.id === SCROLL.down );
+				const travel = up && down ? Math.max( 1, down.rect[1] - up.rect[1] - 32 ) : 1;
+				if ( range > 0 ) {
+					dragCarry += dy;
+					dragTravel += Math.abs( dy );
+					const steps = Math.sign( dragCarry ) * Math.floor( Math.abs( dragCarry ) / (travel / range) + 0.5 );
+					if ( steps !== 0 ) {
+						dragCarry -= steps * (travel / range);
+						dragStepped = true;
+						scroll = Math.max( 0, Math.min( Math.max( 0, range ), scroll + steps ) );
+					}
+				}
+				return true;
+			}
+			if ( onRow ) {
+				dragCarry += -dy;
+				dragTravel += Math.abs( -dy );
+				const steps = Math.sign( dragCarry ) *
+					Math.floor( Math.abs( dragCarry ) / EXPERIMENTAL_ROW_HEIGHT + 0.5 );
+				if ( steps !== 0 ) {
+					dragCarry -= steps * EXPERIMENTAL_ROW_HEIGHT;
+					dragStepped = true;
+					scroll = Math.max( 0, Math.min( Math.max( 0, range ), scroll + steps ) );
+				}
+				return true;
+			}
+			return false;
+		},
+		handleDragEnd( id: string, tabs: readonly ExperimentalTab[] ): "none" | "consumed" | "activate" {
+			if (
+				id !== SCROLL.thumb && !tabs.flatMap( experimentalRows ).some( row => row.id === id )
+			) {
+				return "none";
+			}
+			const click = !dragStepped && dragTravel < EXPERIMENTAL_CLICK_SLOP;
+			dragCarry = 0;
+			dragTravel = 0;
+			dragStepped = false;
+			return click && id !== SCROLL.thumb ? "activate" : "consumed";
 		},
 		/*
 		================

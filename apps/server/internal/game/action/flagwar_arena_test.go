@@ -17,6 +17,7 @@ package action
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -63,6 +64,52 @@ func TestFlagWarBracketCodenamesResolveInShippedData(t *testing.T) {
 	if match.keyMonsterGid[0] == 0 || match.keyMonsterGid[1] == 0 {
 		t.Fatalf("key carriers on the shipped template %v, want both sides fielded", match.keyMonsterGid)
 	}
+	rig.rt.advanceFlagWarMatches(match.startMs + 1)
+	for side, gid := range match.keyMonsterGid {
+		room := state.CombatCandidatesInPopulation(match.division, match.lease, flagWarMonsterAnchors[side], 301, match.startMs, false)
+		if len(room) != flagWarMonstersPerSide {
+			t.Fatalf("side %d fielded %d monsters, want %d", side, len(room), flagWarMonstersPerSide)
+		}
+		carrier := false
+		for _, mob := range room {
+			carrier = carrier || mob.Gid == gid
+		}
+		if !carrier {
+			t.Fatalf("side %d key carrier %d outside its room", side, gid)
+		}
+		hp, _ := state.CurrentHP(match.division, gid)
+		if hit, ok := state.ApplyDamage(match.division, gid, hp); !ok || !hit.Fatal {
+			t.Fatalf("side %d cannot kill its carrier %d", side, gid)
+		}
+	}
+	frames := rig.rt.advanceFlagWarMatches(match.startMs + 2)
+	for side := range match.keyMonsterGid {
+		key := match.objects[flagWarObjectGID(flagWarSlotKey0+side)]
+		if key == nil || !key.live || key.refObjID == 0 {
+			t.Fatalf("side %d has no selectable key after its carrier died: %+v", side, key)
+		}
+		want := append(simulation.BuildNpcCreateRow(rig.rt.flagWarObjectDef(key), key.spawn), 1)
+		received := map[int64]int{}
+		for _, batch := range frames {
+			for _, frame := range batch.Frames {
+				if frame.Opcode == wire.OpSingleObjectSpawn && bytes.Equal(frame.Payload, want) {
+					received[batch.OnlyCharacterID]++
+				}
+			}
+		}
+		for _, player := range players {
+			if received[player.ID] != 1 {
+				t.Fatalf("side %d master key, player %d received %d spawns", side, player.ID, received[player.ID])
+			}
+		}
+	}
+	for _, batch := range rig.rt.advanceFlagWarMatches(match.startMs + 3) {
+		for _, frame := range batch.Frames {
+			if frame.Opcode == wire.OpSingleObjectSpawn {
+				t.Fatal("the same corpse spawned a second key")
+			}
+		}
+	}
 	// #4711: every arena object names itself in English on its create row,
 	// never by its codename.
 	wantNames := map[string]string{
@@ -83,7 +130,7 @@ func TestFlagWarBracketCodenamesResolveInShippedData(t *testing.T) {
 		if want, pinned := wantNames[object.codename]; pinned && name != want {
 			t.Fatalf("arena object %s is named %q, want %q", object.codename, name, want)
 		}
-		if row := rig.rt.flagWarObjectRow(object); !bytes.HasSuffix(row, []byte(name)) {
+		if row := rig.rt.flagWarObjectSpawn(object).Payload; !bytes.HasSuffix(row, append([]byte(name), 1)) {
 			t.Fatalf("arena object %s create row does not end with its name %q", object.codename, name)
 		}
 	}
@@ -259,6 +306,7 @@ func TestFlagWarStealCompletionKeepsSingleCarrier(t *testing.T) {
 	// A second steal completes into the live carry: pole grounds,
 	// nobody new carries.
 	match.poles[2] = true
+	rig.movePlayer(players[0], flagWarPoleSpawns[2])
 	match.channels[2] = &flagWarChannel{
 		characterID: players[0].ID, gid: enterworld.ObjectIDForCharacter(players[0]),
 		name: players[0].Name, team: 0, mode: 1, deadlineMs: match.startMs + 6500,
@@ -278,6 +326,7 @@ func TestFlagWarStealCompletionKeepsSingleCarrier(t *testing.T) {
 		t.Fatal("the sixty-second drop never stood the flag up")
 	}
 	match.poles[0] = true
+	rig.movePlayer(players[3], flagWarPoleSpawns[0])
 	match.channels[0] = &flagWarChannel{
 		characterID: players[3].ID, gid: enterworld.ObjectIDForCharacter(players[3]),
 		name: players[3].Name, team: 1, mode: 1, deadlineMs: match.startMs + 68000,
@@ -319,21 +368,41 @@ func TestFlagWarKeyBanksForTheClickersSide(t *testing.T) {
 		t.Fatal("the key NPC never rose")
 	}
 
+	rule := rig.rt.GateRule(testDivision)
+	rule.Mover.Character = players[0].Name
+	for _, gate := range flagWarDoors {
+		if blocked, known := rule.Answer(gate.zone, true); !known || !blocked || !rule.CouldDecide(gate.zone) {
+			t.Fatalf("%s should be closed at match start", gate.zone)
+		}
+		if blocked, _ := rule.Answer(gate.zone, false); blocked {
+			t.Fatal("leaving the event cell was blocked")
+		}
+	}
 	// Bravo (team 1) clicks the other side's key: HIS side banks it.
 	rig.movePlayer(players[1], key.spawn)
 	rig.pushed = map[string][]wire.Frame{}
 	rig.selectObject(t, players[1], key.gid)
-	if match.keyTaken[0] {
+	for i, gate := range flagWarDoors {
+		blocked, known := rule.Answer(gate.zone, true)
+		if !known || blocked != (i == 0) || match.objects[flagWarObjectGID(flagWarSlotDoor0+i)].live != blocked {
+			t.Fatalf("wrong gate state %s: blocked=%v known=%v", gate.zone, blocked, known)
+		}
+	}
+	rule.Mover.Character = "NotAdmitted"
+	if _, known := rule.Answer(flagWarDoors[0].zone, true); known {
+		t.Fatal("applied a match gate outside the admitted population")
+	}
+	if match.keyTaken[0].Load() {
 		t.Fatal("side 0 banked a key its players never claimed")
 	}
-	if !match.keyTaken[1] {
+	if !match.keyTaken[1].Load() {
 		t.Fatal("the clicker's side never banked the key")
 	}
 	noted := false
 	for _, frame := range rig.pushed[players[1].Name] {
 		if frame.Opcode == wire.OpFlagWarEvent && len(frame.Payload) >= 7 &&
 			frame.Payload[0] == wire.FlagWarSubtypeTag && frame.Payload[1] == wire.FlagWarMasterKey &&
-			frame.Payload[6] == 1 {
+			binary.LittleEndian.Uint32(frame.Payload[2:6]) == 232 && frame.Payload[6] == 1 {
 			noted = true
 		}
 	}
@@ -378,4 +447,138 @@ func TestFlagWarSelectRacesTheTick(t *testing.T) {
 		unlock()
 	}
 	<-done
+}
+
+func TestFlagWarOrdinaryKillsGrantTrophies(t *testing.T) {
+	alice, bravo := flagWarPlayer(11, "Alice", 100), flagWarPlayer(12, "Bravo", 100)
+	rig := newFlagWarMatchRuntimeWithItems(t, shippedItems(t), alice, bravo)
+	rt := rig.rt
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
+	rt.FlagWarActors = flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
+	m := rig.startMatch(t, alice, bravo)
+	rt.recordFlagWarDeath(testDivision, bravo, alice, m.startMs+1)
+	if len(m.pendingMints)+len(m.pendingKillMints) != 0 {
+		t.Fatal("ordinary kills paid by default")
+	}
+	rt.FlagWar.KillTrophies = true
+	ally, enemy := m.bots[0], m.bots[1]
+	now := m.startMs + 1000
+	unlock := rt.lockDivision(testDivision)
+	for _, victim := range []*enterworld.Character{bravo, enemy} {
+		rt.playerStruckFrames(testDivision, victim, playerStruck{fatal: true, killer: alice}, now)
+	}
+	unlock()
+	if m.flagLive || !m.poles[0] || m.carrierID != 0 {
+		t.Fatal("ordinary kill disturbed the flag")
+	}
+	rt.advanceFlagWarMatches(now + 1)
+	rt.advanceFlagWarMatches(now + 2)
+	if got := flagWarTrophies(alice); got != 1 {
+		t.Fatalf("human and bot kills yielded %d trophies, want only the human kill's 1", got)
+	}
+	rt.recordFlagWarDeath(testDivision, ally, alice, now+3)
+	rt.recordFlagWarDeath(testDivision, enemy, ally, now+3)
+	rt.recordFlagWarDeath(testDivision, enemy, nil, now+3)
+	m.practice = true
+	rt.recordFlagWarDeath(testDivision, bravo, alice, now+3)
+	if len(m.pendingMints)+len(m.pendingKillMints) != 0 {
+		t.Fatalf("unexpected trophies %v", m.pendingMints)
+	}
+}
+
+/*
+================
+TestFlagWarKillTrophyOncePerVictim
+================
+*/
+func TestFlagWarKillTrophyOncePerVictim(t *testing.T) {
+	a, b, c, d := flagWarPlayer(11, "Alice", 30), flagWarPlayer(12, "Bravo", 30), flagWarPlayer(13, "Charly", 30), flagWarPlayer(14, "Delta", 30)
+	rig := newFlagWarMatchRuntime(t, a, b, c, d)
+	rt := rig.rt
+	rt.FlagWar.KillTrophies = true
+	m := rig.startMatch(t, a, b, c, d)
+	rt.recordFlagWarDeath(testDivision, b, a, m.startMs+1)
+	rt.recordFlagWarDeath(testDivision, b, a, m.startMs+2)
+	rt.recordFlagWarDeath(testDivision, b, c, m.startMs+3)
+	rt.recordFlagWarDeath(testDivision, d, c, m.startMs+4)
+	rt.advanceFlagWarMatches(m.startMs + 5)
+	if flagWarTrophies(a) != 1 || flagWarTrophies(c) != 1 {
+		t.Fatalf("paid %d and %d, want one each", flagWarTrophies(a), flagWarTrophies(c))
+	}
+}
+
+/*
+================
+TestFlagWarKillTrophyAccountLimit
+================
+*/
+func TestFlagWarKillTrophyAccountLimit(t *testing.T) {
+	a, b := flagWarPlayer(11, "Alice", 30), flagWarPlayer(12, "Bravo", 30)
+	a.AccountID, b.AccountID = "same", "same"
+	rt := newFlagWarMatchRuntime(t, a, b).rt
+	now := time.Date(2026, 1, 1, 3, 59, 0, 0, time.UTC)
+	rt.earnCaps.now = func() int64 { return now.UnixMilli() }
+	rt.SeedFlagWarTrophies(func(source string, day int64) map[string]int {
+		if day != now.Add(-23*time.Hour-59*time.Minute).UnixMilli() {
+			t.Fatal("wrong history")
+		}
+		return map[string]map[string]int{"flagwar-kills": {"same": 7}}[source]
+	})
+	// An in-flight payment holds the last place across divisions.
+	_, _, cancel := rt.withinDay(a, flagWarKillLimit())
+	if n, _, _ := rt.withinDay(b, flagWarKillLimit()); n != 0 {
+		t.Fatal("double reservation")
+	}
+	cancel()
+	rt.flagWarGrantTrophy(testDivision, a.Name, flagWarKillLimit())
+	rt.flagWarGrantTrophy(testDivision, b.Name, flagWarKillLimit())
+	if flagWarTrophies(a) != 1 || flagWarTrophies(b) != 0 || a.DailyCount(earnCapFlagWarKills, rt.earnCaps.dayStart()) != 1 {
+		t.Fatal("kill cap not shared or recorded")
+	}
+	rt.flagWarGrantTrophy(testDivision, b.Name, earnLimit{})
+	if flagWarTrophies(b) != 1 {
+		t.Fatal("winner trophy blocked")
+	}
+	now = now.Add(time.Minute)
+	rt.flagWarGrantTrophy(testDivision, b.Name, flagWarKillLimit())
+	if flagWarTrophies(b) != 2 {
+		t.Fatal("04:00 UTC did not reset the cap")
+	}
+}
+
+/*
+================
+TestFlagWarWinnerTrophyAccountLimit
+
+Two characters of one account share the day's winner trophies, a restart
+opens no new allowance, and the last one says why nothing came. Without
+the exchange the native trophy has no limit.
+================
+*/
+func TestFlagWarWinnerTrophyAccountLimit(t *testing.T) {
+	a, b := flagWarPlayer(11, "Alice", 30), flagWarPlayer(12, "Bravo", 30)
+	a.AccountID, b.AccountID = "same", "same"
+	rig := newFlagWarMatchRuntime(t, a, b)
+	rt := rig.rt
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	rt.earnCaps.now = func() int64 { return now.UnixMilli() }
+	rt.SeedFlagWarTrophies(func(source string, _ int64) map[string]int {
+		return map[string]map[string]int{"flagwar-wins": {"same": 7}}[source]
+	})
+	exchange := FlagWarSettings{TrophyExchange: true}
+	rt.flagWarGrantTrophy(testDivision, a.Name, exchange.winLimit())
+	told := len(rig.pushed[b.Name])
+	rt.flagWarGrantTrophy(testDivision, b.Name, exchange.winLimit())
+	if flagWarTrophies(a) != 1 || flagWarTrophies(b) != 0 {
+		t.Fatalf("paid %d and %d, want the eighth only", flagWarTrophies(a), flagWarTrophies(b))
+	}
+	if len(rig.pushed[b.Name]) != told+1 {
+		t.Fatal("the refused winner heard nothing")
+	}
+	rt.flagWarGrantTrophy(testDivision, a.Name, flagWarKillLimit())
+	rt.flagWarGrantTrophy(testDivision, b.Name, FlagWarSettings{}.winLimit())
+	if flagWarTrophies(a) != 2 || flagWarTrophies(b) != 1 {
+		t.Fatal("the winner limit blocked a kill trophy or the native trophy")
+	}
 }

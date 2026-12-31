@@ -17,8 +17,10 @@ the line cuts it short. All times are the feed's server time; the day turns at 0
 ===========================================================================
 */
 
+import { emblem, INK, JADE } from "@/engine/foundation/ui/board-art";
 import type { AttendanceFeed } from "@/engine/contracts/attendance";
 import type { UiRect } from "@/engine/contracts/ui";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import {
 	type AttendanceItemName,
 	attendanceRewardId,
@@ -56,43 +58,6 @@ const GOLD: Color = [ 1, .85, .5, 1 ];
 const DIM: Color = [ .72, .72, .72, 1 ];
 const CHECKED_WASH: Color = [ .25, .75, .35, .4 ];
 const TODAY_WASH: Color = [ 1, .85, .5, .35 ];
-
-/*
-================
-AttendanceOp
-
-One draw operation, in screen pixels. "tile" repeats its picture over
-rect; "image" draws its picture once into rect (an item icon); "rect"
-is a flat wash; "hover" is a hit area with no pixels whose id the
-tooltip reads (a reward line); "button" is a hit area whose pixels are its
-own skinned rect (ui.ts admits the texture and draws it while the
-resource lasts). Same shapes as the Job Honor window's, with disabled
-buttons.
-================
-*/
-export type AttendanceOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| { readonly kind: "hover"; readonly id: string; readonly label: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-		readonly disabled: boolean;
-	};
 
 /*
 ================
@@ -157,8 +122,8 @@ The whole window's content, back to front: the heading, the two tabs and
 the active tab's body.
 ================
 */
-export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
-	const ops: AttendanceOp[] = [];
+export function attendanceView( input: AttendanceViewInput ): WindowOp[] {
+	const ops: WindowOp[] = [];
 	const [ox, oy] = input.origin;
 	const state = input.state;
 	const feed = state.feed;
@@ -171,7 +136,7 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 	================
 	*/
 	function text( value: string, rect: UiRect, color: Color, hAlign = 0, vAlign = 0 ) {
-		ops.push( { kind: "text", value, rect, color, hAlign, vAlign } );
+		ops.push( { kind: "text", value, rect, color, hAlign, vAlign, overflow: "ellipsis" } );
 	}
 
 	/*
@@ -188,6 +153,7 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 			label,
 			rect,
 			texture: ROW_SKIN,
+			flat: true,
 			color: disabled ? DIM : selected ? GOLD : WHITE,
 			selected,
 			disabled
@@ -198,7 +164,8 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 	if ( input.tile ) {
 		ops.push( { kind: "tile", path: input.tile, rect: [ ox + 16, oy + 44, ATTENDANCE_WIDTH - 32, 56 ] } );
 	}
-	text( "Attendance Calendar", [ ox + 28, oy + 52, 300, 14 ], GOLD );
+	ops.push( ...emblem( "medal", ox + 28, oy + 52, GOLD, 2 ) );
+	text( "Attendance Calendar", [ ox + 54, oy + 52, 300, 14 ], GOLD );
 	if ( feed ) {
 		text(
 			attendanceMonthText( feed.monthKey ) + " - day " + feed.today + "/" + feed.daysInMonth,
@@ -222,6 +189,18 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 	}
 
 	if ( state.tab === "calendar" ) {
+		const count = Array.from( { length: feed.daysInMonth }, ( _, i ) =>
+			dayChecked( feed.checked, i + 1 ) ).filter( Boolean ).length;
+		text( count + " / " + feed.daysInMonth + " checked", [ ox + 230, oy + 111, 130, 16 ], JADE, 2 );
+		const track = ATTENDANCE_WIDTH - 400;
+		ops.push( { kind: "rect", rect: [ ox + 370, oy + 117, track, 5 ], color: INK } );
+		if ( count ) {
+			ops.push( {
+				kind: "rect",
+				rect: [ ox + 370, oy + 117, Math.round( track * count / feed.daysInMonth ), 5 ],
+				color: JADE
+			} );
+		}
 		const gridX = ox + 28 + Math.floor( (ATTENDANCE_WIDTH - 56 - GRID_COLUMNS * CELL_W) / 2 );
 		const gridY = oy + 140;
 		for ( let day = 1; day <= feed.daysInMonth; day++ ) {
@@ -229,12 +208,32 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 			const rect: UiRect = [ gridX + col * CELL_W, gridY + row * (CELL_H + 4), CELL_W - 4, CELL_H ];
 			const checked = dayChecked( feed.checked, day );
 			button( "attendance-day:" + day, String( day ), rect, state.selectedDay === day, false, true );
-			if ( checked ) ops.push( { kind: "rect", rect, color: CHECKED_WASH } );
-			if ( day === feed.today ) ops.push( { kind: "rect", rect, color: TODAY_WASH } );
+			ops.push( { kind: "rect", rect, color: INK } );
+			if ( checked && day !== feed.daysInMonth ) {
+				ops.push( ...emblem( "check", rect[0] + rect[2] - 16, rect[1] + 7, JADE ) );
+			}
+			if ( state.selectedDay === day || day === feed.today ) {
+				ops.push( {
+					kind: "rect",
+					rect: [ rect[0], rect[1], rect[2], 2 ],
+					color: state.selectedDay === day ? JADE : GOLD
+				} );
+			}
+			if ( checked ) {
+				ops.push( { kind: "rect", rect, color: CHECKED_WASH } );
+			}
+			if ( day === feed.today ) {
+				ops.push( { kind: "rect", rect, color: TODAY_WASH } );
+			}
 			text( String( day ), [ rect[0] + 6, rect[1] + 4, 28, 13 ], day === feed.today ? GOLD : WHITE );
-			if ( checked ) text( "Checked", [ rect[0], rect[1] + 24, rect[2], 13 ], WHITE, 1 );
-			else if ( day === feed.daysInMonth ) text( "END", [ rect[0], rect[1] + 24, rect[2], 13 ], GOLD, 1 );
-			if ( checked && day === feed.daysInMonth ) text( "END", [ rect[0] + 30, rect[1] + 4, 34, 13 ], GOLD, 2 );
+			if ( checked ) {
+				text( "Checked", [ rect[0], rect[1] + 24, rect[2], 13 ], WHITE, 1 );
+			} else if ( day === feed.daysInMonth ) {
+				text( "END", [ rect[0], rect[1] + 24, rect[2], 13 ], GOLD, 1 );
+			}
+			if ( checked && day === feed.daysInMonth ) {
+				text( "END", [ rect[0] + 30, rect[1] + 4, 34, 13 ], GOLD, 2 );
+			}
 		}
 		const todayChecked = dayChecked( feed.checked, feed.today );
 		if ( state.selectedDay >= 1 && state.selectedDay <= feed.daysInMonth ) {
@@ -313,21 +312,4 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 		} );
 	}
 	return ops;
-}
-
-/*
-================
-attendancePictures
-
-Every picture the window may draw this frame, for the window's resource
-admission: the plates, the reward icons and the buttons' skin.
-================
-*/
-export function attendancePictures( ops: readonly AttendanceOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-	}
-	return [ ...out ];
 }

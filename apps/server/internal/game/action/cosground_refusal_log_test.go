@@ -19,6 +19,9 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
+// brokenGrantCause stands for a grant fault that is no ordinary play.
+const brokenGrantCause = "grant-fault/unknownItem"
+
 /*
 ================
 TestCosRefusalLogRollsUpPerCharacterAndCause
@@ -67,7 +70,8 @@ func TestCosRefusalExpectedCausesAreCountedNotWarned(t *testing.T) {
 
 	rt.logCosRefusal(c, wire.ItemMoveRequest{GroundGID: 7}, 2, "not-found")
 	rt.logCosRefusal(c, wire.ItemMoveRequest{GroundGID: 8}, 2, "reserved")
-	rt.logCosRefusal(c, wire.ItemMoveRequest{GroundGID: 9}, cosPickupBagFull, "grant-fault/inventoryFull")
+	rt.logCosRefusal(c, wire.ItemMoveRequest{GroundGID: 9}, cosPickupBagFull, cosRefusalBagFull)
+	rt.logCosRefusal(c, wire.ItemMoveRequest{GroundGID: 10}, 2, brokenGrantCause)
 
 	var warned []string
 	for _, entry := range hook.AllEntries() {
@@ -75,10 +79,10 @@ func TestCosRefusalExpectedCausesAreCountedNotWarned(t *testing.T) {
 			warned = append(warned, entry.Data["cause"].(string))
 		}
 	}
-	if len(warned) != 1 || warned[0] != "grant-fault/inventoryFull" {
-		t.Fatalf("warned refusal causes = %v, want only grant-fault/inventoryFull", warned)
+	if len(warned) != 1 || warned[0] != brokenGrantCause {
+		t.Fatalf("warned refusal causes = %v, want only %s", warned, brokenGrantCause)
 	}
-	for cause, want := range map[string]uint64{"not-found": 1, "reserved": 1, "grant-fault/inventoryFull": 1} {
+	for cause, want := range map[string]uint64{"not-found": 1, "reserved": 1, cosRefusalBagFull: 1, brokenGrantCause: 1} {
 		entry, ok := rt.cosRefusalTotals.Load(cause)
 		if !ok {
 			t.Fatalf("no refusal total for %s", cause)

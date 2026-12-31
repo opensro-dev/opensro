@@ -42,7 +42,18 @@ func (rt *Runtime) PlayerStoneCursed(division string, playerGID uint32) bool {
 	if character == nil {
 		return false
 	}
-	block := rt.playerAbnormal(division, character.Name)
+	return rt.stoneCursed(division, character.Name)
+}
+
+/*
+================
+stoneCursed
+
+PlayerStoneCursed for a player already in hand.
+================
+*/
+func (rt *Runtime) stoneCursed(division, name string) bool {
+	block := rt.playerAbnormal(division, name)
 	return block != nil && block.Mask&abnormal.Petrify.Bit() != 0
 }
 

@@ -203,11 +203,9 @@ test("introduction doors compose with UTF-8 byte counts (#5341)", () => {
 	assert.equal( new DataView( wide.payload.buffer ).getUint16( 9, true ), 120 );
 	assert.throws( () => fortressServiceRequest( { action: 0x1a, target: 1, fortress: 2, text: "é".repeat( 61 ) } ) );
 	assert.throws( () => fortressServiceRequest( { action: 0x1a, target: 1, fortress: 2 } ) );
-	// The doors the port does not speak (0x1B, 0x1C) still refuse both ways.
-	for ( const action of [ 0x1b, 0x1c ] ) {
-		assert.throws( () => fortressServiceRequest( { action, target: 1, fortress: 2 } ) );
-		assert.throws( () => fortressServiceReply( reply( action.toString( 16 ) + "01" ) ) );
-	}
+	// The door the port does not speak (0x1B) still refuses both ways.
+	assert.throws( () => fortressServiceRequest( { action: 0x1b, target: 1, fortress: 2 } ) );
+	assert.throws( () => fortressServiceReply( reply( "1b01" ) ) );
 });
 
 test("introduction replies decode the sized text and refuse truncation (#5341)", () => {

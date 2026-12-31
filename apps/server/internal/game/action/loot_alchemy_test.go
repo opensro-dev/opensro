@@ -89,7 +89,7 @@ func TestPublishedLootAlchemyActivationForAvailableEquipment(t *testing.T) {
 				roll := func() (uint32, error) { return 0, nil }
 				var err error
 				if reinforce {
-					_, err = catalog.Reinforce(rows, []uint8{13, 14}, 0, roll)
+					_, err = catalog.Reinforce(rows, []uint8{13, 14}, alchemy.ReinforceBonus{}, roll)
 				} else {
 					_, err = catalog.Stone(rows, []uint8{13, 14}, magic, 0, roll)
 				}

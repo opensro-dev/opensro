@@ -49,6 +49,17 @@ const (
 	// PlayerLimit is the later row's resident limit; the native
 	// entry refuses once the inside count reaches it (0x2849).
 	PlayerLimit = 30
+	// Region is the cave's region in the later client's table (32785 =
+	// 0x8011, dungeon 17), the region every INS_SIEGE_DUNGEON hive row
+	// binds. v1.150 ships no map for it: a build that did not import one
+	// has no cave to open, whatever the switch says.
+	Region uint16 = 32785
+
+	// Authored south entry beyond the last hive row. The shipped
+	// room101 floor here is -10.04434 in the cave's local coordinates.
+	EntryX = -675
+	EntryY = -10.04434
+	EntryZ = 200
 )
 
 /*
@@ -66,12 +77,12 @@ type Configuration struct {
 	// DailyCreationLimit is the creations one fortress may make in
 	// a local day; the native create refuses past it (0x2843).
 	DailyCreationLimit int
-	// EntryGold and EntryGuildPoints are charged to the entrant's
-	// guild at an entry (native 0x280F / 0x280E when short); an
-	// entrant whose latest instance entry is this layer enters again
+	// EntryGold is charged to the entrant and EntryGuildPoints to the
+	// entrant's guild at an entry (native 0x280F / 0x280E when short);
+	// an entrant whose latest instance entry is this layer enters again
 	// free.
 	EntryGold        int64
-	EntryGuildPoints int64
+	EntryGuildPoints uint32
 	// JobSuit, FreePvpCape, Ride, Transport and Stall are the world
 	// group's entry conditions: each state refuses the entry
 	// (native 0x2848) instead of being put away or ended.

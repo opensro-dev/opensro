@@ -7,6 +7,14 @@ Storage commits index the settled pose and every region crossed by the active
 segment bounds. Viewer queries inspect local buckets without expanding dormant
 movers. The population owner holds its mutex throughout updates and iteration.
 
+Two grids hold the same movers. The sector grid (one 192 m outdoor region a
+bucket) serves the viewer scans. The reach grid cuts each sector into
+moverReachCellsPerSector cells a side and serves the combat reach query
+(livePosesWithinOutdoorReach): an area skill reaching a few metres used to
+visit every monster of the sectors it touched. On the live shard that walk
+was 3.7 of the 5.0 s area skills spent in a 30 s capture, 26 ms a tick
+(2026-12-12), almost all of it map lookups for monsters far out of reach.
+
 ===========================================================================
 */
 
@@ -20,12 +28,35 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 )
 
+const (
+	// maxOutdoorReachSectorBuckets caps the sector window a reach query
+	// walks before it falls back to the whole table.
+	maxOutdoorReachSectorBuckets = 64
+
+	// moverReachCellsPerSector cuts a sector into this many reach cells a
+	// side: 24 m cells, so a 30 m reach walks 9 to 16 cells of a few
+	// monsters each instead of one to four whole sectors.
+	moverReachCellsPerSector = 8
+
+	// moverReachCellSize is a reach cell's side in grid units.
+	moverReachCellSize = worldgeom.OutdoorRegionSize / moverReachCellsPerSector
+
+	// maxOutdoorReachCellBuckets caps the reach-cell window; a longer
+	// reach walks the sector window instead.
+	maxOutdoorReachCellBuckets = 64
+
+	// moverReachSeenStack is how many spanning gids one query deduplicates
+	// without allocating a set.
+	moverReachSeenStack = 16
+)
+
 /*
 ================
 moverInterestRegion
 
 Continuous outdoor grid coordinates preserve original-frame local overflow.
-Dungeon locals are unbounded, so their complete region word owns the bucket.
+The viewer grid retains dungeon region ids. Combat uses a separate plane
+for dungeon cells, with the same sector offsets as worldgeom.Distance.
 ================
 */
 type moverInterestRegion struct {
@@ -43,6 +74,7 @@ interior crossings, and its conservative corners are filtered by LivePoseAt.
 */
 type moverInterestBounds struct {
 	pose, low, high moverInterestRegion
+	dungeonCells    bool
 }
 
 /*
@@ -61,13 +93,31 @@ moverInterestRegionAt
 ================
 */
 func moverInterestRegionAt(position worldgeom.RegionXZ) moverInterestRegion {
+	return moverInterestCellAt(position, worldgeom.OutdoorRegionSize)
+}
+
+/*
+================
+moverInterestCellAt
+
+The viewer grid keeps one bucket per dungeon region. On the finer grid,
+ExpandGrid preserves the delta between any two dungeon positions, including
+negative local coordinates. The plane bit keeps outdoor movers separate.
+================
+*/
+func moverInterestCellAt(position worldgeom.RegionXZ, size float64) moverInterestRegion {
+	var plane uint16
 	if worldgeom.IsDungeonRegion(position.RegionID) {
-		return moverInterestRegion{dungeon: position.RegionID}
+		if size != moverReachCellSize {
+			return moverInterestRegion{dungeon: position.RegionID}
+		}
+		plane = worldgeom.DungeonRegionBit
 	}
 	grid := worldgeom.ExpandGrid(position)
 	return moverInterestRegion{
-		x: int(math.Floor(grid.X / worldgeom.OutdoorRegionSize)),
-		z: int(math.Floor(grid.Z / worldgeom.OutdoorRegionSize)),
+		dungeon: plane,
+		x:       int(math.Floor(grid.X / size)),
+		z:       int(math.Floor(grid.Z / size)),
 	}
 }
 
@@ -80,15 +130,43 @@ remains authoritative until a later commit clears the movement channel.
 ================
 */
 func moverInterestBoundsFor(row monster.MoverState) moverInterestBounds {
-	pose := moverInterestRegionAt(worldgeom.RegionXZ{RegionID: row.Pose.RegionID, X: row.Pose.X, Z: row.Pose.Z})
+	return moverInterestBoundsSized(row, worldgeom.OutdoorRegionSize)
+}
+
+/*
+================
+moverInterestBoundsSized
+
+moverInterestBoundsFor on a grid of size-unit cells.
+================
+*/
+func moverInterestBoundsSized(row monster.MoverState, size float64) moverInterestBounds {
+	pose := moverInterestCellAt(worldgeom.RegionXZ{RegionID: row.Pose.RegionID, X: row.Pose.X, Z: row.Pose.Z}, size)
 	bounds := moverInterestBounds{pose: pose, low: pose, high: pose}
 	if row.ArriveMs <= row.DepartMs {
 		return bounds
 	}
-	from := moverInterestRegionAt(worldgeom.RegionXZ{RegionID: row.From.RegionID, X: row.From.X, Z: row.From.Z})
-	to := moverInterestRegionAt(worldgeom.RegionXZ{RegionID: row.To.RegionID, X: row.To.X, Z: row.To.Z})
+	from := moverInterestCellAt(worldgeom.RegionXZ{RegionID: row.From.RegionID, X: row.From.X, Z: row.From.Z}, size)
+	to := moverInterestCellAt(worldgeom.RegionXZ{RegionID: row.To.RegionID, X: row.To.X, Z: row.To.Z}, size)
 	bounds.low, bounds.high = from, to
-	if from.dungeon == 0 && to.dungeon == 0 {
+	if size == moverReachCellSize && (from.dungeon != 0 || to.dungeon != 0) {
+		// A cross-region segment can normalize across a sector seam. Keep
+		// those and exceptionally long legs in the always-visited bucket.
+		width := math.Abs(float64(from.x)-float64(to.x)) + 1
+		depth := math.Abs(float64(from.z)-float64(to.z)) + 1
+		if row.From.RegionID != row.To.RegionID || width*depth > maxOutdoorReachCellBuckets {
+			// Keep an outdoor endpoint available to outdoor queries as well.
+			if from.dungeon != 0 {
+				bounds.low = dungeonOverflowCell()
+			}
+			if to.dungeon != 0 {
+				bounds.high = dungeonOverflowCell()
+			}
+			return bounds
+		}
+		bounds.dungeonCells = true
+	}
+	if bounds.dungeonCells || from.dungeon == 0 && to.dungeon == 0 {
 		bounds.low.x, bounds.high.x = min(from.x, to.x), max(from.x, to.x)
 		bounds.low.z, bounds.high.z = min(from.z, to.z), max(from.z, to.z)
 	}
@@ -108,7 +186,7 @@ func (bounds moverInterestBounds) regions() iter.Seq[moverInterestRegion] {
 		if !yield(bounds.pose) {
 			return
 		}
-		if bounds.low.dungeon != 0 || bounds.high.dungeon != 0 {
+		if !bounds.dungeonCells && (bounds.low.dungeon != 0 || bounds.high.dungeon != 0) {
 			if bounds.low != bounds.pose && !yield(bounds.low) {
 				return
 			}
@@ -119,7 +197,7 @@ func (bounds moverInterestBounds) regions() iter.Seq[moverInterestRegion] {
 		}
 		for x := bounds.low.x; x <= bounds.high.x; x++ {
 			for z := bounds.low.z; z <= bounds.high.z; z++ {
-				region := moverInterestRegion{x: x, z: z}
+				region := moverInterestRegion{dungeon: bounds.low.dungeon, x: x, z: z}
 				if region != bounds.pose && !yield(region) {
 					return
 				}
@@ -147,6 +225,24 @@ func (index *moverInterestIndex) add(gid uint32, bounds moverInterestBounds) {
 		}
 		(*index)[region][gid] = regions > 1
 	}
+}
+
+/*
+================
+move
+
+Re-file a mover whose bounds may have changed; a mover new to the index
+(existed false) is only added.
+================
+*/
+func (index *moverInterestIndex) move(gid uint32, before, after moverInterestBounds, existed bool) {
+	if existed && before == after {
+		return
+	}
+	if existed {
+		index.remove(gid, before)
+	}
+	index.add(gid, after)
 }
 
 /*
@@ -217,47 +313,141 @@ func (s *moverStorage) candidates(viewer worldgeom.RegionXZ) iter.Seq[uint32] {
 	}
 }
 
-const maxOutdoorReachSectorBuckets = 64
+/*
+================
+moverReachWindow
+
+The inclusive cell rectangle a reach query walks on one grid.
+================
+*/
+type moverReachWindow struct {
+	lowX, highX, lowZ, highZ int
+	plane                    uint16
+}
 
 /*
 ================
-outdoorReachSectorWindow
+moverWindowForReach
+
+The cells of a size-unit grid that can hold a pose within reach of an
+center, or false when no such grid exists, the reach is not a
+finite distance, or the window holds more than maxBuckets cells.
 ================
 */
-func outdoorReachSectorWindow(center Spawn, reach float64) (lowX, highX, lowZ, highZ int, ok bool) {
-	if worldgeom.IsDungeonRegion(center.RegionID) || reach < 0 || math.IsNaN(reach) || math.IsInf(reach, 0) {
-		return 0, 0, 0, 0, false
+func moverWindowForReach(center Spawn, reach, size float64, maxBuckets int) (moverReachWindow, bool) {
+	if worldgeom.IsDungeonRegion(center.RegionID) && size != moverReachCellSize {
+		return moverReachWindow{}, false
+	}
+	if reach < 0 || math.IsNaN(reach) || math.IsInf(reach, 0) {
+		return moverReachWindow{}, false
 	}
 	grid := worldgeom.ExpandGrid(worldgeom.RegionXZ{RegionID: center.RegionID, X: center.X, Z: center.Z})
 	if math.IsNaN(grid.X) || math.IsInf(grid.X, 0) || math.IsNaN(grid.Z) || math.IsInf(grid.Z, 0) {
-		return 0, 0, 0, 0, false
+		return moverReachWindow{}, false
 	}
 	pad := reach + 1.0
-	if pad > float64(maxOutdoorReachSectorBuckets)*worldgeom.OutdoorRegionSize {
-		return 0, 0, 0, 0, false
+	if pad > float64(maxBuckets)*size {
+		return moverReachWindow{}, false
 	}
-	lowX = int(math.Floor((grid.X - pad) / worldgeom.OutdoorRegionSize))
-	highX = int(math.Floor((grid.X + pad) / worldgeom.OutdoorRegionSize))
-	lowZ = int(math.Floor((grid.Z - pad) / worldgeom.OutdoorRegionSize))
-	highZ = int(math.Floor((grid.Z + pad) / worldgeom.OutdoorRegionSize))
-	spanX := highX - lowX + 1
-	spanZ := highZ - lowZ + 1
-	if spanX <= 0 || spanZ <= 0 || spanX > maxOutdoorReachSectorBuckets || spanZ > maxOutdoorReachSectorBuckets || spanX*spanZ > maxOutdoorReachSectorBuckets {
-		return 0, 0, 0, 0, false
+	window := moverReachWindow{
+		plane: center.RegionID & worldgeom.DungeonRegionBit,
+		lowX:  int(math.Floor((grid.X - pad) / size)),
+		highX: int(math.Floor((grid.X + pad) / size)),
+		lowZ:  int(math.Floor((grid.Z - pad) / size)),
+		highZ: int(math.Floor((grid.Z + pad) / size)),
 	}
-	return lowX, highX, lowZ, highZ, true
+	spanX, spanZ := window.spanX(), window.highZ-window.lowZ+1
+	if spanX <= 0 || spanZ <= 0 || spanX > maxBuckets || spanZ > maxBuckets || spanX*spanZ > maxBuckets {
+		return moverReachWindow{}, false
+	}
+	return window, true
+}
+
+/*
+================
+moverReachWindow.spanX
+================
+*/
+func (w moverReachWindow) spanX() int {
+	return w.highX - w.lowX + 1
+}
+
+/*
+================
+moverReachWindow.cells
+================
+*/
+func (w moverReachWindow) cells() int {
+	return w.spanX() * (w.highZ - w.lowZ + 1)
+}
+
+/*
+================
+moverReachWindow.cell
+
+The i-th cell, x fastest.
+================
+*/
+func (w moverReachWindow) cell(i int) moverInterestRegion {
+	return moverInterestRegion{dungeon: w.plane, x: w.lowX + i%w.spanX(), z: w.lowZ + i/w.spanX()}
+}
+
+/*
+================
+moverReachSeen
+
+The spanning gids one query has yielded. A mover sits in one bucket per
+cell its bounds cover, so only a spanning one in a window of more than one
+cell can come twice. The first few live on the stack.
+================
+*/
+type moverReachSeen struct {
+	multi bool
+	stack [moverReachSeenStack]uint32
+	count int
+	more  map[uint32]struct{}
+}
+
+/*
+================
+moverReachSeen.repeat
+
+Whether the gid was yielded already; records it when not.
+================
+*/
+func (seen *moverReachSeen) repeat(gid uint32, spans bool) bool {
+	if !seen.multi || !spans {
+		return false
+	}
+	for i := 0; i < seen.count; i++ {
+		if seen.stack[i] == gid {
+			return true
+		}
+	}
+	if _, found := seen.more[gid]; found {
+		return true
+	}
+	if seen.count < len(seen.stack) {
+		seen.stack[seen.count] = gid
+		seen.count++
+		return false
+	}
+	if seen.more == nil {
+		seen.more = make(map[uint32]struct{})
+	}
+	seen.more[gid] = struct{}{}
+	return false
 }
 
 /*
 ================
 livePosesWithinOutdoorReach
 
-Visits movers whose live pose at nowMs can lie within reach of an outdoor
-center, falling back to the full table when the sector window exceeds
-maxOutdoorReachSectorBuckets. A dungeon center visits only the dungeon
-buckets (#2139). Only movers flagged as spanning multiple regions in a
-multi-sector window consult deduplication; in the dungeon walk every
-spanning mover does, because it sits in one bucket per endpoint.
+Visits movers whose live pose at nowMs can lie within reach of a
+center. A short reach walks the reach grid, a longer one the sector grid,
+and one past maxOutdoorReachSectorBuckets the full table. A long dungeon query
+falls back to the dungeon buckets (#2139). A short dungeon query also checks
+exceptional legs that cannot be filed under a bounded cell rectangle.
 ================
 */
 func (s *moverStorage) livePosesWithinOutdoorReach(center Spawn, reach float64, nowMs int64, ground monster.GroundResolver) iter.Seq2[uint32, monster.Pose] {
@@ -265,95 +455,102 @@ func (s *moverStorage) livePosesWithinOutdoorReach(center Spawn, reach float64, 
 		if s == nil {
 			return
 		}
-		lowX, highX, lowZ, highZ, ok := outdoorReachSectorWindow(center, reach)
-		if !ok {
-			if worldgeom.IsDungeonRegion(center.RegionID) {
-				// Every dungeon region is one plane in a single local
-				// frame (worldgeom.SamePlane), so a candidate may stand
-				// in any of them; but storage indexes movers by their
-				// settled pose region and both segment endpoints, so
-				// the dungeon buckets hold them all. The query touches
-				// the dungeon regions, not the whole table (#2139).
-				// Consumers still apply their plane and distance
-				// filters to every pose yielded, so the candidate set
-				// is the one the full scan produced.
-				var seen map[uint32]struct{}
-				for region, bucket := range s.spatial {
-					if region.dungeon == 0 {
-						continue
-					}
-					for gid, spans := range bucket {
-						if spans {
-							if _, duplicate := seen[gid]; duplicate {
-								continue
-							}
-							if seen == nil {
-								seen = make(map[uint32]struct{})
-							}
-							seen[gid] = struct{}{}
-						}
-						slot, exists := s.slotOf(gid)
-						if !exists {
-							continue
-						}
-						if !yield(gid, s.slots[slot].rec.livePoseAt(nowMs, ground)) {
-							return
-						}
-					}
-				}
-				return
-			}
-			for _, slot := range s.slots {
-				if !yield(slot.gid, slot.rec.livePoseAt(nowMs, ground)) {
-					return
-				}
-			}
+		if window, ok := moverWindowForReach(center, reach, moverReachCellSize, maxOutdoorReachCellBuckets); ok {
+			s.yieldReachWindow(s.reach, window, nowMs, ground, yield)
 			return
 		}
-		multiSector := lowX != highX || lowZ != highZ
-		var seenStack [16]uint32
-		seenCount := 0
-		var seenMap map[uint32]struct{}
-		for x := lowX; x <= highX; x++ {
-			for z := lowZ; z <= highZ; z++ {
-				bucket := s.spatial[moverInterestRegion{x: x, z: z}]
-				for gid, spans := range bucket {
-					if gid == 0 {
-						continue
-					}
-					if multiSector && spans {
-						duplicate := false
-						for i := 0; i < seenCount; i++ {
-							if seenStack[i] == gid {
-								duplicate = true
-								break
-							}
-						}
-						if !duplicate && seenMap != nil {
-							_, duplicate = seenMap[gid]
-						}
-						if duplicate {
-							continue
-						}
-						if seenCount < len(seenStack) {
-							seenStack[seenCount] = gid
-							seenCount++
-						} else {
-							if seenMap == nil {
-								seenMap = make(map[uint32]struct{})
-							}
-							seenMap[gid] = struct{}{}
-						}
-					}
-					slot, exists := s.slotOf(gid)
-					if !exists {
-						continue
-					}
-					if !yield(gid, s.slots[slot].rec.livePoseAt(nowMs, ground)) {
-						return
-					}
-				}
+		if window, ok := moverWindowForReach(center, reach, worldgeom.OutdoorRegionSize, maxOutdoorReachSectorBuckets); ok {
+			s.yieldReachWindow(s.spatial, window, nowMs, ground, yield)
+			return
+		}
+		if worldgeom.IsDungeonRegion(center.RegionID) {
+			s.yieldDungeonPoses(nowMs, ground, yield)
+			return
+		}
+		for _, slot := range s.slots {
+			if !yield(slot.gid, slot.rec.livePoseAt(nowMs, ground)) {
+				return
 			}
 		}
 	}
+}
+
+/*
+================
+dungeonOverflowCell
+
+The fine grid only uses zero and the plane bit as cell tags, leaving
+this tag free for legs that cannot be bounded by a local rectangle.
+================
+*/
+func dungeonOverflowCell() moverInterestRegion {
+	return moverInterestRegion{dungeon: worldgeom.DungeonRegionBit | 1}
+}
+
+/*
+================
+yieldReachWindow
+
+Every mover filed in the window's buckets of one grid, once each.
+================
+*/
+func (s *moverStorage) yieldReachWindow(index moverInterestIndex, window moverReachWindow, nowMs int64, ground monster.GroundResolver, yield func(uint32, monster.Pose) bool) {
+	seen := moverReachSeen{multi: window.cells() > 1 || window.plane != 0}
+	if window.plane != 0 && !s.yieldReachBucket(index[dungeonOverflowCell()], &seen, nowMs, ground, yield) {
+		return
+	}
+	for i := 0; i < window.cells(); i++ {
+		if !s.yieldReachBucket(index[window.cell(i)], &seen, nowMs, ground, yield) {
+			return
+		}
+	}
+}
+
+/*
+================
+yieldDungeonPoses
+
+Every dungeon region is one plane in a single local frame
+(worldgeom.SamePlane), so a candidate may stand in any of them; but storage
+indexes movers by their settled pose region and both segment endpoints, so
+the dungeon buckets hold them all. The query touches the dungeon regions,
+not the whole table (#2139). Consumers still apply their plane and distance
+filters to every pose yielded, so the candidate set is the one the full
+scan produced.
+================
+*/
+func (s *moverStorage) yieldDungeonPoses(nowMs int64, ground monster.GroundResolver, yield func(uint32, monster.Pose) bool) {
+	seen := moverReachSeen{multi: true}
+	for region, bucket := range s.spatial {
+		if region.dungeon == 0 {
+			continue
+		}
+		if !s.yieldReachBucket(bucket, &seen, nowMs, ground, yield) {
+			return
+		}
+	}
+}
+
+/*
+================
+yieldReachBucket
+
+One bucket's movers that the query has not yielded yet; false when the
+consumer stopped.
+================
+*/
+func (s *moverStorage) yieldReachBucket(bucket map[uint32]bool, seen *moverReachSeen, nowMs int64, ground monster.GroundResolver, yield func(uint32, monster.Pose) bool) bool {
+	for gid, spans := range bucket {
+		if gid == 0 || seen.repeat(gid, spans) {
+			continue
+		}
+		slot, exists := s.slotOf(gid)
+		if !exists {
+			continue
+		}
+		if !yield(gid, s.slots[slot].rec.livePoseAt(nowMs, ground)) {
+			return false
+		}
+	}
+	return true
 }

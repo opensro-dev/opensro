@@ -37,5 +37,10 @@ export function noticeText(
 	const line = channel === "banner" && notice.bannerUsesFormattedKey ? copy( formatted ) : formatted;
 	// Port-only, not native (#4136): a notice may carry a literal tail
 	// (a gate link's required level); it rides after the localized line.
-	return notice.suffix ? line + notice.suffix : line;
+	const value = notice.suffix ? line + notice.suffix : line;
+	// The Flag War notification occupies a single line. Its status
+	// history keeps the original text, including line breaks.
+	return channel === "banner" && notice.key.startsWith( "UIIT_MSG_FLAGWAR_" ) ?
+		value.replace( /\\n|\r?\n/g, " " ) :
+		value;
 }

@@ -29,7 +29,8 @@ Owner 2026-12-06: ordinary degree-10 monsters (Roc Mountain, the Jangan
 cave, Alexandria, the Forgotten World) drop their Seal of Moon too, never
 a Seal of Sun. The native rows of levels 91-94 hold only the degree-10
 Star; on, each such Star-only row takes the same Moon slice, again at an
-unchanged total mass.
+unchanged total mass. (Owner 2026-12-24: SRO_FIELD_SUN_KILLS gives them a Sun by a
+roll of its own, action/fieldsun.go; these rows still hold none.)
 
 ===========================================================================
 */

@@ -237,14 +237,43 @@ func (st *WorldStore) SnapshotAt(key string, seed func() WorldState, atMs int64)
 	defer st.mu.Unlock()
 
 	state := st.state(key, seed)
-	now := atMs
-	if st.groundConfig.Now != nil {
-		if wall := st.groundConfig.Now(); wall < now {
-			now = wall
-		}
-	}
-	st.advanceGroundWalkTo(key, state, now)
+	st.advanceGroundForTick(key, state, atMs)
 	return CloneWorldState(*state)
+}
+
+/*
+================
+WorldStore.advanceGroundForTick
+
+With the store locked, limit collision stepping to elapsed wall time.
+Explicit trajectories still interpolate at the caller's tick timestamp.
+================
+*/
+func (st *WorldStore) advanceGroundForTick(key string, state *WorldState, atMs int64) {
+	if st.groundConfig.Now != nil {
+		atMs = min(atMs, st.groundConfig.Now())
+	}
+	st.advanceGroundWalkTo(key, state, atMs)
+}
+
+/*
+================
+WorldStore.LivePoseAt
+
+Match SnapshotAt(..., atMs).LiveSpawnAt(atMs) without cloning or seeding.
+A missing world needs the full admission path.
+================
+*/
+func (st *WorldStore) LivePoseAt(key string, atMs int64) (Spawn, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	state, ok := st.states[key]
+	if !ok {
+		return Spawn{}, false
+	}
+	st.advanceGroundForTick(key, state, atMs)
+	return state.LiveSpawnAt(atMs), true
 }
 
 /*
@@ -324,16 +353,17 @@ func (st *WorldStore) SnapshotExisting(key string) (WorldState, bool) {
 ================
 SnapshotExistingInto
 
-SnapshotExisting written into a retained slot: the same lock, the same
-ground advance and the same no-seed refusal, with the slot's Ground and
-MoveSegment buffers refilled instead of replaced (CloneWorldStateInto).
-A per-tick reader that consumes the world before the next fill - the
-judged pet tick (petjudged.go) - keeps one slot per pet and pays no
-clone per tick. The slot's pointees stay private to the current fill,
-exactly as CloneWorldStateInto contracts: never retain them.
+SnapshotExisting written into a retained slot for a tick hook that reads
+the pose at the tick's own time: the same lock and the same no-seed
+refusal, the ground walk advanced at most to atMs (SnapshotAt), and the
+slot's Ground and MoveSegment buffers refilled instead of replaced
+(CloneWorldStateInto). A per-tick reader that consumes the world before
+the next fill - the judged pet tick (petjudged.go) - keeps one slot per
+pet and pays no clone per tick. The slot's pointees stay private to the
+current fill, exactly as CloneWorldStateInto contracts: never retain them.
 ================
 */
-func (st *WorldStore) SnapshotExistingInto(key string, dst *WorldState) bool {
+func (st *WorldStore) SnapshotExistingInto(key string, dst *WorldState, atMs int64) bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 
@@ -341,7 +371,7 @@ func (st *WorldStore) SnapshotExistingInto(key string, dst *WorldState) bool {
 	if !ok {
 		return false
 	}
-	st.advanceGroundWalk(key, state)
+	st.advanceGroundForTick(key, state, atMs)
 	CloneWorldStateInto(*state, dst)
 	return true
 }

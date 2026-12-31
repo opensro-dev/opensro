@@ -195,6 +195,72 @@ export const completionRecipes: readonly ExtendedRecipe[] = [
 		}
 	},
 	{
+		id: "inspect:socket-page",
+		title: "Alchemy - Socket page asking about a stone",
+		family: "Panels",
+		source: "runtime/ui/hud/socket-page.ts; port-only (#3911)",
+		controls: [ "alchemy-socket:1", "alchemy-socket-yes" ],
+		async open( context ) {
+			context.state.gameplay.alchemyBox = true;
+			context.state.gameplay.socketAlchemy = { pending: null };
+			context.state.gameplay.inventory = [ {
+				...herb,
+				slot: 13,
+				refObjId: 3633,
+				typeFlags: 0x132c,
+				quantity: 1,
+				name: "Sword",
+				icon: "item/china/weapon/sword_01.ddj",
+				sockets: [
+					{ index: 0, stone: 41000, level: 2, name: "Socket Stone of Gold", icon: herb.icon },
+					{ index: 1, stone: 0, level: 0 }
+				]
+			}, { ...herb, slot: 14, typeFlags: 0x45ec, name: "Socket Stone of Life" } ];
+			await openPanel( context, "Alchemy" );
+			await press( context, "alchemy-tab:socket" );
+			await press( context, "slot:13", "double-activate" );
+			await press( context, "slot:14", "double-activate" );
+		}
+	},
+	{
+		id: "inspect:upgrade-page",
+		title: "Alchemy - Upgrade page with an Awaken Stone",
+		family: "Panels",
+		source: "runtime/ui/hud/awaken-page.ts; port-only (#4574)",
+		controls: [ "alchemy-slot:14", "alchemy-upgrade-start" ],
+		async open( context ) {
+			context.state.gameplay.alchemyBox = true;
+			context.state.gameplay.awakenStones = { pending: null };
+			context.state.gameplay.inventory = [ {
+				...herb,
+				slot: 13,
+				refObjId: 3633,
+				typeFlags: 0x132c,
+				quantity: 1,
+				name: "Sword",
+				icon: "item/china/weapon/sword_01.ddj"
+			}, { ...herb, slot: 14, typeFlags: 0x75ec, name: "Awaken Stone (weapon)" } ];
+			await openPanel( context, "Alchemy" );
+			await press( context, "alchemy-tab:upgrade" );
+			await press( context, "slot:13", "double-activate" );
+			await press( context, "slot:14", "double-activate" );
+		}
+	},
+	{
+		id: "inspect:craft",
+		title: "Craft - a recipe with its materials",
+		family: "Panels",
+		source: "runtime/ui/hud/craft-windows.ts; port-only (#4575)",
+		controls: [ "craft-slot:13", "craft-make" ],
+		async open( context ) {
+			await OPENERS["Craft recipes"]!( context, context.step );
+			await context.step();
+			await press( context, "craft-row:1" );
+			await press( context, "craft-use" );
+			await press( context, "slot:13", "double-activate" );
+		}
+	},
+	{
 		id: "inspect:stall-network",
 		title: "Stall network - populated search result",
 		family: "Stall",

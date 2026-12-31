@@ -69,6 +69,9 @@ func retainSale(c *enterworld.Character, merchant uint32, item inventory.Item, q
 		return nil, 0, false
 	}
 	item.Quantity = quantity
+	// A pet bag has slots past the character's bag. The ledger's reads drop
+	// a row they cannot place there, and buying back picks its own slot.
+	item.Slot = inventory.EquipmentSlotEnd
 	row := rowsFromInvItems([]inventory.Item{item})[0]
 	row.MagicOptions = append([]uint64(nil), row.MagicOptions...)
 	id := c.BuybackNext + 1

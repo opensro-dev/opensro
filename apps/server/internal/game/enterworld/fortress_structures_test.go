@@ -62,6 +62,17 @@ func TestJanganFortressStartsWithItsStructures(t *testing.T) {
 			t.Errorf("zone %d should stand its level-0 %s: ref %q vacant %v hp %d", zone, code, ref.Codename, site.StartVacant, ref.MaxHP)
 		}
 	}
+	// The six wall sites the wall meshes name themselves (*_R0 rows) stand
+	// their small base; zone 107 (DEFENSIVE_17) has no place at all.
+	for _, zone := range []uint32{91, 92, 93, 94, 95, 96} {
+		site, ok := byZone[zone]
+		if code := template.Refs[site.RefObjID].Codename; !ok || site.StartVacant || code != "STRUCTURE_SMALL_DEFENSIVE_POSITION_00" {
+			t.Errorf("wall site %d: nest %v vacant %v structure %q", zone, ok, site.StartVacant, code)
+		}
+	}
+	if _, ok := byZone[107]; ok {
+		t.Error("zone 107 has no placement and should hold nothing")
+	}
 	if barricade, ok := byZone[109]; !ok || !barricade.StartVacant || template.Refs[barricade.RefObjID].TypeID4 != 6 {
 		t.Errorf("zone 109 should be a vacant barricade site: %+v", barricade)
 	}
@@ -347,6 +358,52 @@ func TestFortressGatesFaceTheirZoneYaw(t *testing.T) {
 		drawn := float64(monster.InitialDirRadians(nest.InitialDir)) + math.Pi/2
 		if d := math.Remainder(drawn-want, 2*math.Pi); math.Abs(d) > 1e-3 {
 			t.Errorf("%s: heading word %d draws yaw %.4f, want %.4f", rows[i][2], nest.InitialDir, drawn, want)
+		}
+	}
+}
+
+/*
+================
+TestDungeonGatesFaceTheirEditorYaw
+
+Flame Mountain's big gate 3 (region 0x8012) has objectstring yaw 0 while its
+doorway cells name the editor's yaw 90 ("..._flame_3_r90"); drawn at 0 the
+gate stood along the corridor (#6108). A dungeon row is turned the quarter
+turn it lacks, and a field row (the Wreck blue gate, "_r30") keeps its yaw.
+================
+*/
+func TestDungeonGatesFaceTheirEditorYaw(t *testing.T) {
+	for _, probe := range []struct {
+		zone structureZone
+		want float64
+	}{
+		{structureZone{Name: "POS_STRUCTURE_GOD_BIG_GATE_FLAME_3", RegionID: 0x8012, Yaw: 0}, math.Pi / 2},
+		{structureZone{Name: "POS_STRUCTURE_GOD_SMALL_GATE_FLAME_C_3", RegionID: 0x8012, Yaw: -math.Pi / 2}, 0},
+		{structureZone{Name: "POS_STRUCTURE_GOD_BIG_GATE_WRECK_1F_BLUE_1", RegionID: 0x70e3, Yaw: math.Pi / 6}, math.Pi / 6},
+	} {
+		word := structureInitialDir(zoneEditorYaw(probe.zone))
+		drawn := float64(monster.InitialDirRadians(word)) + math.Pi/2
+		if d := math.Remainder(drawn-probe.want, 2*math.Pi); math.Abs(d) > 1e-3 {
+			t.Errorf("%s: heading word %d draws yaw %.4f, want %.4f", probe.zone.Name, word, drawn, probe.want)
+		}
+	}
+}
+
+/*
+================
+TestPlacedStructureZonesReadsMeshNames
+
+A "_R<degrees>" row stands under its name without the suffix; a row that
+carries the plain name keeps it.
+================
+*/
+func TestPlacedStructureZonesReadsMeshNames(t *testing.T) {
+	placed := placedStructureZones([]structureZone{
+		{Name: "SITE_01_R0", X: 1}, {Name: "SITE_02_R90", X: 2}, {Name: "SITE_02", X: 3}, {Name: "GATE_OUT", X: 4},
+	})
+	for name, x := range map[string]float64{"SITE_01": 1, "SITE_02": 3, "GATE_OUT": 4} {
+		if got, ok := placed[name]; !ok || got.X != x {
+			t.Errorf("%s: placed %v at %v, want %v", name, ok, got.X, x)
 		}
 	}
 }

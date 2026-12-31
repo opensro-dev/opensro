@@ -740,3 +740,28 @@ func TestJobWarLoadStunHaltsThenWalksOn(t *testing.T) {
 		t.Fatalf("a gid that is no caravan was stunned: %+v", none)
 	}
 }
+
+/*
+================
+TestJobWarProtectedHitsCorrectOneStaleHealthBar
+================
+*/
+func TestJobWarProtectedHitsCorrectOneStaleHealthBar(t *testing.T) {
+	s := jobWarState(t)
+	animal := spawnJobWar(t, s, Spawn{RegionID: 0x655e, X: 253, Y: 85, Z: 449})
+	s.SetJobWarImmune(true)
+	s.DrainChangedVitals(nil)
+	for range 3 {
+		hits := s.ApplyDamageSequence("gm", animal.Gid, animal.CurrentHP, []MonsterDamagePlan{{GID: animal.Gid, Damage: 30000}})
+		if len(hits) != 1 || hits[0].Applied != 0 || hits[0].CurrentHP != animal.CurrentHP {
+			t.Fatal("protected strike debited HP")
+		}
+	}
+	frames := s.DrainChangedVitals(nil)
+	if len(frames) != 1 || !bytes.Equal(frames[0].Payload, MonsterVitalsPayload(animal, VitalsSourceCombatDamage)) {
+		t.Fatalf("want one authoritative HP update, got %+v", frames)
+	}
+	if len(s.DrainChangedVitals(nil)) != 0 {
+		t.Fatal("idle protected caravan generated a second update")
+	}
+}

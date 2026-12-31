@@ -36,7 +36,6 @@ const UNCLASSIFIED_ROW_IDS = new Set( [
 	"experimental-compressed-textures",
 	"experimental-developer-diagnostics",
 	"experimental-drop-plus-notices",
-	"experimental-dungeon-footsteps",
 	"experimental-dynamic-ranking",
 	"experimental-dynamic-sun",
 	"experimental-enchant-sparks",
@@ -98,7 +97,6 @@ const UNCLASSIFIED_ROW_IDS = new Set( [
 	"experimental-unlimited-zoom",
 	"experimental-v-hides-companions",
 	"experimental-v1696-interface",
-	"experimental-warp-arrival-sound",
 	"experimental-web-transport",
 	"experimental-whole-game-install"
 ] );

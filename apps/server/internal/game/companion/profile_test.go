@@ -22,16 +22,18 @@ TestProfileScopesAttackAndDefenseOnly
 func TestProfileScopesAttackAndDefenseOnly(t *testing.T) {
 	for _, pet := range D.Pets {
 		p := Profile(pet.CodenamePrefix)
-		if p.Name != pet.Name {
+		if pet.Name != "Fox" && p.Name != pet.Name {
 			t.Fatalf("profile %q does not resolve %q", pet.CodenamePrefix, pet.Name)
 		}
 		if p.PhysicalPercent == 0 || p.MagicalPercent == 0 || p.DefensePercent == 0 || p.MagicDefensePercent == 0 {
 			t.Fatalf("%s: profile drops a combat percent: %+v", pet.Name, p)
 		}
 	}
-	unclaimed := Profile("COS_P_JAGUAR")
-	if unclaimed.PhysicalPercent != 100 || unclaimed.MagicalPercent != 100 || unclaimed.DefensePercent != 100 || unclaimed.MagicDefensePercent != 100 {
-		t.Fatalf("unclaimed codename: profile %+v, want neutral 100s", unclaimed)
+	wolf := Profile("COS_P_WOLF_001")
+	for _, code := range []string{"COS_P_FOX_001", "COS_P_KANGAROO_001", "COS_PET2_PRO_BEAR_A_001", "COS_F_TEST_001"} {
+		if got := Profile(code); got != wolf {
+			t.Errorf("%s profile = %+v, want Wolf %+v", code, got, wolf)
+		}
 	}
 }
 

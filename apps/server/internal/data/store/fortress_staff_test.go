@@ -8,9 +8,11 @@ fortress_staff_test.go - employment atomically charges both resource owners
 package store
 
 import (
+	"math"
+	"testing"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/fortress"
-	"testing"
 )
 
 /*
@@ -101,4 +103,77 @@ func TestFortressStaffHireDurableAndOrdered(t *testing.T) {
 	if row.StaffFlags != 0 {
 		t.Fatal("capture retained employment")
 	}
+}
+
+/*
+================
+TestFortressStaffHireReadsAnyGuildPoints
+
+The guild may hold every value of the unsigned balance, so one past the
+signed range still pays. The price itself stays the limit.
+================
+*/
+func TestFortressStaffHireReadsAnyGuildPoints(t *testing.T) {
+	t.Parallel()
+	const poor = 14
+	cases := map[string]struct {
+		points uint32
+		code   uint8
+	}{
+		"none":                 {0, poor},
+		"one short":            {domain.FortressStaffGP - 1, poor},
+		"the price":            {domain.FortressStaffGP, 0},
+		"past the signed half": {math.MaxInt32 + 1, 0},
+		"full":                 {math.MaxUint32, 0},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, a, leader, guildID := staffHireFixture(t, tc.points)
+			code, err := a.HireStaff(testDivision, 1, leader.ID, 1)
+			if err != nil || code != tc.code {
+				t.Fatalf("hire with %d GP: %d %v, want %d", tc.points, code, err, tc.code)
+			}
+			want := tc.points
+			if code == 0 {
+				want -= domain.FortressStaffGP
+			}
+			if guild, _, _ := s.Guilds().Guild(testDivision, guildID); guild.GP != want {
+				t.Fatalf("GP %d, want %d", guild.GP, want)
+			}
+		})
+	}
+}
+
+/*
+================
+staffHireFixture
+
+A fortress holder whose master can pay the gold and whose guild has points.
+================
+*/
+func staffHireFixture(t *testing.T, points uint32) (*Store, *fortress.Authority, *domain.Character, int64) {
+	t.Helper()
+	s := openTest(t, t.TempDir(), newTestClock())
+	leader, member := guildTestCharacter("hiremaster"), guildTestCharacter("hiremember")
+	for _, c := range []*domain.Character{leader, member} {
+		if err := s.CreateCharacter(testDivision, "test-account", c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, _, _ := seedTestGuild(t, s, leader, member)
+	a := fortress.New([]fortress.Catalog{{ID: 1}})
+	if err := a.Restore(testDivision, s.Fortresses()); err != nil {
+		t.Fatal(err)
+	}
+	a.Occupy(testDivision, 1, id)
+	gold := domain.FortressStaffGold
+	s.UpdateCharacters([]*domain.Character{leader}, "hire-fixture", func() bool { leader.Gold = &gold; return true })
+	if !updateTestGuild(s, leader.ID, "hire-fixture", func(g domain.GuildRecord, m []domain.GuildMemberRecord) (domain.GuildRecord, []domain.GuildMemberRecord) {
+		g.GP = points
+		return g, m
+	}) {
+		t.Fatal("fixture GP refused")
+	}
+	return s, a, leader, id
 }

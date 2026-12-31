@@ -25,6 +25,7 @@ test( "published cosmetic equip and unequip change pixels through the live prese
 			const assets = createAssets(), canvas = document.createElement( "canvas" );
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas, random );
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let actors = [];
 			const presenter = createCharacterPresentation( {
 				assets,
@@ -33,6 +34,8 @@ test( "published cosmetic equip and unequip change pixels through the live prese
 					presentationView: () => null,
 					presentationCamera: () => null,
 					...renderer,
+					// Actors, not retained slots: the test reads which model stands.
+					setCharacterSlots: undefined,
 					setCharacterActors( value, portraits, clocks ) {
 						actors = value;
 						renderer.setCharacterActors( value, portraits, clocks );
@@ -87,7 +90,9 @@ test( "published cosmetic equip and unequip change pixels through the live prese
 					typeFlags: 0x16ac,
 					plus: 0
 				} ];
-				async function sample( avatars, assembly ) {
+				// A character with nothing on is dressed in these; a costume replaces them.
+				const PLAIN_CLOTHES = "/ch_m_clothes_ba.glb";
+				async function sample( avatars, costumed ) {
 					const deadline = performance.now() + 30000;
 					while ( true ) {
 						presenter.step( [ { ...entity, avatars } ], null, 0 );
@@ -96,7 +101,7 @@ test( "published cosmetic equip and unequip change pixels through the live prese
 							throw new Error( renderer.error() ?? presenter.error() );
 						}
 						if (
-							actors.length === 1 && actors[0].model.startsWith( "assembly:" ) === assembly &&
+							actors.length === 1 && actors[0].model.includes( PLAIN_CLOTHES ) === !costumed &&
 							renderer.characterStats().draws > 0
 						) break;
 						if ( performance.now() > deadline ) throw new Error( "Cosmetic admission deadline" );

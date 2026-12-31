@@ -14,22 +14,19 @@ CGInterface_GetFlagWarTimerControl by the CIFEventTimer calls in the
 0x4B2530 handler): the runtime draws it from this snapshot - the
 creation anchor (ginterface GDR_TIMER_WND) and the digit-texture
 mapping are pinned in foundation/ui/flagwar-timer-plate.ts. The
-carrier's interaction-state-5 model waits on the entity lane.
+carrier wears the SKILL_EVENT_FLAG_GET effect on their back.
 
 #2279: UIIT_MSG_FLAGWAR_GO_TO_REVIVAL (the death box's first-button
 label at 52ff1b) is dormant natively: the branch tests the marker at
 0xCE883C against 0xFF, and a write census of that address finds no
 reachable writer that stores anything but 0xFF, so the native death
 box never offers it. The port does not print it either; row 2 of
-#2279 is closed dormant (PR #2428). UIIT_MSG_FLAGWAR_GO_TO_ZONE is
-not printed: natively it follows accepting a type-3 go-to-zone
-confirm, whose accept sends request 0x7538 (5260de/526107); the port
-enters by server teleport instead, so the confirm, the request and
-the line are one feature, tracked as its own issue (#2426).
+#2279 is closed dormant (PR #2428). The worker shows UIIT_MSG_FLAGWAR_GO_TO_ZONE
+when the server accepts the camp revival request during a live match.
 
 ===========================================================================
 */
-import type { SystemNotice } from "./system-notices";
+import { MATCH_COUNTDOWN, type SystemNotice } from "./system-notices";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 // The reference server's register handler refuses below level 20; the talk row
@@ -61,8 +58,9 @@ export type FlagWarEvent =
 	| { readonly type: "gameCancel"; }
 	| { readonly type: "pickupOurs"; readonly name: string; }
 	| { readonly type: "pickupTheirs"; }
-	| { readonly type: "masterKey"; readonly gid: number; readonly team: number; readonly name: string; }
+	| { readonly type: "masterKey"; readonly zoneId: number; readonly team: number; readonly name: string; }
 	| { readonly type: "eventJoin"; }
+	| { readonly type: "campWait"; }
 	| { readonly type: "elapsed"; readonly ms: number; }
 	| { readonly type: "flagDrop"; }
 	| { readonly type: "missionScored"; readonly team: number; readonly name: string; }
@@ -154,7 +152,7 @@ export function decodeFlagWarEvent( p: Uint8Array ): FlagWarEvent | null {
 			const view = viewOf( p );
 			return {
 				type: "masterKey",
-				gid: view.getUint32( 2, true ),
+				zoneId: view.getUint32( 2, true ),
 				team: p[6]!,
 				name: flagWarName( p, 7 )
 			};
@@ -162,6 +160,9 @@ export function decodeFlagWarEvent( p: Uint8Array ): FlagWarEvent | null {
 		case 0x0c:
 			if ( p.length !== 2 ) throw Error( "Invalid flag-war event join length" );
 			return { type: "eventJoin" };
+		case 0x0d:
+			if ( p.length !== 2 ) throw Error( "Invalid flag-war revival wait length" );
+			return { type: "campWait" };
 		case 0x0e:
 			if ( p.length !== 6 ) throw Error( "Invalid flag-war elapsed length" );
 			return {
@@ -205,6 +206,26 @@ export function flagWarNotice(
 	joinExpected: boolean,
 	ownTeam: number | null
 ): SystemNotice | null {
+	const notice = flagWarLine( event, joinExpected, ownTeam );
+	if ( !notice ) return null;
+	if (
+		event.type === "standby10" || event.type === "standby5" || event.type === "standby1" ||
+		event.type === "gameCancel" || event.type === "enteredError" || event.type === "startNotEnter" ||
+		event.type === "levelError" || (event.type === "joinResult" && !joinExpected)
+	) {
+		return { ...notice, ...MATCH_COUNTDOWN };
+	}
+	return { ...notice, nativeType: 0, notificationBanner: true };
+}
+
+/*
+================
+flagWarLine
+
+Choose the localized line before deciding which windows receive it.
+================
+*/
+function flagWarLine( event: FlagWarEvent, joinExpected: boolean, ownTeam: number | null ): SystemNotice | null {
 	switch ( event.type ) {
 		case "standby10":
 			return { key: "UIIT_MSG_FLAGWAR_STANDBY_10", value: 0 };
@@ -238,6 +259,8 @@ export function flagWarNotice(
 			return { key: "UIIT_MSG_FLAGWAR_PICKUP_MASTERKEY", value: 0, arguments: [ event.name ] };
 		case "eventJoin":
 			return { key: "UIIT_MSG_FLAGWAR_EVENT_JOIN", value: 0 };
+		case "campWait":
+			return { key: "UIIT_MSG_FLAGWAR_GO_TO_ZONE", value: 0 };
 		case "flagDrop":
 			return { key: "UIIT_MSG_FLAGWAR_FLAG_DROP", value: 0 };
 		case "missionScored":
@@ -254,4 +277,16 @@ export function flagWarNotice(
 		default:
 			return null;
 	}
+}
+
+/*
+================
+flagWarDoor
+
+A match-owned door lives until its side claims the key.
+================
+*/
+export function flagWarDoor( entity: { kind: string; codename?: string; } ): boolean {
+	return entity.kind === "npc" && (entity.codename === "NPC_EVENT_FLAGWAR_DOOR_BLUE" ||
+		entity.codename === "NPC_EVENT_FLAGWAR_DOOR_RED");
 }

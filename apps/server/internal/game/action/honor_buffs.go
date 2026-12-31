@@ -110,7 +110,7 @@ func (rt *Runtime) findCharacterByID(divisionID string, charID int64) *enterworl
 hasCrownHonorBuff
 
 Reports whether actor currently carries SKILL_TC_CROWN_BUFF_01 (20163),
-which grants +20% berserk gauge gain rate ('hwir', parameter 0xb8).
+whose later-client value contributes 120 to the Berserk rate (hwir).
 ================
 */
 func (rt *Runtime) hasCrownHonorBuff(division string, actor *enterworld.Character) bool {

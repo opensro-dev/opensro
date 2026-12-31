@@ -99,7 +99,7 @@ export function fortressWarSlots(
 fortressWarQuestionKey
 ================
 */
-export function fortressWarQuestionKey( question: FortressWarQuestion ): string {
+function fortressWarQuestionKey( question: FortressWarQuestion ): string {
 	return question === 0x64 ?
 		"UIIT_MSG_FORT_OFFICIAL_WARAPPLY_WINDOW" :
 		question === 0x65 ?
@@ -107,6 +107,22 @@ export function fortressWarQuestionKey( question: FortressWarQuestion ): string 
 		question === 0x66 ?
 		"UIIT_MSG_FORT_OFFICIAL_WARAPPLY_CANCEL_WINDOW" :
 		"UIIT_MSG_FORT_OFFICIAL_UNIONAPPLY_CANCEL_WINDOW";
+}
+
+/*
+================
+fortressWarQuestionText
+
+664210 fills the question with the fortress and its application fee. Its
+longest line is about 390 pixels, so the simple message box grows to it.
+================
+*/
+export function fortressWarQuestionText(
+	copy: ( key: string ) => string,
+	question: FortressWarQuestion,
+	{ name, fee }: { name: string; fee: number; }
+): string {
+	return fortressWarFormat( copy( fortressWarQuestionKey( question ) ), [ name, fee ] );
 }
 
 /*

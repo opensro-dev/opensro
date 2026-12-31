@@ -17,6 +17,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -35,17 +36,24 @@ Rules
 ================
 */
 type Rules struct {
-	SkillMaxLevel          uint8   `json:"skillMaxLevel"`
-	Rank2Level             uint8   `json:"rank2Level"`
-	Rank3Level             uint8   `json:"rank3Level"`
-	PetLevelsPerSkillLevel uint8   `json:"petLevelsPerSkillLevel"`
-	PointsPerPetLevels     uint8   `json:"pointsPerPetLevels"`
-	OptionUnlockStep       uint8   `json:"optionUnlockStep"`
-	RowUnlock              []uint8 `json:"rowUnlock"`
-	ProcInternalCooldownMs int64   `json:"procInternalCooldownMs"`
-	MaxBlues               int     `json:"maxBlues"`
-	MagicTwoBluesChance    float64 `json:"magicTwoBluesChance"`
-	RankMultipliers        struct {
+	BloodscentDamagePercent float64 `json:"bloodscentDamagePercent"`
+	TailwindBasePercent     float64 `json:"tailwindBasePercent"`
+	HowlAttackCap           float64 `json:"howlAttackCap"`
+	HowlCastCap             float64 `json:"howlCastCap"`
+	ResonanceCap            float64 `json:"resonanceCap"`
+	ActiveDamagePercent     float64 `json:"activeDamagePercent"`
+	GearOnHitDamagePercent  uint8   `json:"gearOnHitDamagePercent"`
+	SkillMaxLevel           uint8   `json:"skillMaxLevel"`
+	Rank2Level              uint8   `json:"rank2Level"`
+	Rank3Level              uint8   `json:"rank3Level"`
+	PetLevelsPerSkillLevel  uint8   `json:"petLevelsPerSkillLevel"`
+	PointsPerPetLevels      uint8   `json:"pointsPerPetLevels"`
+	OptionUnlockStep        uint8   `json:"optionUnlockStep"`
+	RowUnlock               []uint8 `json:"rowUnlock"`
+	ProcInternalCooldownMs  int64   `json:"procInternalCooldownMs"`
+	MaxBlues                int     `json:"maxBlues"`
+	MagicTwoBluesChance     float64 `json:"magicTwoBluesChance"`
+	RankMultipliers         struct {
 		General, Champion, Giant, Unique float64
 	} `json:"rankMultipliers"`
 }
@@ -137,6 +145,7 @@ type AffixDef struct {
 	Name      string   `json:"name"`
 	Kind      string   `json:"kind"`
 	Group     string   `json:"group"`
+	Category  string   `json:"category"`
 	Slots     []string `json:"slots"`
 	Tier      int      `json:"tier"`
 	MinDegree int      `json:"minDegree"`
@@ -159,10 +168,19 @@ type Design struct {
 	Skills     []SkillDef   `json:"skills"`
 	Gear       []GearDegree `json:"gear"`
 	Affixes    []AffixDef   `json:"affixes"`
+
+	// Sparse wire codes point into the immutable workbook, never into a pet.
+	affixByCode map[uint16]*AffixDef
 }
 
-// D is the embedded design.
-var D = mustDesign(designJSON)
+// The two tables in the embedded design reuse IDs. Keep their indexes separate.
+var (
+	D                = mustDesign(designJSON)
+	petSkillsByKind  = skillsByKind(D.Skills)
+	treeSkillsByKind = skillsByKind(D.TreeSkills)
+	legacySkillByID  = skillsByID(D.Skills)
+	treeSkillByID    = skillsByID(D.TreeSkills)
+)
 
 /*
 ================
@@ -173,6 +191,12 @@ func mustDesign(raw []byte) Design {
 	var d Design
 	if err := json.Unmarshal(raw, &d); err != nil {
 		panic(fmt.Sprintf("companion: petdesign.json: %v", err))
+	}
+	if d.Rules.HowlAttackCap <= 0 || d.Rules.ActiveDamagePercent <= 0 || d.Rules.ResonanceCap <= 0 {
+		panic("companion: missing pet balance rules")
+	}
+	if d.Rules.GearOnHitDamagePercent == 0 {
+		panic("companion: gearOnHitDamagePercent must be positive")
 	}
 	if len(d.Rules.RowUnlock) != RowCount || d.Rules.SkillMaxLevel == 0 || d.Rules.PointsPerPetLevels == 0 {
 		panic("companion: petdesign.json rules are incomplete")
@@ -194,9 +218,10 @@ func mustDesign(raw []byte) Design {
 		}
 		ids[s.ID] = true
 	}
-	codes := map[uint16]bool{}
-	for _, a := range d.Affixes {
-		if a.Code == 0 || codes[a.Code] || a.Max < a.Min {
+	d.affixByCode = make(map[uint16]*AffixDef, len(d.Affixes))
+	for i := range d.Affixes {
+		a := &d.Affixes[i]
+		if a.Code == 0 || d.affixByCode[a.Code] != nil || a.Max < a.Min {
 			panic(fmt.Sprintf("companion: petdesign.json affix %q is invalid", a.ID))
 		}
 		if a.SkillID != 0 {
@@ -210,7 +235,7 @@ func mustDesign(raw []byte) Design {
 				panic(fmt.Sprintf("companion: affix %q has an invalid skill bonus", a.ID))
 			}
 		}
-		codes[a.Code] = true
+		d.affixByCode[a.Code] = a
 	}
 	return d
 }
@@ -233,14 +258,18 @@ func petByName(d Design, name string) *PetDef {
 ================
 PetKind
 
-The design pet a COS codename belongs to; "" for every other companion.
+The skill tree for a growth-pet codename. Callers admitting companions
+check the reference band first. Only the four original designs are distinct.
 ================
 */
 func PetKind(codename string) string {
 	for _, p := range D.Pets {
-		if strings.HasPrefix(codename, p.CodenamePrefix) {
+		if p.Name != "Fox" && strings.HasPrefix(codename, p.CodenamePrefix) {
 			return p.Name
 		}
+	}
+	if strings.HasPrefix(codename, "COS_P_") || strings.HasPrefix(codename, "COS_F_") || strings.HasPrefix(codename, "COS_PET2_") {
+		return "Wolf"
 	}
 	return ""
 }
@@ -251,10 +280,8 @@ Skill
 ================
 */
 func Skill(id uint8) (SkillDef, bool) {
-	for _, s := range D.Skills {
-		if s.ID == id {
-			return s, true
-		}
+	if s := legacySkillByID[id]; s != nil {
+		return *s, true
 	}
 	return SkillDef{}, false
 }
@@ -277,11 +304,26 @@ func PetSkills(pet string) []SkillDef {
 	return petSkillsByKind[pet]
 }
 
-// The workbook's two skill tables, indexed by pet kind once.
-var (
-	petSkillsByKind  = skillsByKind(D.Skills)
-	treeSkillsByKind = skillsByKind(D.TreeSkills)
-)
+// One slot per possible skill byte, including absent IDs.
+type skillIndex [math.MaxUint8 + 1]*SkillDef
+
+/*
+================
+skillsByID
+
+Keep the first matching row just as a scan in workbook order would.
+================
+*/
+func skillsByID(rows []SkillDef) skillIndex {
+	var byID skillIndex
+	for i := range rows {
+		id := rows[i].ID
+		if byID[id] == nil {
+			byID[id] = &rows[i]
+		}
+	}
+	return byID
+}
 
 /*
 ================
@@ -315,7 +357,16 @@ func (s SkillDef) ValueAt(level uint8) float64 {
 	}
 	value := s.Value + s.ValuePerLevel*float64(level-1)
 	if s.Family == "Hunting Howl" {
-		return min(500, value) // +skills equipment must respect the howl's ceiling too.
+		return min(D.Rules.HowlAttackCap, value) // +skills equipment must respect the howl's ceiling too.
+	}
+	if s.Family == "Arcane Resonance" {
+		return min(D.Rules.ResonanceCap/5, math.Round(value*10)/10)
+	}
+	switch s.EffectName() {
+	case "Execute":
+		return min(ExecuteMaxPercent, math.Round(value*10)/10)
+	case "Savage Rend", "Rending Bite", "Pounce", "Ice Lance", "Blizzard", "Frost Nova", "Ice Slide":
+		return math.Round(value * D.Rules.ActiveDamagePercent / 100)
 	}
 	if s.Family == "Rejuvenating Plume" || s.Family == "Mana Spring" {
 		return min(30, value)
@@ -432,10 +483,8 @@ AffixByCode
 ================
 */
 func AffixByCode(code uint16) (AffixDef, bool) {
-	for _, a := range D.Affixes {
-		if a.Code == code {
-			return a, true
-		}
+	if a := D.affixByCode[code]; a != nil {
+		return *a, true
 	}
 	return AffixDef{}, false
 }

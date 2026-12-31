@@ -26,7 +26,9 @@ resumes in; only an exhausted grace rejects the entry.
 
 ===========================================================================
 */
+import { reportProof } from "../report-proof";
 import { encodePresence, PRESENCE_CONTROL, type PresenceReport } from "@/engine/foundation/gameplay/presence";
+import type { CastMotionReport } from "@/engine/foundation/gameplay/cast-motion-end";
 import { createNetwork, outOfMemoryFailure } from "@/engine/runtime/simulation/worker/network/network";
 import { createWorldCore } from "./core";
 import { createDeparture } from "./departure";
@@ -231,6 +233,7 @@ export function createWorldSession(
 		cancel();
 		state.boundThisTransport = false;
 		state.resumedTransport = false;
+		state.welcomedTransport = false;
 		state.failure = null;
 		state.failureDefinitive = false;
 		state.disconnectMessage = "";
@@ -396,6 +399,7 @@ export function createWorldSession(
 			hasWorld: state.hasWorld,
 			resumable: state.resume !== undefined,
 			entryAttempt: state.entryAttempt,
+			welcomed: state.welcomedTransport,
 			attempt: state.attempt,
 			now: state.now,
 			reconnectSince: state.reconnectSince
@@ -423,7 +427,13 @@ export function createWorldSession(
 		transition( state, "reconnecting" );
 	}
 
+	let reportSequence = 0;
 	return {
+		reportProof( token: string ) {
+			const session = network.transportSessionId();
+			if ( !state.hasWorld || !state.resume || !session ) return undefined;
+			return reportProof( state.resume, session, ++reportSequence, token ).catch( () => undefined );
+		},
 		/*
 		================
 		enter
@@ -522,7 +532,7 @@ export function createWorldSession(
 			if ( state.ready ) return;
 			network.send( { opcode: GAME_READY_OPCODE, payload: new Uint8Array() } );
 			state.ready = true;
-			core.travelReady();
+			core.travelReady( state.now );
 		},
 		/*
 		================
@@ -642,6 +652,18 @@ export function createWorldSession(
 		presence( report: PresenceReport ) {
 			if ( state.phase !== "world" || !state.ready ) return;
 			network.send( { opcode: PRESENCE_CONTROL, payload: encodePresence( report ) } );
+		},
+		/*
+		================
+		motion
+
+		The presentation's clip facts about server casts (cast-motion-end.ts);
+		one before or between worlds is dropped.
+		================
+		*/
+		motion( reports: readonly CastMotionReport[] ) {
+			if ( state.phase !== "world" || !state.ready ) return;
+			core.command( { kind: "cast-motion", reports }, state.now );
 		},
 		takeReplay: () => replay.take(),
 		/*

@@ -44,6 +44,8 @@ export interface QuestRewardChoice {
 	readonly count: number;
 	readonly name: string;
 	readonly icon?: string;
+	// The one country that may pick it (0 Chinese, 1 European); absent for all.
+	readonly country?: number;
 }
 
 // A quest's reward block (buildQuestDataAsset VERSION 6): the values the
@@ -106,6 +108,22 @@ export function rewardNeedsPick( reward: QuestReward ): boolean {
 	return reward.selectionCount > 0;
 }
 
+/*
+================
+offeredReward
+
+The block with the choices a character of this country may pick, the server's
+own rule (quest/rewardchoice.go rewardChoiceOffered).
+================
+*/
+export function offeredReward( reward: QuestReward | undefined, country: number | undefined ): QuestReward | undefined {
+	if ( !reward || country === undefined ) return reward;
+	return {
+		...reward,
+		choices: reward.choices.filter( choice => choice.country === undefined || choice.country === country )
+	};
+}
+
 // CQuestData projection consumed by 5C3F90 and 5C1FA0. The quest text
 // manager owns these symbols; textdataname is a different catalog.
 // notify/condition/country are the projection the level-up QuestInfo
@@ -117,6 +135,8 @@ export interface QuestPresentation {
 			number,
 			{
 				readonly level: number;
+				// The title's text key, which an NPC's quest row carries.
+				readonly titleKey: string;
 				readonly title: string;
 				readonly rewardTitle: string;
 				readonly rewardBody: string;
@@ -134,6 +154,22 @@ export interface QuestPresentation {
 	>;
 	readonly text: Readonly<Record<string, string>>;
 }
+
+/*
+================
+titledQuest
+
+The held quest whose title has this text key.
+================
+*/
+export function titledQuest(
+	quests: readonly QuestRecord[] | undefined,
+	presentation: QuestPresentation | null | undefined,
+	titleKey: string
+): number | undefined {
+	return quests?.find( quest => presentation?.records[quest.refId]?.titleKey === titleKey )?.refId;
+}
+
 export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 	const v = value as {
 		version: number;
@@ -184,6 +220,7 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 		const reward = rewardById[String( id )], hunt = huntsById[String( id )];
 		records[id] = {
 			level,
+			titleKey: c[2]!.trim(),
 			title: v.textEntries[c[2]!.trim()] ?? "",
 			rewardTitle: v.textEntries[c[3]!.trim()] ?? "",
 			rewardBody: v.textEntries[c[4]!.trim()] ?? "",
@@ -224,6 +261,7 @@ function validQuestReward( value: unknown ): boolean {
 	return r.choices.every( choice =>
 		typeof choice?.item === "string" && choice.item !== "" && whole( choice.refId ) && choice.refId > 0 &&
 		Number.isSafeInteger( choice.count ) && choice.count > 0 && typeof choice.name === "string" &&
-		choice.name !== "" && (choice.icon === undefined || typeof choice.icon === "string")
+		choice.name !== "" && (choice.icon === undefined || typeof choice.icon === "string") &&
+		(choice.country === undefined || choice.country === 0 || choice.country === 1)
 	);
 }

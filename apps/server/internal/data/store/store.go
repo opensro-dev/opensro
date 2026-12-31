@@ -173,6 +173,16 @@ type changeSet struct {
 	sookArenaAccounts bool
 	// winterMissions is the winter Server Missions' plane.
 	winterMissions bool
+	// serverMissions is the Server Mission Engine's plane.
+	serverMissions bool
+	// templeReputation is the Egypt temple area-point plane (#5994).
+	templeReputation bool
+	// itemRecords is the persistent item identity counter (itemrecords.go).
+	itemRecords bool
+	// durable asks the commit to be on disk before the door answers, even
+	// under SRO_STORE_ASYNC_COMMIT (durable_commit.go). Only the Server
+	// Mission planes set it; it is not a change of its own.
+	durable bool
 }
 
 func newChangeSet() changeSet {
@@ -204,7 +214,10 @@ func (changes changeSet) empty() bool {
 		!changes.jobRankings &&
 		!changes.halloweenBoxes &&
 		!changes.sookArenaAccounts &&
-		!changes.winterMissions
+		!changes.winterMissions &&
+		!changes.serverMissions &&
+		!changes.templeReputation &&
+		!changes.itemRecords
 }
 
 // groundState owns the boundary between the live gameplay registry and its
@@ -252,12 +265,23 @@ type Store struct {
 	// unlock (durableTicket).
 	queuedSeq uint64
 	// asyncCommit is Options.AsyncCommit: whether adoptDB starts writer.
+	// applyNow makes the commit in progress apply on the caller, past an
+	// empty writer queue (durable_commit.go); false outside such a commit.
+	applyNow    bool
 	asyncCommit bool
 	// encodeScratch is the commit path's reusable JSON encode buffer
 	// (db_write.go). Every encode through it runs under mu, which is
 	// the scratch's ownership domain; its records are consumed by the
 	// statement that follows each encode.
 	encodeScratch jsonscratch.Scratch
+	// bags is each online character's bag as the last commit encoded it
+	// (character_bag.go), under mu like the scratch.
+	bags bagTexts
+	// commitStatements is what the commits under mu run (commit_batch.go).
+	commitStatements commitStatements
+	// marketOwed is MarketOwedCharacters' answer until a market
+	// transaction drops it (market_proceeds.go); nil means unread.
+	marketOwed atomic.Pointer[map[int64]bool]
 	// beforeSQLiteCommit, nil in production, runs inside a commit's sqlite
 	// phase: tests make a commit slow to watch what waits on it.
 	beforeSQLiteCommit func()
@@ -420,6 +444,9 @@ type Store struct {
 	// characterEventSink is the installed lifecycle observer
 	// (SetCharacterEventSink); nil records nothing.
 	characterEventSink func(CharacterEvent)
+	// creationGift is the port-only gift a new character starts with
+	// (SetCreationGift); nil gives nothing.
+	creationGift func(*domain.Character)
 	// goldChangeSink is the installed committed-gold observer
 	// (SetGoldChangeSink, gold_sink.go); nil records nothing.
 	goldChangeSink func([]GoldChange)
@@ -814,6 +841,7 @@ func (s *Store) adoptDB(db *sql.DB, loaded *loadedDB) {
 	s.charDivision = map[*domain.Character]string{}
 	s.committedDigests = map[committedCharacterKey][32]byte{}
 	s.committedRows = map[committedCharacterKey]*domain.Character{}
+	s.bags = bagTexts{}
 	s.committedMetaDigests = map[string][32]byte{}
 	for divisionID, records := range s.characters {
 		for _, c := range records {

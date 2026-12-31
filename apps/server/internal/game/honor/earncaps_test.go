@@ -16,6 +16,8 @@ package honor
 import (
 	"testing"
 	"time"
+
+	"opensro.online/server/internal/domain"
 )
 
 // The test's numbers: the spec's proposed styria and total caps.
@@ -23,6 +25,8 @@ const (
 	capTestStyria = 18
 	capTestTotal  = 40
 	capTestChar   = 7
+	// What a status line shows (wire.StatusNotificationFrame).
+	capTestLineMax = 100
 )
 
 // capDayLate is 03:59 UTC on Thursday: still Wednesday's honor day, which
@@ -113,6 +117,105 @@ func TestTotalCapSpansSourcesButNotAchievementsOrStaff(t *testing.T) {
 
 /*
 ================
+TestReachedCapTellsThePlayer
+
+The line names the limit that cut the award: the activity's own, or the
+overall one when nothing else pays either. An award that fits says how far
+the day is, unless it does not count toward the day.
+================
+*/
+func TestReachedCapTellsThePlayer(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{SourceSurvivalArena: 20, CapTotal: capTestTotal}))
+	h.character(capTestChar, "acct")
+	steps := []struct {
+		source, ref string
+		points      int64
+		want        string
+	}{
+		{SourceSurvivalArena, "run-1", 20, "You earned 20 Activity Honor Points. This week: 20, balance: 20. Today: 20 of 40."},
+		{SourceSurvivalArena, "run-2", 20, "No Activity Honor: this activity's daily limit of 20 is reached. It resets at 04:00 UTC."},
+		{SourceNasrunUnique, "kill-1", 13, "You earned 13 Activity Honor Points. This week: 20, balance: 33. Today: 33 of 40."},
+		{SourceNasrunUnique, "kill-2", 10, "You earned 7 Activity Honor Points. This week: 20, balance: 40. Daily limit reached."},
+		{SourceSurvivalArena, "run-3", 20, "No Activity Honor: today's limit of 40 is reached. It resets at 04:00 UTC."},
+		{SourceGM, "gift", 5, "You earned 5 Activity Honor Points. This week: 25, balance: 45."},
+	}
+	for i, step := range steps {
+		h.earn(step.source, step.ref, step.points)
+		if len(h.notes) != i+1 || h.notes[i] != step.want {
+			t.Fatalf("%s: lines = %q, want one more: %q", step.ref, h.notes, step.want)
+		}
+	}
+	for _, note := range h.notes {
+		if len(note) > capTestLineMax {
+			t.Fatalf("%q is cut on screen after %d characters", note, capTestLineMax)
+		}
+	}
+	// The same reward again is no news.
+	h.earn(SourceSurvivalArena, "run-1", 20)
+	if len(h.notes) != len(steps) {
+		t.Fatalf("a repeated award told the player again: %q", h.notes)
+	}
+}
+
+/*
+================
+TestWideAwardLineLeavesTodayOut
+
+Numbers too wide for one status line cost the line its day, never its end.
+================
+*/
+func TestWideAwardLineLeavesTodayOut(t *testing.T) {
+	const million10 = 10_000_000
+	h := newHarness(t, wednesday, capConfig(map[string]int64{CapTotal: million10}))
+	h.character(capTestChar, "acct")
+	h.earn(SourceStyria, "m1", million10)
+	want := "You earned 10000000 Activity Honor Points. This week: 10000000, balance: 10000000."
+	if len(h.notes) != 1 || h.notes[0] != want {
+		t.Fatalf("lines = %q, want %q", h.notes, want)
+	}
+}
+
+/*
+================
+TestTodayCountsWhatTheLimitCounts
+
+The day a player reads is the one the limit cuts by: without achievements
+and staff gifts, with the time to the next 04:00 UTC, and empty again after
+it.
+================
+*/
+func TestTodayCountsWhatTheLimitCounts(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{CapTotal: capTestTotal}))
+	c := h.character(capTestChar, "acct")
+	h.earn(SourceStyria, "m1", 30)
+	h.earn(SourceAchievementPrefix+"4", "ach", 25)
+	h.earn(SourceGM, "staff", 50)
+	_, next := EarnDayWindow(wednesday.UnixMilli())
+	resetIn := time.UnixMilli(next).Sub(wednesday)
+	if got, ok := h.engine.Today(c); !ok || got != (Today{Earned: 30, Limit: capTestTotal, Limited: true, ResetIn: resetIn}) {
+		t.Fatalf("today = %+v (%v)", got, ok)
+	}
+	h.now = time.UnixMilli(next)
+	if got, _ := h.engine.Today(c); got.Earned != 0 || got.ResetIn != 24*time.Hour {
+		t.Fatalf("the next day starts at %+v", got)
+	}
+	for _, limited := range []bool{true, false} {
+		caps := map[string]int64{}
+		if limited {
+			caps[CapTotal] = 0
+		}
+		other := newHarness(t, wednesday, capConfig(caps))
+		if got, ok := other.engine.Today(other.character(capTestChar, "acct")); !ok || got.Limited != limited || got.Limit != 0 {
+			t.Fatalf("limited %v reads %+v (%v)", limited, got, ok)
+		}
+	}
+	if _, ok := h.engine.Today(nil); ok {
+		t.Fatal("nobody has an honor day")
+	}
+}
+
+/*
+================
 TestEmptyCapsChangeNothing
 ================
 */
@@ -137,14 +240,19 @@ score, even when its caller forgot the flag; a ranked source does.
 func TestFixedUnrankedSourcesSkipTheWeeklyScore(t *testing.T) {
 	h := newHarness(t, wednesday, defaultConfig())
 	h.character(capTestChar, "acct")
-	for _, source := range []string{SourceNasrunUnique, SourceFortressHolder, SourceAchievementPrefix + "1"} {
+	for _, source := range []string{SourceNasrunUnique, SourceFortressHolder, SourceAchievementPrefix + "1", SourceServerMission} {
 		r := h.earn(source, "x", 5)
 		if r.Granted != 5 || r.Weekly != 0 {
 			t.Fatalf("%s = %+v, want balance only", source, r)
 		}
 	}
-	if r := h.earn(SourceFortressParticipant, "x", 8); r.Weekly != 8 || r.Balance != 23 {
+	if r := h.earn(SourceFortressParticipant, "x", 8); r.Weekly != 8 || r.Balance != 28 {
 		t.Fatalf("fortress participant = %+v, want ranked", r)
+	}
+	// An Enraged unique's ranks compete for their honor (owner,
+	// 2026-12-22): it reaches the weekly ranking.
+	if r := h.earn(SourceEnragedUnique, "y", 4); r.Weekly != 12 || r.Balance != 32 {
+		t.Fatalf("enraged unique = %+v, want ranked", r)
 	}
 }
 
@@ -227,4 +335,29 @@ func TestUncappedAwardLeavesTotalRoom(t *testing.T) {
 	if r := h.earn(SourceAttendance, "d1", capTestTotal); r.Granted != capTestTotal || r.Capped {
 		t.Fatalf("attendance after an uncapped daily = %+v, want the whole %d", r, capTestTotal)
 	}
+}
+
+/*
+================
+TestDeliveryRoomFollowsTheCaps
+================
+*/
+func TestDeliveryRoomFollowsTheCaps(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{SourceDelivery: 10, CapTotal: 25}))
+	trader := h.character(capTestChar, "acct")
+	room := func(want uint64) {
+		t.Helper()
+		if got, err := h.engine.DeliveryRoom(trader); err != nil || got != want {
+			t.Fatalf("room = %d, %v, want %d", got, err, want)
+		}
+	}
+	room(10)
+	if !h.engine.CreditDeliveryInDoor(trader, domain.DeliveryResult{Honor: 7, Serial: 7}) {
+		t.Fatal("delivery refused")
+	}
+	room(3)
+	h.earn(SourceStyria, "m1", 17)
+	room(1)
+	h.now = h.now.Add(24 * time.Hour)
+	room(10)
 }

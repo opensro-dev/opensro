@@ -3,7 +3,7 @@
 
 summonflower_program_test.go - the Magic POP summon flowers' programs
 
-The four served flowers author a field (efr kind 3) whose selection is the
+The five flowers author a field (efr kind 3) whose selection is the
 later client's monster bit or the owner's party, and two tags (mc, tmc) the
 v1.150 table has no row for. Every one must compile into exactly the effect
 it names, and no other row may gain the field lanes by carrying tmc.
@@ -75,9 +75,9 @@ func flowerRow(t *testing.T, tail []uint32, duration uint32) SkillRow {
 ================
 TestSummonFlowerPrograms
 
-The four served flowers (02 slow, 03 heal, 04 damage rate, 05 incoming
-reduction) and flower 01, whose taunt is PR B and which therefore stays
-unadmitted.
+All five flowers: 01 taunt (summonflowertaunt.go), 02 slow, 03 heal,
+04 damage rate and 05 incoming reduction, and the near-miss taunt rows
+that must stay refused.
 ================
 */
 func TestSummonFlowerPrograms(t *testing.T) {
@@ -150,8 +150,35 @@ func TestSummonFlowerPrograms(t *testing.T) {
 			},
 		},
 		{
-			name: "01 taunt stays unadmitted",
+			// The shipped row's words (SKILL_SUMMON_FLOWER_01, id 33554).
+			name: "01 taunt",
 			tail: []uint32{tagDura, duration, tagTimedPulse, 2000, tagEfr, 3, 1, 200, 8, 0, mobField,
+				uint32(tagStatusThreat), 1000, 0, tagProgramIgnoredOneWord, 1},
+			valid: true,
+			check: func(t *testing.T, row SkillRow) {
+				t.Helper()
+				field := row.TimedEffect.Field
+				if row.TimedEffect.FieldTaunt != 1000 || field.Select != mobField || field.Radius != 200 ||
+					field.MaxTargets != 8 || field.PulseMs != 2000 {
+					t.Fatalf("taunt flower %+v", row.TimedEffect)
+				}
+			},
+		},
+		{
+			name: "a taunt field with a percent word",
+			tail: []uint32{tagDura, duration, tagTimedPulse, 2000, tagEfr, 3, 1, 200, 8, 0, mobField,
+				uint32(tagStatusThreat), 1000, 5, tagProgramIgnoredOneWord, 1},
+			valid: false,
+		},
+		{
+			name: "a taunt field with no puls",
+			tail: []uint32{tagDura, duration, tagEfr, 3, 1, 200, 8, 0, mobField,
+				uint32(tagStatusThreat), 1000, 0, tagProgramIgnoredOneWord, 1},
+			valid: false,
+		},
+		{
+			name: "a taunt on a party field",
+			tail: []uint32{tagDura, duration, tagTimedPulse, 2000, tagEfr, 3, 1, 200, 8, 0, partyField,
 				uint32(tagStatusThreat), 1000, 0, tagProgramIgnoredOneWord, 1},
 			valid: false,
 		},

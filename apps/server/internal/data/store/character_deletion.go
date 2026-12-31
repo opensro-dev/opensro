@@ -93,6 +93,10 @@ func (s *Store) ReapMaturedDeletions() []string {
 			if reservedAt.After(cutoff) {
 				continue
 			}
+			if s.hasStoredBelongingsLocked(c) {
+				log.Warnf("store: matured deletion deferred for character %d pending personal storage clearance", c.ID)
+				continue
+			}
 			if s.characterHasGroupMembershipLocked(divisionID, c.ID) {
 				log.Errorf("store: character %s/%s has a matured deletion reservation but still belongs to a guild or training camp; NOT reaping it", divisionID, c.Name)
 				continue

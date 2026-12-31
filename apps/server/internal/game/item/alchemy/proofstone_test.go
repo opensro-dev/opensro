@@ -80,7 +80,7 @@ TestProofStoneSavesADestructionOutcome
 func TestProofStoneSavesADestructionOutcome(t *testing.T) {
 	c, items := proofFixture(proofClass, 2, 20)
 	items[0].Plus = 5
-	r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 49))
+	r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 49))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestProofStoneYieldsToImmortal(t *testing.T) {
 	c, items := proofFixture(proofClass, 2, 20)
 	items[0].Plus = 5
 	items[0].MagicOptions = []uint64{1<<32 | 2}
-	r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 49))
+	r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 49))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ TestProofStoneOfAnotherClassDoesNotSave
 func TestProofStoneOfAnotherClassDoesNotSave(t *testing.T) {
 	c, items := proofFixture(proofClass+1, 2, 20)
 	items[0].Plus = 5
-	r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 49))
+	r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 49))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ TestProofStoneIsSpentWhole
 func TestProofStoneIsSpentWhole(t *testing.T) {
 	c, items := proofFixture(proofClass, 1, 20)
 	items[0].Plus = 5
-	r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 49))
+	r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 49))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ the stone.
 func TestProofStoneWaitsForDestruction(t *testing.T) {
 	c, items := proofFixture(proofClass, 2, 20)
 	items[0].Plus = 5
-	r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 50, 0))
+	r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 50, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestProofStoneComesFromTheLowestSlot(t *testing.T) {
 	stone := c.Items["proof"]
 	items = append(items, inventory.Item{Slot: 20, RefObjID: stone.ID, Codename: "proof", TypeFlags: wire.PackTypeFlags(3, 3, 10, 8), Quantity: 1})
 	items[0].Plus = 5
-	r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 49))
+	r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 49))
 	if err != nil {
 		t.Fatal(err)
 	}

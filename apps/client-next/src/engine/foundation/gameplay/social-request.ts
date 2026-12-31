@@ -8,9 +8,11 @@ rosters, invitations and guild updates remain owned by social.ts.
 
 ===========================================================================
 */
+import { PARTY_APPOINT_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "./guild-introduce";
 import { guildWarRequest, type GuildWarCommand } from "./guild-war";
 import type { WireFrame } from "@/engine/contracts/network";
+import { partyInviteAllowed } from "../ui/party-options";
 import { UNION_PROPOSAL, type SocialState } from "./social";
 import { unionRequest, type UnionCommand } from "./guild-union";
 
@@ -27,6 +29,11 @@ export type SocialCommand =
 	}
 	| {
 		kind: "party-kick";
+		id: number;
+	}
+	| {
+		// Port-only, later-native (v1.696): 0x706E appoint master.
+		kind: "party-appoint";
 		id: number;
 	}
 	| {
@@ -173,7 +180,7 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			if ( c.options & ~7 ) {
 				throw Error( "Invalid party options" );
 			}
-			if ( state.leader && state.self !== state.leader && !(state.options & 4) ) {
+			if ( !partyInviteAllowed( state ) ) {
 				throw Error( "Only the party leader may invite" );
 			}
 			u32( c.gid );
@@ -191,6 +198,18 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			}
 			u32( c.id );
 			opcode = 0x7664;
+			break;
+		case "party-appoint":
+			// Port-only, later-native (v1.696): CNIFPartyMainWnd appoint
+			// sends 0x706E {u32 memberId} for the selected roster id.
+			if (
+				!state.self || state.self !== state.leader || c.id === state.self ||
+				!state.members.some( m => m.id === c.id )
+			) {
+				throw Error( "Invalid party appoint" );
+			}
+			u32( c.id );
+			opcode = PARTY_APPOINT_REQUEST_OPCODE;
 			break;
 		case "party-leave":
 			if ( !state.leader ) {

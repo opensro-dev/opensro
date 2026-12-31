@@ -12,23 +12,32 @@ appends the seal after the requirement rows; the under-heading place
 import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
 import { spiritGaugePercent } from "@/engine/foundation/gameplay/spirit-skills";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
-import { ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
+import { BLUE_BERSERK_REQUIREMENT, ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
+import { jobGearAllowed, jobGearLevel, jobGearLevelText, jobGearPiece, standInType } from "../gameplay/job-gear";
 import type { Progression } from "../gameplay/progression";
 import { itemRarityIsSealed, sealTextSymbol } from "../gameplay/item-seal";
 
 // The seal line of a sealed item without a class (port-only, below).
 const SEALED_WITHOUT_TIER = "Sealed";
+// The requirement line of an Energy of Life scroll (port-only): the shipped
+// texts name no such row, and without it the scroll looks usable.
+const BLUE_BERSERK_LEVEL = "Blue Berserk Level";
 import { isPetGearRef } from "../gameplay/inventory-item";
 import { petGear as petGearDefinition } from "./pet-gear";
 import { itemTooltipMagic } from "./item-tooltip-magic";
 import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
+import { itemTooltipPet } from "./item-tooltip-pet";
 import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
 import { itemTooltipFortress, type FortressItemViewer } from "./item-tooltip-fortress";
+import { itemTooltipSockets } from "./item-tooltip-sockets";
+import { itemTooltipEffect } from "./item-tooltip-effect";
+import { itemTooltipSpirit } from "./item-tooltip-spirit";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
+import type { TooltipSkillCatalog } from "./skill-tooltip-data";
 import { tooltipFormat, type TooltipRow } from "./tooltip-rows";
 /*
 ================
@@ -84,14 +93,26 @@ export function itemTooltip(
 		// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level 90 to
 		// the 91-100 Shipwreck Holes, whose band prints from 90.
 		readonly shipwreckFrom90?: boolean;
+		// Port-only SRO_ATTACK_PET_EXPANSION: a summon scroll names its pet's skills.
+		readonly attackPets?: boolean;
+		// The hovered item is in the viewer's own equipment.
+		readonly worn?: boolean;
+		// The character's Blue Berserk level (hwan-level.ts); absent at 0.
+		readonly hwanLevel?: number;
+		// The character's job, for the job gear's requirement row.
+		readonly job?: { readonly type: number; readonly grade: number; };
 		// What the fortress items' use restriction rows are coloured against.
 		readonly fortress?: FortressItemViewer;
+		// The skill catalogue, for an item whose description leaves its effect's numbers out.
+		readonly skills?: TooltipSkillCatalog;
 	}
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
 	const f = item.tooltip?.fields,
-		t = (item.typeFlags >>> 7) & 15,
-		k = (item.typeFlags >>> 11) & 31,
+		jobGear = jobGearPiece( item.typeFlags ),
+		type = standInType( item.typeFlags ),
+		t = (type >>> 7) & 15,
+		k = (type >>> 11) & 31,
 		equipment = (item.typeFlags & 0x7e) === 0x2c;
 	const repaired = item.magicReferences?.some( r => r.optionName === "MATTR_REPAIR" ),
 		rare = itemRarityIsSealed( f?.rarity, viewer?.expansion );
@@ -126,6 +147,33 @@ export function itemTooltip(
 	================
 	*/
 	const space = () => rows.push( { value: " ", color: 0 } );
+	if ( item.prizeClaim ) {
+		add( "Magic POP · Private transfer", 0xff89e4cb );
+		add( "Withdraw to claim on this character.", 0xffffcf73 );
+		add( "Claiming uses its only market sale.", 0xffffaa77 );
+	} else if ( item.binding ) {
+		const owner = item.binding === "resale" ? "One transfer remaining" : item.binding === "account" ?
+			"Account-bound" :
+			item.binding === "foreign" ?
+			"Locked to another character" :
+			"Character-bound";
+		rows.push( { value: owner, color: item.binding === "foreign" ? 0xffff8888 : 0xffffcf73 } );
+		rows.push( {
+			value: item.binding === "resale" ?
+				"Market sale or eligible seal transfer." :
+				item.binding === "foreign" ?
+				"Only its owner can move this item." :
+				"No trading, dropping or sale for gold.",
+			color: 0xffe6e1d5
+		} );
+		if ( item.binding === "resale" ) {
+			add( "The recipient cannot resell it.", 0xff89e4cb );
+		}
+		if ( item.binding === "account" ) rows.push( { value: "Share through personal storage.", color: 0xff89e4cb } );
+		if ( item.summon && item.binding === "character" ) {
+			rows.push( { value: "Store when dismissed. Only you can withdraw.", color: 0xff89e4cb } );
+		}
+	}
 	if ( !f ) return rows;
 	space();
 	// 558FF0 picks the seal text by (class - 1) % 3 (789350) and colours it
@@ -174,6 +222,22 @@ export function itemTooltip(
 		rows.push( ...description );
 		space();
 	}
+	// Port-only, not native: where a Spirit's stone and jewel are used.
+	const spirit = itemTooltipSpirit( item );
+	if ( spirit.length ) {
+		for ( const key of spirit ) rows.push( { value: text( key ), color: 0xffffffff } );
+		space();
+	}
+	const effect = itemTooltipEffect( item, viewer?.skills, text );
+	if ( effect.length ) {
+		for ( const value of effect ) rows.push( { value, color: 0xffffffff } );
+		space();
+	}
+	const pet = viewer?.attackPets ? itemTooltipPet( item ) : [];
+	if ( pet.length ) {
+		rows.push( ...pet );
+		space();
+	}
 	// 56B2E0 runs the stone block after the description and closes it with a blank line.
 	const stone = itemTooltipStone( item, text );
 	if ( stone.length ) {
@@ -190,7 +254,7 @@ export function itemTooltip(
 			11: "EU_HEAVY_ARMOR"
 		};
 		if ( armor[t] ) {
-			add( `${text( "UIIT_STT_ARMOR_TYPE" )}: ${text( "UIO_NEWCHAR_STT_" + armor[t] )}` );
+			if ( !jobGear ) add( `${text( "UIIT_STT_ARMOR_TYPE" )}: ${text( "UIO_NEWCHAR_STT_" + armor[t] )}` );
 			const position = [ "HEAD", "SHOULDER", "BREAST", "LEG", "HAND", "FOOT" ][k - 1];
 			if ( position ) {
 				add( `${text( "UIIT_STT_ARMOR_POSITION" )}: ${text( "UIIT_STT_ARMOR_POSITION_" + position )}` );
@@ -216,7 +280,7 @@ export function itemTooltip(
 					}`
 				);
 			}
-		} else if ( t !== 7 && f.itemClass ) {
+		} else if ( t !== 7 && f.itemClass && !jobGear ) {
 			add( tooltipFormat( text( "UIIT_TOOLTIP_EQUIPMENT_CLASS" ), Math.floor( (f.itemClass - 1) / 3 ) + 1 ) );
 		}
 		// 5570E0 is shared by all six native equipment formatters, not only avatars.
@@ -262,7 +326,9 @@ export function itemTooltip(
 	for ( const [typeKey, levelKey] of ITEM_REQUIREMENT_SLOTS ) {
 		const type = f[typeKey], level = f[levelKey] ?? 0;
 		if ( type === 1 ) requirement( `${text( "PARAM_REQ_LV" )} ${level}`, (progression.level ?? 0) >= level );
-		else if ( type && masterySymbols[type] ) {
+		else if ( type === BLUE_BERSERK_REQUIREMENT ) {
+			requirement( `${BLUE_BERSERK_LEVEL} ${level}`, (viewer?.hwanLevel ?? 0) >= level );
+		} else if ( type && masterySymbols[type] ) {
 			requirement(
 				`${text( "PARAM_MASTERY" )}: ${text( masterySymbols[type]! )} ${
 					text( "PARAM_MASTERY_LEVEL" )
@@ -270,6 +336,12 @@ export function itemTooltip(
 				(progression.masteries.find( m => m.id === type )?.level ?? 0) >= level
 			);
 		}
+	}
+	if ( jobGear ) {
+		requirement(
+			`${text( jobGearLevelText( jobGear ) )} ${jobGearLevel( item )}`,
+			jobGearAllowed( item, viewer?.job )
+		);
 	}
 	if ( f.reqStr ) requirement( `${text( "PARAM_STR" )} ${f.reqStr}`, (progression.stats?.strength ?? 0) >= f.reqStr );
 	// 569791 reads the STR field for the INT row's printed value.
@@ -304,6 +376,11 @@ export function itemTooltip(
 	if ( magic.length ) {
 		space();
 		rows.push( ...magic );
+	}
+	const sockets = itemTooltipSockets( item, text, viewer?.worn );
+	if ( sockets.length ) {
+		space();
+		rows.push( ...sockets );
 	}
 	// 55A7B0: the published inventory/shop/COS item slots show stack capacity
 	// and the actual instance quantity. Timed COS extension uses quantity as

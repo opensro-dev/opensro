@@ -159,8 +159,9 @@ func TestParseConfigDailyRunCap(t *testing.T) {
 TestShippedConfigIsTheOwners
 
 The shipped data file (config/jobwar/jobwar.json, the one SRO_JOB_WAR
-on loads with no SRO_JOB_WAR_FILE) has no schedule - v1 runs start
-only from /jobwar (owner, 2026-11-30) - and carries the owner's
+on loads with no SRO_JOB_WAR_FILE) runs Donwhang to Hotan every day at
+14:00 and 20:00 (owner, 2026-12-10; v1 shipped none, 2026-11-30) and
+carries the owner's
 rewards and caps (job EXP doubled and a 30 s arrival, owner
 2026-11-30) and its loads.
 ================
@@ -174,26 +175,32 @@ func TestShippedConfigIsTheOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Schedule) != 0 {
-		t.Fatalf("schedule = %+v, want none in v1", cfg.Schedule)
+	wantAt := []time.Duration{14 * time.Hour, 20 * time.Hour}
+	if len(cfg.Schedule) != len(wantAt) {
+		t.Fatalf("schedule = %+v, want daily runs at 14:00 and 20:00", cfg.Schedule)
+	}
+	for i, slot := range cfg.Schedule {
+		if slot.At != wantAt[i] || len(slot.Days) != 0 || slot.Route != "donwhang-hotan" {
+			t.Fatalf("slot %d = %+v, want daily donwhang-hotan at %v", i, slot, wantAt[i])
+		}
 	}
 	// A load is two full transports (owner, 2026-12-01): 234 heaps of 40,
-	// 9,360 goods, at most 15 a run, 90 s immune after each, its goods
+	// 9,360 goods, at most 3 loads a run, 90 s immune after each, its goods
 	// on the ground 5 minutes.
 	l := cfg.Load
 	if l.Heaps != 234 || l.HeapsMax != 234 || l.GoodsQty != 40 || l.Heaps*l.GoodsQty != 9360 ||
-		l.MaxLoadsPerRun != 15 || l.CooldownS != 90 || l.GoodsLifetimeS != 300 {
+		l.MaxLoadsPerRun != 3 || l.CooldownS != 90 || l.GoodsLifetimeS != 300 {
 		t.Fatalf("load = %+v", l)
 	}
 	if cfg.KillCap != 10 || cfg.DailyRunCap != 3 {
 		t.Fatalf("kill cap %d, daily run cap %d; want 10 and 3", cfg.KillCap, cfg.DailyRunCap)
 	}
 	want := Rewards{
-		HunterBase:  Reward{Gold: 100_000_000, JobExp: 4000, Honor: 20},
+		HunterBase:  Reward{Gold: 100_000_000, JobExp: 4000, Honor: 10},
 		HunterBonus: Reward{JobExp: 2000},
 		HunterKill:  Reward{Gold: 10_000_000},
 		ThiefKill:   Reward{Gold: 10_000_000},
-		ThiefSale:   ThiefSaleReward{GoldPerStar: 12_000_000, HonorPerStar: 2, GoldCap: 160_000_000, HonorCap: 20},
+		ThiefSale:   ThiefSaleReward{GoldPerStar: 12_000_000, HonorPerStar: 1, GoldCap: 160_000_000, HonorCap: 10},
 	}
 	if cfg.Rewards != want {
 		t.Fatalf("rewards = %+v, want %+v", cfg.Rewards, want)

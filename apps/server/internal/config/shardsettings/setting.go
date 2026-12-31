@@ -82,4 +82,8 @@ type Setting struct {
 	Source     Source
 	Validation ValueValidation
 	Origin     Origin
+	// Requires names the other switch an enabled content loader needs.
+	// MinLevel is advisory. Imported content above the cap stays loaded.
+	Requires string
+	MinLevel int64
 }

@@ -22,6 +22,13 @@ minute byte; 0x0C14's 0 shows _START and 0xFF _AGAIN.
 import { constantNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import { EVENT_NOTICE_OPCODE } from "@/engine/contracts/opcodes";
+import {
+	TEMPLE_NOTICE_CLOSE,
+	TEMPLE_NOTICE_COUNTDOWN,
+	TEMPLE_NOTICE_UNION,
+	TEMPLE_PAIR_HAROERIS,
+	TEMPLE_PAIR_SELKIS
+} from "@/engine/contracts/temple-reputation";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 // 7508C0's kinds: the unique announcements, the badge event, and the
@@ -36,6 +43,13 @@ const EVENT_NOTICE_CATEGORY = 0x11;
 // byte's two lines without a count.
 const KIND_ROC_BERSERK = 0x14;
 const KIND_ROC_DEPARTURE = 0x15;
+// Port-only, custom (SRO_SERVER_MISSIONS, F37): an Enraged unique's kind-5
+// tail, [u8 build][u16 length][region name]; a native notice has none.
+const ENRAGED_TAIL_OFFSET = 5;
+const ENRAGED_ZONE_OFFSET = 8;
+const ENRAGED_BUILDS: Readonly<Record<number, string>> = { 1: "STR", 2: "INT" } as const;
+// ENRAGED_APPEAR_KEY names the Enraged appearance line (port-copy.ts).
+export const ENRAGED_APPEAR_KEY = "UIIT_PORT_ENRAGED_UNIQUE_APPEAR";
 const ROC_BERSERK_START = 0;
 const ROC_BERSERK_AGAIN = 0xff;
 // The Sarin gate's schedule edges (#4135): the later 0x0C10 and 0x0C11,
@@ -44,6 +58,24 @@ const TOMB_GATE_KEYS: Readonly<Record<number, string>> = {
 	0x10: "UIIT_TQ_F4_TELEPORT_OPEN",
 	0x11: "UIIT_TQ_F4_TELEPORT_CLOSE"
 } as const;
+// The temple shrine notices (#3787, #5994) on the 0x3058 event notice.
+// The port's countdown stays kind 0x18 with its schedule-order pair
+// byte (0 Selkis, 1 Anubis, 2 Haroeris) so a v1.150 tab keeps decoding
+// it; the native 0x300C 0x0C18 union state and 0x0C19 close use new
+// kinds 0x17 and 0x19, which v1.150 ignores silently. The union pair
+// byte is the native client's order: 0 Anubis & Isis, 1 Haroeris &
+// Seth, 2 Selkis & Neith; its payload is [pair][state] plus two
+// four-byte stamps for pairs 0 and 1. Close has no notice of its own.
+const TEMPLE_COUNTDOWN_KEY = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM";
+const TEMPLE_UNION_KEY_01 = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01";
+const TEMPLE_UNION_KEY_04 = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04";
+// Countdown pair names in the port's schedule order.
+const TEMPLE_COUNTDOWN_PAIRS = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ] as const;
+// Union pair names in the native client order (0 Anubis, 1 Haroeris, 2 Selkis).
+const TEMPLE_UNION_PAIRS = [ "Anubis & Isis", "Haroeris & Seth", "Selkis & Neith" ] as const;
+const TEMPLE_STATE_LABELS = [ "Not Possible", "Hunter Guild", "Thief Guild", "Show all" ] as const;
+const TEMPLE_UNION_SHORT_BYTES = 3;
+const TEMPLE_UNION_BYTES = 11;
 
 // The badge byte's key (750FF7/751018/75105B/7510A0 via the table at
 // 7511A4): the 2005-10-21 event lines. No live server sends kind 7;
@@ -111,6 +143,29 @@ export function uniqueReferences( value: unknown ): ReadonlyMap<number, UniqueRe
 		refs.set( row.refObjId, { symbol: row.nameStrId, name: row.name } );
 	}
 	return refs;
+}
+
+/*
+================
+enragedAppearance
+
+Port-only, custom (SRO_SERVER_MISSIONS, F37): the one appearance line of
+an Enraged unique, its name from the reference table as the native
+notice's (it carries the build: "[STR] Enraged Tiger Girl"), its
+region's native name from the tail the server adds (whose build byte is
+still checked), under its own port key (port-copy.ts) so the line is
+resolved like a textdata one. The same banner as the native line; no
+coordinate.
+================
+*/
+function enragedAppearance( p: Uint8Array, ref: UniqueReference | undefined ): SystemNotice | null {
+	if ( p.length < ENRAGED_ZONE_OFFSET ) throw Error( "Truncated Enraged appearance" );
+	const build = ENRAGED_BUILDS[p[ENRAGED_TAIL_OFFSET]!];
+	const length = viewOf( p ).getUint16( ENRAGED_TAIL_OFFSET + 1, true );
+	if ( !build || p.length !== ENRAGED_ZONE_OFFSET + length ) throw Error( "Invalid Enraged appearance" );
+	if ( !ref ) return null;
+	const zone = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( ENRAGED_ZONE_OFFSET ) );
+	return { key: ENRAGED_APPEAR_KEY, value: 0, nativeType: 0, arguments: [ ref.name, zone ], banner: true };
 }
 
 /*
@@ -194,6 +249,52 @@ function rocCountdownNotice( p: Uint8Array ): SystemNotice {
 
 /*
 ================
+templeCountdownNotice
+
+Kind 0x18: [pair][minutes]. The later client formats
+UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM's [%s] and %d with the pair and
+the minutes left before its gates open (#3787). A pair byte outside the
+three schedules presents nothing.
+================
+*/
+function templeCountdownNotice( p: Uint8Array ): SystemNotice | null {
+	if ( p.length !== TEMPLE_UNION_SHORT_BYTES ) throw Error( "Invalid temple countdown" );
+	const pair = TEMPLE_COUNTDOWN_PAIRS[p[1]!];
+	if ( !pair ) return null;
+	return { key: TEMPLE_COUNTDOWN_KEY, value: p[2]!, arguments: [ pair ], nativeType: 0, banner: true };
+}
+
+/*
+================
+templeUnionNotice
+
+Kind 0x17: [pair][state] plus two four-byte schedule stamps for pairs 0
+and 1, none for pair 2. The later client formats the state and pair into
+UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01. Pair 1 in state 0 is the
+tie, _ALARM_04: no one can enter, so the line names the pair alone (the
+later client also passes it the window's "Show all" as the side that
+can not enter).
+================
+*/
+function templeUnionNotice( p: Uint8Array ): SystemNotice | null {
+	if ( p.length < TEMPLE_UNION_SHORT_BYTES ) throw Error( "Invalid temple union notice" );
+	const pairIndex = p[1]!, stateByte = p[2]!;
+	if ( pairIndex > TEMPLE_PAIR_SELKIS || stateByte >= TEMPLE_STATE_LABELS.length ) return null;
+	const expected = pairIndex === TEMPLE_PAIR_SELKIS ? TEMPLE_UNION_SHORT_BYTES : TEMPLE_UNION_BYTES;
+	if ( p.length !== expected ) throw Error( "Invalid temple union notice" );
+	const pair = TEMPLE_UNION_PAIRS[pairIndex]!;
+	const tie = pairIndex === TEMPLE_PAIR_HAROERIS && stateByte === 0;
+	return {
+		key: tie ? TEMPLE_UNION_KEY_04 : TEMPLE_UNION_KEY_01,
+		value: 0,
+		arguments: tie ? [ pair ] : [ TEMPLE_STATE_LABELS[stateByte]!, pair ],
+		nativeType: 0,
+		banner: true
+	};
+}
+
+/*
+================
 uniqueNotice
 
 The notice a 0x3058 frame shows, or null for another opcode or a kind this
@@ -210,6 +311,12 @@ export function uniqueNotice(
 	const kind = p[0]!;
 	if ( kind === KIND_BADGE_EVENT ) return badgeNotice( p );
 	if ( kind === KIND_ROC_BERSERK || kind === KIND_ROC_DEPARTURE ) return rocCountdownNotice( p );
+	if ( kind === TEMPLE_NOTICE_COUNTDOWN ) return templeCountdownNotice( p );
+	if ( kind === TEMPLE_NOTICE_UNION ) return templeUnionNotice( p );
+	if ( kind === TEMPLE_NOTICE_CLOSE ) {
+		if ( p.length !== TEMPLE_UNION_SHORT_BYTES ) throw Error( "Invalid temple close notice" );
+		return null;
+	}
 	const gateKey = TOMB_GATE_KEYS[kind];
 	if ( gateKey ) return { key: gateKey, value: 0, nativeType: 0, banner: true };
 	// 7508C0 reads only the kind for these; anything after it is ignored.
@@ -217,9 +324,10 @@ export function uniqueNotice(
 	if ( p.length < 5 ) throw Error( "Truncated unique reference" );
 	const view = viewOf( p ), id = view.getUint32( 1, true );
 	let killer: string | undefined;
-	if ( kind === KIND_UNIQUE_APPEARED ) {
-		if ( p.length !== 5 ) throw Error( "Trailing unique appearance bytes" );
-	} else {
+	if ( kind === KIND_UNIQUE_APPEARED && p.length > ENRAGED_TAIL_OFFSET ) {
+		return enragedAppearance( p, refs.get( id ) );
+	}
+	if ( kind === KIND_UNIQUE_KILLED ) {
 		if ( p.length < 7 ) throw Error( "Truncated unique killer" );
 		const length = view.getUint16( 5, true );
 		if ( p.length !== 7 + length ) throw Error( "Invalid unique killer length" );

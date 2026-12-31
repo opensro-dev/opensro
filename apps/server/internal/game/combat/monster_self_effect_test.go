@@ -69,3 +69,25 @@ func TestRocEnrageStepsGrowEveryChannel(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestComradeEffectRaisesTheDamageRates
+
+A comrade's group effect adds to the damage rates beside the monster's own,
+and to nothing else.
+================
+*/
+func TestComradeEffectRaisesTheDamageRates(t *testing.T) {
+	s := Stats{PhysicalDefense: 100, CriticalRate: 90, PhysicalBasicRate: 5}
+	own := monster.SelfEffects{{Token: 1, Tag: monsterDamageRate, First: 30}}
+	shared := monster.TargetEffects{{}, {Token: 2, Tag: monsterDamageRate, First: 10, Second: 4}}
+	if err := applyMonsterSelfEffects(&s, own, shared, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := Stats{PhysicalDefense: 100, CriticalRate: 90, PhysicalBasicRate: 45, PhysicalSkillRate: 40, MagicalBasicRate: 4, MagicalSkillRate: 4}
+	if s.PhysicalDefense != want.PhysicalDefense || s.CriticalRate != want.CriticalRate || s.PhysicalBasicRate != want.PhysicalBasicRate ||
+		s.PhysicalSkillRate != want.PhysicalSkillRate || s.MagicalBasicRate != want.MagicalBasicRate || s.MagicalSkillRate != want.MagicalSkillRate {
+		t.Fatalf("stats = %+v, want %+v", s, want)
+	}
+}

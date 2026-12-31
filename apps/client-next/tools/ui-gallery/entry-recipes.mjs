@@ -8,6 +8,7 @@ recipes open must draw a window. No rendering, permission logic or service
 transport lives here. Async steps allow real assets to settle.
 ===========================================================================
 */
+import { CRAFT_OPENERS } from "./craft-recipes.mjs";
 const { emptyStall, stallRequest } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const { fortressPacket } = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { fortressProductionQuery } = await import( "../../src/engine/foundation/gameplay/fortress-production.ts" );
@@ -51,6 +52,7 @@ after the event that opens the window; the sweep then settles the HUD.
 */
 /** @type {Record<string, (f: Fixture, step: () => void | Promise<void>) => void | Promise<void>>} */
 export const OPENERS = {
+	...CRAFT_OPENERS,
 	"Magic option"( f ) {
 		// avatar-magic-option.test.mjs: the real owner admits only its B338 lock.
 		// This seeds a completed lock; it does not claim a visible NPC entry flow.
@@ -80,6 +82,15 @@ export const OPENERS = {
 		};
 		grant.take( hat );
 		f.state.gameplay = { ...f.state.gameplay, inventory: [ hat ], magicOption: grant.state() };
+	},
+	"PvP Queue"( f ) {
+		// Port-only, custom: the shard names SRO_PVP_QUEUE at world entry.
+		f.state.gameplay.pvpQueue = true;
+		f.ui.event( { kind: "activate", id: "open-window:PvP Queue" } );
+	},
+	"PvP Kings"( f ) {
+		f.state.gameplay.pvpQueue = true;
+		f.ui.event( { kind: "activate", id: "open-window:PvP Kings" } );
 	},
 	"COS inventory"( f ) {
 		f.state.gameplay.cosRecords = [ { gid: 7, refObjId: 100, band: 4, hp: 100, mp: 0, status: 0, dead: false } ];
@@ -344,6 +355,15 @@ export const OPENERS = {
 		} );
 		if ( !answer ) throw Error( "Production recipe answer was not handled" );
 		f.state.gameplay.fortress = answer;
+	},
+	// Port-only (SRO_SERVER_MISSIONS): the panel stands only while the
+	// shard sends the engine's state, so the recipe seeds one first.
+	"Server Mission"( f ) {
+		f.state.gameplay = {
+			...f.state.gameplay,
+			serverMission: { generation: 1, revision: 1, serverNowMs: 0, mission: null, previous: null, events: [] }
+		};
+		f.ui.event( { kind: "activate", id: "open-window:Server Mission" } );
 	}
 };
 

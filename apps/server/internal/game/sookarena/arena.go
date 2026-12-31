@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	experienceFactor         = 5
 	Env                      = "SRO_SOOK_SURVIVAL_ARENA"
 	Service                  = "port:sook-survival-arena"
 	NPC                      = "NPC_CH_EVENT_KISAENG1"
@@ -30,7 +31,7 @@ const (
 	WaveIntervalMs     int64 = 15000
 	MaxAlive                 = 200
 	StageCount               = 5
-	StageWaveLimit           = 15
+	StageWaveLimit           = 14
 	DecisionMs         int64 = 300000
 	ReadyMs            int64 = 15000
 )
@@ -216,6 +217,8 @@ func (r *Run) Advance(now int64, alive int, dead bool) Step {
 				r.ClearingAt = 0
 				r.LastHunt = 0
 				r.Waves = 1
+				// A missing or unplaceable boss never carries into the next stage.
+				r.Unique = r.Completed
 				r.NextWave = now + WaveIntervalMs
 				return Step{Resume: true, Wave: true, Count: WaveSize(r.Completed, 0), Phase: r.Completed, Powerup: true}
 			}
@@ -261,7 +264,7 @@ func (r *Run) Advance(now int64, alive int, dead bool) Step {
 		}
 		return step
 	}
-	if r.Unique <= r.Completed && (now >= r.StageStarted+r.CheckpointInterval-30000 || r.Waves >= r.WaveLimit()-1) && alive < MaxAlive {
+	if now >= r.StageStarted && r.Unique <= r.Completed && (now >= r.StageStarted+r.CheckpointInterval-30000 || r.Waves >= r.WaveLimit()-1) && alive < MaxAlive {
 		step.Unique = true
 		r.Unique++
 		alive++
@@ -321,10 +324,10 @@ func Fivefold(value int64) int64 {
 	if value <= 0 {
 		return value
 	}
-	if value > math.MaxInt64/5 {
+	if value > math.MaxInt64/experienceFactor {
 		return math.MaxInt64
 	}
-	return value * 5
+	return value * experienceFactor
 }
 
 /*
@@ -344,9 +347,9 @@ func WaveSize(stage, wave int) int {
 
 /*
 ================
-WaveLimit - fifteen waves, or fewer when the operator shortens the stage timer.
+WaveLimit - reserve the final wave interval and always keep the opening wave.
 ================
 */
 func (r *Run) WaveLimit() int {
-	return min(StageWaveLimit, 1+int(max(int64(0), r.CheckpointInterval-1)/(WaveIntervalMs+PandoraWindupMs)))
+	return max(1, min(StageWaveLimit, int((r.CheckpointInterval-1)/(WaveIntervalMs+PandoraWindupMs))))
 }

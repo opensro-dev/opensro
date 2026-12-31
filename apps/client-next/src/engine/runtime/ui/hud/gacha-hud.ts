@@ -5,7 +5,7 @@ gacha-hud.ts - the Magic Pang window's state: selection, card, timers
 
 Owns what CIFGhaCha keeps in the object between frames: the chosen prize, the
 card registered in the slot, the reel and effect counters, the DECO sheet and
-the win flag. The wire and the 4000 ms roll belong to the worker's gacha.ts;
+the win flag. The wire and the roll's length belong to the worker's gacha.ts;
 this module only presents them. The rules are in foundation/ui/gacha-window.ts.
 
 The three native timers (643070) are replayed from the simulation clock: each
@@ -19,13 +19,14 @@ combo boxes' choice, then the filter Start sets and the grid's page
 ===========================================================================
 */
 import {
-	GACHA_ROLL_MS,
 	gachaSheet,
 	GACHA_TICK_MS,
 	gachaEffectHolds,
+	gachaRollMs,
 	gachaReelStep,
 	gachaStateText,
 	gachaUiState,
+	GACHA_EFFECT_LAST_FRAME,
 	GACHA_EFFECT_LAST_TICK
 } from "@/engine/foundation/ui/gacha-window";
 import type { GachaSheetKind } from "@/engine/foundation/ui/gacha-window";
@@ -34,6 +35,7 @@ import { gachaFilterPrizes, gachaTreeGroups } from "@/engine/foundation/gameplay
 import type {
 	GachaFilter,
 	GachaSelectChoice,
+	GachaSelectBoxes,
 	GachaTreeGroup,
 	GachaTreeRow
 } from "@/engine/foundation/gameplay/gacha-pool";
@@ -109,9 +111,12 @@ export function createGachaHud() {
 	let reelFrame: number | null = null, decoVisible = false, success = false, decoFrame = 0;
 	let reelNext: number | null = null, effectNext: number | null = null, successNext: number | null = null;
 	let rollStarted = -1, resultApplied = -1, spinning = false, bagPage = 0;
+	// Port-only, custom: the run under way belongs to a quick roll (GachaState.quick).
+	let quick = false;
 	// The operator whose "no voucher" line the talk window shows (5DB746), or 0.
 	let noVoucherNpc = 0;
 	// The v1.696 select window and the grid's filter and page.
+	let countryOverride: 0 | 1 | undefined;
 	let select: GachaSelectState = { open: true, combo: NO_COMBO, comboFirst: 0, choice: EMPTY_CHOICE };
 	let filter: GachaFilter | null = null, page = 0, comboRange = 0;
 	// The tree and the filtered grid are rebuilt only when their inputs change.
@@ -144,14 +149,16 @@ export function createGachaHud() {
 	Timer 3: show the current frame; frames advance unless the tick is in a hold
 	range; past the last tick the run ends, and a win flag set by then starts the
 	success sheet. A loss leaves the tick counter at 1 (643070 6434E1), so the next
-	run starts one tick in. That quirk is native.
+	run starts one tick in. That quirk is native. A quick roll's run is as long
+	as its reels and then holds until the answer is in (waiting), so a slow
+	line still ends it with its own result.
 	================
 	*/
-	function fireEffect() {
-		const at = effectNext!;
-		if ( tick <= GACHA_EFFECT_LAST_TICK ) {
+	function fireEffect( waiting: boolean ) {
+		const at = effectNext!, last = quick ? gachaRollMs( true ) / GACHA_TICK_MS : GACHA_EFFECT_LAST_TICK;
+		if ( tick <= last || (quick && waiting) ) {
 			effectShown = effectFrame;
-			if ( !gachaEffectHolds( tick ) ) effectFrame++;
+			if ( !gachaEffectHolds( tick ) ) effectFrame = Math.min( effectFrame + 1, GACHA_EFFECT_LAST_FRAME );
 			tick++;
 			decoFrame = (decoFrame + 1) % gachaSheet( success ? "success" : "prepare" ).frames;
 			effectNext = at + GACHA_TICK_MS;
@@ -194,21 +201,40 @@ export function createGachaHud() {
 
 	/*
 	================
+	startRun
+
+	A new roll's run. One that is quick, or follows a quick one, starts clean:
+	it can begin while the last win's success sheet still plays, and never takes
+	that win's flag. Only a native roll after a native one keeps the counters.
+	================
+	*/
+	function startRun( gacha: GachaState ) {
+		const clean = quick || !!gacha.quick;
+		rollStarted = gacha.started;
+		quick = !!gacha.quick;
+		decoVisible = true;
+		spinning = true;
+		reelNext = gacha.started + GACHA_TICK_MS;
+		effectNext = gacha.started + GACHA_TICK_MS;
+		if ( !clean ) return;
+		successNext = null;
+		success = winFlag = false;
+		decoFrame = tick = 0;
+		effectFrame = effectShown = 1;
+	}
+
+	/*
+	================
 	advance
 
-	Starts a run when the worker reports a new roll, stops the reels at 4000 ms
+	Starts a run when the worker reports a new roll, stops the reels at its end
 	(timer 2 kills timer 1 as it sends), then fires due timers in time order.
 	================
 	*/
 	function advance( gacha: GachaState | undefined, now: number ) {
-		if ( gacha?.phase === "rolling" && gacha.started !== rollStarted ) {
-			rollStarted = gacha.started;
-			decoVisible = true;
-			spinning = true;
-			reelNext = gacha.started + GACHA_TICK_MS;
-			effectNext = gacha.started + GACHA_TICK_MS;
-		}
-		const endOfSpin = rollStarted + GACHA_ROLL_MS;
+		if ( gacha?.phase === "rolling" && gacha.started !== rollStarted ) startRun( gacha );
+		const waiting = gacha?.phase === "rolling" || gacha?.phase === "waiting";
+		const endOfSpin = rollStarted + gachaRollMs( quick );
 		for ( let fires = 0; fires < MAX_TIMER_FIRES; fires++ ) {
 			const due = [ reelNext, effectNext, successNext ].filter( t => t !== null && t <= now ) as number[];
 			if ( due.length === 0 ) break;
@@ -220,7 +246,7 @@ export function createGachaHud() {
 				continue;
 			}
 			if ( first === reelNext ) fireReel();
-			else if ( first === effectNext ) fireEffect();
+			else if ( first === effectNext ) fireEffect( waiting );
 			else fireSuccess();
 		}
 		if ( spinning && now >= endOfSpin ) {
@@ -290,6 +316,7 @@ export function createGachaHud() {
 			cardSlot = -1;
 			override = null;
 			// 0xA71D00 ends with 0xA73200(1): every open starts on the select window.
+			countryOverride = undefined;
 			select = { open: true, combo: NO_COMBO, comboFirst: 0, choice: EMPTY_CHOICE };
 			filter = null;
 			page = 0;
@@ -301,6 +328,14 @@ export function createGachaHud() {
 		================
 		*/
 		selectState: (): GachaSelectState => select,
+		targetCountry: ( own: number | undefined ) => countryOverride ?? own,
+		chooseCountry( country: 0 | 1 ) {
+			if ( !select.open || spinning ) return;
+			countryOverride = country;
+			select = { open: true, combo: NO_COMBO, comboFirst: 0, choice: EMPTY_CHOICE };
+			page = entry = comboRange = 0;
+			filter = null;
+		},
 		/*
 		================
 		toggleCombo
@@ -505,4 +540,49 @@ export function createGachaHud() {
 			bagPage = Math.max( 0, page );
 		}
 	};
+}
+
+/*
+================
+gachaSelectCombos - captions and enabled state for the selected prize tree.
+================
+*/
+export function gachaSelectCombos(
+	degrees: GachaSelectBoxes["degrees"],
+	select: GachaSelectState,
+	labels: {
+		choose: string;
+		degreeWord: string;
+		none: string;
+		groups: readonly string[];
+		subs: readonly string[];
+	}
+) {
+	const { choose, degreeWord, none, groups, subs } = labels;
+	// 0xA75440: "%d %s" for each degree, or a single "None".
+	return [
+		{
+			id: GACHA_SELECT_COMBO_CLASS,
+			entries: [ choose, ...groups ],
+			index: select.choice.group,
+			disabled: false
+		},
+		{
+			id: GACHA_SELECT_COMBO_TYPE,
+			entries: [ choose, ...subs ],
+			index: select.choice.sub,
+			disabled: select.choice.group < 1
+		},
+		{
+			id: GACHA_SELECT_COMBO_DEGREE,
+			entries: degrees ?
+				[
+					choose,
+					...Array.from( { length: degrees }, ( _, i ) => `${i + 1} ${degreeWord}` )
+				] :
+				[ none ],
+			index: degrees ? select.choice.degree : 0,
+			disabled: select.choice.sub < 1
+		}
+	];
 }

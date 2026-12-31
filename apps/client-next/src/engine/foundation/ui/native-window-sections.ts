@@ -9,6 +9,30 @@ constructor order so later controls paint above the background that owns them.
 ===========================================================================
 */
 
+// The classic Item Mall shop's own sections, then the silk list's:
+// CIFSilkBuyList's OnCreate (0x6CED10, as ui.ts drawMallSilkPage cites it)
+// builds its buttons, content, use list and period combo from the same
+// file. The silk sections stand last so the shop's section numbers keep
+// their order; ITEM_MALL_SILK_FIRST_SECTION is the first silk one, after
+// the shop's six. Before (owner 2026-12-12: "Missing native Item Mall
+// control 40"), the silk sections were never admitted and the Buying and
+// Obtained lists threw.
+const ITEM_MALL_SHOP_SECTIONS = [
+	"Create",
+	"ShopDescription",
+	"ShopMain",
+	"ShopSlot",
+	"PageManager",
+	"ShopZzimBtn"
+] as const;
+const ITEM_MALL_SILK_SECTIONS = [
+	"SilkInquiryBtn",
+	"SilkInquiryContent",
+	"SilkUseList",
+	"BuySilkPeriodCombo"
+] as const;
+export const ITEM_MALL_SILK_FIRST_SECTION = 6;
+
 /*
 ================
 nativeWindowSections
@@ -24,7 +48,7 @@ export function nativeWindowSections( name: string ): readonly string[] | undefi
 		case "ifitemmall":
 			return [ "Create", "ShopList", "MyInfo", "Trunk" ]; // 6BBFA0.
 		case "ifitemmallshop":
-			return [ "Create", "ShopDescription", "ShopMain", "ShopSlot", "PageManager", "ShopZzimBtn" ];
+			return [ ...ITEM_MALL_SHOP_SECTIONS, ...ITEM_MALL_SILK_SECTIONS ];
 		case "ifitemmallshopslot":
 			return [ "Create", "ShopSlotIcon" ]; // 6C9F80; package icons share this rectangle.
 		case "ifitemmallmyinfo":

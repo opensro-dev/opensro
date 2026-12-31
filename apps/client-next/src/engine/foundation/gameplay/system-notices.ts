@@ -40,6 +40,10 @@ export interface NoticeDialogAnswers {
 	readonly cancelChat?: string;
 }
 
+// OpenSRO gives advance match warnings the later client's red status
+// type and a simultaneous top-center notification.
+export const MATCH_COUNTDOWN = { nativeType: 9, notificationBanner: true } as const;
+
 export interface SystemNotice {
 	readonly localizedArguments?: readonly (string | null)[];
 	readonly formatKinds?: readonly ("d" | "s")[];
@@ -49,7 +53,7 @@ export interface SystemNotice {
 		readonly lines: readonly string[];
 		readonly answers?: NoticeDialogAnswers;
 	};
-	readonly nativeType?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+	readonly nativeType?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 	readonly colorArgb?: number;
 	readonly sequence?: number;
 	readonly key: string;
@@ -69,7 +73,19 @@ export interface SystemNotice {
 	readonly itemBreak?: true;
 	readonly sunDrop?: true;
 	readonly shardEvent?: true;
+	// Port-only, custom (SRO_SERVER_MISSIONS): a Server Mission notice
+	// (MISSION_NOTICE_CHANNEL), on the blue banner plate.
+	readonly missionNotice?: true;
 }
+
+// Port-only, not native (SRO_FORTRESS_QUESTS, #4979): a siege quest's scroll
+// found no room in the bag. The v1.188 server sends this kind and its client
+// ignores it, so there the scroll is lost without a word. The port's second
+// byte says an open stall or exchange held the bag instead.
+const SIEGE_REWARD_LOST = 0x18;
+const SIEGE_REWARD_BUSY = 1;
+const SIEGE_REWARD_BUSY_TEXT = "The siege reward was lost: your stall or exchange was open.";
+
 /*
 ================
 fortressNotice
@@ -81,6 +97,15 @@ top notice banner (CGInterface_ShowNoticeText, client 67D030).
 ================
 */
 export function fortressNotice( opcode: number, p: Uint8Array ): SystemNotice | null {
+	if ( opcode === FORTRESS_WAR_STATE_OPCODE && p[0] === SIEGE_REWARD_LOST && p.length === 1 ) {
+		return { key: "UIIT_MSG_STRGERR_INVENTORY_FULL", value: 0 };
+	}
+	if (
+		opcode === FORTRESS_WAR_STATE_OPCODE && p[0] === SIEGE_REWARD_LOST && p[1] === SIEGE_REWARD_BUSY &&
+		p.length === 2
+	) {
+		return { key: "", text: SIEGE_REWARD_BUSY_TEXT, value: 0 };
+	}
 	if ( opcode !== FORTRESS_WAR_STATE_OPCODE || p[0] === undefined || p[0] < 1 || (p[0] > 6 && p[0] !== 9) ) {
 		return null;
 	}
@@ -139,9 +164,55 @@ export const RENAME_NOTICE_CHANNEL = 0x83;
 // an older client's chat decoder drops the unknown channel.
 export const GUIDE_NOTICE_CHANNEL = 0x84;
 
+// Port-only, custom: a player's own status lines (server
+// wire.StatusNoticeChannel), Activity Honor's earned, spent and balance
+// lines. Laid out like channel 7, it prints only in the bottom-right
+// message log as a gain line, like a gold or item gain, never in chat or
+// on the banner: it came as a whisper from "Honor" a player could click
+// and answer (owner, 2026-12-11). Like the guide channel it is no server
+// notice channel, so chat never sees it.
+export const STATUS_NOTICE_CHANNEL = 0x85;
+
+// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission Engine's
+// notice channel (server wire.MissionNoticeChannel). A mission or its
+// event starting, progressing or ending prints on the notice banner in
+// the centre of the screen on a blue plate (unique-banner.ts
+// noticeBannerRow) and in the message log in the guide's light blue,
+// never in chat (owner, after the in-game test).
+export const MISSION_NOTICE_CHANNEL = 0x86;
+
 // The message log's guide line type (6875F0 timer 2 sends the message
 // tips as type 6 through 67A600, which colours it light blue).
 const GUIDE_MESSAGE_TYPE = 6;
+// The private beta refusal only. Login reminders never open a modal.
+const REBUILD_COMMAND = "/rebuild confirm";
+const REBUILD_PREFIX = "SP locked. Stop auto-training first. Type ";
+const REBUILD_SUFFIX = " in All chat to unlock.";
+
+/*
+================
+rebuildDialog
+
+Only called for the exact trusted guide frame. Never send text from the packet.
+================
+*/
+function rebuildDialog(): SystemNotice["dialog"] {
+	return {
+		title: "UIIT_PORT_REBUILD_TITLE",
+		lines: [ "UIIT_PORT_REBUILD_BODY" ],
+		answers: {
+			confirmLabel: "UIIT_PORT_REBUILD_UNLOCK",
+			confirmChat: REBUILD_COMMAND,
+			cancelLabel: "UIIT_PORT_REBUILD_LATER"
+		}
+	};
+}
+// The message log's gain line type (CGInterface_ChatSystemMessageFormatted
+// channel 1, as the gold gain, pickup-notice.ts).
+const GAIN_MESSAGE_TYPE = 1;
+
+// Activity Honor uses mint to stand apart from ordinary gold and loot.
+const HONOR_STATUS_COLOR_ARGB = 0xff72f1c0;
 
 /*
 ================
@@ -167,7 +238,7 @@ plus notices, which stay unhighlighted - those never say "has dropped".
 */
 export function isSunDropNoticeText( text: string ): boolean {
 	return text.startsWith( "SEAL OF SUN: " ) ||
-		(text.includes( "(Seal Of Sun)" ) && text.includes( " has dropped " ));
+		(text.includes( "(Seal Of Sun)" ) && text.includes( SEAL_DROP_VERB ));
 }
 
 /*
@@ -205,6 +276,10 @@ row, on by default at the owner's ask; off restores the native beige.
 ================
 */
 export const EVENT_NOTICE_COLOR_ARGB = 0xffff4a4a;
+// Port-only: the words every drop notice carries (server sealDropText).
+const SEAL_DROP_VERB = " has dropped ";
+// Port-only: the lowest "LEGENDARY!" plus (server announcePlusLegendaryAt).
+const LEGENDARY_PLUS = 11;
 
 /*
 ================
@@ -236,7 +311,7 @@ parenthesised seal names none.
 ================
 */
 export function sealDropTierFromText( text: string ): 0 | 1 | 2 | undefined {
-	if ( !text.includes( " has dropped " ) ) return undefined;
+	if ( !text.includes( SEAL_DROP_VERB ) ) return undefined;
 	if ( isSunDropNoticeText( text ) ) return 2;
 	if ( text.includes( "(Seal Of Moon)" ) ) return 1;
 	if ( text.includes( "(Seal Of Star)" ) ) return 0;
@@ -276,6 +351,48 @@ export function reinforceSuccessNotice( notice: SystemNotice ): boolean {
 
 /*
 ================
+legendaryPlus
+
+Port-only: the plus a "LEGENDARY!" success reached (server announce.go,
+announcePlusLegendaryAt), or undefined for every other notice. Read off the
+[+N] that ends the line, because an over-long line gives up its lead word.
+================
+*/
+export function legendaryPlus( notice: SystemNotice ): number | undefined {
+	const plus = reinforceSuccessNotice( notice ) ? reachedPlus( notice.text ) : undefined;
+	return plus !== undefined && plus >= LEGENDARY_PLUS ? plus : undefined;
+}
+
+/*
+================
+outshoneByPlus
+
+Port-only (owner, 2026-12-25): whether a notice must not take the banner from
+a legendary success at plus: a lower success, any failed or broken item, or an
+item drop. Every other notice still may.
+================
+*/
+export function outshoneByPlus( notice: SystemNotice, plus: number ): boolean {
+	if ( notice.itemBreak ) return true;
+	if ( !notice.dropPlus || !notice.text ) return false;
+	if ( reinforceSuccessNotice( notice ) ) return (reachedPlus( notice.text ) ?? 0) < plus;
+	return !notice.shardEvent && notice.text.includes( SEAL_DROP_VERB );
+}
+
+/*
+================
+reachedPlus
+
+The plus a success line ends with: ">> to [+12]."
+================
+*/
+function reachedPlus( text: string | undefined ): number | undefined {
+	const digits = text && />> to \[\+(\d+)\]\.$/.exec( text )?.[1];
+	return digits ? Number( digits ) : undefined;
+}
+
+/*
+================
 serverNotification
 
 753A6F -> 752ABD -> 67A140/6B3180: the native type-7 server notification,
@@ -300,8 +417,8 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 			text: new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 16 ) )
 		};
 	}
-	const guide = p[0] === GUIDE_NOTICE_CHANNEL;
-	if ( !guide && !isServerNoticeChannel( p[0] ) ) return null;
+	const guide = p[0] === GUIDE_NOTICE_CHANNEL, mission = p[0] === MISSION_NOTICE_CHANNEL;
+	if ( !guide && !mission && p[0] !== STATUS_NOTICE_CHANNEL && !isServerNoticeChannel( p[0] ) ) return null;
 	if ( p.length < 3 ) throw Error( "Truncated server notification" );
 	const n = viewOf( p ).getUint16( 1, true );
 	// Port-only: a drop/plus notice may carry its links after the text
@@ -312,7 +429,23 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 		throw Error( "Invalid server notification length" );
 	}
 	const text = new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 3, 3 + 2 * n ) );
+	if ( p[0] === STATUS_NOTICE_CHANNEL ) {
+		return { key: "", text, value: 0, nativeType: GAIN_MESSAGE_TYPE, colorArgb: HONOR_STATUS_COLOR_ARGB };
+	}
+	if ( guide && text === REBUILD_PREFIX + REBUILD_COMMAND + REBUILD_SUFFIX ) {
+		return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE, dialog: rebuildDialog() };
+	}
 	if ( guide ) return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE };
+	if ( mission ) {
+		return {
+			key: "",
+			text,
+			value: 0,
+			nativeType: GUIDE_MESSAGE_TYPE,
+			notificationBanner: true,
+			missionNotice: true
+		};
+	}
 	const notice: SystemNotice = { key: "", text, value: 0, bannerOnly: true };
 	if ( p[0] === JOB_KILL_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, jobKill: true };
 	if ( p[0] === BREAK_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, itemBreak: true };

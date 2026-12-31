@@ -168,7 +168,9 @@ test("optional compute pipeline failures degrade without killing the device and 
 		"GPUPipelineError: CreateComputePipelines failed with VK_ERROR_UNKNOWN - While initializing [ComputePipeline skeletal-animation]"
 	);
 	assert.equal( device.phase(), "running" );
-	assert.deepEqual( device.adapterFacts(), {
+	const { particleGraphs, ...facts } = device.adapterFacts();
+	assert.deepEqual( [ particleGraphs.graphsReady, particleGraphs.graphsEarly ], [ true, 0 ] );
+	assert.deepEqual( facts, {
 		features: [],
 		limits: {
 			maxBufferSize: 268435456,
@@ -183,6 +185,19 @@ test("optional compute pipeline failures degrade without killing the device and 
 		device.flares( { uniforms: new Float32Array( 28 ), textures: new Array( 8 ).fill( {} ) }, {} ),
 		undefined
 	);
+	device.dispose();
+});
+
+test("a graph pass that will not build is named, and an uncaptured error about it keeps the device", async () => {
+	const gpu = installGpu( { rejectCompute: label => label === "particle-graph-ribbon" } );
+	const device = createDevice();
+	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+	assert.equal( device.phase(), "running", device.error() ?? undefined );
+	gpu.uncaptured( "GPUPipelineError - While initializing [ComputePipeline particle-graph-ribbon]" );
+	assert.equal( device.phase(), "running" );
+	const facts = device.adapterFacts();
+	assert.deepEqual( facts.degradedPipelines, [ "particle-graph" ] );
+	assert.equal( facts.particleGraphs.graphsReady, false );
 	device.dispose();
 });
 
@@ -219,6 +234,7 @@ test("a last-resort start asks for the software adapter and runs on it", async (
 	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
 	assert.equal( device.phase(), "running", device.error() ?? undefined );
 	assert.deepEqual( gpu.adapterCalls, [ { forceFallbackAdapter: true } ] );
+	assert.equal( device.adapterFacts()?.software, true, "a report can tell it from the graphics chip" );
 	device.dispose();
 
 	// Without the flag the same refusal is a plain adapter request.
@@ -249,11 +265,33 @@ test("a rejected requestAdapter can be tried again, even on a first start", asyn
 	device.dispose();
 });
 
+test("first start can use a software adapter when the default request returns null", async () => {
+	const gpu = installGpu( { noAdapter: true } );
+	const device = createDevice();
+	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+	assert.equal( device.phase(), "running" );
+	assert.deepEqual( gpu.adapterCalls, [ undefined, { forceFallbackAdapter: true } ] );
+	assert.equal( device.adapterFacts()?.software, true );
+	device.dispose();
+});
+
+test("an adapter the browser calls a software one is reported so, a graphics chip is not", async () => {
+	for ( const isFallbackAdapter of [ true, false ] ) {
+		installGpu( { info: { vendor: "", architecture: "", isFallbackAdapter } } );
+		const device = createDevice();
+		for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+		assert.equal( device.adapterFacts()?.software, isFallbackAdapter || undefined );
+		device.dispose();
+	}
+});
+
 test("no adapter means no WebGPU on a first start, and a reset under way on a replacement", async () => {
-	installGpu( { noAdapter: true } );
+	const gpu = installGpu( { noAdapter: true, noFallbackAdapter: true } );
 	const first = createDevice();
 	for ( let i = 0; i < 20 && first.phase() !== "failed"; i++ ) await settle();
 	assert.equal( first.recoverable(), false );
+	assert.deepEqual( gpu.adapterCalls, [ undefined, { forceFallbackAdapter: true } ] );
+	assert.match( first.error(), /graphics acceleration/ );
 	first.dispose();
 	const replacement = createDevice( false, true, true );
 	for ( let i = 0; i < 20 && replacement.phase() !== "failed"; i++ ) await settle();
@@ -319,6 +357,17 @@ test("an out-of-memory refusal reported as a plain error takes the recovery path
 	await settle();
 	assert.equal( device.phase(), "failed" );
 	assert.equal( device.recoverable(), true, "a new device starts empty" );
+	device.dispose();
+});
+
+test("Firefox's implicit layout refusal takes the recovery path", async () => {
+	installGpu( {
+		rejectRenderPipeline: () => new Error( "GPUPipelineError: Unable to derive an implicit layout" )
+	} );
+	const device = createDevice();
+	for ( let i = 0; i < 20 && device.phase() !== "failed"; i++ ) await settle();
+	assert.equal( device.phase(), "failed" );
+	assert.equal( device.recoverable(), true, "the same pipelines build on a new device" );
 	device.dispose();
 });
 

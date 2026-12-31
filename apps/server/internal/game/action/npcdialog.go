@@ -16,12 +16,14 @@ import (
 	"fmt"
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/styria"
+	"slices"
 	"strings"
 	"sync"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/gearexchange"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/tombbox"
 	"opensro.online/server/internal/transport"
@@ -50,6 +52,8 @@ type NpcQuestOption struct {
 	SideTalk             bool
 	Complete             bool
 	Immediate            bool
+	// Reward rows end the talk with the client's step to the reward window.
+	Reward bool
 	// AcceptRowSymbol replaces an offer's yes/no with this one row, which
 	// accepts (QNO_WC_POTION_4's _01 [NEXT]).
 	AcceptRowSymbol string
@@ -129,6 +133,9 @@ const (
 	npcDialogPages
 	npcDialogBranches
 	npcDialogAcceptRow
+	// The gear exchange's two questions (gearexchange.go).
+	npcDialogExchangePieces
+	npcDialogExchangeConfirm
 )
 
 // npcDialogFirstRow is the client's choice byte for a kind-4 dialog's first row.
@@ -136,6 +143,9 @@ const npcDialogFirstRow = 5
 
 // npcDialogConfirmYes is the client's choice byte for a confirm dialog's yes.
 const npcDialogConfirmYes = 2
+
+// npcDialogConfirmNo is its choice byte for no.
+const npcDialogConfirmNo = 3
 
 /*
 ================
@@ -151,6 +161,9 @@ type npcDialogSession struct {
 	Pending       NpcQuestOption
 	// Page is the story page on screen while Stage is npcDialogPages.
 	Page int
+	// ExchangeOffers are the pieces a gear exchange listed, or the
+	// one it is asking about.
+	ExchangeOffers []gearExchangeOffer
 }
 
 /*
@@ -184,6 +197,7 @@ func (s *NpcDialogStore) Put(divisionID, characterName string, session npcDialog
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	session.Options = append([]NpcQuestOption(nil), session.Options...)
+	session.ExchangeOffers = slices.Clone(session.ExchangeOffers)
 	s.byCharacter[selectionKey(divisionID, characterName)] = session
 }
 
@@ -197,6 +211,7 @@ func (s *NpcDialogStore) Get(divisionID, characterName string) (npcDialogSession
 	defer s.mu.Unlock()
 	session, ok := s.byCharacter[selectionKey(divisionID, characterName)]
 	session.Options = append([]NpcQuestOption(nil), session.Options...)
+	session.ExchangeOffers = slices.Clone(session.ExchangeOffers)
 	return session, ok
 }
 
@@ -452,6 +467,10 @@ func (rt *Runtime) HandleNpcDialogResponse(divisionID string, character *enterwo
 	}
 
 	switch conversation.Stage {
+	case npcDialogExchangePieces:
+		return rt.chooseGearExchangePiece(divisionID, character, conversation, choice)
+	case npcDialogExchangeConfirm:
+		return rt.confirmGearExchange(divisionID, character, conversation, choice)
 	case npcDialogOptions:
 		if choice < 5 || int(choice-5) >= len(conversation.Options) {
 			return rt.countNpcDialogRefusal(character, npcDialogRefusalChoiceMismatch, fmt.Sprintf("choice %d is outside %d option row(s)", choice, len(conversation.Options)))
@@ -480,6 +499,10 @@ func (rt *Runtime) HandleNpcDialogResponse(divisionID string, character *enterwo
 					return []wire.Frame{{Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogAnswer(conversation.DefaultSymbol)}}, ""
 				}
 				return frames, ""
+			}
+			// Port-only, custom: the protector trader's gear exchange.
+			if conversation.Pending.Codename == gearexchange.Service {
+				return rt.openGearExchange(divisionID, character, conversation), ""
 			}
 			if rt.NpcQuests.Finish == nil {
 				return rt.refuseNpcDialogChoice(divisionID, character, conversation, npcDialogRefusalOwnerMissing, "NPC service owner is unavailable")
@@ -620,10 +643,14 @@ func (rt *Runtime) HandleNpcDialogResponse(divisionID string, character *enterwo
 openNpcDialogConfirm
 
 Prepares the pending quest row and asks its acceptance or completion
-question. The caller has already left the options or pages stage.
+question; a reward row has none and ends the talk. The caller has already left the options or pages stage.
 ================
 */
 func (rt *Runtime) openNpcDialogConfirm(divisionID string, character *enterworld.Character, conversation npcDialogSession) ([]wire.Frame, string) {
+	if conversation.Pending.Reward {
+		rt.NpcDialogs.Clear(divisionID, character.Name)
+		return []wire.Frame{{Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogReward(conversation.Pending.PromptSymbol)}}, ""
+	}
 	conversation.Stage = npcDialogConfirm
 	if rt.NpcQuests.Prepare != nil {
 		prepared, err := rt.NpcQuests.Prepare(character, conversation.Pending.Codename, conversation.NpcCode)

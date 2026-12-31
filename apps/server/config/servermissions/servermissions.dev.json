@@ -1,0 +1,203 @@
+{
+	"cooldownMinutes": 240,
+	"reminderMinutes": [5, 1],
+	"missions": [
+		{
+			"id": "legendary-blacksmith",
+			"kind": "alchemy-success",
+			"name": "Legendary Blacksmith",
+			"unit": "items",
+			"description": "Enhance different equipment items to +9 or higher.\nEach item counts once, even after losing its plus.\nRaising the same item again adds nothing.",
+			"target": 20,
+			"params": { "targetPlus": 9 }
+		},
+		{
+			"id": "pvp-championship",
+			"kind": "pvp-match-completed",
+			"name": "PvP Championship",
+			"unit": "matches",
+			"description": "Complete ranked PvP matches in the PvP Queue.\nEvery completed match counts, win or lose.",
+			"target": 50
+		},
+		{
+			"id": "trade-festival",
+			"kind": "trade-delivery",
+			"name": "Trade Festival",
+			"unit": "deliveries",
+			"description": "Deliver 5-star cargo between cities.\nThieves: sell 5-star hauls stolen from players at Thief Town.\nGoods taken from AI caravans do not count.",
+			"target": 20,
+			"params": { "stars": 5 }
+		}
+	],
+	"events": [
+		{
+			"id": "test-timer-short",
+			"kind": "test-timer",
+			"name": "Test Event (short)",
+			"description": "Development event: runs 10 minutes and ends.",
+			"preparationMinutes": 10,
+			"params": { "durationSeconds": 600 }
+		},
+		{
+			"id": "test-timer-long",
+			"kind": "test-timer",
+			"name": "Test Event (long)",
+			"description": "Development event: runs 30 minutes and ends.",
+			"preparationMinutes": 10,
+			"params": { "durationSeconds": 1800 }
+		},
+		{
+			"id": "blacksmith-blessing",
+			"kind": "blacksmith-blessing",
+			"name": "Blacksmith's Blessing",
+			"description": "Equipment reinforcement success rates are raised.\nMonsters give more EXP and SP.\nApplies to every character in the world while it lasts.",
+			"preparationMinutes": 10,
+			"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 50, "expirationReminderMinutes": [10, 1] }
+		},
+		{
+			"id": "enraged-unique-hunt",
+			"kind": "enraged-unique-hunt",
+			"name": "Enraged Unique Hunt",
+			"description": "Enraged uniques roam the fields from Jangan to Constantinople.\nThey come one after another; each living one shows its region.\nOnly STR builds can hurt STR uniques, only INT builds INT ones.",
+			"preparationMinutes": 10,
+			"params": {
+				"lifetimeMinutes": 120,
+				"schedule": { "spawns": 4, "everyMinutes": 2 },
+				"strPool": [
+					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
+					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
+				],
+				"intPool": [
+					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
+					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
+				],
+				"huntingGrounds": { "fields": ["장안필드", "돈황필드", "호탄필드", "동유럽", "중앙아시아"] },
+				"scaling": {
+					"references": { "90": "MOB_RM_TAHOMET", "100": "MOB_RM_TAHOMET_ROC" },
+					"hp": 3.0,
+					"physicalAttack": 1.5,
+					"magicalAttack": 1.5,
+					"defense": 1.0,
+					"modelScale": 1.0,
+					"modelScales": {
+						"MOB_CH_TIGERWOMAN": 2.5, "MOB_OA_URUCHI": 1.2, "MOB_KK_ISYUTARU": 1.6, "MOB_TK_BONELORD": 1.5,
+						"MOB_RM_TAHOMET": 1.2, "MOB_EU_KERBEROS": 1.35, "MOB_AM_IVY": 1.65, "MOB_TQ_NORTHGUARDIAN": 0.67,
+						"MOB_TQ_SOUTHGUARDIAN": 0.8, "MOB_TQ_WESTGUARDIAN": 0.67, "MOB_TQ_EASTGUARDIAN": 1.2
+					}
+				},
+				"spawn": { "maxAttempts": 100, "retrySeconds": 30, "retryWindowMinutes": 5 },
+				"leash": { "radiusMetres": 200, "returnSeconds": 30, "returnAttempts": 3 },
+				"mapZone": { "radiusMetres": 300 },
+				"auras": { "strSkillId": 0, "intSkillId": 0 },
+				"emblem": {
+					"strTexture": "Media/icon/item/etc/mall_vip_scroll_str.ddj", "strColor": [ 1, 0.42, 0.34 ],
+					"intTexture": "Media/icon/item/etc/mall_vip_scroll_int.ddj", "intColor": [ 0.45, 0.7, 1 ]
+				},
+				"rewards": {
+					"eligibility": { "partyTenureSeconds": 60, "rangeMetres": 100, "deadGraceSeconds": 120 },
+					"reservationSeconds": 120,
+					"bonusDraws": [ 3, 2, 1 ],
+					"pools": {
+						"premiumMounts": [
+							"ITEM_COS_C_DRACO", "ITEM_COS_C_OSTRICH_SCROLL", "ITEM_COS_C_SCARABAEUS_SCROLL",
+							"ITEM_COS_C_TIGER_SCROLL", "ITEM_COS_C_WILDPIG_SCROLL", "ITEM_COS_C_UNICORN"
+						],
+						"premiumTransports": [
+							"ITEM_COS_T_BEHEMOTH", "ITEM_COS_T_BUFFALO_SCROLL", "ITEM_COS_T_LIZARD",
+							"ITEM_COS_T_RHINOCEROS_SCROLL", "ITEM_COS_T_WHITEELEPHANT_SCROLL", "ITEM_COS_T_COW3"
+						]
+					},
+					"bonusLoot": [
+						{ "pool": "premiumMounts", "quantity": 1, "weight": 25 },
+						{ "pool": "premiumTransports", "quantity": 1, "weight": 25 },
+						{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 15 },
+						{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX", "quantity": 2, "weight": 15 },
+						{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 2, "weight": 15 },
+						{ "codename": "ITEM_ETC_E261225_REINFORCE_LUCK_POTION", "quantity": 1, "weight": 5 }
+					],
+					"minDamagePercent": 5,
+					"seals": [
+						{ "sun": { "guaranteed": 1, "chancesPercent": [ 25 ] }, "moon": { "guaranteed": 3 } },
+						{ "sun": { "chancesPercent": [ 10 ] }, "moon": { "guaranteed": 2, "chancesPercent": [ 25 ] } },
+						{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
+					],
+					"ordinaryLootPercent": [ 100, 75, 50 ],
+					"honorPoints": [ 20, 15, 10 ]
+				}
+			}
+		},
+		{
+			"id": "treasure-rush",
+			"kind": "treasure-rush",
+			"name": "Treasure Rush",
+			"description": "Treasure chests appear in the fields in five waves.\nDestroy one to claim what it holds.",
+			"preparationMinutes": 10,
+			"params": {
+				"durationMinutes": 60,
+				"waves": 5,
+				"waveIntervalMinutes": 10,
+				"reservationSeconds": 60,
+				"regions": [
+					{ "name": "Jangan", "field": "장안필드" },
+					{ "name": "Donwhang", "field": "돈황필드" },
+					{ "name": "Hotan", "field": "호탄필드" },
+					{ "name": "Constantinople", "field": "동유럽" },
+					{ "name": "Samarkand", "field": "중앙아시아" }
+				],
+				"spawn": { "maxAttempts": 200, "retrySeconds": 10, "retryWindowSeconds": 120, "minSpacingMetres": 30 },
+				"huntingGrounds": { "perWave": 4 },
+				"mapZone": { "radiusMetres": 544 },
+				"pools": {
+					"premiumMounts": [
+						"ITEM_COS_C_DRACO", "ITEM_COS_C_OSTRICH_SCROLL", "ITEM_COS_C_SCARABAEUS_SCROLL",
+						"ITEM_COS_C_TIGER_SCROLL", "ITEM_COS_C_WILDPIG_SCROLL", "ITEM_COS_C_UNICORN"
+					],
+					"premiumTransports": [
+						"ITEM_COS_T_BEHEMOTH", "ITEM_COS_T_BUFFALO_SCROLL", "ITEM_COS_T_LIZARD",
+						"ITEM_COS_T_RHINOCEROS_SCROLL", "ITEM_COS_T_WHITEELEPHANT_SCROLL", "ITEM_COS_T_COW3"
+					]
+				},
+				"chests": {
+					"bronze": {
+						"perWave": 20, "hp": 5, "draws": 1, "model": "MOB_EVENT_PANDORA", "modelScale": 1.0, "honor": 1,
+						"loot": [
+							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                "quantity": 5, "weight": 40 },
+							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",              "quantity": 1, "weight": 25 },
+							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",        "quantity": 1, "weight": 20 },
+							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 1, "weight": 15 }
+						]
+					},
+					"silver": {
+						"perWave": 15, "hp": 5, "draws": 2, "model": "MOB_EVENT_PANDORA", "modelScale": 1.2, "honor": 1,
+						"loot": [
+							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                "quantity": 10, "weight": 90 },
+							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",              "quantity": 2, "weight": 60 },
+							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",        "quantity": 2, "weight": 60 },
+							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 2, "weight": 45 },
+							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",    "quantity": 2, "weight": 45 },
+							{ "codename": "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",  "quantity": 1, "weight": 30 },
+							{ "pool": "premiumMounts",                              "quantity": 1, "weight": 5 },
+							{ "pool": "premiumTransports",                          "quantity": 1, "weight": 5 },
+							{ "codename": "ITEM_MALL_GACHA_CARD",                   "quantity": 1, "weight": 2 }
+						]
+					},
+					"golden": {
+						"perWave": 5, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
+						"loot": [
+							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                  "quantity": 50, "weight": 75 },
+							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",                "quantity": 3, "weight": 45 },
+							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",          "quantity": 3, "weight": 45 },
+							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A",   "quantity": 3, "weight": 45 },
+							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",      "quantity": 3, "weight": 45 },
+							{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 60 },
+							{ "codename": "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",    "quantity": 1, "weight": 60 },
+							{ "pool": "premiumMounts",                                "quantity": 2, "weight": 5 },
+							{ "pool": "premiumTransports",                            "quantity": 2, "weight": 5 },
+							{ "codename": "ITEM_MALL_GACHA_CARD",                     "quantity": 2, "weight": 2 }
+						]
+					}
+				}
+			}
+		}
+	]
+}

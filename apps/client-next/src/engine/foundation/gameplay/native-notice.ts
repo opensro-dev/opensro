@@ -5,7 +5,7 @@ native-notice.ts - the native notice router
 
 Resolves a native (category, code) notice address to a notice, a silent
 result, or a context route the caller must resolve. The v1.150 route tables
-own the ordinary rows; the port's later-client category-01 rows and the
+own the ordinary rows; the port's later-client category-01 and -13 rows and the
 context-dependent rows live here, so the generated tables stay native.
 
 ===========================================================================
@@ -48,17 +48,35 @@ const LATER_CLIENT_CATEGORY1: Readonly<Record<number, string>> = {
 	0x8E: "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR",
 	// Storage addition at its limit (#3904): index 0xEF.
 	0xFE: "UIIT_STT_STORAGE_EXPANSION_USE_ERORR",
+	// A Berserk potion, charge or look scroll used while Berserk: index 0xBF.
+	0xCE: "UIIT_MSG_QUEST_ERR_USE_WHANITEM",
 	// The Dimension Hole's level refusal (#4949): the VSRO 1.188 client's
 	// 0x1851 (7B9668, guide 5, no banner; the v1.696 client prints it too).
 	0x51: "UIIT_MGS_ERR_GOD_LEVEL"
 } as const;
 /*
 ================
+LATER_CLIENT_CATEGORY13
+
+Port-only rows of the VSRO 1.188 client's gate refusals (category 13, base
+0x1C00), printed in the chat without a banner. The v1.150 table leaves both
+silent. The words are port-copy.ts's.
+================
+*/
+const LATER_CLIENT_CATEGORY13: Readonly<Record<number, string>> = {
+	// The temple's guild share (#5994).
+	0x2D: "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_04",
+	// A gate that does not admit this character: a sanctum another guild
+	// won (#5994), or someone else's Dimension Hole.
+	0x2F: "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_02"
+} as const;
+/*
+================
 resolveNativeNotice
 
 The v1.150 route first, then the port-only arena coin row and the
-later-client category-01 rows, then the context-dependent rows the tables
-cannot answer on their own.
+later-client category-01 and category-13 rows, then the context-dependent
+rows the tables cannot answer on their own.
 ================
 */
 export function resolveNativeNotice(
@@ -93,6 +111,8 @@ export function resolveNativeNotice(
 	) return notice( "UIIT_MGS_ARENA_NOT_ENOUGH_COIN", ARENA_NOT_ENOUGH_COIN_GUIDE, true );
 	const later = category === 1 ? LATER_CLIENT_CATEGORY1[code] : undefined;
 	if ( later ) return notice( later, 5, false );
+	const laterGate = category === 13 ? LATER_CLIENT_CATEGORY13[code] : undefined;
+	if ( laterGate ) return notice( laterGate, 0, false );
 	if ( route.kind === "silent" ) return route;
 	if ( category === 1 && code === 50 ) {
 		if ( context.country === undefined ) return route;

@@ -27,6 +27,7 @@ from avatars import avatar_archive
 from cap110 import cap110_items as items
 from content import pet_import as importer
 from content import pet_rows
+from content import pet_icons
 from core import build_env
 from core import pin_file
 from core import game_tree
@@ -306,19 +307,29 @@ class ArchiveTests(unittest.TestCase):
 			output.mkdir()
 			# Shard names in a manifest are mixed-case in the real
 			# clients (CharacterData_5000.txt); selection must fold.
-			zip_path, pin_path = self._archive(base, self._entries(
-				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")], mixed_case=True))
+			pet = char_row("COS_P_DOG", 9001)
+			item = scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")
+			pet[items.ICON], item[items.ICON] = "cos\\dog.ddj", "cos\\dog_scroll.ddj"
+			entries = self._entries([pet], [item], mixed_case=True)
+			entries["media/icon/cos/dog.ddj"] = b"portrait"
+			entries["media/icon/cos/dog_scroll.ddj"] = b"scroll"
+			zip_path, pin_path = self._archive(base, entries)
 			report = self._run(zip_path, pin_path, native, output)
 			self.assertTrue(report["enabled"])
 			self.assertEqual([kind["family"] for kind in report["added"]], ["COS_P_DOG"])
 			text_root = pk2_fixture.variant_text(output)
 			self.assertTrue((text_root / importer.ARCHIVE_SOURCE["char_shard"]).exists())
 			self.assertEqual(pk2_fixture.read_variant(native, output, "Data/res/cos/newpet.bsr"), b"bsr")
+			self.assertEqual(pk2_fixture.read_variant(native, output, "Media/icon/cos/dog.ddj"), b"portrait")
+			self.assertEqual(pk2_fixture.read_variant(native, output, "Media/icon/cos/dog_scroll.ddj"), b"scroll")
 			marker = json.loads((output / importer.ARCHIVE_SOURCE["report"]).read_text(encoding="utf-8"))
 			self.assertEqual(marker["idMap"]["COS_P_DOG"]["target"], 9001)
 			removed = self._run(zip_path, pin_path, native, output, env={})
 			self.assertFalse(removed["enabled"])
 			self.assertFalse((text_root / importer.ARCHIVE_SOURCE["char_shard"]).exists())
+			with game_tree.variant_tree(native, output) as variant:
+				self.assertFalse(variant.exists("Media/icon/cos/dog.ddj"))
+				self.assertFalse(variant.exists("Media/icon/cos/dog_scroll.ddj"))
 
 	# ================
 	# _mall
@@ -790,7 +801,7 @@ class PetIconTest(unittest.TestCase):
 
 	def test_missing_icons_are_copied_native_ones_kept_and_absent_ones_reported(self):
 		with tempfile.TemporaryDirectory() as folder:
-			native = pk2_fixture.native_client(Path(folder) / "native", {f"{importer.ICON_FOLDER}/cos/native_pet.ddj": b"native"})
+			native = pk2_fixture.native_client(Path(folder) / "native", {f"{pet_icons.ICON_FOLDER}/cos/native_pet.ddj": b"native"})
 			output = Path(folder) / "out"
 			later = {"cos/item_cos_p_event_winter_snowman.ddj": b"snowman"}
 			report = {}
@@ -801,22 +812,22 @@ class PetIconTest(unittest.TestCase):
 				self._row(items.UNUSED),
 			]
 			with game_tree.variant_tree(native, output) as variant:
-				importer.copy_icon_files(variant, importer.row_icons(rows, items.ICON), report, later.get)
+				pet_icons.copy_icon_files(variant, pet_icons.row_icons(rows, items.ICON), report, later.get)
 				self.assertEqual(report["icons"], ["cos/item_cos_p_event_winter_snowman.ddj"])
 				self.assertEqual(report["missingIcons"], ["cos/nowhere.ddj"])
-				self.assertEqual(variant.read(f"{importer.ICON_FOLDER}/cos/item_cos_p_event_winter_snowman.ddj"), b"snowman")
-				self.assertIsNone(variant.laid_file(f"{importer.ICON_FOLDER}/cos/native_pet.ddj"))
+				self.assertEqual(variant.read(f"{pet_icons.ICON_FOLDER}/cos/item_cos_p_event_winter_snowman.ddj"), b"snowman")
+				self.assertIsNone(variant.laid_file(f"{pet_icons.ICON_FOLDER}/cos/native_pet.ddj"))
 
 	def test_a_rebuild_removes_what_the_last_pass_copied(self):
 		with tempfile.TemporaryDirectory() as folder:
 			native = pk2_fixture.native_client(Path(folder) / "native", {})
-			gone = f"{importer.ICON_FOLDER}/cos/gone.ddj"
+			gone = f"{pet_icons.ICON_FOLDER}/cos/gone.ddj"
 			first = {}
 			with game_tree.variant_tree(native, Path(folder) / "out") as variant:
-				importer.copy_icon_files(variant, ["cos/gone.ddj"], first, {"cos/gone.ddj": b"x"}.get)
+				pet_icons.copy_icon_files(variant, ["cos/gone.ddj"], first, {"cos/gone.ddj": b"x"}.get)
 				self.assertIsNotNone(variant.laid_file(gone))
 				second = {"_prior": first}
-				importer.copy_icon_files(variant, [], second, {}.get)
+				pet_icons.copy_icon_files(variant, [], second, {}.get)
 				self.assertFalse(variant.exists(gone))
 			self.assertEqual(second["icons"], [])
 			self.assertNotIn("_prior", second)
@@ -828,7 +839,7 @@ class PetIconTest(unittest.TestCase):
 		skill[importer.SKILL_ICON] = "pet2\\skill\\pet2_skill_ass_short_a.ddj"
 		unused = ["0"] * (importer.SKILL_ICON + 1)
 		unused[importer.SKILL_ICON] = items.UNUSED
-		self.assertEqual(importer.row_icons([skill, unused, ["0"]], importer.SKILL_ICON), ["pet2/skill/pet2_skill_ass_short_a.ddj"])
+		self.assertEqual(pet_icons.row_icons([skill, unused, ["0"]], importer.SKILL_ICON), ["pet2/skill/pet2_skill_ass_short_a.ddj"])
 
 
 if __name__ == "__main__":

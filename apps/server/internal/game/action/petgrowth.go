@@ -32,6 +32,7 @@ import "opensro.online/server/internal/game/sookarena"
 import (
 	"strings"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
@@ -75,7 +76,7 @@ to its reference. Nil when none is out.
 */
 func (rt *Runtime) summonedAttackPet(c *enterworld.Character) *enterworld.CharacterCOS {
 	for _, pet := range c.Companions() {
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReferenceVerdict(pet)
 		if pet.Summoned && pet.CurrentHP != 0 && ok && isAttackPetRef(ref) {
 			return pet
 		}
@@ -163,7 +164,7 @@ Called inside the reward's character transaction.
 func (rt *Runtime) awardAttackPetExperience(c *enterworld.Character, target monster.Instance, damage uint32, factor float32, nowMs int64) (owner, area []wire.Frame) {
 	ownerPercent := paramJobPercent(c, paramExpRate, nowMs) + paramJobPercent(c, paramPremiumExpRate, nowMs)
 	for _, pet := range c.Companions() {
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReference(pet, c)
 		if !pet.Summoned || pet.CurrentHP == 0 || !ok || !isAttackPetRef(ref) {
 			continue
 		}
@@ -182,9 +183,7 @@ func (rt *Runtime) awardAttackPetExperience(c *enterworld.Character, target mons
 			bonus += int64(float64(exp) * float64(petPercent))
 		}
 		exp += max(bonus, 0)
-		if target.Arena {
-			exp = sookarena.Fivefold(exp)
-		}
+		exp = sookarena.Experience(target, exp)
 		private, public := rt.applyAttackPetExperience(c, pet, ref, exp, target.Gid)
 		owner = append(owner, private...)
 		area = append(area, public...)
@@ -208,7 +207,7 @@ func (rt *Runtime) awardAttackPetPvPExperience(killer, victim *enterworld.Charac
 	}
 	source := enterworld.ObjectIDForCharacter(victim)
 	for _, pet := range killer.Companions() {
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReference(pet, killer)
 		if !pet.Summoned || pet.CurrentHP == 0 || !ok || !isAttackPetRef(ref) {
 			continue
 		}
@@ -246,10 +245,11 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	// Port-only, not native: the closed beta's growth pace uses the same band
 	// as a character at min(owner, pet) would (issue #6106). An owner past the
 	// boosted bands must not drag a lower pet down to retail kill rates; the
-	// pet still never passes the owner (the bank below). Nil is native.
+	// pet still never passes the owner (the bank below). A gain of several
+	// levels takes each level's own pace (domain.PacedGain). Nil is native.
 	if rt.PetExpPace != nil {
-		paceLevel := petGrowthPaceLevel(c, int64(pet.Level))
-		delta = int64(min(float64(delta)*max(rt.PetExpPace(paceLevel), 1), float64(1<<62)))
+		held := int64(min(pet.Experience, uint64(1<<62)))
+		delta = domain.PacedGain(rt.PetExpPace, levels.ExpRequired, petGrowthPaceLevel(c, int64(pet.Level)), held, delta)
 	}
 	required, known := levels.ExpRequired(int64(ref.Level))
 	if !known || required <= 0 {
@@ -293,7 +293,7 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	pet.Experience = uint64(exp)
 	if form != ref {
 		pet.RefObjID, pet.Codename, pet.Level = form.RefObjID, form.Codename, form.Level
-		if effective, valid := rt.cosReference(pet); valid {
+		if effective, valid := rt.cosReference(pet, c); valid {
 			form = effective
 		}
 		pet.CurrentHP, pet.CurrentMP, pet.Satiety = form.MaxHP, form.MaxMP, petLevelUpSatiety
@@ -309,7 +309,7 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	if form != ref {
 		// A new form's effective max is not the catalog max the client
 		// divides by: publish it with the gain (#1896).
-		owner = append(owner, rt.petEffectiveMaxFrames(pet, rt.Now().UnixMilli())...)
+		owner = append(owner, rt.petEffectiveMaxFrames(pet, rt.Now().UnixMilli(), c)...)
 	}
 	return owner, area
 }

@@ -436,3 +436,32 @@ func TestMergeTargetSlot(t *testing.T) {
 		t.Fatal("a non-stackable found a merge target")
 	}
 }
+
+/*
+================
+TestRewardSaleSplitAndMerge
+================
+*/
+func TestRewardSaleSplitAndMerge(t *testing.T) {
+	a, b := potionWithCount(13, 20), potionWithCount(14, 10)
+	a.CharacterBound, b.CharacterBound = true, true
+	a.RewardSale = true
+	inv := New([]Item{a, b}, domain.DefaultInventorySize)
+	if _, fault := inv.Transfer(13, 21, 5, potionCap); fault != nil {
+		t.Fatal(fault)
+	}
+	split, ok := inv.At(21)
+	if !ok || !split.RewardSale || !split.CharacterBound {
+		t.Fatal("split lost the sale mark")
+	}
+	if _, fault := inv.Transfer(21, 14, 2, potionCap); fault == nil {
+		t.Fatal("combined marked and unmarked goods")
+	}
+	if _, fault := inv.Transfer(21, 13, 5, potionCap); fault != nil {
+		t.Fatal(fault)
+	}
+	got, _ := inv.At(13)
+	if !got.RewardSale || got.Quantity != 20 {
+		t.Fatal("merge changed the marked supply")
+	}
+}

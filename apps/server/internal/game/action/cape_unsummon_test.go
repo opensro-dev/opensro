@@ -15,6 +15,7 @@ package action
 
 import (
 	"encoding/binary"
+	"opensro.online/server/internal/domain"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -143,6 +144,7 @@ frames publish behind the move answer.
 */
 func TestCapeEquipDismissesSummonedGrowthPet(t *testing.T) {
 	rt, c, refs := capeUnsummonWorld(t)
+	rt.AttackPetExpansion = true
 	useSummonerFixture(t, rt, c, 23, refs.staticItemSource["SUMMON_ATTACK"])
 	pet := c.Companions()[0]
 	if !pet.Summoned {
@@ -150,6 +152,9 @@ func TestCapeEquipDismissesSummonedGrowthPet(t *testing.T) {
 	}
 	gid := pet.GID
 	result := equipBagCape(t, rt, c)
+	if c.ItemGroupCooldowns[domain.CombatPetDeathCooldownGroup] != 0 {
+		t.Fatal("cape dismissal started the combat pet death lock")
+	}
 	record := companionRecord(c, gid)
 	if record == nil {
 		t.Fatal("growth pet record lost")

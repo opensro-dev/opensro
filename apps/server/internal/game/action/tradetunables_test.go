@@ -93,10 +93,12 @@ func TestRoutePercentReadsItsTunables(t *testing.T) {
 		want int64
 	}{
 		{"NPC_WC_SPECIAL", 1, 70}, {"NPC_CH_SPECIAL", 2, 70},
+		{"NPC_KT_SPECIAL", 2, 70}, {"NPC_WC_SPECIAL", 3, 70},
 		{"NPC_KT_SPECIAL", 1, 0}, {"NPC_CH_SPECIAL", 3, 0},
 		{"NPC_CA_SPECIAL", 1, 250}, {"NPC_CH_SPECIAL", 4, 250},
+		{"NPC_EU_SPECIAL", 2, 250}, {"NPC_WC_SPECIAL", 5, 250},
 		{"NPC_EU_SPECIAL", 1, 500}, {"NPC_CH_SPECIAL", 5, 500},
-		{"NPC_WC_SPECIAL", 5, 0},
+		{"NPC_WC_SPECIAL", 2, 0},
 	} {
 		if got := routePercent(origins, tc.npc, tc.item, s); got != tc.want {
 			t.Fatalf("%s item %d: %d%%, want %d%%", tc.npc, tc.item, got, tc.want)

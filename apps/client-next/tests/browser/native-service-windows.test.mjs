@@ -15,6 +15,28 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { assertNativeStretchRaster } from "./stretch-raster.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
+
+const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
+
+// How many frames a window may wait for its art.
+const ADMISSION_FRAMES = 600;
+
+/*
+================
+clickSaleSlot
+
+The test steps the game by hand. Keep drawing while the inventory holds
+its previous, disabled controls waiting for the next item's images.
+================
+*/
+async function clickSaleSlot( page, modifiers ) {
+	await page.waitForFunction( () => {
+		serviceFixture.draw();
+		return serviceFixture.semantics.controls.find( c => c.id === "slot:14" )?.disabled === false;
+	} );
+	await page.locator( '[data-ui-id="slot:14"]' ).click( { modifiers } );
+}
 
 test( "native service windows admit assets and preserve typed transactions", { timeout: 120000 }, async () => {
 	const { browser, page } = await launchProbeBrowser();
@@ -27,7 +49,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 		await page.waitForFunction( () =>
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
-		await page.evaluate( async () => {
+		await page.evaluate( async levelCap => {
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
@@ -37,6 +59,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			const assets = createAssets(),
 				renderer = createRenderer( document.querySelector( "canvas" ) ),
 				commands = [];
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let semantics, scene;
 			const ui = createUi( {
 				assets,
@@ -83,6 +106,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			const state = {
 				session: { phase: "world", revision: 1, character: "Fixture" },
 				gameplay: {
+					levelCap,
 					localGid: 1,
 					target: 2,
 					inventorySlotCount: 45,
@@ -202,7 +226,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			};
 			serviceFixture.draw();
 			ui.event( { kind: "activate", id: "open-window:Shop" } );
-		} );
+		}, configuredLevelCap() );
 		await mkdir( "temp/artifacts/native-service-windows", { recursive: true } );
 		for ( const panel of [ "Shop", "Guild", "Alchemy", "COS inventory" ] ) {
 			await page.evaluate(
@@ -308,11 +332,15 @@ test( "native service windows admit assets and preserve typed transactions", { t
 		);
 		// A store offer dragged onto a bag slot opens the purchase box a click
 		// opens (59B1D0); dropped anywhere else it does nothing.
+		await page.evaluate( () => serviceFixture.event( { kind: "activate", id: "open-window:Shop" } ) );
+		await page.waitForFunction( () => {
+			serviceFixture.draw();
+			return !serviceFixture.stats().windowMissing.length &&
+				serviceFixture.semantics.controls.some( c => c.id === "shop-offer:0" );
+		} );
 		const dragOffer = onBag =>
-			page.evaluate( bag => {
+			page.evaluate( async ( [bag, frames] ) => {
 				const f = serviceFixture;
-				f.event( { kind: "activate", id: "open-window:Shop" } );
-				f.draw();
 				const target = f.semantics.controls.find( c => c.id === "slot:20" ).rect;
 				const sent = f.commands.length;
 				f.event( { kind: "drag", id: "shop-offer:0", dx: 1, dy: 1 } );
@@ -324,11 +352,16 @@ test( "native service windows admit assets and preserve typed transactions", { t
 					y: bag ? target[1] + 16 : 2
 				} );
 				f.draw();
+				// The box shows once its own art is admitted.
+				for ( let i = 0; i < frames && f.stats().windowMissing.length; i++ ) {
+					await new Promise( requestAnimationFrame );
+					f.draw();
+				}
 				return {
 					dialog: f.semantics.controls.some( c => c.id === "shop-trade" ),
 					sent: f.commands.slice( sent ).filter( c => c.command?.kind === "shop-buy" ).length
 				};
-			}, onBag );
+			}, [ onBag, ADMISSION_FRAMES ] );
 		assert.deepEqual( await dragOffer( false ), { dialog: false, sent: 0 }, "a drop off the bag buys nothing" );
 		assert.deepEqual( await dragOffer( true ), { dialog: true, sent: 0 }, "a drop on the bag asks the quantity" );
 		await page.evaluate( () => {
@@ -611,14 +644,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			);
 			assert.equal( await quantity.count(), 0 );
 			const sellBefore = await page.evaluate( () => serviceFixture.commands.length );
-			// The fixture draws only on request; the runtime draws every frame. Keep
-			// drawing until the window re-admits after the buy (endWindow holds the
-			// previous window, controls disabled, until its new images are resident).
-			await page.waitForFunction( () => {
-				serviceFixture.draw();
-				return serviceFixture.semantics.controls.find( c => c.id === "slot:14" )?.disabled === false;
-			} );
-			await page.locator( '[data-ui-id="slot:14"]' ).click( { modifiers } );
+			await clickSaleSlot( page, modifiers );
 			await page.evaluate( () => serviceFixture.draw() );
 			assert.deepEqual(
 				await page.evaluate(
@@ -632,14 +658,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			assert.equal( await quantity.count(), 0 );
 		}
 		for ( const modifiers of [ [ "Shift" ], [ "Shift", "Alt" ] ] ) {
-			// The fixture draws only on request; the runtime draws every frame. Keep
-			// drawing until the window re-admits after the buy (endWindow holds the
-			// previous window, controls disabled, until its new images are resident).
-			await page.waitForFunction( () => {
-				serviceFixture.draw();
-				return serviceFixture.semantics.controls.find( c => c.id === "slot:14" )?.disabled === false;
-			} );
-			await page.locator( '[data-ui-id="slot:14"]' ).click( { modifiers } );
+			await clickSaleSlot( page, modifiers );
 			await page.evaluate( () => serviceFixture.draw() );
 			assert.equal(
 				await page.locator( '[data-ui-id="split-amount"]' ).count(),
@@ -660,7 +679,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			await page.evaluate( () => serviceFixture.draw() );
 		}
 		const altBefore = await page.evaluate( () => serviceFixture.commands.length );
-		await page.locator( '[data-ui-id="slot:14"]' ).click( { modifiers: [ "Alt" ] } );
+		await clickSaleSlot( page, [ "Alt" ] );
 		await page.evaluate( () => serviceFixture.draw() );
 		assert.equal(
 			await page.evaluate(
@@ -682,7 +701,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			f.draw();
 		} );
 		const warningBefore = await page.evaluate( () => serviceFixture.commands.length );
-		await page.locator( '[data-ui-id="slot:14"]' ).click( { modifiers: [ "Control" ] } );
+		await clickSaleSlot( page, [ "Control" ] );
 		await page.evaluate( () => serviceFixture.draw() );
 		assert.equal( await page.locator( '[data-ui-id="shop-warning-confirm"]' ).count(), 1 );
 		assert.equal(
@@ -713,7 +732,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 				f.draw();
 				return f.commands.length;
 			}, patch );
-			await page.locator( '[data-ui-id="slot:14"]' ).click( { modifiers: [ "Control" ] } );
+			await clickSaleSlot( page, [ "Control" ] );
 			await page.evaluate( () => serviceFixture.draw() );
 			assert.equal(
 				await page.evaluate(
@@ -725,9 +744,9 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			);
 			assert.equal( await page.locator( '[data-ui-id="shop-warning-confirm"]' ).count(), 0 );
 		}
-		const admission = await page.evaluate( () => {
+		const admission = await page.evaluate( closeShop => {
 			const f = serviceFixture, g = f.state.gameplay;
-			f.event( { kind: "activate", id: "open-window:" } );
+			f.event( { kind: "activate", id: closeShop } );
 			f.draw();
 			const accepted = g.shop;
 			g.shopCompletionRevision = 0;
@@ -746,7 +765,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			g.shopCompletionRevision = 2;
 			f.draw();
 			const granted = f.stats().panel;
-			f.event( { kind: "activate", id: "open-window:" } );
+			f.event( { kind: "activate", id: closeShop } );
 			f.draw();
 			f.event( { kind: "activate", id: "shop-open" } );
 			f.event( { kind: "activate", id: "open-window:Inventory" } );
@@ -754,11 +773,11 @@ test( "native service windows admit assets and preserve typed transactions", { t
 			g.shop = { ...accepted };
 			f.draw();
 			return { pending, stale, refused, granted, cancelled: f.stats().panel };
-		} );
+		}, panelCloseId( "Shop" ) );
 		assert.deepEqual( admission, { pending: "", stale: "", refused: "", granted: "Shop", cancelled: "Inventory" } );
-		await page.evaluate( () => {
+		await page.evaluate( closeBag => {
 			const f = serviceFixture;
-			f.event( { kind: "activate", id: "open-window:" } );
+			f.event( { kind: "activate", id: closeBag } );
 			f.state.entities = [ {
 				gid: 2,
 				refObjId: 7526,
@@ -786,7 +805,7 @@ test( "native service windows admit assets and preserve typed transactions", { t
 				}
 			};
 			f.draw();
-		} );
+		}, panelCloseId( "Inventory" ) );
 		await page.waitForFunction( () => {
 			serviceFixture.draw();
 			return serviceFixture.semantics?.controls.some( c => c.id === "npc-choice:5" ) &&

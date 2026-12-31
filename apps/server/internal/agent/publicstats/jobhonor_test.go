@@ -30,16 +30,11 @@ character without a job alias, each with live standings.
 ================
 */
 func honorService() *Service {
-	char := func(id int64, name, alias string, hidden bool) *domain.Character {
-		c := &domain.Character{ID: id, Name: name, PublicHidden: hidden}
-		c.Job.Alias = alias
-		return c
-	}
 	chars := []*domain.Character{
-		char(1, "TraderChar", "GoldRoad", false),
-		char(2, "ThiefChar", "NightCat", false),
-		char(3, "HiddenChar", "Shade", true),
-		char(4, "NoAliasChar", "", false),
+		honorChar(1, "TraderChar", domain.JobTrader, "GoldRoad", false),
+		honorChar(2, "ThiefChar", domain.JobThief, "NightCat", false),
+		honorChar(3, "HiddenChar", domain.JobTrader, "Shade", true),
+		honorChar(4, "NoAliasChar", domain.JobTrader, "", false),
 	}
 	standings := []jobhonor.Standing{
 		{CharacterID: 1, Job: jobhonor.JobTrader, Points: 400, Rank: 1, Tier: jobhonor.TierKing, Held: jobhonor.TierGold},
@@ -55,6 +50,19 @@ func honorService() *Service {
 			return standings[:1], time.Date(2026, 11, 16, 5, 0, 0, 0, time.UTC), nil
 		},
 	})
+}
+
+/*
+================
+honorChar
+
+A character holding one job under one alias.
+================
+*/
+func honorChar(id int64, name string, job uint8, alias string, hidden bool) *domain.Character {
+	c := &domain.Character{ID: id, Name: name, PublicHidden: hidden}
+	c.Job.Type, c.Job.Alias = job, alias
+	return c
 }
 
 /*
@@ -117,5 +125,34 @@ func TestJobHonorBoardIsUnservedWithTheFlagOff(t *testing.T) {
 	s := New(Sources{Characters: func() []*domain.Character { return nil }})
 	if code, _, _ := honorGet(t, s, ""); code != http.StatusNotFound {
 		t.Fatalf("off answered %d", code)
+	}
+}
+
+func TestJobHonorRowsNameTheAliasOfTheirOwnJob(t *testing.T) {
+	// A thief turned trader under the Job War kept its thief alias; one
+	// that changed league without it kept none.
+	kept := honorChar(1, "KeptChar", domain.JobTrader, "TradeName", false)
+	kept.KeepJob(domain.KeptJob{Type: domain.JobThief, Alias: "ThiefName"})
+	lost := honorChar(2, "LostChar", domain.JobTrader, "OtherTrade", false)
+	standings := []jobhonor.Standing{
+		{CharacterID: 1, Job: jobhonor.JobThief, Points: 900, Rank: 1},
+		{CharacterID: 1, Job: jobhonor.JobTrader, Points: 500, Rank: 1},
+		{CharacterID: 2, Job: jobhonor.JobThief, Points: 700, Rank: 2},
+	}
+	s := New(Sources{
+		Characters:      func() []*domain.Character { return []*domain.Character{kept, lost} },
+		Now:             func() time.Time { return honorNow },
+		JobHonorCurrent: func() ([]jobhonor.Standing, error) { return standings, nil },
+		JobHonorPrevious: func() ([]jobhonor.Standing, time.Time, error) {
+			return nil, honorNow, nil
+		},
+	})
+	_, body, raw := honorGet(t, s, "")
+	if len(body.Rows) != 2 || body.Rows[0].Alias != "ThiefName" || body.Rows[0].Job != "thief" ||
+		body.Rows[1].Alias != "TradeName" || body.Rows[1].Job != "trader" {
+		t.Fatalf("rows %+v", body.Rows)
+	}
+	if strings.Contains(raw, "OtherTrade") {
+		t.Fatalf("a thief row names the trader alias: %s", raw)
 	}
 }

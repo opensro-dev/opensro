@@ -52,6 +52,7 @@ export function reportedDegradedPipelines(): readonly string[] {
 	return [
 		"skeletal-animation",
 		"particle-presentation",
+		"particle-graph",
 		"flare-visibility",
 		"weather-thunder"
 	];
@@ -107,6 +108,29 @@ export function isGpuToken( value: string ): boolean {
 
 /*
 ================
+ParticleGraphFacts
+
+The particle graph passes build in the background after the renderer has
+started (particle-graphs.ts), and a one-shot effect that begins before
+they are ready never shows. graphsReady is whether both passes are built,
+graphsBuildMs how long the build took (so far, while it still runs), and
+graphsEarly how many graph effects began while it ran. graphsAlive is how
+many effects stand, graphsHeld how many of them draw nothing while they
+catch up, and graphsTicks the simulation ticks the last frame ran for all
+of them: a slow frame runs more.
+================
+*/
+export interface ParticleGraphFacts {
+	readonly graphsReady: boolean;
+	readonly graphsBuildMs: number;
+	readonly graphsEarly: number;
+	readonly graphsAlive: number;
+	readonly graphsHeld: number;
+	readonly graphsTicks: number;
+}
+
+/*
+================
 GpuFacts
 ================
 */
@@ -119,5 +143,21 @@ export interface GpuFacts {
 	};
 	readonly vendor?: string;
 	readonly architecture?: string;
+	// The browser's software renderer stands in for the graphics chip.
+	readonly software?: boolean;
 	readonly degradedPipelines?: readonly string[];
+	readonly particleGraphs?: ParticleGraphFacts;
+}
+
+/*
+================
+particleGraphsSettled
+
+Whether the particle graph passes are built or never will be: until then
+a graph effect is part of the scene but draws nothing.
+================
+*/
+export function particleGraphsSettled( facts: GpuFacts | null ): boolean {
+	const graphs = facts?.particleGraphs;
+	return !graphs || graphs.graphsReady || facts.degradedPipelines?.includes( "particle-graph" ) === true;
 }

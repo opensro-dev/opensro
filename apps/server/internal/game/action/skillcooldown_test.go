@@ -116,3 +116,32 @@ func TestCooldownLookupSelectsNativeMapAndZeroBypass(t *testing.T) {
 		t.Fatal("individual cooldown did not honor its exact deadline")
 	}
 }
+
+/*
+================
+TestLaterChainStageKeepsTheRootCooldown
+
+The stage shares the root's family and authors the same reuse. Its hit starts
+the common action recovery and leaves the root's deadline alone.
+================
+*/
+func TestLaterChainStageKeepsTheRootCooldown(t *testing.T) {
+	const stageDelayMs, reuseMs, family = 800, 8000, 768
+	for _, shared := range []uint8{0, 36} {
+		rt, clock, c, _ := newCombatTestRuntime(t, 100)
+		now := clock.NowMs()
+		root := enterworld.SkillRow{ID: 1, Group: family, CoolTimeGroup: shared, ChainNext: 2,
+			ActionKind: 2, ActionCastingTimeMs: 300, ActionDurationMs: 700, CoolTimeMs: reuseMs}
+		stage := root
+		stage.ID, stage.CoolTimeGroup, stage.ChainNext, stage.LinkedSkillID = 2, 0, 0, root.ID
+		rt.registerPlayerSkillCooldown(testDivision, c, root, now)
+		recovery := c.SkillActionRecoveryUntilMs
+		rt.registerPlayerSkillCooldown(testDivision, c, stage, now+stageDelayMs)
+		if got := skillCooldownDeadline(c, root); got != now+reuseMs {
+			t.Fatalf("shared group %d: the later stage moved the reuse to %d, want %d", shared, got-now, reuseMs)
+		}
+		if c.SkillActionRecoveryUntilMs != recovery+stageDelayMs {
+			t.Fatalf("shared group %d: the later stage lost its action recovery", shared)
+		}
+	}
+}

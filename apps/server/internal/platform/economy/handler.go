@@ -128,10 +128,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		s.serveChristmasGifts(w, r, at)
 		return
 	}
-	if route == "distribution" {
+	if route == "distribution" || route == "wealth" {
 		block, known := blocks[q.Get("division")]
 		if !known {
 			writeError(w, http.StatusNotFound, queryError{"bad_metric", "unknown division"})
+			return
+		}
+		if route == "wealth" {
+			serveWealth(w, block, q.Get("page"))
 			return
 		}
 		writeJSON(w, block)

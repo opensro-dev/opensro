@@ -77,5 +77,5 @@ Every ten flakes in the bag buy a rolled gift at once.
 ================
 */
 func (rt *Runtime) ExchangeChristmasSnowflakes(character *enterworld.Character, npcCodename string) ([]wire.Frame, error) {
-	return rt.exchangeTokens(rt.christmasExchange(), character, npcCodename)
+	return rt.exchangeWinterGifts(character, npcCodename)
 }

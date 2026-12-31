@@ -715,6 +715,36 @@ func TestHandleChatStallReachesTheStall(t *testing.T) {
 	}
 }
 
+type stubCamps struct {
+	names  []string
+	inCamp bool
+}
+
+func (s stubCamps) CampChatAudience(string, *enterworld.Character) ([]string, bool) {
+	return s.names, s.inCamp
+}
+
+func TestHandleChatAcademyReachesCampMembers(t *testing.T) {
+	sender := &enterworld.Character{ID: 7, Name: "Alfa"}
+	deps := testDeps(sender)
+	views := Views{Camps: stubCamps{names: []string{"Bravo", "Alfa", "Cale"}, inCamp: true}}
+	outcome := HandleChat(deps, views, testDivision, sender, chatFrame(ChatTypeAcademy, 0xFF, "", "hi"))
+	if !bytes.Equal(outcome.Ack, []byte{0x01, ChatTypeAcademy, 0xFF}) {
+		t.Fatalf("ack = % X", outcome.Ack)
+	}
+	if len(outcome.Deliveries) != 2 || outcome.Deliveries[0].TargetName != "Bravo" || outcome.Deliveries[1].TargetName != "Cale" {
+		t.Fatalf("deliveries %+v", outcome.Deliveries)
+	}
+	want := append([]byte{ChatTypeAcademy, 4, 0, 'A', 'l', 'f', 'a'}, utf16LE("hi")...)
+	if !bytes.Equal(outcome.Deliveries[0].Payload, want) {
+		t.Fatalf("payload % X, want % X", outcome.Deliveries[0].Payload, want)
+	}
+	outside := HandleChat(deps, Views{Camps: stubCamps{}}, testDivision, sender, chatFrame(ChatTypeAcademy, 0xFF, "", "hi"))
+	if !bytes.Equal(outside.Ack, []byte{0x02, ChatErrNoAcademy, ChatTypeAcademy, 0xFF}) || len(outside.Deliveries) != 0 {
+		t.Fatalf("outside outcome %+v", outside)
+	}
+}
+
 /*
 ================
 TestHandleChatUncomposableTypeAcksInvalidCommand
@@ -724,7 +754,7 @@ func TestHandleChatUncomposableTypeAcksInvalidCommand(t *testing.T) {
 	sender := &enterworld.Character{ID: 7, Name: "Alfa"}
 	deps := testDeps(sender)
 	// A forged notice (7) must NEVER broadcast - error 8.
-	for _, chatType := range []uint8{6, 7, 0x0D, 0x10, 0xFE} {
+	for _, chatType := range []uint8{6, 7, 0x0D, 0xFE} {
 		outcome := HandleChat(deps, Views{Presence: stubPresence{}, Parties: stubParties{}}, testDivision, sender, chatFrame(chatType, 0xFF, "", "hi"))
 		if !bytes.Equal(outcome.Ack, []byte{0x02, 0x08, chatType, 0xFF}) {
 			t.Fatalf("type 0x%02X ack = % X, want 02 08 %02X FF", chatType, outcome.Ack, chatType)

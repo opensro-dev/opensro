@@ -57,7 +57,15 @@ import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-me
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
-import { finishIndex, INDEX_NAME, keepOnly, lookupStill, noteStill, openStillIndex } from "./portraitStillIndex.mjs";
+import {
+	finishIndex,
+	forgetStill,
+	INDEX_NAME,
+	keepOnly,
+	lookupStill,
+	noteStill,
+	openStillIndex
+} from "./portraitStillIndex.mjs";
 import {
 	DESCRIPTION_RECORD,
 	descriptionHash,
@@ -83,6 +91,8 @@ export const MONSTER_PORTRAIT_SIZE = 384;
 // not a PNG: the family and its cache check treat it as absent.
 const MIN_STILL_BYTES = 100;
 const STILL_TIMEOUT_MS = 45000;
+// A failed page stays unusable even when Chrome rejects its close.
+const retiredPages = new WeakSet();
 // Viewer pages drawing at once (collectPortraitRows): four drew 3.2x one
 // page's rate with identical bytes, and eight no faster (#4337).
 const PORTRAIT_DRAW_LANES = 4;
@@ -216,6 +226,19 @@ async function viewerStillInPage( { id, timeout } ) {
 
 /*
 ================
+retireViewerPage
+
+A timed-out navigation can interrupt a second navigation to about:blank.
+Dispose of this lane only and keep the original row error if Chrome exited.
+================
+*/
+async function retireViewerPage( page ) {
+	retiredPages.add( page );
+	await page.close().catch( () => {} );
+}
+
+/*
+================
 renderMonsterPortrait
 
 Keep one viewer page and renderer for the batch. Reload after a failed
@@ -242,7 +265,7 @@ export async function renderMonsterPortrait( page, base, refObjId, row ) {
 		if ( !match ) throw Error( `Monster ${refObjId} did not return a PNG still` );
 		return Buffer.from( match[1], "base64" );
 	} catch ( error ) {
-		await page.goto( "about:blank" );
+		await retireViewerPage( page );
 		throw monsterPortraitFailure( refObjId, row, error );
 	}
 }
@@ -289,7 +312,7 @@ export async function describeMonsterPortrait( page, base, refObjId, row ) {
 		}
 		return await page.evaluate( viewerDescribeInPage, { id: refObjId, timeout: STILL_TIMEOUT_MS } );
 	} catch ( error ) {
-		await page.goto( "about:blank" );
+		await retireViewerPage( page );
 		throw monsterPortraitFailure( refObjId, row, error );
 	}
 }
@@ -527,8 +550,7 @@ async function drawLane( queue, ports, state, lane ) {
 ================
 drawSlotAgain
 
-A lane's draw: a failed one is drawn again (renderMonsterPortrait left
-its page blank, so the next attempt loads a fresh viewer), up to
+A lane's draw: a failed one is drawn again on a fresh page, up to
 LANE_DRAW_ATTEMPTS, and the last attempt's error stands. Each failed
 attempt is logged with its row's error, so a flake stays visible.
 ================
@@ -665,8 +687,10 @@ viewerPage
 The page of one draw lane, opened on its first still.
 ================
 */
-async function viewerPage( run, lane ) {
-	run.viewer.pages[lane] ??= await run.viewer.browser.newPage( { viewport: STILL_VIEWPORT } );
+export async function viewerPage( run, lane ) {
+	const page = run.viewer.pages[lane];
+	if ( page && !retiredPages.has( page ) && !page.isClosed() ) return page;
+	run.viewer.pages[lane] = await run.viewer.browser.newPage( { viewport: STILL_VIEWPORT } );
 	return run.viewer.pages[lane];
 }
 
@@ -699,34 +723,65 @@ async function describeRow( run, row, lane ) {
 
 /*
 ================
-verifyGroups
+verifiedPortrait
 
-The verification draws of a build that drew (verificationPicks): each
-drawn non-representative must come out byte-identical to its group's
-still, or the description missed a pixel input and the build stops
-naming both references and the group.
+Compare current draws. A cached still can predate the current renderer.
+Replace it only if a fresh representative matches the sampled member
+byte for byte. Never retry a disagreement between two current draws.
 ================
 */
-async function verifyGroups( run, groups, groupBytes ) {
+export async function verifiedPortrait( group, member, expected, cached, render ) {
+	const actual = await render( member );
+	if ( actual.equals( expected ) ) return expected;
+	const representative = group.representative;
+	if ( cached && actual.equals( await render( representative ) ) ) return actual;
+	throw Error(
+		`Monster portrait verification failed: ${representative.refObjId} and ` +
+			`${member.refObjId} share description ${group.hash} but drew different stills`
+	);
+}
+
+/*
+================
+verifyGroups
+
+A group's first verified sample fixes the expected bytes for every
+subsequent sample. Commit refreshed cache entries only after all agree.
+================
+*/
+async function verifyGroups( run, groups, groupBytes, groupSource, collected ) {
 	const picks = verificationPicks( groups, `${run.parts.code}:${run.parts.viewerData}` );
-	let verified = 0;
-	for ( const { group, member } of picks ) {
-		const expected = groupBytes.get( group.representative.refObjId );
-		if ( !expected ) continue;
-		const bytes = await renderMonsterPortrait(
+	const checked = new Set();
+	const refreshed = new Map();
+	const render = async row =>
+		renderMonsterPortrait(
 			await viewerPage( run, 0 ),
 			run.viewer.base,
-			member.refObjId,
-			member
+			row.refObjId,
+			row
 		);
-		if ( !bytes.equals( expected ) ) {
-			throw Error(
-				`Monster portrait verification failed: ${group.representative.refObjId} and ` +
-					`${member.refObjId} share description ${group.hash} but drew different stills`
-			);
+	let verified = 0;
+	for ( const { group, member } of picks ) {
+		const id = group.representative.refObjId;
+		const expected = groupBytes.get( id );
+		if ( !expected ) continue;
+		const cached = groupSource.get( id ) === "cache" && !checked.has( id );
+		const bytes = await verifiedPortrait( group, member, expected, cached, render ).catch( async error => {
+			await forgetStill( run.index, group.key );
+			throw error;
+		} );
+		if ( bytes !== expected ) {
+			groupBytes.set( id, bytes );
+			groupSource.set( id, "drawn" );
+			refreshed.set( group.key, bytes );
 		}
+		checked.add( id );
 		verified++;
 	}
+	for ( const [key, bytes] of refreshed ) {
+		await noteStill( run.index, key, await publishStill( bytes ) );
+	}
+	collected.drawn += refreshed.size;
 	return verified;
 }
 
@@ -853,7 +908,9 @@ async function publishPortraits( run ) {
 	down ??= collected.down;
 	const groupBytes = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.bytes ] ) );
 	const groupSource = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.source ] ) );
-	const verified = !down && collected.drawn > 0 ? await verifyGroups( run, groups, groupBytes ) : 0;
+	const verified = !down && collected.drawn > 0 ?
+		await verifyGroups( run, groups, groupBytes, groupSource, collected ) :
+		0;
 	const outcomes = [], missing = [];
 	for ( const row of run.references ) {
 		const group = groupOf.get( row.refObjId );

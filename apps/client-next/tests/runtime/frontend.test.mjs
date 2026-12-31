@@ -112,6 +112,11 @@ test("creation cancellation returns from the current camera pose over two second
 	const end = camera.step( 1 );
 	assert.equal( end.complete, true );
 	assert.equal( end.camera.target[0], 20 );
+	assert.equal( camera.step( 0 ), end );
+	assert.equal( camera.step( 1 ), end );
+	camera.install( { keys: [ key( 0, 40 ) ], target: 2, mode: "transition" } );
+	camera.completeTransition();
+	assert.equal( camera.step( 0 ).camera.target[0], 40 );
 });
 test("frontend readiness is scoped to its generation and departure waits for its fade", () => {
 	const flow = createFrontendFlow(), stale = flow.snapshot().generation;
@@ -865,4 +870,18 @@ test("a held character clock reaches the session sender as one degraded report",
 	// The queue is drained by the step: the next frame reports nothing more.
 	frontend.step( session, now += 100 );
 	assert.equal( sent.filter( command => command.kind === "client-report" ).length, 1 );
+});
+
+test("disconnect Confirm returns to login even if logout stalls or fails between frames", () => {
+	for ( const phase of [ "authenticating", "failed", "signed-out" ] ) {
+		const f = entryFixture();
+		f.toDock();
+		f.bind( "world" );
+		f.frontend.worldReady();
+		assert.equal( f.bind( "disconnected" ).phase, "world" );
+		f.bind( phase );
+		for ( let i = 0; i < 40 && f.frontend.snapshot().phase !== "login"; i++ ) f.step();
+		assert.equal( f.frontend.snapshot().phase, "login", phase );
+		f.frontend.dispose();
+	}
 });

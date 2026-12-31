@@ -11,7 +11,44 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/clientdata"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
+
+const (
+	ferryRockRegion       = 0x5B8F
+	ferryRockAsset        = 1031
+	ferryRockX            = 1880
+	ferryRockZ            = 1110
+	ferryRecoveryDistance = 10
+)
+
+/*
+================
+TestTransportStandAtTarimFerry
+
+The trade route rock has a closed outline. The adjacent mainland
+stand is one metre away and must remain stable on the next query.
+================
+*/
+func TestTransportStandAtTarimFerry(t *testing.T) {
+	v := NewAuthorityValidator(gamedatatest.Paths(t).WorldAuthorityDir)
+	at := simulation.Spawn{RegionID: ferryRockRegion, X: ferryRockX, Z: ferryRockZ}
+	at.Y, _ = v.TerrainHeightAt(at.RegionID, at.X, at.Z)
+	if asset, blocked := v.InsideClosedObject(at); !blocked || asset != ferryRockAsset {
+		t.Fatal("expected a closed ferry rock", asset, blocked)
+	}
+	next, ok := v.TransportStand(at)
+	if !ok || simulation.WorldDistance2D(at, next) != ferryRecoveryDistance {
+		t.Fatalf("no local exit: %+v", next)
+	}
+	if again, valid := v.TransportStand(next); !valid || again != next {
+		t.Fatal("exit was not stable")
+	}
+	if _, changed, _ := v.RelocateStrandedSpawn(at); changed {
+		t.Fatal("cart rescue enabled player rescue")
+	}
+}
 
 /*
 ================
@@ -163,5 +200,40 @@ func TestRelocateStrandedSpawnSkipsAnEnclosedTileCentre(t *testing.T) {
 	}
 	if _, again, _ := v.RelocateStrandedSpawn(rescued); again {
 		t.Fatalf("the rescue point is itself stranded: %+v", rescued)
+	}
+}
+
+/*
+================
+TestOpenRoomsOpensTheTrialArenasOnly
+
+The two trial arenas are one walled object each, whose cells are the
+floor (the stands are quest.HwanTrialStands). Opened, their stands are
+free; a rock elsewhere is still a closed object.
+================
+*/
+func TestOpenRoomsOpensTheTrialArenasOnly(t *testing.T) {
+	// The arenas' regions come with the Blue Berserk quests.
+	clientdata.RequireGameDataImport(t, "cap110-quest-monsters")
+	v := NewAuthorityValidator(gamedatatest.Paths(t).WorldAuthorityDir)
+	stands := []simulation.Spawn{
+		{RegionID: 22966, X: 1043, Y: 52, Z: 1087},
+		{RegionID: 22454, X: 1195, Y: 91, Z: 653},
+	}
+	for _, stand := range stands {
+		if _, inside := v.InsideClosedObject(stand); !inside {
+			t.Fatalf("control: the arena stand %+v is not inside its walled object", stand)
+		}
+	}
+	v.OpenRooms(stands)
+	for _, stand := range stands {
+		if asset, inside := v.InsideClosedObject(stand); inside {
+			t.Fatalf("the arena stand %+v still counts as inside asset %d", stand, asset)
+		}
+	}
+	rock := simulation.Spawn{RegionID: ferryRockRegion, X: ferryRockX, Z: ferryRockZ}
+	rock.Y, _ = v.TerrainHeightAt(rock.RegionID, rock.X, rock.Z)
+	if asset, inside := v.InsideClosedObject(rock); !inside || asset != ferryRockAsset {
+		t.Fatalf("the ferry rock opened with the arenas: asset %d inside %t", asset, inside)
 	}
 }

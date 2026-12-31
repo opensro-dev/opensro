@@ -135,6 +135,26 @@ type activityBlockMemo struct {
 
 /*
 ================
+controlHolds
+
+Whether a control binding keeps the wanderer from being suspended. The
+native guard refuses every bound actor. Port-only: a dead summoner's
+minions stay in the world for good and keep their binding, so under that
+guard every killed unique left its wave stepping each tick until the next
+restart (#4587). A summoned binding to a dead or missing summoner has
+nobody to follow, and stops holding. An owned or passive controller may
+stand outside the monster population, so those always hold.
+================
+*/
+func (ops *MonsterMoverOps) controlHolds(division string, gid uint32, m *monster.MoverState) bool {
+	if m.ControlMode() != monster.ControlSummoned || m.Mode() != monster.MoverWandering {
+		return m.ControllerGID() != 0
+	}
+	return !ops.Monsters.summonerGone(division, gid, m.ControllerGID())
+}
+
+/*
+================
 activityBlockFor
 
 activityBlockFor is the gate's block resolution: memoized on the ops, so
@@ -163,69 +183,78 @@ func (ops *MonsterMoverOps) activityBlockFor(gid uint32, at Spawn) (worldgeom.Me
 	return block, ok
 }
 
-// runActivityGate precedes state expiry/acquisition (the retail server's
-// tactics tick entry runs its timer setter the same way).
-// A missing navigation answer is not an empty native message block.
-// The returned mover is the value the caller continues with: the gate's
-// own copy, which any commit it made has already carried into storage -
-// the caller must not re-read the row it just gated. The last answer
-// says whether a commit here advanced the row's generation: a pure
-// cadence re-check stamps the cadence in place (monsteractivity.go's
-// cadenceOnlyWrite) and leaves the generation, so the caller's chain
-// base still names the row; every other commit rewrites the row and
-// the caller must re-read before chaining generation-guarded commits
-// off it. The answer is load-bearing only on the unhandled return.
-func (ops *MonsterMoverOps) runActivityGate(division string, actor *monster.Instance, m monster.MoverState, now int64) ([]Frame, monster.MoverState, bool, bool) {
+/*
+================
+runActivityGate
+
+The gate precedes state expiry/acquisition (the retail server's
+tactics tick entry runs its timer setter the same way).
+A missing navigation answer is not an empty native message block.
+Update only the step's private mover. Passing it in place avoids copying
+the entire state into and out of every check between cadence deadlines.
+The caller continues with that same value. The last answer
+says whether a commit here advanced the row's generation: a pure
+cadence re-check stamps the cadence in place (monsteractivity.go's
+cadenceOnlyWrite) and leaves the generation, so the caller's chain
+base still names the row; every other commit rewrites the row and
+the caller must re-read before chaining generation-guarded commits
+off it. The answer is load-bearing only on the unhandled return.
+================
+*/
+func (ops *MonsterMoverOps) runActivityGate(division string, actor *monster.Instance, m *monster.MoverState, now int64) ([]Frame, bool, bool) {
 	if ops.activity == nil {
-		return nil, m, false, false
+		return nil, false, false
 	}
 	pending := m.Mode() == monster.MoverPending
-	if !pending && !monster.MaySuspendWander(actor.Nest.NativeTacticsFlags, m.ControllerGID() != 0, m.Mode()) {
-		return nil, m, false, false
+	if !pending && !monster.MaySuspendWander(actor.Nest.NativeTacticsFlags, ops.controlHolds(division, actor.Gid, m), m.Mode()) {
+		return nil, false, false
 	}
 	if m.Activity.Interval == 0 {
 		panic("monster activity cadence was not initialized at activation")
 	}
-	before := m
 	generationAdvanced := false
-	if m.Activity.Due(uint32(now)) {
+	// Due advances LastCheck. Keep the pre-check state for the commit guard.
+	next := m.Activity
+	if next.Due(uint32(now)) {
+		before := *m
+		m.Activity = next
 		b, ok := ops.activityBlockFor(actor.Gid, poseToSpawn(m.LivePoseAt(now, ops.GroundHeight)))
 		resolved := ok && !ops.activity.unresolved[ops.activity.world]
 		active := resolved && ops.activity.countedHere(b)
 		if pending && active {
-			mustMoverTransition(&m, monster.MoverEventActivityResumed, 0)
-			return ops.startWanderLeg(division, actor, ops.resolveTactics(actor), m, now), m, true, true
+			mustMoverTransition(m, monster.MoverEventActivityResumed, 0)
+			return ops.startWanderLeg(division, actor, ops.resolveTactics(actor), *m, now), true, true
 		}
 		if !pending && resolved && !active {
-			mustMoverTransition(&m, monster.MoverEventActivityLost, 0)
+			mustMoverTransition(m, monster.MoverEventActivityLost, 0)
 			m.BehaviorDeadlineMs = 0
 			pending = true
 		}
-		committed, cadenceOnly := ops.commitSteppedActivity(division, actor.Gid, before, m, now)
+		committed, cadenceOnly := ops.commitSteppedActivity(division, actor.Gid, before, *m, now)
 		if !committed {
-			return nil, m, true, false
+			return nil, true, false
 		}
 		generationAdvanced = !cadenceOnly
 	}
 	if !pending {
-		return nil, m, false, generationAdvanced
+		return nil, false, generationAdvanced
 	}
 	// The retail server's strategy clear clears the strategy target, but never stops the movement
 	// channel. Arrival runs the PENDING callback without entering IDLE.
-	if navigationNeedsContinuation(m, now) {
+	if navigationNeedsContinuation(*m, now) {
 		goal, _ := m.NavigationGoal()
-		return ops.commitSegment(division, actor, m, goal, actor.WalkSpeed(), currentChannel(m.Channel), now), m, true, true
+		return ops.commitSegment(division, actor, *m, goal, actor.WalkSpeed(), currentChannel(m.Channel), now), true, true
 	}
 	if m.ArriveMs > m.DepartMs && !m.InFlight(now) {
 		m.Pose = m.To
 		m.From, m.To = monster.Pose{}, monster.Pose{}
 		m.DepartMs, m.ArriveMs = 0, 0
 		if !m.NoteMoveStopped(m.Pose) {
-			mustMoverTransition(&m, monster.MoverEventSegmentArrived, 0)
+			mustMoverTransition(m, monster.MoverEventSegmentArrived, 0)
 		}
-		return ops.commitSteppedMoverFrames(division, actor.Gid, m, []Frame{correctionFrame(actor.Gid, m.Pose)}), m, true, true
+		return ops.commitSteppedMoverFrames(division, actor.Gid, *m, []Frame{correctionFrame(actor.Gid, m.Pose)}), true, true
 	}
-	return nil, m, true, generationAdvanced
+	return nil, true, generationAdvanced
 }
 
 // Clock consumption must not run IDLE's target-ledger entry effects. A

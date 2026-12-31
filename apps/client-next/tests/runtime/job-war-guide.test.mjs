@@ -10,8 +10,12 @@ SRO_JOB_WAR switch at world entry; off, the guide keeps the native rows.
 */
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+
+const JOB_WAR_CONFIG = new URL( "../../../server/config/jobwar/jobwar.json", import.meta.url );
+const { rewards: REWARDS, load: LOAD } = JSON.parse( readFileSync( JOB_WAR_CONFIG, "utf8" ) );
 
 /*
 ================
@@ -82,11 +86,22 @@ test("the guide lists the Job War only when the shard runs it", () => {
 	assert.throws( () => withJobWarGuide( taken, guides, { jobWar: true, honor: false } ), /id taken/ );
 });
 
+test("the shard guide shows only configured topics and keeps unknown rules hidden", () => {
+	const options = { jobWar: false, honor: false, topics: [ "sarin", "prize", "unknown" ] };
+	const rows = withJobWarGuide( [], jobWarGuides(), options );
+	assert.deepEqual( rows.map( a => a.title ), [ "Shard rules", "Magic POP gear", "Ch'in Tomb floor 5" ] );
+	assert.match( rows.map( textOf ).join( " " ), /05:00, 11:00, 17:00 and 23:00 UTC/ );
+});
+
 test("the guide names honor points only when the shard runs Activity Honor", () => {
 	const guides = jobWarGuides();
 	const text = honor =>
 		withJobWarGuide( [], guides, { jobWar: true, honor } ).filter( a => a.depth === 1 ).map( textOf ).join( " " );
-	assert.match( text( true ), /20 honor points/ );
+	assert.ok( text( true ).includes( REWARDS.hunterBase.honor + " Activity Honor for the escort" ) );
+	assert.ok( text( true ).includes( REWARDS.thiefSale.honorPerStar + " Activity Honor per star" ) );
+	assert.ok( text( true ).includes( REWARDS.thiefSale.honorCap + " Activity Honor per run" ) );
+	assert.ok( text( false ).includes( LOAD.maxLoadsPerRun + " loads" ) );
+	assert.doesNotMatch( text( true ), /more piles fall/ );
 	assert.doesNotMatch( text( false ), /honor/i );
 	assert.match( text( false ), /100,000,000 gold, 4,000 job EXP/ );
 	assert.match( text( false ), /12,000,000 gold, at most 160,000,000 gold a run/ );

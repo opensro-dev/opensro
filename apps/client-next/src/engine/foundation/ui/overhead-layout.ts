@@ -19,6 +19,7 @@ client loads (hwanleveldata.txt, textdata type 0x44 in its loader at
 ===========================================================================
 */
 import { iconPath } from "./icon";
+import { flagWarDoor } from "@/engine/foundation/gameplay/flagwar";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -29,8 +30,10 @@ import { fortressActive, fortressStatus } from "@/engine/foundation/gameplay/for
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { NAME_COLOR_WHITE, nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { TRADE_STARS_MAX, tradeStarTint } from "@/engine/foundation/gameplay/cos-trade-info";
+import { guildPositionKey } from "@/engine/foundation/gameplay/guild-members";
 import { NO_JOB_CLASS } from "@/engine/foundation/gameplay/job-guild";
 import { hwanTitleKey } from "@/engine/foundation/gameplay/hwan-skin";
+import { staffBoardName, type StaffRosterEntry } from "@/engine/foundation/gameplay/staff-roster";
 import { tierName } from "./job-honor";
 
 // CICCos 855CBC subtracts the double 20.0 at C46198 before drawing the owner.
@@ -46,18 +49,31 @@ const STALL_TITLE_RISE = 20;
 const CARAVAN_STAR_PATH = "Media/interface/ifcommon/com_star.ddj";
 const CARAVAN_STAR_RISE = 20;
 // Port-only, not native (#3358): a rostered player's Contributor title
-// as a title format, the shape every RefTitle row takes ("<Big
-// Spender> %s"): the name line prints the name through it, so the
-// title sits on the name line like a worn title (#3502 slice E). The
-// roster is the server's word (contributor-titles.ts); with
-// SRO_CONTRIBUTOR_TITLES off no frame arrives and no title ever shows.
-export const CONTRIBUTOR_TITLE_FORMAT = "<Contributor> %s";
-// The title's own colour on the name line: pure yellow as the owner asked
-// (#3358, 2026-11-14), not the name's colour; #5791 lost it when the title
-// moved onto the name line (owner, 2026-12-06).
-export const CONTRIBUTOR_TITLE_COLOR = [ 1, 1, 0, 1 ] as const;
-// The name line's text ahead of the name under CONTRIBUTOR_TITLE_FORMAT.
-const CONTRIBUTOR_TITLE_LEAD = "<Contributor> ";
+// as a title format, the shape every title row takes ("Big Spender %s").
+// Worn titles print bare (owner 2026-12-17), but the Contributor title
+// keeps the square brackets its chat tag has always worn ("[Contributor]",
+// chat-layout.ts CONTRIBUTOR_TAG; owner 2026-12-17). The name line prints
+// the name through it, so the title sits on the name line like a worn
+// title (#3502 slice E). The roster is the server's
+// word (contributor-titles.ts); with SRO_CONTRIBUTOR_TITLES off no frame
+// arrives and no title ever shows.
+export const CONTRIBUTOR_TITLE_FORMAT = "[Contributor] %s";
+// A title's own colour on the name line, every title alike: pure yellow
+// as the owner asked (#3358, 2026-11-14; 2026-12-17 for the worn
+// titles), not the name's colour; #5791 lost it when the title moved
+// onto the name line (owner, 2026-12-06).
+export const TITLE_NAME_COLOR = [ 1, 1, 0, 1 ] as const;
+// Port-only, custom (server SRO_PVP_QUEUE): a ranked duel's side marks,
+// the guild-war emblems the top-centre score pill shows too
+// (pvp-duel-overlay.ts). The asset names are reversed: the file named red
+// holds the blue dragon, the first side (the viewer's own, or the first for
+// a spectator).
+export const PVP_DUEL_OUR_MARK = "Media/interface/guild/gil_red_dregon.ddj";
+export const PVP_DUEL_THEIR_MARK = "Media/interface/guild/gil_blue_tiger.ddj";
+// The side mark's square beside a fighter's name, the score pill's size.
+const PVP_DUEL_MARK_SIZE = 19;
+// The one verb a title format prints the name through.
+const TITLE_NAME_VERB = "%s";
 // The gap between the title and the name on the board, in pixels.
 export const TITLE_NAME_GAP = 4;
 // The Hwan title's colour on the name board: bold gold, the colour the
@@ -124,6 +140,23 @@ export function titledDisplayName( name: string, format: string | undefined ): s
 
 /*
 ================
+boardDisplayName
+
+A staff tag belongs inside the name slot. Keep the title at the edges
+so its text stays yellow even on a staff board.
+================
+*/
+export function boardDisplayName(
+	entity: Pick<EntityState, "kind" | "name" | "boardName">,
+	plainName: string,
+	format: string | undefined,
+	roster: readonly StaffRosterEntry[] | undefined
+): string {
+	return titledDisplayName( staffBoardName( entity, plainName, roster ), format );
+}
+
+/*
+================
 visibleTitleFormat
 
 The title format the name line may print for this entity, after the
@@ -177,21 +210,26 @@ export function nameLineTitleFormat(
 ================
 nameLineSpans
 
-The name line cut into its coloured runs: under the Contributor title
-format the "<Contributor> " lead is its own run, drawn in
-CONTRIBUTOR_TITLE_COLOR, and the name keeps its colour. Any other line
-(a worn title, no title, a staff board name that no longer starts with
-the lead) is one run in the name's colour.
+The name line cut into its coloured runs: what a title format prints
+around the name ("Big Spender " ahead of it, for every worn title and
+the Contributor title alike) is its own run, drawn in TITLE_NAME_COLOR,
+and the name keeps its colour. A line with no title, or one the format
+no longer frames, is one run in the name's colour.
 ================
 */
 export function nameLineSpans( line: string, format: string | undefined ): { text: string; title: boolean; }[] {
-	if ( format !== CONTRIBUTOR_TITLE_FORMAT || !line.startsWith( CONTRIBUTOR_TITLE_LEAD ) ) {
-		return [ { text: line, title: false } ];
-	}
-	return [
-		{ text: CONTRIBUTOR_TITLE_LEAD, title: true },
-		{ text: line.slice( CONTRIBUTOR_TITLE_LEAD.length ), title: false }
-	];
+	const at = format?.indexOf( TITLE_NAME_VERB ) ?? -1;
+	const lead = at < 0 ? "" : format!.slice( 0, at ),
+		tail = at < 0 ? "" : format!.slice( at + TITLE_NAME_VERB.length );
+	const framed = at >= 0 && line.length > lead.length + tail.length && line.startsWith( lead ) &&
+		line.endsWith( tail );
+	if ( !framed ) return [ { text: line, title: false } ];
+	const spans = [ { text: lead, title: true }, {
+		text: line.slice( lead.length, line.length - tail.length ),
+		title: false
+	} ];
+	if ( tail ) spans.push( { text: tail, title: true } );
+	return spans.filter( span => span.text );
 }
 
 /*
@@ -249,6 +287,39 @@ export function companionOwnerNameplate(
 
 /*
 ================
+duelSideMark
+
+Port-only, custom (server SRO_PVP_QUEUE): a running ranked duel's
+fighter wears a blue dragon or red tiger inline before the name.
+A decided match keeps its record (phase "over") until the next one, so
+the emblems end at the verdict, as the score pill does (owner,
+2026-12-12: they stayed after the fighters went home).
+================
+*/
+function duelSideMark( entity: EntityState, game: GameplayState ) {
+	if ( entity.kind !== "player" && entity.kind !== "local-player" ) return null;
+	const match = game.pvpDuel?.match;
+	if ( !entity.name || !match || match.phase === "over" ) return null;
+	const fighter = match.fighters.find( f => f.name === entity.name );
+	return fighter ?
+		{ path: nativeImage( fighter.ours ? PVP_DUEL_OUR_MARK : PVP_DUEL_THEIR_MARK ), size: PVP_DUEL_MARK_SIZE } :
+		null;
+}
+
+/*
+================
+duelNameSpans
+
+Put the emblem at the start of the name, keeping the role beside it
+and both parts of a wrapping title in their own colour.
+================
+*/
+export function duelNameSpans( line: string, format: string | undefined ) {
+	return nameLineSpans( line, format ).map( span => ({ ...span, emblem: !span.title }) );
+}
+
+/*
+================
 overheadLayout
 
 85F4A0 dispatches kind 4 independently of the base-name gate. 86B350
@@ -273,17 +344,10 @@ export function overheadLayout(
 	const plain = entity.activeJob === undefined || entity.activeJob === NO_JOB_CLASS;
 	// +7E0 is a guild office bit, not a separate attacker/defender team.
 	const role = own ? guild?.members.find( m => m.name === social?.localName )?.role : entity.guildWarTeam;
-	const roleKey = ({
-		1: "COMMANDER",
-		2: "SUBCOMMANDER",
-		4: "BATTLEMANAGER",
-		8: "PRODUCTMANAGER",
-		16: "TRAINERMANAGER",
-		32: "ENGINEER"
-	} as Record<number, string>)[role ?? 0];
+	const roleKey = guildPositionKey( role ?? 0 );
 	const roleText = roleKey && game.fortress &&
 			(fortressActive( game.fortress ) || game.fortress.wars.some( w => w.name === name )) ?
-		copy( "UIIT_STT_FORT_GUILD_" + roleKey ) :
+		copy( roleKey ) :
 		"";
 	const guildText = options.guildNames && plain && name ?
 		"[" + name + (grant ? " * " + grant : "") + (roleText ? (grant ? "" : " * ") + "(" + roleText + ")" : "") +
@@ -300,10 +364,11 @@ export function overheadLayout(
 	// of a rostered player's name, the local player's own included. The
 	// roster (job-honor-tiers.ts) is the server's word; with
 	// SRO_JOB_HONOR off no frame arrives and no title ever shows.
-	const tier = (entity.kind === "player" || entity.kind === "local-player") && entity.name ?
-			game.jobHonorTiers?.get( entity.name ) ?? 0 :
+	const shownName = entity.boardName ?? entity.name;
+	const tier = !plain && (entity.kind === "player" || entity.kind === "local-player") && shownName ?
+			game.jobHonorTiers?.get( shownName ) ?? 0 :
 			0,
-		tierText = tier ? tierName( tier ) : "";
+		tierText = tier ? copy( tierName( tier ) ) : "";
 	// The Hwan title (native in the later client, #3919): the title word
 	// of the level the server's roster last told for this character, in
 	// its race's column of the level table. No level told (a native
@@ -316,7 +381,7 @@ export function overheadLayout(
 		guildY = guildText ? -20 : 0,
 		ownerY = companionOwnerShown( entity, options ) ? COMPANION_OWNER_Y : 0,
 		statusY = Math.min( guildY, ownerY ) - (status ? 25 : 0);
-	let fortressMark: { path: string; y: number; } | null = null;
+	let fortressMark: { path: string; y: number; size?: number; } | null = null;
 	const war = game.fortress, team = role, targetGuild = own ? guild?.id : entity.guildId;
 	if ( options.fortressNames && war && fortressActive( war ) && targetGuild && (team === 1 || team === 2) ) {
 		const localGuild = social?.guild?.id ?? 0,
@@ -339,6 +404,7 @@ export function overheadLayout(
 			};
 		}
 	}
+	const duelMark = duelSideMark( entity, game );
 	const ownerFortress = game.fortress?.wars.find( w => w.name === name ),
 		fortressCrest = ownerFortress ?
 			iconPath( game.fortress?.fortresses.find( f => f.id === ownerFortress.id )?.icon ) :
@@ -356,13 +422,13 @@ export function overheadLayout(
 	// transport's nameplate, five stars in the bag window's row and tint,
 	// above every other row; speech rises above it in turn.
 	const caravanMark = entity.kind === "cos" && game.caravanStars?.includes( entity.gid ) ?
-			{
-				path: nativeImage( CARAVAN_STAR_PATH ),
-				tint: tradeStarTint( TRADE_STARS_MAX ),
-				y: stallY - CARAVAN_STAR_RISE
-			} :
-			null,
-		speechY = caravanMark ? caravanMark.y : stallY;
+		{
+			path: nativeImage( CARAVAN_STAR_PATH ),
+			tint: tradeStarTint( TRADE_STARS_MAX ),
+			y: stallY - CARAVAN_STAR_RISE
+		} :
+		null;
+	const speechY = caravanMark ? caravanMark.y : stallY;
 	return {
 		fortressCrest,
 		guildText,
@@ -375,6 +441,7 @@ export function overheadLayout(
 		status,
 		statusY,
 		speechY,
+		duelMark,
 		fortressMark,
 		caravanMark,
 		stallText,
@@ -383,6 +450,33 @@ export function overheadLayout(
 }
 
 export type OverheadLayout = ReturnType<typeof overheadLayout>;
+
+/*
+================
+characterOverheads
+
+Ground items have a separate label pass. They have no character
+status, guild, stall or title to resolve, even while Alt is held.
+================
+*/
+export function characterOverheads(
+	entities: readonly EntityState[],
+	local: EntityState | undefined,
+	game: GameplayState | null | undefined,
+	options: GameOptions,
+	copy: ( key: string ) => string,
+	showBoards: boolean
+): ReadonlyMap<number, OverheadLayout> {
+	const overheads = new Map<number, OverheadLayout>();
+	if ( !game ) return overheads;
+	for ( let i = 0; i < entities.length; i++ ) {
+		const entity = entities[i]!;
+		if ( entity.groundItem || flagWarDoor( entity ) ) continue;
+		const layout = overheadLayout( entity, local, game, options, copy );
+		overheads.set( entity.gid, showBoards ? layout : withoutBoardPass( layout ) );
+	}
+	return overheads;
+}
 
 /*
 ================
@@ -408,9 +502,30 @@ export function withoutBoardPass( layout: OverheadLayout ): OverheadLayout {
 		hwanText: "",
 		status: null,
 		statusY: 0,
+		duelMark: null,
 		fortressMark: null,
 		caravanMark: null,
 		speechY: stallY,
 		stallY
+	};
+}
+
+// Name-line icons share a character anchor, alpha cut and clip.
+export function nameMarkQuad(
+	characterAnchor: number,
+	texture: string,
+	clip: UiQuad["clip"],
+	left: number,
+	size: number,
+	top = -(size >> 1)
+): UiQuad {
+	return {
+		characterAnchor,
+		texture,
+		clip,
+		rect: [ left, top, size, size ],
+		alphaCutoff: 128 / 255,
+		uv: [ 0, 0, 1, 1 ],
+		color: [ 1, 1, 1, 1 ]
 	};
 }

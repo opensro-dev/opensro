@@ -14,6 +14,8 @@ fatal_asset_failed once filed everything with constant fields:
   one buries the arm, so a later blink starts a fresh streak instead of
   filing the old streak's report.
 - A thrown error files runtime_exception with its stack.
+- A runtime that ends on a thrown error (the page's "Runtime failed")
+  files runtime_failed with its stack.
 - The asset worker's death stays fatal_asset_failed: it actually stops the
   session.
 - Everything else files asset_failed with the retry owner's real facts;
@@ -24,7 +26,8 @@ asset incidents through the same owner.
 
 ===========================================================================
 */
-import type { SessionCommand } from "@/engine/contracts/session";
+import { type SessionCommand, WEBGPU_MISSING_CODE } from "@/engine/contracts/session";
+import { isWebGpuMissing } from "@/engine/foundation/rendering/device-recovery";
 
 // One asset_offline per outage window; the window's other fetch failures
 // are the same outage, never asset failures (#2559).
@@ -40,6 +43,9 @@ const FETCH_FAILURE = /failed to fetch|networkerror|load failed/i;
 const ASSETS_SOURCE = "Assets";
 // The adapter description's placeholder for a field the browser withheld.
 const UNKNOWN_FIELD = "-";
+// The incident a runtime that ended on a thrown error files (crash).
+const RUNTIME_FAILED_CODE = "runtime_failed";
+const RENDERER_FAILED_CODE = "renderer_failed";
 
 type ClientReport = Extract<SessionCommand, { kind: "client-report"; }>;
 
@@ -53,6 +59,7 @@ a thrown error.
 ================
 */
 export type IncidentFacts = {
+	reported?: boolean;
 	message: string;
 	path?: string | null;
 	attempts?: number;
@@ -214,6 +221,8 @@ export function createIncidents( ports: IncidentPorts ) {
 	*/
 	function runtime( source: string, error: string, message: string ) {
 		const facts = factsFor( source, error ), fetchShaped = FETCH_FAILURE.test( error );
+		// The frontend watchdog already filed this exact error with the stalled owner.
+		if ( facts?.reported ) return;
 		if ( fetchShaped && fetchFailure( source, message ) ) return;
 		if ( !fetchShaped && facts?.stack ) {
 			ports.file( {
@@ -269,12 +278,13 @@ export function createIncidents( ports: IncidentPorts ) {
 	renderer
 
 	#2337: the on-screen renderer error is cut off, so the full error text
-	and the adapter facts are filed as an incident.
+	and the adapter facts are filed as an incident. A computer without WebGPU
+	files under its own code: nothing in the client can cure it.
 	================
 	*/
 	function renderer() {
 		const facts = ports.renderer, stack = facts.errorStack();
-		asset( "renderer_failed", {
+		asset( isWebGpuMissing( facts.error() ) ? WEBGPU_MISSING_CODE : RENDERER_FAILED_CODE, {
 			error: `${facts.error() ?? "renderer failed"} | adapter: ${adapterDescription( facts.adapterFacts() )}`,
 			transient: false,
 			attempts: 0,
@@ -282,5 +292,25 @@ export function createIncidents( ports: IncidentPorts ) {
 		} );
 	}
 
-	return { runtime, asset, renderer };
+	/*
+	================
+	crash
+
+	The runtime ended on a thrown error (runtime-frame.ts): the text the
+	page shows, with the error's stack. These left the Agent nothing
+	(thread 1582812394223042640, "Assembly body is not admitted").
+	================
+	*/
+	function crash( message: string, error: unknown ) {
+		const stack = error instanceof Error ? error.stack : undefined;
+		ports.file( {
+			kind: "client-report",
+			incidentKind: "runtime",
+			code: RUNTIME_FAILED_CODE,
+			message,
+			...(stack ? { stack } : {})
+		} );
+	}
+
+	return { runtime, asset, renderer, crash };
 }

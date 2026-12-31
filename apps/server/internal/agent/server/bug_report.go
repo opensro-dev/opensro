@@ -149,11 +149,14 @@ once at login, never renewed, and erasable by another tab - so it can
 be gone under a player still in the world, whom the cookie lane then
 told to log in. Without a presented token the cookie names the
 reporter, as before (a report from the title screens). A presented
-session that is not live is refused, never traded for the cookie. On
-the token lane the browser's cookie copy is re-issued at the token's
+session is never traded for the cookie. Only an independently authenticated
+world report can outlive login expiry. On the active token lane the browser's cookie copy is re-issued at the token's
 own expiry, so a filing heals the copy a cleared tab lost and a later
-reload resumes. The character hint rides along when the browser still
-holds it; it is a hint, never a credential.
+reload resumes. A report from the world names the character its own
+connection plays (world_report.go): every tab of a browser shares one hint
+cookie, which names whichever character entered last. So a report without a
+proof the GameWorld accepts names no character: none is better than another
+tab's, and the account is still on record.
 ================
 */
 func (server *Server) bugReportIdentity(w http.ResponseWriter, r *http.Request) (browserIdentity, bool) {
@@ -161,14 +164,18 @@ func (server *Server) bugReportIdentity(w http.ResponseWriter, r *http.Request) 
 	if presented && strings.EqualFold(scheme, "Bearer") && strings.TrimSpace(token) != "" {
 		token = strings.TrimSpace(token)
 		claims, ok := server.bearerClaims(r)
+		if !ok {
+			return server.worldReportIdentity(r, token)
+		}
 		definition, live := server.liveSession(claims)
-		if !ok || !live {
+		if !live {
 			return browserIdentity{}, false
 		}
 		server.setBrowserSessionUntil(w, r, token, claims.ExpiresAt)
-		return browserIdentity{token: token, accountID: claims.AccountID, definition: definition,
-			character: server.browserCharacterHint(r)}, true
+		character, _ := server.worldReportCharacter(r, claims, definition, token)
+		return browserIdentity{token: token, accountID: claims.AccountID, definition: definition, character: character}, true
 	}
 	identity, _, ok := server.resolveBrowserIdentity(r)
+	identity.character = ""
 	return identity, ok
 }

@@ -19,24 +19,31 @@ catalogue merges come first, and every later layer merges after them.
 """
 from content import alchemy_box_items_import
 from content import arabia_import
+from content import awaken_stones_import
 from content import battle_arena_import
 from content import battle_arena_items_import
 from content import colosseum_import
 from content import constantinople_import
+from content import craft_recipes_import
 from content import daily_manager_import
+from content import event_speed_scroll_import
 from content import export_world_import
 from content import gears_stone_import
 from content import god_import
 from content import hunting2_import
+from content import job_equipment_import
 from content import jupiter_import
+from content import later_gear_import
 from content import later_mall_items
 from content import magic_cube_import
 from content import magic_pop_import
 from content import muhan_import
 from content import pharaoh_temple_import
+from content import pharaoh_temple_people
 from content import quest_marker_import
 from content import reset_scroll_import
 from content import rigid_import
+from content import siege_dungeon_import
 from content import skytemple_import
 from content import socket_stone_items_import
 from content import styria_import
@@ -48,6 +55,8 @@ from content import temple_talisman_import
 from content import temple_trigger_import
 from content import tomb_box_import
 from content import tomb_general_skills_import
+from content import fortress_blessing_import
+from content import fortress_quest_items_import
 from content import tomb_escort_cos_import
 from content import winter_event_import
 
@@ -96,10 +105,21 @@ LATER_LAYERS = (
 	# v1.696 item the arena pays and its store charges, in its own item
 	# shard beside the maps.
 	("battleArenaItems", battle_arena_items_import.add_battle_arena_items),
-	# The socket stones (#3911): their own switch stages the 54 v1.696
-	# stone rows alone, ahead of the server socket rules and the client
-	# window that give them their use.
+	# The socket stones and their two tools (#3911), on the switch the
+	# server's socket rules read; their skills are a later slice.
 	("socketStones", socket_stone_items_import.add_socket_stone_items),
+	# The hunters' and thieves' own gear and the Shining Stones it is made
+	# of (#4575): SRO_JOB_EQUIPMENT, off by default.
+	("jobEquipment", job_equipment_import.add_job_equipment),
+	# The recipes that craft the lower socket stones (SRO_CRAFTING) and the
+	# job equipment (SRO_JOB_EQUIPMENT), after the items they make (#4575).
+	("craftRecipes", craft_recipes_import.add_craft_recipes),
+	# The 12th degree gear Awaken Stones make (#4574):
+	# SRO_MAX_ITEM_DEGREE=12, off by default.
+	("laterGear", later_gear_import.add_later_gear),
+	# The Awaken Stones and the gear upgrades they make (#4574):
+	# SRO_AWAKEN_STONES, after the later gear both pieces come from.
+	("awakenStones", awaken_stones_import.add_awaken_stones),
 	# The Alchemy box's Advanced Destroyer Rondo and captions (#3915):
 	# SRO_ALCHEMY_BOX stages the one v1.696 rondo row beside the socket
 	# stones' item layers.
@@ -117,6 +137,9 @@ LATER_LAYERS = (
 	# stages: no region merge, its own identity band (270000). The
 	# dungeons' own summary is the manifest's "pharaohTemple".
 	("pharaohTempleMonsters", pharaoh_temple_import.add_pharaoh_temple_monsters),
+	# The temple's three guild agents (#5994): the same switch, from the
+	# pinned v1.696 client; their stands sit in the Temple region.
+	("pharaohTemplePeople", pharaoh_temple_people.add_pharaoh_temple_people),
 	# The gears magic stones ride the mall's own switch
 	# (SRO_MALL_CATEGORIES): keep their item shard so bought stones
 	# stay valid, even though the mall no longer lists them.
@@ -142,10 +165,23 @@ LATER_LAYERS = (
 	# raise, from the pinned VSRO client, in the next tomb band
 	# (350001), no placement.
 	("tombEscortCos", tomb_escort_cos_import.add_tomb_escort_cos),
+	# The fortress blessings' six skills (#4980): SRO_FORTRESS_BLESS (the
+	# server's own switch) stages them from the pinned VSRO client in
+	# their own band (410000), no character and no placement.
+	("fortressBlessing", fortress_blessing_import.add_fortress_blessing),
+	# The siege quests' five scrolls and their skills (#4979):
+	# SRO_FORTRESS_QUESTS (the server's own switch) stages them from the
+	# pinned v1.696 client in their own band (420000).
+	("fortressQuestItems", fortress_quest_items_import.add_fortress_quest_items),
 	# The Item Mall reset scrolls (port-only): each its own switch
 	# (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL) stages its v1.696
 	# item in its own shard (300000).
 	("resetScrolls", reset_scroll_import.add_reset_scrolls),
+	# The Cave of Discipline's map (#6794): SRO_SIEGE_DUNGEON (the
+	# server's own switch) stages the region 0x8011 ground and its
+	# AINavData from the v1.696 client, with the blocks' resources; the
+	# dungeoninfo row joins while the DOF stands in the tree.
+	("siegeDungeon", siege_dungeon_import.add_siege_dungeon),
 	# The Item Mall switch scrolls ride their own flags (SRO_WEAPON_,
 	# SRO_ARMOR_ and SRO_ACCESSORY_SWITCH_SCROLL): each on stages its
 	# item beside the mall listing the server authors.
@@ -155,6 +191,9 @@ LATER_LAYERS = (
 	# SRO_CHRISTMAS_EVENT decides at boot what spawns, in their
 	# own identity band, no placement.
 	("winterEvent", winter_event_import.add_winter_monsters),
+	# The event Moving Speed Scroll (port-only): one shipped skill row and
+	# its description change in place, so the gift adds to the free scroll.
+	("eventSpeedScroll", event_speed_scroll_import.add_event_speed_scroll),
 	# The Rigid L2 summon scrolls (#3785): later-native content with
 	# no switch of their own - on whenever the later client root is
 	# there, like the sources every layer above reads; band 320000,
@@ -187,7 +226,7 @@ LATER_LAYERS = (
 # The layers that read the pinned VSRO client take the root the variant
 # build names first, as the steps outside this table do (roc, the
 # fortresses); the rest read the native tree and their own later client.
-VSRO_LAYERS = frozenset({"tombBoxes", "tombGeneralSkills", "tombEscortCos", "templeEntry", "templeTriggers"})
+VSRO_LAYERS = frozenset({"tombBoxes", "tombGeneralSkills", "tombEscortCos", "fortressBlessing", "templeEntry", "templeTriggers"})
 
 
 # ================

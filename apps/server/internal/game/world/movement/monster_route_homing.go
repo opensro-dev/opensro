@@ -30,19 +30,32 @@ package movement
 
 import (
 	"sync"
+	"time"
 
 	"opensro.online/server/internal/game/world/monster"
 )
 
 const (
-	// monsterGlobalRouteSliceProbes is one call's share of a homing
+	// monsterGlobalRouteSliceProbes caps one call's share of a homing
 	// search: about 15 ms of probes at the live rate (262144 probes in
-	// 982 ms, 2026-11-27), so the gorge crossing (117046 probes) settles
-	// in 29 calls and an unreachable home in 64.
+	// 982 ms, 2026-11-27).
 	monsterGlobalRouteSliceProbes = 4096
+	// monsterGlobalRouteSliceTime ends a homing call sooner than the
+	// probe cap: one call pauses once it has spent this long, whatever
+	// the probes left. It is sized at the live slice: 4096 probes cost
+	// about 15 ms at the live rate (3.75 us a probe, 262144 in 982 ms),
+	// so the clock never cuts a live call short; it stops the slower
+	// host's outlier, where the same 4096 probes cost 41 ms (10 us a
+	// probe, load-test host, 64-session tick p99 140 ms, #4587,
+	// 2026-12-17). A slice therefore costs at most 15 ms on any CPU, and
+	// a slower host's mover waits more calls for a long search (the
+	// gorge crossing below: 71 calls here instead of 29). The route is
+	// the one-shot search's, probe for probe; the retry cadence is
+	// unchanged (monsterHomingPendingRetryMs = 100 ms).
+	monsterGlobalRouteSliceTime = 15 * time.Millisecond
 	// maxHomingSearches bounds the open searches, and with them one
-	// tick's homing work (two slices, about 30 ms) and memory: an
-	// exhausted search holds up to the whole budget's nodes.
+	// tick's homing work (two slices, about 30 ms as sized live) and
+	// memory: an exhausted search holds up to the whole budget's nodes.
 	maxHomingSearches = 2
 	// homingSearchIdleCalls drops a search no call has advanced in this
 	// many homing calls: its mover died, moved or found another way.
@@ -107,7 +120,7 @@ func (h *homingSearches) plan(key homingKey, start func() *routeSearch, slice in
 	if entry.search == nil {
 		entry.search = start()
 	}
-	route, spent := entry.search.advance(slice)
+	route, spent := entry.search.advanceWithin(slice, monsterGlobalRouteSliceTime)
 
 	h.mu.Lock()
 	entry.busy = false

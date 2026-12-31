@@ -76,6 +76,16 @@ receive
 		},
 		/*
 ================
+pending
+
+A pickup is on its way: asked for and not yet released.
+================
+		*/
+		pending(): boolean {
+			return target !== 0;
+		},
+		/*
+================
 remove
 ================
 		*/

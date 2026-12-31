@@ -62,6 +62,24 @@ export interface MallOffer {
 	// How many days a rental package lends its item (the later mall's
 	// 1, 7 and 28 day packages); absent for goods sold to keep.
 	readonly rentDays?: number;
+	// The codename of the attack-pet or Fellow scroll the package delivers
+	// (port-only, #6613), for its skills on the tooltip.
+	readonly petScroll?: string;
+	// Port-only, custom (owner 2026-12-11): an Honor Shop good back in
+	// the mall costs Activity Honor and gold, never silk (server
+	// itemmall_honor.go, foundation/ui/mall-honor.ts). Absent on every
+	// silk offer.
+	readonly earnedDays?: number;
+	readonly starterSilk?: boolean;
+	readonly styleBound?: true;
+	// Sealed whatever silk pays (SRO_MALL_SILK_PETS, server mallsilkpets.go).
+	readonly accountBound?: true;
+	readonly premiumFamily?: boolean;
+	readonly availableAt?: number;
+	readonly prestige?: boolean;
+	readonly accountSupply?: boolean;
+	readonly honor?: number;
+	readonly gold?: number;
 }
 
 /*
@@ -84,6 +102,7 @@ Balances and completion revisions are publications, never optimistic UI edits.
 ================
 */
 export interface MallState {
+	readonly dailyProgress?: readonly number[];
 	readonly tabs: readonly MallTab[];
 	readonly offers: readonly MallOffer[];
 	readonly silk: number;
@@ -95,6 +114,9 @@ export interface MallState {
 	readonly earnedTradable: boolean;
 	readonly giftSilk: number;
 	readonly points: number;
+	// The buyer's Activity Honor while the mall sells goods for it
+	// (port-only); absent otherwise.
+	readonly honor?: number;
 	readonly pending: boolean;
 	readonly revision: number;
 	readonly error?: string;

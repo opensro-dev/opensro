@@ -138,7 +138,7 @@ test("GM request matching, integer widths and silent branches", () => {
 	for ( const [name, code] of [ [ "/INVISIBLE", 14 ], [ "/INVINCIBLE", 15 ] ] ) {
 		assert.deepEqual( [ ...gmRequest( name ).payload ], [ code ] );
 		assert.equal( gmReply( Uint8Array.of( 1, code ) ), null );
-		assert.equal( gmReply( Uint8Array.of( 2, code ) ), null );
+		assert.match( gmReply( Uint8Array.of( 2, code ) ).text, /GM command refused/ );
 	}
 	assert.equal( gmRequest( "/finduser Remo" ), null );
 	assert.equal( gmRequest( "/FINDUSER a b" ), null );
@@ -165,8 +165,8 @@ test("GM acknowledgments retain message channels, alias failure tails and silent
 	}
 	assert.throws( () => gmReply( str( 2, 25, "R" ) ) );
 	assert.throws( () => gmReply( Uint8Array.of( 1, 4 ) ) );
-	assert.equal( gmReply( Uint8Array.of( 2, 1 ) ), null );
-	assert.equal( gmReply( Uint8Array.of( 2, 6 ) ), null );
+	assert.match( gmReply( Uint8Array.of( 2, 1 ) ).text, /GM command refused/ );
+	assert.match( gmReply( Uint8Array.of( 2, 6 ) ).text, /GM command refused/ );
 	assert.equal( gmReply( Uint8Array.of( 2, 3 ) ).key, "UIIT_STT_ERR_COMMON_INVALID_TARGET" );
 });
 test("GM authority is independent of PC-room eligibility and resets", () => {
@@ -272,7 +272,7 @@ test("INSTANCE, flagworld, movetonpc, and SIEGE compose the native subcmd 19, 31
 	assert.deepEqual( frame( "/instance 258 513" ), [ 19, 2, 1, 1, 2 ] );
 	assert.equal( gmRequest( "/INSTANCE 2" ), null );
 	assert.equal( gmReply( Uint8Array.of( 1, 19 ) ), null );
-	assert.equal( gmReply( Uint8Array.of( 2, 19 ) ), null );
+	assert.match( gmReply( Uint8Array.of( 2, 19 ) ).text, /GM command refused/ );
 	// 50C88F..50C971: /flagworld n -> [0x30, u8(n)].
 	assert.deepEqual( frame( "/flagworld 3" ), [ 0x30, 3 ] );
 	assert.deepEqual( frame( "/FLAGWORLD 3" ), [ 0x30, 3 ] );
@@ -283,7 +283,7 @@ test("INSTANCE, flagworld, movetonpc, and SIEGE compose the native subcmd 19, 31
 	assert.deepEqual( frame( "/MOVETONPC NPC_CH_SMITH" ), [ 31, 12, 0, ...ascii( "NPC_CH_SMITH" ) ] );
 	assert.equal( gmRequest( "/movetonpc" ), null );
 	assert.equal( gmReply( Uint8Array.of( 1, 31 ) ), null );
-	assert.equal( gmReply( Uint8Array.of( 2, 31 ) ), null );
+	assert.match( gmReply( Uint8Array.of( 2, 31 ) ).text, /GM command refused/ );
 	// 50C1B6..50C66B: /SIEGE period (0x21) and structure (0x20) commands.
 	assert.deepEqual( frame( "/SIEGE STARTWAR" ), [ 0x21, 1 ] );
 	assert.deepEqual( frame( "/siege startwar" ), [ 0x21, 1 ] );

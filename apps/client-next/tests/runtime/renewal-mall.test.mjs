@@ -31,6 +31,7 @@ const {
 	renewalPopupRect,
 	renewalRailRows,
 	renewalRailSubTitle,
+	renewalRailSubTitleFit,
 	RENEWAL_GOODS_AREA,
 	RENEWAL_GOODS_PER_PAGE,
 	renewalPagerRects,
@@ -404,6 +405,33 @@ test("the rail stacks its entries flush and stays in the left frame with any cat
 	assert.deepEqual( renewalRailSubTitle( [ 10, 20, 116, 23 ] ), [ 53, 25, 93, 15 ] );
 });
 
+test("a sub-category's title stays inside its slot: short ones at the native indent, long ones moved left", () => {
+	/** @type {[number, number, number, number]} */
+	const slot = [ 19, 100, 116, 23 ];
+	const right = slot[0] + slot[2];
+	const short = renewalRailSubTitleFit( slot, 30 );
+	assert.equal( short[0], renewalRailSubTitle( slot )[0], "a short title keeps the native indent" );
+	assert.ok( short[0] + short[2] <= right, "and ends inside the slot" );
+	const long = renewalRailSubTitleFit( slot, 84 );
+	assert.ok( long[0] < short[0] && long[2] >= 84, "a long title moves left until it fits" );
+	assert.ok( long[0] + long[2] <= right && long[0] > slot[0] );
+	const huge = renewalRailSubTitleFit( slot, 400 );
+	assert.ok( huge[0] > slot[0] && huge[0] + huge[2] <= right, "one too long for the slot is cut inside it" );
+});
+
+test("the drawn rail never puts a sub-category's title past its slot (owner, 2026-12-11)", () => {
+	const mall = renewalMall();
+	mall.toggleRailCategory( 1 );
+	mall.browse( 1, 1 );
+	const long = "Custom Avatars and More";
+	const ops = view( mall, { strings: { UIIT_STT_SILKMALL_DRESS: long } } );
+	const tab = ops.find( op => op.kind === "button" && op.id === "item-mall-tab:1" );
+	assert.ok( tab, "the avatar category's second tab is listed" );
+	const title = ops.find( op => op.kind === "text" && op.value === long );
+	assert.ok( title, "its title draws" );
+	assert.ok( title.rect[0] >= tab.rect[0] && title.rect[0] + title.rect[2] <= tab.rect[0] + tab.rect[2] );
+});
+
 test("goods cards repeat inside the parents the layouts author", () => {
 	const data = defined( decodeRenewalMall( catalogueFile() ) );
 	const mid = data.window.GDR_RENEWAL_ITEM_MALL_MID_BG.rect;
@@ -520,12 +548,16 @@ test("the rail, its sub-categories and the cards send their actions", () => {
 	// Each sub-category draws its caption from its title box, not only as
 	// the hit area's label; none draws a picture, the selected one's title
 	// is bold yellow.
-	for ( const [index, caption] of [ [ 0, "Booth" ], [ 1, "Dress" ] ] ) {
+	for ( const [index, caption] of /** @type {const} */ ([ [ 0, "Booth" ], [ 1, "Dress" ] ]) ) {
 		const tab = button( ops, "item-mall-tab:" + index );
 		assert.equal( tab.label, caption );
 		const drawn = ops.find( op => op.kind === "text" && op.value === caption );
 		assert.ok( drawn, caption + " is drawn" );
-		assert.deepEqual( drawn.rect, renewalRailSubTitle( tab.rect ), caption + " sits in its title box" );
+		// The stand-in font's width (renewal-mall-fixture.mjs): a short title
+		// keeps the native indent, its box cut at the slot's edge.
+		const fitted = renewalRailSubTitleFit( tab.rect, caption.length * 6 );
+		assert.deepEqual( drawn.rect, fitted, caption + " sits in its title box" );
+		assert.equal( drawn.rect[0], renewalRailSubTitle( tab.rect )[0], caption + " keeps the native indent" );
 	}
 	assert.equal( button( ops, "item-mall-tab:1" ).selected, true );
 	assert.deepEqual( [ button( ops, "item-mall-tab:0" ).texture, button( ops, "item-mall-tab:1" ).texture ], [
@@ -790,4 +822,96 @@ test("one sex chosen flows its offers two to a row, with no empty partner cells"
 	assert.deepEqual( renewalGoodsCells( males, {}, false ), [ 0, 1, 2, 3, 4 ] );
 	// All lists no partner for any of them either, so it flows them too (#5856).
 	assert.deepEqual( renewalGoodsCells( males ), [ 0, 1, 2, 3, 4, -1 ], "no partner, no pair rows" );
+});
+
+test("every shelf lists Earned Silk before regular Silk and gold before Honor, preserving addresses", () => {
+	const mall = renewalMall();
+	mall.browse( 1, 1 );
+	const rows = named( [ ...Array.from( { length: 11 }, ( _, i ) => "Honor " + i ), "Gold", "Silk", "Monkey" ] );
+	const offers = rows.map( ( row, i ) => ({
+		...row,
+		silk: i >= 12 ? 100 : 0,
+		giftSilk: 0,
+		...(i < 12 ? { honor: i === 11 ? 0 : 1, gold: 500 } : {}),
+		...(i === 13 ? { earnedDays: 28 } : {})
+	}) );
+	const catalogue = { ...state(), offers };
+	const page = mall.read( catalogue );
+	assert.deepEqual( page.offers.slice( 0, 4 ).map( o => o.name ), [ "Monkey", "Silk", "Gold", "Honor 0" ] );
+	assert.equal( page.offers[0], offers[13] );
+	assert.equal( offers[0].slot, 0 );
+	mall.paginate( 1, page.count );
+	assert.deepEqual( mall.read( catalogue ).offers.map( o => o.name ), [
+		"Honor 7",
+		"Honor 8",
+		"Honor 9",
+		"Honor 10"
+	] );
+});
+
+test("Earned Silk highlights scrolls and limited pets without relabelling the other wallets", () => {
+	const mall = renewalMall();
+	mall.browse( 1, 1 );
+	const rows = named( [ "Monkey", "Instant Return", "Reverse Return", "Gift", "Gold", "Honor" ] );
+	const offers = rows.map( ( row, i ) => ({
+		...row,
+		silk: [ 100, 10, 14, 0, 0, 0 ][i] ?? 0,
+		giftSilk: i === 3 ? 5 : 0,
+		...(i === 0 ? { earnedDays: 28, starterSilk: true } : {}),
+		...(i >= 4 ? { honor: i === 4 ? 0 : 1, gold: 500 } : {})
+	}) );
+	const strings = Object.fromEntries( rows.map( row => [ row.name, row.name ] ) );
+	const text = view( mall, { strings, state: { ...state(), offers } } ).filter( op => op.kind === "text" );
+	const mint = text.filter( op => op.color[0] === .45 && op.color[1] === .95 ).map( op => op.value );
+	for ( const name of [ "Monkey", "Instant Return", "Reverse Return", "100", "10", "14", "Starter Silk OK" ] ) {
+		assert.ok( mint.includes( name ), name );
+	}
+	assert.equal( mint.filter( s => s === "Earned Silk or Silk" ).length, 2 );
+	for ( const name of [ "Gift", "Gold", "Honor" ] ) assert.ok( !mint.includes( name ) );
+});
+
+test("the header and all four wallet rows clear their horizontal rules", () => {
+	const ops = view( renewalMall(), {
+		balance: { silk: 1309, earnedSilk: 191, giftSilk: 1919, honor: 6, points: 0 }
+	} );
+	const bg = defined( ops.find( o => o.kind === "image" && o.path.endsWith( "mall_charac_textbox.texture" ) ) ).rect;
+	for ( const [index, name] of [ "Hero", "1309", "Earned Silk", "1919", "Activity Honor" ].entries() ) {
+		const rect = defined( ops.find( o => o.kind === "text" && o.value === name && o.rect[0] >= bg[0] ), name ).rect;
+		const start = bg[1] + index * 21;
+		assert.ok( rect[1] >= start + 2 && rect[1] + rect[3] <= start + 19, name );
+	}
+});
+
+test("the renewal view draws the HOT sub-tabs with their native captions and Alchemy's Others (#6102)", () => {
+	const mall = renewalMall();
+	const native = {
+		...state( 0 ),
+		tabs: [
+			{ shop: 5, tab: 0, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_UPDATE_ITEM" },
+			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" },
+			{ shop: 5, tab: 2, category: "MALL_HOT", label: "UILM_STT_DIVISION_RECOMMENDATION" },
+			{ shop: 0, tab: 0, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ARCHEMY_ASTRAL" },
+			{ shop: 0, tab: 1, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ARCHEMY_ATHANASIA" },
+			{ shop: 0, tab: 2, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ETC" }
+		],
+		offers: []
+	};
+	// HOT is the later rail index 5; Alchemy index 4.
+	mall.toggleRailCategory( 5 );
+	mall.browse( 5, 0 );
+	const hot = view( mall, { state: native } );
+	const captions = [ "New item", "Best item", "Recommend" ];
+	for ( let index = 0; index < captions.length; index++ ) {
+		const tab = button( hot, "item-mall-tab:" + index );
+		assert.ok( tab, "HOT tab " + index );
+		assert.equal( tab.label, captions[index] );
+		assert.ok(
+			hot.some( op => op.kind === "text" && op.value === captions[index] ),
+			captions[index] + " is drawn"
+		);
+	}
+	mall.toggleRailCategory( 4 );
+	mall.browse( 4, 2 );
+	const alchemy = view( mall, { state: native } );
+	assert.equal( button( alchemy, "item-mall-tab:2" ).label, "Others" );
 });

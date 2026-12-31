@@ -22,6 +22,9 @@ export const GACHA_OPERATOR_FUNCTION = 0x20000;
 
 // 642170 registers timer 2 at 0xFA0 ms; its handler sends 0x7053.
 export const GACHA_ROLL_MS = 4000;
+// Port-only, custom ("Quick Magic Pang"): the roll as long as alchemy's own
+// preparation (ALCHEMY_PREPARE_MS).
+const GACHA_QUICK_ROLL_MS = 800;
 // Timers 1, 3 and 4 all fire every 0x64 ms.
 export const GACHA_TICK_MS = 100;
 
@@ -47,6 +50,8 @@ const EFFECT_HOLD_B_FIRST = 23;
 const EFFECT_HOLD_B_LAST = 35;
 // The run ends when the tick counter exceeds this (643070: cmp [0xCEA7E8], 0x28).
 export const GACHA_EFFECT_LAST_TICK = 40;
+// ga_effect_19, the last effect frame.
+export const GACHA_EFFECT_LAST_FRAME = 19;
 
 // DECO sprite sheets: alcm_effect_prepare is 64x64 x 16; ga_effect_sucess is 64x81 x 15.
 export type GachaSheetKind = "prepare" | "success";
@@ -54,6 +59,18 @@ export interface GachaSheet {
 	readonly frameWidth: number;
 	readonly frameHeight: number;
 	readonly frames: number;
+}
+
+/*
+================
+gachaRollMs
+
+How long the reels spin before the roll is sent: native, or the port's
+quick roll.
+================
+*/
+export function gachaRollMs( quick: boolean ): number {
+	return quick ? GACHA_QUICK_ROLL_MS : GACHA_ROLL_MS;
 }
 
 /*

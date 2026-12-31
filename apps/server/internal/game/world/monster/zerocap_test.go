@@ -5,9 +5,9 @@ zerocap_test.go - standalone nests capped at zero take their native cap
 
 The shard backup behind the population evidence zeroes single nests of
 monsters it keeps live beside them (the Bandit Stronghold building).
-restoreZeroCapNests gives them the native cap ISRO-R's archived
-Tab_RefNest_Back holds for the same nest; a hive member keeps its zero,
-since its hive caps it.
+restoreZeroCapNests gives them the native cap a second VSRO shard or ISRO-R's
+archived Tab_RefNest_Back holds for the same nest; a hive member keeps its
+zero, since its hive caps it.
 
 ===========================================================================
 */
@@ -18,6 +18,16 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/testsupport/gamedatatest"
+)
+
+const (
+	// strongholdFrontRegion and strongholdBackRegion hold the building.
+	strongholdFrontRegion = 0x5BA0
+	strongholdBackRegion  = 0x5CA0
+	// strongholdNests is the building's nest count, and strongholdNestCap the
+	// cap each holds in the VSRO shard that agrees with every live bandit nest.
+	strongholdNests   = 22
+	strongholdNestCap = 2
 )
 
 /*
@@ -111,4 +121,29 @@ func TestZeroCapEvidenceRefusesTheOperatorTable(t *testing.T) {
 		}
 	}()
 	loadZeroCapCaps(fmt.Sprintf(row, "5", "Tab_RefNest"))
+}
+
+/*
+================
+TestBanditStrongholdTakesTheVSROShardCap
+
+The building's 22 nests spawn within 80 units of their anchors, so the later
+archive's 16 and 14 per nest packed 330 monsters into it. Each takes the
+second VSRO shard's cap of 2, the inferred v1.188 value.
+================
+*/
+func TestBanditStrongholdTakesTheVSROShardCap(t *testing.T) {
+	nests := 0
+	for key, cap := range loadZeroCapCaps(zeroCapCapsTSV) {
+		if key.RegionID != strongholdFrontRegion && key.RegionID != strongholdBackRegion {
+			continue
+		}
+		nests++
+		if cap != strongholdNestCap {
+			t.Errorf("%s at %#x: cap %d, want %d", key.Codename, key.RegionID, cap, strongholdNestCap)
+		}
+	}
+	if nests != strongholdNests {
+		t.Fatalf("%d Stronghold building nests, want %d", nests, strongholdNests)
+	}
 }

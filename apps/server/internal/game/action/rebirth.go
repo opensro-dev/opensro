@@ -34,52 +34,6 @@ func worldSpawnFromMission(spawn simulation.Spawn) *enterworld.WorldSpawn {
 
 /*
 ================
-characterWorldDefinition
-
-The catalogue definition of the world the character stands in.
-================
-*/
-func characterWorldDefinition(c *enterworld.Character) (instance.Definition, bool) {
-	return instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
-}
-
-/*
-================
-nativeType0World
-
-Whether the character's world is a type-0 world (the RefGameWorld byte
-+0x20 test the native position saves share).
-================
-*/
-func nativeType0World(c *enterworld.Character) bool {
-	definition, ok := characterWorldDefinition(c)
-	return ok && definition.NativeType == 0
-}
-
-/*
-================
-recordedPoint
-
-The point a recall or death records (the native recall and death position
-saves): the position and the PC's world,
-or nothing when that world is not a type-0 world (the RefGameWorld byte
-+0x20 test), in which case the previous point stands.
-================
-*/
-func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.WorldPoint, bool) {
-	definition, ok := characterWorldDefinition(c)
-	if !ok || definition.NativeType != 0 {
-		return nil, false
-	}
-	point := &domain.WorldPoint{WorldSpawn: *worldSpawnFromMission(spawn)}
-	if uint32(instance.Pack(definition.ID, 1)) != domain.DefaultWorldInstance {
-		point.World = uint16(definition.ID)
-	}
-	return point, true
-}
-
-/*
-================
 missionSpawnFromWorld
 ================
 */
@@ -259,14 +213,14 @@ func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character)
 		if c.DeletePending || c.World == nil || enterworld.CharacterAlive(c) {
 			return false
 		}
-		if !nativeType0World(c) {
+		if _, permanent := enterworld.PermanentWorld(c); !permanent {
 			return false
 		}
 		point := rt.appointedRebirth(division, c)
 		next := *c.World
 		next.Spawn = worldSpawnFromMission(point.spawn)
 		c.World = &next
-		setCharacterWorld(c, point.world)
+		rt.setCombatPetWorld(c, point.world)
 		return true
 	})
 }
@@ -288,6 +242,22 @@ func missionReentryFrames(packets []enterworld.Packet) []wire.Frame {
 		})
 	}
 	return frames
+}
+
+/*
+================
+sceneEntryFrames
+
+A re-entry's frames in order: the rebuilt scene, the corpses it retired,
+the arriving pet and the fortress state. The reset clears the client's
+fortress state, so every route that resets a client publishes through here:
+the town revival once left it out, and every fortress then read as unheld.
+================
+*/
+func (rt *Runtime) sceneEntryFrames(division string, c *enterworld.Character, packets []enterworld.Packet, corpses []wire.Frame) []wire.Frame {
+	frames := append(missionReentryFrames(packets), corpses...)
+	frames = append(frames, rt.petArrivalFrames(division, c)...)
+	return append(frames, rt.fortressEntryFrames(division, c)...)
 }
 
 /*
@@ -364,7 +334,7 @@ a fortress siege world.
 ================
 */
 func inSiegeWorld(c *enterworld.Character) bool {
-	world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	world, found := enterworld.WorldDefinition(c)
 	return found && world.Siege()
 }
 
@@ -421,7 +391,13 @@ func (rt *Runtime) HandleLocalRebirth(
 	defer unlock()
 	// Port-only: an arena world consumes the request and queues the
 	// fighter's revival (battlearena_revival.go).
+	if result, consumed := rt.flagWarRebirthRequest(divisionID, character); consumed {
+		return result
+	}
 	if result, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
+		return result
+	}
+	if result, consumed := rt.pvpDuelRebirthRequest(character); consumed {
 		return result
 	}
 	return rt.handleRebirthInDoor(divisionID, character, choice, false)
@@ -456,9 +432,17 @@ func (rt *Runtime) prepareLocalRebirth(divisionID string, character *enterworld.
 		return nil, false
 	}
 	unlock := rt.lockDivision(divisionID)
+	if wait, consumed := rt.flagWarRebirthRequest(divisionID, character); consumed {
+		unlock()
+		return func() OpResult { return wait }, true
+	}
 	if arena, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
 		unlock()
 		return func() OpResult { return arena }, true
+	}
+	if duel, consumed := rt.pvpDuelRebirthRequest(character); consumed {
+		unlock()
+		return func() OpResult { return duel }, true
 	}
 	plan, result, ready := rt.planRebirth(divisionID, character, choice, false)
 	unlock()
@@ -598,7 +582,9 @@ func (rt *Runtime) planRebirth(
 	}
 	// The finished match returns to town; a team-death or beginner choice
 	// must not revive inside a layer whose evacuation is already underway.
-	inPlace := !matchRebirth && rt.revivesInPlace(before.DeathKind)
+	// Port-only, custom: a ranked duel stands its own fallen up where they
+	// fell at any level (pvpduel_match.go pvpDuelRestore).
+	inPlace := !matchRebirth && (rt.revivesInPlace(before.DeathKind) || rt.pvpDuelHolds(before))
 	if inPlace && !forceTown {
 		choice = wire.RebirthAtPresentPoint
 	}
@@ -630,8 +616,13 @@ func (rt *Runtime) planRebirth(
 		preview := corpse
 		preview.Spawn = destination
 		writeBackWorld(candidate, preview)
-		setCharacterWorld(candidate, arrival.world)
+		rt.setCombatPetWorld(candidate, arrival.world)
 		plan.destination = destination
+		// Sessionless CTF bots return to their assigned camp like players,
+		// but have no local client to rebuild or resolve a new spawn for.
+		if _, ctf := camp.(*flagWarMatch); ctf && before.RuntimeOnly && arrival.world == currentWorld {
+			return plan, OpResult{}, true
+		}
 		// Re-entry is built against the destination world's membership.
 		// A same-world revival already holds it, so its corpus can be
 		// built detached here; anything else defers the build to the
@@ -739,7 +730,7 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 		writeBackWorld(character, state)
 		rt.notePlacement(character, "rebirth")
 		character.World.MoveSegment = nil
-		setCharacterWorld(character, arrivalWorld)
+		rt.setCombatPetWorld(character, arrivalWorld)
 		character.CurrentHP, character.CurrentMP = &restoredHP, &restoredMP
 		character.LastExpLoss = 0 // cleared by the native town teleport
 		character.DeathKind = 0   // cleared by the native town teleport
@@ -765,6 +756,9 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 	// present-point rebirth settles hostility and clears abnormal
 	// states exactly as an appointed-point arrival does.
 	headActor, headPublic := rt.applyTownTeleportHead(divisionID, character)
+	if _, ctf := camp.(*flagWarMatch); ctf && before.RuntimeOnly {
+		return OpResult{Broadcast: append(append([]wire.Frame{correction, life}, untouchable...), headPublic...)}
+	}
 	if choice == wire.RebirthAtPresentPoint {
 		return OpResult{
 			Frames:    append(append([]wire.Frame{correction, vitals, life}, untouchable...), append(headActor, headPublic...)...),
@@ -773,9 +767,7 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 	}
 	rt.retireReturnForReentry(divisionID, character)
 	corpses, corpseDespawns := rt.retireCompanionCorpses(divisionID, character)
-	frames := missionReentryFrames(prepared.Packets)
-	frames = append(frames, corpses...)
-	frames = append(frames, rt.petArrivalFrames(divisionID, character)...)
+	frames := rt.sceneEntryFrames(divisionID, character, prepared.Packets, corpses)
 	frames = append(frames, headActor...)
 	frames = append(frames, headPublic...)
 	// Re-entry reconstructs the client actor. A retained runtime body status
@@ -784,6 +776,11 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 		frames = append(frames, bodyStatusFrame(gid, bodyStatus))
 	}
 	frames = append(frames, life)
+	if rt.TransportReviveRecovery && arrivalWorld == currentWorld && rt.isParkedTransport(character.ActiveCOS) && character.ActiveCOS.CurrentHP > 0 {
+		if at, ok := rt.companionOwnPose(divisionID, character, character.ActiveCOS, rt.Now().UnixMilli()); ok && !transportInTetherRange(at, destination) {
+			frames = append(frames, talkNoticeFrame(separatedTransportNotice))
+		}
+	}
 	if camp != nil {
 		frames = append(frames, camp.campSceneFrames(rt, character.ID, rt.Now().UnixMilli())...)
 	}

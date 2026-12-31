@@ -610,3 +610,31 @@ func TestBetaSilkStarterNeverTopsUpAnExistingWallet(t *testing.T) {
 		t.Fatalf("after change: silk %d, %d grants", wallet.silk, wallet.starters)
 	}
 }
+
+/*
+================
+TestBetaSilkHonorClockCountsCappedAltsOnce
+================
+*/
+func TestBetaSilkHonorClockCountsCappedAltsOnce(t *testing.T) {
+	b := NewBetaSilk(&fakeSilkWallet{exists: true, silk: betaSilkBankCap}, 50)
+	b.ActiveOnly = true
+	var online, active int64
+	b.ObservePlay = func(_ string, _ int64, step int64, acted, _ bool) {
+		online += step
+		if acted {
+			active += step
+		}
+	}
+	sessions := []simulation.SessionView{{CharacterID: 1}, {CharacterID: 2}}
+	lookup := func(_ string, id int64) *domain.Character { return &domain.Character{ID: id, AccountID: "same"} }
+	b.Tick(1000, sessions, lookup)
+	b.Tick(2000, sessions, lookup)
+	b.NoteActivity("same")
+	b.Tick(3000, sessions, lookup)
+	b.Tick(4000, nil, lookup)
+	b.Tick(5000, sessions, lookup)
+	if online != 2000 || active != 1000 {
+		t.Fatal(online, active)
+	}
+}

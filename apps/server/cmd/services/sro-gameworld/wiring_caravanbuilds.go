@@ -2,8 +2,9 @@
 ===========================================================================
 wiring_caravanbuilds.go - port-only max-level caravan equipment and skills
 
-References and requirements come from the shipped catalogues. Ordinary and
-Sun actors use the same combat/stat pipeline as equipped player characters.
+References and requirements come from the shipped catalogues. The Sun
+roster wears sealed gear in runtime inventory only. Player drop tables,
+job suits and ammunition are unchanged.
 ===========================================================================
 */
 package main
@@ -24,11 +25,12 @@ import (
 equipCaravanActor
 ================
 */
-func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *caravanai.AgentUnit, sun bool) error {
+func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *caravanai.AgentUnit) error {
 	degree := *c.Level / 10
+	sunRoster := caravanai.SunRosterEnabled()
 	suffix := "_C"
-	if sun {
-		suffix += "_RARE"
+	if caravanai.HasSunGear(unit.Name) {
+		suffix = "_C_RARE"
 	}
 	gender := "M"
 	if *c.Gender == 1 {
@@ -39,7 +41,7 @@ func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *cara
 		slot int64
 		code string
 	}{{6, fmt.Sprintf("ITEM_CH_%s_%02d%s", family, degree, suffix)}, {8, unit.JobSuitCode}}
-	for slot, part := range []string{"HA", "BA", "SA", "LA", "AA", "FA"} {
+	for slot, part := range []string{"HA", "BA", "SA", "AA", "LA", "FA"} {
 		gear = append(gear, struct {
 			slot int64
 			code string
@@ -67,7 +69,19 @@ func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *cara
 				return fmt.Errorf("caravan equipment %s requires level %d", piece.code, ref.ReqQuadValues[i])
 			}
 		}
-		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: piece.slot, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), VarianceBits: "0", Durability: max(ref.MaxDurability, 1), StackCount: 1})
+		// Archers receive plain arrows separately. The optional Sun
+		// roster keeps its higher defensive tier.
+		plus := int64(5)
+		if piece.slot == int64(enterworld.JobSuitSlot) {
+			plus = 0
+		} else if sunRoster && piece.slot != 6 {
+			plus = 7
+		}
+		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{
+			Slot: piece.slot, RefObjID: ref.RefObjID, Codename: ref.Codename,
+			TypeFlags: ref.TypeFlags(), Plus: plus, VarianceBits: "0",
+			Durability: max(ref.MaxDurability, 1), StackCount: 1,
+		})
 	}
 	return nil
 }

@@ -34,16 +34,16 @@ export function sub_4bf3c0_CameraTrack_CatmullRomScalar(
 	next: number,
 	nextNext: number
 ): number {
-	const	t = Math.fround( amount );
-	const	t2 = Math.fround( t * t );
-	const	t3 = Math.fround( t2 * t );
+	const t = Math.fround( amount );
+	const t2 = Math.fround( t * t );
+	const t3 = Math.fround( t2 * t );
 
 	return Math.fround(
 		0.5 *
-			( 2 * current +
-				( next - previous ) * t +
-				( 2 * previous - 5 * current + 4 * next - nextNext ) * t2 +
-				( -previous + 3 * current - 3 * next + nextNext ) * t3 )
+			(2 * current +
+				(next - previous) * t +
+				(2 * previous - 5 * current + 4 * next - nextNext) * t2 +
+				(-previous + 3 * current - 3 * next + nextNext) * t3)
 	);
 }
 

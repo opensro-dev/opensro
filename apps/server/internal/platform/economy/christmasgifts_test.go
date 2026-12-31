@@ -133,7 +133,7 @@ func (w *giftWorld) report(lines ...ChristmasGiftLine) []ChristmasGiftRow {
 		w.t.Fatal(err)
 	}
 	w.t.Cleanup(func() { _ = service.Close() })
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
 	db, err := openSnapshot(filepath.Join(dir, SnapshotFile))
@@ -384,7 +384,7 @@ func (w *giftWorld) route(configure *ChristmasGiftReport) http.Handler {
 	if configure != nil {
 		service.SetChristmasGiftReport(*configure)
 	}
-	if err := service.Snapshot(); err != nil {
+	if err := service.Snapshot(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
 	return handler

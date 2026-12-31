@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test(
 	"native HUD renders a real portrait, live readouts, ability controls and authored map",
 	{ timeout: 60000 },
@@ -13,13 +14,14 @@ test(
 			await holdProbeRuntime( page );
 			await page.setViewportSize( { width: 1200, height: 900 } );
 			await page.goto( CLIENT_NEXT_BASE_URL );
-			const result = await page.evaluate( async () => {
+			const result = await page.evaluate( async levelCap => {
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 					{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 					{ createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 				const canvas = document.createElement( "canvas" );
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas ), assets = createAssets();
+				assets.textureFeatures( await renderer.textureFeatures() );
 				let scene, semantics;
 				const ui = createUi( {
 					assets,
@@ -41,6 +43,7 @@ test(
 							characters: [ { name: "Explorer", level: 1, maxHp: 200, maxMp: 200 } ]
 						},
 						gameplay: {
+							levelCap,
 							localGid: 1,
 							pose,
 							inventory: [],
@@ -216,7 +219,7 @@ test(
 					assets.dispose();
 					canvas.remove();
 				}
-			} );
+			}, configuredLevelCap() );
 			await mkdir( "temp/artifacts/hud", { recursive: true } );
 			await writeFile(
 				"temp/artifacts/hud/ability-tooltip.png",
@@ -253,7 +256,7 @@ test(
 			assert.equal( result.details, true );
 			assert.ok( result.mapTextures.some( p => p.endsWith( "map_constantinople.texture" ) ) );
 			assert.ok( result.mapControls.includes( "map-pin" ) );
-			assert.deepEqual( result.small.slice( 2 ), [ 256, 256 ] );
+			assert.deepEqual( result.small.slice( 2 ), [ 258, 258 ] );
 			assert.deepEqual( result.failed, [] );
 		} finally {
 			await browser.close();

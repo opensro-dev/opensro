@@ -15,7 +15,7 @@ import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
 import { uiFixture, fontAtlas } from "../helpers/ui-fixture.mjs";
 const { emptyStall, stallRequest, stallFrame } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
-const { stallTradingPresentation } = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+const { stallTradingPresentation } = await import( "../../src/engine/foundation/ui/stall.ts" );
 const { POPUP_LIST_HOVER_BAR, POPUP_LIST_HOVER_TEXT, POPUP_LIST_PRESSED_TEXT, popupListRowBar } = await import(
 	"../../src/engine/foundation/ui/combo-box.ts"
 );
@@ -407,21 +407,21 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 	assert.deepEqual( control( "stall-prompt-quantity" )?.rect, [ x + 20, y + 102, 42, 20 ] );
 	assert.deepEqual( control( "stall-prompt-ok" )?.rect, [ x + 123, y + 101, 76, 24 ] );
 	assert.deepEqual( control( "stall-prompt-cancel" )?.rect, [ x + 203, y + 101, 76, 24 ] );
-	// 528920 captions the primary button per mode: the modify modal
-	// (mode 0xB, entry 529212) pushes UIIT_STT_BUY at 529240 before the
-	// shared tail, so this prompt's button reads Buy, not Register.
+	// 5A1B78 opens a changed offer in 528920's mode 10, whose primary button
+	// reads UIIT_CTL_STALL_REGISTER, as a new offer's does. Mode 11, with Buy,
+	// is the visitor's (599D8A).
 	const okRect = control( "stall-prompt-ok" )?.rect ?? [ 0, 0, 0, 0 ];
 	const captionRun = f.products.at( -1 )?.quads.find( quad =>
-		quad.run && quad.run.glyphs.length === "Buy".length &&
+		quad.run && quad.run.glyphs.length === "Register".length &&
 		quad.rect[0] >= okRect[0] && quad.rect[1] >= okRect[1] &&
 		quad.rect[0] + quad.rect[2] <= okRect[0] + okRect[2] &&
 		quad.rect[1] + quad.rect[3] <= okRect[1] + okRect[3]
 	);
-	assert.ok( captionRun, "the modify prompt's primary button carries a 3-glyph caption" );
+	assert.ok( captionRun, "the modify prompt's primary button carries a caption of that length" );
 	assert.deepEqual(
 		captionRun.run.glyphs.map( glyph => glyph.uv ),
-		glyphWindows( "Buy" ),
-		"the modify prompt's primary button reads Buy"
+		glyphWindows( "Register" ),
+		"the modify prompt's primary button reads Register"
 	);
 	assert.ok(
 		f.scenes.at( -1 )?.quads.some( quad =>
@@ -473,7 +473,7 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 	f.ui.event( { kind: "activate", id: "stall-prompt-cancel" } );
 	draw();
 	assert.equal( sent.length, 0, "cancelling each prompt leaves the stall unchanged" );
-	for ( const kind of [ "buy", "network-buy", "register" ] ) {
+	for ( const kind of [ "network-buy", "register" ] ) {
 		for ( const name of [ "HP recovery potion", "Divine Sword of the Heavenly Dragon King", "W".repeat( 120 ) ] ) {
 			const offer = { slot: 0, bagSlot: 13, quantity: 9999, price: 1000000000, item: { ...item, name } };
 			f.state.gameplay.stall = {
@@ -493,7 +493,7 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 				f.ui.event( { kind: "activate", id: "stall-net-row:0" } );
 				draw();
 				f.ui.event( { kind: "activate", id: "stall-net-buy" } );
-			} else f.ui.event( { kind: "activate", id: kind === "buy" ? "stall-slot:0" : "stall-trading" } );
+			} else f.ui.event( { kind: "activate", id: "stall-trading" } );
 			draw();
 			const quads = f.products.at( -1 )?.quads ?? [],
 				corners = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_left_up.texture" ) ),
@@ -536,6 +536,82 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 			if ( kind === "register" ) break;
 		}
 	}
+});
+
+test("a visitor's purchase shows the item with its quantity and price, and Buy sends the slot", t => {
+	const sent = [], f = uiFixture( command => sent.push( command ) );
+	t.after( () => f.dispose() );
+	const item = {
+		slot: 13,
+		refObjId: 1,
+		typeFlags: 0x6c,
+		quantity: 20,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: [],
+		name: "Potion",
+		icon: "item/etc/hp_potion_01.ddj"
+	};
+	f.state.gameplay.stall = {
+		...emptyStall(),
+		phase: "visitor",
+		owner: 2,
+		open: true,
+		offers: [ { slot: 3, bagSlot: 13, quantity: 20, price: 12345, item } ]
+	};
+	let now = 0;
+	const draw = () => {
+		for ( let i = 0; i < 10; i++ ) f.ui.step( f.state, now += 100 );
+	};
+	const control = id => f.presented().controls.find( row => row.id === id );
+	draw();
+	for ( const answer of [ "stall-prompt-cancel", "stall-prompt-ok" ] ) {
+		f.ui.event( { kind: "activate", id: "stall-slot:3" } );
+		draw();
+		assert.equal( control( "stall-prompt-ok" )?.label, "Buy" );
+		assert.equal( control( "stall-prompt-price" ), undefined, "the price is only shown" );
+		assert.equal( control( "stall-prompt-quantity" ), undefined, "the quantity is only shown" );
+		const [x, y] = [ (1600 - 308) / 2, (900 - 148) / 2 ];
+		const icon = f.scenes.at( -1 )?.quads.find( quad =>
+			quad.texture === ITEM_ICON && quad.rect.every( ( value, i ) => value === [ x + 25, y + 51, 32, 32 ][i] )
+		);
+		assert.ok( icon, "the item stands in the box's icon frame" );
+		const written = f.products.at( -1 )?.quads.filter( quad => quad.run ).map( quad => quad.run.glyphs );
+		for ( const value of [ "12345", "20", "Agreement window" ] ) {
+			const wanted = JSON.stringify( glyphWindows( value ) );
+			assert.ok(
+				written.some( glyphs => JSON.stringify( glyphs.map( glyph => glyph.uv ) ) === wanted ),
+				`the box shows ${value}`
+			);
+		}
+		f.ui.event( { kind: "activate", id: answer } );
+		draw();
+		assert.equal( control( "stall-prompt-ok" ), undefined, "the answer closes the box" );
+	}
+	assert.deepEqual( sent, [ { kind: "gameplay", command: { kind: "stall-buy", slot: 3 } } ] );
+});
+
+test("a purchase box closes when another buyer takes the item, and OK then sends nothing", t => {
+	const sent = [], f = uiFixture( command => sent.push( command ) );
+	t.after( () => f.dispose() );
+	const item = { slot: 13, refObjId: 1, typeFlags: 0x6c, quantity: 20, plus: 0, durability: 0, variance: "0" };
+	const offers = [
+		{ slot: 3, bagSlot: 13, quantity: 20, price: 12345, item: { ...item, magic: [], name: "Potion" } }
+	];
+	const shown = { ...emptyStall(), phase: "visitor", owner: 2, open: true, offers };
+	let now = 0;
+	const publish = stall => {
+		f.state.gameplay.stall = stall;
+		for ( let i = 0; i < 10; i++ ) f.ui.step( f.state, now += 100 );
+		return f.presented().controls.some( row => row.id === "stall-prompt-ok" );
+	};
+	publish( shown );
+	f.ui.event( { kind: "activate", id: "stall-slot:3" } );
+	assert.equal( publish( structuredClone( shown ) ), true, "a new snapshot of the same offer keeps the box" );
+	assert.equal( publish( { ...shown, offers: [] } ), false );
+	f.ui.event( { kind: "activate", id: "stall-prompt-ok" } );
+	assert.deepEqual( sent, [] );
 });
 
 test("a naming answer stays dismissed across queued commands and coalesced server acknowledgments", t => {
@@ -644,8 +720,7 @@ test("a bag item dropped anywhere on an empty owner stall cell opens its focused
 	assert.equal( promptFrame?.focusRequest?.id, "stall-prompt-price", "5A1D9B focuses the price edit" );
 	// 528920 mode 0xA (entry 52915C) falls into the tail at 52918F, which
 	// captions the +0x800 button UIIT_CTL_STALL_REGISTER: a fresh
-	// registration's price prompt confirms with Register, where the
-	// modify prompt above reads Buy.
+	// registration's price prompt confirms with Register.
 	const okButton = defined( control( "stall-prompt-ok" ), "the register prompt's primary button" );
 	assert.equal( okButton.label, "Register", "the register prompt's primary button reads Register" );
 	const caret = (f.scenes.at( -1 )?.quads ?? []).find( quad =>
@@ -718,7 +793,7 @@ test("the stall network page manager is the mall's: groups of four 20 pixel page
 
 test("an open stall network combo shows twelve rows at the font height plus four", async () => {
 	const { comboListLayout } = await import( "../../src/engine/foundation/ui/combo-box.ts" );
-	const { STALL_COMBO_ROWS } = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+	const { STALL_COMBO_ROWS } = await import( "../../src/engine/foundation/ui/stall-network.ts" );
 	assert.equal( STALL_COMBO_ROWS, 12 );
 	// Fourteen large categories: a scroll bar, a list 20 narrower, the top clamped to the range.
 	const long = comboListLayout( [ 100, 50, 96, 20 ], 14, STALL_COMBO_ROWS, 12, 5 );

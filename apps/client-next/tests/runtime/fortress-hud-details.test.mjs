@@ -161,3 +161,22 @@ test("the viewer reads the guild role, the fortress world and the guild fortress
 	assert.deepEqual( fortressItemViewer( state, social ), { role: 2, inFortress: true, guildWar: true } );
 	assert.deepEqual( fortressItemViewer( { ...state, worldId: 0x10001 }, null ), { inFortress: false } );
 });
+
+/*
+================
+siege quest scroll lost
+================
+*/
+test("a siege scroll without room in the bag says so", () => {
+	assert.deepEqual( fortressNotice( 0x3887, Uint8Array.of( 0x18 ) ), {
+		key: "UIIT_MSG_STRGERR_INVENTORY_FULL",
+		value: 0
+	} );
+	assert.deepEqual( fortressNotice( 0x3887, Uint8Array.of( 0x18, 1 ) ), {
+		key: "",
+		text: "The siege reward was lost: your stall or exchange was open.",
+		value: 0
+	} );
+	assert.equal( fortressNotice( 0x3887, Uint8Array.of( 0x18, 2 ) ), null );
+	assert.equal( fortressNotice( 0x3888, Uint8Array.of( 0x18 ) ), null );
+});

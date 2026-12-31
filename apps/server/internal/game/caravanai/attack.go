@@ -11,6 +11,8 @@ agent's death when the combat authority judged the strike fatal.
 package caravanai
 
 import (
+	"strings"
+
 	"opensro.online/server/internal/domain"
 )
 
@@ -63,14 +65,32 @@ func (r *Runtime) recordAttack(
 		memRow = row
 	}
 
+	defeated, stolenGold, regionID := r.applyAgentHit(division, agentName, attackerPlayerName, damage, fatal, nowMs)
+
+	if defeated {
+		memRow = r.memories.RecordRobberyOrKill(division, agentName, attackerPlayerName, stolenGold, regionID, "", nowMs)
+	}
+	return betrayedParley, defeated, memRow
+}
+
+/*
+================
+applyAgentHit
+
+Distress calls can invoke world hooks. Release the roster on every exit,
+including a panic recovered by the ticker. Keep memory writes outside.
+================
+*/
+func (r *Runtime) applyAgentHit(division, agentName, attackerPlayerName string, damage int, fatal *bool, nowMs int64) (defeated bool, stolenGold int64, regionID uint16) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	unit := r.findAgentLocked(division, agentName)
 	if unit == nil || unit.DeadUntilMs > 0 {
-		r.mu.Unlock()
-		return betrayedParley, false, memRow
+		return false, 0, 0
 	}
 	unit.UnderAttack = true
 	unit.LastAttacker = attackerPlayerName
+	unit.lastAttackedAtMs = nowMs
 	if damage > 0 {
 		unit.HP -= damage
 	}
@@ -85,16 +105,55 @@ func (r *Runtime) recordAttack(
 		r.raiseDistressLocked(division, unit, attackerPlayerName, nowMs)
 	}
 	r.callHuntersLocked(division, unit, attackerPlayerName, nowMs)
-	var stolenGold int64
-	regionID := unit.RegionID
+	regionID = unit.RegionID
 	if unit.HP <= 0 {
 		defeated = true
 		stolenGold = r.beginDeathLocked(unit, attackerPlayerName, nowMs)
 	}
-	r.mu.Unlock()
+	return defeated, stolenGold, regionID
+}
 
-	if defeated {
-		memRow = r.memories.RecordRobberyOrKill(division, agentName, attackerPlayerName, stolenGold, regionID, "", nowMs)
+// caravanAttackerFreshMs is how long an attacker that struck a Trader, its
+// transport, or one of its escorting Hunters remains flagged as actively
+// attacking the caravan for Hunter target prioritization.
+const caravanAttackerFreshMs int64 = 15_000
+
+/*
+================
+isAttackingCaravanLocked
+
+Reports whether observed player p is a Thief actively attacking unit, unit's
+escorted caravan, a fellow guard of the same caravan, or an active distress call.
+================
+*/
+func (r *Runtime) isAttackingCaravanLocked(division string, unit *AgentUnit, p ObservedPlayer, nowMs int64) bool {
+	if p.AttackingCaravan {
+		return true
 	}
-	return betrayedParley, defeated, memRow
+	if p.JobType != domain.JobThief || p.Name == "" {
+		return false
+	}
+	freshHit := func(victim *AgentUnit) bool {
+		return victim != nil && strings.EqualFold(victim.LastAttacker, p.Name) &&
+			(victim.UnderAttack || (victim.lastAttackedAtMs > 0 && nowMs-victim.lastAttackedAtMs <= caravanAttackerFreshMs))
+	}
+	if freshHit(unit) {
+		return true
+	}
+	if unit.EscortingTrader != "" {
+		if leader := r.findAgentLocked(division, unit.EscortingTrader); freshHit(leader) {
+			return true
+		}
+		for _, other := range r.agents[division] {
+			if other != unit && strings.EqualFold(other.EscortingTrader, unit.EscortingTrader) && freshHit(other) {
+				return true
+			}
+		}
+	}
+	if call, ok := r.distress[strings.TrimSpace(division)]; ok && nowMs < call.ExpiresAtMs && strings.EqualFold(call.AttackerName, p.Name) {
+		if unit.EscortingTrader == "" || strings.EqualFold(call.TraderName, unit.EscortingTrader) || strings.EqualFold(call.Escorting, unit.EscortingTrader) {
+			return true
+		}
+	}
+	return false
 }

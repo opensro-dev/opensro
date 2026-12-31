@@ -59,11 +59,7 @@ JupiterEnabled
 ================
 */
 func JupiterEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvJupiter))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvJupiter)
 }
 
 /*
@@ -72,11 +68,7 @@ JupiterTempleEnabled
 ================
 */
 func JupiterTempleEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvJupiterTemple))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvJupiterTemple)
 }
 
 /*
@@ -115,8 +107,8 @@ func AppendJupiterTemple(template Template, textdataDir string, enabled bool) (T
 	if !enabled {
 		return template, nil
 	}
-	if !JupiterEnabled() {
-		return Template{}, fmt.Errorf("jupiter temple: %s requires %s (its field, population and worlds)", EnvJupiterTemple, EnvJupiter)
+	if err := requirePopulation(EnvJupiterTemple, nil); err != nil {
+		return Template{}, err
 	}
 	data, err := os.ReadFile(filepath.Join(textdataDir, jupiterTemplePopulationFile))
 	if err != nil {

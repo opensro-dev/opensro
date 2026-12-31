@@ -15,6 +15,7 @@ import { isNameColorGuard, NAME_COLOR_COS } from "./name-color";
 import { decodeSpawnSkills, type SpawnSkillReference } from "./spawn-skills";
 import type { EntityState } from "@/engine/contracts/world";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { GOD_GATE_OPEN } from "./god-trigger-notices";
 
 const STRUCTURE_HEADQUARTERS_BAND = 5;
 // The Forgotten World gate rows' TID4 (their _RefEventZone OBJECT kind).
@@ -31,7 +32,7 @@ read it, so an open fortress gate or a destroyed structure never hides here.
 */
 export function spawnedZoneEnabled( kind: string, tidWord: number, structureState: number | undefined ): boolean {
 	return kind === "structure" && (tidWord >>> 11) === STRUCTURE_GOD_GATE_BAND && structureState !== undefined &&
-		(structureState & 2) !== 0;
+		(structureState & GOD_GATE_OPEN) !== 0;
 }
 
 /*
@@ -100,6 +101,10 @@ export function decodeCharacterSpawn(
 		ownerGid: number | undefined,
 		cosAppearanceRefObjId: number | undefined;
 	const attackFlags = mask & 2 ? u32() : kind === "monster" ? 0x10 : 0;
+	// Port-only Survival Arena. The species still selects the model, while
+	// this instance supplies its raised combat level and base hit points.
+	const arena = kind === "monster" && (mask & 4) ? { level: u8(), maxHp: u32() } : undefined;
+	if ( arena && (!arena.level || !arena.maxHp) ) throw Error( "Invalid arena monster stats" );
 	// 859D40 reads the custom name for every non-user, but colours it only
 	// when IsKindOf(CICNPC); a structure (CICATStruct) is not one.
 	if ( kind === "npc" && name ) nameColor = 0xff9ed0ff;
@@ -150,6 +155,7 @@ export function decodeCharacterSpawn(
 		guildName,
 		nameColor,
 		tidWord,
+		...arena,
 		attackFlags,
 		rarity,
 		rarityAuxIcon,

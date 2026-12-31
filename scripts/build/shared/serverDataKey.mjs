@@ -17,7 +17,8 @@ exactly two ways, and this key is both, as bytes:
 - the shard settings registry, read as text for each port-only switch's
   default (shardSwitch.mjs, and build_env.py's twin of it).
 
-Every other file under apps/server stays in the set by content. A Go
+Command READMEs describe operator steps and are excluded from data inputs.
+Other server files stay in the set by content. A Go
 program the data build runs that is not an export here must join this
 key: the data-build-go gate refuses a build script that spawns go
 anywhere but the exporters it lists.

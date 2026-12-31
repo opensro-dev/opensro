@@ -315,7 +315,7 @@ def resinfo_path(name):
 # only native rows again), and the marker.
 # ================
 def remove_import(variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	added, created = prior.get("resinfo", {}), set(prior.get("createdResinfo", []))
 	for name in (shared.GLOW_TABLE, shared.RARE_TABLE):
 		strip_resinfo(variant, name, set(added.get(name, [])), name in created)

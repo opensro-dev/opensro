@@ -47,7 +47,7 @@ func wolfWeaken(t *testing.T, rt *Runtime, mob monster.Instance, hp uint32) {
 wolfSpawnAt
 ================
 */
-func wolfSpawnAt(t *testing.T, rt *Runtime, c *enterworld.Character, at simulation.Spawn, now int64) monster.Instance {
+func wolfSpawnAt(t testing.TB, rt *Runtime, c *enterworld.Character, at simulation.Spawn, now int64) monster.Instance {
 	t.Helper()
 	before := make(map[uint32]bool)
 	for _, m := range rt.Monsters.InstancesInRegions(testDivision, []uint16{at.RegionID}) {
@@ -121,14 +121,14 @@ func TestWolfSeventhAttackRadiusAndIndependentCounters(t *testing.T) {
 	at := rt.LiveSpawnFor(testDivision, c)
 	at.X += 100 // Exactly10m from the wolf/owner; target body radius must not extend it.
 	near := wolfSpawnAt(t, rt, c, at, clock.NowMs())
-	wolfWeaken(t, rt, near, 19999)
+	wolfWeaken(t, rt, near, 9999)
 	at.X++
 	far := wolfSpawnAt(t, rt, c, at, clock.NowMs())
 	wolfWeaken(t, rt, far, 1)
 	at.X -= 20
 	at.Z += 20
 	equal := wolfSpawnAt(t, rt, c, at, clock.NowMs())
-	wolfWeaken(t, rt, equal, 20000) // exactly Execute III's 20% threshold
+	wolfWeaken(t, rt, equal, 10000) // exactly Execute III's 10% threshold
 	for range 6 {
 		rt.wolfExecuteAttack(testDivision, c, c.ActiveCOS.GID, 0, []uint32{trigger.Gid}, clock.NowMs())
 	}

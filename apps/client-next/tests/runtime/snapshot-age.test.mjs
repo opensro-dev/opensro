@@ -23,11 +23,15 @@ test("publication, actual receipt and delayed application remain separate across
 	} );
 	t.mock.method( performance, "now", () => now );
 	globalThis.Worker = class {
+		/** @type {any} */
+		onmessage = null;
 		constructor() {
 			worker = this;
 		}
 		postMessage( message ) {
 			sent.push( message );
+			// A real worker answers stop once its reports are sent.
+			if ( message.kind === "stop" ) this.onmessage( { data: { kind: "stopped" } } );
 		}
 		terminate() {}
 	};

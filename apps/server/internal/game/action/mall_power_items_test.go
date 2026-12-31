@@ -54,7 +54,7 @@ func TestPowerItemsLeaveTheMall(t *testing.T) {
 			{Code: "RETURN", ItemIDs: []uint32{62005}},
 			{Code: "INVENTORY", ItemIDs: []uint32{62006}},
 		}}
-		rt.withholdPowerItems(mall)
+		withholdPowerItems(mall, rt.deps.ItemReferences(), rt.mallRules())
 		if len(mall.Offers) != len(tc.want) {
 			t.Fatalf("off %t: kept %+v, want %v", tc.off, mall.Offers, tc.want)
 		}

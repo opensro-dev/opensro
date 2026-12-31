@@ -224,7 +224,6 @@ def _summarize_populations(populations, rows, claimed, refs, sub_enabled):
 SPEC = later_world_import.WorldImport(
 	label="pharaoh temple",
 	flag=FLAG,
-	requires=None,
 	root_env=build_env.V1696_ROOT_ENV,
 	source_env=SOURCE_ENV,
 	population_name=POPULATION_NAME,

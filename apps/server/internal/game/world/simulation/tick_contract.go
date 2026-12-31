@@ -44,9 +44,15 @@ WebTransport/WebSocket delivery; this package only guarantees the bytes.
 ==================
 */
 type Frame struct {
-	Scope   []domain.ObjectScopeChange `json:"-"`
-	Opcode  uint16
-	Payload []byte
+	Scope  []domain.ObjectScopeChange `json:"-"`
+	Opcode uint16
+	// ObserverGID routes a public consequence to observers of the affected object.
+	// Zero retains the batch source. Private frames never change audience.
+	ObserverGID uint32 `json:"-"`
+	// ObserverOwner is the bound character to include for a player or its
+	// companion. Capture the name before a dead companion leaves the world.
+	ObserverOwner string `json:"-"`
+	Payload       []byte
 	// ScopeGID identifies creation/removal committed with this complete push.
 	// It is publication metadata, never part of the native packet payload.
 	ScopeGID     uint32 `json:"-"`
@@ -88,11 +94,15 @@ type SessionSnapshot struct {
 	// with pending deletion retain their viewer ring for world visibility,
 	// but are excluded from AI combat candidates and sight acquisition.
 	CombatEligible bool
+	// Dead reports a corpse. The spawn row has no life state, so a viewer
+	// who meets this player later is told by its own frame (peerSpawnFrames).
+	Dead bool
 	// Raw character-state byte, evaluated against each observer's TID/flags.
 	// Global viewer membership must not be filtered by observer detection.
-	NativeBodyStatus uint8
-	World            WorldState
-	MovementCurrent  func() bool `json:"-"`
+	NativeBodyStatus           uint8
+	WatchingDuel, FightingDuel uint32
+	World                      WorldState
+	MovementCurrent            func() bool `json:"-"`
 	// BodyRadius is the character model's RefObjChar BCRadius. It is copied
 	// under the character-authority read door so monster combat never reaches
 	// back into mutable session or presentation state.
@@ -267,6 +277,8 @@ other batches.
 ==================
 */
 type DivisionFrames struct {
+	// Optional on a plain division broadcast. A queued batch still needs a client receipt.
+	OnQueue func(objectID uint32, queued bool)
 	// SourceGID routes public object events through current observed scope.
 	// The source PC receives its own public event as well.
 	SourceGID       uint32

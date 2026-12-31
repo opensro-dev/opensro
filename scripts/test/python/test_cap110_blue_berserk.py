@@ -62,6 +62,9 @@ class BlueBerserkTest(unittest.TestCase):
 		self.assertTrue(blue.enabled({"SRO_CAP110_ITEMS": "on", "SRO_LEVEL_CAP": "110", "SRO_CAP110_QUESTS": ""}))
 		self.assertFalse(blue.enabled({"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "110"}))
 		self.assertFalse(blue.enabled({"SRO_CAP110_ITEMS": "on"}))
+		self.assertFalse(blue.enabled({"SRO_CAP110_ITEMS": "on", "SRO_MAX_LEVEL": "94"}))
+		self.assertTrue(blue.enabled({"SRO_CAP110_ITEMS": "on", "SRO_MAX_LEVEL": "95"}))
+		self.assertTrue(blue.enabled({"SRO_CAP110_ITEMS": "on", "SRO_LEVEL_CAP": "100"}))
 
 	# ================
 	# test_all_nine_items_are_selected_and_a_native_one_is_skipped
@@ -133,7 +136,17 @@ class BlueBerserkTest(unittest.TestCase):
 		}
 		variant = {"refshopgoods.txt": [["1", "11", tab, "PACKAGE_ITEM_ETC_HP_POTION_01", str(slot)] + ["-1", "xxx"] * 4
 			for tab in blue.POTION_TABS for slot in range(0, 3 + len(tab) % 3)]}
-		got = blue.shop_rows(later, variant)
+		scrolls = {}
+		for package, level in zip(blue.PACKAGES, (95, 100, 105, 110), strict=True):
+			code = package.removeprefix(blue.PACKAGE_PREFIX)
+			scrolls[code] = item(code)
+			scrolls[code][items.REQUIRED_LEVEL] = str(level)
+		for cap, count in ((94, 0), (95, 1), (99, 1), (100, 2), (104, 2), (105, 3), (110, 4)):
+			offered = blue.shop_packages(scrolls, cap)
+			rows = blue.shop_rows(later, variant, offered)["refshopgoods.txt"]
+			self.assertEqual([(row[2], row[3]) for row in rows],
+				[(tab, package) for tab in blue.POTION_TABS for package in blue.PACKAGES[:count]])
+		got = blue.shop_rows(later, variant, blue.PACKAGES)
 		goods = got["refshopgoods.txt"]
 		self.assertEqual(len(goods), 20)
 		for tab in blue.POTION_TABS:
@@ -168,7 +181,7 @@ class BlueBerserkTest(unittest.TestCase):
 	def test_shop_rows_refuse_a_missing_tab_or_package(self):
 		later = {"refpackageitem.txt": [], "refscrapofpackageitem.txt": [], "refpricepolicyofitem.txt": []}
 		with self.assertRaises(ValueError):
-			blue.shop_rows(later, {"refshopgoods.txt": []})
+			blue.shop_rows(later, {"refshopgoods.txt": []}, blue.PACKAGES)
 
 
 if __name__ == "__main__":

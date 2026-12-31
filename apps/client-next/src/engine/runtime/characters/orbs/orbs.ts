@@ -112,7 +112,7 @@ export function createOrbs(
 		================
 		*/
 		step(
-			entities: readonly EntityState[],
+			entities: readonly EntityState[] | ReadonlyMap<number, EntityState>,
 			now: number,
 			settled: ReadonlySet<number>,
 			socket: ( gid: number, bone: string ) => CharacterActor["pose"] | null,
@@ -123,7 +123,8 @@ export function createOrbs(
 		) {
 			const tick = Math.trunc( now * 1000 ), delta = last === null ? 0 : Math.max( 0, tick - last );
 			last = tick;
-			const live = new Map( entities.map( e => [ e.gid, e ] ) );
+			// Reuse the frame index. Standalone callers can supply raw entities.
+			const live = "get" in entities ? entities : new Map( entities.map( e => [ e.gid, e ] ) );
 
 			/*
 			================

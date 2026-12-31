@@ -60,6 +60,14 @@ export function cachedFileWriter( cacheDir, link = linkSync ) {
 		const bytes = Buffer.from( data );
 		const key = createHash( "sha256" ).update( bytes ).digest( "hex" );
 		const entry = path.join( cacheDir, key.slice( 0, FAN_OUT_DIGITS ), key );
+		// A warm catalogue is normally built into an empty directory.
+		// One successful link replaces a stat, unlink probe and link.
+		try {
+			link( entry, target );
+			return;
+		} catch ( error ) {
+			if ( error.code !== "ENOENT" && error.code !== "EEXIST" && !linkRefused( error ) ) throw error;
+		}
 		if ( !existsSync( entry ) ) {
 			mkdirSync( path.dirname( entry ), { recursive: true } );
 			const temporary = `${entry}.${process.pid}.tmp`;

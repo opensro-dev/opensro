@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 const { createAssets } = await import( "../../src/engine/runtime/assets/assets.ts" );
 const { createTitleResources } = await import( "../../src/engine/runtime/ui/title/resources.ts" );
 const { createUi } = await import( "../../src/engine/runtime/ui/ui.ts" );
+const { createUiText } = await import( "../../src/engine/runtime/ui/text/text.ts" );
 const ORIGIN = "https://fixture.invalid";
 const CREATION_PATHS = [
 	"/assets/cif/layouts/pscharactercreate_europe.json",
@@ -74,6 +75,9 @@ function fixture( t ) {
 		assets,
 		messages,
 		/* ================ complete ================ */
+		reject( request, flags ) {
+			worker.onmessage( { data: { kind: "error", id: request.id, error: "worker timed out", ...flags } } );
+		},
 		complete( request, failed = false ) {
 			const path = new URL( request.url ).pathname;
 			const value = path.includes( "font-atlas" ) ? FONT : { controlsByName: {}, sections: [], entries: {} };
@@ -176,6 +180,7 @@ test("world UI frames collect title layouts without rendering the title", t => {
 		);
 	}
 	assert.equal( creation.length, 2, "title admitted both optional layouts" );
+	assert.equal( messages.filter( m => m.url?.endsWith( "/native-ui-font-atlas.json" ) ).length, 1 );
 	assert.ok( view.frontend );
 	const world = { ...view, frontend: { ...view.frontend, phase: /** @type {const} */ ("world") } };
 	ui.step( world, 100 );
@@ -190,4 +195,91 @@ test("world UI frames collect title layouts without rendering the title", t => {
 		).length,
 		2
 	);
+});
+
+test("one interrupted font request recovers for title and HUD together", t => {
+	const { assets, messages, reject, complete } = fixture( t );
+	const text = createUiText( assets, ORIGIN );
+	const title = createTitleResources( assets, ORIGIN, text.font );
+	t.after( () => {
+		title.dispose();
+		text.dispose();
+	} );
+	text.step( 0 );
+	title.step();
+	reject( messages[0], { transient: true } );
+	for ( const job of messages.slice( 1 ) ) complete( job );
+	text.step( 1 );
+	title.step();
+	for ( const job of messages.slice( 4 ) ) complete( job );
+	title.step();
+	assert.equal( text.error(), null );
+	assert.equal( title.data(), null );
+	assert.equal( assets.available(), 4 );
+	text.step( 500 );
+	assert.equal( messages.length, 6 );
+	text.step( 501 );
+	assert.equal( messages[6].url, messages[0].url );
+	complete( messages[6] );
+	assert.equal( text.step( 502 ), true );
+	assert.equal( title.step(), true );
+	assert.equal( title.data()?.font, text.font.value );
+	assert.equal( text.height(), 1 );
+	assert.equal( text.font.failure, null );
+	assert.equal( assets.available(), 4 );
+});
+
+test("persistent font timeouts stop and preserve the original diagnostic", t => {
+	const { assets, messages, reject } = fixture( t );
+	const text = createUiText( assets, ORIGIN );
+	t.after( () => text.dispose() );
+	for ( const now of [ 0, 501, 2002 ] ) {
+		text.step( now );
+		reject( messages.at( -1 ), { transient: true } );
+		text.step( now + 1 );
+	}
+	text.step( 9999 );
+	assert.equal( messages.length, 3 );
+	assert.deepEqual( text.font.failure, {
+		path: "/assets/fonts/native-ui-font-atlas.json",
+		message: "Unable to load the game font: worker timed out",
+		transient: true,
+		attempts: 3
+	} );
+	assert.equal( assets.available(), 4 );
+});
+
+for ( const flags of [ {}, { absent: true, transient: true }, { stale: true, transient: true } ] ) {
+	test(`permanent font failure never loops ${JSON.stringify( flags )}`, t => {
+		const { assets, messages, reject } = fixture( t );
+		const text = createUiText( assets, ORIGIN );
+		t.after( () => text.dispose() );
+		text.step( 0 );
+		reject( messages[0], flags );
+		text.step( 1 );
+		text.step( 9999 );
+		assert.equal( messages.length, 1 );
+		assert.equal( text.font.failure?.transient, false );
+		assert.equal( assets.available(), 4 );
+	});
+}
+
+test("font disposal cancels a scheduled retry and malformed bytes fail closed", t => {
+	const { assets, messages, reject, complete } = fixture( t );
+	const text = createUiText( assets, ORIGIN );
+	text.step( 0 );
+	reject( messages[0], { transient: true } );
+	text.step( 1 );
+	text.dispose();
+	text.step( 9999 );
+	assert.equal( messages.length, 1 );
+	const next = createUiText( assets, ORIGIN );
+	next.step( 0 );
+	complete( { ...messages[1], url: ORIGIN + "/wrong.json" } );
+	next.step( 1 );
+	next.step( 9999 );
+	assert.equal( messages.length, 2 );
+	assert.equal( next.font.failure?.transient, false );
+	assert.equal( next.font.value, null );
+	next.dispose();
 });

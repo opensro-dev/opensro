@@ -148,6 +148,10 @@ func (v *WaterValidator) loadDungeonSpawnSurfaces() map[uint16]*dungeonSpawnSurf
 	meshesByPath := make(map[string][]*objectNavMesh, len(manifest.NavResources.Meshes))
 	for _, row := range manifest.NavResources.Meshes {
 		meshes := decodeObjectNavMeshes(row.objectNavMeshWireJSON)
+		// Blocks and regions can reuse this resource. Index once before publication.
+		for _, mesh := range meshes {
+			mesh.buildDeckIndex()
+		}
 		if len(meshes) > 0 {
 			meshesByPath[normalizeDungeonResourcePath(row.SourcePath)] = meshes
 		}
@@ -250,7 +254,9 @@ func (surface *dungeonSpawnSurface) heightAt(x, authoredY, z float64) (float64, 
 				mesh.minY-localHintY > bestDelta {
 				continue
 			}
-			for cell := 0; cell < mesh.cellCount(); cell++ {
+			candidates := mesh.deckCandidates(localX, localZ, false)
+			for k := 0; k < candidates.count; k++ {
+				cell := candidates.cell(k)
 				if mesh.cellMissedBy(cell, localX, localX, localZ, localZ) {
 					continue
 				}

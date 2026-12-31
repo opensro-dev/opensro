@@ -4,8 +4,9 @@
 world-audio.test.mjs - published world sounds decode through the asset owner
 
 Movement, Manyang and Jangan ambience WAVs published by the build must be the
-extracted bytes and decode intact in a real browser through the production
-asset owner. Needs the published assets and the extraction.
+original bytes and decode intact in a real browser through the production
+asset owner. A sound of a later client is in no v1.150 archive; its published
+bytes stand in. Needs the published assets and the original archives.
 
 ===========================================================================
 */
@@ -16,7 +17,7 @@ import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { buildGameTree } from "../../../../scripts/lib/gameTree.mjs";
-import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 
 test( "published movement, Manyang and Jangan ambience WAVs decode intact through the production asset owner", {
@@ -41,11 +42,15 @@ test( "published movement, Manyang and Jangan ambience WAVs decode intact throug
 		)
 	];
 	const hashes = {};
+	let originals = 0;
 	for ( const path of paths ) {
+		const original = `Data/${path.split( "/sfx/" )[1]}`, inArchive = buildGameTree().exists( original );
+		originals += Number( inArchive );
 		hashes[path] = createHash( "sha256" ).update(
-			buildGameTree().read( `Data/${path.split( "/sfx/" )[1]}` )
+			inArchive ? buildGameTree().read( original ) : readPublishedAssetBytesSync( path )
 		).digest( "hex" );
 	}
+	assert.ok( originals > 0, "some of these sounds are the original's own" );
 	const { browser, page } = await launchProbeBrowser();
 	try {
 		await holdProbeRuntime( page );
@@ -53,6 +58,7 @@ test( "published movement, Manyang and Jangan ambience WAVs decode intact throug
 		const result = await page.evaluate( async paths => {
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" );
 			const assets = createAssets(), context = new AudioContext(), rows = [];
+			assets.textureFeatures( [] );
 			try {
 				for ( const path of paths ) {
 					const id = assets.request( new URL( path, location.origin ).href, 4 << 20 );
@@ -97,7 +103,7 @@ test( "published movement, Manyang and Jangan ambience WAVs decode intact throug
 		await writeFile( "temp/artifacts/audio-parity/published-waveforms.json", JSON.stringify( result, null, 2 ) );
 		assert.ok( result.length > 10 );
 		for ( const row of result ) {
-			assert.equal( row.hash, hashes[row.path], row.path + " matches extracted retail bytes" );
+			assert.equal( row.hash, hashes[row.path], row.path + " decodes from its own bytes" );
 			assert.equal( row.invalid, 0 );
 			assert.ok( row.seconds > 0 && row.seconds < 60 );
 			assert.ok( Number.isFinite( row.peak ) && row.peak > 0 );

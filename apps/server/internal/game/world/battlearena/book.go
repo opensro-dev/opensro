@@ -143,10 +143,46 @@ application.
 ================
 */
 func (b *Book) Remove(division, name string) (Entry, bool) {
+	return b.remove(division, name, nil)
+}
+
+/*
+================
+Application
+================
+*/
+func (b *Book) Application(division, name string) (Entry, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	entry, ok := b.entries[key(division, name)]
+	return entry, ok
+}
+
+/*
+================
+Withdraw
+
+A click must still refer to the entry we showed, even after rejoining.
+================
+*/
+func (b *Book) Withdraw(application Entry) bool {
+	_, removed := b.remove(application.Division, application.Name, &application)
+	return removed
+}
+
+/*
+================
+remove
+================
+*/
+func (b *Book) remove(division, name string, expected *Entry) (Entry, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	k := key(division, name)
 	entry, held := b.entries[k]
+	if expected != nil && (entry.Seq != expected.Seq || entry.CharacterID != expected.CharacterID || entry.Mode != expected.Mode) {
+		return Entry{}, false
+	}
 	if held {
 		delete(b.entries, k)
 		delete(b.marks, k)
@@ -251,4 +287,23 @@ func (b *Book) Clear() int {
 	clear(b.entries)
 	clear(b.marks)
 	return dropped
+}
+
+/*
+================
+Applicants
+
+Count the roster registered by each captain, including solo entrants.
+================
+*/
+func (b *Book) Applicants(division string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	total := 0
+	for _, entry := range b.entries {
+		if entry.Division == division {
+			total += max(1, len(entry.PartyMembers), len(entry.GuildEntrants))
+		}
+	}
+	return total
 }

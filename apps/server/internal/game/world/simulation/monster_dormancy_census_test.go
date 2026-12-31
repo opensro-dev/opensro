@@ -70,6 +70,17 @@ func TestDormancyVerdictByOwner(t *testing.T) {
 			a.NestDetached = true
 			s.tombChain = &TombChain{populations: map[*divisionMonsterState]*tombPopulation{d: {liveGids: map[uint32]string{censusTestGid: "stage"}}}}
 		}, dormancySlept},
+		{"summoned, summoner alive", func(_ *MonsterState, d *divisionMonsterState, a *monster.Instance) {
+			a.SummonerGID, a.NestDetached = 44, true
+			d.instances.set(44, monster.Instance{Gid: 44, Ref: monster.MonsterRef{MaxHP: 100}, CurrentHP: 100})
+		}, dormancySummoned},
+		{"summoned, summoner a corpse", func(_ *MonsterState, d *divisionMonsterState, a *monster.Instance) {
+			a.SummonerGID, a.NestDetached = 44, true
+			d.instances.set(44, monster.Instance{Gid: 44, Ref: monster.MonsterRef{MaxHP: 100}})
+		}, dormancySlept},
+		{"summoned, summoner gone", func(_ *MonsterState, _ *divisionMonsterState, a *monster.Instance) {
+			a.SummonerGID, a.NestDetached = 44, true
+		}, dormancySlept},
 		{"hurt", func(_ *MonsterState, _ *divisionMonsterState, a *monster.Instance) { a.CurrentHP = 50 }, dormancyHurt},
 	}
 	for _, c := range cases {

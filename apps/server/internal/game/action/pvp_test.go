@@ -415,14 +415,14 @@ func TestThiefMonsterKillPaysHunterJobExp(t *testing.T) {
 		}
 		return nil, true
 	}
-	if frames, _ := rt.payMonsterJobKillInDoor(testDivision, c, mob, monster.Pose{}, 0); frames != nil || paid != 0 {
+	if frames, _ := rt.payMonsterJobKillInDoor(testDivision, c, nil, mob, monster.Pose{}, 0); frames != nil || paid != 0 {
 		t.Fatal("a kill outside job mode paid job EXP")
 	}
 	suit := &enterworld.ItemRef{RefObjID: 13, Codename: "ITEM_CH_HUNTER_SUIT", TypeIDs: [4]int64{3, 1, 7, 3}}
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: int64(enterworld.JobSuitSlot),
 		RefObjID: suit.RefObjID, Codename: suit.Codename, TypeFlags: suit.TypeFlags(), VarianceBits: "0", StackCount: 1})
 	rt.deps.(*enterworld.Deps).Levels = jobKillLevels{LevelDataSource: rt.deps.LevelData(), gold: map[int64]int64{1: 80}}
-	rt.payMonsterJobKillInDoor(testDivision, c, mob, monster.Pose{}, 0)
+	rt.payMonsterJobKillInDoor(testDivision, c, nil, mob, monster.Pose{}, 0)
 	// An even level: basis trunc(80 * 10 * 0.125) = 100 at ratio 1.
 	if paid != 100 {
 		t.Fatalf("job EXP %d, want 100", paid)

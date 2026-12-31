@@ -97,7 +97,7 @@ func clearTransform(c *enterworld.Character, ended []statuseffect.Effect) bool {
 // +0xE6), which the speed getters return in place of the modified speeds
 // while the player is on foot.
 func (rt *Runtime) transformSpeeds(c *enterworld.Character) (float32, float32, bool) {
-	if c.TransformMode != 1 || rt.Monsters == nil || c.ActiveCOS != nil && c.ActiveCOS.Mounted {
+	if c.TransformMode != 1 || rt.Monsters == nil || c.MountedCOS() != nil {
 		return 0, 0, false
 	}
 	ref, ok := rt.Monsters.Reference(c.TransformRefObjID)
@@ -155,7 +155,7 @@ func (rt *Runtime) transformRefusal(division string, c *enterworld.Character, re
 	if uint8(level.characterLevel()) < found.Level {
 		return 0x3008
 	}
-	if c.ActiveCOS != nil && c.ActiveCOS.Mounted {
+	if c.MountedCOS() != nil {
 		return 0x3009
 	}
 	if rt.Worlds != nil {

@@ -30,8 +30,7 @@ import (
 ================
 premiumUpgradeTicket
 
-One synthetic premium ticket (daily allotment and duration are the
-grade; every shipped rate is 100).
+One synthetic premium ticket at the 100% rates.
 ================
 */
 func premiumUpgradeTicket(refID uint32, codename string, skillOnly bool, seconds, dailyMs float64) *enterworld.ItemRef {
@@ -211,6 +210,82 @@ func TestPremiumSwitchOverTakesEqualButNotLowerGrades(t *testing.T) {
 	}
 	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(26, gold4W), errCodePremiumActive)
 	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(27, gold1D), errCodePremiumActive)
+}
+
+/*
+================
+TestPremiumLowerRateNeverReplacesAHigherOneOnShippedData
+
+The 60% and 100% EXP helpers every new character holds run the same
+hours over the same day, so only their rates tell them apart. The 60%
+one is refused over a running 100% one and is not used up; the 100% one
+replaces the 60% one. The four-week 50% ticket is refused over the
+one-day 100% helper too, and the helper does not lift that ticket's
+weeks to 100%. The skill tickets compare their skill EXP rate.
+================
+*/
+func TestPremiumLowerRateNeverReplacesAHigherOneOnShippedData(t *testing.T) {
+	const (
+		helper60  = "ITEM_ETC_E060118_60EXP_HELP"
+		helper100 = "ITEM_ETC_E060118_100EXP_HELP"
+		ticket50  = "ITEM_MALL_SILVER_TIME_SERVICE_TICKET_4W"
+		skill50   = "ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_1D"
+		skill100  = "ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_1D"
+		firstSlot = 41
+		// The 100% helper asks for level 10.
+		userLevel  = 90
+		secondSlot = 42
+	)
+	for _, use := range []struct {
+		running, incoming string
+		replaces          bool
+	}{
+		{helper100, helper60, false},
+		{helper60, helper100, true},
+		{helper100, ticket50, false},
+		{ticket50, helper100, false},
+		{helper100, helper100, true},
+		{helper60, helper60, true},
+		{skill100, skill50, false},
+		{skill50, skill100, true},
+	} {
+		t.Run(use.incoming+" over "+use.running, func(t *testing.T) {
+			rt, c, _, _ := goldTimeRuntime(t)
+			rt.PremiumUpgrade = true
+			level := int64(userLevel)
+			c.Level = &level
+			running, incoming := shippedTicket(t, rt, use.running), shippedTicket(t, rt, use.incoming)
+			holdTicket(c, firstSlot, running)
+			holdTicket(c, secondSlot, incoming)
+			if out := useTicket(t, rt, c, firstSlot, running); out.Frames[0].Payload[0] != wire.ResultSuccess {
+				t.Fatalf("first ticket = %+v / %q", out.Frames, out.DiagnosticRefusal)
+			}
+			if !use.replaces {
+				assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(secondSlot, incoming), errCodePremiumActive)
+				return
+			}
+			if out := useTicket(t, rt, c, secondSlot, incoming); out.Frames[0].Payload[0] != wire.ResultSuccess {
+				t.Fatalf("second ticket = %+v / %q", out.Frames, out.DiagnosticRefusal)
+			}
+			if c.PremiumClock == nil || c.PremiumClock.ItemRefObjID != incoming.RefObjID {
+				t.Fatalf("clock = %+v, want %s", c.PremiumClock, incoming.Codename)
+			}
+		})
+	}
+}
+
+/*
+================
+shippedTicket
+================
+*/
+func shippedTicket(t *testing.T, rt *Runtime, codename string) *enterworld.ItemRef {
+	t.Helper()
+	ref, found := rt.deps.ItemReferences().ItemRefByCodename(codename)
+	if !found {
+		t.Fatalf("shipped ticket %s missing", codename)
+	}
+	return ref
 }
 
 /*

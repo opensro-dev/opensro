@@ -42,6 +42,7 @@ const (
 	skillCastRefused skillCastDecision = iota
 	skillCastDeferred
 	skillCastAccepted
+	skillCastChainDown
 )
 
 /*
@@ -68,9 +69,21 @@ func (rt *Runtime) skillCastPostureBlocked(
 	if character == nil || rt.Worlds == nil {
 		return true
 	}
+	return rt.playerCastBlocked(divisionID, character.Name) || rt.castStanceBlocked(divisionID, character, nowMs)
+}
+
+/*
+================
+castStanceBlocked
+
+What still stops a skill usable while frozen, asleep or stunned (nmf, the
+curing socket stone): the posture, and the stone curse, which nmf does not name.
+================
+*/
+func (rt *Runtime) castStanceBlocked(divisionID string, character *enterworld.Character, nowMs int64) bool {
 	world := rt.liveWorld(simulation.WorldKey(divisionID, character.Name), character, nowMs)
 	// A knocked-down player's commands wait out its hold (motion 8).
-	return world.Sitting || nowMs < world.PostureTransitionUntilMs || rt.playerCastBlocked(divisionID, character.Name) ||
+	return world.Sitting || nowMs < world.PostureTransitionUntilMs || rt.stoneCursed(divisionID, character.Name) ||
 		rt.PlayerKnockedDown(divisionID, character.Name, nowMs)
 }
 
@@ -214,10 +227,14 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	transformStrike := rootID == 0 && cast.ActionId != 0 && cast.ActionId == rt.transformAttackSkill(snapshot)
 	// An item's cast (the fortress shock bomb) releases its unlearned skill.
 	itemSkill := rootID == 0 && rt.itemSkillCast(divisionID, snapshot.Name, cast.ActionId)
-	if skillSource == nil || (rootID == 0 && !transformStrike && !itemSkill && !enterworld.SkillLearned(snapshot, cast.ActionId)) {
+	if skillSource == nil {
 		return OpResult{}, skillCastRefused
 	}
 	skill, known := skillSource.SkillByID(cast.ActionId)
+	siegeStrike := known && skill.Codename != "" && skill.Codename == fortressStrike(snapshot)
+	if rootID == 0 && !transformStrike && !itemSkill && !siegeStrike && !enterworld.SkillLearned(snapshot, cast.ActionId) {
+		return OpResult{}, skillCastRefused
+	}
 	basic := transformStrike || isPinnedBaseAttack(snapshot, skill.Codename)
 	advanced := false
 	if !basic {
@@ -239,8 +256,9 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		return OpResult{}, skillCastRefused
 	}
 
+	// Recheck the live loadout after pursuit and windup. A swap revokes the strike.
 	attacker, loadout, err := rt.playerAttackStats(divisionID, snapshot, skill)
-	if err != nil {
+	if err != nil || siegeStrike && (!loadout.HasWeapon || loadout.WeaponKind != fortressWeaponKind) {
 		return OpResult{}, skillCastRefused
 	}
 	if release != nil {
@@ -324,8 +342,12 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	if code := rt.siegeFlagSkillRefusal(divisionID, snapshot, target, skill.ID); code != 0 {
 		return offensiveRefusal(code), skillCastRefused
 	}
+	// A new cast at a downed target waits for it to stand (downedTargetRefused).
+	if release == nil && rootID == 0 && downedTargetRefused(skill, struck.motion) {
+		return OpResult{}, skillCastDeferred
+	}
 	if code := rt.skillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask); code != 0 {
-		return offensiveRefusal(code), skillCastRefused
+		return offensiveRefusal(code), rt.comboDecision(struck, rootID, release)
 	}
 	if advanced {
 		if _, refusal := rt.stagePhaseCost(divisionID, snapshot, skill, nowMs, release, rootID); refusal != 0 {
@@ -433,8 +455,8 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	var killDrops []grounditem.Item
 	// The reward roster serves the settlement alone, and a strike
 	// whose planned damage cannot kill reaches none (#2030): door the
-	// caster alone and build no roster. A plan that can kill keeps
-	// the roster-wide door exactly as before. The sequence refuses
+	// caster alone and build no roster. A plan that can kill
+	// adds whoever the kill can pay (kill_door.go). The sequence refuses
 	// outright when the target's HP moved off the planned value and
 	// applied damage never exceeds planned damage, so a fatal impact
 	// implies a lethal plan; settleStrikeFatal guards the rest.
@@ -445,10 +467,10 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	canKill := plannedDamage >= uint64(target.CurrentHP)
 	roster := rewardRoster{division: divisionID, characters: []*enterworld.Character{character}}
 	if canKill {
-		roster = rt.monsterRewardRoster(divisionID, character, nowMs)
+		roster = rt.killRoster(divisionID, character, killDoor{held: roster.characters, targets: []uint32{target.Gid}}, nowMs)
 	}
 	var settlement monsterSettlement
-	committed := make([]simulation.MonsterDamageResult, 0, len(formulas))
+	var committed []simulation.MonsterDamageResult
 	var ammo ammunitionResult
 	var killProgressionFrames []wire.Frame
 	var battleFrames []wire.Frame

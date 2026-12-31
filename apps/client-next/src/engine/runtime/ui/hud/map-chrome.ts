@@ -27,6 +27,7 @@ and the foot at its distance from the bottom.
 
 ===========================================================================
 */
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -40,8 +41,8 @@ export const WMAP = IFACE + "worldmap/";
 export const GLOBE = nativeImage( WMAP + "wmap_big_button_world.ddj" );
 export const PIN_AUTO = nativeImage( WMAP + "wmap_button_automatic.ddj" );
 export const PIN_PASSIVE = nativeImage( WMAP + "wmap_button_passivity.ddj" );
-export const CHECK_ON = nativeImage( IFACE + "ifcommon/com_checkbutton_on.ddj" );
-export const CHECK_OFF = nativeImage( IFACE + "ifcommon/com_checkbutton_off.ddj" );
+export const CHECK_ON = tickBoxArt( "check", true );
+export const CHECK_OFF = tickBoxArt( "check", false );
 const FLOOR_UP = nativeImage( WMAP + "wmap_up_button.ddj" );
 const FLOOR_UP_OFF = nativeImage( WMAP + "wmap_up_button_disable.ddj" );
 const FLOOR_DOWN = nativeImage( WMAP + "wmap_down_button.ddj" );
@@ -142,10 +143,16 @@ export const MAP_WINDOW_EXTENT = V1188_CHROME.foot[1] + V1188_CHROME.foot[3];
 // Port-only, not native: the unique spawns switch at the foot's left
 // end, in the level filter's checkbox faces, shown only while the
 // Experimental row is on. The level note then starts after its label.
+const SHORT_FILTER_WIDTH = 260;
 const SPAWN_CHECK: UiRect = [ 23, 426, 16, 16 ];
 const SPAWN_LABEL: UiRect = [ 43, 429, 96, 10 ];
 const SPAWN_REACH = SPAWN_LABEL[0] + SPAWN_LABEL[2] - V1188_CHROME.note[0] + 4;
 export const UNIQUE_SPAWNS_LABEL = "Unique spawns";
+// Port-only, custom (server SRO_SERVER_MISSIONS): the Server Mission
+// zones switch, after the unique spawns one (or in its place), shown
+// only while a running event marks a zone.
+export const MISSION_ZONES_LABEL = "Mission zones";
+export const MISSION_ZONES_CONTROL = "map-mission-zones";
 // The corner (id 30, wmap_wnd_corner_02) and the side tab (id 13) with
 // its handle (id 15), left of the window. The layout file says -18,1 and
 // -12,97; map1 and map2 show the client draws them at -19,0 and -15,96
@@ -444,7 +451,7 @@ whose note is the caller's UIIT_STT_WORLDMAP_LEVEL_QUEST_LIST line.
 export function mapFoot(
 	paint: MapChromePaint,
 	text: MapChromeText,
-	foot: { note: string | undefined; checked: boolean; spawns?: boolean; questNote?: string; }
+	foot: { note: string | undefined; checked: boolean; spawns?: boolean; zones?: boolean; questNote?: string; }
 ) {
 	const chrome = paint.chrome;
 	const extra = paint.window[2] - MAP_WINDOW_WIDTH;
@@ -452,17 +459,16 @@ export function mapFoot(
 		note = place( paint.window, chrome.note ),
 		check = place( paint.window, chrome.check );
 	const footRect: UiRect = [ frame[0], frame[1], frame[2] + extra, frame[3] ];
-	const noteShift = foot.spawns === undefined ? 0 : SPAWN_REACH;
+	const noteShift = (foot.spawns === undefined ? 0 : SPAWN_REACH) + (foot.zones === undefined ? 0 : SPAWN_REACH);
 	// The foot reaches below the window frame: its surface keeps clicks
 	// off the world as the window's own does.
 	paint.controls.push( { id: "map-foot", label: "Map foot", kind: "region", rect: footRect } );
 	image( paint, chrome.footArt, footRect );
 	if ( foot.note ) {
 		paint.quads.push(
-			// The note never leaves its box: the small window's foot is
-			// narrower than the text, which then loses its left end.
+			// Keep the full text in the tooltip when the native copy would clip.
 			...text.quads(
-				foot.note,
+				note[2] + extra - noteShift < SHORT_FILTER_WIDTH ? "My level" : foot.note,
 				[ note[0] + noteShift, note[1], note[2] + extra - noteShift, note[3] ],
 				[
 					note[0] + noteShift,
@@ -497,7 +503,7 @@ export function mapFoot(
 		if ( foot.questNote ) {
 			paint.quads.push(
 				...text.quads(
-					foot.questNote,
+					questNote[2] + extra < SHORT_FILTER_WIDTH ? "Quest level" : foot.questNote,
 					[ questNote[0], questNote[1], questNote[2] + extra, questNote[3] ],
 					[ questNote[0], footRect[1], Math.max( 0, questNote[2] + extra ), footRect[3] ],
 					WHITE,
@@ -520,18 +526,51 @@ export function mapFoot(
 		} );
 	}
 	if ( foot.spawns !== undefined ) {
-		const box = place( paint.window, SPAWN_CHECK ), label = place( paint.window, SPAWN_LABEL );
-		image( paint, foot.spawns ? CHECK_ON : CHECK_OFF, box );
-		paint.quads.push( ...text.quads( UNIQUE_SPAWNS_LABEL, label, label, WHITE, { hAlign: 0, vAlign: 1 } ) );
-		paint.controls.push( {
+		footSwitch( paint, text, 0, {
 			id: "map-unique-spawns",
-			kind: "button",
+			text: UNIQUE_SPAWNS_LABEL,
 			label: "Show unique spawns",
 			helpText: "Show every nest a unique may spawn from",
-			rect: [ box[0], box[1], label[0] + label[2] - box[0], box[3] ],
-			selected: foot.spawns
+			on: foot.spawns
 		} );
 	}
+	if ( foot.zones !== undefined ) {
+		footSwitch( paint, text, foot.spawns === undefined ? 0 : SPAWN_REACH, {
+			id: MISSION_ZONES_CONTROL,
+			text: MISSION_ZONES_LABEL,
+			label: "Show Server Mission zones",
+			helpText: "Show where the running Server Mission event's targets are",
+			on: foot.zones
+		} );
+	}
+}
+
+/*
+================
+footSwitch
+
+Port-only, not native: one of the foot's left switches, in the level
+filter's checkbox faces, shift pixels right of the first one's place.
+================
+*/
+function footSwitch(
+	paint: MapChromePaint,
+	text: MapChromeText,
+	shift: number,
+	row: { id: string; text: string; label: string; helpText: string; on: boolean; }
+) {
+	const box = place( paint.window, [ SPAWN_CHECK[0] + shift, SPAWN_CHECK[1], SPAWN_CHECK[2], SPAWN_CHECK[3] ] ),
+		label = place( paint.window, [ SPAWN_LABEL[0] + shift, SPAWN_LABEL[1], SPAWN_LABEL[2], SPAWN_LABEL[3] ] );
+	image( paint, row.on ? CHECK_ON : CHECK_OFF, box );
+	paint.quads.push( ...text.quads( row.text, label, label, WHITE, { hAlign: 0, vAlign: 1 } ) );
+	paint.controls.push( {
+		id: row.id,
+		kind: "button",
+		label: row.label,
+		helpText: row.helpText,
+		rect: [ box[0], box[1], label[0] + label[2] - box[0], box[3] ],
+		selected: row.on
+	} );
 }
 
 /*
@@ -551,13 +590,13 @@ export function mapLeftReach( guideOpen: boolean ): number {
 ================
 guideLeft
 
-The guide panel's left edge: beside the window, or at the screen's
-left edge when the screen is too narrow for both (port-only: the
+Reserve the close handle to the left of the guide when a small screen
+cannot fit both panels side by side (port-only: the
 v1.188 client's 800-wide minimum always fits them side by side).
 ================
 */
 export function guideLeft( paint: { window: UiRect; full: UiRect; } ): number {
-	return Math.max( paint.full[0], paint.window[0] - GUIDE_WIDTH );
+	return Math.max( paint.full[0] + mapLeftReach( false ), paint.window[0] - GUIDE_WIDTH );
 }
 
 /*
@@ -572,8 +611,10 @@ open, as map2 and map1 show them.
 export function sideTab( paint: MapChromePaint, open: boolean ) {
 	const shift = open ? guideLeft( paint ) - paint.window[0] : 0;
 	const tab = place( paint.window, SIDE_TAB_RECT ), handle = place( paint.window, SIDE_BUTTON_RECT );
-	image( paint, SIDE_TAB, [ tab[0] + shift, tab[1], tab[2], tab[3] ] );
-	const handleRect: UiRect = [ handle[0] + shift, handle[1], handle[2], handle[3] ];
+	const height = Math.min( tab[3], paint.window[3] );
+	image( paint, SIDE_TAB, [ tab[0] + shift, tab[1], tab[2], height ] );
+	const top = Math.min( handle[1], tab[1] + Math.max( 0, (height - handle[3]) / 2 ) );
+	const handleRect: UiRect = [ handle[0] + shift, top, handle[2], Math.min( height, handle[3] ) ];
 	image( paint, open ? SIDE_OPEN : SIDE_CLOSED, handleRect );
 	paint.paths.push( SIDE_OPEN, SIDE_CLOSED );
 	paint.controls.push( {

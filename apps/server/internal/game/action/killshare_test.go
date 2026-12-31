@@ -271,6 +271,13 @@ func TestPartyKillShareNeverOpensADoorInsideTheDoor(t *testing.T) {
 	rt, _, killer, target := newCombatTestRuntime(t, 1)
 	door := lockTestDoors(t, rt)
 	book := seedKillShareParty(t, rt, killer, 0x3)
+	note := rt.NoteQuestKillChains
+	rt.NoteQuestKillChains = func(c *enterworld.Character, code string) []wire.Frame {
+		if door.held != 1 || c != killer {
+			t.Fatal("personal chain must run under the killer's update")
+		}
+		return note(c, code)
+	}
 	out := rt.HandleTargetInteract(testDivision, killer, wire.SkillAction{ActionId: 2, HasTarget: true, TargetGid: target.Gid}.Encode())
 	assertAndSeparateActionSession(t, out)
 	if door.broke != 0 {
@@ -284,6 +291,30 @@ func TestPartyKillShareNeverOpensADoorInsideTheDoor(t *testing.T) {
 	}
 	if book.chains != 1 {
 		t.Fatalf("the killer's chains ran %d times", book.chains)
+	}
+}
+
+/*
+================
+TestDeferredQuestKillAfterPartyDisbands
+
+A disband between the fatal hit and deferred credit still saves personal rewards.
+================
+*/
+func TestDeferredQuestKillAfterPartyDisbands(t *testing.T) {
+	rt, _, killer, target := newCombatTestRuntime(t, 1)
+	door := lockTestDoors(t, rt)
+	seedKillShareParty(t, rt, killer, questKillShareOptions)
+	rt.RewardParties = func(string) []RewardParty { return nil }
+	rt.UpdateQuestKill = func(c *enterworld.Character, _ string, _ uint8) ([]wire.Frame, bool) {
+		if door.held != 1 || c != killer {
+			t.Fatal("fallback mutation outside the killer's update")
+		}
+		return []wire.Frame{{}}, true
+	}
+	frames, _ := rt.runQuestKillShare(testDivision, questKillShareJob{killer: killer, target: target})
+	if len(frames) != 1 || door.broke != 0 || door.held != 0 {
+		t.Fatal("lost credit or nested a store operation")
 	}
 }
 

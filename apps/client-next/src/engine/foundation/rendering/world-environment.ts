@@ -91,36 +91,33 @@ export function environmentTarget(
 ): Float32Array {
 	const tracks = environment?.tracks,
 		fogRange = Math.min( 2500, Math.fround( Math.fround( sceneryDistance ) * Math.fround( .8 ) ) );
-	const color = ( id: string, fallback: number ) => {
+	const target = new Float32Array( 36 );
+	// Write the three channels straight to their uniform slots. Each
+	// target used to produce ten arrays, a merged array and a copy.
+	const color = ( index: number, id: string, fallback: number ) => {
 		const override = weather?.eventRain ? eventColor( id ) : undefined;
-		return override ?
-			override.map( v => Math.fround( v / 255 ) ) :
-			[ "r", "g", "b" ].map( key =>
-				Math.fround( sampleEnvironment( tracks?.[id], time, key as "r" | "g" | "b", fallback ) )
-			);
+		const track = tracks?.[id];
+		target[index] = override ? override[0]! / 255 : sampleEnvironment( track, time, "r", fallback );
+		target[index + 1] = override ? override[1]! / 255 : sampleEnvironment( track, time, "g", fallback );
+		target[index + 2] = override ? override[2]! / 255 : sampleEnvironment( track, time, "b", fallback );
 	};
 	const scalar = ( id: string, fallback: number ) => sampleEnvironment( tracks?.[id], time, "value", fallback );
-	const colors = [
-		...color( "color0x88", 1 ),
-		...color( "zenith", .35 ),
-		...color( "color0xf0", 1 ),
-		...color( "color0x124", 1 ),
-		...color( "scatter", 1 ),
-		...color( "color0x18c", 0 ),
-		...color( "horizon", .7 ),
-		...color( "color0x1c0", 0 ),
-		...color( "color0x228", 1 ),
-		...color( "color0x2b4", .7 )
-	];
-	const target = new Float32Array( [
-		...colors,
-		(scalar( "scalar0x25c", -1 ) + 1) * .5,
-		1 - Math.max( -1, Math.min( 1, scalar( "scalar0x288", -1 ) ) ),
-		scalar( "scalar0x2e8", 0 ) * fogRange,
-		scalar( "scalar0x314", 1 ) * fogRange,
-		(scalar( "cloudAlpha", -1 ) + 1) * .5,
-		scalar( "starAlpha", 0 )
-	] );
+	color( 0, "color0x88", 1 );
+	color( 3, "zenith", .35 );
+	color( 6, "color0xf0", 1 );
+	color( 9, "color0x124", 1 );
+	color( 12, "scatter", 1 );
+	color( 15, "color0x18c", 0 );
+	color( 18, "horizon", .7 );
+	color( 21, "color0x1c0", 0 );
+	color( 24, "color0x228", 1 );
+	color( 27, "color0x2b4", .7 );
+	target[30] = (scalar( "scalar0x25c", -1 ) + 1) * .5;
+	target[31] = 1 - Math.max( -1, Math.min( 1, scalar( "scalar0x288", -1 ) ) );
+	target[32] = scalar( "scalar0x2e8", 0 ) * fogRange;
+	target[33] = scalar( "scalar0x314", 1 ) * fogRange;
+	target[34] = (scalar( "cloudAlpha", -1 ) + 1) * .5;
+	target[35] = scalar( "starAlpha", 0 );
 	if ( weather?.eventRain ) target.set( [ .695, 1, Math.fround( -.2 ) * fogRange, fogRange, 1, -1 ], 30 );
 	else if ( weather && weather.mode !== 1 ) {
 		// 882BE0 averages all three channels; 882C10 adds -0.2 and clamps.
@@ -201,10 +198,8 @@ export function worldEnvironment(
 ): Float32Array {
 	const time = environmentTime( environment, seconds, clock ),
 		values = state ?? environmentTarget( environment, time, weather );
-	const color = ( index: number ) => values.subarray( index, index + 3 );
 	const { forward: f, right, up } = cameraBasis( camera );
 	const tangent = Math.tan( camera.fov / 2 ), near = values[32]!, far = values[33]!;
-	const fog = [ ...color( 27 ) ].map( v => Math.fround( Math.max( 0, Math.min( 1, v ) ) ) );
 	const packed = ( v: number ) => Math.trunc( v * 255 ) / 255;
 	const terrainRadius = Math.trunc( (Math.fround( far ) + 1280) / 320 );
 	// SWorld_RenderDungeonPass (0x008B17E0 at 0x008B1857..0x008B1919) overrides
@@ -219,16 +214,28 @@ export function worldEnvironment(
 	// (CRTDunBlock_FindNearestPointLight 0x00AD3C30 / CDungeonObj+0xd8 via
 	// RenderLight_ApplyLight1 0x00A5A7F0) belong to the separate object-light
 	// channel (NATIVE_CHARACTER_LIGHTING).
-	const diffuse = dungeonAmbient !== undefined ?
-		[ 0, 0, 0 ] :
-		[ ...color( 6 ) ].map( v => v * .6 );
-	const ambient = dungeonAmbient !== undefined ?
-		[
-			Math.fround( ((dungeonAmbient >>> 16) & 255) / 255 ),
-			Math.fround( ((dungeonAmbient >>> 8) & 255) / 255 ),
-			Math.fround( (dungeonAmbient & 255) / 255 )
-		] :
-		[ ...color( 9 ) ];
+	// Twenty-two vec4s. Leave unused lanes zeroed. The device patches
+	// viewport and star data in this frame's copy after packing.
+	const out = new Float32Array( 88 );
+	for ( let i = 0; i < 3; i++ ) {
+		const fog = Math.max( 0, Math.min( 1, values[27 + i]! ) );
+		const light = values[6 + i]!;
+		out[i] = values[3 + i]!;
+		out[4 + i] = values[18 + i]!;
+		out[8 + i] = dungeonAmbient === undefined ? light * .6 : 0;
+		out[12 + i] = dungeonAmbient === undefined ? values[9 + i]! : ((dungeonAmbient >>> (16 - i * 8)) & 255) / 255;
+		out[16 + i] = f[i]!;
+		out[20 + i] = right[i]! * tangent * aspect;
+		out[24 + i] = up[i]! * tangent;
+		// 8A4D40 packs the shadow-floor TFACTOR as truncated RGB bytes before ADD.
+		out[28 + i] = packed( fog );
+		out[36 + i] = values[24 + i]!;
+		out[40 + i] = (Math.trunc( values[21 + i]! * 255 ) & 255) / 255;
+		out[44 + i] = values[12 + i]!;
+		out[52 + i] = values[i]!;
+		out[72 + i] = packed( Math.fround( Math.sqrt( fog ) ) );
+		out[80 + i] = (Math.min( 255, Math.trunc( light * 255 ) ) & 255) / 255;
+	}
 	// The lighting direction (Experimental > Video > Sun direction): the same
 	// X-Y arc the sky's sun quad rides (skyTime.x). Below the horizon the
 	// anti-solar point takes over. This artistic night light does not follow
@@ -244,68 +251,26 @@ export function worldEnvironment(
 		sunX = Math.cos( sunAngle ) * sunFlip * twilight,
 		sunY = sunHeight * sunFlip * twilight + (1 - twilight),
 		sunLength = Math.hypot( sunX, sunY );
-	return new Float32Array( [
-		...color( 3 ),
-		values[31]! * 2,
-		...color( 18 ),
-		0,
-		...diffuse,
-		0,
-		...ambient,
-		0,
-		...f,
-		0,
-		...right.map( v => v * tangent * aspect ),
-		0,
-		...up.map( v => v * tangent ),
-		0,
-		// 8A4D40 packs the shadow-floor TFACTOR as truncated RGB bytes before ADD.
-		// settings.w carries the camera eye height for the exp2 fog's height term.
-		...fog.map( packed ),
-		near,
-		far,
-		environment && far > near ? 1 : 0,
-		Math.floor( Math.max( 0, seconds ) * 10 ),
-		Math.fround( camera.eye[1] ),
-		...color( 24 ),
-		0,
-		...[ ...color( 21 ) ].map( v => (Math.trunc( v * 255 ) & 255) / 255 ),
-		0,
-		...color( 12 ),
-		Math.max( 1, values[30]! * 80000 ),
-		time,
-		seconds % 500 / 500,
-		values[34]!,
-		values[35]!,
-		...color( 0 ),
-		values[31]! * .5,
-		clock?.lunarDay ?? 14,
-		0,
-		0,
-		0,
-		255,
-		255,
-		255,
-		255,
-		255,
-		255,
-		255,
-		255,
-		255,
-		255,
-		255,
-		0,
-		...fog.map( v => packed( Math.fround( Math.sqrt( v ) ) ) ),
-		0,
-		Math.floor( camera.eye[0] / 320 ),
-		Math.floor( camera.eye[2] / 320 ),
-		terrainRadius * terrainRadius,
-		environment ? 1 : 0,
-		...[ ...color( 6 ) ].map( v => (Math.min( 255, Math.trunc( v * 255 ) ) & 255) / 255 ),
-		1,
-		Math.fround( sunX / sunLength ),
-		Math.fround( sunY / sunLength ),
-		0,
-		0
-	] );
+	out[3] = values[31]! * 2;
+	out[31] = near;
+	out[32] = far;
+	out[33] = environment && far > near ? 1 : 0;
+	out[34] = Math.floor( Math.max( 0, seconds ) * 10 );
+	out[35] = camera.eye[1];
+	out[47] = Math.max( 1, values[30]! * 80000 );
+	out[48] = time;
+	out[49] = seconds % 500 / 500;
+	out[50] = values[34]!;
+	out[51] = values[35]!;
+	out[55] = values[31]! * .5;
+	out[56] = clock?.lunarDay ?? 14;
+	out.fill( 255, 60, 71 );
+	out[76] = Math.floor( camera.eye[0] / 320 );
+	out[77] = Math.floor( camera.eye[2] / 320 );
+	out[78] = terrainRadius * terrainRadius;
+	out[79] = environment ? 1 : 0;
+	out[83] = 1;
+	out[84] = sunX / sunLength;
+	out[85] = sunY / sunLength;
+	return out;
 }

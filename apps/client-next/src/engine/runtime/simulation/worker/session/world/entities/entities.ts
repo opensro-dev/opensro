@@ -29,14 +29,16 @@ import {
 	equipmentHoldType,
 	type NameColorContext
 } from "@/engine/foundation/gameplay/name-color";
-import { decodeMovementSpeeds } from "@/engine/foundation/gameplay/native-movement";
+import { decodeMovementSpeeds, gaitAfterPosture } from "@/engine/foundation/gameplay/native-movement";
 import { spawnSkillReferences, entrySpawnSkills } from "@/engine/foundation/gameplay/spawn-skills";
 import { merchantBranches } from "@/engine/foundation/gameplay/merchant-branches";
+import { referenceGroundRing } from "@/engine/foundation/gameplay/entity-ground-ring";
+import { referenceNameEmblem } from "@/engine/foundation/gameplay/entity-name-emblem";
 import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spawn";
 import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
-import { decodeGroundItem, isDropInAppear, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
+import { decodeGroundItem, isDropInAppear, junkDrop, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
 import { fortressStructureState } from "@/engine/foundation/gameplay/fortress";
-import { eventZoneState } from "@/engine/foundation/gameplay/god-trigger-notices";
+import { eventZoneState, gateZoneChange } from "@/engine/foundation/gameplay/god-trigger-notices";
 import {
 	decodeSkillObject,
 	DYNAMIC_OBJECT_REFERENCE,
@@ -51,7 +53,7 @@ import {
 import { createEntityMotion } from "./motion/motion";
 import type { EntityState, WorldBatch, WorldEvent } from "@/engine/contracts/world";
 import { featuresAt } from "@/engine/foundation/world/plane";
-import { journalCost } from "@/engine/foundation/gameplay/journal-cost";
+import { journalCost, primeWalkingCost } from "@/engine/foundation/gameplay/journal-cost";
 import { mergeGameplaySnapshots } from "@/engine/foundation/gameplay/gameplay-snapshot";
 import type { Degradation, WireFrame } from "@/engine/contracts/network";
 import { SYSTEM_PET_APPEAR } from "@/engine/contracts/orb";
@@ -64,6 +66,7 @@ import {
 	COS_INFO_UPDATE_OPCODE,
 	COS_RIDE_STATE_OPCODE,
 	CROW_VISUAL_OPCODE,
+	ENRAGED_BLAST_OPCODE,
 	EQUIP_VISUAL_OPCODE,
 	GROUND_OWNERSHIP_EXPIRED_OPCODE,
 	HOLD_PVP_STATE_OPCODE,
@@ -128,6 +131,10 @@ const MAX_PENDING_DEGRADATIONS = 64;
 // presentation's native backlog bound (8 MiB / 8192 events).
 const MAX_RETAINED_NATIVES = 1024;
 const RETAINED_NATIVE_BYTE_LIMIT = 1 << 20;
+// The largest size factor a reference row may give its base model: the
+// server's bound on every Enraged multiplier (port-only, custom,
+// SRO_SERVER_MISSIONS; apps/server/internal/game/world/monster/enraged.go).
+const MAX_MODEL_SCALE = 100;
 
 /*
 ================
@@ -216,7 +223,8 @@ export function createEntities(
 	const motion = createEntityMotion( surface, clip );
 	const itemRefs = new Map<number, number>(), itemNames = new Map<number, string>();
 	// Item codenames by ref: the Sun drop marker's admission derives the
-	// seal from the name (ground-item's sunSealDrop), as /LOADMONSTER does.
+	// seal from the name (ground-item's sunSealDrop), as /LOADMONSTER does,
+	// and the junk row tells its drops by it (junkDrop).
 	const itemCodenames = new Map<number, string>();
 	// /LOADMONSTER resolves a typed codename here, as the native client reads
 	// its own character data (GlobalDataManager_GetItemRecordByCodeName).
@@ -231,7 +239,7 @@ export function createEntities(
 	let lastTargetedCosRef = 0;
 	// Port-only (#1640): the Experimental Sun drop marker's admission state:
 	// the row's byte and the local player's gid (its drops are the marked).
-	let sunMarkerOn = false, ownGid = 0;
+	let sunMarkerOn = false, junkHidden = false, ownGid = 0;
 	const entities = new Map<number, EntityState>(),
 		refs = new Map<number, {
 			teleport?: EntityState["teleport"];
@@ -245,7 +253,12 @@ export function createEntities(
 			maxHp?: number;
 			countryByte9c?: number;
 			sexSelector1ac?: number;
+			modelRefObjId?: number;
+			modelScale?: number;
 			merchantBranches?: EntityState["merchantBranches"];
+			groundRing?: EntityState["groundRing"];
+			nameEmblem?: EntityState["nameEmblem"];
+			minimapHidden?: boolean;
 		}>();
 	let receivedAt = 0;
 	// Simulation time the oldest event of the unpublished queue arrived;
@@ -305,6 +318,7 @@ export function createEntities(
 	// not reach presentation either. A producer that needs to change a
 	// published value publishes a new one.
 	const flatSizes = new WeakMap<object, number>();
+	const arraySizes = new WeakMap<object, { depth: number; chars: number; }>();
 	let stagedMode = 1, removalTail = new Uint8Array( 0 );
 	let synchronized = false, localName = "", localActiveJob = 4;
 	let localSkills: readonly import("@/engine/foundation/gameplay/spawn-skills").SpawnSkill[] = [];
@@ -316,7 +330,9 @@ export function createEntities(
 	================
 	*/
 	function cost( event: WorldEvent ) {
-		return event.kind === "native" ? event.payload.byteLength : journalCost( event, undefined, flatSizes );
+		return event.kind === "native" ?
+			event.payload.byteLength :
+			journalCost( event, undefined, flatSizes, arraySizes );
 	}
 	/*
 	================
@@ -610,33 +626,36 @@ export function createEntities(
 	}
 	/*
 	================
-	withSunMarker
+	withDropStamps
 
-	Port-only (#1640): stamp the drops the Experimental marker admits -
-	the local player's own degree-9+ Seal of Sun, while the row is on.
-	Recomputed at every apply, so an ownership expiry (0x31e2) unmarks.
+	Port-only: stamp what the Experimental rows say about a drop. The marker
+	(#1640) admits the local player's own degree-9+ Seal of Sun, the junk row
+	hides the plain ones whoever they belong to. Recomputed at every apply,
+	so an ownership expiry (0x31e2) unmarks.
 	================
 	*/
-	function withSunMarker( entity: EntityState ): EntityState {
-		if ( !entity.groundItem ) return entity;
-		const marked = sunMarkerOn && ownGid !== 0 && entity.groundItem.ownerJid === ownGid &&
-			sunSealDrop( itemCodenames.get( entity.refObjId ) ?? "" );
+	function withDropStamps( entity: EntityState ): EntityState {
+		const drop = entity.groundItem;
+		if ( !drop ) return entity;
+		const codename = itemCodenames.get( entity.refObjId ) ?? "";
+		const marked = sunMarkerOn && ownGid !== 0 && drop.ownerJid === ownGid && sunSealDrop( codename );
 		const sunMarker = marked ? true : undefined;
-		return sunMarker === entity.groundItem.sunMarker ?
+		const hidden = junkHidden && junkDrop( codename ) ? true : undefined;
+		return sunMarker === drop.sunMarker && hidden === drop.hidden ?
 			entity :
-			Object.freeze( { ...entity, groundItem: { ...entity.groundItem, sunMarker } } );
+			Object.freeze( { ...entity, groundItem: { ...drop, sunMarker, hidden } } );
 	}
 	/*
 	================
-	restampSunMarkers
+	restampDrops
 
-	The row flipped or the local player arrived: re-admit every drop on
-	the ground through apply, which recomputes the stamp.
+	A row flipped or the local player arrived: re-admit every drop on
+	the ground through apply, which recomputes the stamps.
 	================
 	*/
-	function restampSunMarkers() {
+	function restampDrops() {
 		for ( const entity of entities.values() ) {
-			if ( entity.groundItem && withSunMarker( entity ) !== entity ) {
+			if ( entity.groundItem && withDropStamps( entity ) !== entity ) {
 				apply( { kind: "state", entity } );
 			}
 		}
@@ -672,6 +691,34 @@ export function createEntities(
 	}
 	/*
 	================
+	steppedDown
+
+	The row of a rider that leaves its mount: it stands where the mount
+	stands. While it rode, its movement moved the mount's row and its own
+	kept the place it mounted at, so it was drawn back there until its next
+	step. Native has one place for both (868260 keeps the ride on its
+	rider's position), and 85E930 stands the rider on it. The local player's
+	own pose is the gameplay owner's (placeMount).
+	================
+	*/
+	function steppedDown( rider: EntityState, mount: EntityState | undefined ): EntityState {
+		const row = { ...rider, mountedOn: undefined };
+		if ( !mount || rider.mountedOn !== mount.gid || rider.kind === "local-player" ) return row;
+		motion.remove( rider.gid );
+		return {
+			...row,
+			regionId: mount.regionId,
+			x: mount.x,
+			y: mount.y,
+			z: mount.z,
+			heading: mount.heading,
+			moving: false,
+			movementPath: undefined,
+			movementRevision: (rider.movementRevision ?? 0) + 1
+		};
+	}
+	/*
+	================
 	apply
 	================
 	*/
@@ -686,10 +733,10 @@ export function createEntities(
 			if ( c && refresh ) event = { ...event, entity: { ...e, nameColor: refreshNameColor( e, c ) } };
 			// groundedSpawn stamps only the kinds it grounds; stamp the rest
 			// here so every dungeon spawn carries its room.
-			event = { ...event, entity: withSunMarker( withBlock( event.entity ) ) };
+			event = { ...event, entity: withDropStamps( withBlock( event.entity ) ) };
 			if ( event.entity.kind === "local-player" && ownGid !== event.entity.gid ) {
 				ownGid = event.entity.gid;
-				restampSunMarkers();
+				restampDrops();
 			}
 			// CIGIDObject_RegisterGid (852CA0) only debug-asserts a gid it
 			// already holds, then g_sHashGID keeps the newer object: a second
@@ -703,15 +750,20 @@ export function createEntities(
 			entities.set( event.entity.gid, event.entity );
 			motion.spawn( event.entity, receivedAt );
 		} else if ( event.kind === "state" ) {
-			event = { ...event, entity: withSunMarker( withBlock( event.entity ) ) };
+			event = { ...event, entity: withDropStamps( withBlock( event.entity ) ) };
+			primeWalkingCost(
+				entities.get( event.entity.gid )?.movementPath?.walkingPath,
+				event.entity.movementPath?.walkingPath,
+				flatSizes,
+				arraySizes
+			);
 			entities.set( event.entity.gid, event.entity );
 		} else if ( event.kind === "despawn" ) {
+			const gone = entities.get( event.gid );
 			entities.delete( event.gid );
 			motion.remove( event.gid );
 			for ( const rider of entities.values() ) {
-				if ( rider.mountedOn === event.gid ) {
-					apply( { kind: "state", entity: { ...rider, mountedOn: undefined } } );
-				}
+				if ( rider.mountedOn === event.gid ) apply( { kind: "state", entity: steppedDown( rider, gone ) } );
 			}
 		}
 		if ( event.kind === "state" ) queueState( event );
@@ -1020,6 +1072,7 @@ export function createEntities(
 			for ( const row of rows ) {
 				itemRefs.set( row.refObjId, row.typeFlags );
 				itemNames.set( row.refObjId, row.name );
+				if ( row.codename ) itemCodenames.set( row.refObjId, row.codename );
 			}
 		},
 		/*
@@ -1034,6 +1087,7 @@ export function createEntities(
 			refs.clear();
 			itemRefs.clear();
 			itemNames.clear();
+			itemCodenames.clear();
 			local = null;
 			localSkills = [];
 			localAvatars = [];
@@ -1058,6 +1112,7 @@ export function createEntities(
 			refs.clear();
 			itemRefs.clear();
 			itemNames.clear();
+			itemCodenames.clear();
 			local = null;
 			localSkills = [];
 			localAvatars = [];
@@ -1102,6 +1157,7 @@ export function createEntities(
 				refs.clear();
 				itemRefs.clear();
 				itemNames.clear();
+				itemCodenames.clear();
 				monsterCodenames.clear();
 				monsterCodenameByRef.clear();
 				for ( const row of b.refObjSnapshot ) {
@@ -1126,7 +1182,8 @@ export function createEntities(
 							],
 							[ "sexSelector1ac", 255 ],
 							[ "fortressUpgradeRef", 0xffffffff ],
-							[ "fortressId", 0xffffffff ]
+							[ "fortressId", 0xffffffff ],
+							[ "modelRefObjId", 0xffffffff ]
 						] as const
 					) {
 						if (
@@ -1137,6 +1194,17 @@ export function createEntities(
 					if ( row.name !== undefined && typeof row.name !== "string" ) {
 						throw Error( "Invalid entity reference name" );
 					}
+					if ( row.minimapHidden !== undefined && typeof row.minimapHidden !== "boolean" ) {
+						throw Error( "Invalid entity reference minimapHidden" );
+					}
+					// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged
+					// unique's size factor over its base model.
+					if (
+						row.modelScale !== undefined &&
+						(typeof row.modelScale !== "number" || !Number.isFinite( row.modelScale ) ||
+							row.modelScale <= 0 ||
+							row.modelScale > MAX_MODEL_SCALE)
+					) throw Error( "Invalid entity reference modelScale" );
 					if (
 						row.monsterType !== undefined &&
 						(!Number.isInteger( row.monsterType ) || row.monsterType < 0 || row.monsterType > 255)
@@ -1176,6 +1244,13 @@ export function createEntities(
 						maxHp: row.maxHp,
 						countryByte9c: row.countryByte9c,
 						sexSelector1ac: row.sexSelector1ac,
+						...(row.modelRefObjId ? { modelRefObjId: row.modelRefObjId, modelScale: row.modelScale } : {}),
+						// Port-only, custom (entity-ground-ring.ts).
+						...(row.groundRing !== undefined ? { groundRing: referenceGroundRing( row.groundRing ) } : {}),
+						// Port-only, custom (entity-name-emblem.ts).
+						...(row.nameEmblem !== undefined ? { nameEmblem: referenceNameEmblem( row.nameEmblem ) } : {}),
+						// Port-only, custom (Treasure Rush): no minimap dot.
+						...(row.minimapHidden === true ? { minimapHidden: true } : {}),
 						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {}),
 						...(row.kind === "npc" && row.fortressId ? { fortressId: row.fortressId } : {})
 					} );
@@ -1292,6 +1367,16 @@ export function createEntities(
 					throw Error( "Invalid brood wind position" );
 				}
 				append( { kind: "pet-crow-effect", source: { regionId, x, y, z } } );
+				return;
+			}
+			if ( frame.opcode === ENRAGED_BLAST_OPCODE ) {
+				const p = frame.payload;
+				if ( p.length !== 8 ) throw Error( "Invalid enraged blast length" );
+				const v = viewOf( p );
+				const gid = v.getUint32( 0, true ), radius = v.getFloat32( 4, true );
+				// The server's own bound (EnragedDebuffMaxRadius).
+				if ( !gid || !(radius > 0 && radius <= 500) ) throw Error( "Invalid enraged blast" );
+				append( { kind: "enraged-blast", gid, radius } );
 				return;
 			}
 			if ( frame.opcode === CROW_VISUAL_OPCODE ) {
@@ -1430,7 +1515,8 @@ export function createEntities(
 				if ( !zone ) return;
 				const entity = entities.get( zone.gid );
 				if ( entity?.kind === "structure" ) {
-					apply( { kind: "state", entity: { ...entity, zoneEnabled: zone.flag === 1 } } );
+					const change = gateZoneChange( entity.structureState, zone.flag );
+					apply( { kind: "state", entity: { ...entity, ...change } } );
 				}
 				return;
 			}
@@ -1542,6 +1628,13 @@ export function createEntities(
 			if ( named ) {
 				const entity = entities.get( named.gid );
 				if ( entity ) apply( { kind: "state", entity: { ...entity, name: named.name } } );
+				return;
+			}
+			// The gameplay owner forwards only a verified local companion detach.
+			// Retire motion, targeting and rider links through the normal lifecycle.
+			if ( frame.opcode === COS_INFO_UPDATE_OPCODE && p.length === 5 && p[4] === 1 ) {
+				const gid = v.getUint32( 0, true );
+				if ( entities.get( gid )?.kind === "cos" ) apply( { kind: "despawn", gid } );
 				return;
 			}
 			if ( frame.opcode === COS_INFO_UPDATE_OPCODE && p[4] === 7 ) {
@@ -1686,7 +1779,10 @@ export function createEntities(
 					(entities.get( mount )?.mountedOn ||
 						[ ...entities.values() ].some( entity => entity.mountedOn === rider.gid ))
 				) throw new Error( "Nested mount state is unsupported" );
-				apply( { kind: "state", entity: { ...rider, mountedOn: p[5] === 1 ? mount : undefined } } );
+				apply( {
+					kind: "state",
+					entity: p[5] === 1 ? { ...rider, mountedOn: mount } : steppedDown( rider, entities.get( mount ) )
+				} );
 				return;
 			}
 			if ( frame.opcode === RESET_CLIENT_OPCODE || frame.opcode === RESET_REGION_OPCODE ) {
@@ -1958,7 +2054,8 @@ export function createEntities(
 					}
 					const next = { ...entity, movementMode: p[5]! };
 					const pose = motion.mode( next, now );
-					apply( { kind: "state", entity: Object.freeze( { ...next, ...pose } ) } );
+					const gait = gaitAfterPosture( p[5]!, entity.movementMode, entity.seatedGait );
+					apply( { kind: "state", entity: Object.freeze( { ...next, ...pose, ...gait } ) } );
 					// 777B60 applies the gait to CCharactor_GetActiveMoverEntity: a
 					// rider's walk/run switches its vehicle, which carries the path.
 					const vehicle = p[5] === 2 || p[5] === 3 ?
@@ -2106,7 +2203,7 @@ export function createEntities(
 								} :
 								sourced ?
 								motion.source( entity, { ...corrected, angle: corrected.heading }, now ) :
-								motion.correct( entity, { ...corrected, angle: corrected.heading } ))
+								motion.correct( entity, { ...corrected, angle: corrected.heading }, now ))
 						} )
 					} );
 					return;
@@ -2409,7 +2506,13 @@ export function createEntities(
 		sunDropMarker( enabled: boolean ) {
 			if ( sunMarkerOn === enabled ) return;
 			sunMarkerOn = enabled;
-			restampSunMarkers();
+			restampDrops();
+		},
+		// Port-only, custom: the Experimental junk row, applied the same way.
+		hideJunkDrops( enabled: boolean ) {
+			if ( junkHidden === enabled ) return;
+			junkHidden = enabled;
+			restampDrops();
 		},
 		count: () => entities.size
 	};

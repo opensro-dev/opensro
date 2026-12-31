@@ -24,8 +24,8 @@ client's row, a row that has English keeps it: native text never changes.
 
 They are plain game data of the cap-110 expansion, so they follow the item
 switch and the max level, not the quest switch: SRO_CAP110_ITEMS with the
-max level at the Alexandria band (105 and up, the quest items' own gate,
-#5013). Off, the tool removes what a previous on build left and
+max level at the first Blue Berserk chain. Potion shops list only tiers
+within the cap. Off, the tool removes what a previous on build left and
 restores the replaced text lines, so a reused variant cannot retain it.
 
 The animation records of these items, and the icons and models, are native
@@ -45,7 +45,8 @@ from content import alexandria_npcs as characters
 from cap110 import cap110_item_import as item_import
 from cap110 import cap110_items as items
 from cap110 import cap110_monsters as monsters
-from cap110 import cap110_quest_items as quest_items
+from cap110 import cap110_quest_monsters as quest_monsters
+from variant import variant_gates
 from cap110 import cap110_rewards as rewards
 from vsro import import_vsro_alexandria as tables
 from core import sro_pk2
@@ -66,7 +67,8 @@ SCROLL_COUNT = 4
 ITEM_KINDS = {"ITEM_ETC_SECOND_HWAN": ("3", "3", "1", "8")}
 ITEM_KINDS.update({f"ITEM_ETC_INCREASE_HWAN_TIME_0{tier}": ("3", "3", "3", "10") for tier in range(1, SCROLL_COUNT + 1)})
 ITEM_KINDS.update({f"ITEM_ETC_SECOND_HWAN_SCROLL_0{tier}": ("3", "3", "13", "14") for tier in range(1, SCROLL_COUNT + 1)})
-PACKAGES = tuple(f"PACKAGE_ITEM_ETC_SECOND_HWAN_SCROLL_0{tier}" for tier in range(1, SCROLL_COUNT + 1))
+PACKAGE_PREFIX = "PACKAGE_"
+PACKAGES = tuple(f"{PACKAGE_PREFIX}ITEM_ETC_SECOND_HWAN_SCROLL_0{tier}" for tier in range(1, SCROLL_COUNT + 1))
 POTION_TABS = tuple(f"STORE_{region}_POTION_TAB1" for region in ("CA", "CH", "EU", "KT", "WC"))
 SHOP_TABLES = ("refshopgoods.txt", "refpackageitem.txt", "refscrapofpackageitem.txt", "refpricepolicyofitem.txt")
 # Item name and tooltip symbols (tiers 5 and 6 have texts only), then the interface symbols.
@@ -81,9 +83,20 @@ TEXT_FILES = (("textdataname.txt", "textdata_object.txt", ITEM_SYMBOLS), ("textu
 # ================
 # enabled
 #
-# The item switch and the quest items' band; the quest switch is not asked.
+# The first Blue Berserk title is available before the Alexandria quests.
 # ================
-enabled = quest_items.enabled
+def enabled(env=None):
+	return item_import.enabled(env) and variant_gates.max_level(env) >= quest_monsters.FIRST_CHAIN_LEVEL
+
+
+# ================
+# shop_packages
+#
+# Keep all item identities stable but list only usable tiers in potion shops.
+# ================
+def shop_packages(later, level_cap):
+	return tuple(package for package in PACKAGES
+		if int(later[package.removeprefix(PACKAGE_PREFIX)][items.REQUIRED_LEVEL]) <= level_cap)
 
 
 # ================
@@ -172,11 +185,11 @@ def restore_text(raw, appended, replaced):
 # shop_rows
 #
 # The rows to append to the four shop tables, in the variant's own layout
-# (version 11, a thirteen column price row): goods that put each scroll
+# (version 11, a thirteen column price row): goods that put each eligible scroll
 # package in the next free slot of every potion store tab, and the package,
 # scrap and price rows from the later client.
 # ================
-def shop_rows(later, variant):
+def shop_rows(later, variant, offered):
 	goods, packages, scraps, prices = [], [], [], []
 	for row in later["refpackageitem.txt"]:
 		if row[3] in PACKAGES:
@@ -198,7 +211,7 @@ def shop_rows(later, variant):
 	if sorted(slots) != sorted(POTION_TABS):
 		raise ValueError("the variant lacks a potion store tab: " + ", ".join(sorted(set(POTION_TABS) - set(slots))))
 	for tab in POTION_TABS:
-		for step, package in enumerate(PACKAGES, 1):
+		for step, package in enumerate(offered, 1):
 			goods.append(["1", VARIANT_VERSION, tab, package, str(slots[tab] + step), "-1", "xxx", "-1", "xxx", "-1", "xxx", "-1", "xxx"])
 	return {"refshopgoods.txt": goods, "refpackageitem.txt": packages, "refscrapofpackageitem.txt": scraps,
 		"refpricepolicyofitem.txt": prices}
@@ -303,7 +316,7 @@ def stage_blue_berserk(variant, vsro_root, marker, prior):
 		level_table = read_later(LEVEL_TABLE)
 	raw_shard = variant_tables.UTF16_MARK + characters.table_text(converted).encode("utf-16-le")
 	variant_shop = {name: tables.table_rows(variant.read(variant_tables.text_path(name))) for name in SHOP_TABLES}
-	new_shop = shop_rows(later_shop, variant_shop)
+	new_shop = shop_rows(later_shop, variant_shop, shop_packages(later, variant_gates.max_level()))
 	variant.write(variant_tables.text_path(OUTPUT_SHARD), raw_shard)
 	variant_tables.list_shard(variant, ITEM_INDEX, OUTPUT_SHARD)
 	for name, record in texts.items():

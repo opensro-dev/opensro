@@ -3,10 +3,9 @@
 
 earncaps.go - the daily earning caps and the unranked sources
 
-Port-only, custom (the wave 1 Earn, Don't Buy rework, slice 2). Every
-activity credits through Engine.Award; this file decides how much of a
-credit the day still has room for, and which sources never reach the
-weekly ranking.
+Port-only, custom (the wave 1 Earn, Don't Buy rework, slice 2). This
+file decides how much of a credit the day still has room for, and which
+sources never reach the weekly ranking.
 
 SRO_ACTIVITY_HONOR_CAPS is "source=points,...,total=points", the format
 of SRO_ACTIVITY_HONOR_REWARDS. A source's key caps that source alone;
@@ -17,7 +16,7 @@ nasrun/tokens.go), so a restart forgets nothing. Empty, the default,
 caps nothing: the engine as it was.
 
 Which sources are unranked is code, not a setting (the spec's decision
-6): nasrun-unique, fortress-holder and every achievement-* key raise the
+6): So-ok, nasrun-unique, enraged-unique, fortress-holder and every achievement-* key raise the
 permanent balance only, so honor saved from them cannot buy a ranking
 place.
 
@@ -40,10 +39,20 @@ const CapTotal = "total"
 // and the keys of both settings). nasrun-unique and jobwar keep their
 // own constants beside their activities.
 const (
-	SourceNasrunUnique        = "nasrun-unique"
-	SourceStyria              = "styria"
-	SourceBattleArena         = "battlearena"
-	SourceCTF                 = "ctf"
+	SourceJobWar       = "jobwar"
+	SourceNasrunUnique = "nasrun-unique"
+	SourceStyria       = "styria"
+	SourceBattleArena  = "battlearena"
+	SourceCTF          = "ctf"
+	// SourceSurvivalArena pays a finished Survival Arena run (port-only,
+	// custom, owner 2026-12-16; action/sookarena_honor.go).
+	SourceSurvivalArena = "survival-arena"
+	// SourceEnragedUnique pays an Enraged unique's ranked parties
+	// (port-only, custom, owner Phase 4 2026-12-22;
+	// action/enraged_honor.go): ranked, the weekly ranking and the
+	// balance, since the ranks compete for it (owner, 2026-12-22), under
+	// the overall cap, with no cap of its own unless one is configured.
+	SourceEnragedUnique       = "enraged-unique"
 	SourceFGWBoss             = "fgw-boss"
 	SourceAttendance          = "attendance"
 	SourceServerMission       = "server-mission"
@@ -75,13 +84,13 @@ UnrankedSource
 
 Whether a source credits the permanent balance only. Fixed in code
 (decision 6): the unique kills (#5860), the fortress holder and every
-achievement tier.
+achievement tier, contested jobs, duels and So-ok exchanges.
 ================
 */
 func UnrankedSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case SourceNasrunUnique, SourceFortressHolder:
+	case SourceDelivery, SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
 		return true
 	}
 	return strings.HasPrefix(source, SourceAchievementPrefix)
@@ -124,36 +133,106 @@ func (c Config) CapFor(source string) (int64, bool) {
 	return points, ok
 }
 
+// dayRoom is how many of an award's points today still has room for, and
+// the cap that cut it: its daily limit, and whether it is the overall one.
+// today and dayLimit are the overall cap's count and size, both 0 for an
+// award that does not fill it.
+type dayRoom struct {
+	points   int64
+	limit    int64
+	overall  bool
+	today    int64
+	dayLimit int64
+}
+
+// The lines a daily cap leaves, in place of the earned line and after it.
+// A status line holds 100 characters (wire.StatusNotificationFrame).
+const (
+	cappedNotice         = "No Activity Honor: today's limit of %d is reached. It resets at %02d:00 UTC."
+	cappedActivityNotice = "No Activity Honor: this activity's daily limit of %d is reached. It resets at %02d:00 UTC."
+	cappedSuffix         = " Daily limit reached."
+	todaySuffix          = " Today: %d of %d."
+)
+
+/*
+================
+earnedSuffix
+
+What the earned line says about today after granted more points: that the
+limit cut the award, or how far the day is. Nothing without an overall
+limit.
+================
+*/
+func (r dayRoom) earnedSuffix(granted int64, capped bool) string {
+	switch {
+	case capped:
+		return cappedSuffix
+	case r.dayLimit > 0:
+		return fmt.Sprintf(todaySuffix, r.today+granted, r.dayLimit)
+	}
+	return ""
+}
+
+/*
+================
+notice
+
+The player's line for an award with no room left.
+================
+*/
+func (r dayRoom) notice() string {
+	if r.overall {
+		return fmt.Sprintf(cappedNotice, r.limit, EarnDayResetHour)
+	}
+	return fmt.Sprintf(cappedActivityNotice, r.limit, EarnDayResetHour)
+}
+
+/*
+================
+cut
+
+Lowers the room to what one cap leaves of the day. The overall cap wins
+a tie: with it reached, no other activity pays either.
+================
+*/
+func (r *dayRoom) cut(limit, earned int64, overall bool) {
+	left := max(limit-earned, 0)
+	if left < r.points || overall && left == r.points && r.limit != 0 {
+		r.points, r.limit, r.overall = left, limit, overall
+	}
+}
+
 /*
 ================
 earnableLocked
 
-How many of an award's points today still has room for, under the
-source's cap and the overall cap (none when neither is set or the
-award is the staff's). Called with e.mu held, so the ledger it reads
-already holds every award made before this one.
+The room today's caps leave an award, under the source's cap and the
+overall cap (all of it when neither is set or the award is the staff's).
+Called with e.mu held, so the ledger it reads already holds every award
+made before this one.
 ================
 */
-func (e *Engine) earnableLocked(a Award, nowMs int64) (int64, error) {
+func (e *Engine) earnableLocked(a Award, nowMs int64) (dayRoom, error) {
+	room := dayRoom{points: a.Points}
 	sourceCap, hasSourceCap := e.config.CapFor(a.Source)
 	totalCap, hasTotalCap := e.config.CapFor(CapTotal)
 	hasTotalCap = hasTotalCap && CountsTowardTotal(a.Source)
 	if a.Source == SourceGM || !hasSourceCap && !hasTotalCap {
-		return a.Points, nil
+		return room, nil
 	}
 	fromMs, toMs := EarnDayWindow(nowMs)
 	earned, err := e.deps.Store.HonorEarnedBySource(e.deps.Division, a.CharacterID, fromMs, toMs)
 	if err != nil {
-		return 0, fmt.Errorf("honor: read today's earnings: %w", err)
+		return dayRoom{}, fmt.Errorf("honor: read today's earnings: %w", err)
 	}
-	grant := a.Points
 	if hasSourceCap {
-		grant = min(grant, sourceCap-earned[a.Source])
+		room.cut(sourceCap, earned[a.Source], false)
 	}
 	if hasTotalCap {
-		grant = min(grant, totalCap-totalEarned(earned))
+		room.today, room.dayLimit = totalEarned(earned), totalCap
+		room.cut(totalCap, room.today, true)
 	}
-	return max(grant, 0), nil
+	return room, nil
 }
 
 /*

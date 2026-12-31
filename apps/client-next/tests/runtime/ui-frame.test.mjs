@@ -14,9 +14,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 
-const { beginWindow, endWindow, image, rect, button, closeButton } = await import(
-	"../../src/engine/runtime/ui/frame/frame.ts"
-);
+const { beginWindow, endWindow, image, modalWindow, rect, button, closeButton, windowBox, portWindowTile } =
+	await import(
+		"../../src/engine/runtime/ui/frame/frame.ts"
+	);
 const { compactHudLayout, compactWindowDrag, compactCloseControl } = await import(
 	"../../src/engine/runtime/ui/hud/compact-hud.ts"
 );
@@ -25,6 +26,9 @@ const FONT = "font", CHROME = "chrome", CONTENT = "content", MISSING = "missing"
 const VIEWPORT = /** @type {const} */ ([ 0, 0, 800, 600 ]);
 const WINDOW = /** @type {const} */ ([ 100, 100, 200, 150 ]);
 const WHITE = /** @type {const} */ ([ 1, 1, 1, 1 ]);
+
+// The one shipped label this fixture resolves: the close button's word.
+const CLOSE_CAPTIONS = new Map( [ [ "UIIT_CTL_LETTER_WINDOWSCLOSE", "Close" ] ] );
 
 /*
 ================
@@ -72,6 +76,7 @@ function fixture( options = {} ) {
 		full: VIEWPORT,
 		hud: null,
 		text: { quads: emptyText },
+		copy: key => CLOSE_CAPTIONS.get( key ) ?? key,
 		resources: { has: loaded.has.bind( loaded ), size: imageSize },
 		windowPlacement: { frame: initialWindow },
 		compact: null,
@@ -102,6 +107,40 @@ function fixture( options = {} ) {
 	return { frame, loaded };
 }
 
+test("programmatic window titles use the authored caption row and top alignment", () => {
+	const title = "Weekly contribution";
+	const [x, y, width, height] = WINDOW;
+	let draws = 0;
+	// Record the actual command passed to the text renderer.
+	const { frame } = fixture( {
+		text: {
+			quads( value, row, _clip, _color, style ) {
+				draws++;
+				assert.equal( value, title );
+				assert.deepEqual( row, [ 110, 112, 179, 12 ] );
+				assert.deepEqual( style, { hAlign: 1, vAlign: 0 } );
+				return [];
+			}
+		}
+	} );
+	windowBox( frame, { title, x, y, width, height } );
+	assert.equal( draws, 1 );
+	assert.ok( !frame.quads.some( q => q.tiled ) );
+});
+
+test("a port window requests one tiled body below the caption without changing its hit area", () => {
+	const { frame } = fixture(), tile = portWindowTile();
+	const [x, y, width, height] = WINDOW;
+	windowBox( frame, { title: "Unique History", x, y, width, height, tile } );
+	const bodies = frame.quads.filter( q => q.tiled );
+	assert.equal( bodies.length, 1 );
+	const body = defined( bodies[0] );
+	assert.equal( body.texture, tile );
+	assert.deepEqual( body.rect, [ 110, 130, 180, 110 ] );
+	assert.deepEqual( frame.blocks, [ WINDOW ] );
+	assert.ok( frame.paths.includes( tile ) );
+});
+
 /*
 ================
 paintWindow
@@ -114,6 +153,26 @@ function paintWindow( frame, path = CONTENT ) {
 	frame.blocks.push( WINDOW );
 	return mark;
 }
+
+test("a button wider or narrower than its art keeps both ends and stretches the middle", () => {
+	const { frame, loaded } = fixture();
+	for ( const face of [ "focus", "press", "disable" ] ) loaded.add( face );
+	frame.resources.size = () => [ 76, 24 ];
+	const faces = ( /** @type {number} */ width ) => {
+		frame.quads.length = 0;
+		button( frame, { id: "ok", value: "OK", x: 10, y: 20, width } );
+		return frame.quads.map( quad => [ quad.rect, quad.uv ] );
+	};
+	assert.deepEqual( faces( 76 ), [ [ [ 10, 20, 76, 24 ], [ 0, 0, 1, 1 ] ] ], "its own width draws whole" );
+	const edge = 12 / 76;
+	assert.deepEqual( faces( 120 ), [
+		[ [ 10, 20, 12, 24 ], [ 0, 0, edge, 1 ] ],
+		[ [ 22, 20, 96, 24 ], [ edge, 0, 1 - 2 * edge, 1 ] ],
+		[ [ 118, 20, 12, 24 ], [ 1 - edge, 0, edge, 1 ] ]
+	] );
+	assert.deepEqual( faces( 40 ).map( ( [rect] ) => defined( rect )[2] ), [ 12, 16, 12 ] );
+	assert.deepEqual( frame.controls.at( -1 )?.rect, [ 10, 20, 40, 24 ], "the click area stays the asked size" );
+});
 
 test("missing window chrome rolls back only its output and keeps demand", () => {
 	const { frame, loaded } = fixture();
@@ -226,6 +285,22 @@ test("compact admission fits the window and enlarges its exit before caching", (
 	assert.equal( frame.controls[0].draggable, false );
 	assert.deepEqual( frame.controls[1].rect, [ 350, 288, 40, 40 ] );
 	assert.deepEqual( defined( frame.admittedWindows.get( "primary" ) ).controls, frame.controls );
+});
+
+test("a modal box silences what is behind it, also when a small screen scales it down", () => {
+	const { frame } = fixture( { w: 400, h: 300, full: [ 0, 0, 400, 300 ] } );
+	/** @type {import("../../src/engine/contracts/ui.ts").UiControl} */
+	const behind = { id: "behind", label: "Behind", kind: "button", rect: [ 0, 0, 40, 20 ] };
+	frame.controls.push( behind );
+	const controls = modalWindow( frame, "ask", () => {
+		windowBox( frame, { title: "Ask", x: 0, y: 0, width: 800, height: 200 } );
+		frame.controls.push( { ...behind, id: "yes", rect: [ 700, 160, 60, 24 ] } );
+	} );
+	assert.equal( controls, frame.controls );
+	assert.deepEqual( controls.map( c => c.id ), [ "yes" ] );
+	assert.ok( defined( controls[0] ).rect[0] < 400, "the box was scaled into the screen" );
+	assert.deepEqual( frame.blocks.at( -1 ), frame.full, "the whole screen still blocks the pointer" );
+	assert.ok( frame.admittedWindows.has( "modal:ask" ) );
 });
 
 test("primitives follow replaced arrays and current input in the frame record", () => {

@@ -146,6 +146,34 @@ test("a successful exchange raises its line once, through the inventory owner (7
 	assert.equal( inventory.takeExchangeNotice(), null );
 });
 
+test("an own offer the server names differently heals that bag slot and files a degraded incident (#6278)", () => {
+	// Etc rows: a u32 reference then a u16 count.
+	const ARROW = 1, STONE = 2, ETC_FLAGS = 0xa6c, local = 0x30d40;
+	const inventory = createInventory( () => {} );
+	inventory.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refItemSnapshot: [ ARROW, STONE ].map( refObjId => ({
+			refObjId,
+			typeFlags: ETC_FLAGS,
+			nativeFields: { maxStack: 250 }
+		}) ),
+		equipItems: [ { slot: 20, refObjId: ARROW, body: [ ARROW, 0, 0, 0, 5, 0 ] } ]
+	} );
+	inventory.exchangeReceive( frame( 0xb237, [ 1, ...u32( 0x30d41 ) ] ), local );
+	// The server echoes the offered row from its own bag: slot 20 holds a
+	// stone there, while this bag shows arrows (the live case: a staff shown
+	// where the server held an untradeable stone).
+	const echo = frame( 0x3569, [ ...u32( local ), 1, 20, 0, ...u32( STONE ), 3, 0 ] );
+	inventory.exchangeReceive( echo, local );
+	const row = inventory.state().inventory.find( r => r.slot === 20 );
+	assert.deepEqual( [ row?.refObjId, row?.quantity ], [ STONE, 3 ], "the server's row replaces the stale one" );
+	assert.deepEqual( inventory.takeDegradations().map( d => d.code ), [ "exchange-offer-bag-mismatch" ] );
+	// An echo that agrees with the bag changes nothing and files nothing.
+	inventory.exchangeReceive( echo, local );
+	assert.deepEqual( inventory.takeDegradations(), [] );
+});
+
 test("refusals and failures carry their category-1 codes", () => {
 	const closed = exchange.emptyExchange();
 	assert.equal( exchange.exchangeFrame( closed, frame( 0xb237, [ 2, 0x28 ] ), refs )?.notice, 0x28 );
@@ -247,4 +275,29 @@ test("the first Confirm reaffirms once, before the partner locks (v1.696 afbb00)
 	open();
 	inventory.exchangeCommand( { kind: "exchange-confirm" } );
 	assert.deepEqual( inventory.takeExchangeNotice(), reaffirm );
+});
+
+test("both sides acknowledge the last transfer and only a successful swap binds the prize", () => {
+	const open = { ...exchange.emptyExchange(), open: true, ownLocked: true, theirLocked: true };
+	const item = {
+		slot: 20,
+		refObjId: POTION,
+		quantity: 1,
+		typeFlags: 108,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: [],
+		binding: /** @type {const} */ ("resale")
+	};
+	const offer = { slot: 0, bagSlot: 20, item };
+	const confirm = /** @type {const} */ ({ kind: "exchange-confirm" });
+	assert.deepEqual( [ ...exchange.exchangeRequest( open, confirm ).payload ], [] );
+	for ( const side of [ { own: [ offer ] }, { theirs: [ offer ] } ] ) {
+		const state = { ...open, ...side };
+		assert.deepEqual( [ ...exchange.exchangeRequest( state, confirm ).payload ], [ 1 ] );
+		const done = defined( exchange.exchangeFrame( state, frame( 0x3272, [] ), refs ) );
+		if ( side.theirs ) assert.equal( done.swap?.receive[0]?.binding, "account" );
+		assert.equal( item.binding, "resale" );
+	}
 });

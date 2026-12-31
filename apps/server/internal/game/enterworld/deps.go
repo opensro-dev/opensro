@@ -157,17 +157,39 @@ type Deps struct {
 	// rule (action/fellowriding.go, #4796) so the client admits a Fellow
 	// ride; false is the v1.150 baseline.
 	FellowRiding bool
+	// FellowLoadout publishes the later-native (v1.696) SRO_FELLOW_LOADOUT
+	// rule (action/fellow_loadout.go, #4797) so the client asks for and
+	// offers the Fellow's loadout window; false is the v1.150 baseline.
+	FellowLoadout bool
+	// AttackPetExpansion publishes the port-only SRO_ATTACK_PET_EXPANSION
+	// switch (companion/training.go) so the client can link attack-pet
+	// expansion UI (such as pet-gear pickup filtering) to the shard option.
+	AttackPetExpansion bool
 	// AlchemyBox publishes the later-native (v1.696) SRO_ALCHEMY_BOX
 	// rule (item/alchemy/box.go, #3915) so the client draws the tabbed
 	// Alchemy box; false is the v1.150 baseline.
 	AlchemyBox bool
+	// SocketStones publishes the stones SRO_SOCKET_ALCHEMY loaded
+	// (port-only, #3911); empty is native.
+	SocketStones []SocketStonePublication
+	// CraftRecipes publishes the recipes SRO_CRAFTING loaded (port-only,
+	// later-native v1.696, #4575); empty is native.
+	CraftRecipes []CraftRecipePublication
+	// AwakenStones publishes SRO_AWAKEN_STONES (port-only, later-native
+	// v1.696, #4574): the Alchemy window offers its Upgrade page.
+	AwakenStones bool
 	// QuickFuse publishes the port-only SRO_QUICK_FUSE rule
 	// (action/quickfuse.go); false is native.
 	QuickFuse bool
 	// MoonlitThiefSuit publishes the port-only SRO_MOONLIT_THIEF_SUIT rule
 	// (action/moonlitthiefsuit.go); false is native.
-	MoonlitThiefSuit bool
-	InventorySort    bool // port-only SRO_INVENTORY_SORT (action/inventorysort.go); false is native
+	MoonlitThiefSuit   bool
+	InventorySort      bool // port-only SRO_INVENTORY_SORT (action/inventorysort.go); false is native
+	ReverseReturnParty bool // later-native v1.696 party scroll destination
+	// ReverseReturnLimits sends the reverse return's saved wait at entry
+	// (port-only, SRO_REVERSE_RETURN_LIMITS; action/reverselimits.go).
+	ReverseReturnLimits bool
+	StorageTakeAll      bool // port-only SRO_STORAGE_TAKE_ALL (action/storagetakeall.go); false is native
 	// ShipwreckFrom90 publishes the port-only SRO_SHIPWRECK_FROM_90 rule
 	// (world/temple/shipwreck90.go); false is native.
 	ShipwreckFrom90 bool
@@ -177,7 +199,8 @@ type Deps struct {
 
 	// JobWar publishes the port-only SRO_JOB_WAR switch (game/jobwar): the
 	// H guide then lists the Job War articles; false is native.
-	JobWar bool
+	JobWar    bool
+	ShardHelp []string
 	// Alexandria publishes the port-only SRO_ALEXANDRIA switch
 	// (world/alexandria); false is native.
 	Alexandria bool
@@ -187,6 +210,10 @@ type Deps struct {
 	// MainMenu publishes the port-only SRO_MAIN_MENU switch (mainmenu.go):
 	// the client then offers its Main Menu entries; false is native.
 	MainMenu bool
+	// PvpQueue publishes the port-only SRO_PVP_QUEUE switch (action/
+	// pvpduel.go): the client then shows the duel queue's icon and its
+	// PvP Kings board; false is native.
+	PvpQueue bool
 	// GrantName publishes the port-only SRO_GRANT_NAME switch
 	// (mainmenu.go): the client then lists the Main Menu's Grant Name
 	// entry, opening the Title window; false is native.
@@ -239,7 +266,12 @@ type Deps struct {
 	// even when no Spirit lends any, so the client lays out the fifth
 	// avatar socket (#5933). False leaves the field absent, the native
 	// four-socket entry.
-	SpiritSocket                 bool
+	SpiritSocket bool
+	// JobGear tells the bootstrap the shard runs job equipment
+	// (SRO_JOB_EQUIPMENT, #4575): the worn job gear is then named even when
+	// there is none, so the client shows its page. With it off only a
+	// character who still wears a piece gets the field, to take it off.
+	JobGear                      bool
 	RetireCharacterSession       func(divisionID, characterName string, session uint64)
 	EntryActionSpeed             func(divisionID, characterName string) float32
 	EntryCompanionActionSpeed    func(division string, character *Character, pet *CharacterCOS) float32
@@ -250,6 +282,8 @@ type Deps struct {
 	ObjectListRows               func(divisionID string, character *Character, entry *LocalPlayerEntry) []Packet
 	MonsterState                 *simulation.MonsterState
 	RefObjSnapshot               func() []RefObjRow
+	// SceneItemReferences requires both scoped ground rows and peer deltas.
+	SceneItemReferences bool
 	// ExtraRefItemCodenames names the division-dependent item references a
 	// login carries (the ground). StaticRefItemCodenames names the fixed set
 	// every viewer needs; it is published once in BrowserReferences.
@@ -399,6 +433,12 @@ type Deps struct {
 	// with (action/weather.go): the client drops it at every world reset.
 	// Nil or empty sends nothing.
 	SceneWeatherFrames func(divisionID string, character *Character) []wire.Frame
+	// SceneReentryFrames is state a re-entered scene (a teleport's) gets
+	// again: a loading scene receives no division push (PushToDivision
+	// skips it), so an owner whose client copy only such pushes keep
+	// current sends it once more (the Server Mission state). Not sent
+	// at the first entry, which EntryEventFrames covers. Nil sends nothing.
+	SceneReentryFrames func(divisionID string, character *Character) []wire.Frame
 	// ReconcileSceneObjects runs once a loading scene goes live. Removals
 	// committed while it loaded reached no viewer (scope routing skips a
 	// loading scene), so the owner retires bootstrap objects that are gone,

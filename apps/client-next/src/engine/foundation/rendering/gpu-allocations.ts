@@ -39,6 +39,10 @@ export interface GpuAllocationTotals {
 	readonly bufferBytes: number;
 	readonly textures: number;
 	readonly textureBytes: number;
+	// Subsets of bufferBytes, by renderer labels. Shared geometry stays
+	// unclassified. Never include a path or player identity in a sample.
+	readonly particleBytes?: number;
+	readonly actorBytes?: number;
 }
 
 export type GpuAllocations = ReturnType<typeof createGpuAllocations>;
@@ -54,6 +58,7 @@ counted resource releases exactly once by construction.
 ================
 */
 export function createGpuAllocations() {
+	let particleBytes = 0, actorBytes = 0;
 	let buffers = 0, bufferBytes = 0, textures = 0, textureBytes = 0;
 	return {
 		/*
@@ -63,7 +68,9 @@ export function createGpuAllocations() {
 		One buffer created with the descriptor's byte size.
 		================
 		*/
-		noteBuffer( bytes: number ): void {
+		noteBuffer( bytes: number, group?: "particles" | "actors" ): void {
+			if ( group === "particles" ) particleBytes = Math.max( 0, particleBytes + bytes );
+			if ( group === "actors" ) actorBytes = Math.max( 0, actorBytes + bytes );
 			buffers++;
 			bufferBytes += bytes;
 		},
@@ -74,7 +81,9 @@ export function createGpuAllocations() {
 		One buffer released: its bytes leave the standing total.
 		================
 		*/
-		dropBuffer( bytes: number ): void {
+		dropBuffer( bytes: number, group?: "particles" | "actors" ): void {
+			if ( group === "particles" ) particleBytes = Math.max( 0, particleBytes - bytes );
+			if ( group === "actors" ) actorBytes = Math.max( 0, actorBytes - bytes );
 			buffers = Math.max( 0, buffers - 1 );
 			bufferBytes = Math.max( 0, bufferBytes - bytes );
 		},
@@ -108,7 +117,13 @@ export function createGpuAllocations() {
 		================
 		*/
 		read(): GpuAllocationTotals {
-			return { buffers, bufferBytes, textures, textureBytes };
+			return {
+				buffers,
+				bufferBytes,
+				textures,
+				textureBytes,
+				...(particleBytes || actorBytes ? { particleBytes, actorBytes } : {})
+			};
 		}
 	};
 }

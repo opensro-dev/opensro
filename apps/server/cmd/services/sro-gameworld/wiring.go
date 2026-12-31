@@ -121,6 +121,10 @@ type gameWorldApplication struct {
 	// its fighters home before the sessions drain (port-only, #3910;
 	// a no-op while SRO_BATTLE_ARENA is off).
 	stopBattleArena func()
+	// stopPvpDuel voids every running ranked duel before the sessions
+	// drain, so each fighter's logout saves them at home (port-only,
+	// custom; nil while SRO_PVP_QUEUE is off).
+	stopPvpDuel     func()
 	settings        *settingsapi.SQLiteStore
 	skillCache      io.Closer
 	itemCache       io.Closer
@@ -457,6 +461,10 @@ func newGameWorldApplication(
 	gameplay.wireSealPityStats(application)
 	// Port-only, not native (SRO_SEAL_CENSUS): wiring_sealcensus.go.
 	gameplay.wireSealCensus(application)
+	// Port-only, custom (SRO_GEAR_EXCHANGE): wiring_gearexchange.go.
+	if err := wireGearExchange(gameplay.items, application.economy); err != nil {
+		return nil, fmt.Errorf("gear exchange: %w", err)
+	}
 	gameplay.wireChristmasGiftReport(application)
 	if err := gameplay.register(ts.Hub, authority.loadQuests); err != nil {
 		return nil, fmt.Errorf("gameplay wiring: %w", err)
@@ -503,7 +511,7 @@ func newGameWorldApplication(
 	authority.agentAPI.InstallPassiveCriticalFixture(gameplay.passiveCriticalReader())
 	installMonsterQuery(authority.agentAPI, gameplay.deps.MonsterState, ownedShard.ID)
 	installObservatory(authority.agentAPI, gameplay.deps.MonsterState, ts.Hub, authority.store, ownedShard.ID)
-	installOperatorNotices(authority.agentAPI, ts.Hub, ownedShard.ID, gameplay.chatFeed)
+	installOperatorNotices(authority.agentAPI, gameplay.chat, ownedShard.ID, gameplay.chatFeed)
 	// GM and operator silk grants (operator tooling): the account wallet, and
 	// one history event per committed grant.
 	gameplay.items.SilkWallet = authority.store
@@ -519,6 +527,8 @@ func newGameWorldApplication(
 	wireAchievements(gameplay, authority.store, ownedShard.ID)
 	// Event runs (wave 1 slice 10): wiring_event_runs.go.
 	wireEventRunHistory(gameplay, journal)
+	// Fortress wars and schedule firings (#5792): wiring_world_history.go.
+	wireWorldHistory(gameplay, journal)
 	// The consignment market's in-game window (#3529; port-only, not
 	// native, SRO_CONSIGNMENT): the desk the website's routes use.
 	wireGameMarket(gameplay, ts.Hub, authority.store, ownedShard.ID)
@@ -530,7 +540,7 @@ func newGameWorldApplication(
 	if err != nil {
 		return nil, err
 	}
-	gameplay.mutes = application.mutes
+	gameplay.wireMutes(application.mutes)
 	if gameplay.gmModeration != nil {
 		gameplay.gmModeration.Mutes = application.mutes
 		gameplay.gmModeration.TradeBlocks = application.tradeBlocks
@@ -538,6 +548,10 @@ func newGameWorldApplication(
 	// Staff grants (port-only; owner decision 2026-11-23): the roster and
 	// entry frames join the finished lanes, before the console hooks.
 	gameplay.wireStaff(authority.staff)
+	// The Server Mission state sync joins every login (port-only,
+	// SRO_SERVER_MISSIONS; nothing while off).
+	gameplay.wireServerMissionEntry()
+	gameplay.wireRebuildEntry(authority.rebuilds)
 	gameplay.staff = &authority.staff
 	if err := installPlayerOperations(authority.agentAPI, gameplay, ts.Hub, authority.store, ownedShard.ID); err != nil {
 		return nil, fmt.Errorf("player operations: %w", err)

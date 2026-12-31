@@ -228,6 +228,14 @@ func TestPenguinOwnerPoolsExpiryAndFlagOff(t *testing.T) {
 			if (len(rt.penguinMagicWrites(testDivision, c)) > 0) != (book >= 2) {
 				t.Fatal("owner stat projection")
 			}
+			if book == 3 {
+				for range 6 {
+					rt.penguinProgress(step, 0)
+				}
+				if c.ActiveCOS.ArcaneMagicPercent != 10 || rt.penguinMagicWrites(testDivision, c)[0].Value != 10 {
+					t.Fatal("Arcane Resonance must cap both pools at 10%")
+				}
+			}
 			clock.now = clock.now.Add(9 * time.Second)
 			rt.advancePenguin(step.key, clock.NowMs())
 			if len(rt.penguinMagicWrites(testDivision, c)) != 0 || step.state.penguin.stacks[1] != 0 {
@@ -569,6 +577,50 @@ func TestPenguinEchoFrozenKillStillShattersWithoutProgress(t *testing.T) {
 	if step.state.penguin.stacks != [2]uint8{} || step.state.penguin.hourglass != 0 {
 		t.Fatal("echo fed counters")
 	}
+}
+
+/*
+================
+TestPenguinMagicLeavesNoGrantBehind
+
+penguinMagicWrites is cheap only while nobody holds a grant, so a penguin
+that is recalled or leaves with its owner may not leave one behind. A recall
+keeps the grant for its own time.
+================
+*/
+func TestPenguinMagicLeavesNoGrantBehind(t *testing.T) {
+	grant := func(t *testing.T) (*Runtime, *fakeClock, *enterworld.Character, petOwnerKey) {
+		rt, clock, c, mob := penguinFixture(t)
+		learnPetBook(t, c, 41)
+		learnPetBook(t, c, 44)
+		step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
+		magic := enterworld.SkillRow{Attack: enterworld.SkillAttack{Flags: 8}}
+		rt.penguinOwnerHit(testDivision, c, magic, []monster.Instance{mob}, []combat.Result{{Damage: 1}}, clock.NowMs())
+		if len(rt.wolfHowls.arcane) != 1 {
+			t.Fatal("the fixture granted nothing", rt.wolfHowls.arcane)
+		}
+		return rt, clock, c, step.key
+	}
+	t.Run("recalled", func(t *testing.T) {
+		rt, clock, c, key := grant(t)
+		c.ActiveCOS.Summoned = false
+		rt.advancePenguin(key, clock.NowMs())
+		if len(rt.wolfHowls.arcane) != 1 {
+			t.Fatal("a recall ended the grant before its time")
+		}
+		clock.now = clock.now.Add(9 * time.Second)
+		rt.advancePenguin(key, clock.NowMs())
+		if len(rt.wolfHowls.arcane) != 0 {
+			t.Fatal("a recalled penguin left its grant behind", rt.wolfHowls.arcane)
+		}
+	})
+	t.Run("logged out", func(t *testing.T) {
+		rt, _, c, _ := grant(t)
+		rt.forgetPetSession(testDivision, c.Name)
+		if len(rt.wolfHowls.arcane) != 0 {
+			t.Fatal("a logged out owner left a grant behind", rt.wolfHowls.arcane)
+		}
+	})
 }
 
 /*

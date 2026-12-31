@@ -24,6 +24,37 @@ const caveRegion uint16 = 0x8001
 
 /*
 ================
+TestWalkInPassResolvesTheZoneOncePerPlayer
+
+A pass asks the zone validator once for the player: the sample's zone is
+the end zone the path walk falls back to, not a second lookup (#4587).
+================
+*/
+func TestWalkInPassResolvesTheZoneOncePerPlayer(t *testing.T) {
+	rt, c, _ := walkInFixture(t)
+	inner := rt.WalkInZoneAt
+	calls := 0
+	rt.WalkInZoneAt = func(at simulation.Spawn) string {
+		calls++
+		return inner(at)
+	}
+	rt.advanceWalkIns(1000)
+	if calls != 1 {
+		t.Fatalf("the first pass asked the zone validator %d times, want 1", calls)
+	}
+	// A step shorter than a path sample asks once for the whole pass: the
+	// sample's zone is the end zone the path walk falls back to. (A session
+	// standing still is skipped before the pass; see the standing-pass test.)
+	calls = 0
+	placeWalker(rt, c, 102)
+	rt.advanceWalkIns(1100)
+	if calls != 1 {
+		t.Fatalf("a pass stepping two units asked the zone validator %d times, want 1", calls)
+	}
+}
+
+/*
+================
 TestWalkInGatesLoadFromTheReferenceData
 
 v1.150's TELEPORT event zones are the cave's two gates, each with its one
@@ -55,6 +86,46 @@ func TestWalkInGatesLoadFromTheReferenceData(t *testing.T) {
 	}
 	if _, ok := catalog.walkIns["GATE_JINSI_OUT"]; ok {
 		t.Fatal("the tomb door is a walk-in gate in v1.150 data")
+	}
+}
+
+/*
+================
+TestWalkInPassSkipsAStandingSession
+
+A session whose published world still stands in the pose its walk-in
+sample holds: the pass answers without the character store door or the
+zone lookup (#4587), and a step to another place still takes the pass.
+================
+*/
+func TestWalkInPassSkipsAStandingSession(t *testing.T) {
+	rt, c, _ := walkInFixture(t)
+	deps := rt.deps.(*enterworld.Deps)
+	innerZone := rt.WalkInZoneAt
+	innerRead := deps.ReadCharacter
+	reads, zones := 0, 0
+	deps.ReadCharacter = func(division string, read func()) {
+		reads++
+		if innerRead != nil {
+			innerRead(division, read)
+			return
+		}
+		read()
+	}
+	rt.WalkInZoneAt = func(at simulation.Spawn) string {
+		zones++
+		return innerZone(at)
+	}
+	rt.advanceWalkIns(1000)
+	reads, zones = 0, 0
+	rt.advanceWalkIns(1100)
+	if reads != 0 || zones != 0 {
+		t.Fatalf("a standing pass read the character store %d time(s) and asked the zone %d time(s), want none", reads, zones)
+	}
+	placeWalker(rt, c, 100.5)
+	rt.advanceWalkIns(1200)
+	if reads == 0 || zones == 0 {
+		t.Fatalf("a moved pass read the character store %d time(s) and asked the zone %d time(s), want both", reads, zones)
 	}
 }
 

@@ -29,7 +29,13 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
-const publicHistoryLimit = 10
+const (
+	publicHistoryLimit = 10
+	// A separate frame preserves all ten player lines. Older browsers
+	// skip unknown transcript versions instead of treating notices as speech.
+	noticeHistoryVersion byte = 3
+	noticeHistoryAge          = time.Hour
+)
 
 /*
 ================
@@ -53,8 +59,9 @@ publicMember
 ================
 */
 type publicMember struct {
-	division string
-	session  *transport.Session
+	character string
+	division  string
+	session   *transport.Session
 }
 
 /*
@@ -66,9 +73,16 @@ messages. Registration creates one instance for the lifetime of the hub.
 ================
 */
 type Runtime struct {
-	mu      sync.Mutex
-	history map[string][]publicLine
-	members map[uint64]publicMember
+	// SkillProgress quotes the bound speaker only on beta growth shards.
+	SkillProgress func(string, *enterworld.Character) []string
+	// RebuildPending only inspects the bound character. Viewing help must never unlock training.
+	RebuildPending func(string, *enterworld.Character) bool
+	// ConfirmRebuild handles private confirmation after a shard mastery refund.
+	ConfirmRebuild func(string, *enterworld.Character) string
+	mu             sync.Mutex
+	history        map[string][]publicLine
+	announcements  map[string][]publicLine
+	members        map[uint64]publicMember
 	// now stamps published lines; Register sets time.Now, tests may pin it.
 	now func() time.Time
 
@@ -76,6 +90,8 @@ type Runtime struct {
 	Unions UnionView
 	// Stalls answers stall chat; set by wiring before the hub serves.
 	Stalls StallView
+	// Camps answers training-camp chat (#5996); set by wiring before the hub serves.
+	Camps CampView
 	// ItemLinks is the port-only SRO_CHAT_ITEM_LINKS switch (itemlinks.go):
 	// nil keeps the native lane. Set by wiring before the hub serves.
 	ItemLinks *ItemLinks
@@ -106,11 +122,13 @@ type Runtime struct {
 	// and the result reports whether the choice was stored. Nil
 	// leaves "/plusfail" ordinary text.
 	PlusFailNotice func(character *enterworld.Character, on bool) bool
-	// HonorBalance reads the speaker's Activity Honor balances for the
-	// /honor command (honor.go, port-only, not native, SRO_ACTIVITY_HONOR):
-	// the permanent currency and this week's score. Nil leaves "/honor"
-	// ordinary text.
-	HonorBalance func(character *enterworld.Character) (permanent, weekly int64)
+	// AdvertiseDuel sends a GM invitation to the speaker's division.
+	AdvertiseDuel func(division string) bool
+	JobWarCommand func(division, name string, id int64, operation string) string
+	// HonorStanding reads the speaker's Activity Honor for the /honor
+	// command (honor.go, port-only, not native, SRO_ACTIVITY_HONOR). Nil
+	// leaves "/honor" ordinary text.
+	HonorStanding func(character *enterworld.Character) HonorStanding
 	// EventBotWhisper is the EventBot host's intake (social/eventbot,
 	// port-only, not native, #3533): the host is asked about every
 	// whisper and claims the ones addressed to it (handled), answering
@@ -138,7 +156,7 @@ The composition root calls this after exclusive character admission. Scene
 reentry on the same session retains its client transcript and does not replay.
 ================
 */
-func (rt *Runtime) WorldBound(session *transport.Session, division string) {
+func (rt *Runtime) WorldBound(session *transport.Session, division, character string) {
 	if !ClosedBetaGlobalChat || session == nil || !session.WorldReady() || session.Evicted() {
 		return
 	}
@@ -151,11 +169,16 @@ func (rt *Runtime) WorldBound(session *transport.Session, division string) {
 		for _, row := range rows {
 			sendPrelude(session, row.prelude)
 		}
-		if err := session.Send(OpChatHistory, encodeChatHistory(rows)); err != nil {
+		if err := session.Send(OpChatHistory, encodeChatHistory(chatHistoryVersion, rows)); err != nil {
 			return
 		}
 	}
-	rt.members[session.ID] = publicMember{division: division, session: session}
+	if rows := rt.recentAnnouncements(division); len(rows) != 0 {
+		if err := session.Send(OpChatHistory, encodeChatHistory(noticeHistoryVersion, rows)); err != nil {
+			return
+		}
+	}
+	rt.members[session.ID] = publicMember{division: division, character: character, session: session}
 }
 
 /*
@@ -183,26 +206,120 @@ be decoded back out of it. text is the line as the feed stores it
 ================
 */
 func (rt *Runtime) publish(division, author, text string, line publicLine) {
+	rt.publishNamed(division, author, text, line, false)
+}
+
+/*
+================
+PublishGlobalItem
+
+The item use response already echoes the line to the sender. Admit
+everyone else under the same lock as ordinary public speech and replay.
+================
+*/
+func (rt *Runtime) PublishGlobalItem(division, author, text string, payload []byte, prelude []wire.Frame) {
+	rt.publishNamed(division, author, text, publicLine{payload: payload, prelude: prelude}, true)
+}
+
+/*
+================
+publishNamed
+================
+*/
+func (rt *Runtime) publishNamed(division, author, text string, line publicLine, item bool) {
 	payload := line.payload
 	if len(payload) == 0 || payload[0] != ChatTypeGlobal {
 		return
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	rows := rt.history[division]
+	rt.history[division] = rt.retain(rt.history[division], line)
+	if _, name, _, ok := decodeNamedHead(payload); ok {
+		kind := chatfeed.KindChat
+		if item {
+			kind = chatfeed.KindGlobal
+		}
+		rt.Feed.Record(division, kind, author, name, text)
+	}
+	if !item {
+		author = ""
+	}
+	rt.fanOut(division, line, author)
+}
+
+/*
+================
+retain
+
+Called under the admission lock. Never retain the caller's payload buffer.
+================
+*/
+func (rt *Runtime) retain(rows []publicLine, line publicLine) []publicLine {
 	if len(rows) == publicHistoryLimit {
 		copy(rows, rows[1:])
 		rows = rows[:publicHistoryLimit-1]
 	}
-	rows = append(rows, publicLine{payload: append([]byte(nil), payload...), sentAtMs: rt.now().UnixMilli(), prelude: line.prelude})
-	rt.history[division] = rows
-	if _, name, _, ok := decodeNamedHead(payload); ok {
-		rt.Feed.Record(division, chatfeed.KindChat, author, name, text)
+	line.payload = append([]byte(nil), line.payload...)
+	line.sentAtMs = rt.now().UnixMilli()
+	return append(rows, line)
+}
+
+/*
+================
+recentAnnouncements
+
+Only public announcements are eligible. Discard old operational messages,
+even on a quiet shard where ten new announcements might take days.
+================
+*/
+func (rt *Runtime) recentAnnouncements(division string) []publicLine {
+	rows := rt.announcements[division]
+	if len(rows) == 0 {
+		return nil
 	}
+	cutoff := rt.now().Add(-noticeHistoryAge).UnixMilli()
+	for len(rows) > 0 && rows[0].sentAtMs <= cutoff {
+		rows = rows[1:]
+	}
+	return rows
+}
+
+/*
+================
+PublishAnnouncement
+
+Only the authenticated operator and /NOTICE publishers call this. Never
+infer public visibility from a channel number. Private replies, account
+repairs and event countdowns also use channel 7.
+================
+*/
+func (rt *Runtime) PublishAnnouncement(division string, payload []byte) {
+	if len(payload) < 3 || payload[0] != chatTypeNotice {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.announcements == nil {
+		rt.announcements = make(map[string][]publicLine)
+	}
+	line := publicLine{payload: payload}
+	rt.announcements[division] = rt.retain(rt.announcements[division], line)
+	rt.fanOut(division, line, "")
+}
+
+/*
+================
+fanOut
+================
+*/
+func (rt *Runtime) fanOut(division string, line publicLine, skip string) {
 	for _, member := range rt.members {
+		if skip != "" && member.character == skip {
+			continue
+		}
 		if member.division == division && member.session.WorldReady() && !member.session.Evicted() {
 			sendPrelude(member.session, line.prelude)
-			_ = member.session.Send(OpChatBroadcast, payload)
+			_ = member.session.Send(OpChatBroadcast, line.payload)
 		}
 	}
 }
@@ -217,8 +334,8 @@ payload length and the 0x3667 payload. The transcript holds at most ten
 lines, each bounded by the chat text limit, so the frame stays small.
 ================
 */
-func encodeChatHistory(rows []publicLine) []byte {
-	out := []byte{chatHistoryVersion, byte(len(rows))}
+func encodeChatHistory(version byte, rows []publicLine) []byte {
+	out := []byte{version, byte(len(rows))}
 	for _, row := range rows {
 		out = binary.LittleEndian.AppendUint64(out, uint64(row.sentAtMs))
 		out = append(out, byte(len(row.payload)), byte(len(row.payload)>>8))

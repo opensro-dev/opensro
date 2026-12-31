@@ -148,6 +148,7 @@ func branchDefinition(def *Definition, record enterworld.ActiveQuestRecord) *Def
 	}
 	if branch.NoReward {
 		d.RewardExp, d.RewardGold, d.RewardSkillExp = 0, 0, 0
+		d.RewardAP, d.RewardAPType = 0, ""
 		d.RewardItems, d.RewardChoices = nil, nil
 	}
 	return &d

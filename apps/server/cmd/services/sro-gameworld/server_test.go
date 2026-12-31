@@ -53,3 +53,25 @@ func TestTransportCatalogPortMismatch(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestDedicatedPublicWebTransportPort
+================
+*/
+func TestDedicatedPublicWebTransportPort(t *testing.T) {
+	def := shard.Definition{TransportURL: "http://127.0.0.1:8788"}
+	cfg := transport.Config{WebTransportPublic: true, WTAddr: "[::]:18443", WSAddr: "127.0.0.1:8788"}
+	if transportCatalogPortMismatch(def, cfg) {
+		t.Fatal("dedicated public UDP endpoint flagged as the HTTP proxy")
+	}
+	cfg.WebTransportPublic = false
+	if !transportCatalogPortMismatch(def, cfg) {
+		t.Fatal("unconfigured port split")
+	}
+	cfg.WebTransportPublic = true
+	cfg.WSAddr = ":8789"
+	if !transportCatalogPortMismatch(def, cfg) {
+		t.Fatal("HTTP proxy port drift ignored")
+	}
+}

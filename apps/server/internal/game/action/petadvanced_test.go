@@ -126,7 +126,7 @@ func TestAdvancedPetStatPassivesReachCombat(t *testing.T) {
 			rt, clock, c, mob := newPetCombatRuntime(t, 100000, attackPetBand)
 			makeTrainedPet(rt, c, tc.code, 90)
 			rt.AttackPetExpansion = true
-			ref, _ := rt.cosReference(c.ActiveCOS)
+			ref, _ := rt.cosReference(c.ActiveCOS, nil)
 			step := petCombatStep{pet: c.ActiveCOS, snapshot: c, ref: ref, state: rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID), nowMs: clock.NowMs()}
 			attack := enterworld.SkillRow{Attack: enterworld.SkillAttack{Flags: 4, Min: 100, Max: 200, Percent: 100}}
 			before, _ := rt.petTrainedDecide(step, attack, petCombatTarget{monster: &mob})
@@ -165,7 +165,7 @@ func TestAdvancedExecutePreservesUniqueImmunity(t *testing.T) {
 	makeTrainedPet(rt, c, "COS_P_WOLF_040", 90)
 	rt.AttackPetExpansion = true
 	learnPetBook(t, c, 9)
-	ref, _ := rt.cosReference(c.ActiveCOS)
+	ref, _ := rt.cosReference(c.ActiveCOS, nil)
 	step := petCombatStep{pet: c.ActiveCOS, snapshot: c, ref: ref, state: rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID), nowMs: clock.NowMs()}
 	_, strike := rt.petTrainedDecide(step, enterworld.SkillRow{}, petCombatTarget{monster: &mob})
 	mob.CurrentHP = 1000

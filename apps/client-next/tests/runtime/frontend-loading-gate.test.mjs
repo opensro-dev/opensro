@@ -113,16 +113,22 @@ test("world emitters beside the creation preview never hold the creation load", 
 		},
 		setWorldTexture() {},
 		neededWorldTextures: () => [],
-		worldStats: () => ({ sceneId, pendingGroups: 0, pendingTextures: 0 }),
+		worldStats: () => ({ sceneId, residentGroups: 1, pendingGroups: 0, pendingTextures: 0 }),
 		setWorldCamera() {},
 		pickFrontendRace: () => null,
 		frontendRaceCenters: () => [],
 		characterStats: () => ({ actors: 3 })
 	};
 	const frontend = createFrontend( assets, renderer, "http://fixture.invalid", () => {} );
+	let resident = 0;
 	let now = 0, creationReady = false, session = { phase: "signed-out", revision: 1, characters: [] };
 	const step = () =>
-		frontend.step( session, now += 100, { dock: () => true, creation: () => creationReady, art: () => true } );
+		frontend.step( session, now += 100, {
+			dock: () => true,
+			creation: () => creationReady,
+			creationProgress: () => ({ resident, required: 4, pending: "model" }),
+			art: () => true
+		} );
 	for ( let i = 0; i < 20 && frontend.snapshot().phase !== "intro"; i++ ) step();
 	frontend.reveal();
 	for ( let i = 0; i < 6; i++ ) step();
@@ -137,6 +143,14 @@ test("world emitters beside the creation preview never hold the creation load", 
 	assert.equal( frontend.snapshot().phase, "loading-create" );
 	for ( let i = 0; i < 30; i++ ) step();
 	assert.equal( frontend.snapshot().phase, "loading-create", "an unready preview still holds the load" );
+	// Slow individual wardrobe arrivals spread over more than one stall bound.
+	for ( resident = 1; resident < 4; resident++ ) {
+		let state;
+		for ( let i = 0; i < 250; i++ ) state = step();
+		assert.equal( state.phase, "loading-create" );
+		assert.equal( state.loadingProgress, .5 + resident / 8 );
+		assert.match( state.loadingStatus, /Preparing character models/ );
+	}
 	creationReady = true;
 	for ( let i = 0; i < 5 && frontend.snapshot().phase !== "customize"; i++ ) step();
 	assert.equal( frontend.snapshot().phase, "customize" );
@@ -156,7 +170,7 @@ player gets the failed screen's way back; inside the bound the load
 is still just waiting.
 ================
 */
-test("a loading gate that stops changing fails with a report instead of loading forever", () => {
+test("a loading gate that stops changing fails with a report instead of loading forever", async () => {
 	let serial = 0, sceneId = "", match = true;
 	const jobs = new Map();
 	const key = {
@@ -244,5 +258,61 @@ test("a loading gate that stops changing fails with a report instead of loading 
 	assert.equal( reports.length, 1 );
 	assert.equal( reports[0].code, "frontend_loading_stalled" );
 	assert.match( reports[0].message, /loading-dock/ );
+	assert.match( reports[0].message, /stage free slots \d+, open 0, needs no texture \[\]/ );
+	const { createIncidents } = await import( "../../src/engine/runtime/runtime-incidents.ts" );
+	const incidents = createIncidents( {
+		renderer: { error: () => null, errorStack: () => null, adapterFacts: () => null },
+		facts: () => frontend.failure(),
+		file: report => reports.push( report )
+	} );
+	incidents.runtime( "Frontend", state.error, "Frontend: " + state.error );
+	assert.equal( reports.length, 1, "the watchdog already filed the stall" );
+	incidents.runtime( "Frontend", "missing texture", "Frontend: missing texture" );
+	assert.equal( reports[1].code, "asset_failed", "a different asset failure still reports" );
+	frontend.dispose();
+});
+
+test("skipping the scenery cancels title work but keeps login art and dock gates", () => {
+	let requested = 0, cancelled = 0, now = 0, artReady = false;
+	const assets = {
+		available: () => 8,
+		request: () => ++requested,
+		take: () => null,
+		cancel: () => cancelled++
+	};
+	const renderer = {
+		cancelWorldUpdate() {},
+		setWorld() {},
+		worldStats: () => ({ sceneId: "" }),
+		characterStats: () => ({ actors: 0 })
+	};
+	const frontend = createFrontend( assets, renderer, "http://fixture.invalid", () => {} );
+	let session = { phase: "signed-out", revision: 1, characters: [] };
+	const step = () =>
+		frontend.step( session, now += 100, {
+			dock: () => false,
+			creation: () => false,
+			art: () => artReady
+		} );
+	const original = step();
+	assert.ok( !original.skippedIntro );
+	assert.equal( requested, 1 );
+	frontend.skipIntro();
+	frontend.skipIntro();
+	assert.equal( cancelled, 1 );
+	const skipped = step();
+	assert.equal( skipped.skippedIntro, true );
+	assert.equal( skipped.generation, original.generation + 1, "old title art cannot satisfy a late skip" );
+	for ( let i = 0; i < 10; i++ ) assert.equal( step().phase, "loading-title" );
+	artReady = true;
+	for ( let i = 0; i < 10; i++ ) step();
+	assert.equal( frontend.snapshot().phase, "login" );
+	assert.equal( requested, 1, "no title retries or dock preload" );
+	session = { phase: "character-select", revision: 2, characters: [] };
+	for ( let i = 0; i < 10; i++ ) step();
+	assert.equal( frontend.snapshot().phase, "loading-dock" );
+	assert.equal( requested, 2 );
+	frontend.skipIntro();
+	assert.equal( cancelled, 1, "late tap cannot cancel the dock" );
 	frontend.dispose();
 });

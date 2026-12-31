@@ -120,6 +120,7 @@ test("every admitted item-container route resolves its instance, including dupli
 			[ "avatar:1", avatar ],
 			[ "cos-player:13", bag ],
 			[ "alchemy-slot:13", bag ],
+			[ "craft-slot:13", bag ],
 			[ "cos-slot:13", pet ],
 			[ "shop-offer:0", offer ],
 			[ "shop-buyback:0", sold ],
@@ -244,14 +245,14 @@ test("buff help uses effect instance lifetime, does not show learning requiremen
 });
 test("native helper registry has stateful equipment and blocking help without invented zoom help", () => {
 	for (
-		const [id, avatar, tab, key] of [
-			[ "equipment-view", false, 0, "UIIT_STT_AVATAR_VIEW_AVATARSLOT" ],
-			[ "equipment-view", true, 0, "UIIT_STT_AVATAR_VIEW_EQUIPSLOT" ],
-			[ "blocking-help", false, 0, "UIIT_STT_CHATING_SHUT_SAVE_SERVER_HELP" ],
-			[ "blocking-help", false, 1, "UIIT_STT_CHATING_SHUT_SAVE_PC_HELP" ]
+		const [id, opens, tab, key] of [
+			[ "equipment-view", "avatar", 0, "UIIT_STT_AVATAR_VIEW_AVATARSLOT" ],
+			[ "equipment-view", "equipment", 0, "UIIT_STT_AVATAR_VIEW_EQUIPSLOT" ],
+			[ "blocking-help", "avatar", 0, "UIIT_STT_CHATING_SHUT_SAVE_SERVER_HELP" ],
+			[ "blocking-help", "avatar", 1, "UIIT_STT_CHATING_SHUT_SAVE_PC_HELP" ]
 		]
 	) {
-		assert.equal( hudTooltipKey( id, avatar, tab ), key );
+		assert.equal( hudTooltipKey( id, opens, tab ), key );
 		assert.ok( text( key ) );
 	}
 	assert.equal( hudTooltipKey( "minimap-in" ), undefined );

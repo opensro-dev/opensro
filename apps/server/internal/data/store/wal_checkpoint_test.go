@@ -16,6 +16,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -307,6 +308,42 @@ func TestWALStarvedLineNamesItsTrigger(t *testing.T) {
 		!strings.Contains(bothLine, "3 busy cycle(s)") ||
 		!strings.Contains(bothLine, "67108865 bytes") {
 		t.Fatalf("both-triggered line misreports its trigger: %q", bothLine)
+	}
+}
+
+/*
+================
+TestWALWaitsForTheStoresOwnRead
+
+While the store reads its own file (the boot check, a copy) the growing
+log is information that names the read. Past walOwnReadBytes, and once the
+read is over, it is a warning again.
+================
+*/
+func TestWALWaitsForTheStoresOwnRead(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	c := &walCheckpointer{}
+	c.busyStreak.Store(walBusyStreakToLog)
+	line := func(size int64) string {
+		buf.Reset()
+		c.lastStarvationLogMs.Store(0)
+		c.logStarved(size)
+		return buf.String()
+	}
+	bigWAL := int64(walStarvationBytes) + 1
+	done := c.noteOwnRead("the boot check")
+	if own := line(bigWAL); !strings.Contains(own, "level=info") || !strings.Contains(own, "the boot check") {
+		t.Fatalf("line during the store's own read = %q", own)
+	}
+	if huge := line(walOwnReadBytes); !strings.Contains(huge, "level=warning") {
+		t.Fatalf("line past the own-read ceiling = %q, want a warning", huge)
+	}
+	done()
+	if after := line(bigWAL); !strings.Contains(after, "level=warning") {
+		t.Fatalf("line after the read ended = %q, want a warning", after)
 	}
 }
 
@@ -714,5 +751,39 @@ func TestLockTimingCarriesTheChaseAndTheResetHold(t *testing.T) {
 	}
 	if timing.CheckpointResets != 1 || holds != 1 {
 		t.Fatalf("resets %d with %d hold(s) timed, want 1 and 1", timing.CheckpointResets, holds)
+	}
+}
+
+/*
+================
+TestVerifierOffersLargeWALToWorker
+
+A busy boot gets a real checkpoint between long reads. A small WAL
+does not wake the worker and shutdown cannot leave the verifier waiting.
+================
+*/
+func TestVerifierOffersLargeWALToWorker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), DBFileName)
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE sample (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	worker := startWALCheckpointer(path)
+	t.Cleanup(worker.stop)
+	worker.betweenBootReads(t.Context())
+	if worker.cycles.Load() != 0 {
+		t.Fatal("small log forced a checkpoint")
+	}
+	worker.ceiling.Store(1)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	worker.betweenBootReads(cancelled)
+	worker.betweenBootReads(t.Context())
+	if worker.caughtUp.Load() == 0 {
+		t.Fatal("verification returned before the worker drained the WAL")
 	}
 }

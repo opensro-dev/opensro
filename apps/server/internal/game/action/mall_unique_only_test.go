@@ -63,7 +63,7 @@ func TestUniqueOnlyGoodsLeaveTheMall(t *testing.T) {
 			{Code: "EXTENSION", ItemIDs: []uint32{51684}},
 			{Code: "POTION", ItemIDs: []uint32{7}},
 		}}
-		rt.withholdUniqueOnlyGoods(mall)
+		withholdUniqueOnlyGoods(mall, rt.deps.ItemReferences(), rt.mallRules())
 		got := codes(mall)
 		if len(got) != len(tc.want) {
 			t.Fatalf("pop ticket %t, nasrun %t: kept %v, want %v", tc.popTicket, tc.nasrun, got, tc.want)

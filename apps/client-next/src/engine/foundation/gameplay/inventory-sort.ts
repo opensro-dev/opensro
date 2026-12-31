@@ -25,6 +25,10 @@ Two phases, in order:
    already right, so two stacks of one identity are never dropped on
    each other (the server would merge or trade their counts).
 
+Another character's item in the shared warehouse (pinned) keeps its slot:
+the server refuses every move that touches it, so the sorted items fill
+the slots around it.
+
 Every move fixes one slot for good or removes one partial stack, so a
 sort ends in at most (bag items + partial stacks) moves.
 
@@ -33,6 +37,7 @@ sort ends in at most (bag items + partial stacks) moves.
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import { sameStackIdentity, stackable } from "./container-transfer";
 import { sealTier } from "./item-seal";
+import { standInType } from "./job-gear";
 
 /*
 ================
@@ -45,6 +50,9 @@ export interface InventorySortMove {
 	readonly source: number;
 	readonly destination: number;
 	readonly quantity: number;
+	// The stack identity a merge joins (inventorySortMergeKey); absent for
+	// a placement. The run records it when the server refuses the merge.
+	readonly merge?: string;
 }
 
 /*
@@ -153,7 +161,8 @@ typeIds
 The four type ids of an item's type word.
 ================
 */
-function typeIds( typeFlags: number ) {
+function typeIds( word: number ) {
+	const typeFlags = standInType( word );
 	return {
 		tid1: typeFlags >>> 2 & 7,
 		tid2: typeFlags >>> 5 & 3,
@@ -322,18 +331,53 @@ function stackCapOf( item: InventoryItem ): number {
 
 /*
 ================
+inventorySortMergeKey
+
+The key a sort run remembers a refused merge by: the reference, the plus
+byte and the binding the client sees. Stacks the server keeps apart by a
+mark the client never sees (Silk-bought Reverse Return Scrolls, #6217)
+share it.
+================
+*/
+export function inventorySortMergeKey( item: InventoryItem ): string {
+	return item.refObjId + ":" + item.plus + ":" + (item.binding ?? "");
+}
+
+/*
+================
+pinned
+
+Whether the server refuses to move this item for the character looking at
+it: another character's bound item in the account warehouse (the server's
+admitStorageEndpoints).
+================
+*/
+function pinned( item: InventoryItem ): boolean {
+	return item.binding === "foreign";
+}
+
+/*
+================
 nextMerge
 
 The later of the first two partial stacks that share a stack identity,
-onto the earlier one.
+onto the earlier one. Identities whose merge the server refused in this
+run (apart) are left as they are.
 ================
 */
-function nextMerge( items: readonly InventoryItem[] ): InventorySortMove | null {
-	const partial = items.filter( item => item.quantity < stackCapOf( item ) );
+function nextMerge(
+	items: readonly InventoryItem[],
+	apart: ReadonlySet<string> | undefined
+): InventorySortMove | null {
+	const partial = items.filter( item =>
+		item.quantity < stackCapOf( item ) && !apart?.has( inventorySortMergeKey( item ) )
+	);
 	for ( let i = 0; i < partial.length; i++ ) {
 		const a = partial[i]!;
 		const b = partial.slice( i + 1 ).find( row => sameStackIdentity( a, row ) );
-		if ( b ) return { source: b.slot, destination: a.slot, quantity: b.quantity };
+		if ( b ) {
+			return { source: b.slot, destination: a.slot, quantity: b.quantity, merge: inventorySortMergeKey( a ) };
+		}
 	}
 	return null;
 }
@@ -358,22 +402,29 @@ function samePlace( occupant: InventoryItem, want: InventoryItem ): boolean {
 nextPlacement
 
 The move that fills the first slot whose occupant is not what the sorted
-bag holds there, from the first later slot holding an equal item.
+bag holds there, from the first later slot holding an equal item. The
+slots in held keep their items and are passed over.
 ================
 */
-function nextPlacement( items: readonly InventoryItem[], bag: InventorySortBag ): InventorySortMove | null {
+function nextPlacement(
+	items: readonly InventoryItem[],
+	bag: InventorySortBag,
+	held: ReadonlySet<number>
+): InventorySortMove | null {
 	const sorted = [ ...items ].sort( ( a, b ) => compareInventorySort( a, b ) || a.slot - b.slot );
 	const bySlot = new Map( items.map( item => [ item.slot, item ] ) );
-	for ( let i = 0; i < sorted.length; i++ ) {
-		const slot = bag.first + i, want = sorted[i]!, occupant = bySlot.get( slot );
+	let slot = bag.first - 1;
+	for ( const want of sorted ) {
+		do slot++; while ( held.has( slot ) );
+		const target = slot, occupant = bySlot.get( target );
 		if ( occupant && samePlace( occupant, want ) ) continue;
 		const source = items
-			.filter( item => item.slot > slot && samePlace( item, want ) )
+			.filter( item => item.slot > target && samePlace( item, want ) )
 			.sort( ( a, b ) => a.slot - b.slot )[0];
 		// The later slots hold exactly the items still to place, so an equal
 		// one is always there; guard anyway rather than loop.
 		if ( !source ) return null;
-		return { source: source.slot, destination: slot, quantity: source.quantity };
+		return { source: source.slot, destination: target, quantity: source.quantity };
 	}
 	return null;
 }
@@ -383,16 +434,20 @@ function nextPlacement( items: readonly InventoryItem[], bag: InventorySortBag )
 nextInventorySortMove
 
 The next move of a sort, or null when the bag is sorted. Only items in
-the bag band are read.
+the bag band are read; apart names the identities whose merge the server
+refused (inventorySortMergeKey).
 ================
 */
 export function nextInventorySortMove(
 	items: readonly InventoryItem[],
-	bag: InventorySortBag
+	bag: InventorySortBag,
+	apart?: ReadonlySet<string>
 ): InventorySortMove | null {
 	const rows = items.filter( item => item.slot >= bag.first && item.slot < bag.end )
 		.sort( ( a, b ) => a.slot - b.slot );
-	return nextMerge( rows ) ?? nextPlacement( rows, bag );
+	const movable = rows.filter( item => !pinned( item ) );
+	const held = new Set( rows.filter( pinned ).map( item => item.slot ) );
+	return nextMerge( movable, apart ) ?? nextPlacement( movable, bag, held );
 }
 
 /*

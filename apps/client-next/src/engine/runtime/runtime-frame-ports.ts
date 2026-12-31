@@ -20,7 +20,7 @@ import type { CameraScript } from "@/engine/contracts/camera-script";
 import type { DamageText } from "@/engine/contracts/damage-text";
 import type { EffectRecord } from "@/engine/contracts/effects";
 import type { CreationSnapshot, FrontendSnapshot } from "@/engine/contracts/frontend";
-import type { GameplayState, Pose, WorldClockSeed } from "@/engine/contracts/gameplay";
+import type { GameplayState, Pose, SpectatorFocus, WorldClockSeed } from "@/engine/contracts/gameplay";
 import type { CameraInput, InputOwner } from "@/engine/contracts/input";
 import type { MallPreviewState } from "@/engine/contracts/item-mall";
 import type { Degradation } from "@/engine/contracts/network";
@@ -84,6 +84,7 @@ The stages runtime.ts keeps internal come as they are.
 ================
 */
 export interface FramePorts {
+	readonly restart?: string | undefined;
 	readonly lifetime: Lifetime;
 	readonly dispose: () => void;
 	readonly state: RuntimeState;
@@ -100,6 +101,7 @@ export interface FramePorts {
 		| "characterStats"
 		| "error"
 		| "frame"
+		| "frameQueueFull"
 		| "maintenance"
 		| "phase"
 		| "setCharacterPreview"
@@ -164,6 +166,7 @@ export interface FrameWorkPort extends FrameWork {
 	begin( now: number, visible: boolean ): void;
 	cpuMs(): number;
 	display( now: number, visible: boolean ): void;
+	hold(): void;
 	recordCpu( cpuMs: number ): void;
 	resume(): void;
 	suspend(): void;
@@ -175,6 +178,7 @@ CharactersPort
 ================
 */
 export interface CharactersPort {
+	completeStaged?(): boolean;
 	cameraTarget(): FollowCameraTarget | null;
 	crestSource( marksBase: string | undefined, prefix: number | undefined ): void;
 	damageText(): readonly DamageText[];
@@ -186,6 +190,7 @@ export interface CharactersPort {
 	mallPreviewState(): MallPreviewState;
 	orbGauge(): BerserkGauge;
 	receiveFeedback( events: readonly VisualFeedback[], entities: readonly EntityState[] ): void;
+	setObserver( focus: SpectatorFocus | null ): void;
 	shownCharacters(): number;
 	step(
 		entities: readonly EntityState[],
@@ -200,7 +205,8 @@ export interface CharactersPort {
 		blindHeld?: boolean,
 		nativeServerName?: string,
 		normalFortressClothes?: boolean,
-		suitRules?: SuitRuleFlags
+		suitRules?: SuitRuleFlags,
+		stage?: boolean
 	): void;
 	takeCameraScripts(): CameraScript[];
 	takePresentationDegradations(): Degradation[];
@@ -293,6 +299,8 @@ export interface WorldPort {
 	reconnecting(): boolean;
 	retryTransient(): void;
 	setFreeCameraKeys( keys: FreeCameraKeys | null ): void;
+	setSpectatorCamera( on: boolean ): void;
+	spectatorFocus(): SpectatorFocus | null;
 	step(
 		pose: Pose | null,
 		input?: CameraInput,

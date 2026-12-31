@@ -199,6 +199,7 @@ func TestBetaSettingsDeploymentNumericBoundaries(t *testing.T) {
 		accepted      []string
 		refused       []string
 	}{
+		{"SRO_BETA_HUNT_SKILL_FLOOR", "beta_hunt_skill_floor", []string{"0", "20", "10000"}, []string{"-1", "10001", "typo"}},
 		{"SRO_BETA_SKILL_EXP_RATE", "beta_skill_exp_rate", []string{"1", "9223372036854775807"},
 			[]string{"0", "-1", "9223372036854775808", "typo"}},
 		{"SRO_BETA_DROP_RATE", "beta_drop_rate", []string{"1", "100"},

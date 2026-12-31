@@ -20,6 +20,8 @@ import type { AssetProgress } from "@/engine/contracts/assets";
 // No bytes for this long while transfers are open reads as "waiting".
 export const LOADING_STALL_MS = 3000;
 
+const RECOVERY_HINT_MS = 30_000;
+
 const BYTES_PER_KB = 1000;
 const BYTES_PER_MB = 1000000;
 
@@ -159,13 +161,16 @@ The detail line: the step, then what is being fetched and how fast.
 */
 export function loadingDetailText( step: string, progress: AssetProgress | null | undefined, quietMs: number ): string {
 	if ( !progress || progress.filesActive <= 0 ) return step;
+	if ( quietMs >= RECOVERY_HINT_MS ) return "Transfer stalled. If it stays here, reload to retry.";
 	// "Loading characters..." reads badly with more after it.
 	const parts = [ step.replace( /\s*(?:\.{3}|…)$/u, "" ) ];
 	const what = loadingFileLabel( progress.currentFile );
 	if ( what ) parts.push( what );
 	if ( progress.bytesRead !== undefined ) {
 		parts.push( `${(progress.bytesRead / BYTES_PER_MB).toFixed( 1 )} MB read` );
-		parts.push( `${progress.filesReady} files ready` );
+		if ( progress.filesReady > 0 ) {
+			parts.push( `${progress.filesReady} ${progress.filesReady === 1 ? "file" : "files"} ready` );
+		}
 	}
 	if ( quietMs >= LOADING_STALL_MS ) parts.push( "waiting for server" );
 	else if ( progress.bytesPerSecond > 0 ) parts.push( transferRateText( progress.bytesPerSecond ) );

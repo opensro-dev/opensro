@@ -17,7 +17,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
-import { folderHashes, hashRoots } from "../../build/shared/resourceBuildFingerprint.mjs";
+import {
+	computeResourceBuildFingerprint,
+	folderHashes,
+	hashRoots
+} from "../../build/shared/resourceBuildFingerprint.mjs";
 
 /*
 ================
@@ -68,6 +72,35 @@ test("a source root keeps its hash when only mtimes move, and moves on a byte ch
 	assert.notEqual( await hash( roots ), before, "a byte change moves the key" );
 });
 
+test("the published identity pin follows bytes across checkouts, even with preserved timestamps", async t => {
+	const { art } = await fixture( t );
+	const saved = process.env.SRO_PUBLISHED_IDENTITIES;
+	t.after( () => {
+		if ( saved === undefined ) delete process.env.SRO_PUBLISHED_IDENTITIES;
+		else process.env.SRO_PUBLISHED_IDENTITIES = saved;
+	} );
+	const pin = path.join( art, "pin.json" );
+	process.env.SRO_PUBLISHED_IDENTITIES = pin;
+	const read = async () => {
+		const { roots } = await computeResourceBuildFingerprint( undefined, {
+			select: root => root.label === "source:SRO_PUBLISHED_IDENTITIES",
+			codeRoots: false
+		} );
+		assert.equal( roots.length, 1 );
+		return roots[0].hash;
+	};
+	const absent = await read();
+	await writeFile( pin, '{"id":1}' );
+	const before = await read();
+	assert.notEqual( before, absent );
+	const checkout = new Date( 1700000000000 );
+	await utimes( pin, checkout, checkout );
+	assert.equal( await read(), before );
+	await writeFile( pin, '{"id":2}' );
+	await utimes( pin, checkout, checkout );
+	assert.notEqual( await read(), before );
+});
+
 test("a data root still moves on a touch", async t => {
 	const { art, hash } = await fixture( t );
 	const roots = [ { label: "extracted", absolutePath: art } ];
@@ -116,4 +149,25 @@ test("a data root's folder hashes name the folder that moved", () => {
 		lines.map( line => line === "extracted/B/z.txt|2|10" ? "extracted/B/z.txt|2|11" : line )
 	);
 	assert.deepEqual( Object.keys( before ).filter( name => before[name] !== after[name] ), [ "extracted/B" ] );
+});
+
+test("downstream catalogue edits leave the resource sweep alone but still move a direct input", async t => {
+	const { art, hash } = await fixture( t );
+	const scripts = [ { label: "build-scripts", absolutePath: art, source: true } ];
+	const catalogue = path.join( art, "catalogue" );
+	await mkdir( catalogue );
+	const encoder = path.join( catalogue, "webp_pool.py" );
+	await writeFile( encoder, "v1" );
+	const code = [ ...scripts, {
+		label: "code:scripts/build/catalogue/webp_pool.py",
+		absolutePath: encoder,
+		source: true
+	} ];
+	const before = await hash( scripts );
+	const direct = await hash( code );
+	await writeFile( encoder, "version two" );
+	assert.equal( await hash( scripts ), before );
+	assert.notEqual( await hash( code ), direct );
+	await writeFile( path.join( art, "catalogueAssets.mjs" ), "sibling" );
+	assert.notEqual( await hash( scripts ), before );
 });

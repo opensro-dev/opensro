@@ -15,7 +15,6 @@ package action
 import (
 	"math"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
@@ -40,6 +39,7 @@ after it; settle and its buy/sell helpers own the door itself.
 ================
 */
 type commerceSettlement struct {
+	disposed inventory.Item
 	rt       *Runtime
 	division string
 	c        *enterworld.Character
@@ -66,6 +66,9 @@ type commerceSettlement struct {
 	buyback     []domain.BuybackEntry
 	buybackNext uint32
 	settledPool domain.TradeRewardPool
+	delivery    domain.DeliveryResult
+	// deliveryRoom is read before the door (delivery.go).
+	deliveryRoom uint64
 
 	// The door's outcome, read by the caller after the commit.
 	result OpResult
@@ -81,6 +84,7 @@ type commerceSettlement struct {
 	guildPointCost uint64
 	honorCost      uint64
 	honorSource    string
+	honorItem      string
 	// credit is the gold the sale in flight pays the seller.
 	credit       uint64
 	payouts      []tradePayout
@@ -93,6 +97,8 @@ type commerceSettlement struct {
 	// Job honor (jobhonor.go): a sale's profit and suited job, scored
 	// after the commit; a goods purchase opens a new run.
 	honorProfit int64
+	honorOwner  string
+	sellerEXP   int64
 	honorJob    uint8
 	// Whether the sale travels the hour's hot route (hotroute.go).
 	honorHot    bool
@@ -103,6 +109,10 @@ type commerceSettlement struct {
 	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): a Thief Town
 	// sale of marked goods, told to the event after the commit.
 	jobWarSold jobWarSale
+	// Port-only, custom (SRO_SERVER_MISSIONS, tradedelivery_observer.go):
+	// the sale's intercity delivery, told to the observer at the end of
+	// the door.
+	delivered domain.TradeDeliveryGoods
 	// The native honor debit's outcome, captured inside the door for the
 	// post-commit camp notice; the debit itself rides the door.
 	honorDebited   bool
@@ -140,6 +150,7 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 	s.guildPointCost = 0
 	s.honorCost = 0
 	s.jobWarSold = jobWarSale{}
+	s.delivered = domain.TradeDeliveryGoods{}
 	if rt.HonorWallet != nil {
 		// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
 		// door that will debit it.
@@ -182,25 +193,34 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		// of handing the goods out unpaid.
 		remaining, members, ok := rt.spendHonorPointsInDoor(s.division, c, uint32(s.honorCost))
 		if !ok {
+			if s.rt.ObserveHonor != nil {
+				s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+			}
 			s.refusal = wire.ErrCodeNotEnoughHonor
 			return false
 		}
 		s.honorRemaining, s.honorMembers, s.honorDebited = remaining, members, true
 	}
+	if s.honorCost > 0 && rt.HonorWallet != nil && !rt.HonorWallet.SpendInDoor(c, s.honorCost, s.honorSource, honorSpendRef(s.npc.RefObjID, q)+"/item/"+s.honorItem) {
+		if s.rt.ObserveHonor != nil {
+			s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+		}
+		s.refusal = wire.ErrCodeNotEnoughHonor
+		return false
+	}
+	if !s.commitDeliveryHonor() {
+		return false
+	}
 	if s.isCOS {
 		s.container.Rows = rowsFromInvItems(s.inv.Items())
 	} else {
-		c.MissionInventory = rowsFromInvItems(s.inv.Items())
+		rows := rowsFromInvItems(s.inv.Items())
+		if s.honorCost > 0 {
+			rt.issueGachaCards(c, c.MissionInventory, rows, "honor-npc")
+		}
+		c.MissionInventory = rows
 	}
 	setGold(c, s.balance)
-	if s.honorCost > 0 && rt.HonorWallet != nil {
-		// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
-		// goods. The balance was checked above against the live record,
-		// so it cannot come up short here.
-		if !rt.HonorWallet.SpendInDoor(c, s.honorCost, s.honorSource, honorSpendRef(s.npc.RefObjID, q)) {
-			log.Errorf("commerce: honor debit of %d refused after its check for %s", s.honorCost, c.Name)
-		}
-	}
 	c.Buyback, c.BuybackNext = s.buyback, s.buybackNext
 	if q.MovementType == wire.MoveTypeShopSell {
 		frames = append(frames, rt.buybackFrame(c, q.NpcGID, s.npc.RefObjID, 0, nil, ""))
@@ -210,8 +230,11 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		if payout.character.ID != c.ID {
 			setGold(payout.character, goldOf(payout.character)+uint64(payout.Gold))
 		}
-		experience, _ := rt.addJobExperience(s.division, payout.character, payout.Experience)
+		experience, credited := rt.addJobExperience(s.division, payout.character, payout.Experience)
 		if payout.character.ID == c.ID {
+			if credited {
+				s.sellerEXP = payout.Experience
+			}
 			frames = append(frames, experience...)
 		} else {
 			private := append([]wire.Frame{goldFrame(payout.character)}, experience...)
@@ -222,6 +245,7 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		c.Job.WeeklyReward = commerce.AddWeeklyTradeReward(c.Job.WeeklyReward, int32(float64(s.weeklyCredit)*0.1))
 	}
 	*pool = s.settledPool
+	s.observeTradeDelivery()
 	s.result = OpResult{Frames: frames, Broadcast: broadcasts, Recipients: recipients}
 	return true
 }
@@ -248,7 +272,10 @@ func (s *commerceSettlement) buy() bool {
 		return false
 	}
 	s.honorSource = honorSpendSource(*offer)
-	unit, valid := offerUnitPrice(*offer, rt.commerceTax(s.division, s.npc, s.c))
+	if offer.Ref != nil {
+		s.honorItem = offer.Ref.Codename
+	}
+	unit, valid := offerUnitPrice(*offer, rt.offerTax(*offer, rt.commerceTax(s.division, s.npc, s.c)))
 	if !valid || unit > math.MaxInt64/uint64(q.Quantity) {
 		return false
 	}
@@ -259,6 +286,9 @@ func (s *commerceSettlement) buy() bool {
 	switch offer.Currency {
 	case commerce.PaymentHonor:
 		if cost > math.MaxUint32 || cost > s.availableHonor {
+			if s.rt.ObserveHonor != nil {
+				s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+			}
 			s.refusal = wire.ErrCodeNotEnoughHonor
 			return false
 		}
@@ -303,7 +333,7 @@ func (s *commerceSettlement) buy() bool {
 	if s.container != nil {
 		capacity = uint16(s.container.Capacity)
 	}
-	dest, grantErr := commerce.GrantPackage(s.inv, contents, q.Quantity, capacity, commerce.GrantMarks{CharacterBound: offer.CharacterBound, NowUnix: rt.Now().Unix()})
+	dest, grantErr := commerce.GrantPackage(s.inv, contents, q.Quantity, capacity, commerce.GrantMarks{CharacterBound: offer.CharacterBound, RewardSale: offer.CharacterBound && s.honorCost > 0, NowUnix: rt.Now().Unix()})
 	if grantErr != nil {
 		s.refusal = commerceFailureCode(grantErr)
 		return false
@@ -313,6 +343,9 @@ func (s *commerceSettlement) buy() bool {
 		return false
 	}
 	s.balance -= cost
+	if s.boughtGoods && len(contents) == 1 {
+		s.recordCargo(contents[0], cost)
+	}
 	w := wire.NewWriter(7 + len(dest)).U8(1).U8(8).U8(q.ShopTab).U8(q.ShopSlot).U8(uint8(len(dest)))
 	for _, slot := range dest {
 		w.U8(slot)
@@ -341,6 +374,9 @@ func (s *commerceSettlement) chargeOfferPointPrices(offer commerce.Offer) bool {
 		}
 		s.honorCost = honorPrice * quantity
 		if s.honorCost > s.availableHonor {
+			if s.rt.ObserveHonor != nil {
+				s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+			}
 			s.refusal = wire.ErrCodeNotEnoughHonor
 			return false
 		}
@@ -415,7 +451,14 @@ func (s *commerceSettlement) sell() bool {
 	}
 	// Port-only, custom (wave 1): an earned character-bound copy is
 	// not sold for gold either, so earned goods never turn into gold.
-	if item.CharacterBound {
+	if item.CharacterBound || q.Disposal != 0 {
+		s.refusal = wire.ErrCodeCannotDealAtShop
+		return s.dispose(item)
+	}
+	// Port-only, later-native (v1.696; #4797): a Fellow scroll that still
+	// wears gear or holds stored skill EXP refuses the merchant, as a Magic
+	// Cube holding elixirs does, so a sale never destroys what it carries.
+	if fellowCarriesLoad(item.Summon) {
 		s.refusal = wire.ErrCodeCannotDealAtShop
 		return false
 	}
@@ -460,7 +503,7 @@ func (s *commerceSettlement) sell() bool {
 	if q.Quantity == 0 {
 		return false
 	}
-	price, restore, priced := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(s.division, s.npc, s.c))
+	price, restore, priced := rt.Commerce.SalePrices(ref, item.MagicOptions, rt.commerceTax(s.division, s.npc, s.c))
 	if !priced || price > math.MaxInt64/uint64(q.Quantity) || restore > math.MaxInt64/uint64(q.Quantity) {
 		return false
 	}
@@ -538,11 +581,12 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 	// Port-only (SRO_JOB_WAR): a sale of the run's goods tells
 	// the event its stars; ordinary goods tell it nothing.
 	s.jobWarSold = rt.jobWarSaleInDoor(s.npc, item.TradeOwner, item.Codename, item.TypeFlags, s.q.Quantity)
+	s.noteTradeDelivery(item)
 	if profit > 0 {
 		s.weeklyCredit = s.credit
 		// D7 (jobwar_goods.go): marked goods never score job honor.
 		if !jobWarMarked(item.TradeOwner) {
-			s.honorProfit, s.honorJob = profit, enterworld.DressedJob(s.c)
+			s.honorProfit, s.honorJob, s.honorOwner = profit, enterworld.DressedJob(s.c), item.TradeOwner
 		}
 		// The reference server routes the same ten-percent contribution to the
 		// shard's hunter pool for traders or thief pool for thieves.
@@ -551,5 +595,5 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 		}
 	}
 	s.credit = uint64(s.payouts[0].Gold)
-	return true
+	return s.rewardDelivery(part, profit)
 }

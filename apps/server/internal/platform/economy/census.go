@@ -31,6 +31,7 @@ off (the default), it answers 404 like any unknown route.
 package economy
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -548,14 +549,14 @@ is read once and deleted, and the report becomes the newest answer.
 A second run while one is in flight is refused, never queued.
 ================
 */
-func (s *Service) RunSealCensus() (*SealCensus, error) {
+func (s *Service) RunSealCensus(ctx context.Context) (*SealCensus, error) {
 	if !s.censusMu.TryLock() {
 		return nil, errCensusRunning
 	}
 	defer s.censusMu.Unlock()
 	started := time.Now()
 	path := filepath.Join(s.dir, censusFile)
-	if err := s.store.SnapshotTo(path); err != nil {
+	if err := s.store.SnapshotTo(ctx, path); err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.Remove(path) }()
@@ -569,6 +570,13 @@ func (s *Service) RunSealCensus() (*SealCensus, error) {
 		return nil, err
 	}
 	report.ElapsedMs = time.Since(started).Milliseconds()
+	data, err := json.Marshal(report)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = s.history.Exec("INSERT OR REPLACE INTO last_seal_census VALUES(1,?)", string(data)); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	s.censusLatest = report
 	s.mu.Unlock()
@@ -585,7 +593,8 @@ report, or no_census until one exists.
 */
 func (s *Service) serveSealCensus(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
-		report, err := s.RunSealCensus()
+		// A caller that hangs up still gets its report from the next GET.
+		report, err := s.RunSealCensus(context.WithoutCancel(r.Context()))
 		if errors.Is(err, errCensusRunning) {
 			writeError(w, http.StatusConflict, queryError{"census_running", "a seal census is already running"})
 			return
@@ -605,4 +614,17 @@ func (s *Service) serveSealCensus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, report)
+}
+
+// restoreSealReport loads only the suppressed, aggregate report.
+func (s *Service) restoreSealReport() error {
+	var raw string
+	err := s.history.QueryRow("SELECT report FROM last_seal_census WHERE id=1").Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(raw), &s.censusLatest)
 }

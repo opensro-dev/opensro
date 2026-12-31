@@ -67,6 +67,7 @@ func (state *divisionTickState) peerVisibilityChanges(sessions []SessionSnapshot
 	for i := range sessions {
 		s := &sessions[i]
 		key := peerVisibilityKey{
+			watching: s.WatchingDuel, fighting: s.FightingDuel,
 			session:    s.SessionID,
 			character:  s.CharacterID,
 			interest:   peerInterestKey{s.DivisionID, s.WorldInstance, peerInterestBlock(s.World.LiveSpawnAt(now))},
@@ -119,13 +120,19 @@ the party does (either stamp 0, or the stamps differing).
 func (viewer peerVisibilityKey) sees(peer peerVisibilityKey) bool {
 	if viewer.session == peer.session || !peer.appearance ||
 		viewer.interest.division != peer.interest.division || viewer.interest.world != peer.interest.world ||
-		!viewer.interest.block.Adjacent(peer.interest.block) {
+		(!viewer.interest.block.Adjacent(peer.interest.block) && !viewer.follows(peer)) {
 		return false
 	}
 	if peer.invisible && (peer.party == 0 || peer.party != viewer.party) {
 		return false
 	}
 	return true
+}
+
+// Keep only this match's fighters streamed across arena block boundaries.
+// This is a presentation subscription, never an extension of interaction range.
+func (viewer peerVisibilityKey) follows(peer peerVisibilityKey) bool {
+	return peer.fighting != 0 && (viewer.watching == peer.fighting || viewer.fighting == peer.fighting)
 }
 
 /*
@@ -224,6 +231,13 @@ func (t *Ticker) refreshPeerView(state *divisionTickState, index peerInterestInd
 	}
 	clear(state.liveGids)
 	viewerKey := state.peerVisibilityKeys[viewerIndex]
+	if viewerKey.watching != 0 || viewerKey.fighting != 0 {
+		for i, key := range state.peerVisibilityKeys {
+			if viewerKey.follows(key) && !viewerKey.interest.block.Adjacent(key.interest.block) {
+				state.candidates = append(state.candidates, i)
+			}
+		}
+	}
 	for _, peerIndex := range state.candidates {
 		peer := &sessions[peerIndex]
 		if !viewerKey.sees(state.peerVisibilityKeys[peerIndex]) {
@@ -347,9 +361,17 @@ func peerItemIDs(peer *SessionSnapshot) []uint32 {
 peerSpawnFrames
 
 The frames that bring a peer into a viewer's scene, after any item
-references: the spawn row, the worn title, the body state and, for a
-moving peer, its move state and path. showPeerTo pushes them; the replay
-snapshot reads them.
+references: the spawn row, the worn title, the body state, a corpse's or a
+seated peer's posture, the gait and, for a moving peer, its path. The row
+carries neither posture: without its frame a player met dead stood as if
+alive while every attack on it was refused, and a seated one stood.
+
+Nor does it carry the gait, and a viewer takes a new peer for a runner: a
+walker needs its walk state even while it stands, because its next path
+arrives alone. A seated walker's goes ahead of the seat, which would
+otherwise be overwritten by it.
+
+showPeerTo pushes them; the replay snapshot reads them.
 ================
 */
 func peerSpawnFrames(peer *SessionSnapshot, pose Spawn, nowMs int64) []Frame {
@@ -373,20 +395,22 @@ func peerSpawnFrames(peer *SessionSnapshot, pose Spawn, nowMs int64) []Frame {
 	if peer.NativeBodyStatus != 0 {
 		frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelBody, Value: peer.NativeBodyStatus}).Encode()})
 	}
-	if !peer.World.MovingAt(nowMs) {
-		// Port-only tavern benches. The spawn row has no sit flag and
-		// a new viewer missed the original motion broadcast.
-		if peer.World.Sitting && DiningSeat(pose) >= 0 {
-			frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{
-				Gid: gid, StateType: wire.StateChannelMove, Value: wire.MoveStateSit,
-			}).Encode()})
-		}
+	if peer.Dead {
+		return append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}).Encode()})
+	}
+	moving := !peer.World.Sitting && peer.World.MovingAt(nowMs)
+	if moving || peer.World.MovementMode == WalkMode {
+		frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: peer.World.MovementMode}).Encode()})
+	}
+	if peer.World.Sitting {
+		return append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: wire.MoveStateSit}).Encode()})
+	}
+	if !moving {
 		return frames
 	}
 	source := MovementSourceFromSpawn(pose)
 	goal := peer.World.Spawn
 	return append(frames,
-		Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: peer.World.MovementMode}).Encode()},
 		Frame{Opcode: OpMovementAck, Payload: BuildMovementAckPayload(gid, MovementRequest{Mode: MovementAckDestinationMode, RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}, &source)},
 	)
 }

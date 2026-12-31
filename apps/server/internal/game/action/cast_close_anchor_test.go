@@ -4,7 +4,7 @@
 cast_close_anchor_test.go - server tick anchoring for prepared cast close
 
 Verifies the v1.188 reference server rule that a cast's action is timed
-from its start, not from its release: cast close (0xB505 mode 2) and queued skill promotion anchor to
+from its start, not from its release: silent retirement and queued skill promotion anchor to
 castStart + ActionCastingTimeMs + ActionDurationMs instead of adding
 ActionDurationMs on top of the overrun release tick.
 
@@ -174,16 +174,16 @@ func TestCastCloseAnchorsToStartAcrossWizardChains(t *testing.T) {
 					assertQueuedAction(t, qRes)
 				}
 
-				routed := rt.TickHook()(now)
+				routed, retired := tickNaturalCast(t, rt, now, token)
 				if hasSkillEffectModeForToken(routed, 0x01, token) {
 					if gotReleaseTick != 0 {
 						t.Fatalf("duplicate release mode 1 at %d (first %d)", now, gotReleaseTick)
 					}
 					gotReleaseTick = now
 				}
-				if hasSkillEffectModeForToken(routed, 0x02, token) {
+				if retired {
 					if gotCloseTick != 0 {
-						t.Fatalf("duplicate close mode 2 at %d (first %d)", now, gotCloseTick)
+						t.Fatalf("duplicate bracket retirement at %d (first %d)", now, gotCloseTick)
 					}
 					gotCloseTick = now
 				}
@@ -290,11 +290,11 @@ func TestCastCloseAtMsUnitCases(t *testing.T) {
 		for tick := int64(100); tick <= 5000; tick += 100 {
 			clock.Advance(100 * time.Millisecond)
 			now := clock.NowMs()
-			routed := rt.TickHook()(now)
+			routed, retired := tickNaturalCast(t, rt, now, token)
 			if hasSkillEffectModeForToken(routed, 0x01, token) && releaseTick == 0 {
 				releaseTick = now
 			}
-			if hasSkillEffectModeForToken(routed, 0x02, token) && closeTick == 0 {
+			if retired && closeTick == 0 {
 				closeTick = now
 				break
 			}

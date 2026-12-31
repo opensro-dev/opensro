@@ -11,10 +11,8 @@ a cave later gains is a one-field change. The cave column is today's
 behaviour; where the reason is the port's reading rather than native
 evidence, the field says so (the AGENTS.md scope rule).
 
-While every cave field is false and every outdoor one true, a door that
-read the wrong field would still behave the same, so the table test is
-the whole pin today. The change that first turns a cave field on also
-adds that door's own cave-and-outdoor behaviour test.
+The table test pins both columns. A change that turns a cave field
+on also adds that feature's cave and outdoor behaviour tests.
 
 ===========================================================================
 */
@@ -80,6 +78,10 @@ type PlaneFeatures struct {
 	// port gap kept as it is here; turning it on is a behaviour change for
 	// its own PR (#1764).
 	HelpCallSight bool
+	// AreaSight is a port rule. In stacked rooms the shape test alone
+	// can admit victims through a floor, so area attacks also check
+	// sight from the effect origin before counting a secondary hit.
+	AreaSight bool
 	// MonsterSummonScrolls: a scroll that calls one monster beside its
 	// user (action/monstersummonscroll.go). Native: the reference
 	// server's expendable handler refuses every such scroll in a dungeon
@@ -98,13 +100,12 @@ type PlaneFeatures struct {
 ================
 featuresFor
 
-The features of a plane of this kind: every one outdoors, only dormancy
-in a cave.
+Caves use block dormancy and require sight for area attacks.
 ================
 */
 func featuresFor(kind PlaneKind) PlaneFeatures {
 	if kind == PlaneCave {
-		return PlaneFeatures{Dormancy: true, DormancyByBlock: true}
+		return PlaneFeatures{Dormancy: true, DormancyByBlock: true, AreaSight: true}
 	}
 	return PlaneFeatures{QuestMonsterSpawns: true, CaravanBandits: true, CaravanAgents: true, UniqueReturnAnchors: true, Dormancy: true,
 		SpawnTerrainLift: true, SpawnStrandedRescue: true, QuestGatherAreas: true, HelpCallSight: true,

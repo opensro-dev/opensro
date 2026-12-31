@@ -68,6 +68,9 @@ test("only a new slot writes the instance count; a refresh writes around it", as
 	assert.ok( touchesCount(), "a new slot starts at count 0" );
 	writes.length = 0;
 	cull.refresh( draw );
-	assert.ok( writes.some( w => w.label === "object-cull-arguments" ), "the refresh writes the other words" );
+	assert.ok( !writes.some( w => w.label === "object-cull-arguments" ), "unchanged arguments stay on device" );
+	DeviceDraw.select( draw, 24, 1 );
+	cull.refresh( draw );
+	assert.ok( writes.some( w => w.label === "object-cull-arguments" ), "the refresh writes the changed index count" );
 	assert.ok( !touchesCount(), "the refresh leaves the pass's instance count" );
 });

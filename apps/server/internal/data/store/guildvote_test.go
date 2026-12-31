@@ -10,6 +10,7 @@ package store
 
 import (
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -80,5 +81,30 @@ func TestReleaseVoteElectsTheLeadingCandidate(t *testing.T) {
 	// The commander role moves with the master, as the server's master delegation moves it.
 	if roster[0].FortressRole != 0 || roster[1].FortressRole != domain.GuildFortressRoleCommander {
 		t.Fatalf("roles after the vote %d %d, want 0 and the commander's", roster[0].FortressRole, roster[1].FortressRole)
+	}
+}
+
+/*
+================
+TestCloseDueGuildVotesReadsWhenNothingIsDue
+
+The tick asks every pass: with nothing due it must not wait for the write
+lock, so it answers while a reader holds the store.
+================
+*/
+func TestCloseDueGuildVotesReadsWhenNothingIsDue(t *testing.T) {
+	t.Parallel()
+	s := openTest(t, t.TempDir(), newTestClock())
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	answered := make(chan int, 1)
+	go func() { answered <- len(s.Guilds().CloseDueGuildVotes(testDivision, 1, 10, 0)) }()
+	select {
+	case closed := <-answered:
+		if closed != 0 {
+			t.Fatalf("%d votes closed, want none", closed)
+		}
+	case <-time.After(asyncWriterParked):
+		t.Fatal("the pass waited for the write lock with nothing due")
 	}
 }

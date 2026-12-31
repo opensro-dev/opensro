@@ -17,7 +17,9 @@ This module only decides the entries; platform/feature-menu.ts draws them.
 
 ===========================================================================
 */
+import { PVP_KINGS_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
 import type { UiFeatureMenuEntry } from "@/engine/contracts/ui";
+import { CRAFT_RECIPES_PANEL } from "@/engine/foundation/ui/craft-list";
 
 // The click each entry sends (ui.ts window routes and the market's toggle).
 const ATTENDANCE_PANEL = "Attendance Calendar";
@@ -31,8 +33,13 @@ const EVENT_CALENDAR_PANEL = "Event Calendar";
 const EVENT_SCHEDULE_LABEL = "Event Schedule";
 const UNIQUE_STATUS_PANEL = "Unique Status";
 const JOB_HONOR_PANEL = "Job Honor Rank";
+// Port-only, not native (#5994): the v1.696 Temple area Point window.
+const TEMPLE_REPUTATION_PANEL = "Temple area Point";
 const UNIQUE_HISTORY_PANEL = "Unique History";
+// Port-only, later-native (#4575): the recipes the character learned.
+const CRAFTING_LABEL = "Craft";
 const DYNAMIC_RANKING_PANEL = "Dynamic Ranking";
+
 // The Achievements entry opens the Title window on its Achievement page
 // (#6176, ui.ts routes the id; again while that page shows closes it).
 export const ACHIEVEMENTS_OPEN_ID = "achievements-open";
@@ -63,12 +70,21 @@ export interface FeatureMenuState {
 	readonly uniqueStatus: boolean;
 	readonly uniqueHistory: boolean;
 	readonly dynamicRanking: boolean;
+	// The PvP Kings board: the player's row and a shard that answered
+	// the duel status (SRO_PVP_QUEUE).
+	readonly pvpKings?: boolean;
 	readonly jobHonor: boolean;
+	// Port-only (#5994): the Temple area Point window, off unless turned on.
+	readonly templeReputation?: boolean;
+	// The shard crafts (SRO_CRAFTING); its later bar has an entry of its own.
+	readonly crafting?: boolean;
 	readonly news: boolean;
 	readonly collectionBook: boolean;
 	readonly laterBar: boolean;
 	// Whether the Title window shows its Achievement page.
 	readonly achievementPage?: boolean;
+	// Port-only, custom: unread badge on Changelog when a new release arrived.
+	readonly changelogDue?: boolean;
 }
 
 /*
@@ -111,7 +127,9 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 	if ( state.uniqueStatus ) entries.push( toggleEntry( state, UNIQUE_STATUS_PANEL, "unique" ) );
 	if ( state.uniqueHistory ) entries.push( toggleEntry( state, UNIQUE_HISTORY_PANEL, "history" ) );
 	if ( state.dynamicRanking ) entries.push( toggleEntry( state, DYNAMIC_RANKING_PANEL, "ranking" ) );
+	if ( state.pvpKings ) entries.push( toggleEntry( state, PVP_KINGS_PANEL, "pvp" ) );
 	if ( state.jobHonor ) entries.push( toggleEntry( state, JOB_HONOR_PANEL, "honor" ) );
+	if ( state.templeReputation ) entries.push( toggleEntry( state, TEMPLE_REPUTATION_PANEL, "temple" ) );
 	if ( state.news ) {
 		entries.push(
 			{
@@ -120,10 +138,11 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 				icon: "achievements",
 				open: state.panel === TITLE_PANEL && state.achievementPage === true
 			},
-			toggleEntry( state, CHANGELOG_PANEL, "changelog" )
+			{ ...toggleEntry( state, CHANGELOG_PANEL, "changelog" ), due: state.changelogDue === true }
 		);
 	}
 	if ( !state.laterBar ) {
+		if ( state.crafting ) entries.push( toggleEntry( state, CRAFT_RECIPES_PANEL, "crafting", CRAFTING_LABEL ) );
 		if ( state.collectionBook ) entries.push( toggleEntry( state, COLLECTION_BOOK_PANEL, "collection" ) );
 		entries.push( toggleEntry( state, TITLE_PANEL, "title" ) );
 	}

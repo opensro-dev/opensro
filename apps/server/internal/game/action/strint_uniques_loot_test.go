@@ -112,6 +112,42 @@ func TestUniqueSunChanceReachesACopy(t *testing.T) {
 
 /*
 ================
+TestAHighLevelCopyDrawsItsBasesSun
+
+SRO_UNIQUE_HIGH_LEVEL_SUN covers a boss the table leaves out, and so its
+STR and INT copy: the same 5% on, nothing off. A copy of a boss the table
+names keeps that boss's own chance.
+================
+*/
+func TestAHighLevelCopyDrawsItsBasesSun(t *testing.T) {
+	on := progression.UniqueRules{SealDrops: true, HighLevelSun: true}
+	off := progression.UniqueRules{SealDrops: true}
+	for _, tc := range []struct {
+		name  string
+		base  string
+		rules progression.UniqueRules
+		roll  uint32
+		want  bool
+	}{
+		{"last winning roll", "MOB_TQ_NORTHGUARDIAN", on, uniqueHighLevelSunChance - 1, true},
+		{"first losing roll", "MOB_TQ_NORTHGUARDIAN", on, uniqueHighLevelSunChance, false},
+		{"last winning roll", "MOB_SD_SETH", on, uniqueHighLevelSunChance - 1, true},
+		{"first losing roll", "MOB_SD_SETH", on, uniqueHighLevelSunChance, false},
+		{"switch off", "MOB_SD_SETH", off, 0, false},
+		{"the table's last winning roll", "MOB_TQ_WHITESNAKE", on, 4999, true},
+		{"the table's first losing roll", "MOB_TQ_WHITESNAKE", on, 5000, false},
+	} {
+		for _, suffix := range []string{"", "_STR", "_INT"} {
+			rt := Runtime{UniqueRules: tc.rules, DropRoll: dropRollSequence(tc.roll, 0)}
+			if sun, ok := rt.rollUniqueSun(tc.base+suffix, 98); !ok || sun != tc.want {
+				t.Errorf("%s%s, %s: sun = %v/%v, want %v", tc.base, suffix, tc.name, sun, ok, tc.want)
+			}
+		}
+	}
+}
+
+/*
+================
 TestUniqueSunTableIsACopy
 
 UniqueSunChances hands the catalogue a copy: a caller cannot change what

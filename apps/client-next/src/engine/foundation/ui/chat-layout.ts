@@ -8,17 +8,31 @@ Draft selection remains with the HUD, and never sends a message by itself.
 ===========================================================================
 */
 import { chatLineText, chatLineColor } from "./chat-presentation";
-import { staffChatColor, staffEntry, type StaffRosterEntry } from "@/engine/foundation/gameplay/staff-roster";
+import {
+	CHAT_TRANSLATE_BADGE_COLOR,
+	CHAT_TRANSLATE_CONTROL_PREFIX,
+	type ChatLineTranslation,
+	chatTranslateBadge,
+	chatTranslateHelpText
+} from "./chat-translate";
+import {
+	nameWithoutStaffTag,
+	staffChatColor,
+	staffEntry,
+	type StaffRosterEntry
+} from "@/engine/foundation/gameplay/staff-roster";
 import { chatLineTime } from "./chat-time";
 import { sealTier } from "../gameplay/item-seal";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
-import type { ChatLine } from "@/engine/contracts/gameplay";
+import type { ChatLine, EventCall } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import type { AuthoredLayout } from "./authored-layout";
 import { chatScrollbar } from "./chat-scrollbar";
 import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "./text-lines";
-import { CHAT_TAB_LINES, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
+import { CHAT_TAB_LINES, chatActiveTab, chatTabCount, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
+import { PVP_AD_ID } from "@/engine/foundation/gameplay/pvp-duel";
+import { EVENT_CALL_LABEL, eventCallControlId } from "@/engine/foundation/gameplay/event-calls";
 import { type NoticeRowLink, noticeWrappedLinks, projectSpans } from "@/engine/foundation/gameplay/notice-links";
 import { CHAT_LINK_MARKER, chatLinkSpans, replaceChatMarkers } from "@/engine/foundation/gameplay/chat-item-links";
 import { titleLabel } from "@/engine/foundation/gameplay/title-format";
@@ -31,14 +45,44 @@ import {
 } from "@/engine/foundation/gameplay/system-notices";
 // Port-only, not native (v1.696 interface, #5118): CIFChatViewer 0x9cfcc0 input geometry.
 const LATER_INPUT_X = 38, LATER_INPUT_WIDTH = 360, LATER_MODE_X = 18, LATER_MODE_WIDTH = 20;
+const AD_TEXT = "PVP Arena is open! Click here to queue up";
+const INVITE_LINK = "Click here";
+const INVITE_SUFFIX = "Click here to join!";
+const PVP_TAB = "PvP";
+const INVITE_INK = [ 0.35, 1, 0.83, 1 ] as const;
+const ACADEMY_CHAT_KEY = "UIIT_CTL_CHATMENU_TRAININGCAMP";
 // 6aeaa0 seeds two 56px rows; 6acd30 cycles 0..6. The bottom anchor is 52px.
+
+/*
+================
+inviteControl
+
+A chat link's control id and label: the 1v1 advertisement queues, a
+queue invitation opens the PvP Queue, and an event call joins its event
+(event-calls.ts).
+================
+*/
+function inviteControl(
+	kind: "direct" | "pvp" | "event",
+	call: EventCall | undefined,
+	sequence: number,
+	part: number
+): { id: string; label: string; } {
+	if ( kind === "event" && call ) {
+		return {
+			id: eventCallControlId( call, sequence, part ),
+			label: call.registration ? "Cancel event registration" : EVENT_CALL_LABEL
+		};
+	}
+	if ( kind === "direct" ) return { id: PVP_AD_ID + sequence + ":" + part, label: "Queue for 1v1 PvP" };
+	return { id: "chat-pvp:" + sequence + ":" + part, label: "Open PvP Queue" };
+}
 
 /*
 ================
 sunDropChatColor
 
-Port-only, not native: Seal of Sun drop lines in the chat log draw in bold
-gold instead of the standard channel-7 pink (0xffaec3).
+Port-only, not native: the gold of a marked Seal of Sun drop's name plate.
 ================
 */
 export function sunDropChatColor(): UiQuad["color"] {
@@ -95,22 +139,6 @@ function chatTagText( tag: string ): string {
 	return tag.endsWith( " " ) ? tag : tag + " ";
 }
 
-/*
-================
-chatTaggedName
-
-The sender's name as a line led by its staff tag shows it: a name that
-already starts with the tag ("[GM]Test2" under "[GM]") drops that copy,
-so the line reads "[GM] Test2:" and not "[GM] [GM]Test2:" (owner,
-2026-11-28). The whisper target keeps the full name.
-================
-*/
-export function chatTaggedName( name: string, tag: string ): string {
-	const bare = tag.trim();
-	if ( !bare || !name.startsWith( bare ) ) return name;
-	return name.slice( bare.length ).trimStart() || name;
-}
-
 export function chatLeadSpans(
 	contributor: boolean,
 	staff: { readonly tag: string; } | undefined
@@ -126,10 +154,10 @@ export function chatLeadSpans(
 ================
 titleLeadSpan
 
-A titled sender's lead span (#3502): the format's bracketed label
-("<Big Spender>") in the native yellow, riding closest to the name
-after the port-only tags - the later client prints "<Title>Name"
-(CIFChatViewer_FormatLinePrefix), no space. Notice lines carry no
+A titled sender's lead span (#3502): the format's label ("Big
+Spender") in the native yellow, ahead of the role and name. The later client prints "<Title>Name"
+(CIFChatViewer_FormatLinePrefix), no space; the port's labels are bare
+(owner, 2026-12-17), so a space parts them as it parts the tags. Notice lines carry no
 sender and are never titled; a sender the caller does not know,
 or a format with no label in it, prints the plain name.
 ================
@@ -137,25 +165,7 @@ or a format with no label in it, prints the plain name.
 function titleLeadSpan( state: ChatLayoutInput, line: ChatLine ): readonly ChatLeadSpan[] {
 	if ( line.channel === 7 || !line.name ) return noLeadSpans;
 	const label = titleLabel( state.titleFormats?.get( line.name ) ?? "" );
-	return label ? [ { text: label, color: TITLE_CHAT_COLOR } ] : noLeadSpans;
-}
-
-/*
-================
-isSunDropChatLine
-
-Whether a channel-7 notice line announces a Seal of Sun drop: prefers the
-decoded item link's seal when present and falls back to the notice text.
-================
-*/
-export function isSunDropChatLine( line: Pick<ChatLine, "channel" | "text" | "notice"> ): boolean {
-	if ( line.channel !== 7 || !line.text.includes( " has dropped " ) ) return false;
-	const fields = line.notice?.item?.tooltip?.fields;
-	if ( fields ) {
-		const itemClass = fields.itemClass ?? 0;
-		return sealTier( fields.rarity, itemClass ) === 2;
-	}
-	return isSunDropNoticeText( line.text );
+	return label ? [ { text: chatTagText( label ), color: TITLE_CHAT_COLOR } ] : noLeadSpans;
 }
 
 /*
@@ -232,6 +242,8 @@ export interface ChatLayoutInput {
 	// (not in view) prints the plain name, as natively.
 	titleFormats?: ReadonlyMap<string, string>;
 	chatTimestamps?: boolean;
+	// Port-only, custom: on-device browser translations keyed by line sequence.
+	translations?: ReadonlyMap<number, ChatLineTranslation>;
 	// Port-only: link a drop/plus notice's player and item (Experimental
 	// "Links in notices"); omitted or false keeps every line plain.
 	noticeLinks?: boolean;
@@ -243,10 +255,14 @@ export interface ChatLayoutInput {
 	// Port-only (SRO_CHAT_ITEM_LINKS): the labels of the links in the input,
 	// drawn where their markers sit (chat-link-hud.ts).
 	inputLabels?: readonly string[];
-	// Port-only, not native (#1976, Experimental "Event chat tab"): a fifth
-	// tab holding the channel-7 event notices, which All then skips.
-	// Omitted or false keeps the native four tabs, notices in All included.
+	// Port-only, not native (#1976, Experimental "Event chat tab"): a tab
+	// holding the channel-7 event notices, which All then skips.
+	// Omitted or false keeps notices in All.
 	eventTab?: boolean;
+	// v1.696 (#5996): the training-camp tab (channel 16) after Ally.
+	// Omitted or false keeps the four-tab strip.
+	academyTab?: boolean;
+	pvpTab?: boolean;
 	welcome: string;
 	copy: ( key: string ) => string;
 	size: ( path: string ) => readonly [number, number] | undefined;
@@ -277,6 +293,9 @@ const CHAT_ITEM_KIND = "chat-item:";
 // CHAT_TAB_LINES lines, so this holds several widths' worth of a whole
 // tab before the oldest wraps age out.
 const CHAT_WRAP_CACHE_MAX = 512;
+// Advances exclude trailing ink, outline and the shadow. Leave room inside
+// the scissor even when the last word would exactly fill the row.
+const CHAT_INK_MARGIN = 3;
 
 /*
 ================
@@ -284,19 +303,18 @@ chatWrappedLines
 
 One line's wrapped rows through the caller's wrap cache: a hit comes
 back as wrapped before (and is refreshed as most-recent), a miss wraps
-once and is kept. The key carries the style's fontStyle because the
-measure depends on the style only through it.
+once and is kept.
 ================
 */
 function chatWrappedLines(
 	cache: Map<string, readonly string[]> | undefined,
 	full: string,
 	width: number,
-	fontStyle: number,
-	wrap: () => readonly string[]
+	wrap: () => readonly string[],
+	tagLength = 0
 ): readonly string[] {
 	if ( !cache ) return wrap();
-	const key = fontStyle + ":" + width + ":" + full;
+	const key = width + ":" + tagLength + ":" + full;
 	const kept = cache.get( key );
 	if ( kept ) {
 		cache.delete( key );
@@ -346,6 +364,21 @@ export function chatLayout( state: ChatLayoutInput ) {
 		editState
 	} = state;
 	const copy = state.copy, size = state.size, text = state.text, measure = state.measure;
+	/*
+	================
+	chatCopy
+
+	The v1.150 catalogue lacks the later tab key
+	(UIIT_CTL_CHATMENU_TRAININGCAMP, English "&Academy"). The line
+	prefix is a different key, UIIT_CTL_TC_TRAININGCAMP ("Academy",
+	v1.696 0x9d1624), so this fallback is the tab only.
+	================
+	*/
+	function chatCopy( key: string ): string {
+		const label = copy( key );
+		if ( key !== ACADEMY_CHAT_KEY || label ) return label;
+		return copy( "UIIT_CTL_TC_TRAININGCAMP" ) || "Academy";
+	}
 	const quads: UiQuad[] = [],
 		controls: UiControl[] = [],
 		paths: string[] = [],
@@ -353,11 +386,12 @@ export function chatLayout( state: ChatLayoutInput ) {
 		white = [ 1, 1, 1, 1 ] as const,
 		gold = [ 219 / 255, 201 / 255, 155 / 255, 1 ] as const,
 		full: UiRect = [ 0, 0, width, height ];
-	// Port-only, not native (v1.696 interface, #5118): the Academy tab is hidden because the server has no academy chat type.
-	// The Event tab (eventTab) is index 4; a saved selection past the tabs
+	// v1.696 (#5996): the training-camp tab sits after Ally. The Event tab
+	// follows it when both are offered. A saved selection past the tabs
 	// the row currently offers reads as the last offered tab.
-	const tabCount = state.eventTab ? 5 : 4,
-		activeTab = Math.min( Math.max( 0, tab ), tabCount - 1 );
+	const academyTab = !!state.academyTab,
+		tabCount = chatTabCount( !!state.eventTab, academyTab, state.pvpTab ),
+		activeTab = chatActiveTab( tab, !!state.eventTab, academyTab, state.pvpTab );
 	// Only the displayed rows change: resizing must not overwrite the saved size.
 	const chatWidth = state.compact ? Math.max( 0, Math.min( 399, width ) ) : 399,
 		bottom = state.compact ? Math.max( 0, Math.min( height - 20, state.compact.bottom ) ) : state.bottom ?? 52,
@@ -373,7 +407,17 @@ export function chatLayout( state: ChatLayoutInput ) {
 			requestedRows,
 		backgroundWidth = Math.max( 0, chatWidth - 18 ),
 		textWidth = Math.max( 1, chatWidth - 34 ),
-		tabPitch = state.compact ? Math.max( 0, Math.min( 51, (chatWidth - 46) / tabCount ) ) : 51,
+		wrapWidth = Math.max( 1, textWidth - CHAT_INK_MARGIN ),
+		// Reserve the bold caption plus lamp and edge padding even when
+		// Academy is inactive, so selecting it never moves the Event tab.
+		tabSpace = Math.max( 0, chatWidth - 46 ),
+		academyExtra = academyTab ?
+			Math.min(
+				tabSpace / tabCount,
+				Math.max( 0, measure( chatCopy( ACADEMY_CHAT_KEY ), { fontStyle: 2 } ) + 14 - 51 )
+			) :
+			0,
+		tabPitch = Math.min( 51, (tabSpace - academyExtra) / tabCount ),
 		total = rows ? 62 + rows * 56 : 20,
 		y = height - bottom - total;
 	let scrolling = { range: 0, travel: 0, bounds: [ 0, 0, 0, 0 ] as UiRect };
@@ -412,12 +456,17 @@ button
 			"UIIT_CTL_PARTY",
 			"UIIT_CTL_GUILD",
 			"UIIT_STT_GUILD_RESPECT_ALLY",
-			...(state.eventTab ? [ null ] : [])
+			...(academyTab ? [ ACADEMY_CHAT_KEY ] : []),
+			...(state.eventTab ? [ null ] : []),
+			...(state.pvpTab ? [ PVP_TAB ] : [])
 		];
 		if ( !hidden ) {
+			let tabX = 45;
 			keys.forEach( ( key, i ) => {
-				const label = key === null ? "Event" : copy( key );
-				const r: UiRect = [ 45 + i * tabPitch, y, tabPitch + 1, 20 ];
+				const label = key === null ? "Event" : key === PVP_TAB ? key : chatCopy( key );
+				const pitch = tabPitch + (key === ACADEMY_CHAT_KEY ? academyExtra : 0);
+				const r: UiRect = [ tabX, y, pitch + 1, 20 ];
+				tabX += pitch;
 				image( nativeImage( "Media/interface/chattingwnd/chat_tab.ddj" ), r );
 				const caption: UiRect = [ r[0] + 5, r[1] + 4, Math.max( 0, r[2] - 5 ), 14 ];
 				quads.push(
@@ -466,55 +515,79 @@ button
 				chatWrappedLines(
 					state.wrapCache,
 					welcome,
-					textWidth,
-					0,
-					() => textLines( welcome, textWidth, measure, true )
+					wrapWidth,
+					() => textLines( welcome, wrapWidth, measure, true )
 				).map( value => ({
 					value,
 					tag: "",
 					lead: noLeadSpans,
 					color: gold,
-					style: undefined as GlyphStyle | undefined,
 					recipient: undefined as string | undefined,
 					sentAt: undefined as number | undefined,
 					notice: undefined as ChatLine["notice"],
 					links: [] as readonly NoticeRowLink[],
 					itemLinks: noItemLinks,
-					sequence: undefined as number | undefined
+					invite: undefined,
+					eventCall: undefined as EventCall | undefined,
+					sequence: undefined as number | undefined,
+					translation: undefined as ChatLineTranslation | undefined,
+					translateBadge: "",
+					originalText: ""
 				}) ) :
 				[]),
 			// Each native tab list keeps its own last CHAT_TAB_LINES (6ac81e);
 			// the shared log may hold more for the other tabs (chatLogKept).
-			...lines.filter( l => chatTabShows( l.channel, activeTab, !!state.eventTab, !!l.event, !!l.everyTab ) )
+			...lines.filter( l =>
+				chatTabShows(
+					l.channel,
+					activeTab,
+					!!state.eventTab,
+					!!l.event,
+					!!l.everyTab,
+					academyTab,
+					state.pvpTab,
+					!!l.queueInvite
+				)
+			)
 				.slice( -CHAT_TAB_LINES )
 				.flatMap(
 					l => {
-						const sun = isSunDropChatLine( l ),
-							staff = l.channel !== 7 ? staffEntry( state.staffRoster, l.name ) : undefined,
+						const staff = l.channel !== 7 ? staffEntry( state.staffRoster, l.name ) : undefined,
 							color = sealNoticeChatColor( l ) ??
 								staffChatColor( state.staffRoster, l.channel, l.name ) ??
 								chatLineColor( l.channel ),
-							style: GlyphStyle | undefined = sun ? { fontStyle: 2 } : undefined,
 							// Port-only, not native (#3358): the contributor tag
 							// before a rostered sender, notices (channel 7)
 							// carry no sender and are never tagged.
 							// Port-only, not native (#4415): a staff sender's role tag
 							// is a lead span too, drawn exactly as [Contributor] is
 							// (chatLeadSpans).
+							translation = l.sequence !== undefined ? state.translations?.get( l.sequence ) : undefined,
+							translateBadge = translation ? chatTranslateBadge( translation ) : "",
+							wornTitle = titleLeadSpan( state, l ),
 							lead = [
+								...(translateBadge ?
+									[ { text: translateBadge, color: CHAT_TRANSLATE_BADGE_COLOR } ] :
+									[]),
+								...wornTitle,
 								...chatLeadSpans(
-									l.channel !== 7 && l.name !== "" && !!state.contributorTitles?.includes( l.name ),
+									!wornTitle.length && l.channel !== 7 && l.name !== "" &&
+										!!state.contributorTitles?.includes( l.name ),
 									staff && l.name ? staff : undefined
-								),
-								...titleLeadSpan( state, l )
+								)
 							],
 							tag = lead.map( span => span.text ).join( "" ),
+							shownLine = translation && !translation.showOriginal && translation.translated ?
+								{ ...l, text: translation.translated } :
+								l,
 							// Port-only item links: each marker shows its item's label. A line
 							// without a marker takes none of this path (the per-frame budget).
 							raw = tag +
 								chatLineText(
-									staff?.tag && l.name ? { ...l, name: chatTaggedName( l.name, staff.tag ) } : l,
-									copy
+									staff?.tag && shownLine.name ?
+										{ ...shownLine, name: nameWithoutStaffTag( shownLine.name, staff.tag ) } :
+										shownLine,
+									chatCopy
 								),
 							labelled = raw.includes( CHAT_LINK_MARKER ) ?
 								chatLinkSpans( raw, l.links, state.chatItemLinks === true ) :
@@ -523,10 +596,37 @@ button
 							wrapped = chatWrappedLines(
 								state.wrapCache,
 								full,
-								textWidth,
-								style?.fontStyle ?? 0,
-								() => textLines( full, textWidth, value => measure( value, style ), true )
+								wrapWidth,
+								() => {
+									const extra = tag ?
+										Math.max( 0, measure( tag, CONTRIBUTOR_TAG_STYLE ) - measure( tag ) ) :
+										0;
+									return textLines(
+										full,
+										wrapWidth,
+										value => measure( value ),
+										true,
+										Math.max( 1, wrapWidth - extra )
+									);
+								},
+								tag.length
 							),
+							ad = l.queueInvite && l.text === AD_TEXT,
+							inviteAt = ad ?
+								full.lastIndexOf( INVITE_LINK ) :
+								(l.queueInvite || l.eventCall) &&
+									full.endsWith(
+										l.eventCall?.registration ? "Click here to cancel!" : INVITE_SUFFIX
+									) ?
+								full.lastIndexOf( INVITE_LINK ) :
+								-1,
+							invites = inviteAt < 0 ?
+								undefined :
+								projectSpans( full, wrapped, [ {
+									kind: ad ? "direct" : l.eventCall ? "event" : "pvp",
+									start: inviteAt,
+									end: inviteAt + INVITE_LINK.length
+								} ] ),
 							links = noticeWrappedLinks( full, wrapped, state.noticeLinks ? l.notice : undefined ),
 							itemLinks = labelled?.spans.length ? projectSpans( full, wrapped, labelled.spans ) : null;
 						return wrapped.map( ( value, index ) => ({
@@ -534,13 +634,17 @@ button
 							tag: index === 0 ? tag : "",
 							lead: index === 0 ? lead : noLeadSpans,
 							color,
-							style,
 							recipient: l.channel !== 7 ? l.name : undefined,
 							sentAt: l.sentAt,
 							notice: state.noticeLinks ? l.notice : undefined,
 							links: links[index] ?? ([] as readonly NoticeRowLink[]),
+							invite: invites?.[index]?.[0],
+							eventCall: l.eventCall,
 							itemLinks: itemLinks?.[index] ?? noItemLinks,
-							sequence: l.sequence
+							sequence: l.sequence,
+							translation,
+							translateBadge: index === 0 ? translateBadge : "",
+							originalText: l.text
 						}) );
 					}
 				)
@@ -568,18 +672,42 @@ button
 				id = "chat-line:" + i,
 				r: UiRect = [ clip[0], clip[1] + clip[3] - 7 - display.length * 14 + i * 14, clip[2], 14 ];
 			// CIFListCtrl hot row: 14px pitch, 15px quad, ARGB 66FFFFFF. System messages do not enable this branch.
+			const timeText = state.chatTimestamps ? chatLineTime( line.sentAt ) || undefined : undefined;
+			const helpText = line.translation ?
+				chatTranslateHelpText( line.originalText, line.translation, timeText ) :
+				timeText;
 			controls.push( {
 				id,
 				label: line.value,
 				kind: line.recipient ? "button" : "region",
 				rect: r,
 				whisperTarget: line.recipient,
-				helpText: state.chatTimestamps ? chatLineTime( line.sentAt ) || undefined : undefined
+				helpText
 			} );
+			if ( line.translateBadge && line.sequence !== undefined ) {
+				const badgeId = CHAT_TRANSLATE_CONTROL_PREFIX + line.sequence;
+				const badgeWidth = measure( line.translateBadge.trimEnd(), CONTRIBUTOR_TAG_STYLE );
+				controls.push( {
+					id: badgeId,
+					label: line.translateBadge.trim(),
+					kind: "button",
+					rect: [ r[0], r[1], badgeWidth, 14 ],
+					helpText
+				} );
+				if ( hover === badgeId ) {
+					quads.push( {
+						texture: "",
+						rect: [ r[0], r[1] + 13, badgeWidth, 1 ],
+						clip,
+						uv: [ 0, 0, 1, 1 ],
+						color: noticeColorQuad( 0xff000000 | CHAT_TRANSLATE_BADGE_COLOR )
+					} );
+				}
+			}
 			if ( hover === id ) {
 				quads.push( {
 					texture: "",
-					rect: [ r[0], r[1], measure( line.value, line.style ), 15 ],
+					rect: [ r[0], r[1], measure( line.value ), 15 ],
 					clip,
 					uv: [ 0, 0, 1, 1 ],
 					color: [ 1, 1, 1, 102 / 255 ]
@@ -587,8 +715,8 @@ button
 			}
 			// Port-only, not native (#3358): a tagged row draws its tag
 			// in the tag colour and style, the rest in the line's own.
+			let tagWidth = 0;
 			if ( line.tag && line.value.startsWith( line.tag ) ) {
-				let tagWidth = 0;
 				for ( const span of line.lead ) {
 					quads.push(
 						...text(
@@ -606,12 +734,31 @@ button
 						line.value.slice( line.tag.length ),
 						[ r[0] + tagWidth, r[1], r[2] - tagWidth, r[3] ],
 						clip,
-						line.color,
-						line.style
+						line.color
 					)
 				);
 			} else {
-				quads.push( ...text( line.value, r, clip, line.color, line.style ) );
+				quads.push( ...text( line.value, r, clip, line.color ) );
+			}
+			const prefixWidth = ( at: number ) =>
+				tagWidth + measure( line.value.slice( tagWidth ? line.tag.length : 0, at ) );
+			// Only the dedicated server channel grants a queue action.
+			if ( line.invite ) {
+				const { at, value, part } = line.invite;
+				const x = r[0] + prefixWidth( at ), width = measure( value );
+				const rect: UiRect = [ x, r[1], width, r[3] ];
+				controls.push( {
+					...inviteControl( line.invite.kind, line.eventCall, line.sequence ?? 0, part ?? 0 ),
+					kind: "button",
+					rect
+				} );
+				quads.push( ...text( value, rect, clip, INVITE_INK ), {
+					texture: "",
+					rect: [ x, r[1] + r[3] - 1, width, 1 ],
+					clip,
+					uv: [ 0, 0, 1, 1 ],
+					color: INVITE_INK
+				} );
 			}
 			// Port-only notice links (notice-links.ts): the player's name whispers,
 			// the item's name shows its tooltip; each underlines while hovered.
@@ -620,9 +767,9 @@ button
 					const baseId = "notice-" + link.kind + ":" + line.sequence,
 						linkId = link.part ? baseId + ":" + link.part : baseId,
 						rect: UiRect = [
-							r[0] + measure( line.value.slice( 0, link.at ), line.style ),
+							r[0] + prefixWidth( link.at ),
 							r[1],
-							measure( link.value, line.style ),
+							measure( link.value ),
 							14
 						];
 					controls.push( {
@@ -649,9 +796,9 @@ button
 				for ( const link of line.itemLinks ) {
 					const baseId = "chat-item:" + line.sequence + ":" + link.kind.slice( CHAT_ITEM_KIND.length ),
 						rect: UiRect = [
-							r[0] + measure( line.value.slice( 0, link.at ), line.style ),
+							r[0] + prefixWidth( link.at ),
 							r[1],
-							measure( link.value, line.style ),
+							measure( link.value ),
 							14
 						];
 					controls.push( {

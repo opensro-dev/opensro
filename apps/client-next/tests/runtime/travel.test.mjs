@@ -35,6 +35,8 @@ const { decodePortalCatalog, portalMenu, portalNotice } = await import(
 	"../../src/engine/foundation/gameplay/portal.ts"
 );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
@@ -101,6 +103,10 @@ test( "primary portal menu resolves selected reference and authored destination 
 } );
 test("portal refusal uses native quest/transport notices and strict reply framing", () => {
 	assert.equal(
+		defined( portalNotice( 0xb495, Uint8Array.of( 2, 0x13 ) ) ).key,
+		"UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART"
+	);
+	assert.equal(
 		defined( portalNotice( 0xb495, Uint8Array.of( 2, 0x17 ) ) ).key,
 		"UIIT_MSG_INTERACTION_FAIL__REQUESTED_JOB_BLOCKED_BY_QUEST"
 	);
@@ -109,6 +115,18 @@ test("portal refusal uses native quest/transport notices and strict reply framin
 		"UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART"
 	);
 	assert.equal( defined( portalNotice( 0xb495, Uint8Array.of( 2, 4 ) ) ).banner, undefined );
+	// The later client's gate refusals the v1.150 table leaves silent.
+	for (
+		const [code, text] of [
+			[ 0x2d, "Too many members of your guild's side are already in the temple." ],
+			[ 0x2f, "You are not allowed through this gate." ]
+		]
+	) {
+		const refusal = defined( portalNotice( 0xb495, Uint8Array.of( 2, code ) ) );
+		assert.equal( noticeText( portCopy, refusal ), text );
+		assert.equal( refusal.banner, undefined );
+	}
+	assert.equal( portalNotice( 0xb495, Uint8Array.of( 2, 0x2e ) ), null );
 	for ( const code of [ 4, 6, 7, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30, 32, 33 ] ) {
 		assert.equal( defined( portalNotice( 0xb495, Uint8Array.of( 2, code ) ) ).nativeType, 0 );
 	}
@@ -328,7 +346,7 @@ test("same-region reset publishes its mode after reset, survives rebootstrap, an
 		assert.equal( p.gameplay(), null );
 		core.bootstrap( bootstrap );
 		assert.equal( drain( core ).events.at( -1 ).travel.mode, 1 );
-		core.travelReady();
+		core.travelReady( 0 );
 		core.clear();
 		core.bootstrap( bootstrap );
 		assert.equal( drain( core ).events.some( e => e.kind === "travel" ), false );
@@ -442,7 +460,7 @@ test("loading completion restores destination mode after initial entry, rebirth 
 			core.bootstrap( bootstrap );
 			assert.equal( drain( core ).events.at( -1 ).travel.mode, mode );
 		}
-		core.travelReady();
+		core.travelReady( 0 );
 		assert.equal( core.readyRevision(), 0 );
 		core.receive( reset, 0 );
 		const travel = drain( core ).events.find( e => e.kind === "travel" ).travel;
@@ -551,6 +569,37 @@ test("gate approach uses native 800 range and 640 stopping distance across regio
 	assert.equal( interactionApproach( next, gate ), null );
 	assert.equal( interactionApproach( { ...gate, angle: 0, x: gate.x + 800 }, gate ), null );
 });
+test("CTF keys, flags and both pole states walk inside the server's 15-unit reach", () => {
+	const pose = { regionId: 25000, x: 1100, y: 0, z: 1000, angle: 0 };
+	const npc = { kind: "npc", regionId: pose.regionId, x: 1000, y: 0, z: 1000 };
+	for ( const refObjId of [ 24135, 24136, 24137, 24138, 24139, 24140, 24141, 24142 ] ) {
+		const objective = { ...npc, refObjId };
+		const next = interactionApproach( pose, objective );
+		assert.ok( next, String( refObjId ) );
+		assert.ok( Math.hypot( next.x - npc.x, next.z - npc.z ) < 15 );
+		assert.equal( interactionApproach( next, objective ), null );
+		assert.equal( interactionApproach( { ...pose, x: 1015 }, objective ), null );
+		assert.ok( interactionApproach( { ...pose, x: 1016 }, objective ) );
+	}
+	assert.equal( interactionApproach( pose, { ...npc, refObjId: 24143 } ), null );
+	assert.equal( interactionApproach( pose, { ...npc, refObjId: 24144 } ), null );
+	assert.equal( interactionApproach( pose, { ...npc, kind: "monster", refObjId: 24135 } ), null );
+});
+test("Styria deck boxes and flag objectives use horizontal touch range", () => {
+	const pose = { regionId: 31985, x: 1137, y: -1832, z: 1902, angle: 0 };
+	const box = { kind: "npc", refObjId: 90001, regionId: pose.regionId, x: 1037, y: -1810, z: pose.z };
+	for ( const gid of [ 242000, 242001, 242002, 242003 ] ) {
+		const target = { ...box, gid };
+		const next = interactionApproach( pose, target );
+		assert.ok( next );
+		assert.equal( next.x, box.x + 10 );
+		assert.equal( interactionApproach( { ...pose, x: box.x + 15 }, target ), null );
+	}
+	for ( const gid of [ 241999, 242004 ] ) {
+		assert.equal( interactionApproach( pose, { ...box, gid } ), null );
+	}
+	assert.equal( interactionApproach( { ...pose, x: box.x }, { ...box, refObjId: 24135 } ), null );
+});
 test("an NPC is selected inside 240 units and approached to 240 from farther away", () => {
 	const npc = { kind: "npc", regionId: 25000, x: 1000, y: 0, z: 1000 };
 	assert.equal( interactionApproach( { regionId: 25000, x: 1240, y: 0, z: 1000, angle: 0 }, npc ), null );
@@ -562,6 +611,17 @@ test("an NPC is selected inside 240 units and approached to 240 from farther awa
 		interactionApproach( { regionId: 25000, x: 1900, y: 0, z: 1000, angle: 0 }, { ...npc, kind: "monster" } ),
 		null
 	);
+});
+test("CTF keys, loose flags and poles are approached inside the server touch radius", () => {
+	const pose = { regionId: 0x8009, x: 1100, y: 0, z: -310, angle: 0 };
+	for ( const suffix of [ "MASTERKEY", "FLAG", "FLAGPOLE_RED", "FLAP_FLAGPOLE_WHITE" ] ) {
+		const npc = { ...pose, kind: "npc", codename: "NPC_EVENT_FLAGWAR_" + suffix, x: 992, z: -340 };
+		const next = interactionApproach( pose, npc );
+		assert.ok( next );
+		assert.ok( Math.hypot( next.x - npc.x, next.z - npc.z ) < 15 );
+		assert.equal( interactionApproach( { ...next, y: -12 }, npc ), null );
+		assert.ok( interactionApproach( { ...pose, x: npc.x + 14, z: npc.z }, npc ) );
+	}
 });
 test("native I64 fee strings resolve the full integer format and shared tax calculation", () => {
 	const catalog = decodePortalCatalog(

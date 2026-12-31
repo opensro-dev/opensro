@@ -276,6 +276,14 @@ function countedRelease(
 	return true;
 }
 
+// These labels describe dedicated buffers. Shared mesh storage and
+// textures cannot be attributed to an actor from their label alone.
+function bufferGroup( label = "" ) {
+	if ( label.startsWith( "particle-" ) || label === "weather-particles" ) return "particles";
+	if ( /^(?:actor-|character-|animation-|skeleton-|geometry-palette$)/.test( label ) ) return "actors";
+	return undefined;
+}
+
 /*
 ================
 instrumentGpuAllocations
@@ -300,9 +308,9 @@ export function instrumentGpuAllocations(
 		try {
 			device.createBuffer = ( descriptor: GPUBufferDescriptor ): GPUBuffer => {
 				const buffer = createBuffer( descriptor );
-				const bytes = descriptor.size;
-				if ( countedRelease( buffer, () => allocations.dropBuffer( bytes ), finalizer ) ) {
-					allocations.noteBuffer( bytes );
+				const bytes = descriptor.size, group = bufferGroup( descriptor.label );
+				if ( countedRelease( buffer, () => allocations.dropBuffer( bytes, group ), finalizer ) ) {
+					allocations.noteBuffer( bytes, group );
 				}
 				return buffer;
 			};

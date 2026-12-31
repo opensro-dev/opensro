@@ -41,6 +41,9 @@ import (
 const EnvCap110Temple = "SRO_CAP110_TEMPLE"
 const templePopulationFile = "cap110-temple.txt"
 
+// templeSpeciesPrefix names the Forgotten World's own species.
+const templeSpeciesPrefix = "MOB_GOD_"
+
 // templeEnvyPrefix names the Forgotten World pillar's Envy kinds. Both the
 // ENVY and ENVY_DROP families carry it and neither has a tactics row of its
 // own, so the spawner falls back to their original reference - read as that
@@ -63,15 +66,22 @@ const (
 
 /*
 ================
+IsTempleSpecies
+
+Whether codename is one of the Forgotten World's own species.
+================
+*/
+func IsTempleSpecies(codename string) bool {
+	return strings.HasPrefix(codename, templeSpeciesPrefix)
+}
+
+/*
+================
 TempleEnabled
 ================
 */
 func TempleEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvCap110Temple))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvCap110Temple)
 }
 
 /*
@@ -87,14 +97,16 @@ composition's job (enterworld), beside this call.
 ================
 */
 func AppendTemple(template Template, textdataDir string, enabled bool) (Template, error) {
-	if ForgottenWorldEntryEnabled() && !enabled {
-		return Template{}, fmt.Errorf("%s requires %s", EnvForgottenWorldEntry, EnvCap110Temple)
+	if ForgottenWorldEntryEnabled() {
+		if err := requirePopulation(EnvForgottenWorldEntry, map[string]bool{EnvCap110Temple: enabled}); err != nil {
+			return Template{}, err
+		}
 	}
 	if !enabled {
 		return template, nil
 	}
-	if !Cap110Enabled() {
-		return Template{}, fmt.Errorf("temple: %s requires %s (its population and drops)", EnvCap110Temple, EnvCap110Monsters)
+	if err := requirePopulation(EnvCap110Temple, nil); err != nil {
+		return Template{}, err
 	}
 	data, err := os.ReadFile(filepath.Join(textdataDir, templePopulationFile))
 	if err != nil {
@@ -254,7 +266,7 @@ level window, at the grades its nests use.
 ================
 */
 func admitTemple(ref MonsterRef, codename string) bool {
-	if !strings.HasPrefix(codename, "MOB_GOD_") || ref.Level < templeFirstLevel || ref.Level > templeLastLevel {
+	if !IsTempleSpecies(codename) || ref.Level < templeFirstLevel || ref.Level > templeLastLevel {
 		return false
 	}
 	switch ref.MonsterType {
@@ -290,11 +302,7 @@ Port-only to v1.150. The v1.188 entry loop requires the temple worlds.
 ================
 */
 func ForgottenWorldEntryEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvForgottenWorldEntry))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvForgottenWorldEntry)
 }
 
 const EnvForgottenWorldEntry = "SRO_FORGOTTEN_WORLD_ENTRY"

@@ -42,6 +42,10 @@ func TestNasrunGoodsAreHonorPricedSpiritsOnEveryHonorShop(t *testing.T) {
 		if good.Currency != currency || good.Price != price {
 			t.Fatalf("%+v is not a %d offer in currency %d", good, price, currency)
 		}
+		// Wave 1: a Spirit or the jewel bought here is bound to the buyer.
+		if bound := good.Codename != nasrunGear; good.CharacterBound != bound {
+			t.Fatalf("%s bound %t, want %t", good.Codename, good.CharacterBound, bound)
+		}
 		if good.Codename == "ITEM_MALL_AVATAR_M_NASRUN_UNIQUE" || good.Codename == "ITEM_MALL_AVATAR_W_NASRUN_UNIQUE" {
 			t.Fatalf("the S grade Spirit %s is sold", good.Codename)
 		}

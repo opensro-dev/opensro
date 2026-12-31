@@ -11,6 +11,8 @@ the settlement that runs once the door has closed: the committed use's
 own tail (the revival rebind, then the success visual) and one finish
 call per queued use. Each finish spends its item only after its own
 outside-door commit lands; a refusal there leaves the item in the bag.
+The handler's own tail - the achievement note and the refusal log line -
+is here too, as it is what runs once the use has returned.
 
 ===========================================================================
 */
@@ -18,12 +20,55 @@ outside-door commit lands; a refusal there leaves the item in the bag.
 package action
 
 import (
+	"encoding/binary"
 	"math"
+
+	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 )
+
+/*
+================
+noteItemUseResult
+
+The tail both item use doors share: the achievement note and the refusal
+log line.
+================
+*/
+func (rt *Runtime) noteItemUseResult(
+	divisionID string,
+	character *enterworld.Character,
+	payload []byte,
+	result OpResult,
+) OpResult {
+	rt.noteItemUseAchievement(divisionID, character, result)
+	// A refused use is otherwise silent on the server: name it, so an operator
+	// can tell a use that never arrived from one the rules turned away.
+	if character != nil && len(payload) >= 3 && (result.DiagnosticRefusal != "" || itemUseRefused(result)) {
+		log.WithFields(log.Fields{"character": character.Name, "slot": payload[0], "typeFlags": binary.LittleEndian.Uint16(payload[1:3]),
+			"code": itemUseFailureCode(result), "reason": result.DiagnosticRefusal}).Info("item-use: refused")
+	}
+	return result
+}
+
+/*
+================
+itemUseRefused
+
+Whether the result is the [2][code] refusal of an item use.
+================
+*/
+func itemUseRefused(result OpResult) bool {
+	for _, frame := range result.Frames {
+		if frame.Opcode == wire.OpItemUseResponse && len(frame.Payload) == 2 && frame.Payload[0] == wire.ResultError {
+			return true
+		}
+	}
+	return false
+}
 
 /*
 ================
@@ -187,9 +232,7 @@ func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request w
 		}
 		remaining := rt.consumeItemUseRow(character, rowIndex)
 		// The v1.188 use handler arms the group only once a use succeeded.
-		if group, cooltimeMs, has := nativeItemCooltime(ref); has {
-			armItemCooldown(character, ref, group, nowMs+cooltimeMs)
-		}
+		startItemReuse(character, ref, nowMs)
 		*result = OpResult{Frames: []wire.Frame{
 			{Opcode: wire.OpItemUseResponse,
 				Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)},
@@ -215,6 +258,33 @@ func nativeItemCooltime(ref *enterworld.ItemRef) (uint32, int64, bool) {
 		return 0, 0, false
 	}
 	return uint32(ref.NativeFields.Get("useCooldownGroup524")), int64(duration), true
+}
+
+/*
+================
+itemReuseDelayed
+
+Whether the COOLTIME the item's row declares still runs. Asked before the use
+is judged, so a refused use spends nothing.
+================
+*/
+func itemReuseDelayed(c *enterworld.Character, ref *enterworld.ItemRef, nowMs int64) bool {
+	group, _, declared := nativeItemCooltime(ref)
+	return declared && itemCooldownUntil(c, ref, group) > nowMs
+}
+
+/*
+================
+startItemReuse
+
+Starts the COOLTIME the item's row declares. Called only once the use has
+succeeded; nothing for a row without one.
+================
+*/
+func startItemReuse(c *enterworld.Character, ref *enterworld.ItemRef, nowMs int64) {
+	if group, cooltimeMs, declared := nativeItemCooltime(ref); declared {
+		armItemCooldown(c, ref, group, nowMs+cooltimeMs)
+	}
 }
 
 /*

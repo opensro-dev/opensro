@@ -24,7 +24,9 @@ func (rt *Runtime) HandleAlchemyProcess(division string, character *enterworld.C
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	if r.Cancel {
-		rt.clearCompoundJob(compoundKey{division, character.Name})
+		if job, _ := rt.compoundJob(compoundKey{division, character.Name}); job.socket == nil && job.craft == nil {
+			rt.clearCompoundJob(compoundKey{division, character.Name})
+		}
 		return []wire.Frame{{Opcode: alchemy.OpCompoundResult, Payload: []byte{1, 1}}}
 	}
 	key := compoundKey{division, character.Name}
@@ -74,7 +76,8 @@ func (rt *Runtime) commitAlchemyProcess(character *enterworld.Character, op uint
 		if err != nil {
 			return false
 		}
-		frames = alchemy.ProcessFrames(op, before, result)
+		// The client may never have been told of a product.
+		frames = append(rt.itemReferenceFrames(changedItems(result.Items, before)), alchemy.ProcessFrames(op, before, result)...)
 		character.MissionInventory = alchemyRows(character.MissionInventory, before, result.Items)
 		if rt.UpdateQuestInventory != nil {
 			quest, _ := rt.UpdateQuestInventory(character)

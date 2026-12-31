@@ -152,3 +152,56 @@ func TestTickHookTimesThePublicationGateWait(t *testing.T) {
 	}
 	t.Fatalf("slow steps = %v, want tickPublicationGate among them", steps)
 }
+
+/*
+================
+TestPeriodicPublicationCutsBusyLane
+
+Simulate a long login hold and repeated tick attempts. The original owner
+must keep the gate, another division must progress, and the next tick must
+be able to publish after the abandoned wait drains.
+================
+*/
+func TestPeriodicPublicationCutsBusyLane(t *testing.T) {
+	rt := &Runtime{}
+	release := rt.LockPublication("crowd", "enterWorld")
+	var once sync.Once
+	defer once.Do(release)
+	lane := rt.operations.lane("crowd", &rt.maintenance)
+	done := make(chan bool, 1)
+	go func() {
+		for i := 0; i < 100; i++ {
+			if unlock := rt.TryPeriodicPublication("crowd", "groundScope"); unlock != nil {
+				unlock()
+				done <- false
+				return
+			}
+		}
+		done <- true
+	}()
+	select {
+	case ok := <-done:
+		if !ok || !lane.periodicWaiting.Load() {
+			t.Fatal("busy gate did not defer behind the same pending waiter")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("periodic hook blocked on the login gate")
+	}
+	free := rt.TryPeriodicPublication("quiet", "betaSilk")
+	if free == nil {
+		t.Fatal("independent division lost its tick")
+	}
+	free()
+	once.Do(release)
+	wait.Eventually(t, time.Second, "timed-out publication wait drains", func() bool {
+		if lane.periodicWaiting.Load() {
+			return false
+		}
+		unlock := rt.TryPeriodicPublication("crowd", "groundScope")
+		if unlock == nil {
+			return false
+		}
+		unlock()
+		return true
+	})
+}

@@ -19,9 +19,29 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+const (
+	EnvCrownUniqueGain      = "SRO_BETA_CROWN_UNIQUE_GAIN"
+	berserkBaseGainPercent  = 100
+	berserkCrownGainPercent = 120
+)
+
+// berserkStateRefusal is B341's code for a state that admits no berserk
+// (a transform, a mount, a ranked duel).
+const berserkStateRefusal = 5
+
 type berserkExpiry struct {
 	division, name string
 	until          int64
+}
+
+/*
+================
+CrownUniqueGainFromEnv
+Port-only, custom. Empty and off keep the native 16-bit roll.
+================
+*/
+func CrownUniqueGainFromEnv() bool {
+	return transportSwitch(EnvCrownUniqueGain)
 }
 
 /*
@@ -39,11 +59,16 @@ HandleBerserk
 
 The retail request is 7341 [1]; the research server uses 70A7. Success is
 authoritative points/body/speed publication; B341 carries refusals only.
+Port-only, custom (owner, 2026-12-12): no berserk in a ranked duel; it
+refuses with the state code a mount or a transform gets.
 ================
 */
 func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, payload []byte) OpResult {
 	if c == nil || len(payload) != 1 || payload[0] != 1 {
 		return OpResult{}
+	}
+	if rt.pvpDuelHolds(c) {
+		return OpResult{Frames: []wire.Frame{{Opcode: 0xb341, Payload: []byte{2, berserkStateRefusal}}}}
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
@@ -55,7 +80,7 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 		}
 		// Natively any transform (msch 1..4) refuses before the body checks.
 		if c.NativeBodyStatus != 2 && c.TransformMode != 0 {
-			code = 5
+			code = berserkStateRefusal
 			return false
 		}
 		switch c.NativeBodyStatus {
@@ -63,13 +88,13 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 			code = 4
 			return false
 		case 6, 7:
-			code = 5
+			code = berserkStateRefusal
 			return false
 		case 1, 3, 4:
 			return false
 		}
-		if c.ActiveCOS != nil && c.ActiveCOS.Mounted {
-			code = 5
+		if c.MountedCOS() != nil {
+			code = berserkStateRefusal
 			return false
 		}
 		if c.BerserkPoints < 5 {
@@ -89,7 +114,7 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 		}
 
 		c.ModifyBerserkPoints(-5)
-		c.NativeBodyStatus, c.BodyStatusOwner, c.BerserkUntilMs = 1, 0, now+berserkBaseMs+hwanBerserkExtraMs(c, now)
+		c.NativeBodyStatus, c.BodyStatusOwner, c.BerserkUntilMs = 1, 0, now+berserkBaseMs+hwanBerserkExtraMs(c, now)+rt.socketBerserkExtraMs(c)
 		rt.berserkActors.Store(simulation.WorldKey(division, c.Name), berserkExpiry{division, c.Name, c.BerserkUntilMs})
 		frames = append(frames, berserkPointsFrame(c, 0))
 		public = append(public, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), 1))
@@ -250,11 +275,10 @@ berserkKillAward
 The native berserk point gain, consumed as unsigned16 when results apply.
 Preserve native CRT modulo sampling: threshold 800 is not an exact uniform
 8-percent probability.
-sampling: threshold 800 is not an exact uniform 8-percent probability.
 ================
 */
 func berserkKillAward(playerLevel, monsterLevel int64, rarity uint8, roll uint32) int {
-	return berserkKillAwardWithGainRate(playerLevel, monsterLevel, rarity, 100, roll)
+	return berserkKillAwardWithGainRate(playerLevel, monsterLevel, rarity, berserkBaseGainPercent, roll)
 }
 
 /*
@@ -263,7 +287,7 @@ berserkKillAwardWithGainRate
 
 The native berserk point gain formula: after computing
 the base and monster-rarity threshold, native reads parameter 0xb8 ('hwir',
-base 100, +20 from SKILL_TC_CROWN_BUFF_01 20163) and scales
+zero without a source, 120 from the later Crown alone) and scales
 threshold = param_0xb8 * threshold / 100 before the uint16 truncation.
 ================
 */
@@ -281,8 +305,9 @@ func berserkKillAwardWithGainRate(playerLevel, monsterLevel int64, rarity uint8,
 	case 6:
 		threshold *= 2
 	}
-	if gainPercent != 0 && gainPercent != 100 {
-		threshold = gainPercent * threshold / 100
+	if gainPercent != 0 && gainPercent != berserkBaseGainPercent {
+		// Native signed 32-bit multiply wraps before division on high Unique rates.
+		threshold = uint32(int32(gainPercent*threshold) / berserkBaseGainPercent)
 	}
 	if roll%10000 < uint32(uint16(threshold)) {
 		return count
@@ -309,10 +334,7 @@ func (rt *Runtime) grantBerserkForKill(actor *enterworld.Character, roster rewar
 	if err != nil {
 		return nil
 	}
-	gainPercent := uint32(100)
-	if rt.hasCrownHonorBuff(roster.division, actor) {
-		gainPercent = 120
-	}
+	gainPercent := rt.berserkGainRate(roster.division, actor, impact.Instance.IsUnique())
 	count := berserkKillAwardWithGainRate(rewardLevel(actor), int64(impact.Instance.Ref.Level), impact.Instance.Rarity(), gainPercent, r)
 	if count == 0 {
 		return nil
@@ -334,4 +356,26 @@ func (rt *Runtime) grantBerserkForKill(actor *enterworld.Character, roster rewar
 		}
 	}
 	return out
+}
+
+/*
+================
+berserkGainRate
+
+On shards protecting the full Unique refill, bypass all rate scaling
+before the signed multiply and the 16-bit roll comparison.
+================
+*/
+func (rt *Runtime) berserkGainRate(division string, actor *enterworld.Character, unique bool) uint32 {
+	if unique && rt.CrownUniqueGain {
+		return 0
+	}
+	var crown uint32
+	if rt.hasCrownHonorBuff(division, actor) {
+		crown = berserkCrownGainPercent
+	}
+	if rt.deps == nil {
+		return crown
+	}
+	return combat.BerserkGainPercent(actor, rt.deps.SkillData(), rt.deps.ItemReferences(), crown)
 }

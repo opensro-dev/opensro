@@ -99,6 +99,8 @@ SlowHookStats
 type SlowHookStats struct {
 	Count uint64  `json:"count"`
 	MaxMs float64 `json:"max_ms"`
+	// Duration paired with LastAt and LastTick, even if an earlier hold was longer.
+	LastMs float64 `json:"last_ms"`
 	// When it was first and last slow, by wall clock and by tick_count, so
 	// a boot-time cluster can be told from a recurring stall. The tick value
 	// is tick_count at the moment of recording: a step inside a hook is
@@ -191,9 +193,8 @@ func countSlow(into map[string]*SlowHookStats, slow []SlowHook, at time.Time, ti
 		}
 		stats.Count++
 		stats.LastAt, stats.LastTick = at, tick
-		if ms := float64(hook.Elapsed) / float64(time.Millisecond); ms > stats.MaxMs {
-			stats.MaxMs = ms
-		}
+		stats.LastMs = float64(hook.Elapsed) / float64(time.Millisecond)
+		stats.MaxMs = max(stats.MaxMs, stats.LastMs)
 	}
 }
 

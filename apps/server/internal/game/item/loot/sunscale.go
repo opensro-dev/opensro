@@ -317,15 +317,15 @@ func composedRareRow(level uint8, band bool, sunMultiplier int, sunCurveFix bool
 
 /*
 ================
-ComposedRareGroup
+Group
 
 EquipmentGroup's rare roll over the composed row (same lower_bound as
 SealBandRareGroup).
 ================
 */
-func ComposedRareGroup(level uint8, roll uint32, band bool, sunMultiplier int, sunCurveFix bool) (int, bool) {
-	row, ok := composedRareRow(level, band, sunMultiplier, sunCurveFix)
-	if !ok || roll >= 1_000_000 {
+func (rules RareRules) Group(level uint8, roll uint32) (int, bool) {
+	row, ok := rules.row(level)
+	if !ok || roll >= thresholdScale {
 		return 0, false
 	}
 	return groupAt(row, roll)
@@ -333,14 +333,14 @@ func ComposedRareGroup(level uint8, roll uint32, band bool, sunMultiplier int, s
 
 /*
 ================
-ComposedRareChances
+Chances
 
 EquipmentAttemptChances' rare attempt over the composed row, for the
 website's tables (catalogue/droptables.go).
 ================
 */
-func ComposedRareChances(level, country uint8, band bool, sunMultiplier int, sunCurveFix bool) []Chance {
-	row, ok := composedRareRow(level, band, sunMultiplier, sunCurveFix)
+func (rules RareRules) Chances(level, country uint8) []Chance {
+	row, ok := rules.row(level)
 	if !ok {
 		return nil
 	}

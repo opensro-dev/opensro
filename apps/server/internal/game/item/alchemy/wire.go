@@ -11,6 +11,12 @@ const OpReinforceResult uint16 = 0xb373
 const OpStone uint16 = 0x7651
 const OpStoneResult uint16 = 0xb651
 
+// OpMaterialCount tells the owner a slot's new count: [slot][field 8][u16].
+const (
+	OpMaterialCount    uint16 = 0x3645
+	materialCountField uint8  = 8
+)
+
 func DecodeStone(p []byte) ([]uint8, bool, error) {
 	// Two slots (target, stone); a third names the Alchemy catalyst
 	// (#3915), which the v1.150 request never carried.
@@ -48,7 +54,7 @@ func ResultFrames(op uint16, before []inventory.Item, result Outcome) []wire.Fra
 			}
 		}
 		if quantity != old.Quantity {
-			frames = append(frames, wire.Frame{Opcode: 0x3645, Payload: wire.NewWriter(4).U8(old.Slot).U8(8).U16(quantity).Payload()})
+			frames = append(frames, wire.Frame{Opcode: OpMaterialCount, Payload: wire.NewWriter(4).U8(old.Slot).U8(materialCountField).U16(quantity).Payload()})
 		}
 	}
 	if result.CubeConsume != nil {

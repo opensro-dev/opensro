@@ -80,8 +80,12 @@ const PNG_READERS = new Map( [
 		"the pet-skill atlas is drawn by the build (PNG)"
 	],
 	[
-		"apps/client-next/src/engine/runtime/assets/worker/loader.ts",
-		"decodes build-drawn PNGs beside native containers"
+		"apps/client-next/src/engine/runtime/assets/worker/image-load.ts",
+		"decodes build-drawn PNGs"
+	],
+	[
+		"apps/client-next/src/engine/runtime/assets/worker/model-load.ts",
+		"an effect reads build-drawn PNGs beside native containers"
 	],
 	[
 		"apps/client-next/src/engine/runtime/assets/worker/model/character/character.ts",

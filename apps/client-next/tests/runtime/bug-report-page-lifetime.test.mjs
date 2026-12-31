@@ -20,18 +20,38 @@ import { readZipEntries } from "../helpers/zip-reader.mjs";
 
 const {
 	PAGE_LIFETIME_BEAT_MS,
+	STARTUP_BEAT_MS,
 	beatPageLifetime,
 	endPageLifetime,
 	startPageLifetime,
-	takePreviousPage
+	takePreviousPage,
+	mobileRestartSummary
 } = await import( sourceFileUrl( "src/engine/runtime/bug-report/page-lifetime.ts" ).href );
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
 const KEY = "sro:page-lifetime:1";
+const SCALED_SCENE = {
+	sceneWidth: 720,
+	sceneHeight: 728,
+	sceneScalePercent: 50,
+	bloom: true,
+	floatBloom: false,
+	hdrToneMap: true,
+	msaa: false,
+	sceneFxaa: false,
+	sunShadow: true,
+	ambientOcclusion: false,
+	lowerInputDelay: false
+};
 // The renderer's state as a report taken in the #5174 black world would
 // have carried it: a device request unanswered for half a minute.
 const RENDERER_STARTING = { devicePhase: "starting", startStage: "device", devicesStarted: 2, deviceAgeMs: 31000 };
 const T0 = 1_700_000_000_000;
+const EARLY_WORLD_MS = 10_000;
+const EARLY_WINDOW_MS = 120_000;
+const MIB = 1_048_576;
+const HISTORY_LIMIT = 16;
+const LONG_RUN_BEATS = HISTORY_LIMIT + 1;
 
 /*
 ================
@@ -107,14 +127,65 @@ test("a clean end leaves no marker and no death", () => {
 	assert.equal( takePreviousPage( T0 + 90_000, h.hooks ), null );
 });
 
-test("the heartbeat writes on its 30 s boundary, never before", () => {
+test("a short failed startup leaves a recent GPU sample before the world HUD exists", () => {
 	const h = harness();
+	h.live.phase = "startup";
+	h.start();
+	h.live.gpu = { buffers: 33, bufferBytes: 120000, textures: 4, textureBytes: 31000 };
+	beatPageLifetime( T0 + STARTUP_BEAT_MS - 1 );
+	assert.equal( h.marker().gpu, null );
+	beatPageLifetime( T0 + STARTUP_BEAT_MS );
+	const previous = takePreviousPage( T0 + STARTUP_BEAT_MS + 5000, h.hooks );
+	assert.equal( previous.lastPhase, "startup" );
+	assert.deepEqual( previous.lastGpu, h.live.gpu );
+	assert.equal( previous.secondsSinceLastBeat, 5 );
+	endPageLifetime();
+});
+
+test("iOS samples the first two minutes of world play even after a slow login", () => {
+	const h = harness();
+	const entered = T0 + EARLY_WINDOW_MS;
+	const gpu = { buffers: 2, bufferBytes: 15 * MIB, textures: 1, textureBytes: 40 * MIB };
+	h.live.gpu = gpu;
+	startPageLifetime( () => h.live, { ...h.hooks, agent: "iPhone" } );
+	h.live.phase = "world";
+	beatPageLifetime( entered );
+	gpu.bufferBytes += MIB;
+	beatPageLifetime( entered + EARLY_WORLD_MS - 1 );
+	assert.equal( h.marker().lastBeatMs, entered );
+	beatPageLifetime( entered + EARLY_WORLD_MS );
+	assert.equal( h.marker().lastBeatMs, entered + EARLY_WORLD_MS );
+	const previous = takePreviousPage( entered + EARLY_WORLD_MS, h.hooks );
+	const text = mobileRestartSummary( previous, "iPhone" );
+	assert.match( text, /spanSec=10 startMiB=55 startBuffersMiB=15 startTexturesMiB=40/ );
+	endPageLifetime();
+});
+
+test("iOS returns to the ordinary interval and keeps a bounded history after the first world entry", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.live.gpu = { buffers: 2, bufferBytes: MIB, textures: 1, textureBytes: MIB };
+	startPageLifetime( () => h.live, { ...h.hooks, agent: "iPad" } );
+	for ( let ms = EARLY_WORLD_MS; ms <= EARLY_WINDOW_MS; ms += EARLY_WORLD_MS ) beatPageLifetime( T0 + ms );
+	const end = T0 + EARLY_WINDOW_MS;
+	assert.equal( h.marker().history.length, 1 + EARLY_WINDOW_MS / EARLY_WORLD_MS );
+	assert.equal( h.marker().lastBeatMs, end );
+	beatPageLifetime( end + PAGE_LIFETIME_BEAT_MS - 1 );
+	assert.equal( h.marker().lastBeatMs, end );
+	for ( let step = 1; step <= LONG_RUN_BEATS; step++ ) beatPageLifetime( end + step * PAGE_LIFETIME_BEAT_MS );
+	assert.equal( h.marker().history.length, HISTORY_LIMIT );
+	endPageLifetime();
+});
+
+test("the in-world heartbeat writes on its 30 s boundary, never before", () => {
+	const h = harness();
+	h.live.phase = "world";
 	h.start();
 	assert.deepEqual( h.marker(), {
 		startedAtMs: T0,
 		lastBeatMs: T0,
 		entities: 3,
-		phase: "entering-world",
+		phase: "world",
 		gpu: null
 	} );
 	h.live.entities = 77;
@@ -201,6 +272,37 @@ test("a corrupt marker is cleared, not inherited", () => {
 	assert.equal( h.stored.has( KEY ), false );
 });
 
+test("shared reports retain the reload history without admitting raw marker fields (#4545)", async () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.live.gpu = { buffers: 4, bufferBytes: 500, textures: 2, textureBytes: 300, actorBytes: 120, particleBytes: 150 };
+	h.start();
+	beatPageLifetime( T0 + PAGE_LIFETIME_BEAT_MS );
+	const page = takePreviousPage( T0 + PAGE_LIFETIME_BEAT_MS, h.hooks );
+	endPageLifetime();
+	const sample = { ...page.gpuHistory.at( -1 ), hidden: false, macroHunt: true };
+	const invalid = { ...sample, bufferBytes: -1 };
+	const history = [ { ...sample, name: "PRIVATE" }, invalid, { ...sample, actorBytes: 501, macroHunt: "PRIVATE" } ];
+	const files = {
+		"environment.json": JSON.stringify( {
+			previousPage: { ...page, gpuHistory: history },
+			renderer: { ...SCALED_SCENE, label: "PRIVATE" },
+			gpuAllocations: { ...h.live.gpu, token: "PRIVATE" }
+		} )
+	};
+	const blob = await createDiagnosticUpload( files, { id: "BR-TEST", clip: null, maxBytes: 2 * 1024 * 1024 } );
+	const entries = readZipEntries( await blob.arrayBuffer() );
+	const environment = JSON.parse( entries.get( "environment.json" ).data.toString() );
+	assert.deepEqual( environment.previousPage.gpuHistory, [
+		sample,
+		{ elapsedS: 30, entities: 3, bufferBytes: 500, textureBytes: 300, world: true, hidden: false }
+	] );
+	assert.deepEqual( environment.previousPage.lastGpu, h.live.gpu );
+	assert.deepEqual( environment.gpuAllocations, h.live.gpu );
+	assert.deepEqual( environment.renderer, SCALED_SCENE );
+	assert.ok( !JSON.stringify( environment ).includes( "PRIVATE" ) );
+});
+
 test("a dead page's marker rides the shared environment, private fields do not", async () => {
 	const files = {
 		"environment.json": JSON.stringify( {
@@ -238,4 +340,81 @@ test("a dead page's marker rides the shared environment, private fields do not",
 	assert.deepEqual( environment.gpuAllocations, { buffers: 10, bufferBytes: 100, textures: 2, textureBytes: 200 } );
 	assert.deepEqual( environment.renderer, RENDERER_STARTING, "the renderer's state is shared, free text is not" );
 	assert.equal( "preferences" in environment, false );
+});
+
+test("a reload preserves a bounded numeric GPU trend, a new tab segment starts clean", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.start();
+	for ( let i = 1; i <= 20; i++ ) {
+		h.live.gpu = { buffers: i, bufferBytes: i * 100, textures: 1, textureBytes: 400 };
+		beatPageLifetime( T0 + i * PAGE_LIFETIME_BEAT_MS );
+	}
+	const marker = h.marker();
+	assert.equal( marker.history.length, 16 );
+	marker.history[0].name = "private";
+	Object.assign( marker.history[0], { particleBytes: 500, actorBytes: 400, macroHunt: "bad" } );
+	Object.assign( marker.history[2], { particleBytes: 200, actorBytes: 400, macroHunt: true } );
+	marker.history[1].entities = "bad";
+	h.stored.set( KEY, JSON.stringify( marker ) );
+	const { gpuHistory } = takePreviousPage( T0 + 21 * PAGE_LIFETIME_BEAT_MS, h.hooks );
+	assert.equal( gpuHistory.length, 15 );
+	assert.equal( gpuHistory[1].particleBytes, 200 );
+	assert.equal( gpuHistory[1].actorBytes, 400 );
+	assert.equal( gpuHistory[1].macroHunt, true );
+	assert.deepEqual( gpuHistory[0], { elapsedS: 150, entities: 3, bufferBytes: 500, textureBytes: 400, world: true } );
+	assert.equal( gpuHistory.at( -1 ).bufferBytes, 2000 );
+	h.live.gpu = null;
+	h.start();
+	assert.equal( h.marker().history, undefined );
+	endPageLifetime();
+});
+
+test("only recent interrupted iOS pages send bounded phase and allocation counters", () => {
+	const page = {
+		died: true,
+		lastPhase: "private text",
+		uptimeS: 33,
+		lastEntities: 21,
+		secondsSinceLastBeat: 10,
+		lastGpu: { bufferBytes: 1048576, textureBytes: 2097152 },
+		gpuHistory: [ { bufferBytes: 1048576, textureBytes: 4194304 } ]
+	};
+	assert.equal( mobileRestartSummary( null, "iPhone" ), undefined );
+	assert.equal( mobileRestartSummary( page, "desktop" ), undefined );
+	assert.equal( mobileRestartSummary( { ...page, secondsSinceLastBeat: 121 }, "iPhone" ), undefined );
+	assert.equal(
+		mobileRestartSummary( page, "iPhone" ),
+		"iOS unclean restart phase=unknown ageSec=33 gapSec=10 entities=21 gpuMiB=3 recentPeakMiB=5"
+	);
+});
+
+test("restart telemetry separates a world hunt from loading and a later background sample", () => {
+	const h = harness();
+	const mib = 1_048_576;
+	const sample = {
+		phase: "entering-world",
+		entities: 12,
+		hidden: false,
+		macroHunt: true,
+		gpu: { buffers: 2, bufferBytes: mib, textures: 1, textureBytes: mib, actorBytes: 0, particleBytes: 0 }
+	};
+	startPageLifetime( () => sample, h.hooks );
+	sample.phase = "world";
+	sample.gpu.textureBytes = 90 * mib;
+	beatPageLifetime( T0 + PAGE_LIFETIME_BEAT_MS );
+	sample.gpu.textureBytes = 120 * mib;
+	sample.gpu.actorBytes = mib;
+	beatPageLifetime( T0 + 2 * PAGE_LIFETIME_BEAT_MS );
+	const page = takePreviousPage( T0 + 2 * PAGE_LIFETIME_BEAT_MS, h.hooks );
+	const text = mobileRestartSummary( page, "iPhone" );
+	assert.match( text, /texturesMiB=120 buffersMiB=1/ );
+	assert.match( text, /actorsMiB=1 particlesMiB=0/ );
+	assert.match( text, /hunt=on visible=yes spanSec=30 startMiB=91/ );
+	const last = page.gpuHistory.at( -1 );
+	last.hidden = true;
+	assert.match( mobileRestartSummary( page, "iPhone" ), /visible=no spanSec=0/ );
+	last.elapsedS = 1;
+	assert.doesNotMatch( mobileRestartSummary( page, "iPhone" ), /hunt=/ );
+	endPageLifetime();
 });

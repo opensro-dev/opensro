@@ -106,3 +106,30 @@ func TextdataDirOrEmpty() string {
 	}
 	return paths.TextdataDir
 }
+
+// Imports that add to families the native tests count.
+const (
+	// ImportCap110Skills adds the skill ranks of levels 91 to 100.
+	ImportCap110Skills = "cap110-skills"
+	// ImportPetsArchive adds pets of the archive clients.
+	ImportPetsArchive = "pets-archive"
+)
+
+/*
+================
+Shipped
+
+How many rows of a family the tree under test holds: the native count and
+what each content import adds to it. A release is built with imports, so a
+test that pins only the native count says nothing about the data players
+get; this one stays exact on both.
+================
+*/
+func Shipped(t testing.TB, native int, added map[string]int) int {
+	t.Helper()
+	count := native
+	for _, name := range clientdata.GameDataImports(t) {
+		count += added[name]
+	}
+	return count
+}

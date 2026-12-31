@@ -83,7 +83,7 @@ func (rt *Runtime) petCounterStun(hit petCounterHit) []wire.Frame {
 	if state == nil || state.mover.AnyFollower() == nil {
 		return nil
 	}
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReference(pet, owner)
 	if !found {
 		return nil
 	}
@@ -95,7 +95,7 @@ func (rt *Runtime) petCounterStun(hit petCounterHit) []wire.Frame {
 		}
 		index = 1
 	}
-	if !learned || skill.EffectName() != "Crushing Paw" || index == 1 && skill.Option < 2 || rt.inTown(hit.division, owner) {
+	if !learned || skill.EffectName() != "Crushing Paw" || index == 1 && skill.Option < 2 || rt.inTownAt(hit.division, owner, hit.now) {
 		state.trained.counterHits[index] = 0
 		return nil
 	}

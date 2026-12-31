@@ -36,9 +36,9 @@ const EnvJobWar = "SRO_JOB_WAR"
 const (
 	// JobWarActorRef is COS_T_BEHEMOTH (characterdata, TID 1/2/3/2).
 	JobWarActorRef uint32 = 22476
-	// jobWarActorLevel, MaxHP, walk/run, scale and radius are the
+	// JobWarActorLevel, MaxHP, walk/run, scale and radius are the
 	// transport's characterdata columns 57, 59, 46, 47, 48 and 50.
-	jobWarActorLevel = 90
+	JobWarActorLevel = 90
 	jobWarActorMaxHP = 141295
 	jobWarActorWalk  = 20
 	// jobWarActorRun is the reference's default run speed; each spawn
@@ -142,10 +142,12 @@ func AppendJobWarActor(template Template, enabled bool) (Template, error) {
 		ref.RefObjID, ref.EventActor = actor.Ref, true
 		ref.Codename, ref.OriginalCodename = actor.Codename, actor.Codename
 		ref.Name, ref.NameStrID = actor.Name, actor.NameStrID
-		ref.Level, ref.MaxHP, ref.ExpToGive, ref.MonsterType = jobWarActorLevel, jobWarActorMaxHP, 0, 0
+		ref.Level, ref.MaxHP, ref.ExpToGive, ref.MonsterType = JobWarActorLevel, jobWarActorMaxHP, 0, 0
 		ref.WalkSpeed, ref.RunSpeed = jobWarActorWalk, jobWarActorRun
 		ref.ScaleDenom, ref.BodyRadius = jobWarActorScale, actor.Radius
 		ref.PhysicalDefense, ref.MagicalDefense = jobWarActorDefense, jobWarActorDefense
+		// Only the run repairs cargo damage. Do not inherit the base monster's passive heal.
+		ref.RecoveryHP = 0
 		ref.CombatPinned = true
 		ref.DefaultSkillIDs = [10]uint32{}
 		refs[actor.Ref] = ref
@@ -159,11 +161,12 @@ func AppendJobWarActor(template Template, enabled bool) (Template, error) {
 ================
 MonsterRef.Scripted
 
-A port-only target no native rule drives: a GM training dummy or an
-event actor. Neither runs the monster AI, takes a knockdown or a
-knockback, nor pays a kill reward.
+A port-only target no native rule drives: a GM training dummy, an event
+actor or a Treasure Rush chest (treasure_chest.go). None runs the
+monster AI, takes a knockdown or a knockback, nor pays a native kill
+reward (a chest pays its own, action/treasure_chest.go).
 ================
 */
 func (r MonsterRef) Scripted() bool {
-	return r.TrainingDummy || r.EventActor
+	return r.TrainingDummy || r.EventActor || r.TreasureChest != TreasureNone
 }

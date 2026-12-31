@@ -51,7 +51,7 @@ loadPortalCatalog
 func loadPortalCatalog(dir string) (*portalCatalog, error) {
 	key := texttable.Fingerprint(filepath.Join(dir, "teleportbuilding.txt"),
 		filepath.Join(dir, "teleportdata.txt"), filepath.Join(dir, "teleportlink.txt"),
-		filepath.Join(dir, alexandria.OverlayFile))
+		filepath.Join(dir, siegeMapFile), filepath.Join(dir, alexandria.OverlayFile))
 	if monster.QinShiTombFromEnv() {
 		key += "+qinshi_tomb"
 	}
@@ -114,6 +114,7 @@ func parsePortalCatalog(dir string) (*portalCatalog, error) {
 	}
 	hiddenIDs := map[uint32]bool{}
 	hiddenCodes := map[string]bool{}
+	c.siegeMaps = readSiegeMaps(dir)
 	buildingRows := enterworld.ReadTextdataFile(filepath.Join(dir, "teleportbuilding.txt"))
 	if len(buildingRows) == 0 {
 		return nil, fmt.Errorf("teleportbuilding is absent or empty")

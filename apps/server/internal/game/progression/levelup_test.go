@@ -735,3 +735,24 @@ func TestEncodeExpUpdateShapes(t *testing.T) {
 		t.Errorf("flags byte = %d, want always 0", levelled[12])
 	}
 }
+
+/*
+================
+TestRewardsPreserveRefundedSP
+
+A reward must never destroy points refunded above the ordinary earning ceiling.
+================
+*/
+func TestRewardsPreserveRefundedSP(t *testing.T) {
+	c := levelupTestCharacter()
+	c.SkillPoints = int64Ptr(refundedSP)
+	rt := newTestRuntime(c)
+	if _, paid := rt.SkillPointsUpdater()(c, 1); paid || *c.SkillPoints != refundedSP {
+		t.Errorf("direct reward changed excess balance to %d", *c.SkillPoints)
+	}
+	c.SkillPoints = int64Ptr(refundedSP)
+	result := rt.GrantExperience(c, 0, SkillExpPerSP+1, 0)
+	if *c.SkillPoints != refundedSP || *c.SkillExp != 1 || len(result.Frames) != 1 || result.Frames[0].Opcode != wire.OpExpUpdate {
+		t.Fatalf("hunt SP = %d, remainder = %d, packets = %+v", *c.SkillPoints, *c.SkillExp, result.Frames)
+	}
+}

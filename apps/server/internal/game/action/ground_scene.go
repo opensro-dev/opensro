@@ -53,7 +53,7 @@ func (rt *Runtime) ReconcileGroundScope(s *transport.Session, divisionID string,
 	at := rt.liveSpawn(simulation.WorldKey(divisionID, c.Name), c, rt.Now().UnixMilli())
 	spawn, despawn := groundScope(bucketDrops(rt.CharacterGroundItems(divisionID, c), nil), viewerBlock(at), published,
 		make(map[uint32]struct{}))
-	rt.publishGroundScope(s, revision, spawn, despawn)
+	rt.publishGroundScope(s, revision, enterworld.ObjectIDForCharacter(c), spawn, despawn)
 }
 
 /*

@@ -30,10 +30,13 @@ nothing and the source's daily cap holds:
 
 	styria       styria-win, styria-draw or styria-loss
 	battlearena  battlearena-finish, plus battlearena-win on a win
-	ctf          ctf, whatever the result
+	ctf          ctf, whatever the result, plus ctf-high in a level
+	             bracket that opens at level 80 or above (owner
+	             2026-12-16: the high bracket pays twice the low one)
 
-Without the honor engine (SRO_ACTIVITY_HONOR off, the native default)
-nothing is tallied and nothing is paid.
+Without the honor engine (SRO_ACTIVITY_HONOR off, the native default) no
+honor is paid, and only a Styria Clash keeps its tally: its items ask who
+fought (styria_reward.go).
 
 ===========================================================================
 */
@@ -58,9 +61,17 @@ const (
 	// flagWarHonorBaseRadius is a Capture the Flag base's reach around
 	// its team spawn, in arena units (an inference; see the header).
 	flagWarHonorBaseRadius = 200.0
+	// HonorKeyCTFHigh is the ctf award's high-bracket addition, priced
+	// beside ctf in SRO_ACTIVITY_HONOR_REWARDS; unpriced, it pays nothing
+	// and the match still pays ctf.
+	HonorKeyCTFHigh = "ctf-high"
+	// flagWarHonorHighBracket is the first level bracket that pays
+	// HonorKeyCTFHigh: bracket 4 opens at a mean level of 80
+	// (flagWarBracketFor).
+	flagWarHonorHighBracket = 4
 
 	// The ledger references of one match: the honor ledger's duplicate
-	// guard. Styria has one match per division, numbered by the event;
+	// guard. Styria has one match per division, keyed by start time across restarts;
 	// an arena match is its layer and its begin.
 	styriaHonorRef      = "%s:%d"
 	battleArenaHonorRef = "%s:%d:%d"
@@ -167,10 +178,13 @@ enemy participants of a running match.
 ================
 */
 func (rt *Runtime) noteMatchHit(division string, attacker, victim *enterworld.Character, nowMs int64) {
-	if rt.HonorAwards == nil || attacker == nil || victim == nil {
+	if attacker == nil || victim == nil {
 		return
 	}
 	rt.noteStyriaHit(division, attacker, victim, nowMs)
+	if rt.HonorAwards == nil {
+		return
+	}
 	rt.noteBattleArenaHit(division, attacker, victim, nowMs)
 	rt.noteFlagWarHit(division, attacker, victim, nowMs)
 }
@@ -184,10 +198,13 @@ character, an ally on the same side of the same match.
 ================
 */
 func (rt *Runtime) noteMatchSupport(division string, supporter, ally *enterworld.Character, nowMs int64) {
-	if rt.HonorAwards == nil || supporter == nil || ally == nil || supporter.ID == ally.ID {
+	if supporter == nil || ally == nil || supporter.ID == ally.ID {
 		return
 	}
 	rt.noteStyriaSupport(division, supporter, ally, nowMs)
+	if rt.HonorAwards == nil {
+		return
+	}
 	rt.noteBattleArenaSupport(division, supporter, ally, nowMs)
 	rt.noteFlagWarSupport(division, supporter, ally, nowMs)
 }
@@ -218,7 +235,7 @@ func (rt *Runtime) noteStyriaHit(division string, attacker, victim *enterworld.C
 	match.mu.Lock()
 	defer match.mu.Unlock()
 	a, v := match.participants[attacker.ID], match.participants[victim.ID]
-	if a == nil || v == nil || !a.entered || !v.entered || a.registrant.Side == v.registrant.Side || match.closeMs != 0 {
+	if a == nil || v == nil || !a.entered || !v.entered || a.registrant.Side == v.registrant.Side || match.closeMs != 0 || nowMs >= match.endsMs {
 		return
 	}
 	match.honor.hitLocked(attacker.ID, victim.ID, nowMs)
@@ -237,7 +254,7 @@ func (rt *Runtime) noteStyriaSupport(division string, supporter, ally *enterworl
 	match.mu.Lock()
 	defer match.mu.Unlock()
 	s, a := match.participants[supporter.ID], match.participants[ally.ID]
-	if s == nil || a == nil || !s.entered || !a.entered || s.registrant.Side != a.registrant.Side || match.closeMs != 0 {
+	if s == nil || a == nil || !s.entered || !a.entered || s.registrant.Side != a.registrant.Side || match.closeMs != 0 || nowMs >= match.endsMs {
 		return
 	}
 	match.honor.supportLocked(supporter.ID, ally.ID, nowMs)
@@ -337,7 +354,7 @@ func (p *flagWarParticipant) outsideBase() bool {
 	if !p.hasPose || p.team < 0 || p.team >= len(flagWarTeamSpawns) {
 		return false
 	}
-	base := flagWarTeamSpawns[p.team]
+	base := p.camp
 	return math.Hypot(float64(p.lastSpawn.X-base.X), float64(p.lastSpawn.Z-base.Z)) > flagWarHonorBaseRadius
 }
 
@@ -390,7 +407,7 @@ func (rt *Runtime) payStyriaHonor(match *styriaMatch) {
 	match.mu.Lock()
 	dues := match.pendingHonor
 	match.pendingHonor = nil
-	ref := fmt.Sprintf(styriaHonorRef, match.division, match.seq)
+	ref := fmt.Sprintf(styriaHonorRef, match.division, match.startMs)
 	match.mu.Unlock()
 	rt.earnMatchHonor(honor.SourceStyria, ref, dues)
 }
@@ -440,16 +457,23 @@ func (rt *Runtime) payBattleArenaHonor(match *battleArenaMatch) {
 flagWarHonorDuesLocked
 
 The end's awards: one ctf award to every contributor, whatever the
-result. The caller holds mu.
+result, and HonorKeyCTFHigh beside it in a high level bracket. The
+caller holds mu.
 ================
 */
 func (match *flagWarMatch) flagWarHonorDuesLocked() []matchHonorDue {
+	keys := []string{honor.SourceCTF}
+	if match.practice {
+		keys = []string{HonorKeyCTFPractice}
+	} else if match.bracket >= flagWarHonorHighBracket {
+		keys = append(keys, HonorKeyCTFHigh)
+	}
 	var dues []matchHonorDue
 	for _, id := range match.order {
-		if match.participants[id] == nil || !match.honor.contributed[id] {
+		if match.participants[id] == nil || match.participants[id].bot != nil || !match.honor.contributed[id] || (match.practice && !match.participants[id].entered) {
 			continue
 		}
-		dues = append(dues, matchHonorDue{characterID: id, keys: []string{honor.SourceCTF}})
+		dues = append(dues, matchHonorDue{characterID: id, keys: keys})
 	}
 	return dues
 }

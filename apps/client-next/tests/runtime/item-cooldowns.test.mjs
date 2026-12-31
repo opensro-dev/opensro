@@ -43,6 +43,15 @@ function fixture( quantity = 3 ) {
 	};
 }
 const receipt = ( slot, quantity, category ) => Uint8Array.of( 1, slot, quantity, 0, 0xec, category << 3 );
+test("the server's reverse return wait shows on the reverse scroll alone", () => {
+	const row = { category: 18, group: 0x102, startedAtMs: 0, durationMs: 120000 };
+	const reverse = { typeFlags: 0x19ec, refObjId: 3795, tooltip: { fields: {} } };
+	const town = { typeFlags: 0x09ec, refObjId: 61, tooltip: { fields: {} } };
+	assert.equal( p.itemCooldown( [ row ], reverse, 119999 ), row );
+	assert.equal( p.itemCooldown( [ row ], reverse, 120000 ), undefined );
+	assert.equal( p.itemCooldown( [ row ], town, 1 ), undefined );
+	assert.equal( p.itemCooldown( [ row ], 0x19ec, 1 ), undefined, "a use still goes out: the server says how long" );
+});
 test("native recovery receipt timings, abnormal bits and category boundaries", () => {
 	for ( const country of [ 0, 1 ] ) {
 		for ( const category of [ 1, 2, 3 ] ) {

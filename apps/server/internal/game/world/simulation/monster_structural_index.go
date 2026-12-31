@@ -38,16 +38,37 @@ func structuralRef(ref monster.MonsterRef) bool {
 /*
 ================
 noteStructural
+
+Notes gid as structural, keeping the list in ascending gid order. set is
+the only way in and a structure is written rarely, so the insert keeps
+the order structuralRows reads (#4587).
 ================
 */
 func (s *monsterStorage) noteStructural(gid uint32, ref monster.MonsterRef) {
 	if !structuralRef(ref) {
 		return
 	}
-	if s.structural == nil {
-		s.structural = make(map[uint32]struct{})
+	at, found := slices.BinarySearch(s.structural, gid)
+	if found {
+		return
 	}
-	s.structural[gid] = struct{}{}
+	s.structural = slices.Insert(s.structural, at, gid)
+}
+
+/*
+================
+forgetStructural
+
+remove is the only way out: the gid leaves the structural list if it was
+on it.
+================
+*/
+func (s *monsterStorage) forgetStructural(gid uint32) {
+	at, found := slices.BinarySearch(s.structural, gid)
+	if !found {
+		return
+	}
+	s.structural = slices.Delete(s.structural, at, at+1)
 }
 
 /*
@@ -62,13 +83,8 @@ func (s *monsterStorage) structuralRows(keep func(monster.MonsterRef) bool) []mo
 	if len(s.structural) == 0 {
 		return nil
 	}
-	gids := make([]uint32, 0, len(s.structural))
-	for gid := range s.structural {
-		gids = append(gids, gid)
-	}
-	slices.Sort(gids)
-	var out []monster.Instance
-	for _, gid := range gids {
+	out := make([]monster.Instance, 0, len(s.structural))
+	for _, gid := range s.structural {
 		row, ok := s.lookup(gid)
 		if ok && keep(row.Ref) {
 			out = append(out, row)

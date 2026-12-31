@@ -4,7 +4,7 @@
 blocks.ts - ranged reads of a large pack's member blocks
 
 A large pack is read by block: adjacent members grouped into reads of up
-to 1 MiB, each fetched once per window while in flight and kept in a small
+to the block budget, each fetched once per window while in flight and kept in a small
 LRU of resident blocks. The block's name and its other members are given
 to the pack reader (packs.ts) so one window fetches a block for every
 window of the origin and stores all its members (#4268).
@@ -31,14 +31,8 @@ import { assetFailure } from "@/engine/foundation/assets/asset-recovery";
 // The ranges kept in memory after their read. A block only serves the
 // members beside the one that fetched it, and every demanded member is
 // verified into the persistent store, so a phone pays for this cache in RAM
-// it does not have: 16 blocks.
+// it does not have. Keep the resident byte caps independent of read size.
 const BLOCK_CACHE_BYTES = 16 << 20;
-// A device that reports this much memory keeps 64 blocks. A Jangan entry
-// reads its scene, art and data from about 120 MiB of blocks, and a
-// block's members are not wanted together: with 16 blocks resident, 80 of
-// its 253 block reads (75 of 192 MiB) fetched a block it had already read
-// and let go; with 64, 6 (5 MiB). A browser that reports no memory (Safari,
-// Firefox) keeps the phone's 16.
 const ROOMY_DEVICE_GIB = 4;
 const ROOMY_BLOCK_CACHE_BYTES = 64 << 20;
 // How long the blocks stay resident after the last read. The budget pays
@@ -47,8 +41,12 @@ const ROOMY_BLOCK_CACHE_BYTES = 64 << 20;
 // persistent store and the resident blocks only hold RAM: 64 MiB of the
 // asset worker in the party bench at Jangan cave B3, after 120 s idle.
 const BLOCK_IDLE_MS = 15_000;
-// The most one ranged read spans. A member larger than this is its own block.
-const BLOCK_BYTES = 1 << 20;
+// Smaller reads on the constrained budget (including Safari, where
+// deviceMemory is absent) avoid downloading unrelated neighbours during
+// startup. Keep large sequential reads on roomy devices. Any single
+// member larger than the target still gets one exact read.
+const COMPACT_BLOCK_BYTES = 256 << 10;
+const ROOMY_BLOCK_BYTES = 1 << 20;
 // Ranged reads in flight at once, per window.
 const READS_IN_FLIGHT = 4;
 // The pack's fixed header: its data cannot start before it ends.
@@ -81,11 +79,11 @@ boundaries are kept: a large model is one exact read, while hundreds of
 adjacent small textures become a handful of bounded reads.
 ================
 */
-function planBlocks( pack: PackDescriptor ) {
+function planBlocks( pack: PackDescriptor, blockBytes: number ) {
 	const table = new Map<string, Group>();
 	let group: Group | undefined;
 	for ( const entry of [ ...pack.entries ].sort( ( a, b ) => a.offset - b.offset ) ) {
-		if ( !group || entry.offset + entry.span - group.start > BLOCK_BYTES ) {
+		if ( !group || entry.offset + entry.span - group.start > blockBytes ) {
 			group = { start: entry.offset, end: entry.offset + entry.span, members: [] };
 		} else group.end = entry.offset + entry.span;
 		group.members.push( entry );
@@ -127,6 +125,7 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	const cache = new Map<string, Bytes>(), pending = new Map<string, Promise<Bytes>>();
 	const plans = new Map<string, Map<string, Group>>();
 	const budget = blockCacheBytes();
+	const blockBytes = budget === BLOCK_CACHE_BYTES ? COMPACT_BLOCK_BYTES : ROOMY_BLOCK_BYTES;
 	let resident = 0, disposed = false, rangeBytes = 0, demandedBytes = 0;
 	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	const demanded = new Set<string>();
@@ -141,7 +140,7 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	================
 	*/
 	function groupOf( pack: PackDescriptor, dataStart: number, entry: PackEntry ) {
-		const table = plans.get( pack.sha256 ) ?? planBlocks( pack );
+		const table = plans.get( pack.sha256 ) ?? planBlocks( pack, blockBytes );
 		plans.set( pack.sha256, table );
 		const group = table.get( storedRange( entry ) );
 		if ( !group || dataStart < PACK_HEADER_BYTES || dataStart + group.end > pack.bytes ) {

@@ -13,7 +13,7 @@ the native constants, each cited by address.
 import type { UiRect } from "@/engine/contracts/ui";
 
 // 59DF10: a bag page holds 32 cells, four columns of eight, 36 px apart.
-const BAG_PAGE_SLOTS = 32;
+export const BAG_PAGE_SLOTS = 32;
 const BAG_COLUMNS = 4;
 const BAG_CELL_PITCH = 36;
 const BAG_CELL_SIZE = 32;
@@ -36,6 +36,29 @@ export const BAG_TAB_STRIDE = 62;
 // The bag pane both windows hang the tab row over: GDR_INVENTORY_FRAME,
 // 176 px wide in ifinventory.txt and ifghacha.txt alike.
 export const BAG_PANE_WIDTH = 176;
+
+/*
+================
+WornPage
+
+What stands around the doll: the equipment, the avatar pieces, or the job gear
+(port-only, SRO_JOB_EQUIPMENT, #4575).
+================
+*/
+export type WornPage = "equipment" | "avatar" | "job";
+
+/*
+================
+nextWornPage
+
+The page the one button under the doll opens. The later client's goes round
+its pages the same way; without job gear it is v1.150's switch between two.
+================
+*/
+export function nextWornPage( page: WornPage, jobGear: boolean ): WornPage {
+	if ( page === "equipment" ) return "avatar";
+	return page === "avatar" && jobGear ? "job" : "equipment";
+}
 
 /*
 ================

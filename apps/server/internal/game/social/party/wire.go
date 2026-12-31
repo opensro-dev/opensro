@@ -2,7 +2,8 @@
 // party registry with its pending-invitation table (state design: parties
 // are session-scoped runtime state that legitimately dies on process
 // reboot - never persisted) plus the pinned C->S handlers (0x70D5 /
-// 0x751A invite, 0x3393 consent, 0x704F leave, 0x7664 banish) and the
+// 0x751A invite, 0x3393 consent, 0x704F leave, 0x7664 banish,
+// 0x706E appoint - port-only, later-native v1.696) and the
 // S->C emissions (0x3393 invite prompt, 0xB0D5 create ack, 0x35D6 bulk
 // info, 0x3E58 updates) fanned out with TARGETED s.Send through the
 // community presence facade - never a division broadcast. Invites are a
@@ -61,6 +62,13 @@ const (
 	// in the client's slot-exit route
 	// Fn_Wraps_SPartyData_IsLocalLeader_5b79b0).
 	OpPartyBanishRequest uint16 = 0x7664
+	// OpPartyAppointRequest: port-only, later-native (v1.696). The later
+	// client's appoint control (CNIFPartyMainWnd, UIIT_CTL_PARTY_APPOINT_MASTER)
+	// sends 0x706E {u32 memberId} for the selected slot's roster id
+	// (slot+0x328; evidence: sro_client.exe v1.696 SHA-256
+	// 8af7afc2…, VA 0xE0832F push 0x706E then Write u32). The v1.150
+	// client never composes it. Leader-only; success fans 0x3E58 type-9.
+	OpPartyAppointRequest uint16 = 0x706E
 )
 
 // OpInvitationProposal is the bidirectional 0x3393 invitation multiplex.
@@ -293,6 +301,12 @@ func DecodePartyBanishRequest(payload []byte) (uint32, error) {
 		return 0, err
 	}
 	return memberID, nil
+}
+
+// DecodePartyAppointRequest strict-decodes the later-native
+// 0x706E appoint body {u32 memberId} (same shape as banish).
+func DecodePartyAppointRequest(payload []byte) (uint32, error) {
+	return DecodePartyBanishRequest(payload)
 }
 
 // MemberRow is one masked member row as CPartyMemberInfo_ReadMasked

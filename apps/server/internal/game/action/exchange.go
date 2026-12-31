@@ -50,6 +50,18 @@ const (
 	// exchangePromptKind is the 0x3393 kind of an exchange request
 	// (client 7644E0 case 0 opens confirm box 7).
 	exchangePromptKind uint8 = 1
+
+	// The rule names an exchange offer's refusal log carries (#6278): the
+	// player's client shows one "cannot be traded" line for all of them.
+	tradeRuleSlotOutsideBag  = "slot-outside-bag"
+	tradeRuleEmptySlot       = "empty-slot"
+	tradeRuleBound           = "bound"
+	tradeRuleSummonedPet     = "summoned-pet"
+	tradeRulePetLoad         = "pet-load-untradeable"
+	tradeRuleFellowLoad      = "fellow-load-untradeable"
+	tradeRuleNoReference     = "no-item-reference"
+	tradeRuleReferenceRefuse = "reference-cannot-trade"
+	tradeRuleSealedHelmet    = "sealed-event-helmet"
 )
 
 /*
@@ -258,7 +270,11 @@ func (rt *Runtime) applyExchangeMove(division string, c *enterworld.Character, r
 		if code != 0 {
 			return failureResult(code)
 		}
-		slot, err := rt.Exchanges.AddItem(division, c.Name, exchange.Offer{BagSlot: request.SourceSlot, RefObjID: item.RefObjID, Quantity: item.Quantity, Body: offeredBody(item)})
+		if item.RewardSale && rt.exchangesWithOwnAccount(division, snapshot) {
+			logExchangeRefusal(snapshot, request.SourceSlot, item.Codename, tradeRuleOwnAccountPrize)
+			return ownAccountPrizeRefusal()
+		}
+		slot, err := rt.Exchanges.AddItem(division, c.Name, exchange.Offer{FinalTransfer: item.RewardSale, BagSlot: request.SourceSlot, RefObjID: item.RefObjID, Quantity: item.Quantity, Body: offeredBody(item)})
 		if err != nil {
 			return failureResult(exchangeMoveCode(err))
 		}
@@ -297,28 +313,52 @@ func (rt *Runtime) applyExchangeMove(division string, c *enterworld.Character, r
 ================
 exchangeOfferable
 
-A bag item that may go on the table.
+A bag item that may go on the table. Every refusal is logged with the
+rule that made it (#6278): the client prints one "cannot be traded"
+line for all of them, so the log is the only place a report can be
+traced to its rule.
 ================
 */
 func (rt *Runtime) exchangeOfferable(c *enterworld.Character, slot uint8) (inventory.Item, uint8) {
 	if slot < inventory.EquipmentSlotEnd || slot >= inventory.BagEnd(c) {
+		logExchangeRefusal(c, slot, "", tradeRuleSlotOutsideBag)
 		return inventory.Item{}, wire.ExchangeErrCannotTrade
 	}
 	item, ok := bagOf(c).At(slot)
 	if !ok {
+		logExchangeRefusal(c, slot, "", tradeRuleEmptySlot)
 		return inventory.Item{}, wire.ErrCodeInvalidRequest
 	}
-	// Tradeable below still owns the judgment; the door only names
+	// tradeRefusal below still owns the judgment; the door only names
 	// the refusal, and a summoned pet's item carries its own native
 	// refusal rather than the generic cannot-trade byte (#4490
 	// U18-01).
 	if item.Summon != nil && item.Summon.Summoned {
+		logExchangeRefusal(c, slot, item.Codename, tradeRuleSummonedPet)
 		return inventory.Item{}, wire.ExchangeErrSummonedPet
 	}
-	if !rt.Tradeable(item.Codename, item.ForgeBound || item.CharacterBound, item.EarnedBought, item.Summon) {
+	if item.RewardSale {
+		if rt.directPrize(c, slot, item) {
+			return item, 0
+		}
+		return inventory.Item{}, wire.ExchangeErrCannotTrade
+	}
+	rule := rt.tradeRefusal(item.Codename, item.ForgeBound || item.CharacterBound, item.EarnedBought, item.Summon)
+	if rule != "" {
+		logExchangeRefusal(c, slot, item.Codename, rule)
 		return inventory.Item{}, wire.ExchangeErrCannotTrade
 	}
 	return item, 0
+}
+
+/*
+================
+logExchangeRefusal
+================
+*/
+func logExchangeRefusal(c *enterworld.Character, slot uint8, codename, rule string) {
+	log.Infof("exchange: %s's offer from bag slot %d (%s) refused: %s (bag ends at %d)",
+		c.Name, slot, codename, rule, inventory.BagEnd(c))
 }
 
 /*
@@ -340,13 +380,25 @@ rule off at delivery) refuses whatever the mark says.
 ================
 */
 func (rt *Runtime) Tradeable(codename string, forgeBound bool, earnedBought bool, summon *domain.CharacterCOS) bool {
+	return rt.tradeRefusal(codename, forgeBound, earnedBought, summon) == ""
+}
+
+/*
+================
+tradeRefusal
+
+Tradeable's judgment, naming the rule that refuses ("" passes), so a
+door can log why an item stayed (#6278).
+================
+*/
+func (rt *Runtime) tradeRefusal(codename string, forgeBound bool, earnedBought bool, summon *domain.CharacterCOS) string {
 	// Port-only (forge.go, issue #1980): a bound forged item never
 	// reaches the table, however tradeable its row is.
 	if forgeBound {
-		return false
+		return tradeRuleBound
 	}
 	if summon != nil && summon.Summoned {
-		return false
+		return tradeRuleSummonedPet
 	}
 	// Port-only (#4491; the guild warehouse's rule in #4479): a pet
 	// changes hands with everything it carries, so it passes only when
@@ -356,24 +408,32 @@ func (rt *Runtime) Tradeable(codename string, forgeBound bool, earnedBought bool
 	// and it is the record every door holds: the table and the stall
 	// read the bag row, the market reads the stored row.
 	if summon != nil && !rt.carriedRowsTradeable(summon.Container) {
-		return false
+		return tradeRulePetLoad
+	}
+	// Port-only, later-native (v1.696; #4797): a Fellow's worn gear rides
+	// its scroll the same way, and its stored skill EXP never changes hands.
+	if summon != nil && !rt.fellowLoadTradeable(summon.Fellow) {
+		return tradeRuleFellowLoad
 	}
 	items := rt.deps.ItemReferences()
 	if items == nil {
-		return false
+		return tradeRuleNoReference
 	}
 	ref, ok := items.ItemRefByCodename(codename)
 	if !ok || ref == nil {
-		return false
+		return tradeRuleNoReference
 	}
 	if !earnedBought {
 		if value, present := ref.NativeFields.Lookup("canTrade"); !present || value < 1 {
-			return false
+			return tradeRuleReferenceRefuse
 		}
 	}
 	// Port-only, not native (halloween.go): a sealed event helmet never
 	// reaches the table either, however tradeable its row is.
-	return !rt.HalloweenHelmetSeal.Sealed(codename)
+	if rt.HalloweenHelmetSeal.Sealed(codename) {
+		return tradeRuleSealedHelmet
+	}
+	return ""
 }
 
 /*
@@ -391,6 +451,30 @@ func (rt *Runtime) carriedRowsTradeable(container *domain.COSContainer) bool {
 	}
 	for _, held := range container.Rows {
 		if !rt.Tradeable(held.Codename, held.ForgeBound || held.CharacterBound, held.EarnedBought, held.Summon) {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+fellowLoadTradeable
+
+Whether a Fellow's load may change hands with its scroll: no stored
+skill EXP (the owner's own progress), and every worn piece passing
+Tradeable on its own, so the bound starter set holds the scroll back.
+================
+*/
+func (rt *Runtime) fellowLoadTradeable(fellow *domain.FellowLoadout) bool {
+	if fellow == nil {
+		return true
+	}
+	if fellow.StoredSP > 0 {
+		return false
+	}
+	for _, worn := range fellow.Equipment {
+		if worn != nil && !rt.Tradeable(worn.Codename, worn.ForgeBound || worn.CharacterBound, worn.EarnedBought, nil) {
 			return false
 		}
 	}
@@ -476,11 +560,16 @@ HandleExchangeApprove
 ================
 */
 func (rt *Runtime) HandleExchangeApprove(division string, c *enterworld.Character, payload []byte) OpResult {
-	if c == nil || len(payload) != 0 {
+	if c == nil {
 		return OpResult{}
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
+	own, other, ok := rt.Exchanges.Snapshot(division, c.Name)
+	if !ok || !exchangeAcknowledged(own, other, payload) {
+		rt.AbandonExchange(division, c.Name)
+		return OpResult{Frames: []wire.Frame{{Opcode: wire.OpExchangeFailed, Payload: []byte{wire.ExchangeErrCancelled}}}}
+	}
 	both, err := rt.Exchanges.Approve(division, c.Name)
 	if err != nil {
 		return exchangeAnswer(wire.OpExchangeApproveResult, wire.ExchangeErrCancelled)
@@ -569,6 +658,10 @@ func (rt *Runtime) commitExchange(division string, c *enterworld.Character) {
 		fail(wire.ExchangeErrCancelled, wire.ExchangeErrCancelled)
 		return
 	}
+	if (finalOffer(own) || finalOffer(partnerSide)) && (partner.AccountID == "" || c.AccountID == "" || partner.AccountID == c.AccountID || !rt.exchangeInReach(division, c, partner)) {
+		fail(wire.ExchangeErrCancelled, wire.ExchangeErrCancelled)
+		return
+	}
 	codeOwn, codePartner := uint8(0), uint8(0)
 	committed := rt.deps.UpdateMany([]*enterworld.Character{c, partner}, "exchange", func() bool {
 		if c.DeletePending || partner.DeletePending {
@@ -576,9 +669,10 @@ func (rt *Runtime) commitExchange(division string, c *enterworld.Character) {
 			return false
 		}
 		mine, theirs := bagOf(c), bagOf(partner)
-		outMine, okMine := takeOffered(mine, own)
-		outTheirs, okTheirs := takeOffered(theirs, partnerSide)
-		if !okMine || !okTheirs || own.Gold > goldOf(c) || partnerSide.Gold > goldOf(partner) {
+		outMine, okMine := rt.takeOffered(c, mine, own)
+		outTheirs, okTheirs := rt.takeOffered(partner, theirs, partnerSide)
+		if !okMine || !okTheirs || own.Gold > goldOf(c) || partnerSide.Gold > goldOf(partner) ||
+			goldOf(c)-own.Gold > math.MaxInt64-partnerSide.Gold || goldOf(partner)-partnerSide.Gold > math.MaxInt64-own.Gold {
 			codeOwn, codePartner = wire.ExchangeErrCancelled, wire.ExchangeErrCancelled
 			return false
 		}
@@ -632,7 +726,7 @@ slot no longer holds what was offered, including an item rewritten in place
 since (offeredBody).
 ================
 */
-func takeOffered(bag *inventory.Inventory, side exchange.Side) ([]inventory.Item, bool) {
+func (rt *Runtime) takeOffered(c *enterworld.Character, bag *inventory.Inventory, side exchange.Side) ([]inventory.Item, bool) {
 	var out []inventory.Item
 	for _, offer := range side.Offers {
 		if offer == nil {
@@ -641,6 +735,16 @@ func takeOffered(bag *inventory.Inventory, side exchange.Side) ([]inventory.Item
 		item, ok := bag.At(offer.BagSlot)
 		if !ok || item.RefObjID != offer.RefObjID || item.Quantity != offer.Quantity || !bytes.Equal(offeredBody(item), offer.Body) {
 			return nil, false
+		}
+		if offer.FinalTransfer != item.RewardSale {
+			return nil, false
+		}
+		if offer.FinalTransfer {
+			if !rt.directPrize(c, offer.BagSlot, item) {
+				return nil, false
+			}
+			item.RewardSale = false
+			item.AccountSupply = true
 		}
 		out = append(out, item)
 	}

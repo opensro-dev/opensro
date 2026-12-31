@@ -99,8 +99,11 @@ export function createCharacterStateIndex() {
 	function indexEntities( next: readonly EntityState[] ) {
 		value.entitiesByGid = new Map();
 		value.structures = [];
-		for ( const entity of next ) value.entitiesByGid.set( entity.gid, entity );
-		for ( const entity of next ) if ( entity.kind === "structure" ) value.structures.push( entity );
+		for ( let i = 0; i < next.length; i++ ) {
+			const entity = next[i]!;
+			value.entitiesByGid.set( entity.gid, entity );
+			if ( entity.kind === "structure" ) value.structures.push( entity );
+		}
 		entities = next;
 	}
 	/*

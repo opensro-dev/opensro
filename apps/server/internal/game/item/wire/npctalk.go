@@ -74,6 +74,9 @@ func EncodeNpcDialogConfirm(promptSymbol string) []byte {
 // npcDialogExitSymbol is the Exit row of a closing answer.
 const npcDialogExitSymbol = "SN_TALK_COMMON_EXIT"
 
+// npcDialogRewardSymbol is the reply that opens a quest's reward window.
+const npcDialogRewardSymbol = "SN_TALK_COMMON_REWARD"
+
 /*
 ================
 EncodeNpcDialogOptions
@@ -100,6 +103,18 @@ with no conversation open, which ends the talk.
 */
 func EncodeNpcDialogAnswer(promptSymbol string) []byte {
 	return EncodeNpcDialogOptions(promptSymbol, []string{npcDialogExitSymbol})
+}
+
+/*
+================
+EncodeNpcDialogReward
+
+The closing line of a quest whose reward the player still has to choose: like
+EncodeNpcDialogAnswer, but its one row opens the quest's reward window.
+================
+*/
+func EncodeNpcDialogReward(promptSymbol string) []byte {
+	return EncodeNpcDialogOptions(promptSymbol, []string{npcDialogRewardSymbol})
 }
 
 /*

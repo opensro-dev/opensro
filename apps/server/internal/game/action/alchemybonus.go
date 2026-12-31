@@ -5,6 +5,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/statuseffect"
+	"opensro.online/server/internal/game/wardrobe"
 )
 
 // Derive at the transaction boundary from the effect owner. Merely learning
@@ -13,8 +14,11 @@ import (
 func (rt *Runtime) alchemyBonuses(division string, character *enterworld.Character) (int, int) {
 	var reinforce, stone uint64
 	if skills := rt.deps.SkillData(); skills != nil {
-		for _, effect := range rt.effects.Snapshot(division, character.Name) {
-			if effect.State != statuseffect.StateActive || effect.StopRequested {
+		effects := rt.effects.Snapshot(division, character.Name)
+		winner := statuseffect.PremiumWinner(effects)
+		for i := range effects {
+			effect := &effects[i]
+			if effect.State != statuseffect.StateActive || effect.StopRequested || statuseffect.PremiumSuppressed(effect.SkillID, i, winner) {
 				continue
 			}
 			if row, ok := skills.SkillByID(effect.SkillID); ok {
@@ -27,7 +31,7 @@ func (rt *Runtime) alchemyBonuses(division string, character *enterworld.Charact
 	// is a different tag and is consumed by the reinforcement rule itself.
 	if character.AvatarInventory != nil {
 		for _, row := range character.AvatarInventory.Rows {
-			if row.Slot < 0 || row.Slot > 3 {
+			if row.Slot < 0 || row.Slot > 3 || wardrobe.SuppressOptions(int(row.Slot)) {
 				continue
 			}
 			for _, value := range row.MagicOptions {

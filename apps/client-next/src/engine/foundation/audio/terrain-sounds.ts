@@ -15,7 +15,6 @@ cave pose is region-frame, not sector-local.
 
 import type { Pose } from "@/engine/contracts/gameplay";
 import { base64Bytes } from "@/engine/foundation/assets/base64";
-import { planeKindOf } from "@/engine/foundation/world/plane";
 
 export interface SoundTerrain {
 	readonly regionId: number;
@@ -220,21 +219,4 @@ export function sampleSoundTerrain( rows: readonly SoundTerrain[], pose: Pose ):
 		if ( Math.abs( row.layerHeights[i]! - height ) < Math.abs( row.layerHeights[best]! - height ) ) best = i;
 	}
 	return terrainSoundName( row.layerTypes[best]! ) ?? UNCLASSIFIED_SOUND_SURFACE;
-}
-/*
-================
-sampleFootstepSurface
-
-The footstep surface under a pose, with the dungeon floor grid read only
-while the Experimental "Dungeon floor footsteps" row is on (port-only,
-#5802): off, a dungeon pose is unclassified ground (DIRT) as #5538 left
-it. Outdoor poses sample their rows either way.
-================
-*/
-export function sampleFootstepSurface(
-	rows: readonly SoundTerrain[],
-	pose: Pose,
-	dungeonFloors: boolean
-): string {
-	return sampleSoundTerrain( dungeonFloors || planeKindOf( pose.regionId ) !== "cave" ? rows : [], pose );
 }

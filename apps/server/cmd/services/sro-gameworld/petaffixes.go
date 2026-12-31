@@ -54,7 +54,7 @@ func loadPetGearPolicy(items *action.Runtime, authorityStore *store.Store) error
 	if err != nil {
 		return fmt.Errorf("pet loot rules: %w", err)
 	}
-	log.Infof("pet loot: DB factor %.4g per normal equipment drop", items.PetGearDropFactor)
+	log.Infof("pet loot: DB factor %.4g per eligible equipment roll (Unique bonus seals share one extra piece)", items.PetGearDropFactor)
 	items.PetGearAffixes, err = loadPetGearAffixes(authorityStore)
 	if err != nil {
 		return fmt.Errorf("pet blue rules: %w", err)

@@ -34,7 +34,6 @@ import type { GeometryDraw } from "../internal/gpu-contract";
 import type { CharacterEmitters } from "./character-emitters";
 import type { CharacterModifiers } from "./character-modifiers";
 import type { CharacterPoses } from "./character-poses";
-import type { ActorScene } from "./actor-scene";
 import type { GroupFrame, PrepareFrame } from "./character-types";
 import type { GpuSockets } from "./gpu-sockets";
 import type { RenderHooks } from "./render-hooks";
@@ -50,15 +49,13 @@ const OPAQUE = 1;
 ParticleDrawPorts
 
 The owners a particle draw reads: the rows' poses and emitter histories,
-the GPU sockets that follow attached rows, the actor scene told which
-rows emit, and the mesh owner's upload for the draw itself.
+the GPU sockets that follow attached rows, and the mesh owner's upload for the draw itself.
 ================
 */
 export type ParticleDrawPorts = {
 	poses: CharacterPoses;
 	emitters: CharacterEmitters;
 	sockets: GpuSockets;
-	scene: ActorScene;
 	hooks: RenderHooks;
 	modifiers: CharacterModifiers;
 	mesh: MeshDraws;
@@ -70,7 +67,7 @@ createParticleDraws
 ================
 */
 export function createParticleDraws( ports: ParticleDrawPorts ) {
-	const { poses, emitters, sockets, scene, hooks, modifiers, mesh } = ports;
+	const { poses, emitters, sockets, hooks, modifiers, mesh } = ports;
 	// One actor's inputs to its particle streams, refilled per actor.
 	const particleRow = createParticleRow();
 
@@ -137,7 +134,6 @@ export function createParticleDraws( ports: ParticleDrawPorts ) {
 			if ( retainedRowChanged( particles, i, history, opacity ) ) {
 				writeRetainedRow( particles, i, history, opacity );
 			}
-			scene.emitting( actor.gid, history.origin );
 		}
 		particles.live = rows.length * particles.slots;
 		const draw = presentParticleStream( frame, group, p );
@@ -176,12 +172,46 @@ export function createParticleDraws( ports: ParticleDrawPorts ) {
 			particleRow.gpuPalette = paletteStreams ? paletteStreams.gpuMatrix( p, pose ) : NO_GPU_ROW;
 			particleRow.opacity = group.fading ? frame.opacity( actor ) : OPAQUE;
 			writeParticleRow( particles, i, particleRow, emitters.random );
-			scene.emitting( actor.gid, history.origin );
 		}
 		return presentParticleStream( frame, group, p );
 	}
 
 	return {
+		/*
+		================
+		reuseGroup
+
+		Every primitive in a pure graph batch is built from the same
+		ordered set of (history, instance, opacity) rows. Compare once,
+		then keep all streams live. If any stream has left the device,
+		the full path can present the others again in the same frame.
+		================
+		*/
+		reuseGroup( frame: PrepareFrame, group: GroupFrame ): boolean {
+			const { rows, batch } = group, retain = frame.geometry.retainParticleDraw;
+			if ( !retain || frame.preview || batch.draws.length !== batch.particles.length ) return false;
+			const first = batch.particles[0]!;
+			if ( first.live !== rows.length * first.slots ) return false;
+			for ( let i = 0; i < rows.length; i++ ) {
+				const actor = rows[i]!, history = emitters.history( actor.gid );
+				if (
+					!history?.graph ||
+					retainedRowChanged( first, i, history, group.fading ? frame.opacity( actor ) : OPAQUE )
+				) return false;
+			}
+			for ( let p = 0; p < batch.draws.length; p++ ) {
+				if ( !retain( batch.draws[p]! ) ) return false;
+			}
+			const probe = hooks.probe();
+			probe?.characterCount( "graph-draws-retained", batch.draws.length );
+			for ( let p = 0; p < batch.draws.length; p++ ) {
+				const draw = batch.draws[p]!;
+				if ( probe ) countStream( batch.particles[p]!, rows.length );
+				modifiers.updateModifiers( frame.geometry, group, draw, p, true );
+				frame.output.push( draw );
+			}
+			return true;
+		},
 		/*
 		================
 		drawParticles

@@ -3,7 +3,7 @@
 
 hwan_chain_test.go - the Army / Military Test chains' tools, rolls and pay
 
-Runs over the shipped data when the build has the cap-110 quest tables (it
+Runs over the shipped data when the build has the level 95 and 100 quest tables (it
 skips otherwise). The tools are driven through the same entry points the item
 lane uses; the rolls are injected, so no test depends on chance.
 
@@ -82,6 +82,13 @@ func TestHwanChainsAreGatedByLevelAndPredecessor(t *testing.T) {
 	}
 }
 
+/*
+================
+TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery
+
+Follow the summoned ghost through the personal kill event.
+================
+*/
 func TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery(t *testing.T) {
 	rt, defs := shippedHwanRuntime(t)
 	c := hwanChainCharacter(t, defs, 95, "QNO_CH_HWAN_1_1", "QNO_CH_HWAN_1_2", "QNO_CH_HWAN_1_3")
@@ -108,12 +115,25 @@ func TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery(t *testing.T) {
 	if got := summoned[0]; got.Codename != hwanGhost || got.RadiusMin != 90 || got.RadiusSpan != 10 {
 		t.Fatalf("summoned %+v, want %s on the 90 to 100 ring", got, hwanGhost)
 	}
-	// Holding the shell, the bell is refused.
-	rows, _, err := rt.PlanInventory(c, nil, itemLead(hwanShell))
+	roll := func() (uint32, error) { return 1, nil }
+	if drops := rt.MonsterDrops(c, hwanGhost, 0, roll); len(drops) != 0 {
+		t.Fatalf("shell should never drop on the ground: %v", drops)
+	}
+	rows, _, err := rt.PlanInventory(c, itemLeads(hwanPurifiedBell, 1), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.MissionInventory = rows
+	rt.NoteKillChains(c, "MOB_TQ_TOMBSTONEGHOST")
+	if hwanItemCount(c, hwanShell) != 0 {
+		t.Fatal("unrelated kill gave proof")
+	}
+	if frames, changed := rt.KillUpdater()(c, hwanGhost, 0); !changed || len(frames) == 0 || hwanItemCount(c, hwanShell) != 1 {
+		t.Fatal("the killer did not receive proof after spending the bell")
+	}
+	if extra := rt.NoteKillChains(c, hwanGhost); len(extra) != 0 || hwanItemCount(c, hwanShell) != 1 {
+		t.Fatal("duplicate proof")
+	}
 	if _, used = rt.BeginItemUse(c, hwanPurifiedBell, here, 0); used {
 		t.Fatal("the bell worked with the shell already held")
 	}
@@ -284,11 +304,6 @@ func TestSoulFragmentDeliveryRaisesTheBlueBerserkLevel(t *testing.T) {
 			t.Errorf("%s gave Blue Berserk level %d, want %d", last, rt.HwanLevel(c), want)
 		}
 	}
-}
-
-// itemLead lists one item for the inventory planner.
-func itemLead(code string) []inventory.ItemAmount {
-	return []inventory.ItemAmount{{Codename: code, Count: 1}}
 }
 
 // itemLeads lists item and count pairs for the inventory planner.

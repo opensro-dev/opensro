@@ -11,6 +11,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
@@ -29,6 +30,7 @@ const { createUiText } = await import( "../../src/engine/runtime/ui/text/text.ts
 const { normalTile } = await import( "../../src/engine/foundation/ui/normal-tile.ts" );
 const { partyProposalLayout, proposalLayout } = await import( "../../src/engine/foundation/ui/party-proposal.ts" );
 const { decodeAuthoredLayout, authoredRect } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
+const { createGuideResources } = await import( "../../src/engine/runtime/ui/guide/resources.ts" );
 const { createHudResources } = await import( "../../src/engine/runtime/ui/hud/resources.ts" );
 const { hotbarSlot } = await import( "../../src/engine/foundation/gameplay/quickslots.ts" );
 const atlas = readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" );
@@ -530,4 +532,62 @@ test("quest presentation uses the quest catalog, reward symbols and byte-joined 
 	assert.equal( catalog.records[3].rewardBody, raw.textEntries[row[4]] );
 	assert.ok( catalog.records[3].rewardBody.length > 0 );
 	assert.throws( () => decodeQuestPresentation( { ...raw, giveupWarnBytes: [] } ), /Invalid quest presentation/ );
+});
+
+test("guide reuse follows all eight sources and the session cap without sharing requests", () => {
+	const buffers = new Map();
+	let requests = 0;
+	/*
+	================
+	load
+	================
+	*/
+	function load( cap = configuredLevelCap() ) {
+		const jobs = new Map();
+		const guide = createGuideResources( {
+			available: () => 4 - jobs.size,
+			request( url ) {
+				const path = new URL( url ).pathname;
+				if ( !buffers.has( path ) ) {
+					const bytes = readPublishedAssetBytesSync( path );
+					buffers.set( path, bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength ) );
+				}
+				const id = ++requests;
+				jobs.set( id, { kind: "bytes", buffer: buffers.get( path ) } );
+				return id;
+			},
+			take( id ) {
+				const reply = jobs.get( id );
+				jobs.delete( id );
+				return reply;
+			},
+			cancel: id => jobs.delete( id )
+		}, "http://fixture.invalid" );
+		for ( let i = 0; i < 5 && !guide.data() && !guide.error(); i++ ) guide.step( true, cap );
+		assert.equal( jobs.size, 0 );
+		return guide;
+	}
+	const cap = configuredLevelCap();
+	const first = load( cap );
+	assert.equal( first.error(), null );
+	const copy = load( cap );
+	assert.equal( requests, 16 );
+	assert.equal( defined( copy.data() ).articles, defined( first.data() ).articles );
+	first.dispose();
+	assert.ok( copy.data() );
+	const lower = load( 1 );
+	assert.match( lower.error() ?? "", /Invalid quest guide record/ );
+	lower.dispose();
+	const path = "/assets/text/textuisystem.en.json";
+	const original = buffers.get( path );
+	const edited = readPublishedAssetJsonSync( path );
+	edited.entries.UIIT_STT_HELP = "Replacement guide caption";
+	buffers.set( path, new TextEncoder().encode( JSON.stringify( edited ) ).buffer );
+	const changed = load( cap );
+	assert.equal( defined( changed.data() ).caption, "Replacement guide caption" );
+	assert.notEqual( defined( copy.data() ).caption, defined( changed.data() ).caption );
+	buffers.set( path, original );
+	const restored = load( cap );
+	assert.equal( defined( restored.data() ).caption, defined( copy.data() ).caption );
+	for ( const guide of [ copy, changed, restored ] ) guide.dispose();
 });

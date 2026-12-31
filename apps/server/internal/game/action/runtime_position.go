@@ -136,7 +136,7 @@ characterSnapshotEquipment
 
 characterSnapshot for readers that never leave the worn equipment and
 never read the avatar inventory: the copy keeps only the equipment
-rows and no AvatarInventory. Convert a call site only when every
+rows and neither AvatarInventory nor JobGear. Convert a call site only when every
 reader of the copy is cleared for the narrow rows root by root (#1943
 transitive audit) - a bag or avatar reader would silently see its
 rows missing. Companion resolution walks bag rows (Companions reaches
@@ -543,7 +543,9 @@ func (rt *Runtime) mountedCosGID(
 	}
 
 	rt.deps.Read(divisionID, func() {
-		if character.ActiveCOS != nil {
+		if ride := character.MountedCOS(); ride != nil {
+			petGID, mounted = ride.GID, true
+		} else if character.ActiveCOS != nil {
 			petGID, mounted = character.ActiveCOS.GID, character.ActiveCOS.Mounted
 		}
 	})

@@ -117,7 +117,7 @@ func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Ch
 		live.Training.Queued = 0
 		unbuffed := *live
 		unbuffed.ResolveStacks = 0
-		if ref, ok := rt.cosReference(&unbuffed); ok {
+		if ref, ok := rt.cosReference(&unbuffed, owner); ok {
 			shieldMaxHP = ref.MaxHP
 		}
 		empowered = rt.spendPetSpirit(owner, live)
@@ -188,7 +188,7 @@ func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Ch
 		public = append(public, petShieldFrame(s, now, false))
 	}
 	rt.petShields.Unlock()
-	return OpResult{Frames: append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(updated, now)...), Broadcast: public}
+	return OpResult{Frames: append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(updated, now, owner)...), Broadcast: public}
 }
 
 /*
@@ -275,7 +275,7 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 		s = current
 		owner := rt.characterSnapshotCompanionAdmitted(s.key.division, rt.findCharacter(s.key.division, s.source.name), nil)
 		valid := owner != nil && enterworld.CharacterAlive(owner) && rt.petShieldRecipientAllowed(s.key.division, owner) &&
-			(rt.sookRun(s.key.division, owner) != nil || !rt.inTown(s.key.division, owner))
+			(rt.sookRun(s.key.division, owner) != nil || !rt.inTownAt(s.key.division, owner, now))
 		if valid && !s.hunt {
 			pet := owner.CompanionByGID(s.source.gid)
 			session := rt.petSessionFor(s.key.division, owner.Name, s.source.gid)
@@ -287,7 +287,7 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 			valid = recipient != nil && enterworld.CharacterAlive(recipient) &&
 				rt.petShieldRecipientAllowed(s.key.division, recipient) &&
 				domain.CharacterWorldInstance(recipient) == domain.CharacterWorldInstance(owner) &&
-				(rt.sookRun(s.key.division, recipient) != nil || !rt.inTown(s.key.division, recipient))
+				(rt.sookRun(s.key.division, recipient) != nil || !rt.inTownAt(s.key.division, recipient, now))
 		}
 		if valid && recipient != nil && recipient.Name != owner.Name {
 			_, valid = rt.auraParty(s.key.division, owner)[s.key.gid]
@@ -338,7 +338,7 @@ func (rt *Runtime) burstPetShield(s petShield, owner *enterworld.Character, at s
 	}
 	liveOwner := rt.findCharacter(s.key.division, owner.Name)
 	pet := owner.CompanionByGID(s.source.gid)
-	ref, ok := rt.cosReference(pet)
+	ref, ok := rt.cosReference(pet, owner)
 	if !ok || len(ref.Parameters.DefaultSkillIDs) == 0 {
 		return nil
 	}
@@ -390,8 +390,8 @@ Hit-time exclusion without reading character storage inside its write door.
 ================
 */
 func (rt *Runtime) petShieldRecipientAllowed(division string, c *enterworld.Character) bool {
-	return rt.AttackPetExpansion && !rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) &&
-		(domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance || rt.sookRun(division, c) != nil)
+	return rt.petExpansionOwnerAllowed(c) || rt.AttackPetExpansion && !rt.inFreeBattle(c) &&
+		!wearsJobSuit(c, rt.deps.ItemReferences()) && rt.sookRun(division, c) != nil
 }
 
 /*

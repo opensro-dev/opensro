@@ -64,6 +64,8 @@ test(
 						await new Promise( requestAnimationFrame );
 					}
 					if ( renderer.phase() !== "running" ) throw Error( renderer.error() );
+					const { effectsReady } = await import( "/tests/browser/effects-ready.mjs" );
+					await effectsReady( renderer );
 					renderer.setWorld( { id: "fireworks", originRegion: 257, groups: [], warnings: [] } );
 					renderer.setWorldCamera( {
 						eye: [ 0, 140, -350 ],
@@ -104,14 +106,12 @@ test(
 								}
 						);
 						const { model, imagePaths } = await decodeEffect( path );
-						const images = await Promise.all( imagePaths.map( async p => {
-							const r = await fetch( p );
-							if ( !r.ok ) throw Error( "Texture HTTP " + r.status + " " + p );
-							return createImageBitmap( await r.blob(), {
-								premultiplyAlpha: "none",
-								colorSpaceConversion: "none"
-							} );
-						} ) );
+						const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
+						const images = await Promise.all(
+							imagePaths.map( p =>
+								publishedBitmap( p, { premultiplyAlpha: "none", colorSpaceConversion: "none" } )
+							)
+						);
 						renderer.setCharacterModel( path, {
 							...model,
 							images: images.map( b => ({ width: b.width, height: b.height }) )

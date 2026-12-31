@@ -11,8 +11,9 @@ port-only, not native.
 
 ===========================================================================
 */
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { AssetOwner } from "@/engine/contracts/assets";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { UiControl, UiEvent, UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
@@ -37,6 +38,7 @@ import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
 import { type LaterPageSet, arenaMapOn, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	betaPlayerSign,
+	betaSignIcon,
 	expandedWorldMapOn,
 	worldMapDemand,
 	worldMapDungeonOf,
@@ -53,10 +55,12 @@ import {
 	mapLabelVisible
 } from "@/engine/foundation/ui/world-map";
 import { guideDungeonGround, guideMonsterTarget, guideOverlay, guideRace } from "@/engine/foundation/ui/worldmap-guide";
+import { missionZoneCentre, missionZones } from "@/engine/foundation/ui/mission-zones";
 import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { huntingPose } from "@/engine/foundation/gameplay/hunting";
 import { HUNTING_AREA_PREFIX, HUNTING_MONSTER_SIGN } from "@/engine/foundation/ui/hunting-guide";
 import { UNIQUE_NEST_SIGN } from "@/engine/foundation/ui/unique-nests";
+import type { AuthoredControlPaint, UiAuthoredFrame, UiWindowMark, WindowPaint } from "../frame/frame-contract";
 import { createHuntingGuideHud } from "./hunting-guide";
 import type { FortressMapCatalog } from "@/engine/foundation/gameplay/fortress-map";
 import {
@@ -70,7 +74,15 @@ import {
 import { createUniqueNestsHud } from "./unique-nests";
 import { type ReverseMapLayer, reverseMapButtons } from "./reverse-map-buttons";
 import { reverseMapFloors } from "@/engine/foundation/gameplay/reverse-return-map";
-import { cavePageHits, cavePageImages, mapSignName } from "./map-cave-page";
+import {
+	cavePageHits,
+	cavePageImages,
+	MAP_ROSTER_PREFIX,
+	mapHitRect,
+	mapRosterHit,
+	mapRosterId,
+	mapSignName
+} from "./map-cave-page";
 import {
 	GUIDE_MONSTER,
 	GUIDE_TREE_ART,
@@ -78,6 +90,7 @@ import {
 	MAP_CHROME_V1696_ART,
 	MAP_WINDOW_HEIGHT,
 	MAP_WINDOW_WIDTH,
+	MISSION_ZONES_CONTROL,
 	createMapToolsHud,
 	mapFootDepth,
 	mapLeftReach,
@@ -93,6 +106,18 @@ const WORLD_MAP_WIDTH = MAP_WINDOW_WIDTH, WORLD_MAP_HEIGHT = MAP_WINDOW_HEIGHT;
 // at native scale for panning; the generic window fit would otherwise draw
 // the whole window, labels included, at a fraction of their size.
 const COMPACT_MAP_MARGIN = 4;
+export const HUNTING_TOGGLE = "map-hunting-toggle";
+const HUNTING_LABEL = "Hunting areas";
+const HUNTING_COMPACT = "Hunting";
+const HUNTING_MARGIN = 8;
+const HUNTING_TOP = 7;
+const HUNTING_HEIGHT = 20;
+const HUNTING_BOX = 16;
+const HUNTING_INSET = (HUNTING_HEIGHT - HUNTING_BOX) / 2;
+const HUNTING_TEXT_LEFT = HUNTING_MARGIN + HUNTING_INSET + HUNTING_BOX + 4;
+const HUNTING_TEXT_COLOR = [ .96, .88, .66, 1 ] as const;
+const HUNTING_ON = tickBoxArt( "check", true );
+const HUNTING_OFF = tickBoxArt( "check", false );
 const ROOT = "Media/";
 // Job war: the dungeon pages' blue teleporter sign marks the
 // Behemoth; JOB_WAR_MAP_ID + gid is its button (ui.ts asks to teleport).
@@ -100,26 +125,15 @@ const JOB_WAR_SIGN = nativeImage( ROOT + "interface/worldmap/dungeon/map_world_i
 export const JOB_WAR_MAP_ID = "jobwar-map:";
 // The sign is drawn larger than the map's other signs, centred on its point.
 const JOB_WAR_SIGN_SIZE = 28;
-// 57CE80's roster passes (apprenticeship 57D2FC, party 57D7D8) test the
-// pointer the map stores on every move (57FB9E, +0x7C8/+0x7CC) against each
-// sign inset by 2.0 (C46208), then draw that member's name above the
-// sign's centre (mapSignName, map-cave-page.ts).
-const MAP_ROSTER_PREFIX = "map-roster:";
-const MAP_ROSTER_HOVER_INSET = 2;
+// The beta roster's sign size: every other player, AI agents included, at
+// the minimap's 8 px actor dot. The agents keep their own sign art, not a
+// larger sign.
+const BETA_PLAYER_SIGN_SIZE = 8;
 // A fortress page's structure markers take the helper bubble (client
 // 57FD11-57FDDB tests each overlay entry inset by 2, as the roster signs).
 const MAP_FORTRESS_PREFIX = "map-fortress:";
 // The reverse return floor menu's labels (a CIFButton's default white).
 const WHITE_TEXT = [ 1, 1, 1, 1 ] as const;
-
-/*
-================
-mapRosterId
-================
-*/
-function mapRosterId( row: { readonly kind: string; readonly name: string; } ): string {
-	return MAP_ROSTER_PREFIX + row.kind + ":" + row.name;
-}
 
 /*
 ================
@@ -131,22 +145,6 @@ interface MapHudOptions {
 	base: string;
 	experimental: { state(): { saved: ExperimentalOptions; }; restore( value: ExperimentalOptions ): void; };
 	saveExperimental?: ( value: ExperimentalOptions ) => void;
-}
-
-/*
-================
-mapHitRect
-
-A sign's pointer test: the sign inset by 2 on every side (client 57D2FC,
-57FD81), cut to the map area; null when nothing of it is left.
-================
-*/
-function mapHitRect( rect: UiRect, clip: UiRect ): UiRect | null {
-	const left = Math.max( rect[0] + MAP_ROSTER_HOVER_INSET, clip[0] ),
-		top = Math.max( rect[1] + MAP_ROSTER_HOVER_INSET, clip[1] );
-	const right = Math.min( rect[0] + rect[2] - MAP_ROSTER_HOVER_INSET, clip[0] + clip[2] );
-	const bottom = Math.min( rect[1] + rect[3] - MAP_ROSTER_HOVER_INSET, clip[1] + clip[3] );
-	return right > left && bottom > top ? [ left, top, right - left, bottom - top ] : null;
 }
 
 /*
@@ -218,13 +216,25 @@ interface MapPaint {
 	quads: UiQuad[];
 	controls: UiControl[];
 	hudCopy: ( key: string ) => string;
-	beginWindow: () => readonly [number, number, number, number];
-	endWindow: ( mark: readonly [number, number, number, number], owner?: string, source?: UiRect ) => void;
-	windowBox: ( title: string, x: number, y: number, width: number, height: number ) => void;
-	authoredButton: ( node: AuthoredControl, x: number, y: number, id: string, label: string ) => void;
-	closeButton: ( x: number, y: number, id: ReturnType<typeof panelCloseId> ) => void;
-	image: ( rect: UiRect, path: string ) => void;
+	frame: UiAuthoredFrame;
+	draw: MapWindowPaint;
 }
+
+/*
+================
+MapWindowPaint
+
+What the map window draws with. source is the window's own rect: its page
+tiles reach past it through a clip, and the fit measures this instead.
+================
+*/
+export type MapWindowPaint =
+	& Pick<AuthoredControlPaint, "authoredButton" | "image">
+	& Pick<WindowPaint, "beginWindow" | "closeButton" | "windowBox">
+	& {
+		endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string, source: UiRect ): void;
+		rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; textureId?: string; } ): void;
+	};
 
 /*
 ================
@@ -241,7 +251,8 @@ interface MapDetails {
 	quads: UiQuad[];
 	text: MapText;
 	resources: MapImages;
-	rect: ( rect: UiRect, color: UiQuad["color"], texture?: string ) => void;
+	frame: UiAuthoredFrame;
+	draw: Pick<MapWindowPaint, "rect">;
 }
 
 /*
@@ -266,6 +277,38 @@ MapImages
 interface MapImages {
 	has( path: string ): boolean;
 	size( path: string ): readonly [number, number] | undefined;
+}
+
+/*
+================
+huntingToggle
+
+The small map leaves less room before its centred title. Keep the whole
+visible caption clickable and explain the shorter one on hover.
+================
+*/
+function huntingToggle( input: MapPaint, [x, y, width]: UiRect, caption: string, selected: boolean ) {
+	const { text, controls, paths, quads, full } = input;
+	const room = (width - text.run( caption, 0, 0 ).width) / 2 - HUNTING_TEXT_LEFT - HUNTING_MARGIN;
+	const compact = text.run( HUNTING_LABEL, 0, 0 ).width > room;
+	const label = compact ? HUNTING_COMPACT : HUNTING_LABEL;
+	const labelWidth = Math.max( 0, Math.min( room, text.run( label, 0, 0 ).width ) );
+	const left = x + HUNTING_MARGIN, top = y + HUNTING_TOP;
+	paths.push( HUNTING_ON, HUNTING_OFF );
+	input.draw.image( input.frame, {
+		r: [ left + HUNTING_INSET, top + HUNTING_INSET, HUNTING_BOX, HUNTING_BOX ],
+		path: selected ? HUNTING_ON : HUNTING_OFF
+	} );
+	const line: UiRect = [ x + HUNTING_TEXT_LEFT, top, labelWidth, HUNTING_HEIGHT ];
+	if ( labelWidth ) quads.push( ...text.quads( label, line, full, HUNTING_TEXT_COLOR, { vAlign: 1 } ) );
+	controls.push( {
+		id: HUNTING_TOGGLE,
+		kind: "button",
+		label: HUNTING_LABEL,
+		...compact ? { helpText: (selected ? "Hide" : "Show") + " hunting areas" } : {},
+		rect: [ left, top, HUNTING_TEXT_LEFT + labelWidth, HUNTING_HEIGHT ],
+		selected
+	} );
 }
 
 /*
@@ -423,7 +466,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 		================
 		*/
 		shortcut( id: string ) {
-			if ( guideAvailable && mapPage === 0 && id === "map-hunting-toggle" ) {
+			if ( guideAvailable && mapPage === 0 && id === HUNTING_TOGGLE ) {
 				const saved = experimental.state().saved;
 				experimental.restore( { ...saved, monsterGuide: !saved.monsterGuide } );
 				options.saveExperimental?.( experimental.state().saved );
@@ -446,6 +489,23 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			mapPan = [ 0, 0 ];
 			mapCenter = { ...center };
 			mapPage = worldMapPageAt( center, mapLayout );
+		},
+		/*
+		================
+		showZone
+
+		The Server Mission panel's "Show on map" (port-only, custom,
+		2026-12-21): the "Mission zones" box ticked and the world page
+		centred on the zone, where the zones are drawn.
+		================
+		*/
+		showZone( center: Pose ) {
+			mapTools.missionZones.show();
+			mapTools.clearView();
+			mapFollow = false;
+			mapPan = [ 0, 0 ];
+			mapCenter = { ...center };
+			mapPage = 0;
 		},
 		/*
 		================
@@ -487,7 +547,10 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					// A guide monster stays on the world page: its hunting
 					// ground is drawn there only (sub_e75d50), and the town
 					// page its point falls in would hide the yellow tiles.
-					mapPage = id.startsWith( GUIDE_MONSTER ) ? 0 : worldMapPageAt( picked, mapLayout );
+					// The Server Mission zones are drawn there only too.
+					mapPage = id.startsWith( GUIDE_MONSTER ) || id === MISSION_ZONES_CONTROL ?
+						0 :
+						worldMapPageAt( picked, mapLayout );
 					mapTools.clearView();
 				}
 				return true;
@@ -555,16 +618,23 @@ export function createWorldMapHud( options: MapHudOptions ) {
 		drag
 		================
 		*/
-		drag( event: Extract<UiEvent, { kind: "drag"; }> ) {
+		drag( event: Extract<UiEvent, { kind: "drag"; }>, touchPose?: Pose | null ) {
 			if ( mapTools.drag( event.id, event.dy ) ) return;
 			if ( event.id === "map-drag" ) {
 				mapX = Math.max( 0, mapX + event.dx );
 				mapY = Math.max( 0, mapY + event.dy );
 			} else if (
-				(event.id === "map-pan" || event.id.startsWith( MAP_ROSTER_PREFIX ) ||
-					event.id.startsWith( "map-town:" ) ||
-					event.id.startsWith( HUNTING_AREA_PREFIX )) && !mapFollow
+				event.id === "map-pan" || event.id.startsWith( MAP_ROSTER_PREFIX ) ||
+				event.id.startsWith( "map-town:" ) || event.id.startsWith( HUNTING_AREA_PREFIX )
 			) {
+				// On touch the first deliberate swipe unpins the view, as if
+				// the follow pin was tapped. Mouse AUTO still follows the player.
+				if ( mapFollow && touchPose && (event.dx || event.dy) ) {
+					mapTools.clearView();
+					mapFollow = false;
+					mapCenter = heldCenter( touchPose );
+				}
+				if ( mapFollow ) return;
 				mapPan = [ mapPan[0] + event.dx, mapPan[1] + event.dy ];
 			}
 		},
@@ -643,12 +713,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				quads = input.quads,
 				controls = input.controls,
 				hudCopy = input.hudCopy,
-				beginWindow = input.beginWindow,
-				endWindow = input.endWindow,
-				windowBox = input.windowBox,
-				authoredButton = input.authoredButton,
-				closeButton = input.closeButton,
-				image = input.image;
+				frame = input.frame,
+				draw = input.draw;
 			// A page's caption string: a town's UIIT_STT_ text, a fortress's
 			// SN_ object text (576949), or a later regional page's own text.
 			const pageName = ( page: { readonly name: string; readonly caption?: string; } ) => {
@@ -699,7 +765,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			const footDepth = mapFootDepth( !!input.later );
 			const mapWidth = Math.min(
 					mapSmall ? 268 : WORLD_MAP_WIDTH,
-					Math.max( 0, area[2] - COMPACT_MAP_MARGIN * 2 )
+					Math.max( 0, area[2] - Math.max( COMPACT_MAP_MARGIN * 2, mapLeftReach( false ) ) )
 				),
 				mapHeight = Math.min(
 					mapSmall ? 296 : WORLD_MAP_HEIGHT,
@@ -728,6 +794,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// sprite swap, and off-page members are simply clipped by the window.
 			// The quest pass draws the tracked quest's targets; port-only, the
 			// quest tracker row widens it to every active quest (#840).
+			const mapOpen = panel === "Map";
 			const mapMarkers: MapMarker[] = [];
 			const roster = pose ? rosterPositions( pose, game ?? null, next.entities ) : [];
 			// The party set is read only by the beta pass below, so it is
@@ -790,7 +857,11 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				}
 				// Port-only: the spot a quest tool is used at (quest-locations.ts).
 				for (
-					const spot of questLocationTargets( game?.quests, experimental.state().saved.questTrackerMarkers )
+					const spot of questLocationTargets(
+						game?.quests,
+						experimental.state().saved.questTrackerMarkers,
+						trackedQuest
+					)
 				) {
 					if ( !minimapSameFloor( pose, spot, game ?? null ) ) continue;
 					mapMarkers.push( {
@@ -814,18 +885,28 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				// Beta operator roster (port-only, beta-map.ts): every other online
 				// player, drawn before the party pass so party signs stay on top.
 				betaStart = mapMarkers.length;
+				// A closed map needs each sign texture once. The roster can
+				// contain hundreds of players sharing the same three signs.
+				const closedSigns = !mapOpen && game?.betaPlayers?.length ? new Set<string>() : null;
 				for ( const player of game?.betaPlayers ?? [] ) {
 					if ( player.gid === game?.localGid || partyGids?.has( player.gid ) ) continue;
-					const { path, ai } = betaPlayerSign( player.name );
-					const size = ai ? 12 : 8;
-					betaRoster.push( {
-						kind: "beta",
-						name: player.name,
-						regionId: player.regionId,
-						x: player.x,
-						z: player.z,
-						size
-					} );
+					if ( closedSigns ) {
+						const icon = betaSignIcon( player.name );
+						if ( closedSigns.has( icon ) ) continue;
+						closedSigns.add( icon );
+					}
+					const { path } = betaPlayerSign( player.name );
+					const size = BETA_PLAYER_SIGN_SIZE;
+					if ( mapOpen ) {
+						betaRoster.push( {
+							kind: "beta",
+							name: player.name,
+							regionId: player.regionId,
+							x: player.x,
+							z: player.z,
+							size
+						} );
+					}
 					mapMarkers.push( {
 						regionId: player.regionId,
 						x: player.x,
@@ -862,7 +943,6 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// demand is computed without the projection (worldMapDemand). Its label
 			// glyphs (the largest allocation of a HUD step) and click hits are built
 			// while it is open. The font atlas is demanded either way.
-			const mapOpen = panel === "Map";
 			// A dungeon floor with a page shows it; the rest keep the world map.
 			// The tools (issue #3167) may overrule the page: a chosen floor,
 			// or a dungeon opened from its entrance while the player is out.
@@ -919,6 +999,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 							new Set( caveRoster.map( row => row.name ) )
 						),
 						...caveRoster.map( row => ({
+							kind: row.kind,
+							name: row.name,
 							x: row.x,
 							z: row.z,
 							path: nativeImage( ROOT + "interface/worldmap/wmap_sign_" + row.kind + ".ddj" )
@@ -988,6 +1070,17 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			const levelGround = mapProjection && mapPage === 0 && pose ?
 				mapTools.levelGround(
 					lastLevel,
+					worldMapFrame( mapPage, mapClip, mapPan, mapCenter ?? mapViewPose( pose ), mapLayout ),
+					mapClip
+				) :
+				null;
+			// Port-only, custom: the running Server Mission events' zones,
+			// offered while the Experimental row shows the mission UI and
+			// drawn on the world page while the foot's switch is on.
+			const zones = experimental.state().saved.serverMissions ? missionZones( game?.serverMission ) : [];
+			const zoneGround = mapProjection && mapPage === 0 && pose ?
+				mapTools.missionZones.overlay(
+					zones,
 					worldMapFrame( mapPage, mapClip, mapPan, mapCenter ?? mapViewPose( pose ), mapLayout ),
 					mapClip
 				) :
@@ -1114,6 +1207,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					// whole tile square: each waits for its own texture.
 					...(levelGround?.quads ?? []).filter( q => resources.has( q.texture ) ),
 					...(guideGround?.quads ?? []).filter( q => resources.has( q.texture ) ),
+					// A disc is untextured; a hunting ground's tint waits for its mask.
+					...(zoneGround?.quads ?? []).filter( q => q.texture === "" || resources.has( q.texture ) ),
 					...mapProjection.overlay,
 					...(mapOpen ? mapProjection.labels : []).flatMap( ( { label: entry, x, y, clip } ) => {
 						const width = text.run( entry.text, 0, entry.font ).width,
@@ -1132,7 +1227,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					...mapSigns
 				] :
 				[];
-			if ( caveMap ) mapHits.push( ...cavePageHits( caveMap ) );
+			if ( caveMap ) mapHits.push( ...cavePageHits( caveMap, mapClip ) );
 			// Several icons can open one page (the three fort_worldmap icons
 			// 91006-91008 all open 1001): each later one gets a "#n" suffix so
 			// control identities stay unique; the activation reads the page id.
@@ -1165,19 +1260,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					} );
 				}
 			}
-			for ( const { point, rect } of rosterSigns ) {
-				const hit = mapHitRect( rect, mapClip );
-				if ( !hit ) continue;
-				// The native test reads the pointer, not a control: the sign never
-				// takes the press, so a drag that starts on it still pans the map.
-				mapHits.push( {
-					id: mapRosterId( point ),
-					label: point.name,
-					rect: hit,
-					kind: "region",
-					draggable: true
-				} );
-			}
+			for ( const { point, rect } of rosterSigns ) mapHits.push( ...mapRosterHit( point, rect, mapClip ) );
 			// Port-only: the reverse return map points while the map holds a scroll.
 			if ( mapOpen && pose && !caveMap && reverseScrollHud.mapping() ) {
 				// A dungeon group's floors are never painted: its flag's menu
@@ -1238,9 +1321,11 @@ export function createWorldMapHud( options: MapHudOptions ) {
 						color: [ 1, 1, 1, 1 ],
 						clip: mapClip
 					} );
+					const id = JOB_WAR_MAP_ID + point.gid;
+					if ( hover === id ) mapImages.push( ...mapSignName( text, point.name, x, y, mapClip ) );
 					mapHits.push( {
-						id: JOB_WAR_MAP_ID + point.gid,
-						label: "Caravan",
+						id,
+						label: point.name,
 						rect: sign,
 						kind: "button"
 					} );
@@ -1251,6 +1336,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					...(mapGuide?.paths ?? []),
 					...(levelGround?.paths ?? []),
 					...(guideGround?.paths ?? []),
+					...(zoneGround?.paths ?? []),
 					...(guideCaveGround?.paths ?? []),
 					...mapImages.map( q => q.texture ).filter( Boolean )
 				);
@@ -1306,7 +1392,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				// Map tiles and icons stream in as a pan reveals them (demanded above, and
 				// absent textures simply do not draw). Gating admission on them disabled
 				// map-pan mid-drag, which cancelled the drag. Chrome stays gated.
-				const admission = beginWindow();
+				const admission = draw.beginWindow( frame );
 				const mw = mapWidth, mh = mapHeight, mx = mapLeft, my = mapTop;
 				if ( mapFollow && poseOnMap ) {
 					mapPage = worldMapPageAt( poseOnMap, mapLayout );
@@ -1325,7 +1411,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 							hudCopy( "UIIT_PAG_LOCALMAP" ) + " - " + pageName( page ) :
 							hudCopy( "UIIT_PAG_WORLDMAP" )) ||
 						"World Map";
-				windowBox( caption, mx, my, mw, mh );
+				draw.windowBox( frame, { title: caption, x: mx, y: my, width: mw, height: mh } );
 				const inner = mapClip;
 				// The map surface is CIFWorldMap itself, not a CIFButton: pressing or
 				// dragging it never activates or plays SND_BUTTON_CLICK.
@@ -1338,41 +1424,15 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				} );
 				quads.push( ...mapImages );
 				controls.push( ...(mapGuide?.controls ?? []), ...mapHits );
-				if ( guideAvailable && mapPage === 0 && !caveMap ) {
-					paths.push(
-						nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" ),
-						nativeImage( ROOT + "interface/ifcommon/com_checkbutton_off.ddj" )
-					);
-					image(
-						[ mx + 10, my + 10, 16, 16 ],
-						nativeImageState(
-							ROOT + "interface/ifcommon/com_checkbutton.ddj",
-							mapGuideEnabled ? "_on" : "_off"
-						)
-					);
-					quads.push(
-						...text.quads( "Hunting", [ mx + 30, my + 10, 48, 17 ], full, [ .96, .88, .66, 1 ], {
-							vAlign: 1
-						} )
-					);
-					controls.push( {
-						id: "map-hunting-toggle",
-						kind: "button",
-						label: "Hunting areas",
-						helpText: (mapGuideEnabled ? "Hide" : "Show") + " hunting areas",
-						rect: [ mx + 8, my + 7, 73, 20 ],
-						selected: mapGuideEnabled
-					} );
-				}
 				const nodes = hudData.map;
-				authoredButton(
-					{ ...nodes.GDR_WM_BTN_WNDSIZE!, rect: [ mw - 44, 10, 16, 16 ] },
-					mx,
-					my,
-					"map-size",
-					"Change map size"
-				);
-				closeButton( mx + mw - 26, my + 10, panelCloseId( "Map" ) );
+				draw.authoredButton( frame, {
+					node: { ...nodes.GDR_WM_BTN_WNDSIZE!, rect: [ mw - 44, 10, 16, 16 ] },
+					ox: mx,
+					oy: my,
+					id: "map-size",
+					label: "Change map size"
+				} );
+				draw.closeButton( frame, mx + mw - 26, my + 10, panelCloseId( "Map" ) );
 				// The tools strip and drawer (issue #3167) draw inside
 				// the window, above the map and its hits.
 				const tools = mapTools.present( {
@@ -1395,6 +1455,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					strings: hudData.strings,
 					levelNote: input.caveMaps?.monsterLevelNote,
 					offerUniqueSpawns: experimental.state().saved.uniqueSpawnPoints,
+					missionZoneCentre: missionZoneCentre( zones ) ?? undefined,
 					later: input.later,
 					icons: (mapProjection?.hits ?? []).map( hit => hit.rect ),
 					doors: pageIcons,
@@ -1408,6 +1469,10 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				paths.push( ...tools.paths );
 				quads.push( ...tools.quads );
 				controls.push( ...tools.controls );
+				// The map corner covers the checkbox if it paints last.
+				if ( guideAvailable && mapPage === 0 && !caveMap ) {
+					huntingToggle( input, [ mx, my, mw, mh ], caption, mapGuideEnabled );
+				}
 				// The reverse floor menu is its own window in the v1.188
 				// client: above the map, its tools and the window edge.
 				if ( reverseMenu ) {
@@ -1425,7 +1490,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				}
 				// The page tiles reach past the window through mapClip; the
 				// window rect is what the compact fit must measure.
-				endWindow( admission, "primary", [ mx, my, mw, mh + footDepth ] );
+				draw.endWindow( frame, admission, "primary", [ mx, my, mw, mh + footDepth ] );
 			}
 			return hover;
 		},

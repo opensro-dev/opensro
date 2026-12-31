@@ -49,6 +49,9 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 	if c.NoAssimilation, err = alchemy.NoAssimilationFromEnv(); err != nil {
 		return err
 	}
+	if c.StoneCheckFirst, err = alchemy.StoneCheckFirstFromEnv(); err != nil {
+		return err
+	}
 	// Later-native (v1.696, #3915): the degree-12 dismantle tier.
 	if c.AlchemyBox, err = alchemy.AlchemyBoxFromEnv(); err != nil {
 		return err
@@ -57,6 +60,33 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 	c.Nasrun = nasrun.Enabled(os.Getenv(nasrun.Env))
 	// Port-only, not native (#3906): Magic Cube in the reinforce elixir slot.
 	c.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
+	sockets, err := alchemy.SocketAlchemyFromEnv()
+	if err != nil {
+		return err
+	}
+	if sockets {
+		if c.Sockets, err = c.LoadSocketRules(rt.skillIDByCodename); err != nil {
+			return err
+		}
+	}
+	recipes, err := alchemy.CraftSourcesFromEnv()
+	if err != nil {
+		return err
+	}
+	if recipes.Any() {
+		if c.Crafting, err = c.LoadCraftRules(dir, recipes); err != nil {
+			return err
+		}
+	}
+	awaken, err := alchemy.AwakenStonesFromEnv()
+	if err != nil {
+		return err
+	}
+	if awaken {
+		if c.Awaken, err = c.LoadAwakenRules(dir); err != nil {
+			return err
+		}
+	}
 	rt.Alchemy = c
 	return nil
 }
@@ -103,6 +133,9 @@ Registers the alchemy request handlers on the transport hub.
 ================
 */
 func (rt *Runtime) registerAlchemy(hub *transport.Hub) {
+	rt.registerSockets(hub)
+	rt.registerCrafting(hub)
+	rt.registerAwakening(hub)
 	for _, opcode := range []uint16{alchemy.OpCompound, alchemy.OpDissolve} {
 		hub.Handle(opcode, func(session *transport.Session, opcode uint16, payload []byte) {
 			character, division, bound := enterworld.SessionCharacter(rt.deps, session)
@@ -236,7 +269,10 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 		reinforceBonus, stoneBonus := rt.alchemyBonuses(division, character)
 		var result alchemy.Outcome
 		if op == alchemy.OpReinforceResult {
-			result, err = rt.Alchemy.Reinforce(before, slots, reinforceBonus, rt.AlchemyRoll)
+			// Port-only (SRO_SERVER_MISSIONS): the reward event's bonus
+			// at this attempt's own instant (alchemy_event.go).
+			bonus := alchemy.ReinforceBonus{Stat: reinforceBonus, Event: rt.reinforceEventBonus(division, rt.Now().UnixMilli())}
+			result, err = rt.Alchemy.Reinforce(before, slots, bonus, rt.AlchemyRoll)
 		} else {
 			result, err = rt.Alchemy.Stone(before, slots, magic, stoneBonus, rt.AlchemyRoll)
 		}
@@ -244,6 +280,12 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 			return false
 		}
 		frames = alchemy.ResultFrames(op, before, result)
+		// Port-only (SRO_SERVER_MISSIONS): after the reply is built, so it
+		// stays the native one; the observer may only give the item its
+		// persistent identity, which no frame carries.
+		if op == alchemy.OpReinforceResult {
+			rt.observeReinforce(division, result)
+		}
 		outcome = result
 		for _, item := range before {
 			if item.Slot == result.Target {
@@ -253,6 +295,7 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 				}
 			}
 		}
+		rt.noteAlchemy(character, op, targetItem, before, slots, result)
 		character.MissionInventory = alchemyRows(character.MissionInventory, before, result.Items)
 		if rt.UpdateQuestInventory != nil {
 			quest, _ := rt.UpdateQuestInventory(character)
@@ -264,6 +307,7 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 		return alchemyFailure(op, err)
 	}
 	if op == alchemy.OpReinforceResult {
+		rt.reinforceEventDone(division, outcome)
 		rt.announcePlus(division, character.Name, outcome, rt.Now().UnixMilli())
 		// A destroyed item the failure notice already announced folds
 		// into that one line; the break line stays for the rest (#2852).

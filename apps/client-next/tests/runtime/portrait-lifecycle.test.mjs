@@ -16,6 +16,7 @@ const { createCharacters } = await import( "../../src/engine/runtime/renderer/ch
 const { createPortrait } = await import( "../../src/engine/runtime/renderer/characters/portrait.ts" );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { effectProgramModel } = await import( "../../src/engine/foundation/assets/effect-programs.ts" );
+const { modelParticleAttachment } = await import( "../../src/engine/foundation/animation/model-emission.ts" );
 
 /*
 ================
@@ -303,6 +304,23 @@ test("a fighter's world clock and skill light neither redraw nor reach the HUD p
 	f.preview.dispose( f.geometry, f.images );
 });
 
+test("a ranged fighter's spine aim twists neither the HUD portrait nor the inventory doll (#6113)", () => {
+	const f = fixture();
+	/** @type {import("../../src/engine/contracts/portrait.ts").PortraitSource & { actor: any }} */
+	const source = { ...f.source, actor: { ...f.source.actor } };
+	const first = f.preview.prepare( source, f.geometry, f.images );
+	const prepared = f.calls();
+	// A shooting fighter republishes its aim on most frames; the frozen HUD pose holds.
+	for ( let frame = 0; frame < 10; frame++ ) {
+		source.actor.boneRotation = { bone: "Bip01 Spine1", rotation: [ 0, Math.sin( frame ), 0, Math.cos( frame ) ] };
+		assert.equal( f.preview.prepare( source, f.geometry, f.images ), first );
+	}
+	assert.equal( f.calls(), prepared );
+	f.preview.prepare( source, f.geometry, f.images, { yaw: 0, seconds: 1 } );
+	assert.equal( f.root().boneRotation, undefined, "the doll is its own character: the aim is the world entity's" );
+	f.preview.dispose( f.geometry, f.images );
+});
+
 test("a retained HUD portrait keeps drawing from its own uploads after the world closes the borrowed image", () => {
 	const f = fixture();
 	const first = f.preview.prepare( f.source, f.geometry, f.images );
@@ -368,6 +386,47 @@ test("a doll wears its items' glows, never the world's skill and buff effects", 
 		"the doll draws it without an occlusion query"
 	);
 	assert.equal( doll?.children?.[0]?.actor.attachment?.bone, "equipment:6:EQ0:ai_end" );
+	f.preview.dispose( f.geometry, f.images );
+});
+test("a doll wears a mall avatar's worn aura on the wearer's own bones", () => {
+	// Port-only, not native: a later mall avatar's aura (avatarEffects, the
+	// Blue Soulknight's flames) rides a bare body bone, where a buff rides
+	// too; the emitter marks it worn (model-emission.ts), so it follows the
+	// doll and the leaderboard viewer while the buff stays in the world.
+	const f = fixture();
+	const auraModel = effectProgramModel( "system/avatar_m_bluesoulknight_a.efp" );
+	const buffModel = effectProgramModel( "skill/buff_aura.efp" );
+	for ( const model of [ "body", auraModel, buffModel ] ) {
+		f.characters.borrowModel( model, f.source.model, f.source.images );
+	}
+	const aura = {
+		...f.source.actor,
+		gid: 9,
+		model: auraModel,
+		clip: "effect",
+		attachment: modelParticleAttachment(
+			1,
+			{
+				effectPath: "system/avatar_m_bluesoulknight_a.efp",
+				bone: "Bip01 L Forearm",
+				root: false,
+				offset: [ 0, 0, 0 ]
+			},
+			1
+		),
+		deferredParticle: { offset: 0, lodHidden: false }
+	};
+	const buff = {
+		...f.source.actor,
+		gid: 10,
+		model: buffModel,
+		clip: "effect",
+		attachment: { gid: 1, bone: "Bip01 L Forearm", root: false, offset: [ 0, 0, 0 ], basis: "bsr", modelScale: 1 }
+	};
+	f.characters.actors( [ f.source.actor, aura, buff ] );
+	const doll = f.characters.portraitSource( 1, true );
+	assert.deepEqual( doll?.children?.map( child => child.actor.gid ), [ 9 ], "only the worn aura follows the doll" );
+	assert.equal( doll?.children?.[0]?.effect, true );
 	f.preview.dispose( f.geometry, f.images );
 });
 test("a doll wears its avatar handle's own effects, never the world's skill and buff effects", () => {

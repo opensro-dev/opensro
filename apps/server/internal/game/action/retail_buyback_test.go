@@ -1,6 +1,7 @@
 package action
 
 import (
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"reflect"
 	"testing"
@@ -53,5 +54,33 @@ func TestRetailBuybackRefusalAndLegacyLedgerDoNotResurrectEvictions(t *testing.T
 	r := rt.HandleRetailBuyback(testDivision, c, []byte{17, 0, 0, 0, 0})
 	if len(r.Frames) != 5 || len(c.Buyback) != 4 || c.Buyback[0].ID != 29 {
 		t.Fatal("evicted legacy objects resurfaced", c.Buyback)
+	}
+}
+
+/*
+================
+TestBuybackHoldsItemSoldFromHighPetSlot
+
+A pick pet's bag reaches past the character's last slot. What is sold from
+there is listed and bought back like anything else.
+================
+*/
+func TestBuybackHoldsItemSoldFromHighPetSlot(t *testing.T) {
+	rt, c := merchantFixture(t)
+	trade(t, rt, c, wire.ItemMoveRequest{MovementType: 8, NpcGID: 17, ShopSlot: 2, Quantity: 1})
+	item := invItemsFromBag(c)[0]
+	item.Slot = inventory.MaxBagEnd + 1
+	c.MissionInventory = nil
+	entries, id, ok := retainSale(c, 1, item, 1, 0)
+	if !ok {
+		t.Fatal("sale was not retained")
+	}
+	c.Buyback, c.BuybackNext = entries, id
+	if offers := rt.buybackOffers(c, 1); len(offers) != 1 || offers[0].Ref != item.RefObjID {
+		t.Fatalf("sold item is not offered: %+v", offers)
+	}
+	r := rt.HandleRetailBuyback(testDivision, c, []byte{17, 0, 0, 0, 0})
+	if len(r.Frames) != 5 || len(c.Buyback) != 0 || len(invItemsFromBag(c)) != 1 {
+		t.Fatalf("sold item did not come back: %+v", r)
 	}
 }

@@ -14,6 +14,7 @@ package movement
 
 import (
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/title"
 	"slices"
 	"sort"
 	"sync"
@@ -54,7 +55,8 @@ func (rt *Runtime) WorldBound(s SessionWorld, divisionID string, character *ente
 	if s == nil || character == nil {
 		return
 	}
-	s.SetWorldSnapshot(divisionID, &sessionWorld{rt: rt, divisionID: divisionID, character: character})
+	s.SetWorldSnapshot(divisionID, &sessionWorld{rt: rt, divisionID: divisionID, character: character,
+		worldKey: simulation.WorldKey(divisionID, character.Name)})
 }
 
 /*
@@ -71,6 +73,15 @@ type sessionWorld struct {
 	rt         *Runtime
 	divisionID string
 	character  *enterworld.Character
+	// worldKey is simulation.WorldKey(divisionID, character.Name), built
+	// once at bind: the snapshot walk asks for it every tick (#4587). A
+	// rename writes Name into the live record in place
+	// (store.renameCharacterLocked), so the key holds only because no
+	// rename runs while a session is bound: RenameCharacterOffline needs
+	// a stopped authority, and ApplyPendingRenames runs at login before
+	// the character list. A rename door for an online character must
+	// rebind the session or drop this cache.
+	worldKey string
 
 	// The peer appearance last handed to a tick and the exact inputs
 	// that produced it: WorldSnapshot rebuilds the appearance only
@@ -114,7 +125,7 @@ tick, by the coordinator's full snapshot, not once per hook.
 ==================
 */
 func (p *sessionWorld) WorldView() simulation.SessionView {
-	key := simulation.WorldKey(p.divisionID, p.character.Name)
+	key := p.worldKey
 	var view simulation.SessionView
 	p.rt.deps.Read(p.divisionID, func() {
 		view = simulation.SessionView{
@@ -176,7 +187,7 @@ the bridge's to write and are left alone here.
 ==================
 */
 func (p *sessionWorld) WorldSnapshotInto(dst *simulation.SessionSnapshot) {
-	key := simulation.WorldKey(p.divisionID, p.character.Name)
+	key := p.worldKey
 	var anchor simulation.Spawn
 	var captured peerAppearanceCapture
 	var bodyRadius simulation.BodyRadius
@@ -191,8 +202,14 @@ func (p *sessionWorld) WorldSnapshotInto(dst *simulation.SessionSnapshot) {
 		if resolved, ok := p.rt.deps.CharacterBodyRadius(p.character); ok {
 			bodyRadius = simulation.BodyRadius(resolved)
 		}
-		combatEligible = enterworld.CharacterAlive(p.character) && !p.character.DeletePending
+		dst.Dead = !enterworld.CharacterAlive(p.character)
+		combatEligible = !dst.Dead && !p.character.DeletePending
 		nativeBodyStatus = p.character.NativeBodyStatus
+		dst.WatchingDuel = p.character.WatchingDuel
+		dst.FightingDuel = 0
+		if seat := p.character.EventMembership; seat != nil {
+			dst.FightingDuel = seat.Duel
+		}
 		worldInstance = domain.CharacterWorldInstance(p.character)
 	})
 	var companions []*simulation.PeerCOS
@@ -364,6 +381,7 @@ type peerAppearanceCapture struct {
 	// displayName is the name other players are shown: the job alias in
 	// job mode, else the character name (see capturePeerAppearance).
 	displayName   string
+	jobAlias      string
 	charID        int64
 	hasGuild      bool
 	guildID       int64
@@ -417,7 +435,7 @@ func capturePeerAppearance(character *enterworld.Character, resolvedModelRef uin
 		displayName: character.Name,
 		charID:      character.ID,
 		modelRef:    resolvedModelRef,
-		titleID:     character.TitleID,
+		titleID:     title.PeerID(character.ID, character.TitleID, enterworld.DressedJob(character) != 0),
 	}
 	if resolvedModelRef == 0 {
 		return captured
@@ -442,6 +460,7 @@ func capturePeerAppearance(character *enterworld.Character, resolvedModelRef uin
 	// Wearing a suit requires an alias (0x9F), so it is never empty here.
 	if job := enterworld.DressedJob(character); job != 0 {
 		captured.jobType, captured.jobGrade = job, character.Job.Grade
+		captured.jobAlias = character.Job.Alias
 		if character.Job.Alias != "" {
 			captured.displayName = character.Job.Alias
 		}
@@ -720,7 +739,7 @@ func (f peerAppearanceFingerprint) equal(other peerAppearanceFingerprint) bool {
 	a, b := f.captured, other.captured
 	return a.pvpState == b.pvpState && a.eventTeam == b.eventTeam && a.hasEvent == b.hasEvent &&
 		a.hasModel == b.hasModel && a.modelRef == b.modelRef && a.name == b.name &&
-		a.displayName == b.displayName && a.charID == b.charID && a.hasGuild == b.hasGuild &&
+		a.displayName == b.displayName && a.jobAlias == b.jobAlias && a.charID == b.charID && a.hasGuild == b.hasGuild &&
 		a.guildID == b.guildID && a.bodyShapeByte == b.bodyShapeByte && a.visualFlags == b.visualFlags &&
 		a.jobType == b.jobType && a.jobGrade == b.jobGrade && a.skin == b.skin && a.titleID == b.titleID &&
 		slices.Equal(a.worn, b.worn) && slices.Equal(a.avatars, b.avatars) &&
@@ -777,6 +796,7 @@ func buildPeerAppearance(half peerGuildHalf, captured peerAppearanceCapture) *si
 		PVPState:      captured.pvpState,
 		RefObjID:      captured.modelRef,
 		Name:          captured.displayName,
+		JobAlias:      captured.jobAlias,
 		BodyShapeByte: captured.bodyShapeByte,
 		VisualFlags:   captured.visualFlags,
 		JobType:       captured.jobType,

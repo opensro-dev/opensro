@@ -159,11 +159,8 @@ caller starts it:
 	ticker := worldsession.NewTicker(ts.Hub, npcRoster, actions.TickHook())
 	go ticker.Run(ctx)
 
-It also wires the tick-duration seam (Hub.RecordTickDuration, surfaced
-on /transport/metrics) as a final TickHook, so the production
-composition records tick health with no extra wiring in main. The hook
-is appended AFTER the caller's hooks to include their cost; hooks the
-owner appends to ticker.Hooks after this call run behind the sample.
+The phase observer includes late hooks, output and commit in the same
+monotonic duration used by the flight recorder and the overrun histogram.
 ==================
 */
 func NewTicker(
@@ -186,8 +183,7 @@ func NewTicker(
 	// movement fan-out (simulation/position_stream.go).
 	ticker.PositionStream = simulation.PositionStreamFromEnv()
 	ticker.Hooks = append(ticker.Hooks, hooks...)
-	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: "tick-duration", Hook: tickDurationHook(hub, ticker)})
-	ticker.PhaseObserver = tickPhaseObserver(hub)
+	ticker.PhaseObserver = tickPhaseObserver(hub, ticker)
 	// Exact per-zone tick totals (#2824), always on: the budget read
 	// for #2150 diffs two /transport/metrics snapshots of tick_zones.
 	ticker.Zones = simulation.NewZoneLedger()
@@ -234,35 +230,22 @@ func tickZoneMetrics(ledger *simulation.ZoneLedger) func() map[string]transport.
 
 /*
 ==================
-tickDurationHook
-
-tickDurationHook measures each tick from its nowMs start stamp (the
-tick's own clock, millisecond-truncated — coarse but honest against a
-100ms budget) and records it on the hub. Returns no frames; costs one
-time.Now per tick.
-==================
-*/
-func tickDurationHook(hub *transport.Hub, ticker *simulation.Ticker) simulation.TickHook {
-	return func(nowMs int64) []simulation.DivisionFrames {
-		interval := ticker.Interval
-		if interval <= 0 {
-			interval = simulation.DefaultTickInterval
-		}
-		hub.RecordTickDuration(time.Since(time.UnixMilli(nowMs)), interval)
-		return nil
-	}
-}
-
-/*
-==================
 tickPhaseObserver
 
 Hands each tick's phase durations and slow hooks to the hub's histograms
 (transport/timing.go), converting between the two packages' plain types.
 ==================
 */
-func tickPhaseObserver(hub *transport.Hub) func(simulation.TickTiming) {
+func tickPhaseObserver(hub *transport.Hub, ticker *simulation.Ticker) func(simulation.TickTiming) {
 	return func(timing simulation.TickTiming) {
+		if hub == nil {
+			return
+		}
+		interval := ticker.Interval
+		if interval <= 0 {
+			interval = simulation.DefaultTickInterval
+		}
+		hub.RecordTickDuration(timing.Total, interval)
 		phases := transport.TickPhases{
 			BeforeHooks: timing.BeforeHooks, Divisions: timing.Divisions, Hooks: timing.Hooks, Total: timing.Total,
 			Commit: transport.TickCommit{Deferred: timing.Commit.Deferred, Rows: timing.Commit.Rows,
@@ -526,15 +509,30 @@ them is refused at the Session level, exactly as before.
 ==================
 */
 func (b *Bridge) PushToDivision(divisionID string, frames []simulation.Frame, exceptSessionID string) {
+	b.PushObservedDivision(divisionID, frames, exceptSessionID, nil)
+}
+
+/*
+================
+PushObservedDivision
+
+The optional observer sees a queue result, never a claim of client delivery.
+================
+*/
+func (b *Bridge) PushObservedDivision(divisionID string, frames []simulation.Frame, exceptSessionID string, observe func(uint32, bool)) {
 	for _, s := range b.hub.SessionsInDivision(divisionID) {
 		if exceptSessionID != "" && SessionIDString(s.ID) == strings.SplitN(exceptSessionID, ":", 2)[0] {
 			continue
 		}
 		revision, active := s.SceneRevision()
-		if !active {
-			continue
+		var gid uint32
+		if observe != nil {
+			gid, _ = s.CharacterObjectID()
 		}
-		b.deliver(s, frames, revision)
+		queued := active && b.deliver(s, frames, revision)
+		if observe != nil && gid != 0 {
+			observe(gid, queued)
+		}
 	}
 }
 
@@ -594,7 +592,7 @@ func (b *Bridge) holdForTick(s *transport.Session) {
 	b.windowMu.Unlock()
 }
 
-func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revision uint64) {
+func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revision uint64) bool {
 	b.holdForTick(s)
 	var changes []transport.ObjectScopeChange
 	ordered := false
@@ -611,19 +609,21 @@ func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revisi
 			batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey}
 		}
 		if len(changes) != 0 {
-			_ = s.PublishSceneObjects(revision, changes, batch)
-		} else {
-			// A facing/result/HP/life burst is one transaction. Splitting it
-			// across reliable and lossy queues lets B245 overtake its facing;
-			// separate Send calls also admit unrelated frames in its middle.
-			_ = s.SendSceneBatch(revision, batch)
+			return s.PublishSceneObjects(revision, changes, batch) == nil
 		}
-		return
+		// A facing/result/HP/life burst is one transaction. Splitting it
+		// across reliable and lossy queues lets B245 overtake its facing;
+		// separate Send calls also admit unrelated frames in its middle.
+		return s.SendSceneBatch(revision, batch) == nil
 	}
+	queued := true
 	for _, f := range frames {
 		// Movement-only batches retain the loss-tolerant coalesced lane.
-		_ = s.SendSceneUnreliableKeyed(revision, f.Opcode, moverGid(f), f.Payload)
+		if s.SendSceneUnreliableKeyed(revision, f.Opcode, moverGid(f), f.Payload) != nil {
+			queued = false
+		}
 	}
+	return queued
 }
 
 /*

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 test(
 	"target panel uses retail atlas pixels and replaces monster, NPC and player layouts",
 	{ timeout: 90000 },
@@ -12,13 +13,14 @@ test(
 		try {
 			await holdProbeRuntime( page );
 			await page.goto( CLIENT_NEXT_BASE_URL );
-			const result = await page.evaluate( async () => {
+			const result = await page.evaluate( async levelCap => {
 				const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),
 					{ createRenderer } = await import( "/src/engine/runtime/renderer/renderer.ts" ),
 					{ createUi } = await import( "/src/engine/runtime/ui/ui.ts" );
 				const canvas = document.createElement( "canvas" );
 				document.body.append( canvas );
 				const renderer = createRenderer( canvas ), assets = createAssets();
+				assets.textureFeatures( await renderer.textureFeatures() );
 				let scene, semantics;
 				const ui = createUi( {
 					assets,
@@ -48,6 +50,7 @@ test(
 				const state = {
 					session: { phase: "world", revision: 1, character: "Explorer" },
 					gameplay: {
+						levelCap,
 						localGid: 1,
 						target: 2,
 						pose: { regionId: 25256, x: 0, y: 0, z: 0, angle: 0 },
@@ -145,7 +148,7 @@ test(
 					assets.dispose();
 					canvas.remove();
 				}
-			} );
+			}, configuredLevelCap() );
 			await mkdir( "temp/artifacts/target-status", { recursive: true } );
 			await writeFile(
 				"temp/artifacts/target-status/monster.png",

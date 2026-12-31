@@ -24,7 +24,8 @@ any future part tint with the body by construction (wings staying white
 on a red body is #3543). Whether a part casts a world shadow is the
 caller's, not the compound's: the live parts pass shadowAttachment
 themselves, the mall mannequin's children do not. Rides and booths are
-separate compounds natively and stay out.
+separate compounds natively and stay out. A part without a bone names no
+socket and stands at the owner's root (buildAuxiliarySet).
 ================
 */
 export function compoundPart( owner: CharacterActor, ownerGid: number, bone: string ): Pick<
@@ -37,6 +38,6 @@ export function compoundPart( owner: CharacterActor, ownerGid: number, bone: str
 		scale: 1,
 		pickable: false,
 		materialTint: owner.materialTint,
-		attachment: { gid: ownerGid, bone, offset: [ 0, 0, 0 ], basis: "compound" }
+		attachment: { gid: ownerGid, bone, ...(bone ? {} : { root: true }), offset: [ 0, 0, 0 ], basis: "compound" }
 	};
 }

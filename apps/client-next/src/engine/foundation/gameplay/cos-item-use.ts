@@ -9,6 +9,7 @@ The worker owns selection; admitted records nominate pets or summoner items.
 ===========================================================================
 */
 import { isSpiritItem } from "./avatar-socket";
+import { isFellowEvolutionPotion, fellowEvolutionTail } from "./fellow-evolution";
 import { constantNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import type { CosRecord, GameplayCommand, InventoryItem } from "@/engine/contracts/gameplay";
@@ -38,6 +39,7 @@ export interface CosItemUseContext {
 	readonly targetGid?: number;
 	readonly revivalSlot?: number;
 	readonly summonerSlot?: number;
+	readonly fellowEvolutionChoice?: number;
 	// Resolved character reference of the explicitly targeted summoner.
 	readonly summonedCharacterTypeFlags?: number;
 	readonly skin?: SkinChoice;
@@ -149,6 +151,9 @@ export function cosItemUseTail(
 ): Uint8Array {
 	const band = flags >>> 5 & 3, group = flags >>> 7 & 15, subtype = flags >>> 11 & 31;
 	if ( (flags & 0x1c) !== 0x0c || band !== 3 ) return new Uint8Array();
+	if ( isFellowEvolutionPotion( flags ) ) {
+		return fellowEvolutionTail( context?.summonerSlot, context?.fellowEvolutionChoice );
+	}
 	// 3/3/13/8, the armour gender change: CIFInventory_ExecuteItemAction
 	// appends the bag slot the tool was dropped on (49C2B0 case 7).
 	if ( group === 13 && subtype === 8 ) {
@@ -339,7 +344,8 @@ The next inventory click names the item they act on.
 ================
 */
 export function armsItemTargetCursor( flags: number ): boolean {
-	return isRevivalGrass( flags ) || isCompanionLeaseItem( flags ) || isPetSkillItem( flags ) ||
+	return isFellowEvolutionPotion( flags ) || isRevivalGrass( flags ) || isCompanionLeaseItem( flags ) ||
+		isPetSkillItem( flags ) ||
 		isSpiritExtensionGear( flags ) ||
 		(flags & 0x7c) === 0x6c && (flags >>> 7 & 15) === 13 && (flags >>> 11 & 31) === 8;
 }
@@ -392,6 +398,9 @@ export function companionItemTargetCommand(
 	const flags = source.typeFlags;
 	if ( (flags & 0x7c) !== 0x6c ) return null;
 	const group = flags >>> 7 & 15, subtype = flags >>> 11 & 31;
+	if ( isFellowEvolutionPotion( flags ) && target.slot >= 13 ) {
+		return { kind: "item-use", slot: source.slot, summonerSlot: target.slot };
+	}
 	// The gender change tool dropped on a bag item uses itself on it.
 	if ( (group === 13 && subtype === 8 || isSpiritExtensionGear( flags )) && target.slot >= 13 ) {
 		return { kind: "item-use", slot: source.slot, targetSlot: target.slot };

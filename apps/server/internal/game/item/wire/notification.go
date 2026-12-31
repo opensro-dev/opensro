@@ -46,6 +46,40 @@ const RenameNoticeChannel = 0x83
 // frame is the plain channel-7 layout.
 const GuideNoticeChannel = 0x84
 
+// StatusNoticeChannel is the 0x3667 channel of a player's own status
+// lines (port-only, custom, like JobKillNoticeChannel): Activity Honor's
+// earned, spent and balance lines (SRO_ACTIVITY_HONOR). The browser client
+// prints it only in the bottom-right message log as a gain line, like the
+// gold and item gains (native type 1), never in chat or on the banner, so
+// no sender name stands in the chat log to click or whisper (owner,
+// 2026-12-11: the Honor lines came as a whisper from "Honor"). It rides
+// only targeted sends; an older browser client drops the unknown channel.
+// The frame is the plain channel-7 layout.
+const StatusNoticeChannel = 0x85
+
+// noticeTextUnits is a notification's text budget in UTF-16 units: the
+// browser client refuses a longer one (serverNotification).
+const noticeTextUnits = 100
+
+// MissionNoticeChannel is the 0x3667 channel of the Server Mission
+// Engine's notices (SRO_SERVER_MISSIONS, port-only, custom): a mission or
+// its event starting, progressing or ending. The browser client shows it
+// on the notice banner in the centre of the screen on a blue plate, and
+// in the bottom-right message log in the guide's light blue, never in
+// chat (owner, after the in-game test); an older browser client drops
+// it. The frame is the plain channel-7 layout.
+const MissionNoticeChannel = 0x86
+
+// Port-only, custom. This channel is chat-only. No center banner.
+const PvpInviteChannel = 0x87
+
+/*
+================
+PvpInviteFrame
+================
+*/
+func PvpInviteFrame(message string) Frame { return notificationFrameOn(PvpInviteChannel, message) }
+
 // NoticeLink is what a drop or plus notice links: the player it names
 // (empty for none) and the item's CSOItem body as the inventory sends it,
 // ItemBody.Encode, which opens with the refObjID (empty for none).
@@ -65,9 +99,48 @@ func NotificationFrame(message string) Frame {
 	return notificationFrameOn(noticeChannel, message)
 }
 
-// GuideNotificationFrame is NotificationFrame on GuideNoticeChannel.
+// GuideNotificationFrame caps even a dynamically formatted hint before encoding.
 func GuideNotificationFrame(message string) Frame {
-	return notificationFrameOn(GuideNoticeChannel, message)
+	return notificationFrameOn(GuideNoticeChannel, clampNoticeText(message))
+}
+
+// StatusNotificationFrame is a notice on StatusNoticeChannel. Its text
+// carries live numbers, so it is cut to the budget rather than refused.
+func StatusNotificationFrame(message string) Frame {
+	return notificationFrameOn(StatusNoticeChannel, clampNoticeText(message))
+}
+
+// FittingNotice is the first of texts, longest first, that a notification
+// shows whole: a line whose numbers grew too wide says less instead of
+// losing its end. The last one stands when none fits.
+func FittingNotice(texts ...string) string {
+	for _, text := range texts {
+		if clampNoticeText(text) == text {
+			return text
+		}
+	}
+	return texts[len(texts)-1]
+}
+
+// clampNoticeText cuts message to noticeTextUnits, never inside a
+// surrogate pair.
+func clampNoticeText(message string) string {
+	if len(message) <= noticeTextUnits {
+		return message
+	}
+	units := 0
+	for at, r := range message {
+		units += utf16.RuneLen(r)
+		if units > noticeTextUnits {
+			return message[:at]
+		}
+	}
+	return message
+}
+
+// MissionNotificationFrame is NotificationFrame on MissionNoticeChannel.
+func MissionNotificationFrame(message string) Frame {
+	return notificationFrameOn(MissionNoticeChannel, message)
 }
 
 // JobKillNotificationFrame is NotificationFrame on JobKillNoticeChannel.
@@ -98,7 +171,7 @@ const whisperChannel = 2
 
 // PrivateLineFrame is a whisper-style line from senderName, sent to one
 // session only: a player's own information, never an announcement
-// (port-only use: Activity Honor's balance lines). The layout is
+// (port-only use: the skin change tool's refusals). The layout is
 // the named chat body, [u8 2][u16 nameLen][name][u16 n][n UTF-16 units].
 func PrivateLineFrame(senderName, message string) Frame {
 	text := utf16.Encode([]rune(message))
@@ -135,7 +208,7 @@ func linkedNotificationFrame(channel uint8, message string, link NoticeLink) Fra
 // notificationFrameOn writes one notification on a channel.
 func notificationFrameOn(channel uint8, message string) Frame {
 	text := utf16.Encode([]rune(message))
-	if len(text) > 100 {
+	if len(text) > noticeTextUnits {
 		panic("notification exceeds text budget")
 	}
 	w := NewWriter(3 + 2*len(text)).U8(channel).U16(uint16(len(text)))

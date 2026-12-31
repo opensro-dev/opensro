@@ -130,7 +130,7 @@ func (rt *Runtime) killGMKillTarget(division string, c *enterworld.Character, re
 	var settlement monsterSettlement
 	if rewards {
 		plan.CreditGID = enterworld.ObjectIDForCharacter(c)
-		roster := rt.monsterRewardRoster(division, c, now)
+		roster := rt.killRoster(division, c, killDoor{held: []*enterworld.Character{c}, targets: []uint32{gid}}, now)
 		commit := func() bool {
 			impacts = rt.Monsters.ApplyDamageSequence(division, gid, target.CurrentHP, []simulation.MonsterDamagePlan{plan})
 			if len(impacts) == 0 || !impacts[0].Fatal {

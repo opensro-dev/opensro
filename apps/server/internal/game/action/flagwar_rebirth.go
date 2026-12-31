@@ -13,8 +13,8 @@ event's due return entry revives a dead participant with maximum HP/MP,
 revival grace and a teleport to the camp. It does not revive participants
 when the event ends. The v1.150 client uses the ordinary rebirth choices.
 
-Port choice: the due entry's insertion site and delay are unpinned, so the
-player's rebirth request triggers the camp revival. The existing revival
+The self-rebirth request starts a 30-second wait in the live match
+(flagwar_revive_queue.go). The existing revival
 owner supplies the full keeper vitals. Native also applies heal-reduction
 parameters; this path retains the ordinary revival owner's unreduced
 recovery until that shared heal behavior is ported.
@@ -81,7 +81,7 @@ func (m *flagWarMatch) campRebirthPoint(characterID, nowMs int64) (travelPoint, 
 		m.closeMs != 0 || nowMs >= m.endsMs {
 		return travelPoint{}, false
 	}
-	return travelPoint{spawn: flagWarTeamSpawns[p.team], world: m.lease.ID}, true
+	return travelPoint{spawn: p.camp, world: m.lease.ID}, true
 }
 
 /*
@@ -112,7 +112,7 @@ func (rt *Runtime) flagWarSceneFrames(match *flagWarMatch, p *flagWarParticipant
 	}
 	for _, object := range match.sortedObjects() {
 		if object.live {
-			frames = append(frames, wire.Frame{Opcode: wire.OpObjectListChunk, Payload: rt.flagWarObjectRow(object)})
+			frames = append(frames, rt.flagWarObjectSpawn(object))
 		}
 	}
 	if carrier := match.participants[match.carrierID]; carrier != nil && carrier.entered {

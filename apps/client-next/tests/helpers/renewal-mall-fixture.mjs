@@ -304,6 +304,9 @@ export function state( count = 14 ) {
 	};
 }
 
+// The tests' stand-in font: every glyph this many pixels wide.
+const STAND_IN_GLYPH_WIDTH = 6;
+
 /*
 ================
 view
@@ -318,7 +321,7 @@ export function view( mall, options = {} ) {
 	return renewalMallView( {
 		data,
 		browse,
-		balance: {
+		balance: options.balance ?? {
 			silk: 700,
 			earnedSilk: 25,
 			giftSilk: 20,
@@ -341,7 +344,9 @@ export function view( mall, options = {} ) {
 		},
 		busy: options.busy ?? false,
 		wearable: options.wearable ?? browse.offers.map( () => true ),
-		searchFocused: options.searchFocused ?? false
+		searchFocused: options.searchFocused ?? false,
+		textWidth: options.textWidth ?? (value => value.length * STAND_IN_GLYPH_WIDTH),
+		goodsTitle: options.goodsTitle ?? false
 	} );
 }
 

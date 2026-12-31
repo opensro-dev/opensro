@@ -42,7 +42,8 @@ type GMMonsterSpawn struct {
 	Type       uint8
 	Position   Spawn
 	// Port-only, not native: event encounters target the solo entrant.
-	Arena bool
+	Arena      bool
+	ArenaLevel uint8
 	// Port-only: non-immediate spawns retain their native proximity acquisition.
 	ArenaPassive bool
 	// NestRadius, when set, makes the spawn behave as a nest of that radius
@@ -133,6 +134,9 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 	if !valid {
 		return nil
 	}
+	if request.Arena && request.ArenaLevel > ref.Level {
+		ref = monster.RaiseArenaLevel(ref, request.ArenaLevel)
+	}
 	rarity := GMSpawnRarity(request.Type, ref.MonsterType)
 	if request.Arena && (request.Type == 0x14 || request.Type == 6 && ref.MonsterType == 0) {
 		// Port-only: survival may request elites; native GM grade resolution stays unchanged.
@@ -190,6 +194,7 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 			state.movers = newMoverStorage(nil)
 		}
 		state.instances.set(actor.Gid, actor)
+		state.noteEnragedLive(actor, s.EnragedScaling())
 		state.movers.set(actor.Gid, mover)
 		state.behavior.set(actor.Gid, 0)
 		state.listRegionGid(at.RegionID, actor.Gid)

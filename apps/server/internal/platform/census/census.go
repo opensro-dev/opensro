@@ -78,7 +78,10 @@ const (
 	windowDayMs = 24 * 60 * 60 * 1000
 	// snapshotTTL bounds how stale one computed snapshot may be:
 	// staff polling shares one load, like the observatory's capture.
-	snapshotTTL = 10 * time.Second
+	// Each load reads the whole 30-day journal: an open staff churn
+	// page reloaded it every 10 s, 0.71 GB of allocation in a 30 s live
+	// capture (2026-12-12), so staff readings may lag a minute.
+	snapshotTTL = time.Minute
 	// publicCountsTTL bounds how stale the public pair may be. The
 	// public status route is polled by every site visitor, and each
 	// snapshot reloads the whole 30-day journal: on 2026-11-27 that
@@ -140,32 +143,6 @@ fixture in tests.
 ================
 */
 type RowSource func(sinceMs int64) ([]Span, error)
-
-/*
-================
-JournalRows
-
-The connection journal as a RowSource. The fingerprint is the client
-facts joined where correlation can compare them without this package
-ever printing one.
-================
-*/
-func JournalRows(journal *connjournal.Journal) RowSource {
-	return func(sinceMs int64) ([]Span, error) {
-		rows, err := journal.Rows(sinceMs)
-		if err != nil {
-			return nil, err
-		}
-		spans := make([]Span, 0, len(rows))
-		for _, row := range rows {
-			spans = append(spans, Span{Session: row.Session, Account: row.Account, Character: row.Character,
-				Transport: row.Transport, Started: row.Started, Ended: row.Ended, Estimated: row.Estimated,
-				IPKey: row.IPKey, NetKey: row.NetKey, Client: clientFingerprint(row), NoUserAgent: row.UserAgent == "",
-				Activity: row.Activity})
-		}
-		return spans, nil
-	}
-}
 
 /*
 ================

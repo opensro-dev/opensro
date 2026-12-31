@@ -13,27 +13,28 @@ caller places each page's top-left on the shell's control 95.
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
+import { verticalScrollIds } from "@/engine/foundation/ui/vertical-scroll";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
 import type { MacroGearKind, MacroSettings } from "@/engine/foundation/gameplay/sro-macro";
-import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
-	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
-	MACRO_HUNT_GROUPS,
+	MACRO_HUNT_PREFERENCES,
 	MACRO_HUNT_PREFERENCE_ID,
-	MACRO_HUNT_PRIORITY_CAPTION,
-	MACRO_HUNT_PRIORITY_LABELS,
 	MACRO_ID,
 	MACRO_SKILL_GRID,
+	macroHuntDropdownRows,
 	macroSkillBound,
 	macroSkillFitsPage,
-	type MacroHuntGroup,
+	type MacroHuntDropdownRow,
 	type MacroHuntPreference
 } from "./sro-macro-hud";
+import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
 import { drawMacroHuntPreference, type MacroPaint } from "./sro-macro-window";
 import { caption, childKey, placedRect, type MacroView } from "./v1696-macro-window";
 
@@ -77,6 +78,11 @@ const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
 const HUNT_TAB = "46", HUNT_SCROLL = "713/100";
 const HUNT_HEADER_GAP = 6;
 const HUNT_HEADER_PRIORITY_SHARE = 0.6;
+const HUNT_DROPDOWN_HEIGHT = 22;
+const HUNT_LABEL = "/25";
+const HUNT_CHOICE_ACTIVE: UiQuad["color"] = [ .10, .25, .31, 1 ];
+const HUNT_CHOICE_HOVER: UiQuad["color"] = [ .27, .21, .12, 1 ];
+const HUNT_CHOICE_GOLD: UiQuad["color"] = [ 1, .84, .48, 1 ];
 // chatScrollbar draws its arrows a 16 pixel track end above and below.
 const SCROLL_ARROW = 16;
 
@@ -294,7 +300,7 @@ Weapon / Shield: the current page's bound item and drag-and-drop id.
 */
 function gearSlot( view: MacroView, draft: MacroSettings, key: string, kind: MacroGearKind ) {
 	const held = macroGearItem( draft, view.input.hud.skillPage, kind, view.input.inventory );
-	const word = kind === "weapon" ? "Weapon" : "Shield";
+	const word = view.input.copy( kind === "weapon" ? "UIIT_PORT_MACRO_WEAPON" : "UIIT_PORT_MACRO_SHIELD" );
 	const r = placedRect( view, key );
 	const path = held ? resolveIcon( view, held.icon ) : null;
 	if ( path ) {
@@ -379,8 +385,9 @@ function scrollBar(
 		bottom = Math.max( bottom, y + h );
 	}
 	wheelZone( view, [ left, top, right - left, bottom - top ], `${zone}:bar`, max );
+	const ids = verticalScrollIds( name );
 	for ( const control of bar.controls ) {
-		const delta = control.id === name + "-up" ? -1 : control.id === name + "-down" ? 1 : 0;
+		const delta = control.id === ids.up ? -1 : control.id === ids.down ? 1 : 0;
 		if ( !delta || (delta < 0 ? scroll <= 0 : scroll >= max) ) continue;
 		view.frame.controls.push( { ...control, id: MACRO_ID + name + ":" + delta } );
 	}
@@ -401,17 +408,69 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 	win.setChecked( HUNT_TAB, true );
 	caption( view, HUNT_TAB, view.input.copy( win.control( HUNT_TAB )!.textKey ) );
 	win.hide( HUNT_SCROLL );
-	huntHeader( view, paint );
+	const preferences = { ...view.input.huntPreferences, ...view.input.hud.huntPreferenceDraft };
+	const choices = macroHuntDropdownRows( preferences, draft.hunt );
+	const priority = choices[HUNT_ROWS.length];
+	const header = huntHeader( view, paint, priority );
+	const rects: UiRect[] = [];
 	for ( const [i, row] of HUNT_ROWS.entries() ) {
-		huntRow( view, draft, row, MACRO_HUNT_GROUPS[i]! );
+		rects.push( huntRow( view, draft, row, choices[i]! ) );
 		const key = HUNT_PREFERENCE_ROWS[row.row];
-		if ( key ) {
+		if ( key && !authoredPreference( view, row.row, key, preferences[key] ) ) {
 			drawMacroHuntPreference( view.frame, paint, view.input, {
 				key,
 				rect: huntPreferenceRect( view, row, key )
-			} );
+			}, view.input.copy );
 		}
 	}
+	if ( !preferences.macroHuntDropdowns ) return;
+	if ( header ) rects.push( header );
+	const open = choices.findIndex( row => row.key === view.input.hud.huntMenu );
+	if ( open < 0 ) return;
+	drawHuntList(
+		choices[open]!,
+		rects[open]!,
+		view.rect,
+		HUNT_DROPDOWN_HEIGHT,
+		r => paint.rect( view.frame, { r, color: HUNT_LIST_BACKING } ),
+		( id, key, rect ) => {
+			const selected = key === choices[open]!.choice;
+			const hover = view.frame.hover === id;
+			const label = view.input.copy( key );
+			if ( selected || hover ) {
+				paint.rect( view.frame, { r: rect, color: hover ? HUNT_CHOICE_HOVER : HUNT_CHOICE_ACTIVE } );
+			}
+			view.frame.quads.push( ...view.frame.text.quads(
+				label,
+				rect,
+				rect,
+				selected || hover ? HUNT_CHOICE_GOLD : view.frame.white,
+				{ hAlign: 1, vAlign: 1 }
+			) );
+			view.frame.controls.push( { id, label, kind: "button", rect, selected } );
+		}
+	);
+}
+
+/*
+================
+authoredPreference
+
+Use the whole right-hand group when the layout supplies a label and a check.
+A checkbox-sized rectangle alone has no room for its caption.
+================
+*/
+function authoredPreference( view: MacroView, row: string, key: MacroHuntPreference, checked: boolean ) {
+	const win = view.window, right = row + "/" + HUNT_RIGHT;
+	const check = right + "/" + HUNT_CHECK;
+	if ( !win.control( check ) || !win.control( right + HUNT_LABEL ) ) return false;
+	const label = view.input.copy( MACRO_HUNT_PREFERENCES.find( item => item.key === key )!.caption );
+	win.show( right );
+	win.setText( right + HUNT_LABEL, label );
+	win.setLabel( check, label );
+	win.setId( check, MACRO_HUNT_PREFERENCE_ID + key );
+	win.setChecked( check, checked );
+	return true;
 }
 
 /*
@@ -437,16 +496,14 @@ function huntPreferenceRect( view: MacroView, row: (typeof HUNT_ROWS)[number], k
 ================
 huntRow
 
-One row: the group's combo box shows the current choice and clicks the
-v1.150 cycle id; the right half hosts the row's check when the port has
-a byte for it, else it stays hidden.
+Keep the authored combo and its right-hand check in their original slots.
 ================
 */
 function huntRow(
 	view: MacroView,
 	draft: MacroSettings,
 	row: (typeof HUNT_ROWS)[number],
-	group: MacroHuntGroup
+	group: MacroHuntDropdownRow
 ) {
 	const win = view.window;
 	const groupKey = row.row + "/" + HUNT_GROUP;
@@ -458,23 +515,14 @@ function huntRow(
 		win.show( rightKey );
 		win.setId( check, MACRO_ID + "hunt-check:" + row.check );
 		win.setChecked( check, (draft.hunt[row.check] ?? 0) !== 0 );
-		win.setLabel( check, MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )?.caption ?? "" );
+		const label = view.input.copy( MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )!.caption );
+		win.setLabel( check, label );
+		// The shipped text for rows 59/60 is reversed relative to their bound bytes.
+		if ( win.control( rightKey + HUNT_LABEL ) ) win.setText( rightKey + HUNT_LABEL, label );
 	}
 	const r = placedRect( view, childKey( win, groupKey, row.combo ) );
-	if ( view.input.huntPreferences.macroHuntPolicies && group.byte === HUNT_BYTE_BERSERK ) {
-		const held = view.input.hud.huntPreferenceDraft.macroBerserkMode ?? view.input.huntPreferences.macroBerserkMode;
-		huntCombo(
-			view,
-			r,
-			MACRO_HUNT_PREFERENCE_ID + "macroBerserkMode",
-			group.caption,
-			MACRO_HUNT_BERSERK_LABELS[held]
-		);
-		return;
-	}
-	const held = draft.hunt[group.byte] ?? 0;
-	const choice = group.choices.find( entry => entry.value === held ) ?? group.choices[0]!;
-	huntCombo( view, r, MACRO_ID + "hunt-group:" + group.byte, group.caption, choice.label );
+	huntSelector( view, r, group );
+	return r;
 }
 
 /*
@@ -485,27 +533,35 @@ The space to the right of the page's label tab is free in the authored
 layout. Use it without replacing the native potion or other checks.
 ================
 */
-function huntHeader( view: MacroView, paint: MacroPaint ) {
+function huntHeader( view: MacroView, paint: MacroPaint, priority?: MacroHuntDropdownRow ) {
 	const [x, y, width, height] = placedRect( view, HUNT_TAB );
 	const left = x + width + HUNT_HEADER_GAP;
 	const available = view.rect[0] + view.rect[2] - left - HUNT_HEADER_GAP;
-	const saved = view.input.huntPreferences;
-	const priorityWidth = saved.macroHuntPolicies ? Math.floor( available * HUNT_HEADER_PRIORITY_SHARE ) : 0;
-	if ( saved.macroHuntPolicies ) {
-		const held = view.input.hud.huntPreferenceDraft.macroMonsterPriority ?? saved.macroMonsterPriority;
-		huntCombo(
-			view,
-			[ left, y, priorityWidth, height ],
-			MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority",
-			MACRO_HUNT_PRIORITY_CAPTION,
-			"Priority: " + MACRO_HUNT_PRIORITY_LABELS[held]
-		);
-	}
+	const priorityWidth = priority ? Math.floor( available * HUNT_HEADER_PRIORITY_SHARE ) : 0;
+	const rect: UiRect = [ left, y, priorityWidth, height ];
+	if ( priority ) huntSelector( view, rect, priority );
 	const offset = priorityWidth + (priorityWidth ? HUNT_HEADER_GAP : 0);
 	drawMacroHuntPreference( view.frame, paint, view.input, {
 		key: "macroDotLimit",
 		rect: [ left + offset, y, available - offset, height ]
-	} );
+	}, view.input.copy );
+	return priority ? rect : undefined;
+}
+
+/*
+================
+huntSelector
+================
+*/
+function huntSelector( view: MacroView, rect: UiRect, row: MacroHuntDropdownRow ) {
+	const dropdowns = view.input.huntPreferences.macroHuntDropdowns;
+	const id = huntSelectorId( row.key, dropdowns );
+	const copy = view.input.copy;
+	const label = dropdowns ? copy( row.caption ) + ": " + copy( row.choice ) : copy( row.caption );
+	const choice = row.key === "macroMonsterPriority" ?
+		tooltipFormat( copy( "UIIT_PORT_MACRO_HUNT_PRIORITY_VALUE" ), copy( row.choice ) ) :
+		copy( row.choice );
+	huntCombo( view, rect, id, label, choice );
 }
 
 /*

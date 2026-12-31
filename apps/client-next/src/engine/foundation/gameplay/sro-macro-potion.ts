@@ -47,8 +47,34 @@ export {
 	MACRO_ROW_PET_SUMMON
 };
 
+// Local-only row; never index the fixed potion block with this id. The value
+// is the block's slot count (MACRO_POTION_SLOTS, 9) written out because a
+// shared module's state must stay a literal.
+export const MACRO_ROW_VIGOR = 9;
+
+export interface MacroVigor {
+	readonly item: number;
+	// Legacy saves use on for both channels until the first independent toggle.
+	readonly on: boolean;
+	readonly mpOn?: boolean;
+	readonly hp: number;
+	readonly mp: number;
+}
+
 // 00692ba0 / 006918a0 seed every row's re-arm with 0x1f4.
 export const MACRO_POTION_REARM_MS = 500;
+
+// Port-only Vigor row: the six Vigor items the published catalogue carries
+// (grains and every potion size). They share type 0x18ec with unrelated
+// items, so only these CodeNames are admitted.
+export const MACRO_VIGOR_CODENAMES = [
+	"ITEM_ETC_ALL_POTION_01",
+	"ITEM_ETC_ALL_POTION_02",
+	"ITEM_ETC_ALL_POTION_03",
+	"ITEM_ETC_ALL_POTION_04",
+	"ITEM_ETC_ALL_POTION_05",
+	"ITEM_ETC_ALL_SPOTION_01"
+] as const;
 
 // 690c70 push list (v1.696 sro_client.exe 8af7afc2…): CodeNames that bind
 // the buff-item / "European Status Anomaly" / Moving-speed row. Compared
@@ -77,13 +103,17 @@ export const MACRO_BUFF_ITEM_CODENAMES = [
 	"ITEM_ETC_ARCHEMY_LEVEL_POTION_SPEED_11"
 ] as const;
 // 00692e00 / 00691c70 refuse HP while this abnormal bit stands.
-const HP_BLOCKING_ABNORMAL = 0x20;
+export const HP_BLOCKING_ABNORMAL = 0x20;
 // 00692d20 / 00691a20 fire while any of these abnormal bits stands.
 export const MACRO_CURE_ABNORMAL = 0x17fafff;
 // 00692e00 / 00692f60 / 00691c70 / 00691e20 scale the percent by this double (0x12befb8).
 const PERCENT_SCALE = 0.01;
 // Native pet HGP / satiety scale (CosRecord.satiety, item +0x34).
 export const PET_SATIETY_MAX = 10000;
+// The attack pet's companion band: the only companion with a hunger
+// gauge, and the only one the server feeds (cosfeeding.go applyPetFeed,
+// natively only the owner's live attack pet accepts HGP food).
+const ATTACK_PET_BAND = 3;
 // Slots below this are the equipment sockets, never a potion source.
 export const BAG_FIRST_SLOT = 13;
 // Expendable class bits, same mask autoPotionItemSlot reads.
@@ -179,8 +209,13 @@ checks. Native high byte (>>24) is the port's TID4; mid-byte helpers
 ================
 */
 export function macroPotionAdmits( row: number, typeFlags: number, codename = "" ): boolean {
-	if ( !Number.isInteger( row ) || row < 0 || row >= 9 ) return false;
 	const tid4 = typeFlags >>> 11 & 31;
+	// Port-only Vigor row. Type 0x18ec ("all" potion: heals HP and MP) is
+	// shared with unrelated items, so the six catalogue codenames decide.
+	if ( row === MACRO_ROW_VIGOR ) {
+		return macroIsPotion( typeFlags ) && tid4 === 3 &&
+			(MACRO_VIGOR_CODENAMES as readonly string[]).includes( codename );
+	}
 	// 0x690aa0: 0x6908e0 then high 1/2/3 (0x690880 covers 1/2; high 3 is OR'd).
 	if ( row === MACRO_ROW_PET_SUMMON ) {
 		return macroIsSummoner( typeFlags ) && (tid4 === 1 || tid4 === 2 || tid4 === 3);
@@ -233,6 +268,7 @@ export function scrubMacroPotion(
 }
 
 export type MacroPotionRow =
+	| typeof MACRO_ROW_VIGOR
 	| typeof MACRO_ROW_HP
 	| typeof MACRO_ROW_MP
 	| typeof MACRO_ROW_CURE
@@ -261,8 +297,10 @@ export interface MacroPotionQueue {
 emptyMacroPotionQueue
 ================
 */
-export function emptyMacroPotionQueue(): MacroPotionQueue {
-	return { ready: MACRO_POTION_ORDER, waiting: [] };
+export function emptyMacroPotionQueue( includeVigor = false ): MacroPotionQueue {
+	const ready: MacroPotionRow[] = [ ...MACRO_POTION_ORDER ];
+	if ( includeVigor ) ready.splice( ready.indexOf( MACRO_ROW_CURE ), 0, MACRO_ROW_VIGOR );
+	return { ready, waiting: [] };
 }
 
 /*
@@ -289,10 +327,11 @@ export function macroPetLiving(
 		readonly hp: number;
 		readonly dead: boolean;
 	}[],
-	selectedGid: number
+	selectedGid: number,
+	attackOnly = false
 ): number {
 	const living = ( row: { readonly band: number; readonly hp: number; readonly dead: boolean; } ) =>
-		!row.dead && row.hp > 0 && row.band >= 1 && row.band <= 3;
+		!row.dead && row.hp > 0 && (attackOnly ? row.band === ATTACK_PET_BAND : row.band >= 1 && row.band <= 3);
 	const selected = records.find( row => row.gid === selectedGid );
 	if ( selected && living( selected ) ) return selected.gid;
 	return records.find( living )?.gid ?? 0;
@@ -356,7 +395,11 @@ export function macroPetFacts( input: {
 		hp,
 		// Prefer a live vital, then the caller's catalog/training stamp.
 		maxHp: vital?.maxHp || record.maxHp || 0,
-		satiety: vital?.satiety ?? record.satiety ?? 0,
+		// INFERENCE (BR-261211-1251-8C63): a transport or a riding horse
+		// has no hunger. Its missing satiety read as 0 made it always hungry,
+		// and every re-arm sent food the server refuses ("Cannot find
+		// target" twice a second); it reads full instead.
+		satiety: record.band === ATTACK_PET_BAND ? vital?.satiety ?? record.satiety ?? 0 : PET_SATIETY_MAX,
 		abnormal: vital?.abnormal ?? 0,
 		dead: record.dead || hp <= 0,
 		summonState: linked?.summon?.state ?? summonState
@@ -365,10 +408,38 @@ export function macroPetFacts( input: {
 
 /*
 ================
+gaugeWants
+================
+*/
+function gaugeWants( facts: AutoPotionFacts, row: number, percent: number ): boolean {
+	if ( !facts.alive ) return false;
+	if ( row === MACRO_ROW_HP && (facts.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
+	const current = row === MACRO_ROW_HP ? facts.hp : facts.mp;
+	const max = row === MACRO_ROW_HP ? facts.maxHp : facts.maxMp;
+	return max * (percent * PERCENT_SCALE) >= current;
+}
+
+/*
+================
+vigorWants
+
+One item and re-arm, either gauge can request it.
+================
+*/
+export function vigorWants( vigor: MacroVigor, facts: AutoPotionFacts ): boolean {
+	return vigor.item !== 0 &&
+		((vigor.on && gaugeWants( facts, MACRO_ROW_HP, vigor.hp )) ||
+			((vigor.mpOn ?? vigor.on) && gaugeWants( facts, MACRO_ROW_MP, vigor.mp )));
+}
+
+/*
+================
 macroPotionWants
 
 buffSkillId is the bound item's associatedSkillId for the buff-item row;
 pet is the selected companion's facts for rows 4..8. Other rows ignore them.
+A dead player wants nothing: the server refuses every one of these items to
+the dead (0x89), pet rows included, and each re-arm would ask again.
 ================
 */
 export function macroPotionWants(
@@ -376,27 +447,26 @@ export function macroPotionWants(
 	row: MacroPotionRow,
 	facts: AutoPotionFacts,
 	buffSkillId = 0,
-	pet: MacroPetFacts = emptyMacroPetFacts()
+	pet: MacroPetFacts = emptyMacroPetFacts(),
+	vigor?: MacroVigor,
+	unified = false
 ): boolean {
+	if ( !facts.alive ) return false;
+	if ( row === MACRO_ROW_VIGOR ) return !!vigor && vigorWants( vigor, facts );
 	if ( !potionRowOn( potion, row ) ) return false;
 	const slot = potionSlot( potion, row );
 	if ( slot.item === 0 ) return false;
+	const threshold = unified ? Math.max( 1, Math.min( 99, slot.a ) ) : slot.a;
 
 	if ( row === MACRO_ROW_BUFF_ITEM ) {
-		if ( !facts.alive ) return false;
 		if ( !buffSkillId ) return false;
 		return !(facts.activeBuffSkills ?? []).includes( buffSkillId );
 	}
 	if ( row === MACRO_ROW_CURE ) {
-		if ( !facts.alive ) return false;
 		return (facts.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 	}
 	if ( row === MACRO_ROW_HP || row === MACRO_ROW_MP ) {
-		if ( !facts.alive ) return false;
-		if ( row === MACRO_ROW_HP && (facts.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
-		const current = row === MACRO_ROW_HP ? facts.hp : facts.mp;
-		const max = row === MACRO_ROW_HP ? facts.maxHp : facts.maxMp;
-		return max * (slot.a * PERCENT_SCALE) >= current;
+		return gaugeWants( facts, row, threshold );
 	}
 
 	// Pet rows 4..6 need a living companion in the world (00691c70 / 00691e20 / 00691a20).
@@ -405,10 +475,10 @@ export function macroPotionWants(
 		if ( row === MACRO_ROW_PET_CURE ) return (pet.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 		if ( row === MACRO_ROW_PET_HP ) {
 			if ( (pet.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
-			return pet.maxHp * (slot.a * PERCENT_SCALE) >= pet.hp;
+			return pet.hp < pet.maxHp && pet.maxHp * (threshold * PERCENT_SCALE) >= pet.hp;
 		}
 		// 00691e20: satiety[+0x34] <= floor(max * pct * 0.01) via 00fc5590.
-		return pet.satiety <= PET_SATIETY_MAX * (slot.a * PERCENT_SCALE);
+		return pet.satiety <= PET_SATIETY_MAX * (threshold * PERCENT_SCALE);
 	}
 
 	// 006921a0: Grass + dead summoner (state 4), pet not already out.
@@ -456,12 +526,21 @@ macroPotionBagSlot
 export function macroPotionBagSlot(
 	potion: readonly number[],
 	row: MacroPotionRow,
-	inventory: readonly { readonly slot: number; readonly refObjId: number; }[]
+	inventory: readonly {
+		readonly slot: number;
+		readonly refObjId: number;
+		readonly typeFlags?: number;
+		readonly codename?: string;
+	}[],
+	vigor?: MacroVigor
 ): number | undefined {
-	const item = potionSlot( potion, row ).item;
+	const item = row === MACRO_ROW_VIGOR ? vigor?.item ?? 0 : potionSlot( potion, row ).item;
 	if ( item === 0 ) return undefined;
 	let best: number | undefined;
 	for ( const entry of inventory ) {
+		if ( row === MACRO_ROW_VIGOR && !macroPotionAdmits( row, entry.typeFlags ?? 0, entry.codename ?? "" ) ) {
+			continue;
+		}
 		if ( entry.slot >= BAG_FIRST_SLOT && entry.refObjId === item && (best === undefined || entry.slot < best) ) {
 			best = entry.slot;
 		}
@@ -493,4 +572,31 @@ export function macroPotionFired( queue: MacroPotionQueue, row: MacroPotionRow, 
 		ready: queue.ready.filter( r => r !== row ),
 		waiting: [ ...queue.waiting, { row, readyAt: now + MACRO_POTION_REARM_MS } ]
 	};
+}
+
+/*
+================
+combatPetRecoveryMs
+
+An owner-only timer sent on death and on a blocked attempt after reconnect.
+================
+*/
+export function combatPetRecoveryMs(
+	frame: { readonly opcode: number; readonly payload: Uint8Array; }
+): number | null {
+	if ( frame.opcode !== 0x3ff2 ) return null;
+	if ( frame.payload.length !== 4 ) throw Error( "Invalid combat pet recovery timer" );
+	const remaining = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
+	if ( remaining === 0 || remaining > 60000 ) throw Error( "Invalid combat pet recovery duration" );
+	return remaining;
+}
+
+/*
+================
+macroCombatPetRecoveryBlocks
+================
+*/
+export function macroCombatPetRecoveryBlocks( row: MacroPotionRow, summonerFlags: number ): boolean {
+	return (row === MACRO_ROW_PET_RESURRECT || row === MACRO_ROW_PET_SUMMON) &&
+		(summonerFlags & TYPE_FAMILY_MASK) === SUMMONER_FAMILY && summonerFlags >>> 11 === 1;
 }

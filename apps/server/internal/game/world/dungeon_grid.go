@@ -162,6 +162,20 @@ func InstallDungeonMessageGrids(grids map[uint16]DungeonMessageGrid) (restore fu
 
 /*
 ================
+DungeonServed
+
+Whether the shard's data tree carries a dungeon region: its map was read at
+boot. A door into a region without one would strand whoever takes it, since
+the client has no such map to load either.
+================
+*/
+func DungeonServed(regionID uint16) bool {
+	_, ok := dungeonMessageGridFor(regionID)
+	return ok
+}
+
+/*
+================
 dungeonMessageGridFor
 ================
 */

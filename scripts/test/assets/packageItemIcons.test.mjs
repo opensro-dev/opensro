@@ -37,6 +37,20 @@ test("a package row names its icon under the native icon root", () => {
 	assert.deepEqual( firstDdjIcons( `${PACKAGE_ROW}\r\n` ), [ PACKAGE_ICON ] );
 });
 
+test("a craft recipe names the picture for one of its results", () => {
+	const recipe = [
+		"1",
+		"33",
+		"MK_RC_TRADE_HUNTER_WEAPON_A",
+		"x",
+		"SN_MK",
+		"SN_ITEM",
+		"item\\etc\\gacha_question.ddj",
+		"3"
+	];
+	assert.deepEqual( firstDdjIcons( recipe.join( "\t" ) ), [ "icon/item/etc/gacha_question.ddj" ] );
+});
+
 test("comments and blank lines name no icon", () => {
 	const text = [ "// header", "", PACKAGE_ROW ].join( "\n" );
 	assert.deepEqual( firstDdjIcons( text ), [ PACKAGE_ICON ] );

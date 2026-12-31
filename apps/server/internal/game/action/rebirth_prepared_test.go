@@ -14,6 +14,7 @@ over the newer state.
 package action
 
 import (
+	"bytes"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -58,6 +59,52 @@ func TestPrepareLocalRebirthSameWorldTownPublishesRevival(t *testing.T) {
 	}
 	if !enterworld.CharacterAlive(character) {
 		t.Fatal("prepared publish did not revive the character")
+	}
+}
+
+/*
+================
+TestTownRebirthCarriesTheFortressList
+
+The re-entry clears the client's fortress state, so a town revival that
+left out the list showed every fortress without a holder until the next
+teleport (BR-261224-0804-7EDB). Both paths carry it, as a teleport does.
+================
+*/
+func TestTownRebirthCarriesTheFortressList(t *testing.T) {
+	list := []byte{0, 0x2a}
+	revive := map[string]func(*Runtime, *enterworld.Character) OpResult{
+		"gated": func(rt *Runtime, c *enterworld.Character) OpResult {
+			return rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint})
+		},
+		"prepared": func(rt *Runtime, c *enterworld.Character) OpResult {
+			publish, ok := rt.prepareLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint})
+			if !ok {
+				return OpResult{}
+			}
+			return publish()
+		},
+	}
+	for name, run := range revive {
+		t.Run(name, func(t *testing.T) {
+			character := rebirthTestCharacter(20, 0)
+			character.World.RebirthPoint = worldSpawnFromMission(simulation.EuropeStartProfile())
+			rt, _ := newTestRuntime(character, testItems())
+			rt.FortressList = func(int64) []byte { return list }
+			result := run(rt, character)
+			if len(result.Frames) == 0 || result.Frames[0].Opcode != enterworld.OpcodeResetClient {
+				t.Fatalf("the town revival did not re-enter: %d frames", len(result.Frames))
+			}
+			count := 0
+			for _, frame := range result.Frames {
+				if frame.Opcode == opFortressWarState && bytes.Equal(frame.Payload, list) {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("the town revival carried the fortress list %d times, want once", count)
+			}
+		})
 	}
 }
 

@@ -68,6 +68,22 @@ func (r *Registry) ModifierWrites(division, name string) []paramkeeper.Write {
 
 /*
 ================
+ModifierWritesOf
+
+The owner's writes that name one parameter, in ModifierWrites' order. The
+entry snapshot asks for one parameter of every player on every tick, and
+most effects do not write it.
+================
+*/
+func (r *Registry) ModifierWritesOf(division, name string, parameter uint16) []paramkeeper.Write {
+	if r == nil {
+		return nil
+	}
+	return r.modifierWrites(ownerKey(division, name), func(w paramkeeper.Write) bool { return w.Parameter == parameter })
+}
+
+/*
+================
 ModifierWritesKeyed
 
 ModifierWrites for a caller already holding the folded owner key
@@ -78,6 +94,17 @@ func (r *Registry) ModifierWritesKeyed(key string) []paramkeeper.Write {
 	if r == nil {
 		return nil
 	}
+	return r.modifierWrites(key, nil)
+}
+
+/*
+================
+modifierWrites
+
+The installed writes of one owner that keep accepts; a nil keep takes all.
+================
+*/
+func (r *Registry) modifierWrites(key string, keep func(paramkeeper.Write) bool) []paramkeeper.Write {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// A registry holding no owner answers without folding a fresh key
@@ -86,11 +113,17 @@ func (r *Registry) ModifierWritesKeyed(key string) []paramkeeper.Write {
 		return nil
 	}
 	var out []paramkeeper.Write
-	for _, e := range r.byOwner[key] {
-		if e.Modifiers.data == nil {
+	effects := r.byOwner[key]
+	winner := PremiumWinner(effects)
+	for i := range effects {
+		e := &effects[i]
+		if e.Modifiers.data == nil || PremiumSuppressed(e.SkillID, i, winner) {
 			continue
 		}
 		for _, w := range e.Modifiers.data.writes {
+			if keep != nil && !keep(w) {
+				continue
+			}
 			w.Source = e.Modifiers.data.source
 			out = append(out, w)
 		}

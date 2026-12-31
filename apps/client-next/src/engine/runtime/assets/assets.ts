@@ -13,11 +13,11 @@ using a slot.
 
 A cancelled request keeps its slot until the worker acknowledges it, and the
 release can lag when the worker is inside a native decode that AbortSignal
-cannot interrupt (loader.ts createImageBitmap / DecompressionStream). A slow
-release is abandoned, not fatal: its slot stays reserved and the fault is
-reported as a degraded incident. Only a worker holding every stream slot in
-unacknowledged cancellations is treated as dead: the world could never load
-again.
+cannot interrupt (model-load.ts and image-load.ts createImageBitmap,
+DecompressionStream). A slow release is abandoned, not fatal: its slot
+stays reserved and the fault is reported as a degraded incident. Only a
+worker holding every stream slot in unacknowledged cancellations is
+treated as dead: the world could never load again.
 
 ===========================================================================
 */
@@ -35,7 +35,8 @@ import type {
 	BackgroundInstallStatus
 } from "@/engine/contracts/assets";
 import type { Degradation } from "@/engine/contracts/network";
-import { storedExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
+import { texturePreferences } from "@/engine/foundation/ui/experimental-render";
+import { storedExperimentalRecord } from "@/engine/foundation/ui/experimental-storage";
 import { chooseHdTextureVariant, chooseTextureVariant } from "@/engine/foundation/assets/texture-variants";
 import { packMirrorOrigin } from "@/engine/foundation/assets/pack-mirror";
 // A load's watchdog is a stall window, not a total budget: the worker notes
@@ -75,11 +76,29 @@ createAssets
 Own bounded request slots and fail outstanding handles if the worker becomes unusable.
 ================
 */
-export function createAssets(): AssetOwner {
+export function createAssets(): AssetOwner & { setPageHidden( hidden: boolean ): void; } {
 	const worker = new Worker( new URL( "./worker/entry.ts", import.meta.url ), {
 		type: "module",
 		name: "sro-assets"
 	} );
+	// On mobile the entire tab, including the dedicated worker, may be
+	// suspended while hidden. Its first visible frame can run before the
+	// queued worker messages. Use the same foreground clock for request
+	// creation, progress, expiry and cancellation, preserving time already
+	// spent. A tab switch cannot reset the absolute foreground ceiling.
+	let pausedAt: number | null = null, pausedMs = 0;
+	function setPageHidden( hidden: boolean ) {
+		const now = performance.now();
+		if ( hidden ) {
+			pausedAt ??= now;
+			return;
+		}
+		if ( pausedAt !== null ) pausedMs += now - pausedAt;
+		pausedAt = null;
+	}
+	function watchdogNow() {
+		return (pausedAt ?? performance.now()) - pausedMs;
+	}
 	const jobs = new Map<number, {
 		startedAt: number;
 		deadline: number;
@@ -210,7 +229,7 @@ export function createAssets(): AssetOwner {
 	*/
 	function checkDeadline() {
 		if ( disposed || failure ) return;
-		const now = performance.now();
+		const now = watchdogNow();
 		for ( const [id, job] of jobs ) {
 			if ( job.abandoned || job.settled ) continue;
 			const path = new URL( job.url ).pathname;
@@ -261,7 +280,7 @@ export function createAssets(): AssetOwner {
 	================
 	*/
 	function noteWorkerActivity() {
-		const now = performance.now();
+		const now = watchdogNow();
 		for ( const job of jobs.values() ) {
 			if ( job.settled ) continue;
 			// A job awaiting its release (cancelled or expired) waits on the
@@ -309,7 +328,7 @@ export function createAssets(): AssetOwner {
 		const job = jobs.get( id );
 		if ( !job || job.result || job.cancelled || job.decoding ) return;
 		job.decoding = true;
-		job.deadline = performance.now() + REQUEST_DECODE_STALL_MS;
+		job.deadline = watchdogNow() + REQUEST_DECODE_STALL_MS;
 	}
 
 	/*
@@ -348,7 +367,7 @@ export function createAssets(): AssetOwner {
 		const job = jobs.get( id );
 		if ( !job || job.result || job.cancelled || !job.decoding ) return;
 		job.decoding = false;
-		job.deadline = performance.now() + REQUEST_STALL_MS;
+		job.deadline = watchdogNow() + REQUEST_STALL_MS;
 	}
 	worker.onmessage = ( event: MessageEvent<AssetWorkerMessage> ) => {
 		if ( event.data.kind === "progress" ) {
@@ -497,7 +516,7 @@ export function createAssets(): AssetOwner {
 	// state is kept here for the Experimental row to poll.
 	let wholeGameInstallEnabled = false, latestInstallStatus: BackgroundInstallStatus | null = null;
 	try {
-		const options = storedExperimentalOptions( globalThis.localStorage ).options;
+		const options = texturePreferences( storedExperimentalRecord( globalThis.localStorage ) );
 		compressedTextures = options.compressedTextures;
 		bc7Textures = options.bc7Textures;
 		hdTexturesEnabled = options.hdTextures;
@@ -524,6 +543,7 @@ export function createAssets(): AssetOwner {
 		} );
 	}
 	return {
+		setPageHidden,
 		/*
 		================
 		textureFeatures
@@ -576,7 +596,7 @@ export function createAssets(): AssetOwner {
 		================
 		*/
 		snapshot() {
-			const now = performance.now();
+			const now = watchdogNow();
 			return {
 				phase: disposed ? "disposed" : failure ? "failed" : "running",
 				error: failure,
@@ -586,6 +606,7 @@ export function createAssets(): AssetOwner {
 					path: new URL( job.url ).pathname,
 					decode: job.decode ?? "bytes",
 					ageMs: Math.max( 0, now - job.startedAt ),
+					lane: job.lane,
 					state: job.cancelled ?
 						"cancelling" as const :
 						job.result ?
@@ -633,7 +654,7 @@ export function createAssets(): AssetOwner {
 				throw new Error( "Asset request exceeds budget" );
 			}
 			const id = ++nextId;
-			const startedAt = performance.now();
+			const startedAt = watchdogNow();
 			jobs.set( id, {
 				startedAt,
 				deadline: startedAt + REQUEST_STALL_MS,
@@ -701,7 +722,7 @@ export function createAssets(): AssetOwner {
 				// dropping the handle makes it an ordinary cancellation
 				// awaiting the same acknowledgement, slot still reserved.
 				job.cancelled = true;
-				job.deadline = performance.now() + CANCEL_ACK_MS;
+				job.deadline = watchdogNow() + CANCEL_ACK_MS;
 				send( { kind: "cancel", id } );
 				return;
 			}
@@ -712,7 +733,7 @@ export function createAssets(): AssetOwner {
 			}
 			job.cancelled = true;
 			// The acknowledgement gets its own window, whatever the request had left.
-			job.deadline = performance.now() + CANCEL_ACK_MS;
+			job.deadline = watchdogNow() + CANCEL_ACK_MS;
 			send( { kind: "cancel", id } );
 		},
 

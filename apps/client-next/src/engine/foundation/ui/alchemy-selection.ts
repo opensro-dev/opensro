@@ -17,6 +17,7 @@ import {
 	REINFORCE_TARGET_CANT_BE_REINFORCED,
 	reinforcePageNotice
 } from "@/engine/foundation/gameplay/alchemy-notices";
+import { jobGearPiece } from "@/engine/foundation/gameplay/job-gear";
 import { isMagicCube } from "@/engine/foundation/gameplay/magic-cube";
 import { repairOptionsAllow } from "@/engine/foundation/gameplay/repair";
 import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
@@ -28,8 +29,6 @@ const SPIRIT_STONE_FLAGS = 0x3dec;
 // The line a worn Spirit dropped on the alchemy window prints (port-only
 // copy: no client's catalogue has a row for it; see wornAlchemyNotice).
 export const WORN_SPIRIT_ALCHEMY_KEY = "UIIT_PORT_NASRUN_TAKE_OFF_FOR_ALCHEMY";
-export const WORN_SPIRIT_ALCHEMY_COPY =
-	"Take the Devil's Spirit off to strengthen it: the alchemy window takes items from your bag. Its awakening time keeps running.";
 
 // 0x005504C0: the fortress hammer (TypeID 3/1/6/16), equipment the
 // Reinforce page names as unreinforceable rather than as missing.
@@ -52,6 +51,18 @@ const AVATAR_FAMILY = 0x680;
 
 /*
 ================
+sameRow
+
+Worker snapshots clone objects. Compare the row revision and its item
+reference instead of relying on JavaScript object identity.
+================
+*/
+export function sameRow( before: InventoryItem, after: InventoryItem ): boolean {
+	return before.refObjId === after.refObjId && before.socketRevision === after.socketRevision;
+}
+
+/*
+================
 isAlchemyEquipment
 
 SRO_Client.exe 0x0062B6D0 (CIFAlchemyReinforce_BindItemSlot), 0x00621100
@@ -61,13 +72,14 @@ equipment requires TypeID1=3, TypeID2=1 (0x004FB2D0 CItemData_IsEquipment at
 0x00621195..0x006211B2 / 0x0062135C..0x00621371: (flags & 0x7e) === 0x2c)
 and excludes job suits (0x00550410: TypeID3=7, (flags & 0x780) === 0x380),
 avatar items (0x00550940: TypeID3=13, (flags & 0x780) === 0x680) and fortress
-hammers (0x005504C0: TypeID3=6, TypeID4=16, FORTRESS_HAMMER_FLAGS).
+hammers (0x005504C0: TypeID3=6, TypeID4=16, FORTRESS_HAMMER_FLAGS). The job
+gear (port-only, #4575) is out as the job suits are; the server refuses it.
 ================
 */
 export function isAlchemyEquipment( typeFlags: number ): boolean {
 	const flags = typeFlags & 0xfffe;
 	return (flags & 0x7e) === 0x2c && (flags & 0x780) !== 0x380 && (flags & 0x780) !== 0x680 &&
-		flags !== FORTRESS_HAMMER_FLAGS;
+		flags !== FORTRESS_HAMMER_FLAGS && !jobGearPiece( flags );
 }
 
 /*

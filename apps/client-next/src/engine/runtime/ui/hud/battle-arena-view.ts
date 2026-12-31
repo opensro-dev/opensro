@@ -37,7 +37,8 @@ control caption.
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
-import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
+import type { WindowOp } from "@/engine/foundation/ui/window-ops";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	ARENA_GUILD_ROSTER_MAX,
 	ARENA_OUTCOME_DRAW,
@@ -250,43 +251,6 @@ const TITLE_HEIGHT = 12;
 
 /*
 ================
-BattleArenaOp
-================
-*/
-export type BattleArenaOp =
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-		// The control's text board: glyphs outside it are cut, as a
-		// CNIFStatic/CNIFEdit draws into a board its own size (CNIFTextBoard).
-		readonly clip?: UiRect;
-		// A caption fitted to a tight box: the face it is drawn in (1 is
-		// the retail narrow face) and an ellipsis where even that is too
-		// wide (hud/title-window-view.ts fits its captions so).
-		readonly fontIndex?: number;
-		readonly overflow?: "ellipsis";
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly color: Color;
-		readonly selected: boolean;
-	};
-
-/*
-================
 BattleArenaMember
 
 One guild member the formation may pick.
@@ -440,7 +404,7 @@ function digitOps(
 	size: readonly [number, number],
 	edge: readonly [number, number],
 	rightAligned: boolean
-): BattleArenaOp[] {
+): WindowOp[] {
 	const digits = String( Math.max( 0, Math.trunc( value ) ) );
 	const left = rightAligned ? edge[0] - digits.length * size[0] : edge[0];
 	return [ ...digits ].map( ( digit, index ) => ({
@@ -460,7 +424,7 @@ whole rect (the native renderer's authoredImage does the same), so the
 marks, badges and verdicts fill their controls whatever their own size.
 ================
 */
-function staticImage( path: string, rect: UiRect ): BattleArenaOp {
+function staticImage( path: string, rect: UiRect ): WindowOp {
 	return { kind: "image", path, rect };
 }
 
@@ -472,8 +436,8 @@ The panel's window for its page: the msgbox2 frame, its title and the
 page's controls.
 ================
 */
-export function battleArenaView( input: BattleArenaViewInput ): BattleArenaOp[] {
-	const ops: BattleArenaOp[] = [];
+export function battleArenaView( input: BattleArenaViewInput ): WindowOp[] {
+	const ops: WindowOp[] = [];
 	const [ox, oy] = input.origin;
 	const { state, copy } = input;
 	const [width, height] = battleArenaWindowSize( state.page );
@@ -818,11 +782,11 @@ export function battleArenaHudOps( input: {
 	readonly screenWidth: number;
 	readonly state: BattleArenaHudState;
 	readonly v1696?: boolean;
-} ): BattleArenaOp[] {
+} ): WindowOp[] {
 	const match = input.state.feed?.match;
 	if ( !match ) return [];
 	const ox = input.screenWidth - ARENA_HUD_RIGHT;
-	const ops: BattleArenaOp[] = [];
+	const ops: WindowOp[] = [];
 	const sy = ARENA_SCORE_TOP;
 	ops.push(
 		...digitOps( match.scoreB, SMALL_DIGIT, SMALL_DIGIT_SIZE, [ ox + SCORE_LEFT_END, sy + SCORE_DIGIT_TOP ], true )
@@ -895,56 +859,4 @@ export function battleArenaGauge(
 	if ( !arena ) return own;
 	if ( !own ) return arena;
 	return arena.startedAtMs >= own.startedAtMs ? arena : own;
-}
-
-/*
-================
-battleArenaPictures
-
-Every picture a list of ops may draw, for resource admission (a frame's
-ring pieces are named by the renderer).
-================
-*/
-export function battleArenaPictures( ops: readonly BattleArenaOp[] ): string[] {
-	const out = new Set<string>();
-	for ( const op of ops ) {
-		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) {
-			for ( const face of BUTTON_FACES ) out.add( buttonFace( op.texture, face ) );
-		}
-	}
-	return [ ...out ];
-}
-
-// A CIFButton's three faces: the authored art, "_focus" under the cursor and
-// "_press" while held over it (com_mid_button02{,_focus,_press}.ddj; the
-// other windows' buttons choose the same way).
-const BUTTON_FACES = [ "", "_focus", "_press" ] as const;
-type ButtonFace = typeof BUTTON_FACES[number];
-
-/*
-================
-buttonFace
-================
-*/
-function buttonFace( texture: string, face: ButtonFace ): string {
-	return face ? imageFace( texture, face ) : texture;
-}
-
-/*
-================
-battleArenaButtonTexture
-
-The face a button op draws: pressed while the press that started on it is
-still over it, focus while only hovered, else its authored art.
-================
-*/
-export function battleArenaButtonTexture(
-	op: Extract<BattleArenaOp, { kind: "button"; }>,
-	hover: string | null,
-	pressed: string | null
-): string {
-	if ( !op.texture ) return "";
-	if ( hover !== op.id ) return op.texture;
-	return buttonFace( op.texture, pressed === op.id ? "_press" : "_focus" );
 }

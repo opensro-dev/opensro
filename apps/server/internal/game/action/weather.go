@@ -29,9 +29,10 @@ A GM's /WEATHER (SetWeatherGM; port-only, not native) puts a spell on the
 GM's climate; its fade reaches players through the same tick delivery.
 The seasonal skies (seasonal_sky.go: the decoration's snowfalls and the
 town snow) are laid over the climate's weather at every delivery, and a
-snowfall's start or end sends every player its sky again. The winter
-event's snow needs no case here: while event group 1 is on, the client
-draws its own snow whatever 0x3BDE says.
+snowfall's start or end sends every player its sky again. While event
+group 1 is on, the client draws the winter event's own snow whatever
+0x3BDE says, so a GM's weather goes out marked (weatherFrames) and the
+browser client draws a marked one over that snow.
 
 ===========================================================================
 */
@@ -131,7 +132,30 @@ func (rt *Runtime) SceneWeatherFrames(divisionID string, character *enterworld.C
 	if !ok {
 		return nil
 	}
-	return []wire.Frame{{Opcode: weatherOpcode, Payload: WeatherPayload(weather)}}
+	frames := weatherFrames(weather, gmSky(region, rt.weather.world.GMSpells()))
+	scene := make([]wire.Frame, len(frames))
+	for i, frame := range frames {
+		scene[i] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload}
+	}
+	return scene
+}
+
+/*
+================
+weatherFrames
+
+One weather as its frames. A GM's comes behind its mark, event group
+GMWeatherEventGroup turned on, which covers that one 0x3BDE: the next one
+without a mark ends the GM's sky. A client that does not know the group
+keeps it and draws nothing for it.
+================
+*/
+func weatherFrames(weather climate.Weather, gm bool) []simulation.Frame {
+	frame := simulation.Frame{Opcode: weatherOpcode, Payload: WeatherPayload(weather)}
+	if !gm {
+		return []simulation.Frame{frame}
+	}
+	return []simulation.Frame{{Opcode: eventGroupStateOpcode, Payload: EventGroupStatePayload(GMWeatherEventGroup, true)}, frame}
 }
 
 /*
@@ -228,7 +252,7 @@ func (rt *Runtime) advanceWeather(nowMs int64) []simulation.DivisionFrames {
 			if !ok {
 				weather = climate.Weather{}
 			}
-			out = rt.appendWeatherFrame(out, owner.division, owner.name, weather)
+			out = rt.appendWeatherFrame(out, owner.division, owner.name, weatherFrames(weather, gmSky(owner.region, spells)))
 			return true
 		})
 	}
@@ -239,7 +263,7 @@ func (rt *Runtime) advanceWeather(nowMs int64) []simulation.DivisionFrames {
 		if !ok {
 			weather = climate.Weather{}
 		}
-		out = rt.appendWeatherFrame(out, crossing.division, crossing.name, weather)
+		out = rt.appendWeatherFrame(out, crossing.division, crossing.name, weatherFrames(weather, gmSky(crossing.region, spells)))
 	}
 	// Drop the names before the buffer is reused.
 	clear(crossings)
@@ -250,17 +274,16 @@ func (rt *Runtime) advanceWeather(nowMs int64) []simulation.DivisionFrames {
 ================
 Runtime.appendWeatherFrame
 
-One character's private weather frame; a character gone from the store
+One character's private weather frames; a character gone from the store
 gets none.
 ================
 */
-func (rt *Runtime) appendWeatherFrame(out []simulation.DivisionFrames, division, name string, weather climate.Weather) []simulation.DivisionFrames {
+func (rt *Runtime) appendWeatherFrame(out []simulation.DivisionFrames, division, name string, frames []simulation.Frame) []simulation.DivisionFrames {
 	c := rt.findCharacter(division, name)
 	if c == nil {
 		return out
 	}
-	return append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID,
-		Frames: []simulation.Frame{{Opcode: weatherOpcode, Payload: WeatherPayload(weather)}}})
+	return append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: frames})
 }
 
 //============================================================================

@@ -40,7 +40,7 @@ func mercenaryFormationFixture(t *testing.T) *doorRuntime {
 		w.MovementMode = simulation.RunMode
 	})
 	for _, pet := range d.character.Mercenaries {
-		ref, ok := d.rt.cosReference(pet)
+		ref, ok := d.rt.cosReference(pet, nil)
 		if !ok {
 			t.Fatal("missing reference")
 		}
@@ -156,7 +156,7 @@ func TestMercenaryFormationBattleTimerSurvivesFollowReentry(t *testing.T) {
 	d := mercenaryFormationFixture(t)
 	pet := d.character.Mercenaries[0]
 	state := d.rt.petSessionFor(testDivision, d.character.Name, pet.GID)
-	ref, _ := d.rt.cosReference(pet)
+	ref, _ := d.rt.cosReference(pet, nil)
 	key := petOwnerKey{division: testDivision, name: strings.ToLower(d.character.Name), gid: pet.GID}
 	step := petCombatStep{key: key, state: state, snapshot: d.character.Snapshot(), pet: pet, ref: ref, run: 60, nowMs: 1000000}
 	d.rt.advanceCompanionBattleFollowTimer(step)

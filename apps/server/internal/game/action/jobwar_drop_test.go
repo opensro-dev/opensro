@@ -48,7 +48,7 @@ func TestJobWarHeapsFallOnTheWideRing(t *testing.T) {
 	}{{0, float64(jobWarScatterMin)}, {32767, float64(jobWarScatterMax)}} {
 		rt.Ground = grounditem.NewRegistry()
 		rt.DropRoll = constantDropRoll(c.roll)
-		if frames := rt.JobWarDropGoods(testDivision, mob.Gid, at, jobWarTestGoods, jobWarTestHeap, jobWarTestRun, clock.NowMs()); len(frames) == 0 {
+		if frames := rt.JobWarDropGoods(testDivision, mob.Gid, at, []string{jobWarTestGoods}, jobWarTestHeap, jobWarTestRun, clock.NowMs()); len(frames) == 0 {
 			t.Fatal("no drop frames")
 		}
 		heaps := rt.Ground.AllInPopulation(testDivision, grounditem.Population{})

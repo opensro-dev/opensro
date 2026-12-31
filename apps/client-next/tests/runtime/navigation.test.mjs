@@ -9,6 +9,7 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -73,6 +74,20 @@ test("solid NVM plane bit raises the sampled ground, survives resource projectio
 		/Incomplete navigation plane/
 	);
 	assert.equal( nav.surface( lake ).y, 800, "rejected plane admission preserves the previous navigation" );
+});
+test("a failed fortress transfer leaves a walkable exit from the pad", async () => {
+	const regionId = 0x5ca8;
+	const product = await createNavigationResources().resolve(
+		bytes( "/assets/world/outdoor/regions/region-5ca8.json" ),
+		regionId,
+		async path => bytes( path )
+	);
+	const nav = createNavigation();
+	nav.install( regionId, product );
+	const from = { regionId, x: 202.67855, y: 171.29, z: 574.064, angle: 53583 };
+	const to = { ...from, x: 276, y: 169, z: 412 };
+	const exit = nav.clip( from, to );
+	assert.ok( Math.hypot( exit.x - to.x, exit.z - to.z ) < 1, JSON.stringify( exit ) );
 });
 test("Jangan potion-seller building blocks height-independent entry before the reported westward trap", async () => {
 	const p = await createNavigationResources().resolve(
@@ -274,7 +289,7 @@ test("asset worker admits and publishes the navigation lane within its request b
 		async () => new Response( bytes( "/assets/world/dungeon/dungeon-resources.json" ) )
 	);
 	const loader = createLoader( r => {
-		if ( ![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes( r.kind ) ) {
+		if ( !isAssetTelemetry( r.kind ) ) {
 			results.push( r );
 		}
 	} );

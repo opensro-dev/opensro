@@ -129,7 +129,9 @@ func (t *Ticker) prepareTick() (int64, []divisionTickWork) {
 	tick := t.tickIndex
 	t.tickIndex++
 
+	copying := t.timingNow()
 	sessions := t.Source.SnapshotSessions()
+	t.clock.sessions = t.timingNow().Sub(copying)
 	t.tickPlayers = len(sessions)
 
 	// The resume registry drains once per tick, before any leg runs, so a

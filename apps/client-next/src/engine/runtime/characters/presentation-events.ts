@@ -21,7 +21,7 @@ import type { createReferenceAppearances } from "@/engine/foundation/animation/r
 import type { CharacterSoundContext } from "@/engine/foundation/animation/sound-selectors";
 import type { AttachedEffect } from "@/engine/foundation/gameplay/attached-effects";
 import type { EntityState } from "@/engine/contracts/world";
-import type { GameplayState, CastState, CastImpact, Pose } from "@/engine/contracts/gameplay";
+import type { GameplayState, CastState, CastImpact, Pose, SpectatorFocus } from "@/engine/contracts/gameplay";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { DamageText } from "@/engine/contracts/damage-text";
 import type { EffectTrigger, EffectImpactEvent, HawkImpact, ImpactFeedback } from "@/engine/contracts/effects";
@@ -68,7 +68,7 @@ interface PresentationEventEffects {
 			offset: readonly [number, number, number],
 			trigger: EffectTrigger
 		) => CharacterActor["pose"] | null,
-		presented: readonly CharacterActor[],
+		presented: ReadonlyMap<number, CharacterActor>,
 		effectDetail: number,
 		bloodEnabled: boolean,
 		banditTable: ReadonlyMap<number, { readonly imbue: number; }>,
@@ -167,6 +167,9 @@ interface PresentationEventFrame {
 	readonly otherPlayerEffects?: OtherPlayerEffects;
 	// The /id byte (0xCCB5D8): 8D5856 spawns a hit's number only while set.
 	readonly damageNumbers: boolean;
+	// Port-only, custom: a duel spectator's eye, which the numbers' range
+	// measures from instead of the local pose; absent or null otherwise.
+	readonly observer?: SpectatorFocus | null;
 	readonly resources: {
 		ready( path: string ): boolean;
 		duration( path: string, clip: string ): number;
@@ -270,6 +273,7 @@ export function createPresentationEvents() {
 				bloodEnabled,
 				otherPlayerEffects,
 				damageNumbers,
+				observer: spectatorEye,
 				clocks,
 				resources,
 				renderer,
@@ -348,6 +352,10 @@ export function createPresentationEvents() {
 					!localMover( entity.gid ) && !entity.moving
 				) return turned === undefined ? entity : { ...entity, heading: turned };
 				const drawn = drawnPoses.get( entity.gid ) ?? logicalPose( entity );
+				if (
+					!local && entity.regionId === drawn.regionId && Object.is( entity.x, drawn.x ) &&
+					Object.is( entity.y, drawn.y ) && Object.is( entity.z, drawn.z )
+				) return entity;
 				if ( local ) {
 					drawnLocal = { ...gameplay!.pose!, regionId: drawn.regionId, x: drawn.x, y: drawn.y, z: drawn.z };
 				}
@@ -376,6 +384,11 @@ export function createPresentationEvents() {
 					// the crowd step keeps; copied so a predicted cast's
 					// frame classifies like the adopted one.
 					social: gameplay.social,
+					// What else picks a body's standing effect: without these a
+					// press put the plain red Berserk back for its frames.
+					hwanLevels: gameplay.hwanLevels,
+					berserkLooks: gameplay.berserkLooks,
+					flagWar: gameplay.flagWar,
 					...(gameplay.homingProjectiles ? { homingProjectiles: gameplay.homingProjectiles } : {}),
 					...(gameplay.questMarkerColors ? { questMarkerColors: gameplay.questMarkerColors } : {})
 				} :
@@ -451,7 +464,7 @@ export function createPresentationEvents() {
 					} );
 					return renderer.characterSocket( rows, gid, { name: bone, fallback: "mount-root" }, offset );
 				},
-				[ ...output.displayed.values() ],
+				output.displayed,
 				effectDetail,
 				bloodEnabled,
 				published.tradeBandits,
@@ -552,7 +565,7 @@ export function createPresentationEvents() {
 					impact.flags,
 					Math.trunc( seconds * 1000 )
 				);
-				const observer = gameplay?.pose;
+				const observer = spectatorEye ?? gameplay?.pose;
 				// Local movement owns gameplay.pose; the entity row can still
 				// contain the spawn position. Admission and text placement must
 				// use the same current victim position. Admission is a distance

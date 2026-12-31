@@ -8,6 +8,10 @@ Server rows, character roster records (worn and avatar items as native
 
 ===========================================================================
 */
+// The report of a computer whose browser offers no WebGPU: expected, not a
+// software failure (incidents.ts clientCategory).
+export const WEBGPU_MISSING_CODE = "webgpu_missing";
+
 export interface CharacterDraft {
 	readonly characterName: string;
 	readonly modelCodename: string;
@@ -129,6 +133,14 @@ export type SessionCommand =
 		readonly kind: "presence";
 		readonly report: import("@/engine/foundation/gameplay/presence").PresenceReport;
 	}
+	// The character presentation's motion facts about server casts
+	// (cast-motion-end.ts): the page's own report, never the player's input,
+	// so it is no gameplay command (a host that tells the player's commands
+	// by their kind must not take it for one).
+	| {
+		readonly kind: "cast-motion";
+		readonly reports: readonly import("@/engine/foundation/gameplay/cast-motion-end").CastMotionReport[];
+	}
 	| { readonly kind: "replay-stop"; }
 	| {
 		readonly kind: "logout";
@@ -223,6 +235,9 @@ export interface SessionOwner {
 	// The replay recorder's next event (contracts/replay.ts), oldest first.
 	takeReplay(): import("./replay").ReplayEvent | null;
 	ackWorld( sequence: number ): void;
+	// The page ended the runtime: dispose, but first send the reports filed
+	// before the end, one attempt each; settles when they are sent.
+	stop(): Promise<void>;
 	dispose(): void;
 }
 export interface ServerRecord {
@@ -286,6 +301,8 @@ export interface CharacterRecord {
 	// The instant the server archives the character (its deletion window,
 	// native seven days or the shard's SRO_QUICK_CHARACTER_DELETE day).
 	readonly deleteMaturesAt?: string;
+	// The wait a deletion has on this shard, named before one is reserved.
+	readonly deletionWindowHours?: number;
 	readonly visualLoadout: Readonly<{
 		modelCodename: string;
 		// Worn items (slot from the item record) and avatar items.

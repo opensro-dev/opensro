@@ -37,3 +37,40 @@ func TestCharacterListNamesTheDeletionMaturity(t *testing.T) {
 		t.Fatal("a character with no reservation names no maturity")
 	}
 }
+
+/*
+================
+TestCharacterListNamesTheDeletionWait
+
+The delete warning is read before anything is reserved, so every row
+names the wait.
+================
+*/
+func TestCharacterListNamesTheDeletionWait(t *testing.T) {
+	api, st := newTestAPI(t)
+	want := int64(st.DeletionWindow() / time.Hour)
+	if got := api.createdCharacterJSON(&domain.Character{Name: "kept"})["deletionWindowHours"]; got != want {
+		t.Fatalf("deletionWindowHours = %v, want %d (the store's window)", got, want)
+	}
+}
+
+/*
+================
+TestInPlayDeletionNamesBlockerWithoutStartingTimer
+================
+*/
+func TestInPlayDeletionNamesBlockerWithoutStartingTimer(t *testing.T) {
+	api, authority := newTestAPI(t)
+	handler := authenticatedHandler(t, api, "alice")
+	created := postJSON(t, handler, "/character/create", createBody("AliceHero"))
+	if created["nativeResult"] != float64(1) {
+		t.Fatal("creation failed")
+	}
+	api.characterInPlay = func(division, name string) bool { return division == testDivision && name == "AliceHero" }
+	reply := postJSON(t, handler, "/character/delete-action", map[string]any{"action": 3, "characterName": "AliceHero"})
+	c := authority.Characters().CharactersForDivision(testDivision)[0]
+	if reply["nativeErrorCode"] != float64(errDeleteInPlay) || reply["nativeResult"] != float64(0) ||
+		c.DeletePending || c.DeleteReservedAt != "" {
+		t.Fatalf("refusal changed reservation: %v", reply)
+	}
+}

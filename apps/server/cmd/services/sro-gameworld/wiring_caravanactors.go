@@ -13,7 +13,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -24,33 +23,16 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
 	worldgeom "opensro.online/server/internal/game/world"
-	"opensro.online/server/internal/game/world/monster"
-	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-type caravanMovePublish struct {
-	atMs      int64
-	dirX      float64
-	dirZ      float64
-	mode      uint8
-	goal      worldgeom.RegionXZ
-	stopTicks int
-}
-
 const caravanActorIDBase int64 = 90_000
 
-// caravanHunterRunSpeed is an AI Hunter's run speed (port-only).
-const caravanHunterRunSpeed float32 = 75
+// caravanMovementSpeedOpcode is the native 0x376f movement-speed update frame.
+const caravanMovementSpeedOpcode uint16 = 0x376f
 
-const (
-	caravanRoadNodesPerTick   = 64
-	caravanRoadAgentTickNodes = 24
-	caravanRoadTickBudget     = 64
-	caravanRoadRetryCooldown  = 10
-	caravanRoamChordMaxLen    = 320
-	caravanRoadChordMaxLen    = 256
-)
+// caravanHunterRunSpeed is an AI Hunter's run speed (+40% over 75, port-only).
+const caravanHunterRunSpeed float32 = 105
 
 /*
 ================
@@ -58,16 +40,22 @@ caravanRunSpeed
 ================
 */
 func (game *gameplayPlane) caravanRunSpeed(c *enterworld.Character) float32 {
-	if c.ActiveCOS != nil {
+	var cosCode string
+	game.deps.Read(game.divisionID, func() {
+		if c.ActiveCOS != nil {
+			cosCode = c.ActiveCOS.Codename
+		}
+	})
+	if cosCode != "" {
 		if refs, ok := game.deps.Items.(enterworld.CharacterRefSource); ok {
-			if ref, found := refs.CharacterRefByCodename(c.ActiveCOS.Codename); found {
+			if ref, found := refs.CharacterRefByCodename(cosCode); found && ref.RunSpeed > 0 {
 				return ref.RunSpeed
 			}
 		}
 	}
-	// Hunters run at 75 (port-only, they must catch caravans); everyone
-	// else at the native speed, which the 50% speed potion raises to the
-	// same 75 (keepCaravanSpeed).
+	// Hunters run at 105 (+40% over 75, port-only, so they swiftly intercept
+	// threats and keep up with fast players); everyone else runs at the native
+	// speed, which the 50% speed potion raises to 75 while no transport is out.
 	if c.Job.Type == domain.JobHunter {
 		return caravanHunterRunSpeed
 	}
@@ -132,7 +120,7 @@ func (game *gameplayPlane) initCaravanActors() error {
 		if err != nil {
 			return err
 		}
-		if err := game.equipCaravanActor(c, unit, i%2 == 1); err != nil {
+		if err := game.equipCaravanActor(c, unit); err != nil {
 			return err
 		}
 		if err := game.trainCaravanActor(c); err != nil {
@@ -153,7 +141,7 @@ func (game *gameplayPlane) initCaravanActors() error {
 				return fmt.Errorf("caravan owner cannot own a transport: %s", c.Name)
 			}
 			if unit.Role == caravanai.RoleTrader {
-				c.ActiveCOS, err = game.items.NewServerActorTransport(c.RuntimeTransportGID)
+				c.ActiveCOS, err = game.items.NewServerActorTransportFor(c, c.RuntimeTransportGID)
 				if err != nil {
 					return err
 				}
@@ -207,264 +195,10 @@ func caravanJob(role caravanai.AgentRole) uint8 {
 
 /*
 ================
-caravanMove
-
-Every step uses the normal ground clip. Blocked legs ask the existing
-outdoor detour planner; missing geometry never authorizes a straight walk.
-================
-*/
-func (game *gameplayPlane) caravanMove(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool) {
-	if caravanai.WaypointDistance(from, to) < 0.01 {
-		return from, true
-	}
-	if next, arrived, ok := game.stepCaravanChord(name, from, to, distance); ok {
-		return next, arrived
-	}
-	if to.Roam {
-		if game.caravanRoads != nil {
-			delete(game.caravanRoads, name)
-		}
-		return game.planRoamChord(name, from, to, distance)
-	}
-	if game.caravanRoads == nil {
-		game.caravanRoads = make(map[string]*caravanRoad)
-	}
-	road := game.caravanRoads[name]
-	if road != nil && caravanai.WaypointDistance(road.goal, to) > 64 {
-		delete(game.caravanRoads, name)
-		road = nil
-	}
-	if road != nil && road.failed {
-		if road.cooldown > 1 && caravanai.WaypointDistance(road.from, from) < 1 && caravanai.WaypointDistance(road.goal, to) < 16 {
-			road.cooldown--
-			return from, false
-		}
-		delete(game.caravanRoads, name)
-		road = nil
-	}
-	plane := movement.NewPlanes(game.movement, game.water).For(from.RegionID)
-	a := simulation.Spawn{RegionID: from.RegionID, X: float64(from.X), Y: float64(from.Y), Z: float64(from.Z)}
-	if road == nil {
-		if next, arrived, ok := game.planOpenRoadChord(name, from, to, distance); ok {
-			return next, arrived
-		}
-	}
-	target := to
-	if road != nil {
-		if road.route == nil {
-			nodes := caravanRoadNodesPerTick
-			if game.caravanRoadBudgeted {
-				if game.caravanRoadBudget <= 0 {
-					return from, false
-				}
-				nodes = min(caravanRoadAgentTickNodes, game.caravanRoadBudget)
-				game.caravanRoadBudget -= nodes
-			}
-			road.route = road.search.Advance(nodes)
-		}
-		if road.route == nil {
-			return from, false
-		}
-		if road.route.Status() != monster.NavigationRouteReady {
-			road.failed = true
-			road.cooldown = caravanRoadRetryCooldown
-			road.from = from
-			return from, false
-		}
-		if road.index < road.route.Len() {
-			p := road.route.Point(road.index)
-			target = caravanai.Waypoint{RegionID: p.RegionID, X: float32(p.X), Y: float32(p.Y), Z: float32(p.Z)}
-		}
-	}
-	region, x, z, arrived := caravanai.StepWaypoint(from.RegionID, from.X, from.Z, target, distance)
-	goal := simulation.Spawn{RegionID: region, X: float64(x), Y: a.Y, Z: float64(z)}
-	if road != nil {
-		goal.Y = float64(target.Y)
-	}
-	path := plane.PlanPath(monster.Pose{RegionID: a.RegionID, X: a.X, Y: a.Y, Z: a.Z}, simulation.NavOwner{}, monster.Pose{RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z})
-	if path == nil || path.Result()&(monster.NavResultBlocked|monster.NavResultClipped) != 0 {
-		if road == nil {
-			leg := to
-			game.caravanRoads[name] = &caravanRoad{from: from, goal: to, search: game.water.NewRoadSearch(monster.Pose{RegionID: a.RegionID, X: a.X, Y: a.Y, Z: a.Z}, monster.Pose{RegionID: leg.RegionID, X: float64(leg.X), Y: float64(leg.Y), Z: float64(leg.Z)})}
-			return from, false
-		}
-		if path != nil && path.Result()&monster.NavResultBlocked == 0 {
-			rest := path.Rest()
-			nextWp := caravanai.Waypoint{RegionID: rest.RegionID, X: float32(rest.X), Y: float32(rest.Y), Z: float32(rest.Z)}
-			if caravanai.WaypointDistance(from, nextWp) >= 0.25 {
-				if caravanai.WaypointDistance(nextWp, target) < 1.0 && road.index+1 < road.route.Len() {
-					road.index++
-				} else {
-					delete(game.caravanRoads, name)
-				}
-				return nextWp, false
-			}
-		}
-		delete(game.caravanRoads, name)
-		return from, false
-	}
-	next := path.Rest()
-	if arrived && road != nil {
-		road.index++
-		if road.index < road.route.Len() {
-			arrived = false
-		} else {
-			delete(game.caravanRoads, name)
-			arrived = caravanai.WaypointDistance(caravanai.Waypoint{RegionID: next.RegionID, X: float32(next.X), Z: float32(next.Z)}, to) < 0.01
-		}
-	}
-	if arrived {
-		delete(game.caravanRoads, name)
-	}
-	return caravanai.Waypoint{RegionID: next.RegionID, X: float32(next.X), Y: float32(next.Y), Z: float32(next.Z)}, arrived
-}
-
-/*
-================
-caravanRoad
-================
-*/
-type caravanRoad struct {
-	from     caravanai.Waypoint
-	goal     caravanai.Waypoint
-	search   *movement.RoadSearch
-	route    *monster.NavigationRoute
-	index    int
-	failed   bool
-	cooldown int
-}
-
-/*
-================
-caravanChord
-
-A pre-validated straight ground segment (up to 256-320 units) sampled across
-subsequent 100ms ticks without repeating full-mesh PlanPath raycasts on each
-20-75cm micro-step.
-================
-*/
-type caravanChord struct {
-	at         caravanai.Waypoint
-	target     caravanai.Waypoint
-	path       *monster.NavigationPath
-	walked     float64
-	length     float64
-	reachesEnd bool
-}
-
-/*
-================
-stepCaravanChord
-================
-*/
-func (game *gameplayPlane) stepCaravanChord(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool, bool) {
-	chord := game.caravanChords[name]
-	if chord == nil || chord.path == nil {
-		return caravanai.Waypoint{}, false, false
-	}
-	if caravanai.WaypointDistance(chord.at, from) > 0.05 || math.Abs(float64(chord.at.Y-from.Y)) > 0.1 ||
-		caravanai.WaypointDistance(chord.target, to) > 0.5 || chord.target.Roam != to.Roam {
-		delete(game.caravanChords, name)
-		return caravanai.Waypoint{}, false, false
-	}
-	chord.walked += float64(distance)
-	if chord.walked >= chord.length {
-		end := chord.path.Rest()
-		next := caravanai.Waypoint{RegionID: end.RegionID, X: float32(end.X), Y: float32(end.Y), Z: float32(end.Z)}
-		arrived := chord.reachesEnd
-		delete(game.caravanChords, name)
-		return next, arrived, true
-	}
-	pose := chord.path.PoseAt(chord.walked / chord.length)
-	next := caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z)}
-	chord.at = next
-	return next, false, true
-}
-
-/*
-================
-storeCaravanChord
-================
-*/
-func (game *gameplayPlane) storeCaravanChord(name string, to caravanai.Waypoint, path *monster.NavigationPath, distance float32, chordLen float64, reachesEnd bool) caravanai.Waypoint {
-	if game.caravanChords == nil {
-		game.caravanChords = make(map[string]*caravanChord)
-	}
-	pose := path.PoseAt(float64(distance) / chordLen)
-	next := caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z)}
-	game.caravanChords[name] = &caravanChord{
-		at:         next,
-		target:     to,
-		path:       path,
-		walked:     float64(distance),
-		length:     chordLen,
-		reachesEnd: reachesEnd,
-	}
-	return next
-}
-
-/*
-================
-planRoamChord
-================
-*/
-func (game *gameplayPlane) planRoamChord(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool) {
-	plane := movement.NewPlanes(game.movement, game.water).For(from.RegionID)
-	fromPose := monster.Pose{RegionID: from.RegionID, X: float64(from.X), Y: float64(from.Y), Z: float64(from.Z)}
-	span := max(distance, float32(caravanRoamChordMaxLen))
-	subRegion, subX, subZ, subArrived := caravanai.StepWaypoint(from.RegionID, from.X, from.Z, to, span)
-	path := plane.PlanPath(fromPose, simulation.NavOwner{}, monster.Pose{RegionID: subRegion, X: float64(subX), Y: fromPose.Y, Z: float64(subZ)})
-	if path == nil && span > distance {
-		subRegion, subX, subZ, subArrived = caravanai.StepWaypoint(from.RegionID, from.X, from.Z, to, distance)
-		path = plane.PlanPath(fromPose, simulation.NavOwner{}, monster.Pose{RegionID: subRegion, X: float64(subX), Y: fromPose.Y, Z: float64(subZ)})
-	}
-	if path == nil || path.Result()&monster.NavResultBlocked != 0 {
-		return from, false
-	}
-	rest := path.Rest()
-	restWp := caravanai.Waypoint{RegionID: rest.RegionID, X: float32(rest.X), Y: float32(rest.Y), Z: float32(rest.Z)}
-	chordLen := caravanai.WaypointDistance(from, restWp)
-	clipped := path.Result()&monster.NavResultClipped != 0
-	if clipped && chordLen < 0.25 {
-		return from, false
-	}
-	reachesEnd := subArrived && !clipped
-	if float64(distance) >= chordLen || chordLen < 0.01 {
-		return restWp, reachesEnd
-	}
-	return game.storeCaravanChord(name, to, path, distance, chordLen, reachesEnd), false
-}
-
-/*
-================
-planOpenRoadChord
-================
-*/
-func (game *gameplayPlane) planOpenRoadChord(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool, bool) {
-	rem := caravanai.WaypointDistance(from, to)
-	lookahead := min(float32(caravanRoadChordMaxLen), float32(rem))
-	if lookahead <= distance*2 {
-		return caravanai.Waypoint{}, false, false
-	}
-	plane := movement.NewPlanes(game.movement, game.water).For(from.RegionID)
-	fromPose := monster.Pose{RegionID: from.RegionID, X: float64(from.X), Y: float64(from.Y), Z: float64(from.Z)}
-	subRegion, subX, subZ, subArrived := caravanai.StepWaypoint(from.RegionID, from.X, from.Z, to, lookahead)
-	path := plane.PlanPath(fromPose, simulation.NavOwner{}, monster.Pose{RegionID: subRegion, X: float64(subX), Y: fromPose.Y, Z: float64(subZ)})
-	if path == nil || path.Result()&(monster.NavResultBlocked|monster.NavResultClipped) != 0 {
-		return caravanai.Waypoint{}, false, false
-	}
-	rest := path.Rest()
-	restWp := caravanai.Waypoint{RegionID: rest.RegionID, X: float32(rest.X), Y: float32(rest.Y), Z: float32(rest.Z)}
-	chordLen := caravanai.WaypointDistance(from, restWp)
-	if float64(distance) >= chordLen || chordLen < 0.01 {
-		return restWp, subArrived, true
-	}
-	return game.storeCaravanChord(name, to, path, distance, chordLen, subArrived), false, true
-}
-
-/*
-================
 caravanPlayer
+
+Where a player stands and how it fares, for the agents that follow or hunt
+it. Nothing here reads a plain bag row, so the copy leaves them out.
 ================
 */
 func (game *gameplayPlane) caravanPlayer(division, name string) (caravanai.PlayerPosition, bool) {
@@ -477,12 +211,87 @@ func (game *gameplayPlane) caravanPlayer(division, name string) (caravanai.Playe
 		return caravanai.PlayerPosition{}, false
 	}
 	var snapshot *enterworld.Character
-	game.deps.Read(division, func() { snapshot = c.Snapshot() })
+	game.deps.Read(division, func() { snapshot = c.SnapshotCast() })
 	if domain.CharacterWorldInstance(snapshot) != domain.DefaultWorldInstance {
 		return caravanai.PlayerPosition{}, false
 	}
 	at := game.items.LiveSpawnFor(division, snapshot)
-	return caravanai.PlayerPosition{ObservedPlayer: caravanai.ObservedPlayer{Name: name, JobType: enterworld.DressedJob(snapshot), HPPercent: game.playerHPPercent(snapshot)}, At: caravanai.Waypoint{RegionID: at.RegionID, X: float32(at.X), Y: float32(at.Y), Z: float32(at.Z)}}, true
+	return caravanai.PlayerPosition{ObservedPlayer: caravanai.ObservedPlayer{Name: name, Shown: enterworld.PartyMemberName(snapshot), JobType: enterworld.DressedJob(snapshot), HPPercent: game.playerHPPercent(snapshot)}, At: caravanai.Waypoint{RegionID: at.RegionID, X: float32(at.X), Y: float32(at.Y), Z: float32(at.Z)}}, true
+}
+
+/*
+================
+caravanViewer
+
+One of the division's sessions for one publication pass: the view and
+the pose its world stands at this tick's time (RegionXZ is the live
+pose; instance is false for a viewer in another world instance, whose
+pose is never read). The roster reads it once per pass instead of once
+per actor, which took the viewer's interpolation 40 times a pass.
+================
+*/
+type caravanViewer struct {
+	view     *simulation.SessionView
+	at       worldgeom.RegionXZ
+	instance bool
+}
+
+/*
+================
+caravanViewerSet
+
+The division's views with each viewer's live pose read once, into the
+plane's scratch backing: the pass's viewers die with the pass.
+================
+*/
+func (game *gameplayPlane) caravanViewerSet(views []simulation.SessionView, nowMs int64) []caravanViewer {
+	viewers := game.caravanViewerScratch[:0]
+	for i := range views {
+		view := &views[i]
+		if view.DivisionID != game.divisionID {
+			continue
+		}
+		entry := caravanViewer{view: view, instance: view.WorldInstance == domain.DefaultWorldInstance}
+		if entry.instance {
+			pose := view.World.LiveSpawnAt(nowMs)
+			entry.at = worldgeom.RegionXZ{RegionID: pose.RegionID, X: pose.X, Z: pose.Z}
+		}
+		viewers = append(viewers, entry)
+	}
+	game.caravanViewerScratch = viewers
+	game.caravanViewerPosesStale = false
+	return viewers
+}
+
+/*
+================
+caravanViewersFresh
+
+The pass's viewers, their live poses read again when an agent acted
+since the set was built (publishCaravanAction): a cast can move a
+player within the pass, the rule the prey list follows
+(caravanPreyCandidates).
+================
+*/
+func (game *gameplayPlane) caravanViewersFresh(views []simulation.SessionView, viewers []caravanViewer, nowMs int64) []caravanViewer {
+	if !game.caravanViewerPosesStale {
+		return viewers
+	}
+	return game.caravanViewerSet(views, nowMs)
+}
+
+/*
+================
+publishedGID
+
+Whether a session's published set holds gid. PublishedObjects is the
+session's sorted set (transport/session_scene.go), the same order
+monsterpublish.go and tick_route.go binary-search it in.
+================
+*/
+func publishedGID(published []uint32, gid uint32) bool {
+	_, found := slices.BinarySearch(published, gid)
+	return found
 }
 
 /*
@@ -490,35 +299,23 @@ func (game *gameplayPlane) caravanPlayer(division, name string) (caravanai.Playe
 publishCaravanActor
 ================
 */
-func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views []simulation.SessionView, previous, unit *caravanai.AgentUnit, c *enterworld.Character, nowMs int64) {
+func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, viewers []caravanViewer, previous, unit *caravanai.AgentUnit, c *enterworld.Character, nowMs int64) {
 	at := simulation.Spawn{RegionID: unit.RegionID, X: float64(unit.X), Y: float64(unit.Y), Z: float64(unit.Z)}
-	hasDivisionView := false
-	for i := range views {
-		if views[i].DivisionID == game.divisionID {
-			hasDivisionView = true
-			break
+	if unit.RespawnPending && unit.Role == caravanai.RoleThief {
+		if frames := game.items.ServerActorDismissTransport(game.divisionID, c.Name); len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
+			game.items.PushDivisionPeerFrames(game.divisionID, c.Name, frames)
 		}
+		game.caravanAgents.NoteThiefCargo(game.divisionID, c.Name, false)
 	}
-	if !hasDivisionView {
-		game.items.SyncServerActorTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
-		if unit.RespawnPending {
-			game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
-		}
-		if game.caravanLook == nil {
-			game.caravanLook = make(map[string]bool)
-		}
-		game.caravanLook[c.Name] = unit.AvailableForHire && !unit.RespawnPending
-		return
-	}
-	game.items.SyncServerActorTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
+	game.items.SyncServerActorTownTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, string(unit.OriginTown))
 	if unit.RespawnPending {
 		game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
 	}
 	// An agent waiting for hire wears no job suit and carries a guild-row
 	// label ("[Hunter for hire]"), so players can tell who is free.
 	forHire := unit.AvailableForHire && !unit.RespawnPending
-	look := game.readCaravanActorLook(c, unit, forHire)
-	appearance := look.appearance
+	var look caravanActorLook
+	haveLook := false
 	if game.caravanLook == nil {
 		game.caravanLook = make(map[string]bool)
 	}
@@ -529,130 +326,64 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		moveMode = simulation.WalkMode
 	}
 	gid := enterworld.ObjectIDForCharacter(c)
-	moveGID := gid
-	if look.hasPet && look.pet.Mounted {
-		moveGID = look.pet.GID
-	}
-	for _, view := range views {
-		if view.DivisionID != game.divisionID {
+	for i := range viewers {
+		viewer := viewers[i]
+		view := viewer.view
+		shown := publishedGID(view.PublishedObjects, gid)
+		visible := caravanVisible(viewer, at)
+		if !shown && !visible && (c.RuntimeTransportGID == 0 || !publishedGID(view.PublishedObjects, c.RuntimeTransportGID)) {
 			continue
 		}
-		shown := false
-		for _, id := range view.PublishedObjects {
-			if id == gid {
-				shown = true
-				break
-			}
+		if !haveLook {
+			look = game.readCaravanActorLook(c, unit, forHire)
+			haveLook = true
 		}
-		viewer := view.World.LiveSpawnAt(nowMs)
-		visible := view.WorldInstance == domain.DefaultWorldInstance && worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, worldgeom.RegionXZ{RegionID: viewer.RegionID, X: viewer.X, Z: viewer.Z})
+		appearance := look.appearance
+		moveGID := gid
+		if look.hasPet && look.pet.Mounted {
+			moveGID = look.pet.GID
+		}
 		var frames []simulation.Frame
 		if (unit.RespawnPending || lookChanged) && shown {
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid})
 			shown = false
 		}
-		if game.caravanMoving == nil {
-			game.caravanMoving = make(map[string]bool)
-			game.caravanMode = make(map[string]uint8)
-			game.caravanMovePub = make(map[string]caravanMovePublish)
+		key := caravanView{view.SessionID, gid}
+		speed := caravanSpeed{appearance.Walk, appearance.Run}
+		if game.caravanMotion == nil {
+			game.caravanMotion = make(map[caravanView]caravanPublication)
 		}
-		moveKey := view.SessionID + "|" + c.Name
 		if visible && !shown {
-			delete(game.caravanMoving, moveKey)
-			delete(game.caravanMovePub, moveKey)
-			frames = append(frames, game.items.PeerItemReferences(appearance.ItemIDs())...)
-			frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: simulation.BuildPeerSpawnRow(appearance, gid, at), ScopeGID: gid, ScopeVisible: true})
-			if !look.alive {
-				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}).Encode()})
-			}
+			game.caravanMotion[key] = caravanPublication{speed: speed}
+			frames = game.appendCaravanSpawn(frames, look, gid, at)
 		} else if !visible && shown {
-			delete(game.caravanMoving, moveKey)
-			delete(game.caravanMovePub, moveKey)
+			delete(game.caravanMotion, key)
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid})
 		}
-		moved := previous.RegionID != unit.RegionID || previous.X != unit.X || previous.Z != unit.Z
-		canMove := visible && shown && (moveGID == gid || slices.Contains(view.PublishedObjects, moveGID))
-		wasMoving := game.caravanMoving[moveKey]
 		snapped := false
-		if canMove && moved {
-			prevXZ := worldgeom.RegionXZ{RegionID: previous.RegionID, X: float64(previous.X), Z: float64(previous.Z)}
-			curXZ := worldgeom.RegionXZ{RegionID: unit.RegionID, X: float64(unit.X), Z: float64(unit.Z)}
-			dx, dz := worldgeom.Delta(prevXZ, curXZ)
-			stepLen := math.Hypot(dx, dz)
-			if stepLen > 32 {
-				frames = append(frames,
-					simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid},
-					simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: simulation.BuildPeerSpawnRow(appearance, gid, at), ScopeGID: gid, ScopeVisible: true},
-				)
-				game.caravanMoving[moveKey] = false
-				delete(game.caravanMovePub, moveKey)
-				snapped = true
-			} else if stepLen > 0.01 {
-				dirX, dirZ := dx/stepLen, dz/stepLen
-				pub := game.caravanMovePub[moveKey]
-				pub.stopTicks = 0
-				dot := dirX*pub.dirX + dirZ*pub.dirZ
-				remX, remZ := worldgeom.Delta(curXZ, pub.goal)
-				needSend := !wasMoving || pub.mode != moveMode || dot < 0.96 || nowMs-pub.atMs >= 350 || math.Hypot(remX, remZ) <= 12
-				if !wasMoving || game.caravanMode[moveKey] != moveMode {
-					frames = append(frames, simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: moveGID, StateType: wire.StateChannelMove, Value: moveMode}).Encode()})
-					game.caravanMode[moveKey] = moveMode
-				}
-				if needSend {
-					// Project ~500ms ahead from the actor's live position (not previous) so
-					// the client glides smoothly without 10Hz rubber-banding.
-					proj := worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: curXZ.RegionID, X: curXZ.X + 5*dx, Z: curXZ.Z + 5*dz})
-					goal := simulation.Spawn{RegionID: proj.RegionID, X: proj.X, Y: float64(unit.Y), Z: proj.Z}
-					from := simulation.MovementSourceFromSpawn(at)
-					frames = append(frames, simulation.Frame{Opcode: simulation.OpMovementAck, Payload: simulation.BuildMovementAckPayload(moveGID, simulation.MovementRequest{Mode: simulation.MovementAckDestinationMode, RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}, &from)})
-					pub = caravanMovePublish{atMs: nowMs, dirX: dirX, dirZ: dirZ, mode: moveMode, goal: proj}
-				}
-				game.caravanMovePub[moveKey] = pub
-				game.caravanMoving[moveKey] = true
-			}
-		} else if canMove && wasMoving {
-			pub := game.caravanMovePub[moveKey]
-			pub.stopTicks++
-			if pub.stopTicks >= 2 {
-				from := simulation.MovementSourceFromSpawn(at)
-				frames = append(frames,
-					simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: moveGID, StateType: wire.StateChannelMove, Value: wire.MoveStateStand}).Encode()},
-					simulation.Frame{Opcode: simulation.OpMovementAck, Payload: simulation.BuildMovementAckPayload(moveGID, simulation.MovementRequest{Mode: simulation.MovementAckDestinationMode, RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, &from)},
-				)
-				game.caravanMoving[moveKey] = false
-				delete(game.caravanMovePub, moveKey)
-			} else {
-				game.caravanMovePub[moveKey] = pub
-			}
+		if visible && shown && (moveGID == gid || publishedGID(view.PublishedObjects, moveGID)) {
+			pub := game.caravanMotion[key]
+			frames, snapped = pub.advance(frames, previous, at, game.caravanChords[c.Name], appearance, moveGID, gid, moveMode, nowMs)
+			game.caravanMotion[key] = pub
 		}
 		if look.hasPet {
 			pet := &look.pet
-			petShown := false
-			for _, id := range view.PublishedObjects {
-				if id == pet.GID {
-					petShown = true
-					break
-				}
-			}
+			petShown := publishedGID(view.PublishedObjects, pet.GID)
 			if (unit.RespawnPending || snapped) && petShown {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: pet.GID}).Encode(), ScopeGID: pet.GID})
 				petShown = false
 			}
 			if visible && !petShown {
-				row := wire.CosSpawnBand2{Band: 2, RefObjID: pet.RefObjID, Gid: pet.GID, Position: wire.Position{RegionID: at.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}, Walk: 20, Run: unit.RunSpeed, Scale: 100, Name: pet.Name, OwnerName: c.Name, OwnerGid: gid,
-					// The owner's job marks the transport for the client's hostility
-					// test (a Thief's plain click on a Trader's), as on the agent itself.
-					HoldType: look.holdType}
-				frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: wire.EncodeCosSpawnBand2(row), ScopeGID: pet.GID, ScopeVisible: true})
+				frames = game.appendCaravanTransport(frames, look, gid, at, unit, c)
 			} else if !visible && petShown {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: pet.GID}).Encode(), ScopeGID: pet.GID})
-			} else if visible && petShown && !pet.Mounted {
+			} else if visible && petShown && !pet.Mounted && (lookChanged || caravanPetMoved(previous, unit)) {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectSourceCorrection, Payload: (wire.ObjectSourceCorrection{Gid: pet.GID, Position: wire.Position{RegionID: at.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}}).Encode()})
 			}
 			if visible && pet.Mounted && (!petShown || !shown || snapped) {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpCosRideState, Payload: wire.EncodeCosRideState(gid, true, pet.GID)})
 			}
-		} else if look.transportGID != 0 && slices.Contains(view.PublishedObjects, look.transportGID) {
+		} else if look.transportGID != 0 && publishedGID(view.PublishedObjects, look.transportGID) {
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: look.transportGID}).Encode(), ScopeGID: look.transportGID})
 		}
 		if len(frames) > 0 {
@@ -681,6 +412,32 @@ type caravanActorLook struct {
 
 /*
 ================
+caravanTransportSpeeds
+
+Returns the transport's authored WalkSpeed, RunSpeed, and Scale from
+CharacterRef so CosSpawnBand2 never publishes the owner's speed-potion run.
+================
+*/
+func (game *gameplayPlane) caravanTransportSpeeds(codename string, fallbackRun float32) (walk, run, scale float32) {
+	walk, run, scale = 20, fallbackRun, 100
+	if refs, ok := game.deps.Items.(enterworld.CharacterRefSource); ok && codename != "" {
+		if ref, found := refs.CharacterRefByCodename(codename); found {
+			if ref.WalkSpeed > 0 {
+				walk = ref.WalkSpeed
+			}
+			if ref.RunSpeed > 0 {
+				run = ref.RunSpeed
+			}
+			if ref.Scale > 0 {
+				scale = ref.Scale
+			}
+		}
+	}
+	return walk, run, scale
+}
+
+/*
+================
 readCaravanActorLook
 
 The fields of a live agent its publication reads, copied under the
@@ -693,7 +450,10 @@ dozen fields (#4587).
 func (game *gameplayPlane) readCaravanActorLook(c *enterworld.Character, unit *caravanai.AgentUnit, forHire bool) caravanActorLook {
 	var look caravanActorLook
 	game.deps.Read(game.divisionID, func() {
-		look.appearance = simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Run: unit.RunSpeed}
+		look.appearance = simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Walk: unit.WalkSpeed(), Run: unit.RunSpeed}
+		if unit.EscortPace > 0 {
+			look.appearance.Run = unit.EscortPace
+		}
 		if forHire {
 			look.appearance.JobType, look.appearance.JobGrade = 0, 0
 			look.appearance.GuildName = unit.Role.Title() + " for hire"
@@ -725,7 +485,7 @@ func caravanActorEquipment(rows []enterworld.InventoryRow, forHire bool) []wire.
 		}
 		for _, row := range rows {
 			if row.Slot == slot {
-				equipment = append(equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags})
+				equipment = append(equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags, OptLevel: uint8(row.Plus)})
 			}
 		}
 	}
@@ -739,8 +499,10 @@ publishCaravanAction
 */
 func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result action.OpResult) {
 	// The agent acted: a player may have moved or changed, so the
-	// pass's prey list is read again (caravanPreyCandidates).
+	// pass's prey list and its viewer poses are read again
+	// (caravanPreyCandidates, caravanViewersFresh).
 	game.caravanPreyStale = true
+	game.caravanViewerPosesStale = true
 	if len(result.Broadcast) == 0 && len(result.Around) == 0 && len(result.Recipients) == 0 {
 		return
 	}
@@ -750,10 +512,9 @@ func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result 
 	})
 	if cast {
 		stopped := false
-		for key := range game.caravanMoving {
-			if strings.HasSuffix(key, "|"+c.Name) && game.caravanMoving[key] {
-				delete(game.caravanMoving, key)
-				delete(game.caravanMovePub, key)
+		for key, pub := range game.caravanMotion {
+			if key.gid == gid && pub.mover != 0 {
+				game.caravanMotion[key] = caravanPublication{speed: pub.speed}
 				stopped = true
 			}
 		}
@@ -780,4 +541,16 @@ func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result 
 			}
 		}
 	}
+}
+
+/*
+================
+caravanVisible
+================
+*/
+func caravanVisible(viewer caravanViewer, at simulation.Spawn) bool {
+	if !viewer.instance {
+		return false
+	}
+	return worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, viewer.at)
 }

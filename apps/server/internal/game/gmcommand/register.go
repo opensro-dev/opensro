@@ -32,7 +32,18 @@ Register
 ================
 */
 func Register(hub *transport.Hub, deps Dependencies, presence PresenceView, status ...BodyStatusCommands) {
-	hub.Handle(OpGmCommand, gmCommandHubHandler(hub, deps, presence, status...))
+	RegisterWithNotices(hub, deps, presence, nil, status...)
+}
+
+/*
+================
+RegisterWithNotices
+
+Share the public chat admission lock on shards with a history owner.
+================
+*/
+func RegisterWithNotices(hub *transport.Hub, deps Dependencies, presence PresenceView, public *chat.Runtime, status ...BodyStatusCommands) {
+	hub.Handle(OpGmCommand, gmCommandHubHandler(hub, deps, presence, public, status...))
 }
 
 /*
@@ -58,7 +69,7 @@ func noticeRecipient(s *transport.Session, divisionID string) bool {
 gmCommandHubHandler
 ================
 */
-func gmCommandHubHandler(hub *transport.Hub, deps Dependencies, presence PresenceView, status ...BodyStatusCommands) transport.HandlerFunc {
+func gmCommandHubHandler(hub *transport.Hub, deps Dependencies, presence PresenceView, public *chat.Runtime, status ...BodyStatusCommands) transport.HandlerFunc {
 	audit := newPrivilegeAudit()
 	return func(s *transport.Session, opcode uint16, payload []byte) {
 		character, divisionID, bound := enterworld.SessionCharacter(deps, s)
@@ -78,6 +89,10 @@ func gmCommandHubHandler(hub *transport.Hub, deps Dependencies, presence Presenc
 		}
 		for _, extra := range outcome.ExtraAcks {
 			_ = s.Send(OpGmCommandAck, extra)
+		}
+		if outcome.Notice != nil && public != nil {
+			public.PublishAnnouncement(divisionID, outcome.Notice)
+			return
 		}
 		if outcome.Notice != nil {
 			hub.BroadcastFunc(func(peer *transport.Session) bool { return noticeRecipient(peer, divisionID) },

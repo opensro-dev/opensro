@@ -22,6 +22,7 @@ export const OFF = Object.freeze( {
 	// own chat tab; an explicit false restores the native four tabs.
 	eventChatTab: true,
 	safeLoadingScreen: false,
+	skipTitleScene: false,
 	monsterGuide: false,
 	developerDiagnostics: false,
 	replayRecorder: false,
@@ -37,6 +38,8 @@ export const OFF = Object.freeze( {
 	msaa: false,
 	// Off by default: scene FXAA is a port-only deviation.
 	sceneFxaa: false,
+	// Off by default: the frame queue limit is port-only.
+	lowerInputDelay: false,
 	// Off by default: ambient occlusion is a port-only stage (#2094).
 	ambientOcclusion: false,
 	// Off by default: sky detail is a port-only deviation.
@@ -81,6 +84,9 @@ export const OFF = Object.freeze( {
 	uniqueHistory: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	dynamicRanking: true,
+	// On by default (port-only, custom): nothing of the duel queue shows
+	// until the shard answers its status (SRO_PVP_QUEUE, off by default).
+	pvpQueue: true,
 	// Off by default: V hides only monsters and players, as the original does.
 	vHidesCompanions: false,
 	// On by default (owner 2026-10-24): click shortcuts stage into an exchange.
@@ -96,6 +102,8 @@ export const OFF = Object.freeze( {
 	// Off by default: straight projectiles keep their launch-captured endpoint (8D8580).
 	homingProjectiles: false,
 	questMarkerColors: true,
+	// On by default: the Enraged uniques' Berserk aura (custom).
+	enragedBerserkAura: true,
 	// Off by default (#4527): the quiver reloads from the native lowest
 	// bag slot; on, the server takes the smallest matching stack.
 	smallestAmmoStack: false,
@@ -120,6 +128,19 @@ export const OFF = Object.freeze( {
 	petFilterAlchemy: true,
 	petFilterPotions: true,
 	petFilterOther: true,
+	petFilterPetGear: true,
+	petGearFilter: Object.freeze( {
+		degrees: 0x3ff,
+		slots: 0x07,
+		seals: 0x0f,
+		rarities: 0x0f,
+		affixCategories: 0,
+		affixMatchMode: "any",
+		alwaysPickSealed: false
+	} ),
+	// Off by default (port-only, custom): Transfer All (T), Auto-Sell ($)
+	// and keeping the pick-pet inventory open beside an NPC shop.
+	petBagActions: false,
 	// On by default (owner 2026-10-22, #1243): a touch tap keeps an item or skill tooltip up.
 	touchInspect: true,
 	// On by default (#1451 step 3): WebTransport is the
@@ -131,24 +152,33 @@ export const OFF = Object.freeze( {
 	// Off by default (#3394): the guide shows its ground on the M map only,
 	// as the later client does (sub_e75d50).
 	guideWaypoint: false,
+	// Off by default: the minimap shows no movement speed.
+	movementSpeed: false,
 	// On by default (owner 2026-11-07): the world map's unique nest signs.
 	uniqueSpawnPoints: true,
 	// Off by default (#1640): only the native plate and no ground ring.
 	sunDropMarker: false,
-	// Off by default: port-only portal-out cue on arrival; the native
-	// gate has no traced caller, so silence is the native default.
-	warpArrivalSound: false,
+	// Off by default: every drop on the ground is shown.
+	hideJunkDrops: false,
+	// On by default (owner 2026-12-25): the native roll spins 4 s.
+	quickMagicPang: true,
+	tradeTaxCard: true,
 	// On by default (owner 2026-11-15): port-only carols during the
 	// Christmas event's snowfalls; no v1.150 code sets the native carol mode.
 	christmasCarols: true,
-	// Off by default (#5802): port-only dungeon floor footsteps; the
-	// original's dungeon ground-query surface is not traced yet.
-	dungeonFootsteps: false,
 	// On by default (owner 2026-11-28): staff name boards wear the animated layers.
 	staffNameplateFx: true,
 	// On by default (owner 2026-12-06): a closed Server Mission gauge keeps
 	// its snow icon to reopen it.
 	serverEventReopen: true,
+	// On by default (owner 2026-12-12): the quest tracker's header folds and
+	// drags it.
+	questTrackerFrame: true,
+	// On by default (owner 2026-12-12): a title band names the mall's page.
+	mallGoodsTitle: true,
+	// On by default (owner F46, 2026-12-12): the Server Mission gauge; the
+	// shard's SRO_SERVER_MISSIONS decides whether the engine runs.
+	serverMissions: true,
 	// Off by default (#2496): the seal line under the item name instead of
 	// after the requirement rows (558FF0 at 56B099).
 	sealUnderHeading: false,
@@ -162,17 +192,25 @@ export const OFF = Object.freeze( {
 	macroSkillEditor: false,
 	macroStayInCenter: false,
 	macroDotLimit: false,
+	macroEmptyAttackSwing: false,
+	flexibleGameWindows: false,
+	macroHuntDropdowns: false,
+	unifiedPotionRecovery: false,
+	macroPotionSliders: false,
 	macroHuntPolicies: false,
 	macroBerserkMode: "none",
 	macroMonsterPriority: "none",
 	macroMunitionReturn: false,
-	macroAttackOnlyImbue: false,
+	macroPartyRevive: false,
+	macroPetSkills: false,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	eventCalendar: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	mainMenu: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	jobHonor: true,
+	// Off by default (#5994): the Temple area Point window is port-only.
+	templeReputation: false,
 	// Off by default (#3255): the Attendance Calendar is port-only; off,
 	// the System menu has no attendance entry.
 	// On by default (owner 2026-12-05, #3255): the Attendance Calendar;
@@ -184,10 +222,15 @@ export const OFF = Object.freeze( {
 	maintenanceNotice: false,
 	// Off by default (#5118): the v1.696 interface is port-only; off, every window is v1.150's.
 	v1696Interface: false,
+	// The desktop Click bar starts on. Custom key bindings remain opt-in.
+	clickBar: true,
+	quickbarKeys: false,
 	// Off by default (#3917): the guild manager's GP history row is port-only; off,
 	// the manager's menu is the native list.
 	guildGpHistory: false,
 	// Off by default (#5341): the fortress manager's introduction row is port-only; off,
 	// the manager's menu and wire are the stock ones.
-	fortressIntroduction: false
+	fortressIntroduction: false,
+	chatAutoTranslate: false,
+	chatTranslateLanguage: "en"
 } );

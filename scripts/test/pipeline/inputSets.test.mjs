@@ -44,6 +44,10 @@ test("the data set is the build's code without its test sources (opensro-ops #59
 		/(_test\.go|\.test\.mjs)$|^scripts\/test\/python\/test_[^/]*\.py$/.test( file )
 	);
 	assert.deepEqual( tests, [] );
+	assert.ok( !files.includes( "scripts/build/server/parallelGzip.mjs" ) );
+	assert.ok( !files.includes( "scripts/build/server/projectionMemo.mjs" ) );
+	assert.ok( !files.includes( "scripts/build/server/serverGameDataArchive.mjs" ) );
+	assert.ok( files.includes( "scripts/build/server/structureZones.mjs" ) );
 	// What the data steps run is in, a test helper a build imports included.
 	for (
 		const read of [
@@ -63,6 +67,18 @@ test("the data set reads the server's Go code through its exports, not its sourc
 	const files = snapshot( inputs.filter( ( input ) => !/^[@!]/.test( input ) ) ).map( ( [file] ) => file );
 	assert.deepEqual( files.filter( ( file ) => file.endsWith( ".go" ) ), [] );
 	assert.ok( inputs.includes( "@node,scripts/build/shared/serverDataKey.mjs" ) );
+});
+
+test("operator READMEs change the server freeze without rebuilding variant assets", () => {
+	const files = set =>
+		snapshot( inputSet( set ).filter( input => !/^[@!]/.test( input ) ) ).map( ( [file] ) => file );
+	const data = files( "data" );
+	const server = files( "server" );
+	const doc = "apps/server/cmd/operations/sro-return-guild-pet/README.md";
+	assert.ok( server.includes( doc ) );
+	assert.ok( !data.includes( doc ) );
+	assert.ok( data.includes( "apps/server/internal/game/combat/README.md" ) );
+	assert.ok( data.includes( "apps/server/config/shard-settings.json" ) );
 });
 
 test("an exclusion pathspec never narrows which changes reach a gate", () => {

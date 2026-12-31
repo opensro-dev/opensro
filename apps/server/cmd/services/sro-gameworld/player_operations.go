@@ -158,6 +158,9 @@ func installPlayerOperations(api *agentapi.API, game *gameplayPlane, hub *transp
 			}
 			return read(request.Character)
 		},
+		RestoreItem: func(request agentapi.PlayerOperation) (any, error) {
+			return restoreItem(game, authority, shard, read, request)
+		},
 		RemoveItem: func(request agentapi.PlayerOperation) (any, error) {
 			if authority.Health().LastError != "" {
 				return nil, fmt.Errorf("storage is unhealthy; item removal refused")

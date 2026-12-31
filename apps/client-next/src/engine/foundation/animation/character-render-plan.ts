@@ -65,6 +65,8 @@ export function createCharacterRenderPlan( model: CharacterModel, caches?: Chara
 	// with the padded actor capacity too. Ribbons retain their exact capacity.
 	// A one-row batch carries no row states (characterBatchBytes), so the
 	// per-slot cost is measured from two and four rows.
+	const graphHistory = !!model.particleGraph &&
+		model.primitives.every( primitive => !primitive.ribbon || primitive.particleEmitter !== undefined );
 	const one = exactCapacity ? 0 : characterBatchBytes( model, 1, caches ),
 		two = exactCapacity ? 0 : characterBatchBytes( model, 2, caches ),
 		four = exactCapacity ? 0 : characterBatchBytes( model, 4, caches ),
@@ -85,6 +87,7 @@ export function createCharacterRenderPlan( model: CharacterModel, caches?: Chara
 	const exactBytes: number[] = [];
 	return {
 		cloth: model.primitives.some( p => p.cloth ),
+		skinnable: model.primitives.every( p => !p.cloth || (p.geometry.joints && p.geometry.weights) ),
 		equipmentGlow: model.primitives.some( p => p.equipmentGlow ),
 		animationMaterial: model.primitives.some( p =>
 			p.modifierSource?.modifiers.materialModifiers.some( m => m.kind === 1 ) ||
@@ -105,6 +108,10 @@ export function createCharacterRenderPlan( model: CharacterModel, caches?: Chara
 		clips,
 		emission,
 		exactCapacity,
+		// Pure graph streams use identity palettes. Only a separate socket
+		// consumer could need a skeleton, and asks for it on demand.
+		graphOnly: !!model.particleGraph && model.primitives.length > 0 &&
+			model.primitives.every( primitive => !!primitive.emission && !primitive.ribbon ),
 		poseBytes: characterPoseBytes( model, caches ),
 		// Each with its one GPU copy's bytes; the frame plan charges each
 		// once, whatever batches draw it.
@@ -122,10 +129,13 @@ export function createCharacterRenderPlan( model: CharacterModel, caches?: Chara
 		// A primitive whose glow rides the row states once a batch holds more
 		// than one row (characterRowGlow): a one-row batch keeps the uniform.
 		rowGlow: model.primitives.some( p => characterRowGlow( p ) ),
-		particleBytes: model.primitives.reduce(
+		graphHistory,
+		// Graphs carry the emitter state once, on the GPU. Only a
+		// conventional birth stream also allocates CPU slot histories.
+		particleBytes: (graphHistory ? 0 : model.primitives.reduce(
 			( sum, p ) => sum + (p.emission?.capacity ?? p.emission?.births.length ?? 0) * 320,
 			0
-		) + (model.particleGraph?.reduce( ( sum, e ) => sum + (e.capacity ?? e.births.length) * 640, 0 ) ?? 0),
+		)) + (model.particleGraph?.reduce( ( sum, e ) => sum + (e.capacity ?? e.births.length) * 640, 0 ) ?? 0),
 		capacity: ( count: number ) => exactCapacity ? count : 2 ** Math.ceil( Math.log2( count ) ),
 		/*
 		================

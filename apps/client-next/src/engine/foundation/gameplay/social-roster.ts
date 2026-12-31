@@ -254,6 +254,8 @@ export interface SocialState {
 	// Possible, 3 Impossible. The header fields and the 0xB4C6 kinds are
 	// the port's completion (see party_summon.go); the rows are native.
 	readonly summon?: {
+		// Which of the leader's answers brought this roster (summonAnswers).
+		readonly answer: number;
 		readonly allowed: number;
 		readonly summoned: number;
 		readonly limitSeconds: number;
@@ -264,6 +266,10 @@ export interface SocialState {
 			readonly remaining: number;
 		}[];
 	};
+	// How many rosters and refusals (0xB4C6 kinds 0, 1 and 3) the server has
+	// sent the leader: the window tells the answer to a click from the
+	// roster it already held (party-summon-hud.ts).
+	readonly summonAnswers?: number;
 	// The open party summon invitation (0xB4C6 kind 2): the leader's gid
 	// and name for UIIT_STT_PARTY_SUMMON_CONFIRM_BOX. Its own slot, like
 	// the instance invitation beside it.

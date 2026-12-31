@@ -71,6 +71,8 @@ UNKEYED_PIXELS = (0x00000000, 0x00ffffff)
 # owns them, and a test keeps the two lists disjoint.
 ART = (
 	"worldmap/wmap_monster_icon",
+	# The located quest's sign on the M map (world-map.ts, #4245).
+	"worldmap/wmap_quest_icon",
 	"guide/gd_scroll_up",
 	"guide/gd_scroll_up_focus",
 	"guide/gd_scroll_up_press",
@@ -91,6 +93,10 @@ ART = (
 	"event/winter_count_close",
 	"event/winter_count_close_focus",
 	"event/winter_count_close_press",
+	# The port-only Server Mission gauge's globe (owner 2026-12-12, after the
+	# in-game test): the later dungeon map's teleport sign, 24x24, the size
+	# of the gauge's left slot (right-column-gauges.ts).
+	"worldmap/dungeon/map_world_icontel",
 )
 
 

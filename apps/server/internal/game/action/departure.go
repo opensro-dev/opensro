@@ -145,7 +145,7 @@ func (rt *Runtime) departureRefusal(division string, c *enterworld.Character) ui
 	rt.deps.Read(division, func() {
 		if inBattleState(c, now) {
 			_, siegeWorld := rt.activeBattleFortress(division, c)
-			ride := c.ActiveCOS
+			ride := c.MountedCOS()
 			riding := ride != nil && ride.Summoned && ride.Mounted
 			if pvp := c.PVPState(); pvp == 1 || pvp == 2 || enterworld.PartyJobClass(c) != enterworld.NoJobClass || rt.inFreeBattle(c) || siegeWorld || riding {
 				code = departureRefusedInBattle

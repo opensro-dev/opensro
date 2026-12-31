@@ -11,13 +11,20 @@ package simulation
 import (
 	"encoding/binary"
 	"math"
+	"reflect"
+	"runtime"
 	"testing"
 	"time"
+	"unsafe"
 
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
 )
+
+// candidateCalls is how many AbnormalCandidates calls the allocation
+// test averages over, so one stray allocation elsewhere cannot fail it.
+const candidateCalls = 1000
 
 // testAbnormalContext resolves every caster, reports dead only when asked
 // and keeps rolls deterministic.
@@ -135,11 +142,15 @@ func TestAbnormalInstallsAtomicallyWithImpact(t *testing.T) {
 	if r.Instance.AbnormalMask() != 0x4000 || !r.Abnormal.MaskChanged || !r.Abnormal.CancelActions || r.Instance.Motion.StateAt(math.MaxInt64-1) != 9 {
 		t.Fatalf("stun install %+v %+v", r.Instance.Motion, r.Abnormal)
 	}
-	if len(s.AbnormalCandidates()) != 1 {
+	const stunEnded = 10000 + 3001
+	if len(s.AbnormalCandidates(10000)) != 0 {
+		t.Fatal("a stun with nothing due is listed")
+	}
+	if len(s.AbnormalCandidates(stunEnded)) != 1 {
 		t.Fatal("active block not indexed")
 	}
 	fatal := applyRecords(t, s, "abnormal", m.Gid, 9, r.Instance.CurrentHP, abnormal.Record{Status: abnormal.Sleep, Grade: 4, DurationMs: 3000, SourceGID: 9})
-	if !fatal.Fatal || fatal.Instance.Abnormal != nil || len(s.AbnormalCandidates()) != 0 {
+	if !fatal.Fatal || fatal.Instance.Abnormal != nil || len(s.AbnormalCandidates(stunEnded)) != 0 {
 		t.Fatal("death retained abnormal state")
 	}
 	if binary.LittleEndian.Uint32(MonsterAbnormalPayload(fatal.Instance)[7:]) != 0 {
@@ -268,3 +279,137 @@ SourceCreditGID
 ================
 */
 func (c testAbnormalContext) SourceCreditGID(_ string, gid uint32, _ string) uint32 { return gid }
+
+/*
+================
+TestAbnormalCandidatesCarryNoInstanceCopy
+
+The candidate list names each monster by division and id and copies no
+instance: one call with one candidate allocates less than a single
+monster.Instance. Copying the instance per candidate was 92% of the live
+GameWorld's allocation (#4587).
+================
+*/
+func TestAbnormalCandidatesCarryNoInstanceCopy(t *testing.T) {
+	s := damageTestState()
+	s.clock = func() time.Time { return time.UnixMilli(10000) }
+	s.SetAbnormalContext(testAbnormalContext{})
+	m := firstDamageTestMonster(t, s, "abnormal")
+	stun := abnormal.Record{Status: abnormal.Stun, Grade: 3, DurationMs: 3000, SourceGID: 9, SourceName: "caster"}
+	applyRecords(t, s, "abnormal", m.Gid, 9, 1, stun)
+	const stunEnded = 10000 + 3001
+	got := s.AbnormalCandidates(stunEnded)
+	if len(got) != 1 || got[0].DivisionID != "abnormal" || got[0].Gid != m.Gid {
+		t.Fatalf("candidates = %+v, want the stunned monster %d", got, m.Gid)
+	}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range candidateCalls {
+		s.AbnormalCandidates(stunEnded)
+	}
+	runtime.ReadMemStats(&after)
+	perCall := (after.TotalAlloc - before.TotalAlloc) / candidateCalls
+	if instance := uint64(unsafe.Sizeof(monster.Instance{})); perCall >= instance {
+		t.Fatalf("one call allocates %d bytes, at least a whole %d-byte instance", perCall, instance)
+	}
+}
+
+/*
+================
+TestAbnormalTickLeftOutChangesNothing
+
+Every status, alone and in pairs, ticked to its end: a tick the candidate
+list leaves out plans the very block, motion and HP the monster has, with
+no effect to publish.
+================
+*/
+func TestAbnormalTickLeftOutChangesNothing(t *testing.T) {
+	const start, step, durationMs = int64(10000), int64(50), 4500
+	left := 0
+	for first := abnormal.Status(0); first < abnormal.SlotCount; first++ {
+		second := (first + 7) % abnormal.SlotCount
+		for _, statuses := range [][]abnormal.Status{{first}, {first, second}} {
+			s := damageTestState()
+			s.clock = func() time.Time { return time.UnixMilli(start) }
+			s.SetAbnormalContext(testAbnormalContext{})
+			m := firstDamageTestMonster(t, s, "abnormal")
+			for i, status := range statuses {
+				applyRecords(t, s, "abnormal", m.Gid, 9, 0, abnormal.Record{Status: status, Grade: 1, Level: 10,
+					DurationMs: durationMs - uint32(i)*1700, PeriodMs: 900, Rate24: 1, Scale20: 1, Param38: 1, SourceGID: 9, SourceName: "caster"})
+			}
+			for now := start; now < start+2*durationMs; now += step {
+				before, ok := s.Get("abnormal", m.Gid)
+				if !ok || before.Abnormal == nil {
+					break
+				}
+				plan, ok := s.PlanAbnormalUpdate("abnormal", m.Gid, now)
+				if !ok {
+					t.Fatal("no plan")
+				}
+				if len(s.AbnormalCandidates(now)) == 0 {
+					left++
+					if !reflect.DeepEqual(plan.after, before) || !reflect.DeepEqual(plan.Effects, MonsterAbnormalEffects{}) || len(plan.ai) != 0 {
+						t.Fatalf("statuses %v at +%d: a left out tick does %+v", statuses, now-start, plan.Effects)
+					}
+				}
+				s.CommitAbnormalUpdate(plan, now)
+			}
+			if current, _ := s.Get("abnormal", m.Gid); current.Abnormal != nil {
+				t.Fatalf("statuses %v never ended", statuses)
+			}
+		}
+	}
+	if left == 0 {
+		t.Fatal("no tick was left out")
+	}
+}
+
+/*
+================
+TestCleanHitSkipsAbnormalStorage
+
+An attack without a status on either side has nothing to break or install.
+================
+*/
+func TestCleanHitSkipsAbnormalStorage(t *testing.T) {
+	s := damageTestState()
+	m := firstDamageTestMonster(t, s, "abnormal")
+	state := &divisionMonsterState{abnormalActive: map[uint32]struct{}{m.Gid: {}}}
+	input := monsterAbnormalInput{instance: &m, state: state}
+	hit := abnormal.HitContext{Attack: true, Magical: true}
+	var effects MonsterAbnormalEffects
+	allocs := testing.AllocsPerRun(candidateCalls, func() {
+		effects = s.applyAbnormalLocked(input, hit, nil)
+	})
+	if m.Abnormal != nil || len(state.abnormalActive) != 0 || !reflect.DeepEqual(effects, MonsterAbnormalEffects{}) {
+		t.Fatal("clean hit retained status state or produced effects")
+	}
+	if allocs != 0 {
+		t.Fatalf("clean hit allocated %g times for empty status work", allocs)
+	}
+}
+
+/*
+================
+TestHitWithoutNewRecordsStillBreaksStatuses
+
+Existing effects can end even when an attack adds no status.
+================
+*/
+func TestHitWithoutNewRecordsStillBreaksStatuses(t *testing.T) {
+	s := damageTestState()
+	s.SetAbnormalContext(testAbnormalContext{})
+	m := firstDamageTestMonster(t, s, "abnormal")
+	installed := applyRecords(t, s, "abnormal", m.Gid, 9, 0,
+		abnormal.Record{Status: abnormal.Root, Grade: 1, DurationMs: 9000, SourceGID: 9},
+		abnormal.Record{Status: abnormal.Sleep, Grade: 1, DurationMs: 9000, SourceGID: 9})
+	if installed.Instance.AbnormalMask() != abnormal.Root.Bit()|abnormal.Sleep.Bit() {
+		t.Fatal("fixture did not install root and sleep")
+	}
+	hit := MonsterDamagePlan{GID: m.Gid, Damage: 1, StatusHit: abnormal.HitContext{Attack: true, Magical: true}}
+	result := s.ApplyDamageSequence("abnormal", m.Gid, installed.CurrentHP, []MonsterDamagePlan{hit})
+	if len(result) != 1 || !result[0].Abnormal.MaskChanged || result[0].Instance.Abnormal != nil {
+		t.Fatal("magic attack should clear root and sleep and publish the mask change")
+	}
+}

@@ -51,7 +51,8 @@ export function pickupNotice(
 ): SystemNotice | null {
 	if ( !after ) return null;
 	const name = after.name ?? "";
-	if ( before && consumable( before.typeFlags ) ) {
+	// A stale slot corrected to a different item has no stack to subtract.
+	if ( before?.refObjId === after.refObjId && consumable( before.typeFlags ) ) {
 		if ( grant ) return null;
 		const gained = after.quantity - before.quantity;
 		return {

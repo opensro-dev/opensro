@@ -9,15 +9,14 @@ package action
 
 import (
 	"context"
+	log "github.com/sirupsen/logrus"
 	"math"
 	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
-
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
@@ -50,6 +49,9 @@ type pendingReturn struct {
 	// thiefDen marks the Bandit Den scroll's cast (denreturn.go keys its
 	// port-only transport rule on it).
 	thiefDen bool
+	// reverse is the reverse return's destination choice, 0 for any other
+	// cast (reverselimits.go).
+	reverse uint8
 }
 
 /*
@@ -170,6 +172,10 @@ func (rt *Runtime) returnCastAdmission(division string, c *enterworld.Character,
 		result.Frames = append(result.Frames, exchangeBanner(partySummonArenaLine))
 		return false
 	}
+	// Port-only, custom: nor from a ranked duel (pvpduel_relation.go).
+	if rt.pvpDuelEscapeRefused(c, result) {
+		return false
+	}
 	if rt.hasOpenSkillCast(division, c.Name) {
 		return false
 	}
@@ -187,7 +193,7 @@ answer) with 0x187A. Sets *result and returns true when it refuses.
 ================
 */
 func (rt *Runtime) returnScrollArenaRefused(c *enterworld.Character, result *OpResult) bool {
-	here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	here, ok := enterworld.WorldDefinition(c)
 	if !ok || !here.BattleArena() {
 		return false
 	}
@@ -299,6 +305,8 @@ type returnCast struct {
 	mode uint8
 	// thiefDen marks the Bandit Den scroll's cast.
 	thiefDen bool
+	// reverse is a reverse return's destination choice (pendingReturn).
+	reverse uint8
 }
 
 /*
@@ -334,7 +342,7 @@ func (rt *Runtime) startReturnCast(cast returnCast, result *OpResult) bool {
 	rt.ClearCombatIntent(division, c.Name)
 	rt.Pending.Clear(grounditem.PendingKey(division, c.Name))
 	rt.returnCasts.Store(key, pendingReturn{division: division, name: c.Name, character: c, due: now + cast.duration,
-		generation: rt.returnGeneration.Add(1), destination: cast.destination, thiefDen: cast.thiefDen})
+		generation: rt.returnGeneration.Add(1), destination: cast.destination, thiefDen: cast.thiefDen, reverse: cast.reverse})
 	status := teleportState(c, mode)
 	stop := wire.Frame{Opcode: wire.OpObjectSourceCorrection, Payload: wire.ObjectSourceCorrection{Gid: enterworld.ObjectIDForCharacter(c), Position: wire.Position{RegionID: spawn.RegionID, X: float32(spawn.X), Y: float32(spawn.Y), Z: float32(spawn.Z), Heading: spawn.Angle}}.Encode()}
 	// HandleItemUse publishes the item's visual after the success.
@@ -662,10 +670,12 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		rt.returnCasts.Delete(key)
 		return nil, nil
 	}
+	var previousCombatPets []combatPetModeVitals
 	var previous simulation.WorldState
 	var previousWorld *enterworld.CharacterWorld
 	var destination simulation.Spawn
 	var arrival travelPoint
+	var previousWaits reverseWaits
 	cancelled := false
 	inPlaceReload := false
 	currentWorld := instance.ID(domain.CharacterWorldInstance(c))
@@ -706,7 +716,8 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		writeBackWorld(c, state)
 		rt.notePlacement(c, "return-scroll")
 		c.World.MoveSegment = nil
-		setCharacterWorld(c, arrival.world)
+		previousCombatPets = rt.setCombatPetWorld(c, arrival.world)
+		previousWaits = rt.startReverseWaits(c, job.reverse, now)
 		c.NativeTeleportMode = 0
 		return true
 	}) {
@@ -726,9 +737,13 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 	membership, moved := rt.moveWorldMembership(job.division, c, currentWorld, arrival.world)
 	hold.Mark("membership")
 	if !moved {
+		log.WithFields(log.Fields{"character": job.name, "world": arrival.world}).
+			Warn("action: return arrival rolled back: world membership refused")
 		rt.deps.UpdateDeferred(c, "return-scroll-world-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			restoreCombatPetModeVitals(previousCombatPets)
+			rt.restoreReverseWaits(c, job.reverse, previousWaits)
 			return true
 		})
 		return append([]wire.Frame{clearMode}, append(headActor, headPublic...)...), append([]wire.Frame{clearMode}, headPublic...)
@@ -744,6 +759,11 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 	hold.Mark("reentry")
 	clear := teleportState(c, 0)
 	if !accepted || len(packets) == 0 || packets[0].NativeOpcode != enterworld.OpcodeResetClient {
+		// The player sees only the cast end (#6103); the re-entry names its
+		// own refusal, this names the teleport it undid.
+		log.WithFields(log.Fields{"character": job.name, "region": destination.RegionID,
+			"x": destination.X, "z": destination.Z, "accepted": accepted, "packets": len(packets)}).
+			Warn("action: return arrival rolled back")
 		if arrival.world != currentWorld {
 			rt.restorePopulationSession(membership)
 		}
@@ -751,11 +771,14 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		rt.deps.UpdateDeferred(c, "return-scroll-entry-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			restoreCombatPetModeVitals(previousCombatPets)
+			rt.restoreReverseWaits(c, job.reverse, previousWaits)
 			return true
 		})
 		return append([]wire.Frame{clear}, append(headActor, headPublic...)...), append([]wire.Frame{clear}, headPublic...)
 	}
 	rt.noteTeleportArrival(job.division, c)
+	rt.reverseCounts.note(c, job.reverse, now)
 	rt.bindResidentRegionDeferred(key, now)
 	rt.Selected.Clear(job.division, job.name)
 	rt.closeStorageSession(job.division, job.name)
@@ -765,9 +788,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 	rt.clearCompoundJob(compoundKey{job.division, job.name})
 	hold.Mark("settle")
 	corpses, corpseDespawns := rt.retireCompanionCorpsesDeferred(job.division, c)
-	frames := append(missionReentryFrames(packets), corpses...)
-	frames = append(frames, rt.petArrivalFrames(job.division, c)...)
-	frames = append(frames, rt.fortressEntryFrames(job.division, c)...)
+	frames := rt.sceneEntryFrames(job.division, c, packets, corpses)
 	frames = append(frames, headActor...)
 	frames = append(frames, headPublic...)
 	// Only the body status is replayed here; read it under the door
