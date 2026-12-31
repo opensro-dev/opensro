@@ -451,33 +451,47 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	if earnRows {
 		file.EarnRows = earnDropRows(itemID)
 	}
-	rules := progression.UniqueRulesFromEnv()
-
-	if rules.GapExempt || rules.PopTicket || rules.MaxLevelLoot || rules.SealDrops {
-		unique := &UniqueRules{GapExempt: rules.GapExempt, PopTicket: rules.PopTicket,
-			MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
-		if rules.PopTicket {
-			unique.PopTicketItem = itemID(gacha.CardCodename)
-		}
-		// The boot refuses a malformed tuning, so an error here is never
-		// published; the zero values publish nothing.
-		degree, chances, _ := progression.UniqueTuningFromEnv()
-		if rules.MaxLevelLoot {
-			unique.LootDegree = degree
-		}
-		if rules.SealDrops && chances.Named {
-			unique.SealPercents = &UniqueSealPercents{Moon: chances.Moon, Sun: chances.Sun}
-		} else if rules.SealDrops {
-			unique.SunChances = action.UniqueSunChances()
-			unique.MoonChances = action.UniqueMoonChances()
-			if rules.HighLevelSun {
-				first, chance, skips := action.UniqueHighLevelSunRule()
-				unique.HighLevelSun = &UniqueHighLevelSun{FirstLevel: first, Chance: chance, Skips: skips}
-			}
-		}
-		file.Unique = unique
-	}
+	file.Unique = publishedUniqueRules(itemID)
 	return file
+}
+
+/*
+================
+publishedUniqueRules
+
+The rules the shard runs for a unique's loot, nil while none runs. The boot
+refuses a malformed tuning, so an error here is never published; the zero
+values publish nothing.
+================
+*/
+func publishedUniqueRules(itemID func(string) uint32) *UniqueRules {
+	rules := progression.UniqueRulesFromEnv()
+	if !rules.GapExempt && !rules.PopTicket && !rules.MaxLevelLoot && !rules.SealDrops {
+		return nil
+	}
+	unique := &UniqueRules{GapExempt: rules.GapExempt, PopTicket: rules.PopTicket,
+		MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
+	if rules.PopTicket {
+		unique.PopTicketItem = itemID(gacha.CardCodename)
+	}
+	degree, chances, _ := progression.UniqueTuningFromEnv()
+	if rules.MaxLevelLoot {
+		unique.LootDegree = degree
+	}
+	if !rules.SealDrops {
+		return unique
+	}
+	if chances.Named {
+		unique.SealPercents = &UniqueSealPercents{Moon: chances.Moon, Sun: chances.Sun}
+		return unique
+	}
+	unique.SunChances = action.UniqueSunChances()
+	unique.MoonChances = action.UniqueMoonChances()
+	if rules.HighLevelSun {
+		first, chance, skips := action.UniqueHighLevelSunRule()
+		unique.HighLevelSun = &UniqueHighLevelSun{FirstLevel: first, Chance: chance, Skips: skips}
+	}
+	return unique
 }
 
 /*
