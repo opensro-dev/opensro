@@ -106,7 +106,10 @@ test("an action skill is cast and dragged; a passive one is neither", () => {
 	assert.deepEqual( [ action.disabled, action.draggable ], [ false, true ] );
 	assert.deepEqual( [ passive.disabled, passive.draggable ], [ true, false ] );
 	assert.ok( texts.includes( "Skill points 3" ) );
+	assert.ok( texts.includes( "Out of combat only" ) );
 	const busy = skillPage( [ { design: ACTION, level: 1 } ], { busy: true } );
+	assert.ok( busy.texts.includes( "Inventory busy" ) );
+	assert.ok( !busy.texts.includes( "Out of combat only" ) );
 	assert.equal( busy.control( "pet-skill:" + ACTION.id ).disabled, true );
 	assert.equal( defined( busy.calls.button )[0].disabled, true );
 });

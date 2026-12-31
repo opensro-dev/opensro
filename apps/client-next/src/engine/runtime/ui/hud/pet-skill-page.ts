@@ -41,7 +41,8 @@ const HIDDEN_ART = nativeImage( SKILL_ART + "skl_mastery_disable.ddj" );
 const MAX_ART = nativeImage( SKILL_ART + "skl_level_max.ddj" );
 const ADD_ART = nativeImage( SKILL_ART + "skl_button_add.ddj" );
 const UP_ART = nativeImage( SKILL_ART + "skl_button_up.ddj" );
-const POINTS: UiRect = [ 16, 12, 220, 14 ];
+const POINTS: UiRect = [ 16, 12, 112, 14 ];
+const RESET_HINT: UiRect = [ 130, 12, 114, 14 ];
 const RESET = { x: 250, y: 8, width: 66 } as const;
 const ROW_LEFT = 1;
 const ROW_TOP = 30;
@@ -233,6 +234,9 @@ export function drawPetSkillPage( frame: UiAuthoredFrame, draw: PetSkillPaint, v
 	const { ox, oy, training } = view, { full, white } = frame;
 	const points: UiRect = [ ox + POINTS[0], oy + POINTS[1], POINTS[2], POINTS[3] ];
 	frame.quads.push( ...frame.text.quads( `Skill points ${training.points}`, points, full, white ) );
+	const hint: UiRect = [ ox + RESET_HINT[0], oy + RESET_HINT[1], RESET_HINT[2], RESET_HINT[3] ];
+	const requirement = view.busy ? "Inventory busy" : "Out of combat only";
+	frame.quads.push( ...frame.text.quads( requirement, hint, full, white, { hAlign: 2 } ) );
 	draw.button( frame, {
 		id: "pet-skill-reset",
 		value: "Reset",
