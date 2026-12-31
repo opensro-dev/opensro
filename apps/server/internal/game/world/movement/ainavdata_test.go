@@ -32,10 +32,11 @@ const (
 	aiNavDonwhangRegion = 0x8001
 	aiNavRefusedRegion  = 0x8009
 	// The later-world recorded mismatches (#5423): Flame Mountain, the
-	// Jupiter piety boss room Di and the Jupiter hideout.
+	// Jupiter piety boss room Di, the Jupiter hideout and the Kalia hideout.
 	aiNavFlameRegion   = 0x8012
 	aiNavPietyDiRegion = 0x8013
 	aiNavHideRegion    = 0x8016
+	aiNavKaliaRegion   = 0x8019
 )
 
 /*
@@ -106,8 +107,8 @@ func TestAINavDataLoadsDonwhangAndRefuses8009(t *testing.T) {
 TestAINavDataRefusesTheLaterWorldFilesAsRecorded
 
 #6794 and #5423: the Cave of Discipline, Flame Mountain, Jupiter piety boss
-room Di (0x8013) and Jupiter hideout (0x8016) route files were built
-for room meshes no shipped client carries - the dungeon files and room
+room Di (0x8013), Jupiter hideout (0x8016) and Kalia hideout (0x8019)
+route files were built for room meshes no shipped client carries - the dungeon files and room
 meshes a later-world root serves are that archive's own - so each
 refusal is the recorded decision, like 0x8009's. A root without the
 later-world layers holds no surfaces for these regions and has nothing
@@ -116,7 +117,7 @@ to hold here.
 */
 func TestAINavDataRefusesTheLaterWorldFilesAsRecorded(t *testing.T) {
 	v, _, _ := dungeonValidators(t)
-	for _, region := range []uint16{siegedungeon.Region, aiNavFlameRegion, aiNavPietyDiRegion, aiNavHideRegion} {
+	for _, region := range []uint16{siegedungeon.Region, aiNavFlameRegion, aiNavPietyDiRegion, aiNavHideRegion, aiNavKaliaRegion} {
 		surface := v.dungeonSpawnSurfaces[region]
 		if surface == nil {
 			t.Logf("0x%04X has no surface in this root; nothing to refuse", region)
