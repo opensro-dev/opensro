@@ -20,7 +20,8 @@ import {
 	showNight,
 	showSeconds
 } from "@/engine/foundation/fireworks/scene";
-import { isDungeonRegion, planarDistance } from "@/engine/foundation/world/world-space";
+import { planeKindOf } from "@/engine/foundation/world/plane";
+import { planarDistance } from "@/engine/foundation/world/world-space";
 
 const MS_PER_SECOND = 1000;
 
@@ -55,7 +56,7 @@ export function createRuntimeFireworks() {
 			yaw = 0
 		): FireworksShown | null {
 			const pose = game?.pose;
-			if ( !enabled || !pose || !game.fireworks?.length || isDungeonRegion( pose.regionId ) ) return null;
+			if ( !enabled || !pose || !game.fireworks?.length || planeKindOf( pose.regionId ) === "cave" ) return null;
 			let nearest: FireworkShow | null = null, distance = FIREWORK_DRAWN_RANGE;
 			for ( const show of game.fireworks ) {
 				const away = planarDistance( pose, show ), age = nowMs - show.startMs;

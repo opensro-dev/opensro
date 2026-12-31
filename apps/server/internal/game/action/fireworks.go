@@ -16,7 +16,6 @@ package action
 import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -38,7 +37,7 @@ func (rt *Runtime) FireworkSpot(division string, c *enterworld.Character, nowMs 
 		return simulation.Spawn{}, fireworkDeadLine
 	}
 	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, nowMs)
-	if world.IsDungeonRegion(at.RegionID) || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance ||
+	if simulation.PlaneKindOf(at.RegionID) == simulation.PlaneCave || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance ||
 		rt.summonFlowerInFortressWar(division, c) {
 		return simulation.Spawn{}, fireworkPlaceLine
 	}
