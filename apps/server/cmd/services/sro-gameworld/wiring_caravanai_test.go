@@ -398,6 +398,17 @@ func checkCaravanShippedActors(t *testing.T, level int64) {
 	if _, left := game.items.Ground.Get(game.divisionID, dropped.Gid); left {
 		t.Fatal("the picked-up potions stayed on the ground")
 	}
+	if again := game.items.ServerActorPickup(game.divisionID, thief.Name, dropped.Gid); again.DiagnosticRefusal != action.ServerActorItemGone {
+		t.Fatalf("a pickup of taken potions says %q, want %q", again.DiagnosticRefusal, action.ServerActorItemGone)
+	}
+	if game.caravanPickUp(game.divisionID, thief.Name, dropped.Gid) || len(game.caravanLootRefused[thief.Name]) != 0 {
+		t.Fatal("an item somebody else took counts as a refusal")
+	}
+	forged := game.items.Ground.Add(game.divisionID, grounditem.Item{RefObjID: potion.RefObjID, Codename: potion.Codename, TypeFlags: potion.TypeFlags(), StackCount: 5,
+		ForgeBound: true, DroppedBy: "somebody", Position: grounditem.Point{RegionID: at.RegionID, X: float32(at.X), Z: float32(at.Z)}})
+	if refused := game.items.ServerActorPickup(game.divisionID, thief.Name, forged.Gid); !strings.HasPrefix(refused.DiagnosticRefusal, "answer-code-") {
+		t.Fatalf("a refused pickup does not say why: %q", refused.DiagnosticRefusal)
+	}
 
 	template := monster.LoadTemplate(paths.TextdataDir)
 	var bandit, nativeHunter monster.MonsterRef
