@@ -3985,11 +3985,17 @@ test("frame limit uses the video draft and survives Apply, Cancel and defaults",
 		for ( let i = 1; i < 15; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
 		for ( let i = 0; i < 10; i++ ) f.ui.event( { kind: "activate", id: "option-video-down" } );
 		result = f.ui.step( f.state, 1500 ) ?? result;
-		assert.equal( result.controls.find( c => c.id === "option-video-combo:-3" ).label, "Frame rate" );
+		assert.equal( result.controls.find( c => c.id === "option-video-combo:-3" ).label, "Frame rate limit" );
 		f.ui.event( { kind: "activate", id: "option-video-combo:-3" } );
 		result = f.ui.step( f.state, 1600 ) ?? result;
-		assert.equal( result.controls.filter( c => c.id.startsWith( "option-video-choice:-3:" ) ).length, 4 );
-		assert.equal( result.controls.find( c => c.id === "option-video-choice:-3:3" ).label, "Display refresh rate" );
+		const choices = result.controls.filter( c => c.id.startsWith( "option-video-choice:-3:" ) );
+		assert.deepEqual( choices.map( c => c.label ), [
+			"Up to 60 FPS",
+			"Up to 120 FPS",
+			"Up to 240 FPS",
+			"Display refresh rate"
+		] );
+		assert.ok( choices.every( c => c.helpText?.includes( "60 Hz" ) ) );
 		f.ui.event( { kind: "activate", id: "option-video-choice:-3:1" } );
 		assert.equal( saved.length, 0 );
 		f.ui.event( { kind: "activate", id: "option-apply" } );
