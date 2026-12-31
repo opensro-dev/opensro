@@ -123,6 +123,24 @@ test("local blocks filter incoming named channels, preserve exact case and survi
 	assert.throws( () => c.chatBlocks( [ "A", "A" ] ), /Invalid/ );
 	c.chatBlocks( [ "A", "a" ] );
 });
+test("a local block hides ordinary beta chat, live and restored", () => {
+	const c = createChat( () => {} );
+	c.chatBlocks( [ "Blocked" ] );
+	c.restore( "Me", [
+		{ channel: 6, name: "Blocked", text: "Kept", outgoing: false },
+		{ channel: 6, name: "Friend", text: "Kept", outgoing: false },
+		{ channel: 2, name: "Blocked", text: "Said to them", outgoing: true }
+	] );
+	c.bootstrap( { character: { name: "Me" } } );
+	assert.deepEqual( c.state().lines.map( l => l.text + l.name ), [ "KeptFriend", "Said to themBlocked" ] );
+	c.receive( message( 6 ), 1 );
+	assert.equal( c.state().lines.length, 2, "the beta server sends ordinary chat on channel 6" );
+	c.receive( message( 6, "Friend" ), 1 );
+	assert.equal( c.state().lines.length, 3 );
+	c.chatBlocks( [] );
+	c.receive( message( 6 ), 1 );
+	assert.equal( c.state().lines.at( -1 ).name, "Blocked" );
+});
 test("whisper timeout retains its request slot until receipt or a fresh entry", () => {
 	const sent = [], c = createChat( f => sent.push( f ) );
 	c.bootstrap( {} );

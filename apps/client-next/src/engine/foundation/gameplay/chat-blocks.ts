@@ -6,6 +6,11 @@ chat-blocks.ts - the local chat block list and its validation
 ===========================================================================
 */
 
+// The channels a blocked name is hidden on. 752800 filters 1 to 5 (all,
+// whisper, GM, party, guild) and 11 (union). Port-only: 6 as well, because the
+// closed beta's server sends ordinary chat there (chat.go ClosedBetaGlobalChat).
+const BLOCKED_CHANNELS = [ 1, 2, 3, 4, 5, 6, 11 ] as const;
+
 /*
 ================
 chatBlockError
@@ -39,5 +44,5 @@ chatIsBlocked
 ================
 */
 export function chatIsBlocked( names: readonly string[], channel: number, name: string ): boolean {
-	return channel > 0 && (channel <= 5 || channel === 11) && names.includes( name );
+	return BLOCKED_CHANNELS.some( c => c === channel ) && names.includes( name );
 }
