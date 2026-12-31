@@ -67,3 +67,39 @@ func TestSPMintedHookNilIsSilent(t *testing.T) {
 		t.Fatalf("SP balance = %v, want 2", character.SkillPoints)
 	}
 }
+
+/*
+================
+TestGrowthCommittedReportsWhatLanded
+
+Every committed grant reports the levels, EXP and skill points it brought and
+the balance after it: several levels at once, a loss, and skill points a quest
+pays directly. A refused grant reports nothing.
+================
+*/
+func TestGrowthCommittedReportsWhatLanded(t *testing.T) {
+	character := levelupTestCharacter()
+	runtime := newTestRuntime(character)
+	var gains []GrowthGain
+	var balances []int64
+	runtime.GrowthCommitted = func(_ *enterworld.Character, gain GrowthGain, balance int64) {
+		gains, balances = append(gains, gain), append(balances, balance)
+	}
+	before := characterLevel(character)
+	runtime.GrantExperience(character, 5000, 950, 0)
+	runtime.GrantExperience(character, -10, 0, 0)
+	runtime.SkillPointsUpdater()(character, 4)
+	runtime.GrantExperience(character, 0, 0, 0)
+	if len(gains) != 3 {
+		t.Fatalf("reported %+v, want three grants", gains)
+	}
+	if first := gains[0]; first.Levels != characterLevel(character)-before || first.Levels < 2 || first.Exp != 5000 || first.SkillExp != 950 || first.SkillPoints != 2 {
+		t.Fatalf("a grant over several levels reported %+v (level %d to %d)", first, before, characterLevel(character))
+	}
+	if gains[1] != (GrowthGain{Exp: -10}) || gains[2] != (GrowthGain{SkillPoints: 4}) {
+		t.Fatalf("the loss and the quest payment reported %+v", gains[1:])
+	}
+	if balances[0] != 2 || balances[1] != 2 || balances[2] != 6 {
+		t.Fatalf("balances %v, want [2 2 6]", balances)
+	}
+}

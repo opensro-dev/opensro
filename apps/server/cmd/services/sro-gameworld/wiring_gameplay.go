@@ -84,10 +84,12 @@ ports. Runtimes retain only the capabilities declared by their packages.
 type gameplayPlane struct {
 	confirmTraining func(string, *enterworld.Character) string
 	trainingLocked  func(string, *enterworld.Character) bool
-	divisionID      string
-	hub             *transport.Hub
-	deps            *enterworld.Deps
-	items           *action.Runtime
+	// recordGrowth sums what each character earns (wiring_character_history.go).
+	recordGrowth func(*enterworld.Character, progression.GrowthGain, int64)
+	divisionID   string
+	hub          *transport.Hub
+	deps         *enterworld.Deps
+	items        *action.Runtime
 	// textdataDir is the shipped tables root the boot validations read
 	// (the quest journal's characterdata catalogue, wiring_quest_markers.go).
 	textdataDir string

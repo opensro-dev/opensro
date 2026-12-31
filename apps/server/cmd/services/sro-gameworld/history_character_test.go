@@ -17,6 +17,8 @@ import (
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/platform/history"
 )
 
 /*
@@ -92,6 +94,23 @@ func TestCharacterLevelHistoryReentersReadDoor(t *testing.T) {
 	deps.OnCharacterLevelChanged(character)
 	if reads != 1 {
 		t.Fatalf("level snapshot took %d read locks, want one", reads)
+	}
+}
+
+/*
+================
+TestCharacterGrowthSplitsGainsFromLosses
+================
+*/
+func TestCharacterGrowthSplitsGainsFromLosses(t *testing.T) {
+	level := int64(44)
+	character := &enterworld.Character{ID: 7, Name: "Hero", Level: &level}
+	got := characterGrowth(character, progression.GrowthGain{Levels: 3, Exp: 900, SkillExp: 800, SkillPoints: 2}, 12)
+	if want := (history.Growth{CharacterID: 7, Character: "Hero", Level: 44, MostLevels: 3, Exp: 900, SkillExp: 800, SkillPoints: 2, Balance: 12}); got != want {
+		t.Fatalf("a gain became %+v, want %+v", got, want)
+	}
+	if got = characterGrowth(character, progression.GrowthGain{Exp: -50}, 12); got.Exp != 0 || got.ExpLost != 50 {
+		t.Fatalf("a loss became %+v, want 50 lost", got)
 	}
 }
 

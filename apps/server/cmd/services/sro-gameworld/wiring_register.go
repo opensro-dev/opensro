@@ -342,6 +342,11 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	stats.SPMintedHook = func(character *enterworld.Character, spMinted int64) {
 		game.gpAccrual.NoteSPMinted(game.divisionID, character, spMinted)
 	}
+	stats.GrowthCommitted = func(character *enterworld.Character, gain progression.GrowthGain, balance int64) {
+		if game.recordGrowth != nil {
+			game.recordGrowth(character, gain, balance)
+		}
+	}
 	// The configured cap reaches the party-matching bound directly and
 	// the client through the world-entry blob (publishedLevelCap keeps
 	// the native blob byte-identical with the expansion off).
