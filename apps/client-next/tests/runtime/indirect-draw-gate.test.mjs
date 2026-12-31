@@ -22,7 +22,7 @@ import assert from "node:assert/strict";
 import { GPU_BUFFER_USAGE } from "../helpers/strict-gpu.mjs";
 
 globalThis.GPUBufferUsage = GPU_BUFFER_USAGE;
-const { adapterHangsOnIndirectDraws } = await import(
+const { adapterHangsOnIndirectDraws, avoidsIndirectDraws } = await import(
 	sourceFileUrl( "src/engine/foundation/rendering/gpu-facts.ts" ).href
 );
 const { createObjectCull } = await import(
@@ -111,6 +111,16 @@ test("the gate names only Intel gen-12lp", () => {
 	assert.equal( adapterHangsOnIndirectDraws( facts( "nvidia", "kepler" ) ), false );
 	assert.equal( adapterHangsOnIndirectDraws( facts( "amd", "rdna-3" ) ), false );
 	assert.equal( adapterHangsOnIndirectDraws( facts( undefined, undefined ) ), false );
+});
+
+test("a replacement keeps the gate when its adapter gives no name", () => {
+	const facts = ( vendor, architecture ) => /** @type {any} */ ({ features: [], limits: {}, vendor, architecture });
+	const lost = "Device lost (unknown): fixture loss";
+	assert.equal( avoidsIndirectDraws( false, facts( "intel", "gen-12lp" ), lost ), true, "known to hang" );
+	assert.equal( avoidsIndirectDraws( true, facts( undefined, undefined ), lost ), true, "and still, unnamed" );
+	assert.equal( avoidsIndirectDraws( false, facts( "qualcomm", "adreno-7xx" ), "DXGI_ERROR_DEVICE_HUNG" ), true );
+	assert.equal( avoidsIndirectDraws( false, facts( "qualcomm", "adreno-7xx" ), lost ), false );
+	assert.equal( avoidsIndirectDraws( false, null, null ), false );
 });
 
 test("on a gated adapter an object draw is chosen on the CPU and never indirect", async () => {

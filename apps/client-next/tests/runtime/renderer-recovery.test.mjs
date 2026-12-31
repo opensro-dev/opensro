@@ -201,7 +201,7 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	assert.deepEqual( [ lost.code, more ], [ "gpu-device-replaced", [] ] );
 	assert.match(
 		lost.message,
-		/^adapter=qualcomm\/adreno-7xx software=false drew=true ageMs=5000 stage=pipelines bindGroups=\d+ error=Device lost \(unknown\): fixture loss$/
+		/^adapter=qualcomm\/adreno-7xx software=false drew=true ageMs=5000 stage=pipelines direct=false bindGroups=\d+ error=Device lost \(unknown\): fixture loss$/
 	);
 	assert.deepEqual( renderer.takeDegradations(), [], "handed out once" );
 	assert.equal( renderer.phase(), "starting", "the refusal is retried, not terminal" );

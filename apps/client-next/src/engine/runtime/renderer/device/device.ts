@@ -225,7 +225,8 @@ the browser's software adapter once before reporting WebGPU unavailable. `fallba
 software adapter instead of a hardware one: the last resort when device
 creation itself keeps refusing (#4882). `releaseStacks` has each released
 draw record its stack for the stale-draw report (RuntimeDiagnostics
-drawReleaseStacks).
+drawReleaseStacks). `directDraws` keeps indirect draws off whatever the
+adapter is called (gpu-facts.ts avoidsIndirectDraws).
 ================
 */
 export function createDevice(
@@ -233,7 +234,8 @@ export function createDevice(
 	gpuAnimationEnabled = true,
 	recovering = false,
 	fallbackAdapter = false,
-	releaseStacks = false
+	releaseStacks = false,
+	directDraws = false
 ): DeviceOwner {
 	let textureFiltered = true, textureDetail = DEFAULT_TEXTURE_DETAIL;
 	// Experimental > Image / World / Lighting. All off is the native frame:
@@ -629,7 +631,7 @@ export function createDevice(
 				work,
 				// Intel gen-12lp hangs on indirect draws (gpu-facts.ts), so
 				// there the geometry culls choose on the CPU instead.
-				!facts || !adapterHangsOnIndirectDraws( facts ),
+				!directDraws && (!facts || !adapterHangsOnIndirectDraws( facts )),
 				releaseStacks
 			);
 			ui = createUiResources(
