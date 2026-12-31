@@ -33,6 +33,7 @@ import { createItemSoundCatalog, createItemDropSoundCatalog } from "@/engine/fou
 import { itemSoundCategory } from "@/engine/foundation/audio/item-sounds";
 import { standInType } from "@/engine/foundation/gameplay/job-gear";
 import { createMusic } from "./music/music";
+import { createSoundCache, decodedBytes } from "./sound-cache";
 import { regionMusicMode } from "@/engine/foundation/gameplay/event-environment";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SoundEvent } from "@/engine/contracts/audio";
@@ -219,15 +220,14 @@ How many live voices sound one decoded file.
 		} | null = null;
 	// Native decodes cannot be cancelled. Their slots survive reset until settlement.
 	const decoding = new Map<string, number>();
-	const buffers = new Map<string, AudioBuffer>(),
-		pending = new Map<string, SoundEvent>(),
+	const pending = new Map<string, SoundEvent>(),
 		seen = new Set<string>(),
 		voices = new Set<AudioBufferSourceNode>();
+	const cache = createSoundCache( SOUND_RESIDENT_BYTES, voices );
 	const loops = new Map<string, AudioBufferSourceNode>();
 	// Preparation is one pass per world admission. Eviction must not turn
 	// speculative warmup into an endless decode/evict cycle during play.
 	const preparedPaths = new Set<string>();
-	let resident = 0;
 	let ambientProfiles: readonly AmbientProfile[] | null = null,
 		audioRegions: ReadonlyMap<number, AudioRegion> | null = null,
 		ambientJob: number | null = null;
@@ -409,6 +409,17 @@ stepAmbient
 			].map( row => row.path )
 		)
 	];
+	/*
+================
+entrySounds
+
+What world entry may wait for, in loading order: the player's own sounds,
+then the interface's. The cache drops everyone else's before these.
+================
+	*/
+	function entrySounds(): readonly string[] {
+		return [ ...preparation.required(), ...uiPaths ];
+	}
 	const retryAt = new Map<string, number>();
 	let uiSequence = 0, clock = 0, uiActive = false;
 	// 8FAA30 passes null position. A88C2A skips A89190's per-sound
@@ -576,7 +587,7 @@ prepareCombat
 				admittedGid = gid;
 				admittedSounds = false;
 				preparedPaths.clear();
-				for ( const path of buffers.keys() ) preparedPaths.add( path );
+				for ( const path of cache.paths() ) preparedPaths.add( path );
 			}
 			preparation.step( gameplay, entities, effects );
 		},
@@ -589,7 +600,7 @@ in the resident cache. New nearby entities warm once without reopening entry.
 ================
 		*/
 		ready() {
-			const complete = preparation.ready() && preparation.paths().every( path => preparedPaths.has( path ) ) &&
+			const complete = preparation.ready() && preparation.required().every( path => preparedPaths.has( path ) ) &&
 				(!uiActive || uiPaths.every( path => preparedPaths.has( path ) ));
 			if ( admittedGid && complete ) admittedSounds = true;
 			return admittedGid ? admittedSounds : complete;
@@ -726,36 +737,23 @@ step
 								if ( disposed || generation !== epoch ) {
 									return;
 								}
-								const bytes = buffer.length * buffer.numberOfChannels * 4;
+								const bytes = decodedBytes( buffer );
 								if ( !Number.isSafeInteger( bytes ) || bytes < 0 || bytes > SOUND_RESIDENT_BYTES ) {
 									reject( "Decoded sound exceeds residency budget" );
 									return;
 								}
-								// Playing sources retain their buffers even if removed from the cache.
-								// Keep them charged to residency until their voices have ended.
-								for ( const [key, old] of buffers ) {
-									if ( resident + bytes <= SOUND_RESIDENT_BYTES ) {
-										break;
-									}
-									if (
-										[ ...voices ].some( source => source.buffer === old )
-									) {
-										continue;
-									}
-									resident -= old.length * old.numberOfChannels * 4;
-									buffers.delete( key );
-								}
-								if ( resident + bytes > SOUND_RESIDENT_BYTES ) {
-									// Decode succeeded, but live voices own the available capacity.
-									// Remember preparation and retry demand after those voices can end.
+								const demanded = [ ...pending.values() ].some( event => event.path === path );
+								const own = new Set( entrySounds() );
+								if ( !cache.admit( path, buffer, { own, yields: !demanded && !own.has( path ) } ) ) {
+									// Decode succeeded, but live voices, or the entry sounds
+									// before a warmup, own the available capacity. Remember
+									// preparation and retry demand after those voices can end.
 									preparedPaths.add( path );
 									retryAt.set( path, clock + RESIDENCY_RETRY_SECONDS );
 									return;
 								}
-								buffers.set( path, buffer );
 								preparedPaths.add( path );
 								retryAt.delete( path );
-								resident += bytes;
 							} ).catch( reject );
 						} catch ( error ) {
 							reject( error );
@@ -767,12 +765,12 @@ step
 						// loader already spent its bounded retries, so the
 						// cue drops, the path backs off, and a later cue
 						// tries again. The critical sets (the UI kit, the
-						// prepared combat sounds, which gate entry) and
+						// player's own combat sounds, which gate entry) and
 						// every permanent failure keep the standing error:
 						// entry depends on them, or the asset is broken.
 						if (
 							result.transient !== true || uiPaths.includes( path ) ||
-							preparation.paths().includes( path )
+							preparation.required().includes( path )
 						) {
 							failure = result.error;
 							failurePath = path;
@@ -795,7 +793,7 @@ step
 					pending.delete( id );
 					continue;
 				}
-				const buffer = buffers.get( event.path );
+				const buffer = cache.use( event.path );
 				if ( !buffer ) {
 					if (
 						!job && decoding.size < MAX_DECODES && !decoding.has( event.path ) &&
@@ -809,8 +807,6 @@ step
 					continue;
 				}
 				if ( context.state !== "running" ) continue;
-				buffers.delete( event.path );
-				buffers.set( event.path, buffer );
 				// A87FE0 finds no free buffer once a file's three are playing, and
 				// A88AB0 then plays one that already sounds: nothing new is heard.
 				if ( voices.size >= MAX_VOICES || playing( buffer ) >= MAX_VOICES_PER_FILE ) {
@@ -858,11 +854,11 @@ step
 				source.start();
 			}
 			if ( !job && decoding.size < MAX_DECODES && assets.available() > 0 ) {
-				const candidates = preparation.paths().filter( path => !preparedPaths.has( path ) );
-				const path = [
-					...candidates,
-					...(uiActive ? uiPaths.filter( path => !preparedPaths.has( path ) ) : [])
-				].find( path => !buffers.has( path ) && !decoding.has( path ) && (retryAt.get( path ) ?? 0) <= clock );
+				const candidates = [ ...(uiActive ? entrySounds() : []), ...preparation.paths() ];
+				const path = candidates.find( path =>
+					!preparedPaths.has( path ) && !cache.has( path ) && !decoding.has( path ) &&
+					(retryAt.get( path ) ?? 0) <= clock
+				);
 				if ( path ) job = { id: assets.request( new URL( path, origin ).href, SOUND_INPUT_BYTES ), path };
 			}
 		},
@@ -872,17 +868,17 @@ snapshot
 ================
 		*/
 		snapshot(): import("@/engine/contracts/audio").AudioResidencySnapshot {
-			const required = preparation.paths();
+			const required = preparation.required();
 			return {
 				sampleRate: context?.sampleRate ?? 0,
-				limitBytes: SOUND_RESIDENT_BYTES,
-				residentBytes: resident,
+				limitBytes: cache.limitBytes,
+				residentBytes: cache.bytes(),
 				admitted: admittedSounds,
 				required: [ ...required ],
 				decoding: [ ...decoding.keys() ],
-				buffers: [ ...buffers ].map( ( [path, buffer] ) => ({
+				buffers: [ ...cache.entries() ].map( ( [path, buffer] ) => ({
 					path,
-					bytes: buffer.length * buffer.numberOfChannels * 4,
+					bytes: decodedBytes( buffer ),
 					playing: [ ...voices ].some( source => source.buffer === buffer ),
 					preparing: !admittedSounds && required.includes( path ),
 					ui: (uiActive || admittedGid !== 0) && uiPaths.includes( path )
@@ -979,11 +975,10 @@ dispose
 			voices.clear();
 			voiceGains.clear();
 			loops.clear();
-			buffers.clear();
+			cache.clear();
 			preparedPaths.clear();
 			pending.clear();
 			seen.clear();
-			resident = 0;
 			musicTap = null;
 			capture = null;
 			voiceOutputs.clear();
