@@ -147,11 +147,28 @@ func (rt *Runtime) fortressConstructOnZone(division string, c *enterworld.Charac
 
 /*
 ================
+fortressOfZone
+
+The fortress whose world has the zone, or named where none has it.
+================
+*/
+func (rt *Runtime) fortressOfZone(division string, zone, named uint32) uint32 {
+	for fortressID, world := range rt.fortressWorlds() {
+		if _, _, found := rt.Monsters.StructureZone(division, world, zone); found {
+			return fortressID
+		}
+	}
+	return named
+}
+
+/*
+================
 SiegeStructureGM
 
 /SIEGE STRUCT_BUILD|STRUCT_UPGRADE|STRUCT_REPAIR|GATE (sub 0x20, through the
 reference server's siege structure command) dispatches to build, upgrade,
-repair, or gate.
+repair, or gate. The original client always names Jangan here, so the zone
+says which fortress is meant.
 ================
 */
 func (rt *Runtime) SiegeStructureGM(division, name string, action uint8, fortressID, eventStructID uint32, param uint8) bool {
@@ -164,6 +181,7 @@ func (rt *Runtime) SiegeStructureGM(division, name string, action uint8, fortres
 	if gm == nil || !gm.GMPrivilege {
 		return false
 	}
+	fortressID = rt.fortressOfZone(division, eventStructID, fortressID)
 	pushGM := func(frames []wire.Frame) {
 		if rt.PushCharacterFrames != nil && len(frames) > 0 {
 			rt.PushCharacterFrames(division, gm.Name, frames)

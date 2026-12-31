@@ -280,7 +280,7 @@ func TestGMSiegeStructureAndPeriodCommands(t *testing.T) {
 	// - barricade zone -> 0x22 (fortressErrUpgradeKind)
 	// - war active on non-headquarters structure -> 0x18 (fortressErrWarActive)
 	// - upgrade index > 3 -> 0x24 (fortressErrUpgradeIndex)
-	// - wrong fortress -> 0x23 (fortressErrUpgradeFortress)
+	// - another fortress named -> the zone's own fortress is meant
 	// - full-HP non-barricade structure with "xxx" upgrade target -> 3 (fortressErrInvalid)
 	// - damaged structure (CurrentHP != MaxHP) -> 0x39 (fortressErrUpgradeDamaged)
 	// - destroyed structure (CurrentHP == 0) -> 3 (fortressErrInvalid)
@@ -316,11 +316,10 @@ func TestGMSiegeStructureAndPeriodCommands(t *testing.T) {
 	if got := upgrade(jangan, 85, 4); !bytes.Equal(got, refusedUpgrade(fortressErrUpgradeIndex)) {
 		t.Fatalf("param>3 upgrade = % x, want % x", got, refusedUpgrade(fortressErrUpgradeIndex))
 	}
-	if got := upgrade(jangan+1, 85, 0); !bytes.Equal(got, refusedUpgrade(fortressErrUpgradeFortress)) {
-		t.Fatalf("wrong-fortress upgrade = % x, want % x", got, refusedUpgrade(fortressErrUpgradeFortress))
-	}
-	if got := upgrade(jangan, 85, 3); !bytes.Equal(got, refusedUpgrade(fortressErrInvalid)) {
-		t.Fatalf("full-HP non-upgradable upgrade = % x, want % x", got, refusedUpgrade(fortressErrInvalid))
+	for _, named := range []uint32{jangan, jangan + 1} {
+		if got := upgrade(named, 85, 3); !bytes.Equal(got, refusedUpgrade(fortressErrInvalid)) {
+			t.Fatalf("full-HP non-upgradable upgrade naming fortress %d = % x, want % x", named, got, refusedUpgrade(fortressErrInvalid))
+		}
 	}
 	tower := structureByRef(t, rt, 19536)
 	rt.Monsters.RestoreStructure(testDivision, tower.Gid, 200, 0)
@@ -340,7 +339,8 @@ func TestGMSiegeStructureAndPeriodCommands(t *testing.T) {
 	gateRT.PushCharacterFrames = func(_, _ string, frames []wire.Frame) {
 		pushed = append(pushed, frames...)
 	}
-	if !gateRT.SiegeStructureGM(testDivision, gateChars[0].Name, siege.ActionGate, gateFortress, 88, 2) {
+	// The client names one fixed fortress; the gate's own is meant.
+	if !gateRT.SiegeStructureGM(testDivision, gateChars[0].Name, siege.ActionGate, gateFortress+1, 88, 2) {
 		t.Fatal("GM GATE open failed")
 	}
 	wantGate := wire.NewWriter(12).U8(siege.ActionGate).U8(1).U32(gateFortress).U32(88).U16(2).Payload()
