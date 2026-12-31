@@ -63,6 +63,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -388,8 +389,9 @@ partySummonLeaderLayer
 
 The instanced (type-1) layer the leader stands in. Anything else -
 the default world, a permanent world, a layer the monster lane no
-longer holds - is not a place this window summons into. The caller
-holds the division lock.
+longer holds - is not a place this window summons into. Nor is the Cave of
+Discipline: its own door checks the guild and takes the entry fee. The
+caller holds the division lock.
 ================
 */
 func (rt *Runtime) partySummonLeaderLayer(division string, leader *enterworld.Character) (partySummonLayer, bool) {
@@ -402,7 +404,7 @@ func (rt *Runtime) partySummonLeaderLayer(division string, leader *enterworld.Ch
 		return partySummonLayer{}, false
 	}
 	definition, ok := instance.Lookup(lease.ID.Definition())
-	if !ok || definition.NativeType != 1 {
+	if !ok || definition.NativeType != 1 || definition.ID == instance.DefinitionID(siegedungeon.WorldID) {
 		return partySummonLayer{}, false
 	}
 	layer := partySummonLayer{lease: lease, definition: definition, residents: make(map[string]bool)}
