@@ -185,8 +185,8 @@ TestRunningEndsWithTheShow
 func TestRunningEndsWithTheShow(t *testing.T) {
 	shows := newShows(t)
 	expectStarted(t, shows, ask("a", 0, 0))
-	if len(shows.Running(testStart+ShowMs-1)) != 1 || len(shows.Running(testStart+ShowMs)) != 0 {
-		t.Fatal("a show is told of exactly while it burns")
+	if len(shows.Running(testStart+ShowMs+tailMs-1)) != 1 || len(shows.Running(testStart+ShowMs+tailMs)) != 0 {
+		t.Fatal("a show is told of exactly while it can be seen")
 	}
 }
 

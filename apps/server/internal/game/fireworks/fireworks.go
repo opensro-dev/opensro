@@ -222,7 +222,8 @@ func (s *Shows) forget(nowMs int64) {
 ================
 Shows.Running
 
-The shows still burning, for a player who enters.
+The shows still to be seen, for a player who enters: the last shells and
+the turning night included.
 ================
 */
 func (s *Shows) Running(nowMs int64) []Show {
@@ -230,7 +231,7 @@ func (s *Shows) Running(nowMs int64) []Show {
 	defer s.mu.Unlock()
 	var burning []Show
 	for _, show := range s.running {
-		if nowMs < show.StartMs+ShowMs {
+		if nowMs < show.StartMs+ShowMs+tailMs {
 			burning = append(burning, show)
 		}
 	}

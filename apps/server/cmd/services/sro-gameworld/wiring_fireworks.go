@@ -121,16 +121,17 @@ func (game *gameplayPlane) wireFireworks() {
 ================
 gameplayPlane.startFireworks
 
-One /fireworks line: the place first, then the shows' own limits.
+One /fireworks line: the place first, then the shows' own limits. The show
+carries the name chat shows: the alias of a player dressed in a job suit.
 ================
 */
 func (game *gameplayPlane) startFireworks(division string, c *enterworld.Character) string {
 	if c == nil || division != game.fireworks.division {
 		return ""
 	}
-	request := fireworks.Request{Account: c.AccountID, Name: c.Name, NowMs: game.items.Now().UnixMilli()}
+	request := fireworks.Request{Account: c.AccountID, NowMs: game.items.Now().UnixMilli()}
 	game.deps.Read(division, func() {
-		request.GM = c.GMPrivilege
+		request.Name, request.GM = enterworld.PartyMemberName(c), c.GMPrivilege
 		request.At, request.Refused = game.items.FireworkSpot(division, c, request.NowMs)
 	})
 	return game.fireworks.start(request)

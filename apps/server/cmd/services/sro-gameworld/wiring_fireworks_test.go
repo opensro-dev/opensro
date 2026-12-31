@@ -8,9 +8,11 @@ wiring_fireworks_test.go - SRO_FIREWORKS on the GameWorld
 package main
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/fireworks"
@@ -84,5 +86,37 @@ func TestFireworksReachTheDivision(t *testing.T) {
 	}
 	if len(game.deps.EntryEventFrames("elsewhere", nil)) != 0 {
 		t.Fatal("another division heard the show")
+	}
+}
+
+/*
+================
+TestFireworksKeepTheJobAlias
+
+The frame goes to the whole division: a player dressed in a job suit is
+named by the alias, never by the character behind it.
+================
+*/
+func TestFireworksKeepTheJobAlias(t *testing.T) {
+	t.Setenv(envFireworks, "2027-01-03")
+	shows, err := openFireworks("d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const traderSuit = 0x3ac | 1<<11
+	trader := &enterworld.Character{ID: 1, Name: "Behindthesuit",
+		Job:              domain.CharacterJob{Type: domain.JobTrader, Grade: 1, Alias: "Merchant"},
+		MissionInventory: []domain.InventoryRow{{Slot: enterworld.JobSuitSlot, TypeFlags: traderSuit}}}
+	game := &gameplayPlane{items: &action.Runtime{Worlds: simulation.NewWorldStore(), Now: func() time.Time { return time.UnixMilli(testFireworksNow) }},
+		deps: &enterworld.Deps{}, chat: &chat.Runtime{}, fireworks: shows}
+	game.wireFireworks()
+	game.chat.Fireworks("d", trader)
+	out := fireworkHooks(shows)[0].Hook(testFireworksNow)
+	if len(out) != 1 {
+		t.Fatal("the show did not start")
+	}
+	payload := out[0].Frames[0].Payload
+	if !bytes.Contains(payload, []byte("Merchant")) || bytes.Contains(payload, []byte(trader.Name)) {
+		t.Fatalf("the frame names %q", payload)
 	}
 }
