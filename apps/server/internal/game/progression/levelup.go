@@ -257,8 +257,9 @@ func (rt *Runtime) HuntExperienceUpdater(hold func(*enterworld.Character, int64)
 		if c == nil || c.DeletePending {
 			return nil, false
 		}
-		exp = rt.Growth.paceGain(rt.deps.LevelData(), characterLevel(c), coercePoints(c.Experience), exp)
-		_, skillExp = rt.Growth.HuntRewards(rt.deps.LevelData(), characterLevel(c), 0, skillExp)
+		a := rt.awardFor(c, exp, skillExp)
+		a.hunted = true
+		exp, skillExp = rt.Growth.price(rt.deps.LevelData(), a)
 		if hold != nil {
 			skillExp = hold(c, skillExp)
 		}
@@ -550,6 +551,20 @@ type goldBasisSource interface {
 
 /*
 ================
+awardFor
+
+A native reward to this character where it stands on the curve.
+================
+*/
+func (rt *Runtime) awardFor(c *enterworld.Character, exp, skillExp int64) award {
+	return award{
+		level: characterLevel(c), held: coercePoints(c.Experience), limit: rt.levelCap(),
+		exp: exp, skillExp: skillExp,
+	}
+}
+
+/*
+================
 applyExperience
 
 A gain or loss through the growth rates, then commitExperience.
@@ -563,8 +578,7 @@ func (rt *Runtime) applyExperience(
 	if character == nil || character.DeletePending {
 		return nil, false
 	}
-	expDelta = rt.Growth.paceGain(rt.deps.LevelData(), characterLevel(character), coercePoints(character.Experience), expDelta)
-	_, skillExpDelta = rt.Growth.scale(rt.deps.LevelData(), characterLevel(character), 0, skillExpDelta)
+	expDelta, skillExpDelta = rt.Growth.price(rt.deps.LevelData(), rt.awardFor(character, expDelta, skillExpDelta))
 	return rt.applyPricedExperience(character, expDelta, skillExpDelta, sourceGid)
 }
 

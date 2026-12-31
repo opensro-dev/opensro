@@ -37,8 +37,7 @@ func (rt *Runtime) QuestExperienceUpdater(rates GrowthRates) func(*enterworld.Ch
 		if c == nil || c.DeletePending {
 			return nil, false
 		}
-		exp = rates.paceGain(rt.deps.LevelData(), characterLevel(c), coercePoints(c.Experience), exp)
-		_, skill = rates.scale(rt.deps.LevelData(), characterLevel(c), 0, skill)
+		exp, skill = rates.price(rt.deps.LevelData(), rt.awardFor(c, exp, skill))
 		return rt.applyPricedExperience(c, exp, skill, source)
 	}
 }

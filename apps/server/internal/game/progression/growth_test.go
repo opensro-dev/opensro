@@ -47,7 +47,7 @@ func (growthLevels) MonsterExpBasis(level int64) (int64, bool) {
 }
 
 func TestNativeGrowthLeavesEveryGainUntouched(t *testing.T) {
-	exp, sp := GrowthRates{}.scale(growthLevels{}, 50, 123, 45)
+	exp, sp := GrowthRates{}.PaidRewards(growthLevels{}, 50, 123, 45)
 	if exp != 123 || sp != 45 {
 		t.Fatalf("native rates changed a gain: %d/%d", exp, sp)
 	}
@@ -57,26 +57,26 @@ func TestBetaGrowthHoldsEveryLevelToTheLevelOnePace(t *testing.T) {
 	beta := GrowthRates{Enabled: true, SkillExpRate: 100}
 	// Level 50 needs 400 kills against level 1's 5: a gain is worth 80x,
 	// and skill EXP keeps that pace before its own 100x.
-	if exp, sp := beta.scale(growthLevels{}, 50, 1_000, 7); exp != 80_000 || sp != 7*80*100 {
+	if exp, sp := beta.PaidRewards(growthLevels{}, 50, 1_000, 7); exp != 80_000 || sp != 7*80*100 {
 		t.Fatalf("level 50 beta gain = %d/%d", exp, sp)
 	}
 	// Level 1 skill EXP gets only the flat rate.
-	if _, sp := beta.scale(growthLevels{}, 1, 0, 7); sp != 700 {
+	if _, sp := beta.PaidRewards(growthLevels{}, 1, 0, 7); sp != 700 {
 		t.Fatalf("level 1 beta skill gain = %d", sp)
 	}
 	// Level 3 needs 10 kills: twice the level-1 pace.
-	if exp, _ := beta.scale(growthLevels{}, 3, 10, 0); exp != 20 {
+	if exp, _ := beta.PaidRewards(growthLevels{}, 3, 10, 0); exp != 20 {
 		t.Fatalf("level 3 beta gain = %d", exp)
 	}
 	// Level 1 itself is the reference and stays native.
-	if exp, _ := beta.scale(growthLevels{}, 1, 10, 0); exp != 10 {
+	if exp, _ := beta.PaidRewards(growthLevels{}, 1, 10, 0); exp != 10 {
 		t.Fatalf("level 1 beta gain = %d", exp)
 	}
 	// Losses and levels without table rows stay native.
-	if exp, _ := beta.scale(growthLevels{}, 50, -500, 0); exp != -500 {
+	if exp, _ := beta.PaidRewards(growthLevels{}, 50, -500, 0); exp != -500 {
 		t.Fatalf("death penalty scaled: %d", exp)
 	}
-	if exp, _ := beta.scale(growthLevels{}, 99, 10, 0); exp != 10 {
+	if exp, _ := beta.PaidRewards(growthLevels{}, 99, 10, 0); exp != 10 {
 		t.Fatalf("unknown level scaled: %d", exp)
 	}
 }

@@ -91,7 +91,64 @@ func TestPaidRewardsMatchTheGrantAcrossLevels(t *testing.T) {
 	rates := GrowthRates{Enabled: true, SkillExpRate: 2, Bands: mustBands(t, wallBands)}
 	need, _ := wallLevels{}.ExpRequired(level)
 	shown, skill := rates.PaidRewards(wallLevels{}, level, uniqueKillExp, 1)
-	if left := shown - need; left < 8_900_000 || left > 9_000_000 || skill != 748*2 {
-		t.Fatalf("shown %d (%d past level 89) and %d skill EXP", shown, left, skill)
+	if left := shown - need; left < 8_900_000 || left > 9_000_000 {
+		t.Fatalf("shown %d, %d past level 89", shown, left)
+	}
+	character, rt := standingAt(level, 0)
+	rt.Growth = rates
+	rt.ExperienceUpdater()(character, uniqueKillExp, 1, 0)
+	if granted := *character.SkillPoints*SkillExpPerSP + *character.SkillExp; skill != granted {
+		t.Fatalf("shown %d skill EXP, granted %d", skill, granted)
+	}
+}
+
+/*
+================
+standingAt
+
+A character with this much EXP toward the next level, no skill points, on a
+shard that stops at level 100.
+================
+*/
+func standingAt(level, held int64) (*enterworld.Character, *Runtime) {
+	c := levelupTestCharacter()
+	c.Level, c.MaxLevel, c.Experience = int64Ptr(level), int64Ptr(level), int64Ptr(held)
+	c.SkillPoints, c.SkillExp = int64Ptr(0), int64Ptr(0)
+	rt := NewRuntime(&enterworld.Deps{
+		Characters: enterworld.StaticCharacterSource{testDivision: {c}},
+		Items:      emptyItemRefs{},
+		Levels:     wallLevels{},
+	})
+	rt.LevelLimit = 100
+	return c, rt
+}
+
+/*
+================
+TestSkillPointsFollowTheLevelsAGainFills
+
+One kill spread over level 89 at 748 and level 90 at about 4 earns its skill
+EXP at both rates by the share spent there. A kill at the level the shard
+stops at has one EXP of room left: it keeps that level's rate, not that of
+the level above, which no band covers.
+================
+*/
+func TestSkillPointsFollowTheLevelsAGainFills(t *testing.T) {
+	const native, flat = 100_000, 2
+	rates := GrowthRates{Enabled: true, SkillExpRate: flat, Bands: mustBands(t, wallBands)}
+	need, _ := wallLevels{}.ExpRequired(89)
+	fast := float64(need) / 748 / uniqueKillExp
+	slow := rates.Bands.multiplier(wallLevels{}, 90)
+	want := int64(native * flat * (fast*748 + (1-fast)*slow))
+	_, got := rates.price(wallLevels{}, award{level: 89, limit: 100, exp: uniqueKillExp, skillExp: native})
+	if got < want-1 || got > want+1 {
+		t.Errorf("a kill over two levels paid %d skill EXP, want %d", got, want)
+	}
+	const limit = 96
+	top, _ := wallLevels{}.ExpRequired(limit)
+	atCap := award{level: limit, held: top - 1, limit: limit, exp: 5_000, skillExp: native}
+	_, got = rates.price(wallLevels{}, atCap)
+	if want := int64(native * (rates.Bands.multiplier(wallLevels{}, limit) * flat)); got != want {
+		t.Errorf("a kill at the last level paid %d skill EXP, want %d", got, want)
 	}
 }
