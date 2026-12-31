@@ -10,7 +10,7 @@ to the bag, 5 refunds every skill, 6 slots passive arg. The server checks
 ownership, serializes changes with normal pet orders and answers with the
 0x3FB1 state push (item/wire/pettraining.go). Gear moves between the
 owner's bag and the pet with its blue options, in the transaction of the
-pet's state (planBagChange). A refusal is a short private whisper.
+pet's state (planBagChange). Reset refusals in combat use a private banner.
 
 ===========================================================================
 */
@@ -32,7 +32,8 @@ import (
 )
 
 const (
-	petTrainingTag uint8 = 0xf0
+	petResetCombatNotice       = "You and your pet must both leave combat before you can reset pet skills."
+	petTrainingTag       uint8 = 0xf0
 	// petTrainingLength is the whole command: gid, tag, op, arg.
 	petTrainingLength = 7
 	// maxReceiptLine is the longest chat text the client accepts (UTF-16 units).
@@ -169,7 +170,8 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 	gear := operation == petTrainingEquip || operation == petTrainingUnequip
 	if operation == petTrainingRefund &&
 		(snapshot.BattleUntilMs > nowMs || state != nil && state.combat != nil) {
-		return petTrainingReceipt("Leave combat before resetting pet skills.")
+		// Only the requester sees this. The trainer log can be filtered out.
+		return OpResult{Frames: []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(petResetCombatNotice)}}}
 	}
 	if gear && (rt.Stalls.Keeping(division, c.Name) || rt.Exchanges.Trading(division, c.Name)) {
 		return petTrainingReceipt("Close the stall or exchange before moving pet gear.")

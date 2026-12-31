@@ -218,13 +218,38 @@ func TestPetTrainingAdmission(t *testing.T) {
 	if state.combat != combat {
 		t.Fatal("skill upgrade interrupted the pet attack")
 	}
-	train(rt, c, petTrainingRefund, 0)
-	if companion.Level(c.ActiveCOS, bite) != 2 {
-		t.Fatal("combat allowed a skill reset")
-	}
+	c.BattleUntilMs = 0
+	checkPetResetBlocked(t, rt, c, bite)
 	train(rt, c, petTrainingUse, bite.ID)
 	if c.ActiveCOS.Training.Queued != bite.ID {
 		t.Fatal("an action could not be used in combat")
+	}
+	state.combat = nil
+	c.BattleUntilMs = rt.Now().UnixMilli() + 10000
+	checkPetResetBlocked(t, rt, c, bite)
+	c.BattleUntilMs = 0
+	points, _ = stateSkills(t, train(rt, c, petTrainingRefund, 0))
+	if companion.Level(c.ActiveCOS, bite) != 0 || int(points) != beforePoints+1 || c.ActiveCOS.Training.Queued != 0 {
+		t.Fatal("leaving combat did not allow a full refund")
+	}
+}
+
+/*
+================
+checkPetResetBlocked
+
+The private refusal must survive a hidden trainer log without spending points.
+================
+*/
+func checkPetResetBlocked(t *testing.T, rt *Runtime, c *enterworld.Character, bite companion.SkillDef) {
+	t.Helper()
+	result := train(rt, c, petTrainingRefund, 0)
+	if companion.Level(c.ActiveCOS, bite) != 2 {
+		t.Fatal("combat allowed a skill reset")
+	}
+	if len(result.Frames) != 1 || result.Frames[0].Opcode != chat.OpChatBroadcast ||
+		string(result.Frames[0].Payload) != string(chat.EncodeChatNotice(petResetCombatNotice)) {
+		t.Fatal("missing private combat notice")
 	}
 }
 
