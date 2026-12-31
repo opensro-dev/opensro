@@ -1210,6 +1210,8 @@ export interface GameplayState extends MoverPublication {
 	readonly hwanLevel?: number;
 	// Port-only Blue Berserk level of every player told (hwan-level.ts), by object id.
 	readonly hwanLevels?: Readonly<Record<number, number>>;
+	// Port-only, custom (SRO_FIREWORKS): the firework shows burning now (fireworks.ts).
+	readonly fireworks?: readonly import("./fireworks").FireworkShow[];
 	// Port-only running Berserk look of every player told (berserk-look.ts), by object id.
 	readonly berserkLooks?: Readonly<Record<number, number>>;
 	// Port-only wolf skill tree of the pet window's wolf (pet-training.ts).

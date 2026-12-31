@@ -193,6 +193,7 @@ export interface UiFrame {
 	readonly hud: HudData | null;
 	readonly text: {
 		quads( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style?: GlyphStyle ): UiQuad[];
+		run( value: string, fontStyle?: number, fontIndex?: number ): { width: number; };
 	};
 	readonly resources: {
 		has( path: string ): boolean;
@@ -239,7 +240,6 @@ drawFrame is one.
 */
 export interface UiAuthoredFrame extends UiFrame {
 	readonly text: UiFrame["text"] & {
-		run( value: string, fontStyle?: number, fontIndex?: number ): { width: number; };
 		// Text wrapped to rect's width.
 		box( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style?: GlyphStyle ): UiQuad[];
 		extentHeight( index?: number, style?: number ): number;

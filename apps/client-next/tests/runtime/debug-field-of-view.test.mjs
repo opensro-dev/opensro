@@ -153,6 +153,7 @@ function fieldOfViewWorldFixture( t ) {
 		pickEntity: unexpectedCameraWork,
 		setWeather: unexpectedCameraWork,
 		setWorldClock: unexpectedCameraWork,
+		setFireworks: unexpectedCameraWork,
 		setUi: unexpectedCameraWork,
 		setDamageText: unexpectedCameraWork,
 		setUiTexture: unexpectedCameraWork,

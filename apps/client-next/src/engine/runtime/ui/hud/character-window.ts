@@ -15,7 +15,13 @@ import type { UiRect } from "@/engine/contracts/ui";
 import { noJob } from "@/engine/foundation/gameplay/job-guild";
 import { playerInfoJob, type PlayerInfoJob } from "@/engine/foundation/gameplay/player-info-job";
 import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
-import { type AuthoredControl, type AuthoredLayout, authoredPaintOrder } from "@/engine/foundation/ui/authored-layout";
+import {
+	type AuthoredControl,
+	type AuthoredLayout,
+	authoredPaintOrder,
+	createRelaidLayout
+} from "@/engine/foundation/ui/authored-layout";
+import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
@@ -23,10 +29,16 @@ import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contr
 const SUBFRAME = 1;
 const ADD_STRENGTH = 14;
 const HP_GAUGE = 20;
+const HONOR = 51;
 const JOB_ICON = 71;
 const JOB_GAUGE = 74;
 // The name's line in the subframe's title strip.
 const NAME_LINE = [ 10, 7, 344, 12 ] as const;
+// Port-only: the honor value has the room to the frame's right edge. Its own
+// 28 pixels showed "Not..." for "Not Registered".
+const relaid = createRelaidLayout(
+	new Map( [ [ HONOR, { rect: [ 277, 85, 74, 12 ], hAlign: 0, fontIndex: NARROW_FONT_INDEX } ] ] )
+);
 const WHOLE_IMAGE = [ 0, 0, 1, 1 ] as const;
 const JOB_ICON_FOLDER = "Media/interface/ifcommon/";
 const ABILITIES = [ "PHYATT", "PHYDEF", "PHYBAL", "HIT", "MAGATT", "MAGDEF", "MAGBAL", "PARRY" ] as const;
@@ -173,7 +185,7 @@ export function drawCharacterPage( frame: UiAuthoredFrame, draw: AuthoredControl
 	);
 	const values = characterValues( view, job, frame.copy );
 
-	for ( const node of authoredPaintOrder( view.page ) ) {
+	for ( const node of authoredPaintOrder( relaid( view.page ) ) ) {
 		const value = values[node.name];
 		draw.authoredChrome( frame, { node, ox, oy } );
 		if ( node.id === SUBFRAME ) {

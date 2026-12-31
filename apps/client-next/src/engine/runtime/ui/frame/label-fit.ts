@@ -16,7 +16,7 @@ import type { UiRect } from "@/engine/contracts/ui";
 import type { UiAuthoredFrame } from "./frame-contract";
 import { authoredClientRect, authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
-import { CAPTION_MARGIN, captionWords, fitLines } from "@/engine/foundation/ui/text-lines";
+import { CAPTION_MARGIN, captionWords, fitLines, shortCaption } from "@/engine/foundation/ui/text-lines";
 
 // A caption the fit had to shrink or wrap may come this close to the
 // plate's edge: inside the bevel, which is about two pixels wide.
@@ -24,6 +24,9 @@ const CAPTION_TIGHT_MARGIN = 2;
 // The blank between a wrapped label's two lines, below the first line's
 // descent: one label reads as one, apart from the rows beside it.
 const WRAP_LEADING = 1;
+// The rim above and below a plate's caption. Two lines and this need a plate
+// of 27 pixels: the usual one is 24, where a pair sat on the rim.
+const PLATE_RIM = 2;
 
 /*
 ================
@@ -152,13 +155,14 @@ whole in its own face and lets it run past the plate,
   window's 44-pixel plate, "Block Removal", the Item Mall's "Buy Item
   Worn" in its 77-pixel client box);
   the whole caption on two lines inside the plate (fitLines), in its
-  own face and then the narrow one ("Block" / "Registration" on an
-  88 x 24 plate);
+  own face and then the narrow one, on a plate tall enough for both
+  ("Automatic Movement" / "State" on the world map's 96 x 28);
+  its own shorter wording (shortCaption);
   the leading words that fit ("Delete message" -> "Delete", "Check for
   duplicate entries" -> "Check").
 
 The first two keep every word, which matters where two buttons share a
-leading word ("Block Registration" beside "Block Removal").
+leading word.
 ================
 */
 export function buttonCaptionFit(
@@ -177,15 +181,18 @@ export function buttonCaptionFit(
 	if ( measure( caption, NARROW_FONT_INDEX ) <= room ) {
 		return { label: caption, fontIndex: NARROW_FONT_INDEX, lines: [ caption ] };
 	}
-	// Two lines, own face first (fitLines); on a plate the pair must also
-	// fit its height. The pair's ink may fill it: a line's ink counts its
-	// descent, which most captions leave empty.
+	// Two lines, own face first (fitLines), inside the plate's rim.
 	for ( const face of [ own, NARROW_FONT_INDEX ] ) {
 		const fit = fitLines( caption, room, face, measure );
-		if ( fit?.lines.length === 2 && 2 * text.lineInk( fit.fontIndex ).height + WRAP_LEADING <= plate[3] ) {
+		if (
+			fit?.lines.length === 2 &&
+			2 * text.lineInk( fit.fontIndex ).height + WRAP_LEADING <= plate[3] - 2 * PLATE_RIM
+		) {
 			return { label: caption, fontIndex: fit.fontIndex, lines: fit.lines };
 		}
 	}
+	const short = shortCaption( caption );
+	if ( short !== caption ) return buttonCaptionFit( frame, { node, ox, oy, caption: short } );
 	const words = captionWords( caption, comfortable, line => text.run( line, 0, own ).width );
 	return { label: words, fontIndex: own, lines: [ words ] };
 }

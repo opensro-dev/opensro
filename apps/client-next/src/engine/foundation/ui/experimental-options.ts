@@ -312,6 +312,10 @@ export interface ExperimentalOptions {
 	// tint (foundation/animation/enraged-berserk.ts). Visual only. On
 	// unless turned off: it replaces the ground rings the missions shipped.
 	readonly enragedBerserkAura: boolean;
+	// Port-only, custom (SRO_FIREWORKS): a firework show near the player is
+	// drawn and heard, under its night sky. On unless turned off; off is as
+	// if no show burned.
+	readonly fireworkShows: boolean;
 	// Port-only, not native (#4527): the auto-reload that empties the
 	// quiver takes the smallest matching bag stack of bolts or arrows
 	// instead of the native lowest bag slot (ties still go to the lower
@@ -630,6 +634,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		homingProjectiles: enabled( "homingProjectiles" ),
 		questMarkerColors: record.questMarkerColors !== false,
 		enragedBerserkAura: record.enragedBerserkAura !== false,
+		fireworkShows: record.fireworkShows !== false,
 		smallestAmmoStack: enabled( "smallestAmmoStack" ),
 		predictedQueuedCast: enabled( "predictedQueuedCast" ),
 		transportAutoPotion: record.transportAutoPotion !== false,

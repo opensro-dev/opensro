@@ -79,10 +79,13 @@ type Runtime struct {
 	RebuildPending func(string, *enterworld.Character) bool
 	// ConfirmRebuild handles private confirmation after a shard mastery refund.
 	ConfirmRebuild func(string, *enterworld.Character) string
-	mu             sync.Mutex
-	history        map[string][]publicLine
-	announcements  map[string][]publicLine
-	members        map[uint64]publicMember
+	// Fireworks starts a show where the speaker stands and returns the answer
+	// (game/fireworks, SRO_FIREWORKS); nil leaves /fireworks ordinary chat.
+	Fireworks     func(string, *enterworld.Character) string
+	mu            sync.Mutex
+	history       map[string][]publicLine
+	announcements map[string][]publicLine
+	members       map[uint64]publicMember
 	// now stamps published lines; Register sets time.Now, tests may pin it.
 	now func() time.Time
 

@@ -192,6 +192,7 @@ presentUpdate
 		camera: () => null
 	} );
 	owners.audio.world = () => {};
+	owners.audio.fireworks = () => {};
 	owners.audio.nativeUi = ( handle, at ) => sounds.push( { handle, at } );
 	owners.audio.nativeItem = ( cue, at ) => sounds.push( { ...cue, at } );
 	Object.assign( owners.presentation, {
@@ -216,6 +217,7 @@ presentUpdate
 	owners.renderer.presentationView = () => null;
 	owners.renderer.presentationCamera = () => null;
 	owners.renderer.setWeather = () => {};
+	owners.renderer.setFireworks = () => {};
 	// The frame hands the server's seasonal event groups on (#3288).
 	owners.renderer.setWorldLayers = () => {};
 	owners.frontend.step = () => ({ phase: "loading-title" });

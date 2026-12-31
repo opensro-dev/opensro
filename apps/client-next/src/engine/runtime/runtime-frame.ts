@@ -322,8 +322,9 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	presentWorldState
 
 	The mall preview's state, the weather (a ranked duel's rain too),
-	the seasonal decoration the server's event groups set, and a duel
-	spectator's camera (stepSpectator), ahead of the frame's camera keys.
+	the seasonal decoration the server's event groups set, a firework
+	show, and a duel spectator's camera (stepSpectator), ahead of the
+	frame's camera keys.
 	================
 	*/
 	function presentWorldState( worldPresented: boolean ) {
@@ -334,11 +335,28 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		// same dark rain as Cerberus' row until the match is over.
 		const duel = presentation.gameplay()?.pvpDuel?.match;
 		const eventRain = characters.eventRain() || (!!duel && duel.phase !== "over");
-		renderer.setWeather(
-			worldPresented ? { ...(presentation.gameplay()?.weather ?? CLEAR_WEATHER), eventRain } : null
-		);
+		const show = presentFireworks( worldPresented );
+		// Port-only, custom (SRO_FIREWORKS): a show's night is a clear one.
+		const weather = show?.nearness ? CLEAR_WEATHER : presentation.gameplay()?.weather ?? CLEAR_WEATHER;
+		renderer.setWeather( worldPresented ? { ...weather, eventRain } : null );
 		renderer.setWorldLayers( activeWorldLayers( presentation.gameplay()?.eventGroups ) );
 		stepSpectator( worldPresented );
+	}
+
+	/*
+	================
+	presentFireworks
+
+	Port-only, custom (SRO_FIREWORKS): the show the player is at, to the
+	picture and to the sound (runtime-fireworks.ts).
+	================
+	*/
+	function presentFireworks( worldPresented: boolean ) {
+		const game = worldPresented ? presentation.gameplay() : null;
+		const show = ports.fireworks.shown( game, clock.timeMs(), input.camera()?.yaw );
+		renderer.setFireworks( show );
+		audio.fireworks( show );
+		return show;
 	}
 
 	/*

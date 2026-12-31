@@ -66,6 +66,7 @@
     "src/engine/runtime/simulation/worker/session/world/gameplay/title-window/title-window.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
     "src/engine/runtime/simulation/worker/session/world/gameplay/most-wanted/most-wanted.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
     "src/engine/runtime/simulation/worker/session/world/gameplay/berserk-look/berserk-look.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+    "src/engine/runtime/simulation/worker/session/world/gameplay/fireworks/fireworks.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
     "src/engine/runtime/simulation/worker/session/world/gameplay/hwan-level/hwan-level.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
     "src/engine/runtime/simulation/worker/session/world/gameplay/reverse-user-point/reverse-user-point.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
     "src/engine/runtime/ui/warm/window-warm.ts": "src/engine/runtime/ui/ui.ts",
@@ -268,6 +269,8 @@
     "src/engine/runtime/characters/knockback-presentation.ts": "src/engine/runtime/characters/characters.ts",
     "src/engine/runtime/audio/preparation.ts": "src/engine/runtime/audio/audio.ts",
     "src/engine/runtime/audio/sound-cache.ts": "src/engine/runtime/audio/audio.ts",
+    "src/engine/runtime/audio/fireworks/fireworks.ts": "src/engine/runtime/audio/audio.ts",
+    "src/engine/runtime/audio/fireworks/worker/entry.ts": "src/engine/runtime/audio/fireworks/fireworks.ts",
     "src/engine/runtime/ui/hud/item-mall.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/bug-report/bug-report.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/replay/replay.ts": "src/engine/runtime/runtime.ts",
@@ -299,6 +302,9 @@
     "src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
   },
   "internals": {
+    "src/engine/runtime/renderer/fireworks-stage.ts": "src/engine/runtime/renderer/renderer.ts",
+    "src/engine/runtime/renderer/device/fireworks.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/fireworks-shader.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-overlay.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-windows.ts": "src/engine/runtime/ui/ui.ts",
@@ -356,6 +362,7 @@
     "src/engine/runtime/runtime-world-publication.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-simulation-clock.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-selection.ts": "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/runtime-fireworks.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-sound-cues.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-movement-trace.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-world-entry.ts": "src/engine/runtime/runtime.ts",
@@ -821,6 +828,7 @@
     "src/engine/runtime/ui/hud/right-column-gauges.ts": "src/engine/runtime/ui/ui.ts"
   },
   "workers": {
+    "src/engine/runtime/audio/fireworks/worker/entry.ts": "src/engine/runtime/audio/fireworks/fireworks.ts",
     "src/engine/runtime/simulation/worker/entry.ts": "src/engine/runtime/simulation/host.ts",
     "src/engine/runtime/assets/worker/entry.ts": "src/engine/runtime/assets/assets.ts"
   },

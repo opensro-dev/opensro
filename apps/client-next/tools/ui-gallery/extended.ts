@@ -17,6 +17,7 @@ import { socialRecipes } from "./recipes-social";
 import { reachabilityRecipes } from "./recipes-reachability";
 import { surfaceRecipes } from "./recipes-surfaces";
 import { completionRecipes } from "./recipes-completion";
+import { fortressRecipes } from "./recipes-fortress";
 import { fixtureGuild, guildMember } from "./recipe-input";
 import { experimentalOptions } from "../../src/engine/foundation/ui/experimental-options";
 import { npcGid } from "../../src/engine/foundation/gameplay/npc-dialogue";
@@ -221,6 +222,7 @@ Variants are separate review contexts, even where one production owner draws the
 export const extendedRecipes: readonly ExtendedRecipe[] = [
 	...surfaceRecipes,
 	...completionRecipes,
+	...fortressRecipes,
 	...reachabilityRecipes,
 	...commerceRecipes,
 	...socialRecipes,

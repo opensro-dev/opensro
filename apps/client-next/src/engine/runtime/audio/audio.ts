@@ -33,6 +33,7 @@ import { createItemSoundCatalog, createItemDropSoundCatalog } from "@/engine/fou
 import { itemSoundCategory } from "@/engine/foundation/audio/item-sounds";
 import { standInType } from "@/engine/foundation/gameplay/job-gear";
 import { createMusic } from "./music/music";
+import { createFireworkSounds } from "./fireworks/fireworks";
 import { createSoundCache, decodedBytes } from "./sound-cache";
 import { regionMusicMode } from "@/engine/foundation/gameplay/event-environment";
 import type { AssetOwner } from "@/engine/contracts/assets";
@@ -177,7 +178,7 @@ export function createAudio( assets: AssetOwner, origin: string, random: Present
 	const itemSoundCatalog = createItemSoundCatalog();
 	const itemDropSoundCatalog = createItemDropSoundCatalog();
 	const music = createMusic( assets, origin );
-	const preparation = createSoundPreparation( assets, origin );
+	const preparation = createSoundPreparation( assets, origin ), fireworks = createFireworkSounds();
 	let admittedGid = 0, admittedSounds = false;
 	let preferences = initialAudioOptions();
 	const voiceGains = new Map<AudioBufferSourceNode, VoiceGain>();
@@ -616,6 +617,7 @@ prepareUi
 			if ( active && !context ) context = new AudioContext();
 		},
 		music: music.active,
+		fireworks: fireworks.set,
 		musicStatus: music.status,
 		musicSnapshot: music.snapshot,
 		/*
@@ -701,6 +703,8 @@ step
 				return;
 			}
 			placeListener( context.listener, listener, orientation );
+			const ear = { position: listener, forward: orientation?.forward ?? [ 0, 0, 1 ] } as const;
+			fireworks.step( context, ear, audioAmplitude( preferences.effects, preferences.muteEffects ), speak );
 			// Cue expiry cancels playback, not a bounded resource load. A cold
 			// footstep must be able to populate the cache for its next occurrence.
 			if ( job ) {
@@ -927,6 +931,7 @@ reset
 		*/
 		reset() {
 			music.sceneReset();
+			fireworks.end();
 			clearAmbient();
 			requestedAmbient = null;
 			epoch++;
@@ -958,6 +963,7 @@ dispose
 			disposed = true;
 			preparation.dispose();
 			music.dispose();
+			fireworks.end();
 			if ( ambientJob !== null ) assets.cancel( ambientJob );
 			ambientJob = null;
 			clearAmbient();

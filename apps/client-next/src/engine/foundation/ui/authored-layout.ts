@@ -121,11 +121,48 @@ export function decodeAuthoredLayout( value: unknown, sections?: readonly string
 			...(sections ? { creationSection: creationSections.get( name )! } : {})
 		};
 	}
-	const controls = Object.values( out );
-	for ( const [name, control] of Object.entries( out ) ) {
-		if ( control.text !== "" ) out[name] = { ...control, room: labelRoom( control, controls ) };
+	return withRooms( out );
+}
+
+/*
+================
+withRooms
+
+The controls with every text control's room measured (labelRoom).
+================
+*/
+function withRooms( layout: AuthoredLayout ): AuthoredLayout {
+	const controls = Object.values( layout ), out: Record<string, AuthoredControl> = {};
+	for ( const [name, control] of Object.entries( layout ) ) {
+		out[name] = control.text === "" ? control : { ...control, room: labelRoom( control, controls ) };
 	}
 	return out;
+}
+
+export type LayoutChanges = ReadonlyMap<number, Partial<AuthoredControl>>;
+
+/*
+================
+createRelaidLayout
+
+Port-only, not native: a layout with some of its controls at other places,
+for a page whose English words do not fit the places the Korean ones had.
+changes names each moved control by its number and is one constant of its
+window, so the result is kept with the layout it came from.
+================
+*/
+export function createRelaidLayout( changes: LayoutChanges ) {
+	const relaid = new WeakMap<AuthoredLayout, AuthoredLayout>();
+	return ( layout: AuthoredLayout ): AuthoredLayout => {
+		const known = relaid.get( layout );
+		if ( known ) return known;
+		const moved = Object.entries( layout ).map( ( [name, node] ) =>
+			[ name, { ...node, ...changes.get( node.id ) } ] as const
+		);
+		const made = withRooms( Object.fromEntries( moved ) );
+		relaid.set( layout, made );
+		return made;
+	};
 }
 
 /*

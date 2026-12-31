@@ -490,8 +490,11 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 			// probe, the deferred tail, the occlusion and labels drawn apart
 			// from the scene. With none this frame the depth is never stored,
 			// and under MSAA its 4x samples are never resolved either.
-			const sceneDepthRead = !!flares || (!!deferred && !mergedTail) || !!experimental?.ao ||
+			const fireworks = depth ? experimental?.fireworks : undefined;
+			const sceneDepthRead = !!flares || (!!deferred && !mergedTail) || !!experimental?.ao || !!fireworks ||
 				(separateScene && !!worldUiBundle);
+			// Drawn over the finished scene, under the background and the UI.
+			const overlaid = !!flares || !!thunder || !!fireworks;
 			const pass = encoder.beginRenderPass( {
 				timestampWrites: timing?.pass( "main-pass" ),
 				label: "main-pass",
@@ -521,7 +524,7 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 			const sceneDrawsUi = !separateScene && (!deferred || !!mergedTail);
 			if ( sceneDrawsUi ) {
 				if ( worldUiBundle ) pass.executeBundles( worldUiBundle );
-				if ( !flares && !thunder ) {
+				if ( !overlaid ) {
 					if ( backgroundBundle ) pass.executeBundles( backgroundBundle );
 					if ( !preview.length && uiBundle ) pass.executeBundles( uiBundle );
 				}
@@ -586,9 +589,10 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 								depthStencilAttachment: {
 									view: depth,
 									depthLoadOp: "load" as const,
-									depthStoreOp: flares || experimental?.ao || (separateScene && worldUiBundle) ?
-										"store" as const :
-										"discard" as const
+									depthStoreOp:
+										flares || experimental?.ao || fireworks || (separateScene && worldUiBundle) ?
+											"store" as const :
+											"discard" as const
 								}
 							} :
 							{})
@@ -596,14 +600,15 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 					tail.setBlendConstant( blendFactor );
 					drawList( tail, extra );
 					if ( !separateScene && worldUiBundle ) tail.executeBundles( worldUiBundle );
-					if ( !separateScene && !flares && !thunder && backgroundBundle ) {
+					if ( !separateScene && !overlaid && backgroundBundle ) {
 						tail.executeBundles( backgroundBundle );
 					}
-					if ( !separateScene && !flares && !thunder && !preview.length && uiBundle ) {
+					if ( !separateScene && !overlaid && !preview.length && uiBundle ) {
 						tail.executeBundles( uiBundle );
 					}
 					tail.end();
 				}
+				if ( fireworks ) fireworks.encode( encoder, sceneView, depth! );
 				if ( thunder ) {
 					const overlay = encoder.beginRenderPass( {
 						timestampWrites: timing?.pass( "weather-thunder" ),
@@ -663,7 +668,7 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 				// background and UI pipelines compare "always" and never write
 				// depth, so loading instead of clearing changes no pixel.
 				const hudDrawsLabels = separateScene && !!worldUiBundle;
-				if ( flares || thunder || separateScene ) {
+				if ( overlaid || separateScene ) {
 					const hud = encoder.beginRenderPass( {
 						timestampWrites: timing?.pass( "hud-after-flares" ),
 						label: "hud-after-flares",

@@ -13,7 +13,7 @@ owns the bound slots and the count, and takes the clicks.
 */
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { AlchemyMode } from "@/engine/contracts/item-process";
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { alchemyEffectAdditive, alchemyEffectCell, alchemyEffectTexture } from "@/engine/foundation/ui/alchemy-result";
 import {
@@ -23,6 +23,7 @@ import {
 	alchemySlotCapacity
 } from "@/engine/foundation/ui/alchemy-selection";
 import { type AuthoredControl, type AuthoredLayout, authoredRect } from "@/engine/foundation/ui/authored-layout";
+import { guideTokens } from "@/engine/foundation/ui/guide-content";
 import type { createIconPaths } from "@/engine/foundation/ui/icon";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
@@ -56,6 +57,7 @@ const COUNT_LENGTH = 10;
 // A main item and a material: the least a start needs.
 const LEAST_SLOTS = 2;
 // The help line over each of the later pages.
+const MARKUP_START = "<sml2>", MARKUP_END = "</sml2>", HELP_SPACING = '<p line_margin="1">';
 const OWN_HELP = {
 	socket: "UIIT_STT_SOCKET_SELECT_LEVEL",
 	upgrade: "UIIT_STT_UPGRADE_AWAKEN_UPGRADE_DESC"
@@ -182,6 +184,21 @@ function currentTab( { own, later, processing }: AlchemyPage ): string {
 
 /*
 ================
+drawHelp
+
+The help on the parchment, which is 48 pixels tall. Port-only: its lines
+stand closer than the native five pixels apart, or the third is cut.
+================
+*/
+function drawHelp( frame: UiAuthoredFrame, r: UiRect, color: UiQuad["color"], help: string ) {
+	const spaced = help.replace( MARKUP_START, MARKUP_START + HELP_SPACING ).replace( MARKUP_END, "</p>" + MARKUP_END );
+	const out = frame.text.guide( guideTokens( spaced ), r, r, color, frame.resources.size );
+	frame.quads.push( ...out.quads );
+	frame.paths.push( ...out.paths );
+}
+
+/*
+================
 drawBox
 
 The box's title, close button, page plate, help line and tabs.
@@ -205,11 +222,8 @@ function drawBox(
 		disabled: busy
 	} );
 	draw.authoredImage( frame, { node: plate, ox: px, oy: py } );
-	draw.authoredChrome( frame, {
-		node: { ...box.GDR_ALCHEMYBOX_PML_TEXT!, text: helpKey( page ) },
-		ox: px,
-		oy: py
-	} );
+	const help = box.GDR_ALCHEMYBOX_PML_TEXT!;
+	drawHelp( frame, authoredRect( help, px, py ), help.color, frame.copy( helpKey( page ) ) );
 	drawTabs( frame, {
 		px,
 		py,

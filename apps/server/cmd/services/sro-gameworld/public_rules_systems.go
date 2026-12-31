@@ -21,8 +21,10 @@ import (
 
 	"opensro.online/server/internal/agent/publicstats"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/dynamicranking"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/fireworks"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/social/eventbot"
@@ -282,6 +284,11 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "Jobs have only their native ranking; nothing scores honor.",
 			Now:    "A trader's sale scores job points from its profit and a thief's sale at the thieves' merchant scores more, up to 250 a run and 1000 a day per account, shared by all its characters. Every day at 05:00 server time the last 7 days are ranked per job: #1 is King, the top 10% Gold and the top 30% Silver.",
 			Why:    "Owner-approved spec (#3530), so job play has a standing of its own that alts and bots cannot buy."},
+		{Flag: envFireworks, On: fireworksLastDay() != "",
+			Native: "Fireworks are items: each is one short effect over the player who uses it.",
+			Now: fmt.Sprintf("Until the end of %s (UTC) everyone can type /fireworks outdoors: a five-minute show of fifty kinds plays around the spot, under a night sky. Only one show burns within %d meters and at most %d in the world. A place rests a minute after a show, and one account can start one every %d minutes.",
+				fireworksLastDay(), int(fireworks.ShowRange/caravanai.UnitsPerMeter), fireworks.MaxShows, fireworks.AccountWaitMs/fireworks.MsPerMinute),
+			Why: "A celebration for the New Year; the limits keep a crowd from starting many shows in one place."},
 		{Flag: action.EnvPvpQueue, On: action.PvpDuelFromEnv(),
 			Native: "Players duel only in the open field, by PK or a guild war; nothing rates them.",
 			Now:    "The crossed-swords icon queues a ranked 1v1, or a 2v2 for a party of exactly two. Matches pair similar Elo ratings, never two characters of one account, and not the same pair again within 10 minutes. Both sides are taken to a field spot for a 20-second countdown in which nobody can attack, then fight rounds until one side wins three (at most nine; a tie after nine is a draw). Deaths cost nothing, outsiders cannot interfere, return scrolls are refused, and leaving the fight for 5 seconds or logging out forfeits. Everyone returns where they stood when the match began. The PvP Kings board ranks each mode by Elo.",

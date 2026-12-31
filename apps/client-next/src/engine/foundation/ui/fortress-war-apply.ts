@@ -20,6 +20,8 @@ export const FORTRESS_WAR_APPLY_ROWS = 8;
 // 662BF0: each slot is 397 x 33.
 export const FORTRESS_WAR_APPLY_SLOT_WIDTH = 397;
 export const FORTRESS_WAR_APPLY_SLOT_HEIGHT = 33;
+// "18:00": an hour and a minute take two digits each.
+const CLOCK_DIGITS = 2;
 // 660C70's FILETIME offsets: the war lasts two hours; applications run
 // from three days before the war for two days.
 const WAR_HOURS = 2;
@@ -77,8 +79,8 @@ export function fortressWarSlots(
 				nameSymbol: row.nameStrId ?? row.code,
 				owner,
 				caption: applied.kind === 0 ?
-					"UIIT_CTL_FORT_OFFICAL_OCCUPYAPPLY_CANCEL" :
-					"UIIT_CTL_FORT_OFFICAL_UNIONAPPLY_CANCEL",
+					"UIIT_PORT_FORTRESS_QUIT_SIEGE" :
+					"UIIT_PORT_FORTRESS_QUIT_DEFENSE",
 				enabled: !owns,
 				question: applied.kind === 0 ? 0x66 : 0x67
 			};
@@ -87,7 +89,7 @@ export function fortressWarSlots(
 			fortress: row.id,
 			nameSymbol: row.nameStrId ?? row.code,
 			owner,
-			caption: defending ? "UIIT_CTL_FORT_OFFICAL_UNIONAPPLY" : "UIIT_CTL_FORT_OFFICAL_OCCUPYAPPLY",
+			caption: defending ? "UIIT_PORT_FORTRESS_JOIN_DEFENSE" : "UIIT_PORT_FORTRESS_JOIN_SIEGE",
 			enabled: !applied && !owns,
 			question: defending ? 0x65 : 0x64
 		};
@@ -137,6 +139,8 @@ export function fortressWarRequest( question: FortressWarQuestion ): { withdraw:
 	return { withdraw: question >= 0x66, request: question === 0x65 || question === 0x67 ? 1 : 0 };
 }
 
+type WarDates = [number, number, number, number];
+
 /*
 ================
 fortressWarDates
@@ -145,7 +149,7 @@ fortressWarDates
 and the application period's start and end month and day.
 ================
 */
-export function fortressWarDates( start: FortressWarTime ): { war: number[]; apply: number[]; } {
+export function fortressWarDates( start: FortressWarTime ): { war: WarDates; apply: WarDates; } {
 	const at = Date.UTC( start.year, start.month - 1, start.day, start.hour, start.minute );
 	const end = new Date( at + WAR_HOURS * 3600e3 );
 	const opens = new Date( at - APPLY_OPENS_DAYS * 86400e3 ),
@@ -154,6 +158,28 @@ export function fortressWarDates( start: FortressWarTime ): { war: number[]; app
 		war: [ start.month, start.day, start.hour, end.getUTCHours() ],
 		apply: [ opens.getUTCMonth() + 1, opens.getUTCDate(), closes.getUTCMonth() + 1, closes.getUTCDate() ]
 	};
+}
+
+/*
+================
+fortressDay
+
+"27 Dec": a war date's day and month.
+================
+*/
+export function fortressDay( month: number, day: number, copy: ( key: string ) => string ): string {
+	return day + " " + (copy( "UIIT_PORT_FORTRESS_MONTHS" ).split( " " )[month - 1] ?? "");
+}
+
+/*
+================
+fortressClock
+
+"18:00".
+================
+*/
+export function fortressClock( hour: number, minute = 0 ): string {
+	return String( hour ).padStart( CLOCK_DIGITS, "0" ) + ":" + String( minute ).padStart( CLOCK_DIGITS, "0" );
 }
 
 /*

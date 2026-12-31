@@ -196,6 +196,8 @@ export interface ExperimentalFrame {
 	readonly casters?: readonly GeometryDraw[];
 	readonly ao?: AmbientOcclusionDraw;
 	readonly msaa?: MsaaDraw;
+	// Port-only, custom (SRO_FIREWORKS): the standing firework show.
+	readonly fireworks?: FireworksDraw;
 }
 /*
 ================
@@ -267,6 +269,8 @@ export interface DeviceOwner extends Disposable {
 	): void;
 	sky(): ImageDraw | null;
 	thunder( color: readonly number[] ): ImageDraw | undefined;
+	// Null between shows lets the passes' targets go.
+	fireworks( frame: FireworksFrame | null, stars: () => Float32Array<ArrayBuffer> ): FireworksDraw | undefined;
 	flares( input: FlareInput, depth: GPUTextureView ): FlareDraw | undefined;
 	geometry(): GeometryCommands | null;
 	images(): ImageCommands | null;
@@ -296,6 +300,37 @@ export interface SurfaceOwner extends Disposable {
 	/** Acquire the current swapchain texture only when encoding the final
 	 * presentation; a deferred query may have crossed browser frames. */
 	encodePresent( encoder: GPUCommandEncoder ): void;
+}
+/*
+================
+FireworksFrame
+
+Port-only, custom (SRO_FIREWORKS): one frame of a firework show, in the
+scene's space (foundation/fireworks/shells.ts and view.ts). width and
+height are the scene target's.
+================
+*/
+export type FireworksFrame = import("@/engine/foundation/fireworks/view").FireworksView & {
+	readonly matrix: Float32Array;
+	readonly width: number;
+	readonly height: number;
+	readonly unit: number;
+	readonly time: number;
+	// How far the scene is darkened for the show: 0 not at all, 1 to night.
+	readonly night: number;
+	readonly shells: Float32Array<ArrayBuffer>;
+	readonly rows: readonly import("@/engine/foundation/fireworks/shells").ShellRow[];
+	readonly lights: Float32Array<ArrayBuffer>;
+};
+/*
+================
+FireworksDraw
+
+The prepared passes: over the scene's colour, reading its finished depth.
+================
+*/
+export interface FireworksDraw {
+	encode( encoder: GPUCommandEncoder, scene: GPUTextureView, depth: GPUTextureView ): void;
 }
 /*
 ================
