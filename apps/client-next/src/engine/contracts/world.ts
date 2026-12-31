@@ -240,6 +240,10 @@ export interface EntityState {
 		// plate and the ground ring read it. The simulation's admission
 		// stamps it (entities.ts); absent means unmarked.
 		readonly sunMarker?: boolean;
+		// Port-only, custom: junk while the Experimental junk row is on. It is
+		// neither drawn nor named, and the pickup key and the auto-hunt pass
+		// it by; a pickup pet still takes it. Stamped like sunMarker.
+		readonly hidden?: boolean;
 		readonly tint: number;
 		readonly appear?: number;
 		readonly claimantGid?: number;

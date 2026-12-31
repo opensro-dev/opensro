@@ -200,6 +200,13 @@ export const FEATURE_GUIDES = [
 		hint: "Toggle this on to highlight your own D9+ Seal of Sun drops on the ground."
 	},
 	{
+		id: "hide-junk-drops",
+		title: "Hide junk drops",
+		key: "hideJunkDrops",
+		keywords: [ "hide junk drops", "junk drops" ],
+		hint: "Toggle this on to hide potions, pills, ammo, alchemy materials and return scrolls on the ground."
+	},
+	{
 		id: "flexible-game-windows",
 		title: "Flexible game windows",
 		key: "flexibleGameWindows",

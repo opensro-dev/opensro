@@ -657,6 +657,7 @@ the entry continues it like the one after a world transfer.
 		experimental( value: import("@/engine/foundation/ui/experimental-options").ExperimentalGameplay ) {
 			gameplay.experimental( value );
 			entities.sunDropMarker( value.sunDropMarker === true );
+			entities.hideJunkDrops( value.hideJunkDrops === true );
 		},
 		/*
 ================

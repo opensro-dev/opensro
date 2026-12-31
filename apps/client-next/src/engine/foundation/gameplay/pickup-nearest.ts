@@ -27,7 +27,8 @@ nearestPickable
 
 The nearest ground item local may take, or undefined. party holds the
 object ids whose drops the server may share with local, quest items
-apart: a member's stays locked until it turns public. admit is the
+apart: a member's stays locked until it turns public. A drop the junk row
+hides (port-only) is not one the player can mean. admit is the
 caller's own refusal (the hunt's boundary and route tests); it can be
 expensive, so it is asked only about a drop that would become the nearest.
 ================
@@ -41,7 +42,7 @@ export function nearestPickable(
 	let best: EntityState | undefined, bestDistance = Infinity;
 	for ( const entity of entities ) {
 		const item = entity.groundItem;
-		if ( entity.kind !== "ground-item" || !item ) continue;
+		if ( entity.kind !== "ground-item" || !item || item.hidden ) continue;
 		if ( item.claimantGid !== undefined && item.claimantGid !== local.gid ) continue;
 		if ( item.ownerJid !== undefined && !reservedDropAllows( entity, local.gid, party ) ) continue;
 		if ( !samePlane( entity.regionId, local.regionId ) ) continue;

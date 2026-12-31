@@ -255,3 +255,19 @@ export function sunSealDrop( codename: string ): boolean {
 	const match = /_(\d+)_(?:[A-Z]+_)?([ABC])_RARE$/.exec( codename );
 	return match !== null && Number( match[1] ) >= 9 && match[2] === "C";
 }
+
+/*
+================
+junkDrop
+
+Port-only, custom: whether an item codename is an ordinary potion or pill,
+an arrow or bolt, an alchemy material or the plain return scroll. Gold, gear,
+elixirs, stones, tablets and everything not named here is not junk. By name,
+because the type words of these classes also hold quest items and paid
+potion bags.
+================
+*/
+export function junkDrop( codename: string ): boolean {
+	return /^ITEM_ETC_(?:(?:HP|MP|ALL)_POTION|CURE_(?:ALL|RANDOM))_\d+$/.test( codename ) ||
+		/^ITEM_ETC_(?:AMMO_(?:ARROW|BOLT)_01|ARCHEMY_MATERIAL_\w+|SCROLL_RETURN_01)$/.test( codename );
+}

@@ -622,6 +622,15 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-sun-drop-marker",
 						label: "Seal of Sun drop marker",
 						description: "Mark your own degree-9+ Sun drops on the ground."
+					},
+					{
+						key: "hideJunkDrops",
+						id: "experimental-hide-junk-drops",
+						label: "Hide junk drops",
+						description: "Hide potions, pills, ammo, materials, return scrolls.",
+						help:
+							"Only on your screen. The pickup key and auto-hunt skip hidden drops. Your pickup pet still takes them.",
+						origin: "custom"
 					}
 				]
 			}
