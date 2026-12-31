@@ -73,6 +73,9 @@ func InitCap110(textdataDir string, enabled bool) error {
 	default:
 		return fmt.Errorf("cap110 rewards: %w", err)
 	}
+	if nextConsumables, err = joinDegree10Tablets(nextConsumables); err != nil {
+		return fmt.Errorf("cap110 loot: %w", err)
+	}
 	markExpansionBuckets(nextEquipment, equipment)
 	equipment, properties, consumables = nextEquipment, nextProperties, nextConsumables
 	cap110Installed = true
