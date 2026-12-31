@@ -55,6 +55,9 @@ What a source authors, and what the engine does with it:
 	          siegestructupgradedata.txt rows that lead to them. Without
 	          them a holder's gates and stone stay at level 1
 	          (later_fortress_upgrades.py).
+	ruins     the damaged and destroyed models, sounds and fires of the
+	          structures v1.150 does not list. Without them a broken gate
+	          looks whole (later_fortress_ruins.py).
 	flags     the source's force_addobject.txt crest banners on the
 	          fortress's and its town's walls, which show the holder's
 	          crest.
@@ -73,9 +76,9 @@ What a source authors, and what the engine does with it:
 	          source's prices), in the native ids of the same item
 	          codenames. An item v1.150 lacks is left out, not
 	          imported: the v1.150 client defines what exists (#5433).
-	shop      the guard scrolls the fortress's combat assistant sells
-	          (later_fortress_shop.py). Without the rows its store
-	          opens empty.
+	shop      the stores of its clerk and its combat assistant
+	          (later_fortress_shop.py). Without the rows they
+	          open empty.
 
 ===========================================================================
 """
@@ -87,6 +90,7 @@ from pathlib import Path
 from typing import Callable
 
 from content import later_field_gates, later_fortress_gates
+from content import later_fortress_ruins
 from content import later_fortress_shop
 from content import later_fortress_upgrades
 from content import later_sectors
@@ -429,6 +433,7 @@ def remove_owned(spec, variant, prior):
 	later_fortress_gates.remove_gates(variant, prior.get("gates", {}))
 	later_field_gates.remove_field_gates(variant, prior.get("fieldGateRegions", []))
 	later_fortress_upgrades.remove_upgrades(variant, set(prior.get("upgrades", [])))
+	later_fortress_ruins.remove_ruins(variant, prior.get("upgrades", []))
 	page_ids = {str(page) for page in prior.get("mapPageIds", [])}
 	sky.keep_rows(variant, MAPINFO_TABLE, lambda row: not row or row[0] not in page_ids)
 	pin_ids = {str(pin) for pin in prior.get("localInfoIds", [])}
@@ -894,6 +899,7 @@ def stage_fortress(spec, variant, run):
 	write_provisional(spec, variant, run.prior, source, later_sectors.region_sectors(source["regions"]), owned_standings)
 	refs, shipped_chars = stage_characters(spec, variant, source, run.prior, read)
 	upgrade_count = later_fortress_upgrades.stage_upgrades(variant, source["upgrades"], refs)
+	ruin_seeds = later_fortress_ruins.stage_ruins(variant, read, refs)
 	stage_zone_rows(spec, variant, source)
 	summon_fortress = stage_summons(spec, variant, read, source, shipped_chars)
 	forge_fortress, forge_skipped = stage_forge(spec, variant, read, source)
@@ -927,6 +933,7 @@ def stage_fortress(spec, variant, run):
 	seeds = later_sectors.object_seeds(variant, terrain, spec.label)
 	seeds |= {"res/" + row[characters.MODEL_COLUMN].replace("\\", "/")
 		for row in refs.values() if row[characters.MODEL_COLUMN] not in ("", "xxx")}
+	seeds |= ruin_seeds
 	archives = {"Data": (data_archive.data, data_archive.index), "Particles": (particles, tables.archive_index(particles))}
 	closure_result = run.closure(seeds, archives, variant)
 	copied += closure_result["files"]
