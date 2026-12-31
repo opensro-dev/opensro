@@ -205,6 +205,10 @@ type Runtime struct {
 	// only record - never open a store door or send. Nil wires no
 	// consumer (tests, tools) and changes nothing.
 	SPMintedHook func(character *enterworld.Character, spMinted int64)
+	// GrowthCommitted observes every committed EXP and skill-point grant and
+	// the skill points held after it (the history journal's hourly sums).
+	// Like SPMintedHook it may only record. Nil records nothing.
+	GrowthCommitted func(character *enterworld.Character, gain GrowthGain, balance int64)
 }
 
 /*
