@@ -437,7 +437,7 @@ A world where the v1.150 auto-potion defaults off, one potion stack sits in the
 first bag slot and the character is at 40 of 100 HP.
 ================
 */
-/** @param {{ row: boolean, potionOn: number, vigorType?: number, belt?: boolean, speedSkill?: number }} setup */
+/** @param {{ row: boolean, potionOn: number, vigorType?: number, belt?: boolean, speedSkill?: number, body?: number[] }} setup */
 function macroWorld( setup ) {
 	/** @type {{ opcode: number, payload: Uint8Array }[]} */
 	const sent = [];
