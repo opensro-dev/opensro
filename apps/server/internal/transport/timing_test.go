@@ -180,11 +180,11 @@ func TestPublicationHoldsRecordMaxByLabel(t *testing.T) {
 	hub.RecordPublicationHold("requestOp", 200*time.Millisecond)
 
 	holds := hub.Metrics().PublicationHolds
-	if got := holds["enterWorld"]; got.Count != 2 || got.MaxMs != 300 {
-		t.Fatalf("enterWorld holds = %+v, want count 2, max 300 ms", got)
+	if got := holds["enterWorld"]; got.Count != 2 || got.MaxMs != 300 || got.LastMs != 150 {
+		t.Fatalf("enterWorld holds = %+v, want count 2, max 300 ms, last 150 ms", got)
 	}
-	if got := holds["requestOp"]; got.Count != 1 || got.MaxMs != 200 {
-		t.Fatalf("requestOp holds = %+v, want count 1, max 200 ms", got)
+	if got := holds["requestOp"]; got.Count != 1 || got.MaxMs != 200 || got.LastMs != 200 {
+		t.Fatalf("requestOp holds = %+v, want count 1, max and last 200 ms", got)
 	}
 }
 
