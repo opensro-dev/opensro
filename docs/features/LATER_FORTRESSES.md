@@ -80,7 +80,10 @@ now uses too. Each import stages:
   v1.150's own land, which v1.188 reshaped near Hotan, so the import moves it by the difference of the two
   grounds; as authored, one gate would hang 32 units in the air. The building at a field gate is a map
   placement of the later client (`fort_gate.bsr`, Jangan's own), which v1.150's map lacks: the import adds
-  it to the region's `.o2` and navmesh, moved by the same rule (`later_field_gates.py`);
+  it to the region's `.o2` and navmesh, moved by the same rule (`later_field_gates.py`). It has no
+  foundation, and v1.150's land falls up to 23 units over its width, so the ground under it is brought level
+  with its foot and runs out over 110 units, in the drawn and the walked ground alike
+  (`later_gate_ground.py`); the later client reshaped the hills around as well, which stays out;
 - the upgrade levels of its gates and stone (levels 2 to 4) with their `siegestructupgradedata` rows;
 - the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.

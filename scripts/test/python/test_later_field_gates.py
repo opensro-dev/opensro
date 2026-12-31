@@ -17,8 +17,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from content import later_field_gates as gates
+from content import later_gate_ground as gate_ground
 from content import later_sectors, world_layer_import
 from variant import variant_gates
+from vsro import import_vsro_alexandria as tables
 
 LEFT, RIGHT = 24711, 24712
 INSIDE = 15174
@@ -53,19 +55,39 @@ def placements(*placed):
 
 
 def navmesh(ground, *objects):
+	heights = ground if isinstance(ground, list) else [ground] * CORNERS
 	cells = [((0.0, 0.0, 960.0, 960.0), list(range(len(objects)))), ((960.0, 0.0, 1920.0, 1920.0), []), ((0.0, 960.0, 960.0, 1920.0), [])]
-	tail = b"edges" + struct.pack(f"<{CORNERS}f", *[ground] * CORNERS) + bytes(later_sectors.NVM_SURFACE_BYTES)
+	tail = b"edges" + struct.pack(f"<{CORNERS}f", *heights) + bytes(later_sectors.NVM_SURFACE_BYTES)
 	return gates.join_navmesh([gates.NVM_OBJECT.pack(*record) for record in objects], 2, cells, tail)
 
 
+def terrain(ground):
+	blank = tables.MAPM_SIGNATURE + bytes(tables.MAP_BLOCKS * tables.MAPM_BLOCK_BYTES)
+	return gate_ground.terrain_on(blank, ground)
+
+
+# ================
+# sloping
+#
+# Ground that falls to the east, a unit in ten, at height in the middle of
+# a region's west half; the region to the right goes on where it ends.
+# ================
+def sloping(height, right=0):
+	side = later_sectors.NVM_GROUND_CORNERS
+	return [height + (400.0 - corner % side * later_sectors.NVM_GROUND_TILE - right * 1920.0) / 10.0 for corner in range(side * side)]
+
+
 class Variant:
-	def __init__(self):
+	def __init__(self, left=None, right=None):
+		left, right = left or [OWN_GROUND] * CORNERS, right or [OWN_GROUND] * CORNERS
 		self.files = {
+			"Map/96/135.m": terrain(left), "Map/96/136.m": terrain(right),
 			"Map/object.ifo": catalogue(OWN_GATE),
 			"Map/96/135.o2": placements((3, OWN_TREE)), "Map/96/136.o2": placements(),
-			"Data/navmesh/nv_6087.nvm": navmesh(OWN_GROUND, (TREE, 100.0, 10.0, 100.0, 0, 0.0, 9220, 0, 0, LEFT, 0)),
-			"Data/navmesh/nv_6088.nvm": navmesh(OWN_GROUND),
+			"Data/navmesh/nv_6087.nvm": navmesh(left, (TREE, 100.0, 10.0, 100.0, 0, 0.0, 9220, 0, 0, LEFT, 0)),
+			"Data/navmesh/nv_6088.nvm": navmesh(right),
 		}
+		self.native = namedtuple("Native", "read")(dict(self.files).__getitem__)
 
 	def read(self, path):
 		return self.files[path]
@@ -145,6 +167,44 @@ class FieldGateTest(unittest.TestCase):
 		self.assertEqual(variant.files, once, "a second run changes nothing")
 		gates.remove_field_gates(variant, [LEFT, RIGHT])
 		self.assertEqual(variant.files, before)
+
+	def test_the_ground_comes_up_to_the_building_and_back_down(self):
+		variant = Variant(sloping(OWN_GROUND), sloping(OWN_GROUND, right=1))
+		before = dict(variant.files)
+		found = self.found()
+		gates.stage_field_gates(variant, found, lambda region: (navmesh(LATER_GROUND), variant.read(f"Data/navmesh/nv_{region:04x}.nvm")))
+		left, right = (variant.files[f"Data/navmesh/nv_{region:04x}.nvm"] for region in (LEFT, RIGHT))
+		height = later_sectors.nvm_ground_height
+
+		# INNER stands a unit over ground of height 10; its whole foot does.
+		for x, z in ((400.0, 440.0), (318.0, 440.0), (482.0, 440.0), (400.0, 356.0), (400.0, 524.0)):
+			self.assertAlmostEqual(height(left, x, z), 11.0, places=4)
+		self.assertEqual(height(left, 700.0, 440.0), OWN_GROUND - 30.0, "beyond the slope nothing moves")
+		# BORDER's foot reaches over the border, where both regions agree.
+		self.assertAlmostEqual(height(right, 40.0, 850.0), height(left, 1900.0, 850.0), places=4)
+		side = later_sectors.NVM_GROUND_CORNERS
+		self.assertEqual(gate_ground.ground_of(left)[side - 1::side], gate_ground.ground_of(right)[::side])
+		# The drawn ground is the walked one.
+		for region, sector in ((left, "Map/96/135.m"), (right, "Map/96/136.m")):
+			self.assertEqual(gate_ground.terrain_on(variant.files[sector], gate_ground.ground_of(region)), variant.files[sector])
+
+		gates.remove_field_gates(variant, gates.changed_regions(found))
+		self.assertEqual(variant.files, before)
+
+	def test_what_stands_on_the_slope_moves_with_it(self):
+		variant = Variant(sloping(OWN_GROUND), sloping(OWN_GROUND, right=1))
+		placed = (TREE, 540.0, -4.0, 440.0, 0, 0.0, 77, 0, 0, 0, LEFT)
+		variant.files["Map/96/135.o2"] = placements((3, placed))
+		variant.files["Data/navmesh/nv_6087.nvm"] = navmesh(sloping(OWN_GROUND), (TREE, 540.0, -4.0, 440.0, 0, 0.0, 77, 0, 0, LEFT, 0))
+		variant.native = namedtuple("Native", "read")(dict(variant.files).__getitem__)
+		gates.stage_field_gates(variant, self.found(), lambda region: (navmesh(LATER_GROUND), variant.read(f"Data/navmesh/nv_{region:04x}.nvm")))
+
+		walked = variant.files["Data/navmesh/nv_6087.nvm"]
+		ground = later_sectors.nvm_ground_height(walked, 540.0, 440.0)
+		self.assertGreater(ground, -4.0)
+		drawn = world_layer_import.read_o2(variant.files["Map/96/135.o2"])[3][0][2]
+		self.assertAlmostEqual(drawn, ground, places=4)
+		self.assertAlmostEqual(gates.NVM_OBJECT.unpack(gates.split_navmesh(walked)[0][0])[2], ground, places=4)
 
 	def test_a_gate_without_a_building_is_refused(self):
 		with self.assertRaisesRegex(ValueError, "2 gate buildings for 3 field gates"):

@@ -11,7 +11,8 @@ gate to the variant's own region files, the .o2 the client draws and the
 navmesh both sides walk by, and takes exactly those out again.
 
 The building keeps its height above the ground, as the gate's rows do:
-v1.188 reshaped the land near Hotan.
+v1.188 reshaped the land near Hotan. The ground under it is made level
+(later_gate_ground.py).
 
 Port-only, not native to v1.150, as the fortresses are.
 
@@ -19,7 +20,7 @@ Port-only, not native to v1.150, as the fortresses are.
 """
 import struct
 
-from content import later_sectors, world_layer_import
+from content import later_gate_ground, later_sectors, world_layer_import
 from core import sro_pk2
 from variant import variant_files, variant_gates
 from vsro import import_vsro_alexandria as tables
@@ -36,9 +37,6 @@ NEIGHBOUR_STEPS = (-1, 0, 1)
 # How far the building's own mesh reaches from its place. A navmesh cell
 # lists every object that may touch it; one listed in vain costs a look.
 GATE_REACH = 150.0
-# A region's side.
-REGION_SIZE = 1920.0
-
 # JMXVNVM 1000: after the objects, a count of cells and of open cells,
 # then per cell its rectangle, how many objects it lists and their indices.
 CELL_COUNTS = struct.Struct("<II")
@@ -177,7 +175,7 @@ def navmesh_with(data, record):
 # remove_field_gates
 #
 # The off path: v1.150 shows no gate building in these regions, so every
-# one found there is the import's.
+# one found there is the import's. The ground is v1.150's again.
 # ================
 def remove_field_gates(variant, regions):
 	if not regions:
@@ -194,6 +192,18 @@ def remove_field_gates(variant, regions):
 		cleared = navmesh_without(held, gate)
 		if cleared != held:
 			variant.write(f"{DATA_FOLDER}/{navmesh}", cleared)
+	later_gate_ground.restore_ground(variant, regions)
+
+
+# ================
+# changed_regions
+#
+# Every region whose files the buildings change: the ones that show them
+# and the ones whose ground they level.
+# ================
+def changed_regions(found):
+	records = {record for placed in found.values() for _group, record in placed}
+	return sorted({*found, *(region for record in records for region in later_gate_ground.reached_regions(record))})
 
 
 # ================
@@ -231,10 +241,17 @@ def seat(record, gate, taken, grounds):
 # the owning region, the navmesh in its own.
 # ================
 def navmesh_record(record, region):
-	gate, x, height, z, kind, heading, uid, flag, *_draw, owner = record
-	right, down = (owner & 0xFF) - (region & 0xFF), (owner >> 8) - (region >> 8)
-	return (gate, x + right * REGION_SIZE, height, z + down * REGION_SIZE, kind & 0xFFFF, heading, uid & 0xFFFF, flag & 0xFFFF,
+	gate, _x, height, _z, kind, heading, uid, flag, *_draw, owner = record
+	site = later_gate_ground.site_in(region, record)
+	return (gate, site.x, height, site.z, kind & 0xFFFF, heading, uid & 0xFFFF, flag & 0xFFFF,
 		0, owner, 0)
+
+
+# ================
+# placed_groups
+# ================
+def placed_groups(variant, paths):
+	return {region: world_layer_import.read_o2(variant.read(f"{MAP_FOLDER}/{placement}")) for region, (placement, _navmesh) in paths.items()}
 
 
 # ================
@@ -245,15 +262,17 @@ def navmesh_record(record, region):
 # lists it. Returns how many buildings were placed.
 # ================
 def stage_field_gates(variant, found, grounds):
-	remove_field_gates(variant, sorted(found))
+	regions = changed_regions(found)
+	remove_field_gates(variant, regions)
 	if not found:
 		return 0
 	gate = model_id(variant.read(CATALOG), "the variant's")
 	paths = {region: region_paths(region) for region in found}
-	groups = {region: world_layer_import.read_o2(variant.read(f"{MAP_FOLDER}/{paths[region][0]}")) for region in found}
-	taken, seated = used_uids(groups), {}
+	taken, seated = used_uids(placed_groups(variant, paths)), {}
 	for record in sorted({record for placed in found.values() for _group, record in placed}):
 		seated[record] = seat(record, gate, taken, grounds)
+	later_gate_ground.level_ground(variant, list(seated.values()), regions)
+	groups = placed_groups(variant, paths)
 	for region, placed in found.items():
 		for group, record in placed:
 			groups[region][group].append(seated[record])
