@@ -498,6 +498,7 @@ import {
 	macroPetLiving,
 	macroPotionBagSlot,
 	macroPotionBuffSkillId,
+	macroPotionBattleOver,
 	macroPotionFired,
 	macroPotionWants,
 	rearmMacroPotion
@@ -835,6 +836,8 @@ const GUILD_NOTICE_CATEGORY = 0x10;
 const GUILD_BAN_REFUSED = 0x1f;
 // Server 0x3011 (529D6D), the victim's death kind; CPSMission 74FE50 here.
 const DEATH_NOTICE = 0x37ce;
+// 777E84: the 0x3122 channel that tells the local player's battle state.
+const BATTLE_STATE_CHANNEL = 8;
 // 75B8D0: the transport bag's trade level [u8].
 const OP_TRADE_STAR_COUNT = 0x352d;
 // 6FD0AA / 6FD6CE -> 877230 sets *(pDeadreckon + 0x48) = 0x1F4 (500 ms) right
@@ -2298,6 +2301,7 @@ pending copy, and the next settings replay repairs what it commits.
 	let enableAfterPotionSave = false;
 	let macroVigor: import("@/engine/foundation/gameplay/sro-macro-vigor").MacroVigorBook | undefined;
 	let macroPotionQueue = emptyMacroPotionQueue( true );
+	let inBattle = false;
 	let combatPetRecoveryUntilMs = 0;
 	let macroSkillLoop = emptyMacroSkillLoop();
 	// Port-only, custom. Serialize Warlock DoT presses through the server's
@@ -2806,7 +2810,7 @@ refusal would otherwise repeat its notice.
 				used = useAutomaticItem( slot, now, true );
 			}
 			if ( !used ) continue;
-			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now );
+			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now, inBattle );
 			return;
 		}
 	}
@@ -3020,6 +3024,7 @@ clears it when another character enters.
 		partyRevive = partyReviveGuard();
 		petSkills.reset();
 		macroPotionQueue = emptyMacroPotionQueue( true );
+		inBattle = false;
 		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroDotFlight = undefined;
@@ -7720,6 +7725,14 @@ Packet handling must not depend on which HUD panel is currently open.
 					if ( frame.payload[5] === 2 ) summonFlowerPlacement = null;
 					else partyRevive.alive();
 					dirty = true;
+				}
+				if (
+					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&
+					frame.payload[4] === BATTLE_STATE_CHANNEL &&
+					new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ) === localGid
+				) {
+					inBattle = frame.payload[5] === 1;
+					if ( !inBattle ) macroPotionQueue = macroPotionBattleOver( macroPotionQueue, now );
 				}
 				if (
 					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&

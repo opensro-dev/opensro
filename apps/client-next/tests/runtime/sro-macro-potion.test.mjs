@@ -43,6 +43,7 @@ const OTHER_REF = 8;
 const CONSUMABLE_TYPE = 0x8ec;
 const MP_POTION_TYPE = 0x10ec;
 const ITEM_USE_OPCODE = 0x75bd;
+const ITEM_USE_RESULT_OPCODE = 0xb5bd;
 
 /*
 ================
@@ -436,7 +437,7 @@ A world where the v1.150 auto-potion defaults off, one potion stack sits in the
 first bag slot and the character is at 40 of 100 HP.
 ================
 */
-/** @param {{ row: boolean, potionOn: number, vigorType?: number, belt?: boolean, speedSkill?: number }} setup */
+/** @param {{ row: boolean, potionOn: number, vigorType?: number, belt?: boolean, speedSkill?: number, body?: number[] }} setup */
 function macroWorld( setup ) {
 	/** @type {{ opcode: number, payload: Uint8Array }[]} */
 	const sent = [];
@@ -475,7 +476,7 @@ function macroWorld( setup ) {
 				"ITEM_ETC_HP_POTION_04"
 		} ],
 		// The body leads with the RefItem ID (u32), then the stack count.
-		equipItems: [ { slot: 13, refObjId: POTION_REF, body: [ POTION_REF, 0, 0, 0, 10, 0 ] } ]
+		equipItems: [ { slot: 13, refObjId: POTION_REF, body: setup.body ?? [ POTION_REF, 0, 0, 0, 10, 0 ] } ]
 	} );
 	g.worldReady();
 	g.seed( local );
@@ -948,4 +949,45 @@ test("combat pet recovery timer holds both growth pet macro steps", () => {
 	assert.equal( loop.macroCombatPetRecoveryBlocks( MACRO_ROW_PET_SUMMON, growthPet ), true );
 	assert.equal( loop.macroCombatPetRecoveryBlocks( MACRO_ROW_HP, growthPet ), false );
 	assert.equal( loop.macroCombatPetRecoveryBlocks( MACRO_ROW_PET_SUMMON, pickupPet ), false );
+});
+
+test("a fight slows the pet summon row down, and its end lets the row ask at once", () => {
+	const fired = loop.macroPotionFired( loop.emptyMacroPotionQueue(), MACRO_ROW_PET_SUMMON, 0, true );
+	const asks = ( queue, at ) => loop.rearmMacroPotion( queue, at ).ready.includes( MACRO_ROW_PET_SUMMON );
+	assert.equal( asks( fired, 500 ), false );
+	assert.equal( asks( fired, 5000 ), true );
+	assert.equal( asks( loop.macroPotionBattleOver( fired, 700 ), 700 ), true );
+	const calm = loop.macroPotionFired( loop.emptyMacroPotionQueue(), MACRO_ROW_PET_SUMMON, 0 );
+	assert.equal( asks( calm, 500 ), true );
+	const potion = loop.macroPotionFired( loop.emptyMacroPotionQueue(), MACRO_ROW_HP, 0, true );
+	assert.ok( loop.rearmMacroPotion( potion, 500 ).ready.includes( MACRO_ROW_HP ) );
+});
+
+test("the worker asks for a pet seldom in battle and at once when the battle ends", () => {
+	// A growth pet's item that was never summoned: its RefItem ID, then state 1.
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		potionOn: 0,
+		vigorType: 0xcc | 1 << 11,
+		body: [ POTION_REF, 0, 0, 0, 1 ]
+	} );
+	const potion = row( MACRO_ROW_PET_SUMMON, { item: POTION_REF, a: 1, b: 0 } );
+	g.receive( macroReplay( { potion, potionOn: 1 } ), 0 );
+	const battle = value => g.receive( { opcode: 0x3122, payload: Uint8Array.of( local.gid, 0, 0, 0, 8, value ) }, 0 );
+	const asked = at => {
+		const before = sent.length;
+		g.step( at, local );
+		const uses = sent.slice( before ).filter( frame => frame.opcode === ITEM_USE_OPCODE );
+		// The server's answer in a fight: refused, 0x78.
+		if ( uses.length ) g.receive( { opcode: ITEM_USE_RESULT_OPCODE, payload: Uint8Array.of( 2, 0x78 ) }, at );
+		return uses.length;
+	};
+	battle( 1 );
+	assert.equal( asked( 0 ), 1 );
+	assert.equal( asked( 1000 ), 0 );
+	assert.equal( asked( 5000 ), 1 );
+	battle( 0 );
+	assert.equal( asked( 5100 ), 1 );
+	assert.equal( asked( 5700 ), 1 );
+	g.dispose();
 });
