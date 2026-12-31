@@ -18,6 +18,7 @@ const { drawQuestionBox } = await import( "../../src/engine/runtime/ui/hud/quest
 const WHITE = [ 1, 1, 1, 1 ];
 // The fixed 308 x 148 box centred on a 1000 x 700 screen.
 const BOX = [ 346, 276, 308, 148 ];
+const LETTER_WIDTH = 7;
 
 /*
 ================
@@ -39,6 +40,7 @@ function draw( question, { height = 30 } = {} ) {
 		resources: { size: () => undefined },
 		copy: key => "copy:" + key,
 		text: {
+			run: value => ({ width: value.length * LETTER_WIDTH }),
 			quads: ( value, rect, _clip, _color, style ) => {
 				calls.lines.push( [ value, rect, style ] );
 				return [];
@@ -79,6 +81,17 @@ test("lines stand centred at the box's two places and the answers under them", (
 		{ id: "ask-no", value: "copy:UIIT_CTL_NO", x: 498, y: 375, width: 76 }
 	] );
 	assert.equal( draw( { lines: [ "Only" ] } ).lines.length, 1 );
+});
+
+test("a line too long for the box wraps between words, and the box grows with the rows", () => {
+	const long = "Will you designate the place to be returned / resurrected here?";
+	const { chrome, lines, buttons } = draw( { lines: [ "Jangan", long ] } );
+	assert.deepEqual( lines.map( line => line[0] ).join( " " ), "Jangan " + long, "every word is there" );
+	assert.equal( lines.length, 3 );
+	for ( const [value] of lines ) assert.ok( value.length * LETTER_WIDTH <= 284, value );
+	assert.deepEqual( lines.map( line => line[1][1] - lines[0][1][1] ), [ 0, 16, 32 ] );
+	assert.ok( chrome[0][3] > BOX[3] );
+	assert.ok( buttons[0].y >= lines[2][1][1] + 16, "the answers stand under the last row" );
 });
 
 test("a wrapped question keeps the box's size whatever its height", () => {

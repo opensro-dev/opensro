@@ -33,6 +33,7 @@ import {
 } from "@/engine/foundation/ui/guild-war-list";
 import { noticeText } from "@/engine/foundation/ui/notice-text";
 import { MESSAGE_FRAME } from "@/engine/foundation/ui/party-proposal";
+import { shortCaption } from "@/engine/foundation/ui/text-lines";
 import type {
 	AuthoredFormPaint,
 	CloseControlId,
@@ -172,7 +173,7 @@ Texts the page itself holds.
 ================
 */
 function writeLabels( page: Page, ids: readonly number[] ) {
-	for ( const id of ids ) write( page, id, page.frame.copy( controlOf( page, id ).text ) );
+	for ( const id of ids ) write( page, id, shortCaption( page.frame.copy( controlOf( page, id ).text ) ) );
 }
 
 /*

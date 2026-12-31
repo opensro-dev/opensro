@@ -28,7 +28,7 @@ import {
 	guildProposalLayout,
 	guildQuestionLayout
 } from "@/engine/foundation/ui/party-proposal";
-import { textLines } from "@/engine/foundation/ui/text-lines";
+import { shortCaption, textLines } from "@/engine/foundation/ui/text-lines";
 import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type {
 	AuthoredControlPaint,
@@ -39,6 +39,8 @@ import type {
 
 const YES = "guild-manager-yes";
 const NO = "guild-manager-no";
+// Room between a grown question's last line and its buttons.
+const BODY_GAP = 6;
 const CENTERED = { hAlign: 1, vAlign: 0 } as const;
 const MINUTE_MS = 60000;
 
@@ -308,7 +310,8 @@ export function drawGuildElection( frame: UiAuthoredFrame, draw: GuildManagerPai
 	for ( const id of VOTE_HEADS ) {
 		const node = byId( page, id );
 		draw.authoredImage( frame, { node, ox: at.ox, oy: at.oy } );
-		write( at, node, frame.copy( node.text ) );
+		// Port-only: "Recommend" was cut to "Reco..." on its 44 pixels.
+		write( at, node, shortCaption( frame.copy( node.text ) ) );
 	}
 	drawTitle( at, "UIIT_CTL_MRELEASE_PROGRESSWINDOW" );
 	// 5F0130 formats integer milliseconds / 60000 with "%d%s".
@@ -450,7 +453,7 @@ export function guildManagerQuestion(
 drawGuildQuestion
 
 Both texts wrap inside the frame (inference: long translations ran out of it
-and over the menu behind). When the first takes more than a line the box grows
+and over the menu behind). When either takes more than a line the box grows
 as CIFSimpleMessageBox_ResizeToText (52BCF0) grows it, and what is below moves
 down.
 ================
@@ -462,10 +465,14 @@ export function drawGuildQuestion(
 ) {
 	const { text, full, white, copy } = frame, small = guildProposalLayout( frame.w, frame.h );
 	const measure = ( value: string ) => text.run( value ).width, lines = textLines( first, small.name[2], measure );
-	const more = (lines.length - 1) * GUILD_MESSAGE_LINE,
-		rest = second ? GUILD_MESSAGE_SECOND_TOP + GUILD_MESSAGE_LINE : 0;
-	const box = more ? guildQuestionLayout( frame.w, frame.h, more + GUILD_MESSAGE_LINE + rest, false ) : small;
-	const [x, y, width] = box.name, [left, , outer] = box.frame;
+	const bodyWidth = small.frame[2] - 2 * BODY_INSET;
+	const bodyLines = textLines( second, bodyWidth, measure ).slice( 0, BODY_LINES );
+	const more = (lines.length - 1) * GUILD_MESSAGE_LINE, below = Math.max( 0, bodyLines.length - 1 );
+	const rest = second ? GUILD_MESSAGE_SECOND_TOP + GUILD_MESSAGE_LINE + BODY_GAP : 0;
+	const box = more || below ?
+		guildQuestionLayout( frame.w, frame.h, more + GUILD_MESSAGE_LINE + rest, false ) :
+		small;
+	const [x, y, width] = box.name, [left] = box.frame;
 	draw.messageChrome( frame, box, copy( "UIIT_STT_CONFIRM_BOX" ) );
 	for ( const [index, line] of lines.entries() ) {
 		const at: UiRect = [ x, y + index * GUILD_MESSAGE_LINE, width, LINE_HEIGHT ];
@@ -474,10 +481,10 @@ export function drawGuildQuestion(
 	const body: UiRect = [
 		left + BODY_INSET,
 		y + GUILD_MESSAGE_SECOND_TOP + more,
-		outer - 2 * BODY_INSET,
+		bodyWidth,
 		BODY_LINES * GUILD_MESSAGE_LINE
 	];
-	for ( const [index, line] of textLines( second, body[2], measure ).slice( 0, BODY_LINES ).entries() ) {
+	for ( const [index, line] of bodyLines.entries() ) {
 		const at: UiRect = [ body[0], body[1] + index * GUILD_MESSAGE_LINE, body[2], GUILD_MESSAGE_LINE ];
 		frame.quads.push( ...text.quads( line, at, body, white, CENTERED ) );
 	}

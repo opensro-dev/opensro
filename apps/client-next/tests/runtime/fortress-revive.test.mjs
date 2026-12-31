@@ -68,7 +68,7 @@ test("a siege death shows the revive count from 15 in the notice window", () => 
 });
 
 test("the war's rebirth box is 0x20 taller with four lines and lower buttons", () => {
-	const plain = rebirthDialog( 1280, 720, [ 100, 100 ] ), siege = rebirthDialog( 1280, 720, [ 100, 100 ], true );
+	const plain = rebirthDialog( 1280, 720, [ 100, 100 ] ), siege = rebirthDialog( 1280, 720, [ 100, 100 ], 4 );
 	assert.equal( plain.frame[3], 210 );
 	assert.equal( siege.frame[3], 242 );
 	assert.deepEqual( siege.lines.map( r => r[1] - siege.frame[1] ), [ 134, 150, 166, 182 ] );

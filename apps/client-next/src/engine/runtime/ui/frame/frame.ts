@@ -35,7 +35,8 @@ import { latticeCells } from "@/engine/foundation/ui/inventory-layout";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { nativeImage, nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
-import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
+import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
+import { textLines } from "@/engine/foundation/ui/text-lines";
 import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 
 export { beginWindow, endWindow, modalWindow, unloadedImages } from "./admission";
@@ -43,6 +44,7 @@ export { EDIT_CARET_WIDTH, textBoard, textEdit } from "./text-edit";
 export { tickBox } from "./tick-box";
 export { paintScrollbarOp, paintWindowOp, paintWindowOps } from "./window-ops";
 import { image, rect, stretchedRect } from "./draw";
+import { plateFace, tabCaptionFace } from "@/engine/foundation/ui/caption-face";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 import { messageChrome } from "./message-chrome";
 
@@ -66,6 +68,13 @@ const TITLE_TOP = 12;
 const TITLE_TRIM = 21;
 const TITLE_HEIGHT = 12;
 const TITLE_ALIGNMENT = { hAlign: 1, vAlign: 0 } as const;
+// Where a sub-frame's title sits in its art's title band: 7 down, but 4 in
+// opt_inner_box, whose band is 17 pixels tall (ifoption_audio's own titles).
+const SECTION_TITLE_TOP = 7;
+const SHORT_BAND_ART = "opt_inner_box_";
+const SHORT_BAND_TITLE_TOP = 4;
+const SECTION_TITLE_INSET = 10;
+const SECTION_TITLE_HEIGHT = 12;
 const BUTTON_END = 12; // com_button's rim and rivets, at each side.
 
 /*
@@ -269,7 +278,7 @@ export function button(
 			[ x + (down ? 1 : 0), y + (down ? 1 : 0) + (clientTop ?? 0), width, 24 - (clientTop ?? 0) ],
 			r,
 			buttonTextColor( [ 254 / 255, 251 / 255, 216 / 255, 1 ], buttonAccess( false, disabled ) ),
-			{ hAlign: 1, vAlign: clientTop === undefined ? 1 : 0 }
+			{ fontIndex: plateFace( frame.text, value, width ), hAlign: 1, vAlign: clientTop === undefined ? 1 : 0 }
 		)
 	);
 }
@@ -333,7 +342,8 @@ export function comboBox(
 	);
 	paths.push( ...chrome.paths );
 	quads.push( ...chrome.quads );
-	quads.push( ...text.quads( value, chrome.textRect, r, white, { hAlign: 1, vAlign: 1 } ) );
+	const [left, , width] = chrome.textRect, fontIndex = plateFace( frame.text, value, width + 2 * (left - r[0]) );
+	quads.push( ...text.quads( value, chrome.textRect, r, white, { fontIndex, hAlign: 1, vAlign: 1 } ) );
 	controls.push( { id, label, rect: r, kind: "button", disabled } );
 }
 
@@ -349,13 +359,11 @@ const WINDOW_TILE_TOP = 30;
 // A label closer than this to its window's left edge has left its window
 // (approximately the width of the frame border).
 const WINDOW_LABEL_MARGIN = 6;
-// A bold caption's run is this much wider than its ink at most (the last
-// glyph's advance past its ink and the first glyph's origin): "Set game"
-// runs 61 with 58 of ink, "Items to sell" 80 with 77.
-const TAB_RUN_OVERHANG = 3;
-// A fitted tab caption keeps this far inside each side of its plate: the
-// tab centres on its content insets, not the plate.
-const TAB_FIT_MARGIN = 2;
+// A label may pass its box by this much unchanged: the native "Gold" is 26
+// pixels in a box of 23.
+const LABEL_SLACK = 3;
+// How far a label in the narrow face may pass its box.
+const LABEL_OVERRUN = 6;
 // The lattice cell of CIFLattice art (36 x 36 inventory squares).
 const LATTICE_CELL = 36;
 // The Yes/No pair's buttons are this wide (52E720).
@@ -386,6 +394,52 @@ export function authoredImage(
 		color: tint,
 		uv: [ node.uv[0], node.uv[1], node.uv[2] * fraction, node.uv[3] ]
 	} );
+}
+
+/*
+================
+labelLines
+
+Port-only, not native: the lines and face of an authored label (the static
+carries a text key; a value field with an empty authored text keeps the native
+fitting) that is wider than its box, or null for one that fits or that no
+layout below holds. The first that fits of:
+  one line in the narrow face. It may pass the box by a few pixels ("Mag.
+  balance", 64 in a box of 58): the space beside it is empty;
+  two lines inside the box, in its own face and then the narrow one ("Large"
+  over "category" in the consignment window's 43 pixels);
+  for a right-aligned label, two lines that use the room to left, its window's
+  left margin, split near the middle so that the widest line stays farthest
+  from the window's edge.
+================
+*/
+function labelLines(
+	frame: UiAuthoredFrame,
+	node: AuthoredControl,
+	value: string,
+	{ box, left }: { box: UiRect; left: number; }
+): { lines: readonly string[]; fontIndex: number; } | null {
+	const own = node.fontIndex ?? 0, measure = ( line: string, face: number ) => frame.text.run( line, 0, face ).width;
+	const width = measure( value, own ), faces = own === 0 ? [ own, NARROW_FONT_INDEX ] : [ own ];
+	if ( width <= box[2] + LABEL_SLACK ) return null;
+	if ( faces.length > 1 && measure( value, NARROW_FONT_INDEX ) <= box[2] + LABEL_OVERRUN ) {
+		return { lines: [ value ], fontIndex: NARROW_FONT_INDEX };
+	}
+	const pair = ( face: number, wrap: number, room: number ) => {
+		const lines = textLines( value, wrap, line => measure( line, face ) );
+		// A break inside a word is no wrap.
+		const whole = lines.length === 2 && lines.join( " " ) === value;
+		return whole && lines.every( line => measure( line, face ) <= room ) ? { lines, fontIndex: face } : null;
+	};
+	for ( const face of faces ) {
+		const fit = pair( face, box[2], box[2] );
+		if ( fit ) return fit;
+	}
+	if ( node.hAlign !== 2 ) return null;
+	const room = Math.max( box[2], box[0] + box[2] - left );
+	const words = value.split( " " ).map( word => measure( word, own ) );
+	const balanced = Math.max( box[2], Math.ceil( width / 2 ), ...words );
+	return (balanced < room ? pair( own, balanced, room ) : null) ?? pair( own, room, room );
 }
 
 /*
@@ -430,59 +484,26 @@ export function authoredText(
 			return;
 		}
 	}
-	// Port-only, not native (owner 2026-11-21: the default, no row):
-	// an authored label (the static carries a text key; value fields
-	// with an empty authored text keep the native fitting) wider than
-	// its box (the trade window's "Purchase amount", right-aligned in
-	// 63 pixels, with a wider text face, or the consignment window's
-	// "Large category", right-aligned at x = 74 in a 43-pixel box)
-	// wraps onto two lines instead of running past its window's left
-	// edge or into the next control. A right-aligned label's lines may
-	// use the room to the window's left margin; the wrap width splits
-	// the label near its middle (never under its longest word) so a
-	// label whose room is the rest of the window still breaks in two
-	// instead of ellipsizing. A label its caller keeps inside its box
-	// (clipToControl, the guild page's "Guild master" before the race
-	// mark) wraps too, its lines inside the box's columns, instead of
-	// being cut to "Guild ma..." (#3674).
-	if ( clipToControl !== "clip" && label && value.includes( " " ) ) {
-		const measure = ( line: string ) => text.run( line, 0, node.fontIndex ).width;
-		const width = measure( value );
-		if ( width > box[2] ) {
-			const room = node.hAlign === 2 && !clipToControl ?
-					Math.max( box[2], box[0] + box[2] - (ox + WINDOW_LABEL_MARGIN) ) :
-					box[2],
-				balanced = Math.max(
-					box[2],
-					Math.ceil( width / 2 ),
-					...value.split( " " ).map( measure )
-				);
-			// The balanced split first (its widest line stays farthest
-			// from the window's edge), the room-wide split after it.
-			for ( const wrapWidth of balanced < room ? [ balanced, room ] : [ room ] ) {
-				const lines = textLines( value, wrapWidth, measure );
-				if ( lines.length !== 2 || !lines.every( line => measure( line ) <= room ) ) continue;
-				const lineHeight = text.extentHeight( node.fontIndex ?? 0 ),
-					{ top, pitch } = wrappedLabelBand( box, node.room, text.lineInk( node.fontIndex ?? 0 ) );
-				lines.forEach( ( line, index ) =>
-					quads.push(
-						...text.quads(
-							line,
-							[ box[0], top + index * pitch, box[2], lineHeight ],
-							full,
-							node.color,
-							{
-								fontIndex: node.fontIndex,
-								fontStyle,
-								hAlign: node.hAlign,
-								vAlign: 0
-							}
-						)
-					)
-				);
-				return;
-			}
+	// A label its caller keeps inside its box (clipToControl, the guild
+	// page's "Guild master" before the race mark) wraps too instead of being
+	// cut to "Guild ma..." (#3674).
+	const fit = clipToControl !== "clip" && label ?
+		labelLines( frame, node, value, { box, left: clipToControl ? box[0] : ox + WINDOW_LABEL_MARGIN } ) :
+		null;
+	if ( fit?.lines.length === 1 ) {
+		const at = { fontIndex: fit.fontIndex, fontStyle, hAlign: node.hAlign, vAlign: node.vAlign, label };
+		quads.push( ...text.quads( value, box, full, node.color, at ) );
+		return;
+	}
+	if ( fit ) {
+		const lineHeight = text.extentHeight( fit.fontIndex ),
+			{ top, pitch } = wrappedLabelBand( box, node.room, text.lineInk( fit.fontIndex ) ),
+			at = { fontIndex: fit.fontIndex, fontStyle, hAlign: node.hAlign, vAlign: 0 };
+		for ( const [index, line] of fit.lines.entries() ) {
+			const row: UiRect = [ box[0], top + index * pitch, box[2], lineHeight ];
+			quads.push( ...text.quads( line, row, full, node.color, at ) );
 		}
+		return;
 	}
 	quads.push(
 		...text.quads( value, box, clipToControl ? box : full, node.color, {
@@ -625,6 +646,24 @@ function drawCaption(
 
 /*
 ================
+sectionTitle
+
+A sub-frame's title, inside the title band of its own art.
+================
+*/
+function sectionTitle( frame: UiAuthoredFrame, node: AuthoredControl, [x, y, width]: UiRect ) {
+	const top = node.texture.includes( SHORT_BAND_ART ) ? SHORT_BAND_TITLE_TOP : SECTION_TITLE_TOP;
+	const line: UiRect = [
+		x + SECTION_TITLE_INSET,
+		y + top,
+		width - 2 * SECTION_TITLE_INSET,
+		SECTION_TITLE_HEIGHT
+	];
+	frame.quads.push( ...frame.text.quads( frame.copy( node.text ), line, frame.full, node.color, TITLE_ALIGNMENT ) );
+}
+
+/*
+================
 authoredChrome
 
 One node's own art. Resource sections are reverse-insertion lists
@@ -654,17 +693,7 @@ export function authoredChrome(
 				full
 			)
 		);
-		if ( node.text ) {
-			quads.push(
-				...frame.text.quads(
-					frame.copy( node.text ),
-					[ r[0] + 10, r[1] + 7, r[2] - 20, 12 ],
-					full,
-					node.color,
-					{ hAlign: 1, vAlign: 0 }
-				)
-			);
-		}
+		if ( node.text ) sectionTitle( frame, node, r );
 	} else if ( node.type === "CIFBarWnd" ) {
 		const bar = barChrome(
 			r,
@@ -903,33 +932,9 @@ export function nativeTab(
 		...frame.text.quads( caption, content, frame.full, grey ? GREY_TAB_LABEL : frame.white, {
 			hAlign: 1,
 			vAlign: 1,
-			...tabCaptionFace( frame, caption, r[2], selected ? 2 : 0 )
+			...tabCaptionFace( frame.text, caption, r[2], selected ? 2 : 0 )
 		} )
 	);
-}
-
-/*
-================
-tabCaptionFace
-
-The face and weight a tab draws its caption in. A selected tab's caption
-is bold (fontStyle 2).
-A caption whose ink is wider than its plate (Magic Pang's
-"Equipment", 69 bold on a 60-pixel tab) drops to the regular weight,
-then to the narrow face; the atlas has no bold narrow face. The measure
-is the plate, not the content insets: the guild's "Guild info" (62 bold,
-content 60) is centred past its insets but inside its 72-pixel plate,
-and a caption that only nears its plate's edge ("Set game" on 60, the
-stall's "Items to sell" on 80) keeps the native face.
-================
-*/
-function tabCaptionFace( frame: UiAuthoredFrame, caption: string, room: number, fontStyle: number ) {
-	const native = { fontIndex: 0, fontStyle };
-	if ( frame.text.run( caption, fontStyle, 0 ).width - TAB_RUN_OVERHANG <= room ) {
-		return native;
-	}
-	const measure = ( line: string, face: number ) => frame.text.run( line, 0, face ).width;
-	return { fontIndex: narrowFace( caption, room - 2 * TAB_FIT_MARGIN, 0, measure ), fontStyle: 0 };
 }
 
 /*

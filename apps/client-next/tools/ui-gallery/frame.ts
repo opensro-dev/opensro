@@ -26,10 +26,13 @@ import { entryEvidence } from "./entry-evidence.mjs";
 import { extendedRecipes } from "./extended";
 import { createFrontendFixture } from "./frontend-fixture";
 import { createStageFixture } from "./frontend-stage-fixture";
+import { decodeUiFont } from "../../src/engine/foundation/rendering/ui-glyphs";
+import { glyphReader, textFaults } from "./text-faults";
 import { createPresentationRandom } from "../../src/engine/runtime/random/random";
 
 // A draw no later than this after the last, when the tab paints slowly.
 const FALLBACK_FRAME_MS = 16;
+const FONT_ATLAS = "/assets/fonts/native-ui-font-atlas.json";
 const parameters = new URLSearchParams( location.search );
 // Old direct fixture links resolve to the actual owner; the duplicate is retired from navigation.
 const requestedId = parameters.get( "scenario" ) === "frontend:race" ?
@@ -77,6 +80,7 @@ let entryFrames = 0;
 let entryBusy = false;
 let entryStep: { frames: number; resolve: () => void; } | null = null;
 let sceneTextures: string[] = [];
+let sceneQuads: readonly UiQuad[] = [];
 
 // Published anchor witnesses remain distinct from a renderer/screenshot review.
 let sceneAnchors: number[] = [];
@@ -203,6 +207,7 @@ const ui = createUi( {
 		} else record( "unsupported integration", command );
 	},
 	publish: scene => {
+		sceneQuads = scene?.quads ?? [];
 		sceneTextures = [ ...new Set( scene?.quads.map( quad => quad.texture ) ?? [] ) ];
 		sceneAnchors = [
 			...new Set(
@@ -674,6 +679,18 @@ function snapshot() {
 
 /*
 ================
+textReport
+
+Every text of the current scene that leaves its place (text-faults.ts).
+================
+*/
+async function textReport() {
+	const read = glyphReader( decodeUiFont( await (await fetch( FONT_ATLAS )).json() ) );
+	return textFaults( sceneQuads, semantics?.controls ?? [], read );
+}
+
+/*
+================
 schedule
 
 Queue the next draw on whichever comes first: the display's animation
@@ -812,5 +829,5 @@ window.addEventListener( "message", message => {
 } );
 window.addEventListener( "pagehide", dispose, { once: true } );
 // Explicit read/action seam for the owned browser probe; never patches source.
-Object.assign( window, { __uiGallery: { snapshot, action, event } } );
+Object.assign( window, { __uiGallery: { snapshot, action, event, textReport, ids: journeys.map( row => row.id ) } } );
 schedule();

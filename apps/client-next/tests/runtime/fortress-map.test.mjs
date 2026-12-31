@@ -442,8 +442,9 @@ test("a rank-1 guard tower asks its type first and sends the chosen one", t => {
 
 test("the feature text wraps at its static's width and line gap, as 65D970 sets them", t => {
 	// GDR_FORTRESS_MAP_SPECIAL_STA_STR (60) is authored at 646,187,132,148;
-	// 65DC50 hands CGFontTexture_SetWrapWidth that bounds width.
-	const FEATURE = [ 646, 187, 132, 148 ];
+	// 65DC50 hands CGFontTexture_SetWrapWidth that bounds width. The port's
+	// panel is 638..806 wide (fortress-map-window.ts englishPanel).
+	const FEATURE = [ 638, 187, 168, 148 ];
 	const { f, step } = openMap( t, [ [ 91, 11, 1000, 0 ], [ 85, 20, 500, 0 ] ] );
 	step();
 	f.ui.event( { kind: "activate", id: "fortress-map-zone:91" } );

@@ -82,12 +82,12 @@ test("a slot's button follows the guild's standing (663EB0)", () => {
 	const owned = { ...state, wars: [ { id: 1, name: "Owners", flags: 0 } ] };
 	let [slot] = apply.fortressWarSlots( owned, 1907, null, "Raiders", [] );
 	assert.deepEqual( [ slot.caption, slot.enabled, slot.question ], [
-		"UIIT_CTL_FORT_OFFICAL_OCCUPYAPPLY",
+		"UIIT_PORT_FORTRESS_JOIN_SIEGE",
 		true,
 		0x64
 	] );
 	[slot] = apply.fortressWarSlots( owned, 1907, null, "Friends", [ "Owners" ] );
-	assert.deepEqual( [ slot.caption, slot.question ], [ "UIIT_CTL_FORT_OFFICAL_UNIONAPPLY", 0x65 ] );
+	assert.deepEqual( [ slot.caption, slot.question ], [ "UIIT_PORT_FORTRESS_JOIN_DEFENSE", 0x65 ] );
 	[slot] = apply.fortressWarSlots(
 		owned,
 		1907,
@@ -95,7 +95,7 @@ test("a slot's button follows the guild's standing (663EB0)", () => {
 		"Raiders",
 		[]
 	);
-	assert.deepEqual( [ slot.caption, slot.question ], [ "UIIT_CTL_FORT_OFFICAL_OCCUPYAPPLY_CANCEL", 0x66 ] );
+	assert.deepEqual( [ slot.caption, slot.question ], [ "UIIT_PORT_FORTRESS_QUIT_SIEGE", 0x66 ] );
 	[slot] = apply.fortressWarSlots( owned, 1907, null, "Owners", [] );
 	assert.equal( slot.enabled, false, "a guild holding a fortress cannot apply" );
 	assert.equal(

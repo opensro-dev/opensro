@@ -23,6 +23,7 @@ import { guideTokens } from "@/engine/foundation/ui/guide-content";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
+import { tabCaptionFace } from "@/engine/foundation/ui/caption-face";
 import { type createAutoPotionHud, POTION_COMBO_ID, POTION_LIST_ROWS } from "./auto-potion-hud";
 import {
 	type AutoPotionPaint,
@@ -243,7 +244,11 @@ function drawTabs( frame: UiAuthoredFrame, draw: AutoPotionPaint, { px, py, stat
 		frame.controls.push( { id: "potion-tab:" + key, label, rect: r, kind: "button", selected } );
 		const color = selected ? frame.white : TAB_GREY;
 		frame.quads.push(
-			...frame.text.quads( label, r, frame.full, color, { hAlign: CENTERED, vAlign: CENTERED } )
+			...frame.text.quads( label, r, frame.full, color, {
+				...tabCaptionFace( frame.text, label, r[2], 0 ),
+				hAlign: CENTERED,
+				vAlign: CENTERED
+			} )
 		);
 	}
 }

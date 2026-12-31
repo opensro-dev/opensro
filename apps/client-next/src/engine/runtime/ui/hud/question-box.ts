@@ -15,11 +15,15 @@ import type { UiRect } from "@/engine/contracts/ui";
 import { guideTokens } from "@/engine/foundation/ui/guide-content";
 import type { messageBox } from "@/engine/foundation/ui/message-box";
 import { guildProposalLayout, guildQuestionLayout } from "@/engine/foundation/ui/party-proposal";
+import { textLines } from "@/engine/foundation/ui/text-lines";
 import type { UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
 import { drawHeadedQuestion, type HeadedQuestion, type HeadedQuestionPaint } from "./headed-question";
 
 // MsgBoxINIF's lines and buttons are authored centred and top aligned.
 const LINE_STYLE = { hAlign: 1, vAlign: 0 } as const;
+// The room a line has between the box's borders, and its pitch once wrapped.
+const LINE_WIDTH = 284;
+const ROW_PITCH = 16;
 // The wrapped question's place in the fixed box.
 const WRAPPED_X = 4;
 const WRAPPED_Y = 48;
@@ -78,13 +82,36 @@ function drawWrapped( frame: UiAuthoredFrame, view: QuestionBoxView, wrapped: st
 /*
 ================
 drawLines
+
+The lines at the client's places. Port-only: with one too long for the box
+("Will you designate the place to be returned /resurrected?" passed its
+frame), all are wrapped between words and the box grows by the rows they add.
 ================
 */
-function drawLines( frame: UiAuthoredFrame, view: QuestionBoxView, [first, second]: readonly [string, string?] ) {
-	const { text, full, white } = frame, box = guildProposalLayout( frame.w, frame.h );
+function drawLines( frame: UiAuthoredFrame, view: QuestionBoxView, lines: readonly [string, string?] ) {
+	const { text, full, white } = frame, [first, second] = lines, measure = ( line: string ) => text.run( line ).width;
+	const asked = lines.filter( line => !!line ) as string[];
+	const rows = asked.flatMap( line => textLines( line, LINE_WIDTH, measure ) );
+	if ( rows.length > asked.length ) return drawRows( frame, view, rows );
+	const box = guildProposalLayout( frame.w, frame.h );
 	view.chrome( box, view.caption );
 	frame.quads.push( ...text.quads( first, box.name, full, white, LINE_STYLE ) );
 	if ( second ) frame.quads.push( ...text.quads( second, box.question, full, white, LINE_STYLE ) );
+	return box;
+}
+
+/*
+================
+drawRows
+================
+*/
+function drawRows( frame: UiAuthoredFrame, view: QuestionBoxView, rows: readonly string[] ) {
+	const box = guildQuestionLayout( frame.w, frame.h, rows.length * ROW_PITCH, false ), [x, y, width] = box.name;
+	view.chrome( box, view.caption );
+	for ( const [index, row] of rows.entries() ) {
+		const at: UiRect = [ x, y + index * ROW_PITCH, width, ROW_PITCH ];
+		frame.quads.push( ...frame.text.quads( row, at, frame.full, frame.white, LINE_STYLE ) );
+	}
 	return box;
 }
 

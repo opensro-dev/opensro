@@ -11,7 +11,13 @@ boxes; the clicks and the requests stay with ui.ts.
 ===========================================================================
 */
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { type AuthoredControl, authoredRect } from "@/engine/foundation/ui/authored-layout";
+import {
+	type AuthoredControl,
+	authoredRect,
+	createRelaidLayout,
+	type LayoutChanges
+} from "@/engine/foundation/ui/authored-layout";
+import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { AuthoredArtPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
@@ -72,8 +78,67 @@ const DISABLED_FACE_TINT: Color = [ 1, 1, 1, 0x80 / 255 ];
 // 234 px of travel between them (CIFScrollBar_SetPageStep 0xEA).
 const ARROW = 20, ARROW_RIGHT = 270, TRAVEL = 234;
 const THUMB_SIZE = 16, THUMB_DROP = 2;
+// Port-only, not native: the English page. The layout leaves 78 pixels for a
+// taxed trade and 34 for "Tax rate", so the words broke onto cramped lines.
+// Each trade reads on one line in the narrow face, its tick box after it.
+const TRADE_COLUMNS = [
+	{ labels: [ 40, 41, 42, 43 ], labelX: 42, labelWidth: 114, boxX: 160 },
+	{ labels: [ 44, 45, 46 ], labelX: 200, labelWidth: 98, boxX: 302 }
+] as const;
+const TRADE_TOP = 122, TRADE_STEP = 24, TRADE_LABEL_DROP = 2, TRADE_LABEL_HEIGHT = 14;
+// The first tick box's number less the first trade label's.
+const TRADE_BOX_FROM_LABEL = TARGETS[0] - 40;
+// The three fields start in one column, their names right-aligned before it.
+const RIGHT = 2;
+const FIELD_NAMES = [ [ 50, 274 ], [ 60, 401 ] ] as const;
+const FIELD_NAME_X = 29, FIELD_NAME_WIDTH = 61, FIELD_NAME_HEIGHT = 14;
+const FIELD_PLACES = [
+	[ 51, [ 99, 271, 0, 0 ] ],
+	[ 52, [ 104, 274, 27, 14 ] ],
+	[ 53, [ 138, 274, 20, 14 ] ],
+	[ 66, [ 99, 396, 85, 20 ] ],
+	[ 503, [ 101, 398, 81, 16 ] ],
+	[ 67, [ 104, 401, 75, 14 ] ],
+	[ 61, [ 188, 401, 34, 14 ] ]
+] as const;
+// The five rates under the thumb's own places: 28 in, then every quarter of its travel.
+const SCALE_LABELS = [ 54, 55, 56, 57, 58 ];
+const SCALE_X = 60, SCALE_STEP = TRAVEL / 4, SCALE_TOP = 333, SCALE_WIDTH = 40, SCALE_HEIGHT = 14;
+const relaid = createRelaidLayout( englishPlaces() );
 const ARROW_IMAGE = nativeImage( "Media/interface/ifcommon/com_qst_rightarrow_button.ddj" );
 const THUMB_IMAGE = nativeImage( "Media/interface/ifcommon/com_scroll_button.ddj" );
+
+/*
+================
+englishPlaces
+
+The controls the English words move, by number.
+================
+*/
+function englishPlaces(): LayoutChanges {
+	const places = new Map<number, Partial<AuthoredControl>>( FIELD_PLACES.map( ( [id, rect] ) => [ id, { rect } ] ) );
+	const trades = TRADE_COLUMNS.flatMap( ( { labels, ...column } ) =>
+		labels.map( ( id, row ) => ({ id, y: TRADE_TOP + row * TRADE_STEP, ...column }) )
+	);
+	for ( const { id, y, labelX, labelWidth, boxX } of trades ) {
+		places.set( id, {
+			rect: [ labelX, y + TRADE_LABEL_DROP, labelWidth, TRADE_LABEL_HEIGHT ],
+			fontIndex: NARROW_FONT_INDEX
+		} );
+		places.set( id + TRADE_BOX_FROM_LABEL, { rect: [ boxX, y, BOX_SIZE, BOX_SIZE ] } );
+	}
+	for ( const [id, y] of FIELD_NAMES ) {
+		places.set( id, { rect: [ FIELD_NAME_X, y, FIELD_NAME_WIDTH, FIELD_NAME_HEIGHT ], hAlign: RIGHT } );
+	}
+	for ( const [i, id] of SCALE_LABELS.entries() ) {
+		const middle = SCALE_X + i * SCALE_STEP;
+		places.set( id, {
+			rect: [ Math.round( middle - SCALE_WIDTH / 2 ), SCALE_TOP, SCALE_WIDTH, SCALE_HEIGHT ],
+			hAlign: 1
+		} );
+	}
+	return places;
+}
 
 /*
 ================
@@ -143,8 +208,9 @@ drawFortressTax
 ================
 */
 export function drawFortressTax( frame: UiAuthoredFrame, draw: AuthoredArtPaint, view: FortressTaxView ) {
-	const layout = frame.hud?.windows.iftaxmanagement, root = frame.hud?.root.GDR_TAX_MANAGEMENT;
-	if ( !layout || !root ) return;
+	const page = frame.hud?.windows.iftaxmanagement, root = frame.hud?.root.GDR_TAX_MANAGEMENT;
+	if ( !page || !root ) return;
+	const layout = relaid( page );
 	const { context, fortress, rate, min, max } = view, nodes = Object.values( layout );
 	const byId = ( id: number ) => nodes.find( node => node.id === id );
 	const [, , width, height] = root.rect;

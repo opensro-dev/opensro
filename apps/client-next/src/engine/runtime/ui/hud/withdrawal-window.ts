@@ -21,6 +21,7 @@ import {
 import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import { messageBox } from "@/engine/foundation/ui/message-box";
 import { MESSAGE_FRAME } from "@/engine/foundation/ui/party-proposal";
+import { shortCaption } from "@/engine/foundation/ui/text-lines";
 import type { AuthoredControlPaint, UiAuthoredFrame } from "../frame/frame-contract";
 import {
 	type createWithdrawalDialog,
@@ -88,7 +89,9 @@ interface Placed {
 ================
 drawPage
 
-The message box's fill and frame, then the page's own panels and labels.
+The message box's fill and frame, then the page's own panels and labels. The
+two gold rows' labels are short ones (port-only): each took two lines, and the
+four stood as one block.
 ================
 */
 function drawPage( at: Placed, [width, height]: readonly [number, number], fillHeight: number, gold: boolean ) {
@@ -105,8 +108,16 @@ function drawPage( at: Placed, [width, height]: readonly [number, number], fillH
 		if ( authored.type === "CIFButton" || !gold && GOLD_IDS.includes( authored.id ) ) continue;
 		const [x, y, w] = authored.rect;
 		const node = authored.id === PANEL_ID ? { ...authored, rect: [ x, y, w, fillHeight ] as const } : authored;
-		draw.authoredChrome( frame, { node, ox, oy } );
-		if ( node.text ) draw.authoredText( frame, { node, ox, oy, value: frame.copy( node.text ) } );
+		// The words are drawn below; the chrome would draw them a first time.
+		draw.authoredChrome( frame, { node: { ...node, text: "" }, ox, oy } );
+		if ( !node.text ) continue;
+		const words = frame.copy( node.text );
+		draw.authoredText( frame, {
+			node,
+			ox,
+			oy,
+			value: GOLD_IDS.includes( node.id ) ? shortCaption( words ) : words
+		} );
 	}
 }
 

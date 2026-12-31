@@ -23,7 +23,24 @@ Open <http://127.0.0.1:5191/>. Pick a window on the left. Reset reloads it,
 and the buttons above the frame run its actions (open, close, advance the
 clock). The URL hash names the window, so a link opens the same one.
 
+## Finding misplaced text
+
+With the server running, from `apps/client-next`:
+
+```
+node tools/ui-gallery/text-audit.mjs [filter] [picture folder]
+```
+
+It opens every entry whose id contains the filter, or one of several parts
+divided by commas (`fortress,guild`), and lists each text that
+reaches its button's or window's edge, or runs into another text. A picture
+folder keeps a screenshot of each entry. Text of a window that lies behind
+another can be listed too, so look at the picture before changing anything.
+
 ## Files
+
+- `text-audit.mjs`, `text-faults.ts`: the check above, and what it calls
+  misplaced.
 
 - `scenarios.ts`: the window list (`journeys`) and the focused HUD, guild
   and stall journeys.

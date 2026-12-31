@@ -10,7 +10,8 @@ wrapped out of theirs (#3675; the mall's rail is the later client's
 since #3916, and its two list buttons carry "Buying list" and "Obtained
 list" on 76-pixel plates). Port-only, not native (owner 2026-11-21:
 the default, no row): each caption is drawn whole inside its plate, in
-the ui-small face or on two lines.
+the ui-small face, or in fewer words where no face fits ("Block" for
+"Block Registration": two lines do not fit a 24-pixel plate).
 
 The windows are the production ones, opened by the scene scripts the
 golden suite plays, so this suite also needs the generated asset tree.
@@ -31,7 +32,7 @@ const CAPTION_REACH = 4;
 const CASES = [
 	{ scene: "panel-party", id: "party-disband", caption: "Dismiss" },
 	{ scene: "panel-academy", id: "academy-dismiss", caption: "Dismiss" },
-	{ scene: "panel-blocking", id: "blocking-add", caption: "Block Registration" },
+	{ scene: "panel-blocking", id: "blocking-add", caption: "Block" },
 	{ scene: "panel-blocking", id: "blocking-remove", caption: "Block Removal" },
 	{ scene: "item-mall", id: "item-mall-root:4", caption: "Buy Item Worn" },
 	{ scene: "item-mall", id: "item-mall-category:0", caption: "Expendables" },

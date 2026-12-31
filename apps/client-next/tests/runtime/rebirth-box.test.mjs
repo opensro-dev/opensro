@@ -228,6 +228,18 @@ test("a fortress war shows its four lines in a taller box", () => {
 	assert.equal( lineOf( war, QUESTION ), undefined );
 });
 
+test("a war line too long for the box wraps, and the box grows by the rows it adds", () => {
+	const sentence = "word ".repeat( 60 ).trim(), war = drawn( { warLines: [ sentence, "B", "C", "D" ] } );
+	const rows = war.frame.quads.filter( quad => /^word/.test( quad.value ) );
+	assert.ok( rows.length > 1, "the sentence wraps" );
+	assert.equal( rows.map( quad => quad.value ).join( " " ), sentence, "no word is lost" );
+	for ( const row of rows ) assert.ok( row.value.length * LETTER_WIDTH <= 352, "inside the frame" );
+	const added = (rows.length - 1) * 16;
+	assert.equal( war.control( "rebirth-body" ).rect[3], 242 + added );
+	const body = war.control( "rebirth-body" ).rect, button = war.control( "rebirth-point" ).rect;
+	assert.equal( button[1] - body[1], 200 + added, "the buttons keep under the last row" );
+});
+
 test("the captions follow a team death and the player's level", () => {
 	assert.deepEqual( labels( drawn() ), [ POINT, HELP ] );
 	assert.deepEqual( labels( drawn( { standing: true } ) ), [ POINT, STANDING ] );

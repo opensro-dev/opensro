@@ -3824,7 +3824,11 @@ test("Options resizes all five pages without moving the window origin", () => {
 			assert.deepEqual( result.controls.find( c => c.id === "option-tab:0" ).rect.slice( 0, 2 ), [ 647, 283 ] );
 			// Native 5404BB centers the font board inside the nine-pixel tab client height.
 			for ( const control of result.controls.filter( c => c.id.startsWith( "option-tab:" ) ) ) {
-				const face = control.selected ? fontAtlas.fonts["0"].styles["2"] : fontAtlas.fonts["0"];
+				// Bold, "Set input" would reach its tab's rims, and "Set game" even
+				// in the regular weight.
+				const regular = control.label === "Set game" ? fontAtlas.fonts["1"] : fontAtlas.fonts["0"];
+				const bold = control.selected && !control.label.startsWith( "Set " );
+				const face = bold ? fontAtlas.fonts["0"].styles["2"] : regular;
 				const glyph = face.glyphs[control.label.codePointAt( 0 )];
 				const uv = [
 					glyph.x / fontAtlas.atlasWidth,
@@ -6056,7 +6060,7 @@ test("native popup menu, selected tab weight, localized EU mastery and empty-par
 		settle();
 		assert.equal( f.ui.stats().panel, "Character" );
 		assert.ok( f.hasText( "<Nothing>" ) );
-		assert.ok( f.hasText( "Not..." ), "unregistered status fits its 28px honor-value field" );
+		assert.ok( f.hasText( "Not Registered", "1" ), "the unregistered status reads in full" );
 		assert.equal( f.state.gameplay.academy.member, false );
 		f.ui.event( { kind: "key", code: "KeyI" } );
 		settle();
