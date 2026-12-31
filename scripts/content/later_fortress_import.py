@@ -73,6 +73,9 @@ What a source authors, and what the engine does with it:
 	          source's prices), in the native ids of the same item
 	          codenames. An item v1.150 lacks is left out, not
 	          imported: the v1.150 client defines what exists (#5433).
+	shop      the guard scrolls the fortress's combat assistant sells
+	          (later_fortress_shop.py). Without the rows its store
+	          opens empty.
 
 ===========================================================================
 """
@@ -84,6 +87,7 @@ from pathlib import Path
 from typing import Callable
 
 from content import later_field_gates, later_fortress_gates
+from content import later_fortress_shop
 from content import later_fortress_upgrades
 from content import later_sectors
 from content import alexandria_npcs as characters
@@ -421,6 +425,7 @@ def remove_owned(spec, variant, prior):
 		sky.keep_rows(variant, FORGE_TABLE, lambda row: len(row) <= 1 or row[1] != forge_fortress)
 	sky.keep_rows(variant, FLAG_TABLE,
 		lambda row: len(row) <= FLAG_FORTRESS_COLUMN or not prior.get("flags") or row[FLAG_FORTRESS_COLUMN] != spec.fortress_code)
+	later_fortress_shop.remove_shop(spec, variant, prior.get("shopGoods"))
 	later_fortress_gates.remove_gates(variant, prior.get("gates", {}))
 	later_field_gates.remove_field_gates(variant, prior.get("fieldGateRegions", []))
 	later_fortress_upgrades.remove_upgrades(variant, set(prior.get("upgrades", [])))
@@ -538,6 +543,7 @@ def write_provisional(spec, variant, prior, source, sectors, standings):
 		"fortressRow": True,
 		"summonFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
 		"forgeFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
+		"shopGoods": True,
 		"regions": sorted(source["regions"]),
 		"nameSymbols": prior.get("nameSymbols", []),
 		"npcStandings": standings,
@@ -891,6 +897,7 @@ def stage_fortress(spec, variant, run):
 	stage_zone_rows(spec, variant, source)
 	summon_fortress = stage_summons(spec, variant, read, source, shipped_chars)
 	forge_fortress, forge_skipped = stage_forge(spec, variant, read, source)
+	shop_goods = later_fortress_shop.stage_shop(spec, variant, read)
 	if source["pageRows"]:
 		append_new_rows(variant, MAPINFO_TABLE, source["pageRows"])
 		append_new_rows(variant, LOCALINFO_TABLE, source["pinRows"])
@@ -935,6 +942,7 @@ def stage_fortress(spec, variant, run):
 		"summonFortress": summon_fortress,
 		"forgeFortress": forge_fortress,
 		"forgeSkipped": forge_skipped,
+		"shopGoods": shop_goods,
 		"gates": source["gates"],
 		"gateLinks": gate_links,
 		"fieldGateRegions": source["fieldGateRegions"],

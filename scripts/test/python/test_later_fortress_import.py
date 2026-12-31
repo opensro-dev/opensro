@@ -36,6 +36,7 @@ from content import constantinople_import as constantinople
 from content import hotan_fortress_import as hotan
 from content import later_fortress_gates as gates
 from content import later_fortress_import as fortress
+from content import later_fortress_shop as shop
 from content import later_fortress_upgrades as upgrades
 from content import later_sectors
 from content import alexandria_npcs as characters
@@ -252,6 +253,63 @@ class UpgradesTest(unittest.TestCase):
 			self.assertEqual(tables.table_rows(variant.read(table)), [self.NATIVE] + rows)
 			upgrades.remove_upgrades(variant, imported)
 			self.assertEqual(tables.table_rows(variant.read(table)), [self.NATIVE])
+
+
+class ShopTest(unittest.TestCase):
+	"""
+	================
+	ShopTest
+
+	Hotan's and the Bandits' assistants open the stores v1.150 left empty,
+	with the ids it left free, and sell what v1.188 lists for them.
+	================
+	"""
+
+	PARAMS = ["-1", "xxx"] * 4
+	STORES = {"JA": 833, "HT": 835, "BJ": 838}
+
+	def shipped(self):
+		code = shop.store_code("JA")
+		return {
+			"refshop.txt": [["1", "11", str(number), shop.store_code(letters)] + self.PARAMS for letters, number in self.STORES.items()],
+			"refshopgroup.txt": [["1", "11", "844", f"GROUP_{code}", "NPC_CH_FORTRESS_BATTLEAIDE1"] + self.PARAMS],
+			"refmappingshopgroup.txt": [["1", "11", f"GROUP_{code}", code]],
+			"refmappingshopwithtab.txt": [["1", "11", code, f"{code}_GROUP1"]],
+			"refshoptabgroup.txt": [["1", "11", "915", f"{code}_GROUP1", "SN_STORE_BATTLEAIDE_GROUP1"]],
+			"refshoptab.txt": [["1", "11", "2064", f"{code}_TAB1", f"{code}_GROUP1", "SN_TAB_GUARD"]],
+			"refshopgoods.txt": [["1", "11", f"{code}_TAB1", "PACKAGE_SPEAR", "0"] + self.PARAMS],
+			"refpackageitem.txt": [["1", "11", str(20605 + number), f"PACKAGE_{name}"] for number, name in enumerate(("SPEAR", "DAGGER"))],
+		}
+
+	def source(self, package):
+		return later_tables.Archive.of({"refshopgoods.txt": monsters.encode_rows(
+			[["1", "15", f"{shop.store_code(letters)}_TAB1", package, "0"] + self.PARAMS for letters in ("HT", "BJ")])})
+
+	def test_each_assistant_opens_its_own_store_and_closes_it_again(self):
+		native = self.shipped()
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, {text(name): monsters.encode_rows(rows) for name, rows in native.items()}) as variant:
+			def added(name):
+				return [row for row in tables.table_rows(variant.read(text(name))) if row not in native[name]]
+			for spec, assistant, ids in ((hotan.SPEC, "NPC_KT_FORTRESS_BATTLEAIDE", ("846", "917", "2066")),
+				(bandit.SPEC, "NPC_CH_FORTRESS_BATTLEAIDE2", ("849", "920", "2069"))):
+				for _ in range(2):
+					self.assertEqual(shop.stage_shop(spec, variant, self.source("PACKAGE_DAGGER")), 1)
+				store = shop.store_code(shop.fortress_letters(spec))
+				self.assertEqual(added("refshopgroup.txt"), [["1", "11", ids[0], f"GROUP_{store}", assistant] + self.PARAMS])
+				self.assertEqual(added("refmappingshopgroup.txt"), [["1", "11", f"GROUP_{store}", store]])
+				self.assertEqual(added("refmappingshopwithtab.txt"), [["1", "11", store, f"{store}_GROUP1"]])
+				self.assertEqual(added("refshoptabgroup.txt"), [["1", "11", ids[1], f"{store}_GROUP1", "SN_STORE_BATTLEAIDE_GROUP1"]])
+				self.assertEqual(added("refshoptab.txt"), [["1", "11", ids[2], f"{store}_TAB1", f"{store}_GROUP1", "SN_TAB_GUARD"]])
+				self.assertEqual(added("refshopgoods.txt"), [["1", "11", f"{store}_TAB1", "PACKAGE_DAGGER", "0"] + self.PARAMS])
+				shop.remove_shop(spec, variant, True)
+				for name, rows in native.items():
+					self.assertEqual(tables.table_rows(variant.read(text(name))), rows, name)
+
+	def test_a_package_v150_lacks_is_refused(self):
+		files = {text(name): monsters.encode_rows(rows) for name, rows in self.shipped().items()}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, files) as variant:
+			with self.assertRaisesRegex(ValueError, "PACKAGE_UNKNOWN"):
+				shop.stage_shop(hotan.SPEC, variant, self.source("PACKAGE_UNKNOWN"))
 
 
 class NativeIdsTest(unittest.TestCase):
