@@ -311,7 +311,7 @@ the card is not in the roll at all.
 ================
 */
 func (rt *Runtime) rollExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32, cards int) ([]inventory.Item, error) {
-	pool := giftsWithinCards(ex.gifts(), cards)
+	pool := rt.giftsForRace(giftsWithinCards(ex.gifts(), cards), character)
 	female := enterworld.ResolveCharacterGenderIndex(character) == enterworld.GenderFemale
 	rolled := make([]inventory.Item, 0, wanted)
 	for range wanted {
@@ -607,6 +607,28 @@ func giftsWithinCards(gifts []progression.HalloweenGift, cards int) []progressio
 	}
 	return slices.DeleteFunc(slices.Clone(gifts), func(gift progression.HalloweenGift) bool {
 		return gift.Codename == gacha.CardCodename
+	})
+}
+
+/*
+================
+Runtime.giftsForRace
+
+The gift table without what the character's race can never wear. The 2005
+Santa Gloves and Mufflers are cut for Chinese bodies alone (Country 0, no
+European row exists), so a European paid ten snow flakes for an item the
+equip check always refuses. The other gifts keep their ratios.
+================
+*/
+func (rt *Runtime) giftsForRace(gifts []progression.HalloweenGift, character *enterworld.Character) []progression.HalloweenGift {
+	race := int64(enterworld.NativeCountryByte9C(character))
+	refs := rt.deps.ItemReferences()
+	return slices.DeleteFunc(slices.Clone(gifts), func(gift progression.HalloweenGift) bool {
+		ref, ok := refs.ItemRefByCodename(gift.Codename)
+		if !ok || ref == nil || ref.TypeIDs[1] != itemTypeEquipment {
+			return false
+		}
+		return ref.Country != suitAnyCountry && ref.Country != race
 	})
 }
 
