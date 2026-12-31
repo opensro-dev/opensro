@@ -21,6 +21,9 @@ package monster
 // The timer set a resolved timed skill belongs to.
 var aiTimersBySkill = loadAITimersBySkill()
 
+// The codename of every skill the AI table gives a condition, resolved or not.
+var aiConditionedSkills = loadAIConditionedSkills()
+
 /*
 ================
 loadAITimersBySkill
@@ -36,6 +39,34 @@ func loadAITimersBySkill() map[uint32]*[MaxConditionalTimers]ConditionalSkill {
 		}
 	}
 	return sets
+}
+
+/*
+================
+loadAIConditionedSkills
+================
+*/
+func loadAIConditionedSkills() map[string]bool {
+	skills := map[string]bool{}
+	for _, bindings := range aiSkillBindings {
+		for _, binding := range bindings {
+			skills[binding.Codename] = true
+		}
+	}
+	return skills
+}
+
+/*
+================
+SkillConditioned
+
+Whether the AI table gives the skill a condition of its own, so it is not in
+the list the weighted choice draws from. A row whose skill has no ID here
+still counts: the skill waits for a condition this build cannot tell.
+================
+*/
+func SkillConditioned(codename string) bool {
+	return aiConditionedSkills[codename]
 }
 
 /*

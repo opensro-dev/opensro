@@ -73,7 +73,7 @@ func newHelperFight(t *testing.T, refs map[uint32]monster.MonsterRef, published 
 	skills := rt.deps.SkillData().(staticSkillSource)
 	world := map[uint32]monster.MonsterRef{}
 	for id, ref := range refs {
-		if !strings.HasPrefix(ref.Codename, "MOB_GOD_") {
+		if id != bossRef && !strings.HasPrefix(ref.Codename, "MOB_GOD_") {
 			continue
 		}
 		world[id] = ref

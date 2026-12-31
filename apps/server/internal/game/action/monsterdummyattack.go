@@ -28,12 +28,16 @@ import (
 ================
 monsterAttackRowUsable
 
-A default skill the native weighted choice may take as an attack: a
-complete hostile attack row, or, for a monster allowed one, its dummy
-attack. Both need a pinned action lifecycle, timing, cooldown and reach.
+A default skill the native weighted choice may take: a complete hostile
+attack row, a self effect that no condition holds back, or, for a monster
+allowed one, its dummy attack. All need a pinned action lifecycle, timing
+and cooldown, and all but the self effect a reach.
 ================
 */
 func monsterAttackRowUsable(instance monster.Instance, skill enterworld.SkillRow) bool {
+	if skill.MonsterSelfEffect.Pinned {
+		return skill.MonsterSelfEffect.Drawn && !monster.SkillConditioned(skill.Codename)
+	}
 	lifecycle, pinned := skill.ActionLifecycleMs()
 	if !pinned || lifecycle == 0 || !skill.TimingPinned || skill.CoolTimeMs == 0 ||
 		!skill.ActionRangePinned || skill.ActionRange <= 0 {

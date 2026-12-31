@@ -146,11 +146,12 @@ Ghost Beast.
 ================
 */
 func TestShippedBossSelfEffects(t *testing.T) {
+	const physicalDamageGroup = 202
 	clientdata.RequireGameDataImport(t, "god")
 	skills := NewTextdataSkills(gamedatatest.TextdataDir(t))
 	check := func(id, first, lasts uint32, group bool) {
 		row, ok := skills.SkillByID(id)
-		want := SkillMonsterSelfEffect{Pinned: true, Group: group, Tag: tagTimedDamageRate, First: first}
+		want := SkillMonsterSelfEffect{Pinned: true, Group: group, Drawn: true, Overlap: physicalDamageGroup, Tag: tagTimedDamageRate, First: first}
 		if !ok || row.MonsterSelfEffect != want || row.EffectDurationMs != lasts || !row.TimingPinned {
 			t.Errorf("%d: loaded %v, %+v for %d ms", id, ok, row.MonsterSelfEffect, row.EffectDurationMs)
 		}
@@ -160,5 +161,23 @@ func TestShippedBossSelfEffects(t *testing.T) {
 	}
 	for _, id := range []uint32{34681, 35987, 35988, 35989, 35990, 35991, 35992, 35993} {
 		check(id, 30, 30000, false)
+	}
+}
+
+/*
+================
+TestEffectOverlapGroups
+
+Three groups count; the fourth byte, 29 and 35 do not. A later table writes
+the word signed.
+================
+*/
+func TestEffectOverlapGroups(t *testing.T) {
+	for column, want := range map[string]uint32{
+		"0": 0, "203": 203, "51915": 202<<8 | 203, "29": 0, "8960": 0, "-892614455": 203<<16 | 200<<8 | 201, "xxx": 0,
+	} {
+		if got := effectOverlapGroups(column); got != want {
+			t.Errorf("%s = %#x, want %#x", column, got, want)
+		}
 	}
 }
