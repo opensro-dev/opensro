@@ -524,3 +524,67 @@ test("a whole-game list the size of the live one still installs its essentials",
 	await settle( installer );
 	assert.deepEqual( source.calls.filter( call => call[0] === "install" ), [ [ "install", "/assets/a.png" ] ] );
 });
+
+/*
+================
+heldSource
+
+A source whose rest files wait until they are let through one by one:
+`waiting` holds the paths asked for and not answered yet.
+================
+*/
+function heldSource( list ) {
+	const source = fakeSource( list );
+	const install = source.install;
+	/** @type {Map<string, () => void>} */
+	const waiting = new Map();
+	return Object.assign( source, {
+		waiting,
+		/** @type {typeof install} */
+		async install( url, signal, options ) {
+			const path = new URL( url ).pathname;
+			if ( options?.spare ) await new Promise( resolve => waiting.set( path, () => resolve( undefined ) ) );
+			return install( url, signal, options );
+		},
+		answerAll() {
+			const held = [ ...waiting.values() ];
+			waiting.clear();
+			for ( const answer of held ) answer();
+		}
+	} );
+}
+
+const turn = () => new Promise( resolve => setImmediate( resolve ) );
+
+test("the rest is walked in three places at once, each file once, across a stop", async () => {
+	const rest = Array.from( { length: 700 }, ( _, i ) => `/assets/world/${String( i ).padStart( 3, "0" )}.dds` );
+	const source = heldSource( installList( [ { name: "rest", paths: rest } ] ) );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	for ( let i = 0; i < 100 && source.waiting.size < 3; i++ ) await turn();
+	assert.deepEqual( [ ...source.waiting.keys() ], [ rest[0], rest[64], rest[128] ] );
+
+	// Off and on again while the three files are in flight, then off for good.
+	installer.setWholeGame( false );
+	installer.setWholeGame( true );
+	source.answerAll();
+	for ( let i = 0; i < 100 && source.waiting.size < 3; i++ ) await turn();
+	installer.setWholeGame( false );
+	source.answerAll();
+	for ( let i = 0; i < 100 && installer.stats().phase !== "complete"; i++ ) await turn();
+	assert.equal( installer.stats().installed, 6 );
+	assert.equal( source.waiting.size, 0, "nothing new was asked for after the stop" );
+
+	installer.setWholeGame( true );
+	for ( let i = 0; i < 5000 && installer.stats().phase !== "complete"; i++ ) {
+		assert.ok( source.waiting.size <= 3 );
+		source.answerAll();
+		await turn();
+	}
+	const asked = source.calls.filter( call => call[0] === "install" ).map( call => call[1] );
+	assert.equal( asked.length, rest.length );
+	assert.deepEqual( [ ...asked ].sort(), rest );
+	assert.equal( installer.stats().installed, rest.length );
+	installer.dispose();
+});

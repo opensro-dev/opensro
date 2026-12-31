@@ -185,11 +185,13 @@ makeRoom
 Evicts for the budget, then for the target's shard: a shard past
 MAX_SHARD_ENTRIES could no longer be listed. False when only startup
 entries are left and the write still does not fit: the write is optional,
-the budget is not.
+the budget is not. False too while the budget is not read yet and the write
+does not fit the least one: that is no reason to evict.
 ================
 */
 async function makeRoom( state: StoreState, shards: Shards, target: string, length: number ) {
 	const inventory = state.inventory;
+	if ( !state.budgetRead && inventory.total + length > state.budget ) return false;
 	while ( inventory.total + length > state.budget && await evict( state, shards ) ) {}
 	const shard = shardOf( target );
 	while ( inventory.shardEntries[shard]! >= MAX_SHARD_ENTRIES && await evict( state, shards, shard ) ) {}
