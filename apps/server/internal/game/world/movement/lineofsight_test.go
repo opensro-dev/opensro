@@ -99,7 +99,9 @@ TestLineOfSightReachesEveryGateThroughItsOwnOutline
 A melee attacker 15 m from a fortress gate, on either side, must see the
 gate it strikes: the gate stands on its own mesh at its placement height,
 so the 0x80 outline it hits does not hide it (the native test's
-flagged-entry step 3, #5345). Every gate of every fortress the build places, from
+flagged-entry step 3, #5345). Hotan's gates have no outline: each is a doorway
+in the bridge that leads through the castle's wall (fortress_ground.go), and
+its attacker stands on that bridge. Every gate of every fortress the build places, from
 the gate's own spawn pose: Jangan's first two gates and Bandit's second
 spawn a float's noise off their own deck (Jangan's big gate at -0.000015
 over terrain at 0), which only the deck tie keeps on the mesh. Where the walk
@@ -118,7 +120,10 @@ func TestLineOfSightReachesEveryGateThroughItsOwnOutline(t *testing.T) {
 		gate := simulation.Spawn{RegionID: structure.RegionID, X: structure.X, Y: structure.Y, Z: structure.Z}
 		sides := gateSides(validator, structure, gateStandOff)
 		for i, side := range sides {
-			if !rt.LineOfSight(side, simulation.TerrainOwner(), gate) {
+			side.Y = gate.Y
+			owner, y, _ := validator.ResolveNavOwner(side, simulation.NavOwner{})
+			side.Y = y
+			if !rt.LineOfSight(side, owner, gate) {
 				t.Errorf("%s: line from side %d to the gate reported blocked", structure.Name, i)
 			}
 		}

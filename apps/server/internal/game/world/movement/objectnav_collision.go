@@ -226,6 +226,9 @@ type objectContactOptions struct {
 	// placementLinked says the placement has link edges into a neighbour:
 	// its meshes are not closed objects (InsideClosedObject skips them too).
 	placementLinked bool
+	// fortress says the placement stands on a fortress's ground
+	// (fortress_ground.go).
+	fortress bool
 	// walkerAt is the chord fraction the terrain walker stood at when it
 	// stepped this object (native visit or its last exit back onto terrain).
 	// 428300's blocked branch nudges that position, not the chord start.
@@ -367,7 +370,8 @@ INFERENCE: neither binary is cited for object-on-object contact. The
 height band is InsideClosedObject's (a deck over a closed footprint is
 tens of units higher), and the rule is limited to closed meshes of an
 unlinked placement (InsideClosedObject's rule), which no walk can enter
-legitimately, so no authored passage changes.
+legitimately. A fortress's ground is left out: its bridges and stairs run
+through its walls (fortress_ground.go).
 ================
 */
 func closedWallAtStand(mesh *objectNavMesh, outline bool, walk *navWalk, t, placementY float64) bool {
@@ -462,7 +466,7 @@ func objectEdgeGroupChordContactDetail(
 		}
 		if !owned {
 			if other, _, elsewhere := opts.walk.objectAt(t); elsewhere && other != opts.path {
-				if opts.placementLinked || !closedWallAtStand(mesh, outline, opts.walk, t, opts.placementY) {
+				if opts.placementLinked || opts.fortress || !closedWallAtStand(mesh, outline, opts.walk, t, opts.placementY) {
 					continue
 				}
 				deckWall = true
@@ -835,7 +839,7 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 						}
 						return verdict
 					}
-					if t, ok := objectMeshChordContactDetail(mesh, mx0, mz0, oy0, mx1, mz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
+					if t, ok := objectMeshChordContactDetail(mesh, mx0, mz0, oy0, mx1, mz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, fortress: set[i].fortress, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
 						// Another placement is only visited from the terrain, so not
 						// before the walker has left the deck it started on.
 						key := math.Max(visit, departed)

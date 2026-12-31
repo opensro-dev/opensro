@@ -85,6 +85,10 @@ now uses too. Each import stages:
   with its foot and runs out over 110 units, in the drawn and the walked ground alike
   (`later_gate_ground.py`); the later client reshaped the hills around as well, which stays out;
 - the upgrade levels of its gates and stone (levels 2 to 4) with their `siegestructupgradedata` rows;
+- the store of the fortress's combat assistant (`later_fortress_shop.py`): v1.150 ships a store for every
+  fortress and all the guard scrolls, but opened and stocked Jangan's alone. The rows that open the store are
+  Jangan's with the fortress's letters and ids, the goods are v1.188's (Persian guards for Hotan, Chinese for
+  the Bandits, whose opening rows v1.188 forgot and v1.696 has);
 - the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.
 
@@ -105,6 +109,12 @@ A fortress gate blocks movement while it stands shut: its BMS cells name the gen
 structure-zone placement gives that name the gate's zone, and the server stops a mover at the doorway
 until the pulley opens it or it is destroyed (`movement/event_zone_gate.go`, `action/gate_blocking.go`,
 #4894). Leaving an open gate's cells never blocks.
+
+Hotan's bridges and stairs run through its castle wall, which is one closed object a few units below them.
+A closed object on a deck is a wall to the walker there (port-only, #3668), so the wall shut all three gates
+even while they stood open, and nobody on a bridge could aim at a gate. On a fortress's ground, the regions
+that hold a building with a structure zone, that rule is off (`movement/fortress_ground.go`, `deck-wall.ts`).
+`TestEveryFortressStructureCanBeReachedOnFoot` walks from a camp to every structure of every fortress.
 
 Guard towers and barricades block at their own event zones too: a tower's zone is its footing and stops
 an entering mover always (standing, destroyed or not yet built), and a barricade stops an entering mover

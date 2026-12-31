@@ -14,6 +14,9 @@ INFERENCE (as on the server): neither binary is cited for one object's walls
 met from another's deck. The rule covers only objects without a way in or
 out, which no walk can enter legitimately.
 
+A fortress's ground is left out: its bridges and stairs run through its walls
+(server fortress_ground.go).
+
 ===========================================================================
 */
 import type { NavMesh, NavPlacement } from "@/engine/contracts/navigation";
@@ -49,6 +52,8 @@ const HEIGHT_SLACK = 10;
 const COPY_ROUNDING = .01;
 // The walker is taken to stand this far short of the wall. Server deckWallBackoffUnits.
 const STAND_OFF = 1;
+// A fortress building names the zones of its structures so. Server fortressZoneStem.
+const FORTRESS_ZONE = "structure_pos_";
 
 /*
 ================
@@ -220,10 +225,22 @@ export function deckLeft( spans: readonly NavOwnerSpan[] | undefined ): number {
 
 /*
 ================
+fortressBuilding
+
+Whether a mesh names a zone of a fortress structure.
+================
+*/
+function fortressBuilding( mesh: NavMesh ): boolean {
+	return !!mesh.eventNames?.some( name => name.toLowerCase().startsWith( FORTRESS_ZONE ) );
+}
+
+/*
+================
 deckWall
 
 The first closed object a walker meets on a deck. Another object is stepped
 from the ground, so not before the walker has left the deck it started on.
+None on a fortress's ground.
 ================
 */
 export function deckWall( walk: DeckWalk, candidates?: readonly number[] ): DeckWall | null {
@@ -236,7 +253,7 @@ export function deckWall( walk: DeckWalk, candidates?: readonly number[] ): Deck
 		const met = { fraction: wall.fraction, key: Math.max( wall.visit, left ), response: wall.response };
 		if ( stepsBefore( met, best ) ) best = met;
 	}
-	return best;
+	return best && walk.objects.some( p => fortressBuilding( p.mesh ) ) ? null : best;
 }
 
 /*
