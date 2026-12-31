@@ -183,7 +183,8 @@ import { drawTransientBanners } from "./hud/notice-banners";
 import { createQuestBanner, questBannerPaths } from "./hud/quest-banner";
 import { createQuestTimers } from "./hud/quest-timers";
 import { createQuestList } from "./hud/quest-list";
-import { drawQuestListWindow, drawQuestTracker } from "./hud/quest-list-window";
+import { createQuestPage } from "./hud/quest-page";
+import { drawQuestListWindow, drawQuestTracker, scrollQuests } from "./hud/quest-list-window";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
@@ -1575,6 +1576,8 @@ export function createUi( ports: UiPorts ) {
 	// layouts decode; null until then keeps the Quests panel empty
 	// while the layout demand is in flight (#4245).
 	let questList: ReturnType<typeof createQuestList> | null = null;
+	// The original page, the quest window of a build without those layouts (#7181).
+	const questPage = createQuestPage();
 	const statusScroll = createMessageScroll( "status-scroll" );
 	const hudMessages = createHudMessages( chooseTip, statusScroll.followTail );
 	const speech = createSpeech();
@@ -5895,7 +5898,9 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "quest-tracker-" ) ) {
 			questList?.handleControl( id );
 		} else if ( id === "quest-scroll-up" || id === "quest-scroll-down" ) {
-			questList?.scrollBy( id.endsWith( "up" ) ? -1 : 1 );
+			(questList ?? questPage).scrollBy( id.endsWith( "up" ) ? -1 : 1 );
+		} else if ( id.startsWith( "quest-page-" ) ) {
+			questPage.activate( id );
 		} else if ( id.startsWith( "skill-learn:" ) ) {
 			planner.open( { mode: PRACTICE_SKILL, id: Number( id.slice( 12 ) ) }, view, hud.data() );
 		} else if ( id.startsWith( "skill-confirm-" ) ) {
@@ -9211,18 +9216,11 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "scroll" ) {
-				// Wheel lines over the quest list scroll its rows
-				// (the layout's scrollbar region claims the wheel like
-				// the old page's scrollbar did).
-				const hit = () => {
-					const rect = windowPlacement.read( "quest-list" );
-					return panel === "Quests" && rect &&
-						event.x >= rect[0] && event.x < rect[0] + rect[2] &&
-						event.y >= rect[1] && event.y < rect[1] + rect[3];
-				};
-				if ( hit() ) {
-					questList?.scrollBy( Math.sign( event.delta ) );
+			if ( panel === "Quests" ) {
+				const scroller = questList ?
+					{ owner: questList, bounds: windowPlacement.read( "quest-list" ) } :
+					{ owner: questPage, bounds: questPage.bounds() };
+				if ( scrollQuests( event, controls, scroller ) ) {
 					dirty = true;
 					return;
 				}
@@ -10245,16 +10243,6 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 					return;
 				}
-			}
-			if ( event.kind === "drag" && event.id === "quest-scroll-thumb" && panel === "Quests" ) {
-				const up = controls.find( c => c.id === "quest-scroll-up" ),
-					down = controls.find( c => c.id === "quest-scroll-down" );
-				if ( up && down ) {
-					const travel = Math.max( 1, down.rect[1] - up.rect[1] - up.rect[3] - down.rect[3] );
-					questList?.dragScroll( event.dy * questList.maxScroll() / travel );
-				}
-				dirty = true;
-				return;
 			}
 			if ( event.kind === "drag" && event.id === "fortress-map-pan" && panel === FORTRESS_MAP_PANEL ) {
 				fortressMapHud.drag( event.dx, event.dy );
@@ -11379,7 +11367,7 @@ export function createUi( ports: UiPorts ) {
 							hudMessages.append( hudCopy( "UIIT_CTL_QUEST_HELPER_FULL" ), 0xffff7070 );
 						}
 					}
-				}
+				} else trackedQuest = questPage.observe( next.gameplay?.quests ?? [] );
 			}
 			guildManagerHud.observeSoldiers(
 				next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu" ?
@@ -12100,7 +12088,7 @@ export function createUi( ports: UiPorts ) {
 					hotbarHud.setPage( 0 );
 					trainingMode = false;
 					clearHotbar = false;
-					trackedQuest = 0;
+					trackedQuest = questPage.observe( [] );
 					minimapQueryKey = "";
 					chatHud.state().chatPage = 0;
 					chatText = "";
@@ -13382,6 +13370,18 @@ Only the original modal policy retires controls outside the question.
 				}
 				if ( panel === "Quests" && questList ) {
 					drawQuestListWindow( drawFrame, winDraw, { list: questList, timers: questTimers } );
+				} else if ( panel === "Quests" && hudData && resLayoutResources.questsUnavailable() ) {
+					questPage.draw( drawFrame, winDraw, {
+						hud: hudData,
+						presentation: guideResources.data()?.questPresentation,
+						playerLevel: game?.progression?.level ?? 0,
+						timers: questTimers,
+						pane() {
+							const popup = popupGeometry( "Quests" );
+							mainPopup( "Quests", popup );
+							return popup.pane;
+						}
+					} );
 				}
 				if ( questDetailsHud.isOpen() && hudData ) {
 					const { refId } = questDetailsHud.state(),

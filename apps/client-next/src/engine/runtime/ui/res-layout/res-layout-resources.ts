@@ -14,7 +14,8 @@ v1.150, #5148). Dispose cancels any request this module still owns.
 
 A missing Collection Book layout (a build whose VSRO import never ran) is
 not a game error: the book window stays unoffered, and the quest windows
-are unaffected.
+are unaffected. Nor is a missing quest layout (a build from a plain v1.150
+client, #7181): the original quest page stands in (questsUnavailable).
 
 ===========================================================================
 */
@@ -83,6 +84,10 @@ function collectLayout( loads: LayoutLoads, i: number ): boolean {
 	const result = loads.assets.take( state.id );
 	if ( !result ) return false;
 	try {
+		if ( result.kind === "error" && result.absent ) {
+			loads.states[i] = { kind: "failed", message: result.error };
+			return true;
+		}
 		if ( result.kind !== "bytes" ) throw Error( "Res layout unavailable" );
 		const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
 		loads.states[i] = { kind: "ready", value: decodeResLayout( value, loads.images[i] ) };
@@ -188,6 +193,17 @@ export function createResLayoutResources(
 			const [list, mini] = states;
 			if ( list?.kind !== "ready" || mini?.kind !== "ready" ) return null;
 			return { questList: list.value, questMiniList: mini.value };
+		},
+		/*
+================
+		questsUnavailable
+
+		Whether a quest layout will never arrive, so the original quest
+		page is the quest window.
+================
+		*/
+		questsUnavailable(): boolean {
+			return states.slice( 0, QUEST_PATHS.length ).some( state => state.kind === "failed" );
 		},
 		/*
 ================

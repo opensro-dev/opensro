@@ -191,6 +191,7 @@
 		"quickbar-keys.test.mjs",
 		"quest-guide.test.mjs",
 		"quest-info.test.mjs",
+		"quest-page.test.mjs",
 		"quest-presentation.test.mjs",
 		"quest-reward-window.test.mjs",
 		"quest-time.test.mjs",
