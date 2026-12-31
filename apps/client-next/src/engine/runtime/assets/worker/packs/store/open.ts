@@ -7,10 +7,14 @@ The shards and the legacy cache open together, as one admitted operation.
 A failed or late open is retried by the next caller, never kept for the
 session. While admission is suspended the store answers as closed.
 
+Any number of callers may wait on the shared open: it is one native
+operation with its own deadline. A bound here answered "closed" to every
+caller past it, uncounted, even once the store was open.
+
 ===========================================================================
 */
 
-import { admit, MAX_CACHE_WAITERS } from "./admission";
+import { admit } from "./admission";
 import { openLegacy } from "./legacy";
 import { shardName, type Shards, STORE_SHARDS } from "./keys";
 import { noteFailure, type StoreState } from "./state";
@@ -25,12 +29,8 @@ The open shards, or null when the store cannot answer.
 export function openStore( state: StoreState, signal?: AbortSignal ): Promise<Shards | null> {
 	if ( state.admission.stalled > 0 ) return Promise.resolve( null );
 	state.opened ??= openShards( state );
-	// Waiting on the shared promise is not another native storage operation.
-	// Retain the waiter count until settlement, even if its caller cancels.
 	signal?.throwIfAborted();
-	if ( state.openingWaiters >= MAX_CACHE_WAITERS ) return Promise.resolve( null );
-	state.openingWaiters++;
-	return waitForOpening( state, state.opened, signal );
+	return waitForOpening( state.opened, signal );
 }
 
 /*
@@ -78,13 +78,10 @@ waitForOpening
 One caller's wait on the shared open, which its signal may end early.
 ================
 */
-function waitForOpening( state: StoreState, opening: Promise<Shards | null>, signal?: AbortSignal ) {
+function waitForOpening( opening: Promise<Shards | null>, signal?: AbortSignal ) {
 	return new Promise<Shards | null>( ( resolve, reject ) => {
 		const cancel = () => reject( signal!.reason );
 		signal?.addEventListener( "abort", cancel, { once: true } );
-		void opening.then( resolve, reject ).finally( () => {
-			state.openingWaiters--;
-			signal?.removeEventListener( "abort", cancel );
-		} );
+		void opening.then( resolve, reject ).finally( () => signal?.removeEventListener( "abort", cancel ) );
 	} );
 }
