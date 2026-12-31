@@ -993,6 +993,9 @@ test("quest objectives repaint native progress, per-node status and color after 
 			defined( semantics ).controls.some( c => c.id === "quest-list-content:2" ),
 			"Production quest row must exist"
 		);
+		// The original page (a build without the later list, #7181) shows
+		// them once the row is unfolded; the later list has no such button.
+		f.ui.event( { kind: "activate", id: "quest-page-fold:2" } );
 		let firstRect;
 		for ( const [index, [kind, count]] of [ [ 1, 0 ], [ 0, 40 ], [ 1, 7 ], [ 2, 40 ], [ 1, 8 ] ].entries() ) {
 			update( kind, count );
@@ -1001,7 +1004,9 @@ test("quest objectives repaint native progress, per-node status and color after 
 				color = complete ? [ 1, 156 / 255, 104 / 255, 1 ] : [ 239 / 255, 218 / 255, 164 / 255, 1 ];
 			const description = "Hunt 40 Weasel (" + count + ")",
 				status = strings[complete ? "UIIT_STT_QUEST_END" : "UIIT_STT_QUEST_ING"];
-			const run = glyphRun( description, color ), statusRun = glyphRun( status, color );
+			// The original page breaks a status of two words to fit its room.
+			const run = glyphRun( description, color ),
+				statusRun = glyphRun( defined( status.split( " " ).at( -1 ) ), color );
 			captures.push( {
 				kind,
 				count,

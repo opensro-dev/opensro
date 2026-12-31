@@ -746,6 +746,7 @@
     "src/engine/runtime/ui/hud/withdrawal.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-list.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-list-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/quest-page.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/character-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-tracker-frame.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/res-layout/res-layout.ts": "src/engine/runtime/ui/ui.ts",

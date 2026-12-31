@@ -5092,6 +5092,11 @@
 			"functions": ["text"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/quest-page.ts",
+			"provider": "src/engine/runtime/ui/hud/quest-timers.ts",
+			"functions": ["text"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]

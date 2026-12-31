@@ -54,6 +54,24 @@ test("admission preserves seed order and isolates optional failures", () => {
 	assert.equal( owner.error(), null );
 });
 
+test("a quest layout the build never published is no error, and any other failure is", () => {
+	for ( const absent of [ true, undefined ] ) {
+		let id = 0;
+		const assets = /** @type {any} */ ({
+			available: () => 100,
+			request: () => ++id,
+			take: () => ({ kind: "error", error: "failed", absent }),
+			cancel: () => {}
+		});
+		const owner = createResLayoutResources( assets, "https://example.test" );
+		owner.step();
+		assert.equal( owner.questsUnavailable(), false, "still on its way" );
+		owner.step();
+		assert.equal( owner.questsUnavailable(), true );
+		assert.equal( owner.error() === null, absent === true );
+	}
+});
+
 test("duplicate named requests and seeded quest requests reuse their entries", () => {
 	const requested = [], pending = new Map();
 	const assets = /** @type {any} */ ({

@@ -20,7 +20,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
-import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { publishedAssetExistsSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { defaultMacroSettings } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
@@ -37,6 +37,11 @@ const {
 );
 const { tickBox } = await import( "../../src/engine/runtime/ui/frame/tick-box.ts" );
 
+// The tracker is the later client's; a build without its layouts has none (#7181).
+const TRACKER_LAYOUT = "/assets/data/res-ui-v1696/questminilist.json";
+const TRACKER_BUILD = {
+	skip: publishedAssetExistsSync( TRACKER_LAYOUT ) ? false : "needs the later client's quest list"
+};
 const WIDTH = 1600, HEIGHT = 900;
 // Steps that settle the HUD (art loads, the world shows).
 const SETTLE_STEPS = 20, STEP_MS = 100;
@@ -125,7 +130,7 @@ function trackerHud( frame = true, shown = true ) {
 	return { f, draw };
 }
 
-test("the header folds the tracker to itself, and the bar follows it up", () => {
+test( "the header folds the tracker to itself, and the bar follows it up", TRACKER_BUILD, () => {
 	const { f, draw } = trackerHud();
 	try {
 		const open = draw();
@@ -150,9 +155,9 @@ test("the header folds the tracker to itself, and the bar follows it up", () => 
 	} finally {
 		f.dispose();
 	}
-});
+} );
 
-test("a dragged header takes the tracker along and gives the bar the tracker's spot", () => {
+test( "a dragged header takes the tracker along and gives the bar the tracker's spot", TRACKER_BUILD, () => {
 	const { f, draw } = trackerHud();
 	try {
 		const before = draw();
@@ -167,9 +172,9 @@ test("a dragged header takes the tracker along and gives the bar the tracker's s
 	} finally {
 		f.dispose();
 	}
-});
+} );
 
-test("a bar dragged onto the tracker stays where it is dropped, and the tracker keeps its spot", () => {
+test( "a bar dragged onto the tracker stays where it is dropped, and the tracker keeps its spot", TRACKER_BUILD, () => {
 	const { f, draw } = trackerHud();
 	try {
 		const before = draw();
@@ -187,9 +192,9 @@ test("a bar dragged onto the tracker stays where it is dropped, and the tracker 
 	} finally {
 		f.dispose();
 	}
-});
+} );
 
-test("on, the tracker starts hidden and the quest list's switch shows and hides it", () => {
+test( "on, the tracker starts hidden and the quest list's switch shows and hides it", TRACKER_BUILD, () => {
 	const { f, draw } = trackerHud( true, false );
 	try {
 		const hidden = draw();
@@ -205,7 +210,7 @@ test("on, the tracker starts hidden and the quest list's switch shows and hides 
 	} finally {
 		f.dispose();
 	}
-});
+} );
 
 // The quest list window's rect on screen (questlist.2dt root, 624 x 369).
 /** @type {[number, number, number, number]} */
@@ -250,7 +255,7 @@ test("the quest list's switch draws in the map's checkbox faces and reads the tr
 	assert.equal( on.control.selected, true );
 });
 
-test("off, the tracker is the native one: no header", () => {
+test( "off, the tracker is the native one: no header", TRACKER_BUILD, () => {
 	const { f, draw } = trackerHud( false );
 	try {
 		const drawn = draw();
@@ -260,4 +265,4 @@ test("off, the tracker is the native one: no header", () => {
 	} finally {
 		f.dispose();
 	}
-});
+} );
