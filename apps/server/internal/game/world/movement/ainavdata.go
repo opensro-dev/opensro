@@ -59,6 +59,8 @@ corridors agree exactly and only its rooms differ), and their Jupiter
 siblings 0x8014/0x8015 match their rooms exactly. The later client
 shipped these three tables for room meshes it never shipped, as the
 v1.150 client did for 0x8009; each keeps the port's portal route.
+The Kalia hideout (0x8019, #4134) is one more: 42 route cells in its
+first room, and the archive's room has 376.
 
 ===========================================================================
 */
@@ -120,6 +122,7 @@ var aiNavKnownMismatches = map[uint16]string{
 	0x8012: "Flame Mountain's file gives block 0 488 cells; the room the later client ships has 1380 (#5423)",
 	0x8013: "the Jupiter piety boss room Di's file gives its room 28 cells; the room the later client ships has 96 (#5423)",
 	0x8016: "the Jupiter hideout's file gives block 0 66 cells; the room the later client ships has 88 (#5423)",
+	0x8019: "the Kalia hideout's file gives block 0 42 cells; the room the later client ships has 376 (#4134)",
 }
 
 // caveRouteTable is one dungeon's parsed route file.

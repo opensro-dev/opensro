@@ -16,6 +16,17 @@ const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
 
+// A script or a fast key repeat presses the shortcut about 33 times a second.
+const HELD_PRESS_MS = 30;
+const HELD_PRESSES = 100;
+// The server's per-session budget (ratelimit.go), and the loot a key must still take.
+const SERVER_REQUESTS_PER_SECOND = 25;
+const LOOT_PER_SECOND = 15;
+// How soon a picked item leaves the ground for a player near the server.
+const DESPAWN_MS = 15;
+// Two clicks of a fast hand.
+const CLICK_MS = 80;
+
 /*
 ================
 pickupFixture
@@ -61,6 +72,45 @@ test("repeated pickup intent is coalesced before reply and during approach", () 
 	game.dispose();
 });
 
+/*
+================
+pickupsPerSecond
+
+Holds the pickup key over a pile, another item each press; between runs after
+every press that was sent.
+================
+*/
+function pickupsPerSecond( between ) {
+	const { game, local, item } = pickupFixture();
+	let pickups = 0;
+	for ( let press = 0; press < HELD_PRESSES; press++ ) {
+		const now = press * HELD_PRESS_MS;
+		const next = { ...item, gid: item.gid + press };
+		if ( !game.command( { kind: "pickup", gid: next.gid }, now, next, local ) ) continue;
+		pickups++;
+		game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, now );
+		between( { game, local, gid: next.gid, now: now + DESPAWN_MS } );
+	}
+	game.dispose();
+	return pickups / (HELD_PRESSES * HELD_PRESS_MS / 1000);
+}
+
+test("a held key in a pile of loot stays inside the server's request budget", () => {
+	const between = {
+		"nothing": () => {},
+		"the picked item leaves": ( { game, gid } ) => game.entityLifecycle( { kind: "despawn", gid } ),
+		"an attack": ( { game, local, now } ) => {
+			const wolf = { ...local, gid: 5000, kind: "monster", name: "wolf" };
+			game.command( { kind: "attack", gid: wolf.gid }, now, wolf, local );
+		}
+	};
+	for ( const [name, act] of Object.entries( between ) ) {
+		const rate = pickupsPerSecond( act );
+		assert.ok( rate < SERVER_REQUESTS_PER_SECOND, `${name}: ${rate} pickups a second` );
+		assert.ok( rate >= LOOT_PER_SECOND, `${name}: a pile is still taken fast, not ${rate} a second` );
+	}
+});
+
 test("move, despawn, replacement and scene lifecycle retire pickup intent", () => {
 	for ( const reason of [ "move", "despawn", "replacement", "travel", "bootstrap" ] ) {
 		const { game, local, item, sent } = pickupFixture();
@@ -70,12 +120,14 @@ test("move, despawn, replacement and scene lifecycle retire pickup intent", () =
 			game.command( { kind: "move", destination: { ...local, x: 120, angle: 0 } }, 1, undefined, local );
 		}
 		if ( reason === "despawn" ) game.entityLifecycle( { kind: "despawn", gid: item.gid } );
-		if ( reason === "replacement" ) game.command( { kind: "pickup", gid: 8 }, 1, { ...item, gid: 8 }, local );
+		if ( reason === "replacement" ) {
+			game.command( { kind: "pickup", gid: 8 }, CLICK_MS, { ...item, gid: 8 }, local );
+		}
 		if ( reason === "travel" ) game.resetWorld();
 		if ( reason === "bootstrap" ) game.bootstrap( {} );
 		if ( reason === "travel" || reason === "bootstrap" ) game.seed( local );
 		const count = sent.length;
-		assert.ok( game.command( request, 2, item, local ), reason );
+		assert.ok( game.command( request, 2 * CLICK_MS, item, local ), reason );
 		assert.equal( sent.length, count + 1, reason );
 		game.dispose();
 	}

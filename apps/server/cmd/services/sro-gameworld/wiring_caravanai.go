@@ -853,6 +853,10 @@ func (game *gameplayPlane) caravanPickUp(division, name string, itemGID uint32) 
 	}
 	result := game.items.ServerActorPickup(division, name, itemGID)
 	game.publishCaravanAction(c, result)
+	if result.DiagnosticRefusal == action.ServerActorItemGone {
+		// Somebody took it between the shared scan and this step.
+		return false
+	}
 	picked := len(result.Broadcast) > 0
 	if picked {
 		// Re-scan on the very next 100ms tick so the Thief sweeps every nearby

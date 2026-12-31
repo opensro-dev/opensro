@@ -228,7 +228,8 @@ func GrantStarterKit(character *Character, kit []WireItem) int {
 		}
 		slot, ok := firstFreeBagSlot(character)
 		if !ok {
-			log.Warnf("bootstrap: %s has no free bag slot for starter kit item %s", character.Name, item.Codename)
+			// Not a fault: a full bag gets the item at a later login.
+			log.Infof("bootstrap: %s has no free bag slot for starter kit item %s", character.Name, item.Codename)
 			return granted
 		}
 		rows := append([]InventoryRow(nil), character.MissionInventory...)
