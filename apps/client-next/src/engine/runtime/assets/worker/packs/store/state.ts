@@ -53,9 +53,8 @@ export type StoreState = {
 	budgetRead: boolean;
 	admission: Admission;
 	inventory: Inventory;
-	// The shards while open (store/open.ts), and the callers waiting on it.
+	// The shards while open (store/open.ts).
 	opened: Promise<Shards | null> | null;
-	openingWaiters: number;
 	// The legacy cache while it has entries to move (store/legacy.ts).
 	legacy: Cache | null;
 	// The serial chain every write and removal runs on (store/publication.ts).
@@ -87,7 +86,6 @@ export function createStoreState( budgetOf: ( quota: number | undefined ) => num
 		admission: createAdmission(),
 		inventory: createInventory(),
 		opened: null,
-		openingWaiters: 0,
 		legacy: null,
 		tail: Promise.resolve(),
 		pending: new Map(),

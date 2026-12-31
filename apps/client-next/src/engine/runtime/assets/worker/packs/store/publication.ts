@@ -30,8 +30,10 @@ import { noteFailure, type StoreState } from "./state";
 type Bytes = Uint8Array<ArrayBuffer>;
 
 // Bounds on verified bytes waiting for publication (enqueue): copies held in
-// memory, so a burst beyond them skips persistence rather than growing.
-const MAX_PENDING_WRITES = 64;
+// memory, so a burst beyond them skips persistence rather than growing. The
+// bytes are the bound that matters; the count stands above one city's ground
+// (admission.ts MAX_CACHE_WAITERS), whose small files must all be kept.
+const MAX_PENDING_WRITES = 1024;
 const MAX_QUEUED_BYTES = 32 << 20;
 // A put refused for quota evicts this fraction of the inventory (at least
 // one entry) before it is tried once more.
