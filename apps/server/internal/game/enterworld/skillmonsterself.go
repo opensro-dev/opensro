@@ -21,11 +21,18 @@ A complete, unlinked monster self-buff program. The self selector and
 ContinueBasicAttack column distinguish it from player timed effects.
 Admission still measures the skill's range to the enemy. A Group effect also
 reaches every other monster that fights the same enemy.
+
+Drawn marks an effect of the ordinary AI type: the weighted choice draws it
+like an attack, unless the AI table gives it a condition of its own. Overlap
+holds the effect's groups, one per byte: a monster carries one effect of a
+group at a time, and an effect of no group beside any other.
 ================
 */
 type SkillMonsterSelfEffect struct {
 	Pinned        bool
 	Group         bool
+	Drawn         bool
+	Overlap       uint32
 	Tag           uint32
 	First, Second uint32
 }
@@ -37,6 +44,22 @@ const (
 	groupAreaKind  = 1
 	groupAreaShape = 7
 	groupAreaMask  = 1
+)
+
+// The AI type (column 67) of a skill in the ordinary list. The other types
+// are a phase's own skills ('X', 'Y'), the fight's start ('S') and death ('D').
+const (
+	skilldataColAIType = 67
+	aiTypeOrdinary     = "66"
+)
+
+// The original reads three groups of the overlap word and skips two values.
+const (
+	overlapGroupMask  = 0xff
+	overlapGroupBits  = 8
+	overlapGroups     = 3
+	overlapSkippedOne = 29
+	overlapSkippedTwo = 35
 )
 
 /*
@@ -99,7 +122,31 @@ func parseSkillMonsterSelfEffect(fields []string, row *SkillRow) {
 	if effect.Arguments[0] == 0 && effect.Arguments[1] == 0 {
 		return
 	}
-	row.MonsterSelfEffect = SkillMonsterSelfEffect{Pinned: true, Group: group, Tag: effect.Tag, First: effect.Arguments[0], Second: effect.Arguments[1]}
+	row.MonsterSelfEffect = SkillMonsterSelfEffect{Pinned: true, Group: group, Tag: effect.Tag, First: effect.Arguments[0], Second: effect.Arguments[1],
+		Drawn: fields[skilldataColAIType] == aiTypeOrdinary, Overlap: effectOverlapGroups(fields[skilldataColActionOverlap])}
+}
+
+/*
+================
+effectOverlapGroups
+
+The overlap word's groups that count, zero where one does not. Later tables
+write the word signed, so only its bits matter.
+================
+*/
+func effectOverlapGroups(column string) uint32 {
+	word, ok := textdataInt(column)
+	if !ok {
+		return 0
+	}
+	groups := uint32(0)
+	for n := range overlapGroups {
+		group := uint32(word) >> (n * overlapGroupBits) & overlapGroupMask
+		if group != overlapSkippedOne && group != overlapSkippedTwo {
+			groups |= group << (n * overlapGroupBits)
+		}
+	}
+	return groups
 }
 
 /*

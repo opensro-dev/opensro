@@ -18,6 +18,26 @@ import (
 
 /*
 ================
+beginMonsterSelfEffect
+
+A chosen self effect whose target is in reach. One that asks for no target
+is refused while the monster carries an effect of its groups, and the
+monster chooses again; one that asks for a target is cast all the same and
+lands on whoever is free of them.
+================
+*/
+func (rt *Runtime) beginMonsterSelfEffect(division string, instance monster.Instance, enemy monsterCastRecipient, skill enterworld.SkillRow, now int64) simulation.MonsterAttackResult {
+	if !skill.TargetRequired && instance.OverlapHeld(skill.MonsterSelfEffect.Overlap) {
+		return simulation.MonsterAttackResult{TargetAlive: true, Refusal: simulation.MonsterAttackCommandRejected}
+	}
+	if skill.ActionCastingTimeMs > 0 {
+		return rt.prepareMonsterCast(division, instance, enemy, skill, now)
+	}
+	return rt.releaseMonsterSelfEffect(division, instance, enemy.gid, skill, now, nil)
+}
+
+/*
+================
 releaseMonsterSelfEffect
 
 Called under the division action door, after enemy contact admission or
@@ -30,7 +50,8 @@ cast until it is cancelled (client CIDecoSkill_Update 8DC440 returns 0 only afte
 +D0), so without the close every self-buff stayed in each observer's cast
 table until the monster left view.
 
-A group effect also lands on every other monster that fights the target.
+A group effect also lands on every other monster that fights the target. Its
+cast plays even when the caster itself keeps a running effect of its groups.
 ================
 */
 func (rt *Runtime) releaseMonsterSelfEffect(division string, instance monster.Instance, targetGid uint32, skill enterworld.SkillRow, now int64, pending *pendingMonsterCast) simulation.MonsterAttackResult {
@@ -45,9 +66,13 @@ func (rt *Runtime) releaseMonsterSelfEffect(division string, instance monster.In
 		token = atomic.AddUint32(&rt.castTokenCounter, 1)
 	}
 	effectToken := atomic.AddUint32(&rt.castTokenCounter, 1)
-	effect := monster.SelfEffect{SkillID: skill.ID, Token: effectToken, Tag: skill.MonsterSelfEffect.Tag, First: skill.MonsterSelfEffect.First, Second: skill.MonsterSelfEffect.Second, StartedAtMs: now, UntilMs: now + int64(skill.EffectDurationMs)}
+	effect := monster.SelfEffect{SkillID: skill.ID, Token: effectToken, Tag: skill.MonsterSelfEffect.Tag, First: skill.MonsterSelfEffect.First, Second: skill.MonsterSelfEffect.Second, StartedAtMs: now, UntilMs: now + int64(skill.EffectDurationMs),
+		Overlap: skill.MonsterSelfEffect.Overlap}
 	if !rt.Monsters.InstallMonsterSelfEffect(division, instance.Gid, effect, now) {
-		return result
+		if !skill.MonsterSelfEffect.Group || !instance.OverlapHeld(effect.Overlap) {
+			return result
+		}
+		effectToken = 0
 	}
 	var frames []wire.Frame
 	if pending == nil {
@@ -79,7 +104,9 @@ func (rt *Runtime) strengthenComrades(division string, caster, targetGid uint32,
 			continue
 		}
 		effect.Token = atomic.AddUint32(&rt.castTokenCounter, 1)
-		frames = append(frames, rt.attachMonsterTargetEffect(division, gid, skill, effect, now)...)
+		if rt.Monsters.InstallMonsterComradeEffect(division, gid, effect, now) {
+			frames = append(frames, monsterEffectAttachedFrame(gid, skill, effect.Token))
+		}
 	}
 	return frames
 }
@@ -106,12 +133,23 @@ func (rt *Runtime) attachMonsterTargetEffect(division string, gid uint32, skill 
 		}
 		frames = append(frames, wire.Frame{Opcode: wire.OpEndedEffectInstances, Payload: ended})
 	}
-	payload, err := (wire.AttachedEffect{GID: gid, SkillID: skill.ID, InstanceToken: effect.Token, Phase: 2}).Encode(
+	return append(frames, monsterEffectAttachedFrame(gid, skill, effect.Token))
+}
+
+/*
+================
+monsterEffectAttachedFrame
+
+What a monster's observers read when an effect begins on it.
+================
+*/
+func monsterEffectAttachedFrame(gid uint32, skill enterworld.SkillRow, token uint32) wire.Frame {
+	payload, err := (wire.AttachedEffect{GID: gid, SkillID: skill.ID, InstanceToken: token, Phase: 2}).Encode(
 		wire.AttachedEffectLayout{Status: skill.SpawnStatus, Rider: skill.EffectRider})
 	if err != nil {
 		panic(err)
 	}
-	return append(frames, wire.Frame{Opcode: wire.OpAttachedEffect, Payload: payload})
+	return wire.Frame{Opcode: wire.OpAttachedEffect, Payload: payload}
 }
 
 /*
@@ -119,17 +157,17 @@ func (rt *Runtime) attachMonsterTargetEffect(division string, gid uint32, skill 
 landMonsterSelfCast
 
 The wire side of a monster's self cast landing, once its buff is
-installed: the cast's release, the buff attached under its own token,
-and the cast's close queued for when its action ends.
+installed: the cast's release, the buff attached under its own token (0 when
+the caster took none), and the cast's close queued for when its action ends.
 ================
 */
 func (rt *Runtime) landMonsterSelfCast(division string, gid uint32, skill enterworld.SkillRow, token, effectToken uint32, now int64) []wire.Frame {
-	payload, err := (wire.AttachedEffect{GID: gid, SkillID: skill.ID, InstanceToken: effectToken, Phase: 2}).Encode(wire.AttachedEffectLayout{})
-	if err != nil {
-		panic(err)
-	}
 	rt.queueSkillFinalize(division, monsterCastOwner(gid), gid, now+int64(skill.ActionDurationMs), wire.SkillCastFinalizeFrame(token))
-	return []wire.Frame{wire.SkillCastReleaseFrame(token, 0), {Opcode: wire.OpAttachedEffect, Payload: payload}}
+	frames := []wire.Frame{wire.SkillCastReleaseFrame(token, 0)}
+	if effectToken != 0 {
+		frames = append(frames, monsterEffectAttachedFrame(gid, skill, effectToken))
+	}
+	return frames
 }
 
 /*

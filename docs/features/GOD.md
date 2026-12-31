@@ -236,7 +236,9 @@ The Flame Cow King's fire storm (`MSKILL_GOD_FLAME_COWKING_*_ATTACK04`) and the 
 `ATTACK03` take a share of the target's maximum hit points on top of their damage. `Tab_RefAISkill` puts
 both on a 60-second timer, and the reference server never draws such a skill in its weighted choice. The
 server does the same for the bosses in the temple and for their copies in the Survival Arena
-(`world/monster/ai_timed_skills.go`). Their summons and self effects are #7006.
+(`world/monster/ai_timed_skills.go`). Their summons and timed
+self effects are #7006. The Togui Elder's `ATTACK05` has no row in the AI table:
+it is drawn by weight like an attack (`action/monsterdummyattack.go`).
 
 ## Drops (#4892)
 
