@@ -27,12 +27,12 @@ func TestHuntSkillFloor(t *testing.T) {
 		{89, 100, 149600}, {90, 100, 2000}, {100, 100, 2000}, {91, 1, 20}, {91, 0, 0}, {91, -1, -1},
 	} {
 		xp, skill := rates.HuntRewards(nil, tc.level, 5, tc.base)
-		want, _ := rates.PaidRewards(nil, tc.level, 5, tc.base)
+		want, _ := paidRewards(rates, nil, tc.level, 5, tc.base)
 		if xp != want || skill != tc.want {
 			t.Fatalf("level %d, base %d: %d/%d", tc.level, tc.base, xp, skill)
 		}
 	}
-	if _, skill := rates.PaidRewards(nil, 90, 0, 100); skill != 400 {
+	if _, skill := paidRewards(rates, nil, 90, 0, 100); skill != 400 {
 		t.Fatal("quest gained hunting floor", skill)
 	}
 	rates.SkillExpRate = 30

@@ -7,7 +7,10 @@ pacedgain_test.go - tests for pacedgain.go
 */
 package domain
 
-import "testing"
+import (
+	"maps"
+	"testing"
+)
 
 /*
 ================
@@ -64,5 +67,32 @@ func TestPacedGainTakesEachLevelsOwnPace(t *testing.T) {
 	}
 	if got := PacedGain(nil, required, 1, 0, 20); got != 20 {
 		t.Fatalf("no pace priced 20 as %d", got)
+	}
+}
+
+/*
+================
+TestPacedSharesSplitTheWholeGain
+
+The levels a gain reaches and what part of it each one took.
+================
+*/
+func TestPacedSharesSplitTheWholeGain(t *testing.T) {
+	pace := func(level int64) float64 { return map[int64]float64{1: 10, 2: 2, 3: 1}[level] }
+	required := func(level int64) (int64, bool) { return 100, level < 3 }
+	for _, c := range []struct {
+		name        string
+		level, gain int64
+		want        map[int64]float64
+	}{
+		{"inside its level", 1, 9, map[int64]float64{1: 1}},
+		{"over two edges", 1, 80, map[int64]float64{1: 0.125, 2: 0.625, 3: 0.25}},
+		{"a loss", 2, -5, map[int64]float64{2: 1}},
+	} {
+		got := map[int64]float64{}
+		PacedShares(pace, required, c.level, 0, c.gain, func(level int64, share float64) { got[level] += share })
+		if !maps.Equal(got, c.want) {
+			t.Errorf("%s: shares %v, want %v", c.name, got, c.want)
+		}
 	}
 }
