@@ -372,7 +372,8 @@ func (rt *Runtime) SkillPointsUpdater() func(*enterworld.Character, int64) ([]wi
 GrowthGain
 
 What one committed grant moved: the levels it brought, the EXP the level walk
-applied (negative for a loss), the skill EXP, and the whole skill points paid.
+applied (negative for a loss), the skill EXP, and the whole skill points that
+reached the balance.
 ================
 */
 type GrowthGain struct {
@@ -643,6 +644,7 @@ func (rt *Runtime) commitExperience(
 		return nil, false, 0
 	}
 	spMinted := int64(0)
+	heldSP := coercePoints(character.SkillPoints)
 	next := character.Snapshot()
 	expDelta = clampExpDelta(expDelta)
 	skillExpDelta = clampSkillExpDelta(skillExpDelta)
@@ -851,7 +853,9 @@ func (rt *Runtime) commitExperience(
 		character.VisualFlags = next.VisualFlags
 	}
 	rt.reportGrowth(character, GrowthGain{
-		Levels: walk.levelsGained, Exp: walk.applied, SkillExp: skillExpDelta, SkillPoints: spMinted,
+		Levels: walk.levelsGained, Exp: walk.applied, SkillExp: skillExpDelta,
+		// What landed: a balance at its cap takes less than was minted.
+		SkillPoints: coercePoints(character.SkillPoints) - heldSP,
 	}, coercePoints(character.SkillPoints))
 	// The transport's bag grows with its owner (#4490 U11-01): after the
 	// level commit, a fresh 0x3158 record carries the grown capacity.

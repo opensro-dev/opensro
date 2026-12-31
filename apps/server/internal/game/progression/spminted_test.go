@@ -9,6 +9,7 @@ spminted_test.go - the SP-mint observation the guild GP accrual counts
 package progression
 
 import (
+	"math"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -101,5 +102,31 @@ func TestGrowthCommittedReportsWhatLanded(t *testing.T) {
 	}
 	if balances[0] != 2 || balances[1] != 2 || balances[2] != 6 {
 		t.Fatalf("balances %v, want [2 2 6]", balances)
+	}
+}
+
+/*
+================
+TestGrowthCommittedReportsOnlyWhatTheBalanceTakes
+
+At the top of the balance a grant mints two skill points and one or none of
+them lands. The guild still counts both; the player's history must not.
+================
+*/
+func TestGrowthCommittedReportsOnlyWhatTheBalanceTakes(t *testing.T) {
+	for room := int64(0); room < 3; room++ {
+		character := levelupTestCharacter()
+		held := math.MaxInt32 - room
+		character.SkillPoints = &held
+		runtime := newTestRuntime(character)
+		var minted, landed, balance int64
+		runtime.SPMintedHook = func(_ *enterworld.Character, sp int64) { minted = sp }
+		runtime.GrowthCommitted = func(_ *enterworld.Character, gain GrowthGain, after int64) {
+			landed, balance = gain.SkillPoints, after
+		}
+		runtime.GrantExperience(character, 0, 950, 0)
+		if minted != 2 || landed != room || balance != math.MaxInt32 {
+			t.Fatalf("with room for %d: minted %d, reported %d and a balance of %d", room, minted, landed, balance)
+		}
 	}
 }
