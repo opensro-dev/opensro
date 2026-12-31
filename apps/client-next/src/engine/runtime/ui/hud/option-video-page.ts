@@ -41,6 +41,7 @@ const RECORD_ID = 25;
 const VIDEO_RESOLUTION_SLOT = -1;
 export const VIDEO_BRIGHTNESS_SLOT = -2;
 export const VIDEO_FRAME_LIMIT_SLOT = -3;
+const FRAME_LIMIT_HELP = "A 60 Hz display normally shows up to 60 FPS.";
 export const VIDEO_VISIBLE_ROWS = 6;
 const VIDEO_ROW_INSET = 7;
 const VIDEO_ROW = [ 308, 28 ] as const;
@@ -74,8 +75,8 @@ The video record's rows and the port's frame rate below them.
 ================
 */
 export function optionVideoRows(): readonly VideoRow[] {
-	const entries = frameLimits().map( fps => fps ? `${fps} FPS` : "Display refresh rate" );
-	return [ ...videoRows(), { slot: VIDEO_FRAME_LIMIT_SLOT, key: "Frame rate", entries, supported: true } ];
+	const entries = frameLimits().map( fps => fps ? `Up to ${fps} FPS` : "Display refresh rate" );
+	return [ ...videoRows(), { slot: VIDEO_FRAME_LIMIT_SLOT, key: "Frame rate limit", entries, supported: true } ];
 }
 
 /*
@@ -250,6 +251,7 @@ function drawChoices( frame: UiAuthoredFrame, draw: OptionPaint, open: VideoComb
 		frame.controls.push( {
 			id: "option-video-choice:" + open.slot + ":" + i,
 			label,
+			helpText: open.slot === VIDEO_FRAME_LIMIT_SLOT ? FRAME_LIMIT_HELP : undefined,
 			rect: cell,
 			kind: "button",
 			selected,
