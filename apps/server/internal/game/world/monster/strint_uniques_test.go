@@ -291,6 +291,67 @@ func TestStrIntUniquesMissingBaseFails(t *testing.T) {
 
 /*
 ================
+TestStrIntEventBossesHaveNoField
+
+An event boss gets both copies on either setting and never a nest, not even
+where the data gives the boss one. An area that is not installed takes its
+boss's copies with it, and the bosses after it keep their reference ids.
+================
+*/
+func TestStrIntEventBossesHaveNoField(t *testing.T) {
+	const absent, nested = 0, 1
+	base := strIntTestTemplate()
+	for index, codename := range strIntEventBases {
+		if index == absent {
+			continue
+		}
+		id := uint32(2000 + index)
+		base.Refs[id] = MonsterRef{RefObjID: id, Codename: codename, Name: codename, Level: 90, MaxHP: 9000, MonsterType: 3}
+	}
+	base.Nests = append(base.Nests, NestRow{SpawnPoint: SpawnPoint{RefObjID: 2000 + nested, RegionID: 2001}, HiveKey: "boss"})
+	first := strIntRefBase + uint32(len(strIntUniqueBases)*len(strIntVariants))
+	for _, where := range []StrIntUniques{StrIntEvents, StrIntField} {
+		got, err := AppendStrIntUniques(base, where)
+		if err != nil {
+			t.Fatalf("AppendStrIntUniques(%d): %v", where, err)
+		}
+		if _, exists := got.Refs[first+absent]; exists {
+			t.Errorf("setting %d: a boss that is not installed has a copy", where)
+		}
+		// The client's model table (strIntUniqueModels) and its test hold
+		// these two as well: a changed order breaks the copies' models.
+		if seth, last := got.Refs[5001040].Codename, got.Refs[5001057].Codename; seth != "MOB_SD_SETH_STR" || last != "MOB_ARABIA_MAD_GENERAL_INT" {
+			t.Errorf("setting %d: references 5001040 and 5001057 are %q and %q", where, seth, last)
+		}
+		for index := absent + 1; index < len(strIntEventBases); index++ {
+			checkEventCopies(t, got, strIntEventBases[index], first+uint32(index*len(strIntVariants)))
+		}
+	}
+}
+
+/*
+================
+checkEventCopies
+
+The STR and INT copy of one event boss, from reference id first on.
+================
+*/
+func checkEventCopies(t *testing.T, template Template, codename string, first uint32) {
+	t.Helper()
+	for index, variant := range strIntVariants {
+		id := first + uint32(index)
+		ref := template.Refs[id]
+		if ref.Codename != codename+variant.suffix || ref.UniqueBuild != variant.build || ref.BaseCodename() != codename {
+			t.Errorf("reference %d is %q for build %d, want %s%s", id, ref.Codename, ref.UniqueBuild, codename, variant.suffix)
+		}
+		if ref.Level != 90 || ref.MaxHP != 9000 || len(nestsOfRef(template.Nests, id)) != 0 {
+			t.Errorf("%s is not the boss without its nests: %+v", ref.Codename, ref)
+		}
+	}
+}
+
+/*
+================
 TestStrIntUniquesReferenceCollisionFails
 ================
 */
@@ -319,6 +380,7 @@ func TestStrIntBaseCodename(t *testing.T) {
 	}{
 		{"MOB_CH_TIGERWOMAN_STR", "MOB_CH_TIGERWOMAN", true},
 		{"MOB_EU_KERBEROS_INT", "MOB_EU_KERBEROS", true},
+		{"MOB_SD_SETH_STR", "MOB_SD_SETH", true},
 		{"MOB_CH_TIGERWOMAN", "", false},
 		{"MOB_TQ_BLACKSNAKE_L3", "", false},
 		{"MOB_TQ_SNAKEGENERAL_CLON", "", false},
