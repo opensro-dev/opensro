@@ -15,6 +15,8 @@ import {
 	FORTRESS_WAR_APPLY_ROWS,
 	FORTRESS_WAR_APPLY_SLOT_HEIGHT,
 	FORTRESS_WAR_APPLY_SLOT_WIDTH,
+	fortressClock,
+	fortressDay,
 	fortressWarDates,
 	fortressWarFormat,
 	type FortressWarSlot
@@ -126,20 +128,25 @@ export function drawFortressWar( frame: UiAuthoredFrame, draw: AuthoredArtPaint,
 		name: view.panel,
 		initial: [ Math.max( 0, (frame.w - width) / 2 ), Math.max( 0, (frame.h - height) / 2 ), width, height ]
 	} );
-	const dateLine = ( node: AuthoredControl | undefined, caption: string, format: string, numbers: number[] ) => {
+	const dateLine = ( id: number, format: string, values: readonly string[] ) => {
+		const node = byId( id );
 		if ( !node ) return;
-		const value = frame.copy( caption ) + " : " + fortressWarFormat( frame.copy( format ), numbers );
-		draw.authoredText( frame, { node, ox: px, oy: py, value } );
+		draw.authoredText( frame, { node, ox: px, oy: py, value: fortressWarFormat( frame.copy( format ), values ) } );
 	};
+	const day = ( month: number, date: number ) => fortressDay( month, date, frame.copy );
 
 	draw.nativeFrame( frame, { node: root, px, py, caption: frame.copy( root.text ), closeId: "fortress-war-close" } );
 	draw.nativePage( frame, { layout, px, py, exclude: LIVE_CONTROLS } );
 	const cap = byId( HEADER_CAP );
 	if ( cap ) draw.authoredImage( frame, { node: cap, ox: px, oy: py } );
 	if ( view.warStart ) {
-		const dates = fortressWarDates( view.warStart );
-		dateLine( byId( WAR_DATE ), "UIIT_STT_FORT_OFFICAL_TEXT1", "UIIT_STT_FORT_ETC_SCHEDULE1", dates.war );
-		dateLine( byId( APPLY_DATE ), "UIIT_STT_FORT_OFFICAL_TEXT2", "UIIT_STT_FORT_ETC_SCHEDULE2", dates.apply );
+		const { war, apply } = fortressWarDates( view.warStart ), [month, date, from, until] = war;
+		const hours = [ fortressClock( from ), fortressClock( until ) ];
+		dateLine( WAR_DATE, "UIIT_PORT_FORTRESS_WAR_HOURS", [ day( month, date ), ...hours ] );
+		dateLine( APPLY_DATE, "UIIT_PORT_FORTRESS_APPLY_DAYS", [
+			day( apply[0], apply[1] ),
+			day( apply[2], apply[3] )
+		] );
 	}
 	for ( const id of HEADS ) {
 		const node = byId( id );

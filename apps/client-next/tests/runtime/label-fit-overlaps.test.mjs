@@ -256,9 +256,9 @@ async function openRecipe( id, seed = state => state ) {
 // shortened run the old repair cut it to.
 const WINDOWS = [
 	{ id: "breadth:guild-union", on: [ "Number of", "guilds" ], cut: "Number o..." },
-	{ id: "open-window:Guild", on: [ "Guild", "master" ], cut: "Guild ma..." },
-	{ id: "reach:guild-war-agreement", on: [ "Compensation" ], cut: "Compe..." },
-	{ id: "inspect:guild-war-declaration", on: [ "Compensation" ], cut: "Compe..." },
+	{ id: "open-window:Guild", on: [ "Guild master" ], cut: "Guild ma..." },
+	{ id: "reach:guild-war-agreement", on: [ "Reward" ], cut: "Compe..." },
+	{ id: "inspect:guild-war-declaration", on: [ "Reward" ], cut: "Compe..." },
 	{ id: "inspect:inventory-split", on: [ "Retained", "number", "Distributed", "number" ], cut: "Retained ..." },
 	// #3712: the academy's level value, the matching search labels and
 	// the job ranking's title of level.
@@ -320,9 +320,10 @@ function lineNamed( quads, text ) {
 
 test("a caption wider than its plate takes the narrow face (#3712)", async () => {
 	const matching = await openRecipe( "inspect:academy-matching" );
-	const graduates = lineNamed( matching, "Graduates" ), member = lineNamed( matching, "Member" );
-	// The heads keep a gap; natively "Graduates" runs into "Member".
-	assert.ok( graduates.rect[2] < member.rect[0], `${graduates.rect} | ${member.rect}` );
+	// The heads keep a gap; natively "Graduates" runs into "Member", and even
+	// the narrow face fills its head to the rims.
+	const alumni = lineNamed( matching, "Alumni" ), member = lineNamed( matching, "Member" );
+	assert.ok( alumni.rect[2] + 4 < member.rect[0], `${alumni.rect} | ${member.rect}` );
 	const dismiss = lineNamed( await openRecipe( "breadth:academy-master" ), "Dismiss" );
 	assert.ok( dismiss.rect[2] - dismiss.rect[0] < DISMISS_PLATE - 4, `${dismiss.rect}` );
 });
@@ -394,8 +395,8 @@ test("the merchant, stall and Item Mall labels stay inside their art (#3728)", a
 
 	// Tabs: Magic Pang's selected "Equipment" (69 pixels bold) ran past
 	// both edges of its 60-pixel tab; on, it reads in the narrow face
-	// inside it. The stall's "Items to sell" only nears its 80-pixel tab's
-	// edges and keeps the native bold.
+	// inside it. The stall's "Items to sell" (77 of its tab's 80 pixels in
+	// bold) takes the regular weight.
 	const pang = await openRecipe( "opener:Magic Pang" ), equipment = lineNamed( pang, "Equipment" );
 	const pangTab = pang.find( q =>
 		String( q.texture?.src ?? q.texture ).endsWith( "com_tab_on.texture" ) &&
@@ -409,7 +410,8 @@ test("the merchant, stall and Item Mall labels stay inside their art (#3728)", a
 	const stall = await openRecipe( "seeded", state => {
 		state.gameplay.stall = seedJourney( "stall-owner" ).gameplay.stall;
 	} );
-	assert.ok( !lines( stall ).some( l => l.text === "Items to sell" ), "the stall tab stays bold" );
+	const sell = lineNamed( stall, "Items to sell" ).rect, sellTab = artRect( stall, "com_long_tab_on.texture" );
+	assert.ok( sell[0] >= sellTab[0] + 4 && sell[2] <= sellTab[0] + sellTab[2] - 4, `${sell} on ${sellTab}` );
 
 	// Item Mall: natively "32 spaces" is drawn on its bag icon; "32" over
 	// "spaces" starts right of it.

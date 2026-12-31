@@ -151,6 +151,30 @@ export function fitLines(
 	return null;
 }
 
+// Shipped words that no face fits in their place, in fewer words.
+const SHORT_CAPTIONS: Readonly<Record<string, string>> = {
+	"Block Registration": "Block",
+	"Check Completion": "Confirm",
+	"Compensation": "Reward",
+	"Extend storage": "Extend",
+	"Graduates": "Alumni",
+	"Position allocating": "Positions",
+	"Silk Charge History": "Silk history",
+	"Type the name of the guild on which you want to proclaim war.": "Name the guild you want to declare war on."
+};
+
+/*
+================
+shortCaption
+
+Port-only: a text's shorter wording for a place that no face of the whole
+one fits; the text itself when it has none.
+================
+*/
+export function shortCaption( value: string ): string {
+	return SHORT_CAPTIONS[value] ?? value;
+}
+
 // Words a cut caption never ends on: they only lead into what was cut.
 // Space-delimited, so a lookup is " " + word + " ".
 const CAPTION_TRAILING_WORDS = " a an the for of to in on with and or ";

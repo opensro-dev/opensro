@@ -121,9 +121,9 @@ for ( const write of [ false, true ] ) {
 test("the letter popups' and page's long captions fit their plates", () => {
 	for (
 		const { write, id, full } of [
-			{ write: false, id: "letter-read-delete", full: "Delete message" },
+			{ write: false, id: "letter-read-delete", full: "Delete" },
 			{ write: false, id: "letter-delete", full: "Delete message" },
-			{ write: true, id: "letter-write-send", full: "Send message" }
+			{ write: true, id: "letter-write-send", full: "Send" }
 		]
 	) {
 		const { fixture, output } = openLetter( { write } );
@@ -184,8 +184,8 @@ space glyph draws nothing). Proves a label reads in full, not ellipsized.
 ================
 */
 function bandText( scene, px, py, x0, x1, y0, y1 ) {
-	const glyphs = fontAtlas.fonts["0"].glyphs, byUv = new Map();
-	for ( const [cp, g] of Object.entries( glyphs ) ) {
+	const byUv = new Map();
+	for ( const [cp, g] of [ "0", "1" ].flatMap( face => Object.entries( fontAtlas.fonts[face].glyphs ) ) ) {
 		byUv.set( `${g.x},${g.y},${g.width},${g.height}`, String.fromCodePoint( Number( cp ) ) );
 	}
 	const quads = scene.quads.filter( q =>

@@ -49,6 +49,18 @@ export const FORTRESS_COPY = {
 	UIIT_PORT_FORTRESS_INTRO_EMPTY: "No introduction has been written yet.",
 	UIIT_PORT_FORTRESS_INTRO_EDIT: "Edit",
 	UIIT_PORT_FORTRESS_INTRO_PROMPT: "Write the fortress introduction.",
+	// The official's four buttons. The shipped captions ("Application for
+	// defending") are up to 140 pixels wide on a 76-pixel button.
+	UIIT_PORT_FORTRESS_JOIN_SIEGE: "Join siege",
+	UIIT_PORT_FORTRESS_JOIN_DEFENSE: "Join defense",
+	UIIT_PORT_FORTRESS_QUIT_SIEGE: "Quit siege",
+	UIIT_PORT_FORTRESS_QUIT_DEFENSE: "Quit defense",
+	// The war's dates. The shipped lines ("Application period for Fortress
+	// War : 12 month 24 day ~ 12 month 26 day") are wider than their frame.
+	UIIT_PORT_FORTRESS_MONTHS: "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+	UIIT_PORT_FORTRESS_APPLY_DAYS: "Applications: %s to %s",
+	UIIT_PORT_FORTRESS_WAR_HOURS: "Fortress War: %s, %s to %s (server time)",
+	UIIT_PORT_FORTRESS_WAR_DATE: "%s, %s %d, %s",
 	// When taxes may be changed or collected: AllowSiegeTaxJob in the server's
 	// schedule.cfg (fortress-tax.test.mjs holds the two together). The tax
 	// window shows it, and the refusal outside it (fortress-tax-notice.ts)

@@ -13116,7 +13116,7 @@ Only the original modal policy retires controls outside the question.
 						layouts: resLayoutResources.collection(),
 						state: collectionBook.state(),
 						copy: hudCopy,
-						measure: value => text.run( value, 0 ).width
+						measure: ( value, fontIndex = 0 ) => text.run( value, 0, fontIndex ).width
 					} );
 				}
 				// Port-only (#3648 slice 5): the score strip over the
