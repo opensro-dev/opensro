@@ -47,9 +47,9 @@ func TestNamedEventZoneStripsTheYawSuffix(t *testing.T) {
 		{"_r30", "", false},
 		{"r30", "", false},
 	} {
-		zone, ok := namedEventZone(probe.name)
+		zone, ok := simulation.NamedEventZone(probe.name)
 		if zone != probe.zone || ok != probe.ok {
-			t.Fatalf("namedEventZone(%q) = %q, %v, want %q, %v", probe.name, zone, ok, probe.zone, probe.ok)
+			t.Fatalf("simulation.NamedEventZone(%q) = %q, %v, want %q, %v", probe.name, zone, ok, probe.zone, probe.ok)
 		}
 	}
 }

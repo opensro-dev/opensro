@@ -86,8 +86,8 @@ fortressStructures
 
 Every fortress structure the validator's structure-zones.json places,
 whichever fortresses the build imported: the rows an INS_FORT_ event zone
-names, as the structure spawner reads them (the doorway rows with an
-"_R0" suffix are no structure). The native fortress must be among them;
+names, as the structure spawner reads them (a "_R0" row stands under the
+name without the suffix). The native fortress must be among them;
 the test logs which fortresses it covered.
 ================
 */
@@ -112,6 +112,9 @@ func fortressStructures(t *testing.T, v *WaterValidator) []fortressStructure {
 	var out []fortressStructure
 	codes := map[string]bool{}
 	for _, zone := range file.Zones {
+		if name, named := simulation.NamedEventZone(strings.ToLower(zone.Name)); named {
+			zone.Name = name
+		}
 		if !structureZones[zone.Name] || !strings.HasPrefix(zone.Name, fortressZonePrefix) || len(zone.Name) <= len(fortressZonePrefix)+fortressCodeLength {
 			continue
 		}
