@@ -20,6 +20,9 @@ const SWING = "/assets/audio/sfx/swing.wav";
 const HIT = "/assets/audio/sfx/hit.wav";
 const VOICE = "/assets/audio/sfx/voice.wav";
 const SPELL = "/assets/audio/sfx/spell.wav";
+// Sorted before the player's own, so their place in the list is a choice.
+const PEER_CAST = "/assets/audio/sfx/a-peer-cast.wav";
+const PEER_VOICE = "/assets/audio/sfx/a-peer-voice.wav";
 // The character effects owner's admitted catalogue: skill 3's stage sound.
 const EFFECTS = { 3: { stages: [ { sound: SPELL } ] } };
 // effectsound, roster, npc, anim and skillAudioData: the effect records
@@ -38,15 +41,19 @@ function fixture() {
 				{ object: "PLAYER", skillId: "-", publicPath: SWING },
 				{ object: "PLAYER", skillId: "BASIC", publicPath: HIT },
 				{ object: "PCM", skillId: "-", publicPath: VOICE },
-				{ object: "PLAYER", skillId: "UNLEARNED", publicPath: "/assets/audio/unlearned.wav" }
+				{ object: "PLAYER", skillId: "UNLEARNED", publicPath: "/assets/audio/unlearned.wav" },
+				{ object: "PEER", skillId: "-", publicPath: PEER_VOICE },
+				{ object: "PLAYER", skillId: "PEER_CAST", publicPath: PEER_CAST }
 			]
 		},
-		"/assets/char/roster.json": { models: [ { refObjId: 1, codename: "HERO" } ] },
+		"/assets/char/roster.json": {
+			models: [ { refObjId: 1, codename: "HERO" }, { refObjId: 7, codename: "PEER" } ]
+		},
 		"/assets/npc/manifest.json": { models: { auxiliary: { codename: "res/auxiliary.bsr" } } },
 		"/assets/anim/manifest.json": { models: { HERO: { soundProfileName: "PCM" } } },
 		"/assets/data/skillAudioData.json": {
 			format: "sro-skill-audio",
-			skillAudioRows: [ "2\t0\tBASIC_01\tBASIC", "3\t2\tCHILD\tCHILD" ]
+			skillAudioRows: [ "2\t0\tBASIC_01\tBASIC", "3\t2\tCHILD\tCHILD", "5\t0\tPEER_CAST_01\tPEER_CAST" ]
 		}
 	};
 	const calls = [], pending = new Map();
@@ -102,6 +109,11 @@ function fixture() {
 	return { assets, calls, pending, documents };
 }
 const gameplay = { localGid: 10, skills: [ 3 ], casts: [], inventory: [] };
+// A neighbour, and the skill only they cast.
+const neighbour = { gid: 11, refObjId: 7, kind: "player" };
+const peerCast = /** @type {import("../../src/engine/contracts/gameplay.ts").CastState} */ (
+	/** @type {unknown} */ ({ skill: 5 })
+);
 const entities = [ { gid: 10, refObjId: 1, kind: "local-player" } ];
 
 test("preparation resolves inherited skill groups and only resident sound profiles", () => {
@@ -114,6 +126,20 @@ test("preparation resolves inherited skill groups and only resident sound profil
 	assert.ok( !calls.includes( "/assets/skill/effectRecords.json" ), "the effect records are not loaded again" );
 	owner.step( { ...gameplay, skills: [] }, entities, EFFECTS );
 	assert.deepEqual( owner.paths(), [ SWING, VOICE ].sort() );
+	owner.dispose();
+});
+
+test("everyone else's sounds follow the player's own and never hold world entry", () => {
+	const { assets } = fixture(), owner = createSoundPreparation( assets, ROOT );
+	const crowd = [ neighbour, ...entities ];
+	const scene = { ...gameplay, casts: [ peerCast ] };
+	for ( let i = 0; i < 8; i++ ) owner.step( scene, crowd, EFFECTS );
+	const own = [ HIT, SPELL, SWING, VOICE ].sort();
+	assert.deepEqual( owner.required(), own );
+	assert.deepEqual( owner.paths(), [ ...own, PEER_CAST, PEER_VOICE ] );
+	// Learning the skill a neighbour casts makes its sound the player's own.
+	owner.step( { ...scene, skills: [ 3, 5 ] }, crowd, EFFECTS );
+	assert.ok( owner.required().includes( PEER_CAST ) );
 	owner.dispose();
 });
 
@@ -293,12 +319,12 @@ function installAudioContext( t, decodes, started ) {
 settleAudioFrame
 ================
 */
-async function settleAudioFrame( state, seconds, bytes ) {
+async function settleAudioFrame( state, seconds, bytes, around = entities ) {
 	for ( const resolve of state.decodes.splice( 0 ) ) {
 		resolve( { length: bytes / 4, numberOfChannels: 1, sampleRate: 96000 } );
 	}
 	await new Promise( setImmediate );
-	state.audio.prepareCombat( gameplay, entities, EFFECTS );
+	state.audio.prepareCombat( gameplay, around, EFFECTS );
 	state.audio.step( seconds, [ 0, 0, 0 ] );
 }
 
@@ -314,7 +340,7 @@ function residencyFixture( t ) {
 	t.after( () => audio.dispose() );
 	audio.unlock();
 	audio.prepareCombat( gameplay, entities, EFFECTS );
-	return { audio, calls, decodes, started };
+	return { audio, assets, calls, decodes, started };
 }
 
 test("a prepared scene larger than the cache admits without endless warmup", async t => {
@@ -337,6 +363,49 @@ test("a prepared scene larger than the cache admits without endless warmup", asy
 	state.audio.enqueue( { id: "demand", path: missing, gain: 1, x: 0, y: 0, z: 0, expires: 10 } );
 	for ( let frame = 0; frame < 5; frame++ ) await settleAudioFrame( state, 2 + frame / 60, 10 << 20 );
 	assert.equal( state.started.length, 1, "An evicted sound is available on renewed demand" );
+	assert.equal( state.audio.error(), null );
+});
+
+// Decoded MiB of each sound: at 6 the neighbour's fits beside the player's
+// four until a cue needs its room, at 7 it never fits and must not push.
+for ( const size of [ 6, 7 ] ) {
+	test(`a neighbour's ${size} MiB sound loads after entry and never displaces the player's own`, async t => {
+		const state = residencyFixture( t );
+		const crowd = [ ...entities, neighbour ];
+		for ( let frame = 0; frame < 50 && !state.audio.ready(); frame++ ) {
+			await settleAudioFrame( state, frame / 60, size << 20, crowd );
+		}
+		assert.equal( state.audio.ready(), true );
+		const held = () => state.audio.snapshot().buffers.map( buffer => buffer.path ).sort();
+		assert.ok( !held().includes( PEER_VOICE ), "entry did not wait" );
+		for ( let frame = 0; frame < 10; frame++ ) await settleAudioFrame( state, 1 + frame / 60, size << 20, crowd );
+		assert.ok( state.calls.includes( PEER_VOICE ), "the neighbour's sound still loads" );
+		assert.equal( held().includes( PEER_VOICE ), size === 6 );
+		const cue = "/assets/audio/cue.wav";
+		state.audio.enqueue( { id: "cue", path: cue, gain: 1, x: 0, y: 0, z: 0, expires: 10 } );
+		for ( let frame = 0; frame < 5; frame++ ) await settleAudioFrame( state, 2 + frame / 60, 4 << 20, crowd );
+		assert.deepEqual( held(), [ HIT, SPELL, SWING, VOICE, cue ].sort() );
+		assert.equal( state.audio.error(), null );
+	});
+}
+
+test("a neighbour's sound that cannot be downloaded is no session failure", async t => {
+	const state = residencyFixture( t );
+	const crowd = [ ...entities, neighbour ];
+	const take = state.assets.take, request = state.assets.request, refused = new Set();
+	state.assets.request = ( url, limit, decode ) => {
+		const id = request( url, limit, decode );
+		if ( url.endsWith( PEER_VOICE ) ) refused.add( id );
+		return id;
+	};
+	state.assets.take = id => {
+		const result = take( id );
+		if ( !result || !refused.has( id ) ) return result;
+		return { kind: /** @type {const} */ ("error"), id, error: "offline", transient: true };
+	};
+	for ( let frame = 0; frame < 60; frame++ ) await settleAudioFrame( state, frame / 60, 1 << 20, crowd );
+	assert.ok( refused.size > 0 );
+	assert.equal( state.audio.ready(), true );
 	assert.equal( state.audio.error(), null );
 });
 
@@ -411,7 +480,7 @@ for ( const enabled of [ false, true ] ) {
 				} :
 				undefined
 		};
-		for ( let i = 0; i < 8; i++ ) owner.step( scene, [ ...entities, { refObjId: 2 } ], EFFECTS );
+		for ( let i = 0; i < 8; i++ ) owner.step( scene, [ ...entities, { gid: 11, refObjId: 2 } ], EFFECTS );
 		assert.equal( owner.error(), null );
 		assert.equal( owner.paths().includes( "/assets/audio/sfx/prim/snd/cos/cos_bear2_shout1.wav" ), enabled );
 		for ( const name of [ "usk_cleric_heal_target_a.wav", "usk_cleric_rebirth_target_a.wav" ] ) {
