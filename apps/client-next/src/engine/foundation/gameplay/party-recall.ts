@@ -7,7 +7,8 @@ The two attendant NPCs inside Forgotten World layers carry the later
 client's services: NPC_FWORLD_RECALL_PARTY opens a party roster and
 recalls one member into the leader's layer, NPC_INS_EXIT_TELEPORT sends
 the player back to their entry point (forgotten-world-party-recall-exit-
-v1188.md claims 2-4). This module owns the wire: the four C->S requests
+v1188.md claims 2-4). The Cave of Discipline's exit,
+NPC_SIEGE_DUNGEON_TELEPORT, asks the same way (#7187). This module owns the wire: the four C->S requests
 (0x7519 roster, 0x751B pick, 0x751C answer, 0x751D exit), the native
 refusal-code router and the roster's status labels.
 
@@ -31,15 +32,28 @@ export const RECALL_PICK_REQUEST_OPCODE = 0x751b; // port-only: native picks on 
 export const RECALL_ANSWER_REQUEST_OPCODE = 0x751c;
 export const ATTENDANT_EXIT_REQUEST_OPCODE = 0x751d;
 
-// The two codenames whose talk windows carry these rows (finding claim 4).
+// The codenames whose talk windows carry these rows (finding claim 4), and
+// the Cave of Discipline's own exit.
 export const FW_RECALL_PARTY_CODENAME = "NPC_FWORLD_RECALL_PARTY";
 export const FW_INSTANCE_EXIT_CODENAME = "NPC_INS_EXIT_TELEPORT";
+export const SIEGE_DUNGEON_EXIT_CODENAME = "NPC_SIEGE_DUNGEON_TELEPORT";
+
+/*
+================
+isInstanceExitCodename
+
+Whether a catalogue codename names an NPC that sends the player out.
+================
+*/
+function isInstanceExitCodename( codename: string | undefined ): boolean {
+	return codename === FW_INSTANCE_EXIT_CODENAME || codename === SIEGE_DUNGEON_EXIT_CODENAME;
+}
 
 /*
 ================
 isAttendantCodename
 
-Whether a catalogue codename names one of the two attendants. Their
+Whether a catalogue codename names an attendant or an exit. Their
 services are later-client select-answer options with no v1.150
 capability-word bit, so their selection grants project to word 0; the
 later client opens their talk window from the option set, so the port
@@ -47,7 +61,7 @@ decides the same question by codename.
 ================
 */
 export function isAttendantCodename( codename: string | undefined ): boolean {
-	return codename === FW_RECALL_PARTY_CODENAME || codename === FW_INSTANCE_EXIT_CODENAME;
+	return codename === FW_RECALL_PARTY_CODENAME || isInstanceExitCodename( codename );
 }
 
 // The roster's native status bytes.
@@ -245,7 +259,7 @@ export function godRecallWaitLabel( cooldownMinutes: number, copy: ( symbol: str
 ================
 attendantTalkRows
 
-The rows the two attendant codenames add to the talk window (finding
+The rows the attendant and exit codenames add to the talk window (finding
 claim 4: row 0x3D UIIT_PAG_PARTY_SUMMON, row 0x3E UIIT_STT_DUNGEON_EXIT).
 Every other NPC gets none. The English fallbacks are port-only: the two
 keys ship through the later-client text completion, but a catalogue
@@ -259,7 +273,7 @@ export function attendantTalkRows(
 	if ( codename === FW_RECALL_PARTY_CODENAME ) {
 		return [ { id: "npc-party-recall", label: copy( "UIIT_PAG_PARTY_SUMMON" ) || "Summon party" } ];
 	}
-	if ( codename === FW_INSTANCE_EXIT_CODENAME ) {
+	if ( isInstanceExitCodename( codename ) ) {
 		return [ { id: "npc-instance-exit", label: copy( "UIIT_STT_DUNGEON_EXIT" ) || "Exit dungeon" } ];
 	}
 	return [];

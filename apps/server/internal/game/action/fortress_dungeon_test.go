@@ -116,7 +116,7 @@ func TestDungeonWithoutItsMapStaysShut(t *testing.T) {
 		if got := domain.CharacterWorldInstance(d.character); got != world {
 			t.Fatalf("standing %v: the refused entrant moved to world %#x", standing, got)
 		}
-		if snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID); snapshot.Creations != creations || snapshot.Inside != 0 {
+		if snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID); snapshot.Creations != creations || dungeonInside(d) != 0 {
 			t.Fatalf("standing %v: snapshot = %+v, want %d creations and nobody inside", standing, snapshot, creations)
 		}
 	}
@@ -479,6 +479,18 @@ func wearDungeonRelation(t *testing.T, d *doorRuntime, suit bool) {
 
 /*
 ================
+dungeonInside
+
+How many the standing cave reports inside.
+================
+*/
+func dungeonInside(d *doorRuntime) int {
+	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
+	return d.rt.dungeonResidents(testDivision, snapshot.Lease)
+}
+
+/*
+================
 TestDungeonEnterRefusals
 
 The entry's refusal order ahead of any condition or price: fortress,
@@ -539,16 +551,14 @@ func TestDungeonEnterChargesOnceAndCounts(t *testing.T) {
 	if gold, points := dungeonBalances(t, d); gold != 600_000 || points != 3_000 {
 		t.Fatalf("entrant gold and guild points after entry = %d, %d; want 600000, 3000", gold, points)
 	}
-	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
-	if snapshot.Inside != 1 {
-		t.Fatalf("inside after entry = %d, want 1", snapshot.Inside)
+	if got := dungeonInside(d); got != 1 {
+		t.Fatalf("inside after entry = %d, want 1", got)
 	}
 	if status := d.rt.ReturnCharacterFromInstance(testDivision, d.character); status != instance.Success {
 		t.Fatalf("return from the cave: status %d", status)
 	}
-	snapshot, _ = d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
-	if snapshot.Inside != 0 {
-		t.Fatalf("inside after return = %d, want 0", snapshot.Inside)
+	if got := dungeonInside(d); got != 0 {
+		t.Fatalf("inside after return = %d, want 0", got)
 	}
 	// Back before the manager (selected again, as a player clicks it),
 	// the query shows the standing cave, the emptied count and this
@@ -564,9 +574,8 @@ func TestDungeonEnterChargesOnceAndCounts(t *testing.T) {
 	if gold, points := dungeonBalances(t, d); gold != 600_000 || points != 3_000 {
 		t.Fatalf("entrant gold and guild points after free re-entry = %d, %d; want the first charge only", gold, points)
 	}
-	snapshot, _ = d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
-	if snapshot.Inside != 1 {
-		t.Fatalf("inside after re-entry = %d, want 1", snapshot.Inside)
+	if got := dungeonInside(d); got != 1 {
+		t.Fatalf("inside after re-entry = %d, want 1", got)
 	}
 }
 
@@ -606,9 +615,8 @@ func TestDungeonEnterShortFunds(t *testing.T) {
 	if gold, points := dungeonBalances(t, d); gold != 1_200_000 || points != 2_999 {
 		t.Fatalf("entrant gold and guild points after short entry = %d, %d; want both untouched", gold, points)
 	}
-	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
-	if snapshot.Inside != 0 {
-		t.Fatalf("inside after short entries = %d, want 0", snapshot.Inside)
+	if got := dungeonInside(d); got != 0 {
+		t.Fatalf("inside after short entries = %d, want 0", got)
 	}
 }
 
@@ -671,9 +679,8 @@ func TestDungeonEnterConditionsRefuse(t *testing.T) {
 	if !d.rt.Stalls.Keeping(testDivision, d.character.Name) {
 		t.Fatal("the refusal closed the stall; it must tidy nothing")
 	}
-	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
-	if snapshot.Inside != 0 {
-		t.Fatalf("inside after condition refusals = %d, want 0", snapshot.Inside)
+	if got := dungeonInside(d); got != 0 {
+		t.Fatalf("inside after condition refusals = %d, want 0", got)
 	}
 }
 
@@ -689,12 +696,13 @@ func TestDungeonEnterFullLayer(t *testing.T) {
 	d := dungeonManagerFixture(t, 1)
 	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
-	for i := range siegedungeon.PlayerLimit {
-		if !d.rt.Fortresses.DungeonEnter(testDivision, fortressTaxTestID, fmt.Sprint("filler", i), false) {
-			t.Fatalf("filler %d would not enter", i)
-		}
-	}
 	admitDungeonEntrant(t, d)
+	cave, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
+	for i := range siegedungeon.PlayerLimit {
+		name := fmt.Sprint("filler", i)
+		d.rt.characterAdmissions.Store(simulation.WorldKey(testDivision, name),
+			populationAdmission{division: testDivision, name: name, lease: cave.Lease})
+	}
 	full := []byte{siege.ActionDungeonEnter, 2, dungeonErrFull}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, full) {
 		t.Fatalf("enter into a full layer = %x, want %x", got, full)
@@ -724,9 +732,8 @@ func TestDungeonEnterTransferFailureRefunds(t *testing.T) {
 	if gold, points := dungeonBalances(t, d); gold != 1_200_000 || points != 6_000 {
 		t.Fatalf("entrant gold and guild points after failed entry = %d, %d; want the charge refunded", gold, points)
 	}
-	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
-	if snapshot.Inside != 0 {
-		t.Fatalf("inside after failed entry = %d, want 0", snapshot.Inside)
+	if got := dungeonInside(d); got != 0 {
+		t.Fatalf("inside after failed entry = %d, want 0", got)
 	}
 	if history := d.rt.Guilds.GuildGPHistory(testDivision, *d.character.GuildID); len(history) != 0 {
 		t.Fatalf("the refunded entry is on the guild's GP history: %+v", history)

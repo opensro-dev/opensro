@@ -14,6 +14,7 @@ belong to their own suites.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 
+import later_fixtures
 import pk2_fixture
 import tempfile
 import unittest
@@ -21,9 +22,29 @@ from pathlib import Path
 from unittest import mock
 
 from content import siege_dungeon_import as siege
+from test_hunting2_import import archive_bytes, utf16
+from vsro import import_vsro_alexandria as tables
 
 # What a closure walk records for one laid file.
 LAID = "Data/dungeon/wchina/fortress_dungeon.dof"
+REGION = str(siege.REGION_ID)
+AREA = "Cave of Meditation"
+TILE = siege.MINIMAP_PREFIX + "127x126.ddj"
+# A v1.150 row the import must leave alone.
+NATIVE_AREA = "Donwhang Stone Cave"
+
+
+# ================
+# native_tree
+#
+# A client whose region tables know another cave and not this one.
+# ================
+def native_tree(native):
+	folder = "Media/server_dep/silkroad/textdata/"
+	pk2_fixture.native_client(native, {
+		folder + "regioncode.txt": utf16([["1", "32769", "RN_DH", "x"]]),
+		folder + "textzonename.txt": utf16([["1", "32769", NATIVE_AREA]]),
+	})
 
 
 # ================
@@ -49,12 +70,30 @@ def laid(output, game_path):
 # ================
 # source_archives
 #
-# The archive boundary's stand-in: a Data index naming both the ground
-# and the navmesh, and no other archive read.
+# The archive boundary's stand-in: a Data index naming both the ground and
+# the navmesh, and a Media archive holding one minimap tile and the
+# region's rows.
 # ================
 def source_archives():
 	index = {siege.DOF_ARCHIVE: object(), siege.NAV_ARCHIVE: object()}
-	return {"Data": (b"", index)}, {"Data": "h"}
+	media = archive_bytes({
+		"regioncode.txt": utf16([["1", REGION, "RN_FORT_DUNGEON01", "x"]]),
+		**later_fixtures.sharded("textzonename.txt", {"textzonename_1.txt": [
+			["1", str(at), key, "x", "0", "0", "0", "0", "0", AREA, *["0"] * 7]
+			for at, key in enumerate((REGION, "RN_FORT_DUNGEON01_01"))]}),
+	})
+	names = dict(tables.archive_index(media))
+	names[TILE] = object()
+	return {"Data": (b"", index), "Media": (media, names)}, {"Data": "h"}
+
+
+# ================
+# zone_names
+#
+# The variant's area name table, as text.
+# ================
+def zone_names(output):
+	return (pk2_fixture.variant_text(output) / "textzonename.txt").read_bytes().decode("utf-16")
 
 
 # ================
@@ -89,10 +128,11 @@ class SiegeDungeonImportTest(unittest.TestCase):
 	def test_seeds_the_map_and_its_blocks(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, output = Path(temp) / "native", Path(temp) / "out"
-			pk2_fixture.native_client(native, {})
+			native_tree(native)
 			closure = self.patched([LAID])
 			summary = siege.add_siege_dungeon(native, output, {siege.FLAG: "on"})
-			self.assertEqual(closure.call_args.args[0], siege.SEEDS)
+			self.assertEqual(closure.call_args.args[0], siege.SEEDS | {("Media", TILE)})
+			self.assertIn(AREA, zone_names(output))
 			self.assertIn(("Data", siege.DOF_ARCHIVE), siege.SEEDS)
 			self.assertIn(("Data", siege.NAV_ARCHIVE), siege.SEEDS)
 			self.assertEqual(summary["region"], 32785)
@@ -135,7 +175,7 @@ class SiegeDungeonImportTest(unittest.TestCase):
 	def test_rebuild_drops_and_off_removes(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, output = Path(temp) / "native", Path(temp) / "out"
-			pk2_fixture.native_client(native, {})
+			native_tree(native)
 			on = {siege.FLAG: "on"}
 			dropped = "Particles/prim/mesh/dun/wchina/old.bms"
 			self.patched([LAID, dropped])
@@ -152,6 +192,9 @@ class SiegeDungeonImportTest(unittest.TestCase):
 			opened.assert_not_called()
 			self.assertFalse(laid(output, LAID).exists())
 			self.assertFalse((output / siege.MARKER).exists())
+			# The area names too, also after the rebuild over its own rows.
+			self.assertNotIn(AREA, zone_names(output))
+			self.assertIn(NATIVE_AREA, zone_names(output))
 
 
 if __name__ == "__main__":

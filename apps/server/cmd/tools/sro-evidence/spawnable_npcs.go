@@ -19,6 +19,7 @@ import (
 
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -38,6 +39,7 @@ const (
 	rosterKindSeasonalLook    = "seasonal-look"
 	rosterKindArena           = "arena-kind"
 	rosterKindTempleAttendant = "temple-attendant"
+	rosterKindSiegeDungeon    = "siege-dungeon-exit"
 )
 
 type npcRosterRef struct {
@@ -171,6 +173,15 @@ func spawnableNpcRefs(dir string) ([]npcRosterRef, error) {
 		}
 		seenRefObjIDs[def.RefObjID] = struct{}{}
 		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename, Kind: rosterKindTempleAttendant})
+	}
+	// Port-only to v1.150, behind SRO_SIEGE_DUNGEON: the Cave of
+	// Discipline's exit, placed the same way.
+	caveExit, err := simulation.LoadSiegeDungeonExit(dir, siegedungeon.Enabled())
+	if err != nil {
+		return nil, err
+	}
+	for _, exit := range caveExit {
+		refs = append(refs, npcRosterRef{RefObjID: exit.Npc.RefObjID, Codename: exit.Npc.Codename, Kind: rosterKindSiegeDungeon})
 	}
 	return refs, nil
 }
