@@ -5,7 +5,11 @@ malltransport.go - identify the mall transport families for speed and cargo
 */
 package enterworld
 
-import "strings"
+import (
+	"strings"
+
+	"opensro.online/server/internal/domain"
+)
 
 // EnvMallTransportSpeed selects the factor for the three mall families.
 const EnvMallTransportSpeed = "SRO_MALL_TRANSPORT_SPEED"
@@ -20,7 +24,7 @@ const (
 	// tidKindCOS is the masked TID word of a COS (TypeID1-3 1/2/3).
 	tidKindCOS = 0x1c6
 	// transportBand is a COS's TypeID4 band for a trade transport.
-	transportBand = 2
+	transportBand = domain.TransportBand
 )
 
 /*

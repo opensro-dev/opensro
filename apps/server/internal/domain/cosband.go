@@ -11,6 +11,8 @@ lives with the mercenary rules (mercenary.go).
 package domain
 
 const (
+	// TransportBand is the trade transport family.
+	TransportBand = 2
 	// GrowthPetBand is the attack (growth) pet family.
 	GrowthPetBand = 3
 	// PickupPetBand is the grab (pickup) pet family, as the v1.188
