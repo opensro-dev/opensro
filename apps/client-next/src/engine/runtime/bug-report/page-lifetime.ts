@@ -376,8 +376,22 @@ export function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
 		bufferBytes: totals.bufferBytes!,
 		textures: totals.textures!,
 		textureBytes: totals.textureBytes!,
-		...bufferClasses( totals.particleBytes, totals.actorBytes, totals.bufferBytes! )
+		...bufferClasses( totals.particleBytes, totals.actorBytes, totals.bufferBytes! ),
+		...bindGroupCount( totals.bindGroups )
 	};
+}
+
+/*
+================
+bindGroupCount
+
+The live bind groups, when the page could count them: many more than a
+scene holds (about 3,000, #7196) means this page used the browser's
+descriptors up.
+================
+*/
+function bindGroupCount( bindGroups: unknown ) {
+	return Number.isSafeInteger( bindGroups ) && bindGroups as number >= 0 ? { bindGroups: bindGroups as number } : {};
 }
 
 /*
