@@ -268,3 +268,39 @@ func TestChristmasGiftOfTheWeekGrantsTheFlagWithItsStats(t *testing.T) {
 	}
 	t.Fatal("no female flag in the bag", c.MissionInventory)
 }
+
+/*
+================
+TestSnowflakeGiftsFitTheRace
+
+The Santa Gloves and Mufflers are Chinese clothes: a European never rolls
+one, a Chinese character still does, and an item for both races or one
+that is not worn stays in both tables.
+================
+*/
+func TestSnowflakeGiftsFitTheRace(t *testing.T) {
+	const scroll, gloves, flag = "SCROLL", "GLOVES", "FLAG"
+	table := []progression.HalloweenGift{{Codename: scroll, Weight: 1}, {Codename: gloves, Weight: 1}, {Codename: flag, Weight: 1}}
+	for _, c := range []struct {
+		model string
+		want  []string
+	}{
+		{"CHAR_CH_WOMAN_ADVENTURER", []string{scroll, gloves, flag}},
+		{"CHAR_EU_MAN_ADVENTURER", []string{scroll, flag}},
+	} {
+		character := testCharacter()
+		character.ModelCodename = c.model
+		rt := christmasLootRuntime(t, character, true)
+		refs := rt.deps.ItemReferences().(staticItemSource)
+		refs[scroll] = &enterworld.ItemRef{Codename: scroll, TypeIDs: [4]int64{3, 3, 13, 1}}
+		refs[gloves] = &enterworld.ItemRef{Codename: gloves, TypeIDs: [4]int64{3, 1, 13, 1}}
+		refs[flag] = &enterworld.ItemRef{Codename: flag, TypeIDs: [4]int64{3, 1, 13, 4}, Country: 3}
+		var got []string
+		for _, gift := range rt.giftsForRace(table, character) {
+			got = append(got, gift.Codename)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Fatalf("%s rolls from %v, want %v", c.model, got, c.want)
+		}
+	}
+}
