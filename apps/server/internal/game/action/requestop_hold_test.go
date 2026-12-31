@@ -48,10 +48,10 @@ func TestSlowRequestHoldNamesItsOpcode(t *testing.T) {
 		mu.Unlock()
 	}
 	label := fmt.Sprintf(requestOpHoldLabel, wire.OpTargetInteract)
-	reported := func() (time.Duration, bool) {
+	reported := func(key string) (time.Duration, bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		elapsed, found := holds[label]
+		elapsed, found := holds[key]
 		return elapsed, found
 	}
 	work := time.Duration(0)
@@ -60,15 +60,52 @@ func TestSlowRequestHoldNamesItsOpcode(t *testing.T) {
 		return OpResult{}
 	})
 
-	handler(session, wire.OpTargetInteract, nil)
-	if elapsed, found := reported(); found {
+	pickup := wire.TargetInteract{Gid: 42}.Encode()
+	handler(session, wire.OpTargetInteract, pickup)
+	if elapsed, found := reported(label); found {
 		t.Fatalf("a fast request reported %s under %s", elapsed, label)
+	}
+	if _, found := reported(label + ".pickup"); found {
+		t.Fatal("a fast pickup reported a family hold")
 	}
 
 	work = simulation.SlowHookThreshold + 50*time.Millisecond
-	handler(session, wire.OpTargetInteract, nil)
-	elapsed, found := reported()
+	handler(session, wire.OpTargetInteract, pickup)
+	elapsed, found := reported(label)
 	if !found || elapsed != work {
 		t.Fatalf("slow request: %s reported=%v elapsed=%s, want %s", label, found, elapsed, work)
+	}
+	if elapsed, found := reported(label + ".pickup"); !found || elapsed != work {
+		t.Fatalf("pickup reported=%v elapsed=%s, want %s", found, elapsed, work)
+	}
+}
+
+/*
+================
+TestSlowTargetHoldFamilies
+
+The same action with another id must reuse the same metric key.
+================
+*/
+func TestSlowTargetHoldFamilies(t *testing.T) {
+	const target = 42
+	for _, entry := range []struct {
+		payload []byte
+		want    string
+	}{
+		{nil, "unknown"},
+		{[]byte{0xff}, "unknown"},
+		{wire.TargetInteract{Cancel: true}.Encode(), "cancel"},
+		{wire.BasicAttackEngage{TargetGid: target}.Encode(), "attack"},
+		{wire.TargetInteract{Gid: target}.Encode(), "pickup"},
+		{wire.TargetInteract{Gid: target + 1}.Encode(), "pickup"},
+		{wire.FollowTarget{TargetGid: target}.Encode(), "follow"},
+		{wire.SkillAction{ActionId: target}.Encode(), "skill"},
+		{wire.FortressStructureInteract{TargetGid: target}.Encode(), "structure"},
+		{wire.CancelActiveEffectRequest{EffectID: target}.Encode(), "cancelEffect"},
+	} {
+		if got := targetHoldFamily(wire.ClassifyTargetActionLane(entry.payload)); got != entry.want {
+			t.Errorf("request %x reported as %q, want %q", entry.payload, got, entry.want)
+		}
 	}
 }

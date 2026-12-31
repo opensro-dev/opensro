@@ -353,7 +353,7 @@ func (rt *Runtime) hubHandlerPrepared(hub *transport.Hub, op opFunc, prepare opP
 		defer unlockPublication()
 		// Deferred after the unlock, so it runs first: the hold it times
 		// ends before the gate is released.
-		defer rt.reportRequestOpHold(opcode, rt.Now())
+		defer rt.reportRequestOpHold(opcode, payload, rt.Now())
 		// Checked under the publication gate: a reset another handler pushes
 		// (a recall, a relocation) holds the same gate, so a request that
 		// waited on it sees that reset here instead of answering into it.
@@ -407,12 +407,45 @@ registered handlers' fixed set, so the report map stays bounded, and
 the label is only formatted on the slow path.
 ================
 */
-func (rt *Runtime) reportRequestOpHold(opcode uint16, locked time.Time) {
+func (rt *Runtime) reportRequestOpHold(opcode uint16, payload []byte, locked time.Time) {
 	held := rt.Now().Sub(locked)
 	if rt.PublicationHold == nil || held < simulation.SlowHookThreshold {
 		return
 	}
-	rt.PublicationHold(fmt.Sprintf(requestOpHoldLabel, opcode), held)
+	label := fmt.Sprintf(requestOpHoldLabel, opcode)
+	rt.PublicationHold(label, held)
+	if opcode == wire.OpTargetInteract {
+		rt.PublicationHold(label+"."+targetHoldFamily(wire.ClassifyTargetActionLane(payload)), held)
+	}
+}
+
+/*
+================
+targetHoldFamily
+
+Break down the same hold by requested action, including refused requests.
+Never put an id or payload byte in a metric key.
+================
+*/
+func targetHoldFamily(lane wire.TargetActionLane) string {
+	switch lane {
+	case wire.TargetActionCancel:
+		return "cancel"
+	case wire.TargetActionBasicAttack:
+		return "attack"
+	case wire.TargetActionGroundItemPickup:
+		return "pickup"
+	case wire.TargetActionFollow:
+		return "follow"
+	case wire.TargetActionSkill:
+		return "skill"
+	case wire.TargetActionFortressStructure:
+		return "structure"
+	case wire.TargetActionCancelActiveEffect:
+		return "cancelEffect"
+	default:
+		return "unknown"
+	}
 }
 
 /*
