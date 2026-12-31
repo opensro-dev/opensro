@@ -13,10 +13,10 @@ path stays in frame.ts, which re-exports what the coordinator calls.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
-import type { UiAuthoredFrame, UiFrame } from "./frame-contract";
+import type { UiAuthoredFrame } from "./frame-contract";
 import { authoredClientRect, authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
-import { CAPTION_MARGIN, captionWords, fitLines, narrowFace, shortCaption } from "@/engine/foundation/ui/text-lines";
+import { CAPTION_MARGIN, captionWords, fitLines, shortCaption } from "@/engine/foundation/ui/text-lines";
 
 // A caption the fit had to shrink or wrap may come this close to the
 // plate's edge: inside the bevel, which is about two pixels wide.
@@ -27,13 +27,6 @@ const WRAP_LEADING = 1;
 // The rim above and below a plate's caption. Two lines and this need a plate
 // of 27 pixels: the usual one is 24, where a pair sat on the rim.
 const PLATE_RIM = 2;
-// A bold caption's run is this much wider than its ink (the last
-// glyph's advance past its ink and the first glyph's origin): "Basic Info"
-// runs 65 with 63 of ink.
-const TAB_RUN_OVERHANG = 2;
-// A tab's art bends in at its upper corners, so a caption keeps this far
-// inside each side of the plate.
-const TAB_FIT_MARGIN = 6;
 
 /*
 ================
@@ -202,40 +195,4 @@ export function buttonCaptionFit(
 	if ( short !== caption ) return buttonCaptionFit( frame, { node, ox, oy, caption: short } );
 	const words = captionWords( caption, comfortable, line => text.run( line, 0, own ).width );
 	return { label: words, fontIndex: own, lines: [ words ] };
-}
-
-/*
-================
-tabCaptionFace
-
-The face and weight a tab draws its caption in. A selected tab's caption
-is bold (fontStyle 2).
-Port-only: a caption that would reach the plate's rim (Magic Pang's
-"Equipment", 69 bold on a 60-pixel tab; the stall's "Items to sell", 77
-on 80) drops to the regular weight, then to the narrow face; the atlas
-has no bold narrow face. The measure is the plate, not the content
-insets: the guild's "Guild info" (62 bold, content 60) is centred past
-its insets but well inside its 72-pixel plate, and stays bold.
-================
-*/
-export function tabCaptionFace( frame: UiAuthoredFrame, caption: string, room: number, fontStyle: number ) {
-	const fitted = room - 2 * TAB_FIT_MARGIN;
-	if ( frame.text.run( caption, fontStyle, 0 ).width - TAB_RUN_OVERHANG <= fitted ) {
-		return { fontIndex: 0, fontStyle };
-	}
-	const measure = ( line: string, face: number ) => frame.text.run( line, 0, face ).width;
-	return { fontIndex: narrowFace( caption, fitted, 0, measure ), fontStyle: 0 };
-}
-
-/*
-================
-plateFace
-
-Port-only: the face of a one-line text on a plate this wide: the narrow one
-when the text would reach the plate's bevel in face 0.
-================
-*/
-export function plateFace( frame: Pick<UiFrame, "text">, value: string, width: number ): number {
-	const measure = ( line: string, face: number ) => frame.text.run( line, 0, face ).width;
-	return narrowFace( value, width - 2 * CAPTION_MARGIN, 0, measure );
 }

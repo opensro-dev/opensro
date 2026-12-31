@@ -152,7 +152,7 @@ export function fitLines(
 }
 
 // Shipped words that no face fits in their place, in fewer words.
-const SHORT_CAPTIONS: Readonly<Record<string, string>> = {
+const SHORT_CAPTIONS = {
 	"Amount Posessed": "Your gold",
 	"Block Registration": "Block",
 	"Check Completion": "Confirm",
@@ -165,7 +165,7 @@ const SHORT_CAPTIONS: Readonly<Record<string, string>> = {
 	"Silk Charge History": "Silk history",
 	"Type the name of the guild on which you want to proclaim war.": "Name the guild you want to declare war on.",
 	"Vote Results": "Votes"
-};
+} as const;
 
 /*
 ================
@@ -176,7 +176,8 @@ one fits; the text itself when it has none.
 ================
 */
 export function shortCaption( value: string ): string {
-	return SHORT_CAPTIONS[value] ?? value;
+	const table: Readonly<Record<string, string>> = SHORT_CAPTIONS;
+	return table[value] ?? value;
 }
 
 // Words a cut caption never ends on: they only lead into what was cut.

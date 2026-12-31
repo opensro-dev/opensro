@@ -44,7 +44,8 @@ export { EDIT_CARET_WIDTH, textBoard, textEdit } from "./text-edit";
 export { tickBox } from "./tick-box";
 export { paintScrollbarOp, paintWindowOp, paintWindowOps } from "./window-ops";
 import { image, rect, stretchedRect } from "./draw";
-import { buttonCaptionFit, type CaptionFit, plateFace, tabCaptionFace, wrappedLabelBand } from "./label-fit";
+import { plateFace, tabCaptionFace } from "@/engine/foundation/ui/caption-face";
+import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 import { messageChrome } from "./message-chrome";
 
 export { messageChrome };
@@ -277,7 +278,7 @@ export function button(
 			[ x + (down ? 1 : 0), y + (down ? 1 : 0) + (clientTop ?? 0), width, 24 - (clientTop ?? 0) ],
 			r,
 			buttonTextColor( [ 254 / 255, 251 / 255, 216 / 255, 1 ], buttonAccess( false, disabled ) ),
-			{ fontIndex: plateFace( frame, value, width ), hAlign: 1, vAlign: clientTop === undefined ? 1 : 0 }
+			{ fontIndex: plateFace( frame.text, value, width ), hAlign: 1, vAlign: clientTop === undefined ? 1 : 0 }
 		)
 	);
 }
@@ -341,7 +342,7 @@ export function comboBox(
 	);
 	paths.push( ...chrome.paths );
 	quads.push( ...chrome.quads );
-	const [left, , width] = chrome.textRect, fontIndex = plateFace( frame, value, width + 2 * (left - r[0]) );
+	const [left, , width] = chrome.textRect, fontIndex = plateFace( frame.text, value, width + 2 * (left - r[0]) );
 	quads.push( ...text.quads( value, chrome.textRect, r, white, { fontIndex, hAlign: 1, vAlign: 1 } ) );
 	controls.push( { id, label, rect: r, kind: "button", disabled } );
 }
@@ -931,7 +932,7 @@ export function nativeTab(
 		...frame.text.quads( caption, content, frame.full, grey ? GREY_TAB_LABEL : frame.white, {
 			hAlign: 1,
 			vAlign: 1,
-			...tabCaptionFace( frame, caption, r[2], selected ? 2 : 0 )
+			...tabCaptionFace( frame.text, caption, r[2], selected ? 2 : 0 )
 		} )
 	);
 }

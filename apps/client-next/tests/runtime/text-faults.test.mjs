@@ -16,6 +16,7 @@ const { textFaults } = await import( "../../tools/ui-gallery/text-faults.ts" );
 const SCREEN = [ 0, 0, 400, 300 ], WHITE = [ 1, 1, 1, 1 ], LETTER = [ 6, 9 ];
 const FRAME = "/frame/mframe_wnd_";
 // A letter's place in the atlas is its own code here.
+/** @type {import("../../tools/ui-gallery/text-faults.ts").GlyphReader} */
 const read = ( [code] ) => String.fromCharCode( code );
 const button = ( id, rect ) => ({ id, label: id, kind: "button", rect });
 
@@ -24,6 +25,7 @@ const button = ( id, rect ) => ({ id, label: id, kind: "button", rect });
 line
 ================
 */
+/** @returns {any} */
 function line( value, x, y, clip = SCREEN ) {
 	const glyphs = [ ...value ].map( ( letter, i ) => ({
 		x: i * LETTER[0],
@@ -43,6 +45,7 @@ frame
 The four corners of a window's ring, as frameRing pushes them.
 ================
 */
+/** @returns {any[]} */
 function frame( [x, y, w, h] ) {
 	const corner = ( part, left, top ) => ({
 		rect: [ left, top, 8, 8 ],

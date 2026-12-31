@@ -2,6 +2,26 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"functions": ["callback:textLines:2", "measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/question-box.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/collection-book-view.ts",
+			"functions": ["callback:textBoardLines:2", "callback:textLines:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/caption-face.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
 			"provider": "src/engine/runtime/ui/hud/battle-arena-step.ts",
 			"functions": ["callback:modalWindow:0"]
@@ -392,7 +412,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/collection-book-view.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow", "measure"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/academy-honor-window.ts",
@@ -412,12 +432,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "authoredChrome", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "quantityEdit"]
+			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "quantityEdit"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads"]
+			"functions": ["quads", "guide"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
@@ -602,7 +622,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/question-box.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads", "guide"]
+			"functions": ["quads", "guide", "run"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/fortress-order-question.ts",
@@ -1177,7 +1197,7 @@
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/frame/frame.ts",
-			"functions": ["measure", "callback:messageBoxLines:1"]
+			"functions": ["callback:messageBoxLines:1", "callback:textLines:2"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
@@ -5962,7 +5982,7 @@
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/hud/fortress-map-window.ts",
-			"functions": ["callback:textLines:2"]
+			"functions": ["callback:textLines:2", "measure"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/world-map-fortress.ts",

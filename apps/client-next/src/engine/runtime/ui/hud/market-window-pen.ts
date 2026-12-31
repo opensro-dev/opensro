@@ -18,7 +18,7 @@ import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
-import { plateFace } from "../frame/label-fit";
+import { plateFace } from "@/engine/foundation/ui/caption-face";
 import type { HudItemSlotContext } from "./hud-view";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
@@ -161,7 +161,7 @@ export function penOf(
 		================
 		*/
 		text( value: string, r: UiRect, color: UiQuad["color"] = frame.white, hAlign: 0 | 1 | 2 = 0 ) {
-			const fontIndex = hAlign === 1 ? plateFace( frame, value, r[2] ) : 0;
+			const fontIndex = hAlign === 1 ? plateFace( frame.text, value, r[2] ) : 0;
 			const at = { fontIndex, hAlign, vAlign: 1, overflow: "ellipsis" } as const;
 			frame.quads.push( ...frame.text.quads( value, r, r, color, at ) );
 		},

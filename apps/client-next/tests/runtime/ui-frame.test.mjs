@@ -114,6 +114,7 @@ test("programmatic window titles use the authored caption row and top alignment"
 	// Record the actual command passed to the text renderer.
 	const { frame } = fixture( {
 		text: {
+			run: value => ({ width: value.length }),
 			quads( value, row, _clip, _color, style ) {
 				draws++;
 				assert.equal( value, title );
