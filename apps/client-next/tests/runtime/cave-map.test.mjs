@@ -64,7 +64,7 @@ test("the player's sign sits at the centre of the view", () => {
 
 test("roster signs stand on the page at their points, under the player's sign", () => {
 	const shown = view( {
-		roster: [ { x: 0, z: 0, path: "/assets/images/x/wmap_sign_party.texture" } ]
+		roster: [ { kind: "party", name: "Friend", x: 0, z: 0, path: "/assets/images/x/wmap_sign_party.texture" } ]
 	} );
 	const sign = shown.quads.find( quad => quad.texture.endsWith( "wmap_sign_party.texture" ) );
 	assert.ok( sign, "the party sign is drawn" );

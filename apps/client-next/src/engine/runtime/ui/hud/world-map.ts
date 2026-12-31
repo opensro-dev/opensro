@@ -74,7 +74,15 @@ import {
 import { createUniqueNestsHud } from "./unique-nests";
 import { type ReverseMapLayer, reverseMapButtons } from "./reverse-map-buttons";
 import { reverseMapFloors } from "@/engine/foundation/gameplay/reverse-return-map";
-import { cavePageHits, cavePageImages, mapSignName } from "./map-cave-page";
+import {
+	cavePageHits,
+	cavePageImages,
+	MAP_ROSTER_PREFIX,
+	mapHitRect,
+	mapRosterHit,
+	mapRosterId,
+	mapSignName
+} from "./map-cave-page";
 import {
 	GUIDE_MONSTER,
 	GUIDE_TREE_ART,
@@ -121,26 +129,11 @@ const JOB_WAR_SIGN_SIZE = 28;
 // the minimap's 8 px actor dot. The agents keep their own sign art, not a
 // larger sign.
 const BETA_PLAYER_SIGN_SIZE = 8;
-// 57CE80's roster passes (apprenticeship 57D2FC, party 57D7D8) test the
-// pointer the map stores on every move (57FB9E, +0x7C8/+0x7CC) against each
-// sign inset by 2.0 (C46208), then draw that member's name above the
-// sign's centre (mapSignName, map-cave-page.ts).
-const MAP_ROSTER_PREFIX = "map-roster:";
-const MAP_ROSTER_HOVER_INSET = 2;
 // A fortress page's structure markers take the helper bubble (client
 // 57FD11-57FDDB tests each overlay entry inset by 2, as the roster signs).
 const MAP_FORTRESS_PREFIX = "map-fortress:";
 // The reverse return floor menu's labels (a CIFButton's default white).
 const WHITE_TEXT = [ 1, 1, 1, 1 ] as const;
-
-/*
-================
-mapRosterId
-================
-*/
-function mapRosterId( row: { readonly kind: string; readonly name: string; } ): string {
-	return MAP_ROSTER_PREFIX + row.kind + ":" + row.name;
-}
 
 /*
 ================
@@ -152,22 +145,6 @@ interface MapHudOptions {
 	base: string;
 	experimental: { state(): { saved: ExperimentalOptions; }; restore( value: ExperimentalOptions ): void; };
 	saveExperimental?: ( value: ExperimentalOptions ) => void;
-}
-
-/*
-================
-mapHitRect
-
-A sign's pointer test: the sign inset by 2 on every side (client 57D2FC,
-57FD81), cut to the map area; null when nothing of it is left.
-================
-*/
-function mapHitRect( rect: UiRect, clip: UiRect ): UiRect | null {
-	const left = Math.max( rect[0] + MAP_ROSTER_HOVER_INSET, clip[0] ),
-		top = Math.max( rect[1] + MAP_ROSTER_HOVER_INSET, clip[1] );
-	const right = Math.min( rect[0] + rect[2] - MAP_ROSTER_HOVER_INSET, clip[0] + clip[2] );
-	const bottom = Math.min( rect[1] + rect[3] - MAP_ROSTER_HOVER_INSET, clip[1] + clip[3] );
-	return right > left && bottom > top ? [ left, top, right - left, bottom - top ] : null;
 }
 
 /*
@@ -1022,6 +999,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 							new Set( caveRoster.map( row => row.name ) )
 						),
 						...caveRoster.map( row => ({
+							kind: row.kind,
+							name: row.name,
 							x: row.x,
 							z: row.z,
 							path: nativeImage( ROOT + "interface/worldmap/wmap_sign_" + row.kind + ".ddj" )
@@ -1248,7 +1227,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					...mapSigns
 				] :
 				[];
-			if ( caveMap ) mapHits.push( ...cavePageHits( caveMap ) );
+			if ( caveMap ) mapHits.push( ...cavePageHits( caveMap, mapClip ) );
 			// Several icons can open one page (the three fort_worldmap icons
 			// 91006-91008 all open 1001): each later one gets a "#n" suffix so
 			// control identities stay unique; the activation reads the page id.
@@ -1281,19 +1260,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					} );
 				}
 			}
-			for ( const { point, rect } of rosterSigns ) {
-				const hit = mapHitRect( rect, mapClip );
-				if ( !hit ) continue;
-				// The native test reads the pointer, not a control: the sign never
-				// takes the press, so a drag that starts on it still pans the map.
-				mapHits.push( {
-					id: mapRosterId( point ),
-					label: point.name,
-					rect: hit,
-					kind: "region",
-					draggable: true
-				} );
-			}
+			for ( const { point, rect } of rosterSigns ) mapHits.push( ...mapRosterHit( point, rect, mapClip ) );
 			// Port-only: the reverse return map points while the map holds a scroll.
 			if ( mapOpen && pose && !caveMap && reverseScrollHud.mapping() ) {
 				// A dungeon group's floors are never painted: its flag's menu

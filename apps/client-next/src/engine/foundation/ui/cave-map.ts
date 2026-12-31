@@ -184,6 +184,22 @@ function axisOffset( view: number, size: number, point: number, pan: number ) {
 	return Math.min( 0, Math.max( view - size, view / 2 - point + pan ) );
 }
 
+/*
+================
+CaveRosterSign
+
+One player's sign on a dungeon page: where they stand, the sign art, and
+the pass (kind) and name the map HUD answers a hover with.
+================
+*/
+export interface CaveRosterSign {
+	readonly kind: string;
+	readonly name: string;
+	readonly x: number;
+	readonly z: number;
+	readonly path: string;
+}
+
 export interface CaveMapInput {
 	readonly pose: Pose;
 	readonly center: Pose;
@@ -202,7 +218,7 @@ export interface CaveMapInput {
 	// then the party and academy signs (issue #3775) the caller
 	// admitted to the floor the player stands on, all drawn under
 	// the player's sign.
-	readonly roster?: readonly { readonly x: number; readonly z: number; readonly path: string; }[];
+	readonly roster?: readonly CaveRosterSign[];
 	// A picked guide monster's hunting ground on this floor, in
 	// region-local coordinates (worldmap-guide.ts guideDungeonGround):
 	// its tinted tiles and its icon's anchor, projected into the
@@ -267,10 +283,16 @@ export function cavePlayerSigns(
 	players: readonly BetaMapPlayer[],
 	localGid: number | undefined,
 	drawn: ReadonlySet<string>
-): readonly { readonly x: number; readonly z: number; readonly path: string; }[] {
+): readonly CaveRosterSign[] {
 	return players
 		.filter( player => player.gid !== localGid && player.regionId === page.regionId && !drawn.has( player.name ) )
-		.map( player => ({ x: player.x, z: player.z, path: betaPlayerSign( player.name ).path }) );
+		.map( player => ({
+			kind: "beta",
+			name: player.name,
+			x: player.x,
+			z: player.z,
+			path: betaPlayerSign( player.name ).path
+		}) );
 }
 
 /*
@@ -278,8 +300,8 @@ export function cavePlayerSigns(
 caveMapView
 
 The page image, gate signs, a picked species' sign, the roster signs
-and the player's sign (only on their own floor) in paint order, its room names at
-screen positions, the pan after clamping, and the inverse pick from a
+and the player's sign (only on their own floor) in paint order, its room names
+and the roster signs' rects (people) at screen positions, the pan after clamping, and the inverse pick from a
 screen pixel back to the floor region's coordinates. A picked guide
 monster's ground (issue #3395) is projected beside the page quads, in
 the result's ground, so its caller can hold a mask back until the
@@ -330,15 +352,21 @@ export function caveMapView( input: CaveMapInput ) {
 			clip
 		} );
 	}
-	for ( const row of roster ?? [] ) {
+	const people = (roster ?? []).map( row => ({
+		kind: row.kind,
+		name: row.name,
+		path: row.path,
+		rect: [
+			left + mapX( row.x ) - CAVE_MARKER_SIZE / 2,
+			top + mapY( row.z ) - CAVE_MARKER_SIZE / 2,
+			CAVE_MARKER_SIZE,
+			CAVE_MARKER_SIZE
+		] as UiRect
+	}) );
+	for ( const row of people ) {
 		quads.push( {
 			texture: row.path,
-			rect: [
-				left + mapX( row.x ) - CAVE_MARKER_SIZE / 2,
-				top + mapY( row.z ) - CAVE_MARKER_SIZE / 2,
-				CAVE_MARKER_SIZE,
-				CAVE_MARKER_SIZE
-			],
+			rect: row.rect,
 			uv: [ 0, 0, 1, 1 ],
 			color: white,
 			clip
@@ -430,5 +458,5 @@ export function caveMapView( input: CaveMapInput ) {
 			z: (page.top + 1 - CAVE_TILE_ORIGIN - (sy - top) / unitY) * REGION_SIZE
 		};
 	};
-	return { quads, ground, labels, signs, pan: clampedPan, point };
+	return { quads, ground, labels, signs, people, pan: clampedPan, point };
 }
