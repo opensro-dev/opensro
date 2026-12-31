@@ -210,6 +210,27 @@ function defaultAllocationFinalizer(): AllocationFinalizer | null {
 
 /*
 ================
+registerRelease
+
+Has the collector run release once it takes resource; false when there is
+no collector to ask, or it refuses the resource.
+================
+*/
+function registerRelease(
+	finalizer: AllocationFinalizer | null,
+	resource: GPUBuffer | GPUTexture | GPUBindGroup,
+	release: () => void
+): boolean {
+	try {
+		finalizer?.register( resource, release, resource );
+		return finalizer !== null;
+	} catch {
+		return false;
+	}
+}
+
+/*
+================
 withdrawRelease
 
 A destroyed resource withdraws the release it registered with the
@@ -268,12 +289,43 @@ function countedRelease(
 	} catch {
 		return false;
 	}
-	try {
-		finalizer?.register( resource, releaseOnce, resource );
-	} catch {
-		// Counting without the collector's net: destroy still releases.
-	}
+	// Without the collector's net destroy still releases.
+	registerRelease( finalizer, resource, releaseOnce );
 	return true;
+}
+
+/*
+================
+countBuffers
+================
+*/
+function countBuffers( device: GPUDevice, allocations: GpuAllocations, finalizer: AllocationFinalizer | null ) {
+	const createBuffer = device.createBuffer.bind( device );
+	device.createBuffer = ( descriptor: GPUBufferDescriptor ): GPUBuffer => {
+		const buffer = createBuffer( descriptor );
+		const bytes = descriptor.size, group = bufferGroup( descriptor.label );
+		if ( countedRelease( buffer, () => allocations.dropBuffer( bytes, group ), finalizer ) ) {
+			allocations.noteBuffer( bytes, group );
+		}
+		return buffer;
+	};
+}
+
+/*
+================
+countTextures
+================
+*/
+function countTextures( device: GPUDevice, allocations: GpuAllocations, finalizer: AllocationFinalizer | null ) {
+	const createTexture = device.createTexture.bind( device );
+	device.createTexture = ( descriptor: GPUTextureDescriptor ): GPUTexture => {
+		const texture = createTexture( descriptor );
+		const bytes = textureAllocationBytes( descriptor );
+		if ( countedRelease( texture, () => allocations.dropTexture( bytes ), finalizer ) ) {
+			allocations.noteTexture( bytes );
+		}
+		return texture;
+	};
 }
 
 /*
@@ -285,16 +337,10 @@ releases one, so without its net they stay uncounted.
 ================
 */
 function countBindGroups( device: GPUDevice, allocations: GpuAllocations, finalizer: AllocationFinalizer | null ) {
-	if ( !finalizer ) return;
 	const createBindGroup = device.createBindGroup.bind( device );
 	device.createBindGroup = ( descriptor: GPUBindGroupDescriptor ): GPUBindGroup => {
 		const group = createBindGroup( descriptor );
-		try {
-			finalizer.register( group, allocations.dropBindGroup, group );
-			allocations.noteBindGroup();
-		} catch {
-			// A group the registry refuses is left out.
-		}
+		if ( registerRelease( finalizer, group, allocations.dropBindGroup ) ) allocations.noteBindGroup();
 		return group;
 	};
 }
@@ -327,38 +373,11 @@ export function instrumentGpuAllocations(
 	finalizer: AllocationFinalizer | null = defaultAllocationFinalizer()
 ): void {
 	try {
-		const createBuffer = device.createBuffer.bind( device );
-		const createTexture = device.createTexture.bind( device );
-		try {
-			device.createBuffer = ( descriptor: GPUBufferDescriptor ): GPUBuffer => {
-				const buffer = createBuffer( descriptor );
-				const bytes = descriptor.size, group = bufferGroup( descriptor.label );
-				if ( countedRelease( buffer, () => allocations.dropBuffer( bytes, group ), finalizer ) ) {
-					allocations.noteBuffer( bytes, group );
-				}
-				return buffer;
-			};
-			device.createTexture = ( descriptor: GPUTextureDescriptor ): GPUTexture => {
-				const texture = createTexture( descriptor );
-				const bytes = textureAllocationBytes( descriptor );
-				if ( countedRelease( texture, () => allocations.dropTexture( bytes ), finalizer ) ) {
-					allocations.noteTexture( bytes );
-				}
-				return texture;
-			};
-		} catch {
-			// The unpatched device stays as it was; creation still works.
-			try {
-				device.createBuffer = createBuffer;
-				device.createTexture = createTexture;
-			} catch {
-				// Nothing more can be restored; the methods are unchanged
-				// where the assignment itself was refused.
-			}
-		}
+		countBuffers( device, allocations, finalizer );
+		countTextures( device, allocations, finalizer );
 		countBindGroups( device, allocations, finalizer );
 	} catch {
-		// A device without the creation methods (a test fake, a stub):
-		// nothing to count, and nothing to break.
+		// A device without the creation methods (a test fake, a stub), or one
+		// that refuses the wrap: that method stays as it was and uncounted.
 	}
 }

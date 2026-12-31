@@ -259,9 +259,9 @@ export function createDevice(
 	// The queue-work counters (#4392) outlive one device generation: a
 	// recreated device keeps counting into the same totals.
 	const work = createGpuWork();
-	// The GPU allocation totals (#4545) outlive one device generation
-	// for the same reason: a bug report reads the page's standing
-	// total, whichever device generation the page is on.
+	// This device's allocation totals (#4545). A replacement is a new
+	// createDevice call and counts from zero: what a lost device held says
+	// nothing about the next one.
 	const allocations = createGpuAllocations();
 	let phase: RuntimePhase = "starting", failure: string | null = null, device: GPUDevice | null = null;
 	let environmentBuffer: GPUBuffer | null = null,
