@@ -89,7 +89,7 @@ test("a reference whose BSR has no resource rejects the manifest", () => {
 	assert.equal( published.catalog.get( 3 ), undefined );
 });
 
-test("the STR and INT copies of a field unique wear their base's model", () => {
+test("the STR and INT copies of a unique wear their base's model", () => {
 	// SRO_STR_INT_UNIQUES: the copies are synthetic references with no row of
 	// their own; the catalog aliases them to the base (server ids 5001000+).
 	const { published, rejected } = catalogFixture();
@@ -106,12 +106,35 @@ test("the STR and INT copies of a field unique wear their base's model", () => {
 				kind: "monster",
 				bsr: TIGER_BSR,
 				scalePercent: 100
+			},
+			MOB_SD_SETH: {
+				codename: "MOB_SD_SETH",
+				refObjId: 50850,
+				kind: "monster",
+				bsr: TIGER_BSR,
+				scalePercent: 100
+			},
+			MOB_ARABIA_MAD_GENERAL: {
+				codename: "MOB_ARABIA_MAD_GENERAL",
+				refObjId: 51435,
+				kind: "monster",
+				bsr: TIGER_BSR,
+				scalePercent: 100
 			}
 		}
 	} );
 	assert.deepEqual( rejected, [] );
-	const base = defined( published.catalog.get( 1954 ) );
-	for ( const copy of [ 5001000, 5001001 ] ) {
+	// The server's test holds the same ids for Seth and the last boss
+	// (strint_uniques_test.go).
+	for (
+		const [copy, baseId] of [
+			[ 5001000, 1954 ],
+			[ 5001001, 1954 ],
+			[ 5001040, 50850 ],
+			[ 5001057, 51435 ]
+		]
+	) {
+		const base = defined( published.catalog.get( baseId ) );
 		const row = defined( published.catalog.get( copy ) );
 		assert.equal( row.refObjId, copy );
 		assert.equal( row.glb, base.glb );

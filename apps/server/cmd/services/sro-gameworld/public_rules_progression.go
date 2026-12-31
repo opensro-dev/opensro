@@ -551,7 +551,7 @@ func strIntUniquesPublicRule() publicstats.Rule {
 	where := monster.StrIntUniquesFromEnv()
 	rule := publicstats.Rule{Flag: monster.EnvStrIntUniques, On: where != monster.StrIntOff,
 		Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
-		Now:    "Events can spawn Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan in three kinds: the normal one, a STR copy and an INT copy, with the same strength and loot. " + strIntBuildRule + " In the field only the normal ones appear, on their usual timers.",
+		Now:    "Events can spawn Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan, Demon Shaitan and many other bosses, such as Selket, Seth and Baal, in three kinds: the normal one, a STR copy and an INT copy, with the same strength and loot. " + strIntBuildRule + " In the field only the normal ones appear, on their usual timers.",
 		Why:    "Port-only: the original has no such split, so an event can give physical and magical characters a boss each."}
 	if where == monster.StrIntField {
 		rule.Now = "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. " + strIntBuildRule

@@ -239,7 +239,7 @@ function readTradeBandits( value: unknown ): ReadonlyMap<number, TradeBandit> {
 ================
 strIntUniqueModels
 
-The model a build-locked STR/INT copy of a field unique wears, keyed by the
+The model a build-locked STR/INT copy of a unique wears, keyed by the
 copy's reference id and holding its base's id. Port-only (SRO_STR_INT_UNIQUES):
 the copies are synthetic references, so the published NPC manifest has no row
 for them. The ids are the server's own, assigned in roster order
@@ -268,7 +268,74 @@ const strIntUniqueModels: Readonly<Record<number, number>> = {
 	5001011: 3810,
 	// Main Shaitan
 	5001012: 3875,
-	5001013: 3875
+	5001013: 3875,
+	// The bosses only an event spawns in three kinds.
+	// Togui Elder
+	5001014: 50787,
+	5001015: 50787,
+	// Flame Cow King
+	5001016: 50581,
+	5001017: 50581,
+	// Ghost Sereness
+	5001018: 50741,
+	5001019: 50741,
+	// Vermilion Bird Yeomje
+	5001020: 14834,
+	5001021: 14834,
+	// Black Tortoise Jeonuk
+	5001022: 14833,
+	5001023: 14833,
+	// Azure Dragon Taeho
+	5001024: 14835,
+	5001025: 14835,
+	// White Tiger Soho
+	5001026: 14836,
+	5001027: 14836,
+	// Flame Master Sinmu
+	5001028: 14838,
+	5001029: 14838,
+	// White Snake Baekryeong
+	5001030: 14839,
+	5001031: 14839,
+	// Selket
+	5001032: 50848,
+	5001033: 50848,
+	// Neith
+	5001034: 50837,
+	5001035: 50837,
+	// Anubis
+	5001036: 50829,
+	5001037: 50829,
+	// Isis
+	5001038: 50835,
+	5001039: 50835,
+	// Seth
+	5001040: 50850,
+	5001041: 50850,
+	// Yuno
+	5001042: 50556,
+	5001043: 50556,
+	// Kidemonas
+	5001044: 50456,
+	5001045: 50456,
+	// Babilion
+	5001046: 50473,
+	5001047: 50473,
+	// Jupiter
+	5001048: 50519,
+	5001049: 50519,
+	// Baal
+	5001050: 50462,
+	5001051: 50462,
+	// Karkadann
+	5001052: 51434,
+	5001053: 51434,
+	// Merikh
+	5001054: 51437,
+	5001055: 51437,
+	// Abshad Force High General
+	5001056: 51435,
+	5001057: 51435
 } as const;
 
 /*
@@ -865,7 +932,7 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 				for ( const [key, factor] of nextHeightFactors ) heightFactors.set( key, factor );
 				catalog.clear();
 				// Port-only (SRO_STR_INT_UNIQUES): a build-locked copy of a
-				// field unique is a synthetic reference the published NPC
+				// unique is a synthetic reference the published NPC
 				// manifest has no row for, so it wears its base's model. The
 				// ids are the server's constants, assigned in roster order
 				// (apps/server/internal/game/world/monster/strint_uniques.go).
