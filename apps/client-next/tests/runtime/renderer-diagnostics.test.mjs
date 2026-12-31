@@ -87,6 +87,7 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 			},
 			gpuTiming: () => null,
 			gpuWork: () => ({ submits: 0, uploadWrites: 0, uploadBytes: 0 }),
+			gpuAllocations: () => ({ buffers: 0, bufferBytes: 0, textures: 0, textureBytes: 0 }),
 			textureFeatures: () => rowFeatures,
 			geometry: () => null,
 			images: () => null,
