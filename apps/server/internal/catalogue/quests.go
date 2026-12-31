@@ -56,7 +56,7 @@ type QuestRewards struct {
 	Exp      int64 `json:"exp"`
 	SkillExp int64 `json:"skillExp"`
 	// PaidExp is the EXP the beta growth actually pays for this quest at
-	// its own level (progression.GrowthRates.PaidRewards); exp keeps the
+	// its own level (progression.GrowthRates.Price); exp keeps the
 	// native amount beside it. Absent when the beta is off or pays the
 	// native amount, when exp alone is the truth.
 	PaidExp int64 `json:"paidExp,omitempty" doc:"Port-only beta balance: the EXP actually paid for this quest at its own level after the beta growth band; exp keeps the native amount. Absent when the beta growth is off or pays the native amount."`
@@ -119,11 +119,33 @@ type QuestSource struct {
 	Monsters    enterworld.CharacterRefSource
 	Hwan        quest.HwanKnobs
 	Tunables    *tunables.Settings
-	// Levels prices the paid rewards (PaidRewards); nil prices every
+	// Levels prices the paid rewards (priceQuest); nil prices every
 	// pace band at the native pace, as a level without table rows does.
 	Levels enterworld.LevelDataSource
 	// Listed are the codenames questdata lists, in file order.
 	Listed []string
+}
+
+/*
+================
+priceQuest
+
+The website shows what the shard pays, not the native reward (issue #2539):
+the beta growth priced at the quest's own level, up to the level the shard
+stops at, by the same GrowthRates the grant uses. A band that pays the native
+amount leaves the paid fields absent, so the page falls back to exp.
+================
+*/
+func priceQuest(q *Quest, beta progression.GrowthRates, levels enterworld.LevelDataSource, levelCap int64) {
+	exp, skillExp := beta.Price(levels, progression.Award{
+		Level: int64(q.Level), Limit: levelCap, Exp: q.Rewards.Exp, SkillExp: q.Rewards.SkillExp,
+	})
+	if exp != q.Rewards.Exp {
+		q.Rewards.PaidExp = exp
+	}
+	if skillExp != q.Rewards.SkillExp {
+		q.Rewards.PaidSkillExp = skillExp
+	}
 }
 
 /*
@@ -135,6 +157,7 @@ func BuildQuests(source QuestSource) []Quest {
 	// The export describes the shard it is built for, so it reads the
 	// same port-only beta growth the GameWorld grants with.
 	beta, _ := progression.BetaGrowthFromEnv().QuestRatesFromEnv()
+	levelCap, _ := progression.LevelCapFromEnv()
 	ids := map[string]uint32{}
 	for _, codename := range source.Listed {
 		if row, ok := source.Catalog.QuestByCodename(codename); ok {
@@ -168,19 +191,8 @@ func BuildQuests(source QuestSource) []Quest {
 			q.Rewards = questRewards(def, source.ItemID)
 			q.Objectives = source.questObjectives(def)
 			q.ActionRolls = source.questActionRolls(def)
-			// The website shows what the shard pays, not the native
-			// reward (issue #2539): the beta growth priced at the
-			// quest's own level by the same GrowthRates the grant
-			// scales with. A band that pays the native amount leaves
-			// the paid fields absent, so the page falls back to exp.
-			if beta.Enabled && !def.Road {
-				paidExp, paidSkillExp := beta.PaidRewards(source.Levels, int64(q.Level), q.Rewards.Exp, q.Rewards.SkillExp)
-				if paidExp != q.Rewards.Exp {
-					q.Rewards.PaidExp = paidExp
-				}
-				if paidSkillExp != q.Rewards.SkillExp {
-					q.Rewards.PaidSkillExp = paidSkillExp
-				}
+			if !def.Road {
+				priceQuest(&q, beta, source.Levels, levelCap)
 			}
 		}
 		q.Standing = applyGaps("quest", q.ID, q.Standing)

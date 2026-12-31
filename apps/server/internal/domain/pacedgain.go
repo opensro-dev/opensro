@@ -4,7 +4,7 @@
 pacedgain.go - price an EXP gain level by level (port-only, not native)
 
 The closed beta multiplies an EXP gain by a pace that differs per level: on
-the beta shard 748 at level 89 and about 4 at level 90. A gain can be worth
+the beta shard 748 at level 89 and about 2 at level 90. A gain can be worth
 several levels, so the pace of the level it starts at must not carry through
 the levels above: one unique killed at level 89 would then buy five of the
 levels the next band makes slow. Each part of a gain is worth the pace of the

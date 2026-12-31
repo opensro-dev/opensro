@@ -41,7 +41,7 @@ func TestGrowthBandsPickTheMultiplierAtEveryEdge(t *testing.T) {
 		{60, 20}, {89, 20}, // 20x band
 		{90, 10}, {110, 10}, // 10x band
 	} {
-		exp, sp := beta.PaidRewards(growthLevels{}, c.level, 100, 3)
+		exp, sp := paidRewards(beta, growthLevels{}, c.level, 100, 3)
 		if exp != 100*c.want || sp != 3*c.want*100 {
 			t.Fatalf("level %d: gain %d/%d, want %d/%d", c.level, exp, sp, 100*c.want, 3*c.want*100)
 		}
@@ -53,7 +53,7 @@ func TestGrowthBandsPickTheMultiplierAtEveryEdge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exp, _ := (GrowthRates{Enabled: true, Bands: bands}).PaidRewards(growthLevels{}, 60, 100, 0); exp != 100 {
+	if exp, _ := paidRewards(GrowthRates{Enabled: true, Bands: bands}, growthLevels{}, 60, 100, 0); exp != 100 {
 		t.Fatalf("an uncovered level gained %d, want the native 100", exp)
 	}
 }
@@ -67,10 +67,10 @@ No bands is the beta before this change: every level at the level-1 pace.
 */
 func TestGrowthBandsUnsetKeepsTheLevelOnePace(t *testing.T) {
 	beta := GrowthRates{Enabled: true, SkillExpRate: 1}
-	if exp, _ := beta.PaidRewards(growthLevels{}, 50, 100, 0); exp != 8_000 {
+	if exp, _ := paidRewards(beta, growthLevels{}, 50, 100, 0); exp != 8_000 {
 		t.Fatalf("unset bands at level 50 gained %d, want the paced 8000", exp)
 	}
-	if exp, _ := (GrowthRates{Bands: mustBands(t, ownerBands)}).PaidRewards(growthLevels{}, 60, 100, 0); exp != 100 {
+	if exp, _ := paidRewards(GrowthRates{Bands: mustBands(t, ownerBands)}, growthLevels{}, 60, 100, 0); exp != 100 {
 		t.Fatalf("beta off with bands set gained %d, want the native 100", exp)
 	}
 }

@@ -258,8 +258,8 @@ func (rt *Runtime) HuntExperienceUpdater(hold func(*enterworld.Character, int64)
 			return nil, false
 		}
 		a := rt.awardFor(c, exp, skillExp)
-		a.hunted = true
-		exp, skillExp = rt.Growth.price(rt.deps.LevelData(), a)
+		a.Hunted = true
+		exp, skillExp = rt.Growth.Price(rt.deps.LevelData(), a)
 		if hold != nil {
 			skillExp = hold(c, skillExp)
 		}
@@ -556,10 +556,10 @@ awardFor
 A native reward to this character where it stands on the curve.
 ================
 */
-func (rt *Runtime) awardFor(c *enterworld.Character, exp, skillExp int64) award {
-	return award{
-		level: characterLevel(c), held: coercePoints(c.Experience), limit: rt.levelCap(),
-		exp: exp, skillExp: skillExp,
+func (rt *Runtime) awardFor(c *enterworld.Character, exp, skillExp int64) Award {
+	return Award{
+		Level: characterLevel(c), Held: coercePoints(c.Experience), Limit: rt.levelCap(),
+		Exp: exp, SkillExp: skillExp,
 	}
 }
 
@@ -578,7 +578,7 @@ func (rt *Runtime) applyExperience(
 	if character == nil || character.DeletePending {
 		return nil, false
 	}
-	expDelta, skillExpDelta = rt.Growth.price(rt.deps.LevelData(), rt.awardFor(character, expDelta, skillExpDelta))
+	expDelta, skillExpDelta = rt.Growth.Price(rt.deps.LevelData(), rt.awardFor(character, expDelta, skillExpDelta))
 	return rt.applyPricedExperience(character, expDelta, skillExpDelta, sourceGid)
 }
 

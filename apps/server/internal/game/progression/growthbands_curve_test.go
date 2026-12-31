@@ -112,7 +112,7 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 	checkBetaSkillBudget(t, levels, rates, capLevel)
 	for level := int64(1); level <= capLevel; level++ {
 		xp, skill := rates.HuntRewards(levels, level, 1_000, 100)
-		regular, unchanged := rates.PaidRewards(levels, level, 1_000, 100)
+		regular, unchanged := paidRewards(rates, levels, level, 1_000, 100)
 		if xp != regular || (level < wallLevel && skill != unchanged) || (level >= wallLevel && skill != 5*SkillExpPerSP) {
 			t.Fatalf("unexpected beta hunt at level %d: EXP %d, skill EXP %d", level, xp, skill)
 		}
@@ -165,11 +165,11 @@ func TestKillTargetRewardsUseTheLevelTable(t *testing.T) {
 	if pace := rates.ExpPace(growthLevels{}, 50); pace != 20 {
 		t.Fatalf("pace %g", pace)
 	}
-	exp, sp := rates.PaidRewards(growthLevels{}, 50, 1000, 10)
+	exp, sp := paidRewards(rates, growthLevels{}, 50, 1000, 10)
 	if exp != 20000 || sp != 400 {
 		t.Fatalf("reward %d/%d", exp, sp)
 	}
-	if loss, spLoss := rates.PaidRewards(growthLevels{}, 50, -123, -4); loss != -123 || spLoss != -4 {
+	if loss, spLoss := paidRewards(rates, growthLevels{}, 50, -123, -4); loss != -123 || spLoss != -4 {
 		t.Fatalf("scaled losses %d/%d", loss, spLoss)
 	}
 	if rates.ExpPace(growthLevels{}, 49) != 1 || rates.ExpPace(nil, 50) != 1 {
@@ -287,7 +287,7 @@ func TestQuestPricingOverride(t *testing.T) {
 		if test.invalid {
 			continue
 		}
-		if xp, _ := quest.PaidRewards(nil, 90, 10, 0); xp != test.want {
+		if xp, _ := paidRewards(quest, nil, 90, 10, 0); xp != test.want {
 			t.Fatalf("grant %d, want %d", xp, test.want)
 		}
 	}
