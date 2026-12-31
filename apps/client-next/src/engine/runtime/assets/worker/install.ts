@@ -28,7 +28,8 @@ the whole game" row is on, and even then it waits out a data saver, a slow
 connection, or too little room under the storage quota, resuming on its own
 when the reason clears. Turning the row off stops the rest where it stands;
 turning it back on resumes from the next file, and files an earlier session
-installed are skipped by the store, never fetched again.
+installed are skipped by the store, never fetched again. A store at its own
+limit (packs/store/budget.ts) ends the pass for this visit.
 
 ===========================================================================
 */
@@ -77,7 +78,9 @@ InstallSource
 */
 export interface InstallSource {
 	read( url: URL, limit: number, signal: AbortSignal, report?: boolean ): Promise<Uint8Array<ArrayBuffer>>;
-	install( url: URL, signal: AbortSignal ): Promise<boolean>;
+	// Whether bytes were fetched. spare: only into free room; "full" when
+	// just another file's place could hold it.
+	install( url: URL, signal: AbortSignal, options?: { spare?: boolean; } ): Promise<boolean | "full">;
 }
 
 /*
@@ -282,16 +285,18 @@ setPhase
 ================
 installOne
 
-One file, after the foreground is idle. Returns false only when disposal
-stopped the walk; a failed file never stops it (its first use fetches it on
-demand, exactly as before).
+One file, after the foreground is idle. Returns false when disposal or, for
+a spare file, a full store stopped the walk; a failed file never stops it
+(its first use fetches it on demand, exactly as before).
 ================
 	*/
-	async function installOne( path: string ): Promise<boolean> {
+	async function installOne( path: string, spare = false ): Promise<boolean> {
 		await foregroundIdle();
 		if ( lifetime.signal.aborted ) return false;
 		try {
-			if ( await source.install( new URL( path, listUrl! ), lifetime.signal ) ) fetched++;
+			const result = await source.install( new URL( path, listUrl! ), lifetime.signal, { spare } );
+			if ( result === "full" ) return false;
+			if ( result ) fetched++;
 			else skipped++;
 		} catch {
 			failed++;
@@ -364,7 +369,9 @@ runRest
 
 The whole-game tier, in list order, behind the pause gate. restIndex is the
 resume point: a pass stopped by the row turning off, or by disposal's next
-session, continues where it stopped, and the store skips what it holds.
+session, continues where it stopped, and the store skips what it holds. A
+full store ends the pass where it stands: going on would trade one part of
+the game for another. The row says so; turning it on again tries once more.
 ================
 	*/
 	async function runRest() {
@@ -383,10 +390,14 @@ session, continues where it stopped, and the store skips what it holds.
 				}
 				sinceStorageCheck++;
 				const path = restPaths[restIndex];
-				if ( path === undefined || !await installOne( path ) ) break;
+				if ( path === undefined || !await installOne( path, true ) ) break;
 				restIndex++;
 			}
 			if ( lifetime.signal.aborted ) return;
+			if ( wholeGame && restIndex < restPaths.length ) {
+				setPhase( "paused", "quota" );
+				return;
+			}
 			if ( restIndex >= restPaths.length && environment ) {
 				storage = await environment.storage() ?? storage;
 			}

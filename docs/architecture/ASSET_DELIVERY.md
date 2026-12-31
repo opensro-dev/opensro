@@ -487,9 +487,11 @@ Cache Storage, keyed by content digest, is the durable cache.
 
 ### Cache Storage budget
 
-The verified-file store (`packs/persistent.ts`) may hold half the origin's
-quota, at least 512 MiB and at most 4 GiB (`budgetFromQuota`). Browsers give
-an origin far more than the game needs:
+The verified-file store (`packs/persistent.ts`) may hold three quarters of the
+origin's quota, at least 512 MiB and at most 8 GiB (`budgetFromQuota`). It keeps
+files unpacked: the whole game was 2.8 GiB in the packs and 6.2 GiB in the store
+on 31 December 2026, so a limit must be checked against the second figure.
+Browsers give an origin far more than the game needs:
 
 | Browser | Per-origin limit |
 | --- | --- |
@@ -510,6 +512,10 @@ manifest names is protected at once, and one only an older release named
 becomes ordinary LRU data. A write that still cannot fit after eviction is
 skipped, so the store never exceeds its budget. The budget used and the
 startup count are in the store's `stats()`.
+
+"Download the whole game" never makes the store trade one file of this release
+for another: once only that would make room, the download stops and its row says
+that there is not enough storage room (`hasSpareRoom`).
 
 Each worker lifetime rebuilds the store's inventory (every stored key and
 its size) before its first write, and writes wait behind it. The sizes come

@@ -94,6 +94,6 @@ first read falls back to the original, as any miss does.
 */
 async function installMember( state: PacksState, url: URL, signal: AbortSignal ) {
 	try {
-		await install( state, url, signal, true );
+		await install( state, url, signal, { report: true } );
 	} catch {}
 }
