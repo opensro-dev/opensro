@@ -25,7 +25,7 @@ owner under store/:
 ===========================================================================
 */
 
-import { budgetFromQuota } from "./store/budget";
+import { budgetFromQuota, hasSpareRoom } from "./store/budget";
 import { storeKey } from "./store/keys";
 import { enqueue, remove, write } from "./store/publication";
 import { hasStored, readStored } from "./store/read";
@@ -118,6 +118,15 @@ export function createPersistentAssets( budgetOf: ( quota: number | undefined ) 
 		addSizes( origin: string, digests: Iterable<readonly [string, number]> ) {
 			for ( const [digest, length] of digests ) state.inventory.sizes.set( storeKey( origin, digest ), length );
 		},
+		/*
+		================
+		hasSpareRoom
+
+		Whether so many more bytes fit without evicting anything this
+		release serves (store/budget.ts).
+		================
+		*/
+		hasSpareRoom: ( length: number ) => hasSpareRoom( state, length ),
 		/*
 		================
 		flush

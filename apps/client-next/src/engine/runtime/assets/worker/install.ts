@@ -72,12 +72,28 @@ const SLOW_EFFECTIVE_TYPES: readonly string[] = [ "slow-2g", "2g" ];
 
 /*
 ================
+StoreFullError
+
+A spare install found no room: the store could take the file only in the
+place of another this release serves, which would then be fetched again.
+================
+*/
+export class StoreFullError extends Error {
+	constructor( pathname: string ) {
+		super( `No spare room in the asset store: ${pathname}` );
+		this.name = "StoreFullError";
+	}
+}
+
+/*
+================
 InstallSource
 ================
 */
 export interface InstallSource {
 	read( url: URL, limit: number, signal: AbortSignal, report?: boolean ): Promise<Uint8Array<ArrayBuffer>>;
-	install( url: URL, signal: AbortSignal ): Promise<boolean>;
+	// spare: only into free room, never in another file's place (StoreFullError).
+	install( url: URL, signal: AbortSignal, options?: { spare?: boolean; } ): Promise<boolean>;
 }
 
 /*
@@ -282,18 +298,19 @@ setPhase
 ================
 installOne
 
-One file, after the foreground is idle. Returns false only when disposal
-stopped the walk; a failed file never stops it (its first use fetches it on
-demand, exactly as before).
+One file, after the foreground is idle. Returns false when disposal or, for
+a spare file, a full store stopped the walk; a failed file never stops it
+(its first use fetches it on demand, exactly as before).
 ================
 	*/
-	async function installOne( path: string ): Promise<boolean> {
+	async function installOne( path: string, spare = false ): Promise<boolean> {
 		await foregroundIdle();
 		if ( lifetime.signal.aborted ) return false;
 		try {
-			if ( await source.install( new URL( path, listUrl! ), lifetime.signal ) ) fetched++;
+			if ( await source.install( new URL( path, listUrl! ), lifetime.signal, { spare } ) ) fetched++;
 			else skipped++;
-		} catch {
+		} catch ( error ) {
+			if ( error instanceof StoreFullError ) return false;
 			failed++;
 		}
 		report();
@@ -364,7 +381,9 @@ runRest
 
 The whole-game tier, in list order, behind the pause gate. restIndex is the
 resume point: a pass stopped by the row turning off, or by disposal's next
-session, continues where it stopped, and the store skips what it holds.
+session, continues where it stopped, and the store skips what it holds. A
+full store ends the pass where it stands: going on would trade one part of
+the game for another. The row says so; turning it on again tries once more.
 ================
 	*/
 	async function runRest() {
@@ -383,10 +402,14 @@ session, continues where it stopped, and the store skips what it holds.
 				}
 				sinceStorageCheck++;
 				const path = restPaths[restIndex];
-				if ( path === undefined || !await installOne( path ) ) break;
+				if ( path === undefined || !await installOne( path, true ) ) break;
 				restIndex++;
 			}
 			if ( lifetime.signal.aborted ) return;
+			if ( wholeGame && restIndex < restPaths.length ) {
+				setPhase( "paused", "quota" );
+				return;
+			}
 			if ( restIndex >= restPaths.length && environment ) {
 				storage = await environment.storage() ?? storage;
 			}

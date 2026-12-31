@@ -16,8 +16,13 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { backgroundInstallPaths, createBackgroundInstaller, BACKGROUND_INSTALL_FORMAT, BACKGROUND_INSTALL_VERSION } =
-	await import( sourceFileUrl( "src/engine/runtime/assets/worker/install.ts" ).href );
+const {
+	StoreFullError,
+	backgroundInstallPaths,
+	createBackgroundInstaller,
+	BACKGROUND_INSTALL_FORMAT,
+	BACKGROUND_INSTALL_VERSION
+} = await import( sourceFileUrl( "src/engine/runtime/assets/worker/install.ts" ).href );
 
 const ORIGIN = "https://opensro.test";
 
@@ -449,6 +454,33 @@ test("too little room under the quota pauses; more room resumes and the estimate
 	const stats = installer.stats();
 	assert.equal( stats.installed, 5 );
 	assert.deepEqual( stats.storage, { usage: 0, quota: 512 << 20, persisted: false } );
+	installer.dispose();
+});
+
+test("a full store ends the whole-game pass; the essentials never ask, and turning the row on tries again", async () => {
+	const source = fakeSource( wholeGameList() ), install = source.install, asked = [];
+	let full = true;
+	source.install = async ( url, signal, options ) => {
+		asked.push( [ url.pathname, options.spare ] );
+		if ( full && url.pathname === "/assets/world/d.dds" ) throw new StoreFullError( url.pathname );
+		return install( url );
+	};
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settlePaused( installer );
+	assert.equal( installer.stats().pauseReason, "quota" );
+	assert.equal( installer.stats().failed, 0 );
+	assert.deepEqual( asked, [
+		[ "/assets/ui/a.png", false ],
+		[ "/assets/fx/b.wav", false ],
+		[ "/assets/world/c.dds", true ],
+		[ "/assets/world/d.dds", true ]
+	] );
+	full = false;
+	installer.setWholeGame( true );
+	await settleRest( installer );
+	assert.equal( installer.stats().installed, 5 );
 	installer.dispose();
 });
 

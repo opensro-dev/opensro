@@ -102,6 +102,21 @@ test("an entry no admitted manifest names is evicted before any the manifest nam
 	assert.equal( store.stats().evictions, 1 );
 });
 
+test("spare room is free budget or an older release's entry, never this release's", async t => {
+	storage( t );
+	const seed = createPersistentAssets();
+	await seed.write( ORIGIN, "stale", BYTES );
+	const store = createPersistentAssets( () => 3 * BYTES.length );
+	store.addSizes( ORIGIN, [ "a", "b", "c", "d" ].map( digest => [ digest, BYTES.length ] ) );
+	assert.ok( store.hasSpareRoom( BYTES.length ), "a store not yet listed is not refused" );
+	await store.write( ORIGIN, "a", BYTES );
+	await store.write( ORIGIN, "b", BYTES );
+	assert.ok( store.hasSpareRoom( BYTES.length ), "the older release's entry gives its place" );
+	await store.write( ORIGIN, "c", BYTES );
+	assert.equal( store.hasSpareRoom( BYTES.length ), false );
+	assert.equal( store.stats().evictions, 1 );
+});
+
 test("sizes admitted while the rebuild reads never count an entry twice", async t => {
 	const s = storage( t );
 	const seed = createPersistentAssets();

@@ -125,7 +125,8 @@ export function createPacks(
 		install
 		================
 		*/
-		install: ( url: URL, signal: AbortSignal, report = false ) => install( state, url, signal, report ),
+		install: ( url: URL, signal: AbortSignal, options?: { report?: boolean; spare?: boolean; } ) =>
+			install( state, url, signal, options ),
 		/*
 		================
 		liveManifestChanged
