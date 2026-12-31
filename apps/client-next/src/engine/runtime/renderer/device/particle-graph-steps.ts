@@ -38,6 +38,7 @@ import {
 	dispatchGroups,
 	floatBits,
 	grownWords,
+	keptBinding,
 	MATRIX_FLOATS,
 	uploadWords,
 	WORD_BYTES,
@@ -222,7 +223,8 @@ export function createGraphSteps( device: GPUDevice, retire: Retire ) {
 			if ( page.stepCount === 0 ) continue;
 			// One workgroup a step (particle-graph-shader.ts).
 			const buffers = [ bindings.plans, page.buffer, page.stepBuffer!, bindings.table, bindings.frames ];
-			dispatchGroups( device, pass, bindings.pipeline, buffers, page.stepCount );
+			page.stepBinding = keptBinding( device, page.stepBinding, bindings.pipeline, buffers );
+			dispatchGroups( pass, page.stepBinding, page.stepCount );
 			page.stepCount = 0;
 		}
 		pass.end();

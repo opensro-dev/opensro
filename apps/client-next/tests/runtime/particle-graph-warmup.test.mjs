@@ -40,6 +40,8 @@ const SHORT_TICKS = 10;
 const FRAME_TICKS = 64;
 // Frames are given up after this many: a range that never catches up.
 const FRAME_LIMIT = 100;
+// Enough instances that the step buffer made for one no longer holds them.
+const GROWN_INSTANCES = 8;
 // The step buffer's and the graph frame table's labels.
 const STEP_LABEL = "particle-graph", FRAMES_LABEL = "particle-graph-frames";
 
@@ -176,6 +178,33 @@ test("a warm-up runs over frames, its ticks in order, and draws once caught up",
 	assert.ok( frames.length > 1, "the warm-up took more than one frame" );
 	assert.deepEqual( frames.map( frame => frame.drawn ), frames.map( ( _, i ) => i === frames.length - 1 ) );
 	record.graphs.dispose();
+});
+
+test("steady frames keep one step bind group; a grown step buffer makes one more", async () => {
+	const { graphs, device } = await graphsOnRecord();
+	let made = 0;
+	const createBindGroup = device.createBindGroup.bind( device );
+	device.createBindGroup = descriptor => {
+		made++;
+		return createBindGroup( descriptor );
+	};
+	const image = () => ({
+		plan: new Uint32Array( IMAGE_WORDS ),
+		state: new Uint32Array( IMAGE_WORDS ),
+		horizon: SHORT_TICKS
+	});
+	const ids = [ graphs.create( image(), 0 ) ];
+	const run = tick => {
+		graphs.beginFrame();
+		for ( const id of ids ) graphs.step( id, graphStep( tick - 1, tick ) );
+		graphs.encode( device.createCommandEncoder() );
+	};
+	for ( let tick = 0; tick < SHORT_TICKS; tick++ ) run( tick );
+	assert.equal( made, 1, "ten frames over the same buffers bind one group" );
+	while ( ids.length < GROWN_INSTANCES ) ids.push( graphs.create( image(), 0 ) );
+	run( SHORT_TICKS );
+	assert.equal( made, 2, "the new step buffer is bound, never the retired one" );
+	graphs.dispose();
 });
 
 test("a range within a frame's ticks runs whole and draws the same frame", async () => {

@@ -45,6 +45,7 @@ import {
 	floatBits,
 	GROWTH,
 	grownWords,
+	keptBinding,
 	MATRIX_FLOATS,
 	uploadWords,
 	USAGE_COPY_SRC,
@@ -266,7 +267,8 @@ export function createGraphRibbons( ports: RibbonPorts ) {
 		const words = closeRows( page );
 		page.rowBuffer = uploadWords( device, ports.retire, page.rowBuffer, page.rows, words, RIBBON_LABEL );
 		const buffers = [ bindings.plans, page.buffer, page.rowBuffer, output, bindings.frames ];
-		dispatchGroups( device, pass, bindings.pipeline, buffers, page.rowCount );
+		page.rowBinding = keptBinding( device, page.rowBinding, bindings.pipeline, buffers );
+		dispatchGroups( pass, page.rowBinding, page.rowCount );
 		page.rowCount = 0;
 		page.rowWords = RIBBON_HEADER;
 		page.descriptorWords = 0;

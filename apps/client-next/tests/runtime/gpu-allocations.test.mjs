@@ -223,6 +223,22 @@ test("a resource nothing destroys leaves the totals when it is collected", () =>
 	assert.equal( made.buffers[0].destroys, 1, "the resource's own destroy still ran" );
 });
 
+test("bind groups count until they are collected, and only where that is told", () => {
+	const totals = createGpuAllocations(), finalizer = fakeFinalizer();
+	const deviceWithGroups = () => ({ ...fakeDevice().device, createBindGroup: () => ({}) });
+	const device = deviceWithGroups();
+	instrumentGpuAllocations( /** @type {any} */ (device), totals, /** @type {any} */ (finalizer) );
+	const first = device.createBindGroup();
+	device.createBindGroup();
+	assert.equal( totals.read().bindGroups, 2 );
+	finalizer.collect( first );
+	assert.equal( totals.read().bindGroups, 1 );
+	const blind = createGpuAllocations(), other = deviceWithGroups();
+	instrumentGpuAllocations( /** @type {any} */ (other), blind, null );
+	other.createBindGroup();
+	assert.equal( blind.read().bindGroups, undefined, "a count that could only rise is not kept" );
+});
+
 test("a destroyed resource owes the collector nothing", () => {
 	const totals = createGpuAllocations();
 	const { device } = fakeDevice();

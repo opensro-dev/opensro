@@ -18,7 +18,7 @@ import { type ParticleGraphImage, ST_INDEX } from "@/engine/foundation/animation
 import type { SocketChannel } from "../internal/gpu-contract";
 import { STEPS_HEADER } from "./particle-graph-shader";
 import { RIBBON_HEADER } from "./particle-ribbon-shader";
-import { STORAGE_COPY, USAGE_COPY_SRC, USAGE_STORAGE, WORD_BYTES } from "./particle-graph-gpu";
+import { type KeptBinding, STORAGE_COPY, USAGE_COPY_SRC, USAGE_STORAGE, WORD_BYTES } from "./particle-graph-gpu";
 import { newSpans, settleSpans, takeSpan, type Spans } from "./spans";
 
 // The largest state page, in words.
@@ -57,6 +57,9 @@ export type StatePage = {
 	steps: Uint32Array<ArrayBuffer>;
 	stepCount: number;
 	stepBuffer: GPUBuffer | undefined;
+	// The step pass's and the ribbon pass's bind groups over this page.
+	stepBinding: KeptBinding | undefined;
+	rowBinding: KeptBinding | undefined;
 	rows: Uint32Array<ArrayBuffer>;
 	rowCount: number;
 	rowWords: number;
@@ -132,6 +135,8 @@ export function createStatePages( device: GPUDevice, storageLimit: number ) {
 			steps: new Uint32Array( STEPS_HEADER ),
 			stepCount: 0,
 			stepBuffer: undefined,
+			stepBinding: undefined,
+			rowBinding: undefined,
 			rows: new Uint32Array( RIBBON_HEADER ),
 			rowCount: 0,
 			rowWords: RIBBON_HEADER,

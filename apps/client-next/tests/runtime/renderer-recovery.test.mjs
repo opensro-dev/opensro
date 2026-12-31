@@ -196,11 +196,12 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	await settle();
 	assert.equal( devices.length, 2, "the replacement device was attempted" );
 	// The picture was black while the game ran on: the loss is reported once.
-	assert.deepEqual( renderer.takeDegradations(), [ {
-		code: "gpu-device-replaced",
-		message: "adapter=qualcomm/adreno-7xx software=false drew=true ageMs=5000 stage=pipelines " +
-			"error=Device lost (unknown): fixture loss"
-	} ] );
+	const [lost, ...more] = renderer.takeDegradations();
+	assert.deepEqual( [ lost.code, more ], [ "gpu-device-replaced", [] ] );
+	assert.match(
+		lost.message,
+		/^adapter=qualcomm\/adreno-7xx software=false drew=true ageMs=5000 stage=pipelines bindGroups=\d+ error=Device lost \(unknown\): fixture loss$/
+	);
 	assert.deepEqual( renderer.takeDegradations(), [], "handed out once" );
 	assert.equal( renderer.phase(), "starting", "the refusal is retried, not terminal" );
 	// The next device builds clean and the session runs on: one frame

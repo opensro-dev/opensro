@@ -276,6 +276,29 @@ function countedRelease(
 	return true;
 }
 
+/*
+================
+countBindGroups
+
+Counts device's bind groups. They have no destroy: only the collector
+releases one, so without its net they stay uncounted.
+================
+*/
+function countBindGroups( device: GPUDevice, allocations: GpuAllocations, finalizer: AllocationFinalizer | null ) {
+	if ( !finalizer ) return;
+	const createBindGroup = device.createBindGroup.bind( device );
+	device.createBindGroup = ( descriptor: GPUBindGroupDescriptor ): GPUBindGroup => {
+		const group = createBindGroup( descriptor );
+		try {
+			finalizer.register( group, allocations.dropBindGroup, group );
+			allocations.noteBindGroup();
+		} catch {
+			// A group the registry refuses is left out.
+		}
+		return group;
+	};
+}
+
 // These labels describe dedicated buffers. Shared mesh storage and
 // textures cannot be attributed to an actor from their label alone.
 function bufferGroup( label = "" ) {
@@ -290,9 +313,10 @@ instrumentGpuAllocations
 
 Counts one device's allocations into the totals: createBuffer and
 createTexture note their bytes, and each resource's wrapped destroy
-returns them. WebGPU hands the device object to every allocation
-site in the renderer, so wrapping its two creation methods here is
-the one funnel every allocation passes. A device (or a resource)
+returns them. Bind groups are counted beside them, by number only.
+WebGPU hands the device object to every allocation site in the
+renderer, so wrapping its creation methods here is the one funnel
+every allocation passes. A device (or a resource)
 that refuses to be wrapped stays unwrapped and the totals simply
 miss it; a diagnostics counter must never take the renderer down.
 ================
@@ -332,6 +356,7 @@ export function instrumentGpuAllocations(
 				// where the assignment itself was refused.
 			}
 		}
+		countBindGroups( device, allocations, finalizer );
 	} catch {
 		// A device without the creation methods (a test fake, a stub):
 		// nothing to count, and nothing to break.
