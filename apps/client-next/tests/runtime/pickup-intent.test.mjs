@@ -22,6 +22,8 @@ const HELD_PRESSES = 100;
 // The server's per-session budget (ratelimit.go), and the loot a key must still take.
 const SERVER_REQUESTS_PER_SECOND = 25;
 const LOOT_PER_SECOND = 15;
+// How soon a picked item leaves the ground for a player near the server.
+const DESPAWN_MS = 15;
 // Two clicks of a fast hand.
 const CLICK_MS = 80;
 
@@ -70,18 +72,43 @@ test("repeated pickup intent is coalesced before reply and during approach", () 
 	game.dispose();
 });
 
-test("a held key in a pile of loot stays inside the server's request budget", () => {
-	const { game, local, item, sent } = pickupFixture();
+/*
+================
+pickupsPerSecond
+
+Holds the pickup key over a pile, another item each press; between runs after
+every press that was sent.
+================
+*/
+function pickupsPerSecond( between ) {
+	const { game, local, item } = pickupFixture();
+	let pickups = 0;
 	for ( let press = 0; press < HELD_PRESSES; press++ ) {
 		const now = press * HELD_PRESS_MS;
 		const next = { ...item, gid: item.gid + press };
-		const frame = game.command( { kind: "pickup", gid: next.gid }, now, next, local );
-		if ( frame ) game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, now );
+		if ( !game.command( { kind: "pickup", gid: next.gid }, now, next, local ) ) continue;
+		pickups++;
+		game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, now );
+		between( { game, local, gid: next.gid, now: now + DESPAWN_MS } );
 	}
-	const seconds = HELD_PRESSES * HELD_PRESS_MS / 1000;
-	assert.ok( sent.length / seconds < SERVER_REQUESTS_PER_SECOND, `${sent.length / seconds} requests a second` );
-	assert.ok( sent.length / seconds >= LOOT_PER_SECOND, "a pile is still taken fast" );
 	game.dispose();
+	return pickups / (HELD_PRESSES * HELD_PRESS_MS / 1000);
+}
+
+test("a held key in a pile of loot stays inside the server's request budget", () => {
+	const between = {
+		"nothing": () => {},
+		"the picked item leaves": ( { game, gid } ) => game.entityLifecycle( { kind: "despawn", gid } ),
+		"an attack": ( { game, local, now } ) => {
+			const wolf = { ...local, gid: 5000, kind: "monster", name: "wolf" };
+			game.command( { kind: "attack", gid: wolf.gid }, now, wolf, local );
+		}
+	};
+	for ( const [name, act] of Object.entries( between ) ) {
+		const rate = pickupsPerSecond( act );
+		assert.ok( rate < SERVER_REQUESTS_PER_SECOND, `${name}: ${rate} pickups a second` );
+		assert.ok( rate >= LOOT_PER_SECOND, `${name}: a pile is still taken fast, not ${rate} a second` );
+	}
 });
 
 test("move, despawn, replacement and scene lifecycle retire pickup intent", () => {

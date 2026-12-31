@@ -12,8 +12,10 @@ REPEAT_PRESS_MS changes nothing and is not sent. A walk or a skill in
 between makes the next press a new one.
 
 In a pile of loot every press of the pickup key names another item, so two
-pickups keep PICKUP_GAP_MS apart whatever they name. A dropped pickup is
-never answered, and the key stayed stuck on that item until it was gone.
+pickups keep PICKUP_GAP_MS apart whatever they name and whatever happens
+between them: near the server the picked item is gone before the next press.
+A dropped pickup is never answered, and the key stayed stuck on that item
+until it was gone.
 
 ===========================================================================
 */
@@ -33,6 +35,8 @@ createRepeatPress
 */
 export function createRepeatPress() {
 	let last: { action: PressAction; gid: number; atMs: number; } | undefined;
+	// Kept through remove and clear: they free a press, not the budget.
+	let lastPickupMs = -Infinity;
 	return {
 		/*
 ================
@@ -42,10 +46,8 @@ Whether this press comes too soon after the last one to be sent.
 ================
 		*/
 		held( action: PressAction, gid: number, now: number ): boolean {
-			if ( last?.action !== action ) return false;
-			const elapsed = now - last.atMs;
-			if ( last.gid === gid ) return elapsed < REPEAT_PRESS_MS;
-			return action === "pickup" && elapsed < PICKUP_GAP_MS;
+			if ( action === "pickup" && now - lastPickupMs < PICKUP_GAP_MS ) return true;
+			return last?.action === action && last.gid === gid && now - last.atMs < REPEAT_PRESS_MS;
 		},
 		/*
 ================
@@ -54,6 +56,7 @@ sent
 		*/
 		sent( action: PressAction, gid: number, now: number ) {
 			last = { action, gid, atMs: now };
+			if ( action === "pickup" ) lastPickupMs = now;
 		},
 		/*
 ================
