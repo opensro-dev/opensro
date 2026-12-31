@@ -301,6 +301,13 @@ test("macroUsageTimeEnded follows param/count remaining clocks", () => {
 		false,
 		"survival arena param jobs do not end VIP time"
 	);
+	const look = { itemRefObjId: 636619, remainingSec: 0, receivedAtMs: now };
+	assert.equal( macroUsageTimeEnded( [ { ...look, reference: { durationSec: 3600 } } ], [], now ), true );
+	assert.equal(
+		macroUsageTimeEnded( [ { ...look, reference: { durationSec: 3600, cosmetic: true } } ], [], now ),
+		false,
+		"a Berserk look running out does not end VIP time"
+	);
 	assert.equal(
 		macroUsageTimeEnded(
 			[],
